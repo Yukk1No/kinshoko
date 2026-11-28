@@ -374,6 +374,15 @@ export function ProtoMain({
     setViewing(next ? next.id : null);
     if (next) setSelected(new Set([cellOf(next.id)]));
   }, [viewing, viewCard, flat, cellOf]);
+  // 选着的作品从列表里没了（比如在「未收进图库」里收好了）：从选择里拿掉，免得操作栏和详情还管着看不见的作品。
+  useEffect(() => {
+    if (!cards.length) return;
+    const shown = new Set([...cards.map((c) => c.id), ...flat.map((c) => c.id)]);
+    setSelected((s) => {
+      const kept = [...s].filter((id) => shown.has(id));
+      return kept.length === s.size ? s : new Set(kept);
+    });
+  }, [cards, flat]);
   const closeViewer = () => {
     if (viewing) setSelected(new Set([cellOf(viewing)]));
     setViewing(null);
