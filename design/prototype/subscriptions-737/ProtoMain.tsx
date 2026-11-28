@@ -513,12 +513,14 @@ export function ProtoMain({
   // 「我的收藏」同步：打开时按选的“以前的收藏”在后台一件一件收（pixiv 有频率限制，全部可能要很久）；随时能停。
   const syncStop = useRef(false);
   const startSync = async (old: "newOnly" | "recent" | "all", count: number) => {
+    // 这一轮收进哪个图库在开始时定下；中途改图库只影响以后的同步。
+    const library = bookmarkSync.library;
     bookmarkSync.on = true;
     changed();
     const pending = works.filter((w) => w.bookmarked && canCollect(w) && !allIn(w));
     const list = old === "all" ? pending : old === "recent" ? pending.slice(0, count) : [];
     if (!list.length) {
-      toast.show({ title: `已打开同步：以后在 pixiv 上收藏的，会自动收进「${bookmarkSync.library}」`, tone: "success" });
+      toast.show({ title: `已打开同步：以后在 pixiv 上收藏的，会自动收进「${library}」`, tone: "success" });
       return;
     }
     syncStop.current = false;
@@ -530,7 +532,7 @@ export function ProtoMain({
     let halt: Step | null = null;
     for (const w of list) {
       if (syncStop.current) break;
-      const out = await collectStep(w, bookmarkSync.library);
+      const out = await collectStep(w, library);
       if (out.stop) {
         halt = out;
         break;
@@ -542,7 +544,7 @@ export function ProtoMain({
     }
     const left = list.length - done - skipped;
     if (!left) {
-      toast.update(id, { title: `以前的收藏收好了：${done} 件，在「${bookmarkSync.library}」`, description: "以后在 pixiv 上新收藏的会自动收", tone: "success", timeout: 6000 });
+      toast.update(id, { title: `以前的收藏收好了：${done} 件，在「${library}」`, description: "以后在 pixiv 上新收藏的会自动收", tone: "success", timeout: 6000 });
       return;
     }
     const why = halt ? `${halt.why}，停下了` : syncStop.current ? "已停止" : `${failed.length} 件没收成（原图下载失败）`;
@@ -614,7 +616,7 @@ export function ProtoMain({
   useInspectorShortcut(toggleInspector, viewing !== null);
 
   const menuActions: MenuActions = {
-    open: (w) => setViewing(w.pages[0].id),
+    open: (w, page = 0) => setViewing((w.pages[page] ?? w.pages[0]).id),
     favorite: (ws) => void run(ws, "收藏"),
     unbookmark: unbookmarkAll,
     library: (name) => toast.show({ title: `会打开「${name}」并选中这件`, description: "不要这张图就在那里删，图进回收站（原型里不跳转）" }),
@@ -919,7 +921,7 @@ function CardMenu({ cards, actions }: { cards: BrowserCard[]; actions: MenuActio
 // ---------- 右键菜单（作品）：与选择一致；单件与多件共用 ----------
 type Verb = "收藏" | "收进图库";
 type MenuActions = {
-  open: (w: Work) => void;
+  open: (w: Work, page?: number) => void;
   favorite: (ws: Work[]) => void;
   unbookmark: (ws: Work[]) => void;
   library: (name: string) => void;
@@ -956,7 +958,7 @@ function WorkMenuItems({ works, actions, page, inViewer = false }: { works: Work
     <>
       {!inViewer && (
         <>
-          <MenuItem icon={icon(Maximize2)} kbd="Enter" onClick={() => actions.open(one)}>打开</MenuItem>
+          <MenuItem icon={icon(Maximize2)} kbd="Enter" onClick={() => actions.open(one, page)}>打开</MenuItem>
           <MenuSeparator />
         </>
       )}
