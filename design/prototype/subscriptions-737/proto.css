@@ -1,0 +1,517 @@
+/* #737 订阅页原型样式：严守 src/styles/tokens.css 令牌与 design/ui-system/* 规范。
+   零写死色值、零非法令牌、卡片角标与控件严格使用设计系统变量。 */
+
+/* ---- 720px 窄窗模拟（原型控制器切换） ---- */
+html[data-proto-narrow="true"] #root {
+  max-width: 720px;
+  margin: 0 auto;
+  box-shadow: var(--shadow-pop);
+}
+
+/* ---- 主区与墙舞台 ---- */
+.p737-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.p737-tabs-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.p737-tabs-end > .k-win-ctrls {
+  margin-left: 0;
+}
+
+/* ---- 二级栏适配与 #736 画师工具栏 ---- */
+.p737-bookmarks-subbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+
+.p737-subbar-left {
+  grid-column: 1;
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.p737-filter-toggle[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.p737-artist-bar {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 6px;
+  min-height: var(--page-subbar-h);
+}
+
+.p737-chip-offline {
+  color: var(--warn);
+}
+
+.p737-warn-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warn);
+}
+
+.p737-gone-row {
+  padding: 6px 0;
+}
+
+/* ---- 720px 窄窗下的二级栏与顶栏优雅换行 ---- */
+@container main (max-width: 720px) {
+  .pw-tabs {
+    padding: 0 8px 0 12px;
+    gap: 4px;
+  }
+
+  .pw-subbar,
+  .p737-bookmarks-subbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    height: auto;
+    min-height: var(--page-subbar-h);
+    padding: 6px 12px;
+    gap: 6px 8px;
+  }
+
+  .pw-subbar-switch {
+    justify-self: auto;
+  }
+}
+
+/* ---- 卡片四角协议（使用相邻兄弟精确匹配，绝不波及相邻卡片） ---- */
+.p737-corners {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.p737-corner {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.p737-corner.is-topStart {
+  top: 6px;
+  left: 6px;
+}
+
+.p737-corner.is-bottomStart {
+  bottom: 6px;
+  left: 6px;
+}
+
+.p737-corner.is-bottomEnd {
+  bottom: 6px;
+  right: 6px;
+}
+
+.p737-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: var(--scrim-label);
+  color: var(--on-solid);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.p737-badge.is-collected,
+.p737-badge.is-measuring {
+  width: 22px;
+  padding: 0;
+  justify-content: center;
+}
+
+.p737-badge.is-heart-static {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
+  color: var(--accent);
+}
+
+.p737-corner-btn {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--scrim-label);
+  color: var(--on-solid);
+  cursor: pointer;
+  transition:
+    opacity var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--spring),
+    background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+
+.p737-corner-btn:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--surface);
+  transform: scale(1.06);
+}
+
+.p737-corner-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.p737-corner-btn:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.p737-corner-btn:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+
+.p737-corner-btn.is-heart.is-bookmarked {
+  color: var(--accent);
+}
+
+.p737-corner-btn.is-heart.is-bookmarked:hover:not(:disabled) {
+  background: var(--scrim-label);
+  color: var(--accent);
+}
+
+.p737-corner-btn[data-reveal="hover"] {
+  opacity: 0;
+}
+
+/* 桌面指针/键盘聚焦同一张卡片（含其自身角标按钮）时显现，邻近卡片绝不误亮 */
+.card:is(:hover, :focus-visible) + .p737-corners .p737-corner-btn[data-reveal="hover"],
+.card:is(:hover, :focus-visible) + :is(.card-check, .card-count, .card-sources) + .p737-corners .p737-corner-btn[data-reveal="hover"],
+.card:is(:hover, :focus-visible) + .card-check + .card-count + .p737-corners .p737-corner-btn[data-reveal="hover"],
+:is(.card-check, .card-count, .card-sources):is(:hover, :focus-visible) + .p737-corners .p737-corner-btn[data-reveal="hover"],
+:is(.card-check, .card-count):is(:hover, :focus-visible) + :is(.card-count, .card-sources) + .p737-corners .p737-corner-btn[data-reveal="hover"],
+.p737-corners:is(:hover, :focus-within) .p737-corner-btn[data-reveal="hover"] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .p737-corner-btn[data-reveal="hover"] {
+    opacity: 1;
+  }
+}
+
+/* ---- 右侧详情面板内容排版 ---- */
+.p737-insp-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.p737-insp-preview {
+  position: relative;
+  width: 100%;
+  max-height: 220px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  overflow: hidden;
+  background: var(--sunken);
+  box-shadow: var(--shadow-raise);
+  cursor: zoom-in;
+}
+
+.p737-insp-preview:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.p737-insp-preview > img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+}
+
+.p737-insp-kind {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  height: 20px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--r-pill);
+  background: var(--scrim-label);
+  color: var(--on-solid);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.p737-insp-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.p737-insp-work-title {
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.p737-insp-artist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.p737-insp-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-strong);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.p737-insp-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.p737-insp-link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.p737-insp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r);
+  background: var(--sunken);
+}
+
+.p737-insp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.p737-insp-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink);
+  font-weight: 500;
+  text-align: end;
+}
+
+.p737-insp-val.is-accent {
+  color: var(--accent-strong);
+}
+
+.p737-insp-dest {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.p737-insp-dest-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.p737-insp-dest-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.p737-insp-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.p737-insp-actions.is-column {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.p737-insp-primary {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---- 左下角原型控制器（不与底部居中 Dock、右下角 AccountFloat/通知锚点冲突） ---- */
+.p737-protobar {
+  position: fixed;
+  left: 68px;
+  bottom: 16px;
+  z-index: var(--z-popup);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.p737-proto-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--h-sm);
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-raise);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.p737-proto-trigger:hover {
+  background: var(--hover);
+}
+
+.p737-proto-trigger:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.p737-proto-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.p737-proto-panel {
+  width: min(420px, calc(100vw - 88px));
+  max-height: calc(100vh - 88px);
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.p737-proto-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.p737-proto-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.p737-proto-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.p737-proto-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.p737-proto-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.p737-proto-checklist {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.p737-proto-check-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.p737-proto-checklist ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.p737-proto-checklist label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--r-s);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.p737-proto-checklist label:hover {
+  background: var(--hover);
+}
