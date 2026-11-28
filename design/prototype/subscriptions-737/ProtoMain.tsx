@@ -665,7 +665,7 @@ export function ProtoMain({
                 rankingAuto[key] = on;
                 changed();
                 const name = `${r18 ? "R-18 " : ""}${RANKINGS.find((r) => r.value === period)!.label}`;
-                toast.show({ title: on ? `已打开：以后自动收${r18 ? " " : ""}${name} 前 50 名，收进「${DEFAULT_LIBRARY}」` : `不再自动收${r18 ? " " : ""}${name}`, description: on ? undefined : "已收的图不动", tone: "success" });
+                toast.show({ title: on ? `已打开：以后自动收${r18 ? " " : ""}${name}前 50 名，收进「${DEFAULT_LIBRARY}」` : `不再自动收${r18 ? " " : ""}${name}`, description: on ? undefined : "已收的图不动", tone: "success" });
               }}
             />
           )}
