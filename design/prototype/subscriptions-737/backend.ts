@@ -63,7 +63,7 @@ export const groups = [
 
 /** 榜单：日榜、周榜、月榜各排一个不同的顺序（假的）。 */
 function rankingOf(period: string) {
-  const shift = period === "week" ? 13 : period === "month" ? 29 : 5;
+  const shift = (period.startsWith("r18-") ? 17 : 0) + (period.endsWith("week") ? 13 : period.endsWith("month") ? 29 : 5);
   return works.map((_, i) => works[(i * 7 + shift) % works.length]);
 }
 

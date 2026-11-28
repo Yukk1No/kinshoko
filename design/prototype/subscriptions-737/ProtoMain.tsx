@@ -309,6 +309,7 @@ export function ProtoMain({
   const [kind, setKind] = useState<"illust" | "manga">("illust");
   const [bmView, setBmView] = useState<"all" | "missing">("all");
   const [period, setPeriod] = useState<"day" | "week" | "month">("day");
+  const [r18, setR18] = useState(false);
   const [syncAsk, setSyncAsk] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [cards, setCards] = useState<BrowserCard[]>([]);
@@ -318,7 +319,7 @@ export function ProtoMain({
   const [elsewhere, setElsewhere] = useState<{ works: Work[]; pages?: number[] } | null>(null);
   const wall = useRef<WallHandle>(null);
 
-  const scopeId = artist ? `pixiv:artist:${artist.id}${kind === "manga" ? ":manga" : ""}` : place === "bookmarks" && bmView === "missing" ? "pixiv:bookmarks:missing" : place === "ranking" ? `pixiv:ranking:${period}` : `pixiv:${place}`;
+  const scopeId = artist ? `pixiv:artist:${artist.id}${kind === "manga" ? ":manga" : ""}` : place === "bookmarks" && bmView === "missing" ? "pixiv:bookmarks:missing" : place === "ranking" ? `pixiv:ranking:${r18 ? "r18-" : ""}${period}` : `pixiv:${place}`;
   const workspaceScope = useMemo(() => ({ kind: "library" as const, libraryId: "PX", scope: { kind: "folder" as const, id: scopeId } }), [scopeId]);
   const go = (next: Place) => {
     setPlace(next);
@@ -648,15 +649,23 @@ export function ProtoMain({
           {place === "ranking" && !artist && (
             <RankingBar
               period={period}
+              r18={r18}
+              onR18={(on) => {
+                setR18(on);
+                // pixiv 没有 R-18 月榜：切到 R-18 时月榜换成周榜。
+                if (on && period === "month") setPeriod("week");
+                setSelected(new Set());
+              }}
               onPeriod={(p) => {
                 setPeriod(p);
                 setSelected(new Set());
               }}
               onAuto={(on) => {
-                rankingAuto[period] = on;
+                const key = `${r18 ? "r18-" : ""}${period}`;
+                rankingAuto[key] = on;
                 changed();
-                const name = RANKINGS.find((r) => r.value === period)!.label;
-                toast.show({ title: on ? `已打开：以后自动收${name}前 50 名，收进「${DEFAULT_LIBRARY}」` : `不再自动收${name}`, description: on ? undefined : "已收的图不动", tone: "success" });
+                const name = `${r18 ? "R-18 " : ""}${RANKINGS.find((r) => r.value === period)!.label}`;
+                toast.show({ title: on ? `已打开：以后自动收${r18 ? " " : ""}${name} 前 50 名，收进「${DEFAULT_LIBRARY}」` : `不再自动收${r18 ? " " : ""}${name}`, description: on ? undefined : "已收的图不动", tone: "success" });
               }}
             />
           )}
@@ -1398,18 +1407,28 @@ const RANKINGS: { value: "day" | "week" | "month"; label: string }[] = [
   { value: "week", label: "周榜" },
   { value: "month", label: "月榜" },
 ];
-function RankingBar({ period, onPeriod, onAuto }: { period: "day" | "week" | "month"; onPeriod: (p: "day" | "week" | "month") => void; onAuto: (on: boolean) => void }) {
+function RankingBar({ period, r18, onPeriod, onR18, onAuto }: { period: "day" | "week" | "month"; r18: boolean; onPeriod: (p: "day" | "week" | "month") => void; onR18: (on: boolean) => void; onAuto: (on: boolean) => void }) {
   useVersion();
-  const name = RANKINGS.find((r) => r.value === period)!.label;
+  const name = `${r18 ? "R-18 " : ""}${RANKINGS.find((r) => r.value === period)!.label}`;
+  const key = `${r18 ? "r18-" : ""}${period}`;
   return (
     <PageSubbar className="pw-subbar pc-bmbar">
-      <Segmented<"day" | "week" | "month"> label="榜单周期" value={period} onChange={onPeriod} options={RANKINGS} />
-      <span className="pc-rank-note">今天的{name}，全年龄</span>
+      <Segmented<"day" | "week" | "month"> label="榜单周期" value={period} onChange={onPeriod} options={RANKINGS.map((r) => (r18 && r.value === "month" ? { ...r, disabled: true, tip: "pixiv 没有 R-18 月榜" } : r))} />
+      {/* R-18 榜：安全模式开着时不出现（正式程序里由安全模式决定）。pixiv 只有 R-18 日榜、周榜。 */}
+      <Segmented<"all" | "r18">
+        label="分级"
+        value={r18 ? "r18" : "all"}
+        onChange={(v) => onR18(v === "r18")}
+        options={[
+          { value: "all", label: "全年龄" },
+          { value: "r18", label: "R-18" },
+        ]}
+      />
       <div className="pc-artistbar-end">
         <Tip label={`榜单更新时收前 50 名，收进「${DEFAULT_LIBRARY}」`}>
           <label className="pc-sync">
-            <Switch checked={rankingAuto[period]} onCheckedChange={onAuto} label={`自动收${name}`} />
-            <span>自动收{name}</span>
+            <Switch checked={!!rankingAuto[key]} onCheckedChange={onAuto} label={`自动收${r18 ? " " : ""}${name}`} />
+            <span>自动收{r18 ? " " : ""}{name}</span>
           </label>
         </Tip>
       </div>
