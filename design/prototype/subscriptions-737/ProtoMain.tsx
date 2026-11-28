@@ -665,7 +665,7 @@ export function ProtoMain({
                 rankingAuto[key] = on;
                 changed();
                 const name = `${r18 ? "R-18 " : ""}${RANKINGS.find((r) => r.value === period)!.label}`;
-                toast.show({ title: on ? `已打开：以后自动收${r18 ? " " : ""}${name}前 50 名，收进「${DEFAULT_LIBRARY}」` : `不再自动收${r18 ? " " : ""}${name}`, description: on ? undefined : "已收的图不动", tone: "success" });
+                toast.show({ title: on ? `已打开同步：${name}更新时，前 50 名收进「${DEFAULT_LIBRARY}」` : `已关闭${name}的同步`, description: on ? undefined : "已收的图不动", tone: "success" });
               }}
             />
           )}
@@ -1425,10 +1425,11 @@ function RankingBar({ period, r18, onPeriod, onR18, onAuto }: { period: "day" | 
         ]}
       />
       <div className="pc-artistbar-end">
-        <Tip label={`榜单更新时收前 50 名，收进「${DEFAULT_LIBRARY}」`}>
+        {/* 和「我的收藏」同一个说法：同步到图库。 */}
+        <Tip label={`${name}更新时，把前 50 名收进「${DEFAULT_LIBRARY}」`}>
           <label className="pc-sync">
-            <Switch checked={!!rankingAuto[key]} onCheckedChange={onAuto} label={`自动收${r18 ? " " : ""}${name}`} />
-            <span>自动收{r18 ? " " : ""}{name}</span>
+            <Switch checked={!!rankingAuto[key]} onCheckedChange={onAuto} label="同步到图库" />
+            <span>同步到图库</span>
           </label>
         </Tip>
       </div>
