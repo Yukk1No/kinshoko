@@ -466,7 +466,7 @@ export function ProtoMain({
       }
       changed();
       toast.show({
-        title: kept.length === 1 ? `已从「${before[0].lib}」删掉，图在回收站` : `已从图库删掉 ${kept.length} 件，图在回收站`,
+        title: kept.length === 1 ? "已移到回收站" : `已把 ${kept.length} 件移到回收站`,
         action: {
           label: "撤销",
           onClick: () => {
@@ -483,8 +483,8 @@ export function ProtoMain({
       title: list.length === 1 ? "已取消 pixiv 收藏" : `已取消 ${list.length} 件的 pixiv 收藏`,
       description: kept.length ? (
         <span className="pc-toast-line">
-          图库里的图还在。
-          <button type="button" className="pc-toast-link" onClick={removeAlso}>也从图库删掉</button>
+          图库里的图还在
+          <button type="button" className="pc-toast-link" onClick={removeAlso}>也移到回收站</button>
         </span>
       ) : undefined,
       action: {
@@ -605,8 +605,9 @@ export function ProtoMain({
         <PageFrame className="pw-page">
           <PageTopbar className="pw-tabs">
             <Tip label="搜索" keys="Ctrl F">
-              <button type="button" className="k-icon-btn pw-search-open" aria-label="搜索" onClick={() => toast.show({ title: "原型里没有搜索" })}>
-                <Search size={20} />
+              <button type="button" className="pc-search-field" aria-label="搜索" onClick={() => toast.show({ title: "原型里没有搜索" })}>
+                <Search size={16} aria-hidden="true" />
+                <span className="pc-search-text">搜索作品、标签、画师</span>
               </button>
             </Tip>
             <Segmented<Place> className="pw-places" label="去处" value={place} onChange={go} options={PLACES} />
@@ -616,7 +617,7 @@ export function ProtoMain({
                 <>
                   <Tip label="显示详情" keys="I">
                     <button type="button" className="k-icon-btn" aria-label="显示详情" onClick={toggleInspector}>
-                      <PanelRight size={18} />
+                      <PanelRight size={16} />
                     </button>
                   </Tip>
                   <WinCtrls />
@@ -1328,7 +1329,6 @@ function ArtistPicker({ onArtist }: { onArtist: (a: Artist) => void }) {
 // ---------- 「我的收藏」顶栏：全部 / 没收进图库的；同步到图库 ----------
 function BookmarksBar({ view, onView, onSync, onLibrary }: { view: "all" | "missing"; onView: (v: "all" | "missing") => void; onSync: (on: boolean) => void; onLibrary: (name: string) => void }) {
   useVersion();
-  const missingCount = works.filter((w) => w.bookmarked && canCollect(w) && !allIn(w)).length;
   return (
     <PageSubbar className="pw-subbar pc-bmbar">
       <Segmented<"all" | "missing">
@@ -1337,7 +1337,7 @@ function BookmarksBar({ view, onView, onSync, onLibrary }: { view: "all" | "miss
         onChange={onView}
         options={[
           { value: "all", label: "全部" },
-          { value: "missing", label: `没收进图库的 ${missingCount}` },
+          { value: "missing", label: "未收进图库" },
         ]}
       />
       <div className="pc-artistbar-end">
