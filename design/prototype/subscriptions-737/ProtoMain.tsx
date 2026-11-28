@@ -153,8 +153,10 @@ async function collectStep(w: Work, library = DEFAULT_LIBRARY, pages?: number[],
     end(w);
     return { collect: "failed", why: "原图下载失败" };
   }
+  // 原型里一件作品只记一个图库。“收到别处”只收几页、而别的页已在另一个图库时，那几页算多收的一份，不改已收页的图库。
+  const keepsOthers = [...w.got].some((k) => !todo.includes(k));
   for (const k of todo) w.got.add(k);
-  if (again) w.collected = library;
+  if (again && !keepsOthers) w.collected = library;
   else w.collected ??= library;
   end(w);
   return { collect: todo.length };
@@ -363,6 +365,15 @@ export function ProtoMain({
   const viewCard = viewIndex >= 0 ? flat[viewIndex] : null;
   /** 墙上代表这一页的格子：托盘开着时是这一页，否则是它那一摞的封面。 */
   const cellOf = useCallback((id: string) => cards.find((c) => c.id === id || c.set?.pages.some((p) => p.id === id))?.id ?? id, [cards]);
+  // 看着的这页从列表里没了（比如在「我的收藏」里取消了收藏）：接着看原来位置上的下一页；列表空了就关掉。
+  const lastIndex = useRef(0);
+  if (viewIndex >= 0) lastIndex.current = viewIndex;
+  useEffect(() => {
+    if (!viewing || viewCard) return;
+    const next = flat[Math.min(lastIndex.current, flat.length - 1)];
+    setViewing(next ? next.id : null);
+    if (next) setSelected(new Set([cellOf(next.id)]));
+  }, [viewing, viewCard, flat, cellOf]);
   const closeViewer = () => {
     if (viewing) setSelected(new Set([cellOf(viewing)]));
     setViewing(null);
@@ -386,7 +397,8 @@ export function ProtoMain({
     toast.show({ title: "已重新登录 pixiv", tone: "success" });
   } };
   /** 单件：做成了不弹字（卡片角上的勾和心会变）；只有没做成、或只收图时才说。 */
-  const report1 = (w: Work, verb: Verb, out: Step, retry: () => void, opts: { pages?: number[] } = {}) => {
+  const report1 = (w: Work, verb: Verb, out: Step, retry: () => void, opts: { pages?: number[]; library?: string } = {}) => {
+    const to = opts.library ?? w.collected;
     if (out.stop === "expired") return void toast.error(`无法${verb}：pixiv 登录已失效`, { description: "这次什么都没做：没写 pixiv 收藏，也没收图", action: relogin });
     if (out.stop === "limited") return void toast.error(`无法${verb}：pixiv 说请求太多`, { description: "这次什么都没做，等一会儿再试" });
     if (out.skipped) return void toast.show({ title: out.skipped });
@@ -404,7 +416,7 @@ export function ProtoMain({
       return void toast.show({ title: `已收藏，${w.pages.length > 1 ? `${out.collect} 页` : "图"}收进「${w.collected}」`, tone: "success" });
     if (verb === "收进图库" && typeof out.collect === "number")
       toast.show({
-        title: w.pages.length === 1 ? `已收进「${w.collected}」` : opts.pages?.length === 1 ? `第 ${opts.pages[0] + 1} 页已收进「${w.collected}」` : `${out.collect} 页已收进「${w.collected}」`,
+        title: w.pages.length === 1 ? `已收进「${to}」` : opts.pages?.length === 1 ? `第 ${opts.pages[0] + 1} 页已收进「${to}」` : `${out.collect} 页已收进「${to}」`,
         tone: "success",
       });
   };
@@ -512,13 +524,13 @@ export function ProtoMain({
   };
   // 「我的收藏」同步：打开时按选的“以前的收藏”在后台一件一件收（pixiv 有频率限制，全部可能要很久）；随时能停。
   const syncStop = useRef(false);
-  const startSync = async (old: "newOnly" | "recent" | "all", count: number) => {
-    // 这一轮收进哪个图库在开始时定下；中途改图库只影响以后的同步。
-    const library = bookmarkSync.library;
+  const startSync = async (old: "newOnly" | "recent" | "all", count: number, resume?: { list: Work[]; library: string }) => {
+    // 这一轮收进哪个图库在开始时定下；中途改图库只影响以后的同步。“接着收”沿用这一轮的图库，只收这一轮没收完的。
+    const library = resume?.library ?? bookmarkSync.library;
     bookmarkSync.on = true;
     changed();
     const pending = works.filter((w) => w.bookmarked && canCollect(w) && !allIn(w));
-    const list = old === "all" ? pending : old === "recent" ? pending.slice(0, count) : [];
+    const list = resume ? resume.list.filter((w) => w.bookmarked && canCollect(w) && !allIn(w)) : old === "all" ? pending : old === "recent" ? pending.slice(0, count) : [];
     if (!list.length) {
       toast.show({ title: `已打开同步：以后在 pixiv 上收藏的，会自动收进「${library}」`, tone: "success" });
       return;
@@ -529,16 +541,24 @@ export function ProtoMain({
     let done = 0;
     let skipped = 0;
     const failed: Work[] = [];
+    const unfinished: Work[] = [];
     let halt: Step | null = null;
-    for (const w of list) {
-      if (syncStop.current) break;
+    for (const [i, w] of list.entries()) {
+      if (syncStop.current) {
+        unfinished.push(...list.slice(i));
+        break;
+      }
       const out = await collectStep(w, library);
       if (out.stop) {
         halt = out;
+        unfinished.push(...list.slice(i));
         break;
       }
       if (typeof out.collect === "number") done += 1;
-      else if (out.collect === "failed") failed.push(w);
+      else if (out.collect === "failed") {
+        failed.push(w);
+        unfinished.push(w);
+      }
       else skipped += 1;
       toast.update(id, { title: `正在收以前的收藏 ${done} / ${list.length}`, description: "在后台收，可以接着逛", timeout: 0, action: stopAction });
     }
@@ -553,7 +573,7 @@ export function ProtoMain({
       description: `${why}。同步还开着，以后新收藏的照常收`,
       tone: syncStop.current && !halt ? "info" : "error",
       timeout: 0,
-      action: halt?.stop === "expired" ? relogin : { label: "接着收", onClick: () => void startSync(old, count) },
+      action: halt?.stop === "expired" ? relogin : { label: "接着收", onClick: () => void startSync(old, count, { list: unfinished, library }) },
     });
   };
   const runRef = useRef(run);
