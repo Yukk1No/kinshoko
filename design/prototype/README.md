@@ -24,3 +24,7 @@
 ## 主界面质感原型（#606）
 
 [main-window-material/](main-window-material/README.md) 是 #606 的一次性原型：查找框、左栏的行与面板的材质方案（第一轮 A、B、C，之后三轮在 C 上迭代到 C4，并重做了标签分组的摆法），叠在正式程序的界面上切换着看，附截图。选定的规则写进 `design/ui-system/` 之后，这个目录可以删掉。
+
+## 订阅页收藏与收图原型（#737）
+
+[subscriptions-737/](subscriptions-737/README.md) 是 #737 的一次性原型，用来演示 pixiv 收藏和收进图库两件事怎么分开、怎么一起做。它叠在正式程序的界面上，用的是假数据。

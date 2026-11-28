@@ -1,0 +1,442 @@
+/* #737 原型自己的样式：卡片右下角的状态、详情面板的 pixiv 内容、画师页顶栏、多选栏位置，以及原型条。
+   数值取自 src/styles/tokens.css 与设计系统；一次性代码。 */
+
+/* ---- 窗口：正常是整个浏览器窗口；“窄”时 body 缩成 720 px 宽的程序窗口，靠右放（对话框仍按整个浏览器居中） ---- */
+:root[data-proto-narrow="1"] {
+  background: #d9d3c7;
+}
+:root[data-proto-narrow="1"] body {
+  width: 720px;
+  height: 100vh;
+  margin: 0 32px 0 auto;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12), 0 20px 60px rgb(0 0 0 / 0.25);
+}
+
+/* ---- 卡片右下角：勾形“已收进图库”、心形“pixiv 收藏 / 收藏” ---- */
+.wall-canvas > .pc-status {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  gap: 4px;
+  transform: translate(-100%, -100%);
+}
+.pc-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  padding: 0;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--ink-3);
+  box-shadow: var(--shadow-raise);
+}
+.pc-mark.is-collected {
+  color: var(--ok);
+}
+/* 左下角：只读的图库状态，从左往右长。 */
+.wall-canvas > .pc-status.is-start {
+  transform: translate(0, -100%);
+}
+.pc-mark.is-count,
+.pc-mark.is-label {
+  width: auto;
+  padding: 0 8px 0 6px;
+  gap: 3px;
+  grid-auto-flow: column;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pc-mark.is-label {
+  padding: 0 8px;
+  color: var(--ink-2);
+}
+.pc-heart {
+  color: var(--ink-2);
+}
+button.pc-btn {
+  width: 28px;
+  height: 28px;
+  margin: -2px 0;
+  color: var(--ink-2);
+  transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+button.pc-btn:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+button.pc-btn:active {
+  transform: scale(0.92);
+}
+.pc-heart[aria-pressed="true"] {
+  color: var(--accent);
+}
+button.pc-heart[aria-pressed="true"]:hover {
+  color: var(--accent);
+}
+button.pc-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---- 多选栏：图片墙底部中间 ---- */
+.pc-wall-host {
+  position: relative;
+  height: 100%;
+}
+.selbar-float.pc-selbar {
+  left: 50%;
+}
+.pc-readout {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  padding: 0 10px 0 6px;
+}
+
+/* ---- 详情面板里的 pixiv 作品 ---- */
+.pc-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 0 16px;
+}
+.pc-detail-thumb {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: var(--r-m, 12px);
+  background: var(--hover);
+}
+.pc-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.pc-detail-grid img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--r-s);
+}
+.pc-artist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pc-artist-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  padding: 2px 6px 2px 2px;
+  margin-left: -2px;
+  border-radius: var(--r-pill);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+}
+.pc-artist-link:hover {
+  background: var(--hover);
+}
+.pc-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 700;
+}
+.pc-avatar.is-large {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+}
+.pc-detail-main {
+  display: flex;
+  gap: 6px;
+}
+.pc-detail-main > * {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+}
+.pc-fav.is-on > svg {
+  color: var(--accent);
+}
+.pc-lib-link {
+  min-width: 0;
+}
+.pc-lib-link > svg {
+  color: var(--ink-3);
+}
+.pc-detail-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+.pc-detail-actions > .k-btn {
+  width: 100%;
+  justify-content: center;
+}
+.pc-detail-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pc-detail-row > .k-icon-btn {
+  margin-left: auto;
+}
+.k-btn > svg {
+  flex: none;
+}
+.pc-detail .insp-file-meta {
+  display: flex;
+  gap: 12px;
+}
+.pc-muted {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.pc-detail-main > .pc-muted {
+  flex: 1;
+  justify-content: center;
+}
+.pc-page-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.pc-lib-link {
+  gap: 6px;
+}
+.pc-lib-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pc-lib-part {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.pc-lib-chip {
+  gap: 4px;
+}
+.pc-fail-list {
+  display: grid;
+  gap: 2px;
+}
+
+/* ---- 画师页顶栏：返回 | 身份 | 插画 / 漫画、在 pixiv 打开 ---- */
+.pc-artistbar {
+  gap: 10px;
+}
+.pc-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.pc-artist-name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pc-artistbar-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pc-narrow-only {
+  display: none;
+}
+/* 窄：身份占第一行，插画 / 漫画换到第二行，“在 pixiv 打开”收进“更多”。 */
+@container main (max-width: 600px) {
+  .pc-artistbar {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 8px;
+    padding-block: 8px;
+  }
+  .pc-artistbar-end {
+    flex-basis: 100%;
+    order: 3;
+    margin-left: 0;
+  }
+  .pc-wide-only {
+    display: none;
+  }
+  .pc-narrow-only {
+    display: inline-grid;
+    margin-left: auto;
+  }
+}
+
+.pc-artist-picker {
+  padding: 24px;
+}
+.pc-hint {
+  color: var(--ink-2);
+  margin: 0 0 12px;
+}
+.pc-artist-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pc-artist-grid .k-btn {
+  gap: 8px;
+}
+.pc-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* ---- 原型条（不是程序的界面） ---- */
+.proto-bar {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 2147483000;
+  display: grid;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
+  font: 12px/1.4 system-ui, sans-serif;
+  color: #1d1b26;
+}
+.proto-bar-row,
+.proto-steps {
+  background: #fffbe6;
+  border: 1px dashed #b38b00;
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+.proto-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  width: max-content;
+  max-width: 100%;
+}
+.proto-steps {
+  margin: 0;
+  padding: 8px 12px 8px 30px;
+  width: max-content;
+  max-width: 100%;
+}
+.proto-steps li {
+  padding: 1px 0;
+}
+.proto-steps label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+}
+.proto-tag {
+  font-weight: 700;
+  color: #8a6a00;
+}
+.proto-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.proto-pair-label {
+  color: #6b6450;
+  margin-right: 4px;
+}
+.proto-pair button,
+.proto-link {
+  border: 1px solid #d9c98f;
+  background: #fff;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font: inherit;
+  color: inherit;
+}
+.proto-pair button[aria-pressed="true"] {
+  background: #1d1b26;
+  border-color: #1d1b26;
+  color: #fff;
+}
+.proto-link {
+  background: none;
+  border-style: dashed;
+}
+
+/* ---- 「我的收藏」顶栏 ---- */
+.pc-bmbar {
+  gap: 10px;
+}
+.pc-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+/* 关注：图标按钮。没关注时用强调色提醒，关注后安静下来。 */
+.k-icon-btn.pc-follow {
+  color: var(--accent);
+}
+.k-icon-btn.pc-follow.is-on {
+  color: var(--ink-3);
+}
+
+.pc-toast-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+}
+.pc-toast-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: var(--danger, #c0392b);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.pc-rank-note {
+  font-size: 13px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+@container main (max-width: 600px) {
+  .pc-rank-note {
+    display: none;
+  }
+}
