@@ -74,7 +74,11 @@ function pixivBrowse(args: Args) {
   // 图片页照旧是图库里的样张。
   if (!id.startsWith("pixiv:")) return { cards, nextCursor: null, total: cards.length, status };
   const list = id.startsWith("pixiv:artist:")
-    ? works.filter((w) => w.artist.id === id.slice("pixiv:artist:".length) && (id.endsWith(":manga") ? w.kind === "manga" : true))
+    ? (() => {
+        // pixiv:artist:<id>[:manga]
+        const [artistId, type] = id.slice("pixiv:artist:".length).split(":");
+        return works.filter((w) => w.artist.id === artistId && (type === "manga" ? w.kind === "manga" : w.kind !== "manga"));
+      })()
     : id === "pixiv:bookmarks" ? works.filter((w) => w.bookmarked)
     : id === "pixiv:bookmarks:missing" ? works.filter((w) => w.bookmarked && w.kind !== "ugoira" && w.got.size < w.pages.length)
     : id.startsWith("pixiv:ranking:") ? rankingOf(id.slice("pixiv:ranking:".length))

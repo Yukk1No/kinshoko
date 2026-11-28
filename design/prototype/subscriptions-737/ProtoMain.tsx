@@ -320,6 +320,19 @@ export function ProtoMain({
   const wall = useRef<WallHandle>(null);
 
   const scopeId = artist ? `pixiv:artist:${artist.id}${kind === "manga" ? ":manga" : ""}` : place === "bookmarks" && bmView === "missing" ? "pixiv:bookmarks:missing" : place === "ranking" ? `pixiv:ranking:${r18 ? "r18-" : ""}${period}` : `pixiv:${place}`;
+  // 「我的收藏」两个视图按“哪些作品该在这里”重读：取消收藏、收进图库后，作品从列表里消失。别的去处不重读，免得墙跳动。
+  const version = useVersion();
+  const reloadKey = useMemo(() => {
+    if (place !== "bookmarks" || artist) return 0;
+    const ids = works
+      .filter((w) => w.bookmarked && (bmView === "all" || (canCollect(w) && !allIn(w))))
+      .map((w) => w.id)
+      .join(",");
+    let h = 0;
+    for (let i = 0; i < ids.length; i++) h = (h * 31 + ids.charCodeAt(i)) | 0;
+    return h;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [place, artist, bmView, version]);
   const workspaceScope = useMemo(() => ({ kind: "library" as const, libraryId: "PX", scope: { kind: "folder" as const, id: scopeId } }), [scopeId]);
   const go = (next: Place) => {
     setPlace(next);
@@ -512,17 +525,33 @@ export function ProtoMain({
     const stopAction = { label: "停止", keepOpen: true, onClick: () => (syncStop.current = true) };
     const id = toast.show({ title: `正在收以前的收藏 0 / ${list.length}`, description: "在后台收，可以接着逛", timeout: 0, action: stopAction });
     let done = 0;
+    let skipped = 0;
+    const failed: Work[] = [];
+    let halt: Step | null = null;
     for (const w of list) {
       if (syncStop.current) break;
       const out = await collectStep(w, bookmarkSync.library);
+      if (out.stop) {
+        halt = out;
+        break;
+      }
       if (typeof out.collect === "number") done += 1;
+      else if (out.collect === "failed") failed.push(w);
+      else skipped += 1;
       toast.update(id, { title: `正在收以前的收藏 ${done} / ${list.length}`, description: "在后台收，可以接着逛", timeout: 0, action: stopAction });
     }
+    const left = list.length - done - skipped;
+    if (!left) {
+      toast.update(id, { title: `以前的收藏收好了：${done} 件，在「${bookmarkSync.library}」`, description: "以后在 pixiv 上新收藏的会自动收", tone: "success", timeout: 6000 });
+      return;
+    }
+    const why = halt ? `${halt.why}，停下了` : syncStop.current ? "已停止" : `${failed.length} 件没收成（原图下载失败）`;
     toast.update(id, {
-      title: syncStop.current ? `已停止：收了 ${done} 件以前的收藏，还剩 ${list.length - done} 件` : `以前的收藏收好了：${done} 件，在「${bookmarkSync.library}」`,
-      description: "以后在 pixiv 上新收藏的会自动收",
-      tone: "success",
-      timeout: 6000,
+      title: `以前的收藏收了 ${done} 件，还有 ${left} 件没收`,
+      description: `${why}。同步还开着，以后新收藏的照常收`,
+      tone: syncStop.current && !halt ? "info" : "error",
+      timeout: 0,
+      action: halt?.stop === "expired" ? relogin : { label: "接着收", onClick: () => void startSync(old, count) },
     });
   };
   const runRef = useRef(run);
@@ -704,7 +733,7 @@ export function ProtoMain({
                   ref={wall}
                   workspaceScope={workspaceScope}
                   scope={{ kind: "folder", id: scopeId }}
-                  reloadKey={0}
+                  reloadKey={reloadKey}
                   safeMode={false}
                   stackSets
                   density={density?.value ?? 240}
