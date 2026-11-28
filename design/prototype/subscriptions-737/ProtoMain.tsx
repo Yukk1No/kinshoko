@@ -1258,8 +1258,13 @@ function ArtistBar({
         </button>
       </Tip>
       <div className="pc-identity">
-        <span className="pc-avatar is-large" aria-hidden="true">{artist.name.slice(0, 1)}</span>
-        <h2 className="pc-artist-name">{artist.name}</h2>
+        {/* 名字本身就是“在 pixiv 打开”：点名字去 pixiv 上的主页。 */}
+        <Tip label="在 pixiv 打开主页">
+          <button type="button" className="pc-artist-name" onClick={onPixiv}>
+            <span className="pc-artist-name-text">{artist.name}</span>
+            <ExternalLink size={14} aria-hidden="true" />
+          </button>
+        </Tip>
         <FollowToggle artist={artist} quiet={false} />
         {artist.followed && (
           <Menu.Root>
@@ -1286,24 +1291,18 @@ function ArtistBar({
             { value: "manga", label: "漫画" },
           ]}
         />
-        <Tip label="在 pixiv 打开">
-          <button type="button" className="k-icon-btn pc-wide-only" aria-label="在 pixiv 打开" onClick={onPixiv}>
-            <ExternalLink size={17} />
-          </button>
-        </Tip>
+        {artist.followed && (
         <Menu.Root>
           <Menu.Trigger className="k-icon-btn pc-narrow-only" aria-label="更多">
             <MoreHorizontal size={17} />
           </Menu.Trigger>
           <MenuPopup align="end" width={220}>
-            {artist.followed &&
-              LIBRARIES.map((name) => (
+            {LIBRARIES.map((name) => (
                 <MenuCheckboxItem key={name} checked={artist.library === name} onCheckedChange={() => setLibrary(name)}>新作收进「{name}」</MenuCheckboxItem>
               ))}
-            {artist.followed && <MenuSeparator />}
-            <MenuItem icon={icon(ExternalLink)} onClick={onPixiv}>在 pixiv 打开</MenuItem>
           </MenuPopup>
         </Menu.Root>
+        )}
       </div>
     </PageSubbar>
   );

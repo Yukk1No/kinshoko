@@ -256,9 +256,30 @@ button.pc-btn:focus-visible {
   min-width: 0;
 }
 .pc-artist-name {
-  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 0 0 -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r-s, 8px);
+  background: none;
+  color: var(--ink);
+  font: inherit;
   font-size: 16px;
   font-weight: 700;
+  cursor: pointer;
+}
+.pc-artist-name:hover {
+  background: var(--hover);
+}
+.pc-artist-name > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+.pc-artist-name-text {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
