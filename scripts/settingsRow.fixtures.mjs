@@ -177,9 +177,18 @@ ${SHARED_CSS}
           <span class="k-list-icon">I</span>
           <div class="k-list-text"><div class="k-list-title">Status</div></div>
           <div class="k-list-end">
-            <span class="k-list-meta">45% · 810 MB / 1.8 GB</span>
+            <span class="k-list-meta">Downloading the model 37% (688 MB / 1.8 GB)</span>
             <button type="button" class="k-btn is-sm"><span class="k-label">Pause</span></button>
             <button type="button" class="k-btn is-sm"><span class="k-label">Cancel download</span></button>
+          </div>
+        </div>
+      </li>
+      <li class="k-list-row k-set-row" data-case="autotag-package-en">
+        <div class="k-set-row-main">
+          <span class="k-list-icon">I</span>
+          <div class="k-list-text"><div class="k-list-title">Model package</div></div>
+          <div class="k-list-end">
+            <button type="button" class="k-btn is-sm"><span class="k-label">Import model package…</span></button>
           </div>
         </div>
       </li>

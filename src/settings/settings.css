@@ -447,10 +447,26 @@ section + section {
     > .k-list-meta {
     flex-basis: 8em;
   }
+  .k-set-row-main > .k-list-end > .k-btn {
+    max-width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: var(--h-sm);
+    padding-block: 4px;
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
   .k-set-row-main > .k-list-end > .k-seg,
   .k-set-row-main > .k-list-end > .k-keys {
     max-width: 100%;
     flex-wrap: wrap;
+  }
+  .k-set-row-main > .k-list-end > .k-seg > .k-seg-item {
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .k-set-row.is-recording > .k-set-row-main {
     padding-inline: 10px;
@@ -464,6 +480,14 @@ section + section {
     flex: 1 1 100%;
     padding: 0;
     font-size: 12px;
+  }
+}
+@container set-list (max-width: 180px) {
+  .k-set-row:not(.is-runtime-display)
+    > .k-set-row-main
+    > .k-list-end:has(> .k-list-meta + * + *):not(:has(> .k-select))
+    > .k-list-meta {
+    flex-basis: 1em;
   }
 }
 .k-set-row.is-recording {
