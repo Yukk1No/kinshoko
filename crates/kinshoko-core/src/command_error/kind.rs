@@ -662,6 +662,7 @@ pub enum ErrorKind {
         folder: String,
     },
     EagleItemSizeMismatch,
+    EagleOriginalMissing,
 
     // 自动标签（#359）：本机条件不满足某个模型的原因。`need` 是给画师看的大小，例如 `2.3 GB`。
     TaggingNoGpu,

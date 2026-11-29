@@ -38,18 +38,26 @@ pub(super) fn prepare_file(
         None
     };
     let original = eagle.as_ref().map_or(path, |item| item.original.as_path());
+    let read_failed = |error: std::io::Error| {
+        let reason = if eagle.is_some() && error.kind() == std::io::ErrorKind::NotFound {
+            CommandError::new(ErrorKind::EagleOriginalMissing, "找不到 Eagle 原图")
+        } else {
+            CommandError::system(error)
+        };
+        failed(reason)
+    };
     let source = MergeSource::File(original.to_path_buf());
     // 读进来的字节一直留到这一项准备完，先按文件大小占用读取预算。
     let size = match std::fs::metadata(original) {
         Ok(meta) => meta.len(),
-        Err(e) => return failed(CommandError::system(e)),
+        Err(e) => return read_failed(e),
     };
     let Some(_read) = READ_BUDGET.acquire(size, context.cancel.as_deref()) else {
         return failed(cancelled());
     };
     let bytes = match timed(|s| &mut s.read, || std::fs::read(original)) {
         Ok(b) => b,
-        Err(e) => return failed(CommandError::system(e)),
+        Err(e) => return read_failed(e),
     };
     if let Some(item) = &eagle
         && item.metadata.size != bytes.len() as u64
