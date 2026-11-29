@@ -238,6 +238,7 @@ section + section {
 .k-list-row.k-set-row {
   display: block;
   padding: 0;
+  container: settings-row / inline-size;
 }
 .k-set-row-main {
   --k-set-row-gap: 12px;
@@ -297,6 +298,29 @@ section + section {
 .is-runtime-display .k-list-meta {
   flex: 1 1 min-content;
   overflow-wrap: break-word;
+}
+/* Narrow rows (e.g. 200% interface scale or narrow window): stack select controls onto a
+   full-width second line aligned with the row title so values do not wrap onto two lines. */
+@container settings-row (max-width: 440px) {
+  .k-set-row-main:has(> .k-list-end > .k-select) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-text {
+    min-width: 0;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end {
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .k-set-row-main:has(> .k-list-icon):has(> .k-list-end > .k-select) > .k-list-end {
+    padding-left: 40px;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-select {
+    width: min(240px, 100%);
+  }
 }
 /* 行下方的内容（#310）：出现时从 0 展开并淡入，消失时收起（行先保留旧内容，收完再卸掉）。
    grid 的 0fr → 1fr 让高度能过渡到内容的实际高度；新插入时由 @starting-style 从收起态开始。

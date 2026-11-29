@@ -45,6 +45,33 @@ describe("settings row horizontal layout", () => {
     expect(select["min-width"]).toBe("0");
     expect(rule(fields, ".k-select-value")["overflow-wrap"]).toBe("anywhere");
   });
+
+  it("stacks select controls onto a full-width second line when the row is too narrow (e.g. 200% scale)", () => {
+    const row = rule(settings, ".k-list-row.k-set-row");
+    expect(row.container).toBe("settings-row / inline-size");
+
+    const match = settings.match(/@container\s+settings-row\s*\(max-width:\s*(\d+)px\)\s*\{([\s\S]*?)\n\}/);
+    expect(match).not.toBeNull();
+    const breakpoint = Number(match![1]);
+    // Above the breakpoint, horizontal row must still leave >= 200px for the select after
+    // 24px horizontal padding, 28px icon, 24px gaps, and 12em (156px at 13px) label floor.
+    expect(breakpoint - 24 - 28 - 24 - 12 * 13).toBeGreaterThanOrEqual(200);
+
+    const block = match![2];
+    const wrappedMain = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select)");
+    expect(wrappedMain["flex-wrap"]).toBe("wrap");
+
+    const wrappedText = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select) > .k-list-text");
+    expect(wrappedText["min-width"]).toBe("0");
+
+    const wrappedEnd = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end");
+    expect(wrappedEnd.flex).toBe("1 0 100%");
+    expect(wrappedEnd["max-width"]).toBe("100%");
+    expect(wrappedEnd["flex-wrap"]).toBe("wrap");
+
+    const indentedEnd = rule(block, ".k-set-row-main:has(> .k-list-icon):has(> .k-list-end > .k-select) > .k-list-end");
+    expect(indentedEnd["padding-left"]).toBe("40px");
+  });
 });
 
 // jsdom 不排版，按样式表里的数字算设置行的高度（单位 px）。
