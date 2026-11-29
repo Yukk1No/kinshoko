@@ -11,7 +11,9 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { deflateSync } from "node:zlib";
+import { diagnosticsLayout, diagnosticsLayoutCases } from "./lib/diagnostics-layout.mjs";
 import { createDriver } from "./lib/driver.mjs";
 import { chunk } from "./lib/fixtures.mjs";
 
@@ -365,6 +367,14 @@ try {
   await session.waitFor("诊断页已打开", "//*[@role='tabpanel' and not(@hidden)]//h3[normalize-space()='诊断']");
   assert(true, "200% 时可滚动设置分页并打开诊断");
 
+  await until("WebView2 版本", () =>
+    session.exec("return /^WebView2 \\d/.test(document.querySelector('.runtime-details .k-list-meta')?.textContent);"),
+  );
+  const layout = await session.exec(`return (${diagnosticsLayout})();`);
+  assert(
+    isDeepStrictEqual(layout, diagnosticsLayoutCases),
+    `诊断版本与状态按宽度并排或换行：${JSON.stringify(layout)}`,
+  );
   await session.close();
   session = null;
   result.status = "passed";

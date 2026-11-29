@@ -240,11 +240,15 @@ section + section {
   padding: 0;
 }
 .k-set-row-main {
+  --k-set-row-gap: 12px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--k-set-row-gap);
   min-height: 48px;
   padding: 8px 12px;
+}
+.k-set-row-main > .k-list-icon {
+  inline-size: var(--h-sm);
 }
 /* 名称与描述允许换行，不让给控件；宽控件（如列出模型的下拉）限宽，选项文字过长时在框里换行。 */
 .k-set-row-main > .k-list-text {
@@ -275,6 +279,24 @@ section + section {
   width: 240px;
   max-width: 100%;
   min-width: 0;
+}
+.is-runtime-display > .k-set-row-main {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.is-runtime-display > .k-set-row-main > .k-list-text {
+  min-width: min(12em, 100% - var(--h-sm) - var(--k-set-row-gap));
+}
+.is-runtime-display > .k-set-row-main > .k-list-end {
+  max-width: 100%;
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 4px;
+}
+.is-runtime-display .k-list-meta {
+  flex: 1 1 min-content;
+  overflow-wrap: break-word;
 }
 /* 行下方的内容（#310）：出现时从 0 展开并淡入，消失时收起（行先保留旧内容，收完再卸掉）。
    grid 的 0fr → 1fr 让高度能过渡到内容的实际高度；新插入时由 @starting-style 从收起态开始。

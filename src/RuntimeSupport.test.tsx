@@ -82,7 +82,24 @@ it("keeps the reason and the update action inside the settings runtime section",
     </RuntimeProvider>,
   );
   expect((await screen.findByRole("alert")).textContent).toContain("WebView2 版本过旧");
+  expect(screen.getByText("WebView2 154.0.4258.62").closest(".is-runtime-display")?.textContent).toContain("未通过");
   expect(screen.getByText("微软 WebView2 下载页")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "打开" }));
   await waitFor(() => expect(fake.calls().map((call) => call.command)).toContain("open_runtime_update"));
+});
+
+it.each([
+  ["158.0.4312.75", "158.0.4312.75"],
+  [null, "未查询到"],
+])("keeps the runtime version (%s) beside its status in the reflowing row", async (version, display) => {
+  fakeBackend({ runtime_status: { webview2: version, assessment: { problems: [] } } });
+  render(
+    <RuntimeProvider>
+      <RuntimeDetails />
+    </RuntimeProvider>,
+  );
+  const status = await screen.findByText("正常");
+  const meta = screen.getByText(`WebView2 ${display}`);
+  expect(meta.parentElement).toBe(status.closest(".k-list-end"));
+  expect(meta.closest(".is-runtime-display")?.textContent).toContain("图片显示");
 });
