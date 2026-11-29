@@ -228,6 +228,8 @@ export function Wall({
   });
 
   const [menuTarget, setMenuTarget] = useState<WallMenuTarget | null>(null);
+  const activeMenuTarget =
+    menuTarget?.kind === "cards" ? { ...menuTarget, cards: selection.actionCards(menuTarget.cards) } : menuTarget;
   const { openTray, closeTray } = useTrayGhosts({
     coreRef,
     shown,
@@ -413,7 +415,7 @@ export function Wall({
               target.kind === "items"
                 ? {
                     kind: "cards",
-                    cards: selection.actionCards(target.items.map((item) => item.card)),
+                    cards: target.items.map((item) => item.card),
                     point: target.point,
                   }
                 : target,
@@ -453,18 +455,18 @@ export function Wall({
           </ContextMenu.Trigger>
         )}
       />
-      {menu && menuTarget && (
+      {menu && activeMenuTarget && (
         <MenuPopup
           label={
-            menuTarget.kind === "blank"
+            activeMenuTarget.kind === "blank"
               ? t("menu.blankLabel")
-              : menuTarget.cards.length > 1
-                ? t("menu.cardsLabel", { count: menuTarget.cards.length })
+              : activeMenuTarget.cards.length > 1
+                ? t("menu.cardsLabel", { count: activeMenuTarget.cards.length })
                 : t("menu.cardLabel")
           }
           width={232}
         >
-          {menu(menuTarget)}
+          {menu(activeMenuTarget)}
         </MenuPopup>
       )}
     </ContextMenu.Root>
