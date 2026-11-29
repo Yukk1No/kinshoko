@@ -162,6 +162,8 @@ const subscriptions: Translation<typeof zh> = {
     favorite: "Bookmark",
     favoriteWork: "Bookmark “{{title}}”",
     favorited: "Bookmarked",
+    bookmark: "Bookmark on pixiv",
+    bookmarkWork: "Bookmark “{{title}}” on pixiv",
     unbookmark: "Remove pixiv bookmark",
     bookmarkFailed: "Couldn't bookmark on pixiv: {{error}}",
     unbookmarkFailed: "Couldn't remove the pixiv bookmark: {{error}}",

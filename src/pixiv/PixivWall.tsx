@@ -25,7 +25,7 @@ import { PixivWallCard as Card } from "./PixivWallCard";
 import { FullView, type MenuTarget, WorkMenu } from "./PixivWallParts";
 import type { CollectedPages, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
-import type { BatchMode } from "./workState";
+import { type BatchMode, workState } from "./workState";
 
 export { FollowButton } from "./FollowButton";
 
@@ -171,15 +171,19 @@ export function PixivWall({
     sameItem: (a, b) => a.work === b.work,
     renderKey: (item) => {
       const id = item.work.id;
-      const isCollected = (collected.get(id)?.size ?? 0) > 0 ? 1 : 0;
+      const state = workState(item.work, collected.get(id));
+      const isCollected = state.collectedPages > 0 ? 1 : 0;
+      const isAll = state.allCollected ? 1 : 0;
       const isBusy = busy.has(id) ? 1 : 0;
       const isPending = feedback?.bookmarkPending(id) ? 1 : 0;
       const isBookmarked = (feedback?.bookmarked(item.work) ?? item.work.bookmarked) ? 1 : 0;
       const canCollect = onCollect ? 1 : 0;
-      return `${isCollected}|${isBusy}|${isPending}|${isBookmarked}|${canCollect}`;
+      const canBookmark = feedback ? 1 : 0;
+      return `${isCollected}|${isAll}|${isBusy}|${isPending}|${isBookmarked}|${canCollect}|${canBookmark}`;
     },
     renderCard: ({ item, box, selected: on, itemProps }) => {
       const { work } = item;
+      const state = workState(work, collected.get(work.id));
       return (
         <Card
           key={item.id}
@@ -190,7 +194,8 @@ export function PixivWall({
           width={box.w}
           height={box.h}
           on={on}
-          collected={(collected.get(work.id)?.size ?? 0) > 0}
+          collected={state.collectedPages > 0}
+          allCollected={state.allCollected}
           busy={busy.has(work.id)}
           bookmarked={feedback?.bookmarked(work) ?? work.bookmarked}
           onCollect={onCollect ? collectViaRef : undefined}

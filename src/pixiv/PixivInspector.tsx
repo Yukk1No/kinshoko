@@ -1,6 +1,7 @@
 import {
   ArrowDownToLine,
   Check,
+  ExternalLink,
   FolderInput,
   Heart,
   HeartOff,
@@ -24,7 +25,7 @@ import { useInspectorShortcut } from "../workspace/useInspectorShortcut";
 import { FollowButton } from "./FollowButton";
 import type { Collecting } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
-import { workState } from "./workState";
+import { heartAction, workState } from "./workState";
 
 /** 详情面板的开合与宽度：与图片页共用同一份设置（只由画师亲手开合，选中作品不会打开它）。 */
 export type InspectorControl = {
@@ -201,7 +202,9 @@ function WorkDetails({
   const from = (e: { currentTarget: Element }) => e.currentTarget.closest(".pw-inspector");
   const panel = () => document.querySelector(".pw-inspector");
   const collectable = !state.animation;
-  const primary = !collectable ? null : !state.bookmarked ? "favorite" : !state.allCollected ? "collect" : null;
+  // 唯一的实底按钮（#736）：没收藏时是心形动作（收藏，或图已收齐时只在 pixiv 收藏），已收藏但还有页没收时是收进图库。
+  const heart = heartAction(state, !!feedback);
+  const primary = heart ?? (collectable && !state.allCollected ? "collect" : null);
   return (
     <div className="pw-insp">
       <button type="button" className="pw-insp-preview" aria-label={t("browse.viewFull")} onClick={() => onOpen(work)}>
@@ -264,7 +267,7 @@ function WorkDetails({
           </dd>
         </div>
       </dl>
-      {/* 一个主操作（收藏，或已在 pixiv 收藏时收进图库），旁边是在 pixiv 打开；其余收图方式与取消收藏收在菜单里。 */}
+      {/* 一个实底主操作，旁边是安静的在 pixiv 打开；其余收图方式与取消收藏收在菜单里。 */}
       <div className="pw-insp-actions">
         {primary === "favorite" && (
           <button
@@ -274,6 +277,16 @@ function WorkDetails({
             onClick={(e) => collecting.collect(work, { bookmark: true, from: from(e) })}
           >
             {t("browse.favorite")}
+          </button>
+        )}
+        {primary === "bookmark" && feedback && (
+          <button
+            type="button"
+            className="k-btn is-primary"
+            disabled={busy || bookmarking}
+            onClick={() => void feedback.setBookmark(work, true)}
+          >
+            {t("browse.bookmark")}
           </button>
         )}
         {primary === "collect" && (
@@ -286,9 +299,17 @@ function WorkDetails({
             {t("browse.collect")}
           </button>
         )}
-        <a className="k-btn" href={work.pageUrl} target="_blank" rel="noreferrer">
-          {t("browse.openOnPixiv")}
-        </a>
+        <Tip label={t("browse.openOnPixiv")}>
+          <a
+            className="k-icon-btn"
+            href={work.pageUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={t("browse.openOnPixiv")}
+          >
+            <ExternalLink size={16} aria-hidden="true" />
+          </a>
+        </Tip>
         {(collectable || (feedback && state.bookmarked)) && (
           <Menu.Root>
             <Menu.Trigger className="k-icon-btn" aria-label={t("browse.moreActions")}>
@@ -368,7 +389,7 @@ function ManyDetails({ works, collecting }: { works: PixivWork[]; collecting: Co
         </button>
         <button
           type="button"
-          className="k-btn"
+          className="k-btn is-quiet"
           disabled={collecting.batching}
           onClick={() => collecting.collectMany(works, "collect")}
         >

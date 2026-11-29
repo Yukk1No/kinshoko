@@ -4,13 +4,16 @@ import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
 import type { WallCardItemProps } from "../wall/core";
+import { MediaCardFrame } from "../ui/MediaCardFrame";
+import { Tip } from "../ui/Tip";
 import type { CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
-import { MediaCardFrame } from "../ui/MediaCardFrame";
+import { heartAction } from "./workState";
 
 /**
  * 墙上的一件作品。卡片本身是共用墙的选项（单击选中、Enter 打开）；左下勾形“已收”表示收进了图库，右下心形表示
- * pixiv 收藏，两样分开（#730）。收藏按钮不参与选择。
+ * pixiv 收藏，两样分开（#730）。没收藏时，悬停或键盘移到卡片上，右下角出现空心的心形按钮（#736）：还有页没收时是
+ * “收藏”，图都收齐了（例如自动订阅收的）只在 pixiv 收藏。心形按钮不参与选择。
  */
 export const PixivWallCard = memo(function PixivWallCard({
   work,
@@ -20,6 +23,7 @@ export const PixivWallCard = memo(function PixivWallCard({
   height,
   on,
   collected,
+  allCollected,
   busy,
   bookmarked,
   onCollect,
@@ -32,6 +36,8 @@ export const PixivWallCard = memo(function PixivWallCard({
   height: number;
   on: boolean;
   collected: boolean;
+  /** 每一页都收进了图库：“收藏”只剩写 pixiv 收藏。 */
+  allCollected: boolean;
   busy: boolean;
   bookmarked: boolean;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
@@ -40,9 +46,10 @@ export const PixivWallCard = memo(function PixivWallCard({
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
   const src = pixivImageSrc(work.pages[0]?.preview ?? "");
-  // 动图不收，不给收图按钮。
-  const collectable = !!onCollect && work.kind !== "animation";
-  const favorite = collectable && !busy && !bookmarked;
+  const animation = work.kind === "animation";
+  // 墙不收图（单独渲染）时卡片不给按钮；动图不收进图库，心形只写 pixiv 收藏。
+  const action = onCollect && !busy ? heartAction({ animation, allCollected, bookmarked }, !!feedback) : null;
+  const label = action === "favorite" ? t("browse.favorite") : action === "bookmark" ? t("browse.bookmark") : null;
   return (
     <>
       <MediaCardFrame
@@ -78,23 +85,27 @@ export const PixivWallCard = memo(function PixivWallCard({
       >
         {src && <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />}
       </MediaCardFrame>
-      {/* 选项里不放可聚焦的子元素：收藏按钮是卡片的兄弟元素，叠在右下角。 */}
-      {favorite && (
-        <button
-          type="button"
-          className="pw-collect k-btn"
-          data-wall-control={itemProps?.["data-wall-item"]}
-          aria-label={t("browse.favoriteWork", { title: work.title })}
-          disabled={feedback?.bookmarkPending(work.id) ?? false}
-          style={{ left: left + width - 8, top: top + height - 8 }}
-          onClick={(e) => {
-            e.stopPropagation();
-            onCollect?.(work, { bookmark: true, from: e.currentTarget.previousElementSibling });
-          }}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
-          {t("browse.favorite")}
-        </button>
+      {/* 选项里不放可聚焦的子元素：心形按钮是卡片的兄弟元素，叠在卡片右下角。 */}
+      {action && label && (
+        <Tip label={label} side="top">
+          <button
+            type="button"
+            className="pw-heart"
+            data-wall-control={itemProps?.["data-wall-item"]}
+            aria-label={t(action === "favorite" ? "browse.favoriteWork" : "browse.bookmarkWork", { title: work.title })}
+            disabled={feedback?.bookmarkPending(work.id) ?? false}
+            style={{ left: left + width - 8, top: top + height - 8 }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (action === "favorite")
+                onCollect?.(work, { bookmark: true, from: e.currentTarget.previousElementSibling });
+              else void feedback?.setBookmark(work, true);
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <Heart size={16} strokeWidth={2} aria-hidden="true" />
+          </button>
+        </Tip>
       )}
     </>
   );
