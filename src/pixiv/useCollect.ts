@@ -170,37 +170,37 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
       setNotice(null);
       const outcome: BatchOutcome = { mode, done: 0, skipped: 0, failed: [] };
       try {
-      for (const work of works) {
-        if (!alive.current) return;
-        const fb = feedbackRef.current;
-        const state = workState(work, collectedRef.current.get(work.id), fb?.bookmarked(work) ?? work.bookmarked);
-        const steps = batchSteps(mode, state);
-        const bookmark = steps.bookmark && !!fb;
-        if ((!bookmark && !steps.collect) || writing.current.has(work.id)) {
-          outcome.skipped += 1;
-          continue;
-        }
-        writing.current.add(work.id);
-        mark(work.id, true);
-        let ok = true;
-        try {
-          if (bookmark && !(await fb.setBookmark(work, true))) ok = false;
-          if (steps.collect) {
-            const report = await subscriptionCollect(work, destination, null, false);
-            if (report.failed > 0) ok = false;
+        for (const work of works) {
+          if (!alive.current) return;
+          const fb = feedbackRef.current;
+          const state = workState(work, collectedRef.current.get(work.id), fb?.bookmarked(work) ?? work.bookmarked);
+          const steps = batchSteps(mode, state);
+          const bookmark = steps.bookmark && !!fb;
+          if ((!bookmark && !steps.collect) || writing.current.has(work.id)) {
+            outcome.skipped += 1;
+            continue;
           }
-        } catch {
-          ok = false;
-        } finally {
-          writing.current.delete(work.id);
-          if (alive.current) {
-            mark(work.id, false);
-            await refresh([work.id]);
+          writing.current.add(work.id);
+          mark(work.id, true);
+          let ok = true;
+          try {
+            if (bookmark && !(await fb.setBookmark(work, true))) ok = false;
+            if (steps.collect) {
+              const report = await subscriptionCollect(work, destination, null, false);
+              if (report.failed > 0) ok = false;
+            }
+          } catch {
+            ok = false;
+          } finally {
+            writing.current.delete(work.id);
+            if (alive.current) {
+              mark(work.id, false);
+              await refresh([work.id]);
+            }
           }
+          if (ok) outcome.done += 1;
+          else outcome.failed.push(work);
         }
-        if (ok) outcome.done += 1;
-        else outcome.failed.push(work);
-      }
       } finally {
         batchingRef.current = false;
         if (alive.current) setBatching(false);
@@ -264,12 +264,16 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
 function batchText(t: TFunction<"subscriptions">, outcome: BatchOutcome): string {
   const favorite = outcome.mode === "favorite";
   const parts: string[] = [];
-  if (outcome.done) parts.push(t(favorite ? "browse.batchFavorited" : "browse.batchCollected", { count: outcome.done }));
+  if (outcome.done)
+    parts.push(t(favorite ? "browse.batchFavorited" : "browse.batchCollected", { count: outcome.done }));
   if (outcome.skipped) parts.push(t("browse.batchSkipped", { count: outcome.skipped }));
   if (outcome.failed.length) {
     const titles = outcome.failed.map((work) => t("browse.quoted", { title: work.title })).join(t("browse.listJoin"));
     parts.push(
-      t(favorite ? "browse.batchFavoriteFailed" : "browse.batchCollectFailed", { count: outcome.failed.length, titles }),
+      t(favorite ? "browse.batchFavoriteFailed" : "browse.batchCollectFailed", {
+        count: outcome.failed.length,
+        titles,
+      }),
     );
   }
   return parts.join(t("browse.partJoin"));

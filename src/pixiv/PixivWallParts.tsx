@@ -170,7 +170,11 @@ function SingleWorkMenu({
             {done ? t("browse.favorited") : t("browse.favorite")}
           </MenuItem>
           {state.allCollected ? (
-            <MenuItem icon={icon(RotateCw)} disabled={busy} onClick={() => onCollect(work, { again: true, from: card() })}>
+            <MenuItem
+              icon={icon(RotateCw)}
+              disabled={busy}
+              onClick={() => onCollect(work, { again: true, from: card() })}
+            >
               {t("browse.collectAgain")}
             </MenuItem>
           ) : (
@@ -178,11 +182,19 @@ function SingleWorkMenu({
               {t("browse.collect")}
             </MenuItem>
           )}
-          <MenuItem icon={icon(FolderInput)} disabled={busy} onClick={() => onCollect(work, { choose: true, from: card() })}>
+          <MenuItem
+            icon={icon(FolderInput)}
+            disabled={busy}
+            onClick={() => onCollect(work, { choose: true, from: card() })}
+          >
             {t("browse.collectElsewhere")}
           </MenuItem>
           {feedback && state.bookmarked && (
-            <MenuItem icon={icon(HeartOff)} disabled={bookmarking} onClick={() => void feedback.setBookmark(work, false)}>
+            <MenuItem
+              icon={icon(HeartOff)}
+              disabled={bookmarking}
+              onClick={() => void feedback.setBookmark(work, false)}
+            >
               {t("browse.unbookmark")}
             </MenuItem>
           )}

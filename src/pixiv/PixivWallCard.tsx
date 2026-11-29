@@ -46,38 +46,38 @@ export const PixivWallCard = memo(function PixivWallCard({
   return (
     <>
       <MediaCardFrame
-      {...itemProps}
-      className="pw-card"
-      selected={on}
-      data-work={work.id}
-      role="option"
-      tabIndex={0}
-      aria-selected={on}
-      aria-label={t("browse.work", { title: work.title, artist: work.artist.name })}
-      style={{ left, top, width, height }}
-      corners={{
-        topStart: work.pages.length > 1 && (
-          <span className="pw-pages">{t("browse.pages", { count: work.pages.length })}</span>
-        ),
-        bottomStart: busy ? (
-          <span className="pw-collected">{t("browse.collecting")}</span>
-        ) : (
-          collected && (
-            <span className="pw-collected">
-              <Check size={12} strokeWidth={2.5} aria-hidden="true" />
-              {t("browse.collected")}
+        {...itemProps}
+        className="pw-card"
+        selected={on}
+        data-work={work.id}
+        role="option"
+        tabIndex={0}
+        aria-selected={on}
+        aria-label={t("browse.work", { title: work.title, artist: work.artist.name })}
+        style={{ left, top, width, height }}
+        corners={{
+          topStart: work.pages.length > 1 && (
+            <span className="pw-pages">{t("browse.pages", { count: work.pages.length })}</span>
+          ),
+          bottomStart: busy ? (
+            <span className="pw-collected">{t("browse.collecting")}</span>
+          ) : (
+            collected && (
+              <span className="pw-collected">
+                <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+                {t("browse.collected")}
+              </span>
+            )
+          ),
+          bottomEnd: bookmarked && (
+            <span className="pw-bookmarked" role="img" aria-label={t("browse.bookmarkedState")}>
+              <Heart size={12} fill="currentColor" aria-hidden="true" />
             </span>
-          )
-        ),
-        bottomEnd: bookmarked && (
-          <span className="pw-bookmarked" role="img" aria-label={t("browse.bookmarkedState")}>
-            <Heart size={12} fill="currentColor" aria-hidden="true" />
-          </span>
-        ),
-      }}
-    >
-      {src && <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />}
-    </MediaCardFrame>
+          ),
+        }}
+      >
+        {src && <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />}
+      </MediaCardFrame>
       {/* 选项里不放可聚焦的子元素：收藏按钮是卡片的兄弟元素，叠在右下角。 */}
       {favorite && (
         <button

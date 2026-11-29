@@ -102,7 +102,6 @@ export function renderHome() {
 
 export const card = (name: string) => screen.getByRole("option", { name });
 
-
 /** 每个用例之前：jsdom 里的尺寸与资源地址。 */
 export function prepare() {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });

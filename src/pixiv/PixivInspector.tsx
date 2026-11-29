@@ -8,15 +8,7 @@ import {
   PanelRightClose,
   RotateCw,
 } from "lucide-react";
-import {
-  type CSSProperties,
-  createContext,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useMemo,
-  useState,
-} from "react";
+import { type CSSProperties, createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -212,12 +204,7 @@ function WorkDetails({
   const primary = !collectable ? null : !state.bookmarked ? "favorite" : !state.allCollected ? "collect" : null;
   return (
     <div className="pw-insp">
-      <button
-        type="button"
-        className="pw-insp-preview"
-        aria-label={t("browse.viewFull")}
-        onClick={() => onOpen(work)}
-      >
+      <button type="button" className="pw-insp-preview" aria-label={t("browse.viewFull")} onClick={() => onOpen(work)}>
         {src && <img src={src} alt="" draggable={false} />}
       </button>
       <div className="pw-insp-head">
@@ -309,7 +296,11 @@ function WorkDetails({
             </Menu.Trigger>
             <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
               {collectable && !state.allCollected && primary !== "collect" && (
-                <MenuItem icon={menuIcon(ArrowDownToLine)} disabled={busy} onClick={() => collecting.collect(work, { from: panel() })}>
+                <MenuItem
+                  icon={menuIcon(ArrowDownToLine)}
+                  disabled={busy}
+                  onClick={() => collecting.collect(work, { from: panel() })}
+                >
                   {t("browse.collect")}
                 </MenuItem>
               )}

@@ -88,5 +88,4 @@ describe("应用内浏览的批量收藏与收图", () => {
     expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(0);
     expect(db.fake.calls("subscription_collect")).toHaveLength(0);
   });
-
 });

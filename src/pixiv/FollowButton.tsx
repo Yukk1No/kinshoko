@@ -32,7 +32,13 @@ export function FollowButton({
     (!!removing && !!subs?.pending(removing.id)) ||
     (!!subs && !subs.ready);
   return (
-    <button type="button" className={quiet ? "k-btn is-sm is-quiet" : "k-btn"} aria-pressed={followed} disabled={writing} onClick={onToggle}>
+    <button
+      type="button"
+      className={quiet ? "k-btn is-sm is-quiet" : "k-btn"}
+      aria-pressed={followed}
+      disabled={writing}
+      onClick={onToggle}
+    >
       {subscribed ? t("browse.followedSubscribed") : followed ? t("browse.followed") : t("browse.follow")}
     </button>
   );

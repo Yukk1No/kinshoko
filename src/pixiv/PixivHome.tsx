@@ -155,155 +155,161 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
     <SubscriptionsContext value={subs}>
       <FeedbackContext value={feedback}>
         <PixivInspectorProvider control={inspector} collecting={collecting} frame={frame}>
-        <PageFrame className="pw-page">
-          {/* 标题行就是主窗口顶栏：空白处拖动窗口，右端是窗口按钮。 */}
-          <PageTopbar className="pw-tabs">
-            <SearchBox
-              open={searching}
-              text={text}
-              kind={kind}
-              filtering={filtering}
-              onOpen={() => setSearching(true)}
-              onText={(next) => {
-                setText(next);
-                // 在“画师”页里一打字就回到名单筛选。
-                if (filtering && next.trim()) setArtist(null);
-              }}
-              onKind={setKind}
-              onSubmit={submit}
-              onClose={closeSearch}
-            />
-            {/* 标题行一次只放一样东西：搜索展开时五个去处让开。 */}
-            {!searching && (
-              <Segmented<Place>
-                className="pw-places"
-                label={t("browse.tabs")}
-                value={place}
-                onChange={go}
-                options={[
-                  { value: "following", label: t("browse.following") },
-                  { value: "recommended", label: t("browse.recommended") },
-                  { value: "ranking", label: t("browse.ranking") },
-                  { value: "bookmarks", label: t("browse.bookmarks") },
-                  { value: "artists", label: t("browse.artists") },
-                ]}
+          <PageFrame className="pw-page">
+            {/* 标题行就是主窗口顶栏：空白处拖动窗口，右端是窗口按钮。 */}
+            <PageTopbar className="pw-tabs">
+              <SearchBox
+                open={searching}
+                text={text}
+                kind={kind}
+                filtering={filtering}
+                onOpen={() => setSearching(true)}
+                onText={(next) => {
+                  setText(next);
+                  // 在“画师”页里一打字就回到名单筛选。
+                  if (filtering && next.trim()) setArtist(null);
+                }}
+                onKind={setKind}
+                onSubmit={submit}
+                onClose={closeSearch}
               />
+              {/* 标题行一次只放一样东西：搜索展开时五个去处让开。 */}
+              {!searching && (
+                <Segmented<Place>
+                  className="pw-places"
+                  label={t("browse.tabs")}
+                  value={place}
+                  onChange={go}
+                  options={[
+                    { value: "following", label: t("browse.following") },
+                    { value: "recommended", label: t("browse.recommended") },
+                    { value: "ranking", label: t("browse.ranking") },
+                    { value: "bookmarks", label: t("browse.bookmarks") },
+                    { value: "artists", label: t("browse.artists") },
+                  ]}
+                />
+              )}
+              <div className="pw-tabs-end" data-tauri-drag-region>
+                <TopbarWinCtrls />
+              </div>
+            </PageTopbar>
+            {finding != null && (
+              <div className="pw-status" role="alert">
+                <span className="k-error-text">{t("browse.failed", { error: errorText(finding) })}</span>
+              </div>
             )}
-            <div className="pw-tabs-end" data-tauri-drag-region>
-              <TopbarWinCtrls />
-            </div>
-          </PageTopbar>
-          {finding != null && (
-            <div className="pw-status" role="alert">
-              <span className="k-error-text">{t("browse.failed", { error: errorText(finding) })}</span>
-            </div>
-          )}
-          {/* 新作与推荐一直挂着，换到别的去处时只是藏起来（不用 display: none，那样滚动位置会丢），回来时停在原处。 */}
-          <PageSurface
-            className="pw-view"
-            data-away={home ? undefined : ""}
-            aria-hidden={!home || undefined}
-            inert={!home}
-          >
-            <WallActiveContext value={home}>
-              <HomeWall safe={safe} collecting={collecting} onSection={onSection} onArtist={viewArtist} handle={wall} />
-            </WallActiveContext>
-          </PageSurface>
-          {results && (
-            <PageSurface className="pw-view">
-              {results.kind === "works" ? (
+            {/* 新作与推荐一直挂着，换到别的去处时只是藏起来（不用 display: none，那样滚动位置会丢），回来时停在原处。 */}
+            <PageSurface
+              className="pw-view"
+              data-away={home ? undefined : ""}
+              aria-hidden={!home || undefined}
+              inert={!home}
+            >
+              <WallActiveContext value={home}>
+                <HomeWall
+                  safe={safe}
+                  collecting={collecting}
+                  onSection={onSection}
+                  onArtist={viewArtist}
+                  handle={wall}
+                />
+              </WallActiveContext>
+            </PageSurface>
+            {results && (
+              <PageSurface className="pw-view">
+                {results.kind === "works" ? (
+                  <FeedView
+                    feed={{ kind: "search", word: results.word }}
+                    safe={safe}
+                    collecting={collecting}
+                    onArtist={viewArtist}
+                  />
+                ) : (
+                  <ArtistResults key={results.word} word={results.word} onArtist={viewArtist} />
+                )}
+              </PageSurface>
+            )}
+            {!results && place === "ranking" && (
+              <PageSurface className="pw-view">
+                <PageSubbar className="pw-subbar">
+                  <Segmented<RankingPeriod>
+                    label={t("browse.rankingPeriod")}
+                    value={period}
+                    onChange={setPeriod}
+                    options={[
+                      { value: "day", label: t("browse.day") },
+                      { value: "week", label: t("browse.week") },
+                      { value: "month", label: t("browse.month") },
+                    ]}
+                  />
+                  <RankingSwitch subs={subs} period={period} />
+                </PageSubbar>
+                {/* 只读全年龄榜：R-18 榜不在这里（安全模式也不必再藏一次）。 */}
                 <FeedView
-                  feed={{ kind: "search", word: results.word }}
+                  feed={{ kind: "ranking", period, explicit: false }}
                   safe={safe}
                   collecting={collecting}
                   onArtist={viewArtist}
                 />
-              ) : (
-                <ArtistResults key={results.word} word={results.word} onArtist={viewArtist} />
-              )}
-            </PageSurface>
-          )}
-          {!results && place === "ranking" && (
-            <PageSurface className="pw-view">
-              <PageSubbar className="pw-subbar">
-                <Segmented<RankingPeriod>
-                  label={t("browse.rankingPeriod")}
-                  value={period}
-                  onChange={setPeriod}
-                  options={[
-                    { value: "day", label: t("browse.day") },
-                    { value: "week", label: t("browse.week") },
-                    { value: "month", label: t("browse.month") },
-                  ]}
+              </PageSurface>
+            )}
+            {!results && place === "bookmarks" && (
+              <PageSurface className="pw-view">
+                <PageSubbar className="pw-subbar">
+                  <Segmented<Visibility>
+                    label={t("browse.bookmarksVisibility")}
+                    value={visibility}
+                    onChange={setVisibility}
+                    options={[
+                      { value: "public", label: t("browse.public") },
+                      { value: "private", label: t("browse.private") },
+                    ]}
+                  />
+                  <SubbarSwitch
+                    label={t("browse.syncBookmarks")}
+                    hint={t("browse.syncBookmarksHint")}
+                    checked={!!subs.bookmarks()}
+                    disabled={!subs.ready || subs.pending(subs.bookmarks()?.id ?? "bookmarks")}
+                    onChange={(on) => void subs.setBookmarks(on)}
+                    subscription={subs.bookmarks()}
+                  />
+                </PageSubbar>
+                <FeedView
+                  feed={{ kind: "bookmarks", private: visibility === "private" }}
+                  safe={safe}
+                  collecting={collecting}
+                  onArtist={viewArtist}
                 />
-                <RankingSwitch subs={subs} period={period} />
-              </PageSubbar>
-              {/* 只读全年龄榜：R-18 榜不在这里（安全模式也不必再藏一次）。 */}
-              <FeedView
-                feed={{ kind: "ranking", period, explicit: false }}
-                safe={safe}
-                collecting={collecting}
-                onArtist={viewArtist}
-              />
-            </PageSurface>
-          )}
-          {!results && place === "bookmarks" && (
-            <PageSurface className="pw-view">
-              <PageSubbar className="pw-subbar">
-                <Segmented<Visibility>
-                  label={t("browse.bookmarksVisibility")}
-                  value={visibility}
-                  onChange={setVisibility}
-                  options={[
-                    { value: "public", label: t("browse.public") },
-                    { value: "private", label: t("browse.private") },
-                  ]}
+              </PageSurface>
+            )}
+            {!results && place === "artists" && (
+              <PageSurface className="pw-view">
+                <ArtistsView
+                  safe={safe}
+                  collecting={collecting}
+                  status={status}
+                  artist={artist}
+                  filter={searching ? text : ""}
+                  onArtist={setArtist}
+                  onSettings={setSettings}
                 />
-                <SubbarSwitch
-                  label={t("browse.syncBookmarks")}
-                  hint={t("browse.syncBookmarksHint")}
-                  checked={!!subs.bookmarks()}
-                  disabled={!subs.ready || subs.pending(subs.bookmarks()?.id ?? "bookmarks")}
-                  onChange={(on) => void subs.setBookmarks(on)}
-                  subscription={subs.bookmarks()}
-                />
-              </PageSubbar>
-              <FeedView
-                feed={{ kind: "bookmarks", private: visibility === "private" }}
-                safe={safe}
-                collecting={collecting}
-                onArtist={viewArtist}
-              />
-            </PageSurface>
-          )}
-          {!results && place === "artists" && (
-            <PageSurface className="pw-view">
-              <ArtistsView
-                safe={safe}
-                collecting={collecting}
+              </PageSurface>
+            )}
+            <CollectPrompts collecting={collecting} />
+            {subs.notice && (
+              <div className="pw-status" role="alert">
+                <span className="k-error-text">{subs.notice}</span>
+              </div>
+            )}
+            {status && settings && (
+              <ArtistSettingsDialog
+                subscription={settings}
                 status={status}
-                artist={artist}
-                filter={searching ? text : ""}
-                onArtist={setArtist}
-                onSettings={setSettings}
+                onClose={() => setSettings(null)}
+                onSaved={subs.saved}
               />
-            </PageSurface>
-          )}
-          <CollectPrompts collecting={collecting} />
-          {subs.notice && (
-            <div className="pw-status" role="alert">
-              <span className="k-error-text">{subs.notice}</span>
-            </div>
-          )}
-          {status && settings && (
-            <ArtistSettingsDialog
-              subscription={settings}
-              status={status}
-              onClose={() => setSettings(null)}
-              onSaved={subs.saved}
-            />
-          )}
-        </PageFrame>
+            )}
+          </PageFrame>
         </PixivInspectorProvider>
       </FeedbackContext>
     </SubscriptionsContext>

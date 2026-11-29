@@ -201,7 +201,9 @@ describe("订阅页主区", () => {
     expect(labels(menu)).toEqual(["打开", "收藏", "收进图库", "收到别处…", "在 pixiv 打开", "查看这位画师", "关注"]);
     expect(within(menu).getByRole("menuitemcheckbox", { name: /详情/ }).getAttribute("aria-checked")).toBe("false");
     // 右键的作品成了选择。
-    expect(screen.getByRole("option", { name: "作品1，画师", hidden: true }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("option", { name: "作品1，画师", hidden: true }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "在 pixiv 打开" }));
     expect(open).toHaveBeenCalledWith("https://www.pixiv.net/artworks/1", "_blank", "noreferrer");
@@ -221,9 +223,9 @@ describe("订阅页主区", () => {
     expect(labels(menu)).toEqual(["全选"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: /全选/ }));
     await waitFor(() =>
-      expect(
-        screen.getAllByRole("option").every((option) => option.getAttribute("aria-selected") === "true"),
-      ).toBe(true),
+      expect(screen.getAllByRole("option").every((option) => option.getAttribute("aria-selected") === "true")).toBe(
+        true,
+      ),
     );
 
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
