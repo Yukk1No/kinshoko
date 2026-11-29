@@ -56,6 +56,7 @@ export type WallHandle = {
   loadMore: () => void;
   /** 选中当前浏览结果的全部图（Ctrl+A，空白处菜单的“全选”）。 */
   selectAll: () => void;
+  canActOnSelection: () => boolean;
   /**
    * 先把这些卡片从墙上移走，其余卡片照常滑过去补位，不等后端（#290）。后端做完前不翻下一页，
    * 重新浏览回来的页也不带回它们。返回结束函数：后端做完后调用，带上没做成的那些 id（全部做成时为空），

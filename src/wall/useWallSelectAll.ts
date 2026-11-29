@@ -36,6 +36,7 @@ export function useWallSelectAll({
   const live = useRef({ selected, viewerOpen, onSelectionChange, setResults, results });
   live.current = { selected, viewerOpen, onSelectionChange, setResults, results };
   const pending = useRef<(() => boolean) | null>(null);
+  const canActOnSelection = useCallback(() => !pending.current?.(), []);
   const select = (next: Set<string>, closingTray = false) => {
     pending.current = null;
     if (results.size) {
@@ -114,7 +115,7 @@ export function useWallSelectAll({
   return {
     select,
     selectAll,
-    isSelectAllPending: () => pending.current?.() ?? false,
+    canActOnSelection,
     needsValidation,
     revalidate,
     actionCards: (cards: BrowserCard[]) => (results.size && selected.has(cards[0]?.id) ? selectedCards() : cards),

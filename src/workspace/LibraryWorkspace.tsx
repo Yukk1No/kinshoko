@@ -15,6 +15,7 @@ import { coversSelection, useStackSetsSetting, viewedPage } from "../wall/imageS
 import type { SelectAllCards } from "../wall/wallShared";
 import { WallFloats } from "../wall/WallFloats";
 import { WallMenu } from "../wall/WallMenu";
+import { SelectionActionGate } from "../wall/SelectionActionGate";
 import { WallEmptyAction } from "./WallEmptyAction";
 import { useWallActions } from "../wall/useWallActions";
 import { useViewerFlight } from "../viewer/ViewerFlight";
@@ -79,6 +80,7 @@ export function LibraryWorkspace({
   const [zoomPreview, setZoomPreview] = useState<number | null>(null);
   const [resultCount, setResultCount] = useState<number | null>(null);
   const wall = useRef<WallHandle>(null);
+  const canActOnSelection = useCallback(() => wall.current?.canActOnSelection() ?? true, []);
   const { imports, running, setRunning, report, setReport, started } = useImportTasks();
   const scope: BrowseScope = workspaceScope.kind === "library" ? workspaceScope.scope : { kind: "all" };
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -216,6 +218,7 @@ export function LibraryWorkspace({
   // 图片墙的右键菜单与卡片快捷键（#102）。
   const { actions: wallActions, dialogs: wallDialogs } = useWallActions({
     safe,
+    canActOnSelection,
     onError: toast.error,
     // 从整摞打开查看器（#418）：看它的第 1 页，左右先在这一摞里翻，翻完接着墙上的下一格。
     onOpen: (card) => {
@@ -245,7 +248,7 @@ export function LibraryWorkspace({
   });
 
   return (
-    <>
+    <SelectionActionGate value={canActOnSelection}>
       <div className="app-workspace workspace" hidden={hidden}>
         <div
           className="app-body"
@@ -437,7 +440,7 @@ export function LibraryWorkspace({
         </div>
       </div>
       {wallDialogs}
-    </>
+    </SelectionActionGate>
   );
 }
 

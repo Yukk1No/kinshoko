@@ -21,6 +21,7 @@ import { MenuItem } from "../ui/Menu";
 import { useReducedMotion } from "../ui/reducedMotion";
 import { flattenFolders, PermanentDeleteConfirm } from "./SelectionPanel";
 import { useToast } from "../ui/Toast";
+import { useCanActOnSelection } from "../wall/SelectionActionGate";
 
 /** 悬浮栏文件夹菜单的工作区目录镜像：同一资料库与视角共用读取、事件失效、过期重试与防乱序。 */
 const workspaceSidebarMirror = createBackendMirror<string, Sidebar>({
@@ -71,6 +72,7 @@ export function SelectionBar({
   const { t } = useTranslation("inspector");
   const reduced = useReducedMotion();
   const toast = useToast();
+  const canActOnSelection = useCanActOnSelection();
   const [purging, setPurging] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const selectionKey = ids.join("\n");
@@ -110,6 +112,7 @@ export function SelectionBar({
   }, []);
 
   const edit = (edits: ImageEdit[], clear: boolean, only: string[] = ids) => {
+    if (!canActOnSelection()) return;
     if (libraryId === null) {
       acrossLibraries?.edit(edits, clear);
       return;
@@ -211,6 +214,7 @@ export function SelectionBar({
     { id: "clear", label: t("selection.clear"), icon: <X size={18} strokeWidth={1.75} /> },
   ];
   const run = (id: string) => {
+    if (id !== "clear" && !canActOnSelection()) return;
     if (id === "remove" && (scope.kind === "folder" || scope.kind === "folderTree")) removeFromFolder(scope.id);
     else if (id === "restore") edit([{ kind: "restore" }], true);
     else if (id === "delete") edit([{ kind: "delete" }], true);

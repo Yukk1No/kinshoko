@@ -294,6 +294,7 @@ export function useWallInteractions<T extends WallItem>({
       const { selection: sel, items: curItems, ids: curIds } = liveRef.current;
       if (!sel) return [];
       if (sel.selected.has(id)) return curItems.filter((item) => sel.selected.has(item.id));
+      if (sel.canActOnSelection?.() === false) return [];
       const next = clickSelection(interactionRef.current.selectionModel, curIds, sel.selected, id);
       interactionRef.current.selectionModel = next.model;
       sel.onSelectionChange(next.selected);
@@ -389,6 +390,10 @@ export function useWallInteractions<T extends WallItem>({
     dragStart(id, e) {
       const { selection: sel, items: curItems, ids: curIds } = liveRef.current;
       if (!sel || !sel.onDragItems) return;
+      if (sel.canActOnSelection?.() === false) {
+        e.preventDefault();
+        return;
+      }
       let draggedIds = [...sel.selected];
       if (!sel.selected.has(id)) {
         const next = clickSelection(interactionRef.current.selectionModel, curIds, sel.selected, id);

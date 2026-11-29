@@ -15,6 +15,7 @@ import { Combobox, type ComboboxOption } from "../ui/Combobox";
 import { TagChip } from "../tags/TagChip";
 import { UntranslatedRename } from "../tags/UntranslatedRename";
 import { useTagDisplay } from "../tags/TagDisplayContext";
+import { useCanActOnSelection } from "../wall/SelectionActionGate";
 import { AtSign, Ban, Check, Plus, Sparkles, Tags, Undo2 } from "lucide-react";
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
@@ -51,6 +52,7 @@ const byId = (tag: TagLabel): TagRef => ({ kind: "id", id: tag.id });
  */
 export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: Props) {
   const { t } = useTranslation("tags");
+  const canActOnSelection = useCanActOnSelection();
   const single = ids.length === 1 ? ids[0] : null;
   const [aliasFor, setAliasFor] = useState<TagLabel | null>(null);
   const [namespace, setNamespace] = useState<TagNamespace>("general");
@@ -101,7 +103,7 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
   const kind = parsed.namespace ?? namespace;
   const typed = (): TagRef | null => (parsed.name ? { kind: "named", namespace: kind, name: parsed.name, lang } : null);
   const decide = (kind: TagEdit["kind"], tag: TagRef | null = typed()) => {
-    if (!tag) return;
+    if (!tag || !canActOnSelection()) return;
     setText("");
     // 新建项上选的类别只管这一次。
     setNamespace("general");

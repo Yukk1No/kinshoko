@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
@@ -244,6 +244,73 @@ it("全选仍在加载时按 Delete 不会删除旧选择", async () => {
       { targets: cards.map(({ id }) => ({ imageId: id })), edits: [{ kind: "delete" }] },
     ]),
   );
+});
+
+it.each([
+  "toolbar trash",
+  "toolbar folder",
+  "menu trash",
+  "keyboard pin",
+  "menu pin",
+  "keyboard copy",
+  "menu copy",
+  "drag",
+  "tag",
+])("全选仍在加载时不操作旧选择（%s）", async (entry) => {
+  const cards = Array.from({ length: 501 }, (_, i) => workspaceCard({ id: `p${i}`, width: 100, height: 100 }));
+  const pending = Promise.withResolvers<typeof cards>();
+  backend(library, clean, {
+    workspace_browse: () => ({
+      cards: cards.slice(0, 500),
+      total: cards.length,
+      nextCursor: "next",
+      status: { revision: "fixture-0", libraries: [] },
+    }),
+    workspace_select_all: () => pending.promise,
+  });
+  render(<App />);
+  await screen.findAllByRole("img");
+  if (entry.endsWith("copy")) pick("p0");
+  else {
+    pick("p0", "p1");
+    expect(within(await bar()).getByText("已选 2 张")).toBeTruthy();
+  }
+  fireEvent.keyDown(card("p0"), { key: "a", ctrlKey: true });
+  expect(sent("workspace_select_all")).toHaveLength(1);
+  if (entry === "toolbar trash") {
+    fireEvent.click(within(await bar()).getByRole("button", { name: "移到回收站，Del" }));
+  } else if (entry === "toolbar folder") {
+    const put = within(await bar()).getByRole("button", { name: "移到文件夹" });
+    await waitFor(() => expect(put).toHaveProperty("disabled", false));
+    fireEvent.click(put);
+    fireEvent.click(await screen.findByRole("menuitem", { name: /发型/ }));
+  } else if (entry === "keyboard pin") {
+    fireEvent.keyDown(card("p0"), { key: "p" });
+  } else if (entry === "keyboard copy") {
+    fireEvent.keyDown(card("p0"), { key: "c", ctrlKey: true });
+  } else if (entry === "drag") {
+    const setData = vi.fn();
+    expect(fireEvent.dragStart(card("p0"), { dataTransfer: { setData } })).toBe(false);
+    expect(setData).not.toHaveBeenCalled();
+  } else if (entry === "tag") {
+    const input = screen.getByRole("combobox", { name: "标签名" });
+    input.focus();
+    fireEvent.change(input, { target: { value: "测试标签" } });
+    const list = await screen.findByRole("listbox", { name: "标签名" });
+    fireEvent.click(await within(list).findByRole("option", { name: /^新建/ }));
+  } else {
+    const menuName = { "menu pin": /钉住.*2/, "menu trash": /回收站/, "menu copy": /复制图片/ }[entry];
+    fireEvent.contextMenu(card("p0"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: menuName }));
+  }
+  await act(async () => {});
+  expect(sent("edit")).toHaveLength(0);
+  expect(sent("workspace_edit_sources")).toHaveLength(0);
+  expect(sent("pin_reference")).toHaveLength(0);
+  expect(sent("copy_reference_image")).toHaveLength(0);
+  expect(sent("edit_tags")).toHaveLength(0);
+  await act(() => pending.resolve(cards));
+  expect(within(await bar()).getByText("已选 501 张")).toBeTruthy();
 });
 
 it("全选后在查看器换图，返回墙上能删除当前选中的图", async () => {

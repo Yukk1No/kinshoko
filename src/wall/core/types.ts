@@ -96,6 +96,7 @@ export type WallSelectionConfig<T extends WallItem> = {
   selected: ReadonlySet<string>;
   onSelectionChange: (next: Set<string>, closingTray?: boolean) => void;
   onSelectAll?: () => boolean;
+  canActOnSelection?: () => boolean;
   onActivate: (item: T) => void;
   /** Map the last activated item id to a focus target id when `suspended` turns false. */
   resolveReturnTarget?: (lastActivatedId: string) => string | null;

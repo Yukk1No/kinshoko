@@ -153,6 +153,7 @@ export function Wall({
     pager,
     inflight,
     loadMoreRef,
+    canActOnSelection: selection.canActOnSelection,
     shownCards,
     pendingRemoval,
     setCards,
@@ -401,6 +402,7 @@ export function Wall({
           selected,
           onSelectionChange: selection.select,
           onSelectAll: selection.selectAll,
+          canActOnSelection: selection.canActOnSelection,
           onActivate: (item) => openCard(item.card),
           resolveReturnTarget: (lastId) => stackHolding(shownRef.current, lastId) ?? lastId,
           hasContextMenu: !!menu,
@@ -422,7 +424,7 @@ export function Wall({
           onItemKeyDown: (item, e, resolve) =>
             handleLibraryCardKey(item.card, e, (id) => selection.actionCards(resolve(id).map((x) => x.card)), {
               scope,
-              trashBlocked: selection.isSelectAllPending(),
+              canActOnSelection: selection.canActOnSelection,
               onCardCommand,
             }),
           onWallKeyDown: (e, resolve) =>
@@ -431,6 +433,7 @@ export function Wall({
               (id) => selection.actionCards(resolve(id).map((x) => x.card)),
               selection.selectedCards,
               onCardCommand,
+              selection.canActOnSelection,
             ),
         }}
         className="wall"

@@ -40,11 +40,11 @@ export function handleLibraryCardKey(
   resolveTargets: (id: string) => BrowserCard[],
   {
     scope,
-    trashBlocked,
+    canActOnSelection,
     onCardCommand,
   }: {
     scope: BrowseScope;
-    trashBlocked: boolean;
+    canActOnSelection: () => boolean;
     onCardCommand: ((command: CardCommand, cards: BrowserCard[], point: { x: number; y: number }) => void) | undefined;
   },
 ) {
@@ -57,7 +57,7 @@ export function handleLibraryCardKey(
         : null;
   if (!command || !onCardCommand) return;
   e.preventDefault();
-  if (command === "trash" && trashBlocked) return;
+  if (!canActOnSelection()) return;
   const rect = e.currentTarget.getBoundingClientRect();
   const acted = resolveTargets(card.id);
   onCardCommand(command, command === "crop" ? [card] : acted, {
@@ -72,8 +72,9 @@ export function handleLibraryWallKey(
   resolveTargets: (id: string) => BrowserCard[],
   selectedCards: () => BrowserCard[],
   onCardCommand: ((command: CardCommand, cards: BrowserCard[], point: { x: number; y: number }) => void) | undefined,
+  canActOnSelection: () => boolean,
 ) {
-  if (!keymapRegistry.matches("wall.copy", e.nativeEvent) || !onCardCommand) return;
+  if (!keymapRegistry.matches("wall.copy", e.nativeEvent) || !onCardCommand || !canActOnSelection()) return;
   const node = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item]") : null;
   const targetId = node?.dataset.wallItem;
   const acted = targetId ? resolveTargets(targetId) : selectedCards();
