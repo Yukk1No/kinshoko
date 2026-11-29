@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { flatCss } from "../test/flatCss";
 import { cssRule } from "../ui/cssRule";
-import css from "./pixiv.css?raw";
+import css from "./pixiv-account.css?raw";
 
 const HOVER = ".pw-account-item.is-control .k-select:hover:not([data-popup-open])";
 const CASCADE_KEEP =

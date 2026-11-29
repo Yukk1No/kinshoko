@@ -158,6 +158,8 @@ export default {
     favorite: "收藏",
     favoriteWork: "收藏“{{title}}”",
     favorited: "已收藏",
+    bookmark: "在 pixiv 收藏",
+    bookmarkWork: "在 pixiv 收藏“{{title}}”",
     unbookmark: "取消 pixiv 收藏",
     bookmarkFailed: "无法加入 pixiv 收藏：{{error}}",
     unbookmarkFailed: "无法取消 pixiv 收藏：{{error}}",

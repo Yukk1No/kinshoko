@@ -14,7 +14,7 @@ import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import { Tip } from "../ui/Tip";
 import { WinCtrls } from "../ui/WinCtrls";
-import { ArtistsView } from "./ArtistsView";
+import { type ArtistHead, ArtistsView } from "./ArtistsView";
 import { LibraryChip } from "./LibraryMenu";
 import {
   type InspectorControl,
@@ -82,7 +82,7 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
   const [place, setPlace] = useState<Place>("following");
   const [period, setPeriod] = useState<RankingPeriod>("day");
   const [visibility, setVisibility] = useState<Visibility>("public");
-  const [artist, setArtist] = useState<Artist | null>(null);
+  const [artist, setArtist] = useState<ArtistHead | null>(null);
   const wall = useRef<PixivWallHandle>(null);
   /** 新作与推荐那面墙上次停在哪一段。 */
   const homeAt = useRef<Home>("following");
@@ -139,7 +139,7 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
   };
   const home = isHome(place) && !results;
   const viewArtist = useCallback(
-    (a: Artist) => {
+    (a: ArtistHead) => {
       closeSearch();
       setArtist(a);
       setPlace("artists");

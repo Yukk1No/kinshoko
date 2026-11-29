@@ -1,7 +1,6 @@
 import { Search as SearchIcon, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Artist } from "../bindings/Artist";
 import type { PixivArtist } from "../bindings/PixivArtist";
 import { subscriptionSearchArtists } from "../ipc/pixivBrowse";
 import { keymapRegistry } from "../keymap/registry";
@@ -10,6 +9,7 @@ import { isComposingKey } from "../ui/composing";
 import { Segmented } from "../ui/Segmented";
 import { TARGET } from "../wall/wallShared";
 import { FollowButton } from "./PixivWall";
+import type { ArtistHead } from "./ArtistsView";
 import { PixivStatus } from "./Status";
 import { useFeedbackContext } from "./useFeedback";
 
@@ -126,7 +126,7 @@ export function SearchBox({
 }
 
 /** 按名字找到的画师（pixiv 的画师搜索），往下滚读下一页。点一位看作品。 */
-export function ArtistResults({ word, onArtist }: { word: string; onArtist: (artist: Artist) => void }) {
+export function ArtistResults({ word, onArtist }: { word: string; onArtist: (artist: ArtistHead) => void }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
   const [artists, setArtists] = useState<PixivArtist[]>([]);
@@ -203,7 +203,7 @@ export function ArtistResults({ word, onArtist }: { word: string; onArtist: (art
                 <button
                   type="button"
                   className="pw-artist"
-                  onClick={() => onArtist({ userId: a.userId, name: a.name })}
+                  onClick={() => onArtist({ userId: a.userId, name: a.name, avatar: a.avatar })}
                 >
                   <span className="pw-artist-name">{a.name}</span>
                   <span className="k-description">{t("browse.artistId", { id: a.userId })}</span>

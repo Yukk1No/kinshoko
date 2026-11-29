@@ -21,7 +21,8 @@ describe("应用内浏览的批量收藏与收图", () => {
     const panel = await inspectWork("作品1，画师");
     expect(within(panel).getByText("已收")).toBeTruthy();
     expect(within(panel).getByText("未收藏")).toBeTruthy();
-    expect(within(panel).getByRole("button", { name: "收藏" })).toBeTruthy();
+    // 图已收齐：心形动作只在 pixiv 收藏（#736）。
+    expect(within(panel).getByRole("button", { name: "在 pixiv 收藏" })).toBeTruthy();
     expect(within(card("作品1，画师")).queryByRole("img", { name: "已在 pixiv 收藏" })).toBeNull();
   });
 

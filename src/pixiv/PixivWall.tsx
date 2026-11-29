@@ -30,7 +30,7 @@ import { PixivWallCard as Card } from "./PixivWallCard";
 import { FullView, type MenuTarget, WorkMenu } from "./PixivWallParts";
 import type { CollectedPages, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
-import type { BatchMode } from "./workState";
+import { type BatchMode, workState } from "./workState";
 
 export { FollowButton } from "./FollowButton";
 
@@ -303,12 +303,14 @@ export function PixivWall({
       const id = item.work.id;
       const pages = collected.get(id);
       const isCollected = (item.page === null ? (pages?.size ?? 0) > 0 : !!pages?.has(item.page)) ? 1 : 0;
+      const isAll = workState(item.work, pages).allCollected ? 1 : 0;
       const isBusy = busy.has(id) ? 1 : 0;
       const isPending = feedback?.bookmarkPending(id) ? 1 : 0;
       const isBookmarked = (feedback?.bookmarked(item.work) ?? item.work.bookmarked) ? 1 : 0;
       const canCollect = onCollect ? 1 : 0;
+      const canBookmark = feedback ? 1 : 0;
       const isMeasuring = measuring === item.id ? 1 : 0;
-      return `${isCollected}|${isBusy}|${isPending}|${isBookmarked}|${canCollect}|${isMeasuring}`;
+      return `${isCollected}|${isAll}|${isBusy}|${isPending}|${isBookmarked}|${canCollect}|${canBookmark}|${isMeasuring}`;
     },
     renderCard: ({ item, box, selected: on, trayIndex, itemProps, toggleSelect }) => {
       const { work } = item;
@@ -330,6 +332,7 @@ export function PixivWall({
           />
         );
       }
+      const state = workState(work, collected.get(work.id));
       const inset = stackable(work) ? pixivStackInset(work, box.w) : 0;
       return (
         <Card
@@ -341,7 +344,8 @@ export function PixivWall({
           width={box.w}
           height={box.h}
           on={on}
-          collected={(collected.get(work.id)?.size ?? 0) > 0}
+          collected={state.collectedPages > 0}
+          allCollected={state.allCollected}
           busy={busy.has(work.id)}
           bookmarked={feedback?.bookmarked(work) ?? work.bookmarked}
           onCollect={onCollect ? collectViaRef : undefined}
