@@ -11,7 +11,9 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { deflateSync } from "node:zlib";
+import { diagnosticsLayout, diagnosticsLayoutCases } from "./lib/diagnostics-layout.mjs";
 import { createDriver } from "./lib/driver.mjs";
 import { chunk } from "./lib/fixtures.mjs";
 
@@ -317,6 +319,17 @@ try {
     return w.ids.length === 3 && w.loaded ? w : null;
   });
   assert(JSON.stringify(after.ids) === JSON.stringify(before.ids), "重开后资料库与图片墙原样恢复");
+
+  await session.click(await session.waitFor("设置按钮", "//button[@aria-label='设置']"));
+  await session.click(await session.waitFor("诊断页签", "//*[@role='tab' and normalize-space()='诊断']"));
+  await until("WebView2 版本", () =>
+    session.exec("return /^WebView2 \\d/.test(document.querySelector('.runtime-details .k-list-meta')?.textContent);"),
+  );
+  const layout = await session.exec(`return (${diagnosticsLayout})();`);
+  assert(
+    isDeepStrictEqual(layout, diagnosticsLayoutCases),
+    `诊断版本与状态按宽度并排或换行：${JSON.stringify(layout)}`,
+  );
   await session.close();
   session = null;
   result.status = "passed";
