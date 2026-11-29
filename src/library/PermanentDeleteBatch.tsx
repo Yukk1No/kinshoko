@@ -4,6 +4,7 @@ import { i18n } from "../i18n";
 import { AlertDialog } from "../ui/DialogShell";
 import type { LibraryDeletePreview } from "../bindings/LibraryDeletePreview";
 import type { LibraryTarget } from "../bindings/LibraryTarget";
+import { useCanActOnSelection } from "../wall/SelectionActionGate";
 import {
   describeCommandError,
   errorText,
@@ -47,6 +48,7 @@ export function PermanentDeleteBatchConfirm({
   const [previews, setPreviews] = useState<LibraryDeletePreview[] | null>(null);
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
+  const canActOnSelection = useCanActOnSelection();
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -92,7 +94,7 @@ export function PermanentDeleteBatchConfirm({
   const count = (libraryId: string) => pending.filter((target) => target.libraryId === libraryId).length;
 
   const confirm = () => {
-    if (!previews || total === 0) return;
+    if (!previews || total === 0 || !canActOnSelection()) return;
     setBusy(true);
     permanentDeleteBatch(
       ready.map((p) => ({ libraryId: p.libraryId, imageIds: p.preview!.imageIds, token: p.preview!.token })),

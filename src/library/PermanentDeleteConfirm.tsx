@@ -4,6 +4,7 @@ import { AlertDialog } from "../ui/DialogShell";
 import type { PermanentDeletePreview } from "../bindings/PermanentDeletePreview";
 import { isDeletePreviewStale, permanentDelete, previewEmptyTrash, previewPermanentDelete } from "../ipc";
 import { errorText } from "../ipc/commandError";
+import { useCanActOnSelection } from "../wall/SelectionActionGate";
 
 /**
  * 永久删除的确认（#67）：列出会受影响的参考组；没有时直接确认。执行时预览已过期（回收站、
@@ -30,6 +31,7 @@ export function PermanentDeleteConfirm({
   const [preview, setPreview] = useState<PermanentDeletePreview | null>(null);
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
+  const canActOnSelection = useCanActOnSelection();
   const key = JSON.stringify([libraryId, ids, safeMode, Boolean(emptyTrash)]);
   const currentKey = useRef(key);
   currentKey.current = key;
@@ -65,7 +67,7 @@ export function PermanentDeleteConfirm({
   }, [libraryId, key]);
 
   const confirm = () => {
-    if (!preview) return;
+    if (!preview || (!emptyTrash && !canActOnSelection())) return;
     setBusy(true);
     permanentDelete(libraryId, preview.imageIds, preview.token).then(
       () => {

@@ -18,6 +18,7 @@ import { TagPanel } from "./TagPanel";
 import { DEFAULT_SAFE_MODE_SCOPE, ratingInSafeScope } from "../shell/safeLens";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
+import { useCanActOnSelection } from "../wall/SelectionActionGate";
 
 type Props = {
   libraryId: string;
@@ -310,6 +311,7 @@ export function SelectionPanel({
   generation = 0,
 }: Props) {
   const { t } = useTranslation("inspector");
+  const canActOnSelection = useCanActOnSelection();
   const ids = [...selected];
   const single = ids.length === 1 ? ids[0] : null;
   // 读到的详情记着它属于哪一次读取与哪座资料库：切换选中图时先留着上一张的（不可操作），新的到了再换（#158）。
@@ -382,8 +384,9 @@ export function SelectionPanel({
     };
   }, []);
 
-  const edit = (edits: ImageEdit[]) =>
-    editImages(libraryId, ids, edits).then(
+  const edit = (edits: ImageEdit[]) => {
+    if (!canActOnSelection()) return;
+    void editImages(libraryId, ids, edits).then(
       (details) => {
         if (currentKey.current !== requestKey) return;
         // 写入已成功：最新详情直接交回镜像，还在路上的旧读取不能把它盖掉。
@@ -394,6 +397,7 @@ export function SelectionPanel({
         if (currentKey.current === requestKey) onError(e);
       },
     );
+  };
 
   const commitNoteEdit = (
     targetLibraryId: string,

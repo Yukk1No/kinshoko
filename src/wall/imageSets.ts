@@ -31,6 +31,23 @@ export function pagesOf(cards: readonly BrowserCard[]): BrowserCard[] {
   return cards.flatMap((card) => (card.set ? (card.set.pages as BrowserCard[]) : [card]));
 }
 
+export function cardsById(cards: readonly BrowserCard[]): Map<string, BrowserCard> {
+  return new Map(pagesOf(cards).map((card) => [card.id, card]));
+}
+
+export function coversSelection(cards: ReadonlyMap<string, BrowserCard>, selected: ReadonlySet<string>): boolean {
+  if (!selected.size || selected.size > cards.size) return false;
+  for (const id of selected) if (!cards.has(id)) return false;
+  return true;
+}
+
+export function selectedImages(cards: ReadonlyMap<string, BrowserCard>, selected: ReadonlySet<string>): BrowserCard[] {
+  return [...selected].flatMap((id) => {
+    const card = cards.get(id);
+    return card ? [card] : [];
+  });
+}
+
 export function withoutPages(cards: BrowserCard[], ids: ReadonlySet<string>): BrowserCard[] {
   return cards.flatMap((card) => {
     if (!card.set) return ids.has(card.id) ? [] : [card];

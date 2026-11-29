@@ -87,6 +87,7 @@ macro_rules! command_registry {
             source_actions::workspace_edit_sources,
             workspace::workspace_status,
             workspace::workspace_browse,
+            workspace::workspace_select_all,
             workspace::workspace_resolve,
             workspace::workspace_candidates,
             workspace::workspace_library_candidates,

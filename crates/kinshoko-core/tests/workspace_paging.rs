@@ -44,6 +44,68 @@ fn files(dir: &std::path::Path, libraries: &[&Library], red: u8) -> Vec<String> 
 }
 
 #[test]
+fn select_all_uses_the_browse_scope_and_is_not_limited_to_the_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let library = device
+        .create(&dir.path().join("library"), "Library")
+        .unwrap();
+    let inside = [11, 22].map(|red| files(dir.path(), &[&library], red).remove(0));
+    files(dir.path(), &[&library], 33);
+    let folder_id = library.create_folder("Folder", None).unwrap();
+    let child_id = library.create_folder("Child", Some(&folder_id)).unwrap();
+    library
+        .edit(
+            &inside[..1],
+            &[ImageEdit::AddToFolder {
+                folder_id: folder_id.clone(),
+            }],
+        )
+        .unwrap();
+    library
+        .edit(
+            &inside[1..],
+            &[ImageEdit::AddToFolder {
+                folder_id: child_id,
+            }],
+        )
+        .unwrap();
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let mut workspace = Workspace::open(&app).unwrap();
+    let mut query = WorkspaceQuery {
+        scope: WorkspaceScope::Library {
+            library_id: library.info().id.clone(),
+            scope: BrowseScope::FolderTree { id: folder_id },
+        },
+        ..query()
+    };
+    let first = workspace
+        .browse(&device, &mut catalog, &query, true)
+        .unwrap();
+    assert_eq!(first.cards.len(), 1);
+    query.cursor = Some(first.next_cursor.unwrap());
+    let selected = workspace
+        .select_all(&device, &mut catalog, &query, true)
+        .unwrap();
+    assert_eq!(selected.len(), 2);
+    assert_eq!(selected[0].id, first.cards[0].id);
+    assert!(
+        inside
+            .iter()
+            .all(|id| selected.iter().any(|card| &card.image_id == id))
+    );
+    assert!(selected.iter().all(|card| card.placeholder.is_none()));
+
+    query.scope = WorkspaceScope::All;
+    assert!(
+        workspace
+            .select_all(&device, &mut catalog, &query, true)
+            .is_err()
+    );
+}
+
+#[test]
 fn browse_can_read_a_page_while_file_import_waits_to_publish() {
     use kinshoko_core::PublicationGate;
     use kinshoko_core::library::LibraryEvent;

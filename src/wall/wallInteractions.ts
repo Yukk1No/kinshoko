@@ -40,9 +40,11 @@ export function handleLibraryCardKey(
   resolveTargets: (id: string) => BrowserCard[],
   {
     scope,
+    canActOnSelection,
     onCardCommand,
   }: {
     scope: BrowseScope;
+    canActOnSelection: () => boolean;
     onCardCommand: ((command: CardCommand, cards: BrowserCard[], point: { x: number; y: number }) => void) | undefined;
   },
 ) {
@@ -55,9 +57,10 @@ export function handleLibraryCardKey(
         : null;
   if (!command || !onCardCommand) return;
   e.preventDefault();
+  if (!canActOnSelection()) return;
   const rect = e.currentTarget.getBoundingClientRect();
   const acted = resolveTargets(card.id);
-  onCardCommand(command, command === "crop" ? acted.filter((c) => c.id === card.id) : acted, {
+  onCardCommand(command, command === "crop" ? [card] : acted, {
     x: rect.left + rect.width / 2,
     y: rect.top + rect.height / 2,
   });
@@ -67,14 +70,14 @@ export function handleLibraryCardKey(
 export function handleLibraryWallKey(
   e: KeyboardEvent<HTMLDivElement>,
   resolveTargets: (id: string) => BrowserCard[],
-  cards: readonly BrowserCard[],
-  selected: ReadonlySet<string>,
+  selectedCards: () => BrowserCard[],
   onCardCommand: ((command: CardCommand, cards: BrowserCard[], point: { x: number; y: number }) => void) | undefined,
+  canActOnSelection: () => boolean,
 ) {
-  if (!keymapRegistry.matches("wall.copy", e.nativeEvent) || !onCardCommand) return;
+  if (!keymapRegistry.matches("wall.copy", e.nativeEvent) || !onCardCommand || !canActOnSelection()) return;
   const node = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item]") : null;
   const targetId = node?.dataset.wallItem;
-  const acted = targetId ? resolveTargets(targetId) : cards.filter((c) => selected.has(c.id));
+  const acted = targetId ? resolveTargets(targetId) : selectedCards();
   if (!acted.length) return;
   e.preventDefault();
   const rect = (node ?? e.currentTarget).getBoundingClientRect();

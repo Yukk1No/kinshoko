@@ -1,0 +1,133 @@
+import { useCallback, useRef, useState } from "react";
+import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
+import { isLensChanged, workspaceSelectAll } from "../ipc";
+import { cardsById, coversSelection, selectedImages } from "./imageSets";
+import { PAGE, type BrowserCard, type BrowsePager, type SelectAllCards, type WallProps } from "./wallShared";
+
+type SelectAllRequest = { isCurrent: () => boolean; picked?: ReadonlySet<string> };
+
+export function useWallSelectAll({
+  query,
+  safeMode,
+  pager,
+  selected,
+  cards,
+  shown,
+  openSet,
+  viewerOpen,
+  onSelectionChange,
+  selectAllSnapshot,
+  onError,
+}: {
+  query: Pick<WorkspaceQuery, "scope" | "conditions" | "stackSets" | "cursor">;
+  safeMode: boolean;
+  pager: BrowsePager;
+  selected: ReadonlySet<string>;
+  cards: BrowserCard[];
+  shown: BrowserCard[];
+  openSet: string | null;
+  viewerOpen: boolean;
+  onSelectionChange: WallProps["onSelectionChange"];
+  selectAllSnapshot: WallProps["selectAllSnapshot"];
+  onError: (error: unknown) => void;
+}) {
+  const [localSnapshot, setLocalSnapshot] = useState<SelectAllCards>(() => new Map());
+  if (localSnapshot.size && !coversSelection(localSnapshot, selected)) setLocalSnapshot(new Map());
+  const results = selectAllSnapshot?.cards ?? localSnapshot;
+  const setResults = selectAllSnapshot?.setCards ?? setLocalSnapshot;
+  const live = useRef({ selected, viewerOpen, onSelectionChange, setResults, results });
+  live.current = { selected, viewerOpen, onSelectionChange, setResults, results };
+  const pending = useRef<SelectAllRequest | null>(null);
+  const pendingSelectAll = () => (pending.current?.isCurrent() ? pending.current : null);
+  const canActOnSelection = useCallback(() => !pending.current?.isCurrent(), []);
+  const select = (next: Set<string>) => {
+    pending.current = null;
+    if (results.size) {
+      next = new Set(next);
+      for (const card of cards) {
+        if (!card.set || card.set.key === openSet) continue;
+        if (next.has(card.id)) {
+          for (const page of card.set.pages) {
+            if (selected.has(page.id) || !selected.has(card.id)) next.add(page.id);
+          }
+        } else if (selected.has(card.id)) {
+          for (const page of card.set.pages) next.delete(page.id);
+        }
+      }
+      const loaded = cardsById(cards);
+      setResults(
+        new Map(
+          [...next].flatMap((id) => {
+            const card = results.get(id) ?? loaded.get(id);
+            return card ? [[id, card]] : [];
+          }),
+        ),
+      );
+    }
+    onSelectionChange(next);
+  };
+  const needsValidation = useCallback((page: BrowserCard[]) => {
+    const { selected, results } = live.current;
+    if (!selected.size || !results.size) return false;
+    const loaded = cardsById(page);
+    return [...selected].some((id) => !loaded.has(id));
+  }, []);
+  const revalidate = useCallback((cards: BrowserCard[]) => {
+    const { selected, results, setResults } = live.current;
+    if (results.size) setResults(cardsById(selectedImages(cardsById(cards), selected)));
+  }, []);
+
+  const selectAll = () => {
+    pending.current = null;
+    const pick = (cards: BrowserCard[]) => {
+      const picked = cardsById(cards);
+      const ids = new Set(picked.keys());
+      live.current.setResults(picked);
+      live.current.onSelectionChange(ids);
+      return ids;
+    };
+    if (!query.cursor) {
+      pick(cards);
+      return true;
+    }
+    const token = pager.token();
+    const request: SelectAllRequest = {
+      isCurrent: () =>
+        pending.current === request &&
+        pager.current(token) &&
+        live.current.selected === selected &&
+        !live.current.viewerOpen,
+    };
+    pending.current = request;
+    const finish = () => {
+      const accept = request.isCurrent();
+      if (pending.current === request) pending.current = null;
+      return accept;
+    };
+    void workspaceSelectAll({ ...query, limit: PAGE, knownPlaceholders: [] }, safeMode).then(
+      (cards) => {
+        if (!finish()) return;
+        request.picked = pick(cards);
+      },
+      (error) => {
+        if (finish() && !isLensChanged(error)) onError(error);
+      },
+    );
+    return true;
+  };
+
+  const selectedCards = () =>
+    results.size ? selectedImages(results, selected) : shown.filter((card) => selected.has(card.id));
+
+  return {
+    select,
+    selectAll,
+    canActOnSelection,
+    pendingSelectAll,
+    preserveTraySelection: results.size > 0,
+    needsValidation,
+    revalidate,
+    actionCards: (cards: BrowserCard[]) => (results.size && selected.has(cards[0]?.id) ? selectedCards() : cards),
+    selectedCards,
+  };
+}

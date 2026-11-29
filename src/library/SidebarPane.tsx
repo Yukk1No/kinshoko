@@ -7,6 +7,7 @@ import type { FolderNode } from "../bindings/FolderNode";
 import type { Sidebar } from "../bindings/Sidebar";
 import { createFolder, deleteFolder, editImages, moveFolder, renameFolder, restoreFolder } from "../ipc";
 import { DRAG_IMAGE_SOURCES, DRAG_IMAGES } from "../wall/Wall";
+import { useCanActOnSelection } from "../wall/SelectionActionGate";
 import { Folder, FolderPlus, FolderUp, FolderX, Inbox, Pencil } from "lucide-react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { FluidList, FluidRow } from "../ui/FluidList";
@@ -86,6 +87,7 @@ export function SidebarPane({
   onCreatingDone,
 }: Props) {
   const { t } = useTranslation("library");
+  const canActOnSelection = useCanActOnSelection();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   /** 右键“新建子文件夹”所在的文件夹。 */
@@ -169,7 +171,7 @@ export function SidebarPane({
   const drop = (folderId: string) => (e: DragEvent) => {
     e.preventDefault();
     setDropTarget(null);
-    if (typeof e.dataTransfer?.getData !== "function") return;
+    if (!canActOnSelection() || typeof e.dataTransfer?.getData !== "function") return;
     try {
       const images = droppedImages(e, libraryId);
       if (images.length) void run(editImages(libraryId, images, [{ kind: "addToFolder", folderId }]));

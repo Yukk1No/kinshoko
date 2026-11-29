@@ -15,6 +15,7 @@ export function useWallHandle({
   pager,
   inflight,
   loadMoreRef,
+  canActOnSelection,
   shownCards,
   pendingRemoval,
   setCards,
@@ -26,6 +27,7 @@ export function useWallHandle({
   pager: BrowsePager;
   inflight: MutableRefObject<number | null>;
   loadMoreRef: MutableRefObject<() => void>;
+  canActOnSelection: () => boolean;
   shownCards: MutableRefObject<BrowserCard[]>;
   pendingRemoval: MutableRefObject<Set<string>>;
   setCards: Dispatch<SetStateAction<BrowserCard[]>>;
@@ -48,6 +50,7 @@ export function useWallHandle({
       selectAll() {
         coreRef.current?.selectAll();
       },
+      canActOnSelection,
       remove(ids) {
         const removing = new Set(ids);
         const original = shownCards.current;
@@ -117,6 +120,17 @@ export function useWallHandle({
         };
       },
     }),
-    [coreRef, pager, inflight, loadMoreRef, shownCards, pendingRemoval, setCards, setTotal, setStacked],
+    [
+      coreRef,
+      pager,
+      inflight,
+      loadMoreRef,
+      canActOnSelection,
+      shownCards,
+      pendingRemoval,
+      setCards,
+      setTotal,
+      setStacked,
+    ],
   );
 }
