@@ -26,6 +26,7 @@ export const PixivWallCard = memo(function PixivWallCard({
   allCollected,
   busy,
   bookmarked,
+  arriving = false,
   onCollect,
   itemProps,
   stack,
@@ -41,6 +42,8 @@ export const PixivWallCard = memo(function PixivWallCard({
   allCollected: boolean;
   busy: boolean;
   bookmarked: boolean;
+  /** 关上安全模式时正从封印书飞回来（#737）：落定之前藏着。 */
+  arriving?: boolean;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   itemProps?: WallCardItemProps;
   /** 多页作品叠成一摞（#734）：四周的纸边、露出的纸与张数按钮。 */
@@ -58,11 +61,12 @@ export const PixivWallCard = memo(function PixivWallCard({
     <>
       <MediaCardFrame
         {...itemProps}
-        className="pw-card"
+        className={arriving ? "pw-card is-arriving" : "pw-card"}
         selected={on}
         stacked={!!stack}
         layers={stack?.layers}
         data-work={work.id}
+        data-explicit={work.explicit || undefined}
         role="option"
         tabIndex={0}
         aria-selected={on}

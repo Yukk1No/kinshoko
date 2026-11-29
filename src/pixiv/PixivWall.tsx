@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -31,6 +32,7 @@ import { PixivViewer } from "./PixivViewer";
 import { type MenuTarget, WorkMenu } from "./PixivWallParts";
 import type { CollectedPages, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
+import { usePixivSeal } from "./usePixivSeal";
 import { usePixivViewing } from "./usePixivViewing";
 import { type BatchMode, workState } from "./workState";
 
@@ -109,10 +111,15 @@ export function PixivWall({
   const [measuring, setMeasuring] = useState<string | null>(null);
 
   // 安全模式开着时 pixiv 标为 R-18 的作品不显示（#461），选中的也随之放下。
-  const shown = useMemo(
-    () => sections.map((s) => ({ key: s.key, works: safe ? s.works.filter((w) => !w.explicit) : s.works })),
-    [sections, safe],
-  );
+  // 墙上的 R-18 作品随封印演出离开、回来（#737）；查看器的翻页顺序立刻按安全模式走。
+  const viewerOpen = useRef(false);
+  const seal = usePixivSeal({
+    safe,
+    scroller: () => wallRef.current?.scroller() ?? null,
+    viewerOpen: () => viewerOpen.current,
+  });
+  const shown = useMemo(() => withoutExplicit(sections, seal.hideExplicit), [sections, seal.hideExplicit]);
+  const viewable = useMemo(() => withoutExplicit(sections, safe), [sections, safe]);
 
   const { wallSections, trayAt } = useMemo(() => {
     let flat = 0;
@@ -270,13 +277,14 @@ export function PixivWall({
 
   // 查看器（#735）：先翻完这件作品的各页，再接着墙上的下一件；翻到哪一格，墙上的选择就换成哪一格。
   const viewing = usePixivViewing({
-    sections: shown,
+    sections: viewable,
     active,
     onNearEnd,
     select: (hostId, page) =>
       setSelected(new Set([live.current.tray?.id === hostId ? pageItemId(hostId, page) : hostId])),
   });
   const { openWork, current: viewed } = viewing;
+  viewerOpen.current = viewed !== null;
   const reportViewer = inspector?.reportViewer;
   useLayoutEffect(() => reportViewer?.(owner, viewed !== null), [reportViewer, owner, viewed]);
   useLayoutEffect(() => () => reportViewer?.(owner, false), [reportViewer, owner]);
@@ -322,7 +330,8 @@ export function PixivWall({
       const canCollect = onCollect ? 1 : 0;
       const canBookmark = feedback ? 1 : 0;
       const isMeasuring = measuring === item.id ? 1 : 0;
-      return `${isCollected}|${isAll}|${isBusy}|${isPending}|${isBookmarked}|${canCollect}|${canBookmark}|${isMeasuring}`;
+      const isArriving = seal.arriving.has(id) ? 1 : 0;
+      return `${isCollected}|${isAll}|${isBusy}|${isPending}|${isBookmarked}|${canCollect}|${canBookmark}|${isMeasuring}|${isArriving}`;
     },
     renderCard: ({ item, box, selected: on, trayIndex, itemProps, toggleSelect }) => {
       const { work } = item;
@@ -360,6 +369,7 @@ export function PixivWall({
           allCollected={state.allCollected}
           busy={busy.has(work.id)}
           bookmarked={feedback?.bookmarked(work) ?? work.bookmarked}
+          arriving={seal.arriving.has(work.id)}
           onCollect={onCollect ? collectViaRef : undefined}
           stack={
             stackable(work)
@@ -424,6 +434,7 @@ export function PixivWall({
         }}
         className="pw-wall"
         canvasClassName="pw-canvas"
+        afterCanvas={createPortal(<div className="fx-layer" ref={seal.fxHost} aria-hidden="true" />, document.body)}
         role="listbox"
         ariaLabel={t("browse.wall")}
         ariaMultiselectable
@@ -464,6 +475,10 @@ export function PixivWall({
       )}
     </div>
   );
+}
+
+function withoutExplicit(sections: WallSection[], hide: boolean): WallSection[] {
+  return sections.map((s) => ({ key: s.key, works: hide ? s.works.filter((w) => !w.explicit) : s.works }));
 }
 
 function dedupe(works: PixivWork[]): PixivWork[] {

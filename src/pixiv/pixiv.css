@@ -225,6 +225,14 @@
   object-fit: contain;
 }
 
+/* 关上安全模式时从封印书飞回来的卡片（#737）：飞行的影子落定之前藏着。 */
+.pw-card.is-arriving,
+.pw-card.is-arriving + .pw-heart,
+.pw-card.is-arriving + .card-count,
+.pw-card.is-arriving + .card-count + .pw-heart {
+  visibility: hidden;
+}
+
 /* 图上的小标签（页数、已收、正在收）：标签底色上的胶囊，12 px。 */
 .pw-collected {
   display: inline-flex;
