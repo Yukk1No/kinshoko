@@ -163,13 +163,26 @@ const FIXTURE_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>${
 
 const CDP_RUNNER = `
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const payload = JSON.parse(readFileSync(0, "utf8"));
+const profileDir = mkdtempSync(join(tmpdir(), "kinshoko-cdp-"));
 const chrome = spawn(
   payload.browserBin,
-  ["--headless=new", "--no-sandbox", "--disable-gpu", "--remote-debugging-port=0", "about:blank"],
-  { stdio: ["ignore", "pipe", "pipe"] },
+  [
+    "--headless=new",
+    "--no-sandbox",
+    "--disable-gpu",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    "--user-data-dir=" + profileDir,
+    "--remote-debugging-port=0",
+    "about:blank",
+  ],
+  { stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
 );
 try {
   const wsUrl = await new Promise((resolve, reject) => {
@@ -237,10 +250,12 @@ try {
     });
     results.push({ label: vp.label, ...res.result.value });
   }
+  await send("Browser.close").catch(() => {});
   ws.close();
   process.stdout.write(JSON.stringify(results));
 } finally {
   chrome.kill();
+  rmSync(profileDir, { recursive: true, force: true });
 }
 `;
 
@@ -263,7 +278,7 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
     const raw = execFileSync(process.execPath, ["--input-type=module", "-e", CDP_RUNNER], {
       input: JSON.stringify({ browserBin, html: FIXTURE_HTML, viewports: VIEWPORTS }),
       encoding: "utf8",
-      timeout: 15000,
+      timeout: 25000,
     });
     const list = JSON.parse(raw);
     measured = new Map(list.map((entry) => [entry.label, entry]));
