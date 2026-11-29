@@ -200,11 +200,11 @@ export function PixivWall({
         e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item], [data-wall-control]") : null;
       if ((at?.dataset.wallItem ?? at?.dataset.wallControl) !== measuring) cancelMeasure();
     };
-    // 键盘移到别的格子、按 Esc：同样不再打开。
+    // 键盘上除了在这一摞上再按 Enter，别的键（方向键、Tab、Esc……）都可能把焦点移走：同样不再打开。
     const onKey = (e: KeyboardEvent) => {
       const at =
         e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item], [data-wall-control]") : null;
-      if (e.key === "Escape" || (at?.dataset.wallItem ?? at?.dataset.wallControl) !== measuring) cancelMeasure();
+      if (e.key !== "Enter" || (at?.dataset.wallItem ?? at?.dataset.wallControl) !== measuring) cancelMeasure();
     };
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey, true);

@@ -154,6 +154,19 @@ describe("订阅墙上的一摞与托盘", () => {
     expect(tray()).toBeNull();
   });
 
+  it("读尺寸时用方向键离开这一摞也不再开托盘", async () => {
+    renderHome();
+    const stack = await screen.findByRole("option", { name: "作品5，画师" });
+    stack.focus();
+    fireEvent.keyDown(stack, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "正在读取各页" })).toBeTruthy();
+    fireEvent.keyDown(stack, { key: "ArrowRight" });
+    finishLoads();
+    await waitFor(() => expect(screen.getByRole("button", { name: "3 页" })).toBeTruthy());
+    expect(tray()).toBeNull();
+    expect(document.activeElement).not.toBe(stack);
+  });
+
   it("托盘里的选择、Esc 两段与焦点回到这一摞，同图片墙", async () => {
     renderHome();
     await openTrayOf5();
