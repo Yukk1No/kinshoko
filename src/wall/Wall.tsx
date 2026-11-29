@@ -227,9 +227,12 @@ export function Wall({
     releaseOnScreen,
   });
 
-  const [menuTarget, setMenuTarget] = useState<WallMenuTarget | null>(null);
+  const [menuCapture, setMenuCapture] = useState<{ target: WallMenuTarget; followsSelection: boolean } | null>(null);
+  const menuTarget = menuCapture?.target;
   const activeMenuTarget =
-    menuTarget?.kind === "cards" ? { ...menuTarget, cards: selection.actionCards(menuTarget.cards) } : menuTarget;
+    menuTarget?.kind === "cards" && menuCapture?.followsSelection
+      ? { ...menuTarget, cards: selection.actionCards(menuTarget.cards) }
+      : menuTarget;
   const { openTray, closeTray } = useTrayGhosts({
     coreRef,
     shown,
@@ -364,7 +367,7 @@ export function Wall({
     <ContextMenu.Root
       disabled={!menu}
       onOpenChange={(next) => {
-        if (!next) setMenuTarget(null);
+        if (!next) setMenuCapture(null);
       }}
     >
       <MasonryWall
@@ -411,15 +414,13 @@ export function Wall({
           resolveReturnTarget: (lastId) => stackHolding(shownRef.current, lastId) ?? lastId,
           hasContextMenu: !!menu,
           onContextTarget: (target) =>
-            setMenuTarget(
-              target.kind === "items"
-                ? {
-                    kind: "cards",
-                    cards: target.items.map((item) => item.card),
-                    point: target.point,
-                  }
-                : target,
-            ),
+            setMenuCapture({
+              target:
+                target.kind === "items"
+                  ? { kind: "cards", cards: target.items.map((item) => item.card), point: target.point }
+                  : target,
+              followsSelection: target.kind === "items" && selected.has(target.items[0].id),
+            }),
           onDragItems:
             dragMode === "disabled"
               ? undefined
