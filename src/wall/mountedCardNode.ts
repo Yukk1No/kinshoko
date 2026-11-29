@@ -4,7 +4,7 @@ import type { Box, Layout, WallItem } from "./core";
 import type { OpenTraySpan } from "./imageSets";
 import { veiledSheets } from "./imageSets";
 import { wallCardNode, type CardHandlers } from "./WallCard";
-import type { BrowserCard, WallProps } from "./wallShared";
+import { imageDragMode, type BrowserCard, type WallProps } from "./wallShared";
 
 export type RenderedCards = RenderedItemCache<WallCardItem>;
 export type WallCardItem = WallItem & { card: BrowserCard };
@@ -56,7 +56,7 @@ export function cardRenderKey({
   tier,
   language,
   veiledPages,
-  scopeKind,
+  dragMode,
 }: {
   uiScale: number;
   veiled: boolean;
@@ -65,9 +65,9 @@ export function cardRenderKey({
   tier: number;
   language: string;
   veiledPages: string;
-  scopeKind: string | undefined;
+  dragMode: ReturnType<typeof imageDragMode>;
 }): string {
-  return `${uiScale}|${veiled}|${leaving}|${landing}|${tier}|${language}|${veiledPages}|${scopeKind ?? ""}`;
+  return `${uiScale}|${veiled}|${leaving}|${landing}|${tier}|${language}|${veiledPages}|${dragMode}`;
 }
 
 const noopHandlersRef = {
@@ -122,7 +122,7 @@ export function mountedCardNode({
   const card = shown[i];
   const b: Box = layout.boxes[i];
   const trayPage = tray && i >= tray.at && i < tray.at + tray.count ? i - tray.at + 1 : 0;
-  const scopeKind = workspaceScope?.kind;
+  const dragMode = imageDragMode(workspaceScope);
   const item: WallCardItem = { id: card.id, width: card.width, height: card.height, card };
   return resolveCachedCardNode({
     item,
@@ -145,7 +145,7 @@ export function mountedCardNode({
           tier,
           language,
           veiledPages: veiledSheets(c, safeMode, revealed),
-          scopeKind,
+          dragMode,
         }),
       renderCard: ({ item: wrapped, box }) => {
         const c = wrapped.card;
@@ -161,7 +161,7 @@ export function mountedCardNode({
           veiled,
           leaving,
           selected,
-          workspaceScope,
+          dragMode,
           cardHandlers,
           lastOpened,
           trayPage,

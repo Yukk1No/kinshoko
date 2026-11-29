@@ -21,6 +21,7 @@ import {
   type BrowsePager,
   type WallProps,
   createLocalBrowsePager,
+  imageDragMode,
 } from "./wallShared";
 import { wallCardNode, type CardHandlers } from "./WallCard";
 import { cardInset, expandTray, TRAY_PAD, useOpenTray, veiledSheets, stackHolding, storableAnchor } from "./imageSets";
@@ -279,6 +280,7 @@ export function Wall({
     [shown, uiScale],
   );
 
+  const dragMode = imageDragMode(workspaceScope);
   const cardAdapter: WallCardAdapter<WallCardItem> = {
     sameItem: (a, b) => sameBrowserCard(a.card, b.card),
     renderKey: ({ card }) =>
@@ -290,7 +292,7 @@ export function Wall({
         tier,
         language,
         veiledPages: veiledSheets(card, safeMode, revealed),
-        scopeKind: workspaceScope?.kind,
+        dragMode,
       }),
     renderCard: ({ item, box, trayIndex, itemProps, toggleSelect }) => {
       const card = item.card;
@@ -303,7 +305,7 @@ export function Wall({
         veiled,
         leaving: card.adult && safeMode,
         selected,
-        workspaceScope,
+        dragMode,
         cardHandlers,
         lastOpened,
         trayPage: trayIndex,
@@ -388,12 +390,15 @@ export function Wall({
                 ? { kind: "cards", cards: target.items.map((item) => item.card), point: target.point }
                 : target,
             ),
-          onDragItems: (dragged, e) =>
-            buildLibraryDragPayload(
-              dragged.map((item) => item.card),
-              workspaceScope,
-              e,
-            ),
+          onDragItems:
+            dragMode === "disabled"
+              ? undefined
+              : (dragged, e) =>
+                  buildLibraryDragPayload(
+                    dragged.map((item) => item.card),
+                    workspaceScope,
+                    e,
+                  ),
           onItemKeyDown: (item, e, resolve) =>
             handleLibraryCardKey(item.card, e, (id) => resolve(id).map((x) => x.card), { scope, onCardCommand }),
           onWallKeyDown: (e, resolve) =>
