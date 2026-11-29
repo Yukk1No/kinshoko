@@ -121,6 +121,28 @@ fn imported_files_keep_their_bytes_and_show_at_their_upright_size() {
 }
 
 #[test]
+fn a_zero_byte_jpg_is_reported_as_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::create(&dir.path().join("lib"), "库").unwrap();
+    let folder = dir.path().join("in");
+    std::fs::create_dir(&folder).unwrap();
+    let path = folder.join("empty.jpg");
+    std::fs::write(&path, []).unwrap();
+
+    for source in [&path, &folder] {
+        let report = import_all(&library, std::slice::from_ref(source));
+        let item = report.items.iter().find(|item| item.path == path).unwrap();
+        assert_eq!(
+            serde_json::to_value(&item.outcome).unwrap(),
+            serde_json::json!({ "kind": "emptyFile" })
+        );
+        assert!(report.retry_source().is_none());
+        assert_eq!(report.without_content_details().items.len(), 1);
+    }
+    assert!(all(&library).is_empty());
+}
+
+#[test]
 fn a_folder_import_walks_subfolders_and_lists_each_file_that_did_not_come_in() {
     let dir = tempfile::tempdir().unwrap();
     let library = Library::create(&dir.path().join("lib"), "库").unwrap();
@@ -148,6 +170,7 @@ fn a_folder_import_walks_subfolders_and_lists_each_file_that_did_not_come_in() {
                 ImportOutcome::Imported { .. } => "imported",
                 ImportOutcome::Merged { .. } => "merged",
                 ImportOutcome::Unsupported => "unsupported",
+                ImportOutcome::EmptyFile => "emptyFile",
                 ImportOutcome::ReadFailed { .. } => "failed",
                 ImportOutcome::Refreshed { .. } => "refreshed",
                 ImportOutcome::NewVersion { .. } => "newVersion",

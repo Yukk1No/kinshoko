@@ -286,6 +286,10 @@ fn imported_image_id(
 ) -> Result<String, Error> {
     match outcome {
         ImportOutcome::ReadFailed { reason } => Err(error(Box::new(reason))),
+        ImportOutcome::EmptyFile => Err(error(Box::new(crate::CommandError::new(
+            crate::command_error::ErrorKind::ImportEmptyFile,
+            "Empty file",
+        )))),
         ImportOutcome::Unsupported => Err(error(Box::new(crate::CommandError::new(
             crate::command_error::ErrorKind::PackageImageUnsupported,
             "不是支持的图片格式",

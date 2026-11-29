@@ -86,6 +86,7 @@
 }
 
 .k-media-card.is-stack .k-media-card-content {
+  inset: var(--stack-inset, 0);
   background: var(--card);
   box-shadow:
     0 0 0 0.5px var(--sheet-edge),
@@ -133,12 +134,73 @@
   outline-offset: var(--focus-offset);
 }
 
+/* 封面下露出的纸（摆法见 src/wall/stackPaper.ts）：每张纸一个合成层，静止时 --rest，悬停拿起后 --hot；
+   质感只来自纸本身：细边线、一线顶边高光、底下一块接触阴影。 */
+.k-media-card.is-stack > .k-media-sheet {
+  position: absolute;
+  border-radius: var(--r-s);
+  background: var(--card);
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  transform: var(--rest);
+  will-change: transform;
+  box-shadow:
+    0 0 0 0.5px var(--sheet-edge),
+    0 1px 1.5px var(--sheet-drop),
+    inset 0 1px 0 var(--sheet-light);
+  transition: transform var(--t) var(--ease);
+}
+
+.k-media-card.is-stack > .k-media-contact {
+  position: absolute;
+  height: 14px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--contact) 30%, transparent);
+  filter: blur(6px);
+  opacity: var(--weight);
+  transition:
+    transform var(--t) var(--ease),
+    opacity var(--t) var(--ease);
+}
+
+.k-media-card.is-stack:hover > .k-media-sheet {
+  transform: var(--hot);
+  transition: transform var(--t-slow) var(--spring) var(--t-fast);
+}
+
+.k-media-card.is-stack:hover > .k-media-contact {
+  transform: translateY(5px) scaleX(1.06);
+  opacity: calc(var(--weight) * 0.6);
+  transition-delay: var(--t-fast);
+}
+
+/* 滚动中保持静止的样子。 */
+[data-scrolling] .k-media-card.is-stack:hover > .k-media-sheet {
+  transform: var(--rest);
+  transition: transform var(--t) var(--ease);
+}
+
+[data-scrolling] .k-media-card.is-stack:hover .k-media-card-content,
+[data-scrolling] .k-media-card.is-stack:hover > .k-media-contact {
+  transform: none;
+}
+
+[data-scrolling] .k-media-card.is-stack:hover > .k-media-contact {
+  opacity: var(--weight);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .k-media-card.is-stack .k-media-card-content {
     transition: none;
   }
 
-  .k-media-card.is-stack:hover .k-media-card-content {
+  .k-media-card.is-stack:hover .k-media-card-content,
+  .k-media-card.is-stack:hover > .k-media-contact {
     transform: none;
+  }
+
+  .k-media-card.is-stack:hover > .k-media-sheet {
+    transform: var(--rest);
   }
 }

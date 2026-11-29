@@ -160,7 +160,6 @@
 }
 
 /* 图上的小标签（页数、已收、正在收）：标签底色上的胶囊，12 px。 */
-.pw-pages,
 .pw-collected {
   display: inline-flex;
   align-items: center;
@@ -201,6 +200,8 @@
 
 .pw-card:hover + .pw-collect,
 .pw-card:focus-visible + .pw-collect,
+.pw-card:hover + .card-count + .pw-collect,
+.pw-card:focus-visible + .card-count + .pw-collect,
 .pw-canvas > .pw-collect:hover,
 .pw-canvas > .pw-collect:focus-visible {
   opacity: 1;

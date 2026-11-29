@@ -32,7 +32,9 @@ function concealSuccesses(report: ImportReport): ImportReport {
     privateSummary: true,
     eagleMissing: 0,
     trashDuplicates: report.trashDuplicates || report.items.some((item) => item.outcome.kind === "trashDuplicate"),
-    items: report.items.filter((item) => ["readFailed", "unsupported", "skippedDeleted"].includes(item.outcome.kind)),
+    items: report.items.filter((item) =>
+      ["readFailed", "unsupported", "emptyFile", "skippedDeleted"].includes(item.outcome.kind),
+    ),
   };
 }
 
