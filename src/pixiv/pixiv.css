@@ -24,6 +24,29 @@
   justify-self: start;
 }
 
+/* 五个去处收成下拉按钮时（标题行放不下，见 PlacesSwitch）：中间一栏可以缩，按钮上的字截断；窗口按钮不让。 */
+.pw-tabs:has(> .pw-places-menu) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.pw-places-menu {
+  justify-self: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: 4px;
+}
+
+.pw-places-menu > .k-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pw-places-menu > svg {
+  flex: none;
+}
+
 /* 订阅页的分段开关按字数各自留宽，不平分（平分时“我的收藏”“非公开”会被截掉）。 */
 .pw-page .k-seg-item {
   flex: 1 0 auto;
@@ -413,37 +436,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-
-/* ---- 看全图：深色地面铺满墙，点空白处回去。 ---- */
-.pw-full {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--ground-dark);
-  cursor: zoom-out;
-}
-
-.pw-full:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
-}
-
-.pw-full img {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-}
-
-.pw-full-actions {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
-  display: flex;
-  gap: 8px;
-  cursor: default;
 }
 
 /* ---- 读取状态与提示 ---- */

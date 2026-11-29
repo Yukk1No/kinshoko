@@ -25,7 +25,11 @@ export function PageFrame({
   );
 }
 
-export function PageTopbar({ className, children, ...props }: HTMLAttributes<HTMLElement>) {
+export function PageTopbar({
+  className,
+  children,
+  ...props
+}: HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> }) {
   return (
     <header {...props} className={classes("k-page-topbar", className)} data-tauri-drag-region>
       {children}

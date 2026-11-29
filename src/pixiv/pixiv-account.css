@@ -9,6 +9,27 @@
   z-index: 6;
   width: 40px;
   height: 40px;
+  transition:
+    opacity var(--t) var(--ease),
+    scale var(--t) var(--spring),
+    visibility 0s;
+}
+
+/* 查看器开着时（#735）圆钮让开：缩一点淡出，淡完才藏起；关上后立刻回来。 */
+.pw-account[data-away] {
+  opacity: 0;
+  scale: 0.8;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--t) var(--ease),
+    scale var(--t) var(--ease),
+    visibility 0s var(--t);
+}
+
+/* 墙底留出圆钮那一排（离底 20 + 圆钮 40 + 间隔 12）：最后一排卡片的心形能滚到圆钮上面，200% 缩放时也点得到。 */
+.pw-main:has(> .pw-account) .pw-wall {
+  padding-bottom: 72px;
 }
 .pw-account-shape {
   position: absolute;
