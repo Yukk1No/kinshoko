@@ -406,47 +406,6 @@ section + section {
     padding: 16px 8px 20px 16px;
   }
 }
-/* 380px 以下超窄视口（如 640–704px @ 200%）将左侧导栏折到顶部横向条，把整窗宽度还给设置卡，避免导栏字或状态文字被挤成竖条。 */
-@media (max-width: 380px) {
-  .k-dialog.k-settings-dialog {
-    width: min(860px, calc(100vw - 16px));
-  }
-  .k-set-body {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .k-set-nav {
-    gap: 6px;
-    padding: 10px 12px 8px;
-    border-bottom: 1px solid var(--line);
-  }
-  .k-set-nav > .k-title {
-    margin: 0;
-  }
-  .k-set-tabs {
-    flex-direction: row;
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-  .k-set-tab-indicator {
-    display: none;
-  }
-  .k-set-tab {
-    height: var(--h-sm);
-    padding: 0 8px;
-    white-space: nowrap;
-  }
-  .k-set-tab[data-active] {
-    background: var(--surface);
-    box-shadow: inset 0 0 0 1px var(--line);
-  }
-  .k-set-version {
-    display: none;
-  }
-  .k-dialog-height.k-set-main {
-    padding: 12px 10px 16px 12px;
-  }
-}
 /* 窄卡片（如 200% 缩放）下，名称仍保底可读宽度，右侧控件放不下时折到下一行并自动换行，不被卡片边缘裁掉。 */
 .k-set-list {
   container: set-list / inline-size;

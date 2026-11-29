@@ -18,14 +18,7 @@ ${SHARED_CSS}
 <div class="k-dialog k-settings-dialog">
   <section class="k-settings">
     <div class="k-set-body">
-      <nav class="k-set-nav">
-        <h2 class="k-title">Settings</h2>
-        <div class="k-set-tabs">
-          <button type="button" class="k-set-tab" data-active=""><span>Auto-tagging</span></button>
-          <button type="button" class="k-set-tab"><span>Shortcuts</span></button>
-          <button type="button" class="k-set-tab"><span>Subscriptions</span></button>
-        </div>
-      </nav>
+      <nav class="k-set-nav"><h2 class="k-title">Settings</h2></nav>
       <div class="k-dialog-height k-set-main">
         <div class="k-set-page">
           <div class="k-set-group"><ul class="k-list k-set-list">

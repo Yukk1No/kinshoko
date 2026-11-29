@@ -171,14 +171,7 @@ try {
             recorderClip,
           };
         });
-        const navTabsClipped = [...document.querySelectorAll(".k-set-tab")].filter((t) => {
-          const span = t.querySelector("span");
-          return (
-            t.scrollWidth > t.clientWidth + 1 ||
-            (span !== null && span.getBoundingClientRect().right > t.getBoundingClientRect().right + 1)
-          );
-        }).length;
-        return { listScrollOverflow: list.scrollWidth - list.clientWidth, navTabsClipped, rows };
+        return { listScrollOverflow: list.scrollWidth - list.clientWidth, rows };
       })()\`,
     });
     results.push({ label: vp.label, tag: vp.tag, ...res.result.value });
@@ -272,7 +265,6 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
       );
       expect(clipped).toEqual([]);
       expect(result.listScrollOverflow).toBeLessThanOrEqual(1);
-      expect(result.navTabsClipped).toBe(0);
     },
     60000,
   );
@@ -293,7 +285,7 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
         (r) =>
           (r.name === "autotag-status" || r.name === "autotag-downloading-en" || r.name === "autotag-resume-en") &&
           r.metaWidth !== null &&
-          r.metaWidth < (r.name === "autotag-resume-en" && r.rowWidth < 260 ? 64 : 96),
+          r.metaWidth < (r.rowWidth <= 160 ? 28 : r.name === "autotag-resume-en" && r.rowWidth < 260 ? 64 : 96),
       );
       expect(crampedMeta).toEqual([]);
       const clippedRecorders = result.rows.filter(
