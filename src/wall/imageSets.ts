@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import type { Anchor, LayoutInput } from "./core";
 import { stackInset } from "./stackPaper";
-import { CAP_RATIO, type BrowserCard, type SelectAllCard } from "./wallShared";
+import { CAP_RATIO, type BrowserCard } from "./wallShared";
 
 /** 托盘的内边距（CSS 像素，界面缩放 100% 时；第 5 版原型）。 */
 export const TRAY_PAD = 14;
@@ -31,42 +31,15 @@ export function pagesOf(cards: readonly BrowserCard[]): BrowserCard[] {
   return cards.flatMap((card) => (card.set ? (card.set.pages as BrowserCard[]) : [card]));
 }
 
-export function isSnapshotSelected(card: SelectAllCard, selected: ReadonlySet<string>): boolean {
-  return selected.has(card.id) || (card.trayAnchor !== undefined && selected.has(card.trayAnchor));
+export function cardsById(cards: readonly BrowserCard[]): Map<string, BrowserCard> {
+  return new Map(pagesOf(cards).map((card) => [card.id, card]));
 }
 
-export function revalidateSelectedCards(
-  picked: readonly SelectAllCard[],
-  fresh: readonly BrowserCard[],
-  selected: ReadonlySet<string>,
-): SelectAllCard[] {
-  const present = new Map(pagesOf(fresh).map((page) => [page.id, page]));
-  return picked.flatMap((card) => {
-    const cover = isSnapshotSelected(card, selected) && present.get(card.id);
-    if (!cover) return [];
-    if (!card.set) return [card.trayAnchor === undefined ? cover : { ...cover, trayAnchor: card.trayAnchor }];
-    const pages = card.set.pages.flatMap(({ id }) => {
-      const page = present.get(id);
-      return page ? [{ ...page, sources: page.sources ?? [] }] : [];
-    });
-    return pages.length > 1 ? [{ ...cover, set: { ...card.set, pages } }] : [cover];
+export function selectedImages(cards: ReadonlyMap<string, BrowserCard>, selected: ReadonlySet<string>): BrowserCard[] {
+  return [...selected].flatMap((id) => {
+    const card = cards.get(id);
+    return card ? [card] : [];
   });
-}
-
-export function resolveSelectedCards(
-  loaded: readonly BrowserCard[],
-  picked: readonly SelectAllCard[],
-  selected: ReadonlySet<string>,
-): BrowserCard[] {
-  const byId = new Map(picked.filter((card) => isSnapshotSelected(card, selected)).map((card) => [card.id, card]));
-  const covered = new Set([...byId.values()].flatMap((card) => card.set?.pages.slice(1).map(({ id }) => id) ?? []));
-  const cards = loaded.flatMap((card) => {
-    if (!selected.has(card.id) || covered.has(card.id)) return [];
-    const snapshot = byId.get(card.id);
-    byId.delete(card.id);
-    return [snapshot ?? card];
-  });
-  return [...cards, ...byId.values()];
 }
 
 export function withoutPages(cards: BrowserCard[], ids: ReadonlySet<string>): BrowserCard[] {

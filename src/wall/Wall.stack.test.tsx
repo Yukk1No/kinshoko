@@ -164,6 +164,7 @@ it("全选后重新选中的图集页，钉图和复制按两张单页处理", a
   render(<Harness onCardCommand={onCardCommand} />);
   fireEvent.click(await screen.findByRole("button", { name: "2 张" }));
   fireEvent.keyDown(document.querySelector(".wall-canvas")!, { key: "a", ctrlKey: true });
+  fireEvent.keyDown(card("p0")!, { key: "p" });
   fireEvent.click(card("p1")!, { ctrlKey: true });
   fireEvent.click(card("p1")!, { ctrlKey: true });
   fireEvent.keyDown(card("p0")!, { key: "p" });
@@ -171,6 +172,7 @@ it("全选后重新选中的图集页，钉图和复制按两张单页处理", a
   expect(
     onCardCommand.mock.calls.map(([command, cards]) => [command, cards.map(({ id }: { id: string }) => id)]),
   ).toEqual([
+    ["pin", ["p0", "p1"]],
     ["pin", ["p0", "p1"]],
     ["copy", ["p0", "p1"]],
   ]);

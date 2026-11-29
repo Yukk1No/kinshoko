@@ -12,6 +12,7 @@ import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
 import { scopeKey, Wall, type WallHandle, type BrowserCard } from "../wall/Wall";
 import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
+import type { SelectAllCards } from "../wall/wallShared";
 import { WallFloats } from "../wall/WallFloats";
 import { WallMenu } from "../wall/WallMenu";
 import { WallEmptyAction } from "./WallEmptyAction";
@@ -81,8 +82,8 @@ export function LibraryWorkspace({
   const { imports, running, setRunning, report, setReport, started } = useImportTasks();
   const scope: BrowseScope = workspaceScope.kind === "library" ? workspaceScope.scope : { kind: "all" };
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [selectAllCards, setSelectAllCards] = useState<BrowserCard[]>([]);
-  if (!selected.size && selectAllCards.length) setSelectAllCards([]);
+  const [selectAllCards, setSelectAllCards] = useState<SelectAllCards>(() => new Map());
+  if (!selected.size && selectAllCards.size) setSelectAllCards(new Map());
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
   const [viewing, setViewing] = useState<BrowserCard | null>(null);
   const wallHost = useRef<HTMLDivElement>(null);

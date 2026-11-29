@@ -135,14 +135,14 @@ it("墙上选中整摞（#418）：详情面板与多选悬浮栏整理它的全
 
 it("查看器整理封面时不整理墙上重新选中的图集页", () => {
   const cover = card("a0", "L1");
-  const page = { ...card("a1", "L1"), trayAnchor: cover.id };
+  const page = card("a1", "L1");
   const { result, rerender } = renderHook(
     ({ viewing }) =>
       useWorkspaceInspector({
-        selected: new Set([cover.id]),
+        selected: new Set([cover.id, page.id]),
         setSelected: () => {},
         loadedCards: [cover, page],
-        selectAllCards: [cover, page],
+        selectAllCards: new Map([cover, page].map((card) => [card.id, card])),
         workspaceScope: { kind: "all" },
         sources: null,
         setSources: () => {},
@@ -155,5 +155,29 @@ it("查看器整理封面时不整理墙上重新选中的图集页", () => {
   );
   expect(result.current.panelIds).toEqual(["a0", "a1"]);
   rerender({ viewing: cover });
+  expect(result.current.panelIds).toEqual(["a0"]);
+});
+
+it("导入后查看中的图片离开已加载页，详情仍整理这张图", () => {
+  const viewing = card("a0", "L1");
+  const { result, rerender } = renderHook(
+    ({ loadedCards }) =>
+      useWorkspaceInspector({
+        selected: new Set([viewing.id]),
+        setSelected: () => {},
+        loadedCards,
+        selectAllCards: new Map([viewing, card("a1", "L1")].map((card) => [card.id, card])),
+        workspaceScope: { kind: "all" },
+        sources: null,
+        setSources: () => {},
+        hidden: false,
+        viewing,
+        inspectorShown: true,
+        onInspectorShown: () => {},
+      }),
+    { initialProps: { loadedCards: [viewing] } },
+  );
+  expect(result.current.panelIds).toEqual(["a0"]);
+  rerender({ loadedCards: [card("new", "L1")] });
   expect(result.current.panelIds).toEqual(["a0"]);
 });

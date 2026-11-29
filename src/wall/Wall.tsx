@@ -243,11 +243,11 @@ export function Wall({
       if (trayIds.size && tray) {
         const hostId = shownRef.current[tray.at]?.id;
         const next = new Set([...selectedRef.current].filter((id) => !trayIds.has(id) || id === hostId));
-        if (next.size !== selectedRef.current.size) onSelectionChange(next);
+        if (next.size !== selectedRef.current.size) selection.select(next, true);
       }
       openTray(card);
     },
-    [trayIds, tray, onSelectionChange, openTray],
+    [trayIds, tray, selection.select, openTray],
   );
 
   const openCard = useCallback(
@@ -274,7 +274,7 @@ export function Wall({
         if (trayIds.size && !trayIds.has(card.id)) {
           const hostId = tray ? shownRef.current[tray.at]?.id : undefined;
           const next = new Set([...selectedRef.current].filter((id) => !trayIds.has(id) || id === hostId));
-          if (next.size !== selectedRef.current.size) onSelectionChange(next);
+          if (next.size !== selectedRef.current.size) selection.select(next, true);
           closeTray(card.id);
         }
         onInspectSources(card);

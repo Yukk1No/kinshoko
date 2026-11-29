@@ -1,15 +1,8 @@
 import { useCallback, useRef, useState } from "react";
 import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
 import { isLensChanged, workspaceSelectAll } from "../ipc";
-import {
-  expandTray,
-  isSnapshotSelected,
-  pagesOf,
-  resolveSelectedCards,
-  revalidateSelectedCards,
-  withoutPages,
-} from "./imageSets";
-import { PAGE, type BrowserCard, type BrowsePager, type SelectAllCard, type WallProps } from "./wallShared";
+import { cardsById, selectedImages } from "./imageSets";
+import { PAGE, type BrowserCard, type BrowsePager, type SelectAllCards, type WallProps } from "./wallShared";
 
 export function useWallSelectAll({
   query,
@@ -36,51 +29,56 @@ export function useWallSelectAll({
   selectAllSnapshot: WallProps["selectAllSnapshot"];
   onError: (error: unknown) => void;
 }) {
-  const [localSnapshot, setLocalSnapshot] = useState<SelectAllCard[]>([]);
-  if (!selected.size && localSnapshot.length) setLocalSnapshot([]);
+  const [localSnapshot, setLocalSnapshot] = useState<SelectAllCards>(() => new Map());
+  if (!selected.size && localSnapshot.size) setLocalSnapshot(new Map());
   const results = selectAllSnapshot?.cards ?? localSnapshot;
   const setResults = selectAllSnapshot?.setCards ?? setLocalSnapshot;
-  const live = useRef({ selected, openSet, viewerOpen, onSelectionChange, setResults, results });
-  live.current = { selected, openSet, viewerOpen, onSelectionChange, setResults, results };
+  const live = useRef({ selected, viewerOpen, onSelectionChange, setResults, results });
+  live.current = { selected, viewerOpen, onSelectionChange, setResults, results };
   const pending = useRef<(() => boolean) | null>(null);
-  const publishSnapshot = useCallback((cards: SelectAllCard[]) => {
-    live.current.setResults(cards);
-  }, []);
   const select = (next: Set<string>, closingTray = false) => {
     pending.current = null;
-    const remaining = results.filter((card) => isSnapshotSelected(card, selected) && isSnapshotSelected(card, next));
-    const tray = !closingTray && openSet !== null ? cards.find((card) => card.set?.key === openSet) : undefined;
-    const changedPages = tray?.set?.pages.slice(1).filter(({ id }) => selected.has(id) !== next.has(id)) ?? [];
-    if (changedPages.length) {
-      const changedIds = new Set(changedPages.map(({ id }) => id));
-      const explicitPages =
-        tray && remaining.some(({ id }) => id === tray.id)
-          ? changedPages.filter(({ id }) => next.has(id)).map((page) => ({ ...page, trayAnchor: tray.id }))
-          : [];
-      publishSnapshot([...withoutPages(remaining, changedIds), ...explicitPages]);
-    } else if (remaining.length !== results.length) publishSnapshot(remaining);
+    if (results.size) {
+      next = new Set(next);
+      for (const card of cards) {
+        if (!card.set || (!closingTray && card.set.key === openSet)) continue;
+        if (next.has(card.id)) {
+          for (const page of card.set.pages) {
+            if (selected.has(page.id) || !selected.has(card.id)) next.add(page.id);
+          }
+        } else if (card.set.key !== openSet && selected.has(card.id)) {
+          for (const page of card.set.pages) next.delete(page.id);
+        }
+      }
+      const loaded = cardsById(cards);
+      setResults(
+        new Map(
+          [...next].flatMap((id) => {
+            const card = results.get(id) ?? loaded.get(id);
+            return card ? [[id, card]] : [];
+          }),
+        ),
+      );
+    }
     onSelectionChange(next);
   };
   const needsValidation = useCallback((page: BrowserCard[]) => {
     const { selected, results } = live.current;
-    if (!selected.size || !results.length) return false;
-    const loaded = new Set(pagesOf(page).map((card) => card.id));
-    return pagesOf(results.filter((card) => isSnapshotSelected(card, selected))).some((card) => !loaded.has(card.id));
+    if (!selected.size || !results.size) return false;
+    const loaded = cardsById(page);
+    return [...selected].some((id) => !loaded.has(id));
   }, []);
-  const revalidate = useCallback(
-    (cards: BrowserCard[]) => {
-      const { selected, results } = live.current;
-      if (results.length) publishSnapshot(revalidateSelectedCards(results, cards, selected));
-    },
-    [publishSnapshot],
-  );
+  const revalidate = useCallback((cards: BrowserCard[]) => {
+    const { selected, results, setResults } = live.current;
+    if (results.size) setResults(cardsById(selectedImages(cardsById(cards), selected)));
+  }, []);
 
   const selectAll = () => {
     pending.current = null;
     const pick = (cards: BrowserCard[]) => {
-      publishSnapshot(cards);
-      const visible = expandTray(cards, live.current.openSet).shown;
-      live.current.onSelectionChange(new Set(visible.map((card) => card.id)));
+      const picked = cardsById(cards);
+      live.current.setResults(picked);
+      live.current.onSelectionChange(new Set(picked.keys()));
     };
     if (!query.cursor) {
       pick(cards);
@@ -110,7 +108,8 @@ export function useWallSelectAll({
     return true;
   };
 
-  const completeSelection = (cards: BrowserCard[]) => resolveSelectedCards(cards, results, selected);
+  const selectedCards = () =>
+    results.size ? selectedImages(results, selected) : shown.filter((card) => selected.has(card.id));
 
   return {
     select,
@@ -118,7 +117,7 @@ export function useWallSelectAll({
     isSelectAllPending: () => pending.current?.() ?? false,
     needsValidation,
     revalidate,
-    actionCards: (cards: BrowserCard[]) => (selected.has(cards[0]?.id) ? completeSelection(cards) : cards),
-    selectedCards: () => completeSelection(shown.filter((card) => selected.has(card.id))),
+    actionCards: (cards: BrowserCard[]) => (results.size && selected.has(cards[0]?.id) ? selectedCards() : cards),
+    selectedCards,
   };
 }
