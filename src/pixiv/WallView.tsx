@@ -60,6 +60,7 @@ export function WallView({
         collected={collecting.collected}
         busy={collecting.busy}
         onCollect={collecting.collect}
+        onCollectMany={collecting.collectMany}
         onSection={onSection}
         onNearEnd={onNearEnd}
         onArtist={onArtist}
@@ -89,7 +90,11 @@ export function CollectPrompts({ collecting }: { collecting: Collecting }) {
       {collecting.asking && (
         <SaveDestinationDialog
           title={t("browse.chooseDestination")}
-          summary={collecting.asking.work.title}
+          summary={
+            collecting.asking.works.length === 1
+              ? collecting.asking.works[0].title
+              : t("browse.worksCount", { count: collecting.asking.works.length })
+          }
           confirmLabel={t("browse.collect")}
           initial={collecting.remembered}
           onConfirm={collecting.confirm}

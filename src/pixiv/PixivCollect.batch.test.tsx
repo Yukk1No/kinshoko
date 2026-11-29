@@ -1,0 +1,73 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { PixivWork } from "../bindings/PixivWork";
+import { inspectWork } from "../test/pixiv";
+import { card, db, prepare, renderHome, setup } from "./PixivCollect.fixtures";
+
+// 订阅页的双轨状态与多选批量处理（#733）：已收与 pixiv 收藏分开显示；批量按顺序做，说明做成、跳过与没做成的。
+
+beforeEach(prepare);
+afterEach(cleanup);
+
+describe("应用内浏览的批量收藏与收图", () => {
+  it("自动订阅收进图库、没写 pixiv 收藏的作品：卡片与详情只显示已收，不显示成已收藏", async () => {
+    setup({ libraryId: "L", folderId: null });
+    renderHome();
+    await waitFor(() => expect(within(card("作品1，画师")).getByText("已收")).toBeTruthy());
+    const panel = await inspectWork("作品1，画师");
+    expect(within(panel).getByText("已收")).toBeTruthy();
+    expect(within(panel).getByText("未收藏")).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "收藏" })).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "取消 pixiv 收藏" })).toBeNull();
+    expect(within(card("作品1，画师")).queryByRole("img", { name: "已在 pixiv 收藏" })).toBeNull();
+  });
+
+  /** 等已收标记与记住的保存目标都读到，再 Ctrl+A 选中墙上的作品，在右键菜单里点 `action`。 */
+  async function batch(names: string[] | "all", action: "收藏" | "收进图库") {
+    await waitFor(() => expect(within(card("作品1，画师")).getByText("已收")).toBeTruthy());
+    await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 0));
+    if (names === "all") fireEvent.keyDown(card("作品1，画师"), { key: "a", ctrlKey: true });
+    else names.forEach((name, i) => fireEvent.click(card(name), { ctrlKey: i > 0 }));
+    const last = names === "all" ? "作品1，画师" : names[names.length - 1];
+    fireEvent.contextMenu(card(last));
+    const menu = await screen.findByRole("menu", { name: /^已选/ });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: action }));
+  }
+
+  it("多选“收藏”一件接一件写 pixiv 收藏并收图；说明做成几件、哪几件没做成，不重试", async () => {
+    setup({ libraryId: "L", folderId: null });
+    db.fake.on("subscription_set_bookmark", (args: { illustId?: unknown }) => {
+      if (args.illustId === "3") throw { code: "subscriptionSource", reason: { code: "network" } };
+      return null;
+    });
+    renderHome();
+    await batch("all", "收藏");
+    expect(await screen.findByText("已收藏 3 件，无法收藏 1 件：“作品3”")).toBeTruthy();
+    // 按墙上的顺序一件件写；作品 1 已收，只写 pixiv 收藏；动图只写 pixiv 收藏；作品 3 收藏没写成，图照收。
+    expect(db.fake.calls("subscription_set_bookmark").map((c) => c.args.illustId)).toEqual(["1", "2", "3", "4"]);
+    expect(db.fake.calls("subscription_collect").map((c) => (c.args.work as PixivWork).id)).toEqual(["2", "3"]);
+  });
+
+  it("多选“收进图库”只收图、不写 pixiv 收藏；已收的跳过", async () => {
+    setup({ libraryId: "L", folderId: null });
+    renderHome();
+    await batch(["作品1，画师", "作品2，画师"], "收进图库");
+    expect(await screen.findByText("已收进图库 1 件，跳过 1 件")).toBeTruthy();
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(0);
+    expect(db.fake.calls("subscription_collect").map((c) => (c.args.work as PixivWork).id)).toEqual(["2"]);
+  });
+
+  it("多选“收藏”时先定保存目标；在对话框里取消，什么也不写", async () => {
+    setup(null);
+    renderHome();
+    await batch(["作品2，画师", "作品3，画师"], "收藏");
+    const dialog = await screen.findByRole("dialog", { name: "收进哪里" });
+    expect(within(dialog).getByText("2 件作品")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(0);
+    expect(db.fake.calls("subscription_collect")).toHaveLength(0);
+  });
+
+});

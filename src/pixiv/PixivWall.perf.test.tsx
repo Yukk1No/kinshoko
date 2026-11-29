@@ -55,13 +55,13 @@ describe("PixivWall 滚动性能与边沿触发", () => {
     wall.scrollTop = Math.max(0, canvasHeight - 800);
     fireEvent.scroll(wall);
     expect(onSection).toHaveBeenLastCalledWith("second");
-    expect(screen.queryByRole("button", { name: "作品1，画师" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "作品1，画师" })).toBeNull();
 
     // 浏览器把画布改短时会先把 scrollTop 夹回去；这个变化不一定经过 scroll 事件。
     wall.scrollTop = 0;
     view.rerender(<PixivWall sections={shortSections} safe={false} onSection={onSection} />);
 
-    expect(screen.getByRole("button", { name: "作品1，画师" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "作品1，画师" })).toBeTruthy();
     expect(onSection).toHaveBeenLastCalledWith("first");
   });
 
@@ -73,13 +73,13 @@ describe("PixivWall 滚动性能与边沿触发", () => {
 
     wall.scrollTop = Math.max(0, canvasHeight - 800);
     fireEvent.scroll(wall);
-    expect(screen.queryByRole("button", { name: "作品1，画师" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "作品1，画师" })).toBeNull();
 
     // resize 也可能让浏览器先行 clamp；measure 必须读元素此刻的真实 scrollTop。
     wall.scrollTop = 0;
     act(() => resize(wall));
 
-    expect(screen.getByRole("button", { name: "作品1，画师" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "作品1，画师" })).toBeTruthy();
   });
 
   it("同一挂载窗口内滚动不重渲染，近底连续 1px 滚动只触发一次 onNearEnd", () => {
@@ -99,7 +99,7 @@ describe("PixivWall 滚动性能与边沿触发", () => {
     );
 
     const wall = document.querySelector<HTMLElement>(".pw-wall")!;
-    expect(screen.getByRole("button", { name: "作品1，画师" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "作品1，画师" })).toBeTruthy();
     const rendersAfterMount = renders;
     expect(onNearEnd).toHaveBeenCalledTimes(0);
 
@@ -123,31 +123,30 @@ describe("PixivWall 滚动性能与边沿触发", () => {
       fireEvent.scroll(wall);
     }
     expect(onNearEnd).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "作品48，画师" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "作品48，画师" })).toBeTruthy();
   });
 
-  it("尾部追加一页作品时复用前缀 DOM 节点与几何坐标，且展开格与上下卡片不重叠", () => {
+  it("尾部追加一页作品时复用前缀 DOM 节点与几何坐标；单击选中不改变排布", () => {
     const first = Array.from({ length: 12 }, (_, i) => makeWork(i + 1));
     const view = render(<PixivWall sections={[{ key: "rec", works: first }]} safe={false} />);
-    const prefixButton = screen.getByRole("button", { name: "作品1，画师" });
+    const prefixButton = screen.getByRole("option", { name: "作品1，画师" });
     const prefixCard = prefixButton.closest<HTMLElement>(".pw-card")!;
     const prefixStyle = { left: prefixCard.style.left, top: prefixCard.style.top };
 
     const appended = [...first, ...Array.from({ length: 12 }, (_, i) => makeWork(i + 13))];
     view.rerender(<PixivWall sections={[{ key: "rec", works: appended }]} safe={false} />);
-    expect(screen.getByRole("button", { name: "作品1，画师" })).toBe(prefixButton);
+    expect(screen.getByRole("option", { name: "作品1，画师" })).toBe(prefixButton);
     expect(prefixCard.style.left).toBe(prefixStyle.left);
     expect(prefixCard.style.top).toBe(prefixStyle.top);
 
-    fireEvent.click(screen.getByRole("button", { name: "作品2，画师" }));
-    const band = document.querySelector<HTMLElement>(".pw-band")!;
-    const bandTop = parseFloat(band.style.top);
-    const bandBottom = bandTop + parseFloat(band.style.height);
-    for (const card of document.querySelectorAll<HTMLElement>(".pw-card")) {
-      const top = parseFloat(card.style.top);
-      const bottom = top + parseFloat(card.style.height);
-      expect(bottom <= bandTop || top >= bandBottom).toBe(true);
-    }
+    // 单击只选中（#733）：墙里不插入展开格，所有卡片位置不动，只有选中的那张重渲染。
+    const before = [...document.querySelectorAll<HTMLElement>(".pw-card")].map((card) => card.style.cssText);
+    const otherCard = screen.getByRole("option", { name: "作品3，画师" });
+    fireEvent.click(screen.getByRole("option", { name: "作品2，画师" }));
+    expect(document.querySelector(".pw-band")).toBeNull();
+    expect([...document.querySelectorAll<HTMLElement>(".pw-card")].map((card) => card.style.cssText)).toEqual(before);
+    expect(screen.getByRole("option", { name: "作品2，画师" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("option", { name: "作品3，画师" })).toBe(otherCard);
   });
 
   it("更新 onCollect 回调时复用未变化卡片的 DOM 节点并触发最新保存目标回调", () => {

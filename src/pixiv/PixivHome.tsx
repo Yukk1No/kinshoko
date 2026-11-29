@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useId, useMemo, useRef, useState } from "react";
 import { errorText } from "../ipc";
 import { subscriptionFindArtist } from "../ipc/subscriptions";
 import { useTranslation } from "react-i18next";
@@ -16,6 +16,12 @@ import { Tip } from "../ui/Tip";
 import { WinCtrls } from "../ui/WinCtrls";
 import { ArtistsView } from "./ArtistsView";
 import { LibraryChip } from "./LibraryMenu";
+import {
+  type InspectorControl,
+  PixivInspectorProvider,
+  usePixivInspectorContext,
+  WallActiveContext,
+} from "./PixivInspector";
 import { FeedView } from "./FeedView";
 import type { PixivWallHandle, WallSection } from "./PixivWall";
 import { usePixivFeed } from "./usePixivFeed";
@@ -48,7 +54,15 @@ const isHome = (place: Place): place is Home => place === "following" || place =
  * 榜单、我的收藏、画师各自换一面墙（第 4 步）；离开再回来时，新作与推荐那面墙还停在原处，不重读。
  * 搜索（第 5 步）收在标题行左端，展开时五个去处让开；按回车后墙换成结果，收回时回到原来的去处，结果不保留。
  */
-type SharedHome = { safe: boolean; status: SubscriptionStatus | null; subs: Subscriptions };
+type SharedHome = {
+  safe: boolean;
+  status: SubscriptionStatus | null;
+  subs: Subscriptions;
+  /** 详情面板的开合与宽度（与图片页共用）；不给时只记在这一页。 */
+  inspector?: InspectorControl;
+  /** 把页面主区与详情面板并排放进窗口（见 `PixivInspectorProvider`）。 */
+  frame?: (page: ReactNode, panel: ReactNode) => ReactNode;
+};
 
 /**
  * 生产里由 `SubscriptionsMain` 注入共享名单；独立渲染仍可只给 `safe`，这时按原样自己读。
@@ -63,7 +77,7 @@ function StandalonePixivHome({ safe }: { safe: boolean }) {
   return <PixivHomeView safe={safe} status={status} subs={subs} />;
 }
 
-function PixivHomeView({ safe, status, subs }: SharedHome) {
+function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
   const { t } = useTranslation("subscriptions");
   const [place, setPlace] = useState<Place>("following");
   const [period, setPeriod] = useState<RankingPeriod>("day");
@@ -140,6 +154,7 @@ function PixivHomeView({ safe, status, subs }: SharedHome) {
   return (
     <SubscriptionsContext value={subs}>
       <FeedbackContext value={feedback}>
+        <PixivInspectorProvider control={inspector} collecting={collecting} frame={frame}>
         <PageFrame className="pw-page">
           {/* 标题行就是主窗口顶栏：空白处拖动窗口，右端是窗口按钮。 */}
           <PageTopbar className="pw-tabs">
@@ -175,7 +190,7 @@ function PixivHomeView({ safe, status, subs }: SharedHome) {
               />
             )}
             <div className="pw-tabs-end" data-tauri-drag-region>
-              <WinCtrls />
+              <TopbarWinCtrls />
             </div>
           </PageTopbar>
           {finding != null && (
@@ -190,7 +205,9 @@ function PixivHomeView({ safe, status, subs }: SharedHome) {
             aria-hidden={!home || undefined}
             inert={!home}
           >
-            <HomeWall safe={safe} collecting={collecting} onSection={onSection} onArtist={viewArtist} handle={wall} />
+            <WallActiveContext value={home}>
+              <HomeWall safe={safe} collecting={collecting} onSection={onSection} onArtist={viewArtist} handle={wall} />
+            </WallActiveContext>
           </PageSurface>
           {results && (
             <PageSurface className="pw-view">
@@ -287,9 +304,16 @@ function PixivHomeView({ safe, status, subs }: SharedHome) {
             />
           )}
         </PageFrame>
+        </PixivInspectorProvider>
       </FeedbackContext>
     </SubscriptionsContext>
   );
+}
+
+/** 窗口按钮在顶栏右端；详情面板开着时移到面板头部，与图片页相同。 */
+function TopbarWinCtrls() {
+  const inspector = usePixivInspectorContext();
+  return inspector?.open ? null : <WinCtrls />;
 }
 
 /** 新作与推荐：先读关注新作的一页，读完接着读推荐；推荐里与新作重复的作品去掉。 */

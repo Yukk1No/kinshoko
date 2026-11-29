@@ -174,102 +174,165 @@
   pointer-events: none;
 }
 
-/* 收藏：悬停或键盘移进卡片时出现；已收的标记常驻（#461）。 */
-.pw-collect {
+.pw-collected > svg {
+  flex: none;
+  margin-right: 4px;
+}
+
+/* pixiv 收藏：右下角的心形，与左下角的“已收”分开（#730）。 */
+.pw-bookmarked {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-pill);
+  background: var(--scrim-label);
+  color: var(--on-solid);
+}
+
+/* 收藏：卡片的兄弟元素，叠在卡片右下角；悬停或键盘移到卡片时出现，已收的标记常驻（#461）。 */
+.pw-canvas > .pw-collect {
+  position: absolute;
+  z-index: 3;
+  transform: translate(-100%, -100%);
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
 
-.pw-card:hover .pw-collect,
-.pw-card:focus-within .pw-collect {
+.pw-card:hover + .pw-collect,
+.pw-card:focus-visible + .pw-collect,
+.pw-canvas > .pw-collect:hover,
+.pw-canvas > .pw-collect:focus-visible {
   opacity: 1;
 }
 
-/* ---- 在墙里原地展开的一格：凹进墙里的槽，左边大图，右边作品信息。 ---- */
-.pw-band {
-  position: absolute;
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+/* ---- 详情面板（#733）：一件 pixiv 作品的缩略图、标题、画师、两种状态与操作；不是图库的整理面板。 ---- */
+.pw-insp {
+  display: flex;
+  flex-direction: column;
   gap: 16px;
-  padding: 12px;
-  border-radius: var(--r-l);
-  background: var(--sunken);
-  box-shadow: var(--well-inset);
+  min-width: 0;
 }
 
-.pw-band-stage {
-  min-height: 0;
+.pw-insp-preview {
+  display: block;
   padding: 0;
   border: 0;
   border-radius: var(--r);
-  background: none;
+  background: var(--sunken);
+  box-shadow: var(--well-inset);
+  overflow: hidden;
   cursor: zoom-in;
 }
 
-.pw-band-stage:focus-visible {
+.pw-insp-preview:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
 
-.pw-band-stage img {
+.pw-insp-preview img {
   display: block;
   width: 100%;
-  height: 100%;
+  max-height: 320px;
   object-fit: contain;
 }
 
-.pw-band-side {
+.pw-insp-head {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
   min-width: 0;
-  padding: 4px 4px 0 0;
-  overflow-y: auto;
 }
 
-.pw-band-side > .k-title {
+.pw-insp-title {
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-.pw-band-artist {
+.pw-insp-artist {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 0;
-  color: var(--ink-2);
 }
 
-.pw-band-meta {
-  margin: 0;
-  color: var(--ink-2);
-}
-
-.pw-band-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0;
+/* 画师名：点进这位画师的作品页。 */
+.pw-insp-link {
   padding: 0;
-  list-style: none;
-  font-size: 12px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
 }
 
-.pw-band-actions {
+.pw-insp-link:hover {
+  color: var(--accent-strong);
+  text-decoration-color: currentColor;
+}
+
+.pw-insp-link:focus-visible {
+  border-radius: var(--r-s);
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.pw-insp-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+}
+
+/* 两种状态各占一行：图库（勾形）与 pixiv 收藏（心形）。左列是类别名，右列是状态。 */
+.pw-insp-state {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 10px 12px;
+  margin: 0;
+}
+
+.pw-insp-state > div {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.pw-insp-state dt {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.pw-insp-state dd {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.pw-insp-state dd[data-on] {
+  color: var(--ink);
+}
+
+.pw-insp-state dd > svg {
+  flex: none;
+  color: var(--accent-strong);
+}
+
+.pw-insp-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-
-.pw-band-actions:first-of-type {
-  margin-top: auto;
-}
-
-.pw-band-actions .pw-collected,
-.pw-full-actions .pw-collected {
-  position: static;
 }
 
 /* ---- 看全图：深色地面铺满墙，点空白处回去。 ---- */

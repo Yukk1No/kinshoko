@@ -22,6 +22,7 @@ function makeItems(count: number, height = (_i: number) => 100): MemItem[] {
 
 function MemoryHarness({
   items = makeItems(6),
+  sections,
   initial = [],
   density = 240,
   tray = null,
@@ -33,6 +34,7 @@ function MemoryHarness({
   wallRef,
 }: {
   items?: MemItem[];
+  sections?: { key: string; items: MemItem[] }[];
   initial?: string[];
   density?: number;
   tray?: { hostId: string; at: number; count: number } | null;
@@ -51,7 +53,7 @@ function MemoryHarness({
       </header>
       <MasonryWall
         ref={wallRef}
-        items={items}
+        {...(sections ? { sections } : { items })}
         density={density}
         className="mem-wall"
         canvasClassName="mem-canvas"
@@ -202,6 +204,29 @@ describe("共用图片墙契约：选择、键盘、双击、右键与托盘", (
     fireEvent.keyDown(itemEl("1"), { key: "ArrowDown", shiftKey: true });
     expect(focusedId()).toBe("2");
     expect(onSelection).toHaveBeenLastCalledWith(["1", "2"]);
+  });
+
+  it("分段的墙上方向键跨段移动，落到后一段的真实位置", () => {
+    const onSelection = vi.fn();
+    const rename = (list: MemItem[], prefix: string) =>
+      list.map((item) => ({ ...item, id: `${prefix}${item.id}`, label: `${prefix}${item.label}` }));
+    render(
+      <MemoryHarness
+        sections={[
+          { key: "a", items: rename(makeItems(2), "a") },
+          { key: "b", items: rename(makeItems(2), "b") },
+        ]}
+        density={700}
+        onSelection={onSelection}
+      />,
+    );
+    itemEl("a1").focus();
+    fireEvent.keyDown(itemEl("a1"), { key: "ArrowDown" });
+    expect(focusedId()).toBe("b0");
+    expect(onSelection).toHaveBeenLastCalledWith(["b0"]);
+    fireEvent.keyDown(itemEl("b0"), { key: "ArrowUp", shiftKey: true });
+    expect(focusedId()).toBe("a1");
+    expect(onSelection).toHaveBeenLastCalledWith(["a1", "b0"]);
   });
 
   it("右键菜单目标与拖动按共用规则解析", () => {

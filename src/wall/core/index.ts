@@ -5,6 +5,7 @@ export {
   captureAnchor,
   cardAt,
   layoutSections,
+  mergeSectionLayouts,
   masonry,
   neighbour,
   resolveAnchor,

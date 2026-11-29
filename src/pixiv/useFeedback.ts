@@ -60,19 +60,24 @@ export function useFeedback(subs: Subscriptions | null = null) {
     [follows, known],
   );
 
-  /** pixiv 收藏或取消收藏。R-18 作品收成非公开（#461）。写完才回，失败不抛出，只说明。正在写时再点不算。 */
+  /**
+   * pixiv 收藏或取消收藏。R-18 作品收成非公开（#461）。写完才回，失败不抛出，只说明；写成时为真。
+   * 正在写时再点不算，也为假。
+   */
   const setBookmark = useCallback(
-    async (work: PixivWork, on: boolean) => {
+    async (work: PixivWork, on: boolean): Promise<boolean> => {
       const key = `w:${work.id}`;
-      if (!begin(key)) return;
+      if (!begin(key)) return false;
       const before = bookmarks.get(work.id);
       setBookmarks((map) => new Map(map).set(work.id, on));
       setNotice(null);
       try {
         await subscriptionSetBookmark(work.id, on, work.explicit);
+        return true;
       } catch (error) {
         setBookmarks((map) => restore(map, work.id, before));
         setNotice(t(on ? "browse.bookmarkFailed" : "browse.unbookmarkFailed", { error: errorText(error) }));
+        return false;
       } finally {
         end(key);
       }

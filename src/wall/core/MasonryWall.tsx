@@ -6,6 +6,7 @@ import { resolveCachedCardNode, type RenderedItemCache } from "./itemNodeCache";
 import {
   captureAnchor,
   layoutSections,
+  mergeSectionLayouts,
   visible,
   type Layout,
   type LayoutBreak,
@@ -212,6 +213,12 @@ export function MasonryWall<T extends WallItem>({
     breakKind: null,
   };
 
+  // Multi-section walls navigate across sections: interactions see every item's box in canvas coordinates.
+  const interactionLayout = useMemo(
+    () => (singleSection ? primaryLayout : mergeSectionLayouts(placed, totalHeight)),
+    [singleSection, primaryLayout, placed, totalHeight],
+  );
+
   liveGeometryRef.current = { layout: singleSection ? primaryLayout : null, ids };
   liveViewportRef.current = {
     layout: singleSection ? primaryLayout : null,
@@ -247,7 +254,7 @@ export function MasonryWall<T extends WallItem>({
     items: flatItems,
     itemById,
     position,
-    layout: primaryLayout,
+    layout: interactionLayout,
     tray,
     trayIds,
     selection,
