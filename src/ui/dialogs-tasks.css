@@ -161,6 +161,8 @@
 .k-task-more .import-report-reason {
   margin-left: 6px;
   color: var(--danger);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .k-task-switch {
   display: flex;

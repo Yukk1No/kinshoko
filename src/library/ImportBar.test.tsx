@@ -4,7 +4,9 @@ import type { Channel } from "@tauri-apps/api/core";
 import type { ImportReport } from "../bindings/ImportReport";
 import { createRef } from "react";
 import { fakeBackend } from "../test/backend";
+import dialogsTasksCss from "../ui/dialogs-tasks.css?raw";
 import { ImportBar, type ImportActions } from "./ImportBar";
+import importCss from "./import.css?raw";
 
 const report: ImportReport = {
   items: [],
@@ -298,6 +300,27 @@ describe("导入对话框与右下角卡片（#98）", () => {
     fireEvent.click(rejected);
     expect(within(card).queryByText("读取失败：被占用")).toBeNull();
     expect(within(card).getByRole("button", { name: "重试失败的 1 项" }).textContent).toBe("重试失败");
+  });
+
+  it("未导入的文件路径与读取失败原因都能在长词内换行", async () => {
+    backend();
+    const path = `C:\\${"a".repeat(180)}.png`;
+    const detail = `Could not read ${"b".repeat(180)}`;
+    render(
+      <>
+        <style>{importCss + dialogsTasksCss}</style>
+        {bar({
+          report: { ...report, items: [{ path, outcome: { kind: "readFailed", reason: { code: "system", detail } } }] },
+        })}
+      </>,
+    );
+    const card = within(await openReceipt());
+    fireEvent.click(card.getByRole("button", { name: "未导入 1 张" }));
+
+    expect(getComputedStyle(card.getByText(path)).overflowWrap).toBe("anywhere");
+    const reason = getComputedStyle(card.getByText(`读取失败：${detail}`));
+    expect(reason.whiteSpace).toBe("normal");
+    expect(reason.overflowWrap).toBe("anywhere");
   });
 
   it("全部导入成功时没有未导入这一行，也就没有可点开的东西", async () => {
