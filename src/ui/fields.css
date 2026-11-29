@@ -235,8 +235,8 @@ input.k-input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  min-height: var(--h);
-  padding: 4px 8px 4px 10px;
+  height: var(--h);
+  padding: 0 8px 0 10px;
   border: 0;
   border-radius: var(--r);
   background: var(--well-floor);
@@ -264,7 +264,9 @@ input.k-input {
 .k-select-value {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .k-select > .lucide {
   flex: none;

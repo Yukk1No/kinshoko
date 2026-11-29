@@ -238,6 +238,7 @@ section + section {
 .k-list-row.k-set-row {
   display: block;
   padding: 0;
+  container: settings-row / inline-size;
 }
 .k-set-row-main {
   --k-set-row-gap: 12px;
@@ -297,6 +298,57 @@ section + section {
 .is-runtime-display .k-list-meta {
   flex: 1 1 min-content;
   overflow-wrap: break-word;
+}
+/* 窄行（例如 200% 缩放或窄窗口）：带下拉的行把状态与下拉整体折到第二行，避免在横排里被压扁；
+   状态小字仍留在下拉左边同一行，不另起第三行。 */
+@container settings-row (max-width: 440px) {
+  .k-set-row-main:has(> .k-list-end > .k-select) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-text {
+    min-width: 0;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) .k-list-title {
+    overflow-wrap: break-word;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end {
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    max-width: 100%;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-list-meta {
+    flex: 0 1 auto;
+    max-width: 50%;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-select {
+    flex: 1 1 0;
+    width: auto;
+    max-width: 100%;
+  }
+}
+@container settings-row (min-width: 280px) and (max-width: 440px) {
+  .k-set-row-main:has(> .k-list-icon):has(> .k-list-end > .k-select) > .k-list-end {
+    padding-left: 40px;
+  }
+}
+/* 极窄行（如 1024 px / 872 px @ 200%，行宽不足 220 px）：状态与下拉并排会把下拉挤得过窄，退回上下两行。 */
+@container settings-row (max-width: 220px) {
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end {
+    flex-wrap: wrap;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-list-meta {
+    max-width: 100%;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-select {
+    flex: 1 0 100%;
+  }
+}
+/* 超窄行（如 872 px @ 200%，行宽不足 160 px）：整卡所有行一起收起装饰性图标，保持同卡名称同一左边线，并把整行宽度留给名称。 */
+@container settings-row (max-width: 160px) {
+  .k-set-row-main > .k-list-icon {
+    display: none;
+  }
 }
 /* 行下方的内容（#310）：出现时从 0 展开并淡入，消失时收起（行先保留旧内容，收完再卸掉）。
    grid 的 0fr → 1fr 让高度能过渡到内容的实际高度；新插入时由 @starting-style 从收起态开始。

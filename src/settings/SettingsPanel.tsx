@@ -200,6 +200,7 @@ export function SettingsPanel({
                         value={String(uiScale)}
                         onChange={(value) => onUiScale(Number(value))}
                         options={UI_SCALE_LEVELS.map((percent) => ({ value: String(percent), label: `${percent}%` }))}
+                        fit
                       />
                     </SettingsRow>
                   )}

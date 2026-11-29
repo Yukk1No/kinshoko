@@ -145,6 +145,7 @@ export function AutoTaggingSettings({
                 { value: "auto", label: t("auto") },
                 ...choice.options.map((o) => ({ value: o.device, label: describe(o) })),
               ]}
+              fit
             />
           </SettingsRow>
           <SettingsRow
