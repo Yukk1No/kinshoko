@@ -130,6 +130,19 @@ jobs:
       # （runner 上是 WARP）的离屏比对；nextest 每个用例一个进程，WARP 不会并发建设备。
       - name: 核心 crate、钉图平台层与应用壳测试
         run: cargo nextest run -p kinshoko-core -p pin-shell -p kinshoko --locked --no-fail-fast --partition hash:${{ matrix.partition }}/3
+        env:
+          SWF_PHASE_TIMINGS: ${{ runner.temp }}/phase-timings-suite.txt
+
+      - name: "SWF temp: backup stress"
+        if: always() && matrix.partition == 3
+        env:
+          SWF_PHASE_TIMINGS: ${{ runner.temp }}/phase-timings-stress.txt
+        run: cargo nextest run -p kinshoko-core --locked --test integration -E 'test(/^backup/)' --stress-count 10 --no-fail-fast
+
+      - name: "SWF temp: phase timings"
+        if: always() && matrix.partition == 3
+        shell: bash
+        run: cat "$RUNNER_TEMP"/phase-timings-*.txt || true
 
   rust-render:
     name: 钉图渲染层与文档测试

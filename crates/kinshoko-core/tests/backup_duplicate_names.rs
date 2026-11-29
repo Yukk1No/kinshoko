@@ -14,6 +14,8 @@ use kinshoko_core::{Library, RegisteredLibrary};
 fn same_name_libraries_restore_after_a_single_library_restore() {
     let (send, receive) = mpsc::channel();
     std::thread::spawn(move || {
+        let started = std::time::Instant::now();
+        let mut phases = Vec::new();
         let temp = tempfile::tempdir().unwrap();
         let libraries: Vec<_> = (0..3)
             .map(|i| Library::create(&temp.path().join(format!("source-{i}")), "Shared").unwrap())
@@ -27,6 +29,7 @@ fn same_name_libraries_restore_after_a_single_library_restore() {
             })
             .collect();
         let groups = ReferenceGroups::open(&temp.path().join("groups")).unwrap();
+        phases.push(("create 3 libraries", started.elapsed()));
         let backup = target(temp.path());
         let sources = BackupSources {
             libraries: &registry,
@@ -44,6 +47,7 @@ fn same_name_libraries_restore_after_a_single_library_restore() {
             at(-1, 1),
         );
         let all = save(ScopeSelection::All, at(0, 2));
+        phases.push(("2 backups", started.elapsed()));
         for previous_count in [0, 3, 1] {
             let into = temp.path().join(format!("restore-{previous_count}"));
             let previous = if previous_count == 0 {
@@ -63,12 +67,14 @@ fn same_name_libraries_restore_after_a_single_library_restore() {
                     .unwrap()
                     .libraries
             };
+            phases.push(("previous restore", started.elapsed()));
             for library in &previous {
                 std::fs::write(library.library.root.join("sentinel"), b"untouched").unwrap();
             }
             let restored = backup
                 .restore(&all.snapshot_id, &into, &groups, at(0, 4))
                 .unwrap();
+            phases.push(("restore all", started.elapsed()));
             assert!(restored.check.passed(), "{:?}", restored.check);
             assert_eq!(restored.libraries.len(), 3);
             let roots: BTreeSet<_> = restored
@@ -89,6 +95,20 @@ fn same_name_libraries_restore_after_a_single_library_restore() {
                     library.library.id
                 );
             }
+        }
+        if let Ok(path) = std::env::var("SWF_PHASE_TIMINGS") {
+            use std::io::Write;
+            let line = phases
+                .iter()
+                .map(|(name, at)| format!("{name}={:.3}", at.as_secs_f64()))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .unwrap();
+            writeln!(file, "{line}").unwrap();
         }
         send.send(()).unwrap();
     });
