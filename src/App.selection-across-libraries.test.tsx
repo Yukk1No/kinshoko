@@ -208,6 +208,37 @@ it.each([false, true])("全选后取消一页，移到回收站时保留该页�
   });
 });
 
+it("全选仍在加载时按 Delete 不会删除旧选择", async () => {
+  const cards = Array.from({ length: 501 }, (_, i) => workspaceCard({ id: `p${i}`, width: 100, height: 100 }));
+  const pending = Promise.withResolvers<typeof cards>();
+  backend(library, clean, {
+    workspace_browse: () => ({
+      cards: cards.slice(0, 500),
+      total: cards.length,
+      nextCursor: "next",
+      status: { revision: "fixture-0", libraries: [] },
+    }),
+    workspace_select_all: () => pending.promise,
+  });
+  render(<App />);
+  await screen.findAllByRole("img");
+  pick("p0", "p1");
+  expect(within(await bar()).getByText("已选 2 张")).toBeTruthy();
+  fireEvent.keyDown(card("p0"), { key: "a", ctrlKey: true });
+  expect(sent("workspace_select_all")).toHaveLength(1);
+  fireEvent.keyDown(card("p0"), { key: "Delete" });
+  await act(async () => {});
+  expect(sent("workspace_edit_sources")).toHaveLength(0);
+  await act(() => pending.resolve(cards));
+  expect(within(await bar()).getByText("已选 501 张")).toBeTruthy();
+  fireEvent.keyDown(card("p0"), { key: "Delete" });
+  await waitFor(() =>
+    expect(sent("workspace_edit_sources")).toMatchObject([
+      { targets: cards.map(({ id }) => ({ imageId: id })), edits: [{ kind: "delete" }] },
+    ]),
+  );
+});
+
 function start() {
   const first = page.cards[0];
   backend(library, clean, {

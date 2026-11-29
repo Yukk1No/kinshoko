@@ -40,9 +40,11 @@ export function handleLibraryCardKey(
   resolveTargets: (id: string) => BrowserCard[],
   {
     scope,
+    trashBlocked,
     onCardCommand,
   }: {
     scope: BrowseScope;
+    trashBlocked: boolean;
     onCardCommand: ((command: CardCommand, cards: BrowserCard[], point: { x: number; y: number }) => void) | undefined;
   },
 ) {
@@ -55,6 +57,7 @@ export function handleLibraryCardKey(
         : null;
   if (!command || !onCardCommand) return;
   e.preventDefault();
+  if (command === "trash" && trashBlocked) return;
   const rect = e.currentTarget.getBoundingClientRect();
   const acted = resolveTargets(card.id);
   onCardCommand(command, command === "crop" ? [card] : acted, {

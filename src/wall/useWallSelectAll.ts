@@ -35,12 +35,12 @@ export function useWallSelectAll({
   const setResults = selectAllSnapshot?.setCards ?? setLocalSnapshot;
   const live = useRef({ selected, openSet, viewerOpen, onSelectionChange, setResults, results });
   live.current = { selected, openSet, viewerOpen, onSelectionChange, setResults, results };
-  const request = useRef(0);
+  const pending = useRef<(() => boolean) | null>(null);
   const publishSnapshot = useCallback((cards: BrowserCard[]) => {
     live.current.setResults(cards);
   }, []);
   const select = (next: Set<string>, closingTray = false) => {
-    request.current += 1;
+    pending.current = null;
     const remaining = results.filter((card) => selected.has(card.id) && next.has(card.id));
     const removed = new Set<string>();
     if (!closingTray && openSet !== null) {
@@ -67,7 +67,7 @@ export function useWallSelectAll({
   );
 
   const selectAll = () => {
-    const id = ++request.current;
+    pending.current = null;
     const pick = (cards: BrowserCard[]) => {
       publishSnapshot(cards);
       const visible = expandTray(cards, live.current.openSet).shown;
@@ -79,14 +79,23 @@ export function useWallSelectAll({
     }
     const token = pager.token();
     const current = () =>
-      id === request.current && pager.current(token) && live.current.selected === selected && !live.current.viewerOpen;
+      pending.current === current &&
+      pager.current(token) &&
+      live.current.selected === selected &&
+      !live.current.viewerOpen;
+    pending.current = current;
+    const finish = () => {
+      const accept = current();
+      if (pending.current === current) pending.current = null;
+      return accept;
+    };
     void workspaceSelectAll({ ...query, limit: PAGE, knownPlaceholders: [] }, safeMode).then(
       (cards) => {
-        if (!current()) return;
+        if (!finish()) return;
         pick(cards);
       },
       (error) => {
-        if (current() && !isLensChanged(error)) onError(error);
+        if (finish() && !isLensChanged(error)) onError(error);
       },
     );
     return true;
@@ -97,6 +106,7 @@ export function useWallSelectAll({
   return {
     select,
     selectAll,
+    isSelectAllPending: () => pending.current?.() ?? false,
     needsValidation,
     revalidate,
     actionCards: (cards: BrowserCard[]) => (selected.has(cards[0]?.id) ? completeSelection(cards) : cards),

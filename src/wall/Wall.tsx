@@ -422,6 +422,7 @@ export function Wall({
           onItemKeyDown: (item, e, resolve) =>
             handleLibraryCardKey(item.card, e, (id) => selection.actionCards(resolve(id).map((x) => x.card)), {
               scope,
+              trashBlocked: selection.isSelectAllPending(),
               onCardCommand,
             }),
           onWallKeyDown: (e, resolve) =>
