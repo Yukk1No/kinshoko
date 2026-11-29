@@ -106,7 +106,17 @@ export function MasonryWall<T extends WallItem>({
   const scaledTarget = (previewDensity ?? density) / uiScale;
 
   const normalizedSections = useMemo<readonly WallSectionInput<T>[]>(() => {
-    if (sections !== undefined) return sections;
+    if (sections !== undefined) {
+      if (!tray) return sections;
+      // A multi-section wall gets its tray as the break of the section holding the host (`tray.at` is a flat index).
+      let start = 0;
+      return sections.map((section) => {
+        const from = start;
+        start += section.items.length;
+        if (tray.at < from || tray.at >= start) return section;
+        return { ...section, break: { kind: "tray", at: tray.at - from, count: tray.count, pad: tray.pad / uiScale } };
+      });
+    }
     return [
       {
         key: "default",
@@ -268,11 +278,13 @@ export function MasonryWall<T extends WallItem>({
 
   useLayoutEffect(() => {
     applyAfterLayout({
-      layout: primaryLayout,
+      layout: interactionLayout,
       ids,
       itemCount: flatItems.length,
       hasMore,
       anchorStorageKey: singleSection ? anchorStorageKey : null,
+      // Multi-section walls do not track the anchor while scrolling: a tray anchor applies once.
+      keepAnchor: singleSection,
       saveMappedAnchor,
       onPostSync: (el) => {
         if (!singleSection) checkEdges(el.scrollTop, el.clientHeight);
@@ -280,7 +292,7 @@ export function MasonryWall<T extends WallItem>({
     });
   }, [
     applyAfterLayout,
-    primaryLayout,
+    interactionLayout,
     ids,
     flatItems.length,
     hasMore,
@@ -378,7 +390,7 @@ export function MasonryWall<T extends WallItem>({
 
   const selectedSet = selection?.selected ?? EMPTY_SET;
   const interactive = !!selection;
-  const breakBox = singleSection && primaryLayout.breakKind === "tray" ? primaryLayout.breakBox : null;
+  const breakBox = tray && interactionLayout.breakKind === "tray" ? interactionLayout.breakBox : null;
 
   const renderedItems: ReactNode[] = [];
   if (singleSection && mountedSingle) {
@@ -414,13 +426,15 @@ export function MasonryWall<T extends WallItem>({
         if (!item) continue;
         const rawBox = secLayout.layout.boxes[i];
         const box = secLayout.top === 0 ? rawBox : { ...rawBox, y: secLayout.top + rawBox.y };
+        const flat = sectionOffset + i;
+        const trayIndex = tray && flat >= tray.at && flat < tray.at + tray.count ? flat - tray.at + 1 : 0;
         renderedItems.push(
           resolveCachedCardNode({
             item,
-            index: sectionOffset + i,
+            index: flat,
             box,
             selected: selectedSet.has(item.id),
-            trayIndex: 0,
+            trayIndex,
             adapter: cardAdapter,
             prevCache: renderedCache.current,
             nextCache,

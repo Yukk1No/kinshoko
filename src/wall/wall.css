@@ -289,12 +289,14 @@
   z-index: 3;
 }
 
-.card.is-stack:hover + .card-count {
+.card.is-stack:hover + .card-count,
+.pw-card.is-stack:hover + .card-count {
   transform: translateY(-3px);
   transition: transform var(--t-slow) var(--spring) var(--t-fast);
 }
 
-.wall-canvas > .card-count {
+.wall-canvas > .card-count,
+.pw-canvas > .card-count {
   transition: transform var(--t) var(--ease);
 }
 
@@ -322,7 +324,8 @@
 
 .wall[data-scrolling] .card.is-stack:hover > .stack-cover,
 .wall[data-scrolling] .card.is-stack:hover > .stack-contact,
-.wall[data-scrolling] .card.is-stack:hover + .card-count {
+.wall[data-scrolling] .card.is-stack:hover + .card-count,
+.pw-wall[data-scrolling] .pw-card.is-stack:hover + .card-count {
   transform: none;
 }
 
@@ -349,15 +352,17 @@
   }
   .card.is-stack:hover > .stack-cover,
   .card.is-stack:hover + .card-count,
+  .pw-card.is-stack:hover + .card-count,
   .card.is-stack:hover > .stack-contact {
     transform: none;
   }
 }
 
-/* 张数：封面左上角，样子同右下角的来源按钮。托盘里页角的勾在右上角，悬停或选中时出现。 */
+/* 张数：封面左上角，样子同右下角的来源按钮。托盘里页角的勾在右上角，悬停或选中时出现。
+   订阅墙（.pw-canvas）上的一摞与托盘用同一套张数与页角的勾（#734）。 */
 
-.wall-canvas > .card-count,
-.wall-canvas > .card-check {
+:is(.wall-canvas, .pw-canvas) > .card-count,
+:is(.wall-canvas, .pw-canvas) > .card-check {
   position: absolute;
   z-index: 3;
   display: inline-flex;
@@ -378,22 +383,22 @@
   box-shadow: var(--shadow-raise);
 }
 
-.wall-canvas > .card-count {
+:is(.wall-canvas, .pw-canvas) > .card-count {
   width: max-content;
   padding: 0 7px 0 6px;
 }
 
-.wall-canvas > .card-count > svg,
-.wall-canvas > .card-check > svg {
+:is(.wall-canvas, .pw-canvas) > .card-count > svg,
+:is(.wall-canvas, .pw-canvas) > .card-check > svg {
   flex: none;
 }
 
-.wall-canvas > .card-count:hover,
-.wall-canvas > .card-check:hover {
+:is(.wall-canvas, .pw-canvas) > .card-count:hover,
+:is(.wall-canvas, .pw-canvas) > .card-check:hover {
   background: var(--surface);
 }
 
-.wall-canvas > .card-check {
+:is(.wall-canvas, .pw-canvas) > .card-check {
   width: 22px;
   padding: 0;
   color: var(--ink-3);
@@ -402,13 +407,14 @@
 }
 
 .card.is-tray-page:hover + .card-check,
-.wall-canvas > .card-check:hover,
-.wall-canvas > .card-check:focus-visible,
-.wall-canvas > .card-check[aria-checked="true"] {
+.pw-card.is-tray-page:hover + .card-check,
+:is(.wall-canvas, .pw-canvas) > .card-check:hover,
+:is(.wall-canvas, .pw-canvas) > .card-check:focus-visible,
+:is(.wall-canvas, .pw-canvas) > .card-check[aria-checked="true"] {
   opacity: 1;
 }
 
-.wall-canvas > .card-check[aria-checked="true"] {
+:is(.wall-canvas, .pw-canvas) > .card-check[aria-checked="true"] {
   color: var(--on-accent);
   background: var(--accent);
 }

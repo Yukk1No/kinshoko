@@ -201,6 +201,8 @@
 
 .pw-card:hover + .pw-collect,
 .pw-card:focus-visible + .pw-collect,
+.pw-card:hover + .card-count + .pw-collect,
+.pw-card:focus-visible + .card-count + .pw-collect,
 .pw-canvas > .pw-collect:hover,
 .pw-canvas > .pw-collect:focus-visible {
   opacity: 1;
