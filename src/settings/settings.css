@@ -345,9 +345,9 @@ section + section {
     flex: 1 0 100%;
   }
 }
-/* 超窄行（如 872 px @ 200%，行宽不足 160 px）：收起装饰性图标，把整行宽度留给名称，避免单词在词中断行或被卡片裁切。 */
+/* 超窄行（如 872 px @ 200%，行宽不足 160 px）：整卡所有行一起收起装饰性图标，保持同卡名称同一左边线，并把整行宽度留给名称。 */
 @container settings-row (max-width: 160px) {
-  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-icon {
+  .k-set-row-main > .k-list-icon {
     display: none;
   }
 }

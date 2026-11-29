@@ -71,6 +71,15 @@ function measureAtViewport(width, height) {
         <main class="k-dialog-height k-set-main">
           <div class="k-set-group">
             <ul class="k-list k-set-list">
+              <li id="row-toggle" class="k-list-row k-set-row">
+                <div class="k-set-row-main">
+                  <span class="k-list-icon"></span>
+                  <div class="k-list-text"><div class="k-list-title">Start at sign-in</div></div>
+                  <div class="k-list-end">
+                    <button type="button" class="k-switch"></button>
+                  </div>
+                </div>
+              </li>
               <li id="row-lang" class="k-list-row k-set-row">
                 <div class="k-set-row-main">
                   <span class="k-list-icon"></span>
@@ -133,12 +142,15 @@ function measureAtViewport(width, height) {
       return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
     };
     const result = {};
-    for (const id of ["row-lang", "row-scale", "row-hw", "row-sub"]) {
+    for (const id of ["row-toggle", "row-lang", "row-scale", "row-hw", "row-sub"]) {
       const row = document.getElementById(id);
       const val = row.querySelector(".k-select-value");
-      const range = document.createRange();
-      range.selectNodeContents(val);
-      const lineTops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+      let lineTops = new Set();
+      if (val) {
+        const range = document.createRange();
+        range.selectNodeContents(val);
+        lineTops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+      }
       const titleEl = row.querySelector(".k-list-title");
       const titleRange = document.createRange();
       titleRange.selectNodeContents(titleEl);
@@ -146,9 +158,10 @@ function measureAtViewport(width, height) {
       const titleLineTops = new Set(titleRects.map((r) => Math.round(r.top)));
       const listRight = row.closest(".k-set-list").getBoundingClientRect().right;
       const meta = row.querySelector(".k-list-meta");
+      const selectEl = row.querySelector(".k-select");
       result[id] = {
-        select: rect(row.querySelector(".k-select")),
-        value: rect(val),
+        select: selectEl ? rect(selectEl) : null,
+        value: val ? rect(val) : null,
         title: rect(titleEl),
         titleLines: titleLineTops.size,
         titleOverflowPx: Math.max(...titleRects.map((r) => r.right)) - listRight,
@@ -207,10 +220,19 @@ describe.runIf(BROWSER !== null)("settings select rendered layout in Chromium", 
     expect(w1024["row-hw"].meta).not.toBeNull();
     expect(w1024["row-hw"].meta.bottom).toBeLessThanOrEqual(w1024["row-hw"].select.top);
 
-    // 872×800 @ 200% -> 436×400 CSS px (124px .k-set-row: titles stay unclipped & unbroken, status above select)
+    // 872×800 @ 200% -> 436×400 CSS px (124px .k-set-row: sibling rows share one left edge, titles stay unclipped & unbroken, status above select)
     const w872 = measureAtViewport(436, 400);
     for (const id of ["row-lang", "row-scale", "row-hw", "row-sub"]) {
       expect(w872[id].titleOverflowPx, `872/200 ${id} title must not clip at card edge`).toBeLessThanOrEqual(0);
+      expect(w872[id].title.left, `872/200 ${id} label left edge must align with sibling non-select row`).toBe(
+        w872["row-toggle"].title.left,
+      );
+      expect(w1280[id].title.left, `1280/200 ${id} label left edge must align with sibling non-select row`).toBe(
+        w1280["row-toggle"].title.left,
+      );
+      expect(w1024[id].title.left, `1024/200 ${id} label left edge must align with sibling non-select row`).toBe(
+        w1024["row-toggle"].title.left,
+      );
     }
     expect(w872["row-lang"].select.height).toBe(32);
     expect(w872["row-lang"].valueLines).toBe(1);
