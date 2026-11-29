@@ -54,11 +54,20 @@ fn select_all_uses_the_browse_scope_and_is_not_limited_to_the_page() {
     let inside = [11, 22].map(|red| files(dir.path(), &[&library], red).remove(0));
     files(dir.path(), &[&library], 33);
     let folder_id = library.create_folder("Folder", None).unwrap();
+    let child_id = library.create_folder("Child", Some(&folder_id)).unwrap();
     library
         .edit(
-            &inside,
+            &inside[..1],
             &[ImageEdit::AddToFolder {
                 folder_id: folder_id.clone(),
+            }],
+        )
+        .unwrap();
+    library
+        .edit(
+            &inside[1..],
+            &[ImageEdit::AddToFolder {
+                folder_id: child_id,
             }],
         )
         .unwrap();
