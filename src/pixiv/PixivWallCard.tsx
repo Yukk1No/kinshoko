@@ -2,6 +2,7 @@ import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
+import type { WallCardItemProps } from "../wall/core";
 import type { CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { MediaCardFrame } from "../ui/MediaCardFrame";
@@ -19,6 +20,7 @@ export const PixivWallCard = memo(function PixivWallCard({
   onSelect,
   onCollect,
   onMenu,
+  itemProps,
 }: {
   sectionKey: string;
   work: PixivWork;
@@ -33,6 +35,7 @@ export const PixivWallCard = memo(function PixivWallCard({
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   /** 右键或菜单键：在这一点打开作品菜单。 */
   onMenu: (work: PixivWork, x: number, y: number) => void;
+  itemProps?: WallCardItemProps;
 }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
@@ -41,6 +44,7 @@ export const PixivWallCard = memo(function PixivWallCard({
   const collectable = !!onCollect && work.kind !== "animation";
   return (
     <MediaCardFrame
+      {...itemProps}
       className="pw-card"
       selected={on}
       data-work={work.id}

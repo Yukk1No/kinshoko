@@ -1,8 +1,9 @@
 // 图片墙对外的命令（WallHandle）：预览图片大小、作废在途响应、读下一页、全选，以及先移走卡片（#290）。
 import { useImperativeHandle } from "react";
-import type { Dispatch, Ref, MutableRefObject, SetStateAction } from "react";
-import type { BrowserCard, BrowsePager, WallHandle } from "./wallShared";
+import type { Dispatch, MutableRefObject, Ref, RefObject, SetStateAction } from "react";
+import type { MasonryWallHandle } from "./core";
 import { pagesOf, withoutPages } from "./imageSets";
+import type { BrowserCard, BrowsePager, WallHandle } from "./wallShared";
 
 /** 这些格子里叠着、不占格子的页数（#418）。 */
 const stackedIn = (cards: BrowserCard[]) =>
@@ -10,12 +11,10 @@ const stackedIn = (cards: BrowserCard[]) =>
 
 export function useWallHandle({
   ref,
-  measureBeforeReflow,
-  setPreviewDensity,
+  coreRef,
   pager,
   inflight,
   loadMoreRef,
-  selectAllRef,
   shownCards,
   pendingRemoval,
   setCards,
@@ -23,25 +22,21 @@ export function useWallHandle({
   setStacked,
 }: {
   ref: Ref<WallHandle> | undefined;
-  measureBeforeReflow: (keepSafe?: boolean) => void;
-  setPreviewDensity: Dispatch<SetStateAction<number | null>>;
+  coreRef: RefObject<MasonryWallHandle | null>;
   pager: BrowsePager;
   inflight: MutableRefObject<number | null>;
   loadMoreRef: MutableRefObject<() => void>;
-  selectAllRef: MutableRefObject<() => void>;
   shownCards: MutableRefObject<BrowserCard[]>;
   pendingRemoval: MutableRefObject<Set<string>>;
   setCards: Dispatch<SetStateAction<BrowserCard[]>>;
   setTotal: Dispatch<SetStateAction<number | null>>;
-  /** 叠在一摞里、不占格子的张数（#418）：移走或放回整摞时跟着增减，顶栏的张数不必等重新浏览。 */
   setStacked: Dispatch<SetStateAction<number>>;
 }) {
   useImperativeHandle(
     ref,
     () => ({
       previewDensity(value) {
-        measureBeforeReflow();
-        setPreviewDensity(value);
+        coreRef.current?.previewDensity(value);
       },
       invalidate() {
         pager.invalidate();
@@ -51,11 +46,10 @@ export function useWallHandle({
         loadMoreRef.current();
       },
       selectAll() {
-        selectAllRef.current();
+        coreRef.current?.selectAll();
       },
       remove(ids) {
         const removing = new Set(ids);
-        /** 移走时墙上每张卡片的位置：放回时按它排回原来的先后。 */
         const original = shownCards.current;
         const rank = new Map(
           original.flatMap((card, index) => pagesOf([card]).map((page) => [page.id, index] as const)),
@@ -64,16 +58,14 @@ export function useWallHandle({
         if (!removed.length) return () => {};
         for (const card of removed) pendingRemoval.current.add(card.id);
         const batch = removed.map((card) => card.id);
-        // 还在路上的下一页是按移走前的卡片拼的，回来会把移走的卡片带回来：作废它。整理完的重新浏览会再取。
         pager.invalidate();
         inflight.current = null;
-        measureBeforeReflow();
+        coreRef.current?.prepareReflow();
         const kept = withoutPages(original, removing);
         setCards(kept);
         setTotal((count) => (count === null ? count : count + kept.length - original.length));
         setStacked((count) => count + stackedIn(kept) - stackedIn(original));
         return (failedIds) => {
-          // 后端做完了：这批不再算“正在移走”，恢复翻页。
           for (const id of batch) pendingRemoval.current.delete(id);
           const failing = new Set(failedIds);
           const shown = new Set(pagesOf(shownCards.current).map((card) => card.id));
@@ -82,8 +74,7 @@ export function useWallHandle({
           if (!returning.length) return;
           pager.invalidate();
           inflight.current = null;
-          measureBeforeReflow();
-          // 一次归并：放回的卡片按原来的位置，插到原来排在它后面的第一张墙上卡片之前。
+          coreRef.current?.prepareReflow();
           const now = shownCards.current;
           const restored = new Set(returning.map((card) => card.id));
           const currentCards = new Map(now.map((card) => [card.set?.key ?? card.id, card]));
@@ -126,18 +117,6 @@ export function useWallHandle({
         };
       },
     }),
-    [
-      measureBeforeReflow,
-      setPreviewDensity,
-      pager,
-      inflight,
-      loadMoreRef,
-      selectAllRef,
-      shownCards,
-      pendingRemoval,
-      setCards,
-      setTotal,
-      setStacked,
-    ],
+    [coreRef, pager, inflight, loadMoreRef, shownCards, pendingRemoval, setCards, setTotal, setStacked],
   );
 }

@@ -1,0 +1,542 @@
+// Shared wall selection, double-click guard, keyboard navigation, tray interactions, and focus return.
+
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import type { KeyboardEvent, MouseEvent, MutableRefObject } from "react";
+import { keymapRegistry } from "../../keymap/registry";
+import { isMenuKey, openMenuAt } from "../../ui/menuKey";
+import { doubleClickSettings, isSecondPress, loadDoubleClickSettings, type Press } from "./doubleClick";
+import { neighbour, type Direction, type Layout } from "./layout";
+import { findWallItem } from "./motion";
+import type { ItemInteractionHandlers } from "./itemNodeCache";
+import type { TrayCloseSnapshot, WallItem, WallSelectionConfig, WallTrayConfig } from "./types";
+import type { ReflowState } from "./useWallReflow";
+import type { ViewportState } from "./useWallViewport";
+
+const ARROWS: Partial<Record<string, Direction>> = {
+  ArrowUp: "up",
+  ArrowDown: "down",
+  ArrowLeft: "left",
+  ArrowRight: "right",
+};
+
+export type InteractionState = {
+  pivot: string | null;
+  lastOpened: string | null;
+  wasSuspended: boolean;
+  returnTo: string | null;
+  pendingClick: (Press & { id: string; opened: boolean }) | null;
+  lastPress: Press | null;
+  focusAfterTray: string | null;
+  lastTrayHost: string | null;
+};
+
+export function createInteractionState(): InteractionState {
+  return {
+    pivot: null,
+    lastOpened: null,
+    wasSuspended: false,
+    returnTo: null,
+    pendingClick: null,
+    lastPress: null,
+    focusAfterTray: null,
+    lastTrayHost: null,
+  };
+}
+
+export function useWallInteractions<T extends WallItem>({
+  scrollerRef,
+  interactionRef,
+  viewportRef,
+  reflowRef,
+  ids,
+  items,
+  itemById,
+  position,
+  layout,
+  tray,
+  trayIds,
+  selection,
+  suspended,
+  margin,
+  syncMount,
+  prepareReflow,
+  holdForDoubleClick,
+  onContainerKeyDown,
+}: {
+  scrollerRef: MutableRefObject<HTMLDivElement | null>;
+  interactionRef: MutableRefObject<InteractionState>;
+  viewportRef: MutableRefObject<ViewportState>;
+  reflowRef: MutableRefObject<ReflowState>;
+  ids: string[];
+  items: readonly T[];
+  itemById: ReadonlyMap<string, T>;
+  position: ReadonlyMap<string, number>;
+  layout: Layout;
+  tray: WallTrayConfig | null;
+  trayIds: ReadonlySet<string>;
+  selection: WallSelectionConfig<T> | undefined;
+  suspended: boolean;
+  margin: number;
+  syncMount: (el: HTMLElement) => void;
+  prepareReflow: (keepScheduled?: boolean) => void;
+  holdForDoubleClick: () => void;
+  onContainerKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
+}) {
+  const hasSelection = !!selection;
+  const openByIdRef = useRef<(id: string) => void>(() => {});
+
+  // Window-capture double-click guard (#179): opens the first-clicked item even if reflow shifted the pointer target.
+  useEffect(() => {
+    if (!hasSelection) return;
+    void loadDoubleClickSettings();
+    const state = interactionRef.current;
+    let swallowing = false;
+    let release = 0;
+    const down = (e: PointerEvent) => {
+      const press: Press = { at: performance.now(), x: e.clientX, y: e.clientY };
+      const first = state.pendingClick;
+      state.pendingClick = null;
+      swallowing = false;
+      state.lastPress = press;
+      if (!first || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      if (!isSecondPress(first, press, doubleClickSettings(), window.devicePixelRatio)) return;
+      state.lastPress = null;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      swallowing = true;
+      clearTimeout(release);
+      release = window.setTimeout(() => {
+        swallowing = false;
+      }, 5000);
+      if (!first.opened) openByIdRef.current(first.id);
+    };
+    const swallow = (e: Event) => {
+      if (!swallowing) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.type === "click") {
+        clearTimeout(release);
+        release = window.setTimeout(() => {
+          swallowing = false;
+        }, 0);
+      }
+    };
+    const types = ["mousedown", "pointerup", "mouseup", "click", "dblclick"] as const;
+    window.addEventListener("pointerdown", down, true);
+    for (const type of types) window.addEventListener(type, swallow, true);
+    return () => {
+      clearTimeout(release);
+      window.removeEventListener("pointerdown", down, true);
+      for (const type of types) window.removeEventListener(type, swallow, true);
+    };
+  }, [hasSelection, interactionRef]);
+
+  // Track last activated item while suspended (e.g. viewer steps) and return focus on close.
+  const selected = selection?.selected;
+  if (suspended && selected?.size === 1) {
+    interactionRef.current.lastOpened = selected.values().next().value!;
+  }
+  const resolveReturnTargetRef = useRef(selection?.resolveReturnTarget);
+  resolveReturnTargetRef.current = selection?.resolveReturnTarget;
+
+  useLayoutEffect(() => {
+    const state = interactionRef.current;
+    if (suspended) viewportRef.current.smoothWheel?.stop();
+    if (state.wasSuspended && !suspended && state.lastOpened) {
+      state.returnTo = resolveReturnTargetRef.current?.(state.lastOpened) ?? state.lastOpened;
+    }
+    state.wasSuspended = suspended;
+  }, [suspended, interactionRef, viewportRef]);
+
+  useLayoutEffect(() => {
+    const state = interactionRef.current;
+    const id = state.returnTo;
+    const el = scrollerRef.current;
+    if (!id || !el) return;
+    state.returnTo = null;
+    const i = position.get(id);
+    const box = i === undefined ? undefined : layout.boxes[i];
+    if (box && el.clientHeight > 0 && (box.y + box.h <= el.scrollTop || box.y >= el.scrollTop + el.clientHeight)) {
+      el.scrollTop = Math.max(0, box.y - Math.max(0, (el.clientHeight - box.h) / 2));
+      syncMount(el);
+    }
+    findWallItem(el, id)?.focus({ preventScroll: true });
+  });
+
+  const liveRef = useRef({
+    ids,
+    items,
+    itemById,
+    position,
+    layout,
+    tray,
+    trayIds,
+    selection,
+    margin,
+    onContainerKeyDown,
+  });
+  liveRef.current = {
+    ids,
+    items,
+    itemById,
+    position,
+    layout,
+    tray,
+    trayIds,
+    selection,
+    margin,
+    onContainerKeyDown,
+  };
+
+  const prepareTrayOpen = useCallback(
+    (hostId: string, memberIds: readonly string[]) => {
+      const { layout: curLayout, ids: curIds } = liveRef.current;
+      const el = scrollerRef.current;
+      const vp = viewportRef.current;
+      const reflow = reflowRef.current;
+      const state = interactionRef.current;
+      prepareReflow();
+      const index = curIds.indexOf(hostId);
+      if (el && index >= 0) {
+        vp.anchor = { id: hostId, delta: el.scrollTop - curLayout.boxes[index].y };
+        vp.settledTop = null;
+      }
+      const hostNode = findWallItem(el, hostId);
+      const cover = hostNode?.querySelector<HTMLElement>("[data-wall-cover]") ?? hostNode;
+      const from = cover?.getBoundingClientRect();
+      if (from && from.width > 0) {
+        for (const id of memberIds) reflow.beforeReflow.set(id, from);
+      }
+      reflow.trayMotion = { flights: new Set(memberIds) };
+      state.focusAfterTray = memberIds[0] ?? null;
+    },
+    [scrollerRef, viewportRef, reflowRef, interactionRef, prepareReflow],
+  );
+
+  const prepareTrayClose = useCallback(
+    (keepId?: string): TrayCloseSnapshot | null => {
+      const { layout: curLayout, ids: curIds, tray: curTray } = liveRef.current;
+      const el = scrollerRef.current;
+      if (!curTray || !el) return null;
+      const vp = viewportRef.current;
+      const reflow = reflowRef.current;
+      const state = interactionRef.current;
+      const pageIds = curIds.slice(curTray.at, curTray.at + curTray.count);
+      const hostId = curTray.hostId;
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement) {
+        const focusedId = focused.dataset.wallItem ?? focused.dataset.wallControl;
+        state.focusAfterTray = focusedId && pageIds.includes(focusedId) ? hostId : null;
+      } else {
+        state.focusAfterTray = null;
+      }
+      prepareReflow();
+      reflow.trayMotion = { flights: new Set([hostId]) };
+      const keepIndex = keepId === undefined ? -1 : curIds.indexOf(keepId);
+      if (keepIndex >= 0) {
+        vp.anchor = { id: keepId!, delta: el.scrollTop - curLayout.boxes[keepIndex].y };
+      } else if (!vp.anchor || pageIds.includes(vp.anchor.id)) {
+        const trayY = curLayout.breakBox?.y ?? 0;
+        vp.anchor = { id: hostId, delta: Math.min(0, el.scrollTop - trayY) };
+      }
+      vp.settledTop = null;
+      const ghosts: { id: string; box: (typeof curLayout.boxes)[number] }[] = [];
+      for (let offset = 1; offset < curTray.count; offset++) {
+        const idx = curTray.at + offset;
+        const box = curLayout.boxes[idx];
+        const id = curIds[idx];
+        if (!box || !id) continue;
+        if (box.y + box.h >= el.scrollTop && box.y <= el.scrollTop + el.clientHeight) {
+          ghosts.push({ id, box });
+        }
+      }
+      return { hostId, ghosts };
+    },
+    [scrollerRef, viewportRef, reflowRef, interactionRef, prepareReflow],
+  );
+
+  // Restore focus to first tray page on open or back to host item on close.
+  const activeTrayHost = tray?.hostId ?? null;
+  useLayoutEffect(() => {
+    const state = interactionRef.current;
+    const prev = state.lastTrayHost;
+    state.lastTrayHost = activeTrayHost;
+    if (prev === activeTrayHost) return;
+    const target = state.focusAfterTray;
+    state.focusAfterTray = null;
+    const el = scrollerRef.current;
+    if (target && el) findWallItem(el, target)?.focus({ preventScroll: true });
+  }, [activeTrayHost, interactionRef, scrollerRef]);
+
+  const withoutTray = useCallback((from: ReadonlySet<string>, keepHost: boolean) => {
+    const { trayIds: curTrayIds, tray: curTray } = liveRef.current;
+    return new Set([...from].filter((id) => !curTrayIds.has(id) || (keepHost && id === curTray?.hostId)));
+  }, []);
+
+  const selectById = useCallback(
+    (id: string, e: Pick<MouseEvent, "shiftKey" | "ctrlKey" | "metaKey">, change?: (next: Set<string>) => void) => {
+      const { ids: curIds, selection: sel } = liveRef.current;
+      if (!sel) return;
+      const apply = change ?? sel.onSelectionChange;
+      const state = interactionRef.current;
+      if (e.shiftKey && state.pivot && curIds.includes(state.pivot)) {
+        const [a, b] = [curIds.indexOf(state.pivot), curIds.indexOf(id)].sort((x, y) => x - y);
+        const next = e.ctrlKey || e.metaKey ? new Set(sel.selected) : new Set<string>();
+        curIds.slice(a, b + 1).forEach((x) => next.add(x));
+        apply(next);
+        return;
+      }
+      state.pivot = id;
+      if (e.ctrlKey || e.metaKey) {
+        const next = new Set(sel.selected);
+        if (!next.delete(id)) next.add(id);
+        apply(next);
+      } else {
+        apply(new Set([id]));
+      }
+    },
+    [interactionRef],
+  );
+
+  const pruneTray = useCallback(() => {
+    const sel = liveRef.current.selection;
+    if (!sel) return;
+    const next = withoutTray(sel.selected, true);
+    if (next.size !== sel.selected.size) sel.onSelectionChange(next);
+  }, [withoutTray]);
+
+  const leaveTray = useCallback(
+    (keepId?: string) => {
+      const curTray = liveRef.current.tray;
+      if (!curTray) return;
+      pruneTray();
+      prepareTrayClose(keepId);
+      curTray.onClose();
+    },
+    [prepareTrayClose, pruneTray],
+  );
+
+  // External selector click (e.g. topbar) closes the tray when configured.
+  const closeOutsideSelector = tray?.closeOutsideSelector;
+  useEffect(() => {
+    if (!activeTrayHost || !closeOutsideSelector) return;
+    const onDown = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest(closeOutsideSelector)) leaveTray();
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [activeTrayHost, closeOutsideSelector, leaveTray]);
+
+  const dropTraySelection = useCallback(() => {
+    const { selection: sel, trayIds: curTrayIds } = liveRef.current;
+    if (!sel) return false;
+    if (![...sel.selected].some((id) => curTrayIds.has(id))) return false;
+    sel.onSelectionChange(withoutTray(sel.selected, false));
+    return true;
+  }, [withoutTray]);
+
+  const actOn = useCallback(
+    (id: string): T[] => {
+      const { selection: sel, items: curItems } = liveRef.current;
+      if (!sel) return [];
+      if (sel.selected.has(id)) return curItems.filter((item) => sel.selected.has(item.id));
+      interactionRef.current.pivot = id;
+      sel.onSelectionChange(new Set([id]));
+      return curItems.filter((item) => item.id === id);
+    },
+    [interactionRef],
+  );
+
+  const reveal = (id: string) => {
+    const { position: curPos, layout: curLayout, margin: curMargin } = liveRef.current;
+    const el = scrollerRef.current;
+    const i = curPos.get(id);
+    const box = i === undefined ? undefined : curLayout.boxes[i];
+    if (!el || !box) return;
+    if (box.y < el.scrollTop + curMargin || box.h + 2 * curMargin > el.clientHeight) {
+      el.scrollTop = Math.max(0, box.y - curMargin);
+    } else if (box.y + box.h > el.scrollTop + el.clientHeight - curMargin) {
+      el.scrollTop = box.y + box.h + curMargin - el.clientHeight;
+    }
+    syncMount(el);
+    const node = findWallItem(el, id);
+    if (node) node.focus({ preventScroll: true });
+    else interactionRef.current.returnTo = id;
+  };
+
+  const activateById = (id: string) => {
+    const { itemById: map, selection: sel, trayIds: curTrayIds } = liveRef.current;
+    const item = map.get(id);
+    if (!item || !sel) return;
+    interactionRef.current.pivot = id;
+    if (!curTrayIds.has(id)) interactionRef.current.lastOpened = id;
+    else interactionRef.current.lastOpened = id;
+    sel.onActivate(item);
+  };
+  openByIdRef.current = activateById;
+
+  const handlersRef = useRef<ItemInteractionHandlers>(null!);
+  handlersRef.current = {
+    click(id, e) {
+      const { selection: sel, tray: curTray, trayIds: curTrayIds } = liveRef.current;
+      if (!sel) return;
+      const state = interactionRef.current;
+      if (curTray && curTrayIds.size && !curTrayIds.has(id)) {
+        prepareTrayClose(id);
+        curTray.onClose();
+        state.lastPress = null;
+        selectById(id, e, (next) => sel.onSelectionChange(withoutTray(next, true)));
+        return;
+      }
+      const opens = !(e.ctrlKey || e.metaKey || e.shiftKey) && sel.selected.size === 1 && sel.selected.has(id);
+      const at = state.lastPress ?? { at: performance.now(), x: e.clientX, y: e.clientY };
+      state.lastPress = null;
+      state.pendingClick = { ...at, id, opened: opens };
+      holdForDoubleClick();
+      if (opens) activateById(id);
+      else selectById(id, e);
+    },
+    itemKeyDown(id, e) {
+      const { selection: sel, ids: curIds, layout: curLayout, position: curPos, itemById: map } = liveRef.current;
+      const item = map.get(id);
+      if (!sel || !item) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        activateById(id);
+        return;
+      }
+      if (e.key === " ") {
+        e.preventDefault();
+        selectById(id, e);
+        return;
+      }
+      if (isMenuKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (sel.hasContextMenu) openMenuAt(e.currentTarget);
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const dir = ARROWS[e.key];
+      if (dir) {
+        e.preventDefault();
+        const to = curIds[neighbour(curLayout, curPos.get(id) ?? -1, dir)];
+        if (!to || to === id) return;
+        const state = interactionRef.current;
+        if (e.shiftKey && !(state.pivot && curIds.includes(state.pivot))) state.pivot = id;
+        selectById(to, e);
+        reveal(to);
+        return;
+      }
+      sel.onItemKeyDown?.(item, e, actOn);
+    },
+    dragStart(id, e) {
+      const { selection: sel, items: curItems } = liveRef.current;
+      if (!sel || !sel.onDragItems) return;
+      let draggedIds = [...sel.selected];
+      if (!sel.selected.has(id)) {
+        draggedIds = [id];
+        interactionRef.current.pivot = id;
+        sel.onSelectionChange(new Set(draggedIds));
+      }
+      const draggedSet = new Set(draggedIds);
+      const draggedItems = curItems.filter((item) => draggedSet.has(item.id));
+      sel.onDragItems(draggedItems, e);
+    },
+    toggle(id) {
+      selectById(id, { ctrlKey: true, shiftKey: false, metaKey: false });
+    },
+  };
+
+  const selectAll = useCallback(() => {
+    const { selection: sel, ids: curIds } = liveRef.current;
+    if (sel) sel.onSelectionChange(new Set(curIds));
+  }, []);
+
+  const handleBlankClick = useCallback(
+    (e: MouseEvent<HTMLDivElement>) => {
+      const { selection: sel, trayIds: curTrayIds } = liveRef.current;
+      if (!sel) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (curTrayIds.size && !target?.closest("[data-wall-item], [data-wall-control], [data-wall-tray]")) {
+        leaveTray();
+      }
+      if (e.ctrlKey || e.metaKey || e.shiftKey || !sel.selected.size) return;
+      if (target?.closest("[data-wall-item], [data-wall-control]")) return;
+      const el = e.currentTarget;
+      if (e.clientX - el.getBoundingClientRect().left >= el.clientWidth) return;
+      sel.onSelectionChange(new Set());
+    },
+    [leaveTray],
+  );
+
+  const handleTrayBackgroundClick = useCallback(
+    (e: MouseEvent<HTMLDivElement>) => {
+      e.stopPropagation();
+      dropTraySelection();
+    },
+    [dropTraySelection],
+  );
+
+  const handleContextMenuCapture = useCallback(
+    (e: MouseEvent<HTMLDivElement>) => {
+      const sel = liveRef.current.selection;
+      if (!sel?.hasContextMenu || !sel.onContextTarget) return;
+      const point = { x: e.clientX, y: e.clientY };
+      const node =
+        e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item], [data-wall-control]") : null;
+      const id = node?.dataset.wallItem ?? node?.dataset.wallControl;
+      const acted = id ? actOn(id) : [];
+      sel.onContextTarget(acted.length ? { kind: "items", items: acted, point } : { kind: "blank", point });
+    },
+    [actOn],
+  );
+
+  const handleWallKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>) => {
+      const {
+        selection: sel,
+        tray: curTray,
+        trayIds: curTrayIds,
+        ids: curIds,
+        onContainerKeyDown: onKey,
+      } = liveRef.current;
+      if (!sel) {
+        onKey?.(e);
+        return;
+      }
+      const at =
+        e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item], [data-wall-control]") : null;
+      const atId = at?.dataset.wallItem ?? at?.dataset.wallControl ?? "";
+      const inTray = curTrayIds.size > 0 && curTrayIds.has(atId);
+      if (e.key === "Escape" && curTray && curTrayIds.size && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        if (!dropTraySelection()) {
+          prepareTrayClose();
+          curTray.onClose();
+        }
+      } else if (keymapRegistry.matches("wall.selectAll", e.nativeEvent)) {
+        e.preventDefault();
+        if (inTray) sel.onSelectionChange(new Set(curIds.filter((id) => curTrayIds.has(id))));
+        else selectAll();
+      } else if (isMenuKey(e) && e.target === e.currentTarget && sel.hasContextMenu) {
+        e.preventDefault();
+        openMenuAt(e.currentTarget);
+      } else {
+        sel.onWallKeyDown?.(e, actOn);
+      }
+    },
+    [prepareTrayClose, selectAll, dropTraySelection, actOn],
+  );
+
+  return {
+    handlersRef,
+    selectAll,
+    prepareTrayOpen,
+    prepareTrayClose,
+    handleBlankClick,
+    handleTrayBackgroundClick,
+    handleContextMenuCapture,
+    handleWallKeyDown,
+  };
+}

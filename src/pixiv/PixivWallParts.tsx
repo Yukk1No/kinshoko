@@ -5,7 +5,8 @@ import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { MenuItem, MenuSeparator, PointerMenu } from "../ui/Menu";
-import type { PixivLayout } from "./layout";
+import type { Box } from "../wall/core";
+import { GAP } from "../wall/wallShared";
 import { FollowButton } from "./FollowButton";
 import type { CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
@@ -13,8 +14,9 @@ import { useSubscriptionsContext } from "./useSubscriptions";
 
 /** 在墙里原地展开的一格：左边大图，右边作品信息。 */
 export function Band({
-  layout,
+  band,
   top,
+  getScroller,
   work,
   collected,
   busy,
@@ -24,8 +26,9 @@ export function Band({
   onStep,
   onFull,
 }: {
-  layout: PixivLayout;
+  band: Box | null;
   top: number;
+  getScroller: () => HTMLDivElement | null;
   work: PixivWork | undefined;
   collected: ReadonlySet<number> | undefined;
   busy: boolean;
@@ -37,7 +40,21 @@ export function Band({
 }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
-  const band = layout.band;
+  const bandTop = band ? top + band.y : null;
+  const bandH = band?.h ?? 0;
+  const workId = work?.id;
+
+  // 展开的一格不在视口里（点的是靠底的图，或用左右键换到下一张）：滚到它刚好露出来。
+  useEffect(() => {
+    const el = getScroller();
+    if (bandTop === null || !workId || !el || !el.clientHeight) return;
+    const view = el.clientHeight;
+    const scrollTop = el.scrollTop;
+    if (bandTop >= scrollTop && bandTop + bandH <= scrollTop + view) return;
+    const target = bandTop + bandH > scrollTop + view && bandH <= view ? bandTop + bandH - view + GAP : bandTop - GAP;
+    el.scrollTo?.({ top: Math.max(0, target), behavior: "smooth" });
+  }, [bandTop, bandH, workId, getScroller]);
+
   if (!band || !work) return null;
   const src = pixivImageSrc(work.pages[0]?.large ?? "");
   const all = (collected?.size ?? 0) >= work.pages.length;
@@ -81,21 +98,18 @@ export function Band({
         </ul>
         {collectable && (
           <div className="pw-band-actions">
-            {/* “收藏”一次就写 pixiv 收藏并收进资料库（#461）。都做过了才只显示“已收藏”。 */}
             {all && bookmarked ? (
               <span className="pw-band-meta">{t("browse.favorited")}</span>
             ) : (
               <button
                 type="button"
                 className="k-btn is-primary"
-                // pixiv 收藏还在写（例如刚点了取消）时不能点：写完之前的“收藏”会只收图、不写收藏。
                 disabled={busy || (feedback?.bookmarkPending(work.id) ?? false)}
                 onClick={(e) => onCollect(work, { bookmark: true, from: e.currentTarget.closest(".pw-band") })}
               >
                 {busy ? t("browse.collecting") : t("browse.favorite")}
               </button>
             )}
-            {/* 资料库里的图被删掉了也能再收（#461）。 */}
             {all && (
               <button
                 type="button"
@@ -114,7 +128,6 @@ export function Band({
             >
               {t("browse.collectElsewhere")}
             </button>
-            {/* 取消 pixiv 收藏不动资料库里的图。 */}
             {feedback && bookmarked && (
               <button
                 type="button"
@@ -176,7 +189,6 @@ export function CardMenu({
   const following = feedback ? (feedback.followed(work.artist.userId) ?? work.followed) : null;
   const userId = work.artist.userId;
   const removing = subs?.artist(userId);
-  // 与展开的一格里的“关注”同一套锁：订阅名单没读到、这位画师正在关注或退订时不能点。
   const followLocked =
     !feedback ||
     feedback.followPending(userId) ||

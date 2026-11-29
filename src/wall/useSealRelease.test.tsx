@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render } from "@testing-library/react";
 import { useRef } from "react";
+import type { MasonryWallHandle } from "./core";
 import type { BrowserCard } from "./wallShared";
 import { useSealRelease } from "./useSealRelease";
 
@@ -29,20 +30,32 @@ describe("useSealRelease 引用稳定", () => {
       const scroller = useRef<HTMLDivElement>(null);
       const shownCards = useRef(cards);
       shownCards.current = cards;
-      const live = useRef({ layout: null, ids: cards.map((c) => c.id) });
-      const safeReflow = useRef(null);
+      const coreRef = useRef<MasonryWallHandle | null>({
+        scroller: () => scroller.current,
+        layout: () => null,
+        layoutSnapshot: () => ({ boxes: new Map(), scrollTop: 0 }),
+        prepareReflow: () => {},
+        scheduleReflow: () => {},
+        beginRestore: () => {},
+        restoring: () => false,
+        getAnchor: () => null,
+        setAnchor: () => {},
+        visibleItemId: () => null,
+        previewDensity: () => {},
+        selectAll: () => {},
+        scrollToSection: () => {},
+        prepareTrayOpen: () => {},
+        prepareTrayClose: () => null,
+      });
       const sealDrop = useRef(0);
       const releasePage = useRef(false);
       const { revealed, fxHost } = useSealRelease({
         safeMode: false,
         cards,
         setCards: () => {},
-        scroller,
+        coreRef,
         shownCards,
-        live,
-        safeReflow,
         sealDrop,
-        measureBeforeReflow: () => {},
         viewerOpen: false,
         releasePage,
       });

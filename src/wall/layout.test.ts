@@ -189,11 +189,12 @@ describe("一摞与托盘", () => {
       { w: 200, h: 100 },
       { w: 100, h: 100 },
     ];
-    const l = masonry(items, opts, { at: 2, count: 4, pad: 12 });
+    const l = masonry(items, opts, { kind: "tray", at: 2, count: 4, pad: 12 });
     // 前两张：第二列最高，底边 612，加间距 620 处开始托盘；托盘左右缩在墙的边距 12 里，宽 616。
     // 各页的行高以列宽 200 为准：三张方图加间距共 616，超过托盘里的 592，整行缩到 192 刚好排满。
     // 最后一行不撑满：横图按行高 200 排，宽 400。托盘到 832+200+12=1044，高 424。
-    expect(l.tray).toEqual({ x: 12, y: 620, w: 616, h: 424 });
+    expect(l.breakKind).toBe("tray");
+    expect(l.breakBox).toEqual({ x: 12, y: 620, w: 616, h: 424 });
     expect(l.boxes.slice(2, 6).map((b) => [b.x, b.y, b.w, b.h])).toEqual([
       [24, 632, 192, 192],
       [224, 632, 192, 192],
@@ -212,7 +213,7 @@ describe("一摞与托盘", () => {
         { w: 100, h: 100 },
       ],
       opts,
-      { at: 0, count: 2, pad: 12 },
+      { kind: "tray", at: 0, count: 2, pad: 12 },
     );
     // 横图按行高 200 宽 800，超过 592：单独成行，缩到宽 592、高 148。
     expect(l.boxes[0]).toEqual({ x: 24, y: 24, w: 592, h: 148 });
@@ -227,18 +228,26 @@ describe("一摞与托盘", () => {
       { w: 100, h: 100 },
       { w: 100, h: 100 },
     ];
-    const l = masonry(items, opts, { at: 0, count: 4, pad: 12 });
+    const l = masonry(items, opts, { kind: "tray", at: 0, count: 4, pad: 12 });
     expect(visible(l, 0, 10_000)).toEqual([0, 1, 2, 3]);
     expect(visible(l, l.boxes[3].y, l.boxes[3].y + 10)).toEqual([3]);
   });
 
   it("没有打开的托盘时没有托盘盒子", () => {
-    expect(masonry([{ w: 1, h: 1 }], opts).tray).toBeNull();
+    expect(masonry([{ w: 1, h: 1 }], opts).breakBox).toBeNull();
   });
 });
 
 describe("方向键的相邻图", () => {
-  const at = (boxes: Box[]): Layout => ({ columns: 0, columnWidth: 0, height: 0, boxes, lanes: [], tray: null });
+  const at = (boxes: Box[]): Layout => ({
+    columns: 0,
+    columnWidth: 0,
+    height: 0,
+    boxes,
+    lanes: [],
+    breakBox: null,
+    breakKind: null,
+  });
   it("窄的托盘页往下：中心错开但横向重叠的那张也算正下方", () => {
     const layout = at([
       { x: 0, y: 0, w: 80, h: 100 },
@@ -300,7 +309,7 @@ describe("方向键的相邻图", () => {
         { w: 100, h: 100 },
       ],
       { width: 640, target: 200, gap: 8, pad: 12, capRatio: null },
-      { at: 0, count: 3, pad: 12 },
+      { kind: "tray", at: 0, count: 3, pad: 12 },
     );
     expect([1, 2]).toContain(neighbour(layout, 0, "down"));
   });
@@ -327,7 +336,7 @@ describe("方向键的相邻图", () => {
         { w: 100, h: 100 },
       ],
       { width: 640, target: 200, gap: 8, pad: 12, capRatio: null },
-      { at: 0, count: 3, pad: 14 },
+      { kind: "tray", at: 0, count: 3, pad: 14 },
     );
     expect(neighbour(layout, 0, "down")).toBe(2);
     expect(neighbour(layout, 2, "up")).toBe(0);
@@ -343,7 +352,8 @@ describe("方向键的相邻图", () => {
       columnWidth: 200,
       height: 560,
       lanes: [],
-      tray: { x: 12, y: 12, w: 616, h: 330 },
+      breakBox: { x: 12, y: 12, w: 616, h: 330 },
+      breakKind: "tray",
       boxes: [
         // 托盘第 1 行两页，缝隙在 [80, 88]
         { x: 24, y: 24, w: 56, h: 100 },

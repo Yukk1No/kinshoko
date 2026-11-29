@@ -1,12 +1,13 @@
 // 图片墙上的图集（#418）：叠成一摞的格子，与打开时让出的原位托盘。
-import { useEffect, useMemo, useState } from "react";
-import type { MutableRefObject } from "react";
-import type { Anchor, LayoutInput, TrayInput } from "./layout";
+import { useMemo, useState } from "react";
+import type { Anchor, LayoutInput } from "./core";
 import { stackInset } from "./stackPaper";
 import { CAP_RATIO, type BrowserCard } from "./wallShared";
 
 /** 托盘的内边距（CSS 像素，界面缩放 100% 时；第 5 版原型）。 */
 export const TRAY_PAD = 14;
+
+export type OpenTraySpan = { at: number; count: number };
 
 /**
  * 墙上实际排的格子：`key` 指向的那一摞换成它的各页（按页序，排进托盘），其余照旧。
@@ -15,7 +16,7 @@ export const TRAY_PAD = 14;
 export function expandTray(
   cards: BrowserCard[],
   key: string | null,
-): { shown: BrowserCard[]; tray: Omit<TrayInput, "pad"> | null } {
+): { shown: BrowserCard[]; tray: OpenTraySpan | null } {
   const at = key === null ? -1 : cards.findIndex((card) => card.set?.key === key);
   if (at < 0) return { shown: cards, tray: null };
   const pages = cards[at].set!.pages;
@@ -67,7 +68,7 @@ export function stackHolding(cards: readonly BrowserCard[], id: string) {
 export function storableAnchor(
   anchor: Anchor | null,
   shown: BrowserCard[],
-  tray: Omit<TrayInput, "pad"> | null,
+  tray: OpenTraySpan | null,
   trayIds: ReadonlySet<string>,
 ) {
   return anchor && tray && trayIds.has(anchor.id) ? { id: shown[tray.at].id, delta: 0 } : anchor;
@@ -124,16 +125,4 @@ export function useStackSetsSetting(onToggle: () => void) {
       },
     },
   };
-}
-
-/** 托盘开着时点顶栏也关托盘；点详情面板不关，面板显示的正是托盘里的选择。 */
-export function useCloseTrayOnTopbar(openSet: string | null, leaveTray: MutableRefObject<() => void>) {
-  useEffect(() => {
-    if (openSet === null) return;
-    const onDown = (e: PointerEvent) => {
-      if (e.target instanceof Element && e.target.closest(".topbar")) leaveTray.current();
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    return () => document.removeEventListener("pointerdown", onDown, true);
-  }, [openSet, leaveTray]);
 }
