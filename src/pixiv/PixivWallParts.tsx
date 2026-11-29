@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDownToLine,
@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
-import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { MenuCheckboxItem, MenuItem, MenuSeparator, PointerMenu } from "../ui/Menu";
 import { usePixivInspectorContext } from "./PixivInspector";
 import type { CollectedPages, CollectOptions } from "./useCollect";
@@ -325,68 +324,5 @@ function PageMenu({
       </MenuItem>
       {children}
     </PointerMenu>
-  );
-}
-
-/** 看全图：盖住墙，先在作品内翻页。没收的页读 pixiv 原图，经后端转发。 */
-export function FullView({
-  work,
-  page,
-  collected,
-  busy,
-  onCollect,
-  onPage,
-  onClose,
-}: {
-  work: PixivWork;
-  page: number;
-  collected: boolean;
-  busy: boolean;
-  onCollect?: (from: Element | null) => void;
-  onPage: (page: number) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation("subscriptions");
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.focus(), []);
-  const current = work.pages[page];
-  const src = pixivImageSrc(current?.original ?? current?.large ?? "");
-  const count = work.pages.length;
-  return (
-    <div
-      ref={ref}
-      className="pw-full"
-      role="group"
-      aria-label={t("browse.page", { page: page + 1, count })}
-      tabIndex={-1}
-      onClick={onClose}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape") onClose();
-        else if (e.key === "ArrowRight" && page + 1 < count) onPage(page + 1);
-        else if (e.key === "ArrowLeft" && page > 0) onPage(page - 1);
-      }}
-    >
-      {src && <img src={src} alt="" draggable={false} />}
-      {onCollect && work.kind !== "animation" && (
-        <div className="pw-full-actions">
-          {collected ? (
-            <span className="pw-collected">{t("browse.collected")}</span>
-          ) : (
-            <button
-              type="button"
-              className="k-btn"
-              disabled={busy}
-              onClick={(e) => {
-                e.stopPropagation();
-                onCollect(e.currentTarget.closest(".pw-full"));
-              }}
-            >
-              {busy ? t("browse.collecting") : t(count > 1 ? "browse.collectPage" : "browse.collect")}
-            </button>
-          )}
-        </div>
-      )}
-    </div>
   );
 }

@@ -8,6 +8,7 @@ import { type FakeBackend, fakeBackend } from "../test/backend";
 import { forgetPageSizes } from "./pageSizes";
 import { PixivHome } from "./PixivHome";
 import { card, prepare, work } from "./PixivCollect.fixtures";
+import { findViewer, viewer, viewerImage, viewerTitle } from "./PixivViewer.fixtures";
 
 // 订阅墙上的一摞与托盘（#734）：一格代表一个作品；点张数开托盘，各页按 pixiv 页序；托盘里的选择、键盘、Esc 与
 // 点外部同图片墙的图集托盘；各页的尺寸读好了托盘才打开，托盘外的格子不先按错的比例排再跳。
@@ -219,9 +220,9 @@ describe("订阅墙上的一摞与托盘", () => {
     renderHome();
     await openTrayOf5();
     fireEvent.keyDown(card("作品5，第 3 页"), { key: "Enter" });
-    const full = screen.getByRole("group", { name: "第 3 页，共 3 页" });
-    expect(full.querySelector("img")?.getAttribute("src")).toContain("img-original/5_p2.png");
-    fireEvent.keyDown(full, { key: "Escape" });
+    expect(viewerTitle()).toBe("作品5，第 3 页");
+    expect(viewerImage()?.getAttribute("src")).toContain("img-original/5_p2.png");
+    fireEvent.keyDown(viewer(), { key: "Escape" });
     await waitFor(() => expect(document.activeElement).toBe(card("作品5，第 3 页")));
     expect(tray()).not.toBeNull();
   });
@@ -277,9 +278,10 @@ describe("订阅墙上的一摞与托盘", () => {
     fireEvent.contextMenu(await screen.findByRole("option", { name: "作品5，画师" }));
     let menu = await screen.findByRole("menu", { name: "作品5，画师" });
     fireEvent.click(within(menu).getByRole("menuitem", { name: /^打开/ }));
-    const full = await screen.findByRole("group", { name: "第 1 页，共 3 页" });
+    await findViewer();
+    expect(viewerTitle()).toBe("作品5，第 1 页");
     expect(tray()).toBeNull();
-    fireEvent.keyDown(full, { key: "Escape" });
+    fireEvent.keyDown(viewer(), { key: "Escape" });
     await waitFor(() => expect(document.activeElement).toBe(card("作品5，画师")));
 
     await openTrayOf5();

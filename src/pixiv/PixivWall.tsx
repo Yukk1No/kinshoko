@@ -27,9 +27,11 @@ import { knownPageSizes, measurePageSizes, type PageSize } from "./pageSizes";
 import { usePixivInspectorContext, WallActiveContext } from "./PixivInspector";
 import { PixivPageCard, PixivStackCount, pixivStackInset, stackable, stackFrame } from "./PixivStack";
 import { PixivWallCard as Card } from "./PixivWallCard";
-import { FullView, type MenuTarget, WorkMenu } from "./PixivWallParts";
+import { PixivViewer } from "./PixivViewer";
+import { type MenuTarget, WorkMenu } from "./PixivWallParts";
 import type { CollectedPages, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
+import { usePixivViewing } from "./usePixivViewing";
 import { type BatchMode, workState } from "./workState";
 
 export { FollowButton } from "./FollowButton";
@@ -60,8 +62,8 @@ const NOTHING_SELECTED: ReadonlySet<string> = new Set();
 
 /**
  * 应用内浏览的墙（#733）：共用图片墙（`MasonryWall`）的一个 Adapter。选择、方向键、双击、Ctrl / Shift / Ctrl+A、
- * 空白处点击与右键都走共用契约：单击选中，再单击唯一选中的作品、双击、Enter 或右键“打开”看大图。选中的作品交给
- * 订阅页的详情面板。
+ * 空白处点击与右键都走共用契约：单击选中，再单击唯一选中的作品、双击、Enter 或右键“打开”进查看器（#735，与图片页
+ * 共用的查看器外壳）。选中的作品交给订阅页的详情面板。
  *
  * 多页作品叠成一摞（#734），规则同图片墙的图集：再单击、双击、Enter 或点张数开托盘，右键“打开”从第 1 页看；
  * 托盘里的页按页序排，打开一页就从那一页看。同一时刻只开一个托盘。
@@ -100,7 +102,6 @@ export function PixivWall({
   const active = useContext(WallActiveContext);
   const wallRef = useRef<MasonryWallHandle>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(NOTHING_SELECTED);
-  const [full, setFull] = useState<{ work: PixivWork; page: number } | null>(null);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   /** 开着的托盘：哪一摞（格子 id），与打开时量好的各页尺寸。托盘开着时尺寸不再变，托盘外的格子不跳。 */
   const [tray, setTray] = useState<{ id: string; sizes: PageSize[] } | null>(null);
@@ -157,6 +158,7 @@ export function PixivWall({
   if (tray && trayAt < 0) setTray(null);
   if (measuring && !itemById.has(measuring)) setMeasuring(null);
 
+  const [owner] = useState(() => ({}));
   const live = useRef({ tray, itemById });
   live.current = { tray, itemById };
   const openSeq = useRef(0);
@@ -266,10 +268,20 @@ export function PixivWall({
     [],
   );
 
-  const openWork = useCallback((work: PixivWork, page = 0) => setFull({ work, page }), []);
+  // 查看器（#735）：先翻完这件作品的各页，再接着墙上的下一件；翻到哪一格，墙上的选择就换成哪一格。
+  const viewing = usePixivViewing({
+    sections: shown,
+    active,
+    onNearEnd,
+    select: (hostId, page) =>
+      setSelected(new Set([live.current.tray?.id === hostId ? pageItemId(hostId, page) : hostId])),
+  });
+  const { openWork, current: viewed } = viewing;
+  const reportViewer = inspector?.reportViewer;
+  useLayoutEffect(() => reportViewer?.(owner, viewed !== null), [reportViewer, owner, viewed]);
+  useLayoutEffect(() => () => reportViewer?.(owner, false), [reportViewer, owner]);
 
   // 详情面板显示画师眼下看着的那面墙的选择。在绘制之前报：换了安全模式时面板不会先画一帧已经藏起的作品。
-  const [owner] = useState(() => ({}));
   const report = inspector?.report;
   useLayoutEffect(() => {
     if (!report) return;
@@ -392,7 +404,7 @@ export function PixivWall({
         nearEndOffset={NEAR_END}
         onNearEnd={onNearEnd}
         onTopSectionChange={onSection}
-        suspended={!!full}
+        suspended={viewed !== null}
         tray={trayConfig}
         selection={{
           selected: liveSelected,
@@ -405,7 +417,7 @@ export function PixivWall({
             }
             // 用 Enter 打开没选中的作品（Tab 到了别处）时选择也换成它：看完回来焦点落在打开的那件。
             setSelected((prev) => (prev.size === 1 && prev.has(item.id) ? prev : new Set([item.id])));
-            openWork(item.work, item.page ?? 0);
+            viewing.open(`${item.sectionKey}:${item.work.id}`, item.page ?? 0);
           },
           hasContextMenu: true,
           onContextTarget,
@@ -421,7 +433,7 @@ export function PixivWall({
           </div>
         )}
       />
-      {menu && (
+      {menu && !viewed && (
         <WorkMenu
           target={menu}
           collected={collected}
@@ -435,15 +447,19 @@ export function PixivWall({
           onClose={() => setMenu(null)}
         />
       )}
-      {full && (
-        <FullView
-          work={full.work}
-          page={full.page}
-          collected={collected.get(full.work.id)?.has(full.page) ?? false}
-          busy={busy.has(full.work.id)}
-          onCollect={onCollect && ((from) => onCollect(full.work, { pages: [full.page], from }))}
-          onPage={(page) => setFull({ ...full, page })}
-          onClose={() => setFull(null)}
+      {viewed && (
+        <PixivViewer
+          work={viewed.work}
+          page={viewed.page}
+          position={viewing.position}
+          onStep={viewing.step}
+          onBack={viewing.close}
+          collected={collected.get(viewed.work.id)}
+          busy={busy.has(viewed.work.id)}
+          onCollect={onCollect}
+          onArtist={onArtist}
+          inspectorOpen={inspector?.open ?? false}
+          onToggleInspector={inspector?.toggle}
         />
       )}
     </div>

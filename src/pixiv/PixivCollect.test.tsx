@@ -8,6 +8,7 @@ import { inspectWork, openPanelMenu, panelAction } from "../test/pixiv";
 import { chooseOption } from "../test/select";
 import { useCollect } from "./useCollect";
 import { card, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
+import { viewer, viewerDock, viewerTitle } from "./PixivViewer.fixtures";
 
 // 应用内浏览的收图（#461 第 3 步）：已收标记、单击就收、第一次先选保存目标、看全图时只收这一页。
 
@@ -87,25 +88,27 @@ describe("应用内浏览的收图", () => {
     expect(call.destination).toEqual({ libraryId: "L", folderId: "F" });
   });
 
-  it("看全图时可以只收这一页", async () => {
+  it("查看器的 Dock 上可以只收这一页，收好后这一格是勾形，查看器不关", async () => {
     setup({ libraryId: "L", folderId: null });
     renderHome();
     const panel = await inspectWork("作品3，画师");
     fireEvent.click(within(panel).getByRole("button", { name: "看全图" }));
-    const full = screen.getByRole("group", { name: "第 1 页，共 2 页" });
-    fireEvent.keyDown(full, { key: "ArrowRight" });
+    expect(viewerTitle()).toBe("作品3，第 1 页");
+    fireEvent.keyDown(viewer(), { key: "ArrowRight" });
+    expect(viewerTitle()).toBe("作品3，第 2 页");
     await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 0));
-    fireEvent.click(
-      within(screen.getByRole("group", { name: "第 2 页，共 2 页" })).getByRole("button", { name: "只收这一页" }),
-    );
+    // 两格分治：作品一格是唯一的实底“收藏”，这一页一格是安静的“只收这一页”。
+    const dock = viewerDock();
+    expect(within(dock).getByRole("button", { name: "收藏" }).className).toContain("is-primary");
+    expect(within(dock).getByRole("button", { name: "只收这一页" }).className).not.toContain("is-primary");
+    expect(dock.querySelectorAll(".is-primary")).toHaveLength(1);
+    fireEvent.click(within(dock).getByRole("button", { name: "只收这一页" }));
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
     expect(db.fake.calls("subscription_collect")[0].args.pages).toEqual([1]);
-    // 收这一页不会关掉全图。
-    expect(screen.getByRole("group", { name: "第 2 页，共 2 页" })).toBeTruthy();
-    await waitFor(() =>
-      expect(within(screen.getByRole("group", { name: "第 2 页，共 2 页" })).getByText("已收")).toBeTruthy(),
-    );
+    expect(db.fake.calls("subscription_collect")[0].args.bookmark).toBeFalsy();
+    await waitFor(() => expect(within(viewerDock()).getByRole("button", { name: "这一页已收" })).toBeTruthy());
+    expect(viewerTitle()).toBe("作品3，第 2 页");
   });
 
   it("收不进时说明原因", async () => {

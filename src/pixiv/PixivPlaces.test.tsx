@@ -8,6 +8,7 @@ import type { Target } from "../bindings/Target";
 import type { WorksPage } from "../bindings/WorksPage";
 import { type FakeBackend, fakeBackend } from "../test/backend";
 import { PixivHome } from "./PixivHome";
+import { queryViewer, viewer } from "./PixivViewer.fixtures";
 import { inspectWork } from "../test/pixiv";
 
 // 应用内浏览（#461 第 4 步）：标题行的五个去处，榜单、我的收藏、画师各自一面墙。
@@ -130,14 +131,14 @@ describe("订阅页的去处", () => {
     expect(scrolls).toBe(1);
   });
 
-  it("看全图时换了榜单周期，全图收起，墙换成新的榜单", async () => {
+  it("查看器开着时换了榜单周期，查看器关上，墙换成新的榜单", async () => {
     render(<PixivHome safe={false} />);
     fireEvent.click(place("榜单"));
     fireEvent.keyDown(await screen.findByRole("option", { name: "作品榜day，小林" }), { key: "Enter" });
-    expect(screen.getByRole("group", { name: "第 1 页，共 1 页" })).toBeTruthy();
+    expect(viewer()).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "周榜" }));
     await screen.findByRole("option", { name: "作品榜week，小林" });
-    expect(screen.queryByRole("group", { name: "第 1 页，共 1 页" })).toBeNull();
+    expect(queryViewer()).toBeNull();
   });
 
   it("我的收藏先看公开的，可以换成非公开", async () => {
