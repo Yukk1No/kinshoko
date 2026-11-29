@@ -311,7 +311,7 @@ section + section {
     min-width: 0;
   }
   .k-set-row-main:has(> .k-list-end > .k-select) .k-list-title {
-    overflow-wrap: normal;
+    overflow-wrap: break-word;
   }
   .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end {
     box-sizing: border-box;
@@ -335,9 +335,6 @@ section + section {
 }
 /* 极窄行（如 1024 px / 872 px @ 200%，行宽不足 220 px）：状态与下拉并排会把下拉挤得过窄，退回上下两行。 */
 @container settings-row (max-width: 220px) {
-  .k-set-row-main:has(> .k-list-end > .k-select) {
-    column-gap: 8px;
-  }
   .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end {
     flex-wrap: wrap;
   }
@@ -346,6 +343,12 @@ section + section {
   }
   .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-select {
     flex: 1 0 100%;
+  }
+}
+/* 超窄行（如 872 px @ 200%，行宽不足 160 px）：收起装饰性图标，把整行宽度留给名称，避免单词在词中断行或被卡片裁切。 */
+@container settings-row (max-width: 160px) {
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-icon {
+    display: none;
   }
 }
 /* 行下方的内容（#310）：出现时从 0 展开并淡入，消失时收起（行先保留旧内容，收完再卸掉）。

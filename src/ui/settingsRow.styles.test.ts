@@ -70,7 +70,7 @@ describe("settings row horizontal layout", () => {
     expect(wrappedText["min-width"]).toBe("0");
 
     const wrappedTitle = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select) .k-list-title");
-    expect(wrappedTitle["overflow-wrap"]).toBe("normal");
+    expect(wrappedTitle["overflow-wrap"]).toBe("break-word");
 
     const wrappedEnd = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end");
     expect(wrappedEnd.flex).toBe("1 0 100%");

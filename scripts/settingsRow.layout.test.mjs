@@ -142,13 +142,16 @@ function measureAtViewport(width, height) {
       const titleEl = row.querySelector(".k-list-title");
       const titleRange = document.createRange();
       titleRange.selectNodeContents(titleEl);
-      const titleLineTops = new Set([...titleRange.getClientRects()].map((r) => Math.round(r.top)));
+      const titleRects = [...titleRange.getClientRects()];
+      const titleLineTops = new Set(titleRects.map((r) => Math.round(r.top)));
+      const listRight = row.closest(".k-set-list").getBoundingClientRect().right;
       const meta = row.querySelector(".k-list-meta");
       result[id] = {
         select: rect(row.querySelector(".k-select")),
         value: rect(val),
         title: rect(titleEl),
         titleLines: titleLineTops.size,
+        titleOverflowPx: Math.max(...titleRects.map((r) => r.right)) - listRight,
         meta: meta ? rect(meta) : null,
         valueLines: lineTops.size,
       };
@@ -204,8 +207,11 @@ describe.runIf(BROWSER !== null)("settings select rendered layout in Chromium", 
     expect(w1024["row-hw"].meta).not.toBeNull();
     expect(w1024["row-hw"].meta.bottom).toBeLessThanOrEqual(w1024["row-hw"].select.top);
 
-    // 872×800 @ 200% -> 436×400 CSS px (124px .k-set-row: "Language" must not break mid-word, status above select)
+    // 872×800 @ 200% -> 436×400 CSS px (124px .k-set-row: titles stay unclipped & unbroken, status above select)
     const w872 = measureAtViewport(436, 400);
+    for (const id of ["row-lang", "row-scale", "row-hw", "row-sub"]) {
+      expect(w872[id].titleOverflowPx, `872/200 ${id} title must not clip at card edge`).toBeLessThanOrEqual(0);
+    }
     expect(w872["row-lang"].select.height).toBe(32);
     expect(w872["row-lang"].valueLines).toBe(1);
     expect(w872["row-lang"].value.width).toBeGreaterThanOrEqual(40);
