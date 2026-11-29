@@ -36,17 +36,22 @@ describe("settings row horizontal layout", () => {
     expect(end["max-width"]).toBe("55%");
   });
 
-  it("allows wide controls and long status text to wrap within the right-hand width limit", () => {
+  it("keeps select triggers single-line at control height (--h) with ellipsis overflow", () => {
     const end = rule(settings, ".k-set-row-main > .k-list-end");
     const select = rule(settings, ".k-set-row-main > .k-list-end > .k-select");
+    const baseSelect = rule(fields, ".k-select");
+    const value = rule(fields, ".k-select-value");
     expect(end["white-space"]).toBeUndefined();
     expect(select.width).toBe("240px");
     expect(select["max-width"]).toBe("100%");
     expect(select["min-width"]).toBe("0");
-    expect(rule(fields, ".k-select-value")["overflow-wrap"]).toBe("anywhere");
+    expect(baseSelect.height).toBe("var(--h)");
+    expect(value["white-space"]).toBe("nowrap");
+    expect(value.overflow).toBe("hidden");
+    expect(value["text-overflow"]).toBe("ellipsis");
   });
 
-  it("stacks select controls onto a full-width second line when the row is too narrow (e.g. 200% scale)", () => {
+  it("stacks select controls onto a full-width second line while keeping status beside the select", () => {
     const row = rule(settings, ".k-list-row.k-set-row");
     expect(row.container).toBe("settings-row / inline-size");
 
@@ -67,9 +72,20 @@ describe("settings row horizontal layout", () => {
     const wrappedEnd = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end");
     expect(wrappedEnd.flex).toBe("1 0 100%");
     expect(wrappedEnd["max-width"]).toBe("100%");
-    expect(wrappedEnd["flex-wrap"]).toBe("wrap");
+    expect(wrappedEnd["flex-wrap"]).toBeUndefined();
 
-    const indentedEnd = rule(block, ".k-set-row-main:has(> .k-list-icon):has(> .k-list-end > .k-select) > .k-list-end");
+    const wrappedSelect = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-select");
+    expect(wrappedSelect.flex).toBe("1 1 0");
+    expect(wrappedSelect.width).toBe("auto");
+
+    const indentMatch = settings.match(
+      /@container\s+settings-row\s*\(min-width:\s*280px\)\s+and\s+\(max-width:\s*440px\)\s*\{([\s\S]*?)\n\}/,
+    );
+    expect(indentMatch).not.toBeNull();
+    const indentedEnd = rule(
+      indentMatch![1],
+      ".k-set-row-main:has(> .k-list-icon):has(> .k-list-end > .k-select) > .k-list-end",
+    );
     expect(indentedEnd["padding-left"]).toBe("40px");
   });
 });

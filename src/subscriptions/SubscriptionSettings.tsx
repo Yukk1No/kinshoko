@@ -233,7 +233,7 @@ function NewSubscriptionsLibrary() {
   if (!library) return null;
   return (
     <SettingsRow icon={<FolderInput size={16} />} title={t("settings.newSubscriptions")}>
-      <Select label={t("settings.newSubscriptions")} {...library} />
+      <Select label={t("settings.newSubscriptions")} {...library} fit />
     </SettingsRow>
   );
 }

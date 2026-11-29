@@ -4,7 +4,7 @@ import ui from "./uiCss";
 
 const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
 
-/** 可以用省略号的选择器：用户自己起的名字、用户给的路径与网址、输入框里的文字（#481）。程序自己的文字放不下就换行、改短或让容器变宽。 */
+/** 可以用省略号的选择器：用户自己起的名字、用户给的路径与网址、输入框与单行下拉框里的文字（#481）。程序自己的文字放不下就换行、改短或让容器变宽。 */
 const ALLOWED = new Set([
   ".k-name",
   ".viewer-title",
@@ -13,6 +13,7 @@ const ALLOWED = new Set([
   ".insp-links a",
   "input.k-input",
   ".k-input input",
+  ".k-select-value",
   ".topbar > .search .search-field input",
 ]);
 

@@ -281,6 +281,7 @@ section + section {
   max-width: 100%;
   min-width: 0;
 }
+<<<<<<< HEAD
 .is-runtime-display > .k-set-row-main {
   flex-wrap: wrap;
   row-gap: 4px;
@@ -299,8 +300,8 @@ section + section {
   flex: 1 1 min-content;
   overflow-wrap: break-word;
 }
-/* Narrow rows (e.g. 200% interface scale or narrow window): stack select controls onto a
-   full-width second line aligned with the row title so values do not wrap onto two lines. */
+/* 窄行（例如 200% 缩放或窄窗口）：带下拉的行把状态与下拉整体折到第二行，避免在横排里被压扁；
+   状态小字仍留在下拉左边同一行，不另起第三行。 */
 @container settings-row (max-width: 440px) {
   .k-set-row-main:has(> .k-list-end > .k-select) {
     flex-wrap: wrap;
@@ -313,13 +314,20 @@ section + section {
     box-sizing: border-box;
     flex: 1 0 100%;
     max-width: 100%;
-    flex-wrap: wrap;
   }
-  .k-set-row-main:has(> .k-list-icon):has(> .k-list-end > .k-select) > .k-list-end {
-    padding-left: 40px;
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-list-meta {
+    flex: 0 1 auto;
+    max-width: 50%;
   }
   .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-select {
-    width: min(240px, 100%);
+    flex: 1 1 0;
+    width: auto;
+    max-width: 100%;
+  }
+}
+@container settings-row (min-width: 280px) and (max-width: 440px) {
+  .k-set-row-main:has(> .k-list-icon):has(> .k-list-end > .k-select) > .k-list-end {
+    padding-left: 40px;
   }
 }
 /* 行下方的内容（#310）：出现时从 0 展开并淡入，消失时收起（行先保留旧内容，收完再卸掉）。

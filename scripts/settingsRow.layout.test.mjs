@@ -1,0 +1,215 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const readCss = (rel) => readFileSync(join(ROOT, rel), "utf8");
+
+function findBrowser() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    "google-chrome",
+    "chromium",
+    "chromium-browser",
+    "msedge",
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  ].filter(Boolean);
+  for (const bin of candidates) {
+    if (bin.includes("/") || bin.includes("\\")) {
+      if (existsSync(bin)) return bin;
+      continue;
+    }
+    try {
+      const cmd = process.platform === "win32" ? "where" : "which";
+      const found = execFileSync(cmd, [bin], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+        .trim()
+        .split(/\r?\n/)[0];
+      if (found) return found;
+    } catch {
+      // Try next browser binary.
+    }
+  }
+  return null;
+}
+
+const BROWSER = findBrowser();
+
+function measureAtViewport(width, height) {
+  if (!BROWSER) throw new Error("No Chromium-based browser found for rendered layout test");
+  const dir = mkdtempSync(join(tmpdir(), "kinshoko-select-layout-"));
+  const file = join(dir, "fixture.html");
+  const css = [
+    readCss("src/styles/tokens.css"),
+    readCss("src/styles/base.css"),
+    readCss("src/ui/ui.css"),
+    readCss("src/ui/ui-dock.css"),
+    readCss("src/ui/fields.css"),
+    readCss("src/settings/settings.css"),
+  ].join("\n");
+  const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>${css}</style>
+<style>
+  html, body { margin: 0; padding: 0; width: ${width}px; height: ${height}px; overflow: hidden; }
+  .k-settings-dialog { position: relative; margin: 24px auto; }
+</style>
+</head>
+<body>
+  <div class="k-dialog k-settings-dialog">
+    <div class="k-settings">
+      <div class="k-set-body">
+        <nav class="k-set-nav"></nav>
+        <main class="k-set-main">
+          <div class="k-set-group">
+            <ul class="k-list k-set-list">
+              <li id="row-lang" class="k-list-row k-set-row">
+                <div class="k-set-row-main">
+                  <span class="k-list-icon"></span>
+                  <div class="k-list-text"><div class="k-list-title">Language</div></div>
+                  <div class="k-list-end">
+                    <button type="button" class="k-select">
+                      <span class="k-select-value">Follow system</span>
+                      <svg class="lucide" width="16" height="16"></svg>
+                    </button>
+                  </div>
+                </div>
+              </li>
+              <li id="row-scale" class="k-list-row k-set-row">
+                <div class="k-set-row-main">
+                  <span class="k-list-icon"></span>
+                  <div class="k-list-text"><div class="k-list-title">Interface scale</div></div>
+                  <div class="k-list-end">
+                    <button type="button" class="k-select">
+                      <span class="k-select-value">200%</span>
+                      <svg class="lucide" width="16" height="16"></svg>
+                    </button>
+                  </div>
+                </div>
+              </li>
+              <li id="row-hw" class="k-list-row k-set-row">
+                <div class="k-set-row-main">
+                  <span class="k-list-icon"></span>
+                  <div class="k-list-text"><div class="k-list-title">Hardware acceleration</div></div>
+                  <div class="k-list-end">
+                    <span class="k-list-meta">CPU, about 4.7 GB of memory, 1.8 GB to download</span>
+                    <button type="button" class="k-select">
+                      <span class="k-select-value">CPU, about 4.7 GB of memory, 1.8 GB to download</span>
+                      <svg class="lucide" width="16" height="16"></svg>
+                    </button>
+                  </div>
+                </div>
+              </li>
+              <li id="row-sub" class="k-list-row k-set-row">
+                <div class="k-set-row-main">
+                  <span class="k-list-icon"></span>
+                  <div class="k-list-text"><div class="k-list-title">New subscriptions go to</div></div>
+                  <div class="k-list-end">
+                    <button type="button" class="k-select">
+                      <span class="k-select-value">Same as similar subscriptions</span>
+                      <svg class="lucide" width="16" height="16"></svg>
+                    </button>
+                  </div>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+  <pre id="out"></pre>
+  <script>
+    const rect = (el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const result = {};
+    for (const id of ["row-lang", "row-scale", "row-hw", "row-sub"]) {
+      const row = document.getElementById(id);
+      const val = row.querySelector(".k-select-value");
+      const range = document.createRange();
+      range.selectNodeContents(val);
+      const lineTops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+      const meta = row.querySelector(".k-list-meta");
+      result[id] = {
+        select: rect(row.querySelector(".k-select")),
+        title: rect(row.querySelector(".k-list-title")),
+        meta: meta ? rect(meta) : null,
+        valueLines: lineTops.size,
+      };
+    }
+    document.getElementById("out").textContent = JSON.stringify(result);
+  </script>
+</body>
+</html>`;
+  writeFileSync(file, html, "utf8");
+  try {
+    const dom = execFileSync(
+      BROWSER,
+      [
+        "--headless=new",
+        "--no-sandbox",
+        "--disable-gpu",
+        `--window-size=${width},${height}`,
+        "--dump-dom",
+        `file://${file}`,
+      ],
+      { encoding: "utf8", maxBuffer: 4 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] },
+    );
+    const match = dom.match(/<pre id="out">([\s\S]*?)<\/pre>/);
+    if (!match) throw new Error("Failed to read layout measurement from Chromium DOM");
+    return JSON.parse(match[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe.runIf(BROWSER !== null)("settings select rendered layout in Chromium", () => {
+  it("keeps every select trigger at 32px single-line height at 1280px/200%, 1024px/200%, and 872px/200%", () => {
+    // 1280×800 @ 200% -> 640×400 CSS px
+    const w1280 = measureAtViewport(640, 400);
+    for (const key of ["row-lang", "row-scale", "row-hw", "row-sub"]) {
+      expect(w1280[key].select.height, `1280/200 ${key} height`).toBe(32);
+      expect(w1280[key].valueLines, `1280/200 ${key} lines`).toBe(1);
+    }
+    // Stacked rows without status align with the row title on 1280/200.
+    expect(Math.abs(w1280["row-lang"].select.left - w1280["row-lang"].title.left)).toBeLessThanOrEqual(1);
+    // Hardware acceleration keeps status beside the select on the same line (not on a separate line above it).
+    expect(w1280["row-hw"].meta).not.toBeNull();
+    expect(w1280["row-hw"].meta.right).toBeLessThanOrEqual(w1280["row-hw"].select.left);
+    expect(w1280["row-hw"].meta.top).toBeLessThan(w1280["row-hw"].select.bottom);
+    expect(w1280["row-hw"].select.top).toBeLessThan(w1280["row-hw"].meta.bottom);
+
+    // 1024×800 @ 200% -> 512×400 CSS px (Subscriptions default value)
+    const w1024 = measureAtViewport(512, 400);
+    expect(w1024["row-sub"].select.height).toBe(32);
+    expect(w1024["row-sub"].valueLines).toBe(1);
+
+    // 872×800 @ 200% -> 436×400 CSS px (General "Follow system")
+    const w872 = measureAtViewport(436, 400);
+    expect(w872["row-lang"].select.height).toBe(32);
+    expect(w872["row-lang"].valueLines).toBe(1);
+  });
+
+  it("keeps horizontal single-row layout at 1280px/100% and 1280px/150%", () => {
+    for (const [width, height] of [
+      [1280, 800],
+      [853, 533],
+    ]) {
+      const m = measureAtViewport(width, height);
+      expect(m["row-lang"].select.height).toBe(32);
+      expect(m["row-lang"].valueLines).toBe(1);
+      // Title and select share the same horizontal row.
+      expect(m["row-lang"].title.right).toBeLessThanOrEqual(m["row-lang"].select.left);
+      expect(m["row-lang"].title.top).toBeLessThan(m["row-lang"].select.bottom);
+      expect(m["row-lang"].select.top).toBeLessThan(m["row-lang"].title.bottom);
+    }
+  });
+});
