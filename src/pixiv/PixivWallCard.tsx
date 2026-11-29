@@ -1,4 +1,5 @@
-import { Check, Heart } from "lucide-react";
+import { Heart } from "kubai-icons-react/line";
+import { Check } from "lucide-react";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -78,7 +79,7 @@ export const PixivWallCard = memo(function PixivWallCard({
           ),
           bottomEnd: bookmarked && (
             <span className="pw-bookmarked" role="img" aria-label={t("browse.bookmarkedState")}>
-              <Heart size={12} fill="currentColor" aria-hidden="true" />
+              <Heart size={12} strokeWidth={2} trigger="none" />
             </span>
           ),
         }}
@@ -91,6 +92,7 @@ export const PixivWallCard = memo(function PixivWallCard({
           <button
             type="button"
             className="pw-heart"
+            data-kubai-trigger
             data-wall-control={itemProps?.["data-wall-item"]}
             aria-label={t(action === "favorite" ? "browse.favoriteWork" : "browse.bookmarkWork", { title: work.title })}
             disabled={feedback?.bookmarkPending(work.id) ?? false}
@@ -103,7 +105,7 @@ export const PixivWallCard = memo(function PixivWallCard({
             }}
             onKeyDown={(e) => e.stopPropagation()}
           >
-            <Heart size={16} strokeWidth={2} aria-hidden="true" />
+            <Heart size={14} strokeWidth={2} trigger="parent" />
           </button>
         </Tip>
       )}

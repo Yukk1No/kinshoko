@@ -1,14 +1,5 @@
-import {
-  ArrowDownToLine,
-  Check,
-  ExternalLink,
-  FolderInput,
-  Heart,
-  HeartOff,
-  MoreHorizontal,
-  PanelRightClose,
-  RotateCw,
-} from "lucide-react";
+import { ArrowDownToLine, Check, FolderInput, Heart, HeartOff, PanelRightClose, RotateCw } from "lucide-react";
+import { ExternalLink, MoreHorizontal } from "kubai-icons-react/line";
 import { type CSSProperties, createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
@@ -302,18 +293,19 @@ function WorkDetails({
         <Tip label={t("browse.openOnPixiv")}>
           <a
             className="k-icon-btn"
+            data-kubai-trigger
             href={work.pageUrl}
             target="_blank"
             rel="noreferrer"
             aria-label={t("browse.openOnPixiv")}
           >
-            <ExternalLink size={16} aria-hidden="true" />
+            <ExternalLink size={16} strokeWidth={1.75} trigger="parent" />
           </a>
         </Tip>
         {(collectable || (feedback && state.bookmarked)) && (
           <Menu.Root>
-            <Menu.Trigger className="k-icon-btn" aria-label={t("browse.moreActions")}>
-              <MoreHorizontal size={16} aria-hidden="true" />
+            <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={t("browse.moreActions")}>
+              <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
             </Menu.Trigger>
             <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
               {collectable && !state.allCollected && primary !== "collect" && (

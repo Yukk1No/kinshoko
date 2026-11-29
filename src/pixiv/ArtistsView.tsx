@@ -1,4 +1,4 @@
-import { ArrowLeft, ExternalLink, FolderInput, MoreHorizontal } from "lucide-react";
+import { ArrowLeft, ExternalLink, FolderInput, MoreHorizontal } from "kubai-icons-react/line";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
@@ -88,8 +88,14 @@ function ArtistWorks({
       <PageSubbar ref={setBar} className="pw-subbar pw-artist-bar" data-fit={fit}>
         <div className="pw-artist-bar-start">
           <Tip label={t("browse.allArtists")}>
-            <button type="button" className="k-icon-btn" aria-label={t("browse.allArtists")} onClick={onBack}>
-              <ArrowLeft size={18} aria-hidden="true" />
+            <button
+              type="button"
+              className="k-icon-btn"
+              data-kubai-trigger
+              aria-label={t("browse.allArtists")}
+              onClick={onBack}
+            >
+              <ArrowLeft size={18} strokeWidth={1.75} trigger="parent" />
             </button>
           </Tip>
           {fit !== "narrow" && fit !== "tiny" && <ArtistAvatar artist={artist} />}
@@ -119,12 +125,13 @@ function ArtistWorks({
             <Tip label={t("browse.openOnPixiv")}>
               <a
                 className="k-icon-btn"
+                data-kubai-trigger
                 href={userUrl}
                 target="_blank"
                 rel="noreferrer"
                 aria-label={t("browse.openOnPixiv")}
               >
-                <ExternalLink size={18} aria-hidden="true" />
+                <ExternalLink size={18} strokeWidth={1.75} trigger="parent" />
               </a>
             </Tip>
           )}
@@ -202,8 +209,8 @@ function ArtistBarMenu({
   return (
     <>
       <Menu.Root>
-        <Menu.Trigger className="k-icon-btn" aria-label={label}>
-          <MoreHorizontal size={18} aria-hidden="true" />
+        <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={label}>
+          <MoreHorizontal size={18} strokeWidth={1.75} trigger="parent" />
         </Menu.Trigger>
         <MenuPopup label={label} align="end">
           {following !== null && (
@@ -213,7 +220,7 @@ function ArtistBarMenu({
           )}
           {subscription && (
             <MenuSubmenu
-              icon={<FolderInput size={14} />}
+              icon={<FolderInput size={14} strokeWidth={1.75} trigger="none" />}
               label={t("browse.changeLibrary")}
               meta={library ?? t("browse.savesIntoMissing")}
             >
@@ -221,7 +228,11 @@ function ArtistBarMenu({
             </MenuSubmenu>
           )}
           {openUrl && (
-            <MenuItem icon={<ExternalLink size={14} />} onClick={() => window.open(openUrl, "_blank", "noreferrer")}>
+            <MenuItem
+              data-kubai-trigger
+              icon={<ExternalLink size={14} strokeWidth={1.75} trigger="parent" />}
+              onClick={() => window.open(openUrl, "_blank", "noreferrer")}
+            >
               {t("browse.openOnPixiv")}
             </MenuItem>
           )}

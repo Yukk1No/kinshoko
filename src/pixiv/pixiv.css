@@ -272,7 +272,9 @@
   opacity: 1;
 }
 
-.pw-canvas > .pw-heart:hover:not(:disabled) > svg {
+/* Kubai 的线性心形把填充写在路径上：已收藏的心形与悬停时的预示都在路径上填实。 */
+.pw-bookmarked path,
+.pw-canvas > .pw-heart:hover:not(:disabled) path {
   fill: currentColor;
 }
 
