@@ -66,7 +66,7 @@ function measureAtViewport(width, height) {
     <div class="k-settings">
       <div class="k-set-body">
         <nav class="k-set-nav"></nav>
-        <main class="k-set-main">
+        <main class="k-dialog-height k-set-main">
           <div class="k-set-group">
             <ul class="k-list k-set-list">
               <li id="row-lang" class="k-list-row k-set-row">
@@ -140,6 +140,7 @@ function measureAtViewport(width, height) {
       const meta = row.querySelector(".k-list-meta");
       result[id] = {
         select: rect(row.querySelector(".k-select")),
+        value: rect(val),
         title: rect(row.querySelector(".k-list-title")),
         meta: meta ? rect(meta) : null,
         valueLines: lineTops.size,
@@ -192,10 +193,14 @@ describe.runIf(BROWSER !== null)("settings select rendered layout in Chromium", 
     expect(w1024["row-sub"].select.height).toBe(32);
     expect(w1024["row-sub"].valueLines).toBe(1);
 
-    // 872×800 @ 200% -> 436×400 CSS px (General "Follow system")
+    // 872×800 @ 200% -> 436×400 CSS px (General "Follow system" & Hardware acceleration with long meta)
     const w872 = measureAtViewport(436, 400);
     expect(w872["row-lang"].select.height).toBe(32);
     expect(w872["row-lang"].valueLines).toBe(1);
+    expect(w872["row-lang"].value.width).toBeGreaterThanOrEqual(40);
+    expect(w872["row-hw"].select.height).toBe(32);
+    expect(w872["row-hw"].valueLines).toBe(1);
+    expect(w872["row-hw"].value.width).toBeGreaterThanOrEqual(40);
   });
 
   it("keeps horizontal single-row layout at 1280px/100% and 1280px/150%", () => {
