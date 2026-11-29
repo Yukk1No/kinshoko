@@ -9,32 +9,35 @@ export function useWallSelectAll({
   safeMode,
   pager,
   selected,
+  cards,
   shown,
   openSet,
   viewerOpen,
   onSelectionChange,
-  onSelectAllCardsChange,
+  selectAllSnapshot,
   onError,
 }: {
   query: Pick<WorkspaceQuery, "scope" | "conditions" | "stackSets" | "cursor">;
   safeMode: boolean;
   pager: BrowsePager;
   selected: ReadonlySet<string>;
+  cards: BrowserCard[];
   shown: BrowserCard[];
   openSet: string | null;
   viewerOpen: boolean;
   onSelectionChange: WallProps["onSelectionChange"];
-  onSelectAllCardsChange: WallProps["onSelectAllCardsChange"];
+  selectAllSnapshot: WallProps["selectAllSnapshot"];
   onError: (error: unknown) => void;
 }) {
-  const [results, setResults] = useState<BrowserCard[]>([]);
-  if (!selected.size && results.length) setResults([]);
-  const live = useRef({ selected, openSet, viewerOpen, onSelectionChange, onSelectAllCardsChange, results });
-  live.current = { selected, openSet, viewerOpen, onSelectionChange, onSelectAllCardsChange, results };
+  const [localSnapshot, setLocalSnapshot] = useState<BrowserCard[]>([]);
+  if (!selected.size && localSnapshot.length) setLocalSnapshot([]);
+  const results = selectAllSnapshot?.cards ?? localSnapshot;
+  const setResults = selectAllSnapshot?.setCards ?? setLocalSnapshot;
+  const live = useRef({ selected, openSet, viewerOpen, onSelectionChange, setResults, results });
+  live.current = { selected, openSet, viewerOpen, onSelectionChange, setResults, results };
   const request = useRef(0);
   const publishSnapshot = useCallback((cards: BrowserCard[]) => {
-    setResults(cards);
-    live.current.onSelectAllCardsChange?.(cards);
+    live.current.setResults(cards);
   }, []);
   const select = (next: Set<string>) => {
     request.current += 1;
@@ -60,10 +63,11 @@ export function useWallSelectAll({
     const id = ++request.current;
     const pick = (cards: BrowserCard[]) => {
       publishSnapshot(cards);
-      live.current.onSelectionChange(new Set(cards.map((card) => card.id)));
+      const visible = expandTray(cards, live.current.openSet).shown;
+      live.current.onSelectionChange(new Set(visible.map((card) => card.id)));
     };
     if (!query.cursor) {
-      pick(shown);
+      pick(cards);
       return true;
     }
     const token = pager.token();
@@ -72,7 +76,7 @@ export function useWallSelectAll({
     void workspaceSelectAll({ ...query, limit: PAGE, knownPlaceholders: [] }, safeMode).then(
       (cards) => {
         if (!current()) return;
-        pick(expandTray(cards, live.current.openSet).shown);
+        pick(cards);
       },
       (error) => {
         if (current() && !isLensChanged(error)) onError(error);
@@ -81,8 +85,7 @@ export function useWallSelectAll({
     return true;
   };
 
-  const picked = expandTray(results, openSet).shown;
-  const completeSelection = (cards: BrowserCard[]) => resolveSelectedCards(cards, picked, selected);
+  const completeSelection = (cards: BrowserCard[]) => resolveSelectedCards(cards, results, selected);
 
   return {
     select,

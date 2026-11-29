@@ -57,7 +57,7 @@ export function handleLibraryCardKey(
   e.preventDefault();
   const rect = e.currentTarget.getBoundingClientRect();
   const acted = resolveTargets(card.id);
-  onCardCommand(command, command === "crop" ? acted.filter((c) => c.id === card.id) : acted, {
+  onCardCommand(command, command === "crop" ? [card] : acted, {
     x: rect.left + rect.width / 2,
     y: rect.top + rect.height / 2,
   });

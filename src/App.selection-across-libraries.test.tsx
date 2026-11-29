@@ -149,6 +149,33 @@ it("图集换封面后，删除的图片与多选栏计数一致", async () => {
   expect(count).toBe("已选 503 张");
 });
 
+it("打开图集时在墙上全选，收起图集后仍选中它的各页", async () => {
+  const makeCard = (id: string) => workspaceCard({ id, width: 100, height: 100 });
+  const pages = ["cover", "original"].map(makeCard);
+  const cards = [{ ...pages[0], set: { key: "pixiv:test", pages } }, makeCard("other")];
+  backend(library, clean, {
+    workspace_browse: () => ({
+      cards,
+      total: cards.length,
+      images: 3,
+      nextCursor: null,
+      status: { revision: "fixture-0", libraries: [] },
+    }),
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "2 张" }));
+  await waitFor(() => expect(card("original")).toBeTruthy());
+  fireEvent.keyDown(card("other"), { key: "a", ctrlKey: true });
+  fireEvent.pointerDown(document.querySelector(".topbar")!);
+  await waitFor(() => expect(card("original")).toBeNull());
+  fireEvent.click(within(await bar()).getByRole("button", { name: "移到回收站，Del" }));
+  await waitFor(() => {
+    const edit = sent("edit").at(-1) as { ids: string[]; edits: { kind: string }[] } | undefined;
+    expect(edit?.edits).toEqual([{ kind: "delete" }]);
+    expect(new Set(edit?.ids)).toEqual(new Set(["cover", "original", "other"]));
+  });
+});
+
 function start() {
   const first = page.cards[0];
   backend(library, clean, {

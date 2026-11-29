@@ -69,7 +69,7 @@ export function Wall({
   settle = null,
   selected,
   onSelectionChange,
-  onSelectAllCardsChange,
+  selectAllSnapshot,
   onOpenImage,
   viewerOpen,
   menu,
@@ -136,11 +136,12 @@ export function Wall({
     safeMode,
     pager,
     selected,
+    cards,
     shown,
     openSet,
     viewerOpen,
     onSelectionChange,
-    onSelectAllCardsChange,
+    selectAllSnapshot,
     onError: onError ?? ((error) => setError(errorText(error))),
   });
   const loadMoreRef = useRef<() => void>(() => {});

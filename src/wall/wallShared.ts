@@ -125,7 +125,7 @@ export type WallProps = {
   settle?: PanelSlide | null;
   selected: ReadonlySet<string>;
   onSelectionChange: (selected: Set<string>) => void;
-  onSelectAllCardsChange?: (cards: BrowserCard[]) => void;
+  selectAllSnapshot?: { cards: BrowserCard[]; setCards: (cards: BrowserCard[]) => void };
   onOpenImage: (card: BrowserCard) => void;
   viewerOpen: boolean;
   menu?: (target: WallMenuTarget) => ReactNode;
