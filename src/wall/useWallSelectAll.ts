@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
 import { isLensChanged, workspaceSelectAll } from "../ipc";
-import { cardsById, selectedImages } from "./imageSets";
+import { cardsById, coversSelection, selectedImages } from "./imageSets";
 import { PAGE, type BrowserCard, type BrowsePager, type SelectAllCards, type WallProps } from "./wallShared";
 
 export function useWallSelectAll({
@@ -30,7 +30,7 @@ export function useWallSelectAll({
   onError: (error: unknown) => void;
 }) {
   const [localSnapshot, setLocalSnapshot] = useState<SelectAllCards>(() => new Map());
-  if (!selected.size && localSnapshot.size) setLocalSnapshot(new Map());
+  if (localSnapshot.size && !coversSelection(localSnapshot, selected)) setLocalSnapshot(new Map());
   const results = selectAllSnapshot?.cards ?? localSnapshot;
   const setResults = selectAllSnapshot?.setCards ?? setLocalSnapshot;
   const live = useRef({ selected, viewerOpen, onSelectionChange, setResults, results });

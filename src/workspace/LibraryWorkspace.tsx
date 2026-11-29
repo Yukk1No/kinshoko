@@ -11,7 +11,7 @@ import { usePanelSlide } from "../shell/usePanelSlide";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
 import { scopeKey, Wall, type WallHandle, type BrowserCard } from "../wall/Wall";
-import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
+import { coversSelection, useStackSetsSetting, viewedPage } from "../wall/imageSets";
 import type { SelectAllCards } from "../wall/wallShared";
 import { WallFloats } from "../wall/WallFloats";
 import { WallMenu } from "../wall/WallMenu";
@@ -83,7 +83,7 @@ export function LibraryWorkspace({
   const scope: BrowseScope = workspaceScope.kind === "library" ? workspaceScope.scope : { kind: "all" };
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectAllCards, setSelectAllCards] = useState<SelectAllCards>(() => new Map());
-  if (!selected.size && selectAllCards.size) setSelectAllCards(new Map());
+  if (selectAllCards.size && !coversSelection(selectAllCards, selected)) setSelectAllCards(new Map());
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
   const [viewing, setViewing] = useState<BrowserCard | null>(null);
   const wallHost = useRef<HTMLDivElement>(null);

@@ -246,6 +246,29 @@ it("全选仍在加载时按 Delete 不会删除旧选择", async () => {
   );
 });
 
+it("全选后在查看器换图，返回墙上能删除当前选中的图", async () => {
+  backend(library, clean);
+  render(<App />);
+  await screen.findAllByRole("img");
+  fireEvent.keyDown(card("a"), { key: "a", ctrlKey: true });
+  expect(within(await bar()).getByText("已选 2 张")).toBeTruthy();
+  pick("a");
+  fireEvent.keyDown(card("a"), { key: "Enter" });
+  const viewer = await screen.findByRole("region", { name: "原图查看器" });
+  fireEvent.click(within(viewer).getByRole("button", { name: "下一张" }));
+  await waitFor(() => expect(viewer.querySelector("img")?.getAttribute("src")).toContain("/b/full"));
+  fireEvent.keyDown(viewer, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("region", { name: "原图查看器" })).toBeNull());
+  expect(card("b").getAttribute("aria-selected")).toBe("true");
+  fireEvent.keyDown(card("b"), { key: "Delete" });
+  await waitFor(() =>
+    expect(sent("workspace_edit_sources").at(-1)).toMatchObject({
+      targets: [{ imageId: "b" }],
+      edits: [{ kind: "delete" }],
+    }),
+  );
+});
+
 function start() {
   const first = page.cards[0];
   backend(library, clean, {
