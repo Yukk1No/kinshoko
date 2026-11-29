@@ -8,6 +8,7 @@ import { failureText } from "../subscriptions/checkStatus";
 import { useLibraryOptions } from "../subscriptions/artistOptions";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuSubmenu } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
+import type { SelectionModifiers } from "../ui/selectionModel";
 import { useOptionalToast } from "../ui/Toast";
 import { WarnIcon } from "../ui/WarnIcon";
 import { COVERS, useRemoteCovers } from "./artistCovers";
@@ -18,6 +19,14 @@ import { useSubscriptionsContext } from "./useSubscriptions";
 
 /** 卡片缩略图的档位（`thumbnailTier` 的一档）。 */
 const COVER_PX = 256;
+
+function pickModifiers(event: MouseEvent, toggle: boolean): SelectionModifiers {
+  return {
+    ctrlKey: event.ctrlKey || (toggle && !event.shiftKey),
+    metaKey: event.metaKey,
+    shiftKey: event.shiftKey,
+  };
+}
 
 export function ResubscribeButton({ subscription }: { subscription: Subscription }) {
   const { t } = useTranslation("subscriptions");
@@ -52,7 +61,7 @@ export function ArtistCard({
   safe: boolean;
   selecting: boolean;
   picked: boolean;
-  onPick: (range: boolean) => void;
+  onPick: (modifiers: SelectionModifiers) => void;
   onOpen: () => void;
   onSettings?: (subscription: Subscription) => void;
 }) {
@@ -80,7 +89,7 @@ export function ArtistCard({
       action: { label: t("browse.undo"), onClick: () => void latestFeedback.current?.setFollow(a, true, subscription) },
     });
   };
-  const open = (event: MouseEvent) => (selecting && !gone ? onPick(event.shiftKey) : onOpen());
+  const open = (event: MouseEvent) => (selecting && !gone ? onPick(pickModifiers(event, false)) : onOpen());
   const writing = !!subs?.pending(subscription.id) || !!feedback?.followPending(a.userId);
   const oldHere = subs?.old.get(subscription.id);
   const oldCount = oldHere?.reduce((sum, o) => sum + o.movable, 0) ?? 0;
@@ -110,7 +119,7 @@ export function ArtistCard({
             checked={picked}
             aria-label={t("browse.pickArtist", { name: a.name })}
             onChange={() => {}}
-            onClick={(event) => onPick(event.shiftKey)}
+            onClick={(event) => onPick(pickModifiers(event, true))}
           />
           <Check size={12} aria-hidden="true" />
         </label>

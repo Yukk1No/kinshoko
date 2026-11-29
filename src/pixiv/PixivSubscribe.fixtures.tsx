@@ -1,0 +1,151 @@
+import { afterEach, beforeEach } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import type { NewSubscription } from "../bindings/NewSubscription";
+import type { PixivWork } from "../bindings/PixivWork";
+import type { Subscription } from "../bindings/Subscription";
+import { SaveDestinationProvider } from "../library/SaveDestination";
+import { ToastProvider } from "../ui/Toast";
+import { type FakeBackend, fakeBackend } from "../test/backend";
+import { PixivHome } from "./PixivHome";
+
+// 订阅管理（#461 第 6、7 步）：关注即订阅，榜单与收藏夹的就地开关和收进的库，画师页的卡片、批量改库与退订。几处改的是同一份名单。
+
+function work(id: string, artist = { userId: "77", name: "小林" }): PixivWork {
+  const page = {
+    preview: `https://i.pximg.net/c/540x540_70/img-master/${id}_p0.jpg`,
+    large: `https://i.pximg.net/c/600x1200_90/img-master/${id}_p0.jpg`,
+    original: `https://i.pximg.net/img-original/${id}_p0.png`,
+  };
+  return {
+    id,
+    kind: "illustration",
+    title: `作品${id}`,
+    artist,
+    tags: [],
+    explicit: false,
+    width: 1000,
+    height: 1400,
+    pages: [page],
+    postedAt: 0,
+    bookmarked: false,
+    followed: false,
+    pageUrl: `https://www.pixiv.net/artworks/${id}`,
+  };
+}
+
+const libraries = [
+  { library: { id: "L", name: "参考库", root: "C:/l" }, unavailable: null },
+  { library: { id: "P", name: "pixiv", root: "C:/p" }, unavailable: null },
+];
+
+export function stored(s: NewSubscription, id: string): Subscription {
+  return {
+    id,
+    target: s.target,
+    name: s.name,
+    libraryId: s.libraryId,
+    includeExplicit: s.includeExplicit,
+    includeManga: s.includeManga,
+    backlog: s.backlog,
+    since: null,
+    skipped: 0,
+    createdAt: 0,
+    lastCheckedAt: null,
+    lastError: null,
+    lastFailedAt: null,
+  } as Subscription;
+}
+
+export let fake: FakeBackend;
+export let list: Subscription[];
+
+export function setList(next: Subscription[]) {
+  list = next;
+}
+
+beforeEach(() => {
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
+  HTMLElement.prototype.scrollTo = () => {};
+  mockConvertFileSrc("windows");
+  list = [
+    stored(
+      {
+        target: { kind: "pixivArtist", userId: "2" },
+        name: "山田",
+        libraryId: "L",
+        includeExplicit: true,
+        includeManga: false,
+        backlog: { kind: "newOnly" },
+      },
+      "s-2",
+    ),
+  ];
+  let next = 0;
+  fake = fakeBackend({
+    workspace_directories: {
+      status: { revision: "test", libraries },
+      registrationOrder: [],
+      providers: libraries.map((registration) => ({
+        registration,
+        sidebar: { all: 0, trash: 0, folders: [] },
+        unassigned: 0,
+        descendants: {},
+      })),
+    },
+    // 这个入口上次亲手选的收图目标是 pixiv 库。
+    save_memory: {
+      importDestination: null,
+      newLibraryParent: null,
+      pixivDestination: { libraryId: "P", folderId: null },
+      subscriptionDestination: null,
+    },
+    subscriptions: () => list,
+    subscription_status: {
+      enabled: true,
+      login: { state: "loggedIn", account: { userId: "1", name: "me", explicit: true } },
+      checking: false,
+      newCount: 0,
+    },
+    subscription_browse: (args) => {
+      const feed = args.feed as { kind: string };
+      if (feed.kind === "following") return { works: [work("1")], next: null };
+      return { works: [], next: null };
+    },
+    subscription_collected: [],
+    subscription_set_follow: null,
+    subscription_add: (args) => {
+      const added = (args.subscriptions as NewSubscription[]).map((s) => stored(s, `new-${++next}`));
+      list = [...list, ...added];
+      return added;
+    },
+    subscription_remove: (args) => {
+      list = list.filter((s) => s.id !== args.id);
+      return null;
+    },
+    subscription_previews: [],
+    subscription_old_images: [],
+    subscription_move_old: { moved: 0, kept: 0, works: [] },
+    subscription_undo_move: null,
+    subscription_set_library: (args) => {
+      const ids = args.ids as string[];
+      list = list.map((s) => (ids.includes(s.id) ? { ...s, libraryId: args.libraryId as string } : s));
+      return list.filter((s) => ids.includes(s.id));
+    },
+  });
+});
+afterEach(cleanup);
+
+export function renderHome() {
+  return render(
+    <ToastProvider>
+      <SaveDestinationProvider safe={false}>
+        <PixivHome safe={false} />
+      </SaveDestinationProvider>
+    </ToastProvider>,
+  );
+}
+
+export const place = (name: string) =>
+  within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name: new RegExp(`^${name}$`) });
