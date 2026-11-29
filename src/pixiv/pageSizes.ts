@@ -47,6 +47,7 @@ async function measure(work: PixivWork): Promise<PageSize[]> {
     while (!late && next < work.pages.length) {
       const page = next++;
       const src = pixivImageSrc(work.pages[page].preview);
+      // 忽略失败：读不出的页按第一页的比例排。
       const size = src ? await loadImageSize(src).catch(() => null) : null;
       if (!late) sizes[page] = size && size.width > 0 && size.height > 0 ? size : null;
     }

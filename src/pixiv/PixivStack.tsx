@@ -1,4 +1,4 @@
-import { Check, GalleryVerticalEnd, LoaderCircle } from "lucide-react";
+import { Check, GalleryVerticalEnd, LoaderCircle } from "kubai-icons-react/line";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -100,6 +100,7 @@ export const PixivStackCount = memo(function PixivStackCount({
       className="card-count"
       data-wall-control={itemId}
       data-wall-badge="top-start"
+      data-kubai-trigger=""
       aria-label={measuring ? t("browse.measuringPages") : t("browse.pages", { count })}
       aria-busy={measuring || undefined}
       aria-expanded={false}
@@ -111,9 +112,9 @@ export const PixivStackCount = memo(function PixivStackCount({
       onKeyDown={(e) => e.stopPropagation()}
     >
       {measuring ? (
-        <LoaderCircle size={12} className="k-spinner" aria-hidden="true" />
+        <LoaderCircle size={12} strokeWidth={2} trigger="none" className="k-spinner" />
       ) : (
-        <GalleryVerticalEnd size={12} aria-hidden="true" />
+        <GalleryVerticalEnd size={12} strokeWidth={2} trigger="parent" />
       )}
       <span className="k-label">{count}</span>
     </button>
@@ -173,7 +174,7 @@ export const PixivPageCard = memo(function PixivPageCard({
             ) : (
               collected && (
                 <span className="pw-collected">
-                  <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+                  <Check size={12} strokeWidth={2} trigger="none" />
                   {t("browse.collected")}
                 </span>
               )
@@ -188,6 +189,7 @@ export const PixivPageCard = memo(function PixivPageCard({
         className="card-check"
         data-wall-control={id}
         data-wall-badge="top-start"
+        data-kubai-trigger=""
         aria-checked={on}
         aria-label={t("browse.pageCheck", { page: page + 1 })}
         style={{ left: `${left + width - 28}px`, top: `${top + 6}px` }}
@@ -199,7 +201,7 @@ export const PixivPageCard = memo(function PixivPageCard({
           if (e.key === "Enter" || e.key === " ") e.stopPropagation();
         }}
       >
-        <Check size={11} aria-hidden="true" />
+        <Check size={11} strokeWidth={2} trigger="parent" />
       </button>
     </>
   );
