@@ -430,11 +430,17 @@ section + section {
     flex: 1 0 100%;
     flex-wrap: nowrap;
   }
+  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:has(> .k-list-meta + * + *) {
+    flex-wrap: wrap;
+  }
   .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end > .k-list-meta {
     flex: 1 1 0;
     min-width: 0;
     text-align: right;
     overflow-wrap: break-word;
+  }
+  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:has(> .k-list-meta + * + *) > .k-list-meta {
+    flex-basis: 8em;
   }
   .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:has(> .k-list-meta) > .k-select {
     flex: 0 1 auto;

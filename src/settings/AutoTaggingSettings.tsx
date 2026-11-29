@@ -137,6 +137,7 @@ export function AutoTaggingSettings({
             <Select
               label={t("hardware")}
               value={choice.selected ?? "auto"}
+              fit
               onChange={(value) => {
                 forgetTaggingDevice();
                 void run(() => taggingSetDevice(value === "auto" ? null : (value as Device)), null);

@@ -114,11 +114,19 @@ try {
           const maxRight = Math.max(...controls.map((c) => c.getBoundingClientRect().right));
           const minLeft = Math.min(...controls.map((c) => c.getBoundingClientRect().left));
           const minControlWidth = Math.min(...controls.map((c) => c.getBoundingClientRect().width));
-          const iconTextSplit = icon
-            ? text.getBoundingClientRect().top >= icon.getBoundingClientRect().bottom - 1
+          const iconRect = icon ? icon.getBoundingClientRect() : null;
+          const iconVisible =
+            icon !== null &&
+            iconRect !== null &&
+            iconRect.width > 0 &&
+            iconRect.height > 0 &&
+            getComputedStyle(icon).display !== "none";
+          const iconTextSplit = iconVisible
+            ? text.getBoundingClientRect().top >= iconRect.bottom - 1
             : false;
           const meta = end.querySelector(":scope > .k-list-meta");
-          const sibling = meta ? [...end.children].find((c) => c !== meta) : null;
+          const siblings = meta ? [...end.children].filter((c) => c !== meta) : [];
+          const sibling = siblings[0] ?? null;
           const isRuntimeDisplay = row.classList.contains("is-runtime-display");
           let metaBesideControl = true;
           let metaWidth = null;
@@ -140,6 +148,7 @@ try {
           return {
             name: row.dataset.case,
             isRuntimeDisplay,
+            multiControlMeta: siblings.length > 1,
             overflowRight: Math.round((maxRight - lr.right) * 10) / 10,
             overflowLeft: Math.round((lr.left - minLeft) * 10) / 10,
             wrapped: end.getBoundingClientRect().top >= text.getBoundingClientRect().bottom - 1,
@@ -249,10 +258,13 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
       const result = getMeasurements().byLabel.get(label);
       const splitIcons = result.rows.filter((r) => r.iconTextSplit);
       expect(splitIcons).toEqual([]);
-      const stackedMeta = result.rows.filter((r) => !r.isRuntimeDisplay && !r.metaBesideControl);
+      const stackedMeta = result.rows.filter((r) => !r.isRuntimeDisplay && !r.multiControlMeta && !r.metaBesideControl);
       expect(stackedMeta).toEqual([]);
       const crampedMeta = result.rows.filter(
-        (r) => r.name === "autotag-status" && r.metaWidth !== null && r.metaWidth < 96,
+        (r) =>
+          (r.name === "autotag-status" || r.name === "autotag-downloading-en") &&
+          r.metaWidth !== null &&
+          r.metaWidth < 96,
       );
       expect(crampedMeta).toEqual([]);
       const clippedRecorders = result.rows.filter((r) => r.recorderClip !== null && r.recorderClip > -4);
