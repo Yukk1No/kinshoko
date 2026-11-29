@@ -65,6 +65,7 @@ export default {
   eagleItemSizeOrTags: "The Eagle item's size or tags aren't valid",
   eagleItemUnknownFolder: "The Eagle item refers to a folder that doesn't exist: {{folder}}",
   eagleItemSizeMismatch: "The Eagle item's size doesn't match the original file",
+  eagleOriginalMissing: "The original file for this Eagle item is missing",
   captureNotAccepted: "The library didn't accept this screenshot",
 
   unknownFidelitySample: "Unknown sampling method: {{what}}",
