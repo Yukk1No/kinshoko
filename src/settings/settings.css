@@ -388,6 +388,37 @@ section + section {
 .k-set-row-below-body:empty {
   display: none;
 }
+/* 窄卡片（如 200% 缩放）下，名称仍保底可读宽度，右侧控件放不下时折到下一行并自动换行，不被卡片边缘裁掉。 */
+.k-set-list {
+  container: set-list / inline-size;
+}
+@container set-list (max-width: 440px) {
+  .k-set-row-main {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .k-set-row-main > .k-list-text {
+    flex: 1 1 6em;
+    min-width: min(6em, calc(100% - 28px));
+  }
+  .k-set-row-main > .k-list-end {
+    max-width: 100%;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-inline-start: auto;
+  }
+  .k-set-row-main > .k-list-end > .k-seg,
+  .k-set-row-main > .k-list-end > .k-keys {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .k-set-row-main > .k-list-end > .k-key-recorder {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 120px;
+  }
+}
 .k-set-row.is-recording {
   background: var(--accent-soft);
 }
