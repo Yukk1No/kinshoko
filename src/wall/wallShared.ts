@@ -81,6 +81,8 @@ export type BrowsePageDelivery = {
   token: number;
   status: WorkspaceStatus;
   cards: BrowserCard[];
+  /** 同一修订的完整浏览结果，供选择修剪核对。 */
+  selectionCards?: BrowserCard[];
   /** 画师看到的总张数（叠放时按各页计）。 */
   total: number;
 };
@@ -122,7 +124,8 @@ export type WallProps = {
   holdReflow?: boolean;
   settle?: PanelSlide | null;
   selected: ReadonlySet<string>;
-  onSelectionChange: (selected: Set<string>, offscreenCards?: BrowserCard[]) => void;
+  onSelectionChange: (selected: Set<string>) => void;
+  onSelectAllCardsChange?: (cards: BrowserCard[]) => void;
   onOpenImage: (card: BrowserCard) => void;
   viewerOpen: boolean;
   menu?: (target: WallMenuTarget) => ReactNode;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import { backend, clean, library, page, selectionBar, sent, wallPage } from "./App.fixtures";
 
@@ -38,6 +39,43 @@ it("Ctrl+A 后移到回收站，涵盖图片墙还未加载的图片", async () 
   expect(within(toolbar).getByText("已选 3,000 张")).toBeTruthy();
   fireEvent.click(within(toolbar).getByRole("button", { name: "移到回收站，Del" }));
   await waitFor(() => expect(sent("edit").at(-1)).toMatchObject({ ids, edits: [{ kind: "delete" }] }));
+});
+
+it("浏览结果刷新后保留仍匹配的未加载选择，不选中新加入的图", async () => {
+  const ids = Array.from({ length: 502 }, (_, i) => `p${i}`);
+  let visible = ids;
+  let revision = "fixture-0";
+  const currentPage = () =>
+    wallPage(
+      {
+        ...page,
+        total: visible.length,
+        nextCursor: null,
+        cards: visible.map((id) => ({ ...page.cards[0], id, thumbnail: `L1/${id}/256` })),
+      },
+      library,
+      revision,
+    );
+  backend(library, clean, {
+    workspace_browse: () => {
+      const result = currentPage();
+      return { ...result, cards: result.cards.slice(0, 500), nextCursor: `${revision}:500` };
+    },
+    workspace_select_all: () => currentPage().cards,
+  });
+  render(<App />);
+  await screen.findAllByRole("img");
+  fireEvent.keyDown(card("p0"), { key: "a", ctrlKey: true });
+  expect(await within(await bar()).findByText("已选 502 张")).toBeTruthy();
+  revision = "fixture-refresh";
+  visible = ["new", ...ids.slice(0, -1)];
+  await act(() => emit("workspace-changed", currentPage().status));
+  await waitFor(() => expect(card("new")).toBeTruthy());
+  expect(within(await bar()).getByText("已选 501 张")).toBeTruthy();
+  fireEvent.click(within(await bar()).getByRole("button", { name: "移到回收站，Del" }));
+  await waitFor(() =>
+    expect(sent("edit").at(-1)).toMatchObject({ ids: ids.slice(0, -1), edits: [{ kind: "delete" }] }),
+  );
 });
 
 function start() {

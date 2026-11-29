@@ -329,10 +329,10 @@ export function LibraryWorkspace({
                 holdReflow={draggedWidth !== null}
                 settle={panelSlide}
                 selected={selected}
-                onSelectionChange={(next, offscreenCards) => {
+                onSelectAllCardsChange={setOffscreenSelection}
+                onSelectionChange={(next) => {
                   // 来源按钮打开的整理只对那一张：画师改了选择，面板跟着选择走。
                   setSelected(next);
-                  if (offscreenCards) setOffscreenSelection(offscreenCards);
                   setSources(null);
                 }}
                 onOpenImage={(card) => {

@@ -69,6 +69,7 @@ export function Wall({
   settle = null,
   selected,
   onSelectionChange,
+  onSelectAllCardsChange,
   onOpenImage,
   viewerOpen,
   menu,
@@ -139,6 +140,7 @@ export function Wall({
     openSet,
     viewerOpen,
     onSelectionChange,
+    onSelectAllCardsChange,
     onError: onError ?? ((error) => setError(errorText(error))),
   });
   const loadMoreRef = useRef<() => void>(() => {});
@@ -186,6 +188,8 @@ export function Wall({
     shownCards,
     publishCards,
     preservedIds: selectedRef,
+    needsSelectionValidation: selection.needsValidation,
+    publishSelectionCards: selection.replaceResults,
     releasePage,
     reloadKey,
     loadMoreRef,
