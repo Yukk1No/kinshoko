@@ -447,7 +447,8 @@ section + section {
     > .k-list-meta {
     flex-basis: 8em;
   }
-  .k-set-row-main > .k-list-end > .k-btn {
+  .k-set-row-main > .k-list-end > .k-btn,
+  .k-set-row-below .k-btn {
     max-width: 100%;
     min-width: 0;
     height: auto;
@@ -605,6 +606,7 @@ section + section {
 }
 .k-confirm-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
 }
@@ -643,8 +645,9 @@ section + section {
 }
 .k-settings .backup-snapshots li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
 }
 .k-settings table {
   width: 100%;
