@@ -227,12 +227,20 @@ export function Wall({
     releaseOnScreen,
   });
 
-  const [menuCapture, setMenuCapture] = useState<{ target: WallMenuTarget; followsSelection: boolean } | null>(null);
-  const menuTarget = menuCapture?.target;
-  const activeMenuTarget =
-    menuTarget?.kind === "cards" && menuCapture?.followsSelection
-      ? { ...menuTarget, cards: selection.actionCards(menuTarget.cards) }
-      : menuTarget;
+  const [menuCapture, setMenuCapture] = useState<{
+    target: WallMenuTarget;
+    selected?: ReadonlySet<string>;
+    pending?: ReturnType<typeof selection.pendingSelectAll>;
+  } | null>(null);
+  if (menuCapture?.selected && menuCapture.selected !== selected) {
+    const { pending, target } = menuCapture;
+    setMenuCapture(
+      pending?.picked === selected && target.kind === "cards" && selected.has(target.cards[0].id)
+        ? { target: { ...target, cards: selection.actionCards(target.cards) }, selected }
+        : null,
+    );
+  }
+  const activeMenuTarget = menuCapture?.target;
   const { openTray, closeTray } = useTrayGhosts({
     coreRef,
     shown,
@@ -365,6 +373,7 @@ export function Wall({
 
   return (
     <ContextMenu.Root
+      open={menuCapture !== null}
       disabled={!menu}
       onOpenChange={(next) => {
         if (!next) setMenuCapture(null);
@@ -413,14 +422,19 @@ export function Wall({
           onActivate: (item) => openCard(item.card),
           resolveReturnTarget: (lastId) => stackHolding(shownRef.current, lastId) ?? lastId,
           hasContextMenu: !!menu,
-          onContextTarget: (target) =>
+          onContextTarget: (target) => {
+            if (target.kind === "blank") {
+              setMenuCapture({ target });
+              return;
+            }
+            const cards = target.items.map((item) => item.card);
+            const fromSelection = selected.has(cards[0].id);
             setMenuCapture({
-              target:
-                target.kind === "items"
-                  ? { kind: "cards", cards: target.items.map((item) => item.card), point: target.point }
-                  : target,
-              followsSelection: target.kind === "items" && selected.has(target.items[0].id),
-            }),
+              target: { kind: "cards", cards: selection.actionCards(cards), point: target.point },
+              selected: fromSelection ? selected : undefined,
+              pending: fromSelection ? selection.pendingSelectAll() : null,
+            });
+          },
           onDragItems:
             dragMode === "disabled"
               ? undefined

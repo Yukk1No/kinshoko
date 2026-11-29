@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import { backend, clean, library, sent } from "./App.fixtures";
 import { workspaceCard } from "./test/workspacePage";
@@ -32,6 +33,28 @@ it("全选完成后，等待期间打开的菜单整理完整选择", async () =
       { targets: cards.map(({ id }) => ({ imageId: id })), edits: [{ kind: "delete" }] },
     ]),
   );
+});
+
+it("浏览刷新移走选中图片后，之前打开的右键菜单不再整理旧选择", async () => {
+  let cards = ["a", "b", "c"].map((id) => workspaceCard({ id, width: 100, height: 100 }));
+  let status = { revision: "fixture-0", libraries: [] };
+  backend(library, clean, {
+    workspace_browse: () => ({ cards, total: cards.length, nextCursor: null, status }),
+  });
+  render(<App />);
+  await screen.findAllByRole("img");
+  const first = document.querySelector<HTMLElement>('[data-id="a"]')!;
+  fireEvent.keyDown(first, { key: "a", ctrlKey: true });
+  fireEvent.contextMenu(first);
+  expect(await screen.findByRole("menuitem", { name: /回收站.*3/ })).toBeTruthy();
+
+  cards = cards.slice(1);
+  status = { ...status, revision: "fixture-refresh" };
+  await act(() => emit("workspace-changed", status));
+  await waitFor(() => expect(document.querySelector('[data-id="a"]')).toBeNull());
+  const staleTrash = screen.queryByRole("menuitem", { name: /回收站/ });
+  if (staleTrash) fireEvent.click(staleTrash);
+  expect(sent("workspace_edit_sources")).toEqual([]);
 });
 
 it("全选后右键未选中的图集保留单张命令，只钉住封面", async () => {

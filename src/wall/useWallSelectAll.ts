@@ -4,6 +4,8 @@ import { isLensChanged, workspaceSelectAll } from "../ipc";
 import { cardsById, coversSelection, selectedImages } from "./imageSets";
 import { PAGE, type BrowserCard, type BrowsePager, type SelectAllCards, type WallProps } from "./wallShared";
 
+type SelectAllRequest = { isCurrent: () => boolean; picked?: ReadonlySet<string> };
+
 export function useWallSelectAll({
   query,
   safeMode,
@@ -35,8 +37,9 @@ export function useWallSelectAll({
   const setResults = selectAllSnapshot?.setCards ?? setLocalSnapshot;
   const live = useRef({ selected, viewerOpen, onSelectionChange, setResults, results });
   live.current = { selected, viewerOpen, onSelectionChange, setResults, results };
-  const pending = useRef<(() => boolean) | null>(null);
-  const canActOnSelection = useCallback(() => !pending.current?.(), []);
+  const pending = useRef<SelectAllRequest | null>(null);
+  const pendingSelectAll = () => (pending.current?.isCurrent() ? pending.current : null);
+  const canActOnSelection = useCallback(() => !pending.current?.isCurrent(), []);
   const select = (next: Set<string>) => {
     pending.current = null;
     if (results.size) {
@@ -78,29 +81,33 @@ export function useWallSelectAll({
     pending.current = null;
     const pick = (cards: BrowserCard[]) => {
       const picked = cardsById(cards);
+      const ids = new Set(picked.keys());
       live.current.setResults(picked);
-      live.current.onSelectionChange(new Set(picked.keys()));
+      live.current.onSelectionChange(ids);
+      return ids;
     };
     if (!query.cursor) {
       pick(cards);
       return true;
     }
     const token = pager.token();
-    const current = () =>
-      pending.current === current &&
-      pager.current(token) &&
-      live.current.selected === selected &&
-      !live.current.viewerOpen;
-    pending.current = current;
+    const request: SelectAllRequest = {
+      isCurrent: () =>
+        pending.current === request &&
+        pager.current(token) &&
+        live.current.selected === selected &&
+        !live.current.viewerOpen,
+    };
+    pending.current = request;
     const finish = () => {
-      const accept = current();
-      if (pending.current === current) pending.current = null;
+      const accept = request.isCurrent();
+      if (pending.current === request) pending.current = null;
       return accept;
     };
     void workspaceSelectAll({ ...query, limit: PAGE, knownPlaceholders: [] }, safeMode).then(
       (cards) => {
         if (!finish()) return;
-        pick(cards);
+        request.picked = pick(cards);
       },
       (error) => {
         if (finish() && !isLensChanged(error)) onError(error);
@@ -116,6 +123,7 @@ export function useWallSelectAll({
     select,
     selectAll,
     canActOnSelection,
+    pendingSelectAll,
     preserveTraySelection: results.size > 0,
     needsValidation,
     revalidate,
