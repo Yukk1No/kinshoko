@@ -1,21 +1,19 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDownToLine,
-  CheckSquare,
+  Checkbox,
   ExternalLink,
   FolderInput,
   Heart,
-  HeartOff,
-  Maximize2,
+  Maximize,
   RotateCw,
   User,
   UserMinus,
   UserPlus,
-} from "lucide-react";
+} from "kubai-icons-react/line";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
-import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { MenuCheckboxItem, MenuItem, MenuSeparator, PointerMenu } from "../ui/Menu";
 import { usePixivInspectorContext } from "./PixivInspector";
 import type { CollectedPages, CollectOptions } from "./useCollect";
@@ -32,7 +30,7 @@ export type MenuTarget =
   | { kind: "pages"; work: PixivWork; pages: number[]; point: { x: number; y: number } }
   | { kind: "blank"; point: { x: number; y: number } };
 
-const icon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} />;
+const icon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} trigger="parent" />;
 
 /**
  * 墙的右键菜单（#733），与选中状态一致：一件作品时是打开、收藏、收进图库、收到别处、取消 pixiv 收藏、在 pixiv 打开、
@@ -75,7 +73,7 @@ export function WorkMenu({
   if (target.kind === "blank") {
     return (
       <PointerMenu point={target.point} label={t("browse.wall")} onClose={onClose}>
-        <MenuItem icon={icon(CheckSquare)} kbd="Ctrl A" onClick={onSelectAll}>
+        <MenuItem icon={icon(Checkbox)} kbd="Ctrl A" onClick={onSelectAll}>
           {t("browse.selectAll")}
         </MenuItem>
         {details}
@@ -176,7 +174,7 @@ function SingleWorkMenu({
       label={t("browse.work", { title: work.title, artist: work.artist.name })}
       onClose={onClose}
     >
-      <MenuItem icon={icon(Maximize2)} kbd="Enter" onClick={() => onOpen(work)}>
+      <MenuItem icon={icon(Maximize)} kbd="Enter" onClick={() => onOpen(work)}>
         {t("browse.open")}
       </MenuItem>
       {collectable && (
@@ -210,11 +208,7 @@ function SingleWorkMenu({
             {t("browse.collectElsewhere")}
           </MenuItem>
           {feedback && state.bookmarked && (
-            <MenuItem
-              icon={icon(HeartOff)}
-              disabled={bookmarking}
-              onClick={() => void feedback.setBookmark(work, false)}
-            >
+            <MenuItem icon={icon(Heart)} disabled={bookmarking} onClick={() => void feedback.setBookmark(work, false)}>
               {t("browse.unbookmark")}
             </MenuItem>
           )}
@@ -286,7 +280,7 @@ function PageMenu({
       onClose={onClose}
     >
       {single && (
-        <MenuItem icon={icon(Maximize2)} kbd="Enter" onClick={() => onOpen(work, pages[0])}>
+        <MenuItem icon={icon(Maximize)} kbd="Enter" onClick={() => onOpen(work, pages[0])}>
           {t("browse.open")}
         </MenuItem>
       )}
@@ -325,68 +319,5 @@ function PageMenu({
       </MenuItem>
       {children}
     </PointerMenu>
-  );
-}
-
-/** 看全图：盖住墙，先在作品内翻页。没收的页读 pixiv 原图，经后端转发。 */
-export function FullView({
-  work,
-  page,
-  collected,
-  busy,
-  onCollect,
-  onPage,
-  onClose,
-}: {
-  work: PixivWork;
-  page: number;
-  collected: boolean;
-  busy: boolean;
-  onCollect?: (from: Element | null) => void;
-  onPage: (page: number) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation("subscriptions");
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.focus(), []);
-  const current = work.pages[page];
-  const src = pixivImageSrc(current?.original ?? current?.large ?? "");
-  const count = work.pages.length;
-  return (
-    <div
-      ref={ref}
-      className="pw-full"
-      role="group"
-      aria-label={t("browse.page", { page: page + 1, count })}
-      tabIndex={-1}
-      onClick={onClose}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape") onClose();
-        else if (e.key === "ArrowRight" && page + 1 < count) onPage(page + 1);
-        else if (e.key === "ArrowLeft" && page > 0) onPage(page - 1);
-      }}
-    >
-      {src && <img src={src} alt="" draggable={false} />}
-      {onCollect && work.kind !== "animation" && (
-        <div className="pw-full-actions">
-          {collected ? (
-            <span className="pw-collected">{t("browse.collected")}</span>
-          ) : (
-            <button
-              type="button"
-              className="k-btn"
-              disabled={busy}
-              onClick={(e) => {
-                e.stopPropagation();
-                onCollect(e.currentTarget.closest(".pw-full"));
-              }}
-            >
-              {busy ? t("browse.collecting") : t(count > 1 ? "browse.collectPage" : "browse.collect")}
-            </button>
-          )}
-        </div>
-      )}
-    </div>
   );
 }

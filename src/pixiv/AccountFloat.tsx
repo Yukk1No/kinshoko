@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FolderInput, Image, RefreshCw, Settings, TriangleAlert } from "lucide-react";
+import { FolderInput, Image, RotateCw, Settings, TriangleAlert } from "kubai-icons-react/line";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { errorText } from "../ipc/commandError";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
@@ -14,6 +14,7 @@ import { useNewSubscriptionLibrary } from "../subscriptions/SubscriptionSettings
 import { noticeAnchor, rowTopOf } from "../wall/noticeAnchor";
 import { NOTICE_VARS } from "../wall/WallFloats";
 import type { DensityControl } from "./density";
+import { usePixivInspectorContext } from "./PixivInspector";
 import type { Subscriptions } from "./useSubscriptions";
 
 /**
@@ -22,6 +23,9 @@ import type { Subscriptions } from "./useSubscriptions";
  * 单独一组是图片大小（退出登录在设置 › 订阅里）；登录失效时圆钮带警告点，卡片第一行是“重新登录”。
  * 移开指针收回；点过、键盘操作着或下拉列表开着时不收，Esc 或点卡片外面收回。圆钮排在卡片内容前面，
  * 打开后按 Tab 进卡片。
+ *
+ * 查看器开着时（#735）圆钮让开（淡出、不能点），通知停在查看器 Dock 上面；关上后圆钮回来。它挂在订阅页详情面板的
+ * 上下文里（`SubscriptionsMain` 把它放进主区），由那里得知有没有一面墙开着查看器。
  */
 export function AccountFloat({
   status,
@@ -59,6 +63,13 @@ export function AccountFloat({
   const library = useNewSubscriptionLibrary();
   const [preview, setPreview] = useState<number | null>(null);
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
+  const viewerOpen = usePixivInspectorContext()?.viewerOpen ?? false;
+  // 查看器打开时卡片收回。
+  if (viewerOpen && open) {
+    pinned.current = false;
+    holding.current = false;
+    setOpen(false);
+  }
 
   const close = (focusKnob = false) => {
     pinned.current = false;
@@ -81,7 +92,7 @@ export function AccountFloat({
     return () => observer.disconnect();
   }, [open]);
 
-  useNoticeAboveCorner(root, account !== null && !leaving);
+  useNoticeAboveCorner(root, account !== null && !leaving, viewerOpen);
 
   // 点卡片外面收回；下拉列表开着时那一下是在选列表，不算。
   useEffect(() => {
@@ -117,7 +128,12 @@ export function AccountFloat({
       ref={root}
       className="pw-account"
       data-open={open || undefined}
-      onMouseEnter={() => setOpen(true)}
+      data-away={viewerOpen || undefined}
+      aria-hidden={viewerOpen || undefined}
+      inert={viewerOpen}
+      onMouseEnter={() => {
+        if (!viewerOpen) setOpen(true);
+      }}
       onMouseLeave={(e) => {
         if (pinned.current || holding.current || e.currentTarget.querySelector(":focus-visible")) return;
         setOpen(false);
@@ -172,7 +188,7 @@ export function AccountFloat({
           <div className="pw-account-items">
             {expired && (
               <button type="button" className="pw-account-item is-strong" onClick={run(actions.signIn)}>
-                <TriangleAlert size={16} className="is-warn" aria-hidden="true" />
+                <TriangleAlert size={16} strokeWidth={1.75} className="is-warn" trigger="none" />
                 {t("account.signInAgain")}
               </button>
             )}
@@ -186,7 +202,7 @@ export function AccountFloat({
                   subscriptionCheckNow().catch((e) => toast.error(t("check.failed", { error: errorText(e) })))
                 }
               >
-                <RefreshCw size={16} aria-hidden="true" />
+                <RotateCw size={16} strokeWidth={1.75} trigger="parent" />
                 {t("settings.check")}
                 <span className="k-list-desc pw-account-meta" role="status">
                   {checkMeta}
@@ -195,7 +211,7 @@ export function AccountFloat({
             )}
             {library && (
               <div className="pw-account-item is-control">
-                <FolderInput size={16} aria-hidden="true" />
+                <FolderInput size={16} strokeWidth={1.75} trigger="none" />
                 <span>{t("settings.newSubscriptions")}</span>
                 <Select
                   label={t("settings.newSubscriptions")}
@@ -208,14 +224,14 @@ export function AccountFloat({
               </div>
             )}
             <button type="button" className="pw-account-item" onClick={run(onOpenSettings)}>
-              <Settings size={16} aria-hidden="true" />
+              <Settings size={16} strokeWidth={1.75} trigger="parent" />
               {t("browse.subscriptionSettings")}
             </button>
             {density && (
               <>
                 <div className="pw-account-sep" aria-hidden="true" />
                 <div className="pw-account-item is-control">
-                  <Image size={16} aria-hidden="true" />
+                  <Image size={16} strokeWidth={1.75} trigger="none" />
                   <span>{t("float.density")}</span>
                   <DensitySlider
                     value={density.value}
@@ -245,26 +261,31 @@ export function AccountFloat({
 
 /**
  * 通知停在头像圆钮上面（与图片页的右下角那一组同一条规则，见 noticeAnchor）。离开订阅页时去掉，通知回到窗口右下角。
+ * 查看器开着时圆钮让开，通知停在查看器 Dock 上面（同图片页的查看器工具条），不压住 Dock。
  */
-function useNoticeAboveCorner(corner: React.RefObject<HTMLDivElement | null>, shown: boolean) {
+function useNoticeAboveCorner(corner: React.RefObject<HTMLDivElement | null>, shown: boolean, viewerOpen: boolean) {
   useLayoutEffect(() => {
     const own = corner.current;
     const host = own?.parentElement;
     if (!shown || !own || !host) return;
     const root = document.documentElement;
     root.dataset.noticeHost = "subscriptions";
+    const dock = () => (viewerOpen ? host.querySelector<HTMLElement>(".viewer-dock") : null);
     const measure = () => {
       const box = host.getBoundingClientRect();
       if (box.width === 0) return;
+      const viewerDock = dock();
       const anchor = noticeAnchor({
         host: box,
         viewport: { width: window.innerWidth, height: window.innerHeight },
         inset: Number.parseFloat(getComputedStyle(own).right) || 0,
-        // 卡片展开时通知让到卡片上面（形状比 40 px 占位高出来的部分）。
-        rowTop: rowTopOf(
-          own,
-          Math.max(0, (own.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0) - own.offsetHeight,
-        ),
+        // 查看器开着：停在 Dock 上面。否则停在圆钮上面，卡片展开时让到卡片上面（形状比 40 px 占位高出来的部分）。
+        rowTop: viewerDock
+          ? box.bottom - viewerDock.getBoundingClientRect().top
+          : rowTopOf(
+              own,
+              Math.max(0, (own.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0) - own.offsetHeight,
+            ),
       });
       root.style.setProperty("--k-notice-right", `${anchor.right}px`);
       root.style.setProperty("--k-notice-bottom", `${anchor.bottom}px`);
@@ -274,6 +295,8 @@ function useNoticeAboveCorner(corner: React.RefObject<HTMLDivElement | null>, sh
     const observer = new ResizeObserver(measure);
     observer.observe(host);
     if (own.firstElementChild) observer.observe(own.firstElementChild);
+    const viewerDock = dock();
+    if (viewerDock) observer.observe(viewerDock);
     window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();
@@ -281,5 +304,5 @@ function useNoticeAboveCorner(corner: React.RefObject<HTMLDivElement | null>, sh
       delete root.dataset.noticeHost;
       for (const name of NOTICE_VARS) root.style.removeProperty(name);
     };
-  }, [corner, shown]);
+  }, [corner, shown, viewerOpen]);
 }

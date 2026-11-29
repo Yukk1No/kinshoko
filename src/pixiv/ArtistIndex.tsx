@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
-import { ArrowLeft, FolderInput, History, Plus, UserPlus, X } from "lucide-react";
+import { ArrowLeft, FolderInput, History, Plus, UserPlus, X } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { Subscription } from "../bindings/Subscription";
@@ -159,7 +159,7 @@ export function ArtistIndex({
       <PageSubbar className="pw-subbar pw-artist-tools">
         {library === GONE && (
           <button type="button" className="k-btn is-sm" onClick={() => setLibrary("")}>
-            <ArrowLeft size={14} aria-hidden="true" />
+            <ArrowLeft size={14} strokeWidth={1.75} trigger="parent" />
             {t("browse.allArtists")}
           </button>
         )}
@@ -216,7 +216,7 @@ export function ArtistIndex({
               stopSelecting();
             }}
           >
-            <History size={14} aria-hidden="true" />
+            <History size={14} strokeWidth={1.75} trigger="parent" />
             {t("browse.goneArtists", { count: goneCount })}
           </button>
         )}
@@ -236,11 +236,11 @@ export function ArtistIndex({
                 {t("browse.select")}
               </button>
               <button type="button" className="k-btn is-sm" disabled={!status} onClick={() => setDialog("import")}>
-                <UserPlus size={14} aria-hidden="true" />
+                <UserPlus size={14} strokeWidth={1.75} trigger="parent" />
                 {t("browse.importFollowing")}
               </button>
               <button type="button" className="k-btn is-sm" disabled={!status} onClick={() => setDialog("add")}>
-                <Plus size={14} aria-hidden="true" />
+                <Plus size={14} strokeWidth={1.75} trigger="parent" />
                 {t("browse.addArtist")}
               </button>
             </>
@@ -302,7 +302,7 @@ export function ArtistIndex({
           <span className="pw-bulkbar-count">{t("browse.selectedCount", { count: selected.length })}</span>
           <Menu.Root>
             <Menu.Trigger className="k-btn is-sm is-primary" disabled={busy}>
-              <FolderInput size={14} aria-hidden="true" />
+              <FolderInput size={14} strokeWidth={1.75} trigger="parent" />
               {t("browse.changeLibrary")}
             </Menu.Trigger>
             <MenuPopup side="top" label={t("browse.savesIntoMenu")}>
@@ -327,7 +327,7 @@ export function ArtistIndex({
             aria-label={t("browse.stopSelecting")}
             onClick={stopSelecting}
           >
-            <X size={14} aria-hidden="true" />
+            <X size={14} strokeWidth={1.75} trigger="parent" />
           </button>
         </div>
       )}

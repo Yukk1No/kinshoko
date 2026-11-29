@@ -1,0 +1,32 @@
+/* 订阅页的查看器（#735）：图片页查看器的外壳（src/viewer/viewer.css），盖在订阅墙所在的区域。在 feature 层里紧跟 viewer.css。 */
+
+/* Dock 上的心形与勾形：外面这层只为挂状态，不占位。 */
+.pw-viewer-heart,
+.pw-viewer-check {
+  display: contents;
+}
+
+/* 查看器打开时淡入（同图片页找不到起飞卡片时的淡入）。 */
+.pw-viewer {
+  animation: viewer-enter var(--t-slow) var(--ease) both;
+}
+
+/* 已在 pixiv 收藏：按下的心形把路径填实（Kubai 的线性心形把填充写在路径上）。 */
+.pw-viewer-heart.is-on path {
+  fill: currentColor;
+}
+
+/* 在查看器里刚收藏、刚收好时，心形与勾形轻轻一跳。 */
+.pw-viewer-heart.is-new svg,
+.pw-viewer-check.is-new svg {
+  animation: pw-mark-pop var(--t-pop) var(--spring) both;
+}
+
+@keyframes pw-mark-pop {
+  from {
+    scale: 0.6;
+  }
+  to {
+    scale: 1;
+  }
+}

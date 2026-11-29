@@ -172,6 +172,25 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 窄的查看器（最小窗口开着详情面板、200% 界面缩放，#735）：顶栏先收起“返回”二字与缩放比例，再收起缩放按钮
+   （滚轮与 + / − 键照常）；序号与上一张 / 下一张一直在，不挤出顶栏。 */
+.viewer-bar {
+  container: viewer-bar / inline-size;
+}
+
+@container viewer-bar (max-width: 420px) {
+  .viewer-back > .k-label,
+  .viewer-zoom output {
+    display: none;
+  }
+}
+
+@container viewer-bar (max-width: 300px) {
+  .viewer-zoom {
+    display: none;
+  }
+}
+
 .viewer-stage {
   flex: 1;
   min-height: 0;

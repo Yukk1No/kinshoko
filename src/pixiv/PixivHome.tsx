@@ -30,6 +30,7 @@ import { FeedbackContext, useFeedback } from "./useFeedback";
 import { RANKING_TOP, SubscriptionsContext, type Subscriptions, useSubscriptions } from "./useSubscriptions";
 import { ArtistResults, SearchBox, type SearchKind } from "./Search";
 import { CollectPrompts, WallView } from "./WallView";
+import { type Place, PlacesSwitch } from "./PlacesSwitch";
 
 const FOLLOWING: Feed = { kind: "following" };
 const RECOMMENDED: Feed = { kind: "recommended" };
@@ -40,10 +41,10 @@ const RECOMMENDED: Feed = { kind: "recommended" };
 const FOLLOWING_PAGES = 1;
 
 /**
- * 标题行正中的五个去处（#461 2026-11-18）。新作与推荐是同一面墙上的两段。订阅不另设“管理”页（维护者 2026-11-22）：
- * 画师页管画师，榜单页、我的收藏页顶上有开关，全貌在头像卡打开的设置 › 订阅。
+ * 标题行正中的五个去处（#461 2026-11-18，见 `PlacesSwitch`）。新作与推荐是同一面墙上的两段。订阅不另设“管理”页
+ * （维护者 2026-11-22）：画师页管画师，榜单页、我的收藏页顶上有开关，全貌在头像卡打开的设置 › 订阅。
  */
-export type Place = "following" | "recommended" | "ranking" | "bookmarks" | "artists";
+export type { Place };
 type Home = "following" | "recommended";
 type Visibility = "public" | "private";
 
@@ -83,6 +84,7 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
   const [period, setPeriod] = useState<RankingPeriod>("day");
   const [visibility, setVisibility] = useState<Visibility>("public");
   const [artist, setArtist] = useState<ArtistHead | null>(null);
+  const [bar, setBar] = useState<HTMLElement | null>(null);
   const wall = useRef<PixivWallHandle>(null);
   /** 新作与推荐那面墙上次停在哪一段。 */
   const homeAt = useRef<Home>("following");
@@ -157,7 +159,7 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
         <PixivInspectorProvider control={inspector} collecting={collecting} frame={frame}>
           <PageFrame className="pw-page">
             {/* 标题行就是主窗口顶栏：空白处拖动窗口，右端是窗口按钮。 */}
-            <PageTopbar className="pw-tabs">
+            <PageTopbar className="pw-tabs" ref={setBar}>
               <SearchBox
                 open={searching}
                 text={text}
@@ -174,21 +176,7 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
                 onClose={closeSearch}
               />
               {/* 标题行一次只放一样东西：搜索展开时五个去处让开。 */}
-              {!searching && (
-                <Segmented<Place>
-                  className="pw-places"
-                  label={t("browse.tabs")}
-                  value={place}
-                  onChange={go}
-                  options={[
-                    { value: "following", label: t("browse.following") },
-                    { value: "recommended", label: t("browse.recommended") },
-                    { value: "ranking", label: t("browse.ranking") },
-                    { value: "bookmarks", label: t("browse.bookmarks") },
-                    { value: "artists", label: t("browse.artists") },
-                  ]}
-                />
-              )}
+              {!searching && <PlacesSwitch bar={bar} value={place} onChange={go} />}
               <div className="pw-tabs-end" data-tauri-drag-region>
                 <TopbarWinCtrls />
               </div>

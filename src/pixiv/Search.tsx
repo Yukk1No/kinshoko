@@ -1,4 +1,4 @@
-import { Search as SearchIcon, X } from "lucide-react";
+import { Search as SearchIcon, X } from "kubai-icons-react/line";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivArtist } from "../bindings/PixivArtist";
@@ -66,9 +66,10 @@ export function SearchBox({
         className="k-icon-btn"
         aria-label={t("browse.search")}
         title={t("browse.search")}
+        data-kubai-trigger
         onClick={onOpen}
       >
-        <SearchIcon aria-hidden />
+        <SearchIcon strokeWidth={1.75} trigger="parent" />
       </button>
     );
   return (
@@ -81,7 +82,7 @@ export function SearchBox({
         if (!text.trim() && !box.current?.contains(e.relatedTarget as Node | null)) onClose();
       }}
     >
-      <SearchIcon aria-hidden className="pw-search-icon" />
+      <SearchIcon strokeWidth={1.75} className="pw-search-icon" trigger="none" />
       <input
         ref={input}
         className="k-input"
@@ -118,8 +119,14 @@ export function SearchBox({
           ]}
         />
       )}
-      <button type="button" className="k-icon-btn is-sm" aria-label={t("browse.closeSearch")} onClick={onClose}>
-        <X aria-hidden />
+      <button
+        type="button"
+        className="k-icon-btn is-sm"
+        aria-label={t("browse.closeSearch")}
+        data-kubai-trigger
+        onClick={onClose}
+      >
+        <X strokeWidth={1.75} trigger="parent" />
       </button>
     </div>
   );

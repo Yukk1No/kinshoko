@@ -8,6 +8,8 @@ type Args = {
   drag: MutableRefObject<{ id: number; x: number; y: number; offset: { x: number; y: number } } | null>;
   select: MutableRefObject<{ id: number; start: Point } | null>;
   selecting: boolean;
+  /** 能不能 Shift+拖动框选（订阅页的查看器不能钉图，没有框选）。 */
+  selectable?: boolean;
   flipped?: boolean;
   stagePoint: (e: { clientX: number; clientY: number }) => Point;
   setDragging: (dragging: boolean) => void;
@@ -24,6 +26,7 @@ export function stagePointerHandlers({
   drag,
   select,
   selecting,
+  selectable = true,
   flipped = false,
   stagePoint,
   setDragging,
@@ -40,7 +43,7 @@ export function stagePointerHandlers({
       if (e.button !== 0 || drag.current || select.current || (e.target as Element).closest("button, .k-dock")) return;
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
-      if (e.shiftKey || selecting) {
+      if (selectable && (e.shiftKey || selecting)) {
         select.current = { id: e.pointerId, start: stagePoint(e) };
         setDragging(true);
         return;
