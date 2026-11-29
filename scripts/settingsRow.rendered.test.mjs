@@ -147,6 +147,12 @@ try {
             const innerW = recorder.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
             recorderClip = Math.round((textW - innerW) * 10) / 10;
           }
+          const verticalClip = [...end.querySelectorAll(".k-btn, .k-seg-item")].some((el) => {
+            const ov = getComputedStyle(el).overflowY;
+            if (ov !== "visible" && el.scrollHeight > el.clientHeight + 1) return true;
+            const label = el.querySelector(".k-label");
+            return label !== null && label.getBoundingClientRect().height > el.getBoundingClientRect().height + 1;
+          });
           return {
             name: row.dataset.case,
             rowWidth,
@@ -154,6 +160,7 @@ try {
             selectNarrowFallback: hasSelect && rowWidth <= 220,
             hasIcon: icon !== null,
             iconVisible,
+            verticalClip,
             overflowRight: Math.round((maxRight - lr.right) * 10) / 10,
             overflowLeft: Math.round((lr.left - minLeft) * 10) / 10,
             wrapped: end.getBoundingClientRect().top >= text.getBoundingClientRect().bottom - 1,
@@ -252,7 +259,9 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
     "keeps every trailing and nested control inside the card edge at %s",
     (label) => {
       const result = getMeasurements().byLabel.get(label);
-      const clipped = result.rows.filter((r) => r.overflowRight > -1 || r.overflowLeft > -1 || r.minControlWidth <= 0);
+      const clipped = result.rows.filter(
+        (r) => r.overflowRight > -1 || r.overflowLeft > -1 || r.minControlWidth <= 0 || r.verticalClip,
+      );
       expect(clipped).toEqual([]);
       expect(result.listScrollOverflow).toBeLessThanOrEqual(1);
     },
@@ -274,9 +283,8 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
       const crampedMeta = result.rows.filter(
         (r) =>
           (r.name === "autotag-status" || r.name === "autotag-downloading-en") &&
-          r.rowWidth > 160 &&
           r.metaWidth !== null &&
-          r.metaWidth < 96,
+          r.metaWidth < (r.rowWidth > 160 ? 96 : 64),
       );
       expect(crampedMeta).toEqual([]);
       const clippedRecorders = result.rows.filter(
