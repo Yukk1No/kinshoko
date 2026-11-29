@@ -1,4 +1,4 @@
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../ipc";
 import { EmptyState } from "../ui/EmptyState";
@@ -34,7 +34,7 @@ export function PixivStatus({
   if (loading)
     return (
       <div className="pw-status" role="status">
-        <LoaderCircle className="k-spinner" size={14} aria-hidden="true" />
+        <LoaderCircle className="k-spinner" size={14} strokeWidth={1.75} trigger="none" />
         <span>{t("browse.loading")}</span>
       </div>
     );

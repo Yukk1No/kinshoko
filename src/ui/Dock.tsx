@@ -152,6 +152,7 @@ export function Dock({
                   onOpenChange={(next) => setOpen(next ? item.id : null)}
                 >
                   <Menu.Trigger
+                    data-kubai-trigger=""
                     className={`k-dock-item${item.tone ? ` is-${item.tone}` : ""}`}
                     aria-label={item.label}
                     disabled={item.disabled}
@@ -168,6 +169,7 @@ export function Dock({
               ) : (
                 <motion.button
                   type="button"
+                  data-kubai-trigger=""
                   className={`k-dock-item${item.tone ? ` is-${item.tone}` : ""}`}
                   aria-pressed={item.tray ? undefined : (item.pressed ?? value === item.id)}
                   aria-label={

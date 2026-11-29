@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FolderInput, Image, RefreshCw, Settings, TriangleAlert } from "lucide-react";
+import { FolderInput, Image, RotateCw, Settings, TriangleAlert } from "kubai-icons-react/line";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { errorText } from "../ipc/commandError";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
@@ -188,7 +188,7 @@ export function AccountFloat({
           <div className="pw-account-items">
             {expired && (
               <button type="button" className="pw-account-item is-strong" onClick={run(actions.signIn)}>
-                <TriangleAlert size={16} className="is-warn" aria-hidden="true" />
+                <TriangleAlert size={16} strokeWidth={1.75} className="is-warn" trigger="none" />
                 {t("account.signInAgain")}
               </button>
             )}
@@ -202,7 +202,7 @@ export function AccountFloat({
                   subscriptionCheckNow().catch((e) => toast.error(t("check.failed", { error: errorText(e) })))
                 }
               >
-                <RefreshCw size={16} aria-hidden="true" />
+                <RotateCw size={16} strokeWidth={1.75} trigger="parent" />
                 {t("settings.check")}
                 <span className="k-list-desc pw-account-meta" role="status">
                   {checkMeta}
@@ -211,7 +211,7 @@ export function AccountFloat({
             )}
             {library && (
               <div className="pw-account-item is-control">
-                <FolderInput size={16} aria-hidden="true" />
+                <FolderInput size={16} strokeWidth={1.75} trigger="none" />
                 <span>{t("settings.newSubscriptions")}</span>
                 <Select
                   label={t("settings.newSubscriptions")}
@@ -224,14 +224,14 @@ export function AccountFloat({
               </div>
             )}
             <button type="button" className="pw-account-item" onClick={run(onOpenSettings)}>
-              <Settings size={16} aria-hidden="true" />
+              <Settings size={16} strokeWidth={1.75} trigger="parent" />
               {t("browse.subscriptionSettings")}
             </button>
             {density && (
               <>
                 <div className="pw-account-sep" aria-hidden="true" />
                 <div className="pw-account-item is-control">
-                  <Image size={16} aria-hidden="true" />
+                  <Image size={16} strokeWidth={1.75} trigger="none" />
                   <span>{t("float.density")}</span>
                   <DensitySlider
                     value={density.value}

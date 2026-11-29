@@ -2,17 +2,16 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDownToLine,
-  CheckSquare,
+  Checkbox,
   ExternalLink,
   FolderInput,
   Heart,
-  HeartOff,
-  Maximize2,
+  Maximize,
   RotateCw,
   User,
   UserMinus,
   UserPlus,
-} from "lucide-react";
+} from "kubai-icons-react/line";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
 import { MenuCheckboxItem, MenuItem, MenuSeparator, PointerMenu } from "../ui/Menu";
@@ -31,7 +30,7 @@ export type MenuTarget =
   | { kind: "pages"; work: PixivWork; pages: number[]; point: { x: number; y: number } }
   | { kind: "blank"; point: { x: number; y: number } };
 
-const icon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} />;
+const icon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} trigger="parent" />;
 
 /**
  * 墙的右键菜单（#733），与选中状态一致：一件作品时是打开、收藏、收进图库、收到别处、取消 pixiv 收藏、在 pixiv 打开、
@@ -74,7 +73,7 @@ export function WorkMenu({
   if (target.kind === "blank") {
     return (
       <PointerMenu point={target.point} label={t("browse.wall")} onClose={onClose}>
-        <MenuItem icon={icon(CheckSquare)} kbd="Ctrl A" onClick={onSelectAll}>
+        <MenuItem icon={icon(Checkbox)} kbd="Ctrl A" onClick={onSelectAll}>
           {t("browse.selectAll")}
         </MenuItem>
         {details}
@@ -175,7 +174,7 @@ function SingleWorkMenu({
       label={t("browse.work", { title: work.title, artist: work.artist.name })}
       onClose={onClose}
     >
-      <MenuItem icon={icon(Maximize2)} kbd="Enter" onClick={() => onOpen(work)}>
+      <MenuItem icon={icon(Maximize)} kbd="Enter" onClick={() => onOpen(work)}>
         {t("browse.open")}
       </MenuItem>
       {collectable && (
@@ -209,11 +208,7 @@ function SingleWorkMenu({
             {t("browse.collectElsewhere")}
           </MenuItem>
           {feedback && state.bookmarked && (
-            <MenuItem
-              icon={icon(HeartOff)}
-              disabled={bookmarking}
-              onClick={() => void feedback.setBookmark(work, false)}
-            >
+            <MenuItem icon={icon(Heart)} disabled={bookmarking} onClick={() => void feedback.setBookmark(work, false)}>
               {t("browse.unbookmark")}
             </MenuItem>
           )}
@@ -285,7 +280,7 @@ function PageMenu({
       onClose={onClose}
     >
       {single && (
-        <MenuItem icon={icon(Maximize2)} kbd="Enter" onClick={() => onOpen(work, pages[0])}>
+        <MenuItem icon={icon(Maximize)} kbd="Enter" onClick={() => onOpen(work, pages[0])}>
           {t("browse.open")}
         </MenuItem>
       )}

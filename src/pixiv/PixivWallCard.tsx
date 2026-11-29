@@ -1,5 +1,4 @@
-import { Heart } from "kubai-icons-react/line";
-import { Check } from "lucide-react";
+import { Check, Heart } from "kubai-icons-react/line";
 import { memo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -75,7 +74,7 @@ export const PixivWallCard = memo(function PixivWallCard({
           ) : (
             collected && (
               <span className="pw-collected">
-                <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+                <Check size={12} strokeWidth={2.5} trigger="none" />
                 {t("browse.collected")}
               </span>
             )

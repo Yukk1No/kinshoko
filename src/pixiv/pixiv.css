@@ -24,23 +24,14 @@
   justify-self: start;
 }
 
-/* 五个去处收成下拉按钮时（标题行放不下，见 PlacesSwitch）：中间一栏可以缩，按钮上的字截断；窗口按钮不让。 */
+/* 五个去处收成下拉按钮时（标题行放不下，见 PlacesSwitch）：中间一栏可以缩，窗口按钮不让。 */
 .pw-tabs:has(> .pw-places-menu) {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
 .pw-places-menu {
   justify-self: center;
-  min-width: 0;
-  max-width: 100%;
   gap: 4px;
-}
-
-.pw-places-menu > .k-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pw-places-menu > svg {
@@ -298,6 +289,7 @@
 
 /* Kubai 的线性心形把填充写在路径上：已收藏的心形与悬停时的预示都在路径上填实。 */
 .pw-bookmarked path,
+.pw-heart-filled path,
 .pw-canvas > .pw-heart:hover:not(:disabled) path {
   fill: currentColor;
 }

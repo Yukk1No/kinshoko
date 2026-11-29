@@ -140,6 +140,7 @@ const subscriptions: Translation<typeof zh> = {
   },
   browse: {
     tabs: "Subscription views",
+    placesMenu: "Places: {{place}}",
     following: "New",
     recommended: "Recommended",
     ranking: "Rankings",

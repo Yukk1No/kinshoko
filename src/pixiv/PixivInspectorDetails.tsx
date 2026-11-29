@@ -1,5 +1,12 @@
-import { ArrowDownToLine, Check, FolderInput, Heart, HeartOff, RotateCw } from "lucide-react";
-import { ExternalLink, MoreHorizontal } from "kubai-icons-react/line";
+import {
+  ArrowDownToLine,
+  Check,
+  ExternalLink,
+  FolderInput,
+  Heart,
+  MoreHorizontal,
+  RotateCw,
+} from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -13,7 +20,7 @@ import { heartAction, workState } from "./workState";
 
 // 订阅页详情面板的内容（#733，从 PixivInspector.tsx 原样移出）：一件作品、托盘里的页、几件作品。
 
-const menuIcon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} />;
+const menuIcon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} trigger="parent" />;
 
 /** 一件作品：缩略图、标题、画师、页数、标签，图库与 pixiv 收藏两种状态，以及收藏、收图与打开的操作。 */
 export function WorkDetails({
@@ -84,7 +91,7 @@ export function WorkDetails({
               t("browse.collecting")
             ) : state.collectedPages > 0 ? (
               <>
-                <Check size={14} aria-hidden="true" />
+                <Check size={14} strokeWidth={2} trigger="none" />
                 {state.allCollected
                   ? t("browse.collected")
                   : t("browse.collectedSome", { count: state.collectedPages, total: state.pages })}
@@ -97,7 +104,7 @@ export function WorkDetails({
         <div>
           <dt className="k-section-label">{t("browse.pixivState")}</dt>
           <dd data-on={state.bookmarked || undefined}>
-            {state.bookmarked && <Heart size={14} fill="currentColor" aria-hidden="true" />}
+            {state.bookmarked && <Heart size={14} strokeWidth={2} className="pw-heart-filled" trigger="none" />}
             {state.bookmarked ? t("browse.favorited") : t("browse.notBookmarked")}
           </dd>
         </div>
@@ -181,7 +188,7 @@ export function WorkDetails({
               )}
               {feedback && state.bookmarked && (
                 <MenuItem
-                  icon={menuIcon(HeartOff)}
+                  icon={menuIcon(Heart)}
                   disabled={bookmarking}
                   onClick={() => void feedback.setBookmark(work, false)}
                 >
@@ -264,7 +271,7 @@ export function PageDetails({
               t("browse.collecting")
             ) : done > 0 ? (
               <>
-                <Check size={14} aria-hidden="true" />
+                <Check size={14} strokeWidth={2} trigger="none" />
                 {allCollected ? t("browse.collected") : t("browse.collectedSome", { count: done, total: pages.length })}
               </>
             ) : (
@@ -298,8 +305,8 @@ export function PageDetails({
           {t("browse.openOnPixiv")}
         </a>
         <Menu.Root>
-          <Menu.Trigger className="k-icon-btn" aria-label={t("browse.moreActions")}>
-            <MoreHorizontal size={16} aria-hidden="true" />
+          <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={t("browse.moreActions")}>
+            <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
           </Menu.Trigger>
           <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
             {allCollected && (

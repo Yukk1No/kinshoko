@@ -136,6 +136,7 @@ export default {
   /** 应用内浏览（#461，`src/pixiv/`）。界面还没接上；视觉等设计系统定了再做。 */
   browse: {
     tabs: "订阅去处",
+    placesMenu: "订阅去处：{{place}}",
     following: "新作",
     recommended: "推荐",
     ranking: "榜单",

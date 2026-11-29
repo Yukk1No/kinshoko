@@ -1,4 +1,4 @@
-import { PanelRightClose } from "lucide-react";
+import { PanelRightClose } from "kubai-icons-react/line";
 import { type CSSProperties, createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
@@ -143,7 +143,7 @@ export function PixivInspectorProvider({
             aria-label={t("workspace:inspector.collapse")}
             onClick={() => onShown(false)}
           >
-            <PanelRightClose size={16} aria-hidden="true" />
+            <PanelRightClose size={16} strokeWidth={1.75} trigger="parent" />
           </button>
         </Tip>
         <span className="insp-title">{t("workspace:inspector.title")}</span>
