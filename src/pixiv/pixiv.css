@@ -160,7 +160,6 @@
 }
 
 /* 图上的小标签（页数、已收、正在收）：标签底色上的胶囊，12 px。 */
-.pw-pages,
 .pw-collected {
   display: inline-flex;
   align-items: center;

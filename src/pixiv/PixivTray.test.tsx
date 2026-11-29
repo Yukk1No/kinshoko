@@ -255,4 +255,34 @@ describe("订阅墙上的一摞与托盘", () => {
     fireEvent.click(card("作品5，画师"));
     expect(within(panel).getByRole("heading", { name: "作品5" })).toBeTruthy();
   });
+  it("右键一摞“打开”从第 1 页看，回来焦点在这一摞；右键托盘里的页是按页的菜单", async () => {
+    renderHome();
+    const labels = (menu: HTMLElement) =>
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.querySelector(".k-item-label")?.textContent);
+    fireEvent.contextMenu(await screen.findByRole("option", { name: "作品5，画师" }));
+    let menu = await screen.findByRole("menu", { name: "作品5，画师" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^打开/ }));
+    const full = await screen.findByRole("group", { name: "第 1 页，共 3 页" });
+    expect(tray()).toBeNull();
+    fireEvent.keyDown(full, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(card("作品5，画师")));
+
+    await openTrayOf5();
+    fireEvent.contextMenu(card("作品5，第 2 页"));
+    menu = await screen.findByRole("menu", { name: "作品5，第 2 页" });
+    expect(labels(menu)).toEqual(["打开", "只收这一页", "收到别处…", "在 pixiv 打开"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /只收这一页/ }));
+    await waitFor(() => expect(fake.calls("subscription_collect")).toHaveLength(1));
+    expect(fake.calls("subscription_collect")[0].args.pages).toEqual([1]);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    // 几页：菜单是这几页的收图，没有打开。
+    fireEvent.click(card("作品5，第 1 页"));
+    fireEvent.click(card("作品5，第 3 页"), { ctrlKey: true });
+    fireEvent.contextMenu(card("作品5，第 3 页"));
+    menu = await screen.findByRole("menu", { name: "已选 2 页" });
+    expect(labels(menu)).toEqual(["再收一次", "收到别处…", "在 pixiv 打开"]);
+  });
 });

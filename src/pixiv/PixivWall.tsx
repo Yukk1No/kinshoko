@@ -200,8 +200,11 @@ export function PixivWall({
         e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item], [data-wall-control]") : null;
       if ((at?.dataset.wallItem ?? at?.dataset.wallControl) !== measuring) cancelMeasure();
     };
+    // 键盘移到别的格子、按 Esc：同样不再打开。
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") cancelMeasure();
+      const at =
+        e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item], [data-wall-control]") : null;
+      if (e.key === "Escape" || (at?.dataset.wallItem ?? at?.dataset.wallControl) !== measuring) cancelMeasure();
     };
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey, true);

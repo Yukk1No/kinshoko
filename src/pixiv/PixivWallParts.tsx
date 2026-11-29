@@ -271,7 +271,10 @@ function PageMenu({
   const { t } = useTranslation("subscriptions");
   const single = pages.length === 1;
   const allCollected = pages.every((page) => collected?.has(page));
-  const from = () => document.querySelector(`.pw-card[data-work="${CSS.escape(work.id)}"][data-page="${pages[0]}"]`);
+  const from = () =>
+    [...document.querySelectorAll<HTMLElement>(".pw-card.is-tray-page")].find(
+      (el) => el.dataset.work === work.id && el.dataset.page === String(pages[0]),
+    ) ?? null;
   return (
     <PointerMenu
       point={point}

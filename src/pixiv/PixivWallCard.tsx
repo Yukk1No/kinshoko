@@ -62,9 +62,6 @@ export const PixivWallCard = memo(function PixivWallCard({
         aria-label={t("browse.work", { title: work.title, artist: work.artist.name })}
         style={{ left, top, width, height, ...(stack && { ["--stack-inset" as string]: `${inset}px` }) }}
         corners={{
-          topStart: !stack && work.pages.length > 1 && (
-            <span className="pw-pages">{t("browse.pages", { count: work.pages.length })}</span>
-          ),
           bottomStart: busy ? (
             <span className="pw-collected">{t("browse.collecting")}</span>
           ) : (

@@ -166,16 +166,18 @@ export const PixivPageCard = memo(function PixivPageCard({
         aria-label={t("browse.pageCard", { title: work.title, page: page + 1 })}
         style={{ left, top, width, height }}
         corners={{
-          bottomStart: busy ? (
-            <span className="pw-collected">{t("browse.collecting")}</span>
-          ) : (
-            collected && (
-              <span className="pw-collected">
-                <Check size={12} strokeWidth={2.5} aria-hidden="true" />
-                {t("browse.collected")}
-              </span>
-            )
-          ),
+          // 收图按作品记“正在收”：已收的页不跟着显示。
+          bottomStart:
+            busy && !collected ? (
+              <span className="pw-collected">{t("browse.collecting")}</span>
+            ) : (
+              collected && (
+                <span className="pw-collected">
+                  <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+                  {t("browse.collected")}
+                </span>
+              )
+            ),
         }}
       >
         {src && <img src={src} alt="" decoding="async" draggable={false} />}
