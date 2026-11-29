@@ -108,6 +108,7 @@ export function RuntimeDetails() {
     <section className="runtime-details" aria-label={t("label")}>
       <SettingsGroup label={t("label")}>
         <SettingsRow
+          className="is-runtime-display"
           icon={<Monitor size={16} />}
           title={t("display")}
           meta={t("webview2", { version: status?.webview2 ?? t("unknownVersion") })}

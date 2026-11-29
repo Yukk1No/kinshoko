@@ -273,6 +273,20 @@ section + section {
   max-width: 100%;
   min-width: 0;
 }
+.is-runtime-display > .k-set-row-main {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.is-runtime-display > .k-set-row-main > .k-list-text {
+  min-width: min(12em, 100% - 40px);
+}
+.is-runtime-display > .k-set-row-main > .k-list-end {
+  max-width: 100%;
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 4px;
+}
 /* 行下方的内容（#310）：出现时从 0 展开并淡入，消失时收起（行先保留旧内容，收完再卸掉）。
    grid 的 0fr → 1fr 让高度能过渡到内容的实际高度；新插入时由 @starting-style 从收起态开始。
    减弱动效时 --t 为 0，直接出现与消失。 */

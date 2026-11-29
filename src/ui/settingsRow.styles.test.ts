@@ -45,6 +45,17 @@ describe("settings row horizontal layout", () => {
     expect(select["min-width"]).toBe("0");
     expect(rule(fields, ".k-select-value")["overflow-wrap"]).toBe("anywhere");
   });
+
+  it("lets the Diagnostics version and status move together to the next line when they do not fit", () => {
+    const row = ".is-runtime-display > .k-set-row-main";
+    expect(rule(settings, row)["flex-wrap"]).toBe("wrap");
+    expect(rule(settings, `${row} > .k-list-text`)["min-width"]).toBe("min(12em, 100% - 40px)");
+    expect(rule(settings, `${row} > .k-list-end`)).toMatchObject({
+      "max-width": "100%",
+      "flex-wrap": "wrap",
+      "margin-inline-start": "auto",
+    });
+  });
 });
 
 // jsdom 不排版，按样式表里的数字算设置行的高度（单位 px）。
