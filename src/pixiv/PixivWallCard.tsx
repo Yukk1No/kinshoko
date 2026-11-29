@@ -1,5 +1,5 @@
 import { Check, Heart } from "lucide-react";
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
@@ -24,6 +24,7 @@ export const PixivWallCard = memo(function PixivWallCard({
   bookmarked,
   onCollect,
   itemProps,
+  stack,
 }: {
   work: PixivWork;
   left: number;
@@ -36,6 +37,8 @@ export const PixivWallCard = memo(function PixivWallCard({
   bookmarked: boolean;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   itemProps?: WallCardItemProps;
+  /** 多页作品叠成一摞（#734）：四周的纸边、露出的纸与张数按钮。 */
+  stack?: { inset: number; layers: ReactNode; count: ReactNode };
 }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
@@ -43,22 +46,22 @@ export const PixivWallCard = memo(function PixivWallCard({
   // 动图不收，不给收图按钮。
   const collectable = !!onCollect && work.kind !== "animation";
   const favorite = collectable && !busy && !bookmarked;
+  const inset = stack?.inset ?? 0;
   return (
     <>
       <MediaCardFrame
         {...itemProps}
         className="pw-card"
         selected={on}
+        stacked={!!stack}
+        layers={stack?.layers}
         data-work={work.id}
         role="option"
         tabIndex={0}
         aria-selected={on}
         aria-label={t("browse.work", { title: work.title, artist: work.artist.name })}
-        style={{ left, top, width, height }}
+        style={{ left, top, width, height, ...(stack && { ["--stack-inset" as string]: `${inset}px` }) }}
         corners={{
-          topStart: work.pages.length > 1 && (
-            <span className="pw-pages">{t("browse.pages", { count: work.pages.length })}</span>
-          ),
           bottomStart: busy ? (
             <span className="pw-collected">{t("browse.collecting")}</span>
           ) : (
@@ -78,6 +81,7 @@ export const PixivWallCard = memo(function PixivWallCard({
       >
         {src && <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />}
       </MediaCardFrame>
+      {stack?.count}
       {/* 选项里不放可聚焦的子元素：收藏按钮是卡片的兄弟元素，叠在右下角。 */}
       {favorite && (
         <button
@@ -86,7 +90,7 @@ export const PixivWallCard = memo(function PixivWallCard({
           data-wall-control={itemProps?.["data-wall-item"]}
           aria-label={t("browse.favoriteWork", { title: work.title })}
           disabled={feedback?.bookmarkPending(work.id) ?? false}
-          style={{ left: left + width - 8, top: top + height - 8 }}
+          style={{ left: left + width - 8 - inset, top: top + height - 8 - inset }}
           onClick={(e) => {
             e.stopPropagation();
             onCollect?.(work, { bookmark: true, from: e.currentTarget.previousElementSibling });

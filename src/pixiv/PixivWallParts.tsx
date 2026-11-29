@@ -23,9 +23,13 @@ import { useFeedbackContext } from "./useFeedback";
 import { useSubscriptionsContext } from "./useSubscriptions";
 import { type BatchMode, workState } from "./workState";
 
-/** 右键菜单的对象：一件或几件作品（右键的作品不在选择里时只是它），或墙上的空白处。 */
+/**
+ * 右键菜单的对象：一件或几件作品（右键的作品不在选择里时只是它），托盘里同一件作品的一页或几页（#734），
+ * 或墙上的空白处。
+ */
 export type MenuTarget =
   | { kind: "works"; works: PixivWork[]; point: { x: number; y: number } }
+  | { kind: "pages"; work: PixivWork; pages: number[]; point: { x: number; y: number } }
   | { kind: "blank"; point: { x: number; y: number } };
 
 const icon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} />;
@@ -49,7 +53,7 @@ export function WorkMenu({
   target: MenuTarget;
   collected: CollectedPages;
   busy: ReadonlySet<string>;
-  onOpen: (work: PixivWork) => void;
+  onOpen: (work: PixivWork, page?: number) => void;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onCollectMany?: (works: PixivWork[], mode: BatchMode) => void;
   /** 一次批量处理还没做完：两种批量处理都先不能点。 */
@@ -76,6 +80,22 @@ export function WorkMenu({
         </MenuItem>
         {details}
       </PointerMenu>
+    );
+  }
+  if (target.kind === "pages") {
+    return (
+      <PageMenu
+        work={target.work}
+        pages={target.pages}
+        point={target.point}
+        collected={collected.get(target.work.id)}
+        busy={busy.has(target.work.id)}
+        onOpen={onOpen}
+        onCollect={onCollect}
+        onClose={onClose}
+      >
+        {details}
+      </PageMenu>
     );
   }
   const { works } = target;
@@ -218,6 +238,91 @@ function SingleWorkMenu({
           {following ? t("browse.unfollow") : t("browse.follow")}
         </MenuItem>
       )}
+      {children}
+    </PointerMenu>
+  );
+}
+
+/**
+ * 托盘里的页（#734）：只对这几页收图，不写 pixiv 收藏（pixiv 收藏是整件作品的事，在这一摞上做）。一页时有打开；
+ * 这几页都已收时是“再收一次”。
+ */
+function PageMenu({
+  work,
+  pages,
+  point,
+  collected,
+  busy,
+  onOpen,
+  onCollect,
+  onClose,
+  children,
+}: {
+  work: PixivWork;
+  pages: number[];
+  point: { x: number; y: number };
+  collected: ReadonlySet<number> | undefined;
+  busy: boolean;
+  onOpen: (work: PixivWork, page?: number) => void;
+  onCollect?: (work: PixivWork, options?: CollectOptions) => void;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  const { t } = useTranslation("subscriptions");
+  const single = pages.length === 1;
+  const allCollected = pages.every((page) => collected?.has(page));
+  const from = () =>
+    [...document.querySelectorAll<HTMLElement>(".pw-card.is-tray-page")].find(
+      (el) => el.dataset.work === work.id && el.dataset.page === String(pages[0]),
+    ) ?? null;
+  return (
+    <PointerMenu
+      point={point}
+      label={
+        single
+          ? t("browse.pageCard", { title: work.title, page: pages[0] + 1 })
+          : t("browse.selectedPages", { count: pages.length })
+      }
+      onClose={onClose}
+    >
+      {single && (
+        <MenuItem icon={icon(Maximize2)} kbd="Enter" onClick={() => onOpen(work, pages[0])}>
+          {t("browse.open")}
+        </MenuItem>
+      )}
+      {onCollect && (
+        <>
+          {single && <MenuSeparator />}
+          {allCollected ? (
+            <MenuItem
+              icon={icon(RotateCw)}
+              disabled={busy}
+              onClick={() => onCollect(work, { pages, again: true, from: from() })}
+            >
+              {t("browse.collectAgain")}
+            </MenuItem>
+          ) : (
+            <MenuItem
+              icon={icon(ArrowDownToLine)}
+              disabled={busy}
+              onClick={() => onCollect(work, { pages, from: from() })}
+            >
+              {single ? t("browse.collectPage") : t("browse.collect")}
+            </MenuItem>
+          )}
+          <MenuItem
+            icon={icon(FolderInput)}
+            disabled={busy}
+            onClick={() => onCollect(work, { pages, choose: true, from: from() })}
+          >
+            {t("browse.collectElsewhere")}
+          </MenuItem>
+        </>
+      )}
+      <MenuSeparator />
+      <MenuItem icon={icon(ExternalLink)} onClick={() => window.open(work.pageUrl, "_blank", "noreferrer")}>
+        {t("browse.openOnPixiv")}
+      </MenuItem>
       {children}
     </PointerMenu>
   );
