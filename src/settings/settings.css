@@ -281,7 +281,6 @@ section + section {
   max-width: 100%;
   min-width: 0;
 }
-<<<<<<< HEAD
 .is-runtime-display > .k-set-row-main {
   flex-wrap: wrap;
   row-gap: 4px;
