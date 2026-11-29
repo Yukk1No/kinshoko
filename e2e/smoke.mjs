@@ -317,6 +317,51 @@ try {
     return w.ids.length === 3 && w.loaded ? w : null;
   });
   assert(JSON.stringify(after.ids) === JSON.stringify(before.ids), "重开后资料库与图片墙原样恢复");
+
+  // 固定一个较矮的窗口，让 200% 时的分页溢出不依赖 CI 显示器或订阅入口是否显示。
+  await wd("POST", `${session.base}/window/rect`, { width: 1100, height: 700 });
+  await session.click(await session.waitFor("设置入口", "//button[@aria-label='设置']"));
+  const scale = "//*[@role='combobox' and @aria-label='界面缩放']";
+  const initialDpr = await session.exec("return window.devicePixelRatio;");
+  await session.click(await session.waitFor("界面缩放", scale));
+  await session.click(await session.waitFor("200% 档位", "//*[@role='option' and normalize-space()='200%']"));
+  await until("200% 界面缩放已生效", () =>
+    session.exec("return window.devicePixelRatio >= arguments[0] * 1.99;", [initialDpr]),
+  );
+
+  const tabList = '[role="tablist"][aria-label="设置分页"]';
+  const { x, y } = await session.exec(
+    `const { left, top, width, height } = document.querySelector(arguments[0]).getBoundingClientRect();
+     return { x: Math.round(left + width / 2), y: Math.round(top + Math.min(17, height / 2)) };`,
+    [tabList],
+  );
+  await wd("POST", `${session.base}/actions`, {
+    actions: [
+      {
+        type: "wheel",
+        id: "settings-wheel",
+        actions: [{ type: "scroll", origin: "viewport", x, y, deltaX: 0, deltaY: 500, duration: 0 }],
+      },
+    ],
+  });
+  // WebDriver 点元素时会自动滚到它；先命中测试，确认是滚轮让诊断露出来。
+  await until(
+    "200% 时滚动设置分页后可点击诊断",
+    () =>
+      session.exec(
+        `const tab = [...document.querySelectorAll(arguments[0] + ' [role="tab"]')]
+           .find((item) => item.textContent.trim() === '诊断');
+         if (!tab) return false;
+         const { left, width, bottom } = tab.getBoundingClientRect();
+         return tab.contains(document.elementFromPoint(left + width / 2, bottom - 2));`,
+        [tabList],
+      ),
+    5000,
+  );
+  await session.click(await session.find("//*[@role='tab' and normalize-space()='诊断']"));
+  await session.waitFor("诊断页已打开", "//*[@role='tabpanel' and not(@hidden)]//h3[normalize-space()='诊断']");
+  assert(true, "200% 时可滚动设置分页并打开诊断");
+
   await session.close();
   session = null;
   result.status = "passed";
