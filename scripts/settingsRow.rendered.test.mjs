@@ -254,8 +254,21 @@ try {
   ws.close();
   process.stdout.write(JSON.stringify(results));
 } finally {
-  chrome.kill();
-  rmSync(profileDir, { recursive: true, force: true });
+  if (chrome.exitCode === null) {
+    chrome.kill();
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 1500);
+      chrome.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+  try {
+    rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  } catch {
+    // Windows Edge helper processes can briefly hold temp profile files after exit.
+  }
 }
 `;
 
