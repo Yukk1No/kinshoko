@@ -55,11 +55,12 @@ export function resolveSelectedCards(
   selected: ReadonlySet<string>,
 ): BrowserCard[] {
   const byId = new Map(picked.filter((card) => selected.has(card.id)).map((card) => [card.id, card]));
+  const covered = new Set([...byId.values()].flatMap((card) => card.set?.pages.slice(1).map(({ id }) => id) ?? []));
   const cards = loaded.flatMap((card) => {
-    if (!selected.has(card.id)) return [];
+    if (!selected.has(card.id) || covered.has(card.id)) return [];
     const snapshot = byId.get(card.id);
     byId.delete(card.id);
-    return [card.set ? (snapshot ?? card) : card];
+    return [snapshot ?? card];
   });
   return [...cards, ...byId.values()];
 }

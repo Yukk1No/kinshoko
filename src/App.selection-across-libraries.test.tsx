@@ -114,6 +114,41 @@ it.each([499, 500])("刷新后移到回收站不包含后来进入图集的新�
   });
 });
 
+it("图集换封面后，删除的图片与多选栏计数一致", async () => {
+  const singles = Array.from({ length: 501 }, (_, i) => `p${i}`);
+  const makeCard = (id: string) => workspaceCard({ id, width: 100, height: 100 });
+  let revision = "fixture-0";
+  const result = () => {
+    const pages = (revision === "fixture-0" ? ["cover", "original"] : ["new-cover", "cover", "original"]).map(makeCard);
+    const cards = [{ ...pages[0], set: { key: "pixiv:test", pages } }, ...singles.map(makeCard)];
+    return { cards, total: cards.length, images: singles.length + pages.length, status: { revision, libraries: [] } };
+  };
+  backend(library, clean, {
+    workspace_browse: () => {
+      const page = result();
+      return { ...page, cards: page.cards.slice(0, 500), nextCursor: `${revision}:500` };
+    },
+    workspace_select_all: () => result().cards,
+  });
+  render(<App />);
+  await screen.findAllByRole("img");
+  fireEvent.keyDown(card("p0"), { key: "a", ctrlKey: true });
+  expect(await within(await bar()).findByText("已选 503 张")).toBeTruthy();
+  revision = "fixture-new-cover";
+  await act(() => emit("workspace-changed", result().status));
+  await waitFor(() => expect(card("new-cover")).toBeTruthy());
+  const count = within(await bar()).getByText(/已选 \d+ 张/).textContent;
+  fireEvent.keyDown(card("p0"), { key: "Delete" });
+  await waitFor(() => {
+    const edit = sent("workspace_edit_sources").at(-1) as
+      | { targets: { imageId: string }[]; edits: { kind: string }[] }
+      | undefined;
+    expect(edit?.edits).toEqual([{ kind: "delete" }]);
+    expect(new Set(edit?.targets.map(({ imageId }) => imageId))).toEqual(new Set([...singles, "cover", "original"]));
+  });
+  expect(count).toBe("已选 503 张");
+});
+
 function start() {
   const first = page.cards[0];
   backend(library, clean, {
