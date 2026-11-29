@@ -254,9 +254,9 @@ export function useWallInteractions<T extends WallItem>({
 
   const pruneTray = useCallback(() => {
     const sel = liveRef.current.selection;
-    if (!sel) return;
+    if (!sel || sel.preserveTraySelection) return;
     const next = withoutTray(sel.selected, true);
-    if (next.size !== sel.selected.size) sel.onSelectionChange(next, true);
+    if (next.size !== sel.selected.size) sel.onSelectionChange(next);
   }, [withoutTray]);
 
   const leaveTray = useCallback(
@@ -341,7 +341,11 @@ export function useWallInteractions<T extends WallItem>({
         prepareTrayClose(id);
         curTray.onClose();
         state.lastPress = null;
-        selectById(id, e, (next) => sel.onSelectionChange(withoutTray(next, true), true));
+        selectById(
+          id,
+          e,
+          sel.preserveTraySelection ? undefined : (next) => sel.onSelectionChange(withoutTray(next, true)),
+        );
         return;
       }
       const opens = !(e.ctrlKey || e.metaKey || e.shiftKey) && sel.selected.size === 1 && sel.selected.has(id);

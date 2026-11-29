@@ -37,17 +37,17 @@ export function useWallSelectAll({
   live.current = { selected, viewerOpen, onSelectionChange, setResults, results };
   const pending = useRef<(() => boolean) | null>(null);
   const canActOnSelection = useCallback(() => !pending.current?.(), []);
-  const select = (next: Set<string>, closingTray = false) => {
+  const select = (next: Set<string>) => {
     pending.current = null;
     if (results.size) {
       next = new Set(next);
       for (const card of cards) {
-        if (!card.set || (!closingTray && card.set.key === openSet)) continue;
+        if (!card.set || card.set.key === openSet) continue;
         if (next.has(card.id)) {
           for (const page of card.set.pages) {
             if (selected.has(page.id) || !selected.has(card.id)) next.add(page.id);
           }
-        } else if (card.set.key !== openSet && selected.has(card.id)) {
+        } else if (selected.has(card.id)) {
           for (const page of card.set.pages) next.delete(page.id);
         }
       }
@@ -116,6 +116,7 @@ export function useWallSelectAll({
     select,
     selectAll,
     canActOnSelection,
+    preserveTraySelection: results.size > 0,
     needsValidation,
     revalidate,
     actionCards: (cards: BrowserCard[]) => (results.size && selected.has(cards[0]?.id) ? selectedCards() : cards),

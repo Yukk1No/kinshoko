@@ -94,7 +94,8 @@ export type WallCardAdapter<T extends WallItem> = {
 
 export type WallSelectionConfig<T extends WallItem> = {
   selected: ReadonlySet<string>;
-  onSelectionChange: (next: Set<string>, closingTray?: boolean) => void;
+  onSelectionChange: (next: Set<string>) => void;
+  preserveTraySelection?: boolean;
   onSelectAll?: () => boolean;
   canActOnSelection?: () => boolean;
   onActivate: (item: T) => void;

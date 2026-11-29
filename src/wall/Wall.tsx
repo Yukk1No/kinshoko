@@ -239,16 +239,19 @@ export function Wall({
     safeMode,
   });
 
+  const pruneClosedTray = useCallback(() => {
+    if (!trayIds.size || !tray || selection.preserveTraySelection) return;
+    const hostId = shownRef.current[tray.at]?.id;
+    const next = new Set([...selectedRef.current].filter((id) => !trayIds.has(id) || id === hostId));
+    if (next.size !== selectedRef.current.size) selection.select(next);
+  }, [trayIds, tray, selection.preserveTraySelection, selection.select]);
+
   const switchTray = useCallback(
     (card: BrowserCard) => {
-      if (trayIds.size && tray) {
-        const hostId = shownRef.current[tray.at]?.id;
-        const next = new Set([...selectedRef.current].filter((id) => !trayIds.has(id) || id === hostId));
-        if (next.size !== selectedRef.current.size) selection.select(next, true);
-      }
+      pruneClosedTray();
       openTray(card);
     },
-    [trayIds, tray, selection.select, openTray],
+    [pruneClosedTray, openTray],
   );
 
   const openCard = useCallback(
@@ -273,9 +276,7 @@ export function Wall({
       onInspectSources &&
       ((card) => {
         if (trayIds.size && !trayIds.has(card.id)) {
-          const hostId = tray ? shownRef.current[tray.at]?.id : undefined;
-          const next = new Set([...selectedRef.current].filter((id) => !trayIds.has(id) || id === hostId));
-          if (next.size !== selectedRef.current.size) selection.select(next, true);
+          pruneClosedTray();
           closeTray(card.id);
         }
         onInspectSources(card);
@@ -401,6 +402,7 @@ export function Wall({
         selection={{
           selected,
           onSelectionChange: selection.select,
+          preserveTraySelection: selection.preserveTraySelection,
           onSelectAll: selection.selectAll,
           canActOnSelection: selection.canActOnSelection,
           onActivate: (item) => openCard(item.card),
