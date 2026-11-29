@@ -330,9 +330,10 @@ try {
   );
 
   const tabList = '[role="tablist"][aria-label="设置分页"]';
-  const { x, y } = await session.exec(
-    `const { left, top, width, height } = document.querySelector(arguments[0]).getBoundingClientRect();
-     return { x: Math.round(left + width / 2), y: Math.round(top + Math.min(17, height / 2)) };`,
+  const { x, y, scrollTop } = await session.exec(
+    `const list = document.querySelector(arguments[0]);
+     const { left, top, width, height } = list.getBoundingClientRect();
+     return { x: Math.round(left + width / 2), y: Math.round(top + Math.min(17, height / 2)), scrollTop: list.scrollTop };`,
     [tabList],
   );
   await wd("POST", `${session.base}/actions`, {
@@ -349,12 +350,14 @@ try {
     "200% 时滚动设置分页后可点击诊断",
     () =>
       session.exec(
-        `const tab = [...document.querySelectorAll(arguments[0] + ' [role="tab"]')]
+        `const list = document.querySelector(arguments[0]);
+         if (!list || list.scrollTop <= arguments[1]) return false;
+         const tab = [...list.querySelectorAll('[role="tab"]')]
            .find((item) => item.textContent.trim() === '诊断');
          if (!tab) return false;
          const { left, width, bottom } = tab.getBoundingClientRect();
          return tab.contains(document.elementFromPoint(left + width / 2, bottom - 2));`,
-        [tabList],
+        [tabList, scrollTop],
       ),
     5000,
   );
