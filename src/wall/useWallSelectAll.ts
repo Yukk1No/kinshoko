@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
 import { isLensChanged, workspaceSelectAll } from "../ipc";
-import { expandTray, pagesOf, resolveSelectedCards, revalidateSelectedCards, withoutPages } from "./imageSets";
+import { expandTray, pagesOf, resolveSelectedCards, revalidateSelectedCards } from "./imageSets";
 import { PAGE, type BrowserCard, type BrowsePager, type WallProps } from "./wallShared";
 
 export function useWallSelectAll({
@@ -42,14 +42,35 @@ export function useWallSelectAll({
   const select = (next: Set<string>, closingTray = false) => {
     pending.current = null;
     const remaining = results.filter((card) => selected.has(card.id) && next.has(card.id));
-    const removed = new Set<string>();
-    if (!closingTray && openSet !== null) {
-      for (const { id } of shown) {
-        if (selected.has(id) && !next.has(id)) removed.add(id);
+    const tray = !closingTray && openSet !== null ? cards.find((card) => card.set?.key === openSet) : undefined;
+    const index = tray ? remaining.findIndex((card) => card.id === tray.id) : -1;
+    if (tray?.set && index >= 0) {
+      const picked = remaining[index];
+      const membership = new Map((picked.set?.pages ?? [tray.set.pages[0]]).map((page) => [page.id, page]));
+      let changed = false;
+      for (const page of tray.set.pages) {
+        if (selected.has(page.id) === next.has(page.id)) continue;
+        if (next.has(page.id)) {
+          if (membership.has(page.id)) continue;
+          membership.set(page.id, page);
+          changed = true;
+        } else if (membership.delete(page.id)) changed = true;
+      }
+      if (changed) {
+        const pages = tray.set.pages.flatMap(({ id }) => {
+          const page = membership.get(id);
+          membership.delete(id);
+          return page ? [page] : [];
+        });
+        pages.push(...membership.values());
+        const { set: _, ...cover } = picked;
+        remaining[index] = pages.length > 1 ? { ...cover, set: { key: tray.set.key, pages } } : cover;
+        publishSnapshot(remaining);
+        onSelectionChange(next);
+        return;
       }
     }
-    if (removed.size) publishSnapshot(withoutPages(remaining, removed));
-    else if (remaining.length !== results.length) publishSnapshot(remaining);
+    if (remaining.length !== results.length) publishSnapshot(remaining);
     onSelectionChange(next);
   };
   const needsValidation = useCallback((page: BrowserCard[]) => {

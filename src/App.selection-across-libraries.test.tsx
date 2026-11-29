@@ -176,7 +176,11 @@ it("打开图集时在墙上全选，收起图集后仍选中它的各页", asyn
   });
 });
 
-it.each([false, true])("全选后取消一页，移到回收站时保留该页（收起图集：%s）", async (close) => {
+it.each([
+  { close: false, reselect: false },
+  { close: true, reselect: false },
+  { close: true, reselect: true },
+])("修改全选后的图集选页（收起：$close，重新选中：$reselect）", async ({ close, reselect }) => {
   const makeCard = (id: string) => workspaceCard({ id, width: 100, height: 100 });
   const pages = ["cover", "keep", "original"].map(makeCard);
   const cards = [{ ...pages[0], set: { key: "pixiv:test", pages } }, makeCard("other"), makeCard("outside")];
@@ -195,16 +199,19 @@ it.each([false, true])("全选后取消一页，移到回收站时保留该页�
   fireEvent.keyDown(card("other"), { key: "a", ctrlKey: true });
   expect(within(await bar()).getByText("已选 5 张")).toBeTruthy();
   fireEvent.click(card("keep"), { ctrlKey: true });
+  expect(within(await bar()).getByText("已选 4 张")).toBeTruthy();
+  if (reselect) fireEvent.click(card("keep"), { ctrlKey: true });
   if (close) {
     fireEvent.click(card("outside"), { ctrlKey: true });
     await waitFor(() => expect(card("keep")).toBeNull());
   }
-  expect(within(await bar()).getByText(close ? "已选 3 张" : "已选 4 张")).toBeTruthy();
+  const ids = ["cover", "original", "other", ...(close ? [] : ["outside"]), ...(reselect ? ["keep"] : [])];
+  expect(within(await bar()).getByText(`已选 ${ids.length} 张`)).toBeTruthy();
   fireEvent.click(within(await bar()).getByRole("button", { name: "移到回收站，Del" }));
   await waitFor(() => {
     const edit = sent("edit").at(-1) as { ids: string[]; edits: { kind: string }[] } | undefined;
     expect(edit?.edits).toEqual([{ kind: "delete" }]);
-    expect(new Set(edit?.ids)).toEqual(new Set(["cover", "original", "other", ...(close ? [] : ["outside"])]));
+    expect(new Set(edit?.ids)).toEqual(new Set(ids));
   });
 });
 
