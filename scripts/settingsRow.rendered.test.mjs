@@ -1,9 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
-const ROOT = resolve(import.meta.dirname, "..");
+import { COMBINED_RUNTIME_HTML, FIXTURE_HTML } from "./settingsRow.fixtures.mjs";
 
 function findChromium() {
   const env = process.env.CHROME_PATH ?? process.env.EDGE_PATH;
@@ -33,172 +31,6 @@ function findChromium() {
   }
   return null;
 }
-
-const readCss = (rel) => readFileSync(resolve(ROOT, rel), "utf8");
-
-const COMBINED_CSS = `
-@layer tokens, base, ui, layout, feature;
-@layer tokens { ${readCss("src/styles/tokens.css")} }
-@layer base { ${readCss("src/styles/base.css")} }
-@layer ui { ${readCss("src/ui/ui.css")}\n${readCss("src/ui/ui-dock.css")}\n${readCss("src/ui/fields.css")} }
-@layer feature { ${readCss("src/settings/settings.css")} }
-`;
-
-const FIXTURE_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>${COMBINED_CSS}</style></head><body>
-<div class="k-dialog k-settings-dialog">
-  <section class="k-settings">
-    <div class="k-set-body">
-      <nav class="k-set-nav"><h2 class="k-title">Settings</h2></nav>
-      <div class="k-dialog-height k-set-main">
-        <div class="k-set-page">
-          <div class="k-set-group"><ul class="k-list k-set-list">
-            <li class="k-list-row k-set-row" data-case="diag-runtime" data-meta-beside="1280,1106,1024">
-              <div class="k-set-row-main">
-                <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">图片显示</div></div>
-                <div class="k-list-end">
-                  <span class="k-list-meta">WebView2 158.0.4370.45</span>
-                  <span class="k-pill is-ok"><span class="k-label">正常</span></span>
-                </div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row" data-case="diag-recheck">
-              <div class="k-set-row-main">
-                <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">重新检查</div></div>
-                <div class="k-list-end"><button type="button" class="k-btn is-sm"><span class="k-label">检查</span></button></div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row" data-case="diag-report">
-              <div class="k-set-row-main">
-                <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">诊断信息</div></div>
-                <div class="k-list-end">
-                  <button type="button" class="k-btn is-sm"><span class="k-label">查看</span></button>
-                  <button type="button" class="k-btn is-sm"><span class="k-label">存成文件…</span></button>
-                </div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row" data-case="diag-runlog">
-              <div class="k-set-row-main">
-                <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">运行日志</div></div>
-                <div class="k-list-end"><button type="button" role="switch" class="k-switch"><span class="k-switch-thumb"></span></button></div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row" data-case="safety-safemode">
-              <div class="k-set-row-main">
-                <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">安全模式</div></div>
-                <div class="k-list-end">
-                  <span class="k-keys"><kbd class="k-key">Ctrl</kbd><kbd class="k-key">Shift</kbd><kbd class="k-key">S</kbd></span>
-                  <button type="button" role="switch" class="k-switch"><span class="k-switch-thumb"></span></button>
-                </div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row" data-case="safety-scope">
-              <div class="k-set-row-main">
-                <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">安全模式范围</div></div>
-                <div class="k-list-end">
-                  <div class="k-seg"><button type="button" class="k-seg-item">轻度及以上</button><button type="button" class="k-seg-item">敏感及以上</button><button type="button" class="k-seg-item">仅成人</button></div>
-                </div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row" data-case="safety-scope-en">
-              <div class="k-set-row-main">
-                <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">Safe Mode scope</div></div>
-                <div class="k-list-end">
-                  <div class="k-seg"><button type="button" class="k-seg-item">Sensitive</button><button type="button" class="k-seg-item">Questionable</button><button type="button" class="k-seg-item">Explicit</button></div>
-                </div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row" data-case="keys-shortcut">
-              <div class="k-set-row-main">
-                <div class="k-list-text"><div class="k-list-title">截图</div></div>
-                <div class="k-list-end">
-                  <span class="k-keys"><kbd class="k-key">Ctrl</kbd><kbd class="k-key">Shift</kbd><kbd class="k-key">A</kbd></span>
-                  <button type="button" class="k-btn is-sm is-quiet"><span class="k-label">清除</span></button>
-                  <button type="button" class="k-btn is-sm"><span class="k-label">更换</span></button>
-                </div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row is-recording" data-case="keys-recording">
-              <div class="k-set-row-main">
-                <div class="k-list-text"><div class="k-list-title">截图</div></div>
-                <div class="k-list-end">
-                  <input class="k-key-recorder" placeholder="按下新的组合键…" readonly />
-                  <button type="button" class="k-btn is-sm"><span class="k-label">取消</span></button>
-                </div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row" data-case="backup-estimate" data-meta-beside="1280,1106,1024">
-              <div class="k-set-row-main">
-                <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">上次备份</div></div>
-                <div class="k-list-end">
-                  <span class="k-list-meta">预计 12.3 MB</span>
-                  <button type="button" class="k-btn is-sm is-primary"><span class="k-label">立即备份</span></button>
-                </div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row" data-case="backup-app">
-              <div class="k-set-row-main">
-                <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">偏好备份</div></div>
-                <div class="k-list-end">
-                  <button type="button" class="k-btn is-sm"><span class="k-label">恢复</span></button>
-                  <button type="button" class="k-btn is-sm"><span class="k-label">导出</span></button>
-                </div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row" data-case="update-version" data-meta-beside="1280,1106,1024">
-              <div class="k-set-row-main">
-                <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">当前版本</div></div>
-                <div class="k-list-end">
-                  <span class="k-list-meta">Kinshoko 1.2.0-beta.1</span>
-                  <button type="button" class="k-btn is-sm"><span class="k-label">检查更新</span></button>
-                </div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row" data-case="update-channel">
-              <div class="k-set-row-main">
-                <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">更新通道</div></div>
-                <div class="k-list-end">
-                  <div class="k-seg"><button type="button" class="k-seg-item">稳定版</button><button type="button" class="k-seg-item">测试版</button></div>
-                </div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row" data-case="autotag-status" data-meta-beside="1280,1106,1024">
-              <div class="k-set-row-main">
-                <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">状态</div></div>
-                <div class="k-list-end">
-                  <span class="k-list-meta">CPU，内存约 4.7 GB，需下载 1.8 GB</span>
-                  <button type="button" class="k-btn is-sm is-primary"><span class="k-label">下载</span></button>
-                </div>
-              </div>
-            </li>
-            <li class="k-list-row k-set-row" data-case="autotag-hardware" data-meta-beside="1280,1106">
-              <div class="k-set-row-main">
-                <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">硬件加速</div></div>
-                <div class="k-list-end">
-                  <span class="k-list-meta">CPU（自动）</span>
-                  <button type="button" class="k-select"><span class="k-select-label">自动</span></button>
-                </div>
-              </div>
-            </li>
-          </ul></div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>
-</body></html>`;
 
 const CDP_RUNNER = `
 import { spawn } from "node:child_process";
@@ -319,9 +151,27 @@ try {
     });
     results.push({ label: vp.label, tag: vp.tag, ...res.result.value });
   }
+  const runtimeCombined = [];
+  await send("Page.setDocumentContent", { frameId: frameTree.frame.id, html: payload.combinedHtml });
+  for (const w of [136, 148, 160]) {
+    const res = await send("Runtime.evaluate", {
+      returnByValue: true,
+      expression: "(() => {" +
+        "const g = document.querySelector('.k-set-group');" +
+        "g.style.width = '" + w + "px';" +
+        "const lr = document.querySelector('.k-set-list').getBoundingClientRect();" +
+        "const range = document.createRange();" +
+        "range.selectNodeContents(document.querySelector('.ver'));" +
+        "const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;" +
+        "const maxRight = Math.max(...[...document.querySelector('.k-list-end').children].map((c) => c.getBoundingClientRect().right));" +
+        "return { width: " + w + ", versionLines: lines, overflowRight: Math.round((maxRight - lr.right) * 10) / 10 };" +
+      "})()",
+    });
+    runtimeCombined.push(res.result.value);
+  }
   await send("Browser.close").catch(() => {});
   ws.close();
-  process.stdout.write(JSON.stringify(results));
+  process.stdout.write(JSON.stringify({ viewports: results, runtimeCombined }));
 } finally {
   if (chrome.exitCode === null) {
     chrome.kill();
@@ -359,29 +209,38 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
   function getMeasurements() {
     if (measured) return measured;
     const raw = execFileSync(process.execPath, ["--input-type=module", "-e", CDP_RUNNER], {
-      input: JSON.stringify({ browserBin, html: FIXTURE_HTML, viewports: VIEWPORTS }),
+      input: JSON.stringify({
+        browserBin,
+        html: FIXTURE_HTML,
+        combinedHtml: COMBINED_RUNTIME_HTML,
+        viewports: VIEWPORTS,
+      }),
       encoding: "utf8",
-      timeout: 25000,
+      timeout: 50000,
     });
-    const list = JSON.parse(raw);
-    measured = new Map(list.map((entry) => [entry.label, entry]));
+    const parsed = JSON.parse(raw);
+    measured = {
+      byLabel: new Map(parsed.viewports.map((entry) => [entry.label, entry])),
+      runtimeCombined: parsed.runtimeCombined,
+    };
     return measured;
   }
 
   it.each(VIEWPORTS.filter((v) => v.narrow).map((v) => [v.label]))(
     "keeps every trailing and nested control inside the card edge at %s",
     (label) => {
-      const result = getMeasurements().get(label);
+      const result = getMeasurements().byLabel.get(label);
       const clipped = result.rows.filter((r) => r.overflowRight > -1 || r.overflowLeft > -1 || r.minControlWidth <= 0);
       expect(clipped).toEqual([]);
       expect(result.listScrollOverflow).toBeLessThanOrEqual(1);
     },
+    60000,
   );
 
   it.each(VIEWPORTS.filter((v) => v.narrow).map((v) => [v.label]))(
     "keeps icon and title on the same line, status beside its control, and recorder prompt unclipped at %s",
     (label) => {
-      const result = getMeasurements().get(label);
+      const result = getMeasurements().byLabel.get(label);
       const splitIcons = result.rows.filter((r) => r.iconTextSplit);
       expect(splitIcons).toEqual([]);
       const stackedMeta = result.rows.filter((r) => r.metaBesideTargets.includes(result.tag) && !r.metaBesideControl);
@@ -394,10 +253,15 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
   it.each(VIEWPORTS.filter((v) => !v.narrow).map((v) => [v.label]))(
     "preserves single-line horizontal layout without clipping at %s",
     (label) => {
-      const result = getMeasurements().get(label);
+      const result = getMeasurements().byLabel.get(label);
       expect(result.listScrollOverflow).toBeLessThanOrEqual(1);
       const clippedOrWrapped = result.rows.filter((r) => r.overflowRight > -1 || r.wrapped || !r.metaBesideControl);
       expect(clippedOrWrapped).toEqual([]);
     },
   );
+
+  it("preserves #826 .is-runtime-display sizing so the WebView2 version number stays unbroken at 136-160px", () => {
+    const widths = getMeasurements().runtimeCombined;
+    expect(widths.filter((w) => w.versionLines > 1 || w.overflowRight > -1)).toEqual([]);
+  });
 });

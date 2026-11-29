@@ -414,7 +414,7 @@ section + section {
   .k-set-row-main > .k-list-end:has(> .k-list-meta):has(> .k-select) {
     flex: 1 0 100%;
   }
-  .k-set-row-main > .k-list-end > .k-list-meta {
+  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end > .k-list-meta {
     flex: 1 1 4em;
     min-width: 0;
     text-align: right;
