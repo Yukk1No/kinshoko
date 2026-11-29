@@ -69,6 +69,9 @@ describe("settings row horizontal layout", () => {
     const wrappedText = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select) > .k-list-text");
     expect(wrappedText["min-width"]).toBe("0");
 
+    const wrappedTitle = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select) .k-list-title");
+    expect(wrappedTitle["overflow-wrap"]).toBe("normal");
+
     const wrappedEnd = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end");
     expect(wrappedEnd.flex).toBe("1 0 100%");
     expect(wrappedEnd["max-width"]).toBe("100%");

@@ -58,7 +58,9 @@ function measureAtViewport(width, height) {
 <style>${css}</style>
 <style>
   html, body { margin: 0; padding: 0; width: ${width}px; height: ${height}px; overflow: hidden; }
-  .k-settings-dialog { position: relative; margin: 24px auto; }
+  .k-dialog.k-settings-dialog { position: relative; margin: 24px auto; width: min(860px, calc(${width}px - 48px)); }
+  /* Reserve 12px for Windows classic scrollbar gutter (Linux headless overlay scrollbars are 0px). */
+  .k-dialog-height.k-set-main { padding-right: 24px; }
 </style>
 </head>
 <body>
@@ -137,11 +139,16 @@ function measureAtViewport(width, height) {
       const range = document.createRange();
       range.selectNodeContents(val);
       const lineTops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+      const titleEl = row.querySelector(".k-list-title");
+      const titleRange = document.createRange();
+      titleRange.selectNodeContents(titleEl);
+      const titleLineTops = new Set([...titleRange.getClientRects()].map((r) => Math.round(r.top)));
       const meta = row.querySelector(".k-list-meta");
       result[id] = {
         select: rect(row.querySelector(".k-select")),
         value: rect(val),
-        title: rect(row.querySelector(".k-list-title")),
+        title: rect(titleEl),
+        titleLines: titleLineTops.size,
         meta: meta ? rect(meta) : null,
         valueLines: lineTops.size,
       };
@@ -188,19 +195,30 @@ describe.runIf(BROWSER !== null)("settings select rendered layout in Chromium", 
     expect(w1280["row-hw"].meta.top).toBeLessThan(w1280["row-hw"].select.bottom);
     expect(w1280["row-hw"].select.top).toBeLessThan(w1280["row-hw"].meta.bottom);
 
-    // 1024×800 @ 200% -> 512×400 CSS px (Subscriptions default value)
+    // 1024×800 @ 200% -> 512×400 CSS px (Subscriptions default value & <= 220px status-above-select fallback)
     const w1024 = measureAtViewport(512, 400);
     expect(w1024["row-sub"].select.height).toBe(32);
     expect(w1024["row-sub"].valueLines).toBe(1);
+    expect(w1024["row-hw"].select.height).toBe(32);
+    expect(w1024["row-hw"].valueLines).toBe(1);
+    expect(w1024["row-hw"].meta).not.toBeNull();
+    expect(w1024["row-hw"].meta.bottom).toBeLessThanOrEqual(w1024["row-hw"].select.top);
 
-    // 872×800 @ 200% -> 436×400 CSS px (General "Follow system" & Hardware acceleration with long meta)
+    // 872×800 @ 200% -> 436×400 CSS px (124px .k-set-row: "Language" must not break mid-word, status above select)
     const w872 = measureAtViewport(436, 400);
     expect(w872["row-lang"].select.height).toBe(32);
     expect(w872["row-lang"].valueLines).toBe(1);
     expect(w872["row-lang"].value.width).toBeGreaterThanOrEqual(40);
+    expect(w872["row-lang"].titleLines, '872/200 "Language" must not break mid-word').toBe(1);
     expect(w872["row-hw"].select.height).toBe(32);
     expect(w872["row-hw"].valueLines).toBe(1);
     expect(w872["row-hw"].value.width).toBeGreaterThanOrEqual(40);
+    expect(
+      w872["row-hw"].titleLines,
+      '872/200 "Hardware acceleration" must wrap only at word boundary',
+    ).toBeLessThanOrEqual(2);
+    expect(w872["row-hw"].meta).not.toBeNull();
+    expect(w872["row-hw"].meta.bottom).toBeLessThanOrEqual(w872["row-hw"].select.top);
   });
 
   it("keeps horizontal single-row layout at 1280px/100% and 1280px/150%", () => {

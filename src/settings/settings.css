@@ -310,6 +310,9 @@ section + section {
   .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-text {
     min-width: 0;
   }
+  .k-set-row-main:has(> .k-list-end > .k-select) .k-list-title {
+    overflow-wrap: normal;
+  }
   .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end {
     box-sizing: border-box;
     flex: 1 0 100%;
@@ -330,8 +333,11 @@ section + section {
     padding-left: 40px;
   }
 }
-/* 极窄行（如 872 px @ 200%，行宽不足 220 px）：状态与下拉并排会把下拉挤得过窄，退回上下两行。 */
+/* 极窄行（如 1024 px / 872 px @ 200%，行宽不足 220 px）：状态与下拉并排会把下拉挤得过窄，退回上下两行。 */
 @container settings-row (max-width: 220px) {
+  .k-set-row-main:has(> .k-list-end > .k-select) {
+    column-gap: 8px;
+  }
   .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end {
     flex-wrap: wrap;
   }
