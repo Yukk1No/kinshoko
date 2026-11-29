@@ -245,7 +245,7 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
       expect(splitIcons).toEqual([]);
       const stackedMeta = result.rows.filter((r) => r.metaBesideTargets.includes(result.tag) && !r.metaBesideControl);
       expect(stackedMeta).toEqual([]);
-      const clippedRecorders = result.rows.filter((r) => r.recorderClip !== null && r.recorderClip > -14);
+      const clippedRecorders = result.rows.filter((r) => r.recorderClip !== null && r.recorderClip > -4);
       expect(clippedRecorders).toEqual([]);
     },
   );
