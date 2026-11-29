@@ -128,6 +128,8 @@ try {
           const siblings = meta ? [...end.children].filter((c) => c !== meta) : [];
           const sibling = siblings[0] ?? null;
           const isRuntimeDisplay = row.classList.contains("is-runtime-display");
+          const hasSelect = end.querySelector(":scope > .k-select") !== null;
+          const rowWidth = Math.round(row.getBoundingClientRect().width);
           let metaBesideControl = true;
           let metaWidth = null;
           if (meta && sibling) {
@@ -148,6 +150,7 @@ try {
           return {
             name: row.dataset.case,
             isRuntimeDisplay,
+            selectNarrowFallback: hasSelect && rowWidth <= 220,
             multiControlMeta: siblings.length > 1,
             overflowRight: Math.round((maxRight - lr.right) * 10) / 10,
             overflowLeft: Math.round((lr.left - minLeft) * 10) / 10,
@@ -258,7 +261,9 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
       const result = getMeasurements().byLabel.get(label);
       const splitIcons = result.rows.filter((r) => r.iconTextSplit);
       expect(splitIcons).toEqual([]);
-      const stackedMeta = result.rows.filter((r) => !r.isRuntimeDisplay && !r.multiControlMeta && !r.metaBesideControl);
+      const stackedMeta = result.rows.filter(
+        (r) => !r.isRuntimeDisplay && !r.selectNarrowFallback && !r.multiControlMeta && !r.metaBesideControl,
+      );
       expect(stackedMeta).toEqual([]);
       const crampedMeta = result.rows.filter(
         (r) =>

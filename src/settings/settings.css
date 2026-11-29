@@ -388,8 +388,8 @@ section + section {
 .k-set-row-below-body:empty {
   display: none;
 }
-/* 窄视口（如 872–1024px @ 175%–200%）下收紧导栏与留白，把宽度还给右侧设置卡，避免状态文字被挤成窄列或折到控件上方。 */
-@media (max-width: 600px) {
+/* 极窄视口（如 872px @ 200%）下收紧导栏与留白，把宽度还给右侧设置卡，避免非下拉行的状态文字被挤成窄列。 */
+@media (max-width: 480px) {
   .k-dialog.k-settings-dialog {
     width: min(860px, calc(100vw - 24px));
   }
@@ -419,34 +419,33 @@ section + section {
     flex: 1 1 min(6em, calc(100% - 40px));
     min-width: min(6em, calc(100% - 40px));
   }
-  .k-set-row-main > .k-list-end {
+  .k-set-row-main > .k-list-end:not(:has(> .k-select)) {
     max-width: 100%;
     flex: 0 1 auto;
     flex-wrap: wrap;
     justify-content: flex-end;
     margin-inline-start: auto;
   }
-  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:has(> .k-list-meta) {
+  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:has(> .k-list-meta):not(:has(> .k-select)) {
     flex: 1 0 100%;
     flex-wrap: nowrap;
   }
-  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:has(> .k-list-meta + * + *) {
+  .k-set-row:not(.is-runtime-display)
+    > .k-set-row-main
+    > .k-list-end:has(> .k-list-meta + * + *):not(:has(> .k-select)) {
     flex-wrap: wrap;
   }
-  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end > .k-list-meta {
+  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:not(:has(> .k-select)) > .k-list-meta {
     flex: 1 1 0;
     min-width: 0;
     text-align: right;
     overflow-wrap: break-word;
   }
-  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:has(> .k-list-meta + * + *) > .k-list-meta {
+  .k-set-row:not(.is-runtime-display)
+    > .k-set-row-main
+    > .k-list-end:has(> .k-list-meta + * + *):not(:has(> .k-select))
+    > .k-list-meta {
     flex-basis: 8em;
-  }
-  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:has(> .k-list-meta) > .k-select {
-    flex: 0 1 auto;
-    width: auto;
-    min-width: 0;
-    max-width: 55%;
   }
   .k-set-row-main > .k-list-end > .k-seg,
   .k-set-row-main > .k-list-end > .k-keys {
