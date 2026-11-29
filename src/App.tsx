@@ -332,6 +332,12 @@ function MainWindow() {
                   safe={lensSafe}
                   onOpenSettings={() => openSettings("subscriptions")}
                   density={{ value: density, onCommit: changeDensity }}
+                  inspector={{
+                    shown: inspectorShown,
+                    onShown: changeInspectorShown,
+                    width: inspectorWidth,
+                    onWidth: changeInspectorWidth,
+                  }}
                 />
                 {empty && !subscriptions.page && (
                   <EmptyWorkspace

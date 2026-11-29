@@ -24,6 +24,12 @@
   outline-offset: var(--focus-offset);
 }
 
+/* 卡片本身是共用图片墙的选项时（订阅页），焦点落在卡片上。 */
+.k-media-card:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
 .k-media-card-content {
   position: absolute;
   border-radius: inherit;

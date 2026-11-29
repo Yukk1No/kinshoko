@@ -8,6 +8,7 @@ import type { Target } from "../bindings/Target";
 import type { WorksPage } from "../bindings/WorksPage";
 import { type FakeBackend, fakeBackend } from "../test/backend";
 import { PixivHome } from "./PixivHome";
+import { inspectWork } from "../test/pixiv";
 
 // 应用内浏览（#461 第 4 步）：标题行的五个去处，榜单、我的收藏、画师各自一面墙。
 
@@ -99,7 +100,7 @@ const feeds = () => fake.calls("subscription_browse").map((c) => feedId(c.args.f
 describe("订阅页的去处", () => {
   it("标题行正中依次是新作、推荐、榜单、我的收藏、画师", async () => {
     render(<PixivHome safe={false} />);
-    await screen.findByRole("button", { name: "作品following，小林" });
+    await screen.findByRole("option", { name: "作品following，小林" });
     const names = within(screen.getByRole("group", { name: "订阅去处" }))
       .getAllByRole("button")
       .map((b) => b.textContent);
@@ -108,20 +109,20 @@ describe("订阅页的去处", () => {
 
   it("榜单默认读全年龄日榜，可以换周榜、月榜；回到新作时墙还在，不重读", async () => {
     render(<PixivHome safe={false} />);
-    await screen.findByRole("button", { name: "作品recommended，小林" });
+    await screen.findByRole("option", { name: "作品recommended，小林" });
     fireEvent.click(place("榜单"));
-    await screen.findByRole("button", { name: "作品榜day，小林" });
+    await screen.findByRole("option", { name: "作品榜day，小林" });
     // 新作与推荐那面墙藏起来了。
-    expect(screen.queryByRole("button", { name: "作品following，小林" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "作品following，小林" })).toBeNull();
     const ranking = fake.calls("subscription_browse").at(-1)?.args.feed;
     expect(ranking).toEqual({ kind: "ranking", period: "day", explicit: false });
     fireEvent.click(screen.getByRole("button", { name: "周榜" }));
-    await screen.findByRole("button", { name: "作品榜week，小林" });
+    await screen.findByRole("option", { name: "作品榜week，小林" });
     fireEvent.click(screen.getByRole("button", { name: "月榜" }));
-    await screen.findByRole("button", { name: "作品榜month，小林" });
+    await screen.findByRole("option", { name: "作品榜month，小林" });
 
     fireEvent.click(place("新作"));
-    expect(screen.getByRole("button", { name: "作品following，小林" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "作品following，小林" })).toBeTruthy();
     expect(feeds().filter((f) => f === "following")).toHaveLength(1);
     // 回到上次停的那一段时墙不滚，停在原处；换到推荐才滚过去。
     expect(scrolls).toBe(0);
@@ -132,20 +133,19 @@ describe("订阅页的去处", () => {
   it("看全图时换了榜单周期，全图收起，墙换成新的榜单", async () => {
     render(<PixivHome safe={false} />);
     fireEvent.click(place("榜单"));
-    fireEvent.click(await screen.findByRole("button", { name: "作品榜day，小林" }));
-    fireEvent.click(screen.getByRole("button", { name: "看全图" }));
+    fireEvent.keyDown(await screen.findByRole("option", { name: "作品榜day，小林" }), { key: "Enter" });
     expect(screen.getByRole("group", { name: "第 1 页，共 1 页" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "周榜" }));
-    await screen.findByRole("button", { name: "作品榜week，小林" });
+    await screen.findByRole("option", { name: "作品榜week，小林" });
     expect(screen.queryByRole("group", { name: "第 1 页，共 1 页" })).toBeNull();
   });
 
   it("我的收藏先看公开的，可以换成非公开", async () => {
     render(<PixivHome safe={false} />);
     fireEvent.click(place("我的收藏"));
-    await screen.findByRole("button", { name: "作品藏公，小林" });
+    await screen.findByRole("option", { name: "作品藏公，小林" });
     fireEvent.click(screen.getByRole("button", { name: "非公开" }));
-    await screen.findByRole("button", { name: "作品藏私，小林" });
+    await screen.findByRole("option", { name: "作品藏私，小林" });
   });
 
   it("画师是订阅了的画师（不含榜单和收藏夹），按名字排；点一位看作品，可换漫画，再回到名单", async () => {
@@ -156,12 +156,12 @@ describe("订阅页的去处", () => {
     expect(names).toEqual(["阿部", "山田"]);
     fireEvent.click(within(list).getByRole("button", { name: "看 山田 的作品" }));
     expect(screen.getByRole("heading", { name: "山田" })).toBeTruthy();
-    await screen.findByRole("button", { name: "作品2插，小林" });
+    await screen.findByRole("option", { name: "作品2插，小林" });
     expect(screen.getByRole("link", { name: "在 pixiv 打开" }).getAttribute("href")).toBe(
       "https://www.pixiv.net/users/2",
     );
     fireEvent.click(screen.getByRole("button", { name: "漫画" }));
-    await screen.findByRole("button", { name: "作品2漫，小林" });
+    await screen.findByRole("option", { name: "作品2漫，小林" });
     fireEvent.click(screen.getByRole("button", { name: "全部画师" }));
     await screen.findByRole("list", { name: "画师" });
   });
@@ -174,13 +174,14 @@ describe("订阅页的去处", () => {
     expect((await screen.findByText("还没有订阅画师")).closest("[role=status]")).not.toBeNull();
   });
 
-  it("展开的一格里“查看这位画师”换到这位画师的作品；画师页里不再给这个按钮", async () => {
+  it("详情面板里点画师名换到这位画师的作品；画师页里画师名不再可点", async () => {
     render(<PixivHome safe={false} />);
-    fireEvent.click(await screen.findByRole("button", { name: "作品following，小林" }));
-    fireEvent.click(screen.getByRole("button", { name: "查看这位画师" }));
+    const panel = await inspectWork("作品following，小林");
+    fireEvent.click(within(panel).getByRole("button", { name: "小林" }));
     expect(place("画师").getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("heading", { name: "小林" })).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "作品77插，小林" }));
-    expect(screen.queryByRole("button", { name: "查看这位画师" })).toBeNull();
+    fireEvent.click(await screen.findByRole("option", { name: "作品77插，小林" }));
+    expect(within(panel).getByRole("heading", { name: "作品77插" })).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "小林" })).toBeNull();
   });
 });

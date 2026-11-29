@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { subscriptionMarkSeen } from "../ipc/subscriptions";
@@ -10,6 +10,7 @@ import { SubscriptionsEmpty } from "../subscriptions/SubscriptionsEmpty";
 import { AccountFloat } from "./AccountFloat";
 import { type DensityControl, PixivDensityContext } from "./density";
 import { PixivHome } from "./PixivHome";
+import type { InspectorControl } from "./PixivInspector";
 import { useSubscriptions } from "./useSubscriptions";
 
 /**
@@ -23,6 +24,7 @@ export function SubscriptionsMain({
   onOpenSettings,
   density = null,
   leaving = false,
+  inspector,
 }: {
   status: SubscriptionStatus;
   onStatus: (status: SubscriptionStatus) => void;
@@ -33,6 +35,8 @@ export function SubscriptionsMain({
   density?: DensityControl | null;
   /** 页面正在淡出：头像卡先放开通知锚点。 */
   leaving?: boolean;
+  /** 详情面板的开合与宽度，与图片页共用。 */
+  inspector?: InspectorControl;
 }) {
   const { t } = useTranslation("subscriptions");
   const toast = useToast();
@@ -52,8 +56,18 @@ export function SubscriptionsMain({
     void subscriptionMarkSeen().catch(() => {});
   }, [unseen]);
 
+  const frame = (page: ReactNode, panel?: ReactNode, extra?: ReactNode) => (
+    <>
+      <main className="app-main pw-main" aria-label={t("title")}>
+        {page}
+        {extra}
+      </main>
+      {panel}
+    </>
+  );
+
   return (
-    <main className="app-main pw-main" aria-label={t("title")}>
+    <>
       {signedIn ? (
         <SignedInPixiv
           status={status}
@@ -62,15 +76,19 @@ export function SubscriptionsMain({
           density={density}
           onOpenSettings={onOpenSettings}
           leaving={leaving}
+          inspector={inspector}
+          frame={frame}
         />
       ) : (
-        <>
-          <header className="topbar is-empty" data-tauri-drag-region>
-            <span className="k-grow" />
-            <WinCtrls />
-          </header>
-          <SubscriptionsEmpty signingIn={status.signingIn} actions={actions} setFirstRun={setFirstRun} />
-        </>
+        frame(
+          <>
+            <header className="topbar is-empty" data-tauri-drag-region>
+              <span className="k-grow" />
+              <WinCtrls />
+            </header>
+            <SubscriptionsEmpty signingIn={status.signingIn} actions={actions} setFirstRun={setFirstRun} />
+          </>,
+        )
       )}
       <FirstRunDialog
         open={firstRun}
@@ -81,7 +99,7 @@ export function SubscriptionsMain({
           actions.signIn();
         }}
       />
-    </main>
+    </>
   );
 }
 /** 登录后的那一半单独成组件：订阅名单只在需要时读，并由墙与头像卡共用。 */
@@ -92,6 +110,8 @@ function SignedInPixiv({
   density,
   onOpenSettings,
   leaving,
+  inspector,
+  frame,
 }: {
   status: SubscriptionStatus;
   onStatus: (status: SubscriptionStatus) => void;
@@ -99,18 +119,29 @@ function SignedInPixiv({
   density: DensityControl | null;
   onOpenSettings: () => void;
   leaving: boolean;
+  inspector?: InspectorControl;
+  /** 主区（含头像卡）与旁边的详情面板。 */
+  frame: (page: ReactNode, panel?: ReactNode, extra?: ReactNode) => ReactNode;
 }) {
   const subs = useSubscriptions(safe, `${status.checking}:${status.newCount}`);
+  const account = (
+    <AccountFloat
+      status={status}
+      onStatus={onStatus}
+      density={density}
+      onOpenSettings={onOpenSettings}
+      subscriptions={subs}
+      leaving={leaving}
+    />
+  );
   return (
     <PixivDensityContext value={density?.value ?? null}>
-      <PixivHome safe={safe} status={status} subs={subs} />
-      <AccountFloat
+      <PixivHome
+        safe={safe}
         status={status}
-        onStatus={onStatus}
-        density={density}
-        onOpenSettings={onOpenSettings}
-        subscriptions={subs}
-        leaving={leaving}
+        subs={subs}
+        inspector={inspector && { ...inspector, disabled: leaving || inspector.disabled }}
+        frame={(page, panel) => frame(page, panel, account)}
       />
     </PixivDensityContext>
   );

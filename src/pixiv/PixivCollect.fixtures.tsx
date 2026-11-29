@@ -1,0 +1,111 @@
+import { render, screen } from "@testing-library/react";
+import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import type { CollectedWork } from "../bindings/CollectedWork";
+import type { PixivWork } from "../bindings/PixivWork";
+import type { SaveDestination } from "../bindings/SaveDestination";
+import { SaveDestinationProvider } from "../library/SaveDestination";
+import { type FakeBackend, fakeBackend } from "../test/backend";
+import { PixivHome } from "./PixivHome";
+
+// 订阅页收图测试的共用数据：假后端、作品与渲染。
+
+export function work(id: string, extra: Partial<PixivWork> = {}): PixivWork {
+  const page = (p: number) => ({
+    preview: `https://i.pximg.net/c/540x540_70/img-master/${id}_p${p}.jpg`,
+    large: `https://i.pximg.net/c/600x1200_90/img-master/${id}_p${p}.jpg`,
+    original: `https://i.pximg.net/img-original/${id}_p${p}.png`,
+  });
+  return {
+    id,
+    kind: "illustration",
+    title: `作品${id}`,
+    artist: { userId: "9", name: "画师" },
+    tags: [],
+    explicit: false,
+    width: 1000,
+    height: 1400,
+    pages: [page(0)],
+    postedAt: 0,
+    bookmarked: false,
+    followed: false,
+    pageUrl: `https://www.pixiv.net/artworks/${id}`,
+    ...extra,
+  };
+}
+
+const library = { id: "L", name: "参考库", root: "C:/l" };
+const libraries = [{ library, unavailable: null }];
+
+/** 每个用例的假后端与它记着的状态（几个测试文件共用，所以放在一个对象里）。 */
+export const db = {
+  fake: undefined as unknown as FakeBackend,
+  stored: [] as CollectedWork[],
+  remembered: null as SaveDestination | null,
+};
+
+export function setup(memory: SaveDestination | null) {
+  db.stored = [{ workId: "1", libraryId: "L", pages: [0] }];
+  db.remembered = memory;
+  db.fake = fakeBackend({
+    workspace_directories: {
+      status: { revision: "test", libraries },
+      registrationOrder: [],
+      providers: libraries.map((registration) => ({
+        registration,
+        sidebar: { all: 0, trash: 0, folders: [{ id: "F", name: "人体", count: 0, children: [] }] },
+        unassigned: 0,
+        descendants: {},
+      })),
+    },
+    save_memory: () => ({ importDestination: null, newLibraryParent: null, pixivDestination: db.remembered }),
+    remember_pixiv_destination: (args) => {
+      db.remembered = args.destination as SaveDestination;
+      return null;
+    },
+    subscription_browse: (args) =>
+      (args.feed as { kind: string }).kind === "following"
+        ? {
+            works: [
+              work("1"),
+              work("2"),
+              work("3", {
+                pages: [
+                  work("3").pages[0],
+                  { ...work("3").pages[0], original: "https://i.pximg.net/img-original/3_p1.png" },
+                ],
+              }),
+              work("4", { kind: "animation", pages: [{ ...work("4").pages[0], original: null }] }),
+            ],
+            next: null,
+          }
+        : (args.feed as { kind: string }).kind === "ranking"
+          ? { works: [work("2")], next: null }
+          : { works: [], next: null },
+    subscription_collected: (args) => db.stored.filter((w) => (args.workIds as string[]).includes(w.workId)),
+    subscription_set_bookmark: null,
+    subscription_collect: (args) => {
+      const w = args.work as PixivWork;
+      const pages = (args.pages as number[] | null) ?? w.pages.map((_, i) => i);
+      db.stored.push({ workId: w.id, libraryId: (args.destination as SaveDestination).libraryId, pages });
+      return { collected: pages.length, already: 0, failed: 0, skipped: false };
+    },
+  });
+}
+
+export function renderHome() {
+  return render(
+    <SaveDestinationProvider safe={false}>
+      <PixivHome safe={false} />
+    </SaveDestinationProvider>,
+  );
+}
+
+export const card = (name: string) => screen.getByRole("option", { name });
+
+/** 每个用例之前：jsdom 里的尺寸与资源地址。 */
+export function prepare() {
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
+  mockConvertFileSrc("windows");
+  HTMLElement.prototype.scrollTo = () => {};
+}

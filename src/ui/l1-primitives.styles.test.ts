@@ -66,6 +66,7 @@ describe("L1 骨架原语样式", () => {
     expect(selected.outline).toBe("0");
     expect(selected["box-shadow"].replace(/\s+/g, " ")).toBe("0 0 0 2px var(--wall), 0 0 0 4px var(--accent)");
     expect(cssRule(mediaCard, ".k-media-card:has(.k-media-card-open:focus-visible)").outline).toBe("var(--focus-ring)");
+    expect(cssRule(mediaCard, ".k-media-card:focus-visible").outline).toBe("var(--focus-ring)");
     expect(cssRule(mediaCard, ".k-media-corner").position).toBe("absolute");
     expect(cssRule(mediaCard, ".k-media-corner.is-bottomEnd").right).toBe("8px");
   });

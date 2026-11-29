@@ -7,6 +7,7 @@ import type { Section } from "../shell/Rail";
 import type { PageSwapPhase } from "../shell/usePageSwap";
 import { SubscriptionsMain } from "../pixiv/SubscriptionsMain";
 import type { DensityControl } from "../pixiv/density";
+import type { InspectorControl } from "../pixiv/PixivInspector";
 import { useSubscriptionStatus } from "./useSubscriptionStatus";
 
 /**
@@ -69,6 +70,7 @@ export function SubscriptionSection({
   safe,
   onOpenSettings,
   density = null,
+  inspector,
 }: {
   subscriptions: ReturnType<typeof useSubscriptionSection>;
   swap?: PageSwapPhase | null;
@@ -77,6 +79,8 @@ export function SubscriptionSection({
   onOpenSettings: () => void;
   /** 图片大小（与图片页共用）。 */
   density?: DensityControl | null;
+  /** 详情面板的开合与宽度，与图片页共用一份设置。 */
+  inspector?: InspectorControl;
 }) {
   const last = useRef<SubscriptionStatus | null>(null);
   if (subscriptions.page) last.current = subscriptions.page;
@@ -98,6 +102,7 @@ export function SubscriptionSection({
           onOpenSettings={onOpenSettings}
           density={density}
           leaving={leaving}
+          inspector={inspector}
         />
       </div>
     </div>

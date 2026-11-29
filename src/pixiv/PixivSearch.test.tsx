@@ -9,6 +9,7 @@ import type { WorksPage } from "../bindings/WorksPage";
 import { type FakeBackend, fakeBackend } from "../test/backend";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { PixivHome } from "./PixivHome";
+import { inspectWork } from "../test/pixiv";
 
 // 应用内浏览（#461 第 5 步）：搜索作品与画师、“画师”页里原地筛选、在 pixiv 上关注。
 
@@ -109,26 +110,26 @@ const searchBox = () => screen.getByRole("searchbox", { name: "搜索" });
 describe("订阅页的搜索", () => {
   it("点图标展开搜索，五个去处让开；回车后墙换成结果；Esc 收回，回到原来的去处，结果不保留", async () => {
     renderHome();
-    await screen.findByRole("button", { name: "作品following，小林" });
+    await screen.findByRole("option", { name: "作品following，小林" });
     fireEvent.click(screen.getByRole("button", { name: "搜索" }));
     expect(places()).toBeNull();
     expect(screen.getByRole("group", { name: "找什么" })).toBeTruthy();
     fireEvent.change(searchBox(), { target: { value: "夏" } });
     fireEvent.keyDown(searchBox(), { key: "Enter" });
-    await screen.findByRole("button", { name: "作品搜夏，小林" });
-    expect(screen.queryByRole("button", { name: "作品following，小林" })).toBeNull();
+    await screen.findByRole("option", { name: "作品搜夏，小林" });
+    expect(screen.queryByRole("option", { name: "作品following，小林" })).toBeNull();
     // 查找词留在框里。
     expect(searchBox()).toHaveProperty("value", "夏");
     fireEvent.keyDown(searchBox(), { key: "Escape" });
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(place("新作").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: "作品following，小林" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "作品搜夏，小林" })).toBeNull();
+    expect(screen.getByRole("option", { name: "作品following，小林" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "作品搜夏，小林" })).toBeNull();
   });
 
   it("Ctrl+F 和 / 都能打开搜索；框空着点到别处时收回", async () => {
     renderHome();
-    await screen.findByRole("button", { name: "作品following，小林" });
+    await screen.findByRole("option", { name: "作品following，小林" });
     fireEvent.keyDown(window, { key: "f", ctrlKey: true });
     expect(searchBox()).toBeTruthy();
     fireEvent.blur(searchBox(), { relatedTarget: document.body });
@@ -154,7 +155,7 @@ describe("订阅页的搜索", () => {
     fireEvent.click(within(rows[0]).getByRole("button", { name: /林一号/ }));
     expect(screen.getByRole("heading", { name: "林一号" })).toBeTruthy();
     expect(place("画师").getAttribute("aria-pressed")).toBe("true");
-    await screen.findByRole("button", { name: "作品画31，x" });
+    await screen.findByRole("option", { name: "作品画31，x" });
   });
 
   it("找画师时输入数字 ID 直接打开这位画师", async () => {
@@ -201,7 +202,7 @@ describe("搜索的边角", () => {
     let answer: (artist: { userId: string; name: string }) => void = () => {};
     fake.on("subscription_find_artist", () => new Promise<{ userId: string; name: string }>((done) => (answer = done)));
     renderHome();
-    await screen.findByRole("button", { name: "作品following，小林" });
+    await screen.findByRole("option", { name: "作品following，小林" });
     fireEvent.click(screen.getByRole("button", { name: "搜索" }));
     fireEvent.click(within(screen.getByRole("group", { name: "找什么" })).getByRole("button", { name: "画师" }));
     fireEvent.change(searchBox(), { target: { value: "12345" } });
@@ -233,10 +234,9 @@ describe("搜索的边角", () => {
 });
 
 describe("在 pixiv 上关注", () => {
-  it("展开的一格里关注画师；画师页顶上的关注按读到的作品显示", async () => {
+  it("详情面板里关注画师；画师页顶上的关注按读到的作品显示", async () => {
     renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: "作品following，小林" }));
-    const band = screen.getByRole("region", { name: "作品following，小林" });
+    const band = await inspectWork("作品following，小林");
     fireEvent.click(within(band).getByRole("button", { name: "关注" }));
     await waitFor(() => expect(fake.calls("subscription_set_follow")).toHaveLength(1));
     expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "77", on: true });
@@ -244,7 +244,7 @@ describe("在 pixiv 上关注", () => {
 
     fireEvent.click(place("画师"));
     fireEvent.click(within(await screen.findByRole("list", { name: "画师" })).getByRole("button", { name: /^山田/ }));
-    await screen.findByRole("button", { name: "作品画2，x" });
+    await screen.findByRole("option", { name: "作品画2，x" });
     // 画师 2 的作品里带着“已关注”；他也在订阅里，所以写“已关注，自动收”。
     expect((await screen.findByRole("button", { name: "已关注，自动收" })).getAttribute("aria-pressed")).toBe("true");
   });
@@ -253,8 +253,7 @@ describe("在 pixiv 上关注", () => {
     let fail: (error: unknown) => void = () => {};
     fake.on("subscription_set_follow", () => new Promise((_, reject) => (fail = reject)));
     renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: "作品following，小林" }));
-    const band = screen.getByRole("region", { name: "作品following，小林" });
+    const band = await inspectWork("作品following，小林");
     fireEvent.click(within(band).getByRole("button", { name: "关注" }));
     const button = within(band).getByRole("button", { name: "已关注" });
     expect(button).toHaveProperty("disabled", true);
@@ -269,8 +268,7 @@ describe("在 pixiv 上关注", () => {
       throw { code: "subscriptionSource", reason: { code: "network" } };
     });
     renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: "作品following，小林" }));
-    const band = screen.getByRole("region", { name: "作品following，小林" });
+    const band = await inspectWork("作品following，小林");
     fireEvent.click(within(band).getByRole("button", { name: "关注" }));
     expect((await screen.findByRole("alert")).textContent).toContain("无法关注");
     expect(within(band).getByRole("button", { name: "关注" }).getAttribute("aria-pressed")).toBe("false");

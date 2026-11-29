@@ -1,3 +1,4 @@
+import { Check, Heart } from "lucide-react";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -7,8 +8,11 @@ import type { CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { MediaCardFrame } from "../ui/MediaCardFrame";
 
+/**
+ * 墙上的一件作品。卡片本身是共用墙的选项（单击选中、Enter 打开）；左下勾形“已收”表示收进了图库，右下心形表示
+ * pixiv 收藏，两样分开（#730）。收藏按钮不参与选择。
+ */
 export const PixivWallCard = memo(function PixivWallCard({
-  sectionKey,
   work,
   left,
   top,
@@ -17,12 +21,10 @@ export const PixivWallCard = memo(function PixivWallCard({
   on,
   collected,
   busy,
-  onSelect,
+  bookmarked,
   onCollect,
-  onMenu,
   itemProps,
 }: {
-  sectionKey: string;
   work: PixivWork;
   left: number;
   top: number;
@@ -31,10 +33,8 @@ export const PixivWallCard = memo(function PixivWallCard({
   on: boolean;
   collected: boolean;
   busy: boolean;
-  onSelect: (section: string, id: string) => void;
+  bookmarked: boolean;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
-  /** 右键或菜单键：在这一点打开作品菜单。 */
-  onMenu: (work: PixivWork, x: number, y: number) => void;
   itemProps?: WallCardItemProps;
 }) {
   const { t } = useTranslation("subscriptions");
@@ -42,49 +42,60 @@ export const PixivWallCard = memo(function PixivWallCard({
   const src = pixivImageSrc(work.pages[0]?.preview ?? "");
   // 动图不收，不给收图按钮。
   const collectable = !!onCollect && work.kind !== "animation";
+  const favorite = collectable && !busy && !bookmarked;
   return (
-    <MediaCardFrame
-      {...itemProps}
-      className="pw-card"
-      selected={on}
-      data-work={work.id}
-      style={{ left, top, width, height }}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        onMenu(work, e.clientX, e.clientY);
-      }}
-      corners={{
-        topStart: work.pages.length > 1 && (
-          <span className="pw-pages">{t("browse.pages", { count: work.pages.length })}</span>
-        ),
-        bottomEnd: collected ? (
-          <span className="pw-collected">{t("browse.collected")}</span>
-        ) : busy ? (
-          <span className="pw-collected">{t("browse.collecting")}</span>
-        ) : (
-          collectable && (
-            <button
-              type="button"
-              className="pw-collect k-btn"
-              aria-label={t("browse.favoriteWork", { title: work.title })}
-              disabled={feedback?.bookmarkPending(work.id) ?? false}
-              onClick={(e) => onCollect?.(work, { bookmark: true, from: e.currentTarget.closest(".pw-card") })}
-            >
-              {t("browse.favorite")}
-            </button>
-          )
-        ),
-      }}
-    >
-      <button
-        type="button"
-        className="k-media-card-open pw-card-open"
-        aria-pressed={on}
+    <>
+      <MediaCardFrame
+        {...itemProps}
+        className="pw-card"
+        selected={on}
+        data-work={work.id}
+        role="option"
+        tabIndex={0}
+        aria-selected={on}
         aria-label={t("browse.work", { title: work.title, artist: work.artist.name })}
-        onClick={() => onSelect(sectionKey, work.id)}
+        style={{ left, top, width, height }}
+        corners={{
+          topStart: work.pages.length > 1 && (
+            <span className="pw-pages">{t("browse.pages", { count: work.pages.length })}</span>
+          ),
+          bottomStart: busy ? (
+            <span className="pw-collected">{t("browse.collecting")}</span>
+          ) : (
+            collected && (
+              <span className="pw-collected">
+                <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+                {t("browse.collected")}
+              </span>
+            )
+          ),
+          bottomEnd: bookmarked && (
+            <span className="pw-bookmarked" role="img" aria-label={t("browse.bookmarkedState")}>
+              <Heart size={12} fill="currentColor" aria-hidden="true" />
+            </span>
+          ),
+        }}
       >
         {src && <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />}
-      </button>
-    </MediaCardFrame>
+      </MediaCardFrame>
+      {/* 选项里不放可聚焦的子元素：收藏按钮是卡片的兄弟元素，叠在右下角。 */}
+      {favorite && (
+        <button
+          type="button"
+          className="pw-collect k-btn"
+          data-wall-control={itemProps?.["data-wall-item"]}
+          aria-label={t("browse.favoriteWork", { title: work.title })}
+          disabled={feedback?.bookmarkPending(work.id) ?? false}
+          style={{ left: left + width - 8, top: top + height - 8 }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onCollect?.(work, { bookmark: true, from: e.currentTarget.previousElementSibling });
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          {t("browse.favorite")}
+        </button>
+      )}
+    </>
   );
 });

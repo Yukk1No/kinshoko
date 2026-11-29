@@ -20,7 +20,6 @@ const RETIRED = [
   "insp-hint",
 ];
 const ALLOWED: Record<string, string> = {
-  ".pw-band-tags": "图片墙的标签摘要，不是说明段落",
   ".insp-file-meta": "文件元数据行",
   ".inspector .selection-version": "版本读数",
   ".welcome-back": "返回入口的链接",

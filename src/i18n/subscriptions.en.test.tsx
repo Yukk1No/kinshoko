@@ -61,7 +61,7 @@ const work = (id: string): PixivWork => {
 };
 
 describe("英文界面：订阅", () => {
-  it("订阅页：五个去处、展开的一格与订阅设置", async () => {
+  it("订阅页：五个去处、详情面板与订阅设置", async () => {
     fakeBackend({
       subscriptions: list,
       subscription_mark_seen: null,
@@ -73,8 +73,9 @@ describe("英文界面：订阅", () => {
     });
     for (const s of [status(), status({ login: { state: "expired", account } })]) {
       page(s);
-      fireEvent.click(await screen.findByRole("button", { name: "Work 1, Mika" }));
-      expect(await screen.findByRole("region", { name: "Work 1, Mika" })).toBeTruthy();
+      fireEvent.click(await screen.findByRole("option", { name: "Work 1, Mika" }));
+      fireEvent.keyDown(document.body, { key: "i" });
+      expect(await screen.findByRole("complementary", { name: "Details" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Subscription settings" })).toBeTruthy();
       expectNoChinese(document.body, names);
       cleanup();
