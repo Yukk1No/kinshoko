@@ -59,16 +59,21 @@ export function useWorkspaceInspector({
   );
   // 墙上选中整摞时（#418）整理它的全部页：加标签、移文件夹、删除都作用于每一页，多选悬浮栏报的是张数。
   // 查看器开着时只整理正在看的这一页，即使它是封面。
-  const chosen = resolveSelectedCards(allCards, selectAllCards, selected);
-  const readCards = viewing ? chosen.map(viewedPage) : pagesOf(chosen);
+  const viewed = viewing ? allCards.find((card) => card.id === viewing.id) : undefined;
+  const readCards = viewing
+    ? viewed
+      ? [viewedPage(viewed)]
+      : []
+    : pagesOf(resolveSelectedCards(allCards, selectAllCards, selected));
   // 列表重读期间选中的图暂时不在已读卡片里：沿用这组选择上次读到的卡片，面板不变空，等修剪选择后再定。
   const lastSelection = useRef<{ key: string; cards: BrowserCard[] } | null>(null);
-  if (readCards.length) lastSelection.current = { key: selectionKey, cards: readCards };
-  const selectedCards = readCards.length
-    ? readCards
-    : lastSelection.current?.key === selectionKey
-      ? lastSelection.current.cards
-      : [];
+  if (!viewing && readCards.length) lastSelection.current = { key: selectionKey, cards: readCards };
+  const selectedCards =
+    viewing || readCards.length
+      ? readCards
+      : lastSelection.current?.key === selectionKey
+        ? lastSelection.current.cards
+        : [];
   const soleLibrary = selectedCards[0]?.sources?.length === 1 ? selectedCards[0].sources[0].libraryId : null;
   const selectionLibrary =
     workspaceScope.kind === "library"

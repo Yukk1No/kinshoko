@@ -132,3 +132,28 @@ it("墙上选中整摞（#418）：详情面板与多选悬浮栏整理它的全
   );
   expect(viewed.result.current.panelIds).toEqual(["a0"]);
 });
+
+it("查看器整理封面时不整理墙上重新选中的图集页", () => {
+  const cover = card("a0", "L1");
+  const page = { ...card("a1", "L1"), trayAnchor: cover.id };
+  const { result, rerender } = renderHook(
+    ({ viewing }) =>
+      useWorkspaceInspector({
+        selected: new Set([cover.id]),
+        setSelected: () => {},
+        loadedCards: [cover, page],
+        selectAllCards: [cover, page],
+        workspaceScope: { kind: "all" },
+        sources: null,
+        setSources: () => {},
+        hidden: false,
+        viewing,
+        inspectorShown: true,
+        onInspectorShown: () => {},
+      }),
+    { initialProps: { viewing: null as BrowserCard | null } },
+  );
+  expect(result.current.panelIds).toEqual(["a0", "a1"]);
+  rerender({ viewing: cover });
+  expect(result.current.panelIds).toEqual(["a0"]);
+});
