@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
 import { isLensChanged, workspaceSelectAll } from "../ipc";
-import { expandTray, pagesOf, resolveSelectedCards, revalidateSelectedCards } from "./imageSets";
+import { expandTray, pagesOf, resolveSelectedCards, revalidateSelectedCards, withoutPages } from "./imageSets";
 import { PAGE, type BrowserCard, type BrowsePager, type WallProps } from "./wallShared";
 
 export function useWallSelectAll({
@@ -39,10 +39,17 @@ export function useWallSelectAll({
   const publishSnapshot = useCallback((cards: BrowserCard[]) => {
     live.current.setResults(cards);
   }, []);
-  const select = (next: Set<string>) => {
+  const select = (next: Set<string>, closingTray = false) => {
     request.current += 1;
     const remaining = results.filter((card) => selected.has(card.id) && next.has(card.id));
-    if (remaining.length !== results.length) publishSnapshot(remaining);
+    const removed = new Set<string>();
+    if (!closingTray && openSet !== null) {
+      for (const { id } of shown) {
+        if (selected.has(id) && !next.has(id)) removed.add(id);
+      }
+    }
+    if (removed.size) publishSnapshot(withoutPages(remaining, removed));
+    else if (remaining.length !== results.length) publishSnapshot(remaining);
     onSelectionChange(next);
   };
   const needsValidation = useCallback((page: BrowserCard[]) => {
