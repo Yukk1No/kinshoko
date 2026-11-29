@@ -11,11 +11,11 @@ type Props = {
   onBack: () => void;
   onStep?: (delta: -1 | 1) => void;
   zoomAt: (factor: number) => void;
-  physicalWidth: number;
-  card: { width: number };
+  /** 显示尺寸与原图像素之比。 */
+  scale: number;
 };
 
-export function ViewerBar({ name, position, onBack, onStep, zoomAt, physicalWidth, card }: Props) {
+export function ViewerBar({ name, position, onBack, onStep, zoomAt, scale }: Props) {
   const { t } = useTranslation(["viewer", "common"]);
   return (
     <header className="viewer-bar">
@@ -62,7 +62,7 @@ export function ViewerBar({ name, position, onBack, onStep, zoomAt, physicalWidt
             <Minus size={15} />
           </button>
         </Tip>
-        <output aria-label={t("zoomLevel")}>{Math.round((physicalWidth / card.width) * 100)}%</output>
+        <output aria-label={t("zoomLevel")}>{Math.round(scale * 100)}%</output>
         <Tip label={t("zoomIn")} keys="+">
           <button type="button" className="k-icon-btn" aria-label={t("zoomIn")} onClick={() => zoomAt(1.25)}>
             <Plus size={15} />
