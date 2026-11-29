@@ -48,13 +48,27 @@ export function isImeComposing(event: Pick<KeyboardEvent, "isComposing" | "keyCo
   return event.isComposing || event.keyCode === 229;
 }
 
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "hidden",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+]);
+
 /**
- * 按键落在会输入或消费编辑按键的控件里：input、textarea、select 或 contenteditable。
+ * 按键落在会输入或消费编辑按键的控件里：文本类 input、textarea、select 或 contenteditable。
  * contenteditable 取最近的一层声明，嵌套的 false 不会被外层 true 误认。
  */
 export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
-  if (target.closest("input, textarea, select")) return true;
+  const field = target.closest("input, textarea, select");
+  if (field) return !(field instanceof HTMLInputElement) || !NON_TEXT_INPUT_TYPES.has(field.type);
   const host = target.closest("[contenteditable]");
   return host !== null && host.getAttribute("contenteditable")?.toLowerCase() !== "false";
 }

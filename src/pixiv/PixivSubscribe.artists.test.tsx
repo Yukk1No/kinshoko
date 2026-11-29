@@ -188,7 +188,7 @@ describe("画师页", () => {
     renderHome();
     const cards = await artistCards();
     fireEvent.click(screen.getByRole("button", { name: "选择" }));
-    fireEvent.keyDown(within(cards).getByRole("button", { name: "选择 A" }), { key: "a", ctrlKey: true });
+    fireEvent.keyDown(within(cards).getByRole("checkbox", { name: "选择 A" }), { key: "a", ctrlKey: true });
 
     for (const name of ["A", "B", "C", "D"]) {
       expect(within(cards).getByRole("checkbox", { name: `选择 ${name}` })).toHaveProperty("checked", true);

@@ -37,6 +37,19 @@ describe("KeymapRegistry 输入控件守卫", () => {
     expect(keymapRegistry.matches("wall.paste", pasteEvent(document.createElement("button")))).toBe(true);
   });
 
+  it("复选框不算文本编辑控件，Ctrl+A 仍能命中全选", () => {
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    const text = document.createElement("input");
+    text.type = "text";
+    const selectAll = (target: EventTarget) => keyEvent(target, { key: "a", ctrlKey: true });
+
+    expect(isEditableTarget(checkbox)).toBe(false);
+    expect(keymapRegistry.matches("wall.selectAll", selectAll(checkbox))).toBe(true);
+    expect(isEditableTarget(text)).toBe(true);
+    expect(keymapRegistry.matches("wall.selectAll", selectAll(text))).toBe(false);
+  });
+
   it("contenteditable 嵌套的 false 区域不算可编辑，plaintext-only 算可编辑", () => {
     const outer = document.createElement("div");
     const off = document.createElement("div");
