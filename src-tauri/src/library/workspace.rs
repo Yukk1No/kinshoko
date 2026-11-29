@@ -229,6 +229,17 @@ pub(super) async fn workspace_browse<R: Runtime>(
     .await
 }
 #[tauri::command]
+pub(super) async fn workspace_select_all<R: Runtime>(
+    app: AppHandle<R>,
+    query: WorkspaceQuery,
+    safe_mode: bool,
+) -> Result<Vec<WorkspaceCard>, CommandError> {
+    verbs::lens(app, safe_mode, Hold::Stable, move |w, d, c| {
+        w.select_all(d, c, &query, safe_mode)
+    })
+    .await
+}
+#[tauri::command]
 pub(super) async fn workspace_resolve<R: Runtime>(
     app: AppHandle<R>,
     input: SearchInput,

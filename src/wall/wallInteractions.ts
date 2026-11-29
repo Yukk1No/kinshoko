@@ -67,14 +67,13 @@ export function handleLibraryCardKey(
 export function handleLibraryWallKey(
   e: KeyboardEvent<HTMLDivElement>,
   resolveTargets: (id: string) => BrowserCard[],
-  cards: readonly BrowserCard[],
-  selected: ReadonlySet<string>,
+  selectedCards: () => BrowserCard[],
   onCardCommand: ((command: CardCommand, cards: BrowserCard[], point: { x: number; y: number }) => void) | undefined,
 ) {
   if (!keymapRegistry.matches("wall.copy", e.nativeEvent) || !onCardCommand) return;
   const node = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item]") : null;
   const targetId = node?.dataset.wallItem;
-  const acted = targetId ? resolveTargets(targetId) : cards.filter((c) => selected.has(c.id));
+  const acted = targetId ? resolveTargets(targetId) : selectedCards();
   if (!acted.length) return;
   e.preventDefault();
   const rect = (node ?? e.currentTarget).getBoundingClientRect();

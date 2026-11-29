@@ -81,6 +81,8 @@ export function LibraryWorkspace({
   const { imports, running, setRunning, report, setReport, started } = useImportTasks();
   const scope: BrowseScope = workspaceScope.kind === "library" ? workspaceScope.scope : { kind: "all" };
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [offscreenSelection, setOffscreenSelection] = useState<BrowserCard[]>([]);
+  if (!selected.size && offscreenSelection.length) setOffscreenSelection([]);
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
   const [viewing, setViewing] = useState<BrowserCard | null>(null);
   const wallHost = useRef<HTMLDivElement>(null);
@@ -174,6 +176,7 @@ export function LibraryWorkspace({
     selected,
     setSelected,
     loadedCards,
+    offscreenSelection,
     workspaceScope,
     sources,
     setSources,
@@ -312,6 +315,7 @@ export function LibraryWorkspace({
                   setDensity(value);
                 }}
                 onTotalChange={setResultCount}
+                onError={onError}
                 key={`${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`}
                 stackSets={stacking.on}
                 workspaceScope={workspaceScope}
@@ -325,9 +329,10 @@ export function LibraryWorkspace({
                 holdReflow={draggedWidth !== null}
                 settle={panelSlide}
                 selected={selected}
-                onSelectionChange={(next) => {
+                onSelectionChange={(next, offscreenCards) => {
                   // 来源按钮打开的整理只对那一张：画师改了选择，面板跟着选择走。
                   setSelected(next);
+                  if (offscreenCards) setOffscreenSelection(offscreenCards);
                   setSources(null);
                 }}
                 onOpenImage={(card) => {

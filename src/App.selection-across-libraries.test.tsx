@@ -19,6 +19,27 @@ const sources: Record<string, ReturnType<typeof source>[]> = {
   m: [source("L1", "m"), source("L2", "m2")],
 };
 
+it("Ctrl+A 后移到回收站，涵盖图片墙还未加载的图片", async () => {
+  const ids = Array.from({ length: 3000 }, (_, i) => `p${i}`);
+  const all = wallPage({
+    ...page,
+    total: ids.length,
+    nextCursor: null,
+    cards: ids.map((id) => ({ ...page.cards[0], id, thumbnail: `L1/${id}/256` })),
+  });
+  backend(library, clean, {
+    workspace_browse: () => ({ ...all, cards: all.cards.slice(0, 500), nextCursor: "next" }),
+    workspace_select_all: () => all.cards,
+  });
+  render(<App />);
+  await screen.findAllByRole("img");
+  fireEvent.keyDown(card("p0"), { key: "a", ctrlKey: true });
+  const toolbar = await bar();
+  expect(within(toolbar).getByText("已选 3,000 张")).toBeTruthy();
+  fireEvent.click(within(toolbar).getByRole("button", { name: "移到回收站，Del" }));
+  await waitFor(() => expect(sent("edit").at(-1)).toMatchObject({ ids, edits: [{ kind: "delete" }] }));
+});
+
 function start() {
   const first = page.cards[0];
   backend(library, clean, {

@@ -407,7 +407,7 @@ export function useWallInteractions<T extends WallItem>({
 
   const selectAll = useCallback(() => {
     const { selection: sel, ids: curIds } = liveRef.current;
-    if (!sel) return;
+    if (!sel || sel.onSelectAll?.()) return;
     const next = selectAllSelection(interactionRef.current.selectionModel, curIds);
     interactionRef.current.selectionModel = next.model;
     sel.onSelectionChange(next.selected);

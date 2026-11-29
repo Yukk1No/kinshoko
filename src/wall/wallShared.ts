@@ -54,7 +54,7 @@ export type WallHandle = {
   invalidate: () => void;
   /** 读下一页（查看器走过已读到的卡片时）；已在读或没有下一页时什么也不做。 */
   loadMore: () => void;
-  /** 选中已读到的全部图（Ctrl+A，空白处菜单的“全选”）。 */
+  /** 选中当前浏览结果的全部图（Ctrl+A，空白处菜单的“全选”）。 */
   selectAll: () => void;
   /**
    * 先把这些卡片从墙上移走，其余卡片照常滑过去补位，不等后端（#290）。后端做完前不翻下一页，
@@ -112,6 +112,7 @@ export type WallProps = {
   /** Ctrl+滚轮最后一格后 220 ms 提交的图片大小，与滑条提交同一个值。 */
   onDensityCommit?: (value: number) => void;
   onTotalChange?: (count: number | null) => void;
+  onError?: (error: unknown) => void;
   scope: BrowseScope;
   /** Search 给出的条件树；没有条件时是范围内的全部。条件变化时由调用方换 key 重建，从顶部看起。 */
   conditions?: ConditionTree;
@@ -121,7 +122,7 @@ export type WallProps = {
   holdReflow?: boolean;
   settle?: PanelSlide | null;
   selected: ReadonlySet<string>;
-  onSelectionChange: (selected: Set<string>) => void;
+  onSelectionChange: (selected: Set<string>, offscreenCards?: BrowserCard[]) => void;
   onOpenImage: (card: BrowserCard) => void;
   viewerOpen: boolean;
   menu?: (target: WallMenuTarget) => ReactNode;

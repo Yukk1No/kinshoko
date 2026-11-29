@@ -20,6 +20,7 @@ export function useWorkspaceInspector({
   selected,
   setSelected,
   loadedCards,
+  offscreenSelection = [],
   workspaceScope,
   sources,
   setSources,
@@ -33,6 +34,7 @@ export function useWorkspaceInspector({
   selected: Set<string>;
   setSelected: Dispatch<SetStateAction<Set<string>>>;
   loadedCards: BrowserCard[];
+  offscreenSelection?: BrowserCard[];
   workspaceScope: WorkspaceScope;
   sources: WorkspaceCard | null;
   setSources: Dispatch<SetStateAction<WorkspaceCard | null>>;
@@ -58,6 +60,12 @@ export function useWorkspaceInspector({
   // 墙上选中整摞时（#418）整理它的全部页：加标签、移文件夹、删除都作用于每一页，多选悬浮栏报的是张数。
   // 查看器开着时只整理正在看的这一页，即使它是封面。
   const chosen = allCards.filter((card) => selected.has(card.id));
+  if (offscreenSelection.length && chosen.length < selected.size) {
+    const loadedIds = new Set(chosen.map((card) => card.id));
+    for (const card of offscreenSelection) {
+      if (selected.has(card.id) && !loadedIds.has(card.id)) chosen.push(card);
+    }
+  }
   const readCards = viewing ? chosen.map(viewedPage) : pagesOf(chosen);
   // 列表重读期间选中的图暂时不在已读卡片里：沿用这组选择上次读到的卡片，面板不变空，等修剪选择后再定。
   const lastSelection = useRef<{ key: string; cards: BrowserCard[] } | null>(null);

@@ -33,6 +33,8 @@ import { useReleaseLanding, useSealRelease } from "./useSealRelease";
 import { usePrefetchThumbnails } from "./usePrefetchThumbnails";
 import { thumbnailTier } from "./thumbnailTier";
 import { useWallCaptureSources } from "./useWallCaptureSources";
+import { errorText } from "../ipc";
+import { useWallSelectAll } from "./useWallSelectAll";
 import {
   buildLibraryDragPayload,
   handleLibraryCardKey,
@@ -58,6 +60,7 @@ export function Wall({
   onDensityPreview,
   onDensityCommit,
   onTotalChange,
+  onError,
   scope,
   conditions = NO_CONDITIONS,
   reloadKey,
@@ -127,6 +130,17 @@ export function Wall({
 
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const selection = useWallSelectAll({
+    query: { scope: workspaceScope, conditions, cursor, stackSets },
+    safeMode,
+    pager,
+    selected,
+    shown,
+    openSet,
+    viewerOpen,
+    onSelectionChange,
+    onError: onError ?? ((error) => setError(errorText(error))),
+  });
   const loadMoreRef = useRef<() => void>(() => {});
   const lastOpened = useRef<string | null>(null);
 
@@ -380,29 +394,38 @@ export function Wall({
         }
         selection={{
           selected,
-          onSelectionChange,
+          onSelectionChange: selection.select,
+          onSelectAll: selection.selectAll,
           onActivate: (item) => openCard(item.card),
           resolveReturnTarget: (lastId) => stackHolding(shownRef.current, lastId) ?? lastId,
           hasContextMenu: !!menu,
           onContextTarget: (target) =>
             setMenuTarget(
               target.kind === "items"
-                ? { kind: "cards", cards: target.items.map((item) => item.card), point: target.point }
+                ? {
+                    kind: "cards",
+                    cards: selection.actionCards(target.items.map((item) => item.card)),
+                    point: target.point,
+                  }
                 : target,
             ),
           onDragItems:
             dragMode === "disabled"
               ? undefined
               : (dragged, e) =>
-                  buildLibraryDragPayload(
-                    dragged.map((item) => item.card),
-                    workspaceScope,
-                    e,
-                  ),
+                  buildLibraryDragPayload(selection.actionCards(dragged.map((item) => item.card)), workspaceScope, e),
           onItemKeyDown: (item, e, resolve) =>
-            handleLibraryCardKey(item.card, e, (id) => resolve(id).map((x) => x.card), { scope, onCardCommand }),
+            handleLibraryCardKey(item.card, e, (id) => selection.actionCards(resolve(id).map((x) => x.card)), {
+              scope,
+              onCardCommand,
+            }),
           onWallKeyDown: (e, resolve) =>
-            handleLibraryWallKey(e, (id) => resolve(id).map((x) => x.card), shownRef.current, selected, onCardCommand),
+            handleLibraryWallKey(
+              e,
+              (id) => selection.actionCards(resolve(id).map((x) => x.card)),
+              selection.selectedCards,
+              onCardCommand,
+            ),
         }}
         className="wall"
         canvasClassName="wall-canvas"
