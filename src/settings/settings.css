@@ -429,12 +429,15 @@ section + section {
     max-width: 100%;
     flex-wrap: wrap;
   }
+  .k-set-row-main > .k-list-end:has(> .k-key-recorder) {
+    flex: 1 0 100%;
+  }
   .k-set-row-main > .k-list-end > .k-key-recorder {
     width: auto;
     min-width: 0;
-    flex: 1 1 100px;
+    flex: 1 1 100%;
     padding: 0;
-    font-size: 12px;
+    font-size: 11px;
   }
 }
 .k-set-row.is-recording {

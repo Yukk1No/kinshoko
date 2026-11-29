@@ -126,7 +126,7 @@ try {
             metaBesideControl = mr.right <= sr.left + 1 && mr.top < sr.bottom - 1 && sr.top < mr.bottom - 1;
           }
           const recorder = end.querySelector(".k-key-recorder");
-          let recorderClip = 0;
+          let recorderClip = null;
           if (recorder) {
             const cs = getComputedStyle(recorder);
             ctx.font = cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
@@ -245,7 +245,7 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
       expect(splitIcons).toEqual([]);
       const stackedMeta = result.rows.filter((r) => r.metaBesideTargets.includes(result.tag) && !r.metaBesideControl);
       expect(stackedMeta).toEqual([]);
-      const clippedRecorders = result.rows.filter((r) => r.recorderClip > 0.5);
+      const clippedRecorders = result.rows.filter((r) => r.recorderClip !== null && r.recorderClip > -14);
       expect(clippedRecorders).toEqual([]);
     },
   );
