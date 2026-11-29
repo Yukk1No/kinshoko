@@ -22,7 +22,7 @@ ${SHARED_CSS}
       <div class="k-dialog-height k-set-main">
         <div class="k-set-page">
           <div class="k-set-group"><ul class="k-list k-set-list">
-            <li class="k-list-row k-set-row" data-case="diag-runtime" data-meta-beside="1280,1106,1024">
+            <li class="k-list-row k-set-row is-runtime-display" data-case="diag-runtime" data-meta-beside="1280,1106,1024">
               <div class="k-set-row-main">
                 <span class="k-list-icon">I</span>
                 <div class="k-list-text"><div class="k-list-title">图片显示</div></div>
@@ -172,13 +172,7 @@ ${SHARED_CSS}
 
 export const COMBINED_RUNTIME_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
 ${SHARED_CSS}
-@layer feature {
-  .is-runtime-display > .k-set-row-main { flex-wrap: wrap; row-gap: 4px; }
-  .is-runtime-display > .k-set-row-main > .k-list-text { min-width: min(12em, 100% - 40px); }
-  .is-runtime-display > .k-set-row-main > .k-list-end { max-width: 100%; margin-inline-start: auto; flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
-  .is-runtime-display .k-list-meta { flex: 1 1 min-content; overflow-wrap: break-word; }
-  ${readCss("src/settings/settings.css")}
-}
+@layer feature { ${readCss("src/settings/settings.css")} }
 </style></head><body>
   <div class="k-set-group" style="width: 152px; padding: 0;">
     <ul class="k-list k-set-list" style="width: 100%;">
