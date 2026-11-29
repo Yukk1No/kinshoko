@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { useTranslation } from "react-i18next";
 import { Pin, Power, Scaling, Tags } from "lucide-react";
@@ -69,6 +69,26 @@ type Props = {
  * 程序设置（#98）：竖排八个分页——通用、快捷键、标签、自动标签（#143）、备份、安全、更新、诊断。
  * 每项一行：图标 · 名称 · 一句描述 · 右侧控件。行为与原来的各节相同，只是重新归位。
  */
+const COMPACT_NAV_QUERY = "(max-width: 380px)";
+
+function useCompactNav(): boolean {
+  const [compact, setCompact] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia(COMPACT_NAV_QUERY).matches,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(COMPACT_NAV_QUERY);
+    setCompact(mq.matches);
+    const onChange = (event: MediaQueryListEvent) => setCompact(event.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return compact;
+}
+
 export function SettingsPanel({
   settings: shared,
   onChange,
@@ -93,6 +113,7 @@ export function SettingsPanel({
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [tagView, setTagView] = useState<TagView>("names");
   const diagnostics = useDiagnosticsReport((e) => setError(errorText(e)));
+  const compactNav = useCompactNav();
 
   /** 提交一项改动；返回是否成功，失败时说明原因，界面留在已接受的设置上。 */
   const apply = (intent: ShellSettingsIntent) => settings.submit(intent);
@@ -153,7 +174,7 @@ export function SettingsPanel({
           setRecording(null);
           setError(null);
         }}
-        orientation="vertical"
+        orientation={compactNav ? "horizontal" : "vertical"}
         className="k-set-body"
       >
         <nav className="k-set-nav">
