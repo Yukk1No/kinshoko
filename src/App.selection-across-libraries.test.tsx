@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import { backend, clean, library, page, selectionBar, sent, wallPage } from "./App.fixtures";
+import { workspaceCard } from "./test/workspacePage";
 
 const source = (libraryId: string, imageId: string) => ({
   libraryId,
@@ -76,6 +77,41 @@ it("浏览结果刷新后保留仍匹配的未加载选择，不选中新加入�
   await waitFor(() =>
     expect(sent("edit").at(-1)).toMatchObject({ ids: ids.slice(0, -1), edits: [{ kind: "delete" }] }),
   );
+});
+
+it.each([499, 500])("刷新后移到回收站不包含后来进入图集的新页（图集位置 %i）", async (at) => {
+  const singles = Array.from({ length: 501 }, (_, i) => `p${i}`);
+  const makeCard = (id: string) => workspaceCard({ id, width: 100, height: 100 });
+  const cover = makeCard("cover");
+  const originalPages = [cover, makeCard("original")];
+  let revision = "fixture-0";
+  const result = () => {
+    const pages = revision === "fixture-0" ? originalPages : [...originalPages, makeCard("new-page")];
+    const cards = singles.map(makeCard);
+    cards.splice(at, 0, { ...cover, set: { key: "pixiv:test", pages } });
+    if (revision !== "fixture-0") cards[0] = { ...cards[0], width: 200 };
+    return { cards, total: cards.length, images: singles.length + pages.length, status: { revision, libraries: [] } };
+  };
+  backend(library, clean, {
+    workspace_browse: () => {
+      const page = result();
+      return { ...page, cards: page.cards.slice(0, 500), nextCursor: `${revision}:500` };
+    },
+    workspace_select_all: () => result().cards,
+  });
+  render(<App />);
+  await screen.findAllByRole("img");
+  fireEvent.keyDown(card("p0"), { key: "a", ctrlKey: true });
+  expect(await within(await bar()).findByText("已选 503 张")).toBeTruthy();
+  revision = "fixture-expanded-set";
+  await act(() => emit("workspace-changed", result().status));
+  fireEvent.click(within(await bar()).getByRole("button", { name: "移到回收站，Del" }));
+  await waitFor(() => {
+    const edit = sent("edit").at(-1) as { ids: string[]; edits: { kind: string }[] } | undefined;
+    expect(edit?.edits).toEqual([{ kind: "delete" }]);
+    expect(edit?.ids).toHaveLength(503);
+    expect(new Set(edit?.ids)).toEqual(new Set([...singles, "cover", "original"]));
+  });
 });
 
 function start() {

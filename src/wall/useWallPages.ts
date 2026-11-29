@@ -30,7 +30,7 @@ export function useWallPages({
   publishCards,
   preservedIds,
   needsSelectionValidation,
-  publishSelectionCards,
+  revalidateSelection,
   releasePage,
   reloadKey,
   loadMoreRef,
@@ -53,7 +53,7 @@ export function useWallPages({
   publishCards: MutableRefObject<(cards: BrowserCard[]) => void>;
   preservedIds: MutableRefObject<ReadonlySet<string>>;
   needsSelectionValidation: (cards: BrowserCard[]) => boolean;
-  publishSelectionCards: (cards: BrowserCard[]) => void;
+  revalidateSelection: (cards: BrowserCard[]) => void;
   releasePage: MutableRefObject<boolean>;
   reloadKey: number;
   loadMoreRef: MutableRefObject<() => void>;
@@ -180,7 +180,7 @@ export function useWallPages({
           )
             return;
           publishCards.current(next);
-          if (selectionCards) publishSelectionCards(selectionCards);
+          revalidateSelection(selectionCards ?? next);
           if (!safeMode) {
             safeTiming.mark("cards-returned");
             releasePage.current = true;
@@ -207,7 +207,7 @@ export function useWallPages({
       shownCards,
       publishCards,
       needsSelectionValidation,
-      publishSelectionCards,
+      revalidateSelection,
       pendingRemoval,
       releasePage,
       setCards,

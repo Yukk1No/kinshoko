@@ -81,8 +81,8 @@ export function LibraryWorkspace({
   const { imports, running, setRunning, report, setReport, started } = useImportTasks();
   const scope: BrowseScope = workspaceScope.kind === "library" ? workspaceScope.scope : { kind: "all" };
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [offscreenSelection, setOffscreenSelection] = useState<BrowserCard[]>([]);
-  if (!selected.size && offscreenSelection.length) setOffscreenSelection([]);
+  const [selectAllCards, setSelectAllCards] = useState<BrowserCard[]>([]);
+  if (!selected.size && selectAllCards.length) setSelectAllCards([]);
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
   const [viewing, setViewing] = useState<BrowserCard | null>(null);
   const wallHost = useRef<HTMLDivElement>(null);
@@ -176,7 +176,7 @@ export function LibraryWorkspace({
     selected,
     setSelected,
     loadedCards,
-    offscreenSelection,
+    selectAllCards,
     workspaceScope,
     sources,
     setSources,
@@ -329,7 +329,7 @@ export function LibraryWorkspace({
                 holdReflow={draggedWidth !== null}
                 settle={panelSlide}
                 selected={selected}
-                onSelectAllCardsChange={setOffscreenSelection}
+                onSelectAllCardsChange={setSelectAllCards}
                 onSelectionChange={(next) => {
                   // 来源按钮打开的整理只对那一张：画师改了选择，面板跟着选择走。
                   setSelected(next);

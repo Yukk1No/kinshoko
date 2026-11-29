@@ -189,7 +189,7 @@ export function Wall({
     publishCards,
     preservedIds: selectedRef,
     needsSelectionValidation: selection.needsValidation,
-    publishSelectionCards: selection.replaceResults,
+    revalidateSelection: selection.revalidate,
     releasePage,
     reloadKey,
     loadMoreRef,

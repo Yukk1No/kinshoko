@@ -31,6 +31,39 @@ export function pagesOf(cards: readonly BrowserCard[]): BrowserCard[] {
   return cards.flatMap((card) => (card.set ? (card.set.pages as BrowserCard[]) : [card]));
 }
 
+export function revalidateSelectedCards(
+  picked: readonly BrowserCard[],
+  fresh: readonly BrowserCard[],
+  selected: ReadonlySet<string>,
+): BrowserCard[] {
+  const present = new Map(pagesOf(fresh).map((page) => [page.id, page]));
+  return picked.flatMap((card) => {
+    const cover = selected.has(card.id) && present.get(card.id);
+    if (!cover) return [];
+    if (!card.set) return [cover];
+    const pages = card.set.pages.flatMap(({ id }) => {
+      const page = present.get(id);
+      return page ? [{ ...page, sources: page.sources ?? [] }] : [];
+    });
+    return pages.length > 1 ? [{ ...cover, set: { ...card.set, pages } }] : [cover];
+  });
+}
+
+export function resolveSelectedCards(
+  loaded: readonly BrowserCard[],
+  picked: readonly BrowserCard[],
+  selected: ReadonlySet<string>,
+): BrowserCard[] {
+  const byId = new Map(picked.filter((card) => selected.has(card.id)).map((card) => [card.id, card]));
+  const cards = loaded.flatMap((card) => {
+    if (!selected.has(card.id)) return [];
+    const snapshot = byId.get(card.id);
+    byId.delete(card.id);
+    return [card.set ? (snapshot ?? card) : card];
+  });
+  return [...cards, ...byId.values()];
+}
+
 export function withoutPages(cards: BrowserCard[], ids: ReadonlySet<string>): BrowserCard[] {
   return cards.flatMap((card) => {
     if (!card.set) return ids.has(card.id) ? [] : [card];
