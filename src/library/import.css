@@ -42,6 +42,73 @@
   color: var(--accent-strong);
 }
 
+.eagle-tag-step ul {
+  max-height: 260px;
+}
+
+.eagle-tag-step .eagle-tag-row {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 6px;
+  column-gap: 12px;
+  padding: 6px 2px;
+}
+
+.eagle-tag-step li > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.eagle-tag-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 2px;
+  column-gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.eagle-tag-source {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.eagle-tag-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.eagle-tag-count {
+  flex: none;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.eagle-tag-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 280px;
+  min-width: min(280px, 100%);
+}
+
+.eagle-tag-controls > .k-combo {
+  flex: 1 1 180px;
+  min-width: 140px;
+}
+
+.eagle-tag-controls > .k-btn {
+  flex: none;
+}
+
 /* Accepted settings fieldset pattern; a portable backup path can be longer than the window. */
 
 /* T10: shared explicit save position, adapted from the accepted provider selectors. */

@@ -3,7 +3,9 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { EagleTagMapping } from "../bindings/EagleTagMapping";
 import type { TagLabel } from "../bindings/TagLabel";
 import { fakeBackend } from "../test/backend";
+import { cssRule } from "../ui/cssRule";
 import { EagleTagStep } from "./EagleTagStep";
+import importCss from "./import.css?raw";
 
 const tag = (id: string, name: string, hasExternal: boolean): TagLabel => ({
   id,
@@ -119,5 +121,43 @@ describe("迁入向导：标签的外部对应", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "全部跳过" }));
     expect(closed).toBe(true);
+  });
+
+  it("超长 Eagle 标签名走截断名称组件，且与输入区拆开排布", async () => {
+    const longName = "eagle_source_tag_with_more_than_sixty_characters_for_mapping_test_01";
+    fakeBackend({
+      eagle_tag_mapping: {
+        ...mapping,
+        unmatched: [{ tag: tag("t-long", longName, false), count: 12, candidates: ["a", "b"] }],
+      },
+      external_suggestions: [],
+    });
+    render(<EagleTagStep libraryId="L1" onClose={() => {}} />);
+
+    const list = await screen.findByRole("list", { name: "未匹配外部对应的标签" });
+    const row = within(list).getByRole("listitem");
+    expect(row.classList.contains("eagle-tag-row")).toBe(true);
+    expect(row.querySelector(".eagle-tag-info .k-name")?.textContent).toBe(longName);
+
+    const controls = row.querySelector(".eagle-tag-controls");
+    expect(controls).not.toBeNull();
+    expect(within(controls as HTMLElement).getByRole("combobox", { name: `${longName} 的外部对应` })).toBeTruthy();
+    expect(within(controls as HTMLElement).getByRole("button", { name: `补上 ${longName} 的外部对应` })).toBeTruthy();
+    expect(within(controls as HTMLElement).getByRole("button", { name: `跳过 ${longName}` })).toBeTruthy();
+  });
+
+  it("样式规则允许长标签换行并保住外部对应输入框的最小可用宽度", () => {
+    const row = cssRule(importCss, ".eagle-tag-step .eagle-tag-row");
+    expect(row["flex-wrap"]).toBe("wrap");
+
+    const info = cssRule(importCss, ".eagle-tag-info");
+    expect(info["min-width"]).toBe("0");
+    expect(info["max-width"]).toBe("100%");
+
+    const controls = cssRule(importCss, ".eagle-tag-controls");
+    expect(controls["min-width"]).toBe("min(280px, 100%)");
+
+    const combo = cssRule(importCss, ".eagle-tag-controls > .k-combo");
+    expect(Number.parseInt(combo["min-width"], 10)).toBeGreaterThanOrEqual(140);
   });
 });
