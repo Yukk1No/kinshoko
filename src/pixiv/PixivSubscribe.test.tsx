@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { NewSubscription } from "../bindings/NewSubscription";
 import { fake, list, place, renderHome, setList } from "./PixivSubscribe.fixtures";
+import { inspectWork } from "../test/pixiv";
 
 describe("关注即订阅", () => {
-  it("展开的一格里关注：pixiv 上关注，同时订阅这位画师（只收新作，和已订阅的画师收进同一个库）；取消关注同时退订", async () => {
+  it("详情面板里关注：pixiv 上关注，同时订阅这位画师（只收新作，和已订阅的画师收进同一个库）；取消关注同时退订", async () => {
     renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: "作品1，小林" }));
-    const band = screen.getByRole("region", { name: "作品1，小林" });
+    const band = await inspectWork("作品1，小林");
     fireEvent.click(within(band).getByRole("button", { name: "关注" }));
     await within(band).findByRole("button", { name: "已关注，自动收" });
     expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "77", on: true });
@@ -33,8 +33,7 @@ describe("关注即订阅", () => {
   it("取消关注时退订写完之前按钮一直锁着，不会关注了却没订阅", async () => {
     let finish: () => void = () => {};
     renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: "作品1，小林" }));
-    const band = screen.getByRole("region", { name: "作品1，小林" });
+    const band = await inspectWork("作品1，小林");
     fireEvent.click(within(band).getByRole("button", { name: "关注" }));
     const followed = await within(band).findByRole("button", { name: "已关注，自动收" });
     await waitFor(() => expect(followed).toHaveProperty("disabled", false));
@@ -58,16 +57,14 @@ describe("关注即订阅", () => {
   it("订阅名单还没读到时关注按钮不能点", async () => {
     fake.on("subscriptions", () => new Promise(() => {}));
     renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: "作品1，小林" }));
-    const band = screen.getByRole("region", { name: "作品1，小林" });
+    const band = await inspectWork("作品1，小林");
     expect(within(band).getByRole("button", { name: "关注" })).toHaveProperty("disabled", true);
   });
 
   it("资料库还没读到时关注按钮不能点（否则会当成没有资料库而只关注不订阅）", async () => {
     fake.on("workspace_directories", () => new Promise(() => {}));
     renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: "作品1，小林" }));
-    const band = screen.getByRole("region", { name: "作品1，小林" });
+    const band = await inspectWork("作品1，小林");
     await waitFor(() => expect(fake.calls("subscriptions")).toHaveLength(1));
     expect(within(band).getByRole("button", { name: "关注" })).toHaveProperty("disabled", true);
   });
@@ -77,8 +74,7 @@ describe("关注即订阅", () => {
       throw { code: "subscriptionSource", reason: { code: "network" } };
     });
     renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: "作品1，小林" }));
-    const band = screen.getByRole("region", { name: "作品1，小林" });
+    const band = await inspectWork("作品1，小林");
     fireEvent.click(within(band).getByRole("button", { name: "关注" }));
     await within(band).findByRole("button", { name: "关注" });
     expect(fake.calls("subscription_add")).toHaveLength(0);

@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { type Ref, useCallback, useContext, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -50,6 +50,7 @@ export function PixivWall({
   busy = NOTHING_BUSY,
   onCollect,
   onCollectMany,
+  batching = false,
   onSection,
   onNearEnd,
   onArtist,
@@ -62,6 +63,8 @@ export function PixivWall({
   busy?: ReadonlySet<string>;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onCollectMany?: (works: PixivWork[], mode: BatchMode) => void;
+  /** 一次批量处理还没做完。 */
+  batching?: boolean;
   onSection?: (key: string) => void;
   onNearEnd?: () => void;
   onArtist?: (artist: Artist) => void;
@@ -131,14 +134,14 @@ export function PixivWall({
 
   const openWork = useCallback((work: PixivWork) => setFull({ work, page: 0 }), []);
 
-  // 详情面板显示画师眼下看着的那面墙的选择。
+  // 详情面板显示画师眼下看着的那面墙的选择。在绘制之前报：换了安全模式时面板不会先画一帧已经藏起的作品。
   const [owner] = useState(() => ({}));
   const report = inspector?.report;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!report) return;
     report(owner, active ? { works: selectedWorks, open: openWork, onArtist } : null);
   }, [report, owner, active, selectedWorks, openWork, onArtist]);
-  useEffect(() => () => report?.(owner, null), [report, owner]);
+  useLayoutEffect(() => () => report?.(owner, null), [report, owner]);
 
   const onCollectRef = useRef(onCollect);
   onCollectRef.current = onCollect;
@@ -234,6 +237,7 @@ export function PixivWall({
           onOpen={openWork}
           onCollect={onCollect}
           onCollectMany={onCollectMany}
+          batching={batching}
           onArtist={onArtist}
           onSelectAll={() => wallRef.current?.selectAll()}
           onClose={() => setMenu(null)}

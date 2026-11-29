@@ -4,6 +4,7 @@ import { emit } from "@tauri-apps/api/event";
 import { tipText } from "../test/tip";
 import type { NewSubscription } from "../bindings/NewSubscription";
 import { fake, list, place, renderHome, setList, stored } from "./PixivSubscribe.fixtures";
+import { inspectWork } from "../test/pixiv";
 
 const kobayashi = () => ({
   ...list[0],
@@ -273,8 +274,7 @@ describe("画师页", () => {
     setList([...list, kobayashi()]);
     fake.on("subscription_set_follow", () => new Promise(() => {}));
     renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: "作品1，小林" }));
-    const band = screen.getByRole("region", { name: "作品1，小林" });
+    const band = await inspectWork("作品1，小林");
     const follow = within(band).getByRole("button", { name: "关注" });
     await waitFor(() => expect(follow).toHaveProperty("disabled", false));
     fireEvent.click(follow);
@@ -289,8 +289,7 @@ describe("画师页", () => {
     setList([...list, kobayashi()]);
     fake.on("subscription_set_follow", () => new Promise(() => {}));
     renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: "作品1，小林" }));
-    const band = screen.getByRole("region", { name: "作品1，小林" });
+    const band = await inspectWork("作品1，小林");
     const follow = within(band).getByRole("button", { name: "关注" });
     await waitFor(() => expect(follow).toHaveProperty("disabled", false));
     fireEvent.click(follow);
@@ -309,8 +308,7 @@ describe("画师页", () => {
     await artistCards();
     fireEvent.click(within(await openMore("小林")).getByRole("menuitem", { name: "取消订阅（pixiv 上仍关注）" }));
     fireEvent.click(place("新作"));
-    fireEvent.click(await screen.findByRole("button", { name: "作品1，小林" }));
-    const band = screen.getByRole("region", { name: "作品1，小林" });
+    const band = await inspectWork("作品1，小林");
     expect(within(band).getByRole("button", { name: "关注" })).toHaveProperty("disabled", true);
   });
 

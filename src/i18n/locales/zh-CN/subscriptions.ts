@@ -269,6 +269,7 @@ export default {
     collectPartly_other: "{{count}} 页未能收进图库",
     animationSkipped: "动图不收进图库",
     open: "打开",
+    moreActions: "更多操作",
     details: "详情",
     selectAll: "全选",
     selectedWorks_other: "已选 {{count}} 件",

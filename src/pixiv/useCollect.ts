@@ -16,7 +16,7 @@ export type CollectedPages = ReadonlyMap<string, ReadonlySet<number>>;
 
 /**
  * 收图的方式。`pages` 为空时收全部页；`choose` 时先选保存目标；`again` 时已收的页也再收一次；
- * `bookmark` 时同时在 pixiv 收藏（#461 第 5 步：“收藏”是一个动作）。`from` 是点下去的那张卡（或展开的一格、
+ * `bookmark` 时同时在 pixiv 收藏（#461 第 5 步：“收藏”是一个动作）。`from` 是点下去的那张卡（或详情面板、
  * 全图），收好后从它飞一张缩略图到图标轨上的图库图标（#448）。
  */
 export type CollectOptions = {
@@ -54,6 +54,9 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
+  /** 一次批量处理正在做：做完之前不再开始第二次，免得两条队列同时写 pixiv。 */
+  const [batching, setBatching] = useState(false);
+  const batchingRef = useRef(false);
   /** 批量处理循环里读最新的已收标记与 pixiv 收藏：每做完一件都会变。 */
   const collectedRef = useRef(collected);
   collectedRef.current = collected;
@@ -161,8 +164,12 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
    */
   const runBatch = useCallback(
     async (works: PixivWork[], destination: SaveDestination, mode: BatchMode) => {
+      if (batchingRef.current) return;
+      batchingRef.current = true;
+      setBatching(true);
       setNotice(null);
       const outcome: BatchOutcome = { mode, done: 0, skipped: 0, failed: [] };
+      try {
       for (const work of works) {
         if (!alive.current) return;
         const fb = feedbackRef.current;
@@ -194,6 +201,10 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
         if (ok) outcome.done += 1;
         else outcome.failed.push(work);
       }
+      } finally {
+        batchingRef.current = false;
+        if (alive.current) setBatching(false);
+      }
       if (alive.current) setNotice(batchText(t, outcome));
     },
     [mark, refresh, t],
@@ -213,7 +224,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
   /** 多选的“收藏”或“收进图库”。保存目标在写任何东西之前定下；在对话框里取消时什么也不做。 */
   const collectMany = useCallback(
     (works: PixivWork[], mode: BatchMode) => {
-      if (!works.length) return;
+      if (!works.length || batchingRef.current) return;
       if (usable && remembered) void runBatch(works, remembered, mode);
       else setAsking({ works, options: {}, batch: mode });
     },
@@ -241,6 +252,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
     notice,
     collect,
     collectMany,
+    batching,
     asking,
     confirm,
     cancel: () => setAsking(null),

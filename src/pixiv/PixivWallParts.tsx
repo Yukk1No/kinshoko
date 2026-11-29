@@ -41,6 +41,7 @@ export function WorkMenu({
   onOpen,
   onCollect,
   onCollectMany,
+  batching = false,
   onArtist,
   onSelectAll,
   onClose,
@@ -51,6 +52,8 @@ export function WorkMenu({
   onOpen: (work: PixivWork) => void;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onCollectMany?: (works: PixivWork[], mode: BatchMode) => void;
+  /** 一次批量处理还没做完：两种批量处理都先不能点。 */
+  batching?: boolean;
   onArtist?: (artist: Artist) => void;
   onSelectAll: () => void;
   onClose: () => void;
@@ -81,10 +84,10 @@ export function WorkMenu({
       <PointerMenu point={target.point} label={t("browse.selectedWorks", { count: works.length })} onClose={onClose}>
         {onCollectMany && (
           <>
-            <MenuItem icon={icon(Heart)} onClick={() => onCollectMany(works, "favorite")}>
+            <MenuItem icon={icon(Heart)} disabled={batching} onClick={() => onCollectMany(works, "favorite")}>
               {t("browse.favorite")}
             </MenuItem>
-            <MenuItem icon={icon(ArrowDownToLine)} onClick={() => onCollectMany(works, "collect")}>
+            <MenuItem icon={icon(ArrowDownToLine)} disabled={batching} onClick={() => onCollectMany(works, "collect")}>
               {t("browse.collect")}
             </MenuItem>
           </>

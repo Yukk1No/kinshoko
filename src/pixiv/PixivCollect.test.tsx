@@ -4,7 +4,7 @@ import type { CollectedWork } from "../bindings/CollectedWork";
 import type { HandReport } from "../bindings/HandReport";
 import type { PixivWork } from "../bindings/PixivWork";
 import { SaveDestinationProvider } from "../library/SaveDestination";
-import { inspectWork } from "../test/pixiv";
+import { inspectWork, openPanelMenu, panelAction } from "../test/pixiv";
 import { chooseOption } from "../test/select";
 import { useCollect } from "./useCollect";
 import { card, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
@@ -73,8 +73,10 @@ describe("应用内浏览的收图", () => {
     setup({ libraryId: "L", folderId: null });
     renderHome();
     const band = await inspectWork("作品1，画师");
-    await waitFor(() => expect(within(band).getByRole("button", { name: "再收一次" })).toBeTruthy());
-    fireEvent.click(within(band).getByRole("button", { name: "收到别处…" }));
+    await waitFor(() => expect(within(band).getByText("已收")).toBeTruthy());
+    const more = await openPanelMenu(band);
+    expect(within(more).getByRole("menuitem", { name: "再收一次" })).toBeTruthy();
+    fireEvent.click(within(more).getByRole("menuitem", { name: "收到别处…" }));
     const dialog = await screen.findByRole("dialog", { name: "收进哪里" });
     await chooseOption(within(dialog).getByRole("combobox", { name: "文件夹" }), /人体/);
     fireEvent.click(within(dialog).getByRole("button", { name: "收进图库" }));
@@ -161,19 +163,21 @@ describe("应用内浏览的收图", () => {
     renderHome();
     const band = await inspectWork("作品1，画师");
     await waitFor(() => expect(within(band).getByText("已收藏")).toBeTruthy());
-    fireEvent.click(within(band).getByRole("button", { name: "取消 pixiv 收藏" }));
+    await panelAction(band, "取消 pixiv 收藏");
     await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1));
     expect(db.fake.calls("subscription_set_bookmark")[0].args).toEqual({ illustId: "1", on: false, private: false });
     // 没收藏了，又能点“收藏”；图库里那张还在（已收、再收一次）。
     expect(within(band).getByRole("button", { name: "收藏" })).toBeTruthy();
-    expect(within(band).getByRole("button", { name: "再收一次" })).toBeTruthy();
+    expect(within(band).getByText("已收")).toBeTruthy();
+    expect(within(band).getByText("未收藏")).toBeTruthy();
 
     db.fake.on("subscription_set_bookmark", () => {
       throw { code: "subscriptionSource", reason: { code: "network" } };
     });
     fireEvent.click(within(band).getByRole("button", { name: "收藏" }));
     expect((await screen.findByRole("alert")).textContent).toContain("无法加入 pixiv 收藏");
-    await waitFor(() => expect(within(band).queryByRole("button", { name: "取消 pixiv 收藏" })).toBeNull());
+    await waitFor(() => expect(within(band).getByText("未收藏")).toBeTruthy());
+    expect(within(band).getByRole("button", { name: "收藏" })).toHaveProperty("disabled", false);
   });
 
   it("取消 pixiv 收藏还在写时，“收藏”不能点", async () => {
@@ -187,7 +191,7 @@ describe("应用内浏览的收图", () => {
     renderHome();
     const band = await inspectWork("作品1，画师");
     await waitFor(() => expect(within(band).getByText("已收藏")).toBeTruthy());
-    fireEvent.click(within(band).getByRole("button", { name: "取消 pixiv 收藏" }));
+    await panelAction(band, "取消 pixiv 收藏");
     expect(within(band).getByRole("button", { name: "收藏" })).toHaveProperty("disabled", true);
   });
 

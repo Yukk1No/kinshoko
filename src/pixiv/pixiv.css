@@ -304,12 +304,6 @@
   align-items: center;
 }
 
-.pw-insp-state dt {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-2);
-}
-
 .pw-insp-state dd {
   display: inline-flex;
   align-items: center;

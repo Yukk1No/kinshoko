@@ -61,6 +61,7 @@ export function WallView({
         busy={collecting.busy}
         onCollect={collecting.collect}
         onCollectMany={collecting.collectMany}
+        batching={collecting.batching}
         onSection={onSection}
         onNearEnd={onNearEnd}
         onArtist={onArtist}

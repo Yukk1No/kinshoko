@@ -22,7 +22,7 @@ export function FeedView({
   const sections = useMemo<WallSection[]>(() => [{ key: feed.kind, works: state.works }], [feed.kind, state.works]);
   const empty = state.done && !state.loading && !state.error && !state.works.length;
   return (
-    // 换了流（例如换周榜）就换一面新墙：展开的一格与看全图都跟着旧作品走，不能留下来。
+    // 换了流（例如换周榜）就换一面新墙：选择、详情与看全图都跟着旧作品走，不能留下来。
     <WallView
       key={JSON.stringify(feed)}
       sections={sections}

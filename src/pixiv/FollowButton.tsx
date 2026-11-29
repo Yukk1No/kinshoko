@@ -9,12 +9,15 @@ export function FollowButton({
   userId,
   followed,
   busy = false,
+  quiet = false,
   onToggle,
 }: {
   userId: string;
   followed: boolean;
   /** 正在写：写完之前不再接受点击。 */
   busy?: boolean;
+  /** 详情面板里：无底的小按钮，不抢作品的注意力。 */
+  quiet?: boolean;
   onToggle: () => void;
 }) {
   const { t } = useTranslation("subscriptions");
@@ -29,7 +32,7 @@ export function FollowButton({
     (!!removing && !!subs?.pending(removing.id)) ||
     (!!subs && !subs.ready);
   return (
-    <button type="button" className="k-btn" aria-pressed={followed} disabled={writing} onClick={onToggle}>
+    <button type="button" className={quiet ? "k-btn is-sm is-quiet" : "k-btn"} aria-pressed={followed} disabled={writing} onClick={onToggle}>
       {subscribed ? t("browse.followedSubscribed") : followed ? t("browse.followed") : t("browse.follow")}
     </button>
   );

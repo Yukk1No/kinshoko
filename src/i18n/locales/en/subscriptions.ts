@@ -294,6 +294,7 @@ const subscriptions: Translation<typeof zh> = {
     collectPartly_other: "{{count}} pages weren't added to the library",
     animationSkipped: "Animations aren't added to the library",
     open: "Open",
+    moreActions: "More actions",
     details: "Details",
     selectAll: "Select all",
     selectedWorks_one: "{{count}} work selected",

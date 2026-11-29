@@ -178,6 +178,18 @@ describe("订阅页主区", () => {
     expect(screen.queryByRole("complementary", { name: "详情" })).toBeNull();
   });
 
+  it("打开安全模式时选中的 R-18 作品离开详情面板", async () => {
+    const view = render(<PixivHome safe={false} />);
+    fireEvent.click(await screen.findByRole("option", { name: "作品2，画师" }));
+    fireEvent.keyDown(document.body, { key: "i" });
+    const panel = screen.getByRole("complementary", { name: "详情" });
+    expect(within(panel).getByRole("heading", { name: "作品2" })).toBeTruthy();
+    view.rerender(<PixivHome safe />);
+    expect(screen.queryByRole("option", { name: "作品2，画师" })).toBeNull();
+    expect(within(panel).queryByRole("heading", { name: "作品2" })).toBeNull();
+    expect(within(panel).getByRole("note")).toBeTruthy();
+  });
+
   it("右键菜单跟着选择：一件作品、几件作品与空白处", async () => {
     render(<PixivHome safe={false} />);
     const labels = (menu: HTMLElement) =>
