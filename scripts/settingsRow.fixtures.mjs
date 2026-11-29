@@ -18,7 +18,13 @@ ${SHARED_CSS}
 <div class="k-dialog k-settings-dialog">
   <section class="k-settings">
     <div class="k-set-body">
-      <nav class="k-set-nav"><h2 class="k-title">Settings</h2></nav>
+      <nav class="k-set-nav">
+        <h2 class="k-title">Settings</h2>
+        <div class="k-set-tabs" style="overflow-y:scroll">
+          <button type="button" class="k-set-tab"><span class="k-list-icon">I</span><span class="k-label">Auto-tagging</span></button>
+          <button type="button" class="k-set-tab"><span class="k-list-icon">I</span><span class="k-label">Subscriptions</span></button>
+        </div>
+      </nav>
       <div class="k-dialog-height k-set-main">
         <div class="k-set-page">
           <div class="k-set-group"><ul class="k-list k-set-list">
@@ -98,8 +104,17 @@ ${SHARED_CSS}
               <div class="k-set-row-main">
                 <div class="k-list-text"><div class="k-list-title">截图</div></div>
                 <div class="k-list-end">
-                  <input class="k-key-recorder" placeholder="按下新的组合键…" readonly />
+                  <textarea class="k-key-recorder" rows="1" placeholder="按下新的组合键…" readonly></textarea>
                   <button type="button" class="k-btn is-sm"><span class="k-label">取消</span></button>
+                </div>
+              </div>
+            </li>
+            <li class="k-list-row k-set-row is-recording" data-case="keys-recording-en">
+              <div class="k-set-row-main">
+                <div class="k-list-text"><div class="k-list-title">Screenshot</div></div>
+                <div class="k-list-end">
+                  <textarea class="k-key-recorder" rows="1" placeholder="Press a new key combination…" readonly></textarea>
+                  <button type="button" class="k-btn is-sm"><span class="k-label">Cancel</span></button>
                 </div>
               </div>
             </li>
@@ -199,6 +214,46 @@ ${SHARED_CSS}
           <div class="k-list-text"><div class="k-list-title">Model package</div></div>
           <div class="k-list-end">
             <button type="button" class="k-btn is-sm"><span class="k-label">Import model package…</span></button>
+          </div>
+        </div>
+      </li>
+      <li class="k-list-row k-set-row" data-case="backup-confirm-en">
+        <div class="k-set-row-main">
+          <span class="k-list-icon">I</span>
+          <div class="k-list-text"><div class="k-list-title">Preferences</div></div>
+          <div class="k-list-end">
+            <button type="button" class="k-btn is-sm"><span class="k-label">Restore…</span></button>
+          </div>
+        </div>
+        <div class="k-set-row-below">
+          <div class="k-set-row-below-body">
+            <div class="k-confirm">
+              <p>Display as sRGB: off, takes effect after restart.</p>
+              <div class="k-confirm-actions">
+                <button type="button" class="k-btn is-sm is-primary"><span class="k-label">Replace preferences</span></button>
+                <button type="button" class="k-btn is-sm"><span class="k-label">Cancel</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </li>
+      <li class="k-list-row k-set-row" data-case="update-version-en">
+        <div class="k-set-row-main">
+          <span class="k-list-icon">I</span>
+          <div class="k-list-text"><div class="k-list-title">Current version</div></div>
+          <div class="k-list-end">
+            <span class="k-list-meta">Kinshoko 1.2.0-beta.1</span>
+            <span class="k-pill is-ok"><span class="k-label">Up to date</span></span>
+          </div>
+        </div>
+      </li>
+      <li class="k-list-row k-set-row" data-case="subscriptions-account-en">
+        <div class="k-set-row-main">
+          <span class="k-list-icon">I</span>
+          <div class="k-list-text"><div class="k-list-title">Account</div></div>
+          <div class="k-list-end">
+            <span class="k-list-meta">Not signed in yet</span>
+            <span class="k-pill is-warn"><span class="k-label">Needs attention</span></span>
           </div>
         </div>
       </li>

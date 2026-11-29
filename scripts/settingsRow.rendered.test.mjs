@@ -130,6 +130,9 @@ try {
           const isRuntimeDisplay = row.classList.contains("is-runtime-display");
           const hasSelect = end.querySelector(":scope > .k-select") !== null;
           const rowWidth = Math.round(row.getBoundingClientRect().width);
+          const endWidth = Math.round(end.getBoundingClientRect().width);
+          const siblingWidth = sibling ? Math.round(sibling.getBoundingClientRect().width) : 0;
+          const canFitBeside = meta && sibling ? 96 + 8 + siblingWidth <= endWidth : true;
           let metaBesideControl = true;
           let metaWidth = null;
           if (meta && sibling) {
@@ -138,16 +141,43 @@ try {
             metaBesideControl = mr.right <= sr.left + 1 && mr.top < sr.bottom - 1 && sr.top < mr.bottom - 1;
             metaWidth = Math.round(mr.width);
           }
+          const brokenWords = [];
+          const wordTargets = row.querySelectorAll(
+            ".k-list-meta, .k-btn, .k-seg-item, .k-pill, .k-confirm-actions, .backup-snapshots",
+          );
+          for (const el of wordTargets) {
+            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            let node;
+            while ((node = walker.nextNode())) {
+              const textContent = node.nodeValue ?? "";
+              for (const m of textContent.matchAll(/[A-Za-z0-9]+(?:'[A-Za-z0-9]+)*/g)) {
+                if (m[0].length < 2) continue;
+                const range = document.createRange();
+                range.setStart(node, m.index);
+                range.setEnd(node, m.index + m[0].length);
+                const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+                if (lines > 1) brokenWords.push(m[0]);
+              }
+            }
+          }
           const recorder = end.querySelector(".k-key-recorder");
           let recorderClip = null;
           if (recorder) {
-            const cs = getComputedStyle(recorder);
-            ctx.font = cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
-            const textW = ctx.measureText(recorder.placeholder).width;
-            const innerW = recorder.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-            recorderClip = Math.round((textW - innerW) * 10) / 10;
+            if (recorder.tagName === "TEXTAREA") {
+              recorderClip =
+                Math.round(
+                  Math.max(recorder.scrollWidth - recorder.clientWidth, recorder.scrollHeight - recorder.clientHeight) *
+                    10,
+                ) / 10;
+            } else {
+              const cs = getComputedStyle(recorder);
+              ctx.font = cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
+              const textW = ctx.measureText(recorder.placeholder).width;
+              const innerW = recorder.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+              recorderClip = Math.round((textW - innerW) * 10) / 10;
+            }
           }
-          const verticalClip = [...end.querySelectorAll(".k-btn, .k-seg-item")].some((el) => {
+          const verticalClip = [...row.querySelectorAll(".k-btn, .k-seg-item, .k-pill")].some((el) => {
             const ov = getComputedStyle(el).overflowY;
             if (ov !== "visible" && el.scrollHeight > el.clientHeight + 1) return true;
             const label = el.querySelector(".k-label");
@@ -158,9 +188,11 @@ try {
             rowWidth,
             isRuntimeDisplay,
             selectNarrowFallback: hasSelect && rowWidth <= 220,
+            canFitBeside,
             hasIcon: icon !== null,
             iconVisible,
             verticalClip,
+            brokenWords,
             overflowRight: Math.round((maxRight - lr.right) * 10) / 10,
             overflowLeft: Math.round((lr.left - minLeft) * 10) / 10,
             wrapped: end.getBoundingClientRect().top >= text.getBoundingClientRect().bottom - 1,
@@ -171,7 +203,14 @@ try {
             recorderClip,
           };
         });
-        return { listScrollOverflow: list.scrollWidth - list.clientWidth, rows };
+        const navTabsClipped = [...document.querySelectorAll(".k-set-tab")].filter((t) => {
+          const span = t.querySelector(".k-label");
+          return (
+            t.scrollWidth > t.clientWidth + 1 ||
+            (span !== null && span.getBoundingClientRect().right > t.getBoundingClientRect().right + 1)
+          );
+        }).length;
+        return { listScrollOverflow: list.scrollWidth - list.clientWidth, navTabsClipped, rows };
       })()\`,
     });
     results.push({ label: vp.label, tag: vp.tag, ...res.result.value });
@@ -265,12 +304,13 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
       );
       expect(clipped).toEqual([]);
       expect(result.listScrollOverflow).toBeLessThanOrEqual(1);
+      expect(result.navTabsClipped).toBe(0);
     },
     60000,
   );
 
   it.each(VIEWPORTS.filter((v) => v.narrow).map((v) => [v.label]))(
-    "keeps icon and title on the same line, status beside its control, and recorder prompt unclipped at %s",
+    "keeps icon and title on the same line, status beside its control when room permits, no mid-word splits, and recorder prompt unclipped at %s",
     (label) => {
       const result = getMeasurements().byLabel.get(label);
       const splitIcons = result.rows.filter((r) => r.iconTextSplit);
@@ -278,19 +318,19 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
       const visibleIconsAtUltraNarrow = result.rows.filter((r) => r.hasIcon && r.rowWidth <= 160 && r.iconVisible);
       expect(visibleIconsAtUltraNarrow).toEqual([]);
       const stackedMeta = result.rows.filter(
-        (r) => !r.isRuntimeDisplay && !r.selectNarrowFallback && !r.metaBesideControl,
+        (r) => !r.isRuntimeDisplay && !r.selectNarrowFallback && r.canFitBeside && !r.metaBesideControl,
       );
       expect(stackedMeta).toEqual([]);
+      const midWordBreaks = result.rows.filter((r) => r.brokenWords.length > 0);
+      expect(midWordBreaks).toEqual([]);
       const crampedMeta = result.rows.filter(
         (r) =>
           (r.name === "autotag-status" || r.name === "autotag-downloading-en" || r.name === "autotag-resume-en") &&
           r.metaWidth !== null &&
-          r.metaWidth < (r.rowWidth <= 160 ? 28 : r.name === "autotag-resume-en" && r.rowWidth < 260 ? 64 : 96),
+          r.metaWidth < 96,
       );
       expect(crampedMeta).toEqual([]);
-      const clippedRecorders = result.rows.filter(
-        (r) => r.rowWidth > 160 && r.recorderClip !== null && r.recorderClip > -4,
-      );
+      const clippedRecorders = result.rows.filter((r) => r.recorderClip !== null && r.recorderClip > 1);
       expect(clippedRecorders).toEqual([]);
     },
   );
