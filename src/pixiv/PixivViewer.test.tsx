@@ -73,6 +73,8 @@ describe("订阅页查看器的 Dock", () => {
     fireEvent.keyDown(viewer(), { key: "ArrowRight" });
     // 已收已收藏：什么都做完了，没有实底。
     expect(primaries()).toHaveLength(0);
+    // 翻到本来就是这样的作品时不跳。
+    expect(viewerDock().querySelector(".is-new")).toBeNull();
     expect(dockButtons()).toEqual(expect.arrayContaining(["取消 pixiv 收藏", "已收进图库", "在 pixiv 打开"]));
   });
 
@@ -109,6 +111,9 @@ describe("订阅页查看器的 Dock", () => {
     expect(db.fake.calls("subscription_set_bookmark")[0].args).toMatchObject({ on: true });
     await waitFor(() => expect(dockButtons()).toContain("取消 pixiv 收藏"));
     expect(viewerTitle()).toBe("作品1");
+    // 刚收藏的心形与刚收好的勾形轻轻一跳。
+    expect(viewerDock().querySelector(".pw-viewer-heart.is-new")).not.toBeNull();
+    await waitFor(() => expect(viewerDock().querySelector(".pw-viewer-check.is-new")).not.toBeNull());
 
     fireEvent.click(within(viewerDock()).getByRole("button", { name: "取消 pixiv 收藏" }));
     await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(2));

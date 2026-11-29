@@ -275,7 +275,7 @@
   opacity: 0;
   transition:
     opacity var(--t-fast) var(--ease),
-    scale var(--t-fast) var(--ease);
+    scale var(--t-fast) var(--spring);
 }
 
 .pw-card:hover + .pw-heart,
@@ -292,6 +292,11 @@
 .pw-heart-filled path,
 .pw-canvas > .pw-heart:hover:not(:disabled) path {
   fill: currentColor;
+}
+
+/* 悬停时心形按钮稍稍放大，按下时缩回（#737 定稿的微交互）。 */
+.pw-canvas > .pw-heart:hover:not(:disabled) {
+  scale: 1.06;
 }
 
 .pw-canvas > .pw-heart:active:not(:disabled) {

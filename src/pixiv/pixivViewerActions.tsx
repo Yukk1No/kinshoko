@@ -1,5 +1,5 @@
 import { ArrowDownToLine, Check, ExternalLink, FolderInput, Heart, RotateCw, User } from "kubai-icons-react/line";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -50,6 +50,18 @@ export function usePixivViewerActions({
   const multi = state.pages > 1;
   const pageCollected = !!collected?.has(page);
   const onlyPage = multi ? [page] : null;
+  const done = multi ? pageCollected : state.allCollected;
+  // 在这一页上刚收藏、刚收好时心形与勾形轻轻一跳；翻到别的页、打开查看器时已是这样的不跳。
+  const changed = useRef<{ key: string; bookmarked: boolean; done: boolean; pop: Set<"heart" | "check"> } | null>(null);
+  const key = `${work.id}:${page}`;
+  const before = changed.current;
+  const pop = before?.key === key ? before.pop : new Set<"heart" | "check">();
+  if (before?.key === key) {
+    if (!before.bookmarked && state.bookmarked) pop.add("heart");
+    if (!before.done && done) pop.add("check");
+  }
+  changed.current = { key, bookmarked: state.bookmarked, done, pop };
+  const popClass = (mark: "heart" | "check") => (pop.has(mark) ? " is-new" : "");
 
   const favorite = () => onCollect?.(work, { bookmark: true, from: from() });
   const bookmark = () => void feedback?.setBookmark(work, true);
@@ -91,17 +103,16 @@ export function usePixivViewerActions({
       id: "unbookmark",
       label: t("browse.unbookmark"),
       pressed: true,
-      icon: <span className="pw-viewer-heart is-on">{dockIcon(Heart)}</span>,
+      icon: <span className={`pw-viewer-heart is-on${popClass("heart")}`}>{dockIcon(Heart)}</span>,
       disabled: bookmarking,
     });
   const primaryTaken = slots.some((slot) => slot !== "sep" && slot.tone === "primary");
   if (collectable) {
-    const done = multi ? pageCollected : state.allCollected;
     if (done)
       slots.push({
         id: "collected",
         label: multi ? t("browse.pageCollected") : t("browse.collectedInLibrary"),
-        icon: <span className="pw-viewer-check">{dockIcon(Check)}</span>,
+        icon: <span className={`pw-viewer-check${popClass("check")}`}>{dockIcon(Check)}</span>,
         disabled: busy,
         menu: collectedMenu,
         menuWidth: 200,
