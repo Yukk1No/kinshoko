@@ -1,0 +1,473 @@
+// Deep shared masonry wall module: hides geometry, virtualization, scroll anchors, reflow, zoom, and interactions.
+
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { resolveCachedCardNode, type RenderedItemCache } from "./itemNodeCache";
+import {
+  captureAnchor,
+  layoutSections,
+  visible,
+  type Layout,
+  type LayoutBreak,
+  type LayoutInputItem,
+  type SectionLayout,
+} from "./layout";
+import {
+  DEFAULT_CAP_RATIO,
+  DEFAULT_GAP,
+  DEFAULT_OVERSCAN,
+  DEFAULT_PAD,
+  DEFAULT_TARGET,
+  type MasonryWallProps,
+  type WallItem,
+  type WallScrollerProps,
+  type WallSectionInput,
+} from "./types";
+import { createInteractionState, useWallInteractions } from "./useWallInteractions";
+import { createReflowState, type LiveGeometry, useWallReflow } from "./useWallReflow";
+import { createViewportState, type LiveViewportSnapshot, useWallViewport } from "./useWallViewport";
+
+const EMPTY_SET: ReadonlySet<string> = new Set();
+
+const layoutItemCache = new WeakMap<WallItem, LayoutInputItem>();
+
+function toLayoutInput(items: readonly WallItem[]): readonly LayoutInputItem[] {
+  return items.map((item) => {
+    const cached = layoutItemCache.get(item);
+    if (cached && cached.w === item.width && cached.h === item.height && cached.inset === item.inset) {
+      return cached;
+    }
+    const next: LayoutInputItem = { w: item.width, h: item.height, inset: item.inset };
+    layoutItemCache.set(item, next);
+    return next;
+  });
+}
+
+export function MasonryWall<T extends WallItem>({
+  ref,
+  items,
+  sections,
+  cardAdapter,
+  density = DEFAULT_TARGET,
+  uiScale = 1,
+  gap = DEFAULT_GAP,
+  pad = DEFAULT_PAD,
+  capRatio = DEFAULT_CAP_RATIO,
+  overscan = DEFAULT_OVERSCAN,
+  onDensityPreview,
+  onDensityCommit,
+  holdReflow = false,
+  settle = null,
+  animateReflow = true,
+  smoothWheel = true,
+  zoomable = true,
+  hasMore = false,
+  anchorStorageKey = null,
+  mapStoredAnchor,
+  suspended = false,
+  nearEndOffset = 1200,
+  onNearEnd,
+  onTopSectionChange,
+  selection,
+  tray = null,
+  renderBreak,
+  onViewportChange,
+  onContainerKeyDown,
+  className,
+  canvasClassName,
+  role,
+  ariaLabel,
+  ariaMultiselectable,
+  empty,
+  beforeCanvas,
+  canvasAfterItems,
+  afterCanvas,
+  renderScroller,
+}: MasonryWallProps<T>) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const reflowRef = useRef(createReflowState());
+  const viewportRef = useRef(createViewportState(anchorStorageKey));
+  const interactionRef = useRef(createInteractionState());
+  const placedRef = useRef<SectionLayout[] | null>(null);
+  const renderedCache = useRef<RenderedItemCache<T>>(new Map());
+  const nextCache: RenderedItemCache<T> = new Map();
+
+  const [previewDensity, setPreviewDensity] = useState<number | null>(null);
+  const prevDensityRef = useRef(density);
+  if (prevDensityRef.current !== density) {
+    prevDensityRef.current = density;
+    if (previewDensity !== null) setPreviewDensity(null);
+  }
+
+  const singleSection = sections === undefined;
+  const scaledGap = gap / uiScale;
+  const scaledPad = pad / uiScale;
+  const scaledTarget = (previewDensity ?? density) / uiScale;
+
+  const normalizedSections = useMemo<readonly WallSectionInput<T>[]>(() => {
+    if (sections !== undefined) return sections;
+    return [
+      {
+        key: "default",
+        items: items ?? [],
+        break: tray ? { kind: "tray", at: tray.at, count: tray.count, pad: tray.pad / uiScale } : null,
+      },
+    ];
+  }, [sections, items, tray, uiScale]);
+
+  const flatItems = useMemo(() => {
+    if (singleSection) return items ?? [];
+    return normalizedSections.flatMap((section) => section.items);
+  }, [singleSection, items, normalizedSections]);
+
+  const ids = useMemo(() => flatItems.map((item) => item.id), [flatItems]);
+  const position = useMemo(() => new Map(ids.map((id, i) => [id, i])), [ids]);
+  const itemById = useMemo(() => new Map(flatItems.map((item) => [item.id, item])), [flatItems]);
+  const trayIds = useMemo(() => (tray ? new Set(ids.slice(tray.at, tray.at + tray.count)) : EMPTY_SET), [ids, tray]);
+
+  const liveGeometryRef = useRef<LiveGeometry>({ layout: null, ids });
+  const liveViewportRef = useRef<LiveViewportSnapshot>({
+    layout: null,
+    ids,
+    sections: [],
+    sectionsInput: normalizedSections,
+    totalHeight: 0,
+    viewportHeight: 0,
+    width: 0,
+    density,
+    previewDensity,
+    hasMore,
+    nearEndOffset,
+    anchorStorageKey,
+    singleSection,
+  });
+
+  const syncMountProxy = useRef<(el: HTMLElement) => void>(() => {});
+  const syncMountStable = useCallback((el: HTMLElement) => syncMountProxy.current(el), []);
+
+  const { size, prepareReflow, scheduleReflow, holdForDoubleClick, applyAfterLayout } = useWallReflow({
+    scrollerRef,
+    reflowRef,
+    viewportRef,
+    liveRef: liveGeometryRef,
+    syncMount: syncMountStable,
+    holdReflow,
+    settle,
+    animateReflow,
+  });
+
+  const { mount, syncMount, onScroll, checkEdges, saveMappedAnchor } = useWallViewport({
+    scrollerRef,
+    viewportRef,
+    liveViewportRef,
+    overscan,
+    smoothWheelEnabled: smoothWheel,
+    zoomable,
+    anchorStorageKey,
+    mapStoredAnchor,
+    onDensityPreview,
+    onDensityCommit,
+    onNearEnd,
+    onTopSectionChange,
+    prepareReflow,
+    setPreviewDensity,
+  });
+  syncMountProxy.current = syncMount;
+
+  const resolvedSections = useMemo(() => {
+    const inputs = normalizedSections.map((section) => {
+      let resolvedBreak: LayoutBreak | null = null;
+      if (section.break) {
+        if (section.break.kind === "band") {
+          const rawHeight = section.break.height;
+          resolvedBreak = {
+            kind: "band",
+            at: section.break.at,
+            height: typeof rawHeight === "function" ? rawHeight(size.height) : rawHeight,
+          };
+        } else {
+          resolvedBreak = section.break;
+        }
+      }
+      return { key: section.key, items: toLayoutInput(section.items), break: resolvedBreak };
+    });
+    const result = layoutSections(
+      inputs,
+      { width: size.width, target: scaledTarget, gap: scaledGap, pad: scaledPad, capRatio },
+      placedRef.current,
+    );
+    placedRef.current = result.sections;
+    return result;
+  }, [normalizedSections, size.width, size.height, scaledTarget, scaledGap, scaledPad, capRatio]);
+
+  const placed = resolvedSections.sections;
+  const totalHeight = resolvedSections.totalHeight;
+  const primaryLayout: Layout = placed[0]?.layout ?? {
+    columns: 1,
+    columnWidth: 1,
+    height: 0,
+    boxes: [],
+    lanes: [[]],
+    breakBox: null,
+    breakKind: null,
+  };
+
+  liveGeometryRef.current = { layout: singleSection ? primaryLayout : null, ids };
+  liveViewportRef.current = {
+    layout: singleSection ? primaryLayout : null,
+    ids,
+    sections: placed,
+    sectionsInput: normalizedSections,
+    totalHeight,
+    viewportHeight: size.height,
+    width: size.width,
+    density,
+    previewDensity,
+    hasMore,
+    nearEndOffset,
+    anchorStorageKey,
+    singleSection,
+  };
+
+  const {
+    handlersRef,
+    selectAll,
+    prepareTrayOpen,
+    prepareTrayClose,
+    handleBlankClick,
+    handleTrayBackgroundClick,
+    handleContextMenuCapture,
+    handleWallKeyDown,
+  } = useWallInteractions({
+    scrollerRef,
+    interactionRef,
+    viewportRef,
+    reflowRef,
+    ids,
+    items: flatItems,
+    itemById,
+    position,
+    layout: primaryLayout,
+    tray,
+    trayIds,
+    selection,
+    suspended,
+    margin: scaledGap,
+    syncMount,
+    prepareReflow,
+    holdForDoubleClick,
+    onContainerKeyDown,
+  });
+
+  useLayoutEffect(() => {
+    applyAfterLayout({
+      layout: primaryLayout,
+      ids,
+      itemCount: flatItems.length,
+      hasMore,
+      anchorStorageKey: singleSection ? anchorStorageKey : null,
+      saveMappedAnchor,
+      onPostSync: (el) => {
+        if (!singleSection) checkEdges(el.scrollTop, el.clientHeight);
+      },
+    });
+  }, [
+    applyAfterLayout,
+    primaryLayout,
+    ids,
+    flatItems.length,
+    hasMore,
+    anchorStorageKey,
+    singleSection,
+    saveMappedAnchor,
+    checkEdges,
+  ]);
+
+  useEffect(() => {
+    if (singleSection && !onNearEnd && !onTopSectionChange) return;
+    const el = scrollerRef.current;
+    // Pass normalizedSections/totalHeight via live snapshot sync check so edge trigger stays aligned on input/height updates.
+    if (normalizedSections && totalHeight >= 0) {
+      checkEdges(el ? el.scrollTop : viewportRef.current.scrollTop, el ? el.clientHeight : size.height);
+    }
+  }, [singleSection, onNearEnd, onTopSectionChange, checkEdges, normalizedSections, totalHeight, size.height]);
+
+  const lastOpenedId = interactionRef.current.lastOpened;
+  const mountedSingle = useMemo(() => {
+    if (!singleSection) return null;
+    const found = new Set(visible(primaryLayout, mount.top, mount.bottom));
+    const reflow = reflowRef.current;
+    for (const id of [lastOpenedId, ...reflow.beforeReflow.keys(), ...reflow.motions.keys()]) {
+      const i = id === null || reflow.trayMotion?.flights.has(id) ? undefined : position.get(id);
+      if (i !== undefined) found.add(i);
+    }
+    return [...found].sort((a, b) => a - b);
+  }, [singleSection, primaryLayout, mount, position, lastOpenedId]);
+
+  const onViewportChangeRef = useRef(onViewportChange);
+  onViewportChangeRef.current = onViewportChange;
+  useEffect(() => {
+    onViewportChangeRef.current?.({
+      layout: primaryLayout,
+      mount,
+      scrollDirection: viewportRef.current.scrollDirection,
+      viewportHeight: size.height,
+      width: size.width,
+    });
+  }, [primaryLayout, mount, size.height, size.width]);
+
+  useLayoutEffect(() => {
+    renderedCache.current = nextCache;
+  });
+
+  const scrollToSection = useCallback(
+    (key: string) => {
+      const s = placed.find((entry) => entry.key === key);
+      if (s && scrollerRef.current) scrollerRef.current.scrollTo?.({ top: s.top, behavior: "smooth" });
+    },
+    [placed],
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      scroller: () => scrollerRef.current,
+      layout: () => liveGeometryRef.current.layout,
+      layoutSnapshot: () => ({
+        boxes: new Map(liveGeometryRef.current.layout ? ids.map((id, i) => [id, primaryLayout.boxes[i]]) : []),
+        scrollTop: scrollerRef.current?.scrollTop ?? 0,
+      }),
+      prepareReflow,
+      scheduleReflow,
+      beginRestore: () => {
+        viewportRef.current.restoring = true;
+      },
+      restoring: () => viewportRef.current.restoring,
+      getAnchor: () => viewportRef.current.anchor,
+      setAnchor: (next) => {
+        viewportRef.current.anchor = next;
+      },
+      visibleItemId: () => {
+        const el = scrollerRef.current;
+        const cur = liveGeometryRef.current.layout;
+        if (!el || !cur) return null;
+        return captureAnchor(cur, liveGeometryRef.current.ids, el.scrollTop, el.clientHeight)?.id ?? null;
+      },
+      previewDensity: (value) => {
+        prepareReflow();
+        setPreviewDensity(value);
+      },
+      selectAll,
+      scrollToSection,
+      prepareTrayOpen,
+      prepareTrayClose,
+    }),
+    [ids, primaryLayout, prepareReflow, scheduleReflow, selectAll, scrollToSection, prepareTrayOpen, prepareTrayClose],
+  );
+
+  const setScrollerNode = useCallback((node: HTMLDivElement | null) => {
+    scrollerRef.current = node;
+  }, []);
+
+  const selectedSet = selection?.selected ?? EMPTY_SET;
+  const interactive = !!selection;
+  const breakBox = singleSection && primaryLayout.breakKind === "tray" ? primaryLayout.breakBox : null;
+
+  const renderedItems: ReactNode[] = [];
+  if (singleSection && mountedSingle) {
+    const itemsList = flatItems;
+    for (const i of mountedSingle) {
+      const item = itemsList[i];
+      if (!item) continue;
+      const box = primaryLayout.boxes[i];
+      const trayIndex = tray && i >= tray.at && i < tray.at + tray.count ? i - tray.at + 1 : 0;
+      renderedItems.push(
+        resolveCachedCardNode({
+          item,
+          index: i,
+          box,
+          selected: selectedSet.has(item.id),
+          trayIndex,
+          adapter: cardAdapter,
+          prevCache: renderedCache.current,
+          nextCache,
+          handlersRef,
+          interactive,
+        }),
+      );
+    }
+  } else {
+    let sectionOffset = 0;
+    for (let sIdx = 0; sIdx < placed.length; sIdx++) {
+      const secLayout = placed[sIdx];
+      const secItems = normalizedSections[sIdx]?.items ?? [];
+      const visibleIndices = visible(secLayout.layout, mount.top - secLayout.top, mount.bottom - secLayout.top);
+      for (const i of visibleIndices) {
+        const item = secItems[i];
+        if (!item) continue;
+        const rawBox = secLayout.layout.boxes[i];
+        const box = secLayout.top === 0 ? rawBox : { ...rawBox, y: secLayout.top + rawBox.y };
+        renderedItems.push(
+          resolveCachedCardNode({
+            item,
+            index: sectionOffset + i,
+            box,
+            selected: selectedSet.has(item.id),
+            trayIndex: 0,
+            adapter: cardAdapter,
+            prevCache: renderedCache.current,
+            nextCache,
+            handlersRef,
+            interactive,
+          }),
+        );
+      }
+      sectionOffset += secItems.length;
+    }
+  }
+
+  const content = (
+    <>
+      {beforeCanvas}
+      {empty !== undefined && empty !== null && empty !== false ? (
+        empty
+      ) : (
+        <div className={canvasClassName} style={{ height: totalHeight }}>
+          {tray && breakBox && (
+            <div
+              className={tray.className}
+              data-wall-tray=""
+              onClick={handleTrayBackgroundClick}
+              style={{
+                left: `${breakBox.x}px`,
+                top: `${breakBox.y}px`,
+                width: `${breakBox.w}px`,
+                height: `${breakBox.h}px`,
+              }}
+            />
+          )}
+          {renderedItems}
+          {renderBreak && placed.map((sec) => renderBreak(sec))}
+          {canvasAfterItems}
+        </div>
+      )}
+      {afterCanvas}
+    </>
+  );
+
+  const scrollerProps: WallScrollerProps = {
+    ref: setScrollerNode,
+    className,
+    role,
+    "aria-label": ariaLabel,
+    "aria-multiselectable": ariaMultiselectable,
+    tabIndex: selection ? -1 : undefined,
+    inert: suspended || undefined,
+    onScroll,
+    onKeyDown: handleWallKeyDown,
+    onClick: selection ? handleBlankClick : undefined,
+    onContextMenuCapture: selection?.hasContextMenu ? handleContextMenuCapture : undefined,
+  };
+
+  return renderScroller ? renderScroller(scrollerProps, content) : <div {...scrollerProps}>{content}</div>;
+}

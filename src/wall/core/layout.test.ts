@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest";
+import { layoutSections, masonry, visible } from "./layout";
+
+const o = { width: 3 * 100 + 2 * 10 + 2 * 20, target: 100, gap: 10, pad: 20, capRatio: null };
+const square = (n: number) => Array.from({ length: n }, () => ({ w: 1, h: 1 }));
+
+describe("共用瀑布流：展开格（band）与多段排布", () => {
+  it("没有打断区域时往最短的列里放", () => {
+    const layout = masonry([{ w: 1, h: 2 }, ...square(4)], o);
+    expect(layout.columns).toBe(3);
+    expect(layout.breakBox).toBeNull();
+    expect(layout.breakKind).toBeNull();
+    expect(layout.boxes.map((b) => [b.x, b.y])).toEqual([
+      [20, 20],
+      [130, 20],
+      [240, 20],
+      [130, 130],
+      [240, 130],
+    ]);
+  });
+
+  it("band 放在目标项的下沿之下，前面的项位置不变，上下不重叠", () => {
+    const items = [{ w: 1, h: 2 }, ...square(8)];
+    const plain = masonry(items, o);
+    const layout = masonry(items, o, { kind: "band", at: 1, height: 300 });
+    expect(layout.boxes.slice(0, 2)).toEqual(plain.boxes.slice(0, 2));
+    expect(layout.breakKind).toBe("band");
+    const band = layout.breakBox;
+    expect(band).not.toBeNull();
+    if (!band) return;
+    const clicked = layout.boxes[1];
+    expect(band.y).toBeGreaterThanOrEqual(clicked.y + clicked.h);
+    expect(band.x).toBe(20);
+    expect(band.w).toBe(320);
+    for (const b of layout.boxes) expect(b.y + b.h <= band.y || b.y >= band.y + band.h).toBe(true);
+    expect(layout.boxes.some((b) => b.y >= band.y + band.h)).toBe(true);
+    expect(layout.height).toBeGreaterThan(plain.height + 300);
+  });
+
+  it("band 在最后一项时接在墙的最下面", () => {
+    const layout = masonry(square(3), o, { kind: "band", at: 2, height: 200 });
+    expect(layout.breakBox).toEqual({ x: 20, y: 130, w: 320, h: 200 });
+    expect(layout.height).toBe(130 + 200 + 20);
+  });
+
+  it("layoutSections 依次累加各段顶部偏移并返回总高度", () => {
+    const res = layoutSections(
+      [
+        { key: "s1", items: square(3) },
+        { key: "s2", items: square(4) },
+      ],
+      o,
+    );
+    expect(res.sections[0].top).toBe(0);
+    expect(res.sections[1].top).toBe(res.sections[0].layout.height);
+    expect(res.totalHeight).toBe(res.sections[0].layout.height + res.sections[1].layout.height);
+    const vis = visible(res.sections[1].layout, 0, 200);
+    expect(vis).toEqual([0, 1, 2, 3]);
+  });
+});
+
+describe("前缀增量复用（#713 性能不变量）", () => {
+  it("无打断区域尾部追加新页时复用前缀 Box 对象引用且几何与全量一致", () => {
+    const first = Array.from({ length: 12 }, (_, i) => ({ w: 100, h: 100 + (i % 4) * 30 }));
+    const prev = masonry(first, o);
+    expect(
+      masonry(
+        first.map((item) => ({ ...item })),
+        o,
+        null,
+        prev,
+      ),
+    ).toBe(prev);
+
+    const extra = Array.from({ length: 8 }, (_, i) => ({ w: 100, h: 120 + (i % 3) * 40 }));
+    const appended = [...first, ...extra];
+    const incremental = masonry(appended, o, null, prev);
+    const full = masonry(appended, o);
+
+    expect(incremental).toEqual(full);
+    for (let i = 0; i < first.length; i++) {
+      expect(incremental.boxes[i]).toBe(prev.boxes[i]);
+    }
+  });
+
+  it("带 tray 或已落位 band 尾部追加时仍复用前缀 Box 引用", () => {
+    const firstTray = square(8);
+    const trayBreak = { kind: "tray" as const, at: 2, count: 3, pad: 12 };
+    const prevTray = masonry(firstTray, o, trayBreak);
+    const nextTrayItems = [...firstTray, ...square(5)];
+    const nextTray = masonry(nextTrayItems, o, trayBreak, prevTray);
+    expect(nextTray).toEqual(masonry(nextTrayItems, o, trayBreak));
+    for (let i = 0; i < firstTray.length; i++) {
+      expect(nextTray.boxes[i]).toBe(prevTray.boxes[i]);
+    }
+
+    const firstBand = [{ w: 1, h: 2 }, ...square(8)];
+    const bandBreak = { kind: "band" as const, at: 1, height: 240 };
+    const prevBand = masonry(firstBand, o, bandBreak);
+    const nextBandItems = [...firstBand, ...square(4)];
+    const nextBand = masonry(nextBandItems, o, bandBreak, prevBand);
+    expect(nextBand).toEqual(masonry(nextBandItems, o, bandBreak));
+    for (let i = 0; i < firstBand.length; i++) {
+      expect(nextBand.boxes[i]).toBe(prevBand.boxes[i]);
+    }
+  });
+
+  it("band 尚未在旧页内落位（贴在末尾）时追加新页会重算以先补满上方列", () => {
+    const first = square(3);
+    const bandBreak = { kind: "band" as const, at: 1, height: 200 };
+    const prev = masonry(first, o, bandBreak);
+    const appended = [...first, ...square(4)];
+    const next = masonry(appended, o, bandBreak, prev);
+    expect(next).toEqual(masonry(appended, o, bandBreak));
+  });
+});

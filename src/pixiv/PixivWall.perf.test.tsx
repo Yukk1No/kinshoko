@@ -125,4 +125,47 @@ describe("PixivWall 滚动性能与边沿触发", () => {
     expect(onNearEnd).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "作品48，画师" })).toBeTruthy();
   });
+
+  it("尾部追加一页作品时复用前缀 DOM 节点与几何坐标，且展开格与上下卡片不重叠", () => {
+    const first = Array.from({ length: 12 }, (_, i) => makeWork(i + 1));
+    const view = render(<PixivWall sections={[{ key: "rec", works: first }]} safe={false} />);
+    const prefixButton = screen.getByRole("button", { name: "作品1，画师" });
+    const prefixCard = prefixButton.closest<HTMLElement>(".pw-card")!;
+    const prefixStyle = { left: prefixCard.style.left, top: prefixCard.style.top };
+
+    const appended = [...first, ...Array.from({ length: 12 }, (_, i) => makeWork(i + 13))];
+    view.rerender(<PixivWall sections={[{ key: "rec", works: appended }]} safe={false} />);
+    expect(screen.getByRole("button", { name: "作品1，画师" })).toBe(prefixButton);
+    expect(prefixCard.style.left).toBe(prefixStyle.left);
+    expect(prefixCard.style.top).toBe(prefixStyle.top);
+
+    fireEvent.click(screen.getByRole("button", { name: "作品2，画师" }));
+    const band = document.querySelector<HTMLElement>(".pw-band")!;
+    const bandTop = parseFloat(band.style.top);
+    const bandBottom = bandTop + parseFloat(band.style.height);
+    for (const card of document.querySelectorAll<HTMLElement>(".pw-card")) {
+      const top = parseFloat(card.style.top);
+      const bottom = top + parseFloat(card.style.height);
+      expect(bottom <= bandTop || top >= bandBottom).toBe(true);
+    }
+  });
+
+  it("更新 onCollect 回调时复用未变化卡片的 DOM 节点并触发最新保存目标回调", () => {
+    const sections: WallSection[] = [{ key: "rec", works: [makeWork(1)] }];
+    const firstCollect = vi.fn();
+    const secondCollect = vi.fn();
+
+    const view = render(<PixivWall sections={sections} safe={false} onCollect={firstCollect} />);
+    const cardNode = document.querySelector<HTMLElement>('.pw-card[data-work="1"]')!;
+    const buttonBefore = screen.getByRole("button", { name: "收藏“作品1”" });
+
+    view.rerender(<PixivWall sections={sections} safe={false} onCollect={secondCollect} />);
+    expect(document.querySelector<HTMLElement>('.pw-card[data-work="1"]')).toBe(cardNode);
+    expect(screen.getByRole("button", { name: "收藏“作品1”" })).toBe(buttonBefore);
+
+    fireEvent.click(screen.getByRole("button", { name: "收藏“作品1”" }));
+    expect(firstCollect).not.toHaveBeenCalled();
+    expect(secondCollect).toHaveBeenCalledTimes(1);
+    expect(secondCollect.mock.calls[0]?.[0]?.id).toBe("1");
+  });
 });

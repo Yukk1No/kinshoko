@@ -6,7 +6,7 @@ import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { thumbnailUrl } from "../ipc";
 import { i18n } from "../i18n";
-import type { Box } from "./layout";
+import type { Box, WallCardItemProps } from "./core";
 import { cardInset } from "./imageSets";
 import { stackPaper } from "./stackPaper";
 import { cardThumbnail } from "./thumbnailTier";
@@ -34,9 +34,7 @@ export const markThumbnailLoaded = (e: { currentTarget: HTMLImageElement }) => {
   markThumbnailShown();
 };
 
-/** 来源按钮的图标：同一个元素，卡片重排重新渲染时 React 直接跳过它。 */
 const SOURCES_ICON = <Layers size={11} aria-hidden="true" />;
-/** 一摞的张数按钮（#418）：与来源按钮的 Layers 分开。 */
 const STACK_ICON = <GalleryVerticalEnd size={12} aria-hidden="true" />;
 const CHECK_ICON = <Check size={11} aria-hidden="true" />;
 
@@ -47,18 +45,14 @@ export type CardHandlers = {
   cardKey: (card: BrowserCard, e: KeyboardEvent<HTMLElement>) => void;
   dragStart: (id: string, e: DragEvent) => void;
   inspect?: (card: WorkspaceCard) => void;
-  /** 点一摞的张数：打开它的托盘（#418）。 */
   openTray: (card: BrowserCard) => void;
-  /** 点托盘里页角的勾：增减这一页的选择，与 Ctrl 单击相同。 */
   check: (card: BrowserCard) => void;
 };
 
-/** 一摞下面的纸（#418）：照样淡入，但不算进启动时“缩略图已显示”的计数（那里按格子数等）。 */
 const markSheetLoaded = (e: { currentTarget: HTMLImageElement }) => {
   e.currentTarget.dataset.loaded ||= "fade";
 };
 
-/** 缩略图与它的占位图（#110）：缩略图到达前放大模糊显示；遮蔽中的图不露出它的色彩。 */
 function picture(card: BrowserCard, thumbnailPx: number, veiled: boolean, sheet = false) {
   return (
     <>
@@ -81,10 +75,6 @@ function picture(card: BrowserCard, thumbnailPx: number, veiled: boolean, sheet 
   );
 }
 
-/**
- * 一摞（#418）：封面摆正、四周留出纸边，下面露出后面几页（每层是那一页的缩略图），底下一块接触阴影，页数越多越重。
- * 摆法按图集键固定（见 stackPaper）。
- */
 function stackFace(
   card: BrowserCard,
   b: Box,
@@ -140,6 +130,7 @@ function stackFace(
       })}
       <div
         className="stack-cover"
+        data-wall-cover=""
         style={{ left: `${inset}px`, top: `${inset}px`, width: `${face.w}px`, height: `${face.h}px` }}
       >
         {picture(card, thumbnailPx, veiled)}
@@ -162,6 +153,8 @@ export function wallCardNode({
   trayPage = 0,
   uiScale = 1,
   veiledPages = "",
+  itemProps,
+  toggleSelect,
 }: {
   card: BrowserCard;
   thumbnailPx: number;
@@ -173,23 +166,28 @@ export function wallCardNode({
   workspaceScope: WorkspaceScope | undefined;
   cardHandlers: MutableRefObject<CardHandlers>;
   lastOpened: MutableRefObject<string | null>;
-  /** 托盘里的第几页（从 1 起，#418）；不在托盘里为 0。 */
   trayPage?: number;
-  /** 界面缩放：一摞的纸边按 CSS 像素算。 */
   uiScale?: number;
-  /** 一摞下面要遮住的页（成人内容、还没放出），以空格分隔的 id。 */
   veiledPages?: string;
+  itemProps?: WallCardItemProps;
+  toggleSelect?: () => void;
 }): ReactNode {
   const sources = card.libraryId && card.imageId ? (card.sources ?? []) : [];
   const stack = card.set && trayPage === 0 ? card.set : null;
-  // 张数按钮在封面左上角；托盘里的页不带张数，也不带页码。
   const count = stack ? stack.pages.length : 0;
   const corner = stack ? cardInset(card, b.w, uiScale) : 0;
+  const coreItemProps: WallCardItemProps = itemProps ?? {
+    "data-wall-item": card.id,
+    onClick: (e) => cardHandlers.current.click(card, e),
+    onKeyDown: (e) => cardHandlers.current.cardKey(card, e),
+    onDragStart: (e) => cardHandlers.current.dragStart(card.id, e),
+  };
   return (
     <Fragment key={card.id}>
       <div
         className={`card${stack ? " is-stack" : ""}${trayPage ? " is-tray-page" : ""}${landing ? " is-arriving" : ""}`}
         data-id={card.id}
+        {...coreItemProps}
         aria-selected={selected.has(card.id)}
         role="option"
         tabIndex={0}
@@ -200,9 +198,6 @@ export function wallCardNode({
           workspaceScope.kind === "library" ||
           (card.sources?.some((source) => !source.unavailable) ?? false)
         }
-        onClick={(e) => cardHandlers.current.click(card, e)}
-        onKeyDown={(e) => cardHandlers.current.cardKey(card, e)}
-        onDragStart={(e) => cardHandlers.current.dragStart(card.id, e)}
         style={{
           left: `${b.x}px`,
           top: `${b.y}px`,
@@ -215,19 +210,21 @@ export function wallCardNode({
           ? stackFace(card, b, corner, uiScale, thumbnailPx, veiled, veiledPages)
           : picture(card, thumbnailPx, veiled)}
       </div>
-      {/* 托盘里页角的勾（#418）：增减这一页的选择。紧跟在卡片后面（悬停卡片时露出）。回车、空格只按这个勾，Esc、Ctrl+A 等照常落到墙上。 */}
       {trayPage > 0 && (
         <button
           type="button"
           role="checkbox"
           className="card-check"
           data-card={card.id}
+          data-wall-control={card.id}
+          data-wall-badge="top-start"
           aria-checked={selected.has(card.id)}
           aria-label={i18n.t("wall:card.pageLabel", { page: trayPage })}
           style={{ left: `${b.x + b.w - 28}px`, top: `${b.y + 6}px` }}
           onClick={(e) => {
             e.stopPropagation();
-            cardHandlers.current.check(card);
+            if (toggleSelect) toggleSelect();
+            else cardHandlers.current.check(card);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") e.stopPropagation();
@@ -241,6 +238,8 @@ export function wallCardNode({
           type="button"
           className="card-count"
           data-card={card.id}
+          data-wall-control={card.id}
+          data-wall-badge="top-start"
           aria-label={i18n.t("wall:card.stackLabel", { count })}
           aria-expanded={false}
           style={{ left: `${b.x + corner + 6}px`, top: `${b.y + corner + 6}px` }}
@@ -254,13 +253,14 @@ export function wallCardNode({
           <span className="k-label">{count}</span>
         </button>
       )}
-      {/* 来源按钮是卡片选项的兄弟，不在选项里：选项内不放可聚焦的子元素。只在一个图库的图不放按钮（#221），所在图库在详情里看。 */}
       {sources.length >= 2 && (
         <Tip label={i18n.t("wall:card.sourcesTitle", { count: sources.length })}>
           <button
             type="button"
             className="card-sources"
             data-card={card.id}
+            data-wall-control={card.id}
+            data-wall-badge="bottom-end"
             aria-label={i18n.t("wall:card.sourcesLabel", { count: sources.length })}
             style={{ left: `${b.x + b.w - corner - 8}px`, top: `${b.y + b.h - corner - 8}px` }}
             onClick={(e) => {

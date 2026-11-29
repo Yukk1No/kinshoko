@@ -1,0 +1,277 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { createRef, useRef, useState } from "react";
+import {
+  MasonryWall,
+  resetDoubleClickSettings,
+  type ContextTarget,
+  type MasonryWallHandle,
+  type WallItem,
+} from "./index";
+
+type MemItem = WallItem & { label: string; isHost?: boolean };
+
+function makeItems(count: number, height = (_i: number) => 100): MemItem[] {
+  return Array.from({ length: count }, (_, i) => ({
+    id: String(i),
+    width: 100,
+    height: height(i),
+    label: `item-${i}`,
+  }));
+}
+
+function MemoryHarness({
+  items = makeItems(6),
+  initial = [],
+  density = 240,
+  tray = null,
+  onTrayClose,
+  onActivate,
+  onSelection,
+  onContextTarget,
+  onDrag,
+  wallRef,
+}: {
+  items?: MemItem[];
+  initial?: string[];
+  density?: number;
+  tray?: { hostId: string; at: number; count: number } | null;
+  onTrayClose?: () => void;
+  onActivate?: (id: string) => void;
+  onSelection?: (ids: string[]) => void;
+  onContextTarget?: (target: ContextTarget<MemItem>) => void;
+  onDrag?: (ids: string[]) => void;
+  wallRef?: React.Ref<MasonryWallHandle>;
+}) {
+  const [selected, setSelected] = useState(new Set(initial));
+  return (
+    <>
+      <header className="ext-bar">
+        <button type="button">bar</button>
+      </header>
+      <MasonryWall
+        ref={wallRef}
+        items={items}
+        density={density}
+        className="mem-wall"
+        canvasClassName="mem-canvas"
+        role="listbox"
+        ariaLabel="memory-wall"
+        ariaMultiselectable
+        tray={
+          tray
+            ? {
+                ...tray,
+                pad: 14,
+                className: "mem-tray",
+                onClose: () => onTrayClose?.(),
+                closeOutsideSelector: ".ext-bar",
+              }
+            : null
+        }
+        selection={{
+          selected,
+          onSelectionChange: (next) => {
+            onSelection?.([...next].sort());
+            setSelected(next);
+          },
+          onActivate: (item) => onActivate?.(item.id),
+          hasContextMenu: !!onContextTarget,
+          onContextTarget,
+          onDragItems: (dragged) => onDrag?.(dragged.map((x) => x.id)),
+        }}
+        cardAdapter={{
+          renderCard: ({ item, box, selected: isSel, trayIndex, itemProps, toggleSelect }) => (
+            <div key={item.id} style={{ position: "relative" }}>
+              <div
+                className="mem-card"
+                role="option"
+                tabIndex={0}
+                aria-selected={isSel}
+                draggable
+                {...itemProps}
+                style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
+              >
+                {item.label}
+              </div>
+              {trayIndex > 0 && (
+                <button
+                  type="button"
+                  data-wall-control={item.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleSelect();
+                  }}
+                >
+                  check-{item.id}
+                </button>
+              )}
+            </div>
+          ),
+        }}
+      />
+      <aside>
+        <button type="button">aside-btn</button>
+      </aside>
+    </>
+  );
+}
+
+let clock = 10_000;
+beforeEach(() => {
+  clock = 10_000;
+  localStorage.clear();
+  resetDoubleClickSettings();
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const itemEl = (id: string) => document.querySelector<HTMLElement>(`[data-wall-item="${id}"]`)!;
+const focusedId = () => (document.activeElement as HTMLElement | null)?.dataset.wallItem;
+
+function press(
+  target: Element,
+  { x = 50, y = 50, detail = 1, ...keys }: { x?: number; y?: number; detail?: number; ctrlKey?: boolean } = {},
+) {
+  const at = { clientX: x, clientY: y, button: 0, ...keys };
+  fireEvent.pointerDown(target, at);
+  fireEvent.mouseDown(target, { ...at, detail });
+  fireEvent.pointerUp(target, at);
+  fireEvent.mouseUp(target, { ...at, detail });
+  fireEvent.click(target, { ...at, detail });
+  if (detail === 2) fireEvent.doubleClick(target, { ...at, detail });
+}
+
+describe("共用图片墙契约：选择、键盘、双击、右键与托盘", () => {
+  it("单击选中、再单击激活、多选收缩，以及双击第一下判定", () => {
+    const onSelection = vi.fn();
+    const onActivate = vi.fn();
+    render(<MemoryHarness initial={["1", "2"]} onSelection={onSelection} onActivate={onActivate} />);
+    fireEvent.click(itemEl("2"));
+    expect(onSelection).toHaveBeenLastCalledWith(["2"]);
+    expect(onActivate).not.toHaveBeenCalled();
+
+    clock += 2000;
+    fireEvent.click(itemEl("2"));
+    expect(onActivate).toHaveBeenCalledWith("2");
+
+    // 双击第一下点 4，第二下落在侧边按钮上仍激活 4 且不触发侧边按钮。
+    const asideClick = vi.fn();
+    screen.getByRole("button", { name: "aside-btn" }).onclick = asideClick;
+    press(itemEl("4"), { x: 200, y: 40 });
+    clock += 200;
+    press(screen.getByRole("button", { name: "aside-btn" }), { x: 201, y: 41, detail: 2 });
+    expect(onActivate).toHaveBeenLastCalledWith("4");
+    expect(asideClick).not.toHaveBeenCalled();
+  });
+
+  it("Ctrl、Shift、Ctrl+Shift、Ctrl+A 与空白处点击", () => {
+    const onSelection = vi.fn();
+    render(<MemoryHarness onSelection={onSelection} />);
+    fireEvent.click(itemEl("1"));
+    fireEvent.click(itemEl("3"), { ctrlKey: true });
+    expect(onSelection).toHaveBeenLastCalledWith(["1", "3"]);
+    fireEvent.click(itemEl("5"), { shiftKey: true });
+    expect(onSelection).toHaveBeenLastCalledWith(["3", "4", "5"]);
+    fireEvent.click(itemEl("0"), { ctrlKey: true });
+    fireEvent.click(itemEl("2"), { shiftKey: true, ctrlKey: true });
+    expect(onSelection).toHaveBeenLastCalledWith(["0", "1", "2", "3", "4", "5"]);
+
+    fireEvent.keyDown(itemEl("0"), { key: "a", ctrlKey: true });
+    expect(onSelection).toHaveBeenLastCalledWith(["0", "1", "2", "3", "4", "5"]);
+
+    fireEvent.click(document.querySelector(".mem-canvas")!, { ctrlKey: true });
+    expect(onSelection).toHaveBeenLastCalledWith(["0", "1", "2", "3", "4", "5"]);
+    fireEvent.click(document.querySelector(".mem-canvas")!);
+    expect(onSelection).toHaveBeenLastCalledWith([]);
+  });
+
+  it("方向键移到相邻与未挂载条目，Shift+方向键扩选", () => {
+    const onSelection = vi.fn();
+    render(<MemoryHarness items={makeItems(3, () => 300)} density={700} onSelection={onSelection} />);
+    expect(document.querySelector('[data-wall-item="1"]')).toBeNull();
+    itemEl("0").focus();
+    fireEvent.keyDown(itemEl("0"), { key: "ArrowDown" });
+    expect(focusedId()).toBe("1");
+    expect(onSelection).toHaveBeenLastCalledWith(["1"]);
+
+    fireEvent.keyDown(itemEl("1"), { key: "ArrowDown", shiftKey: true });
+    expect(focusedId()).toBe("2");
+    expect(onSelection).toHaveBeenLastCalledWith(["1", "2"]);
+  });
+
+  it("右键菜单目标与拖动按共用规则解析", () => {
+    const onContext = vi.fn();
+    const onDrag = vi.fn();
+    render(<MemoryHarness initial={["1", "2"]} onContextTarget={onContext} onDrag={onDrag} />);
+    fireEvent.contextMenu(itemEl("2"), { clientX: 10, clientY: 20 });
+    expect(onContext).toHaveBeenLastCalledWith({
+      kind: "items",
+      items: [expect.objectContaining({ id: "1" }), expect.objectContaining({ id: "2" })],
+      point: { x: 10, y: 20 },
+    });
+    fireEvent.contextMenu(document.querySelector(".mem-canvas")!, { clientX: 30, clientY: 40 });
+    expect(onContext).toHaveBeenLastCalledWith({ kind: "blank", point: { x: 30, y: 40 } });
+
+    fireEvent.dragStart(itemEl("4"));
+    expect(onDrag).toHaveBeenLastCalledWith(["4"]);
+  });
+
+  it("托盘契约：背景点击、外部条目点击、外部选择器、Ctrl+A 与 Esc 两段关闭", () => {
+    const onSelection = vi.fn();
+    function TrayHarness() {
+      const ref = useRef<MasonryWallHandle>(null);
+      const [open, setOpen] = useState(true);
+      return (
+        <MemoryHarness
+          wallRef={ref}
+          items={makeItems(5)}
+          initial={["2"]}
+          tray={open ? { hostId: "1", at: 1, count: 3 } : null}
+          onTrayClose={() => setOpen(false)}
+          onSelection={onSelection}
+        />
+      );
+    }
+    const { rerender } = render(<TrayHarness />);
+    expect(document.querySelector("[data-wall-tray]")).not.toBeNull();
+
+    // 托盘内 Ctrl+A 只选中托盘成员 1, 2, 3。
+    fireEvent.keyDown(itemEl("2"), { key: "a", ctrlKey: true });
+    expect(onSelection).toHaveBeenLastCalledWith(["1", "2", "3"]);
+
+    // 点托盘背景只清空托盘选择，托盘不关。
+    fireEvent.click(document.querySelector("[data-wall-tray]")!);
+    expect(onSelection).toHaveBeenLastCalledWith([]);
+    expect(document.querySelector("[data-wall-tray]")).not.toBeNull();
+
+    // Esc 第一次清选择，第二次关托盘并交还焦点给宿主 1。
+    fireEvent.click(screen.getByRole("button", { name: "check-2" }));
+    expect(onSelection).toHaveBeenLastCalledWith(["2"]);
+    itemEl("2").focus();
+    fireEvent.keyDown(itemEl("2"), { key: "Escape" });
+    expect(onSelection).toHaveBeenLastCalledWith([]);
+    expect(document.querySelector("[data-wall-tray]")).not.toBeNull();
+    fireEvent.keyDown(itemEl("2"), { key: "Escape" });
+    expect(document.querySelector("[data-wall-tray]")).toBeNull();
+    expect(focusedId()).toBe("1");
+
+    // 外部选择器 pointerdown 关托盘。
+    const onClose = vi.fn();
+    const ref = createRef<MasonryWallHandle>();
+    rerender(
+      <MemoryHarness
+        wallRef={ref}
+        items={makeItems(5)}
+        tray={{ hostId: "1", at: 1, count: 3 }}
+        onTrayClose={onClose}
+      />,
+    );
+    fireEvent.pointerDown(screen.getByRole("button", { name: "bar" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
