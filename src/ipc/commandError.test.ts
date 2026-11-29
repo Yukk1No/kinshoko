@@ -26,6 +26,13 @@ it("每个错误代码都有中文文案（按结构拼的几种除外）", () =
   expect(Object.values(texts).length).toBeGreaterThan(0);
 });
 
+it("按界面语言说明 Eagle 原图为什么没导入", async () => {
+  const error = { code: "eagleOriginalMissing" } satisfies CommandError;
+  expect(describeCommandError(error)).toBe("找不到 Eagle 原图");
+  await i18n.changeLanguage("en");
+  expect(describeCommandError(error)).toBe("The original file for this Eagle item is missing");
+});
+
 it("中文文案与 1.0 的后端原文一致，参数填进去", () => {
   expect(describeCommandError({ code: "cursorExpired" })).toBe("浏览结果已变化，请从头重新浏览");
   expect(describeCommandError({ code: "ambiguousTag", name: "猫" })).toBe("有多个标签叫“猫”，请从候选中选择");

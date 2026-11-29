@@ -4,7 +4,7 @@ import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { WorkspacePage } from "../bindings/WorkspacePage";
 import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
-import { DRAG_IMAGE_SOURCES, Wall } from "./Wall";
+import { DRAG_IMAGES, DRAG_IMAGE_SOURCES, Wall } from "./Wall";
 import { fakeBackend } from "../test/backend";
 
 type Call = { query: WorkspaceQuery; safeMode: boolean; resolve: (page: WorkspacePage) => void };
@@ -231,4 +231,32 @@ it("在“全部图片”里也能拖出卡片：带上每张图在各已连接�
     dataTransfer: { setData: (type: string, value: string) => data.set(type, value), effectAllowed: "" },
   });
   expect(JSON.parse(data.get(DRAG_IMAGE_SOURCES)!)).toEqual({ A: ["a"] });
+});
+
+it.each([
+  { kind: "all", draggable: true },
+  { kind: "trash", draggable: false },
+] as const)("图库范围 $kind 的卡片拖放资格为 $draggable", async ({ kind, draggable }) => {
+  const scope = { kind };
+  render(<Wall {...base} scope={scope} reloadKey={0} workspaceScope={{ kind: "library", libraryId: "A", scope }} />);
+  await settle();
+  await act(async () =>
+    calls[0].resolve(page([{ ...card, sources: [{ ...card.sources[0], deleted: kind === "trash" }] }])),
+  );
+
+  const option = await screen.findByRole("option");
+  const data = new Map<string, string>();
+  fireEvent.dragStart(option, {
+    dataTransfer: { setData: (type: string, value: string) => data.set(type, value), effectAllowed: "" },
+  });
+
+  expect.soft(option.getAttribute("draggable")).toBe(String(draggable));
+  expect([...data]).toEqual(
+    draggable
+      ? [
+          [DRAG_IMAGES, '["a"]'],
+          [DRAG_IMAGE_SOURCES, '{"A":["a"]}'],
+        ]
+      : [],
+  );
 });

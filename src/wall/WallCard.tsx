@@ -3,14 +3,13 @@ import { Fragment } from "react";
 import type { DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode } from "react";
 import { Check, GalleryVerticalEnd, Layers } from "lucide-react";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
-import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { thumbnailUrl } from "../ipc";
 import { i18n } from "../i18n";
 import type { Box, WallCardItemProps } from "./core";
 import { cardInset } from "./imageSets";
 import { stackPaper } from "./stackPaper";
 import { cardThumbnail } from "./thumbnailTier";
-import type { BrowserCard } from "./wallShared";
+import type { BrowserCard, imageDragMode } from "./wallShared";
 import { markThumbnailShown } from "../startupTiming";
 import { Tip } from "../ui/Tip";
 
@@ -147,7 +146,7 @@ export function wallCardNode({
   veiled,
   leaving,
   selected,
-  workspaceScope,
+  dragMode,
   cardHandlers,
   lastOpened,
   trayPage = 0,
@@ -163,7 +162,7 @@ export function wallCardNode({
   veiled: boolean;
   leaving: boolean;
   selected: ReadonlySet<string>;
-  workspaceScope: WorkspaceScope | undefined;
+  dragMode: ReturnType<typeof imageDragMode>;
   cardHandlers: MutableRefObject<CardHandlers>;
   lastOpened: MutableRefObject<string | null>;
   trayPage?: number;
@@ -194,9 +193,8 @@ export function wallCardNode({
         data-veiled={veiled}
         data-leaving={leaving}
         draggable={
-          !workspaceScope ||
-          workspaceScope.kind === "library" ||
-          (card.sources?.some((source) => !source.unavailable) ?? false)
+          dragMode === "library" ||
+          (dragMode === "connected" && (card.sources?.some((source) => !source.unavailable) ?? false))
         }
         style={{
           left: `${b.x}px`,

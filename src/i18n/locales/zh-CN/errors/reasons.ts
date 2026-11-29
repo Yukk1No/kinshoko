@@ -65,6 +65,7 @@ export default {
   eagleItemSizeOrTags: "Eagle 条目的尺寸或标签无效",
   eagleItemUnknownFolder: "Eagle 条目引用了不存在的文件夹：{{folder}}",
   eagleItemSizeMismatch: "Eagle 条目的 size 与原文件字节数不符",
+  eagleOriginalMissing: "找不到 Eagle 原图",
   captureNotAccepted: "图库未能保存这张截图",
 
   unknownFidelitySample: "未知的取图方式：{{what}}",

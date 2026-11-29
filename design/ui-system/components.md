@@ -8,14 +8,15 @@
 | --- | --- | --- |
 | [Base UI](https://mui.com/base-ui/) `@base-ui/react` · MIT | 交互基础层 | 无样式组件，覆盖菜单、右键菜单、下拉选择、可搜索选择、浮层、对话框、提醒对话框、标签页、开关、滑块、轻提示、提示、滚动区、分段切换。键盘与读屏行为由库负责，样式直接套本项目的令牌。 |
 | [motion](https://motion.dev/) · MIT | 动效 | 驱动弹簧档位与布局过渡（悬停高亮、指示块滑动）。必须遵守减弱动效。 |
-| [lucide-react](https://lucide.dev/) · ISC | 通用图标 | 图标轨 20 px、线宽 1.75；界面内 13–16 px。 |
+| [Kubai Icons](https://icons.kubai.design/) `kubai-icons-react` · MIT | 通用图标 | 只用线性风格（`kubai-icons-react/line`），规则见 [icons.md](icons.md)。库里没有的用它的技能照同样规则画；技能本身是 source-available，不进仓库。 |
+| [lucide-react](https://lucide.dev/) · ISC | 旧的通用图标 | 正在换成 Kubai，新界面不用。 |
 | [Fluid Functionalism](https://github.com/mickadesign/fluid-functionalism) · MIT | 交互与动效规范 | 移植了无依赖的 `use-fluid-hover`（高亮滑到离指针最近的行，空隙里点击落到被高亮的行）与 `springs` 动效档位，从 `src/ui/motion.ts` 再导出，保留原版权声明。本项目只用 moderate 一档，在 `FluidList` 的悬停高亮上。原库的组件样式写在 Tailwind 类名里，不直接搬，用本项目令牌重写。 |
 | [Arc Library](https://github.com/kuratlielia/arc-library) · MIT | 按钮与 Dock 的参照 | 开源部分提供 button、split-button、segmented-control 的写法与 snappy / smooth / morph 弹簧。Arc Pro 的 Dock 是付费组件，本项目按它公开的行为说明自己实现，不复制代码。 |
 | beUI | 只参考动效写法 | 弹簧、模糊交叉淡入、布局过渡。官方仓库与许可证未能确认，不引入代码。 |
 | [RareUI](https://github.com/Codewithswappy/RareUI) · MIT | 主界面不用 | 液态、玻璃、3D、WebGL 背景这类装饰会干扰画师用眼睛判断参考图的颜色。 |
 | [Shaders](https://shaders.com) | 只用于短暂的“时刻” | 见下面“着色器特效”。 |
 
-- 新增依赖只限 `@base-ui/react` 与 `motion`。
+- 新增依赖只限 `@base-ui/react`、`motion` 与 `kubai-icons-react`。
 - 移植的 Fluid Functionalism 源码放在独立的 vendor 目录，文件头保留出处与许可证。
 - 任何新库都要先在这张表里登记许可证与用途。
 

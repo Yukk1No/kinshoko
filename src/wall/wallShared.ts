@@ -43,6 +43,11 @@ export const DRAG_IMAGES = "application/x-kinshoko-images";
  */
 export const DRAG_IMAGE_SOURCES = "application/x-kinshoko-image-sources";
 
+export function imageDragMode(scope: WorkspaceScope | undefined): "disabled" | "library" | "connected" {
+  if (scope?.kind === "library" && scope.scope.kind === "trash") return "disabled";
+  return scope?.kind === "all" ? "connected" : "library";
+}
+
 export type WallHandle = {
   previewDensity: (value: number | null) => void;
   /** 已知工作区变了：立刻作废在途响应，不等下一次 React 渲染。 */
