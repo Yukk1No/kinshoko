@@ -1,8 +1,15 @@
 import { useCallback, useRef, useState } from "react";
 import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
 import { isLensChanged, workspaceSelectAll } from "../ipc";
-import { expandTray, pagesOf, resolveSelectedCards, revalidateSelectedCards } from "./imageSets";
-import { PAGE, type BrowserCard, type BrowsePager, type WallProps } from "./wallShared";
+import {
+  expandTray,
+  isSnapshotSelected,
+  pagesOf,
+  resolveSelectedCards,
+  revalidateSelectedCards,
+  withoutPages,
+} from "./imageSets";
+import { PAGE, type BrowserCard, type BrowsePager, type SelectAllCard, type WallProps } from "./wallShared";
 
 export function useWallSelectAll({
   query,
@@ -29,55 +36,36 @@ export function useWallSelectAll({
   selectAllSnapshot: WallProps["selectAllSnapshot"];
   onError: (error: unknown) => void;
 }) {
-  const [localSnapshot, setLocalSnapshot] = useState<BrowserCard[]>([]);
+  const [localSnapshot, setLocalSnapshot] = useState<SelectAllCard[]>([]);
   if (!selected.size && localSnapshot.length) setLocalSnapshot([]);
   const results = selectAllSnapshot?.cards ?? localSnapshot;
   const setResults = selectAllSnapshot?.setCards ?? setLocalSnapshot;
   const live = useRef({ selected, openSet, viewerOpen, onSelectionChange, setResults, results });
   live.current = { selected, openSet, viewerOpen, onSelectionChange, setResults, results };
   const pending = useRef<(() => boolean) | null>(null);
-  const publishSnapshot = useCallback((cards: BrowserCard[]) => {
+  const publishSnapshot = useCallback((cards: SelectAllCard[]) => {
     live.current.setResults(cards);
   }, []);
   const select = (next: Set<string>, closingTray = false) => {
     pending.current = null;
-    const remaining = results.filter((card) => selected.has(card.id) && next.has(card.id));
+    const remaining = results.filter((card) => isSnapshotSelected(card, selected) && isSnapshotSelected(card, next));
     const tray = !closingTray && openSet !== null ? cards.find((card) => card.set?.key === openSet) : undefined;
-    const index = tray ? remaining.findIndex((card) => card.id === tray.id) : -1;
-    if (tray?.set && index >= 0) {
-      const picked = remaining[index];
-      const membership = new Map((picked.set?.pages ?? [tray.set.pages[0]]).map((page) => [page.id, page]));
-      let changed = false;
-      for (const page of tray.set.pages) {
-        if (selected.has(page.id) === next.has(page.id)) continue;
-        if (next.has(page.id)) {
-          if (membership.has(page.id)) continue;
-          membership.set(page.id, page);
-          changed = true;
-        } else if (membership.delete(page.id)) changed = true;
-      }
-      if (changed) {
-        const pages = tray.set.pages.flatMap(({ id }) => {
-          const page = membership.get(id);
-          membership.delete(id);
-          return page ? [page] : [];
-        });
-        pages.push(...membership.values());
-        const { set: _, ...cover } = picked;
-        remaining[index] = pages.length > 1 ? { ...cover, set: { key: tray.set.key, pages } } : cover;
-        publishSnapshot(remaining);
-        onSelectionChange(next);
-        return;
-      }
-    }
-    if (remaining.length !== results.length) publishSnapshot(remaining);
+    const changedPages = tray?.set?.pages.slice(1).filter(({ id }) => selected.has(id) !== next.has(id)) ?? [];
+    if (changedPages.length) {
+      const changedIds = new Set(changedPages.map(({ id }) => id));
+      const explicitPages =
+        tray && remaining.some(({ id }) => id === tray.id)
+          ? changedPages.filter(({ id }) => next.has(id)).map((page) => ({ ...page, trayAnchor: tray.id }))
+          : [];
+      publishSnapshot([...withoutPages(remaining, changedIds), ...explicitPages]);
+    } else if (remaining.length !== results.length) publishSnapshot(remaining);
     onSelectionChange(next);
   };
   const needsValidation = useCallback((page: BrowserCard[]) => {
     const { selected, results } = live.current;
     if (!selected.size || !results.length) return false;
     const loaded = new Set(pagesOf(page).map((card) => card.id));
-    return pagesOf(results.filter((card) => selected.has(card.id))).some((card) => !loaded.has(card.id));
+    return pagesOf(results.filter((card) => isSnapshotSelected(card, selected))).some((card) => !loaded.has(card.id));
   }, []);
   const revalidate = useCallback(
     (cards: BrowserCard[]) => {

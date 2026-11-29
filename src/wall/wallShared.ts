@@ -75,6 +75,8 @@ export type BrowserCard = Omit<ImageCard, "thumbnail"> &
   Pick<WorkspaceCard, "libraryId" | "imageId"> &
   Partial<Pick<WorkspaceCard, "sources" | "set">>;
 
+export type SelectAllCard = BrowserCard & { trayAnchor?: string };
+
 /** 一次完整接受或整页丢弃的浏览结果；分页游标与滚动位置仍归图片墙，不进这里。 */
 export type BrowsePageDelivery = {
   /** 发出这次浏览时拿到的当代令牌；失效后令牌过期，整页不得交付。 */
@@ -125,7 +127,7 @@ export type WallProps = {
   settle?: PanelSlide | null;
   selected: ReadonlySet<string>;
   onSelectionChange: (selected: Set<string>) => void;
-  selectAllSnapshot?: { cards: BrowserCard[]; setCards: (cards: BrowserCard[]) => void };
+  selectAllSnapshot?: { cards: SelectAllCard[]; setCards: (cards: SelectAllCard[]) => void };
   onOpenImage: (card: BrowserCard) => void;
   viewerOpen: boolean;
   menu?: (target: WallMenuTarget) => ReactNode;

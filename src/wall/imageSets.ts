@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import type { Anchor, LayoutInput } from "./core";
 import { stackInset } from "./stackPaper";
-import { CAP_RATIO, type BrowserCard } from "./wallShared";
+import { CAP_RATIO, type BrowserCard, type SelectAllCard } from "./wallShared";
 
 /** 托盘的内边距（CSS 像素，界面缩放 100% 时；第 5 版原型）。 */
 export const TRAY_PAD = 14;
@@ -31,16 +31,20 @@ export function pagesOf(cards: readonly BrowserCard[]): BrowserCard[] {
   return cards.flatMap((card) => (card.set ? (card.set.pages as BrowserCard[]) : [card]));
 }
 
+export function isSnapshotSelected(card: SelectAllCard, selected: ReadonlySet<string>): boolean {
+  return selected.has(card.id) || (card.trayAnchor !== undefined && selected.has(card.trayAnchor));
+}
+
 export function revalidateSelectedCards(
-  picked: readonly BrowserCard[],
+  picked: readonly SelectAllCard[],
   fresh: readonly BrowserCard[],
   selected: ReadonlySet<string>,
-): BrowserCard[] {
+): SelectAllCard[] {
   const present = new Map(pagesOf(fresh).map((page) => [page.id, page]));
   return picked.flatMap((card) => {
-    const cover = selected.has(card.id) && present.get(card.id);
+    const cover = isSnapshotSelected(card, selected) && present.get(card.id);
     if (!cover) return [];
-    if (!card.set) return [cover];
+    if (!card.set) return [card.trayAnchor === undefined ? cover : { ...cover, trayAnchor: card.trayAnchor }];
     const pages = card.set.pages.flatMap(({ id }) => {
       const page = present.get(id);
       return page ? [{ ...page, sources: page.sources ?? [] }] : [];
@@ -51,10 +55,10 @@ export function revalidateSelectedCards(
 
 export function resolveSelectedCards(
   loaded: readonly BrowserCard[],
-  picked: readonly BrowserCard[],
+  picked: readonly SelectAllCard[],
   selected: ReadonlySet<string>,
 ): BrowserCard[] {
-  const byId = new Map(picked.filter((card) => selected.has(card.id)).map((card) => [card.id, card]));
+  const byId = new Map(picked.filter((card) => isSnapshotSelected(card, selected)).map((card) => [card.id, card]));
   const covered = new Set([...byId.values()].flatMap((card) => card.set?.pages.slice(1).map(({ id }) => id) ?? []));
   const cards = loaded.flatMap((card) => {
     if (!selected.has(card.id) || covered.has(card.id)) return [];

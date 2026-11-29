@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { useState } from "react";
 import { Wall } from "./Wall";
+import type { WallProps } from "./wallShared";
 import { workspaceCard } from "../test/workspacePage";
 import type { WorkspacePage } from "../bindings/WorkspacePage";
 import { fakeBackend } from "../test/backend";
@@ -60,11 +61,13 @@ function Harness({
   safeMode = false,
   onSelection,
   onOpen,
+  onCardCommand,
 }: {
   stackSets?: boolean;
   safeMode?: boolean;
   onSelection?: (ids: string[]) => void;
   onOpen?: (id: string) => void;
+  onCardCommand?: WallProps["onCardCommand"];
 }) {
   const [selected, setSelected] = useState(new Set<string>());
   return (
@@ -80,6 +83,7 @@ function Harness({
         setSelected(next);
       }}
       onOpenImage={(card) => onOpen?.(card.id)}
+      onCardCommand={onCardCommand}
       viewerOpen={false}
     />
   );
@@ -150,6 +154,26 @@ it("焦点在托盘里时 Ctrl+A 只选中这一摞的全部页", async () => {
   fireEvent.click(count());
   fireEvent.keyDown(card("p1")!, { key: "a", ctrlKey: true });
   expect(onSelection).toHaveBeenLastCalledWith(["p0", "p1", "p2"]);
+});
+
+it("全选后重新选中的图集页，钉图和复制按两张单页处理", async () => {
+  setSize = 2;
+  const result = browse(true);
+  fakeBackend({ workspace_browse: () => ({ ...result, cards: [result.cards[1]], total: 1, images: 2 }) });
+  const onCardCommand = vi.fn();
+  render(<Harness onCardCommand={onCardCommand} />);
+  fireEvent.click(await screen.findByRole("button", { name: "2 张" }));
+  fireEvent.keyDown(document.querySelector(".wall-canvas")!, { key: "a", ctrlKey: true });
+  fireEvent.click(card("p1")!, { ctrlKey: true });
+  fireEvent.click(card("p1")!, { ctrlKey: true });
+  fireEvent.keyDown(card("p0")!, { key: "p" });
+  fireEvent.keyDown(card("p0")!, { key: "c", ctrlKey: true });
+  expect(
+    onCardCommand.mock.calls.map(([command, cards]) => [command, cards.map(({ id }: { id: string }) => id)]),
+  ).toEqual([
+    ["pin", ["p0", "p1"]],
+    ["copy", ["p0", "p1"]],
+  ]);
 });
 
 it("Esc：有选中的页时先取消选择，再按一次关托盘", async () => {
