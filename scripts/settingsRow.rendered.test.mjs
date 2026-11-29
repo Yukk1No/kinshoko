@@ -171,7 +171,14 @@ try {
             recorderClip,
           };
         });
-        return { listScrollOverflow: list.scrollWidth - list.clientWidth, rows };
+        const navTabsClipped = [...document.querySelectorAll(".k-set-tab")].filter((t) => {
+          const span = t.querySelector("span");
+          return (
+            t.scrollWidth > t.clientWidth + 1 ||
+            (span !== null && span.getBoundingClientRect().right > t.getBoundingClientRect().right + 1)
+          );
+        }).length;
+        return { listScrollOverflow: list.scrollWidth - list.clientWidth, navTabsClipped, rows };
       })()\`,
     });
     results.push({ label: vp.label, tag: vp.tag, ...res.result.value });
@@ -189,7 +196,8 @@ try {
         "range.selectNodeContents(document.querySelector('.ver'));" +
         "const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;" +
         "const maxRight = Math.max(...[...document.querySelector('.k-list-end').children].map((c) => c.getBoundingClientRect().right));" +
-        "return { width: " + w + ", versionLines: lines, overflowRight: Math.round((maxRight - lr.right) * 10) / 10 };" +
+        "const iconHidden = getComputedStyle(document.querySelector('.k-list-icon')).display === 'none';" +
+        "return { width: " + w + ", versionLines: lines, overflowRight: Math.round((maxRight - lr.right) * 10) / 10, iconHidden };" +
       "})()",
     });
     runtimeCombined.push(res.result.value);
@@ -264,6 +272,7 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
       );
       expect(clipped).toEqual([]);
       expect(result.listScrollOverflow).toBeLessThanOrEqual(1);
+      expect(result.navTabsClipped).toBe(0);
     },
     60000,
   );
@@ -282,9 +291,9 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
       expect(stackedMeta).toEqual([]);
       const crampedMeta = result.rows.filter(
         (r) =>
-          (r.name === "autotag-status" || r.name === "autotag-downloading-en") &&
+          (r.name === "autotag-status" || r.name === "autotag-downloading-en" || r.name === "autotag-resume-en") &&
           r.metaWidth !== null &&
-          r.metaWidth < (r.rowWidth > 160 ? 96 : 64),
+          r.metaWidth < (r.name === "autotag-resume-en" && r.rowWidth < 260 ? 64 : 96),
       );
       expect(crampedMeta).toEqual([]);
       const clippedRecorders = result.rows.filter(
@@ -304,8 +313,8 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
     },
   );
 
-  it("preserves #826 .is-runtime-display sizing so the WebView2 version number stays unbroken at 136-160px", () => {
+  it("preserves #826 .is-runtime-display sizing and #818 <=160px icon-hide at 136-160px", () => {
     const widths = getMeasurements().runtimeCombined;
-    expect(widths.filter((w) => w.versionLines > 1 || w.overflowRight > -1)).toEqual([]);
+    expect(widths.filter((w) => w.versionLines > 1 || w.overflowRight > -1 || !w.iconHidden)).toEqual([]);
   });
 });

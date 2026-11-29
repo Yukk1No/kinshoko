@@ -18,7 +18,14 @@ ${SHARED_CSS}
 <div class="k-dialog k-settings-dialog">
   <section class="k-settings">
     <div class="k-set-body">
-      <nav class="k-set-nav"><h2 class="k-title">Settings</h2></nav>
+      <nav class="k-set-nav">
+        <h2 class="k-title">Settings</h2>
+        <div class="k-set-tabs">
+          <button type="button" class="k-set-tab" data-active=""><span>Auto-tagging</span></button>
+          <button type="button" class="k-set-tab"><span>Shortcuts</span></button>
+          <button type="button" class="k-set-tab"><span>Subscriptions</span></button>
+        </div>
+      </nav>
       <div class="k-dialog-height k-set-main">
         <div class="k-set-page">
           <div class="k-set-group"><ul class="k-list k-set-list">
@@ -180,6 +187,16 @@ ${SHARED_CSS}
             <span class="k-list-meta">Downloading the model 37% (688 MB / 1.8 GB)</span>
             <button type="button" class="k-btn is-sm"><span class="k-label">Pause</span></button>
             <button type="button" class="k-btn is-sm"><span class="k-label">Cancel download</span></button>
+          </div>
+        </div>
+      </li>
+      <li class="k-list-row k-set-row" data-case="autotag-resume-en">
+        <div class="k-set-row-main">
+          <span class="k-list-icon">I</span>
+          <div class="k-list-text"><div class="k-list-title">Status</div></div>
+          <div class="k-list-end">
+            <span class="k-list-meta">Graphics card unavailable: There's no dedicated graphics card. Using the CPU requires downloading 1.8 GB</span>
+            <button type="button" class="k-btn is-sm is-primary"><span class="k-label">Resume download (8% done)</span></button>
           </div>
         </div>
       </li>
