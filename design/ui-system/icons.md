@@ -1,0 +1,32 @@
+# 图标
+
+## 来源
+
+- 界面图标用 [Kubai Icons](https://icons.kubai.design/) 的线性风格，从 `kubai-icons-react/line` 按名字引入：`import { Folder } from "kubai-icons-react/line"`。不用分层（默认导出）和双色风格：分层的投影和质感会干扰画师判断参考图颜色，双色的主色点缀和强调色抢位置。
+- 还没换过来的地方暂时是 lucide。新写的界面不再从 `lucide-react` 引入。
+- 名字和 lucide 不同的几个：`Trash2` → `Trash`，`RefreshCw` → `RotateCw`，`Settings2`、`SlidersHorizontal` → `Sliders`，`PenLine` → `PencilLine`，`PackageOpen` → `Package`，`Maximize2` → `Maximize`，`CheckSquare` → `Checkbox`，`FlaskConical` → `Flask`。
+- 库里没有的图标用 Kubai Icons 技能照它的线性规则画（见 `docs/agents/kubai-icons.md`），不从别的图标库借，也不手写一个风格不同的。
+- 不能换的：图标轨顶部的书签标、封印书，见 [brand-invariants.md](brand-invariants.md)。
+
+## 尺寸与线宽
+
+图标永远是 24 网格，用 `size` 缩放；线宽用 `strokeWidth`，跟着旁边文字的字重走。
+
+| 位置 | `size` | `strokeWidth` |
+| --- | --- | --- |
+| 图标轨 | 20 | 1.75 |
+| Dock 项、顶栏按钮 | 18–19 | 1.75 |
+| 菜单、按钮、输入框里与文字并排 | 14–16 | 1.75 |
+| 角标、行内小标记 | 11–13 | 2 |
+
+- 颜色只用 `currentColor`，由外层的文字颜色决定（`--ink-2`、`--ink-3`、`--accent-strong`、`--warn`）；不给图标传 `color`，也不用 `variant`。
+- 图标是装饰时不传 `title`（组件会加 `aria-hidden`）；只有图标没有文字的按钮，名字写在按钮的 `aria-label` 和悬停提示里，不写在图标上。
+
+## 悬停动效
+
+Kubai 的图标自带一段表现意思的悬停动作（信从收件盘抽出、齿轮转半圈）。
+
+- 动作只在能点的控件上播放：图标放在按钮、菜单项、图标轨项里时传 `trigger="parent"`，指针移到整个控件上才动；控件上要加 `data-kubai-trigger`，以免图标外面套了一层 `span` 时只认那层。
+- 不能点的地方（属性表、状态文字前的警示图标、提示里的图标）传 `trigger="none"`。
+- 减弱动效时库自己停掉动作，不用另写。
+- 一个控件里只让一个图标动。
