@@ -146,6 +146,12 @@ export function PixivWall({
   );
 
   const getScroller = useCallback(() => wallRef.current?.scroller() ?? null, []);
+  const onCollectRef = useRef(onCollect);
+  onCollectRef.current = onCollect;
+  const collectViaRef = useCallback(
+    (work: PixivWork, options?: CollectOptions) => onCollectRef.current?.(work, options),
+    [],
+  );
 
   const cardAdapter: WallCardAdapter<PixivWallItem> = {
     sameItem: (a, b) => a.work === b.work,
@@ -154,7 +160,8 @@ export function PixivWall({
       const isCollected = (collected.get(item.work.id)?.size ?? 0) > 0 ? 1 : 0;
       const isBusy = busy.has(item.work.id) ? 1 : 0;
       const isPending = feedback?.bookmarkPending(item.work.id) ? 1 : 0;
-      return `${on}|${isCollected}|${isBusy}|${isPending}`;
+      const canCollect = onCollect ? 1 : 0;
+      return `${on}|${isCollected}|${isBusy}|${isPending}|${canCollect}`;
     },
     renderCard: ({ item, box, itemProps }) => {
       const { sectionKey, work } = item;
@@ -173,7 +180,7 @@ export function PixivWall({
           collected={(collected.get(work.id)?.size ?? 0) > 0}
           busy={busy.has(work.id)}
           onSelect={select}
-          onCollect={onCollect}
+          onCollect={onCollect ? collectViaRef : undefined}
           onMenu={openMenu}
         />
       );

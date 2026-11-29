@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { useState } from "react";
 import { Wall } from "./Wall";
+import { resetDoubleClickSettings } from "./doubleClick";
 import { workspacePage } from "../test/workspacePage";
 import { fakeBackend } from "../test/backend";
 
@@ -18,6 +19,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  resetDoubleClickSettings();
   vi.unstubAllGlobals();
 });
 
@@ -246,4 +248,31 @@ it("单击图片墙空白处：清空选择；按着 Ctrl 或 Shift 时不清空
   fireEvent.click(document.querySelector(".wall-canvas")!);
   expect(onSelection).toHaveBeenLastCalledWith([]);
   expect(card("1").getAttribute("aria-selected")).toBe("false");
+});
+
+it("生产入口会注册系统 double_click IPC 读取器，并按系统间隔判定双击", async () => {
+  resetDoubleClickSettings();
+  fakeBackend({
+    workspace_browse: () =>
+      workspacePage(Array.from({ length: 6 }, (_, i) => ({ id: String(i), width: 100, height: 100 }))),
+    double_click: { intervalMs: 120, width: 4, height: 4 },
+  });
+  const onOpen = vi.fn();
+  render(<Harness onOpen={onOpen} />);
+  await screen.findAllByRole("img");
+  // 等待异步 loadDoubleClickSettings() microtask 落地。
+  await Promise.resolve();
+
+  // 间隔 200ms > 系统设置的 120ms：不应触发双击打开，第二下只是选中卡片 4（这里连点卡片 3 时因未落点转移不直接用 detail=2 判定，而用不同坐标/卡片或按两次 pointerDown 测试判定）。
+  press(card("3"), { x: 50, y: 50 });
+  clock += 200;
+  press(card("4"), { x: 50, y: 50 });
+  expect(onOpen).not.toHaveBeenCalled();
+
+  clock += 1000;
+  press(card("2"), { x: 50, y: 50 });
+  clock += 100;
+  press(card("5"), { x: 50, y: 50 });
+  expect(onOpen).toHaveBeenCalledTimes(1);
+  expect(onOpen).toHaveBeenCalledWith("2");
 });

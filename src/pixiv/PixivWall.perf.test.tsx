@@ -149,4 +149,23 @@ describe("PixivWall 滚动性能与边沿触发", () => {
       expect(bottom <= bandTop || top >= bandBottom).toBe(true);
     }
   });
+
+  it("更新 onCollect 回调时复用未变化卡片的 DOM 节点并触发最新保存目标回调", () => {
+    const sections: WallSection[] = [{ key: "rec", works: [makeWork(1)] }];
+    const firstCollect = vi.fn();
+    const secondCollect = vi.fn();
+
+    const view = render(<PixivWall sections={sections} safe={false} onCollect={firstCollect} />);
+    const cardNode = document.querySelector<HTMLElement>('.pw-card[data-work="1"]')!;
+    const buttonBefore = screen.getByRole("button", { name: "收藏“作品1”" });
+
+    view.rerender(<PixivWall sections={sections} safe={false} onCollect={secondCollect} />);
+    expect(document.querySelector<HTMLElement>('.pw-card[data-work="1"]')).toBe(cardNode);
+    expect(screen.getByRole("button", { name: "收藏“作品1”" })).toBe(buttonBefore);
+
+    fireEvent.click(screen.getByRole("button", { name: "收藏“作品1”" }));
+    expect(firstCollect).not.toHaveBeenCalled();
+    expect(secondCollect).toHaveBeenCalledTimes(1);
+    expect(secondCollect.mock.calls[0]?.[0]?.id).toBe("1");
+  });
 });

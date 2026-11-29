@@ -8,6 +8,7 @@ import { MenuPopup } from "../ui/Menu";
 import { useUiScale } from "../shell/uiScale";
 import { useDevicePixelRatio } from "../ui/devicePixelRatio";
 import { MasonryWall, type MasonryWallHandle, type WallCardAdapter } from "./core";
+import { ensureDoubleClickLoader } from "./doubleClick";
 import type { WallMenuTarget } from "./WallMenu";
 import {
   CAP_RATIO,
@@ -40,6 +41,8 @@ import {
 
 export { DRAG_IMAGE_SOURCES, DRAG_IMAGES, scopeKey } from "./wallShared";
 export type { BrowserCard, CardCommand, WallHandle } from "./wallShared";
+
+ensureDoubleClickLoader();
 
 /**
  * 资料库图片墙 Adapter：面向通用 `MasonryWall` 深模块注入资料库参考图流、图集叠放与托盘、
