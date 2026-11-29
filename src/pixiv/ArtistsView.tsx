@@ -6,7 +6,8 @@ import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { useLibraryOptions } from "../subscriptions/artistOptions";
-import { Menu, MenuCheckboxItem, MenuPopup, MenuSubmenu } from "../ui/Menu";
+import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSubmenu } from "../ui/Menu";
+import { useWidth } from "../shell/paneFit";
 import { PageSubbar } from "../ui/PageFrame";
 import { Segmented } from "../ui/Segmented";
 import { Tip } from "../ui/Tip";
@@ -75,33 +76,34 @@ function ArtistWorks({
   const subscription = useSubscriptionsContext()?.artist(artist.userId);
   const canFollow = !!feedback && following !== null;
   const toggleFollow = () => void (following !== null && feedback?.setFollow(artist, !following));
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  const fit = barFit(useWidth(bar));
+  const userUrl = `https://www.pixiv.net/users/${encodeURIComponent(artist.userId)}`;
   return (
     <>
       {/*
-       * 两组（#736）：左边返回、身份与安静的关注状态，右边作品类型与在 pixiv 打开。窄时关注与收进哪个库收进“⋯”，
-       * 先保住返回、身份、作品类型与打开（容器查询，详情面板打开时主区也会变窄）。
+       * 两组（#736）：左边返回、身份与安静的关注状态，右边作品类型与在 pixiv 打开。顶栏变窄（详情面板打开、窗口窄或
+       * 界面放大）时先把关注与收进哪个库收进“⋯”，再去掉头像，最窄时连在 pixiv 打开也收进去，好让名字至少露出开头。
        */}
-      <PageSubbar className="pw-subbar pw-artist-bar">
+      <PageSubbar ref={setBar} className="pw-subbar pw-artist-bar" data-fit={fit}>
         <div className="pw-artist-bar-start">
           <Tip label={t("browse.allArtists")}>
             <button type="button" className="k-icon-btn" aria-label={t("browse.allArtists")} onClick={onBack}>
               <ArrowLeft size={18} aria-hidden="true" />
             </button>
           </Tip>
-          <ArtistAvatar artist={artist} />
+          {fit !== "narrow" && fit !== "tiny" && <ArtistAvatar artist={artist} />}
           <h2 className="k-title k-name">{artist.name}</h2>
-          <div className="pw-artist-bar-extra">
-            {feedback && following !== null && (
-              <FollowButton
-                quiet
-                userId={artist.userId}
-                followed={following}
-                busy={feedback.followPending(artist.userId)}
-                onToggle={toggleFollow}
-              />
-            )}
-            {subscription && <LibraryChip subscription={subscription} />}
-          </div>
+          {fit === "wide" && feedback && following !== null && (
+            <FollowButton
+              quiet
+              userId={artist.userId}
+              followed={following}
+              busy={feedback.followPending(artist.userId)}
+              onToggle={toggleFollow}
+            />
+          )}
+          {fit === "wide" && subscription && <LibraryChip subscription={subscription} />}
         </div>
         <div className="pw-artist-bar-end">
           <Segmented<Kind>
@@ -113,23 +115,26 @@ function ArtistWorks({
               { value: "manga", label: t("browse.manga") },
             ]}
           />
-          <Tip label={t("browse.openOnPixiv")}>
-            <a
-              className="k-icon-btn"
-              href={`https://www.pixiv.net/users/${encodeURIComponent(artist.userId)}`}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={t("browse.openOnPixiv")}
-            >
-              <ExternalLink size={18} aria-hidden="true" />
-            </a>
-          </Tip>
-          {(canFollow || subscription) && (
+          {fit !== "tiny" && (
+            <Tip label={t("browse.openOnPixiv")}>
+              <a
+                className="k-icon-btn"
+                href={userUrl}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={t("browse.openOnPixiv")}
+              >
+                <ExternalLink size={18} aria-hidden="true" />
+              </a>
+            </Tip>
+          )}
+          {fit !== "wide" && (canFollow || subscription || fit === "tiny") && (
             <ArtistBarMenu
               artist={artist}
               following={canFollow ? following : null}
               busy={!!feedback?.followPending(artist.userId)}
               subscription={subscription ?? null}
+              openUrl={fit === "tiny" ? userUrl : null}
               onFollow={toggleFollow}
             />
           )}
@@ -142,6 +147,18 @@ function ArtistWorks({
       />
     </>
   );
+}
+
+/**
+ * 画师页顶栏放得下什么（宽度含左右内边距）：`wide` 全摆出来；`compact` 关注与收进哪个库收进“⋯”；`narrow` 再去掉头像；
+ * `tiny`（最小窗口里打开详情面板，或界面放大到 200%）在 pixiv 打开也收进“⋯”。还没量到宽度时按宽的摆。
+ */
+type BarFit = "wide" | "compact" | "narrow" | "tiny";
+
+function barFit(width: number): BarFit {
+  if (width === 0 || width > 720) return "wide";
+  if (width > 380) return "compact";
+  return width > 300 ? "narrow" : "tiny";
 }
 
 /** 头像；没有头像（从订阅名单或作品进来）或读不出来时是名字的第一个字。 */
@@ -159,18 +176,21 @@ function ArtistAvatar({ artist }: { artist: ArtistHead }) {
   );
 }
 
-/** 窄时的“⋯”：关注与收进哪个库。宽时它藏起来，两样直接摆在名字旁边。 */
+/** 窄时的“⋯”：关注与收进哪个库，最窄时还有在 pixiv 打开。宽时没有它，这几样直接摆在顶栏上。 */
 function ArtistBarMenu({
   artist,
   following,
   busy,
   subscription,
+  openUrl,
   onFollow,
 }: {
   artist: Artist;
   following: boolean | null;
   busy: boolean;
   subscription: Subscription | null;
+  /** 最窄时“在 pixiv 打开”也在菜单里。 */
+  openUrl: string | null;
   onFollow: () => void;
 }) {
   const { t } = useTranslation("subscriptions");
@@ -182,7 +202,7 @@ function ArtistBarMenu({
   return (
     <>
       <Menu.Root>
-        <Menu.Trigger className="k-icon-btn pw-artist-bar-more" aria-label={label}>
+        <Menu.Trigger className="k-icon-btn" aria-label={label}>
           <MoreHorizontal size={18} aria-hidden="true" />
         </Menu.Trigger>
         <MenuPopup label={label} align="end">
@@ -199,6 +219,11 @@ function ArtistBarMenu({
             >
               <LibraryChoices current={subscription.libraryId} onPick={change.pick} onCreate={change.create} />
             </MenuSubmenu>
+          )}
+          {openUrl && (
+            <MenuItem icon={<ExternalLink size={14} />} onClick={() => window.open(openUrl, "_blank", "noreferrer")}>
+              {t("browse.openOnPixiv")}
+            </MenuItem>
           )}
         </MenuPopup>
       </Menu.Root>
