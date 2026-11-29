@@ -28,6 +28,13 @@ fn rejects_non_images_empty_and_corrupt_images_without_writing() {
 }
 
 #[test]
+fn reports_an_empty_dropped_file_before_sniffing() {
+    let dir = tempfile::tempdir().unwrap();
+    let error = stage_dropped_image(dir.path(), "empty.jpg", &[]).unwrap_err();
+    assert_eq!(error.kind, crate::command_error::ErrorKind::ImportEmptyFile);
+}
+
+#[test]
 fn reports_an_unwritable_staging_location() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("not-a-directory");

@@ -6,6 +6,9 @@ use crate::command_error::ErrorKind;
 
 /// Stage browser-provided image bytes for the ordinary import dialog.
 pub fn stage_dropped_image(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, CommandError> {
+    if bytes.is_empty() {
+        return Err(CommandError::new(ErrorKind::ImportEmptyFile, "Empty file"));
+    }
     let image = crate::fidelity::inspect::inspect(bytes)
         .map_err(|detail| {
             CommandError::new(

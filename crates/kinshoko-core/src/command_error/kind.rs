@@ -636,6 +636,7 @@ pub enum ErrorKind {
     ImportItemCrashed,
     ImportCancelled,
     ImportBackupFolder,
+    ImportEmptyFile,
     ImportUndecodable {
         detail: String,
     },

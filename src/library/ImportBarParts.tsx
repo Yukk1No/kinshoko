@@ -22,6 +22,8 @@ function reason(outcome: ImportOutcome): string | null {
   switch (outcome.kind) {
     case "unsupported":
       return i18n.t("importing:result.unsupported");
+    case "emptyFile":
+      return describeCommandError({ code: "importEmptyFile" });
     case "readFailed":
       return i18n.t("importing:result.readFailed", { error: describeCommandError(outcome.reason) });
     default:

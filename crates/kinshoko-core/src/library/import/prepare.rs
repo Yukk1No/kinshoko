@@ -273,6 +273,9 @@ pub(super) fn prepare(
     context: &ImportContext,
 ) -> Prepared {
     let failed = |reason: CommandError| Prepared::Done(ImportOutcome::ReadFailed { reason }, false);
+    if bytes.is_empty() {
+        return Prepared::Done(ImportOutcome::EmptyFile, false);
+    }
     let probed = match timed(|s| &mut s.decode, || inspect(bytes)) {
         Ok(Some(p)) => p,
         Ok(None) => return Prepared::Done(ImportOutcome::Unsupported, false),
