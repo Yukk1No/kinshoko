@@ -19,3 +19,7 @@ __pycache__/
 
 # Impeccable engine binary, downloaded by the launcher on first run
 .agents/skills/impeccable/scripts/bin/
+
+# Kubai Icons skill: licence allows unmodified sharing only, installed by scripts/kubai-skill.mjs
+.claude/skills/kubai-icons/
+.agents/skills/kubai-icons/
