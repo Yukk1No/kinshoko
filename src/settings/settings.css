@@ -429,6 +429,9 @@ section + section {
     max-width: 100%;
     flex-wrap: wrap;
   }
+  .k-set-row.is-recording > .k-set-row-main {
+    padding-inline: 10px;
+  }
   .k-set-row-main > .k-list-end:has(> .k-key-recorder) {
     flex: 1 0 100%;
   }
@@ -437,7 +440,7 @@ section + section {
     min-width: 0;
     flex: 1 1 100%;
     padding: 0;
-    font-size: 11px;
+    font-size: 12px;
   }
 }
 .k-set-row.is-recording {
