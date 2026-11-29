@@ -122,6 +122,12 @@ function protoBridgePlugin(): Plugin {
   };`,
           "Wall switchTray",
         );
+        out = assertReplace(
+          out,
+          '{error && <p role="alert">{error}</p>}',
+          '{protoWall?.renderWallHeader?.(workspaceScope?.kind === "library" ? workspaceScope.libraryId : "")}\n        {error && <p role="alert">{error}</p>}',
+          "Wall renderWallHeader",
+        );
         return out;
       }
 

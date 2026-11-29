@@ -6,6 +6,7 @@ export type ProtoWallBridgeValue = {
   onOpenSetChange: (openSet: string | null) => void;
   registerCloseTray: (closeTray: (keep?: string) => void) => void;
   beforeOpenTray: (card: BrowserCard, proceed: () => void) => void;
+  renderWallHeader?: (workspaceLibraryId: string) => ReactNode;
   renderCardOverlay: (props: {
     cardId: string;
     box: Box;

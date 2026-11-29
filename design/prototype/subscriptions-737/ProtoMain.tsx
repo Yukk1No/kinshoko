@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AnimatePresence } from "motion/react";
-import { PanelRight } from "lucide-react";
+import { PanelRight, X } from "lucide-react";
 import type { Artist } from "../../../src/bindings/Artist";
 import type { RankingPeriod } from "../../../src/bindings/RankingPeriod";
 import type { Subscription } from "../../../src/bindings/Subscription";
@@ -8,14 +7,13 @@ import type { SubscriptionStatus } from "../../../src/bindings/SubscriptionStatu
 import { SaveDestinationDialog } from "../../../src/library/SaveDestination";
 import { AccountFloat } from "../../../src/pixiv/AccountFloat";
 import { type DensityControl, PixivDensityContext } from "../../../src/pixiv/density";
-import { ArtistResults, SearchBox, type SearchKind } from "../../../src/pixiv/Search";
+import { ArtistResults, type SearchKind } from "../../../src/pixiv/Search";
 import { FeedbackContext, useFeedback } from "../../../src/pixiv/useFeedback";
 import { SubscriptionsContext, useSubscriptions } from "../../../src/pixiv/useSubscriptions";
 import { INSPECTOR_WIDTH, useInspectorWidth } from "../../../src/shell/InspectorResizer";
 import { usePanelSlide } from "../../../src/shell/usePanelSlide";
 import { ArtistSettingsDialog } from "../../../src/subscriptions/ArtistDialog";
-import { PageFrame, PageSurface, PageTopbar } from "../../../src/ui/PageFrame";
-import { Segmented } from "../../../src/ui/Segmented";
+import { PageFrame, PageSurface } from "../../../src/ui/PageFrame";
 import { Tip } from "../../../src/ui/Tip";
 import { useToast } from "../../../src/ui/Toast";
 import { WinCtrls } from "../../../src/ui/WinCtrls";
@@ -23,13 +21,13 @@ import { type BrowserCard, Wall, type WallHandle } from "../../../src/wall/Wall"
 import { TARGET } from "../../../src/wall/wallShared";
 import { workPageId } from "./artwork";
 import { ArtistDirectory } from "./ArtistDirectory";
+import { ArtistHeroCard } from "./ArtistHeroCard";
 import { PROTO_WALL_SCOPE_PREFIX } from "./backend";
 import { BatchProgressCard } from "./BatchProgressCard";
 import { CardCorners } from "./CardCorners";
+import { CompassDock, type CrowdedMode } from "./CompassDock";
 import { DetailPanel } from "./DetailPanel";
-import { SelectionDock } from "./SelectionDock";
 import { protoStore } from "./store";
-import { ArtistWorksBar, BookmarksSubbar, RankingSubbar } from "./Subbars";
 import type { ProtoPlace } from "./types";
 import { ViewerAdapter } from "./ViewerAdapter";
 import { ProtoWallProvider, type ProtoWallBridgeValue } from "./wallBridge";
@@ -68,6 +66,7 @@ export function SubscriptionsMain({
   const [searchText, setSearchText] = useState("");
   const [searchKind, setSearchKind] = useState<SearchKind>("works");
   const [submittedSearch, setSubmittedSearch] = useState<{ word: string; kind: SearchKind } | null>(null);
+  const [dockCrowded, setDockCrowded] = useState<CrowdedMode>(false);
 
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const savedInspectorWidth = useInspectorWidth(INSPECTOR_WIDTH.initial);
@@ -80,6 +79,11 @@ export function SubscriptionsMain({
   const [homeCards, setHomeCards] = useState<BrowserCard[]>([]);
   const [subCards, setSubCards] = useState<BrowserCard[]>([]);
   const wallStageRef = useRef<HTMLDivElement>(null);
+  const [wallStageEl, setWallStageEl] = useState<HTMLDivElement | null>(null);
+  const handleWallStageRef = useCallback((node: HTMLDivElement | null) => {
+    wallStageRef.current = node;
+    setWallStageEl(node);
+  }, []);
   const homeWallRef = useRef<WallHandle>(null);
   const activeWallRef = useRef<WallHandle>(null);
   const closeTrayRef = useRef<((keep?: string) => void) | null>(null);
@@ -106,6 +110,7 @@ export function SubscriptionsMain({
     setArtistKind("illust");
     setPlace("artists");
     protoStore.setSelectedIds(new Set());
+    protoStore.setOpenTrayWorkId(null);
   }, []);
 
   useEffect(() => {
@@ -161,6 +166,11 @@ export function SubscriptionsMain({
     [resolvedTargets, snap.works, snap.libraries],
   );
 
+  const artistScopeId =
+    !submittedSearch && place === "artists" && artist
+      ? `${PROTO_WALL_SCOPE_PREFIX}artist:${artist.userId}:${artistKind}`
+      : null;
+
   const wallBridge = useMemo<ProtoWallBridgeValue>(
     () => ({
       onOpenSetChange: (openSet) => protoStore.setOpenTrayWorkId(openSet),
@@ -171,11 +181,23 @@ export function SubscriptionsMain({
         const workId = card.set?.key ?? card.id;
         void protoStore.ensurePageDimensionsMeasured(workId).then(proceed);
       },
+      renderWallHeader: (workspaceLibraryId) => {
+        if (!artistScopeId || !artist || workspaceLibraryId !== artistScopeId) return null;
+        return (
+          <ArtistHeroCard
+            artist={artist}
+            kind={artistKind}
+            onKind={setArtistKind}
+            onBack={() => setArtist(null)}
+            onOpenSettings={(sub) => setArtistSettings(sub)}
+          />
+        );
+      },
       renderCardOverlay: ({ cardId, box, corner, trayPage }) => (
         <CardCorners cardId={cardId} box={box} corner={corner} trayPage={trayPage} />
       ),
     }),
-    [],
+    [artistScopeId, artist, artistKind],
   );
 
   const openViewerForWork = useCallback(
@@ -203,28 +225,37 @@ export function SubscriptionsMain({
     [currentCards, snap.works, activePlaceKey],
   );
 
-  const openTrayForWork = useCallback(
-    (workId: string) => {
-      void protoStore.ensurePageDimensionsMeasured(workId).then(() => {
-        const el = wallStageRef.current?.querySelector<HTMLElement>(`.card-count[data-card="${workPageId(workId, 0)}"]`);
-        el?.click();
-      });
-    },
-    [],
-  );
+  const openTrayForWork = useCallback((workId: string) => {
+    void protoStore.ensurePageDimensionsMeasured(workId).then(() => {
+      const el = wallStageRef.current?.querySelector<HTMLElement>(`.card-count[data-card="${workPageId(workId, 0)}"]`);
+      el?.click();
+    });
+  }, []);
 
-  const switchPlace = (next: ProtoPlace) => {
+  const switchPlace = useCallback((next: ProtoPlace) => {
     setPlace(next);
+    setSubmittedSearch(null);
+    setSearching(false);
+    setSearchText("");
     if (next !== "artists") setArtist(null);
     protoStore.setSelectedIds(new Set());
     protoStore.setOpenTrayWorkId(null);
-  };
+  }, []);
 
-  const closeSearch = () => {
+  const submitSearch = useCallback(() => {
+    const word = searchText.trim();
+    if (!word) return;
+    setSubmittedSearch({ word, kind: searchKind });
+    setSearching(false);
+    protoStore.setSelectedIds(new Set());
+    protoStore.setOpenTrayWorkId(null);
+  }, [searchText, searchKind]);
+
+  const closeSearch = useCallback(() => {
     setSearching(false);
     setSearchText("");
     setSubmittedSearch(null);
-  };
+  }, []);
 
   const renderWall = (scopeId: string, ref: React.RefObject<WallHandle | null>, onCards: (cards: BrowserCard[]) => void) => (
     <Wall
@@ -263,53 +294,60 @@ export function SubscriptionsMain({
           <ProtoWallProvider value={wallBridge}>
             <main className="app-main pw-main" aria-label="订阅">
               <PageFrame className="pw-page">
-                <PageTopbar className="pw-tabs">
-                  <SearchBox
-                    open={searching}
-                    text={searchText}
-                    kind={searchKind}
-                    filtering={place === "artists" && !artist && !submittedSearch}
-                    onOpen={() => setSearching(true)}
-                    onText={(next) => setSearchText(next)}
-                    onKind={setSearchKind}
-                    onSubmit={() => {
-                      const word = searchText.trim();
-                      if (word) setSubmittedSearch({ word, kind: searchKind });
-                    }}
-                    onClose={closeSearch}
-                  />
-                  {!searching && (
-                    <Segmented<ProtoPlace>
-                      className="pw-places"
-                      label="订阅去处"
-                      value={place}
-                      onChange={switchPlace}
-                      options={[
-                        { value: "following", label: "新作" },
-                        { value: "recommended", label: "推荐" },
-                        { value: "ranking", label: "榜单" },
-                        { value: "bookmarks", label: "我的收藏" },
-                        { value: "artists", label: "画师" },
-                      ]}
-                    />
-                  )}
-                  <div className="pw-tabs-end p737-tabs-end" data-tauri-drag-region>
-                    <Tip label={inspectorOpen ? "隐藏详情 (I)" : "显示详情 (I)"}>
-                      <button
-                        type="button"
-                        className="k-icon-btn"
-                        aria-label={inspectorOpen ? "隐藏详情" : "显示详情"}
-                        aria-pressed={inspectorOpen}
-                        onClick={() => setInspectorOpen((o) => !o)}
-                      >
-                        <PanelRight size={16} aria-hidden="true" />
-                      </button>
-                    </Tip>
-                    {!inspectorOpen && <WinCtrls />}
-                  </div>
-                </PageTopbar>
+                <div
+                  className="p737-stage"
+                  ref={handleWallStageRef}
+                  data-dock-crowded={dockCrowded || undefined}
+                >
+                  {viewing === null && (
+                    <>
+                      <div className="p737-top-scrim" aria-hidden="true" />
+                      <div className="p737-top-chrome">
+                        <div className="p737-top-start">
+                          {submittedSearch && (
+                            <div className="p737-search-status" role="region" aria-label="当前搜索结果">
+                              <span className="p737-search-status-badge">
+                                {submittedSearch.kind === "artists" ? "画师" : "作品"}
+                              </span>
+                              <button
+                                type="button"
+                                className="p737-search-status-word"
+                                onClick={() => setSearching(true)}
+                              >
+                                {submittedSearch.word}
+                              </button>
+                              <button
+                                type="button"
+                                className="k-icon-btn is-sm"
+                                aria-label="退出搜索结果"
+                                onClick={closeSearch}
+                              >
+                                <X size={13} aria-hidden="true" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
 
-                <div className="p737-stage" ref={wallStageRef}>
+                        <div className="p737-drag-strip" data-tauri-drag-region />
+
+                        <div className="p737-top-end">
+                          <Tip label={inspectorOpen ? "隐藏详情 (I)" : "显示详情 (I)"}>
+                            <button
+                              type="button"
+                              className="k-icon-btn is-sm"
+                              aria-label={inspectorOpen ? "隐藏详情" : "显示详情"}
+                              aria-pressed={inspectorOpen}
+                              onClick={() => setInspectorOpen((o) => !o)}
+                            >
+                              <PanelRight size={16} aria-hidden="true" />
+                            </button>
+                          </Tip>
+                          {!inspectorOpen && <WinCtrls />}
+                        </div>
+                      </div>
+                    </>
+                  )}
+
                   <PageSurface
                     className="pw-view"
                     data-away={showHome ? undefined : ""}
@@ -333,7 +371,6 @@ export function SubscriptionsMain({
 
                   {!submittedSearch && place === "ranking" && (
                     <PageSurface className="pw-view">
-                      <RankingSubbar period={period} onPeriod={setPeriod} />
                       <div className="pw-frame" key={`ranking:${period}`}>
                         {renderWall(`ranking:${period}`, activeWallRef, setSubCards)}
                       </div>
@@ -350,12 +387,6 @@ export function SubscriptionsMain({
 
                   {!submittedSearch && place === "bookmarks" && (
                     <PageSurface className="pw-view">
-                      <BookmarksSubbar
-                        visibility={visibility}
-                        onVisibility={setVisibility}
-                        onlyUncollected={onlyUncollected}
-                        onOnlyUncollected={setOnlyUncollected}
-                      />
                       <div className="pw-frame" key={`bookmarks:${visibility}:${onlyUncollected ? 1 : 0}`}>
                         {renderWall(`bookmarks:${visibility}:${onlyUncollected ? "1" : "0"}`, activeWallRef, setSubCards)}
                       </div>
@@ -365,18 +396,9 @@ export function SubscriptionsMain({
                   {!submittedSearch && place === "artists" && (
                     <PageSurface className="pw-view">
                       {artist ? (
-                        <>
-                          <ArtistWorksBar
-                            artist={artist}
-                            kind={artistKind}
-                            onKind={setArtistKind}
-                            onBack={() => setArtist(null)}
-                            onOpenSettings={(sub) => setArtistSettings(sub)}
-                          />
-                          <div className="pw-frame" key={`artist:${artist.userId}:${artistKind}`}>
-                            {renderWall(`artist:${artist.userId}:${artistKind}`, activeWallRef, setSubCards)}
-                          </div>
-                        </>
+                        <div className="pw-frame" key={`artist:${artist.userId}:${artistKind}`}>
+                          {renderWall(`artist:${artist.userId}:${artistKind}`, activeWallRef, setSubCards)}
+                        </div>
                       ) : (
                         <ArtistDirectory
                           safe={safe}
@@ -391,13 +413,34 @@ export function SubscriptionsMain({
 
                   {viewing === null && (
                     <>
-                      <AnimatePresence>
-                        <SelectionDock
-                          selection={derivedSelection}
-                          wallContainer={wallStageRef}
-                          onClear={() => protoStore.setSelectedIds(new Set())}
-                        />
-                      </AnimatePresence>
+                      <CompassDock
+                        place={place}
+                        onPlace={switchPlace}
+                        period={period}
+                        onPeriod={setPeriod}
+                        visibility={visibility}
+                        onVisibility={setVisibility}
+                        onlyUncollected={onlyUncollected}
+                        onOnlyUncollected={setOnlyUncollected}
+                        artist={artist}
+                        artistKind={artistKind}
+                        onArtistKind={setArtistKind}
+                        onSelectArtist={openArtistPage}
+                        onBackToArtists={() => setArtist(null)}
+                        safe={safe}
+                        searching={searching}
+                        searchText={searchText}
+                        searchKind={searchKind}
+                        onOpenSearch={() => setSearching(true)}
+                        onSearchText={setSearchText}
+                        onSearchKind={setSearchKind}
+                        onSubmitSearch={submitSearch}
+                        onCloseSearch={closeSearch}
+                        selection={derivedSelection}
+                        onClearSelection={() => protoStore.setSelectedIds(new Set())}
+                        wallEl={wallStageEl}
+                        onCrowdedChange={setDockCrowded}
+                      />
                       <AccountFloat
                         status={status}
                         onStatus={onStatus}
