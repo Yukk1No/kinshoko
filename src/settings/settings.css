@@ -388,6 +388,24 @@ section + section {
 .k-set-row-below-body:empty {
   display: none;
 }
+/* 窄视口（如 872–1024px @ 175%–200%）下收紧导栏与留白，把宽度还给右侧设置卡，避免状态文字被挤成窄列或折到控件上方。 */
+@media (max-width: 600px) {
+  .k-dialog.k-settings-dialog {
+    width: min(860px, calc(100vw - 24px));
+  }
+  .k-set-body {
+    grid-template-columns: 140px minmax(0, 1fr);
+  }
+  .k-set-nav {
+    padding: 16px 8px;
+  }
+  .k-set-version {
+    padding: 0 6px;
+  }
+  .k-dialog-height.k-set-main {
+    padding: 16px 8px 20px 16px;
+  }
+}
 /* 窄卡片（如 200% 缩放）下，名称仍保底可读宽度，右侧控件放不下时折到下一行并自动换行，不被卡片边缘裁掉。 */
 .k-set-list {
   container: set-list / inline-size;
@@ -408,21 +426,21 @@ section + section {
     justify-content: flex-end;
     margin-inline-start: auto;
   }
-  .k-set-row-main > .k-list-end:has(> .k-list-meta) {
-    flex: 1 1 auto;
-  }
-  .k-set-row-main > .k-list-end:has(> .k-list-meta):has(> .k-select) {
+  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:has(> .k-list-meta) {
     flex: 1 0 100%;
+    flex-wrap: nowrap;
   }
   .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end > .k-list-meta {
-    flex: 1 1 4em;
+    flex: 1 1 0;
     min-width: 0;
     text-align: right;
+    overflow-wrap: break-word;
   }
-  .k-set-row-main > .k-list-end:has(> .k-list-meta) > .k-select {
-    flex: 1 1 120px;
+  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:has(> .k-list-meta) > .k-select {
+    flex: 0 1 auto;
     width: auto;
-    max-width: 100%;
+    min-width: 0;
+    max-width: 55%;
   }
   .k-set-row-main > .k-list-end > .k-seg,
   .k-set-row-main > .k-list-end > .k-keys {

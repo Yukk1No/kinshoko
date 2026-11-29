@@ -119,11 +119,14 @@ try {
             : false;
           const meta = end.querySelector(":scope > .k-list-meta");
           const sibling = meta ? [...end.children].find((c) => c !== meta) : null;
+          const isRuntimeDisplay = row.classList.contains("is-runtime-display");
           let metaBesideControl = true;
+          let metaWidth = null;
           if (meta && sibling) {
             const mr = meta.getBoundingClientRect();
             const sr = sibling.getBoundingClientRect();
             metaBesideControl = mr.right <= sr.left + 1 && mr.top < sr.bottom - 1 && sr.top < mr.bottom - 1;
+            metaWidth = Math.round(mr.width);
           }
           const recorder = end.querySelector(".k-key-recorder");
           let recorderClip = null;
@@ -136,13 +139,14 @@ try {
           }
           return {
             name: row.dataset.case,
-            metaBesideTargets: (row.dataset.metaBeside || "").split(",").filter(Boolean),
+            isRuntimeDisplay,
             overflowRight: Math.round((maxRight - lr.right) * 10) / 10,
             overflowLeft: Math.round((lr.left - minLeft) * 10) / 10,
             wrapped: end.getBoundingClientRect().top >= text.getBoundingClientRect().bottom - 1,
             minControlWidth: Math.round(minControlWidth),
             iconTextSplit,
             metaBesideControl,
+            metaWidth,
             recorderClip,
           };
         });
@@ -196,7 +200,9 @@ const VIEWPORTS = [
   { label: "1106x1093 @ 200%", tag: "1106", width: 553, height: 546, narrow: true },
   { label: "1024x768 @ 200%", tag: "1024", width: 512, height: 384, narrow: true },
   { label: "872x800 @ 200%", tag: "872", width: 436, height: 400, narrow: true },
-  { label: "1280x800 @ 175%", tag: "175", width: 731, height: 457, narrow: true },
+  { label: "1280x800 @ 175%", tag: "175-1280", width: 731, height: 457, narrow: true },
+  { label: "1024x768 @ 175%", tag: "175-1024", width: 585, height: 439, narrow: true },
+  { label: "872x800 @ 175%", tag: "175-872", width: 498, height: 457, narrow: true },
   { label: "1280x800 @ 150%", tag: "150", width: 853, height: 533, narrow: false },
   { label: "1280x800 @ 100%", tag: "100", width: 1280, height: 800, narrow: false },
 ];
@@ -243,8 +249,12 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
       const result = getMeasurements().byLabel.get(label);
       const splitIcons = result.rows.filter((r) => r.iconTextSplit);
       expect(splitIcons).toEqual([]);
-      const stackedMeta = result.rows.filter((r) => r.metaBesideTargets.includes(result.tag) && !r.metaBesideControl);
+      const stackedMeta = result.rows.filter((r) => !r.isRuntimeDisplay && !r.metaBesideControl);
       expect(stackedMeta).toEqual([]);
+      const crampedMeta = result.rows.filter(
+        (r) => r.name === "autotag-status" && r.metaWidth !== null && r.metaWidth < 96,
+      );
+      expect(crampedMeta).toEqual([]);
       const clippedRecorders = result.rows.filter((r) => r.recorderClip !== null && r.recorderClip > -4);
       expect(clippedRecorders).toEqual([]);
     },

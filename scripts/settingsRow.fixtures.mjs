@@ -103,13 +103,33 @@ ${SHARED_CSS}
                 </div>
               </div>
             </li>
-            <li class="k-list-row k-set-row" data-case="backup-estimate" data-meta-beside="1280,1106,1024">
+            <li class="k-list-row k-set-row" data-case="backup-target">
+              <div class="k-set-row-main">
+                <span class="k-list-icon">I</span>
+                <div class="k-list-text"><div class="k-list-title">备份位置</div></div>
+                <div class="k-list-end">
+                  <span class="k-list-meta">还没选</span>
+                  <button type="button" class="k-btn is-sm"><span class="k-label">选择…</span></button>
+                </div>
+              </div>
+            </li>
+            <li class="k-list-row k-set-row" data-case="backup-last">
               <div class="k-set-row-main">
                 <span class="k-list-icon">I</span>
                 <div class="k-list-text"><div class="k-list-title">上次备份</div></div>
                 <div class="k-list-end">
-                  <span class="k-list-meta">预计 12.3 MB</span>
-                  <button type="button" class="k-btn is-sm is-primary"><span class="k-label">立即备份</span></button>
+                  <span class="k-list-meta">还没有备份</span>
+                  <button type="button" class="k-btn is-sm is-primary"><span class="k-label">备份</span></button>
+                </div>
+              </div>
+            </li>
+            <li class="k-list-row k-set-row" data-case="backup-scope">
+              <div class="k-set-row-main">
+                <span class="k-list-icon">I</span>
+                <div class="k-list-text"><div class="k-list-title">备份范围</div></div>
+                <div class="k-list-end">
+                  <span class="k-list-meta">约 0 B</span>
+                  <button type="button" class="k-select"><span class="k-select-label">全部图库</span></button>
                 </div>
               </div>
             </li>
@@ -123,13 +143,13 @@ ${SHARED_CSS}
                 </div>
               </div>
             </li>
-            <li class="k-list-row k-set-row" data-case="update-version" data-meta-beside="1280,1106,1024">
+            <li class="k-list-row k-set-row" data-case="update-version">
               <div class="k-set-row-main">
                 <span class="k-list-icon">I</span>
                 <div class="k-list-text"><div class="k-list-title">当前版本</div></div>
                 <div class="k-list-end">
                   <span class="k-list-meta">Kinshoko 1.2.0-beta.1</span>
-                  <button type="button" class="k-btn is-sm"><span class="k-label">检查更新</span></button>
+                  <span class="k-pill is-ok"><span class="k-label">已是最新</span></span>
                 </div>
               </div>
             </li>
@@ -142,22 +162,22 @@ ${SHARED_CSS}
                 </div>
               </div>
             </li>
-            <li class="k-list-row k-set-row" data-case="autotag-status" data-meta-beside="1280,1106,1024">
+            <li class="k-list-row k-set-row" data-case="autotag-status">
               <div class="k-set-row-main">
                 <span class="k-list-icon">I</span>
                 <div class="k-list-text"><div class="k-list-title">状态</div></div>
                 <div class="k-list-end">
-                  <span class="k-list-meta">CPU，内存约 4.7 GB，需下载 1.8 GB</span>
+                  <span class="k-list-meta">显卡不可用：没有独立显卡，改用 CPU 需下载 1.8 GB</span>
                   <button type="button" class="k-btn is-sm is-primary"><span class="k-label">下载</span></button>
                 </div>
               </div>
             </li>
-            <li class="k-list-row k-set-row" data-case="autotag-hardware" data-meta-beside="1280,1106">
+            <li class="k-list-row k-set-row" data-case="autotag-hardware">
               <div class="k-set-row-main">
                 <span class="k-list-icon">I</span>
                 <div class="k-list-text"><div class="k-list-title">硬件加速</div></div>
                 <div class="k-list-end">
-                  <span class="k-list-meta">CPU（自动）</span>
+                  <span class="k-list-meta">自动：显卡不可用，改用 CPU</span>
                   <button type="button" class="k-select"><span class="k-select-label">自动</span></button>
                 </div>
               </div>
