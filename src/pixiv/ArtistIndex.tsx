@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, FolderInput, History, Plus, UserPlus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
+import { keymapRegistry } from "../keymap/registry";
 import { ArtistDialog } from "../subscriptions/ArtistDialog";
 import { useLibraryOptions } from "../subscriptions/artistOptions";
 import { FollowingDialog } from "../subscriptions/FollowingDialog";
 import { Menu, MenuPopup } from "../ui/Menu";
 import { Select } from "../ui/Select";
+import { clickSelection, emptySelectionModel, selectAllSelection, type SelectionModifiers } from "../ui/selectionModel";
 import { PageSubbar } from "../ui/PageFrame";
 import { TARGET } from "../wall/wallShared";
 import { ArtistCard, ResubscribeButton } from "./ArtistCard";
@@ -55,8 +57,8 @@ export function ArtistIndex({
   const [quiet, setQuiet] = useState<Quiet>("0");
   const [sort, setSort] = useState<Sort>("name");
   const [selecting, setSelecting] = useState(false);
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const anchor = useRef<string | null>(null);
+  const [selection, setSelection] = useState(() => ({ model: emptySelectionModel, picked: new Set<string>() }));
+  const picked = selection.picked;
   const [dialog, setDialog] = useState<"add" | "import" | null>(null);
 
   const list = subs?.list;
@@ -117,23 +119,15 @@ export function ArtistIndex({
   const bulk = useLibraryChange(chosen);
   const stopSelecting = () => {
     setSelecting(false);
-    setPicked(new Set());
-    anchor.current = null;
+    setSelection({ model: emptySelectionModel, picked: new Set() });
   };
-  const pick = (id: string, range: boolean) => {
+  const pick = (id: string, modifiers: SelectionModifiers) => {
     const ids = (shown ?? []).filter((c) => !c.gone).map((c) => c.subscription.id);
     setSelecting(true);
-    setPicked((before) => {
-      const next = new Set(before);
-      const on = !before.has(id);
-      if (range && anchor.current && ids.includes(anchor.current)) {
-        const [from, to] = [ids.indexOf(anchor.current), ids.indexOf(id)].sort((a, b) => a - b);
-        for (const x of ids.slice(from, to + 1)) on ? next.add(x) : next.delete(x);
-      } else if (on) next.add(id);
-      else next.delete(id);
-      return next;
+    setSelection((before) => {
+      const next = clickSelection(before.model, ids, before.picked, id, modifiers);
+      return { model: next.model, picked: next.selected };
     });
-    anchor.current = id;
   };
 
   if (!subs) return null;
@@ -147,6 +141,18 @@ export function ArtistIndex({
   // 有一位正在关注或取消关注时不能批量动它，否则关注写完会把刚退订的又订回来。
   const busy =
     subs.pending("library") || selected.some((s) => subs.pending(s.id) || feedback?.followPending(artistId(s)));
+  const selectAll = () => {
+    const ids = live.map((c) => c.subscription.id);
+    setSelection((before) => {
+      const next = selectAllSelection(before.model, ids);
+      return { model: next.model, picked: next.selected };
+    });
+  };
+  const keySelectAll = (event: KeyboardEvent<HTMLUListElement>) => {
+    if (!selecting || !keymapRegistry.matches("wall.selectAll", event.nativeEvent)) return;
+    event.preventDefault();
+    selectAll();
+  };
 
   return (
     <>
@@ -217,12 +223,7 @@ export function ArtistIndex({
         {library !== GONE &&
           (selecting ? (
             <>
-              <button
-                type="button"
-                className="k-btn is-sm"
-                disabled={!live.length}
-                onClick={() => setPicked(new Set(live.map((c) => c.subscription.id)))}
-              >
+              <button type="button" className="k-btn is-sm" disabled={!live.length} onClick={selectAll}>
                 {t("browse.selectAll", { count: live.length })}
               </button>
               <button type="button" className="k-btn is-sm" onClick={stopSelecting}>
@@ -250,6 +251,7 @@ export function ArtistIndex({
         <ul
           className={`pw-artists${selecting ? " is-selecting" : ""}`}
           aria-label={t("browse.artists")}
+          onKeyDown={keySelectAll}
           style={{ "--pw-column": `${TARGET}px` } as React.CSSProperties}
         >
           {shown.map((c) => (
@@ -259,7 +261,7 @@ export function ArtistIndex({
               safe={safe}
               selecting={selecting}
               picked={picked.has(c.subscription.id)}
-              onPick={(range) => pick(c.subscription.id, range)}
+              onPick={(modifiers) => pick(c.subscription.id, modifiers)}
               onOpen={() => onArtist(c.artist)}
               onSettings={onSettings}
             />

@@ -4,11 +4,21 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { KeyboardEvent, MouseEvent, MutableRefObject } from "react";
 import { keymapRegistry } from "../../keymap/registry";
 import { isMenuKey, openMenuAt } from "../../ui/menuKey";
-import { doubleClickSettings, isSecondPress, loadDoubleClickSettings, type Press } from "./doubleClick";
+import {
+  anchorSelection,
+  clearSelection,
+  clickSelection,
+  emptySelectionModel,
+  moveSelection,
+  selectAllSelection,
+  type SelectionModel,
+} from "../../ui/selectionModel";
+import type { Press } from "./doubleClick";
 import { neighbour, type Direction, type Layout } from "./layout";
 import { findWallItem } from "./motion";
 import type { ItemInteractionHandlers } from "./itemNodeCache";
 import type { TrayCloseSnapshot, WallItem, WallSelectionConfig, WallTrayConfig } from "./types";
+import { useWallDoubleClickGuard } from "./useWallDoubleClickGuard";
 import type { ReflowState } from "./useWallReflow";
 import type { ViewportState } from "./useWallViewport";
 
@@ -20,7 +30,7 @@ const ARROWS: Partial<Record<string, Direction>> = {
 };
 
 export type InteractionState = {
-  pivot: string | null;
+  selectionModel: SelectionModel;
   lastOpened: string | null;
   wasSuspended: boolean;
   returnTo: string | null;
@@ -32,7 +42,7 @@ export type InteractionState = {
 
 export function createInteractionState(): InteractionState {
   return {
-    pivot: null,
+    selectionModel: emptySelectionModel,
     lastOpened: null,
     wasSuspended: false,
     returnTo: null,
@@ -85,51 +95,7 @@ export function useWallInteractions<T extends WallItem>({
   const hasSelection = !!selection;
   const openByIdRef = useRef<(id: string) => void>(() => {});
 
-  // Window-capture double-click guard (#179): opens the first-clicked item even if reflow shifted the pointer target.
-  useEffect(() => {
-    if (!hasSelection) return;
-    void loadDoubleClickSettings();
-    const state = interactionRef.current;
-    let swallowing = false;
-    let release = 0;
-    const down = (e: PointerEvent) => {
-      const press: Press = { at: performance.now(), x: e.clientX, y: e.clientY };
-      const first = state.pendingClick;
-      state.pendingClick = null;
-      swallowing = false;
-      state.lastPress = press;
-      if (!first || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-      if (!isSecondPress(first, press, doubleClickSettings(), window.devicePixelRatio)) return;
-      state.lastPress = null;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      swallowing = true;
-      clearTimeout(release);
-      release = window.setTimeout(() => {
-        swallowing = false;
-      }, 5000);
-      if (!first.opened) openByIdRef.current(first.id);
-    };
-    const swallow = (e: Event) => {
-      if (!swallowing) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (e.type === "click") {
-        clearTimeout(release);
-        release = window.setTimeout(() => {
-          swallowing = false;
-        }, 0);
-      }
-    };
-    const types = ["mousedown", "pointerup", "mouseup", "click", "dblclick"] as const;
-    window.addEventListener("pointerdown", down, true);
-    for (const type of types) window.addEventListener(type, swallow, true);
-    return () => {
-      clearTimeout(release);
-      window.removeEventListener("pointerdown", down, true);
-      for (const type of types) window.removeEventListener(type, swallow, true);
-    };
-  }, [hasSelection, interactionRef]);
+  useWallDoubleClickGuard({ enabled: hasSelection, interactionRef, openByIdRef });
 
   // Track last activated item while suspended (e.g. viewer steps) and return focus on close.
   const selected = selection?.selected;
@@ -279,21 +245,9 @@ export function useWallInteractions<T extends WallItem>({
       if (!sel) return;
       const apply = change ?? sel.onSelectionChange;
       const state = interactionRef.current;
-      if (e.shiftKey && state.pivot && curIds.includes(state.pivot)) {
-        const [a, b] = [curIds.indexOf(state.pivot), curIds.indexOf(id)].sort((x, y) => x - y);
-        const next = e.ctrlKey || e.metaKey ? new Set(sel.selected) : new Set<string>();
-        curIds.slice(a, b + 1).forEach((x) => next.add(x));
-        apply(next);
-        return;
-      }
-      state.pivot = id;
-      if (e.ctrlKey || e.metaKey) {
-        const next = new Set(sel.selected);
-        if (!next.delete(id)) next.add(id);
-        apply(next);
-      } else {
-        apply(new Set([id]));
-      }
+      const next = clickSelection(state.selectionModel, curIds, sel.selected, id, e);
+      state.selectionModel = next.model;
+      apply(next.selected);
     },
     [interactionRef],
   );
@@ -337,11 +291,12 @@ export function useWallInteractions<T extends WallItem>({
 
   const actOn = useCallback(
     (id: string): T[] => {
-      const { selection: sel, items: curItems } = liveRef.current;
+      const { selection: sel, items: curItems, ids: curIds } = liveRef.current;
       if (!sel) return [];
       if (sel.selected.has(id)) return curItems.filter((item) => sel.selected.has(item.id));
-      interactionRef.current.pivot = id;
-      sel.onSelectionChange(new Set([id]));
+      const next = clickSelection(interactionRef.current.selectionModel, curIds, sel.selected, id);
+      interactionRef.current.selectionModel = next.model;
+      sel.onSelectionChange(next.selected);
       return curItems.filter((item) => item.id === id);
     },
     [interactionRef],
@@ -368,7 +323,7 @@ export function useWallInteractions<T extends WallItem>({
     const { itemById: map, selection: sel, trayIds: curTrayIds } = liveRef.current;
     const item = map.get(id);
     if (!item || !sel) return;
-    interactionRef.current.pivot = id;
+    interactionRef.current.selectionModel = anchorSelection(interactionRef.current.selectionModel, id);
     if (!curTrayIds.has(id)) interactionRef.current.lastOpened = id;
     else interactionRef.current.lastOpened = id;
     sel.onActivate(item);
@@ -423,21 +378,23 @@ export function useWallInteractions<T extends WallItem>({
         const to = curIds[neighbour(curLayout, curPos.get(id) ?? -1, dir)];
         if (!to || to === id) return;
         const state = interactionRef.current;
-        if (e.shiftKey && !(state.pivot && curIds.includes(state.pivot))) state.pivot = id;
-        selectById(to, e);
+        const next = moveSelection(state.selectionModel, curIds, sel.selected, id, to, e);
+        state.selectionModel = next.model;
+        sel.onSelectionChange(next.selected);
         reveal(to);
         return;
       }
       sel.onItemKeyDown?.(item, e, actOn);
     },
     dragStart(id, e) {
-      const { selection: sel, items: curItems } = liveRef.current;
+      const { selection: sel, items: curItems, ids: curIds } = liveRef.current;
       if (!sel || !sel.onDragItems) return;
       let draggedIds = [...sel.selected];
       if (!sel.selected.has(id)) {
-        draggedIds = [id];
-        interactionRef.current.pivot = id;
-        sel.onSelectionChange(new Set(draggedIds));
+        const next = clickSelection(interactionRef.current.selectionModel, curIds, sel.selected, id);
+        interactionRef.current.selectionModel = next.model;
+        draggedIds = [...next.selected];
+        sel.onSelectionChange(next.selected);
       }
       const draggedSet = new Set(draggedIds);
       const draggedItems = curItems.filter((item) => draggedSet.has(item.id));
@@ -450,8 +407,11 @@ export function useWallInteractions<T extends WallItem>({
 
   const selectAll = useCallback(() => {
     const { selection: sel, ids: curIds } = liveRef.current;
-    if (sel) sel.onSelectionChange(new Set(curIds));
-  }, []);
+    if (!sel) return;
+    const next = selectAllSelection(interactionRef.current.selectionModel, curIds);
+    interactionRef.current.selectionModel = next.model;
+    sel.onSelectionChange(next.selected);
+  }, [interactionRef]);
 
   const handleBlankClick = useCallback(
     (e: MouseEvent<HTMLDivElement>) => {
@@ -465,9 +425,11 @@ export function useWallInteractions<T extends WallItem>({
       if (target?.closest("[data-wall-item], [data-wall-control]")) return;
       const el = e.currentTarget;
       if (e.clientX - el.getBoundingClientRect().left >= el.clientWidth) return;
-      sel.onSelectionChange(new Set());
+      const next = clearSelection(interactionRef.current.selectionModel);
+      interactionRef.current.selectionModel = next.model;
+      sel.onSelectionChange(next.selected);
     },
-    [leaveTray],
+    [leaveTray, interactionRef],
   );
 
   const handleTrayBackgroundClick = useCallback(

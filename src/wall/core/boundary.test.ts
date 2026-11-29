@@ -11,6 +11,7 @@ const ALLOWED_EXTERNAL = new Set([
   "react-dom",
   "../../ui/reducedMotion",
   "../../ui/menuKey",
+  "../../ui/selectionModel",
   "../../keymap/registry",
 ]);
 
