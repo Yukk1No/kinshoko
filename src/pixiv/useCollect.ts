@@ -7,6 +7,7 @@ import type { SaveDestination } from "../bindings/SaveDestination";
 import { errorText } from "../ipc";
 import { subscriptionCollect, subscriptionCollected } from "../ipc/pixivBrowse";
 import { destinationAvailable, useSaveDestination } from "../library/SaveDestination";
+import { useOptionalToast } from "../ui/Toast";
 import { flyToLibrary } from "./flyToLibrary";
 import type { Feedback } from "./useFeedback";
 import { type BatchMode, type BatchOutcome, batchSteps, workState } from "./workState";
@@ -62,6 +63,10 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
   collectedRef.current = collected;
   const feedbackRef = useRef(feedback);
   feedbackRef.current = feedback;
+  // 订阅页卸载后批量处理的说明交给全局轻提示（ToastProvider 在订阅页之外）。
+  const toast = useOptionalToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
   const asked = useRef(new Set<string>());
   const writing = useRef(new Set<string>());
   const refreshSeq = useRef(new Map<string, number>());
@@ -160,7 +165,8 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
 
   /**
    * 几件作品一件接一件地处理（#733）：不并发冲击 pixiv，没做成的不重试。“收藏”先写 pixiv 收藏、再收图；pixiv 收藏没写成时
-   * 图照收，这件仍算没做成。做完说明做成、跳过与没做成的是哪几件。
+   * 图照收，这件仍算没做成。做完说明做成、跳过与没做成的是哪几件。画师中途离开订阅页时队列照做完，说明改用轻提示，
+   * 免得已经接下的作品悄悄没做。
    */
   const runBatch = useCallback(
     async (works: PixivWork[], destination: SaveDestination, mode: BatchMode) => {
@@ -171,7 +177,6 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
       const outcome: BatchOutcome = { mode, done: 0, skipped: 0, failed: [] };
       try {
         for (const work of works) {
-          if (!alive.current) return;
           const fb = feedbackRef.current;
           const state = workState(work, collectedRef.current.get(work.id), fb?.bookmarked(work) ?? work.bookmarked);
           const steps = batchSteps(mode, state);
@@ -205,7 +210,9 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
         batchingRef.current = false;
         if (alive.current) setBatching(false);
       }
-      if (alive.current) setNotice(batchText(t, outcome));
+      const text = batchText(t, outcome);
+      if (alive.current) setNotice(text);
+      else toastRef.current?.show({ title: text, tone: outcome.failed.length ? "error" : "success" });
     },
     [mark, refresh, t],
   );

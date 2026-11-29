@@ -112,6 +112,18 @@ describe("订阅页主区", () => {
     delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
   });
 
+  it("选着一件时 Tab 到另一件按 Enter：打开它，Esc 回来焦点与选择都在它上", async () => {
+    render(<PixivHome safe={false} />);
+    fireEvent.click(await screen.findByRole("option", { name: "作品1，画师" }));
+    const other = screen.getByRole("option", { name: "作品3，画师" });
+    other.focus();
+    fireEvent.keyDown(other, { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("group", { name: "第 1 页，共 2 页" }), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("option", { name: "作品3，画师" })));
+    expect(screen.getByRole("option", { name: "作品3，画师" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("option", { name: "作品1，画师" }).getAttribute("aria-selected")).toBe("false");
+  });
+
   it("双击没选中的作品直接打开大图", async () => {
     render(<PixivHome safe={false} />);
     const card = await screen.findByRole("option", { name: "作品3，画师" });

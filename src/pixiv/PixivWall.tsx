@@ -223,7 +223,11 @@ export function PixivWall({
         selection={{
           selected: liveSelected,
           onSelectionChange: setSelected,
-          onActivate: (item) => openWork(item.work),
+          // 用 Enter 打开没选中的作品（Tab 到了别处）时选择也换成它：看完回来焦点落在打开的那件。
+          onActivate: (item) => {
+            setSelected((prev) => (prev.size === 1 && prev.has(item.id) ? prev : new Set([item.id])));
+            openWork(item.work);
+          },
           hasContextMenu: true,
           onContextTarget,
         }}

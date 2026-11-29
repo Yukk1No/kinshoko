@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { SaveDestinationProvider } from "../library/SaveDestination";
+import { ToastProvider } from "../ui/Toast";
+import { PixivHome } from "./PixivHome";
 import type { PixivWork } from "../bindings/PixivWork";
 import { inspectWork } from "../test/pixiv";
 import { card, db, prepare, renderHome, setup } from "./PixivCollect.fixtures";
@@ -75,6 +79,40 @@ describe("应用内浏览的批量收藏与收图", () => {
     await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(2));
     await act(async () => finish());
     expect(await screen.findByText("已收藏 2 件")).toBeTruthy();
+  });
+
+  it("批量处理中途离开订阅页：剩下的照做完，用轻提示说明结果", async () => {
+    setup({ libraryId: "L", folderId: null });
+    let finish: () => void = () => {};
+    db.fake.on("subscription_set_bookmark", () => new Promise<null>((resolve) => (finish = () => resolve(null))));
+    function Page() {
+      const [on, setOn] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setOn(false)}>
+            离开
+          </button>
+          {on && <PixivHome safe={false} />}
+        </>
+      );
+    }
+    render(
+      <ToastProvider>
+        <SaveDestinationProvider safe={false}>
+          <Page />
+        </SaveDestinationProvider>
+      </ToastProvider>,
+    );
+    await batch(["作品2，画师", "作品3，画师"], "收藏");
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "离开" }));
+    expect(screen.queryByRole("option", { name: "作品2，画师" })).toBeNull();
+    await act(async () => finish());
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(2));
+    await act(async () => finish());
+    expect(await screen.findByText("已收藏 2 件")).toBeTruthy();
+    expect(db.fake.calls("subscription_collect").map((c) => (c.args.work as PixivWork).id)).toEqual(["2", "3"]);
   });
 
   it("多选“收藏”时先定保存目标；在对话框里取消，什么也不写", async () => {
