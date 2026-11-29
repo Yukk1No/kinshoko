@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SEAL } from "../shell/sealfx";
 import { db, prepare, setup, work } from "./PixivCollect.fixtures";
@@ -61,6 +61,16 @@ describe("订阅墙的封印与释放", () => {
     expect(card).not.toBeNull();
     expect(card?.classList.contains("is-arriving")).toBe(true);
     expect(ghosts().length).toBe(1);
+  });
+
+  it("换到别的去处后，藏着的新作墙不演：R-18 预览不会画到当前去处上面", async () => {
+    const view = render(<PixivHome safe={false} />);
+    await screen.findByRole("option", { name: "作品2，画师" });
+    fireEvent.click(within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name: "榜单" }));
+    view.rerender(<PixivHome safe />);
+    expect(ghosts().length).toBe(0);
+    view.rerender(<PixivHome safe={false} />);
+    expect(ghosts().length).toBe(0);
   });
 
   it("没有封印书时（单独渲染、减弱动效）直接藏起，不演", async () => {

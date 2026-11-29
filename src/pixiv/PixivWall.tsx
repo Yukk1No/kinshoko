@@ -115,6 +115,7 @@ export function PixivWall({
   const viewerOpen = useRef(false);
   const seal = usePixivSeal({
     safe,
+    active,
     scroller: () => wallRef.current?.scroller() ?? null,
     viewerOpen: () => viewerOpen.current,
   });

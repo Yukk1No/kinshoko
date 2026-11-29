@@ -15,15 +15,19 @@ const cardOf = (scroller: HTMLElement | null, workId: string) =>
  * - 打开：屏幕上的 R-18 卡片模糊到认不出，飞进图标轨上的封印书；它们在起飞那一刻（`SEAL.flyAt`）离开墙。
  * - 关上：作品回到墙上，屏幕上的那几张先藏着，从封印书飞回各自的位置，落定才显示。
  *
- * 减弱动效、没有封印书（单独渲染）或查看器开着时不演，直接藏起或放回。返回的 `hideExplicit` 代替 `safe` 决定墙上
+ * 减弱动效、没有封印书（单独渲染）、查看器开着或这面墙不是眼下看着的那面（换了去处，墙藏着但还挂着）时不演，
+ * 直接藏起或放回；墙变成不在眼前时，正在演的也收掉。返回的 `hideExplicit` 代替 `safe` 决定墙上
  * 有没有 R-18 作品；`arriving` 里的作品卡片先藏着。
  */
 export function usePixivSeal({
   safe,
+  active,
   scroller,
   viewerOpen,
 }: {
   safe: boolean;
+  /** 这面墙是不是画师眼下看着的那面；藏着的墙卡片仍有尺寸，演出会把 R-18 预览画到当前去处上面。 */
+  active: boolean;
   /** 墙的滚动容器（找屏幕上的卡片）。 */
   scroller: () => HTMLElement | null;
   /** 查看器开着时不演（同图片墙）。 */
@@ -48,6 +52,14 @@ export function usePixivSeal({
       window.clearTimeout(dropTimer.current);
     };
   }, []);
+  useEffect(() => {
+    if (active) return;
+    window.clearTimeout(dropTimer.current);
+    fx.current?.clear();
+    setArriving(NONE);
+    setReleasing(false);
+    setHideExplicit(last.current);
+  }, [active]);
   useEffect(() => {
     if (!reduced) return;
     fx.current?.clear();
@@ -82,7 +94,7 @@ export function usePixivSeal({
     window.clearTimeout(dropTimer.current);
     const f = fx.current;
     const book = document.querySelector(".seal-book")?.getBoundingClientRect();
-    if (!f || !book || viewerOpen() || reducedNow()) {
+    if (!f || !book || !active || viewerOpen() || reducedNow()) {
       f?.clear();
       setArriving(NONE);
       setReleasing(false);
@@ -110,6 +122,7 @@ export function usePixivSeal({
   useLayoutEffect(() => {
     if (!releasing || hideExplicit) return;
     setReleasing(false);
+    if (!active) return;
     const f = fx.current;
     const book = document.querySelector(".seal-book")?.getBoundingClientRect();
     const found = onScreenExplicit().slice(0, MAX_GHOSTS);
@@ -126,7 +139,7 @@ export function usePixivSeal({
     }));
     setArriving(new Set(arrivals.map((a) => a.id)));
     f.release(arrivals, book, landed);
-  }, [releasing, hideExplicit, onScreenExplicit, scroller, landed]);
+  }, [releasing, hideExplicit, active, onScreenExplicit, scroller, landed]);
 
   return { hideExplicit, arriving, fxHost };
 }

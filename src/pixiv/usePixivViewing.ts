@@ -46,6 +46,8 @@ export function usePixivViewing({
   live.current = { sequence, index };
   const selectRef = useRef(select);
   selectRef.current = select;
+  const nearEndRef = useRef(onNearEnd);
+  nearEndRef.current = onNearEnd;
 
   /** 从墙上的一格打开（一摞或单页作品从 `page` 起，托盘里的页就从那一页起）。 */
   const open = useCallback((hostId: string, page = 0) => setViewing({ hostId, page }), []);
@@ -57,16 +59,22 @@ export function usePixivViewing({
   const step = useCallback((delta: -1 | 1) => {
     const { sequence: list, index: at } = live.current;
     const next = list[at + delta];
-    if (!next) return;
+    if (!next) {
+      // 已读到的最后一页还往后翻：下一页作品可能还没要（上一次读来的全被安全模式滤掉）。
+      if (delta > 0) nearEndRef.current?.();
+      return;
+    }
     setViewing({ hostId: next.hostId, page: next.page });
     selectRef.current(next.hostId, next.page);
   }, []);
   const close = useCallback(() => setViewing(null), []);
 
   const nearEnd = current !== null && index >= sequence.length - NEAR_END_PAGES;
+  // 每读来一页作品都再看一次：读来的不够三页可看的（安全模式滤掉、重复），仍在末尾附近就接着要。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sequence 变了（读来新作品）也要再判断一次
   useEffect(() => {
     if (nearEnd) onNearEnd?.();
-  }, [nearEnd, onNearEnd]);
+  }, [nearEnd, sequence, onNearEnd]);
 
   return {
     current,
