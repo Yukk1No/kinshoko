@@ -173,6 +173,8 @@ pub enum ImportOutcome {
     SkippedDeleted,
     /// 不支持的格式。
     Unsupported,
+    /// 文件为空。
+    EmptyFile,
     /// 读取失败，附原因。
     ReadFailed {
         #[ts(as = "crate::command_error::ErrorKind")]
@@ -270,6 +272,7 @@ impl ImportReport {
                 item.outcome,
                 ImportOutcome::ReadFailed { .. }
                     | ImportOutcome::Unsupported
+                    | ImportOutcome::EmptyFile
                     | ImportOutcome::SkippedDeleted
             )
         });

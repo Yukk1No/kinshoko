@@ -29,6 +29,7 @@ fn kind(outcome: &ImportOutcome) -> &'static str {
         ImportOutcome::Imported { .. } => "imported",
         ImportOutcome::Merged { .. } => "merged",
         ImportOutcome::Unsupported => "unsupported",
+        ImportOutcome::EmptyFile => "emptyFile",
         ImportOutcome::ReadFailed { .. } => "failed",
         ImportOutcome::Refreshed { .. } => "refreshed",
         ImportOutcome::NewVersion { .. } => "newVersion",
