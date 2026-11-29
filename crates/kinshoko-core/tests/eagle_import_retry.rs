@@ -3,6 +3,32 @@
 use super::*;
 
 #[test]
+fn an_eagle_item_without_its_original_reports_a_localizable_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = eagle::build(&dir.path().join("主库.library"), "4.0.0", 1);
+    std::fs::remove_file(fixture.original(0)).unwrap();
+    let library = Library::create(&dir.path().join("kinshoko"), "参考").unwrap();
+    let report = library
+        .import(ImportSource {
+            paths: vec![fixture.root.clone()],
+        })
+        .wait();
+
+    assert!(report.from_eagle);
+    let [item] = report.items.as_slice() else {
+        panic!("expected one Eagle item: {report:?}");
+    };
+    assert_eq!(item.path, fixture.item_dir(0));
+    let ImportOutcome::ReadFailed { reason } = &item.outcome else {
+        panic!("expected an unreadable Eagle item: {item:?}");
+    };
+    assert_eq!(
+        serde_json::to_value(reason).unwrap(),
+        serde_json::json!({ "code": "eagleOriginalMissing" })
+    );
+}
+
+#[test]
 fn partial_failures_retry_as_eagle_items_and_keep_successes_and_manual_decisions() {
     let dir = tempfile::tempdir().unwrap();
     let mut fixture = eagle::build(&dir.path().join("主库.library"), "4.0.0", 6);
