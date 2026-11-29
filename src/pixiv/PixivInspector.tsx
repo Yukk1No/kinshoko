@@ -33,7 +33,9 @@ export type InspectorControl = {
  */
 export type InspectorReport = {
   works: PixivWork[];
-  open: (work: PixivWork) => void;
+  /** 选中的是托盘里同一件作品的这几页（#734，从 0 起）；选中作品时为空。 */
+  pages?: number[] | null;
+  open: (work: PixivWork, page?: number) => void;
   onArtist?: (artist: Artist) => void;
 };
 
@@ -105,7 +107,7 @@ export function PixivInspectorProvider({
     () => ({ open: shown, toggle, settle, holdReflow: draggedWidth !== null, report }),
     [shown, toggle, settle, draggedWidth, report],
   );
-  const { works, open, onArtist } = current?.report ?? NO_REPORT;
+  const { works, pages, open, onArtist } = current?.report ?? NO_REPORT;
 
   const panel = (
     <aside
@@ -148,6 +150,14 @@ export function PixivInspectorProvider({
         {shown &&
           (works.length === 0 ? (
             <InspectorEmpty />
+          ) : works.length === 1 && pages?.length ? (
+            <PageDetails
+              key={`${works[0].id}:${pages.join(",")}`}
+              work={works[0]}
+              pages={pages}
+              collecting={collecting}
+              onOpen={open}
+            />
           ) : works.length === 1 ? (
             <WorkDetails key={works[0].id} work={works[0]} collecting={collecting} onArtist={onArtist} onOpen={open} />
           ) : (
@@ -360,6 +370,123 @@ function WorkDetails({
           </ul>
         </section>
       )}
+    </div>
+  );
+}
+
+/**
+ * 托盘里选中的页（#734）：一页时是这一页的缩略图、页序与是否已收；几页时是页数。整件作品已收几页写在旁边。
+ * 页上只收图，不写 pixiv 收藏：pixiv 收藏是整件作品的事，在这一摞上做。
+ */
+function PageDetails({
+  work,
+  pages,
+  collecting,
+  onOpen,
+}: {
+  work: PixivWork;
+  pages: number[];
+  collecting: Collecting;
+  onOpen: (work: PixivWork, page?: number) => void;
+}) {
+  const { t } = useTranslation("subscriptions");
+  const collected = collecting.collected.get(work.id);
+  const state = workState(work, collected);
+  const busy = collecting.busy.has(work.id);
+  const single = pages.length === 1;
+  const page = pages[0];
+  const done = pages.filter((p) => collected?.has(p)).length;
+  const allCollected = done === pages.length;
+  const src = pixivImageSrc(work.pages[page]?.preview ?? "");
+  const from = (e: { currentTarget: Element }) => e.currentTarget.closest(".pw-inspector");
+  const panel = () => document.querySelector(".pw-inspector");
+  return (
+    <div className="pw-insp">
+      {single && (
+        <button
+          type="button"
+          className="pw-insp-preview"
+          aria-label={t("browse.viewFull")}
+          onClick={() => onOpen(work, page)}
+        >
+          {src && <img src={src} alt="" draggable={false} />}
+        </button>
+      )}
+      <div className="pw-insp-head">
+        <h2 className="k-title pw-insp-title">
+          {single
+            ? t("browse.page", { page: page + 1, count: state.pages })
+            : t("browse.selectedPages", { count: pages.length })}
+        </h2>
+        <p className="insp-file-meta pw-insp-meta">
+          <span>{work.title}</span>
+        </p>
+      </div>
+      <dl className="pw-insp-state">
+        <div>
+          <dt className="k-section-label">{single ? t("browse.thisPage") : t("browse.libraryState")}</dt>
+          <dd data-on={done > 0 || undefined}>
+            {busy ? (
+              t("browse.collecting")
+            ) : done > 0 ? (
+              <>
+                <Check size={14} aria-hidden="true" />
+                {allCollected ? t("browse.collected") : t("browse.collectedSome", { count: done, total: pages.length })}
+              </>
+            ) : (
+              t("browse.notCollected")
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt className="k-section-label">{t("browse.wholeWork")}</dt>
+          <dd data-on={state.collectedPages > 0 || undefined}>
+            {state.allCollected
+              ? t("browse.collected")
+              : state.collectedPages > 0
+                ? t("browse.collectedSome", { count: state.collectedPages, total: state.pages })
+                : t("browse.notCollected")}
+          </dd>
+        </div>
+      </dl>
+      <div className="pw-insp-actions">
+        {!allCollected && (
+          <button
+            type="button"
+            className="k-btn is-primary"
+            disabled={busy}
+            onClick={(e) => collecting.collect(work, { pages, from: from(e) })}
+          >
+            {single ? t("browse.collectPage") : t("browse.collect")}
+          </button>
+        )}
+        <a className="k-btn" href={work.pageUrl} target="_blank" rel="noreferrer">
+          {t("browse.openOnPixiv")}
+        </a>
+        <Menu.Root>
+          <Menu.Trigger className="k-icon-btn" aria-label={t("browse.moreActions")}>
+            <MoreHorizontal size={16} aria-hidden="true" />
+          </Menu.Trigger>
+          <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
+            {allCollected && (
+              <MenuItem
+                icon={menuIcon(RotateCw)}
+                disabled={busy}
+                onClick={() => collecting.collect(work, { pages, again: true, from: panel() })}
+              >
+                {t("browse.collectAgain")}
+              </MenuItem>
+            )}
+            <MenuItem
+              icon={menuIcon(FolderInput)}
+              disabled={busy}
+              onClick={() => collecting.collect(work, { pages, choose: true, from: panel() })}
+            >
+              {t("browse.collectElsewhere")}
+            </MenuItem>
+          </MenuPopup>
+        </Menu.Root>
+      </div>
     </div>
   );
 }

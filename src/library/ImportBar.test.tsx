@@ -271,6 +271,7 @@ describe("导入对话框与右下角卡片（#98）", () => {
           { path: "b.png", outcome: { kind: "merged", imageId: "b" } },
           { path: "c.txt", outcome: { kind: "unsupported" } },
           { path: "d.png", outcome: { kind: "readFailed", reason: { code: "system", detail: "被占用" } } },
+          { path: "empty.jpg", outcome: { kind: "emptyFile" } },
         ],
       },
     } as never;
@@ -290,13 +291,14 @@ describe("导入对话框与右下角卡片（#98）", () => {
     expect(card.textContent).toContain("已存在 1");
     expect(card.textContent).not.toContain("没导入");
     expect(within(card).queryByText("未导入的文件")).toBeNull();
-    const rejected = within(card).getByRole("button", { name: "未导入 2 张" });
+    const rejected = within(card).getByRole("button", { name: "未导入 3 张" });
     expect(rejected.getAttribute("aria-expanded")).toBe("false");
     expect(within(card).queryByText("读取失败：被占用")).toBeNull();
     fireEvent.click(rejected);
     expect(rejected.getAttribute("aria-expanded")).toBe("true");
     expect(within(card).getByText("读取失败：被占用")).toBeTruthy();
     expect(within(card).getByText("c.txt")).toBeTruthy();
+    expect(within(card).getByText("文件为空").closest("li")?.textContent).toBe("empty.jpg文件为空");
     fireEvent.click(rejected);
     expect(within(card).queryByText("读取失败：被占用")).toBeNull();
     expect(within(card).getByRole("button", { name: "重试失败的 1 项" }).textContent).toBe("重试失败");

@@ -216,6 +216,7 @@ export function useWallReflow({
       itemCount,
       hasMore,
       anchorStorageKey,
+      keepAnchor = true,
       saveMappedAnchor,
       onPostSync,
     }: {
@@ -224,6 +225,8 @@ export function useWallReflow({
       itemCount: number;
       hasMore: boolean;
       anchorStorageKey: string | null;
+      /** False drops the anchor once applied (walls that do not recapture it while scrolling). */
+      keepAnchor?: boolean;
       saveMappedAnchor: (key: string, anchor: Anchor | null) => void;
       onPostSync?: (el: HTMLElement) => void;
     }) => {
@@ -232,7 +235,9 @@ export function useWallReflow({
       const vp = viewportRef.current;
       if (!el || !size.width) return;
 
-      if (!animateReflow) {
+      // A wall without reflow motion still animates tray opening and closing, so the tray reads as the same
+      // gesture on both walls and the anchored card stays where it was on screen.
+      if (!animateReflow && !reflow.trayMotion) {
         reflow.trayMotion = null;
         reflow.slideMotion = null;
         reflow.beforeReflow = new Map();
@@ -262,6 +267,7 @@ export function useWallReflow({
         vp.settledTop = el.scrollTop;
       }
       if (top !== null || !vp.anchor || !hasMore) vp.restoring = false;
+      if (!keepAnchor) vp.anchor = null;
 
       const from = reflow.beforeReflow;
       const scheduled = reflow.activeTiming;

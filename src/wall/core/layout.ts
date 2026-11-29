@@ -285,6 +285,7 @@ export function layoutSections(
 /**
  * Merge stacked section layouts into one layout in canvas coordinates, following the flat item order of the sections.
  * Selection, arrow-key neighbours and focus return use it so items in later sections resolve to their real boxes.
+ * The first section break (e.g. an open tray) is carried over in canvas coordinates.
  */
 export function mergeSectionLayouts(sections: readonly SectionLayout[], totalHeight: number): Layout {
   if (sections.length === 1 && sections[0].top === 0) return sections[0].layout;
@@ -292,9 +293,15 @@ export function mergeSectionLayouts(sections: readonly SectionLayout[], totalHei
   const lanes: number[][] = [];
   let columns = 1;
   let columnWidth = 1;
+  let breakBox: Box | null = null;
+  let breakKind: LayoutBreak["kind"] | null = null;
   for (const section of sections) {
     const offset = boxes.length;
     const { layout } = section;
+    if (!breakBox && layout.breakBox) {
+      breakBox = { ...layout.breakBox, y: layout.breakBox.y + section.top };
+      breakKind = layout.breakKind;
+    }
     columns = Math.max(columns, layout.columns);
     columnWidth = layout.columnWidth;
     for (const box of layout.boxes) boxes.push(section.top === 0 ? box : { ...box, y: box.y + section.top });
@@ -303,7 +310,7 @@ export function mergeSectionLayouts(sections: readonly SectionLayout[], totalHei
       for (const index of lane) target.push(index + offset);
     });
   }
-  return { columns, columnWidth, height: totalHeight, boxes, lanes, breakBox: null, breakKind: null };
+  return { columns, columnWidth, height: totalHeight, boxes, lanes, breakBox, breakKind };
 }
 
 function trayRows(

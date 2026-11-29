@@ -4,4 +4,4 @@ import type { CommandError } from "./CommandError";
 /**
  * 一项导入的结果。
  */
-export type ImportOutcome = { "kind": "imported", imageId: string, } | { "kind": "merged", imageId: string, } | { "kind": "refreshed", imageId: string, } | { "kind": "newVersion", imageId: string, previousImageId: string, } | { "kind": "trashDuplicate", imageId: string, } | { "kind": "skippedDeleted" } | { "kind": "unsupported" } | { "kind": "readFailed", reason: CommandError, };
+export type ImportOutcome = { "kind": "imported", imageId: string, } | { "kind": "merged", imageId: string, } | { "kind": "refreshed", imageId: string, } | { "kind": "newVersion", imageId: string, previousImageId: string, } | { "kind": "trashDuplicate", imageId: string, } | { "kind": "skippedDeleted" } | { "kind": "unsupported" } | { "kind": "emptyFile" } | { "kind": "readFailed", reason: CommandError, };
