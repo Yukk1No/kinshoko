@@ -36,6 +36,10 @@ fn migrated_domain_code_cannot_use_command_rejections_or_error_codes() {
         include_str!("../../crates/kinshoko-core/src/session/lens.rs"),
         include_str!("../../crates/kinshoko-core/src/workspace/gate.rs"),
         include_str!("../../crates/kinshoko-core/src/library/backup.rs"),
+        include_str!("../../crates/kinshoko-core/src/backup/target/files.rs"),
+        include_str!("../../crates/kinshoko-core/src/backup/target/group_captures.rs"),
+        include_str!("../../crates/kinshoko-core/src/backup/target/restoring.rs"),
+        include_str!("../../crates/kinshoko-core/src/backup/restore.rs"),
     ] {
         command_errors::check_domain(source).unwrap();
     }
@@ -43,6 +47,27 @@ fn migrated_domain_code_cannot_use_command_rejections_or_error_codes() {
         "use crate::CommandError as Error;",
         "fn reason() { let _ = crate::error_projection::ErrorKind::LensChanged; }",
         "fn reason() -> StoredReason { todo!() }",
+    ] {
+        assert!(command_errors::check_domain(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn migrated_domain_code_may_name_the_standard_io_error_kind_only() {
+    for source in [
+        "fn missing(e: &std::io::Error) -> bool { e.kind() == std::io::ErrorKind::NotFound }",
+        "fn taken(e: std::io::Error) -> bool { e.kind() == io::ErrorKind::AlreadyExists }",
+    ] {
+        command_errors::check_domain(source).unwrap();
+    }
+    for source in [
+        "fn missing(e: &std::io::Error) -> bool { e.kind() == ErrorKind::NotFound }",
+        "use crate::ErrorKind;",
+        "use std::io::ErrorKind;",
+        "fn reason() { let _ = crate::ErrorKind::LensChanged; }",
+        "fn reason() { let _ = crate::error_projection::ErrorKind::LensChanged; }",
+        "fn reason() { let _ = kinshoko_core::error_projection::ErrorKind::LensChanged; }",
+        "fn reason() -> Vec<io::Error<ErrorKind>> { todo!() }",
     ] {
         assert!(command_errors::check_domain(source).is_err(), "{source}");
     }

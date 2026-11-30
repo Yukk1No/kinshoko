@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::ErrorKind;
-use crate::backup::{BackupError, SourceProblem};
+use crate::backup::{BackupError, RestoreProblem, RoundTripProblem, SourceProblem, StoreProblem};
 use crate::desktop::{CaptureError, HistoryError, PinError};
 use crate::interface_lang::InterfaceLanguageError;
 use crate::library::{OriginalCheckProblem, TableCheckProblem};
@@ -193,7 +193,7 @@ impl From<BackupError> for ErrorKind {
             }
             BackupError::UnknownSnapshot => ErrorKind::UnknownSnapshot,
             BackupError::Incomplete(cause) => ErrorKind::SnapshotIncomplete {
-                cause: Box::new(cause.kind),
+                cause: Box::new((*cause).into()),
             },
             BackupError::Io(e) => ErrorKind::BackupIo {
                 detail: e.to_string(),
@@ -204,6 +204,98 @@ impl From<BackupError> for ErrorKind {
             BackupError::TargetWrite(_) => ErrorKind::BackupTargetWriteFailed,
             BackupError::Library(e) => e.into(),
             BackupError::Group(e) => e.into(),
+        }
+    }
+}
+
+impl From<StoreProblem> for ErrorKind {
+    fn from(problem: StoreProblem) -> Self {
+        match problem {
+            StoreProblem::Changed => Self::BackupOriginalChanged,
+            StoreProblem::Unreadable(e) => Self::BackupOriginalUnreadable {
+                detail: e.to_string(),
+            },
+            StoreProblem::Target(e) => e.into(),
+        }
+    }
+}
+
+impl From<RestoreProblem> for ErrorKind {
+    fn from(problem: RestoreProblem) -> Self {
+        use RestoreProblem as P;
+        match problem {
+            P::Unfinished => Self::BackupUnfinished,
+            P::ManifestUnreadable(e) => Self::ManifestUnreadable {
+                detail: e.to_string(),
+            },
+            P::ManifestDamaged(e) => Self::ManifestDamaged {
+                detail: e.to_string(),
+            },
+            P::NotABackup => Self::NotABackup,
+            P::NewerVersion(version) => Self::BackupFromNewerVersion { version },
+            P::DatabaseKey => Self::SnapshotDatabaseKey,
+            P::LibraryMismatch { name } => Self::SnapshotLibraryMismatch { name },
+            P::DefinitionsConflict(e) => Self::SnapshotDefinitionsConflict {
+                cause: Box::new(e.into()),
+            },
+            P::GroupUnreadable { name, error } => Self::SnapshotGroupUnreadable {
+                name,
+                detail: error.to_string(),
+            },
+            P::GroupMismatch { name } => Self::SnapshotGroupMismatch { name },
+            P::CapturesMismatch { name } => Self::SnapshotCapturesMismatch { name },
+            P::RoundTripMismatch => Self::RestoreRoundTripMismatch,
+            P::RollbackIncomplete { cause, rollback } => Self::RestoreRollbackIncomplete {
+                cause: Box::new((*cause).into()),
+                rollback: Box::new((*rollback).into()),
+            },
+            P::JournalDamaged(e) => Self::RestoreJournalDamaged {
+                detail: e.to_string(),
+            },
+            P::JournalMismatch => Self::RestoreJournalMismatch,
+            P::JournalLocation => Self::RestoreJournalLocation,
+            P::StageNotOwned => Self::RestoreStageNotOwned,
+            P::ResultLocation => Self::RestoreResultLocation,
+            P::LibraryNotOwned => Self::RestoreLibraryMismatch,
+            P::GroupNotOwned => Self::RestoreGroupMismatch,
+        }
+    }
+}
+
+impl From<RoundTripProblem> for ErrorKind {
+    fn from(problem: RoundTripProblem) -> Self {
+        use RoundTripProblem as P;
+        let library = |name, cause: ErrorKind| Self::CheckLibraryProblem {
+            name,
+            cause: Box::new(cause),
+        };
+        match problem {
+            P::Original { name, problem } => library(name, problem.into()),
+            P::Curation { name, problem } => library(name, problem.into()),
+            P::LibraryUnchecked { name, error } => library(name, error.into()),
+            P::LibraryUnreadable { name, error } => Self::CheckLibraryUnreadable {
+                name,
+                cause: Box::new(error.into()),
+            },
+            P::GroupUnreadable { name, error } => Self::BackupGroupProblem {
+                name,
+                cause: Box::new(error.into()),
+            },
+            P::GroupMismatch { name } => Self::CheckGroupMismatch { name },
+            P::MemberMismatch { name, member } => Self::CheckMemberMismatch { name, member },
+            P::CaptureMismatch { name, member } => Self::CheckCaptureMismatch { name, member },
+            P::MemberSizeMismatch { name, member } => {
+                Self::CheckMemberSizeMismatch { name, member }
+            }
+            P::MemberUnreadable {
+                name,
+                member,
+                error,
+            } => Self::CheckMemberUnreadable {
+                name,
+                member,
+                cause: Box::new(error.into()),
+            },
         }
     }
 }

@@ -8,7 +8,6 @@
 //! 资料库与参考组只经它们的依赖清单与快照入口接触（[`Library::snapshot_at`]、
 //! [`Library::restore_at`]、[`ReferenceGroups::snapshot`]、[`ReferenceGroups::restore`]）。
 
-use crate::CommandError;
 use crate::error_projection::{ErrorKind, StoredReason};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -34,9 +33,11 @@ mod restoring;
 
 pub use report::*;
 
+pub(crate) use files::StoreProblem;
 pub(super) use files::write_synced;
 use files::*;
 use group_captures::ManifestGroup;
+pub(crate) use restoring::RoundTripProblem;
 
 const ROOT: &str = "kinshoko-backup";
 const STORE: &str = "originals";
