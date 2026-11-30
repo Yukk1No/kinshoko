@@ -332,12 +332,12 @@ impl DeviceLibraries {
         let mut ids = vec![library_id];
         ids.extend(holder.as_deref().filter(|holder| *holder != library_id));
         for id in ids {
-            if let Some(task) = self
+            if let Some(name) = self
                 .tasks
                 .values()
-                .find(|task| task.snapshot.destination.library_id == id && task.is_finishing())
+                .find_map(|task| task.finishing_library_name(id))
             {
-                finishing.push(task.snapshot.library_name.clone());
+                finishing.push(name.to_owned());
             }
         }
         if !finishing.is_empty() {
@@ -478,18 +478,10 @@ impl DeviceLibraries {
         }) {
             library.revoke_save_destination();
         }
-        for task in self
-            .tasks
-            .values()
-            .filter(|t| t.snapshot.destination.library_id == id)
-        {
+        for task in self.tasks.values().filter(|task| task.belongs_to(id)) {
             task.cancel();
         }
-        for task in self
-            .tasks
-            .values_mut()
-            .filter(|t| t.snapshot.destination.library_id == id)
-        {
+        for task in self.tasks.values_mut().filter(|task| task.belongs_to(id)) {
             task.settle(true);
         }
         self.writers.remove(id);
