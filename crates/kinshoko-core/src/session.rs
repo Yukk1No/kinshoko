@@ -21,6 +21,8 @@ pub use import_preview::IMPORT_PREVIEW_CHUNK_BYTES;
 pub use lens::WorkspaceLensError;
 pub use permit::{Grant, PublicationGate, PublicationGuard, VisibilityPermit};
 
+use std::convert::Infallible;
+use std::fmt;
 use std::panic::Location;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -45,6 +47,43 @@ pub enum Hold {
     Stable,
     /// 先取切换与可见性许可，再做 Confirmed 的事：与安全模式提交、后台分级发布互斥。
     Commit,
+}
+
+/// [`WorkspaceSession::with_transition_commit`] 在哪一步失败。
+#[derive(Debug)]
+pub enum TransitionCommitError<E> {
+    /// 登记表没有改动。
+    Commit(DeviceLibraryError),
+    /// 登记表已经改动，之后的回调失败。
+    AfterCommit(E),
+}
+
+impl TransitionCommitError<Infallible> {
+    /// 回调不会失败时，只剩提交的失败。
+    pub fn into_commit(self) -> DeviceLibraryError {
+        match self {
+            Self::Commit(error) => error,
+            Self::AfterCommit(never) => match never {},
+        }
+    }
+}
+
+impl<E: fmt::Display> fmt::Display for TransitionCommitError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Commit(error) => error.fmt(f),
+            Self::AfterCommit(error) => error.fmt(f),
+        }
+    }
+}
+
+impl<E: std::error::Error + 'static> std::error::Error for TransitionCommitError<E> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Commit(error) => Some(error),
+            Self::AfterCommit(error) => Some(error),
+        }
+    }
 }
 
 /// 本设备的工作区会话，见模块说明。
@@ -192,7 +231,7 @@ impl WorkspaceSession {
     pub fn with_libraries<T>(
         &self,
         action: impl FnOnce(&mut DeviceLibraries) -> Result<T, DeviceLibraryError>,
-    ) -> Result<T, CommandError> {
+    ) -> Result<T, DeviceLibraryError> {
         self.with_libraries_at(Location::caller(), action)
     }
 
@@ -200,35 +239,37 @@ impl WorkspaceSession {
         &self,
         site: &'static Location<'static>,
         action: impl FnOnce(&mut DeviceLibraries) -> Result<T, DeviceLibraryError>,
-    ) -> Result<T, CommandError> {
+    ) -> Result<T, DeviceLibraryError> {
         let mut libraries = self.lock_libraries_at(site);
-        let device = self.opened(&mut libraries).map_err(CommandError::from)?;
-        action(device).map_err(CommandError::from)
+        action(self.opened(&mut libraries)?)
     }
 
     /// 依次持有切换锁、可见性许可与登记表锁来执行 `commit`。提交成功后只持切换锁执行
-    /// `after_commit`，供装配句柄、停止打标等需要等发布门或重新取资源的动作使用。
+    /// `after_commit`，供装配句柄、停止打标等需要等发布门或重新取资源的动作使用。失败按阶段
+    /// 区分：登记表没改成是 [`TransitionCommitError::Commit`]，改成之后回调失败是
+    /// [`TransitionCommitError::AfterCommit`]，后者保有回调自己的错误类型。
     #[track_caller]
-    pub fn with_transition_commit<P, T>(
+    pub fn with_transition_commit<P, T, E>(
         &self,
         commit: impl FnOnce(&mut DeviceLibraries) -> Result<P, DeviceLibraryError>,
-        after_commit: impl FnOnce(P) -> Result<T, CommandError>,
-    ) -> Result<T, CommandError> {
+        after_commit: impl FnOnce(P) -> Result<T, E>,
+    ) -> Result<T, TransitionCommitError<E>> {
         self.with_transition_commit_at(Location::caller(), commit, after_commit)
     }
 
-    pub fn with_transition_commit_at<P, T>(
+    pub fn with_transition_commit_at<P, T, E>(
         &self,
         site: &'static Location<'static>,
         commit: impl FnOnce(&mut DeviceLibraries) -> Result<P, DeviceLibraryError>,
-        after_commit: impl FnOnce(P) -> Result<T, CommandError>,
-    ) -> Result<T, CommandError> {
+        after_commit: impl FnOnce(P) -> Result<T, E>,
+    ) -> Result<T, TransitionCommitError<E>> {
         let _transition = self.transition();
         let committed = {
             let _permit = self.visibility();
-            self.with_libraries_at(site, commit)?
+            self.with_libraries_at(site, commit)
+                .map_err(TransitionCommitError::Commit)?
         };
-        after_commit(committed)
+        after_commit(committed).map_err(TransitionCommitError::AfterCommit)
     }
 
     fn opened<'g>(

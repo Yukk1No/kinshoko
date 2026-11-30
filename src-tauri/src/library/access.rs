@@ -1,6 +1,9 @@
 //! 其他模块取资料库句柄、来源与安全模式的入口。
 
 use super::*;
+use std::convert::Infallible;
+
+use kinshoko_core::session::TransitionCommitError;
 use kinshoko_core::{CommandError, PublicationGate};
 
 /// 运行日志里的资料库编号（#219）：它在本设备登记表里的位置。登记表还没加载、或正被别处
@@ -65,36 +68,39 @@ pub(super) fn restore<R: Runtime>(
     use kinshoko_core::diagnostics::took;
     let started = std::time::Instant::now();
     let state = app.state::<LibraryState>();
-    state.session.with_transition_commit(
-        |libraries| {
-            let first = libraries.current().is_none();
-            if first {
-                took("打开资料库：等切换锁、可见性许可与登记表", started, None);
-            }
-            let opening = std::time::Instant::now();
-            let opened = libraries.restore_last_opened();
-            if first {
-                took("打开资料库：打开上次的库", opening, None);
-            }
-            opened.map(|library| (library, first, opening))
-        },
-        |(opened, first, opening)| {
-            if first {
-                took("打开资料库：打开并核对可见性", opening, None);
-            }
-            if let Some(library) = &opened {
-                let forwarding = std::time::Instant::now();
-                forward_events(app, &state, library.clone());
+    state
+        .session
+        .with_transition_commit(
+            |libraries| {
+                let first = libraries.current().is_none();
                 if first {
-                    took("打开资料库：装配（安全模式、打标、事件）", forwarding, None);
+                    took("打开资料库：等切换锁、可见性许可与登记表", started, None);
                 }
-            }
-            if first {
-                took("打开资料库：合计", started, None);
-            }
-            Ok(opened)
-        },
-    )
+                let opening = std::time::Instant::now();
+                let opened = libraries.restore_last_opened();
+                if first {
+                    took("打开资料库：打开上次的库", opening, None);
+                }
+                opened.map(|library| (library, first, opening))
+            },
+            |(opened, first, opening)| {
+                if first {
+                    took("打开资料库：打开并核对可见性", opening, None);
+                }
+                if let Some(library) = &opened {
+                    let forwarding = std::time::Instant::now();
+                    forward_events(app, &state, library.clone());
+                    if first {
+                        took("打开资料库：装配（安全模式、打标、事件）", forwarding, None);
+                    }
+                }
+                if first {
+                    took("打开资料库：合计", started, None);
+                }
+                Ok::<_, Infallible>(opened)
+            },
+        )
+        .map_err(|error| error.into_commit().into())
 }
 
 /// 活动资料库，还没打开时打开本设备上次打开的资料库。供其他模块（例如收藏截图）使用；
@@ -114,20 +120,23 @@ pub fn writable<R: Runtime>(
     let state = app.state::<LibraryState>();
     wait_for_writer(
         || {
-            state.session.with_transition_commit(
-                |libraries| libraries.organize(library_id),
-                |access| {
-                    if let WriterAccess::Ready {
-                        library,
-                        switched: true,
-                    } = &access
-                    {
-                        let info = forward_events(app, &state, library.clone());
-                        publish(app, AppNotice::WritableLibraryChanged(info));
-                    }
-                    Ok(access)
-                },
-            )
+            state
+                .session
+                .with_transition_commit(
+                    |libraries| libraries.organize(library_id),
+                    |access| {
+                        if let WriterAccess::Ready {
+                            library,
+                            switched: true,
+                        } = &access
+                        {
+                            let info = forward_events(app, &state, library.clone());
+                            publish(app, AppNotice::WritableLibraryChanged(info));
+                        }
+                        Ok::<_, Infallible>(access)
+                    },
+                )
+                .map_err(TransitionCommitError::into_commit)
         },
         |notice| {
             publish(app, AppNotice::OrganizeWaiting(notice.clone()));
@@ -214,19 +223,22 @@ pub fn register_restored<R: Runtime>(
     roots: &[PathBuf],
 ) -> Result<(), CommandError> {
     let state = app.state::<LibraryState>();
-    state.session.with_transition_commit(
-        |libraries| {
-            for root in roots {
-                libraries.add_registration(root)?;
-            }
-            Ok(())
-        },
-        |()| {
-            state.release_readers();
-            publish(app, AppNotice::RegistryChanged);
-            Ok(())
-        },
-    )
+    state
+        .session
+        .with_transition_commit(
+            |libraries| {
+                for root in roots {
+                    libraries.add_registration(root)?;
+                }
+                Ok(())
+            },
+            |()| {
+                state.release_readers();
+                publish(app, AppNotice::RegistryChanged);
+                Ok::<_, Infallible>(())
+            },
+        )
+        .map_err(|error| error.into_commit().into())
 }
 
 /// 本设备的工作区会话：取锁顺序与可见性许可（[`kinshoko_core::VisibilityPermit`]）都在它上面。

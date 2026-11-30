@@ -92,18 +92,35 @@ pub(super) fn current_lens<R: Runtime, T: Send + 'static>(
     })
 }
 
+/// Read or record on the device registry. Takes only the registry lock: no transition, no permit.
+#[track_caller]
+pub(super) fn registry<R: Runtime, T: Send + 'static>(
+    app: AppHandle<R>,
+    action: impl FnOnce(&mut DeviceLibraries) -> Result<T, DeviceLibraryError> + Send + 'static,
+) -> impl Future<Output = Result<T, ShellCommandError>> {
+    let site = Location::caller();
+    blocking::command(move || {
+        app.state::<LibraryState>()
+            .session
+            .with_libraries_at(site, action)
+            .map_err(ShellCommandError::from)
+    })
+}
+
 /// Commit a registry change and finish forwarding or cleanup under the transition lock.
+/// A failed commit and a failed callback are both projected once, at this boundary.
 #[track_caller]
 pub(super) fn transition_commit<R: Runtime, P, T: Send + 'static>(
     app: AppHandle<R>,
     commit: impl FnOnce(&mut DeviceLibraries) -> Result<P, DeviceLibraryError> + Send + 'static,
-    after_commit: impl FnOnce(&AppHandle<R>, P) -> Result<T, CommandError> + Send + 'static,
-) -> impl Future<Output = Result<T, CommandError>> {
+    after_commit: impl FnOnce(&AppHandle<R>, P) -> Result<T, ShellCommandError> + Send + 'static,
+) -> impl Future<Output = Result<T, ShellCommandError>> {
     let site = Location::caller();
-    blocking(move || {
+    blocking::command(move || {
         app.state::<LibraryState>()
             .session
             .with_transition_commit_at(site, commit, |committed| after_commit(&app, committed))
+            .map_err(ShellCommandError::from)
     })
 }
 

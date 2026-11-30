@@ -50,3 +50,30 @@ impl fmt::Display for CommandError {
 }
 
 impl std::error::Error for CommandError {}
+
+// Registry and transition failures from the workspace session (#853).
+mod registry {
+    use kinshoko_core::DeviceLibraryError;
+    use kinshoko_core::session::TransitionCommitError;
+
+    use super::CommandError;
+
+    impl From<DeviceLibraryError> for CommandError {
+        fn from(error: DeviceLibraryError) -> Self {
+            let text = error.to_string();
+            Self {
+                kind: error.into(),
+                text,
+            }
+        }
+    }
+
+    impl<E: Into<CommandError>> From<TransitionCommitError<E>> for CommandError {
+        fn from(error: TransitionCommitError<E>) -> Self {
+            match error {
+                TransitionCommitError::Commit(error) => error.into(),
+                TransitionCommitError::AfterCommit(error) => error.into(),
+            }
+        }
+    }
+}

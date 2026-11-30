@@ -183,6 +183,7 @@ pub(super) async fn dismiss_import<R: Runtime>(
             state
                 .session
                 .with_libraries(|device| device.dismiss_import(&library_id, &task_id))
+                .map_err(CommandError::from)
         })
     })
     .await
