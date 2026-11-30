@@ -18,8 +18,6 @@ const GUARD =
 
 // 路径相对 src/。分类照抄父单 #839 §1.1 的表。
 const HANDWRITTEN_GUARD_ALLOWLIST: Record<string, string> = {
-  // A. 后端状态镜像，待迁
-  "pixiv/useSubscriptions.ts": "后端状态镜像，待 M-1（#841）迁出：订阅概况与旧库图两处读取",
   // B. 推送真相、单消费者
   "desktop/PinMenu.tsx": "推送真相、单消费者（desktopMenu + onDesktopMenu），待 M-2 迁出",
   "i18n/index.ts": "推送真相、单消费者（followInterfaceLanguage），待 M-2 迁出",
