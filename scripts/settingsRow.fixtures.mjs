@@ -187,7 +187,7 @@ ${SHARED_CSS}
                 </div>
               </div>
             </li>
-            <li class="k-list-row k-set-row" data-case="autotag-downloading-en">
+            <li class="k-list-row k-set-row is-tagging-status" data-case="autotag-downloading-en">
         <div class="k-set-row-main">
           <span class="k-list-icon">I</span>
           <div class="k-list-text"><div class="k-list-title">Status</div></div>

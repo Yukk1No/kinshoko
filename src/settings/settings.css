@@ -418,6 +418,17 @@ section + section {
 .k-set-list {
   container: set-list / inline-size;
 }
+@container set-list (width > 440px) {
+  .is-tagging-status > .k-set-row-main > .k-list-end:has(> .k-btn + .k-btn) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 6px;
+  }
+  .is-tagging-status > .k-set-row-main > .k-list-end:has(> .k-btn + .k-btn) > .k-list-meta {
+    flex: 1 1 min-content;
+    overflow-wrap: break-word;
+  }
+}
 @container set-list (max-width: 440px) {
   .k-set-row-main {
     flex-wrap: wrap;
