@@ -9,11 +9,11 @@
 //! - 状态变化推送 `backup-status`（[`BackupStatus`]）。
 
 use crate::app_notice::{AppNotice, publish as publish_notice};
-use crate::blocking::blocking;
+use crate::blocking::command;
+use crate::command_error::CommandError;
 use crate::sync::lock;
 use crate::ui_text::{Text, text};
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::{ErrorKind, StoredReason};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -56,7 +56,8 @@ fn with_plan<T>(
     let state = app.state::<BackupState>();
     let mut plan = lock(&state.plan);
     if plan.is_none() {
-        *plan = Some(BackupPlan::open(&crate::library::data_dir(app)).map_err(CommandError::from)?);
+        *plan =
+            Some(BackupPlan::open(&crate::library::data_dir(app)).map_err(CommandError::system)?);
     }
     f(plan.as_mut().expect("计划已读取"))
 }
@@ -110,14 +111,12 @@ pub fn manage(app: &AppHandle) {
         let _ = with_plan(app, |plan| {
             plan.record_problem(
                 now(),
-                CommandError::caused_by(
-                    error,
-                    |cause| ErrorKind::RestorePendingRollback { cause },
-                    |error| format!("上次资料库恢复尚未回退：{error}。重试恢复时会再次回退"),
-                ),
+                StoredReason::Code(ErrorKind::RestorePendingRollback {
+                    cause: Box::new(error.into()),
+                }),
                 false,
             )
-            .map_err(CommandError::from)
+            .map_err(CommandError::system)
         });
     }
     let app = app.clone();
@@ -225,9 +224,9 @@ fn run(app: &AppHandle) {
                 Some(report),
             ),
             Ok(Err(e)) => (plan.record_failure(now(), e), None),
-            Err(e) => (plan.record_problem(now(), e, false), None),
+            Err(e) => (plan.record_problem(now(), e.into(), false), None),
         };
-        recorded.map(|()| report).map_err(CommandError::from)
+        recorded.map(|()| report).map_err(CommandError::system)
     });
     if let Ok(Some(report)) = report {
         *lock(&state.last_report) = Some(report);
@@ -243,7 +242,7 @@ fn no_target() -> CommandError {
 
 #[tauri::command]
 pub async fn backup_status(app: AppHandle) -> Result<BackupStatus, CommandError> {
-    blocking(move || status(&app)).await
+    command(move || status(&app)).await
 }
 
 /// 选择（`None` 为清除）备份目标目录。
@@ -252,7 +251,7 @@ pub async fn set_backup_target(
     app: AppHandle,
     target: Option<PathBuf>,
 ) -> Result<BackupStatus, CommandError> {
-    blocking(move || {
+    command(move || {
         if let Some(t) = &target
             && !t.is_dir()
         {
@@ -264,7 +263,8 @@ pub async fn set_backup_target(
             ));
         }
         with_plan(&app, |p| {
-            p.set_target(target.as_deref()).map_err(CommandError::from)
+            p.set_target(target.as_deref())
+                .map_err(CommandError::system)
         })?;
         publish(&app);
         status(&app)
@@ -277,9 +277,9 @@ pub async fn set_backup_selection(
     app: AppHandle,
     selection: ScopeSelection,
 ) -> Result<BackupStatus, CommandError> {
-    blocking(move || {
+    command(move || {
         with_plan(&app, |p| {
-            p.set_selection(selection).map_err(CommandError::from)
+            p.set_selection(selection).map_err(CommandError::system)
         })?;
         publish(&app);
         status(&app)
@@ -293,7 +293,7 @@ pub async fn backup_preview(
     app: AppHandle,
     selection: ScopeSelection,
 ) -> Result<BackupPreview, CommandError> {
-    blocking(move || {
+    command(move || {
         let registry = crate::library::registered(&app)?;
         let groups = groups(&app)?;
         let scope = compute_scope(
@@ -347,7 +347,7 @@ pub async fn start_backup(app: AppHandle) -> Result<(), CommandError> {
 /// 备份目标里的完整快照，新的在前。
 #[tauri::command]
 pub async fn backup_snapshots(app: AppHandle) -> Result<Vec<SnapshotSummary>, CommandError> {
-    blocking(move || {
+    command(move || {
         let target =
             with_plan(&app, |p| Ok(p.target().map(PathBuf::from)))?.ok_or_else(no_target)?;
         BackupTarget::new(&target)
@@ -365,7 +365,7 @@ pub async fn restore_backup(
     snapshot_id: String,
     into: PathBuf,
 ) -> Result<RestoreReport, CommandError> {
-    blocking(move || {
+    command(move || {
         restore(
             &app,
             |app| {
@@ -387,7 +387,7 @@ pub async fn restore_backup_folder(
     folder: PathBuf,
     into: PathBuf,
 ) -> Result<RestoreReport, CommandError> {
-    blocking(move || {
+    command(move || {
         restore(
             &app,
             |_| {
@@ -438,13 +438,9 @@ fn restore(
     result
 }
 
-/// 备份没有完成：逐条列出没能备份的部分。
-fn incomplete(report: &BackupReport) -> CommandError {
-    let text: Vec<String> = report.problems.iter().map(ToString::to_string).collect();
-    CommandError::new(
-        ErrorKind::BackupProblems {
-            problems: report.problems.iter().map(|p| p.kind.clone()).collect(),
-        },
-        text.join("；"),
-    )
+/// 备份没有完成：逐条记下没能备份的部分。
+fn incomplete(report: &BackupReport) -> StoredReason {
+    StoredReason::Code(ErrorKind::BackupProblems {
+        problems: report.problems.iter().map(|p| p.kind.clone()).collect(),
+    })
 }

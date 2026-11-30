@@ -77,3 +77,56 @@ mod registry {
         }
     }
 }
+
+// Backup plan, scope and report failures (#854).
+mod backup {
+    use kinshoko_core::backup::BackupError;
+    use kinshoko_core::error_projection::{ErrorKind, StoredReason};
+    use kinshoko_core::reference_groups::GroupError;
+
+    use super::CommandError;
+
+    impl CommandError {
+        pub(crate) fn new(kind: ErrorKind, text: impl Into<String>) -> Self {
+            Self {
+                kind,
+                text: text.into(),
+            }
+        }
+    }
+
+    impl From<BackupError> for CommandError {
+        fn from(error: BackupError) -> Self {
+            let text = error.to_string();
+            Self::new(error.into(), text)
+        }
+    }
+
+    impl From<GroupError> for CommandError {
+        fn from(error: GroupError) -> Self {
+            let text = error.to_string();
+            Self::new(error.into(), text)
+        }
+    }
+
+    // Temporary bridge: library registry and content definitions still return the core wrapper.
+    impl From<kinshoko_core::CommandError> for CommandError {
+        fn from(error: kinshoko_core::CommandError) -> Self {
+            let text = error.to_string();
+            Self::new(error.kind, text)
+        }
+    }
+
+    /// The backup plan stores only the shared error data.
+    impl From<CommandError> for StoredReason {
+        fn from(error: CommandError) -> Self {
+            Self::Code(error.kind)
+        }
+    }
+
+    impl From<CommandError> for ErrorKind {
+        fn from(error: CommandError) -> Self {
+            error.kind
+        }
+    }
+}

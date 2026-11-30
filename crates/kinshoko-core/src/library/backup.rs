@@ -17,8 +17,7 @@ use sha2::{Digest, Sha256};
 use ts_rs::TS;
 
 use super::{DB_FILE, Error, Library, LibraryInfo, ORIGINALS_DIR, STAGING_DIR, store};
-use crate::CommandError;
-use crate::command_error::ErrorKind;
+use crate::error_projection::ErrorKind;
 
 mod curation;
 mod snapshot;
@@ -113,16 +112,91 @@ pub struct RestoreProvenance {
 }
 
 /// 恢复后对一个资料库的往返检查结果。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub struct LibraryCheck {
     /// 核对过哈希的原文件数。
     pub originals_checked: u32,
     /// 缺失或内容不符的原文件。
-    pub original_problems: Vec<crate::CommandError>,
+    pub original_problems: Vec<OriginalCheckProblem>,
     /// 与快照不一致的整理信息（表）。
-    pub curation_problems: Vec<crate::CommandError>,
+    pub curation_problems: Vec<TableCheckProblem>,
     /// Content tables actually compared; legacy program settings are excluded.
     pub curation_checked: u32,
+}
+
+#[derive(Debug)]
+pub enum OriginalCheckProblem {
+    Missing(String),
+    Mismatch(String),
+    Unreadable { file: String, error: std::io::Error },
+    Count { snapshot: u64, restored: u64 },
+}
+
+// 不上界面：用于恢复检查的诊断原文，界面使用 ErrorKind
+impl std::fmt::Display for OriginalCheckProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing(file) => write!(f, "缺少原图 {file}"),
+            Self::Mismatch(file) => write!(f, "原图内容不符 {file}"),
+            Self::Unreadable { file, error } => write!(f, "读不到原图 {file}：{error}"),
+            Self::Count { snapshot, restored } => {
+                write!(f, "原图数量不符：快照 {snapshot} 张，恢复后 {restored} 张")
+            }
+        }
+    }
+}
+
+impl From<OriginalCheckProblem> for ErrorKind {
+    fn from(problem: OriginalCheckProblem) -> Self {
+        match problem {
+            OriginalCheckProblem::Missing(file) => Self::CheckOriginalMissing { file },
+            OriginalCheckProblem::Mismatch(file) => Self::CheckOriginalMismatch { file },
+            OriginalCheckProblem::Unreadable { file, error } => Self::CheckOriginalUnreadable {
+                file,
+                detail: error.to_string(),
+            },
+            OriginalCheckProblem::Count { snapshot, restored } => {
+                Self::CheckOriginalCount { snapshot, restored }
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct TableCheckProblem {
+    table: String,
+    snapshot: u64,
+    restored: u64,
+    same_content: bool,
+}
+
+// 不上界面：用于恢复检查的诊断原文，界面使用 ErrorKind
+impl std::fmt::Display for TableCheckProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "表 {}：快照 {} 行，恢复后 {} 行，内容{}",
+            self.table,
+            self.snapshot,
+            self.restored,
+            if self.same_content {
+                "一致"
+            } else {
+                "不一致"
+            }
+        )
+    }
+}
+
+impl From<TableCheckProblem> for ErrorKind {
+    fn from(problem: TableCheckProblem) -> Self {
+        Self::CheckTableMismatch {
+            table: problem.table,
+            snapshot: problem.snapshot,
+            restored: problem.restored,
+            same_content: problem.same_content,
+        }
+    }
 }
 
 /// 原文件租约：持有期间不清除该资料库的原文件——永久删除（#67）照常删掉记录，原文件留在待清除
@@ -299,42 +373,28 @@ impl Library {
         for file in expected {
             check.originals_checked += 1;
             match present.get(&file.key) {
-                None => check.original_problems.push(CommandError::new(
-                    ErrorKind::CheckOriginalMissing {
-                        file: file.key.clone(),
-                    },
-                    format!("缺少原图 {}", file.key),
-                )),
+                None => check
+                    .original_problems
+                    .push(OriginalCheckProblem::Missing(file.key.clone())),
                 Some(dep) => match hash_file(&dep.source) {
                     Ok(sha) if sha == file.sha256 && dep.file.sha256 == file.sha256 => {}
-                    Ok(_) => check.original_problems.push(CommandError::new(
-                        ErrorKind::CheckOriginalMismatch {
+                    Ok(_) => check
+                        .original_problems
+                        .push(OriginalCheckProblem::Mismatch(file.key.clone())),
+                    Err(error) => check
+                        .original_problems
+                        .push(OriginalCheckProblem::Unreadable {
                             file: file.key.clone(),
-                        },
-                        format!("原图内容不符 {}", file.key),
-                    )),
-                    Err(e) => check.original_problems.push(CommandError::new(
-                        ErrorKind::CheckOriginalUnreadable {
-                            file: file.key.clone(),
-                            detail: e.to_string(),
-                        },
-                        format!("读不到原图 {}：{e}", file.key),
-                    )),
+                            error,
+                        }),
                 },
             }
         }
         if present.len() != expected.len() {
-            check.original_problems.push(CommandError::new(
-                ErrorKind::CheckOriginalCount {
-                    snapshot: expected.len() as u64,
-                    restored: present.len() as u64,
-                },
-                format!(
-                    "原图数量不符：快照 {} 张，恢复后 {} 张",
-                    expected.len(),
-                    present.len()
-                ),
-            ));
+            check.original_problems.push(OriginalCheckProblem::Count {
+                snapshot: expected.len() as u64,
+                restored: present.len() as u64,
+            });
         }
         let content_expected = curation_expected
             .iter()
@@ -350,22 +410,12 @@ impl Library {
         let actual = curation(&conn, Some(&content_expected))?;
         for (want, got) in content_expected.iter().zip(&actual) {
             if want != got {
-                let same_content = want.sha256 == got.sha256;
-                check.curation_problems.push(CommandError::new(
-                    ErrorKind::CheckTableMismatch {
-                        table: want.table.clone(),
-                        snapshot: want.rows,
-                        restored: got.rows,
-                        same_content,
-                    },
-                    format!(
-                        "表 {}：快照 {} 行，恢复后 {} 行，内容{}",
-                        want.table,
-                        want.rows,
-                        got.rows,
-                        if same_content { "一致" } else { "不一致" }
-                    ),
-                ));
+                check.curation_problems.push(TableCheckProblem {
+                    table: want.table.clone(),
+                    snapshot: want.rows,
+                    restored: got.rows,
+                    same_content: want.sha256 == got.sha256,
+                });
             }
         }
         Ok(check)

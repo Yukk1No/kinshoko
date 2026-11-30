@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::RegisteredLibrary;
+use crate::error_projection::StoredReason;
 use crate::reference_groups::GroupSummary;
 
 /// 画师选的备份范围。
@@ -71,7 +72,7 @@ pub enum Uncovered {
     UnreadableGroup {
         group: ScopeItem,
         /// 写进清单；旧版本写下的是中文句子。
-        problem: crate::command_error::StoredReason,
+        problem: StoredReason,
     },
 }
 
@@ -103,7 +104,7 @@ pub fn compute_scope(
         match &g.problem {
             Some(problem) => uncovered.push(Uncovered::UnreadableGroup {
                 group: item(g),
-                problem: problem.clone().into(),
+                problem: StoredReason::Code(problem.kind.clone()),
             }),
             None => readable.push(g),
         }
