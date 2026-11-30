@@ -274,7 +274,12 @@ describe("主窗口", () => {
     [null, "D:\\参考"],
   ])("文件夹选择未完成时不能新建图库，返回 %s 后才可提交", async (picked, parent) => {
     const picker = Promise.withResolvers<string | null>();
-    backend(library, clean, { pick_folder: () => picker.promise });
+    backend(library, clean, {
+      pick_folder: () => {
+        chooser.blur();
+        return picker.promise;
+      },
+    });
     render(<App />);
     await screen.findAllByRole("img");
     await libraryAction(/新建图库/);
@@ -283,14 +288,20 @@ describe("主窗口", () => {
     const submit = dialog.getByRole<HTMLButtonElement>("button", { name: "新建图库" });
     expect(submit.disabled).toBe(false);
 
-    fireEvent.click(dialog.getByRole("button", { name: "选择存放位置…" }));
+    const chooser = dialog.getByRole<HTMLButtonElement>("button", { name: "选择存放位置…" });
+    act(() => chooser.focus());
+    expect(document.activeElement).toBe(chooser);
+    fireEvent.click(chooser);
     await waitFor(() => expect(sent("pick_folder")).toHaveLength(1));
     fireEvent.click(submit);
     expect(sent("create_library")).toEqual([]);
     expect(submit.disabled).toBe(true);
+    expect(chooser.disabled).toBe(true);
+    expect(document.activeElement).not.toBe(chooser);
 
     await act(async () => picker.resolve(picked));
     expect(submit.disabled).toBe(false);
+    expect(document.activeElement).toBe(chooser);
     fireEvent.click(submit);
     await waitFor(() => expect(sent("create_library")).toEqual([{ parent, name: "我的参考" }]));
   });
