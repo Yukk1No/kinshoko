@@ -53,6 +53,19 @@ describe("DialogShell", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
+  it("关闭叉用 Kubai 线性图标，悬停触发挂在按钮上", async () => {
+    render(
+      <DialogShell open purpose="info" title="说明" closeLabel="关闭" onOpenChange={() => {}}>
+        内容
+      </DialogShell>,
+    );
+    const close = await screen.findByRole("button", { name: "关闭" });
+    const icon = close.querySelector("svg");
+    expect(close.hasAttribute("data-kubai-trigger")).toBe(true);
+    expect(icon?.classList.contains("kubai-icon-x")).toBe(true);
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+  });
+
   it("form 对话框默认没有右上角关闭；Esc 仍可取消", async () => {
     const onOpenChange = vi.fn();
     render(

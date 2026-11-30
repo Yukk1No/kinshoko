@@ -1,6 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
-import { X } from "lucide-react";
+import { X } from "kubai-icons-react/line";
 import { useRef, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogHeight } from "./DialogHeight";
@@ -81,8 +81,13 @@ export function DialogShell({
           className={classes("k-dialog", className)}
         >
           {showClose && (
-            <Dialog.Close className="k-icon-btn k-dialog-x" disabled={busy} aria-label={closeLabel ?? t("dialogClose")}>
-              <X size={16} aria-hidden="true" />
+            <Dialog.Close
+              className="k-icon-btn k-dialog-x"
+              disabled={busy}
+              aria-label={closeLabel ?? t("dialogClose")}
+              data-kubai-trigger
+            >
+              <X size={16} strokeWidth={1.75} trigger="parent" />
             </Dialog.Close>
           )}
           {title && <Dialog.Title className={titleClassName}>{title}</Dialog.Title>}
