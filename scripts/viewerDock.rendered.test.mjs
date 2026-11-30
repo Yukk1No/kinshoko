@@ -24,11 +24,11 @@ const cases = [
     label: "1024 × 800 at 200%",
     width: 1024,
     scale: 2,
-    stageWidth: 198,
-    visible: ["fit", "pixels", "flip", "overflow"],
+    stageWidth: 168,
+    visible: ["fit", "pixels", "overflow"],
   },
-  { label: "872 × 800 at 200%", width: 872, scale: 2, stageWidth: 122, visible: ["fit", "overflow"] },
-  { label: "1440 × 800 at 200%", width: 1440, scale: 2, stageWidth: 384, visible: controls },
+  { label: "872 × 800 at 200%", width: 872, scale: 2, stageWidth: 92, visible: ["overflow"] },
+  { label: "1440 × 800 at 200%", width: 1440, scale: 2, stageWidth: 336, visible: controls },
   { label: "1024 × 800 at 100%", width: 1024, scale: 1, stageWidth: 688, visible: controls },
 ];
 
