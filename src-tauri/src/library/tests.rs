@@ -54,6 +54,42 @@ fn state() -> (tempfile::TempDir, LibraryState) {
 }
 
 #[test]
+fn registry_transition_preserves_the_failed_phase_and_callback_error() {
+    use kinshoko_core::session::TransitionCommitError;
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct CallbackError(u8);
+
+    let (dir, state) = state();
+    let session = &state.session;
+    let lookup: Result<_, DeviceLibraryError> =
+        session.with_libraries(|libraries| libraries.switch("missing"));
+    assert!(matches!(lookup, Err(DeviceLibraryError::UnknownLibrary)));
+
+    let rejected = session.with_transition_commit(
+        |libraries| libraries.switch("missing"),
+        |_| -> Result<(), CallbackError> { panic!("failed commit ran its callback") },
+    );
+    assert!(matches!(
+        rejected,
+        Err(TransitionCommitError::Commit(DeviceLibraryError::UnknownLibrary))
+    ));
+
+    let committed = session.with_transition_commit(
+        |libraries| libraries.remember_new_library_parent(dir.path()),
+        |()| Err::<(), _>(CallbackError(7)),
+    );
+    assert!(matches!(
+        committed,
+        Err(TransitionCommitError::AfterCommit(CallbackError(7)))
+    ));
+    let memory = session
+        .with_libraries(|libraries| Ok(libraries.save_memory()))
+        .unwrap();
+    assert_eq!(memory.new_library_parent.as_deref(), Some(dir.path()));
+}
+
+#[test]
 fn creating_an_unopened_library_waits_for_the_transition() {
     use crate::app_notice::AppNotices;
     use std::sync::mpsc;
