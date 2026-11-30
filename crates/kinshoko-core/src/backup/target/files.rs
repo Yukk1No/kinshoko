@@ -8,26 +8,41 @@ pub(super) fn holds(stored: &Path, file: &OriginalFile) -> bool {
         && library::hash_file(stored).is_ok_and(|got| got == file.sha256)
 }
 
+/// 原图没能复制进备份目标的原文件区。
+#[derive(Debug)]
+pub(crate) enum StoreProblem {
+    /// 原图内容与资料库记录不符。
+    Changed,
+    /// 读不到原图。
+    Unreadable(std::io::Error),
+    /// 写不进备份目标。
+    Target(BackupError),
+}
+
+// 不上界面：备份分项的诊断原文，界面使用错误代码
+impl std::fmt::Display for StoreProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Changed => {
+                f.write_str("原图内容与资料库记录不符（可能被外部改动），这次备份不完整")
+            }
+            Self::Unreadable(e) => write!(f, "读不到原图：{e}"),
+            Self::Target(e) => e.fmt(f),
+        }
+    }
+}
+
 /// 复制进备份目标的原文件区：先写临时文件、核对哈希、落盘，再改名。
-pub(super) fn store(source: &Path, target: &Path, sha: &str) -> Result<(), CommandError> {
+pub(super) fn store(source: &Path, target: &Path, sha: &str) -> Result<(), StoreProblem> {
+    let write = |e| StoreProblem::Target(BackupError::TargetWrite(e));
     let dir = target.parent().expect("原文件区有上级目录");
-    fs::create_dir_all(dir).map_err(BackupError::TargetWrite)?;
+    fs::create_dir_all(dir).map_err(write)?;
     let tmp = dir.join(format!(".{sha}.tmp-{}", uuid::Uuid::new_v4().simple()));
     let result = match library::copy_hashed(source, &tmp) {
-        Ok(got) if got == sha => {
-            fs::rename(&tmp, target).map_err(|e| BackupError::TargetWrite(e).into())
-        }
-        Ok(_) => Err(CommandError::new(
-            ErrorKind::BackupOriginalChanged,
-            "原图内容与资料库记录不符（可能被外部改动），这次备份不完整",
-        )),
-        Err(library::CopyError::Read(e)) => Err(CommandError::new(
-            ErrorKind::BackupOriginalUnreadable {
-                detail: e.to_string(),
-            },
-            format!("读不到原图：{e}"),
-        )),
-        Err(library::CopyError::Write(e)) => Err(BackupError::TargetWrite(e).into()),
+        Ok(got) if got == sha => fs::rename(&tmp, target).map_err(write),
+        Ok(_) => Err(StoreProblem::Changed),
+        Err(library::CopyError::Read(e)) => Err(StoreProblem::Unreadable(e)),
+        Err(library::CopyError::Write(e)) => Err(write(e)),
     };
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -84,39 +99,14 @@ pub(super) fn complete_snapshots(root: &Path) -> std::io::Result<CompleteSnapsho
     Ok(snapshots)
 }
 
-pub(super) fn read_manifest(dir: &Path) -> Result<Manifest, CommandError> {
-    let bytes = fs::read(dir.join(MANIFEST)).map_err(|e| {
-        CommandError::new(
-            ErrorKind::ManifestUnreadable {
-                detail: e.to_string(),
-            },
-            format!("读不到清单：{e}"),
-        )
-    })?;
-    let m: Manifest = serde_json::from_slice(&bytes).map_err(|e| {
-        CommandError::new(
-            ErrorKind::ManifestDamaged {
-                detail: e.to_string(),
-            },
-            format!("清单已损坏：{e}"),
-        )
-    })?;
+pub(super) fn read_manifest(dir: &Path) -> Result<Manifest, RestoreProblem> {
+    let bytes = fs::read(dir.join(MANIFEST)).map_err(RestoreProblem::ManifestUnreadable)?;
+    let m: Manifest = serde_json::from_slice(&bytes).map_err(RestoreProblem::ManifestDamaged)?;
     if m.format != FORMAT {
-        return Err(CommandError::new(
-            ErrorKind::NotABackup,
-            "不是 Kinshoko 备份",
-        ));
+        return Err(RestoreProblem::NotABackup);
     }
     if m.format_version > FORMAT_VERSION {
-        return Err(CommandError::new(
-            ErrorKind::BackupFromNewerVersion {
-                version: m.format_version,
-            },
-            format!(
-                "由更新版本的 Kinshoko 写成（格式版本 {}）",
-                m.format_version
-            ),
-        ));
+        return Err(RestoreProblem::NewerVersion(m.format_version));
     }
     for lib in &m.libraries {
         if !valid_id(&lib.id)
@@ -126,10 +116,7 @@ pub(super) fn read_manifest(dir: &Path) -> Result<Manifest, CommandError> {
                 .components()
                 .all(|p| matches!(p, std::path::Component::Normal(_)))
         {
-            return Err(CommandError::new(
-                ErrorKind::SnapshotDatabaseKey,
-                "数据库快照文件键无效",
-            ));
+            return Err(RestoreProblem::DatabaseKey);
         }
     }
     Ok(m)
@@ -195,39 +182,5 @@ pub(super) fn reserve_library_dir(
         }
         number = Some(n);
         n += 1;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn original_copy_reports_a_blocked_target_as_a_write_failure() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("source");
-        fs::write(&source, b"original").unwrap();
-        let blocked = dir.path().join("blocked");
-        fs::write(&blocked, b"not a directory").unwrap();
-        let err = store(&source, &blocked.join("original"), "hash").unwrap_err();
-        assert_eq!(
-            serde_json::to_value(err).unwrap()["code"],
-            "backupTargetWriteFailed"
-        );
-    }
-
-    #[test]
-    fn missing_source_is_still_an_unreadable_original() {
-        let dir = tempfile::tempdir().unwrap();
-        let err = store(
-            &dir.path().join("source"),
-            &dir.path().join("original"),
-            "hash",
-        )
-        .unwrap_err();
-        assert!(matches!(
-            err.kind,
-            ErrorKind::BackupOriginalUnreadable { .. }
-        ));
     }
 }

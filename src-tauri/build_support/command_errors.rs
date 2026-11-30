@@ -83,6 +83,19 @@ impl<'ast> Visit<'ast> for Forbidden<'_> {
             self.found = Some(ident.clone());
         }
     }
+
+    // The standard library's `io::ErrorKind` shares the name; only that qualified path passes.
+    fn visit_path(&mut self, path: &'ast syn::Path) {
+        let segments: Vec<_> = path.segments.iter().collect();
+        for (index, segment) in segments.iter().enumerate() {
+            let io_kind =
+                segment.ident == "ErrorKind" && index > 0 && segments[index - 1].ident == "io";
+            if !io_kind {
+                self.visit_ident(&segment.ident);
+            }
+            self.visit_path_arguments(&segment.arguments);
+        }
+    }
 }
 
 fn forbidden_identifier(function: &ItemFn, names: &[&str]) -> Option<Ident> {

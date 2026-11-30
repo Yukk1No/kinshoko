@@ -22,7 +22,7 @@ pub use scope::{BackupScope, ScopeItem, ScopeSelection, ScopeStep, Uncovered, co
 pub use stamp::Stamp;
 pub use target::{
     BackupError, BackupEstimate, BackupProgress, BackupReport, BackupSources, BackupTarget,
-    CheckPart, RestoreReport, RestoredGroup, RestoredLibrary, RoundTripCheck, SkippedLibrary,
-    SnapshotSummary, is_whole_backup, target_of,
+    CheckPart, RestoreProblem, RestoreReport, RestoredGroup, RestoredLibrary, RoundTripCheck,
+    SkippedLibrary, SnapshotSummary, is_whole_backup, target_of,
 };
-pub(crate) use target::{SourceProblem, layout_containing};
+pub(crate) use target::{RoundTripProblem, SourceProblem, StoreProblem, layout_containing};
