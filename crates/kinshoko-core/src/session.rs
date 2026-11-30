@@ -12,11 +12,13 @@
 //! “锁外准备 → 进门复核 → 门内生效”由 [`VisibilityPermit::commit`] 与
 //! [`VisibilityPermit::stream`] 完成，调用方不接触裸锁、不手工复核代次。
 
+mod image_read;
 mod import_preview;
 mod lens;
 pub(crate) mod order;
 mod permit;
 
+pub use image_read::ImageAccess;
 pub use import_preview::IMPORT_PREVIEW_CHUNK_BYTES;
 pub use lens::WorkspaceLensError;
 pub use permit::{Grant, PublicationGate, PublicationGuard, VisibilityPermit};

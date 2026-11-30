@@ -108,8 +108,6 @@ struct LibraryState {
     forwarded: Mutex<Option<Weak<Library>>>,
     forwarded_handles: Mutex<Vec<Weak<Library>>>,
     workspace_wake: workspace::MonitorWake,
-    // Only one thumbnail should contend for workspace locks when the fast path expires.
-    image_gate_refresh: Mutex<()>,
     /// 活动资料库参考视角的句柄，装配时取走（每个打开的资料库一次）。只交给参考组（#66）
     /// 与桌面钉图（#65），不经任何命令交给前端。
     reference: Mutex<Option<ReferenceLens>>,
@@ -135,7 +133,6 @@ impl LibraryState {
             forwarded: Mutex::new(None),
             forwarded_handles: Mutex::new(Vec::new()),
             workspace_wake: workspace::MonitorWake::default(),
-            image_gate_refresh: Mutex::default(),
             reference: Mutex::new(None),
             detached: DetachedLenses::default(),
             translations: Arc::new(translations),
@@ -267,14 +264,16 @@ fn saved_mode<R: Runtime>(app: &AppHandle<R>) -> SafeMode {
     )
 }
 
-/// 这张图此刻能不能显示（已登记、没被安全模式隐藏），与 `thumb` 协议同一套核对。
+/// 这张图此刻能不能显示（已登记、没被安全模式隐藏），与 `thumb` 协议同一套放行。
 pub(crate) fn image_shown<R: Runtime>(
     app: &AppHandle<R>,
     library_id: &str,
     image_id: &str,
 ) -> bool {
-    let mut slow = false;
-    workspace::read_image(app, library_id, image_id, &mut slow).is_ok()
+    app.state::<LibraryState>()
+        .session
+        .authorize_image(library_id, image_id)
+        .is_ok()
 }
 
 /// 设置里的安全模式开关；还没迁移的命令组用它“开始记下、结束复核”。

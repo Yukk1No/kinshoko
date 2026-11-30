@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use kinshoko_core::diagnostics::took;
+use kinshoko_core::session::WorkspaceLensError;
 
 use super::*;
 
@@ -23,70 +24,63 @@ pub(super) fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> 
     else {
         return not_found();
     };
-    // Registered detached provider. The workspace safety veto includes nonmatching/offline sources.
-    let state = app.state::<LibraryState>();
-    let lens = state.safe_mode().lens();
-    // 核对与读文件前后各一次（#123）。平常按发布的快照放行，不拿全局锁、不重开资料库（#313）；
-    // 本次运行的前若干个请求把分段耗时记进运行日志（#313），与浏览的耗时对照。
+    // 读文件前后各放行一次（#123），都由会话负责：平常按发布的快照放行，不拿全局锁、不重开
+    // 资料库（#313）；读完复核视角并重新放行（#856）。本次运行的前若干个请求把分段耗时记进
+    // 运行日志（#313），与浏览的耗时对照。
     let started = std::time::Instant::now();
     let logged = LOGGED_THUMBNAILS.fetch_add(1, Ordering::Relaxed) < LOGGED_THUMBNAILS_LIMIT;
-    let mut slow = false;
-    let Ok(library) = workspace::read_image(app, library_id, image_id, &mut slow) else {
-        return not_found();
-    };
-    if logged {
-        took(
-            if slow {
-                "缩略图：核对（加锁路径）"
-            } else {
-                "缩略图：核对（快路径）"
-            },
-            started,
-            None,
-        );
-    }
-    let reading = std::time::Instant::now();
-    // `full`：1:1 与放大时显示的文件（Library::display，ADR-0005）。看图界面只用这条路，
-    // 不直接读原文件——动图、HDR、Chromium 不能精确表示的 ICC 与 CMYK 要换成 sdr 派生图。
-    // `fit-<像素>`：查看器缩小显示（适应窗口等）的精确尺寸派生图（Library::display_scaled，#47）。
-    let found = if px == "full" {
-        library.display(image_id).map(|d| d.path)
-    } else if let Some(fit) = px.strip_prefix("fit-") {
-        let Ok(fit) = fit.parse::<u32>() else {
-            return not_found();
+    let session = &app.state::<LibraryState>().session;
+    let read = session.read_image(library_id, image_id, |access| {
+        if logged {
+            took(
+                if access.slow() {
+                    "缩略图：核对（加锁路径）"
+                } else {
+                    "缩略图：核对（快路径）"
+                },
+                started,
+                None,
+            );
+        }
+        let reading = std::time::Instant::now();
+        let library = access.library();
+        // `full`：1:1 与放大时显示的文件（Library::display，ADR-0005）。看图界面只用这条路，
+        // 不直接读原文件——动图、HDR、Chromium 不能精确表示的 ICC 与 CMYK 要换成 sdr 派生图。
+        // `fit-<像素>`：查看器缩小显示（适应窗口等）的精确尺寸派生图（Library::display_scaled，#47）。
+        let found = if px == "full" {
+            library.display(image_id).map(|d| d.path)
+        } else if let Some(fit) = px.strip_prefix("fit-") {
+            let fit = fit.parse::<u32>().map_err(|_| NotFound)?;
+            library.display_scaled(image_id, fit).map(|d| d.path)
+        } else {
+            let px = px.parse::<u32>().map_err(|_| NotFound)?;
+            library.thumbnail(image_id, px)
         };
-        library.display_scaled(image_id, fit).map(|d| d.path)
-    } else {
-        let Ok(px) = px.parse::<u32>() else {
-            return not_found();
-        };
-        library.thumbnail(image_id, px)
-    };
-    let Ok(path) = found else {
+        let path = found.map_err(|_| NotFound)?;
+        let bytes = std::fs::read(&path).map_err(|_| NotFound)?;
+        if logged {
+            took("缩略图：取文件（含生成）", reading, None);
+        }
+        Ok::<_, NotFound>((path, bytes))
+    });
+    let Ok((path, bytes)) = read else {
         return not_found();
     };
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(_) => return not_found(),
-    };
-    if logged {
-        took("缩略图：取文件（含生成）", reading, None);
-    }
-    // 读完文件再复核视角，并按读文件前的同一道核对重新授权这张图。
-    if lens.confirm(state.safe_mode()).is_err()
-        || workspace::read_image(app, library_id, image_id, &mut slow).is_err()
-    {
-        return not_found();
-    }
     if logged {
         took("缩略图：一张", started, None);
     }
-    match Ok::<_, std::io::Error>(bytes) {
-        Ok(bytes) => Response::builder()
-            .header(header::CONTENT_TYPE, image_content_type(&path))
-            .body(bytes)
-            .expect("响应合法"),
-        Err(_) => not_found(),
+    Response::builder()
+        .header(header::CONTENT_TYPE, image_content_type(&path))
+        .body(bytes)
+        .expect("响应合法")
+}
+
+/// 缩略图请求答不了：没放行、档位不对或文件读不到，一律回 404。
+struct NotFound;
+
+impl From<WorkspaceLensError> for NotFound {
+    fn from(_: WorkspaceLensError) -> Self {
+        Self
     }
 }
 

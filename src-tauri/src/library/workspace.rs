@@ -314,46 +314,6 @@ pub(super) fn read<R: Runtime>(
         .session
         .visible_source(library_id, image_id)
 }
-/// One authorized image read for the `thumb` protocol (#123, #313). The published snapshot answers
-/// without any global lock or reopened provider ([`kinshoko_core::workspace::ImageGate`]); when it
-/// cannot (registry, scope or a provider revision moved), the locked path re-checks and republishes.
-/// Same safety boundary as [`read`]: registration, identity, global safe-mode veto, unchanged
-/// revisions and safe-mode generation. `slow` reports whether the locked path ran.
-pub(super) fn read_image<R: Runtime>(
-    app: &AppHandle<R>,
-    library_id: &str,
-    image_id: &str,
-    slow: &mut bool,
-) -> Result<Arc<Library>, CommandError> {
-    let state = app.state::<LibraryState>();
-    let lens = state.safe_mode().lens();
-    let authorize = || {
-        let mode = saved_mode(app);
-        state
-            .session
-            .gate()
-            .authorize(library_id, image_id, mode.on, mode.scope)
-    };
-    let library = match authorize() {
-        Some(result) => result?,
-        None => {
-            let _refresh = lock(&state.image_gate_refresh);
-            if let Some(result) = authorize() {
-                result?
-            } else {
-                *slow = true;
-                let safe = saved_safe_mode(app);
-                state
-                    .session
-                    .with_lens(safe, Hold::Read, |workspace, device, catalog| {
-                        workspace.image_reader(device, catalog, library_id, image_id, safe)
-                    })?
-            }
-        }
-    };
-    lens.confirm(state.safe_mode())?;
-    Ok(library)
-}
 /// 一张图的详情。详情、标签、文件夹的可见性复核与安全模式封印都在 core（#424）。
 #[tauri::command]
 pub(super) async fn image<R: Runtime>(
