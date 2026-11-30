@@ -19,7 +19,7 @@ use crate::command_error::CommandError;
 
 fn fixtures() -> Value {
     serde_json::from_str(include_str!(
-        "../../../../crates/kinshoko-core/tests/fixtures/command-errors.json"
+        "../../../crates/kinshoko-core/tests/fixtures/command-errors.json"
     ))
     .unwrap()
 }

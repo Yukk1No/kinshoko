@@ -454,6 +454,8 @@ pub(super) async fn workspace_directories<R: Runtime>(
 }
 
 #[cfg(test)]
+// The mock window belongs in test support, outside the production WebView source scan.
+#[path = "../../tests/support/workspace_command_errors.rs"]
 mod command_error_tests;
 #[cfg(test)]
 mod tests;
