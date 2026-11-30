@@ -222,10 +222,9 @@ describe("useMirrorErrorReport", () => {
   it("上报函数换了身份也不重报同一份失败", () => {
     const failure = new Error("failure");
     const calls: unknown[] = [];
-    const { rerender } = renderHook(
-      ({ error }) => useMirrorErrorReport(error, (reported) => calls.push(reported)),
-      { initialProps: { error: failure as unknown } },
-    );
+    const { rerender } = renderHook(({ error }) => useMirrorErrorReport(error, (reported) => calls.push(reported)), {
+      initialProps: { error: failure as unknown },
+    });
     rerender({ error: failure });
     rerender({ error: failure });
     expect(calls).toEqual([failure]);
