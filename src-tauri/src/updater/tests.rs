@@ -81,11 +81,16 @@ fn latest(base: &str) -> String {
 
 /// 公开阶段的构建，配置与发布用的 `tauri.conf.json` 相同；实际请求的入口由测试指定。
 fn app() -> AppHandle<MockRuntime> {
+    app_at_stage("public")
+}
+
+fn app_at_stage(stage: &str) -> AppHandle<MockRuntime> {
     let mut context = mock_context(noop_assets());
     let release: serde_json::Value =
         serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
     let mut updater = release["plugins"]["updater"].clone();
     updater["dangerousInsecureTransportProtocol"] = true.into();
+    updater["releaseStage"] = stage.into();
     context
         .config_mut()
         .plugins
@@ -128,8 +133,84 @@ fn check(app: &AppHandle<MockRuntime>, endpoint: &Endpoint) {
 
 fn install(app: &AppHandle<MockRuntime>) -> ErrorKind {
     tauri::async_runtime::block_on(install_pending(app, &app.state::<UpdaterState>()))
+        .map_err(crate::command_error::CommandError::from)
         .expect_err("下载中途断开，安装不会成功")
-        .kind
+        .into()
+}
+
+#[test]
+fn an_install_without_a_pending_update_returns_the_shell_rejection() {
+    let app = app();
+    let rejection = crate::command_error::CommandError::from(
+        tauri::async_runtime::block_on(install_pending(&app, &app.state::<UpdaterState>()))
+            .unwrap_err(),
+    );
+
+    assert_eq!(
+        serde_json::to_value(&rejection).unwrap(),
+        serde_json::json!({"code": "updateNotPending"})
+    );
+    assert_eq!(rejection.to_string(), "没有可以安装的更新，请先检查更新。");
+}
+
+#[test]
+fn a_manual_build_rejects_the_install_and_keeps_the_manual_status() {
+    let app = app_at_stage("private");
+    let rejection = crate::command_error::CommandError::from(
+        tauri::async_runtime::block_on(install_pending(&app, &app.state::<UpdaterState>()))
+            .unwrap_err(),
+    );
+
+    assert_eq!(
+        serde_json::to_value(&rejection).unwrap(),
+        serde_json::json!({"code": "updateManual"})
+    );
+    assert_eq!(rejection.to_string(), "当前使用安装包手动更新。");
+    assert_eq!(
+        serde_json::to_value(app.state::<UpdaterState>().status()).unwrap(),
+        serde_json::json!({"state": "manual", "message": {"code": "updateManual"}})
+    );
+}
+
+#[test]
+fn each_update_rejection_keeps_its_code_and_log_text() {
+    use kinshoko_core::UpdateUnavailable;
+    for (rejection, json, text) in [
+        (
+            UpdateRejection::Unavailable(UpdateUnavailable::NoPublicKey),
+            serde_json::json!({"code": "updateNoPublicKey"}),
+            "未配置更新公钥，自动更新未启用。请使用新版安装包手动更新。",
+        ),
+        (
+            UpdateRejection::Unavailable(UpdateUnavailable::NoEndpoint),
+            serde_json::json!({"code": "updateNoEndpoint"}),
+            "未配置原仓库的公开更新入口，自动更新未启用。请使用新版安装包手动更新。",
+        ),
+        (
+            UpdateRejection::Unavailable(UpdateUnavailable::UnknownStage),
+            serde_json::json!({"code": "updateUnknownStage"}),
+            "更新阶段配置无法识别，自动更新未启用。请使用新版安装包手动更新。",
+        ),
+        (
+            UpdateRejection::Installing,
+            serde_json::json!({"code": "updateInstalling"}),
+            "正在下载更新，请等这次完成。",
+        ),
+        (
+            UpdateRejection::SignatureInvalid,
+            serde_json::json!({"code": "updateSignatureInvalid"}),
+            "更新包签名不对，已放弃安装。",
+        ),
+        (
+            UpdateRejection::InstallFailed,
+            serde_json::json!({"code": "updateInstallFailed"}),
+            "下载或安装更新失败，请稍后重试。",
+        ),
+    ] {
+        let error = crate::command_error::CommandError::from(rejection);
+        assert_eq!(serde_json::to_value(&error).unwrap(), json);
+        assert_eq!(error.to_string(), text);
+    }
 }
 
 #[test]

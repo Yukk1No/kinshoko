@@ -114,7 +114,9 @@ fn error_projections_preserve_nested_payloads_and_old_backup_reasons() {
         fixtures["deletePreview"]
     );
     let update = UpdateStatus::Failed {
-        message: CommandError::system("offline"),
+        message: ErrorKind::System {
+            detail: "offline".into(),
+        },
     };
     assert_eq!(
         serde_json::to_value(update).unwrap(),

@@ -12,10 +12,7 @@ fn manual_builds_explain_package_updates_without_claiming_repository_visibility(
     assert_eq!(
         policy.initial_status(),
         UpdateStatus::Manual {
-            message: kinshoko_core::CommandError::new(
-                kinshoko_core::command_error::ErrorKind::UpdateManual,
-                "当前使用安装包手动更新。",
-            ),
+            message: kinshoko_core::command_error::ErrorKind::UpdateManual,
         }
     );
     assert!(

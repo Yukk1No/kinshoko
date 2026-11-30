@@ -130,3 +130,26 @@ mod backup {
         }
     }
 }
+
+// Update command rejections (#855).
+mod updater {
+    use kinshoko_core::error_projection::ErrorKind;
+
+    use super::CommandError;
+    use crate::updater::UpdateRejection;
+
+    impl From<UpdateRejection> for CommandError {
+        fn from(error: UpdateRejection) -> Self {
+            let text = error.to_string();
+            let kind = match error {
+                UpdateRejection::Unavailable(reason) => reason.into(),
+                UpdateRejection::Installing => ErrorKind::UpdateInstalling,
+                UpdateRejection::NotPending => ErrorKind::UpdateNotPending,
+                UpdateRejection::SignatureInvalid => ErrorKind::UpdateSignatureInvalid,
+                UpdateRejection::InstallFailed => ErrorKind::UpdateInstallFailed,
+                UpdateRejection::Settings(error) => error.into(),
+            };
+            Self::new(kind, text)
+        }
+    }
+}

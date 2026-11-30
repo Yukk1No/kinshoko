@@ -33,7 +33,8 @@ pub mod workspace;
 mod written_names;
 
 pub use app_shell::{
-    AppInfo, UpdateChannel, UpdatePolicy, UpdateProgress, UpdateStatus, app_info, offers_update,
+    AppInfo, UpdateChannel, UpdatePolicy, UpdateProgress, UpdateStatus, UpdateUnavailable,
+    app_info, offers_update,
 };
 pub use command_error::CommandError;
 pub use device::{DeviceRegistry, RegisteredLibrary, SaveMemory};
