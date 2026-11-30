@@ -85,7 +85,7 @@ fn publish_definitions<R: Runtime>(
             folder_id: None,
         })
         .map_err(DefinitionPublicationError::Processed)?;
-    // Only the catalog lock, as `with_catalog` takes it; the catalog failure keeps its type.
+    // Same catalog lock and logged site as `session.with_catalog`, but the failure keeps its type.
     state
         .session
         .search()
