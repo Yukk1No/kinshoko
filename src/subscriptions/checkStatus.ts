@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import type { SourceError } from "../bindings/SourceError";
 import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
@@ -50,14 +49,4 @@ export function failureText(error: SourceError): string {
       ? i18n.t("subscriptions:reason.status", { status: error.status })
       : i18n.t(`subscriptions:reason.${error.code}`);
   return i18n.t("subscriptions:lastFailedTip", { reason });
-}
-
-/** 现在的时间，每 30 秒更新一次（“同步于几分钟前”用）。 */
-export function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  return now;
 }

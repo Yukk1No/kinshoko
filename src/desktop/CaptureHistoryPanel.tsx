@@ -13,6 +13,7 @@ import { ago } from "./relativeTime";
 import { formatMoment } from "../i18n/format";
 import { errorText } from "../ipc/commandError";
 import { useCaptureHistory } from "./desktopMirrors";
+import { useNow } from "../ui/useNow";
 
 /** 当天只显示时间，其他天带日期，免得跨天的两条同是“09:05”分不清。 */
 const time = (ms: number) => formatMoment(ms, { todayAsTime: true });
@@ -56,6 +57,7 @@ export function CaptureHistoryPanel({
   onRequestHandled?: () => void;
 }) {
   const { value: entries, error } = useCaptureHistory();
+  const now = useNow();
   const [collecting, setCollecting] = useState<string | null>(null);
   useEffect(() => {
     if (request) {
@@ -91,7 +93,7 @@ export function CaptureHistoryPanel({
                       <span>
                         {entry.width} × {entry.height}
                       </span>
-                      <span>{ago(entry.createdAt)}</span>
+                      <span>{ago(entry.createdAt, now)}</span>
                       {entry.pinned && <span>{t("pinned")}</span>}
                     </span>
                     <span className="capture-history-actions">
