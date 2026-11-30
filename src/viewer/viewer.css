@@ -194,7 +194,6 @@
 .viewer-stage {
   flex: 1;
   min-height: 0;
-  container: viewer-stage / inline-size;
   overflow: hidden;
   position: relative;
   background: var(--ground-mid);
@@ -252,23 +251,27 @@
   position: absolute;
   inset-inline: 0;
   inline-size: max-content;
-  max-inline-size: 100%;
   margin-inline: auto;
   bottom: 16px;
   z-index: 4;
   cursor: default;
 }
 
-.viewer-dock > .k-dock {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+.viewer-dock .k-dock-cell:has(> .k-dock-tray) {
+  position: static;
 }
 
-@container viewer-stage (width < 334px) {
-  .viewer-dock > .k-dock > .k-dock-sep {
-    display: none;
-  }
+.viewer-dock .k-dock-tray {
+  bottom: calc(100% + 2px);
+  left: auto;
+  right: 8px;
+  translate: none;
+}
+
+.viewer-background-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .viewer-message {

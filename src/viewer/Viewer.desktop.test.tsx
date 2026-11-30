@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { ViewerBackground } from "../bindings/ViewerBackground";
 import { type FakeBackend, fakeBackend, shellSettings } from "../test/backend";
-import { resize } from "../test/platform";
 import { Viewer } from "./Viewer";
 
 const events = vi.hoisted(() => new Map<string, (event: { payload: unknown }) => void>());
@@ -43,6 +42,55 @@ describe("从查看器钉到桌面（#65）", () => {
     backend = fakeBackend({ image: {}, pin_reference: null });
   });
   const pins = () => backend.calls("pin_reference").map((c) => c.args);
+
+  const narrowStage = () =>
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("viewer-stage") ? 198 : 1000;
+    });
+
+  it("opens the overflow from the keyboard, runs an action, and returns focus on Escape", async () => {
+    narrowStage();
+    const close = vi.fn();
+    render(<Viewer libraryId="L1" card={card} onClose={close} />);
+    const trigger = screen.getByRole("button", { name: "更多操作" });
+    screen.getByRole("button", { name: /^适应窗口/ }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "End" });
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const menu = await screen.findByRole("menu", { name: "更多操作" });
+    const crop = within(menu).getByRole("menuitem", { name: /^框选局部/ });
+    const pin = within(menu).getByRole("menuitem", { name: /^钉住整图/ });
+    await waitFor(() => expect(document.activeElement).toBe(crop));
+    fireEvent.keyDown(crop, { key: "ArrowDown" });
+    await waitFor(() => expect(document.activeElement).toBe(pin));
+    fireEvent.keyDown(pin, { key: "Enter" });
+    await waitFor(() => expect(pins()).toHaveLength(1));
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const reopened = await screen.findByRole("menuitem", { name: /^框选局部/ });
+    await waitFor(() => expect(document.activeElement).toBe(reopened));
+    fireEvent.keyDown(reopened, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("offers all four Background swatches in the narrow Dock's overflow", async () => {
+    narrowStage();
+    render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    const menu = await screen.findByRole("menu", { name: "更多操作" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "背景" }));
+    const checker = await screen.findByRole("menuitemradio", { name: "棋盘格" });
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(4);
+    const stage = screen.getByAltText("正在查看的参考图").parentElement!;
+    const capture = vi.spyOn(stage, "setPointerCapture");
+    fireEvent.pointerDown(checker, { pointerId: 1, button: 0 });
+    expect(capture).not.toHaveBeenCalled();
+    fireEvent.pointerUp(checker, { pointerId: 1 });
+    fireEvent.click(checker);
+    await waitFor(() => expect(stage.dataset.background).toBe("checker"));
+  });
 
   it("Shift+拖动按原图像素框出局部，缩放时边界不变，Enter 钉住", async () => {
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
@@ -97,22 +145,15 @@ describe("从查看器钉到桌面（#65）", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it("keeps the selection dock above the resized viewer dock", () => {
+  it("keeps the selection dock above the viewer dock", () => {
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
     const stage = screen.getByAltText("正在查看的参考图").parentElement!;
-    const dock = stage.querySelector<HTMLElement>(".viewer-dock")!;
-    let dockTop = 728;
-    Object.defineProperty(dock, "offsetTop", { get: () => dockTop });
 
     fireEvent.pointerDown(stage, { pointerId: 1, clientX: 110, clientY: 650, button: 0, shiftKey: true });
     fireEvent.pointerMove(stage, { pointerId: 1, clientX: 150, clientY: 690 });
     fireEvent.pointerUp(stage, { pointerId: 1 });
     const selectionDock = cropReadout("40 × 40").parentElement!;
     expect(selectionDock.style.top).toBe("704px");
-
-    dockTop = 660;
-    act(() => resize(dock));
-    expect(selectionDock.style.top).toBe("636px");
   });
 
   it.each([

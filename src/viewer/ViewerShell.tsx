@@ -2,9 +2,10 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useLayoutEffect, us
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useTranslation } from "react-i18next";
 import { type KeymapAction, keymapRegistry } from "../keymap/registry";
-import { Dock, type DockItem } from "../ui/Dock";
+import type { DockItem } from "../ui/Dock";
 import { isMenuKey, openMenuAt } from "../ui/menuKey";
 import { ViewerBar } from "./ViewerBar";
+import { ViewerDock } from "./ViewerDock";
 import type { ViewerFlightAttr } from "./ViewerFlight";
 import type { ViewerGeometry } from "./useViewerGeometry";
 
@@ -31,7 +32,6 @@ export function ViewerShell({
   flight,
   className,
   dock,
-  dockRef,
   menu,
   children,
 }: {
@@ -50,7 +50,6 @@ export function ViewerShell({
   flight?: ViewerFlightAttr;
   className?: string;
   dock: { label: string; items: DockItem[]; value: string | null; onSelect: (id: string, member?: string) => void };
-  dockRef?: RefObject<HTMLDivElement | null>;
   /** 右键菜单（`MenuPopup`）。 */
   menu: ReactNode;
   /** 舞台上的位图与叠在上面的东西（框选框……）。 */
@@ -124,8 +123,8 @@ export function ViewerShell({
           render={<div className="viewer-stage" ref={stage} data-background={background} {...stageProps} />}
         >
           {children}
-          <div className="viewer-dock" ref={dockRef}>
-            <Dock label={dock.label} items={dock.items} value={dock.value} onSelect={dock.onSelect} />
+          <div className="viewer-dock">
+            <ViewerDock width={geometry.viewport.width} {...dock} />
           </div>
         </ContextMenu.Trigger>
         {menu}

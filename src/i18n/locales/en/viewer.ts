@@ -25,6 +25,7 @@ const viewer: Translation<typeof zh> = {
   },
   tools: {
     label: "Viewer tools",
+    more: "More actions",
     fit: "Fit to window",
     flipHorizontal: "Flip horizontally",
     crop: "Select a region",

@@ -7,14 +7,7 @@ import { cropOnScreen, toScreenRect, type CssRect, type Point } from "./crop";
 import { useTranslation } from "react-i18next";
 import { useToast } from "../ui/Toast";
 import type { KeymapAction } from "../keymap/registry";
-import {
-  DOCK_RESERVE,
-  runViewerTool,
-  useViewerBackground,
-  viewerDockItems,
-  ViewerImages,
-  ViewerMenu,
-} from "./ViewerParts";
+import { runViewerTool, useViewerBackground, viewerDockItems, ViewerImages, ViewerMenu } from "./ViewerParts";
 import { CropDock } from "./CropDock";
 import { stagePointerHandlers } from "./stagePointer";
 import { useViewerGeometry } from "./useViewerGeometry";
@@ -78,8 +71,6 @@ export function Viewer({
 }: Props) {
   const { t } = useTranslation(["viewer", "common"]);
   const stage = useRef<HTMLDivElement>(null);
-  const dock = useRef<HTMLDivElement>(null);
-  const [dockReserve, setDockReserve] = useState(DOCK_RESERVE);
   const geometry = useViewerGeometry(stage, card);
   const { viewport, dpr, mode, offset, setOffset, flipped, setFlipped, toggleFlip, physicalWidth } = geometry;
   const { left, top, width, height, scale, shown, placed, manual, reset, stagePoint } = geometry;
@@ -262,18 +253,6 @@ export function Viewer({
     return true;
   };
   const shownCropRect = cropRect && crop && !dragging ? cropRect : null;
-  const showCropDock = shownCropRect !== null;
-  useLayoutEffect(() => {
-    const viewerStage = stage.current;
-    const viewerDock = dock.current;
-    if (!showCropDock || !viewerStage || !viewerDock) return;
-    const measure = () => setDockReserve(Math.max(DOCK_RESERVE, viewerStage.clientHeight - viewerDock.offsetTop + 4));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(viewerStage);
-    observer.observe(viewerDock);
-    return () => observer.disconnect();
-  }, [showCropDock]);
   const viewerTools = viewerDockItems(background, inspectorOpen, flipped);
   const tool = (id: string, member?: string) => {
     if (runViewerTool(id, member, { reset, toggleFlip, setBackground, onToggleInspector })) return;
@@ -317,7 +296,6 @@ export function Viewer({
         onDoubleClick: toggleFitPixelsAt,
       })}
       dock={{ label: t("tools.label"), items: viewerTools, value: toolValue, onSelect: tool }}
-      dockRef={dock}
       menu={
         // 查看器右键菜单（#102 表“查看器”行，#114）：每项另有 dock 按钮或快捷键。
         <ViewerMenu
@@ -363,13 +341,7 @@ export function Viewer({
         />
       )}
       {shownCropRect && crop && (
-        <CropDock
-          shownCropRect={shownCropRect}
-          crop={crop}
-          viewport={viewport}
-          reserveBottom={dockReserve}
-          cropTool={cropTool}
-        />
+        <CropDock shownCropRect={shownCropRect} crop={crop} viewport={viewport} cropTool={cropTool} />
       )}
     </ViewerShell>
   );

@@ -22,6 +22,9 @@ type Args = {
   onDoubleClick?: (point: Point) => void;
 };
 
+const isStageGesture = ({ target, currentTarget }: MouseEvent<HTMLDivElement>) =>
+  target instanceof Element && currentTarget.contains(target) && !target.closest("button, .k-dock");
+
 export function stagePointerHandlers({
   drag,
   select,
@@ -40,7 +43,7 @@ export function stagePointerHandlers({
 }: Args) {
   return {
     onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0 || drag.current || select.current || (e.target as Element).closest("button, .k-dock")) return;
+      if (e.button !== 0 || drag.current || select.current || !isStageGesture(e)) return;
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
       if (selectable && (e.shiftKey || selecting)) {
@@ -80,7 +83,7 @@ export function stagePointerHandlers({
       setDragging(false);
     },
     onDoubleClick: (e: MouseEvent<HTMLDivElement>) => {
-      if (selecting || (e.target as Element).closest("button, .k-dock")) return;
+      if (selecting || !isStageGesture(e)) return;
       onDoubleClick?.(stagePoint(e));
     },
   };
