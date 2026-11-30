@@ -84,6 +84,16 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("输入法选字时的 Ctrl+Enter 留给输入法，不保存备注（#839 K-3）", async () => {
+    const calls = noteBackend({ img: detail({}) });
+    renderPanel();
+    const box = (await screen.findByRole("textbox", { name: "备注" })) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "注意透视" } });
+    expect(fireEvent.keyDown(box, { key: "Enter", ctrlKey: true, isComposing: true })).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toEqual([]);
+  });
+
   it("失焦时自动保存备注；点击改回来源备注触发失焦不抢先提交草稿", async () => {
     const withManual = { ...detail({}), note: { manual: "已有备注", sources: [{ text: "来源", source: "eagle" }] } };
     const calls = noteBackend({ img: withManual });

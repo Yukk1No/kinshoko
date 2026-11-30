@@ -19,7 +19,10 @@ const srcPath = (key: string) => key.replace(/^\.\//, "src/keymap/").replace(/^\
 // 新的页面内快捷键进 `registry.ts` 的声明表、用 `usePageKeymap` 接入；确实要加监听时，在这里登记并写理由。
 const KEYDOWN_LISTENERS = new Map<string, string>([
   ["src/keymap/usePageKeymap.ts", "注册表的窗口级接入点本身"],
-  ["src/desktop/CaptureOverlay.tsx", "截图窗口是独立页面，注册表还没有它的作用域（#839 D-K2，K-3 处理）"],
+  [
+    "src/desktop/CaptureOverlay.tsx",
+    "截图窗口是独立页面；键位登记在声明表的 capture 作用域，Enter 落在 dock 按钮上时要让给按钮（#839 D-K2）",
+  ],
   ["src/shell/paneFit.ts", "浮动面板按 Esc 收起，属于“Esc 收起浮层”一类（#839 D-K1，K-2 处理）"],
   ["src/pixiv/PixivWall.tsx", "捕获阶段任意按键取消测量，是交互状态，不是快捷键"],
   ["src/ipc/fileDrop.ts", "拖动中按 Esc 取消，捕获阶段，只在拖动期间存在"],

@@ -21,11 +21,19 @@ import { Dock } from "../ui/Dock";
 import { FollowDock } from "../ui/FollowDock";
 import { OriginalStar } from "../ui/OriginalStar";
 import { Tip } from "../ui/Tip";
+import { keymapRegistry } from "../keymap/registry";
 
 /** 太小的选区多半是误点，不截。 */
 const MIN_SIZE = 4;
 /** 选区的边与角向内外各伸出这么多 CSS 像素都算按在上面。 */
 const GRIP_REACH = 6;
+/** 截图窗口的按键动作对应的结束方式。 */
+const CAPTURE_KEYS = {
+  "capture.cancel": "cancel",
+  "capture.pin": "pin",
+  "capture.copy": "copy",
+} as const satisfies Record<string, CaptureAction | "cancel">;
+const isCaptureKey = (action: string): action is keyof typeof CAPTURE_KEYS => Object.hasOwn(CAPTURE_KEYS, action);
 /** 手柄画在四角与四边中点。 */
 const HANDLES: Grip[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
@@ -121,19 +129,14 @@ export function CaptureOverlay() {
     finishCapture(rect, action, screen.image.slice("screen/".length)).catch(() => setBusy(null));
   };
 
+  // 截图窗口是独立页面，自己接一处窗口监听；键位登记在声明表的 capture 作用域（#839 D-K2）。
   const handleKey = useEffectEvent((e: KeyboardEvent) => {
-    // 聚焦在 dock 按钮上时，Enter／空格只执行那个按钮。
-    if (
-      (e.key === "Enter" || e.key === " ") &&
-      e.target instanceof Element &&
-      e.target.closest(".capture-tools button")
-    )
-      return;
-    if (e.key === "Escape") finish("cancel");
-    else if (e.key === "Enter" || e.key === "F3") finish("pin");
-    else if (e.ctrlKey && e.key.toLowerCase() === "c") finish("copy");
-    else return;
+    // 聚焦在 dock 按钮上时，Enter 只执行那个按钮。
+    if (e.key === "Enter" && e.target instanceof Element && e.target.closest(".capture-tools button")) return;
+    const action = keymapRegistry.match(e, "capture")?.action;
+    if (!action || !isCaptureKey(action)) return;
     e.preventDefault();
+    finish(CAPTURE_KEYS[action]);
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => handleKey(e);

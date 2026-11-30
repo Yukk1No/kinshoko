@@ -168,6 +168,81 @@ describe("KeymapRegistry 声明表", () => {
     }
   });
 
+  it("补登的快捷键进声明表，但不进设置页（#839 D-K2）", () => {
+    const added = [
+      "sidebar.moveFolder",
+      "inspector.saveNote",
+      "capture.cancel",
+      "capture.pin",
+      "capture.copy",
+    ] as const;
+    const entries = keymapRegistry.entries.filter((entry) => (added as readonly string[]).includes(entry.action));
+    expect(entries.map((entry) => entry.action)).toEqual(added);
+    expect(entries.filter((entry) => entry.settings !== undefined)).toEqual([]);
+    expect(entries.map((entry) => [entry.action, entry.scope])).toEqual([
+      ["sidebar.moveFolder", "sidebar"],
+      ["inspector.saveNote", "inspector"],
+      ["capture.cancel", "capture"],
+      ["capture.pin", "capture"],
+      ["capture.copy", "capture"],
+    ]);
+  });
+
+  it("Alt+方向键移动文件夹：四个方向都算，带别的修饰键也算，单按方向键不算", () => {
+    const row = document.createElement("button");
+    for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) {
+      expect(keymapRegistry.matches("sidebar.moveFolder", keyEvent(row, { key, altKey: true })), key).toBe(true);
+    }
+    expect(
+      keymapRegistry.matches("sidebar.moveFolder", keyEvent(row, { key: "ArrowLeft", altKey: true, ctrlKey: true })),
+    ).toBe(true);
+    expect(
+      keymapRegistry.matches("sidebar.moveFolder", keyEvent(row, { key: "ArrowUp", altKey: true, shiftKey: true })),
+    ).toBe(true);
+    expect(keymapRegistry.matches("sidebar.moveFolder", keyEvent(row, { key: "ArrowUp" }))).toBe(false);
+    expect(keymapRegistry.matches("sidebar.moveFolder", keyEvent(row, { key: "Home", altKey: true }))).toBe(false);
+  });
+
+  it("Ctrl+Enter 在备注框里保存；单按 Enter 或输入法选字时不算", () => {
+    const box = document.createElement("textarea");
+    expect(keymapRegistry.matches("inspector.saveNote", keyEvent(box, { key: "Enter", ctrlKey: true }))).toBe(true);
+    expect(keymapRegistry.matches("inspector.saveNote", keyEvent(box, { key: "Enter", metaKey: true }))).toBe(true);
+    expect(
+      keymapRegistry.matches("inspector.saveNote", keyEvent(box, { key: "Enter", ctrlKey: true, shiftKey: true })),
+    ).toBe(true);
+    expect(keymapRegistry.matches("inspector.saveNote", keyEvent(box, { key: "Enter" }))).toBe(false);
+    expect(
+      keymapRegistry.matches("inspector.saveNote", keyEvent(box, { key: "Enter", ctrlKey: true, isComposing: true })),
+    ).toBe(false);
+  });
+
+  it("截图窗口：Esc 取消，Enter 或 F3 钉住，Ctrl+C 复制；带别的修饰键也算", () => {
+    const page = document.body;
+    const action = (init: Partial<KeyboardEvent> & { key: string }) =>
+      keymapRegistry.match(keyEvent(page, init), "capture")?.action ?? null;
+    expect(action({ key: "Escape" })).toBe("capture.cancel");
+    expect(action({ key: "Escape", ctrlKey: true, altKey: true })).toBe("capture.cancel");
+    expect(action({ key: "Enter" })).toBe("capture.pin");
+    expect(action({ key: "Enter", ctrlKey: true })).toBe("capture.pin");
+    expect(action({ key: "F3", shiftKey: true })).toBe("capture.pin");
+    expect(action({ key: "c", ctrlKey: true })).toBe("capture.copy");
+    expect(action({ key: "C", ctrlKey: true, shiftKey: true, altKey: true })).toBe("capture.copy");
+    expect(action({ key: "c" })).toBeNull();
+    expect(action({ key: "F1" })).toBeNull();
+  });
+
+  it("只有设置页条目必须带文案键", () => {
+    const hidden = {
+      scope: "main",
+      action: "hidden",
+      bindings: [{ kind: "key", key: "x" }],
+    } as const satisfies KeymapEntry<"hidden">;
+    expect(new KeymapRegistry([hidden]).settingsEntries("main")).toEqual([]);
+    // @ts-expect-error 设置页要列出的条目缺文案键。
+    const listed: KeymapEntry<"listed"> = { ...hidden, action: "listed", settings: { group: "main" } };
+    expect(listed.settings?.group).toBe("main");
+  });
+
   it("注册表拒绝重复动作与空绑定", () => {
     const entry = {
       scope: "main",
