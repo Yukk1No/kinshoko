@@ -15,7 +15,12 @@ export function followPlacement(
   const floor = bounds.height - margin - reserveBottom;
   const below = anchor.y + anchor.height + gap;
   const above = anchor.y - gap - size.height;
-  const top = below + size.height <= floor ? below : above >= margin ? above : Math.max(margin, floor - size.height);
+  const top =
+    below + size.height <= floor
+      ? below
+      : above >= margin && above + size.height <= floor
+        ? above
+        : Math.max(margin, floor - size.height);
   const centred = anchor.x + anchor.width / 2 - size.width / 2;
   const left = Math.max(margin, Math.min(bounds.width - margin - size.width, centred));
   return { left, top };
