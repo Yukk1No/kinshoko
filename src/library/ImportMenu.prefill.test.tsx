@@ -56,15 +56,7 @@ function setup({
   const ui = (value: WorkspaceScope) => (
     <>
       <SaveDestinationProvider safe={false}>
-        <ImportMenu
-          control={control}
-          scope={value}
-          enabled
-          running={null}
-          finished={null}
-          onStarted={() => {}}
-          onDismissReport={() => {}}
-        />
+        <ImportMenu control={control} scope={value} enabled />
       </SaveDestinationProvider>
     </>
   );
