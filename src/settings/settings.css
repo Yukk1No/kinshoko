@@ -388,6 +388,138 @@ section + section {
 .k-set-row-below-body:empty {
   display: none;
 }
+/* 极窄视口（如 640–872px @ 200%）下收紧导栏与留白，保留竖排导航并把宽度还给右侧设置卡，同时保持长英文标签（如 Subscriptions）不被裁切。 */
+@media (max-width: 480px) {
+  .k-dialog.k-settings-dialog {
+    width: min(860px, calc(100vw - 16px));
+  }
+  .k-set-body {
+    grid-template-columns: 140px minmax(0, 1fr);
+  }
+  .k-set-nav {
+    padding: 16px 6px;
+  }
+  .k-set-tab {
+    gap: 6px;
+    padding: 0 6px;
+    font-size: 13px;
+  }
+  .k-set-version {
+    padding: 0 6px;
+  }
+  .k-dialog-height.k-set-main {
+    padding: 16px 8px 20px 10px;
+  }
+  .k-set-page > .k-title {
+    padding-right: 28px;
+  }
+}
+/* 窄卡片（如 200% 缩放）下，名称仍保底可读宽度，右侧控件放不下时折到下一行并自动换行，不被卡片边缘裁掉。 */
+.k-set-list {
+  container: set-list / inline-size;
+}
+@container set-list (max-width: 440px) {
+  .k-set-row-main {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .k-set-row-main > .k-list-text {
+    flex: 1 1 min(6em, calc(100% - 40px));
+    min-width: min(6em, calc(100% - 40px));
+  }
+  .k-set-row-main > .k-list-end:not(:has(> .k-select)) {
+    max-width: 100%;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 6px;
+    margin-inline-start: auto;
+  }
+  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:has(> .k-list-meta):not(:has(> .k-select)) {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+  }
+  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:not(:has(> .k-select)) > .k-list-meta {
+    flex: 1 1 8em;
+    min-width: min(8em, 100%);
+    text-align: right;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+  .k-set-row-main > .k-list-end > .k-btn,
+  .k-set-row-below .k-btn {
+    max-width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: var(--h);
+    padding-block: 4px;
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .k-set-row-main > .k-list-end > .k-btn.is-sm,
+  .k-set-row-below .k-btn.is-sm {
+    min-height: var(--h-sm);
+  }
+  .k-set-row-main > .k-list-end > .k-pill {
+    max-width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 22px;
+    padding-block: 2px;
+    white-space: normal;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .k-set-row-main > .k-list-end > .k-seg,
+  .k-set-row-main > .k-list-end > .k-keys {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .k-set-row-main > .k-list-end > .k-seg > .k-seg-item {
+    max-width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: var(--h-sm);
+    padding-block: 4px;
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .k-set-row.is-recording > .k-set-row-main {
+    padding-inline: 10px;
+  }
+  .k-set-row-main > .k-list-end:has(> .k-key-recorder) {
+    flex: 1 0 100%;
+  }
+  .k-set-row-main > .k-list-end > .k-key-recorder {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 100%;
+    padding: 0;
+    font-size: 12px;
+  }
+}
+@container set-list (max-width: 180px) {
+  .k-set-row-main,
+  .k-set-row-below-body,
+  .k-set-group .k-set-row-below-body {
+    padding-inline: 8px;
+  }
+  .k-set-row-below .k-confirm {
+    padding: 6px;
+  }
+  .k-set-row-below .k-btn {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+  .k-set-row-main > .k-list-end > .k-seg > .k-seg-item {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+}
 .k-set-row.is-recording {
   background: var(--accent-soft);
 }
@@ -398,8 +530,12 @@ section + section {
   color: var(--accent-strong);
   font: inherit;
   font-weight: 500;
+  line-height: 1.35;
   text-align: right;
   outline: 0;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
 }
 .k-key-recorder::placeholder {
   color: var(--accent-strong);
@@ -490,6 +626,7 @@ section + section {
 }
 .k-confirm-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
 }
@@ -528,8 +665,9 @@ section + section {
 }
 .k-settings .backup-snapshots li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
 }
 .k-settings table {
   width: 100%;
