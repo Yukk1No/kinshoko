@@ -27,15 +27,8 @@ import {
 } from "../ui/Menu";
 import type { PinMenu } from "../bindings/PinMenu";
 import type { PinMenuOpen } from "../bindings/PinMenuOpen";
-import {
-  closeDesktopMenu,
-  desktopMenu,
-  desktopMenuShown,
-  onDesktopMenu,
-  pinMenuAction,
-  showPinNotice,
-  type PinMenuAction,
-} from "../ipc";
+import { closeDesktopMenu, desktopMenuShown, pinMenuAction, showPinNotice, type PinMenuAction } from "../ipc";
+import { useDesktopMenu } from "./desktopMirrors";
 import { pinNoticeText } from "./pinNotice";
 import { errorText } from "../ipc/commandError";
 
@@ -157,22 +150,20 @@ function tellPin(pin: string, text: string) {
 
 export function DesktopMenuView() {
   const { t } = useTranslation("desktop", { keyPrefix: "pinMenu" });
-  const [open, setOpen] = useState<PinMenuOpen | null>(null);
+  const pushed = useDesktopMenu().value?.open ?? null;
+  const [closedGeneration, setClosedGeneration] = useState<number | null>(null);
+  const open = pushed && pushed.generation !== closedGeneration ? pushed : null;
   const [dpr, setDpr] = useState(() => window.devicePixelRatio);
   /** 已经处理过（选中或关闭）的那一次菜单，免得关闭时再发一次。 */
   const handled = useRef<number | null>(null);
   const current = useRef<PinMenuOpen | null>(null);
   current.current = open;
 
-  const accept = useCallback((next: PinMenuOpen) => {
-    handled.current = null;
-    setOpen(next);
-  }, []);
   const dismiss = useCallback(() => {
     const now = current.current;
     if (!now || handled.current === now.generation) return;
     handled.current = now.generation;
-    setOpen(null);
+    setClosedGeneration(now.generation);
     // 忽略失败：命令本身不会失败，只在菜单窗口已经关掉时被拒；界面已经收起菜单。
     void closeDesktopMenu(now.generation).catch(() => {});
   }, []);
@@ -180,7 +171,7 @@ export function DesktopMenuView() {
     const now = current.current;
     if (!now || handled.current === now.generation) return;
     handled.current = now.generation;
-    setOpen(null);
+    setClosedGeneration(now.generation);
     const pin = now.menu.pin;
     // 做不成的动作后端已写成提示；命令本身被拒（做的线程出错）时同样在钉图上说一句。
     void pinMenuAction(pin, action, now.generation).then(
@@ -190,26 +181,14 @@ export function DesktopMenuView() {
   }, []);
 
   useEffect(() => {
-    let alive = true;
-    void desktopMenu().then(
-      (first) => {
-        if (alive && first && !current.current) accept(first);
-      },
-      () => {},
-    );
-    const stop = onDesktopMenu((next) => {
-      if (alive) accept(next);
-    });
     const onResize = () => setDpr(window.devicePixelRatio);
     window.addEventListener("resize", onResize);
     window.addEventListener("blur", dismiss);
     return () => {
-      alive = false;
-      void stop.then((fn) => fn());
       window.removeEventListener("resize", onResize);
       window.removeEventListener("blur", dismiss);
     };
-  }, [accept, dismiss]);
+  }, [dismiss]);
 
   // 菜单画好后才显示窗口并拿焦点，免得先闪一下空窗口。
   useEffect(() => {
