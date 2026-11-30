@@ -14,16 +14,7 @@ it("图片墙右键的“导入 ▸”与导入按钮走同一入口：选图片
   });
   const calls = () => fake.calls().map((call) => call.command);
   const control = createRef<ImportControl>();
-  render(
-    <ImportMenu
-      control={control}
-      enabled
-      running={null}
-      finished={null}
-      onStarted={() => {}}
-      onDismissReport={() => {}}
-    />,
-  );
+  render(<ImportMenu control={control} enabled />);
   await waitFor(() => expect(control.current).not.toBeNull());
   await act(async () => control.current!.files());
   await waitFor(() => expect(calls()).toContain("pick_files"));
@@ -61,14 +52,7 @@ it("从剪贴板导入（#105）：剪贴板图片暂存成文件后走同一导
   const control = createRef<ImportControl>();
   render(
     <SaveDestinationProvider safe>
-      <ImportMenu
-        control={control}
-        enabled
-        running={null}
-        finished={null}
-        onStarted={() => {}}
-        onDismissReport={() => {}}
-      />
+      <ImportMenu control={control} enabled />
     </SaveDestinationProvider>,
   );
   await waitFor(() => expect(control.current).not.toBeNull());
@@ -98,16 +82,7 @@ it("从剪贴板导入：剪贴板没有图片时报告原因，不打开导入�
     },
   });
   const control = createRef<ImportControl>();
-  render(
-    <ImportMenu
-      control={control}
-      enabled
-      running={null}
-      finished={null}
-      onStarted={() => {}}
-      onDismissReport={() => {}}
-    />,
-  );
+  render(<ImportMenu control={control} enabled />);
   await waitFor(() => expect(control.current).not.toBeNull());
   await expect(control.current!.clipboard()).rejects.toBe("剪贴板里没有图片");
   expect(screen.queryByRole("button", { name: "开始导入" })).toBeNull();

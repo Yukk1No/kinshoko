@@ -19,7 +19,6 @@ import { SelectionActionGate } from "../wall/SelectionActionGate";
 import { WallEmptyAction } from "./WallEmptyAction";
 import { useWallActions } from "../wall/useWallActions";
 import { useViewerFlight } from "../viewer/ViewerFlight";
-import { useImportTasks } from "./useImportTasks";
 import { useBrowseResults } from "./useBrowseResults";
 import { useLibraryEvents } from "./useLibraryEvents";
 import { useReferenceRequest } from "./useReferenceRequest";
@@ -81,7 +80,6 @@ export function LibraryWorkspace({
   const [resultCount, setResultCount] = useState<number | null>(null);
   const wall = useRef<WallHandle>(null);
   const canActOnSelection = useCallback(() => wall.current?.canActOnSelection() ?? true, []);
-  const { imports, running, setRunning, report, setReport, started } = useImportTasks();
   const scope: BrowseScope = workspaceScope.kind === "library" ? workspaceScope.scope : { kind: "all" };
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectAllCards, setSelectAllCards] = useState<SelectAllCards>(() => new Map());
@@ -155,7 +153,7 @@ export function LibraryWorkspace({
     // 用户偏好：默认切换即清空；保留时由重读后的修剪去掉新视角里看不到的图。
     invalidate({ kind: "lensChanged", keepSelection: keepSelectionOnSafeRef.current });
   }, [safe, invalidate]);
-  useLibraryEvents({ toast, imports, invalidate, safeChanged, keepSelectionOnSafeRef, setRunning, setReport });
+  useLibraryEvents({ toast, invalidate, safeChanged, keepSelectionOnSafeRef });
 
   const { search, changeSearch, tree, treeSafe, searching } = useSearchTree({
     safe,
@@ -300,10 +298,6 @@ export function LibraryWorkspace({
               workspaceScope={workspaceScope}
               setWorkspaceScope={setWorkspaceScope}
               hidden={hidden}
-              running={running}
-              report={report}
-              started={started}
-              setReport={setReport}
               onOpenBrowse={onOpenBrowse}
               inspectorOpen={inspectorOpen}
               toggleInspector={toggleInspector}

@@ -161,7 +161,7 @@ it("retry starts at its original target and an explicit new choice matches the f
   });
   render(
     <SaveDestinationProvider safe>
-      <ImportMenu enabled running={null} finished={null} onStarted={() => {}} onDismissReport={() => {}} />
+      <ImportMenu enabled />
     </SaveDestinationProvider>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "查看" }));
@@ -195,14 +195,7 @@ it("a concrete folder entry prefills its provider and folder without activating 
   });
   render(
     <SaveDestinationProvider safe>
-      <ImportMenu
-        enabled
-        scope={{ kind: "library", libraryId: "B", scope: { kind: "folder", id: "folder-b" } }}
-        running={null}
-        finished={null}
-        onStarted={() => {}}
-        onDismissReport={() => {}}
-      />
+      <ImportMenu enabled scope={{ kind: "library", libraryId: "B", scope: { kind: "folder", id: "folder-b" } }} />
     </SaveDestinationProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "导入" }));
@@ -245,7 +238,7 @@ it("running import does not claim that content is complete before the actual rep
   });
   render(
     <SaveDestinationProvider safe>
-      <ImportMenu enabled running={null} finished={null} onStarted={() => {}} onDismissReport={() => {}} />
+      <ImportMenu enabled />
     </SaveDestinationProvider>,
   );
   await screen.findByText("放到 保存库 / 未归类");

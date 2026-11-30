@@ -42,8 +42,12 @@ const openReceipt = async () => {
   return screen.findByRole("region", { name: "导入结果" });
 };
 
+/** 资料库推来的进度事件；写入目标不是可写句柄时它到不了。 */
+const progressed = (taskId: string, progress: { done: number; total: number }, libraryId = "L1") =>
+  act(() => emit("library-event", { kind: "taskProgress", libraryId, taskId, progress }));
+
 function menu() {
-  return <ImportMenu enabled running={null} finished={null} onStarted={() => {}} onDismissReport={() => {}} />;
+  return <ImportMenu enabled />;
 }
 
 describe("导入结束走轻提示（#388）", () => {
@@ -122,29 +126,23 @@ describe("导入结束走轻提示（#388）", () => {
 
   describe("进度取事件和轮询里更靠前的", () => {
     const polled: ImportTaskSnapshot = { ...receipt, taskId: "T", progress: { done: 5, total: 30 }, report: null };
-    const card = (event: { done: number; total: number }) => (
-      <>
-        <ImportMenu
-          enabled
-          running={{ taskId: "T", progress: event }}
-          finished={null}
-          onStarted={() => {}}
-          onDismissReport={() => {}}
-        />
-      </>
-    );
     const shown = async (text: string) =>
       expect((await screen.findByRole("region", { name: "导入进度" })).textContent).toContain(text);
+    const card = async (event: { done: number; total: number }) => {
+      render(menu());
+      await shown("5 / 30");
+      await progressed("T", event);
+    };
 
     it("目标图库不是可写句柄时事件到不了：启动时记下的 0/0 不盖住轮询", async () => {
       serve([polled]);
-      render(card({ done: 0, total: 0 }));
+      await card({ done: 0, total: 0 });
       await shown("5 / 30");
     });
 
     it("事件比轮询新时用事件", async () => {
       serve([polled]);
-      render(card({ done: 9, total: 30 }));
+      await card({ done: 9, total: 30 });
       await shown("9 / 30");
     });
   });
@@ -252,7 +250,7 @@ for (const phase of ["已显示图片", "读取尚未完成"] as const)
     };
     render(
       <SaveDestinationProvider safe>
-        <ImportMenu enabled running={null} finished={null} onStarted={() => {}} onDismissReport={() => {}} />
+        <ImportMenu enabled />
       </SaveDestinationProvider>,
     );
     await waitFor(() => expect(registered).toBe(true));
@@ -298,16 +296,10 @@ it("另一个图库的任务回执关闭后，不留下“正在导入”的空�
       return null;
     },
   });
-  render(
-    <ImportMenu
-      enabled
-      running={{ taskId: "other-library-task", progress: { done: 0, total: 0 } }}
-      finished={null}
-      onStarted={() => {}}
-      onDismissReport={() => {}}
-    />,
-  );
+  render(menu());
   await openReceipt();
+  // 启动时记下的“进行中”：关闭回执后不能借它复活成空的进度卡片。
+  await progressed("other-library-task", { done: 0, total: 0 }, "L2");
   fireEvent.click(screen.getByRole("button", { name: "关闭导入结果" }));
   await waitFor(() => expect(screen.queryByRole("region", { name: "导入结果" })).toBeNull());
   await new Promise((resolve) => setTimeout(resolve, 900));

@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type ComponentProps, type RefObject } from "react";
+import { memo, useMemo, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { PanelLeftOpen, PanelRight } from "lucide-react";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -14,7 +14,6 @@ import { useSearchTree } from "./useSearchTree";
 // 张数只在有查找条件时出现，与标签分组一起放在查找框尾部（design/ui-system/main-window-material.md“顶栏”）。
 
 type Search = ReturnType<typeof useSearchTree>;
-type MenuProps = ComponentProps<typeof ImportMenu>;
 
 type Props = {
   paneOpen: boolean;
@@ -33,10 +32,6 @@ type Props = {
   workspaceScope: WorkspaceScope;
   setWorkspaceScope: (scope: WorkspaceScope) => void;
   hidden: boolean;
-  running: MenuProps["running"];
-  report: MenuProps["finished"];
-  started: MenuProps["onStarted"];
-  setReport: (report: null) => void;
   onOpenBrowse: () => void;
   inspectorOpen: boolean;
   toggleInspector: () => void;
@@ -59,10 +54,6 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   workspaceScope,
   setWorkspaceScope,
   hidden,
-  running,
-  report,
-  started,
-  setReport,
   onOpenBrowse,
   inspectorOpen,
   toggleInspector,
@@ -117,10 +108,6 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           control={importControl}
           scope={workspaceScope}
           enabled={!hidden}
-          running={running}
-          finished={report}
-          onStarted={started}
-          onDismissReport={() => setReport(null)}
           onOpenTrash={(owner) => {
             onOpenBrowse();
             setWorkspaceScope({ kind: "library", libraryId: owner, scope: { kind: "trash" } });
