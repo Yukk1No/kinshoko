@@ -1,7 +1,10 @@
+import { renderHook } from "@testing-library/react";
+import { useEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { invoke } from "./invoke";
 import { isErrorCode } from "./commandError";
 import { createBackendMirror } from "./backendMirror";
+import { useMirrorErrorReport } from "./useBackendMirror";
 import { fakeBackend } from "../test/backend";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -165,5 +168,104 @@ describe("createBackendMirror", () => {
     expect(mirror.snapshot("lens").value).toBe("second");
     stop();
     expect(unlisten).toHaveBeenCalledTimes(1);
+  });
+
+  it("listen 的 activeKeys 在事件发生时给出仍有订阅者的键", async () => {
+    let activeKeys!: () => readonly string[];
+    const listen = vi.fn((_invalidate, _accept, keys: () => readonly string[]) => {
+      activeKeys = keys;
+      return () => {};
+    });
+    const mirror = createBackendMirror({ read: (key: string) => Promise.resolve(key), listen });
+    const stopSafe = mirror.subscribe("safe", () => {});
+    expect(activeKeys()).toEqual(["safe"]);
+
+    // listen 只在第一个订阅者到来时挂一次；之后的订阅也要反映在 activeKeys 里。
+    const stopFullA = mirror.subscribe("full", () => {});
+    const stopFullB = mirror.subscribe("full", () => {});
+    expect(listen).toHaveBeenCalledTimes(1);
+    expect(activeKeys()).toEqual(["safe", "full"]);
+
+    stopFullA();
+    expect(activeKeys()).toEqual(["safe", "full"]);
+    stopFullB();
+    expect(activeKeys()).toEqual(["safe"]);
+    stopFullB();
+    expect(activeKeys()).toEqual(["safe"]);
+    stopSafe();
+    expect(activeKeys()).toEqual([]);
+  });
+});
+
+describe("useMirrorErrorReport", () => {
+  it("同一份失败只报一次；失败消失后同一份失败再出现会重新上报", () => {
+    const first = new Error("first");
+    const report = vi.fn();
+    const { rerender } = renderHook(({ error }) => useMirrorErrorReport(error, report), {
+      initialProps: { error: null as unknown },
+    });
+    expect(report).not.toHaveBeenCalled();
+
+    rerender({ error: first });
+    rerender({ error: first });
+    expect(report.mock.calls).toEqual([[first]]);
+
+    const second = new Error("second");
+    rerender({ error: second });
+    expect(report.mock.calls).toEqual([[first], [second]]);
+
+    rerender({ error: null });
+    rerender({ error: second });
+    expect(report.mock.calls).toEqual([[first], [second], [second]]);
+  });
+
+  it("上报函数换了身份也不重报同一份失败", () => {
+    const failure = new Error("failure");
+    const calls: unknown[] = [];
+    const { rerender } = renderHook(
+      ({ error }) => useMirrorErrorReport(error, (reported) => calls.push(reported)),
+      { initialProps: { error: failure as unknown } },
+    );
+    rerender({ error: failure });
+    rerender({ error: failure });
+    expect(calls).toEqual([failure]);
+  });
+
+  it("可选不报的失败不上报；之后出现的另一份失败照常上报", () => {
+    const lensChanged = { code: "lensChanged" };
+    const other = new Error("other");
+    const report = vi.fn();
+    const ignore = (error: unknown) => isErrorCode(error, "lensChanged");
+    const { rerender } = renderHook(({ error }) => useMirrorErrorReport(error, report, ignore), {
+      initialProps: { error: lensChanged as unknown },
+    });
+    rerender({ error: lensChanged });
+    expect(report).not.toHaveBeenCalled();
+    rerender({ error: other });
+    expect(report.mock.calls).toEqual([[other]]);
+  });
+
+  it("去重不吞掉调用方自己的“每次失败都清空已读结果”", () => {
+    const lensChanged = { code: "lensChanged" };
+    const first = new Error("first");
+    const second = new Error("second");
+    const report = vi.fn();
+    const cleared: unknown[] = [];
+    const ignore = (error: unknown) => isErrorCode(error, "lensChanged");
+    const { rerender } = renderHook(
+      ({ error }) => {
+        useEffect(() => {
+          if (error !== null) cleared.push(error);
+        }, [error]);
+        useMirrorErrorReport(error, report, ignore);
+      },
+      { initialProps: { error: first as unknown } },
+    );
+    rerender({ error: lensChanged });
+    rerender({ error: first });
+    rerender({ error: second });
+    expect(cleared).toEqual([first, lensChanged, first, second]);
+    // 被略过的失败不算“失败消失”，所以中间夹着一次不报的失败，同一份失败也不重报。
+    expect(report.mock.calls).toEqual([[first], [second]]);
   });
 });
