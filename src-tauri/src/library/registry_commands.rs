@@ -18,7 +18,7 @@ pub(super) async fn create_library<R: Runtime>(
     app: AppHandle<R>,
     parent: PathBuf,
     name: String,
-) -> Result<LibraryInfo, CommandError> {
+) -> Result<LibraryInfo, crate::command_error::CommandError> {
     verbs::transition_commit(
         app,
         move |libraries| libraries.create(&parent.join(name.trim()), &name),
@@ -34,7 +34,7 @@ pub(super) async fn create_library_unopened<R: Runtime>(
     app: AppHandle<R>,
     parent: PathBuf,
     name: String,
-) -> Result<kinshoko_core::RegisteredLibrary, CommandError> {
+) -> Result<kinshoko_core::RegisteredLibrary, crate::command_error::CommandError> {
     verbs::transition_commit(
         app,
         move |libraries| {
@@ -55,13 +55,8 @@ pub(super) async fn create_library_unopened<R: Runtime>(
 #[tauri::command]
 pub(super) async fn save_memory<R: Runtime>(
     app: AppHandle<R>,
-) -> Result<kinshoko_core::SaveMemory, CommandError> {
-    blocking(move || {
-        with_libraries(&app.state::<LibraryState>(), |libraries| {
-            Ok(libraries.save_memory())
-        })
-    })
-    .await
+) -> Result<kinshoko_core::SaveMemory, crate::command_error::CommandError> {
+    verbs::registry(app, |libraries| Ok(libraries.save_memory())).await
 }
 
 /// 导入对话框里亲手选定了保存目标。
@@ -69,11 +64,9 @@ pub(super) async fn save_memory<R: Runtime>(
 pub(super) async fn remember_import_destination<R: Runtime>(
     app: AppHandle<R>,
     destination: kinshoko_core::library::SaveDestination,
-) -> Result<(), CommandError> {
-    blocking(move || {
-        with_libraries(&app.state::<LibraryState>(), |libraries| {
-            libraries.remember_import_destination(&destination)
-        })
+) -> Result<(), crate::command_error::CommandError> {
+    verbs::registry(app, move |libraries| {
+        libraries.remember_import_destination(&destination)
     })
     .await
 }
@@ -83,11 +76,9 @@ pub(super) async fn remember_import_destination<R: Runtime>(
 pub(super) async fn remember_pixiv_destination<R: Runtime>(
     app: AppHandle<R>,
     destination: kinshoko_core::library::SaveDestination,
-) -> Result<(), CommandError> {
-    blocking(move || {
-        with_libraries(&app.state::<LibraryState>(), |libraries| {
-            libraries.remember_pixiv_destination(&destination)
-        })
+) -> Result<(), crate::command_error::CommandError> {
+    verbs::registry(app, move |libraries| {
+        libraries.remember_pixiv_destination(&destination)
     })
     .await
 }
@@ -97,11 +88,9 @@ pub(super) async fn remember_pixiv_destination<R: Runtime>(
 pub(super) async fn remember_subscription_destination<R: Runtime>(
     app: AppHandle<R>,
     destination: kinshoko_core::library::SaveDestination,
-) -> Result<(), CommandError> {
-    blocking(move || {
-        with_libraries(&app.state::<LibraryState>(), |libraries| {
-            libraries.remember_subscription_destination(&destination)
-        })
+) -> Result<(), crate::command_error::CommandError> {
+    verbs::registry(app, move |libraries| {
+        libraries.remember_subscription_destination(&destination)
     })
     .await
 }
@@ -111,11 +100,9 @@ pub(super) async fn remember_subscription_destination<R: Runtime>(
 pub(super) async fn remember_new_library_parent<R: Runtime>(
     app: AppHandle<R>,
     parent: PathBuf,
-) -> Result<(), CommandError> {
-    blocking(move || {
-        with_libraries(&app.state::<LibraryState>(), |libraries| {
-            libraries.remember_new_library_parent(&parent)
-        })
+) -> Result<(), crate::command_error::CommandError> {
+    verbs::registry(app, move |libraries| {
+        libraries.remember_new_library_parent(&parent)
     })
     .await
 }
@@ -147,7 +134,7 @@ pub(super) async fn registered_libraries<R: Runtime>(
 pub(super) async fn register_library<R: Runtime>(
     app: AppHandle<R>,
     root: PathBuf,
-) -> Result<LibraryInfo, CommandError> {
+) -> Result<LibraryInfo, crate::command_error::CommandError> {
     verbs::transition_commit(
         app,
         move |libraries| libraries.register(&root),
@@ -162,7 +149,7 @@ pub(super) async fn register_library<R: Runtime>(
 pub(super) async fn switch_library<R: Runtime>(
     app: AppHandle<R>,
     library_id: String,
-) -> Result<LibraryInfo, CommandError> {
+) -> Result<LibraryInfo, crate::command_error::CommandError> {
     verbs::transition_commit(
         app,
         move |libraries| libraries.switch(&library_id),
@@ -174,7 +161,7 @@ pub(super) async fn switch_library<R: Runtime>(
 fn finish_library_switch<R: Runtime>(
     app: &AppHandle<R>,
     library: Arc<Library>,
-) -> Result<LibraryInfo, CommandError> {
+) -> Result<LibraryInfo, crate::command_error::CommandError> {
     let info = forward_events(app, &app.state::<LibraryState>(), library);
     publish(app, AppNotice::RegistryChanged);
     Ok(info)
@@ -185,7 +172,7 @@ fn finish_library_switch<R: Runtime>(
 pub(super) async fn unregister_library<R: Runtime>(
     app: AppHandle<R>,
     library_id: String,
-) -> Result<(), CommandError> {
+) -> Result<(), crate::command_error::CommandError> {
     verbs::transition_commit(
         app,
         move |libraries| {

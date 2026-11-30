@@ -72,7 +72,9 @@ fn registry_transition_preserves_the_failed_phase_and_callback_error() {
     );
     assert!(matches!(
         rejected,
-        Err(TransitionCommitError::Commit(DeviceLibraryError::UnknownLibrary))
+        Err(TransitionCommitError::Commit(
+            DeviceLibraryError::UnknownLibrary
+        ))
     ));
 
     let committed = session.with_transition_commit(

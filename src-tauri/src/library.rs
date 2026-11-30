@@ -200,7 +200,10 @@ fn with_libraries<T>(
     state: &LibraryState,
     action: impl FnOnce(&mut DeviceLibraries) -> Result<T, DeviceLibraryError>,
 ) -> Result<T, CommandError> {
-    state.session.with_libraries_at(Location::caller(), action)
+    state
+        .session
+        .with_libraries_at(Location::caller(), action)
+        .map_err(CommandError::from)
 }
 
 /// 登记表的锁，等锁、持锁久了记进运行日志（#337）。
