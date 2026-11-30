@@ -1,5 +1,5 @@
 import { MoreHorizontal } from "kubai-icons-react/line";
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Dock, type DockEntry, type DockItem } from "../ui/Dock";
@@ -40,10 +40,18 @@ export function ViewerDock({
   flight,
 }: Props & { viewport: ViewerGeometry["viewport"]; restoreDetailsFocus: () => void; flight?: ViewerFlightAttr }) {
   const { t } = useTranslation("viewer");
+  const removedFocusedTrigger = useRef<HTMLButtonElement | null>(null);
+  const menuTriggerRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (document.activeElement === button) removedFocusedTrigger.current = button;
+    };
+  }, []);
   const overflow: DockItem = {
     id: "overflow",
     label: t("tools.more"),
     icon: <MoreHorizontal size={19} strokeWidth={1.75} trigger="parent" />,
+    menuTriggerRef,
   };
   const detailsFromOverflow = useRef<{ detached: boolean } | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -53,7 +61,9 @@ export function ViewerDock({
   const detached = width < overflowWidth;
   useLayoutEffect(() => {
     const previous = detailsFromOverflow.current;
-    if (!previous || (!fits && detached === previous.detached)) return;
+    const removed = removedFocusedTrigger.current;
+    removedFocusedTrigger.current = null;
+    if (!(removed && !removed.isConnected) && (!previous || (!fits && detached === previous.detached))) return;
     detailsFromOverflow.current = null;
     if (document.activeElement !== document.body) return;
     const replacement = root.current?.querySelector<HTMLButtonElement>('[data-dock-id="overflow"] button');

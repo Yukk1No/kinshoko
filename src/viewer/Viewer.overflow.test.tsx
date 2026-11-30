@@ -111,6 +111,38 @@ describe("Viewer Dock overflow", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it.each([92, 372])("preserves focus when the Details shortcut widens the detached Dock to %i px", async (wide) => {
+    let width = 8;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    const close = vi.fn();
+    function Fixture() {
+      const [inspectorOpen, setInspectorOpen] = useState(true);
+      return (
+        <Viewer
+          libraryId="L1"
+          card={card}
+          inspectorOpen={inspectorOpen}
+          onToggleInspector={() => {
+            width = wide;
+            setInspectorOpen(false);
+            fireEvent.resize(window);
+          }}
+          onClose={close}
+        />
+      );
+    }
+    render(<Fixture />);
+    const trigger = screen.getByRole("button", { name: "更多操作" });
+    expect(trigger.closest("[data-detached]")).not.toBeNull();
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "i", code: "KeyI" });
+    const replacement = await screen.findByRole("button", { name: wide === 92 ? "更多操作" : /^显示详情/ });
+    expect(trigger.isConnected).toBe(false);
+    expect(document.activeElement).toBe(replacement);
+    fireEvent.keyDown(replacement, { key: "Escape", code: "Escape" });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it("offers all four Background swatches in the narrow Dock's overflow", async () => {
     narrowStage();
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);

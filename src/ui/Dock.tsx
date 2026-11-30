@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { Keys } from "./Keys";
@@ -27,6 +27,7 @@ export type DockEntry = {
   trayValue?: string;
   /** Menu items (`MenuItem`s) that open upward from the dock when the item is clicked (#180). */
   menu?: ReactNode;
+  menuTriggerRef?: Ref<HTMLButtonElement>;
   menuWidth?: number;
   /** A second line in the floating label, e.g. why the item is disabled. */
   note?: string;
@@ -158,6 +159,7 @@ export function Dock({
                   onOpenChange={(next) => setOpen(next ? item.id : null)}
                 >
                   <Menu.Trigger
+                    ref={item.menuTriggerRef}
                     data-kubai-trigger=""
                     className={`k-dock-item${item.tone ? ` is-${item.tone}` : ""}`}
                     aria-label={item.label}
