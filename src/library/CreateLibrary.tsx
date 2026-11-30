@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { DialogShell } from "../ui/DialogShell";
 import { ChevronLeft, FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -25,17 +25,25 @@ export function NewLibraryFields({
   value,
   onNameChange,
   onChoose,
+  picking,
   disabled,
   compact = false,
 }: {
   value: NewLibraryDraft;
   onNameChange: (name: string) => void;
   onChoose: () => void;
+  picking: boolean;
   disabled?: boolean;
   compact?: boolean;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "create" });
   const ids = useId();
+  const chooser = useRef<HTMLButtonElement>(null);
+  const wasPicking = useRef(false);
+  useLayoutEffect(() => {
+    if (wasPicking.current && !picking) chooser.current?.focus();
+    wasPicking.current = picking;
+  }, [picking]);
   const path = value.parent ? preview(value.parent, value.name.trim() || "…") : t("notChosen");
   const chooseLabel = compact && value.parent ? t("change") : t("choose");
   if (compact)
@@ -54,7 +62,7 @@ export function NewLibraryFields({
           <Tip label={value.parent} align="start">
             <span className="create-library-path-text">{path}</span>
           </Tip>
-          <button type="button" className="k-btn is-sm" disabled={disabled} onClick={onChoose}>
+          <button ref={chooser} type="button" className="k-btn is-sm" disabled={disabled} onClick={onChoose}>
             <span className="k-label">{chooseLabel}</span>
           </button>
         </div>
@@ -80,7 +88,7 @@ export function NewLibraryFields({
           <Tip label={value.parent} align="start">
             <span className="create-library-path-text">{path}</span>
           </Tip>
-          <button type="button" className="k-btn is-sm" disabled={disabled} onClick={onChoose}>
+          <button ref={chooser} type="button" className="k-btn is-sm" disabled={disabled} onClick={onChoose}>
             <span className="k-label">{chooseLabel}</span>
           </button>
         </div>
@@ -161,7 +169,7 @@ function useNewLibraryForm({
     }
   };
 
-  return { draft, busy, ready, error, setName, choose, create };
+  return { draft, busy, picking, ready, error, setName, choose, create };
 }
 
 /**
@@ -183,6 +191,7 @@ function NewLibraryForm({
     <>
       <NewLibraryFields
         value={form.draft}
+        picking={form.picking}
         disabled={form.busy}
         onNameChange={form.setName}
         onChoose={() => void form.choose()}
@@ -287,6 +296,7 @@ export function CreateLibraryDialog({
     >
       <NewLibraryFields
         value={form.draft}
+        picking={form.picking}
         disabled={form.busy}
         onNameChange={form.setName}
         onChoose={() => void form.choose()}
