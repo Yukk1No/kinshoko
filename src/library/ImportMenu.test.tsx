@@ -51,6 +51,34 @@ describe("导入结束走轻提示（#388）", () => {
     fakeBackend({ import_tasks: tasks });
   }
 
+  it("主窗口重开时保留导入回执，不再提示已结束的任务；新任务完成时仍提示", async () => {
+    const pending = { ...receipt, report: null };
+    let tasks = [pending] as ImportTaskSnapshot[];
+    fakeBackend({ import_tasks: () => tasks });
+    const firstWindow = render(menu());
+    await screen.findByRole("region", { name: "导入进度" });
+    tasks = [receipt];
+    await screen.findByText("导入完成", { selector: ".k-toast-title" });
+    firstWindow.unmount();
+
+    const reopened = render(menu());
+    const toggle = screen.getByRole("button", { name: "导入" });
+    await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("false"));
+    fireEvent.click(toggle);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "导入任务" }));
+    const region = await screen.findByRole("region", { name: "导入结果" });
+    expect(region.textContent).toContain("参考");
+    expect(screen.queryByText("导入完成", { selector: ".k-toast-title" })).toBeNull();
+    reopened.unmount();
+
+    const next = { ...pending, taskId: "fresh-task" };
+    tasks = [receipt, next];
+    render(menu());
+    await screen.findByRole("region", { name: "导入进度" });
+    tasks = [receipt, { ...receipt, taskId: next.taskId }];
+    await screen.findByText("导入完成", { selector: ".k-toast-title" });
+  });
+
   it("结束时只发一条轻提示，回执卡不自己弹出；“查看”打开它", async () => {
     serve([receipt]);
     render(<>{menu()}</>);
