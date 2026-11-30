@@ -270,6 +270,7 @@ const VIEWPORTS = [
   { label: "1280x800 @ 175%", tag: "175-1280", width: 731, height: 457, narrow: true },
   { label: "1024x768 @ 175%", tag: "175-1024", width: 585, height: 439, narrow: true },
   { label: "872x800 @ 175%", tag: "175-872", width: 498, height: 457, narrow: true },
+  { label: "1506x800 @ 200%", width: 753, height: 400 },
   { label: "1280x800 @ 150%", tag: "150", width: 853, height: 533, narrow: false },
   { label: "1280x800 @ 100%", tag: "100", width: 1280, height: 800, narrow: false },
 ];
@@ -339,7 +340,17 @@ describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () 
     },
   );
 
-  it.each(VIEWPORTS.filter((v) => !v.narrow).map((v) => [v.label]))(
+  it("keeps the download status and both actions readable just above the narrow-card breakpoint", () => {
+    const { rows } = getMeasurements().byLabel.get("1506x800 @ 200%");
+    const download = rows.find((row) => row.name === "autotag-downloading-en");
+    expect(download.rowWidth).toBeGreaterThan(440);
+    expect(download.brokenWords).toEqual([]);
+    expect(download.overflowRight).toBeLessThan(0);
+    expect(download.overflowLeft).toBeLessThan(0);
+    expect(download.verticalClip).toBe(false);
+  });
+
+  it.each(VIEWPORTS.filter((v) => v.narrow === false).map((v) => [v.label]))(
     "preserves single-line horizontal layout without clipping at %s",
     (label) => {
       const result = getMeasurements().byLabel.get(label);
