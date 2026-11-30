@@ -1,5 +1,9 @@
 use kinshoko_core::CommandError;
 
+#[cfg(test)]
+#[path = "../build.rs"]
+mod command_guard;
+
 async fn run<T: Send + 'static>(action: impl FnOnce() -> T + Send + 'static) -> tauri::Result<T> {
     tauri::async_runtime::spawn_blocking(action).await
 }
