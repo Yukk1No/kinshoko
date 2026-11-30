@@ -103,11 +103,11 @@ fn restore_failure(dir: &Path, id: &str) -> (serde_json::Value, String) {
     (serde_json::to_value(ErrorKind::from(err)).unwrap(), text)
 }
 
-fn incomplete(cause: serde_json::Value) -> serde_json::Value {
+pub(super) fn incomplete(cause: serde_json::Value) -> serde_json::Value {
     json!({ "code": "snapshotIncomplete", "cause": cause })
 }
 
-const CANNOT_RESTORE: &str = "这个快照不完整或已损坏，不能恢复：";
+pub(super) const CANNOT_RESTORE: &str = "这个快照不完整或已损坏，不能恢复：";
 
 #[test]
 fn backup_restore_reports_an_unfinished_snapshot() {
@@ -216,6 +216,38 @@ fn backup_restore_checks_libraries_before_groups() {
         (
             incomplete(json!({ "code": "snapshotLibraryMismatch", "name": "资料库" })),
             format!("{CANNOT_RESTORE}资料库“资料库”的数据库快照不符")
+        )
+    );
+}
+
+#[test]
+fn backup_restore_reads_a_legacy_manifest_without_a_database_key() {
+    let dir = tempfile::tempdir().unwrap();
+    // 早期清单没有 databaseKey：数据库快照在固定的 library.sqlite，核对通过后才轮到参考组。
+    let staged = dir.path().join("library.sqlite");
+    fs::write(&staged, b"recorded database").unwrap();
+    let legacy = snapshot(
+        dir.path(),
+        "legacy",
+        json!([{
+            "id": "lib", "name": "资料库", "databaseSha256": library::hash_file(&staged).unwrap(),
+            "originals": [], "curation": []
+        }]),
+        json!([{ "id": "group", "name": "参考组", "sha256": "0" }]),
+    );
+    let db = legacy.join("libraries").join("lib");
+    fs::create_dir_all(&db).unwrap();
+    fs::rename(&staged, db.join("library.sqlite")).unwrap();
+    let detail = fs::read(legacy.join("groups").join("group.json"))
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        restore_failure(dir.path(), "legacy"),
+        (
+            incomplete(json!({
+                "code": "snapshotGroupUnreadable", "name": "参考组", "detail": detail
+            })),
+            format!("{CANNOT_RESTORE}参考组“参考组”：{detail}")
         )
     );
 }
@@ -365,169 +397,4 @@ fn backup_restore_recovery_reports_each_journal_problem() {
         )
     );
     assert!(stage.exists(), "不属于本批次的暂存位置不删");
-}
-
-#[test]
-fn backup_restore_store_reports_each_copy_problem() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("source");
-    fs::write(&source, b"original").unwrap();
-
-    let blocked = dir.path().join("blocked");
-    fs::write(&blocked, b"not a directory").unwrap();
-    let err = store(&source, &blocked.join("original"), "hash").unwrap_err();
-    let detail = fs::create_dir_all(&blocked).unwrap_err().to_string();
-    assert_eq!(
-        wire(err),
-        (
-            json!({ "code": "backupTargetWriteFailed" }),
-            format!("写入备份目标失败：{detail}")
-        )
-    );
-
-    let missing = dir.path().join("missing");
-    let detail = fs::File::open(&missing).unwrap_err().to_string();
-    let err = store(&missing, &dir.path().join("a").join("original"), "hash").unwrap_err();
-    assert_eq!(
-        wire(err),
-        (
-            json!({ "code": "backupOriginalUnreadable", "detail": detail }),
-            format!("读不到原图：{detail}")
-        )
-    );
-
-    let target = dir.path().join("b").join("original");
-    let err = store(&source, &target, "hash").unwrap_err();
-    assert_eq!(
-        wire(err),
-        (
-            json!({ "code": "backupOriginalChanged" }),
-            "原图内容与资料库记录不符（可能被外部改动），这次备份不完整".to_owned()
-        )
-    );
-    assert_eq!(
-        fs::read_dir(dir.path().join("b")).unwrap().count(),
-        0,
-        "不留临时文件"
-    );
-}
-
-fn wire(error: impl Into<ErrorKind> + std::fmt::Display) -> (serde_json::Value, String) {
-    let text = error.to_string();
-    (serde_json::to_value(error.into()).unwrap(), text)
-}
-
-#[test]
-fn backup_restore_reports_a_rollback_that_did_not_finish_with_both_reasons() {
-    let error = BackupError::from(RestoreProblem::RollbackIncomplete {
-        cause: Box::new(RestoreProblem::RoundTripMismatch.into()),
-        rollback: Box::new(BackupError::Io(std::io::Error::other("disk gone"))),
-    });
-    assert_eq!(
-        wire(error),
-        (
-            incomplete(json!({
-                "code": "restoreRollbackIncomplete",
-                "cause": incomplete(json!({ "code": "restoreRoundTripMismatch" })),
-                "rollback": { "code": "backupIo", "detail": "disk gone" }
-            })),
-            format!(
-                "{CANNOT_RESTORE}{CANNOT_RESTORE}恢复后的往返检查不一致，本批次已撤回，可重试；\
-                 本批次回退未完成：读写备份失败：disk gone。重启或重试恢复时会再次回退"
-            )
-        )
-    );
-}
-
-#[test]
-fn backup_restore_round_trip_problems_keep_their_codes_and_text() {
-    let missing = library::OriginalCheckProblem::Missing("a.png".into());
-    let missing_text = missing.to_string();
-    let unknown = library::Error::UnknownImage.to_string();
-    let group = GroupError::UnknownGroup.to_string();
-    let name = || "库".to_owned();
-    let member = || "m1".to_owned();
-    let cases = [
-        (
-            RoundTripProblem::Original {
-                name: name(),
-                problem: missing,
-            },
-            json!({ "code": "checkLibraryProblem", "name": "库", "cause": { "code": "checkOriginalMissing", "file": "a.png" } }),
-            format!("库：{missing_text}"),
-        ),
-        (
-            RoundTripProblem::LibraryUnchecked {
-                name: name(),
-                error: library::Error::UnknownImage,
-            },
-            json!({ "code": "checkLibraryProblem", "name": "库", "cause": { "code": "unknownImage" } }),
-            format!("库：{unknown}"),
-        ),
-        (
-            RoundTripProblem::LibraryUnreadable {
-                name: name(),
-                error: library::Error::UnknownImage,
-            },
-            json!({ "code": "checkLibraryUnreadable", "name": "库", "cause": { "code": "unknownImage" } }),
-            format!("无法读取恢复出的资料库“库”：{unknown}"),
-        ),
-        (
-            RoundTripProblem::GroupUnreadable {
-                name: name(),
-                error: GroupError::UnknownGroup,
-            },
-            json!({ "code": "backupGroupProblem", "name": "库", "cause": { "code": "unknownGroup" } }),
-            format!("参考组“库”：{group}"),
-        ),
-        (
-            RoundTripProblem::GroupMismatch { name: name() },
-            json!({ "code": "checkGroupMismatch", "name": "库" }),
-            "参考组“库”的名称或成员数不一致".to_owned(),
-        ),
-        (
-            RoundTripProblem::MemberMismatch {
-                name: name(),
-                member: member(),
-            },
-            json!({ "code": "checkMemberMismatch", "name": "库", "member": "m1" }),
-            "参考组“库”的成员 m1 不一致".to_owned(),
-        ),
-        (
-            RoundTripProblem::CaptureMismatch {
-                name: name(),
-                member: member(),
-            },
-            json!({ "code": "checkCaptureMismatch", "name": "库", "member": "m1" }),
-            "参考组“库”的成员 m1 的截图与快照不一致".to_owned(),
-        ),
-        (
-            RoundTripProblem::MemberSizeMismatch {
-                name: name(),
-                member: member(),
-            },
-            json!({ "code": "checkMemberSizeMismatch", "name": "库", "member": "m1" }),
-            "参考组“库”的成员 m1 原图尺寸不符".to_owned(),
-        ),
-        (
-            RoundTripProblem::MemberUnreadable {
-                name: name(),
-                member: member(),
-                error: library::Error::UnknownImage,
-            },
-            json!({ "code": "checkMemberUnreadable", "name": "库", "member": "m1", "cause": { "code": "unknownImage" } }),
-            format!("参考组“库”的成员 m1 取不到原图：{unknown}"),
-        ),
-    ];
-    for (problem, code, text) in cases {
-        let part = CheckPart {
-            checked: 1,
-            problems: vec![BackupProblem::from_error(problem)],
-        };
-        assert_eq!(part.problems[0].to_string(), text);
-        assert_eq!(
-            serde_json::to_value(part).unwrap(),
-            json!({ "checked": 1, "problems": [code] })
-        );
-    }
 }

@@ -377,3 +377,5 @@ pub(super) fn group_backup_problem(
 
 #[cfg(test)]
 mod backup_restore_tests;
+#[cfg(test)]
+mod projection_tests;
