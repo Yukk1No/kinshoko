@@ -433,6 +433,8 @@ pub(super) use prepare::sha256_hex;
 use prepare::*;
 
 #[cfg(test)]
+mod projection_tests;
+#[cfg(test)]
 mod tests;
 
 /// 保存目标不可用：这一项没有导入。
