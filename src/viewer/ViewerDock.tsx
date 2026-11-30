@@ -1,4 +1,5 @@
 import { MoreHorizontal } from "kubai-icons-react/line";
+import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Dock, type DockEntry, type DockItem } from "../ui/Dock";
 import { Menu, MenuCheckboxItem, MenuItem, MenuRadioItem, MenuSeparator, MenuSubmenu } from "../ui/Menu";
@@ -26,9 +27,23 @@ function ToolLabel({ icon, label }: Pick<DockEntry, "icon" | "label">) {
   );
 }
 
-export function ViewerDock({ width, items, onSelect, value, label }: Props & { width: number }) {
+export function ViewerDock({
+  width,
+  items,
+  onSelect,
+  value,
+  label,
+  restoreDetailsFocus,
+}: Props & { width: number; restoreDetailsFocus: () => void }) {
   const { t } = useTranslation("viewer");
-  if (dockWidth(items) <= width) return <Dock label={label} value={value} items={items} onSelect={onSelect} />;
+  const detailsFromOverflow = useRef(false);
+  const fits = dockWidth(items) <= width;
+  useLayoutEffect(() => {
+    if (!fits || !detailsFromOverflow.current) return;
+    detailsFromOverflow.current = false;
+    if (document.activeElement === document.body) restoreDetailsFocus();
+  }, [fits, restoreDetailsFocus]);
+  if (fits) return <Dock label={label} value={value} items={items} onSelect={onSelect} />;
 
   const overflow: DockItem = {
     id: "overflow",
@@ -96,7 +111,10 @@ export function ViewerDock({ width, items, onSelect, value, label }: Props & { w
           icon={item.icon}
           kbd={item.shortcut}
           disabled={item.disabled}
-          onClick={() => onSelect(item.id)}
+          onClick={() => {
+            detailsFromOverflow.current = item.id === "inspector";
+            onSelect(item.id);
+          }}
         >
           {item.label}
         </MenuItem>

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import { useState } from "react";
 import { type FakeBackend, fakeBackend } from "../test/backend";
 import { Viewer } from "./Viewer";
 
@@ -74,6 +75,40 @@ describe("Viewer Dock overflow", () => {
 
     menu = await open();
     expect(menu.getByRole("menuitemcheckbox", { name: /^框选局部/, checked: true })).toBeTruthy();
+  });
+
+  it("keeps Escape working when hiding Details replaces the overflow trigger", async () => {
+    let width = 92;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    const close = vi.fn();
+    function Fixture() {
+      const [inspectorOpen, setInspectorOpen] = useState(true);
+      return (
+        <Viewer
+          libraryId="L1"
+          card={card}
+          inspectorOpen={inspectorOpen}
+          onToggleInspector={() => {
+            width = 372;
+            setInspectorOpen(false);
+            fireEvent.resize(window);
+          }}
+          onClose={close}
+        />
+      );
+    }
+    render(<Fixture />);
+    const trigger = screen.getByRole("button", { name: "更多操作" });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const hide = await screen.findByRole("menuitem", { name: /^隐藏详情/ });
+    hide.focus();
+    fireEvent.keyDown(hide, { key: "Enter" });
+    const details = await screen.findByRole("button", { name: /^显示详情/ });
+    expect(trigger.isConnected).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(details));
+    fireEvent.keyDown(details, { key: "Escape" });
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it("offers all four Background swatches in the narrow Dock's overflow", async () => {

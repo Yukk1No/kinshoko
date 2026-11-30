@@ -124,7 +124,16 @@ export function ViewerShell({
         >
           {children}
           <div className="viewer-dock">
-            <ViewerDock width={geometry.viewport.width} {...dock} />
+            <ViewerDock
+              width={geometry.viewport.width}
+              {...dock}
+              restoreDetailsFocus={() => {
+                const viewer = root.current;
+                (
+                  viewer?.querySelector<HTMLButtonElement>('[data-dock-id="inspector"] button:not(:disabled)') ?? viewer
+                )?.focus({ preventScroll: true });
+              }}
+            />
           </div>
         </ContextMenu.Trigger>
         {menu}
