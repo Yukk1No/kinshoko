@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { ViewerBackground } from "../bindings/ViewerBackground";
 import { type FakeBackend, fakeBackend, shellSettings } from "../test/backend";
+import { resize } from "../test/platform";
 import { Viewer } from "./Viewer";
 
 const events = vi.hoisted(() => new Map<string, (event: { payload: unknown }) => void>());
@@ -94,6 +95,24 @@ describe("从查看器钉到桌面（#65）", () => {
     expect(close).not.toHaveBeenCalled();
     fireEvent.keyDown(stage, { key: "Escape" });
     expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the selection dock above the resized viewer dock", () => {
+    render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
+    const stage = screen.getByAltText("正在查看的参考图").parentElement!;
+    const dock = stage.querySelector<HTMLElement>(".viewer-dock")!;
+    let dockTop = 728;
+    Object.defineProperty(dock, "offsetTop", { get: () => dockTop });
+
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 110, clientY: 650, button: 0, shiftKey: true });
+    fireEvent.pointerMove(stage, { pointerId: 1, clientX: 150, clientY: 690 });
+    fireEvent.pointerUp(stage, { pointerId: 1 });
+    const selectionDock = cropReadout("40 × 40").parentElement!;
+    expect(selectionDock.style.top).toBe("704px");
+
+    dockTop = 660;
+    act(() => resize(dock));
+    expect(selectionDock.style.top).toBe("636px");
   });
 
   it.each([

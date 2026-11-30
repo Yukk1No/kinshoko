@@ -31,6 +31,7 @@ export function ViewerShell({
   flight,
   className,
   dock,
+  dockRef,
   menu,
   children,
 }: {
@@ -49,6 +50,7 @@ export function ViewerShell({
   flight?: ViewerFlightAttr;
   className?: string;
   dock: { label: string; items: DockItem[]; value: string | null; onSelect: (id: string, member?: string) => void };
+  dockRef?: RefObject<HTMLDivElement | null>;
   /** 右键菜单（`MenuPopup`）。 */
   menu: ReactNode;
   /** 舞台上的位图与叠在上面的东西（框选框……）。 */
@@ -122,7 +124,7 @@ export function ViewerShell({
           render={<div className="viewer-stage" ref={stage} data-background={background} {...stageProps} />}
         >
           {children}
-          <div className="viewer-dock">
+          <div className="viewer-dock" ref={dockRef}>
             <Dock label={dock.label} items={dock.items} value={dock.value} onSelect={dock.onSelect} />
           </div>
         </ContextMenu.Trigger>

@@ -77,8 +77,14 @@ export function Dock({
   // The label rides over the centre of the hovered slot, measured from the real layout.
   // biome-ignore lint/correctness/useExhaustiveDependencies(items.length): 项数变了各格位置会变，重新量
   useLayoutEffect(() => {
-    const cell = hovered ? root.current?.querySelector<HTMLElement>(`[data-dock-id="${hovered}"]`) : null;
-    if (cell) setTipX(cell.offsetLeft + cell.offsetWidth / 2);
+    const dock = root.current;
+    const cell = hovered ? dock?.querySelector<HTMLElement>(`[data-dock-id="${hovered}"]`) : null;
+    if (!dock || !cell) return;
+    const measure = () => setTipX(cell.offsetLeft + cell.offsetWidth / 2);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(dock);
+    return () => observer.disconnect();
   }, [hovered, items.length]);
   const focusItem = (id: string) =>
     root.current?.querySelector<HTMLElement>(`[data-dock-id="${id}"] > .k-dock-item`)?.focus();

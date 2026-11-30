@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { FolderInput, X } from "lucide-react";
 import { Dock } from "./Dock";
 import { MenuItem } from "./Menu";
-import { setMedia } from "../test/platform";
+import { resize, setMedia } from "../test/platform";
 
 const trayDock = () =>
   render(
@@ -25,7 +25,24 @@ const trayDock = () =>
     />,
   );
 const tray = () => document.querySelector<HTMLElement>(".k-dock-tray");
-const tip = () => document.querySelector(".k-dock-tip");
+const tip = () => document.querySelector<HTMLElement>(".k-dock-tip");
+
+it("moves the focused tool's label when the dock relays out", () => {
+  trayDock();
+  const dock = screen.getByRole("toolbar", { name: "查看" });
+  const button = screen.getByRole("button", { name: "背景" });
+  const cell = button.parentElement!;
+  let left = 48;
+  Object.defineProperty(cell, "offsetLeft", { get: () => left });
+  Object.defineProperty(cell, "offsetWidth", { value: 40 });
+
+  fireEvent.focus(button);
+  expect(tip()?.style.left).toBe("68px");
+
+  left = 8;
+  act(() => resize(dock));
+  expect(tip()?.style.left).toBe("28px");
+});
 
 describe("Dock 抽屉进出对称（#455）", () => {
   it("关上时抽屉先缩回按钮再卸载；缩回途中不叠出悬停标签，缩回后才出现", async () => {

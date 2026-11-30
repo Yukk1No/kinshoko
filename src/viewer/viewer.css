@@ -194,6 +194,7 @@
 .viewer-stage {
   flex: 1;
   min-height: 0;
+  container: viewer-stage / inline-size;
   overflow: hidden;
   position: relative;
   background: var(--ground-mid);
@@ -249,11 +250,25 @@
 
 .viewer-dock {
   position: absolute;
-  left: 50%;
+  inset-inline: 0;
+  inline-size: max-content;
+  max-inline-size: 100%;
+  margin-inline: auto;
   bottom: 16px;
-  transform: translateX(-50%);
   z-index: 4;
   cursor: default;
+}
+
+.viewer-dock > .k-dock {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+@container viewer-stage (width < 334px) {
+  .viewer-dock > .k-dock > .k-dock-sep {
+    display: none;
+  }
 }
 
 .viewer-message {
