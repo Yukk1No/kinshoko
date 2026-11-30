@@ -4,7 +4,7 @@ import type { ImageTags } from "../bindings/ImageTags";
 import type { ResolvedTagIdentity } from "../bindings/ResolvedTagIdentity";
 import { catalogImageTags, isLensChanged } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 
 /** 单图标签与统一标签身份的后端镜像（#780）：同一资料库、图与语言共用读取、过期重试与代次防乱序。 */
 const imageTagsMirror = createBackendMirror<string, CatalogImageTags>({
@@ -63,18 +63,11 @@ export function useImageTags(
       setLoaded({ key: currentLoadKey.current, tags: mirror.value.image, identities: mirror.value.identities });
   }, [mirror.value, single]);
 
-  // 读取失败：清空并报告一次；同一份失败不重复上报。镜像重读成功后错误消失，标签随之恢复。
-  const reported = useRef<unknown>(null);
+  // 每次读取失败都先清空已读结果；上报去重留在共用钩子里，不能吞掉这一步。镜像重读成功后错误消失，标签随之恢复。
   useEffect(() => {
-    if (mirror.error === null) {
-      reported.current = null;
-      return;
-    }
-    setLoaded(null);
-    if (reported.current === mirror.error) return;
-    reported.current = mirror.error;
-    onError(mirror.error);
-  }, [mirror.error, onError]);
+    if (mirror.error !== null) setLoaded(null);
+  }, [mirror.error]);
+  useMirrorErrorReport(mirror.error, onError);
   const tags = loaded?.tags ?? null;
   const identities = loaded?.identities ?? [];
   const stale = loaded !== null && loaded.key !== loadKey;

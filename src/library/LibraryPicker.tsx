@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, FolderOpen, FolderPlus, Library, Plus, RefreshCw, Settings2 } from "lucide-react";
 import type { LibraryInfo } from "../bindings/LibraryInfo";
 import { describeCommandError, errorText } from "../ipc/commandError";
 import { pickFolder, registerLibrary, unregisterLibrary } from "../ipc";
+import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { invalidateRegisteredLibraries, useRegisteredLibraries } from "./workspaceDirectoriesMirror";
 import { DialogShell } from "../ui/DialogShell";
 import { BrandMark } from "../ui/BrandMark";
@@ -40,17 +41,9 @@ export function LibraryPicker({
   const [managing, setManaging] = useState(false);
   const toast = useToast();
   const disabled = busy || blocked || !ready;
-  const reported = useRef<unknown>(null);
 
-  useEffect(() => {
-    if (!registrations.error) {
-      reported.current = null;
-      return;
-    }
-    if (reported.current === registrations.error) return;
-    reported.current = registrations.error;
-    toast.error(errorText(registrations.error));
-  }, [registrations.error, toast]);
+  // 读取失败只报一次；提示行为照旧是直接弹 toast，不走 onError。
+  useMirrorErrorReport(registrations.error, (error) => toast.error(errorText(error)));
 
   function fail(message: string) {
     toast.error(message);
