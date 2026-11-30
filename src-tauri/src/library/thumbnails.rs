@@ -192,6 +192,48 @@ mod tests {
         assert!(f.shown(&image));
     }
 
+    thread_local! {
+        static STEPS: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// 耗时记录在请求所在的线程上同步交出，按线程收集，不串进别的测试。
+    fn record(event: kinshoko_core::diagnostics::LogEvent) {
+        if let kinshoko_core::diagnostics::LogEvent::Took { step, .. } = event
+            && step.starts_with(THUMBNAIL_STEP)
+        {
+            STEPS.with(|steps| steps.borrow_mut().push(step));
+        }
+    }
+
+    // 不上界面：运行日志里缩略图耗时步骤名的共同前缀
+    const THUMBNAIL_STEP: &str = "缩略图：";
+
+    #[test]
+    fn the_logged_timing_steps_follow_the_path_taken() {
+        kinshoko_core::diagnostics::set_timing_sink(record);
+        let f = Fixture::new();
+        let image = f.import(10);
+        STEPS.with(|steps| steps.borrow_mut().clear());
+        f.get(&image, "full");
+        f.get(&image, "full");
+        f.get("no-such-image", "full");
+        let steps = STEPS.with(|steps| steps.take());
+        let suffixes: Vec<_> = steps
+            .iter()
+            .map(|step| &step[THUMBNAIL_STEP.len()..])
+            .collect();
+        // 不上界面：断言运行日志里的步骤名
+        let expected = [
+            "核对（加锁路径）",
+            "取文件（含生成）",
+            "一张",
+            "核对（快路径）",
+            "取文件（含生成）",
+            "一张",
+        ];
+        assert_eq!(suffixes, expected, "没放行的请求不记取文件与一张");
+    }
+
     #[test]
     fn missing_sealed_and_malformed_requests_answer_not_found() {
         let f = Fixture::new();
