@@ -17,6 +17,17 @@ const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: 
 const DIRECT_DIALOG_ALLOWLIST = new Set<string>([]);
 const MANUAL_CLOSE_ALLOWLIST = new Set<string>([]);
 const MANUAL_FOOTER_ALLOWLIST = new Set<string>([]);
+// `showClose` 覆盖 `purpose` 默认值的地方登记在这里，并写明理由；键由 dialogCloseDefaultOverrides 生成。
+const DIALOG_CLOSE_OVERRIDE_ALLOWLIST: Record<string, string> = {
+  '../library/LegacyNameMigrationPanel.tsx: purpose="form" showClose=true':
+    "向导可以中途放弃，右上角的 × 是明确的关闭出口",
+  '../library/LibraryPicker.tsx: purpose="info" showClose=false':
+    "管理图库的底栏已有完成、打开和新建操作，右上角不再重复 ×",
+  '../library/SealedImportPreview.tsx: purpose="form" showClose=true':
+    "预览用 form 防止点遮罩误关，右上角的 × 是明确的关闭出口",
+  '../subscriptions/FirstRunDialog.tsx: purpose="info" showClose=false':
+    "首次使用说明的底栏已有离开操作，右上角不再重复 ×",
+};
 // 主墙仍是未迁移的遗留实现；新墙与浏览页统一走 MediaCardFrame。
 const LEGACY_CARD_CSS = new Set(["../wall/wall.css"]);
 
@@ -29,6 +40,81 @@ const HARD_HEADER_HEIGHT = /(?:min-)?height:\s*(?:56|48)px\b/;
 
 function importsBaseUiDialog(source: string): boolean {
   return BASE_UI_DIALOG_SPECIFIER.test(source) || BASE_UI_ROOT_DIALOG_IMPORT.test(source);
+}
+
+/** 取 `<DialogShell …>` 起始标签；花括号里的 JSX 与箭头函数不影响标签结束位置。 */
+function dialogShellOpeningTags(source: string): string[] {
+  const tags: string[] = [];
+  let from = 0;
+  while (from < source.length) {
+    const start = source.indexOf("<DialogShell", from);
+    if (start < 0) return tags;
+    const after = source[start + "<DialogShell".length];
+    if (after && /[\w-]/.test(after)) {
+      from = start + 1;
+      continue;
+    }
+    let quote: string | null = null;
+    let depth = 0;
+    let end = -1;
+    for (let i = start + 1; i < source.length; i++) {
+      const ch = source[i];
+      if (quote) {
+        if (ch === "\\") i++;
+        else if (ch === quote) quote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") {
+        quote = ch;
+        continue;
+      }
+      if (ch === "{") depth++;
+      else if (ch === "}") depth = Math.max(0, depth - 1);
+      else if (ch === ">" && depth === 0) {
+        end = i;
+        break;
+      }
+    }
+    if (end < 0) return tags;
+    tags.push(source.slice(start, end + 1));
+    from = end + 1;
+  }
+  return tags;
+}
+
+function jsxProp(tag: string, name: string): string | null {
+  const match = new RegExp(`(?:^|\\s)${name}(?:\\s*=\\s*(\\{[\\s\\S]*?\\}|"[^"]*"|'[^']*'))?(?=\\s|/?>)`).exec(tag);
+  if (!match) return null;
+  return match[1]?.trim() ?? "true";
+}
+
+function stringPropValue(raw: string | null): string | null {
+  if (raw === null) return null;
+  const unwrapped = raw.startsWith("{") && raw.endsWith("}") ? raw.slice(1, -1).trim() : raw;
+  const quoted = /^"([\s\S]*)"$|^'([\s\S]*)'$/.exec(unwrapped);
+  return quoted ? (quoted[1] ?? quoted[2]) : null;
+}
+
+function booleanPropValue(raw: string | null): boolean | null {
+  if (raw === null) return null;
+  const unwrapped = raw.startsWith("{") && raw.endsWith("}") ? raw.slice(1, -1).trim() : raw;
+  if (unwrapped === "true") return true;
+  if (unwrapped === "false") return false;
+  return null;
+}
+
+/** `showClose` 与 `purpose` 决定的默认值不同的用法；动态写法无法证明不覆盖，也报出来。 */
+function dialogCloseDefaultOverrides(source: string): string[] {
+  return dialogShellOpeningTags(source).flatMap((tag) => {
+    const closeRaw = jsxProp(tag, "showClose");
+    if (closeRaw === null) return [];
+    const purpose = stringPropValue(jsxProp(tag, "purpose"));
+    const showClose = booleanPropValue(closeRaw);
+    const signature = `purpose="${purpose ?? "unknown"}" showClose=${showClose === null ? "unknown" : showClose}`;
+    if (purpose !== "info" && purpose !== "form" && purpose !== "required") return [signature];
+    if (showClose === null) return [signature];
+    return showClose !== (purpose === "info") ? [signature] : [];
+  });
 }
 
 function rules(css: string): [string, string][] {
@@ -109,6 +195,15 @@ describe("L1 静态护栏", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("purpose 决定的关闭叉默认值被覆盖时必须有登记理由", () => {
+    const overrides = Object.entries(sources).flatMap(([path, source]) =>
+      dialogCloseDefaultOverrides(source).map((signature) => `${path}: ${signature}`),
+    );
+    expect(overrides.filter((key) => !(key in DIALOG_CLOSE_OVERRIDE_ALLOWLIST))).toEqual([]);
+    expect(Object.keys(DIALOG_CLOSE_OVERRIDE_ALLOWLIST).filter((key) => !overrides.includes(key))).toEqual([]);
+    expect(Object.values(DIALOG_CLOSE_OVERRIDE_ALLOWLIST).every((reason) => reason.trim().length > 0)).toBe(true);
+  });
+
   it("顶栏 56 与次栏 48 不在业务样式里重写数字", () => {
     const offenders = Object.entries(sheets).flatMap(([path, css]) =>
       hardcodedHeaderHeights(css).map((selector) => `${path}: ${selector}`),
@@ -133,6 +228,24 @@ describe("L1 静态护栏", () => {
     expect(importsBaseUiDialog('import { DialogShell } from "../ui/DialogShell";')).toBe(false);
     expect(importsBaseUiDialog('import { Menu } from "@base-ui/react/menu";')).toBe(false);
     expect(MANUAL_CLOSE_CLASS.test('<button className="k-icon-btn k-dialog-x" />')).toBe(true);
+    expect(dialogCloseDefaultOverrides('<DialogShell purpose="info" showClose={false} />')).toEqual([
+      'purpose="info" showClose=false',
+    ]);
+    expect(dialogCloseDefaultOverrides('<DialogShell purpose="form" showClose />')).toEqual([
+      'purpose="form" showClose=true',
+    ]);
+    expect(dialogCloseDefaultOverrides('<DialogShell purpose="required" showClose={true} />')).toEqual([
+      'purpose="required" showClose=true',
+    ]);
+    expect(dialogCloseDefaultOverrides('<DialogShell purpose="info" showClose={available} />')).toEqual([
+      'purpose="info" showClose=unknown',
+    ]);
+    expect(
+      dialogCloseDefaultOverrides(
+        '<DialogShell purpose="form" showClose={false} footer={<><button /></>}>' +
+          '</DialogShell><DialogShell purpose="info" showClose={false} />',
+      ),
+    ).toEqual(['purpose="info" showClose=false']);
     expect(hardcodedHeaderHeights(".pw-tabs { height: 56px } .pw-subbar{min-height:48px}")).toEqual([
       ".pw-tabs",
       ".pw-subbar",
