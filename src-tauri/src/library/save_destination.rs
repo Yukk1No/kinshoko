@@ -3,7 +3,7 @@
 
 use super::*;
 use kinshoko_core::CommandError;
-use kinshoko_core::{ImportTaskSnapshot, library::SaveDestination};
+use kinshoko_core::{DefinitionPublicationError, ImportTaskSnapshot, library::SaveDestination};
 
 pub(super) fn fixed_library<R: Runtime>(
     app: &AppHandle<R>,
@@ -68,47 +68,39 @@ pub(super) fn publish_saved<R: Runtime>(
     let publication = publish_definitions(app, library);
     // The content commit has already landed even if its definitions could not be saved.
     publish(app, AppNotice::LibraryWriteCommitted);
-    publication
+    publication.map_err(|error| {
+        let text = error.to_string();
+        CommandError::new(error.into(), text)
+    })
 }
 
 fn publish_definitions<R: Runtime>(
     app: &AppHandle<R>,
     library: &Library,
-) -> Result<(), CommandError> {
+) -> Result<(), DefinitionPublicationError> {
     let state = app.state::<LibraryState>();
-    let validated = library
+    library
         .validate_destination(&SaveDestination {
             library_id: library.info().id.clone(),
             folder_id: None,
         })
-        .map_err(|error| {
-            CommandError::caused_by(
-                error,
-                |cause| ErrorKind::ProcessedDefinitionsNotSaved { cause },
-                |error| format!("内容处理结果已保留，资料库标签定义未更新：{error}。可在统一标签目录重试保存定义。"),
-            )
-        });
-    validated.and_then(|()| {
-        state
-            .session
-            .with_catalog(|catalog| catalog.publish_library_definitions(library))
-        .map_err(|error| {
-            CommandError::caused_by(
-                error,
-                |cause| ErrorKind::SavedDefinitionsNotSaved { cause },
-                |error| {
-                    format!(
-                        "内容已保存，资料库标签定义未更新：{error}。可在统一标签目录重试保存定义。"
-                    )
-                },
-            )
-        })
-    })
+        .map_err(DefinitionPublicationError::Processed)?;
+    // Same catalog lock and logged site as `session.with_catalog`, but the failure keeps its type.
+    state
+        .session
+        .search()
+        .with_catalog(|catalog| catalog.publish_library_definitions(library))
+        .map_err(DefinitionPublicationError::Saved)
 }
-fn complete<R: Runtime>(app: &AppHandle<R>, owner: &str, id: &str, warning: Option<CommandError>) {
+fn complete<R: Runtime>(
+    app: &AppHandle<R>,
+    owner: &str,
+    id: &str,
+    failure: Option<DefinitionPublicationError>,
+) {
     let state = app.state::<LibraryState>();
     match with_libraries(&state, |device| {
-        device.complete_import_publication(owner, id, warning)
+        device.complete_import_publication(owner, id, failure)
     }) {
         Ok(true) => publish(app, AppNotice::LibraryWriteCommitted),
         Ok(false) => (),
@@ -138,8 +130,8 @@ pub(super) fn begin<R: Runtime>(
                 if let LibraryEvent::TaskFinished { task_id: id, .. } = event
                     && id == task_id
                 {
-                    let warning = publish_definitions(&worker, &library).err();
-                    complete(&worker, &library.info().id, &task_id, warning);
+                    let failure = publish_definitions(&worker, &library).err();
+                    complete(&worker, &library.info().id, &task_id, failure);
                     break;
                 }
             }
@@ -150,15 +142,7 @@ pub(super) fn begin<R: Runtime>(
             app,
             &destination.library_id,
             &id,
-            Some(CommandError::caused_by(
-                error,
-                |cause| ErrorKind::ImportPublicationNotStarted { cause },
-                |error| {
-                    format!(
-                        "导入任务已启动，标签定义发布未启动：{error}。内容处理完毕后，可在统一标签目录重试保存定义。"
-                    )
-                },
-            )),
+            Some(DefinitionPublicationError::NotStarted(error)),
         );
     }
     Ok(id)
@@ -175,15 +159,15 @@ pub(super) async fn dismiss_import<R: Runtime>(
     app: AppHandle<R>,
     library_id: String,
     task_id: String,
-) -> Result<(), CommandError> {
-    blocking(move || {
+) -> Result<(), crate::command_error::CommandError> {
+    crate::blocking::command(move || {
         let state = app.state::<LibraryState>();
         state.session.with_visibility(|permit| {
             permit.revoke_import_preview();
             state
                 .session
                 .with_libraries(|device| device.dismiss_import(&library_id, &task_id))
-                .map_err(CommandError::from)
+                .map_err(crate::command_error::CommandError::from)
         })
     })
     .await

@@ -20,6 +20,7 @@ mod save_memory;
 mod writer_wait;
 
 use imports::OwnedImport;
+pub use imports::{DefinitionPublicationError, PublicationWarning};
 use writer_wait::FinishSignal;
 pub use writer_wait::{
     ImportFinishWait, OrganizeWaiting, WriterAccess, WriterWaitError, wait_for_writer,
@@ -96,7 +97,7 @@ pub struct ImportTaskSnapshot {
     pub finishing: bool,
     /// 内容导入完、收尾没做成的部分（如标签定义没发布）。
     #[ts(as = "Vec<crate::command_error::ErrorKind>")]
-    pub warnings: Vec<crate::CommandError>,
+    pub warnings: Vec<PublicationWarning>,
 }
 
 /// 当前进程的资料库与本设备登记。调用方将它放在互斥锁中，串行处理切换。

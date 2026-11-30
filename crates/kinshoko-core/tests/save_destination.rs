@@ -359,13 +359,8 @@ fn publication_failure_stays_on_its_original_task_receipt_after_browsing_changes
         .complete_import_publication(
             &a.info().id,
             &task,
-            Some(kinshoko_core::CommandError::new(
-                kinshoko_core::command_error::ErrorKind::ImportPublicationNotStarted {
-                    cause: Box::new(kinshoko_core::command_error::ErrorKind::System {
-                        detail: "spawn".into(),
-                    }),
-                },
-                "导入任务已启动，标签定义发布未启动",
+            Some(kinshoko_core::DefinitionPublicationError::NotStarted(
+                std::io::Error::other("spawn"),
             )),
         )
         .unwrap();
@@ -378,7 +373,8 @@ fn publication_failure_stays_on_its_original_task_receipt_after_browsing_changes
 
 #[test]
 fn repeating_publication_completion_keeps_only_the_first_result() {
-    use kinshoko_core::{CommandError, DeviceLibraries};
+    use kinshoko_core::error_projection::ErrorKind;
+    use kinshoko_core::{DefinitionPublicationError, DeviceLibraries};
 
     let dir = tempfile::tempdir().unwrap();
     let mut device = DeviceLibraries::open(&dir.path().join("app")).unwrap();
@@ -397,14 +393,27 @@ fn repeating_publication_completion_keeps_only_the_first_result() {
 
     for detail in ["first", "second"] {
         device
-            .complete_import_publication(id, &task, Some(CommandError::system(detail)))
+            .complete_import_publication(
+                id,
+                &task,
+                Some(DefinitionPublicationError::NotStarted(
+                    std::io::Error::other(detail),
+                )),
+            )
             .unwrap();
     }
 
     let receipt = device.import_task(&task).unwrap();
     assert!(!receipt.finishing);
     assert_eq!(receipt.warnings.len(), 1);
-    assert_eq!(receipt.warnings[0].to_string(), "first");
+    assert_eq!(
+        receipt.warnings[0].kind,
+        ErrorKind::ImportPublicationNotStarted {
+            cause: Box::new(ErrorKind::System {
+                detail: "first".into()
+            }),
+        }
+    );
 }
 
 #[test]
@@ -437,4 +446,65 @@ fn a_synchronous_save_keeps_its_writer_and_unregister_revokes_its_bound_destinat
         "注销必须使原保存上下文失效"
     );
     assert_eq!(device.current().unwrap().info().id, b.info().id);
+}
+
+#[test]
+fn each_publication_failure_projects_its_code_cause_and_log_text_onto_the_receipt() {
+    use kinshoko_core::tag_catalog::CatalogError;
+    use kinshoko_core::{DefinitionPublicationError, DeviceLibraries, library};
+
+    let cases = [
+        (
+            DefinitionPublicationError::Processed(library::Error::UnknownFolder),
+            serde_json::json!({
+                "code": "processedDefinitionsNotSaved",
+                "cause": { "code": "unknownFolder" },
+            }),
+            "内容处理结果已保留，资料库标签定义未更新：资料库中没有这个文件夹。可在统一标签目录重试保存定义。",
+        ),
+        (
+            DefinitionPublicationError::Saved(CatalogError::UnknownTag),
+            serde_json::json!({
+                "code": "savedDefinitionsNotSaved",
+                "cause": { "code": "catalogUnknownTag" },
+            }),
+            "内容已保存，资料库标签定义未更新：统一标签目录中没有这个标签。可在统一标签目录重试保存定义。",
+        ),
+        (
+            DefinitionPublicationError::NotStarted(std::io::Error::other("spawn")),
+            serde_json::json!({
+                "code": "importPublicationNotStarted",
+                "cause": { "code": "system", "detail": "spawn" },
+            }),
+            "导入任务已启动，标签定义发布未启动：spawn。内容处理完毕后，可在统一标签目录重试保存定义。",
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(&dir.path().join("app")).unwrap();
+    let library = device.create(&dir.path().join("a"), "A").unwrap();
+    let id = library.info().id.clone();
+    for (failure, json, text) in cases {
+        let task = device
+            .start_import_to_with_publication(
+                SaveDestination {
+                    library_id: id.clone(),
+                    folder_id: None,
+                },
+                ImportSource { paths: vec![] },
+                ImportOptions::default(),
+            )
+            .unwrap();
+        assert!(
+            device
+                .complete_import_publication(&id, &task, Some(failure))
+                .unwrap()
+        );
+        let receipt = device.import_task(&task).unwrap();
+        assert_eq!(receipt.warnings.len(), 1);
+        assert_eq!(
+            serde_json::to_value(&receipt).unwrap()["warnings"],
+            serde_json::json!([json])
+        );
+        assert_eq!(receipt.warnings[0].to_string(), text);
+    }
 }
