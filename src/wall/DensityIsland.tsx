@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
+import { escapeKey } from "../keymap/escape";
 import { arcSpring } from "../ui/motion";
 import { useReducedMotion } from "../ui/reducedMotion";
 import { DensitySlider } from "./DensitySlider";
@@ -76,8 +77,7 @@ export function DensityIsland(p: {
         if (!hovering.current && !e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && open) {
-          e.stopPropagation();
+        if (open && escapeKey(e)) {
           setOpen(false);
           button.current?.focus();
         }

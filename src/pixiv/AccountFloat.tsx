@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { FolderInput, Image, RotateCw, Settings, TriangleAlert } from "kubai-icons-react/line";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { errorText } from "../ipc/commandError";
+import { escapeKey } from "../keymap/escape";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { subscriptionCheckNow } from "../ipc/subscriptions";
 import { DensitySlider } from "../wall/DensitySlider";
@@ -143,10 +144,7 @@ export function AccountFloat({
         pinned.current = true;
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && open) {
-          e.stopPropagation();
-          close(true);
-        }
+        if (open && escapeKey(e)) close(true);
       }}
       onBlur={(e) => {
         if (holding.current || e.currentTarget.contains(e.relatedTarget as Node | null)) return;
