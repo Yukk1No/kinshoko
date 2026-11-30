@@ -7,9 +7,10 @@ import type { CatalogGroupView } from "../bindings/CatalogGroupView";
 import type { CatalogGroupEdit } from "../bindings/CatalogGroupEdit";
 import { TagMarks, tagName } from "../search/SearchBox";
 import type { Lens } from "../search/useCandidates";
+import { escapeKey } from "../keymap/escape";
 import { NameInput } from "../ui/NameInput";
 import { Tip } from "../ui/Tip";
-import { escape, kindLabel, PickTag } from "./TagGroupsRows";
+import { kindLabel, PickTag } from "./TagGroupsRows";
 
 // 标签分组页的一行（分组头、成员、加标签），原样从 TagGroupsPane.tsx 移出。
 
@@ -66,7 +67,7 @@ export function GroupRow({
   return (
     <div key={group.id} role="group" aria-label={fresh ? group.name : undefined} className="k-group">
       {renaming === group.id ? (
-        <div className="k-group-head is-renaming" onKeyDown={(e) => escape(e, () => {})}>
+        <div className="k-group-head is-renaming" onKeyDown={escapeKey}>
           <span className="k-group-icon" aria-hidden="true">
             <Tags size={16} />
           </span>
