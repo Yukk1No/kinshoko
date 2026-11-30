@@ -18,9 +18,6 @@ const GUARD =
 
 // 路径相对 src/。分类照抄父单 #839 §1.1 的表。
 const HANDWRITTEN_GUARD_ALLOWLIST: Record<string, string> = {
-  // B. 推送真相、单消费者
-  "desktop/PinMenu.tsx": "推送真相、单消费者（desktopMenu + onDesktopMenu），待 M-2 迁出",
-  "i18n/index.ts": "推送真相、单消费者（followInterfaceLanguage），待 M-2 迁出",
   // C. 导入任务回执轮询
   "library/useImportReceipts.ts": "导入任务回执轮询（#317），是轮询不是镜像",
   // C. 只监听事件
