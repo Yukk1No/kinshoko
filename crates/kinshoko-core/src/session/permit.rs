@@ -271,7 +271,9 @@ impl WorkspaceSession {
             if !workspace.contains(device, catalog, library_id, image_id, safe)? {
                 return Err(Error::UnknownImage.into());
             }
-            Ok(device.read(library_id).inspect(|library| library.set_safe_mode(safe)))
+            Ok(device
+                .read(library_id)
+                .inspect(|library| library.set_safe_mode(safe)))
         })?
         .map_err(WorkspaceLensError::Device)
     }

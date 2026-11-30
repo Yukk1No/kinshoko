@@ -57,10 +57,14 @@ impl WorkspaceSession {
                     Some(result) => (result?, false),
                     None => {
                         let safe = self.safe_mode.current().on;
-                        let library =
-                            self.with_lens_at(safe, Hold::Read, site, |workspace, device, catalog| {
+                        let library = self.with_lens_at(
+                            safe,
+                            Hold::Read,
+                            site,
+                            |workspace, device, catalog| {
                                 workspace.image_reader(device, catalog, library_id, image_id, safe)
-                            })?;
+                            },
+                        )?;
                         (library, true)
                     }
                 }

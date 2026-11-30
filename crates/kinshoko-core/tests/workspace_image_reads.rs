@@ -423,10 +423,7 @@ mod session_reads {
             let (id, image) = (id.clone(), image.clone());
             std::thread::spawn(move || {
                 let result = session.read_image(&id, &image, |access| {
-                    Ok::<_, WorkspaceLensError>((
-                        access.slow(),
-                        access.library().info().id.clone(),
-                    ))
+                    Ok::<_, WorkspaceLensError>((access.slow(), access.library().info().id.clone()))
                 });
                 done_tx.send(result.map_err(ErrorKind::from)).unwrap();
             })
@@ -465,9 +462,7 @@ mod session_reads {
         let id = a.info().id.clone();
         assert_eq!(f.authorize(&id, &image), Ok(true));
 
-        let result = f.read_during(&id, &image, || {
-            rate(&a, &image, ContentRating::Explicit)
-        });
+        let result = f.read_during(&id, &image, || rate(&a, &image, ContentRating::Explicit));
         assert_eq!(result, Err(ErrorKind::UnknownImage));
     }
 
@@ -496,9 +491,7 @@ mod session_reads {
         let id = a.info().id.clone();
         assert_eq!(f.authorize(&id, &image), Ok(true));
 
-        let result = f.read_during(&id, &image, || {
-            rate(&a, &other, ContentRating::Explicit)
-        });
+        let result = f.read_during(&id, &image, || rate(&a, &other, ContentRating::Explicit));
         assert_eq!(result, Ok(image));
     }
 
