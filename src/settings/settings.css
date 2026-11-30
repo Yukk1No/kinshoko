@@ -509,10 +509,15 @@ section + section {
     padding-inline: 8px;
   }
   .k-set-row-below .k-confirm {
-    padding: 8px;
+    padding: 6px;
   }
   .k-set-row-below .k-btn {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+  .k-set-row-main > .k-list-end > .k-seg > .k-seg-item {
     padding-inline: 6px;
+    font-size: 12px;
   }
 }
 .k-set-row.is-recording {

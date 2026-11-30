@@ -180,8 +180,12 @@ try {
           const verticalClip = [...row.querySelectorAll(".k-btn, .k-seg-item, .k-pill")].some((el) => {
             const ov = getComputedStyle(el).overflowY;
             if (ov !== "visible" && el.scrollHeight > el.clientHeight + 1) return true;
+            if (el.scrollWidth > el.clientWidth + 1) return true;
             const label = el.querySelector(".k-label");
-            return label !== null && label.getBoundingClientRect().height > el.getBoundingClientRect().height + 1;
+            if (label === null) return false;
+            const lr2 = label.getBoundingClientRect();
+            const er2 = el.getBoundingClientRect();
+            return lr2.height > er2.height + 1 || lr2.right > er2.right + 1;
           });
           return {
             name: row.dataset.case,
