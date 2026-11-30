@@ -10,8 +10,6 @@ export type WorkspaceStatusKey = "workspace-status:safe" | "workspace-status:ful
 export const workspaceStatusKey = (safe: boolean): WorkspaceStatusKey =>
   safe ? "workspace-status:safe" : "workspace-status:full";
 
-const counts = new Map<WorkspaceStatusKey, number>();
-const activeKeys = () => [...counts].filter(([, count]) => count > 0).map(([key]) => key);
 const noticeListeners = new Set<(key: WorkspaceStatusKey, status: WorkspaceStatus) => void>();
 
 /** 后端通知先于镜像接受同步交给浏览结果模块：通知本身就说明内容变了，哪怕它是这个视角的第一份快照。 */
@@ -22,10 +20,11 @@ export function onWorkspaceStatusNotice(listener: (key: WorkspaceStatusKey, stat
   };
 }
 
-const inner = createBackendMirror<WorkspaceStatusKey, WorkspaceStatus>({
+/** 工作区状态镜像。不要直接新建第二份：订阅生命周期与事件退订只在它里面。 */
+export const workspaceStatusMirror: BackendMirror<WorkspaceStatusKey, WorkspaceStatus> = createBackendMirror({
   read: (key) => workspaceStatus(key === "workspace-status:safe"),
   stale: isLensChanged,
-  listen: (invalidate, accept) =>
+  listen: (invalidate, accept, activeKeys) =>
     onWorkspaceChanged((status) => {
       const keys = activeKeys();
       // 工作区同一时刻只订阅一个安全模式视角。视角确认切换的短暂重叠里不能判断事件属于哪边，
@@ -36,23 +35,3 @@ const inner = createBackendMirror<WorkspaceStatusKey, WorkspaceStatus>({
       } else invalidate();
     }),
 });
-
-/** 工作区状态镜像。不要直接新建第二份：订阅生命周期与事件退订只在它里面。 */
-export const workspaceStatusMirror: BackendMirror<WorkspaceStatusKey, WorkspaceStatus> = {
-  subscribe(key, listener) {
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-    const stopInner = inner.subscribe(key, listener);
-    let stopped = false;
-    return () => {
-      if (stopped) return;
-      stopped = true;
-      const count = (counts.get(key) ?? 1) - 1;
-      if (count) counts.set(key, count);
-      else counts.delete(key);
-      stopInner();
-    };
-  },
-  snapshot: (key) => inner.snapshot(key),
-  invalidate: (key) => inner.invalidate(key),
-  accept: (key, value) => inner.accept(key, value),
-};
