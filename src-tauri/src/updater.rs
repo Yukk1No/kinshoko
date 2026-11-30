@@ -6,14 +6,16 @@
 //! 签名私钥只在 GitHub 仓库的 Actions secret 里，不进仓库（见 docs/validation/release-checklist.md）。
 
 use crate::app_notice::{AppNotice, publish};
+use crate::command_error::CommandError;
 use crate::sync::lock;
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
+use std::fmt;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use kinshoko_core::{
-    ShellSettingsView, UpdateChannel, UpdatePolicy, UpdateProgress, UpdateStatus, offers_update,
+    SettingsError, ShellSettingsView, UpdateChannel, UpdatePolicy, UpdateProgress, UpdateStatus,
+    UpdateUnavailable, offers_update,
 };
 use tauri::{AppHandle, Manager, Runtime, State, Url};
 use tauri_plugin_updater::{Update, UpdaterExt as _};
@@ -55,6 +57,45 @@ impl UpdaterState {
     fn set(&self, status: UpdateStatus) -> UpdateStatus {
         *lock(&self.status) = status.clone();
         status
+    }
+}
+
+/// 更新命令被拒绝或失败的原因；交给界面时转成错误代码（见 `command_error`）。
+#[derive(Debug)]
+pub(crate) enum UpdateRejection {
+    /// 构建条件不允许自动更新。
+    Unavailable(UpdateUnavailable),
+    /// 已经有一次安装在下载。
+    Installing,
+    /// 没有查到可以安装的更新。
+    NotPending,
+    SignatureInvalid,
+    InstallFailed,
+    /// 更新通道没有存进设置。
+    Settings(SettingsError),
+}
+
+// 不上界面：界面按错误代码取文案，这里的说明只进日志
+impl fmt::Display for UpdateRejection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unavailable(reason) => reason.fmt(f),
+            Self::Installing => f.write_str("正在下载更新，请等这次完成。"),
+            Self::NotPending => f.write_str("没有可以安装的更新，请先检查更新。"),
+            Self::SignatureInvalid => f.write_str("更新包签名不对，已放弃安装。"),
+            Self::InstallFailed => f.write_str("下载或安装更新失败，请稍后重试。"),
+            Self::Settings(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for UpdateRejection {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Unavailable(reason) => Some(reason),
+            Self::Settings(error) => Some(error),
+            _ => None,
+        }
     }
 }
 
@@ -134,10 +175,7 @@ pub async fn check_update(
         Err(e) => {
             crate::run_log::warn("检查更新失败", &e);
             UpdateStatus::Failed {
-                message: CommandError::new(
-                    ErrorKind::UpdateCheckFailed,
-                    "检查更新失败，请检查网络后重试。",
-                ),
+                message: ErrorKind::UpdateCheckFailed,
             }
         }
     };
@@ -163,7 +201,7 @@ pub async fn set_update_channel(
         shell
             .settings
             .set_update_channel(channel)
-            .map_err(CommandError::from)?;
+            .map_err(UpdateRejection::Settings)?;
         shell.view()
     };
     channel_changed(&app);
@@ -188,32 +226,26 @@ pub async fn install_update(
     app: AppHandle,
     state: State<'_, UpdaterState>,
 ) -> Result<(), CommandError> {
-    install_pending(&app, &state).await
+    Ok(install_pending(&app, &state).await?)
 }
 
 async fn install_pending<R: Runtime>(
     app: &AppHandle<R>,
     state: &UpdaterState,
-) -> Result<(), CommandError> {
+) -> Result<(), UpdateRejection> {
     let policy = update_policy(app);
-    if let Err(message) = policy.require_automatic() {
+    if let Err(reason) = policy.require_automatic() {
         *lock(&state.pending) = None;
         state.set(policy.initial_status());
-        return Err(message);
+        return Err(UpdateRejection::Unavailable(reason));
     }
     if state.installing.swap(true, Ordering::SeqCst) {
-        return Err(CommandError::new(
-            ErrorKind::UpdateInstalling,
-            "正在下载更新，请等这次完成。",
-        ));
+        return Err(UpdateRejection::Installing);
     }
     let _installing = Installing(&state.installing);
     // 留在 `pending` 里：下载或安装失败后可以直接重试；期间换了通道，`channel_changed` 会清掉它。
     let Some(update) = lock(&state.pending).clone() else {
-        return Err(CommandError::new(
-            ErrorKind::UpdateNotPending,
-            "没有可以安装的更新，请先检查更新。",
-        ));
+        return Err(UpdateRejection::NotPending);
     };
     let mut downloaded = 0u64;
     let progress_app = app.clone();
@@ -234,18 +266,13 @@ async fn install_pending<R: Runtime>(
         Ok(()) => Ok(()),
         Err(e) => {
             crate::run_log::error("安装更新失败", &e);
-            let error = match e {
+            Err(match e {
                 tauri_plugin_updater::Error::Minisign(_)
-                | tauri_plugin_updater::Error::SignatureUtf8(_) => CommandError::new(
-                    ErrorKind::UpdateSignatureInvalid,
-                    "更新包签名不对，已放弃安装。",
-                ),
-                _ => CommandError::new(
-                    ErrorKind::UpdateInstallFailed,
-                    "下载或安装更新失败，请稍后重试。",
-                ),
-            };
-            Err(error)
+                | tauri_plugin_updater::Error::SignatureUtf8(_) => {
+                    UpdateRejection::SignatureInvalid
+                }
+                _ => UpdateRejection::InstallFailed,
+            })
         }
     }
 }
