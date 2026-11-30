@@ -99,3 +99,129 @@ pub fn image_content_type(path: &std::path::Path) -> &'static str {
         _ => "image/webp",
     }
 }
+
+/// `thumb` 协议与订阅页的可见判断走同一条放行（#856）：未登记、被封印、档位不对都答 404，
+/// 能给的带内容类型；放行从会话来，壳只拼响应。
+#[cfg(test)]
+mod tests {
+    use kinshoko_core::library::{ContentRating, ImageEdit, ImportSource};
+    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+    use super::*;
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        app: tauri::App<MockRuntime>,
+        library: Arc<Library>,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let state = LibraryState::new(dir.path().join("device"), SafeMode::from(true));
+            let root = dir.path().join("a");
+            let library = state
+                .session
+                .with_libraries(|device| device.create(&root, "a"))
+                .unwrap();
+            state.session.configure_library(&library);
+            let app = mock_builder()
+                .manage(state)
+                .build(mock_context(noop_assets()))
+                .unwrap();
+            Self {
+                _dir: dir,
+                app,
+                library,
+            }
+        }
+
+        fn import(&self, red: u8) -> String {
+            let path = self._dir.path().join(format!("{red}.png"));
+            image::RgbaImage::from_pixel(4, 3, image::Rgba([red, 34, 56, 255]))
+                .save(&path)
+                .unwrap();
+            self.library
+                .import(ImportSource { paths: vec![path] })
+                .wait()
+                .items[0]
+                .outcome
+                .image_id()
+                .unwrap()
+                .to_owned()
+        }
+
+        fn seal(&self, image_id: &str) {
+            self.library.set_safe_mode(false);
+            self.library
+                .edit(
+                    &[image_id.to_owned()],
+                    &[ImageEdit::SetRating {
+                        rating: ContentRating::Explicit,
+                    }],
+                )
+                .unwrap();
+        }
+
+        fn get(&self, image_id: &str, px: &str) -> Response<Vec<u8>> {
+            let path = format!("{}/{image_id}/{px}", self.library.info().id);
+            thumbnail_response(self.app.handle(), &path)
+        }
+
+        fn shown(&self, image_id: &str) -> bool {
+            super::super::image_shown(self.app.handle(), &self.library.info().id, image_id)
+        }
+    }
+
+    fn content_type(response: &Response<Vec<u8>>) -> Option<&str> {
+        response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+    }
+
+    #[test]
+    fn a_visible_image_is_served_with_its_content_type_on_both_paths() {
+        let f = Fixture::new();
+        let image = f.import(10);
+        let expected = image_content_type(&f.library.display(&image).unwrap().path);
+        // 第一次走加锁路径并发布快照，第二次按快照放行：两次答得一样。
+        for _ in 0..2 {
+            let response = f.get(&image, "full");
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(content_type(&response), Some(expected));
+            assert!(!response.body().is_empty());
+        }
+        let thumbnail = f.get(&image, "64");
+        assert_eq!(thumbnail.status(), StatusCode::OK);
+        assert!(content_type(&thumbnail).is_some_and(|t| t.starts_with("image/")));
+        assert!(f.shown(&image));
+    }
+
+    #[test]
+    fn missing_sealed_and_malformed_requests_answer_not_found() {
+        let f = Fixture::new();
+        let shown = f.import(10);
+        let sealed = f.import(20);
+        f.seal(&sealed);
+        assert_eq!(f.get(&shown, "full").status(), StatusCode::OK);
+        for (image, px) in [
+            (sealed.as_str(), "full"),
+            ("no-such-image", "full"),
+            (shown.as_str(), "fit-wide"),
+            (shown.as_str(), "big"),
+        ] {
+            let response = f.get(image, px);
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{image}/{px}");
+            assert!(content_type(&response).is_none());
+            assert!(response.body().is_empty());
+        }
+        let extra = format!("{}/{shown}/full/more", f.library.info().id);
+        assert_eq!(
+            thumbnail_response(f.app.handle(), &extra).status(),
+            StatusCode::NOT_FOUND
+        );
+        assert!(!f.shown(&sealed));
+        assert!(!f.shown("no-such-image"));
+    }
+}
