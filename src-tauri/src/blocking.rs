@@ -1,5 +1,15 @@
 use kinshoko_core::CommandError;
 
+// Build scripts get no test harness, so build.rs is compiled here to run its command guard tests;
+// that loads command_registry.rs a second time.
+#[cfg(test)]
+#[allow(
+    clippy::duplicate_mod,
+    reason = "build.rs is compiled here to unit-test its command guard"
+)]
+#[path = "../build.rs"]
+mod command_guard;
+
 async fn run<T: Send + 'static>(action: impl FnOnce() -> T + Send + 'static) -> tauri::Result<T> {
     tauri::async_runtime::spawn_blocking(action).await
 }
