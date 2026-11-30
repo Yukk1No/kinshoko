@@ -1,5 +1,5 @@
 // 手写守卫护栏（#842，父单 #839 §1.2 H-M1）：读后端的状态一律走 createBackendMirror / useBackendMirror，
-// 不再在 effect 里手写 `let alive = true` 一类守卫。下面白名单里的文件是 §1.1 判定“不该进镜像”的现存写法，
+// 不再在 effect 里手写 `let alive = true` 一类守卫。下面白名单里的文件是 §1.1 判定“不该进镜像”或“待迁出”的现存写法，
 // 每项写明分类理由；新文件想加守卫，得先在这里写清为什么它不是镜像。迁走一个就删一个。
 import { expect, it } from "vitest";
 
@@ -9,7 +9,7 @@ const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*",
   eager: true,
 });
 
-// 口径：只认布尔初值的声明（可带 `: boolean`），即 §1.1 数的 25 处 `let alive` 加 8 处换名守卫。
+// 口径：只认布尔初值的声明（可带 `: boolean`），即 §1.1 数的 25 处 `let alive` 加 8 处换名守卫，减去 #843 去掉的镜像内部 `stopped`。
 // 同名但不是守卫的变量不算，例如 `ui/Toast.tsx` 的 `let active: string | null`（正在显示的通知）、
 // `wall/core/doubleClick.ts` 的 `let current = DEFAULT_DOUBLE_CLICK`（模块级设置）、
 // `App.fixtures.tsx` 的 `let current = opened`（夹具里打开的资料库）。
@@ -50,8 +50,7 @@ const HANDWRITTEN_GUARD_ALLOWLIST: Record<string, string> = {
   "fidelity/FidelityGate.tsx": "非后端状态：还原度实验页（cancelled）",
   // C. 启动引导与夹具
   "App.fixtures.tsx": "测试夹具",
-  "library/useImportNotices.ts": "启动引导：启动时读一次导入通知（current）",
-  "workspace/workspaceStatusMirror.ts": "在镜像内部：listen 的停止标记（stopped）",
+  "library/useImportNotices.ts": "启动引导：上次导入中断的恢复提示，current 标记这条提示是否还有效",
   // 一个文件里有两类守卫
   "App.tsx":
     "破坏性队列（takeCollectionRequest）；启动引导（appInfo/safeMode/uiScale，安全模式走 useSafeMode 乐观状态机，#183 有意不是镜像）",
