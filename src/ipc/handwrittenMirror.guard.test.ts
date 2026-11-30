@@ -13,7 +13,8 @@ const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*",
 // 同名但不是守卫的变量不算，例如 `ui/Toast.tsx` 的 `let active: string | null`（正在显示的通知）、
 // `wall/core/doubleClick.ts` 的 `let current = DEFAULT_DOUBLE_CLICK`（模块级设置）、
 // `App.fixtures.tsx` 的 `let current = opened`（夹具里打开的资料库）。
-const GUARD = /\blet\s+(?:alive|live|current|cancelled|active|disposed|stopped)\s*(?::\s*boolean\s*)?=\s*(?:true|false)\b/;
+const GUARD =
+  /\blet\s+(?:alive|live|current|cancelled|active|disposed|stopped)\s*(?::\s*boolean\s*)?=\s*(?:true|false)\b/;
 
 // 路径相对 src/。分类照抄父单 #839 §1.1 的表。
 const HANDWRITTEN_GUARD_ALLOWLIST: Record<string, string> = {
