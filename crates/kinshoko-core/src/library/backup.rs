@@ -17,7 +17,6 @@ use sha2::{Digest, Sha256};
 use ts_rs::TS;
 
 use super::{DB_FILE, Error, Library, LibraryInfo, ORIGINALS_DIR, STAGING_DIR, store};
-use crate::error_projection::ErrorKind;
 
 mod curation;
 mod snapshot;
@@ -146,28 +145,12 @@ impl std::fmt::Display for OriginalCheckProblem {
     }
 }
 
-impl From<OriginalCheckProblem> for ErrorKind {
-    fn from(problem: OriginalCheckProblem) -> Self {
-        match problem {
-            OriginalCheckProblem::Missing(file) => Self::CheckOriginalMissing { file },
-            OriginalCheckProblem::Mismatch(file) => Self::CheckOriginalMismatch { file },
-            OriginalCheckProblem::Unreadable { file, error } => Self::CheckOriginalUnreadable {
-                file,
-                detail: error.to_string(),
-            },
-            OriginalCheckProblem::Count { snapshot, restored } => {
-                Self::CheckOriginalCount { snapshot, restored }
-            }
-        }
-    }
-}
-
 #[derive(Debug)]
 pub struct TableCheckProblem {
-    table: String,
-    snapshot: u64,
-    restored: u64,
-    same_content: bool,
+    pub(crate) table: String,
+    pub(crate) snapshot: u64,
+    pub(crate) restored: u64,
+    pub(crate) same_content: bool,
 }
 
 // 不上界面：用于恢复检查的诊断原文，界面使用 ErrorKind
@@ -185,17 +168,6 @@ impl std::fmt::Display for TableCheckProblem {
                 "不一致"
             }
         )
-    }
-}
-
-impl From<TableCheckProblem> for ErrorKind {
-    fn from(problem: TableCheckProblem) -> Self {
-        Self::CheckTableMismatch {
-            table: problem.table,
-            snapshot: problem.snapshot,
-            restored: problem.restored,
-            same_content: problem.same_content,
-        }
     }
 }
 

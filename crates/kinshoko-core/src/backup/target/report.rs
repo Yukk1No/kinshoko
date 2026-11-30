@@ -239,7 +239,7 @@ pub struct RestoreReport {
 }
 
 /// 选中的资料库读不到：本设备没登记，或资料库本身打不开。
-pub(super) enum SourceProblem {
+pub(crate) enum SourceProblem {
     Unregistered,
     Library(library::Error),
 }
@@ -250,15 +250,6 @@ impl std::fmt::Display for SourceProblem {
         match self {
             Self::Unregistered => f.write_str("本设备没有登记这个资料库"),
             Self::Library(error) => error.fmt(f),
-        }
-    }
-}
-
-impl From<SourceProblem> for ErrorKind {
-    fn from(error: SourceProblem) -> Self {
-        match error {
-            SourceProblem::Unregistered => Self::BackupLibraryNotRegistered,
-            SourceProblem::Library(error) => error.into(),
         }
     }
 }
