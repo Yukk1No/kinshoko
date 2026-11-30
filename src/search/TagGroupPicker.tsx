@@ -1,6 +1,6 @@
 // 标签分组（#607，design/ui-system/main-window-material.md“顶栏”）：查找框尾部的图标按钮，点开挂在查找框下面的面板，
 // 所有分组的标签一次摆出来，可以跨分组连选，面板不关。条件的手势沿用原型的分组条（bd8aea4 TagGroupBar.tsx）。
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { Popover } from "@base-ui/react/popover";
@@ -11,7 +11,7 @@ import type { TagGroupView } from "../bindings/TagGroupView";
 import type { SearchInput } from "../bindings/SearchInput";
 import { isCursorExpired, isLensChanged, tagGroups, workspaceTagGroups } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { TagMarks, tagName } from "./SearchBox";
 import { useUiLang } from "../i18n";
 
@@ -52,16 +52,7 @@ export function TagGroupPicker(p: Props) {
     refreshed.current = { lens, generation: p.generation };
     if (before.lens === lens && before.generation !== p.generation) tagGroupPickerMirror.invalidate(lens);
   }, [lens, p.generation]);
-  const reported = useRef<unknown>(null);
-  useEffect(() => {
-    if (!mirror.error) {
-      reported.current = null;
-      return;
-    }
-    if (reported.current === mirror.error || isLensChanged(mirror.error)) return;
-    reported.current = mirror.error;
-    p.onError(mirror.error);
-  }, [mirror.error, p.onError]);
+  useMirrorErrorReport(mirror.error, p.onError, isLensChanged);
   const used = (id: string) => p.input.conditions.find((c) => c.any.some((t) => t.kind === "tag" && t.id === id));
   const without = (id: string) =>
     p.input.conditions.flatMap((c) => {

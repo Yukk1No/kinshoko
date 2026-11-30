@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
 import type { CatalogGroupView } from "../bindings/CatalogGroupView";
@@ -15,7 +15,7 @@ import type { Lens } from "../search/useCandidates";
 import { useUiLang } from "../i18n";
 import { useToast } from "../ui/Toast";
 import { createBackendMirror } from "../ipc/backendMirror";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 
 type Props = {
   /** Kept for callers from the previous local UI; group ownership is always application-wide. */
@@ -68,17 +68,7 @@ export function TagGroupsPane({ safe, generation, onBrowse, onError, label: labe
     refreshed.current = { key, generation };
     if (before.key === key && before.generation !== generation) invalidateCurrent();
   }, [key, generation, invalidateCurrent]);
-  const reported = useRef<unknown>(null);
-
-  useEffect(() => {
-    if (!mirror.error) {
-      reported.current = null;
-      return;
-    }
-    if (reported.current === mirror.error || isLensChanged(mirror.error)) return;
-    reported.current = mirror.error;
-    onError(mirror.error);
-  }, [mirror.error, onError]);
+  useMirrorErrorReport(mirror.error, onError, isLensChanged);
   // 切换安全模式时收起正在进行的编辑；读到新的分组后，清掉已不存在的分组上的编辑。
   // 都在渲染中比较，这一帧就不显示旧的编辑。
   const [editingUnder, setEditingUnder] = useState(safe);

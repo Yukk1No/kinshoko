@@ -11,6 +11,7 @@ import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
 import { errorText } from "../ipc/commandError";
 import { isLensChanged, revealLibrary, unregisterLibrary } from "../ipc";
 import { invalidateWorkspaceDirectories, useWorkspaceDirectories } from "./workspaceDirectoriesMirror";
+import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { acceptsDrag } from "./SidebarPane";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
@@ -91,16 +92,7 @@ export function WorkspacePane({
     reloaded.current = { safeMode, reloadKey };
     if (before.safeMode === safeMode && before.reloadKey !== reloadKey) invalidateWorkspaceDirectories(safeMode);
   }, [safeMode, reloadKey]);
-  const reported = useRef<unknown>(null);
-  useEffect(() => {
-    if (!directories.error) {
-      reported.current = null;
-      return;
-    }
-    if (reported.current === directories.error || isLensChanged(directories.error)) return;
-    reported.current = directories.error;
-    onError(directories.error);
-  }, [directories.error, onError]);
+  useMirrorErrorReport(directories.error, onError, isLensChanged);
 
   // 展开规则：选中某库内的范围时只展开该库，选“全部图片”时全部折起；所选图库变了才重置，
   // 期间点箭头的临时展开保留。在渲染中比较而不用 effect，换库的这一帧就不闪出旧的展开。
