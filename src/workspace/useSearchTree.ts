@@ -3,7 +3,7 @@ import type { ConditionTree } from "../bindings/ConditionTree";
 import type { SearchInput } from "../bindings/SearchInput";
 import { isCursorExpired, isLensChanged, workspaceResolve } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { useUiLang } from "../i18n";
 import type { Invalidate } from "./useBrowseResults";
 
@@ -79,16 +79,7 @@ export function useSearchTree({
     if (vocabulary.current) setReloadKey((k) => k + 1);
   }, [searching, mirror.value, key, safe, setReloadKey]);
 
-  const reported = useRef<unknown>(null);
-  useEffect(() => {
-    if (!mirror.error) {
-      reported.current = null;
-      return;
-    }
-    if (reported.current === mirror.error || isLensChanged(mirror.error)) return;
-    reported.current = mirror.error;
-    onError(mirror.error);
-  }, [mirror.error, onError]);
+  useMirrorErrorReport(mirror.error, onError, isLensChanged);
 
   return { search, changeSearch, tree, treeSafe, searching };
 }
