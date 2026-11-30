@@ -1,7 +1,7 @@
 import { MoreHorizontal } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
-import { Dock, type DockItem } from "../ui/Dock";
-import { Menu, MenuItem, MenuRadioItem, MenuSeparator, MenuSubmenu } from "../ui/Menu";
+import { Dock, type DockEntry, type DockItem } from "../ui/Dock";
+import { Menu, MenuCheckboxItem, MenuItem, MenuRadioItem, MenuSeparator, MenuSubmenu } from "../ui/Menu";
 
 type Props = {
   label: string;
@@ -13,9 +13,22 @@ type Props = {
 const dockWidth = (items: DockItem[]) =>
   2 * 8 + items.reduce((width, item) => width + (item === "sep" ? 1 + 2 * 5 : 40), 0) + 2 * (items.length - 1);
 
-export function ViewerDock({ width, items, onSelect, ...dock }: Props & { width: number }) {
+const isViewMode = (item: DockItem): item is DockEntry => item !== "sep" && (item.id === "fit" || item.id === "pixels");
+
+function ToolLabel({ icon, label }: Pick<DockEntry, "icon" | "label">) {
+  return (
+    <span className="viewer-menu-option">
+      <span className="viewer-menu-icon" aria-hidden="true">
+        {icon}
+      </span>
+      {label}
+    </span>
+  );
+}
+
+export function ViewerDock({ width, items, onSelect, value, label }: Props & { width: number }) {
   const { t } = useTranslation("viewer");
-  if (dockWidth(items) <= width) return <Dock {...dock} items={items} onSelect={onSelect} />;
+  if (dockWidth(items) <= width) return <Dock label={label} value={value} items={items} onSelect={onSelect} />;
 
   const overflow: DockItem = {
     id: "overflow",
@@ -35,40 +48,79 @@ export function ViewerDock({ width, items, onSelect, ...dock }: Props & { width:
       break;
     }
   }
-  overflow.menu = items.slice(split).map((item, index) => {
-    if (item === "sep") return <MenuSeparator key={index} />;
-    if (item.tray)
+  const hidden = items.slice(split);
+  const modes = hidden.filter(isViewMode);
+  const actions = hidden
+    .filter((item) => !isViewMode(item))
+    .map((item, index) => {
+      if (item === "sep") return <MenuSeparator key={index} />;
+      if (item.tray)
+        return (
+          <MenuSubmenu key={item.id} label={item.label} icon={item.icon} disabled={item.disabled}>
+            <Menu.RadioGroup value={item.trayValue} onValueChange={(member) => onSelect(item.id, member)}>
+              {item.tray.map((option) => (
+                <MenuRadioItem key={option.id} value={option.id}>
+                  <ToolLabel icon={option.icon} label={option.label} />
+                </MenuRadioItem>
+              ))}
+            </Menu.RadioGroup>
+          </MenuSubmenu>
+        );
+      if (item.pressed !== undefined || item.id === "crop")
+        return (
+          <MenuCheckboxItem
+            key={item.id}
+            checked={item.pressed ?? value === item.id}
+            disabled={item.disabled}
+            kbd={item.shortcut}
+            onCheckedChange={() => onSelect(item.id)}
+          >
+            <ToolLabel icon={item.icon} label={item.label} />
+          </MenuCheckboxItem>
+        );
+      if (item.menu)
+        return (
+          <MenuSubmenu
+            key={item.id}
+            label={item.label}
+            icon={item.icon}
+            disabled={item.disabled}
+            width={item.menuWidth}
+          >
+            {item.menu}
+          </MenuSubmenu>
+        );
       return (
-        <MenuSubmenu key={item.id} label={item.label} icon={item.icon} disabled={item.disabled}>
-          <Menu.RadioGroup value={item.trayValue} onValueChange={(member) => onSelect(item.id, member)}>
-            {item.tray.map((option) => (
-              <MenuRadioItem key={option.id} value={option.id}>
-                <span className="viewer-background-option">
-                  {option.icon}
-                  {option.label}
-                </span>
-              </MenuRadioItem>
-            ))}
-          </Menu.RadioGroup>
-        </MenuSubmenu>
+        <MenuItem
+          key={item.id}
+          icon={item.icon}
+          kbd={item.shortcut}
+          disabled={item.disabled}
+          onClick={() => onSelect(item.id)}
+        >
+          {item.label}
+        </MenuItem>
       );
-    if (item.menu)
-      return (
-        <MenuSubmenu key={item.id} label={item.label} icon={item.icon} disabled={item.disabled} width={item.menuWidth}>
-          {item.menu}
-        </MenuSubmenu>
-      );
-    return (
-      <MenuItem
-        key={item.id}
-        icon={item.icon}
-        kbd={item.shortcut}
-        disabled={item.disabled}
-        onClick={() => onSelect(item.id)}
-      >
-        {item.label}
-      </MenuItem>
-    );
-  });
-  return <Dock {...dock} items={visible} onSelect={onSelect} />;
+    });
+  overflow.menu = (
+    <>
+      {modes.length > 0 && (
+        <Menu.RadioGroup value={value ?? ""} aria-label={label}>
+          {modes.map((item) => (
+            <MenuRadioItem
+              key={item.id}
+              value={item.id}
+              disabled={item.disabled}
+              meta={item.shortcut && <kbd className="k-kbd">{item.shortcut}</kbd>}
+              onClick={() => onSelect(item.id)}
+            >
+              <ToolLabel icon={item.icon} label={item.label} />
+            </MenuRadioItem>
+          ))}
+        </Menu.RadioGroup>
+      )}
+      {actions}
+    </>
+  );
+  return <Dock label={label} value={value} items={visible} onSelect={onSelect} />;
 }
