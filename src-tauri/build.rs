@@ -79,18 +79,14 @@ impl<'ast> Visit<'ast> for BlockingCall<'_> {
         self.block_aliases.truncate(outer_alias_count);
     }
 
-    fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
-        let mut callee = call.func.as_ref();
-        while let syn::Expr::Paren(paren) = callee {
-            callee = paren.expr.as_ref();
-        }
+    // Any path expression counts, so a dispatcher stored or passed as a value is caught too.
+    fn visit_expr_path(&mut self, expr: &'ast syn::ExprPath) {
         if self.found.is_none()
-            && let syn::Expr::Path(callee) = callee
-            && let Some(ident) = self.dispatch_name(&callee.path)
+            && let Some(ident) = self.dispatch_name(&expr.path)
         {
             self.found = Some(ident.clone());
         }
-        visit::visit_expr_call(self, call);
+        visit::visit_expr_path(self, expr);
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
@@ -286,6 +282,21 @@ mod tests {
                     use tauri::async_runtime::spawn_blocking as dispatch;
                     (dispatch)(|| {}).await;
                 }.await;
+            }
+            "#,
+            &["probe"],
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "use the shared blocking dispatcher instead of `spawn_blocking`")]
+    fn rejects_blocking_dispatch_passed_as_a_value() {
+        check_fixture(
+            r#"
+            #[tauri::command]
+            async fn probe() {
+                let dispatch = tauri::async_runtime::spawn_blocking;
+                dispatch(|| {}).await;
             }
             "#,
             &["probe"],
