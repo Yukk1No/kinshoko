@@ -64,11 +64,9 @@ pub(super) async fn cancel_import<R: Runtime>(
     app: AppHandle<R>,
     library_id: String,
     task_id: String,
-) -> Result<(), CommandError> {
-    blocking(move || {
-        with_libraries(&app.state::<LibraryState>(), |libraries| {
-            libraries.cancel_import(&library_id, &task_id)
-        })
+) -> Result<(), crate::command_error::CommandError> {
+    verbs::registry(app, move |libraries| {
+        libraries.cancel_import(&library_id, &task_id)
     })
     .await
 }

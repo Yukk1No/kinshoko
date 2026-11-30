@@ -39,8 +39,9 @@ pub use app_shell::{
 pub use command_error::CommandError;
 pub use device::{DeviceRegistry, RegisteredLibrary, SaveMemory};
 pub use device_libraries::{
-    DeviceLibraries, DeviceLibraryError, ImportFinishWait, ImportTaskSnapshot, LibraryRegistration,
-    OrganizeWaiting, WriterAccess, WriterWaitError, wait_for_writer,
+    DefinitionPublicationError, DeviceLibraries, DeviceLibraryError, ImportFinishWait,
+    ImportTaskSnapshot, LibraryRegistration, OrganizeWaiting, PublicationWarning, WriterAccess,
+    WriterWaitError, wait_for_writer,
 };
 pub use library::Library;
 pub use session::{PublicationGate, VisibilityPermit, WorkspaceSession};

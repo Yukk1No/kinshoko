@@ -11,8 +11,8 @@ use kinshoko_core::library::{
     BrowseQuery, ImportOptions, ImportSource, LibraryInfo, SaveDestination,
 };
 use kinshoko_core::{
-    CommandError, DeviceLibraries, DeviceLibraryError, Library, WriterAccess, WriterWaitError,
-    wait_for_writer,
+    DefinitionPublicationError, DeviceLibraries, DeviceLibraryError, Library, WriterAccess,
+    WriterWaitError, wait_for_writer,
 };
 
 fn query() -> BrowseQuery {
@@ -298,14 +298,19 @@ fn a_publication_result_can_arrive_while_content_is_still_processing() {
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .unwrap();
     let task = start_publishing_import(&device, &a.id, vec![png(dir.path())]);
-    let warning = CommandError::system("publication worker unavailable");
+    let failure = || {
+        DefinitionPublicationError::NotStarted(std::io::Error::other(
+            "publication worker unavailable",
+        ))
+    };
+    let warning = kinshoko_core::PublicationWarning::from(failure());
     {
         let mut device = device.lock().unwrap();
         let receipt = device.import_task(&task).unwrap();
         assert!(receipt.report.is_none() && receipt.finishing);
         assert!(
             device
-                .complete_import_publication(&a.id, &task, Some(warning.clone()))
+                .complete_import_publication(&a.id, &task, Some(failure()))
                 .unwrap()
         );
         let receipt = device.import_task(&task).unwrap();

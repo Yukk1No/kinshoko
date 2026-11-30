@@ -1,7 +1,87 @@
 //! 导入任务的归属与查询。
 
 use super::*;
-use crate::CommandError;
+use crate::error_projection::ErrorKind;
+use crate::tag_catalog::CatalogError;
+
+/// Why the library definitions were not published after an import's content was handled.
+#[derive(Debug)]
+pub enum DefinitionPublicationError {
+    /// The destination no longer validated, so the processed content kept its old definitions.
+    Processed(crate::library::Error),
+    /// The content was saved, but the unified tag catalog could not publish its definitions.
+    Saved(CatalogError),
+    /// The import started, but the thread that publishes its definitions did not.
+    NotStarted(std::io::Error),
+}
+
+// 不上界面：交给界面时投影成错误代码（ErrorKind），Display 只进日志
+impl fmt::Display for DefinitionPublicationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Processed(e) => write!(
+                f,
+                "内容处理结果已保留，资料库标签定义未更新：{e}。可在统一标签目录重试保存定义。"
+            ),
+            Self::Saved(e) => write!(
+                f,
+                "内容已保存，资料库标签定义未更新：{e}。可在统一标签目录重试保存定义。"
+            ),
+            Self::NotStarted(e) => write!(
+                f,
+                "导入任务已启动，标签定义发布未启动：{e}。内容处理完毕后，可在统一标签目录重试保存定义。"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for DefinitionPublicationError {}
+
+// Projected here, where the receipt is assembled (#836 decision 4), so the import phases keep
+// one owner of the receipt's wire shape.
+impl From<DefinitionPublicationError> for ErrorKind {
+    fn from(error: DefinitionPublicationError) -> Self {
+        match error {
+            DefinitionPublicationError::Processed(e) => Self::ProcessedDefinitionsNotSaved {
+                cause: Box::new(e.into()),
+            },
+            DefinitionPublicationError::Saved(e) => Self::SavedDefinitionsNotSaved {
+                cause: Box::new(e.into()),
+            },
+            DefinitionPublicationError::NotStarted(e) => Self::ImportPublicationNotStarted {
+                cause: Box::new(Self::System {
+                    detail: e.to_string(),
+                }),
+            },
+        }
+    }
+}
+
+/// A receipt warning: exports only the shared error data and keeps the log text for `Display`.
+/// Projected once when the outcome is recorded, because the typed causes cannot be cloned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct PublicationWarning {
+    pub kind: ErrorKind,
+    #[serde(skip)]
+    text: String,
+}
+
+impl From<DefinitionPublicationError> for PublicationWarning {
+    fn from(error: DefinitionPublicationError) -> Self {
+        let text = error.to_string();
+        Self {
+            kind: error.into(),
+            text,
+        }
+    }
+}
+
+impl fmt::Display for PublicationWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text)
+    }
+}
 
 pub(super) struct OwnedImport {
     task_id: String,
@@ -22,14 +102,14 @@ enum ImportPhase {
     Publishing(ProcessedContent),
     Complete {
         content: ProcessedContent,
-        warning: Option<CommandError>,
+        warning: Option<PublicationWarning>,
     },
 }
 
 enum Publication {
     Pending,
     // Either publication was unnecessary or its outcome arrived before content finished.
-    Resolved(Option<CommandError>),
+    Resolved(Option<PublicationWarning>),
 }
 
 struct ProcessedContent {
@@ -99,7 +179,7 @@ impl OwnedImport {
         }
     }
 
-    fn complete_publication(&mut self, warning: Option<CommandError>) -> PublicationUpdate {
+    fn complete_publication(&mut self, warning: Option<PublicationWarning>) -> PublicationUpdate {
         self.settle(false);
         let mut phase = self.phase.take().expect("import phase");
         let update = match phase {
@@ -325,14 +405,14 @@ impl DeviceLibraries {
         &mut self,
         library_id: &str,
         task_id: &str,
-        warning: Option<CommandError>,
+        failure: Option<DefinitionPublicationError>,
     ) -> Result<bool, DeviceLibraryError> {
         let task = self
             .tasks
             .get_mut(task_id)
             .ok_or(DeviceLibraryError::StaleLibrary)?;
         task.check_owner(library_id)?;
-        match task.complete_publication(warning) {
+        match task.complete_publication(failure.map(PublicationWarning::from)) {
             PublicationUpdate::Ignored => Ok(false),
             PublicationUpdate::Recorded => Ok(true),
             PublicationUpdate::Finished => {

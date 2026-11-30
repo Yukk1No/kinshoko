@@ -359,13 +359,8 @@ fn publication_failure_stays_on_its_original_task_receipt_after_browsing_changes
         .complete_import_publication(
             &a.info().id,
             &task,
-            Some(kinshoko_core::CommandError::new(
-                kinshoko_core::command_error::ErrorKind::ImportPublicationNotStarted {
-                    cause: Box::new(kinshoko_core::command_error::ErrorKind::System {
-                        detail: "spawn".into(),
-                    }),
-                },
-                "导入任务已启动，标签定义发布未启动",
+            Some(kinshoko_core::DefinitionPublicationError::NotStarted(
+                std::io::Error::other("spawn"),
             )),
         )
         .unwrap();
@@ -378,7 +373,8 @@ fn publication_failure_stays_on_its_original_task_receipt_after_browsing_changes
 
 #[test]
 fn repeating_publication_completion_keeps_only_the_first_result() {
-    use kinshoko_core::{CommandError, DeviceLibraries};
+    use kinshoko_core::error_projection::ErrorKind;
+    use kinshoko_core::{DefinitionPublicationError, DeviceLibraries};
 
     let dir = tempfile::tempdir().unwrap();
     let mut device = DeviceLibraries::open(&dir.path().join("app")).unwrap();
@@ -397,14 +393,27 @@ fn repeating_publication_completion_keeps_only_the_first_result() {
 
     for detail in ["first", "second"] {
         device
-            .complete_import_publication(id, &task, Some(CommandError::system(detail)))
+            .complete_import_publication(
+                id,
+                &task,
+                Some(DefinitionPublicationError::NotStarted(
+                    std::io::Error::other(detail),
+                )),
+            )
             .unwrap();
     }
 
     let receipt = device.import_task(&task).unwrap();
     assert!(!receipt.finishing);
     assert_eq!(receipt.warnings.len(), 1);
-    assert_eq!(receipt.warnings[0].to_string(), "first");
+    assert_eq!(
+        receipt.warnings[0].kind,
+        ErrorKind::ImportPublicationNotStarted {
+            cause: Box::new(ErrorKind::System {
+                detail: "first".into()
+            }),
+        }
+    );
 }
 
 #[test]
@@ -492,7 +501,10 @@ fn each_publication_failure_projects_its_code_cause_and_log_text_onto_the_receip
         );
         let receipt = device.import_task(&task).unwrap();
         assert_eq!(receipt.warnings.len(), 1);
-        assert_eq!(serde_json::to_value(&receipt).unwrap()["warnings"], serde_json::json!([json]));
+        assert_eq!(
+            serde_json::to_value(&receipt).unwrap()["warnings"],
+            serde_json::json!([json])
+        );
         assert_eq!(receipt.warnings[0].to_string(), text);
     }
 }
