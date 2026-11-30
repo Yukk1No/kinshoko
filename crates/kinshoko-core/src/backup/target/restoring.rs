@@ -253,17 +253,19 @@ fn check(
         match Library::check_restored(&info.root, &info.id, &lib.originals, &lib.curation) {
             Ok(c) => {
                 out.originals.checked += c.originals_checked;
-                out.originals.problems.extend(
-                    c.original_problems
-                        .into_iter()
-                        .map(|p| library_problem(&lib.name, p)),
-                );
+                out.originals
+                    .problems
+                    .extend(c.original_problems.into_iter().map(|problem| {
+                        let text = problem.to_string();
+                        library_problem(&lib.name, CommandError::new(problem.into(), text))
+                    }));
                 out.curation.checked += c.curation_checked;
-                out.curation.problems.extend(
-                    c.curation_problems
-                        .into_iter()
-                        .map(|p| library_problem(&lib.name, p)),
-                );
+                out.curation
+                    .problems
+                    .extend(c.curation_problems.into_iter().map(|problem| {
+                        let text = problem.to_string();
+                        library_problem(&lib.name, CommandError::new(problem.into(), text))
+                    }));
             }
             Err(e) => out
                 .originals

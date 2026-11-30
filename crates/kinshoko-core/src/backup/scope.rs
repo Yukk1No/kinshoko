@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::RegisteredLibrary;
+use crate::error_projection::StoredReason;
 use crate::reference_groups::GroupSummary;
 
 /// 画师选的备份范围。
@@ -71,7 +72,7 @@ pub enum Uncovered {
     UnreadableGroup {
         group: ScopeItem,
         /// 写进清单；旧版本写下的是中文句子。
-        problem: crate::command_error::StoredReason,
+        problem: StoredReason,
     },
 }
 
@@ -103,7 +104,7 @@ pub fn compute_scope(
         match &g.problem {
             Some(problem) => uncovered.push(Uncovered::UnreadableGroup {
                 group: item(g),
-                problem: problem.clone().into(),
+                problem: StoredReason::Code(problem.kind.clone()),
             }),
             None => readable.push(g),
         }
@@ -182,5 +183,59 @@ pub fn compute_scope(
             .collect(),
         steps,
         uncovered,
+    }
+}
+
+#[cfg(test)]
+mod backup_scope_tests {
+    use super::*;
+    use crate::error_projection::ErrorKind;
+    use crate::reference_groups::GroupError;
+    use serde_json::json;
+
+    #[test]
+    fn backup_scope_stores_unreadable_group_codes_and_reads_legacy_text() {
+        let groups = [GroupSummary {
+            id: "g-bad".into(),
+            name: "坏组".into(),
+            member_count: 0,
+            library_ids: Vec::new(),
+            created_at: 0,
+            updated_at: 0,
+            problem: Some(GroupError::UnknownGroup.into()),
+        }];
+        let scope = compute_scope(&[], &groups, &ScopeSelection::All);
+        let [Uncovered::UnreadableGroup { group, problem }] = scope.uncovered.as_slice() else {
+            panic!("unexpected uncovered: {:?}", scope.uncovered);
+        };
+        assert_eq!(group.id, "g-bad");
+        assert_eq!(*problem, StoredReason::Code(ErrorKind::UnknownGroup));
+
+        let saved = serde_json::to_value(&scope.uncovered[0]).unwrap();
+        assert_eq!(
+            saved["problem"],
+            serde_json::to_value(ErrorKind::UnknownGroup).unwrap()
+        );
+        let reread: Uncovered = serde_json::from_value(saved).unwrap();
+        assert_eq!(reread, scope.uncovered[0]);
+
+        // 不上界面：旧版清单的兼容性固定样例
+        let legacy_text = "参考组文件损坏";
+        let legacy: Uncovered = serde_json::from_value(json!({
+            "kind": "unreadableGroup",
+            "group": { "id": "g-old", "name": "旧组" },
+            "problem": legacy_text
+        }))
+        .unwrap();
+        assert_eq!(
+            legacy,
+            Uncovered::UnreadableGroup {
+                group: ScopeItem {
+                    id: "g-old".into(),
+                    name: "旧组".into(),
+                },
+                problem: StoredReason::Text(legacy_text.to_owned()),
+            }
+        );
     }
 }

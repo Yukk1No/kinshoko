@@ -3,9 +3,10 @@
 use std::path::Path;
 
 use super::ErrorKind;
-use crate::backup::BackupError;
+use crate::backup::{BackupError, SourceProblem};
 use crate::desktop::{CaptureError, HistoryError, PinError};
 use crate::interface_lang::InterfaceLanguageError;
+use crate::library::{OriginalCheckProblem, TableCheckProblem};
 use crate::reference_groups::GroupError;
 use crate::session::WorkspaceLensError;
 use crate::shortcuts::ShortcutProblem;
@@ -217,6 +218,42 @@ fn backup_reports_windows_disk_full() {
             serde_json::to_value(kind).unwrap()["code"],
             "backupTargetDiskFull"
         );
+    }
+}
+
+impl From<SourceProblem> for ErrorKind {
+    fn from(error: SourceProblem) -> Self {
+        match error {
+            SourceProblem::Unregistered => Self::BackupLibraryNotRegistered,
+            SourceProblem::Library(error) => error.into(),
+        }
+    }
+}
+
+impl From<OriginalCheckProblem> for ErrorKind {
+    fn from(problem: OriginalCheckProblem) -> Self {
+        match problem {
+            OriginalCheckProblem::Missing(file) => Self::CheckOriginalMissing { file },
+            OriginalCheckProblem::Mismatch(file) => Self::CheckOriginalMismatch { file },
+            OriginalCheckProblem::Unreadable { file, error } => Self::CheckOriginalUnreadable {
+                file,
+                detail: error.to_string(),
+            },
+            OriginalCheckProblem::Count { snapshot, restored } => {
+                Self::CheckOriginalCount { snapshot, restored }
+            }
+        }
+    }
+}
+
+impl From<TableCheckProblem> for ErrorKind {
+    fn from(problem: TableCheckProblem) -> Self {
+        Self::CheckTableMismatch {
+            table: problem.table,
+            snapshot: problem.snapshot,
+            restored: problem.restored,
+            same_content: problem.same_content,
+        }
     }
 }
 

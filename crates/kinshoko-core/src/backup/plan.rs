@@ -14,6 +14,7 @@ use ts_rs::TS;
 use super::{
     BackupError, BackupEstimate, BackupProgress, BackupReport, BackupScope, ScopeSelection, Stamp,
 };
+use crate::error_projection::StoredReason;
 
 const FILE: &str = "backup.json";
 const FORMAT: &str = "kinshoko.backup-plan";
@@ -28,7 +29,7 @@ const RETRY_AFTER_MS: i64 = 30 * 60 * 1000;
 pub struct BackupFailure {
     pub at: Stamp,
     /// 失败的原因；旧版本写下的是中文句子。
-    pub reason: crate::command_error::StoredReason,
+    pub reason: StoredReason,
     /// 备份目标不在（移动盘没插等）。
     pub target_unavailable: bool,
 }
@@ -187,20 +188,20 @@ impl BackupPlan {
     /// 记下一次失败（或不完整的备份）；界面据此提醒，下次再试。
     pub fn record_failure(&mut self, at: Stamp, error: BackupError) -> io::Result<()> {
         let target_unavailable = matches!(error, BackupError::TargetUnavailable(_));
-        self.record_problem(at, error.into(), target_unavailable)
+        self.record_problem(at, StoredReason::Code(error.into()), target_unavailable)
     }
 
     /// 记下备份没有完成的原因（例如原图内容不符）。
     pub fn record_problem(
         &mut self,
         at: Stamp,
-        reason: crate::CommandError,
+        reason: StoredReason,
         target_unavailable: bool,
     ) -> io::Result<()> {
         self.update(|f| {
             f.last_failure = Some(BackupFailure {
                 at,
-                reason: reason.into(),
+                reason,
                 target_unavailable,
             })
         })
@@ -225,5 +226,54 @@ impl BackupPlan {
         fs::rename(&tmp, &self.path)?;
         self.file = next;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod backup_plan_tests {
+    use super::*;
+    use crate::error_projection::ErrorKind;
+    use serde_json::json;
+
+    #[test]
+    fn backup_plan_reads_legacy_text_and_writes_structured_reasons() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = Stamp::new(1000, 480);
+        let path = dir.path().join(FILE);
+        // 不上界面：旧版备份计划的兼容性固定样例
+        let legacy_reason = "旧版备份失败：目标暂时不在";
+        fs::write(
+            &path,
+            serde_json::to_vec(&json!({
+                "format": "kinshoko.backup-plan",
+                "formatVersion": 1,
+                "lastFailure": {
+                    "at": { "unixMs": 1000, "offsetMinutes": 480 },
+                    "reason": legacy_reason,
+                    "targetUnavailable": true
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let mut plan = BackupPlan::open(dir.path()).unwrap();
+        let legacy = plan.view(at).last_failure.unwrap();
+        assert_eq!(legacy.reason, StoredReason::Text(legacy_reason.to_owned()));
+        assert!(legacy.target_unavailable);
+
+        let reason = StoredReason::Code(ErrorKind::BackupProblems {
+            problems: vec![ErrorKind::BackupTargetDiskFull],
+        });
+        plan.record_problem(at, reason.clone(), false).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(
+            saved["lastFailure"]["reason"],
+            json!({ "code": "backupProblems", "problems": [{ "code": "backupTargetDiskFull" }] })
+        );
+        let reopened = BackupPlan::open(dir.path()).unwrap();
+        let failure = reopened.view(at).last_failure.unwrap();
+        assert_eq!(failure.reason, reason);
+        assert!(!failure.target_unavailable);
     }
 }
