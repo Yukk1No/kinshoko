@@ -6,12 +6,12 @@ use super::ErrorKind;
 use crate::backup::{BackupError, SourceProblem};
 use crate::desktop::{CaptureError, HistoryError, PinError};
 use crate::interface_lang::InterfaceLanguageError;
+use crate::library::{OriginalCheckProblem, TableCheckProblem};
 use crate::reference_groups::GroupError;
 use crate::session::WorkspaceLensError;
 use crate::shortcuts::ShortcutProblem;
 use crate::subscription::StoreError;
 use crate::tag_catalog::CatalogError;
-use crate::library::{OriginalCheckProblem, TableCheckProblem};
 use crate::{
     DeviceLibraryError, SettingsError, ShortcutError, UiScaleError, WriterWaitError, library,
 };
