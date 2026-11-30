@@ -40,18 +40,17 @@ export function ViewerDock({
   flight,
 }: Props & { viewport: ViewerGeometry["viewport"]; restoreDetailsFocus: () => void; flight?: ViewerFlightAttr }) {
   const { t } = useTranslation("viewer");
-  const removedFocusedTrigger = useRef<HTMLButtonElement | null>(null);
-  const menuTriggerRef = useCallback((button: HTMLButtonElement | null) => {
+  const removedFocusedButton = useRef<HTMLButtonElement | null>(null);
+  const buttonRef = useCallback((button: HTMLButtonElement | null) => {
     if (!button) return;
     return () => {
-      if (document.activeElement === button) removedFocusedTrigger.current = button;
+      if (document.activeElement === button) removedFocusedButton.current = button;
     };
   }, []);
   const overflow: DockItem = {
     id: "overflow",
     label: t("tools.more"),
     icon: <MoreHorizontal size={19} strokeWidth={1.75} trigger="parent" />,
-    menuTriggerRef,
   };
   const detailsFromOverflow = useRef<{ detached: boolean } | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -62,8 +61,8 @@ export function ViewerDock({
   const detached = stageHasSize && width < overflowWidth;
   useLayoutEffect(() => {
     const previous = detailsFromOverflow.current;
-    const removed = removedFocusedTrigger.current;
-    removedFocusedTrigger.current = null;
+    const removed = removedFocusedButton.current;
+    removedFocusedButton.current = null;
     if (!stageHasSize) {
       detailsFromOverflow.current = null;
       return;
@@ -78,7 +77,7 @@ export function ViewerDock({
   if (fits)
     return (
       <div ref={root} className="viewer-dock">
-        <Dock label={label} value={value} items={items} onSelect={onSelect} />
+        <Dock label={label} value={value} items={items} onSelect={onSelect} buttonRef={buttonRef} />
       </div>
     );
 
@@ -172,7 +171,7 @@ export function ViewerDock({
       {actions}
     </>
   );
-  const dock = <Dock label={label} value={value} items={visible} onSelect={onSelect} />;
+  const dock = <Dock label={label} value={value} items={visible} onSelect={onSelect} buttonRef={buttonRef} />;
   if (!detached)
     return (
       <div ref={root} className="viewer-dock">

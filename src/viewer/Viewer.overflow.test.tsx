@@ -143,6 +143,39 @@ describe("Viewer Dock overflow", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it("keeps Escape working after hiding and reopening Details with I", async () => {
+    let width = 92;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    const close = vi.fn();
+    function Fixture() {
+      const [inspectorOpen, setInspectorOpen] = useState(true);
+      return (
+        <Viewer
+          libraryId="L1"
+          card={card}
+          inspectorOpen={inspectorOpen}
+          onToggleInspector={() => {
+            width = inspectorOpen ? 372 : 92;
+            setInspectorOpen(!inspectorOpen);
+            fireEvent.resize(window);
+          }}
+          onClose={close}
+        />
+      );
+    }
+    render(<Fixture />);
+    screen.getByRole("button", { name: "更多操作" }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "i", code: "KeyI" });
+    const details = await screen.findByRole("button", { name: /^显示详情/ });
+    expect(document.activeElement).toBe(details);
+    fireEvent.keyDown(document.activeElement!, { key: "i", code: "KeyI" });
+    const overflow = await screen.findByRole("button", { name: "更多操作" });
+    expect(details.isConnected).toBe(false);
+    expect(document.activeElement).toBe(overflow);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape", code: "Escape" });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it("removes the detached Dock when the workspace is hidden and restores it when shown", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
       return this.closest("[hidden]") ? 0 : 8;
