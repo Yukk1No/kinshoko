@@ -1,4 +1,4 @@
-//! 错误代码与参数（[`ErrorKind`]）。
+//! Wire error codes and parameters ([`ErrorKind`]).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

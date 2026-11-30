@@ -1,0 +1,48 @@
+#[path = "../build_support/command_errors.rs"]
+mod command_errors;
+
+#[test]
+fn accepts_command_errors_and_infallible_returns() {
+    for source in [
+        "fn command() {}",
+        "fn command() -> Option<String> { None }",
+        "async fn command<R: Runtime>() -> Result<Vec<String>, CommandError> { Ok(vec![]) }",
+        "fn command() -> std::result::Result<(), crate::command_error::CommandError> { Ok(()) }",
+    ] {
+        let function = syn::parse_str(source).unwrap();
+        assert!(command_errors::check(&function).is_ok(), "{source}");
+    }
+}
+
+#[test]
+fn rejects_unstructured_command_errors() {
+    for source in [
+        "fn command() -> Result<(), String> { Err(String::new()) }",
+        "fn command() -> core::result::Result<(), &'static str> { Err(\"oops\") }",
+        "fn command() -> tauri::Result<()> { todo!() }",
+        "fn command() -> Result<(), InvokeError> { todo!() }",
+        "fn command() -> Result<(), elsewhere::CommandError> { todo!() }",
+        "fn command() -> InvokeError { todo!() }",
+        "fn command() -> Result<(), CommandError> { let _ = tauri::ipc::InvokeError::from(\"oops\"); Ok(()) }",
+    ] {
+        let function = syn::parse_str(source).unwrap();
+        assert!(command_errors::check(&function).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn migrated_domain_code_cannot_use_command_rejections_or_error_codes() {
+    for source in [
+        include_str!("../../crates/kinshoko-core/src/session/lens.rs"),
+        include_str!("../../crates/kinshoko-core/src/workspace/gate.rs"),
+    ] {
+        command_errors::check_domain(source).unwrap();
+    }
+    for source in [
+        "use crate::CommandError as Error;",
+        "fn reason() { let _ = crate::error_projection::ErrorKind::LensChanged; }",
+        "fn reason() -> StoredReason { todo!() }",
+    ] {
+        assert!(command_errors::check_domain(source).is_err(), "{source}");
+    }
+}

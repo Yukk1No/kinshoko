@@ -1,14 +1,16 @@
 import { afterEach, expect, it } from "vitest";
+import fixtures from "../../crates/kinshoko-core/tests/fixtures/command-errors.json";
 import type { CommandError } from "../bindings/CommandError";
 import { i18n } from "../i18n/instance";
 import zh from "../i18n/locales/zh-CN/errors";
-import { appInfo, isCursorExpired, isUnknownImage } from "../ipc";
+import { appInfo, isCursorExpired, isUnknownImage, workspaceStatus } from "../ipc";
 import {
   CommandFailure,
   describeCommandError,
   describeCommandErrors,
   errorCode,
   errorText,
+  isErrorCode,
   storedReasonText,
 } from "./commandError";
 import { fakeBackend } from "../test/backend";
@@ -147,6 +149,46 @@ it("命令失败时抛出带代码的错误，显示为说明文字", async () =
   expect(isCursorExpired(failure)).toBe(false);
   expect(String(failure)).toBe("图库中没有这张参考图");
   expect(errorText(failure)).toBe("图库中没有这张参考图");
+});
+
+it("工作区接收原有的视角失效、游标过期和资料库不可用代码", async () => {
+  const { cursorExpired, lensChanged, libraryUnavailable } = fixtures;
+  fakeBackend({ workspace_status: ({ safeMode }) => Promise.reject(safeMode ? cursorExpired : lensChanged) });
+  const stale: unknown = await workspaceStatus(false).catch((error: unknown) => error);
+  const expired: unknown = await workspaceStatus(true).catch((error: unknown) => error);
+  expect(isErrorCode(stale, "lensChanged")).toBe(true);
+  expect(isCursorExpired(stale)).toBe(false);
+  expect(isCursorExpired(expired)).toBe(true);
+  expect(isErrorCode(expired, "lensChanged")).toBe(false);
+  expect(errorText(stale)).toBe("安全模式刚切换过，请重新查找");
+  expect(errorText(expired)).toBe("浏览结果已变化，请从头重新浏览");
+  await i18n.changeLanguage("en");
+  expect(errorText(await workspaceStatus(false).catch((error: unknown) => error))).toBe(
+    "Safe mode was just switched. Search again",
+  );
+  expect(errorText(await workspaceStatus(true).catch((error: unknown) => error))).toBe(
+    "The results have changed. Browse again from the start",
+  );
+
+  fakeBackend({
+    workspace_status: {
+      revision: "offline",
+      libraries: [
+        {
+          library: { id: "offline", name: "Offline", root: libraryUnavailable.root },
+          unavailable: {
+            ...libraryUnavailable,
+            code: "libraryUnavailable",
+            reason: { ...libraryUnavailable.reason, code: "notALibrary" },
+          },
+        },
+      ],
+    },
+  });
+  const [{ unavailable }] = (await workspaceStatus(true)).libraries;
+  expect(unavailable).toEqual(libraryUnavailable);
+  expect(isErrorCode(unavailable, "libraryUnavailable")).toBe(true);
+  expect(unavailable?.code === "libraryUnavailable" && isErrorCode(unavailable.reason, "notALibrary")).toBe(true);
 });
 
 it("不是命令错误的失败原样交回", async () => {

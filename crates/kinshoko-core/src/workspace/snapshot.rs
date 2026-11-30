@@ -28,7 +28,7 @@ impl Workspace {
             let result = self.gate.reader(registration, scope).and_then(|library| {
                 let revisions = library
                     .provider_revision()
-                    .map_err(crate::CommandError::from)?;
+                    .map_err(crate::DeviceLibraryError::Library)?;
                 Ok((library, revisions))
             });
             match result {
@@ -36,7 +36,13 @@ impl Workspace {
                     readers.insert(registration.id.clone(), library);
                     observed.push((registration.clone(), None, list, revision));
                 }
-                Err(error) => observed.push((registration.clone(), Some(error), -1, -1)),
+                // Project only while assembling the provider's status and revision fingerprint.
+                Err(error) => observed.push((
+                    registration.clone(),
+                    Some(crate::CommandError::from(error)),
+                    -1,
+                    -1,
+                )),
             }
         }
         observed.sort_by(|a, b| a.0.id.cmp(&b.0.id));

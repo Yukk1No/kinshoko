@@ -6,6 +6,9 @@ use std::path::Path;
 #[path = "src/command_registry.rs"]
 mod command_registry;
 
+#[path = "build_support/command_errors.rs"]
+mod command_errors;
+
 macro_rules! command_name {
     ($name:ident) => { stringify!($name) };
     ($module:ident :: $($rest:ident)::+) => { command_name!($($rest)::+) };
@@ -52,6 +55,8 @@ fn check_command_items(path: &Path, items: &[syn::Item], remaining: &mut BTreeMa
                 });
                 if let Some(command) = command {
                     let name = function.sig.ident.to_string();
+                    command_errors::check(function)
+                        .unwrap_or_else(|error| panic!("{}: `{name}`: {error}", path.display()));
                     if let syn::Meta::List(_) = &command.meta {
                         command
                             .parse_nested_meta(|option| {

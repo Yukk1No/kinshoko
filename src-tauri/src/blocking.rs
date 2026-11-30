@@ -1,12 +1,23 @@
 use kinshoko_core::CommandError;
 
+async fn run<T: Send + 'static>(action: impl FnOnce() -> T + Send + 'static) -> tauri::Result<T> {
+    tauri::async_runtime::spawn_blocking(action).await
+}
+
 /// Run blocking command work off the async executor and report worker failures as command errors.
 pub(crate) async fn blocking<T: Send + 'static>(
     action: impl FnOnce() -> Result<T, CommandError> + Send + 'static,
 ) -> Result<T, CommandError> {
-    tauri::async_runtime::spawn_blocking(action)
+    run(action).await.map_err(CommandError::system)?
+}
+
+/// Project worker failures at the application shell's command boundary.
+pub(crate) async fn command<T: Send + 'static>(
+    action: impl FnOnce() -> Result<T, crate::command_error::CommandError> + Send + 'static,
+) -> Result<T, crate::command_error::CommandError> {
+    run(action)
         .await
-        .map_err(CommandError::system)?
+        .map_err(crate::command_error::CommandError::system)?
 }
 
 #[cfg(test)]

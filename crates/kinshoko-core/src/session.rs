@@ -13,10 +13,12 @@
 //! [`VisibilityPermit::stream`] 完成，调用方不接触裸锁、不手工复核代次。
 
 mod import_preview;
+mod lens;
 pub(crate) mod order;
 mod permit;
 
 pub use import_preview::IMPORT_PREVIEW_CHUNK_BYTES;
+pub use lens::WorkspaceLensError;
 pub use permit::{Grant, PublicationGate, PublicationGuard, VisibilityPermit};
 
 use std::panic::Location;
@@ -32,7 +34,7 @@ use crate::tag_catalog::{CatalogError, TagCatalog};
 use crate::workspace::{ImageGate, Workspace};
 use crate::{CommandError, DeviceLibraries, DeviceLibraryError, Library};
 
-/// 取资源时要哪一级保证（[`WorkspaceSession::with_lens`]）。
+/// 取资源时要哪一级保证（[`WorkspaceSession::with_lens_at`]）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hold {
     /// 只核对开关：界面的开关与设置不一致时不取资源。
@@ -275,22 +277,8 @@ impl WorkspaceSession {
         site: &'static Location<'static>,
         f: impl FnOnce(&mut Workspace, &mut DeviceLibraries, &mut TagCatalog) -> Result<T, CatalogError>,
     ) -> Result<T, CommandError> {
-        // 三把锁都记在调用方的位置上（#337）：日志里看得出是哪个命令占着它们。
-        let mut libraries = self.lock_libraries_at(site);
-        let device = self.opened(&mut libraries).map_err(CommandError::from)?;
-        self.with_catalog_at(site, |catalog| {
-            let _order = order::Held::workspace();
-            let waiting = std::time::Instant::now();
-            let mut slot = lock(&self.workspace);
-            let _held = HeldLock::acquired("工作区", site, waiting);
-            if slot.is_none() {
-                *slot = Some(Workspace::open_with_gate(
-                    &self.device_dir,
-                    self.gate.clone(),
-                )?);
-            }
-            f(slot.as_mut().expect("工作区已打开"), device, catalog)
-        })
+        self.with_workspace_resources_at(site, f)
+            .map_err(Into::into)
     }
 
     /// 关掉工作区，下次用到时重新打开（例如设置整份替换后）。
@@ -333,8 +321,7 @@ impl WorkspaceSession {
         Ok(value)
     }
 
-    /// 按 `hold` 取资源锁并核对安全模式，在锁里调用 `f`。开关 `safe` 与设置不一致、或按 `hold`
-    /// 复核时安全模式变过，得到 [`Error::LensChanged`]。
+    /// Compatibility entry for callers that still consume the old command wrapper.
     #[track_caller]
     pub fn with_lens<T>(
         &self,
@@ -343,49 +330,7 @@ impl WorkspaceSession {
         f: impl FnOnce(&mut Workspace, &mut DeviceLibraries, &mut TagCatalog) -> Result<T, CatalogError>,
     ) -> Result<T, CommandError> {
         self.with_lens_at(safe, hold, Location::caller(), f)
-    }
-
-    pub fn with_lens_at<T>(
-        &self,
-        safe: bool,
-        hold: Hold,
-        site: &'static Location<'static>,
-        f: impl FnOnce(&mut Workspace, &mut DeviceLibraries, &mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
-        match hold {
-            Hold::Read => {
-                self.safe_mode.lens_expecting(safe)?;
-                self.with_resources_at(site, f)
-            }
-            Hold::Confirmed => self.confirmed(safe, site, f),
-            Hold::Stable => self.confirmed(safe, site, |workspace, device, catalog| {
-                let before = workspace.status(device, catalog, safe)?;
-                let value = f(workspace, device, catalog)?;
-                let after = workspace.status(device, catalog, safe)?;
-                if before.revision != after.revision {
-                    return Err(Error::CursorExpired.into());
-                }
-                Ok(value)
-            }),
-            Hold::Commit => {
-                let _transition = self.transition();
-                // 包括来源编辑器的分级与永久删除来源。
-                let _visibility = self.visibility();
-                self.confirmed(safe, site, f)
-            }
-        }
-    }
-
-    fn confirmed<T>(
-        &self,
-        safe: bool,
-        site: &'static Location<'static>,
-        f: impl FnOnce(&mut Workspace, &mut DeviceLibraries, &mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
-        let lens = self.safe_mode.lens_expecting(safe)?;
-        let value = self.with_resources_at(site, f)?;
-        lens.confirm(&self.safe_mode)?;
-        Ok(value)
+            .map_err(Into::into)
     }
 
     /// 读任何一个已登记资料库里的这张图，不切换活动资料库。没登记、按设置里的安全模式被隐藏
@@ -397,21 +342,16 @@ impl WorkspaceSession {
         image_id: &str,
     ) -> Result<Arc<Library>, CommandError> {
         let safe = self.safe_mode.current().on;
-        self.with_lens_at(
-            safe,
-            Hold::Stable,
-            Location::caller(),
-            |workspace, device, catalog| {
-                if !workspace.contains(device, catalog, library_id, image_id, safe)? {
-                    return Err(Error::UnknownImage.into());
-                }
-                let library = device
-                    .read(library_id)
-                    .map_err(|e| CatalogError::Command(Box::new(e.into())))?;
-                library.set_safe_mode(safe);
-                Ok(library)
-            },
-        )
+        self.with_lens(safe, Hold::Stable, |workspace, device, catalog| {
+            if !workspace.contains(device, catalog, library_id, image_id, safe)? {
+                return Err(Error::UnknownImage.into());
+            }
+            let library = device
+                .read(library_id)
+                .map_err(|e| CatalogError::Command(Box::new(e.into())))?;
+            library.set_safe_mode(safe);
+            Ok(library)
+        })
     }
 
     /// 按设置里的开关记下这次操作的授权。

@@ -13,6 +13,7 @@ pub mod desktop;
 mod device;
 mod device_libraries;
 pub mod diagnostics;
+pub mod error_projection;
 pub mod fidelity;
 pub mod interface_lang;
 pub mod library;

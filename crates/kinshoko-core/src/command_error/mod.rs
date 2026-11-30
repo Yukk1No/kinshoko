@@ -1,9 +1,4 @@
-//! 交给界面的错误（#355）：错误代码＋参数，文字由前端按界面语言取。
-//!
-//! 命令层返回 [`CommandError`]，不再把错误压成中文句子；前端按 `code` 判断错误种类、取对应文案。
-//! 领域里各错误类型的 `Display` 仍是中文，只用于日志与还没有错误代码的地方。
-//!
-//! 由别的错误引起的错误把原因放在 `cause` 里（也是一个错误代码），前端先写出原因再拼进说明。
+//! Compatibility conversions for callers that still use the old command wrapper (#836).
 
 use std::fmt;
 
@@ -13,15 +8,14 @@ use crate::backup::BackupError;
 use crate::desktop::{CaptureError, HistoryError, PinError};
 use crate::interface_lang::InterfaceLanguageError;
 use crate::reference_groups::{GroupError, UnavailableReason};
+use crate::session::WorkspaceLensError;
 use crate::subscription::StoreError;
 use crate::tag_catalog::CatalogError;
 use crate::{
     DeviceLibraryError, SettingsError, ShortcutError, UiScaleError, WriterWaitError, library,
 };
 
-mod convert;
-mod kind;
-pub use kind::ErrorKind;
+pub use crate::error_projection::{ErrorKind, StoredReason};
 #[cfg(test)]
 mod tests;
 
@@ -138,6 +132,7 @@ from_domain_error!(
     HistoryError,
     PinError,
     StoreError,
+    WorkspaceLensError,
 );
 
 impl<E: Into<ErrorKind> + fmt::Display> From<WriterWaitError<E>> for CommandError {
@@ -166,15 +161,6 @@ impl From<UnavailableReason> for CommandError {
             text,
         }
     }
-}
-
-/// 写进文件的原因（备份计划、备份清单）：新写的是错误代码；旧版本写下的是中文句子，读回来照原样显示。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, ts_rs::TS)]
-#[serde(untagged)]
-#[ts(export)]
-pub enum StoredReason {
-    Code(ErrorKind),
-    Text(String),
 }
 
 impl From<CommandError> for StoredReason {

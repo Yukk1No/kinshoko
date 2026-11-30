@@ -76,7 +76,7 @@ impl ImageGate {
         &self,
         registration: &crate::RegisteredLibrary,
         scope: crate::library::SafeModeScope,
-    ) -> Result<Arc<crate::library::Library>, crate::CommandError> {
+    ) -> Result<Arc<crate::library::Library>, crate::DeviceLibraryError> {
         let now = stamp(&registration.root);
         if let Some(held) = lock(&self.readers).get(&registration.id)
             && held.root == registration.root
@@ -86,9 +86,8 @@ impl ImageGate {
             held.library.init_safe_mode_scope(scope);
             return Ok(held.library.clone());
         }
-        let library = DeviceLibraries::read_registered(registration).map_err(|e| {
+        let library = DeviceLibraries::read_registered(registration).inspect_err(|_| {
             lock(&self.readers).remove(&registration.id);
-            crate::CommandError::from(e)
         })?;
         library.init_safe_mode_scope(scope);
         library.set_safe_mode(false);
