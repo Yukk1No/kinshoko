@@ -7,7 +7,6 @@ function setup() {
   const onDone = vi.fn();
   const outer = vi.fn();
   render(
-    // biome-ignore lint/a11y/noStaticElementInteractions: 测试里代表外层对话框收到的按键
     <div onKeyDown={outer}>
       <NewGroup onDone={onDone} />
     </div>,

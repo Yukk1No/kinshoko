@@ -9,7 +9,6 @@ function setup(busy = false) {
   const onCancel = vi.fn();
   const outer = vi.fn();
   render(
-    // biome-ignore lint/a11y/noStaticElementInteractions: 测试里代表外层（对话框、页面快捷键）收到的按键
     <div onKeyDown={outer}>
       <GroupNameForm
         title="参考组"
@@ -22,7 +21,8 @@ function setup(busy = false) {
       />
     </div>,
   );
-  const press = (init: KeyboardEventInit = {}) => fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape", ...init });
+  const press = (init: KeyboardEventInit = {}) =>
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape", ...init });
   return { onCancel, outer, press };
 }
 
