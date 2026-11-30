@@ -75,12 +75,13 @@ pub(super) async fn cancel_import<R: Runtime>(
 
 #[tauri::command]
 pub(super) async fn pick_folder<R: Runtime>(
-    app: AppHandle<R>,
+    window: tauri::Window<R>,
 ) -> Result<Option<PathBuf>, CommandError> {
     blocking(move || {
-        Ok(app
-            .dialog()
-            .file()
+        let dialog = window.dialog().file();
+        #[cfg(any(windows, target_os = "macos"))]
+        let dialog = dialog.set_parent(&window);
+        Ok(dialog
             .blocking_pick_folder()
             .and_then(|p| p.into_path().ok()))
     })
