@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { tauriDependencies } from "./check-core-dependencies.mjs";
 import { evaluate, failureDetail, parseArgs, planSteps } from "./check.mjs";
 
 const stepNames = (argv, env) => planSteps(parseArgs(argv), env).map((step) => step.name);
@@ -8,8 +9,8 @@ describe("跑哪些步骤", () => {
     expect(stepNames([])).toEqual(["typecheck", "command names", "biome check", "vitest"]);
   });
 
-  it("--rust 加上三步 Rust，--rust-only 只跑这三步", () => {
-    const rust = ["cargo fmt", "clippy", "nextest (kinshoko-core)"];
+  it("--rust 加上 Rust 检查，--rust-only 只跑 Rust 检查", () => {
+    const rust = ["cargo fmt", "core dependency boundary", "clippy", "nextest (kinshoko-core)"];
     expect(stepNames(["--rust"])).toEqual(["typecheck", "command names", "biome check", "vitest", ...rust]);
     expect(stepNames(["--rust-only"])).toEqual(rust);
   });
@@ -17,6 +18,7 @@ describe("跑哪些步骤", () => {
   it("没有 dist 时先构建前端再跑 clippy", () => {
     expect(stepNames(["--rust-only"], { hasDist: false })).toEqual([
       "cargo fmt",
+      "core dependency boundary",
       "vite build (clippy needs dist/)",
       "clippy",
       "nextest (kinshoko-core)",
@@ -38,6 +40,19 @@ describe("跑哪些步骤", () => {
     expect(parseArgs(["--rust", "App.import"]).error).toBeTruthy();
     expect(parseArgs(["--rust", "--rust-only"]).error).toBeTruthy();
   });
+});
+
+it("finds Tauri packages anywhere in the resolved core graph", () => {
+  const tree = [
+    "kinshoko-core v1.2.0",
+    "serde v1.0.0",
+    "tauri v2.0.0",
+    "tauri-build v2.0.0",
+    "tauri-plugin-dialog v2.0.0 (*)",
+    "tauri-plugin-dialog v2.0.0 (*)",
+    "unrelated v1.0.0 (C:\\tauri\\local)",
+  ].join("\r\n");
+  expect(tauriDependencies(tree)).toEqual(["tauri v2.0.0", "tauri-build v2.0.0", "tauri-plugin-dialog v2.0.0 (*)"]);
 });
 
 describe("判定", () => {

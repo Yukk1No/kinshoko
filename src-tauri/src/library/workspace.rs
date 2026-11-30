@@ -174,7 +174,7 @@ fn poll<R: Runtime>(app: &AppHandle<R>, previous: &mut Option<String>) -> bool {
 pub(super) async fn workspace_status<R: Runtime>(
     app: AppHandle<R>,
     safe_mode: bool,
-) -> Result<WorkspaceStatus, CommandError> {
+) -> Result<WorkspaceStatus, crate::command_error::CommandError> {
     verbs::lens(
         app,
         safe_mode,
@@ -453,5 +453,7 @@ pub(super) async fn workspace_directories<R: Runtime>(
     .await
 }
 
+#[cfg(test)]
+mod command_error_tests;
 #[cfg(test)]
 mod tests;

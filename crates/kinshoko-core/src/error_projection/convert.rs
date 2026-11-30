@@ -7,6 +7,7 @@ use crate::backup::BackupError;
 use crate::desktop::{CaptureError, HistoryError, PinError};
 use crate::interface_lang::InterfaceLanguageError;
 use crate::reference_groups::GroupError;
+use crate::session::WorkspaceLensError;
 use crate::shortcuts::ShortcutProblem;
 use crate::subscription::StoreError;
 use crate::tag_catalog::CatalogError;
@@ -16,6 +17,17 @@ use crate::{
 
 fn path(p: &Path) -> String {
     p.display().to_string()
+}
+
+impl From<WorkspaceLensError> for ErrorKind {
+    fn from(error: WorkspaceLensError) -> Self {
+        match error {
+            WorkspaceLensError::LensStale(stale) => library::Error::from(stale).into(),
+            WorkspaceLensError::CursorExpired => library::Error::CursorExpired.into(),
+            WorkspaceLensError::Device(error) => error.into(),
+            WorkspaceLensError::Catalog(error) => error.into(),
+        }
+    }
 }
 
 impl From<library::Error> for ErrorKind {

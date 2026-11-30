@@ -13,7 +13,8 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::LibraryState;
 use super::access::{readable, writable};
 use super::lens::Hold;
-use crate::blocking::blocking;
+use crate::blocking::{self, blocking};
+use crate::command_error::CommandError as ShellCommandError;
 
 /// Wait for the named library's organize writer, then run a mutation on it.
 pub(super) async fn organize<R: Runtime, T: Send + 'static, E: Into<CommandError>>(
@@ -42,8 +43,9 @@ pub(super) async fn browse<R: Runtime, T: Send + 'static, E: Into<CommandError>>
 }
 
 /// Query the workspace with the visibility and revision guarantees specified by `hold`.
+/// The output type still accepts the legacy wrapper during migration (#836).
 #[track_caller]
-pub(super) fn lens<R: Runtime, T: Send + 'static>(
+pub(super) fn lens<R: Runtime, T: Send + 'static, E: From<ShellCommandError>>(
     app: AppHandle<R>,
     safe_mode: bool,
     hold: Hold,
@@ -54,13 +56,18 @@ pub(super) fn lens<R: Runtime, T: Send + 'static>(
     ) -> Result<T, CatalogError>
     + Send
     + 'static,
-) -> impl Future<Output = Result<T, CommandError>> {
+) -> impl Future<Output = Result<T, E>> {
     let site = Location::caller();
-    blocking(move || {
-        app.state::<LibraryState>()
-            .session
-            .with_lens_at(safe_mode, hold, site, action)
-    })
+    async move {
+        blocking::command(move || {
+            app.state::<LibraryState>()
+                .session
+                .with_lens_at(safe_mode, hold, site, action)
+                .map_err(ShellCommandError::from)
+        })
+        .await
+        .map_err(E::from)
+    }
 }
 
 /// Query using the saved safe mode and map a stale lens to the command's error.

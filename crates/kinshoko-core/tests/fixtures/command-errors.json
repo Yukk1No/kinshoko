@@ -1,0 +1,39 @@
+{
+  "lensChanged": { "code": "lensChanged" },
+  "cursorExpired": { "code": "cursorExpired" },
+  "libraryUnavailable": {
+    "code": "libraryUnavailable",
+    "root": "offline-library",
+    "reason": { "code": "notALibrary", "path": "offline-library" }
+  },
+  "autostartFailed": {
+    "code": "autostartFailed",
+    "cause": { "code": "system", "detail": "拒绝访问" }
+  },
+  "rollbackIncomplete": {
+    "code": "restoreRollbackIncomplete",
+    "cause": { "code": "backupIo", "detail": "restore failed" },
+    "rollback": { "code": "system", "detail": "rollback failed" }
+  },
+  "backupProblems": {
+    "code": "backupProblems",
+    "problems": [
+      { "code": "backupLibraryNotRegistered" },
+      { "code": "backupIo", "detail": "disk full" }
+    ]
+  },
+  "libraryBatch": [
+    { "libraryId": "first", "error": { "code": "cursorExpired" } },
+    { "libraryId": "second", "error": { "code": "unknownLibrary" } }
+  ],
+  "deletePreview": {
+    "libraryId": "first",
+    "preview": null,
+    "error": { "code": "cursorExpired" }
+  },
+  "updateFailed": {
+    "state": "failed",
+    "message": { "code": "system", "detail": "offline" }
+  },
+  "legacyReason": "备份位置不在：E盘"
+}
