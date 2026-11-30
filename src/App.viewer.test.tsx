@@ -74,6 +74,35 @@ describe("主窗口", () => {
     );
   });
 
+  it.each([
+    { button: "下一张", nextKey: "ArrowLeft", startAtEnd: false },
+    { button: "上一张", nextKey: "ArrowRight", startAtEnd: true },
+  ])("$button — 用回车翻到边界后，焦点留在查看器里，方向键可以翻回", async ({
+    button,
+    nextKey,
+    startAtEnd,
+  }) => {
+    backend(library);
+    render(<App />);
+    await screen.findAllByRole("img");
+    const cards = [...document.querySelectorAll<HTMLElement>(".wall [data-id]")];
+    const start = startAtEnd ? 1 : cards.length - 2;
+    const end = startAtEnd ? 0 : cards.length - 1;
+    doubleClick(cards[start]);
+    const viewer = await screen.findByRole("region", { name: "原图查看器" });
+    const step = within(viewer).getByRole<HTMLButtonElement>("button", { name: button });
+    step.focus();
+    expect(document.activeElement).toBe(step);
+    fireEvent.keyDown(step, { key: "Enter" });
+    // jsdom doesn't dispatch the native button click for Enter.
+    fireEvent.click(step);
+    await within(viewer).findByText(`${end + 1} / ${cards.length}`);
+    expect(step.disabled).toBe(true);
+    expect(document.activeElement).toBe(viewer);
+    fireEvent.keyDown(document.activeElement!, { key: nextKey });
+    expect(await within(viewer).findByText(`${start + 1} / ${cards.length}`)).toBeTruthy();
+  });
+
   it("查看器只盖住图片墙（#179）：左栏、顶栏可用，详情侧栏在旁边跟着 ←/→ 换图，I 键显示或隐藏它", async () => {
     backend(library);
     render(<App />);
