@@ -114,6 +114,7 @@ export function ViewerShell({
         position={position}
         onBack={onBack}
         onStep={onStep}
+        viewer={root}
         zoomAt={zoomAt}
         scale={geometry.scale}
       />

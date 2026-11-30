@@ -77,11 +77,7 @@ describe("主窗口", () => {
   it.each([
     { button: "下一张", nextKey: "ArrowLeft", startAtEnd: false },
     { button: "上一张", nextKey: "ArrowRight", startAtEnd: true },
-  ])("$button — 用回车翻到边界后，焦点留在查看器里，方向键可以翻回", async ({
-    button,
-    nextKey,
-    startAtEnd,
-  }) => {
+  ])("$button — 用回车翻到边界后，焦点留在查看器里，方向键可以翻回", async ({ button, nextKey, startAtEnd }) => {
     backend(library);
     render(<App />);
     await screen.findAllByRole("img");
