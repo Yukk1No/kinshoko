@@ -48,12 +48,19 @@ function menu() {
 
 describe("导入结束走轻提示（#388）", () => {
   function serve(tasks: ImportTaskSnapshot[]) {
-    fakeBackend({ import_tasks: tasks });
+    let first = true;
+    fakeBackend({
+      import_tasks: () => {
+        if (!first) return tasks;
+        first = false;
+        return tasks.map((task) => ({ ...task, report: null }));
+      },
+    });
   }
 
   it("主窗口重开时保留导入回执，不再提示已结束的任务；新任务完成时仍提示", async () => {
     const pending = { ...receipt, report: null };
-    let tasks = [pending] as ImportTaskSnapshot[];
+    let tasks: ImportTaskSnapshot[] = [pending];
     fakeBackend({ import_tasks: () => tasks });
     const firstWindow = render(menu());
     await screen.findByRole("region", { name: "导入进度" });
@@ -139,7 +146,13 @@ describe("导入结束走轻提示（#388）", () => {
       report: null,
     };
     let calls = 0;
-    fakeBackend({ import_tasks: () => (++calls === 1 ? [receipt] : [receipt, running]) });
+    fakeBackend({
+      import_tasks: () => {
+        calls++;
+        if (calls === 1) return [{ ...receipt, report: null }];
+        return calls === 2 ? [receipt] : [receipt, running];
+      },
+    });
     render(<>{menu()}</>);
     await screen.findByText("导入完成");
     await screen.findByRole("region", { name: "导入进度" }, { timeout: 3000 });
@@ -204,7 +217,8 @@ describe("导入回执上下文撤销", () => {
       fakeBackend({
         import_tasks: () => {
           calls++;
-          return calls === 1 ? [receipt] : pending;
+          if (calls === 1) return [{ ...receipt, report: null }];
+          return calls === 2 ? [receipt] : pending;
         },
       });
       render(menu());
@@ -212,7 +226,7 @@ describe("导入回执上下文撤销", () => {
       expect(region.textContent).toContain("已存在 1");
       expect(region.textContent).toContain("更新 1");
       fireEvent.click(screen.getByRole("button", { name: "未导入 1 张" }));
-      await waitFor(() => expect(calls).toBe(2));
+      await waitFor(() => expect(calls).toBe(3));
       await act(() => emit(event, payload));
       expect(region.textContent).not.toMatch(/新增|已存在|更新/);
       expect(region.textContent).toContain("missing.png");
@@ -318,9 +332,10 @@ it("另一个图库的任务回执关闭后，不留下“正在导入”的空�
     destination: { libraryId: "L2", folderId: null },
     libraryName: "另一个",
   };
+  let calls = 0;
   let tasks: ImportTaskSnapshot[] = [other];
   fakeBackend({
-    import_tasks: () => tasks,
+    import_tasks: () => (++calls === 1 ? [{ ...other, report: null }] : tasks),
     dismiss_import: () => {
       tasks = [];
       return null;
@@ -350,7 +365,7 @@ it("回执轮询碰上浏览结果变化时只重读，不在卡片上留下“�
     import_tasks: () => {
       calls++;
       if (calls === 1) throw { code: "cursorExpired" };
-      return [receipt];
+      return calls === 2 ? [{ ...receipt, report: null }] : [receipt];
     },
   });
   render(menu());

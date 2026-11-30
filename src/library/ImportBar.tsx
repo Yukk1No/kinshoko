@@ -45,6 +45,7 @@ export type RunningImport = {
 export type FinishedImport = {
   taskId: string;
   report: ImportReport;
+  historical?: boolean;
   libraryId?: string;
   destination?: SaveDestination;
   libraryName?: string;

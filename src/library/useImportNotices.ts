@@ -110,6 +110,7 @@ export function useImportNotices({
       if (id) toast.update(id, notice.toast(view(taskId, id), show(id)));
       return;
     }
+    if (finished.historical) return;
     // 回执正开着时它已显示这个任务，不再另外提示。
     if (receipt) {
       shownNotices.current.set(taskId, null);
@@ -120,7 +121,7 @@ export function useImportNotices({
       onClose: () => shownNotices.current.set(taskId, null),
     });
     shownNotices.current.set(taskId, id);
-  }, [toast, finished?.taskId, notice?.key]);
+  }, [toast, finished?.taskId, finished?.historical, notice?.key]);
   // 安全模式或工作区变化时，别的任务留着的提示无法跟着收起数字，直接收起；所选任务的提示由上面原地更新。
   const selectedTask = finished?.taskId ?? null;
   const conceal = useEffectEvent(() => {

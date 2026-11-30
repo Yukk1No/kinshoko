@@ -123,6 +123,7 @@ it("a late start reply and cancel keep the submitted owner after selecting anoth
 
 it("retry starts at its original target and an explicit new choice matches the final submitted target", async () => {
   let submitted: unknown;
+  let calls = 0;
   const receipt = {
     taskId: "failed-B",
     destination: { libraryId: "B", folderId: null },
@@ -150,7 +151,7 @@ it("retry starts at its original target and an explicit new choice matches the f
         descendants: {},
       })),
     },
-    import_tasks: [receipt],
+    import_tasks: () => (++calls === 1 ? [{ ...receipt, report: null }] : [receipt]),
     import_contains_eagle: false,
     import_backups: [],
     start_import: (args) => {

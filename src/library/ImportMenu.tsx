@@ -92,6 +92,7 @@ export function ImportMenu({
   }, []);
   const optimistic = useRef(new Map<string, ImportTaskSnapshot>());
   const dismissed = useRef(new Set<string>());
+  const [historicalTasks, setHistoricalTasks] = useState<ReadonlySet<string>>(() => new Set());
   // 任务回执的轮询：有进行中的任务时每 400 ms 读一次进度；空闲时每次加倍、最长 3.2 s。
   // 安全模式或工作区变化后立即重读并回到 400 ms。内容没变时不更新状态，卡片不重新渲染。
   const poke = useRef<() => void>(() => {});
@@ -100,7 +101,8 @@ export function ImportMenu({
       epoch = 0,
       timer: ReturnType<typeof setTimeout> | undefined,
       delay = POLL_MIN,
-      last = "";
+      last = "",
+      hasSnapshot = false;
     const schedule = () => {
       clearTimeout(timer);
       if (alive) timer = setTimeout(refresh, delay);
@@ -126,6 +128,16 @@ export function ImportMenu({
         .then(
           (value) => {
             if (!alive || expected !== epoch) return;
+            if (!hasSnapshot) {
+              hasSnapshot = true;
+              setHistoricalTasks(
+                new Set(
+                  value
+                    .filter((task) => task.report && !task.finishing && !optimistic.current.has(task.taskId))
+                    .map((task) => task.taskId),
+                ),
+              );
+            }
             for (const t of value) optimistic.current.delete(t.taskId);
             const next = [...value, ...optimistic.current.values()].filter((t) => !dismissed.current.has(t.taskId));
             const busy = next.some((t) => t.report === null || t.finishing);
@@ -189,6 +201,7 @@ export function ImportMenu({
       ? {
           taskId: task.taskId,
           report: task.report,
+          historical: historicalTasks.has(task.taskId),
           libraryId: task.destination.libraryId,
           destination: task.destination,
           libraryName: task.libraryName,
@@ -308,6 +321,9 @@ export function ImportMenu({
         onSelectTask={setSelectedTask}
         ownerLabel={task ? t("owner", { library: task.libraryName, folder: task.folderName ?? t("unassigned") }) : null}
         onStarted={(id, fixed) => {
+          setHistoricalTasks((previous) =>
+            previous.has(id) ? new Set([...previous].filter((taskId) => taskId !== id)) : previous,
+          );
           if (fixed) {
             if (handPicked.current) {
               handPicked.current = false;
