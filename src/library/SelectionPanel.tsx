@@ -12,7 +12,7 @@ import type { ImageEdit } from "../bindings/ImageEdit";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { TaggingFailure } from "../bindings/TaggingFailure";
 import { editImages } from "../ipc";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { imageDetailKey, imageDetailMirror } from "./imageDetailMirror";
 import { TagPanel } from "./TagPanel";
 import { DEFAULT_SAFE_MODE_SCOPE, ratingInSafeScope } from "../shell/safeLens";
@@ -360,18 +360,11 @@ export function SelectionPanel({
     if (mirror.value !== null) setLoadedState({ key: currentDetailKey.current, libraryId, detail: mirror.value });
   }, [mirror.value, single, libraryId]);
 
-  // 读取失败：清空并报告一次；同一份失败不重复上报。镜像重读成功后错误消失，面板随之恢复。
-  const reported = useRef<unknown>(null);
+  // 每次读取失败都先清空已读结果；上报去重留在共用钩子里，不能吞掉这一步。镜像重读成功后错误消失，面板随之恢复。
   useEffect(() => {
-    if (mirror.error === null) {
-      reported.current = null;
-      return;
-    }
-    setLoadedState(null);
-    if (reported.current === mirror.error) return;
-    reported.current = mirror.error;
-    onError(mirror.error);
-  }, [mirror.error, onError]);
+    if (mirror.error !== null) setLoadedState(null);
+  }, [mirror.error]);
+  useMirrorErrorReport(mirror.error, onError);
   const failed = mirror.error !== null;
   const detail = loaded?.detail ?? null;
   const stale = loaded?.key !== detailKey;
