@@ -265,3 +265,15 @@ it("无效的图片拖放数据交给 onError", async () => {
   expect(props.onError).toHaveBeenCalledWith(expect.any(SyntaxError));
   expect(fake.calls("edit")).toEqual([]);
 });
+
+it("Alt 加别的修饰键再按方向键：按键被吃掉，文件夹不动也不折起（#839 K-3）", async () => {
+  const fake = fakeBackend({ workspace_directories: directories, move_folder: null });
+  await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "folderTree", id: "A-root" })} />));
+  const parent = within(section("A")).getByRole("button", { name: /^人物（/ });
+  expect(fireEvent.keyDown(parent, { key: "ArrowLeft", altKey: true, ctrlKey: true })).toBe(false);
+  const child = within(section("A")).getByRole("button", { name: "动作（1 张）" });
+  expect(fireEvent.keyDown(child, { key: "ArrowUp", altKey: true, shiftKey: true })).toBe(false);
+  await settle();
+  expect(within(section("A")).getByRole("button", { name: "动作（1 张）" })).toBeTruthy();
+  expect(fake.calls("move_folder")).toEqual([]);
+});

@@ -19,6 +19,7 @@ import { DEFAULT_SAFE_MODE_SCOPE, ratingInSafeScope } from "../shell/safeLens";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
+import { keymapRegistry } from "../keymap/registry";
 
 type Props = {
   libraryId: string;
@@ -228,7 +229,7 @@ function Detail({
               setDraft(e.target.value);
             }}
             onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+              if (keymapRegistry.matches("inspector.saveNote", e.nativeEvent)) {
                 e.preventDefault();
                 flushNote(draftRef.current);
               }

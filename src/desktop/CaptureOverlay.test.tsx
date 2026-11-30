@@ -217,6 +217,20 @@ describe("调整已有选区（与常见截图工具相同）", () => {
     expect(sent("finish_capture")).toEqual([]);
   });
 
+  it("聚焦在 dock 按钮上：Enter 让给按钮，Esc 与 F3 照常（#839 K-3）", async () => {
+    const { root } = await open();
+    select(root, [100, 80], [200, 160]);
+    const copy = screen.getByRole("button", { name: /^复制/ });
+    copy.focus();
+    expect(fireEvent.keyDown(copy, { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(copy, { key: "Escape", ctrlKey: true })).toBe(false);
+    expect(fireEvent.keyDown(copy, { key: "F3" })).toBe(false);
+    expect(sent("cancel_capture")).toEqual([{ token: "tok" }]);
+    expect(sent("finish_capture")).toEqual([
+      { region: { x: 125, y: 100, width: 125, height: 100 }, action: "pin", token: "tok" },
+    ]);
+  });
+
   it("拖动中读数按帧合并，松手立即再问一次；键盘监听不随拖动重装（#716）", async () => {
     const frames = new Map<number, FrameRequestCallback>();
     let nextFrame = 1;
