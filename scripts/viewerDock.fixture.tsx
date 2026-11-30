@@ -31,11 +31,24 @@ flushSync(() => createRoot(document.getElementById("fixture")!).render(<Fixture 
 
 const box = (element: Element) => element.getBoundingClientRect().toJSON();
 const stage = document.querySelector(".viewer-stage")!;
-const toolbar = stage.querySelector(".k-dock")!;
-const controls = [...toolbar.querySelectorAll(".k-dock-item")].map((button) => ({
-  id: button.parentElement!.dataset.dockId,
-  ...box(button),
-}));
+const toolbar = document.querySelector(".viewer-dock .k-dock")!;
+const controls = [...toolbar.querySelectorAll(".k-dock-item")].map((button) => {
+  const rect = box(button);
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  const points = [
+    [x, y],
+    [rect.left + 2, y],
+    [rect.right - 2, y],
+    [x, rect.top + 2],
+    [x, rect.bottom - 2],
+  ];
+  return {
+    id: button.parentElement!.dataset.dockId,
+    ...rect,
+    reachable: points.every(([x, y]) => button.contains(document.elementFromPoint(x, y))),
+  };
+});
 const result = { stage: box(stage), dock: box(toolbar), image: box(document.getElementById("reference")!), controls };
 const send = (extra: object) => parent.postMessage({ ...result, ...extra }, "*");
 const trigger = toolbar.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]');

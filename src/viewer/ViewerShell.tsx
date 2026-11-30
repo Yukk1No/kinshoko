@@ -123,18 +123,17 @@ export function ViewerShell({
           render={<div className="viewer-stage" ref={stage} data-background={background} {...stageProps} />}
         >
           {children}
-          <div className="viewer-dock">
-            <ViewerDock
-              width={geometry.viewport.width}
-              {...dock}
-              restoreDetailsFocus={() => {
-                const viewer = root.current;
-                (
-                  viewer?.querySelector<HTMLButtonElement>('[data-dock-id="inspector"] button:not(:disabled)') ?? viewer
-                )?.focus({ preventScroll: true });
-              }}
-            />
-          </div>
+          <ViewerDock
+            viewport={geometry.viewport}
+            flight={flight}
+            {...dock}
+            restoreDetailsFocus={() => {
+              const viewer = root.current;
+              (
+                viewer?.querySelector<HTMLButtonElement>('[data-dock-id="inspector"] button:not(:disabled)') ?? viewer
+              )?.focus({ preventScroll: true });
+            }}
+          />
         </ContextMenu.Trigger>
         {menu}
       </ContextMenu.Root>

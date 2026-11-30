@@ -28,6 +28,8 @@ const cases = [
     visible: ["fit", "pixels", "overflow"],
   },
   { label: "872 × 800 at 200%", width: 872, scale: 2, stageWidth: 92, visible: ["overflow"] },
+  { label: "704 × 800 at 200%", width: 704, scale: 2, stageWidth: 8, visible: ["overflow"], fallback: true },
+  { label: "640 × 800 at 175%", width: 640, scale: 1.75, stageWidth: 22, visible: ["overflow"], fallback: true },
   { label: "1440 × 800 at 200%", width: 1440, scale: 2, stageWidth: 336, visible: controls },
   { label: "1024 × 800 at 100%", width: 1024, scale: 1, stageWidth: 688, visible: controls },
 ];
@@ -51,7 +53,7 @@ async function render() {
     @layer base { ${css("src/styles/base.css")} }
     @layer ui { ${css("src/ui/ui.css")} ${css("src/ui/ui-dock.css")} ${css("src/ui/menu.css")} }
     @layer feature { ${css("src/viewer/viewer.css")} }
-    #fixture { position: absolute; top: 54px; bottom: 4px; left: 56px; }
+    #fixture { position: absolute; top: 54px; bottom: 4px; left: 56px; overflow: hidden; }
     </style>`;
   const html = `<!doctype html><meta charset="utf-8">
     <pre id="geometry">null</pre>
@@ -117,7 +119,7 @@ describe.skipIf(!browser)("viewer dock rendered geometry", () => {
   it.each(cases)(
     "contains one row and any open menus at $label",
     { timeout: 60000 },
-    async ({ label, width, scale, visible }) => {
+    async ({ label, width, scale, visible, fallback }) => {
       measurements ??= render();
       const {
         stage,
@@ -131,13 +133,14 @@ describe.skipIf(!browser)("viewer dock rendered geometry", () => {
       expect(new Set(buttons.map((button) => button.top)).size).toBe(1);
       expect(buttons.map(({ id }) => id)).toEqual(visible);
       for (const button of buttons) {
-        expect(button.left).toBeGreaterThanOrEqual(Math.max(stage.left, dock.left));
-        expect(button.right).toBeLessThanOrEqual(Math.min(stage.right, dock.right));
-        expect(button.top).toBeGreaterThanOrEqual(Math.max(stage.top, dock.top));
-        expect(button.bottom).toBeLessThanOrEqual(Math.min(stage.bottom, dock.bottom));
+        expect(button.reachable).toBe(true);
+        expect(button.left).toBeGreaterThanOrEqual(Math.max(fallback ? 0 : stage.left, dock.left));
+        expect(button.right).toBeLessThanOrEqual(Math.min(fallback ? width / scale : stage.right, dock.right));
+        expect(button.top).toBeGreaterThanOrEqual(Math.max(fallback ? 0 : stage.top, dock.top));
+        expect(button.bottom).toBeLessThanOrEqual(Math.min(fallback ? 800 / scale : stage.bottom, dock.bottom));
         expect([button.width, button.height]).toEqual([40, 40]);
       }
-      expect(image.top + image.height / 2).toBeLessThan(dock.top);
+      if (!fallback) expect(image.top + image.height / 2).toBeLessThan(dock.top);
       if (visible === controls) {
         expect(dock.width).toBe(334);
         expect(menu).toBeNull();

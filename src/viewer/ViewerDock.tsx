@@ -1,8 +1,11 @@
 import { MoreHorizontal } from "kubai-icons-react/line";
 import { useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Dock, type DockEntry, type DockItem } from "../ui/Dock";
 import { Menu, MenuCheckboxItem, MenuItem, MenuRadioItem, MenuSeparator, MenuSubmenu } from "../ui/Menu";
+import type { ViewerFlightAttr } from "./ViewerFlight";
+import type { ViewerGeometry } from "./useViewerGeometry";
 
 type Props = {
   label: string;
@@ -28,28 +31,42 @@ function ToolLabel({ icon, label }: Pick<DockEntry, "icon" | "label">) {
 }
 
 export function ViewerDock({
-  width,
+  viewport,
   items,
   onSelect,
   value,
   label,
   restoreDetailsFocus,
-}: Props & { width: number; restoreDetailsFocus: () => void }) {
+  flight,
+}: Props & { viewport: ViewerGeometry["viewport"]; restoreDetailsFocus: () => void; flight?: ViewerFlightAttr }) {
   const { t } = useTranslation("viewer");
-  const detailsFromOverflow = useRef(false);
-  const fits = dockWidth(items) <= width;
-  useLayoutEffect(() => {
-    if (!fits || !detailsFromOverflow.current) return;
-    detailsFromOverflow.current = false;
-    if (document.activeElement === document.body) restoreDetailsFocus();
-  }, [fits, restoreDetailsFocus]);
-  if (fits) return <Dock label={label} value={value} items={items} onSelect={onSelect} />;
-
   const overflow: DockItem = {
     id: "overflow",
     label: t("tools.more"),
     icon: <MoreHorizontal size={19} strokeWidth={1.75} trigger="parent" />,
   };
+  const detailsFromOverflow = useRef<{ detached: boolean } | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const width = viewport.width;
+  const fits = dockWidth(items) <= width;
+  const overflowWidth = dockWidth([overflow]);
+  const detached = width < overflowWidth;
+  useLayoutEffect(() => {
+    const previous = detailsFromOverflow.current;
+    if (!previous || (!fits && detached === previous.detached)) return;
+    detailsFromOverflow.current = null;
+    if (document.activeElement !== document.body) return;
+    const replacement = root.current?.querySelector<HTMLButtonElement>('[data-dock-id="overflow"] button');
+    if (replacement) replacement.focus({ preventScroll: true });
+    else restoreDetailsFocus();
+  }, [fits, detached, restoreDetailsFocus]);
+  if (fits)
+    return (
+      <div ref={root} className="viewer-dock">
+        <Dock label={label} value={value} items={items} onSelect={onSelect} />
+      </div>
+    );
+
   let split = items.length;
   let visible: DockItem[] = [overflow];
   while (split > 0) {
@@ -112,7 +129,7 @@ export function ViewerDock({
           kbd={item.shortcut}
           disabled={item.disabled}
           onClick={() => {
-            detailsFromOverflow.current = item.id === "inspector";
+            detailsFromOverflow.current = item.id === "inspector" ? { detached } : null;
             onSelect(item.id);
           }}
         >
@@ -140,5 +157,33 @@ export function ViewerDock({
       {actions}
     </>
   );
-  return <Dock label={label} value={value} items={visible} onSelect={onSelect} />;
+  const dock = <Dock label={label} value={value} items={visible} onSelect={onSelect} />;
+  if (!detached)
+    return (
+      <div ref={root} className="viewer-dock">
+        {dock}
+      </div>
+    );
+
+  return (
+    <>
+      <div className="viewer-dock" style={{ blockSize: overflowWidth }} aria-hidden="true" />
+      {createPortal(
+        <div
+          ref={root}
+          className="viewer-dock"
+          data-detached=""
+          data-flight={flight}
+          inert={flight === "fly-in" || flight === "land" || flight === "fade-out"}
+          style={{
+            left: `clamp(8px, ${viewport.left}px, calc(100% - ${overflowWidth + 8}px))`,
+            bottom: `max(8px, calc(100% - ${viewport.top + viewport.height - 16}px))`,
+          }}
+        >
+          {dock}
+        </div>,
+        document.body,
+      )}
+    </>
+  );
 }

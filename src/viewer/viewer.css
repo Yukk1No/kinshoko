@@ -257,6 +257,17 @@
   cursor: default;
 }
 
+.viewer-dock[data-detached] {
+  position: fixed;
+  inset-inline-end: auto;
+  z-index: var(--z-pane-float);
+}
+
+.viewer-dock[data-detached][inert] {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .viewer-dock .k-dock-cell:has(> .k-dock-tray) {
   position: static;
 }
