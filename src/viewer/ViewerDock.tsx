@@ -58,18 +58,23 @@ export function ViewerDock({
   const width = viewport.width;
   const fits = dockWidth(items) <= width;
   const overflowWidth = dockWidth([overflow]);
-  const detached = width < overflowWidth;
+  const stageHasSize = width > 0 || viewport.height > 0;
+  const detached = stageHasSize && width < overflowWidth;
   useLayoutEffect(() => {
     const previous = detailsFromOverflow.current;
     const removed = removedFocusedTrigger.current;
     removedFocusedTrigger.current = null;
+    if (!stageHasSize) {
+      detailsFromOverflow.current = null;
+      return;
+    }
     if (!(removed && !removed.isConnected) && (!previous || (!fits && detached === previous.detached))) return;
     detailsFromOverflow.current = null;
     if (document.activeElement !== document.body) return;
     const replacement = root.current?.querySelector<HTMLButtonElement>('[data-dock-id="overflow"] button');
     if (replacement) replacement.focus({ preventScroll: true });
     else restoreDetailsFocus();
-  }, [fits, detached, restoreDetailsFocus]);
+  }, [stageHasSize, fits, detached, restoreDetailsFocus]);
   if (fits)
     return (
       <div ref={root} className="viewer-dock">

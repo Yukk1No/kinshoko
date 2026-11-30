@@ -143,6 +143,29 @@ describe("Viewer Dock overflow", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it("removes the detached Dock when the workspace is hidden and restores it when shown", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.closest("[hidden]") ? 0 : 8;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.closest("[hidden]") ? 0 : 800;
+    });
+    const fixture = (hidden: boolean) => (
+      <div className="app-workspace" hidden={hidden}>
+        <Viewer libraryId="L1" card={card} onClose={() => {}} />
+      </div>
+    );
+    const { rerender } = render(fixture(false));
+    expect(screen.getByRole("button", { name: "更多操作" }).closest("[data-detached]")).not.toBeNull();
+    rerender(fixture(true));
+    fireEvent.resize(window);
+    expect(screen.queryByRole("button", { name: "更多操作" })).toBeNull();
+    expect(document.querySelector(".viewer-dock[data-detached]")).toBeNull();
+    rerender(fixture(false));
+    fireEvent.resize(window);
+    expect(screen.getByRole("button", { name: "更多操作" }).closest("[data-detached]")).not.toBeNull();
+  });
+
   it("offers all four Background swatches in the narrow Dock's overflow", async () => {
     narrowStage();
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
