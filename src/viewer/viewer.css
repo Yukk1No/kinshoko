@@ -249,11 +249,45 @@
 
 .viewer-dock {
   position: absolute;
-  left: 50%;
+  inset-inline: 0;
+  inline-size: max-content;
+  margin-inline: auto;
   bottom: 16px;
-  transform: translateX(-50%);
   z-index: 4;
   cursor: default;
+}
+
+.viewer-dock[data-detached] {
+  position: fixed;
+  inset-inline-end: auto;
+  z-index: var(--z-pane-float);
+}
+
+.viewer-dock[data-detached][inert] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.viewer-dock .k-dock-cell:has(> .k-dock-tray) {
+  position: static;
+}
+
+.viewer-dock .k-dock-tray {
+  bottom: calc(100% + 2px);
+  left: auto;
+  right: 8px;
+  translate: none;
+}
+
+.viewer-menu-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.viewer-menu-icon {
+  display: flex;
+  align-items: center;
 }
 
 .viewer-message {

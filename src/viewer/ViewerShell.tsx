@@ -2,9 +2,10 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useLayoutEffect, us
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useTranslation } from "react-i18next";
 import { type KeymapAction, keymapRegistry } from "../keymap/registry";
-import { Dock, type DockItem } from "../ui/Dock";
+import type { DockItem } from "../ui/Dock";
 import { isMenuKey, openMenuAt } from "../ui/menuKey";
 import { ViewerBar } from "./ViewerBar";
+import { ViewerDock } from "./ViewerDock";
 import type { ViewerFlightAttr } from "./ViewerFlight";
 import type { ViewerGeometry } from "./useViewerGeometry";
 
@@ -123,9 +124,17 @@ export function ViewerShell({
           render={<div className="viewer-stage" ref={stage} data-background={background} {...stageProps} />}
         >
           {children}
-          <div className="viewer-dock">
-            <Dock label={dock.label} items={dock.items} value={dock.value} onSelect={dock.onSelect} />
-          </div>
+          <ViewerDock
+            viewport={geometry.viewport}
+            flight={flight}
+            {...dock}
+            restoreDetailsFocus={() => {
+              const viewer = root.current;
+              (
+                viewer?.querySelector<HTMLButtonElement>('[data-dock-id="inspector"] button:not(:disabled)') ?? viewer
+              )?.focus({ preventScroll: true });
+            }}
+          />
         </ContextMenu.Trigger>
         {menu}
       </ContextMenu.Root>

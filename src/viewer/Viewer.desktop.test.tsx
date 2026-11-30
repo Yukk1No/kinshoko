@@ -96,6 +96,17 @@ describe("从查看器钉到桌面（#65）", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it("keeps the selection dock above the viewer dock", () => {
+    render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
+    const stage = screen.getByAltText("正在查看的参考图").parentElement!;
+
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 110, clientY: 650, button: 0, shiftKey: true });
+    fireEvent.pointerMove(stage, { pointerId: 1, clientX: 150, clientY: 690 });
+    fireEvent.pointerUp(stage, { pointerId: 1 });
+    const selectionDock = cropReadout("40 × 40").parentElement!;
+    expect(selectionDock.style.top).toBe("704px");
+  });
+
   it.each([
     ["L1", "b"],
     ["L2", "a"],
