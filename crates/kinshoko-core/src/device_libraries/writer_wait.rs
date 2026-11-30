@@ -22,7 +22,7 @@ pub enum WriterAccess {
     Waiting(ImportFinishWait),
 }
 
-/// 导入收尾结束的通知；每次收尾结束、回执关闭或取消登记都前进一代。
+/// 导入收尾结束或取消登记时通知等待中的整理请求重新检查。
 #[derive(Default)]
 pub(super) struct FinishSignal {
     generation: Mutex<u64>,

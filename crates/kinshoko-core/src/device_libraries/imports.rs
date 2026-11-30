@@ -1,35 +1,157 @@
 //! 导入任务的归属与查询。
 
 use super::*;
+use crate::CommandError;
 
 pub(super) struct OwnedImport {
-    pub(super) snapshot: ImportTaskSnapshot,
-    pub(super) task: Option<ImportTask>,
-    pub(super) library: Option<Arc<Library>>,
+    task_id: String,
+    destination: SaveDestination,
+    library_name: String,
+    folder_name: Option<String>,
+    // Taken only to move the task or report into the next phase.
+    phase: Option<ImportPhase>,
 }
+
+enum ImportPhase {
+    Processing {
+        task: ImportTask,
+        // Retain the writer while the task can still write content.
+        _library: Arc<Library>,
+        publication: Publication,
+    },
+    Publishing(ProcessedContent),
+    Complete {
+        content: ProcessedContent,
+        warning: Option<CommandError>,
+    },
+}
+
+enum Publication {
+    Pending,
+    // Either publication was unnecessary or its outcome arrived before content finished.
+    Resolved(Option<CommandError>),
+}
+
+struct ProcessedContent {
+    progress: ImportProgress,
+    report: ImportReport,
+}
+
+enum PublicationUpdate {
+    Ignored,
+    Recorded,
+    Finished,
+}
+
 impl OwnedImport {
-    pub(super) fn settle(&mut self, wait: bool) {
-        if let Some(task) = &self.task {
-            self.snapshot.progress = task.progress();
-        }
-        if self
-            .task
-            .as_ref()
-            .is_some_and(|task| wait || task.is_finished())
-        {
-            let report = self.task.take().expect("running task").wait();
-            self.snapshot.report = Some(report);
-            self.library = None;
+    fn phase(&self) -> &ImportPhase {
+        self.phase.as_ref().expect("import phase")
+    }
+
+    pub(super) fn belongs_to(&self, library_id: &str) -> bool {
+        self.destination.library_id == library_id
+    }
+
+    fn check_owner(&self, library_id: &str) -> Result<(), DeviceLibraryError> {
+        if self.belongs_to(library_id) {
+            Ok(())
+        } else {
+            Err(DeviceLibraryError::StaleLibrary)
         }
     }
+
+    pub(super) fn settle(&mut self, wait: bool) {
+        let Some(ImportPhase::Processing {
+            task,
+            _library,
+            publication,
+        }) = self.phase.take_if(|phase| {
+            matches!(phase, ImportPhase::Processing { task, .. } if wait || task.is_finished())
+        }) else {
+            return;
+        };
+        let content = ProcessedContent {
+            progress: task.progress(),
+            report: task.wait(),
+        };
+        self.phase = Some(match publication {
+            Publication::Pending => ImportPhase::Publishing(content),
+            Publication::Resolved(warning) => ImportPhase::Complete { content, warning },
+        });
+    }
+
     pub(super) fn cancel(&self) {
-        if let Some(task) = &self.task {
+        if let ImportPhase::Processing { task, .. } = self.phase() {
             task.cancel();
         }
     }
-    /// 内容已处理完、定义发布还没结束：导入在收尾。
-    pub(super) fn is_finishing(&self) -> bool {
-        self.snapshot.finishing && self.task.as_ref().is_none_or(ImportTask::is_finished)
+
+    pub(super) fn finishing_library_name(&self, library_id: &str) -> Option<&str> {
+        (self.belongs_to(library_id) && matches!(self.phase(), ImportPhase::Publishing(_)))
+            .then_some(&self.library_name)
+    }
+
+    fn check_dismissible(&mut self) -> Result<(), DeviceLibraryError> {
+        self.settle(false);
+        match self.phase() {
+            ImportPhase::Complete { .. } => Ok(()),
+            _ => Err(DeviceLibraryError::StaleLibrary),
+        }
+    }
+
+    fn complete_publication(&mut self, warning: Option<CommandError>) -> PublicationUpdate {
+        self.settle(false);
+        let mut phase = self.phase.take().expect("import phase");
+        let update = match phase {
+            ImportPhase::Processing {
+                ref mut publication,
+                ..
+            } if matches!(publication, Publication::Pending) => {
+                *publication = Publication::Resolved(warning);
+                PublicationUpdate::Recorded
+            }
+            ImportPhase::Publishing(content) => {
+                phase = ImportPhase::Complete { content, warning };
+                PublicationUpdate::Finished
+            }
+            _ => PublicationUpdate::Ignored,
+        };
+        self.phase = Some(phase);
+        update
+    }
+
+    fn snapshot(&self) -> ImportTaskSnapshot {
+        let (progress, report, finishing, warning) = match self.phase() {
+            ImportPhase::Processing {
+                task, publication, ..
+            } => {
+                // The wire flag means publication is pending, including during processing.
+                let (finishing, warning) = match publication {
+                    Publication::Pending => (true, None),
+                    Publication::Resolved(warning) => (false, warning.as_ref()),
+                };
+                (task.progress(), None, finishing, warning)
+            }
+            ImportPhase::Publishing(content) => {
+                (content.progress, Some(&content.report), true, None)
+            }
+            ImportPhase::Complete { content, warning } => (
+                content.progress,
+                Some(&content.report),
+                false,
+                warning.as_ref(),
+            ),
+        };
+        ImportTaskSnapshot {
+            task_id: self.task_id.clone(),
+            destination: self.destination.clone(),
+            library_name: self.library_name.clone(),
+            folder_name: self.folder_name.clone(),
+            progress,
+            report: report.cloned(),
+            finishing,
+            warnings: warning.cloned().into_iter().collect(),
+        }
     }
 }
 
@@ -65,6 +187,26 @@ impl DeviceLibraries {
         destination: SaveDestination,
         source: ImportSource,
         options: ImportOptions,
+    ) -> Result<String, DeviceLibraryError> {
+        self.start_owned_import(destination, source, options, Publication::Resolved(None))
+    }
+
+    /// Start a task whose adapter will report the outcome of publishing its library definitions.
+    pub fn start_import_to_with_publication(
+        &mut self,
+        destination: SaveDestination,
+        source: ImportSource,
+        options: ImportOptions,
+    ) -> Result<String, DeviceLibraryError> {
+        self.start_owned_import(destination, source, options, Publication::Pending)
+    }
+
+    fn start_owned_import(
+        &mut self,
+        destination: SaveDestination,
+        source: ImportSource,
+        options: ImportOptions,
+        publication: Publication,
     ) -> Result<String, DeviceLibraryError> {
         let library = self.write(&destination.library_id)?;
         library
@@ -115,18 +257,15 @@ impl DeviceLibraries {
         self.tasks.insert(
             id.clone(),
             OwnedImport {
-                snapshot: ImportTaskSnapshot {
-                    task_id: id.clone(),
-                    destination,
-                    library_name: library.info().name.clone(),
-                    folder_name,
-                    progress: task.progress(),
-                    report: None,
-                    finishing: false,
-                    warnings: Vec::new(),
-                },
-                task: Some(task),
-                library: Some(library),
+                task_id: id.clone(),
+                destination,
+                library_name: library.info().name.clone(),
+                folder_name,
+                phase: Some(ImportPhase::Processing {
+                    task,
+                    _library: library,
+                    publication,
+                }),
             },
         );
         Ok(id)
@@ -134,9 +273,7 @@ impl DeviceLibraries {
 
     pub fn cancel_import(&self, library_id: &str, task_id: &str) -> Result<(), DeviceLibraryError> {
         if let Some(task) = self.tasks.get(task_id) {
-            if task.snapshot.destination.library_id != library_id {
-                return Err(DeviceLibraryError::StaleLibrary);
-            }
+            task.check_owner(library_id)?;
             task.cancel();
         }
         Ok(())
@@ -145,10 +282,14 @@ impl DeviceLibraries {
     /// Includes completed real receipts until the user dismisses them. Polling never
     /// waits for a running task or changes the active provider.
     pub fn import_tasks(&mut self) -> Vec<ImportTaskSnapshot> {
-        for task in self.tasks.values_mut() {
-            task.settle(false);
-        }
-        let mut snapshots: Vec<_> = self.tasks.values().map(|t| t.snapshot.clone()).collect();
+        let mut snapshots: Vec<_> = self
+            .tasks
+            .values_mut()
+            .map(|task| {
+                task.settle(false);
+                task.snapshot()
+            })
+            .collect();
         snapshots.sort_by(|a, b| a.task_id.cmp(&b.task_id));
         snapshots
     }
@@ -156,7 +297,7 @@ impl DeviceLibraries {
     pub fn import_task(&mut self, task_id: &str) -> Option<ImportTaskSnapshot> {
         let task = self.tasks.get_mut(task_id)?;
         task.settle(false);
-        Some(task.snapshot.clone())
+        Some(task.snapshot())
     }
 
     pub fn dismiss_import(
@@ -165,13 +306,8 @@ impl DeviceLibraries {
         task_id: &str,
     ) -> Result<(), DeviceLibraryError> {
         if let Some(task) = self.tasks.get_mut(task_id) {
-            task.settle(false);
-            if task.snapshot.destination.library_id != library_id
-                || task.task.is_some()
-                || task.snapshot.finishing
-            {
-                return Err(DeviceLibraryError::StaleLibrary);
-            }
+            task.check_owner(library_id)?;
+            task.check_dismissible()?;
         }
         if self
             .import_preview
@@ -181,38 +317,28 @@ impl DeviceLibraries {
             self.close_import_preview(None);
         }
         self.tasks.remove(task_id);
-        self.finished.advance();
         Ok(())
     }
 
-    /// The adapter owns post-import publication; its result stays on the original receipt.
-    pub fn defer_import_completion(&mut self, task_id: &str) -> Result<(), DeviceLibraryError> {
-        let task = self
-            .tasks
-            .get_mut(task_id)
-            .ok_or(DeviceLibraryError::StaleLibrary)?;
-        task.snapshot.finishing = true;
-        Ok(())
-    }
+    /// Record the first publication outcome on the original receipt. Returns whether it was new.
     pub fn complete_import_publication(
         &mut self,
         library_id: &str,
         task_id: &str,
-        warning: Option<crate::CommandError>,
-    ) -> Result<(), DeviceLibraryError> {
+        warning: Option<CommandError>,
+    ) -> Result<bool, DeviceLibraryError> {
         let task = self
             .tasks
             .get_mut(task_id)
             .ok_or(DeviceLibraryError::StaleLibrary)?;
-        if task.snapshot.destination.library_id != library_id {
-            return Err(DeviceLibraryError::StaleLibrary);
+        task.check_owner(library_id)?;
+        match task.complete_publication(warning) {
+            PublicationUpdate::Ignored => Ok(false),
+            PublicationUpdate::Recorded => Ok(true),
+            PublicationUpdate::Finished => {
+                self.finished.advance();
+                Ok(true)
+            }
         }
-        task.settle(false);
-        task.snapshot.finishing = false;
-        if let Some(warning) = warning {
-            task.snapshot.warnings.push(warning);
-        }
-        self.finished.advance();
-        Ok(())
     }
 }

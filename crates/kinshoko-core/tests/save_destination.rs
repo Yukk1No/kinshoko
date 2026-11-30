@@ -335,14 +335,21 @@ fn publication_failure_stays_on_its_original_task_receipt_after_browsing_changes
     let mut device = kinshoko_core::DeviceLibraries::open(&dir.path().join("app")).unwrap();
     let a = device.create(&dir.path().join("a"), "原保存库").unwrap();
     let task = device
-        .start_import(&a.info().id, ImportSource { paths: vec![] })
+        .start_import_to_with_publication(
+            SaveDestination {
+                library_id: a.info().id.clone(),
+                folder_id: None,
+            },
+            ImportSource { paths: vec![] },
+            ImportOptions::default(),
+        )
         .unwrap();
-    device.defer_import_completion(&task).unwrap();
     let b = device.create(&dir.path().join("b"), "新浏览库").unwrap();
     assert!(
         device.import_task(&task).unwrap().finishing,
         "保存内容后的定义发布也必须属于原任务"
     );
+    assert!(device.dismiss_import(&a.info().id, &task).is_err());
     assert!(
         device
             .complete_import_publication(&b.info().id, &task, None)
@@ -367,6 +374,37 @@ fn publication_failure_stays_on_its_original_task_receipt_after_browsing_changes
     assert_eq!(receipt.destination.library_id, a.info().id);
     assert_eq!(receipt.warnings.len(), 1);
     assert_eq!(device.current().unwrap().info().id, b.info().id);
+}
+
+#[test]
+fn repeating_publication_completion_keeps_only_the_first_result() {
+    use kinshoko_core::{CommandError, DeviceLibraries};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(&dir.path().join("app")).unwrap();
+    let library = device.create(&dir.path().join("a"), "A").unwrap();
+    let id = &library.info().id;
+    let task = device
+        .start_import_to_with_publication(
+            SaveDestination {
+                library_id: id.clone(),
+                folder_id: None,
+            },
+            ImportSource { paths: vec![] },
+            ImportOptions::default(),
+        )
+        .unwrap();
+
+    for detail in ["first", "second"] {
+        device
+            .complete_import_publication(id, &task, Some(CommandError::system(detail)))
+            .unwrap();
+    }
+
+    let receipt = device.import_task(&task).unwrap();
+    assert!(!receipt.finishing);
+    assert_eq!(receipt.warnings.len(), 1);
+    assert_eq!(receipt.warnings[0].to_string(), "first");
 }
 
 #[test]

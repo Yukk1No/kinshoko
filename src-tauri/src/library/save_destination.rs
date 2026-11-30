@@ -9,6 +9,14 @@ pub(super) fn fixed_library<R: Runtime>(
     app: &AppHandle<R>,
     destination: &SaveDestination,
 ) -> Result<Arc<Library>, CommandError> {
+    with_fixed_library(app, destination, Ok)
+}
+
+fn with_fixed_library<R: Runtime, T>(
+    app: &AppHandle<R>,
+    destination: &SaveDestination,
+    action: impl FnOnce(Arc<Library>) -> Result<T, CommandError>,
+) -> Result<T, CommandError> {
     let state = app.state::<LibraryState>();
     let _transition = state.session.transition();
     let library = with_libraries(&state, |device| device.write(&destination.library_id))?;
@@ -17,7 +25,7 @@ pub(super) fn fixed_library<R: Runtime>(
         .map_err(CommandError::from)?;
     state.configure_library(&library);
     library.set_safe_mode(saved_safe_mode(app));
-    Ok(library)
+    action(library)
 }
 
 /// A fixed owner is retained through content writes and optional definition publication.
@@ -57,6 +65,16 @@ pub(super) fn publish_saved<R: Runtime>(
     app: &AppHandle<R>,
     library: &Library,
 ) -> Result<(), CommandError> {
+    let publication = publish_definitions(app, library);
+    // The content commit has already landed even if its definitions could not be saved.
+    publish(app, AppNotice::LibraryWriteCommitted);
+    publication
+}
+
+fn publish_definitions<R: Runtime>(
+    app: &AppHandle<R>,
+    library: &Library,
+) -> Result<(), CommandError> {
     let state = app.state::<LibraryState>();
     let validated = library
         .validate_destination(&SaveDestination {
@@ -70,7 +88,7 @@ pub(super) fn publish_saved<R: Runtime>(
                 |error| format!("内容处理结果已保留，资料库标签定义未更新：{error}。可在统一标签目录重试保存定义。"),
             )
         });
-    let publication = validated.and_then(|()| {
+    validated.and_then(|()| {
         state
             .session
             .with_catalog(|catalog| catalog.publish_library_definitions(library))
@@ -85,19 +103,17 @@ pub(super) fn publish_saved<R: Runtime>(
                 },
             )
         })
-    });
-    // The content commit has already landed even if its definitions could not be saved.
-    publish(app, AppNotice::LibraryWriteCommitted);
-    publication
+    })
 }
 fn complete<R: Runtime>(app: &AppHandle<R>, owner: &str, id: &str, warning: Option<CommandError>) {
     let state = app.state::<LibraryState>();
-    if let Err(error) = with_libraries(&state, |device| {
+    match with_libraries(&state, |device| {
         device.complete_import_publication(owner, id, warning)
     }) {
-        crate::run_log::error("无法记录原导入任务的收尾结果", error);
+        Ok(true) => publish(app, AppNotice::LibraryWriteCommitted),
+        Ok(false) => (),
+        Err(error) => crate::run_log::error("无法记录原导入任务的收尾结果", error),
     }
-    publish(app, AppNotice::LibraryWriteCommitted);
 }
 pub(super) fn begin<R: Runtime>(
     app: &AppHandle<R>,
@@ -105,15 +121,15 @@ pub(super) fn begin<R: Runtime>(
     source: ImportSource,
     options: ImportOptions,
 ) -> Result<String, CommandError> {
-    let library = fixed_library(app, &destination)?;
-    let events = library.events();
     let state = app.state::<LibraryState>();
-    let id = with_libraries(&state, |device| {
-        let id = device.start_import_to(destination.clone(), source, options)?;
-        device.defer_import_completion(&id)?;
-        Ok(id)
+    let (library, events, id) = with_fixed_library(app, &destination, |library| {
+        // Subscribe to the fixed writer before its task starts, under the same transition lock.
+        let events = library.events();
+        let id = with_libraries(&state, |device| {
+            device.start_import_to_with_publication(destination.clone(), source, options)
+        })?;
+        Ok((library, events, id))
     })?;
-    // Subscribe before starting, so even a one-item task cannot finish before observation.
     let (worker, task_id) = (app.clone(), id.clone());
     if let Err(error) = std::thread::Builder::new()
         .name("kinshoko-import-owner".into())
@@ -122,7 +138,7 @@ pub(super) fn begin<R: Runtime>(
                 if let LibraryEvent::TaskFinished { task_id: id, .. } = event
                     && id == task_id
                 {
-                    let warning = publish_saved(&worker, &library).err();
+                    let warning = publish_definitions(&worker, &library).err();
                     complete(&worker, &library.info().id, &task_id, warning);
                     break;
                 }
