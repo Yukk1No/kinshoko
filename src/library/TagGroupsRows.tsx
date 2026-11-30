@@ -3,6 +3,7 @@ import { Tags, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { KeyboardEvent } from "react";
 import { i18n } from "../i18n";
+import { escapeKey } from "../keymap/escape";
 import { isComposingKey } from "../ui/composing";
 import { Combobox } from "../ui/Combobox";
 import { Select, type SelectOption } from "../ui/Select";
@@ -18,12 +19,9 @@ const KINDS: (TagNamespace | "")[] = ["", "artist", "character", "work", "genera
 export const kindLabel = (kind: TagNamespace | "") => i18n.t(`tagGroups:kind.${kind || "custom"}`);
 const kindOptions = (): SelectOption<TagNamespace | "">[] => KINDS.map((value) => ({ value, label: kindLabel(value) }));
 
-/** Esc 只收起这一行编辑，不连带关掉外面的“编辑分组”对话框。 */
+/** Esc 只收起这一行编辑，不连带关掉外面的“编辑分组”对话框；输入法选字时的 Esc 不收起。 */
 export function escape(e: KeyboardEvent, done: () => void) {
-  if (e.key !== "Escape") return;
-  e.preventDefault();
-  e.stopPropagation();
-  done();
+  if (escapeKey(e)) done();
 }
 
 /** 新建标签分组：列表末行展开成一行，名称和分组内容（自己挑选成员，或列出一个命名空间的全部标签）。 */
@@ -49,9 +47,9 @@ export function NewGroup({
         value={name}
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => {
+          escape(e, () => onDone(null));
           if (isComposingKey(e)) return;
           if (e.key === "Enter") submit();
-          escape(e, () => onDone(null));
         }}
       />
       <Select label={t("kindLabel")} className="k-group-kind" value={kind} onChange={setKind} options={kindOptions()} />
