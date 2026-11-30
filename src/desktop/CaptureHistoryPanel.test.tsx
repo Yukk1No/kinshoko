@@ -111,6 +111,23 @@ describe("截图面板", () => {
     );
   });
 
+  it("截图面板保持打开时，截图的相对时间继续更新", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(now);
+    await show([entry("s1", 1)]);
+    const item = within(screen.getByRole("listitem"));
+    expect(item.getByText("1 分钟前")).toBeTruthy();
+
+    for (const minutes of [2, 3]) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(item.getByText(`${minutes} 分钟前`)).toBeTruthy();
+    }
+    expect(ipc.history).toHaveBeenCalledTimes(1);
+  });
+
   it("收藏到明确选择的图库；已收藏的仍可再收藏到别处", async () => {
     await show([entry("s1", 3), entry("s2", 5, { collected: [{ libraryId: "另一个图库" } as never] })]);
     const [first, second] = screen.getAllByRole("listitem");
