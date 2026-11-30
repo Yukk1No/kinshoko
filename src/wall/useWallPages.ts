@@ -158,6 +158,7 @@ export function useWallPages({
               if (!current()) return;
             }
           } catch (e) {
+            // 有意立即重试、不等待（#839 D-M3）：游标过期是从头重读，不是等后端的事办完，不套镜像的 150ms 间隔。
             if (current() && isCursorExpired(e) && attempt < 3) continue;
             throw e;
           }
