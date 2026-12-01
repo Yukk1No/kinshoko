@@ -72,7 +72,7 @@ pub enum Error {
     /// 资料库已取消登记，保存目标不再可用。
     DestinationRevoked,
     /// 剪贴板里的图片无法交给导入（#105）。
-    ClipboardImage(Box<crate::CommandError>),
+    ClipboardImage(Box<super::ClipboardImageError>),
 }
 
 impl Error {

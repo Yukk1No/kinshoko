@@ -100,7 +100,7 @@ impl From<library::Error> for ErrorKind {
             E::ReadOnlyProvider => ErrorKind::LibraryReadOnly,
             E::DestinationRevoked => ErrorKind::DestinationRevoked,
             E::ClipboardImage(cause) => ErrorKind::ClipboardImage {
-                cause: Box::new(cause.kind),
+                cause: Box::new((*cause).into()),
             },
         }
     }

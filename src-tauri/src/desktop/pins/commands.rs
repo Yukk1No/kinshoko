@@ -1,9 +1,8 @@
 //! 钉图的命令：钉剪贴板、钉截图与参考图，以及菜单动作共用的缩放、旋转与确认显示。
 
 use super::*;
-use kinshoko_core::CommandError;
 
-use crate::blocking::blocking;
+use crate::blocking;
 
 /// 光标处的一个点，作为钉剪贴板和从历史钉住时的“原位置”。
 pub(super) fn at_cursor(
@@ -38,13 +37,12 @@ pub(super) fn pin_from_clipboard(app: &AppHandle) -> Result<(), CommandError> {
     })?;
     // 剪贴板图片不带显示器配置文件，按 sRGB 解释。
     let prepared =
-        kinshoko_core::desktop::CaptureHistory::prepare(&Screenshot { image, icc: None })
-            .map_err(CommandError::from)?;
-    let entry = lock(&state(app).history)
-        .add_prepared(prepared)
-        .map_err(CommandError::from)?;
+        kinshoko_core::desktop::CaptureHistory::prepare(&Screenshot { image, icc: None })?;
+    let entry = lock(&state(app).history).add_prepared(prepared)?;
     history_changed(app);
-    open(app, &entry, at_cursor(app, entry.width, entry.height)?).map(|_| ())
+    // 打开钉图仍收发 core 的包装（E16 #880），经过渡桥转过来。
+    open(app, &entry, at_cursor(app, entry.width, entry.height)?)?;
+    Ok(())
 }
 
 /// F3：在别的线程上读剪贴板并钉住。
@@ -52,7 +50,7 @@ pub fn pin_clipboard_in_background(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         if let Err(e) = logged(PinSource::Clipboard, || pin_from_clipboard(&app)) {
-            if matches!(e.kind, ErrorKind::ClipboardNoImage)
+            if matches!(e.kind(), ErrorKind::ClipboardNoImage)
                 && let Ok(cursor) = app.cursor_position()
             {
                 native::notice_at(
@@ -72,13 +70,13 @@ pub fn copy_to_clipboard(app: &AppHandle, image: &RgbaImage) -> Result<(), Comma
 
 #[tauri::command]
 pub async fn pin_clipboard(app: AppHandle) -> Result<(), CommandError> {
-    blocking(move || logged(PinSource::Clipboard, || pin_from_clipboard(&app))).await
+    blocking::command(move || logged(PinSource::Clipboard, || pin_from_clipboard(&app))).await
 }
 
 /// 从截图历史钉住一张截图，放在光标旁。
 #[tauri::command]
 pub async fn pin_capture(app: AppHandle, id: String) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         logged(PinSource::Capture, || {
             let entry = lock(&state(&app).history)
                 .entries()
@@ -86,7 +84,8 @@ pub async fn pin_capture(app: AppHandle, id: String) -> Result<(), CommandError>
                 .find(|e| e.id == id)
                 .ok_or_else(pin_capture_gone)?;
             let at = at_cursor(&app, entry.width, entry.height)?;
-            open(&app, &entry, at).map(|_| ())
+            open(&app, &entry, at)?;
+            Ok(())
         })
     })
     .await
@@ -118,9 +117,17 @@ pub async fn pin_reference(
     crop: Option<Region>,
     shown: ScreenRect,
 ) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         logged(PinSource::Reference, || {
-            pin_reference_here(&app, &window, &library_id, &image_id, crop, shown)
+            // 钉参考图仍收发 core 的包装（E16 #880），经过渡桥转过来。
+            Ok(pin_reference_here(
+                &app,
+                &window,
+                &library_id,
+                &image_id,
+                crop,
+                shown,
+            )?)
         })
     })
     .await

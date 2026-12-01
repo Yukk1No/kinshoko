@@ -3,6 +3,7 @@
 //! 三条命令共用的部分：经浏览视角取得原图（不存在、被封印都当作没有这张图），原文件缺失时
 //! 报告缺的是哪个文件，不静默失败。系统剪贴板与资源管理器由应用壳接上。
 
+use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -44,14 +45,32 @@ fn missing_or(error: std::io::Error, path: &Path) -> Error {
     }
 }
 
+/// 剪贴板里的图片为什么没能暂存成 PNG（[`Error::ClipboardImage`]）。
+#[derive(Debug)]
+pub enum ClipboardImageError {
+    /// 宽或高为零。
+    Empty,
+    /// 编码成 PNG 失败；附编码器的原文。
+    Encode(image::ImageError),
+}
+
+// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
+impl fmt::Display for ClipboardImageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ClipboardImageError::Empty => f.write_str("图片是空的"),
+            ClipboardImageError::Encode(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for ClipboardImageError {}
+
 /// 从剪贴板导入：把剪贴板里的图片（按 sRGB 解释）写成 `dir` 下一个新的无损 PNG，交给普通导入，
 /// 保存位置照常由画师选择。每次粘贴一个新文件；一天前暂存的文件顺手清掉。失败时不留下文件。
 pub fn stage_clipboard_image(dir: &Path, image: &RgbaImage) -> Result<PathBuf, Error> {
     if image.width() == 0 || image.height() == 0 {
-        return Err(Error::ClipboardImage(Box::new(crate::CommandError::new(
-            crate::command_error::ErrorKind::ClipboardImageEmpty,
-            "图片是空的",
-        ))));
+        return Err(Error::ClipboardImage(Box::new(ClipboardImageError::Empty)));
     }
     let mut png = Vec::new();
     PngEncoder::new(&mut png)
@@ -61,7 +80,7 @@ pub fn stage_clipboard_image(dir: &Path, image: &RgbaImage) -> Result<PathBuf, E
             image.height(),
             ExtendedColorType::Rgba8,
         )
-        .map_err(|e| Error::ClipboardImage(Box::new(e.into())))?;
+        .map_err(|e| Error::ClipboardImage(Box::new(ClipboardImageError::Encode(e))))?;
     std::fs::create_dir_all(dir)?;
     forget_staged_clipboard_images(dir);
     let stamp = SystemTime::now()

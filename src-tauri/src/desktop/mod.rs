@@ -275,8 +275,11 @@ async fn close_desktop_menu(app: AppHandle, generation: u32) {
 
 /// 截图历史条目菜单“复制”（#106）：把截图复制到剪贴板。
 #[tauri::command]
-async fn copy_capture(app: AppHandle, id: String) -> Result<(), CommandError> {
-    blocking(move || pins::copy_capture_image(&app, &id)).await
+async fn copy_capture(
+    app: AppHandle,
+    id: String,
+) -> Result<(), crate::command_error::CommandError> {
+    crate::blocking::command(move || pins::copy_capture_image(&app, &id)).await
 }
 
 #[tauri::command]

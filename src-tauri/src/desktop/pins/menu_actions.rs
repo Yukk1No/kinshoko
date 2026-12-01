@@ -1,10 +1,9 @@
 //! 钉图右键菜单的动作。
 
 use super::*;
-use kinshoko_core::CommandError;
 use kinshoko_core::desktop::PinNotice;
 
-use crate::blocking::blocking;
+use crate::blocking;
 
 pub(super) const ACTION_FLIP_H: &str = "flipH";
 pub(super) const ACTION_FLIP_V: &str = "flipV";
@@ -40,7 +39,8 @@ fn popup_menu(app: &AppHandle, pin: &str, confirm_reveal: bool) -> Result<(), Co
         confirm_reveal,
         ..PinMenu::new(&saved, veiled, has_library)
     };
-    super::super::menu::popup(app, menu)
+    // 菜单窗口仍收发 core 的包装（E16 #880），经过渡桥转过来。
+    Ok(super::super::menu::popup(app, menu)?)
 }
 
 /// 钉图要开菜单（右键、笔侧键、按住；编排已停止键盘钩子拦键），或点了小圆锁要确认显示
@@ -73,7 +73,7 @@ pub async fn pin_menu_action(
     if super::super::menu::close(&app, generation).as_deref() != Some(pin.as_str()) {
         return Ok(None);
     }
-    blocking(move || {
+    blocking::command(move || {
         if action == ACTION_CLOSE {
             close(&app, &pin);
             return Ok(None);
@@ -167,7 +167,7 @@ pub(in crate::desktop) fn copy_capture_image(
     let file = lock(&state(app).history)
         .file(capture_id)
         .ok_or_else(pin_capture_gone)?;
-    let image = image::open(file).map_err(CommandError::from)?.to_rgba8();
+    let image = image::open(file).map_err(CommandError::system)?.to_rgba8();
     copy_to_clipboard(app, &image)
 }
 
@@ -198,9 +198,7 @@ fn copy_reference_pin(app: &AppHandle, pin: &str) -> Result<(), CommandError> {
         library_id,
         image_id,
         |source| {
-            let pixels = source
-                .clipboard_pixels(image_id)
-                .map_err(CommandError::from)?;
+            let pixels = source.clipboard_pixels(image_id)?;
             let pixels = match saved.crop {
                 Some(c) => {
                     image::imageops::crop_imm(&pixels, c.x, c.y, c.width, c.height).to_image()

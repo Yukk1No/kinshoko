@@ -9,6 +9,8 @@
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::error_projection::ErrorKind;
+
 use super::{PinContent, SavedPin, ScreenRect};
 
 /// 菜单窗口放在哪里、菜单从哪里弹出。
@@ -101,13 +103,13 @@ pub enum PinNotice {
     Copied,
     /// 截图钉图的“收藏”：保存位置在主窗口里选。
     ChooseSaveLocation,
+    /// 菜单动作失败：只带错误代码与参数，失败原文由应用壳写进运行日志。
     Failed {
-        #[ts(as = "crate::command_error::ErrorKind")]
-        error: crate::CommandError,
+        error: ErrorKind,
     },
 }
 
-impl<E: Into<crate::CommandError>> From<E> for PinNotice {
+impl<E: Into<ErrorKind>> From<E> for PinNotice {
     fn from(error: E) -> Self {
         PinNotice::Failed {
             error: error.into(),

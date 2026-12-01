@@ -85,7 +85,7 @@ pub use backup::{
     Dependency, LibraryCheck, LibraryDependencies, LibrarySnapshot, OriginalFile, OriginalsLease,
     RestoreProvenance, TableDigest,
 };
-pub use clipboard::{forget_staged_clipboard_images, stage_clipboard_image};
+pub use clipboard::{ClipboardImageError, forget_staged_clipboard_images, stage_clipboard_image};
 pub use dropped_image::{DroppedImageError, stage_dropped_image};
 pub(crate) use eagle::EagleError;
 pub use eagle::{EagleBinding, EagleRegionNote, EagleSourceSnapshot};
