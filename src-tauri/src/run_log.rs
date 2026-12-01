@@ -127,7 +127,11 @@ pub async fn set_run_log(
 /// 删掉已记录的运行日志。
 #[tauri::command]
 pub async fn clear_run_log() -> Result<(), CommandError> {
-    match log() {
+    clear_log(log())
+}
+
+fn clear_log(log: Option<&RunLog>) -> Result<(), CommandError> {
+    match log {
         Some(log) => log.clear().map_err(|e| {
             CommandError::new(
                 ErrorKind::ClearRunLogFailed {
@@ -181,4 +185,73 @@ pub fn log_timing(step: StartupStep, ms: u32) {
         ms,
         count: None,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 运行日志命令的失败（#866）：错误代码 JSON 与日志原文固定不变。
+    fn shape(error: CommandError) -> (serde_json::Value, String) {
+        (serde_json::to_value(&error).unwrap(), error.to_string())
+    }
+
+    struct Noon;
+
+    impl Clock for Noon {
+        fn now(&self) -> Moment {
+            Moment {
+                unix_ms: 1_796_126_400_000,
+                utc_offset_secs: 0,
+            }
+        }
+    }
+
+    #[test]
+    fn clearing_without_a_run_log_does_nothing() {
+        clear_log(None).unwrap();
+    }
+
+    #[test]
+    fn a_failed_clear_keeps_its_code_and_log_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = RunLog::open(dir.path(), false, Arc::new(Noon));
+        let stuck = dir.path().join("run-2026-12-01.jsonl");
+        std::fs::create_dir(&stuck).unwrap();
+        let detail = std::fs::remove_file(&stuck).unwrap_err().to_string();
+
+        let error = clear_log(Some(&log)).unwrap_err();
+
+        assert_eq!(
+            shape(error),
+            (
+                serde_json::json!({ "code": "clearRunLogFailed", "detail": detail }),
+                format!("清除运行日志失败：{detail}")
+            )
+        );
+    }
+
+    #[test]
+    fn a_failed_settings_write_keeps_the_settings_code_and_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut settings = AppSettings::open(dir.path()).unwrap();
+        std::fs::create_dir(dir.path().join("settings.json")).unwrap();
+        let detail = match settings.set_run_log(true) {
+            Err(kinshoko_core::SettingsError::Io(error)) => error.to_string(),
+            other => panic!("expected a settings write failure, got {other:?}"),
+        };
+
+        let error = settings
+            .set_run_log(true)
+            .map_err(CommandError::from)
+            .unwrap_err();
+
+        assert_eq!(
+            shape(error),
+            (
+                serde_json::json!({ "code": "settingsIo", "detail": detail }),
+                format!("读写设置文件失败：{detail}")
+            )
+        );
+    }
 }
