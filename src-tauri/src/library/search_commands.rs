@@ -97,7 +97,7 @@ pub(super) async fn set_safe_mode_scope<R: Runtime>(
                 .settings
                 .set_safe_mode_scope(scope)
                 .map_err(CommandError::from)?;
-            Ok(shell.view())
+            Ok::<_, CommandError>(shell.view())
         },
         |state| {
             state.detached.set_safe_mode_scope(scope);

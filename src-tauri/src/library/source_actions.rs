@@ -1,7 +1,11 @@
 //! The selected aggregate source is a complete identity, independent of active browsing.
+//! 来源核对在会话的 `Hold::Commit` 里做；失败投影一次，成为应用壳的命令拒绝（#836）。
+
+use std::panic::Location;
 
 use super::*;
-use kinshoko_core::CommandError;
+use crate::blocking;
+use crate::command_error::CommandError;
 use kinshoko_core::workspace::{WorkspaceSourceTarget, group_sources};
 
 /// 跨图库的多份来源一次整理（#290）：按图库分组，每个图库只切一次可写句柄、调一次整理；
@@ -13,12 +17,12 @@ pub(super) async fn workspace_edit_sources<R: Runtime>(
     safe_mode: bool,
     edits: Vec<ImageEdit>,
 ) -> Result<Vec<LibraryBatchFailure>, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let results = each_library(group_sources(&targets), |batch| {
             let writer = writable(&app, &batch.library_id)?;
             app.state::<LibraryState>()
                 .session
-                .with_lens(safe_mode, Hold::Commit, |w, d, c| {
+                .with_lens_at(safe_mode, Hold::Commit, Location::caller(), |w, d, c| {
                     w.write_sources_with(
                         d,
                         c,
@@ -28,17 +32,19 @@ pub(super) async fn workspace_edit_sources<R: Runtime>(
                         |library, ids| library.edit(ids, &edits).map(|_| ()),
                     )
                 })
+                .map_err(CommandError::from)
         });
         if results.iter().any(|(_, result)| result.is_ok()) {
             app.state::<LibraryState>().search().invalidate();
             publish(&app, AppNotice::LibraryWriteCommitted);
         }
+        // 按资料库的失败仍放进 core 的批量结果（`LibraryBatchFailure` 归 E04 #869），经过渡桥转回。
         Ok(results
             .into_iter()
             .filter_map(|(batch, result)| {
                 result.err().map(|error| LibraryBatchFailure {
                     library_id: batch.library_id,
-                    error,
+                    error: error.into(),
                 })
             })
             .collect())
@@ -64,7 +70,7 @@ pub(super) async fn workspace_source_group<R: Runtime>(
             origin.y + s.y + (s.height / 2) as i32,
         ))
     });
-    blocking(move || join_group(&app, &target, safe_mode, &group_id, centre)).await
+    blocking::command(move || join_group(&app, &target, safe_mode, &group_id, centre)).await
 }
 
 /// 来源在视角里核对完、放开锁之后，才改参考组与桌面。
@@ -75,14 +81,16 @@ fn join_group<R: Runtime>(
     group_id: &str,
     centre: Option<(i32, i32)>,
 ) -> Result<kinshoko_core::reference_groups::ReferenceGroup, CommandError> {
-    let pin =
-        app.state::<LibraryState>()
-            .session
-            .with_lens(safe_mode, Hold::Commit, |w, d, c| {
-                w.source_reference(d, c, target, safe_mode)
-            })?;
-    crate::desktop::add_to_reference_group(app, group_id, pin, centre)
-        .ok_or_else(groups_not_ready)?
+    let pin = app.state::<LibraryState>().session.with_lens_at(
+        safe_mode,
+        Hold::Commit,
+        Location::caller(),
+        |w, d, c| w.source_reference(d, c, target, safe_mode),
+    )?;
+    // 参考组与桌面钉图（E16 #880）和 `groups_not_ready` 仍报 core 的包装，经过渡桥转过来。
+    let group = crate::desktop::add_to_reference_group(app, group_id, pin, centre)
+        .ok_or_else(groups_not_ready)??;
+    Ok(group)
 }
 
 #[cfg(test)]
