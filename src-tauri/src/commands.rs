@@ -37,7 +37,7 @@ pub async fn change_setting(
         match change {
             SettingChange::Autostart { on } => {
                 change_autostart(&mut shell.settings, on, |on| {
-                    shell::apply_autostart(&app, on)
+                    shell::apply_autostart(&app, on).map_err(Into::into)
                 })?;
             }
             _ => shell.settings.apply(&change)?,

@@ -5,7 +5,8 @@
 //! - **中毒后照常继续**：用 [`lock`]（数据在 panic 之后仍然可用时用它）。
 //!   现状是 `backup.rs`、`desktop/`、`library.rs`、`tagging.rs`、`updater.rs`、`subscription/`、`fidelity_gate/` 里各自的状态都用它。
 //! - **中毒后把错误交给界面**：`ShellState` 的锁用 `.lock().map_err(CommandError::system)?`
-//!   （`commands.rs` 起共 21 处）。为什么只有它用这一种：原因未查明
+//!   （`commands.rs`、`diagnostics.rs`、`run_log.rs` 等处）。`kinshoko_core` 与应用壳
+//!   （`crate::command_error`）的 `CommandError` 都把它报成 `system`，原文是锁中毒的说明。为什么只有它用这一种：原因未查明
 //!   （`git log -S"map_err(CommandError::system)" -- src-tauri/src/commands.rs` 只查到后来的改写提交，没有说明）。
 //!
 //! 另有两处只读一个值的 `.lock().map(..).unwrap_or(false)`（`subscription/mod.rs`），中毒时按“没有”处理，不走 [`lock`]。

@@ -1,12 +1,12 @@
 use std::io;
 
 use auto_launch::{AutoLaunch, WindowsEnableMode};
-use kinshoko_core::CommandError;
 use windows::core::HRESULT;
 use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE, Type};
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
 
 use super::{AUTOSTART_ARG, apply_autostart_change};
+use crate::command_error::CommandError;
 
 const RUN: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";

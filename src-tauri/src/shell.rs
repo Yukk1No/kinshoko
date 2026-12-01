@@ -4,7 +4,6 @@
 //! 注册快捷键和开关自启会把调用派发到主线程并等待结果，所以只在 async 命令（不在主线程上）
 //! 和启动时（主线程上、还没有别的事件）持有这把锁；托盘、快捷键与窗口事件的回调一律不碰它。
 
-use kinshoko_core::CommandError;
 use std::sync::Mutex;
 
 use kinshoko_core::diagnostics::{LogEvent, WindowKind};
@@ -18,6 +17,7 @@ use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, Shortcut, ShortcutState};
 
 use crate::app_notice::{AppNotice, publish};
+use crate::command_error::CommandError;
 use crate::data_dirs::SharedWebview as _;
 use crate::desktop;
 

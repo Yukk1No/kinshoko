@@ -2,8 +2,7 @@
 //! 记下 panic，并给其他模块一个不必带 `AppHandle` 的入口。能写什么见
 //! `kinshoko_core::diagnostics::LogEvent`；日志不上传，由画师在设置里导出。
 
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
 use std::fmt::Display;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -12,6 +11,7 @@ use kinshoko_core::AppSettings;
 use kinshoko_core::diagnostics::{Clock, Detail, Level, LogEvent, Moment, RunLog, WindowKind};
 use tauri::{AppHandle, State};
 
+use crate::command_error::CommandError;
 use crate::shell::ShellState;
 
 static LOG: OnceLock<RunLog> = OnceLock::new();

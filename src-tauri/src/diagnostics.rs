@@ -3,10 +3,10 @@
 //! 规则与脱敏在 `kinshoko_core::diagnostics`；这里只向 Windows 查询系统信息、接保存对话框。
 //! 诊断信息连同最近几天的运行日志（`crate::run_log`）一起存成 zip（#219）。
 
-use crate::blocking::blocking;
+use crate::blocking;
+use crate::command_error::CommandError;
 use crate::ui_text::{self, Text};
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -112,7 +112,7 @@ pub async fn diagnostics_report(
     runtime: Option<RuntimeCapabilities>,
 ) -> Result<String, CommandError> {
     let app = app_facts(&app, &state)?;
-    blocking(move || {
+    blocking::command(move || {
         Ok(report_with_runtime(
             &app,
             &system_facts(),
@@ -131,7 +131,7 @@ pub async fn export_diagnostics(
     runtime: Option<RuntimeCapabilities>,
 ) -> Result<bool, CommandError> {
     let facts = app_facts(&app, &state)?;
-    blocking(move || {
+    blocking::command(move || {
         let text = report_with_runtime(&facts, &system_facts(), now(), runtime.as_ref());
         let name = format!(
             "{}-{}.zip",
@@ -149,7 +149,7 @@ pub async fn export_diagnostics(
 /// 诊断信息连同运行日志存进 `path`；运行日志没有打开也算保存失败。
 fn save_report(log: Option<&RunLog>, path: &Path, report: &str) -> Result<(), CommandError> {
     let saved = match log {
-        Some(log) => log.export(path, report).map_err(CommandError::from),
+        Some(log) => log.export(path, report).map_err(CommandError::system),
         None => Err(CommandError::new(
             ErrorKind::RunLogNotOpen,
             "运行日志没有打开",
