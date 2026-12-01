@@ -6,8 +6,8 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use crate::blocking::blocking;
-use kinshoko_core::command_error::CommandError;
+use crate::blocking::command;
+use crate::command_error::CommandError;
 use kinshoko_core::library::{self, Library, SaveDestination};
 use kinshoko_core::reference_groups::{GroupError, GroupUsage, ReferenceGroupUsage};
 use kinshoko_core::subscription::relocate::{self, MoveReport, OldImages};
@@ -19,6 +19,7 @@ use super::{publish, require};
 struct Opened(AppHandle);
 
 impl relocate::Libraries for Opened {
+    type Error = CommandError;
     fn with(
         &self,
         library_id: &str,
@@ -29,6 +30,7 @@ impl relocate::Libraries for Opened {
             folder_id: None,
         };
         crate::library::with_destination(&self.0, &destination, |library| Ok(f(library)?))
+            .map_err(CommandError::from)
     }
 }
 
@@ -81,7 +83,7 @@ fn used_in_groups(
         }
         Ok(UsedInGroups(used))
     })
-    .unwrap_or_else(|| Err(crate::library::groups_not_ready()))
+    .unwrap_or_else(|| Err(crate::library::groups_not_ready().into()))
 }
 
 /// 这几条订阅留在旧库的图：每条订阅每个旧库能移几张、留下几张。
@@ -91,9 +93,14 @@ pub async fn subscription_old_images(
     ids: Vec<String>,
 ) -> Result<Vec<OldImages>, CommandError> {
     let store = require(&app)?.store.clone();
-    blocking(move || {
+    command(move || {
         let used = used_in_groups(&app, &store, &ids)?;
-        relocate::old_images(&store, &Opened(app.clone()), &used, &ids)
+        Ok(relocate::old_images(
+            &store,
+            &Opened(app.clone()),
+            &used,
+            &ids,
+        )?)
     })
     .await
 }
@@ -106,9 +113,14 @@ pub async fn subscription_move_old(
 ) -> Result<MoveReport, CommandError> {
     let store = require(&app)?.store.clone();
     let worker = app.clone();
-    let report = blocking(move || {
+    let report = command(move || {
         let used = used_in_groups(&worker, &store, &ids)?;
-        relocate::move_old(&store, &Opened(worker.clone()), &used, &ids)
+        Ok(relocate::move_old(
+            &store,
+            &Opened(worker.clone()),
+            &used,
+            &ids,
+        )?)
     })
     .await?;
     publish(&app);
@@ -123,7 +135,7 @@ pub async fn subscription_undo_move(
 ) -> Result<(), CommandError> {
     let store = require(&app)?.store.clone();
     let worker = app.clone();
-    blocking(move || relocate::undo_move(&store, &Opened(worker), &works)).await?;
+    command(move || Ok(relocate::undo_move(&store, &Opened(worker), &works)?)).await?;
     publish(&app);
     Ok(())
 }

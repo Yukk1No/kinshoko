@@ -5,24 +5,49 @@
 //! 最后把旧库的那张移进回收站。撤销按 [`MovedWork`] 反过来做。
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::CommandError;
 use crate::library::{self, FactSource, Library, MovableImage, ReceivedMove, ReceivedPageRef};
 use crate::reference_groups::ReferenceGroupUsage;
 
-use super::store::{MovedPage, MovedWork, OldPage, Store};
+use super::store::{MovedPage, MovedWork, OldPage, Store, StoreError};
 
-/// 按资料库 id 找到打开着的资料库。没打开或打不开时报原因。
+/// 按资料库 id 找到打开着的资料库。没打开或打不开时报原因（`Error`，由调用方定）。
 pub trait Libraries {
+    type Error;
     fn with(
         &self,
         library_id: &str,
         f: &mut dyn FnMut(&Library) -> Result<(), library::Error>,
-    ) -> Result<(), CommandError>;
+    ) -> Result<(), Self::Error>;
 }
+
+/// 移图或撤销没做成：订阅记录读写失败，或资料库没能打开、改动（原因由 [`Libraries`] 给）。
+#[derive(Debug)]
+pub enum RelocateError<E> {
+    Store(StoreError),
+    Library(E),
+}
+
+impl<E> From<StoreError> for RelocateError<E> {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+impl<E: fmt::Display> fmt::Display for RelocateError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Store(e) => e.fmt(f),
+            Self::Library(e) => e.fmt(f),
+        }
+    }
+}
+
+impl<E: fmt::Debug + fmt::Display> std::error::Error for RelocateError<E> {}
 
 /// 一条订阅留在一个旧库的图：能移的、留下的各几张（按页计）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -64,12 +89,12 @@ fn key(p: &OldPage) -> WorkKey {
     )
 }
 
-fn plan(
+fn plan<E>(
     store: &Store,
-    libraries: &dyn Libraries,
+    libraries: &dyn Libraries<Error = E>,
     usage: &dyn ReferenceGroupUsage,
     ids: &[String],
-) -> Result<Plan, CommandError> {
+) -> Result<Plan, StoreError> {
     let pages = store.old_pages(ids)?;
     // 每个旧库的每张图被哪些页指着。
     let mut by_image: BTreeMap<(String, String), Vec<ReceivedPageRef>> = BTreeMap::new();
@@ -141,12 +166,12 @@ fn plan(
 
 /// 这几条订阅留在旧库的图，每条订阅每个旧库一项。每条订阅单独算，和卡片上一条一条地“移过来”
 /// 一致。
-pub fn old_images(
+pub fn old_images<E>(
     store: &Store,
-    libraries: &dyn Libraries,
+    libraries: &dyn Libraries<Error = E>,
     usage: &dyn ReferenceGroupUsage,
     ids: &[String],
-) -> Result<Vec<OldImages>, CommandError> {
+) -> Result<Vec<OldImages>, RelocateError<E>> {
     let mut out: Vec<OldImages> = Vec::new();
     for id in ids {
         let plan = plan(store, libraries, usage, std::slice::from_ref(id))?;
@@ -190,12 +215,12 @@ fn placement(p: &OldPage) -> (String, String, String) {
 }
 
 /// 把这几条订阅留在旧库、能移的图移到它们现在收进的库。
-pub fn move_old(
+pub fn move_old<E>(
     store: &Store,
-    libraries: &dyn Libraries,
+    libraries: &dyn Libraries<Error = E>,
     usage: &dyn ReferenceGroupUsage,
     ids: &[String],
-) -> Result<MoveReport, CommandError> {
+) -> Result<MoveReport, RelocateError<E>> {
     let plan = plan(store, libraries, usage, ids)?;
     let mut report = MoveReport::default();
     // 先把要移的图一张张收进新库（同一张图收进同一个新库只收一次；几条订阅收进不同的库时各收一份）。
@@ -214,10 +239,10 @@ pub fn move_old(
                 .any(|o| placement(o) == at && o.source == page.source && o.work_id == page.work_id)
         });
         match place(libraries, &image, &p.library_id, &p.target_library_id) {
-            Ok(to) => {
+            Some(to) => {
                 placed.insert(at, to);
             }
-            Err(_) => {
+            None => {
                 failed.insert(at);
             }
         }
@@ -349,26 +374,31 @@ pub fn move_old(
     Ok(report)
 }
 
-fn place(
-    libraries: &dyn Libraries,
+/// 把一张图收进新库；没收成（原因不报，这张图留在旧库）时为 `None`。
+fn place<E>(
+    libraries: &dyn Libraries<Error = E>,
     image: &MovableImage,
     from: &str,
     to: &str,
-) -> Result<ReceivedMove, CommandError> {
+) -> Option<ReceivedMove> {
     let mut bytes = None;
-    libraries.with(from, &mut |library| {
-        let path = library.moved_original(&image.image_id)?;
-        bytes = Some(std::fs::read(path).map_err(library::Error::Io)?);
-        Ok(())
-    })?;
+    libraries
+        .with(from, &mut |library| {
+            let path = library.moved_original(&image.image_id)?;
+            bytes = Some(std::fs::read(path).map_err(library::Error::Io)?);
+            Ok(())
+        })
+        .ok()?;
     let mut out = None;
     if let Some(bytes) = bytes {
-        libraries.with(to, &mut |library| {
-            out = Some(library.receive_moved(image, &bytes)?);
-            Ok(())
-        })?;
+        libraries
+            .with(to, &mut |library| {
+                out = Some(library.receive_moved(image, &bytes)?);
+                Ok(())
+            })
+            .ok()?;
     }
-    out.ok_or_else(|| library::Error::UnknownImage.into())
+    out
 }
 
 /// （资料库，图）。
@@ -380,7 +410,7 @@ type ImageAt = (String, String);
 fn not_received(
     store: &Store,
     works: impl Iterator<Item = MovedWork>,
-) -> Result<(Vec<MovedWork>, HashSet<ImageAt>), CommandError> {
+) -> Result<(Vec<MovedWork>, HashSet<ImageAt>), StoreError> {
     let mut out = Vec::new();
     let mut in_use = HashSet::new();
     for mut w in works {
@@ -403,8 +433,8 @@ fn not_received(
 
 /// 撤回这些作品在新库加上的来源层；新库原来的样子（已有的来源、在回收站里）照旧。同一张新库的图
 /// 汇总起来一次撤回：它原来没有（任一页是这次才有的）时，去掉全部加上的来源后才能判断要不要移进回收站。
-fn undo_placed<'a>(
-    libraries: &dyn Libraries,
+fn undo_placed<'a, E>(
+    libraries: &dyn Libraries<Error = E>,
     works: impl Iterator<Item = &'a MovedWork>,
     in_use: &HashSet<(String, String)>,
 ) {
@@ -437,11 +467,11 @@ fn undo_placed<'a>(
 }
 
 /// 撤销 [`move_old`]：旧库的图恢复，订阅记录改回旧库，新库去掉这次加的来源。
-pub fn undo_move(
+pub fn undo_move<E>(
     store: &Store,
-    libraries: &dyn Libraries,
+    libraries: &dyn Libraries<Error = E>,
     works: &[MovedWork],
-) -> Result<(), CommandError> {
+) -> Result<(), RelocateError<E>> {
     let mut restore: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for w in works {
         let ids = restore.entry(w.from_library_id.clone()).or_default();
@@ -463,7 +493,7 @@ pub fn undo_move(
             Ok(())
         }) {
             put_back(libraries, &restored);
-            return Err(e);
+            return Err(RelocateError::Library(e));
         }
         restored.push((library_id.clone(), out));
     }
@@ -485,7 +515,7 @@ pub fn undo_move(
 }
 
 /// 撤销没做成：把这次从回收站里拿出来的旧图放回去。
-fn put_back(libraries: &dyn Libraries, restored: &[(String, Vec<String>)]) {
+fn put_back<E>(libraries: &dyn Libraries<Error = E>, restored: &[(String, Vec<String>)]) {
     for (library_id, ids) in restored {
         if ids.is_empty() {
             continue;

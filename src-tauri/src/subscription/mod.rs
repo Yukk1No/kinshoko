@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use kinshoko_core::command_error::{CommandError, ErrorKind};
+use kinshoko_core::SettingsError;
+use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{SaveDestination, SubscriptionPage};
 use kinshoko_core::subscription::image_cache::{IMAGE_CACHE_BYTES, ImageCache};
 use kinshoko_core::subscription::pace::Pacers;
@@ -24,7 +25,8 @@ use kinshoko_core::subscription::{
 use tauri::{AppHandle, Manager, State};
 
 use crate::app_notice::{AppNotice, publish as publish_notice};
-use crate::blocking::blocking;
+use crate::blocking::command;
+use crate::command_error::CommandError;
 use crate::shell::ShellState;
 use crate::sync::lock;
 
@@ -33,6 +35,9 @@ pub mod browse;
 pub mod login;
 pub mod relocate;
 pub mod roster;
+
+#[cfg(test)]
+mod error_tests;
 
 pub use badge::badge;
 use login::{LOGIN_WINDOW, remove_login_profile};
@@ -328,12 +333,15 @@ impl Destination for Libraries {
 }
 
 fn require(app: &AppHandle) -> Result<State<'_, SubscriptionState>, CommandError> {
-    app.try_state::<SubscriptionState>().ok_or_else(|| {
-        CommandError::new(
-            ErrorKind::SubscriptionsUnavailable,
-            "subscription records could not be opened",
-        )
-    })
+    app.try_state::<SubscriptionState>().ok_or_else(unavailable)
+}
+
+/// 订阅记录打不开。
+fn unavailable() -> CommandError {
+    CommandError::new(
+        ErrorKind::SubscriptionsUnavailable,
+        "subscription records could not be opened",
+    )
 }
 
 /// 设置里关掉了订阅功能。
@@ -342,6 +350,12 @@ fn switched_off() -> CommandError {
         ErrorKind::SubscriptionsOff,
         "subscriptions are switched off",
     )
+}
+
+/// 开关订阅时设置没能保存。
+fn settings_not_saved(error: SettingsError) -> CommandError {
+    let text = error.to_string();
+    CommandError::new(error.into(), text)
 }
 
 #[tauri::command]
@@ -362,7 +376,8 @@ pub async fn set_subscriptions_enabled(
         .lock()
         .map_err(CommandError::system)?
         .settings
-        .set_subscriptions(on)?;
+        .set_subscriptions(on)
+        .map_err(settings_not_saved)?;
     state.images_cancel.store(!on, Ordering::SeqCst);
     if !on {
         state.cancel.store(true, Ordering::SeqCst);
@@ -410,7 +425,7 @@ pub async fn subscription_previews(
         return Ok(previews);
     }
     let app = app.clone();
-    blocking(move || {
+    command(move || {
         for preview in &mut previews {
             preview.images.retain(|i: &PreviewImage| {
                 !i.explicit && crate::library::image_shown(&app, &i.library_id, &i.image_id)

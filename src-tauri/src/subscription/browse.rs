@@ -3,8 +3,8 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::blocking::blocking;
-use kinshoko_core::command_error::CommandError;
+use crate::blocking::command;
+use crate::command_error::CommandError;
 use kinshoko_core::library::{ImageEdit, SaveDestination, SubscriptionPage};
 use kinshoko_core::subscription::pixiv::{ArtistsPage, Feed, IMAGE_HOST, PixivWork, WorksPage};
 use kinshoko_core::subscription::{
@@ -111,7 +111,7 @@ pub async fn subscription_collected(
     work_ids: Vec<String>,
 ) -> Result<Vec<CollectedWork>, CommandError> {
     let store = require(&app)?.store.clone();
-    blocking(move || {
+    command(move || {
         store
             .collected(SourceId::Pixiv, &work_ids)
             .map_err(CommandError::from)

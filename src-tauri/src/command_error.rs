@@ -153,3 +153,28 @@ mod updater {
         }
     }
 }
+
+// Subscription records and moving old subscription images (#864).
+mod subscription {
+    use std::fmt;
+
+    use kinshoko_core::error_projection::ErrorKind;
+    use kinshoko_core::subscription::StoreError;
+    use kinshoko_core::subscription::relocate::RelocateError;
+
+    use super::CommandError;
+
+    impl From<StoreError> for CommandError {
+        fn from(error: StoreError) -> Self {
+            let text = error.to_string();
+            Self::new(error.into(), text)
+        }
+    }
+
+    impl<E: Into<ErrorKind> + fmt::Display> From<RelocateError<E>> for CommandError {
+        fn from(error: RelocateError<E>) -> Self {
+            let text = error.to_string();
+            Self::new(error.into(), text)
+        }
+    }
+}

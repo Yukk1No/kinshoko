@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::command_error::CommandError;
 use crate::sync::lock;
-use kinshoko_core::command_error::CommandError;
 use kinshoko_core::subscription::SubscriptionStatus;
 use kinshoko_core::subscription::pixiv::{LoginRequest, callback_code};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};

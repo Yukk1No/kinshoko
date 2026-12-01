@@ -17,6 +17,7 @@ use crate::{
 };
 
 mod import;
+mod subscription;
 
 fn path(p: &Path) -> String {
     p.display().to_string()
