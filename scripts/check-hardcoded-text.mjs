@@ -321,18 +321,18 @@ const RUST_NON_UI_CALLS = [
 ];
 
 /**
- * 错误代码后面的说明：交给界面的错误只序列化错误代码（#355，见 kinshoko-core 的 command_error），
+ * 错误代码后面的说明：交给界面的错误只序列化错误代码（#355，见 kinshoko-core 的 error_projection），
  * 界面按代码从 src/i18n 取文案，跟在代码后面的中文说明只用于日志。`keep` 是照常检查的前几个参数
  * （原因与错误代码，连同代码的字段），其后的参数换成空格。
- * - CommandError::new(代码, 说明)；
- * - CommandError::caused_by(原因, 代码, 说明)；
+ * - 应用壳的 CommandError 与 core 的 Failure：::new(代码, 说明)；
+ * - 同上的 ::caused_by(原因, 代码, 说明)；
  * - 第一个参数就是错误代码的构造，如 GroupError::invalid(ErrorKind::…, 说明)。
  * CommandError::system、without_code 与 ErrorKind::Message、ErrorKind::System 的内容会原样显示在界面上，不豁免。
  */
 const RUST_LOG_TEXT_AFTER_CODE = [
-  { pattern: /\bCommandError::new\s*\(/g, keep: 1 },
-  { pattern: /\bCommandError::caused_by\s*\(/g, keep: 2 },
-  { pattern: /\((?=\s*(?:(?:crate|kinshoko_core)::command_error::)?ErrorKind::(?!Message\b|System\b))/g, keep: 1 },
+  { pattern: /\b(?:CommandError|Failure)::new\s*\(/g, keep: 1 },
+  { pattern: /\b(?:CommandError|Failure)::caused_by\s*\(/g, keep: 2 },
+  { pattern: /\((?=\s*(?:(?:crate|kinshoko_core)::error_projection::)?ErrorKind::(?!Message\b|System\b))/g, keep: 1 },
 ];
 
 function maskSpan(out, start, end) {

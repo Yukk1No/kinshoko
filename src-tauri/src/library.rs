@@ -28,7 +28,7 @@ pub use portable::{
     import_package as import_reference_package, publish_definition_dependencies,
 };
 mod source_actions;
-pub use save_destination::{with_destination, with_destination_published};
+pub use save_destination::{import_destination, with_destination, with_destination_published};
 mod access;
 mod lens;
 use lens::Hold;
@@ -178,8 +178,6 @@ impl LibraryState {
     }
 }
 
-/// 本设备登记表与活动资料库；登记表第一次用到时才打开，打开时按设置里的安全模式范围设好。
-#[track_caller]
 /// 取资源期间安全模式变了：通用的视角失效（`lensChanged`）。
 fn lens_changed(stale: LensStale) -> CommandError {
     WorkspaceLensError::from(stale).into()

@@ -15,7 +15,7 @@ pub(crate) fn write_source<T>(
     workspace.read_source(device, catalog, target, safe)?;
     let writer = device
         .write(&target.library_id)
-        .map_err(|e| CatalogError::Command(Box::new(e.into())))?;
+        .map_err(CatalogError::from)?;
     workspace.write_sources_with(
         device,
         catalog,

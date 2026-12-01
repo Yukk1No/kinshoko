@@ -110,11 +110,12 @@ describe("Rust", () => {
       "    ErrorKind::GroupMemberDuplicate { member: m.id.clone() },",
       '    format!("成员 {} 重复", m.id),',
       ")",
-      'BackupError::incomplete(crate::command_error::ErrorKind::RestoreJournalMismatch, "身份不符")',
+      'BackupError::incomplete(crate::error_projection::ErrorKind::RestoreJournalMismatch, "身份不符")',
       'CommandError::new(ErrorKind::Undecodable { detail: "不支持的格式".into() }, "原图无法解码")',
       'CommandError::system("原样显示")',
       'CommandError::without_code("原样显示")',
       'wrap(ErrorKind::Message { message: "原样显示".into() }, "说明")',
+      'Failure::new(ErrorKind::UnknownLibrary, "日志里的说明")',
     ].join("\n");
     expect(lines(source, "crates/x/src/lib.rs")).toEqual([7, 8, 9, 10]);
   });

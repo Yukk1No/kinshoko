@@ -18,7 +18,7 @@
 //! 中途失败时已进库的图留着，重新导入同一个包会合并到它们上面，不会重复。
 
 use super::MemberUnavailable;
-use crate::CommandError;
+use crate::error_projection::Failure;
 use crate::portable_tags::InvalidTagDefinition;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -166,8 +166,7 @@ pub enum PackageDamage {
     /// 读写包文件或解析清单失败，按原样记下底层原文。
     Archive(String),
     /// 清单里的参考组本身不合要求（[`GroupError::Invalid`] 的原因）。
-    // 过渡：载荷跟着 `GroupError::Invalid` 走，它换掉 core 包装时（收尾 #881）一起换。
-    Group(Box<CommandError>),
+    Group(Box<Failure>),
 }
 
 // 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志

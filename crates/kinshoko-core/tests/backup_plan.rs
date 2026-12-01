@@ -2,7 +2,7 @@
 //! 隔一段时间后的下一次再试。经 `kinshoko_core::backup::BackupPlan`，计划存在临时目录里。
 
 use kinshoko_core::backup::{BackupError, BackupPlan, ScopeSelection, Stamp};
-use kinshoko_core::command_error::{ErrorKind, StoredReason};
+use kinshoko_core::error_projection::{ErrorKind, StoredReason};
 
 const HOUR: i64 = 60 * 60 * 1000;
 /// 2026-10-05 00:00 UTC，东八区 08:00。

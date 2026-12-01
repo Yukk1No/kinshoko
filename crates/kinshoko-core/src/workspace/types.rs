@@ -46,8 +46,8 @@ pub struct WorkspaceSource {
     pub library_id: String,
     pub library_name: String,
     pub image_id: String,
-    #[ts(as = "Option<crate::command_error::ErrorKind>")]
-    pub unavailable: Option<crate::CommandError>,
+    #[ts(as = "Option<crate::error_projection::ErrorKind>")]
+    pub unavailable: Option<crate::error_projection::Failure>,
     pub matches: bool,
     pub deleted: bool,
 }

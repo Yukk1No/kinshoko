@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::command_error::{CommandError, ErrorKind};
+use crate::error_projection::ErrorKind;
 use crate::library::PermanentDeletePreview;
 
 /// 批量操作里的一张图：它所在的图库与在那个图库里的 id。
@@ -26,13 +26,12 @@ pub struct LibraryBatch {
     pub image_ids: Vec<String>,
 }
 
-// `E` 是调用方的命令拒绝，界面上只看到它的错误代码（#869）。默认的 core 包装只为还没迁移的
-// 调用方保留，收尾 #881 去掉默认值。下面的 `LibraryBatchFailure` 同此。
+// `E` 是调用方的命令拒绝，界面上只看到它的错误代码（#869）。下面的 `LibraryBatchFailure` 同此。
 /// 一个图库的永久删除预览；这个图库核对不了时只有 `error`。
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, concrete(E = ErrorKind))]
-pub struct LibraryDeletePreview<E = CommandError> {
+pub struct LibraryDeletePreview<E> {
     pub library_id: String,
     pub preview: Option<PermanentDeletePreview>,
     #[ts(as = "Option<ErrorKind>")]
@@ -53,7 +52,7 @@ pub struct LibraryDeleteToken {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, concrete(E = ErrorKind))]
-pub struct LibraryBatchFailure<E = CommandError> {
+pub struct LibraryBatchFailure<E> {
     pub library_id: String,
     #[ts(as = "ErrorKind")]
     pub error: E,

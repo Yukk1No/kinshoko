@@ -1,6 +1,8 @@
 use super::*;
-use crate::UpdateStatus;
+use crate::library;
 use crate::library_batch::{LibraryBatchFailure, LibraryDeletePreview};
+use crate::tag_catalog::CatalogError;
+use crate::{DeviceLibraryError, UpdateStatus};
 use serde_json::Value;
 
 fn fixtures() -> Value {
@@ -10,44 +12,45 @@ fn fixtures() -> Value {
 #[test]
 fn errors_reach_the_interface_as_a_code_with_parameters() {
     let fixtures = fixtures();
-    let json = |e: CommandError| serde_json::to_value(e).unwrap();
-    let text = |e: CommandError| e.to_string();
+    let json = |e: Failure| serde_json::to_value(e).unwrap();
+    let text = |e: Failure| e.to_string();
     assert_eq!(
-        json(library::Error::CursorExpired.into()),
+        json(Failure::project(library::Error::CursorExpired)),
         fixtures["cursorExpired"]
     );
     assert_eq!(
-        json(library::Error::AmbiguousTag("猫".into()).into()),
+        json(Failure::project(library::Error::AmbiguousTag("猫".into()))),
         serde_json::json!({ "code": "ambiguousTag", "name": "猫" })
     );
     assert_eq!(
-        json(DeviceLibraryError::Library(library::Error::UnknownImage).into()),
+        json(Failure::project(DeviceLibraryError::Library(
+            library::Error::UnknownImage
+        ))),
         serde_json::json!({ "code": "unknownImage" })
     );
     assert_eq!(
-        json(CatalogError::Library(library::Error::LensChanged).into()),
+        json(Failure::project(CatalogError::Library(
+            library::Error::LensChanged
+        ))),
         fixtures["lensChanged"]
     );
     assert_eq!(
-        json(
-            DeviceLibraryError::Unavailable {
-                root: "E:\\库".into(),
-                reason: library::Error::OutdatedLibrary
-            }
-            .into()
-        ),
+        json(Failure::project(DeviceLibraryError::Unavailable {
+            root: "E:\\库".into(),
+            reason: library::Error::OutdatedLibrary
+        })),
         serde_json::json!({ "code": "libraryUnavailable", "root": "E:\\库", "reason": { "code": "outdatedLibrary" } })
     );
     assert_eq!(
-        text(library::Error::UnknownImage.into()),
+        text(Failure::project(library::Error::UnknownImage)),
         "资料库中没有这张参考图"
     );
     assert_eq!(
-        json(CommandError::system("disk full")),
+        json(Failure::system("disk full")),
         serde_json::json!({ "code": "system", "detail": "disk full" })
     );
-    let caused = CommandError::caused_by(
-        CommandError::system("拒绝访问"),
+    let caused = Failure::caused_by(
+        Failure::system("拒绝访问"),
         |cause| ErrorKind::AutostartFailed { cause },
         |e| format!("无法更改开机自启：{e}"),
     );
@@ -55,13 +58,10 @@ fn errors_reach_the_interface_as_a_code_with_parameters() {
     assert_eq!(json(caused), fixtures["autostartFailed"]);
     let root = fixtures["libraryUnavailable"]["root"].as_str().unwrap();
     assert_eq!(
-        json(
-            DeviceLibraryError::Unavailable {
-                root: root.into(),
-                reason: library::Error::NotALibrary(root.into()),
-            }
-            .into()
-        ),
+        json(Failure::project(DeviceLibraryError::Unavailable {
+            root: root.into(),
+            reason: library::Error::NotALibrary(root.into()),
+        })),
         fixtures["libraryUnavailable"],
     );
 }
@@ -69,7 +69,7 @@ fn errors_reach_the_interface_as_a_code_with_parameters() {
 #[test]
 fn error_projections_preserve_nested_payloads_and_old_backup_reasons() {
     let fixtures = fixtures();
-    let cursor = || CommandError::from(library::Error::CursorExpired);
+    let cursor = || Failure::project(library::Error::CursorExpired);
     let rollback = ErrorKind::RestoreRollbackIncomplete {
         cause: Box::new(ErrorKind::BackupIo {
             detail: "restore failed".into(),
@@ -97,7 +97,7 @@ fn error_projections_preserve_nested_payloads_and_old_backup_reasons() {
         },
         LibraryBatchFailure {
             library_id: "second".into(),
-            error: DeviceLibraryError::UnknownLibrary.into(),
+            error: Failure::project(DeviceLibraryError::UnknownLibrary),
         },
     ];
     assert_eq!(

@@ -212,13 +212,6 @@ impl ImportFailure {
     }
 }
 
-/// 包、订阅与截图收藏仍把单项原因包进旧的命令错误（#836 迁移期）。
-impl From<ImportFailure> for crate::CommandError {
-    fn from(failure: ImportFailure) -> Self {
-        crate::CommandError::new(failure.kind, failure.text)
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

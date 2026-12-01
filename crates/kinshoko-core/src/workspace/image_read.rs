@@ -65,7 +65,7 @@ impl Workspace {
         self.require_visible_images(device, catalog, library_id, &ids, safe)?;
         let library = device
             .resolve(library_id, safe)
-            .map_err(|e| CatalogError::Command(Box::new(e.into())))?;
+            .map_err(CatalogError::from)?;
         let value = read(self, catalog, &library)?;
         self.require_visible_images(device, catalog, library_id, &ids, safe)?;
         if !safe_mode.still(&expected) {
@@ -116,7 +116,7 @@ impl Workspace {
             .find(|p| p.registration.library.id == library_id)
             .ok_or(Error::UnknownImage)?;
         if let Some(reason) = &provider.registration.unavailable {
-            return Err(CatalogError::Command(Box::new(reason.clone())));
+            return Err(CatalogError::Projected(Box::new(reason.clone())));
         }
         for image_id in image_ids {
             let hash = snapshot

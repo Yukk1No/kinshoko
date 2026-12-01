@@ -3,8 +3,8 @@
 
 use std::time::{Duration, Instant};
 
-use kinshoko_core::command_error::ErrorKind;
 use kinshoko_core::diagnostics::{LibraryNo, LogEvent};
+use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::tagging::{Device, TaggingLog, TaggingProblem, TaggingStatus};
 
 fn running(tagged: u32) -> TaggingStatus {

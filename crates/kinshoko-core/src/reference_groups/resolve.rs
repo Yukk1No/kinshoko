@@ -28,7 +28,7 @@ pub enum UnavailableReason {
     /// 资料库登记了但现在打不开（需要升级、读不了等），`cause` 是打不开的原因。
     #[serde(rename_all = "camelCase")]
     LibraryUnavailable {
-        cause: Box<crate::command_error::ErrorKind>,
+        cause: Box<crate::error_projection::ErrorKind>,
     },
     /// 资料库里已经没有这张图（永久删除）。
     ImageMissing,

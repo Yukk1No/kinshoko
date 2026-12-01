@@ -39,7 +39,7 @@ impl Workspace {
                 // Project only while assembling the provider's status and revision fingerprint.
                 Err(error) => observed.push((
                     registration.clone(),
-                    Some(crate::CommandError::from(error)),
+                    Some(crate::error_projection::Failure::project(error)),
                     -1,
                     -1,
                 )),

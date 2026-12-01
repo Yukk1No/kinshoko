@@ -116,7 +116,7 @@ fn stable_lens_rejects_a_changed_revision_with_the_same_error_code_and_log_text(
         })
         .unwrap_err();
     assert!(matches!(failure, WorkspaceLensError::CursorExpired));
-    let legacy = kinshoko_core::CommandError::from(failure);
+    let session_text = failure.to_string();
 
     // A write inside the test action makes the revision change deterministic. The actual
     // status command is read-only. This drives the same Stable verb and Tauri rejection.
@@ -127,7 +127,7 @@ fn stable_lens_rejects_a_changed_revision_with_the_same_error_code_and_log_text(
         |w, d, c| change_revision("Tauri", w, d, c),
     ));
     let failure = result.unwrap_err();
-    assert_eq!(failure.to_string(), legacy.to_string());
+    assert_eq!(failure.to_string(), session_text);
     let InvokeResponse::Err(error) = InvokeResponse::from(Err::<WorkspaceStatus, _>(failure))
     else {
         panic!("expired cursor must reject");

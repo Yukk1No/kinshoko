@@ -287,7 +287,7 @@ mod two_lock_browse {
     use std::sync::Arc;
 
     use kinshoko_core::approx::BuiltinApproxTable;
-    use kinshoko_core::command_error::ErrorKind;
+    use kinshoko_core::error_projection::ErrorKind;
     use kinshoko_core::library::{Error, SafeMode, SafeModeScope, TagTranslations};
     use kinshoko_core::search::CatalogSearch;
     use kinshoko_core::session::WorkspaceLensError;

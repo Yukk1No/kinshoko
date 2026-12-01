@@ -193,7 +193,7 @@ fn a_disconnected_library_reports_why_instead_of_a_missing_image() {
 
     for result in f.each_read(&safe, &id, &image) {
         assert!(
-            matches!(result, Err(CatalogError::Command(_))),
+            matches!(result, Err(CatalogError::Projected(_))),
             "{result:?}"
         );
     }
@@ -280,7 +280,7 @@ mod session_reads {
     use std::sync::{Arc, mpsc};
     use std::time::Duration;
 
-    use kinshoko_core::command_error::ErrorKind;
+    use kinshoko_core::error_projection::ErrorKind;
     use kinshoko_core::library::{ContentRating, SafeMode, SafeModeScope};
     use kinshoko_core::session::WorkspaceLensError;
     use kinshoko_core::tag_catalog::CatalogError;

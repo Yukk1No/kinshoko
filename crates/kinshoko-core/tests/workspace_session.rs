@@ -7,14 +7,14 @@ use std::time::Duration;
 
 use image::{Rgba, RgbaImage};
 use kinshoko_core::approx::BuiltinApproxTable;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{
     ContentRating, ImageEdit, ImportSource, SafeMode, SafeModeScope, TagTranslations,
 };
 use kinshoko_core::safe_mode::LensStale;
 use kinshoko_core::search::CatalogSearch;
 use kinshoko_core::session::Hold;
-use kinshoko_core::{CommandError, Library, PublicationGate, VisibilityPermit, WorkspaceSession};
+use kinshoko_core::{Library, PublicationGate, VisibilityPermit, WorkspaceSession};
 
 struct Fixture {
     dir: tempfile::TempDir,
@@ -155,11 +155,11 @@ fn a_rating_that_seals_the_image_while_preparing_blocks_the_apply() {
         &id,
         &image,
         |library| {
-            let detail = library.image(&image).map_err(CommandError::from)?;
+            let detail = library.image(&image).map_err(Rejected::from)?;
             rate(&a, &image, ContentRating::Explicit);
-            Ok::<_, CommandError>(detail)
+            Ok::<_, Rejected>(detail)
         },
-        |_, _| -> Result<(), CommandError> { panic!("封印图在门内生效了") },
+        |_, _| -> Result<(), Rejected> { panic!("封印图在门内生效了") },
     );
     assert_eq!(result.unwrap_err().kind, ErrorKind::UnknownImage);
 }
@@ -177,7 +177,7 @@ fn a_visible_image_applies_and_a_sealed_one_is_never_prepared() {
         &f.session,
         &id,
         &shown,
-        |library| Ok::<_, CommandError>(library.info().id.clone()),
+        |library| Ok::<_, Rejected>(library.info().id.clone()),
         |_, library_id| Ok(library_id),
     );
     assert_eq!(applied.unwrap(), id);
@@ -186,7 +186,7 @@ fn a_visible_image_applies_and_a_sealed_one_is_never_prepared() {
         &f.session,
         &id,
         &sealed,
-        |_| -> Result<(), CommandError> { panic!("封印图不该被准备") },
+        |_| -> Result<(), Rejected> { panic!("封印图不该被准备") },
         |_, ()| Ok(()),
     );
     assert_eq!(result.unwrap_err().kind, ErrorKind::UnknownImage);
@@ -497,16 +497,39 @@ fn transition_commit_waits_for_a_transition_and_holds_the_registry_during_the_ac
     });
 }
 
-fn stale_for_capture(_: LensStale) -> CommandError {
-    CommandError::new(ErrorKind::CaptureSafeModeChanged, "safe mode changed")
+/// A caller's own rejection, as the application shell would project it: only the code matters here.
+#[derive(Debug)]
+struct Rejected {
+    kind: ErrorKind,
+}
+
+impl Rejected {
+    fn new(kind: ErrorKind) -> Self {
+        Self { kind }
+    }
+}
+
+impl From<kinshoko_core::session::WorkspaceLensError> for Rejected {
+    fn from(error: kinshoko_core::session::WorkspaceLensError) -> Self {
+        Self::new(error.into())
+    }
+}
+
+impl From<kinshoko_core::library::Error> for Rejected {
+    fn from(error: kinshoko_core::library::Error) -> Self {
+        Self::new(error.into())
+    }
+}
+
+fn stale_for_capture(_: LensStale) -> Rejected {
+    Rejected::new(ErrorKind::CaptureSafeModeChanged)
 }
 
 #[test]
 fn current_lens_supplies_the_saved_switch_and_maps_a_generation_change() {
     let f = Fixture::new(false);
     let session = &f.session;
-    let stale_for_mapping =
-        |_| CommandError::new(ErrorKind::TagMappingSafeModeChanged, "safe mode changed");
+    let stale_for_mapping = |_| Rejected::new(ErrorKind::TagMappingSafeModeChanged);
     assert!(
         !session
             .with_current_lens(stale_for_mapping, |_, _, _, on| Ok(on))
