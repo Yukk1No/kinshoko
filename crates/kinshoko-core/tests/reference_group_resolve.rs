@@ -476,3 +476,96 @@ fn withdrawing_registration_revokes_a_retained_active_reference_lens() {
         UnavailableReason::LibraryNotRegistered
     );
 }
+
+/// 参考组详情交给界面的成员状态（#861）：能否显示、遮蔽标记、不能显示的原因与资料库的嵌套原因，
+/// JSON 不变。取图的地方换成按图给结果的替身，原因逐类都有。
+#[test]
+fn member_states_keep_their_json_for_the_interface() {
+    struct Stub;
+    impl ReferenceSource for Stub {
+        fn lens(&self, _: &str) -> Result<ReferenceLens, UnavailableReason> {
+            Err(UnavailableReason::LibraryNotRegistered)
+        }
+
+        fn image(
+            &self,
+            _: &str,
+            image_id: &str,
+        ) -> Result<kinshoko_core::library::ReferenceImage, UnavailableReason> {
+            let image = |sealed| kinshoko_core::library::ReferenceImage {
+                id: image_id.into(),
+                width: 6,
+                height: 4,
+                sealed,
+            };
+            match image_id {
+                "shown" => Ok(image(false)),
+                "sealed" => Ok(image(true)),
+                "moved" => Err(UnavailableReason::LibraryMissing {
+                    root: r"D:\refs".into(),
+                }),
+                "outdated" => Err(UnavailableReason::LibraryUnavailable {
+                    cause: Box::new(kinshoko_core::library::Error::OutdatedLibrary.into()),
+                }),
+                "deleted" => Err(UnavailableReason::ImageMissing),
+                "lost" => Err(UnavailableReason::OriginalMissing),
+                _ => self.lens("").map(|_| image(false)),
+            }
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let groups = ReferenceGroups::open(dir.path()).unwrap();
+    let ids = [
+        "shown", "sealed", "moved", "outdated", "deleted", "lost", "stranger",
+    ];
+    let mut pins: Vec<SavedPin> = ids
+        .iter()
+        .enumerate()
+        .map(|(x, id)| {
+            let image = kinshoko_core::library::ReferenceImage {
+                id: (*id).into(),
+                width: 6,
+                height: 4,
+                sealed: false,
+            };
+            SavedPin::reference(
+                &format!("pin-{x}"),
+                "lib",
+                &image,
+                None,
+                Placement::default(),
+            )
+            .unwrap()
+        })
+        .collect();
+    let group = groups.save_group("组", &mut pins).unwrap();
+
+    let view = groups.view(group, &Stub);
+    let states: Vec<_> = serde_json::to_value(&view).unwrap()["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["imageId"].clone(), m["state"].clone()))
+        .collect();
+    let expected: Vec<_> = [
+        serde_json::json!({ "kind": "available", "sealed": false }),
+        serde_json::json!({ "kind": "available", "sealed": true }),
+        serde_json::json!({
+            "kind": "unavailable",
+            "reason": { "kind": "libraryMissing", "root": r"D:\refs" },
+        }),
+        serde_json::json!({
+            "kind": "unavailable",
+            "reason": { "kind": "libraryUnavailable", "cause": { "code": "outdatedLibrary" } },
+        }),
+        serde_json::json!({ "kind": "unavailable", "reason": { "kind": "imageMissing" } }),
+        serde_json::json!({ "kind": "unavailable", "reason": { "kind": "originalMissing" } }),
+        serde_json::json!({ "kind": "unavailable", "reason": { "kind": "libraryNotRegistered" } }),
+    ]
+    .into_iter()
+    .zip(ids)
+    .map(|(state, id)| (serde_json::json!(id), state))
+    .collect();
+    assert_eq!(states, expected);
+}

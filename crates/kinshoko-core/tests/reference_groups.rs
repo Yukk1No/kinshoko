@@ -181,6 +181,95 @@ fn unreadable_or_newer_group_files_are_reported_not_silently_dropped() {
     assert!(matches!(groups.get("badcrop"), Err(GroupError::Invalid(_))));
 }
 
+/// 列表里读不懂的文件带着原因交给界面（#861）：嵌套原因的代码、参数与日志原文不变。
+#[test]
+fn unreadable_group_files_keep_their_nested_codes_and_text_in_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let groups = ReferenceGroups::open(dir.path()).unwrap();
+    let good = groups
+        .save_group("好", &mut [pin("p1", "lib-a", "img-1", None, 0)])
+        .unwrap();
+    let file = |id: &str, edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut json: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(dir.path().join(format!("{}.json", good.id))).unwrap(),
+        )
+        .unwrap();
+        json["id"] = id.into();
+        edit(&mut json);
+        std::fs::write(
+            dir.path().join(format!("{id}.json")),
+            serde_json::to_vec(&json).unwrap(),
+        )
+        .unwrap();
+    };
+    std::fs::write(dir.path().join("broken.json"), b"{not json").unwrap();
+    file("future", &|json| json["formatVersion"] = 99.into());
+    file("badcrop", &|json| {
+        json["members"][0]["crop"] =
+            serde_json::json!({"x": 700, "y": 0, "width": 200, "height": 10});
+    });
+    file("bigscale", &|json| {
+        json["members"][0]["placement"]["scale"] = 1e9.into()
+    });
+
+    let list = groups.list().unwrap();
+    let wire = |id: &str| {
+        let problem = list
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap()
+            .problem
+            .clone()
+            .unwrap();
+        (serde_json::to_value(&problem).unwrap(), problem.to_string())
+    };
+    let member = &good.members[0].id;
+    let detail = serde_json::from_slice::<serde_json::Value>(b"{not json")
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        wire("broken"),
+        (
+            serde_json::json!({
+                "code": "groupInvalid",
+                "cause": { "code": "system", "detail": detail },
+            }),
+            format!("参考组文件已损坏：{detail}")
+        )
+    );
+    assert_eq!(
+        wire("future"),
+        (
+            serde_json::json!({ "code": "groupUnsupportedVersion", "version": 99 }),
+            "参考组由更新版本的 Kinshoko 保存（格式版本 99），请升级后打开".to_owned()
+        )
+    );
+    assert_eq!(
+        wire("badcrop"),
+        (
+            serde_json::json!({
+                "code": "groupInvalid",
+                "cause": {
+                    "code": "groupMemberPin",
+                    "member": member,
+                    "cause": { "code": "cropOutsideImage" },
+                },
+            }),
+            format!("参考组文件已损坏：成员 {member}：框选的局部是空的，或超出了原图")
+        )
+    );
+    assert_eq!(
+        wire("bigscale"),
+        (
+            serde_json::json!({
+                "code": "groupInvalid",
+                "cause": { "code": "groupMemberScale", "member": member },
+            }),
+            format!("参考组文件已损坏：成员 {member} 的缩放不合法")
+        )
+    );
+}
+
 /// 删除参考组可撤销（#480）：先移到回收位置，撤销后名称、成员、每个成员的裁切与摆放、组内截图都与删除前一致；
 /// 回收位置里的不出现在列表中，过期清理或重新打开后不留任何东西。
 #[test]
