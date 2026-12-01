@@ -46,3 +46,42 @@ impl From<VocabularyError> for ErrorKind {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::Error;
+
+    fn projected(error: EagleError) -> (ErrorKind, String) {
+        let text = error.to_string();
+        (error.into(), text)
+    }
+
+    /// 经公开接口触发不了的读库、写库与编码失败：原文原样作为系统错误，
+    /// 写来源记录的资料库错误不用它自己的 `database` 代码。
+    #[test]
+    fn database_write_and_encoding_failures_stay_system_errors_with_their_text() {
+        let write = Error::Db(rusqlite::Error::QueryReturnedNoRows);
+        let write_text = write.to_string();
+        let encode = serde_json::from_str::<u8>("x").unwrap_err();
+        let encode_text = encode.to_string();
+        for (error, text) in [
+            (
+                EagleError::Db(rusqlite::Error::QueryReturnedNoRows),
+                rusqlite::Error::QueryReturnedNoRows.to_string(),
+            ),
+            (EagleError::Write(write), write_text),
+            (EagleError::Encode(encode), encode_text),
+        ] {
+            assert_eq!(
+                projected(error),
+                (
+                    ErrorKind::System {
+                        detail: text.clone()
+                    },
+                    text
+                )
+            );
+        }
+    }
+}
