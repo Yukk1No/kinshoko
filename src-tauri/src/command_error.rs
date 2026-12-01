@@ -206,3 +206,51 @@ mod shell {
         }
     }
 }
+
+// Library content failures behind the image and source actions (#859).
+mod library {
+    use kinshoko_core::library::Error;
+
+    use super::CommandError;
+
+    impl From<Error> for CommandError {
+        fn from(error: Error) -> Self {
+            let text = error.to_string();
+            Self::new(error.into(), text)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::path::PathBuf;
+
+        use super::{CommandError, Error};
+
+        fn wire<E: serde::Serialize + std::fmt::Display>(error: E) -> (serde_json::Value, String) {
+            (serde_json::to_value(&error).unwrap(), error.to_string())
+        }
+
+        /// The shell keeps the code, fields and log text the core wrapper gave these failures.
+        #[test]
+        fn library_errors_keep_their_code_and_text() {
+            let errors: [fn() -> Error; 3] = [
+                || Error::UnknownImage,
+                || Error::SourceChanged,
+                || Error::OriginalMissing(PathBuf::from(r"C:\refs\a.png")),
+            ];
+            for error in errors {
+                assert_eq!(
+                    wire(CommandError::from(error())),
+                    wire(kinshoko_core::CommandError::from(error()))
+                );
+            }
+            assert_eq!(
+                wire(CommandError::from(Error::UnknownImage)),
+                (
+                    serde_json::json!({ "code": "unknownImage" }),
+                    Error::UnknownImage.to_string()
+                )
+            );
+        }
+    }
+}
