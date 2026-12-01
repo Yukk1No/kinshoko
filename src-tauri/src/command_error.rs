@@ -179,6 +179,20 @@ mod subscription {
     }
 }
 
+// Importing a tagging model package (#875).
+mod tagging {
+    use kinshoko_core::tagging::ImportError;
+
+    use super::CommandError;
+
+    impl From<ImportError> for CommandError {
+        fn from(error: ImportError) -> Self {
+            let text = error.to_string();
+            Self::new(error.into(), text)
+        }
+    }
+}
+
 // Shell settings, startup registration, diagnostics and the run log (#866).
 mod shell {
     use kinshoko_core::SettingsError;

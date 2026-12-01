@@ -299,7 +299,6 @@ pub async fn tagging_import_package(
     path: PathBuf,
 ) -> Result<ModelChoice, CommandError> {
     let models_dir = app.state::<TaggingState>().models_dir.clone();
-    // 模型包导入仍报核心的错误（E22 #875 迁走前经过渡桥），代码与原文不变。
     command(move || {
         Ok(ModelStore::new(models_dir, HUGGING_FACE).import_package(&path, &catalog())?)
     })

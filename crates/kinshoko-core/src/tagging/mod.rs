@@ -25,8 +25,8 @@ pub use libraries::TaggingLibraries;
 pub use log::TaggingLog;
 pub use memory::InMemoryTagger;
 pub use models::{
-    Chunking, HUGGING_FACE, HardwareOption, ModelChoice, ModelSpec, ModelStore, PrepareStage,
-    catalog,
+    Chunking, DownloadError, HUGGING_FACE, HardwareOption, ImportError, ModelChoice, ModelSpec,
+    ModelStore, PrepareError, PrepareStage, RewriteError, catalog,
 };
 pub use port::{
     Device, DeviceInfo, GpuInfo, PreparedModel, RawTag, SessionStopper, TagFailure, Tagger,

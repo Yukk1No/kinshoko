@@ -280,7 +280,6 @@ impl Worker {
             // 暂停、取消或停止打断了下载：不算出错，由主循环转到对应的状态。同时出的真错误（例如校验不过）
             // 留到下一次下载时再报。
             Err(_) if self.shared.cancel.load(Ordering::Relaxed) => None,
-            // 过渡：模型准备仍报旧的核心错误，E22 #875 迁走后换成它的领域错误。
             Err(reason) => {
                 self.fail(reason);
                 None

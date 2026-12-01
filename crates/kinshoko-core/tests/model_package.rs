@@ -74,8 +74,10 @@ fn an_imported_package_is_recognised_verified_and_used_without_network() {
         ],
     );
     let store = ModelStore::new(dir.path().join("models"), server.base_url());
-    let installed = store.import_package(&pkg, &[gpu.clone(), cpu.clone()]);
-    assert_eq!(installed.map(|s| s.key), Ok(gpu.key.clone()));
+    let installed = store
+        .import_package(&pkg, &[gpu.clone(), cpu.clone()])
+        .expect("导入应当成功");
+    assert_eq!(installed.key, gpu.key);
     assert!(store.ready(&gpu).is_some());
     assert!(store.ready(&cpu).is_none());
 
