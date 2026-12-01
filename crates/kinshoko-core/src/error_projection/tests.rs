@@ -46,21 +46,11 @@ fn errors_reach_the_interface_as_a_code_with_parameters() {
         "资料库中没有这张参考图"
     );
     assert_eq!(
-        json(Failure::new(
-            ErrorKind::System {
-                detail: "disk full".into()
-            },
-            "disk full"
-        )),
+        json(Failure::system("disk full")),
         serde_json::json!({ "code": "system", "detail": "disk full" })
     );
     let caused = Failure::caused_by(
-        Failure::new(
-            ErrorKind::System {
-                detail: "拒绝访问".into(),
-            },
-            "拒绝访问",
-        ),
+        Failure::system("拒绝访问"),
         |cause| ErrorKind::AutostartFailed { cause },
         |e| format!("无法更改开机自启：{e}"),
     );

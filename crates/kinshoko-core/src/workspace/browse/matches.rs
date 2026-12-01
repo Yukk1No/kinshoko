@@ -1,4 +1,5 @@
 use super::*;
+use crate::error_projection::{ErrorKind, Failure};
 
 pub(super) struct Matches {
     pub(super) offset: usize,
@@ -41,8 +42,8 @@ impl Workspace {
                 .iter()
                 .find(|p| p.registration.library.id == *library_id)
                 .ok_or_else(|| {
-                    CatalogError::Projected(Box::new(crate::error_projection::Failure::new(
-                        crate::error_projection::ErrorKind::UnknownLibrary,
+                    CatalogError::Projected(Box::new(Failure::new(
+                        ErrorKind::UnknownLibrary,
                         "本设备没有登记这个资料库；当前查找范围保持原值",
                     )))
                 })?;

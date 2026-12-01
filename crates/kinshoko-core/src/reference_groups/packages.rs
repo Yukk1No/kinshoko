@@ -6,6 +6,7 @@ use super::{
     GroupError, PackageManifest, ReferenceGroup, ReferenceGroups, ReferenceSource, package,
 };
 use crate::Library;
+use crate::error_projection::{ErrorKind, Failure};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -95,9 +96,9 @@ impl ReferenceGroups {
         let snapshot = catalog.inspect().map_err(GroupError::library)?;
         let imported = self.prepare_package_import(package, library, Some(&snapshot))?;
         catalog.publish_library_definitions(library).map_err(|error| {
-            GroupError::library(crate::error_projection::Failure::caused_by(
+            GroupError::library(Failure::caused_by(
                 error,
-                |cause| crate::error_projection::ErrorKind::PackageDefinitionsNotSaved { cause },
+                |cause| ErrorKind::PackageDefinitionsNotSaved { cause },
                 |error| format!("内容已写入，但资料库标签定义尚未更新：{error}。请重试保存标签定义或重新导入参考组包。"),
             ))
         })?;

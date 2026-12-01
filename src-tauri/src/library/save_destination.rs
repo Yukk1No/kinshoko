@@ -28,6 +28,24 @@ fn with_fixed_library<R: Runtime, T>(
     action(library)
 }
 
+/// 导入（文件、参考组包）到哪里：没给保存目标时是资料库的根；给了就必须属于这个资料库。
+pub fn import_destination(
+    library_id: String,
+    destination: Option<SaveDestination>,
+) -> Result<SaveDestination, CommandError> {
+    let destination = destination.unwrap_or(SaveDestination {
+        library_id: library_id.clone(),
+        folder_id: None,
+    });
+    if destination.library_id != library_id {
+        return Err(CommandError::new(
+            ErrorKind::SaveTargetMismatch,
+            "保存目标资料库与任务归属不一致",
+        ));
+    }
+    Ok(destination)
+}
+
 /// A fixed owner is retained through content writes and optional definition publication.
 fn save<R: Runtime, T>(
     app: &AppHandle<R>,

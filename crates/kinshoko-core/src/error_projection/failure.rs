@@ -27,6 +27,17 @@ impl Failure {
         }
     }
 
+    /// 系统或底层库的失败（读写、解析等），按原样显示它的原文。
+    pub fn system(error: impl fmt::Display) -> Self {
+        let text = error.to_string();
+        Self {
+            kind: ErrorKind::System {
+                detail: text.clone(),
+            },
+            text,
+        }
+    }
+
     /// 带代码的失败；`text` 是日志里的中文说明。
     pub fn new(kind: ErrorKind, text: impl Into<String>) -> Self {
         Self {

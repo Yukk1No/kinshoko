@@ -25,16 +25,7 @@ pub(super) async fn start_import<R: Runtime>(
     destination: Option<kinshoko_core::library::SaveDestination>,
 ) -> Result<String, CommandError> {
     let paths = source.paths.len().min(u32::MAX as usize) as u32;
-    let destination = destination.unwrap_or(kinshoko_core::library::SaveDestination {
-        library_id: library_id.clone(),
-        folder_id: None,
-    });
-    if destination.library_id != library_id {
-        return Err(CommandError::new(
-            ErrorKind::SaveTargetMismatch,
-            "保存目标资料库与任务归属不一致",
-        ));
-    }
+    let destination = import_destination(library_id.clone(), destination)?;
     let worker = app.clone();
     let id = blocking::command(move || {
         save_destination::begin(&worker, destination, source, options.unwrap_or_default())

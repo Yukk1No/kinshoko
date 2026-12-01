@@ -1,6 +1,7 @@
 //! Explicit aggregate-source actions. Byte identity is a guard, never a fallback lookup.
 use super::*;
 use crate::Library;
+use crate::error_projection::{ErrorKind, Failure};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -56,12 +57,10 @@ impl Workspace {
     ) -> Result<crate::desktop::SavedPin, CatalogError> {
         let library = self.read_source(device, catalog, target, safe)?;
         if !library.original_path(&target.image_id)?.is_file() {
-            return Err(CatalogError::Projected(Box::new(
-                crate::error_projection::Failure::new(
-                    crate::error_projection::ErrorKind::SourceOriginalMissing,
-                    "此来源的原图文件不可用，请连接原资料库",
-                ),
-            )));
+            return Err(CatalogError::Projected(Box::new(Failure::new(
+                ErrorKind::SourceOriginalMissing,
+                "此来源的原图文件不可用，请连接原资料库",
+            ))));
         }
         let lens =
             crate::library::ReferenceLens::open_detached(&library.info().root, &target.library_id)?;
@@ -73,9 +72,7 @@ impl Workspace {
             None,
             crate::desktop::Placement::default(),
         )
-        .map_err(|e| {
-            CatalogError::Projected(Box::new(crate::error_projection::Failure::project(e)))
-        })
+        .map_err(|e| CatalogError::Projected(Box::new(Failure::project(e))))
     }
 
     fn require_source(

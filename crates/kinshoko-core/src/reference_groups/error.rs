@@ -71,13 +71,7 @@ impl GroupError {
 
     /// 文件读出来不是合法的 JSON：解析器的原文按原样显示。
     pub(crate) fn unreadable(error: serde_json::Error) -> Self {
-        let text = error.to_string();
-        Self::invalid(
-            ErrorKind::System {
-                detail: text.clone(),
-            },
-            text,
-        )
+        GroupError::Invalid(Box::new(Failure::system(error)))
     }
 
     pub(crate) fn library(cause: impl Into<ErrorKind> + fmt::Display) -> Self {
