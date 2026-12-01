@@ -70,7 +70,9 @@ pub async fn import_reference_group_package(
         };
         let groups = lock(&state(&app).groups).clone();
         let group = crate::library::with_destination(&app, &destination, |library| {
+            // 应用壳包装经过渡桥转回 core 包装，E12 #876 把这条命令迁过来时去掉。
             crate::library::import_reference_package(&app, &groups, &path, library)
+                .map_err(Into::into)
         })?;
         changed(&app);
         Ok(Some(group))

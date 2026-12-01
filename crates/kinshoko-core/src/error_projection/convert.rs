@@ -153,7 +153,13 @@ impl From<CatalogError> for ErrorKind {
             CatalogError::UnknownTag => ErrorKind::CatalogUnknownTag,
             CatalogError::Command(e) => e.kind,
             CatalogError::InvalidDefinition(cause) => ErrorKind::CatalogInvalidDefinition {
-                cause: Box::new(cause.kind),
+                cause: Box::new(cause.into()),
+            },
+            CatalogError::ConflictingDefinitions => ErrorKind::CatalogInvalidDefinition {
+                cause: Box::new(ErrorKind::ConflictingTagDefinitions),
+            },
+            CatalogError::SettingsTagReferences => ErrorKind::CatalogInvalidDefinition {
+                cause: Box::new(ErrorKind::SettingsTagReferences),
             },
             CatalogError::UnknownGroup => ErrorKind::CatalogUnknownGroup,
             CatalogError::InvalidGroupMembers => ErrorKind::CatalogInvalidGroupMembers,

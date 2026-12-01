@@ -16,6 +16,8 @@ use kinshoko_core::library::{
 };
 use kinshoko_core::safe_mode::LensStale;
 use kinshoko_core::search::CatalogSearch;
+use kinshoko_core::session::WorkspaceLensError;
+use kinshoko_core::tag_catalog::CatalogError;
 use kinshoko_core::{Library, VisibilityPermit, WorkspaceSession};
 
 #[path = "support/library.rs"]
@@ -535,7 +537,7 @@ fn an_import_preview_stops_sending_once_safe_mode_is_committed() {
     match result {
         Ok(()) => assert_eq!(sent, bytes.len()),
         Err(error) => {
-            assert_eq!(error.kind, ErrorKind::LensChanged);
+            assert!(matches!(error, WorkspaceLensError::LensStale(_)), "{error}");
             assert!(sent <= bytes.len());
         }
     }
@@ -566,7 +568,38 @@ fn closing_the_window_fences_an_import_preview_before_the_next_chunk() {
             Ok(())
         },
     );
-    assert_eq!(result.unwrap_err().kind, ErrorKind::LensChanged);
+    let error = result.unwrap_err();
+    assert!(matches!(error, WorkspaceLensError::LensStale(_)), "{error}");
+    assert_eq!(ErrorKind::from(error), ErrorKind::LensChanged);
     assert_eq!(sent, kinshoko_core::session::IMPORT_PREVIEW_CHUNK_BYTES);
     assert!(sent < bytes.len());
+}
+
+/// 发送失败（窗口的通道断了）时预览停下，不再发下一块；原因照迁移前报成统一标签目录的读写错误。
+#[test]
+fn a_failed_send_stops_an_import_preview() {
+    let f = PreviewFixture::new(true);
+    let (preview, item, _) = sealed_duplicate_preview(&f);
+    let mut sends = 0;
+    let error = f
+        .session
+        .read_import_preview(
+            f.session.import_preview_grant().unwrap(),
+            &preview,
+            &item,
+            240,
+            |_| {
+                sends += 1;
+                Err(CatalogError::Io(std::io::Error::other("通道已关闭")))
+            },
+        )
+        .unwrap_err();
+    assert_eq!(sends, 1);
+    assert_eq!(error.to_string(), "无法保存统一标签目录：通道已关闭");
+    assert_eq!(
+        ErrorKind::from(error),
+        ErrorKind::CatalogIo {
+            detail: "通道已关闭".into()
+        }
+    );
 }

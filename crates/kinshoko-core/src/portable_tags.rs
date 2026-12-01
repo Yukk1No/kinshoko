@@ -1,6 +1,6 @@
 //! Content dependencies explain identities without carrying application preferences.
-use crate::CommandError;
-use crate::command_error::ErrorKind;
+use std::fmt;
+
 use crate::library::{LocalizedName, TagAlias, TagNamespace};
 use crate::tag_catalog::ExternalTagIdentity;
 use serde::{Deserialize, Serialize};
@@ -29,8 +29,35 @@ pub struct PortableTagBinding {
     pub authoritative: bool,
 }
 
+/// 一份内容定义哪里不对（#872）。交给界面时由 `error_projection` 换成错误代码。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvalidTagDefinition {
+    /// 统一标签身份为空、过长或含有字母数字、`-`、`_` 以外的字符。
+    Identity,
+    /// 默认名称或语言为空，或同一语言出现两次。
+    DefaultNames,
+    /// 别名为空，或标了空的语言。
+    Alias,
+    /// 外部对应的词表或名称为空。
+    ExternalMapping,
+}
+
+// 不上界面：原因交给界面时转成错误代码（error_projection），Display 只进日志
+impl fmt::Display for InvalidTagDefinition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Identity => "统一标签身份无效",
+            Self::DefaultNames => "标签默认名称无效或语言重复",
+            Self::Alias => "标签别名无效",
+            Self::ExternalMapping => "标签外部对应无效",
+        })
+    }
+}
+
+impl std::error::Error for InvalidTagDefinition {}
+
 impl PortableTagDefinition {
-    pub fn validate(&self) -> Result<(), CommandError> {
+    pub fn validate(&self) -> Result<(), InvalidTagDefinition> {
         if self.id.is_empty()
             || self.id.len() > 128
             || !self
@@ -38,10 +65,7 @@ impl PortableTagDefinition {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         {
-            return Err(CommandError::new(
-                ErrorKind::InvalidTagIdentity,
-                "统一标签身份无效",
-            ));
+            return Err(InvalidTagDefinition::Identity);
         }
         let mut languages = std::collections::BTreeSet::new();
         for name in &self.default_names {
@@ -49,20 +73,14 @@ impl PortableTagDefinition {
                 || name.name.trim().is_empty()
                 || !languages.insert(&name.lang)
             {
-                return Err(CommandError::new(
-                    ErrorKind::InvalidDefaultNames,
-                    "标签默认名称无效或语言重复",
-                ));
+                return Err(InvalidTagDefinition::DefaultNames);
             }
         }
         for alias in &self.aliases {
             if alias.name.trim().is_empty()
                 || alias.lang.as_ref().is_some_and(|l| l.trim().is_empty())
             {
-                return Err(CommandError::new(
-                    ErrorKind::InvalidTagAlias,
-                    "标签别名无效",
-                ));
+                return Err(InvalidTagDefinition::Alias);
             }
         }
         if self
@@ -70,10 +88,7 @@ impl PortableTagDefinition {
             .iter()
             .any(|e| e.vocabulary.trim().is_empty() || e.name.trim().is_empty())
         {
-            return Err(CommandError::new(
-                ErrorKind::InvalidExternalMapping,
-                "标签外部对应无效",
-            ));
+            return Err(InvalidTagDefinition::ExternalMapping);
         }
         Ok(())
     }
