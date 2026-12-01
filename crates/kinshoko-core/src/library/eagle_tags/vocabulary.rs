@@ -19,6 +19,27 @@ pub struct ExternalVocabulary {
     pub(super) inner: Arc<VocabularyIndex>,
 }
 
+/// 读不了打标模型词表的原因。
+#[derive(Debug)]
+pub enum VocabularyError {
+    /// 读文件或解析 CSV 失败，带着 csv 给的原文。
+    Csv(csv::Error),
+    /// 表头里没有 `name` 列。
+    NoNameColumn,
+}
+
+// 不上界面：投影成错误代码（error_projection），Display 只进日志
+impl std::fmt::Display for VocabularyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Csv(e) => write!(f, "{e}"),
+            Self::NoNameColumn => f.write_str("词表缺少 name 列"),
+        }
+    }
+}
+
+impl std::error::Error for VocabularyError {}
+
 #[derive(Debug, Default)]
 pub(super) struct VocabularyIndex {
     /// 规范化键 → 外部名称。
@@ -103,22 +124,17 @@ impl ExternalVocabulary {
     }
 
     /// 读打标模型的词表 `selected_tags.csv`（`name` 列）。
-    pub fn read_tags_csv(path: &Path) -> Result<Vec<String>, crate::CommandError> {
-        let mut reader = csv::Reader::from_path(path).map_err(crate::CommandError::system)?;
+    pub fn read_tags_csv(path: &Path) -> Result<Vec<String>, VocabularyError> {
+        let mut reader = csv::Reader::from_path(path).map_err(VocabularyError::Csv)?;
         let column = reader
             .headers()
-            .map_err(crate::CommandError::system)?
+            .map_err(VocabularyError::Csv)?
             .iter()
             .position(|h| h == "name")
-            .ok_or_else(|| {
-                crate::CommandError::new(
-                    crate::command_error::ErrorKind::VocabularyNoNameColumn,
-                    "词表缺少 name 列",
-                )
-            })?;
+            .ok_or(VocabularyError::NoNameColumn)?;
         let mut names = Vec::new();
         for record in reader.records() {
-            let record = record.map_err(crate::CommandError::system)?;
+            let record = record.map_err(VocabularyError::Csv)?;
             if let Some(name) = record.get(column) {
                 names.push(name.to_owned());
             }

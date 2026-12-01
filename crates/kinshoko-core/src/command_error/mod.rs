@@ -120,6 +120,8 @@ macro_rules! from_domain_error {
 
 from_domain_error!(
     library::Error,
+    // 过渡桥：应用壳读打标词表的入口仍返回核心的 CommandError，收尾 #881 时一起去掉。
+    library::VocabularyError,
     DeviceLibraryError,
     CatalogError,
     GroupError,
