@@ -226,6 +226,33 @@ mod shell {
     }
 }
 
+// Shell setting commands and the application settings backup (#873).
+mod settings {
+    use kinshoko_core::application_settings_backup::SettingsBackupError;
+    use kinshoko_core::interface_lang::InterfaceLanguageError;
+    use kinshoko_core::{ShortcutError, UiScaleError};
+
+    use super::CommandError;
+
+    macro_rules! from_settings_error {
+        ($($error:ty),*) => {$(
+            impl From<$error> for CommandError {
+                fn from(error: $error) -> Self {
+                    let text = error.to_string();
+                    Self::new(error.into(), text)
+                }
+            }
+        )*};
+    }
+
+    from_settings_error!(
+        SettingsBackupError,
+        ShortcutError,
+        UiScaleError,
+        InterfaceLanguageError
+    );
+}
+
 // Library content failures behind the image and source actions (#859).
 mod library {
     use kinshoko_core::library::Error;

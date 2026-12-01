@@ -1,21 +1,122 @@
 //! Portable application configuration; no Library content or device registrations are replaced.
 //! A durable undo journal makes the catalog/settings pair recover as one configuration.
-use crate::CommandError;
-use crate::command_error::ErrorKind;
+//! 失败是有类型的 [`SettingsBackupError`]，由应用壳投影成错误代码（#873）。
+use crate::error_projection::ErrorKind;
 use crate::{
-    AppSettings, SettingsSnapshot,
-    tag_catalog::{CatalogSettingsSnapshot, TagCatalog},
+    AppSettings, SettingsError, SettingsSnapshot, ShortcutError,
+    tag_catalog::{CatalogError, CatalogSettingsSnapshot, TagCatalog},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::fmt;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::Path;
 use std::sync::Mutex;
 use ts_rs::TS;
 const FORMAT: &str = "kinshoko-application-settings";
 const JOURNAL: &str = "application-settings-restore.json";
 static RESTORE_GATE: Mutex<()> = Mutex::new(());
+
+/// 程序设置备份、读取与恢复失败的原因。交给界面时转成错误代码；`Display` 是日志里的中文说明。
+#[derive(Debug)]
+pub enum SettingsBackupError {
+    /// 不是这个版本认识的程序设置备份。
+    Incompatible,
+    /// 备份里的设置由不兼容的版本写出。
+    SettingsIncompatible,
+    /// 备份里的设置让多个动作共用一个快捷键。
+    SharedShortcut,
+    /// 备份里的某个快捷键写法不对。
+    Shortcut(ShortcutError),
+    /// 备份文件的位置没有上级目录。
+    NoLocation,
+    /// 备份文件不是 `.kinshoko-settings`。
+    Extension,
+    /// 确认替换范围之后备份文件变了。
+    Changed,
+    /// 还有没收尾的恢复，先重启再备份。
+    RestoreUnfinished,
+    /// 读不了备份文件。
+    Unreadable(io::Error),
+    /// 备份文件不是有效的程序设置备份。
+    Invalid(serde_json::Error),
+    /// 上次恢复的记录回退不了。
+    RestorePending(Box<SettingsBackupError>),
+    /// 恢复失败（`cause`）后回退也没做完（`rollback`）；`journal_kept`：恢复记录还留着。
+    RollbackIncomplete {
+        cause: Box<SettingsBackupError>,
+        rollback: Box<SettingsBackupError>,
+        journal_kept: bool,
+    },
+    Catalog(CatalogError),
+    Settings(SettingsError),
+    /// 写备份或恢复记录时的文件错误。
+    Io(io::Error),
+    /// 备份内容编码失败。
+    Encode(serde_json::Error),
+    /// 测试注入的存储故障。
+    Storage(rusqlite::Error),
+}
+
+// 不上界面：交给界面时转成错误代码（error_projection），Display 只进日志
+impl fmt::Display for SettingsBackupError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use SettingsBackupError as E;
+        match self {
+            E::Incompatible => {
+                f.write_str("不是兼容的程序设置备份，请更新 Kinshoko 或选择其他备份")
+            }
+            E::SettingsIncompatible => f.write_str("设置包由不兼容版本创建，请更新 Kinshoko"),
+            E::SharedShortcut => f.write_str("设置包中多个动作使用同一快捷键"),
+            E::Shortcut(e) => e.fmt(f),
+            E::NoLocation => f.write_str("请选择备份文件位置"),
+            E::Extension => f.write_str("程序设置备份文件必须使用 .kinshoko-settings 扩展名"),
+            E::Changed => f.write_str("备份文件已变化，请重新读取并确认替换范围"),
+            E::RestoreUnfinished => f.write_str("上次设置恢复尚未完成，请重启后再备份"),
+            E::Unreadable(e) => write!(f, "无法读取程序设置备份：{e}"),
+            E::Invalid(e) => write!(f, "程序设置备份无效：{e}"),
+            E::RestorePending(e) => write!(f, "上次设置恢复尚未完成：{e}"),
+            E::RollbackIncomplete {
+                cause,
+                rollback,
+                journal_kept: true,
+            } => write!(f, "{cause}；恢复记录保留，请重启：{rollback}"),
+            E::RollbackIncomplete {
+                cause,
+                rollback,
+                journal_kept: false,
+            } => write!(f, "{cause}；回退未完成，请重启：{rollback}"),
+            E::Catalog(e) => e.fmt(f),
+            E::Settings(e) => e.fmt(f),
+            E::Io(e) => e.fmt(f),
+            E::Encode(e) => e.fmt(f),
+            E::Storage(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for SettingsBackupError {}
+
+macro_rules! from_cause {
+    ($($error:ty => $variant:ident),* $(,)?) => {$(
+        impl From<$error> for SettingsBackupError {
+            fn from(e: $error) -> Self {
+                Self::$variant(e)
+            }
+        }
+    )*};
+}
+
+from_cause!(
+    ShortcutError => Shortcut,
+    CatalogError => Catalog,
+    SettingsError => Settings,
+    io::Error => Io,
+    serde_json::Error => Encode,
+    rusqlite::Error => Storage,
+);
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Package {
@@ -25,36 +126,30 @@ struct Package {
     catalog: CatalogSettingsSnapshot,
 }
 impl Package {
-    fn validate(&self) -> Result<(), CommandError> {
+    fn validate(&self) -> Result<(), SettingsBackupError> {
         if self.format != FORMAT || self.version != 1 {
-            return Err(CommandError::new(
-                ErrorKind::SettingsBackupIncompatible,
-                "不是兼容的程序设置备份，请更新 Kinshoko 或选择其他备份",
-            ));
+            return Err(SettingsBackupError::Incompatible);
         }
         self.settings.validate()?;
-        self.catalog.validate().map_err(CommandError::from)
+        Ok(self.catalog.validate()?)
     }
 }
-fn read(path: &Path) -> Result<Package, CommandError> {
-    let bytes = fs::read(path).map_err(unreadable)?;
-    let package: Package = serde_json::from_slice(&bytes).map_err(invalid)?;
+fn read(path: &Path) -> Result<Package, SettingsBackupError> {
+    let bytes = fs::read(path).map_err(SettingsBackupError::Unreadable)?;
+    let package: Package = serde_json::from_slice(&bytes).map_err(SettingsBackupError::Invalid)?;
     package.validate()?;
     Ok(package)
 }
-fn write(path: &Path, package: &Package) -> Result<(), CommandError> {
-    let parent = path.parent().ok_or_else(|| {
-        CommandError::new(ErrorKind::SettingsBackupNoLocation, "请选择备份文件位置")
-    })?;
-    fs::create_dir_all(parent).map_err(CommandError::from)?;
+fn write(path: &Path, package: &Package) -> Result<(), SettingsBackupError> {
+    let parent = path.parent().ok_or(SettingsBackupError::NoLocation)?;
+    fs::create_dir_all(parent)?;
     let temp = parent.join(format!(".settings-{}.tmp", uuid::Uuid::now_v7().simple()));
-    let result = (|| {
-        let mut file = File::create(&temp).map_err(CommandError::from)?;
-        file.write_all(&serde_json::to_vec_pretty(package).map_err(CommandError::from)?)
-            .map_err(CommandError::from)?;
-        file.sync_all().map_err(CommandError::from)?;
+    let result = (|| -> Result<(), SettingsBackupError> {
+        let mut file = File::create(&temp)?;
+        file.write_all(&serde_json::to_vec_pretty(package)?)?;
+        file.sync_all()?;
         drop(file);
-        fs::rename(&temp, path).map_err(CommandError::from)
+        Ok(fs::rename(&temp, path)?)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temp);
@@ -64,25 +159,15 @@ fn write(path: &Path, package: &Package) -> Result<(), CommandError> {
 fn recover_in_place(
     settings: &mut AppSettings,
     catalog: &mut TagCatalog,
-) -> Result<bool, CommandError> {
+) -> Result<bool, SettingsBackupError> {
     let path = catalog.directory().join(JOURNAL);
     if !path.exists() {
         return Ok(false);
     }
-    let previous = read(&path).map_err(|e| {
-        CommandError::caused_by(
-            e,
-            |cause| ErrorKind::SettingsRestorePending { cause },
-            |e| format!("上次设置恢复尚未完成：{e}"),
-        )
-    })?;
-    catalog
-        .replace_settings_snapshot(&previous.catalog)
-        .map_err(CommandError::from)?;
-    settings
-        .replace(&previous.settings)
-        .map_err(CommandError::from)?;
-    fs::remove_file(&path).map_err(CommandError::from)?;
+    let previous = read(&path).map_err(|e| SettingsBackupError::RestorePending(Box::new(e)))?;
+    catalog.replace_settings_snapshot(&previous.catalog)?;
+    settings.replace(&previous.settings)?;
+    fs::remove_file(&path)?;
     Ok(true)
 }
 #[derive(Debug, Clone, Serialize, TS)]
@@ -100,24 +185,24 @@ pub struct ApplicationSettingsRestored {
     pub settings: crate::ShellSettingsView,
     pub safe_mode: bool,
     /// 设置已恢复，但没有完全生效的部分。
-    #[ts(as = "Vec<crate::command_error::ErrorKind>")]
-    pub problems: Vec<crate::CommandError>,
+    pub problems: Vec<ErrorKind>,
 }
 pub struct ApplicationSettingsBackup;
 impl ApplicationSettingsBackup {
     /// Call before opening the live shell/catalog. Interrupted restores roll back completely.
-    pub fn recover(data_dir: &Path, config_dir: &Path) -> Result<bool, CommandError> {
+    pub fn recover(data_dir: &Path, config_dir: &Path) -> Result<bool, SettingsBackupError> {
         let _gate = RESTORE_GATE.lock().unwrap_or_else(|e| e.into_inner());
         if !data_dir.join(JOURNAL).exists() {
             return Ok(false);
         }
-        let mut catalog = TagCatalog::open(data_dir).map_err(CommandError::from)?;
-        let mut settings = AppSettings::open(config_dir).map_err(CommandError::from)?;
+        let mut catalog = TagCatalog::open(data_dir)?;
+        let mut settings = AppSettings::open(config_dir)?;
         recover_in_place(&mut settings, &mut catalog)
     }
-    pub fn inspect(path: &Path) -> Result<ApplicationSettingsPreview, CommandError> {
-        let bytes = fs::read(path).map_err(unreadable)?;
-        let package: Package = serde_json::from_slice(&bytes).map_err(invalid)?;
+    pub fn inspect(path: &Path) -> Result<ApplicationSettingsPreview, SettingsBackupError> {
+        let bytes = fs::read(path).map_err(SettingsBackupError::Unreadable)?;
+        let package: Package =
+            serde_json::from_slice(&bytes).map_err(SettingsBackupError::Invalid)?;
         package.validate()?;
         Ok(ApplicationSettingsPreview {
             fingerprint: format!("{:x}", Sha256::digest(bytes)),
@@ -129,31 +214,22 @@ impl ApplicationSettingsBackup {
         settings: &AppSettings,
         catalog: &TagCatalog,
         path: &Path,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), SettingsBackupError> {
         let _gate = RESTORE_GATE.lock().unwrap_or_else(|e| e.into_inner());
         if catalog.directory().join(JOURNAL).exists() {
-            return Err(CommandError::new(
-                ErrorKind::SettingsRestoreUnfinished,
-                "上次设置恢复尚未完成，请重启后再备份",
-            ));
+            return Err(SettingsBackupError::RestoreUnfinished);
         }
         if path
             .extension()
             .is_none_or(|ext| ext != "kinshoko-settings")
         {
-            return Err(CommandError::new(
-                ErrorKind::SettingsBackupExtension,
-                "程序设置备份文件必须使用 .kinshoko-settings 扩展名",
-            ));
+            return Err(SettingsBackupError::Extension);
         }
         let package = Package {
             format: FORMAT.into(),
             version: 1,
             settings: settings.snapshot().complete_portable(),
-            catalog: catalog
-                .settings_snapshot()
-                .map_err(CommandError::from)?
-                .portable(),
+            catalog: catalog.settings_snapshot()?.portable(),
         };
         package.validate()?;
         write(path, &package)
@@ -162,7 +238,7 @@ impl ApplicationSettingsBackup {
         settings: &mut AppSettings,
         catalog: &mut TagCatalog,
         path: &Path,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), SettingsBackupError> {
         Self::restore_expected(settings, catalog, path, None)
     }
     pub fn restore_checked(
@@ -170,7 +246,7 @@ impl ApplicationSettingsBackup {
         catalog: &mut TagCatalog,
         path: &Path,
         fingerprint: &str,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), SettingsBackupError> {
         Self::restore_expected(settings, catalog, path, Some(fingerprint))
     }
     fn restore_expected(
@@ -178,102 +254,59 @@ impl ApplicationSettingsBackup {
         catalog: &mut TagCatalog,
         path: &Path,
         fingerprint: Option<&str>,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), SettingsBackupError> {
         let _gate = RESTORE_GATE.lock().unwrap_or_else(|e| e.into_inner());
         recover_in_place(settings, catalog)?;
-        let bytes = fs::read(path).map_err(CommandError::from)?;
+        let bytes = fs::read(path)?;
         if fingerprint.is_some_and(|expected| expected != format!("{:x}", Sha256::digest(&bytes))) {
-            return Err(CommandError::new(
-                ErrorKind::SettingsBackupChanged,
-                "备份文件已变化，请重新读取并确认替换范围",
-            ));
+            return Err(SettingsBackupError::Changed);
         }
-        let mut package: Package = serde_json::from_slice(&bytes).map_err(invalid)?;
+        let mut package: Package =
+            serde_json::from_slice(&bytes).map_err(SettingsBackupError::Invalid)?;
         package.validate()?;
         package.settings = package.settings.complete_portable();
-        let prepared = catalog
-            .prepare_settings_replacement(&package.catalog)
-            .map_err(CommandError::from)?;
-        prepared.validate().map_err(CommandError::from)?;
+        let prepared = catalog.prepare_settings_replacement(&package.catalog)?;
+        prepared.validate()?;
         let previous = Package {
             format: FORMAT.into(),
             version: 1,
             settings: settings.snapshot(),
-            catalog: catalog.settings_snapshot().map_err(CommandError::from)?,
+            catalog: catalog.settings_snapshot()?,
         };
         let journal = catalog.directory().join(JOURNAL);
         write(&journal, &previous)?;
         let mut settings_published = false;
-        let result = (|| {
-            crate::library::fault::storage("settings_restore_after_journal")
-                .map_err(CommandError::from)?;
-            catalog
-                .replace_settings_snapshot(&prepared)
-                .map_err(CommandError::from)?;
-            crate::library::fault::storage("settings_restore_after_catalog")
-                .map_err(CommandError::from)?;
-            settings
-                .replace(&package.settings)
-                .map_err(CommandError::from)?;
+        let result = (|| -> Result<(), SettingsBackupError> {
+            crate::library::fault::storage("settings_restore_after_journal")?;
+            catalog.replace_settings_snapshot(&prepared)?;
+            crate::library::fault::storage("settings_restore_after_catalog")?;
+            settings.replace(&package.settings)?;
             settings_published = true;
-            crate::library::fault::storage("settings_restore_after_settings")
-                .map_err(CommandError::from)?;
+            crate::library::fault::storage("settings_restore_after_settings")?;
             // Deleting the durable undo journal is the publication point for the whole pair.
-            fs::remove_file(&journal).map_err(CommandError::from)?;
-            Ok(())
+            Ok(fs::remove_file(&journal)?)
         })();
-        if let Err(error) = result {
+        let Err(error) = result else {
+            return Ok(());
+        };
+        let rolled_back = (|| {
             catalog
                 .replace_settings_snapshot(&previous.catalog)
-                .map_err(|rollback| rollback_failed(&error, rollback, false))?;
+                .map_err(|rollback| (rollback.into(), false))?;
             if settings_published {
                 settings
                     .replace(&previous.settings)
-                    .map_err(|rollback| rollback_failed(&error, rollback, false))?;
+                    .map_err(|rollback| (rollback.into(), false))?;
             }
-            fs::remove_file(&journal)
-                .map_err(|rollback| rollback_failed(&error, rollback, true))?;
-            return Err(error);
-        }
-        Ok(())
+            fs::remove_file(&journal).map_err(|rollback| (rollback.into(), true))
+        })();
+        Err(match rolled_back {
+            Ok(()) => error,
+            Err((rollback, journal_kept)) => SettingsBackupError::RollbackIncomplete {
+                cause: Box::new(error),
+                rollback: Box::new(rollback),
+                journal_kept,
+            },
+        })
     }
-}
-
-fn unreadable(e: std::io::Error) -> CommandError {
-    CommandError::new(
-        ErrorKind::SettingsBackupUnreadable {
-            detail: e.to_string(),
-        },
-        format!("无法读取程序设置备份：{e}"),
-    )
-}
-
-fn invalid(e: serde_json::Error) -> CommandError {
-    CommandError::new(
-        ErrorKind::SettingsBackupInvalid {
-            detail: e.to_string(),
-        },
-        format!("程序设置备份无效：{e}"),
-    )
-}
-
-/// 恢复失败后回退也没做完（`journal_kept`：恢复记录还留着）。
-fn rollback_failed(
-    error: &CommandError,
-    rollback: impl Into<CommandError>,
-    journal_kept: bool,
-) -> CommandError {
-    let rollback = rollback.into();
-    CommandError::new(
-        ErrorKind::SettingsRollbackIncomplete {
-            cause: Box::new(error.kind.clone()),
-            rollback: Box::new(rollback.kind.clone()),
-            journal_kept,
-        },
-        if journal_kept {
-            format!("{error}；恢复记录保留，请重启：{rollback}")
-        } else {
-            format!("{error}；回退未完成，请重启：{rollback}")
-        },
-    )
 }

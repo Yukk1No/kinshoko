@@ -20,6 +20,7 @@ mod capture;
 mod eagle;
 mod import;
 mod permanent_delete;
+mod settings_backup;
 mod subscription;
 mod tag_definitions;
 mod tagging;

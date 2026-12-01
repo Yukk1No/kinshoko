@@ -2,11 +2,11 @@
 //!
 //! 会调用窗口或系统 API 的命令写成 `async`，不在主线程上运行（见 `shell` 的线程规则）。
 
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::{AppInfo, AppSettings, SettingChange, ShellSettingsView, ShortcutAction};
 use tauri::{AppHandle, Manager, State};
 
+use crate::command_error::CommandError;
 use crate::shell::{self, InterfaceLanguageState, ShellState, UiScaleState};
 
 #[tauri::command]
@@ -37,7 +37,7 @@ pub async fn change_setting(
         match change {
             SettingChange::Autostart { on } => {
                 change_autostart(&mut shell.settings, on, |on| {
-                    shell::apply_autostart(&app, on).map_err(Into::into)
+                    shell::apply_autostart(&app, on)
                 })?;
             }
             _ => shell.settings.apply(&change)?,

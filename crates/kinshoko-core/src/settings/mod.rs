@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::app_shell::{UpdateChannel, app_info};
+use crate::application_settings_backup::SettingsBackupError;
 use crate::diagnostics::run_log_default_for_version;
 use crate::library::SafeModeScope;
 use crate::tagging::{Device, catalog};
@@ -133,13 +134,10 @@ impl SettingsSnapshot {
     pub(crate) fn force_srgb(&self) -> bool {
         self.force_srgb
     }
-    pub(crate) fn validate(&self) -> Result<(), crate::CommandError> {
-        use crate::command_error::ErrorKind;
+    /// 程序设置备份里的设置能否恢复（#873）。
+    pub(crate) fn validate(&self) -> Result<(), SettingsBackupError> {
         if self.version != FORMAT_VERSION {
-            return Err(crate::CommandError::new(
-                ErrorKind::SettingsPackageIncompatible,
-                "设置包由不兼容版本创建，请更新 Kinshoko",
-            ));
+            return Err(SettingsBackupError::SettingsIncompatible);
         }
         let mut used = std::collections::BTreeSet::new();
         for action in ShortcutAction::ALL {
@@ -148,13 +146,9 @@ impl SettingsSnapshot {
                 None => Some(action.default_accelerator()),
             };
             if let Some(accelerator) = accelerator {
-                let normalized =
-                    crate::shortcuts::normalize(accelerator).map_err(crate::CommandError::from)?;
+                let normalized = crate::shortcuts::normalize(accelerator)?;
                 if !used.insert(normalized) {
-                    return Err(crate::CommandError::new(
-                        ErrorKind::SettingsPackageSharedShortcut,
-                        "设置包中多个动作使用同一快捷键",
-                    ));
+                    return Err(SettingsBackupError::SharedShortcut);
                 }
             }
         }
