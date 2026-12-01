@@ -5,9 +5,10 @@
 //!
 //! 锁的先后：参考组 → 钉图状态 → 截图历史。
 
-use kinshoko_core::CommandError;
 use kinshoko_core::desktop::{CaptureHistory, SavedPin, ScreenRect};
 use kinshoko_core::reference_groups::{Desk, OpenedPins};
+
+use crate::command_error::CommandError;
 
 /// 钉上一张新钉图后（[`PinState::add`]）。
 pub struct Added {

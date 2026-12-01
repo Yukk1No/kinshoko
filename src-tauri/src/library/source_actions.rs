@@ -87,7 +87,7 @@ fn join_group<R: Runtime>(
         Location::caller(),
         |w, d, c| w.source_reference(d, c, target, safe_mode),
     )?;
-    // 参考组与桌面钉图（E16 #880）和 `groups_not_ready` 仍报 core 的包装，经过渡桥转过来。
+    // `groups_not_ready` 仍报 core 的包装（收尾 #881），经过渡桥转过来。
     let group = crate::desktop::add_to_reference_group(app, group_id, pin, centre)
         .ok_or_else(groups_not_ready)??;
     Ok(group)

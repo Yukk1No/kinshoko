@@ -39,8 +39,7 @@ fn popup_menu(app: &AppHandle, pin: &str, confirm_reveal: bool) -> Result<(), Co
         confirm_reveal,
         ..PinMenu::new(&saved, veiled, has_library)
     };
-    // 菜单窗口仍收发 core 的包装（E16 #880），经过渡桥转过来。
-    Ok(super::super::menu::popup(app, menu)?)
+    super::super::menu::popup(app, menu)
 }
 
 /// 钉图要开菜单（右键、笔侧键、按住；编排已停止键盘钩子拦键），或点了小圆锁要确认显示

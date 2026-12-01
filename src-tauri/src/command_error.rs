@@ -6,7 +6,7 @@ use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::session::WorkspaceLensError;
 use serde::Serialize;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(transparent)]
 pub(crate) struct CommandError {
     kind: ErrorKind,

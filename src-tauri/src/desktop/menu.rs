@@ -11,17 +11,17 @@
 //!
 //! 线程规则同 [`super`]：持有锁时不调用窗口 API。
 
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
 use kinshoko_core::desktop::ScreenRect;
 use kinshoko_core::desktop::{PinMenu, PinMenuOpen, menu_surface};
 use kinshoko_core::diagnostics::{LogEvent, WindowKind};
+use kinshoko_core::error_projection::ErrorKind;
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
     WindowEvent,
 };
 
 use super::{lock, pins, state};
+use crate::command_error::CommandError;
 use crate::data_dirs::SharedWebview as _;
 use crate::window_events::{self, WindowRequest};
 

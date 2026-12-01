@@ -40,7 +40,6 @@ pub(super) fn pin_from_clipboard(app: &AppHandle) -> Result<(), CommandError> {
         kinshoko_core::desktop::CaptureHistory::prepare(&Screenshot { image, icc: None })?;
     let entry = lock(&state(app).history).add_prepared(prepared)?;
     history_changed(app);
-    // 打开钉图仍收发 core 的包装（E16 #880），经过渡桥转过来。
     open(app, &entry, at_cursor(app, entry.width, entry.height)?)?;
     Ok(())
 }
@@ -119,15 +118,7 @@ pub async fn pin_reference(
 ) -> Result<(), CommandError> {
     blocking::command(move || {
         logged(PinSource::Reference, || {
-            // 钉参考图仍收发 core 的包装（E16 #880），经过渡桥转过来。
-            Ok(pin_reference_here(
-                &app,
-                &window,
-                &library_id,
-                &image_id,
-                crop,
-                shown,
-            )?)
+            pin_reference_here(&app, &window, &library_id, &image_id, crop, shown)
         })
     })
     .await
