@@ -116,18 +116,18 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::CommandError;
+    use crate::error_projection::Failure;
 
     fn wire<E: Serialize + fmt::Display>(reason: &E) -> (serde_json::Value, String) {
         (serde_json::to_value(reason).unwrap(), reason.to_string())
     }
 
-    /// 资料库原因的嵌套代码与原文同迁移前 `CommandError::caused_by` 给出的一致。
+    /// 资料库原因的嵌套代码与原文同共享投影 `Failure::caused_by` 给出的一致。
     #[test]
     fn library_faults_keep_the_nested_code_and_text() {
         let missing = || LibraryError::OriginalMissing(PathBuf::from(r"C:\refs\a.png"));
         let unreadable = TaggingProblem::from(Fault::OriginalUnreadable(missing()));
-        let old = CommandError::caused_by(
+        let old = Failure::caused_by(
             missing(),
             |cause| ErrorKind::TaggingOriginalUnreadable { cause },
             |e| format!("读取原图位置失败：{e}"),
@@ -135,7 +135,7 @@ mod tests {
         assert_eq!(wire(&unreadable), wire(&old));
 
         let written = TaggingProblem::from(Fault::WriteFailed(LibraryError::SourceChanged));
-        let old = CommandError::caused_by(
+        let old = Failure::caused_by(
             LibraryError::SourceChanged,
             |cause| ErrorKind::TaggingWriteFailed { cause },
             |e| format!("写入标签建议失败：{e}"),
@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn model_preparation_errors_keep_their_own_codes() {
         let stopped = PrepareError::Download(crate::tagging::DownloadError::Stopped);
-        let old = CommandError::new(ErrorKind::DownloadStopped, "下载已停止");
+        let old = Failure::new(ErrorKind::DownloadStopped, "下载已停止");
         assert_eq!(wire(&TaggingProblem::from(stopped)), wire(&old));
     }
 }

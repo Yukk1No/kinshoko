@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use kinshoko_core::Library;
 use kinshoko_core::backup::{BackupError, BackupTarget, target_of};
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{ImportItem, ImportOutcome, ImportSource};
 
 /// 别人把备份文件夹当普通图片导入时，按哈希存放的原图不会被当散图导入（文件夹、备注、回收站都会丢），

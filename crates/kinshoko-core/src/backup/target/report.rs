@@ -18,7 +18,7 @@ pub enum BackupError {
     Group(GroupError),
 }
 
-// 不上界面：交给界面与写进备份计划时都转成错误代码（command_error），Display 只进日志
+// 不上界面：交给界面与写进备份计划时都转成错误代码（error_projection），Display 只进日志
 impl std::fmt::Display for BackupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

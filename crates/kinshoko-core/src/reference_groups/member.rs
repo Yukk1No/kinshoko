@@ -1,7 +1,7 @@
 //! 参考组成员与它用的是什么：资料库中的参考图，或参考组自带的截图（#270）。
 
-use crate::CommandError;
-use crate::command_error::ErrorKind;
+use crate::error_projection::ErrorKind;
+use crate::error_projection::Failure;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -188,10 +188,10 @@ impl GroupMember {
         pin_id: &str,
         group_id: &str,
         capture_id: &str,
-    ) -> Result<SavedPin, CommandError> {
+    ) -> Result<SavedPin, Failure> {
         let p = &self.placement;
         if !(p.scale.is_finite() && (MIN_SCALE..=MAX_SCALE).contains(&p.scale)) {
-            return Err(CommandError::new(
+            return Err(Failure::new(
                 ErrorKind::GroupMemberScale {
                     member: self.id.clone(),
                 },
@@ -199,7 +199,7 @@ impl GroupMember {
             ));
         }
         if p.rotation > 3 {
-            return Err(CommandError::new(
+            return Err(Failure::new(
                 ErrorKind::GroupMemberRotation {
                     member: self.id.clone(),
                 },
@@ -215,7 +215,7 @@ impl GroupMember {
                 ("", String::new())
             }
             MemberSource::Capture { .. } => {
-                return Err(CommandError::new(
+                return Err(Failure::new(
                     ErrorKind::GroupMemberCaptureFile {
                         member: self.id.clone(),
                     },
@@ -232,7 +232,7 @@ impl GroupMember {
         // 局部与尺寸的核对和参考图钉图相同；组内截图再换成截图钉图。
         let mut pin =
             SavedPin::reference(pin_id, library_id, &image, self.crop, *p).map_err(|e| {
-                CommandError::caused_by(
+                Failure::caused_by(
                     e,
                     |cause| ErrorKind::GroupMemberPin {
                         member: self.id.clone(),

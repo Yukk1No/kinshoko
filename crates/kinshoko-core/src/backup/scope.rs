@@ -202,7 +202,9 @@ mod backup_scope_tests {
             library_ids: Vec::new(),
             created_at: 0,
             updated_at: 0,
-            problem: Some(GroupError::UnknownGroup.into()),
+            problem: Some(crate::error_projection::Failure::project(
+                GroupError::UnknownGroup,
+            )),
         }];
         let scope = compute_scope(&[], &groups, &ScopeSelection::All);
         let [Uncovered::UnreadableGroup { group, problem }] = scope.uncovered.as_slice() else {

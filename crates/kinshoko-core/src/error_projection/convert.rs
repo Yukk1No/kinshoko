@@ -153,7 +153,8 @@ impl From<CatalogError> for ErrorKind {
             },
             CatalogError::Library(e) => e.into(),
             CatalogError::UnknownTag => ErrorKind::CatalogUnknownTag,
-            CatalogError::Command(e) => e.kind,
+            CatalogError::Device(e) => (*e).into(),
+            CatalogError::Projected(e) => e.kind,
             CatalogError::InvalidDefinition(cause) => ErrorKind::CatalogInvalidDefinition {
                 cause: Box::new(cause.into()),
             },

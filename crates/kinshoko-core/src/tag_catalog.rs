@@ -57,8 +57,10 @@ pub enum CatalogError {
     ConflictingDefinitions,
     /// 设置包里的标签引用不完整或重复。
     SettingsTagReferences,
-    /// 已经是错误代码的原因（资料库不可用、来源原图不在等）。
-    Command(Box<crate::CommandError>),
+    /// 登记表或资料库句柄的失败（读不到、没登记、不可用）。
+    Device(Box<crate::DeviceLibraryError>),
+    /// 已经投影成错误代码的原因（登记检查记下的不可用原因、来源原图不在等）。
+    Projected(Box<crate::error_projection::Failure>),
     UnknownGroup,
     InvalidGroupMembers,
     UnknownMapping,
@@ -69,7 +71,7 @@ pub enum CatalogError {
     StaleApproxConflict,
     IncompleteNameMigration,
 }
-// 不上界面：领域错误交给界面时转成错误代码（command_error），Display 只进日志
+// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
 impl fmt::Display for CatalogError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -82,7 +84,8 @@ impl fmt::Display for CatalogError {
             Self::SettingsTagReferences => {
                 write!(f, "标签定义无效：设置包中的标签引用不完整或重复")
             }
-            Self::Command(why) => write!(f, "{why}"),
+            Self::Device(why) => why.fmt(f),
+            Self::Projected(why) => why.fmt(f),
             Self::InvalidGroupMembers => write!(f, "分组成员无效，命名空间分组会自动列出该类标签"),
             Self::UnknownGroup => write!(f, "没有这个全局标签分组"),
             Self::UnknownTag => write!(f, "统一标签目录中没有这个标签"),
@@ -112,6 +115,11 @@ impl From<rusqlite::Error> for CatalogError {
 impl From<serde_json::Error> for CatalogError {
     fn from(e: serde_json::Error) -> Self {
         Self::Data(e)
+    }
+}
+impl From<crate::DeviceLibraryError> for CatalogError {
+    fn from(e: crate::DeviceLibraryError) -> Self {
+        Self::Device(Box::new(e))
     }
 }
 impl From<crate::library::Error> for CatalogError {

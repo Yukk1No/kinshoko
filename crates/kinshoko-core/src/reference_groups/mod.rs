@@ -31,7 +31,7 @@ mod resolve;
 mod trash;
 mod usage;
 
-use crate::command_error::ErrorKind;
+use crate::error_projection::{ErrorKind, Failure};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
@@ -195,8 +195,8 @@ pub struct GroupSummary {
     #[ts(type = "number")]
     pub updated_at: i64,
     /// 这个文件读不懂时的原因；能打开时为 `None`。
-    #[ts(as = "Option<crate::command_error::ErrorKind>")]
-    pub problem: Option<crate::CommandError>,
+    #[ts(as = "Option<crate::error_projection::ErrorKind>")]
+    pub problem: Option<crate::error_projection::Failure>,
 }
 
 /// 磁盘上的参考组文件。
@@ -273,7 +273,7 @@ impl ReferenceGroups {
                     library_ids: Vec::new(),
                     created_at: 0,
                     updated_at: 0,
-                    problem: Some(e.into()),
+                    problem: Some(Failure::project(e)),
                 },
             });
         }
@@ -398,8 +398,7 @@ impl ReferenceGroups {
 
 /// 读参考组文件内容：先核对格式与版本，新版本写的文件按版本报错，而不是“已损坏”。
 pub fn parse(bytes: &[u8]) -> Result<ReferenceGroup, GroupError> {
-    let header: Header =
-        serde_json::from_slice(bytes).map_err(|e| GroupError::Invalid(Box::new(e.into())))?;
+    let header: Header = serde_json::from_slice(bytes).map_err(GroupError::unreadable)?;
     if header.format.as_deref() != Some(FORMAT) {
         return Err(GroupError::invalid(
             ErrorKind::NotAGroup,
@@ -416,8 +415,7 @@ pub fn parse(bytes: &[u8]) -> Result<ReferenceGroup, GroupError> {
             ));
         }
     }
-    let file: GroupFile =
-        serde_json::from_slice(bytes).map_err(|e| GroupError::Invalid(Box::new(e.into())))?;
+    let file: GroupFile = serde_json::from_slice(bytes).map_err(GroupError::unreadable)?;
     file.group
         .validate(file.format_version >= UNNAMED_FORMAT_VERSION)?;
     Ok(file.group)

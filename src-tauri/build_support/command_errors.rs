@@ -104,6 +104,26 @@ fn forbidden_identifier(function: &ItemFn, names: &[&str]) -> Option<Ident> {
     visitor.found
 }
 
+/// The core crate has no command wrapper (#881): rejections belong to the application shell, and
+/// application data carries projected failures (`error_projection::Failure`). The wire type's
+/// TypeScript name `CommandError` is a string in an attribute, not an identifier, so it passes.
+#[cfg(test)]
+pub fn check_core(source: &str) -> syn::Result<()> {
+    let file = syn::parse_file(source)?;
+    let mut visitor = Forbidden {
+        names: &["CommandError", "command_error"],
+        found: None,
+    };
+    visitor.visit_file(&file);
+    if let Some(ident) = visitor.found {
+        return Err(syn::Error::new_spanned(
+            ident,
+            "the core crate has no command wrapper; return a domain error or project a Failure",
+        ));
+    }
+    Ok(())
+}
+
 // The allowlist is by entry point. Each migrated domain module must be free of both the
 // legacy wrapper and the wire projection. State assembly and backup reads live outside it.
 #[cfg(test)]

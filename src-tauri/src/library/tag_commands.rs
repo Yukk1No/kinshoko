@@ -32,9 +32,7 @@ pub(super) async fn correct_tag_mapping<R: Runtime>(
         let result = match state.session.with_current_lens(
             |_| mapping_safe_mode_changed(),
             |workspace, libraries, catalog, safe| {
-                let library = libraries
-                    .read(&library_id)
-                    .map_err(|e| CatalogError::Command(Box::new(e.into())))?;
+                let library = libraries.read(&library_id).map_err(CatalogError::from)?;
                 library.set_safe_mode(safe);
                 catalog.correct(&library, &local_tag_id, correction)?;
                 workspace.inspect_catalog(libraries, catalog, safe)

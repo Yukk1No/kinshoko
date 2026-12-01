@@ -74,13 +74,14 @@ impl WorkspaceSession {
 }
 
 /// 与界面收到的错误代码 `cursorExpired` 一致：包在目录或登记表错误里的游标过期也算。
-/// 过渡：`CatalogError::Command` 仍带核心的 `CommandError`，要看投影后的代码；收尾 #881 去掉
-/// 这个包装时，这里只剩有类型的分支。
 fn cursor_expired(error: &WorkspaceLensError) -> bool {
     match error {
         WorkspaceLensError::CursorExpired
         | WorkspaceLensError::Device(DeviceLibraryError::Library(Error::CursorExpired)) => true,
-        WorkspaceLensError::Catalog(CatalogError::Command(error)) => {
+        WorkspaceLensError::Catalog(CatalogError::Device(error)) => {
+            matches!(**error, DeviceLibraryError::Library(Error::CursorExpired))
+        }
+        WorkspaceLensError::Catalog(CatalogError::Projected(error)) => {
             error.kind == ErrorKind::CursorExpired
         }
         _ => false,

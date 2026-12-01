@@ -12,7 +12,7 @@ fn manual_builds_explain_package_updates_without_claiming_repository_visibility(
     assert_eq!(
         policy.initial_status(),
         UpdateStatus::Manual {
-            message: kinshoko_core::command_error::ErrorKind::UpdateManual,
+            message: kinshoko_core::error_projection::ErrorKind::UpdateManual,
         }
     );
     assert!(

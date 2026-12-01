@@ -536,7 +536,7 @@ fn invalid_definitions_name_their_problem_and_keep_their_code_and_text() {
     use serde_json::json;
 
     fn wire(error: CatalogError) -> (serde_json::Value, String) {
-        let error = kinshoko_core::CommandError::from(error);
+        let error = kinshoko_core::error_projection::Failure::project(error);
         (serde_json::to_value(&error).unwrap(), error.to_string())
     }
     fn invalid(cause: &str, text: &str) -> (serde_json::Value, String) {

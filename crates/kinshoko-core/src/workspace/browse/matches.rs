@@ -41,13 +41,13 @@ impl Workspace {
                 .iter()
                 .find(|p| p.registration.library.id == *library_id)
                 .ok_or_else(|| {
-                    CatalogError::Command(Box::new(crate::CommandError::new(
-                        crate::command_error::ErrorKind::UnknownLibrary,
+                    CatalogError::Projected(Box::new(crate::error_projection::Failure::new(
+                        crate::error_projection::ErrorKind::UnknownLibrary,
                         "本设备没有登记这个资料库；当前查找范围保持原值",
                     )))
                 })?;
             if let Some(reason) = &provider.registration.unavailable {
-                return Err(CatalogError::Command(Box::new(reason.clone())));
+                return Err(CatalogError::Projected(Box::new(reason.clone())));
             }
         }
         let key = digest(&serde_json::to_vec(&(

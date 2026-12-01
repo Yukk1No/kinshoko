@@ -2,8 +2,12 @@
 //! Domain operations keep their own error types until a caller needs this projection.
 
 mod convert;
+mod failure;
 mod kind;
+#[cfg(test)]
+mod tests;
 
+pub use failure::Failure;
 pub use kind::ErrorKind;
 
 /// 写进文件的原因（备份计划、备份清单）：新写的是错误代码；旧版本写下的是中文句子，读回来照原样显示。

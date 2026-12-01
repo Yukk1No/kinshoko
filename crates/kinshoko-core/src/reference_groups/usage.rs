@@ -1,6 +1,6 @@
 //! 永久删除预览（#67）经参考组用途 port 查询哪些参考组用到了将删除的图。
 
-use crate::command_error::ErrorKind;
+use crate::error_projection::ErrorKind;
 use serde::Serialize;
 use ts_rs::TS;
 

@@ -1,7 +1,7 @@
 //! 硬件档：显卡与 CPU 档的选择、退让、换档时的下载确认。
 
 use super::*;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::tagging::TaggingProblem;
 
 fn no_gpu() -> TaggingProblem {

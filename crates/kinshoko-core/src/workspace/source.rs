@@ -56,10 +56,12 @@ impl Workspace {
     ) -> Result<crate::desktop::SavedPin, CatalogError> {
         let library = self.read_source(device, catalog, target, safe)?;
         if !library.original_path(&target.image_id)?.is_file() {
-            return Err(CatalogError::Command(Box::new(crate::CommandError::new(
-                crate::command_error::ErrorKind::SourceOriginalMissing,
-                "此来源的原图文件不可用，请连接原资料库",
-            ))));
+            return Err(CatalogError::Projected(Box::new(
+                crate::error_projection::Failure::new(
+                    crate::error_projection::ErrorKind::SourceOriginalMissing,
+                    "此来源的原图文件不可用，请连接原资料库",
+                ),
+            )));
         }
         let lens =
             crate::library::ReferenceLens::open_detached(&library.info().root, &target.library_id)?;
@@ -71,7 +73,9 @@ impl Workspace {
             None,
             crate::desktop::Placement::default(),
         )
-        .map_err(|e| CatalogError::Command(Box::new(e.into())))
+        .map_err(|e| {
+            CatalogError::Projected(Box::new(crate::error_projection::Failure::project(e)))
+        })
     }
 
     fn require_source(
@@ -110,7 +114,7 @@ impl Workspace {
             .find(|p| p.registration.library.id == target.library_id)
             .ok_or(Error::SourceChanged)?;
         if let Some(reason) = &provider.registration.unavailable {
-            return Err(CatalogError::Command(Box::new(reason.clone())));
+            return Err(CatalogError::Projected(Box::new(reason.clone())));
         }
         let hash = snapshot
             .identities
@@ -134,7 +138,7 @@ impl Workspace {
         self.require_source(device, catalog, target, safe)?;
         let library = device
             .read(&target.library_id)
-            .map_err(|e| CatalogError::Command(Box::new(e.into())))?;
+            .map_err(CatalogError::from)?;
         library.set_safe_mode(safe);
         Ok(library)
     }

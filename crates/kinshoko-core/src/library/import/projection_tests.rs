@@ -3,8 +3,8 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::CommandError;
-use crate::command_error::ErrorKind;
+use crate::error_projection::ErrorKind;
+use crate::error_projection::Failure;
 
 /// 一项导入的原因经过回执后的样子：交给界面的 JSON 与 `Display`。
 fn shape(outcome: &ImportOutcome) -> (Value, String) {
@@ -55,10 +55,10 @@ fn outcomes() -> Vec<(&'static str, ImportOutcome)> {
         ("contentMismatch", read_failed(E::OriginalContentMismatch)),
         ("changed", read_failed(E::OriginalChanged)),
         ("backup", read_failed(E::BackupFolder)),
-        // Eagle 条目的原因还是旧的命令错误（E10 迁移前），原样进回执。
+        // 已经投影过的原因原样进回执。
         (
             "eagle",
-            ImportOutcome::read_failed(CommandError::new(
+            ImportOutcome::read_failed(Failure::new(
                 ErrorKind::EagleItemPathInvalid,
                 "Eagle 条目路径无效",
             )),

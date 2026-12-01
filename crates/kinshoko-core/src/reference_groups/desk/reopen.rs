@@ -135,7 +135,10 @@ impl Desk {
                 None
             }
             (Err(e), Some(switched)) => {
-                switched.opened.problems.push(e.into());
+                switched
+                    .opened
+                    .problems
+                    .push(crate::error_projection::Failure::project(e));
                 None
             }
             (Err(e), None) => return Err(e),

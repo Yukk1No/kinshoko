@@ -357,7 +357,7 @@ impl Workspace {
             .find(|p| p.registration.library.id == library_id)
             .ok_or(Error::SourceChanged)?;
         if let Some(reason) = &provider.registration.unavailable {
-            return Err(CatalogError::Command(Box::new(reason.clone())));
+            return Err(CatalogError::Projected(Box::new(reason.clone())));
         }
         let raw = provider.vocabulary.as_ref().ok_or(Error::SourceChanged)?;
         let mut vocabulary = snapshot.catalog.search_vocabulary(library_id, raw);

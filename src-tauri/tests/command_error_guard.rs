@@ -33,6 +33,7 @@ fn rejects_unstructured_command_errors() {
 #[test]
 fn migrated_domain_code_cannot_use_command_rejections_or_error_codes() {
     for source in [
+        include_str!("../../crates/kinshoko-core/src/session.rs"),
         include_str!("../../crates/kinshoko-core/src/session/lens.rs"),
         include_str!("../../crates/kinshoko-core/src/session/permit.rs"),
         include_str!("../../crates/kinshoko-core/src/session/image_read.rs"),
@@ -74,6 +75,45 @@ fn migrated_domain_code_cannot_use_command_rejections_or_error_codes() {
         "fn reason() -> StoredReason { todo!() }",
     ] {
         assert!(command_errors::check_domain(source).is_err(), "{source}");
+    }
+}
+
+fn rust_files(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, files);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            files.push(path);
+        }
+    }
+}
+
+/// Final guard of #836 (#881): no core source or test names a command wrapper again.
+#[test]
+fn the_core_crate_has_no_command_wrapper() {
+    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/kinshoko-core");
+    let mut files = Vec::new();
+    rust_files(&core.join("src"), &mut files);
+    rust_files(&core.join("tests"), &mut files);
+    assert!(files.len() > 100, "found only {} core sources", files.len());
+    let offenders = files
+        .iter()
+        .filter(|path| {
+            let source = std::fs::read_to_string(path).unwrap();
+            command_errors::check_core(&source).is_err()
+        })
+        .collect::<Vec<_>>();
+    assert!(offenders.is_empty(), "{offenders:?}");
+
+    command_errors::check_core("#[ts(export, rename = \"CommandError\")] pub enum ErrorKind {}")
+        .unwrap();
+    for source in [
+        "pub struct CommandError;",
+        "use crate::command_error::ErrorKind;",
+        "fn f() -> Result<(), crate::CommandError> { todo!() }",
+    ] {
+        assert!(command_errors::check_core(source).is_err(), "{source}");
     }
 }
 

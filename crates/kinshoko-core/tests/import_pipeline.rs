@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use image::{Rgba, RgbaImage};
 use kinshoko_core::approx::BuiltinApproxTable;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{
     BrowseQuery, ContentRating, ImageEdit, ImportOutcome, ImportSource, LibraryEvent, SafeMode,
     SafeModeScope, TagTranslations,
