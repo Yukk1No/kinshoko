@@ -135,6 +135,8 @@ from_domain_error!(
     PinError,
     StoreError,
     WorkspaceLensError,
+    // 参考组包检查定义时装进 `GroupError::damaged`（#872）。
+    crate::portable_tags::InvalidTagDefinition,
 );
 
 impl<E: Into<ErrorKind> + fmt::Display> From<WriterWaitError<E>> for CommandError {

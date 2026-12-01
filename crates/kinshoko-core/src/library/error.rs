@@ -117,8 +117,8 @@ impl fmt::Display for ReferenceGroupsCause {
 #[derive(Debug)]
 pub enum TagDefinitionsCause {
     /// 定义本身无效。过渡：`PortableTagDefinition::validate` 仍返回核心的命令错误，
-    /// 等 E08 #872 把它改成领域原因后，这个分支改装那个原因。
-    Invalid(Box<crate::CommandError>),
+    /// 定义本身无效（#872）。
+    Invalid(crate::portable_tags::InvalidTagDefinition),
     /// 同一个本地标签在一批里对应了两次。
     DuplicateMapping,
     /// 同一身份在一批里带着不同的定义。
@@ -135,10 +135,9 @@ pub enum TagDefinitionsCause {
     Catalog(Box<crate::tag_catalog::CatalogError>),
 }
 
-/// 过渡：装 `PortableTagDefinition::validate` 的结果，E08 #872 后去掉。
-impl From<crate::CommandError> for TagDefinitionsCause {
-    fn from(error: crate::CommandError) -> Self {
-        TagDefinitionsCause::Invalid(Box::new(error))
+impl From<crate::portable_tags::InvalidTagDefinition> for TagDefinitionsCause {
+    fn from(problem: crate::portable_tags::InvalidTagDefinition) -> Self {
+        TagDefinitionsCause::Invalid(problem)
     }
 }
 

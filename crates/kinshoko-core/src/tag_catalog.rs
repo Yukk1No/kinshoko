@@ -52,7 +52,11 @@ pub enum CatalogError {
     Data(serde_json::Error),
     Library(crate::library::Error),
     UnknownTag,
-    InvalidDefinition(Box<crate::CommandError>),
+    InvalidDefinition(crate::portable_tags::InvalidTagDefinition),
+    /// 同一身份在一批里带着不同的定义。
+    ConflictingDefinitions,
+    /// 设置包里的标签引用不完整或重复。
+    SettingsTagReferences,
     /// 已经是错误代码的原因（资料库不可用、来源原图不在等）。
     Command(Box<crate::CommandError>),
     UnknownGroup,
@@ -74,6 +78,10 @@ impl fmt::Display for CatalogError {
             Self::Data(e) => write!(f, "统一标签目录中的定义无效：{e}"),
             Self::Library(e) => e.fmt(f),
             Self::InvalidDefinition(why) => write!(f, "标签定义无效：{why}"),
+            Self::ConflictingDefinitions => write!(f, "标签定义无效：同一身份包含不同定义"),
+            Self::SettingsTagReferences => {
+                write!(f, "标签定义无效：设置包中的标签引用不完整或重复")
+            }
             Self::Command(why) => write!(f, "{why}"),
             Self::InvalidGroupMembers => write!(f, "分组成员无效，命名空间分组会自动列出该类标签"),
             Self::UnknownGroup => write!(f, "没有这个全局标签分组"),

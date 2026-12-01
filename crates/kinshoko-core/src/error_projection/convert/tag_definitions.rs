@@ -2,12 +2,13 @@
 
 use crate::error_projection::ErrorKind;
 use crate::library::{ImageNotImported, TagDefinitionsCause};
+use crate::portable_tags::InvalidTagDefinition;
 
 impl From<TagDefinitionsCause> for ErrorKind {
     fn from(cause: TagDefinitionsCause) -> Self {
         use TagDefinitionsCause as C;
         match cause {
-            C::Invalid(error) => error.kind,
+            C::Invalid(problem) => problem.into(),
             C::DuplicateMapping => ErrorKind::DuplicateTagMapping,
             C::ConflictingDefinitions => ErrorKind::ConflictingTagDefinitions,
             C::NamespaceMismatch => ErrorKind::TagNamespaceMismatch,
@@ -18,6 +19,17 @@ impl From<TagDefinitionsCause> for ErrorKind {
                 detail: error.to_string(),
             },
             C::Catalog(error) => (*error).into(),
+        }
+    }
+}
+
+impl From<InvalidTagDefinition> for ErrorKind {
+    fn from(problem: InvalidTagDefinition) -> Self {
+        match problem {
+            InvalidTagDefinition::Identity => ErrorKind::InvalidTagIdentity,
+            InvalidTagDefinition::DefaultNames => ErrorKind::InvalidDefaultNames,
+            InvalidTagDefinition::Alias => ErrorKind::InvalidTagAlias,
+            InvalidTagDefinition::ExternalMapping => ErrorKind::InvalidExternalMapping,
         }
     }
 }
