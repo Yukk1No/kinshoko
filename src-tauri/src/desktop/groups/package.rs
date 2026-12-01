@@ -90,7 +90,7 @@ fn import_destination(
 
 #[cfg(test)]
 mod tests {
-    //! 参考组包命令送到界面的错误代码与运行日志原文（#876）。
+    //! 导入参考组包时选哪个保存目标（#876）：拒绝时送到界面的错误代码与运行日志原文。
 
     use serde_json::json;
 

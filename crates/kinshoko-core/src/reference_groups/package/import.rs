@@ -1,6 +1,7 @@
 //! 读参考组包：核对清单与原文件，导入到资料库。
 
 use super::*;
+use crate::library::ImportFailure;
 
 /// 读出参考组包的清单（不核对原文件）。
 pub fn read_package(path: &Path) -> Result<PackageManifest, GroupError> {
@@ -187,7 +188,7 @@ pub(in super::super) fn import(
             .map_err(|e| GroupError::PackageImportStopped {
                 done: imported.len(),
                 total: manifest.images.len(),
-                cause: crate::library::ImportFailure::project(e),
+                cause: ImportFailure::project(e),
             })?;
         imported.insert((image.library_id.clone(), image.image_id.clone()), id);
     }

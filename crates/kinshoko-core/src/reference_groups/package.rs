@@ -166,6 +166,7 @@ pub enum PackageDamage {
     /// 读写包文件或解析清单失败，按原样记下底层原文。
     Archive(String),
     /// 清单里的参考组本身不合要求（[`GroupError::Invalid`] 的原因）。
+    // 过渡：载荷跟着 `GroupError::Invalid` 走，它换掉 core 包装时（E13 #877 / 收尾 #881）一起换。
     Group(Box<CommandError>),
 }
 
