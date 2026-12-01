@@ -1,7 +1,9 @@
 //! Safe-mode-filtered adapter for the core's all-or-nothing legacy name ownership action.
+//! 命令拒绝在应用壳投影（#871）；只读的计划与预览仍经 `verbs::current_lens` 的 core 包装，在边界转一次。
 
 use super::*;
-use kinshoko_core::CommandError;
+use crate::blocking;
+use crate::command_error::CommandError;
 use kinshoko_core::tag_catalog::{
     LegacyNameDecision, LegacyNameMigrationPreview, LegacyNameMigrationWorkspace,
 };
@@ -33,10 +35,11 @@ pub(super) async fn plan_legacy_names<R: Runtime>(
 ) -> Result<LegacyNameMigrationWorkspace, CommandError> {
     verbs::current_lens(
         app,
-        |_| safe_mode_changed(),
+        |_| safe_mode_changed().into(),
         |w, d, c, safe| view(w, c, d, safe),
     )
     .await
+    .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -45,11 +48,12 @@ pub(super) async fn confirm_legacy_names<R: Runtime>(
     revision: i64,
     decisions: Vec<LegacyNameDecision>,
 ) -> Result<LegacyNameMigrationWorkspace, CommandError> {
-    blocking(move || {
-        let state = app.state::<LibraryState>();
-        let grant = state.session.grant();
-        let result = match state.session.with_current_lens(
-            |_| safe_mode_changed(),
+    blocking::command(move || {
+        let grant = app.state::<LibraryState>().session.grant();
+        names::write_names(
+            &app,
+            grant,
+            safe_mode_changed,
             |workspace, libraries, catalog, safe| {
                 let current = view(workspace, catalog, libraries, safe)?;
                 if current.plan.revision != revision {
@@ -58,19 +62,7 @@ pub(super) async fn confirm_legacy_names<R: Runtime>(
                 catalog.confirm_name_migration(&current.plan, &decisions)?;
                 view(workspace, catalog, libraries, safe)
             },
-        ) {
-            Ok(result) => Some(result),
-            Err(error) if error.kind == ErrorKind::NameMigrationSafeModeChanged => None,
-            Err(error) => return Err(error),
-        };
-        names::refresh_labels(&app, &state)?;
-        if !state.session.is_grant_current(&grant) {
-            return Err(safe_mode_changed());
-        }
-        let Some(result) = result else {
-            return Err(safe_mode_changed());
-        };
-        Ok(result)
+        )
     })
     .await
 }
@@ -83,7 +75,7 @@ pub(super) async fn preview_legacy_names<R: Runtime>(
 ) -> Result<LegacyNameMigrationPreview, CommandError> {
     verbs::current_lens(
         app,
-        |_| safe_mode_changed(),
+        |_| safe_mode_changed().into(),
         move |w, d, c, safe| {
             let current = view(w, c, d, safe)?;
             if current.plan.revision != revision {
@@ -93,4 +85,5 @@ pub(super) async fn preview_legacy_names<R: Runtime>(
         },
     )
     .await
+    .map_err(CommandError::from)
 }
