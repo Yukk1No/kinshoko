@@ -14,7 +14,7 @@ use image::RgbaImage;
 use kinshoko_core::Library;
 use kinshoko_core::library::{
     BrowseQuery, BrowseScope, ContentRating, Error, FactSource, ImageEdit, ImportSource,
-    LibraryEvent, SourceTag, TagEdit, TagNamespace, TagRef,
+    LibraryEvent, ReferenceGroupsCause, SourceTag, TagEdit, TagNamespace, TagRef,
 };
 use kinshoko_core::reference_groups::{GroupError, GroupUsage, ReferenceGroupUsage};
 
@@ -430,5 +430,20 @@ fn permanent_delete_failures_keep_their_codes_and_text() {
                 .unwrap_err()
         ),
         unchecked
+    );
+}
+
+/// 参考组没准备好（应用壳的桌面还没装好）也按“无法核对参考组”报，原因是没准备好。
+#[test]
+fn reference_groups_not_ready_is_an_unchecked_cause() {
+    assert_eq!(
+        projected(Error::reference_groups(ReferenceGroupsCause::NotReady)),
+        (
+            serde_json::json!({
+                "code": "referenceGroupsUnchecked",
+                "cause": { "code": "referenceGroupsNotReady" }
+            }),
+            "无法核对参考组，未删除：参考组还没有准备好".to_owned()
+        )
     );
 }

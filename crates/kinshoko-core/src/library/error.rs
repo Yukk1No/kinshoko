@@ -1,6 +1,8 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use crate::reference_groups::GroupError;
+
 /// 资料库操作的错误。交给界面时转成错误代码，`Display` 是日志里的中文说明。
 #[derive(Debug)]
 pub enum Error {
@@ -53,7 +55,7 @@ pub enum Error {
     /// 永久删除预览之后回收站、受影响的参考组或安全模式变了，要重新预览（#67）。
     DeletePreviewStale,
     /// 无法核对参考组（例如有参考组文件读不懂），不能确认永久删除的影响。
-    ReferenceGroups(Box<crate::CommandError>),
+    ReferenceGroups(Box<ReferenceGroupsCause>),
     Io(std::io::Error),
     Db(rusqlite::Error),
     Migration(rusqlite_migration::Error),
@@ -79,8 +81,34 @@ impl Error {
     }
 
     /// 无法核对参考组的原因。
-    pub fn reference_groups(cause: impl Into<crate::CommandError>) -> Self {
+    pub fn reference_groups(cause: impl Into<ReferenceGroupsCause>) -> Self {
         Error::ReferenceGroups(Box::new(cause.into()))
+    }
+}
+
+/// 无法核对参考组、因而不能确认永久删除影响的原因（#869）。
+#[derive(Debug)]
+pub enum ReferenceGroupsCause {
+    /// 参考组读不懂或查不了用途。
+    Groups(GroupError),
+    /// 参考组还没有加载好（应用壳的桌面插件还没装好）。
+    NotReady,
+}
+
+impl From<GroupError> for ReferenceGroupsCause {
+    fn from(error: GroupError) -> Self {
+        ReferenceGroupsCause::Groups(error)
+    }
+}
+
+// 不上界面：原因交给界面时转成错误代码（error_projection），Display 只进日志
+impl fmt::Display for ReferenceGroupsCause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReferenceGroupsCause::Groups(error) => error.fmt(f),
+            // 与应用壳 `groups_not_ready` 的原文逐字相同，由应用壳的测试守住。
+            ReferenceGroupsCause::NotReady => f.write_str("参考组还没有准备好"),
+        }
     }
 }
 
