@@ -1,5 +1,5 @@
 //! Settings package adapter: live shell, catalog invalidation and OS registrations.
-//! 失败在应用壳投影（#873）；统一目录的会话入口仍返回 core 包装，经过渡桥转一次。
+//! 失败在应用壳投影（#873）。
 
 use super::*;
 use crate::blocking;

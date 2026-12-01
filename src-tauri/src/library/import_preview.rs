@@ -66,15 +66,13 @@ pub(super) async fn read_import_preview<R: Runtime>(
     .await
 }
 
-/// 导入回执。它的命令 `import_tasks` 在保存目标那边，仍返回 core 包装，收尾 #881 时一起换。
+/// 导入回执，给保存目标那边的命令 `import_tasks`。
 pub(super) fn receipts<R: Runtime>(
     app: &AppHandle<R>,
-) -> Result<Vec<kinshoko_core::ImportTaskSnapshot>, kinshoko_core::CommandError> {
+) -> Result<Vec<kinshoko_core::ImportTaskSnapshot>, CommandError> {
     app.state::<LibraryState>()
         .session
-        .with_current_lens(kinshoko_core::CommandError::from, |w, d, c, safe| {
-            w.import_receipts(d, c, safe)
-        })
+        .with_current_lens(lens_changed, |w, d, c, safe| w.import_receipts(d, c, safe))
 }
 
 #[cfg(test)]

@@ -160,8 +160,7 @@ fn relocate_failures_keep_their_codes_and_log_text() {
             "这个作品的记录已经移到别处".to_owned()
         )
     );
-    let opened = kinshoko_core::CommandError::from(library::Error::DestinationRevoked);
-    let library = RelocateError::Library(CommandError::from(opened));
+    let library = RelocateError::Library(CommandError::from(library::Error::DestinationRevoked));
     assert_eq!(
         shape(library.into()),
         (

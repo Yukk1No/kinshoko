@@ -41,13 +41,6 @@ impl From<WorkspaceLensError> for CommandError {
     }
 }
 
-// Temporary bridge for shared verbs whose callers still return the core wrapper.
-impl From<CommandError> for kinshoko_core::CommandError {
-    fn from(error: CommandError) -> Self {
-        Self::new(error.kind, error.text)
-    }
-}
-
 impl fmt::Display for CommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.text)
@@ -56,15 +49,40 @@ impl fmt::Display for CommandError {
 
 impl std::error::Error for CommandError {}
 
-// Registry and transition failures from the workspace session (#853).
+// Registry, catalog and transition failures from the workspace session (#853).
 mod registry {
-    use kinshoko_core::DeviceLibraryError;
+    use std::fmt;
+
+    use kinshoko_core::error_projection::ErrorKind;
     use kinshoko_core::session::TransitionCommitError;
+    use kinshoko_core::tag_catalog::CatalogError;
+    use kinshoko_core::{DeviceLibraryError, WriterWaitError};
 
     use super::CommandError;
 
+    impl From<CatalogError> for CommandError {
+        fn from(error: CatalogError) -> Self {
+            let text = error.to_string();
+            Self {
+                kind: error.into(),
+                text,
+            }
+        }
+    }
+
     impl From<DeviceLibraryError> for CommandError {
         fn from(error: DeviceLibraryError) -> Self {
+            let text = error.to_string();
+            Self {
+                kind: error.into(),
+                text,
+            }
+        }
+    }
+
+    /// Waiting for a library's writer: the wait's own failure or the registry's.
+    impl<E: Into<ErrorKind> + fmt::Display> From<WriterWaitError<E>> for CommandError {
+        fn from(error: WriterWaitError<E>) -> Self {
             let text = error.to_string();
             Self {
                 kind: error.into(),
@@ -111,14 +129,6 @@ mod backup {
         fn from(error: GroupError) -> Self {
             let text = error.to_string();
             Self::new(error.into(), text)
-        }
-    }
-
-    // Temporary bridge: library registry and content definitions still return the core wrapper.
-    impl From<kinshoko_core::CommandError> for CommandError {
-        fn from(error: kinshoko_core::CommandError) -> Self {
-            let text = error.to_string();
-            Self::new(error.kind, text)
         }
     }
 
@@ -270,13 +280,23 @@ mod library {
     mod tests {
         use std::path::PathBuf;
 
+        use kinshoko_core::error_projection::ErrorKind;
+
         use super::{CommandError, Error};
 
         fn wire<E: serde::Serialize + std::fmt::Display>(error: E) -> (serde_json::Value, String) {
             (serde_json::to_value(&error).unwrap(), error.to_string())
         }
 
-        /// The shell keeps the code, fields and log text the core wrapper gave these failures.
+        /// The shared projection of a domain error: its code and parameters, and its log text.
+        fn projected<E: Into<ErrorKind> + std::fmt::Display>(
+            error: E,
+        ) -> (serde_json::Value, String) {
+            let text = error.to_string();
+            (serde_json::to_value(error.into()).unwrap(), text)
+        }
+
+        /// The shell keeps the shared projection's code, fields and log text for these failures.
         #[test]
         fn library_errors_keep_their_code_and_text() {
             let errors: [fn() -> Error; 3] = [
@@ -285,10 +305,7 @@ mod library {
                 || Error::OriginalMissing(PathBuf::from(r"C:\refs\a.png")),
             ];
             for error in errors {
-                assert_eq!(
-                    wire(CommandError::from(error())),
-                    wire(kinshoko_core::CommandError::from(error()))
-                );
+                assert_eq!(wire(CommandError::from(error())), projected(error()));
             }
             assert_eq!(
                 wire(CommandError::from(Error::UnknownImage)),
@@ -332,7 +349,15 @@ mod desktop {
             (serde_json::to_value(&error).unwrap(), error.to_string())
         }
 
-        /// The shell keeps the code, fields and log text the core wrapper gave these failures.
+        /// The shared projection of a domain error: its code and parameters, and its log text.
+        fn projected<E: Into<ErrorKind> + std::fmt::Display>(
+            error: E,
+        ) -> (serde_json::Value, String) {
+            let text = error.to_string();
+            (serde_json::to_value(error.into()).unwrap(), text)
+        }
+
+        /// The shell keeps the shared projection's code, fields and log text for these failures.
         #[test]
         fn capture_errors_keep_their_code_and_text() {
             let errors: [fn() -> CaptureError; 6] = [
@@ -344,25 +369,24 @@ mod desktop {
                 || CaptureError::History(HistoryError::NotAccepted),
             ];
             for error in errors {
-                assert_eq!(
-                    wire(CommandError::from(error())),
-                    wire(kinshoko_core::CommandError::from(error()))
-                );
+                assert_eq!(wire(CommandError::from(error())), projected(error()));
             }
             // The source check used to convert the reason itself; it now goes through CaptureError.
             assert_eq!(
                 wire(CommandError::from(CaptureError::SourceUnavailable(
                     UnavailableReason::ImageMissing
                 ))),
-                wire(kinshoko_core::CommandError::from(
-                    UnavailableReason::ImageMissing
-                ))
+                (
+                    serde_json::to_value(ErrorKind::CaptureSourceUnavailable {
+                        reason: UnavailableReason::ImageMissing
+                    })
+                    .unwrap(),
+                    UnavailableReason::ImageMissing.to_string()
+                )
             );
             assert_eq!(
                 wire(CommandError::from(PinError::CropOutsideImage)),
-                wire(kinshoko_core::CommandError::from(
-                    PinError::CropOutsideImage
-                ))
+                projected(PinError::CropOutsideImage)
             );
             assert_eq!(
                 wire(CommandError::from(CaptureError::History(

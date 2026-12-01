@@ -12,8 +12,8 @@
 //! - 安全模式（#60）：开关保存在应用壳设置里，打开资料库与切换时设给活动资料库。这里的命令都是
 //!   浏览视角；参考视角的句柄在装配（打开资料库）时取走，只交给参考组与桌面钉图，不经命令给前端。
 
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use crate::command_error::CommandError;
+use kinshoko_core::error_projection::ErrorKind;
 
 mod approx;
 mod groups;
@@ -28,9 +28,7 @@ pub use portable::{
     import_package as import_reference_package, publish_definition_dependencies,
 };
 mod source_actions;
-pub use save_destination::{
-    with_destination, with_destination_command, with_destination_published,
-};
+pub use save_destination::{with_destination, with_destination_published};
 mod access;
 mod lens;
 use lens::Hold;
@@ -70,7 +68,7 @@ use kinshoko_core::library_batch::{
     group_by_library,
 };
 use kinshoko_core::reference_groups::{DetachedLenses, References};
-use kinshoko_core::safe_mode::SafeModeState;
+use kinshoko_core::safe_mode::{LensStale, SafeModeState};
 use kinshoko_core::search::{
     Candidate, CatalogSearch, ConditionTree, RatingCandidate, SearchInput,
 };
@@ -87,13 +85,13 @@ use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::app_notice::{AppNotice, publish};
-use crate::blocking::blocking;
+use crate::blocking;
 use crate::shell::ShellState;
 use crate::sync::lock;
 use std::panic::Location;
 
 use kinshoko_core::WorkspaceSession;
-use kinshoko_core::session::LibrariesGuard;
+use kinshoko_core::session::{LibrariesGuard, WorkspaceLensError};
 
 /// 连续的列表、图片与词表变化合并推送的窗口（#142）。
 const EVENT_COALESCE: std::time::Duration = std::time::Duration::from_millis(500);
@@ -182,6 +180,11 @@ impl LibraryState {
 
 /// 本设备登记表与活动资料库；登记表第一次用到时才打开，打开时按设置里的安全模式范围设好。
 #[track_caller]
+/// 取资源期间安全模式变了：通用的视角失效（`lensChanged`）。
+fn lens_changed(stale: LensStale) -> CommandError {
+    WorkspaceLensError::from(stale).into()
+}
+
 /// 检查标签对应期间安全模式变了。
 fn mapping_safe_mode_changed() -> CommandError {
     CommandError::new(

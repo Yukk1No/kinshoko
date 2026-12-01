@@ -32,12 +32,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::diagnostics::HeldLock;
-use crate::library::{Error, SafeMode};
+use crate::library::SafeMode;
 use crate::safe_mode::{LensStale, SafeModeState};
 use crate::search::CatalogSearch;
 use crate::tag_catalog::{CatalogError, TagCatalog};
 use crate::workspace::{ImageGate, Workspace};
-use crate::{CommandError, DeviceLibraries, DeviceLibraryError, Library};
+use crate::{DeviceLibraries, DeviceLibraryError, Library};
 
 /// 取资源时要哪一级保证（[`WorkspaceSession::with_lens_at`]）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,7 +293,7 @@ impl WorkspaceSession {
     pub fn with_catalog<T>(
         &self,
         action: impl FnOnce(&mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
+    ) -> Result<T, CatalogError> {
         self.with_catalog_at(Location::caller(), action)
     }
 
@@ -301,32 +301,12 @@ impl WorkspaceSession {
         &self,
         site: &'static Location<'static>,
         action: impl FnOnce(&mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
-        self.search
-            .with_catalog_at(site, action)
-            .map_err(CommandError::from)
+    ) -> Result<T, CatalogError> {
+        self.search.with_catalog_at(site, action)
     }
 
-    /// 依次取登记表、统一标签目录与工作区，在锁里调用 `f`。调用方自己负责视角与许可。
-    #[track_caller]
-    pub fn with_resources<T>(
-        &self,
-        f: impl FnOnce(&mut Workspace, &mut DeviceLibraries, &mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
-        self.with_resources_at(Location::caller(), f)
-    }
-
-    pub fn with_resources_at<T>(
-        &self,
-        site: &'static Location<'static>,
-        f: impl FnOnce(&mut Workspace, &mut DeviceLibraries, &mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
-        self.with_workspace_resources_at(site, f)
-            .map_err(Into::into)
-    }
-
-    /// 与 [`Self::with_resources`] 取同样的锁，失败保留会话的错误类型，由应用壳投影（#868）。
-    /// 调用方自己负责视角与许可。
+    /// 依次取登记表、统一标签目录与工作区，在锁里调用 `f`；失败保留会话的错误类型，由应用壳
+    /// 投影（#868）。调用方自己负责视角与许可。
     #[track_caller]
     pub fn with_workspace_resources<T>(
         &self,
@@ -341,50 +321,50 @@ impl WorkspaceSession {
         *lock(&self.workspace) = None;
     }
 
-    /// 按设置取安全模式视角，持资源锁调用 `f`，再复核代次。视角失效时返回 `stale` 映射的错误。
+    /// 按设置取安全模式视角，持资源锁调用 `f`，再复核代次。视角失效时返回 `stale` 映射的错误，
+    /// 取资源失败按会话的错误类型转成调用方的错误。
     #[track_caller]
-    pub fn with_current_lens<T>(
+    pub fn with_current_lens<T, E: From<WorkspaceLensError>>(
         &self,
-        stale: impl FnOnce(LensStale) -> CommandError,
+        stale: impl FnOnce(LensStale) -> E,
         f: impl FnOnce(
             &mut Workspace,
             &mut DeviceLibraries,
             &mut TagCatalog,
             bool,
         ) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
+    ) -> Result<T, E> {
         self.with_current_lens_at(Location::caller(), stale, f)
     }
 
-    pub fn with_current_lens_at<T>(
+    pub fn with_current_lens_at<T, E: From<WorkspaceLensError>>(
         &self,
         site: &'static Location<'static>,
-        stale: impl FnOnce(LensStale) -> CommandError,
+        stale: impl FnOnce(LensStale) -> E,
         f: impl FnOnce(
             &mut Workspace,
             &mut DeviceLibraries,
             &mut TagCatalog,
             bool,
         ) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
+    ) -> Result<T, E> {
         let lens = self.safe_mode.lens();
-        let value = self.with_resources_at(site, |workspace, device, catalog| {
+        let value = self.with_workspace_resources_at(site, |workspace, device, catalog| {
             f(workspace, device, catalog, lens.on())
         })?;
         lens.confirm(&self.safe_mode).map_err(stale)?;
         Ok(value)
     }
 
-    /// Compatibility entry for callers that still consume the old command wrapper.
+    /// 按 `hold` 取资源调用 `f`，见 [`Hold`]。
     #[track_caller]
     pub fn with_lens<T>(
         &self,
         safe: bool,
         hold: Hold,
         f: impl FnOnce(&mut Workspace, &mut DeviceLibraries, &mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
+    ) -> Result<T, WorkspaceLensError> {
         self.with_lens_at(safe, hold, Location::caller(), f)
-            .map_err(Into::into)
     }
 
     /// 读任何一个已登记资料库里的这张图，不切换活动资料库。没登记、按设置里的安全模式被隐藏
@@ -394,18 +374,8 @@ impl WorkspaceSession {
         &self,
         library_id: &str,
         image_id: &str,
-    ) -> Result<Arc<Library>, CommandError> {
-        let safe = self.safe_mode.current().on;
-        self.with_lens(safe, Hold::Stable, |workspace, device, catalog| {
-            if !workspace.contains(device, catalog, library_id, image_id, safe)? {
-                return Err(Error::UnknownImage.into());
-            }
-            let library = device
-                .read(library_id)
-                .map_err(|e| CatalogError::Command(Box::new(e.into())))?;
-            library.set_safe_mode(safe);
-            Ok(library)
-        })
+    ) -> Result<Arc<Library>, WorkspaceLensError> {
+        self.visible_image(library_id, image_id, Location::caller())
     }
 
     /// 按设置里的开关记下这次操作的授权。

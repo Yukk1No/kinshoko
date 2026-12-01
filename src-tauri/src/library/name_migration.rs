@@ -1,5 +1,5 @@
 //! Safe-mode-filtered adapter for the core's all-or-nothing legacy name ownership action.
-//! 命令拒绝在应用壳投影（#871）；只读的计划与预览仍经 `verbs::current_lens` 的 core 包装，在边界转一次。
+//! 命令拒绝在应用壳投影（#871）。
 
 use super::*;
 use crate::blocking;
@@ -35,11 +35,10 @@ pub(super) async fn plan_legacy_names<R: Runtime>(
 ) -> Result<LegacyNameMigrationWorkspace, CommandError> {
     verbs::current_lens(
         app,
-        |_| safe_mode_changed().into(),
+        |_| safe_mode_changed(),
         |w, d, c, safe| view(w, c, d, safe),
     )
     .await
-    .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -75,7 +74,7 @@ pub(super) async fn preview_legacy_names<R: Runtime>(
 ) -> Result<LegacyNameMigrationPreview, CommandError> {
     verbs::current_lens(
         app,
-        |_| safe_mode_changed().into(),
+        |_| safe_mode_changed(),
         move |w, d, c, safe| {
             let current = view(w, c, d, safe)?;
             if current.plan.revision != revision {
@@ -85,5 +84,4 @@ pub(super) async fn preview_legacy_names<R: Runtime>(
         },
     )
     .await
-    .map_err(CommandError::from)
 }

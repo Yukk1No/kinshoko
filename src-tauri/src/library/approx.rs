@@ -1,5 +1,5 @@
 //! Thin adapter for application-wide approximate judgments.
-//! 命令拒绝在应用壳投影（#871）：会话失败直接投影，不再经 core 包装。
+//! 命令拒绝在应用壳投影（#871）：会话失败直接投影。
 
 use super::*;
 use crate::blocking;

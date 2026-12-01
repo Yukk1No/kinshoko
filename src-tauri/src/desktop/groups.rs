@@ -267,26 +267,4 @@ mod tests {
             bad_crop_rejection()
         );
     }
-
-    /// 改名与移出桌面上的成员经桌面模块，由应用壳直接投影（E13 #877）：代码、参数与原文和迁移前
-    /// 经 core 包装的一样，经过渡桥转回来也一样。
-    #[test]
-    fn desk_rejections_match_the_core_wrapper() {
-        let dir = tempfile::tempdir().unwrap();
-        let groups = ReferenceGroups::open(dir.path()).unwrap();
-        bad_crop(dir.path(), "badcrop");
-        let errors = [
-            GroupError::UnknownGroup,
-            GroupError::InvalidName,
-            GroupError::NoMembers,
-            GroupError::Io("拒绝访问。 (os error 5)".into()),
-            groups.get("badcrop").unwrap_err(),
-        ];
-        for error in errors {
-            let shell = wire(crate::command_error::CommandError::from(error.clone()));
-            let core = kinshoko_core::CommandError::from(error);
-            assert_eq!(shell, wire(core.clone()));
-            assert_eq!(wire(crate::command_error::CommandError::from(core)), shell);
-        }
-    }
 }

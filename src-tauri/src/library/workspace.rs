@@ -4,6 +4,7 @@ use super::*;
 use crate::blocking;
 use crate::command_error::CommandError;
 use kinshoko_core::diagnostics::took;
+use kinshoko_core::session::WorkspaceLensError;
 use kinshoko_core::workspace::{
     PendingPage, WorkspaceCard, WorkspaceDirectories, WorkspacePage, WorkspaceQuery,
     WorkspaceStatus,
@@ -161,7 +162,7 @@ fn poll<R: Runtime>(app: &AppHandle<R>, previous: &mut Option<String>) -> bool {
     let Ok(status) = app
         .state::<LibraryState>()
         .session
-        .with_current_lens(kinshoko_core::CommandError::from, |w, d, c, safe| {
+        .with_current_lens(WorkspaceLensError::from, |w, d, c, safe| {
             w.status(d, c, safe)
         })
     else {
@@ -291,10 +292,11 @@ pub(super) fn read<R: Runtime>(
     app: &AppHandle<R>,
     library_id: &str,
     image_id: &str,
-) -> Result<Arc<Library>, kinshoko_core::CommandError> {
-    app.state::<LibraryState>()
+) -> Result<Arc<Library>, CommandError> {
+    Ok(app
+        .state::<LibraryState>()
         .session
-        .visible_source(library_id, image_id)
+        .visible_source(library_id, image_id)?)
 }
 /// 一张图的详情。详情、标签、文件夹的可见性复核与安全模式封印都在 core（#424）。
 #[tauri::command]

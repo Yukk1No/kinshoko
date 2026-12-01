@@ -1,5 +1,5 @@
 //! 编辑、永久删除与文件夹的命令。
-//! 命令拒绝在应用壳投影（#869）；可写句柄、会话资源与参考组未就绪仍报 core 包装，经过渡桥转过来。
+//! 命令拒绝在应用壳投影（#869）。
 
 use super::*;
 use crate::blocking;
@@ -17,7 +17,7 @@ pub(super) fn write_visible<R: Runtime, T>(
     let state = app.state::<LibraryState>();
     let _transition = state.session.transition();
     state.session.with_visibility(|_| {
-        let value = state.session.with_resources(|w, d, c| {
+        let value = state.session.with_workspace_resources(|w, d, c| {
             w.write_visible_images(d, c, state.safe_mode(), &writer, image_ids, action)
         })?;
         state.search().invalidate();
@@ -188,7 +188,6 @@ pub(super) async fn create_folder<R: Runtime>(
         library.create_folder(&name, parent.as_deref())
     })
     .await
-    .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -202,7 +201,6 @@ pub(super) async fn rename_folder<R: Runtime>(
         library.rename_folder(&folder_id, &name)
     })
     .await
-    .map_err(CommandError::from)
 }
 
 /// 删除文件夹及其子文件夹（#114）：图片不删，没有其他文件夹的回到未归类。
@@ -217,7 +215,6 @@ pub(super) async fn delete_folder<R: Runtime>(
         library.delete_folder(&folder_id)
     })
     .await
-    .map_err(CommandError::from)
 }
 
 /// 撤销删除文件夹（#478）：把 [`delete_folder`] 返回的内容原样放回。
@@ -231,7 +228,6 @@ pub(super) async fn restore_folder<R: Runtime>(
         library.restore_folder(deleted)
     })
     .await
-    .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -246,7 +242,6 @@ pub(super) async fn move_folder<R: Runtime>(
         library.move_folder(&folder_id, parent.as_deref(), position)
     })
     .await
-    .map_err(CommandError::from)
 }
 
 #[cfg(test)]

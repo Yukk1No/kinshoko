@@ -57,8 +57,7 @@ struct DeviceTaggingLibraries<R: Runtime> {
 }
 
 impl<R: Runtime> TaggingLibraries for DeviceTaggingLibraries<R> {
-    // 过渡：资料库模块的 tagging_writer 仍返回核心的 CommandError，access.rs 迁移时换成它的领域错误。
-    type Error = kinshoko_core::CommandError;
+    type Error = crate::command_error::CommandError;
 
     fn library_ids(&self) -> Vec<String> {
         crate::library::registered_library_ids(&self.app)

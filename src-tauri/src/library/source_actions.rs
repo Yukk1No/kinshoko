@@ -16,7 +16,7 @@ pub(super) async fn workspace_edit_sources<R: Runtime>(
     targets: Vec<WorkspaceSourceTarget>,
     safe_mode: bool,
     edits: Vec<ImageEdit>,
-) -> Result<Vec<LibraryBatchFailure>, CommandError> {
+) -> Result<Vec<LibraryBatchFailure<CommandError>>, CommandError> {
     blocking::command(move || {
         let results = each_library(group_sources(&targets), |batch| {
             let writer = writable(&app, &batch.library_id)?;
@@ -38,13 +38,12 @@ pub(super) async fn workspace_edit_sources<R: Runtime>(
             app.state::<LibraryState>().search().invalidate();
             publish(&app, AppNotice::LibraryWriteCommitted);
         }
-        // 按资料库的失败仍放进 core 的批量结果（`LibraryBatchFailure` 归 E04 #869），经过渡桥转回。
         Ok(results
             .into_iter()
             .filter_map(|(batch, result)| {
                 result.err().map(|error| LibraryBatchFailure {
                     library_id: batch.library_id,
-                    error: error.into(),
+                    error,
                 })
             })
             .collect())
@@ -87,7 +86,6 @@ fn join_group<R: Runtime>(
         Location::caller(),
         |w, d, c| w.source_reference(d, c, target, safe_mode),
     )?;
-    // `groups_not_ready` 仍报 core 的包装（收尾 #881），经过渡桥转过来。
     let group = crate::desktop::add_to_reference_group(app, group_id, pin, centre)
         .ok_or_else(groups_not_ready)??;
     Ok(group)
@@ -228,7 +226,7 @@ mod tests {
             &self,
             targets: Vec<WorkspaceSourceTarget>,
             safe_mode: bool,
-        ) -> Vec<LibraryBatchFailure> {
+        ) -> Vec<LibraryBatchFailure<CommandError>> {
             tauri::async_runtime::block_on(workspace_edit_sources(
                 self.handle(),
                 targets,
@@ -265,7 +263,7 @@ mod tests {
     }
 
     /// 按资料库的失败：送到界面的 JSON 与运行日志的原文。
-    fn listed(failures: &[LibraryBatchFailure]) -> Vec<(serde_json::Value, String)> {
+    fn listed(failures: &[LibraryBatchFailure<CommandError>]) -> Vec<(serde_json::Value, String)> {
         failures
             .iter()
             .map(|failure| {

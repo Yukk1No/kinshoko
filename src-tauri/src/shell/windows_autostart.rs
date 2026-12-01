@@ -129,7 +129,7 @@ mod tests {
         }
     }
 
-    /// A failed startup change is a system error, also after the bridge to the core wrapper (#866).
+    /// A failed startup change is a system error (#866).
     #[test]
     fn a_failed_startup_change_stays_a_system_error() {
         let error = Registration::Missing
@@ -143,10 +143,6 @@ mod tests {
         let shape = serde_json::json!({ "code": "system", "detail": "registry write failed" });
         assert_eq!(serde_json::to_value(&error).unwrap(), shape);
         assert_eq!(error.to_string(), "registry write failed");
-
-        let bridged = kinshoko_core::CommandError::from(error);
-        assert_eq!(serde_json::to_value(&bridged).unwrap(), shape);
-        assert_eq!(bridged.to_string(), "registry write failed");
     }
 
     #[test]
