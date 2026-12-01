@@ -75,12 +75,12 @@ fn tag_names_safe_mode_changed() -> CommandError {
 }
 
 /// 在 `grant` 记下的视角里改统一目录的名称。改成之后不论视角是否失效都刷新名称；视角在这之间
-/// 变过就报 `stale`，不把结果交回界面。改之前的失败直接报出，不刷新。
+/// 变过就报 `lapsed`，不把结果交回界面。改之前的失败直接报出，不刷新。
 #[track_caller]
 pub(super) fn write_names<R: Runtime, T>(
     app: &AppHandle<R>,
     grant: Grant,
-    stale: fn() -> CommandError,
+    lapsed: fn() -> CommandError,
     write: impl FnOnce(
         &mut Workspace,
         &mut DeviceLibraries,
@@ -96,7 +96,7 @@ pub(super) fn write_names<R: Runtime, T>(
         })?;
     refresh_labels(app, &state)?;
     if !state.session.is_grant_current(&grant) {
-        return Err(stale());
+        return Err(lapsed());
     }
     Ok(written)
 }
