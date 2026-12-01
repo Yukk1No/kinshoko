@@ -22,119 +22,43 @@ fn db_error() -> rusqlite::Error {
     rusqlite::Error::QueryReturnedNoRows
 }
 
-/// 导入代码里会出现的每一种原因，按当时的写法构造。
+/// 导入代码里会出现的每一种原因，经回执投影。
 fn outcomes() -> Vec<(&'static str, ImportOutcome)> {
-    let read_failed = |reason: CommandError| ImportOutcome::ReadFailed { reason };
-    let write_failed = |e: Error| {
-        read_failed(CommandError::caused_by(
-            e,
-            |cause| ErrorKind::ImportWriteFailed { cause },
-            |e| format!("写入资料库失败：{e}"),
-        ))
-    };
+    use ImportItemError as E;
+    let read_failed = |reason: ImportItemError| ImportOutcome::read_failed(reason);
     vec![
         (
             "target",
-            read_failed(target_unavailable(Error::SourceChanged)),
+            read_failed(E::TargetUnavailable(Error::SourceChanged)),
         ),
-        ("write", write_failed(Error::UnknownFolder)),
-        ("revoked", write_failed(Error::DestinationRevoked)),
+        ("write", read_failed(E::WriteFailed(Error::UnknownFolder))),
         (
-            "pending",
-            read_failed(CommandError::caused_by(
-                CommandError::system(db_error()),
-                |cause| ErrorKind::ImportWriteFailed { cause },
-                |e| format!("写入资料库失败：{e}"),
-            )),
+            "revoked",
+            read_failed(E::WriteFailed(Error::DestinationRevoked)),
         ),
-        (
-            "crashed",
-            read_failed(CommandError::new(
-                ErrorKind::ImportItemCrashed,
-                "处理这一项时出错",
-            )),
-        ),
-        (
-            "cancelled",
-            read_failed(CommandError::new(ErrorKind::ImportCancelled, "导入已取消")),
-        ),
+        ("pending", read_failed(E::PendingNotWritten(db_error()))),
+        ("crashed", read_failed(E::Crashed)),
+        ("cancelled", read_failed(E::Cancelled)),
         (
             "undecodable",
-            read_failed(CommandError::new(
-                ErrorKind::ImportUndecodable {
-                    detail: "bad header".into(),
-                },
-                "无法解码：bad header",
-            )),
+            read_failed(E::Undecodable("bad header".into())),
         ),
-        (
-            "eagleMissing",
-            read_failed(CommandError::new(
-                ErrorKind::EagleOriginalMissing,
-                "找不到 Eagle 原图",
-            )),
-        ),
-        (
-            "io",
-            read_failed(CommandError::system(std::io::Error::other("disk gone"))),
-        ),
-        (
-            "eagleSize",
-            read_failed(CommandError::new(
-                ErrorKind::EagleItemSizeMismatch,
-                "Eagle 条目的 size 与原文件字节数不符",
-            )),
-        ),
-        (
-            "packageSha",
-            read_failed(CommandError::new(
-                ErrorKind::PackageShaMismatch,
-                "与参考组包记录的 SHA-256 不符",
-            )),
-        ),
+        ("eagleMissing", read_failed(E::EagleOriginalMissing)),
+        ("io", read_failed(E::Io(std::io::Error::other("disk gone")))),
+        ("eagleSize", read_failed(E::EagleSizeMismatch)),
+        ("packageSha", read_failed(E::PackageShaMismatch)),
         (
             "deletionMemory",
-            read_failed({
-                let e = Error::Db(db_error());
-                CommandError::new(
-                    ErrorKind::DeletionMemoryUnreadable {
-                        detail: e.to_string(),
-                    },
-                    format!("读取删除记忆失败：{e}"),
-                )
-            }),
+            read_failed(E::DeletionMemoryUnreadable(Error::Db(db_error()))),
         ),
-        (
-            "staged",
-            read_failed(CommandError::new(
-                ErrorKind::StagedFileMismatch,
-                "暂存文件校验不一致",
-            )),
-        ),
-        (
-            "contentMismatch",
-            read_failed(CommandError::new(
-                ErrorKind::OriginalContentMismatch,
-                "资料库中同名原文件内容不符",
-            )),
-        ),
-        (
-            "changed",
-            read_failed(CommandError::new(
-                ErrorKind::OriginalChangedDuringImport,
-                "原文件在导入过程中变了",
-            )),
-        ),
-        (
-            "backup",
-            read_failed(CommandError::new(
-                ErrorKind::ImportBackupFolder,
-                "这是图库备份，要在备份设置里恢复",
-            )),
-        ),
+        ("staged", read_failed(E::StagedFileMismatch)),
+        ("contentMismatch", read_failed(E::OriginalContentMismatch)),
+        ("changed", read_failed(E::OriginalChanged)),
+        ("backup", read_failed(E::BackupFolder)),
+        // Eagle 条目的原因还是旧的命令错误（E10 迁移前），原样进回执。
         (
             "eagle",
-            read_failed(CommandError::new(
+            ImportOutcome::read_failed(CommandError::new(
                 ErrorKind::EagleItemPathInvalid,
                 "Eagle 条目路径无效",
             )),

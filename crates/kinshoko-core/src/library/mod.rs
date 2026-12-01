@@ -99,6 +99,7 @@ pub use edit::{FolderRef, ImageDetail, ImageEdit, ImageNote, ImageVersions, Sour
 pub use error::Error;
 pub use events::{LibraryEvent, forward_coalesced};
 pub use folders::{DeletedFolders, FolderNode};
+pub(crate) use import::ImportItemError;
 pub use import::{ImportStages, ImportTask};
 pub use lens::{ReferenceImage, ReferenceLens};
 pub use package::{ImageSnapshot, PackageOrigin, SnapshotTag};
