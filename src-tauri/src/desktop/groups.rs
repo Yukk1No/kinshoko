@@ -268,10 +268,10 @@ mod tests {
         );
     }
 
-    /// 改名与移出桌面上的成员经桌面模块，那里仍交出 core 的包装（E13 #877）；经过渡桥后
-    /// 代码、参数与原文和直接转换的一样。
+    /// 改名与移出桌面上的成员经桌面模块，由应用壳直接投影（E13 #877）：代码、参数与原文和迁移前
+    /// 经 core 包装的一样，经过渡桥转回来也一样。
     #[test]
-    fn desk_rejections_cross_the_bridge_unchanged() {
+    fn desk_rejections_match_the_core_wrapper() {
         let dir = tempfile::tempdir().unwrap();
         let groups = ReferenceGroups::open(dir.path()).unwrap();
         bad_crop(dir.path(), "badcrop");

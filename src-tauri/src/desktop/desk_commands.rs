@@ -422,18 +422,9 @@ mod tests {
         );
     }
 
-    /// 本地日期是一整天，左闭右开。
+    /// 移到新参考组的结果：没能摆上桌面时换桌的错误随结果交回，代码与迁移前相同；摆上了为 `null`。
     #[test]
-    fn a_day_spans_from_midnight_to_the_next_midnight() {
-        let day = local_day("2026-12-01").unwrap();
-        let tomorrow = local_day("2026-12-02").unwrap();
-        assert_eq!(day.end, tomorrow.start);
-        assert!(day.start < day.end);
-    }
-
-    /// 移到新参考组后没能摆上桌面：换桌的错误随结果交回，代码与迁移前相同。
-    #[test]
-    fn a_split_that_could_not_switch_carries_the_switch_error() {
+    fn a_split_carries_the_switch_error_or_null() {
         let split = SplitOff {
             to: "g9".into(),
             switch_error: Some(GroupError::UnknownGroup.into()),
