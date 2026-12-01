@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::UnavailableReason;
+use super::package::PackageDamage;
 use crate::CommandError;
 use crate::command_error::ErrorKind;
+use crate::library::ImportFailure;
 
 /// 导出参考组包时取不到原图的一个成员。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -50,7 +52,13 @@ pub enum GroupError {
     /// 文件不是 Kinshoko 参考组包。
     NotAPackage,
     /// 参考组包已损坏（原图缺失或与清单不符等）。
-    PackageDamaged(Box<CommandError>),
+    PackageDamaged(PackageDamage),
+    /// 包里的原图进库时第 `done + 1` 项失败：前 `done` 项已写入并保留，参考组尚未保存。
+    PackageImportStopped {
+        done: usize,
+        total: usize,
+        cause: ImportFailure,
+    },
     /// 资料库读写失败。
     Library(Box<CommandError>),
 }
@@ -59,11 +67,6 @@ impl GroupError {
     /// 参考组文件不合要求：`kind` 是哪里不对，`text` 是它的中文说明。
     pub(crate) fn invalid(kind: ErrorKind, text: impl Into<String>) -> Self {
         GroupError::Invalid(Box::new(CommandError::new(kind, text)))
-    }
-
-    /// 参考组包已损坏。
-    pub(crate) fn damaged(cause: impl Into<CommandError>) -> Self {
-        GroupError::PackageDamaged(Box::new(cause.into()))
     }
 
     pub(crate) fn library(cause: impl Into<CommandError>) -> Self {
@@ -102,6 +105,11 @@ impl fmt::Display for GroupError {
             ),
             GroupError::NotAPackage => write!(f, "这不是 Kinshoko 参考组包"),
             GroupError::PackageDamaged(why) => write!(f, "参考组包已损坏：{why}"),
+            GroupError::PackageImportStopped { done, total, cause } => write!(
+                f,
+                "包导入已完成 {done} / {total} 项，第 {} 项失败：{cause}。已写入内容保留；参考组尚未保存。",
+                done + 1
+            ),
             GroupError::Library(why) => write!(f, "{why}"),
         }
     }
