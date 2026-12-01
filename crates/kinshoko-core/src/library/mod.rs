@@ -87,13 +87,14 @@ pub use backup::{
 };
 pub use clipboard::{forget_staged_clipboard_images, stage_clipboard_image};
 pub use dropped_image::stage_dropped_image;
+pub(crate) use eagle::EagleError;
 pub use eagle::{EagleBinding, EagleRegionNote, EagleSourceSnapshot};
 pub use eagle_discovery::{
     EagleDiscoveryMethod, EagleDiscoveryOptions, EagleLibraryCandidate, discover_eagle_libraries,
 };
 pub use eagle_tags::{
     EagleTagMapping, EagleTagMatch, ExternalVocabulary, MappedExternal, MatchBasis,
-    UnmatchedEagleTag,
+    UnmatchedEagleTag, VocabularyError,
 };
 pub use edit::{FolderRef, ImageDetail, ImageEdit, ImageNote, ImageVersions, SourceNote};
 pub use error::Error;

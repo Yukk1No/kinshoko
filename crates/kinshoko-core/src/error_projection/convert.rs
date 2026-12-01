@@ -16,6 +16,7 @@ use crate::{
     DeviceLibraryError, SettingsError, ShortcutError, UiScaleError, WriterWaitError, library,
 };
 
+mod eagle;
 mod import;
 mod subscription;
 

@@ -30,7 +30,7 @@ mod upgrade;
 mod vocabulary;
 
 pub(super) use upgrade::upgrade_source_names;
-pub use vocabulary::ExternalVocabulary;
+pub use vocabulary::{ExternalVocabulary, VocabularyError};
 use vocabulary::{Placement, key};
 
 /// 规范化后写法相同（不分大小写、全半角，空格与下划线视为同一个分隔符），如 `blue eyes` 与 `blue_eyes`。
