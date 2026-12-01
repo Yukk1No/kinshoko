@@ -21,6 +21,7 @@ mod eagle;
 mod import;
 mod permanent_delete;
 mod reference_package;
+mod settings_backup;
 mod subscription;
 mod tag_definitions;
 mod tagging;
