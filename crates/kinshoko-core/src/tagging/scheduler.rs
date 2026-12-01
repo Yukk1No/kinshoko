@@ -14,8 +14,6 @@ use std::time::Duration;
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::CommandError;
-use crate::command_error::ErrorKind;
 use crate::library::{
     CRASHED_REASON, Error as LibraryError, FactSource, FailedTagging, Library, RetryTagging,
     TaggingOutcome,
@@ -26,8 +24,12 @@ use super::libraries::TaggingLibraries;
 
 use super::interpret::interpret;
 use super::models::{HUGGING_FACE, ModelSpec, ModelStore, PrepareStage, catalog};
+mod reason;
 mod retry;
 mod worker;
+
+pub use reason::TaggingProblem;
+use reason::{Fault, Shortfall};
 
 use super::foreground::ForegroundCheck;
 use super::port::{
@@ -102,8 +104,8 @@ pub enum TaggingStatus {
     /// 本机条件不满足任何模型。
     #[serde(rename_all = "camelCase")]
     NoDevice {
-        #[ts(as = "Vec<crate::command_error::ErrorKind>")]
-        reasons: Vec<CommandError>,
+        #[ts(as = "Vec<crate::error_projection::ErrorKind>")]
+        reasons: Vec<TaggingProblem>,
     },
     /// 首次使用：模型还没下载，等画师确认（显示大小；`downloaded` 是上次中断时已下的部分）。
     /// `fallback` 是自动档退到这个模型的原因（例如没有独立显卡）；没有退让时为空。
@@ -115,8 +117,8 @@ pub enum TaggingStatus {
         size: u64,
         #[ts(type = "number")]
         downloaded: u64,
-        #[ts(as = "Option<Vec<crate::command_error::ErrorKind>>")]
-        fallback: Option<Vec<CommandError>>,
+        #[ts(as = "Option<Vec<crate::error_projection::ErrorKind>>")]
+        fallback: Option<Vec<TaggingProblem>>,
         cancelled: bool,
     },
     #[serde(rename_all = "camelCase")]
@@ -161,8 +163,8 @@ pub enum TaggingStatus {
     /// 出错，稍后自动重试。
     #[serde(rename_all = "camelCase")]
     Failed {
-        #[ts(as = "crate::command_error::ErrorKind")]
-        reason: CommandError,
+        #[ts(as = "crate::error_projection::ErrorKind")]
+        reason: TaggingProblem,
     },
 }
 
@@ -277,8 +279,8 @@ pub struct Tagging {
 
 impl Tagging {
     /// 在后台开始为 `libraries` 里的资料库打标。
-    pub fn start(
-        libraries: Arc<dyn TaggingLibraries>,
+    pub fn start<L: TaggingLibraries + 'static>(
+        libraries: Arc<L>,
         tagger: Arc<dyn Tagger>,
         config: TaggingConfig,
     ) -> Tagging {
@@ -443,9 +445,28 @@ impl Drop for Tagging {
     }
 }
 
+/// 调度器只看拿不拿得到可写句柄：打不开的库跳过，原因留在来源那里。
+trait Libraries: Send + Sync {
+    fn library_ids(&self) -> Vec<String>;
+    fn writer(&self, library_id: &str) -> Result<Arc<Library>, Unopened>;
+}
+
+/// 来源暂时打不开这个库。
+struct Unopened;
+
+impl<L: TaggingLibraries> Libraries for L {
+    fn library_ids(&self) -> Vec<String> {
+        TaggingLibraries::library_ids(self)
+    }
+
+    fn writer(&self, library_id: &str) -> Result<Arc<Library>, Unopened> {
+        TaggingLibraries::writer(self, library_id).map_err(|_| Unopened)
+    }
+}
+
 struct Worker {
     shared: Arc<Shared>,
-    libraries: Arc<dyn TaggingLibraries>,
+    libraries: Arc<dyn Libraries>,
     tagger: Arc<dyn Tagger>,
     config: TaggingConfig,
     store: ModelStore,
@@ -479,5 +500,5 @@ struct Pick {
 /// 选中的模型；`fallback` 是自动档跳过前面模型的原因。
 struct Choice {
     spec: ModelSpec,
-    fallback: Option<Vec<CommandError>>,
+    fallback: Option<Vec<TaggingProblem>>,
 }

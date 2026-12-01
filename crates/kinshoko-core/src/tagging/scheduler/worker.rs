@@ -86,7 +86,7 @@ impl Worker {
     }
 
     /// 画师选了硬件档时只看这一档的模型；自动时按顺序取本机条件满足的第一个。
-    fn choose(&mut self) -> Result<Choice, Vec<CommandError>> {
+    fn choose(&mut self) -> Result<Choice, Vec<TaggingProblem>> {
         let info = self
             .device_info
             .get_or_insert_with(|| self.tagger.probe())
@@ -101,35 +101,24 @@ impl Worker {
         for spec in candidates {
             let unusable = match spec.device {
                 Device::DirectMl => match &info.gpu {
-                    None => Some(CommandError::new(ErrorKind::TaggingNoGpu, "没有独立显卡")),
-                    Some(_) if !self.gpu_usable() => Some(CommandError::new(
-                        ErrorKind::TaggingGpuUnreliable,
-                        "显卡多次出错，本次不再使用",
-                    )),
+                    None => Some(Shortfall::NoGpu),
+                    Some(_) if !self.gpu_usable() => Some(Shortfall::GpuUnreliable),
                     Some(gpu) if gpu.vram_budget < vram_wanted(spec) => {
-                        let need = gigabytes(vram_wanted(spec));
-                        Some(CommandError::new(
-                            ErrorKind::TaggingVramShort {
-                                gpu: gpu.name.clone(),
-                                need: need.clone(),
-                            },
-                            format!("{} 的显存额度不够（需要约 {need}）", gpu.name),
-                        ))
+                        Some(Shortfall::VramShort {
+                            gpu: gpu.name.clone(),
+                            need: gigabytes(vram_wanted(spec)),
+                        })
                     }
                     Some(_) => None,
                 },
                 Device::Cpu => (spec.ram_need != 0
                     && info.available_ram < spec.ram_need + RAM_MARGIN)
-                    .then(|| {
-                        let need = gigabytes(spec.ram_need + RAM_MARGIN);
-                        CommandError::new(
-                            ErrorKind::TaggingRamShort { need: need.clone() },
-                            format!("可用内存不够（需要约 {need}）"),
-                        )
+                    .then(|| Shortfall::RamShort {
+                        need: gigabytes(spec.ram_need + RAM_MARGIN),
                     }),
             };
             match unusable {
-                Some(reason) => reasons.push(reason),
+                Some(reason) => reasons.push(reason.into()),
                 None => {
                     return Ok(Choice {
                         spec: spec.clone(),
@@ -139,10 +128,7 @@ impl Worker {
             }
         }
         if reasons.is_empty() {
-            reasons.push(CommandError::new(
-                ErrorKind::TaggingNoModel,
-                "没有可用的打标模型",
-            ));
+            reasons.push(Shortfall::NoModel.into());
         }
         Err(reasons)
     }
@@ -248,7 +234,7 @@ impl Worker {
     fn model(
         &mut self,
         spec: &ModelSpec,
-        fallback: Option<Vec<CommandError>>,
+        fallback: Option<Vec<TaggingProblem>>,
     ) -> Option<PreparedModel> {
         if let Some(model) = self.store.ready(spec) {
             return Some(model);
@@ -294,6 +280,7 @@ impl Worker {
             // 暂停、取消或停止打断了下载：不算出错，由主循环转到对应的状态。同时出的真错误（例如校验不过）
             // 留到下一次下载时再报。
             Err(_) if self.shared.cancel.load(Ordering::Relaxed) => None,
+            // 过渡：模型准备仍报旧的核心错误，E22 #875 迁走后换成它的领域错误。
             Err(reason) => {
                 self.fail(reason);
                 None
@@ -301,9 +288,11 @@ impl Worker {
         }
     }
 
-    fn fail(&mut self, reason: CommandError) {
+    fn fail(&mut self, reason: impl Into<TaggingProblem>) {
         self.end_session();
-        self.shared.set(TaggingStatus::Failed { reason });
+        self.shared.set(TaggingStatus::Failed {
+            reason: reason.into(),
+        });
         self.shared.sleep(self.config.retry_delay);
     }
 
@@ -322,11 +311,7 @@ impl Worker {
             // 图在此期间被删除了。
             Err(LibraryError::UnknownImage) => return true,
             Err(e) => {
-                self.fail(CommandError::caused_by(
-                    e,
-                    |cause| ErrorKind::TaggingOriginalUnreadable { cause },
-                    |e| format!("读取原图位置失败：{e}"),
-                ));
+                self.fail(Fault::OriginalUnreadable(e));
                 return false;
             }
         };
@@ -361,11 +346,7 @@ impl Worker {
                     if spec.device == Device::DirectMl {
                         self.gpu_failures += 1;
                     }
-                    self.fail(CommandError::caused_by(
-                        failure,
-                        |cause| ErrorKind::TaggingStartFailed { cause },
-                        |failure| format!("无法开始打标：{failure}"),
-                    ));
+                    self.fail(Fault::StartFailed(failure));
                     return false;
                 }
             }
@@ -417,7 +398,7 @@ impl Worker {
                 if matches!(failure, TagFailure::DeviceLost(_)) && spec.device == Device::DirectMl {
                     // 输入尺寸固定，显卡重置或显存溢出不怪这张图：记在显卡头上，多次后退到 CPU 档。
                     self.gpu_failures += 1;
-                    self.fail(failure.into());
+                    self.fail(Fault::Session(failure));
                     return false;
                 }
                 let crashes = self.crashes.entry(crash_key.clone()).or_default();
@@ -428,18 +409,14 @@ impl Worker {
                     let reason = format!("{CRASHED_REASON}：{failure}");
                     let _ = library.finish_tagging(source, id, TaggingOutcome::Crashed(reason));
                 }
-                self.fail(failure.into());
+                self.fail(Fault::Session(failure));
                 return false;
             }
         };
         match written {
             Ok(()) | Err(LibraryError::UnknownImage) => true,
             Err(e) => {
-                self.fail(CommandError::caused_by(
-                    e,
-                    |cause| ErrorKind::TaggingWriteFailed { cause },
-                    |e| format!("写入标签建议失败：{e}"),
-                ));
+                self.fail(Fault::WriteFailed(e));
                 false
             }
         }

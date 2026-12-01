@@ -3,28 +3,32 @@
 
 use std::sync::Arc;
 
-use crate::{CommandError, Library};
+use crate::{DeviceLibraryError, Library};
 
 /// 打标的资料库来源。
 pub trait TaggingLibraries: Send + Sync {
+    /// 暂时打不开某个库的原因，由来源决定；调度器不看它，只跳过这个库。
+    type Error;
     /// 已登记的资料库身份，按登记顺序。
     fn library_ids(&self) -> Vec<String>;
     /// 给这个库打标用的可写句柄；同一个库始终是同一个句柄。暂时打不开时返回原因，调度器跳过它。
-    fn writer(&self, library_id: &str) -> Result<Arc<Library>, CommandError>;
+    fn writer(&self, library_id: &str) -> Result<Arc<Library>, Self::Error>;
 }
 
 /// 固定的几个资料库，按给出的顺序。
 impl TaggingLibraries for Vec<Arc<Library>> {
+    type Error = DeviceLibraryError;
+
     fn library_ids(&self) -> Vec<String> {
         self.iter()
             .map(|library| library.info().id.clone())
             .collect()
     }
 
-    fn writer(&self, library_id: &str) -> Result<Arc<Library>, CommandError> {
+    fn writer(&self, library_id: &str) -> Result<Arc<Library>, DeviceLibraryError> {
         self.iter()
             .find(|library| library.info().id == library_id)
             .cloned()
-            .ok_or_else(|| crate::DeviceLibraryError::UnknownLibrary.into())
+            .ok_or(DeviceLibraryError::UnknownLibrary)
     }
 }
