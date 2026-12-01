@@ -1,7 +1,9 @@
 //! 查找、安全模式、近似对应与外部词表的命令。
 
 use super::*;
-use kinshoko_core::CommandError;
+use crate::blocking;
+use crate::command_error::CommandError;
+use kinshoko_core::library::VocabularyError;
 
 /// 搜索框打字时的分级候选（#161），与资料库无关。`safe_mode` 是界面当前的视角；应用的安全
 /// 模式设置开着时也按开着处理，切换的这一刻不会露出范围内的分级候选。“R18”与要隐藏的分级
@@ -34,6 +36,7 @@ pub(super) async fn search_candidates<R: Runtime>(
             .map(|search| search.candidates(&text, &lang, limit as usize))
     })
     .await
+    .map_err(CommandError::from)
 }
 
 /// 安全模式是否开启（全局设置）。
@@ -126,13 +129,11 @@ pub(super) async fn set_tag_approx<R: Runtime>(
     b: String,
     relation: ApproxRelation,
 ) -> Result<(), CommandError> {
-    blocking(move || {
-        let library = writable(&app, &library_id)?;
-        library
-            .set_tag_approx(&a, &b, relation)
-            .map_err(CommandError::from)
+    verbs::organize(app, library_id, move |library| {
+        library.set_tag_approx(&a, &b, relation)
     })
     .await
+    .map_err(CommandError::from)
 }
 
 /// 随软件分发的翻译表（`crates/kinshoko-core/data/builtin-translation-table.json`），启动时取一次。唯一的注入点：
@@ -156,11 +157,17 @@ pub(super) fn external_vocabulary<R: Runtime>(
     }
     let mut names = ExternalVocabulary::builtin_names(state.search().builtin_approx());
     if let Some(path) = &csv {
-        names.extend(ExternalVocabulary::read_tags_csv(path)?);
+        names.extend(ExternalVocabulary::read_tags_csv(path).map_err(vocabulary_rejection)?);
     }
     let vocabulary = ExternalVocabulary::new(names, &state.translations);
     *cached = Some((csv, vocabulary.clone()));
     Ok(vocabulary)
+}
+
+/// 打标词表读不成：代码与原文同词表的错误。
+fn vocabulary_rejection(error: VocabularyError) -> CommandError {
+    let text = error.to_string();
+    CommandError::new(error.into(), text)
 }
 
 /// 迁入向导“标签的外部对应”：自动匹配还没有外部对应的 Eagle 标签，返回对上与没对上的。
@@ -176,8 +183,9 @@ pub(super) async fn eagle_tag_mapping<R: Runtime>(
             library_id,
             folder_id: None,
         },
-    )?;
-    blocking(move || {
+    )
+    .map_err(CommandError::from)?;
+    blocking::command(move || {
         let vocabulary = external_vocabulary(&app)?;
         let mapping = library
             .map_eagle_tags(&vocabulary, &lang)
@@ -202,8 +210,9 @@ pub(super) async fn map_tag_external<R: Runtime>(
             library_id,
             folder_id: None,
         },
-    )?;
-    blocking(move || {
+    )
+    .map_err(CommandError::from)?;
+    blocking::command(move || {
         let vocabulary = external_vocabulary(&app)?;
         let mapping = library
             .map_tag_external(&tag_id, &external, &vocabulary)
@@ -229,12 +238,13 @@ pub(super) async fn set_source_name_lang<R: Runtime>(
             library_id,
             folder_id: None,
         },
-    )?;
-    blocking(move || {
+    )
+    .map_err(CommandError::from)?;
+    blocking::command(move || {
         library
             .set_source_name_lang(&tag_id, &name, &lang)
             .map_err(CommandError::from)?;
-        save_destination::publish_saved(&app, &library)
+        save_destination::publish_saved(&app, &library).map_err(CommandError::from)
     })
     .await
 }
@@ -246,7 +256,7 @@ pub(super) async fn external_suggestions<R: Runtime>(
     text: String,
     limit: u32,
 ) -> Result<Vec<String>, CommandError> {
-    blocking(move || Ok(external_vocabulary(&app)?.suggest(&text, limit as usize))).await
+    blocking::command(move || Ok(external_vocabulary(&app)?.suggest(&text, limit as usize))).await
 }
 
 #[cfg(test)]
@@ -406,6 +416,28 @@ mod tests {
             )
         );
         assert!(!candidates(&f.library_id, true).unwrap().is_empty());
+    }
+
+    /// 打标词表读不成时，应用壳给的代码与原文同核心的转换。
+    #[test]
+    fn an_unreadable_vocabulary_keeps_its_code_and_text() {
+        assert_eq!(
+            rejected(Err::<(), _>(vocabulary_rejection(
+                VocabularyError::NoNameColumn
+            ))),
+            (
+                json!({ "code": "vocabularyNoNameColumn" }),
+                VocabularyError::NoNameColumn.to_string()
+            )
+        );
+        assert_eq!(
+            rejected(Err::<(), _>(vocabulary_rejection(
+                VocabularyError::NoNameColumn
+            ))),
+            rejected(Err::<(), _>(kinshoko_core::CommandError::from(
+                VocabularyError::NoNameColumn
+            )))
+        );
     }
 
     /// 固定保存目标先取到资料库；写不成时不发写入通知，写成了发一次。
