@@ -1,7 +1,5 @@
 //! 导入的提交：pending、发布原文件与写库事务。
 use super::*;
-use crate::CommandError;
-use crate::command_error::ErrorKind;
 use crate::session::{PublicationGate, PublicationGuard};
 
 /// pending 记录 → 发布原文件 → 提交参考图；任一步失败都撤回这一项。
@@ -10,14 +8,8 @@ pub(super) fn publish_and_commit(
     record: Record,
     mut pending: Pending,
 ) -> (ImportOutcome, bool) {
-    let failed = |reason: CommandError| (ImportOutcome::ReadFailed { reason }, false);
-    let write_failed = |e: Error| {
-        failed(CommandError::caused_by(
-            e,
-            |cause| ErrorKind::ImportWriteFailed { cause },
-            |e| format!("写入资料库失败：{e}"),
-        ))
-    };
+    let failed = |reason: ImportItemError| (ImportOutcome::read_failed(reason), false);
+    let write_failed = |e: Error| failed(ImportItemError::WriteFailed(e));
     let gate = publication_gate(inner);
     let _publication = match record.lock_publication(&gate) {
         Ok(guard) => guard,
@@ -32,11 +24,7 @@ pub(super) fn publish_and_commit(
     let row = pending.clone();
     if let Err(e) = inner.writer.run(move |conn| row.insert(conn)) {
         let _ = std::fs::remove_file(inner.root.join(&pending.staging_path));
-        return failed(CommandError::caused_by(
-            CommandError::system(e),
-            |cause| ErrorKind::ImportWriteFailed { cause },
-            |e| format!("写入资料库失败：{e}"),
-        ));
+        return failed(ImportItemError::PendingNotWritten(e));
     }
     fault::hit(fault::IMPORT_AFTER_PENDING);
 
@@ -80,20 +68,21 @@ pub(super) fn already_stored(inner: &Inner, sha: &str) -> bool {
 }
 
 /// 同库暂存：写入 `.staging/<操作 id>` 并落盘，重新读出校验。
-pub(super) fn stage(inner: &Inner, bytes: &[u8], record: &Record) -> Result<Pending, CommandError> {
+pub(super) fn stage(
+    inner: &Inner,
+    bytes: &[u8],
+    record: &Record,
+) -> Result<Pending, ImportItemError> {
     let id = uuid::Uuid::new_v4().simple().to_string();
     let staging_path = format!("{STAGING_DIR}/{id}");
     let staging = inner.root.join(&staging_path);
-    let result = (|| -> Result<(), CommandError> {
+    let result = (|| -> Result<(), ImportItemError> {
         let mut file = std::fs::File::create_new(&staging)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
         if sha256_hex(&std::fs::read(&staging)?) != record.sha {
-            return Err(CommandError::new(
-                ErrorKind::StagedFileMismatch,
-                "暂存文件校验不一致",
-            ));
+            return Err(ImportItemError::StagedFileMismatch);
         }
         Ok(())
     })();
@@ -113,25 +102,21 @@ pub(super) fn stage(inner: &Inner, bytes: &[u8], record: &Record) -> Result<Pend
 }
 
 /// 发布暂存文件到按哈希命名的位置，从不覆盖。目标已存在且内容相同则直接复用。
-pub(super) fn publish(inner: &Inner, pending: &Pending) -> Result<(), CommandError> {
+pub(super) fn publish(inner: &Inner, pending: &Pending) -> Result<(), ImportItemError> {
     let staging = inner.root.join(&pending.staging_path);
     let target = inner.root.join(&pending.rel_path);
-    let result = (|| -> Result<(), CommandError> {
-        std::fs::create_dir_all(target.parent().expect("原文件路径有父目录"))
-            .map_err(CommandError::system)?;
+    let result = (|| -> Result<(), ImportItemError> {
+        std::fs::create_dir_all(target.parent().expect("原文件路径有父目录"))?;
         match publish_no_replace(&staging, &target) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 match std::fs::read(&target) {
                     Ok(existing) if sha256_hex(&existing) == pending.sha => Ok(()),
-                    Ok(_) => Err(CommandError::new(
-                        ErrorKind::OriginalContentMismatch,
-                        "资料库中同名原文件内容不符",
-                    )),
-                    Err(e) => Err(CommandError::system(e)),
+                    Ok(_) => Err(ImportItemError::OriginalContentMismatch),
+                    Err(e) => Err(ImportItemError::Io(e)),
                 }
             }
-            Err(e) => Err(CommandError::system(e)),
+            Err(e) => Err(ImportItemError::Io(e)),
         }
     })();
     let _ = std::fs::remove_file(&staging);

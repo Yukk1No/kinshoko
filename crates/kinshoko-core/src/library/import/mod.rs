@@ -31,8 +31,6 @@ use super::{
     now_ms, package, save, subscription_import, tags,
 };
 use super::{colour, thumbnail};
-use crate::CommandError;
-use crate::command_error::ErrorKind;
 use crate::fidelity::ColourDescription;
 use crate::fidelity::budget::{self, BudgetPermit, MemoryBudget};
 use crate::fidelity::inspect::inspect;
@@ -272,9 +270,9 @@ fn run(
                 if let Err(error) = save::validate(inner, destination) {
                     report.items.push(ImportItem {
                         path: path.clone(),
-                        outcome: ImportOutcome::ReadFailed {
-                            reason: target_unavailable(error),
-                        },
+                        outcome: ImportOutcome::read_failed(ImportItemError::TargetUnavailable(
+                            error,
+                        )),
                     });
                 } else {
                     collect(inner, path, &mut files, &mut report);
@@ -336,12 +334,7 @@ fn run(
                             }))
                             .unwrap_or_else(|_| {
                                 Prepared::Done(
-                                    ImportOutcome::ReadFailed {
-                                        reason: CommandError::new(
-                                            ErrorKind::ImportItemCrashed,
-                                            "处理这一项时出错",
-                                        ),
-                                    },
+                                    ImportOutcome::read_failed(ImportItemError::Crashed),
                                     false,
                                 )
                             });
@@ -433,13 +426,72 @@ pub(super) use prepare::sha256_hex;
 use prepare::*;
 
 #[cfg(test)]
+mod projection_tests;
+#[cfg(test)]
 mod tests;
 
-/// 保存目标不可用：这一项没有导入。
-fn target_unavailable(error: Error) -> CommandError {
-    CommandError::caused_by(
-        error,
-        |cause| ErrorKind::ImportTargetUnavailable { cause },
-        |error| format!("保存目标不可用：{error}"),
-    )
+/// 一项导入没有成功的原因。记进回执时投影成错误代码（[`ImportOutcome::read_failed`]）。
+#[derive(Debug)]
+pub(crate) enum ImportItemError {
+    /// 保存目标不可用：这一项没有导入。
+    TargetUnavailable(Error),
+    /// 发布原文件或写资料库失败，这一项已撤回。
+    WriteFailed(Error),
+    /// 写 pending 记录时数据库出错，这一项没有发布。
+    PendingNotWritten(rusqlite::Error),
+    /// 处理这一项时解码器之类的代码 panic 了。
+    Crashed,
+    /// 任务取消时这一项还没准备完。
+    Cancelled,
+    /// 文件头可识别，像素解不出来；带着解码器给的原文。
+    Undecodable(String),
+    /// Eagle 条目指向的原图不在了。
+    EagleOriginalMissing,
+    /// 读写文件失败，带着系统给的原文。
+    Io(std::io::Error),
+    /// Eagle 条目记录的大小与原文件字节数不符。
+    EagleSizeMismatch,
+    /// 与参考组包记录的 SHA-256 不符。
+    PackageShaMismatch,
+    /// 读不到 Eagle 永久删除的记忆。
+    DeletionMemoryUnreadable(Error),
+    /// 暂存后读回的内容与准备时不符。
+    StagedFileMismatch,
+    /// 资料库里按哈希命名的同名原文件内容不符。
+    OriginalContentMismatch,
+    /// 重新取字节时原文件已经变了。
+    OriginalChanged,
+    /// 选中的是图库备份，要经恢复还原。
+    BackupFolder,
+}
+
+// 不上界面：记进回执时投影成错误代码（error_projection），Display 只进日志
+impl std::fmt::Display for ImportItemError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TargetUnavailable(e) => write!(f, "保存目标不可用：{e}"),
+            Self::WriteFailed(e) => write!(f, "写入资料库失败：{e}"),
+            Self::PendingNotWritten(e) => write!(f, "写入资料库失败：{e}"),
+            Self::Crashed => f.write_str("处理这一项时出错"),
+            Self::Cancelled => f.write_str("导入已取消"),
+            Self::Undecodable(reason) => write!(f, "无法解码：{reason}"),
+            Self::EagleOriginalMissing => f.write_str("找不到 Eagle 原图"),
+            Self::Io(e) => write!(f, "{e}"),
+            Self::EagleSizeMismatch => f.write_str("Eagle 条目的 size 与原文件字节数不符"),
+            Self::PackageShaMismatch => f.write_str("与参考组包记录的 SHA-256 不符"),
+            Self::DeletionMemoryUnreadable(e) => write!(f, "读取删除记忆失败：{e}"),
+            Self::StagedFileMismatch => f.write_str("暂存文件校验不一致"),
+            Self::OriginalContentMismatch => f.write_str("资料库中同名原文件内容不符"),
+            Self::OriginalChanged => f.write_str("原文件在导入过程中变了"),
+            Self::BackupFolder => f.write_str("这是图库备份，要在备份设置里恢复"),
+        }
+    }
+}
+
+impl std::error::Error for ImportItemError {}
+
+impl From<std::io::Error> for ImportItemError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
 }

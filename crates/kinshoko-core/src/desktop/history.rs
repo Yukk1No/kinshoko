@@ -174,7 +174,7 @@ impl CaptureCollection {
             .wait();
         let image_id = match report.items.into_iter().next().map(|item| item.outcome) {
             Some(ImportOutcome::ReadFailed { reason }) => {
-                return Err(HistoryError::Collect(Box::new(reason)));
+                return Err(HistoryError::Collect(Box::new(reason.into())));
             }
             Some(outcome) if outcome.image_id().is_some() => {
                 outcome.image_id().unwrap_or_default().to_owned()
