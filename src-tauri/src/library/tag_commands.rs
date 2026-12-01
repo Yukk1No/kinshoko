@@ -50,19 +50,39 @@ pub(super) async fn correct_tag_mapping<R: Runtime>(
         if !state.session.is_grant_current(&grant) {
             return Err(mapping_safe_mode_changed().into());
         }
-        publication.map_err(|error| {
-            CommandError::caused_by(
-                error,
-                |cause| ErrorKind::MappingDefinitionsNotSaved { cause },
-                |error| format!("标签对应已保存在程序中，但资料库定义尚未更新：{error}。请在统一标签目录中重试保存标签定义。"),
-            )
-        })?;
+        publication.map_err(mapping_definitions_not_saved)?;
         let Some(result) = result else {
             return Err(mapping_safe_mode_changed().into());
         };
         Ok(result)
     })
     .await
+}
+
+/// 标签对应已保存在程序中，资料库定义没发布成：两件事一起报。
+fn mapping_definitions_not_saved(error: impl Into<CommandError>) -> CommandError {
+    CommandError::caused_by(
+        error,
+        |cause| ErrorKind::MappingDefinitionsNotSaved { cause },
+        |error| {
+            format!(
+                "标签对应已保存在程序中，但资料库定义尚未更新：{error}。请在统一标签目录中重试保存标签定义。"
+            )
+        },
+    )
+}
+
+/// 标签整理已写入，资料库定义没发布成：两件事一起报。
+fn tag_edit_definitions_not_saved(error: impl Into<CommandError>) -> CommandError {
+    CommandError::caused_by(
+        error,
+        |cause| ErrorKind::TagEditDefinitionsNotSaved { cause },
+        |error| {
+            format!(
+                "标签整理已保存，但资料库定义尚未更新：{error}。请在统一标签目录中重试保存标签定义。"
+            )
+        },
+    )
 }
 
 /// 对若干参考图批量添加、否决或清除标签决定。
@@ -78,13 +98,8 @@ pub(super) async fn edit_tags<R: Runtime>(
         organize_commands::write_visible(&app, &library_id, &image_ids, |library| {
             library.edit_tags(&image_ids, &edits)
         })?;
-        publish_definition_dependencies(&app, &library_id).map_err(|error| {
-            CommandError::caused_by(
-                error,
-                |cause| ErrorKind::TagEditDefinitionsNotSaved { cause },
-                |error| format!("标签整理已保存，但资料库定义尚未更新：{error}。请在统一标签目录中重试保存标签定义。"),
-            )
-        })?;
+        publish_definition_dependencies(&app, &library_id)
+            .map_err(tag_edit_definitions_not_saved)?;
         publish(&app, AppNotice::LibraryWriteCommitted);
         Ok(())
     })
@@ -221,6 +236,12 @@ mod tests {
     impl Fixture {
         fn handle(&self) -> AppHandle<MockRuntime> {
             self.app.handle().clone()
+        }
+
+        fn writer(&self) -> Arc<Library> {
+            let state = self.app.state::<LibraryState>();
+            let id = &self.library_id;
+            state.session.with_libraries(|d| d.write(id)).unwrap()
         }
 
         fn writes(&self) -> usize {
@@ -374,12 +395,7 @@ mod tests {
             [add("blue_eyes"), add("aqua_eyes")].concat(),
         ))
         .unwrap();
-        let library = fixture
-            .app
-            .state::<LibraryState>()
-            .session
-            .with_libraries(|device| device.write(&fixture.library_id))
-            .unwrap();
+        let library = fixture.writer();
         let bindings = library.tag_definition_dependencies().unwrap();
         assert_eq!(bindings.len(), 2);
         let rejected = |bindings: &[kinshoko_core::portable_tags::PortableTagBinding]| {
@@ -422,12 +438,7 @@ mod tests {
     #[test]
     fn a_subscription_image_that_is_not_imported_keeps_its_text() {
         let fixture = fixture();
-        let library = fixture
-            .app
-            .state::<LibraryState>()
-            .session
-            .with_libraries(|device| device.write(&fixture.library_id))
-            .unwrap();
+        let library = fixture.writer();
         let page = kinshoko_core::library::SubscriptionPage {
             source: "pixiv".into(),
             work_id: "1".into(),
@@ -467,12 +478,7 @@ mod tests {
     #[test]
     fn a_package_image_that_is_not_imported_keeps_its_cause() {
         let fixture = fixture();
-        let library = fixture
-            .app
-            .state::<LibraryState>()
-            .session
-            .with_libraries(|device| device.write(&fixture.library_id))
-            .unwrap();
+        let library = fixture.writer();
         let snapshot = library
             .take_reference_lens()
             .unwrap()
@@ -520,6 +526,28 @@ mod tests {
             not_imported(
                 json!({ "code": "packageShaMismatch" }),
                 "与参考组包记录的 SHA-256 不符"
+            )
+        );
+    }
+
+    /// 内容已写入、定义没发布成：代码包住原因，原文两件事都说。
+    #[test]
+    fn unsaved_definitions_keep_their_codes_and_text() {
+        let cause = || kinshoko_core::CommandError::from(DeviceLibraryError::UnknownLibrary);
+        let (code, text) = unknown_library();
+        let retry = "。请在统一标签目录中重试保存标签定义。";
+        assert_eq!(
+            rejected(&mapping_definitions_not_saved(cause())),
+            (
+                json!({ "code": "mappingDefinitionsNotSaved", "cause": code }),
+                format!("标签对应已保存在程序中，但资料库定义尚未更新：{text}{retry}")
+            )
+        );
+        assert_eq!(
+            rejected(&tag_edit_definitions_not_saved(cause())),
+            (
+                json!({ "code": "tagEditDefinitionsNotSaved", "cause": code }),
+                format!("标签整理已保存，但资料库定义尚未更新：{text}{retry}")
             )
         );
     }
