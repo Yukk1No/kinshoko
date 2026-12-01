@@ -12,6 +12,7 @@
 //! “锁外准备 → 进门复核 → 门内生效”由 [`VisibilityPermit::commit`] 与
 //! [`VisibilityPermit::stream`] 完成，调用方不接触裸锁、不手工复核代次。
 
+mod browse;
 mod image_read;
 mod import_preview;
 mod lens;
@@ -322,6 +323,16 @@ impl WorkspaceSession {
     ) -> Result<T, CommandError> {
         self.with_workspace_resources_at(site, f)
             .map_err(Into::into)
+    }
+
+    /// 与 [`Self::with_resources`] 取同样的锁，失败保留会话的错误类型，由应用壳投影（#868）。
+    /// 调用方自己负责视角与许可。
+    #[track_caller]
+    pub fn with_workspace_resources<T>(
+        &self,
+        f: impl FnOnce(&mut Workspace, &mut DeviceLibraries, &mut TagCatalog) -> Result<T, CatalogError>,
+    ) -> Result<T, WorkspaceLensError> {
+        self.with_workspace_resources_at(Location::caller(), f)
     }
 
     /// 关掉工作区，下次用到时重新打开（例如设置整份替换后）。
