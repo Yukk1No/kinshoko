@@ -47,7 +47,8 @@ pub use desk::{Collected, Desk, DeskLists, OLDER_AFTER_MS, Pinned, Pruned, Split
 pub use error::{GroupError, MemberUnavailable};
 pub use member::{GroupCapture, GroupMember, MemberSource};
 pub use package::{
-    PACKAGE_EXTENSION, PackageImage, PackageManifest, PackageProvenance, read_package,
+    PACKAGE_EXTENSION, PackageDamage, PackageImage, PackageManifest, PackageProvenance,
+    read_package,
 };
 pub use packages::{PackageCapture, PackageImport};
 pub use resolve::{

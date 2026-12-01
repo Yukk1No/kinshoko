@@ -1,9 +1,10 @@
 //! 参考组包（#68）的导出与导入。
 
-use crate::blocking::blocking;
+use crate::blocking;
+use crate::command_error::CommandError;
 use crate::ui_text::{Text, text};
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
+use kinshoko_core::library::SaveDestination;
 use kinshoko_core::reference_groups::{PACKAGE_EXTENSION, ReferenceGroup};
 use std::path::PathBuf;
 use tauri::AppHandle;
@@ -20,7 +21,7 @@ pub async fn export_reference_group_package(
     group_id: String,
     path: Option<PathBuf>,
 ) -> Result<Option<PathBuf>, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let groups = lock(&state(&app).groups).clone();
         let group = groups.get(&group_id).map_err(CommandError::from)?;
         let Some(path) = path.or_else(|| {
@@ -45,20 +46,11 @@ pub async fn export_reference_group_package(
 pub async fn import_reference_group_package(
     app: AppHandle,
     library_id: String,
-    destination: Option<kinshoko_core::library::SaveDestination>,
+    destination: Option<SaveDestination>,
     path: Option<PathBuf>,
 ) -> Result<Option<ReferenceGroup>, CommandError> {
-    blocking(move || {
-        let destination = destination.unwrap_or(kinshoko_core::library::SaveDestination {
-            library_id: library_id.clone(),
-            folder_id: None,
-        });
-        if destination.library_id != library_id {
-            return Err(CommandError::new(
-                ErrorKind::SaveTargetMismatch,
-                "保存目标资料库与任务归属不一致",
-            ));
-        }
+    blocking::command(move || {
+        let destination = import_destination(library_id, destination)?;
         let Some(path) = path.or_else(|| {
             app.dialog()
                 .file()
@@ -69,13 +61,70 @@ pub async fn import_reference_group_package(
             return Ok(None);
         };
         let groups = lock(&state(&app).groups).clone();
-        let group = crate::library::with_destination(&app, &destination, |library| {
-            // 应用壳包装经过渡桥转回 core 包装，E12 #876 把这条命令迁过来时去掉。
+        let group = crate::library::with_destination_command(&app, &destination, |library| {
             crate::library::import_reference_package(&app, &groups, &path, library)
-                .map_err(Into::into)
         })?;
         changed(&app);
         Ok(Some(group))
     })
     .await
+}
+
+/// 导入到哪里：没给保存目标时是资料库的根；给了就必须属于这个资料库。
+fn import_destination(
+    library_id: String,
+    destination: Option<SaveDestination>,
+) -> Result<SaveDestination, CommandError> {
+    let destination = destination.unwrap_or(SaveDestination {
+        library_id: library_id.clone(),
+        folder_id: None,
+    });
+    if destination.library_id != library_id {
+        return Err(CommandError::new(
+            ErrorKind::SaveTargetMismatch,
+            "保存目标资料库与任务归属不一致",
+        ));
+    }
+    Ok(destination)
+}
+
+#[cfg(test)]
+mod tests {
+    //! 参考组包命令送到界面的错误代码与运行日志原文（#876）。
+
+    use serde_json::json;
+
+    use super::*;
+
+    /// 没给保存目标时导入到资料库的根。
+    #[test]
+    fn a_package_without_a_destination_goes_to_the_library_root() {
+        assert_eq!(
+            import_destination("a".into(), None).unwrap(),
+            SaveDestination {
+                library_id: "a".into(),
+                folder_id: None,
+            }
+        );
+    }
+
+    /// 保存目标指向别的资料库：在弹对话框和读包之前拒绝，代码与原文和迁移前相同。
+    #[test]
+    fn importing_into_another_library_than_the_task_is_refused() {
+        let error = import_destination(
+            "a".into(),
+            Some(SaveDestination {
+                library_id: "b".into(),
+                folder_id: None,
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(
+            (serde_json::to_value(&error).unwrap(), error.to_string()),
+            (
+                json!({ "code": "saveTargetMismatch" }),
+                "保存目标资料库与任务归属不一致".to_owned()
+            )
+        );
+    }
 }

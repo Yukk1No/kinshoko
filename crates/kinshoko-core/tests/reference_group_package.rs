@@ -13,11 +13,15 @@ mod fixtures;
 use fixtures::*;
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
+use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{ContentRating, ImageEdit, ImportOutcome, ImportSource, TagNamespace};
+use kinshoko_core::portable_tags::InvalidTagDefinition;
 use kinshoko_core::reference_groups::{
-    GroupError, MemberState, ReferenceGroup, References, resolve,
+    GroupError, MemberState, PackageDamage, ReferenceGroup, References, resolve,
 };
+use serde_json::json;
 
 #[test]
 fn imported_package_group_is_usable_elsewhere_with_identical_originals_and_layout() {
@@ -464,4 +468,255 @@ fn imported_content_waits_for_definition_publication_before_saving_a_new_group()
         .unwrap();
     assert_eq!(other.groups.list().unwrap().len(), 1);
     assert_eq!(imported.members.len(), studio.group.members.len());
+}
+
+/// 改写导出的包：`change` 可以改清单，也可以增删、替换包里的文件。
+fn repackage(
+    studio: &Studio,
+    package: &Path,
+    name: &str,
+    change: impl FnOnce(&mut serde_json::Value, &mut Vec<(String, Vec<u8>)>),
+) -> PathBuf {
+    let mut entries = zip_entries(package);
+    let at = entries
+        .iter()
+        .position(|(name, _)| name == "manifest.json")
+        .unwrap();
+    let mut manifest: serde_json::Value = serde_json::from_slice(&entries[at].1).unwrap();
+    change(&mut manifest, &mut entries);
+    if let Some((_, bytes)) = entries.iter_mut().find(|(name, _)| name == "manifest.json") {
+        *bytes = serde_json::to_vec(&manifest).unwrap();
+    }
+    let out = studio.dir.path().join(format!("{name}.kinshoko-group"));
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, bytes) in entries {
+        zip.start_file(name, options).unwrap();
+        std::io::Write::write_all(&mut zip, &bytes).unwrap();
+    }
+    zip.finish().unwrap();
+    out
+}
+
+/// 送到界面的错误代码与参数，和运行日志里的原文。
+fn wire(error: &GroupError) -> (serde_json::Value, String) {
+    (
+        serde_json::to_value(ErrorKind::from(error.clone())).unwrap(),
+        error.to_string(),
+    )
+}
+
+/// 包损坏时说明是哪里坏了（#876）；交给界面的代码、参数与日志原文和迁移前相同。
+#[test]
+fn a_damaged_package_names_what_is_wrong_and_keeps_its_code_and_text() {
+    let studio = Studio::new();
+    let package = studio.export();
+    let other = OtherComputer::new();
+    let first_original =
+        |manifest: &serde_json::Value| manifest["images"][0]["file"].as_str().unwrap().to_owned();
+
+    let tampered = repackage(&studio, &package, "原图被改", |manifest, entries| {
+        let file = first_original(manifest);
+        let (_, bytes) = entries.iter_mut().find(|(name, _)| *name == file).unwrap();
+        let at = bytes.len() - 20;
+        bytes[at] ^= 0xff;
+    });
+    let error = other
+        .groups
+        .import_package(&tampered, &other.library)
+        .unwrap_err();
+    let GroupError::PackageDamaged(PackageDamage::ImageMismatch { file }) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(
+        wire(&error),
+        (
+            json!({ "code": "packageDamaged", "cause": { "code": "packageImageMismatch", "file": file } }),
+            format!("参考组包已损坏：原图 {file} 与清单记录不符")
+        )
+    );
+
+    let missing = repackage(&studio, &package, "缺原图", |manifest, entries| {
+        let file = first_original(manifest);
+        entries.retain(|(name, _)| *name != file);
+    });
+    let error = other
+        .groups
+        .import_package(&missing, &other.library)
+        .unwrap_err();
+    let GroupError::PackageDamaged(PackageDamage::ImageMissing { file }) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(
+        wire(&error),
+        (
+            json!({ "code": "packageDamaged", "cause": { "code": "packageImageMissing", "file": file } }),
+            format!("参考组包已损坏：缺少原图 {file}")
+        )
+    );
+
+    let version = repackage(&studio, &package, "版本不对", |manifest, _| {
+        manifest["formatVersion"] = json!(0);
+    });
+    let error = other
+        .groups
+        .import_package(&version, &other.library)
+        .unwrap_err();
+    assert_eq!(
+        error,
+        GroupError::PackageDamaged(PackageDamage::WrongFormatVersion)
+    );
+    assert_eq!(
+        wire(&error),
+        (
+            json!({ "code": "packageDamaged", "cause": { "code": "wrongFormatVersion" } }),
+            "参考组包已损坏：格式版本不对".to_owned()
+        )
+    );
+
+    let definition = repackage(&studio, &package, "定义无效", |manifest, _| {
+        let tag = manifest["images"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .flat_map(|image| image["snapshot"]["tags"].as_array_mut().unwrap())
+            .next()
+            .expect("包里至少有一个标签");
+        tag["definition"]["id"] = json!("不合法的身份");
+    });
+    let error = other
+        .groups
+        .import_package(&definition, &other.library)
+        .unwrap_err();
+    assert_eq!(
+        error,
+        GroupError::PackageDamaged(PackageDamage::InvalidDefinition(
+            InvalidTagDefinition::Identity
+        ))
+    );
+    assert_eq!(
+        wire(&error),
+        (
+            json!({ "code": "packageDamaged", "cause": { "code": "invalidTagIdentity" } }),
+            "参考组包已损坏：统一标签身份无效".to_owned()
+        )
+    );
+
+    // 清单里的参考组本身不合要求：原因照旧嵌在“包已损坏”里。
+    let member = studio.group.members[0].id.clone();
+    let scale = repackage(&studio, &package, "缩放不对", |manifest, _| {
+        manifest["group"]["members"][0]["placement"]["scale"] = json!(-1.0);
+    });
+    let error = other
+        .groups
+        .import_package(&scale, &other.library)
+        .unwrap_err();
+    assert!(
+        matches!(error, GroupError::PackageDamaged(PackageDamage::Group(_))),
+        "{error:?}"
+    );
+    assert_eq!(
+        wire(&error),
+        (
+            json!({ "code": "packageDamaged", "cause": { "code": "groupMemberScale", "member": member } }),
+            format!("参考组包已损坏：成员 {member} 的缩放不合法")
+        )
+    );
+
+    let unreadable = repackage(&studio, &package, "清单读不懂", |manifest, _| {
+        manifest["group"] = json!("不是参考组");
+    });
+    let error = other
+        .groups
+        .import_package(&unreadable, &other.library)
+        .unwrap_err();
+    let GroupError::PackageDamaged(PackageDamage::Archive(detail)) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(
+        wire(&error),
+        (
+            json!({ "code": "packageDamaged", "cause": { "code": "system", "detail": detail } }),
+            format!("参考组包已损坏：{detail}")
+        )
+    );
+
+    let unmatched = repackage(&studio, &package, "成员没有原图", |manifest, _| {
+        manifest["images"].as_array_mut().unwrap().truncate(1);
+    });
+    let error = other
+        .groups
+        .import_package(&unmatched, &other.library)
+        .unwrap_err();
+    let GroupError::PackageDamaged(PackageDamage::MemberNoImage { member }) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(
+        wire(&error),
+        (
+            json!({ "code": "packageDamaged", "cause": { "code": "packageMemberNoImage", "member": member } }),
+            format!("参考组包已损坏：成员 {member} 没有对应的原图")
+        )
+    );
+
+    assert!(other.groups.list().unwrap().is_empty());
+    assert_eq!(image_count(&other.library), 0, "包损坏时什么都不写");
+}
+
+/// 包导入中途失败（#876）：保留已完成几项、第几项失败和它的原因，已写入的图留着，参考组不保存。
+#[test]
+fn a_package_import_that_stops_partway_keeps_the_count_and_the_cause() {
+    let studio = Studio::new();
+    let package = studio.export();
+    // 第二张原图换成读不出来的字节，清单的大小与 SHA-256 跟着改：包本身完好，进库时才失败。
+    let junk = b"not an image".to_vec();
+    let broken = repackage(
+        &studio,
+        &package,
+        "第二张读不出",
+        |manifest, entries| {
+            let image = &mut manifest["images"][1];
+            image["file"] = json!("originals/junk.png");
+            image["size"] = json!(junk.len());
+            image["snapshot"]["sha256"] = json!(sha256(&junk));
+            entries.push(("originals/junk.png".into(), junk.clone()));
+        },
+    );
+    let other = OtherComputer::new();
+    other.library.set_safe_mode(false);
+
+    let error = other
+        .groups
+        .import_package(&broken, &other.library)
+        .unwrap_err();
+
+    let total = 3;
+    let GroupError::PackageImportStopped {
+        done: 1,
+        total: 3,
+        cause,
+    } = &error
+    else {
+        panic!("{error:?}");
+    };
+    let (code, text) = wire(&error);
+    assert_eq!(
+        code,
+        json!({
+            "code": "packageImportStopped",
+            "done": 1,
+            "total": total,
+            "number": 2,
+            "cause": serde_json::to_value(&cause.kind).unwrap(),
+        })
+    );
+    assert_eq!(
+        text,
+        format!(
+            "包导入已完成 1 / {total} 项，第 2 项失败：{cause}。已写入内容保留；参考组尚未保存。"
+        )
+    );
+    assert_eq!(image_count(&other.library), 1, "已写入的图留着");
+    assert!(other.groups.list().unwrap().is_empty(), "参考组尚未保存");
 }

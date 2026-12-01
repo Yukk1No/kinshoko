@@ -20,6 +20,7 @@ mod capture;
 mod eagle;
 mod import;
 mod permanent_delete;
+mod reference_package;
 mod subscription;
 mod tag_definitions;
 mod tagging;
@@ -191,9 +192,17 @@ impl From<GroupError> for ErrorKind {
                 ErrorKind::GroupMembersUnavailable { members }
             }
             GroupError::NotAPackage => ErrorKind::NotAPackage,
-            GroupError::PackageDamaged(cause) => ErrorKind::PackageDamaged {
-                cause: Box::new(cause.kind),
+            GroupError::PackageDamaged(damage) => ErrorKind::PackageDamaged {
+                cause: Box::new(damage.into()),
             },
+            GroupError::PackageImportStopped { done, total, cause } => {
+                ErrorKind::PackageImportStopped {
+                    done,
+                    total,
+                    number: done + 1,
+                    cause: Box::new(cause.kind),
+                }
+            }
             GroupError::Library(cause) => cause.kind,
         }
     }

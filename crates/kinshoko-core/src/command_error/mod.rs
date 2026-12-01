@@ -135,8 +135,6 @@ from_domain_error!(
     PinError,
     StoreError,
     WorkspaceLensError,
-    // 过渡桥：参考组包检查定义时装进 `GroupError::damaged`（#872），E12 #876 换掉包损坏的载荷时去掉。
-    crate::portable_tags::InvalidTagDefinition,
 );
 
 impl<E: Into<ErrorKind> + fmt::Display> From<WriterWaitError<E>> for CommandError {
