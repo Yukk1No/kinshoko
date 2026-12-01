@@ -137,7 +137,7 @@ impl SettingsSnapshot {
     /// 程序设置备份里的设置能否恢复（#873）。
     pub(crate) fn validate(&self) -> Result<(), SettingsBackupError> {
         if self.version != FORMAT_VERSION {
-            return Err(SettingsBackupError::SettingsIncompatible);
+            return Err(SettingsBackupError::PackageIncompatible);
         }
         let mut used = std::collections::BTreeSet::new();
         for action in ShortcutAction::ALL {
@@ -148,7 +148,7 @@ impl SettingsSnapshot {
             if let Some(accelerator) = accelerator {
                 let normalized = crate::shortcuts::normalize(accelerator)?;
                 if !used.insert(normalized) {
-                    return Err(SettingsBackupError::SharedShortcut);
+                    return Err(SettingsBackupError::PackageSharedShortcut);
                 }
             }
         }

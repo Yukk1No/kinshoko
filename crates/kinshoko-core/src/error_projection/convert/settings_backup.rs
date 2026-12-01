@@ -8,8 +8,8 @@ impl From<SettingsBackupError> for ErrorKind {
         use SettingsBackupError as E;
         match error {
             E::Incompatible => ErrorKind::SettingsBackupIncompatible,
-            E::SettingsIncompatible => ErrorKind::SettingsPackageIncompatible,
-            E::SharedShortcut => ErrorKind::SettingsPackageSharedShortcut,
+            E::PackageIncompatible => ErrorKind::SettingsPackageIncompatible,
+            E::PackageSharedShortcut => ErrorKind::SettingsPackageSharedShortcut,
             E::Shortcut(error) => error.into(),
             E::NoLocation => ErrorKind::SettingsBackupNoLocation,
             E::Extension => ErrorKind::SettingsBackupExtension,

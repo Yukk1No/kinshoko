@@ -24,9 +24,9 @@ pub enum SettingsBackupError {
     /// 不是这个版本认识的程序设置备份。
     Incompatible,
     /// 备份里的设置由不兼容的版本写出。
-    SettingsIncompatible,
+    PackageIncompatible,
     /// 备份里的设置让多个动作共用一个快捷键。
-    SharedShortcut,
+    PackageSharedShortcut,
     /// 备份里的某个快捷键写法不对。
     Shortcut(ShortcutError),
     /// 备份文件的位置没有上级目录。
@@ -41,7 +41,7 @@ pub enum SettingsBackupError {
     Unreadable(io::Error),
     /// 备份文件不是有效的程序设置备份。
     Invalid(serde_json::Error),
-    /// 上次恢复的记录回退不了。
+    /// 读不懂上次没做完的恢复留下的记录，没法回退。
     RestorePending(Box<SettingsBackupError>),
     /// 恢复失败（`cause`）后回退也没做完（`rollback`）；`journal_kept`：恢复记录还留着。
     RollbackIncomplete {
@@ -49,7 +49,9 @@ pub enum SettingsBackupError {
         rollback: Box<SettingsBackupError>,
         journal_kept: bool,
     },
+    /// 统一标签目录读写失败。
     Catalog(CatalogError),
+    /// 设置文件读写失败。
     Settings(SettingsError),
     /// 写备份或恢复记录时的文件错误。
     Io(io::Error),
@@ -67,8 +69,8 @@ impl fmt::Display for SettingsBackupError {
             E::Incompatible => {
                 f.write_str("不是兼容的程序设置备份，请更新 Kinshoko 或选择其他备份")
             }
-            E::SettingsIncompatible => f.write_str("设置包由不兼容版本创建，请更新 Kinshoko"),
-            E::SharedShortcut => f.write_str("设置包中多个动作使用同一快捷键"),
+            E::PackageIncompatible => f.write_str("设置包由不兼容版本创建，请更新 Kinshoko"),
+            E::PackageSharedShortcut => f.write_str("设置包中多个动作使用同一快捷键"),
             E::Shortcut(e) => e.fmt(f),
             E::NoLocation => f.write_str("请选择备份文件位置"),
             E::Extension => f.write_str("程序设置备份文件必须使用 .kinshoko-settings 扩展名"),
@@ -113,7 +115,6 @@ from_cause!(
     CatalogError => Catalog,
     SettingsError => Settings,
     io::Error => Io,
-    serde_json::Error => Encode,
     rusqlite::Error => Storage,
 );
 
@@ -146,7 +147,7 @@ fn write(path: &Path, package: &Package) -> Result<(), SettingsBackupError> {
     let temp = parent.join(format!(".settings-{}.tmp", uuid::Uuid::now_v7().simple()));
     let result = (|| -> Result<(), SettingsBackupError> {
         let mut file = File::create(&temp)?;
-        file.write_all(&serde_json::to_vec_pretty(package)?)?;
+        file.write_all(&serde_json::to_vec_pretty(package).map_err(SettingsBackupError::Encode)?)?;
         file.sync_all()?;
         drop(file);
         Ok(fs::rename(&temp, path)?)
