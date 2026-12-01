@@ -111,3 +111,22 @@ pub fn forget_staged_clipboard_images(dir: &Path) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use image::RgbaImage;
+
+    use super::stage_clipboard_image;
+
+    /// 空图不暂存：代码、嵌套原因与日志原文保持 #836 前的样子。
+    #[test]
+    fn an_empty_image_keeps_its_code_and_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = stage_clipboard_image(dir.path(), &RgbaImage::new(0, 0)).unwrap_err();
+        assert_eq!(error.to_string(), "剪贴板里的图片无法导入：图片是空的");
+        assert_eq!(
+            serde_json::to_value(crate::error_projection::ErrorKind::from(error)).unwrap(),
+            serde_json::json!({ "code": "clipboardImage", "cause": { "code": "clipboardImageEmpty" } })
+        );
+    }
+}

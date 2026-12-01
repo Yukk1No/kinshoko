@@ -158,3 +158,22 @@ impl OpenInKinshoko {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::PinNotice;
+    use crate::desktop::PinError;
+
+    /// 菜单动作失败时，提示里的错误只带代码与参数，形状与 #836 前相同。
+    #[test]
+    fn a_failed_notice_carries_the_error_code() {
+        assert_eq!(
+            serde_json::to_value(PinNotice::from(PinError::CropOutsideImage)).unwrap(),
+            serde_json::json!({ "kind": "failed", "error": { "code": "cropOutsideImage" } })
+        );
+        assert_eq!(
+            serde_json::to_value(PinNotice::Copied).unwrap(),
+            serde_json::json!({ "kind": "copied" })
+        );
+    }
+}

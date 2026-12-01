@@ -322,3 +322,38 @@ pub fn restore(app: &AppHandle) {
     history_changed(app);
     alignment::submit(app, alignment::AlignIntent::Restore);
 }
+
+#[cfg(test)]
+mod error_tests {
+    use super::{pin_capture_gone, pin_closed, pin_locked};
+
+    fn wire<E: serde::Serialize + std::fmt::Display>(error: E) -> (serde_json::Value, String) {
+        (serde_json::to_value(&error).unwrap(), error.to_string())
+    }
+
+    /// 钉图的拒绝保持 #836 前的代码与运行日志原文。
+    #[test]
+    fn pin_rejections_keep_their_code_and_text() {
+        assert_eq!(
+            wire(pin_closed()),
+            (
+                serde_json::json!({ "code": "pinClosed" }),
+                "钉图已关闭".to_owned()
+            )
+        );
+        assert_eq!(
+            wire(pin_locked()),
+            (
+                serde_json::json!({ "code": "pinLocked" }),
+                "钉图已锁定".to_owned()
+            )
+        );
+        assert_eq!(
+            wire(pin_capture_gone()),
+            (
+                serde_json::json!({ "code": "pinCaptureGone" }),
+                "截图已不在截图历史中".to_owned()
+            )
+        );
+    }
+}
