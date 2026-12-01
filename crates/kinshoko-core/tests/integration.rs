@@ -71,6 +71,8 @@ mod device_libraries;
 mod diagnostics;
 #[path = "downscale.rs"]
 mod downscale;
+#[path = "eagle_error_contract.rs"]
+mod eagle_error_contract;
 #[path = "eagle_import.rs"]
 mod eagle_import;
 #[path = "eagle_reimport.rs"]
