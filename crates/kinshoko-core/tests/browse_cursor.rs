@@ -407,7 +407,8 @@ mod two_lock_browse {
             let (entered, waiting) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let _publication = gate.lock();
-                entered.send(()).unwrap();
+                // 重试时测试已不再等，接收端可能先放下。
+                let _ = entered.send(());
             });
             let wait = std::time::Duration::from_millis(if call == 1 { 5000 } else { 200 });
             assert_eq!(waiting.recv_timeout(wait).is_ok(), call == 1);
