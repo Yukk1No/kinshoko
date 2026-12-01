@@ -279,3 +279,188 @@ fn cursor_expires_when_a_note_change_alters_the_search_result() {
     let stale = library.browse(&query(BrowseScope::All, tree, first.next_cursor));
     assert!(expired(stale), "查找结果变化后旧游标应失效");
 }
+
+/// 会话里的两段式浏览（#364、#868）：两次取锁之间修订号变了得到游标过期，安全模式提交过得到
+/// 视角失效；第一页过期时进可见性许可重试一次，后续页不重试。
+mod two_lock_browse {
+    use std::cell::Cell;
+    use std::sync::Arc;
+
+    use kinshoko_core::approx::BuiltinApproxTable;
+    use kinshoko_core::command_error::ErrorKind;
+    use kinshoko_core::library::{Error, SafeMode, SafeModeScope, TagTranslations};
+    use kinshoko_core::search::CatalogSearch;
+    use kinshoko_core::session::WorkspaceLensError;
+    use kinshoko_core::workspace::{
+        ImageGate, PendingPage, WorkspacePage, WorkspaceQuery, WorkspaceScope,
+    };
+    use kinshoko_core::{Library, WorkspaceSession};
+
+    use super::import_seeded;
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        session: WorkspaceSession,
+    }
+
+    impl Fixture {
+        /// 安全模式开着，一个资料库里有三张图。
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let app = dir.path().join("app");
+            let search = CatalogSearch::new(
+                app.clone(),
+                TagTranslations::default(),
+                BuiltinApproxTable::bundled(),
+            );
+            let session =
+                WorkspaceSession::new(app, SafeMode::new(true, SafeModeScope::Explicit), search);
+            let root = dir.path().join("lib");
+            let library: Arc<Library> = session
+                .with_libraries(|device| device.create(&root, "库"))
+                .unwrap();
+            session.configure_library(&library);
+            import_seeded(&library, dir.path(), 0..3);
+            Self { _dir: dir, session }
+        }
+
+        /// 改统一标签目录：工作区修订号前进，不经发布门。
+        fn change_revision(&self) {
+            self.session
+                .with_catalog(|catalog| catalog.create_group("新组", None))
+                .unwrap();
+        }
+
+        /// 浏览一页；`between` 在两次取锁之间、读完占位图后调用，返回结果与它被调用的次数。
+        fn browse(
+            &self,
+            cursor: Option<String>,
+            mut between: impl FnMut(&Self, usize),
+        ) -> (Result<WorkspacePage, WorkspaceLensError>, usize) {
+            let calls = Cell::new(0);
+            let page = self.session.browse(
+                true,
+                &query(cursor),
+                |pending: &mut PendingPage, gate: &ImageGate| {
+                    // 读占位图时不持登记表锁（更不持其后的锁）。
+                    assert!(self.session.try_with_libraries(|_| ()).is_some());
+                    pending.fill_placeholders(gate);
+                    calls.set(calls.get() + 1);
+                    between(self, calls.get());
+                },
+            );
+            (page, calls.get())
+        }
+    }
+
+    fn query(cursor: Option<String>) -> WorkspaceQuery {
+        WorkspaceQuery {
+            scope: WorkspaceScope::All,
+            conditions: Default::default(),
+            cursor,
+            limit: 1,
+            known_placeholders: Vec::new(),
+            stack_sets: false,
+        }
+    }
+
+    fn ids(page: &WorkspacePage) -> Vec<&str> {
+        page.cards.iter().map(|card| card.id.as_str()).collect()
+    }
+
+    /// 与界面收到的错误代码和运行日志里的原文一致。
+    fn assert_cursor_expired(page: Result<WorkspacePage, WorkspaceLensError>) {
+        let error = page.unwrap_err();
+        assert!(
+            matches!(error, WorkspaceLensError::CursorExpired),
+            "{error:?}"
+        );
+        assert_eq!(error.to_string(), Error::CursorExpired.to_string());
+        assert_eq!(ErrorKind::from(error), ErrorKind::CursorExpired);
+    }
+
+    #[test]
+    fn an_unchanged_browse_matches_the_one_lock_browse() {
+        let f = Fixture::new();
+        let (page, calls) = f.browse(None, |_, _| {});
+        let page = page.unwrap();
+        assert_eq!(calls, 1);
+        let whole = f
+            .session
+            .with_lens(true, kinshoko_core::session::Hold::Read, |w, d, c| {
+                w.browse(d, c, &query(None), true)
+            })
+            .unwrap();
+        assert_eq!(ids(&page), ids(&whole));
+        assert_eq!(
+            (page.total, &page.next_cursor, &page.status.revision),
+            (whole.total, &whole.next_cursor, &whole.status.revision)
+        );
+    }
+
+    #[test]
+    fn a_first_page_that_expires_once_is_browsed_again_inside_the_permit() {
+        let f = Fixture::new();
+        let (page, calls) = f.browse(None, |f, call| {
+            // 第一次在许可外：别的线程能进发布门；重试时持着许可，导入等不到发布。
+            let gate = f.session.tagging_publication_gate();
+            let (entered, waiting) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _publication = gate.lock();
+                entered.send(()).unwrap();
+            });
+            let wait = std::time::Duration::from_millis(if call == 1 { 5000 } else { 200 });
+            assert_eq!(waiting.recv_timeout(wait).is_ok(), call == 1);
+            if call == 1 {
+                f.change_revision();
+            }
+        });
+        assert_eq!(page.unwrap().cards.len(), 1);
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn a_first_page_that_keeps_expiring_is_retried_only_once() {
+        let f = Fixture::new();
+        let (page, calls) = f.browse(None, |f, _| f.change_revision());
+        assert_cursor_expired(page);
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn a_later_page_that_expires_between_the_locks_is_not_retried() {
+        let f = Fixture::new();
+        let cursor = f.browse(None, |_, _| {}).0.unwrap().next_cursor;
+        assert!(cursor.is_some());
+        let (page, calls) = f.browse(cursor, |f, _| f.change_revision());
+        assert_cursor_expired(page);
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn an_old_cursor_expires_before_any_placeholder_is_read() {
+        let f = Fixture::new();
+        let cursor = f.browse(None, |_, _| {}).0.unwrap().next_cursor;
+        f.change_revision();
+        let (page, calls) = f.browse(cursor, |_, _| {});
+        assert_cursor_expired(page);
+        assert_eq!(calls, 0);
+    }
+
+    #[test]
+    fn a_safe_mode_commit_between_the_locks_discards_the_page() {
+        let f = Fixture::new();
+        // 设成同一值也作废视角：第二次取锁时开关仍对得上，靠最后的代次复核发现。
+        let (page, calls) = f.browse(None, |f, _| {
+            f.session
+                .visibility()
+                .try_commit_safe_mode(|_| {}, |_| Ok::<_, ()>(()))
+                .unwrap();
+        });
+        assert!(
+            matches!(page, Err(WorkspaceLensError::LensStale(_))),
+            "{page:?}"
+        );
+        assert_eq!(calls, 1);
+    }
+}
