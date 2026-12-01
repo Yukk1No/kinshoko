@@ -1,7 +1,9 @@
 //! Thin adapter for application-wide approximate judgments.
+//! 命令拒绝在应用壳投影（#871）：会话失败直接投影，不再经 core 包装。
 
 use super::*;
-use kinshoko_core::CommandError;
+use crate::blocking;
+use crate::command_error::CommandError;
 use kinshoko_core::tag_catalog::{CatalogApproxEdit, CatalogApproxView};
 #[tauri::command]
 pub(super) async fn shared_personal_approx<R: Runtime>(
@@ -20,16 +22,18 @@ pub(super) async fn edit_shared_approx<R: Runtime>(
     edit: CatalogApproxEdit,
     safe_mode: bool,
 ) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let mut committed = false;
-        let outcome =
-            app.state::<LibraryState>()
-                .session
-                .with_lens(safe_mode, Hold::Confirmed, |w, d, c| {
-                    w.edit_approx(d, c, &edit, safe_mode)?;
-                    committed = true;
-                    Ok(())
-                });
+        let outcome = app.state::<LibraryState>().session.with_lens_at(
+            safe_mode,
+            Hold::Confirmed,
+            Location::caller(),
+            |w, d, c| {
+                w.edit_approx(d, c, &edit, safe_mode)?;
+                committed = true;
+                Ok(())
+            },
+        );
         if committed {
             publish(&app, AppNotice::PersonalApproxChanged);
         }
