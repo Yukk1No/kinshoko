@@ -12,8 +12,6 @@
 //! - 钉图的右键菜单（#106）：与主窗口同样式，由独立的置顶无边框菜单窗口承载（[`menu`]）；
 //! - 复制图片、在资源管理器中显示、从剪贴板导入（#105，[`image_actions`]）。
 
-use kinshoko_core::CommandError;
-
 mod capture;
 mod clipboard;
 mod desk_commands;
@@ -53,7 +51,8 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager, Wry};
 
 use crate::app_notice::{AppNotice, publish};
-use crate::blocking::blocking;
+use crate::blocking;
+use crate::command_error::CommandError;
 use crate::sync::lock;
 use crate::{library, shell};
 
@@ -275,11 +274,8 @@ async fn close_desktop_menu(app: AppHandle, generation: u32) {
 
 /// 截图历史条目菜单“复制”（#106）：把截图复制到剪贴板。
 #[tauri::command]
-async fn copy_capture(
-    app: AppHandle,
-    id: String,
-) -> Result<(), crate::command_error::CommandError> {
-    crate::blocking::command(move || pins::copy_capture_image(&app, &id)).await
+async fn copy_capture(app: AppHandle, id: String) -> Result<(), CommandError> {
+    blocking::command(move || pins::copy_capture_image(&app, &id)).await
 }
 
 #[tauri::command]
@@ -298,15 +294,12 @@ async fn collect_capture(
     id: String,
     destination: kinshoko_core::library::SaveDestination,
 ) -> Result<CollectedCapture, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
+        // 收进资料库并发布仍收发 core 的包装（收尾 #881），经过渡桥转过来。
         let collected = library::with_destination_published(&app, &destination, |library| {
-            let pending = lock(&state(&app).history)
-                .prepare_collect(&id)
-                .map_err(CommandError::from)?;
-            let collected = pending.import(library).map_err(CommandError::from)?;
-            lock(&state(&app).history)
-                .finish_collect(collected)
-                .map_err(CommandError::from)
+            let pending = lock(&state(&app).history).prepare_collect(&id)?;
+            let collected = pending.import(library)?;
+            Ok(lock(&state(&app).history).finish_collect(collected)?)
         })?;
         history_changed(&app);
         groups::capture_collected(&app, &id, &collected);
