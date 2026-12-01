@@ -15,6 +15,11 @@ pub(crate) struct CommandError {
 }
 
 impl CommandError {
+    /// The shared error data, for a shell branch that reacts to one code (no image on the clipboard…).
+    pub(crate) fn kind(&self) -> &ErrorKind {
+        &self.kind
+    }
+
     pub(crate) fn system(error: impl fmt::Display) -> Self {
         let text = error.to_string();
         Self {
@@ -269,9 +274,9 @@ mod library {
     }
 }
 
-// Capture, capture history and dropped images (#878).
+// Capture, capture history and dropped images (#878); pins and the clipboard (#879).
 mod desktop {
-    use kinshoko_core::desktop::{CaptureError, PinError};
+    use kinshoko_core::desktop::{CaptureError, HistoryError, PinError};
     use kinshoko_core::library::DroppedImageError;
 
     use super::CommandError;
@@ -287,11 +292,10 @@ mod desktop {
         )*};
     }
 
-    from_desktop_error!(CaptureError, PinError, DroppedImageError);
+    from_desktop_error!(CaptureError, HistoryError, PinError, DroppedImageError);
 
     #[cfg(test)]
     mod tests {
-        use kinshoko_core::desktop::HistoryError;
         use kinshoko_core::error_projection::ErrorKind;
         use kinshoko_core::reference_groups::UnavailableReason;
 

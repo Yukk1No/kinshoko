@@ -23,16 +23,16 @@ pub async fn copy_reference_image(
     image_id: String,
 ) -> Result<(), CommandError> {
     // 锁外解码；进门后许可复核安全模式与这张图仍可见，才写剪贴板。
-    // `commit_image` 与剪贴板的两步仍收发 core 的包装（E15 #879），这里经过渡桥转过来。
+    // `commit_image` 仍收发 core 的包装（收尾 #881），剪贴板的两步经过渡桥转过去。
     library::commit_image(
         app,
         library_id,
         image_id,
         |source, image_id| {
             let pixels = source.clipboard_pixels(image_id)?;
-            super::clipboard::PreparedImage::prepare(&pixels)
+            Ok(super::clipboard::PreparedImage::prepare(&pixels)?)
         },
-        |app, prepared| prepared.commit(app),
+        |app, prepared| Ok(prepared.commit(app)?),
     )
     .await
     .map_err(CommandError::from)
