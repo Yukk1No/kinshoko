@@ -103,7 +103,7 @@ pub enum PinNotice {
     Copied,
     /// 截图钉图的“收藏”：保存位置在主窗口里选。
     ChooseSaveLocation,
-    /// 菜单动作失败：只带错误代码与参数，失败原文由应用壳写进运行日志。
+    /// 菜单动作失败：只带错误代码与参数，页面按界面语言写出原因。
     Failed {
         error: ErrorKind,
     },
