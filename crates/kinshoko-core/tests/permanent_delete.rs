@@ -368,3 +368,67 @@ fn a_change_after_the_preview_rejects_the_deletion() {
             .is_err()
     );
 }
+
+/// 交给界面的错误代码（JSON）与日志原文（#869）：迁移错误类型前后都不变。
+fn projected(error: Error) -> (serde_json::Value, String) {
+    let text = error.to_string();
+    let kind = kinshoko_core::error_projection::ErrorKind::from(error);
+    (serde_json::to_value(kind).unwrap(), text)
+}
+
+#[test]
+fn permanent_delete_failures_keep_their_codes_and_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let (library, ids) = library_with(dir.path(), 2, 1);
+    let groups = FakeGroups::default();
+    assert_eq!(
+        projected(
+            library
+                .preview_permanent_delete(&ids[1..], &groups)
+                .unwrap_err()
+        ),
+        (
+            serde_json::json!({ "code": "notInTrash" }),
+            "只能永久删除回收站里的图".to_owned()
+        )
+    );
+    let preview = library
+        .preview_permanent_delete(&ids[..1], &groups)
+        .unwrap();
+    library.edit(&ids[1..], &[ImageEdit::Delete]).unwrap();
+    assert_eq!(
+        projected(
+            library
+                .permanent_delete(&ids[..1], &preview.token, &groups)
+                .unwrap_err()
+        ),
+        (
+            serde_json::json!({ "code": "deletePreviewStale" }),
+            "回收站或参考组在确认前有变化，请重新查看将受影响的参考组".to_owned()
+        )
+    );
+    *groups.broken.borrow_mut() = true;
+    let unchecked = (
+        serde_json::json!({
+            "code": "referenceGroupsUnchecked",
+            "cause": { "code": "unknownGroup" }
+        }),
+        format!("无法核对参考组，未删除：{}", GroupError::UnknownGroup),
+    );
+    assert_eq!(
+        projected(
+            library
+                .preview_permanent_delete(&ids[..1], &groups)
+                .unwrap_err()
+        ),
+        unchecked
+    );
+    assert_eq!(
+        projected(
+            library
+                .permanent_delete(&ids[..1], &preview.token, &groups)
+                .unwrap_err()
+        ),
+        unchecked
+    );
+}
