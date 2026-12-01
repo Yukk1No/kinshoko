@@ -1,5 +1,5 @@
 //! Explicit writable publication; registered provider reads remain read-only.
-//! 失败在应用壳投影（#872）；统一目录与登记表的会话入口仍返回 core 包装，在这里转一次。
+//! 失败在应用壳投影（#872）。
 
 use super::*;
 use crate::blocking;
@@ -47,16 +47,16 @@ pub(super) async fn publish_tag_definitions<R: Runtime>(
             )
         })?;
         publish(&worker, AppNotice::LibraryWriteCommitted);
-        Ok(worker.state::<LibraryState>().session.with_current_lens(
+        worker.state::<LibraryState>().session.with_current_lens(
             |_| mapping_safe_mode_changed(),
             |workspace, libraries, catalog, safe| {
                 workspace.inspect_catalog(libraries, catalog, safe)
             },
-        )?)
+        )
     })
     .await?;
     if !app.state::<LibraryState>().session.is_grant_current(&grant) {
-        return Err(mapping_safe_mode_changed().into());
+        return Err(mapping_safe_mode_changed());
     }
     Ok(result)
 }

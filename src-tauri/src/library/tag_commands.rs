@@ -1,5 +1,5 @@
 //! 标签、标签目录、别名与标签组的命令。
-//! 命令拒绝在应用壳投影（#870）；会话、定义发布、名称与视角失效仍报 core 包装，经过渡桥转过来。
+//! 命令拒绝在应用壳投影（#870）。
 
 use super::*;
 use crate::blocking;
@@ -16,7 +16,6 @@ pub(super) async fn inspect_tag_catalog<R: Runtime>(
         |workspace, libraries, catalog, safe| workspace.inspect_catalog(libraries, catalog, safe),
     )
     .await
-    .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -42,17 +41,17 @@ pub(super) async fn correct_tag_mapping<R: Runtime>(
             },
         ) {
             Ok(result) => Some(result),
-            Err(error) if error.kind == ErrorKind::TagMappingSafeModeChanged => None,
-            Err(error) => return Err(error.into()),
+            Err(error) if *error.kind() == ErrorKind::TagMappingSafeModeChanged => None,
+            Err(error) => return Err(error),
         };
         let publication = publish_definition_dependencies(&app, &library_id);
         names::refresh_labels(&app, &state)?;
         if !state.session.is_grant_current(&grant) {
-            return Err(mapping_safe_mode_changed().into());
+            return Err(mapping_safe_mode_changed());
         }
         publication.map_err(mapping_definitions_not_saved)?;
         let Some(result) = result else {
-            return Err(mapping_safe_mode_changed().into());
+            return Err(mapping_safe_mode_changed());
         };
         Ok(result)
     })
@@ -120,7 +119,6 @@ pub(super) async fn vocabulary<R: Runtime>(
             .with_catalog(|catalog| catalog.search_vocabulary(library))
     })
     .await
-    .map_err(CommandError::from)
 }
 
 /// 侧栏的标签分组及计数，名称按界面语言 `lang`。取锁顺序同 [`vocabulary`]。
@@ -138,7 +136,6 @@ pub(super) async fn tag_groups<R: Runtime>(
             .with_catalog(|catalog| catalog.tag_groups(library, &lang))
     })
     .await
-    .map_err(CommandError::from)
 }
 
 /// 给标签加一个别名；之后按这个叫法能查到、能添加这个标签。
@@ -530,7 +527,7 @@ mod tests {
     /// 内容已写入、定义没发布成：代码包住原因，原文两件事都说。
     #[test]
     fn unsaved_definitions_keep_their_codes_and_text() {
-        let cause = || kinshoko_core::CommandError::from(DeviceLibraryError::UnknownLibrary);
+        let cause = || CommandError::from(DeviceLibraryError::UnknownLibrary);
         let (code, text) = unknown_library();
         let retry = "。请在统一标签目录中重试保存标签定义。";
         assert_eq!(

@@ -1,7 +1,7 @@
 //! 登记、创建与切换资料库的命令。
 
 use super::*;
-use kinshoko_core::CommandError;
+use crate::command_error::CommandError;
 
 /// 启动时打开本设备上次打开的资料库并装配后端（可写句柄、缩略图协议、事件转发）。界面不用
 /// 返回值判断任何事（ADR-0016），它留给 e2e 核对后端状态。
@@ -9,7 +9,7 @@ use kinshoko_core::CommandError;
 pub(super) async fn current_library<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Option<LibraryInfo>, CommandError> {
-    blocking(move || Ok(restore(&app)?.map(|library| library.info().clone()))).await
+    blocking::command(move || Ok(restore(&app)?.map(|library| library.info().clone()))).await
 }
 
 /// 在 `parent` 下新建名为 `name` 的资料库文件夹，登记到本设备并切换过去。
@@ -120,7 +120,7 @@ pub(super) async fn pictures_folder<R: Runtime>(
 pub(super) async fn registered_libraries<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Vec<LibraryRegistration>, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let registered = with_libraries(&app.state::<LibraryState>(), |libraries| {
             Ok(libraries.libraries().to_vec())
         })?;

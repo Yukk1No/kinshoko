@@ -30,7 +30,6 @@ impl relocate::Libraries for Opened {
             folder_id: None,
         };
         crate::library::with_destination(&self.0, &destination, |library| Ok(f(library)?))
-            .map_err(CommandError::from)
     }
 }
 
@@ -83,7 +82,7 @@ fn used_in_groups(
         }
         Ok(UsedInGroups(used))
     })
-    .unwrap_or_else(|| Err(crate::library::groups_not_ready().into()))
+    .unwrap_or_else(|| Err(crate::library::groups_not_ready()))
 }
 
 /// 这几条订阅留在旧库的图：每条订阅每个旧库能移几张、留下几张。

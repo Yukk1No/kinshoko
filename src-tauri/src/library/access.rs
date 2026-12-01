@@ -3,8 +3,8 @@
 use super::*;
 use std::convert::Infallible;
 
+use kinshoko_core::PublicationGate;
 use kinshoko_core::session::TransitionCommitError;
-use kinshoko_core::{CommandError, PublicationGate};
 
 /// 运行日志里的资料库编号（#219）：它在本设备登记表里的位置。登记表还没加载、或正被别处
 /// 持有（例如切换资料库的途中）时为空：只为记日志，不等锁。

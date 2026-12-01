@@ -259,8 +259,8 @@ impl<'a> VisibilityPermit<'a> {
 }
 
 impl WorkspaceSession {
-    /// 同 [`Self::visible_source`]，失败保留会话的错误类型。资料库读不到时报登记表的原因。
-    fn visible_image(
+    /// [`Self::visible_source`] 与 [`VisibilityPermit::commit_image`] 共用：资料库读不到时报登记表的原因。
+    pub(super) fn visible_image(
         &self,
         library_id: &str,
         image_id: &str,

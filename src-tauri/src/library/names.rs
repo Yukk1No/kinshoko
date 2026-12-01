@@ -1,5 +1,5 @@
 //! Formal IPC adapter for shared tag-name actions.
-//! 命令拒绝在应用壳投影（#871）；别名编辑读资料库和统一目录仍经 core 包装的会话入口，在边界转一次。
+//! 命令拒绝在应用壳投影（#871）。
 
 use super::*;
 use crate::app_notice::VocabularyRevision;

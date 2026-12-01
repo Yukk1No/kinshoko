@@ -295,7 +295,6 @@ async fn collect_capture(
     destination: kinshoko_core::library::SaveDestination,
 ) -> Result<CollectedCapture, CommandError> {
     blocking::command(move || {
-        // 收进资料库并发布仍收发 core 的包装（收尾 #881），经过渡桥转过来。
         let collected = library::with_destination_published(&app, &destination, |library| {
             let pending = lock(&state(&app).history).prepare_collect(&id)?;
             let collected = pending.import(library)?;

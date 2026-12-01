@@ -60,7 +60,6 @@ pub(super) fn pin_reference_here(
     crop: Option<Region>,
     shown: ScreenRect,
 ) -> Result<(), CommandError> {
-    // `visible_source` 仍报 core 的包装（收尾 #881），经过渡桥转过来。
     crate::library::visible_source(app, library_id, image_id)?
         .image(image_id)
         .map_err(CommandError::from)?;

@@ -1,5 +1,3 @@
-use kinshoko_core::CommandError;
-
 // Build scripts get no test harness, so build.rs is compiled here to run its command guard tests;
 // that loads command_registry.rs a second time.
 #[cfg(test)]
@@ -14,14 +12,7 @@ async fn run<T: Send + 'static>(action: impl FnOnce() -> T + Send + 'static) -> 
     tauri::async_runtime::spawn_blocking(action).await
 }
 
-/// Run blocking command work off the async executor and report worker failures as command errors.
-pub(crate) async fn blocking<T: Send + 'static>(
-    action: impl FnOnce() -> Result<T, CommandError> + Send + 'static,
-) -> Result<T, CommandError> {
-    run(action).await.map_err(CommandError::system)?
-}
-
-/// Project worker failures at the application shell's command boundary.
+/// Run blocking command work off the async executor; a worker failure is a system error.
 pub(crate) async fn command<T: Send + 'static>(
     action: impl FnOnce() -> Result<T, crate::command_error::CommandError> + Send + 'static,
 ) -> Result<T, crate::command_error::CommandError> {
@@ -57,10 +48,6 @@ mod tests {
     /// A worker that panics is reported as a system error whose detail is its log text (#866).
     #[test]
     fn a_panicking_worker_is_a_system_error() {
-        let shared = tauri::async_runtime::block_on(super::blocking(|| -> Result<(), _> {
-            panic!("worker failed")
-        }));
-        panicked(shared.unwrap_err());
         let shell = tauri::async_runtime::block_on(super::command(|| -> Result<(), _> {
             panic!("worker failed")
         }));

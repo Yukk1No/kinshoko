@@ -23,19 +23,17 @@ pub async fn copy_reference_image(
     image_id: String,
 ) -> Result<(), CommandError> {
     // 锁外解码；进门后许可复核安全模式与这张图仍可见，才写剪贴板。
-    // `commit_image` 仍收发 core 的包装（收尾 #881），剪贴板的两步经过渡桥转过去。
     library::commit_image(
         app,
         library_id,
         image_id,
         |source, image_id| {
             let pixels = source.clipboard_pixels(image_id)?;
-            Ok(super::clipboard::PreparedImage::prepare(&pixels)?)
+            super::clipboard::PreparedImage::prepare(&pixels)
         },
-        |app, prepared| Ok(prepared.commit(app)?),
+        |app, prepared| prepared.commit(app),
     )
     .await
-    .map_err(CommandError::from)
 }
 
 /// 在资源管理器中显示：打开原文件所在的文件夹并选中它。文件不在时报错（界面提示），不打开窗口。
@@ -195,7 +193,6 @@ pub async fn stage_dropped_image(
         .into_owned();
     blocking::command(move || {
         let dir = library::data_dir(&app).join(CLIPBOARD_IMPORT_DIR);
-        // 落盘仍报 core 的包装（E14 #878），经过渡桥转过来。
         let path = kinshoko_core::library::stage_dropped_image(&dir, &name, &bytes)?;
         Ok(path.to_string_lossy().into_owned())
     })

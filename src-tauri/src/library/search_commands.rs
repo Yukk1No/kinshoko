@@ -36,7 +36,6 @@ pub(super) async fn search_candidates<R: Runtime>(
             .map(|search| search.candidates(&text, &lang, limit as usize))
     })
     .await
-    .map_err(CommandError::from)
 }
 
 /// 安全模式是否开启（全局设置）。
@@ -133,7 +132,6 @@ pub(super) async fn set_tag_approx<R: Runtime>(
         library.set_tag_approx(&a, &b, relation)
     })
     .await
-    .map_err(CommandError::from)
 }
 
 /// 随软件分发的翻译表（`crates/kinshoko-core/data/builtin-translation-table.json`），启动时取一次。唯一的注入点：
@@ -183,8 +181,7 @@ pub(super) async fn eagle_tag_mapping<R: Runtime>(
             library_id,
             folder_id: None,
         },
-    )
-    .map_err(CommandError::from)?;
+    )?;
     blocking::command(move || {
         let vocabulary = external_vocabulary(&app)?;
         let mapping = library
@@ -210,8 +207,7 @@ pub(super) async fn map_tag_external<R: Runtime>(
             library_id,
             folder_id: None,
         },
-    )
-    .map_err(CommandError::from)?;
+    )?;
     blocking::command(move || {
         let vocabulary = external_vocabulary(&app)?;
         let mapping = library
@@ -238,13 +234,12 @@ pub(super) async fn set_source_name_lang<R: Runtime>(
             library_id,
             folder_id: None,
         },
-    )
-    .map_err(CommandError::from)?;
+    )?;
     blocking::command(move || {
         library
             .set_source_name_lang(&tag_id, &name, &lang)
             .map_err(CommandError::from)?;
-        save_destination::publish_saved(&app, &library).map_err(CommandError::from)
+        save_destination::publish_saved(&app, &library)
     })
     .await
 }
@@ -418,7 +413,7 @@ mod tests {
         assert!(!candidates(&f.library_id, true).unwrap().is_empty());
     }
 
-    /// 打标词表读不成时，应用壳给的代码与原文同核心的转换。
+    /// 打标词表读不成时，应用壳给的代码与原文同共享投影。
     #[test]
     fn an_unreadable_vocabulary_keeps_its_code_and_text() {
         assert_eq!(
@@ -429,14 +424,6 @@ mod tests {
                 json!({ "code": "vocabularyNoNameColumn" }),
                 VocabularyError::NoNameColumn.to_string()
             )
-        );
-        assert_eq!(
-            rejected(Err::<(), _>(vocabulary_rejection(
-                VocabularyError::NoNameColumn
-            ))),
-            rejected(Err::<(), _>(kinshoko_core::CommandError::from(
-                VocabularyError::NoNameColumn
-            )))
         );
     }
 

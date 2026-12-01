@@ -61,7 +61,7 @@ pub async fn import_reference_group_package(
             return Ok(None);
         };
         let groups = lock(&state(&app).groups).clone();
-        let group = crate::library::with_destination_command(&app, &destination, |library| {
+        let group = crate::library::with_destination(&app, &destination, |library| {
             crate::library::import_reference_package(&app, &groups, &path, library)
         })?;
         changed(&app);

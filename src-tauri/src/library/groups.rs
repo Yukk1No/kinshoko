@@ -1,5 +1,5 @@
 //! Thin adapter for application groups. No active library is required or mutated.
-//! 命令拒绝在应用壳投影（#870）；新建与撤销仍经 core 包装的会话入口，在边界转一次。
+//! 命令拒绝在应用壳投影（#870）。
 
 use super::*;
 use crate::blocking;
@@ -32,7 +32,7 @@ pub(super) async fn create_shared_tag_group<R: Runtime>(
     blocking::command(move || {
         let mut created = None;
         let outcome = app.state::<LibraryState>().session.with_current_lens(
-            kinshoko_core::CommandError::from,
+            lens_changed,
             |workspace, device, catalog, safe| {
                 // Existing source groups enroll before a new group is appended.
                 workspace.status(device, catalog, safe)?;
@@ -43,13 +43,13 @@ pub(super) async fn create_shared_tag_group<R: Runtime>(
         );
         let id = match outcome {
             Ok(id) => id,
-            Err(error) if error.kind == ErrorKind::LensChanged => {
+            Err(error) if *error.kind() == ErrorKind::LensChanged => {
                 let Some(id) = created else {
-                    return Err(error.into());
+                    return Err(error);
                 };
                 id
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         publish(&app, AppNotice::TagGroupsChanged);
         Ok(id)

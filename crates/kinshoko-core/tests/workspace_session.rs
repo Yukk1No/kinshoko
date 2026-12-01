@@ -238,7 +238,10 @@ fn lens_holds_reject_a_mismatched_switch() {
     let f = Fixture::new(true);
     let _a = f.library("a");
     let mismatched = f.session.with_lens(false, Hold::Read, |_, _, _| Ok(()));
-    assert_eq!(mismatched.unwrap_err().kind, ErrorKind::LensChanged);
+    assert!(matches!(
+        mismatched.unwrap_err(),
+        kinshoko_core::session::WorkspaceLensError::LensStale(_)
+    ));
 
     let confirmed = f.session.with_lens(true, Hold::Confirmed, |_, _, _| Ok(7));
     assert_eq!(confirmed.unwrap(), 7);
@@ -333,7 +336,7 @@ fn catalog_cannot_reenter_or_wait_for_an_earlier_lock() {
 fn workspace_cannot_reenter_or_wait_for_an_earlier_lock() {
     let f = Fixture::new(true);
     f.session
-        .with_resources(|_, _, _| {
+        .with_workspace_resources(|_, _, _| {
             assert_lock_order_violation(|| drop(f.session.transition()));
             assert_lock_order_violation(|| drop(f.session.visibility()));
             assert_lock_order_violation(|| drop(f.session.lock_libraries()));
@@ -368,7 +371,7 @@ fn libraries_can_be_read_for_logging_without_waiting_under_resources() {
         })
         .unwrap();
     f.session
-        .with_resources(|_, _, _| {
+        .with_workspace_resources(|_, _, _| {
             assert_eq!(f.session.try_with_libraries(|_| ()), None);
             Ok(())
         })
