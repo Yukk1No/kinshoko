@@ -116,7 +116,6 @@ impl fmt::Display for ReferenceGroupsCause {
 /// 标签定义没保存的原因（#870）。
 #[derive(Debug)]
 pub enum TagDefinitionsCause {
-    /// 定义本身无效。过渡：`PortableTagDefinition::validate` 仍返回核心的命令错误，
     /// 定义本身无效（#872）。
     Invalid(crate::portable_tags::InvalidTagDefinition),
     /// 同一个本地标签在一批里对应了两次。

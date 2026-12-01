@@ -623,4 +623,8 @@ fn invalid_definitions_name_their_problem_and_keep_their_code_and_text() {
         check(&[valid, renamed]),
         invalid("conflictingTagDefinitions", "同一身份包含不同定义")
     );
+    assert_eq!(
+        wire(CatalogError::SettingsTagReferences),
+        invalid("settingsTagReferences", "设置包中的标签引用不完整或重复")
+    );
 }
