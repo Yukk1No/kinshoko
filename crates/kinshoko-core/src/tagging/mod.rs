@@ -33,4 +33,5 @@ pub use port::{
     TaggerSession,
 };
 pub use process::{Backend, Engine, EngineError, ProcessTagger, abort_device_lost, serve};
-pub use scheduler::{Tagging, TaggingConfig, TaggingStatus};
+pub(crate) use scheduler::{Fault, Shortfall};
+pub use scheduler::{Tagging, TaggingConfig, TaggingProblem, TaggingStatus};

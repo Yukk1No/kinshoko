@@ -52,6 +52,10 @@ fn migrated_domain_code_cannot_use_command_rejections_or_error_codes() {
         include_str!("../../crates/kinshoko-core/src/library/eagle/location.rs"),
         include_str!("../../crates/kinshoko-core/src/library/eagle_tags/vocabulary.rs"),
         include_str!("../../crates/kinshoko-core/src/subscription/relocate.rs"),
+        include_str!("../../crates/kinshoko-core/src/tagging/port.rs"),
+        include_str!("../../crates/kinshoko-core/src/tagging/libraries.rs"),
+        include_str!("../../crates/kinshoko-core/src/tagging/scheduler/worker.rs"),
+        include_str!("../../crates/kinshoko-core/src/tagging/patch.rs"),
     ] {
         command_errors::check_domain(source).unwrap();
     }

@@ -20,6 +20,7 @@ mod eagle;
 mod import;
 mod permanent_delete;
 mod subscription;
+mod tagging;
 
 fn path(p: &Path) -> String {
     p.display().to_string()
