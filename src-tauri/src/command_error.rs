@@ -178,3 +178,31 @@ mod subscription {
         }
     }
 }
+
+// Shell settings, startup registration, diagnostics and the run log (#866).
+mod shell {
+    use kinshoko_core::SettingsError;
+    use kinshoko_core::error_projection::ErrorKind;
+
+    use super::CommandError;
+
+    impl CommandError {
+        /// A rejection caused by `cause`: `kind` receives the cause's code, `text` its log text.
+        pub(crate) fn caused_by(
+            cause: impl Into<CommandError>,
+            kind: impl FnOnce(Box<ErrorKind>) -> ErrorKind,
+            text: impl FnOnce(&CommandError) -> String,
+        ) -> Self {
+            let cause = cause.into();
+            let text = text(&cause);
+            Self::new(kind(Box::new(cause.kind)), text)
+        }
+    }
+
+    impl From<SettingsError> for CommandError {
+        fn from(error: SettingsError) -> Self {
+            let text = error.to_string();
+            Self::new(error.into(), text)
+        }
+    }
+}

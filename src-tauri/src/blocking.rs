@@ -46,6 +46,27 @@ mod tests {
         }
     }
 
+    fn panicked<E: serde::Serialize + std::fmt::Display>(error: E) {
+        let text = error.to_string();
+        assert_eq!(
+            serde_json::to_value(&error).unwrap(),
+            serde_json::json!({ "code": "system", "detail": text })
+        );
+    }
+
+    /// A worker that panics is reported as a system error whose detail is its log text (#866).
+    #[test]
+    fn a_panicking_worker_is_a_system_error() {
+        let shared = tauri::async_runtime::block_on(super::blocking(|| -> Result<(), _> {
+            panic!("worker failed")
+        }));
+        panicked(shared.unwrap_err());
+        let shell = tauri::async_runtime::block_on(super::command(|| -> Result<(), _> {
+            panic!("worker failed")
+        }));
+        panicked(shell.unwrap_err());
+    }
+
     #[test]
     fn spawn_blocking_stays_out_of_commands() {
         let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

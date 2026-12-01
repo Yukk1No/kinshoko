@@ -3,18 +3,18 @@
 //! 规则与脱敏在 `kinshoko_core::diagnostics`；这里只向 Windows 查询系统信息、接保存对话框。
 //! 诊断信息连同最近几天的运行日志（`crate::run_log`）一起存成 zip（#219）。
 
-use crate::blocking::blocking;
+use crate::blocking;
+use crate::command_error::CommandError;
 use crate::ui_text::{self, Text};
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
-use std::path::PathBuf;
+use kinshoko_core::error_projection::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kinshoko_core::AppSettings;
 use kinshoko_core::diagnostics::{
-    AppFacts, DisplayColourMode, DisplayFacts, RuntimeCapabilities, RuntimeStatus, SystemFacts,
-    report_with_runtime, scrub, webview_browser_args,
+    AppFacts, DisplayColourMode, DisplayFacts, RunLog, RuntimeCapabilities, RuntimeStatus,
+    SystemFacts, report_with_runtime, scrub, webview_browser_args,
 };
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt as _;
@@ -112,7 +112,7 @@ pub async fn diagnostics_report(
     runtime: Option<RuntimeCapabilities>,
 ) -> Result<String, CommandError> {
     let app = app_facts(&app, &state)?;
-    blocking(move || {
+    blocking::command(move || {
         Ok(report_with_runtime(
             &app,
             &system_facts(),
@@ -131,7 +131,7 @@ pub async fn export_diagnostics(
     runtime: Option<RuntimeCapabilities>,
 ) -> Result<bool, CommandError> {
     let facts = app_facts(&app, &state)?;
-    blocking(move || {
+    blocking::command(move || {
         let text = report_with_runtime(&facts, &system_facts(), now(), runtime.as_ref());
         let name = format!(
             "{}-{}.zip",
@@ -141,22 +141,27 @@ pub async fn export_diagnostics(
         let Some(path) = save_dialog(&app, &name, ui_text::text(Text::FilterZip), "zip") else {
             return Ok(false);
         };
-        let saved = match crate::run_log::log() {
-            Some(log) => log.export(&path, &text).map_err(CommandError::from),
-            None => Err(CommandError::new(
-                ErrorKind::RunLogNotOpen,
-                "运行日志没有打开",
-            )),
-        };
-        saved.map(|()| true).map_err(|e| {
-            CommandError::caused_by(
-                e,
-                |cause| ErrorKind::DiagnosticsSaveFailed { cause },
-                |e| format!("保存诊断信息失败：{e}"),
-            )
-        })
+        save_report(crate::run_log::log(), &path, &text).map(|()| true)
     })
     .await
+}
+
+/// 诊断信息连同运行日志存进 `path`；运行日志没有打开也算保存失败。
+fn save_report(log: Option<&RunLog>, path: &Path, report: &str) -> Result<(), CommandError> {
+    let saved = match log {
+        Some(log) => log.export(path, report).map_err(CommandError::system),
+        None => Err(CommandError::new(
+            ErrorKind::RunLogNotOpen,
+            "运行日志没有打开",
+        )),
+    };
+    saved.map_err(|e| {
+        CommandError::caused_by(
+            e,
+            |cause| ErrorKind::DiagnosticsSaveFailed { cause },
+            |e| format!("保存诊断信息失败：{e}"),
+        )
+    })
 }
 
 /// 只解释当前窗口实测状态。版本查询失败不能替代能力检查，也不能用版本豁免质量失败。
@@ -223,5 +228,78 @@ mod tests {
         );
         assert!(!text.contains(r"\Users\"), "{text}");
         assert!(!text.contains(r"spool\drivers"), "{text}");
+    }
+
+    // 保存诊断信息的失败（#866）：错误代码 JSON 与日志原文固定不变。
+    fn shape(error: CommandError) -> (serde_json::Value, String) {
+        (serde_json::to_value(&error).unwrap(), error.to_string())
+    }
+
+    struct Noon;
+
+    impl kinshoko_core::diagnostics::Clock for Noon {
+        fn now(&self) -> kinshoko_core::diagnostics::Moment {
+            kinshoko_core::diagnostics::Moment {
+                unix_ms: 1_796_126_400_000,
+                utc_offset_secs: 0,
+            }
+        }
+    }
+
+    #[test]
+    fn saving_without_a_run_log_reports_it_as_the_cause() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = save_report(None, &dir.path().join("report.zip"), "report").unwrap_err();
+        assert_eq!(
+            shape(error),
+            (
+                serde_json::json!({
+                    "code": "diagnosticsSaveFailed",
+                    "cause": { "code": "runLogNotOpen" }
+                }),
+                "保存诊断信息失败：运行日志没有打开".to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn a_failed_write_is_a_system_cause() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = RunLog::open(&dir.path().join("logs"), false, std::sync::Arc::new(Noon));
+        let path = dir.path().join("missing").join("report.zip");
+        let detail = std::fs::File::create(&path).unwrap_err().to_string();
+
+        let error = save_report(Some(&log), &path, "report").unwrap_err();
+
+        assert_eq!(
+            shape(error),
+            (
+                serde_json::json!({
+                    "code": "diagnosticsSaveFailed",
+                    "cause": { "code": "system", "detail": detail }
+                }),
+                format!("保存诊断信息失败：{detail}")
+            )
+        );
+    }
+
+    #[test]
+    fn a_poisoned_settings_lock_is_a_system_error() {
+        let lock = std::sync::Mutex::new(());
+        let _ = std::panic::catch_unwind(|| {
+            let _guard = lock.lock().unwrap();
+            panic!("poison the lock");
+        });
+        let detail = lock.lock().unwrap_err().to_string();
+
+        let error = lock.lock().map_err(CommandError::system).unwrap_err();
+
+        assert_eq!(
+            shape(error),
+            (
+                serde_json::json!({ "code": "system", "detail": detail }),
+                detail
+            )
+        );
     }
 }
