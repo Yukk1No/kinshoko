@@ -112,7 +112,6 @@ pub async fn rename_reference_group(
 ) -> Result<ReferenceGroup, CommandError> {
     blocking::command(move || {
         // 桌面上的参考组以内存里的为准，经桌面模块改名。名称可以为空：回到写日期（#588）。
-        // 桌面模块仍交出 core 的包装（E13 #877），经过渡桥转过来。
         let group = super::desk_commands::with_desk(&app, |desk, _| desk.rename(&group_id, &name))?;
         changed(&app);
         Ok(group)
@@ -129,7 +128,7 @@ pub async fn remove_group_member(
     member_id: String,
 ) -> Result<Option<ReferenceGroup>, CommandError> {
     blocking::command(move || {
-        // 桌面上那个参考组的成员由桌面模块移出（仍交出 core 的包装，经过渡桥），钉着它的钉图一起关掉。
+        // 桌面上那个参考组的成员由桌面模块移出，钉着它的钉图一起关掉。
         // 空的且没有名称的参考组随之消失，这时返回 `None`。
         if super::desk_commands::remove_desk_member(&app, &group_id, &member_id)? {
             return Ok(lock(&state(&app).groups).get(&group_id).ok());
@@ -269,10 +268,10 @@ mod tests {
         );
     }
 
-    /// 改名与移出桌面上的成员经桌面模块，那里仍交出 core 的包装（E13 #877）；经过渡桥后
-    /// 代码、参数与原文和直接转换的一样。
+    /// 改名与移出桌面上的成员经桌面模块，由应用壳直接投影（E13 #877）：代码、参数与原文和迁移前
+    /// 经 core 包装的一样，经过渡桥转回来也一样。
     #[test]
-    fn desk_rejections_cross_the_bridge_unchanged() {
+    fn desk_rejections_match_the_core_wrapper() {
         let dir = tempfile::tempdir().unwrap();
         let groups = ReferenceGroups::open(dir.path()).unwrap();
         bad_crop(dir.path(), "badcrop");

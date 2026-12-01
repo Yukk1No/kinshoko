@@ -8,7 +8,7 @@
 #[path = "support/desk.rs"]
 mod desk;
 
-use desk::{TestDesk, reference_pin};
+use desk::{TestDesk, capture_pin, reference_pin};
 use kinshoko_core::Library;
 use kinshoko_core::desktop::{PinContent, SavedPin, Turn};
 use kinshoko_core::reference_groups::{GroupMember, MemberSource, OLDER_AFTER_MS, ReferenceGroup};
@@ -484,4 +484,33 @@ fn flushing_says_when_the_group_list_would_look_different() {
     assert!(t.desk.flush().unwrap(), "没钉着的变淡");
     t.desk.close(&a.id, &mut t.history);
     assert!(t.desk.flush().unwrap(), "最后一张关掉后桌面空着");
+}
+
+/// 截图已不在截图历史中时钉不上（#877）：界面拿到的代码与日志原文和迁移前相同，桌面不变。
+#[test]
+fn pinning_a_capture_that_left_the_history_is_refused_and_changes_nothing() {
+    let mut t = TestDesk::new();
+    t.pin_reference("a", 10);
+    let id = t.desk_id();
+    t.desk.flush().unwrap();
+
+    let error = t
+        .desk
+        .pin(capture_pin("c", "gone"), &mut t.history)
+        .unwrap_err();
+    let text = error.to_string();
+    let kind = kinshoko_core::error_projection::ErrorKind::from(error);
+    assert_eq!(
+        (serde_json::to_value(&kind).unwrap(), text),
+        (
+            serde_json::json!({
+                "code": "groupInvalid",
+                "cause": { "code": "memberCaptureMissing" },
+            }),
+            "参考组文件已损坏：截图已不在截图历史中".to_owned()
+        )
+    );
+    assert_eq!(t.desk.pins().len(), 1, "桌面上还是原来那张");
+    assert!(!t.desk.is_dirty(), "没有要落盘的改动");
+    assert_eq!(reread(&t, &id).members.len(), 1);
 }

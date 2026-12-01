@@ -11,11 +11,11 @@
 
 use std::sync::Mutex;
 
-use kinshoko_core::CommandError;
 use kinshoko_core::reference_groups::{Desk, DeskLists, GroupError, Pruned, Split, Switched};
 use tauri::AppHandle;
 
-use crate::blocking::blocking;
+use crate::blocking;
+use crate::command_error::CommandError;
 
 use super::groups::changed;
 use super::{AppNotice, history_changed, lock, menu, pins, publish, state};
@@ -96,13 +96,13 @@ fn align(app: &AppHandle) {
 /// 侧栏的三段：常用（按画师设的先后）、最近（新建的在前）、更早（没设常用又一个月没用过的）。
 #[tauri::command]
 pub async fn desk_reference_groups(app: AppHandle) -> Result<DeskLists, CommandError> {
-    blocking(move || with_desk(&app, |desk, _| desk.lists())).await
+    blocking::command(move || with_desk(&app, |desk, _| desk.lists())).await
 }
 
 /// 整桌换成参考组 `group_id`，原来那一桌原样留着。
 #[tauri::command]
 pub async fn switch_reference_group(app: AppHandle, group_id: String) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let switched = with_desk(&app, |desk, history| desk.switch_to(&group_id, history))?;
         apply(&app, Some(switched));
         Ok(())
@@ -113,7 +113,7 @@ pub async fn switch_reference_group(app: AppHandle, group_id: String) -> Result<
 /// 清空桌面（“新建”）：原来那一组原样留着，之后钉下的第一张开一个新参考组。
 #[tauri::command]
 pub async fn new_reference_desk(app: AppHandle) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let switched = with_desk(&app, |desk, history| desk.new_desk(history))?;
         apply(&app, Some(switched));
         Ok(())
@@ -124,7 +124,7 @@ pub async fn new_reference_desk(app: AppHandle) -> Result<(), CommandError> {
 /// 钉回桌面上参考组里没钉着的成员 `member_id`，在它原来的位置。已经钉着时什么都不做。
 #[tauri::command]
 pub async fn repin_group_member(app: AppHandle, member_id: String) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let repinned = with_desk(&app, |desk, history| desk.repin(&member_id, history))?;
         if repinned.is_some() {
             mark_dirty(&app);
@@ -140,7 +140,7 @@ pub async fn repin_group_member(app: AppHandle, member_id: String) -> Result<(),
 /// 全部钉上：桌面上参考组里已关闭的成员都在原位置钉出（#588 11-19 晚，切到一张都没钉着的组时用）。
 #[tauri::command]
 pub async fn repin_all_group_members(app: AppHandle) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let opened = with_desk(&app, |desk, history| desk.repin_all(history))?;
         for problem in &opened.problems {
             crate::run_log::warn("桌面上的参考组有成员钉不出来", problem);
@@ -162,7 +162,7 @@ pub async fn show_group_member(
     group_id: String,
     member_id: String,
 ) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let shown = with_desk(&app, |desk, history| {
             desk.show_member(&group_id, &member_id, history)
         })?;
@@ -185,7 +185,7 @@ pub async fn show_group_member(
 /// [`undo_prune_unpinned`]，只撤销最近一次。
 #[tauri::command]
 pub async fn prune_unpinned_members(app: AppHandle) -> Result<usize, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let pruned = with_desk(&app, |desk, _| desk.prune_unpinned())?;
         let count = pruned.as_ref().map_or(0, Pruned::count);
         if pruned.is_some() {
@@ -224,7 +224,7 @@ pub async fn remove_desk_group_member(
     group_id: String,
     member_id: String,
 ) -> Result<bool, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         if remove_desk_member(&app, &group_id, &member_id)? {
             return Ok(true);
         }
@@ -240,7 +240,7 @@ pub async fn remove_desk_group_member(
 /// 撤销最近一次“移出没钉着的”或移出一个成员。没有可撤销的时什么都不做。
 #[tauri::command]
 pub async fn undo_prune_unpinned(app: AppHandle) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let Some(pruned) = LAST_PRUNED.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return Ok(());
         };
@@ -265,7 +265,7 @@ pub async fn duplicate_reference_group(
     group_id: String,
     name: String,
 ) -> Result<String, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let copy = with_desk(&app, |desk, history| {
             desk.duplicate(&group_id, &name, history)
         })?;
@@ -282,7 +282,7 @@ pub async fn set_reference_group_favorite(
     group_id: String,
     favorite: bool,
 ) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         with_desk(&app, |desk, _| desk.set_favorite(&group_id, favorite))?;
         changed(&app);
         Ok(())
@@ -298,7 +298,7 @@ pub async fn fold_into_previous(
     source_id: String,
     target_id: String,
 ) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let switched = with_desk(&app, |desk, history| {
             desk.fold_into_previous(&source_id, &target_id, history)
         })?;
@@ -325,7 +325,7 @@ pub async fn split_off_reference_group(
     app: AppHandle,
     day: String,
 ) -> Result<Option<SplitOff>, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let added = local_day(&day)?;
         let moved = with_desk(&app, |desk, history| {
             let Some(split) = desk.split_off(added, history)? else {
@@ -359,7 +359,7 @@ pub async fn split_off_reference_group(
 /// 撤销最近一次“移到新参考组”。没有可撤销的时什么都不做。
 #[tauri::command]
 pub async fn undo_split_off(app: AppHandle) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let Some(split) = LAST_SPLIT.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return Ok(());
         };
@@ -399,4 +399,47 @@ fn local_day(day: &str) -> Result<std::ops::Range<i64>, CommandError> {
         .and_then(|d| d.to_zoned_datetime(tz))
         .map_err(bad)?;
     Ok(start.timestamp().as_millisecond()..end.timestamp().as_millisecond())
+}
+
+#[cfg(test)]
+mod tests {
+    //! 桌面上的参考组命令交给界面的错误代码与运行日志原文（#877）。
+
+    use kinshoko_core::reference_groups::GroupError;
+    use serde_json::json;
+
+    use super::*;
+
+    /// 界面传来的日期读不懂：系统错误，原文进运行日志。
+    #[test]
+    fn a_day_that_cannot_be_read_is_a_system_error() {
+        let error = local_day("2026-13-01").unwrap_err();
+        let text = error.to_string();
+        assert!(text.starts_with("日期读不懂："), "{text}");
+        assert_eq!(
+            serde_json::to_value(&error).unwrap(),
+            json!({ "code": "system", "detail": text })
+        );
+    }
+
+    /// 移到新参考组的结果：没能摆上桌面时换桌的错误随结果交回，代码与迁移前相同；摆上了为 `null`。
+    #[test]
+    fn a_split_carries_the_switch_error_or_null() {
+        let split = SplitOff {
+            to: "g9".into(),
+            switch_error: Some(GroupError::UnknownGroup.into()),
+        };
+        assert_eq!(
+            serde_json::to_value(&split).unwrap(),
+            json!({ "to": "g9", "switchError": { "code": "unknownGroup" } })
+        );
+        let shown = SplitOff {
+            to: "g9".into(),
+            switch_error: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&shown).unwrap(),
+            json!({ "to": "g9", "switchError": null })
+        );
+    }
 }
