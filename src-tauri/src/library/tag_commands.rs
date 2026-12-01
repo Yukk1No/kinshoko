@@ -149,9 +149,7 @@ pub(super) async fn add_tag_alias<R: Runtime>(
     tag_id: String,
     alias: TagAlias,
 ) -> Result<(), CommandError> {
-    names::edit_local_alias(app, library_id, tag_id, names::LocalAliasEdit::Add(alias))
-        .await
-        .map_err(CommandError::from)
+    names::edit_local_alias(app, library_id, tag_id, names::LocalAliasEdit::Add(alias)).await
 }
 
 #[tauri::command]
@@ -168,7 +166,6 @@ pub(super) async fn remove_tag_alias<R: Runtime>(
         names::LocalAliasEdit::Remove(alias),
     )
     .await
-    .map_err(CommandError::from)
 }
 
 #[cfg(test)]
