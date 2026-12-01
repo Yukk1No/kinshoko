@@ -2,6 +2,8 @@
 //! `selected_tags.csv`）导入本机。按大小与 SHA-256 认出是哪个内置模型，校验不过的不装。
 //! 资料库用临时目录里的真库；打标子进程用内存假实现。
 
+#[path = "model_package/errors.rs"]
+mod errors;
 mod support;
 
 use std::io::Write;
@@ -72,8 +74,10 @@ fn an_imported_package_is_recognised_verified_and_used_without_network() {
         ],
     );
     let store = ModelStore::new(dir.path().join("models"), server.base_url());
-    let installed = store.import_package(&pkg, &[gpu.clone(), cpu.clone()]);
-    assert_eq!(installed.map(|s| s.key), Ok(gpu.key.clone()));
+    let installed = store
+        .import_package(&pkg, &[gpu.clone(), cpu.clone()])
+        .expect("导入应当成功");
+    assert_eq!(installed.key, gpu.key);
     assert!(store.ready(&gpu).is_some());
     assert!(store.ready(&cpu).is_none());
 

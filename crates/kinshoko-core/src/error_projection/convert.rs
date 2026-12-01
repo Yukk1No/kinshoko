@@ -21,6 +21,7 @@ mod import;
 mod permanent_delete;
 mod subscription;
 mod tag_definitions;
+mod tagging;
 
 fn path(p: &Path) -> String {
     p.display().to_string()

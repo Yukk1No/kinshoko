@@ -2,7 +2,7 @@
 //! 同一时间一个会话、优先库切换与暂停。
 
 use super::*;
-use kinshoko_core::CommandError;
+use kinshoko_core::DeviceLibraryError;
 use kinshoko_core::tagging::TaggingLibraries;
 
 /// 夹具的库 A 之外再建一个库 B（同一临时目录下）。
@@ -12,7 +12,11 @@ fn second_library(f: &Fixture) -> Arc<Library> {
     library
 }
 
-fn start_with(f: &Fixture, libraries: Arc<dyn TaggingLibraries>, poll: Duration) -> Tagging {
+fn start_with(
+    f: &Fixture,
+    libraries: Arc<impl TaggingLibraries + 'static>,
+    poll: Duration,
+) -> Tagging {
     f.fake.set_gpu(Some(GPU_BUDGET));
     let spec = f.server.publish("gpu", Device::DirectMl, b"model");
     let mut config = f.config(vec![spec]);
@@ -89,13 +93,15 @@ struct WithUnavailable {
 }
 
 impl TaggingLibraries for WithUnavailable {
+    type Error = DeviceLibraryError;
+
     fn library_ids(&self) -> Vec<String> {
         let mut ids = vec!["unplugged".to_owned()];
         ids.extend(self.libraries.library_ids());
         ids
     }
 
-    fn writer(&self, library_id: &str) -> Result<Arc<Library>, CommandError> {
+    fn writer(&self, library_id: &str) -> Result<Arc<Library>, DeviceLibraryError> {
         self.libraries.writer(library_id)
     }
 }
@@ -190,11 +196,13 @@ fn pausing_survives_a_change_of_preferred_library() {
 struct Registry(std::sync::Mutex<Vec<Arc<Library>>>);
 
 impl TaggingLibraries for Registry {
+    type Error = DeviceLibraryError;
+
     fn library_ids(&self) -> Vec<String> {
         self.0.lock().unwrap().library_ids()
     }
 
-    fn writer(&self, library_id: &str) -> Result<Arc<Library>, CommandError> {
+    fn writer(&self, library_id: &str) -> Result<Arc<Library>, DeviceLibraryError> {
         self.0.lock().unwrap().writer(library_id)
     }
 }

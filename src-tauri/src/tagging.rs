@@ -7,9 +7,9 @@
 //! 开始、结束、暂停、出错与子进程的显存额度、标准错误记进运行日志（#219）。
 
 use crate::app_notice::{AppNotice, publish};
-use crate::blocking::blocking;
+use crate::blocking::command;
+use crate::command_error::CommandError;
 use crate::ui_text::{Text, text};
-use kinshoko_core::CommandError;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -57,11 +57,14 @@ struct DeviceTaggingLibraries<R: Runtime> {
 }
 
 impl<R: Runtime> TaggingLibraries for DeviceTaggingLibraries<R> {
+    // 过渡：资料库模块的 tagging_writer 仍返回核心的 CommandError，access.rs 迁移时换成它的领域错误。
+    type Error = kinshoko_core::CommandError;
+
     fn library_ids(&self) -> Vec<String> {
         crate::library::registered_library_ids(&self.app)
     }
 
-    fn writer(&self, library_id: &str) -> Result<Arc<Library>, CommandError> {
+    fn writer(&self, library_id: &str) -> Result<Arc<Library>, Self::Error> {
         crate::library::tagging_writer(&self.app, library_id, |library| {
             let mut configured = lock(&self.configured);
             configured.retain(|handle| handle.strong_count() > 0);
@@ -278,7 +281,7 @@ pub async fn tagging_set_device(
 /// 选择要导入的模型包（zip）；取消时为 `null`。
 #[tauri::command]
 pub async fn tagging_pick_package(app: AppHandle) -> Result<Option<PathBuf>, CommandError> {
-    blocking(move || {
+    command(move || {
         Ok(app
             .dialog()
             .file()
@@ -296,8 +299,10 @@ pub async fn tagging_import_package(
     path: PathBuf,
 ) -> Result<ModelChoice, CommandError> {
     let models_dir = app.state::<TaggingState>().models_dir.clone();
-    blocking(move || ModelStore::new(models_dir, HUGGING_FACE).import_package(&path, &catalog()))
-        .await?;
+    command(move || {
+        Ok(ModelStore::new(models_dir, HUGGING_FACE).import_package(&path, &catalog())?)
+    })
+    .await?;
     wake(&app);
     Ok(app.state::<TaggingState>().choice())
 }
@@ -310,4 +315,24 @@ fn apply_device(state: &TaggingState, device: Option<Device>) {
 }
 pub fn apply_device_setting<R: Runtime>(app: &AppHandle<R>, device: Option<Device>) {
     apply_device(&app.state::<TaggingState>(), device);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rejected model package reaches the interface with its own code and keeps the log text (#875).
+    #[test]
+    fn a_rejected_package_keeps_its_code_and_log_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let package = dir.path().join("package.zip");
+        std::fs::write(&package, b"not a zip at all").unwrap();
+        let store = ModelStore::new(dir.path().join("models"), HUGGING_FACE);
+        let error = CommandError::from(store.import_package(&package, &catalog()).unwrap_err());
+        let value = serde_json::to_value(&error).unwrap();
+        assert_eq!(value["code"], "modelPackageNotZip", "{value}");
+        let detail = value["detail"].as_str().unwrap();
+        assert_eq!(value.as_object().unwrap().len(), 2, "{value}");
+        assert!(error.to_string().ends_with(detail), "{error}");
+    }
 }

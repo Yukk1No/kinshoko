@@ -25,12 +25,13 @@ pub use libraries::TaggingLibraries;
 pub use log::TaggingLog;
 pub use memory::InMemoryTagger;
 pub use models::{
-    Chunking, HUGGING_FACE, HardwareOption, ModelChoice, ModelSpec, ModelStore, PrepareStage,
-    catalog,
+    Chunking, DownloadError, HUGGING_FACE, HardwareOption, ImportError, ModelChoice, ModelSpec,
+    ModelStore, PrepareError, PrepareStage, RewriteError, catalog,
 };
 pub use port::{
     Device, DeviceInfo, GpuInfo, PreparedModel, RawTag, SessionStopper, TagFailure, Tagger,
     TaggerSession,
 };
 pub use process::{Backend, Engine, EngineError, ProcessTagger, abort_device_lost, serve};
-pub use scheduler::{Tagging, TaggingConfig, TaggingStatus};
+pub(crate) use scheduler::{Fault, Shortfall};
+pub use scheduler::{Tagging, TaggingConfig, TaggingProblem, TaggingStatus};
