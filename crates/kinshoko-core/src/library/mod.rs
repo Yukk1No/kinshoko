@@ -97,7 +97,7 @@ pub use eagle_tags::{
     UnmatchedEagleTag, VocabularyError,
 };
 pub use edit::{FolderRef, ImageDetail, ImageEdit, ImageNote, ImageVersions, SourceNote};
-pub use error::Error;
+pub use error::{Error, ReferenceGroupsCause};
 pub use events::{LibraryEvent, forward_coalesced};
 pub use folders::{DeletedFolders, FolderNode};
 pub(crate) use import::ImportItemError;

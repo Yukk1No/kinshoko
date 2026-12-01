@@ -18,6 +18,7 @@ use crate::{
 
 mod eagle;
 mod import;
+mod permanent_delete;
 mod subscription;
 
 fn path(p: &Path) -> String {
@@ -76,7 +77,7 @@ impl From<library::Error> for ErrorKind {
             E::NotInTrash => ErrorKind::NotInTrash,
             E::DeletePreviewStale => ErrorKind::DeletePreviewStale,
             E::ReferenceGroups(cause) => ErrorKind::ReferenceGroupsUnchecked {
-                cause: Box::new(cause.kind),
+                cause: Box::new((*cause).into()),
             },
             E::Io(e) => ErrorKind::Io {
                 detail: e.to_string(),
