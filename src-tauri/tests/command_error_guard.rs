@@ -34,6 +34,8 @@ fn rejects_unstructured_command_errors() {
 fn migrated_domain_code_cannot_use_command_rejections_or_error_codes() {
     for source in [
         include_str!("../../crates/kinshoko-core/src/session/lens.rs"),
+        include_str!("../../crates/kinshoko-core/src/session/permit.rs"),
+        include_str!("../../crates/kinshoko-core/src/session/image_read.rs"),
         include_str!("../../crates/kinshoko-core/src/workspace/gate.rs"),
         include_str!("../../crates/kinshoko-core/src/library/backup.rs"),
         include_str!("../../crates/kinshoko-core/src/backup/target/files.rs"),

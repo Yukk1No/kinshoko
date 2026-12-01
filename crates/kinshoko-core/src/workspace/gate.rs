@@ -15,6 +15,8 @@ use std::sync::{Arc, Mutex};
 pub struct ImageGate {
     published: Mutex<Option<Published>>,
     readers: Mutex<BTreeMap<String, Held>>,
+    /// 快照不能代表现在时，只让一个请求拿全局锁重取，其余请求等它发布后再按快照放行。
+    refresh: Mutex<()>,
 }
 
 struct Published {
@@ -60,6 +62,12 @@ impl ImageGate {
     pub fn clear(&self) {
         *lock(&self.published) = None;
         lock(&self.readers).clear();
+    }
+
+    /// 走加锁路径重取快照前持有，见 `refresh` 字段。不在会话的取锁顺序里：持有期间按顺序取的
+    /// 会话锁照常取，但不能反过来在会话锁里等它。
+    pub(crate) fn refresh(&self) -> std::sync::MutexGuard<'_, ()> {
+        lock(&self.refresh)
     }
 
     pub(super) fn publish(
