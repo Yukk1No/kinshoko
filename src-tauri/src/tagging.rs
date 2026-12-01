@@ -299,7 +299,6 @@ pub async fn tagging_import_package(
     path: PathBuf,
 ) -> Result<ModelChoice, CommandError> {
     let models_dir = app.state::<TaggingState>().models_dir.clone();
-    // 模型包导入仍报核心的错误（E22 #875 迁走前经过渡桥），代码与原文不变。
     command(move || {
         Ok(ModelStore::new(models_dir, HUGGING_FACE).import_package(&path, &catalog())?)
     })
@@ -316,4 +315,24 @@ fn apply_device(state: &TaggingState, device: Option<Device>) {
 }
 pub fn apply_device_setting<R: Runtime>(app: &AppHandle<R>, device: Option<Device>) {
     apply_device(&app.state::<TaggingState>(), device);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rejected model package reaches the interface with its own code and keeps the log text (#875).
+    #[test]
+    fn a_rejected_package_keeps_its_code_and_log_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let package = dir.path().join("package.zip");
+        std::fs::write(&package, b"not a zip at all").unwrap();
+        let store = ModelStore::new(dir.path().join("models"), HUGGING_FACE);
+        let error = CommandError::from(store.import_package(&package, &catalog()).unwrap_err());
+        let value = serde_json::to_value(&error).unwrap();
+        assert_eq!(value["code"], "modelPackageNotZip", "{value}");
+        let detail = value["detail"].as_str().unwrap();
+        assert_eq!(value.as_object().unwrap().len(), 2, "{value}");
+        assert!(error.to_string().ends_with(detail), "{error}");
+    }
 }

@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::error_projection::ErrorKind;
 use crate::library::Error as LibraryError;
+use crate::tagging::PrepareError;
 
 use super::TagFailure;
 
@@ -103,11 +104,10 @@ impl From<Fault> for TaggingProblem {
     }
 }
 
-/// 过渡：模型准备（下载、校验、改写）仍报旧的核心错误，E22 #875 迁走后换成它的领域错误。
-impl From<crate::CommandError> for TaggingProblem {
-    fn from(error: crate::CommandError) -> Self {
-        let text = error.to_string();
-        Self::new(error.kind, text)
+/// 准备模型（下载、校验、改写）的失败；调度器稍后重试。
+impl From<PrepareError> for TaggingProblem {
+    fn from(error: PrepareError) -> Self {
+        Self::project(error)
     }
 }
 
@@ -147,9 +147,11 @@ mod tests {
         );
     }
 
+    /// 准备模型的原因平铺成各阶段自己的代码，不另加一层嵌套。
     #[test]
-    fn model_preparation_errors_pass_through_unchanged() {
+    fn model_preparation_errors_keep_their_own_codes() {
+        let stopped = PrepareError::Download(crate::tagging::DownloadError::Stopped);
         let old = CommandError::new(ErrorKind::DownloadStopped, "下载已停止");
-        assert_eq!(wire(&TaggingProblem::from(old.clone())), wire(&old));
+        assert_eq!(wire(&TaggingProblem::from(stopped)), wire(&old));
     }
 }

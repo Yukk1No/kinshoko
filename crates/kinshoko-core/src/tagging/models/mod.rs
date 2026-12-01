@@ -15,18 +15,13 @@ use ts_rs::TS;
 
 use super::patch;
 use super::port::{Device, PreparedModel};
-use crate::CommandError;
-use crate::command_error::ErrorKind;
 
 mod download;
+mod error;
 mod package;
 
-use download::{dir_failed, download};
-
-/// 准备模型出错：`kind` 交给界面，`text` 是日志里的说明。
-fn err(kind: ErrorKind, text: impl Into<String>) -> CommandError {
-    CommandError::new(kind, text)
-}
+use download::download;
+pub use error::{DownloadError, ImportError, PrepareError, RewriteError};
 
 /// 分块注意力改写（见 [`patch`]）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -306,9 +301,9 @@ impl ModelStore {
         spec: &ModelSpec,
         progress: &mut dyn FnMut(PrepareStage),
         cancel: &AtomicBool,
-    ) -> Result<PreparedModel, CommandError> {
+    ) -> Result<PreparedModel, PrepareError> {
         let p = self.paths(spec);
-        fs::create_dir_all(&p.dir).map_err(dir_failed)?;
+        fs::create_dir_all(&p.dir).map_err(PrepareError::DirFailed)?;
         let verified = fs::read_to_string(&p.marker).ok().as_deref() == Some(&spec.sha256)
             && file_len(&p.onnx) == Some(spec.size);
         if !verified {
@@ -323,22 +318,12 @@ impl ModelStore {
                 )?;
             }
             progress(PrepareStage::Verifying);
-            let sha = sha256_file(&p.onnx).map_err(|e| {
-                err(
-                    ErrorKind::ModelUnreadable {
-                        detail: e.to_string(),
-                    },
-                    format!("无法读取模型：{e}"),
-                )
-            })?;
+            let sha = sha256_file(&p.onnx).map_err(PrepareError::Unreadable)?;
             if sha != spec.sha256 {
                 let _ = fs::remove_file(&p.onnx);
-                return Err(err(
-                    ErrorKind::ModelChecksumFailed {
-                        model: spec.label.clone(),
-                    },
-                    format!("{} 校验失败，已删除，稍后重新下载", spec.label),
-                ));
+                return Err(PrepareError::ChecksumFailed {
+                    model: spec.label.clone(),
+                });
             }
             fs::write(&p.marker, &spec.sha256)?;
         }
@@ -353,22 +338,14 @@ impl ModelStore {
             )?;
             if !tags_match(spec, &p.tags) {
                 let _ = fs::remove_file(&p.tags);
-                return Err(err(
-                    ErrorKind::ModelTagsChecksumFailed {
-                        model: spec.label.clone(),
-                    },
-                    format!("{} 的词表校验失败，已删除，稍后重新下载", spec.label),
-                ));
+                return Err(PrepareError::TagsChecksumFailed {
+                    model: spec.label.clone(),
+                });
             }
         }
         chunk(spec, &p, progress)?;
-        self.ready(spec).ok_or_else(|| {
-            err(
-                ErrorKind::ModelIncomplete {
-                    model: spec.label.clone(),
-                },
-                format!("{} 准备后仍不完整", spec.label),
-            )
+        self.ready(spec).ok_or_else(|| PrepareError::Incomplete {
+            model: spec.label.clone(),
         })
     }
 }
@@ -378,30 +355,23 @@ fn chunk(
     spec: &ModelSpec,
     p: &Paths,
     progress: &mut dyn FnMut(PrepareStage),
-) -> Result<(), CommandError> {
+) -> Result<(), RewriteError> {
     if let (Some(c), Some((onnx, marker))) = (&spec.chunking, &p.chunked)
         && (fs::read_to_string(marker).ok().as_deref() != Some(&c.sha256) || !onnx.is_file())
     {
         progress(PrepareStage::Verifying);
         let _ = fs::remove_file(marker);
-        patch::chunk_attention(&p.onnx, onnx, c).map_err(|e| {
-            err(
-                ErrorKind::ModelRewriteFailed {
-                    model: spec.label.clone(),
-                    detail: e.to_string(),
-                },
-                format!("改写 {} 失败：{e}", spec.label),
-            )
+        patch::chunk_attention(&p.onnx, onnx, c).map_err(|detail| RewriteError::Failed {
+            model: spec.label.clone(),
+            detail,
         })?;
         let sha = sha256_file(onnx)?;
         if sha != c.sha256 {
             let _ = fs::remove_file(onnx);
-            return Err(err(
-                ErrorKind::ModelRewriteMismatch {
-                    model: spec.label.clone(),
-                },
-                format!("{} 改写结果校验失败（{sha}）", spec.label),
-            ));
+            return Err(RewriteError::Mismatch {
+                model: spec.label.clone(),
+                sha,
+            });
         }
         fs::write(marker, &c.sha256)?;
     }

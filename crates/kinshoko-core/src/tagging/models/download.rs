@@ -1,4 +1,4 @@
-//! 下载模型文件：断点续传，出错时给出错误代码。
+//! 下载模型文件：断点续传，出错时给出原因（[`DownloadError`]）。
 
 use std::fs;
 use std::io::{Read, Write};
@@ -8,43 +8,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::*;
 
 /// 下载失败的原因。不写下载地址：仓库名与文件名带精度字样，画师用不上（#143）。
-fn download_error(error: ureq::Error) -> CommandError {
+fn download_error(error: ureq::Error) -> DownloadError {
     match error {
-        ureq::Error::Status(status, _) => err(
-            ErrorKind::DownloadRefused { status },
-            format!("下载失败：服务器返回 {status}"),
-        ),
-        ureq::Error::Transport(transport) => {
-            let detail = match transport.message() {
-                Some(message) => format!("{} ({message})", transport.kind()),
-                None => transport.kind().to_string(),
-            };
-            err(
-                ErrorKind::DownloadFailed {
-                    detail: detail.clone(),
-                },
-                format!("下载失败：{detail}"),
-            )
-        }
+        ureq::Error::Status(status, _) => DownloadError::Refused(status),
+        ureq::Error::Transport(transport) => DownloadError::Failed(match transport.message() {
+            Some(message) => format!("{} ({message})", transport.kind()),
+            None => transport.kind().to_string(),
+        }),
     }
-}
-
-pub(super) fn dir_failed(e: std::io::Error) -> CommandError {
-    err(
-        ErrorKind::ModelDirFailed {
-            detail: e.to_string(),
-        },
-        format!("无法建立模型目录：{e}"),
-    )
-}
-
-fn download_interrupted(e: std::io::Error) -> CommandError {
-    err(
-        ErrorKind::DownloadInterrupted {
-            detail: e.to_string(),
-        },
-        format!("下载中断：{e}"),
-    )
 }
 
 /// 把 `url` 下载到 `dest`：先写 `.part`，有旧的 `.part` 时用 `Range` 续传，完整后改名。
@@ -54,7 +25,7 @@ pub(super) fn download(
     expected_size: Option<u64>,
     progress: &mut dyn FnMut(PrepareStage),
     cancel: &AtomicBool,
-) -> Result<(), CommandError> {
+) -> Result<(), DownloadError> {
     let part = dest.with_extension("part");
     let mut have = file_len(&part).unwrap_or(0);
     if let Some(size) = expected_size {
@@ -94,9 +65,9 @@ pub(super) fn download(
     });
     loop {
         if cancel.load(Ordering::Relaxed) {
-            return Err(err(ErrorKind::DownloadStopped, "下载已停止"));
+            return Err(DownloadError::Stopped);
         }
-        let n = reader.read(&mut buf).map_err(download_interrupted)?;
+        let n = reader.read(&mut buf).map_err(DownloadError::Interrupted)?;
         if n == 0 {
             break;
         }
@@ -115,10 +86,7 @@ pub(super) fn download(
     if let Some(total) = total
         && done != total
     {
-        return Err(err(
-            ErrorKind::DownloadIncomplete { done, total },
-            format!("下载中断：只收到 {done} / {total} 字节"),
-        ));
+        return Err(DownloadError::Incomplete { done, total });
     }
     Ok(fs::rename(&part, dest)?)
 }

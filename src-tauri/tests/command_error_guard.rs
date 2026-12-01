@@ -56,6 +56,10 @@ fn migrated_domain_code_cannot_use_command_rejections_or_error_codes() {
         include_str!("../../crates/kinshoko-core/src/tagging/libraries.rs"),
         include_str!("../../crates/kinshoko-core/src/tagging/scheduler/worker.rs"),
         include_str!("../../crates/kinshoko-core/src/tagging/patch.rs"),
+        include_str!("../../crates/kinshoko-core/src/tagging/models/mod.rs"),
+        include_str!("../../crates/kinshoko-core/src/tagging/models/download.rs"),
+        include_str!("../../crates/kinshoko-core/src/tagging/models/package.rs"),
+        include_str!("../../crates/kinshoko-core/src/tagging/models/error.rs"),
     ] {
         command_errors::check_domain(source).unwrap();
     }
