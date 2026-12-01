@@ -13,7 +13,7 @@ use tauri::AppHandle;
 use super::{enabled, now_ms, publish, require, switched_off};
 
 /// 订阅来源的请求没成。
-fn source_failed(reason: SourceError) -> CommandError {
+pub(super) fn source_failed(reason: SourceError) -> CommandError {
     CommandError::new(
         ErrorKind::SubscriptionSource {
             reason: reason.clone(),

@@ -34,6 +34,9 @@ pub mod login;
 pub mod relocate;
 pub mod roster;
 
+#[cfg(test)]
+mod error_tests;
+
 pub use badge::badge;
 use login::{LOGIN_WINDOW, remove_login_profile};
 
@@ -328,12 +331,15 @@ impl Destination for Libraries {
 }
 
 fn require(app: &AppHandle) -> Result<State<'_, SubscriptionState>, CommandError> {
-    app.try_state::<SubscriptionState>().ok_or_else(|| {
-        CommandError::new(
-            ErrorKind::SubscriptionsUnavailable,
-            "subscription records could not be opened",
-        )
-    })
+    app.try_state::<SubscriptionState>().ok_or_else(unavailable)
+}
+
+/// 订阅记录打不开。
+fn unavailable() -> CommandError {
+    CommandError::new(
+        ErrorKind::SubscriptionsUnavailable,
+        "subscription records could not be opened",
+    )
 }
 
 /// 设置里关掉了订阅功能。
