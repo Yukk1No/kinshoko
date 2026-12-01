@@ -29,7 +29,7 @@ mod retry;
 mod worker;
 
 pub use reason::TaggingProblem;
-use reason::{Fault, Shortfall};
+pub(crate) use reason::{Fault, Shortfall};
 
 use super::foreground::ForegroundCheck;
 use super::port::{

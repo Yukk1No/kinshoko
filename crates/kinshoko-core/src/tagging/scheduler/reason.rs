@@ -42,7 +42,7 @@ impl fmt::Display for TaggingProblem {
 
 /// 本机条件用不了某一档模型的原因；一档都没有时是 [`Shortfall::NoModel`]。
 #[derive(Debug)]
-pub(super) enum Shortfall {
+pub(crate) enum Shortfall {
     NoGpu,
     /// 显卡多次出错，本次运行不再用它。
     GpuUnreliable,
@@ -56,7 +56,7 @@ pub(super) enum Shortfall {
     NoModel,
 }
 
-// 不上界面：交给界面时转成错误代码（下面的 From<Shortfall>），Display 只进日志
+// 不上界面：交给界面时转成错误代码（error_projection/convert/tagging.rs），Display 只进日志
 impl fmt::Display for Shortfall {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -69,18 +69,6 @@ impl fmt::Display for Shortfall {
     }
 }
 
-impl From<Shortfall> for ErrorKind {
-    fn from(shortfall: Shortfall) -> Self {
-        match shortfall {
-            Shortfall::NoGpu => Self::TaggingNoGpu,
-            Shortfall::GpuUnreliable => Self::TaggingGpuUnreliable,
-            Shortfall::VramShort { gpu, need } => Self::TaggingVramShort { gpu, need },
-            Shortfall::RamShort { need } => Self::TaggingRamShort { need },
-            Shortfall::NoModel => Self::TaggingNoModel,
-        }
-    }
-}
-
 impl From<Shortfall> for TaggingProblem {
     fn from(shortfall: Shortfall) -> Self {
         Self::project(shortfall)
@@ -89,7 +77,7 @@ impl From<Shortfall> for TaggingProblem {
 
 /// 打标中途出的错；调度器结束会话，稍后重试。
 #[derive(Debug)]
-pub(super) enum Fault {
+pub(crate) enum Fault {
     OriginalUnreadable(LibraryError),
     StartFailed(TagFailure),
     /// 会话崩溃或显卡被重置。
@@ -97,7 +85,7 @@ pub(super) enum Fault {
     WriteFailed(LibraryError),
 }
 
-// 不上界面：交给界面时转成错误代码（下面的 From<Fault>），Display 只进日志
+// 不上界面：交给界面时转成错误代码（error_projection/convert/tagging.rs），Display 只进日志
 impl fmt::Display for Fault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -105,23 +93,6 @@ impl fmt::Display for Fault {
             Self::StartFailed(failure) => write!(f, "无法开始打标：{failure}"),
             Self::Session(failure) => fmt::Display::fmt(failure, f),
             Self::WriteFailed(e) => write!(f, "写入标签建议失败：{e}"),
-        }
-    }
-}
-
-impl From<Fault> for ErrorKind {
-    fn from(fault: Fault) -> Self {
-        match fault {
-            Fault::OriginalUnreadable(e) => Self::TaggingOriginalUnreadable {
-                cause: Box::new(e.into()),
-            },
-            Fault::StartFailed(failure) => Self::TaggingStartFailed {
-                cause: Box::new(failure.into()),
-            },
-            Fault::Session(failure) => failure.into(),
-            Fault::WriteFailed(e) => Self::TaggingWriteFailed {
-                cause: Box::new(e.into()),
-            },
         }
     }
 }
