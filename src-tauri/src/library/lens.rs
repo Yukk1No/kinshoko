@@ -41,3 +41,44 @@ pub(super) fn commit_safe_mode<R: Runtime, T, E>(
     );
     Ok(saved)
 }
+
+#[cfg(test)]
+mod tests {
+    use tauri::test::{mock_builder, mock_context, noop_assets};
+
+    use super::*;
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct NotSaved(u8);
+
+    /// 保存不成时把调用方自己的错误原样交回，设置不变，也不调用 `publish`。
+    #[test]
+    fn a_failed_save_returns_the_callers_error_and_publishes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = mock_builder()
+            .manage(LibraryState::new(
+                dir.path().join("device"),
+                SafeMode::from(true),
+            ))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let failed = commit_safe_mode(
+            app.handle(),
+            "test",
+            |mode| mode.on = false,
+            || Err::<(), _>(NotSaved(7)),
+            |_| panic!("a failed save published"),
+        );
+        assert_eq!(failed, Err(NotSaved(7)));
+        assert!(app.state::<LibraryState>().safe_mode().current().on);
+        let saved = commit_safe_mode(
+            app.handle(),
+            "test",
+            |mode| mode.on = false,
+            || Ok::<_, NotSaved>(1),
+            |_| {},
+        );
+        assert_eq!(saved, Ok(1));
+        assert!(!app.state::<LibraryState>().safe_mode().current().on);
+    }
+}
