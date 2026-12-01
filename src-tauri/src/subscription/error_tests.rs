@@ -1,13 +1,15 @@
 //! 订阅命令交给界面的失败（#864）：每种失败的错误代码 JSON 与日志原文固定不变。
 //! 名单类命令（roster）把订阅记录的失败报成系统错误，其余命令报订阅记录的错误代码，两边不统一。
 
+use crate::command_error::CommandError;
 use kinshoko_core::SettingsError;
-use kinshoko_core::command_error::CommandError;
+use kinshoko_core::library;
+use kinshoko_core::subscription::relocate::RelocateError;
 use kinshoko_core::subscription::{SourceError, StoreError};
 use serde_json::{Value, json};
 
 use super::roster::source_failed;
-use super::{switched_off, unavailable};
+use super::{settings_not_saved, switched_off, unavailable};
 
 fn shape(error: CommandError) -> (Value, String) {
     (serde_json::to_value(&error).unwrap(), error.to_string())
@@ -139,10 +141,32 @@ fn roster_reports_store_failures_as_system_errors() {
 #[test]
 fn settings_failures_keep_their_codes() {
     assert_eq!(
-        shape(CommandError::from(SettingsError::Io(disk_gone()))),
+        shape(settings_not_saved(SettingsError::Io(disk_gone()))),
         (
             json!({ "code": "settingsIo", "detail": "disk gone" }),
             "读写设置文件失败：disk gone".to_owned()
+        )
+    );
+}
+
+/// 移图与撤销：订阅记录的失败照订阅记录的代码；打开资料库没成的原因连同原文原样交出。
+#[test]
+fn relocate_failures_keep_their_codes_and_log_text() {
+    let store: RelocateError<CommandError> = StoreError::MovedElsewhere.into();
+    assert_eq!(
+        shape(store.into()),
+        (
+            json!({ "code": "subscriptionRecordsChanged" }),
+            "这个作品的记录已经移到别处".to_owned()
+        )
+    );
+    let opened = kinshoko_core::CommandError::from(library::Error::DestinationRevoked);
+    let library = RelocateError::Library(CommandError::from(opened));
+    assert_eq!(
+        shape(library.into()),
+        (
+            json!({ "code": "destinationRevoked" }),
+            "资料库已取消登记，保存目标不可用".to_owned()
         )
     );
 }

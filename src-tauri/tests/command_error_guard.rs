@@ -44,6 +44,7 @@ fn migrated_domain_code_cannot_use_command_rejections_or_error_codes() {
         include_str!("../../crates/kinshoko-core/src/library/import/commit.rs"),
         include_str!("../../crates/kinshoko-core/src/library/import/prepare.rs"),
         include_str!("../../crates/kinshoko-core/src/library/import/collect.rs"),
+        include_str!("../../crates/kinshoko-core/src/subscription/relocate.rs"),
     ] {
         command_errors::check_domain(source).unwrap();
     }
