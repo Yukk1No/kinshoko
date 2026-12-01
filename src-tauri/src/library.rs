@@ -28,7 +28,9 @@ pub use portable::{
     import_package as import_reference_package, publish_definition_dependencies,
 };
 mod source_actions;
-pub use save_destination::{with_destination, with_destination_published};
+pub use save_destination::{
+    with_destination, with_destination_command, with_destination_published,
+};
 mod access;
 mod lens;
 use lens::Hold;

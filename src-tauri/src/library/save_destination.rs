@@ -29,12 +29,13 @@ fn with_fixed_library<R: Runtime, T>(
 }
 
 /// A fixed owner is retained through content writes and optional definition publication.
-fn save<R: Runtime, T>(
+/// `E` is the caller's error: the core wrapper, or the shell's for migrated commands (#876).
+fn save<R: Runtime, T, E: From<CommandError>>(
     app: &AppHandle<R>,
     destination: &SaveDestination,
     publish_definitions: bool,
-    f: impl FnOnce(&Library) -> Result<T, CommandError>,
-) -> Result<T, CommandError> {
+    f: impl FnOnce(&Library) -> Result<T, E>,
+) -> Result<T, E> {
     let library = fixed_library(app, destination)?;
     let bound = library
         .for_destination(destination)
@@ -52,6 +53,14 @@ pub fn with_destination<R: Runtime, T>(
     destination: &SaveDestination,
     f: impl FnOnce(&Library) -> Result<T, CommandError>,
 ) -> Result<T, CommandError> {
+    save(app, destination, false, f)
+}
+/// [`with_destination`] for shell commands whose content write already returns the shell wrapper.
+pub fn with_destination_command<R: Runtime, T>(
+    app: &AppHandle<R>,
+    destination: &SaveDestination,
+    f: impl FnOnce(&Library) -> Result<T, crate::command_error::CommandError>,
+) -> Result<T, crate::command_error::CommandError> {
     save(app, destination, false, f)
 }
 pub fn with_destination_published<R: Runtime, T>(

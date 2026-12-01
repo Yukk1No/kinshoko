@@ -201,6 +201,17 @@ impl std::fmt::Display for ImportFailure {
 
 impl std::error::Error for ImportFailure {}
 
+impl ImportFailure {
+    /// 把一项没进库的原因投影成错误代码，日志说明随之保留；参考组包导入中途停下时也记下它（#876）。
+    pub(crate) fn project(reason: impl Into<ErrorKind> + std::fmt::Display) -> Self {
+        let text = reason.to_string();
+        ImportFailure {
+            kind: reason.into(),
+            text,
+        }
+    }
+}
+
 /// 包、订阅与截图收藏仍把单项原因包进旧的命令错误（#836 迁移期）。
 impl From<ImportFailure> for crate::CommandError {
     fn from(failure: ImportFailure) -> Self {
@@ -274,12 +285,8 @@ impl ImportOutcome {
     /// 读取失败的一项：记进回执时把原因投影成错误代码（#836 决定 4），日志说明随之保留。
     /// 导入自己的 [`super::import::ImportItemError`] 与 Eagle 条目给出的原因都从这里进回执。
     pub(crate) fn read_failed(reason: impl Into<ErrorKind> + std::fmt::Display) -> Self {
-        let text = reason.to_string();
         ImportOutcome::ReadFailed {
-            reason: ImportFailure {
-                kind: reason.into(),
-                text,
-            },
+            reason: ImportFailure::project(reason),
         }
     }
 
