@@ -6,7 +6,7 @@ use super::ErrorKind;
 use crate::backup::{BackupError, RestoreProblem, RoundTripProblem, SourceProblem, StoreProblem};
 use crate::desktop::{CaptureError, HistoryError, PinError};
 use crate::interface_lang::InterfaceLanguageError;
-use crate::library::{ImportItemError, OriginalCheckProblem, TableCheckProblem};
+use crate::library::{OriginalCheckProblem, TableCheckProblem};
 use crate::reference_groups::GroupError;
 use crate::session::WorkspaceLensError;
 use crate::shortcuts::ShortcutProblem;
@@ -15,6 +15,8 @@ use crate::tag_catalog::CatalogError;
 use crate::{
     DeviceLibraryError, SettingsError, ShortcutError, UiScaleError, WriterWaitError, library,
 };
+
+mod import;
 
 fn path(p: &Path) -> String {
     p.display().to_string()
@@ -94,42 +96,6 @@ impl From<library::Error> for ErrorKind {
             E::ClipboardImage(cause) => ErrorKind::ClipboardImage {
                 cause: Box::new(cause.kind),
             },
-        }
-    }
-}
-
-impl From<ImportItemError> for ErrorKind {
-    fn from(error: ImportItemError) -> Self {
-        use ImportItemError as E;
-        match error {
-            E::TargetUnavailable(e) => Self::ImportTargetUnavailable {
-                cause: Box::new(e.into()),
-            },
-            E::WriteFailed(e) => Self::ImportWriteFailed {
-                cause: Box::new(e.into()),
-            },
-            // 写 pending 记录的数据库原文按系统错误原样附上，不经资料库错误的代码。
-            E::PendingNotWritten(e) => Self::ImportWriteFailed {
-                cause: Box::new(Self::System {
-                    detail: e.to_string(),
-                }),
-            },
-            E::Crashed => Self::ImportItemCrashed,
-            E::Cancelled => Self::ImportCancelled,
-            E::Undecodable(detail) => Self::ImportUndecodable { detail },
-            E::EagleOriginalMissing => Self::EagleOriginalMissing,
-            E::Io(e) => Self::System {
-                detail: e.to_string(),
-            },
-            E::EagleSizeMismatch => Self::EagleItemSizeMismatch,
-            E::PackageShaMismatch => Self::PackageShaMismatch,
-            E::DeletionMemoryUnreadable(e) => Self::DeletionMemoryUnreadable {
-                detail: e.to_string(),
-            },
-            E::StagedFileMismatch => Self::StagedFileMismatch,
-            E::OriginalContentMismatch => Self::OriginalContentMismatch,
-            E::OriginalChanged => Self::OriginalChangedDuringImport,
-            E::BackupFolder => Self::ImportBackupFolder,
         }
     }
 }
