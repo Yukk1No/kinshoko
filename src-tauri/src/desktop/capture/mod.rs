@@ -7,8 +7,7 @@
 //! 选区以相对显示器的物理像素传回；落在未遮挡参考图内时保留来源、按原始像素裁下，否则裁下屏幕像素。
 //! 两种结果都存入截图历史（#227）。
 
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
 
 mod finish;
 mod sources;
@@ -27,8 +26,10 @@ pub use sources::*;
 use sources::{main_metrics, references, request_main_frame, same_surfaces};
 
 use super::{lock, state};
+use crate::command_error::CommandError;
 use crate::data_dirs::SharedWebview as _;
 use crate::window_events::{self, WindowRequest};
+use kinshoko_core::WorkspaceSession;
 use kinshoko_core::diagnostics::{LogEvent, WindowKind};
 use kinshoko_core::session::Grant;
 
@@ -189,9 +190,7 @@ fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
         {
             continue;
         }
-        if !crate::library::workspace_session(app).is_grant_current(&grant) {
-            return Err(safe_mode_changed());
-        }
+        check_grant(crate::library::workspace_session(app), &grant)?;
         frozen = Some((image, before_surfaces));
         break;
     }
@@ -253,7 +252,6 @@ fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
-#[cfg(windows)]
 /// 框选途中安全模式变了：这次截图作废。
 fn safe_mode_changed() -> CommandError {
     CommandError::new(
@@ -262,6 +260,16 @@ fn safe_mode_changed() -> CommandError {
     )
 }
 
+/// 锁外预检：授权已失效就尽早丢弃这次截图的工作。最终以门内的 `finish::commit_frozen` 为准。
+fn check_grant(session: &WorkspaceSession, grant: &Grant) -> Result<(), CommandError> {
+    if session.is_grant_current(grant) {
+        Ok(())
+    } else {
+        Err(safe_mode_changed())
+    }
+}
+
+#[cfg(windows)]
 fn display_profile(device: &str) -> Option<Vec<u8>> {
     super::win32::display_profile(device)
 }

@@ -268,3 +268,105 @@ mod library {
         }
     }
 }
+
+// Capture, capture history and dropped images (#878).
+mod desktop {
+    use kinshoko_core::desktop::{CaptureError, PinError};
+    use kinshoko_core::library::DroppedImageError;
+
+    use super::CommandError;
+
+    macro_rules! from_desktop_error {
+        ($($error:ty),*) => {$(
+            impl From<$error> for CommandError {
+                fn from(error: $error) -> Self {
+                    let text = error.to_string();
+                    Self::new(error.into(), text)
+                }
+            }
+        )*};
+    }
+
+    from_desktop_error!(CaptureError, PinError, DroppedImageError);
+
+    #[cfg(test)]
+    mod tests {
+        use kinshoko_core::desktop::HistoryError;
+        use kinshoko_core::error_projection::ErrorKind;
+        use kinshoko_core::reference_groups::UnavailableReason;
+
+        use super::*;
+
+        fn wire<E: serde::Serialize + std::fmt::Display>(error: E) -> (serde_json::Value, String) {
+            (serde_json::to_value(&error).unwrap(), error.to_string())
+        }
+
+        /// The shell keeps the code, fields and log text the core wrapper gave these failures.
+        #[test]
+        fn capture_errors_keep_their_code_and_text() {
+            let errors: [fn() -> CaptureError; 6] = [
+                || CaptureError::EmptySelection,
+                || CaptureError::SourceUnavailable(UnavailableReason::ImageMissing),
+                || CaptureError::SourceChanged,
+                || CaptureError::Sealed,
+                || CaptureError::Pixels("crop".into()),
+                || CaptureError::History(HistoryError::NotAccepted),
+            ];
+            for error in errors {
+                assert_eq!(
+                    wire(CommandError::from(error())),
+                    wire(kinshoko_core::CommandError::from(error()))
+                );
+            }
+            // The source check used to convert the reason itself; it now goes through CaptureError.
+            assert_eq!(
+                wire(CommandError::from(CaptureError::SourceUnavailable(
+                    UnavailableReason::ImageMissing
+                ))),
+                wire(kinshoko_core::CommandError::from(
+                    UnavailableReason::ImageMissing
+                ))
+            );
+            assert_eq!(
+                wire(CommandError::from(PinError::CropOutsideImage)),
+                wire(kinshoko_core::CommandError::from(
+                    PinError::CropOutsideImage
+                ))
+            );
+            assert_eq!(
+                wire(CommandError::from(CaptureError::History(
+                    HistoryError::NotAccepted
+                ))),
+                (
+                    serde_json::json!({ "code": "collectFailed", "cause": { "code": "captureNotAccepted" } }),
+                    "收藏失败：资料库没有收下这张截图".to_owned()
+                )
+            );
+        }
+
+        #[test]
+        fn dropped_image_errors_keep_their_code_and_text() {
+            let errors: [fn() -> DroppedImageError; 3] = [
+                || DroppedImageError::Empty,
+                || DroppedImageError::Decode("unexpected end of file".into()),
+                || DroppedImageError::Unsupported,
+            ];
+            for error in errors {
+                assert_eq!(
+                    wire(CommandError::from(error())),
+                    (
+                        serde_json::to_value(ErrorKind::from(error())).unwrap(),
+                        error().to_string()
+                    )
+                );
+            }
+            assert_eq!(
+                wire(CommandError::from(DroppedImageError::Empty)),
+                (
+                    serde_json::json!({ "code": "importEmptyFile" }),
+                    "Empty file".to_owned()
+                )
+            );
+        }
+    }
+}
