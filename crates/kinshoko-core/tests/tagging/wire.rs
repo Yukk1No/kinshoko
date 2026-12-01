@@ -209,3 +209,21 @@ fn a_session_that_cannot_start_nests_the_tagger_failure() {
         "出错照常记进运行日志"
     );
 }
+
+/// 准备模型的失败（#875）照原来的错误代码与原文进状态。
+#[test]
+fn model_preparation_failures_keep_their_codes_and_text() {
+    let f = Fixture::new(1);
+    let missing = support::test_spec("missing", Device::Cpu, b"never published");
+    let tagging = f.start(slow_retry(f.config(vec![missing])));
+    tagging.download();
+    assert_eq!(
+        wire(&failed(&tagging)),
+        (
+            serde_json::json!({ "state": "failed", "reason": {
+                "code": "downloadRefused", "status": 404
+            } }),
+            vec!["下载失败：服务器返回 404".to_owned()]
+        )
+    );
+}

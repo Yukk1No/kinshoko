@@ -2,6 +2,8 @@
 //! `selected_tags.csv`）导入本机。按大小与 SHA-256 认出是哪个内置模型，校验不过的不装。
 //! 资料库用临时目录里的真库；打标子进程用内存假实现。
 
+#[path = "model_package/errors.rs"]
+mod errors;
 mod support;
 
 use std::io::Write;
