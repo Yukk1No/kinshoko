@@ -1,13 +1,14 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use super::types::ImportFailure;
 use crate::reference_groups::GroupError;
 
 /// 资料库操作的错误。交给界面时转成错误代码，`Display` 是日志里的中文说明。
 #[derive(Debug)]
 pub enum Error {
     InvalidName,
-    TagDefinitions(Box<crate::CommandError>),
+    TagDefinitions(Box<TagDefinitionsCause>),
     NotEmpty(PathBuf),
     NotALibrary(PathBuf),
     UnknownImage,
@@ -45,9 +46,9 @@ pub enum Error {
     /// 资料库由旧版本写成，要先作为活动资料库打开一次（升级）才能在别处读取（#66）。
     OutdatedLibrary,
     /// 参考组包里的原图没能进库（读不出、解码失败或与包内记录不符，#68）。
-    PackageImage(Box<crate::CommandError>),
+    PackageImage(Box<ImageNotImported>),
     /// 订阅收进来的原图没能进库（读不出或解码失败，#368）。
-    SubscriptionImage(Box<crate::CommandError>),
+    SubscriptionImage(Box<ImageNotImported>),
     /// 导入时按“同库已有相同内容”只合并来源，提交前那份原图却已被永久删除：要重新暂存这份字节（#120）。
     MergeTargetGone,
     /// 永久删除只删回收站里的图。
@@ -76,7 +77,7 @@ pub enum Error {
 
 impl Error {
     /// 标签定义没保存的原因。
-    pub(crate) fn tag_definitions(cause: impl Into<crate::CommandError>) -> Self {
+    pub(crate) fn tag_definitions(cause: impl Into<TagDefinitionsCause>) -> Self {
         Error::TagDefinitions(Box::new(cause.into()))
     }
 
@@ -108,6 +109,85 @@ impl fmt::Display for ReferenceGroupsCause {
             ReferenceGroupsCause::Groups(error) => error.fmt(f),
             // 与应用壳 `groups_not_ready` 的原文逐字相同，由应用壳的测试守住。
             ReferenceGroupsCause::NotReady => f.write_str("参考组还没有准备好"),
+        }
+    }
+}
+
+/// 标签定义没保存的原因（#870）。
+#[derive(Debug)]
+pub enum TagDefinitionsCause {
+    /// 定义本身无效。过渡：`PortableTagDefinition::validate` 仍返回核心的命令错误，
+    /// 等 E08 #872 把它改成领域原因后，这个分支改装那个原因。
+    Invalid(Box<crate::CommandError>),
+    /// 同一个本地标签在一批里对应了两次。
+    DuplicateMapping,
+    /// 同一身份在一批里带着不同的定义。
+    ConflictingDefinitions,
+    /// 定义的命名空间与本地标签不同。
+    NamespaceMismatch,
+    /// 快照里标签的命名空间与它的定义不同。
+    SnapshotNamespaceMismatch,
+    /// 已对应这个身份的本地标签在另一个命名空间。
+    IdentityNamespaceConflict,
+    /// 定义无法写成 JSON。
+    Data(serde_json::Error),
+    /// 统一标签目录给不出这个资料库的定义（备份恢复时）。
+    Catalog(Box<crate::tag_catalog::CatalogError>),
+}
+
+/// 过渡：装 `PortableTagDefinition::validate` 的结果，E08 #872 后去掉。
+impl From<crate::CommandError> for TagDefinitionsCause {
+    fn from(error: crate::CommandError) -> Self {
+        TagDefinitionsCause::Invalid(Box::new(error))
+    }
+}
+
+impl From<crate::tag_catalog::CatalogError> for TagDefinitionsCause {
+    fn from(error: crate::tag_catalog::CatalogError) -> Self {
+        TagDefinitionsCause::Catalog(Box::new(error))
+    }
+}
+
+impl From<serde_json::Error> for TagDefinitionsCause {
+    fn from(error: serde_json::Error) -> Self {
+        TagDefinitionsCause::Data(error)
+    }
+}
+
+// 不上界面：原因交给界面时转成错误代码（error_projection），Display 只进日志
+impl fmt::Display for TagDefinitionsCause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TagDefinitionsCause::Invalid(error) => error.fmt(f),
+            TagDefinitionsCause::DuplicateMapping => f.write_str("本地标签对应重复"),
+            TagDefinitionsCause::ConflictingDefinitions => f.write_str("同一身份包含不同定义"),
+            TagDefinitionsCause::NamespaceMismatch => f.write_str("命名空间不一致"),
+            TagDefinitionsCause::SnapshotNamespaceMismatch => f.write_str("快照命名空间与定义不同"),
+            TagDefinitionsCause::IdentityNamespaceConflict => f.write_str("同一身份命名空间冲突"),
+            TagDefinitionsCause::Data(error) => error.fmt(f),
+            TagDefinitionsCause::Catalog(error) => error.fmt(f),
+        }
+    }
+}
+
+/// 参考组包或订阅收进来的原图没能进库的原因（#870）。
+#[derive(Debug)]
+pub enum ImageNotImported {
+    /// 读取或核对失败，附原因。
+    ReadFailed(ImportFailure),
+    /// 文件为空。
+    EmptyFile,
+    /// 不是支持的图片格式。
+    Unsupported,
+}
+
+// 不上界面：原因交给界面时转成错误代码（error_projection），Display 只进日志
+impl fmt::Display for ImageNotImported {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ImageNotImported::ReadFailed(reason) => reason.fmt(f),
+            ImageNotImported::EmptyFile => f.write_str("Empty file"),
+            ImageNotImported::Unsupported => f.write_str("不是支持的图片格式"),
         }
     }
 }

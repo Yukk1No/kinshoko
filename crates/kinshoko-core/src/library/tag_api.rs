@@ -282,18 +282,13 @@ impl Library {
 /// 解释一次包或订阅导入的单项结果：只有真正把字节放进资料库的结果才有参考图。
 fn imported_image_id(
     outcome: ImportOutcome,
-    error: fn(Box<crate::CommandError>) -> Error,
+    error: fn(Box<ImageNotImported>) -> Error,
 ) -> Result<String, Error> {
-    match outcome {
-        ImportOutcome::ReadFailed { reason } => Err(error(Box::new(reason.into()))),
-        ImportOutcome::EmptyFile => Err(error(Box::new(crate::CommandError::new(
-            crate::command_error::ErrorKind::ImportEmptyFile,
-            "Empty file",
-        )))),
-        ImportOutcome::Unsupported => Err(error(Box::new(crate::CommandError::new(
-            crate::command_error::ErrorKind::PackageImageUnsupported,
-            "不是支持的图片格式",
-        )))),
-        other => Ok(other.image_id().expect("进库的结果都有参考图").to_owned()),
-    }
+    let cause = match outcome {
+        ImportOutcome::ReadFailed { reason } => ImageNotImported::ReadFailed(reason),
+        ImportOutcome::EmptyFile => ImageNotImported::EmptyFile,
+        ImportOutcome::Unsupported => ImageNotImported::Unsupported,
+        other => return Ok(other.image_id().expect("进库的结果都有参考图").to_owned()),
+    };
+    Err(error(Box::new(cause)))
 }

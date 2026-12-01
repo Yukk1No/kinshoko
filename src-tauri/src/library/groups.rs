@@ -1,7 +1,9 @@
 //! Thin adapter for application groups. No active library is required or mutated.
+//! 命令拒绝在应用壳投影（#870）；新建与撤销仍经 core 包装的会话入口，在边界转一次。
 
 use super::*;
-use kinshoko_core::CommandError;
+use crate::blocking;
+use crate::command_error::CommandError;
 use kinshoko_core::tag_catalog::{CatalogGroupEdit, CatalogGroupView, DeletedCatalogGroup};
 
 #[tauri::command]
@@ -27,10 +29,10 @@ pub(super) async fn create_shared_tag_group<R: Runtime>(
     name: String,
     namespace: Option<TagNamespace>,
 ) -> Result<String, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let mut created = None;
         let outcome = app.state::<LibraryState>().session.with_current_lens(
-            CommandError::from,
+            kinshoko_core::CommandError::from,
             |workspace, device, catalog, safe| {
                 // Existing source groups enroll before a new group is appended.
                 workspace.status(device, catalog, safe)?;
@@ -43,11 +45,11 @@ pub(super) async fn create_shared_tag_group<R: Runtime>(
             Ok(id) => id,
             Err(error) if error.kind == ErrorKind::LensChanged => {
                 let Some(id) = created else {
-                    return Err(error);
+                    return Err(error.into());
                 };
                 id
             }
-            Err(error) => return Err(error),
+            Err(error) => return Err(error.into()),
         };
         publish(&app, AppNotice::TagGroupsChanged);
         Ok(id)
@@ -61,11 +63,12 @@ pub(super) async fn edit_shared_tag_group<R: Runtime>(
     edit: CatalogGroupEdit,
     safe_mode: bool,
 ) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let mut committed = false;
-        let outcome = app.state::<LibraryState>().session.with_lens(
+        let outcome = app.state::<LibraryState>().session.with_lens_at(
             safe_mode,
             Hold::Confirmed,
+            Location::caller(),
             |workspace, device, catalog| {
                 workspace.edit_group(device, catalog, &edit, safe_mode)?;
                 committed = true;
@@ -88,11 +91,12 @@ pub(super) async fn delete_shared_tag_group<R: Runtime>(
     group_id: String,
     safe_mode: bool,
 ) -> Result<DeletedCatalogGroup, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         // 删除一提交就把快照交回界面：这之后即使安全模式变了也不再报错，否则撤销就丢了。
-        let deleted = app.state::<LibraryState>().session.with_lens(
+        let deleted = app.state::<LibraryState>().session.with_lens_at(
             safe_mode,
             Hold::Read,
+            Location::caller(),
             |_, _, catalog| catalog.delete_group(&group_id),
         )?;
         publish(&app, AppNotice::TagGroupsChanged);
@@ -107,7 +111,7 @@ pub(super) async fn restore_shared_tag_group<R: Runtime>(
     app: AppHandle<R>,
     deleted: DeletedCatalogGroup,
 ) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         // 撤销只放回配置，不看哪种显示范围；提示出现后安全模式变了也照样能撤销。
         app.state::<LibraryState>()
             .session

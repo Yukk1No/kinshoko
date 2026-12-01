@@ -20,6 +20,7 @@ mod eagle;
 mod import;
 mod permanent_delete;
 mod subscription;
+mod tag_definitions;
 
 fn path(p: &Path) -> String {
     p.display().to_string()
@@ -42,7 +43,7 @@ impl From<library::Error> for ErrorKind {
         match e {
             E::InvalidName => ErrorKind::InvalidLibraryName,
             E::TagDefinitions(cause) => ErrorKind::TagDefinitionsNotSaved {
-                cause: Box::new(cause.kind),
+                cause: Box::new((*cause).into()),
             },
             E::NotEmpty(p) => ErrorKind::NotEmpty { path: path(&p) },
             E::NotALibrary(p) => ErrorKind::NotALibrary { path: path(&p) },
@@ -71,7 +72,7 @@ impl From<library::Error> for ErrorKind {
             E::LensChanged => ErrorKind::LensChanged,
             E::OutdatedLibrary => ErrorKind::OutdatedLibrary,
             E::PackageImage(cause) => ErrorKind::PackageImage {
-                cause: Box::new(cause.kind),
+                cause: Box::new((*cause).into()),
             },
             E::MergeTargetGone => ErrorKind::MergeTargetGone,
             E::NotInTrash => ErrorKind::NotInTrash,
