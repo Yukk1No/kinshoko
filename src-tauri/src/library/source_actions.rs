@@ -64,15 +64,286 @@ pub(super) async fn workspace_source_group<R: Runtime>(
             origin.y + s.y + (s.height / 2) as i32,
         ))
     });
-    blocking(move || {
-        let pin =
-            app.state::<LibraryState>()
+    blocking(move || join_group(&app, &target, safe_mode, &group_id, centre)).await
+}
+
+/// 来源在视角里核对完、放开锁之后，才改参考组与桌面。
+fn join_group<R: Runtime>(
+    app: &AppHandle<R>,
+    target: &WorkspaceSourceTarget,
+    safe_mode: bool,
+    group_id: &str,
+    centre: Option<(i32, i32)>,
+) -> Result<kinshoko_core::reference_groups::ReferenceGroup, CommandError> {
+    let pin =
+        app.state::<LibraryState>()
+            .session
+            .with_lens(safe_mode, Hold::Commit, |w, d, c| {
+                w.source_reference(d, c, target, safe_mode)
+            })?;
+    crate::desktop::add_to_reference_group(app, group_id, pin, centre)
+        .ok_or_else(groups_not_ready)?
+}
+
+#[cfg(test)]
+mod tests {
+    //! 来源整理与“加入参考组”失败时的错误代码、原文与写入通知（#859）。
+
+    use std::panic::Location;
+    use std::path::PathBuf;
+
+    use kinshoko_core::library::Error as LibraryError;
+    use kinshoko_core::workspace::WorkspaceQuery;
+    use serde_json::json;
+    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+    use super::*;
+    use crate::app_notice::AppNotices;
+
+    #[derive(Default)]
+    struct Writes(Mutex<usize>);
+
+    fn count_writes(app: &AppHandle<MockRuntime>, notice: &AppNotice) {
+        if matches!(notice, AppNotice::LibraryWriteCommitted) {
+            *lock(&app.state::<Writes>().0) += 1;
+        }
+    }
+
+    /// 错误送到界面的 JSON 与写进运行日志的原文。
+    fn rejected<E: serde::Serialize + std::fmt::Display>(error: &E) -> (serde_json::Value, String) {
+        (serde_json::to_value(error).unwrap(), error.to_string())
+    }
+
+    struct Fixture {
+        app: tauri::App<MockRuntime>,
+        /// A、B 两个已登记的资料库各一张不同的图，A 是活动资料库。
+        sources: [WorkspaceSourceTarget; 2],
+        originals: [PathBuf; 2],
+        _dir: tempfile::TempDir,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let app = mock_builder()
+            .manage(LibraryState::new(
+                dir.path().join("device"),
+                SafeMode::from(true),
+            ))
+            .manage(Writes::default())
+            .manage(AppNotices::<MockRuntime>::new(vec![count_writes]))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let session = &app.state::<LibraryState>().inner().session;
+        let mut imported = Vec::new();
+        for (name, shade) in [("A", 10u8), ("B", 200u8)] {
+            let root = dir.path().join(name);
+            let library = if name == "A" {
+                session
+                    .with_libraries(|device| device.create(&root, name))
+                    .unwrap()
+            } else {
+                let library = Arc::new(Library::create(&root, name).unwrap());
+                session
+                    .with_libraries(|device| device.add_registration(&root))
+                    .unwrap();
+                library
+            };
+            let png = dir.path().join(format!("{name}.png"));
+            image::RgbaImage::from_pixel(4, 4, image::Rgba([shade, 2, 3, 255]))
+                .save(&png)
+                .unwrap();
+            let report = library.import(ImportSource { paths: vec![png] }).wait();
+            let image_id = report.items[0].outcome.image_id().unwrap().to_string();
+            let original = library.original_path(&image_id).unwrap();
+            imported.push((library.info().id.clone(), image_id, original));
+        }
+        let cards = session
+            .with_lens_at(true, Hold::Read, Location::caller(), |w, d, c| {
+                w.browse(
+                    d,
+                    c,
+                    &WorkspaceQuery {
+                        scope: Default::default(),
+                        conditions: Default::default(),
+                        cursor: None,
+                        limit: 10,
+                        known_placeholders: Vec::new(),
+                        stack_sets: false,
+                    },
+                    true,
+                )
+            })
+            .unwrap()
+            .cards;
+        let target = |(library_id, image_id, _): &(String, String, PathBuf)| {
+            let card = cards
+                .iter()
+                .find(|card| card.sources.iter().any(|s| &s.image_id == image_id))
+                .unwrap();
+            WorkspaceSourceTarget {
+                library_id: library_id.clone(),
+                image_id: image_id.clone(),
+                content_id: card.id.clone(),
+            }
+        };
+        Fixture {
+            sources: [target(&imported[0]), target(&imported[1])],
+            originals: [imported[0].2.clone(), imported[1].2.clone()],
+            app,
+            _dir: dir,
+        }
+    }
+
+    impl Fixture {
+        fn handle(&self) -> AppHandle<MockRuntime> {
+            self.app.handle().clone()
+        }
+
+        fn writes(&self) -> usize {
+            *lock(&self.app.state::<Writes>().0)
+        }
+
+        fn note(&self, index: usize) -> Option<String> {
+            let target = &self.sources[index];
+            self.app
+                .state::<LibraryState>()
                 .session
-                .with_lens(safe_mode, Hold::Commit, |w, d, c| {
-                    w.source_reference(d, c, &target, safe_mode)
-                })?;
-        crate::desktop::add_to_reference_group(&app, &group_id, pin, centre)
-            .ok_or_else(groups_not_ready)?
-    })
-    .await
+                .with_libraries(|device| device.read(&target.library_id))
+                .unwrap()
+                .image(&target.image_id)
+                .unwrap()
+                .note
+                .manual
+        }
+
+        fn edit(
+            &self,
+            targets: Vec<WorkspaceSourceTarget>,
+            safe_mode: bool,
+        ) -> Vec<LibraryBatchFailure> {
+            tauri::async_runtime::block_on(workspace_edit_sources(
+                self.handle(),
+                targets,
+                safe_mode,
+                vec![ImageEdit::SetNote {
+                    text: "note".into(),
+                }],
+            ))
+            .unwrap()
+        }
+
+        fn group(
+            &self,
+            target: WorkspaceSourceTarget,
+            safe_mode: bool,
+        ) -> (serde_json::Value, String) {
+            let error = join_group(&self.handle(), &target, safe_mode, "group", None).unwrap_err();
+            rejected(&error)
+        }
+    }
+
+    fn changed(target: &WorkspaceSourceTarget) -> WorkspaceSourceTarget {
+        WorkspaceSourceTarget {
+            content_id: "another-file".into(),
+            ..target.clone()
+        }
+    }
+
+    fn missing(target: &WorkspaceSourceTarget) -> WorkspaceSourceTarget {
+        WorkspaceSourceTarget {
+            library_id: "missing".into(),
+            ..target.clone()
+        }
+    }
+
+    /// 按资料库的失败：送到界面的 JSON 与运行日志的原文。
+    fn listed(failures: &[LibraryBatchFailure]) -> Vec<(serde_json::Value, String)> {
+        failures
+            .iter()
+            .map(|failure| {
+                (
+                    serde_json::to_value(failure).unwrap(),
+                    failure.error.to_string(),
+                )
+            })
+            .collect()
+    }
+
+    /// 一个资料库失败不影响另一个：失败的列进结果，写成的发一次写入通知。
+    /// （只写活动资料库 A：测试里没有装配打标，不切换可写句柄。）
+    #[test]
+    fn a_failing_library_is_listed_and_the_written_one_is_announced_once() {
+        let fixture = fixture();
+        let [a, _] = fixture.sources.clone();
+        let failures = fixture.edit(vec![a.clone(), missing(&a)], true);
+        assert_eq!(
+            listed(&failures),
+            vec![(
+                json!({ "libraryId": "missing", "error": { "code": "unknownLibrary" } }),
+                DeviceLibraryError::UnknownLibrary.to_string()
+            )]
+        );
+        assert_eq!(fixture.note(0).as_deref(), Some("note"));
+        assert_eq!(fixture.writes(), 1);
+    }
+
+    /// 全部失败时不发写入通知；来源变了、视角失效和取不到可写句柄都按资料库列出，整条命令照常返回。
+    #[test]
+    fn when_every_library_fails_nothing_is_announced() {
+        let fixture = fixture();
+        let [a, _] = fixture.sources.clone();
+        let failures = fixture.edit(vec![changed(&a), missing(&a)], true);
+        assert_eq!(
+            listed(&failures),
+            vec![
+                (
+                    json!({ "libraryId": a.library_id, "error": { "code": "sourceChanged" } }),
+                    LibraryError::SourceChanged.to_string()
+                ),
+                (
+                    json!({ "libraryId": "missing", "error": { "code": "unknownLibrary" } }),
+                    DeviceLibraryError::UnknownLibrary.to_string()
+                ),
+            ]
+        );
+        let failures = fixture.edit(vec![a.clone()], false);
+        assert_eq!(
+            listed(&failures),
+            vec![(
+                json!({ "libraryId": a.library_id, "error": { "code": "lensChanged" } }),
+                LibraryError::LensChanged.to_string()
+            )]
+        );
+        assert_eq!(fixture.note(0), None);
+        assert_eq!(fixture.writes(), 0);
+    }
+
+    /// 加入参考组先在视角里核对来源，核对不过不碰参考组；核对过了，桌面还没装好时报参考组没准备好。
+    #[test]
+    fn joining_a_group_checks_the_source_before_the_desktop() {
+        let fixture = fixture();
+        let [a, b] = fixture.sources.clone();
+        assert_eq!(
+            fixture.group(changed(&a), true),
+            (
+                json!({ "code": "sourceChanged" }),
+                LibraryError::SourceChanged.to_string()
+            )
+        );
+        assert_eq!(
+            fixture.group(a.clone(), false),
+            (
+                json!({ "code": "lensChanged" }),
+                LibraryError::LensChanged.to_string()
+            )
+        );
+        std::fs::remove_file(&fixture.originals[1]).unwrap();
+        let (missing, _) = fixture.group(b, true);
+        assert_eq!(missing, json!({ "code": "sourceOriginalMissing" }));
+        assert_eq!(fixture.group(a, true), rejected(&groups_not_ready()));
+        assert_eq!(
+            rejected(&groups_not_ready()).0,
+            json!({ "code": "referenceGroupsNotReady" })
+        );
+    }
 }
