@@ -74,7 +74,7 @@ fn tag_names_safe_mode_changed() -> CommandError {
     )
 }
 
-/// 在 `grant` 记下的视角里改统一目录的名称。改成之后不论视角是否失效都刷新名称；视角在这之间
+/// 改统一目录的名称，事后按开头记下的 `grant` 复核。改成之后不论视角是否失效都刷新名称；视角在这之间
 /// 变过就报 `lapsed`，不把结果交回界面。改之前的失败直接报出，不刷新。
 #[track_caller]
 pub(super) fn write_names<R: Runtime, T>(
@@ -89,10 +89,12 @@ pub(super) fn write_names<R: Runtime, T>(
     ) -> Result<T, CatalogError>,
 ) -> Result<T, CommandError> {
     let state = app.state::<LibraryState>();
+    // 写入按此刻设置里的开关检查可见性，和读取一样；`grant` 只用来事后复核。
+    let safe = state.session.safe_mode().lens().on();
     let written = state
         .session
         .with_workspace_resources(|workspace, libraries, catalog| {
-            write(workspace, libraries, catalog, grant.on())
+            write(workspace, libraries, catalog, safe)
         })?;
     refresh_labels(app, &state)?;
     if !state.session.is_grant_current(&grant) {
