@@ -248,3 +248,201 @@ pub(super) async fn external_suggestions<R: Runtime>(
 ) -> Result<Vec<String>, CommandError> {
     blocking(move || Ok(external_vocabulary(&app)?.suggest(&text, limit as usize))).await
 }
+
+#[cfg(test)]
+mod tests {
+    //! 查找、近似对应与固定保存目标的命令失败时的错误代码与原文（#860）。
+
+    use kinshoko_core::DeviceLibraryError;
+    use kinshoko_core::library::Error as LibraryError;
+    use serde_json::json;
+    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+    use super::*;
+    use crate::app_notice::AppNotices;
+
+    #[derive(Default)]
+    struct Writes(std::sync::Mutex<usize>);
+
+    fn count_writes(app: &AppHandle<MockRuntime>, notice: &AppNotice) {
+        if matches!(notice, AppNotice::LibraryWriteCommitted) {
+            *lock(&app.state::<Writes>().0) += 1;
+        }
+    }
+
+    /// 错误送到界面的 JSON 与写进运行日志的原文。
+    fn rejected<T, E: serde::Serialize + std::fmt::Display>(
+        result: Result<T, E>,
+    ) -> (serde_json::Value, String) {
+        let Err(error) = result else {
+            panic!("the command succeeded")
+        };
+        (serde_json::to_value(&error).unwrap(), error.to_string())
+    }
+
+    struct Fixture {
+        app: tauri::App<MockRuntime>,
+        library_id: String,
+        tag_ids: [String; 2],
+        _dir: tempfile::TempDir,
+    }
+
+    /// 一个已登记的资料库，带两个标签。
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let app = mock_builder()
+            .manage(LibraryState::new(
+                dir.path().join("device"),
+                SafeMode::from(true),
+            ))
+            .manage(Writes::default())
+            .manage(AppNotices::<MockRuntime>::new(vec![count_writes]))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let library = app
+            .state::<LibraryState>()
+            .session
+            .with_libraries(|device| device.create(&dir.path().join("A"), "A"))
+            .unwrap();
+        let png = dir.path().join("a.png");
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 2, 3, 255]))
+            .save(&png)
+            .unwrap();
+        let report = library.import(ImportSource { paths: vec![png] }).wait();
+        let image_id = report.items[0].outcome.image_id().unwrap().to_string();
+        let tags = ["blue_sky", "aqua"].map(|name| kinshoko_core::library::SourceTag {
+            tag: kinshoko_core::library::TagRef::External {
+                namespace: TagNamespace::General,
+                name: name.into(),
+            },
+            score: None,
+        });
+        library
+            .replace_source_tags(
+                &kinshoko_core::library::FactSource::model("test"),
+                &image_id,
+                &tags,
+            )
+            .unwrap();
+        let tags = library.vocabulary().unwrap().tags;
+        let tag_ids = [tags[0].id.clone(), tags[1].id.clone()];
+        Fixture {
+            library_id: library.info().id.clone(),
+            tag_ids,
+            app,
+            _dir: dir,
+        }
+    }
+
+    impl Fixture {
+        fn handle(&self) -> AppHandle<MockRuntime> {
+            self.app.handle().clone()
+        }
+
+        fn writes(&self) -> usize {
+            *lock(&self.app.state::<Writes>().0)
+        }
+    }
+
+    fn unknown_library() -> (serde_json::Value, String) {
+        (
+            json!({ "code": "unknownLibrary" }),
+            DeviceLibraryError::UnknownLibrary.to_string(),
+        )
+    }
+
+    #[test]
+    fn approx_rejections_keep_their_codes_and_text() {
+        let f = fixture();
+        let approx = |library_id: &str, a: &str, b: &str| {
+            tauri::async_runtime::block_on(set_tag_approx(
+                f.handle(),
+                library_id.into(),
+                a.into(),
+                b.into(),
+                ApproxRelation::Similar,
+            ))
+        };
+        let [a, b] = &f.tag_ids;
+        assert_eq!(rejected(approx("missing", a, b)), unknown_library());
+        assert_eq!(
+            rejected(approx(&f.library_id, a, a)),
+            (
+                json!({ "code": "sameTag" }),
+                LibraryError::SameTag.to_string()
+            )
+        );
+        assert_eq!(
+            rejected(approx(&f.library_id, a, "no-such-tag")),
+            (
+                json!({ "code": "unknownTag" }),
+                LibraryError::UnknownTag.to_string()
+            )
+        );
+        approx(&f.library_id, a, b).unwrap();
+    }
+
+    /// 未登记的资料库与界面视角跟资料库不同（刚切换）时的拒绝。
+    #[test]
+    fn search_candidates_reject_an_unknown_library_and_a_changed_lens() {
+        let f = fixture();
+        let candidates = |library_id: &str, safe_mode: bool| {
+            tauri::async_runtime::block_on(search_candidates(
+                f.handle(),
+                f.app.state::<LibraryState>(),
+                library_id.into(),
+                "blue".into(),
+                "en".into(),
+                10,
+                safe_mode,
+            ))
+        };
+        assert_eq!(rejected(candidates("missing", true)), unknown_library());
+        assert_eq!(
+            rejected(candidates(&f.library_id, false)),
+            (
+                json!({ "code": "lensChanged" }),
+                LibraryError::LensChanged.to_string()
+            )
+        );
+        assert!(!candidates(&f.library_id, true).unwrap().is_empty());
+    }
+
+    /// 固定保存目标先取到资料库；写不成时不发写入通知，写成了发一次。
+    #[test]
+    fn source_name_language_resolves_its_library_before_writing() {
+        let f = fixture();
+        let set = |library_id: &str, tag_id: &str| {
+            tauri::async_runtime::block_on(set_source_name_lang(
+                f.handle(),
+                library_id.into(),
+                tag_id.into(),
+                "blue_sky".into(),
+                "ja".into(),
+            ))
+        };
+        assert_eq!(rejected(set("missing", &f.tag_ids[0])), unknown_library());
+        assert_eq!(
+            rejected(set(&f.library_id, "no-such-tag")),
+            (
+                json!({ "code": "unknownTag" }),
+                LibraryError::UnknownTag.to_string()
+            )
+        );
+        assert_eq!(f.writes(), 0);
+        let mapped = tauri::async_runtime::block_on(map_tag_external(
+            f.handle(),
+            "missing".into(),
+            f.tag_ids[0].clone(),
+            "blue_sky".into(),
+        ));
+        assert_eq!(rejected(mapped), unknown_library());
+        let mapping = tauri::async_runtime::block_on(eagle_tag_mapping(
+            f.handle(),
+            "missing".into(),
+            "en".into(),
+        ));
+        assert_eq!(rejected(mapping), unknown_library());
+        assert_eq!(f.writes(), 0);
+    }
+}
