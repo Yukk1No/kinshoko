@@ -142,3 +142,372 @@ pub(super) async fn remove_tag_alias<R: Runtime>(
     )
     .await
 }
+
+#[cfg(test)]
+mod tests {
+    //! 标签编辑与定义的命令失败时送到界面的错误代码、运行日志的原文与写入通知（#870）。
+
+    use kinshoko_core::DeviceLibraryError;
+    use kinshoko_core::library::TagRef;
+    use serde_json::{Value, json};
+    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+    use super::*;
+    use crate::app_notice::AppNotices;
+
+    #[derive(Default)]
+    struct Writes(Mutex<usize>);
+
+    fn count_writes(app: &AppHandle<MockRuntime>, notice: &AppNotice) {
+        if matches!(notice, AppNotice::LibraryWriteCommitted) {
+            *lock(&app.state::<Writes>().0) += 1;
+        }
+    }
+
+    /// 错误送到界面的 JSON 与写进运行日志的原文。
+    fn rejected<E: serde::Serialize + std::fmt::Display>(error: &E) -> (Value, String) {
+        (serde_json::to_value(error).unwrap(), error.to_string())
+    }
+
+    struct Fixture {
+        app: tauri::App<MockRuntime>,
+        library_id: String,
+        image_id: String,
+        _dir: tempfile::TempDir,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let app = mock_builder()
+            .manage(LibraryState::new(
+                dir.path().join("device"),
+                SafeMode::from(false),
+            ))
+            .manage(Writes::default())
+            .manage(AppNotices::<MockRuntime>::new(vec![count_writes]))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let library = app
+            .state::<LibraryState>()
+            .session
+            .with_libraries(|device| device.create(&dir.path().join("A"), "A"))
+            .unwrap();
+        let png = dir.path().join("a.png");
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 2, 3, 255]))
+            .save(&png)
+            .unwrap();
+        let report = library.import(ImportSource { paths: vec![png] }).wait();
+        Fixture {
+            library_id: library.info().id.clone(),
+            image_id: report.items[0].outcome.image_id().unwrap().to_string(),
+            app,
+            _dir: dir,
+        }
+    }
+
+    impl Fixture {
+        fn handle(&self) -> AppHandle<MockRuntime> {
+            self.app.handle().clone()
+        }
+
+        fn writes(&self) -> usize {
+            *lock(&self.app.state::<Writes>().0)
+        }
+    }
+
+    fn run<T>(command: impl std::future::Future<Output = T>) -> T {
+        tauri::async_runtime::block_on(command)
+    }
+
+    fn unknown_library() -> (Value, String) {
+        (
+            json!({ "code": "unknownLibrary" }),
+            DeviceLibraryError::UnknownLibrary.to_string(),
+        )
+    }
+
+    fn add(name: &str) -> Vec<TagEdit> {
+        vec![TagEdit::Add {
+            tag: TagRef::External {
+                namespace: TagNamespace::General,
+                name: name.into(),
+            },
+        }]
+    }
+
+    /// 标签整理在锁里复核图此刻可见：失败不发写入通知；写成后整理与定义发布各发一次。
+    #[test]
+    fn edit_tags_checks_visibility_and_announces_the_write_and_the_publication() {
+        let fixture = fixture();
+        let error = run(edit_tags(
+            fixture.handle(),
+            "nope".into(),
+            vec![fixture.image_id.clone()],
+            add("blue_eyes"),
+        ))
+        .unwrap_err();
+        assert_eq!(rejected(&error), unknown_library());
+        let error = run(edit_tags(
+            fixture.handle(),
+            fixture.library_id.clone(),
+            vec!["nope".into()],
+            add("blue_eyes"),
+        ))
+        .unwrap_err();
+        assert_eq!(
+            rejected(&error),
+            (
+                json!({ "code": "unknownImage" }),
+                kinshoko_core::library::Error::UnknownImage.to_string()
+            )
+        );
+        assert_eq!(fixture.writes(), 0);
+        run(edit_tags(
+            fixture.handle(),
+            fixture.library_id.clone(),
+            vec![fixture.image_id.clone()],
+            add("blue_eyes"),
+        ))
+        .unwrap();
+        assert_eq!(fixture.writes(), 2);
+    }
+
+    /// 词表与侧栏分组先按 id 取只读句柄：未登记的资料库报 `unknownLibrary`。
+    #[test]
+    fn library_reads_reject_an_unknown_library() {
+        let fixture = fixture();
+        run(edit_tags(
+            fixture.handle(),
+            fixture.library_id.clone(),
+            vec![fixture.image_id.clone()],
+            add("blue_eyes"),
+        ))
+        .unwrap();
+        let error = run(vocabulary(fixture.handle(), "nope".into())).unwrap_err();
+        assert_eq!(rejected(&error), unknown_library());
+        let error = run(tag_groups(fixture.handle(), "nope".into(), "zh-CN".into())).unwrap_err();
+        assert_eq!(rejected(&error), unknown_library());
+        let words = run(vocabulary(fixture.handle(), fixture.library_id.clone())).unwrap();
+        assert!(!words.tags.is_empty());
+        run(tag_groups(
+            fixture.handle(),
+            fixture.library_id.clone(),
+            "zh-CN".into(),
+        ))
+        .unwrap();
+    }
+
+    /// 改标签对应：读不到资料库、没有这个对应时直接报错，不发布定义、不发写入通知。
+    #[test]
+    fn correcting_a_mapping_rejects_an_unknown_library_or_mapping() {
+        let fixture = fixture();
+        run(edit_tags(
+            fixture.handle(),
+            fixture.library_id.clone(),
+            vec![fixture.image_id.clone()],
+            add("blue_eyes"),
+        ))
+        .unwrap();
+        let writes = fixture.writes();
+        let error = run(correct_tag_mapping(
+            fixture.handle(),
+            "nope".into(),
+            "tag".into(),
+            CatalogCorrection::Separate,
+        ))
+        .unwrap_err();
+        assert_eq!(rejected(&error), unknown_library());
+        let error = run(correct_tag_mapping(
+            fixture.handle(),
+            fixture.library_id.clone(),
+            "nope".into(),
+            CatalogCorrection::Separate,
+        ))
+        .unwrap_err();
+        assert_eq!(
+            rejected(&error),
+            (
+                json!({ "code": "catalogUnknownMapping" }),
+                CatalogError::UnknownMapping.to_string()
+            )
+        );
+        assert_eq!(fixture.writes(), writes);
+        let workspace = run(inspect_tag_catalog(fixture.handle())).unwrap();
+        assert!(!workspace.catalog.tags.is_empty());
+    }
+
+    /// 别名经名称入口：未登记的资料库报 `unknownLibrary`。
+    #[test]
+    fn alias_edits_reject_an_unknown_library() {
+        let fixture = fixture();
+        let error = run(remove_tag_alias(
+            fixture.handle(),
+            "nope".into(),
+            "tag".into(),
+            "alias".into(),
+        ))
+        .unwrap_err();
+        assert_eq!(rejected(&error), unknown_library());
+    }
+
+    /// 发布标签定义的失败：代码包在 `tagDefinitionsNotSaved` 里，原文带“标签定义未保存：”。
+    #[test]
+    fn definition_failures_keep_their_codes_and_text() {
+        let fixture = fixture();
+        run(edit_tags(
+            fixture.handle(),
+            fixture.library_id.clone(),
+            vec![fixture.image_id.clone()],
+            [add("blue_eyes"), add("aqua_eyes")].concat(),
+        ))
+        .unwrap();
+        let library = fixture
+            .app
+            .state::<LibraryState>()
+            .session
+            .with_libraries(|device| device.write(&fixture.library_id))
+            .unwrap();
+        let bindings = library.tag_definition_dependencies().unwrap();
+        assert_eq!(bindings.len(), 2);
+        let rejected = |bindings: &[kinshoko_core::portable_tags::PortableTagBinding]| {
+            rejected(&CommandError::from(
+                library.publish_tag_definitions(bindings).unwrap_err(),
+            ))
+        };
+        let not_saved = |code: &str, text: &str| {
+            (
+                json!({ "code": "tagDefinitionsNotSaved", "cause": { "code": code } }),
+                format!("标签定义未保存：{text}"),
+            )
+        };
+
+        let mut invalid = bindings[0].clone();
+        invalid.definition.id = String::new();
+        assert_eq!(
+            rejected(&[invalid]),
+            not_saved("invalidTagIdentity", "统一标签身份无效")
+        );
+        assert_eq!(
+            rejected(&[bindings[0].clone(), bindings[0].clone()]),
+            not_saved("duplicateTagMapping", "本地标签对应重复")
+        );
+        let mut conflicting = bindings[1].clone();
+        conflicting.definition.id = bindings[0].definition.id.clone();
+        assert_eq!(
+            rejected(&[bindings[0].clone(), conflicting]),
+            not_saved("conflictingTagDefinitions", "同一身份包含不同定义")
+        );
+        let mut moved = bindings[0].clone();
+        moved.definition.namespace = TagNamespace::Character;
+        assert_eq!(
+            rejected(&[moved]),
+            not_saved("tagNamespaceMismatch", "命名空间不一致")
+        );
+    }
+
+    /// 订阅收进来的原图没能进库：投影成带原文的 `message`。
+    #[test]
+    fn a_subscription_image_that_is_not_imported_keeps_its_text() {
+        let fixture = fixture();
+        let library = fixture
+            .app
+            .state::<LibraryState>()
+            .session
+            .with_libraries(|device| device.write(&fixture.library_id))
+            .unwrap();
+        let page = kinshoko_core::library::SubscriptionPage {
+            source: "pixiv".into(),
+            work_id: "1".into(),
+            page: 0,
+            original_name: "1_p0.png".into(),
+            page_url: "https://www.pixiv.net/artworks/1".into(),
+            author: None,
+            tags: Vec::new(),
+            explicit: false,
+            collected_at: 1,
+        };
+        let message = |bytes: &[u8]| {
+            rejected(&CommandError::from(
+                library
+                    .import_from_subscription(page.clone(), bytes)
+                    .unwrap_err(),
+            ))
+        };
+        let text = |why: &str| format!("订阅收进来的图没能导入：{why}");
+        assert_eq!(
+            message(b""),
+            (
+                json!({ "code": "message", "message": text("Empty file") }),
+                text("Empty file")
+            )
+        );
+        assert_eq!(
+            message(b"not an image"),
+            (
+                json!({ "code": "message", "message": text("不是支持的图片格式") }),
+                text("不是支持的图片格式")
+            )
+        );
+    }
+
+    /// 参考组包里的原图没能进库：原因包在 `packageImage` 里。
+    #[test]
+    fn a_package_image_that_is_not_imported_keeps_its_cause() {
+        let fixture = fixture();
+        let library = fixture
+            .app
+            .state::<LibraryState>()
+            .session
+            .with_libraries(|device| device.write(&fixture.library_id))
+            .unwrap();
+        let snapshot = library
+            .take_reference_lens()
+            .unwrap()
+            .snapshot(&fixture.image_id)
+            .unwrap();
+        let origin = kinshoko_core::library::PackageOrigin {
+            package_id: "fixture".into(),
+            source_library_id: fixture.library_id.clone(),
+            source_image_id: fixture.image_id.clone(),
+            group_id: "fixture-group".into(),
+            group_name: "参考组".into(),
+            exported_at: 1,
+            location: "fixture.kinshoko-group".into(),
+        };
+        let rejected = |bytes: &[u8]| {
+            rejected(&CommandError::from(
+                library
+                    .import_from_package(&origin, bytes, &snapshot)
+                    .unwrap_err(),
+            ))
+        };
+        let not_imported = |cause: Value, why: &str| {
+            (
+                json!({ "code": "packageImage", "cause": cause }),
+                format!("参考组包里的原图没能导入：{why}"),
+            )
+        };
+        assert_eq!(
+            rejected(b""),
+            not_imported(json!({ "code": "importEmptyFile" }), "Empty file")
+        );
+        assert_eq!(
+            rejected(b"not an image"),
+            not_imported(
+                json!({ "code": "packageImageUnsupported" }),
+                "不是支持的图片格式"
+            )
+        );
+        let mut other = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 2, 3, 255]))
+            .write_to(&mut other, image::ImageFormat::Png)
+            .unwrap();
+        assert_eq!(
+            rejected(other.get_ref()),
+            not_imported(
+                json!({ "code": "packageShaMismatch" }),
+                "与参考组包记录的 SHA-256 不符"
+            )
+        );
+    }
+}
