@@ -1,7 +1,6 @@
 //! 框选完成：在可见性提交门内再核对一次冻结的来源，解码、写截图历史，再钉住或复制。
 
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
 use std::time::Duration;
 #[cfg(debug_assertions)]
 use std::time::Instant;
@@ -11,10 +10,13 @@ use kinshoko_core::desktop::{
 };
 use kinshoko_core::diagnostics::LogEvent;
 use kinshoko_core::reference_groups::ReferenceSource;
+use kinshoko_core::session::Grant;
+use kinshoko_core::{VisibilityPermit, WorkspaceSession};
 use tauri::{AppHandle, Manager};
 
 use super::{CloseOnDrop, Pending, Session};
-use crate::blocking::blocking;
+use crate::blocking;
+use crate::command_error::CommandError;
 use crate::desktop::{clipboard::PreparedImage, history_changed, lock, pins, state};
 
 /// Recheck the frozen source after decoding, while the final visibility permit is held.
@@ -53,7 +55,7 @@ fn validate_source(
         ));
     }
     let image = crate::library::with_references(app, |sources| sources.image(library_id, image_id))
-        .map_err(CommandError::from)?;
+        .map_err(CaptureError::SourceUnavailable)?;
     if image.width != *source_width || image.height != *source_height {
         return Err(CaptureError::SourceChanged.into());
     }
@@ -93,7 +95,7 @@ pub async fn finish_capture(
     };
     // 框选窗口留到结果可用（剪贴板写好／钉图已显示）才隐藏，期间页面显示进度（#127）：
     // 读大原图可能要一秒左右，先关掉窗口会让人以为按键没生效。
-    blocking(move || {
+    blocking::command(move || {
         // 出错甚至 panic 也要结束会话、隐藏窗口，否则之后的 F1 都被当成还在截。
         let close = CloseOnDrop(&app, &token);
         let started = std::time::Instant::now();
@@ -136,9 +138,7 @@ fn finish_blocking(
         references: &references,
     };
     let at = selection.screen_rect().map_err(CommandError::from)?;
-    if !crate::library::workspace_session(app).is_grant_current(&pending.grant) {
-        return Err(super::safe_mode_changed());
-    }
+    super::check_grant(crate::library::workspace_session(app), &pending.grant)?;
     validate_source(app, &pending, at)?;
     // Only the final validation grants authority. Do not keep the veil mutex through
     // original decoding: a mode commit must be able to revoke while this work runs.
@@ -154,8 +154,7 @@ fn finish_blocking(
             sources,
             &veils,
         )
-    })
-    .map_err(CommandError::from)?;
+    })?;
     #[cfg(debug_assertions)]
     eprintln!(
         "capture.source.prepare.end at={} ms={}",
@@ -171,25 +170,25 @@ fn finish_blocking(
     crate::desktop::timing("finish.prepared");
     // Mode/settings, source edits, providers and automatic ratings share this commit gate.
     // Only history persistence and the actual OS/pin side effect occur within it.
-    let committed = kinshoko_core::VisibilityPermit::commit_grant(
+    let committed = commit_frozen(
         crate::library::workspace_session(app),
         &pending.grant,
-        |_| super::safe_mode_changed(),
-        |_| {
+        || {
             validate_source(app, &pending, at)?;
             let outcome = draft
-                .commit_with_history(|prepared| lock(&state(app).history).add_prepared(prepared))
-                .map_err(CommandError::from)?;
+                .commit_with_history(|prepared| lock(&state(app).history).add_prepared(prepared))?;
             history_changed(app);
-            match outcome {
+            Ok(match outcome {
                 CaptureOutcome::PinReference(pin) => {
-                    pins::open_reference_selection(app, pin, at).map(Some)
+                    Some(pins::open_reference_selection(app, pin, at)?)
                 }
-                CaptureOutcome::CopyReference(_) => clipboard
-                    .expect("copy draft prepared clipboard formats")
-                    .commit(app)
-                    .map(|()| None),
-                CaptureOutcome::PinCapture(entry) => pins::open(
+                CaptureOutcome::CopyReference(_) | CaptureOutcome::CopyCapture(_) => {
+                    clipboard
+                        .expect("copy draft prepared clipboard formats")
+                        .commit(app)?;
+                    None
+                }
+                CaptureOutcome::PinCapture(entry) => Some(pins::open(
                     app,
                     &entry,
                     ScreenRect {
@@ -197,17 +196,22 @@ fn finish_blocking(
                         height: entry.height,
                         ..at
                     },
-                )
-                .map(Some),
-                CaptureOutcome::CopyCapture(_) => clipboard
-                    .expect("copy draft prepared clipboard formats")
-                    .commit(app)
-                    .map(|()| None),
-            }
+                )?),
+            })
         },
     );
     crate::desktop::timing(&format!("finish.end ok={}", committed.is_ok()));
     committed
+}
+
+/// 门内最终复核：授权仍有效才在可见性许可内调用 `apply`（写截图历史、钉住或写剪贴板），
+/// 否则报安全模式已变化，什么都不提交。
+fn commit_frozen<T>(
+    session: &WorkspaceSession,
+    grant: &Grant,
+    apply: impl FnOnce() -> Result<T, CommandError>,
+) -> Result<T, CommandError> {
+    VisibilityPermit::commit_grant(session, grant, |_| super::safe_mode_changed(), |_| apply())
 }
 
 #[cfg(debug_assertions)]
@@ -216,4 +220,65 @@ fn now_ms() -> u128 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use kinshoko_core::WorkspaceSession;
+    use kinshoko_core::approx::BuiltinApproxTable;
+    use kinshoko_core::library::{SafeMode, TagTranslations};
+    use kinshoko_core::search::CatalogSearch;
+    use serde_json::json;
+
+    use super::super::check_grant;
+    use super::*;
+
+    fn session(dir: &tempfile::TempDir) -> WorkspaceSession {
+        let app = dir.path().join("app");
+        let search = CatalogSearch::new(
+            app.clone(),
+            TagTranslations::default(),
+            BuiltinApproxTable::bundled(),
+        );
+        WorkspaceSession::new(app, SafeMode::from(false), search)
+    }
+
+    fn wire(error: CommandError) -> (serde_json::Value, String) {
+        (serde_json::to_value(&error).unwrap(), error.to_string())
+    }
+
+    /// 框选期间安全模式变了：锁外预检尽早放弃，门内复核拒绝提交，两处都报同一代码与原文。
+    #[test]
+    fn a_stale_grant_commits_nothing_and_reports_the_mode_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = session(&dir);
+        let grant = session.grant();
+        check_grant(&session, &grant).unwrap();
+        assert_eq!(commit_frozen(&session, &grant, || Ok(7)).unwrap(), 7);
+
+        session
+            .visibility()
+            .try_commit_safe_mode(|mode| mode.on = true, |_| Ok::<_, ()>(()))
+            .unwrap();
+        let changed = (
+            json!({ "code": "captureSafeModeChanged" }),
+            "安全模式已变化，请重新框选".to_owned(),
+        );
+        assert_eq!(wire(check_grant(&session, &grant).unwrap_err()), changed);
+        let applied = Cell::new(false);
+        let rejected = commit_frozen(&session, &grant, || {
+            applied.set(true);
+            Ok(())
+        });
+        assert_eq!(wire(rejected.unwrap_err()), changed);
+        assert!(
+            !applied.get(),
+            "a stale grant must not reach history, pins or the clipboard"
+        );
+
+        let fresh = session.grant();
+        assert_eq!(commit_frozen(&session, &fresh, || Ok(8)).unwrap(), 8);
+    }
 }

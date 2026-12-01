@@ -16,7 +16,7 @@ use ts_rs::TS;
 
 use super::{GroupMemberRef, PinContent, SavedPin, Screenshot};
 use crate::Library;
-use crate::library::{ImportOutcome, ImportSource};
+use crate::library::{ImportFailure, ImportOutcome, ImportSource};
 use crate::reference_groups::GroupCapture;
 
 mod links;
@@ -85,17 +85,20 @@ pub enum HistoryError {
     /// 截图已不在历史中。
     Unknown,
     /// 资料库没能收下这张截图，附导入给出的原因。
-    Collect(Box<crate::CommandError>),
+    Collect(Box<ImportFailure>),
+    /// 资料库没有收下这张截图，导入没给原因。
+    NotAccepted,
     Io(io::Error),
     Image(image::ImageError),
 }
 
-// 不上界面：领域错误交给界面时转成错误代码（command_error），Display 只进日志
+// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
 impl fmt::Display for HistoryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             HistoryError::Unknown => write!(f, "截图已不在截图历史中"),
             HistoryError::Collect(why) => write!(f, "收藏失败：{why}"),
+            HistoryError::NotAccepted => write!(f, "收藏失败：资料库没有收下这张截图"),
             HistoryError::Io(e) => write!(f, "读写截图失败：{e}"),
             HistoryError::Image(e) => write!(f, "保存截图失败：{e}"),
         }
@@ -174,17 +177,12 @@ impl CaptureCollection {
             .wait();
         let image_id = match report.items.into_iter().next().map(|item| item.outcome) {
             Some(ImportOutcome::ReadFailed { reason }) => {
-                return Err(HistoryError::Collect(Box::new(reason.into())));
+                return Err(HistoryError::Collect(Box::new(reason)));
             }
             Some(outcome) if outcome.image_id().is_some() => {
                 outcome.image_id().unwrap_or_default().to_owned()
             }
-            _ => {
-                return Err(HistoryError::Collect(Box::new(crate::CommandError::new(
-                    crate::command_error::ErrorKind::CaptureNotAccepted,
-                    "资料库没有收下这张截图",
-                ))));
-            }
+            _ => return Err(HistoryError::NotAccepted),
         };
         Ok(CollectedCaptureDraft {
             source: self,

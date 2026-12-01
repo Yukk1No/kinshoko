@@ -1,8 +1,7 @@
 //! 框选开始时登记哪些参考图：钉图，以及主窗口里画出的参考图（向页面要一帧当前几何）。
 //! 截图前后各要一次，两帧一致才冻结；遮挡关系与图像一起固定。
 
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -12,6 +11,7 @@ use kinshoko_core::desktop::{
 use tauri::{AppHandle, Manager};
 
 use super::ReferenceSurface;
+use crate::command_error::CommandError;
 use crate::desktop::{lock, pins, state};
 use crate::window_events::{self, WindowRequest};
 

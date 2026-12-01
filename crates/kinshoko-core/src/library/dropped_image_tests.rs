@@ -1,5 +1,6 @@
 use super::stage_dropped_image;
 use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+use serde_json::json;
 
 fn png() -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -31,7 +32,10 @@ fn rejects_non_images_empty_and_corrupt_images_without_writing() {
 fn reports_an_empty_dropped_file_before_sniffing() {
     let dir = tempfile::tempdir().unwrap();
     let error = stage_dropped_image(dir.path(), "empty.jpg", &[]).unwrap_err();
-    assert_eq!(error.kind, crate::command_error::ErrorKind::ImportEmptyFile);
+    assert_eq!(
+        crate::error_projection::ErrorKind::from(error),
+        crate::error_projection::ErrorKind::ImportEmptyFile
+    );
 }
 
 #[test]
@@ -69,4 +73,61 @@ fn sanitizes_names_and_never_overwrites_collisions() {
         );
         assert_eq!(std::fs::read(first).unwrap(), png());
     }
+}
+
+/// 交给界面的错误代码 JSON 与写进日志的原文（#878）。
+fn rejected(dir: &std::path::Path, bytes: &[u8]) -> (serde_json::Value, String) {
+    let error = stage_dropped_image(dir, "image.png", bytes).unwrap_err();
+    let text = error.to_string();
+    let kind = crate::error_projection::ErrorKind::from(error);
+    (serde_json::to_value(kind).unwrap(), text)
+}
+
+#[test]
+fn each_rejection_keeps_its_code_and_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = |s: &str| s.to_owned();
+    assert_eq!(
+        rejected(dir.path(), b""),
+        (json!({"code": "importEmptyFile"}), text("Empty file"))
+    );
+    assert_eq!(
+        rejected(dir.path(), b"not an image"),
+        (
+            json!({"code": "droppedImageUnsupported"}),
+            text("Unsupported dropped image format")
+        )
+    );
+    // 只有文件头：读格式时就失败。
+    assert_eq!(
+        rejected(dir.path(), b"\x89PNG\r\n\x1a\n"),
+        (
+            json!({"code": "imageDecode", "detail": "unexpected end of file"}),
+            text("unexpected end of file")
+        )
+    );
+    // 文件头完好、像素数据坏了：解码时失败。
+    let mut corrupt = png();
+    let idat = corrupt.windows(4).position(|w| w == b"IDAT").unwrap();
+    corrupt[idat + 6] ^= 0xff;
+    let detail = "Format error decoding Png: Corrupt deflate stream. InvalidBlockType";
+    assert_eq!(
+        rejected(dir.path(), &corrupt),
+        (
+            json!({"code": "imageDecode", "detail": detail}),
+            text(detail)
+        )
+    );
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn a_staging_write_failure_reports_the_system_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("not-a-directory");
+    std::fs::write(&file, b"keep").unwrap();
+    let (json, text) = rejected(&file, &png());
+    // 系统原文随系统语言变，只固定形状：代码是 system，参数与日志原文相同。
+    assert_eq!(json, json!({"code": "system", "detail": text}));
+    assert!(!text.is_empty());
 }

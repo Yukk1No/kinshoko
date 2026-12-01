@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::ErrorKind;
 use crate::backup::{BackupError, RestoreProblem, RoundTripProblem, SourceProblem, StoreProblem};
-use crate::desktop::{CaptureError, HistoryError, PinError};
+use crate::desktop::{CaptureError, PinError};
 use crate::interface_lang::InterfaceLanguageError;
 use crate::library::{OriginalCheckProblem, TableCheckProblem};
 use crate::reference_groups::GroupError;
@@ -16,6 +16,7 @@ use crate::{
     DeviceLibraryError, SettingsError, ShortcutError, UiScaleError, WriterWaitError, library,
 };
 
+mod capture;
 mod eagle;
 mod import;
 mod permanent_delete;
@@ -436,23 +437,6 @@ impl From<CaptureError> for ErrorKind {
             CaptureError::Sealed => ErrorKind::CaptureSealed,
             CaptureError::Pixels(detail) => ErrorKind::CapturePixels { detail },
             CaptureError::History(e) => e.into(),
-        }
-    }
-}
-
-impl From<HistoryError> for ErrorKind {
-    fn from(e: HistoryError) -> Self {
-        match e {
-            HistoryError::Unknown => ErrorKind::CaptureUnknown,
-            HistoryError::Collect(cause) => ErrorKind::CollectFailed {
-                cause: Box::new(cause.kind),
-            },
-            HistoryError::Io(e) => ErrorKind::CaptureIo {
-                detail: e.to_string(),
-            },
-            HistoryError::Image(e) => ErrorKind::CaptureSave {
-                detail: e.to_string(),
-            },
         }
     }
 }

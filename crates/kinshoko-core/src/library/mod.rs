@@ -86,7 +86,7 @@ pub use backup::{
     RestoreProvenance, TableDigest,
 };
 pub use clipboard::{forget_staged_clipboard_images, stage_clipboard_image};
-pub use dropped_image::stage_dropped_image;
+pub use dropped_image::{DroppedImageError, stage_dropped_image};
 pub(crate) use eagle::EagleError;
 pub use eagle::{EagleBinding, EagleRegionNote, EagleSourceSnapshot};
 pub use eagle_discovery::{
@@ -120,8 +120,9 @@ pub use tags::{
 };
 pub use types::{
     BrowsePage, BrowseQuery, BrowseScope, DisplayFile, DisplayRoute, EagleDeletedContentChoice,
-    EagleLocationChoice, EagleRelocation, ImageCard, ImageSourceRecord, ImportItem, ImportOptions,
-    ImportOutcome, ImportProgress, ImportReport, ImportSource, LibraryInfo, RecoveryReport,
+    EagleLocationChoice, EagleRelocation, ImageCard, ImageSourceRecord, ImportFailure, ImportItem,
+    ImportOptions, ImportOutcome, ImportProgress, ImportReport, ImportSource, LibraryInfo,
+    RecoveryReport,
 };
 
 use crate::approx::ApproxRelation;

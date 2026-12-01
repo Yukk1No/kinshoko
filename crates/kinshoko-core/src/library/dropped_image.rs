@@ -1,51 +1,55 @@
+use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crate::CommandError;
-use crate::command_error::ErrorKind;
+/// Why browser-provided image bytes could not be staged. `Display` is the run-log text.
+#[derive(Debug)]
+pub enum DroppedImageError {
+    Empty,
+    /// The format sniffer or the decoder rejected the bytes, with its own message.
+    Decode(String),
+    Unsupported,
+    Io(std::io::Error),
+}
+
+impl fmt::Display for DroppedImageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            DroppedImageError::Empty => f.write_str("Empty file"),
+            DroppedImageError::Decode(detail) => f.write_str(detail),
+            DroppedImageError::Unsupported => f.write_str("Unsupported dropped image format"),
+            DroppedImageError::Io(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for DroppedImageError {}
 
 /// Stage browser-provided image bytes for the ordinary import dialog.
-pub fn stage_dropped_image(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, CommandError> {
+pub fn stage_dropped_image(
+    dir: &Path,
+    name: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, DroppedImageError> {
     if bytes.is_empty() {
-        return Err(CommandError::new(ErrorKind::ImportEmptyFile, "Empty file"));
+        return Err(DroppedImageError::Empty);
     }
     let image = crate::fidelity::inspect::inspect(bytes)
-        .map_err(|detail| {
-            CommandError::new(
-                ErrorKind::ImageDecode {
-                    detail: detail.clone(),
-                },
-                detail,
-            )
-        })?
-        .ok_or_else(|| {
-            CommandError::new(
-                ErrorKind::DroppedImageUnsupported,
-                "Unsupported dropped image format",
-            )
-        })?;
-    image::load_from_memory_with_format(bytes, image.format).map_err(|e| {
-        CommandError::new(
-            ErrorKind::ImageDecode {
-                detail: e.to_string(),
-            },
-            e.to_string(),
-        )
-    })?;
+        .map_err(DroppedImageError::Decode)?
+        .ok_or(DroppedImageError::Unsupported)?;
+    image::load_from_memory_with_format(bytes, image.format)
+        .map_err(|e| DroppedImageError::Decode(e.to_string()))?;
     let extension = match image.format {
         image::ImageFormat::Jpeg => "jpg",
         image::ImageFormat::Png => "png",
         image::ImageFormat::Gif => "gif",
         image::ImageFormat::WebP => "webp",
         _ => {
-            return Err(CommandError::new(
-                ErrorKind::DroppedImageUnsupported,
-                "Unsupported dropped image format",
-            ));
+            return Err(DroppedImageError::Unsupported);
         }
     };
     let name = safe_stem(name);
-    std::fs::create_dir_all(dir).map_err(CommandError::system)?;
+    std::fs::create_dir_all(dir).map_err(DroppedImageError::Io)?;
     super::forget_staged_clipboard_images(dir);
     for attempt in 0u64.. {
         let suffix = if attempt == 0 {
@@ -61,12 +65,12 @@ pub fn stage_dropped_image(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathB
         {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(CommandError::system(e)),
+            Err(e) => return Err(DroppedImageError::Io(e)),
         };
         if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
             drop(file);
             let _ = std::fs::remove_file(&path);
-            return Err(CommandError::system(error));
+            return Err(DroppedImageError::Io(error));
         }
         return Ok(path);
     }
