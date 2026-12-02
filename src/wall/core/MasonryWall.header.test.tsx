@@ -1,4 +1,5 @@
 import { createRef, type ReactNode, useState } from "react";
+import { createPortal } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { resize } from "../../test/platform";
@@ -124,6 +125,19 @@ const headerTools = (
   </div>
 );
 
+/** 墙头里的控件打开的弹层：渲染到 body，React 事件仍经过墙冒泡。 */
+const headerWithPopup = (
+  <div>
+    {createPortal(
+      <div role="dialog" aria-label="卷首弹层">
+        <button type="button">弹层按钮</button>
+        <input aria-label="弹层输入" />
+      </div>,
+      document.body,
+    )}
+  </div>
+);
+
 /** 改墙头的量出高度，再让 ResizeObserver 报一次。 */
 function setHeader(height: number) {
   headerHeight = height;
@@ -201,6 +215,32 @@ describe("墙头插槽在作品列表之外", () => {
     expect(onTrayClose).not.toHaveBeenCalled();
     expect(onContextTarget).not.toHaveBeenCalled();
   });
+
+  it("墙头打开的弹层（渲染到 body）里的点击、右键与按键同样不碰墙", () => {
+    const onSelection = vi.fn();
+    const onTrayClose = vi.fn();
+    const onContextTarget = vi.fn();
+    render(
+      <Harness
+        header={headerWithPopup}
+        initial={["1"]}
+        tray={{ hostId: "2", at: 2, count: 3 }}
+        onTrayClose={onTrayClose}
+        onSelection={onSelection}
+        onContextTarget={onContextTarget}
+      />,
+    );
+    const popup = screen.getByRole("dialog", { name: "卷首弹层" });
+    expect(scroller().contains(popup)).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "弹层按钮" }));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "弹层按钮" }));
+    const input = screen.getByRole("textbox", { name: "弹层输入" });
+    expect(fireEvent.keyDown(input, { key: "a", code: "KeyA", ctrlKey: true })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(true);
+    expect(onSelection).not.toHaveBeenCalled();
+    expect(onTrayClose).not.toHaveBeenCalled();
+    expect(onContextTarget).not.toHaveBeenCalled();
+  });
 });
 
 describe("墙头高度 H 计入布局坐标", () => {
@@ -258,9 +298,10 @@ describe("墙头高度 H 计入布局坐标", () => {
     expect(scrollTo).toHaveBeenLastCalledWith({ top: baseTop + 150, behavior: "smooth" });
   });
 
-  it("方向键把目标卡片滚入视野时按计入 H 的位置滚", () => {
+  it("墙头高度变化后，方向键把目标卡片滚入视野时按新的 H 滚", () => {
     const run = (header: boolean) => {
       const view = render(<Harness header={header ? headerTools : undefined} initial={["12"]} />);
+      if (header) setHeader(160);
       itemEl("12").focus();
       fireEvent.keyDown(itemEl("12"), { key: "ArrowDown" });
       const top = scroller().scrollTop;
@@ -270,7 +311,7 @@ describe("墙头高度 H 计入布局坐标", () => {
       return { top, id: target.dataset.wallItem, box };
     };
     const base = run(false);
-    headerHeight = 160;
+    headerHeight = 40;
     const withHeader = run(true);
     expect(withHeader.id).toBe(base.id);
     expect(base.top).toBeGreaterThan(0);

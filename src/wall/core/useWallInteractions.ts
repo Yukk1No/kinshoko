@@ -18,7 +18,7 @@ import { neighbour, type Direction, type Layout } from "./layout";
 import { findWallItem } from "./motion";
 import type { ItemInteractionHandlers } from "./itemNodeCache";
 import type { TrayCloseSnapshot, WallItem, WallSelectionConfig, WallTrayConfig } from "./types";
-import { inWallChrome } from "./useWallHeader";
+import { leftToChrome } from "./useWallHeader";
 import { useWallDoubleClickGuard } from "./useWallDoubleClickGuard";
 import type { ReflowState } from "./useWallReflow";
 import type { ViewportState } from "./useWallViewport";
@@ -426,7 +426,7 @@ export function useWallInteractions<T extends WallItem>({
   const handleBlankClick = useCallback(
     (e: MouseEvent<HTMLDivElement>) => {
       const { selection: sel, trayIds: curTrayIds } = liveRef.current;
-      if (!sel || inWallChrome(e.target)) return;
+      if (!sel || leftToChrome(e)) return;
       const target = e.target instanceof Element ? e.target : null;
       if (curTrayIds.size && !target?.closest("[data-wall-item], [data-wall-control], [data-wall-tray]")) {
         leaveTray();
@@ -453,7 +453,7 @@ export function useWallInteractions<T extends WallItem>({
   const handleContextMenuCapture = useCallback(
     (e: MouseEvent<HTMLDivElement>) => {
       const sel = liveRef.current.selection;
-      if (!sel?.hasContextMenu || !sel.onContextTarget || inWallChrome(e.target)) return;
+      if (!sel?.hasContextMenu || !sel.onContextTarget || leftToChrome(e)) return;
       const point = { x: e.clientX, y: e.clientY };
       const node =
         e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item], [data-wall-control]") : null;
@@ -473,7 +473,7 @@ export function useWallInteractions<T extends WallItem>({
         ids: curIds,
         onContainerKeyDown: onKey,
       } = liveRef.current;
-      if (inWallChrome(e.target)) return;
+      if (leftToChrome(e)) return;
       if (!sel) {
         onKey?.(e);
         return;

@@ -8,7 +8,13 @@ import { flushSync } from "react-dom";
 /** Marks the header subtree: clicks, context menus and keys that start inside it are left to the header. */
 export const WALL_CHROME_ATTR = "data-wall-chrome";
 
-export function inWallChrome(target: EventTarget | null): boolean {
+/**
+ * True when a wall event is not the wall's own: it started in the header, or in a portal (such as a popup opened
+ * from a header control) whose events React bubbles through the wall although its nodes are elsewhere.
+ */
+export function leftToChrome(e: { target: EventTarget; currentTarget: EventTarget }): boolean {
+  const { target } = e;
+  if (!(target instanceof Node) || !(e.currentTarget as Node).contains(target)) return true;
   return target instanceof Element && target.closest(`[${WALL_CHROME_ATTR}]`) !== null;
 }
 
