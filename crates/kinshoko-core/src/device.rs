@@ -110,15 +110,25 @@ impl DeviceRegistry {
 
     /// 只登记，不记为上次打开（恢复出的资料库）。同一身份已登记时更新位置与名称。
     pub fn add(&mut self, info: &LibraryInfo) -> std::io::Result<()> {
+        self.add_all(std::slice::from_ref(info))
+    }
+
+    /// 一次登记多个资料库，规则同 [`Self::add`]。只写一次盘：要么全部登记，要么一个也不登记（#888）。
+    pub fn add_all(&mut self, infos: &[LibraryInfo]) -> std::io::Result<()> {
+        if infos.is_empty() {
+            return Ok(());
+        }
         let mut next = self.state.clone();
-        let entry = RegisteredLibrary {
-            id: info.id.clone(),
-            name: info.name.clone(),
-            root: info.root.clone(),
-        };
-        match next.libraries.iter_mut().find(|l| l.id == info.id) {
-            Some(existing) => *existing = entry,
-            None => next.libraries.push(entry),
+        for info in infos {
+            let entry = RegisteredLibrary {
+                id: info.id.clone(),
+                name: info.name.clone(),
+                root: info.root.clone(),
+            };
+            match next.libraries.iter_mut().find(|l| l.id == info.id) {
+                Some(existing) => *existing = entry,
+                None => next.libraries.push(entry),
+            }
         }
         self.save(&next)?;
         self.state = next;

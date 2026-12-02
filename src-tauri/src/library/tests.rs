@@ -143,6 +143,36 @@ fn creating_an_unopened_library_waits_for_the_transition() {
         .unwrap();
 }
 
+/// 恢复出的资料库全部登记或一个也不登记（#888）：第 2 个位置不可用时登记表不变，盘上也没有。
+#[test]
+fn restoring_registers_none_when_the_second_library_is_unavailable() {
+    use crate::app_notice::AppNotices;
+    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+    let (dir, state) = state();
+    let device_dir = state.device_dir().to_path_buf();
+    let restored = Library::create(&dir.path().join("restored"), "restored").unwrap();
+    let restored = restored.info().clone();
+    let app = mock_builder()
+        .manage(state)
+        .manage(AppNotices::<MockRuntime>::new(vec![]))
+        .build(mock_context(noop_assets()))
+        .unwrap();
+
+    let roots = [restored.root.clone(), dir.path().join("missing")];
+    assert!(register_restored(app.handle(), &roots).is_err());
+    assert!(registered(app.handle()).unwrap().is_empty());
+    assert!(
+        DeviceRegistry::open(&device_dir)
+            .unwrap()
+            .libraries()
+            .is_empty()
+    );
+
+    register_restored(app.handle(), &roots[..1]).unwrap();
+    assert_eq!(registered(app.handle()).unwrap().len(), 1);
+}
+
 #[test]
 fn the_injection_point_hands_out_the_shipped_table() {
     let (_dir, state) = state();

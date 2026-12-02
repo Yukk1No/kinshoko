@@ -217,7 +217,8 @@ pub fn registered<R: Runtime>(
     with_libraries(&state, |libraries| Ok(libraries.libraries().to_vec()))
 }
 
-/// 把恢复出的资料库登记到本设备，不切换过去（#69）。
+/// 把恢复出的资料库登记到本设备，不切换过去（#69）。全部登记或一个也不登记：有一个位置
+/// 核对不过或登记表写不进去时登记表不变，也就不发 `RegistryChanged`（#888）。
 pub fn register_restored<R: Runtime>(
     app: &AppHandle<R>,
     roots: &[PathBuf],
@@ -226,12 +227,7 @@ pub fn register_restored<R: Runtime>(
     state
         .session
         .with_transition_commit(
-            |libraries| {
-                for root in roots {
-                    libraries.add_registration(root)?;
-                }
-                Ok(())
-            },
+            |libraries| libraries.add_registrations(roots).map(drop),
             |()| {
                 state.release_readers();
                 publish(app, AppNotice::RegistryChanged);
