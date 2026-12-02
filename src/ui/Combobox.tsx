@@ -141,8 +141,12 @@ export function Combobox<T extends ComboboxOption>({
   };
 
   const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    // 输入法选字时的方向键和回车属于输入法，不动候选。
-    if (isComposingKey(event)) return;
+    // 输入法选字时的方向键、回车和 Esc 属于输入法，不动候选。
+    // Esc 照 `escapeKey` 的约定停止冒泡，外层对话框收不到；不阻止默认，让输入法取消选字。
+    if (isComposingKey(event)) {
+      if (event.key === "Escape") event.stopPropagation();
+      return;
+    }
     onKeyDown?.(event);
     if (event.defaultPrevented) return;
     const n = options.length;
