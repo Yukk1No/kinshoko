@@ -169,6 +169,21 @@ describe("订阅页的搜索", () => {
     expect(screen.queryByRole("searchbox")).toBeNull();
   });
 
+  it("按 ID 找画师失败时发一条轻提示，不占墙面", async () => {
+    fake.on("subscription_find_artist", () => {
+      throw { code: "subscriptionSource", reason: { code: "network" } };
+    });
+    renderHome();
+    await screen.findByRole("option", { name: "作品following，小林" });
+    fireEvent.click(screen.getByRole("button", { name: "搜索" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "找什么" })).getByRole("button", { name: "画师" }));
+    fireEvent.change(searchBox(), { target: { value: "12345" } });
+    fireEvent.keyDown(searchBox(), { key: "Enter" });
+    expect(await screen.findByText(/无法读取画师/)).toBeTruthy();
+    expect(document.querySelectorAll('.k-toast[data-tone="error"]')).toHaveLength(1);
+    expect(document.querySelector(".pw-status")).toBeNull();
+  });
+
   it("在“画师”页里搜索是原地按名字筛选名单，没有作品｜画师切换", async () => {
     renderHome();
     fireEvent.click(place("画师"));
@@ -270,7 +285,9 @@ describe("在 pixiv 上关注", () => {
     renderHome();
     const band = await inspectWork("作品following，小林");
     fireEvent.click(within(band).getByRole("button", { name: "关注" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("无法关注");
+    expect(await screen.findByText(/无法关注/)).toBeTruthy();
+    expect(document.querySelectorAll('.k-toast[data-tone="error"]')).toHaveLength(1);
+    expect(document.querySelector(".pw-status")).toBeNull();
     expect(within(band).getByRole("button", { name: "关注" }).getAttribute("aria-pressed")).toBe("false");
   });
 });

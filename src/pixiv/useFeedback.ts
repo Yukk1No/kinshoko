@@ -5,7 +5,15 @@ import type { PixivWork } from "../bindings/PixivWork";
 import { errorText } from "../ipc";
 import { subscriptionSetBookmark, subscriptionSetFollow } from "../ipc/pixivBrowse";
 import type { Subscription } from "../bindings/Subscription";
+import { useOptionalToast } from "../ui/Toast";
 import type { Subscriptions } from "./useSubscriptions";
+
+/** 单件写 pixiv 的选项。批量处理自己汇总失败时用 `quiet`，免得几件失败叠几条轻提示。 */
+export type FeedbackWriteOptions = {
+  quiet?: boolean;
+  /** 静默写入仍把失败原因交给调用方汇总。 */
+  onError?: (error: unknown) => void;
+};
 
 /** 改回写之前的样子：之前没有覆盖的就去掉覆盖，回到读到的数据。 */
 function restore(map: ReadonlyMap<string, boolean>, key: string, before: boolean | undefined) {
@@ -24,11 +32,11 @@ function restore(map: ReadonlyMap<string, boolean>, key: string, before: boolean
  */
 export function useFeedback(subs: Subscriptions | null = null) {
   const { t } = useTranslation("subscriptions");
+  const toast = useOptionalToast();
   const [bookmarks, setBookmarks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [follows, setFollows] = useState<ReadonlyMap<string, boolean>>(new Map());
   /** 读回来的作品里带着的关注状态，画师页顶上的“关注”用它。 */
   const [known, setKnown] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const [notice, setNotice] = useState<string | null>(null);
   /** 正在写的作品与画师：写完之前不再接受第二次点击，失败时才能准确改回写之前的样子。 */
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const writing = useRef(new Set<string>());
@@ -65,39 +73,41 @@ export function useFeedback(subs: Subscriptions | null = null) {
    * 正在写时再点不算，也为假。
    */
   const setBookmark = useCallback(
-    async (work: PixivWork, on: boolean): Promise<boolean> => {
+    async (work: PixivWork, on: boolean, options: FeedbackWriteOptions = {}): Promise<boolean> => {
       const key = `w:${work.id}`;
       if (!begin(key)) return false;
       const before = bookmarks.get(work.id);
       setBookmarks((map) => new Map(map).set(work.id, on));
-      setNotice(null);
       try {
         await subscriptionSetBookmark(work.id, on, work.explicit);
         return true;
       } catch (error) {
         setBookmarks((map) => restore(map, work.id, before));
-        setNotice(t(on ? "browse.bookmarkFailed" : "browse.unbookmarkFailed", { error: errorText(error) }));
+        options.onError?.(error);
+        if (!options.quiet)
+          toast?.error(t(on ? "browse.bookmarkFailed" : "browse.unbookmarkFailed", { error: errorText(error) }));
         return false;
       } finally {
         end(key);
       }
     },
-    [t, begin, end, bookmarks],
+    [t, begin, end, bookmarks, toast],
   );
 
   const setFollow = useCallback(
-    async (artist: Artist, on: boolean, like?: Subscription) => {
+    async (artist: Artist, on: boolean, like?: Subscription, options: FeedbackWriteOptions = {}) => {
       const key = `a:${artist.userId}`;
       if (!begin(key)) return false;
       const before = follows.get(artist.userId);
       setFollows((map) => new Map(map).set(artist.userId, on));
-      setNotice(null);
       try {
         try {
           await subscriptionSetFollow(artist.userId, on);
         } catch (error) {
           setFollows((map) => restore(map, artist.userId, before));
-          setNotice(t(on ? "browse.followFailed" : "browse.unfollowFailed", { error: errorText(error) }));
+          options.onError?.(error);
+          if (!options.quiet)
+            toast?.error(t(on ? "browse.followFailed" : "browse.unfollowFailed", { error: errorText(error) }));
           return false;
         }
         // 订阅改完之前这位画师一直锁着：退订还没写完时再点“关注”，会看到旧订阅而不再订阅，退订落地后就成了关注却没订阅。
@@ -107,13 +117,13 @@ export function useFeedback(subs: Subscriptions | null = null) {
         end(key);
       }
     },
-    [t, begin, end, follows, subs],
+    [t, begin, end, follows, subs, toast],
   );
 
   const bookmarkPending = useCallback((workId: string) => pending.has(`w:${workId}`), [pending]);
   const followPending = useCallback((userId: string) => pending.has(`a:${userId}`), [pending]);
 
-  return { bookmarked, followed, learn, setBookmark, setFollow, bookmarkPending, followPending, notice };
+  return { bookmarked, followed, learn, setBookmark, setFollow, bookmarkPending, followPending };
 }
 
 export type Feedback = ReturnType<typeof useFeedback>;

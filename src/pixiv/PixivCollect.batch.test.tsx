@@ -47,10 +47,28 @@ describe("应用内浏览的批量收藏与收图", () => {
     });
     renderHome();
     await batch("all", "收藏");
-    expect(await screen.findByText("已收藏 3 件，无法收藏 1 件：“作品3”")).toBeTruthy();
+    expect(await screen.findByText("无法收藏 1 件：无法连接 pixiv")).toBeTruthy();
+    expect(screen.getByText(/“作品3”/)).toBeTruthy();
+    expect(screen.getByText(/已收藏 3 件/)).toBeTruthy();
+    expect(document.querySelectorAll('.k-toast[data-tone="error"]')).toHaveLength(1);
     // 按墙上的顺序一件件写；作品 1 已收，只写 pixiv 收藏；动图只写 pixiv 收藏；作品 3 收藏没写成，图照收。
     expect(db.fake.calls("subscription_set_bookmark").map((c) => c.args.illustId)).toEqual(["1", "2", "3", "4"]);
     expect(db.fake.calls("subscription_collect").map((c) => (c.args.work as PixivWork).id)).toEqual(["2", "3"]);
+  });
+
+  it("多选几件都没做成时，单件写入静默，只发一条汇总轻提示", async () => {
+    setup({ libraryId: "L", folderId: null });
+    db.fake.on("subscription_set_bookmark", (args: { illustId?: unknown }) => {
+      if (args.illustId === "2" || args.illustId === "3")
+        throw { code: "subscriptionSource", reason: { code: "network" } };
+      return null;
+    });
+    renderHome();
+    await batch("all", "收藏");
+    expect(await screen.findByText("无法收藏 2 件：无法连接 pixiv")).toBeTruthy();
+    expect(screen.getByText(/“作品2”、“作品3”/)).toBeTruthy();
+    expect(screen.getByText(/已收藏 2 件/)).toBeTruthy();
+    expect(document.querySelectorAll('.k-toast[data-tone="error"]')).toHaveLength(1);
   });
 
   it("多选“收进图库”只收图、不写 pixiv 收藏；已收的跳过", async () => {

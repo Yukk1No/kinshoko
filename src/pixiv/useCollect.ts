@@ -53,7 +53,6 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
   const save = useSaveDestination();
   const [collected, setCollected] = useState<CollectedPages>(new Map());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const [notice, setNotice] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
   /** 一次批量处理正在做：做完之前不再开始第二次，免得两条队列同时写 pixiv。 */
   const [batching, setBatching] = useState(false);
@@ -125,20 +124,17 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
       if (writing.current.has(work.id)) return;
       writing.current.add(work.id);
       setBusy((s) => new Set(s).add(work.id));
-      setNotice(null);
       try {
         // 选定了保存目标才写 pixiv 收藏：在对话框里取消时两样都不做。写失败另有说明，图照收。
         if (options.bookmark && feedback && !feedback.bookmarked(work)) await feedback.setBookmark(work, true);
         // 换了地方收（choose）时已收的页也再收一次：同一个资料库里字节相同的图只合并来源，并放进新选的文件夹。
         const again = (options.again ?? false) || (options.choose ?? false);
         const report = await subscriptionCollect(work, destination, options.pages ?? null, again);
-        if (alive.current) {
-          if (report.skipped) setNotice(t("browse.animationSkipped"));
-          else if (report.failed) setNotice(t("browse.collectPartly", { count: report.failed }));
-        }
+        if (report.skipped) toastRef.current?.show({ title: t("browse.animationSkipped"), tone: "info" });
+        else if (report.failed) toastRef.current?.error(t("browse.collectPartly", { count: report.failed }));
         if (!report.skipped && report.collected > 0) flyToLibrary(options.from);
       } catch (error) {
-        if (alive.current) setNotice(t("browse.collectFailed", { error: errorText(error) }));
+        toastRef.current?.error(t("browse.collectFailed", { error: errorText(error) }));
       } finally {
         writing.current.delete(work.id);
         if (alive.current) {
@@ -165,16 +161,16 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
 
   /**
    * 几件作品一件接一件地处理（#733）：不并发冲击 pixiv，没做成的不重试。“收藏”先写 pixiv 收藏、再收图；pixiv 收藏没写成时
-   * 图照收，这件仍算没做成。做完说明做成、跳过与没做成的是哪几件。画师中途离开订阅页时队列照做完，说明改用轻提示，
-   * 免得已经接下的作品悄悄没做。
+   * 图照收，这件仍算没做成。单件写入都静默，做完只发一条轻提示汇总，说明做成、跳过与没做成的是哪几件。
+   * 画师中途离开订阅页时队列照做完，全局轻提示仍在，免得已经接下的作品悄悄没做。
    */
   const runBatch = useCallback(
     async (works: PixivWork[], destination: SaveDestination, mode: BatchMode) => {
       if (batchingRef.current) return;
       batchingRef.current = true;
       setBatching(true);
-      setNotice(null);
       const outcome: BatchOutcome = { mode, done: 0, skipped: 0, failed: [] };
+      const reasons = new Map<string, string>();
       try {
         for (const work of works) {
           const fb = feedbackRef.current;
@@ -188,14 +184,30 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
           writing.current.add(work.id);
           mark(work.id, true);
           let ok = true;
+          let reason: string | null = null;
           try {
-            if (bookmark && !(await fb.setBookmark(work, true))) ok = false;
+            if (bookmark) {
+              const written = await fb.setBookmark(work, true, {
+                quiet: true,
+                onError: (error) => {
+                  reason = errorText(error);
+                },
+              });
+              if (!written) {
+                ok = false;
+                reason ??= t("browse.batchWriteBusy");
+              }
+            }
             if (steps.collect) {
               const report = await subscriptionCollect(work, destination, null, false);
-              if (report.failed > 0) ok = false;
+              if (report.failed > 0) {
+                ok = false;
+                reason ??= t("browse.collectPartly", { count: report.failed });
+              }
             }
-          } catch {
+          } catch (error) {
             ok = false;
+            reason ??= errorText(error);
           } finally {
             writing.current.delete(work.id);
             if (alive.current) {
@@ -204,15 +216,18 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
             }
           }
           if (ok) outcome.done += 1;
-          else outcome.failed.push(work);
+          else {
+            outcome.failed.push(work);
+            reasons.set(work.id, reason ?? t("browse.batchWriteBusy"));
+          }
         }
       } finally {
         batchingRef.current = false;
         if (alive.current) setBatching(false);
       }
-      const text = batchText(t, outcome);
-      if (alive.current) setNotice(text);
-      else toastRef.current?.show({ title: text, tone: outcome.failed.length ? "error" : "success" });
+      const summary = batchText(t, outcome, reasons);
+      if (summary.failed) toastRef.current?.error(summary.title, { description: summary.description });
+      else toastRef.current?.show({ title: summary.title, tone: outcome.done ? "success" : "info" });
     },
     [mark, refresh, t],
   );
@@ -256,7 +271,6 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
     track,
     collected,
     busy,
-    notice,
     collect,
     collectMany,
     batching,
@@ -267,23 +281,33 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
   };
 }
 
-/** 批量处理的结果说明：做成几件、跳过几件、没做成的是哪几件。 */
-function batchText(t: TFunction<"subscriptions">, outcome: BatchOutcome): string {
+type BatchSummary = { title: string; description?: string; failed: boolean };
+
+/** 批量处理的结果说明：有没做成的时标题先写失败与原因，标题下再列出哪几件和做成的数量。 */
+function batchText(
+  t: TFunction<"subscriptions">,
+  outcome: BatchOutcome,
+  reasons: ReadonlyMap<string, string>,
+): BatchSummary {
   const favorite = outcome.mode === "favorite";
   const parts: string[] = [];
   if (outcome.done)
     parts.push(t(favorite ? "browse.batchFavorited" : "browse.batchCollected", { count: outcome.done }));
   if (outcome.skipped) parts.push(t("browse.batchSkipped", { count: outcome.skipped }));
-  if (outcome.failed.length) {
-    const titles = outcome.failed.map((work) => t("browse.quoted", { title: work.title })).join(t("browse.listJoin"));
-    parts.push(
-      t(favorite ? "browse.batchFavoriteFailed" : "browse.batchCollectFailed", {
-        count: outcome.failed.length,
-        titles,
-      }),
-    );
-  }
-  return parts.join(t("browse.partJoin"));
+  if (!outcome.failed.length) return { title: parts.join(t("browse.partJoin")), failed: false };
+
+  const titles = outcome.failed.map((work) => t("browse.quoted", { title: work.title })).join(t("browse.listJoin"));
+  const reason = [...new Set(outcome.failed.map((work) => reasons.get(work.id) ?? t("browse.batchWriteBusy")))].join(
+    t("browse.listJoin"),
+  );
+  return {
+    title: t(favorite ? "browse.batchFavoriteFailed" : "browse.batchCollectFailed", {
+      count: outcome.failed.length,
+      reason,
+    }),
+    description: [titles, ...parts].filter(Boolean).join(t("browse.partJoin")),
+    failed: true,
+  };
 }
 
 /** 订阅页上几面墙共用的收图状态：一面墙里收了，别的墙上的同一个作品也立刻标成已收。 */
