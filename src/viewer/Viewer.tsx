@@ -93,24 +93,7 @@ export function Viewer({
       mountedRef.current = false;
     };
   }, []);
-  const {
-    loadedSrc,
-    setLoadedSrc,
-    derived,
-    setDerived,
-    failedSrc,
-    setFailedSrc,
-    setRetry,
-    src,
-    exactSource,
-    isOriginal,
-    ready,
-    failed,
-    derivedMounted,
-    derivedStandIn,
-    lastStandIn,
-    swapIn,
-  } = useViewerSource({ libraryId, card, mode, physicalWidth });
+  const source = useViewerSource({ libraryId, card, mode, physicalWidth });
   // A crop and an active gesture belong to one exact source, including same-sized images.
   // biome-ignore lint/correctness/useExhaustiveDependencies(libraryId): 换了图就重置
   // biome-ignore lint/correctness/useExhaustiveDependencies(card.id): 换了图就重置
@@ -119,11 +102,9 @@ export function Viewer({
     setSelecting(false);
     setDragging(false);
     setFlipped(false);
-    setLoadedSrc(null);
-    setDerived(null);
     select.current = null;
     drag.current = null;
-  }, [libraryId, card.id, setLoadedSrc, setDerived, setFlipped]);
+  }, [libraryId, card.id, setFlipped]);
   // 在上面的重置之后执行，只在打开时一次。
   // biome-ignore lint/correctness/useExhaustiveDependencies(startCrop): 只在打开时看一次
   useLayoutEffect(() => {
@@ -131,7 +112,7 @@ export function Viewer({
   }, []);
   useCaptureSources(() => {
     const image = stage.current?.querySelector<HTMLImageElement>("img.viewer-image");
-    if (!image || hideImage || flipped || !exactSource || loadedSrc !== src || failedSrc === src) return [];
+    if (!image || hideImage || flipped || !source.exactShown) return [];
     const reference = captureImage(image, stage.current!, libraryId, card.id, card.width, card.height);
     return reference ? [reference] : [];
   }, 100);
@@ -140,18 +121,21 @@ export function Viewer({
   const detailKey = imageDetailKey(libraryId, card.id);
   const detail = useBackendMirror(imageDetailMirror, detailKey);
   const name = detail.value?.originalName ?? null;
-  const detailCheck = useRef({ key: detailKey, reloadKey, failedSrc });
+  // 读取失败（换了失败的地址）也可能是这张图已不在，重新确认一次；换图时 lastFailure 随图归零，不算。
+  const lastFailure = source.lastFailure;
+  const detailCheck = useRef({ key: detailKey, reloadKey, lastFailure });
   useLayoutEffect(() => {
     const before = detailCheck.current;
-    detailCheck.current = { key: detailKey, reloadKey, failedSrc };
-    if (before.key === detailKey && (before.reloadKey !== reloadKey || before.failedSrc !== failedSrc))
+    detailCheck.current = { key: detailKey, reloadKey, lastFailure };
+    if (before.key === detailKey && (before.reloadKey !== reloadKey || before.lastFailure !== lastFailure))
       imageDetailMirror.invalidate(detailKey);
-  }, [detailKey, reloadKey, failedSrc]);
+  }, [detailKey, reloadKey, lastFailure]);
   useEffect(() => {
     if (detail.error === null || !isUnknownImage(detail.error)) return;
     if (activeCardRef.current.libraryId === libraryId && activeCardRef.current.id === card.id) closeRef.current();
   }, [detail.error, libraryId, card.id]);
-  const settled = ready || failed;
+  const { src, ready } = source;
+  const settled = ready || source.failed;
   useLayoutEffect(() => {
     if (viewport.width > 0)
       onPlaced?.({
@@ -315,21 +299,10 @@ export function Viewer({
       }
     >
       <ViewerImages
+        source={source}
         viewport={viewport}
-        src={src}
-        swapIn={swapIn}
-        setFailedSrc={setFailedSrc}
         placed={placed}
         scale={scale}
-        ready={ready}
-        derived={derived}
-        setDerived={setDerived}
-        derivedMounted={derivedMounted}
-        derivedStandIn={derivedStandIn}
-        lastStandIn={lastStandIn}
-        isOriginal={isOriginal}
-        failed={failed}
-        setRetry={setRetry}
         hidden={hideImage}
         flipped={flipped}
       />
