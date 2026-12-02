@@ -1,4 +1,41 @@
 import type { PixivWork } from "../bindings/PixivWork";
+import type { Received } from "../bindings/Received";
+
+/**
+ * 一件作品在“已收”账本里的样子（#956，从后端的 `Received` 投影一次）。只有收进过至少一个图库的作品才有。
+ */
+export type WorkReceipt = {
+  /** 能证实的已收页（pixiv 的页序，从 0 起）；`unverified` 时为空：不知道是哪几页。 */
+  pages: ReadonlySet<number>;
+  /** 还没收的页；`unverified` 时为空。 */
+  missing: readonly number[];
+  /** 旧版（v4）多页历史记录：只知道收过，不知道收的是哪几页。只给作品级的“已收”，不补收其余页，也不按页跳转。 */
+  unverified: boolean;
+  /** 收进的图库的名字（还登记着的，离线的也算）。 */
+  names: readonly string[];
+  /** 收进过、但已从列表移除的图库有几个：名字不知道，只计数。 */
+  removed: number;
+};
+
+export function workReceipt(row: Received | undefined): WorkReceipt | undefined {
+  if (!row?.libraries.length) return undefined;
+  const unverified = row.coverage.kind === "unverified";
+  const pages = new Set<number>();
+  if (!unverified) for (const library of row.libraries) for (const page of library.pages) pages.add(page);
+  const names: string[] = [];
+  let removed = 0;
+  for (const library of row.libraries) {
+    if (library.name === null) removed += 1;
+    else names.push(library.name);
+  }
+  return {
+    pages,
+    missing: row.coverage.kind === "known" ? row.coverage.missing : [],
+    unverified,
+    names,
+    removed,
+  };
+}
 
 /**
  * 一件 pixiv 作品的两种状态（#730 方案 C）：收进图库（勾形）与 pixiv 收藏（心形）各管各的。自动订阅只收图、不写
@@ -7,30 +44,47 @@ import type { PixivWork } from "../bindings/PixivWork";
 export type WorkState = {
   /** 动图不收进图库。 */
   animation: boolean;
-  /** 已收进（任一个）图库的页数。 */
+  /** 能证实已收进（任一个）图库的页数；`unverified` 时为 0。 */
   collectedPages: number;
   pages: number;
   /** 每一页都已收进图库。 */
   allCollected: boolean;
+  /** 收进过图库（含只知道作品级已收的旧记录）：有“在图库里查看”。 */
+  held: boolean;
+  /** 只知道作品级已收（见 `WorkReceipt.unverified`）。 */
+  unverified: boolean;
+  /** 收了几页、还缺几页，且知道缺的是哪几页：可以“补收其余 N 页”。 */
+  partial: boolean;
   /** 在 pixiv 收藏着（含这次正在写的改动）。 */
   bookmarked: boolean;
 };
 
 export function workState(
   work: PixivWork,
-  collected: ReadonlySet<number> | undefined,
+  receipt: WorkReceipt | undefined,
   bookmarked: boolean = work.bookmarked,
 ): WorkState {
   const animation = work.kind === "animation";
   const pages = work.pageCount;
-  const collectedPages = animation ? 0 : Math.min(collected?.size ?? 0, pages);
+  const unverified = !animation && !!receipt?.unverified;
+  const collectedPages =
+    animation || unverified || !receipt ? 0 : Math.max(0, Math.min(pages - receipt.missing.length, receipt.pages.size));
+  const allCollected = !animation && !unverified && work.pagesComplete && collectedPages >= pages;
   return {
     animation,
     collectedPages,
     pages,
-    allCollected: !animation && work.pagesComplete && collectedPages >= pages,
+    allCollected,
+    held: !animation && (unverified || collectedPages > 0),
+    unverified,
+    partial: !animation && !unverified && collectedPages > 0 && !allCollected,
     bookmarked,
   };
+}
+
+/** 这一页（pixiv 的页序）能证实已收。 */
+export function pageCollected(receipt: WorkReceipt | undefined, sourcePage: number): boolean {
+  return !!receipt && !receipt.unverified && receipt.pages.has(sourcePage);
 }
 
 /**

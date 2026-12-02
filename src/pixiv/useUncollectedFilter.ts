@@ -22,7 +22,7 @@ type Round = {
 /**
  * 我的收藏的“仅看未收”（#955）。未收是不是动图、还没有全页收齐的作品（一页没收与收了几页的都算）。
  *
- * - 已收标记还没读回来的作品先不放上墙；读失败的按未收显示，不卡住。
+ * - 已收标记还没读回来（含写入后正在重读）的作品先不放上墙；读失败的按未收显示，不卡住。
  * - 读下一页受一轮预算管着：第一页回来以后，这一轮找到的不够 `ENOUGH` 件时自动再读，最多再读 `AUTO_PAGES` 页；
  *   往下滚读的页同样算在这一轮里。正在等已收标记或这一轮读满时 `gateOpen` 为假，墙不该再要下一页。
  *   只有画师点“继续加载”（`more`）才开下一轮；换公开 / 非公开由调用方换一面新墙，预算从头算。
@@ -81,10 +81,15 @@ export function useUncollectedFilter({
     return shown;
   }, [on, feed.works, collected, lookup, round]);
 
+  // 已经放上墙的作品不再等：重读中的账本只挡还没放上墙的作品，等新账本读好了才决定放不放。
   const checking =
     on &&
     feed.works.some(
-      (work) => work.kind !== "animation" && !lookup.resolved.has(work.id) && !lookup.unreadable.has(work.id),
+      (work) =>
+        work.kind !== "animation" &&
+        !round.admitted.has(work.id) &&
+        !lookup.resolved.has(work.id) &&
+        !lookup.unreadable.has(work.id),
     );
   const exhausted = on && feed.pages >= round.endPages;
   const gateOpen = !on || (!checking && !exhausted);

@@ -1,33 +1,51 @@
 import { Check } from "kubai-icons-react/line";
+import type { TFunction } from "i18next";
 import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Tip } from "../ui/Tip";
+import type { WorkReceipt, WorkState } from "./workState";
 
 // 订阅墙卡片角上的东西（#955）：左下的图库角标，与叠在卡片角上的按钮（心形、收图箭头、托盘页的“只收这一页”）。
 
+/** 悬停在已收角标上时写的：收进了哪些图库（名字），已从列表移除的只说有几个。 */
+export function collectedWhere(t: TFunction<"subscriptions">, receipt: WorkReceipt | undefined): string {
+  const names = receipt?.names ?? [];
+  const removed = receipt?.removed ?? 0;
+  const libraries = names.join(t("browse.libraryJoin"));
+  if (names.length && removed) return t("browse.collectedInMore", { libraries, count: removed });
+  if (names.length) return t("browse.collectedIn", { libraries });
+  if (removed) return t("browse.collectedRemoved", { count: removed });
+  return t("browse.collectedInLibrary");
+}
+
+/** 详情面板“所在图库”一行：同上，不带“已收进”。没有可写的时为空。 */
+export function collectedPlaces(t: TFunction<"subscriptions">, receipt: WorkReceipt | undefined): string | null {
+  const names = receipt?.names ?? [];
+  const removed = receipt?.removed ?? 0;
+  const libraries = names.join(t("browse.libraryJoin"));
+  if (names.length && removed) return t("browse.placesInMore", { libraries, count: removed });
+  if (names.length) return t("browse.placesIn", { libraries });
+  if (removed) return t("browse.placesRemoved", { count: removed });
+  return null;
+}
+
 /**
- * 左下的图库角标：正在收时写“正在收”；收齐了是一个圆形的勾，悬停时写收进了哪个库；收了几页是“✓ 已收页 / 总页”。
- * 角标在卡片（选项）里面，不能聚焦；读屏从卡片的名字与详情面板读状态。
+ * 左下的图库角标：正在收时写“正在收”；收齐了是一个圆形的勾，收了几页是“✓ 已收页 / 总页”，旧版多页记录只知道收过时
+ * 是一个不带页数的勾。悬停时写收进了哪些图库。角标在卡片（选项）里面，不能聚焦；读屏从卡片的名字与详情面板读状态。
  */
 export function CollectedBadge({
   busy,
-  collected,
-  total,
-  all,
-  libraries,
+  state,
+  receipt,
 }: {
   busy: boolean;
-  collected: number;
-  total: number;
-  all: boolean;
-  libraries?: readonly string[];
+  state: Pick<WorkState, "collectedPages" | "pages" | "allCollected" | "unverified">;
+  receipt: WorkReceipt | undefined;
 }) {
   const { t } = useTranslation("subscriptions");
   if (busy) return <span className="pw-collected">{t("browse.collecting")}</span>;
-  if (all) {
-    const where = libraries?.length
-      ? t("browse.collectedIn", { libraries: libraries.join(t("browse.libraryJoin")) })
-      : t("browse.collectedInLibrary");
+  const where = collectedWhere(t, receipt);
+  if (state.allCollected) {
     return (
       <Tip label={where} side="top">
         <span className="pw-collected is-all" role="img" aria-label={t("browse.collected")}>
@@ -36,12 +54,23 @@ export function CollectedBadge({
       </Tip>
     );
   }
-  if (collected <= 0) return null;
+  if (state.unverified) {
+    return (
+      <Tip label={where} side="top">
+        <span className="pw-collected" role="img" aria-label={t("browse.collected")}>
+          <Check size={12} strokeWidth={2.5} trigger="none" />
+        </span>
+      </Tip>
+    );
+  }
+  if (state.collectedPages <= 0) return null;
   return (
-    <span className="pw-collected">
-      <Check size={12} strokeWidth={2.5} trigger="none" />
-      {collected}/{total}
-    </span>
+    <Tip label={where} side="top">
+      <span className="pw-collected">
+        <Check size={12} strokeWidth={2.5} trigger="none" />
+        {state.collectedPages}/{state.pages}
+      </span>
+    </Tip>
   );
 }
 

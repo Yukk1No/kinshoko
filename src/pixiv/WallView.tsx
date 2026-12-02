@@ -44,8 +44,6 @@ export function WallView({
   const { t } = useTranslation("subscriptions");
   const density = usePixivDensity();
   const allWorks = useMemo(() => sections.flatMap((s) => s.works), [sections]);
-  const { track } = collecting;
-  useEffect(() => track(allWorks), [allWorks, track]);
   const learn = useFeedbackContext()?.learn;
   useEffect(() => learn?.(allWorks.map((w) => [w.artist.userId, w.followed])), [allWorks, learn]);
   const { loading, failed, retry, empty } = status;
@@ -56,7 +54,6 @@ export function WallView({
         density={density ?? undefined}
         safe={safe}
         collected={collecting.collected}
-        libraries={collecting.libraries}
         busy={collecting.busy}
         onCollect={collecting.collect}
         onCollectMany={collecting.collectMany}

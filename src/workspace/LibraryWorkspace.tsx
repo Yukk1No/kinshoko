@@ -22,7 +22,7 @@ import { useWallActions } from "../wall/useWallActions";
 import { useViewerFlight } from "../viewer/ViewerFlight";
 import { useBrowseResults } from "./useBrowseResults";
 import { useLibraryEvents } from "./useLibraryEvents";
-import { useReferenceRequest } from "./useReferenceRequest";
+import { useCardRequest, useReferenceRequest } from "./useReferenceRequest";
 import { useSearchTree } from "./useSearchTree";
 import { useWorkspaceError } from "./useWorkspaceError";
 import { useShowUnfinishedTagging } from "./useShowUnfinishedTagging";
@@ -43,6 +43,7 @@ export function LibraryWorkspace({
   captureRequest,
   onCaptureRequestHandled,
   referenceRequest,
+  cardRequest = null,
   section,
   paneOpen,
   onPaneToggle,
@@ -104,10 +105,12 @@ export function LibraryWorkspace({
       setSources(null);
     }
   }
-  useReferenceRequest(referenceRequest, safe, (card) => {
+  const openReference = (card: BrowserCard) => {
     setViewCrop(false);
     setViewing(card);
-  });
+  };
+  useReferenceRequest(referenceRequest, safe, openReference);
+  useCardRequest(cardRequest, openReference);
   /**
    * 词表代次：词表、图片或安全模式变化时递增，重新解析条件、重新取得候选（标签可能改名、
    * 删除、新增了叫法，或在安全模式下被封印）。与后端 Search 缓存的修订号和安全模式对应。

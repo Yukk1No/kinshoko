@@ -6,6 +6,7 @@ import {
   ExternalLink,
   FolderInput,
   Heart,
+  Images,
   Maximize,
   RotateCw,
   User,
@@ -15,11 +16,12 @@ import {
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
 import { MenuCheckboxItem, MenuItem, MenuSeparator, PointerMenu } from "../ui/Menu";
+import { pageTarget, useOpenCollectedContext, workTarget } from "./openCollected";
 import { usePixivInspectorContext } from "./PixivInspector";
-import type { CollectedPages, CollectOptions } from "./useCollect";
+import type { CollectedPages, CollectManyOptions, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { useSubscriptionsContext } from "./useSubscriptions";
-import { type BatchMode, workState } from "./workState";
+import { type BatchMode, pageCollected, type WorkReceipt, workState } from "./workState";
 
 /**
  * 右键菜单的对象：一件或几件作品（右键的作品不在选择里时只是它），托盘里同一件作品的一页或几页（#734），
@@ -33,8 +35,9 @@ export type MenuTarget =
 const icon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} trigger="parent" />;
 
 /**
- * 墙的右键菜单（#733），与选中状态一致：一件作品时是打开、收藏、收进图库、收到别处、取消 pixiv 收藏、在 pixiv 打开、
- * 查看这位画师与关注；几件作品时是“收藏”与“收进图库”两种批量处理；空白处是全选。都带详情面板的开关。
+ * 墙的右键菜单（#733），与选中状态一致：一件作品时是打开、在图库里查看（已收时）、收藏、收进图库、收到别处、
+ * 取消 pixiv 收藏、在 pixiv 打开、查看这位画师与关注；几件作品时是“收藏”“收进图库”与“收到别处…”（先选保存目标）
+ * 三种批量处理；空白处是全选。都带详情面板的开关。
  */
 export function WorkMenu({
   target,
@@ -53,8 +56,8 @@ export function WorkMenu({
   busy: ReadonlySet<string>;
   onOpen: (work: PixivWork, page?: number) => void;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
-  onCollectMany?: (works: PixivWork[], mode: BatchMode) => void;
-  /** 一次批量处理还没做完：两种批量处理都先不能点。 */
+  onCollectMany?: (works: PixivWork[], mode: BatchMode, options?: CollectManyOptions) => void;
+  /** 一次批量处理还没做完：批量处理都先不能点。 */
   batching?: boolean;
   onArtist?: (artist: Artist) => void;
   onSelectAll: () => void;
@@ -108,6 +111,13 @@ export function WorkMenu({
             <MenuItem icon={icon(ArrowDownToLine)} disabled={batching} onClick={() => onCollectMany(works, "collect")}>
               {t("browse.collect")}
             </MenuItem>
+            <MenuItem
+              icon={icon(FolderInput)}
+              disabled={batching}
+              onClick={() => onCollectMany(works, "collect", { choose: true })}
+            >
+              {t("browse.collectElsewhere")}
+            </MenuItem>
           </>
         )}
         {details}
@@ -143,7 +153,7 @@ function SingleWorkMenu({
 }: {
   work: PixivWork;
   point: { x: number; y: number };
-  collected: ReadonlySet<number> | undefined;
+  collected: WorkReceipt | undefined;
   busy: boolean;
   onOpen: (work: PixivWork) => void;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
@@ -154,6 +164,7 @@ function SingleWorkMenu({
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
   const subs = useSubscriptionsContext();
+  const openCollected = useOpenCollectedContext();
   const state = workState(work, collected, feedback?.bookmarked(work) ?? work.bookmarked);
   const collectable = !!onCollect && !state.animation;
   const bookmarking = feedback?.bookmarkPending(work.id) ?? false;
@@ -177,6 +188,11 @@ function SingleWorkMenu({
       <MenuItem icon={icon(Maximize)} kbd="Enter" onClick={() => onOpen(work)}>
         {t("browse.open")}
       </MenuItem>
+      {openCollected && state.held && (
+        <MenuItem icon={icon(Images)} onClick={() => openCollected(workTarget(work))}>
+          {t("browse.openCollected")}
+        </MenuItem>
+      )}
       {collectable && (
         <>
           <MenuSeparator />
@@ -187,17 +203,24 @@ function SingleWorkMenu({
           >
             {done ? t("browse.favorited") : t("browse.favorite")}
           </MenuItem>
-          {state.allCollected ? (
+          {!state.allCollected && (
+            <MenuItem
+              icon={icon(ArrowDownToLine)}
+              disabled={busy}
+              onClick={() => onCollect(work, { missing: state.partial, from: card() })}
+            >
+              {state.partial
+                ? t("browse.collectRest", { count: state.pages - state.collectedPages })
+                : t("browse.collect")}
+            </MenuItem>
+          )}
+          {(state.allCollected || state.unverified) && (
             <MenuItem
               icon={icon(RotateCw)}
               disabled={busy}
               onClick={() => onCollect(work, { again: true, from: card() })}
             >
               {t("browse.collectAgain")}
-            </MenuItem>
-          ) : (
-            <MenuItem icon={icon(ArrowDownToLine)} disabled={busy} onClick={() => onCollect(work, { from: card() })}>
-              {t("browse.collect")}
             </MenuItem>
           )}
           <MenuItem
@@ -255,7 +278,7 @@ function PageMenu({
   work: PixivWork;
   pages: number[];
   point: { x: number; y: number };
-  collected: ReadonlySet<number> | undefined;
+  collected: WorkReceipt | undefined;
   busy: boolean;
   onOpen: (work: PixivWork, page?: number) => void;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
@@ -263,8 +286,10 @@ function PageMenu({
   children?: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
+  const openCollected = useOpenCollectedContext();
   const single = pages.length === 1;
-  const allCollected = pages.every((page) => collected?.has(work.pages[page].sourcePage));
+  // 旧版多页记录不知道收的是哪几页：页上按没收处理，也不按页跳到图库。
+  const allCollected = pages.every((page) => pageCollected(collected, work.pages[page].sourcePage));
   const from = () =>
     [...document.querySelectorAll<HTMLElement>(".pw-card.is-tray-page")].find(
       (el) => el.dataset.work === work.id && el.dataset.page === String(pages[0]),
@@ -282,6 +307,11 @@ function PageMenu({
       {single && (
         <MenuItem icon={icon(Maximize)} kbd="Enter" onClick={() => onOpen(work, pages[0])}>
           {t("browse.open")}
+        </MenuItem>
+      )}
+      {openCollected && single && allCollected && (
+        <MenuItem icon={icon(Images)} onClick={() => openCollected(pageTarget(work, pages[0]))}>
+          {t("browse.openCollected")}
         </MenuItem>
       )}
       {onCollect && (

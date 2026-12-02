@@ -1,10 +1,22 @@
 import { errorText } from "../ipc/commandError";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { referenceCard } from "../desktop/openInKinshoko";
 import { useToast } from "../ui/Toast";
 import type { BrowserCard } from "../wall/Wall";
 import type { WorkspaceProps } from "./workspaceProps";
+
+/**
+ * 订阅页“在图库里查看”（#956）：卡片已由后端按当前安全模式核验过，不再读一次。在渲染中接住，与切回图片页在同一次提交里
+ * 交给 `open`（打开查看器）。
+ */
+export function useCardRequest(request: WorkspaceProps["cardRequest"], open: (card: BrowserCard) => void) {
+  const [handled, setHandled] = useState(request);
+  if (handled !== request) {
+    setHandled(request);
+    if (request) open(request.card);
+  }
+}
 
 /** 钉图菜单“在 Kinshoko 中打开”（#106）：按当前安全模式读这张参考图，读到才交给 `open`（打开查看器）。 */
 export function useReferenceRequest(

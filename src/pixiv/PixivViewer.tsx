@@ -17,6 +17,7 @@ import { ViewerShell } from "../viewer/ViewerShell";
 import { usePixivViewerActions } from "./pixivViewerActions";
 import { PixivViewerImages, usePixivViewerSource } from "./pixivViewerSource";
 import type { CollectOptions } from "./useCollect";
+import type { WorkReceipt } from "./workState";
 
 /** 舞台窄于这个宽度时（最小窗口开着详情面板、200% 界面缩放），Dock 只留订阅动作、在 pixiv 打开与详情。 */
 export const COMPACT_DOCK_BELOW = 440;
@@ -45,7 +46,8 @@ export function PixivViewer({
   position?: { index: number; total: number };
   onStep?: (delta: -1 | 1) => void;
   onBack: () => void;
-  collected: ReadonlySet<number> | undefined;
+  /** 账本里的这件作品（收了哪几页、收进了哪些图库）。 */
+  collected: WorkReceipt | undefined;
   busy: boolean;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onArtist?: (artist: Artist) => void;

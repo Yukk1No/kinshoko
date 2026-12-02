@@ -41,25 +41,41 @@ export function work(id: string, extra: Partial<PixivWork> = {}): PixivWork {
 const library = { id: "L", name: "参考库", root: "C:/l" };
 const libraries = [{ library, unavailable: null }];
 
-export type StoredPages = { workId: string; libraryId: string; pages: number[] };
+/**
+ * 账本里的一行：这件作品的这几页收在这个库里。`unverified` 是旧版（v4）多页历史记录：页号不可信。
+ * 库名按登记表给：`L` 参考库、`B` 草稿库（离线也照样有名字）；不在登记表里的（已移除）没有名字。
+ */
+export type StoredPages = { workId: string; libraryId: string; pages: number[]; unverified?: boolean };
+
+const NAMES: Record<string, string> = { L: "参考库", B: "草稿库" };
 
 export function received(works: WorkPages[], stored: StoredPages[]): Received[] {
   return works.map(({ workId, pageCount }) => {
-    const libraries = stored
-      .filter((row) => row.workId === workId)
-      .map(({ libraryId, pages }) => ({
-        libraryId,
-        name: library.name,
-        pages,
-      }));
+    const rows = stored.filter((row) => row.workId === workId);
+    const byLibrary = new Map<string, Set<number>>();
+    for (const row of rows) {
+      const pages = byLibrary.get(row.libraryId) ?? new Set<number>();
+      for (const page of row.pages) pages.add(page);
+      byLibrary.set(row.libraryId, pages);
+    }
+    const libraries = [...byLibrary].map(([libraryId, pages]) => ({
+      libraryId,
+      name: NAMES[libraryId] ?? null,
+      pages: [...pages].sort((a, b) => a - b),
+    }));
     const have = new Set(libraries.flatMap((library) => library.pages));
     const missing = Array.from({ length: pageCount }, (_, page) => page).filter((page) => !have.has(page));
-    return { workId, libraries, coverage: { kind: "known", missing } };
+    const unverified = rows.some((row) => row.unverified) && missing.length > 0;
+    return { workId, libraries, coverage: unverified ? { kind: "unverified" } : { kind: "known", missing } };
   });
 }
 
 export function selectedPages(work: PixivWork, selection: CollectSelection): number[] {
-  return selection.kind === "pages" ? selection.pages : work.pages.map((page) => page.sourcePage);
+  if (selection.kind === "pages") return selection.pages;
+  const all = work.pages.map((page) => page.sourcePage);
+  if (selection.kind !== "missing") return all;
+  const have = new Set(db.stored.filter((row) => row.workId === work.id).flatMap((row) => row.pages));
+  return all.filter((page) => !have.has(page));
 }
 
 /** 每个用例的假后端与它记着的状态（几个测试文件共用，所以放在一个对象里）。 */

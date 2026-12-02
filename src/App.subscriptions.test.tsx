@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import type { SubscriptionStatus } from "./bindings/SubscriptionStatus";
+import type { WorkPages } from "./bindings/WorkPages";
 import { App } from "./App";
 import { backend, library } from "./App.fixtures";
 import { status } from "./subscriptions/subscriptions.fixtures";
+import { work as pixivWork, received } from "./pixiv/PixivCollect.fixtures";
 
 const entry = () => screen.queryByRole("button", { name: "订阅" });
 const push = (next: SubscriptionStatus) => act(() => emit("subscription-status", next));
@@ -72,5 +74,38 @@ describe("订阅入口", () => {
     await act(() => emit("open-in-kinshoko"));
     await waitFor(() => expect(screen.queryByRole("main", { name: "订阅" })).toBeNull());
     expect(screen.getByRole("button", { name: "图片与文件夹" }).getAttribute("aria-current")).toBe("page");
+  });
+});
+
+describe("订阅页“在图库里查看”（#956）", () => {
+  it("切回图片与文件夹，在查看器里直接打开后端按当前安全模式核验过的图", async () => {
+    const card = { id: "a", width: 100, height: 200, adult: false, libraryId: "L1", imageId: "a", sources: [] };
+    const fake = backend(library, undefined, {
+      take_open_request: () => null,
+      subscription_status: status(),
+      subscriptions: [],
+      subscription_browse: (args: Record<string, unknown>) =>
+        (args.feed as { kind: string }).kind === "following"
+          ? { works: [pixivWork("1")], next: null }
+          : { works: [], next: null },
+      subscription_collected: (args: Record<string, unknown>) =>
+        received(args.works as WorkPages[], [{ workId: "1", libraryId: "L1", pages: [0] }]),
+      subscription_resolve_collected_reference: { kind: "open", card },
+    });
+    render(<App />);
+    await waitFor(() => expect(entry()).toBeTruthy());
+    fireEvent.click(entry()!);
+    expect(await screen.findByRole("main", { name: "订阅" })).toBeTruthy();
+    const option = await screen.findByRole("option", { name: "作品1，画师" });
+    await waitFor(() => expect(within(option).getByRole("img", { name: "已收" })).toBeTruthy());
+    fireEvent.contextMenu(option);
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "在图库里查看" }));
+    await waitFor(() => expect(screen.queryByRole("main", { name: "订阅" })).toBeNull());
+    expect(screen.getByRole("button", { name: "图片与文件夹" }).getAttribute("aria-current")).toBe("page");
+    expect(await screen.findByRole("region", { name: "原图查看器" })).toBeTruthy();
+    expect(fake.calls("subscription_resolve_collected_reference")[0].args).toEqual({
+      target: { workId: "1", pageCount: 1, page: null },
+      safeMode: true,
+    });
   });
 });

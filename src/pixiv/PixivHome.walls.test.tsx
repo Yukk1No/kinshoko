@@ -21,12 +21,19 @@ afterEach(cleanup);
 describe("新作与推荐两面墙", () => {
   it("换走以后藏着的墙不再读下一页，回来才接着读", async () => {
     let recommended = 0;
-    fake.on("subscription_browse", (args: Record<string, unknown>) => {
+    // 第 2 页先挂着：换走时它还在路上，换走以后才回来。
+    let releaseSecond: () => void = () => {};
+    const second = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    fake.on("subscription_browse", async (args: Record<string, unknown>) => {
       if ((args.feed as { kind: string }).kind !== "recommended") return { works: [work("1")], next: null };
       recommended += 1;
+      const page = recommended;
+      if (page === 2) await second;
       return {
-        works: [work(`r${recommended}`)],
-        next: `https://app-api.pixiv.net/v1/illust/recommended?p=${recommended}`,
+        works: [work(`r${page}`)],
+        next: `https://app-api.pixiv.net/v1/illust/recommended?p=${page}`,
       };
     });
     render(<PixivHome safe={false} />);
@@ -35,9 +42,11 @@ describe("新作与推荐两面墙", () => {
       within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name });
     fireEvent.click(place("推荐"));
     await screen.findByRole("option", { name: "作品r1，画师" });
+    await waitFor(() => expect(recommended).toBe(2));
     fireEvent.click(place("新作"));
     // 换走时正在读的那一页可以回来，之后不再读。
     await act(async () => {
+      releaseSecond();
       await new Promise((r) => setTimeout(r, 50));
     });
     const read = recommended;

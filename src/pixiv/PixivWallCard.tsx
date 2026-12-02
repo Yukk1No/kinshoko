@@ -8,7 +8,7 @@ import { MediaCardFrame } from "../ui/MediaCardFrame";
 import { CollectedBadge, cardBefore, CornerButton } from "./PixivCardCorners";
 import type { CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
-import { heartAction } from "./workState";
+import { heartAction, type WorkReceipt, type WorkState } from "./workState";
 
 /**
  * 墙上的一件作品。卡片本身是共用墙的选项（单击选中、Enter 打开）；左下是图库（#730）：收齐了是一个圆形的勾（悬停时
@@ -23,9 +23,8 @@ export const PixivWallCard = memo(function PixivWallCard({
   width,
   height,
   on,
-  collectedPages,
-  allCollected,
-  libraries,
+  state,
+  receipt,
   busy,
   bookmarked,
   arriving = false,
@@ -39,12 +38,10 @@ export const PixivWallCard = memo(function PixivWallCard({
   width: number;
   height: number;
   on: boolean;
-  /** 已收进图库的页数。 */
-  collectedPages: number;
-  /** 每一页都收进了图库：“收藏”只剩写 pixiv 收藏。 */
-  allCollected: boolean;
-  /** 收进的图库的名字，悬停在勾上时显示。 */
-  libraries?: readonly string[];
+  /** 收图状态（见 `workState`）；`allCollected` 时“收藏”只剩写 pixiv 收藏。 */
+  state: Pick<WorkState, "collectedPages" | "pages" | "allCollected" | "unverified" | "partial">;
+  /** 账本里的这件作品：悬停在勾上时写收进了哪些图库。 */
+  receipt?: WorkReceipt;
   busy: boolean;
   bookmarked: boolean;
   /** 关上安全模式时正从封印书飞回来（#737）：落定之前藏着。 */
@@ -58,12 +55,13 @@ export const PixivWallCard = memo(function PixivWallCard({
   const feedback = useFeedbackContext();
   const src = pixivImageSrc(work.pages[0]?.preview ?? "");
   const animation = work.kind === "animation";
+  const { allCollected } = state;
   // 墙不收图（单独渲染）时卡片不给收图与收藏按钮；动图不收进图库，心形只写 pixiv 收藏。
   const action = onCollect && !busy ? heartAction({ animation, allCollected, bookmarked }, !!feedback) : null;
   const label = action === "favorite" ? t("browse.favorite") : action === "bookmark" ? t("browse.bookmark") : null;
-  // 还剩几页没收；pixiv 没给全各页（`pagesComplete` 为假）时可能算不出，按“收进图库”写。
-  const rest = work.pageCount - collectedPages;
-  const some = collectedPages > 0 && rest > 0;
+  // 收了几页、知道缺哪几页时是“补收其余 N 页”，只收缺的页；旧版多页记录不知道缺哪几页，按“收进图库”收全部。
+  const rest = work.pageCount - state.collectedPages;
+  const some = state.partial && rest > 0;
   const arrow = onCollect && !busy && bookmarked && !animation && !allCollected;
   const pending = feedback?.bookmarkPending(work.id) ?? false;
   const inset = stack?.inset ?? 0;
@@ -85,15 +83,7 @@ export const PixivWallCard = memo(function PixivWallCard({
         aria-label={t("browse.work", { title: work.title, artist: work.artist.name })}
         style={{ left, top, width, height, ...(stack && { ["--stack-inset" as string]: `${inset}px` }) }}
         corners={{
-          bottomStart: (
-            <CollectedBadge
-              busy={busy}
-              collected={collectedPages}
-              total={work.pageCount}
-              all={allCollected}
-              libraries={libraries}
-            />
-          ),
+          bottomStart: <CollectedBadge busy={busy} state={state} receipt={receipt} />,
           // 不能写 pixiv 收藏（单独渲染的墙）时，已收藏只是右下角的一个标记。
           bottomEnd: bookmarked && !feedback && (
             <span className="pw-bookmarked" role="img" aria-label={t("browse.bookmarkedState")}>
@@ -117,7 +107,7 @@ export const PixivWallCard = memo(function PixivWallCard({
               : t("browse.collectWorkOf", { title: work.title })
           }
           at={corner}
-          onClick={(e) => onCollect(work, { from: cardBefore(e.currentTarget) })}
+          onClick={(e) => onCollect(work, { missing: some, from: cardBefore(e.currentTarget) })}
         >
           <ArrowDownToLine size={14} strokeWidth={2} trigger="parent" />
         </CornerButton>

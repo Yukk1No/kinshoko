@@ -207,7 +207,7 @@ describe("应用内浏览的收图", () => {
     expect(within(band).getByRole("button", { name: "在 pixiv 收藏" })).toHaveProperty("disabled", true);
   });
 
-  it("同一作品同步连续点击收藏不并发重复收图；乱序 refresh 不覆写最新已收标记（#716）", async () => {
+  it("同一作品同步连续点击收藏不并发重复收图；乱序的旧读取不覆写最新已收标记（#716）", async () => {
     setup({ libraryId: "L", folderId: "F" });
     let finishCollect: () => void = () => {};
     db.fake.on(
@@ -217,20 +217,7 @@ describe("应用内浏览的收图", () => {
           finishCollect = () => resolve({ collected: 1, already: 0, failed: 0, skipped: false });
         }),
     );
-    const { result } = renderHook(() => useCollect([], null), {
-      wrapper: ({ children }) => <SaveDestinationProvider safe={false}>{children}</SaveDestinationProvider>,
-    });
-    await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
-    await new Promise((r) => setTimeout(r, 0));
-
-    const w2 = work("2");
-    act(() => {
-      result.current.collect(w2);
-      result.current.collect(w2);
-    });
-    await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
-
-    // 在收图完成后的刷新前先制造一个迟到的旧 subscription_collected 响应，不应覆写最新状态。
+    // 账本的每次读取都先挂着，按测试给的顺序回来。
     const collectedReplies: Array<(rows: Received[]) => void> = [];
     db.fake.on(
       "subscription_collected",
@@ -239,14 +226,29 @@ describe("应用内浏览的收图", () => {
           collectedReplies.push(resolve);
         }),
     );
-    act(() => {
-      result.current.track([work("2")]);
+    const { result } = renderHook(() => useCollect(null), {
+      wrapper: ({ children }) => <SaveDestinationProvider safe={false}>{children}</SaveDestinationProvider>,
     });
+    await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 0));
+
+    const w2 = work("2");
+    act(() => {
+      result.current.track([[w2]]);
+    });
+    await waitFor(() => expect(collectedReplies).toHaveLength(1));
+    act(() => {
+      result.current.collect(w2);
+      result.current.collect(w2);
+    });
+    await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
+    // 收图完成：含这件作品的那一页重读（第 2 次读取）；第 1 次读取还没回来。
     await act(async () => {
       finishCollect();
       await Promise.resolve();
     });
     await waitFor(() => expect(collectedReplies).toHaveLength(2));
+    expect(result.current.busy.has("2")).toBe(true);
     // 先让后发的（含已收）返回，再让先发的（未收空列表）迟到返回。
     await act(async () => {
       collectedReplies[1]([
@@ -262,7 +264,9 @@ describe("应用内浏览的收图", () => {
       collectedReplies[0]([]);
       await Promise.resolve();
     });
-    expect(result.current.collected.get("2")?.has(0)).toBe(true);
+    expect(result.current.collected.get("2")?.pages.has(0)).toBe(true);
+    // 重读落定了才放下“正在收”。
+    await waitFor(() => expect(result.current.busy.has("2")).toBe(false));
   });
 
   it("组件卸载后收图收尾不再补发已收查询（#716）", async () => {
@@ -275,12 +279,16 @@ describe("应用内浏览的收图", () => {
           finishCollect = () => resolve({ collected: 1, already: 0, failed: 0, skipped: false });
         }),
     );
-    const { result, unmount } = renderHook(() => useCollect([], null), {
+    const { result, unmount } = renderHook(() => useCollect(null), {
       wrapper: ({ children }) => <SaveDestinationProvider safe={false}>{children}</SaveDestinationProvider>,
     });
     await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 0));
 
+    act(() => {
+      result.current.track([[work("2")]]);
+    });
+    await waitFor(() => expect(db.fake.calls("subscription_collected")).toHaveLength(1));
     act(() => {
       result.current.collect(work("2"));
     });
@@ -292,5 +300,24 @@ describe("应用内浏览的收图", () => {
       for (let i = 0; i < 6; i++) await Promise.resolve();
     });
     expect(db.fake.calls("subscription_collected")).toHaveLength(before);
+  });
+
+  it("两面墙交进同一页只读一份；一面墙交还后另一面仍持有，不重读", async () => {
+    setup({ libraryId: "L", folderId: "F" });
+    const { result } = renderHook(() => useCollect(null), {
+      wrapper: ({ children }) => <SaveDestinationProvider safe={false}>{children}</SaveDestinationProvider>,
+    });
+    let releaseA: () => void = () => {};
+    act(() => {
+      releaseA = result.current.track([[work("1"), work("2")]]);
+      result.current.track([[work("1"), work("2")]]);
+    });
+    await waitFor(() => expect(result.current.lookup.resolved.has("2")).toBe(true));
+    expect(db.fake.calls("subscription_collected")).toHaveLength(1);
+    expect(result.current.collected.get("1")?.names).toEqual(["参考库"]);
+    act(() => releaseA());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(db.fake.calls("subscription_collected")).toHaveLength(1);
+    expect(result.current.lookup.resolved.has("1")).toBe(true);
   });
 });
