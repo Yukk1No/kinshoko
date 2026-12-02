@@ -15,20 +15,19 @@ use crate::sync::lock;
 use crate::ui_text::{Text, text};
 use kinshoko_core::error_projection::{ErrorKind, StoredReason};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kinshoko_core::backup::{
-    BackupPlan, BackupPreview, BackupProgress, BackupReport, BackupSources, BackupStatus,
-    BackupTarget, RestoreReport, ScopeSelection, SnapshotSummary, Stamp, compute_scope,
+    BackupPlan, BackupPreview, BackupReport, BackupSources, BackupStatus, BackupTarget,
+    RestoreReport, ScopeSelection, SnapshotSummary, Stamp, compute_scope,
 };
 use kinshoko_core::reference_groups::ReferenceGroups;
 use tauri::{AppHandle, Manager};
 
-// #325 PR 1 只建操作许可与它的测试，入口在 PR 2 接上；接上后删掉这条属性。
-#[cfg_attr(not(test), expect(dead_code))]
 mod operation;
+
+use operation::{BackupOperation, OperationKind, OperationSlot};
 
 const GROUPS_DIR: &str = "reference-groups";
 /// 没有键盘、鼠标、笔输入这么久算空闲。
@@ -38,10 +37,7 @@ const CHECK_EVERY: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub struct BackupState {
     plan: Mutex<Option<BackupPlan>>,
-    running: Mutex<Option<BackupProgress>>,
-    last_report: Mutex<Option<BackupReport>>,
-    /// 正在备份或恢复：同一时间只做一件。
-    busy: AtomicBool,
+    slot: Arc<OperationSlot>,
 }
 
 /// 现在，带本地时区偏移。
@@ -74,10 +70,11 @@ fn groups(app: &AppHandle) -> Result<ReferenceGroups, CommandError> {
 fn status(app: &AppHandle) -> Result<BackupStatus, CommandError> {
     let plan = with_plan(app, |p| Ok(p.view(now())))?;
     let state = app.state::<BackupState>();
+    let (running, last_report) = state.slot.snapshot();
     Ok(BackupStatus {
         plan,
-        running: *lock(&state.running),
-        last_report: lock(&state.last_report).clone(),
+        running,
+        last_report,
     })
 }
 
@@ -129,8 +126,8 @@ pub fn manage(app: &AppHandle) {
         .spawn(move || {
             loop {
                 std::thread::sleep(CHECK_EVERY);
-                if idle() && due(&app) {
-                    run(&app);
+                if idle() {
+                    run_if_due(&app);
                 }
             }
         });
@@ -150,37 +147,51 @@ fn due(app: &AppHandle) -> bool {
     with_plan(app, |p| Ok(p.due(now()))).unwrap_or(false)
 }
 
+/// 到期且能领到许可就备份一次；已有备份或恢复在做时跳过。
+fn run_if_due(app: &AppHandle) {
+    if !due(app) {
+        return;
+    }
+    let slot = Arc::clone(&app.state::<BackupState>().slot);
+    if let Ok(op) = slot.try_begin(OperationKind::Backup) {
+        run(app, op);
+    }
+}
+
 /// 主窗口关闭（画师眼里的“退出”）：今天还没备份就在后台备份，进程留在托盘。
 pub fn on_main_window_closed(app: &AppHandle) {
     let app = app.clone();
-    std::thread::spawn(move || {
-        if due(&app) {
-            run(&app);
-        }
-    });
+    std::thread::spawn(move || run_if_due(&app));
 }
 
 /// 托盘“退出”：今天还没备份就先备份（或等正在进行的备份结束），再结束进程。
 pub fn quit(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        if due(&app) {
-            run(&app);
-        }
-        while app.state::<BackupState>().busy.load(Ordering::SeqCst) {
-            std::thread::sleep(Duration::from_millis(200));
-        }
+        run_if_due(&app);
+        app.state::<BackupState>().slot.wait_idle();
         app.exit(0);
     });
 }
 
-/// 按计划备份一次（在调用方的线程上）。已经在备份或恢复时什么也不做。
-fn run(app: &AppHandle) {
-    let state = app.state::<BackupState>();
-    if state.busy.swap(true, Ordering::SeqCst) {
-        return;
+/// 结束一次备份：先归还许可，再推一次 `backup-status`。正常结束与 panic 展开都走这里，
+/// 界面不会停在“正在备份 n/m”。
+struct Ending<'a> {
+    app: &'a AppHandle,
+    op: Option<BackupOperation>,
+}
+
+impl Drop for Ending<'_> {
+    fn drop(&mut self) {
+        drop(self.op.take());
+        publish(self.app);
     }
-    *lock(&state.running) = Some(BackupProgress { done: 0, total: 0 });
+}
+
+/// 按计划备份一次（在调用方的线程上）。许可必须由调用方先领到。
+fn run(app: &AppHandle, op: BackupOperation) {
+    debug_assert_eq!(op.kind(), OperationKind::Backup);
+    let mut ending = Ending { app, op: Some(op) };
     publish(app);
     let started = now();
     let outcome = (|| {
@@ -208,7 +219,11 @@ fn run(app: &AppHandle) {
             &catalog,
             started,
             &mut |progress| {
-                *lock(&app.state::<BackupState>().running) = Some(progress);
+                ending
+                    .op
+                    .as_ref()
+                    .expect("备份许可在结束前置空")
+                    .report(progress);
                 if last.elapsed() > Duration::from_millis(250) || progress.done == progress.total {
                     last = std::time::Instant::now();
                     publish(app);
@@ -232,12 +247,25 @@ fn run(app: &AppHandle) {
         };
         recorded.map(|()| report).map_err(CommandError::system)
     });
-    if let Ok(Some(report)) = report {
-        *lock(&state.last_report) = Some(report);
-    }
-    *lock(&state.running) = None;
-    state.busy.store(false, Ordering::SeqCst);
-    publish(app);
+    let report = report.ok().flatten();
+    ending
+        .op
+        .take()
+        .expect("备份许可在结束前置空")
+        .finish(report);
+}
+
+/// 手动备份忙时仍报 `BackupRunning`：恢复在进行时也一样（#325 已确认的既有行为）。
+fn backup_running(_running: OperationKind) -> CommandError {
+    CommandError::new(ErrorKind::BackupRunning, "正在备份，请等这次完成")
+}
+
+/// 恢复忙时不区分正在做的是备份还是恢复，沿用既有错误代码。
+fn backup_or_restore_running(_running: OperationKind) -> CommandError {
+    CommandError::new(
+        ErrorKind::BackupOrRestoreRunning,
+        "正在备份或恢复，请等这次完成",
+    )
 }
 
 fn no_target() -> CommandError {
@@ -336,15 +364,18 @@ pub async fn backup_preview(
 }
 
 /// 马上备份一次（手动），在后台进行；进度与结果经 `backup-status` 推送。
+/// 命令返回成功时许可已经领到，这次备份不会被退出等待漏掉。
 #[tauri::command]
 pub async fn start_backup(app: AppHandle) -> Result<(), CommandError> {
-    if app.state::<BackupState>().busy.load(Ordering::SeqCst) {
-        return Err(CommandError::new(
-            ErrorKind::BackupRunning,
-            "正在备份，请等这次完成",
-        ));
-    }
-    std::thread::spawn(move || run(&app));
+    let op = app
+        .state::<BackupState>()
+        .slot
+        .try_begin(OperationKind::Backup)
+        .map_err(|busy| backup_running(busy.0))?;
+    let _join = std::thread::Builder::new()
+        .name("kinshoko-backup-manual".into())
+        .spawn(move || run(&app, op))
+        .map_err(CommandError::system)?;
     Ok(())
 }
 
@@ -415,13 +446,11 @@ fn restore(
     source: impl FnOnce(&AppHandle) -> Result<(PathBuf, String), CommandError>,
     into: &std::path::Path,
 ) -> Result<RestoreReport, CommandError> {
-    let state = app.state::<BackupState>();
-    if state.busy.swap(true, Ordering::SeqCst) {
-        return Err(CommandError::new(
-            ErrorKind::BackupOrRestoreRunning,
-            "正在备份或恢复，请等这次完成",
-        ));
-    }
+    let op = app
+        .state::<BackupState>()
+        .slot
+        .try_begin(OperationKind::Restore)
+        .map_err(|busy| backup_or_restore_running(busy.0))?;
     let result = (|| {
         let (target, snapshot_id) = source(app)?;
         let groups = groups(app)?;
@@ -437,7 +466,7 @@ fn restore(
         crate::library::register_restored(app, &roots)?;
         Ok(report)
     })();
-    state.busy.store(false, Ordering::SeqCst);
+    drop(op);
     publish_notice(app, AppNotice::ReferenceGroupsChanged);
     result
 }
