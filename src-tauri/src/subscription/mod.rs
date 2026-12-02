@@ -416,7 +416,7 @@ pub async fn subscription_previews(
     safe_mode: bool,
 ) -> Result<Vec<kinshoko_core::subscription::SubscriptionPreview>, CommandError> {
     let state = require(&app)?;
-    let safe = safe_mode || crate::library::saved_safe_mode(&app);
+    let safe = crate::library::effective_safe_mode(&app, safe_mode).on;
     let mut previews = state
         .store
         .previews(PREVIEW_IMAGES)

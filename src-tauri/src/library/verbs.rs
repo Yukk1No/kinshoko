@@ -291,6 +291,16 @@ mod tests {
         false
     }
 
+    /// `identifier` appears as a whole identifier, with any path or call around it.
+    fn names_identifier(source: &str, identifier: &str) -> bool {
+        let bytes = source.as_bytes();
+        source.match_indices(identifier).any(|(at, _)| {
+            let end = at + identifier.len();
+            !at.checked_sub(1).is_some_and(|i| identifier_byte(bytes[i]))
+                && !bytes.get(end).copied().is_some_and(identifier_byte)
+        })
+    }
+
     fn functions(source: &str) -> Vec<(String, String)> {
         let bytes = source.as_bytes();
         let mut functions = Vec::new();
@@ -352,6 +362,48 @@ mod tests {
             offset = end;
         }
         functions
+    }
+
+    /// 设置里的安全模式只在列出的入口读（#932）。可写句柄的开关经 `configure_library` 装配，
+    /// 界面视角与设置的并集经 `effective_safe_mode`（`SafeModeState::effective`），都不在调用方。
+    #[test]
+    fn saved_safe_mode_stays_at_its_listed_entries() {
+        let reader = concat!("saved_safe", "_mode");
+        let allowed = [
+            // 只读打开不经可写装配：开关作为参数交给 `DeviceLibraries::resolve`。
+            ("src/library/access.rs", "readable"),
+            // 参考视角的 `References` 带着设置里的开关，核心按它判断。
+            ("src/library/access.rs", "with_references"),
+            // 托盘上的新图数量没有界面视角，只按设置。
+            ("src/subscription/mod.rs", "status"),
+        ];
+        let mut offenders = Vec::new();
+        let mut seen = Vec::new();
+        for (path, source) in sources() {
+            if !names_identifier(&source, reader) {
+                continue;
+            }
+            for (name, body) in functions(&source) {
+                if !names_identifier(&body, reader) {
+                    continue;
+                }
+                if allowed.contains(&(path.as_str(), name.as_str())) {
+                    seen.push((path.clone(), name));
+                } else {
+                    offenders.push(format!("{path}::{name}"));
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "writer assembly goes through configure_library and view unions through effective_safe_mode: {offenders:?}"
+        );
+        for (path, name) in allowed {
+            assert!(
+                seen.iter().any(|(p, n)| p == path && n == name),
+                "stale allowlist entry {path}::{name}"
+            );
+        }
     }
 
     #[test]

@@ -222,6 +222,8 @@ mod workspace_image_writes;
 mod workspace_paging;
 #[path = "workspace_session.rs"]
 mod workspace_session;
+#[path = "workspace_session_assembly.rs"]
+mod workspace_session_assembly;
 #[path = "workspace_thumbnails.rs"]
 mod workspace_thumbnails;
 #[path = "writer_switch.rs"]

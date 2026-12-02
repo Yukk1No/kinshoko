@@ -222,3 +222,87 @@ fn the_eagle_wizard_matches_chinese_tag_names_with_the_same_table() {
     let vocabulary = ExternalVocabulary::new(Vec::new(), &state.translations);
     assert_eq!(vocabulary.by_translation("蓝瞳"), ["blue_eyes"]);
 }
+
+/// 三条可写入口（自动打标、保存目标、发布标签定义）取到的句柄都经 `configure_library` 按设置
+/// 设开关（#932），与活动库的装配同一条路径。新句柄先是封存的：先把句柄设成与设置相反的值，
+/// 再核对入口把它改回设置的值；两种设置各走一遍。
+#[test]
+fn every_writable_entry_assembles_the_saved_safe_mode() {
+    use crate::app_notice::AppNotices;
+    use kinshoko_core::library::SaveDestination;
+    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+    for on in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let state = LibraryState::new(dir.path().join("device"), SafeMode::from(on));
+        let library = state
+            .session
+            .with_libraries(|device| device.create(&dir.path().join("a"), "a"))
+            .unwrap();
+        let id = library.info().id.clone();
+        let app = mock_builder()
+            .manage(state)
+            .manage(AppNotices::<MockRuntime>::new(vec![]))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let app = app.handle();
+
+        library.set_safe_mode(!on);
+        let tagged = tagging_writer(app, &id, |_| false).unwrap();
+        assert!(Arc::ptr_eq(&tagged, &library));
+        assert_eq!(
+            tagged.safe_mode(),
+            !on,
+            "a handle tagging already holds is left alone"
+        );
+        tagging_writer(app, &id, |_| true).unwrap();
+        assert_eq!(library.safe_mode(), on, "tagging_writer, setting {on}");
+
+        library.set_safe_mode(!on);
+        let destination = SaveDestination {
+            library_id: id.clone(),
+            folder_id: None,
+        };
+        let saved = save_destination::fixed_library(app, &destination).unwrap();
+        assert!(Arc::ptr_eq(&saved, &library));
+        assert_eq!(library.safe_mode(), on, "fixed_library, setting {on}");
+
+        library.set_safe_mode(!on);
+        publish_definition_dependencies(app, &id).unwrap();
+        assert_eq!(
+            library.safe_mode(),
+            on,
+            "publish_definition_dependencies, setting {on}"
+        );
+    }
+}
+
+/// 界面视角与设置取并集（#932）：有一个开着就按开着，范围总按设置；还没有资料库状态时按开着。
+/// 订阅预览经它决定是否过滤，不自己取“或”。
+#[test]
+fn a_view_lens_is_joined_with_the_saved_safe_mode() {
+    use kinshoko_core::library::SafeModeScope;
+    use tauri::test::{mock_builder, mock_context, noop_assets};
+
+    let scope = SafeModeScope::Explicit;
+    for saved in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let state = LibraryState::new(dir.path().join("device"), SafeMode::new(saved, scope));
+        let app = mock_builder()
+            .manage(state)
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        for view in [false, true] {
+            assert_eq!(
+                effective_safe_mode(app.handle(), view),
+                SafeMode::new(view || saved, scope),
+                "view {view}, saved {saved}"
+            );
+        }
+    }
+
+    let bare = mock_builder().build(mock_context(noop_assets())).unwrap();
+    for view in [false, true] {
+        assert!(effective_safe_mode(bare.handle(), view).on);
+    }
+}

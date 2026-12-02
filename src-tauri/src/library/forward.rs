@@ -25,8 +25,8 @@ pub(super) fn forward_events<R: Runtime>(
     // 各步耗时记进运行日志（#313）：画师电脑上这里曾用 8 秒。
     use kinshoko_core::diagnostics::took;
     let started = std::time::Instant::now();
-    library.set_safe_mode(saved_safe_mode(app));
-    took("装配：安全模式", started, None);
+    state.configure_library(&library);
+    took("装配：译名表、发布门与安全模式", started, None);
     let started = std::time::Instant::now();
     if let Err(error) = state.session.with_catalog(|catalog| {
         took("装配：等统一标签目录", started, None);
@@ -36,13 +36,12 @@ pub(super) fn forward_events<R: Runtime>(
     }
     took("装配：接入统一标签目录", started, None);
     let started = std::time::Instant::now();
-    state.configure_library(&library);
     let events = library.events();
     *lock(&state.reference) = library.take_reference_lens();
     // 刚成为活动库的库不再经只读视角读取；其他库按需重开。
     state.release_readers();
     state.search().invalidate();
-    took("装配：设置与放掉只读句柄", started, None);
+    took("装配：参考视角与放掉只读句柄", started, None);
     let started = std::time::Instant::now();
     crate::tagging::prefer(app, &info.id);
     took("装配：优先打标", started, None);
