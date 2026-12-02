@@ -26,6 +26,10 @@ use kinshoko_core::backup::{
 use kinshoko_core::reference_groups::ReferenceGroups;
 use tauri::{AppHandle, Manager};
 
+// #325 PR 1 只建操作许可与它的测试，入口在 PR 2 接上；接上后删掉这条属性。
+#[cfg_attr(not(test), expect(dead_code))]
+mod operation;
+
 const GROUPS_DIR: &str = "reference-groups";
 /// 没有键盘、鼠标、笔输入这么久算空闲。
 const IDLE_AFTER_MS: u32 = 10 * 60 * 1000;
