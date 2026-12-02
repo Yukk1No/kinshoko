@@ -1,16 +1,18 @@
 """截图钉图的像素检查（#62，沿用 #7 原型 probe_windows.py 的做法）。
 
-用模拟键鼠在真机上走一遍：显示一块逐像素随机的测试图 → 按 F1 → 拖动框选 → 双击钉住，
-然后比较三份像素：按 F1 前的屏幕、存进截图历史的截图文件、钉图显示在屏幕上的像素。
+用模拟键鼠在真机上走一遍：显示一块逐像素随机的测试图 → 按截图键 → 拖动框选 → 双击钉住，
+然后比较三份像素：按截图键前的屏幕、存进截图历史的截图文件、钉图显示在屏幕上的像素。
 SDR 桌面上三者应逐像素一致（未缩放、未翻转旋转）。验收要求在 100% 与 150% 缩放下各跑一次。
 
 驱动的是原生钉图（#285）。每张钉图一个窗口
 （标题 `Kinshoko pin`），比内容四周各大 `PIN_EDGE`（阴影那一圈）。
 
 用法：python scripts/probe/capture_pin.py target/release/kinshoko.exe
+exe 要用测试实例的 identifier 构建（`guard.PROBE_IDENTIFIER`，命令见 docs/validation/release-checklist-pins.md）。
 截屏用桌面复制：先在 tools/pin-frame-check 里 `cargo build --release`（GDI 截屏拍不到原生钉图）。
-需要 Pillow。运行期间会移动鼠标、按 F1，请不要碰键鼠；不能有别的 Kinshoko 或占用 F1 的程序
-（例如 Snipaste）在运行。数据放在临时目录，不碰本机设置与资料库。
+需要 Pillow。运行期间会移动鼠标、按截图键，请不要碰键鼠。护栏见 `guard.py`：输入锁被别的探针占着、
+前台是别的全屏程序时立即退出；测试实例的数据在临时目录，截图键是 F13（不是 F1），可以和本机装着的
+Kinshoko 同时开着。
 """
 
 import ctypes
@@ -26,28 +28,19 @@ from pathlib import Path
 
 from PIL import Image, ImageTk
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import guard  # noqa: E402
+from guard import key, mouse, move  # noqa: E402
+
 user32 = ctypes.windll.user32
 # 物理像素坐标（每显示器 DPI 感知 v2），与 Kinshoko 一致。
 user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 
-VK_F1 = 0x70
-KEYUP = 0x0002
 LEFTDOWN, LEFTUP = 0x0002, 0x0004
 PATTERN = (240, 160)
 # 原生钉图的窗口标题，与窗口比内容四周各大的物理像素（kinshoko-core 的 PIN_EDGE）。
 PIN_TITLE = "Kinshoko pin"
 PIN_EDGE = 8
-
-
-def key(vk):
-    user32.keybd_event(vk, 0, 0, 0)
-    time.sleep(0.03)
-    user32.keybd_event(vk, 0, KEYUP, 0)
-
-
-def move(x, y):
-    user32.SetCursorPos(int(x), int(y))
-    time.sleep(0.02)
 
 
 def window_rect(pid, title):
@@ -70,38 +63,10 @@ def window_rect(pid, title):
     return found[0] if found else None
 
 
-def started(pid):
-    """单实例窗口出现了（标题随 identifier：`dev.kinshoko-siw`，测试实例如 `dev.kinshoko.pintest-siw`）。"""
-    found = []
-
-    @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
-    def visit(hwnd, _):
-        owner = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        text = ctypes.create_unicode_buffer(256)
-        user32.GetWindowTextW(hwnd, text, 256)
-        if owner.value == pid and text.value.startswith("dev.kinshoko") and text.value.endswith("-siw"):
-            found.append(hwnd)
-        return True
-
-    user32.EnumWindows(visit, 0)
-    return bool(found)
-
-
 def pin_content(pid):
     """原生钉图的内容在屏幕上的矩形：看得见的那个槽的窗口去掉四周的阴影圈。没有时为 None。"""
     r = window_rect(pid, PIN_TITLE)
     return r and (r[0] + PIN_EDGE, r[1] + PIN_EDGE, r[2] - PIN_EDGE, r[3] - PIN_EDGE)
-
-
-def probe_data():
-    """临时数据目录。"""
-    return Path(tempfile.mkdtemp(prefix="kinshoko-probe-"))
-
-
-def running(image):
-    out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {image}", "/NH"], capture_output=True, text=True)
-    return image.lower() in out.stdout.lower()
 
 
 # 等待时要让测试图窗口照常处理消息：不响应的顶层窗口会拖住别的程序建窗口。
@@ -126,6 +91,14 @@ def wait_for(what, fn, timeout=8.0):
             pump()
         time.sleep(0.05)
     raise SystemExit(f"等待超时：{what}")
+
+
+def launch(exe, data, **env):
+    """启动测试实例（`guard.launch`），等它的单实例窗口出现、全局快捷键注册完。"""
+    app = guard.launch(exe, data, **env)
+    wait_for("应用启动", lambda: guard.started(app), timeout=20)
+    pause(1.5)
+    return app
 
 
 # 截屏用核对工具的桌面复制（`--grab`）：原生钉图是 DirectComposition 窗口，GDI 截屏拍不到。
@@ -162,14 +135,9 @@ def diff(a, b):
 
 def main():
     exe = Path(sys.argv[1]).resolve()
-    data = probe_data()
-    env = dict(os.environ, KINSHOKO_DATA_DIR=str(data), KINSHOKO_SKIP_AUTOSTART="1")
-    if running(exe.name):
-        raise SystemExit("已有 Kinshoko 在运行（单实例），先退出它")
-    app = subprocess.Popen([str(exe), "--autostart"], env=env)
-    # 单实例窗口出现说明应用已启动；再等一会儿让全局快捷键注册完。
-    wait_for("应用启动", lambda: started(app.pid), timeout=20)
-    time.sleep(1.5)
+    guard.begin("capture_pin.py")
+    data = guard.probe_data()
+    app = launch(exe, data)
 
     # 逐像素随机的测试图：任何重新采样或颜色转换都会让像素对不上。
     random.seed(62)
@@ -194,19 +162,19 @@ def main():
         assert diff(before, pattern.crop((17, 11, 168, 108))) is None, "测试图没有按原像素显示"
 
         move(ox + 5, oy + 5)
-        key(VK_F1)
+        key(guard.VK_CAPTURE)
         wait_for("框选窗口", lambda: window_rect(app.pid, "Kinshoko 截图"))
         pause(0.3)
         move(x0, y0)
-        user32.mouse_event(LEFTDOWN, 0, 0, 0, 0)
+        mouse(LEFTDOWN)
         for t in range(1, 11):
             move(x0 + (x1 - x0) * t / 10, y0 + (y1 - y0) * t / 10)
-        user32.mouse_event(LEFTUP, 0, 0, 0, 0)
+        mouse(LEFTUP)
         pause(0.2)
         move((x0 + x1) // 2, (y0 + y1) // 2)
         for _ in range(2):
-            user32.mouse_event(LEFTDOWN, 0, 0, 0, 0)
-            user32.mouse_event(LEFTUP, 0, 0, 0, 0)
+            mouse(LEFTDOWN)
+            mouse(LEFTUP)
             time.sleep(0.05)
 
         pin = wait_for("钉图窗口", lambda: pin_content(app.pid))
@@ -218,7 +186,7 @@ def main():
             if (pin[2] - pin[0], pin[3] - pin[1]) == before.size
             else f"{pin} 与选区 {before.size} 不同",
             "新钉图略微偏离原位置": None if (pin[0], pin[1]) != (x0, y0) else "与选区完全重合",
-            "截图文件与按 F1 前的屏幕一致": diff(Image.open(captures[0]).convert("RGB"), before)
+            "截图文件与按截图键前的屏幕一致": diff(Image.open(captures[0]).convert("RGB"), before)
             if len(captures) == 1
             else f"截图历史里有 {len(captures)} 个文件",
             "截图文件内嵌显示器配置文件": None

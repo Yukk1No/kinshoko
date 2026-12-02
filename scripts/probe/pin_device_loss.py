@@ -1,27 +1,26 @@
 """GPU 设备丢失后钉图重新显示（#277“设备丢失能重建”、#287）。
 
 应用带测试钩子 `KINSHOKO_PIN_LOSE_DEVICE_MS` 启动：第一次建好 GPU 设备后过这么久销毁它（与驱动重启、
-远程桌面切换时一样，之后每次 GPU 调用都失败）。剪贴板钉图（F3）钉一张测试图，等设备丢失，再看：
+远程桌面切换时一样，之后每次 GPU 调用都失败）。剪贴板钉图键钉一张测试图，等设备丢失，再看：
 
 - 运行日志记下“原生钉图 GPU 设备丢失”与“设备丢失后重新显示 N ms”，N < 1000；
 - 之后屏幕上的钉图与测试图逐像素一致、位置不变（桌面复制截屏，只截钉图那一块）；
 - 之后滚轮还能缩放，进程没有退出。
 
 用法：python scripts/probe/pin_device_loss.py target/release/kinshoko.exe
-截屏要先在 tools/pin-frame-check 里 `cargo build --release`。运行期间会移动鼠标、按 F3，请不要碰键鼠；
-不能有别的 Kinshoko 或占用 F3 的程序在运行。数据放在临时目录。
+截屏要先在 tools/pin-frame-check 里 `cargo build --release`。运行期间会移动鼠标、按剪贴板钉图键（F14），
+请不要碰键鼠。护栏与隔离启动见 `guard.py`：可以和本机装着的 Kinshoko 同时开着，数据放在临时目录。
 """
 
 import json
-import os
-import subprocess
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from capture_pin import PIN_TITLE, diff, grab, key, move, pause, pin_content, probe_data, running, started, wait_for  # noqa: E402
-from pin_backdrop import VK_F3, put_png, test_image, wheel, windows  # noqa: E402
+import guard  # noqa: E402
+from capture_pin import PIN_TITLE, diff, grab, key, launch, move, pause, pin_content, wait_for  # noqa: E402
+from pin_backdrop import put_png, test_image, wheel, windows  # noqa: E402
 
 LOSE_AFTER_MS = 4000
 
@@ -39,22 +38,16 @@ def mentions(lines, text):
 
 def main():
     exe = Path(sys.argv[1]).resolve()
-    if running(exe.name):
-        raise SystemExit("已有 Kinshoko 在运行（单实例，且占着 F3），先退出它")
-    data = probe_data()
+    guard.begin("pin_device_loss.py")
     # 运行日志测试版默认开着；这里写明，免得版本号变了以后默认关。
-    (data / "settings.json").write_text(json.dumps({"runLog": True}), encoding="utf-8")
-    env = dict(os.environ, KINSHOKO_DATA_DIR=str(data), KINSHOKO_SKIP_AUTOSTART="1",
-               KINSHOKO_PIN_LOSE_DEVICE_MS=str(LOSE_AFTER_MS))
-    app = subprocess.Popen([str(exe), "--autostart"], env=env)
+    data = guard.probe_data(runLog=True)
+    app = launch(exe, data, KINSHOKO_PIN_LOSE_DEVICE_MS=LOSE_AFTER_MS)
     image = test_image()
     results = {}
     try:
-        wait_for("应用启动", lambda: started(app.pid), timeout=20)
-        pause(1.5)
         put_png(image)
         move(1200, 700)
-        key(VK_F3)
+        key(guard.VK_PIN_CLIPBOARD)
         t0 = time.time()
         before = wait_for("钉图", lambda: pin_content(app.pid))
         move(0, 0)

@@ -15,7 +15,9 @@ cd tools/pin-frame-check && cargo build --release
 ```
 
 - 运行期间不要碰键鼠。脚本会弹出钉图、最大化的测试用 Edge，动真实鼠标键盘。
-- 先退出本机装着的 Kinshoko 和别的占用 F1／F3／F4 的程序（例如 Snipaste）：脚本按默认快捷键操作，Kinshoko 是单实例。
+- `scripts/probe/` 的四个探针可以和本机装着的 Kinshoko 同时开着：测试实例的 identifier 不同（单实例各管各的），数据在临时目录，`settings.json` 把截图、剪贴板钉图、收起全部钉图换成 F13／F14／F15，探针按的也是这三个键（`scripts/probe/guard.py`）。exe 不是测试实例构建时探针直接退出。
+- 逐帧核对（`pin-frame-check --app`）仍按默认的 F3／F4 操作：跑它之前先退出本机装着的 Kinshoko 和别的占用 F3／F4 的程序（例如 Snipaste）。
+- 探针共用一把输入锁：别的探针正在跑时立即退出并说明是哪一个；进程被结束或崩溃时锁自动放开。前台是别的程序的全屏窗口（游戏、全屏视频、演示模式）时，探针启动时和每次按键、动鼠标前都会立即退出，不等也不注入；先让它退出全屏再跑。
 - 主显示器的颜色配置文件要是 sRGB（或没有）：逐帧核对靠纯品红认边框。
 - 把会自己回到前台的程序（Claude 桌面应用、聊天软件）最小化：脚本要让测试窗口拿到前台再检查“钉图不抢前台”。
 - Python 脚本要在 UTF-8 控制台里跑：`PYTHONIOENCODING=utf-8`。
@@ -30,7 +32,7 @@ cd tools/pin-frame-check && cargo build --release
 | 逐帧核对（#283～#285） | 测试实例以 `KINSHOKO_DATA_DIR`、`KINSHOKO_PIN_TRACE` 启动（命令见 [pin-frame-check](../../tools/pin-frame-check/README.md)），再 `tools/pin-frame-check/target/release/kinshoko-pin-frame-check.exe --app <trace> <报告.txt>` | 报告里“外框对不上任何提交”为 0、“应看得见却没有品红”为 0、“画面倒退”为 0，滚轮格应用收到等于工具送出，前台始终是收键窗口，核对帧数不为 0 | | | |
 | 截图钉图逐像素一致（#62） | `python scripts/probe/capture_pin.py target/release/kinshoko.exe` | 全部 ✓ | | | |
 | 贴边隐藏、交还焦点、碰细边滑出、收起时点击穿过、翻转旋转、重开恢复（#63、#64） | `python scripts/probe/edge_restore.py target/release/kinshoko.exe` | 全部 ✓ | | | |
-| 背后的程序照常绘制、不触发全屏判定（#275） | `python scripts/probe/pin_backdrop.py target/release/kinshoko.exe` | 背后最大化的 Edge 在 1 张、8 张、缩放换窗中、一张盖满屏幕、钉图菜单开着、F1 框选中、Edge 全屏时都 `visible`，rAF 不低于没有钉图时的 90%；Kinshoko 主窗口最大化在钉图背后同样；钉图盖满屏幕时 QUNS 不是 BUSY；前台不被钉图抢走 | | | |
+| 背后的程序照常绘制、不触发全屏判定（#275） | `python scripts/probe/pin_backdrop.py target/release/kinshoko.exe` | 背后最大化的 Edge 在 1 张、8 张、缩放换窗中、一张盖满屏幕、钉图菜单开着、框选截图中、Edge 全屏时都 `visible`，rAF 不低于没有钉图时的 90%；Kinshoko 主窗口最大化在钉图背后同样；钉图盖满屏幕时 QUNS 不是 BUSY；前台不被钉图抢走 | | | |
 | 设备丢失后重新显示 | `python scripts/probe/pin_device_loss.py target/release/kinshoko.exe` | 重新显示 < 1000 ms，之后钉图与测试图逐像素一致、位置不变、滚轮能缩放，进程不退出 | | | |
 
 非整数缩放（125%、150%）下钉图不被重新采样：`capture_pin.py`、`edge_restore.py` 的像素比较都要通过。`pin_device_loss.py` 用测试钩子 `KINSHOKO_PIN_LOSE_DEVICE_MS` 销毁 GPU 设备；真实的驱动重启、远程桌面切换见下面“真机：设备丢失”。
