@@ -38,11 +38,11 @@ describe("应用内浏览的收图", () => {
     await screen.findByRole("button", { name: "收藏“作品2”" });
     await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 0));
-    fireEvent.click(within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name: "榜单" }));
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: "榜单" }));
     await screen.findByRole("option", { name: "作品2，画师" });
     fireEvent.click(screen.getByRole("button", { name: "收藏“作品2”" }));
     await waitFor(() => expect(within(card("作品2，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
-    fireEvent.click(within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name: "新作" }));
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: "新作" }));
     expect(within(card("作品2，画师")).getByRole("img", { name: "已收" })).toBeTruthy();
   });
 

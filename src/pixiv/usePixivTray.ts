@@ -15,7 +15,7 @@ import { knownPageSizes, measurePageSizes, type PageSize } from "./pageSizes";
 import { type OpenTray, pageItemId, type WallSection, wallItems, withoutPages } from "./pixivWallItems";
 
 /** 点托盘以外的这些地方也关托盘（同图片墙点顶栏）。 */
-const TRAY_OUTSIDE = ".k-page-topbar, .k-page-subbar";
+const TRAY_OUTSIDE = ".pw-dock, .pw-artist-toolcard, .pw-window-island";
 
 /**
  * 订阅墙的托盘（#734，从 PixivWall.tsx 移出）：同一时刻只开一摞。各页尺寸没量过时先读，读好了才开，托盘一次排好；

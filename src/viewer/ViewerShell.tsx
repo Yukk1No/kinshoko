@@ -33,6 +33,8 @@ export function ViewerShell({
   className,
   dock,
   menu,
+  barEnd,
+  dragRegion,
   children,
 }: {
   stage: RefObject<HTMLDivElement | null>;
@@ -52,6 +54,10 @@ export function ViewerShell({
   dock: { label: string; items: DockItem[]; value: string | null; onSelect: (id: string, member?: string) => void };
   /** 右键菜单（`MenuPopup`）。 */
   menu: ReactNode;
+  /** 顶栏右端追加的控件（订阅页放窗口按钮）；图片页不传，行为不变。 */
+  barEnd?: ReactNode;
+  /** 真值时顶栏空白处拖动窗口（订阅页）；图片页不传。 */
+  dragRegion?: boolean;
   /** 舞台上的位图与叠在上面的东西（框选框……）。 */
   children: ReactNode;
 }) {
@@ -118,6 +124,8 @@ export function ViewerShell({
         viewer={root}
         zoomAt={zoomAt}
         scale={geometry.scale}
+        barEnd={barEnd}
+        dragRegion={dragRegion}
       />
       <ContextMenu.Root>
         <ContextMenu.Trigger

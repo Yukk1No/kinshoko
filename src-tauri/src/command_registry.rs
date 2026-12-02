@@ -65,6 +65,7 @@ macro_rules! command_registry {
             subscription::relocate::subscription_move_old,
             subscription::relocate::subscription_undo_move,
             subscription::browse::subscription_browse,
+            subscription::browse::subscription_work,
             subscription::browse::subscription_search_artists,
             subscription::browse::subscription_collect,
             subscription::browse::subscription_collected,

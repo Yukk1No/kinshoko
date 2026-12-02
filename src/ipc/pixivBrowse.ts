@@ -21,6 +21,11 @@ export function subscriptionBrowse(feed: Feed, next: string | null = null): Prom
   return invoke<WorksPage>("subscription_browse", { feed, next });
 }
 
+/** 按 ID 读一个作品；搜索框认出作品链接或数字 ID 时直接打开。 */
+export function subscriptionWork(illustId: string): Promise<PixivWork | null> {
+  return invoke<PixivWork | null>("subscription_work", { illustId });
+}
+
 /** 按名字找画师的一页。 */
 export function subscriptionSearchArtists(word: string, next: string | null = null): Promise<ArtistsPage> {
   return invoke<ArtistsPage>("subscription_search_artists", { word, next });

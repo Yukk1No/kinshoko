@@ -14,6 +14,7 @@ import {
   ViewerViewMenuItems,
 } from "../viewer/ViewerParts";
 import { ViewerShell } from "../viewer/ViewerShell";
+import { WinCtrls } from "../ui/WinCtrls";
 import { usePixivViewerActions } from "./pixivViewerActions";
 import { PixivViewerImages, usePixivViewerSource } from "./pixivViewerSource";
 import type { CollectOptions } from "./useCollect";
@@ -104,6 +105,8 @@ export function PixivViewer({
       onStep={onStep}
       background={background}
       onToggleInspector={onToggleInspector}
+      barEnd={!inspectorOpen ? <WinCtrls /> : undefined}
+      dragRegion
       stageProps={stagePointerHandlers({
         drag,
         select,

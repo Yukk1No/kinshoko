@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
-import { type RefObject, useLayoutEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { Tip } from "../ui/Tip";
@@ -15,9 +15,13 @@ type Props = {
   zoomAt: (factor: number) => void;
   /** 显示尺寸与原图像素之比。 */
   scale: number;
+  /** 顶栏右端追加的控件（订阅页放窗口按钮）；图片页不传。 */
+  barEnd?: ReactNode;
+  /** 真值时顶栏空白处拖动窗口（订阅页）；图片页不传，行为不变。 */
+  dragRegion?: boolean;
 };
 
-export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scale }: Props) {
+export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scale, barEnd, dragRegion }: Props) {
   const { t } = useTranslation(["viewer", "common"]);
   const previous = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
@@ -34,7 +38,7 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
   }, [previousDisabled, nextDisabled, viewer]);
 
   return (
-    <header className="viewer-bar">
+    <header className="viewer-bar" data-tauri-drag-region={dragRegion ? "" : undefined}>
       <button type="button" className="k-btn is-quiet viewer-back" aria-label={t("backLabel")} onClick={onBack}>
         <ArrowLeft size={16} />
         <span className="k-label">{t("back")}</span>
@@ -74,7 +78,7 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
         </>
       )}
       <span className="k-grow" />
-      <div className="viewer-zoom">
+      <div className="viewer-zoom" data-viewer-zoom>
         <Tip label={t("zoomOut")} keys="-">
           <button type="button" className="k-icon-btn" aria-label={t("zoomOut")} onClick={() => zoomAt(0.8)}>
             <Minus size={15} />
@@ -87,6 +91,7 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
           </button>
         </Tip>
       </div>
+      {barEnd}
     </header>
   );
 }

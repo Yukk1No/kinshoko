@@ -66,7 +66,7 @@ describe("订阅墙的封印与释放", () => {
   it("换到别的去处后，藏着的新作墙不演：R-18 预览不会画到当前去处上面", async () => {
     const view = render(<PixivHome safe={false} />);
     await screen.findByRole("option", { name: "作品2，画师" });
-    fireEvent.click(within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name: "榜单" }));
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: "榜单" }));
     view.rerender(<PixivHome safe />);
     expect(ghosts().length).toBe(0);
     view.rerender(<PixivHome safe={false} />);

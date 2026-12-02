@@ -1,8 +1,18 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type Ref } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type Ref,
+  type RefObject,
+} from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Compass, Heart, Search as SearchIcon, Sparkles, Trophy, Users } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { escapeKey } from "../../keymap/escape";
+import { selectionBarPlacement } from "../../wall/selectionBarPlacement";
 import { noOverlayOpen } from "../../keymap/overlay";
 import { usePageKeymap } from "../../keymap/usePageKeymap";
 import { Dock, type DockItem } from "../../ui/Dock";
@@ -45,6 +55,55 @@ export function compassMode({
 }
 
 /**
+ * 罗盘与右下角账号浮岛的避让（#959）：账号浮岛的位置按 DOM 实测，不写死宽度。巡航或多选 / 搜索那一排
+ * 水平碰到它时整排上抬；速切托盘展开时账号浮岛自己淡出（样式表按 `[data-mode="artistTray"]` 处理）。
+ */
+function useAccountAvoidance(root: RefObject<HTMLDivElement | null>, mode: CompassMode, compact: boolean) {
+  const [lift, setLift] = useState(0);
+  useLayoutEffect(() => {
+    const own = root.current;
+    const main = own?.closest(".pw-main") as HTMLElement | null;
+    if (!own || !main) return;
+    const measure = () => {
+      if (mode === "artistTray") {
+        setLift(0);
+        return;
+      }
+      const account = main.querySelector<HTMLElement>(".pw-account");
+      if (!account || account.hasAttribute("data-away")) {
+        setLift(0);
+        return;
+      }
+      const mainBox = main.getBoundingClientRect();
+      const accountBox = account.getBoundingClientRect();
+      const content = [...own.children] as HTMLElement[];
+      const width = Math.max(
+        0,
+        ...content.filter((el) => !el.classList.contains("pw-dock-tray")).map((el) => el.offsetWidth),
+      );
+      if (!mainBox.width || !width) return;
+      const wallWidth = mainBox.width;
+      const centred = (wallWidth - width) / 2;
+      const cornerLeft = accountBox.left - mainBox.left;
+      const placed = selectionBarPlacement({ wallWidth, barWidth: width, cornerLeft });
+      const overlap = placed.hideCorner || Math.abs(placed.left - centred) > 0.5;
+      // 账号圆钮是 bottom 20 + 高 40，再隔 12；紧凑罗盘自己的底边是 12。
+      const base = compact ? 12 : 20;
+      setLift(overlap ? Math.max(0, 20 + account.offsetHeight + 12 - base) : 0);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(main);
+    observer.observe(own);
+    for (const el of own.children) observer.observe(el);
+    const account = main.querySelector<HTMLElement>(".pw-account");
+    if (account) observer.observe(account);
+    return () => observer.disconnect();
+  }, [root, mode, compact]);
+  return lift;
+}
+
+/**
  * 订阅页底部的罗盘 Dock（#958）：五个去处与搜索；榜单、我的收藏、画师三处在 Dock 上方带一条伴生胶囊；多选时整条换成
  * 批量动作；搜索时换成凹槽搜索条；画师去处可以上拉速切托盘。
  *
@@ -59,6 +118,7 @@ export function CompassDock({
   artists,
   search,
   selection,
+  viewerOpen = false,
   host,
   ref,
   now,
@@ -70,6 +130,8 @@ export function CompassDock({
   artists: ArtistControls;
   search: SearchControls;
   selection: CompassSelection | null;
+  /** 有墙开着查看器：订阅搜索快捷键交给查看器。 */
+  viewerOpen?: boolean;
   /** 量宽高的主区；不传时量父元素。 */
   host?: HTMLElement | null;
   ref?: Ref<HTMLDivElement>;
@@ -93,6 +155,7 @@ export function CompassDock({
   const mode = compassMode({ selection, searching: search.open, trayOpen: trayOpen && place === "artists" });
   const box = useHostBox(root, host, mode === "artistTray");
   const compact = box.width > 0 && box.width < 400;
+  const lift = useAccountAvoidance(root, mode, compact);
 
   // 换了去处、进了多选或搜索，托盘就收起，回来时不再自己弹出。
   const leaveTray = place !== "artists" || mode === "selection" || mode === "search";
@@ -100,7 +163,10 @@ export function CompassDock({
     if (leaveTray) setTrayOpen(false);
   }, [leaveTray]);
 
-  usePageKeymap(SEARCH_OPEN_KEYS, () => search.onOpen(), { disabled: mode === "selection", when: noOverlayOpen });
+  usePageKeymap(SEARCH_OPEN_KEYS, () => search.onOpen(), {
+    disabled: mode === "selection",
+    when: () => !viewerOpen && noOverlayOpen(),
+  });
 
   const openTray = () => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -156,7 +222,13 @@ export function CompassDock({
   const pill =
     (mode === "cruise" && (place === "ranking" || place === "bookmarks")) ||
     ((mode === "cruise" || mode === "artistTray") && place === "artists");
-  const style = box.room !== null ? ({ "--pw-dock-room": `${box.room}px` } as CSSProperties) : undefined;
+  const style =
+    box.room !== null || lift > 0
+      ? ({
+          ...(box.room !== null ? { "--pw-dock-room": `${box.room}px` } : {}),
+          ...(lift > 0 ? { "--pw-dock-lift": `${lift}px` } : {}),
+        } as CSSProperties)
+      : undefined;
   const fade = reduced ? { duration: 0 } : arcSpring.snappy;
 
   return (
@@ -166,6 +238,7 @@ export function CompassDock({
       data-mode={mode}
       data-compact={compact || undefined}
       data-pill={pill || undefined}
+      data-lift={lift > 0 || undefined}
       style={style}
       onKeyDown={(e) => {
         // 托盘开着时，焦点在胶囊或 Dock 上按 Esc 也收起托盘。

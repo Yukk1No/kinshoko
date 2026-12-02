@@ -35,7 +35,7 @@ const BASE_UI_DIALOG_SPECIFIER = /(?:from\s+|import\s*\(\s*)["']@base-ui\/react\
 const BASE_UI_ROOT_DIALOG_IMPORT =
   /\b(?:import|export)\s*\{[^}]*\b(?:Alert)?Dialog\b[^}]*\}\s*from\s*["']@base-ui\/react["']/;
 const MANUAL_CLOSE_CLASS = /\bk-dialog-x\b/;
-const HEADER_SELECTOR = /(?:^|[,\s])\.(?:topbar|pw-tabs|pane-head|insp-head|startup-head|pw-subbar)\b/;
+const HEADER_SELECTOR = /(?:^|[,\s])\.(?:topbar|pane-head|insp-head|startup-head)\b/;
 const HARD_HEADER_HEIGHT = /(?:min-)?height:\s*(?:56|48)px\b/;
 
 function importsBaseUiDialog(source: string): boolean {
@@ -246,9 +246,9 @@ describe("L1 静态护栏", () => {
           '</DialogShell><DialogShell purpose="info" showClose={false} />',
       ),
     ).toEqual(['purpose="info" showClose=false']);
-    expect(hardcodedHeaderHeights(".pw-tabs { height: 56px } .pw-subbar{min-height:48px}")).toEqual([
-      ".pw-tabs",
-      ".pw-subbar",
+    expect(hardcodedHeaderHeights(".topbar { height: 56px } .pane-head{min-height:48px}")).toEqual([
+      ".topbar",
+      ".pane-head",
     ]);
     expect(copiedCardSelections(".pw-card[data-on] { outline: 3px solid var(--accent-strong); }")).toEqual([
       ".pw-card[data-on]",

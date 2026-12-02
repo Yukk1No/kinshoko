@@ -9,6 +9,7 @@ const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: 
 const ALLOWED = new Set([
   ".k-name",
   ".pw-artist-hero-bio",
+  ".pw-result-word",
   ".viewer-title",
   ".create-library-path-text",
   ".k-destination .save-final-position",

@@ -11,7 +11,7 @@ import { PixivHome } from "./PixivHome";
 import { queryViewer, viewer } from "./PixivViewer.fixtures";
 import { inspectWork } from "../test/pixiv";
 
-// 应用内浏览（#461 第 4 步）：标题行的五个去处，榜单、我的收藏、画师各自一面墙。
+// 应用内浏览（#461 第 4 步，#959 移到罗盘 Dock）：五个去处，榜单、我的收藏、画师各自一面墙。
 
 function work(id: string, artist = { userId: "9", name: "画师" }): PixivWork {
   const page = {
@@ -98,17 +98,18 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const place = (name: string) => within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name });
+const dock = () => screen.getByRole("toolbar", { name: "订阅去处" });
+const place = (name: string) => within(dock()).getByRole("button", { name });
 const feeds = () => fake.calls("subscription_browse").map((c) => feedId(c.args.feed as Feed));
 
 describe("订阅页的去处", () => {
-  it("标题行正中依次是新作、推荐、榜单、我的收藏、画师", async () => {
+  it("罗盘 Dock 依次是新作、推荐、榜单、我的收藏、画师", async () => {
     render(<PixivHome safe={false} />);
     await screen.findByRole("option", { name: "作品following，小林" });
-    const names = within(screen.getByRole("group", { name: "订阅去处" }))
+    const names = within(dock())
       .getAllByRole("button")
-      .map((b) => b.textContent);
-    expect(names).toEqual(["新作", "推荐", "榜单", "我的收藏", "画师"]);
+      .map((b) => b.getAttribute("aria-label"));
+    expect(names).toEqual(["新作", "推荐", "榜单", "我的收藏", "画师", "搜索，Ctrl+F"]);
   });
 
   it("榜单默认读全年龄日榜，可以换周榜、月榜；回到新作时墙还在，不重读", async () => {
@@ -164,7 +165,7 @@ describe("订阅页的去处", () => {
     expect(screen.getByRole("link", { name: "在 pixiv 打开" }).getAttribute("href")).toBe(
       "https://www.pixiv.net/users/2",
     );
-    fireEvent.click(screen.getByRole("button", { name: "漫画" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "漫画" })[0]);
     await screen.findByRole("option", { name: "作品2漫，小林" });
     fireEvent.click(screen.getByRole("button", { name: "全部画师" }));
     await screen.findByRole("list", { name: "画师" });
@@ -182,7 +183,7 @@ describe("订阅页的去处", () => {
     render(<PixivHome safe={false} />);
     const panel = await inspectWork("作品following，小林");
     fireEvent.click(within(panel).getByRole("button", { name: "小林" }));
-    expect(place("画师").getAttribute("aria-pressed")).toBe("true");
+    expect(place("画师").getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("heading", { name: "小林" })).toBeTruthy();
     fireEvent.click(await screen.findByRole("option", { name: "作品77插，小林" }));
     expect(within(panel).getByRole("heading", { name: "作品77插" })).toBeTruthy();

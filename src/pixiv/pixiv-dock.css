@@ -5,7 +5,7 @@
   position: absolute;
   left: 8px;
   right: 8px;
-  bottom: 20px;
+  bottom: calc(20px + var(--pw-dock-lift, 0px));
   z-index: 6;
   display: flex;
   flex-direction: column;
@@ -42,7 +42,7 @@
   display: none;
 }
 .pw-dock[data-compact] {
-  bottom: 12px;
+  bottom: calc(12px + var(--pw-dock-lift, 0px));
 }
 .pw-dock[data-compact] .k-dock {
   gap: 0;
@@ -303,4 +303,16 @@
   .pw-dock-tray-row {
     transition-duration: 0ms;
   }
+}
+
+/* 速切托盘展开时账号浮岛淡出，让托盘完整可用；托盘收起后回来。 */
+.pw-main:has(.pw-dock[data-mode="artistTray"]) .pw-account {
+  opacity: 0;
+  scale: 0.8;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--t) var(--ease),
+    scale var(--t) var(--ease),
+    visibility 0s var(--t);
 }

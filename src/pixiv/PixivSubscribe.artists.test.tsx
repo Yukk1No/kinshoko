@@ -128,14 +128,13 @@ describe("画师页", () => {
     expect(screen.queryByRole("button", { name: "已取消订阅 1 位" })).toBeNull();
   });
 
-  it("搜索时，名字对得上的已取消订阅的画师列在下面，能重新订阅", async () => {
+  it("筛选名录时，名字对得上的已取消订阅的画师列在下面，能重新订阅", async () => {
     setList([...list, kobayashi()]);
     renderHome();
     await artistCards();
     fireEvent.click(within(await openMore("山田")).getByRole("menuitem", { name: "取消订阅（pixiv 上仍关注）" }));
     await screen.findByText("不再自动收 山田，pixiv 上仍关注");
-    fireEvent.click(screen.getByRole("button", { name: "搜索" }));
-    fireEvent.change(screen.getByRole("searchbox", { name: "搜索" }), { target: { value: "山" } });
+    fireEvent.change(screen.getByRole("searchbox", { name: "按名字筛选画师" }), { target: { value: "山" } });
     const matches = await screen.findByRole("list", { name: "已取消订阅的画师" });
     expect(within(matches).getByText("山田 已取消订阅")).toBeTruthy();
     fireEvent.click(within(matches).getByRole("button", { name: "重新订阅" }));

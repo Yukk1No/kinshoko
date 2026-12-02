@@ -156,4 +156,4 @@ export function renderHome(safe = false) {
 }
 
 export const place = (name: string) =>
-  within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name: new RegExp(`^${name}$`) });
+  within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: new RegExp(`^${name}$`) });

@@ -12,8 +12,6 @@ import { useToast } from "../ui/Toast";
 import { accountActions } from "../subscriptions/accountActions";
 import { checkedText, checkView, retryText, useNow } from "../subscriptions/checkStatus";
 import { useNewSubscriptionLibrary } from "../subscriptions/SubscriptionSettings";
-import { noticeAnchor, rowTopOf } from "../wall/noticeAnchor";
-import { NOTICE_VARS } from "../wall/WallFloats";
 import type { DensityControl } from "./density";
 import { usePixivInspectorContext } from "./PixivInspector";
 import type { Subscriptions } from "./useSubscriptions";
@@ -34,14 +32,13 @@ export function AccountFloat({
   density,
   onOpenSettings,
   subscriptions,
-  leaving = false,
 }: {
   status: SubscriptionStatus;
   onStatus: (status: SubscriptionStatus) => void;
   density: DensityControl | null;
   onOpenSettings: () => void;
   subscriptions: Subscriptions;
-  /** 页面正在淡出：通知锚点立刻交还图片页，不等组件卸载。 */
+  /** 页面正在淡出。通知锚点已移到页面层（#959），这个参数只为兼容旧调用保留。 */
   leaving?: boolean;
 }) {
   const { t } = useTranslation("subscriptions");
@@ -66,7 +63,6 @@ export function AccountFloat({
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const inspectorContext = usePixivInspectorContext();
   const viewerOpen = inspectorContext?.viewerOpen ?? false;
-  const inspectorElement = inspectorContext?.panelFloating ? inspectorContext.panelElement : null;
   // 查看器打开时卡片收回。
   if (viewerOpen && open) {
     pinned.current = false;
@@ -94,8 +90,6 @@ export function AccountFloat({
     observer.observe(el);
     return () => observer.disconnect();
   }, [open]);
-
-  useNoticeAboveCorner(root, account !== null && !leaving, viewerOpen, inspectorElement);
 
   // 点卡片外面收回；下拉列表开着时那一下是在选列表，不算。
   useEffect(() => {
@@ -257,59 +251,4 @@ export function AccountFloat({
       </div>
     </div>
   );
-}
-
-/**
- * 通知停在头像圆钮上面（与图片页的右下角那一组同一条规则，见 noticeAnchor）。离开订阅页时去掉，通知回到窗口右下角。
- * 查看器开着时圆钮让开，通知停在查看器 Dock 上面（同图片页的查看器工具条），不压住 Dock。
- */
-function useNoticeAboveCorner(
-  corner: React.RefObject<HTMLDivElement | null>,
-  shown: boolean,
-  viewerOpen: boolean,
-  inspectorElement: HTMLElement | null,
-) {
-  useLayoutEffect(() => {
-    const own = corner.current;
-    const host = own?.parentElement;
-    if (!shown || !own || !host) return;
-    const root = document.documentElement;
-    root.dataset.noticeHost = "subscriptions";
-    const dock = () => (viewerOpen ? host.querySelector<HTMLElement>(".viewer-dock") : null);
-    const measure = () => {
-      const box = host.getBoundingClientRect();
-      if (box.width === 0) return;
-      const viewerDock = dock();
-      const anchor = noticeAnchor({
-        host: box,
-        viewport: { width: window.innerWidth, height: window.innerHeight },
-        inset: Number.parseFloat(getComputedStyle(own).right) || 0,
-        // 查看器开着：停在 Dock 上面。否则停在圆钮上面，卡片展开时让到卡片上面（形状比 40 px 占位高出来的部分）。
-        rowTop: viewerDock
-          ? box.bottom - viewerDock.getBoundingClientRect().top
-          : rowTopOf(
-              own,
-              Math.max(0, (own.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0) - own.offsetHeight,
-            ),
-        rightBoundary: inspectorElement?.getBoundingClientRect().left,
-      });
-      root.style.setProperty("--k-notice-right", `${anchor.right}px`);
-      root.style.setProperty("--k-notice-bottom", `${anchor.bottom}px`);
-      root.style.setProperty("--k-notice-max", `${anchor.maxWidth}px`);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(host);
-    if (own.firstElementChild) observer.observe(own.firstElementChild);
-    const viewerDock = dock();
-    if (viewerDock) observer.observe(viewerDock);
-    if (inspectorElement) observer.observe(inspectorElement);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-      delete root.dataset.noticeHost;
-      for (const name of NOTICE_VARS) root.style.removeProperty(name);
-    };
-  }, [corner, shown, viewerOpen, inspectorElement]);
 }

@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { subscriptionMarkSeen } from "../ipc/subscriptions";
 import { useToast } from "../ui/Toast";
-import { WinCtrls } from "../ui/WinCtrls";
 import { accountActions } from "../subscriptions/accountActions";
 import { FirstRunDialog, firstRunSeen, markFirstRunSeen } from "../subscriptions/FirstRunDialog";
 import { SubscriptionsEmpty } from "../subscriptions/SubscriptionsEmpty";
@@ -80,15 +79,7 @@ export function SubscriptionsMain({
           frame={frame}
         />
       ) : (
-        frame(
-          <>
-            <header className="topbar is-empty" data-tauri-drag-region>
-              <span className="k-grow" />
-              <WinCtrls />
-            </header>
-            <SubscriptionsEmpty signingIn={status.signingIn} actions={actions} setFirstRun={setFirstRun} />
-          </>,
-        )
+        frame(<SubscriptionsEmpty signingIn={status.signingIn} actions={actions} setFirstRun={setFirstRun} />)
       )}
       <FirstRunDialog
         open={firstRun}
@@ -142,6 +133,7 @@ function SignedInPixiv({
         subs={subs}
         inspector={inspector && { ...inspector, disabled: leaving || inspector.disabled }}
         frame={(page, panel) => frame(page, panel, account)}
+        leaving={leaving}
       />
     </PixivDensityContext>
   );
