@@ -46,6 +46,7 @@ mod image_api;
 pub(crate) mod image_set;
 mod import;
 mod lens;
+mod mutation;
 mod package;
 mod permanent_delete;
 pub(crate) mod provider;
