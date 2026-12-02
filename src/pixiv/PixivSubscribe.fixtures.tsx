@@ -111,6 +111,11 @@ beforeEach(() => {
       checking: false,
       newCount: 0,
     },
+    subscription_artist_profile: (args) => ({
+      kind: "fresh",
+      artist: { userId: args.userId, name: null, avatar: null },
+      bio: null,
+    }),
     subscription_browse: (args) => {
       const feed = args.feed as { kind: string };
       if (feed.kind === "following") return { works: [work("1")], next: null };
@@ -140,11 +145,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-export function renderHome() {
+export function renderHome(safe = false) {
   return render(
     <ToastProvider>
-      <SaveDestinationProvider safe={false}>
-        <PixivHome safe={false} />
+      <SaveDestinationProvider safe={safe}>
+        <PixivHome safe={safe} />
       </SaveDestinationProvider>
     </ToastProvider>,
   );

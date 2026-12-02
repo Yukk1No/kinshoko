@@ -1,25 +1,18 @@
-import { ArrowLeft, ExternalLink, FolderInput, MoreHorizontal } from "kubai-icons-react/line";
-import { useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
+import type { Feed } from "../bindings/Feed";
 import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
-import { pixivImageSrc } from "../ipc/pixivBrowse";
-import { useLibraryOptions } from "../subscriptions/artistOptions";
-import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSubmenu } from "../ui/Menu";
-import { useWidth } from "../shell/paneFit";
-import { PageSubbar } from "../ui/PageFrame";
-import { Segmented } from "../ui/Segmented";
-import { Tip } from "../ui/Tip";
+import { usePixivDensity } from "./density";
+import { ArtistHeroCard, type ArtistWorkKind } from "./ArtistHeroCard";
 import { ArtistIndex } from "./ArtistIndex";
-import { FeedView } from "./FeedView";
-import { FollowButton, useFollowState } from "./FollowButton";
-import { LibraryChip, LibraryChoices, useLibraryChange } from "./LibraryMenu";
+import { PixivStatus } from "./Status";
+import { PixivWall, type WallSection } from "./PixivWall";
 import type { Collecting } from "./useCollect";
+import { useArtistProfile } from "./useArtistProfile";
 import { useFeedbackContext } from "./useFeedback";
-import { useSubscriptionsContext } from "./useSubscriptions";
-
-type Kind = "illust" | "manga";
+import { usePixivFeed } from "./usePixivFeed";
 
 /**
  * “画师”这个去处（#461 第 4 步）：订阅了的画师（`ArtistIndex`），点一位看这位画师在 pixiv 上的作品。
@@ -46,7 +39,14 @@ export function ArtistsView({
   onSettings?: (subscription: Subscription) => void;
 }) {
   return artist ? (
-    <ArtistWorks safe={safe} collecting={collecting} artist={artist} onBack={() => onArtist(null)} />
+    <ArtistWorks
+      key={artist.userId}
+      safe={safe}
+      collecting={collecting}
+      artist={artist}
+      onBack={() => onArtist(null)}
+      onSettings={onSettings}
+    />
   ) : (
     <ArtistIndex safe={safe} status={status} filter={filter} onArtist={onArtist} onSettings={onSettings} />
   );
@@ -55,190 +55,95 @@ export function ArtistsView({
 /** 画师页要用的画师：从画师搜索进来时带着头像。 */
 export type ArtistHead = Artist & { avatar?: string | null };
 
-/** 一位画师在 pixiv 上的作品，从新到旧；插画（含动图）与漫画分开读。 */
+/**
+ * 一位画师在 pixiv 上的作品，从新到旧；插画（含动图）与漫画分开读。这里直接接 `PixivWall`，
+ * 好把卷首名片放进墙头插槽（#957），同时不改 `PixivHome` 看到的组件接口。
+ */
 function ArtistWorks({
   safe,
   collecting,
   artist,
   onBack,
+  onSettings,
 }: {
   safe: boolean;
   collecting: Collecting;
   artist: ArtistHead;
   onBack: () => void;
+  onSettings?: (subscription: Subscription) => void;
 }) {
-  const { t } = useTranslation("subscriptions");
-  const [kind, setKind] = useState<Kind>("illust");
-  const feedback = useFeedbackContext();
-  // 读回来的作品里带着关注状态；还没读到时不显示，免得显示错。
-  const following = feedback?.followed(artist.userId) ?? null;
-  // 订阅着时旁边写着收进哪个库，点开能换；关注即订阅，取消关注就退订。
-  const subscription = useSubscriptionsContext()?.artist(artist.userId);
-  const canFollow = !!feedback && following !== null;
-  const toggleFollow = () => void (following !== null && feedback?.setFollow(artist, !following));
-  const [bar, setBar] = useState<HTMLElement | null>(null);
-  const fit = barFit(useWidth(bar));
-  const userUrl = `https://www.pixiv.net/users/${encodeURIComponent(artist.userId)}`;
+  const [kind, setKind] = useState<ArtistWorkKind>("illust");
+  const profile = useArtistProfile(artist.userId);
+  const feed = useMemo<Feed>(
+    () => ({ kind: "artist", userId: artist.userId, manga: kind === "manga" }),
+    [artist.userId, kind],
+  );
   return (
-    <>
-      {/*
-       * 两组（#736）：左边返回、身份与安静的关注状态，右边作品类型与在 pixiv 打开。顶栏变窄（详情面板打开、窗口窄或
-       * 界面放大）时先把关注与收进哪个库收进“⋯”，再去掉头像，最窄时连在 pixiv 打开也收进去，好让名字至少露出开头。
-       */}
-      <PageSubbar ref={setBar} className="pw-subbar pw-artist-bar" data-fit={fit}>
-        <div className="pw-artist-bar-start">
-          <Tip label={t("browse.allArtists")}>
-            <button
-              type="button"
-              className="k-icon-btn"
-              data-kubai-trigger
-              aria-label={t("browse.allArtists")}
-              onClick={onBack}
-            >
-              <ArrowLeft size={18} strokeWidth={1.75} trigger="parent" />
-            </button>
-          </Tip>
-          {fit !== "narrow" && fit !== "tiny" && <ArtistAvatar artist={artist} />}
-          <h2 className="k-title k-name">{artist.name}</h2>
-          {fit === "wide" && feedback && following !== null && (
-            <FollowButton
-              quiet
-              userId={artist.userId}
-              followed={following}
-              busy={feedback.followPending(artist.userId)}
-              onToggle={toggleFollow}
-            />
-          )}
-          {fit === "wide" && subscription && <LibraryChip subscription={subscription} />}
-        </div>
-        <div className="pw-artist-bar-end">
-          <Segmented<Kind>
-            label={t("browse.artistKind")}
-            value={kind}
-            onChange={setKind}
-            options={[
-              { value: "illust", label: t("browse.illust") },
-              { value: "manga", label: t("browse.manga") },
-            ]}
-          />
-          {fit !== "tiny" && (
-            <Tip label={t("browse.openOnPixiv")}>
-              <a
-                className="k-icon-btn"
-                data-kubai-trigger
-                href={userUrl}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={t("browse.openOnPixiv")}
-              >
-                <ExternalLink size={18} strokeWidth={1.75} trigger="parent" />
-              </a>
-            </Tip>
-          )}
-          {fit !== "wide" && (canFollow || subscription || fit === "tiny") && (
-            <ArtistBarMenu
-              artist={artist}
-              following={canFollow ? following : null}
-              busy={!!feedback?.followPending(artist.userId)}
-              subscription={subscription ?? null}
-              openUrl={fit === "tiny" ? userUrl : null}
-              onFollow={toggleFollow}
-            />
-          )}
-        </div>
-      </PageSubbar>
-      <FeedView
-        feed={{ kind: "artist", userId: artist.userId, manga: kind === "manga" }}
-        safe={safe}
-        collecting={collecting}
-      />
-    </>
+    // 换了作品类型就换一面新墙：选择、详情、看全图与读取状态都跟着旧作品走，不能留下来。墙读流挂在 keyed
+    // 子组件里，切插画 / 漫画的第一帧就不会先摆出上一种作品。卷首名片在作品列表之外，随墙向下滚动退场；
+    // 资料晚到时只刷新名片，不挡作品首屏。
+    <ArtistWorkWall
+      key={JSON.stringify(feed)}
+      feed={feed}
+      safe={safe}
+      collecting={collecting}
+      header={
+        <ArtistHeroCard
+          artist={artist}
+          profile={profile.value}
+          kind={kind}
+          onKind={setKind}
+          onBack={onBack}
+          onSettings={onSettings}
+        />
+      }
+    />
   );
 }
 
-/**
- * 画师页顶栏放得下什么（宽度含左右内边距）：`wide` 全摆出来；`compact` 关注与收进哪个库收进“⋯”；`narrow` 再去掉头像；
- * `tiny`（最小窗口里打开详情面板，或界面放大到 200%）在 pixiv 打开也收进“⋯”。还没量到宽度时按宽的摆。
- */
-type BarFit = "wide" | "compact" | "narrow" | "tiny";
-
-function barFit(width: number): BarFit {
-  if (width === 0 || width > 720) return "wide";
-  if (width > 380) return "compact";
-  return width > 300 ? "narrow" : "tiny";
-}
-
-/** 头像；没有头像（从订阅名单或作品进来）或读不出来时是名字的第一个字。 */
-function ArtistAvatar({ artist }: { artist: ArtistHead }) {
-  const src = artist.avatar ? pixivImageSrc(artist.avatar) : "";
-  const [failed, setFailed] = useState<string | null>(null);
-  return (
-    <span className="pw-artist-avatar" aria-hidden="true">
-      {src && failed !== src ? (
-        <img src={src} alt="" draggable={false} onError={() => setFailed(src)} />
-      ) : (
-        Array.from(artist.name.trim())[0]?.toUpperCase()
-      )}
-    </span>
-  );
-}
-
-/** 窄时的“⋯”：关注与收进哪个库，最窄时还有在 pixiv 打开。宽时没有它，这几样直接摆在顶栏上。 */
-function ArtistBarMenu({
-  artist,
-  following,
-  busy,
-  subscription,
-  openUrl,
-  onFollow,
+/** 一种作品类型的一面墙；`key` 换掉时整面墙与读取状态一起重来。 */
+function ArtistWorkWall({
+  feed,
+  safe,
+  collecting,
+  header,
 }: {
-  artist: Artist;
-  following: boolean | null;
-  busy: boolean;
-  subscription: Subscription | null;
-  /** 最窄时“在 pixiv 打开”也在菜单里。 */
-  openUrl: string | null;
-  onFollow: () => void;
+  feed: Feed;
+  safe: boolean;
+  collecting: Collecting;
+  header: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
-  const { writing } = useFollowState(artist.userId, following ?? false, busy);
-  const { options } = useLibraryOptions();
-  const change = useLibraryChange(() => (subscription ? [subscription] : []));
-  const library = subscription && options.find((o) => o.value === subscription.libraryId)?.label;
-  const label = t("browse.artistMore", { name: artist.name });
+  const state = usePixivFeed(feed);
+  const sections = useMemo<WallSection[]>(() => [{ key: feed.kind, works: state.works }], [feed.kind, state.works]);
+  const density = usePixivDensity();
+  const allWorks = useMemo(() => sections.flatMap((s) => s.works), [sections]);
+  const { track } = collecting;
+  useEffect(() => track(allWorks), [allWorks, track]);
+  const learn = useFeedbackContext()?.learn;
+  useEffect(() => learn?.(allWorks.map((w) => [w.artist.userId, w.followed])), [allWorks, learn]);
+  const empty = state.done && !state.loading && !state.error && !state.works.length;
   return (
     <>
-      <Menu.Root>
-        <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={label}>
-          <MoreHorizontal size={18} strokeWidth={1.75} trigger="parent" />
-        </Menu.Trigger>
-        <MenuPopup label={label} align="end">
-          {following !== null && (
-            <MenuCheckboxItem checked={following} disabled={writing} onCheckedChange={onFollow}>
-              {t("browse.follow")}
-            </MenuCheckboxItem>
-          )}
-          {subscription && (
-            <MenuSubmenu
-              icon={<FolderInput size={14} strokeWidth={1.75} trigger="none" />}
-              label={t("browse.changeLibrary")}
-              meta={library ?? t("browse.savesIntoMissing")}
-            >
-              <LibraryChoices current={subscription.libraryId} onPick={change.pick} onCreate={change.create} />
-            </MenuSubmenu>
-          )}
-          {openUrl && (
-            <MenuItem
-              data-kubai-trigger
-              icon={<ExternalLink size={14} strokeWidth={1.75} trigger="parent" />}
-              onClick={() => window.open(openUrl, "_blank", "noreferrer")}
-            >
-              {t("browse.openOnPixiv")}
-            </MenuItem>
-          )}
-        </MenuPopup>
-      </Menu.Root>
-      {change.dialog}
+      <PixivWall
+        sections={sections}
+        density={density ?? undefined}
+        safe={safe}
+        collected={collecting.collected}
+        libraries={collecting.libraries}
+        busy={collecting.busy}
+        onCollect={collecting.collect}
+        onCollectMany={collecting.collectMany}
+        batching={collecting.batching}
+        onNearEnd={state.more}
+        header={header}
+      />
+      <PixivStatus
+        loading={state.loading}
+        failed={state.error || null}
+        retry={state.retry}
+        empty={empty ? t("browse.empty") : null}
+      />
     </>
   );
 }

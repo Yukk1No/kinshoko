@@ -21,12 +21,17 @@ export function LibraryChoices({
   onCreate: () => void;
 }) {
   const { t } = useTranslation("subscriptions");
-  const { options } = useLibraryOptions();
+  const { allOptions } = useLibraryOptions();
   return (
     <>
       <Menu.RadioGroup value={current ?? ""} onValueChange={(value) => onPick(String(value))}>
-        {options.map((o) => (
-          <MenuRadioItem key={o.value} value={o.value}>
+        {allOptions.map((o) => (
+          <MenuRadioItem
+            key={o.value}
+            value={o.value}
+            disabled={o.disabled}
+            meta={<span aria-hidden="true">{o.hint}</span>}
+          >
             {o.label}
           </MenuRadioItem>
         ))}
@@ -69,9 +74,9 @@ export function useLibraryChange(targets: () => Subscription[]) {
 export function LibraryChip({ subscription }: { subscription: Subscription }) {
   const { t } = useTranslation("subscriptions");
   const subs = useSubscriptionsContext();
-  const { options } = useLibraryOptions();
+  const { allOptions } = useLibraryOptions();
   const change = useLibraryChange(() => [subscription]);
-  const library = options.find((o) => o.value === subscription.libraryId)?.label;
+  const library = allOptions.find((o) => o.value === subscription.libraryId)?.label;
   return (
     <>
       <Menu.Root>

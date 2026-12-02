@@ -37,6 +37,11 @@ export const homeFeed = { followingPages: 0 };
 export function homeBackend(): FakeBackend {
   homeFeed.followingPages = 0;
   return fakeBackend({
+    subscription_artist_profile: (args) => ({
+      kind: "fresh",
+      artist: { userId: args.userId, name: null, avatar: null },
+      bio: null,
+    }),
     subscription_browse: (args) => {
       const feed = args.feed as { kind: string };
       if (feed.kind === "recommended") return { works: [work("50"), work("51")], next: null } satisfies WorksPage;

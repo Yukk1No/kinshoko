@@ -1,0 +1,95 @@
+/* 单画师页卷首名片（#957）：嵌在作品墙的墙头插槽里，随瀑布流滚出视口。 */
+
+.pw-artist-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  /* 上方留给之后的顶部拖窗带；墙头容器用 flow-root，这段外距计入作品墙布局。 */
+  margin: 44px 16px 4px;
+  padding: 14px 16px;
+  border-radius: var(--r-l);
+  background: var(--sheet-main);
+  box-shadow: var(--sheet-lift), var(--sheet-top);
+}
+
+.pw-artist-hero-main {
+  flex: 1 1 260px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pw-artist-back {
+  flex: none;
+  max-width: 150px;
+}
+
+.pw-artist-hero-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.pw-artist-hero-avatar > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pw-artist-hero-meta {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pw-artist-hero-bio {
+  max-width: 68ch;
+  overflow: hidden;
+  border-radius: var(--r-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pw-artist-hero-bio:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.pw-artist-hero-actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.pw-artist-hero-actions > .k-seg {
+  flex: none;
+  margin-right: 2px;
+}
+
+.pw-artist-hero-actions .pw-library-chip {
+  max-width: 190px;
+}
+
+.pw-artist-hero[data-fit="narrow"] .pw-artist-hero-main,
+.pw-artist-hero[data-fit="tiny"] .pw-artist-hero-main {
+  flex-basis: 180px;
+}
