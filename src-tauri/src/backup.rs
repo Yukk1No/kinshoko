@@ -190,8 +190,11 @@ impl Drop for Ending<'_> {
 
 /// 按计划备份一次（在调用方的线程上）。许可必须由调用方先领到。
 fn run(app: &AppHandle, op: BackupOperation) {
-    debug_assert_eq!(op.kind(), OperationKind::Backup);
     let mut ending = Ending { app, op: Some(op) };
+    debug_assert_eq!(
+        ending.op.as_ref().expect("备份许可在结束前置空").kind(),
+        OperationKind::Backup
+    );
     publish(app);
     let started = now();
     let outcome = (|| {
