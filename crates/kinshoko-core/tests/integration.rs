@@ -103,6 +103,8 @@ mod legacy_tag_groups;
 mod library;
 #[path = "library_batch.rs"]
 mod library_batch;
+#[path = "library_effects.rs"]
+mod library_effects;
 #[path = "model_package.rs"]
 mod model_package;
 #[path = "organize.rs"]
