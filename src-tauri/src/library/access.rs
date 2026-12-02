@@ -40,7 +40,7 @@ pub fn registered_library_ids<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
 
 /// 自动打标给某个库取可写句柄（#414）：与保存目标一样复用本设备的可写句柄，不切换活动库、
 /// 不改“上次打开”。先在登记表的锁外核对位置，移动盘拔掉、网络盘不通时不在锁里等。
-/// `fresh` 为真时（这个句柄第一次交给打标）设上译名表、发布闸门与安全模式，同保存目标的 `fixed_library`。
+/// `fresh` 为真时（这个句柄第一次交给打标）经 [`LibraryState::configure_library`] 设上译名表、发布闸门与安全模式，同保存目标的 `fixed_library`。
 pub fn tagging_writer<R: Runtime>(
     app: &AppHandle<R>,
     library_id: &str,
@@ -55,7 +55,6 @@ pub fn tagging_writer<R: Runtime>(
     let library = with_libraries(&state, |device| device.write(library_id))?;
     if fresh(&library) {
         state.configure_library(&library);
-        library.set_safe_mode(saved_safe_mode(app));
     }
     Ok(library)
 }

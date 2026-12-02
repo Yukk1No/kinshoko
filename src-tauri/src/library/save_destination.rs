@@ -24,7 +24,6 @@ fn with_fixed_library<R: Runtime, T>(
         .validate_destination(destination)
         .map_err(CommandError::from)?;
     state.configure_library(&library);
-    library.set_safe_mode(saved_safe_mode(app));
     action(library)
 }
 

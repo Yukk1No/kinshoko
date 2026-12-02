@@ -25,7 +25,6 @@ pub fn publish_definition_dependencies<R: Runtime>(
     let _transition = state.session.transition();
     let library = with_libraries(&state, |libraries| libraries.write(library_id))?;
     state.configure_library(&library);
-    library.set_safe_mode(saved_safe_mode(app));
     Ok(state
         .session
         .with_catalog(|catalog| catalog.publish_library_definitions(&library))?)

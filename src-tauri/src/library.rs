@@ -155,8 +155,10 @@ impl LibraryState {
         self.session.device_dir()
     }
 
-    /// Configure shared writer policy before application actions: initial names and the
-    /// same final visibility gate used by package/copy rating publication.
+    /// Configure shared writer policy before application actions: initial names, the
+    /// same final visibility gate used by package/copy rating publication, and the saved
+    /// safe mode switch (#932). Every writable handle is assembled here; call it under the
+    /// transition lock.
     fn configure_library(&self, library: &Library) {
         library.use_translations_for_new_tags((*self.translations).clone());
         self.session.configure_library(library);
@@ -279,9 +281,21 @@ pub(crate) fn image_shown<R: Runtime>(
         .is_ok()
 }
 
-/// 设置里的安全模式开关；还没迁移的命令组用它“开始记下、结束复核”。
+/// 设置里的安全模式开关，只给不带界面视角的入口用：只读打开（`access::readable`）、
+/// 参考视角（`access::with_references`）与订阅的托盘数量。可写句柄的开关经
+/// `LibraryState::configure_library` 装配；`verbs.rs` 的扫描测试
+/// `saved_safe_mode_stays_at_its_listed_entries` 守着调用处（#932）。
 pub(crate) fn saved_safe_mode<R: Runtime>(app: &AppHandle<R>) -> bool {
     saved_mode(app).on
+}
+
+/// 界面传来的视角 `view_on` 与设置取并集后的安全模式（[`SafeModeState::effective`]）。
+/// 调用方不自己取“或”（#932）；还没有资料库状态时按开着算。
+pub(crate) fn effective_safe_mode<R: Runtime>(app: &AppHandle<R>, view_on: bool) -> SafeMode {
+    app.try_state::<LibraryState>().map_or_else(
+        || SafeModeState::default().effective(view_on),
+        |state| state.safe_mode().effective(view_on),
+    )
 }
 
 #[cfg(test)]

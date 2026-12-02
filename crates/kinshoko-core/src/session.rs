@@ -192,9 +192,13 @@ impl WorkspaceSession {
         f(&self.visibility())
     }
 
-    /// 资料库装配时调用：导入、包与复制的分级发布与可见性许可用同一个门。
+    /// 资料库装配时调用（#932）：导入、包与复制的分级发布与可见性许可用同一个门，句柄的
+    /// 安全模式开关按本设备的设置。可写句柄只经这里装配，调用方不再自己读设置、设开关。
+    /// 不取切换锁：调用方已持切换锁（或在 [`Self::with_transition_commit`] 里），之后的开关
+    /// 由安全模式提交经登记表设给每个可写句柄。
     pub fn configure_library(&self, library: &Library) {
         library.use_package_publication_gate(self.visibility.clone());
+        library.set_safe_mode(self.safe_mode.current().on);
     }
 
     /// 后台打标发布分级时用的门，与可见性许可是同一个。只给打标调度器的配置用：发布在调度器的
