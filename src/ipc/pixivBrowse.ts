@@ -1,6 +1,12 @@
+import type { ArtistDetail } from "../bindings/ArtistDetail";
+import type { ArtistSummary } from "../bindings/ArtistSummary";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { ArtistsPage } from "../bindings/ArtistsPage";
-import type { CollectedWork } from "../bindings/CollectedWork";
+import type { CollectSelection } from "../bindings/CollectSelection";
+import type { Received } from "../bindings/Received";
+import type { Resolution } from "../bindings/Resolution";
+import type { ResolveTarget } from "../bindings/ResolveTarget";
+import type { WorkPages } from "../bindings/WorkPages";
 import type { Feed } from "../bindings/Feed";
 import type { HandReport } from "../bindings/HandReport";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -20,22 +26,41 @@ export function subscriptionSearchArtists(word: string, next: string | null = nu
   return invoke<ArtistsPage>("subscription_search_artists", { word, next });
 }
 
-/**
- * 把一个作品收进资料库：`pages` 为空时收全部页；`again` 为真时已收的页也再收一次（资料库里的图被删掉后）。
- * 作者、标签、来源链接与成人分级同订阅收进来的图；动图不收。
- */
 export function subscriptionCollect(
   work: PixivWork,
   destination: SaveDestination,
-  pages: number[] | null = null,
-  again = false,
+  selection: CollectSelection,
 ): Promise<HandReport> {
-  return invoke<HandReport>("subscription_collect", { work, pages, again, destination });
+  return invoke<HandReport>("subscription_collect", { work, destination, selection });
 }
 
-/** 这些作品里已收进资料库的页（“已收”标记）。不联网。 */
-export function subscriptionCollected(workIds: string[]): Promise<CollectedWork[]> {
-  return invoke<CollectedWork[]>("subscription_collected", { workIds });
+export async function subscriptionCollected(works: WorkPages[]): Promise<Received[]> {
+  const batches: WorkPages[][] = [];
+  let batch: WorkPages[] = [];
+  let total = 0;
+  for (const work of works) {
+    if (batch.length === 100 || (batch.length && total + work.pageCount > 65_536)) {
+      batches.push(batch);
+      batch = [];
+      total = 0;
+    }
+    batch.push(work);
+    total += work.pageCount;
+  }
+  if (batch.length) batches.push(batch);
+  return (await Promise.all(batches.map((works) => invoke<Received[]>("subscription_collected", { works })))).flat();
+}
+
+export function subscriptionResolveCollectedReference(target: ResolveTarget, safeMode: boolean): Promise<Resolution> {
+  return invoke<Resolution>("subscription_resolve_collected_reference", { target, safeMode });
+}
+
+export function subscriptionArtistSummaries(userIds: string[]): Promise<ArtistSummary[]> {
+  return invoke<ArtistSummary[]>("subscription_artist_summaries", { userIds });
+}
+
+export function subscriptionArtistProfile(userId: string): Promise<ArtistDetail> {
+  return invoke<ArtistDetail>("subscription_artist_profile", { userId });
 }
 
 /** pixiv 收藏或取消收藏一个作品（#461 第 5 步）。`private` 只在收藏时有用。取消收藏不动资料库里的图。 */

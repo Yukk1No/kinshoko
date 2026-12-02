@@ -264,7 +264,7 @@ function PageMenu({
 }) {
   const { t } = useTranslation("subscriptions");
   const single = pages.length === 1;
-  const allCollected = pages.every((page) => collected?.has(page));
+  const allCollected = pages.every((page) => collected?.has(work.pages[page].sourcePage));
   const from = () =>
     [...document.querySelectorAll<HTMLElement>(".pw-card.is-tray-page")].find(
       (el) => el.dataset.work === work.id && el.dataset.page === String(pages[0]),
@@ -274,7 +274,7 @@ function PageMenu({
       point={point}
       label={
         single
-          ? t("browse.pageCard", { title: work.title, page: pages[0] + 1 })
+          ? t("browse.pageCard", { title: work.title, page: work.pages[pages[0]].sourcePage + 1 })
           : t("browse.selectedPages", { count: pages.length })
       }
       onClose={onClose}

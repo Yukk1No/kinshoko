@@ -20,11 +20,11 @@ mod store;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-pub use by_hand::{HandReport, collect_by_hand};
+pub use by_hand::{CollectSelection, HandReport, collect_by_hand};
 pub use check::{CheckReport, Destination, Source, SourceError, Work, WorkKind, check};
 pub use store::{
-    CollectedWork, MovedPage, MovedWork, OldPage, PreviewImage, ReceivedImage, Store, StoreError,
-    SubscriptionPreview,
+    Coverage, MovedPage, MovedWork, OldPage, PreviewImage, ReceiptLibrary, Received, ReceivedImage,
+    Resolution, ResolveError, ResolveTarget, Store, StoreError, SubscriptionPreview, WorkPages,
 };
 
 /// 订阅来源。以后加来源时在这里加一项，入口与开关不变。

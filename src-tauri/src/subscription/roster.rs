@@ -1,13 +1,14 @@
 //! 订阅名单（#369、#370）：添加、改设置、退订，以及添加前向 pixiv 查画师、读关注。
 
-use std::sync::atomic::Ordering;
+use std::sync::{Arc, atomic::AtomicBool};
 
 use crate::blocking::command;
 use crate::command_error::CommandError;
 use kinshoko_core::error_projection::ErrorKind;
-use kinshoko_core::subscription::pixiv::{Artist, LoginState, PixivSource, artist_id};
+use kinshoko_core::subscription::pace::Priority;
+use kinshoko_core::subscription::pixiv::{Artist, PixivSource, RequestEpoch, artist_id};
 use kinshoko_core::subscription::{
-    NewSubscription, RANKING_TOPS, SourceError, SourceId, Subscription, Target, schedule,
+    NewSubscription, RANKING_TOPS, SourceError, Subscription, Target,
 };
 use tauri::AppHandle;
 
@@ -23,53 +24,34 @@ pub(super) fn source_failed(reason: SourceError) -> CommandError {
     )
 }
 
-/// 界面里向 pixiv 要东西（查找画师、读关注、应用内浏览）：要开着订阅、登录着，并且不在退避中。
-/// 和检查线程排同一个节拍，但排在它前面；遇到频率限制时整个来源退避，与检查一样。
-pub(super) async fn ask_pixiv<T: Send + 'static>(
-    app: &AppHandle,
-    ask: impl FnOnce(&mut PixivSource) -> Result<T, SourceError> + Send + 'static,
-) -> Result<T, CommandError> {
-    let state = require(app)?;
+pub(super) fn request_epoch(app: &AppHandle) -> Result<RequestEpoch, CommandError> {
     if !enabled(app) {
         return Err(switched_off());
     }
-    match state.account.state() {
-        LoginState::LoggedIn { .. } => {}
-        LoginState::LoggedOut => return Err(source_failed(SourceError::LoginRequired)),
-        LoginState::Expired { .. } => return Err(source_failed(SourceError::LoginExpired)),
-    }
-    let backoff = state.store.backoff(SourceId::Pixiv).ok().flatten();
-    if backoff.is_some_and(|(until, _)| until > now_ms()) {
-        return Err(source_failed(SourceError::RateLimited));
-    }
-    state.foreground_cancel.store(false, Ordering::SeqCst);
-    let mut source = PixivSource::foreground(
-        state.account.clone(),
-        state.pacers.clone(),
-        state.foreground_cancel.clone(),
+    require(app)?.account.request_epoch().map_err(source_failed)
+}
+
+pub(super) async fn ask_pixiv<T: Send + 'static>(
+    app: &AppHandle,
+    ask: impl FnOnce(&mut PixivSource, RequestEpoch) -> Result<T, SourceError> + Send + 'static,
+) -> Result<T, CommandError> {
+    let epoch = request_epoch(app)?;
+    let state = require(app)?;
+    let mut source = PixivSource::new(
+        state.requests.clone(),
+        epoch,
+        Arc::new(AtomicBool::new(false)),
+        Priority::Foreground,
     );
-    let store = state.store.clone();
-    let result = command(move || Ok(ask(&mut source))).await?;
-    match result {
-        Ok(value) => Ok(value),
-        Err(SourceError::RateLimited) => {
-            let level = backoff.map_or(0, |(_, level)| level);
-            let _ = store.set_backoff(
-                SourceId::Pixiv,
-                now_ms() + schedule::backoff_ms(level),
-                level + 1,
-            );
-            // 正在进行的检查在下一个请求前停下，不在退避期间接着请求。
-            state.cancel.store(true, Ordering::SeqCst);
-            publish(app);
-            Err(source_failed(SourceError::RateLimited))
-        }
-        Err(e @ SourceError::LoginExpired) => {
-            publish(app);
-            Err(source_failed(e))
-        }
-        Err(e) => Err(source_failed(e)),
+    let result = command(move || Ok(ask(&mut source, epoch))).await?;
+    if matches!(
+        result,
+        Err(SourceError::RateLimited | SourceError::LoginExpired)
+    ) {
+        state.poke(false);
+        publish(app);
     }
+    result.map_err(source_failed)
 }
 
 /// 订阅画师（#369）：从画师主页链接或 ID 找到画师。
@@ -84,7 +66,7 @@ pub async fn subscription_find_artist(
             "not a pixiv artist link or id",
         ));
     };
-    ask_pixiv(&app, move |source| source.artist(&user_id))
+    ask_pixiv(&app, move |source, _| source.artist(&user_id))
         .await?
         .ok_or_else(|| CommandError::new(ErrorKind::ArtistNotFound, "no such pixiv artist"))
 }
@@ -92,7 +74,7 @@ pub async fn subscription_find_artist(
 /// 登录账号在 pixiv 上关注的画师（#369 从 pixiv 关注导入）。
 #[tauri::command]
 pub async fn subscription_following(app: AppHandle) -> Result<Vec<Artist>, CommandError> {
-    ask_pixiv(&app, |source| source.following()).await
+    ask_pixiv(&app, |source, _| source.following()).await
 }
 
 /// 添加订阅（可以一次几条，例如从关注导入）。已订阅过的对象报错，一条都不加；加好后马上检查。

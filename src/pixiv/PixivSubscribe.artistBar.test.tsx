@@ -10,6 +10,7 @@ function work(id: string, artist: { userId: string; name: string }, followed: bo
   const page = {
     preview: `https://i.pximg.net/c/540x540_70/img-master/${id}_p0.jpg`,
     large: `https://i.pximg.net/c/600x1200_90/img-master/${id}_p0.jpg`,
+    sourcePage: 0,
     original: `https://i.pximg.net/img-original/${id}_p0.png`,
   };
   return {
@@ -21,6 +22,8 @@ function work(id: string, artist: { userId: string; name: string }, followed: bo
     explicit: false,
     width: 1000,
     height: 1400,
+    pageCount: 1,
+    pagesComplete: true,
     pages: [page],
     postedAt: 0,
     bookmarked: false,

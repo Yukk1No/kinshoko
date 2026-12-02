@@ -318,7 +318,7 @@ export function PixivWall({
             width={box.w}
             height={box.h}
             on={on}
-            collected={collected.get(work.id)?.has(item.page) ?? false}
+            collected={collected.get(work.id)?.has(work.pages[item.page].sourcePage) ?? false}
             busy={busy.has(work.id)}
             toggleSelect={toggleSelect}
           />

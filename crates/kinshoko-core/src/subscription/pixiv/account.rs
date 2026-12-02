@@ -9,7 +9,8 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::auth::{self, Account, AuthError, Session};
+use super::auth::{Account, Session};
+use crate::subscription::SourceError;
 
 const FILE: &str = "pixiv-account.json";
 
@@ -37,7 +38,15 @@ struct Saved {
     expired: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RequestEpoch {
+    account: u64,
+    enabled: u64,
+}
+
 struct State {
+    epoch: RequestEpoch,
+    enabled: bool,
     saved: Option<Saved>,
     /// 本次运行中换到的会话；access token 过期前复用。
     session: Option<Session>,
@@ -47,11 +56,12 @@ struct State {
 pub struct PixivAccount {
     path: PathBuf,
     state: Mutex<State>,
+    refreshing: Mutex<()>,
 }
 
 impl PixivAccount {
     /// 读 `dir/pixiv-account.json`；没有或读不懂时为未登录。
-    pub fn open(dir: &Path) -> PixivAccount {
+    pub fn open(dir: &Path, enabled: bool) -> PixivAccount {
         let path = dir.join(FILE);
         let saved = fs::read(&path)
             .ok()
@@ -59,9 +69,15 @@ impl PixivAccount {
         PixivAccount {
             path,
             state: Mutex::new(State {
+                epoch: RequestEpoch {
+                    account: 0,
+                    enabled: 0,
+                },
+                enabled,
                 saved,
                 session: None,
             }),
+            refreshing: Mutex::default(),
         }
     }
 
@@ -90,6 +106,7 @@ impl PixivAccount {
             expired: false,
         };
         write(&self.path, &saved)?;
+        state.epoch.account += 1;
         state.saved = Some(saved);
         state.session = Some(session);
         Ok(())
@@ -98,6 +115,7 @@ impl PixivAccount {
     /// 退出登录：删掉本机保存的登录。
     pub fn log_out(&self) -> io::Result<()> {
         let mut state = self.lock();
+        state.epoch.account += 1;
         state.saved = None;
         state.session = None;
         match fs::remove_file(&self.path) {
@@ -106,43 +124,115 @@ impl PixivAccount {
         }
     }
 
-    /// 可用的会话：access token 快过期时用 refresh token 换新的；pixiv 不认时标为登录失效。
-    /// 没登录或已失效时不联网。
-    pub fn session(&self) -> Result<Session, AuthError> {
+    pub fn set_enabled(&self, enabled: bool) {
         let mut state = self.lock();
-        if let Some(session) = &state.session
-            && !session.expired()
-        {
-            return Ok(session.clone());
+        if enabled != state.enabled {
+            state.enabled = enabled;
+            state.epoch.enabled += 1;
         }
-        let refresh_token = match &state.saved {
-            Some(saved) if !saved.expired => saved.refresh_token.clone(),
-            _ => return Err(AuthError::Rejected),
+    }
+
+    pub fn request_epoch(&self) -> Result<RequestEpoch, SourceError> {
+        let state = self.lock();
+        Self::verify(&state, state.epoch)?;
+        Ok(state.epoch)
+    }
+
+    fn verify(state: &State, epoch: RequestEpoch) -> Result<&Saved, SourceError> {
+        if !state.enabled || state.epoch != epoch {
+            return Err(SourceError::Cancelled);
+        }
+        match &state.saved {
+            Some(saved) if !saved.expired => Ok(saved),
+            Some(_) => Err(SourceError::LoginExpired),
+            None => Err(SourceError::LoginRequired),
+        }
+    }
+
+    pub(super) fn while_active<T>(
+        &self,
+        epoch: RequestEpoch,
+        action: impl FnOnce() -> T,
+    ) -> Result<T, SourceError> {
+        let state = self.lock();
+        Self::verify(&state, epoch)?;
+        Ok(action())
+    }
+
+    pub(super) fn user_id(&self, epoch: RequestEpoch) -> Result<String, SourceError> {
+        Ok(Self::verify(&self.lock(), epoch)?.account.user_id.clone())
+    }
+
+    pub(super) fn session_for(
+        &self,
+        epoch: RequestEpoch,
+        refresh: impl FnOnce(&str) -> Result<Session, SourceError>,
+    ) -> Result<Session, SourceError> {
+        {
+            let state = self.lock();
+            Self::verify(&state, epoch)?;
+            if let Some(session) = &state.session
+                && !session.expired()
+            {
+                return Ok(session.clone());
+            }
+        }
+        let _refreshing = self.refreshing.lock().unwrap_or_else(|e| e.into_inner());
+        let refresh_token = {
+            let state = self.lock();
+            let saved = Self::verify(&state, epoch)?;
+            if let Some(session) = &state.session
+                && !session.expired()
+            {
+                return Ok(session.clone());
+            }
+            saved.refresh_token.clone()
         };
-        match auth::refresh(&refresh_token) {
-            Ok(session) => {
+        let result = refresh(&refresh_token);
+        let mut state = self.lock();
+        let saved = Self::verify(&state, epoch)?;
+        match result {
+            Ok(session) if session.account.user_id == saved.account.user_id => {
                 let saved = Saved {
                     refresh_token: session.refresh_token.clone(),
                     account: session.account.clone(),
                     expired: false,
                 };
-                // 写不进去时本次运行照样可用，下次启动用旧的 refresh token 再换。
                 let _ = write(&self.path, &saved);
                 state.saved = Some(saved);
                 state.session = Some(session.clone());
                 Ok(session)
             }
-            Err(AuthError::Rejected) => {
+            Ok(_) => Err(SourceError::Unreadable),
+            Err(SourceError::LoginExpired) => {
                 Self::expire(&self.path, &mut state);
-                Err(AuthError::Rejected)
+                Err(SourceError::LoginExpired)
             }
-            Err(e) => Err(e),
+            Err(error) => Err(error),
         }
     }
 
-    /// 接口说 access token 不能用了：丢掉本次的会话，下次先换新的。
-    pub fn drop_session(&self) {
-        self.lock().session = None;
+    /// An OAuth rejection applies to the credentials that produced it.
+    pub(super) fn reject_session(
+        &self,
+        epoch: RequestEpoch,
+        token: &str,
+        expire: bool,
+    ) -> Result<(), SourceError> {
+        let mut state = self.lock();
+        Self::verify(&state, epoch)?;
+        if state
+            .session
+            .as_ref()
+            .is_some_and(|session| session.access_token == token)
+        {
+            if expire {
+                Self::expire(&self.path, &mut state);
+            } else {
+                state.session = None;
+            }
+        }
+        Ok(())
     }
 
     fn expire(path: &Path, state: &mut State) {
@@ -170,9 +260,9 @@ mod tests {
     #[test]
     fn saved_login_survives_reopen_and_log_out_removes_it() {
         let dir = tempfile::tempdir().unwrap();
-        let account = PixivAccount::open(dir.path());
+        let account = PixivAccount::open(dir.path(), true);
         assert_eq!(account.state(), LoginState::LoggedOut);
-        assert_eq!(account.session().unwrap_err(), AuthError::Rejected);
+        assert_eq!(account.request_epoch(), Err(SourceError::LoginRequired));
 
         let session = Session {
             access_token: "a".into(),
@@ -188,9 +278,17 @@ mod tests {
         account.logged_in(session).unwrap();
         assert!(matches!(account.state(), LoginState::LoggedIn { .. }));
         // 会话没过期时不联网就能拿到。
-        assert_eq!(account.session().unwrap().access_token, "a");
+        assert_eq!(
+            account
+                .session_for(account.request_epoch().unwrap(), |_| panic!(
+                    "session already present"
+                ))
+                .unwrap()
+                .access_token,
+            "a"
+        );
 
-        let reopened = PixivAccount::open(dir.path());
+        let reopened = PixivAccount::open(dir.path(), true);
         assert!(
             matches!(reopened.state(), LoginState::LoggedIn { account } if account.name == "画师")
         );
@@ -214,8 +312,65 @@ mod tests {
             expired: true,
         };
         write(&dir.path().join(FILE), &saved).unwrap();
-        let account = PixivAccount::open(dir.path());
+        let account = PixivAccount::open(dir.path(), true);
         assert!(matches!(account.state(), LoginState::Expired { .. }));
-        assert_eq!(account.session().unwrap_err(), AuthError::Rejected);
+        assert_eq!(account.request_epoch(), Err(SourceError::LoginExpired));
+    }
+
+    #[test]
+    fn old_oauth_refresh_rejection_does_not_touch_the_new_login() {
+        fn session(id: &str, expires_at: std::time::SystemTime) -> Session {
+            Session {
+                access_token: id.into(),
+                expires_at,
+                refresh_token: id.into(),
+                account: Account {
+                    user_id: id.into(),
+                    name: id.into(),
+                    explicit_allowed: false,
+                    avatar: String::new(),
+                },
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let account = PixivAccount::open(dir.path(), true);
+        account
+            .logged_in(session("11", std::time::SystemTime::UNIX_EPOCH))
+            .unwrap();
+        let old = account.request_epoch().unwrap();
+        assert_eq!(
+            account
+                .session_for(old, |_| {
+                    account.log_out().unwrap();
+                    account
+                        .logged_in(session(
+                            "22",
+                            std::time::SystemTime::now() + std::time::Duration::from_secs(600),
+                        ))
+                        .unwrap();
+                    Err(SourceError::LoginExpired)
+                })
+                .unwrap_err(),
+            SourceError::Cancelled
+        );
+        assert_eq!(
+            account.reject_session(old, "11", true),
+            Err(SourceError::Cancelled)
+        );
+        let new = account.request_epoch().unwrap();
+        assert_eq!(
+            account
+                .session_for(new, |_| panic!("the new login still has its session"))
+                .unwrap()
+                .access_token,
+            "22"
+        );
+        account.set_enabled(false);
+        account.set_enabled(true);
+        assert_eq!(
+            account.reject_session(new, "22", true),
+            Err(SourceError::Cancelled)
+        );
+        assert!(matches!(account.state(), LoginState::LoggedIn { .. }));
     }
 }

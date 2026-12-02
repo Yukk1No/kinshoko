@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PixivWork } from "../bindings/PixivWork";
 import { batchSteps, workState } from "./workState";
 
-const page = { preview: "p", large: "l", original: "o" };
+const page = { sourcePage: 0, preview: "p", large: "l", original: "o" };
 const work = (extra: Partial<PixivWork> = {}): PixivWork => ({
   id: "1",
   kind: "illustration",
@@ -12,7 +12,9 @@ const work = (extra: Partial<PixivWork> = {}): PixivWork => ({
   explicit: false,
   width: 10,
   height: 10,
-  pages: [page, page],
+  pageCount: 2,
+  pagesComplete: true,
+  pages: [page, { ...page, sourcePage: 1 }],
   postedAt: 0,
   bookmarked: false,
   followed: false,

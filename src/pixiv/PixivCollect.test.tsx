@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
-import type { CollectedWork } from "../bindings/CollectedWork";
+import type { Received } from "../bindings/Received";
 import type { HandReport } from "../bindings/HandReport";
 import type { PixivWork } from "../bindings/PixivWork";
 import { SaveDestinationProvider } from "../library/SaveDestination";
@@ -55,7 +55,7 @@ describe("应用内浏览的收图", () => {
     await waitFor(() => expect(within(card("作品2，画师")).getByText("已收")).toBeTruthy());
     const call = db.fake.calls("subscription_collect")[0].args;
     expect(call.destination).toEqual({ libraryId: "L", folderId: "F" });
-    expect(call.pages).toBeNull();
+    expect(call.selection).toEqual({ kind: "all", again: false });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -84,7 +84,7 @@ describe("应用内浏览的收图", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "收进图库" }));
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
     const call = db.fake.calls("subscription_collect")[0].args;
-    expect(call.again).toBe(true);
+    expect(call.selection).toEqual({ kind: "all", again: true });
     expect(call.destination).toEqual({ libraryId: "L", folderId: "F" });
   });
 
@@ -105,7 +105,11 @@ describe("应用内浏览的收图", () => {
     expect(dock.querySelectorAll(".is-primary")).toHaveLength(1);
     fireEvent.click(within(dock).getByRole("button", { name: "只收这一页" }));
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
-    expect(db.fake.calls("subscription_collect")[0].args.pages).toEqual([1]);
+    expect(db.fake.calls("subscription_collect")[0].args.selection).toEqual({
+      kind: "pages",
+      pages: [1],
+      again: false,
+    });
     expect(db.fake.calls("subscription_collect")[0].args.bookmark).toBeFalsy();
     await waitFor(() => expect(within(viewerDock()).getByRole("button", { name: "这一页已收" })).toBeTruthy());
     expect(viewerTitle()).toBe("作品3，第 2 页");
@@ -227,11 +231,11 @@ describe("应用内浏览的收图", () => {
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
 
     // 在收图完成后的刷新前先制造一个迟到的旧 subscription_collected 响应，不应覆写最新状态。
-    const collectedReplies: Array<(rows: CollectedWork[]) => void> = [];
+    const collectedReplies: Array<(rows: Received[]) => void> = [];
     db.fake.on(
       "subscription_collected",
       () =>
-        new Promise<CollectedWork[]>((resolve) => {
+        new Promise<Received[]>((resolve) => {
           collectedReplies.push(resolve);
         }),
     );
@@ -245,7 +249,13 @@ describe("应用内浏览的收图", () => {
     await waitFor(() => expect(collectedReplies).toHaveLength(2));
     // 先让后发的（含已收）返回，再让先发的（未收空列表）迟到返回。
     await act(async () => {
-      collectedReplies[1]([{ workId: "2", libraryId: "L", pages: [0] }]);
+      collectedReplies[1]([
+        {
+          workId: "2",
+          libraries: [{ libraryId: "L", name: "参考库", pages: [0] }],
+          coverage: { kind: "known", missing: [] },
+        },
+      ]);
       await Promise.resolve();
     });
     await act(async () => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import type { CollectedWork } from "../bindings/CollectedWork";
+import type { Received } from "../bindings/Received";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import { errorText } from "../ipc";
@@ -33,12 +33,12 @@ const NO_WORKS: PixivWork[] = [];
 /** 等画师选保存目标的那一次：单件作品的收图（`batch` 为空），或几件作品的批量处理。 */
 type Asking = { works: PixivWork[]; options: CollectOptions; batch: BatchMode | null };
 
-function merge(map: CollectedPages, ids: string[], rows: CollectedWork[]): Map<string, Set<number>> {
+function merge(map: CollectedPages, ids: string[], rows: Received[]): Map<string, Set<number>> {
   const next = new Map(map as Map<string, Set<number>>);
   for (const id of ids) next.delete(id);
   for (const row of rows) {
     const pages = next.get(row.workId) ?? new Set<number>();
-    for (const page of row.pages) pages.add(page);
+    for (const library of row.libraries) for (const page of library.pages) pages.add(page);
     next.set(row.workId, pages);
   }
   return next;
@@ -77,7 +77,11 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
     };
   }, []);
 
-  const refresh = useCallback((ids: string[]) => {
+  const refresh = useCallback((works: PixivWork[]) => {
+    const requests = [
+      ...new Map(works.map((work) => [work.id, { workId: work.id, pageCount: work.pageCount }])).values(),
+    ];
+    const ids = requests.map(({ workId }) => workId);
     const tokens = new Map<string, number>();
     for (const id of ids) {
       asked.current.add(id);
@@ -85,7 +89,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
       refreshSeq.current.set(id, next);
       tokens.set(id, next);
     }
-    return subscriptionCollected(ids).then(
+    return subscriptionCollected(requests).then(
       (rows) => {
         if (!alive.current) return;
         const freshIds = ids.filter((id) => refreshSeq.current.get(id) === tokens.get(id));
@@ -111,7 +115,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
   /** 读这些作品的“已收”标记；问过的不再问。几面墙共用一份时，各自把自己的作品交进来。 */
   const track = useCallback(
     (list: PixivWork[]) => {
-      const fresh = list.map((w) => w.id).filter((id) => !asked.current.has(id));
+      const fresh = list.filter((w) => !asked.current.has(w.id));
       if (fresh.length) void refresh(fresh);
     },
     [refresh],
@@ -129,7 +133,13 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
         if (options.bookmark && feedback && !feedback.bookmarked(work)) await feedback.setBookmark(work, true);
         // 换了地方收（choose）时已收的页也再收一次：同一个资料库里字节相同的图只合并来源，并放进新选的文件夹。
         const again = (options.again ?? false) || (options.choose ?? false);
-        const report = await subscriptionCollect(work, destination, options.pages ?? null, again);
+        const report = await subscriptionCollect(
+          work,
+          destination,
+          options.pages
+            ? { kind: "pages", pages: options.pages.flatMap((index) => work.pages[index]?.sourcePage ?? []), again }
+            : { kind: "all", again },
+        );
         if (report.skipped) toastRef.current?.show({ title: t("browse.animationSkipped"), tone: "info" });
         else if (report.failed) toastRef.current?.error(t("browse.collectPartly", { count: report.failed }));
         if (!report.skipped && report.collected > 0) flyToLibrary(options.from);
@@ -144,7 +154,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
             return next;
           });
         }
-        if (alive.current) await refresh([work.id]);
+        if (alive.current) await refresh([work]);
       }
     },
     [refresh, t, feedback],
@@ -199,7 +209,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
               }
             }
             if (steps.collect) {
-              const report = await subscriptionCollect(work, destination, null, false);
+              const report = await subscriptionCollect(work, destination, { kind: "all", again: false });
               if (report.failed > 0) {
                 ok = false;
                 reason ??= t("browse.collectPartly", { count: report.failed });
@@ -212,7 +222,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
             writing.current.delete(work.id);
             if (alive.current) {
               mark(work.id, false);
-              await refresh([work.id]);
+              await refresh([work]);
             }
           }
           if (ok) outcome.done += 1;

@@ -8,12 +8,16 @@ mod bookmarks;
 mod browse;
 mod images;
 mod parse;
+mod profiles;
 mod ranking;
+mod requests;
 
-pub use account::{LoginState, PixivAccount};
+pub use account::{LoginState, PixivAccount, RequestEpoch};
 pub use api::PixivSource;
 pub use artist::{Artist, artist_id};
 pub use auth::{Account, AuthError, LoginRequest, Session, callback_code};
 pub use browse::{ArtistsPage, Feed, PixivArtist, PixivPage, PixivWork, WorksPage};
 pub use images::{IMAGE_HOST, Image, PixivImages};
 pub use parse::work_from_illust;
+pub use profiles::{ArtistDetail, ArtistSummary, ProfileError, ProfileRead, normalize_user_id};
+pub use requests::PixivRequests;

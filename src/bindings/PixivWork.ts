@@ -22,7 +22,7 @@ width: number, height: number,
 /**
  * 各页，按页序。动图只有一页，没有原图。
  */
-pages: Array<PixivPage>, 
+pages: Array<PixivPage>, pageCount: number, pagesComplete: boolean, 
 /**
  * 发布时间（Unix 毫秒）。
  */

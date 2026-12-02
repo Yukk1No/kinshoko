@@ -96,6 +96,7 @@ pub(super) fn works(
 }
 
 /// 画师资料。没有这位画师（或已退会）时为空。
+#[cfg(test)]
 pub(super) fn artist(get: &mut Get<'_>, user_id: &str) -> Result<Option<Artist>, SourceError> {
     match get(&format!("/v1/user/detail?user_id={user_id}&filter=for_ios")) {
         Ok(v) => Ok(user(&v["user"])),

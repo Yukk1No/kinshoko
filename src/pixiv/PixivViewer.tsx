@@ -87,8 +87,10 @@ export function PixivViewer({
     if (runViewerTool(id, member, { reset, toggleFlip, setBackground, onToggleInspector })) return;
     actions.onDock(id);
   };
-  const pages = work.pages.length;
-  const name = pages > 1 ? t("subscriptions:browse.pageCard", { title: work.title, page: page + 1 }) : work.title;
+  const name =
+    work.pageCount > 1
+      ? t("subscriptions:browse.pageCard", { title: work.title, page: work.pages[page].sourcePage + 1 })
+      : work.title;
   return (
     <ViewerShell
       stage={stage}

@@ -164,7 +164,7 @@ export const PixivPageCard = memo(function PixivPageCard({
         role="option"
         tabIndex={0}
         aria-selected={on}
-        aria-label={t("browse.pageCard", { title: work.title, page: page + 1 })}
+        aria-label={t("browse.pageCard", { title: work.title, page: work.pages[page].sourcePage + 1 })}
         style={{ left, top, width, height }}
         corners={{
           // 收图按作品记“正在收”：已收的页不跟着显示。
@@ -191,7 +191,7 @@ export const PixivPageCard = memo(function PixivPageCard({
         data-wall-badge="top-start"
         data-kubai-trigger=""
         aria-checked={on}
-        aria-label={t("browse.pageCheck", { page: page + 1 })}
+        aria-label={t("browse.pageCheck", { page: work.pages[page].sourcePage + 1 })}
         style={{ left: `${left + width - 28}px`, top: `${top + 6}px` }}
         onClick={(e) => {
           e.stopPropagation();

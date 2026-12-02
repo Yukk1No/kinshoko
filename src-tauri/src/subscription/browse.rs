@@ -8,7 +8,8 @@ use crate::command_error::CommandError;
 use kinshoko_core::library::{ImageEdit, SaveDestination, SubscriptionPage};
 use kinshoko_core::subscription::pixiv::{ArtistsPage, Feed, IMAGE_HOST, PixivWork, WorksPage};
 use kinshoko_core::subscription::{
-    CollectedWork, Destination, HandReport, SourceError, SourceId, collect_by_hand,
+    CollectSelection, Destination, HandReport, Received, Resolution, ResolveError, ResolveTarget,
+    SourceError, SourceId, WorkPages, collect_by_hand,
 };
 use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, Manager};
@@ -23,7 +24,7 @@ pub async fn subscription_browse(
     feed: Feed,
     next: Option<String>,
 ) -> Result<WorksPage, CommandError> {
-    ask_pixiv(&app, move |source| source.browse(&feed, next.as_deref())).await
+    ask_pixiv(&app, move |source, _| source.browse(&feed, next.as_deref())).await
 }
 
 /// 按名字找画师的一页。
@@ -33,7 +34,7 @@ pub async fn subscription_search_artists(
     word: String,
     next: Option<String>,
 ) -> Result<ArtistsPage, CommandError> {
-    ask_pixiv(&app, move |source| {
+    ask_pixiv(&app, move |source, _| {
         source.search_artists(&word, next.as_deref())
     })
     .await
@@ -47,7 +48,7 @@ pub async fn subscription_set_bookmark(
     on: bool,
     private: bool,
 ) -> Result<(), CommandError> {
-    ask_pixiv(&app, move |source| {
+    ask_pixiv(&app, move |source, _| {
         source.set_bookmark(&illust_id, on, private)
     })
     .await
@@ -60,7 +61,7 @@ pub async fn subscription_set_follow(
     user_id: String,
     on: bool,
 ) -> Result<(), CommandError> {
-    ask_pixiv(&app, move |source| source.set_follow(&user_id, on)).await
+    ask_pixiv(&app, move |source, _| source.set_follow(&user_id, on)).await
 }
 
 /// 把一个作品收进资料库（#461 第 3 步）：`pages` 为空时收全部页；`again` 为真时已收的页也再收一次。
@@ -69,12 +70,11 @@ pub async fn subscription_set_follow(
 pub async fn subscription_collect(
     app: AppHandle,
     work: PixivWork,
-    pages: Option<Vec<u32>>,
-    again: bool,
+    selection: CollectSelection,
     destination: SaveDestination,
 ) -> Result<HandReport, CommandError> {
     let handle = app.clone();
-    ask_pixiv(&app, move |_| {
+    ask_pixiv(&app, move |source, epoch| {
         let state = handle.state::<SubscriptionState>();
         let work = work.to_work();
         let picked = Picked(handle.clone(), destination);
@@ -83,18 +83,16 @@ pub async fn subscription_collect(
             SourceId::Pixiv,
             &picked.1.library_id,
             &work,
-            pages.as_deref(),
-            again,
+            &selection,
             &mut |url| {
-                // 关掉订阅（images_cancel）或后台检查遇到频率限制（foreground_cancel）时，
-                // 剩下的页不再请求。
-                if state.foreground_cancel.load(Ordering::SeqCst) {
-                    return Err(SourceError::Cancelled);
-                }
+                source.validate()?;
                 let path = url
                     .strip_prefix(IMAGE_HOST)
                     .ok_or(SourceError::Unsupported)?;
-                Ok(state.images.get(path, &state.images_cancel)?.bytes)
+                Ok(state
+                    .images
+                    .get(path, &state.images_cancel, &state.requests, epoch)?
+                    .bytes)
             },
             &picked,
             &now_ms,
@@ -108,13 +106,38 @@ pub async fn subscription_collect(
 #[tauri::command]
 pub async fn subscription_collected(
     app: AppHandle,
-    work_ids: Vec<String>,
-) -> Result<Vec<CollectedWork>, CommandError> {
+    works: Vec<WorkPages>,
+) -> Result<Vec<Received>, CommandError> {
+    let store = require(&app)?.store.clone();
+    command(move || {
+        let registry = crate::library::workspace_session(&app)
+            .with_libraries(|device| Ok(device.libraries().to_vec()))?;
+        store
+            .collected(SourceId::Pixiv, &works, &registry)
+            .map_err(Into::into)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn subscription_resolve_collected_reference(
+    app: AppHandle,
+    target: ResolveTarget,
+    safe_mode: bool,
+) -> Result<Resolution, CommandError> {
     let store = require(&app)?.store.clone();
     command(move || {
         store
-            .collected(SourceId::Pixiv, &work_ids)
-            .map_err(CommandError::from)
+            .resolve_collected_reference(
+                crate::library::workspace_session(&app),
+                SourceId::Pixiv,
+                &target,
+                safe_mode,
+            )
+            .map_err(|error| match error {
+                ResolveError::Store(error) => error.into(),
+                ResolveError::Workspace(error) => error.into(),
+            })
     })
     .await
 }
@@ -165,7 +188,13 @@ pub fn image_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
     if !enabled(app) || state.images_cancel.load(Ordering::SeqCst) {
         return status(StatusCode::FORBIDDEN);
     }
-    match state.images.get(path, &state.images_cancel) {
+    let Ok(epoch) = state.account.request_epoch() else {
+        return status(StatusCode::FORBIDDEN);
+    };
+    match state
+        .images
+        .get(path, &state.images_cancel, &state.requests, epoch)
+    {
         Ok(image) => Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, image.mime)
@@ -174,6 +203,9 @@ pub fn image_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
             .body(image.bytes)
             .expect("响应合法"),
         Err(e) => {
+            if e == SourceError::RateLimited {
+                state.poke(false);
+            }
             use kinshoko_core::subscription::SourceError as E;
             status(match e {
                 E::Unsupported => StatusCode::NOT_FOUND,

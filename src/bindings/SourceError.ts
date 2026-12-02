@@ -3,4 +3,4 @@
 /**
  * 检查没能完成的原因。以代码交给界面，由界面按语言说明。
  */
-export type SourceError = { "code": "rateLimited" } | { "code": "loginRequired" } | { "code": "loginExpired" } | { "code": "network" } | { "code": "status", status: number, } | { "code": "unreadable" } | { "code": "unsupported" } | { "code": "store" } | { "code": "cancelled" };
+export type SourceError = { "code": "rateLimited" } | { "code": "busy" } | { "code": "loginRequired" } | { "code": "loginExpired" } | { "code": "network" } | { "code": "status", status: number, } | { "code": "unreadable" } | { "code": "unsupported" } | { "code": "store" } | { "code": "cancelled" };

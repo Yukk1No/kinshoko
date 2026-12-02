@@ -7,6 +7,7 @@ const subscriptions: Translation<typeof zh> = {
   lastFailed: "Last check didn't finish",
   lastFailedTip: "Last check didn't finish: {{reason}}",
   reason: {
+    busy: "Too many requests. Try again shortly.",
     rateLimited: "pixiv is limiting requests",
     loginRequired: "Not signed in to pixiv",
     loginExpired: "pixiv sign-in expired",
