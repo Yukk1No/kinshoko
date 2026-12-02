@@ -95,9 +95,7 @@ describe("就地开关", () => {
     fireEvent.click(toggle);
     expect(await screen.findByText("还没有可以收进的图库")).toBeTruthy();
     expect(fake.calls("subscription_add")).toHaveLength(0);
-    const action = document.querySelector<HTMLElement>('.k-toast[data-tone="error"] .k-toast-action');
-    expect(action?.textContent).toBe("新建图库…");
-    fireEvent.click(action!);
+    fireEvent.click(screen.getByRole("button", { name: "新建图库…" }));
     const dialog = await screen.findByRole("dialog", { name: "新建图库" });
     fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "新建图库" })).toBeNull());

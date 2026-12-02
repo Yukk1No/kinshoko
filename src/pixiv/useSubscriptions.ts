@@ -163,7 +163,10 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       const kind = make("").target.kind;
       const library = libraryFor(kind);
       if (!library) {
-        toast?.error(t("browse.noLibrary"), {
+        toast?.show({
+          title: t("browse.noLibrary"),
+          tone: "info",
+          timeout: 0,
           action: { label: t("browse.newLibrary"), onClick: openLibraryCreate },
         });
         return false;
