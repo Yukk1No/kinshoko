@@ -17,7 +17,7 @@ import type {
 
 /**
  * 自动收图（榜单）或自动同步（我的收藏）的开关与收进哪个图库，点开向上弹菜单。关着时写“自动收图”，开着时写
- * 收进的图库名；图库不可用时带警示图标。紧凑时只写“自动”或图库名。
+ * 收进的图库名；图库未连接或已移除时带警示图标；图库名单还在读时只写“自动收图”。紧凑时只写“自动”或图库名。
  */
 function AutoCollectControl({
   label,
@@ -33,27 +33,34 @@ function AutoCollectControl({
 }) {
   const { t } = useTranslation("subscriptions");
   const enabled = auto.subscriptionId !== null;
-  const { name, offline } = useLibraryRows(enabled ? auto.libraryId : null);
-  const missing = enabled && (offline || !name);
+  const { name, state: library } = useLibraryRows(enabled ? auto.libraryId : null);
+  const warn = enabled && (library === "offline" || library === "missing");
+  const autoText = compact ? t("compass.autoShort") : t("compass.autoCollect");
   const state = !enabled
     ? t("compass.autoOff", { name: label })
-    : missing
+    : library === "offline"
       ? t("compass.autoOffline", { name: label })
-      : t("compass.autoOn", { name: label, library: name });
+      : library === "missing"
+        ? t("compass.autoMissing", { name: label })
+        : library === "loading"
+          ? label
+          : t("compass.autoOn", { name: label, library: name });
   return (
     <Menu.Root modal={false}>
       <Menu.Trigger
         className="pw-dock-pill-btn"
-        data-state={enabled ? (missing ? "offline" : "on") : "off"}
+        data-state={enabled ? (warn ? "offline" : "on") : "off"}
         disabled={auto.busy}
         aria-label={state}
         data-kubai-trigger=""
       >
-        {missing ? <WarnIcon /> : <span className="pw-dock-auto-dot" aria-hidden="true" />}
-        {!enabled ? (
-          <span className="pw-dock-pill-text">{compact ? t("compass.autoShort") : t("compass.autoCollect")}</span>
-        ) : missing ? (
-          <span className="pw-dock-pill-text">{t("compass.libraryOffline")}</span>
+        {warn ? <WarnIcon /> : <span className="pw-dock-auto-dot" aria-hidden="true" />}
+        {!enabled || library === "loading" ? (
+          <span className="pw-dock-pill-text">{autoText}</span>
+        ) : warn ? (
+          <span className="pw-dock-pill-text">
+            {library === "offline" ? t("compass.libraryOffline") : t("browse.savesIntoMissing")}
+          </span>
         ) : (
           <>
             {!compact && <span className="pw-dock-pill-text">{t("browse.savesTo")}</span>}

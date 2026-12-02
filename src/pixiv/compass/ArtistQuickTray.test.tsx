@@ -6,7 +6,7 @@ import { type FakeBackend, fakeBackend } from "../../test/backend";
 import { CompassDock } from "./CompassDock";
 import { dockProps } from "./compass.fixtures";
 
-vi.mock("../../library/SaveDestination", () => ({ useSaveDestination: () => ({ providers: [] }) }));
+vi.mock("../../library/SaveDestination", () => ({ useSaveDestination: () => ({ providers: [], ready: true }) }));
 
 let backend: FakeBackend;
 beforeEach(() => {
@@ -45,7 +45,7 @@ describe("速切托盘", () => {
     const { props, tray } = openTray();
     fireEvent.change(within(tray).getByRole("searchbox", { name: "按名字筛选画师" }), { target: { value: "bo" } });
     fireEvent.click(within(tray).getByRole("button", { name: /Bob/ }));
-    expect(props.artists.onPick).toHaveBeenCalledWith({ userId: "22", name: "Bob" });
+    expect(props.artists.onPick).toHaveBeenCalledWith({ userId: "22", name: "Bob", avatar: null });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(backend.calls()).toEqual([]);
   });

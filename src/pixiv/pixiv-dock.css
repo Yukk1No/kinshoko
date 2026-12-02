@@ -22,9 +22,17 @@
   justify-content: center;
   min-width: 0;
 }
-/* Dock 不比主区宽。 */
+/* Dock 不比主区宽：放不下时读数先收窄。 */
 .pw-dock .k-dock {
   max-width: 100%;
+}
+.pw-dock .k-dock-readout {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.pw-dock .k-dock-readout > .k-label {
+  min-width: 0;
+  overflow-x: clip;
 }
 /* 胶囊在 Dock 上方时，Dock 的悬停标签升到胶囊上面，不盖住胶囊。 */
 .pw-dock[data-pill] .k-dock-tip {
@@ -110,6 +118,10 @@
     color var(--t-fast) var(--ease);
 }
 .pw-dock-pill-btn > svg {
+  flex: none;
+}
+/* 只有图标的（紧凑时的“名录”）不收窄。 */
+.pw-dock-pill-btn:not(:has(.pw-dock-pill-text, .k-name)) {
   flex: none;
 }
 .pw-dock-pill-btn:hover:not(:disabled) {

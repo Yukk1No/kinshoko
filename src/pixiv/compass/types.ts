@@ -24,7 +24,8 @@ export type AutoCollectActions = {
   onCreateLibrary: (subscriptionId: string) => void;
 };
 
-export type CompassArtist = { userId: string; name: string };
+/** 一位画师；`avatar` 是 pixiv 的头像地址，有就带上（如从搜索结果进来），托盘里正在看的画师用它。 */
+export type CompassArtist = { userId: string; name: string; avatar?: string | null };
 
 /**
  * 速切托盘的一行。头像与收图动态都由页面从订阅的画师概况批量读好传进来（`subscription_artist_summaries`），
@@ -34,8 +35,8 @@ export type TrayArtist = CompassArtist & {
   avatar: string | null;
   /** 最近一次收进新图的时间（Unix 毫秒）；还没收过时为空。 */
   lastNewAt: number | null;
-  /** 收进来的图还有没看过的。 */
-  unseen: boolean;
+  /** 收进来的图还有没看过的；没有这项记录时不传。 */
+  unseen?: boolean;
   /** 上次检查没有完成。 */
   failed: boolean;
 };

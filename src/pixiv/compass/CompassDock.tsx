@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type Ref } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type Ref } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Compass, Heart, Search as SearchIcon, Sparkles, Trophy, Users } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
@@ -80,6 +80,15 @@ export function CompassDock({
   const reduced = useReducedMotion();
   const root = useRef<HTMLDivElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  // 页面量高度用的 ref 只在换了 ref 时重挂，不随每次渲染卸下又挂上。
+  const setRoot = useCallback(
+    (el: HTMLDivElement | null) => {
+      root.current = el;
+      if (typeof ref === "function") ref(el);
+      else if (ref) ref.current = el;
+    },
+    [ref],
+  );
   const [trayOpen, setTrayOpen] = useState(false);
   const mode = compassMode({ selection, searching: search.open, trayOpen: trayOpen && place === "artists" });
   const box = useHostBox(root, host, mode === "artistTray");
@@ -121,13 +130,8 @@ export function CompassDock({
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [mode]);
 
+  // 读数只写去处名：榜单周期、公开范围、画师名已在胶囊里，不写两遍。
   const placeLabel = (id: CompassPlace) => t(`browse.${id}`);
-  const readout =
-    place === "ranking"
-      ? t(`browse.${ranking.period}`)
-      : place === "bookmarks"
-        ? t(bookmarks.visibility === "public" ? "compass.publicBookmarks" : "compass.privateBookmarks")
-        : placeLabel(place);
   const navItems: DockItem[] = [
     ...PLACES.map((id) => {
       const Icon = PLACE_ICON[id];
@@ -152,16 +156,12 @@ export function CompassDock({
   const pill =
     (mode === "cruise" && (place === "ranking" || place === "bookmarks")) ||
     ((mode === "cruise" || mode === "artistTray") && place === "artists");
-  const style = box.room > 0 ? ({ "--pw-dock-room": `${box.room}px` } as CSSProperties) : undefined;
+  const style = box.room !== null ? ({ "--pw-dock-room": `${box.room}px` } as CSSProperties) : undefined;
   const fade = reduced ? { duration: 0 } : arcSpring.snappy;
 
   return (
     <div
-      ref={(el) => {
-        root.current = el;
-        if (typeof ref === "function") ref(el);
-        else if (ref) ref.current = el;
-      }}
+      ref={setRoot}
       className="pw-dock"
       data-mode={mode}
       data-compact={compact || undefined}
@@ -192,7 +192,8 @@ export function CompassDock({
         )}
         {pill && (
           <motion.div
-            key={`pill-${place}-${artists.current ? "one" : "all"}`}
+            // 只按去处换胶囊：在画师页里换画师时开托盘的按钮还是同一个，焦点能回到它上面。
+            key={`pill-${place}`}
             className="pw-dock-pill"
             role="group"
             aria-label={t("compass.options")}
@@ -235,7 +236,7 @@ export function CompassDock({
             value={place}
             items={navItems}
             onSelect={onNav}
-            readout={compact ? undefined : readout}
+            readout={compact ? undefined : placeLabel(place)}
           />
         )}
       </div>

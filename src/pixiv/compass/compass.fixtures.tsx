@@ -1,22 +1,13 @@
+import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import { render, screen } from "@testing-library/react";
 import { vi } from "vitest";
-import type { WorkspaceDirectory } from "../../bindings/WorkspaceDirectory";
-import type { CompassDock } from "./CompassDock";
+import { CompassDock } from "./CompassDock";
+import { libraries, library } from "./compassLibraries.fixtures";
+
+export { libraries, library };
 import type { TrayArtist } from "./types";
 
 type Props = Parameters<typeof CompassDock>[0];
-
-/** 一个登记过的图库；`offline` 时不可用。 */
-export function library(id: string, name: string, root: string, offline = false): WorkspaceDirectory {
-  return {
-    registration: {
-      library: { id, name, root },
-      unavailable: offline ? { code: "libraryNotOpen" } : null,
-    },
-    sidebar: offline ? null : { folders: [] },
-    unassigned: 0,
-    descendants: {},
-  } as unknown as WorkspaceDirectory;
-}
 
 export const NOW = Date.UTC(2026, 11, 3, 12);
 const HOUR = 60 * 60 * 1000;
@@ -81,3 +72,37 @@ export function dockProps(over: Partial<Props> = {}): Props {
     ...over,
   };
 }
+
+/** 主区（`.host`）的宽度，用例可以改。 */
+export const hostBox = { width: 900 };
+
+/** 每个用例前：两个图库、900 px 主区、pximg 地址可换算。 */
+export function setUpDock() {
+  mockConvertFileSrc("windows");
+  hostBox.width = 900;
+  libraries.list = [library("lib-a", "参考", "D:/refs"), library("lib-b", "照片", "D:/photos")];
+  libraries.ready = true;
+  const base = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")!.get!;
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("host") ? hostBox.width : base.call(this);
+  });
+}
+
+/** 把罗盘 Dock 放进主区渲染；`rerender` 按块覆盖入参。 */
+export function renderDock(over: Partial<Props> = {}) {
+  const props = dockProps(over);
+  const view = render(
+    <div className="host">
+      <CompassDock {...props} />
+    </div>,
+  );
+  const rerender = (next: Partial<Props>) =>
+    view.rerender(
+      <div className="host">
+        <CompassDock {...props} {...next} />
+      </div>,
+    );
+  return { props, rerender, root: () => document.querySelector<HTMLElement>(".pw-dock")! };
+}
+
+export const nav = () => screen.getByRole("toolbar", { name: "订阅去处" });

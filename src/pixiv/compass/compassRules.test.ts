@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isFresh, trayRows } from "./ArtistQuickTray";
+import type { ArtistIndexCard } from "../artistIndexShared";
+import { isFresh, trayArtists, trayRows } from "./ArtistQuickTray";
 import { compassMode } from "./CompassDock";
 import { parseSearchQuery } from "./CompassSearch";
 import { libraryRows } from "./libraries";
@@ -66,7 +67,7 @@ describe("收进哪个图库（#739）", () => {
       ],
       "c",
     );
-    expect(rows.map((r) => [r.id, r.hint, r.offline])).toEqual([
+    expect(rows.map((r) => [r.id, r.hint, r.offline || r.missing])).toEqual([
       ["a", "…/one/refs/参考", false],
       ["b", "…/two/refs/参考", false],
       ["c", null, false],
@@ -75,8 +76,20 @@ describe("收进哪个图库（#739）", () => {
 
   it("正在用的图库离线或不见了时也列出，但不能选", () => {
     const providers = [library("a", "参考", "D:/refs"), library("d", "离线库", "E:/gone", true)];
-    expect(libraryRows(providers, "d")[0]).toEqual({ id: "d", name: "离线库", hint: null, offline: true });
-    expect(libraryRows(providers, "zzz")[0]).toEqual({ id: "zzz", name: "", hint: null, offline: true });
+    expect(libraryRows(providers, "d")[0]).toEqual({
+      id: "d",
+      name: "离线库",
+      hint: null,
+      offline: true,
+      missing: false,
+    });
+    expect(libraryRows(providers, "zzz")[0]).toEqual({
+      id: "zzz",
+      name: "",
+      hint: null,
+      offline: false,
+      missing: true,
+    });
     expect(libraryRows(providers, null).map((r) => r.id)).toEqual(["a"]);
   });
 });
@@ -88,10 +101,36 @@ describe("速切托盘的名单", () => {
     expect(trayRows(TRAY, " ", null)).toHaveLength(3);
   });
 
-  it("正在看的画师不在订阅里时排在最前", () => {
-    const rows = trayRows(TRAY, "", { userId: "99", name: "Zed" });
-    expect(rows[0]).toMatchObject({ userId: "99", name: "Zed", avatar: null, failed: false });
+  it("正在看的画师不在订阅里时排在最前，带着它自己的头像", () => {
+    const rows = trayRows(TRAY, "", { userId: "99", name: "Zed", avatar: "https://i.pximg.net/z.png" });
+    expect(rows[0]).toMatchObject({ userId: "99", name: "Zed", avatar: "https://i.pximg.net/z.png", failed: false });
     expect(trayRows(TRAY, "", { userId: "11", name: "Alice" })).toHaveLength(3);
+  });
+
+  it("由名录卡片与画师概况拼出：不列已取消订阅的，名字与头像取概况，检查没完成的示警", () => {
+    const card = (userId: string, name: string, extra: object = {}) =>
+      ({
+        artist: { userId, name },
+        subscription: { lastError: null },
+        preview: { lastReceivedAt: NOW },
+        gone: false,
+        ...extra,
+      }) as unknown as ArtistIndexCard;
+    const rows = trayArtists(
+      [
+        card("1", "旧名"),
+        card("2", "B", { subscription: { lastError: { kind: "network" } }, preview: undefined }),
+        card("3", "C", { gone: true }),
+      ],
+      [
+        { userId: "1", name: "新名", avatar: "https://i.pximg.net/1.png" },
+        { userId: "2", name: null, avatar: null },
+      ],
+    );
+    expect(rows).toEqual([
+      { userId: "1", name: "新名", avatar: "https://i.pximg.net/1.png", lastNewAt: NOW, failed: false },
+      { userId: "2", name: "B", avatar: null, lastNewAt: null, failed: true },
+    ]);
   });
 
   it("一天之内有新图或有没看过的图时亮圆点", () => {

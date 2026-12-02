@@ -1,8 +1,6 @@
 /** 订阅页底部的罗盘 Dock（#958，`src/pixiv/compass/`）：去处、伴生胶囊、搜索、速切画师与多选。去处名等沿用 `browse`。 */
 export default {
   options: "去处选项",
-  publicBookmarks: "公开收藏",
-  privateBookmarks: "非公开收藏",
   dayShort: "日",
   weekShort: "周",
   monthShort: "月",
@@ -11,9 +9,10 @@ export default {
   autoShort: "自动",
   autoOff: "{{name}}，已关闭",
   autoOn: "{{name}}，收进「{{library}}」",
-  autoOffline: "{{name}}，图库不可用",
-  libraryOffline: "图库不可用",
-  libraryOfflineOption: "{{name}}（不可用）",
+  autoOffline: "{{name}}，图库未连接",
+  autoMissing: "{{name}}，图库已移除",
+  libraryOffline: "图库未连接",
+  libraryOfflineOption: "{{name}}（未连接）",
   libraryHint: "{{name}}（{{path}}）",
   quickSwitch: "速切画师",
   artistCount_other: "{{count}} 位画师",

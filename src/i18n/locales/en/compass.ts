@@ -3,8 +3,6 @@ import type { Translation } from "../../translation";
 
 export default {
   options: "View options",
-  publicBookmarks: "Public bookmarks",
-  privateBookmarks: "Private bookmarks",
   dayShort: "D",
   weekShort: "W",
   monthShort: "M",
@@ -13,9 +11,10 @@ export default {
   autoShort: "Auto",
   autoOff: "{{name}}, off",
   autoOn: "{{name}}, into “{{library}}”",
-  autoOffline: "{{name}}, library unavailable",
-  libraryOffline: "Library unavailable",
-  libraryOfflineOption: "{{name}} (unavailable)",
+  autoOffline: "{{name}}, library not connected",
+  autoMissing: "{{name}}, library removed",
+  libraryOffline: "Library not connected",
+  libraryOfflineOption: "{{name}} (not connected)",
   libraryHint: "{{name}} ({{path}})",
   quickSwitch: "Switch artist",
   artistCount_one: "{{count}} artist",
