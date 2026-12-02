@@ -10,7 +10,7 @@ import { type FakeBackend, fakeBackend } from "../test/backend";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { PixivHome } from "./PixivHome";
 import { inspectWork } from "../test/pixiv";
-import { viewerTitle } from "./PixivViewer.fixtures";
+import { queryViewer, viewerTitle } from "./PixivViewer.fixtures";
 
 // 应用内浏览（#461 第 5 步）：搜索作品与画师、“画师”页里原地筛选、在 pixiv 上关注。
 
@@ -61,10 +61,10 @@ function artistSubscription(userId: string, name: string): Subscription {
 let fake: FakeBackend;
 const library = { library: { id: "L", name: "参考库", root: "C:/l" }, unavailable: null };
 
-function renderHome() {
+function renderHome(safe = false) {
   return render(
-    <SaveDestinationProvider safe={false}>
-      <PixivHome safe={false} />
+    <SaveDestinationProvider safe={safe}>
+      <PixivHome safe={safe} />
     </SaveDestinationProvider>,
   );
 }
@@ -191,6 +191,23 @@ describe("订阅页的搜索", () => {
     expect(fake.calls("subscription_work")[0].args).toEqual({ illustId: "99" });
     expect(fake.calls("subscription_browse").some((c) => (c.args.feed as Feed).kind === "search")).toBe(false);
     expect(screen.queryByRole("searchbox")).toBeNull();
+
+    fireEvent.contextMenu(document.querySelector(".viewer-stage") as HTMLElement);
+    const menu = await screen.findByRole("menu", { name: "查看器菜单" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "查看这位画师" }));
+    expect(queryViewer()).toBeNull();
+    expect(screen.getByRole("heading", { name: "小林" })).toBeTruthy();
+  });
+
+  it("安全模式下认出 R-18 作品链接时不打开", async () => {
+    fake.on("subscription_work", () => ({ ...work("99"), explicit: true }));
+    renderHome(true);
+    openSearch();
+    fireEvent.change(searchBox(), { target: { value: "https://www.pixiv.net/artworks/99" } });
+    fireEvent.keyDown(searchBox(), { key: "Enter" });
+    await screen.findByText(/无法打开这个作品/);
+    expect(queryViewer()).toBeNull();
+    expect(fake.calls("subscription_browse").some((c) => (c.args.feed as Feed).kind === "search")).toBe(false);
   });
 
   it("按 ID 找画师失败时发一条轻提示，不占墙面", async () => {

@@ -1,136 +1,15 @@
-import { Search as SearchIcon, X } from "kubai-icons-react/line";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivArtist } from "../bindings/PixivArtist";
 import { subscriptionSearchArtists } from "../ipc/pixivBrowse";
-import { keymapRegistry } from "../keymap/registry";
-import { usePageKeymap } from "../keymap/usePageKeymap";
-import { isComposingKey } from "../ui/composing";
-import { Segmented } from "../ui/Segmented";
 import { TARGET } from "../wall/wallShared";
 import { FollowButton } from "./PixivWall";
 import type { ArtistHead } from "./ArtistsView";
 import { PixivStatus } from "./Status";
 import { useFeedbackContext } from "./useFeedback";
 
-export type SearchKind = "works" | "artists";
-
-const SEARCH_OPEN_KEYS = ["subscriptionSearch.open"] as const;
-
 /** 离底还剩多少像素时读下一页画师。 */
 const NEAR_END = 600;
-
-/**
- * 标题行左端的搜索（#461）：收着时是一个图标，点它或按 Ctrl+F、`/` 向右展开成输入框。按回车交给 `onSubmit`；
- * Esc、× 或框空着点到别处时收回（`onClose`）。`filtering` 时是“画师”页的原地筛选：没有“作品｜画师”切换。
- */
-export function SearchBox({
-  open,
-  text,
-  kind,
-  filtering,
-  onOpen,
-  onText,
-  onKind,
-  onSubmit,
-  onClose,
-}: {
-  open: boolean;
-  text: string;
-  kind: SearchKind;
-  filtering: boolean;
-  onOpen: () => void;
-  onText: (text: string) => void;
-  onKind: (kind: SearchKind) => void;
-  onSubmit: () => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation("subscriptions");
-  const input = useRef<HTMLInputElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (open) input.current?.focus();
-  }, [open]);
-
-  // Ctrl+F 或 `/` 打开；正在别的输入框里打字时 `/` 不算。
-  usePageKeymap(SEARCH_OPEN_KEYS, () => {
-    onOpen();
-    input.current?.focus();
-  });
-
-  if (!open)
-    return (
-      <button
-        type="button"
-        className="k-icon-btn"
-        aria-label={t("browse.search")}
-        title={t("browse.search")}
-        data-kubai-trigger
-        onClick={onOpen}
-      >
-        <SearchIcon strokeWidth={1.75} trigger="parent" />
-      </button>
-    );
-  return (
-    <div
-      ref={box}
-      className="pw-search"
-      role="search"
-      onBlur={(e) => {
-        // 框空着又点到别处时收回。
-        if (!text.trim() && !box.current?.contains(e.relatedTarget as Node | null)) onClose();
-      }}
-    >
-      <SearchIcon strokeWidth={1.75} className="pw-search-icon" trigger="none" />
-      <input
-        ref={input}
-        className="k-input"
-        type="search"
-        aria-label={t("browse.search")}
-        placeholder={t(
-          filtering ? "browse.filterArtists" : kind === "artists" ? "browse.searchArtists" : "browse.searchWorks",
-        )}
-        spellCheck={false}
-        autoComplete="off"
-        value={text}
-        onChange={(e) => onText(e.target.value)}
-        onKeyDown={(e) => {
-          // 输入法选字时的回车、Esc 是给输入法的。
-          if (isComposingKey(e)) return;
-          if (keymapRegistry.matches("subscriptionSearch.close", e.nativeEvent)) {
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-          } else if (keymapRegistry.matches("subscriptionSearch.submit", e.nativeEvent) && !filtering && text.trim()) {
-            e.preventDefault();
-            onSubmit();
-          }
-        }}
-      />
-      {!filtering && (
-        <Segmented<SearchKind>
-          label={t("browse.searchKind")}
-          value={kind}
-          onChange={onKind}
-          options={[
-            { value: "works", label: t("browse.searchKindWorks") },
-            { value: "artists", label: t("browse.searchKindArtists") },
-          ]}
-        />
-      )}
-      <button
-        type="button"
-        className="k-icon-btn is-sm"
-        aria-label={t("browse.closeSearch")}
-        data-kubai-trigger
-        onClick={onClose}
-      >
-        <X strokeWidth={1.75} trigger="parent" />
-      </button>
-    </div>
-  );
-}
 
 /** 按名字找到的画师（pixiv 的画师搜索），往下滚读下一页。点一位看作品。 */
 export function ArtistResults({ word, onArtist }: { word: string; onArtist: (artist: ArtistHead) => void }) {

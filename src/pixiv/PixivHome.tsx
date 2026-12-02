@@ -14,8 +14,7 @@ import { CreateLibraryDialog } from "../library/CreateLibrary";
 import { PageFrame, PageSurface } from "../ui/PageFrame";
 import { useToast } from "../ui/Toast";
 import { WinCtrls } from "../ui/WinCtrls";
-import { PanelRight } from "lucide-react";
-import { X } from "kubai-icons-react/line";
+import { PanelRight, X } from "kubai-icons-react/line";
 import { type ArtistHead, ArtistsView } from "./ArtistsView";
 import {
   type InspectorControl,
@@ -138,6 +137,10 @@ function HomeCanvas({
   const selection = usePixivSelectionContext()?.selection ?? null;
   const inspector = usePixivInspectorContext();
   const viewerOpen = inspector?.viewerOpen ?? false;
+  const directHidden = directWork !== null && safe && directWork.work.explicit;
+  useLayoutEffect(() => {
+    if (directHidden) setDirectWork(null);
+  }, [directHidden]);
 
   /** 每次收起搜索或再按一次回车加一：之前发出的“按 ID 找画师 / 作品”回来也不再用。 */
   const lookup = useRef(0);
@@ -164,6 +167,13 @@ function HomeCanvas({
     },
     [clearResults, openArtist],
   );
+  const viewArtistFromDirect = useCallback(
+    (a: ArtistHead) => {
+      setDirectWork(null);
+      viewArtist(a);
+    },
+    [viewArtist],
+  );
 
   const submit = (query: SearchQuery) => {
     const ask = ++lookup.current;
@@ -184,7 +194,7 @@ function HomeCanvas({
       subscriptionWork(query.id).then(
         (found) => {
           if (ask !== lookup.current) return;
-          if (!found) {
+          if (!found || (safe && found.explicit)) {
             toast.error(t("browse.findWorkFailed", { error: t("browse.workNotFound") }));
             return;
           }
@@ -397,7 +407,7 @@ function HomeCanvas({
         }}
       />
 
-      {directWork && (
+      {directWork && !directHidden && (
         <DirectWorkViewer
           viewed={directWork}
           collecting={collecting}
@@ -409,7 +419,7 @@ function HomeCanvas({
             )
           }
           onClose={() => setDirectWork(null)}
-          onArtist={viewArtist}
+          onArtist={viewArtistFromDirect}
         />
       )}
 
@@ -459,7 +469,7 @@ function WindowIsland({ viewerOpen }: { viewerOpen: boolean }) {
         aria-pressed={inspector?.open ?? false}
         onClick={inspector?.toggle}
       >
-        <PanelRight size={15} strokeWidth={1.75} />
+        <PanelRight size={15} strokeWidth={1.75} trigger="parent" />
       </button>
       {!inspector?.open && !viewerOpen && <WinCtrls />}
     </div>
