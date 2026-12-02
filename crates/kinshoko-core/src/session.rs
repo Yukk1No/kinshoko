@@ -55,7 +55,8 @@ pub enum Hold {
 /// [`WorkspaceSession::with_transition_commit`] 在哪一步失败。
 #[derive(Debug)]
 pub enum TransitionCommitError<E> {
-    /// 登记表没有改动。
+    /// 登记表没有改动，回调也没有执行。提交因此只能写一次登记表：一次改多个资料库时合成一次写入，
+    /// 见 [`DeviceLibraries::add_registrations`]（#888）。
     Commit(DeviceLibraryError),
     /// 登记表已经改动，之后的回调失败。
     AfterCommit(E),
@@ -250,7 +251,8 @@ impl WorkspaceSession {
     /// 依次持有切换锁、可见性许可与登记表锁来执行 `commit`。提交成功后只持切换锁执行
     /// `after_commit`，供装配句柄、停止打标等需要等发布门或重新取资源的动作使用。失败按阶段
     /// 区分：登记表没改成是 [`TransitionCommitError::Commit`]，改成之后回调失败是
-    /// [`TransitionCommitError::AfterCommit`]，后者保有回调自己的错误类型。
+    /// [`TransitionCommitError::AfterCommit`]，后者保有回调自己的错误类型。`commit` 失败时不会
+    /// 执行 `after_commit`，所以它不能留下写了一半的登记表：改多个资料库时合成一次写入（#888）。
     #[track_caller]
     pub fn with_transition_commit<P, T, E>(
         &self,
