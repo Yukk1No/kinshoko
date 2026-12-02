@@ -45,7 +45,7 @@ pub(crate) fn on_notice(app: &AppHandle, notice: &AppNotice) {
     if let Some(refresh) = pin_refresh(&state.veils, notice) {
         if refresh == PinRefresh::All {
             clear_viewer_reference(app);
-            *lock(&state.capture) = capture::Session::Idle;
+            capture::reset(app);
             if let Some(window) = app.get_webview_window(capture::CAPTURE_WINDOW) {
                 let _ = window.destroy();
             }

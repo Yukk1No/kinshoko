@@ -14,7 +14,8 @@ use kinshoko_core::session::Grant;
 use kinshoko_core::{VisibilityPermit, WorkspaceSession};
 use tauri::{AppHandle, Manager};
 
-use super::{CloseOnDrop, Pending, Session};
+use super::CloseOnDrop;
+use super::session::{Pending, transition};
 use crate::blocking;
 use crate::command_error::CommandError;
 use crate::desktop::{clipboard::PreparedImage, history_changed, lock, pins, state};
@@ -80,18 +81,11 @@ pub async fn finish_capture(
     token: String,
 ) -> Result<(), CommandError> {
     crate::desktop::timing("finish.begin");
-    let pending = {
-        let mut session = lock(&state(&app).capture);
-        match std::mem::replace(&mut *session, Session::Grabbing(token.clone())) {
-            Session::Ready(p) if p.token == token => p,
-            other => {
-                *session = other;
-                return Err(CommandError::new(
-                    ErrorKind::NoCaptureInProgress,
-                    "没有进行中的截图",
-                ));
-            }
-        }
+    let Some(pending) = transition(&app, |s| s.confirm(&token)) else {
+        return Err(CommandError::new(
+            ErrorKind::NoCaptureInProgress,
+            "没有进行中的截图",
+        ));
     };
     // 框选窗口留到结果可用（剪贴板写好／钉图已显示）才隐藏，期间页面显示进度（#127）：
     // 读大原图可能要一秒左右，先关掉窗口会让人以为按键没生效。

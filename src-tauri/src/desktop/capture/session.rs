@@ -3,10 +3,26 @@
 //! 转换方法是纯的：只改 `&mut Session`，不碰 `AppHandle` 和窗口，用返回值告诉调用方该做什么。
 //! 状态锁只在这里取：[`transition_in`] / [`read_in`] 返回时锁已放开，调用方再操作窗口。
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use super::Pending;
+use kinshoko_core::desktop::Screenshot;
+use kinshoko_core::session::Grant;
+use tauri::AppHandle;
+
+use super::super::state;
+use super::ReferenceSurface;
 use crate::sync::lock;
+
+/// 冻结屏幕与截取时的来源，等画师框选或确认后交给收尾。
+pub(in crate::desktop) struct Pending {
+    pub(super) screen: Arc<Screenshot>,
+    /// 显示器左上角，物理像素。
+    pub(super) origin: (i32, i32),
+    /// 冻结屏幕的一次性标记，防止页面拿到上一次的图。
+    pub(super) token: String,
+    pub(super) references: Vec<ReferenceSurface>,
+    pub(super) grant: Grant,
+}
 
 /// 一次截图的阶段。同一时间只有一次。只有当前令牌能推进或结束会话：
 /// 旧会话迟到的抓屏结果、ready、取消、收尾结束，都不影响新会话。
@@ -42,7 +58,7 @@ pub(super) struct Expired;
 
 impl Session {
     /// F1 或主窗口的“截图”按钮：空闲时占下会话。
-    pub fn start(&mut self, token: &str) -> StartEffect {
+    pub(super) fn start(&mut self, token: &str) -> StartEffect {
         match self {
             Session::Idle => {
                 *self = Session::Preparing {
@@ -57,7 +73,7 @@ impl Session {
 
     /// 抓屏完成：仍是 `Preparing{token}` 且 `grant_current` 时转 `Selecting`，调用方随后摆窗口、通知页面。
     /// 否则 `Expired`，状态不变；调用方照旧走失败路径（`end`）。
-    pub fn frozen(&mut self, pending: Pending, grant_current: bool) -> Result<(), Expired> {
+    pub(super) fn frozen(&mut self, pending: Pending, grant_current: bool) -> Result<(), Expired> {
         match self {
             Session::Preparing { token } if *token == pending.token && grant_current => {
                 *self = Session::Selecting(pending);
@@ -68,12 +84,12 @@ impl Session {
     }
 
     /// 页面画好冻结屏幕：`Selecting` 且令牌相同 → `true`，调用方显示并聚焦窗口。
-    pub fn page_ready(&self, token: &str) -> bool {
+    pub(super) fn page_ready(&self, token: &str) -> bool {
         self.selecting(Some(token)).is_some()
     }
 
     /// 画师确认：`Selecting{token}` → `Finishing{token}` 并交出 `Pending`；其余 → `None`，状态不变。
-    pub fn confirm(&mut self, token: &str) -> Option<Pending> {
+    pub(super) fn confirm(&mut self, token: &str) -> Option<Pending> {
         if !self.page_ready(token) {
             return None;
         }
@@ -88,7 +104,7 @@ impl Session {
 
     /// 画师取消：`Preparing` / `Selecting` 且令牌相同 → `Idle`，返回 `true`（调用方隐藏窗口）。
     /// `Finishing` 不接受。
-    pub fn cancel(&mut self, token: &str) -> bool {
+    pub(super) fn cancel(&mut self, token: &str) -> bool {
         let owns = match self {
             Session::Preparing { token: t } => t == token,
             Session::Selecting(p) => p.token == token,
@@ -102,7 +118,7 @@ impl Session {
 
     /// 这次会话结束（抓屏失败、摆窗口失败、收尾的结果可用、出错或 panic）：
     /// 任何阶段令牌相同 → `Idle`，返回 `true`（调用方隐藏窗口）。
-    pub fn end(&mut self, token: &str) -> bool {
+    pub(super) fn end(&mut self, token: &str) -> bool {
         if self.token() != Some(token) {
             return false;
         }
@@ -111,12 +127,12 @@ impl Session {
     }
 
     /// 安全模式整体刷新：任何阶段 → `Idle`（调用方销毁窗口）。
-    pub fn reset(&mut self) {
+    pub(super) fn reset(&mut self) {
         *self = Session::Idle;
     }
 
     /// 读冻结屏幕：只在 `Selecting` 时给出；`token` 为 `None` 时不比令牌。
-    pub fn selecting(&self, token: Option<&str>) -> Option<&Pending> {
+    pub(super) fn selecting(&self, token: Option<&str>) -> Option<&Pending> {
         match self {
             Session::Selecting(p) if token.is_none_or(|t| p.token == t) => Some(p),
             _ => None,
@@ -141,6 +157,21 @@ pub(super) fn transition_in<T>(capture: &Mutex<Session>, f: impl FnOnce(&mut Ses
 /// 在会话锁内只读一次；返回时锁已放开。
 pub(super) fn read_in<T>(capture: &Mutex<Session>, f: impl FnOnce(&Session) -> T) -> T {
     f(&lock(capture))
+}
+
+/// `transition_in(&state(app).capture, f)`。
+pub(super) fn transition<T>(app: &AppHandle, f: impl FnOnce(&mut Session) -> T) -> T {
+    transition_in(&state(app).capture, f)
+}
+
+/// 只读。`frozen_png`、`frozen_screen`、`capture_readout` 用。
+pub(super) fn read<T>(app: &AppHandle, f: impl FnOnce(&Session) -> T) -> T {
+    read_in(&state(app).capture, f)
+}
+
+/// 给 `events.rs` 用：任何阶段都作废，调用方随后销毁窗口。
+pub(crate) fn reset(app: &AppHandle) {
+    transition(app, Session::reset);
 }
 
 #[cfg(test)]
