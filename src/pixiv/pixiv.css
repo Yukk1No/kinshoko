@@ -81,58 +81,6 @@
   margin: 0;
 }
 
-/*
- * 画师页（#736）：左边返回、头像、名字与安静的关注状态，右边作品类型与在 pixiv 打开。顶栏变窄时收进“⋯”的是哪几样由
- * ArtistsView 按量到的宽度决定（`data-fit`）；名字最后截断，最窄时也至少露出开头。
- */
-.pw-artist-bar {
-  justify-content: space-between;
-}
-
-.pw-artist-bar-start {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.pw-artist-bar[data-fit="tiny"] .pw-artist-bar-start > .k-name {
-  min-width: 2.5em;
-}
-
-.pw-artist-avatar {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: var(--h-sm);
-  height: var(--h-sm);
-  overflow: hidden;
-  border-radius: var(--r-pill);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
-}
-
-.pw-artist-avatar > img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.pw-artist-bar-end {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.pw-artist-bar-end > .k-seg {
-  margin-right: 4px;
-}
-
 /* 就地订阅开关（#461 第 6 步）：第二行右端，不挤动正中的日 / 周 / 月或公开 / 非公开。 */
 .pw-subbar:has(.pw-subbar-switch) {
   display: grid;
