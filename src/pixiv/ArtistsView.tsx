@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { Feed } from "../bindings/Feed";
@@ -72,13 +72,48 @@ function ArtistWorks({
   onBack: () => void;
   onSettings?: (subscription: Subscription) => void;
 }) {
-  const { t } = useTranslation("subscriptions");
   const [kind, setKind] = useState<ArtistWorkKind>("illust");
   const profile = useArtistProfile(artist.userId);
   const feed = useMemo<Feed>(
     () => ({ kind: "artist", userId: artist.userId, manga: kind === "manga" }),
     [artist.userId, kind],
   );
+  return (
+    // 换了作品类型就换一面新墙：选择、详情、看全图与读取状态都跟着旧作品走，不能留下来。墙读流挂在 keyed
+    // 子组件里，切插画 / 漫画的第一帧就不会先摆出上一种作品。卷首名片在作品列表之外，随墙向下滚动退场；
+    // 资料晚到时只刷新名片，不挡作品首屏。
+    <ArtistWorkWall
+      key={JSON.stringify(feed)}
+      feed={feed}
+      safe={safe}
+      collecting={collecting}
+      header={
+        <ArtistHeroCard
+          artist={artist}
+          profile={profile.value}
+          kind={kind}
+          onKind={setKind}
+          onBack={onBack}
+          onSettings={onSettings}
+        />
+      }
+    />
+  );
+}
+
+/** 一种作品类型的一面墙；`key` 换掉时整面墙与读取状态一起重来。 */
+function ArtistWorkWall({
+  feed,
+  safe,
+  collecting,
+  header,
+}: {
+  feed: Feed;
+  safe: boolean;
+  collecting: Collecting;
+  header: ReactNode;
+}) {
+  const { t } = useTranslation("subscriptions");
   const state = usePixivFeed(feed);
   const sections = useMemo<WallSection[]>(() => [{ key: feed.kind, works: state.works }], [feed.kind, state.works]);
   const density = usePixivDensity();
@@ -89,30 +124,19 @@ function ArtistWorks({
   useEffect(() => learn?.(allWorks.map((w) => [w.artist.userId, w.followed])), [allWorks, learn]);
   const empty = state.done && !state.loading && !state.error && !state.works.length;
   return (
-    // 换了作品类型就换一面新墙：选择、详情与看全图都跟着旧作品走，不能留下来。卷首名片在作品列表之外，
-    // 随墙向下滚动退场；资料晚到时只刷新名片，不挡作品首屏。
     <>
       <PixivWall
-        key={JSON.stringify(feed)}
         sections={sections}
         density={density ?? undefined}
         safe={safe}
         collected={collecting.collected}
+        libraries={collecting.libraries}
         busy={collecting.busy}
         onCollect={collecting.collect}
         onCollectMany={collecting.collectMany}
         batching={collecting.batching}
         onNearEnd={state.more}
-        header={
-          <ArtistHeroCard
-            artist={artist}
-            profile={profile.value}
-            kind={kind}
-            onKind={setKind}
-            onBack={onBack}
-            onSettings={onSettings}
-          />
-        }
+        header={header}
       />
       <PixivStatus
         loading={state.loading}
