@@ -1,8 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -39,7 +40,10 @@ function findBrowser() {
 
 const BROWSER = findBrowser();
 
-function measureAtViewport(width, height) {
+// 启动浏览器的写法和 viewerDock.rendered 一样（#926）：每次启动用自己的临时用户目录，跳过首次运行和扩展；
+// 异步启动并限时，几次启动同时进行。原来串行同步启动、用默认用户目录，CI 上有一次单次启动卡了二十多秒，
+// 整条用例超过 20 秒，同步调用期间 vitest 的超时也打断不了。
+async function measureAtViewport(width, height) {
   if (!BROWSER) throw new Error("No Chromium-based browser found for rendered layout test");
   const dir = mkdtempSync(join(tmpdir(), "kinshoko-select-layout-"));
   const file = join(dir, "fixture.html");
@@ -175,30 +179,44 @@ function measureAtViewport(width, height) {
 </html>`;
   writeFileSync(file, html, "utf8");
   try {
-    const dom = execFileSync(
+    const { stdout: dom } = await promisify(execFile)(
       BROWSER,
       [
         "--headless=new",
         "--no-sandbox",
         "--disable-gpu",
+        "--no-first-run",
+        "--disable-extensions",
+        `--user-data-dir=${join(dir, "profile")}`,
         `--window-size=${width},${height}`,
         "--dump-dom",
-        `file://${file}`,
+        pathToFileURL(file).href,
       ],
-      { encoding: "utf8", maxBuffer: 4 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] },
+      { encoding: "utf8", maxBuffer: 4 * 1024 * 1024, timeout: 45000 },
     );
     const match = dom.match(/<pre id="out">([\s\S]*?)<\/pre>/);
     if (!match) throw new Error("Failed to read layout measurement from Chromium DOM");
     return JSON.parse(match[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {
+      // Edge helper processes can briefly hold profile files after the browser exits.
+    }
   }
 }
 
 describe.runIf(BROWSER !== null)("settings select rendered layout in Chromium", () => {
-  it("keeps every select trigger at 32px single-line height at 1280px/200%, 1024px/200%, and 872px/200%", () => {
-    // 1280×800 @ 200% -> 640×400 CSS px
-    const w1280 = measureAtViewport(640, 400);
+  it("keeps every select trigger at 32px single-line height at 1280px/200%, 1024px/200%, and 872px/200%", {
+    timeout: 60000,
+  }, async () => {
+    // 1280×800 @ 200% -> 640×400 CSS px; 1024×800 @ 200% -> 512×400; 872×800 @ 200% -> 436×400.
+    // Each launch has its own profile, so the three run side by side.
+    const [w1280, w1024, w872] = await Promise.all([
+      measureAtViewport(640, 400),
+      measureAtViewport(512, 400),
+      measureAtViewport(436, 400),
+    ]);
     for (const key of ["row-lang", "row-scale", "row-hw", "row-sub"]) {
       expect(w1280[key].select.height, `1280/200 ${key} height`).toBe(32);
       expect(w1280[key].valueLines, `1280/200 ${key} lines`).toBe(1);
@@ -211,8 +229,7 @@ describe.runIf(BROWSER !== null)("settings select rendered layout in Chromium", 
     expect(w1280["row-hw"].meta.top).toBeLessThan(w1280["row-hw"].select.bottom);
     expect(w1280["row-hw"].select.top).toBeLessThan(w1280["row-hw"].meta.bottom);
 
-    // 1024×800 @ 200% -> 512×400 CSS px (Subscriptions default value & <= 220px status-above-select fallback)
-    const w1024 = measureAtViewport(512, 400);
+    // 1024×800 @ 200% (Subscriptions default value & <= 220px status-above-select fallback)
     expect(w1024["row-sub"].select.height).toBe(32);
     expect(w1024["row-sub"].valueLines).toBe(1);
     expect(w1024["row-hw"].select.height).toBe(32);
@@ -220,8 +237,7 @@ describe.runIf(BROWSER !== null)("settings select rendered layout in Chromium", 
     expect(w1024["row-hw"].meta).not.toBeNull();
     expect(w1024["row-hw"].meta.bottom).toBeLessThanOrEqual(w1024["row-hw"].select.top);
 
-    // 872×800 @ 200% -> 436×400 CSS px (124px .k-set-row: sibling rows share one left edge, titles stay unclipped & unbroken, status above select)
-    const w872 = measureAtViewport(436, 400);
+    // 872×800 @ 200% (124px .k-set-row: sibling rows share one left edge, titles stay unclipped & unbroken, status above select)
     for (const id of ["row-lang", "row-scale", "row-hw", "row-sub"]) {
       expect(w872[id].titleOverflowPx, `872/200 ${id} title must not clip at card edge`).toBeLessThanOrEqual(0);
       expect(w872[id].title.left, `872/200 ${id} label left edge must align with sibling non-select row`).toBe(
@@ -249,12 +265,12 @@ describe.runIf(BROWSER !== null)("settings select rendered layout in Chromium", 
     expect(w872["row-hw"].meta.bottom).toBeLessThanOrEqual(w872["row-hw"].select.top);
   });
 
-  it("keeps horizontal single-row layout at 1280px/100% and 1280px/150%", () => {
-    for (const [width, height] of [
+  it("keeps horizontal single-row layout at 1280px/100% and 1280px/150%", { timeout: 60000 }, async () => {
+    const viewports = [
       [1280, 800],
       [853, 533],
-    ]) {
-      const m = measureAtViewport(width, height);
+    ];
+    for (const m of await Promise.all(viewports.map(([width, height]) => measureAtViewport(width, height)))) {
       expect(m["row-lang"].select.height).toBe(32);
       expect(m["row-lang"].valueLines).toBe(1);
       // Title and select share the same horizontal row.
