@@ -1,5 +1,5 @@
-//! 资料库写入效果表（#328 PR 1）：按现状固定每种写入提交后推送的事件序列，
-//! 以及列表与词表修订号如何变化。后续统一写入入口时先靠这张表发现行为变化。
+//! 资料库写入效果表（#328）：固定每种写入提交后推送的事件序列，
+//! 以及列表与词表修订号如何变化。统一写入入口不得改变已确认的行为。
 
 use std::path::{Path, PathBuf};
 
@@ -117,13 +117,10 @@ struct WriteCase {
 
 const LIST_IMAGES: &[EventShape] = &[List, Images];
 const LIST_IMAGES_VOCABULARY: &[EventShape] = &[List, Images, Vocabulary];
-const DUPLICATE_LIST_IMAGES_VOCABULARY: &[EventShape] = &[List, List, Images, Vocabulary];
 const IMAGES_ONLY: &[EventShape] = &[Images];
 const IMAGES_VOCABULARY: &[EventShape] = &[Images, Vocabulary];
-const IMAGES_VOCABULARY_LIST: &[EventShape] = &[Images, Vocabulary, List];
 
-/// 现状效果表。注意两行有意按当前行为固定，而不是按目标行为：
-/// 人工分级跨范围时 `ListStale` 连续推两次；打标提交跨范围时 `ListStale` 排在最后。
+/// 效果表。事件次序统一为列表 → 图片 → 词表；人工编辑跨范围时 `ListStale` 只推一次。
 const WRITE_EFFECTS: &[WriteCase] = &[
     WriteCase {
         kind: WriteKind::EditNote,
@@ -157,7 +154,7 @@ const WRITE_EFFECTS: &[WriteCase] = &[
     },
     WriteCase {
         kind: WriteKind::EditRatingCrossingScope,
-        events: DUPLICATE_LIST_IMAGES_VOCABULARY,
+        events: LIST_IMAGES_VOCABULARY,
         list_delta: 1,
         vocabulary_delta: 1,
     },
@@ -187,7 +184,7 @@ const WRITE_EFFECTS: &[WriteCase] = &[
     },
     WriteCase {
         kind: WriteKind::TaggingCrossingScope,
-        events: IMAGES_VOCABULARY_LIST,
+        events: LIST_IMAGES_VOCABULARY,
         list_delta: 1,
         vocabulary_delta: 1,
     },

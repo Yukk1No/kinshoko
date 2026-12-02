@@ -7,7 +7,7 @@ use ts_rs::TS;
 
 use super::rating::{self, ContentRating, ImageRating, SafeModeScope};
 use super::tagging_state::{self, TaggingFailure};
-use super::{Error, Inner, LibraryEvent, folders, lens, now_ms, tags};
+use super::{Error, Inner, folders, lens, now_ms};
 
 /// 对参考图的一项编辑。一次 `edit` 把编辑列表按顺序用在每张图上，全部成功才提交。
 ///
@@ -139,7 +139,12 @@ pub(super) fn edit_in(
     } else {
         lens::lens_filter(mode)
     };
-    let (details, revision, resealed) = inner.write(move |tx| {
+    inner.commit(move |tx, effects| {
+        effects.list_stale();
+        effects.images(changed);
+        if recount {
+            effects.vocabulary();
+        }
         for id in &ids {
             lens::require_visible(tx, &lens, id)?;
         }
@@ -147,35 +152,14 @@ pub(super) fn edit_in(
         for edit in &edits {
             resealed |= apply(tx, &ids, edit, mode.scope)?;
         }
-        let details = ids
-            .iter()
+        // 人工分级跨过安全模式范围：安全模式下这些图被封印或放出，浏览结果与计数都过期。
+        if resealed {
+            effects.resealed();
+        }
+        ids.iter()
             .map(|id| detail(tx, &lens, id))
-            .collect::<Result<Vec<_>, _>>()?;
-        let revision = if recount || resealed {
-            Some(tags::bump_revision(tx)?)
-        } else {
-            None
-        };
-        Ok((details, revision, resealed))
-    })?;
-    let library_id = inner.info.id.clone();
-    // 人工分级跨过安全模式范围：安全模式下这些图被封印或放出，浏览结果与计数都过期。
-    if resealed {
-        inner.hub.publish(LibraryEvent::ListStale {
-            library_id: library_id.clone(),
-        });
-    }
-    inner.hub.publish(LibraryEvent::ImagesChanged {
-        library_id: library_id.clone(),
-        image_ids: changed,
-    });
-    if let Some(revision) = revision {
-        inner.hub.publish(LibraryEvent::VocabularyChanged {
-            library_id,
-            revision,
-        });
-    }
-    Ok(details)
+            .collect::<Result<Vec<_>, _>>()
+    })
 }
 
 /// 记下画师的文件夹决定：之后 Eagle 重导不再改这些归属。
