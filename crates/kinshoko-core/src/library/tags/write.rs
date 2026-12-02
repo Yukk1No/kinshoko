@@ -2,32 +2,19 @@
 
 use super::*;
 
-/// 在写线程上执行一个标签写入事务：词表修订号加一，提交后推送事件。
+/// 在写线程上执行一个标签写入事务：经 [`Inner::commit`] 登记 `changed_images` 的详情变化与词表变化，
+/// 提交前词表修订号加一，提交后推送事件；`changed_images` 为空时不推图片变化。
 pub(in crate::library) fn write<T: Send + 'static>(
     inner: &Inner,
     changed_images: Vec<String>,
     f: impl FnOnce(&Transaction, &TranslationIndex) -> Result<T, Error> + Send + 'static,
 ) -> Result<T, Error> {
     let translations = inner.translations();
-    let (value, revision) = inner.writer.run(move |conn| {
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let value = f(&tx, &translations)?;
-        let revision = bump_revision(&tx)?;
-        tx.commit()?;
-        Ok::<_, Error>((value, revision))
-    })?;
-    let library_id = inner.info.id.clone();
-    if !changed_images.is_empty() {
-        inner.hub.publish(LibraryEvent::ImagesChanged {
-            library_id: library_id.clone(),
-            image_ids: changed_images,
-        });
-    }
-    inner.hub.publish(LibraryEvent::VocabularyChanged {
-        library_id,
-        revision,
-    });
-    Ok(value)
+    inner.commit(move |tx, effects| {
+        effects.images(changed_images);
+        effects.vocabulary();
+        f(tx, &translations)
+    })
 }
 
 /// 词表修订号加一，返回新值。词表内容或计数变化的写入事务里调用。
