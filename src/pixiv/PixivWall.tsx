@@ -293,7 +293,13 @@ export function PixivWall({
     renderKey: (item) => {
       const id = item.work.id;
       const pages = collected.get(id);
-      const isCollected = (item.page === null ? (pages?.size ?? 0) > 0 : !!pages?.has(item.page)) ? 1 : 0;
+      const isCollected = (
+        item.page === null
+          ? (pages?.size ?? 0) > 0
+          : !!pages?.has(item.work.pages[item.page].sourcePage)
+      )
+        ? 1
+        : 0;
       const isAll = workState(item.work, pages).allCollected ? 1 : 0;
       const isBusy = busy.has(id) ? 1 : 0;
       const isPending = feedback?.bookmarkPending(id) ? 1 : 0;
@@ -318,7 +324,7 @@ export function PixivWall({
             width={box.w}
             height={box.h}
             on={on}
-            collected={collected.get(work.id)?.has(item.page) ?? false}
+            collected={collected.get(work.id)?.has(work.pages[item.page].sourcePage) ?? false}
             busy={busy.has(work.id)}
             toggleSelect={toggleSelect}
           />

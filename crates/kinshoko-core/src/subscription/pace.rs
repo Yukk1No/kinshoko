@@ -21,6 +21,8 @@ const POLL: Duration = Duration::from_millis(50);
 pub enum Priority {
     /// 后台检查。
     Background,
+    /// Detail refreshes yield to browsing and give up when its queue stays busy.
+    Profile,
     /// 画师在界面里亲手发的请求，排在后台检查前面。
     Foreground,
 }
@@ -60,19 +62,21 @@ impl Pacer {
     /// 等到可以发下一个请求。`cancel` 置位时立即返回 `false`，不发请求。
     /// 后台请求在有手动请求排队时一直让着。
     pub fn wait(&self, priority: Priority, cancel: &AtomicBool) -> bool {
+        let deadline =
+            (priority == Priority::Profile).then(|| Instant::now() + Duration::from_secs(12));
         let _waiting = (priority == Priority::Foreground).then(|| {
             self.lock().foreground_waiting += 1;
             Waiting(&self.queue)
         });
         loop {
-            if cancel.load(Ordering::SeqCst) {
+            if cancel.load(Ordering::SeqCst) || deadline.is_some_and(|at| Instant::now() >= at) {
                 return false;
             }
             let pause = {
                 let mut queue = self.lock();
                 let now = Instant::now();
                 let ready = queue.last.map_or(now, |last| last + self.gap);
-                let yielding = priority == Priority::Background && queue.foreground_waiting > 0;
+                let yielding = priority != Priority::Foreground && queue.foreground_waiting > 0;
                 if now >= ready && !yielding {
                     queue.last = Some(now);
                     return true;

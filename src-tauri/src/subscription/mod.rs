@@ -14,15 +14,15 @@ use kinshoko_core::SettingsError;
 use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{SaveDestination, SubscriptionPage};
 use kinshoko_core::subscription::image_cache::{IMAGE_CACHE_BYTES, ImageCache};
-use kinshoko_core::subscription::pace::Pacers;
+use kinshoko_core::subscription::pace::{Pacers, Priority};
 use kinshoko_core::subscription::pixiv::{
-    LoginRequest, LoginState, PixivAccount, PixivImages, PixivSource,
+    LoginRequest, PixivAccount, PixivImages, PixivRequests, PixivSource, RequestEpoch,
 };
 use kinshoko_core::subscription::{
     Destination, PreviewImage, SourceError, SourceId, Store, Subscription, SubscriptionStatus,
     check, schedule,
 };
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::app_notice::{AppNotice, publish as publish_notice};
 use crate::blocking::command;
@@ -33,6 +33,7 @@ use crate::sync::lock;
 mod badge;
 pub mod browse;
 pub mod login;
+pub mod profiles;
 pub mod relocate;
 pub mod roster;
 
@@ -60,15 +61,14 @@ pub struct SubscriptionState {
     store: Arc<Store>,
     account: Arc<PixivAccount>,
     /// pixiv 的请求节拍：检查线程与查找画师、读关注共用。
-    pacers: Arc<Pacers>,
+    requests: Arc<PixivRequests>,
+    profile_flights: profiles::Flights,
     /// 订阅数据目录：订阅记录、pixiv 登录与登录窗口的 WebView2 数据。
     dir: PathBuf,
     wake: Mutex<Wake>,
     signal: Condvar,
     /// 关掉订阅开关或退出登录时置位，正在进行的检查在下一个请求前停下。
     cancel: Arc<AtomicBool>,
-    /// 同上，管界面里的查找画师与读关注：关掉订阅开关或退出登录时置位。
-    foreground_cancel: Arc<AtomicBool>,
     checking: AtomicBool,
     login: Mutex<Option<Arc<LoginRequest>>>,
     /// 应用内浏览的图片转发与磁盘缓存（#461）。
@@ -101,6 +101,18 @@ fn enabled(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+pub(crate) fn synchronize_enabled<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    if let Some(state) = app.try_state::<SubscriptionState>() {
+        state.account.set_enabled(on);
+        state.images_cancel.store(!on, Ordering::SeqCst);
+        if !on {
+            state.cancel.store(true, Ordering::SeqCst);
+            lock(&state.login).take();
+        }
+        state.poke(false);
+    }
+}
+
 /// 启动时：打开订阅记录、开始检查线程，并跟着安全模式更新托盘上的数量。
 pub fn manage(app: &AppHandle) {
     let dir = crate::data_dirs::app_data(app)
@@ -121,19 +133,27 @@ pub fn manage(app: &AppHandle) {
             return;
         }
     };
+    let subscriptions_on = enabled(app);
+    let account = Arc::new(PixivAccount::open(&dir, subscriptions_on));
+    let requests = Arc::new(PixivRequests::new(
+        account.clone(),
+        pacers,
+        store.clone(),
+        now_ms,
+    ));
     app.manage(SubscriptionState {
         store,
-        account: Arc::new(PixivAccount::open(&dir)),
-        pacers,
+        account,
+        requests,
+        profile_flights: profiles::Flights::default(),
         dir,
         wake: Mutex::new(Wake::default()),
         signal: Condvar::new(),
         cancel: Arc::new(AtomicBool::new(false)),
-        foreground_cancel: Arc::new(AtomicBool::new(false)),
         checking: AtomicBool::new(false),
         login: Mutex::new(None),
         images,
-        images_cancel: AtomicBool::new(false),
+        images_cancel: AtomicBool::new(!subscriptions_on),
     });
     let worker = app.clone();
     std::thread::Builder::new()
@@ -206,9 +226,9 @@ fn run(app: &AppHandle) {
 
 /// 一轮：查到期的订阅，返回睡多久。开关关着、没有订阅或没登录时不联网，等下一次唤醒。
 fn round(app: &AppHandle, state: &SubscriptionState, check_all: bool) -> Duration {
-    if !enabled(app) || !matches!(state.account.state(), LoginState::LoggedIn { .. }) {
+    let Ok(epoch) = state.account.request_epoch() else {
         return MAX_SLEEP;
-    }
+    };
     let Ok(subscriptions) = state.store.list() else {
         return MAX_SLEEP;
     };
@@ -230,7 +250,7 @@ fn round(app: &AppHandle, state: &SubscriptionState, check_all: bool) -> Duratio
         state.cancel.store(false, Ordering::SeqCst);
         state.checking.store(true, Ordering::SeqCst);
         publish(app);
-        check_each(app, state, &due, backoff);
+        check_each(app, state, &due, epoch);
         state.checking.store(false, Ordering::SeqCst);
         publish(app);
     }
@@ -245,70 +265,41 @@ fn round(app: &AppHandle, state: &SubscriptionState, check_all: bool) -> Duratio
     })
 }
 
-/// `backoff` 是这一轮开始时看到的退避。轮中别处（查找画师、读关注）遇到频率限制定下的新退避，
-/// 这一轮照样遵守，也不会在结束时把它清掉。
 fn check_each(
     app: &AppHandle,
     state: &SubscriptionState,
     due: &[Subscription],
-    backoff: Option<(i64, u32)>,
+    epoch: RequestEpoch,
 ) {
-    let level = backoff.map_or(0, |(_, level)| level);
-    let current = || state.store.backoff(SourceId::Pixiv).ok().flatten();
     let mut source = PixivSource::new(
-        state.account.clone(),
-        state.pacers.clone(),
+        state.requests.clone(),
+        epoch,
         state.cancel.clone(),
+        Priority::Background,
     );
     let destination = Libraries(app.clone());
-    let mut rate_limited = false;
     for subscription in due {
-        if current() != backoff {
-            return;
+        if source.validate().is_err() {
+            break;
         }
-        let result = check(
+        match check(
             &state.store,
             subscription,
             &mut source,
             &destination,
             &now_ms,
             &state.cancel,
-        );
-        match result {
+        ) {
             Ok(report) => {
                 if report.collected > 0 {
                     publish(app);
                 }
             }
-            Err(SourceError::RateLimited) => {
-                rate_limited = true;
-                break;
-            }
-            Err(SourceError::LoginExpired) => break,
-            // 不是整轮取消，而是这条在检查期间被退订了：接着查下一条。
-            Err(SourceError::Cancelled) if !state.cancel.load(Ordering::SeqCst) => {}
-            Err(SourceError::Cancelled) => break,
+            Err(SourceError::RateLimited | SourceError::LoginExpired) => break,
+            Err(SourceError::Cancelled) if state.cancel.load(Ordering::SeqCst) => break,
             Err(_) => {}
         }
     }
-    if current() != backoff {
-        return;
-    }
-    if rate_limited {
-        // 界面里正在进行的查找画师或读关注也在下一个请求前停下，不在退避期间接着请求。
-        state.foreground_cancel.store(true, Ordering::SeqCst);
-    }
-    let _ = if rate_limited {
-        state.store.set_backoff(
-            SourceId::Pixiv,
-            now_ms() + schedule::backoff_ms(level),
-            level + 1,
-        )
-    } else if !state.cancel.load(Ordering::SeqCst) {
-        state.store.clear_backoff(SourceId::Pixiv)
-    } else {
-        Ok(())
-    };
 }
 
 /// 收进资料库：按订阅选的资料库，放在未归类。
@@ -371,22 +362,18 @@ pub async fn set_subscriptions_enabled(
     on: bool,
 ) -> Result<SubscriptionStatus, CommandError> {
     let state = require(&app)?;
-    app.state::<ShellState>()
-        .0
-        .lock()
-        .map_err(CommandError::system)?
-        .settings
-        .set_subscriptions(on)
-        .map_err(settings_not_saved)?;
-    state.images_cancel.store(!on, Ordering::SeqCst);
-    if !on {
-        state.cancel.store(true, Ordering::SeqCst);
-        state.foreground_cancel.store(true, Ordering::SeqCst);
-        if let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
-            let _ = window.close();
-        }
+    {
+        let shell = app.state::<ShellState>();
+        let mut shell = shell.0.lock().map_err(CommandError::system)?;
+        shell
+            .settings
+            .set_subscriptions(on)
+            .map_err(settings_not_saved)?;
+        synchronize_enabled(&app, on);
     }
-    state.poke(false);
+    if !on && let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
+        let _ = window.close();
+    }
     publish(&app);
     Ok(status(&app, &state))
 }

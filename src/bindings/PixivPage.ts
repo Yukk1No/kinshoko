@@ -3,7 +3,7 @@
 /**
  * 作品的一页。
  */
-export type PixivPage = { 
+export type PixivPage = { sourcePage: number, 
 /**
  * 不裁切、长边约 540 的预览，给瀑布流。
  */

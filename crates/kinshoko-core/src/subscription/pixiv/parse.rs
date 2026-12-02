@@ -17,23 +17,13 @@ pub fn work_from_illust(v: &Value) -> Option<Work> {
         "ugoira" => WorkKind::Animation,
         _ => return None,
     };
-    let multi: Vec<String> = v["meta_pages"]
-        .as_array()
+    let (page_count, pages_complete, source_pages) = source_pages(v);
+    let pages: Vec<_> = source_pages
         .into_iter()
-        .flatten()
-        .filter_map(|p| p["image_urls"]["original"].as_str().map(str::to_owned))
+        .map(|page| page.original.unwrap_or_default())
         .collect();
-    let pages = if multi.is_empty() {
-        v["meta_single_page"]["original_image_url"]
-            .as_str()
-            .map(str::to_owned)
-            .into_iter()
-            .collect()
-    } else {
-        multi
-    };
     // 动图没有可收的页，照样返回，由检查记为“已跳过”。
-    if pages.is_empty() && kind != WorkKind::Animation {
+    if page_count <= 1 && pages.iter().all(String::is_empty) && kind != WorkKind::Animation {
         return None;
     }
     Some(Work {
@@ -52,12 +42,63 @@ pub fn work_from_illust(v: &Value) -> Option<Work> {
             .flatten()
             .filter_map(|t| t["name"].as_str().map(str::to_owned))
             .collect(),
+        page_count,
+        pages_complete,
         pages,
         posted_at: v["create_date"]
             .as_str()
             .and_then(parse_rfc3339)
             .unwrap_or(0),
     })
+}
+
+pub(super) struct SourcePage<'a> {
+    pub number: u32,
+    pub urls: &'a Value,
+    pub original: Option<String>,
+}
+
+pub(super) fn image_url(urls: &Value, key: &str) -> Option<String> {
+    urls[key]
+        .as_str()
+        .filter(|url| super::browse::is_image(url))
+        .map(str::to_owned)
+}
+
+pub(super) fn source_pages(v: &Value) -> (u32, bool, Vec<SourcePage<'_>>) {
+    let meta = v["meta_pages"].as_array().map_or(&[][..], Vec::as_slice);
+    let listed = u32::try_from(meta.len()).unwrap_or(u32::MAX);
+    let total = v["page_count"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(listed.max(1));
+    if meta.is_empty() {
+        return (
+            total,
+            total == 1,
+            vec![SourcePage {
+                number: 0,
+                urls: &v["image_urls"],
+                original: if total == 1 {
+                    image_url(&v["meta_single_page"], "original_image_url")
+                } else {
+                    None
+                },
+            }],
+        );
+    }
+    let pages = meta
+        .iter()
+        .take(total as usize)
+        .enumerate()
+        .map(|(number, page)| SourcePage {
+            number: number as u32,
+            urls: &page["image_urls"],
+            original: image_url(&page["image_urls"], "original"),
+        })
+        .collect();
+    (total, listed == total, pages)
 }
 
 /// `2024-01-02T03:04:05+09:00` → Unix 毫秒。

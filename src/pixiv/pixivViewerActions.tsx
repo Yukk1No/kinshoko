@@ -48,7 +48,7 @@ export function usePixivViewerActions({
   const bookmarking = feedback?.bookmarkPending(work.id) ?? false;
   const collectable = !!onCollect && !state.animation;
   const multi = state.pages > 1;
-  const pageCollected = !!collected?.has(page);
+  const pageCollected = !!collected?.has(work.pages[page].sourcePage);
   const onlyPage = multi ? [page] : null;
   const done = multi ? pageCollected : state.allCollected;
   // 在这一页上刚收藏、刚收好时心形与勾形轻轻一跳；翻到别的页、打开查看器时已是这样的不跳。

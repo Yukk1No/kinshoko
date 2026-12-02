@@ -34,7 +34,9 @@ pub struct Work {
     pub tags: Vec<String>,
     /// 作品页链接。
     pub page_url: String,
-    /// 每页原图的下载地址。
+    pub page_count: u32,
+    pub pages_complete: bool,
+    /// 每页原图的下载地址。缺失的地址保留空槽。
     pub pages: Vec<String>,
     /// 发布时间（Unix 毫秒）。
     pub posted_at: i64,
@@ -47,6 +49,8 @@ pub struct Work {
 pub enum SourceError {
     /// 订阅来源限制了请求频率；整个来源退避。
     RateLimited,
+    /// The local profile refresh queue is full.
+    Busy,
     /// 需要登录，但还没登录。
     LoginRequired,
     /// 登录失效（例如画师在 pixiv 上改了密码），要重新登录。
@@ -284,6 +288,7 @@ fn receive(
         source: source_id,
         work_id: &work.id,
     };
+    let _claim = store.claim(source_id, &work.id);
     if store.is_received(&key)? || store.received_by(&subscription.id, &key)? {
         // 别的订阅已把它收进同一个资料库，或本条改资料库之前已把它收进旧库：本条不用再收它。
         store.clear_failure(&subscription.id, source_id, &work.id)?;
@@ -313,7 +318,9 @@ fn receive(
         Err(error) => {
             // 收了几页时被限流、登录失效等打断：记成待补（不算一次失败，不会因此放弃它），下次照样回来补，
             // 改收进的库时也认得它。
-            if error != SourceError::Cancelled && !store.received_pages(&key)?.is_empty() {
+            if error != SourceError::Cancelled
+                && !store.received_pages(&key, work.page_count)?.is_empty()
+            {
                 store.add_pending(&subscription.id, source_id, [work.id.as_str()])?;
             }
             return Err(error);
@@ -405,11 +412,19 @@ fn collect(
     destination: &dyn Destination,
     now: &dyn Fn() -> i64,
 ) -> Result<Option<u32>, SourceError> {
-    let done = store.received_pages(key)?;
+    if !work.pages_complete {
+        return Ok(None);
+    }
+    let done = store.received_pages(key, work.page_count)?;
     let mut collected = 0;
+    let mut incomplete = false;
     for (page, url) in work.pages.iter().enumerate() {
         let page = page as u32;
         if done.contains(&page) {
+            continue;
+        }
+        if url.is_empty() {
+            incomplete = true;
             continue;
         }
         // 收到一半改了收进的库：这个作品照旧收完进旧库（已收的页在那里，记下来才不会在新库再收一遍），
@@ -439,7 +454,7 @@ fn collect(
         store.record_page(key, page, &image_id, now())?;
         collected += 1;
     }
-    Ok(Some(collected))
+    Ok((!incomplete).then_some(collected))
 }
 
 /// 原文件名：沿用下载地址的文件名（pixiv 为 `<作品 id>_p<页>.<扩展名>`）。

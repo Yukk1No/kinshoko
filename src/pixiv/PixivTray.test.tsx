@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { CollectedWork } from "../bindings/CollectedWork";
+import type { CollectSelection } from "../bindings/CollectSelection";
+import type { WorkPages } from "../bindings/WorkPages";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { type FakeBackend, fakeBackend } from "../test/backend";
 import { forgetPageSizes } from "./pageSizes";
 import { PixivHome } from "./PixivHome";
-import { card, prepare, work } from "./PixivCollect.fixtures";
+import { card, prepare, received, selectedPages, type StoredPages, work } from "./PixivCollect.fixtures";
 import { findViewer, viewer, viewerImage, viewerTitle } from "./PixivViewer.fixtures";
 
 // 订阅墙上的一摞与托盘（#734）：一格代表一个作品；点张数开托盘，各页按 pixiv 页序；托盘里的选择、键盘、Esc 与
@@ -29,13 +30,14 @@ const pages = (id: string, count: number) =>
   Array.from({ length: count }, (_, p) => ({
     preview: `https://i.pximg.net/c/540x540_70/img-master/${id}_p${p}.jpg`,
     large: `https://i.pximg.net/c/600x1200_90/img-master/${id}_p${p}.jpg`,
+    sourcePage: p,
     original: `https://i.pximg.net/img-original/${id}_p${p}.png`,
   }));
 
 const library = { id: "L", name: "参考库", root: "C:/l" };
 const libraries = [{ library, unavailable: null }];
 let fake: FakeBackend;
-let stored: CollectedWork[];
+let stored: StoredPages[];
 let works: PixivWork[];
 
 beforeEach(() => {
@@ -66,11 +68,11 @@ beforeEach(() => {
     save_memory: () => ({ importDestination: null, newLibraryParent: null, pixivDestination: destination }),
     subscription_browse: (args) =>
       (args.feed as { kind: string }).kind === "following" ? { works, next: null } : { works: [], next: null },
-    subscription_collected: (args) => stored.filter((w) => (args.workIds as string[]).includes(w.workId)),
+    subscription_collected: (args) => received(args.works as WorkPages[], stored),
     subscription_set_bookmark: null,
     subscription_collect: (args) => {
       const w = args.work as PixivWork;
-      const chosen = (args.pages as number[] | null) ?? w.pages.map((_, i) => i);
+      const chosen = selectedPages(w, args.selection as CollectSelection);
       stored.push({ workId: w.id, libraryId: "L", pages: chosen });
       return { collected: chosen.length, already: 0, failed: 0, skipped: false };
     },
@@ -256,7 +258,7 @@ describe("订阅墙上的一摞与托盘", () => {
     fireEvent.click(card("作品5，第 2 页"));
     fireEvent.click(within(panel).getByRole("button", { name: "只收这一页" }));
     await waitFor(() => expect(fake.calls("subscription_collect")).toHaveLength(1));
-    expect(fake.calls("subscription_collect")[0].args.pages).toEqual([1]);
+    expect(fake.calls("subscription_collect")[0].args.selection).toMatchObject({ kind: "pages", pages: [1] });
     await waitFor(() => expect(within(panel).getByText("整件作品").nextElementSibling?.textContent).toBe("已收"));
 
     // 几页时显示页数；托盘关上后选中的是这一摞，详情回到整件作品。
@@ -290,7 +292,7 @@ describe("订阅墙上的一摞与托盘", () => {
     expect(labels(menu)).toEqual(["打开", "只收这一页", "收到别处…", "在 pixiv 打开"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: /只收这一页/ }));
     await waitFor(() => expect(fake.calls("subscription_collect")).toHaveLength(1));
-    expect(fake.calls("subscription_collect")[0].args.pages).toEqual([1]);
+    expect(fake.calls("subscription_collect")[0].args.selection).toMatchObject({ kind: "pages", pages: [1] });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
     // 几页：菜单是这几页的收图，没有打开。

@@ -389,6 +389,9 @@ impl From<StoreError> for ErrorKind {
             StoreError::UnknownSubscription => ErrorKind::SubscriptionUnknown,
             StoreError::AlreadyReceived => ErrorKind::SubscriptionWorkTaken,
             StoreError::MovedElsewhere => ErrorKind::SubscriptionRecordsChanged,
+            StoreError::InvalidWorkPages => ErrorKind::SubscriptionSource {
+                reason: crate::subscription::SourceError::Unsupported,
+            },
         }
     }
 }
@@ -462,6 +465,16 @@ impl From<PinError> for ErrorKind {
     fn from(e: PinError) -> Self {
         match e {
             PinError::CropOutsideImage => ErrorKind::CropOutsideImage,
+        }
+    }
+}
+
+impl From<crate::subscription::pixiv::ProfileError> for ErrorKind {
+    fn from(error: crate::subscription::pixiv::ProfileError) -> Self {
+        use crate::subscription::pixiv::ProfileError;
+        match error {
+            ProfileError::Source(reason) => Self::SubscriptionSource { reason },
+            ProfileError::NotFound => Self::ArtistNotFound,
         }
     }
 }

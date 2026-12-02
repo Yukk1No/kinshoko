@@ -236,7 +236,7 @@ export function PageDetails({
   const busy = collecting.busy.has(work.id);
   const single = pages.length === 1;
   const page = pages[0];
-  const done = pages.filter((p) => collected?.has(p)).length;
+  const done = pages.filter((p) => collected?.has(work.pages[p].sourcePage)).length;
   const allCollected = done === pages.length;
   const src = pixivImageSrc(work.pages[page]?.preview ?? "");
   const from = (e: { currentTarget: Element }) => e.currentTarget.closest(".pw-inspector");
@@ -256,7 +256,7 @@ export function PageDetails({
       <div className="pw-insp-head">
         <h2 className="k-title pw-insp-title">
           {single
-            ? t("browse.page", { page: page + 1, count: state.pages })
+            ? t("browse.page", { page: work.pages[page].sourcePage + 1, count: state.pages })
             : t("browse.selectedPages", { count: pages.length })}
         </h2>
         <p className="insp-file-meta pw-insp-meta">

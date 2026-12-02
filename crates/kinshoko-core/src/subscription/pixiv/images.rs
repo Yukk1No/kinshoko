@@ -53,7 +53,7 @@ pub struct Image {
 
 /// 界面要的图是哪一张：图片主机后面的路径，例如 `c/540x540_70/img-master/img/…_p0_master1200.jpg`。
 /// 认不出时为空。
-fn image_url(path: &str) -> Option<String> {
+pub(super) fn image_url(path: &str) -> Option<String> {
     let path = path.trim_start_matches('/');
     let ok = !path.is_empty()
         && path.len() <= 512
@@ -89,8 +89,17 @@ impl PixivImages {
     }
 
     /// 取图片主机上 `path` 这张图：缓存里有就不联网。`cancel` 置位时不再发请求。
-    pub fn get(&self, path: &str, cancel: &AtomicBool) -> Result<Image, SourceError> {
-        self.get_with(path, cancel, &mut |url| fetch(&self.agent, url))
+    pub fn get(
+        &self,
+        path: &str,
+        cancel: &AtomicBool,
+        requests: &super::PixivRequests,
+        epoch: super::RequestEpoch,
+    ) -> Result<Image, SourceError> {
+        requests.validate(epoch)?;
+        self.get_with(path, cancel, &mut |url| {
+            requests.send(epoch, cancel, || fetch(&self.agent, url))
+        })
     }
 
     fn get_with(

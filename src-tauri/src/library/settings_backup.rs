@@ -84,6 +84,10 @@ pub(super) async fn restore_application_settings<R: Runtime>(
                         if let Err(error) = result {
                             return Ok(Err(error));
                         }
+                        crate::subscription::synchronize_enabled(
+                            &app,
+                            shell.settings.subscriptions(),
+                        );
                         permit.replace_safe_mode(SafeMode::new(
                             shell.settings.safe_mode(),
                             shell.settings.safe_mode_scope(),

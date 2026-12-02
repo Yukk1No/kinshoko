@@ -12,7 +12,8 @@ use ts_rs::TS;
 
 use super::SourceId;
 use super::check::{Destination, SourceError, Work, WorkKind, original_name};
-use super::store::{BY_HAND, Outcome, Store, WorkKey};
+use super::store::receipts::MAX_PAGES;
+use super::store::{BY_HAND, Coverage, Outcome, Store, WorkKey, WorkPages};
 use crate::library::SubscriptionPage;
 
 /// 一次亲手收图的结果。
@@ -30,6 +31,15 @@ pub struct HandReport {
     pub skipped: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum CollectSelection {
+    Missing,
+    All { again: bool },
+    Pages { pages: Vec<u32>, again: bool },
+}
+
 /// 把 `work` 的 `pages`（为空时全部页）收进 `library_id`。`again` 为真时已收的页也重新下载导入
 /// （资料库里有字节相同的图时只合并来源，不会多出一份）。`download` 取一页原图。
 ///
@@ -40,13 +50,16 @@ pub fn collect_by_hand(
     source: SourceId,
     library_id: &str,
     work: &Work,
-    pages: Option<&[u32]>,
-    again: bool,
+    selection: &CollectSelection,
     download: &mut dyn FnMut(&str) -> Result<Vec<u8>, SourceError>,
     destination: &dyn Destination,
     now: &dyn Fn() -> i64,
     cancel: &AtomicBool,
 ) -> Result<HandReport, SourceError> {
+    if work.id.is_empty() || !(1..=MAX_PAGES).contains(&work.page_count) {
+        return Err(SourceError::Unsupported);
+    }
+    let _claim = store.claim(source, &work.id);
     let key = WorkKey {
         library_id,
         source,
@@ -64,15 +77,35 @@ pub fn collect_by_hand(
         report.skipped = true;
         return Ok(report);
     }
-    let wanted: BTreeSet<u32> = match pages {
-        Some(pages) => pages
-            .iter()
-            .copied()
-            .filter(|page| (*page as usize) < work.pages.len())
-            .collect(),
-        None => (0..work.pages.len() as u32).collect(),
+    if !work.pages_complete {
+        return Err(SourceError::Unreadable);
+    }
+    let (wanted, again): (BTreeSet<_>, _) = match selection {
+        CollectSelection::Missing => {
+            let mut receipts = store.collected(
+                source,
+                &[WorkPages {
+                    work_id: work.id.clone(),
+                    page_count: work.page_count,
+                }],
+                &[],
+            )?;
+            let Coverage::Known { missing } = receipts.remove(0).coverage else {
+                return Err(SourceError::Unsupported);
+            };
+            (missing.into_iter().collect(), false)
+        }
+        CollectSelection::All { again } => ((0..work.page_count).collect(), *again),
+        CollectSelection::Pages { pages, again } => (
+            pages
+                .iter()
+                .copied()
+                .filter(|page| *page < work.page_count)
+                .collect(),
+            *again,
+        ),
     };
-    let done = store.received_pages(&key)?;
+    let done = store.received_pages(&key, work.page_count)?;
     for page in wanted {
         if done.contains(&page) && !again {
             report.already += 1;
@@ -81,7 +114,7 @@ pub fn collect_by_hand(
         if cancel.load(Ordering::SeqCst) {
             return Err(SourceError::Cancelled);
         }
-        let url = &work.pages[page as usize];
+        let url = work.pages.get(page as usize).map_or("", String::as_str);
         // 这一页没有原图地址：页序照旧，算没收成。
         if url.is_empty() {
             report.failed += 1;
@@ -123,7 +156,23 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
-    use crate::subscription::store::CollectedWork;
+    fn collected(store: &Store, id: &str, page_count: u32) -> Vec<u32> {
+        store
+            .collected(
+                SourceId::Pixiv,
+                &[WorkPages {
+                    work_id: id.into(),
+                    page_count,
+                }],
+                &[],
+            )
+            .unwrap()
+            .remove(0)
+            .libraries
+            .into_iter()
+            .flat_map(|lib| lib.pages)
+            .collect()
+    }
 
     /// 记下导入了什么；`fail` 里的页导入失败。
     #[derive(Default)]
@@ -158,6 +207,8 @@ mod tests {
             author: Some("画师".into()),
             tags: vec!["オリジナル".into()],
             page_url: format!("https://www.pixiv.net/artworks/{id}"),
+            page_count: pages as u32,
+            pages_complete: true,
             pages: (0..pages)
                 .map(|p| format!("https://i.pximg.net/img-original/img/{id}_p{p}.png"))
                 .collect(),
@@ -177,8 +228,13 @@ mod tests {
             SourceId::Pixiv,
             "lib",
             work,
-            pages,
-            again,
+            &match pages {
+                Some(pages) => CollectSelection::Pages {
+                    pages: pages.to_vec(),
+                    again,
+                },
+                None => CollectSelection::All { again },
+            },
             &mut |url| Ok(url.as_bytes().to_vec()),
             shelf,
             &|| 5,
@@ -202,16 +258,7 @@ mod tests {
         assert_eq!(first.author.as_deref(), Some("画师"));
         assert!(first.explicit);
         assert_eq!(first.source, "pixiv");
-        assert_eq!(
-            store
-                .collected(SourceId::Pixiv, &["7".into(), "8".into()])
-                .unwrap(),
-            vec![CollectedWork {
-                work_id: "7".into(),
-                library_id: "lib".into(),
-                pages: vec![0, 2],
-            }]
-        );
+        assert_eq!(collected(&store, "7", 3), vec![0, 2]);
     }
 
     #[test]
@@ -246,12 +293,7 @@ mod tests {
         )
         .unwrap();
         assert!(report.skipped);
-        assert!(
-            store
-                .collected(SourceId::Pixiv, &["1".into()])
-                .unwrap()
-                .is_empty()
-        );
+        assert!(collected(&store, "1", 1).is_empty());
         let report = run(
             &store,
             &shelf,
@@ -266,10 +308,7 @@ mod tests {
         gap.pages[1].clear();
         let report = run(&store, &Shelf::default(), &gap, None, false).unwrap();
         assert_eq!((report.collected, report.failed), (2, 1));
-        assert_eq!(
-            store.collected(SourceId::Pixiv, &["3".into()]).unwrap()[0].pages,
-            vec![0, 2]
-        );
+        assert_eq!(collected(&store, "3", 3), vec![0, 2]);
     }
 
     #[test]
@@ -306,8 +345,7 @@ mod tests {
             SourceId::Pixiv,
             "lib",
             &w,
-            None,
-            false,
+            &CollectSelection::All { again: false },
             &mut |url| {
                 calls += 1;
                 if calls == 2 {
@@ -321,9 +359,63 @@ mod tests {
             &AtomicBool::new(false),
         );
         assert_eq!(result, Err(SourceError::RateLimited));
-        assert_eq!(
-            store.collected(SourceId::Pixiv, &["7".into()]).unwrap()[0].pages,
-            vec![0]
-        );
+        assert_eq!(collected(&store, "7", 3), vec![0]);
+    }
+
+    #[test]
+    fn simultaneous_missing_requests_recompute_after_the_first_cross_library_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let work = work("7", WorkKind::Manga, 3);
+        let key = WorkKey {
+            library_id: "first",
+            source: SourceId::Pixiv,
+            work_id: &work.id,
+        };
+        store.record_page(&key, 0, "page-0", 1).unwrap();
+        store.record_page(&key, 2, "page-2", 1).unwrap();
+        let (entered, blocked) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        let store = &store;
+        let work = &work;
+        std::thread::scope(|scope| {
+            let first = scope.spawn(move || {
+                collect_by_hand(
+                    store,
+                    SourceId::Pixiv,
+                    "second",
+                    work,
+                    &CollectSelection::Missing,
+                    &mut |url| {
+                        assert!(url.ends_with("_p1.png"));
+                        entered.send(()).unwrap();
+                        released.recv().unwrap();
+                        Ok(url.as_bytes().to_vec())
+                    },
+                    &Shelf::default(),
+                    &|| 2,
+                    &AtomicBool::new(false),
+                )
+                .unwrap()
+            });
+            blocked.recv().unwrap();
+            let second = scope.spawn(|| {
+                collect_by_hand(
+                    store,
+                    SourceId::Pixiv,
+                    "third",
+                    work,
+                    &CollectSelection::Missing,
+                    &mut |_| panic!("the page was collected while this caller waited"),
+                    &Shelf::default(),
+                    &|| 3,
+                    &AtomicBool::new(false),
+                )
+                .unwrap()
+            });
+            release.send(()).unwrap();
+            assert_eq!(first.join().unwrap().collected, 1);
+            assert_eq!(second.join().unwrap().collected, 0);
+        });
     }
 }

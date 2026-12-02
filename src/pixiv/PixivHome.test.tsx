@@ -17,6 +17,7 @@ function work(id: string, extra: Partial<PixivWork> = {}): PixivWork {
   const page = {
     preview: `https://i.pximg.net/c/540x540_70/img-master/${id}_p0.jpg`,
     large: `https://i.pximg.net/c/600x1200_90/img-master/${id}_p0.jpg`,
+    sourcePage: 0,
     original: `https://i.pximg.net/img-original/${id}_p0.png`,
   };
   return {
@@ -28,6 +29,8 @@ function work(id: string, extra: Partial<PixivWork> = {}): PixivWork {
     explicit: false,
     width: 1000,
     height: 1400,
+    pageCount: 1,
+    pagesComplete: true,
     pages: [page],
     postedAt: 0,
     bookmarked: false,
@@ -53,7 +56,7 @@ beforeEach(() => {
           works: [
             work("1"),
             work("2", { explicit: true }),
-            work("3", { pages: [work("3").pages[0], work("3").pages[0]] }),
+            work("3", { pageCount: 2, pages: [work("3").pages[0], { ...work("3").pages[0], sourcePage: 1 }] }),
           ],
           next: "https://app-api.pixiv.net/v2/illust/follow?offset=30",
         } satisfies WorksPage;

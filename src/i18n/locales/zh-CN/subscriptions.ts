@@ -6,6 +6,7 @@ export default {
   lastFailedTip: "上次检查未完成：{{reason}}",
   /** 检查没能完成的原因，按后端的错误代码。 */
   reason: {
+    busy: "请求太多，请稍后再试",
     rateLimited: "pixiv 限制了请求次数",
     loginRequired: "未登录 pixiv",
     loginExpired: "pixiv 登录已失效",

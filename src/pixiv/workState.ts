@@ -22,9 +22,15 @@ export function workState(
   bookmarked: boolean = work.bookmarked,
 ): WorkState {
   const animation = work.kind === "animation";
-  const pages = work.pages.length;
+  const pages = work.pageCount;
   const collectedPages = animation ? 0 : Math.min(collected?.size ?? 0, pages);
-  return { animation, collectedPages, pages, allCollected: !animation && collectedPages >= pages, bookmarked };
+  return {
+    animation,
+    collectedPages,
+    pages,
+    allCollected: !animation && work.pagesComplete && collectedPages >= pages,
+    bookmarked,
+  };
 }
 
 /**
