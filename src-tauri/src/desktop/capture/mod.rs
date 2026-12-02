@@ -10,6 +10,9 @@
 use kinshoko_core::error_projection::ErrorKind;
 
 mod finish;
+// PR 2 把会话入口迁过去之前，非测试构建还用不到（#327）。
+#[cfg_attr(not(test), expect(dead_code))]
+mod session;
 mod sources;
 
 use std::sync::atomic::Ordering;
