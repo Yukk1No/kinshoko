@@ -141,10 +141,12 @@
 
 .pw-subbar:has(.pw-subbar-switch) > .k-seg {
   grid-column: 2;
+  grid-row: 1;
 }
 
 .pw-subbar-switch {
   grid-column: 3;
+  grid-row: 1;
   justify-self: end;
   display: flex;
   flex-wrap: wrap;
@@ -155,6 +157,22 @@
 }
 
 .pw-subbar-switch > label {
+  cursor: pointer;
+}
+
+/* 第二行左端的筛选开关（我的收藏的“仅看未收”）：与右端的订阅开关各占一边，正中的分段开关不动。 */
+.pw-subbar-filter {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.pw-subbar-filter > label {
   cursor: pointer;
 }
 
@@ -211,113 +229,6 @@
 
 .pw-canvas {
   position: relative;
-}
-
-/* 卡片底材、悬停、选中与焦点由 MediaCardFrame 提供；这里只留在墙里的绝对定位。 */
-.pw-card {
-  position: absolute;
-}
-
-.pw-card img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-/* 关上安全模式时从封印书飞回来的卡片（#737）：飞行的影子落定之前藏着。 */
-.pw-card.is-arriving,
-.pw-card.is-arriving + .pw-heart,
-.pw-card.is-arriving + .card-count,
-.pw-card.is-arriving + .card-count + .pw-heart {
-  visibility: hidden;
-}
-
-/* 图上的小标签（页数、已收、正在收）：标签底色上的胶囊，12 px。 */
-.pw-collected {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: var(--r-pill);
-  background: var(--scrim-label);
-  color: var(--on-solid);
-  font-size: 12px;
-  font-weight: 600;
-  pointer-events: none;
-}
-
-.pw-collected > svg {
-  flex: none;
-  margin-right: 4px;
-}
-
-/* pixiv 收藏：右下角的心形，与左下角的“已收”分开（#730）。 */
-.pw-bookmarked {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--r-pill);
-  background: var(--scrim-label);
-  color: var(--on-solid);
-}
-
-/*
- * 心形按钮（#736）：卡片的兄弟元素，叠在卡片右下角，与已收藏的心形同一位置。悬停或键盘移到卡片时出现；名称在悬停提示
- * 与无障碍名称里。图片上的角标材质，比已收藏的心形大一圈，好点。
- */
-.pw-canvas > .pw-heart {
-  position: absolute;
-  z-index: 3;
-  display: grid;
-  place-items: center;
-  width: var(--h-sm);
-  height: var(--h-sm);
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: var(--scrim-label);
-  color: var(--on-solid);
-  transform: translate(-100%, -100%);
-  opacity: 0;
-  transition:
-    opacity var(--t-fast) var(--ease),
-    scale var(--t-fast) var(--spring);
-}
-
-.pw-card:hover + .pw-heart,
-.pw-card:focus-visible + .pw-heart,
-.pw-card:hover + .card-count + .pw-heart,
-.pw-card:focus-visible + .card-count + .pw-heart,
-.pw-canvas > .pw-heart:hover,
-.pw-canvas > .pw-heart:focus-visible {
-  opacity: 1;
-}
-
-/* Kubai 的线性心形把填充写在路径上：已收藏的心形与悬停时的预示都在路径上填实。 */
-.pw-bookmarked path,
-.pw-heart-filled path,
-.pw-canvas > .pw-heart:hover:not(:disabled) path {
-  fill: currentColor;
-}
-
-/* 悬停时心形按钮稍稍放大，按下时缩回（#737 定稿的微交互）。 */
-.pw-canvas > .pw-heart:hover:not(:disabled) {
-  scale: 1.06;
-}
-
-.pw-canvas > .pw-heart:active:not(:disabled) {
-  scale: 0.94;
-}
-
-.pw-canvas > .pw-heart:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-
-.pw-canvas > .pw-heart:disabled {
-  opacity: var(--disabled-opacity);
 }
 
 /* ---- 详情面板（#733）：一件 pixiv 作品的缩略图、标题、画师、两种状态与操作；不是图库的整理面板。 ---- */

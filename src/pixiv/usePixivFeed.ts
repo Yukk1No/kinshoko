@@ -12,9 +12,11 @@ export type FeedState = {
   error: unknown;
   /** 读到底了。 */
   done: boolean;
+  /** 已经读回来的页数。 */
+  pages: number;
 };
 
-const EMPTY: FeedState = { works: [], loading: false, error: null, done: false };
+const EMPTY: FeedState = { works: [], loading: false, error: null, done: false, pages: 0 };
 
 /**
  * 应用内浏览（#461）的一条作品流：第一页在挂上时读，之后由 `more` 往下翻。同一个作品只留第一次出现的
@@ -50,7 +52,7 @@ export function usePixivFeed(
         setState((s) => {
           const seen = new Set(s.works.map((w) => w.id));
           const fresh = page.works.filter((w) => !seen.has(w.id) && seen.add(w.id));
-          return { works: [...s.works, ...fresh], loading: false, error: null, done };
+          return { works: [...s.works, ...fresh], loading: false, error: null, done, pages: s.pages + 1 };
         });
       },
       (error: unknown) => {

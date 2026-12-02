@@ -1,0 +1,146 @@
+/* 订阅墙上的卡片与卡片角上的东西（#461，#730，#736，#955）。颜色、圆角、时长只用 tokens.css 的令牌，字号只用 12。 */
+
+/* 卡片底材、悬停、选中与焦点由 MediaCardFrame 提供；这里只留在墙里的绝对定位。 */
+.pw-card {
+  position: absolute;
+}
+
+.pw-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/*
+ * 角上的按钮是卡片的兄弟元素，顺序固定：卡片、张数（一摞）或页角的勾（托盘页）、收图箭头、心形。下面的选择器都按这个
+ * 顺序找“这张卡片的”按钮，改顺序时一起改。
+ */
+
+/* 关上安全模式时从封印书飞回来的卡片（#737）：飞行的影子落定之前藏着，连同它角上的按钮。 */
+.pw-card.is-arriving,
+.pw-card.is-arriving + .card-count,
+.pw-card.is-arriving + .pw-corner,
+.pw-card.is-arriving + .card-count + .pw-corner,
+.pw-card.is-arriving + .pw-corner + .pw-corner,
+.pw-card.is-arriving + .card-count + .pw-corner + .pw-corner {
+  visibility: hidden;
+}
+
+/* 图上的小标签（已收几页、正在收）：标签底色上的胶囊，12 px。 */
+.pw-collected {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--scrim-label);
+  color: var(--on-solid);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.pw-collected > svg {
+  flex: none;
+  margin-right: 4px;
+}
+
+/* 全收齐：只是一个圆形的勾，悬停时写收进了哪个库。 */
+.pw-collected.is-all {
+  justify-content: center;
+  width: 20px;
+  padding: 0;
+  pointer-events: auto;
+}
+
+.pw-collected.is-all > svg {
+  margin-right: 0;
+}
+
+/* 不能写 pixiv 收藏（单独渲染的墙）时，已收藏只是右下角的心形标记。 */
+.pw-bookmarked {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-pill);
+  background: var(--scrim-label);
+  color: var(--on-solid);
+}
+
+/*
+ * 角上的按钮（心形、收图箭头、托盘页的“只收这一页”）：叠在卡片右下角，图片上的角标材质，比角标大一圈好点。
+ * 悬停在卡片上时出现；已收藏的实心心形一直在。只给指针用，不进 Tab 顺序。
+ */
+.pw-canvas > .pw-corner {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: var(--h-sm);
+  height: var(--h-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--scrim-label);
+  color: var(--on-solid);
+  transform: translate(-100%, -100%);
+  opacity: 0;
+  transition:
+    opacity var(--t-fast) var(--ease),
+    scale var(--t-fast) var(--spring);
+}
+
+/* 收图箭头在心形左边，隔 4 px。托盘里的页没有心形，箭头就在右下角。 */
+.pw-canvas > .pw-arrow:not(.is-page) {
+  transform: translate(calc(-200% - 4px), -100%);
+}
+
+.pw-canvas > .pw-heart.is-on,
+.pw-card:is(:hover, :focus-visible) + .pw-corner,
+.pw-card:is(:hover, :focus-visible) + :is(.card-count, .card-check) + .pw-corner,
+.pw-card:is(:hover, :focus-visible) + .pw-corner + .pw-corner,
+.pw-card:is(:hover, :focus-visible) + .card-count + .pw-corner + .pw-corner,
+.pw-canvas > .pw-corner:hover,
+.pw-canvas > .pw-corner:has(+ .pw-corner:hover) {
+  opacity: 1;
+}
+
+/* 多选时角上的按钮藏起来，几件一起处理走详情面板与右键菜单；已收藏的心形只留作状态。 */
+.pw-canvas[data-multi] > .pw-corner:not(.is-on) {
+  visibility: hidden;
+}
+
+.pw-canvas[data-multi] > .pw-heart.is-on {
+  pointer-events: none;
+}
+
+/*
+ * Kubai 的线性心形把填充写在路径上。已收藏的心形是实心，悬停时变空心，示意点下去是取消收藏；没收藏的心形悬停时
+ * 填实，示意点下去是收藏。
+ */
+.pw-bookmarked path,
+.pw-heart-filled path,
+.pw-canvas > .pw-heart.is-on path,
+.pw-canvas > .pw-heart:not(.is-on):hover:not(:disabled) path {
+  fill: currentColor;
+}
+
+.pw-canvas > .pw-heart.is-on:hover:not(:disabled) path {
+  fill: none;
+}
+
+/* 悬停时稍稍放大，按下时缩回（#737 定稿的微交互）。 */
+.pw-canvas > .pw-corner:hover:not(:disabled) {
+  scale: 1.06;
+}
+
+.pw-canvas > .pw-corner:active:not(:disabled) {
+  scale: 0.94;
+}
+
+.pw-canvas > .pw-corner:disabled {
+  opacity: var(--disabled-opacity);
+}

@@ -51,12 +51,19 @@ export function heartAction(
   return canBookmark ? "bookmark" : null;
 }
 
+/**
+ * “仅看未收”（#955）里还算未收的作品：不是动图，也还没有全页收齐（一页没收与收了几页的都算）。与卡片上的角标同一个判断。
+ */
+export function uncollected(state: Pick<WorkState, "animation" | "allCollected">): boolean {
+  return !state.animation && !state.allCollected;
+}
+
 /** 批量处理的两种意图：“收藏”写 pixiv 收藏并收进图库，“收进图库”只收图。 */
 export type BatchMode = "favorite" | "collect";
 
-/** 这件作品在这次批量里要做什么；两样都不用做时跳过。 */
-export function batchSteps(mode: BatchMode, state: WorkState): { bookmark: boolean; collect: boolean } {
-  const collect = !state.animation && !state.allCollected;
+/** 这件作品在这次批量里要做什么；两样都不用做时跳过。`again`（收到别处）时已收齐的也再收一次。 */
+export function batchSteps(mode: BatchMode, state: WorkState, again = false): { bookmark: boolean; collect: boolean } {
+  const collect = !state.animation && (again || !state.allCollected);
   return { bookmark: mode === "favorite" && !state.bookmarked, collect };
 }
 

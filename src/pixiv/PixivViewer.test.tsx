@@ -50,7 +50,7 @@ const primaries = () => [...viewerDock().querySelectorAll(".k-dock-item.is-prima
 describe("订阅页查看器的 Dock", () => {
   it("四种组合下动作准确，至多一个实底主按钮；“在 pixiv 打开”一直在", async () => {
     quadrants();
-    await waitFor(() => expect(within(card("作品2，画师")).queryByText("已收")).toBeTruthy());
+    await waitFor(() => expect(within(card("作品2，画师")).queryByRole("img", { name: "已收" })).toBeTruthy());
 
     await open("作品1，画师");
     // 未收未收藏：唯一的实底是“收藏”，收进图库在菜单里。

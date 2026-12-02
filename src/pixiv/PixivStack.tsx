@@ -1,4 +1,4 @@
-import { Check, GalleryVerticalEnd, LoaderCircle } from "kubai-icons-react/line";
+import { ArrowDownToLine, Check, GalleryVerticalEnd, LoaderCircle } from "kubai-icons-react/line";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -7,6 +7,8 @@ import { MediaCardFrame } from "../ui/MediaCardFrame";
 import type { WallCardItemProps } from "../wall/core";
 import { stackInset, stackPaper } from "../wall/stackPaper";
 import { CAP_RATIO } from "../wall/wallShared";
+import { CollectedBadge, CornerButton, cardBefore } from "./PixivCardCorners";
+import type { CollectOptions } from "./useCollect";
 
 // 订阅墙上的一摞与托盘里的页（#734）。一摞只是浏览多页作品的样子：不建图集，没收进图库的页也不是参考图。
 
@@ -123,7 +125,7 @@ export const PixivStackCount = memo(function PixivStackCount({
 
 /**
  * 托盘里的一页（#734）：按页显示是否已收进图库；页上没有 pixiv 收藏的心形，也没有收藏按钮——pixiv 收藏是整件作品的事。
- * 右上角的勾同图片墙托盘里的页：点它增减选择。
+ * 右上角的勾同图片墙托盘里的页：点它增减选择。没收的页悬停时右下角出现“只收这一页”的箭头（#955），同卡片角上的按钮。
  */
 export const PixivPageCard = memo(function PixivPageCard({
   work,
@@ -135,6 +137,8 @@ export const PixivPageCard = memo(function PixivPageCard({
   on,
   collected,
   busy,
+  libraries,
+  onCollect,
   itemProps,
   toggleSelect,
 }: {
@@ -147,6 +151,8 @@ export const PixivPageCard = memo(function PixivPageCard({
   on: boolean;
   collected: boolean;
   busy: boolean;
+  libraries?: readonly string[];
+  onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   itemProps?: WallCardItemProps;
   toggleSelect: () => void;
 }) {
@@ -168,17 +174,15 @@ export const PixivPageCard = memo(function PixivPageCard({
         style={{ left, top, width, height }}
         corners={{
           // 收图按作品记“正在收”：已收的页不跟着显示。
-          bottomStart:
-            busy && !collected ? (
-              <span className="pw-collected">{t("browse.collecting")}</span>
-            ) : (
-              collected && (
-                <span className="pw-collected">
-                  <Check size={12} strokeWidth={2} trigger="none" />
-                  {t("browse.collected")}
-                </span>
-              )
-            ),
+          bottomStart: (
+            <CollectedBadge
+              busy={busy && !collected}
+              collected={collected ? 1 : 0}
+              total={1}
+              all={collected}
+              libraries={libraries}
+            />
+          ),
         }}
       >
         {src && <img src={src} alt="" decoding="async" draggable={false} />}
@@ -203,6 +207,18 @@ export const PixivPageCard = memo(function PixivPageCard({
       >
         <Check size={11} strokeWidth={2} trigger="parent" />
       </button>
+      {onCollect && !collected && !busy && (
+        <CornerButton
+          className="pw-arrow is-page"
+          control={id}
+          tip={t("browse.collectPage")}
+          label={t("browse.collectPageOf", { page: work.pages[page].sourcePage + 1 })}
+          at={{ left: left + width - 8, top: top + height - 8 }}
+          onClick={(e) => onCollect(work, { pages: [page], from: cardBefore(e.currentTarget) })}
+        >
+          <ArrowDownToLine size={14} strokeWidth={2} trigger="parent" />
+        </CornerButton>
+      )}
     </>
   );
 });

@@ -233,11 +233,21 @@ describe("订阅墙上的一摞与托盘", () => {
     renderHome();
     await openTrayOf5();
     const corner = (name: string) => within(card(name));
-    await waitFor(() => expect(corner("作品5，第 1 页").queryByText("已收")).toBeTruthy());
-    expect(corner("作品5，第 2 页").queryByText("已收")).toBeNull();
-    expect(corner("作品5，第 3 页").queryByText("已收")).toBeTruthy();
+    await waitFor(() => expect(corner("作品5，第 1 页").queryByRole("img", { name: "已收" })).toBeTruthy());
+    expect(corner("作品5，第 2 页").queryByRole("img", { name: "已收" })).toBeNull();
+    expect(corner("作品5，第 3 页").queryByRole("img", { name: "已收" })).toBeTruthy();
     expect(document.querySelector(`.pw-card.is-tray-page .pw-bookmarked`)).toBeNull();
     expect(screen.queryByRole("button", { name: "收藏作品5" })).toBeNull();
+    // 没收的页右下角是“只收这一页”（卡片的兄弟元素，不进 Tab 顺序）；已收的页没有。
+    expect(screen.queryByRole("button", { name: "只收第 1 页" })).toBeNull();
+    const only = screen.getByRole("button", { name: "只收第 2 页" });
+    expect(only.getAttribute("tabindex")).toBe("-1");
+    await waitFor(() => expect(fake.calls("save_memory").length).toBeGreaterThan(0));
+    await waitFor(() => expect(fake.calls("workspace_directories").length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.click(only);
+    await waitFor(() => expect(fake.calls("subscription_collect")).toHaveLength(1));
+    expect(fake.calls("subscription_collect")[0].args.selection).toEqual({ kind: "pages", pages: [1], again: false });
   });
 
   it("详情面板随托盘里选中的页更新，“只收这一页”只收那一页", async () => {

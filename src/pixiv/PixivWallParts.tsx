@@ -208,7 +208,7 @@ function SingleWorkMenu({
             {t("browse.collectElsewhere")}
           </MenuItem>
           {feedback && state.bookmarked && (
-            <MenuItem icon={icon(Heart)} disabled={bookmarking} onClick={() => void feedback.setBookmark(work, false)}>
+            <MenuItem icon={icon(Heart)} disabled={bookmarking} onClick={() => void feedback.unbookmark(work)}>
               {t("browse.unbookmark")}
             </MenuItem>
           )}

@@ -1,0 +1,129 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { PixivWork } from "../bindings/PixivWork";
+import type { SaveDestination } from "../bindings/SaveDestination";
+import { SaveDestinationProvider } from "../library/SaveDestination";
+import { ToastProvider } from "../ui/Toast";
+import { card, db, prepare, setup, work } from "./PixivCollect.fixtures";
+import { PixivHome } from "./PixivHome";
+
+// 卡片角上的东西（#955）：勾形角标只说收没收、收了几页；已收藏的实心心形点了就取消收藏，带“撤销”；已收藏还没收齐时
+// 心形左边是收图箭头；托盘里没收的页右下角是“只收这一页”。角上的按钮是卡片的兄弟元素，不进 Tab 顺序。
+
+beforeEach(prepare);
+afterEach(cleanup);
+
+const pages = (id: string, count: number) =>
+  Array.from({ length: count }, (_, p) => ({ ...work(id).pages[0], sourcePage: p }));
+
+/** 作品5 已收藏、两页里收了第 1 页；作品6 已收藏、一页没收；作品7 已收藏、收齐了；作品8 没收藏、没收。 */
+function corners(destination: SaveDestination | null = { libraryId: "L", folderId: null }) {
+  setup(destination);
+  db.stored = [
+    { workId: "5", libraryId: "L", pages: [0] },
+    { workId: "7", libraryId: "L", pages: [0] },
+  ];
+  const works: PixivWork[] = [
+    work("5", { bookmarked: true, pages: pages("5", 2) }),
+    work("6", { bookmarked: true }),
+    work("7", { bookmarked: true }),
+    work("8"),
+  ];
+  db.fake.on("subscription_browse", (args: { feed?: unknown }) =>
+    (args.feed as { kind: string }).kind === "following" ? { works, next: null } : { works: [], next: null },
+  );
+  render(
+    <ToastProvider>
+      <SaveDestinationProvider safe={false}>
+        <PixivHome safe={false} />
+      </SaveDestinationProvider>
+    </ToastProvider>,
+  );
+}
+
+const ready = async () => {
+  await waitFor(() => expect(within(card("作品7，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
+  await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
+  await new Promise((r) => setTimeout(r, 0));
+};
+
+describe("卡片角上的角标与按钮", () => {
+  it("收齐的只是一个勾，收了几页写“已收页 / 总页”；角上的按钮是卡片的兄弟元素，不进 Tab 顺序", async () => {
+    corners();
+    await ready();
+    expect(within(card("作品7，画师")).getByRole("img", { name: "已收" }).textContent).toBe("");
+    expect(within(card("作品5，画师")).getByText("1/2")).toBeTruthy();
+    expect(within(card("作品6，画师")).queryByRole("img", { name: "已收" })).toBeNull();
+    const buttons = [
+      screen.getByRole("button", { name: "补收“作品5”其余 1 页" }),
+      screen.getByRole("button", { name: "收进图库“作品6”" }),
+      screen.getByRole("button", { name: "取消 pixiv 收藏“作品5”" }),
+      screen.getByRole("button", { name: "收藏“作品8”" }),
+    ];
+    for (const button of buttons) {
+      expect(button.getAttribute("tabindex")).toBe("-1");
+      expect(button.closest('[role="option"]')).toBeNull();
+      expect(button.parentElement?.classList.contains("pw-canvas")).toBe(true);
+    }
+    // 收齐了的没有收图箭头。
+    expect(screen.queryByRole("button", { name: /“作品7”/, hidden: false })?.getAttribute("aria-label")).toBe(
+      "取消 pixiv 收藏“作品7”",
+    );
+  });
+
+  it("收图箭头只补收没收的页，收齐后箭头收起、角标换成勾", async () => {
+    corners();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "补收“作品5”其余 1 页" }));
+    await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
+    expect(db.fake.calls("subscription_collect")[0].args.selection).toEqual({ kind: "all", again: false });
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(0);
+    await waitFor(() => expect(within(card("作品5，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /^补收“作品5”/ })).toBeNull();
+  });
+
+  it("点实心心形直接取消 pixiv 收藏，不先确认，不动图库；轻提示里“撤销”再收藏回来", async () => {
+    corners();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "取消 pixiv 收藏“作品7”" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await screen.findByText("已取消 pixiv 收藏");
+    expect(db.fake.calls("subscription_set_bookmark")[0].args).toEqual({ illustId: "7", on: false, private: false });
+    expect(db.fake.calls("subscription_collect")).toHaveLength(0);
+    expect(within(card("作品7，画师")).getByRole("img", { name: "已收" })).toBeTruthy();
+    // 取消以后心形回到悬停才出现的“在 pixiv 收藏”。
+    expect(screen.getByRole("button", { name: "在 pixiv 收藏“作品7”" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(2));
+    expect(db.fake.calls("subscription_set_bookmark")[1].args).toEqual({ illustId: "7", on: true, private: false });
+    await screen.findByRole("button", { name: "取消 pixiv 收藏“作品7”" });
+  });
+
+  it("多选时画布带 data-multi，角上的按钮由样式藏起；选一件时不带", async () => {
+    corners();
+    await ready();
+    const canvas = document.querySelector(".pw-canvas") as HTMLElement;
+    fireEvent.click(card("作品5，画师"));
+    expect(canvas.hasAttribute("data-multi")).toBe(false);
+    fireEvent.click(card("作品8，画师"), { ctrlKey: true });
+    expect(canvas.hasAttribute("data-multi")).toBe(true);
+  });
+
+  it("详情面板里多选有“收到别处…”：先选保存目标，已收齐的也再收一次", async () => {
+    corners();
+    await ready();
+    fireEvent.click(card("作品7，画师"));
+    fireEvent.click(card("作品8，画师"), { ctrlKey: true });
+    fireEvent.pointerDown(document.body, { button: 2 });
+    fireEvent.keyDown(document.body, { key: "i" });
+    const panel = await screen.findByRole("complementary", { name: "详情" });
+    fireEvent.click(within(panel).getByRole("button", { name: "收到别处…" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "收进图库" }));
+    await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(2));
+    expect(db.fake.calls("subscription_collect").map((c) => c.args.selection)).toEqual([
+      { kind: "all", again: true },
+      { kind: "all", again: true },
+    ]);
+  });
+});

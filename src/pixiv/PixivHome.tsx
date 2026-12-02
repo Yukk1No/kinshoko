@@ -82,6 +82,8 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
   const [place, setPlace] = useState<Place>("following");
   const [period, setPeriod] = useState<RankingPeriod>("day");
   const [visibility, setVisibility] = useState<Visibility>("public");
+  /** 我的收藏的“仅看未收”（#955）：换公开 / 非公开时开关不变，墙与预算重新来。 */
+  const [onlyUncollected, setOnlyUncollected] = useState(false);
   const [artist, setArtist] = useState<ArtistHead | null>(null);
   const [bar, setBar] = useState<HTMLElement | null>(null);
   /** 去过的新作、推荐：第一次去时才挂上，之后一直挂着。 */
@@ -229,6 +231,11 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
             {!results && place === "bookmarks" && (
               <PageSurface className="pw-view">
                 <PageSubbar className="pw-subbar">
+                  <FilterSwitch
+                    label={t("browse.onlyUncollected")}
+                    checked={onlyUncollected}
+                    onChange={setOnlyUncollected}
+                  />
                   <Segmented<Visibility>
                     label={t("browse.bookmarksVisibility")}
                     value={visibility}
@@ -252,6 +259,7 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
                   safe={safe}
                   collecting={collecting}
                   onArtist={viewArtist}
+                  onlyUncollected={onlyUncollected}
                 />
               </PageSurface>
             )}
@@ -306,6 +314,25 @@ function RankingSwitch({ subs, period }: { subs: Subscriptions; period: RankingP
       onChange={(on) => void subs.setRanking(period, on)}
       subscription={sub}
     />
+  );
+}
+
+/** 第二行左端的筛选开关（“仅看未收”）：点文字也能拨。 */
+function FilterSwitch({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="pw-subbar-filter">
+      <Switch id={id} checked={checked} label={label} onCheckedChange={onChange} />
+      <label htmlFor={id}>{label}</label>
+    </div>
   );
 }
 

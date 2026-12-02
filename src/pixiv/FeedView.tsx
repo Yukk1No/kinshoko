@@ -1,39 +1,72 @@
-import { useContext, useMemo } from "react";
+import { useContext, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { Feed } from "../bindings/Feed";
 import { WallActiveContext } from "./PixivInspector";
 import type { WallSection } from "./PixivWall";
 import { usePixivFeed } from "./usePixivFeed";
 import type { Collecting } from "./useCollect";
+import { useUncollectedFilter } from "./useUncollectedFilter";
 import { WallView } from "./WallView";
 
-/** 一条作品流占满一面墙：新作、推荐、榜单、我的收藏、一位画师的作品。往下滚时读下一页。 */
-export function FeedView({
-  feed,
-  safe,
-  collecting,
-  onArtist,
-}: {
+type FeedViewProps = {
   feed: Feed;
   safe: boolean;
   collecting: Collecting;
   onArtist?: (artist: Artist) => void;
-}) {
+  /** 我的收藏的“仅看未收”（#955）。拨开关不换墙：读到的页与滚动位置都留着。 */
+  onlyUncollected?: boolean;
+};
+
+/**
+ * 一条作品流占满一面墙：新作、推荐、榜单、我的收藏、一位画师的作品。往下滚时读下一页。
+ * 换了流（例如换周榜、换公开 / 非公开）就换一面新墙：选择、详情、看全图与“仅看未收”的预算都跟着旧作品走，不能留下来。
+ */
+export function FeedView(props: FeedViewProps) {
+  return <FeedWall key={JSON.stringify(props.feed)} {...props} />;
+}
+
+function FeedWall({ feed, safe, collecting, onArtist, onlyUncollected = false }: FeedViewProps) {
+  const { t } = useTranslation("subscriptions");
   const state = usePixivFeed(feed);
   // 藏起来保活的墙（新作、推荐里眼下没看的那面）不自己读下一页。
   const active = useContext(WallActiveContext);
-  const sections = useMemo<WallSection[]>(() => [{ key: feed.kind, works: state.works }], [feed.kind, state.works]);
-  const empty = state.done && !state.loading && !state.error && !state.works.length;
+  // 读回来的作品都去问已收标记，筛掉的也问：不问就永远不知道它收没收。
+  const { track } = collecting;
+  useEffect(() => track(state.works), [state.works, track]);
+  const filter = useUncollectedFilter({
+    on: onlyUncollected,
+    active,
+    feed: state,
+    more: state.more,
+    collected: collecting.collected,
+    lookup: collecting.lookup,
+  });
+  const sections = useMemo<WallSection[]>(() => [{ key: feed.kind, works: filter.works }], [feed.kind, filter.works]);
+  const empty = state.done && !state.loading && !state.error && !filter.checking && !filter.works.length;
+  const { paused } = filter;
   return (
-    // 换了流（例如换周榜）就换一面新墙：选择、详情与看全图都跟着旧作品走，不能留下来。
     <WallView
-      key={JSON.stringify(feed)}
       sections={sections}
       safe={safe}
       collecting={collecting}
-      status={{ loading: state.loading, failed: state.error, retry: state.retry, empty }}
-      onNearEnd={active ? state.more : undefined}
+      status={{ loading: state.loading || filter.checking, failed: state.error, retry: state.retry, empty }}
+      onNearEnd={active && filter.gateOpen ? state.more : undefined}
       onArtist={onArtist}
+      footer={
+        paused && (
+          <div className="pw-status" role="status">
+            <span>
+              {paused.found
+                ? t("browse.checkedPages", { count: paused.pages })
+                : t("browse.noMoreUncollected", { count: paused.pages })}
+            </span>
+            <button type="button" className="k-btn is-sm" onClick={filter.resume}>
+              {t("browse.loadMore")}
+            </button>
+          </div>
+        )
+      }
     />
   );
 }

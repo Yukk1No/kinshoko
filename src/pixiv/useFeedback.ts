@@ -120,10 +120,28 @@ export function useFeedback(subs: Subscriptions | null = null) {
     [t, begin, end, follows, subs, toast],
   );
 
+  const setBookmarkRef = useRef(setBookmark);
+  setBookmarkRef.current = setBookmark;
+  /**
+   * 取消 pixiv 收藏（卡片上点实心心形、右键菜单与详情面板）：不先确认，做完给带“撤销”的轻提示；收进图库的图不动。
+   * 撤销时按那时最新的状态重新收藏。
+   */
+  const unbookmark = useCallback(
+    async (work: PixivWork) => {
+      if (!(await setBookmark(work, false))) return false;
+      toast?.show({
+        title: t("browse.unbookmarked"),
+        action: { label: t("browse.undo"), onClick: () => void setBookmarkRef.current(work, true) },
+      });
+      return true;
+    },
+    [setBookmark, t, toast],
+  );
+
   const bookmarkPending = useCallback((workId: string) => pending.has(`w:${workId}`), [pending]);
   const followPending = useCallback((userId: string) => pending.has(`a:${userId}`), [pending]);
 
-  return { bookmarked, followed, learn, setBookmark, setFollow, bookmarkPending, followPending };
+  return { bookmarked, followed, learn, setBookmark, unbookmark, setFollow, bookmarkPending, followPending };
 }
 
 export type Feedback = ReturnType<typeof useFeedback>;

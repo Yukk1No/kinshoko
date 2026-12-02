@@ -16,6 +16,15 @@ import { type BatchMode, type BatchOutcome, batchSteps, workState } from "./work
 export type CollectedPages = ReadonlyMap<string, ReadonlySet<number>>;
 
 /**
+ * 已收标记读到哪了（#955）。没在 `resolved` 也没在 `unreadable` 里的作品还没读完，不知道收没收；
+ * `resolved` 里的作品读过了，`collected` 里没有它就是一页也没收；`unreadable` 里的读失败了，界面按“未收”显示，不卡住。
+ */
+export type CollectLookup = { resolved: ReadonlySet<string>; unreadable: ReadonlySet<string> };
+
+/** 作品 id → 收进的资料库的名字（悬停在“已收”上时显示）；读不到名字的库不在里面。 */
+export type CollectedLibraries = ReadonlyMap<string, readonly string[]>;
+
+/**
  * 收图的方式。`pages` 为空时收全部页；`choose` 时先选保存目标；`again` 时已收的页也再收一次；
  * `bookmark` 时同时在 pixiv 收藏（#461 第 5 步：“收藏”是一个动作）。`from` 是点下去的那张卡（或详情面板、
  * 全图），收好后从它飞一张缩略图到图标轨上的图库图标（#448）。
@@ -32,6 +41,16 @@ const NO_WORKS: PixivWork[] = [];
 
 /** 等画师选保存目标的那一次：单件作品的收图（`batch` 为空），或几件作品的批量处理。 */
 type Asking = { works: PixivWork[]; options: CollectOptions; batch: BatchMode | null };
+
+function libraryNames(map: CollectedLibraries, ids: string[], rows: Received[]): CollectedLibraries {
+  const next = new Map(map);
+  for (const id of ids) next.delete(id);
+  for (const row of rows) {
+    const names = [...new Set(row.libraries.flatMap((library) => (library.name ? [library.name] : [])))];
+    if (names.length) next.set(row.workId, names);
+  }
+  return next;
+}
 
 function merge(map: CollectedPages, ids: string[], rows: Received[]): Map<string, Set<number>> {
   const next = new Map(map as Map<string, Set<number>>);
@@ -52,6 +71,8 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
   const { t } = useTranslation("subscriptions");
   const save = useSaveDestination();
   const [collected, setCollected] = useState<CollectedPages>(new Map());
+  const [libraries, setLibraries] = useState<CollectedLibraries>(new Map());
+  const [lookup, setLookup] = useState<CollectLookup>({ resolved: new Set(), unreadable: new Set() });
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [asking, setAsking] = useState<Asking | null>(null);
   /** 一次批量处理正在做：做完之前不再开始第二次，免得两条队列同时写 pixiv。 */
@@ -95,19 +116,28 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
         const freshIds = ids.filter((id) => refreshSeq.current.get(id) === tokens.get(id));
         if (!freshIds.length) return;
         const freshSet = new Set(freshIds);
-        setCollected((map) =>
-          merge(
-            map,
-            freshIds,
-            rows.filter((r) => freshSet.has(r.workId)),
-          ),
-        );
+        const freshRows = rows.filter((r) => freshSet.has(r.workId));
+        setCollected((map) => merge(map, freshIds, freshRows));
+        setLibraries((map) => libraryNames(map, freshIds, freshRows));
+        setLookup((was) => {
+          const resolved = new Set(was.resolved);
+          const unreadable = new Set(was.unreadable);
+          for (const id of freshIds) {
+            resolved.add(id);
+            unreadable.delete(id);
+          }
+          return { resolved, unreadable };
+        });
       },
       () => {
-        // 读不到标记时下次再问；不挡浏览。
-        for (const id of ids) {
-          if (refreshSeq.current.get(id) === tokens.get(id)) asked.current.delete(id);
-        }
+        // 读不到标记时下次再问；不挡浏览。这次没读成的按“未收”显示（读过的保留上次读到的）。
+        const stale = ids.filter((id) => refreshSeq.current.get(id) === tokens.get(id));
+        for (const id of stale) asked.current.delete(id);
+        if (!alive.current) return;
+        setLookup((was) => {
+          const fresh = stale.filter((id) => !was.resolved.has(id) && !was.unreadable.has(id));
+          return fresh.length ? { ...was, unreadable: new Set([...was.unreadable, ...fresh]) } : was;
+        });
       },
     );
   }, []);
@@ -175,7 +205,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
    * 画师中途离开订阅页时队列照做完，全局轻提示仍在，免得已经接下的作品悄悄没做。
    */
   const runBatch = useCallback(
-    async (works: PixivWork[], destination: SaveDestination, mode: BatchMode) => {
+    async (works: PixivWork[], destination: SaveDestination, mode: BatchMode, again = false) => {
       if (batchingRef.current) return;
       batchingRef.current = true;
       setBatching(true);
@@ -185,7 +215,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
         for (const work of works) {
           const fb = feedbackRef.current;
           const state = workState(work, collectedRef.current.get(work.id), fb?.bookmarked(work) ?? work.bookmarked);
-          const steps = batchSteps(mode, state);
+          const steps = batchSteps(mode, state, again);
           const bookmark = steps.bookmark && !!fb;
           if ((!bookmark && !steps.collect) || writing.current.has(work.id)) {
             outcome.skipped += 1;
@@ -209,7 +239,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
               }
             }
             if (steps.collect) {
-              const report = await subscriptionCollect(work, destination, { kind: "all", again: false });
+              const report = await subscriptionCollect(work, destination, { kind: "all", again });
               if (report.failed > 0) {
                 ok = false;
                 reason ??= t("browse.collectPartly", { count: report.failed });
@@ -253,12 +283,15 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
     [run, remembered, usable],
   );
 
-  /** 多选的“收藏”或“收进图库”。保存目标在写任何东西之前定下；在对话框里取消时什么也不做。 */
+  /**
+   * 多选的“收藏”“收进图库”或“收到别处…”（`choose`）。保存目标在写任何东西之前定下；在对话框里取消时什么也不做。
+   * 换了地方收时同单件：已收的作品也再收一次。
+   */
   const collectMany = useCallback(
-    (works: PixivWork[], mode: BatchMode) => {
+    (works: PixivWork[], mode: BatchMode, options: { choose?: boolean } = {}) => {
       if (!works.length || batchingRef.current) return;
-      if (usable && remembered) void runBatch(works, remembered, mode);
-      else setAsking({ works, options: {}, batch: mode });
+      if (!options.choose && usable && remembered) void runBatch(works, remembered, mode);
+      else setAsking({ works, options: { choose: options.choose }, batch: mode });
     },
     [runBatch, remembered, usable],
   );
@@ -269,7 +302,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
       if (!asking) return Promise.resolve();
       save.rememberPixiv(destination);
       if (asking.batch) {
-        void runBatch(asking.works, destination, asking.batch);
+        void runBatch(asking.works, destination, asking.batch, asking.options.choose ?? false);
         return Promise.resolve();
       }
       return run(asking.works[0], destination, asking.options);
@@ -280,6 +313,8 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
   return {
     track,
     collected,
+    libraries,
+    lookup,
     busy,
     collect,
     collectMany,

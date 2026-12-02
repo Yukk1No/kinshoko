@@ -1,5 +1,5 @@
 import { usePixivDensity } from "./density";
-import { useEffect, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import { SaveDestinationDialog } from "../library/SaveDestination";
@@ -29,6 +29,7 @@ export function WallView({
   status,
   onNearEnd,
   onArtist,
+  footer,
 }: {
   sections: WallSection[];
   safe: boolean;
@@ -37,6 +38,8 @@ export function WallView({
   status: WallStatus;
   onNearEnd?: () => void;
   onArtist?: (artist: Artist) => void;
+  /** 读取状态下面再放的一行（“仅看未收”读满一轮时的“继续加载”）。 */
+  footer?: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
   const density = usePixivDensity();
@@ -53,6 +56,7 @@ export function WallView({
         density={density ?? undefined}
         safe={safe}
         collected={collecting.collected}
+        libraries={collecting.libraries}
         busy={collecting.busy}
         onCollect={collecting.collect}
         onCollectMany={collecting.collectMany}
@@ -61,6 +65,7 @@ export function WallView({
         onArtist={onArtist}
       />
       <PixivStatus loading={loading} failed={failed || null} retry={retry} empty={empty ? t("browse.empty") : null} />
+      {footer}
     </>
   );
 }

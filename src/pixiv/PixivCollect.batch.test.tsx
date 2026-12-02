@@ -17,7 +17,7 @@ describe("应用内浏览的批量收藏与收图", () => {
   it("自动订阅收进图库、没写 pixiv 收藏的作品：卡片与详情只显示已收，不显示成已收藏", async () => {
     setup({ libraryId: "L", folderId: null });
     renderHome();
-    await waitFor(() => expect(within(card("作品1，画师")).getByText("已收")).toBeTruthy());
+    await waitFor(() => expect(within(card("作品1，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     const panel = await inspectWork("作品1，画师");
     expect(within(panel).getByText("已收")).toBeTruthy();
     expect(within(panel).getByText("未收藏")).toBeTruthy();
@@ -28,7 +28,7 @@ describe("应用内浏览的批量收藏与收图", () => {
 
   /** 等已收标记与记住的保存目标都读到，再 Ctrl+A 选中墙上的作品，在右键菜单里点 `action`。 */
   async function batch(names: string[] | "all", action: "收藏" | "收进图库") {
-    await waitFor(() => expect(within(card("作品1，画师")).getByText("已收")).toBeTruthy());
+    await waitFor(() => expect(within(card("作品1，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 0));
     if (names === "all") fireEvent.keyDown(card("作品1，画师"), { key: "a", ctrlKey: true });

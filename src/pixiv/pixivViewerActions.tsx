@@ -65,7 +65,7 @@ export function usePixivViewerActions({
 
   const favorite = () => onCollect?.(work, { bookmark: true, from: from() });
   const bookmark = () => void feedback?.setBookmark(work, true);
-  const unbookmark = () => void feedback?.setBookmark(work, false);
+  const unbookmark = () => void feedback?.unbookmark(work);
   const collect = (options: CollectOptions = {}) => onCollect?.(work, { from: from(), ...options });
   const openOnPixiv = () => window.open(work.pageUrl, "_blank", "noreferrer");
 

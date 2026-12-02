@@ -195,6 +195,8 @@ export type MasonryWallProps<T extends WallItem> = {
   onContainerKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
   className?: string;
   canvasClassName?: string;
+  /** Data attributes on the canvas (the item list), for state that only styles change, so no card re-renders. */
+  canvasData?: Readonly<Record<`data-${string}`, string | undefined>>;
   /** Role, label and multi-select state of the canvas (the item list); the header stays outside it. */
   role?: string;
   ariaLabel?: string;

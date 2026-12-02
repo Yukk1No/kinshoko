@@ -187,11 +187,7 @@ export function WorkDetails({
                 </MenuItem>
               )}
               {feedback && state.bookmarked && (
-                <MenuItem
-                  icon={menuIcon(Heart)}
-                  disabled={bookmarking}
-                  onClick={() => void feedback.setBookmark(work, false)}
-                >
+                <MenuItem icon={menuIcon(Heart)} disabled={bookmarking} onClick={() => void feedback.unbookmark(work)}>
                   {t("browse.unbookmark")}
                 </MenuItem>
               )}
@@ -332,7 +328,7 @@ export function PageDetails({
   );
 }
 
-/** 选了几件：张数与两种批量处理。 */
+/** 选了几件：张数与批量处理（收藏、收进图库；收到别处先选保存目标，已收的也再收一次）。 */
 export function ManyDetails({ works, collecting }: { works: PixivWork[]; collecting: Collecting }) {
   const { t } = useTranslation("subscriptions");
   return (
@@ -355,6 +351,18 @@ export function ManyDetails({ works, collecting }: { works: PixivWork[]; collect
         >
           {t("browse.collect")}
         </button>
+        <Tip label={t("browse.collectElsewhere")}>
+          <button
+            type="button"
+            className="k-icon-btn"
+            data-kubai-trigger
+            aria-label={t("browse.collectElsewhere")}
+            disabled={collecting.batching}
+            onClick={() => collecting.collectMany(works, "collect", { choose: true })}
+          >
+            <FolderInput size={16} strokeWidth={1.75} trigger="parent" />
+          </button>
+        </Tip>
       </div>
     </div>
   );

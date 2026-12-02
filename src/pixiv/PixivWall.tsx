@@ -11,7 +11,7 @@ import { usePixivInspectorContext, WallActiveContext } from "./PixivInspector";
 import { stackable } from "./PixivStack";
 import { PixivViewer } from "./PixivViewer";
 import { type MenuTarget, WorkMenu } from "./PixivWallParts";
-import type { CollectedPages, CollectOptions } from "./useCollect";
+import type { CollectedLibraries, CollectedPages, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { usePixivSeal } from "./usePixivSeal";
 import { usePixivTray } from "./usePixivTray";
@@ -25,6 +25,7 @@ export type { WallSection } from "./pixivWallItems";
 const NEAR_END = 1200;
 
 const NOTHING_COLLECTED: CollectedPages = new Map();
+const NO_LIBRARIES: CollectedLibraries = new Map();
 const NOTHING_BUSY: ReadonlySet<string> = new Set();
 const NOTHING_SELECTED: ReadonlySet<string> = new Set();
 
@@ -41,6 +42,7 @@ export function PixivWall({
   safe,
   density = TARGET,
   collected = NOTHING_COLLECTED,
+  libraries = NO_LIBRARIES,
   busy = NOTHING_BUSY,
   onCollect,
   onCollectMany,
@@ -53,6 +55,8 @@ export function PixivWall({
   safe: boolean;
   density?: number;
   collected?: CollectedPages;
+  /** 收进的图库的名字（悬停在“已收”的勾上时写）。 */
+  libraries?: CollectedLibraries;
   busy?: ReadonlySet<string>;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onCollectMany?: (works: PixivWork[], mode: BatchMode) => void;
@@ -155,6 +159,7 @@ export function PixivWall({
 
   const cardAdapter = pixivCardAdapter({
     collected,
+    libraries,
     busy,
     feedback,
     canCollect: !!onCollect,
@@ -203,6 +208,8 @@ export function PixivWall({
         }}
         className="pw-wall"
         canvasClassName="pw-canvas"
+        // 多选时角上的按钮藏起来（只改画布上的一个属性，不重画卡片）：几件一起处理走详情面板与右键菜单。
+        canvasData={{ "data-multi": liveSelected.size > 1 ? "" : undefined }}
         header={header}
         afterCanvas={createPortal(<div className="fx-layer" ref={seal.fxHost} aria-hidden="true" />, document.body)}
         role="listbox"
