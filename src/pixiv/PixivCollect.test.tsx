@@ -121,7 +121,9 @@ describe("应用内浏览的收图", () => {
     await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 0));
     fireEvent.click(collect);
-    expect((await screen.findByRole("alert")).textContent).toContain("无法收进图库");
+    expect(await screen.findByText(/无法收进图库/)).toBeTruthy();
+    expect(document.querySelectorAll('.k-toast[data-tone="error"]')).toHaveLength(1);
+    expect(document.querySelector(".pw-status")).toBeNull();
   });
 
   it("“收藏”一次就写 pixiv 收藏并收进图库；R-18 作品收成非公开", async () => {
@@ -179,7 +181,9 @@ describe("应用内浏览的收图", () => {
       throw { code: "subscriptionSource", reason: { code: "network" } };
     });
     fireEvent.click(within(band).getByRole("button", { name: "在 pixiv 收藏" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("无法加入 pixiv 收藏");
+    expect(await screen.findByText(/无法加入 pixiv 收藏/)).toBeTruthy();
+    expect(document.querySelectorAll('.k-toast[data-tone="error"]')).toHaveLength(1);
+    expect(document.querySelector(".pw-status")).toBeNull();
     await waitFor(() => expect(within(band).getByText("未收藏")).toBeTruthy());
     expect(within(band).getByRole("button", { name: "在 pixiv 收藏" })).toHaveProperty("disabled", false);
   });

@@ -9,10 +9,12 @@ import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { ArtistSettingsDialog } from "../subscriptions/ArtistDialog";
 import { useSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
+import { CreateLibraryDialog } from "../library/CreateLibrary";
 import { PageFrame, PageSubbar, PageSurface, PageTopbar } from "../ui/PageFrame";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import { Tip } from "../ui/Tip";
+import { useToast } from "../ui/Toast";
 import { WinCtrls } from "../ui/WinCtrls";
 import { type ArtistHead, ArtistsView } from "./ArtistsView";
 import { LibraryChip } from "./LibraryMenu";
@@ -80,6 +82,7 @@ function StandalonePixivHome({ safe }: { safe: boolean }) {
 
 function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
   const { t } = useTranslation("subscriptions");
+  const toast = useToast();
   const [place, setPlace] = useState<Place>("following");
   const [period, setPeriod] = useState<RankingPeriod>("day");
   const [visibility, setVisibility] = useState<Visibility>("public");
@@ -97,7 +100,6 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
   const [kind, setKind] = useState<SearchKind>("works");
   /** 按回车后的查找；为空时墙是当前去处。 */
   const [results, setResults] = useState<{ word: string; kind: SearchKind } | null>(null);
-  const [finding, setFinding] = useState<unknown>(null);
   /** 在“画师”页里打开的搜索是原地筛选名单。 */
   const filtering = place === "artists" && !results;
 
@@ -108,12 +110,10 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
     setSearching(false);
     setText("");
     setResults(null);
-    setFinding(null);
   }, []);
   const submit = () => {
     const word = text.trim();
     const ask = ++lookup.current;
-    setFinding(null);
     // 画师主页链接或数字 ID：直接打开这位画师。
     if (kind === "artists" && /^\d+$|pixiv\.net\//.test(word)) {
       subscriptionFindArtist(word).then(
@@ -124,7 +124,7 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
           setPlace("artists");
         },
         (error: unknown) => {
-          if (ask === lookup.current) setFinding(error);
+          if (ask === lookup.current) toast.error(t("browse.findArtistFailed", { error: errorText(error) }));
         },
       );
       return;
@@ -181,11 +181,6 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
                 <TopbarWinCtrls />
               </div>
             </PageTopbar>
-            {finding != null && (
-              <div className="pw-status" role="alert">
-                <span className="k-error-text">{t("browse.failed", { error: errorText(finding) })}</span>
-              </div>
-            )}
             {/* 新作与推荐一直挂着，换到别的去处时只是藏起来（不用 display: none，那样滚动位置会丢），回来时停在原处。 */}
             <PageSurface
               className="pw-view"
@@ -284,10 +279,8 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
               </PageSurface>
             )}
             <CollectPrompts collecting={collecting} />
-            {subs.notice && (
-              <div className="pw-status" role="alert">
-                <span className="k-error-text">{subs.notice}</span>
-              </div>
+            {subs.creatingLibrary && (
+              <CreateLibraryDialog onClose={subs.closeLibraryCreate} onCreated={subs.closeLibraryCreate} />
             )}
             {status && settings && (
               <ArtistSettingsDialog

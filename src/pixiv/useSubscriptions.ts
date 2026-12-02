@@ -10,6 +10,7 @@ import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionPreview } from "../bindings/SubscriptionPreview";
 import { errorText } from "../ipc";
 import { subscriptionMoveOld, subscriptionSetLibrary, subscriptionUndoMove } from "../ipc/subscriptions";
+import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { useSaveDestination } from "../library/SaveDestination";
 import { useLibraryOptions } from "../subscriptions/artistOptions";
 import {
@@ -61,7 +62,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
   const { value: list, error } = useLocalSubscriptions();
   // 有旧名单时后台重读失败不打断浏览；只有第一份就读不到时才把整页换成失败状态（与迁移前一致）。
   const failed = list ? null : error;
-  const [notice, setNotice] = useState<string | null>(null);
+  const [creatingLibrary, setCreatingLibrary] = useState(false);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [gone, setGone] = useState<Subscription[]>([]);
   /** 移过图、撤销过移图：再读一次概况与旧库图。 */
@@ -72,6 +73,14 @@ export function useSubscriptions(safe = false, received: unknown = null) {
   latest.current = list;
 
   const retry = useCallback(() => invalidateLocalSubscriptions(), []);
+  const closeLibraryCreate = useCallback(() => setCreatingLibrary(false), []);
+  const openLibraryCreate = useCallback(() => setCreatingLibrary(true), []);
+  const reportMirrorError = useCallback(
+    (readError: unknown) => toast?.error(t("browse.failed", { error: errorText(readError) })),
+    [t, toast],
+  );
+  // 第一份读不到时整页已有失败状态；有旧名单后后台重读失败才用轻提示报一次。
+  useMirrorErrorReport(list ? error : null, reportMirrorError);
 
   // 名单里的订阅变了（多了、少了）、后台又收了图（`received` 变了）时再读一次概况；只是改了设置不用重读。
   const ids = list?.map((s) => s.id).join(",") ?? null;
@@ -135,19 +144,18 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       if (writing.current.has(key)) return false;
       writing.current.add(key);
       setPending(new Set(writing.current));
-      setNotice(null);
       try {
         await run();
         return true;
       } catch (error) {
-        setNotice(t(failure, { error: errorText(error) }));
+        toast?.error(t(failure, { error: errorText(error) }));
         return false;
       } finally {
         writing.current.delete(key);
         setPending(new Set(writing.current));
       }
     },
-    [t],
+    [t, toast],
   );
 
   const subscribe = useCallback(
@@ -155,12 +163,17 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       const kind = make("").target.kind;
       const library = libraryFor(kind);
       if (!library) {
-        setNotice(t("browse.noLibrary"));
+        toast?.show({
+          title: t("browse.noLibrary"),
+          tone: "info",
+          timeout: 0,
+          action: { label: t("browse.newLibrary"), onClick: openLibraryCreate },
+        });
         return false;
       }
       return write(key, async () => forgetGone(await addLocalSubscriptions([make(library)])), "browse.subscribeFailed");
     },
-    [libraryFor, write, forgetGone, t],
+    [libraryFor, write, forgetGone, openLibraryCreate, t, toast],
   );
 
   /**
@@ -419,7 +432,8 @@ export function useSubscriptions(safe = false, received: unknown = null) {
     ready,
     failed,
     retry,
-    notice,
+    creatingLibrary,
+    closeLibraryCreate,
     artist,
     ranking,
     bookmarks,

@@ -72,22 +72,11 @@ export function WallView({
   );
 }
 
-/** 收图、pixiv 收藏与关注的提示，以及第一次选保存目标的对话框，整页只放一份。 */
+/** 第一次选保存目标的对话框，整页只放一份；收图、pixiv 收藏与关注的结果都由全局轻提示说明。 */
 export function CollectPrompts({ collecting }: { collecting: Collecting }) {
   const { t } = useTranslation("subscriptions");
-  const notice = useFeedbackContext()?.notice;
   return (
     <>
-      {collecting.notice && (
-        <div className="pw-status" role="alert">
-          {collecting.notice}
-        </div>
-      )}
-      {notice && (
-        <div className="pw-status" role="alert">
-          {notice}
-        </div>
-      )}
       {collecting.asking && (
         <SaveDestinationDialog
           title={t("browse.chooseDestination")}

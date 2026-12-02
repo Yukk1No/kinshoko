@@ -82,6 +82,25 @@ describe("关注即订阅", () => {
 });
 
 describe("就地开关", () => {
+  it("没有可收进的图库时，轻提示带新建图库入口", async () => {
+    fake.on("workspace_directories", {
+      status: { revision: "test", libraries: [] },
+      registrationOrder: [],
+      providers: [],
+    });
+    renderHome();
+    fireEvent.click(place("榜单"));
+    const toggle = await screen.findByRole("switch", { name: "自动收日榜" });
+    await waitFor(() => expect(toggle.hasAttribute("data-disabled")).toBe(false));
+    fireEvent.click(toggle);
+    expect(await screen.findByText("还没有可以收进的图库")).toBeTruthy();
+    expect(fake.calls("subscription_add")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "新建图库…" }));
+    const dialog = await screen.findByRole("dialog", { name: "新建图库" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "新建图库" })).toBeNull());
+  });
+
   it("榜单页顶上“自动收日榜”订阅全年龄日榜前 50；打开后旁边写着收进哪个库，点开能换", async () => {
     renderHome();
     fireEvent.click(place("榜单"));
