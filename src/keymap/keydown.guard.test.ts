@@ -24,7 +24,7 @@ const KEYDOWN_LISTENERS = new Map<string, string>([
     "截图窗口是独立页面；键位登记在声明表的 capture 作用域，Enter 落在 dock 按钮上时要让给按钮（#839 D-K2）",
   ],
   ["src/shell/paneFit.ts", "浮动面板按 Esc 收起，属于“Esc 收起浮层”一类（#839 D-K1，K-2 处理）"],
-  ["src/pixiv/PixivWall.tsx", "捕获阶段任意按键取消测量，是交互状态，不是快捷键"],
+  ["src/pixiv/usePixivTray.ts", "捕获阶段任意按键取消测量，是交互状态，不是快捷键"],
   ["src/ipc/fileDrop.ts", "拖动中按 Esc 取消，捕获阶段，只在拖动期间存在"],
   ["src/library/folderDrag.ts", "拖动中按 Esc 取消，捕获阶段，只在拖动期间存在"],
   ["src/ui/dialogOrigin.ts", "对话框动画的组件内部键盘协议，捕获阶段"],
