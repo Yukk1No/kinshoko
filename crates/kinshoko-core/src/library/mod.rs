@@ -78,25 +78,29 @@ use crate::session::PublicationGate;
 pub use crate::fidelity::{
     Cicp, ColourDeclaration, ColourDescription, ColourModel, HdrKind, IccKind, IccSummary,
 };
-pub(crate) use backup::{CopyError, SnapshotError, copy_hashed, hash_file};
+pub(crate) use backup::{
+    CopyError, OriginalCheckProblem, SnapshotError, TableCheckProblem, copy_hashed, hash_file,
+};
 pub use backup::{
     Dependency, LibraryCheck, LibraryDependencies, LibrarySnapshot, OriginalFile, OriginalsLease,
     RestoreProvenance, TableDigest,
 };
-pub use clipboard::{forget_staged_clipboard_images, stage_clipboard_image};
-pub use dropped_image::stage_dropped_image;
+pub use clipboard::{ClipboardImageError, forget_staged_clipboard_images, stage_clipboard_image};
+pub use dropped_image::{DroppedImageError, stage_dropped_image};
+pub(crate) use eagle::EagleError;
 pub use eagle::{EagleBinding, EagleRegionNote, EagleSourceSnapshot};
 pub use eagle_discovery::{
     EagleDiscoveryMethod, EagleDiscoveryOptions, EagleLibraryCandidate, discover_eagle_libraries,
 };
 pub use eagle_tags::{
     EagleTagMapping, EagleTagMatch, ExternalVocabulary, MappedExternal, MatchBasis,
-    UnmatchedEagleTag,
+    UnmatchedEagleTag, VocabularyError,
 };
 pub use edit::{FolderRef, ImageDetail, ImageEdit, ImageNote, ImageVersions, SourceNote};
-pub use error::Error;
+pub use error::{Error, ImageNotImported, ReferenceGroupsCause, TagDefinitionsCause};
 pub use events::{LibraryEvent, forward_coalesced};
 pub use folders::{DeletedFolders, FolderNode};
+pub(crate) use import::ImportItemError;
 pub use import::{ImportStages, ImportTask};
 pub use lens::{ReferenceImage, ReferenceLens};
 pub use package::{ImageSnapshot, PackageOrigin, SnapshotTag};
@@ -116,8 +120,9 @@ pub use tags::{
 };
 pub use types::{
     BrowsePage, BrowseQuery, BrowseScope, DisplayFile, DisplayRoute, EagleDeletedContentChoice,
-    EagleLocationChoice, EagleRelocation, ImageCard, ImageSourceRecord, ImportItem, ImportOptions,
-    ImportOutcome, ImportProgress, ImportReport, ImportSource, LibraryInfo, RecoveryReport,
+    EagleLocationChoice, EagleRelocation, ImageCard, ImageSourceRecord, ImportFailure, ImportItem,
+    ImportOptions, ImportOutcome, ImportProgress, ImportReport, ImportSource, LibraryInfo,
+    RecoveryReport,
 };
 
 use crate::approx::ApproxRelation;

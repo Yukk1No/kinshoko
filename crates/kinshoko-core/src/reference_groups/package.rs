@@ -18,12 +18,13 @@
 //! 中途失败时已进库的图留着，重新导入同一个包会合并到它们上面，不会重复。
 
 use super::MemberUnavailable;
-use crate::CommandError;
-use crate::command_error::ErrorKind;
+use crate::error_projection::Failure;
+use crate::portable_tags::InvalidTagDefinition;
 use std::collections::{BTreeMap, HashMap};
+use std::fmt;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -131,22 +132,88 @@ struct Header {
     format_version: Option<u32>,
 }
 
+/// 参考组包哪里坏了（#876）。交给界面时由 `error_projection` 换成错误代码，`Display` 只进日志。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PackageDamage {
+    /// 清单记的原图不在包里。
+    ImageMissing { file: String },
+    /// 包里的原图与清单记录的大小或 SHA-256 不符。
+    ImageMismatch { file: String },
+    /// 导出时来源库里的原文件与资料库记录不符。
+    OriginalMismatch { path: PathBuf },
+    /// 格式版本缺失或不认识（比当前版本新的另报 [`GroupError::UnsupportedVersion`]）。
+    WrongFormatVersion,
+    /// 第 2 版起的包有标签缺少身份定义。
+    NoDefinitions,
+    /// 第 2 版起的包有标签缺少来源本地标签对应。
+    NoLocalMappings,
+    /// 标签身份定义本身不合要求。
+    InvalidDefinition(InvalidTagDefinition),
+    /// 标签定义的命名空间与标签不同。
+    DefinitionNamespace,
+    /// 同一标签身份在包里有两份不同的定义。
+    ConflictingDefinitions,
+    /// 截图文件名不合法。
+    CaptureFileInvalid { file: String },
+    /// 同一截图文件名出现两次。
+    CaptureDuplicate { file: String },
+    /// 成员在包里找不到对应的原图或截图。
+    MemberNoImage { member: String },
+    /// 清单记的截图不在包里（`file` 是包内位置）。
+    CaptureMissing { file: String },
+    /// 包里的截图与清单记录的大小或 SHA-256 不符（`file` 是包内位置）。
+    CaptureMismatch { file: String },
+    /// 读写包文件或解析清单失败，按原样记下底层原文。
+    Archive(String),
+    /// 清单里的参考组本身不合要求（[`GroupError::Invalid`] 的原因）。
+    Group(Box<Failure>),
+}
+
+// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
+impl fmt::Display for PackageDamage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ImageMissing { file } => write!(f, "缺少原图 {file}"),
+            Self::ImageMismatch { file } => write!(f, "原图 {file} 与清单记录不符"),
+            Self::OriginalMismatch { path } => {
+                write!(f, "原文件 {} 与资料库记录不符", path.display())
+            }
+            Self::WrongFormatVersion => f.write_str("格式版本不对"),
+            Self::NoDefinitions => f.write_str("新版参考组包缺少标签身份定义"),
+            Self::NoLocalMappings => f.write_str("新版参考组包缺少来源本地标签对应"),
+            Self::InvalidDefinition(problem) => problem.fmt(f),
+            Self::DefinitionNamespace => f.write_str("标签定义命名空间不同"),
+            Self::ConflictingDefinitions => f.write_str("同一标签身份包含不同定义"),
+            Self::CaptureFileInvalid { file } => write!(f, "截图文件名 {file} 不合法"),
+            Self::CaptureDuplicate { file } => write!(f, "截图 {file} 重复"),
+            Self::MemberNoImage { member } => write!(f, "成员 {member} 没有对应的原图"),
+            Self::CaptureMissing { file } => write!(f, "缺少截图 {file}"),
+            Self::CaptureMismatch { file } => write!(f, "截图 {file} 与清单记录不符"),
+            Self::Archive(detail) => f.write_str(detail),
+            Self::Group(why) => why.fmt(f),
+        }
+    }
+}
+
+fn damaged(damage: PackageDamage) -> GroupError {
+    GroupError::PackageDamaged(damage)
+}
+
+/// 读写包文件或解析清单失败：包按损坏处理，记下底层原文。
+fn archive(error: impl fmt::Display) -> GroupError {
+    damaged(PackageDamage::Archive(error.to_string()))
+}
+
 fn image_missing(file: &str) -> GroupError {
-    damaged(
-        ErrorKind::PackageImageMissing {
-            file: file.to_owned(),
-        },
-        format!("缺少原图 {file}"),
-    )
+    damaged(PackageDamage::ImageMissing {
+        file: file.to_owned(),
+    })
 }
 
 fn image_mismatch(file: &str) -> GroupError {
-    damaged(
-        ErrorKind::PackageImageMismatch {
-            file: file.to_owned(),
-        },
-        format!("原图 {file} 与清单记录不符"),
-    )
+    damaged(PackageDamage::ImageMismatch {
+        file: file.to_owned(),
+    })
 }
 
 fn hex(digest: &[u8]) -> String {
@@ -155,10 +222,6 @@ fn hex(digest: &[u8]) -> String {
 
 fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
-}
-
-fn damaged(kind: ErrorKind, text: impl Into<String>) -> GroupError {
-    GroupError::damaged(CommandError::new(kind, text))
 }
 
 /// 导出参考组 `group` 到 `out`。成员有任何一个此刻取不到原图（资料库不可用、图已删除、原文件缺失）
@@ -288,18 +351,14 @@ pub(super) fn export(
         for (sha, (file, original)) in &files {
             let bytes = fs::read(original)?;
             if sha256_hex(&bytes) != *sha {
-                return Err(damaged(
-                    ErrorKind::PackageOriginalMismatch {
-                        path: original.display().to_string(),
-                    },
-                    format!("原文件 {} 与资料库记录不符", original.display()),
-                ));
+                return Err(damaged(PackageDamage::OriginalMismatch {
+                    path: original.clone(),
+                }));
             }
             let options = SimpleFileOptions::default()
                 .compression_method(CompressionMethod::Stored)
                 .large_file(bytes.len() as u64 >= u32::MAX as u64);
-            zip.start_file(file.as_str(), options)
-                .map_err(GroupError::damaged)?;
+            zip.start_file(file.as_str(), options).map_err(archive)?;
             zip.write_all(&bytes)?;
         }
         for capture in &manifest.captures {
@@ -307,7 +366,7 @@ pub(super) fn export(
                 capture.entry(),
                 SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
             )
-            .map_err(GroupError::damaged)?;
+            .map_err(archive)?;
             zip.write_all(&capture_bytes[&capture.file])?;
         }
         let json = serde_json::to_vec_pretty(&ManifestFile {
@@ -320,9 +379,9 @@ pub(super) fn export(
             MANIFEST,
             SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
         )
-        .map_err(GroupError::damaged)?;
+        .map_err(archive)?;
         zip.write_all(&json)?;
-        let file = zip.finish().map_err(GroupError::damaged)?;
+        let file = zip.finish().map_err(archive)?;
         file.sync_all()?;
         drop(file);
         fs::rename(&tmp, out)?;

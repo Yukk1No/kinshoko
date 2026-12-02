@@ -266,6 +266,49 @@ export const KEYMAP_ENTRIES = [
     bindings: [key("Enter", { mod: "any", alt: "any" })],
     editable: "allow",
   },
+
+  // 以下只登记、不在设置页列出（#839 D-K2）：为了查得出键位冲突，并共用输入法与已处理按键的守卫。
+
+  // 侧栏文件夹行：Alt+方向键挪文件夹。带别的修饰键也算命中，挪不挪由调用方判断，保证按键不落到折起与展开上。
+  {
+    scope: "sidebar",
+    action: "sidebar.moveFolder",
+    bindings: [
+      key("ArrowUp", { alt: true, mod: "any" }),
+      key("ArrowDown", { alt: true, mod: "any" }),
+      key("ArrowLeft", { alt: true, mod: "any" }),
+      key("ArrowRight", { alt: true, mod: "any" }),
+    ],
+  },
+
+  // 详情里的备注框。
+  {
+    scope: "inspector",
+    action: "inspector.saveNote",
+    labelKey: "inspector:note.saveLabel",
+    bindings: [key("Enter", { mod: true, alt: "any" })],
+    editable: "allow",
+  },
+
+  // 截图窗口（独立页面）。
+  {
+    scope: "capture",
+    action: "capture.cancel",
+    labelKey: "desktop:capture.cancel",
+    bindings: [key("Escape", { mod: "any", alt: "any" })],
+  },
+  {
+    scope: "capture",
+    action: "capture.pin",
+    labelKey: "desktop:capture.pin",
+    bindings: [key("Enter", { mod: "any", alt: "any" }), key("F3", { mod: "any", alt: "any" })],
+  },
+  {
+    scope: "capture",
+    action: "capture.copy",
+    labelKey: "desktop:capture.copy",
+    bindings: [key("c", { mod: true, alt: "any" })],
+  },
 ] as const satisfies readonly KeymapEntry[];
 
 export const keymapRegistry = new KeymapRegistry(KEYMAP_ENTRIES);

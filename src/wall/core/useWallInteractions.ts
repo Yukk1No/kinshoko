@@ -254,7 +254,7 @@ export function useWallInteractions<T extends WallItem>({
 
   const pruneTray = useCallback(() => {
     const sel = liveRef.current.selection;
-    if (!sel) return;
+    if (!sel || sel.preserveTraySelection) return;
     const next = withoutTray(sel.selected, true);
     if (next.size !== sel.selected.size) sel.onSelectionChange(next);
   }, [withoutTray]);
@@ -294,6 +294,7 @@ export function useWallInteractions<T extends WallItem>({
       const { selection: sel, items: curItems, ids: curIds } = liveRef.current;
       if (!sel) return [];
       if (sel.selected.has(id)) return curItems.filter((item) => sel.selected.has(item.id));
+      if (sel.canActOnSelection?.() === false) return [];
       const next = clickSelection(interactionRef.current.selectionModel, curIds, sel.selected, id);
       interactionRef.current.selectionModel = next.model;
       sel.onSelectionChange(next.selected);
@@ -340,7 +341,11 @@ export function useWallInteractions<T extends WallItem>({
         prepareTrayClose(id);
         curTray.onClose();
         state.lastPress = null;
-        selectById(id, e, (next) => sel.onSelectionChange(withoutTray(next, true)));
+        selectById(
+          id,
+          e,
+          sel.preserveTraySelection ? undefined : (next) => sel.onSelectionChange(withoutTray(next, true)),
+        );
         return;
       }
       const opens = !(e.ctrlKey || e.metaKey || e.shiftKey) && sel.selected.size === 1 && sel.selected.has(id);
@@ -389,6 +394,10 @@ export function useWallInteractions<T extends WallItem>({
     dragStart(id, e) {
       const { selection: sel, items: curItems, ids: curIds } = liveRef.current;
       if (!sel || !sel.onDragItems) return;
+      if (sel.canActOnSelection?.() === false) {
+        e.preventDefault();
+        return;
+      }
       let draggedIds = [...sel.selected];
       if (!sel.selected.has(id)) {
         const next = clickSelection(interactionRef.current.selectionModel, curIds, sel.selected, id);
@@ -407,7 +416,7 @@ export function useWallInteractions<T extends WallItem>({
 
   const selectAll = useCallback(() => {
     const { selection: sel, ids: curIds } = liveRef.current;
-    if (!sel) return;
+    if (!sel || sel.onSelectAll?.()) return;
     const next = selectAllSelection(interactionRef.current.selectionModel, curIds);
     interactionRef.current.selectionModel = next.model;
     sel.onSelectionChange(next.selected);

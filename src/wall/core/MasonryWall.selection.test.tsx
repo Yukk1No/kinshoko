@@ -32,6 +32,7 @@ function MemoryHarness({
   onContextTarget,
   onDrag,
   wallRef,
+  animateReflow,
 }: {
   items?: MemItem[];
   sections?: { key: string; items: MemItem[] }[];
@@ -44,6 +45,7 @@ function MemoryHarness({
   onContextTarget?: (target: ContextTarget<MemItem>) => void;
   onDrag?: (ids: string[]) => void;
   wallRef?: React.Ref<MasonryWallHandle>;
+  animateReflow?: boolean;
 }) {
   const [selected, setSelected] = useState(new Set(initial));
   return (
@@ -55,6 +57,7 @@ function MemoryHarness({
         ref={wallRef}
         {...(sections ? { sections } : { items })}
         density={density}
+        animateReflow={animateReflow}
         className="mem-wall"
         canvasClassName="mem-canvas"
         role="listbox"
@@ -298,5 +301,67 @@ describe("共用图片墙契约：选择、键盘、双击、右键与托盘", (
     );
     fireEvent.pointerDown(screen.getByRole("button", { name: "bar" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it("分段的墙也能开托盘：托盘落在宿主那一段，页带序号，点别段的条目关托盘并留在原处", () => {
+    const onSelection = vi.fn();
+    const rename = (list: MemItem[], prefix: string) =>
+      list.map((item) => ({ ...item, id: `${prefix}${item.id}`, label: `${prefix}${item.label}` }));
+    function SectionTray() {
+      const [open, setOpen] = useState(true);
+      return (
+        <MemoryHarness
+          sections={[
+            { key: "a", items: rename(makeItems(2), "a") },
+            { key: "b", items: rename(makeItems(4), "b") },
+          ]}
+          initial={["b1"]}
+          tray={open ? { hostId: "b1", at: 3, count: 2 } : null}
+          onTrayClose={() => setOpen(false)}
+          onSelection={onSelection}
+        />
+      );
+    }
+    render(<SectionTray />);
+    const tray = document.querySelector<HTMLElement>("[data-wall-tray]")!;
+    expect(tray).not.toBeNull();
+    // 托盘在第二段：在第一段两格之下，按画布坐标定位。
+    const firstSectionBottom = Math.max(
+      ...["a0", "a1"].map((id) => parseFloat(itemEl(id).style.top) + parseFloat(itemEl(id).style.height)),
+    );
+    expect(parseFloat(tray.style.top)).toBeGreaterThan(firstSectionBottom);
+    // 托盘里的两页带页角的勾，其余条目没有。
+    expect(screen.getByRole("button", { name: "check-b1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "check-b2" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "check-b0" })).toBeNull();
+
+    // 焦点在托盘里时 Ctrl+A 只选托盘的两页。
+    fireEvent.keyDown(itemEl("b2"), { key: "a", ctrlKey: true });
+    expect(onSelection).toHaveBeenLastCalledWith(["b1", "b2"]);
+
+    // 点别段的条目：托盘关上，选中它，宿主之外的页从选择里去掉。
+    fireEvent.click(itemEl("a0"));
+    expect(document.querySelector("[data-wall-tray]")).toBeNull();
+    expect(onSelection).toHaveBeenLastCalledWith(["a0"]);
+  });
+  it("不跑重排动画的分段墙关托盘时，点到的条目也留在屏幕原处", () => {
+    function SectionTray() {
+      const [open, setOpen] = useState(true);
+      return (
+        <MemoryHarness
+          sections={[{ key: "b", items: makeItems(12, (i) => (i === 0 ? 400 : 100)) }]}
+          tray={open ? { hostId: "1", at: 1, count: 4 } : null}
+          onTrayClose={() => setOpen(false)}
+          animateReflow={false}
+        />
+      );
+    }
+    render(<SectionTray />);
+    const scroller = document.querySelector<HTMLElement>(".mem-wall")!;
+    const target = itemEl("9");
+    scroller.scrollTop = 700;
+    const before = parseFloat(target.style.top) - scroller.scrollTop;
+    fireEvent.click(target);
+    expect(document.querySelector("[data-wall-tray]")).toBeNull();
+    expect(parseFloat(itemEl("9").style.top) - scroller.scrollTop).toBeCloseTo(before, 0);
   });
 });

@@ -4,7 +4,6 @@
 
 use std::cell::RefCell;
 
-use kinshoko_core::CommandError;
 use kinshoko_core::library::{
     BrowseQuery, BrowseScope, ContentRating, Error, ImageEdit, TagEdit, TagNamespace, TagRef,
 };
@@ -14,17 +13,18 @@ use kinshoko_core::subscription::relocate::{self, OldImages};
 use super::*;
 
 impl relocate::Libraries for Libraries {
+    type Error = Error;
     fn with(
         &self,
         library_id: &str,
         f: &mut dyn FnMut(&Library) -> Result<(), Error>,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), Error> {
         let library = self
             .0
             .iter()
             .find(|l| l.info().id == library_id)
             .ok_or(Error::UnknownImage)?;
-        Ok(f(library)?)
+        f(library)
     }
 }
 

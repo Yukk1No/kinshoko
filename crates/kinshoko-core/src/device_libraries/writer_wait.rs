@@ -22,7 +22,7 @@ pub enum WriterAccess {
     Waiting(ImportFinishWait),
 }
 
-/// 导入收尾结束的通知；每次收尾结束、回执关闭或取消登记都前进一代。
+/// 导入收尾结束或取消登记时通知等待中的整理请求重新检查。
 #[derive(Default)]
 pub(super) struct FinishSignal {
     generation: Mutex<u64>,
@@ -71,7 +71,7 @@ pub enum WriterWaitError<E> {
     TimedOut(OrganizeWaiting),
 }
 
-// 不上界面：领域错误交给界面时转成错误代码（command_error），Display 只进日志
+// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
 impl<E: fmt::Display> fmt::Display for WriterWaitError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

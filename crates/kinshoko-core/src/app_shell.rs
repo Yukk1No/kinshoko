@@ -1,7 +1,11 @@
 //! 应用壳：本设备上与具体资料库无关的信息。
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+use crate::error_projection::ErrorKind;
 
 /// 应用本身的名称与版本，供标题栏和“关于”显示。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -30,13 +34,11 @@ pub fn app_info() -> AppInfo {
 pub enum UpdateStatus {
     /// 公开构建缺少自动更新条件；说明具体原因。
     Disabled {
-        #[ts(as = "crate::command_error::ErrorKind")]
-        message: crate::CommandError,
+        message: ErrorKind,
     },
     /// 此构建由画师运行安装包更新。
     Manual {
-        #[ts(as = "crate::command_error::ErrorKind")]
-        message: crate::CommandError,
+        message: ErrorKind,
     },
     /// 还没有检查过。
     Unchecked,
@@ -49,8 +51,7 @@ pub enum UpdateStatus {
     },
     /// 检查失败的原因。安装失败只告诉发起安装的一方，查到的更新还可以重试。
     Failed {
-        #[ts(as = "crate::command_error::ErrorKind")]
-        message: crate::CommandError,
+        message: ErrorKind,
     },
 }
 
@@ -107,11 +108,50 @@ pub fn offers_update(current: &semver::Version, remote: &semver::Version) -> boo
     remote > current
 }
 
+/// 构建条件不允许自动检查与安装的原因。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateUnavailable {
+    /// 私有阶段（或没写阶段）：画师用安装包手动更新。
+    Manual,
+    NoPublicKey,
+    NoEndpoint,
+    UnknownStage,
+}
+
+// 不上界面：界面按 ErrorKind 取文案，这里的说明只进日志
+impl fmt::Display for UpdateUnavailable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Manual => "当前使用安装包手动更新。",
+            Self::NoPublicKey => "未配置更新公钥，自动更新未启用。请使用新版安装包手动更新。",
+            Self::NoEndpoint => {
+                "未配置原仓库的公开更新入口，自动更新未启用。请使用新版安装包手动更新。"
+            }
+            Self::UnknownStage => {
+                "更新阶段配置无法识别，自动更新未启用。请使用新版安装包手动更新。"
+            }
+        })
+    }
+}
+
+impl std::error::Error for UpdateUnavailable {}
+
+impl From<UpdateUnavailable> for ErrorKind {
+    fn from(reason: UpdateUnavailable) -> Self {
+        match reason {
+            UpdateUnavailable::Manual => ErrorKind::UpdateManual,
+            UpdateUnavailable::NoPublicKey => ErrorKind::UpdateNoPublicKey,
+            UpdateUnavailable::NoEndpoint => ErrorKind::UpdateNoEndpoint,
+            UpdateUnavailable::UnknownStage => ErrorKind::UpdateUnknownStage,
+        }
+    }
+}
+
 /// 构建阶段决定自动检查与安装是否可用；命令层共享这一个边界。
 /// `public` 是发布者对原仓库已公开且更新入口可匿名读取的明确声明。
 /// 缺少阶段配置的旧配置仍按私有阶段处理。配置里的入口只能是两个通道的原仓库入口；
 /// 实际检查哪一个由画师的更新通道决定。
-pub struct UpdatePolicy(UpdateStatus);
+pub struct UpdatePolicy(Result<(), UpdateUnavailable>);
 
 impl UpdatePolicy {
     pub fn for_build(stage: Option<&str>, pubkey: Option<&str>, endpoints: &[String]) -> Self {
@@ -120,44 +160,34 @@ impl UpdatePolicy {
                 .iter()
                 .any(|channel| channel.endpoint() == url)
         };
-        use crate::CommandError;
-        use crate::command_error::ErrorKind;
-        let disabled = |kind, text: &str| UpdateStatus::Disabled {
-            message: CommandError::new(kind, text),
+        let ready = match stage.unwrap_or("private") {
+            "private" => Err(UpdateUnavailable::Manual),
+            "public" if pubkey.is_none_or(|key| key.trim().is_empty()) => {
+                Err(UpdateUnavailable::NoPublicKey)
+            }
+            "public" if endpoints.is_empty() || !endpoints.iter().all(original) => {
+                Err(UpdateUnavailable::NoEndpoint)
+            }
+            "public" => Ok(()),
+            _ => Err(UpdateUnavailable::UnknownStage),
         };
-        let status = match stage.unwrap_or("private") {
-            "private" => UpdateStatus::Manual {
-                message: CommandError::new(ErrorKind::UpdateManual, "当前使用安装包手动更新。"),
-            },
-            "public" if pubkey.is_none_or(|key| key.trim().is_empty()) => disabled(
-                ErrorKind::UpdateNoPublicKey,
-                "未配置更新公钥，自动更新未启用。请使用新版安装包手动更新。",
-            ),
-            "public" if endpoints.is_empty() || !endpoints.iter().all(original) => disabled(
-                ErrorKind::UpdateNoEndpoint,
-                "未配置原仓库的公开更新入口，自动更新未启用。请使用新版安装包手动更新。",
-            ),
-            "public" => UpdateStatus::Unchecked,
-            _ => disabled(
-                ErrorKind::UpdateUnknownStage,
-                "更新阶段配置无法识别，自动更新未启用。请使用新版安装包手动更新。",
-            ),
-        };
-        Self(status)
+        Self(ready)
     }
 
     pub fn initial_status(&self) -> UpdateStatus {
-        self.0.clone()
+        match self.0 {
+            Ok(()) => UpdateStatus::Unchecked,
+            Err(UpdateUnavailable::Manual) => UpdateStatus::Manual {
+                message: UpdateUnavailable::Manual.into(),
+            },
+            Err(reason) => UpdateStatus::Disabled {
+                message: reason.into(),
+            },
+        }
     }
 
     /// 检查和安装在各自执行前都必须再次通过此边界。
-    pub fn require_automatic(&self) -> Result<(), crate::CommandError> {
-        match &self.0 {
-            UpdateStatus::Unchecked => Ok(()),
-            UpdateStatus::Manual { message } | UpdateStatus::Disabled { message } => {
-                Err(message.clone())
-            }
-            _ => unreachable!("构建策略只产生初始更新状态"),
-        }
+    pub fn require_automatic(&self) -> Result<(), UpdateUnavailable> {
+        self.0
     }
 }

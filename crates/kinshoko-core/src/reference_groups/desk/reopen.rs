@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use super::{Desk, Switched};
 use crate::desktop::{CaptureHistory, SavedPin};
+use crate::error_projection::Failure;
 use crate::reference_groups::{GroupError, OpenedPins};
 
 /// 侧栏里点了一张图之后（[`Desk::show_member`]）。
@@ -135,7 +136,7 @@ impl Desk {
                 None
             }
             (Err(e), Some(switched)) => {
-                switched.opened.problems.push(e.into());
+                switched.opened.problems.push(Failure::project(e));
                 None
             }
             (Err(e), None) => return Err(e),

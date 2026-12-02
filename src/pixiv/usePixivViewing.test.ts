@@ -1,0 +1,40 @@
+import { act, renderHook } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { work } from "./PixivCollect.fixtures";
+import { usePixivViewing } from "./usePixivViewing";
+
+// 查看器翻到已读到的末尾附近时要下一页作品（#735）。读来的一页可能没有可看的（安全模式滤掉、重复），
+// 这时仍在末尾附近，要接着要，不能停在最后一张、“下一张”按不动。
+
+const props = (sections: { key: string; works: ReturnType<typeof work>[] }[], onNearEnd: () => void) => ({
+  sections,
+  active: true,
+  onNearEnd,
+  select: () => {},
+});
+
+describe("查看器的翻页顺序要下一页作品", () => {
+  it("读来的一页没有可看的作品时，仍在末尾附近就接着要", () => {
+    const onNearEnd = vi.fn();
+    const first = [{ key: "following", works: [work("1")] }];
+    const { result, rerender } = renderHook((p) => usePixivViewing(p), { initialProps: props(first, onNearEnd) });
+    act(() => result.current.open("following:1"));
+    expect(onNearEnd).toHaveBeenCalledTimes(1);
+    // 读来的作品全被滤掉：可看的还是那一件，但这一段换了一份。
+    rerender(props([{ key: "following", works: [work("1")] }], onNearEnd));
+    expect(onNearEnd).toHaveBeenCalledTimes(2);
+  });
+
+  it("在已读到的最后一张还往后翻，也要下一页作品", () => {
+    const onNearEnd = vi.fn();
+    const sections = [{ key: "following", works: [work("1")] }];
+    const { result } = renderHook((p) => usePixivViewing(p), { initialProps: props(sections, onNearEnd) });
+    act(() => result.current.open("following:1"));
+    onNearEnd.mockClear();
+    act(() => result.current.step(1));
+    expect(onNearEnd).toHaveBeenCalledTimes(1);
+    expect(result.current.position).toEqual({ index: 0, total: 1 });
+    act(() => result.current.step(-1));
+    expect(onNearEnd).toHaveBeenCalledTimes(1);
+  });
+});

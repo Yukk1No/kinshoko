@@ -527,3 +527,104 @@ fn modern_package_without_its_explicit_source_local_mapping_is_rejected_before_w
         0
     );
 }
+
+/// 定义无效的几种原因各有名字；交给界面时错误代码和运行日志原文与迁移前相同（#872）。
+#[test]
+fn invalid_definitions_name_their_problem_and_keep_their_code_and_text() {
+    use kinshoko_core::portable_tags::{InvalidTagDefinition, PortableTagDefinition};
+    use kinshoko_core::tag_catalog::{CatalogError, ExternalTagIdentity};
+    use serde_json::json;
+
+    fn wire(error: CatalogError) -> (serde_json::Value, String) {
+        let error = kinshoko_core::error_projection::Failure::project(error);
+        (serde_json::to_value(&error).unwrap(), error.to_string())
+    }
+    fn invalid(cause: &str, text: &str) -> (serde_json::Value, String) {
+        (
+            json!({ "code": "catalogInvalidDefinition", "cause": { "code": cause } }),
+            format!("标签定义无效：{text}"),
+        )
+    }
+
+    let valid = PortableTagDefinition {
+        id: "tag-1".into(),
+        namespace: TagNamespace::General,
+        default_names: vec![LocalizedName {
+            lang: "zh-CN".into(),
+            name: "蓝".into(),
+        }],
+        aliases: vec![],
+        external: vec![],
+    };
+    let identity = PortableTagDefinition {
+        id: "tag 1".into(),
+        ..valid.clone()
+    };
+    let names = PortableTagDefinition {
+        default_names: vec![valid.default_names[0].clone(); 2],
+        ..valid.clone()
+    };
+    let alias = PortableTagDefinition {
+        aliases: vec![TagAlias {
+            name: " ".into(),
+            lang: None,
+        }],
+        ..valid.clone()
+    };
+    let external = PortableTagDefinition {
+        external: vec![ExternalTagIdentity {
+            vocabulary: "".into(),
+            name: "blue".into(),
+        }],
+        ..valid.clone()
+    };
+    assert_eq!(valid.validate(), Ok(()));
+    assert_eq!(identity.validate(), Err(InvalidTagDefinition::Identity));
+    assert_eq!(names.validate(), Err(InvalidTagDefinition::DefaultNames));
+    assert_eq!(alias.validate(), Err(InvalidTagDefinition::Alias));
+    assert_eq!(
+        external.validate(),
+        Err(InvalidTagDefinition::ExternalMapping)
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let catalog = TagCatalog::open(&dir.path().join("app")).unwrap();
+    let check = |definitions: &[PortableTagDefinition]| {
+        wire(
+            catalog
+                .validate_content_dependencies(definitions)
+                .unwrap_err(),
+        )
+    };
+    assert_eq!(
+        check(std::slice::from_ref(&identity)),
+        invalid("invalidTagIdentity", "统一标签身份无效")
+    );
+    assert_eq!(
+        check(std::slice::from_ref(&names)),
+        invalid("invalidDefaultNames", "标签默认名称无效或语言重复")
+    );
+    assert_eq!(
+        check(std::slice::from_ref(&alias)),
+        invalid("invalidTagAlias", "标签别名无效")
+    );
+    assert_eq!(
+        check(std::slice::from_ref(&external)),
+        invalid("invalidExternalMapping", "标签外部对应无效")
+    );
+    let renamed = PortableTagDefinition {
+        default_names: vec![LocalizedName {
+            lang: "zh-CN".into(),
+            name: "青".into(),
+        }],
+        ..valid.clone()
+    };
+    assert_eq!(
+        check(&[valid, renamed]),
+        invalid("conflictingTagDefinitions", "同一身份包含不同定义")
+    );
+    assert_eq!(
+        wire(CatalogError::SettingsTagReferences),
+        invalid("settingsTagReferences", "设置包中的标签引用不完整或重复")
+    );
+}

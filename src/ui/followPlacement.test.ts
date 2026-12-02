@@ -11,6 +11,12 @@ describe("跟随选区的 dock 位置", () => {
   it("下方放不下时翻到选区上方", () => {
     expect(followPlacement({ x: 300, y: 600, width: 200, height: 180 }, bounds, size)).toEqual({ left: 300, top: 534 });
   });
+  it("keeps the dock above the reserved area for a low selection", () => {
+    expect(followPlacement({ x: 300, y: 650, width: 200, height: 40 }, bounds, size, { reserveBottom: 220 })).toEqual({
+      left: 300,
+      top: 520,
+    });
+  });
   it("上下都放不下时贴在可用区域底部，并让出底部保留区", () => {
     expect(followPlacement({ x: 300, y: 20, width: 200, height: 760 }, bounds, size, { reserveBottom: 80 })).toEqual({
       left: 300,

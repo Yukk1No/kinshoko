@@ -155,7 +155,9 @@ fn libraries_not_registered_on_this_device_and_unreadable_groups_are_reported_as
     let (libs, mut gs) = device();
     gs.push(group("g-far", "外借", &["A", "Z"]));
     gs.push(GroupSummary {
-        problem: Some(kinshoko_core::reference_groups::GroupError::UnknownGroup.into()),
+        problem: Some(kinshoko_core::error_projection::Failure::project(
+            kinshoko_core::reference_groups::GroupError::UnknownGroup,
+        )),
         ..group("g-bad", "g-bad", &[])
     });
     let scope = compute_scope(&libs, &gs, &ScopeSelection::All);

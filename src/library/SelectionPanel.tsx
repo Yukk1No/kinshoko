@@ -12,12 +12,14 @@ import type { ImageEdit } from "../bindings/ImageEdit";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { TaggingFailure } from "../bindings/TaggingFailure";
 import { editImages } from "../ipc";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { imageDetailKey, imageDetailMirror } from "./imageDetailMirror";
 import { TagPanel } from "./TagPanel";
 import { DEFAULT_SAFE_MODE_SCOPE, ratingInSafeScope } from "../shell/safeLens";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
+import { useCanActOnSelection } from "../wall/SelectionActionGate";
+import { keymapRegistry } from "../keymap/registry";
 
 type Props = {
   libraryId: string;
@@ -227,7 +229,7 @@ function Detail({
               setDraft(e.target.value);
             }}
             onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+              if (keymapRegistry.matches("inspector.saveNote", e.nativeEvent)) {
                 e.preventDefault();
                 flushNote(draftRef.current);
               }
@@ -310,6 +312,7 @@ export function SelectionPanel({
   generation = 0,
 }: Props) {
   const { t } = useTranslation("inspector");
+  const canActOnSelection = useCanActOnSelection();
   const ids = [...selected];
   const single = ids.length === 1 ? ids[0] : null;
   // 读到的详情记着它属于哪一次读取与哪座资料库：切换选中图时先留着上一张的（不可操作），新的到了再换（#158）。
@@ -358,18 +361,11 @@ export function SelectionPanel({
     if (mirror.value !== null) setLoadedState({ key: currentDetailKey.current, libraryId, detail: mirror.value });
   }, [mirror.value, single, libraryId]);
 
-  // 读取失败：清空并报告一次；同一份失败不重复上报。镜像重读成功后错误消失，面板随之恢复。
-  const reported = useRef<unknown>(null);
+  // 每次读取失败都先清空已读结果；上报去重留在共用钩子里，不能吞掉这一步。镜像重读成功后错误消失，面板随之恢复。
   useEffect(() => {
-    if (mirror.error === null) {
-      reported.current = null;
-      return;
-    }
-    setLoadedState(null);
-    if (reported.current === mirror.error) return;
-    reported.current = mirror.error;
-    onError(mirror.error);
-  }, [mirror.error, onError]);
+    if (mirror.error !== null) setLoadedState(null);
+  }, [mirror.error]);
+  useMirrorErrorReport(mirror.error, onError);
   const failed = mirror.error !== null;
   const detail = loaded?.detail ?? null;
   const stale = loaded?.key !== detailKey;
@@ -382,8 +378,9 @@ export function SelectionPanel({
     };
   }, []);
 
-  const edit = (edits: ImageEdit[]) =>
-    editImages(libraryId, ids, edits).then(
+  const edit = (edits: ImageEdit[]) => {
+    if (!canActOnSelection()) return;
+    void editImages(libraryId, ids, edits).then(
       (details) => {
         if (currentKey.current !== requestKey) return;
         // 写入已成功：最新详情直接交回镜像，还在路上的旧读取不能把它盖掉。
@@ -394,6 +391,7 @@ export function SelectionPanel({
         if (currentKey.current === requestKey) onError(e);
       },
     );
+  };
 
   const commitNoteEdit = (
     targetLibraryId: string,

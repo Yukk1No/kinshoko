@@ -1,5 +1,5 @@
 //! Ordinary content dependencies. Read-only providers never synthesize or publish them.
-use super::{Error, Library, LocalizedName, TagAlias, TagNamespace};
+use super::{Error, Library, LocalizedName, TagAlias, TagDefinitionsCause, TagNamespace};
 use crate::portable_tags::{PortableTagBinding, PortableTagDefinition};
 use crate::tag_catalog::ExternalTagIdentity;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -119,18 +119,16 @@ pub(super) fn publish(conn: &mut Connection, bindings: &[PortableTagBinding]) ->
             .validate()
             .map_err(Error::tag_definitions)?;
         if !local_ids.insert(&binding.local_tag_id) {
-            return Err(Error::tag_definitions(crate::CommandError::new(
-                crate::command_error::ErrorKind::DuplicateTagMapping,
-                "本地标签对应重复",
-            )));
+            return Err(Error::tag_definitions(
+                TagDefinitionsCause::DuplicateMapping,
+            ));
         }
         if let Some(prior) = definitions.insert(&binding.definition.id, &binding.definition)
             && prior != &binding.definition
         {
-            return Err(Error::tag_definitions(crate::CommandError::new(
-                crate::command_error::ErrorKind::ConflictingTagDefinitions,
-                "同一身份包含不同定义",
-            )));
+            return Err(Error::tag_definitions(
+                TagDefinitionsCause::ConflictingDefinitions,
+            ));
         }
         let namespace = tx
             .query_row(
@@ -141,10 +139,9 @@ pub(super) fn publish(conn: &mut Connection, bindings: &[PortableTagBinding]) ->
             .optional()?
             .ok_or(Error::UnknownTag)?;
         if TagNamespace::parse(&namespace)? != binding.definition.namespace {
-            return Err(Error::tag_definitions(crate::CommandError::new(
-                crate::command_error::ErrorKind::TagNamespaceMismatch,
-                "命名空间不一致",
-            )));
+            return Err(Error::tag_definitions(
+                TagDefinitionsCause::NamespaceMismatch,
+            ));
         }
     }
     seed(&tx)?;
@@ -166,15 +163,14 @@ pub(super) fn resolve_snapshot(
 ) -> Result<String, Error> {
     definition.validate().map_err(Error::tag_definitions)?;
     if definition.namespace != namespace {
-        return Err(Error::tag_definitions(crate::CommandError::new(
-            crate::command_error::ErrorKind::SnapshotNamespaceMismatch,
-            "快照命名空间与定义不同",
-        )));
+        return Err(Error::tag_definitions(
+            TagDefinitionsCause::SnapshotNamespaceMismatch,
+        ));
     }
     if let Some((local,local_namespace)) = tx.query_row(
         "SELECT d.local_tag_id,t.namespace FROM tag_definition_dependency d JOIN tag t ON t.id=d.local_tag_id WHERE d.catalog_id=?1 ORDER BY d.local_tag_id LIMIT 1",
         [&definition.id], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()? {
-        if TagNamespace::parse(&local_namespace)? != namespace { return Err(Error::tag_definitions(crate::CommandError::new(crate::command_error::ErrorKind::IdentityNamespaceConflict, "同一身份命名空间冲突"))); }
+        if TagNamespace::parse(&local_namespace)? != namespace { return Err(Error::tag_definitions(TagDefinitionsCause::IdentityNamespaceConflict)); }
         return Ok(local);
     }
     let local = uuid::Uuid::now_v7().simple().to_string();

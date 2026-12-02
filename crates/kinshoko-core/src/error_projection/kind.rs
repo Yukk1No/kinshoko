@@ -1,4 +1,4 @@
-//! 错误代码与参数（[`ErrorKind`]）。
+//! Wire error codes and parameters ([`ErrorKind`]).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -636,6 +636,7 @@ pub enum ErrorKind {
     ImportItemCrashed,
     ImportCancelled,
     ImportBackupFolder,
+    ImportEmptyFile,
     ImportUndecodable {
         detail: String,
     },
@@ -661,6 +662,7 @@ pub enum ErrorKind {
         folder: String,
     },
     EagleItemSizeMismatch,
+    EagleOriginalMissing,
 
     // 自动标签（#359）：本机条件不满足某个模型的原因。`need` 是给画师看的大小，例如 `2.3 GB`。
     TaggingNoGpu,

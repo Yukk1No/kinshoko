@@ -7,9 +7,12 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use kinshoko_core::library::{BrowseQuery, ImportSource, LibraryInfo};
+use kinshoko_core::library::{
+    BrowseQuery, ImportOptions, ImportSource, LibraryInfo, SaveDestination,
+};
 use kinshoko_core::{
-    DeviceLibraries, DeviceLibraryError, Library, WriterAccess, WriterWaitError, wait_for_writer,
+    DefinitionPublicationError, DeviceLibraries, DeviceLibraryError, Library, WriterAccess,
+    WriterWaitError, wait_for_writer,
 };
 
 fn query() -> BrowseQuery {
@@ -59,6 +62,25 @@ fn folder_names(library: &Library) -> Vec<String> {
         .iter()
         .map(|folder| folder.name.clone())
         .collect()
+}
+
+fn start_publishing_import(
+    device: &Mutex<DeviceLibraries>,
+    library_id: &str,
+    paths: Vec<std::path::PathBuf>,
+) -> String {
+    device
+        .lock()
+        .unwrap()
+        .start_import_to_with_publication(
+            SaveDestination {
+                library_id: library_id.into(),
+                folder_id: None,
+            },
+            ImportSource { paths },
+            ImportOptions::default(),
+        )
+        .unwrap()
 }
 
 /// 等导入内容处理完（进入收尾），不等定义发布。
@@ -142,19 +164,7 @@ fn organizing_b_while_a_imports_runs_at_once_and_keeps_the_import_in_a() {
     let (device, a, b) = two_libraries(dir.path());
     let png = png(dir.path());
     let device = Mutex::new(device);
-    let task = {
-        let mut device = device.lock().unwrap();
-        let task = device
-            .start_import(
-                &a.id,
-                ImportSource {
-                    paths: vec![png; 200],
-                },
-            )
-            .unwrap();
-        device.defer_import_completion(&task).unwrap();
-        task
-    };
+    let task = start_publishing_import(&device, &a.id, vec![png; 200]);
 
     let (library, switched) = ready(device.lock().unwrap().organize(&b.id).unwrap());
     assert!(switched);
@@ -184,14 +194,7 @@ fn organizing_a_library_whose_import_is_finishing_waits_then_runs_once() {
     let (device, a, b) = two_libraries(dir.path());
     let png = png(dir.path());
     let device = Arc::new(Mutex::new(device));
-    let task = {
-        let mut device = device.lock().unwrap();
-        let task = device
-            .start_import(&b.id, ImportSource { paths: vec![png] })
-            .unwrap();
-        device.defer_import_completion(&task).unwrap();
-        task
-    };
+    let task = start_publishing_import(&device, &b.id, vec![png]);
     wait_content_done(&device, &task);
 
     let wait = match device.lock().unwrap().organize(&b.id).unwrap() {
@@ -246,14 +249,7 @@ fn switching_away_from_a_holder_whose_import_is_finishing_waits() {
     let (device, a, b) = two_libraries(dir.path());
     let png = png(dir.path());
     let device = Mutex::new(device);
-    let task = {
-        let mut device = device.lock().unwrap();
-        let task = device
-            .start_import(&a.id, ImportSource { paths: vec![png] })
-            .unwrap();
-        device.defer_import_completion(&task).unwrap();
-        task
-    };
+    let task = start_publishing_import(&device, &a.id, vec![png]);
     wait_content_done(&device, &task);
 
     let mut device = device.into_inner().unwrap();
@@ -281,14 +277,7 @@ fn a_wait_returns_by_its_timeout_without_a_notification() {
     let (device, _, b) = two_libraries(dir.path());
     let png = png(dir.path());
     let device = Mutex::new(device);
-    let task = {
-        let mut device = device.lock().unwrap();
-        let task = device
-            .start_import(&b.id, ImportSource { paths: vec![png] })
-            .unwrap();
-        device.defer_import_completion(&task).unwrap();
-        task
-    };
+    let task = start_publishing_import(&device, &b.id, vec![png]);
     wait_content_done(&device, &task);
     let WriterAccess::Waiting(wait) = device.lock().unwrap().organize(&b.id).unwrap() else {
         panic!("应等待");
@@ -296,6 +285,96 @@ fn a_wait_returns_by_its_timeout_without_a_notification() {
     let started = std::time::Instant::now();
     wait.wait(Duration::from_millis(50));
     assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn a_publication_result_can_arrive_while_content_is_still_processing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (device, a, b) = two_libraries(dir.path());
+    let device = Mutex::new(device);
+    // Keep the content write from finishing while reporting a publication startup failure.
+    let mut storage = rusqlite::Connection::open(a.root.join("library.sqlite")).unwrap();
+    let writer = storage
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    let task = start_publishing_import(&device, &a.id, vec![png(dir.path())]);
+    let failure = || {
+        DefinitionPublicationError::NotStarted(std::io::Error::other(
+            "publication worker unavailable",
+        ))
+    };
+    let warning = kinshoko_core::PublicationWarning::from(failure());
+    {
+        let mut device = device.lock().unwrap();
+        let receipt = device.import_task(&task).unwrap();
+        assert!(receipt.report.is_none() && receipt.finishing);
+        assert!(
+            device
+                .complete_import_publication(&a.id, &task, Some(failure()))
+                .unwrap()
+        );
+        let receipt = device.import_task(&task).unwrap();
+        assert!(receipt.report.is_none() && !receipt.finishing);
+        assert!(device.dismiss_import(&a.id, &task).is_err());
+        ready(device.organize(&b.id).unwrap());
+    }
+    writer.commit().unwrap();
+
+    wait_content_done(&device, &task);
+    let mut device = device.lock().unwrap();
+    let receipt = device.import_task(&task).unwrap();
+    let report = receipt.report.unwrap();
+    assert!(report.items[0].outcome.image_id().is_some());
+    assert!(!receipt.finishing);
+    assert_eq!(receipt.warnings, [warning]);
+    device.dismiss_import(&a.id, &task).unwrap();
+}
+
+#[test]
+fn stale_and_duplicate_publication_results_do_not_release_a_waiter() {
+    let dir = tempfile::tempdir().unwrap();
+    let (device, a, b) = two_libraries(dir.path());
+    let device = Mutex::new(device);
+    let old = start_publishing_import(&device, &b.id, vec![]);
+    wait_content_done(&device, &old);
+    assert!(
+        device
+            .lock()
+            .unwrap()
+            .complete_import_publication(&b.id, &old, None)
+            .unwrap()
+    );
+
+    let task = start_publishing_import(&device, &b.id, vec![]);
+    wait_content_done(&device, &task);
+    let mut device = device.into_inner().unwrap();
+    let WriterAccess::Waiting(wait) = device.organize(&b.id).unwrap() else {
+        panic!("the second task still needs publication");
+    };
+    assert!(
+        !device
+            .complete_import_publication(&b.id, &old, None)
+            .unwrap()
+    );
+    device.dismiss_import(&b.id, &old).unwrap();
+    assert!(matches!(
+        device.complete_import_publication(&b.id, &old, None),
+        Err(DeviceLibraryError::StaleLibrary)
+    ));
+    assert!(matches!(
+        device.complete_import_publication(&a.id, &task, None),
+        Err(DeviceLibraryError::StaleLibrary)
+    ));
+
+    let timeout = Duration::from_millis(30);
+    let started = std::time::Instant::now();
+    wait.wait(timeout);
+    assert!(started.elapsed() >= timeout);
+    assert!(device.dismiss_import(&b.id, &task).is_err());
+    assert!(matches!(
+        device.organize(&b.id).unwrap(),
+        WriterAccess::Waiting(_)
+    ));
 }
 
 /// 窗口打开的是 A，在 B 里整理后（可写句柄切到 B），A 的浏览、详情与目录仍读得到；
@@ -369,19 +448,7 @@ fn the_safe_mode_setting_reaches_every_open_writable_library() {
     let (device, a, b) = two_libraries(dir.path());
     let png = png(dir.path());
     let device = Mutex::new(device);
-    let task = {
-        let mut device = device.lock().unwrap();
-        let task = device
-            .start_import(
-                &a.id,
-                ImportSource {
-                    paths: vec![png; 50],
-                },
-            )
-            .unwrap();
-        device.defer_import_completion(&task).unwrap();
-        task
-    };
+    let task = start_publishing_import(&device, &a.id, vec![png; 50]);
     let a_handle = device.lock().unwrap().current().unwrap();
     let b_writer = ready(device.lock().unwrap().organize(&b.id).unwrap()).0;
 
@@ -406,14 +473,7 @@ fn waiting_for_a_finishing_import_gives_up_after_the_limit() {
     let (device, _, b) = two_libraries(dir.path());
     let png = png(dir.path());
     let device = Mutex::new(device);
-    let task = {
-        let mut device = device.lock().unwrap();
-        let task = device
-            .start_import(&b.id, ImportSource { paths: vec![png] })
-            .unwrap();
-        device.defer_import_completion(&task).unwrap();
-        task
-    };
+    let task = start_publishing_import(&device, &b.id, vec![png]);
     wait_content_done(&device, &task);
 
     let mut hints = Vec::new();

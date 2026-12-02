@@ -20,6 +20,7 @@ mod save_memory;
 mod writer_wait;
 
 use imports::OwnedImport;
+pub use imports::{DefinitionPublicationError, PublicationWarning};
 use writer_wait::FinishSignal;
 pub use writer_wait::{
     ImportFinishWait, OrganizeWaiting, WriterAccess, WriterWaitError, wait_for_writer,
@@ -41,7 +42,7 @@ pub enum DeviceLibraryError {
     },
 }
 
-// 不上界面：领域错误交给界面时转成错误代码（command_error），Display 只进日志
+// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
 impl fmt::Display for DeviceLibraryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -77,8 +78,8 @@ impl From<std::io::Error> for DeviceLibraryError {
 #[ts(export)]
 pub struct LibraryRegistration {
     pub library: RegisteredLibrary,
-    #[ts(as = "Option<crate::command_error::ErrorKind>")]
-    pub unavailable: Option<crate::CommandError>,
+    #[ts(as = "Option<crate::error_projection::ErrorKind>")]
+    pub unavailable: Option<crate::error_projection::Failure>,
 }
 
 /// A real task receipt bound to its chosen destination, not to current browsing.
@@ -95,8 +96,8 @@ pub struct ImportTaskSnapshot {
     pub report: Option<ImportReport>,
     pub finishing: bool,
     /// 内容导入完、收尾没做成的部分（如标签定义没发布）。
-    #[ts(as = "Vec<crate::command_error::ErrorKind>")]
-    pub warnings: Vec<crate::CommandError>,
+    #[ts(as = "Vec<crate::error_projection::ErrorKind>")]
+    pub warnings: Vec<PublicationWarning>,
 }
 
 /// 当前进程的资料库与本设备登记。调用方将它放在互斥锁中，串行处理切换。
@@ -147,7 +148,7 @@ impl DeviceLibraries {
                 library: library.clone(),
                 unavailable: Self::inspect(&library.root, Some(&library.id))
                     .err()
-                    .map(crate::CommandError::from),
+                    .map(crate::error_projection::Failure::project),
             })
             .collect()
     }
@@ -332,12 +333,12 @@ impl DeviceLibraries {
         let mut ids = vec![library_id];
         ids.extend(holder.as_deref().filter(|holder| *holder != library_id));
         for id in ids {
-            if let Some(task) = self
+            if let Some(name) = self
                 .tasks
                 .values()
-                .find(|task| task.snapshot.destination.library_id == id && task.is_finishing())
+                .find_map(|task| task.finishing_library_name(id))
             {
-                finishing.push(task.snapshot.library_name.clone());
+                finishing.push(name.to_owned());
             }
         }
         if !finishing.is_empty() {
@@ -478,18 +479,10 @@ impl DeviceLibraries {
         }) {
             library.revoke_save_destination();
         }
-        for task in self
-            .tasks
-            .values()
-            .filter(|t| t.snapshot.destination.library_id == id)
-        {
+        for task in self.tasks.values().filter(|task| task.belongs_to(id)) {
             task.cancel();
         }
-        for task in self
-            .tasks
-            .values_mut()
-            .filter(|t| t.snapshot.destination.library_id == id)
-        {
+        for task in self.tasks.values_mut().filter(|task| task.belongs_to(id)) {
             task.settle(true);
         }
         self.writers.remove(id);

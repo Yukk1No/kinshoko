@@ -8,8 +8,7 @@
 //! 资料库与参考组只经它们的依赖清单与快照入口接触（[`Library::snapshot_at`]、
 //! [`Library::restore_at`]、[`ReferenceGroups::snapshot`]、[`ReferenceGroups::restore`]）。
 
-use crate::CommandError;
-use crate::command_error::ErrorKind;
+use crate::error_projection::{ErrorKind, StoredReason};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::Write;
@@ -34,9 +33,11 @@ mod restoring;
 
 pub use report::*;
 
+pub(crate) use files::StoreProblem;
 pub(super) use files::write_synced;
 use files::*;
 use group_captures::ManifestGroup;
+pub(crate) use restoring::RoundTripProblem;
 
 const ROOT: &str = "kinshoko-backup";
 const STORE: &str = "originals";
@@ -178,14 +179,14 @@ impl BackupTarget {
         let mut seen = BTreeSet::new();
         for item in &scope.libraries {
             let deps = registered(sources, item).and_then(|reg| {
-                Library::dependencies_at(&reg.root, &reg.id).map_err(CommandError::from)
+                Library::dependencies_at(&reg.root, &reg.id).map_err(SourceProblem::Library)
             });
             let deps = match deps {
                 Ok(d) => d,
                 Err(reason) => {
                     est.unavailable.push(SkippedLibrary {
                         library: item.clone(),
-                        reason: reason.into(),
+                        reason: StoredReason::Code(reason.into()),
                     });
                     continue;
                 }
@@ -245,6 +246,7 @@ impl BackupTarget {
         self.run_content(scope, sources, Some(catalog), at, progress)
     }
 
+    // 不上界面：报告同时保存分项诊断原文，界面使用 ErrorKind
     fn run_content(
         &self,
         scope: &BackupScope,
@@ -292,7 +294,7 @@ impl BackupTarget {
                     let libraries = match ReferenceGroups::snapshot_libraries(&bytes) {
                         Ok(libraries) => libraries,
                         Err(e) => {
-                            report.problems.push(group_problem(&g.name, e.into()));
+                            report.problems.push(group_backup_problem(&g.name, e));
                             continue;
                         }
                     };
@@ -304,7 +306,7 @@ impl BackupTarget {
                                     if group.id == g.id && library_id == id)
                             })
                     }) {
-                        report.problems.push(CommandError::new(
+                        report.problems.push(BackupProblem::new(
                             ErrorKind::BackupGroupNewLibrary {
                                 name: g.name.clone(),
                             },
@@ -319,7 +321,7 @@ impl BackupTarget {
                         match group_captures::save(sources.groups, &g.id, &bytes, &groups_dir) {
                             Ok(captures) => captures,
                             Err(e) => {
-                                report.problems.push(group_problem(&g.name, e.into()));
+                                report.problems.push(group_backup_problem(&g.name, e));
                                 continue;
                             }
                         };
@@ -332,7 +334,7 @@ impl BackupTarget {
                         captures,
                     });
                 }
-                Err(e) => report.problems.push(group_problem(&g.name, e.into())),
+                Err(e) => report.problems.push(group_backup_problem(&g.name, e)),
             }
         }
 
@@ -352,7 +354,7 @@ impl BackupTarget {
                     if let Some(catalog) = catalog {
                         // Failure enriching a selected library is incomplete, not an unavailable skip.
                         if let Err(e) = s.apply_content_definitions(catalog) {
-                            report.problems.push(CommandError::caused_by(
+                            report.problems.push(BackupProblem::caused_by(
                                 e,
                                 |cause| ErrorKind::BackupLibraryDefinitions {
                                     name: item.name.clone(),
@@ -365,28 +367,33 @@ impl BackupTarget {
                     }
                     snaps.push(s);
                 }
-                Err(library::SnapshotError::Source(e)) => unavailable.push((item, e.into())),
-                Err(library::SnapshotError::WriteCopy(e)) => {
-                    report.problems.push(snapshot_write_problem(e))
+                Err(library::SnapshotError::Source(e)) => {
+                    unavailable.push((item, SourceProblem::Library(e)))
                 }
-                Err(library::SnapshotError::ReadCopy(e)) => report.problems.push(e.into()),
+                Err(library::SnapshotError::WriteCopy(e)) => report
+                    .problems
+                    .push(BackupProblem::from_error(snapshot_write_problem(e))),
+                Err(library::SnapshotError::ReadCopy(e)) => {
+                    report.problems.push(BackupProblem::from_error(e))
+                }
             }
         }
         let none_readable = unavailable.len() == scope.libraries.len();
         for (item, reason) in unavailable {
-            if none_readable {
-                report.problems.push(CommandError::caused_by(
-                    reason.clone(),
-                    |cause| ErrorKind::BackupLibraryUnreadable {
+            let text = none_readable.then(|| format!("无法读取资料库“{}”：{reason}", item.name));
+            let kind = ErrorKind::from(reason);
+            if let Some(text) = text {
+                report.problems.push(BackupProblem::new(
+                    ErrorKind::BackupLibraryUnreadable {
                         name: item.name.clone(),
-                        cause,
+                        cause: Box::new(kind.clone()),
                     },
-                    |e| format!("无法读取资料库“{}”：{e}", item.name),
+                    text,
                 ));
             }
             report.skipped.push(SkippedLibrary {
                 library: item.clone(),
-                reason: reason.into(),
+                reason: StoredReason::Code(kind),
             });
         }
         let total = snaps.iter().map(|s| s.originals.len() as u32).sum();
@@ -409,7 +416,7 @@ impl BackupTarget {
                             report.copied_bytes += dep.file.size;
                             library::fault::hit(library::fault::BACKUP_AFTER_COPY);
                         }
-                        Err(why) => report.problems.push(CommandError::caused_by(
+                        Err(why) => report.problems.push(BackupProblem::caused_by(
                             why,
                             |cause| ErrorKind::BackupOriginalProblem {
                                 name: snap.library.name.clone(),
@@ -492,16 +499,4 @@ impl BackupTarget {
         out.sort_by_key(|s| std::cmp::Reverse(s.created_at.unix_ms));
         Ok(out)
     }
-}
-
-/// 参考组 `name` 的一个问题：备份时读不了，或恢复后核对不了。
-fn group_problem(name: &str, problem: CommandError) -> CommandError {
-    CommandError::caused_by(
-        problem,
-        |cause| ErrorKind::BackupGroupProblem {
-            name: name.to_owned(),
-            cause,
-        },
-        |p| format!("参考组“{name}”：{p}"),
-    )
 }

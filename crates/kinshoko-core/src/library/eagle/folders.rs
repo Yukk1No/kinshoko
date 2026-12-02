@@ -1,7 +1,6 @@
 //! Eagle 文件夹与本库文件夹的对应。
 
 use super::*;
-use crate::CommandError;
 
 /// 这个来源的 Eagle 文件夹在本库对应的文件夹。
 pub(super) fn local_folder(
@@ -22,20 +21,18 @@ pub(super) fn local_folder(
 pub(super) fn source_folder_ids(
     conn: &rusqlite::Connection,
     source_id: &str,
-) -> Result<HashSet<String>, CommandError> {
+) -> Result<HashSet<String>, EagleError> {
     fn collect(folders: &[Folder], out: &mut HashSet<String>) {
         for folder in folders {
             out.insert(folder.id.clone());
             collect(&folder.children, out);
         }
     }
-    let raw: String = conn
-        .query_row(
-            "SELECT raw_library_json FROM import_source WHERE id = ?1",
-            [source_id],
-            |r| r.get(0),
-        )
-        .map_err(CommandError::system)?;
+    let raw: String = conn.query_row(
+        "SELECT raw_library_json FROM import_source WHERE id = ?1",
+        [source_id],
+        |r| r.get(0),
+    )?;
     let mut ids = HashSet::new();
     collect(&parse::<LibraryMetadata>(&raw)?.folders, &mut ids);
     Ok(ids)

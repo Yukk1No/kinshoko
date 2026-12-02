@@ -15,6 +15,8 @@ use std::sync::{Arc, Mutex};
 pub struct ImageGate {
     published: Mutex<Option<Published>>,
     readers: Mutex<BTreeMap<String, Held>>,
+    /// 快照不能代表现在时，只让一个请求拿全局锁重取，其余请求等它发布后再按快照放行。
+    refresh: Mutex<()>,
 }
 
 struct Published {
@@ -62,6 +64,12 @@ impl ImageGate {
         lock(&self.readers).clear();
     }
 
+    /// 走加锁路径重取快照前持有，见 `refresh` 字段。不在会话的取锁顺序里：持有期间按顺序取的
+    /// 会话锁照常取，但不能反过来在会话锁里等它。
+    pub(crate) fn refresh(&self) -> std::sync::MutexGuard<'_, ()> {
+        lock(&self.refresh)
+    }
+
     pub(super) fn publish(
         &self,
         snapshot: Arc<Snapshot>,
@@ -76,7 +84,7 @@ impl ImageGate {
         &self,
         registration: &crate::RegisteredLibrary,
         scope: crate::library::SafeModeScope,
-    ) -> Result<Arc<crate::library::Library>, crate::CommandError> {
+    ) -> Result<Arc<crate::library::Library>, crate::DeviceLibraryError> {
         let now = stamp(&registration.root);
         if let Some(held) = lock(&self.readers).get(&registration.id)
             && held.root == registration.root
@@ -86,9 +94,8 @@ impl ImageGate {
             held.library.init_safe_mode_scope(scope);
             return Ok(held.library.clone());
         }
-        let library = DeviceLibraries::read_registered(registration).map_err(|e| {
+        let library = DeviceLibraries::read_registered(registration).inspect_err(|_| {
             lock(&self.readers).remove(&registration.id);
-            crate::CommandError::from(e)
         })?;
         library.init_safe_mode_scope(scope);
         library.set_safe_mode(false);

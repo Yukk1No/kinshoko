@@ -1,7 +1,6 @@
-import { Search as SearchIcon, X } from "lucide-react";
+import { Search as SearchIcon, X } from "kubai-icons-react/line";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Artist } from "../bindings/Artist";
 import type { PixivArtist } from "../bindings/PixivArtist";
 import { subscriptionSearchArtists } from "../ipc/pixivBrowse";
 import { keymapRegistry } from "../keymap/registry";
@@ -10,6 +9,7 @@ import { isComposingKey } from "../ui/composing";
 import { Segmented } from "../ui/Segmented";
 import { TARGET } from "../wall/wallShared";
 import { FollowButton } from "./PixivWall";
+import type { ArtistHead } from "./ArtistsView";
 import { PixivStatus } from "./Status";
 import { useFeedbackContext } from "./useFeedback";
 
@@ -66,9 +66,10 @@ export function SearchBox({
         className="k-icon-btn"
         aria-label={t("browse.search")}
         title={t("browse.search")}
+        data-kubai-trigger
         onClick={onOpen}
       >
-        <SearchIcon aria-hidden />
+        <SearchIcon strokeWidth={1.75} trigger="parent" />
       </button>
     );
   return (
@@ -81,7 +82,7 @@ export function SearchBox({
         if (!text.trim() && !box.current?.contains(e.relatedTarget as Node | null)) onClose();
       }}
     >
-      <SearchIcon aria-hidden className="pw-search-icon" />
+      <SearchIcon strokeWidth={1.75} className="pw-search-icon" trigger="none" />
       <input
         ref={input}
         className="k-input"
@@ -118,15 +119,21 @@ export function SearchBox({
           ]}
         />
       )}
-      <button type="button" className="k-icon-btn is-sm" aria-label={t("browse.closeSearch")} onClick={onClose}>
-        <X aria-hidden />
+      <button
+        type="button"
+        className="k-icon-btn is-sm"
+        aria-label={t("browse.closeSearch")}
+        data-kubai-trigger
+        onClick={onClose}
+      >
+        <X strokeWidth={1.75} trigger="parent" />
       </button>
     </div>
   );
 }
 
 /** 按名字找到的画师（pixiv 的画师搜索），往下滚读下一页。点一位看作品。 */
-export function ArtistResults({ word, onArtist }: { word: string; onArtist: (artist: Artist) => void }) {
+export function ArtistResults({ word, onArtist }: { word: string; onArtist: (artist: ArtistHead) => void }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
   const [artists, setArtists] = useState<PixivArtist[]>([]);
@@ -203,7 +210,7 @@ export function ArtistResults({ word, onArtist }: { word: string; onArtist: (art
                 <button
                   type="button"
                   className="pw-artist"
-                  onClick={() => onArtist({ userId: a.userId, name: a.name })}
+                  onClick={() => onArtist({ userId: a.userId, name: a.name, avatar: a.avatar })}
                 >
                   <span className="pw-artist-name">{a.name}</span>
                   <span className="k-description">{t("browse.artistId", { id: a.userId })}</span>

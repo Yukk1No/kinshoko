@@ -12,27 +12,34 @@
 //! “锁外准备 → 进门复核 → 门内生效”由 [`VisibilityPermit::commit`] 与
 //! [`VisibilityPermit::stream`] 完成，调用方不接触裸锁、不手工复核代次。
 
+mod browse;
+mod image_read;
 mod import_preview;
+mod lens;
 pub(crate) mod order;
 mod permit;
 
+pub use image_read::ImageAccess;
 pub use import_preview::IMPORT_PREVIEW_CHUNK_BYTES;
+pub use lens::WorkspaceLensError;
 pub use permit::{Grant, PublicationGate, PublicationGuard, VisibilityPermit};
 
+use std::convert::Infallible;
+use std::fmt;
 use std::panic::Location;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::diagnostics::HeldLock;
-use crate::library::{Error, SafeMode};
+use crate::library::SafeMode;
 use crate::safe_mode::{LensStale, SafeModeState};
 use crate::search::CatalogSearch;
 use crate::tag_catalog::{CatalogError, TagCatalog};
 use crate::workspace::{ImageGate, Workspace};
-use crate::{CommandError, DeviceLibraries, DeviceLibraryError, Library};
+use crate::{DeviceLibraries, DeviceLibraryError, Library};
 
-/// 取资源时要哪一级保证（[`WorkspaceSession::with_lens`]）。
+/// 取资源时要哪一级保证（[`WorkspaceSession::with_lens_at`]）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hold {
     /// 只核对开关：界面的开关与设置不一致时不取资源。
@@ -43,6 +50,43 @@ pub enum Hold {
     Stable,
     /// 先取切换与可见性许可，再做 Confirmed 的事：与安全模式提交、后台分级发布互斥。
     Commit,
+}
+
+/// [`WorkspaceSession::with_transition_commit`] 在哪一步失败。
+#[derive(Debug)]
+pub enum TransitionCommitError<E> {
+    /// 登记表没有改动。
+    Commit(DeviceLibraryError),
+    /// 登记表已经改动，之后的回调失败。
+    AfterCommit(E),
+}
+
+impl TransitionCommitError<Infallible> {
+    /// 回调不会失败时，只剩提交的失败。
+    pub fn into_commit(self) -> DeviceLibraryError {
+        match self {
+            Self::Commit(error) => error,
+            Self::AfterCommit(never) => match never {},
+        }
+    }
+}
+
+impl<E: fmt::Display> fmt::Display for TransitionCommitError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Commit(error) => error.fmt(f),
+            Self::AfterCommit(error) => error.fmt(f),
+        }
+    }
+}
+
+impl<E: std::error::Error + 'static> std::error::Error for TransitionCommitError<E> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Commit(error) => Some(error),
+            Self::AfterCommit(error) => Some(error),
+        }
+    }
 }
 
 /// 本设备的工作区会话，见模块说明。
@@ -190,7 +234,7 @@ impl WorkspaceSession {
     pub fn with_libraries<T>(
         &self,
         action: impl FnOnce(&mut DeviceLibraries) -> Result<T, DeviceLibraryError>,
-    ) -> Result<T, CommandError> {
+    ) -> Result<T, DeviceLibraryError> {
         self.with_libraries_at(Location::caller(), action)
     }
 
@@ -198,35 +242,37 @@ impl WorkspaceSession {
         &self,
         site: &'static Location<'static>,
         action: impl FnOnce(&mut DeviceLibraries) -> Result<T, DeviceLibraryError>,
-    ) -> Result<T, CommandError> {
+    ) -> Result<T, DeviceLibraryError> {
         let mut libraries = self.lock_libraries_at(site);
-        let device = self.opened(&mut libraries).map_err(CommandError::from)?;
-        action(device).map_err(CommandError::from)
+        action(self.opened(&mut libraries)?)
     }
 
     /// 依次持有切换锁、可见性许可与登记表锁来执行 `commit`。提交成功后只持切换锁执行
-    /// `after_commit`，供装配句柄、停止打标等需要等发布门或重新取资源的动作使用。
+    /// `after_commit`，供装配句柄、停止打标等需要等发布门或重新取资源的动作使用。失败按阶段
+    /// 区分：登记表没改成是 [`TransitionCommitError::Commit`]，改成之后回调失败是
+    /// [`TransitionCommitError::AfterCommit`]，后者保有回调自己的错误类型。
     #[track_caller]
-    pub fn with_transition_commit<P, T>(
+    pub fn with_transition_commit<P, T, E>(
         &self,
         commit: impl FnOnce(&mut DeviceLibraries) -> Result<P, DeviceLibraryError>,
-        after_commit: impl FnOnce(P) -> Result<T, CommandError>,
-    ) -> Result<T, CommandError> {
+        after_commit: impl FnOnce(P) -> Result<T, E>,
+    ) -> Result<T, TransitionCommitError<E>> {
         self.with_transition_commit_at(Location::caller(), commit, after_commit)
     }
 
-    pub fn with_transition_commit_at<P, T>(
+    pub fn with_transition_commit_at<P, T, E>(
         &self,
         site: &'static Location<'static>,
         commit: impl FnOnce(&mut DeviceLibraries) -> Result<P, DeviceLibraryError>,
-        after_commit: impl FnOnce(P) -> Result<T, CommandError>,
-    ) -> Result<T, CommandError> {
+        after_commit: impl FnOnce(P) -> Result<T, E>,
+    ) -> Result<T, TransitionCommitError<E>> {
         let _transition = self.transition();
         let committed = {
             let _permit = self.visibility();
-            self.with_libraries_at(site, commit)?
+            self.with_libraries_at(site, commit)
+                .map_err(TransitionCommitError::Commit)?
         };
-        after_commit(committed)
+        after_commit(committed).map_err(TransitionCommitError::AfterCommit)
     }
 
     fn opened<'g>(
@@ -247,7 +293,7 @@ impl WorkspaceSession {
     pub fn with_catalog<T>(
         &self,
         action: impl FnOnce(&mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
+    ) -> Result<T, CatalogError> {
         self.with_catalog_at(Location::caller(), action)
     }
 
@@ -255,42 +301,18 @@ impl WorkspaceSession {
         &self,
         site: &'static Location<'static>,
         action: impl FnOnce(&mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
-        self.search
-            .with_catalog_at(site, action)
-            .map_err(CommandError::from)
+    ) -> Result<T, CatalogError> {
+        self.search.with_catalog_at(site, action)
     }
 
-    /// 依次取登记表、统一标签目录与工作区，在锁里调用 `f`。调用方自己负责视角与许可。
+    /// 依次取登记表、统一标签目录与工作区，在锁里调用 `f`；失败保留会话的错误类型，由应用壳
+    /// 投影（#868）。调用方自己负责视角与许可。
     #[track_caller]
-    pub fn with_resources<T>(
+    pub fn with_workspace_resources<T>(
         &self,
         f: impl FnOnce(&mut Workspace, &mut DeviceLibraries, &mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
-        self.with_resources_at(Location::caller(), f)
-    }
-
-    pub fn with_resources_at<T>(
-        &self,
-        site: &'static Location<'static>,
-        f: impl FnOnce(&mut Workspace, &mut DeviceLibraries, &mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
-        // 三把锁都记在调用方的位置上（#337）：日志里看得出是哪个命令占着它们。
-        let mut libraries = self.lock_libraries_at(site);
-        let device = self.opened(&mut libraries).map_err(CommandError::from)?;
-        self.with_catalog_at(site, |catalog| {
-            let _order = order::Held::workspace();
-            let waiting = std::time::Instant::now();
-            let mut slot = lock(&self.workspace);
-            let _held = HeldLock::acquired("工作区", site, waiting);
-            if slot.is_none() {
-                *slot = Some(Workspace::open_with_gate(
-                    &self.device_dir,
-                    self.gate.clone(),
-                )?);
-            }
-            f(slot.as_mut().expect("工作区已打开"), device, catalog)
-        })
+    ) -> Result<T, WorkspaceLensError> {
+        self.with_workspace_resources_at(Location::caller(), f)
     }
 
     /// 关掉工作区，下次用到时重新打开（例如设置整份替换后）。
@@ -299,93 +321,50 @@ impl WorkspaceSession {
         *lock(&self.workspace) = None;
     }
 
-    /// 按设置取安全模式视角，持资源锁调用 `f`，再复核代次。视角失效时返回 `stale` 映射的错误。
+    /// 按设置取安全模式视角，持资源锁调用 `f`，再复核代次。视角失效时返回 `stale` 映射的错误，
+    /// 取资源失败按会话的错误类型转成调用方的错误。
     #[track_caller]
-    pub fn with_current_lens<T>(
+    pub fn with_current_lens<T, E: From<WorkspaceLensError>>(
         &self,
-        stale: impl FnOnce(LensStale) -> CommandError,
+        stale: impl FnOnce(LensStale) -> E,
         f: impl FnOnce(
             &mut Workspace,
             &mut DeviceLibraries,
             &mut TagCatalog,
             bool,
         ) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
+    ) -> Result<T, E> {
         self.with_current_lens_at(Location::caller(), stale, f)
     }
 
-    pub fn with_current_lens_at<T>(
+    pub fn with_current_lens_at<T, E: From<WorkspaceLensError>>(
         &self,
         site: &'static Location<'static>,
-        stale: impl FnOnce(LensStale) -> CommandError,
+        stale: impl FnOnce(LensStale) -> E,
         f: impl FnOnce(
             &mut Workspace,
             &mut DeviceLibraries,
             &mut TagCatalog,
             bool,
         ) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
+    ) -> Result<T, E> {
         let lens = self.safe_mode.lens();
-        let value = self.with_resources_at(site, |workspace, device, catalog| {
+        let value = self.with_workspace_resources_at(site, |workspace, device, catalog| {
             f(workspace, device, catalog, lens.on())
         })?;
         lens.confirm(&self.safe_mode).map_err(stale)?;
         Ok(value)
     }
 
-    /// 按 `hold` 取资源锁并核对安全模式，在锁里调用 `f`。开关 `safe` 与设置不一致、或按 `hold`
-    /// 复核时安全模式变过，得到 [`Error::LensChanged`]。
+    /// 按 `hold` 取资源调用 `f`，见 [`Hold`]。
     #[track_caller]
     pub fn with_lens<T>(
         &self,
         safe: bool,
         hold: Hold,
         f: impl FnOnce(&mut Workspace, &mut DeviceLibraries, &mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
+    ) -> Result<T, WorkspaceLensError> {
         self.with_lens_at(safe, hold, Location::caller(), f)
-    }
-
-    pub fn with_lens_at<T>(
-        &self,
-        safe: bool,
-        hold: Hold,
-        site: &'static Location<'static>,
-        f: impl FnOnce(&mut Workspace, &mut DeviceLibraries, &mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
-        match hold {
-            Hold::Read => {
-                self.safe_mode.lens_expecting(safe)?;
-                self.with_resources_at(site, f)
-            }
-            Hold::Confirmed => self.confirmed(safe, site, f),
-            Hold::Stable => self.confirmed(safe, site, |workspace, device, catalog| {
-                let before = workspace.status(device, catalog, safe)?;
-                let value = f(workspace, device, catalog)?;
-                let after = workspace.status(device, catalog, safe)?;
-                if before.revision != after.revision {
-                    return Err(Error::CursorExpired.into());
-                }
-                Ok(value)
-            }),
-            Hold::Commit => {
-                let _transition = self.transition();
-                // 包括来源编辑器的分级与永久删除来源。
-                let _visibility = self.visibility();
-                self.confirmed(safe, site, f)
-            }
-        }
-    }
-
-    fn confirmed<T>(
-        &self,
-        safe: bool,
-        site: &'static Location<'static>,
-        f: impl FnOnce(&mut Workspace, &mut DeviceLibraries, &mut TagCatalog) -> Result<T, CatalogError>,
-    ) -> Result<T, CommandError> {
-        let lens = self.safe_mode.lens_expecting(safe)?;
-        let value = self.with_resources_at(site, f)?;
-        lens.confirm(&self.safe_mode)?;
-        Ok(value)
     }
 
     /// 读任何一个已登记资料库里的这张图，不切换活动资料库。没登记、按设置里的安全模式被隐藏
@@ -395,23 +374,8 @@ impl WorkspaceSession {
         &self,
         library_id: &str,
         image_id: &str,
-    ) -> Result<Arc<Library>, CommandError> {
-        let safe = self.safe_mode.current().on;
-        self.with_lens_at(
-            safe,
-            Hold::Stable,
-            Location::caller(),
-            |workspace, device, catalog| {
-                if !workspace.contains(device, catalog, library_id, image_id, safe)? {
-                    return Err(Error::UnknownImage.into());
-                }
-                let library = device
-                    .read(library_id)
-                    .map_err(|e| CatalogError::Command(Box::new(e.into())))?;
-                library.set_safe_mode(safe);
-                Ok(library)
-            },
-        )
+    ) -> Result<Arc<Library>, WorkspaceLensError> {
+        self.visible_image(library_id, image_id, Location::caller())
     }
 
     /// 按设置里的开关记下这次操作的授权。

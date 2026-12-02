@@ -1,7 +1,10 @@
 //! 编辑、永久删除与文件夹的命令。
+//! 命令拒绝在应用壳投影（#869）。
 
 use super::*;
-use kinshoko_core::CommandError;
+use crate::blocking;
+use crate::command_error::CommandError;
+use kinshoko_core::library::ReferenceGroupsCause;
 
 /// 整理这个资料库里的这些图（#425）：按需切换可写句柄、等导入收尾，再在锁里复核这些图此刻可见。
 pub(super) fn write_visible<R: Runtime, T>(
@@ -14,7 +17,7 @@ pub(super) fn write_visible<R: Runtime, T>(
     let state = app.state::<LibraryState>();
     let _transition = state.session.transition();
     state.session.with_visibility(|_| {
-        let value = state.session.with_resources(|w, d, c| {
+        let value = state.session.with_workspace_resources(|w, d, c| {
             w.write_visible_images(d, c, state.safe_mode(), &writer, image_ids, action)
         })?;
         state.search().invalidate();
@@ -31,7 +34,7 @@ pub(super) async fn edit<R: Runtime>(
     ids: Vec<String>,
     edits: Vec<ImageEdit>,
 ) -> Result<Vec<ImageDetail>, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         write_visible(&app, &library_id, &ids, |library| {
             library.edit(&ids, &edits)
         })
@@ -47,12 +50,14 @@ pub(super) async fn preview_permanent_delete<R: Runtime>(
     library_id: String,
     ids: Vec<String>,
 ) -> Result<PermanentDeletePreview, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         write_visible(&app, &library_id, &ids, |library| {
             crate::desktop::with_groups(&app, |groups| {
                 library.preview_permanent_delete(&ids, groups)
             })
-            .ok_or_else(|| kinshoko_core::library::Error::reference_groups(groups_not_ready()))?
+            .ok_or_else(|| {
+                kinshoko_core::library::Error::reference_groups(ReferenceGroupsCause::NotReady)
+            })?
         })
     })
     .await
@@ -65,7 +70,7 @@ pub(super) async fn preview_empty_trash<R: Runtime>(
     app: AppHandle<R>,
     library_id: String,
 ) -> Result<PermanentDeletePreview, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let library = writable(&app, &library_id)?;
         crate::desktop::with_groups(&app, |groups| library.preview_empty_trash(groups))
             .ok_or_else(groups_not_ready)?
@@ -83,7 +88,7 @@ pub(super) async fn permanent_delete<R: Runtime>(
     ids: Vec<String>,
     token: String,
 ) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let library = writable(&app, &library_id)?;
         app.state::<LibraryState>().session.with_visibility(|_| {
             crate::desktop::with_groups(&app, |groups| {
@@ -105,16 +110,19 @@ pub(super) async fn permanent_delete<R: Runtime>(
 pub(super) async fn preview_permanent_delete_batch<R: Runtime>(
     app: AppHandle<R>,
     targets: Vec<LibraryTarget>,
-) -> Result<Vec<LibraryDeletePreview>, CommandError> {
-    blocking(move || {
-        let previews = each_library(group_by_library(&targets), |batch| {
-            let library = writable(&app, &batch.library_id)?;
-            crate::desktop::with_groups(&app, |groups| {
-                library.preview_permanent_delete(&batch.image_ids, groups)
-            })
-            .ok_or_else(groups_not_ready)?
-            .map_err(CommandError::from)
-        });
+) -> Result<Vec<LibraryDeletePreview<CommandError>>, CommandError> {
+    blocking::command(move || {
+        let previews = each_library(
+            group_by_library(&targets),
+            |batch| -> Result<_, CommandError> {
+                let library = writable(&app, &batch.library_id)?;
+                crate::desktop::with_groups(&app, |groups| {
+                    library.preview_permanent_delete(&batch.image_ids, groups)
+                })
+                .ok_or_else(groups_not_ready)?
+                .map_err(CommandError::from)
+            },
+        );
         Ok(previews
             .into_iter()
             .map(|(batch, result)| match result {
@@ -140,9 +148,9 @@ pub(super) async fn preview_permanent_delete_batch<R: Runtime>(
 pub(super) async fn permanent_delete_batch<R: Runtime>(
     app: AppHandle<R>,
     groups: Vec<LibraryDeleteToken>,
-) -> Result<Vec<LibraryBatchFailure>, CommandError> {
-    blocking(move || {
-        let results = each_library(groups, |group| {
+) -> Result<Vec<LibraryBatchFailure<CommandError>>, CommandError> {
+    blocking::command(move || {
+        let results = each_library(groups, |group| -> Result<_, CommandError> {
             let library = writable(&app, &group.library_id)?;
             app.state::<LibraryState>().session.with_visibility(|_| {
                 crate::desktop::with_groups(&app, |usage| {
@@ -234,4 +242,262 @@ pub(super) async fn move_folder<R: Runtime>(
         library.move_folder(&folder_id, parent.as_deref(), position)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    //! 整理与永久删除失败时送到界面的错误代码、运行日志的原文与写入通知（#869）。
+    //! 测试里没有装配桌面插件，参考组一律“还没准备好”；只写活动资料库 A，不切换可写句柄。
+
+    use kinshoko_core::DeviceLibraryError;
+    use serde_json::{Value, json};
+    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+    use super::*;
+    use crate::app_notice::AppNotices;
+
+    #[derive(Default)]
+    struct Writes(Mutex<usize>);
+
+    fn count_writes(app: &AppHandle<MockRuntime>, notice: &AppNotice) {
+        if matches!(notice, AppNotice::LibraryWriteCommitted) {
+            *lock(&app.state::<Writes>().0) += 1;
+        }
+    }
+
+    /// 错误送到界面的 JSON 与写进运行日志的原文。
+    fn rejected<E: serde::Serialize + std::fmt::Display>(error: &E) -> (Value, String) {
+        (serde_json::to_value(error).unwrap(), error.to_string())
+    }
+
+    struct Fixture {
+        app: tauri::App<MockRuntime>,
+        library_id: String,
+        /// 第一张在回收站里，第二张没有。
+        ids: [String; 2],
+        _dir: tempfile::TempDir,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let app = mock_builder()
+            .manage(LibraryState::new(
+                dir.path().join("device"),
+                SafeMode::from(true),
+            ))
+            .manage(Writes::default())
+            .manage(AppNotices::<MockRuntime>::new(vec![count_writes]))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let library = app
+            .state::<LibraryState>()
+            .session
+            .with_libraries(|device| device.create(&dir.path().join("A"), "A"))
+            .unwrap();
+        let ids = [10u8, 200].map(|shade| {
+            let png = dir.path().join(format!("{shade}.png"));
+            image::RgbaImage::from_pixel(4, 4, image::Rgba([shade, 2, 3, 255]))
+                .save(&png)
+                .unwrap();
+            let report = library.import(ImportSource { paths: vec![png] }).wait();
+            report.items[0].outcome.image_id().unwrap().to_string()
+        });
+        library.edit(&ids[..1], &[ImageEdit::Delete]).unwrap();
+        Fixture {
+            library_id: library.info().id.clone(),
+            app,
+            ids,
+            _dir: dir,
+        }
+    }
+
+    impl Fixture {
+        fn handle(&self) -> AppHandle<MockRuntime> {
+            self.app.handle().clone()
+        }
+
+        fn writes(&self) -> usize {
+            *lock(&self.app.state::<Writes>().0)
+        }
+
+        fn target(&self, library_id: &str) -> LibraryTarget {
+            LibraryTarget {
+                library_id: library_id.into(),
+                image_id: self.ids[0].clone(),
+            }
+        }
+    }
+
+    fn run<T>(command: impl std::future::Future<Output = T>) -> T {
+        tauri::async_runtime::block_on(command)
+    }
+
+    fn not_ready() -> (Value, String) {
+        (
+            json!({ "code": "referenceGroupsNotReady" }),
+            groups_not_ready().to_string(),
+        )
+    }
+
+    fn unknown_library() -> (Value, String) {
+        (
+            json!({ "code": "unknownLibrary" }),
+            DeviceLibraryError::UnknownLibrary.to_string(),
+        )
+    }
+
+    fn note() -> Vec<ImageEdit> {
+        vec![ImageEdit::SetNote {
+            text: "note".into(),
+        }]
+    }
+
+    /// 整理在锁里复核图此刻可见：看不见的图被拒绝、不发写入通知；写成后发一次。
+    #[test]
+    fn edit_checks_visibility_and_announces_only_a_write() {
+        let fixture = fixture();
+        let library_id = || fixture.library_id.clone();
+        let error = run(edit(
+            fixture.handle(),
+            library_id(),
+            vec!["nope".into()],
+            note(),
+        ))
+        .unwrap_err();
+        assert_eq!(
+            rejected(&error),
+            (
+                json!({ "code": "unknownImage" }),
+                kinshoko_core::library::Error::UnknownImage.to_string()
+            )
+        );
+        let live = || vec![fixture.ids[1].clone()];
+        let error = run(edit(fixture.handle(), "missing".into(), live(), note())).unwrap_err();
+        assert_eq!(rejected(&error), unknown_library());
+        assert_eq!(fixture.writes(), 0);
+        run(edit(fixture.handle(), library_id(), live(), note())).unwrap();
+        assert_eq!(fixture.writes(), 1);
+    }
+
+    /// 参考组还没准备好：单张预览报“无法核对参考组”并附原因，清空回收站的预览与执行直接报没准备好；
+    /// 都不发通知。
+    #[test]
+    fn deletion_waits_for_reference_groups() {
+        let fixture = fixture();
+        let library_id = || fixture.library_id.clone();
+        let trashed = || vec![fixture.ids[0].clone()];
+        let error = run(preview_permanent_delete(
+            fixture.handle(),
+            library_id(),
+            trashed(),
+        ))
+        .unwrap_err();
+        assert_eq!(
+            rejected(&error),
+            (
+                json!({
+                    "code": "referenceGroupsUnchecked",
+                    "cause": { "code": "referenceGroupsNotReady" }
+                }),
+                format!("无法核对参考组，未删除：{}", groups_not_ready())
+            )
+        );
+        let error = run(preview_empty_trash(fixture.handle(), library_id())).unwrap_err();
+        assert_eq!(rejected(&error), not_ready());
+        let token = "token".to_owned();
+        let error = run(permanent_delete(
+            fixture.handle(),
+            library_id(),
+            trashed(),
+            token,
+        ))
+        .unwrap_err();
+        assert_eq!(rejected(&error), not_ready());
+        assert_eq!(fixture.writes(), 0);
+    }
+
+    /// 跨资料库：每个资料库各报各的原因，整条命令照常返回；全部失败时不发通知。
+    #[test]
+    fn batches_list_each_library_and_announce_nothing_when_all_fail() {
+        let fixture = fixture();
+        let a = fixture.library_id.as_str();
+        let targets = vec![fixture.target(a), fixture.target("missing")];
+        let previews = run(preview_permanent_delete_batch(fixture.handle(), targets)).unwrap();
+        let listed: Vec<_> = previews
+            .iter()
+            .map(|p| {
+                (
+                    serde_json::to_value(p).unwrap(),
+                    p.error.as_ref().unwrap().to_string(),
+                )
+            })
+            .collect();
+        let expected = |library_id: &str, (code, text): (Value, String), preview: bool| {
+            let mut wire = json!({ "libraryId": library_id, "error": code });
+            if preview {
+                wire["preview"] = Value::Null;
+            }
+            (wire, text)
+        };
+        assert_eq!(
+            listed,
+            vec![
+                expected(a, not_ready(), true),
+                expected("missing", unknown_library(), true),
+            ]
+        );
+        let groups = [a, "missing"]
+            .map(|library_id| LibraryDeleteToken {
+                library_id: library_id.into(),
+                image_ids: vec![fixture.ids[0].clone()],
+                token: "token".into(),
+            })
+            .to_vec();
+        let failures = run(permanent_delete_batch(fixture.handle(), groups)).unwrap();
+        let listed: Vec<_> = failures
+            .iter()
+            .map(|f| (serde_json::to_value(f).unwrap(), f.error.to_string()))
+            .collect();
+        assert_eq!(
+            listed,
+            vec![
+                expected(a, not_ready(), false),
+                expected("missing", unknown_library(), false),
+            ]
+        );
+        assert_eq!(fixture.writes(), 0);
+    }
+
+    /// “参考组还没有准备好”的原文在 core（单张预览的原因）与应用壳（直接拒绝）各有一份，逐字相同。
+    #[test]
+    fn not_ready_reads_the_same_in_core_and_shell() {
+        assert_eq!(
+            kinshoko_core::library::ReferenceGroupsCause::NotReady.to_string(),
+            groups_not_ready().to_string()
+        );
+    }
+
+    /// 文件夹命令：取不到可写句柄时报资料库的原因，资料库的拒绝照原样交出。
+    #[test]
+    fn folder_commands_keep_library_failures() {
+        let fixture = fixture();
+        let name = || "F".to_owned();
+        let error = run(create_folder(
+            fixture.handle(),
+            "missing".into(),
+            name(),
+            None,
+        ));
+        assert_eq!(rejected(&error.unwrap_err()), unknown_library());
+        let folder = "nope".to_owned();
+        let library_id = fixture.library_id.clone();
+        let error = run(rename_folder(fixture.handle(), library_id, folder, name()));
+        assert_eq!(
+            rejected(&error.unwrap_err()),
+            (
+                json!({ "code": "unknownFolder" }),
+                kinshoko_core::library::Error::UnknownFolder.to_string()
+            )
+        );
+    }
 }

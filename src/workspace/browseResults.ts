@@ -97,13 +97,13 @@ function project(
   invalidation: InvalidationState,
   decision: Decision,
   view: BrowseView,
-  page?: { cards: BrowserCard[]; total: number },
+  page?: Pick<BrowsePageDelivery, "cards" | "selectionCards" | "total">,
 ): BrowseResultsState {
   const cards = page?.cards ?? state.cards;
   const selected = decision.clearSelection
     ? new Set<string>()
     : decision.pruneSelection
-      ? prune(view.selected, cards)
+      ? prune(view.selected, page?.selectionCards ?? cards)
       : view.selected;
   return {
     ...state,
@@ -122,7 +122,7 @@ function projectStatus(
   decision: Decision,
   status: WorkspaceStatus | null,
   view: BrowseView,
-  page?: { cards: BrowserCard[]; total: number },
+  page?: Pick<BrowsePageDelivery, "cards" | "selectionCards" | "total">,
 ): BrowseResultsState {
   const projected = project(state, invalidation, decision, view, page);
   return decision.acceptStatus && status ? { ...projected, status } : projected;
@@ -172,10 +172,7 @@ export function acceptBrowsePage(
   const pageOutcome = decide(statusOutcome.state, { kind: "pageAccepted", ready: true });
   const decision = orDecision(statusOutcome.decision, pageOutcome.decision);
   return {
-    state: projectStatus(state, pageOutcome.state, decision, page.status, view, {
-      cards: page.cards,
-      total: page.total,
-    }),
+    state: projectStatus(state, pageOutcome.state, decision, page.status, view, page),
     decision,
     acceptedPage: true,
   };

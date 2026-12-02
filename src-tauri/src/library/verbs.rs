@@ -7,13 +7,14 @@ use std::sync::Arc;
 use kinshoko_core::safe_mode::LensStale;
 use kinshoko_core::tag_catalog::{CatalogError, TagCatalog};
 use kinshoko_core::workspace::Workspace;
-use kinshoko_core::{CommandError, DeviceLibraries, DeviceLibraryError, Library, VisibilityPermit};
+use kinshoko_core::{DeviceLibraries, DeviceLibraryError, Library, VisibilityPermit};
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::LibraryState;
 use super::access::{readable, writable};
 use super::lens::Hold;
-use crate::blocking::blocking;
+use crate::blocking;
+use crate::command_error::CommandError;
 
 /// Wait for the named library's organize writer, then run a mutation on it.
 pub(super) async fn organize<R: Runtime, T: Send + 'static, E: Into<CommandError>>(
@@ -21,7 +22,7 @@ pub(super) async fn organize<R: Runtime, T: Send + 'static, E: Into<CommandError
     library_id: String,
     action: impl FnOnce(&Library) -> Result<T, E> + Send + 'static,
 ) -> Result<T, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let library = writable(&app, &library_id)?;
         action(&library).map_err(Into::into)
     })
@@ -34,7 +35,7 @@ pub(super) async fn browse<R: Runtime, T: Send + 'static, E: Into<CommandError>>
     library_id: String,
     action: impl FnOnce(&Arc<Library>) -> Result<T, E> + Send + 'static,
 ) -> Result<T, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let library = readable(&app, &library_id)?;
         action(&library).map_err(Into::into)
     })
@@ -56,10 +57,11 @@ pub(super) fn lens<R: Runtime, T: Send + 'static>(
     + 'static,
 ) -> impl Future<Output = Result<T, CommandError>> {
     let site = Location::caller();
-    blocking(move || {
+    blocking::command(move || {
         app.state::<LibraryState>()
             .session
             .with_lens_at(safe_mode, hold, site, action)
+            .map_err(CommandError::from)
     })
 }
 
@@ -78,14 +80,30 @@ pub(super) fn current_lens<R: Runtime, T: Send + 'static>(
     + 'static,
 ) -> impl Future<Output = Result<T, CommandError>> {
     let site = Location::caller();
-    blocking(move || {
+    blocking::command(move || {
         app.state::<LibraryState>()
             .session
             .with_current_lens_at(site, stale, action)
     })
 }
 
+/// Read or record on the device registry. Takes only the registry lock: no transition, no permit.
+#[track_caller]
+pub(super) fn registry<R: Runtime, T: Send + 'static>(
+    app: AppHandle<R>,
+    action: impl FnOnce(&mut DeviceLibraries) -> Result<T, DeviceLibraryError> + Send + 'static,
+) -> impl Future<Output = Result<T, CommandError>> {
+    let site = Location::caller();
+    blocking::command(move || {
+        app.state::<LibraryState>()
+            .session
+            .with_libraries_at(site, action)
+            .map_err(CommandError::from)
+    })
+}
+
 /// Commit a registry change and finish forwarding or cleanup under the transition lock.
+/// A failed commit and a failed callback are both projected once, at this boundary.
 #[track_caller]
 pub(super) fn transition_commit<R: Runtime, P, T: Send + 'static>(
     app: AppHandle<R>,
@@ -93,10 +111,11 @@ pub(super) fn transition_commit<R: Runtime, P, T: Send + 'static>(
     after_commit: impl FnOnce(&AppHandle<R>, P) -> Result<T, CommandError> + Send + 'static,
 ) -> impl Future<Output = Result<T, CommandError>> {
     let site = Location::caller();
-    blocking(move || {
+    blocking::command(move || {
         app.state::<LibraryState>()
             .session
             .with_transition_commit_at(site, commit, |committed| after_commit(&app, committed))
+            .map_err(CommandError::from)
     })
 }
 
@@ -110,7 +129,7 @@ pub(crate) async fn commit_image<R: Runtime, P, T: Send + 'static>(
     prepare: impl FnOnce(&Arc<Library>, &str) -> Result<P, CommandError> + Send + 'static,
     apply: impl FnOnce(&AppHandle<R>, P) -> Result<T, CommandError> + Send + 'static,
 ) -> Result<T, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         VisibilityPermit::commit_image(
             &app.state::<LibraryState>().session,
             &library_id,
@@ -341,6 +360,10 @@ mod tests {
             concat!("with_visibility", "_commit"),
             concat!("capture", "_generation"),
             concat!("workspace::with", "_resources"),
+            // The core command wrapper and its bridges are gone; rejections are the shell's (#881).
+            concat!("kinshoko_core::", "CommandError"),
+            concat!("kinshoko_core::", "command_error"),
+            concat!("with_destination", "_command"),
         ];
         let offenders = sources()
             .into_iter()

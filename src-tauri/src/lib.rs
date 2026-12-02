@@ -13,6 +13,7 @@ macro_rules! command_handler {
 mod app_notice;
 mod backup;
 mod blocking;
+mod command_error;
 mod commands;
 mod data_dirs;
 mod desktop;

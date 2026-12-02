@@ -14,7 +14,7 @@ use image::RgbaImage;
 use kinshoko_core::Library;
 use kinshoko_core::library::{
     BrowseQuery, BrowseScope, ContentRating, Error, FactSource, ImageEdit, ImportSource,
-    LibraryEvent, SourceTag, TagEdit, TagNamespace, TagRef,
+    LibraryEvent, ReferenceGroupsCause, SourceTag, TagEdit, TagNamespace, TagRef,
 };
 use kinshoko_core::reference_groups::{GroupError, GroupUsage, ReferenceGroupUsage};
 
@@ -366,5 +366,84 @@ fn a_change_after_the_preview_rejects_the_deletion() {
         library
             .permanent_delete(&ids[..2], &preview.token, &groups)
             .is_err()
+    );
+}
+
+/// 交给界面的错误代码（JSON）与日志原文（#869）：迁移错误类型前后都不变。
+fn projected(error: Error) -> (serde_json::Value, String) {
+    let text = error.to_string();
+    let kind = kinshoko_core::error_projection::ErrorKind::from(error);
+    (serde_json::to_value(kind).unwrap(), text)
+}
+
+#[test]
+fn permanent_delete_failures_keep_their_codes_and_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let (library, ids) = library_with(dir.path(), 2, 1);
+    let groups = FakeGroups::default();
+    assert_eq!(
+        projected(
+            library
+                .preview_permanent_delete(&ids[1..], &groups)
+                .unwrap_err()
+        ),
+        (
+            serde_json::json!({ "code": "notInTrash" }),
+            "只能永久删除回收站里的图".to_owned()
+        )
+    );
+    let preview = library
+        .preview_permanent_delete(&ids[..1], &groups)
+        .unwrap();
+    library.edit(&ids[1..], &[ImageEdit::Delete]).unwrap();
+    assert_eq!(
+        projected(
+            library
+                .permanent_delete(&ids[..1], &preview.token, &groups)
+                .unwrap_err()
+        ),
+        (
+            serde_json::json!({ "code": "deletePreviewStale" }),
+            "回收站或参考组在确认前有变化，请重新查看将受影响的参考组".to_owned()
+        )
+    );
+    *groups.broken.borrow_mut() = true;
+    let unchecked = (
+        serde_json::json!({
+            "code": "referenceGroupsUnchecked",
+            "cause": { "code": "unknownGroup" }
+        }),
+        format!("无法核对参考组，未删除：{}", GroupError::UnknownGroup),
+    );
+    assert_eq!(
+        projected(
+            library
+                .preview_permanent_delete(&ids[..1], &groups)
+                .unwrap_err()
+        ),
+        unchecked
+    );
+    assert_eq!(
+        projected(
+            library
+                .permanent_delete(&ids[..1], &preview.token, &groups)
+                .unwrap_err()
+        ),
+        unchecked
+    );
+}
+
+/// 参考组没准备好（应用壳的桌面还没装好）也按“无法核对参考组”报，原因是没准备好。
+#[test]
+fn reference_groups_not_ready_is_an_unchecked_cause() {
+    assert_eq!(
+        projected(Error::reference_groups(ReferenceGroupsCause::NotReady)),
+        (
+            serde_json::json!({
+                "code": "referenceGroupsUnchecked",
+                "cause": { "code": "referenceGroupsNotReady" }
+            }),
+            "无法核对参考组，未删除：参考组还没有准备好".to_owned()
+        )
     );
 }

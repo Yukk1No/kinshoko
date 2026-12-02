@@ -7,14 +7,15 @@
 //! 把这三步封在一起，调用方只写准备与生效。
 
 use std::ops::ControlFlow;
+use std::panic::Location;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
-use super::{WorkspaceSession, lock, order};
-use crate::library::SafeMode;
+use super::{Hold, WorkspaceLensError, WorkspaceSession, lock, order};
+use crate::Library;
+use crate::library::{Error, SafeMode};
 use crate::safe_mode::{Lens, LensStale, SafeModeSnapshot};
-use crate::{CommandError, Library};
 
 /// 导入、打标与可见性许可共用的发布门。克隆后仍是同一扇门。
 #[derive(Debug, Clone, Default)]
@@ -215,22 +216,24 @@ impl<'a> VisibilityPermit<'a> {
         apply(&permit)
     }
 
-    /// 对一张图做对外动作：门外经 [`WorkspaceSession::visible_source`] 取到它的资料库并调用
-    /// `prepare`（解码等），进门后复核安全模式代次，并重新核对这张图仍然可见（分级可能已改进
-    /// 安全模式范围），才在门内调用 `apply`。
-    pub fn commit_image<P, T, E: From<CommandError>>(
+    /// 对一张图做对外动作：门外取到它的资料库（核对同 [`WorkspaceSession::visible_source`]）并
+    /// 调用 `prepare`（解码等），进门后复核安全模式代次，并重新核对这张图仍然可见（分级可能已
+    /// 改进安全模式范围），才在门内调用 `apply`。
+    #[track_caller]
+    pub fn commit_image<P, T, E: From<WorkspaceLensError>>(
         session: &'a WorkspaceSession,
         library_id: &str,
         image_id: &str,
         prepare: impl FnOnce(&Arc<Library>) -> Result<P, E>,
         apply: impl FnOnce(&VisibilityPermit<'_>, P) -> Result<T, E>,
     ) -> Result<T, E> {
+        let site = Location::caller();
         let grant = session.grant();
-        let library = session.visible_source(library_id, image_id)?;
+        let library = session.visible_image(library_id, image_id, site)?;
         let prepared = prepare(&library)?;
         let permit = session.visibility();
-        permit.confirm(&grant).map_err(CommandError::from)?;
-        session.visible_source(library_id, image_id)?;
+        permit.confirm(&grant).map_err(WorkspaceLensError::from)?;
+        session.visible_image(library_id, image_id, site)?;
         apply(&permit, prepared)
     }
 
@@ -252,5 +255,26 @@ impl<'a> VisibilityPermit<'a> {
             }
             std::thread::yield_now();
         }
+    }
+}
+
+impl WorkspaceSession {
+    /// [`Self::visible_source`] 与 [`VisibilityPermit::commit_image`] 共用：资料库读不到时报登记表的原因。
+    pub(super) fn visible_image(
+        &self,
+        library_id: &str,
+        image_id: &str,
+        site: &'static Location<'static>,
+    ) -> Result<Arc<Library>, WorkspaceLensError> {
+        let safe = self.safe_mode.current().on;
+        self.with_lens_at(safe, Hold::Stable, site, |workspace, device, catalog| {
+            if !workspace.contains(device, catalog, library_id, image_id, safe)? {
+                return Err(Error::UnknownImage.into());
+            }
+            Ok(device
+                .read(library_id)
+                .inspect(|library| library.set_safe_mode(safe)))
+        })?
+        .map_err(WorkspaceLensError::Device)
     }
 }

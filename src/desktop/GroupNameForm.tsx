@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { escapeKey } from "../keymap/escape";
 import { Tip } from "../ui/Tip";
 
 /**
@@ -37,11 +38,7 @@ export function GroupNameForm({
         if (filled && !busy) onSubmit();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !busy) {
-          e.preventDefault();
-          e.stopPropagation();
-          onCancel();
-        }
+        if (!busy && escapeKey(e)) onCancel();
       }}
     >
       <div className="group-name-head">

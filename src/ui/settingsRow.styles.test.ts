@@ -36,14 +36,60 @@ describe("settings row horizontal layout", () => {
     expect(end["max-width"]).toBe("55%");
   });
 
-  it("allows wide controls and long status text to wrap within the right-hand width limit", () => {
+  it("keeps select triggers single-line at control height (--h) with ellipsis overflow", () => {
     const end = rule(settings, ".k-set-row-main > .k-list-end");
     const select = rule(settings, ".k-set-row-main > .k-list-end > .k-select");
+    const baseSelect = rule(fields, ".k-select");
+    const value = rule(fields, ".k-select-value");
     expect(end["white-space"]).toBeUndefined();
     expect(select.width).toBe("240px");
     expect(select["max-width"]).toBe("100%");
     expect(select["min-width"]).toBe("0");
-    expect(rule(fields, ".k-select-value")["overflow-wrap"]).toBe("anywhere");
+    expect(baseSelect.height).toBe("var(--h)");
+    expect(value["white-space"]).toBe("nowrap");
+    expect(value.overflow).toBe("hidden");
+    expect(value["text-overflow"]).toBe("ellipsis");
+  });
+
+  it("stacks select controls onto a full-width second line while keeping status beside the select", () => {
+    const row = rule(settings, ".k-list-row.k-set-row");
+    expect(row.container).toBe("settings-row / inline-size");
+
+    const match = settings.match(/@container\s+settings-row\s*\(max-width:\s*(\d+)px\)\s*\{([\s\S]*?)\n\}/);
+    expect(match).not.toBeNull();
+    const breakpoint = Number(match![1]);
+    // Above the breakpoint, horizontal row must still leave >= 200px for the select after
+    // 24px horizontal padding, 28px icon, 24px gaps, and 12em (156px at 13px) label floor.
+    expect(breakpoint - 24 - 28 - 24 - 12 * 13).toBeGreaterThanOrEqual(200);
+
+    const block = match![2];
+    const wrappedMain = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select)");
+    expect(wrappedMain["flex-wrap"]).toBe("wrap");
+
+    const wrappedText = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select) > .k-list-text");
+    expect(wrappedText["min-width"]).toBe("0");
+
+    const wrappedTitle = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select) .k-list-title");
+    expect(wrappedTitle["overflow-wrap"]).toBe("break-word");
+
+    const wrappedEnd = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end");
+    expect(wrappedEnd.flex).toBe("1 0 100%");
+    expect(wrappedEnd["max-width"]).toBe("100%");
+    expect(wrappedEnd["flex-wrap"]).toBeUndefined();
+
+    const wrappedSelect = rule(block, ".k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-select");
+    expect(wrappedSelect.flex).toBe("1 1 0");
+    expect(wrappedSelect.width).toBe("auto");
+
+    const indentMatch = settings.match(
+      /@container\s+settings-row\s*\(min-width:\s*280px\)\s+and\s+\(max-width:\s*440px\)\s*\{([\s\S]*?)\n\}/,
+    );
+    expect(indentMatch).not.toBeNull();
+    const indentedEnd = rule(
+      indentMatch![1],
+      ".k-set-row-main:has(> .k-list-icon):has(> .k-list-end > .k-select) > .k-list-end",
+    );
+    expect(indentedEnd["padding-left"]).toBe("40px");
   });
 });
 

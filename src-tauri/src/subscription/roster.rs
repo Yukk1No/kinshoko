@@ -2,8 +2,9 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::blocking::blocking;
-use kinshoko_core::command_error::{CommandError, ErrorKind};
+use crate::blocking::command;
+use crate::command_error::CommandError;
+use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::subscription::pixiv::{Artist, LoginState, PixivSource, artist_id};
 use kinshoko_core::subscription::{
     NewSubscription, RANKING_TOPS, SourceError, SourceId, Subscription, Target, schedule,
@@ -13,7 +14,7 @@ use tauri::AppHandle;
 use super::{enabled, now_ms, publish, require, switched_off};
 
 /// 订阅来源的请求没成。
-fn source_failed(reason: SourceError) -> CommandError {
+pub(super) fn source_failed(reason: SourceError) -> CommandError {
     CommandError::new(
         ErrorKind::SubscriptionSource {
             reason: reason.clone(),
@@ -48,7 +49,7 @@ pub(super) async fn ask_pixiv<T: Send + 'static>(
         state.foreground_cancel.clone(),
     );
     let store = state.store.clone();
-    let result = blocking(move || Ok(ask(&mut source))).await?;
+    let result = command(move || Ok(ask(&mut source))).await?;
     match result {
         Ok(value) => Ok(value),
         Err(SourceError::RateLimited) => {

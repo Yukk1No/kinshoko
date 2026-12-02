@@ -55,6 +55,7 @@ export function InterfaceLanguageSetting({ onError }: { onError: (message: strin
         value={choice}
         onChange={change}
         options={CHOICES.map((value) => ({ value, label: t(`general.languages.${value}`) }))}
+        fit
       />
     </SettingsRow>
   );

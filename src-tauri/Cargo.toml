@@ -12,7 +12,7 @@ name = "kinshoko_app"
 crate-type = ["rlib"]
 
 [build-dependencies]
-syn = { version = "2", features = ["full"] }
+syn = { version = "2", features = ["full", "visit"] }
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
@@ -43,6 +43,7 @@ cosmic-text = { version = "0.19", default-features = false, features = ["std", "
 sys-locale = "0.3.2"
 
 [dev-dependencies]
+syn = { version = "2", features = ["full", "visit"] }
 # 更新安装的测试用模拟运行时，走真实的 updater 插件下载。
 tauri = { version = "2", features = ["test"] }
 image = { version = "0.25", default-features = false, features = ["bmp"] }

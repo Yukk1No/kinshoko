@@ -1,0 +1,303 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { CollectedWork } from "../bindings/CollectedWork";
+import type { PixivWork } from "../bindings/PixivWork";
+import type { SaveDestination } from "../bindings/SaveDestination";
+import { SaveDestinationProvider } from "../library/SaveDestination";
+import { type FakeBackend, fakeBackend } from "../test/backend";
+import { forgetPageSizes } from "./pageSizes";
+import { PixivHome } from "./PixivHome";
+import { card, prepare, work } from "./PixivCollect.fixtures";
+import { findViewer, viewer, viewerImage, viewerTitle } from "./PixivViewer.fixtures";
+
+// 订阅墙上的一摞与托盘（#734）：一格代表一个作品；点张数开托盘，各页按 pixiv 页序；托盘里的选择、键盘、Esc 与
+// 点外部同图片墙的图集托盘；各页的尺寸读好了托盘才打开，托盘外的格子不先按错的比例排再跳。
+
+/** 读预览图尺寸的请求：用例自己决定什么时候读好。 */
+const loads: { src: string; done: (size: { width: number; height: number } | null) => void }[] = [];
+vi.mock("./imageSize", () => ({
+  loadImageSize: (src: string) => new Promise((done) => loads.push({ src, done })),
+}));
+
+function finishLoads(size = { width: 800, height: 600 }) {
+  act(() => {
+    for (const load of loads.splice(0)) load.done(size);
+  });
+}
+
+const pages = (id: string, count: number) =>
+  Array.from({ length: count }, (_, p) => ({
+    preview: `https://i.pximg.net/c/540x540_70/img-master/${id}_p${p}.jpg`,
+    large: `https://i.pximg.net/c/600x1200_90/img-master/${id}_p${p}.jpg`,
+    original: `https://i.pximg.net/img-original/${id}_p${p}.png`,
+  }));
+
+const library = { id: "L", name: "参考库", root: "C:/l" };
+const libraries = [{ library, unavailable: null }];
+let fake: FakeBackend;
+let stored: CollectedWork[];
+let works: PixivWork[];
+
+beforeEach(() => {
+  prepare();
+  forgetPageSizes();
+  loads.splice(0);
+  stored = [{ workId: "5", libraryId: "L", pages: [0, 2] }];
+  works = [
+    work("1"),
+    work("5", { pages: pages("5", 3) }),
+    work("6", { pages: pages("6", 2) }),
+    work("7", { kind: "animation", pages: [{ ...pages("7", 1)[0], original: null }] }),
+    work("8"),
+    work("9"),
+  ];
+  const destination: SaveDestination = { libraryId: "L", folderId: null };
+  fake = fakeBackend({
+    workspace_directories: {
+      status: { revision: "test", libraries },
+      registrationOrder: [],
+      providers: libraries.map((registration) => ({
+        registration,
+        sidebar: { all: 0, trash: 0, folders: [] },
+        unassigned: 0,
+        descendants: {},
+      })),
+    },
+    save_memory: () => ({ importDestination: null, newLibraryParent: null, pixivDestination: destination }),
+    subscription_browse: (args) =>
+      (args.feed as { kind: string }).kind === "following" ? { works, next: null } : { works: [], next: null },
+    subscription_collected: (args) => stored.filter((w) => (args.workIds as string[]).includes(w.workId)),
+    subscription_set_bookmark: null,
+    subscription_collect: (args) => {
+      const w = args.work as PixivWork;
+      const chosen = (args.pages as number[] | null) ?? w.pages.map((_, i) => i);
+      stored.push({ workId: w.id, libraryId: "L", pages: chosen });
+      return { collected: chosen.length, already: 0, failed: 0, skipped: false };
+    },
+  });
+});
+afterEach(cleanup);
+
+function renderHome(safe = false) {
+  const view = render(
+    <SaveDestinationProvider safe={false}>
+      <PixivHome safe={safe} />
+    </SaveDestinationProvider>,
+  );
+  return {
+    ...view,
+    rerender: (next: boolean) =>
+      view.rerender(
+        <SaveDestinationProvider safe={false}>
+          <PixivHome safe={next} />
+        </SaveDestinationProvider>,
+      ),
+  };
+}
+
+const tray = () => document.querySelector("[data-wall-tray]");
+const pageCards = () =>
+  screen.queryAllByRole("option", { name: /作品5，第 \d 页/ }).map((o) => o.getAttribute("aria-label"));
+const top = (el: HTMLElement) => el.style.top;
+
+async function openTrayOf5() {
+  fireEvent.click(await screen.findByRole("button", { name: "3 页" }));
+  finishLoads();
+  await screen.findByRole("option", { name: "作品5，第 1 页" });
+}
+
+describe("订阅墙上的一摞与托盘", () => {
+  it("多页作品叠成一摞，单页作品与动图不叠", async () => {
+    renderHome();
+    const stack = await screen.findByRole("option", { name: "作品5，画师" });
+    expect(stack.classList.contains("is-stack")).toBe(true);
+    expect(stack.querySelectorAll(".k-media-sheet").length).toBe(2);
+    expect(card("作品1，画师").classList.contains("is-stack")).toBe(false);
+    expect(card("作品7，画师").classList.contains("is-stack")).toBe(false);
+    expect(screen.getByRole("button", { name: "2 页" })).toBeTruthy();
+  });
+
+  it("点张数先读各页尺寸，读好了才开托盘；读的时候墙不动，张数按钮在转圈", async () => {
+    renderHome();
+    await screen.findByRole("option", { name: "作品9，画师" });
+    const before = top(card("作品9，画师"));
+    fireEvent.click(screen.getByRole("button", { name: "3 页" }));
+    // 只读第 2、3 页：第 1 页的尺寸 pixiv 给了。
+    expect(loads.map((l) => l.src)).toEqual([expect.stringContaining("5_p1.jpg"), expect.stringContaining("5_p2.jpg")]);
+    const waiting = screen.getByRole("button", { name: "正在读取各页" });
+    expect(waiting.getAttribute("aria-busy")).toBe("true");
+    expect(tray()).toBeNull();
+    expect(top(card("作品9，画师"))).toBe(before);
+
+    finishLoads();
+    expect(await screen.findByRole("option", { name: "作品5，第 1 页" })).toBeTruthy();
+    expect(tray()).not.toBeNull();
+    expect(pageCards()).toEqual(["作品5，第 1 页", "作品5，第 2 页", "作品5，第 3 页"]);
+    // 托盘里的页按页序显示各页的预览图。
+    expect(card("作品5，第 3 页").querySelector("img")?.getAttribute("src")).toContain("5_p2.jpg");
+    // 焦点落到第 1 页。
+    expect(document.activeElement).toBe(card("作品5，第 1 页"));
+
+    // 关上再开：尺寸记下了，不再读，托盘直接开。
+    fireEvent.keyDown(card("作品5，第 1 页"), { key: "Escape" });
+    expect(tray()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "3 页" }));
+    expect(loads).toHaveLength(0);
+    expect(tray()).not.toBeNull();
+  });
+
+  it("读尺寸时点到别处就不再开托盘", async () => {
+    renderHome();
+    fireEvent.click(await screen.findByRole("button", { name: "3 页" }));
+    fireEvent.pointerDown(card("作品1，画师"));
+    finishLoads();
+    await waitFor(() => expect(screen.getByRole("button", { name: "3 页" })).toBeTruthy());
+    expect(tray()).toBeNull();
+  });
+
+  it("读尺寸时用方向键离开这一摞也不再开托盘", async () => {
+    renderHome();
+    const stack = await screen.findByRole("option", { name: "作品5，画师" });
+    stack.focus();
+    fireEvent.keyDown(stack, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "正在读取各页" })).toBeTruthy();
+    fireEvent.keyDown(stack, { key: "ArrowRight" });
+    finishLoads();
+    await waitFor(() => expect(screen.getByRole("button", { name: "3 页" })).toBeTruthy());
+    expect(tray()).toBeNull();
+    expect(document.activeElement).not.toBe(stack);
+  });
+
+  it("托盘里的选择、Esc 两段与焦点回到这一摞，同图片墙", async () => {
+    renderHome();
+    await openTrayOf5();
+    const selected = () =>
+      screen
+        .getAllByRole("option")
+        .filter((o) => o.getAttribute("aria-selected") === "true")
+        .map((o) => o.getAttribute("aria-label"));
+    fireEvent.click(card("作品5，第 2 页"));
+    expect(selected()).toEqual(["作品5，第 2 页"]);
+    fireEvent.click(card("作品5，第 3 页"), { ctrlKey: true });
+    expect(selected()).toEqual(["作品5，第 2 页", "作品5，第 3 页"]);
+    // 页角的勾也增减选择。
+    fireEvent.click(screen.getByRole("checkbox", { name: "第 1 页" }));
+    expect(selected()).toEqual(["作品5，第 1 页", "作品5，第 2 页", "作品5，第 3 页"]);
+    fireEvent.keyDown(card("作品5，第 2 页"), { key: "Escape" });
+    expect(selected()).toEqual([]);
+    expect(tray()).not.toBeNull();
+    card("作品5，第 2 页").focus();
+    fireEvent.keyDown(card("作品5，第 2 页"), { key: "Escape" });
+    expect(tray()).toBeNull();
+    expect(document.activeElement).toBe(card("作品5，画师"));
+  });
+
+  it("点托盘外的作品关托盘并选中它；同一时刻只开一个托盘", async () => {
+    renderHome();
+    await openTrayOf5();
+    fireEvent.click(screen.getByRole("button", { name: "2 页" }));
+    finishLoads();
+    await screen.findByRole("option", { name: "作品6，第 2 页" });
+    expect(pageCards()).toEqual([]);
+    expect(document.querySelectorAll("[data-wall-tray]")).toHaveLength(1);
+
+    fireEvent.click(card("作品1，画师"));
+    expect(tray()).toBeNull();
+    expect(card("作品1，画师").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("作品离开结果时托盘关上", async () => {
+    works = works.map((w) => (w.id === "5" ? { ...w, explicit: true } : w));
+    const view = renderHome();
+    await openTrayOf5();
+    // 打开安全模式：pixiv 标为 R-18 的作品5离开墙。
+    view.rerender(true);
+    expect(tray()).toBeNull();
+    expect(screen.queryByRole("option", { name: /作品5/ })).toBeNull();
+  });
+
+  it("从托盘的页打开看那一页，回来焦点在那一页，托盘还开着", async () => {
+    renderHome();
+    await openTrayOf5();
+    fireEvent.keyDown(card("作品5，第 3 页"), { key: "Enter" });
+    expect(viewerTitle()).toBe("作品5，第 3 页");
+    expect(viewerImage()?.getAttribute("src")).toContain("img-original/5_p2.png");
+    fireEvent.keyDown(viewer(), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(card("作品5，第 3 页")));
+    expect(tray()).not.toBeNull();
+  });
+
+  it("托盘里的页按页显示已收，不带 pixiv 收藏的心形与收藏按钮", async () => {
+    renderHome();
+    await openTrayOf5();
+    const corner = (name: string) => within(card(name));
+    await waitFor(() => expect(corner("作品5，第 1 页").queryByText("已收")).toBeTruthy());
+    expect(corner("作品5，第 2 页").queryByText("已收")).toBeNull();
+    expect(corner("作品5，第 3 页").queryByText("已收")).toBeTruthy();
+    expect(document.querySelector(`.pw-card.is-tray-page .pw-bookmarked`)).toBeNull();
+    expect(screen.queryByRole("button", { name: "收藏作品5" })).toBeNull();
+  });
+
+  it("详情面板随托盘里选中的页更新，“只收这一页”只收那一页", async () => {
+    renderHome();
+    await openTrayOf5();
+    fireEvent.click(card("作品5，第 2 页"));
+    fireEvent.keyDown(document.body, { key: "i" });
+    const panel = screen.getByRole("complementary", { name: "详情" });
+    expect(within(panel).getByRole("heading", { name: "第 2 页，共 3 页" })).toBeTruthy();
+    expect(within(panel).getByText("这一页").nextElementSibling?.textContent).toBe("未收");
+    expect(within(panel).getByText("整件作品").nextElementSibling?.textContent).toBe("已收 2 / 3 页");
+    expect(within(panel).queryByRole("button", { name: "收藏" })).toBeNull();
+
+    fireEvent.click(card("作品5，第 3 页"));
+    expect(within(panel).getByRole("heading", { name: "第 3 页，共 3 页" })).toBeTruthy();
+    expect(within(panel).getByText("这一页").nextElementSibling?.textContent).toBe("已收");
+
+    fireEvent.click(card("作品5，第 2 页"));
+    fireEvent.click(within(panel).getByRole("button", { name: "只收这一页" }));
+    await waitFor(() => expect(fake.calls("subscription_collect")).toHaveLength(1));
+    expect(fake.calls("subscription_collect")[0].args.pages).toEqual([1]);
+    await waitFor(() => expect(within(panel).getByText("整件作品").nextElementSibling?.textContent).toBe("已收"));
+
+    // 几页时显示页数；托盘关上后选中的是这一摞，详情回到整件作品。
+    fireEvent.click(card("作品5，第 3 页"), { ctrlKey: true });
+    expect(within(panel).getByRole("heading", { name: "已选 2 页" })).toBeTruthy();
+    fireEvent.click(card("作品5，第 1 页"));
+    fireEvent.keyDown(card("作品5，第 1 页"), { key: "Escape" });
+    fireEvent.keyDown(card("作品5，第 1 页"), { key: "Escape" });
+    expect(tray()).toBeNull();
+    fireEvent.click(card("作品5，画师"));
+    expect(within(panel).getByRole("heading", { name: "作品5" })).toBeTruthy();
+  });
+  it("右键一摞“打开”从第 1 页看，回来焦点在这一摞；右键托盘里的页是按页的菜单", async () => {
+    renderHome();
+    const labels = (menu: HTMLElement) =>
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.querySelector(".k-item-label")?.textContent);
+    fireEvent.contextMenu(await screen.findByRole("option", { name: "作品5，画师" }));
+    let menu = await screen.findByRole("menu", { name: "作品5，画师" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^打开/ }));
+    await findViewer();
+    expect(viewerTitle()).toBe("作品5，第 1 页");
+    expect(tray()).toBeNull();
+    fireEvent.keyDown(viewer(), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(card("作品5，画师")));
+
+    await openTrayOf5();
+    fireEvent.contextMenu(card("作品5，第 2 页"));
+    menu = await screen.findByRole("menu", { name: "作品5，第 2 页" });
+    expect(labels(menu)).toEqual(["打开", "只收这一页", "收到别处…", "在 pixiv 打开"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /只收这一页/ }));
+    await waitFor(() => expect(fake.calls("subscription_collect")).toHaveLength(1));
+    expect(fake.calls("subscription_collect")[0].args.pages).toEqual([1]);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    // 几页：菜单是这几页的收图，没有打开。
+    fireEvent.click(card("作品5，第 1 页"));
+    fireEvent.click(card("作品5，第 3 页"), { ctrlKey: true });
+    fireEvent.contextMenu(card("作品5，第 3 页"));
+    menu = await screen.findByRole("menu", { name: "已选 2 页" });
+    expect(labels(menu)).toEqual(["再收一次", "收到别处…", "在 pixiv 打开"]);
+  });
+});

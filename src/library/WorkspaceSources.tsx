@@ -2,6 +2,7 @@ import type { WorkspaceSource } from "../bindings/WorkspaceSource";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import { useTranslation } from "react-i18next";
 import { describeCommandError } from "../ipc/commandError";
+import { escapeKey } from "../keymap/escape";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { WorkspaceSourceEditor } from "./WorkspaceSourceEditor";
 import { Segmented } from "../ui/Segmented";
@@ -56,10 +57,7 @@ export function WorkspaceSources({
       className="workspace-sources"
       aria-label={t("label")}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          onClose();
-        }
+        if (escapeKey(e)) onClose();
       }}
     >
       {card.sources.length > 1 && (

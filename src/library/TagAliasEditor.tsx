@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TagLabel } from "../bindings/TagLabel";
 import type { Vocabulary } from "../bindings/Vocabulary";
 import { addTagAlias, isLensChanged, removeTagAlias, vocabulary, tagNameConflictTags } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import type { CatalogTag } from "../bindings/CatalogTag";
 import { nameConflict } from "../tags/nameConflict";
 import { NameConflictWarning } from "../tags/NameConflictWarning";
@@ -68,16 +68,7 @@ export function AliasEditor({
   const others = conflictMirror.value ?? [];
 
   // 词表读取失败报告一次；同一份失败不重复上报。重名对照的失败按原样忽略。
-  const reported = useRef<unknown>(null);
-  useEffect(() => {
-    if (vocabularyMirror.error === null) {
-      reported.current = null;
-      return;
-    }
-    if (reported.current === vocabularyMirror.error) return;
-    reported.current = vocabularyMirror.error;
-    onError(vocabularyMirror.error);
-  }, [vocabularyMirror.error, onError]);
+  useMirrorErrorReport(vocabularyMirror.error, onError);
 
   const add = () => {
     const alias = draft.trim();

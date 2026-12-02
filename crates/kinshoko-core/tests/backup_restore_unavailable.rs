@@ -34,7 +34,7 @@ fn backup_database_write_failure_child() {
     assert_eq!(failed.problems.len(), 1);
     assert_eq!(
         failed.problems[0].kind,
-        kinshoko_core::command_error::ErrorKind::BackupTargetDiskFull
+        kinshoko_core::error_projection::ErrorKind::BackupTargetDiskFull
     );
     let snapshots = target.snapshots().unwrap();
     assert_eq!(snapshots.len(), 1);

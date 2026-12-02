@@ -289,6 +289,7 @@ export function BackupSettings() {
               { value: "all", label: t("all") },
               { value: "libraries", label: t("selected") },
             ]}
+            fit
           />
         </SettingsRow>
         <RestoreView onError={(e) => setError(errorText(e))} />

@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::command_error::{CommandError, ErrorKind};
+use crate::error_projection::ErrorKind;
 use crate::library::PermanentDeletePreview;
 
 /// 批量操作里的一张图：它所在的图库与在那个图库里的 id。
@@ -26,15 +26,16 @@ pub struct LibraryBatch {
     pub image_ids: Vec<String>,
 }
 
+// `E` 是调用方的命令拒绝，界面上只看到它的错误代码（#869）。下面的 `LibraryBatchFailure` 同此。
 /// 一个图库的永久删除预览；这个图库核对不了时只有 `error`。
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct LibraryDeletePreview {
+#[ts(export, concrete(E = ErrorKind))]
+pub struct LibraryDeletePreview<E> {
     pub library_id: String,
     pub preview: Option<PermanentDeletePreview>,
     #[ts(as = "Option<ErrorKind>")]
-    pub error: Option<CommandError>,
+    pub error: Option<E>,
 }
 
 /// 按预览确认后交回的一组：图库、它的图与预览令牌。
@@ -50,11 +51,11 @@ pub struct LibraryDeleteToken {
 /// 一个图库这次没有完成的原因；全部完成时批量结果为空。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct LibraryBatchFailure {
+#[ts(export, concrete(E = ErrorKind))]
+pub struct LibraryBatchFailure<E> {
     pub library_id: String,
     #[ts(as = "ErrorKind")]
-    pub error: CommandError,
+    pub error: E,
 }
 
 /// 按图库分组，图库按第一次出现的先后，组内去重并保持先后。

@@ -1,11 +1,12 @@
 //! 导入预览经可见性许可的三条流程：打开、关闭、分块读取。安全模式开启时导入回执里被封印的
 //! 重复图只有经画师明确同意（打开预览）才显示；同意随任何一次安全模式提交、窗口关闭或下一次
 //! 打开作废，作废之后不会再有下一块字节。
+//!
+//! 失败保留会话的错误类型 [`WorkspaceLensError`]，由应用壳投影成错误代码（#872）。
 
 use std::ops::ControlFlow;
 
-use super::{Grant, VisibilityPermit, WorkspaceSession};
-use crate::CommandError;
+use super::{Grant, VisibilityPermit, WorkspaceLensError, WorkspaceSession};
 use crate::library::Error;
 use crate::safe_mode::LensStale;
 use crate::tag_catalog::CatalogError;
@@ -22,25 +23,25 @@ impl WorkspaceSession {
     }
 
     /// 打开 `library_id` 里导入任务 `task_id` 的预览。`grant` 来自 [`Self::begin_import_preview`]；
-    /// 其间又开始了一次预览、预览被作废或安全模式提交过，得到 [`Error::LensChanged`]。
+    /// 其间又开始了一次预览、预览被作废或安全模式提交过，得到投影为 [`Error::LensChanged`] 的错误。
     pub fn open_import_preview(
         &self,
         grant: Grant,
         library_id: &str,
         task_id: &str,
-    ) -> Result<ImportPreviewSession, CommandError> {
+    ) -> Result<ImportPreviewSession, WorkspaceLensError> {
         VisibilityPermit::commit_with(
             self,
             grant,
-            || Ok::<_, CommandError>(()),
+            || Ok::<_, WorkspaceLensError>(()),
             |permit, ()| {
-                let session = self.with_resources(|w, d, c| {
+                let session = self.with_workspace_resources(|w, d, c| {
                     w.open_import_preview(d, c, library_id, task_id, true)
                 })?;
                 // 窗口线程不进门就能作废（[`Self::fence_import_preview`]）：打开之后再复核一次。
                 if permit.confirm(&grant).is_err() {
                     permit.close_import_preview(Some(&session.id));
-                    return Err(Error::LensChanged.into());
+                    return Err(CatalogError::from(Error::LensChanged).into());
                 }
                 Ok(session)
             },
@@ -54,7 +55,8 @@ impl WorkspaceSession {
 
     /// 读取预览 `session_id` 里的 `item_id`，按 [`IMPORT_PREVIEW_CHUNK_BYTES`] 分块交给 `send`，
     /// 最后一次是空块。`grant` 来自 [`Self::import_preview_grant`]，在发起请求时取。锁外解析，
-    /// 门内完成；每一块都单独进门复核，作废之后不会再调用 `send`。
+    /// 门内完成；每一块都单独进门复核，作废之后不会再调用 `send`。`send` 失败时停下，不再发下一块，
+    /// 它的错误原样报出。
     pub fn read_import_preview(
         &self,
         grant: Grant,
@@ -62,19 +64,21 @@ impl WorkspaceSession {
         item_id: &str,
         target_px: u32,
         mut send: impl FnMut(&[u8]) -> Result<(), CatalogError>,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), WorkspaceLensError> {
         grant.lens().confirm(&self.safe_mode)?;
         let content = VisibilityPermit::commit_with(
             self,
             grant,
             || {
-                let request = self.with_resources(|w, d, c| {
+                let request = self.with_workspace_resources(|w, d, c| {
                     w.prepare_import_preview(d, c, session_id, item_id, true, target_px)
                 })?;
-                request.resolve().map_err(CommandError::from)
+                request.resolve().map_err(WorkspaceLensError::from)
             },
             |_, resolved| {
-                self.with_resources(|w, d, c| w.complete_import_preview(d, c, resolved, true))
+                self.with_workspace_resources(|w, d, c| {
+                    w.complete_import_preview(d, c, resolved, true)
+                })
             },
         )?;
         let mut offset = 0;
@@ -89,9 +93,9 @@ impl WorkspaceSession {
                         true,
                         &mut send,
                     ))
-                })?
-                .map_err(CommandError::from)?;
-            Ok::<_, CommandError>(if is_end {
+                })
+                .map_err(WorkspaceLensError::Device)??;
+            Ok::<_, WorkspaceLensError>(if is_end {
                 ControlFlow::Break(())
             } else {
                 ControlFlow::Continue(())

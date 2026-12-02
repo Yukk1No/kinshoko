@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefCallback } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { Keys } from "./Keys";
@@ -50,6 +50,7 @@ export function Dock({
   className = "",
   readout,
   tone,
+  buttonRef,
 }: {
   items: DockItem[];
   value?: string | null;
@@ -58,6 +59,7 @@ export function Dock({
   className?: string;
   readout?: ReactNode;
   tone?: "dark";
+  buttonRef?: RefCallback<HTMLButtonElement>;
 }) {
   const { t } = useTranslation("shell");
   const label = labelProp ?? t("dock");
@@ -77,8 +79,14 @@ export function Dock({
   // The label rides over the centre of the hovered slot, measured from the real layout.
   // biome-ignore lint/correctness/useExhaustiveDependencies(items.length): 项数变了各格位置会变，重新量
   useLayoutEffect(() => {
-    const cell = hovered ? root.current?.querySelector<HTMLElement>(`[data-dock-id="${hovered}"]`) : null;
-    if (cell) setTipX(cell.offsetLeft + cell.offsetWidth / 2);
+    const dock = root.current;
+    const cell = hovered ? dock?.querySelector<HTMLElement>(`[data-dock-id="${hovered}"]`) : null;
+    if (!dock || !cell) return;
+    const measure = () => setTipX(cell.offsetLeft + cell.offsetWidth / 2);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(dock);
+    return () => observer.disconnect();
   }, [hovered, items.length]);
   const focusItem = (id: string) =>
     root.current?.querySelector<HTMLElement>(`[data-dock-id="${id}"] > .k-dock-item`)?.focus();
@@ -152,6 +160,8 @@ export function Dock({
                   onOpenChange={(next) => setOpen(next ? item.id : null)}
                 >
                   <Menu.Trigger
+                    ref={buttonRef}
+                    data-kubai-trigger=""
                     className={`k-dock-item${item.tone ? ` is-${item.tone}` : ""}`}
                     aria-label={item.label}
                     disabled={item.disabled}
@@ -167,7 +177,9 @@ export function Dock({
                 </Menu.Root>
               ) : (
                 <motion.button
+                  ref={buttonRef}
                   type="button"
+                  data-kubai-trigger=""
                   className={`k-dock-item${item.tone ? ` is-${item.tone}` : ""}`}
                   aria-pressed={item.tray ? undefined : (item.pressed ?? value === item.id)}
                   aria-label={

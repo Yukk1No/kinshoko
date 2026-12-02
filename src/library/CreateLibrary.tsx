@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { DialogShell } from "../ui/DialogShell";
 import { ChevronLeft, FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -23,21 +23,27 @@ function preview(parent: string, name: string) {
  */
 export function NewLibraryFields({
   value,
-  onChange,
+  onNameChange,
+  onChoose,
+  picking,
   disabled,
   compact = false,
 }: {
   value: NewLibraryDraft;
-  onChange: (patch: Partial<NewLibraryDraft>) => void;
+  onNameChange: (name: string) => void;
+  onChoose: () => void;
+  picking: boolean;
   disabled?: boolean;
   compact?: boolean;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "create" });
   const ids = useId();
-  const choose = async () => {
-    const picked = await pickFolder();
-    if (picked) onChange({ parent: picked });
-  };
+  const chooser = useRef<HTMLButtonElement>(null);
+  const wasPicking = useRef(false);
+  useLayoutEffect(() => {
+    if (wasPicking.current && !picking) chooser.current?.focus();
+    wasPicking.current = picking;
+  }, [picking]);
   const path = value.parent ? preview(value.parent, value.name.trim() || "…") : t("notChosen");
   const chooseLabel = compact && value.parent ? t("change") : t("choose");
   if (compact)
@@ -48,7 +54,7 @@ export function NewLibraryFields({
             aria-label={t("name")}
             value={value.name}
             disabled={disabled}
-            onChange={(e) => onChange({ name: e.target.value })}
+            onChange={(e) => onNameChange(e.target.value)}
           />
         </span>
         <div className={`create-library-path is-compact${value.parent ? " is-set" : ""}`}>
@@ -56,7 +62,7 @@ export function NewLibraryFields({
           <Tip label={value.parent} align="start">
             <span className="create-library-path-text">{path}</span>
           </Tip>
-          <button type="button" className="k-btn is-sm" disabled={disabled} onClick={() => void choose()}>
+          <button ref={chooser} type="button" className="k-btn is-sm" disabled={disabled} onClick={onChoose}>
             <span className="k-label">{chooseLabel}</span>
           </button>
         </div>
@@ -70,7 +76,7 @@ export function NewLibraryFields({
           className="k-input"
           value={value.name}
           disabled={disabled}
-          onChange={(e) => onChange({ name: e.target.value })}
+          onChange={(e) => onNameChange(e.target.value)}
         />
       </label>
       <div className="k-field" role="group" aria-labelledby={`${ids}-loc`}>
@@ -82,7 +88,7 @@ export function NewLibraryFields({
           <Tip label={value.parent} align="start">
             <span className="create-library-path-text">{path}</span>
           </Tip>
-          <button type="button" className="k-btn is-sm" disabled={disabled} onClick={() => void choose()}>
+          <button ref={chooser} type="button" className="k-btn is-sm" disabled={disabled} onClick={onChoose}>
             <span className="k-label">{chooseLabel}</span>
           </button>
         </div>
@@ -115,7 +121,9 @@ function useNewLibraryForm({
     parent: chosen ?? createLibraryParentPrefill(memory.newLibraryParent, providers, pictures),
   };
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const busy = creating || picking;
   const ready = !!draft.parent && !!draft.name.trim() && !busy;
 
   useEffect(() => {
@@ -131,14 +139,22 @@ function useNewLibraryForm({
     };
   }, []);
 
-  const changeDraft = (patch: Partial<NewLibraryDraft>) => {
-    if (patch.name !== undefined) setName(patch.name);
-    if (patch.parent) setChosen(patch.parent);
+  const choose = async () => {
+    if (busy) return;
+    setPicking(true);
+    try {
+      const picked = await pickFolder();
+      if (picked) setChosen(picked);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setPicking(false);
+    }
   };
 
   const create = async () => {
-    if (!draft.parent) return;
-    setBusy(true);
+    if (!ready || !draft.parent) return;
+    setCreating(true);
     onBusyChange?.(true);
     setError(null);
     try {
@@ -148,12 +164,12 @@ function useNewLibraryForm({
     } catch (e) {
       setError(errorText(e));
     } finally {
-      setBusy(false);
+      setCreating(false);
       onBusyChange?.(false);
     }
   };
 
-  return { draft, busy, ready, error, changeDraft, create };
+  return { draft, busy, picking, ready, error, setName, choose, create };
 }
 
 /**
@@ -173,7 +189,13 @@ function NewLibraryForm({
   const form = useNewLibraryForm({ opens, onCreated, onBusyChange });
   return (
     <>
-      <NewLibraryFields value={form.draft} disabled={form.busy} onChange={form.changeDraft} />
+      <NewLibraryFields
+        value={form.draft}
+        picking={form.picking}
+        disabled={form.busy}
+        onNameChange={form.setName}
+        onChoose={() => void form.choose()}
+      />
       {form.error && (
         <p className="k-error-text" role="alert">
           {form.error}
@@ -272,7 +294,13 @@ export function CreateLibraryDialog({
         </>
       }
     >
-      <NewLibraryFields value={form.draft} disabled={form.busy} onChange={form.changeDraft} />
+      <NewLibraryFields
+        value={form.draft}
+        picking={form.picking}
+        disabled={form.busy}
+        onNameChange={form.setName}
+        onChoose={() => void form.choose()}
+      />
       {form.error && (
         <p className="k-error-text" role="alert">
           {form.error}

@@ -8,14 +8,15 @@
 | --- | --- | --- |
 | [Base UI](https://mui.com/base-ui/) `@base-ui/react` · MIT | 交互基础层 | 无样式组件，覆盖菜单、右键菜单、下拉选择、可搜索选择、浮层、对话框、提醒对话框、标签页、开关、滑块、轻提示、提示、滚动区、分段切换。键盘与读屏行为由库负责，样式直接套本项目的令牌。 |
 | [motion](https://motion.dev/) · MIT | 动效 | 驱动弹簧档位与布局过渡（悬停高亮、指示块滑动）。必须遵守减弱动效。 |
-| [lucide-react](https://lucide.dev/) · ISC | 通用图标 | 图标轨 20 px、线宽 1.75；界面内 13–16 px。 |
+| [Kubai Icons](https://icons.kubai.design/) `kubai-icons-react` · MIT | 通用图标 | 只用线性风格（`kubai-icons-react/line`），规则见 [icons.md](icons.md)。库里没有的用它的技能照同样规则画；技能本身是 source-available，不进仓库。 |
+| [lucide-react](https://lucide.dev/) · ISC | 旧的通用图标 | 正在换成 Kubai，新界面不用。 |
 | [Fluid Functionalism](https://github.com/mickadesign/fluid-functionalism) · MIT | 交互与动效规范 | 移植了无依赖的 `use-fluid-hover`（高亮滑到离指针最近的行，空隙里点击落到被高亮的行）与 `springs` 动效档位，从 `src/ui/motion.ts` 再导出，保留原版权声明。本项目只用 moderate 一档，在 `FluidList` 的悬停高亮上。原库的组件样式写在 Tailwind 类名里，不直接搬，用本项目令牌重写。 |
 | [Arc Library](https://github.com/kuratlielia/arc-library) · MIT | 按钮与 Dock 的参照 | 开源部分提供 button、split-button、segmented-control 的写法与 snappy / smooth / morph 弹簧。Arc Pro 的 Dock 是付费组件，本项目按它公开的行为说明自己实现，不复制代码。 |
 | beUI | 只参考动效写法 | 弹簧、模糊交叉淡入、布局过渡。官方仓库与许可证未能确认，不引入代码。 |
 | [RareUI](https://github.com/Codewithswappy/RareUI) · MIT | 主界面不用 | 液态、玻璃、3D、WebGL 背景这类装饰会干扰画师用眼睛判断参考图的颜色。 |
 | [Shaders](https://shaders.com) | 只用于短暂的“时刻” | 见下面“着色器特效”。 |
 
-- 新增依赖只限 `@base-ui/react` 与 `motion`。
+- 新增依赖只限 `@base-ui/react`、`motion` 与 `kubai-icons-react`。
 - 移植的 Fluid Functionalism 源码放在独立的 vendor 目录，文件头保留出处与许可证。
 - 任何新库都要先在这张表里登记许可证与用途。
 
@@ -77,6 +78,7 @@
   - `info`：看一看就能走开的信息。Esc 与点遮罩都关闭，默认显示右上角 `×`。
   - `form`：里面已有输入或选择，点遮罩不能丢掉未提交的内容；Esc 仍可取消，默认没有右上角 `×`。
   - `required`：必须明确响应。Esc 与点遮罩都不关闭。
+- `purpose` 决定的默认值只在三种情况覆盖：向导可带右上角 `×`；底栏已有替代 `×` 的离开操作时，`info` 可不显示 `×`；预览为防止误关可用 `form`，但仍保留预览应有的右上角 `×`。每处覆盖都要在 `src/ui/l1-primitives.styles.test.ts` 登记理由。
 - `DialogShell` 的初始焦点落在对话框容器本身；容器获得焦点不画环，按 Tab 后进入内部正常的焦点顺序。特定表单如需首字段聚焦，可显式覆盖。
 - `DialogHeight` 默认关闭；只有设置、向导、步骤会动态变化的表单按需用 `autoHeight` 打开。
 - 底部操作区由 `footer` 交给外壳，不手写 `.k-dialog-foot`。
@@ -104,7 +106,7 @@
 
 ## 设置
 
-- 每项一行：图标、名称、右侧控件。补充说明放在悬停提示里。
+- 每项一行：图标、名称、右侧控件；行宽不足 440 px 时，非下拉控件放不下会折到第二行右对齐（状态小字保底可读宽度并尽量留在首个控件左边同一行，放不下时控件折到状态下方而不拆断英文单词；超出卡宽的按钮、胶囊与分段项按词折行不裁切），控件是下拉时状态与下拉一起折到第二行（行宽 280 px 以上时与名称左对齐），状态仍留在下拉左边同一行；行宽不足 220 px 时下拉行的状态折到下拉上方以保留可读宽度，不足 160 px 时整卡所有行一起收起装饰性图标以保持同一左边线并把整行宽度留给名称。诊断页的“图片显示”一项，版本号和胶囊在同一行放不下时，胶囊换到版本号下方。补充说明放在悬停提示里。
 - 一组设置是 `--sunken` 托盘里的一张 `--surface` 卡，不写组名。
 - 整组的说明放在卡片下方的托盘里。
 - 行下方的内容是卡片底部的 `--bg` 内槽。

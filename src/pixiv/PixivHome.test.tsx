@@ -4,7 +4,12 @@ import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { WorksPage } from "../bindings/WorksPage";
 import { type FakeBackend, fakeBackend } from "../test/backend";
+import { forgetPageSizes } from "./pageSizes";
 import { PixivHome } from "./PixivHome";
+import { queryViewer, viewer, viewerImage, viewerIndex, viewerTitle } from "./PixivViewer.fixtures";
+
+// 托盘打开前要读各页预览图的尺寸（#734）；jsdom 不读图。
+vi.mock("./imageSize", () => ({ loadImageSize: async () => ({ width: 800, height: 600 }) }));
 
 // 应用内浏览（#461 第 2 步，#733）：先新作后推荐，选择与打开同图片墙，详情面板手动开合，安全模式藏起 R-18。
 
@@ -38,6 +43,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
+  forgetPageSizes();
   recommendedPages = 0;
   fake = fakeBackend({
     subscription_browse: (args) => {
@@ -70,10 +76,10 @@ describe("订阅页主区", () => {
     expect(calls.slice(0, 2)).toEqual(["following", "recommended"]);
     expect(calls.filter((k) => k === "following")).toHaveLength(1);
     expect(screen.getAllByRole("option", { name: "作品1，画师" })).toHaveLength(1);
-    // 多页作品标页数。
-    expect(
-      within(screen.getByRole("option", { name: "作品3，画师" }).closest(".pw-card") as HTMLElement).getByText("2 页"),
-    ).toBeTruthy();
+    // 多页作品叠成一摞，左上角是张数按钮（#734）。
+    expect(screen.getByRole("option", { name: "作品3，画师" }).classList.contains("is-stack")).toBe(true);
+    expect(screen.getByRole("button", { name: "2 页" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "作品1，画师" }).classList.contains("is-stack")).toBe(false);
   });
 
   it("安全模式开着时不显示 R-18 作品", async () => {
@@ -100,33 +106,39 @@ describe("订阅页主区", () => {
     expect(screen.queryByRole("complementary", { name: "详情" })).toBeNull();
 
     fireEvent.click(card);
-    const full = screen.getByRole("group", { name: "第 1 页，共 1 页" });
-    expect(full.querySelector("img")?.getAttribute("src")).toContain("img-original/1_p0.png");
-    fireEvent.keyDown(full, { key: "Escape" });
-    expect(screen.queryByRole("group", { name: /共 1 页/ })).toBeNull();
+    // 与图片页同一个查看器：顶栏返回、作品名、序号。原图经后端转发，不先收进图库。
+    expect(viewerTitle()).toBe("作品1");
+    expect(viewerIndex()).toMatch(/^1 \/ \d+$/);
+    expect(viewerImage()?.getAttribute("src")).toContain("img-original/1_p0.png");
+    expect(fake.calls("subscription_collect")).toHaveLength(0);
+    fireEvent.keyDown(viewer(), { key: "Escape" });
+    expect(queryViewer()).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("option", { name: "作品1，画师" })));
     expect(screen.getByRole("option", { name: "作品1，画师" }).getAttribute("aria-selected")).toBe("true");
 
+    // 一摞按 Enter 开托盘，不直接看大图（同图片墙的图集）。
     fireEvent.keyDown(screen.getByRole("option", { name: "作品3，画师" }), { key: "Enter" });
-    expect(screen.getByRole("group", { name: "第 1 页，共 2 页" })).toBeTruthy();
+    expect(await screen.findByRole("option", { name: "作品3，第 2 页" })).toBeTruthy();
+    expect(queryViewer()).toBeNull();
     delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
   });
 
   it("选着一件时 Tab 到另一件按 Enter：打开它，Esc 回来焦点与选择都在它上", async () => {
     render(<PixivHome safe={false} />);
     fireEvent.click(await screen.findByRole("option", { name: "作品1，画师" }));
-    const other = screen.getByRole("option", { name: "作品3，画师" });
+    const other = await screen.findByRole("option", { name: "作品10，画师" });
     other.focus();
     fireEvent.keyDown(other, { key: "Enter" });
-    fireEvent.keyDown(screen.getByRole("group", { name: "第 1 页，共 2 页" }), { key: "Escape" });
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("option", { name: "作品3，画师" })));
-    expect(screen.getByRole("option", { name: "作品3，画师" }).getAttribute("aria-selected")).toBe("true");
+    expect(viewerTitle()).toBe("作品10");
+    fireEvent.keyDown(viewer(), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("option", { name: "作品10，画师" })));
+    expect(screen.getByRole("option", { name: "作品10，画师" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("option", { name: "作品1，画师" }).getAttribute("aria-selected")).toBe("false");
   });
 
   it("双击没选中的作品直接打开大图", async () => {
     render(<PixivHome safe={false} />);
-    const card = await screen.findByRole("option", { name: "作品3，画师" });
+    const card = await screen.findByRole("option", { name: "作品10，画师" });
     const press = (target: Element) => {
       const at = { clientX: 40, clientY: 40, button: 0 };
       fireEvent.pointerDown(target, at);
@@ -137,7 +149,7 @@ describe("订阅页主区", () => {
     };
     press(card);
     press(card);
-    expect(screen.getByRole("group", { name: "第 1 页，共 2 页" })).toBeTruthy();
+    expect(viewerTitle()).toBe("作品10");
   });
 
   it("Ctrl、Shift、Ctrl+A、方向键与空白处点击同图片墙", async () => {
@@ -245,7 +257,7 @@ describe("订阅页主区", () => {
     fireEvent.click(screen.getByRole("option", { name: "作品1，画师" }));
     fireEvent.contextMenu(screen.getByRole("option", { name: "作品1，画师" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /^打开/ }));
-    expect(screen.getByRole("group", { name: "第 1 页，共 1 页" })).toBeTruthy();
+    expect(viewerTitle()).toBe("作品1");
   });
 
   it("查看这位画师", async () => {
@@ -258,15 +270,28 @@ describe("订阅页主区", () => {
     );
   });
 
-  it("大图读原图，左右在作品内翻页；Esc 回到墙", async () => {
+  it("查看器读原图；先按页序翻完这件作品，再接着墙上的下一件，往回同理；Esc 回到墙", async () => {
     render(<PixivHome safe={false} />);
     fireEvent.keyDown(await screen.findByRole("option", { name: "作品3，画师" }), { key: "Enter" });
-    const full = screen.getByRole("group", { name: "第 1 页，共 2 页" });
-    expect(full.querySelector("img")?.getAttribute("src")).toContain("img-original/3_p0.png");
-    fireEvent.keyDown(full, { key: "ArrowRight" });
-    expect(screen.getByRole("group", { name: "第 2 页，共 2 页" })).toBeTruthy();
-    fireEvent.keyDown(screen.getByRole("group", { name: "第 2 页，共 2 页" }), { key: "Escape" });
-    expect(screen.queryByRole("group", { name: /共 2 页/ })).toBeNull();
+    fireEvent.keyDown(await screen.findByRole("option", { name: "作品3，第 1 页" }), { key: "Enter" });
+    expect(viewerTitle()).toBe("作品3，第 1 页");
+    expect(viewerImage()?.getAttribute("src")).toContain("img-original/3_p0.png");
+    // 墙上的顺序是作品1、作品2、作品3（两页）、作品10……：作品3 第 1 页是第 3 页。
+    expect(viewerIndex()).toMatch(/^3 \/ /);
+    fireEvent.keyDown(viewer(), { key: "ArrowRight" });
+    expect(viewerTitle()).toBe("作品3，第 2 页");
+    expect(viewerIndex()).toMatch(/^4 \/ /);
+    fireEvent.keyDown(viewer(), { key: "ArrowRight" });
+    expect(viewerTitle()).toBe("作品10");
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(viewer(), { key: "ArrowLeft" });
+    expect(viewerTitle()).toBe("作品1");
+    // 第一页再往前没有了（同图片页：上一张按不了）。
+    fireEvent.keyDown(viewer(), { key: "ArrowLeft" });
+    expect(viewerTitle()).toBe("作品1");
+    expect(within(viewer()).getByRole("button", { name: "上一张" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.keyDown(viewer(), { key: "Escape" });
+    expect(queryViewer()).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("option", { name: "作品1，画师" })));
   });
 
   it("滚到墙底附近时读推荐的下一页，读到底就停", async () => {

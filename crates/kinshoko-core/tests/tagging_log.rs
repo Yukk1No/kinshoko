@@ -3,10 +3,9 @@
 
 use std::time::{Duration, Instant};
 
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
 use kinshoko_core::diagnostics::{LibraryNo, LogEvent};
-use kinshoko_core::tagging::{Device, TaggingLog, TaggingStatus};
+use kinshoko_core::error_projection::ErrorKind;
+use kinshoko_core::tagging::{Device, TaggingLog, TaggingProblem, TaggingStatus};
 
 fn running(tagged: u32) -> TaggingStatus {
     TaggingStatus::Running {
@@ -67,7 +66,7 @@ fn failures_and_missing_hardware_are_logged_once_without_paths() {
     let t0 = Instant::now();
     let mut log = TaggingLog::new(None);
     let failed = TaggingStatus::Failed {
-        reason: CommandError::new(
+        reason: TaggingProblem::new(
             ErrorKind::ModelUnreadable {
                 detail: r"C:\Users\画师\模型\model.onnx".into(),
             },
@@ -85,7 +84,7 @@ fn failures_and_missing_hardware_are_logged_once_without_paths() {
     assert!(matches!(
         log.observe(
             &TaggingStatus::NoDevice {
-                reasons: vec![CommandError::new(ErrorKind::TaggingNoGpu, "没有独立显卡")]
+                reasons: vec![TaggingProblem::new(ErrorKind::TaggingNoGpu, "没有独立显卡")]
             },
             t0
         ),

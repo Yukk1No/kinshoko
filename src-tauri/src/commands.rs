@@ -2,11 +2,11 @@
 //!
 //! 会调用窗口或系统 API 的命令写成 `async`，不在主线程上运行（见 `shell` 的线程规则）。
 
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::{AppInfo, AppSettings, SettingChange, ShellSettingsView, ShortcutAction};
 use tauri::{AppHandle, Manager, State};
 
+use crate::command_error::CommandError;
 use crate::shell::{self, InterfaceLanguageState, ShellState, UiScaleState};
 
 #[tauri::command]

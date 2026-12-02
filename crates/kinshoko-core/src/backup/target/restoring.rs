@@ -1,6 +1,7 @@
 //! 从快照恢复出独立的资料库与参考组，恢复后做往返检查。
 
 use super::*;
+use crate::library::{OriginalCheckProblem, TableCheckProblem};
 
 impl BackupTarget {
     /// 从快照恢复出独立的资料库与参考组：资料库放在 `into` 下（新的资料库身份，记下恢复来源），
@@ -58,17 +59,15 @@ impl BackupTarget {
                 Err(BackupError::UnknownSnapshot)
             };
         }
-        let manifest = read_manifest(&dir).map_err(|e| BackupError::Incomplete(Box::new(e)))?;
+        let manifest = read_manifest(&dir)?;
         // 先核对快照本身，有问题就不动本设备。
         for lib in &manifest.libraries {
             let db = dir.join("libraries").join(&lib.id).join(&lib.database_key);
             if library::hash_file(&db).ok().as_deref() != Some(&lib.database_sha256) {
-                return Err(BackupError::incomplete(
-                    crate::command_error::ErrorKind::SnapshotLibraryMismatch {
-                        name: lib.name.clone(),
-                    },
-                    format!("资料库“{}”的数据库快照不符", lib.name),
-                ));
+                return Err(RestoreProblem::LibraryMismatch {
+                    name: lib.name.clone(),
+                }
+                .into());
             }
         }
         if let Some(catalog) = catalog {
@@ -80,36 +79,23 @@ impl BackupTarget {
             }
             catalog
                 .validate_content_dependencies(&definitions)
-                .map_err(|error| {
-                    BackupError::Incomplete(Box::new(crate::CommandError::caused_by(
-                        error,
-                        |cause| crate::command_error::ErrorKind::SnapshotDefinitionsConflict {
-                            cause,
-                        },
-                        |error| format!("标签定义与当前程序冲突，未恢复内容：{error}"),
-                    )))
-                })?;
+                .map_err(|error| BackupError::from(RestoreProblem::DefinitionsConflict(error)))?;
         }
         let mut group_bytes = Vec::new();
         let mut group_captures = Vec::new();
         for g in &manifest.groups {
             let bytes =
-                fs::read(dir.join("groups").join(format!("{}.json", g.id))).map_err(|e| {
-                    BackupError::incomplete(
-                        crate::command_error::ErrorKind::SnapshotGroupUnreadable {
-                            name: g.name.clone(),
-                            detail: e.to_string(),
-                        },
-                        format!("参考组“{}”：{e}", g.name),
-                    )
+                fs::read(dir.join("groups").join(format!("{}.json", g.id))).map_err(|error| {
+                    BackupError::from(RestoreProblem::GroupUnreadable {
+                        name: g.name.clone(),
+                        error,
+                    })
                 })?;
             if sha256(&bytes) != g.sha256 {
-                return Err(BackupError::incomplete(
-                    crate::command_error::ErrorKind::SnapshotGroupMismatch {
-                        name: g.name.clone(),
-                    },
-                    format!("参考组“{}”的快照不符", g.name),
-                ));
+                return Err(RestoreProblem::GroupMismatch {
+                    name: g.name.clone(),
+                }
+                .into());
             }
             group_bytes.push((g, bytes));
             group_captures.push(group_captures::load(&dir.join("groups"), g)?);
@@ -192,25 +178,17 @@ impl BackupTarget {
             }
             report.check = check(&manifest, &report, &group_bytes, groups);
             if !report.check.passed() {
-                return Err(BackupError::incomplete(
-                    crate::command_error::ErrorKind::RestoreRoundTripMismatch,
-                    "恢复后的往返检查不一致，本批次已撤回，可重试",
-                ));
+                return Err(RestoreProblem::RoundTripMismatch.into());
             }
             Ok(())
         })();
         if let Err(error) = outcome {
             if let Err(rollback) = batch.rollback() {
-                // 不上界面：日志里的说明，界面按下面的错误代码取文案
-                let text =
-                    format!("{error}；本批次回退未完成：{rollback}。重启或重试恢复时会再次回退");
-                return Err(BackupError::Incomplete(Box::new(CommandError::new(
-                    ErrorKind::RestoreRollbackIncomplete {
-                        cause: Box::new(CommandError::from(error).kind),
-                        rollback: Box::new(CommandError::from(rollback).kind),
-                    },
-                    text,
-                ))));
+                return Err(RestoreProblem::RollbackIncomplete {
+                    cause: Box::new(error),
+                    rollback: Box::new(rollback),
+                }
+                .into());
             }
             return Err(error);
         }
@@ -219,69 +197,130 @@ impl BackupTarget {
     }
 }
 
+fn unfinished() -> BackupError {
+    RestoreProblem::Unfinished.into()
+}
+
+/// 往返检查的一个问题。
+#[derive(Debug)]
+pub(crate) enum RoundTripProblem {
+    /// 恢复出的资料库 `name` 里有原图与快照不符。
+    Original {
+        name: String,
+        problem: OriginalCheckProblem,
+    },
+    /// 恢复出的资料库 `name` 里有整理信息与快照不符。
+    Curation {
+        name: String,
+        problem: TableCheckProblem,
+    },
+    /// 恢复出的资料库 `name` 核对不了。
+    LibraryUnchecked { name: String, error: library::Error },
+    /// 恢复出的资料库 `name` 打不开，取不到参考组成员的原图。
+    LibraryUnreadable { name: String, error: library::Error },
+    /// 快照里或恢复出的参考组 `name` 读不了。
+    GroupUnreadable { name: String, error: GroupError },
+    /// 参考组 `name` 的名称或成员数不一致。
+    GroupMismatch { name: String },
+    /// 参考组 `name` 的成员 `member` 不一致。
+    MemberMismatch { name: String, member: String },
+    /// 参考组 `name` 的成员 `member` 的截图与快照不一致。
+    CaptureMismatch { name: String, member: String },
+    /// 参考组 `name` 的成员 `member` 原图尺寸不符。
+    MemberSizeMismatch { name: String, member: String },
+    /// 参考组 `name` 的成员 `member` 取不到原图。
+    MemberUnreadable {
+        name: String,
+        member: String,
+        error: library::Error,
+    },
+}
+
+// 不上界面：往返检查分项的诊断原文，界面使用错误代码
+impl std::fmt::Display for RoundTripProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Original { name, problem } => write!(f, "{name}：{problem}"),
+            Self::Curation { name, problem } => write!(f, "{name}：{problem}"),
+            Self::LibraryUnchecked { name, error } => write!(f, "{name}：{error}"),
+            Self::LibraryUnreadable { name, error } => {
+                write!(f, "无法读取恢复出的资料库“{name}”：{error}")
+            }
+            Self::GroupUnreadable { name, error } => write!(f, "参考组“{name}”：{error}"),
+            Self::GroupMismatch { name } => write!(f, "参考组“{name}”的名称或成员数不一致"),
+            Self::MemberMismatch { name, member } => {
+                write!(f, "参考组“{name}”的成员 {member} 不一致")
+            }
+            Self::CaptureMismatch { name, member } => {
+                write!(f, "参考组“{name}”的成员 {member} 的截图与快照不一致")
+            }
+            Self::MemberSizeMismatch { name, member } => {
+                write!(f, "参考组“{name}”的成员 {member} 原图尺寸不符")
+            }
+            Self::MemberUnreadable {
+                name,
+                member,
+                error,
+            } => write!(f, "参考组“{name}”的成员 {member} 取不到原图：{error}"),
+        }
+    }
+}
+
 /// 往返检查：原图哈希与整理信息由 Library 按快照核对；参考组与快照里的一致（成员改连恢复出的
 /// 库），每个成员都能从恢复出的库取到原图。
-fn unfinished() -> BackupError {
-    BackupError::incomplete(
-        crate::command_error::ErrorKind::BackupUnfinished,
-        "备份没有完成",
-    )
-}
-
-/// 恢复出的资料库 `name` 里的一个问题。
-fn library_problem(name: &str, problem: CommandError) -> CommandError {
-    CommandError::caused_by(
-        problem,
-        |cause| ErrorKind::CheckLibraryProblem {
-            name: name.to_owned(),
-            cause,
-        },
-        |p| format!("{name}：{p}"),
-    )
-}
-
 fn check(
     manifest: &Manifest,
     report: &RestoreReport,
     group_bytes: &[(&ManifestGroup, Vec<u8>)],
     groups: &ReferenceGroups,
 ) -> RoundTripCheck {
+    let problem = |problem: RoundTripProblem| BackupProblem::from_error(problem);
     let mut out = RoundTripCheck::default();
     let mut lenses: HashMap<String, ReferenceLens> = HashMap::new();
     for (lib, restored) in manifest.libraries.iter().zip(&report.libraries) {
         let info = &restored.library;
+        let name = || lib.name.clone();
         match Library::check_restored(&info.root, &info.id, &lib.originals, &lib.curation) {
             Ok(c) => {
                 out.originals.checked += c.originals_checked;
-                out.originals.problems.extend(
-                    c.original_problems
-                        .into_iter()
-                        .map(|p| library_problem(&lib.name, p)),
-                );
+                out.originals
+                    .problems
+                    .extend(c.original_problems.into_iter().map(|problem| {
+                        BackupProblem::from_error(RoundTripProblem::Original {
+                            name: name(),
+                            problem,
+                        })
+                    }));
                 out.curation.checked += c.curation_checked;
-                out.curation.problems.extend(
-                    c.curation_problems
-                        .into_iter()
-                        .map(|p| library_problem(&lib.name, p)),
-                );
+                out.curation
+                    .problems
+                    .extend(c.curation_problems.into_iter().map(|problem| {
+                        BackupProblem::from_error(RoundTripProblem::Curation {
+                            name: name(),
+                            problem,
+                        })
+                    }));
             }
-            Err(e) => out
-                .originals
-                .problems
-                .push(library_problem(&lib.name, e.into())),
+            Err(error) => {
+                out.originals
+                    .problems
+                    .push(problem(RoundTripProblem::LibraryUnchecked {
+                        name: name(),
+                        error,
+                    }))
+            }
         }
         match ReferenceLens::open_detached(&info.root, &info.id) {
             Ok(lens) => {
                 lenses.insert(info.id.clone(), lens);
             }
-            Err(e) => out.groups.problems.push(CommandError::caused_by(
-                e,
-                |cause| ErrorKind::CheckLibraryUnreadable {
-                    name: lib.name.clone(),
-                    cause,
-                },
-                |e| format!("无法读取恢复出的资料库“{}”：{e}", lib.name),
-            )),
+            Err(error) => out
+                .groups
+                .problems
+                .push(problem(RoundTripProblem::LibraryUnreadable {
+                    name: name(),
+                    error,
+                })),
         }
     }
     let mapping: HashMap<&str, &str> = report
@@ -291,20 +330,23 @@ fn check(
         .collect();
     for ((g, bytes), restored) in group_bytes.iter().zip(&report.groups) {
         out.groups.checked += 1;
+        let name = || g.name.clone();
         let (before, after) = match (reference_groups::parse(bytes), groups.get(&restored.id)) {
             (Ok(b), Ok(a)) => (b, a),
-            (_, Err(e)) | (Err(e), _) => {
-                out.groups.problems.push(group_problem(&g.name, e.into()));
+            (_, Err(error)) | (Err(error), _) => {
+                out.groups
+                    .problems
+                    .push(problem(RoundTripProblem::GroupUnreadable {
+                        name: name(),
+                        error,
+                    }));
                 continue;
             }
         };
         if after.name != before.name || after.members.len() != before.members.len() {
-            out.groups.problems.push(CommandError::new(
-                ErrorKind::CheckGroupMismatch {
-                    name: g.name.clone(),
-                },
-                format!("参考组“{}”的名称或成员数不一致", g.name),
-            ));
+            out.groups
+                .problems
+                .push(problem(RoundTripProblem::GroupMismatch { name: name() }));
             continue;
         }
         for (b, a) in before.members.iter().zip(&after.members) {
@@ -316,20 +358,19 @@ fn check(
                 || a.placement != b.placement
                 || (a.source_width, a.source_height) != (b.source_width, b.source_height)
             {
-                out.groups.problems.push(CommandError::new(
-                    ErrorKind::CheckMemberMismatch {
-                        name: g.name.clone(),
+                out.groups
+                    .problems
+                    .push(problem(RoundTripProblem::MemberMismatch {
+                        name: name(),
                         member: b.id.clone(),
-                    },
-                    format!("参考组“{}”的成员 {} 不一致", g.name, b.id),
-                ));
+                    }));
                 continue;
             }
             // 参考组自带的截图核对字节；引用的库不在这次备份里时成员原样保留，不在这里核对。
             let Some((library_id, image_id)) = a.source.library_image() else {
                 out.groups
                     .problems
-                    .extend(group_captures::check(groups, &restored.id, a, g));
+                    .extend(group_captures::check(groups, &restored.id, a, g).map(problem));
                 continue;
             };
             let Some(lens) = lenses.get(library_id) else {
@@ -337,22 +378,22 @@ fn check(
             };
             match lens.image(image_id) {
                 Ok(img) if (img.width, img.height) == (a.source_width, a.source_height) => {}
-                Ok(_) => out.groups.problems.push(CommandError::new(
-                    ErrorKind::CheckMemberSizeMismatch {
-                        name: g.name.clone(),
+                Ok(_) => out
+                    .groups
+                    .problems
+                    .push(problem(RoundTripProblem::MemberSizeMismatch {
+                        name: name(),
                         member: a.id.clone(),
-                    },
-                    format!("参考组“{}”的成员 {} 原图尺寸不符", g.name, a.id),
-                )),
-                Err(e) => out.groups.problems.push(CommandError::caused_by(
-                    e,
-                    |cause| ErrorKind::CheckMemberUnreadable {
-                        name: g.name.clone(),
-                        member: a.id.clone(),
-                        cause,
-                    },
-                    |e| format!("参考组“{}”的成员 {} 取不到原图：{e}", g.name, a.id),
-                )),
+                    })),
+                Err(error) => {
+                    out.groups
+                        .problems
+                        .push(problem(RoundTripProblem::MemberUnreadable {
+                            name: name(),
+                            member: a.id.clone(),
+                            error,
+                        }))
+                }
             }
         }
     }

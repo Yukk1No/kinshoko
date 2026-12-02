@@ -21,6 +21,7 @@ import {
   type BrowsePager,
   type WallProps,
   createLocalBrowsePager,
+  imageDragMode,
 } from "./wallShared";
 import { wallCardNode, type CardHandlers } from "./WallCard";
 import { cardInset, expandTray, TRAY_PAD, useOpenTray, veiledSheets, stackHolding, storableAnchor } from "./imageSets";
@@ -32,6 +33,8 @@ import { useReleaseLanding, useSealRelease } from "./useSealRelease";
 import { usePrefetchThumbnails } from "./usePrefetchThumbnails";
 import { thumbnailTier } from "./thumbnailTier";
 import { useWallCaptureSources } from "./useWallCaptureSources";
+import { errorText } from "../ipc";
+import { useWallSelectAll } from "./useWallSelectAll";
 import {
   buildLibraryDragPayload,
   handleLibraryCardKey,
@@ -57,6 +60,7 @@ export function Wall({
   onDensityPreview,
   onDensityCommit,
   onTotalChange,
+  onError,
   scope,
   conditions = NO_CONDITIONS,
   reloadKey,
@@ -65,6 +69,7 @@ export function Wall({
   settle = null,
   selected,
   onSelectionChange,
+  selectAllSnapshot,
   onOpenImage,
   viewerOpen,
   menu,
@@ -126,6 +131,19 @@ export function Wall({
 
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const selection = useWallSelectAll({
+    query: { scope: workspaceScope, conditions, cursor, stackSets },
+    safeMode,
+    pager,
+    selected,
+    cards,
+    shown,
+    openSet,
+    viewerOpen,
+    onSelectionChange,
+    selectAllSnapshot,
+    onError: onError ?? ((error) => setError(errorText(error))),
+  });
   const loadMoreRef = useRef<() => void>(() => {});
   const lastOpened = useRef<string | null>(null);
 
@@ -135,6 +153,7 @@ export function Wall({
     pager,
     inflight,
     loadMoreRef,
+    canActOnSelection: selection.canActOnSelection,
     shownCards,
     pendingRemoval,
     setCards,
@@ -171,6 +190,8 @@ export function Wall({
     shownCards,
     publishCards,
     preservedIds: selectedRef,
+    needsSelectionValidation: selection.needsValidation,
+    revalidateSelection: selection.revalidate,
     releasePage,
     reloadKey,
     loadMoreRef,
@@ -206,7 +227,20 @@ export function Wall({
     releaseOnScreen,
   });
 
-  const [menuTarget, setMenuTarget] = useState<WallMenuTarget | null>(null);
+  const [menuCapture, setMenuCapture] = useState<{
+    target: WallMenuTarget;
+    selected?: ReadonlySet<string>;
+    pending?: ReturnType<typeof selection.pendingSelectAll>;
+  } | null>(null);
+  if (menuCapture?.selected && menuCapture.selected !== selected) {
+    const { pending, target } = menuCapture;
+    setMenuCapture(
+      pending?.picked === selected && target.kind === "cards" && selected.has(target.cards[0].id)
+        ? { target: { ...target, cards: selection.actionCards(target.cards) }, selected }
+        : null,
+    );
+  }
+  const activeMenuTarget = menuCapture?.target;
   const { openTray, closeTray } = useTrayGhosts({
     coreRef,
     shown,
@@ -218,16 +252,19 @@ export function Wall({
     safeMode,
   });
 
+  const pruneClosedTray = useCallback(() => {
+    if (!trayIds.size || !tray || selection.preserveTraySelection) return;
+    const hostId = shownRef.current[tray.at]?.id;
+    const next = new Set([...selectedRef.current].filter((id) => !trayIds.has(id) || id === hostId));
+    if (next.size !== selectedRef.current.size) selection.select(next);
+  }, [trayIds, tray, selection.preserveTraySelection, selection.select]);
+
   const switchTray = useCallback(
     (card: BrowserCard) => {
-      if (trayIds.size && tray) {
-        const hostId = shownRef.current[tray.at]?.id;
-        const next = new Set([...selectedRef.current].filter((id) => !trayIds.has(id) || id === hostId));
-        if (next.size !== selectedRef.current.size) onSelectionChange(next);
-      }
+      pruneClosedTray();
       openTray(card);
     },
-    [trayIds, tray, onSelectionChange, openTray],
+    [pruneClosedTray, openTray],
   );
 
   const openCard = useCallback(
@@ -252,9 +289,7 @@ export function Wall({
       onInspectSources &&
       ((card) => {
         if (trayIds.size && !trayIds.has(card.id)) {
-          const hostId = tray ? shownRef.current[tray.at]?.id : undefined;
-          const next = new Set([...selectedRef.current].filter((id) => !trayIds.has(id) || id === hostId));
-          if (next.size !== selectedRef.current.size) onSelectionChange(next);
+          pruneClosedTray();
           closeTray(card.id);
         }
         onInspectSources(card);
@@ -279,6 +314,7 @@ export function Wall({
     [shown, uiScale],
   );
 
+  const dragMode = imageDragMode(workspaceScope);
   const cardAdapter: WallCardAdapter<WallCardItem> = {
     sameItem: (a, b) => sameBrowserCard(a.card, b.card),
     renderKey: ({ card }) =>
@@ -290,7 +326,7 @@ export function Wall({
         tier,
         language,
         veiledPages: veiledSheets(card, safeMode, revealed),
-        scopeKind: workspaceScope?.kind,
+        dragMode,
       }),
     renderCard: ({ item, box, trayIndex, itemProps, toggleSelect }) => {
       const card = item.card;
@@ -303,7 +339,7 @@ export function Wall({
         veiled,
         leaving: card.adult && safeMode,
         selected,
-        workspaceScope,
+        dragMode,
         cardHandlers,
         lastOpened,
         trayPage: trayIndex,
@@ -337,9 +373,10 @@ export function Wall({
 
   return (
     <ContextMenu.Root
+      open={menuCapture !== null}
       disabled={!menu}
       onOpenChange={(next) => {
-        if (!next) setMenuTarget(null);
+        if (!next) setMenuCapture(null);
       }}
     >
       <MasonryWall
@@ -378,26 +415,45 @@ export function Wall({
         }
         selection={{
           selected,
-          onSelectionChange,
+          onSelectionChange: selection.select,
+          preserveTraySelection: selection.preserveTraySelection,
+          onSelectAll: selection.selectAll,
+          canActOnSelection: selection.canActOnSelection,
           onActivate: (item) => openCard(item.card),
           resolveReturnTarget: (lastId) => stackHolding(shownRef.current, lastId) ?? lastId,
           hasContextMenu: !!menu,
-          onContextTarget: (target) =>
-            setMenuTarget(
-              target.kind === "items"
-                ? { kind: "cards", cards: target.items.map((item) => item.card), point: target.point }
-                : target,
-            ),
-          onDragItems: (dragged, e) =>
-            buildLibraryDragPayload(
-              dragged.map((item) => item.card),
-              workspaceScope,
-              e,
-            ),
+          onContextTarget: (target) => {
+            if (target.kind === "blank") {
+              setMenuCapture({ target });
+              return;
+            }
+            const cards = target.items.map((item) => item.card);
+            const fromSelection = selected.has(cards[0].id);
+            setMenuCapture({
+              target: { kind: "cards", cards: selection.actionCards(cards), point: target.point },
+              selected: fromSelection ? selected : undefined,
+              pending: fromSelection ? selection.pendingSelectAll() : null,
+            });
+          },
+          onDragItems:
+            dragMode === "disabled"
+              ? undefined
+              : (dragged, e) =>
+                  buildLibraryDragPayload(selection.actionCards(dragged.map((item) => item.card)), workspaceScope, e),
           onItemKeyDown: (item, e, resolve) =>
-            handleLibraryCardKey(item.card, e, (id) => resolve(id).map((x) => x.card), { scope, onCardCommand }),
+            handleLibraryCardKey(item.card, e, (id) => selection.actionCards(resolve(id).map((x) => x.card)), {
+              scope,
+              canActOnSelection: selection.canActOnSelection,
+              onCardCommand,
+            }),
           onWallKeyDown: (e, resolve) =>
-            handleLibraryWallKey(e, (id) => resolve(id).map((x) => x.card), shownRef.current, selected, onCardCommand),
+            handleLibraryWallKey(
+              e,
+              (id) => selection.actionCards(resolve(id).map((x) => x.card)),
+              selection.selectedCards,
+              onCardCommand,
+              selection.canActOnSelection,
+            ),
         }}
         className="wall"
         canvasClassName="wall-canvas"
@@ -414,18 +470,18 @@ export function Wall({
           </ContextMenu.Trigger>
         )}
       />
-      {menu && menuTarget && (
+      {menu && activeMenuTarget && (
         <MenuPopup
           label={
-            menuTarget.kind === "blank"
+            activeMenuTarget.kind === "blank"
               ? t("menu.blankLabel")
-              : menuTarget.cards.length > 1
-                ? t("menu.cardsLabel", { count: menuTarget.cards.length })
+              : activeMenuTarget.cards.length > 1
+                ? t("menu.cardsLabel", { count: activeMenuTarget.cards.length })
                 : t("menu.cardLabel")
           }
           width={232}
         >
-          {menu(menuTarget)}
+          {menu(activeMenuTarget)}
         </MenuPopup>
       )}
     </ContextMenu.Root>

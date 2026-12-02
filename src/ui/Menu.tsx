@@ -181,7 +181,12 @@ export function MenuItem({
 }) {
   const row = useRow("plain");
   return (
-    <BaseMenu.Item {...props} {...row.props} className={`k-item${danger ? " is-danger" : ""} ${className}`}>
+    <BaseMenu.Item
+      data-kubai-trigger=""
+      {...props}
+      {...row.props}
+      className={`k-item${danger ? " is-danger" : ""} ${className}`}
+    >
       <span className="k-item-ind" aria-hidden="true">
         {icon}
       </span>

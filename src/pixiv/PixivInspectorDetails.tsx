@@ -1,0 +1,361 @@
+import {
+  ArrowDownToLine,
+  Check,
+  ExternalLink,
+  FolderInput,
+  Heart,
+  MoreHorizontal,
+  RotateCw,
+} from "kubai-icons-react/line";
+import { useTranslation } from "react-i18next";
+import type { Artist } from "../bindings/Artist";
+import type { PixivWork } from "../bindings/PixivWork";
+import { pixivImageSrc } from "../ipc/pixivBrowse";
+import { Menu, MenuItem, MenuPopup } from "../ui/Menu";
+import { Tip } from "../ui/Tip";
+import { FollowButton } from "./FollowButton";
+import type { Collecting } from "./useCollect";
+import { useFeedbackContext } from "./useFeedback";
+import { heartAction, workState } from "./workState";
+
+// 订阅页详情面板的内容（#733，从 PixivInspector.tsx 原样移出）：一件作品、托盘里的页、几件作品。
+
+const menuIcon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} trigger="parent" />;
+
+/** 一件作品：缩略图、标题、画师、页数、标签，图库与 pixiv 收藏两种状态，以及收藏、收图与打开的操作。 */
+export function WorkDetails({
+  work,
+  collecting,
+  onArtist,
+  onOpen,
+}: {
+  work: PixivWork;
+  collecting: Collecting;
+  onArtist?: (artist: Artist) => void;
+  onOpen: (work: PixivWork) => void;
+}) {
+  const { t } = useTranslation("subscriptions");
+  const feedback = useFeedbackContext();
+  const state = workState(work, collecting.collected.get(work.id), feedback?.bookmarked(work) ?? work.bookmarked);
+  const following = feedback ? (feedback.followed(work.artist.userId) ?? work.followed) : null;
+  const busy = collecting.busy.has(work.id);
+  const bookmarking = feedback?.bookmarkPending(work.id) ?? false;
+  const src = pixivImageSrc(work.pages[0]?.preview ?? "");
+  const from = (e: { currentTarget: Element }) => e.currentTarget.closest(".pw-inspector");
+  const panel = () => document.querySelector(".pw-inspector");
+  const collectable = !state.animation;
+  // 唯一的实底按钮（#736）：没收藏时是心形动作（收藏，或图已收齐时只在 pixiv 收藏），已收藏但还有页没收时是收进图库。
+  const heart = heartAction(state, !!feedback);
+  const primary = heart ?? (collectable && !state.allCollected ? "collect" : null);
+  return (
+    <div className="pw-insp">
+      <button type="button" className="pw-insp-preview" aria-label={t("browse.viewFull")} onClick={() => onOpen(work)}>
+        {src && <img src={src} alt="" draggable={false} />}
+      </button>
+      <div className="pw-insp-head">
+        <h2 className="k-title pw-insp-title">{work.title}</h2>
+        <div className="pw-insp-artist">
+          {onArtist ? (
+            <button type="button" className="pw-insp-link" onClick={() => onArtist(work.artist)}>
+              {work.artist.name}
+            </button>
+          ) : (
+            <span>{work.artist.name}</span>
+          )}
+          {feedback && following !== null && (
+            <FollowButton
+              quiet
+              userId={work.artist.userId}
+              followed={following}
+              busy={feedback.followPending(work.artist.userId)}
+              onToggle={() => void feedback.setFollow(work.artist, !following)}
+            />
+          )}
+        </div>
+        <p className="insp-file-meta pw-insp-meta">
+          {work.width > 0 && work.height > 0 && (
+            <span>
+              {work.width} × {work.height}
+            </span>
+          )}
+          {state.pages > 1 && <span>{t("browse.pages", { count: state.pages })}</span>}
+        </p>
+      </div>
+      <dl className="pw-insp-state">
+        <div>
+          <dt className="k-section-label">{t("browse.libraryState")}</dt>
+          <dd data-on={state.collectedPages > 0 || undefined}>
+            {state.animation ? (
+              t("browse.animationSkipped")
+            ) : busy ? (
+              t("browse.collecting")
+            ) : state.collectedPages > 0 ? (
+              <>
+                <Check size={14} strokeWidth={2} trigger="none" />
+                {state.allCollected
+                  ? t("browse.collected")
+                  : t("browse.collectedSome", { count: state.collectedPages, total: state.pages })}
+              </>
+            ) : (
+              t("browse.notCollected")
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt className="k-section-label">{t("browse.pixivState")}</dt>
+          <dd data-on={state.bookmarked || undefined}>
+            {state.bookmarked && <Heart size={14} strokeWidth={2} className="pw-heart-filled" trigger="none" />}
+            {state.bookmarked ? t("browse.favorited") : t("browse.notBookmarked")}
+          </dd>
+        </div>
+      </dl>
+      {/* 一个实底主操作，旁边是安静的在 pixiv 打开；其余收图方式与取消收藏收在菜单里。 */}
+      <div className="pw-insp-actions">
+        {primary === "favorite" && (
+          <button
+            type="button"
+            className="k-btn is-primary"
+            disabled={busy || bookmarking}
+            onClick={(e) => collecting.collect(work, { bookmark: true, from: from(e) })}
+          >
+            {t("browse.favorite")}
+          </button>
+        )}
+        {primary === "bookmark" && feedback && (
+          <button
+            type="button"
+            className="k-btn is-primary"
+            disabled={busy || bookmarking}
+            onClick={() => void feedback.setBookmark(work, true)}
+          >
+            {t("browse.bookmark")}
+          </button>
+        )}
+        {primary === "collect" && (
+          <button
+            type="button"
+            className="k-btn is-primary"
+            disabled={busy}
+            onClick={(e) => collecting.collect(work, { from: from(e) })}
+          >
+            {t("browse.collect")}
+          </button>
+        )}
+        <Tip label={t("browse.openOnPixiv")}>
+          <a
+            className="k-icon-btn"
+            data-kubai-trigger
+            href={work.pageUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={t("browse.openOnPixiv")}
+          >
+            <ExternalLink size={16} strokeWidth={1.75} trigger="parent" />
+          </a>
+        </Tip>
+        {(collectable || (feedback && state.bookmarked)) && (
+          <Menu.Root>
+            <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={t("browse.moreActions")}>
+              <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
+            </Menu.Trigger>
+            <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
+              {collectable && !state.allCollected && primary !== "collect" && (
+                <MenuItem
+                  icon={menuIcon(ArrowDownToLine)}
+                  disabled={busy}
+                  onClick={() => collecting.collect(work, { from: panel() })}
+                >
+                  {t("browse.collect")}
+                </MenuItem>
+              )}
+              {collectable && state.allCollected && (
+                <MenuItem
+                  icon={menuIcon(RotateCw)}
+                  disabled={busy}
+                  onClick={() => collecting.collect(work, { again: true, from: panel() })}
+                >
+                  {t("browse.collectAgain")}
+                </MenuItem>
+              )}
+              {collectable && (
+                <MenuItem
+                  icon={menuIcon(FolderInput)}
+                  disabled={busy}
+                  onClick={() => collecting.collect(work, { choose: true, from: panel() })}
+                >
+                  {t("browse.collectElsewhere")}
+                </MenuItem>
+              )}
+              {feedback && state.bookmarked && (
+                <MenuItem
+                  icon={menuIcon(Heart)}
+                  disabled={bookmarking}
+                  onClick={() => void feedback.setBookmark(work, false)}
+                >
+                  {t("browse.unbookmark")}
+                </MenuItem>
+              )}
+            </MenuPopup>
+          </Menu.Root>
+        )}
+      </div>
+      {work.tags.length > 0 && (
+        <section className="insp-sec" aria-label={t("browse.tags")}>
+          <h4>{t("browse.tags")}</h4>
+          <ul className="insp-chips">
+            {work.tags.map((tag) => (
+              <li key={tag} className="insp-chip">
+                {tag}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 托盘里选中的页（#734）：一页时是这一页的缩略图、页序与是否已收；几页时是页数。整件作品已收几页写在旁边。
+ * 页上只收图，不写 pixiv 收藏：pixiv 收藏是整件作品的事，在这一摞上做。
+ */
+export function PageDetails({
+  work,
+  pages,
+  collecting,
+  onOpen,
+}: {
+  work: PixivWork;
+  pages: number[];
+  collecting: Collecting;
+  onOpen: (work: PixivWork, page?: number) => void;
+}) {
+  const { t } = useTranslation("subscriptions");
+  const collected = collecting.collected.get(work.id);
+  const state = workState(work, collected);
+  const busy = collecting.busy.has(work.id);
+  const single = pages.length === 1;
+  const page = pages[0];
+  const done = pages.filter((p) => collected?.has(p)).length;
+  const allCollected = done === pages.length;
+  const src = pixivImageSrc(work.pages[page]?.preview ?? "");
+  const from = (e: { currentTarget: Element }) => e.currentTarget.closest(".pw-inspector");
+  const panel = () => document.querySelector(".pw-inspector");
+  return (
+    <div className="pw-insp">
+      {single && (
+        <button
+          type="button"
+          className="pw-insp-preview"
+          aria-label={t("browse.viewFull")}
+          onClick={() => onOpen(work, page)}
+        >
+          {src && <img src={src} alt="" draggable={false} />}
+        </button>
+      )}
+      <div className="pw-insp-head">
+        <h2 className="k-title pw-insp-title">
+          {single
+            ? t("browse.page", { page: page + 1, count: state.pages })
+            : t("browse.selectedPages", { count: pages.length })}
+        </h2>
+        <p className="insp-file-meta pw-insp-meta">
+          <span>{work.title}</span>
+        </p>
+      </div>
+      <dl className="pw-insp-state">
+        <div>
+          <dt className="k-section-label">{single ? t("browse.thisPage") : t("browse.libraryState")}</dt>
+          <dd data-on={done > 0 || undefined}>
+            {busy ? (
+              t("browse.collecting")
+            ) : done > 0 ? (
+              <>
+                <Check size={14} strokeWidth={2} trigger="none" />
+                {allCollected ? t("browse.collected") : t("browse.collectedSome", { count: done, total: pages.length })}
+              </>
+            ) : (
+              t("browse.notCollected")
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt className="k-section-label">{t("browse.wholeWork")}</dt>
+          <dd data-on={state.collectedPages > 0 || undefined}>
+            {state.allCollected
+              ? t("browse.collected")
+              : state.collectedPages > 0
+                ? t("browse.collectedSome", { count: state.collectedPages, total: state.pages })
+                : t("browse.notCollected")}
+          </dd>
+        </div>
+      </dl>
+      <div className="pw-insp-actions">
+        {!allCollected && (
+          <button
+            type="button"
+            className="k-btn is-primary"
+            disabled={busy}
+            onClick={(e) => collecting.collect(work, { pages, from: from(e) })}
+          >
+            {single ? t("browse.collectPage") : t("browse.collect")}
+          </button>
+        )}
+        <a className="k-btn" href={work.pageUrl} target="_blank" rel="noreferrer">
+          {t("browse.openOnPixiv")}
+        </a>
+        <Menu.Root>
+          <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={t("browse.moreActions")}>
+            <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
+          </Menu.Trigger>
+          <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
+            {allCollected && (
+              <MenuItem
+                icon={menuIcon(RotateCw)}
+                disabled={busy}
+                onClick={() => collecting.collect(work, { pages, again: true, from: panel() })}
+              >
+                {t("browse.collectAgain")}
+              </MenuItem>
+            )}
+            <MenuItem
+              icon={menuIcon(FolderInput)}
+              disabled={busy}
+              onClick={() => collecting.collect(work, { pages, choose: true, from: panel() })}
+            >
+              {t("browse.collectElsewhere")}
+            </MenuItem>
+          </MenuPopup>
+        </Menu.Root>
+      </div>
+    </div>
+  );
+}
+
+/** 选了几件：张数与两种批量处理。 */
+export function ManyDetails({ works, collecting }: { works: PixivWork[]; collecting: Collecting }) {
+  const { t } = useTranslation("subscriptions");
+  return (
+    <div className="pw-insp">
+      <p className="k-title pw-insp-title">{t("browse.selectedWorks", { count: works.length })}</p>
+      <div className="pw-insp-actions">
+        <button
+          type="button"
+          className="k-btn is-primary"
+          disabled={collecting.batching}
+          onClick={() => collecting.collectMany(works, "favorite")}
+        >
+          {t("browse.favorite")}
+        </button>
+        <button
+          type="button"
+          className="k-btn is-quiet"
+          disabled={collecting.batching}
+          onClick={() => collecting.collectMany(works, "collect")}
+        >
+          {t("browse.collect")}
+        </button>
+      </div>
+    </div>
+  );
+}

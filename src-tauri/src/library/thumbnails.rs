@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use kinshoko_core::diagnostics::took;
+use kinshoko_core::session::WorkspaceLensError;
 
 use super::*;
 
@@ -23,70 +24,63 @@ pub(super) fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> 
     else {
         return not_found();
     };
-    // Registered detached provider. The workspace safety veto includes nonmatching/offline sources.
-    let state = app.state::<LibraryState>();
-    let lens = state.safe_mode().lens();
-    // 核对与读文件前后各一次（#123）。平常按发布的快照放行，不拿全局锁、不重开资料库（#313）；
-    // 本次运行的前若干个请求把分段耗时记进运行日志（#313），与浏览的耗时对照。
+    // 读文件前后各放行一次（#123），都由会话负责：平常按发布的快照放行，不拿全局锁、不重开
+    // 资料库（#313）；读完复核视角并重新放行（#856）。本次运行的前若干个请求把分段耗时记进
+    // 运行日志（#313），与浏览的耗时对照。
     let started = std::time::Instant::now();
     let logged = LOGGED_THUMBNAILS.fetch_add(1, Ordering::Relaxed) < LOGGED_THUMBNAILS_LIMIT;
-    let mut slow = false;
-    let Ok(library) = workspace::read_image(app, library_id, image_id, &mut slow) else {
-        return not_found();
-    };
-    if logged {
-        took(
-            if slow {
-                "缩略图：核对（加锁路径）"
-            } else {
-                "缩略图：核对（快路径）"
-            },
-            started,
-            None,
-        );
-    }
-    let reading = std::time::Instant::now();
-    // `full`：1:1 与放大时显示的文件（Library::display，ADR-0005）。看图界面只用这条路，
-    // 不直接读原文件——动图、HDR、Chromium 不能精确表示的 ICC 与 CMYK 要换成 sdr 派生图。
-    // `fit-<像素>`：查看器缩小显示（适应窗口等）的精确尺寸派生图（Library::display_scaled，#47）。
-    let found = if px == "full" {
-        library.display(image_id).map(|d| d.path)
-    } else if let Some(fit) = px.strip_prefix("fit-") {
-        let Ok(fit) = fit.parse::<u32>() else {
-            return not_found();
+    let session = &app.state::<LibraryState>().session;
+    let read = session.read_image(library_id, image_id, |access| {
+        if logged {
+            took(
+                if access.slow() {
+                    "缩略图：核对（加锁路径）"
+                } else {
+                    "缩略图：核对（快路径）"
+                },
+                started,
+                None,
+            );
+        }
+        let reading = std::time::Instant::now();
+        let library = access.library();
+        // `full`：1:1 与放大时显示的文件（Library::display，ADR-0005）。看图界面只用这条路，
+        // 不直接读原文件——动图、HDR、Chromium 不能精确表示的 ICC 与 CMYK 要换成 sdr 派生图。
+        // `fit-<像素>`：查看器缩小显示（适应窗口等）的精确尺寸派生图（Library::display_scaled，#47）。
+        let found = if px == "full" {
+            library.display(image_id).map(|d| d.path)
+        } else if let Some(fit) = px.strip_prefix("fit-") {
+            let fit = fit.parse::<u32>().map_err(|_| NotFound)?;
+            library.display_scaled(image_id, fit).map(|d| d.path)
+        } else {
+            let px = px.parse::<u32>().map_err(|_| NotFound)?;
+            library.thumbnail(image_id, px)
         };
-        library.display_scaled(image_id, fit).map(|d| d.path)
-    } else {
-        let Ok(px) = px.parse::<u32>() else {
-            return not_found();
-        };
-        library.thumbnail(image_id, px)
-    };
-    let Ok(path) = found else {
+        let path = found.map_err(|_| NotFound)?;
+        let bytes = std::fs::read(&path).map_err(|_| NotFound)?;
+        if logged {
+            took("缩略图：取文件（含生成）", reading, None);
+        }
+        Ok::<_, NotFound>((path, bytes))
+    });
+    let Ok((path, bytes)) = read else {
         return not_found();
     };
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(_) => return not_found(),
-    };
-    if logged {
-        took("缩略图：取文件（含生成）", reading, None);
-    }
-    // 读完文件再复核视角，并按读文件前的同一道核对重新授权这张图。
-    if lens.confirm(state.safe_mode()).is_err()
-        || workspace::read_image(app, library_id, image_id, &mut slow).is_err()
-    {
-        return not_found();
-    }
     if logged {
         took("缩略图：一张", started, None);
     }
-    match Ok::<_, std::io::Error>(bytes) {
-        Ok(bytes) => Response::builder()
-            .header(header::CONTENT_TYPE, image_content_type(&path))
-            .body(bytes)
-            .expect("响应合法"),
-        Err(_) => not_found(),
+    Response::builder()
+        .header(header::CONTENT_TYPE, image_content_type(&path))
+        .body(bytes)
+        .expect("响应合法")
+}
+
+/// 缩略图请求答不了：没放行、档位不对或文件读不到，一律回 404。
+struct NotFound;
+
+impl From<WorkspaceLensError> for NotFound {
+    fn from(_: WorkspaceLensError) -> Self {
+        Self
     }
 }
 
@@ -97,5 +91,173 @@ pub fn image_content_type(path: &std::path::Path) -> &'static str {
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("gif") => "image/gif",
         _ => "image/webp",
+    }
+}
+
+/// `thumb` 协议与订阅页的可见判断走同一条放行（#856）：未登记、被封印、档位不对都答 404，
+/// 能给的带内容类型；放行从会话来，壳只拼响应。
+#[cfg(test)]
+mod tests {
+    use kinshoko_core::library::{ContentRating, ImageEdit, ImportSource};
+    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+    use super::*;
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        app: tauri::App<MockRuntime>,
+        library: Arc<Library>,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let state = LibraryState::new(dir.path().join("device"), SafeMode::from(true));
+            let root = dir.path().join("a");
+            let library = state
+                .session
+                .with_libraries(|device| device.create(&root, "a"))
+                .unwrap();
+            state.session.configure_library(&library);
+            let app = mock_builder()
+                .manage(state)
+                .build(mock_context(noop_assets()))
+                .unwrap();
+            Self {
+                _dir: dir,
+                app,
+                library,
+            }
+        }
+
+        fn import(&self, red: u8) -> String {
+            let path = self._dir.path().join(format!("{red}.png"));
+            image::RgbaImage::from_pixel(4, 3, image::Rgba([red, 34, 56, 255]))
+                .save(&path)
+                .unwrap();
+            self.library
+                .import(ImportSource { paths: vec![path] })
+                .wait()
+                .items[0]
+                .outcome
+                .image_id()
+                .unwrap()
+                .to_owned()
+        }
+
+        fn seal(&self, image_id: &str) {
+            self.library.set_safe_mode(false);
+            self.library
+                .edit(
+                    &[image_id.to_owned()],
+                    &[ImageEdit::SetRating {
+                        rating: ContentRating::Explicit,
+                    }],
+                )
+                .unwrap();
+        }
+
+        fn get(&self, image_id: &str, px: &str) -> Response<Vec<u8>> {
+            let path = format!("{}/{image_id}/{px}", self.library.info().id);
+            thumbnail_response(self.app.handle(), &path)
+        }
+
+        fn shown(&self, image_id: &str) -> bool {
+            super::super::image_shown(self.app.handle(), &self.library.info().id, image_id)
+        }
+    }
+
+    fn content_type(response: &Response<Vec<u8>>) -> Option<&str> {
+        response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+    }
+
+    #[test]
+    fn a_visible_image_is_served_with_its_content_type_on_both_paths() {
+        let f = Fixture::new();
+        let image = f.import(10);
+        let expected = image_content_type(&f.library.display(&image).unwrap().path);
+        // 第一次走加锁路径并发布快照，第二次按快照放行：两次答得一样。
+        for _ in 0..2 {
+            let response = f.get(&image, "full");
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(content_type(&response), Some(expected));
+            assert!(!response.body().is_empty());
+        }
+        let thumbnail = f.get(&image, "64");
+        assert_eq!(thumbnail.status(), StatusCode::OK);
+        assert!(content_type(&thumbnail).is_some_and(|t| t.starts_with("image/")));
+        assert!(f.shown(&image));
+    }
+
+    thread_local! {
+        static STEPS: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// 耗时记录在请求所在的线程上同步交出，按线程收集，不串进别的测试。
+    fn record(event: kinshoko_core::diagnostics::LogEvent) {
+        if let kinshoko_core::diagnostics::LogEvent::Took { step, .. } = event
+            && step.starts_with(THUMBNAIL_STEP)
+        {
+            STEPS.with(|steps| steps.borrow_mut().push(step));
+        }
+    }
+
+    // 不上界面：运行日志里缩略图耗时步骤名的共同前缀
+    const THUMBNAIL_STEP: &str = "缩略图：";
+
+    #[test]
+    fn the_logged_timing_steps_follow_the_path_taken() {
+        kinshoko_core::diagnostics::set_timing_sink(record);
+        let f = Fixture::new();
+        let image = f.import(10);
+        STEPS.with(|steps| steps.borrow_mut().clear());
+        f.get(&image, "full");
+        f.get(&image, "full");
+        f.get("no-such-image", "full");
+        let steps = STEPS.with(|steps| steps.take());
+        let suffixes: Vec<_> = steps
+            .iter()
+            .map(|step| &step[THUMBNAIL_STEP.len()..])
+            .collect();
+        // 不上界面：断言运行日志里的步骤名
+        let expected = [
+            "核对（加锁路径）",
+            "取文件（含生成）",
+            "一张",
+            "核对（快路径）",
+            "取文件（含生成）",
+            "一张",
+        ];
+        assert_eq!(suffixes, expected, "没放行的请求不记取文件与一张");
+    }
+
+    #[test]
+    fn missing_sealed_and_malformed_requests_answer_not_found() {
+        let f = Fixture::new();
+        let shown = f.import(10);
+        let sealed = f.import(20);
+        f.seal(&sealed);
+        assert_eq!(f.get(&shown, "full").status(), StatusCode::OK);
+        for (image, px) in [
+            (sealed.as_str(), "full"),
+            ("no-such-image", "full"),
+            (shown.as_str(), "fit-wide"),
+            (shown.as_str(), "big"),
+        ] {
+            let response = f.get(image, px);
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{image}/{px}");
+            assert!(content_type(&response).is_none());
+            assert!(response.body().is_empty());
+        }
+        let extra = format!("{}/{shown}/full/more", f.library.info().id);
+        assert_eq!(
+            thumbnail_response(f.app.handle(), &extra).status(),
+            StatusCode::NOT_FOUND
+        );
+        assert!(!f.shown(&sealed));
+        assert!(!f.shown("no-such-image"));
     }
 }

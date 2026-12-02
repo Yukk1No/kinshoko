@@ -1,7 +1,7 @@
 //! 打开钉图：从截图历史、参考图或选区开出钉图，以及钉图的外观。
 
 use super::*;
-use kinshoko_core::CommandError;
+use kinshoko_core::desktop::CaptureError;
 
 /// 改一个钉图的状态并安排保存。钉图不在时为 `None`。
 pub(super) fn edit<T>(app: &AppHandle, pin: &str, f: impl FnOnce(&mut SavedPin) -> T) -> Option<T> {
@@ -64,7 +64,7 @@ pub(super) fn pin_reference_here(
         .image(image_id)
         .map_err(CommandError::from)?;
     let image = crate::library::with_references(app, |refs| refs.image(library_id, image_id))
-        .map_err(CommandError::from)?;
+        .map_err(CaptureError::SourceUnavailable)?;
     let origin = window.inner_position().map_err(CommandError::system)?;
     let centre = (
         origin.x + shown.x + (shown.width / 2) as i32,

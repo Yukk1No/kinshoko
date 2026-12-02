@@ -240,6 +240,37 @@ describe("画师页", () => {
     await waitFor(() => expect(fake.calls("subscription_undo_move")).toHaveLength(1));
   });
 
+  it("订阅改收进的资料库后重读旧库图", async () => {
+    renderHome();
+    const cards = await artistCards();
+    const card = () => within(cards).getByText("山田").closest("li") as HTMLElement;
+    await waitFor(() => expect(fake.calls("subscription_old_images").length).toBeGreaterThan(0));
+    const before = fake.calls("subscription_old_images").length;
+
+    setList(list.map((s) => ({ ...s, libraryId: "P" })));
+    const status = { enabled: true, login: { state: "loggedIn", account: { userId: "1", name: "me" } }, newCount: 0 };
+    await act(() => emit("subscription-status", { ...status, checking: false }));
+    await waitFor(() => expect(card().querySelector(".pw-artist-library")?.textContent).toBe("新作收进pixiv"));
+    await waitFor(() => expect(fake.calls("subscription_old_images").length).toBeGreaterThan(before));
+    expect(fake.calls("subscription_old_images").at(-1)?.args).toEqual({ ids: ["s-2"] });
+  });
+
+  it("移图后重读收图概况", async () => {
+    setList([{ ...list[0], libraryId: "P" }]);
+    fake.on("subscription_old_images", () => [{ subscriptionId: "s-2", libraryId: "L", movable: 2, kept: 0 }]);
+    fake.on("subscription_move_old", () => ({ moved: 2, kept: 0, works: [] }));
+    renderHome();
+    const cards = await artistCards();
+    const card = within(cards).getByText("山田").closest("li") as HTMLElement;
+    await within(card).findByRole("button", { name: "把 山田 已收的 2 张移到「pixiv」" });
+    await waitFor(() => expect(fake.calls("subscription_previews").length).toBeGreaterThan(0));
+    const before = fake.calls("subscription_previews").length;
+
+    fireEvent.click(within(card).getByRole("button", { name: "把 山田 已收的 2 张移到「pixiv」" }));
+    await waitFor(() => expect(fake.calls("subscription_move_old")).toHaveLength(1));
+    await waitFor(() => expect(fake.calls("subscription_previews").length).toBeGreaterThan(before));
+  });
+
   it("一起改到新建的图库", async () => {
     setList([...list, kobayashi()]);
     renderHome();

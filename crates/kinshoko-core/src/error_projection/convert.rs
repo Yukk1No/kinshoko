@@ -3,10 +3,12 @@
 use std::path::Path;
 
 use super::ErrorKind;
-use crate::backup::BackupError;
-use crate::desktop::{CaptureError, HistoryError, PinError};
+use crate::backup::{BackupError, RestoreProblem, RoundTripProblem, SourceProblem, StoreProblem};
+use crate::desktop::{CaptureError, PinError};
 use crate::interface_lang::InterfaceLanguageError;
+use crate::library::{OriginalCheckProblem, TableCheckProblem};
 use crate::reference_groups::GroupError;
+use crate::session::WorkspaceLensError;
 use crate::shortcuts::ShortcutProblem;
 use crate::subscription::StoreError;
 use crate::tag_catalog::CatalogError;
@@ -14,8 +16,29 @@ use crate::{
     DeviceLibraryError, SettingsError, ShortcutError, UiScaleError, WriterWaitError, library,
 };
 
+mod capture;
+mod eagle;
+mod import;
+mod permanent_delete;
+mod reference_package;
+mod settings_backup;
+mod subscription;
+mod tag_definitions;
+mod tagging;
+
 fn path(p: &Path) -> String {
     p.display().to_string()
+}
+
+impl From<WorkspaceLensError> for ErrorKind {
+    fn from(error: WorkspaceLensError) -> Self {
+        match error {
+            WorkspaceLensError::LensStale(stale) => library::Error::from(stale).into(),
+            WorkspaceLensError::CursorExpired => library::Error::CursorExpired.into(),
+            WorkspaceLensError::Device(error) => error.into(),
+            WorkspaceLensError::Catalog(error) => error.into(),
+        }
+    }
 }
 
 impl From<library::Error> for ErrorKind {
@@ -24,7 +47,7 @@ impl From<library::Error> for ErrorKind {
         match e {
             E::InvalidName => ErrorKind::InvalidLibraryName,
             E::TagDefinitions(cause) => ErrorKind::TagDefinitionsNotSaved {
-                cause: Box::new(cause.kind),
+                cause: Box::new((*cause).into()),
             },
             E::NotEmpty(p) => ErrorKind::NotEmpty { path: path(&p) },
             E::NotALibrary(p) => ErrorKind::NotALibrary { path: path(&p) },
@@ -53,13 +76,13 @@ impl From<library::Error> for ErrorKind {
             E::LensChanged => ErrorKind::LensChanged,
             E::OutdatedLibrary => ErrorKind::OutdatedLibrary,
             E::PackageImage(cause) => ErrorKind::PackageImage {
-                cause: Box::new(cause.kind),
+                cause: Box::new((*cause).into()),
             },
             E::MergeTargetGone => ErrorKind::MergeTargetGone,
             E::NotInTrash => ErrorKind::NotInTrash,
             E::DeletePreviewStale => ErrorKind::DeletePreviewStale,
             E::ReferenceGroups(cause) => ErrorKind::ReferenceGroupsUnchecked {
-                cause: Box::new(cause.kind),
+                cause: Box::new((*cause).into()),
             },
             E::Io(e) => ErrorKind::Io {
                 detail: e.to_string(),
@@ -79,7 +102,7 @@ impl From<library::Error> for ErrorKind {
             E::ReadOnlyProvider => ErrorKind::LibraryReadOnly,
             E::DestinationRevoked => ErrorKind::DestinationRevoked,
             E::ClipboardImage(cause) => ErrorKind::ClipboardImage {
-                cause: Box::new(cause.kind),
+                cause: Box::new((*cause).into()),
             },
         }
     }
@@ -130,9 +153,16 @@ impl From<CatalogError> for ErrorKind {
             },
             CatalogError::Library(e) => e.into(),
             CatalogError::UnknownTag => ErrorKind::CatalogUnknownTag,
-            CatalogError::Command(e) => e.kind,
+            CatalogError::Device(e) => (*e).into(),
+            CatalogError::Projected(e) => e.kind,
             CatalogError::InvalidDefinition(cause) => ErrorKind::CatalogInvalidDefinition {
-                cause: Box::new(cause.kind),
+                cause: Box::new(cause.into()),
+            },
+            CatalogError::ConflictingDefinitions => ErrorKind::CatalogInvalidDefinition {
+                cause: Box::new(ErrorKind::ConflictingTagDefinitions),
+            },
+            CatalogError::SettingsTagReferences => ErrorKind::CatalogInvalidDefinition {
+                cause: Box::new(ErrorKind::SettingsTagReferences),
             },
             CatalogError::UnknownGroup => ErrorKind::CatalogUnknownGroup,
             CatalogError::InvalidGroupMembers => ErrorKind::CatalogInvalidGroupMembers,
@@ -164,9 +194,17 @@ impl From<GroupError> for ErrorKind {
                 ErrorKind::GroupMembersUnavailable { members }
             }
             GroupError::NotAPackage => ErrorKind::NotAPackage,
-            GroupError::PackageDamaged(cause) => ErrorKind::PackageDamaged {
-                cause: Box::new(cause.kind),
+            GroupError::PackageDamaged(damage) => ErrorKind::PackageDamaged {
+                cause: Box::new(damage.into()),
             },
+            GroupError::PackageImportStopped { done, total, cause } => {
+                ErrorKind::PackageImportStopped {
+                    done,
+                    total,
+                    number: done + 1,
+                    cause: Box::new(cause.kind),
+                }
+            }
             GroupError::Library(cause) => cause.kind,
         }
     }
@@ -180,7 +218,7 @@ impl From<BackupError> for ErrorKind {
             }
             BackupError::UnknownSnapshot => ErrorKind::UnknownSnapshot,
             BackupError::Incomplete(cause) => ErrorKind::SnapshotIncomplete {
-                cause: Box::new(cause.kind),
+                cause: Box::new((*cause).into()),
             },
             BackupError::Io(e) => ErrorKind::BackupIo {
                 detail: e.to_string(),
@@ -195,6 +233,98 @@ impl From<BackupError> for ErrorKind {
     }
 }
 
+impl From<StoreProblem> for ErrorKind {
+    fn from(problem: StoreProblem) -> Self {
+        match problem {
+            StoreProblem::Changed => Self::BackupOriginalChanged,
+            StoreProblem::Unreadable(e) => Self::BackupOriginalUnreadable {
+                detail: e.to_string(),
+            },
+            StoreProblem::Target(e) => e.into(),
+        }
+    }
+}
+
+impl From<RestoreProblem> for ErrorKind {
+    fn from(problem: RestoreProblem) -> Self {
+        use RestoreProblem as P;
+        match problem {
+            P::Unfinished => Self::BackupUnfinished,
+            P::ManifestUnreadable(e) => Self::ManifestUnreadable {
+                detail: e.to_string(),
+            },
+            P::ManifestDamaged(e) => Self::ManifestDamaged {
+                detail: e.to_string(),
+            },
+            P::NotABackup => Self::NotABackup,
+            P::NewerVersion(version) => Self::BackupFromNewerVersion { version },
+            P::DatabaseKey => Self::SnapshotDatabaseKey,
+            P::LibraryMismatch { name } => Self::SnapshotLibraryMismatch { name },
+            P::DefinitionsConflict(e) => Self::SnapshotDefinitionsConflict {
+                cause: Box::new(e.into()),
+            },
+            P::GroupUnreadable { name, error } => Self::SnapshotGroupUnreadable {
+                name,
+                detail: error.to_string(),
+            },
+            P::GroupMismatch { name } => Self::SnapshotGroupMismatch { name },
+            P::CapturesMismatch { name } => Self::SnapshotCapturesMismatch { name },
+            P::RoundTripMismatch => Self::RestoreRoundTripMismatch,
+            P::RollbackIncomplete { cause, rollback } => Self::RestoreRollbackIncomplete {
+                cause: Box::new((*cause).into()),
+                rollback: Box::new((*rollback).into()),
+            },
+            P::JournalDamaged(e) => Self::RestoreJournalDamaged {
+                detail: e.to_string(),
+            },
+            P::JournalMismatch => Self::RestoreJournalMismatch,
+            P::JournalLocation => Self::RestoreJournalLocation,
+            P::StageNotOwned => Self::RestoreStageNotOwned,
+            P::ResultLocation => Self::RestoreResultLocation,
+            P::LibraryNotOwned => Self::RestoreLibraryMismatch,
+            P::GroupNotOwned => Self::RestoreGroupMismatch,
+        }
+    }
+}
+
+impl From<RoundTripProblem> for ErrorKind {
+    fn from(problem: RoundTripProblem) -> Self {
+        use RoundTripProblem as P;
+        let library = |name, cause: ErrorKind| Self::CheckLibraryProblem {
+            name,
+            cause: Box::new(cause),
+        };
+        match problem {
+            P::Original { name, problem } => library(name, problem.into()),
+            P::Curation { name, problem } => library(name, problem.into()),
+            P::LibraryUnchecked { name, error } => library(name, error.into()),
+            P::LibraryUnreadable { name, error } => Self::CheckLibraryUnreadable {
+                name,
+                cause: Box::new(error.into()),
+            },
+            P::GroupUnreadable { name, error } => Self::BackupGroupProblem {
+                name,
+                cause: Box::new(error.into()),
+            },
+            P::GroupMismatch { name } => Self::CheckGroupMismatch { name },
+            P::MemberMismatch { name, member } => Self::CheckMemberMismatch { name, member },
+            P::CaptureMismatch { name, member } => Self::CheckCaptureMismatch { name, member },
+            P::MemberSizeMismatch { name, member } => {
+                Self::CheckMemberSizeMismatch { name, member }
+            }
+            P::MemberUnreadable {
+                name,
+                member,
+                error,
+            } => Self::CheckMemberUnreadable {
+                name,
+                member,
+                cause: Box::new(error.into()),
+            },
+        }
+    }
+}
+
 #[cfg(all(test, windows))]
 #[test]
 fn backup_reports_windows_disk_full() {
@@ -205,6 +335,42 @@ fn backup_reports_windows_disk_full() {
             serde_json::to_value(kind).unwrap()["code"],
             "backupTargetDiskFull"
         );
+    }
+}
+
+impl From<SourceProblem> for ErrorKind {
+    fn from(error: SourceProblem) -> Self {
+        match error {
+            SourceProblem::Unregistered => Self::BackupLibraryNotRegistered,
+            SourceProblem::Library(error) => error.into(),
+        }
+    }
+}
+
+impl From<OriginalCheckProblem> for ErrorKind {
+    fn from(problem: OriginalCheckProblem) -> Self {
+        match problem {
+            OriginalCheckProblem::Missing(file) => Self::CheckOriginalMissing { file },
+            OriginalCheckProblem::Mismatch(file) => Self::CheckOriginalMismatch { file },
+            OriginalCheckProblem::Unreadable { file, error } => Self::CheckOriginalUnreadable {
+                file,
+                detail: error.to_string(),
+            },
+            OriginalCheckProblem::Count { snapshot, restored } => {
+                Self::CheckOriginalCount { snapshot, restored }
+            }
+        }
+    }
+}
+
+impl From<TableCheckProblem> for ErrorKind {
+    fn from(problem: TableCheckProblem) -> Self {
+        Self::CheckTableMismatch {
+            table: problem.table,
+            snapshot: problem.snapshot,
+            restored: problem.restored,
+            same_content: problem.same_content,
+        }
     }
 }
 
@@ -288,23 +454,6 @@ impl From<CaptureError> for ErrorKind {
             CaptureError::Sealed => ErrorKind::CaptureSealed,
             CaptureError::Pixels(detail) => ErrorKind::CapturePixels { detail },
             CaptureError::History(e) => e.into(),
-        }
-    }
-}
-
-impl From<HistoryError> for ErrorKind {
-    fn from(e: HistoryError) -> Self {
-        match e {
-            HistoryError::Unknown => ErrorKind::CaptureUnknown,
-            HistoryError::Collect(cause) => ErrorKind::CollectFailed {
-                cause: Box::new(cause.kind),
-            },
-            HistoryError::Io(e) => ErrorKind::CaptureIo {
-                detail: e.to_string(),
-            },
-            HistoryError::Image(e) => ErrorKind::CaptureSave {
-                detail: e.to_string(),
-            },
         }
     }
 }

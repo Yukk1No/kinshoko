@@ -1,4 +1,5 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { Tip } from "../ui/Tip";
@@ -10,13 +11,28 @@ type Props = {
   position?: { index: number; total: number };
   onBack: () => void;
   onStep?: (delta: -1 | 1) => void;
+  viewer: RefObject<HTMLElement | null>;
   zoomAt: (factor: number) => void;
-  physicalWidth: number;
-  card: { width: number };
+  /** 显示尺寸与原图像素之比。 */
+  scale: number;
 };
 
-export function ViewerBar({ name, position, onBack, onStep, zoomAt, physicalWidth, card }: Props) {
+export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scale }: Props) {
   const { t } = useTranslation(["viewer", "common"]);
+  const previous = useRef<HTMLButtonElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  const previousDisabled = !!position && position.index <= 0;
+  const nextDisabled = !!position && position.index >= position.total - 1;
+
+  useLayoutEffect(() => {
+    const root = viewer.current;
+    if (!root) return;
+    const focused = root.ownerDocument.activeElement;
+    if ((previousDisabled && focused === previous.current) || (nextDisabled && focused === next.current)) {
+      root.focus();
+    }
+  }, [previousDisabled, nextDisabled, viewer]);
+
   return (
     <header className="viewer-bar">
       <button type="button" className="k-btn is-quiet viewer-back" aria-label={t("backLabel")} onClick={onBack}>
@@ -36,7 +52,8 @@ export function ViewerBar({ name, position, onBack, onStep, zoomAt, physicalWidt
               type="button"
               className="k-icon-btn"
               aria-label={t("previous")}
-              disabled={position.index <= 0}
+              ref={previous}
+              disabled={previousDisabled}
               onClick={() => onStep?.(-1)}
             >
               <ChevronLeft size={16} />
@@ -47,7 +64,8 @@ export function ViewerBar({ name, position, onBack, onStep, zoomAt, physicalWidt
               type="button"
               className="k-icon-btn"
               aria-label={t("next")}
-              disabled={position.index >= position.total - 1}
+              ref={next}
+              disabled={nextDisabled}
               onClick={() => onStep?.(1)}
             >
               <ChevronRight size={16} />
@@ -62,7 +80,7 @@ export function ViewerBar({ name, position, onBack, onStep, zoomAt, physicalWidt
             <Minus size={15} />
           </button>
         </Tip>
-        <output aria-label={t("zoomLevel")}>{Math.round((physicalWidth / card.width) * 100)}%</output>
+        <output aria-label={t("zoomLevel")}>{Math.round(scale * 100)}%</output>
         <Tip label={t("zoomIn")} keys="+">
           <button type="button" className="k-icon-btn" aria-label={t("zoomIn")} onClick={() => zoomAt(1.25)}>
             <Plus size={15} />

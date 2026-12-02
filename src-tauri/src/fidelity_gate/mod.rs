@@ -7,17 +7,17 @@
 //! 钉图渲染层另有一项离屏比较（[`pins`]）。带 `--exit` 时保存后退出，退出码表示是否通过，
 //! 供 CI 使用。
 
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
+use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::fidelity::gate::{self, GatePlan};
 use kinshoko_core::fidelity::pin_gate::PinGate;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
-use crate::blocking::blocking;
+use crate::blocking;
+use crate::command_error::CommandError;
 use crate::data_dirs::SharedWebview as _;
 use crate::sync::lock;
 
@@ -197,7 +197,7 @@ $json = [pscustomobject]@{ os = $os; windows = $cv; gpus = $gpu; monitors = $mon
 /// 等样本库准备好后返回实验计划。
 #[tauri::command]
 pub async fn gate_plan(app: AppHandle) -> Result<GatePlan, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let state = app.state::<GateState>();
         let prepared = state.wait()?;
         let auto_save = *lock(&state.exit);
@@ -214,7 +214,7 @@ pub async fn gate_plan(app: AppHandle) -> Result<GatePlan, CommandError> {
 /// 钉图离屏渲染 vs 正式派生图（见 [`pins`]）。第一次调用时在 GPU 上画全部样本。
 #[tauri::command]
 pub async fn gate_pins(app: AppHandle) -> Result<PinGate, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let prepared = app.state::<GateState>().wait()?;
         Ok(prepared
             .pins
@@ -233,7 +233,7 @@ pub async fn gate_image(
     what: String,
     px: Option<u32>,
 ) -> Result<Response, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let prepared = app.state::<GateState>().wait()?;
         let library = &prepared.run.library;
         let path = match (what.as_str(), px) {
@@ -250,7 +250,7 @@ pub async fn gate_image(
         .map_err(CommandError::from)?;
         std::fs::read(path)
             .map(Response::new)
-            .map_err(CommandError::from)
+            .map_err(CommandError::system)
     })
     .await
 }
@@ -270,13 +270,13 @@ pub async fn gate_save(
         .report_dir
         .join(format!("fidelity-report-{stamp}.json"));
     let md = json.with_extension("md");
-    std::fs::create_dir_all(&prepared.report_dir).map_err(CommandError::from)?;
+    std::fs::create_dir_all(&prepared.report_dir).map_err(CommandError::system)?;
     std::fs::write(
         &json,
-        serde_json::to_vec_pretty(&report).map_err(CommandError::from)?,
+        serde_json::to_vec_pretty(&report).map_err(CommandError::system)?,
     )
-    .map_err(CommandError::from)?;
-    std::fs::write(&md, markdown).map_err(CommandError::from)?;
+    .map_err(CommandError::system)?;
+    std::fs::write(&md, markdown).map_err(CommandError::system)?;
     if *lock(&state.exit) {
         app.exit(if passed { 0 } else { 1 });
     }

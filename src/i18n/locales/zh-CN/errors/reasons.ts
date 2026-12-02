@@ -50,6 +50,7 @@ export default {
   importItemCrashed: "处理这一项时出错",
   importCancelled: "导入已取消",
   importBackupFolder: "这是图库备份，请在设置 › 备份 › 恢复图库里恢复",
+  importEmptyFile: "文件为空",
   importUndecodable: "无法解码：{{detail}}",
   stagedFileMismatch: "暂存文件校验不一致",
   originalContentMismatch: "图库中同名原文件内容不符",
@@ -65,6 +66,7 @@ export default {
   eagleItemSizeOrTags: "Eagle 条目的尺寸或标签无效",
   eagleItemUnknownFolder: "Eagle 条目引用了不存在的文件夹：{{folder}}",
   eagleItemSizeMismatch: "Eagle 条目的 size 与原文件字节数不符",
+  eagleOriginalMissing: "找不到 Eagle 原图",
   captureNotAccepted: "图库未能保存这张截图",
 
   unknownFidelitySample: "未知的取图方式：{{what}}",

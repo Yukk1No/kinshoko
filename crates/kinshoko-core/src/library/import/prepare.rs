@@ -1,7 +1,5 @@
 //! 导入的准备：读取、解码、哈希与暂存，按顺序提交前的每一项。
 use super::*;
-use crate::CommandError;
-use crate::command_error::ErrorKind;
 
 pub(super) fn ext(format: ImageFormat) -> &'static str {
     match format {
@@ -25,39 +23,45 @@ pub(super) fn prepare_file(
     options: ImportOptions,
     context: &ImportContext,
 ) -> Prepared {
-    let failed = |reason: CommandError| Prepared::Done(ImportOutcome::ReadFailed { reason }, false);
+    let failed =
+        |reason: ImportItemError| Prepared::Done(ImportOutcome::read_failed(reason), false);
     if let Err(error) = save::validate(inner, &context.destination) {
-        return failed(super::target_unavailable(error));
+        return failed(ImportItemError::TargetUnavailable(error));
     }
     let eagle = if eagle::is_item(path) {
         match eagle::load(inner, path) {
             Ok(item) => Some(item),
-            Err(reason) => return failed(reason),
+            Err(reason) => return Prepared::Done(ImportOutcome::read_failed(reason), false),
         }
     } else {
         None
     };
     let original = eagle.as_ref().map_or(path, |item| item.original.as_path());
+    let read_failed = |error: std::io::Error| {
+        let reason = if eagle.is_some() && error.kind() == std::io::ErrorKind::NotFound {
+            ImportItemError::EagleOriginalMissing
+        } else {
+            ImportItemError::Io(error)
+        };
+        failed(reason)
+    };
     let source = MergeSource::File(original.to_path_buf());
     // 读进来的字节一直留到这一项准备完，先按文件大小占用读取预算。
     let size = match std::fs::metadata(original) {
         Ok(meta) => meta.len(),
-        Err(e) => return failed(CommandError::system(e)),
+        Err(e) => return read_failed(e),
     };
     let Some(_read) = READ_BUDGET.acquire(size, context.cancel.as_deref()) else {
-        return failed(cancelled());
+        return failed(ImportItemError::Cancelled);
     };
     let bytes = match timed(|s| &mut s.read, || std::fs::read(original)) {
         Ok(b) => b,
-        Err(e) => return failed(CommandError::system(e)),
+        Err(e) => return read_failed(e),
     };
     if let Some(item) = &eagle
         && item.metadata.size != bytes.len() as u64
     {
-        return failed(CommandError::new(
-            ErrorKind::EagleItemSizeMismatch,
-            "Eagle 条目的 size 与原文件字节数不符",
-        ));
+        return failed(ImportItemError::EagleSizeMismatch);
     }
     let original_name = eagle
         .as_ref()
@@ -117,22 +121,17 @@ pub(super) enum MergeSource {
 impl MergeSource {
     /// 重新取字节，并核对仍是准备时那份内容。重读原文件时与准备线程一样先占用读取预算，
     /// 调用方持有返回的占用直到暂存完。
-    fn bytes(self, sha: &str) -> Result<(Vec<u8>, Option<BudgetPermit>), CommandError> {
+    fn bytes(self, sha: &str) -> Result<(Vec<u8>, Option<BudgetPermit>), ImportItemError> {
         let (bytes, permit) = match self {
             MergeSource::Bytes(bytes) => (bytes, None),
             MergeSource::File(path) => {
-                let size = std::fs::metadata(&path)
-                    .map_err(CommandError::system)?
-                    .len();
+                let size = std::fs::metadata(&path)?.len();
                 let permit = READ_BUDGET.acquire(size, None);
-                (std::fs::read(path).map_err(CommandError::system)?, permit)
+                (std::fs::read(path)?, permit)
             }
         };
         if sha256_hex(&bytes) != sha {
-            return Err(CommandError::new(
-                ErrorKind::OriginalChangedDuringImport,
-                "原文件在导入过程中变了",
-            ));
+            return Err(ImportItemError::OriginalChanged);
         }
         Ok((bytes, permit))
     }
@@ -244,9 +243,7 @@ pub(super) fn ingest(
 ) -> (ImportOutcome, bool) {
     if let Err(error) = save::validate(inner, &context.destination) {
         return (
-            ImportOutcome::ReadFailed {
-                reason: super::target_unavailable(error),
-            },
+            ImportOutcome::read_failed(ImportItemError::TargetUnavailable(error)),
             false,
         );
     }
@@ -272,11 +269,15 @@ pub(super) fn prepare(
     options: ImportOptions,
     context: &ImportContext,
 ) -> Prepared {
-    let failed = |reason: CommandError| Prepared::Done(ImportOutcome::ReadFailed { reason }, false);
+    let failed =
+        |reason: ImportItemError| Prepared::Done(ImportOutcome::read_failed(reason), false);
+    if bytes.is_empty() {
+        return Prepared::Done(ImportOutcome::EmptyFile, false);
+    }
     let probed = match timed(|s| &mut s.decode, || inspect(bytes)) {
         Ok(Some(p)) => p,
         Ok(None) => return Prepared::Done(ImportOutcome::Unsupported, false),
-        Err(reason) => return failed(undecodable(reason)),
+        Err(reason) => return failed(ImportItemError::Undecodable(reason.to_string())),
     };
     // 文件头有效不代表像素可读：发布前完整解码一遍，坏的作为可重试的读取失败。
     // 同一次解码顺带生成占位图（#120）与图片墙要用的网格缩略图（#123）：提交后不再重读原文件解码，
@@ -285,7 +286,7 @@ pub(super) fn prepare(
     let grid_px = thumbnail::grid_tier();
     let Some(decode) = budget::reserve_decode(&probed, context.cancel.as_deref()) else {
         // 任务已取消：这一项不会提交，不再解码。
-        return failed(cancelled());
+        return failed(ImportItemError::Cancelled);
     };
     let derivatives = match timed(
         |s| &mut s.decode,
@@ -305,17 +306,14 @@ pub(super) fn prepare(
             let grid = rendered.next().flatten().map(|grid| (grid_px, grid));
             Derivatives { placeholder, grid }
         }
-        Err(reason) => return failed(undecodable(reason)),
+        Err(reason) => return failed(ImportItemError::Undecodable(reason.to_string())),
     };
     drop(decode);
     let sha = timed(|s| &mut s.hash, || sha256_hex(bytes));
     if let Some(facts) = &origin.package
         && facts.snapshot.sha256 != sha
     {
-        return failed(CommandError::new(
-            ErrorKind::PackageShaMismatch,
-            "与参考组包记录的 SHA-256 不符",
-        ));
+        return failed(ImportItemError::PackageShaMismatch);
     }
     let rel_path = format!("{ORIGINALS_DIR}/{}/{sha}.{}", &sha[..2], ext(probed.format));
     let record = Record {
@@ -346,14 +344,7 @@ pub(super) fn prepare(
         match skip_deleted(&inner.readers.get(), &record.sha) {
             Ok(true) => return Prepared::Done(ImportOutcome::SkippedDeleted, false),
             Ok(false) => {}
-            Err(e) => {
-                return failed(CommandError::new(
-                    ErrorKind::DeletionMemoryUnreadable {
-                        detail: e.to_string(),
-                    },
-                    format!("读取删除记忆失败：{e}"),
-                ));
-            }
+            Err(e) => return failed(ImportItemError::DeletionMemoryUnreadable(e)),
         }
     }
 
@@ -401,16 +392,10 @@ pub(super) fn complete(inner: &Inner, prepared: Prepared) -> (ImportOutcome, boo
                         |s| &mut s.commit,
                         || publish_and_commit(inner, record, pending),
                     ),
-                    Err(reason) => (ImportOutcome::ReadFailed { reason }, false),
+                    Err(reason) => (ImportOutcome::read_failed(reason), false),
                 },
                 Err(e) => (
-                    ImportOutcome::ReadFailed {
-                        reason: CommandError::caused_by(
-                            e,
-                            |cause| ErrorKind::ImportWriteFailed { cause },
-                            |e| format!("写入资料库失败：{e}"),
-                        ),
-                    },
+                    ImportOutcome::read_failed(ImportItemError::WriteFailed(e)),
                     false,
                 ),
             };
@@ -435,17 +420,4 @@ pub(super) fn complete(inner: &Inner, prepared: Prepared) -> (ImportOutcome, boo
         timed(|s| &mut s.placeholder, || derivatives.store(inner, &sha));
     }
     result
-}
-
-fn cancelled() -> CommandError {
-    CommandError::new(ErrorKind::ImportCancelled, "导入已取消")
-}
-
-fn undecodable(reason: impl std::fmt::Display) -> CommandError {
-    CommandError::new(
-        ErrorKind::ImportUndecodable {
-            detail: reason.to_string(),
-        },
-        format!("无法解码：{reason}"),
-    )
 }

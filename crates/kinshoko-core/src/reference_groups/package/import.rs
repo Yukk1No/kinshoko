@@ -1,6 +1,7 @@
 //! 读参考组包：核对清单与原文件，导入到资料库。
 
 use super::*;
+use crate::library::ImportFailure;
 
 /// 读出参考组包的清单（不核对原文件）。
 pub fn read_package(path: &Path) -> Result<PackageManifest, GroupError> {
@@ -25,21 +26,18 @@ fn read_manifest(zip: &mut ZipArchive<fs::File>) -> Result<PackageManifest, Grou
     match header.format_version {
         Some(1 | FORMAT_VERSION | CAPTURE_FORMAT_VERSION | UNNAMED_FORMAT_VERSION) => {}
         Some(v) if v > UNNAMED_FORMAT_VERSION => return Err(GroupError::UnsupportedVersion(v)),
-        _ => return Err(damaged(ErrorKind::WrongFormatVersion, "格式版本不对")),
+        _ => return Err(damaged(PackageDamage::WrongFormatVersion)),
     }
     // 第 2 版起标签带身份定义与来源本地标签对应。
     let defined_tags = header.format_version >= Some(FORMAT_VERSION);
     let unnamed_allowed = header.format_version >= Some(UNNAMED_FORMAT_VERSION);
-    let file: ManifestFile = serde_json::from_slice(&bytes).map_err(GroupError::damaged)?;
+    let file: ManifestFile = serde_json::from_slice(&bytes).map_err(archive)?;
     let manifest = file.manifest;
     let mut definitions = BTreeMap::new();
     for image in &manifest.images {
         for tag in &image.snapshot.tags {
             if defined_tags && tag.definition.is_none() {
-                return Err(damaged(
-                    ErrorKind::PackageNoDefinitions,
-                    "新版参考组包缺少标签身份定义",
-                ));
+                return Err(damaged(PackageDamage::NoDefinitions));
             }
             if defined_tags
                 && tag
@@ -47,26 +45,19 @@ fn read_manifest(zip: &mut ZipArchive<fs::File>) -> Result<PackageManifest, Grou
                     .as_ref()
                     .is_none_or(|id| id.trim().is_empty())
             {
-                return Err(damaged(
-                    ErrorKind::PackageNoLocalMappings,
-                    "新版参考组包缺少来源本地标签对应",
-                ));
+                return Err(damaged(PackageDamage::NoLocalMappings));
             }
             if let Some(definition) = &tag.definition {
-                definition.validate().map_err(GroupError::damaged)?;
+                definition
+                    .validate()
+                    .map_err(|problem| damaged(PackageDamage::InvalidDefinition(problem)))?;
                 if definition.namespace != tag.namespace {
-                    return Err(damaged(
-                        ErrorKind::PackageDefinitionNamespace,
-                        "标签定义命名空间不同",
-                    ));
+                    return Err(damaged(PackageDamage::DefinitionNamespace));
                 }
                 if let Some(previous) = definitions.insert(&definition.id, definition)
                     && previous != definition
                 {
-                    return Err(damaged(
-                        ErrorKind::PackageConflictingDefinitions,
-                        "同一标签身份包含不同定义",
-                    ));
+                    return Err(damaged(PackageDamage::ConflictingDefinitions));
                 }
             }
         }
@@ -75,37 +66,28 @@ fn read_manifest(zip: &mut ZipArchive<fs::File>) -> Result<PackageManifest, Grou
         .group
         .validate(unnamed_allowed)
         .map_err(|e| match e {
-            GroupError::Invalid(why) => GroupError::PackageDamaged(why),
+            GroupError::Invalid(why) => damaged(PackageDamage::Group(why)),
             other => other,
         })?;
     // 每个截图文件名都要核对，成员没用到的也一样：导入时按它写进新参考组的目录。
     let mut capture_files = std::collections::BTreeSet::new();
     for capture in &manifest.captures {
         if !super::super::member::valid_capture_file(&capture.file) {
-            return Err(damaged(
-                ErrorKind::CaptureFileInvalid {
-                    file: capture.file.clone(),
-                },
-                format!("截图文件名 {} 不合法", capture.file),
-            ));
+            return Err(damaged(PackageDamage::CaptureFileInvalid {
+                file: capture.file.clone(),
+            }));
         }
         if !capture_files.insert(capture.file.as_str()) {
-            return Err(damaged(
-                ErrorKind::PackageCaptureDuplicate {
-                    file: capture.file.clone(),
-                },
-                format!("截图 {} 重复", capture.file),
-            ));
+            return Err(damaged(PackageDamage::CaptureDuplicate {
+                file: capture.file.clone(),
+            }));
         }
     }
     for m in &manifest.group.members {
         if manifest.image(m).is_none() && manifest.capture(m).is_none() {
-            return Err(damaged(
-                ErrorKind::PackageMemberNoImage {
-                    member: m.id.clone(),
-                },
-                format!("成员 {} 没有对应的原图", m.id),
-            ));
+            return Err(damaged(PackageDamage::MemberNoImage {
+                member: m.id.clone(),
+            }));
         }
     }
     Ok(manifest)
@@ -117,22 +99,16 @@ fn read_capture(
     capture: &PackageCapture,
 ) -> Result<Vec<u8>, GroupError> {
     let mut entry = zip.by_name(&capture.entry()).map_err(|_| {
-        damaged(
-            ErrorKind::PackageCaptureMissing {
-                file: capture.entry(),
-            },
-            format!("缺少截图 {}", capture.entry()),
-        )
+        damaged(PackageDamage::CaptureMissing {
+            file: capture.entry(),
+        })
     })?;
     let mut bytes = Vec::new();
-    entry.read_to_end(&mut bytes).map_err(GroupError::damaged)?;
+    entry.read_to_end(&mut bytes).map_err(archive)?;
     if bytes.len() as u64 != capture.size || sha256_hex(&bytes) != capture.sha256 {
-        return Err(damaged(
-            ErrorKind::PackageCaptureMismatch {
-                file: capture.entry(),
-            },
-            format!("截图 {} 与清单记录不符", capture.entry()),
-        ));
+        return Err(damaged(PackageDamage::CaptureMismatch {
+            file: capture.entry(),
+        }));
     }
     Ok(bytes)
 }
@@ -146,7 +122,7 @@ fn read_original(
         .by_name(&image.file)
         .map_err(|_| image_missing(&image.file))?;
     let mut bytes = Vec::with_capacity(usize::try_from(image.size).unwrap_or(0));
-    entry.read_to_end(&mut bytes).map_err(GroupError::damaged)?;
+    entry.read_to_end(&mut bytes).map_err(archive)?;
     if bytes.len() as u64 != image.size || sha256_hex(&bytes) != image.snapshot.sha256 {
         return Err(image_mismatch(&image.file));
     }
@@ -179,7 +155,7 @@ pub(in super::super) fn import(
             .by_name(&image.file)
             .map_err(|_| image_missing(&image.file))?;
         let mut hasher = Sha256::new();
-        let size = io::copy(&mut entry, &mut hasher).map_err(GroupError::damaged)?;
+        let size = io::copy(&mut entry, &mut hasher).map_err(archive)?;
         let sha = hex(&hasher.finalize());
         if size != image.size || sha != image.snapshot.sha256 {
             return Err(image_mismatch(&image.file));
@@ -209,23 +185,10 @@ pub(in super::super) fn import(
         let bytes = read_original(&mut zip, image)?;
         let id = library
             .import_from_package(&origin, &bytes, &image.snapshot)
-            .map_err(|e| {
-                let (done, total) = (imported.len(), manifest.images.len());
-                GroupError::library(CommandError::caused_by(
-                    e,
-                    |cause| ErrorKind::PackageImportStopped {
-                        done,
-                        total,
-                        number: done + 1,
-                        cause,
-                    },
-                    |e| {
-                        format!(
-                            "包导入已完成 {done} / {total} 项，第 {} 项失败：{e}。已写入内容保留；参考组尚未保存。",
-                            done + 1
-                        )
-                    },
-                ))
+            .map_err(|e| GroupError::PackageImportStopped {
+                done: imported.len(),
+                total: manifest.images.len(),
+                cause: ImportFailure::project(e),
             })?;
         imported.insert((image.library_id.clone(), image.image_id.clone()), id);
     }

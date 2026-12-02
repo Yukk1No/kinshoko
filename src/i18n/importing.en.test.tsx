@@ -34,6 +34,7 @@ const report: ImportReport = {
     { path: "D:/图/新.png", outcome: { kind: "imported", imageId: "i1" } },
     { path: "D:/图/坏.png", outcome: { kind: "unsupported" } },
     { path: "D:/图/旧.png", outcome: { kind: "skippedDeleted" } },
+    { path: "empty.jpg", outcome: { kind: "emptyFile" } },
   ],
   cancelled: false,
   fromEagle: false,
@@ -104,6 +105,7 @@ describe("英文界面：导入", () => {
     expect(screen.getByRole("alert", { name: "Did the Eagle library move?" })).toBeTruthy();
     expect(await screen.findByText("Last import was interrupted")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Not imported/ }));
+    expect(screen.getByText("Empty file").closest("li")?.textContent).toBe("empty.jpgEmpty file");
     expectNoChinese(document.body, data);
   });
 

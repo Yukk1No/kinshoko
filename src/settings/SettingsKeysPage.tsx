@@ -52,7 +52,7 @@ export function KeysPage({ view, recording, setRecording, apply, pauseShortcuts,
       pauseShortcuts(false).catch(report);
     };
   }, [isRecordingAny, pauseShortcuts, onError]);
-  function onRecordKey(action: ShortcutAction, e: KeyboardEvent<HTMLInputElement>) {
+  function onRecordKey(action: ShortcutAction, e: KeyboardEvent<HTMLTextAreaElement>) {
     e.preventDefault();
     // 录制中的 Esc 只取消录制，不关闭设置对话框。
     e.stopPropagation();
@@ -82,10 +82,11 @@ export function KeysPage({ view, recording, setRecording, apply, pauseShortcuts,
             >
               {isRecording ? (
                 <>
-                  <input
+                  <textarea
                     className="k-key-recorder"
                     aria-label={t("keys.record")}
                     placeholder={t("keys.recordPlaceholder")}
+                    rows={1}
                     autoFocus
                     readOnly
                     onKeyDown={(e) => onRecordKey(binding.action, e)}

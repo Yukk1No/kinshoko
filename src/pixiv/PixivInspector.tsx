@@ -1,30 +1,17 @@
-import {
-  ArrowDownToLine,
-  Check,
-  FolderInput,
-  Heart,
-  HeartOff,
-  MoreHorizontal,
-  PanelRightClose,
-  RotateCw,
-} from "lucide-react";
+import { PanelRightClose } from "kubai-icons-react/line";
 import { type CSSProperties, createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
-import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { InspectorResizer, useInspectorWidth } from "../shell/InspectorResizer";
 import { fitPanes, useWidth } from "../shell/paneFit";
 import { type PanelSlide, usePanelSlide } from "../shell/usePanelSlide";
-import { Menu, MenuItem, MenuPopup } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { WinCtrls } from "../ui/WinCtrls";
 import { InspectorEmpty } from "../workspace/InspectorEmpty";
 import { useInspectorShortcut } from "../workspace/useInspectorShortcut";
-import { FollowButton } from "./FollowButton";
+import { ManyDetails, PageDetails, WorkDetails } from "./PixivInspectorDetails";
 import type { Collecting } from "./useCollect";
-import { useFeedbackContext } from "./useFeedback";
-import { workState } from "./workState";
 
 /** 详情面板的开合与宽度：与图片页共用同一份设置（只由画师亲手开合，选中作品不会打开它）。 */
 export type InspectorControl = {
@@ -41,7 +28,9 @@ export type InspectorControl = {
  */
 export type InspectorReport = {
   works: PixivWork[];
-  open: (work: PixivWork) => void;
+  /** 选中的是托盘里同一件作品的这几页（#734，从 0 起）；选中作品时为空。 */
+  pages?: number[] | null;
+  open: (work: PixivWork, page?: number) => void;
   onArtist?: (artist: Artist) => void;
 };
 
@@ -53,6 +42,10 @@ type InspectorContextValue = {
   holdReflow: boolean;
   /** 墙报告自己的选择；`null` 表示这面墙不再提供（卸载了）。 */
   report: (owner: object, report: InspectorReport | null) => void;
+  /** 有一面墙开着查看器（#735）：右下角的头像圆钮让开，I 键交给查看器。 */
+  viewerOpen: boolean;
+  /** 墙报告自己的查看器开着没有；卸载时报 false。 */
+  reportViewer: (owner: object, open: boolean) => void;
 };
 
 const InspectorContext = createContext<InspectorContextValue | null>(null);
@@ -65,8 +58,6 @@ export function usePixivInspectorContext(): InspectorContextValue | null {
  * 这面墙是不是画师眼下看着的那一面：新作与推荐那面墙换到别的去处时还挂着，只是藏起来，这时它的选择不进详情面板。
  */
 export const WallActiveContext = createContext(true);
-
-const menuIcon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} />;
 
 const NO_REPORT: InspectorReport = { works: [], open: () => {} };
 
@@ -106,14 +97,20 @@ export function PixivInspectorProvider({
   const report = useCallback((owner: object, next: InspectorReport | null) => {
     setCurrent((prev) => (next ? { owner, report: next } : prev?.owner === owner ? null : prev));
   }, []);
+  const [viewerOwner, setViewerOwner] = useState<object | null>(null);
+  const reportViewer = useCallback((owner: object, open: boolean) => {
+    setViewerOwner((prev) => (open ? owner : prev === owner ? null : prev));
+  }, []);
+  const viewerOpen = viewerOwner !== null;
   const toggle = useCallback(() => onShown(!shown), [onShown, shown]);
-  useInspectorShortcut(toggle, control?.disabled ?? false);
+  // 查看器开着时由它自己响应 I（同图片页）。
+  useInspectorShortcut(toggle, (control?.disabled ?? false) || viewerOpen);
 
   const value = useMemo<InspectorContextValue>(
-    () => ({ open: shown, toggle, settle, holdReflow: draggedWidth !== null, report }),
-    [shown, toggle, settle, draggedWidth, report],
+    () => ({ open: shown, toggle, settle, holdReflow: draggedWidth !== null, report, viewerOpen, reportViewer }),
+    [shown, toggle, settle, draggedWidth, report, viewerOpen, reportViewer],
   );
-  const { works, open, onArtist } = current?.report ?? NO_REPORT;
+  const { works, pages, open, onArtist } = current?.report ?? NO_REPORT;
 
   const panel = (
     <aside
@@ -146,7 +143,7 @@ export function PixivInspectorProvider({
             aria-label={t("workspace:inspector.collapse")}
             onClick={() => onShown(false)}
           >
-            <PanelRightClose size={16} aria-hidden="true" />
+            <PanelRightClose size={16} strokeWidth={1.75} trigger="parent" />
           </button>
         </Tip>
         <span className="insp-title">{t("workspace:inspector.title")}</span>
@@ -156,6 +153,14 @@ export function PixivInspectorProvider({
         {shown &&
           (works.length === 0 ? (
             <InspectorEmpty />
+          ) : works.length === 1 && pages?.length ? (
+            <PageDetails
+              key={`${works[0].id}:${pages.join(",")}`}
+              work={works[0]}
+              pages={pages}
+              collecting={collecting}
+              onOpen={open}
+            />
           ) : works.length === 1 ? (
             <WorkDetails key={works[0].id} work={works[0]} collecting={collecting} onArtist={onArtist} onOpen={open} />
           ) : (
@@ -176,205 +181,5 @@ export function PixivInspectorProvider({
         </>
       )}
     </InspectorContext>
-  );
-}
-
-/** 一件作品：缩略图、标题、画师、页数、标签，图库与 pixiv 收藏两种状态，以及收藏、收图与打开的操作。 */
-function WorkDetails({
-  work,
-  collecting,
-  onArtist,
-  onOpen,
-}: {
-  work: PixivWork;
-  collecting: Collecting;
-  onArtist?: (artist: Artist) => void;
-  onOpen: (work: PixivWork) => void;
-}) {
-  const { t } = useTranslation("subscriptions");
-  const feedback = useFeedbackContext();
-  const state = workState(work, collecting.collected.get(work.id), feedback?.bookmarked(work) ?? work.bookmarked);
-  const following = feedback ? (feedback.followed(work.artist.userId) ?? work.followed) : null;
-  const busy = collecting.busy.has(work.id);
-  const bookmarking = feedback?.bookmarkPending(work.id) ?? false;
-  const src = pixivImageSrc(work.pages[0]?.preview ?? "");
-  const from = (e: { currentTarget: Element }) => e.currentTarget.closest(".pw-inspector");
-  const panel = () => document.querySelector(".pw-inspector");
-  const collectable = !state.animation;
-  const primary = !collectable ? null : !state.bookmarked ? "favorite" : !state.allCollected ? "collect" : null;
-  return (
-    <div className="pw-insp">
-      <button type="button" className="pw-insp-preview" aria-label={t("browse.viewFull")} onClick={() => onOpen(work)}>
-        {src && <img src={src} alt="" draggable={false} />}
-      </button>
-      <div className="pw-insp-head">
-        <h2 className="k-title pw-insp-title">{work.title}</h2>
-        <div className="pw-insp-artist">
-          {onArtist ? (
-            <button type="button" className="pw-insp-link" onClick={() => onArtist(work.artist)}>
-              {work.artist.name}
-            </button>
-          ) : (
-            <span>{work.artist.name}</span>
-          )}
-          {feedback && following !== null && (
-            <FollowButton
-              quiet
-              userId={work.artist.userId}
-              followed={following}
-              busy={feedback.followPending(work.artist.userId)}
-              onToggle={() => void feedback.setFollow(work.artist, !following)}
-            />
-          )}
-        </div>
-        <p className="insp-file-meta pw-insp-meta">
-          {work.width > 0 && work.height > 0 && (
-            <span>
-              {work.width} × {work.height}
-            </span>
-          )}
-          {state.pages > 1 && <span>{t("browse.pages", { count: state.pages })}</span>}
-        </p>
-      </div>
-      <dl className="pw-insp-state">
-        <div>
-          <dt className="k-section-label">{t("browse.libraryState")}</dt>
-          <dd data-on={state.collectedPages > 0 || undefined}>
-            {state.animation ? (
-              t("browse.animationSkipped")
-            ) : busy ? (
-              t("browse.collecting")
-            ) : state.collectedPages > 0 ? (
-              <>
-                <Check size={14} aria-hidden="true" />
-                {state.allCollected
-                  ? t("browse.collected")
-                  : t("browse.collectedSome", { count: state.collectedPages, total: state.pages })}
-              </>
-            ) : (
-              t("browse.notCollected")
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt className="k-section-label">{t("browse.pixivState")}</dt>
-          <dd data-on={state.bookmarked || undefined}>
-            {state.bookmarked && <Heart size={14} fill="currentColor" aria-hidden="true" />}
-            {state.bookmarked ? t("browse.favorited") : t("browse.notBookmarked")}
-          </dd>
-        </div>
-      </dl>
-      {/* 一个主操作（收藏，或已在 pixiv 收藏时收进图库），旁边是在 pixiv 打开；其余收图方式与取消收藏收在菜单里。 */}
-      <div className="pw-insp-actions">
-        {primary === "favorite" && (
-          <button
-            type="button"
-            className="k-btn is-primary"
-            disabled={busy || bookmarking}
-            onClick={(e) => collecting.collect(work, { bookmark: true, from: from(e) })}
-          >
-            {t("browse.favorite")}
-          </button>
-        )}
-        {primary === "collect" && (
-          <button
-            type="button"
-            className="k-btn is-primary"
-            disabled={busy}
-            onClick={(e) => collecting.collect(work, { from: from(e) })}
-          >
-            {t("browse.collect")}
-          </button>
-        )}
-        <a className="k-btn" href={work.pageUrl} target="_blank" rel="noreferrer">
-          {t("browse.openOnPixiv")}
-        </a>
-        {(collectable || (feedback && state.bookmarked)) && (
-          <Menu.Root>
-            <Menu.Trigger className="k-icon-btn" aria-label={t("browse.moreActions")}>
-              <MoreHorizontal size={16} aria-hidden="true" />
-            </Menu.Trigger>
-            <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
-              {collectable && !state.allCollected && primary !== "collect" && (
-                <MenuItem
-                  icon={menuIcon(ArrowDownToLine)}
-                  disabled={busy}
-                  onClick={() => collecting.collect(work, { from: panel() })}
-                >
-                  {t("browse.collect")}
-                </MenuItem>
-              )}
-              {collectable && state.allCollected && (
-                <MenuItem
-                  icon={menuIcon(RotateCw)}
-                  disabled={busy}
-                  onClick={() => collecting.collect(work, { again: true, from: panel() })}
-                >
-                  {t("browse.collectAgain")}
-                </MenuItem>
-              )}
-              {collectable && (
-                <MenuItem
-                  icon={menuIcon(FolderInput)}
-                  disabled={busy}
-                  onClick={() => collecting.collect(work, { choose: true, from: panel() })}
-                >
-                  {t("browse.collectElsewhere")}
-                </MenuItem>
-              )}
-              {feedback && state.bookmarked && (
-                <MenuItem
-                  icon={menuIcon(HeartOff)}
-                  disabled={bookmarking}
-                  onClick={() => void feedback.setBookmark(work, false)}
-                >
-                  {t("browse.unbookmark")}
-                </MenuItem>
-              )}
-            </MenuPopup>
-          </Menu.Root>
-        )}
-      </div>
-      {work.tags.length > 0 && (
-        <section className="insp-sec" aria-label={t("browse.tags")}>
-          <h4>{t("browse.tags")}</h4>
-          <ul className="insp-chips">
-            {work.tags.map((tag) => (
-              <li key={tag} className="insp-chip">
-                {tag}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </div>
-  );
-}
-
-/** 选了几件：张数与两种批量处理。 */
-function ManyDetails({ works, collecting }: { works: PixivWork[]; collecting: Collecting }) {
-  const { t } = useTranslation("subscriptions");
-  return (
-    <div className="pw-insp">
-      <p className="k-title pw-insp-title">{t("browse.selectedWorks", { count: works.length })}</p>
-      <div className="pw-insp-actions">
-        <button
-          type="button"
-          className="k-btn is-primary"
-          disabled={collecting.batching}
-          onClick={() => collecting.collectMany(works, "favorite")}
-        >
-          {t("browse.favorite")}
-        </button>
-        <button
-          type="button"
-          className="k-btn"
-          disabled={collecting.batching}
-          onClick={() => collecting.collectMany(works, "collect")}
-        >
-          {t("browse.collect")}
-        </button>
-      </div>
-    </div>
   );
 }

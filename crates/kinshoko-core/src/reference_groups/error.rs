@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::UnavailableReason;
-use crate::CommandError;
-use crate::command_error::ErrorKind;
+use super::package::PackageDamage;
+use crate::error_projection::ErrorKind;
+use crate::error_projection::Failure;
+use crate::library::ImportFailure;
 
 /// 导出参考组包时取不到原图的一个成员。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -20,7 +22,7 @@ pub struct MemberUnavailable {
     pub reason: UnavailableReason,
 }
 
-// 不上界面：领域错误交给界面时转成错误代码（command_error），Display 只进日志
+// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
 impl fmt::Display for MemberUnavailable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.member {
@@ -44,34 +46,40 @@ pub enum GroupError {
     /// 文件由更新版本的 Kinshoko 写成，这一版读不懂。
     UnsupportedVersion(u32),
     /// 文件不是合法的参考组。
-    Invalid(Box<CommandError>),
+    Invalid(Box<Failure>),
     /// 有成员此刻取不到原图，不能导出参考组包；逐个说明。
     MembersUnavailable(Vec<MemberUnavailable>),
     /// 文件不是 Kinshoko 参考组包。
     NotAPackage,
     /// 参考组包已损坏（原图缺失或与清单不符等）。
-    PackageDamaged(Box<CommandError>),
+    PackageDamaged(PackageDamage),
+    /// 包里的原图进库时第 `done + 1` 项失败：前 `done` 项已写入并保留，参考组尚未保存。
+    PackageImportStopped {
+        done: usize,
+        total: usize,
+        cause: ImportFailure,
+    },
     /// 资料库读写失败。
-    Library(Box<CommandError>),
+    Library(Box<Failure>),
 }
 
 impl GroupError {
     /// 参考组文件不合要求：`kind` 是哪里不对，`text` 是它的中文说明。
     pub(crate) fn invalid(kind: ErrorKind, text: impl Into<String>) -> Self {
-        GroupError::Invalid(Box::new(CommandError::new(kind, text)))
+        GroupError::Invalid(Box::new(Failure::new(kind, text)))
     }
 
-    /// 参考组包已损坏。
-    pub(crate) fn damaged(cause: impl Into<CommandError>) -> Self {
-        GroupError::PackageDamaged(Box::new(cause.into()))
+    /// 文件读出来不是合法的 JSON：解析器的原文按原样显示。
+    pub(crate) fn unreadable(error: serde_json::Error) -> Self {
+        GroupError::Invalid(Box::new(Failure::system(error)))
     }
 
-    pub(crate) fn library(cause: impl Into<CommandError>) -> Self {
-        GroupError::Library(Box::new(cause.into()))
+    pub(crate) fn library(cause: impl Into<ErrorKind> + fmt::Display) -> Self {
+        GroupError::Library(Box::new(Failure::project(cause)))
     }
 }
 
-// 不上界面：领域错误交给界面时转成错误代码（command_error），Display 只进日志
+// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
 impl fmt::Display for GroupError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -102,6 +110,11 @@ impl fmt::Display for GroupError {
             ),
             GroupError::NotAPackage => write!(f, "这不是 Kinshoko 参考组包"),
             GroupError::PackageDamaged(why) => write!(f, "参考组包已损坏：{why}"),
+            GroupError::PackageImportStopped { done, total, cause } => write!(
+                f,
+                "包导入已完成 {done} / {total} 项，第 {} 项失败：{cause}。已写入内容保留；参考组尚未保存。",
+                done + 1
+            ),
             GroupError::Library(why) => write!(f, "{why}"),
         }
     }

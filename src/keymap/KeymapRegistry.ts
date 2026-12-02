@@ -1,6 +1,6 @@
 /** 页面内快捷键注册表：声明、匹配、输入框与 IME 守卫都在这里。 */
 
-export type KeymapScope = "main" | "wall" | "viewer" | "subscriptionSearch";
+export type KeymapScope = "main" | "wall" | "viewer" | "subscriptionSearch" | "sidebar" | "inspector" | "capture";
 export type KeymapSettingsGroup = "main" | "viewer";
 export type EditableKeyPolicy = "ignore" | "allow";
 type ModifierRule = boolean | "any";
@@ -30,18 +30,30 @@ export type GestureBinding = {
 
 export type KeymapBinding = KeyBinding | GestureBinding;
 
-export type KeymapEntry<Action extends string = string> = {
+type KeymapEntryBase<Action extends string> = {
   scope: KeymapScope;
   action: Action;
-  labelKey: string;
   bindings: readonly KeymapBinding[];
   editable?: EditableKeyPolicy;
   ignoreRepeat?: boolean;
-  settings?: {
+};
+
+/** 设置页列出的条目：必须带文案键。 */
+export type SettingsKeymapEntry<Action extends string = string> = KeymapEntryBase<Action> & {
+  labelKey: string;
+  settings: {
     group: KeymapSettingsGroup;
     hintKey?: string;
   };
 };
+
+/**
+ * 声明表的一条。只有设置页列出的条目必须带文案键；只为查冲突、统一守卫而登记的条目（#839 D-K2）
+ * 可以不带，免得为不上界面的条目新增文案。
+ */
+export type KeymapEntry<Action extends string = string> =
+  | SettingsKeymapEntry<Action>
+  | (KeymapEntryBase<Action> & { labelKey?: string; settings?: undefined });
 
 /** 输入法正在处理这次按键。keyCode 229 覆盖结束选字那一下 isComposing 已经复位的情况。 */
 export function isImeComposing(event: Pick<KeyboardEvent, "isComposing" | "keyCode">): boolean {
@@ -154,8 +166,10 @@ export class KeymapRegistry<Action extends string = string> {
   }
 
   /** 设置页某个分组要列出的条目，顺序就是声明顺序。 */
-  settingsEntries(group: KeymapSettingsGroup): KeymapEntry<Action>[] {
-    return this.entries.filter((entry) => entry.settings?.group === group);
+  settingsEntries(group: KeymapSettingsGroup): SettingsKeymapEntry<Action>[] {
+    return this.entries.filter(
+      (entry): entry is SettingsKeymapEntry<Action> => entry.settings !== undefined && entry.settings.group === group,
+    );
   }
 
   private entryMatches(entry: KeymapEntry<Action>, event: KeyboardEvent): boolean {

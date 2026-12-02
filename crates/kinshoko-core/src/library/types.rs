@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::{Error, Inner, LIVE, SafeMode, filter, lens, rating, thumbnail};
+use crate::error_projection::ErrorKind;
 use crate::search::ConditionTree;
 
 /// 资料库身份与位置。
@@ -173,11 +174,42 @@ pub enum ImportOutcome {
     SkippedDeleted,
     /// 不支持的格式。
     Unsupported,
+    /// 文件为空。
+    EmptyFile,
     /// 读取失败，附原因。
     ReadFailed {
-        #[ts(as = "crate::command_error::ErrorKind")]
-        reason: crate::CommandError,
+        #[ts(as = "ErrorKind")]
+        reason: ImportFailure,
     },
+}
+
+/// 一项导入没有成功的原因：交给界面的只有错误代码与参数，`Display` 是日志里的说明。
+/// 记进回执时投影一次（[`ImportOutcome::read_failed`]），因为有类型的原因不能克隆。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct ImportFailure {
+    pub kind: ErrorKind,
+    #[serde(skip)]
+    text: String,
+}
+
+impl std::fmt::Display for ImportFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl std::error::Error for ImportFailure {}
+
+impl ImportFailure {
+    /// 把一项没进库的原因投影成错误代码，日志说明随之保留；参考组包导入中途停下时也记下它（#876）。
+    pub(crate) fn project(reason: impl Into<ErrorKind> + std::fmt::Display) -> Self {
+        let text = reason.to_string();
+        ImportFailure {
+            kind: reason.into(),
+            text,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -243,6 +275,14 @@ pub enum EagleLocationChoice {
 }
 
 impl ImportOutcome {
+    /// 读取失败的一项：记进回执时把原因投影成错误代码（#836 决定 4），日志说明随之保留。
+    /// 导入自己的 [`super::import::ImportItemError`] 与 Eagle 条目给出的原因都从这里进回执。
+    pub(crate) fn read_failed(reason: impl Into<ErrorKind> + std::fmt::Display) -> Self {
+        ImportOutcome::ReadFailed {
+            reason: ImportFailure::project(reason),
+        }
+    }
+
     /// 这一项落到的参考图；没有进库时为 `None`。
     pub fn image_id(&self) -> Option<&str> {
         match self {
@@ -270,6 +310,7 @@ impl ImportReport {
                 item.outcome,
                 ImportOutcome::ReadFailed { .. }
                     | ImportOutcome::Unsupported
+                    | ImportOutcome::EmptyFile
                     | ImportOutcome::SkippedDeleted
             )
         });

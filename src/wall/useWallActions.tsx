@@ -54,6 +54,7 @@ const staysAfter = (card: BrowserCard, target: WorkspaceSourceTarget) =>
 
 export type WallActionsOptions = {
   safe: boolean;
+  canActOnSelection?: () => boolean;
   onOpen: (card: BrowserCard) => void;
   onCrop: (card: BrowserCard) => void;
   onInspect: (card: BrowserCard) => void;
@@ -83,6 +84,7 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
   options.current = o;
   const toast = useToast();
   const [purging, setPurging] = useState<BrowserCard[] | null>(null);
+  const canActOnSelection = () => options.current.canActOnSelection?.() ?? true;
 
   const pinNow = async (cards: BrowserCard[], point: Point) => {
     const { onError } = options.current;
@@ -150,6 +152,7 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
     selectAll: () => options.current.selectAll(),
     setDensity: (value) => options.current.setDensity(value),
     copy(card) {
+      if (!canActOnSelection()) return;
       const { onNotice, onError } = options.current;
       const target = targetOf(card);
       copyReferenceImage(target.libraryId, target.imageId).then(
@@ -170,6 +173,7 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
     },
     clipboardHasImage: () => clipboardHasImage(),
     pin(cards, point) {
+      if (!canActOnSelection()) return;
       if (cards.length <= PIN_LIMIT) {
         void pinNow(cards, point);
         return;
@@ -238,6 +242,7 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
       })();
     },
     addToGroup(cards, groupId, point) {
+      if (!canActOnSelection()) return;
       const { safe } = options.current;
       // 加进桌面上的参考组就是钉到桌面上：与“钉住”一样钉在右键处、依次错开。
       const rects = point ? staggeredPins(point, cards.length, window.devicePixelRatio) : [];
@@ -249,6 +254,7 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
       );
     },
     purge(cards) {
+      if (!canActOnSelection()) return;
       // 多张可以跨图库（ADR-0008）：后端按图库分组，逐组切换可写句柄删除。
       const pages = pagesOf(cards);
       cardsNamed.current = pages;
@@ -295,5 +301,13 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
       )}
     </>
   );
-  return { actions, dialogs };
+  return {
+    actions: {
+      ...actions,
+      edit: (...args) => {
+        if (canActOnSelection()) actions.edit(...args);
+      },
+    },
+    dialogs,
+  };
 }

@@ -11,13 +11,14 @@ import { usePanelSlide } from "../shell/usePanelSlide";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
 import { scopeKey, Wall, type WallHandle, type BrowserCard } from "../wall/Wall";
-import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
+import { coversSelection, useStackSetsSetting, viewedPage } from "../wall/imageSets";
+import type { SelectAllCards } from "../wall/wallShared";
 import { WallFloats } from "../wall/WallFloats";
 import { WallMenu } from "../wall/WallMenu";
+import { SelectionActionGate } from "../wall/SelectionActionGate";
 import { WallEmptyAction } from "./WallEmptyAction";
 import { useWallActions } from "../wall/useWallActions";
 import { useViewerFlight } from "../viewer/ViewerFlight";
-import { useImportTasks } from "./useImportTasks";
 import { useBrowseResults } from "./useBrowseResults";
 import { useLibraryEvents } from "./useLibraryEvents";
 import { useReferenceRequest } from "./useReferenceRequest";
@@ -78,9 +79,11 @@ export function LibraryWorkspace({
   const [zoomPreview, setZoomPreview] = useState<number | null>(null);
   const [resultCount, setResultCount] = useState<number | null>(null);
   const wall = useRef<WallHandle>(null);
-  const { imports, running, setRunning, report, setReport, started } = useImportTasks();
+  const canActOnSelection = useCallback(() => wall.current?.canActOnSelection() ?? true, []);
   const scope: BrowseScope = workspaceScope.kind === "library" ? workspaceScope.scope : { kind: "all" };
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selectAllCards, setSelectAllCards] = useState<SelectAllCards>(() => new Map());
+  if (selectAllCards.size && !coversSelection(selectAllCards, selected)) setSelectAllCards(new Map());
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
   const [viewing, setViewing] = useState<BrowserCard | null>(null);
   const wallHost = useRef<HTMLDivElement>(null);
@@ -150,7 +153,7 @@ export function LibraryWorkspace({
     // 用户偏好：默认切换即清空；保留时由重读后的修剪去掉新视角里看不到的图。
     invalidate({ kind: "lensChanged", keepSelection: keepSelectionOnSafeRef.current });
   }, [safe, invalidate]);
-  useLibraryEvents({ toast, imports, invalidate, safeChanged, keepSelectionOnSafeRef, setRunning, setReport });
+  useLibraryEvents({ toast, invalidate, safeChanged, keepSelectionOnSafeRef });
 
   const { search, changeSearch, tree, treeSafe, searching } = useSearchTree({
     safe,
@@ -174,6 +177,7 @@ export function LibraryWorkspace({
     selected,
     setSelected,
     loadedCards,
+    selectAllCards,
     workspaceScope,
     sources,
     setSources,
@@ -212,6 +216,7 @@ export function LibraryWorkspace({
   // 图片墙的右键菜单与卡片快捷键（#102）。
   const { actions: wallActions, dialogs: wallDialogs } = useWallActions({
     safe,
+    canActOnSelection,
     onError: toast.error,
     // 从整摞打开查看器（#418）：看它的第 1 页，左右先在这一摞里翻，翻完接着墙上的下一格。
     onOpen: (card) => {
@@ -241,7 +246,7 @@ export function LibraryWorkspace({
   });
 
   return (
-    <>
+    <SelectionActionGate value={canActOnSelection}>
       <div className="app-workspace workspace" hidden={hidden}>
         <div
           className="app-body"
@@ -293,10 +298,6 @@ export function LibraryWorkspace({
               workspaceScope={workspaceScope}
               setWorkspaceScope={setWorkspaceScope}
               hidden={hidden}
-              running={running}
-              report={report}
-              started={started}
-              setReport={setReport}
               onOpenBrowse={onOpenBrowse}
               inspectorOpen={inspectorOpen}
               toggleInspector={toggleInspector}
@@ -312,6 +313,7 @@ export function LibraryWorkspace({
                   setDensity(value);
                 }}
                 onTotalChange={setResultCount}
+                onError={onError}
                 key={`${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`}
                 stackSets={stacking.on}
                 workspaceScope={workspaceScope}
@@ -325,6 +327,7 @@ export function LibraryWorkspace({
                 holdReflow={draggedWidth !== null}
                 settle={panelSlide}
                 selected={selected}
+                selectAllSnapshot={{ cards: selectAllCards, setCards: setSelectAllCards }}
                 onSelectionChange={(next) => {
                   // 来源按钮打开的整理只对那一张：画师改了选择，面板跟着选择走。
                   setSelected(next);
@@ -431,7 +434,7 @@ export function LibraryWorkspace({
         </div>
       </div>
       {wallDialogs}
-    </>
+    </SelectionActionGate>
   );
 }
 

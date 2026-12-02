@@ -1,6 +1,9 @@
 //! 工作区的图片墙浏览与单张卡片。
 use super::*;
 
+mod matches;
+use matches::Matches;
+
 /// 一组浏览结果里的一张卡片。占位图不属于结果，按页现取，所以这里的 `card` 不带它
 /// （`placeholder` 为 `None`）。
 struct BrowseRow {
@@ -62,52 +65,12 @@ impl Workspace {
         let snapshot = self.snapshot(device, catalog)?;
         crate::diagnostics::took("浏览：取快照", started, None);
         let status = snapshot.status(safe);
-        if let WorkspaceScope::Library { library_id, .. } = &query.scope {
-            let provider = snapshot
-                .providers
-                .iter()
-                .find(|p| p.registration.library.id == *library_id)
-                .ok_or_else(|| {
-                    CatalogError::Command(Box::new(crate::CommandError::new(
-                        crate::command_error::ErrorKind::UnknownLibrary,
-                        "本设备没有登记这个资料库；当前查找范围保持原值",
-                    )))
-                })?;
-            if let Some(reason) = &provider.registration.unavailable {
-                return Err(CatalogError::Command(Box::new(reason.clone())));
-            }
-        }
-        let key = digest(&serde_json::to_vec(&(
-            &status.revision,
-            &query.scope,
-            &query.conditions,
-            query.stack_sets,
-        ))?);
-        let offset = match &query.cursor {
-            None => 0,
-            Some(cursor) => {
-                let (revision, offset) = cursor.split_once(':').ok_or(Error::InvalidCursor)?;
-                if revision != key {
-                    return Err(Error::CursorExpired.into());
-                }
-                offset.parse::<usize>().map_err(|_| Error::InvalidCursor)?
-            }
-        };
-        // 按分级查找的结果不复用：来源分级没跨过安全模式范围时不推进修订号。打标失败的记录变了
-        // （记下、重试）也不推进修订号，按自动标签未完成查找的结果同样不复用（#475）。
-        let reuse = !uncached(&query.conditions);
-        let cached = reuse.then(|| self.browse_cache.get(&key)).flatten();
-        let hit = cached.is_some();
-        let collecting = std::time::Instant::now();
-        let rows = match cached {
-            Some(rows) => rows,
-            None => {
-                self.browse_cache.builds += 1;
-                let rows = collect_rows(&snapshot, query, safe, |r| self.provider(device, r))?;
-                crate::diagnostics::took("浏览：排出结果", collecting, Some(rows.len()));
-                std::sync::Arc::new(rows)
-            }
-        };
+        let Matches {
+            offset,
+            key,
+            rows,
+            cache_on_confirm,
+        } = self.matching_rows(device, &snapshot, &status.revision, query, safe)?;
         let total = rows.len() as u32;
         let images = query.stack_sets.then(|| {
             rows.iter()
@@ -146,7 +109,7 @@ impl Workspace {
             revision: snapshot.status.revision.clone(),
             sources,
             known: query.known_placeholders.iter().cloned().collect(),
-            built: (reuse && !hit).then_some((key, rows)),
+            built: cache_on_confirm.then_some((key, rows)),
         })
     }
     /// 读完占位图再复核一次，复用结果时也一样：这期间某张图被封印，就不能带着旧的 `adult` 和

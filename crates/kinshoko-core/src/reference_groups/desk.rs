@@ -39,9 +39,8 @@ use super::{
     GroupError, GroupMember, MemberSource, OpenedPins, ReferenceGroup, ReferenceGroups,
     RelinkReport, new_id,
 };
-use crate::CommandError;
-use crate::command_error::ErrorKind;
 use crate::desktop::{CaptureHistory, GroupMemberRef, SavedPin, ScreenRect, pull_onto_screen};
+use crate::error_projection::ErrorKind;
 pub use lists::{DeskLists, OLDER_AFTER_MS};
 use state::{DeskFile, Loaded};
 
@@ -164,10 +163,7 @@ impl Desk {
             None => GroupMember::from_pin(member_id.clone(), &pin).ok_or(GroupError::NoMembers)?,
             Some(capture_id) => {
                 let capture = history.group_capture(capture_id).ok_or_else(|| {
-                    GroupError::Invalid(Box::new(CommandError::new(
-                        ErrorKind::MemberCaptureMissing,
-                        "截图已不在截图历史中",
-                    )))
+                    GroupError::invalid(ErrorKind::MemberCaptureMissing, "截图已不在截图历史中")
                 })?;
                 let member = GroupMember::from_capture_pin(member_id.clone(), &pin, &capture);
                 if let MemberSource::Capture { capture_file } = &member.source {

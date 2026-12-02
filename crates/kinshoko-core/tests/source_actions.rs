@@ -15,7 +15,7 @@ pub(crate) fn write_source<T>(
     workspace.read_source(device, catalog, target, safe)?;
     let writer = device
         .write(&target.library_id)
-        .map_err(|e| CatalogError::Command(Box::new(e.into())))?;
+        .map_err(CatalogError::from)?;
     workspace.write_sources_with(
         device,
         catalog,
@@ -449,4 +449,91 @@ fn a_source_edit_runs_on_the_given_writable_library_of_that_source() {
         .unwrap();
     assert!(b.image(&target.image_id).unwrap().deleted_at.is_some());
     assert_eq!(a.image(&source_in(&card, &a)).unwrap().deleted_at, None);
+}
+
+/// 来源动作的失败类别经会话投影成界面读的错误代码（#859）：写给别的库的句柄、被封印、资料库断开。
+#[test]
+fn source_failures_project_to_the_codes_the_interface_reads() {
+    use kinshoko_core::error_projection::ErrorKind;
+    use kinshoko_core::library::{ContentRating, FactSource, RatingFact};
+    use kinshoko_core::session::WorkspaceLensError;
+    fn projected(error: CatalogError) -> (serde_json::Value, String) {
+        let error = WorkspaceLensError::from(error);
+        let text = error.to_string();
+        (serde_json::to_value(ErrorKind::from(error)).unwrap(), text)
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let (mut device, a, b, mut catalog, mut workspace) = same_image_in_two_libraries(temp.path());
+    let card = wall_card(&device, &mut catalog, &mut workspace);
+    let (aid, bid) = (source_in(&card, &a), source_in(&card, &b));
+    let target = WorkspaceSourceTarget {
+        library_id: b.info().id.clone(),
+        image_id: bid.clone(),
+        content_id: card.id.clone(),
+    };
+    let delete = |l: &Library| l.edit(std::slice::from_ref(&bid), &[ImageEdit::Delete]);
+
+    let other_writer = workspace
+        .write_sources_with(
+            &device,
+            &mut catalog,
+            std::slice::from_ref(&target),
+            true,
+            &a,
+            |l, _| delete(l),
+        )
+        .unwrap_err();
+    assert_eq!(
+        projected(other_writer),
+        (
+            serde_json::json!({ "code": "sourceChanged" }),
+            kinshoko_core::library::Error::SourceChanged.to_string()
+        )
+    );
+
+    a.replace_source_rating(
+        &FactSource::model("safety-fixture"),
+        &aid,
+        Some(RatingFact {
+            rating: ContentRating::Explicit,
+            score: None,
+        }),
+    )
+    .unwrap();
+    let sealed = write_source(
+        &mut workspace,
+        &mut device,
+        &mut catalog,
+        &target,
+        true,
+        delete,
+    )
+    .unwrap_err();
+    assert_eq!(
+        projected(sealed).0,
+        serde_json::json!({ "code": "unknownImage" })
+    );
+
+    let b_root = b.info().root.clone();
+    drop(b);
+    workspace.release_readers();
+    std::fs::rename(&b_root, temp.path().join("disconnected-B")).unwrap();
+    let disconnected = write_source(
+        &mut workspace,
+        &mut device,
+        &mut catalog,
+        &target,
+        false,
+        delete,
+    )
+    .unwrap_err();
+    let root = b_root.display().to_string();
+    assert_eq!(
+        projected(disconnected).0,
+        serde_json::json!({
+            "code": "libraryUnavailable",
+            "root": root,
+            "reason": { "code": "notALibrary", "path": root },
+        })
+    );
 }

@@ -145,6 +145,7 @@ export function AutoTaggingSettings({
                 { value: "auto", label: t("auto") },
                 ...choice.options.map((o) => ({ value: o.device, label: describe(o) })),
               ]}
+              fit
             />
           </SettingsRow>
           <SettingsRow
@@ -184,7 +185,14 @@ function TaggingStatusRow({
   const toast = useToast();
   const { remaining } = useTaggingMemory();
   const row = (desc: ReactNode, action?: ReactNode, below?: ReactNode) => (
-    <SettingsRow label={t("status")} icon={<Sparkles size={16} />} title={t("status")} meta={desc} below={below}>
+    <SettingsRow
+      label={t("status")}
+      className="is-tagging-status"
+      icon={<Sparkles size={16} />}
+      title={t("status")}
+      meta={desc}
+      below={below}
+    >
       {action}
     </SettingsRow>
   );

@@ -1,0 +1,77 @@
+import { useRef } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { ViewerShell } from "../src/viewer/ViewerShell";
+import { viewerDockItems } from "../src/viewer/ViewerParts";
+import { useViewerGeometry } from "../src/viewer/useViewerGeometry";
+import { TipProvider } from "../src/ui/Tip";
+
+function Fixture() {
+  const stage = useRef<HTMLDivElement>(null);
+  const geometry = useViewerGeometry(stage, { width: 800, height: 800 });
+  return (
+    <TipProvider>
+      <ViewerShell
+        stage={stage}
+        geometry={geometry}
+        name="Reference"
+        onBack={() => {}}
+        background="mid"
+        stageProps={{}}
+        dock={{ label: "Viewer tools", items: viewerDockItems("mid", true), value: "fit", onSelect: () => {} }}
+        menu={null}
+      >
+        <div id="reference" style={{ ...geometry.placed, position: "absolute" }} />
+      </ViewerShell>
+    </TipProvider>
+  );
+}
+
+flushSync(() => createRoot(document.getElementById("fixture")!).render(<Fixture />));
+
+const box = (element: Element) => element.getBoundingClientRect().toJSON();
+const stage = document.querySelector(".viewer-stage")!;
+const toolbar = document.querySelector(".viewer-dock .k-dock")!;
+const controls = [...toolbar.querySelectorAll(".k-dock-item")].map((button) => {
+  const rect = box(button);
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  const points = [
+    [x, y],
+    [rect.left + 2, y],
+    [rect.right - 2, y],
+    [x, rect.top + 2],
+    [x, rect.bottom - 2],
+  ];
+  return {
+    id: button.parentElement!.dataset.dockId,
+    ...rect,
+    reachable: points.every(([x, y]) => button.contains(document.elementFromPoint(x, y))),
+  };
+});
+const result = { stage: box(stage), dock: box(toolbar), image: box(document.getElementById("reference")!), controls };
+const send = (extra: object) => parent.postMessage({ ...result, ...extra }, "*");
+const trigger = toolbar.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]');
+
+if (!trigger) send({ menu: null });
+else {
+  trigger.focus();
+  trigger.click();
+  setTimeout(() => {
+    const menu = document.querySelector('[role="menu"]');
+    const background = menu?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+    const popup = menu ? box(menu) : null;
+    if (!background) send({ menu: popup });
+    else {
+      background.click();
+      setTimeout(() => {
+        const submenu = [...document.querySelectorAll('[role="menu"]')].at(-1);
+        send({
+          menu: popup,
+          background: submenu && submenu !== menu ? box(submenu) : null,
+          grounds: submenu?.querySelectorAll('[role="menuitemradio"]').length,
+        });
+      }, 300);
+    }
+  }, 300);
+}

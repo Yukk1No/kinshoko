@@ -1,7 +1,7 @@
 //! 删除参考组可撤销（#480）的命令。都经桌面上的参考组（#588）：删的正是桌面上那个时桌面换走。
 
-use crate::blocking::blocking;
-use kinshoko_core::CommandError;
+use crate::blocking;
+use crate::command_error::CommandError;
 use kinshoko_core::reference_groups::DeletedGroup;
 use tauri::AppHandle;
 
@@ -16,7 +16,7 @@ pub async fn delete_reference_group(
     app: AppHandle,
     group_id: String,
 ) -> Result<DeletedGroup, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let name = lock(&state(&app).groups)
             .get(&group_id)
             .map(|g| g.name)
@@ -34,7 +34,7 @@ pub async fn restore_reference_group(
     app: AppHandle,
     deleted: DeletedGroup,
 ) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let (report, switched) = with_desk(&app, |desk, history| {
             desk.undo_discard(&deleted.group_id, history)
         })?;
@@ -53,5 +53,5 @@ pub async fn purge_deleted_reference_group(
     app: AppHandle,
     group_id: String,
 ) -> Result<(), CommandError> {
-    blocking(move || with_desk(&app, |desk, _| desk.purge(&group_id))).await
+    blocking::command(move || with_desk(&app, |desk, _| desk.purge(&group_id))).await
 }

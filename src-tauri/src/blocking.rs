@@ -1,12 +1,24 @@
-use kinshoko_core::CommandError;
+// Build scripts get no test harness, so build.rs is compiled here to run its command guard tests;
+// that loads command_registry.rs a second time.
+#[cfg(test)]
+#[allow(
+    clippy::duplicate_mod,
+    reason = "build.rs is compiled here to unit-test its command guard"
+)]
+#[path = "../build.rs"]
+mod command_guard;
 
-/// Run blocking command work off the async executor and report worker failures as command errors.
-pub(crate) async fn blocking<T: Send + 'static>(
-    action: impl FnOnce() -> Result<T, CommandError> + Send + 'static,
-) -> Result<T, CommandError> {
-    tauri::async_runtime::spawn_blocking(action)
+async fn run<T: Send + 'static>(action: impl FnOnce() -> T + Send + 'static) -> tauri::Result<T> {
+    tauri::async_runtime::spawn_blocking(action).await
+}
+
+/// Run blocking command work off the async executor; a worker failure is a system error.
+pub(crate) async fn command<T: Send + 'static>(
+    action: impl FnOnce() -> Result<T, crate::command_error::CommandError> + Send + 'static,
+) -> Result<T, crate::command_error::CommandError> {
+    run(action)
         .await
-        .map_err(CommandError::system)?
+        .map_err(crate::command_error::CommandError::system)?
 }
 
 #[cfg(test)]
@@ -23,6 +35,23 @@ mod tests {
                 files.push(path);
             }
         }
+    }
+
+    fn panicked<E: serde::Serialize + std::fmt::Display>(error: E) {
+        let text = error.to_string();
+        assert_eq!(
+            serde_json::to_value(&error).unwrap(),
+            serde_json::json!({ "code": "system", "detail": text })
+        );
+    }
+
+    /// A worker that panics is reported as a system error whose detail is its log text (#866).
+    #[test]
+    fn a_panicking_worker_is_a_system_error() {
+        let shell = tauri::async_runtime::block_on(super::command(|| -> Result<(), _> {
+            panic!("worker failed")
+        }));
+        panicked(shell.unwrap_err());
     }
 
     #[test]

@@ -1,12 +1,12 @@
 use std::io;
 
 use auto_launch::{AutoLaunch, WindowsEnableMode};
-use kinshoko_core::CommandError;
 use windows::core::HRESULT;
 use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE, Type};
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
 
 use super::{AUTOSTART_ARG, apply_autostart_change};
+use crate::command_error::CommandError;
 
 const RUN: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -127,6 +127,22 @@ mod tests {
         fn drop(&mut self) {
             let _ = CURRENT_USER.remove_tree(&self.0);
         }
+    }
+
+    /// A failed startup change is a system error (#866).
+    #[test]
+    fn a_failed_startup_change_stays_a_system_error() {
+        let error = Registration::Missing
+            .update(
+                true,
+                true,
+                |_| Err(CommandError::system("registry write failed")),
+                || Ok(()),
+            )
+            .unwrap_err();
+        let shape = serde_json::json!({ "code": "system", "detail": "registry write failed" });
+        assert_eq!(serde_json::to_value(&error).unwrap(), shape);
+        assert_eq!(error.to_string(), "registry write failed");
     }
 
     #[test]

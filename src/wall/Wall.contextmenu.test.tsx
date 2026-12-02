@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { createRef, useState } from "react";
 import { Wall, type WallHandle } from "./Wall";
@@ -166,14 +166,24 @@ it("Ctrl+V 从剪贴板导入：主窗口里不在输入框时都可用，查看
   expect(onPaste).toHaveBeenCalledTimes(2);
 });
 
-it("Ctrl+A 与 selectAll 选中已读到的全部图", async () => {
+it("Ctrl+A 与 selectAll 也选中未加载的图，Del 作用于完整选择", async () => {
+  const ids = Array.from({ length: 501 }, (_, i) => String(i));
+  const page = workspacePage(ids.map((id) => ({ id, width: 100, height: 100 })));
+  const browse = vi.fn(() => ({ ...page, cards: page.cards.slice(0, 500), nextCursor: "next" }));
+  const selectAll = vi.fn(() => page.cards);
+  fakeBackend({ workspace_browse: browse, workspace_select_all: selectAll });
   const onSelection = vi.fn();
+  const onCommand = vi.fn();
   const handle = createRef<WallHandle>();
-  render(<Harness onSelection={onSelection} handle={handle} />);
+  render(<Harness onSelection={onSelection} handle={handle} onCommand={onCommand} />);
   await screen.findAllByRole("img");
   fireEvent.keyDown(card("0"), { key: "a", ctrlKey: true });
-  expect(onSelection).toHaveBeenLastCalledWith(["0", "1", "2", "3", "4", "5"]);
+  await waitFor(() => expect(onSelection).toHaveBeenLastCalledWith(ids));
   onSelection.mockClear();
   handle.current!.selectAll();
-  expect(onSelection).toHaveBeenLastCalledWith(["0", "1", "2", "3", "4", "5"]);
+  await waitFor(() => expect(onSelection).toHaveBeenLastCalledWith(ids));
+  expect(selectAll).toHaveBeenCalledTimes(2);
+  expect(browse).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(card("0"), { key: "Delete" });
+  expect(onCommand).toHaveBeenLastCalledWith("trash", page.cards, expect.any(Object));
 });

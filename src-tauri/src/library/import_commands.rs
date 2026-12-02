@@ -1,8 +1,8 @@
 //! 对账结果、导入与 Eagle 资料库定位的命令。
 
 use super::*;
+use crate::command_error::CommandError;
 use crate::ui_text::{Text, text};
-use kinshoko_core::CommandError;
 
 /// 这个资料库这次打开时的对账结果；还没打开时打开它。
 #[tauri::command]
@@ -25,18 +25,9 @@ pub(super) async fn start_import<R: Runtime>(
     destination: Option<kinshoko_core::library::SaveDestination>,
 ) -> Result<String, CommandError> {
     let paths = source.paths.len().min(u32::MAX as usize) as u32;
-    let destination = destination.unwrap_or(kinshoko_core::library::SaveDestination {
-        library_id: library_id.clone(),
-        folder_id: None,
-    });
-    if destination.library_id != library_id {
-        return Err(CommandError::new(
-            ErrorKind::SaveTargetMismatch,
-            "保存目标资料库与任务归属不一致",
-        ));
-    }
+    let destination = import_destination(library_id.clone(), destination)?;
     let worker = app.clone();
-    let id = blocking(move || {
+    let id = blocking::command(move || {
         save_destination::begin(&worker, destination, source, options.unwrap_or_default())
     })
     .await?;
@@ -50,13 +41,13 @@ pub(super) async fn start_import<R: Runtime>(
 /// 来源预检只读取文件夹，所有入口在开始 Eagle 任务前使用同一个选择步骤。
 #[tauri::command]
 pub(super) async fn import_contains_eagle(source: ImportSource) -> Result<bool, CommandError> {
-    blocking(move || Ok(source.contains_eagle())).await
+    blocking::command(move || Ok(source.contains_eagle())).await
 }
 
 /// 来源预检：选中的路径里哪些是 Kinshoko 备份，原样返回；它们经恢复还原，不当散图导入。
 #[tauri::command]
 pub(super) async fn import_backups(source: ImportSource) -> Result<Vec<PathBuf>, CommandError> {
-    blocking(move || Ok(source.backups())).await
+    blocking::command(move || Ok(source.backups())).await
 }
 
 #[tauri::command]
@@ -64,23 +55,22 @@ pub(super) async fn cancel_import<R: Runtime>(
     app: AppHandle<R>,
     library_id: String,
     task_id: String,
-) -> Result<(), CommandError> {
-    blocking(move || {
-        with_libraries(&app.state::<LibraryState>(), |libraries| {
-            libraries.cancel_import(&library_id, &task_id)
-        })
+) -> Result<(), crate::command_error::CommandError> {
+    verbs::registry(app, move |libraries| {
+        libraries.cancel_import(&library_id, &task_id)
     })
     .await
 }
 
 #[tauri::command]
 pub(super) async fn pick_folder<R: Runtime>(
-    app: AppHandle<R>,
+    window: tauri::Window<R>,
 ) -> Result<Option<PathBuf>, CommandError> {
-    blocking(move || {
-        Ok(app
-            .dialog()
-            .file()
+    blocking::command(move || {
+        let dialog = window.dialog().file();
+        #[cfg(any(windows, target_os = "macos"))]
+        let dialog = dialog.set_parent(&window);
+        Ok(dialog
             .blocking_pick_folder()
             .and_then(|p| p.into_path().ok()))
     })
@@ -91,7 +81,7 @@ pub(super) async fn pick_folder<R: Runtime>(
 pub(super) async fn pick_files<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Vec<PathBuf>, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         Ok(app
             .dialog()
             .file()
@@ -111,7 +101,7 @@ pub(super) async fn pick_files<R: Runtime>(
 /// 查找本机 Eagle 资料库；文件读取与磁盘扫描放在阻塞任务里。
 #[tauri::command]
 pub(super) async fn discover_eagle_libraries() -> Result<Vec<EagleLibraryCandidate>, CommandError> {
-    blocking(|| Ok(discover_eagle(&EagleDiscoveryOptions::default()))).await
+    blocking::command(|| Ok(discover_eagle(&EagleDiscoveryOptions::default()))).await
 }
 
 /// 画师确认导入报告里疑似搬家的 Eagle 位置；确认后前端再导入这个位置。
@@ -129,7 +119,7 @@ pub(super) async fn confirm_eagle_location<R: Runtime>(
             folder_id: None,
         },
     )?;
-    blocking(move || {
+    blocking::command(move || {
         library
             .confirm_eagle_location(&path, choice)
             .map_err(CommandError::from)

@@ -125,6 +125,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
 }
 /* 选中底板（#454）：在 tab 之间滑动，曲线同左侧导栏的 .rail-indicator。tab 本身叠在它上面。 */
 .k-set-tab-indicator {
@@ -142,6 +144,7 @@
 .k-set-tab {
   position: relative;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
   height: 34px;
@@ -235,13 +238,18 @@ section + section {
 .k-list-row.k-set-row {
   display: block;
   padding: 0;
+  container: settings-row / inline-size;
 }
 .k-set-row-main {
+  --k-set-row-gap: 12px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--k-set-row-gap);
   min-height: 48px;
   padding: 8px 12px;
+}
+.k-set-row-main > .k-list-icon {
+  inline-size: var(--h-sm);
 }
 /* 名称与描述允许换行，不让给控件；宽控件（如列出模型的下拉）限宽，选项文字过长时在框里换行。 */
 .k-set-row-main > .k-list-text {
@@ -272,6 +280,75 @@ section + section {
   width: 240px;
   max-width: 100%;
   min-width: 0;
+}
+.is-runtime-display > .k-set-row-main {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.is-runtime-display > .k-set-row-main > .k-list-text {
+  min-width: min(12em, 100% - var(--h-sm) - var(--k-set-row-gap));
+}
+.is-runtime-display > .k-set-row-main > .k-list-end {
+  max-width: 100%;
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 4px;
+}
+.is-runtime-display .k-list-meta {
+  flex: 1 1 min-content;
+  overflow-wrap: break-word;
+}
+/* 窄行（例如 200% 缩放或窄窗口）：带下拉的行把状态与下拉整体折到第二行，避免在横排里被压扁；
+   状态小字仍留在下拉左边同一行，不另起第三行。 */
+@container settings-row (max-width: 440px) {
+  .k-set-row-main:has(> .k-list-end > .k-select) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-text {
+    min-width: 0;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) .k-list-title {
+    overflow-wrap: break-word;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end {
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    max-width: 100%;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-list-meta {
+    flex: 0 1 auto;
+    max-width: 50%;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-select {
+    flex: 1 1 0;
+    width: auto;
+    max-width: 100%;
+  }
+}
+@container settings-row (min-width: 280px) and (max-width: 440px) {
+  .k-set-row-main:has(> .k-list-icon):has(> .k-list-end > .k-select) > .k-list-end {
+    padding-left: 40px;
+  }
+}
+/* 极窄行（如 1024 px / 872 px @ 200%，行宽不足 220 px）：状态与下拉并排会把下拉挤得过窄，退回上下两行。 */
+@container settings-row (max-width: 220px) {
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end {
+    flex-wrap: wrap;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-list-meta {
+    max-width: 100%;
+  }
+  .k-set-row-main:has(> .k-list-end > .k-select) > .k-list-end > .k-select {
+    flex: 1 0 100%;
+  }
+}
+/* 超窄行（如 872 px @ 200%，行宽不足 160 px）：整卡所有行一起收起装饰性图标，保持同卡名称同一左边线，并把整行宽度留给名称。 */
+@container settings-row (max-width: 160px) {
+  .k-set-row-main > .k-list-icon {
+    display: none;
+  }
 }
 /* 行下方的内容（#310）：出现时从 0 展开并淡入，消失时收起（行先保留旧内容，收完再卸掉）。
    grid 的 0fr → 1fr 让高度能过渡到内容的实际高度；新插入时由 @starting-style 从收起态开始。
@@ -311,6 +388,149 @@ section + section {
 .k-set-row-below-body:empty {
   display: none;
 }
+/* 极窄视口（如 640–872px @ 200%）下收紧导栏与留白，保留竖排导航并把宽度还给右侧设置卡，同时保持长英文标签（如 Subscriptions）不被裁切。 */
+@media (max-width: 480px) {
+  .k-dialog.k-settings-dialog {
+    width: min(860px, calc(100vw - 16px));
+  }
+  .k-set-body {
+    grid-template-columns: 140px minmax(0, 1fr);
+  }
+  .k-set-nav {
+    padding: 16px 6px;
+  }
+  .k-set-tab {
+    gap: 6px;
+    padding: 0 6px;
+    font-size: 13px;
+  }
+  .k-set-version {
+    padding: 0 6px;
+  }
+  .k-dialog-height.k-set-main {
+    padding: 16px 8px 20px 10px;
+  }
+  .k-set-page > .k-title {
+    padding-right: 28px;
+  }
+}
+/* 窄卡片（如 200% 缩放）下，名称仍保底可读宽度，右侧控件放不下时折到下一行并自动换行，不被卡片边缘裁掉。 */
+.k-set-list {
+  container: set-list / inline-size;
+}
+@container set-list (width > 440px) {
+  .is-tagging-status > .k-set-row-main > .k-list-end:has(> .k-btn + .k-btn) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 6px;
+  }
+  .is-tagging-status > .k-set-row-main > .k-list-end:has(> .k-btn + .k-btn) > .k-list-meta {
+    flex: 1 1 min-content;
+    overflow-wrap: break-word;
+  }
+}
+@container set-list (max-width: 440px) {
+  .k-set-row-main {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .k-set-row-main > .k-list-text {
+    flex: 1 1 min(6em, calc(100% - 40px));
+    min-width: min(6em, calc(100% - 40px));
+  }
+  .k-set-row-main > .k-list-end:not(:has(> .k-select)) {
+    max-width: 100%;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 6px;
+    margin-inline-start: auto;
+  }
+  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:has(> .k-list-meta):not(:has(> .k-select)) {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+  }
+  .k-set-row:not(.is-runtime-display) > .k-set-row-main > .k-list-end:not(:has(> .k-select)) > .k-list-meta {
+    flex: 1 1 8em;
+    min-width: min(8em, 100%);
+    text-align: right;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+  .k-set-row-main > .k-list-end > .k-btn,
+  .k-set-row-below .k-btn {
+    max-width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: var(--h);
+    padding-block: 4px;
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .k-set-row-main > .k-list-end > .k-btn.is-sm,
+  .k-set-row-below .k-btn.is-sm {
+    min-height: var(--h-sm);
+  }
+  .k-set-row-main > .k-list-end > .k-pill {
+    max-width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 22px;
+    padding-block: 2px;
+    white-space: normal;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .k-set-row-main > .k-list-end > .k-seg,
+  .k-set-row-main > .k-list-end > .k-keys {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .k-set-row-main > .k-list-end > .k-seg > .k-seg-item {
+    max-width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: var(--h-sm);
+    padding-block: 4px;
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .k-set-row.is-recording > .k-set-row-main {
+    padding-inline: 10px;
+  }
+  .k-set-row-main > .k-list-end:has(> .k-key-recorder) {
+    flex: 1 0 100%;
+  }
+  .k-set-row-main > .k-list-end > .k-key-recorder {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 100%;
+    padding: 0;
+    font-size: 12px;
+  }
+}
+@container set-list (max-width: 180px) {
+  .k-set-row-main,
+  .k-set-row-below-body,
+  .k-set-group .k-set-row-below-body {
+    padding-inline: 8px;
+  }
+  .k-set-row-below .k-confirm {
+    padding: 6px;
+  }
+  .k-set-row-below .k-btn {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+  .k-set-row-main > .k-list-end > .k-seg > .k-seg-item {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+}
 .k-set-row.is-recording {
   background: var(--accent-soft);
 }
@@ -321,8 +541,12 @@ section + section {
   color: var(--accent-strong);
   font: inherit;
   font-weight: 500;
+  line-height: 1.35;
   text-align: right;
   outline: 0;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
 }
 .k-key-recorder::placeholder {
   color: var(--accent-strong);
@@ -413,6 +637,7 @@ section + section {
 }
 .k-confirm-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
 }
@@ -451,8 +676,9 @@ section + section {
 }
 .k-settings .backup-snapshots li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
 }
 .k-settings table {
   width: 100%;

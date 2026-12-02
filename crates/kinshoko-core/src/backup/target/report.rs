@@ -1,6 +1,7 @@
 //! 备份目标对外的错误、进度与报告。
 
 use super::*;
+use crate::error_projection::StoredReason;
 
 /// 备份与恢复的错误。交给界面时转成错误代码；`Display` 是日志里的中文说明。
 #[derive(Debug)]
@@ -10,14 +11,14 @@ pub enum BackupError {
     /// 没有这个快照。
     UnknownSnapshot,
     /// 快照没有完成或已损坏，不能恢复。
-    Incomplete(Box<crate::CommandError>),
+    Incomplete(Box<RestoreProblem>),
     Io(std::io::Error),
     TargetWrite(std::io::Error),
     Library(library::Error),
     Group(GroupError),
 }
 
-// 不上界面：交给界面与写进备份计划时都转成错误代码（command_error），Display 只进日志
+// 不上界面：交给界面与写进备份计划时都转成错误代码（error_projection），Display 只进日志
 impl std::fmt::Display for BackupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -36,17 +37,101 @@ impl std::fmt::Display for BackupError {
     }
 }
 
-impl BackupError {
-    /// 快照不完整或恢复没做完：`kind` 是哪里不对，`text` 是它的中文说明。
-    pub(crate) fn incomplete(
-        kind: crate::command_error::ErrorKind,
-        text: impl Into<String>,
-    ) -> Self {
-        BackupError::Incomplete(Box::new(crate::CommandError::new(kind, text)))
+impl std::error::Error for BackupError {}
+
+/// 快照不完整、恢复没做完或内容恢复记录不对：哪里不对。
+#[derive(Debug)]
+pub enum RestoreProblem {
+    /// 备份没有完成。
+    Unfinished,
+    ManifestUnreadable(std::io::Error),
+    ManifestDamaged(serde_json::Error),
+    /// 清单不是 Kinshoko 备份。
+    NotABackup,
+    /// 清单由更新版本写成，带着它的格式版本。
+    NewerVersion(u32),
+    /// 清单里的数据库快照文件键无效。
+    DatabaseKey,
+    /// 资料库 `name` 的数据库快照与清单不符。
+    LibraryMismatch {
+        name: String,
+    },
+    /// 快照里的标签定义与当前程序冲突。
+    DefinitionsConflict(crate::tag_catalog::CatalogError),
+    GroupUnreadable {
+        name: String,
+        error: std::io::Error,
+    },
+    /// 参考组 `name` 的快照与清单不符。
+    GroupMismatch {
+        name: String,
+    },
+    /// 参考组 `name` 的截图快照与清单不符。
+    CapturesMismatch {
+        name: String,
+    },
+    /// 恢复后的往返检查不一致，本批次已撤回。
+    RoundTripMismatch,
+    /// 恢复因 `cause` 失败，本批次的回退也因 `rollback` 没做完。
+    RollbackIncomplete {
+        cause: Box<BackupError>,
+        rollback: Box<BackupError>,
+    },
+    JournalDamaged(serde_json::Error),
+    /// 内容恢复记录的文件名与其中的身份不符。
+    JournalMismatch,
+    /// 内容恢复记录的版本、身份或暂存位置无效。
+    JournalLocation,
+    /// 暂存位置不属于这个批次。
+    StageNotOwned,
+    /// 恢复出的资料库不在暂存位置旁边。
+    ResultLocation,
+    /// 恢复出的资料库来源不符，不清理。
+    LibraryNotOwned,
+    /// 恢复出的参考组来源不符，不清理。
+    GroupNotOwned,
+}
+
+// 不上界面：交给界面时转成错误代码（error_projection），Display 只进日志
+impl std::fmt::Display for RestoreProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unfinished => f.write_str("备份没有完成"),
+            Self::ManifestUnreadable(e) => write!(f, "读不到清单：{e}"),
+            Self::ManifestDamaged(e) => write!(f, "清单已损坏：{e}"),
+            Self::NotABackup => f.write_str("不是 Kinshoko 备份"),
+            Self::NewerVersion(version) => {
+                write!(f, "由更新版本的 Kinshoko 写成（格式版本 {version}）")
+            }
+            Self::DatabaseKey => f.write_str("数据库快照文件键无效"),
+            Self::LibraryMismatch { name } => write!(f, "资料库“{name}”的数据库快照不符"),
+            Self::DefinitionsConflict(e) => {
+                write!(f, "标签定义与当前程序冲突，未恢复内容：{e}")
+            }
+            Self::GroupUnreadable { name, error } => write!(f, "参考组“{name}”：{error}"),
+            Self::GroupMismatch { name } => write!(f, "参考组“{name}”的快照不符"),
+            Self::CapturesMismatch { name } => write!(f, "参考组“{name}”的截图快照不符"),
+            Self::RoundTripMismatch => f.write_str("恢复后的往返检查不一致，本批次已撤回，可重试"),
+            Self::RollbackIncomplete { cause, rollback } => write!(
+                f,
+                "{cause}；本批次回退未完成：{rollback}。重启或重试恢复时会再次回退"
+            ),
+            Self::JournalDamaged(e) => write!(f, "内容恢复记录损坏：{e}"),
+            Self::JournalMismatch => f.write_str("内容恢复记录身份不符"),
+            Self::JournalLocation => f.write_str("内容恢复记录的位置无效"),
+            Self::StageNotOwned => f.write_str("内容恢复暂存位置不属于本批次"),
+            Self::ResultLocation => f.write_str("内容恢复结果的位置无效"),
+            Self::LibraryNotOwned => f.write_str("内容恢复结果身份不符，不清理现有资料库"),
+            Self::GroupNotOwned => f.write_str("内容恢复参考组身份不符，不清理现有参考组"),
+        }
     }
 }
 
-impl std::error::Error for BackupError {}
+impl From<RestoreProblem> for BackupError {
+    fn from(problem: RestoreProblem) -> Self {
+        BackupError::Incomplete(Box::new(problem))
+    }
+}
 
 impl From<std::io::Error> for BackupError {
     fn from(e: std::io::Error) -> Self {
@@ -88,7 +173,45 @@ pub struct BackupProgress {
 pub struct SkippedLibrary {
     pub library: ScopeItem,
     /// 写进清单；旧版本写下的是中文句子。
-    pub reason: crate::command_error::StoredReason,
+    pub reason: StoredReason,
+}
+
+/// A report item keeps its diagnostic text while exporting only the shared error data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct BackupProblem {
+    pub kind: ErrorKind,
+    #[serde(skip)]
+    pub(super) text: String,
+}
+
+impl BackupProblem {
+    pub(super) fn new(kind: ErrorKind, text: impl Into<String>) -> Self {
+        Self {
+            kind,
+            text: text.into(),
+        }
+    }
+
+    pub(super) fn from_error(error: impl Into<ErrorKind> + std::fmt::Display) -> Self {
+        let text = error.to_string();
+        Self::new(error.into(), text)
+    }
+
+    pub(super) fn caused_by(
+        cause: impl Into<ErrorKind> + std::fmt::Display,
+        kind: impl FnOnce(Box<ErrorKind>) -> ErrorKind,
+        text: impl FnOnce(&str) -> String,
+    ) -> Self {
+        let message = text(&cause.to_string());
+        Self::new(kind(Box::new(cause.into())), message)
+    }
+}
+
+impl std::fmt::Display for BackupProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
 }
 
 /// 一次备份的结果。
@@ -106,8 +229,8 @@ pub struct BackupReport {
     /// 备份目标里已有、核对无误后直接引用的原文件。
     pub reused: u32,
     pub skipped: Vec<SkippedLibrary>,
-    #[ts(as = "Vec<crate::command_error::ErrorKind>")]
-    pub problems: Vec<crate::CommandError>,
+    #[ts(as = "Vec<ErrorKind>")]
+    pub problems: Vec<BackupProblem>,
     /// 按保留策略删掉的旧快照。
     pub removed_snapshots: Vec<String>,
 }
@@ -166,8 +289,8 @@ pub struct RestoredGroup {
 #[ts(export)]
 pub struct CheckPart {
     pub checked: u32,
-    #[ts(as = "Vec<crate::command_error::ErrorKind>")]
-    pub problems: Vec<crate::CommandError>,
+    #[ts(as = "Vec<ErrorKind>")]
+    pub problems: Vec<BackupProblem>,
 }
 
 /// 恢复后的往返检查：原图哈希、整理信息、参考组。
@@ -198,3 +321,61 @@ pub struct RestoreReport {
     pub groups: Vec<RestoredGroup>,
     pub check: RoundTripCheck,
 }
+
+/// 选中的资料库读不到：本设备没登记，或资料库本身打不开。
+pub(crate) enum SourceProblem {
+    Unregistered,
+    Library(library::Error),
+}
+
+// 不上界面：备份分项的诊断原文，界面使用 ErrorKind
+impl std::fmt::Display for SourceProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unregistered => f.write_str("本设备没有登记这个资料库"),
+            Self::Library(error) => error.fmt(f),
+        }
+    }
+}
+
+pub(super) fn registered<'a>(
+    sources: &'a BackupSources,
+    item: &ScopeItem,
+) -> Result<&'a RegisteredLibrary, SourceProblem> {
+    sources
+        .libraries
+        .iter()
+        .find(|library| library.id == item.id)
+        .ok_or(SourceProblem::Unregistered)
+}
+
+pub(super) fn snapshot_write_problem(error: library::Error) -> BackupError {
+    let io_error = match error {
+        library::Error::Io(e) => e,
+        library::Error::Db(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) => {
+            std::io::Error::new(std::io::ErrorKind::StorageFull, e)
+        }
+        e => std::io::Error::other(e),
+    };
+    BackupError::TargetWrite(io_error)
+}
+
+// 不上界面：备份分项的诊断原文，界面使用 ErrorKind
+pub(super) fn group_backup_problem(
+    name: &str,
+    problem: impl Into<ErrorKind> + std::fmt::Display,
+) -> BackupProblem {
+    BackupProblem::caused_by(
+        problem,
+        |cause| ErrorKind::BackupGroupProblem {
+            name: name.to_owned(),
+            cause,
+        },
+        |p| format!("参考组“{name}”：{p}"),
+    )
+}
+
+#[cfg(test)]
+mod backup_restore_tests;
+#[cfg(test)]
+mod projection_tests;

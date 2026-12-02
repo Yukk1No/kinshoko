@@ -1,5 +1,5 @@
 import { useRef, type MouseEvent, type Ref } from "react";
-import { Check, FolderInput, MoreHorizontal, SlidersHorizontal, UserMinus } from "lucide-react";
+import { Check, FolderInput, MoreHorizontal, Sliders, UserMinus } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionPreview } from "../bindings/SubscriptionPreview";
@@ -121,7 +121,7 @@ export function ArtistCard({
             onChange={() => {}}
             onClick={(event) => onPick(pickModifiers(event, true))}
           />
-          <Check size={12} aria-hidden="true" />
+          <Check size={12} strokeWidth={2} trigger="none" />
         </label>
       )}
       <div className="pw-artist-meta">
@@ -185,14 +185,21 @@ export function ArtistCard({
                 className="k-icon-btn is-sm pw-artist-more"
                 aria-label={t("browse.artistMore", { name: a.name })}
               >
-                <MoreHorizontal size={15} aria-hidden="true" />
+                <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
               </Menu.Trigger>
               <MenuPopup label={t("browse.artistMore", { name: a.name })} align="end">
-                <MenuSubmenu icon={<FolderInput size={14} />} label={t("browse.changeLibrary")} meta={library}>
+                <MenuSubmenu
+                  icon={<FolderInput size={14} strokeWidth={1.75} trigger="none" />}
+                  label={t("browse.changeLibrary")}
+                  meta={library}
+                >
                   <LibraryChoices current={subscription.libraryId} onPick={change.pick} onCreate={change.create} />
                 </MenuSubmenu>
                 {onSettings && (
-                  <MenuItem icon={<SlidersHorizontal size={14} />} onClick={() => onSettings(subscription)}>
+                  <MenuItem
+                    icon={<Sliders size={14} strokeWidth={1.75} trigger="parent" />}
+                    onClick={() => onSettings(subscription)}
+                  >
                     {t("browse.collectRange")}
                   </MenuItem>
                 )}
@@ -200,7 +207,12 @@ export function ArtistCard({
                 <MenuItem disabled={writing} onClick={() => void subs?.unsubscribe(subscription, true)}>
                   {t("browse.unsubscribeKeepFollow")}
                 </MenuItem>
-                <MenuItem icon={<UserMinus size={14} />} danger disabled={writing} onClick={() => void unfollow()}>
+                <MenuItem
+                  icon={<UserMinus size={14} strokeWidth={1.75} trigger="parent" />}
+                  danger
+                  disabled={writing}
+                  onClick={() => void unfollow()}
+                >
                   {t("browse.unfollowArtist")}
                 </MenuItem>
               </MenuPopup>

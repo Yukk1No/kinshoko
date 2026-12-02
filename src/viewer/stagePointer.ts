@@ -8,6 +8,8 @@ type Args = {
   drag: MutableRefObject<{ id: number; x: number; y: number; offset: { x: number; y: number } } | null>;
   select: MutableRefObject<{ id: number; start: Point } | null>;
   selecting: boolean;
+  /** 能不能 Shift+拖动框选（订阅页的查看器不能钉图，没有框选）。 */
+  selectable?: boolean;
   flipped?: boolean;
   stagePoint: (e: { clientX: number; clientY: number }) => Point;
   setDragging: (dragging: boolean) => void;
@@ -20,10 +22,14 @@ type Args = {
   onDoubleClick?: (point: Point) => void;
 };
 
+const isStageGesture = ({ target, currentTarget }: MouseEvent<HTMLDivElement>) =>
+  target instanceof Element && currentTarget.contains(target) && !target.closest("button, .k-dock");
+
 export function stagePointerHandlers({
   drag,
   select,
   selecting,
+  selectable = true,
   flipped = false,
   stagePoint,
   setDragging,
@@ -37,10 +43,10 @@ export function stagePointerHandlers({
 }: Args) {
   return {
     onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0 || drag.current || select.current || (e.target as Element).closest("button, .k-dock")) return;
+      if (e.button !== 0 || drag.current || select.current || !isStageGesture(e)) return;
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
-      if (e.shiftKey || selecting) {
+      if (selectable && (e.shiftKey || selecting)) {
         select.current = { id: e.pointerId, start: stagePoint(e) };
         setDragging(true);
         return;
@@ -77,7 +83,7 @@ export function stagePointerHandlers({
       setDragging(false);
     },
     onDoubleClick: (e: MouseEvent<HTMLDivElement>) => {
-      if (selecting || (e.target as Element).closest("button, .k-dock")) return;
+      if (selecting || !isStageGesture(e)) return;
       onDoubleClick?.(stagePoint(e));
     },
   };

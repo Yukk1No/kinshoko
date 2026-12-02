@@ -8,6 +8,7 @@ import { i18n } from "../i18n/instance";
 // 钉图的统一样式菜单（#102 T5，#106）。菜单窗口的放置与焦点在正式程序上核对；这里测菜单项与动作。
 const ipc = vi.hoisted(() => ({
   first: null as PinMenuOpen | null,
+  read: null as (() => Promise<PinMenuOpen | null>) | null,
   next: null as ((open: PinMenuOpen) => void) | null,
   shown: vi.fn((_generation: number) => Promise.resolve()),
   close: vi.fn((_generation: number) => Promise.resolve()),
@@ -15,7 +16,12 @@ const ipc = vi.hoisted(() => ({
   notice: vi.fn((_pin: string, _text: string) => Promise.resolve()),
 }));
 vi.mock("../ipc", () => ({
-  desktopMenu: () => Promise.resolve(ipc.first),
+  captureHistory: () => Promise.resolve([]),
+  onCaptureHistory: () => Promise.resolve(() => {}),
+  onReferenceGroupsChanged: () => Promise.resolve(() => {}),
+  referenceGroup: () => Promise.reject(new Error("not used")),
+  referenceGroups: () => Promise.resolve([]),
+  desktopMenu: () => ipc.read?.() ?? Promise.resolve(ipc.first),
   onDesktopMenu: (handler: (open: PinMenuOpen) => void) => {
     ipc.next = handler;
     return Promise.resolve(() => {});
@@ -33,6 +39,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   ipc.first = null;
+  ipc.read = null;
   ipc.next = null;
 });
 
@@ -253,6 +260,27 @@ describe("菜单窗口", () => {
       await new Promise((r) => requestAnimationFrame(() => r(null)));
     });
     expect(ipc.shown).toHaveBeenCalledWith(3);
+  });
+
+  it("启动读取晚到时，不把已经关掉的旧菜单重新摆出来", async () => {
+    let resolveRead!: (open: PinMenuOpen | null) => void;
+    ipc.read = () =>
+      new Promise((resolve) => {
+        resolveRead = resolve;
+      });
+    render(<DesktopMenuView />);
+    await settle();
+
+    act(() => ipc.next!(open(8)));
+    const menu = await screen.findByRole("menu", { name: "钉图菜单" });
+    fireEvent.keyDown(menu, { key: "Escape" });
+    await settle();
+    expect(ipc.close).toHaveBeenCalledWith(8);
+    expect(screen.queryByRole("menu", { name: "钉图菜单" })).toBeNull();
+
+    act(() => resolveRead(open(7)));
+    await settle();
+    expect(screen.queryByRole("menu", { name: "钉图菜单" })).toBeNull();
   });
 
   it("选中一项：把动作连同这次菜单的编号交给应用壳，不再另外关闭", async () => {

@@ -12,8 +12,8 @@
 //! - 安全模式（#60）：开关保存在应用壳设置里，打开资料库与切换时设给活动资料库。这里的命令都是
 //!   浏览视角；参考视角的句柄在装配（打开资料库）时取走，只交给参考组与桌面钉图，不经命令给前端。
 
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use crate::command_error::CommandError;
+use kinshoko_core::error_projection::ErrorKind;
 
 mod approx;
 mod groups;
@@ -28,7 +28,7 @@ pub use portable::{
     import_package as import_reference_package, publish_definition_dependencies,
 };
 mod source_actions;
-pub use save_destination::{with_destination, with_destination_published};
+pub use save_destination::{import_destination, with_destination, with_destination_published};
 mod access;
 mod lens;
 use lens::Hold;
@@ -68,7 +68,7 @@ use kinshoko_core::library_batch::{
     group_by_library,
 };
 use kinshoko_core::reference_groups::{DetachedLenses, References};
-use kinshoko_core::safe_mode::SafeModeState;
+use kinshoko_core::safe_mode::{LensStale, SafeModeState};
 use kinshoko_core::search::{
     Candidate, CatalogSearch, ConditionTree, RatingCandidate, SearchInput,
 };
@@ -85,13 +85,13 @@ use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::app_notice::{AppNotice, publish};
-use crate::blocking::blocking;
+use crate::blocking;
 use crate::shell::ShellState;
 use crate::sync::lock;
 use std::panic::Location;
 
 use kinshoko_core::WorkspaceSession;
-use kinshoko_core::session::LibrariesGuard;
+use kinshoko_core::session::{LibrariesGuard, WorkspaceLensError};
 
 /// 连续的列表、图片与词表变化合并推送的窗口（#142）。
 const EVENT_COALESCE: std::time::Duration = std::time::Duration::from_millis(500);
@@ -108,8 +108,6 @@ struct LibraryState {
     forwarded: Mutex<Option<Weak<Library>>>,
     forwarded_handles: Mutex<Vec<Weak<Library>>>,
     workspace_wake: workspace::MonitorWake,
-    // Only one thumbnail should contend for workspace locks when the fast path expires.
-    image_gate_refresh: Mutex<()>,
     /// 活动资料库参考视角的句柄，装配时取走（每个打开的资料库一次）。只交给参考组（#66）
     /// 与桌面钉图（#65），不经任何命令交给前端。
     reference: Mutex<Option<ReferenceLens>>,
@@ -135,7 +133,6 @@ impl LibraryState {
             forwarded: Mutex::new(None),
             forwarded_handles: Mutex::new(Vec::new()),
             workspace_wake: workspace::MonitorWake::default(),
-            image_gate_refresh: Mutex::default(),
             reference: Mutex::new(None),
             detached: DetachedLenses::default(),
             translations: Arc::new(translations),
@@ -181,8 +178,11 @@ impl LibraryState {
     }
 }
 
-/// 本设备登记表与活动资料库；登记表第一次用到时才打开，打开时按设置里的安全模式范围设好。
-#[track_caller]
+/// 取资源期间安全模式变了：通用的视角失效（`lensChanged`）。
+fn lens_changed(stale: LensStale) -> CommandError {
+    WorkspaceLensError::from(stale).into()
+}
+
 /// 检查标签对应期间安全模式变了。
 fn mapping_safe_mode_changed() -> CommandError {
     CommandError::new(
@@ -200,7 +200,10 @@ fn with_libraries<T>(
     state: &LibraryState,
     action: impl FnOnce(&mut DeviceLibraries) -> Result<T, DeviceLibraryError>,
 ) -> Result<T, CommandError> {
-    state.session.with_libraries_at(Location::caller(), action)
+    state
+        .session
+        .with_libraries_at(Location::caller(), action)
+        .map_err(CommandError::from)
 }
 
 /// 登记表的锁，等锁、持锁久了记进运行日志（#337）。
@@ -264,14 +267,16 @@ fn saved_mode<R: Runtime>(app: &AppHandle<R>) -> SafeMode {
     )
 }
 
-/// 这张图此刻能不能显示（已登记、没被安全模式隐藏），与 `thumb` 协议同一套核对。
+/// 这张图此刻能不能显示（已登记、没被安全模式隐藏），与 `thumb` 协议同一套放行。
 pub(crate) fn image_shown<R: Runtime>(
     app: &AppHandle<R>,
     library_id: &str,
     image_id: &str,
 ) -> bool {
-    let mut slow = false;
-    workspace::read_image(app, library_id, image_id, &mut slow).is_ok()
+    app.state::<LibraryState>()
+        .session
+        .authorize_image(library_id, image_id)
+        .is_ok()
 }
 
 /// 设置里的安全模式开关；还没迁移的命令组用它“开始记下、结束复核”。

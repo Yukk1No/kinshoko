@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { MovedWork } from "../bindings/MovedWork";
@@ -9,13 +9,7 @@ import type { RankingPeriod } from "../bindings/RankingPeriod";
 import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionPreview } from "../bindings/SubscriptionPreview";
 import { errorText } from "../ipc";
-import {
-  subscriptionMoveOld,
-  subscriptionOldImages,
-  subscriptionPreviews,
-  subscriptionSetLibrary,
-  subscriptionUndoMove,
-} from "../ipc/subscriptions";
+import { subscriptionMoveOld, subscriptionSetLibrary, subscriptionUndoMove } from "../ipc/subscriptions";
 import { useSaveDestination } from "../library/SaveDestination";
 import { useLibraryOptions } from "../subscriptions/artistOptions";
 import {
@@ -27,6 +21,7 @@ import {
   restoreLocalSubscriptions,
   useLocalSubscriptions,
 } from "../subscriptions/subscriptionListMirror";
+import { useSubscriptionOldImages, useSubscriptionPreviews } from "../subscriptions/subscriptionPreviewsMirror";
 import { useOptionalToast } from "../ui/Toast";
 import { displayName, rankingName } from "../subscriptions/rankingNames";
 
@@ -69,11 +64,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [gone, setGone] = useState<Subscription[]>([]);
-  /** 收图概况，记着是按哪种安全模式读的：换了模式立刻不用旧的（安全模式打开时不能留着成人作品的缩略图）。 */
-  const [loaded, setLoaded] = useState<{ safe: boolean; map: ReadonlyMap<string, SubscriptionPreview> } | null>(null);
-  /** 留在旧库、能移过来的图（整理过的不算），按订阅。 */
-  const [old, setOld] = useState<ReadonlyMap<string, OldImages[]>>(NO_OLD);
-  /** 移过图、撤销过移图：再读一次 `old`。 */
+  /** 移过图、撤销过移图：再读一次概况与旧库图。 */
   const [moves, setMoves] = useState(0);
   const writing = useRef(new Set<string>());
   /** 名单的最新一份：撤销提示之类晚些才跑的回调拿到的 `artist` 可能是旧的，订阅前按这一份再看一次。 */
@@ -84,42 +75,11 @@ export function useSubscriptions(safe = false, received: unknown = null) {
 
   // 名单里的订阅变了（多了、少了）、后台又收了图（`received` 变了）时再读一次概况；只是改了设置不用重读。
   const ids = list?.map((s) => s.id).join(",") ?? null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies(received): received 与 moves 是重读信号，effect 里不读它们
-  // biome-ignore lint/correctness/useExhaustiveDependencies(moves): 移图、撤销移图后卡片上的图换了库
-  useEffect(() => {
-    if (ids === null) return;
-    let alive = true;
-    subscriptionPreviews(safe).then(
-      (found) => alive && setLoaded({ safe, map: new Map(found.map((p) => [p.subscriptionId, p])) }),
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, [ids, safe, received, moves]);
-  const previews = loaded?.safe === safe ? loaded.map : NO_PREVIEWS;
+  const previews = useSubscriptionPreviews(safe, ids, received, moves).value ?? NO_PREVIEWS;
 
-  // 改了收进的库、移过图、后台又收了图时，再看一次哪些订阅还有图留在旧库。
+  // 旧库图以 `订阅 id:资料库 id` 串为键：改了收进的库会换键重读，移过图、后台又收了图时同一键失效。
   const targets = list?.map((s) => `${s.id}:${s.libraryId}`).join(",") ?? null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies(received): received 与 moves 是重读信号，effect 里不读它们
-  // biome-ignore lint/correctness/useExhaustiveDependencies(moves): 同上
-  useEffect(() => {
-    if (targets === null) return;
-    let alive = true;
-    const subIds = targets ? targets.split(",").map((x) => x.slice(0, x.lastIndexOf(":"))) : [];
-    subscriptionOldImages(subIds).then(
-      (found) => {
-        if (!alive) return;
-        const map = new Map<string, OldImages[]>();
-        for (const o of found) if (o.movable > 0) map.set(o.subscriptionId, [...(map.get(o.subscriptionId) ?? []), o]);
-        setOld(map);
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, [targets, received, moves]);
+  const old = useSubscriptionOldImages(targets, received, moves).value ?? NO_OLD;
 
   /** 又订回来的不再算“已取消订阅的”（不管是撤销、开关还是关注订回来的）。 */
   const forgetGone = useCallback((subs: Subscription[]) => {

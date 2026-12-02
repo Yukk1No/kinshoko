@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from "react";
+import type { HTMLAttributes, ReactNode, Ref } from "react";
 
 const classes = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(" ");
 
@@ -25,7 +25,11 @@ export function PageFrame({
   );
 }
 
-export function PageTopbar({ className, children, ...props }: HTMLAttributes<HTMLElement>) {
+export function PageTopbar({
+  className,
+  children,
+  ...props
+}: HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> }) {
   return (
     <header {...props} className={classes("k-page-topbar", className)} data-tauri-drag-region>
       {children}
@@ -33,7 +37,11 @@ export function PageTopbar({ className, children, ...props }: HTMLAttributes<HTM
   );
 }
 
-export function PageSubbar({ className, children, ...props }: HTMLAttributes<HTMLDivElement>) {
+export function PageSubbar({
+  className,
+  children,
+  ...props
+}: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDivElement> }) {
   return (
     <div {...props} className={classes("k-page-subbar", className)}>
       {children}

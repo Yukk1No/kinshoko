@@ -1,11 +1,11 @@
 //! 硬件档：显卡与 CPU 档的选择、退让、换档时的下载确认。
 
 use super::*;
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
+use kinshoko_core::tagging::TaggingProblem;
 
-fn no_gpu() -> CommandError {
-    CommandError::new(ErrorKind::TaggingNoGpu, "没有独立显卡")
+fn no_gpu() -> TaggingProblem {
+    TaggingProblem::new(ErrorKind::TaggingNoGpu, "没有独立显卡")
 }
 
 #[test]

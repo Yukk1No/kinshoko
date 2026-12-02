@@ -134,14 +134,18 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function renderHome() {
-  return render(
+function homeElement(safe: boolean) {
+  return (
     <ToastProvider>
-      <SaveDestinationProvider safe={false}>
-        <PixivHome safe={false} />
+      <SaveDestinationProvider safe={safe}>
+        <PixivHome safe={safe} />
       </SaveDestinationProvider>
-    </ToastProvider>,
+    </ToastProvider>
   );
+}
+
+function renderHome() {
+  return render(homeElement(false));
 }
 
 const place = (name: string) =>
@@ -187,5 +191,42 @@ describe("订阅页共享镜像的交错竞态", () => {
 
     await act(async () => releaseOldRead!());
     expect(screen.queryByRole("button", { name: "看 山田 的作品" })).toBeNull();
+  });
+
+  it("安全模式切换时，切换前发出的概况读取晚到也不上屏", async () => {
+    const preview = {
+      subscriptionId: "s-2",
+      received: 1,
+      lastReceivedAt: 1,
+      images: [{ libraryId: "L", imageId: "adult", explicit: true }],
+    };
+    let hold = false;
+    let releaseUnsafe: (() => void) | null = null;
+    fake.on("subscription_previews", (args) => {
+      if (args.safeMode) return [];
+      if (!hold) return [preview];
+      return new Promise((resolve) => {
+        releaseUnsafe = () => resolve([preview]);
+      });
+    });
+    const view = render(homeElement(false));
+    const cards = await artistCards();
+    const card = () => within(cards).getByText("山田").closest("li") as HTMLElement;
+    await waitFor(() => expect(card().querySelectorAll("img")).toHaveLength(1));
+
+    hold = true;
+    const before = fake.calls("subscription_previews").filter((call) => call.args.safeMode === false).length;
+    const status = { enabled: true, login: { state: "loggedIn", account: { userId: "1", name: "me" } }, newCount: 1 };
+    await act(() => emit("subscription-status", { ...status, checking: false }));
+    await waitFor(() =>
+      expect(fake.calls("subscription_previews").filter((call) => call.args.safeMode === false).length).toBeGreaterThan(
+        before,
+      ),
+    );
+
+    view.rerender(homeElement(true));
+    expect(card().querySelectorAll("img")).toHaveLength(0);
+    await act(async () => releaseUnsafe!());
+    expect(card().querySelectorAll("img")).toHaveLength(0);
   });
 });

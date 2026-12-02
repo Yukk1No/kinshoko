@@ -42,7 +42,7 @@ impl Workspace {
     ) -> Result<std::sync::Arc<crate::library::Library>, CatalogError> {
         self.gate
             .reader(registration, device.safe_mode_scope())
-            .map_err(|e| CatalogError::Command(Box::new(e)))
+            .map_err(CatalogError::from)
     }
     /// O(log n) authorization after bounded provider/catalog revision checks, including trash views.
     pub fn contains(

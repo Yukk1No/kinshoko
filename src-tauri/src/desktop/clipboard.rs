@@ -1,10 +1,12 @@
 //! Prepare image formats before acquiring visibility authority or opening the OS clipboard.
 //! The irreversible commit starts when Windows clears the previous contents.
+//! Failures are shell rejections (#836): only the error data goes to the interface.
 
 use image::RgbaImage;
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
 use tauri::AppHandle;
+
+use crate::command_error::CommandError;
 
 pub(super) struct PreparedImage {
     #[cfg(windows)]
@@ -257,5 +259,23 @@ mod tests {
                 .to_rgba8(),
             image
         );
+    }
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::*;
+
+    /// 空图在准备时就拒绝（还没碰剪贴板），代码与运行日志原文保持 #836 前的样子。
+    #[test]
+    fn an_empty_image_is_rejected_before_the_clipboard_opens() {
+        let Err(error) = PreparedImage::prepare(&RgbaImage::new(0, 0)) else {
+            panic!("空图不该准备好");
+        };
+        assert_eq!(
+            serde_json::to_value(&error).unwrap(),
+            serde_json::json!({ "code": "copiedImageEmpty" })
+        );
+        assert_eq!(error.to_string(), "复制的图片是空的");
     }
 }

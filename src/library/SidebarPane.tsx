@@ -7,6 +7,7 @@ import type { FolderNode } from "../bindings/FolderNode";
 import type { Sidebar } from "../bindings/Sidebar";
 import { createFolder, deleteFolder, editImages, moveFolder, renameFolder, restoreFolder } from "../ipc";
 import { DRAG_IMAGE_SOURCES, DRAG_IMAGES } from "../wall/Wall";
+import { useCanActOnSelection } from "../wall/SelectionActionGate";
 import { Folder, FolderPlus, FolderUp, FolderX, Inbox, Pencil } from "lucide-react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { FluidList, FluidRow } from "../ui/FluidList";
@@ -19,6 +20,7 @@ import { Tip } from "../ui/Tip";
 import { armFolderDrag, type FolderDragHost } from "./folderDrag";
 import { moveAndSettle, placesNow } from "./folderDragMotion";
 import { keyMove, LAST, locate, placeAfter, type FolderMove } from "./folderMove";
+import { keymapRegistry } from "../keymap/registry";
 
 export { LAST };
 
@@ -86,6 +88,7 @@ export function SidebarPane({
   onCreatingDone,
 }: Props) {
   const { t } = useTranslation("library");
+  const canActOnSelection = useCanActOnSelection();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   /** 右键“新建子文件夹”所在的文件夹。 */
@@ -169,7 +172,7 @@ export function SidebarPane({
   const drop = (folderId: string) => (e: DragEvent) => {
     e.preventDefault();
     setDropTarget(null);
-    if (typeof e.dataTransfer?.getData !== "function") return;
+    if (!canActOnSelection() || typeof e.dataTransfer?.getData !== "function") return;
     try {
       const images = droppedImages(e, libraryId);
       if (images.length) void run(editImages(libraryId, images, [{ kind: "addToFolder", folderId }]));
@@ -242,19 +245,17 @@ export function SidebarPane({
                         onDragLeave={() => setDropTarget(null)}
                         onDrop={drop(node.id)}
                         onKeyDown={(e) => {
-                          const step =
-                            e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey
-                              ? keyMove(directory.folders, node.id, e.key)
-                              : null;
-                          if (e.altKey && e.key.startsWith("Arrow")) {
-                            // Alt + 方向键挪文件夹；挪不动时也不让按键做别的事。
+                          if (keymapRegistry.matches("sidebar.moveFolder", e.nativeEvent)) {
+                            // Alt + 方向键挪文件夹；只按 Alt 才挪，带别的修饰键或挪不动时也不让按键做别的事。
                             e.preventDefault();
+                            const step =
+                              e.ctrlKey || e.shiftKey || e.metaKey ? null : keyMove(directory.folders, node.id, e.key);
                             const nav = e.currentTarget.closest("nav.sidebar");
                             if (step && nav) {
                               const from = placesNow(nav);
                               void moveAndSettle(nav, node.id, () => moveTo(node.id, step), from);
                             }
-                          } else if (parent && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+                          } else if (parent && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
                             // ← 折起、→ 展开；已经是那个样子时不吃掉按键。
                             if ((e.key === "ArrowLeft") !== fold) {
                               e.preventDefault();

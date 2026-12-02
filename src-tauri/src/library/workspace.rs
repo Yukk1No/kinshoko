@@ -1,10 +1,13 @@
 //! Workspace adapter: detached provider reads, revisions and global safe-mode boundaries.
 
 use super::*;
-use kinshoko_core::CommandError;
+use crate::blocking;
+use crate::command_error::CommandError;
 use kinshoko_core::diagnostics::took;
+use kinshoko_core::session::WorkspaceLensError;
 use kinshoko_core::workspace::{
-    WorkspaceCard, WorkspaceDirectories, WorkspacePage, WorkspaceQuery, WorkspaceStatus,
+    PendingPage, WorkspaceCard, WorkspaceDirectories, WorkspacePage, WorkspaceQuery,
+    WorkspaceStatus,
 };
 
 /// 主窗口不可见或最小化时的兜底重检间隔：平时由窗口恢复/聚焦事件即时唤醒，超时仅防漏发。
@@ -159,7 +162,9 @@ fn poll<R: Runtime>(app: &AppHandle<R>, previous: &mut Option<String>) -> bool {
     let Ok(status) = app
         .state::<LibraryState>()
         .session
-        .with_current_lens(CommandError::from, |w, d, c, safe| w.status(d, c, safe))
+        .with_current_lens(WorkspaceLensError::from, |w, d, c, safe| {
+            w.status(d, c, safe)
+        })
     else {
         return false;
     };
@@ -189,42 +194,31 @@ pub(super) async fn workspace_browse<R: Runtime>(
     query: WorkspaceQuery,
     safe_mode: bool,
 ) -> Result<WorkspacePage, CommandError> {
-    blocking(move || {
-        // 浏览耗时（#183、#313）：记进运行日志，分等资源锁、锁外读占位图与总耗时；core 另有锁里的
-        // 分段（#288）。
+    blocking::command(move || {
+        // 浏览耗时（#183、#313）：记进运行日志。等资源锁与锁外读占位图的分段在会话里（#868），
+        // core 另有锁里的分段（#288）。
         let started = std::time::Instant::now();
-        // 锁里只取当页的行；占位图在锁外读，读完再按修订号复核（#313）。读盘慢时不拖住缩略图请求。
-        // 不用 `Hold::Stable`：`confirm` 自己复核修订号，前后再各取一次状态只是多做几遍核对。
-        let state = app.state::<LibraryState>();
-        let browse = || -> Result<WorkspacePage, CommandError> {
-            let lens = state.safe_mode().lens();
-            let mut pending = state.session.with_lens(safe_mode, Hold::Read, |w, d, c| {
-                took("浏览：等资源锁", started, None);
-                w.browse_rows(d, c, &query, safe_mode)
-            })?;
-            let reading = std::time::Instant::now();
-            pending.fill_placeholders(state.session.gate());
-            took("浏览：读占位图", reading, None);
-            let page = state
-                .session
-                .with_lens(safe_mode, Hold::Read, |w, d, c| w.confirm(d, c, pending))?;
-            lens.confirm(state.safe_mode())?;
-            Ok(page)
-        };
-        let mut page = browse();
-        // Under a steady stream of import commits, a first page can expire on every attempt.
-        // Let one browse finish between publications. Old cursors still expire normally.
-        if query.cursor.is_none()
-            && matches!(&page, Err(error) if error.kind == ErrorKind::CursorExpired)
-        {
-            let _visibility = state.session.visibility();
-            page = browse();
-        }
+        let page = app.state::<LibraryState>().session.browse(
+            safe_mode,
+            &query,
+            PendingPage::fill_placeholders,
+        );
         match &page {
             Ok(page) => took("浏览：一页", started, Some(page.cards.len())),
             Err(_) => took("浏览：失败", started, None),
         }
-        page
+        page.map_err(CommandError::from)
+    })
+    .await
+}
+#[tauri::command]
+pub(super) async fn workspace_select_all<R: Runtime>(
+    app: AppHandle<R>,
+    query: WorkspaceQuery,
+    safe_mode: bool,
+) -> Result<Vec<WorkspaceCard>, CommandError> {
+    verbs::lens(app, safe_mode, Hold::Stable, move |w, d, c| {
+        w.select_all(d, c, &query, safe_mode)
     })
     .await
 }
@@ -299,49 +293,10 @@ pub(super) fn read<R: Runtime>(
     library_id: &str,
     image_id: &str,
 ) -> Result<Arc<Library>, CommandError> {
-    app.state::<LibraryState>()
+    Ok(app
+        .state::<LibraryState>()
         .session
-        .visible_source(library_id, image_id)
-}
-/// One authorized image read for the `thumb` protocol (#123, #313). The published snapshot answers
-/// without any global lock or reopened provider ([`kinshoko_core::workspace::ImageGate`]); when it
-/// cannot (registry, scope or a provider revision moved), the locked path re-checks and republishes.
-/// Same safety boundary as [`read`]: registration, identity, global safe-mode veto, unchanged
-/// revisions and safe-mode generation. `slow` reports whether the locked path ran.
-pub(super) fn read_image<R: Runtime>(
-    app: &AppHandle<R>,
-    library_id: &str,
-    image_id: &str,
-    slow: &mut bool,
-) -> Result<Arc<Library>, CommandError> {
-    let state = app.state::<LibraryState>();
-    let lens = state.safe_mode().lens();
-    let authorize = || {
-        let mode = saved_mode(app);
-        state
-            .session
-            .gate()
-            .authorize(library_id, image_id, mode.on, mode.scope)
-    };
-    let library = match authorize() {
-        Some(result) => result?,
-        None => {
-            let _refresh = lock(&state.image_gate_refresh);
-            if let Some(result) = authorize() {
-                result?
-            } else {
-                *slow = true;
-                let safe = saved_safe_mode(app);
-                state
-                    .session
-                    .with_lens(safe, Hold::Read, |workspace, device, catalog| {
-                        workspace.image_reader(device, catalog, library_id, image_id, safe)
-                    })?
-            }
-        }
-    };
-    lens.confirm(state.safe_mode())?;
-    Ok(library)
+        .visible_source(library_id, image_id)?)
 }
 /// 一张图的详情。详情、标签、文件夹的可见性复核与安全模式封印都在 core（#424）。
 #[tauri::command]
@@ -350,11 +305,14 @@ pub(super) async fn image<R: Runtime>(
     library_id: String,
     image_id: String,
 ) -> Result<ImageDetail, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let state = app.state::<LibraryState>();
-        state.session.with_resources(|w, d, c| {
-            w.image_detail(d, c, state.safe_mode(), &library_id, &image_id)
-        })
+        state
+            .session
+            .with_workspace_resources(|w, d, c| {
+                w.image_detail(d, c, state.safe_mode(), &library_id, &image_id)
+            })
+            .map_err(CommandError::from)
     })
     .await
 }
@@ -367,11 +325,14 @@ pub(super) async fn catalog_image_tags<R: Runtime>(
     image_id: String,
     lang: String,
 ) -> Result<CatalogImageTags, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let state = app.state::<LibraryState>();
-        state.session.with_resources(|w, d, c| {
-            w.image_tags(d, c, state.safe_mode(), &library_id, &image_id, &lang)
-        })
+        state
+            .session
+            .with_workspace_resources(|w, d, c| {
+                w.image_tags(d, c, state.safe_mode(), &library_id, &image_id, &lang)
+            })
+            .map_err(CommandError::from)
     })
     .await
 }
@@ -442,5 +403,9 @@ pub(super) async fn workspace_directories<R: Runtime>(
     .await
 }
 
+#[cfg(test)]
+// The mock window belongs in test support, outside the production WebView source scan.
+#[path = "../../tests/support/workspace_command_errors.rs"]
+mod command_error_tests;
 #[cfg(test)]
 mod tests;

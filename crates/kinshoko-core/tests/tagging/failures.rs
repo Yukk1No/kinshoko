@@ -145,15 +145,17 @@ struct Pluggable {
 }
 
 impl TaggingLibraries for Pluggable {
+    type Error = kinshoko_core::DeviceLibraryError;
+
     fn library_ids(&self) -> Vec<String> {
         vec![self.library.info().id.clone()]
     }
 
-    fn writer(&self, library_id: &str) -> Result<Arc<Library>, kinshoko_core::CommandError> {
+    fn writer(&self, library_id: &str) -> Result<Arc<Library>, Self::Error> {
         if self.plugged.load(std::sync::atomic::Ordering::SeqCst) {
             vec![self.library.clone()].writer(library_id)
         } else {
-            Err(kinshoko_core::DeviceLibraryError::UnknownLibrary.into())
+            Err(kinshoko_core::DeviceLibraryError::UnknownLibrary)
         }
     }
 }

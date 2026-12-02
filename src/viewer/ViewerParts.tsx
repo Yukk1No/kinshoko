@@ -68,8 +68,8 @@ export function useViewerBackground() {
   return [mirror.value ?? cachedViewerBackground(), choose] as const;
 }
 
-/** 查看器 dock 的工具。 */
-export function viewerDockItems(background: Background, inspectorOpen: boolean, flipped = false): DockItem[] {
+/** 两种查看器共用的看图工具：适合窗口、原始像素、水平翻转。 */
+export function viewerViewItems(flipped = false): DockItem[] {
   return [
     { id: "fit", label: i18n.t("viewer:tools.fit"), icon: <Scan size={19} strokeWidth={1.75} />, shortcut: "0" },
     { id: "pixels", label: i18n.t("viewer:originalPixels"), icon: <OneToOne />, shortcut: "1" },
@@ -80,10 +80,12 @@ export function viewerDockItems(background: Background, inspectorOpen: boolean, 
       shortcut: "H",
       pressed: flipped,
     },
-    "sep",
-    { id: "crop", label: i18n.t("viewer:tools.crop"), icon: <CropIcon size={19} strokeWidth={1.75} />, shortcut: "F1" },
-    { id: "pin", label: i18n.t("common:image.pinWhole"), icon: <Pin size={19} strokeWidth={1.75} />, shortcut: "P" },
-    "sep",
+  ];
+}
+
+/** 两种查看器共用的背景与详情开关。 */
+export function viewerGroundItems(background: Background, inspectorOpen: boolean): DockItem[] {
+  return [
     {
       id: "ground",
       label: i18n.t("viewer:tools.background"),
@@ -97,6 +99,42 @@ export function viewerDockItems(background: Background, inspectorOpen: boolean, 
       icon: <PanelRight size={19} strokeWidth={1.75} />,
       shortcut: "I",
     },
+  ];
+}
+
+/** 共用工具的点按：适合窗口、原始像素、翻转、背景与详情。不是共用工具时返回 false，交给各自的 Adapter。 */
+export function runViewerTool(
+  id: string,
+  member: string | undefined,
+  {
+    reset,
+    toggleFlip,
+    setBackground,
+    onToggleInspector,
+  }: {
+    reset: (next: "fit" | "pixels") => void;
+    toggleFlip: () => void;
+    setBackground: (background: Background) => void;
+    onToggleInspector?: () => void;
+  },
+): boolean {
+  if (id === "fit" || id === "pixels") reset(id);
+  else if (id === "flip") toggleFlip();
+  else if (id === "ground" && member) setBackground(member as Background);
+  else if (id === "inspector") onToggleInspector?.();
+  else return false;
+  return true;
+}
+
+/** 图片页查看器 dock 的工具。 */
+export function viewerDockItems(background: Background, inspectorOpen: boolean, flipped = false): DockItem[] {
+  return [
+    ...viewerViewItems(flipped),
+    "sep",
+    { id: "crop", label: i18n.t("viewer:tools.crop"), icon: <CropIcon size={19} strokeWidth={1.75} />, shortcut: "F1" },
+    { id: "pin", label: i18n.t("common:image.pinWhole"), icon: <Pin size={19} strokeWidth={1.75} />, shortcut: "P" },
+    "sep",
+    ...viewerGroundItems(background, inspectorOpen),
   ];
 }
 
@@ -243,6 +281,52 @@ export function ViewerMenu({
         {t("common:image.copy")}
       </MenuItem>
       <MenuSeparator />
+      <ViewerViewMenuItems
+        reset={reset}
+        flipped={flipped}
+        onToggleFlip={onToggleFlip}
+        background={background}
+        setBackground={setBackground}
+        inspectorOpen={inspectorOpen}
+        onToggleInspector={onToggleInspector}
+      />
+      <MenuSeparator />
+      <MenuItem icon={<FolderSearch size={14} />} onClick={reveal}>
+        {t("common:image.reveal")}
+      </MenuItem>
+      {onTrash && (
+        <>
+          <MenuSeparator />
+          <MenuItem icon={<Trash2 size={14} />} danger onClick={onTrash}>
+            {t("common:image.trash")}
+          </MenuItem>
+        </>
+      )}
+    </MenuPopup>
+  );
+}
+
+/** 两种查看器右键菜单共用的一组：适合窗口、原始像素、水平翻转、背景与详情。 */
+export function ViewerViewMenuItems({
+  reset,
+  flipped = false,
+  onToggleFlip,
+  background,
+  setBackground,
+  inspectorOpen,
+  onToggleInspector,
+}: {
+  reset: (next: "fit" | "pixels") => void;
+  flipped?: boolean;
+  onToggleFlip?: () => void;
+  background: Background;
+  setBackground: (background: Background) => void;
+  inspectorOpen: boolean;
+  onToggleInspector?: () => void;
+}) {
+  const { t } = useTranslation("viewer");
+  return (
+    <>
       <MenuItem icon={<Scan size={14} />} kbd="0" onClick={() => reset("fit")}>
         {t("tools.fit")}
       </MenuItem>
@@ -264,18 +348,6 @@ export function ViewerMenu({
       <MenuCheckboxItem checked={inspectorOpen} onCheckedChange={() => onToggleInspector?.()} kbd="I">
         {t("menu.inspector")}
       </MenuCheckboxItem>
-      <MenuSeparator />
-      <MenuItem icon={<FolderSearch size={14} />} onClick={reveal}>
-        {t("common:image.reveal")}
-      </MenuItem>
-      {onTrash && (
-        <>
-          <MenuSeparator />
-          <MenuItem icon={<Trash2 size={14} />} danger onClick={onTrash}>
-            {t("common:image.trash")}
-          </MenuItem>
-        </>
-      )}
-    </MenuPopup>
+    </>
   );
 }

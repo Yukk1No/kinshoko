@@ -1,21 +1,19 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDownToLine,
-  CheckSquare,
+  Checkbox,
   ExternalLink,
   FolderInput,
   Heart,
-  HeartOff,
-  Maximize2,
+  Maximize,
   RotateCw,
   User,
   UserMinus,
   UserPlus,
-} from "lucide-react";
+} from "kubai-icons-react/line";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
-import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { MenuCheckboxItem, MenuItem, MenuSeparator, PointerMenu } from "../ui/Menu";
 import { usePixivInspectorContext } from "./PixivInspector";
 import type { CollectedPages, CollectOptions } from "./useCollect";
@@ -23,12 +21,16 @@ import { useFeedbackContext } from "./useFeedback";
 import { useSubscriptionsContext } from "./useSubscriptions";
 import { type BatchMode, workState } from "./workState";
 
-/** 右键菜单的对象：一件或几件作品（右键的作品不在选择里时只是它），或墙上的空白处。 */
+/**
+ * 右键菜单的对象：一件或几件作品（右键的作品不在选择里时只是它），托盘里同一件作品的一页或几页（#734），
+ * 或墙上的空白处。
+ */
 export type MenuTarget =
   | { kind: "works"; works: PixivWork[]; point: { x: number; y: number } }
+  | { kind: "pages"; work: PixivWork; pages: number[]; point: { x: number; y: number } }
   | { kind: "blank"; point: { x: number; y: number } };
 
-const icon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} />;
+const icon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} trigger="parent" />;
 
 /**
  * 墙的右键菜单（#733），与选中状态一致：一件作品时是打开、收藏、收进图库、收到别处、取消 pixiv 收藏、在 pixiv 打开、
@@ -49,7 +51,7 @@ export function WorkMenu({
   target: MenuTarget;
   collected: CollectedPages;
   busy: ReadonlySet<string>;
-  onOpen: (work: PixivWork) => void;
+  onOpen: (work: PixivWork, page?: number) => void;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onCollectMany?: (works: PixivWork[], mode: BatchMode) => void;
   /** 一次批量处理还没做完：两种批量处理都先不能点。 */
@@ -71,11 +73,27 @@ export function WorkMenu({
   if (target.kind === "blank") {
     return (
       <PointerMenu point={target.point} label={t("browse.wall")} onClose={onClose}>
-        <MenuItem icon={icon(CheckSquare)} kbd="Ctrl A" onClick={onSelectAll}>
+        <MenuItem icon={icon(Checkbox)} kbd="Ctrl A" onClick={onSelectAll}>
           {t("browse.selectAll")}
         </MenuItem>
         {details}
       </PointerMenu>
+    );
+  }
+  if (target.kind === "pages") {
+    return (
+      <PageMenu
+        work={target.work}
+        pages={target.pages}
+        point={target.point}
+        collected={collected.get(target.work.id)}
+        busy={busy.has(target.work.id)}
+        onOpen={onOpen}
+        onCollect={onCollect}
+        onClose={onClose}
+      >
+        {details}
+      </PageMenu>
     );
   }
   const { works } = target;
@@ -156,7 +174,7 @@ function SingleWorkMenu({
       label={t("browse.work", { title: work.title, artist: work.artist.name })}
       onClose={onClose}
     >
-      <MenuItem icon={icon(Maximize2)} kbd="Enter" onClick={() => onOpen(work)}>
+      <MenuItem icon={icon(Maximize)} kbd="Enter" onClick={() => onOpen(work)}>
         {t("browse.open")}
       </MenuItem>
       {collectable && (
@@ -190,11 +208,7 @@ function SingleWorkMenu({
             {t("browse.collectElsewhere")}
           </MenuItem>
           {feedback && state.bookmarked && (
-            <MenuItem
-              icon={icon(HeartOff)}
-              disabled={bookmarking}
-              onClick={() => void feedback.setBookmark(work, false)}
-            >
+            <MenuItem icon={icon(Heart)} disabled={bookmarking} onClick={() => void feedback.setBookmark(work, false)}>
               {t("browse.unbookmark")}
             </MenuItem>
           )}
@@ -223,65 +237,87 @@ function SingleWorkMenu({
   );
 }
 
-/** 看全图：盖住墙，先在作品内翻页。没收的页读 pixiv 原图，经后端转发。 */
-export function FullView({
+/**
+ * 托盘里的页（#734）：只对这几页收图，不写 pixiv 收藏（pixiv 收藏是整件作品的事，在这一摞上做）。一页时有打开；
+ * 这几页都已收时是“再收一次”。
+ */
+function PageMenu({
   work,
-  page,
+  pages,
+  point,
   collected,
   busy,
+  onOpen,
   onCollect,
-  onPage,
   onClose,
+  children,
 }: {
   work: PixivWork;
-  page: number;
-  collected: boolean;
+  pages: number[];
+  point: { x: number; y: number };
+  collected: ReadonlySet<number> | undefined;
   busy: boolean;
-  onCollect?: (from: Element | null) => void;
-  onPage: (page: number) => void;
+  onOpen: (work: PixivWork, page?: number) => void;
+  onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onClose: () => void;
+  children?: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.focus(), []);
-  const current = work.pages[page];
-  const src = pixivImageSrc(current?.original ?? current?.large ?? "");
-  const count = work.pages.length;
+  const single = pages.length === 1;
+  const allCollected = pages.every((page) => collected?.has(page));
+  const from = () =>
+    [...document.querySelectorAll<HTMLElement>(".pw-card.is-tray-page")].find(
+      (el) => el.dataset.work === work.id && el.dataset.page === String(pages[0]),
+    ) ?? null;
   return (
-    <div
-      ref={ref}
-      className="pw-full"
-      role="group"
-      aria-label={t("browse.page", { page: page + 1, count })}
-      tabIndex={-1}
-      onClick={onClose}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape") onClose();
-        else if (e.key === "ArrowRight" && page + 1 < count) onPage(page + 1);
-        else if (e.key === "ArrowLeft" && page > 0) onPage(page - 1);
-      }}
+    <PointerMenu
+      point={point}
+      label={
+        single
+          ? t("browse.pageCard", { title: work.title, page: pages[0] + 1 })
+          : t("browse.selectedPages", { count: pages.length })
+      }
+      onClose={onClose}
     >
-      {src && <img src={src} alt="" draggable={false} />}
-      {onCollect && work.kind !== "animation" && (
-        <div className="pw-full-actions">
-          {collected ? (
-            <span className="pw-collected">{t("browse.collected")}</span>
-          ) : (
-            <button
-              type="button"
-              className="k-btn"
-              disabled={busy}
-              onClick={(e) => {
-                e.stopPropagation();
-                onCollect(e.currentTarget.closest(".pw-full"));
-              }}
-            >
-              {busy ? t("browse.collecting") : t(count > 1 ? "browse.collectPage" : "browse.collect")}
-            </button>
-          )}
-        </div>
+      {single && (
+        <MenuItem icon={icon(Maximize)} kbd="Enter" onClick={() => onOpen(work, pages[0])}>
+          {t("browse.open")}
+        </MenuItem>
       )}
-    </div>
+      {onCollect && (
+        <>
+          {single && <MenuSeparator />}
+          {allCollected ? (
+            <MenuItem
+              icon={icon(RotateCw)}
+              disabled={busy}
+              onClick={() => onCollect(work, { pages, again: true, from: from() })}
+            >
+              {t("browse.collectAgain")}
+            </MenuItem>
+          ) : (
+            <MenuItem
+              icon={icon(ArrowDownToLine)}
+              disabled={busy}
+              onClick={() => onCollect(work, { pages, from: from() })}
+            >
+              {single ? t("browse.collectPage") : t("browse.collect")}
+            </MenuItem>
+          )}
+          <MenuItem
+            icon={icon(FolderInput)}
+            disabled={busy}
+            onClick={() => onCollect(work, { pages, choose: true, from: from() })}
+          >
+            {t("browse.collectElsewhere")}
+          </MenuItem>
+        </>
+      )}
+      <MenuSeparator />
+      <MenuItem icon={icon(ExternalLink)} onClick={() => window.open(work.pageUrl, "_blank", "noreferrer")}>
+        {t("browse.openOnPixiv")}
+      </MenuItem>
+      {children}
+    </PointerMenu>
   );
 }

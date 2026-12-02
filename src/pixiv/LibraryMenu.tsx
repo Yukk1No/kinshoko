@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, FolderPlus } from "lucide-react";
+import { ChevronDown, FolderPlus } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { Subscription } from "../bindings/Subscription";
 import { CreateLibraryDialog, type CreatedLibrary } from "../library/CreateLibrary";
@@ -32,7 +32,7 @@ export function LibraryChoices({
         ))}
       </Menu.RadioGroup>
       <MenuSeparator />
-      <MenuItem icon={<FolderPlus size={14} />} onClick={onCreate}>
+      <MenuItem icon={<FolderPlus size={14} strokeWidth={1.75} trigger="parent" />} onClick={onCreate}>
         {t("browse.newLibrary")}
       </MenuItem>
     </>
@@ -88,7 +88,7 @@ export function LibraryChip({ subscription }: { subscription: Subscription }) {
           ) : (
             <span className="k-label">{t("browse.savesIntoMissing")}</span>
           )}
-          <ChevronDown size={14} aria-hidden="true" />
+          <ChevronDown size={14} strokeWidth={1.75} trigger="parent" />
         </Menu.Trigger>
         <MenuPopup label={t("browse.savesIntoMenu")}>
           <LibraryChoices current={subscription.libraryId} onPick={change.pick} onCreate={change.create} />

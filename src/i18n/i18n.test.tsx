@@ -91,6 +91,48 @@ describe("界面语言", () => {
     stop();
   });
 
+  it("事件先到时，晚到的启动读取不把界面语言换回去", async () => {
+    let resolveLanguage!: (lang: string) => void;
+    const reading = new Promise<string>((resolve) => {
+      resolveLanguage = resolve;
+    });
+    fakeBackend({ interface_language: () => reading });
+    const stop = followInterfaceLanguage();
+    try {
+      await act(async () => {
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+      });
+      await act(async () => {
+        await emit("interface-language", "en");
+      });
+      expect(i18n.language).toBe("en");
+
+      await act(async () => {
+        resolveLanguage("zh-CN");
+        await reading;
+      });
+      expect(i18n.language).toBe("en");
+    } finally {
+      stop();
+    }
+  });
+
+  it("停止跟随后再到的启动读取不切换语言", async () => {
+    let resolveLanguage!: (lang: string) => void;
+    const reading = new Promise<string>((resolve) => {
+      resolveLanguage = resolve;
+    });
+    fakeBackend({ interface_language: () => reading });
+    const stop = followInterfaceLanguage();
+    stop();
+
+    await act(async () => {
+      resolveLanguage("en");
+      await reading;
+    });
+    expect(i18n.language).toBe("zh-CN");
+  });
+
   it("已经显示的更新通知随界面语言换文字", async () => {
     fakeBackend({
       interface_language: "zh-CN",

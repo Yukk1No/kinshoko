@@ -1,8 +1,8 @@
 //! 参考组自带的截图（#270）：存在 `<参考组>.captures/` 下，打开参考组时放回截图历史再钉出，
 //! 没有成员再用时删除，收藏后成员改为引用资料库。
 
-use crate::CommandError;
-use crate::command_error::ErrorKind;
+use crate::error_projection::ErrorKind;
+use crate::error_projection::Failure;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ pub type CaptureFiles = Vec<(String, Vec<u8>)>;
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenedPins {
     pub pins: Vec<SavedPin>,
-    pub problems: Vec<CommandError>,
+    pub problems: Vec<Failure>,
 }
 
 /// 收藏截图后改连参考组成员的结果（[`ReferenceGroups::relink_collected`]），每个关联的成员恰在
@@ -102,17 +102,11 @@ impl ReferenceGroups {
                     let added = self
                         .capture_file(&group.id, m)
                         .ok_or_else(|| {
-                            CommandError::new(
-                                ErrorKind::MemberCaptureFileInvalid,
-                                "截图文件名不合法",
-                            )
+                            Failure::new(ErrorKind::MemberCaptureFileInvalid, "截图文件名不合法")
                         })
                         .and_then(|path| {
                             fs::read(path).map_err(|_| {
-                                CommandError::new(
-                                    ErrorKind::MemberCaptureMissing,
-                                    "组内截图文件缺失",
-                                )
+                                Failure::new(ErrorKind::MemberCaptureMissing, "组内截图文件缺失")
                             })
                         })
                         .and_then(|png| {
@@ -122,13 +116,13 @@ impl ReferenceGroups {
                                     m.source_width,
                                     m.source_height,
                                 ))
-                                .map_err(CommandError::from)
+                                .map_err(Failure::project)
                         });
                     match added {
                         Ok(entry) => entry.id,
                         Err(why) => {
                             let member = m.id.clone();
-                            opened.problems.push(CommandError::caused_by(
+                            opened.problems.push(Failure::caused_by(
                                 why,
                                 |cause| ErrorKind::GroupMemberPin {
                                     member: member.clone(),

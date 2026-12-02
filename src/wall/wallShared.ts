@@ -43,14 +43,20 @@ export const DRAG_IMAGES = "application/x-kinshoko-images";
  */
 export const DRAG_IMAGE_SOURCES = "application/x-kinshoko-image-sources";
 
+export function imageDragMode(scope: WorkspaceScope | undefined): "disabled" | "library" | "connected" {
+  if (scope?.kind === "library" && scope.scope.kind === "trash") return "disabled";
+  return scope?.kind === "all" ? "connected" : "library";
+}
+
 export type WallHandle = {
   previewDensity: (value: number | null) => void;
   /** 已知工作区变了：立刻作废在途响应，不等下一次 React 渲染。 */
   invalidate: () => void;
   /** 读下一页（查看器走过已读到的卡片时）；已在读或没有下一页时什么也不做。 */
   loadMore: () => void;
-  /** 选中已读到的全部图（Ctrl+A，空白处菜单的“全选”）。 */
+  /** 选中当前浏览结果的全部图（Ctrl+A，空白处菜单的“全选”）。 */
   selectAll: () => void;
+  canActOnSelection: () => boolean;
   /**
    * 先把这些卡片从墙上移走，其余卡片照常滑过去补位，不等后端（#290）。后端做完前不翻下一页，
    * 重新浏览回来的页也不带回它们。返回结束函数：后端做完后调用，带上没做成的那些 id（全部做成时为空），
@@ -70,12 +76,16 @@ export type BrowserCard = Omit<ImageCard, "thumbnail"> &
   Pick<WorkspaceCard, "libraryId" | "imageId"> &
   Partial<Pick<WorkspaceCard, "sources" | "set">>;
 
+export type SelectAllCards = ReadonlyMap<string, BrowserCard>;
+
 /** 一次完整接受或整页丢弃的浏览结果；分页游标与滚动位置仍归图片墙，不进这里。 */
 export type BrowsePageDelivery = {
   /** 发出这次浏览时拿到的当代令牌；失效后令牌过期，整页不得交付。 */
   token: number;
   status: WorkspaceStatus;
   cards: BrowserCard[];
+  /** 同一修订的完整浏览结果，供选择修剪核对。 */
+  selectionCards?: BrowserCard[];
   /** 画师看到的总张数（叠放时按各页计）。 */
   total: number;
 };
@@ -107,6 +117,7 @@ export type WallProps = {
   /** Ctrl+滚轮最后一格后 220 ms 提交的图片大小，与滑条提交同一个值。 */
   onDensityCommit?: (value: number) => void;
   onTotalChange?: (count: number | null) => void;
+  onError?: (error: unknown) => void;
   scope: BrowseScope;
   /** Search 给出的条件树；没有条件时是范围内的全部。条件变化时由调用方换 key 重建，从顶部看起。 */
   conditions?: ConditionTree;
@@ -117,6 +128,7 @@ export type WallProps = {
   settle?: PanelSlide | null;
   selected: ReadonlySet<string>;
   onSelectionChange: (selected: Set<string>) => void;
+  selectAllSnapshot?: { cards: SelectAllCards; setCards: (cards: SelectAllCards) => void };
   onOpenImage: (card: BrowserCard) => void;
   viewerOpen: boolean;
   menu?: (target: WallMenuTarget) => ReactNode;

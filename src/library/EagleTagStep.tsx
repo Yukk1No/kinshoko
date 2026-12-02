@@ -7,6 +7,7 @@ import { eagleTagMapping, errorText, externalSuggestions, mapTagExternal } from 
 import { TagMarks, tagName } from "../search/SearchBox";
 import { useUiLang } from "../i18n";
 import { Combobox, Highlight } from "../ui/Combobox";
+import { Name } from "../ui/Name";
 
 const SUGGESTIONS = 8;
 
@@ -61,50 +62,54 @@ function UnmatchedRow({
   };
 
   return (
-    <li>
-      <span className="k-parts">
-        <span>
-          {name}
-          <TagMarks tag={item.tag} />
+    <li className="eagle-tag-row">
+      <div className="eagle-tag-info">
+        <span className="eagle-tag-source k-parts">
+          <span className="eagle-tag-name">
+            <Name>{name}</Name>
+            <TagMarks tag={item.tag} />
+          </span>
+          <span className="eagle-tag-count">{t("count", { count: item.count })}</span>
         </span>
-        <span>{t("count", { count: item.count })}</span>
-      </span>
-      {item.candidates.length > 1 && <span className="import-report-reason">{t("ambiguous")}</span>}
-      <Combobox
-        label={t("externalLabel", { name })}
-        placeholder={t("placeholder")}
-        value={draft}
-        disabled={busy}
-        autoHighlight={false}
-        options={externalOptions(suggestions, draft)}
-        onValueChange={change}
-        onSelect={(option) => {
-          setDraft(option.id);
-          void submit(option.id);
-        }}
-        // 有高亮的候选时 Enter 由 Combobox 选它；没有时按输入的名称补上。
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.currentTarget.getAttribute("aria-activedescendant")) void submit();
-        }}
-      />
-      <button
-        type="button"
-        className="k-btn is-sm"
-        aria-label={t("mapLabel", { name })}
-        disabled={busy || !draft.trim()}
-        onClick={() => void submit()}
-      >
-        {t("map")}
-      </button>
-      <button
-        type="button"
-        className="k-btn is-sm"
-        aria-label={t("skipLabel", { name })}
-        disabled={busy}
-        onClick={onSkip}
-      >
-        {t("skip")}
-      </button>
+        {item.candidates.length > 1 && <span className="import-report-reason">{t("ambiguous")}</span>}
+      </div>
+      <div className="eagle-tag-controls">
+        <Combobox
+          label={t("externalLabel", { name })}
+          placeholder={t("placeholder")}
+          value={draft}
+          disabled={busy}
+          autoHighlight={false}
+          options={externalOptions(suggestions, draft)}
+          onValueChange={change}
+          onSelect={(option) => {
+            setDraft(option.id);
+            void submit(option.id);
+          }}
+          // 有高亮的候选时 Enter 由 Combobox 选它；没有时按输入的名称补上。
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.currentTarget.getAttribute("aria-activedescendant")) void submit();
+          }}
+        />
+        <button
+          type="button"
+          className="k-btn is-sm"
+          aria-label={t("mapLabel", { name })}
+          disabled={busy || !draft.trim()}
+          onClick={() => void submit()}
+        >
+          {t("map")}
+        </button>
+        <button
+          type="button"
+          className="k-btn is-sm"
+          aria-label={t("skipLabel", { name })}
+          disabled={busy}
+          onClick={onSkip}
+        >
+          {t("skip")}
+        </button>
+      </div>
     </li>
   );
 }

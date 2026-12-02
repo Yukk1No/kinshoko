@@ -1,13 +1,14 @@
 //! 复制图片、在资源管理器中显示、从剪贴板导入（#102 T3，#105）。规则与失败情况在
 //! `kinshoko_core::library`（`Library::clipboard_pixels`、`Library::reveal_original`、
 //! `stage_clipboard_image`）；这里只接系统剪贴板与资源管理器。都在别的线程上做。
+//! 失败投影一次，成为应用壳的命令拒绝（#836）。
 
 use image::RgbaImage;
-use kinshoko_core::CommandError;
-use kinshoko_core::command_error::ErrorKind;
+use kinshoko_core::error_projection::ErrorKind;
 use tauri::AppHandle;
 
-use crate::blocking::blocking;
+use crate::blocking;
+use crate::command_error::CommandError;
 use crate::library;
 
 /// 暂存剪贴板图片的目录（应用数据目录下）。导入从这里读，进库的是复制。
@@ -27,9 +28,7 @@ pub async fn copy_reference_image(
         library_id,
         image_id,
         |source, image_id| {
-            let pixels = source
-                .clipboard_pixels(image_id)
-                .map_err(CommandError::from)?;
+            let pixels = source.clipboard_pixels(image_id)?;
             super::clipboard::PreparedImage::prepare(&pixels)
         },
         |app, prepared| prepared.commit(app),
@@ -44,10 +43,10 @@ pub async fn reveal_reference_image(
     library_id: String,
     image_id: String,
 ) -> Result<(), CommandError> {
-    blocking(move || {
-        let path = library::visible_source(&app, &library_id, &image_id)?
-            .reveal_original(&image_id)
-            .map_err(CommandError::from)?;
+    // 先核对这张图可见、原文件在，再打开资源管理器。
+    blocking::command(move || {
+        let path =
+            library::visible_source(&app, &library_id, &image_id)?.reveal_original(&image_id)?;
         select_in_explorer(&path)
     })
     .await
@@ -57,7 +56,7 @@ pub async fn reveal_reference_image(
 /// 原因（界面提示），不打开窗口。
 #[tauri::command]
 pub async fn reveal_library(app: AppHandle, library_id: String) -> Result<(), CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let folder = library::library_folder(&app, &library_id)?;
         open_in_explorer(&folder)
     })
@@ -125,7 +124,7 @@ fn select_in_explorer(path: &std::path::Path) -> Result<(), CommandError> {
 /// 剪贴板里有没有图片（空白处菜单的“从剪贴板导入”据此禁用）。只看格式，不读出图片。
 #[tauri::command]
 pub async fn clipboard_has_image() -> Result<bool, CommandError> {
-    blocking(|| Ok(has_image())).await
+    blocking::command(|| Ok(has_image())).await
 }
 
 #[cfg(windows)]
@@ -148,7 +147,7 @@ fn has_image() -> bool {
 /// （保存位置照常选择）。剪贴板没有图片时报错。
 #[tauri::command]
 pub async fn stage_clipboard_import(app: AppHandle) -> Result<String, CommandError> {
-    blocking(move || {
+    blocking::command(move || {
         let image = arboard::Clipboard::new()
             .and_then(|mut c| c.get_image())
             .map_err(|_| CommandError::new(ErrorKind::ClipboardNoImage, "剪贴板里没有图片"))?;
@@ -164,9 +163,8 @@ pub async fn stage_clipboard_import(app: AppHandle) -> Result<String, CommandErr
             )
         })?;
         let dir = library::data_dir(&app).join(CLIPBOARD_IMPORT_DIR);
-        kinshoko_core::library::stage_clipboard_image(&dir, &image)
-            .map(|path| path.to_string_lossy().into_owned())
-            .map_err(CommandError::from)
+        let path = kinshoko_core::library::stage_clipboard_image(&dir, &image)?;
+        Ok(path.to_string_lossy().into_owned())
     })
     .await
 }
@@ -193,10 +191,10 @@ pub async fn stage_dropped_image(
     let name = percent_encoding::percent_decode_str(name)
         .decode_utf8_lossy()
         .into_owned();
-    blocking(move || {
+    blocking::command(move || {
         let dir = library::data_dir(&app).join(CLIPBOARD_IMPORT_DIR);
-        kinshoko_core::library::stage_dropped_image(&dir, &name, &bytes)
-            .map(|path| path.to_string_lossy().into_owned())
+        let path = kinshoko_core::library::stage_dropped_image(&dir, &name, &bytes)?;
+        Ok(path.to_string_lossy().into_owned())
     })
     .await
 }

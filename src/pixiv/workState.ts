@@ -27,6 +27,24 @@ export function workState(
   return { animation, collectedPages, pages, allCollected: !animation && collectedPages >= pages, bookmarked };
 }
 
+/**
+ * 一件作品眼下的心形动作（#736），卡片右下角与详情面板的主按钮共用：
+ * - `favorite`：没收藏、还有页没收进图库，“收藏”写 pixiv 收藏并收进图库；
+ * - `bookmark`：没收藏，但图都收齐了（例如自动订阅收的）或是动图，只在 pixiv 收藏，不走收图，也不问保存目标；
+ * - `null`：已在 pixiv 收藏，心形只是状态。
+ * 不能写 pixiv 收藏（`canBookmark` 为假）时，图收齐了或是动图就没有动作。
+ */
+export type HeartAction = "favorite" | "bookmark" | null;
+
+export function heartAction(
+  state: Pick<WorkState, "animation" | "allCollected" | "bookmarked">,
+  canBookmark: boolean,
+): HeartAction {
+  if (state.bookmarked) return null;
+  if (!state.animation && !state.allCollected) return "favorite";
+  return canBookmark ? "bookmark" : null;
+}
+
 /** 批量处理的两种意图：“收藏”写 pixiv 收藏并收进图库，“收进图库”只收图。 */
 export type BatchMode = "favorite" | "collect";
 

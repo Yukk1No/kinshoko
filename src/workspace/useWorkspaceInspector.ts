@@ -13,13 +13,15 @@ import type { WorkspaceCard as SourcesCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { useInspectorWidth } from "../shell/InspectorResizer";
 import type { BrowserCard } from "../wall/Wall";
-import { pagesOf, stackHolding, viewedPage } from "../wall/imageSets";
+import { pagesOf, selectedImages, stackHolding, viewedPage } from "../wall/imageSets";
+import type { SelectAllCards } from "../wall/wallShared";
 
 /** 详情面板（#98）：整理哪些图、是否打开、宽度与开合过渡。 */
 export function useWorkspaceInspector({
   selected,
   setSelected,
   loadedCards,
+  selectAllCards,
   workspaceScope,
   sources,
   setSources,
@@ -33,6 +35,7 @@ export function useWorkspaceInspector({
   selected: Set<string>;
   setSelected: Dispatch<SetStateAction<Set<string>>>;
   loadedCards: BrowserCard[];
+  selectAllCards?: SelectAllCards;
   workspaceScope: WorkspaceScope;
   sources: WorkspaceCard | null;
   setSources: Dispatch<SetStateAction<WorkspaceCard | null>>;
@@ -57,16 +60,25 @@ export function useWorkspaceInspector({
   );
   // 墙上选中整摞时（#418）整理它的全部页：加标签、移文件夹、删除都作用于每一页，多选悬浮栏报的是张数。
   // 查看器开着时只整理正在看的这一页，即使它是封面。
-  const chosen = allCards.filter((card) => selected.has(card.id));
-  const readCards = viewing ? chosen.map(viewedPage) : pagesOf(chosen);
+  const viewed = viewing
+    ? (selectAllCards?.get(viewing.id) ?? allCards.find((card) => card.id === viewing.id))
+    : undefined;
+  const readCards = viewing
+    ? viewed
+      ? [viewedPage(viewed)]
+      : []
+    : selectAllCards?.size
+      ? selectedImages(selectAllCards, selected)
+      : pagesOf(allCards.filter((card) => selected.has(card.id)));
   // 列表重读期间选中的图暂时不在已读卡片里：沿用这组选择上次读到的卡片，面板不变空，等修剪选择后再定。
   const lastSelection = useRef<{ key: string; cards: BrowserCard[] } | null>(null);
-  if (readCards.length) lastSelection.current = { key: selectionKey, cards: readCards };
-  const selectedCards = readCards.length
-    ? readCards
-    : lastSelection.current?.key === selectionKey
-      ? lastSelection.current.cards
-      : [];
+  if (!viewing && readCards.length) lastSelection.current = { key: selectionKey, cards: readCards };
+  const selectedCards =
+    viewing || readCards.length
+      ? readCards
+      : lastSelection.current?.key === selectionKey
+        ? lastSelection.current.cards
+        : [];
   const soleLibrary = selectedCards[0]?.sources?.length === 1 ? selectedCards[0].sources[0].libraryId : null;
   const selectionLibrary =
     workspaceScope.kind === "library"
@@ -124,7 +136,7 @@ export function useWorkspaceInspector({
       return;
     }
     viewedSources.current = false;
-    if (!allCards.some((card) => card.id === viewing.id)) {
+    if (!viewed) {
       if (viewing.libraryId && viewing.imageId && viewing.sources?.length) {
         viewedSources.current = true;
         setSources(viewing as WorkspaceCard);

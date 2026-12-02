@@ -9,6 +9,7 @@ mod failures;
 mod hardware;
 mod libraries;
 mod scheduling;
+mod wire;
 
 use std::path::PathBuf;
 use std::sync::Arc;
