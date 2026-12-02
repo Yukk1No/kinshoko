@@ -92,8 +92,9 @@ fn same_name_libraries_restore_after_a_single_library_restore() {
         }
         send.send(()).unwrap();
     });
+    // Only catches an endless name loop: Windows CI runners take 5–11 s under parallel load.
     receive
-        .recv_timeout(Duration::from_secs(10))
+        .recv_timeout(Duration::from_secs(60))
         .expect("restoring three same-name libraries must complete without looping");
 }
 
