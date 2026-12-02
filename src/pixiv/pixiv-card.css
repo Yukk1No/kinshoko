@@ -108,7 +108,7 @@
   opacity: 1;
 }
 
-/* 多选时角上的按钮藏起来，几件一起处理走详情面板与右键菜单；已收藏的心形只留作状态。 */
+/* 多选时角上的按钮藏起来，几件一起处理走罗盘 Dock、详情面板与右键菜单；已收藏的心形只留作状态。 */
 .pw-canvas[data-multi] > .pw-corner:not(.is-on) {
   visibility: hidden;
 }

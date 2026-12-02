@@ -16,7 +16,7 @@ import { usePixivFeed } from "./usePixivFeed";
 
 /**
  * “画师”这个去处（#461 第 4 步）：订阅了的画师（`ArtistIndex`），点一位看这位画师在 pixiv 上的作品。
- * 在这里打开搜索时，搜索框改为原地按名字（或 pixiv ID）筛选名单（`filter`）。
+ * 罗盘搜索在所有去处都是全站搜索；名录工具卡里的“筛选名录”才只按名字（或 pixiv ID）筛这份名单（`filter`）。
  */
 export function ArtistsView({
   safe,
