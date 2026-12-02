@@ -2,9 +2,10 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use kinshoko_core::error_projection::ErrorKind;
 use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 
 use super::*;
@@ -124,11 +125,17 @@ fn check(app: &AppHandle<MockRuntime>, endpoint: &Endpoint) {
     .unwrap()
     .expect("本机入口提供新版本");
     let state = app.state::<UpdaterState>();
-    state.set(UpdateStatus::Available {
-        version: update.version.clone(),
-        notes: None,
-    });
-    *lock(&state.pending) = Some(update);
+    let version = update.version.clone();
+    let ticket = state.flow.begin_check();
+    let status = state.flow.complete_check(
+        ticket,
+        CheckResult::Available {
+            update,
+            version,
+            notes: None,
+        },
+    );
+    assert!(matches!(status, UpdateStatus::Available { .. }));
 }
 
 fn install(app: &AppHandle<MockRuntime>) -> ErrorKind {
@@ -167,7 +174,7 @@ fn a_manual_build_rejects_the_install_and_keeps_the_manual_status() {
     );
     assert_eq!(rejection.to_string(), "当前使用安装包手动更新。");
     assert_eq!(
-        serde_json::to_value(app.state::<UpdaterState>().status()).unwrap(),
+        serde_json::to_value(app.state::<UpdaterState>().flow.status()).unwrap(),
         serde_json::json!({"state": "manual", "message": {"code": "updateManual"}})
     );
 }
@@ -223,7 +230,7 @@ fn retrying_after_an_interrupted_download_downloads_again() {
     assert_eq!(install(&app), ErrorKind::UpdateInstallFailed);
     assert_eq!(endpoint.downloads(), 2, "重试又下载了一次");
     assert!(matches!(
-        app.state::<UpdaterState>().status(),
+        app.state::<UpdaterState>().flow.status(),
         UpdateStatus::Available { .. }
     ));
 }
@@ -239,7 +246,7 @@ fn a_channel_change_during_the_download_drops_the_update() {
     assert_eq!(install(&app), ErrorKind::UpdateNotPending);
     assert_eq!(endpoint.downloads(), 1);
     assert_eq!(
-        app.state::<UpdaterState>().status(),
+        app.state::<UpdaterState>().flow.status(),
         UpdateStatus::Unchecked
     );
 }

@@ -7,11 +7,7 @@
 
 use crate::app_notice::{AppNotice, publish};
 use crate::command_error::CommandError;
-use crate::sync::lock;
-use kinshoko_core::error_projection::ErrorKind;
 use std::fmt;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use kinshoko_core::{
     SettingsError, ShellSettingsView, UpdateChannel, UpdatePolicy, UpdateProgress, UpdateStatus,
@@ -20,43 +16,17 @@ use kinshoko_core::{
 use tauri::{AppHandle, Manager, Runtime, State, Url};
 use tauri_plugin_updater::{Update, UpdaterExt as _};
 
+use flow::{CheckResult, InstallRefused, UpdateFlow};
+
 pub struct UpdaterState {
-    status: Mutex<UpdateStatus>,
-    pending: Mutex<Option<Update>>,
-    /// 换通道时加一。检查开始时记下它，结束时不一致就丢掉结果：旧通道的检查不能留下可安装的更新。
-    /// 与 `pending` 在同一把锁下比较和改动。
-    generation: AtomicU64,
-    /// 有一次安装正在下载。通知和设置页各有安装按钮，同一时间只让一次进到下载。
-    installing: AtomicBool,
-}
-
-/// 持有期间 `installing` 为真；安装失败返回时放开，之后可以重试。
-struct Installing<'a>(&'a AtomicBool);
-
-impl Drop for Installing<'_> {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
-    }
+    flow: UpdateFlow<Update>,
 }
 
 impl UpdaterState {
     pub fn new<R: Runtime>(app: &AppHandle<R>) -> Self {
-        let status = update_policy(app).initial_status();
         UpdaterState {
-            status: Mutex::new(status),
-            pending: Mutex::new(None),
-            generation: AtomicU64::new(0),
-            installing: AtomicBool::new(false),
+            flow: UpdateFlow::new(update_policy(app).initial_status()),
         }
-    }
-
-    fn status(&self) -> UpdateStatus {
-        lock(&self.status).clone()
-    }
-
-    fn set(&self, status: UpdateStatus) -> UpdateStatus {
-        *lock(&self.status) = status.clone();
-        status
     }
 }
 
@@ -122,7 +92,7 @@ fn update_policy<R: Runtime>(app: &AppHandle<R>) -> UpdatePolicy {
 /// 上次检查的结果；还没检查过时为 `unchecked`。
 #[tauri::command]
 pub async fn update_status(state: State<'_, UpdaterState>) -> Result<UpdateStatus, CommandError> {
-    Ok(state.status())
+    Ok(state.flow.status())
 }
 
 /// 向 GitHub Releases 检查新版本。
@@ -133,13 +103,9 @@ pub async fn check_update(
 ) -> Result<UpdateStatus, CommandError> {
     let policy = update_policy(&app);
     if policy.require_automatic().is_err() {
-        *lock(&state.pending) = None;
-        return Ok(state.set(policy.initial_status()));
+        return Ok(state.flow.disable(policy.initial_status()));
     }
-    // 新检查不能留下上一次的可安装对象（例如本次已最新或检查失败）。
-    *lock(&state.pending) = None;
-    // 先记代次再读通道：读完之后换了通道，代次一定变了。
-    let generation = state.generation.load(Ordering::SeqCst);
+    let ticket = state.flow.begin_check();
     let channel = update_channel(&app)?;
     // 交给安装程序前收好钉图状态：安装程序会结束本进程与打标子进程。
     let exiting = app.clone();
@@ -157,29 +123,23 @@ pub async fn check_update(
         Ok(Ok(updater)) => updater.check().await,
         Ok(Err(e)) | Err(e) => Err(e),
     };
-    let mut pending = lock(&state.pending);
-    if state.generation.load(Ordering::SeqCst) != generation {
-        // 检查期间换了通道：这是旧通道的结果，不保存。
-        return Ok(state.status());
-    }
-    let status = match checked {
+    let result = match checked {
         Ok(Some(update)) => {
-            let status = UpdateStatus::Available {
-                version: update.version.clone(),
-                notes: update.body.clone().filter(|b| !b.trim().is_empty()),
-            };
-            *pending = Some(update);
-            status
-        }
-        Ok(None) => UpdateStatus::UpToDate,
-        Err(e) => {
-            crate::run_log::warn("检查更新失败", &e);
-            UpdateStatus::Failed {
-                message: ErrorKind::UpdateCheckFailed,
+            let version = update.version.clone();
+            let notes = update.body.clone().filter(|b| !b.trim().is_empty());
+            CheckResult::Available {
+                update,
+                version,
+                notes,
             }
         }
+        Ok(None) => CheckResult::UpToDate,
+        Err(e) => {
+            crate::run_log::warn("检查更新失败", &e);
+            CheckResult::Failed
+        }
     };
-    Ok(state.set(status))
+    Ok(state.flow.complete_check(ticket, result))
 }
 
 fn update_channel(app: &AppHandle) -> Result<UpdateChannel, CommandError> {
@@ -212,10 +172,9 @@ pub async fn set_update_channel(
 /// 并通知主窗口收起更新提示。
 pub fn channel_changed<R: Runtime>(app: &AppHandle<R>) {
     if let Some(state) = app.try_state::<UpdaterState>() {
-        let mut pending = lock(&state.pending);
-        state.generation.fetch_add(1, Ordering::SeqCst);
-        *pending = None;
-        state.set(update_policy(app).initial_status());
+        state
+            .flow
+            .channel_changed(update_policy(app).initial_status());
     }
     publish(app, AppNotice::UpdateChannelChanged);
 }
@@ -235,21 +194,20 @@ async fn install_pending<R: Runtime>(
 ) -> Result<(), UpdateRejection> {
     let policy = update_policy(app);
     if let Err(reason) = policy.require_automatic() {
-        *lock(&state.pending) = None;
-        state.set(policy.initial_status());
+        state.flow.disable(policy.initial_status());
         return Err(UpdateRejection::Unavailable(reason));
     }
-    if state.installing.swap(true, Ordering::SeqCst) {
-        return Err(UpdateRejection::Installing);
-    }
-    let _installing = Installing(&state.installing);
-    // 留在 `pending` 里：下载或安装失败后可以直接重试；期间换了通道，`channel_changed` 会清掉它。
-    let Some(update) = lock(&state.pending).clone() else {
-        return Err(UpdateRejection::NotPending);
-    };
+    let claim = state
+        .flow
+        .begin_install()
+        .map_err(|refused| match refused {
+            InstallRefused::Installing => UpdateRejection::Installing,
+            InstallRefused::NotPending => UpdateRejection::NotPending,
+        })?;
     let mut downloaded = 0u64;
     let progress_app = app.clone();
-    let result = update
+    let result = claim
+        .update()
         .download_and_install(
             move |chunk, total| {
                 downloaded += chunk as u64;
@@ -285,8 +243,6 @@ pub fn manage(app: &AppHandle) {
     app.manage(UpdaterState::new(app));
 }
 
-// PR 1/2（#326）：先只建流程模型与测试，PR 2 把命令迁过来后去掉这条 expect。
-#[cfg_attr(not(test), expect(dead_code))]
 mod flow;
 
 #[cfg(test)]
