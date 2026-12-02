@@ -27,6 +27,15 @@ pub async fn subscription_browse(
     ask_pixiv(&app, move |source, _| source.browse(&feed, next.as_deref())).await
 }
 
+/// 按 ID 读一个作品：搜索框认出作品链接或数字 ID 时直接打开。找不到时报 `subscriptionSource`（pixiv 的 404）。
+#[tauri::command]
+pub async fn subscription_work(
+    app: AppHandle,
+    illust_id: String,
+) -> Result<Option<PixivWork>, CommandError> {
+    ask_pixiv(&app, move |source, _| source.work(&illust_id)).await
+}
+
 /// 按名字找画师的一页。
 #[tauri::command]
 pub async fn subscription_search_artists(

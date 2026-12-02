@@ -16,39 +16,58 @@ import { usePixivFeed } from "./usePixivFeed";
 
 /**
  * “画师”这个去处（#461 第 4 步）：订阅了的画师（`ArtistIndex`），点一位看这位画师在 pixiv 上的作品。
- * 在这里打开搜索时，搜索框改为原地按名字（或 pixiv ID）筛选名单（`filter`）。
+ * 罗盘搜索在所有去处都是全站搜索；名录工具卡里的“筛选名录”才只按名字（或 pixiv ID）筛这份名单（`filter`）。
  */
 export function ArtistsView({
   safe,
   collecting,
   artist,
   filter = "",
+  onFilter,
   status,
+  artistKind,
+  onArtistKind,
   onArtist,
   onSettings,
 }: {
   safe: boolean;
   status: SubscriptionStatus | null;
   collecting: Collecting;
-  /** 按名字筛选名单；空的不筛。 */
+  /** 名录卷首工具卡的“筛选名录”；空的不筛。 */
   filter?: string;
+  onFilter?: (filter: string) => void;
+  /** 插画 / 漫画状态提升到页面，罗盘胶囊与卷首名片同源；不给时只记在这里。 */
+  artistKind?: ArtistWorkKind;
+  onArtistKind?: (kind: ArtistWorkKind) => void;
   /** 正在看的画师；为空时显示名单。 */
   artist: ArtistHead | null;
   onArtist: (artist: ArtistHead | null) => void;
   /** 改一位画师的收取范围（漫画、R-18）。 */
   onSettings?: (subscription: Subscription) => void;
 }) {
+  const [innerKind, setInnerKind] = useState<ArtistWorkKind>("illust");
+  const kind = artistKind ?? innerKind;
+  const changeKind = onArtistKind ?? setInnerKind;
   return artist ? (
     <ArtistWorks
       key={artist.userId}
       safe={safe}
       collecting={collecting}
       artist={artist}
+      kind={kind}
+      onKind={changeKind}
       onBack={() => onArtist(null)}
       onSettings={onSettings}
     />
   ) : (
-    <ArtistIndex safe={safe} status={status} filter={filter} onArtist={onArtist} onSettings={onSettings} />
+    <ArtistIndex
+      safe={safe}
+      status={status}
+      filter={filter}
+      onFilter={onFilter}
+      onArtist={onArtist}
+      onSettings={onSettings}
+    />
   );
 }
 
@@ -63,16 +82,19 @@ function ArtistWorks({
   safe,
   collecting,
   artist,
+  kind,
+  onKind,
   onBack,
   onSettings,
 }: {
   safe: boolean;
   collecting: Collecting;
   artist: ArtistHead;
+  kind: ArtistWorkKind;
+  onKind: (kind: ArtistWorkKind) => void;
   onBack: () => void;
   onSettings?: (subscription: Subscription) => void;
 }) {
-  const [kind, setKind] = useState<ArtistWorkKind>("illust");
   const profile = useArtistProfile(artist.userId);
   const feed = useMemo<Feed>(
     () => ({ kind: "artist", userId: artist.userId, manga: kind === "manga" }),
@@ -92,7 +114,7 @@ function ArtistWorks({
           artist={artist}
           profile={profile.value}
           kind={kind}
-          onKind={setKind}
+          onKind={onKind}
           onBack={onBack}
           onSettings={onSettings}
         />

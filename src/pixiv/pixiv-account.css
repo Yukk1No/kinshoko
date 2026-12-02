@@ -6,7 +6,7 @@
   position: absolute;
   right: 24px;
   bottom: 20px;
-  z-index: 6;
+  z-index: 7;
   width: 40px;
   height: 40px;
   transition:
@@ -27,10 +27,6 @@
     visibility 0s var(--t);
 }
 
-/* 墙底留出圆钮那一排（离底 20 + 圆钮 40 + 间隔 12）：最后一排卡片的心形能滚到圆钮上面，200% 缩放时也点得到。 */
-.pw-main:has(> .pw-account) .pw-wall {
-  padding-bottom: 72px;
-}
 .pw-account-shape {
   position: absolute;
   right: 0;
@@ -57,7 +53,9 @@
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 320px;
+  width: min(320px, calc(100cqw - 48px));
+  max-width: calc(100cqw - 48px);
+  max-height: min(430px, calc(100vh - 150px));
   box-sizing: border-box;
   padding: 8px;
   display: flex;
@@ -73,6 +71,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
   padding-bottom: 6px;
   margin-bottom: 6px;
   border-bottom: 1px solid var(--line);

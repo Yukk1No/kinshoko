@@ -97,6 +97,11 @@ impl PixivSource {
         browse::works_page(&mut |path| self.get(path), &path)
     }
 
+    /// 应用内浏览（#959）：按 ID 读一个作品，搜索框认出作品链接或数字 ID 时直接打开。
+    pub fn work(&mut self, illust_id: &str) -> Result<Option<super::PixivWork>, SourceError> {
+        browse::work_detail(&mut |path| self.get(path), illust_id)
+    }
+
     /// 应用内浏览（#461）：按名字找画师的一页。`next` 同 [`PixivSource::browse`]。
     pub fn search_artists(
         &mut self,

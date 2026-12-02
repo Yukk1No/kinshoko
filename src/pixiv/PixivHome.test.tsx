@@ -168,9 +168,9 @@ describe("订阅页主区", () => {
     // 详情里的画师名进入这位画师的作品页。
     fireEvent.click(screen.getByRole("option", { name: "作品1，画师" }));
     fireEvent.click(within(panel).getByRole("button", { name: "画师" }));
-    const places = screen.getByRole("group", { name: "订阅去处" });
+    const places = screen.getByRole("toolbar", { name: "订阅去处" });
     await waitFor(() =>
-      expect(within(places).getByRole("button", { name: "画师" }).getAttribute("aria-pressed")).toBe("true"),
+      expect(within(places).getByRole("button", { name: "画师" }).getAttribute("aria-current")).toBe("page"),
     );
     fireEvent.keyDown(document.body, { key: "i" });
     expect(screen.queryByRole("complementary", { name: "详情" })).toBeNull();
@@ -238,9 +238,9 @@ describe("订阅页主区", () => {
     render(<PixivHome safe={false} />);
     fireEvent.contextMenu(await screen.findByRole("option", { name: "作品1，画师" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "查看这位画师" }));
-    const places = screen.getByRole("group", { name: "订阅去处" });
+    const places = screen.getByRole("toolbar", { name: "订阅去处" });
     await waitFor(() =>
-      expect(within(places).getByRole("button", { name: "画师" }).getAttribute("aria-pressed")).toBe("true"),
+      expect(within(places).getByRole("button", { name: "画师" }).getAttribute("aria-current")).toBe("page"),
     );
   });
 

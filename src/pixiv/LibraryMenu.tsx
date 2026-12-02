@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { ChevronDown, FolderPlus } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { Subscription } from "../bindings/Subscription";
@@ -56,8 +56,8 @@ export function sharedLibrary(subs: Subscription[]): string | null {
 export function useLibraryChange(targets: () => Subscription[]) {
   const subs = useSubscriptionsContext();
   const [creating, setCreating] = useState<Subscription[] | null>(null);
-  const pick = (libraryId: string) => void subs?.setLibrary(targets(), libraryId);
-  const create = () => setCreating(targets());
+  const pick = useCallback((libraryId: string) => void subs?.setLibrary(targets(), libraryId), [subs, targets]);
+  const create = useCallback(() => setCreating(targets()), [targets]);
   const dialog = creating && (
     <CreateLibraryDialog
       onClose={() => setCreating(null)}

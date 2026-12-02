@@ -39,7 +39,7 @@ describe("新作与推荐两面墙", () => {
     render(<PixivHome safe={false} />);
     await screen.findByRole("option", { name: "作品1，画师" });
     const place = (name: string) =>
-      within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name });
+      within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name });
     fireEvent.click(place("推荐"));
     await screen.findByRole("option", { name: "作品r1，画师" });
     await waitFor(() => expect(recommended).toBe(2));
@@ -66,7 +66,7 @@ describe("新作与推荐两面墙", () => {
     expect(new Set(kinds())).toEqual(new Set(["following"]));
     expect(screen.queryByRole("option", { name: "作品50，画师" })).toBeNull();
     const place = (name: string) =>
-      within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name });
+      within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name });
     fireEvent.click(place("推荐"));
     await screen.findByRole("option", { name: "作品50，画师" });
     // 新作那面墙藏起来保活，读屏与键盘都碰不到。

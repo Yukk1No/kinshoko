@@ -152,7 +152,7 @@ function renderHome() {
 }
 
 const place = (name: string) =>
-  within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name: new RegExp(`^${name}$`) });
+  within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: new RegExp(`^${name}$`) });
 
 async function artistCards() {
   fireEvent.click(place("画师"));

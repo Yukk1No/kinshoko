@@ -221,6 +221,24 @@ fn next_pages_stay_on_the_client_api() {
 }
 
 #[test]
+fn work_detail_reads_one_work_by_numeric_id() {
+    let mut asked = Vec::new();
+    let mut get = |path: &str| -> Result<Value, SourceError> {
+        asked.push(path.to_owned());
+        Ok(json!({ "illust": single(42) }))
+    };
+    let work = work_detail(&mut get, "42").unwrap().unwrap();
+    assert_eq!(work.id, "42");
+    assert_eq!(
+        work_detail(&mut get, "42&x=1"),
+        Err(SourceError::Unsupported)
+    );
+    assert_eq!(asked, ["/v1/illust/detail?illust_id=42"]);
+    let missing = &mut |_: &str| Ok(json!({}));
+    assert_eq!(work_detail(missing, "42"), Ok(None));
+}
+
+#[test]
 fn pages_read_works_artists_and_next() {
     let next = "https://app-api.pixiv.net/v1/search/user?word=a&offset=30";
     let mut get = |path: &str| -> Result<Value, SourceError> {

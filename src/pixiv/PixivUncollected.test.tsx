@@ -119,7 +119,7 @@ describe("仅看未收", () => {
 });
 
 describe("订阅页上的“仅看未收”", () => {
-  it("开关在我的收藏第二行；这一轮收齐的作品留在墙上只换角标，再拨一次开关才拿下", async () => {
+  it("开关在我的收藏胶囊里；这一轮收齐的作品留在墙上只换角标，再拨一次开关才拿下", async () => {
     setup({ libraryId: "L", folderId: "F" });
     db.stored = [{ workId: "5", libraryId: "L", pages: [0] }];
     const bookmarks = (args: { feed: unknown }) =>
@@ -129,9 +129,11 @@ describe("订阅页上的“仅看未收”", () => {
     db.fake.on("subscription_browse", bookmarks as (args: Record<string, unknown>) => unknown);
     renderHome();
     await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
-    fireEvent.click(within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name: "我的收藏" }));
+    fireEvent.click(
+      within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: "我的收藏" }),
+    );
     await screen.findByRole("option", { name: "作品6，画师" });
-    fireEvent.click(screen.getByRole("switch", { name: "仅看未收" }));
+    fireEvent.click(screen.getByRole("button", { name: "仅看未收" }));
     await waitFor(() => expect(within(card("作品5，画师")).getByText("1/2")).toBeTruthy());
     const browsed = db.fake.calls("subscription_browse").length;
 
@@ -139,8 +141,8 @@ describe("订阅页上的“仅看未收”", () => {
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
     await waitFor(() => expect(card("作品5，画师").querySelector(".pw-collected.is-all")).toBeTruthy());
     // 拨开关不换墙：已读的页不重读。
-    fireEvent.click(screen.getByRole("switch", { name: "仅看未收" }));
-    fireEvent.click(screen.getByRole("switch", { name: "仅看未收" }));
+    fireEvent.click(screen.getByRole("button", { name: "仅看未收" }));
+    fireEvent.click(screen.getByRole("button", { name: "仅看未收" }));
     expect(screen.queryByRole("option", { name: "作品5，画师" })).toBeNull();
     expect(screen.getByRole("option", { name: "作品6，画师" })).toBeTruthy();
     expect(db.fake.calls("subscription_browse")).toHaveLength(browsed);

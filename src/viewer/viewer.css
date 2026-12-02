@@ -191,6 +191,14 @@
   }
 }
 
+/* 订阅页查看器顶栏还要放窗口按钮（#959）：264 px 宽时先收起缩放组和序号，避免溢出；图片页不受影响。 */
+@container viewer-bar (max-width: 264px) {
+  .pw-viewer .viewer-zoom,
+  .pw-viewer .viewer-index {
+    display: none;
+  }
+}
+
 .viewer-stage {
   flex: 1;
   min-height: 0;

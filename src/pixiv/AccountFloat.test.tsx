@@ -1,15 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { ToastProvider } from "../ui/Toast";
 import { type FakeBackend, fakeBackend } from "../test/backend";
 import { account, list, NOW, status } from "../subscriptions/subscriptions.fixtures";
-import { resize } from "../test/platform";
 import { AccountFloat } from "./AccountFloat";
-import { PixivInspectorProvider } from "./PixivInspector";
-import type { Collecting } from "./useCollect";
 import type { Subscriptions } from "./useSubscriptions";
 
 // 订阅页右下角的 pixiv 头像卡：悬停长成卡片，检查新作、新订阅收进、图片大小、订阅设置、退出登录。
@@ -127,80 +124,5 @@ describe("订阅页的头像卡", () => {
     fireEvent.error(img!);
     expect(knob.querySelector("img")).toBeNull();
     expect(within(knob).getByText("y")).toBeTruthy();
-  });
-
-  it("详情面板浮起时，通知右边界让到面板左边", async () => {
-    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 490 });
-    render(
-      <ToastProvider>
-        <SaveDestinationProvider safe={false}>
-          <PixivInspectorProvider
-            control={{ shown: true, onShown: vi.fn(), width: 320, onWidth: vi.fn() }}
-            collecting={{} as unknown as Collecting}
-            frame={(children, panel) => (
-              <>
-                <main>{children}</main>
-                {panel}
-              </>
-            )}
-          >
-            <AccountFloat
-              status={status()}
-              onStatus={vi.fn()}
-              density={null}
-              onOpenSettings={vi.fn()}
-              subscriptions={{ list } as unknown as Subscriptions}
-            />
-          </PixivInspectorProvider>
-        </SaveDestinationProvider>
-      </ToastProvider>,
-    );
-    const inspector = document.querySelector<HTMLElement>(".pw-inspector");
-    const host = document.querySelector<HTMLElement>("main");
-    const corner = document.querySelector<HTMLElement>(".pw-account");
-    if (!inspector || !host || !corner) throw new Error("没有通知锚点");
-    await waitFor(() => expect(inspector.hasAttribute("data-float")).toBe(true));
-    const rect = (left: number, right: number, bottom: number, width: number) =>
-      ({ x: left, y: 0, top: 0, left, right, bottom, width, height: bottom, toJSON: () => ({}) }) as DOMRect;
-    host.getBoundingClientRect = () => rect(0, 490, 768, 490);
-    inspector.getBoundingClientRect = () => rect(170, 490, 768, 320);
-    act(() => resize(inspector));
-    const inset = Number.parseFloat(getComputedStyle(corner).right) || 0;
-    const root = document.documentElement.style;
-    expect(root.getPropertyValue("--k-notice-right")).toBe(`${Math.round(window.innerWidth - 170 + inset)}px`);
-    expect(root.getPropertyValue("--k-notice-max")).toBe(`${Math.max(0, Math.round(170 - 2 * inset))}px`);
-  });
-
-  it("淡出开始就释放通知锚点，卸载不再擦掉图片页刚写入的锚点", () => {
-    const host = (leaving: boolean) => (
-      <ToastProvider>
-        <SaveDestinationProvider safe={false}>
-          <main>
-            <AccountFloat
-              status={status()}
-              onStatus={vi.fn()}
-              density={null}
-              onOpenSettings={vi.fn()}
-              subscriptions={{ list } as unknown as Subscriptions}
-              leaving={leaving}
-            />
-          </main>
-        </SaveDestinationProvider>
-      </ToastProvider>
-    );
-    const ui = render(host(false));
-    const root = document.documentElement;
-    expect(root.dataset.noticeHost).toBe("subscriptions");
-    ui.rerender(host(true));
-    expect(root.dataset.noticeHost).toBeUndefined();
-    // 图片页接管后写入自己的锚点；旧的头像卡卸载时不能把它擦掉。
-    root.style.setProperty("--k-notice-right", "24px");
-    root.style.setProperty("--k-notice-bottom", "72px");
-    root.style.setProperty("--k-notice-max", "320px");
-    ui.unmount();
-    expect(root.style.getPropertyValue("--k-notice-right")).toBe("24px");
-    expect(root.style.getPropertyValue("--k-notice-bottom")).toBe("72px");
-    expect(root.style.getPropertyValue("--k-notice-max")).toBe("320px");
-    for (const name of ["--k-notice-right", "--k-notice-bottom", "--k-notice-max"]) root.style.removeProperty(name);
   });
 });

@@ -14,9 +14,10 @@ import { type MenuTarget, WorkMenu } from "./PixivWallParts";
 import type { CollectedPages, CollectManyOptions, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { usePixivSeal } from "./usePixivSeal";
+import { usePixivSelectionContext } from "./selectionReporting";
 import { usePixivTray } from "./usePixivTray";
 import { usePixivViewing } from "./usePixivViewing";
-import type { BatchMode } from "./workState";
+import { type BatchMode, pageCollected } from "./workState";
 
 export { FollowButton } from "./FollowButton";
 export type { WallSection } from "./pixivWallItems";
@@ -126,6 +127,47 @@ export function PixivWall({
   useLayoutEffect(() => reportViewer?.(owner, viewed !== null), [reportViewer, owner, viewed]);
   useLayoutEffect(() => () => reportViewer?.(owner, false), [reportViewer, owner]);
 
+  // 罗盘 Dock 的多选（#959）：作品选了两件及以上才接管；托盘里的页即使只选一页，也把按页收图交给它。
+  const selectionContext = usePixivSelectionContext();
+  const reportCompass = selectionContext?.report;
+  useLayoutEffect(() => {
+    if (!reportCompass) return;
+    if (!active) {
+      reportCompass(owner, null);
+      return;
+    }
+    let next: import("./compass/types").CompassSelection | null = null;
+    const clear = () => setSelected(new Set());
+    if (selection.pages && selection.works[0]) {
+      const work = selection.works[0];
+      const pages = selection.pages;
+      const receipt = collected.get(work.id);
+      const allCollected = pages.every((page) => pageCollected(receipt, work.pages[page]?.sourcePage ?? page));
+      next = {
+        kind: "pages",
+        count: pages.length,
+        busy: batching || busy.has(work.id),
+        allCollected,
+        onCollect: () => onCollect?.(work, { pages, again: allCollected }),
+        onCollectElsewhere: () => onCollect?.(work, { pages, choose: true }),
+        onClear: clear,
+      };
+    } else if (selection.works.length > 1) {
+      const works = selection.works;
+      next = {
+        kind: "works",
+        count: works.length,
+        busy: batching,
+        onFavorite: () => onCollectMany?.(works, "favorite"),
+        onCollect: () => onCollectMany?.(works, "collect"),
+        onCollectElsewhere: () => onCollectMany?.(works, "collect", { choose: true }),
+        onClear: clear,
+      };
+    }
+    reportCompass(owner, next);
+  }, [reportCompass, owner, active, selection, collected, batching, busy, onCollect, onCollectMany]);
+  useLayoutEffect(() => () => reportCompass?.(owner, null), [reportCompass, owner]);
+
   // 详情面板显示画师眼下看着的那面墙的选择。在绘制之前报：换了安全模式时面板不会先画一帧已经藏起的作品。
   const report = inspector?.report;
   useLayoutEffect(() => {
@@ -204,7 +246,7 @@ export function PixivWall({
         }}
         className="pw-wall"
         canvasClassName="pw-canvas"
-        // 多选时角上的按钮藏起来（只改画布上的一个属性，不重画卡片）：几件一起处理走详情面板与右键菜单。
+        // 多选时角上的按钮藏起来（只改画布上的一个属性，不重画卡片）：几件一起处理走罗盘 Dock、详情面板与右键菜单。
         canvasData={{ "data-multi": liveSelected.size > 1 ? "" : undefined }}
         header={header}
         afterCanvas={createPortal(<div className="fx-layer" ref={seal.fxHost} aria-hidden="true" />, document.body)}

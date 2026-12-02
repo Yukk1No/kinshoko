@@ -437,6 +437,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
     failed,
     retry,
     creatingLibrary,
+    openLibraryCreate,
     closeLibraryCreate,
     artist,
     ranking,

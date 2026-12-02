@@ -107,7 +107,9 @@ describe("卡片角上的角标与按钮", () => {
         ? { works: [work("9", { bookmarked: true })], next: null }
         : { works: [], next: null };
     });
-    fireEvent.click(within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name: "我的收藏" }));
+    fireEvent.click(
+      within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: "我的收藏" }),
+    );
     fireEvent.click(await screen.findByRole("button", { name: "非公开" }));
     fireEvent.click(await screen.findByRole("button", { name: "取消 pixiv 收藏“作品9”" }));
     fireEvent.click(await screen.findByRole("button", { name: "撤销" }));

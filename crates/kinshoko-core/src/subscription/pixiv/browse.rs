@@ -207,6 +207,15 @@ pub(super) fn works_page(get: &mut Get<'_>, path: &str) -> Result<WorksPage, Sou
     })
 }
 
+/// 按 ID 读一个作品（搜索框认出作品链接或数字 ID 时直接打开）。
+pub(super) fn work_detail(
+    get: &mut Get<'_>,
+    illust_id: &str,
+) -> Result<Option<PixivWork>, SourceError> {
+    let page = get(&format!("/v1/illust/detail?illust_id={}", id(illust_id)?))?;
+    Ok(pixiv_work(&page["illust"]))
+}
+
 /// 读一页画师。
 pub(super) fn artists_page(get: &mut Get<'_>, path: &str) -> Result<ArtistsPage, SourceError> {
     let page = get(path)?;
