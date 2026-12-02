@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { escapeKey } from "../keymap/escape";
 import { INSPECTOR_WIDTH } from "./InspectorResizer";
 
 /** 侧栏宽度：平时 256，窗口窄时最窄让到 200。 */
@@ -12,6 +13,11 @@ export const MAIN_MIN = 300;
  */
 export function isNarrow(body: number, inspector: number): boolean {
   return body > 0 && body < SIDEBAR_WIDTH.min + (inspector ? INSPECTOR_WIDTH.min : 0) + MAIN_MIN;
+}
+
+/** 工作区连最窄的详情面板与主区都并排放不下时，详情面板浮在主区上面，不再扣主区的宽度。 */
+export function inspectorFloats(body: number): boolean {
+  return body > 0 && body < INSPECTOR_WIDTH.min + MAIN_MIN;
 }
 
 /**
@@ -78,21 +84,84 @@ export function usePaneFold({
   return { sidebar: fitPanes(body, inspector, paneOpen && !narrow).sidebar, floating: paneOpen && narrow };
 }
 
+type FloatEscapePane = "sidebar" | "inspector";
+
+type FloatEscapeRegistration = {
+  pane: FloatEscapePane;
+  order: number;
+  close: () => void;
+  focusInside: () => boolean;
+  restoreFocus: () => void;
+};
+
+const floatEscapes = new Map<object, FloatEscapeRegistration>();
+let floatEscapeOrder = 0;
+/** 详情面板压在主区内容上面，侧栏压在另一边上：同时浮起时先收详情面板，再收侧栏。 */
+const FLOAT_ESCAPE_PRIORITY: Record<FloatEscapePane, number> = { sidebar: 0, inspector: 1 };
+
+function floatEscapeKey(event: KeyboardEvent) {
+  if (!escapeKey(event)) return;
+  const top = [...floatEscapes.values()].sort(
+    (a, b) => FLOAT_ESCAPE_PRIORITY[b.pane] - FLOAT_ESCAPE_PRIORITY[a.pane] || b.order - a.order,
+  )[0];
+  if (!top) return;
+  // 面板马上变成 inert：焦点原来在里面时先交出去，不掉到 body。
+  if (top.focusInside()) top.restoreFocus();
+  top.close();
+}
+
+function listenFloatEscape() {
+  if (floatEscapes.size === 1) document.addEventListener("keydown", floatEscapeKey);
+}
+
+function unlistenFloatEscape() {
+  if (floatEscapes.size === 0) document.removeEventListener("keydown", floatEscapeKey);
+}
+
 /**
- * 浮起的侧栏按 Esc 收回。点开它的按钮、栏或 Ctrl B 都不把焦点移进侧栏，所以在文档上听；
- * 里面的弹出层已经用掉的 Esc（defaultPrevented）不算。
+ * 浮起的面板按 Esc 收回。点开侧栏的按钮、栏或 Ctrl B 都不把焦点移进侧栏，所以在文档上听；
+ * 里面的弹出层已经用掉的 Esc（defaultPrevented）与输入法选字中的 Esc 都不算（escapeKey）。
+ * 多个面板同时浮起时由一个文档监听按上面的优先顺序收，一轮只收一层。
  */
-export function useFloatEscape(floating: boolean, onClose: () => void) {
+export function useFloatEscape(
+  floating: boolean,
+  onClose: () => void,
+  {
+    disabled = false,
+    pane = "sidebar",
+    focusWithin = null,
+    restoreFocus,
+  }: {
+    /** 更高的一层（例如查看器）要先接 Esc 时暂停这个浮层。 */
+    disabled?: boolean;
+    /** 同时浮起时详情面板先于侧栏收起。 */
+    pane?: FloatEscapePane;
+    /** 收起前焦点在这个元素里时，先调用 restoreFocus。 */
+    focusWithin?: HTMLElement | null;
+    restoreFocus?: () => void;
+  } = {},
+) {
   const closeFloat = useEffectEvent(onClose);
+  const restoreFloatFocus = useEffectEvent(() => restoreFocus?.());
+  const active = floating && !disabled;
   useEffect(() => {
-    if (!floating) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) {
-        e.preventDefault();
-        closeFloat();
-      }
+    if (!active) return;
+    const token = {};
+    floatEscapeOrder += 1;
+    floatEscapes.set(token, {
+      pane,
+      order: floatEscapeOrder,
+      close: closeFloat,
+      focusInside: () => {
+        const focused = document.activeElement;
+        return focusWithin !== null && focused instanceof HTMLElement && focusWithin.contains(focused);
+      },
+      restoreFocus: restoreFloatFocus,
+    });
+    listenFloatEscape();
+    return () => {
+      floatEscapes.delete(token);
+      unlistenFloatEscape();
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [floating]);
+  }, [active, pane, focusWithin]);
 }

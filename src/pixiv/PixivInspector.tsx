@@ -4,10 +4,11 @@ import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
 import { InspectorResizer, useInspectorWidth } from "../shell/InspectorResizer";
-import { fitPanes, useWidth } from "../shell/paneFit";
+import { fitPanes, inspectorFloats, useFloatEscape, useWidth } from "../shell/paneFit";
 import { type PanelSlide, usePanelSlide } from "../shell/usePanelSlide";
 import { Tip } from "../ui/Tip";
 import { WinCtrls } from "../ui/WinCtrls";
+import { focusWallCard } from "../wall/wallFocus";
 import { InspectorEmpty } from "../workspace/InspectorEmpty";
 import { useInspectorShortcut } from "../workspace/useInspectorShortcut";
 import { ManyDetails, PageDetails, WorkDetails } from "./PixivInspectorDetails";
@@ -46,6 +47,9 @@ type InspectorContextValue = {
   viewerOpen: boolean;
   /** 墙报告自己的查看器开着没有；卸载时报 false。 */
   reportViewer: (owner: object, open: boolean) => void;
+  /** 浮起的详情面板元素：右下角通知避开它的左边界。 */
+  panelElement: HTMLElement | null;
+  panelFloating: boolean;
 };
 
 const InspectorContext = createContext<InspectorContextValue | null>(null);
@@ -89,9 +93,10 @@ export function PixivInspectorProvider({
   const [draggedWidth, setDraggedWidth] = useState<number | null>(null);
   const bodyWidth = useWidth(element?.parentElement ?? null);
   const panelWidth = useInspectorWidth(draggedWidth ?? savedWidth);
-  // 窄窗口里面板让位，主区不低于 300；保存的宽度不变。订阅页没有侧栏。
-  const shownWidth = fitPanes(bodyWidth, panelWidth, false).inspector;
-  const settle = usePanelSlide([{ element, finalWidth: shown ? shownWidth : 0 }]);
+  // 窄窗口里面板让位，主区不低于 300；再窄就浮在主区上面，不占主区宽度。保存的宽度不变。订阅页没有侧栏。
+  const floating = inspectorFloats(bodyWidth);
+  const shownWidth = floating ? Math.min(panelWidth, bodyWidth) : fitPanes(bodyWidth, panelWidth, false).inspector;
+  const settle = usePanelSlide([{ element, finalWidth: floating ? null : shown ? shownWidth : 0 }]);
 
   const [current, setCurrent] = useState<{ owner: object; report: InspectorReport } | null>(null);
   const report = useCallback((owner: object, next: InspectorReport | null) => {
@@ -103,12 +108,30 @@ export function PixivInspectorProvider({
   }, []);
   const viewerOpen = viewerOwner !== null;
   const toggle = useCallback(() => onShown(!shown), [onShown, shown]);
-  // 查看器开着时由它自己响应 I（同图片页）。
+  // 查看器开着时由它自己响应 I 与 Esc（同图片页）。
   useInspectorShortcut(toggle, (control?.disabled ?? false) || viewerOpen);
+  useFloatEscape(shown && floating, () => onShown(false), {
+    pane: "inspector",
+    disabled: (control?.disabled ?? false) || viewerOpen,
+    focusWithin: element,
+    restoreFocus: () => {
+      focusWallCard(element?.parentElement ?? null, { fallbackFirst: true });
+    },
+  });
 
   const value = useMemo<InspectorContextValue>(
-    () => ({ open: shown, toggle, settle, holdReflow: draggedWidth !== null, report, viewerOpen, reportViewer }),
-    [shown, toggle, settle, draggedWidth, report, viewerOpen, reportViewer],
+    () => ({
+      open: shown,
+      toggle,
+      settle,
+      holdReflow: draggedWidth !== null,
+      report,
+      viewerOpen,
+      reportViewer,
+      panelElement: element,
+      panelFloating: floating,
+    }),
+    [shown, toggle, settle, draggedWidth, report, viewerOpen, reportViewer, element, floating],
   );
   const { works, pages, open, onArtist } = current?.report ?? NO_REPORT;
 
@@ -119,6 +142,7 @@ export function PixivInspectorProvider({
       aria-label={t("workspace:inspector.label")}
       data-collapsed={!shown}
       data-resizing={draggedWidth !== null}
+      data-float={floating || undefined}
       aria-hidden={!shown}
       inert={!shown}
       // 宽度写在面板自己身上：图片页的详情面板还挂着，把宽度写在 :root 上。

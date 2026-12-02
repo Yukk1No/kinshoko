@@ -1,7 +1,8 @@
 // 窄窗口里侧栏与详情面板一起让位，主区不低于 300px。
 import { fireEvent, renderHook } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { fitPanes, isNarrow, useFloatEscape, usePaneFold } from "./paneFit";
+import { fitPanes, inspectorFloats, isNarrow, useFloatEscape, usePaneFold } from "./paneFit";
 
 it("放得下时两边都不变", () => {
   expect(fitPanes(968, 320, true)).toEqual({ sidebar: 256, inspector: 320 });
@@ -41,6 +42,12 @@ it("详情关着时只看侧栏", () => {
 it("还没排版（宽度为 0）时不动", () => {
   expect(isNarrow(0, 320)).toBe(false);
   expect(fitPanes(0, 320, true)).toEqual({ sidebar: 256, inspector: 320 });
+});
+
+it("详情面板浮起的边界：579 浮起，580 不浮起，0 不浮起", () => {
+  expect(inspectorFloats(579)).toBe(true);
+  expect(inspectorFloats(580)).toBe(false);
+  expect(inspectorFloats(0)).toBe(false);
 });
 
 describe("usePaneFold", () => {
@@ -97,5 +104,47 @@ describe("useFloatEscape", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     document.body.removeEventListener("keydown", consume);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("输入法选字中的 Esc 不收回浮层", () => {
+    const onClose = vi.fn();
+    renderHook(() => useFloatEscape(true, onClose));
+    const composing = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    Object.defineProperty(composing, "isComposing", { value: true });
+    fireEvent(document.body, composing);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("同时浮起时详情面板先收，一轮只收一层", () => {
+    const view = renderHook(() => {
+      const [sidebar, setSidebar] = useState(true);
+      const [inspector, setInspector] = useState(true);
+      useFloatEscape(sidebar, () => setSidebar(false), { pane: "sidebar" });
+      useFloatEscape(inspector, () => setInspector(false), { pane: "inspector" });
+      return { sidebar, inspector };
+    });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(view.result.current).toEqual({ sidebar: true, inspector: false });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(view.result.current).toEqual({ sidebar: false, inspector: false });
+  });
+
+  it("焦点在面板里时，收起前先归还焦点", () => {
+    const panel = document.createElement("aside");
+    const button = document.createElement("button");
+    panel.append(button);
+    document.body.append(panel);
+    button.focus();
+    const events: string[] = [];
+    renderHook(() =>
+      useFloatEscape(true, () => events.push("close"), {
+        pane: "inspector",
+        focusWithin: panel,
+        restoreFocus: () => events.push("restore"),
+      }),
+    );
+    fireEvent.keyDown(button, { key: "Escape" });
+    expect(events).toEqual(["restore", "close"]);
+    panel.remove();
   });
 });

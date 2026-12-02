@@ -22,6 +22,15 @@
   margin-left: 0;
   box-shadow: none;
 }
+/* 工作区窄到主区与面板不能并排时，面板浮在主区上面（#830）：不扣主区宽度，通知层仍在它上面。 */
+.inspector[data-float] {
+  position: absolute;
+  z-index: var(--z-pane-float);
+  inset-block: 0;
+  inset-inline-end: 0;
+  margin-right: 0;
+  box-shadow: var(--shadow-pop);
+}
 /* 拖动中宽度直接跟手，不做过渡。 */
 .inspector[data-resizing="true"] {
   transition: none;

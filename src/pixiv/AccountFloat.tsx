@@ -64,7 +64,9 @@ export function AccountFloat({
   const library = useNewSubscriptionLibrary();
   const [preview, setPreview] = useState<number | null>(null);
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
-  const viewerOpen = usePixivInspectorContext()?.viewerOpen ?? false;
+  const inspectorContext = usePixivInspectorContext();
+  const viewerOpen = inspectorContext?.viewerOpen ?? false;
+  const inspectorElement = inspectorContext?.panelFloating ? inspectorContext.panelElement : null;
   // 查看器打开时卡片收回。
   if (viewerOpen && open) {
     pinned.current = false;
@@ -93,7 +95,7 @@ export function AccountFloat({
     return () => observer.disconnect();
   }, [open]);
 
-  useNoticeAboveCorner(root, account !== null && !leaving, viewerOpen);
+  useNoticeAboveCorner(root, account !== null && !leaving, viewerOpen, inspectorElement);
 
   // 点卡片外面收回；下拉列表开着时那一下是在选列表，不算。
   useEffect(() => {
@@ -261,7 +263,12 @@ export function AccountFloat({
  * 通知停在头像圆钮上面（与图片页的右下角那一组同一条规则，见 noticeAnchor）。离开订阅页时去掉，通知回到窗口右下角。
  * 查看器开着时圆钮让开，通知停在查看器 Dock 上面（同图片页的查看器工具条），不压住 Dock。
  */
-function useNoticeAboveCorner(corner: React.RefObject<HTMLDivElement | null>, shown: boolean, viewerOpen: boolean) {
+function useNoticeAboveCorner(
+  corner: React.RefObject<HTMLDivElement | null>,
+  shown: boolean,
+  viewerOpen: boolean,
+  inspectorElement: HTMLElement | null,
+) {
   useLayoutEffect(() => {
     const own = corner.current;
     const host = own?.parentElement;
@@ -284,6 +291,7 @@ function useNoticeAboveCorner(corner: React.RefObject<HTMLDivElement | null>, sh
               own,
               Math.max(0, (own.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0) - own.offsetHeight,
             ),
+        rightBoundary: inspectorElement?.getBoundingClientRect().left,
       });
       root.style.setProperty("--k-notice-right", `${anchor.right}px`);
       root.style.setProperty("--k-notice-bottom", `${anchor.bottom}px`);
@@ -295,6 +303,7 @@ function useNoticeAboveCorner(corner: React.RefObject<HTMLDivElement | null>, sh
     if (own.firstElementChild) observer.observe(own.firstElementChild);
     const viewerDock = dock();
     if (viewerDock) observer.observe(viewerDock);
+    if (inspectorElement) observer.observe(inspectorElement);
     window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();
@@ -302,5 +311,5 @@ function useNoticeAboveCorner(corner: React.RefObject<HTMLDivElement | null>, sh
       delete root.dataset.noticeHost;
       for (const name of NOTICE_VARS) root.style.removeProperty(name);
     };
-  }, [corner, shown, viewerOpen]);
+  }, [corner, shown, viewerOpen, inspectorElement]);
 }

@@ -20,6 +20,17 @@ describe("通知跟着图片墙停靠（#609）", () => {
     expect(anchor.right).toBe(364);
   });
 
+  it("详情栏浮在主区上面时，右边界让到详情栏左边，最大宽度也随之收窄", () => {
+    const anchor = noticeAnchor({
+      host: { right: 1592, bottom: 892, width: 1300 },
+      viewport,
+      inset: 24,
+      rowTop: 60,
+      rightBoundary: 1260,
+    });
+    expect(anchor).toEqual({ right: 364, bottom: 80, maxWidth: 920 });
+  });
+
   it("多选悬浮栏比右下角那一组高时，按悬浮栏让开", () => {
     const corner = noticeAnchor({ host: { right: 1592, bottom: 892, width: 1300 }, viewport, inset: 24, rowTop: 60 });
     const bar = noticeAnchor({ host: { right: 1592, bottom: 892, width: 1300 }, viewport, inset: 24, rowTop: 76 });

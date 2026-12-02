@@ -25,6 +25,7 @@ export function WallFloats({
   bar,
   tagging,
   density,
+  inspectorElement = null,
 }: {
   /** 多选悬浮栏；null 时不显示（单选、没有选择、查看器打开时）。 */
   bar: Omit<ComponentProps<typeof SelectionBar>, "left" | "onWidth"> | null;
@@ -32,6 +33,8 @@ export function WallFloats({
   tagging: (collapsed: boolean) => ReactNode;
   /** 图片大小浮岛；null 时不显示（查看器打开时）。 */
   density: Omit<ComponentProps<typeof DensityIsland>, "collapsed"> | null;
+  /** 浮在主区上面的详情面板；通知以它的左边为右边界。 */
+  inspectorElement?: HTMLElement | null;
 }) {
   const reduced = useReducedMotion();
   const corner = useRef<HTMLDivElement>(null);
@@ -54,7 +57,7 @@ export function WallFloats({
     return () => observer.disconnect();
   }, []);
 
-  useNoticeAnchor(corner, { rising, bar: bar !== null, viewer: density === null });
+  useNoticeAnchor(corner, { rising, bar: bar !== null, viewer: density === null }, inspectorElement);
 
   const collapsed = bar !== null;
   const compact = selectionBarCompact(wallWidth, widths.full);
@@ -102,6 +105,7 @@ const otherHost = () => document.documentElement.dataset.noticeHost !== undefine
 function useNoticeAnchor(
   corner: React.RefObject<HTMLDivElement | null>,
   { rising, bar, viewer }: { rising: boolean; bar: boolean; viewer: boolean },
+  inspectorElement: HTMLElement | null,
 ) {
   // biome-ignore lint/correctness/useExhaustiveDependencies(bar): 悬浮栏出现或收起时重量（它不在这个组件的 DOM 引用里，按选择器找）
   // biome-ignore lint/correctness/useExhaustiveDependencies(viewer): 查看器开合时重量（工具条在查看器里，按选择器找）
@@ -132,6 +136,7 @@ function useNoticeAnchor(
         viewport: { width: window.innerWidth, height: window.innerHeight },
         inset: Number.parseFloat(getComputedStyle(own).right) || 0,
         rowTop: Math.max(...rows),
+        rightBoundary: inspectorElement?.getBoundingClientRect().left,
       });
       root.setProperty("--k-notice-right", `${anchor.right}px`);
       root.setProperty("--k-notice-bottom", `${anchor.bottom}px`);
@@ -140,6 +145,7 @@ function useNoticeAnchor(
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(host);
+    if (inspectorElement) observer.observe(inspectorElement);
     for (const selector of [".selbar-float", ".viewer-dock"]) {
       const element = host.querySelector(selector);
       if (element) observer.observe(element);
@@ -149,7 +155,7 @@ function useNoticeAnchor(
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [corner, rising, bar, viewer]);
+  }, [corner, rising, bar, viewer, inspectorElement]);
   useLayoutEffect(
     () => () => {
       if (!otherHost()) for (const name of NOTICE_VARS) document.documentElement.style.removeProperty(name);

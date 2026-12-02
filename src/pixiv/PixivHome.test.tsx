@@ -176,6 +176,39 @@ describe("订阅页主区", () => {
     expect(document.activeElement).toBe(card("作品2，画师"));
   });
 
+  it("窄工作区里详情面板浮起：主区宽度不变，输入法外的 Esc 收起并把焦点还给当前格", async () => {
+    // jsdom 不排版：这里按真实布局模拟——详情面板一旦不占主区宽度（data-float），墙宽就不变。
+    const widthGetter = function (this: HTMLElement) {
+      if (this.classList.contains("pw-wall")) {
+        const inspector = document.querySelector<HTMLElement>(".pw-inspector");
+        const docked = inspector?.dataset.collapsed === "false" && !inspector.hasAttribute("data-float");
+        return docked ? 170 : 490;
+      }
+      return 490;
+    };
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: widthGetter });
+    render(<PixivHome safe={false} />);
+    const card = await screen.findByRole("option", { name: "作品1，画师" });
+    const wall = document.querySelector<HTMLElement>(".pw-wall");
+    if (!wall) throw new Error("没有墙");
+    const width = wall.clientWidth;
+    fireEvent.click(card);
+    fireEvent.keyDown(document.body, { key: "i" });
+    const inspector = screen.getByRole("complementary", { name: "详情" });
+    await waitFor(() => expect(inspector.hasAttribute("data-float")).toBe(true));
+    expect(wall.clientWidth).toBe(width);
+
+    const collapse = within(inspector).getByRole("button", { name: "收起详情" });
+    collapse.focus();
+    const composing = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    Object.defineProperty(composing, "isComposing", { value: true });
+    fireEvent(collapse, composing);
+    expect(inspector.dataset.collapsed).toBe("false");
+    fireEvent.keyDown(collapse, { key: "Escape" });
+    expect(inspector.dataset.collapsed).toBe("true");
+    expect(document.activeElement).toBe(card);
+  });
+
   it("I 键开合详情面板；开着时跟着选择换，多选时显示件数", async () => {
     render(<PixivHome safe={false} />);
     fireEvent.click(await screen.findByRole("option", { name: "作品1，画师" }));
