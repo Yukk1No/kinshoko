@@ -39,11 +39,6 @@ impl MutationEffects {
     }
 
     /// 有图跨过安全模式范围（被封印或放出）：等于 `list_stale()` 加 `vocabulary()`。
-    // #328 PR 3/3 迁移人工编辑与分级路径后才有调用方，届时删掉这条 expect。
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "callers arrive with #328 PR 3/3")
-    )]
     pub(in crate::library) fn resealed(&mut self) {
         self.list_stale();
         self.vocabulary();
