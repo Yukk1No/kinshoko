@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::{SourceId, Store, StoreError};
+use crate::subscription::SourceError;
 
 /// 订阅收进来的一张图（一页），订阅页“最近收进来的图”用。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

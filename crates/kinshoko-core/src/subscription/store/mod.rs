@@ -8,7 +8,7 @@ use std::sync::{Condvar, Mutex};
 use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
 
-use super::{Backlog, NewSubscription, SourceError, SourceId, Subscription, Target};
+use super::{Backlog, NewSubscription, SourceId, Subscription, Target};
 
 mod collection;
 mod failures;
