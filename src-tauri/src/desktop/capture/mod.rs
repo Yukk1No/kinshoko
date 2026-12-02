@@ -10,13 +10,11 @@
 use kinshoko_core::error_projection::ErrorKind;
 
 mod finish;
-// PR 2 把会话入口迁过去之前，非测试构建还用不到（#327）。
-#[cfg_attr(not(test), expect(dead_code))]
 mod session;
 mod sources;
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
 
 use kinshoko_core::desktop::{
     CaptureSelection, CaptureSurface, FrozenScreen, OriginalPixels, Region, ScreenRect, Screenshot,
@@ -25,10 +23,12 @@ use kinshoko_core::desktop::{
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
 
 pub use finish::*;
+use session::{Pending, StartEffect, read, transition};
+pub(crate) use session::{Session, reset};
 pub use sources::*;
 use sources::{main_metrics, references, request_main_frame, same_surfaces};
 
-use super::{lock, state};
+use super::state;
 use crate::command_error::CommandError;
 use crate::data_dirs::SharedWebview as _;
 use crate::window_events::{self, WindowRequest};
@@ -37,25 +37,6 @@ use kinshoko_core::diagnostics::{LogEvent, WindowKind};
 use kinshoko_core::session::Grant;
 
 pub const CAPTURE_WINDOW: &str = "capture";
-
-/// 一次截图的进度。同一时间只有一次。
-pub enum Session {
-    Idle,
-    /// 正在抓屏、建窗口。
-    Grabbing(String),
-    /// 冻结屏幕已就绪，等画师框选。
-    Ready(Pending),
-}
-
-pub struct Pending {
-    screen: Arc<Screenshot>,
-    /// 显示器左上角，物理像素。
-    origin: (i32, i32),
-    /// 冻结屏幕的一次性标记，防止页面拿到上一次的图。
-    token: String,
-    references: Vec<ReferenceSurface>,
-    grant: Grant,
-}
 
 pub(super) struct ReferenceSurface {
     pub window: String,
@@ -69,13 +50,15 @@ pub fn start(app: &AppHandle) {
     super::timing("start");
     crate::run_log::record(LogEvent::CaptureStarted);
     let token = uuid::Uuid::new_v4().simple().to_string();
-    let claimed = claim(&state(app).capture, &token, || {
-        if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
-            let _ = window.set_focus();
+    match transition(app, |s| s.start(&token)) {
+        StartEffect::Grab => {}
+        StartEffect::Focus => {
+            if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
+                let _ = window.set_focus();
+            }
+            return;
         }
-    });
-    if !claimed {
-        return;
+        StartEffect::Nothing => return,
     }
     let worker = app.clone();
     let worker_token = token.clone();
@@ -84,48 +67,23 @@ pub fn start(app: &AppHandle) {
         .spawn(move || {
             if let Err(e) = grab_and_show(&worker, &worker_token) {
                 crate::run_log::error("截图失败", e);
-                close_owned(&worker, &worker_token);
+                end(&worker, &worker_token);
             }
         });
     if spawned.is_err() {
-        *lock(&state(app).capture) = Session::Idle;
+        end(app, &token);
     }
 }
 
-/// 在 `capture` 锁内定下这次 F1 的去向：空闲时占下会话（转为 `Grabbing(token)`）并返回 `true`；
-/// 已经在框选时放开锁再调用 `focus`（#925，持锁时不调用窗口 API），正在抓屏时什么也不做。
-fn claim(capture: &Mutex<Session>, token: &str, focus: impl FnOnce()) -> bool {
-    let ready = {
-        let mut session = lock(capture);
-        match *session {
-            Session::Idle => {
-                *session = Session::Grabbing(token.to_owned());
-                return true;
-            }
-            Session::Ready(_) => true,
-            Session::Grabbing(_) => false,
-        }
-    };
-    if ready {
-        focus();
+/// 这次会话自己的失败或收尾路径：只有令牌仍拥有会话才隐藏窗口。
+fn end(app: &AppHandle, token: &str) {
+    if transition(app, |s| s.end(token)) {
+        hide_capture_window(app);
     }
-    false
 }
 
-fn close_owned(app: &AppHandle, token: &str) {
-    let owns = {
-        let mut session = lock(&state(app).capture);
-        let owns = match &*session {
-            Session::Ready(p) => p.token == token,
-            Session::Grabbing(t) => t == token,
-            Session::Idle => false,
-        };
-        if owns {
-            *session = Session::Idle;
-        }
-        owns
-    };
-    if owns && let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
+fn hide_capture_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
         // 留着给下一次（#129）：先隐藏，再让页面丢掉这次的冻结屏幕与选区。
         let _ = window.hide();
         crate::run_log::record(LogEvent::WindowHidden {
@@ -135,12 +93,12 @@ fn close_owned(app: &AppHandle, token: &str) {
     }
 }
 
-/// 离开作用域时 [`close_owned`]。
+/// 离开作用域时结束自己的会话并隐藏窗口。
 struct CloseOnDrop<'a>(&'a AppHandle, &'a str);
 
 impl Drop for CloseOnDrop<'_> {
     fn drop(&mut self) {
-        close_owned(self.0, self.1);
+        end(self.0, self.1);
     }
 }
 
@@ -228,23 +186,24 @@ fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
             .sum::<usize>()
     ));
     let (width, height) = image.dimensions();
-    {
-        let mut session = lock(&state(app).capture);
-        if !matches!(&*session, Session::Grabbing(t) if t == token)
-            || !crate::library::workspace_session(app).is_grant_current(&grant)
-        {
-            return Err(CommandError::new(
-                ErrorKind::CaptureSessionExpired,
-                "截图会话已失效，请重新框选",
-            ));
-        }
-        *session = Session::Ready(Pending {
-            screen: Arc::new(Screenshot { image, icc }),
-            origin,
-            token: token.to_owned(),
-            references,
-            grant,
-        });
+    let pending = Pending {
+        screen: Arc::new(Screenshot { image, icc }),
+        origin,
+        token: token.to_owned(),
+        references,
+        grant,
+    };
+    let frozen = transition(app, |s| {
+        s.frozen(
+            pending,
+            crate::library::workspace_session(app).is_grant_current(&grant),
+        )
+    });
+    if frozen.is_err() {
+        return Err(CommandError::new(
+            ErrorKind::CaptureSessionExpired,
+            "截图会话已失效，请重新框选",
+        ));
     }
 
     let window = capture_window(app)?;
@@ -298,10 +257,7 @@ fn display_profile(_device: &str) -> Option<Vec<u8>> {
 
 /// 冻结屏幕的 PNG，供自定义协议使用。标记不对（已是上一次的截图）时为 `None`。
 pub fn frozen_png(app: &AppHandle, token: &str) -> Option<Vec<u8>> {
-    let screen = match &*lock(&state(app).capture) {
-        Session::Ready(p) if p.token == token => p.screen.clone(),
-        _ => return None,
-    };
+    let screen = read(app, |s| s.selecting(Some(token)).map(|p| p.screen.clone()))?;
     let mut png = Vec::new();
     screen.write_png(&mut png, true).ok()?;
     Some(png)
@@ -317,14 +273,13 @@ pub async fn start_capture(app: AppHandle) {
 #[tauri::command]
 pub async fn frozen_screen(app: AppHandle) -> Option<FrozenScreen> {
     super::timing("frozen_screen");
-    match &*lock(&state(&app).capture) {
-        Session::Ready(p) => Some(FrozenScreen {
+    read(&app, |s| {
+        s.selecting(None).map(|p| FrozenScreen {
             width: p.screen.image.width(),
             height: p.screen.image.height(),
             image: format!("screen/{}", p.token),
-        }),
-        _ => None,
-    }
+        })
+    })
 }
 
 /// 框选读数（#103）：选区（相对显示器的物理像素）得到参考视图时为结果的原始像素尺寸，
@@ -335,31 +290,27 @@ pub async fn capture_readout(
     region: Region,
     token: String,
 ) -> Option<OriginalPixels> {
-    let session = lock(&state(&app).capture);
-    let Session::Ready(pending) = &*session else {
-        return None;
-    };
-    if pending.token != token {
-        return None;
-    }
-    let references: Vec<_> = pending
-        .references
-        .iter()
-        .map(|s| s.selection.clone())
-        .collect();
-    CaptureSelection {
-        screen: &pending.screen,
-        origin: pending.origin,
-        region,
-        references: &references,
-    }
-    .original_pixels()
+    read(&app, |s| {
+        let pending = s.selecting(Some(&token))?;
+        let references: Vec<_> = pending
+            .references
+            .iter()
+            .map(|s| s.selection.clone())
+            .collect();
+        CaptureSelection {
+            screen: &pending.screen,
+            origin: pending.origin,
+            region,
+            references: &references,
+        }
+        .original_pixels()
+    })
 }
 
 /// 冻结屏幕已经画好：显示框选窗口。
 #[tauri::command]
 pub async fn capture_ready(app: AppHandle, token: String) {
-    if !matches!(&*lock(&state(&app).capture), Session::Ready(p) if p.token == token) {
+    if !transition(&app, |s| s.page_ready(&token)) {
         return;
     }
     if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
@@ -371,71 +322,7 @@ pub async fn capture_ready(app: AppHandle, token: String) {
 
 #[tauri::command]
 pub async fn cancel_capture(app: AppHandle, token: String) {
-    close_owned(&app, &token);
-}
-
-#[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-
-    use kinshoko_core::WorkspaceSession;
-    use kinshoko_core::approx::BuiltinApproxTable;
-    use kinshoko_core::library::{SafeMode, TagTranslations};
-    use kinshoko_core::search::CatalogSearch;
-
-    use super::*;
-
-    fn ready(dir: &tempfile::TempDir, token: &str) -> Session {
-        let app = dir.path().join("app");
-        let search = CatalogSearch::new(
-            app.clone(),
-            TagTranslations::default(),
-            BuiltinApproxTable::bundled(),
-        );
-        let workspace = WorkspaceSession::new(app, SafeMode::from(false), search);
-        Session::Ready(Pending {
-            screen: Arc::new(Screenshot {
-                image: image::RgbaImage::new(1, 1),
-                icc: None,
-            }),
-            origin: (0, 0),
-            token: token.to_owned(),
-            references: Vec::new(),
-            grant: workspace.grant(),
-        })
-    }
-
-    /// F1 while selecting only brings the overlay forward, and does so with the state lock released (#925).
-    #[test]
-    fn f1_while_selecting_focuses_the_overlay_outside_the_lock() {
-        let dir = tempfile::tempdir().unwrap();
-        let capture = Mutex::new(ready(&dir, "current"));
-        let focused = Cell::new(false);
-        let claimed = claim(&capture, "next", || {
-            assert!(
-                capture.try_lock().is_ok(),
-                "window APIs must not run while the capture lock is held"
-            );
-            focused.set(true);
-        });
-        assert!(!claimed, "an open selection must not start a second grab");
-        assert!(focused.get());
-        assert!(matches!(&*lock(&capture), Session::Ready(p) if p.token == "current"));
-    }
-
-    #[test]
-    fn f1_when_idle_claims_the_session_without_touching_windows() {
-        let capture = Mutex::new(Session::Idle);
-        let claimed = claim(&capture, "next", || panic!("idle must not focus"));
-        assert!(claimed);
-        assert!(matches!(&*lock(&capture), Session::Grabbing(t) if t == "next"));
-    }
-
-    #[test]
-    fn f1_while_grabbing_does_nothing() {
-        let capture = Mutex::new(Session::Grabbing("current".to_owned()));
-        let claimed = claim(&capture, "next", || panic!("grabbing must not focus"));
-        assert!(!claimed);
-        assert!(matches!(&*lock(&capture), Session::Grabbing(t) if t == "current"));
+    if transition(&app, |s| s.cancel(&token)) {
+        hide_capture_window(&app);
     }
 }
