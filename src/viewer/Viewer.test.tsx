@@ -210,6 +210,38 @@ describe("查看器设备像素", () => {
     );
     expect(stage.querySelector("img.viewer-stand-in")).toBeNull();
   });
+  it("换图后上一张迟到的解码完成不改这张图：仍在读取，没有替身，没有错误", async () => {
+    let finishDecode = () => {};
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDecode = resolve;
+        }),
+    );
+    const { rerender } = render(
+      <Viewer
+        libraryId="L1"
+        card={{ id: "a", width: 2400, height: 1600, thumbnail: "", adult: false }}
+        onClose={() => {}}
+      />,
+    );
+    const stage = screen.getByAltText("正在查看的参考图").parentElement!;
+    fireEvent.load(screen.getByAltText("正在查看的参考图"));
+    rerender(
+      <Viewer
+        libraryId="L1"
+        card={{ id: "b", width: 2400, height: 1600, thumbnail: "", adult: false }}
+        onClose={() => {}}
+      />,
+    );
+    await act(async () => finishDecode());
+    const next = screen.getByAltText("正在查看的参考图");
+    expect(next.getAttribute("src")).toBe("http://thumb.localhost/L1/b/fit-1500");
+    expect(next.style.visibility).toBe("hidden");
+    expect(screen.getByText("正在读取参考图…")).toBeTruthy();
+    expect(stage.querySelector("img.viewer-stand-in")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
   it("精确来源读取失败时只显示错误，不留替身", async () => {
     render(
       <Viewer
