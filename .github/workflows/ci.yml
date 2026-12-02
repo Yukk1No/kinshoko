@@ -158,6 +158,13 @@ jobs:
       - name: 核心 crate 文档测试
         run: cargo test -p kinshoko-core --doc --locked
 
+      # scripts/probe 探针共用的护栏（输入锁、前台全屏检查、隔离启动，#209）：只测逻辑，不启动应用、不动键鼠。
+      # 护栏用 Win32 与 msvcrt，所以放在 Windows runner 上；runner 自带 Python。
+      - name: 探针护栏单元测试
+        env:
+          PYTHONUTF8: "1"
+        run: python -m unittest discover -s scripts/probe -p "test_*.py" -v
+
   # 工作流本身没有别的测试：发布流程要到真实发版才会运行（docs/agents/github-actions.md）。
   # actionlint 检查语法、表达式与 run: 里的脚本（调用 runner 自带的 shellcheck）。
   workflows:

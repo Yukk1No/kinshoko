@@ -1,17 +1,18 @@
 """钉图背后的程序照常绘制、不触发全屏判定（#275、#277、#287）。
 
 用模拟键鼠在真机上走一遍：最大化一个测试用 Edge（独立配置目录，`--disable-extensions --disable-sync`，
-页面每帧动一下），在它前面用剪贴板钉图（F3）钉 1 张、8 张，把一张滚轮放大到盖满屏幕，滚轮缩放中、
-F1 框选中、钉图菜单开着时，再把 Edge 切成全屏（F11），最后把 Kinshoko 主窗口最大化放到钉图背后。
+页面每帧动一下），在它前面用剪贴板钉图键钉 1 张、8 张，把一张滚轮放大到盖满屏幕，滚轮缩放中、
+框选截图中、钉图菜单开着时，再把 Edge 切成全屏（F11），最后把 Kinshoko 主窗口最大化放到钉图背后。
 每一步经 CDP 读背后页面的 `visibilityState` 与 1 秒内 rAF 次数，并查 `SHQueryUserNotificationState`。
 
 通过：背后页面始终 `visible`、rAF 不低于没有钉图时的 90%；钉图盖满屏幕时 QUNS 不是 BUSY（Edge 自己
-全屏那一步 Windows 本来就报忙碌，只记录）；前台始终是背后那个程序（钉图不抢前台；菜单与 F1 框选窗口
-开着时前台是它们，只记录）。
+全屏那一步 Windows 本来就报忙碌，只记录）；前台始终是背后那个程序（钉图不抢前台；菜单与框选窗口
+开着时前台是它们，只记录）。测试用 Edge 是探针自己起的，它全屏时护栏不拦。
 
 用法：python scripts/probe/pin_backdrop.py target/release/kinshoko.exe
-要 Pillow 与 Node（读 CDP）。运行期间会移动鼠标、按键、弹出最大化的 Edge，请不要碰键鼠；不能有别的
-Kinshoko 或占用 F1/F3 的程序在运行。数据放在临时目录，不碰本机设置、资料库与平时用的 Edge。
+要 Pillow 与 Node（读 CDP）。运行期间会移动鼠标、按键（截图键 F13、剪贴板钉图键 F14）、弹出最大化的
+Edge，请不要碰键鼠。护栏与隔离启动见 `guard.py`：可以和本机装着的 Kinshoko 同时开着，数据放在临时
+目录，不碰本机设置、资料库与平时用的 Edge。
 """
 
 import ctypes
@@ -29,14 +30,14 @@ from pathlib import Path
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import guard  # noqa: E402
 from capture_pin import (  # noqa: E402
     PIN_TITLE,
     key,
+    launch,
+    mouse,
     move,
     pause,
-    probe_data,
-    running,
-    started,
     wait_for,
     window_rect,
 )
@@ -54,7 +55,7 @@ for f, res, args in [
 ]:
     f.restype, f.argtypes = res, args
 
-VK_F1, VK_F3, VK_F11, VK_ESCAPE, VK_MENU = 0x70, 0x72, 0x7A, 0x1B, 0x12
+VK_F11, VK_ESCAPE, VK_MENU = 0x7A, 0x1B, 0x12
 WHEEL, RIGHTDOWN, RIGHTUP = 0x0800, 0x0008, 0x0010
 QUNS = {1: "NOT_PRESENT", 2: "BUSY", 3: "RUNNING_D3D_FULL_SCREEN", 4: "PRESENTATION_MODE",
         5: "ACCEPTS_NOTIFICATIONS", 6: "QUIET_TIME", 7: "APP"}
@@ -116,9 +117,9 @@ def windows(pid=None, title=None, prefix=None):
 
 def bring_front(hwnd):
     # 按一下 Alt 才允许把别的进程的窗口放到前台。
-    user32.keybd_event(VK_MENU, 0, 0, 0)
+    guard.key_down(VK_MENU)
     user32.SetForegroundWindow(hwnd)
-    user32.keybd_event(VK_MENU, 0, 0x0002, 0)
+    guard.key_up(VK_MENU)
     pause(0.5)
 
 
@@ -143,28 +144,29 @@ def frames(port, prefix, exclude=None):
 def wheel(at, notches):
     move(*at)
     for _ in range(abs(notches)):
-        user32.mouse_event(WHEEL, 0, 0, 120 if notches > 0 else -120, 0)
+        mouse(WHEEL, 120 if notches > 0 else -120)
         time.sleep(0.03)
 
 
 def main():
     exe = Path(sys.argv[1]).resolve()
-    if running(exe.name):
-        raise SystemExit("已有 Kinshoko 在运行（单实例，且占着 F1/F3），先退出它")
-    data = probe_data()
+    guard.begin("pin_backdrop.py")
+    guard.check_test_build(exe)
+    data = guard.probe_data()
     profile = Path(tempfile.mkdtemp(prefix="kinshoko-edge-"))
-    env = dict(os.environ, KINSHOKO_DATA_DIR=str(data), KINSHOKO_SKIP_AUTOSTART="1",
-               WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={APP_PORT}")
+    extra_env = {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={APP_PORT}"}
     edge = subprocess.Popen([str(EDGE), f"--user-data-dir={profile}", f"--remote-debugging-port={EDGE_PORT}",
                              "--start-maximized", "--no-first-run", "--no-default-browser-check",
                              "--disable-extensions", "--disable-sync",
                              "--disable-features=msImplicitSignin,msEdgeSyncConsent", PAGE])
-    app = subprocess.Popen([str(exe), "--autostart"], env=env)
+    guard.own(edge.pid)
+    app = None
     rows = []
     sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
     try:
-        wait_for("应用启动", lambda: started(app.pid), timeout=20)
+        app = launch(exe, data, **extra_env)
         edge_win = wait_for("Edge 窗口", lambda: windows(prefix=EDGE_TITLE), timeout=20)[0][0]
+        guard.own(guard.window_pid(edge_win))
         pause(3)
         bring_front(edge_win)
         put_png(test_image())
@@ -181,13 +183,13 @@ def main():
 
         measure("没有钉图")
         move(sw // 2, sh // 2)
-        key(VK_F3)
+        key(guard.VK_PIN_CLIPBOARD)
         wait_for("钉图", lambda: window_rect(app.pid, PIN_TITLE))
         pause(1.5)
         measure("1 张钉图")
         for i in range(7):
             move(200 + i * 250, 200 + (i % 2) * 400)
-            key(VK_F3)
+            key(guard.VK_PIN_CLIPBOARD)
             pause(0.6)
         wait_for("8 张钉图", lambda: len(windows(app.pid, PIN_TITLE)) >= 8, timeout=15)
         pause(1.5)
@@ -210,8 +212,8 @@ def main():
         # 没放大到盖满屏幕时这一项没测到全屏判定，不能算通过。
         measure("一张盖满屏幕（让出一行）＋7 张", setup=None if covered else "没有钉图盖满屏幕")
 
-        user32.mouse_event(RIGHTDOWN, 0, 0, 0, 0)
-        user32.mouse_event(RIGHTUP, 0, 0, 0, 0)
+        mouse(RIGHTDOWN)
+        mouse(RIGHTUP)
         wait_for("钉图菜单", lambda: windows(app.pid, "Kinshoko 菜单"), timeout=5)
         pause(1.0)
         measure("钉图菜单开着", gate_front=False)
@@ -219,14 +221,14 @@ def main():
         pause(1.0)
         bring_front(edge_win)
 
-        key(VK_F1)
+        key(guard.VK_CAPTURE)
         wait_for("框选窗口", lambda: window_rect(app.pid, "Kinshoko 截图"))
         pause(1.0)
-        measure("F1 框选中", gate_front=False)
+        measure("框选截图中", gate_front=False)
         key(VK_ESCAPE)
         pause(1.0)
         bring_front(edge_win)
-        measure("F1 收起后")
+        measure("框选收起后")
 
         key(VK_F11)
         pause(2.5)
@@ -235,14 +237,15 @@ def main():
         pause(2.0)
 
         # 主窗口：再启动一次（单实例）把它叫出来，最大化放到钉图背后。
-        subprocess.Popen([str(exe)], env=env)
+        subprocess.Popen([str(exe)], env=guard.app_env(data, **extra_env))
         main_win = wait_for("主窗口", lambda: windows(app.pid, "Kinshoko"), timeout=15)[0][0]
         # 不用 bring_front：再启动时主窗口已到前台；对 WebView 窗口按 Alt 会进系统菜单模式，CDP 就不回了。
         user32.ShowWindow(main_win, 3)
         pause(2.0)
         measure("Kinshoko 主窗口最大化在钉图背后", APP_PORT, "http://tauri.localhost/", "view=", back=main_win)
     finally:
-        app.kill()
+        if app:
+            app.kill()
         edge.kill()
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(edge.pid)], capture_output=True)
         pause(1.0)
