@@ -19,7 +19,8 @@ import {
 } from "lucide-react";
 import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuRadioItem, MenuSeparator, MenuSubmenu } from "../ui/Menu";
 import type { DockItem } from "../ui/Dock";
-import type { CSSProperties, Dispatch, SetStateAction } from "react";
+import type { CSSProperties } from "react";
+import type { ViewerSource } from "./useViewerSource";
 
 export type Background = "dark" | "mid" | "light" | "checker";
 export const grounds: Background[] = ["dark", "mid", "light", "checker"];
@@ -138,45 +139,25 @@ export function viewerDockItems(background: Background, inspectorOpen: boolean, 
   ];
 }
 
-/** 舞台上的位图：精确来源、替身与读取中 / 失败的说明（#128）。 */
+/** 舞台上的位图：精确来源、替身与读取中 / 失败的说明（#128）。显示什么全看 `source`，这里只把它画出来、把事件交回去。 */
 export function ViewerImages({
+  source,
   viewport,
-  src,
-  swapIn,
-  setFailedSrc,
   placed,
   scale,
-  ready,
-  derived,
-  setDerived,
-  derivedMounted,
-  derivedStandIn,
-  lastStandIn,
-  isOriginal,
-  failed,
-  setRetry,
   hidden = false,
   flipped = false,
 }: {
+  source: ViewerSource;
   viewport: { width: number };
-  src: string;
-  swapIn: (image: HTMLImageElement, loaded: string) => void;
-  setFailedSrc: (src: string) => void;
   placed: CSSProperties;
   scale: number;
-  ready: boolean;
-  derived: { src: string; loaded: boolean } | null;
-  setDerived: Dispatch<SetStateAction<{ src: string; loaded: boolean } | null>>;
-  derivedMounted: boolean;
-  derivedStandIn: boolean;
-  lastStandIn: string | null;
-  isOriginal: (address: string) => boolean;
-  failed: boolean;
-  setRetry: Dispatch<SetStateAction<number>>;
   hidden?: boolean;
   flipped?: boolean;
 }) {
   const { t } = useTranslation("viewer");
+  const { src, ready, failed, derived, lastStandIn } = source;
+  const derivedShown = derived?.shown ?? false;
   return (
     <>
       {viewport.width > 0 && (
@@ -187,16 +168,16 @@ export function ViewerImages({
           alt={t("imageAlt")}
           draggable={false}
           data-flipped={flipped || undefined}
-          onLoad={(e) => swapIn(e.currentTarget, src)}
-          onError={() => setFailedSrc(src)}
+          onLoad={(e) => source.sourceLoaded(e.currentTarget, src)}
+          onError={() => source.sourceFailed(src)}
           style={{
             ...placed,
             imageRendering: scale > 2 ? "pixelated" : "auto",
-            visibility: ready && !derivedStandIn && !hidden ? "visible" : "hidden",
+            visibility: ready && !derivedShown && !hidden ? "visible" : "hidden",
           }}
         />
       )}
-      {viewport.width > 0 && derivedMounted && derived && (
+      {viewport.width > 0 && derived && (
         <img
           key={`derived:${derived.src}`}
           className="viewer-stand-in is-derived"
@@ -204,32 +185,32 @@ export function ViewerImages({
           alt=""
           aria-hidden="true"
           draggable={false}
-          onLoad={() => setDerived((d) => (d?.src === derived.src ? { ...d, loaded: true } : d))}
-          style={{ ...placed, visibility: derivedStandIn && !hidden ? "visible" : "hidden" }}
+          onLoad={() => source.standInLoaded(derived.src)}
+          style={{ ...placed, visibility: derived.shown && !hidden ? "visible" : "hidden" }}
         />
       )}
       {viewport.width > 0 && lastStandIn && !hidden && (
         <img
-          key={`last:${lastStandIn}`}
+          key={`last:${lastStandIn.src}`}
           className="viewer-stand-in"
-          src={lastStandIn}
+          src={lastStandIn.src}
           alt=""
           aria-hidden="true"
           draggable={false}
-          style={{ ...placed, imageRendering: scale > 2 && isOriginal(lastStandIn) ? "pixelated" : "auto" }}
+          style={{ ...placed, imageRendering: scale > 2 && lastStandIn.original ? "pixelated" : "auto" }}
         />
       )}
       {failed ? (
         <div className="viewer-message" role="alert">
           <p>{t("loadFailed")}</p>
-          <button type="button" className="k-btn is-sm" onClick={() => setRetry((r) => r + 1)}>
+          <button type="button" className="k-btn is-sm" onClick={source.retry}>
             <span className="k-label">{t("retry")}</span>
           </button>
         </div>
       ) : (
         !hidden &&
         !ready &&
-        !derivedStandIn &&
+        !derivedShown &&
         !lastStandIn && (
           <p className="viewer-message" role="status">
             {t("loading")}
