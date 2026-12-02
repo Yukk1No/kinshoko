@@ -33,6 +33,7 @@ const EXPECTED: Record<string, string> = {
   "./pixiv/pixiv-card.css": "feature",
   "./pixiv/pixiv-account.css": "feature",
   "./pixiv/pixiv-dock.css": "feature",
+  "./pixiv/pixiv-artist.css": "feature",
   "./library/selection.css": "feature",
   "./viewer/viewer.css": "feature",
   "./pixiv/pixiv-viewer.css": "feature",

@@ -39,6 +39,7 @@
 @import "./pixiv/pixiv-card.css" layer(feature);
 @import "./pixiv/pixiv-account.css" layer(feature);
 @import "./pixiv/pixiv-dock.css" layer(feature);
+@import "./pixiv/pixiv-artist.css" layer(feature);
 @import "./library/selection.css" layer(feature);
 @import "./viewer/viewer.css" layer(feature);
 @import "./pixiv/pixiv-viewer.css" layer(feature);

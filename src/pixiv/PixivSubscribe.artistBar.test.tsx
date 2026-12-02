@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { ArtistDetail } from "../bindings/ArtistDetail";
 import type { PixivWork } from "../bindings/PixivWork";
-import { inspectWork } from "../test/pixiv";
-import { fake, place, renderHome } from "./PixivSubscribe.fixtures";
+import { fake, list, place, renderHome, setList, stored } from "./PixivSubscribe.fixtures";
 
-// 画师页顶栏（#736）：左边返回、头像、名字与安静的关注状态，右边作品类型与在 pixiv 打开；订阅着与没订阅时同一个层级。
+// 单画师页卷首名片（#957）：嵌在作品墙的墙头，先出作品、资料后到；窄宽分档折叠，操作不清空墙选区。
 
 function work(id: string, artist: { userId: string; name: string }, followed: boolean): PixivWork {
   const page = {
@@ -37,7 +37,7 @@ const kobayashi = { userId: "77", name: "小林" };
 
 function browse() {
   fake.on("subscription_browse", (args: { feed?: unknown }) => {
-    const feed = args.feed as { kind: string; userId?: string };
+    const feed = args.feed as { kind: string; userId?: string; manga?: boolean };
     if (feed.kind === "following") return { works: [work("1", kobayashi, false)], next: null };
     if (feed.kind === "artist" && feed.userId === "2") return { works: [work("20", yamada, true)], next: null };
     if (feed.kind === "artist" && feed.userId === "77") return { works: [work("70", kobayashi, false)], next: null };
@@ -45,104 +45,237 @@ function browse() {
   });
 }
 
-const bar = () => document.querySelector(".pw-artist-bar") as HTMLElement;
+function profile(userId: string, name: string, bio: string | null = null): ArtistDetail {
+  return { kind: "fresh", artist: { userId, name, avatar: null }, bio };
+}
 
-/** 让顶栏量到 `width`（jsdom 里别的元素仍是 1000 宽）：详情面板打开、窗口窄或界面放大时的样子。 */
-function barWidth(width: number) {
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+const hero = () => document.querySelector(".pw-artist-hero") as HTMLElement;
+
+/** 让卷首量到 `width`（jsdom 里别的元素仍是 1000 宽）：详情面板打开、窗口窄或界面放大时的样子。 */
+function heroWidth(width: number) {
   const base = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
   Object.defineProperty(HTMLElement.prototype, "clientWidth", {
     configurable: true,
     get(this: HTMLElement) {
-      return this.classList.contains("pw-artist-bar") ? width : (base?.get?.call(this) ?? 0);
+      return this.classList.contains("pw-artist-hero") ? width : (base?.get?.call(this) ?? 0);
     },
   });
 }
 
+async function openListed(name: string) {
+  const artists = await screen.findByRole("list", { name: "画师" });
+  fireEvent.click(within(artists).getByRole("button", { name: `看 ${name} 的作品` }));
+}
+
 async function openYamada() {
   fireEvent.click(place("画师"));
-  const list = await screen.findByRole("list", { name: "画师" });
-  fireEvent.click(within(list).getByRole("button", { name: "看 山田 的作品" }));
+  await openListed("山田");
   await screen.findByRole("option", { name: "作品20，山田" });
 }
-const names = (el: Element | null) =>
-  [...(el?.querySelectorAll("button, a, [role=group], h2") ?? [])]
-    .filter((node) => !node.closest(".k-seg") || node.matches("[role=group]"))
-    .map((node) => node.getAttribute("aria-label") ?? node.textContent);
 
-describe("画师页顶栏", () => {
-  it("订阅着的画师：返回与身份在左，作品类型与在 pixiv 打开在右；没有实底按钮", async () => {
+describe("单画师页卷首名片", () => {
+  it("作品墙先出；资料晚到后只刷新名片里的名字与 bio", async () => {
+    const slow = deferred<ArtistDetail>();
+    fake.on("subscription_artist_profile", () => slow.promise);
     browse();
     renderHome();
     await openYamada();
 
-    const start = bar().querySelector(".pw-artist-bar-start");
-    const end = bar().querySelector(".pw-artist-bar-end");
-    expect(names(start)).toEqual(["全部画师", "山田", "已关注，自动收", "改收进的库，现在收进「参考库」"]);
-    expect(names(end)).toEqual(["作品类型", "在 pixiv 打开"]);
-    // 没有头像时用名字的第一个字。
-    expect(start?.querySelector(".pw-artist-avatar")?.textContent).toBe("山");
-    expect(bar().querySelectorAll(".is-primary")).toHaveLength(0);
-    // 返回与在 pixiv 打开只有图标，名称在悬停提示与无障碍名称里。
-    expect(within(bar()).getByRole("button", { name: "全部画师" }).textContent).toBe("");
-    expect(within(bar()).getByRole("link", { name: "在 pixiv 打开" }).getAttribute("href")).toBe(
-      "https://www.pixiv.net/users/2",
+    expect(screen.getByRole("option", { name: "作品20，山田" })).toBeTruthy();
+    expect(hero()).toBeTruthy();
+    expect(hero().textContent).toContain("山田");
+    expect(hero().textContent).not.toContain("山田 太郎");
+
+    await act(async () => slow.resolve(profile("2", "山田 太郎", "画植物与光线")));
+    expect(await screen.findByText("山田 太郎")).toBeTruthy();
+    expect(screen.getByText("画植物与光线")).toBeTruthy();
+    expect(hero().closest("[role=listbox]")).toBeNull();
+  });
+
+  it("读到旧缓存时给一次非阻断轻提示，作品仍能浏览", async () => {
+    fake.on("subscription_artist_profile", () => ({
+      kind: "cached",
+      artist: { userId: "2", name: "山田", avatar: null },
+      bio: "缓存里的介绍",
+      reason: { code: "message", message: "离线" },
+    }));
+    browse();
+    renderHome();
+    await openYamada();
+
+    expect(await screen.findAllByText(/画师资料暂时用旧缓存/)).toHaveLength(1);
+    expect(screen.getByRole("option", { name: "作品20，山田" })).toBeTruthy();
+  });
+
+  it("资料完全读不到时给一次轻提示，仍保留进来的名字并能逛作品", async () => {
+    fake.on("subscription_artist_profile", () => Promise.reject({ code: "message", message: "网络失败" }));
+    browse();
+    renderHome();
+    await openYamada();
+
+    expect(await screen.findAllByText(/画师资料暂时读不到/)).toHaveLength(1);
+    expect(hero().textContent).toContain("山田");
+    expect(screen.getByRole("option", { name: "作品20，山田" })).toBeTruthy();
+  });
+
+  it("快速从 A 切到 B 时，A 迟到的资料不写进 B 的卷首", async () => {
+    setList([
+      ...list,
+      stored(
+        {
+          target: { kind: "pixivArtist", userId: "77" },
+          name: "小林",
+          libraryId: "P",
+          includeExplicit: true,
+          includeManga: false,
+          backlog: { kind: "newOnly" },
+        },
+        "s-77",
+      ),
+    ]);
+    const slowA = deferred<ArtistDetail>();
+    fake.on("subscription_artist_profile", (args: { userId?: unknown }) =>
+      args.userId === "2" ? slowA.promise : profile("77", "小林 次郎"),
     );
-  });
-
-  it("窄时关注与收进哪个库收进“⋯”，在菜单里同样能做", async () => {
-    barWidth(500);
     browse();
     renderHome();
     await openYamada();
 
-    expect(names(bar().querySelector(".pw-artist-bar-start"))).toEqual(["全部画师", "山田"]);
-    expect(names(bar().querySelector(".pw-artist-bar-end"))).toEqual(["作品类型", "在 pixiv 打开", "更多操作：山田"]);
-    expect(bar().querySelector(".pw-artist-avatar")).toBeTruthy();
-    fireEvent.click(within(bar()).getByRole("button", { name: "更多操作：山田" }));
+    fireEvent.click(screen.getByRole("button", { name: "全部画师" }));
+    await openListed("小林");
+    await screen.findByRole("option", { name: "作品70，小林" });
+    expect(await screen.findByText("小林 次郎")).toBeTruthy();
+
+    await act(async () => slowA.resolve(profile("2", "山田 太郎")));
+    expect(hero().textContent).toContain("小林 次郎");
+    expect(hero().textContent).not.toContain("山田 太郎");
+  });
+
+  it("点选库与关注不清空作品墙选区", async () => {
+    browse();
+    renderHome();
+    await openYamada();
+    const card = screen.getByRole("option", { name: "作品20，山田" });
+    fireEvent.click(card);
+    expect(card.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.click(within(hero()).getByRole("button", { name: "改收进的库，现在收进「参考库」" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "pixiv" }));
+    await screen.findByRole("button", { name: "改收进的库，现在收进「pixiv」" });
+    expect(card.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.click(within(hero()).getByRole("button", { name: "已关注，自动收" }));
+    await waitFor(() => expect(fake.calls("subscription_set_follow")).toHaveLength(1));
+    expect(card.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("选库菜单写出路径提示，离线图库禁用但不消失", async () => {
+    const registration = (id: string, name: string, root: string, offline: boolean) => ({
+      library: { id, name, root },
+      unavailable: offline ? { code: "message", message: "未连接" } : null,
+    });
+    const registrations = [registration("L", "参考库", "C:/l", false), registration("P", "pixiv", "C:/p", true)];
+    fake.on("workspace_directories", {
+      status: { revision: "test", libraries: registrations },
+      registrationOrder: [],
+      providers: registrations.map((registration) => ({
+        registration,
+        sidebar: { all: 0, trash: 0, folders: [] },
+        unassigned: 0,
+        descendants: {},
+      })),
+    });
+    browse();
+    renderHome();
+    await openYamada();
+
+    fireEvent.click(within(hero()).getByRole("button", { name: "改收进的库，现在收进「参考库」" }));
+    const offline = await screen.findByRole("menuitemradio", { name: "pixiv" });
+    expect(offline.hasAttribute("data-disabled")).toBe(true);
+    expect(offline.textContent).toContain("C:/p");
+    expect(screen.getByRole("menuitemradio", { name: "参考库" }).hasAttribute("data-disabled")).toBe(false);
+  });
+
+  it("窄时关注与选库收进“⋯”，bio 收起；最窄时去掉头像并把在 pixiv 打开也收进去", async () => {
+    heroWidth(500);
+    fake.on("subscription_artist_profile", () => profile("2", "山田", "这段介绍在窄宽收起"));
+    browse();
+    renderHome();
+    await openYamada();
+
+    expect(hero().dataset.fit).toBe("compact");
+    expect(within(hero()).queryByRole("button", { name: "已关注，自动收" })).toBeNull();
+    expect(within(hero()).queryByRole("button", { name: /改收进的库/ })).toBeNull();
+    expect(hero().textContent).not.toContain("这段介绍在窄宽收起");
+    expect(hero().querySelector(".pw-artist-hero-avatar")).toBeTruthy();
+    fireEvent.click(within(hero()).getByRole("button", { name: "更多操作：山田" }));
     const menu = await screen.findByRole("menu", { name: "更多操作：山田" });
-    const follow = within(menu).getByRole("menuitemcheckbox", { name: "关注" });
-    expect(follow.getAttribute("aria-checked")).toBe("true");
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "关注" }).getAttribute("aria-checked")).toBe("true");
     expect(within(menu).getByRole("menuitem", { name: /改收进的库/ })).toBeTruthy();
-    expect(within(menu).queryByRole("menuitem", { name: "在 pixiv 打开" })).toBeNull();
+    fireEvent.keyDown(menu, { key: "Escape" });
   });
 
-  it("最窄时去掉头像，在 pixiv 打开也收进“⋯”，名字仍在", async () => {
-    barWidth(280);
+  it("最窄时去掉头像，在 pixiv 打开收进“⋯”", async () => {
+    heroWidth(280);
     browse();
     renderHome();
     await openYamada();
 
-    expect(names(bar().querySelector(".pw-artist-bar-start"))).toEqual(["全部画师", "山田"]);
-    expect(names(bar().querySelector(".pw-artist-bar-end"))).toEqual(["作品类型", "更多操作：山田"]);
-    expect(bar().querySelector(".pw-artist-avatar")).toBeNull();
-    fireEvent.click(within(bar()).getByRole("button", { name: "更多操作：山田" }));
+    expect(hero().dataset.fit).toBe("tiny");
+    expect(hero().querySelector(".pw-artist-hero-avatar")).toBeNull();
+    expect(within(hero()).queryByRole("link", { name: "在 pixiv 打开" })).toBeNull();
+    fireEvent.click(within(hero()).getByRole("button", { name: "更多操作：山田" }));
     const menu = await screen.findByRole("menu", { name: "更多操作：山田" });
     expect(within(menu).getByRole("menuitem", { name: "在 pixiv 打开" })).toBeTruthy();
   });
 
-  it("没订阅的画师：同样的两组，只少了收进哪个库", async () => {
-    browse();
-    renderHome();
-    const panel = await inspectWork("作品1，小林");
-    fireEvent.click(within(panel).getByRole("button", { name: "小林" }));
-    await screen.findByRole("option", { name: "作品70，小林" });
+  it("安全模式下卷首照常显示，墙里的 R-18 作品仍不上屏", async () => {
+    fake.on("subscription_browse", (args: { feed?: unknown }) => {
+      const feed = args.feed as { kind: string; userId?: string };
+      if (feed.kind === "artist" && feed.userId === "2")
+        return { works: [work("20", yamada, true), { ...work("21", yamada, true), explicit: true }], next: null };
+      return { works: [], next: null };
+    });
+    renderHome(true);
+    await openYamada();
 
-    expect(names(bar().querySelector(".pw-artist-bar-start"))).toEqual(["全部画师", "小林", "关注"]);
-    expect(names(bar().querySelector(".pw-artist-bar-end"))).toEqual(["作品类型", "在 pixiv 打开"]);
-    expect(bar().querySelectorAll(".is-primary")).toHaveLength(0);
+    expect(hero().textContent).toContain("山田");
+    expect(screen.getByRole("option", { name: "作品20，山田" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "作品21，山田" })).toBeNull();
   });
 
-  it("没订阅的画师窄时，“⋯”里只有关注", async () => {
-    barWidth(500);
+  it("单行 bio 的悬停提示写出完整纯文本", async () => {
+    const bio = "这是一段很长的画师介绍，用来确认悬停时能看到完整文字。";
+    fake.on("subscription_artist_profile", () => profile("2", "山田", bio));
     browse();
     renderHome();
-    const panel = await inspectWork("作品1，小林");
-    fireEvent.click(within(panel).getByRole("button", { name: "小林" }));
-    await screen.findByRole("option", { name: "作品70，小林" });
+    await openYamada();
 
-    fireEvent.click(within(bar()).getByRole("button", { name: "更多操作：小林" }));
-    const menu = await screen.findByRole("menu", { name: "更多操作：小林" });
-    expect(within(menu).getByRole("menuitemcheckbox", { name: "关注" }).getAttribute("aria-checked")).toBe("false");
-    expect(within(menu).queryByRole("menuitem", { name: /改收进的库/ })).toBeNull();
+    const line = await screen.findByText(bio, { selector: ".pw-artist-hero-bio" });
+    fireEvent.focus(line);
+    expect(await screen.findByText(bio, { selector: ".k-tip" })).toBeTruthy();
+  });
+
+  it("“⋯”里有收取范围；取消订阅保留 pixiv 关注", async () => {
+    browse();
+    renderHome();
+    await openYamada();
+
+    fireEvent.click(within(hero()).getByRole("button", { name: "更多操作：山田" }));
+    const menu = await screen.findByRole("menu", { name: "更多操作：山田" });
+    expect(within(menu).getByRole("menuitem", { name: "收取范围…" })).toBeTruthy();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "取消订阅（pixiv 上仍关注）" }));
+
+    await screen.findByRole("button", { name: "已关注" });
+    expect(fake.calls("subscription_set_follow")).toHaveLength(0);
+    expect(fake.calls("subscription_remove")).toHaveLength(1);
   });
 });
