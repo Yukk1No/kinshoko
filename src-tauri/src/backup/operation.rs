@@ -1,0 +1,368 @@
+//! 备份与恢复共用的操作许可（#325）：同一时间最多一张许可，进度与最近一次备份结果只有许可持有者能写。
+//!
+//! 调用方得到的保证：
+//!
+//! - [`OperationSlot::try_begin`] 返回 `Ok` 时许可已经领到；之后别的领取都得到 [`Busy`]，直到它归还。
+//! - 许可在 [`BackupOperation`] drop 时归还：正常结束、提前返回错误、可展开的 panic 都一样，不会永久忙。
+//! - [`OperationSlot::wait_idle`] 返回时没有许可在外（等的是真实持有的许可，不轮询）。
+//!
+//! 只用 `std`，不依赖 Tauri：不启动应用也能测试。持有 `state` 时不调用任何外部代码（推送、托盘）。
+
+use crate::sync::lock;
+use kinshoko_core::backup::{BackupProgress, BackupReport};
+use std::sync::{Arc, Condvar, Mutex};
+
+/// 正在做的是哪一种。只有备份对外报进度：恢复期间界面与托盘不显示“正在备份”。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OperationKind {
+    Backup,
+    Restore,
+}
+
+/// 已经有一次备份或恢复在做；附上它的种类，命令据此选错误代码。
+#[derive(Debug)]
+pub(super) struct Busy(pub OperationKind);
+
+/// 备份与恢复共用的操作位：同一时间只发出一张 [`BackupOperation`]。
+/// 进度与最近一次备份结果也存在这里，只有许可持有者能写。
+#[derive(Default)]
+pub(super) struct OperationSlot {
+    state: Mutex<SlotState>,
+    idle: Condvar,
+}
+
+#[derive(Default)]
+struct SlotState {
+    running: Option<OperationKind>,
+    progress: Option<BackupProgress>,
+    last_report: Option<BackupReport>,
+}
+
+impl OperationSlot {
+    /// 领取许可。返回 `Ok` 时许可已经是调用方的，别的领取得到 `Busy(这张的种类)`。
+    /// 备份许可领到时进度为 0/0（与原先 `run` 一开始推送的相同），恢复许可没有进度。
+    pub fn try_begin(self: &Arc<Self>, kind: OperationKind) -> Result<BackupOperation, Busy> {
+        let mut state = lock(&self.state);
+        if let Some(running) = state.running {
+            return Err(Busy(running));
+        }
+        state.running = Some(kind);
+        state.progress = match kind {
+            OperationKind::Backup => Some(BackupProgress { done: 0, total: 0 }),
+            OperationKind::Restore => None,
+        };
+        Ok(BackupOperation {
+            slot: Arc::clone(self),
+            kind,
+        })
+    }
+
+    /// `BackupStatus` 用：此刻的备份进度（恢复或空闲时为 `None`）与最近一次备份结果。
+    pub fn snapshot(&self) -> (Option<BackupProgress>, Option<BackupReport>) {
+        let state = lock(&self.state);
+        (state.progress, state.last_report.clone())
+    }
+
+    /// 托盘“退出”用：阻塞到没有许可在外。返回时此刻空闲；之后能否再被领取由调用方决定。
+    pub fn wait_idle(&self) {
+        let state = lock(&self.state);
+        drop(
+            self.idle
+                .wait_while(state, |s| s.running.is_some())
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+    }
+}
+
+/// 已领取的许可。不能克隆，可以移进线程；Drop 时清掉进度、归还并唤醒 `wait_idle`。
+#[must_use]
+pub(super) struct BackupOperation {
+    slot: Arc<OperationSlot>,
+    kind: OperationKind,
+}
+
+impl BackupOperation {
+    pub fn kind(&self) -> OperationKind {
+        self.kind
+    }
+
+    /// 写进度。只有备份许可会写；恢复许可调用是编程错误，发布构建里什么也不做。
+    pub fn report(&self, progress: BackupProgress) {
+        debug_assert_eq!(
+            self.kind,
+            OperationKind::Backup,
+            "only a backup operation reports progress"
+        );
+        if self.kind != OperationKind::Backup {
+            return;
+        }
+        lock(&self.slot.state).progress = Some(progress);
+    }
+
+    /// 记下这次备份的结果并归还许可。`None`（没有结果）保留上一次的结果；
+    /// 出错路径也可以不调用它、直接 drop，效果相同。
+    pub fn finish(self, report: Option<BackupReport>) {
+        if let Some(report) = report {
+            lock(&self.slot.state).last_report = Some(report);
+        }
+        // 归还只在 `Drop` 里做一次：若在这里先清 `running`，两次取锁之间别的线程能领到新许可，
+        // 随后的 `Drop` 会把那张也清掉。
+    }
+}
+
+impl Drop for BackupOperation {
+    fn drop(&mut self) {
+        // `lock` 不因锁中毒 panic：展开途中再 panic 会直接终止进程。
+        let mut state = lock(&self.slot.state);
+        state.running = None;
+        state.progress = None;
+        drop(state);
+        self.slot.idle.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
+
+    /// 等待线程回报的上限：回归时测试失败，而不是一直挂着。
+    const GIVE_UP: Duration = Duration::from_secs(10);
+
+    fn slot() -> Arc<OperationSlot> {
+        Arc::new(OperationSlot::default())
+    }
+
+    fn report(id: &str) -> BackupReport {
+        BackupReport {
+            snapshot_id: id.to_string(),
+            complete: true,
+            copied: 1,
+            copied_bytes: 2,
+            reused: 3,
+            skipped: Vec::new(),
+            problems: Vec::new(),
+            removed_snapshots: Vec::new(),
+        }
+    }
+
+    fn progress(done: u32, total: u32) -> BackupProgress {
+        BackupProgress { done, total }
+    }
+
+    #[test]
+    fn a_second_begin_is_busy_with_the_first_kind_until_the_first_is_dropped() {
+        let slot = slot();
+        for (first, second) in [
+            (OperationKind::Backup, OperationKind::Restore),
+            (OperationKind::Restore, OperationKind::Backup),
+            (OperationKind::Backup, OperationKind::Backup),
+        ] {
+            let op = slot.try_begin(first).expect("空闲时能领取");
+            assert_eq!(op.kind(), first);
+            let Err(Busy(running)) = slot.try_begin(second) else {
+                panic!("已有许可时第二次领取应当忙");
+            };
+            assert_eq!(running, first);
+            drop(op);
+            let again = slot.try_begin(second).expect("归还后能再领取");
+            assert_eq!(again.kind(), second);
+        }
+    }
+
+    #[test]
+    fn exactly_one_of_eight_concurrent_begins_wins() {
+        let slot = slot();
+        let barrier = Arc::new(Barrier::new(8));
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let slot = Arc::clone(&slot);
+                let barrier = Arc::clone(&barrier);
+                let kind = if i % 2 == 0 {
+                    OperationKind::Backup
+                } else {
+                    OperationKind::Restore
+                };
+                thread::spawn(move || {
+                    barrier.wait();
+                    slot.try_begin(kind)
+                })
+            })
+            .collect();
+        // 全部 join 之后再数、再 drop：线程里先 drop 会让后来的领取也成功。
+        let results: Vec<_> = handles
+            .into_iter()
+            .map(|h| h.join().expect("线程不 panic"))
+            .collect();
+        let winners: Vec<_> = results.iter().filter_map(|r| r.as_ref().ok()).collect();
+        assert_eq!(winners.len(), 1);
+        let winner = winners[0].kind();
+        for busy in results.iter().filter_map(|r| r.as_ref().err()) {
+            assert_eq!(busy.0, winner);
+        }
+    }
+
+    #[test]
+    fn a_backup_starts_at_zero_reports_progress_and_clears_it_when_dropped() {
+        let slot = slot();
+        let op = slot.try_begin(OperationKind::Backup).unwrap();
+        assert_eq!(slot.snapshot().0, Some(progress(0, 0)));
+        op.report(progress(3, 10));
+        assert_eq!(slot.snapshot().0, Some(progress(3, 10)));
+        drop(op);
+        assert_eq!(slot.snapshot().0, None);
+
+        // 下一张备份许可从 0/0 开始，不带上一次的进度。
+        let next = slot.try_begin(OperationKind::Backup).unwrap();
+        assert_eq!(slot.snapshot().0, Some(progress(0, 0)));
+        next.finish(None);
+        assert_eq!(slot.snapshot().0, None);
+    }
+
+    #[test]
+    fn a_restore_never_shows_progress() {
+        let slot = slot();
+        let op = slot.try_begin(OperationKind::Restore).unwrap();
+        assert_eq!(slot.snapshot().0, None);
+        drop(op);
+        assert_eq!(slot.snapshot().0, None);
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "only a backup operation reports progress")]
+    fn a_restore_reporting_progress_is_a_programming_error() {
+        let slot = slot();
+        let op = slot.try_begin(OperationKind::Restore).unwrap();
+        op.report(progress(1, 2));
+    }
+
+    #[test]
+    fn finish_records_the_report_and_a_plain_drop_keeps_the_previous_one() {
+        let slot = slot();
+        slot.try_begin(OperationKind::Backup)
+            .unwrap()
+            .finish(Some(report("first")));
+        assert_eq!(slot.snapshot().1, Some(report("first")));
+
+        // 出错路径：直接 drop，或 finish(None)，都保留上一次的结果。
+        drop(slot.try_begin(OperationKind::Backup).unwrap());
+        assert_eq!(slot.snapshot().1, Some(report("first")));
+        slot.try_begin(OperationKind::Backup).unwrap().finish(None);
+        assert_eq!(slot.snapshot().1, Some(report("first")));
+        drop(slot.try_begin(OperationKind::Restore).unwrap());
+        assert_eq!(slot.snapshot().1, Some(report("first")));
+
+        slot.try_begin(OperationKind::Backup)
+            .unwrap()
+            .finish(Some(report("second")));
+        assert_eq!(slot.snapshot(), (None, Some(report("second"))));
+    }
+
+    #[test]
+    fn a_panic_while_holding_the_operation_returns_it() {
+        let slot = slot();
+        let op = slot.try_begin(OperationKind::Backup).unwrap();
+        let held = thread::spawn(move || {
+            catch_unwind(AssertUnwindSafe(move || {
+                op.report(progress(1, 5));
+                panic!("备份中途出错");
+            }))
+            .is_err()
+        });
+        assert!(held.join().expect("panic 已被 catch_unwind 接住"));
+        assert_eq!(slot.snapshot().0, None);
+        slot.wait_idle();
+        let again = slot
+            .try_begin(OperationKind::Restore)
+            .expect("panic 后许可已归还");
+        assert_eq!(again.kind(), OperationKind::Restore);
+    }
+
+    #[test]
+    fn wait_idle_returns_at_once_when_nothing_is_running() {
+        let slot = slot();
+        slot.wait_idle();
+        drop(slot.try_begin(OperationKind::Backup).unwrap());
+        slot.wait_idle();
+    }
+
+    #[test]
+    fn wait_idle_blocks_until_the_operation_is_returned() {
+        let slot = slot();
+        let op = slot.try_begin(OperationKind::Backup).unwrap();
+        let released = Arc::new(AtomicBool::new(false));
+        let barrier = Arc::new(Barrier::new(2));
+        let (done, finished) = mpsc::channel();
+        let waiter = {
+            let slot = Arc::clone(&slot);
+            let released = Arc::clone(&released);
+            let barrier = Arc::clone(&barrier);
+            thread::spawn(move || {
+                barrier.wait();
+                slot.wait_idle();
+                // 能走到这里，许可一定已经归还：归还前主线程先置了这个标志。
+                done.send(released.load(Ordering::SeqCst)).unwrap();
+            })
+        };
+        barrier.wait();
+        assert!(
+            finished.try_recv().is_err(),
+            "许可还在时 wait_idle 不应返回"
+        );
+        released.store(true, Ordering::SeqCst);
+        op.finish(Some(report("done")));
+        assert!(
+            finished
+                .recv_timeout(GIVE_UP)
+                .expect("归还后 wait_idle 返回"),
+            "wait_idle 在归还之前返回了"
+        );
+        waiter.join().unwrap();
+    }
+
+    #[test]
+    fn wait_idle_wakes_every_waiter_when_a_panic_returns_the_operation() {
+        let slot = slot();
+        let op = slot.try_begin(OperationKind::Restore).unwrap();
+        let released = Arc::new(AtomicBool::new(false));
+        let barrier = Arc::new(Barrier::new(4));
+        let (done, finished) = mpsc::channel();
+        let waiters: Vec<_> = (0..3)
+            .map(|_| {
+                let slot = Arc::clone(&slot);
+                let released = Arc::clone(&released);
+                let barrier = Arc::clone(&barrier);
+                let done = done.clone();
+                thread::spawn(move || {
+                    barrier.wait();
+                    slot.wait_idle();
+                    done.send(released.load(Ordering::SeqCst)).unwrap();
+                })
+            })
+            .collect();
+        barrier.wait();
+        released.store(true, Ordering::SeqCst);
+        let panicked = catch_unwind(AssertUnwindSafe(move || {
+            let _op = op;
+            panic!("恢复中途出错");
+        }));
+        assert!(panicked.is_err());
+        for _ in 0..3 {
+            assert!(
+                finished
+                    .recv_timeout(GIVE_UP)
+                    .expect("归还后每个等待者都返回"),
+                "wait_idle 在归还之前返回了"
+            );
+        }
+        for waiter in waiters {
+            waiter.join().unwrap();
+        }
+    }
+}
