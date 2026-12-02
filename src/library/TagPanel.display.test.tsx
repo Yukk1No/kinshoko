@@ -7,6 +7,7 @@ import type { ImageTags } from "../bindings/ImageTags";
 import type { TagDisplay } from "../bindings/TagDisplay";
 import type { TagLabel } from "../bindings/TagLabel";
 import { fakeBackend } from "../test/backend";
+import { hover } from "../test/hover";
 import type { TagOrigin } from "../bindings/TagOrigin";
 import { DEFAULT_TAG_DISPLAY } from "../tags/tagConfidence";
 import { TagDisplayContext } from "../tags/TagDisplayContext";
@@ -96,9 +97,7 @@ describe("B：可信度三档底色（默认）", () => {
   it("悬停标签时也出浮层；人工添加的写“你添加的”", async () => {
     renderPanel();
     await screen.findByText("长发");
-    fireEvent.pointerEnter(chip("长发"), { pointerType: "mouse" });
-    fireEvent.mouseEnter(chip("长发"));
-    fireEvent.mouseMove(chip("长发"));
+    hover(chip("长发"));
     const tip = await screen.findByRole("dialog", { name: "“长发”的出处" });
     expect(tip.textContent).toContain("来源：你添加的");
     expect(tip.textContent).toContain("自动标签，可信度 99%（高）");
@@ -133,9 +132,7 @@ describe("悬停不改标签尺寸（#159）", () => {
     renderPanel();
     await screen.findByText("微笑");
     const before = chip("微笑").innerHTML;
-    fireEvent.pointerEnter(chip("微笑"), { pointerType: "mouse" });
-    fireEvent.mouseEnter(chip("微笑"));
-    fireEvent.mouseMove(chip("微笑"));
+    hover(chip("微笑"));
     const tip = await screen.findByRole("dialog", { name: "“微笑”的出处" });
     expect(chip("微笑").contains(tip)).toBe(false);
     expect(chip("微笑").innerHTML).toBe(before);
