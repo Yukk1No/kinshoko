@@ -127,6 +127,8 @@
   overscroll-behavior: contain;
   padding-top: 56px;
   padding-bottom: 124px;
+  scroll-padding-top: 56px;
+  scroll-padding-bottom: 124px;
 }
 
 .pw-canvas {
@@ -340,6 +342,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 56px 0 124px;
+  scroll-padding: 56px 0 124px;
   background: var(--wall);
 }
 
@@ -578,6 +581,7 @@
   min-height: 0;
   overflow-y: auto;
   padding: 56px 0 124px;
+  scroll-padding: 56px 0 124px;
   background: var(--wall);
 }
 
