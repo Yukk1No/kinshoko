@@ -61,7 +61,9 @@ export const PixivWallCard = memo(function PixivWallCard({
   // 墙不收图（单独渲染）时卡片不给收图与收藏按钮；动图不收进图库，心形只写 pixiv 收藏。
   const action = onCollect && !busy ? heartAction({ animation, allCollected, bookmarked }, !!feedback) : null;
   const label = action === "favorite" ? t("browse.favorite") : action === "bookmark" ? t("browse.bookmark") : null;
+  // 还剩几页没收；pixiv 没给全各页（`pagesComplete` 为假）时可能算不出，按“收进图库”写。
   const rest = work.pageCount - collectedPages;
+  const some = collectedPages > 0 && rest > 0;
   const arrow = onCollect && !busy && bookmarked && !animation && !allCollected;
   const pending = feedback?.bookmarkPending(work.id) ?? false;
   const inset = stack?.inset ?? 0;
@@ -108,9 +110,9 @@ export const PixivWallCard = memo(function PixivWallCard({
         <CornerButton
           className="pw-arrow"
           control={control}
-          tip={rest < work.pageCount ? t("browse.collectRest", { count: rest }) : t("browse.collect")}
+          tip={some ? t("browse.collectRest", { count: rest }) : t("browse.collect")}
           label={
-            rest < work.pageCount
+            some
               ? t("browse.collectRestOf", { title: work.title, count: rest })
               : t("browse.collectWorkOf", { title: work.title })
           }

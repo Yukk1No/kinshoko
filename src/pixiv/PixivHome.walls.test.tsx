@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { FakeBackend } from "../test/backend";
 import { forgetPageSizes } from "./pageSizes";
@@ -19,6 +19,36 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("新作与推荐两面墙", () => {
+  it("换走以后藏着的墙不再读下一页，回来才接着读", async () => {
+    let recommended = 0;
+    fake.on("subscription_browse", (args: Record<string, unknown>) => {
+      if ((args.feed as { kind: string }).kind !== "recommended") return { works: [work("1")], next: null };
+      recommended += 1;
+      return {
+        works: [work(`r${recommended}`)],
+        next: `https://app-api.pixiv.net/v1/illust/recommended?p=${recommended}`,
+      };
+    });
+    render(<PixivHome safe={false} />);
+    await screen.findByRole("option", { name: "作品1，画师" });
+    const place = (name: string) =>
+      within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name });
+    fireEvent.click(place("推荐"));
+    await screen.findByRole("option", { name: "作品r1，画师" });
+    fireEvent.click(place("新作"));
+    // 换走时正在读的那一页可以回来，之后不再读。
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    const read = recommended;
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    expect(recommended).toBe(read);
+    fireEvent.click(place("推荐"));
+    await waitFor(() => expect(recommended).toBeGreaterThan(read));
+  });
+
   it("新作与推荐各是一面墙：先只读新作，第一次去推荐才读推荐；回到新作时墙停在原处，不重读", async () => {
     render(<PixivHome safe={false} />);
     await screen.findByRole("option", { name: "作品10，画师" });

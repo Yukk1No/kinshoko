@@ -99,6 +99,25 @@ describe("卡片角上的角标与按钮", () => {
     await screen.findByRole("button", { name: "取消 pixiv 收藏“作品7”" });
   });
 
+  it("在我的收藏 › 非公开里取消收藏后“撤销”，仍收成非公开", async () => {
+    corners();
+    db.fake.on("subscription_browse", (args: { feed?: unknown }) => {
+      const feed = args.feed as { kind: string; private?: boolean };
+      return feed.kind === "bookmarks" && feed.private
+        ? { works: [work("9", { bookmarked: true })], next: null }
+        : { works: [], next: null };
+    });
+    fireEvent.click(within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name: "我的收藏" }));
+    fireEvent.click(await screen.findByRole("button", { name: "非公开" }));
+    fireEvent.click(await screen.findByRole("button", { name: "取消 pixiv 收藏“作品9”" }));
+    fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(2));
+    expect(db.fake.calls("subscription_set_bookmark").map((c) => c.args)).toEqual([
+      { illustId: "9", on: false, private: false },
+      { illustId: "9", on: true, private: true },
+    ]);
+  });
+
   it("多选时画布带 data-multi，角上的按钮由样式藏起；选一件时不带", async () => {
     corners();
     await ready();
