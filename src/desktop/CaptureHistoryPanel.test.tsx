@@ -138,6 +138,40 @@ describe("截图面板", () => {
     expect(ipc.remove).toHaveBeenCalledWith("s1");
   });
 
+  it("删除按钮在行里自成一格，名称为它让位；悬停提示与无障碍名称仍是删除这张截图（#731）", async () => {
+    vi.useRealTimers();
+    await show([entry("s1", 3)]);
+    const item = screen.getByRole("listitem");
+    const remove = within(item).getByRole("button", { name: "删除这张截图" });
+    // 按钮是行的最后一格，排在文字块之后：Tab 顺序仍是收藏 · 钉住 · 复制 · 删除。
+    expect(remove.parentElement).toBe(item);
+    expect(item.lastElementChild).toBe(remove);
+    expect(remove.previousElementSibling?.className).toBe("capture-history-text");
+    expect(remove.className).toBe("k-icon-btn capture-history-delete");
+    expect(
+      within(item)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["收藏到图库", "钉到桌面", "复制到剪贴板", "删除这张截图"]);
+    // 名称是截图行里让位的那一格（.capture-history-item .capture-history-name）。
+    const name = item.querySelector(".capture-history-text > .capture-history-name");
+    expect(name?.textContent).toMatch(/^截图 /);
+    remove.focus();
+    expect(document.activeElement).toBe(remove);
+    fireEvent.pointerEnter(remove, { pointerType: "mouse" });
+    fireEvent.mouseEnter(remove);
+    fireEvent.mouseMove(remove);
+    expect((await screen.findByText("删除这张截图", { selector: ".k-tip" }, { timeout: 1500 })).textContent).toBe(
+      "删除这张截图",
+    );
+    await act(async () => {
+      fireEvent.click(remove);
+    });
+    expect(ipc.remove).toHaveBeenCalledWith("s1");
+    expect(ipc.pin).not.toHaveBeenCalled();
+    expect(ipc.copy).not.toHaveBeenCalled();
+  });
+
   it("复制按钮把这张截图复制到剪贴板", async () => {
     await show([entry("s1", 3)]);
     await act(async () => {

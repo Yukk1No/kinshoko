@@ -64,6 +64,14 @@
   overflow-wrap: anywhere;
 }
 
+/* 删除按钮压在行的右上角（.capture-history-delete）。名称在右边让出按钮的宽度，且至少高到按钮底边，
+   下面的读数与操作行就从按钮下方开始，可以用满整行宽度。收藏对话框里的名称没有删除按钮，不让位。 */
+
+.capture-history-item .capture-history-name {
+  min-height: 22px;
+  padding-right: 24px;
+}
+
 .capture-history-meta {
   color: var(--ink-2);
   font-size: 12px;
