@@ -214,6 +214,29 @@ describe("Combobox", () => {
     expect(screen.getByRole("listbox")).toBeTruthy();
   });
 
+  it("输入法选字时的 Esc 停在框里，不收起、不阻止默认，外层收不到", async () => {
+    const outer: KeyboardEvent[] = [];
+    render(
+      <div onKeyDown={(event) => outer.push(event.nativeEvent)}>
+        <TagAdder />
+      </div>,
+    );
+    await typeAndOpen("猫");
+    expect(key("Escape", { isComposing: true })).toBe(true);
+    expect(key("Escape", { keyCode: 229 })).toBe(true);
+    await act(async () => {});
+    expect(outer).toEqual([]);
+    expect(screen.getByRole("listbox")).toBeTruthy();
+
+    // 选字结束后 Esc 照常收起；再按一次（已收起）交给外层。
+    key("Escape");
+    await act(async () => {});
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(outer).toEqual([]);
+    key("Escape");
+    expect(outer.map((event) => event.key)).toEqual(["Escape"]);
+  });
+
   it("在空框里退格回调，有字时不回调", async () => {
     let backs = 0;
     render(<TagAdder onBackspace={() => backs++} />);
