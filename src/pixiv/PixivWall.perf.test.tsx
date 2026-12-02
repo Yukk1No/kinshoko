@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 
 describe("PixivWall 滚动性能与边沿触发", () => {
-  it("列表缩短把滚动位置夹回顶部时同步挂载窗口与分段", () => {
+  it("列表缩短把滚动位置夹回顶部时同步挂载窗口", () => {
     const longSections: WallSection[] = [
       { key: "first", works: Array.from({ length: 24 }, (_, i) => makeWork(i + 1)) },
       { key: "second", works: Array.from({ length: 24 }, (_, i) => makeWork(i + 25)) },
@@ -50,22 +50,19 @@ describe("PixivWall 滚动性能与边沿触发", () => {
       { key: "first", works: [makeWork(1), makeWork(2)] },
       { key: "second", works: [makeWork(25), makeWork(26)] },
     ];
-    const onSection = vi.fn();
-    const view = render(<PixivWall sections={longSections} safe={false} onSection={onSection} />);
+    const view = render(<PixivWall sections={longSections} safe={false} />);
     const wall = document.querySelector<HTMLElement>(".pw-wall")!;
     const canvasHeight = parseFloat(document.querySelector<HTMLElement>(".pw-canvas")!.style.height);
 
     wall.scrollTop = Math.max(0, canvasHeight - 800);
     fireEvent.scroll(wall);
-    expect(onSection).toHaveBeenLastCalledWith("second");
     expect(screen.queryByRole("option", { name: "作品1，画师" })).toBeNull();
 
     // 浏览器把画布改短时会先把 scrollTop 夹回去；这个变化不一定经过 scroll 事件。
     wall.scrollTop = 0;
-    view.rerender(<PixivWall sections={shortSections} safe={false} onSection={onSection} />);
+    view.rerender(<PixivWall sections={shortSections} safe={false} />);
 
     expect(screen.getByRole("option", { name: "作品1，画师" })).toBeTruthy();
-    expect(onSection).toHaveBeenLastCalledWith("first");
   });
 
   it("容器 resize 时按真实 scrollTop 同步挂载窗口", () => {

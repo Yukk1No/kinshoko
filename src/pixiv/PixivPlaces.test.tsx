@@ -77,7 +77,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
-  // jsdom 没有 scrollTo；换到另一段时墙会滚到那一段的开头。
+  // jsdom 没有 scrollTo；换去处时墙不该滚。
   scrolls = 0;
   HTMLElement.prototype.scrollTo = () => {
     scrolls += 1;
@@ -113,10 +113,10 @@ describe("订阅页的去处", () => {
 
   it("榜单默认读全年龄日榜，可以换周榜、月榜；回到新作时墙还在，不重读", async () => {
     render(<PixivHome safe={false} />);
-    await screen.findByRole("option", { name: "作品recommended，小林" });
+    await screen.findByRole("option", { name: "作品following，小林" });
     fireEvent.click(place("榜单"));
     await screen.findByRole("option", { name: "作品榜day，小林" });
-    // 新作与推荐那面墙藏起来了。
+    // 新作那面墙藏起来了。
     expect(screen.queryByRole("option", { name: "作品following，小林" })).toBeNull();
     const ranking = fake.calls("subscription_browse").at(-1)?.args.feed;
     expect(ranking).toEqual({ kind: "ranking", period: "day", explicit: false });
@@ -128,10 +128,10 @@ describe("订阅页的去处", () => {
     fireEvent.click(place("新作"));
     expect(screen.getByRole("option", { name: "作品following，小林" })).toBeTruthy();
     expect(feeds().filter((f) => f === "following")).toHaveLength(1);
-    // 回到上次停的那一段时墙不滚，停在原处；换到推荐才滚过去。
-    expect(scrolls).toBe(0);
+    // 新作与推荐各是一面墙：换去处时墙不滚，停在原处。
     fireEvent.click(place("推荐"));
-    expect(scrolls).toBe(1);
+    await screen.findByRole("option", { name: "作品recommended，小林" });
+    expect(scrolls).toBe(0);
   });
 
   it("查看器开着时换了榜单周期，查看器关上，墙换成新的榜单", async () => {

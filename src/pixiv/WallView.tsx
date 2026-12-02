@@ -1,10 +1,9 @@
-import type { Ref } from "react";
 import { usePixivDensity } from "./density";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import { SaveDestinationDialog } from "../library/SaveDestination";
-import { PixivWall, type PixivWallHandle, type WallSection } from "./PixivWall";
+import { PixivWall, type WallSection } from "./PixivWall";
 import { PixivStatus } from "./Status";
 import type { Collecting } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
@@ -28,20 +27,16 @@ export function WallView({
   safe,
   collecting,
   status,
-  onSection,
   onNearEnd,
   onArtist,
-  handle,
 }: {
   sections: WallSection[];
   safe: boolean;
   /** 订阅页共用的一份（`useCollect`）。 */
   collecting: Collecting;
   status: WallStatus;
-  onSection?: (key: string) => void;
   onNearEnd?: () => void;
   onArtist?: (artist: Artist) => void;
-  handle?: Ref<PixivWallHandle>;
 }) {
   const { t } = useTranslation("subscriptions");
   const density = usePixivDensity();
@@ -62,10 +57,8 @@ export function WallView({
         onCollect={collecting.collect}
         onCollectMany={collecting.collectMany}
         batching={collecting.batching}
-        onSection={onSection}
         onNearEnd={onNearEnd}
         onArtist={onArtist}
-        handle={handle}
       />
       <PixivStatus loading={loading} failed={failed || null} retry={retry} empty={empty ? t("browse.empty") : null} />
     </>

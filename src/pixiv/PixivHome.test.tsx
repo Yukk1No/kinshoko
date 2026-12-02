@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
-import type { PixivWork } from "../bindings/PixivWork";
-import type { WorksPage } from "../bindings/WorksPage";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import type { FakeBackend } from "../test/backend";
+import { homeBackend } from "./PixivHome.fixtures";
 import { forgetPageSizes } from "./pageSizes";
 import { PixivHome } from "./PixivHome";
 import { queryViewer, viewer, viewerImage, viewerIndex, viewerTitle } from "./PixivViewer.fixtures";
@@ -11,80 +10,19 @@ import { queryViewer, viewer, viewerImage, viewerIndex, viewerTitle } from "./Pi
 // 托盘打开前要读各页预览图的尺寸（#734）；jsdom 不读图。
 vi.mock("./imageSize", () => ({ loadImageSize: async () => ({ width: 800, height: 600 }) }));
 
-// 应用内浏览（#461 第 2 步，#733）：先新作后推荐，选择与打开同图片墙，详情面板手动开合，安全模式藏起 R-18。
-
-function work(id: string, extra: Partial<PixivWork> = {}): PixivWork {
-  const page = {
-    preview: `https://i.pximg.net/c/540x540_70/img-master/${id}_p0.jpg`,
-    large: `https://i.pximg.net/c/600x1200_90/img-master/${id}_p0.jpg`,
-    sourcePage: 0,
-    original: `https://i.pximg.net/img-original/${id}_p0.png`,
-  };
-  return {
-    id,
-    kind: "illustration",
-    title: `作品${id}`,
-    artist: { userId: "9", name: "画师" },
-    tags: ["オリジナル"],
-    explicit: false,
-    width: 1000,
-    height: 1400,
-    pageCount: 1,
-    pagesComplete: true,
-    pages: [page],
-    postedAt: 0,
-    bookmarked: false,
-    followed: false,
-    pageUrl: `https://www.pixiv.net/artworks/${id}`,
-    ...extra,
-  };
-}
+// 应用内浏览（#461 第 2 步，#733）：新作与推荐各是一面墙，选择与打开同图片墙，详情面板手动开合，安全模式藏起 R-18。
 
 let fake: FakeBackend;
-let recommendedPages: number;
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
   forgetPageSizes();
-  recommendedPages = 0;
-  fake = fakeBackend({
-    subscription_browse: (args) => {
-      const feed = args.feed as { kind: string };
-      if (feed.kind === "following")
-        return {
-          works: [
-            work("1"),
-            work("2", { explicit: true }),
-            work("3", { pageCount: 2, pages: [work("3").pages[0], { ...work("3").pages[0], sourcePage: 1 }] }),
-          ],
-          next: "https://app-api.pixiv.net/v2/illust/follow?offset=30",
-        } satisfies WorksPage;
-      recommendedPages += 1;
-      const base = recommendedPages * 10;
-      return {
-        works: [work(String(base)), work(String(base + 1)), work("1")],
-        next: recommendedPages < 3 ? `https://app-api.pixiv.net/v1/illust/recommended?offset=${base}` : null,
-      } satisfies WorksPage;
-    },
-  });
+  fake = homeBackend();
 });
 afterEach(cleanup);
 
 describe("订阅页主区", () => {
-  it("新作只读一页，读完接着读推荐；推荐里和新作重复的作品不再出现", async () => {
-    render(<PixivHome safe={false} />);
-    await screen.findByRole("option", { name: "作品10，画师" });
-    const calls = fake.calls("subscription_browse").map((c) => (c.args.feed as { kind: string }).kind);
-    expect(calls.slice(0, 2)).toEqual(["following", "recommended"]);
-    expect(calls.filter((k) => k === "following")).toHaveLength(1);
-    expect(screen.getAllByRole("option", { name: "作品1，画师" })).toHaveLength(1);
-    // 多页作品叠成一摞，左上角是张数按钮（#734）。
-    expect(screen.getByRole("option", { name: "作品3，画师" }).classList.contains("is-stack")).toBe(true);
-    expect(screen.getByRole("button", { name: "2 页" })).toBeTruthy();
-    expect(screen.getByRole("option", { name: "作品1，画师" }).classList.contains("is-stack")).toBe(false);
-  });
-
   it("安全模式开着时不显示 R-18 作品", async () => {
     const { rerender } = render(<PixivHome safe />);
     await screen.findByRole("option", { name: "作品1，画师" });
@@ -328,37 +266,5 @@ describe("订阅页主区", () => {
     fireEvent.keyDown(viewer(), { key: "Escape" });
     expect(queryViewer()).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("option", { name: "作品1，画师" })));
-  });
-
-  it("滚到墙底附近时读推荐的下一页，读到底就停", async () => {
-    render(<PixivHome safe={false} />);
-    await screen.findByRole("option", { name: "作品10，画师" });
-    const wall = document.querySelector<HTMLElement>(".pw-wall");
-    if (!wall) throw new Error("没有墙");
-    // 上一页还在读时的滚动不算数，所以一直滚到读满三页，不按固定次数（CI 慢的时候固定四次会少读一页）。
-    for (let i = 0; i < 50 && recommendedPages < 3; i++) {
-      await act(async () => {
-        wall.scrollTop = 100_000;
-        fireEvent.scroll(wall);
-        await new Promise((done) => setTimeout(done, 10));
-      });
-    }
-    expect(recommendedPages).toBe(3);
-    await act(async () => {
-      fireEvent.scroll(wall);
-    });
-    expect(fake.calls("subscription_browse")).toHaveLength(4);
-  });
-
-  it("读不了时说明原因，可以重试", async () => {
-    fake.on("subscription_browse", () => {
-      throw { code: "subscriptionSource", reason: { code: "network" } };
-    });
-    render(<PixivHome safe={false} />);
-    const retry = await screen.findByRole("button", { name: "重试" });
-    expect(screen.getByRole("status").textContent).toContain("读取失败");
-    fake.on("subscription_browse", { works: [work("5")], next: null });
-    fireEvent.click(retry);
-    await screen.findByRole("option", { name: "作品5，画师" });
   });
 });

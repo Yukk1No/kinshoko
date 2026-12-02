@@ -1,14 +1,4 @@
-import {
-  type ReactNode,
-  type Ref,
-  useCallback,
-  useContext,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
@@ -30,11 +20,6 @@ import type { BatchMode } from "./workState";
 
 export { FollowButton } from "./FollowButton";
 export type { WallSection } from "./pixivWallItems";
-
-export type PixivWallHandle = {
-  /** 滚到某一段的开头。 */
-  scrollToSection: (key: string) => void;
-};
 
 /** 离墙底还剩多少像素时要下一页。 */
 const NEAR_END = 1200;
@@ -60,11 +45,9 @@ export function PixivWall({
   onCollect,
   onCollectMany,
   batching = false,
-  onSection,
   onNearEnd,
   onArtist,
   header,
-  handle,
 }: {
   sections: WallSection[];
   safe: boolean;
@@ -75,12 +58,10 @@ export function PixivWall({
   onCollectMany?: (works: PixivWork[], mode: BatchMode) => void;
   /** 一次批量处理还没做完。 */
   batching?: boolean;
-  onSection?: (key: string) => void;
   onNearEnd?: () => void;
   onArtist?: (artist: Artist) => void;
   /** 墙头：作品上方、作品列表之外的一块（共用墙的墙头插槽）。 */
   header?: ReactNode;
-  handle?: Ref<PixivWallHandle>;
 }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
@@ -130,16 +111,6 @@ export function PixivWall({
     }
     return { works, pages: onlyPages && pages.length ? pages : null };
   }, [wallSections, liveSelected]);
-
-  useImperativeHandle(
-    handle,
-    () => ({
-      scrollToSection: (key) => {
-        wallRef.current?.scrollToSection(key);
-      },
-    }),
-    [],
-  );
 
   // 查看器（#735）：先翻完这件作品的各页，再接着墙上的下一件；翻到哪一格，墙上的选择就换成哪一格。
   const viewing = usePixivViewing({
@@ -212,7 +183,6 @@ export function PixivWall({
         hasMore={!!onNearEnd}
         nearEndOffset={NEAR_END}
         onNearEnd={onNearEnd}
-        onTopSectionChange={onSection}
         suspended={viewed !== null}
         tray={trayConfig}
         selection={{

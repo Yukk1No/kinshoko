@@ -1,8 +1,7 @@
-import { type ReactNode, useCallback, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useId, useRef, useState } from "react";
 import { errorText } from "../ipc";
 import { subscriptionFindArtist } from "../ipc/subscriptions";
 import { useTranslation } from "react-i18next";
-import type { Artist } from "../bindings/Artist";
 import type { Feed } from "../bindings/Feed";
 import type { RankingPeriod } from "../bindings/RankingPeriod";
 import type { Subscription } from "../bindings/Subscription";
@@ -25,25 +24,22 @@ import {
   WallActiveContext,
 } from "./PixivInspector";
 import { FeedView } from "./FeedView";
-import type { PixivWallHandle, WallSection } from "./PixivWall";
-import { usePixivFeed } from "./usePixivFeed";
-import { type Collecting, useCollect } from "./useCollect";
+import { useCollect } from "./useCollect";
 import { FeedbackContext, useFeedback } from "./useFeedback";
 import { RANKING_TOP, SubscriptionsContext, type Subscriptions, useSubscriptions } from "./useSubscriptions";
 import { ArtistResults, SearchBox, type SearchKind } from "./Search";
-import { CollectPrompts, WallView } from "./WallView";
+import { CollectPrompts } from "./WallView";
 import { type Place, PlacesSwitch } from "./PlacesSwitch";
 
-const FOLLOWING: Feed = { kind: "following" };
-const RECOMMENDED: Feed = { kind: "recommended" };
-/**
- * 新作读几页：关注的新作是一条很长的流，这一段只放最近的一页，看完往下就是推荐。
- * “精选新作”怎么挑还没定（#461），定了以后换掉这一条。
- */
-const FOLLOWING_PAGES = 1;
+/** 新作是关注的人的新作，推荐是 pixiv 的推荐：各是一面墙，往下滚一直读到 pixiv 给的最后一页。 */
+const FEEDS: Record<"following" | "recommended", Feed> = {
+  following: { kind: "following" },
+  recommended: { kind: "recommended" },
+};
+const HOMES = ["following", "recommended"] as const;
 
 /**
- * 标题行正中的五个去处（#461 2026-11-18，见 `PlacesSwitch`）。新作与推荐是同一面墙上的两段。订阅不另设“管理”页
+ * 标题行正中的五个去处（#461 2026-11-18，见 `PlacesSwitch`）。新作与推荐各是一面墙。订阅不另设“管理”页
  * （维护者 2026-11-22）：画师页管画师，榜单页、我的收藏页顶上有开关，全貌在头像卡打开的设置 › 订阅。
  */
 export type { Place };
@@ -53,8 +49,8 @@ type Visibility = "public" | "private";
 const isHome = (place: Place): place is Home => place === "following" || place === "recommended";
 
 /**
- * 订阅页的主区（#461）：没有侧栏，墙占满，标题行正中是五个去处。新作往下滚到推荐时，选中的一块跟着走。
- * 榜单、我的收藏、画师各自换一面墙（第 4 步）；离开再回来时，新作与推荐那面墙还停在原处，不重读。
+ * 订阅页的主区（#461）：没有侧栏，墙占满，标题行正中是五个去处。
+ * 榜单、我的收藏、画师各自换一面墙（第 4 步）；离开再回来时，新作与推荐两面墙还停在原处，不重读。
  * 搜索（第 5 步）收在标题行左端，展开时五个去处让开；按回车后墙换成结果，收回时回到原来的去处，结果不保留。
  */
 type SharedHome = {
@@ -88,9 +84,8 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
   const [visibility, setVisibility] = useState<Visibility>("public");
   const [artist, setArtist] = useState<ArtistHead | null>(null);
   const [bar, setBar] = useState<HTMLElement | null>(null);
-  const wall = useRef<PixivWallHandle>(null);
-  /** 新作与推荐那面墙上次停在哪一段。 */
-  const homeAt = useRef<Home>("following");
+  /** 去过的新作、推荐：第一次去时才挂上，之后一直挂着。 */
+  const [visited, setVisited] = useState<ReadonlySet<Home>>(() => new Set(["following"]));
   const feedback = useFeedback(subs);
   /** 画师页 ⋯ 里打开的“收取范围”。 */
   const [settings, setSettings] = useState<Subscription | null>(null);
@@ -134,12 +129,10 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
 
   const go = (next: Place) => {
     setPlace(next);
-    if (!isHome(next)) return;
-    // 从别的去处回到上次停的那一段：墙原样停着，不滚。换到另一段才滚过去。
-    if (isHome(place) || next !== homeAt.current) wall.current?.scrollToSection(next);
-    homeAt.current = next;
+    if (isHome(next) && !visited.has(next)) setVisited(new Set(visited).add(next));
   };
-  const home = isHome(place) && !results;
+  /** 画师眼下看着的新作或推荐；在别的去处或搜索结果上时为空。 */
+  const home = isHome(place) && !results ? place : null;
   const viewArtist = useCallback(
     (a: ArtistHead) => {
       closeSearch();
@@ -148,10 +141,6 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
     },
     [closeSearch],
   );
-  const onSection = useCallback((key: string) => {
-    homeAt.current = key as Home;
-    setPlace((p) => (isHome(p) ? (key as Home) : p));
-  }, []);
 
   return (
     <SubscriptionsContext value={subs}>
@@ -181,23 +170,24 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
                 <TopbarWinCtrls />
               </div>
             </PageTopbar>
-            {/* 新作与推荐一直挂着，换到别的去处时只是藏起来（不用 display: none，那样滚动位置会丢），回来时停在原处。 */}
-            <PageSurface
-              className="pw-view"
-              data-away={home ? undefined : ""}
-              aria-hidden={!home || undefined}
-              inert={!home}
-            >
-              <WallActiveContext value={home}>
-                <HomeWall
-                  safe={safe}
-                  collecting={collecting}
-                  onSection={onSection}
-                  onArtist={viewArtist}
-                  handle={wall}
-                />
-              </WallActiveContext>
-            </PageSurface>
+            {/* 新作与推荐各是一面墙，去过就一直挂着；换到别的去处时只是藏起来（不用 display: none，那样滚动位置会丢），
+                回来时停在原处。藏着的墙不读下一页。 */}
+            {HOMES.map(
+              (key) =>
+                visited.has(key) && (
+                  <PageSurface
+                    key={key}
+                    className="pw-view"
+                    data-away={home === key ? undefined : ""}
+                    aria-hidden={home !== key || undefined}
+                    inert={home !== key}
+                  >
+                    <WallActiveContext value={home === key}>
+                      <FeedView feed={FEEDS[key]} safe={safe} collecting={collecting} onArtist={viewArtist} />
+                    </WallActiveContext>
+                  </PageSurface>
+                ),
+            )}
             {results && (
               <PageSurface className="pw-view">
                 {results.kind === "works" ? (
@@ -301,52 +291,6 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
 function TopbarWinCtrls() {
   const inspector = usePixivInspectorContext();
   return inspector?.open ? null : <WinCtrls />;
-}
-
-/** 新作与推荐：先读关注新作的一页，读完接着读推荐；推荐里与新作重复的作品去掉。 */
-function HomeWall({
-  safe,
-  collecting,
-  onSection,
-  onArtist,
-  handle,
-}: {
-  safe: boolean;
-  collecting: Collecting;
-  onSection: (key: string) => void;
-  onArtist: (artist: Artist) => void;
-  handle: React.Ref<PixivWallHandle>;
-}) {
-  const following = usePixivFeed(FOLLOWING, FOLLOWING_PAGES);
-  // 新作读完（或读不了）再读推荐，免得两条流同时排队。
-  const recommended = usePixivFeed(following.done || following.error ? RECOMMENDED : null);
-  const sections = useMemo<WallSection[]>(() => {
-    // 推荐里偶尔有新作里已经出现的作品，只留新作里那一份。
-    const seen = new Set(following.works.map((w) => w.id));
-    return [
-      { key: "following", works: following.works },
-      { key: "recommended", works: recommended.works.filter((w) => !seen.has(w.id)) },
-    ];
-  }, [following.works, recommended.works]);
-  const { more } = recommended;
-  const onNearEnd = useCallback(() => more(), [more]);
-
-  const failed = following.error ?? recommended.error;
-  const retry = following.error ? following.retry : recommended.retry;
-  const loading = following.loading || recommended.loading;
-  const empty = !loading && !failed && following.done && recommended.done && sections.every((s) => !s.works.length);
-  return (
-    <WallView
-      sections={sections}
-      safe={safe}
-      collecting={collecting}
-      status={{ loading, failed, retry, empty }}
-      onSection={onSection}
-      onNearEnd={onNearEnd}
-      onArtist={onArtist}
-      handle={handle}
-    />
-  );
 }
 
 /** 榜单页顶上的“自动收日榜 / 周榜 / 月榜”（#461 第 6 步），跟着选中的周期换。 */
