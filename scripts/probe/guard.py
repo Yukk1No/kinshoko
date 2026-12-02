@@ -217,12 +217,17 @@ def check_foreground():
     quns = 0 if window is not None and window.pid in OWN_PIDS else read_quns()
     reason = fullscreen_reason(window, quns, OWN_PIDS)
     if reason:
+        release_all()
         raise Refused(f"不注入键鼠：{reason}。先让它退出全屏或切到别的窗口再跑。")
 
 
 # ── 注入键鼠：每次先查前台 ────────────────────────────────────────────────
 
 KEYUP = 0x0002
+# mouse_event 的按下标志与对应的松开标志。
+BUTTON_UP = {0x0002: 0x0004, 0x0008: 0x0010, 0x0020: 0x0040}
+# 按下还没松开的键与鼠标键：拒绝时先松开，免得别的程序收到一直按着的键（例如拖到一半）。
+_PRESSED = {}
 
 
 def _keybd(vk, flags):
@@ -240,9 +245,11 @@ def _cursor(x, y):
 def key_down(vk):
     check_foreground()
     _keybd(vk, 0)
+    _PRESSED[("key", vk)] = lambda: _keybd(vk, KEYUP)
 
 
 def key_up(vk):
+    _PRESSED.pop(("key", vk), None)
     _keybd(vk, KEYUP)  # 松开不拦：拦了会留下按住的键
 
 
@@ -254,9 +261,21 @@ def key(vk):
 
 def mouse(flags, data=0):
     """mouse_event 的按钮与滚轮；松开按钮不拦，理由同 `key_up`。"""
-    if not flags & (0x0004 | 0x0010 | 0x0040):  # LEFTUP、RIGHTUP、MIDDLEUP
+    ups = [up for up in BUTTON_UP.values() if flags & up]
+    if not ups:
         check_foreground()
     _mouse(flags, data)
+    for up in ups:
+        _PRESSED.pop(("mouse", up), None)
+    for down, up in BUTTON_UP.items():
+        if flags & down and not flags & up:
+            _PRESSED[("mouse", up)] = lambda up=up: _mouse(up, 0)
+
+
+def release_all():
+    """松开探针按下还没松开的键与鼠标键。"""
+    while _PRESSED:
+        _PRESSED.popitem()[1]()
 
 
 def move(x, y):
@@ -271,12 +290,12 @@ def move(x, y):
 def begin(probe, lock=None):
     """探针开头调用：拿输入锁（进程结束前一直持有），再查一次前台。"""
     held = (lock or InputLock()).acquire(probe)
-    _HELD.append(held)
+    _LOCKS.append(held)
     check_foreground()
     return held
 
 
-_HELD = []
+_LOCKS = []
 
 
 def probe_data(**settings):
@@ -315,21 +334,25 @@ def check_test_build(exe):
         )
 
 
-def instance_windows(pid=None):
-    """测试实例的单实例窗口所属进程；给了 `pid` 时只看这个进程。"""
+def siw_windows():
+    """各个 Kinshoko 进程的单实例窗口：(所属进程, 标题)。"""
     found = []
 
     @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
     def visit(hwnd, _):
         text = ctypes.create_unicode_buffer(256)
         user32.GetWindowTextW(hwnd, text, 256)
-        owner = window_pid(hwnd)
-        if text.value == instance_title() and (pid is None or owner == pid):
-            found.append(owner)
+        if text.value.startswith("dev.kinshoko") and text.value.endswith("-siw"):
+            found.append((window_pid(hwnd), text.value))
         return True
 
     user32.EnumWindows(visit, 0)
     return found
+
+
+def instance_windows():
+    """测试实例的单实例窗口所属的进程。"""
+    return [owner for owner, title in siw_windows() if title == instance_title()]
 
 
 def launch_args(exe):
@@ -337,7 +360,7 @@ def launch_args(exe):
 
 
 def launch(exe, data, **extra_env):
-    """启动测试实例（托盘常驻，不开主窗口）。返回 Popen；调用方再等 `started(app.pid)`。"""
+    """启动测试实例（托盘常驻，不开主窗口）。返回 Popen；调用方再等 `started(app)`。"""
     check_test_build(exe)
     left = instance_windows()
     if left:
@@ -349,7 +372,11 @@ def launch(exe, data, **extra_env):
 
 
 def started(app):
-    """测试实例的单实例窗口出现了，说明应用已启动。进程已经退出时立即报错。"""
+    """测试实例的单实例窗口出现了，说明应用已启动。进程已经退出、或单实例窗口不是测试实例的时立即报错。"""
     if app.poll() is not None:
         raise Refused(f"应用启动后立即退出了（退出码 {app.returncode}）")
-    return bool(instance_windows(app.pid))
+    titles = [title for owner, title in siw_windows() if owner == app.pid]
+    if titles and instance_title() not in titles:
+        app.kill()
+        raise Refused(f"启动的应用单实例窗口是 {titles[0]}，不是测试实例的 {instance_title()}")
+    return bool(titles)

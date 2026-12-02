@@ -82,6 +82,8 @@ class InjectionChecksForeground(unittest.TestCase):
         sleep = mock.patch.object(guard.time, "sleep")
         sleep.start()
         self.addCleanup(sleep.stop)
+        guard._PRESSED.clear()
+        self.addCleanup(guard._PRESSED.clear)
 
     def foreground(self, win, quns=5):
         for name, value in (("read_foreground", win), ("read_quns", quns)):
@@ -105,11 +107,43 @@ class InjectionChecksForeground(unittest.TestCase):
         guard.mouse(0x0004)
         self.assertEqual([s[0] for s in self.sent], ["_keybd", "_mouse"])
 
+    def test_refusal_mid_drag_releases_the_button_first(self):
+        self.foreground(window(rect=(100, 100, 900, 700)))
+        guard.mouse(0x0002)  # LEFTDOWN
+        guard.key_down(guard.VK_CAPTURE)
+        self.sent.clear()
+        self.foreground(window())
+        with self.assertRaises(guard.Refused):
+            guard.move(50, 50)
+        self.assertCountEqual(self.sent, [("_mouse", 0x0004, 0), ("_keybd", guard.VK_CAPTURE, guard.KEYUP)])
+        self.assertEqual(guard._PRESSED, {})
+
+    def test_released_buttons_are_not_released_again(self):
+        self.foreground(window(rect=(100, 100, 900, 700)))
+        guard.mouse(0x0002)
+        guard.mouse(0x0004)
+        guard.key(guard.VK_CAPTURE)
+        self.sent.clear()
+        guard.release_all()
+        self.assertEqual(self.sent, [])
+
     def test_ordinary_foreground_lets_input_through(self):
         self.foreground(window(rect=(100, 100, 900, 700)))
         guard.key(guard.VK_PIN_CLIPBOARD)
         guard.move(10, 20)
         self.assertEqual(self.sent, [("_keybd", 0x7D, 0), ("_keybd", 0x7D, guard.KEYUP), ("_cursor", 10, 20)])
+
+
+class ReadersSmoke(unittest.TestCase):
+    """真实的 Win32 读取只读不写：CI 上也能跑，确认签名与返回值的形状。"""
+
+    def test_readers_return_the_expected_shapes(self):
+        window = guard.read_foreground()
+        self.assertTrue(window is None or isinstance(window, guard.Window))
+        self.assertIsInstance(guard.read_quns(), int)
+        self.assertIsInstance(guard.siw_windows(), list)
+        if window is not None:
+            guard.fullscreen_reason(window, guard.read_quns(), set())
 
 
 class InputLockTest(unittest.TestCase):
@@ -164,7 +198,7 @@ class InputLockTest(unittest.TestCase):
     def test_begin_holds_the_lock_then_checks_the_foreground(self):
         with mock.patch.object(guard, "read_foreground", return_value=window()), \
                 mock.patch.object(guard, "read_quns", return_value=5), \
-                mock.patch.object(guard, "_HELD", []) as held:
+                mock.patch.object(guard, "_LOCKS", []) as held:
             with self.assertRaises(guard.Refused) as refused:
                 guard.begin("capture_pin.py", guard.InputLock(self.path))
             self.assertIn("全屏", str(refused.exception))
@@ -224,6 +258,19 @@ class IsolatedLaunch(unittest.TestCase):
         self.assertIn("抢单实例", str(refused.exception))
         exe.write_bytes(b"MZ...dev.kinshoko.pintest...")
         guard.check_test_build(exe)
+
+    def test_started_rejects_an_app_with_another_identifier(self):
+        app = mock.Mock(pid=5)
+        app.poll.return_value = None
+        with mock.patch.object(guard, "siw_windows", return_value=[(5, "dev.kinshoko-siw")]):
+            with self.assertRaises(guard.Refused) as refused:
+                guard.started(app)
+        self.assertIn("dev.kinshoko-siw", str(refused.exception))
+        app.kill.assert_called_once()
+        with mock.patch.object(guard, "siw_windows", return_value=[(9, "dev.kinshoko-siw"), (5, guard.instance_title())]):
+            self.assertTrue(guard.started(app))
+        with mock.patch.object(guard, "siw_windows", return_value=[(9, "dev.kinshoko-siw")]):
+            self.assertFalse(guard.started(app))
 
     def test_launch_refuses_a_leftover_test_instance(self):
         exe = self.root / "kinshoko.exe"
