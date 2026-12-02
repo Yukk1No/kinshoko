@@ -10,6 +10,7 @@ import { type FakeBackend, fakeBackend } from "../test/backend";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { PixivHome } from "./PixivHome";
 import { inspectWork } from "../test/pixiv";
+import { viewerTitle } from "./PixivViewer.fixtures";
 
 // 应用内浏览（#461 第 5 步）：搜索作品与画师、“画师”页里原地筛选、在 pixiv 上关注。
 
@@ -177,6 +178,18 @@ describe("订阅页的搜索", () => {
     fireEvent.keyDown(searchBox(), { key: "Enter" });
     expect(await screen.findByRole("heading", { name: "按 ID 找到的" })).toBeTruthy();
     expect(fake.calls("subscription_search_artists")).toHaveLength(0);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  it("找作品时输入作品链接直接打开查看器，不发关键词搜索", async () => {
+    fake.on("subscription_work", (args) => work(String(args.illustId)));
+    renderHome();
+    openSearch();
+    fireEvent.change(searchBox(), { target: { value: "https://www.pixiv.net/artworks/99" } });
+    fireEvent.keyDown(searchBox(), { key: "Enter" });
+    await waitFor(() => expect(viewerTitle()).toBe("作品99"));
+    expect(fake.calls("subscription_work")[0].args).toEqual({ illustId: "99" });
+    expect(fake.calls("subscription_browse").some((c) => (c.args.feed as Feed).kind === "search")).toBe(false);
     expect(screen.queryByRole("searchbox")).toBeNull();
   });
 

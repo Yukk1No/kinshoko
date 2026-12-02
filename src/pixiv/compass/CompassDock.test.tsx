@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resize } from "../../test/platform";
 import { dockProps, libraries, library, nav, renderDock, setUpDock } from "./compass.fixtures";
 
 vi.mock("../../library/SaveDestination", async () =>
@@ -51,6 +52,43 @@ describe("巡航：五个去处与搜索", () => {
     const { props } = renderDock();
     fireEvent.keyDown(window, { key: "3", altKey: true });
     expect(props.onPlace).not.toHaveBeenCalled();
+  });
+
+  it("巡航排与账号浮岛水平相碰时按实测位置上抬，离开时放下", () => {
+    let barWidth = 740;
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("pw-dock-bar") ? barWidth : 0;
+    });
+    const { root } = renderDock();
+    const main = document.querySelector<HTMLElement>(".host");
+    if (!main) throw new Error("没有主区");
+    const account = document.createElement("div");
+    account.className = "pw-account";
+    Object.defineProperty(account, "offsetHeight", { configurable: true, value: 40 });
+    main.prepend(account);
+    const rect = (left: number, right: number) =>
+      ({
+        x: left,
+        y: 0,
+        top: 0,
+        left,
+        right,
+        bottom: 800,
+        width: right - left,
+        height: 800,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    main.getBoundingClientRect = () => rect(0, 900);
+    account.getBoundingClientRect = () => rect(820, 860);
+
+    act(() => resize(main));
+    expect(root().dataset.lift).toBe("true");
+    expect(root().style.getPropertyValue("--pw-dock-lift")).toBe("52px");
+
+    barWidth = 300;
+    act(() => resize(main));
+    expect(root().dataset.lift).toBeUndefined();
+    expect(root().style.getPropertyValue("--pw-dock-lift")).toBe("");
   });
 });
 

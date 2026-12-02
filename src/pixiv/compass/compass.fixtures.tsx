@@ -92,13 +92,13 @@ export function setUpDock() {
 export function renderDock(over: Partial<Props> = {}) {
   const props = dockProps(over);
   const view = render(
-    <div className="host">
+    <div className="host pw-main">
       <CompassDock {...props} />
     </div>,
   );
   const rerender = (next: Partial<Props>) =>
     view.rerender(
-      <div className="host">
+      <div className="host pw-main">
         <CompassDock {...props} {...next} />
       </div>,
     );
