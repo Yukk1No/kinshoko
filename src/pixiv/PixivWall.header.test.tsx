@@ -14,6 +14,7 @@ vi.mock("./imageSize", () => ({
 
 const pages = (id: string, count: number) =>
   Array.from({ length: count }, (_, p) => ({
+    sourcePage: p,
     preview: `https://i.pximg.net/c/540x540_70/img-master/${id}_p${p}.jpg`,
     large: `https://i.pximg.net/c/600x1200_90/img-master/${id}_p${p}.jpg`,
     original: `https://i.pximg.net/img-original/${id}_p${p}.png`,

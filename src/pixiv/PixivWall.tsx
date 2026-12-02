@@ -293,7 +293,13 @@ export function PixivWall({
     renderKey: (item) => {
       const id = item.work.id;
       const pages = collected.get(id);
-      const isCollected = (item.page === null ? (pages?.size ?? 0) > 0 : !!pages?.has(item.page)) ? 1 : 0;
+      const isCollected = (
+        item.page === null
+          ? (pages?.size ?? 0) > 0
+          : !!pages?.has(item.work.pages[item.page].sourcePage)
+      )
+        ? 1
+        : 0;
       const isAll = workState(item.work, pages).allCollected ? 1 : 0;
       const isBusy = busy.has(id) ? 1 : 0;
       const isPending = feedback?.bookmarkPending(id) ? 1 : 0;
