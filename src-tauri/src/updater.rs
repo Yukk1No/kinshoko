@@ -285,5 +285,9 @@ pub fn manage(app: &AppHandle) {
     app.manage(UpdaterState::new(app));
 }
 
+// PR 1/2（#326）：先只建流程模型与测试，PR 2 把命令迁过来后去掉这条 expect。
+#[cfg_attr(not(test), expect(dead_code))]
+mod flow;
+
 #[cfg(test)]
 mod tests;
