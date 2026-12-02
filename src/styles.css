@@ -36,6 +36,7 @@
 /* feature：各功能区域与其对共用件、窗口框架的定制；同层次序沿用迁移前。pixiv.css 原来经组件依赖
    最先进入产物，所以在本层也最前。 */
 @import "./pixiv/pixiv.css" layer(feature);
+@import "./pixiv/pixiv-card.css" layer(feature);
 @import "./pixiv/pixiv-account.css" layer(feature);
 @import "./pixiv/pixiv-dock.css" layer(feature);
 @import "./library/selection.css" layer(feature);

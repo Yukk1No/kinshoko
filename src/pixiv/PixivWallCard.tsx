@@ -1,19 +1,20 @@
-import { Check, Heart } from "kubai-icons-react/line";
+import { ArrowDownToLine, Heart } from "kubai-icons-react/line";
 import { memo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
 import type { WallCardItemProps } from "../wall/core";
 import { MediaCardFrame } from "../ui/MediaCardFrame";
-import { Tip } from "../ui/Tip";
+import { CollectedBadge, cardBefore, CornerButton } from "./PixivCardCorners";
 import type { CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { heartAction } from "./workState";
 
 /**
- * 墙上的一件作品。卡片本身是共用墙的选项（单击选中、Enter 打开）；左下勾形“已收”表示收进了图库，右下心形表示
- * pixiv 收藏，两样分开（#730）。没收藏时，悬停或键盘移到卡片上，右下角出现空心的心形按钮（#736）：还有页没收时是
- * “收藏”，图都收齐了（例如自动订阅收的）只在 pixiv 收藏。心形按钮不参与选择。
+ * 墙上的一件作品。卡片本身是共用墙的选项（单击选中、Enter 打开）；左下是图库（#730）：收齐了是一个圆形的勾（悬停时
+ * 写收进了哪个库），收了几页是“✓ 已收页 / 总页”。右下是 pixiv 收藏：已收藏时实心心形一直在，点它就取消收藏（做完
+ * 给带“撤销”的轻提示，收进图库的图不动）；没收藏时悬停才出现空心心形（#736）。已收藏但还有页没收时，悬停在心形左边
+ * 出现收图箭头。角上的按钮都是卡片的兄弟元素，不参与选择，也不进 Tab 顺序（键盘走右键菜单与详情面板）。
  */
 export const PixivWallCard = memo(function PixivWallCard({
   work,
@@ -22,8 +23,9 @@ export const PixivWallCard = memo(function PixivWallCard({
   width,
   height,
   on,
-  collected,
+  collectedPages,
   allCollected,
+  libraries,
   busy,
   bookmarked,
   arriving = false,
@@ -37,9 +39,12 @@ export const PixivWallCard = memo(function PixivWallCard({
   width: number;
   height: number;
   on: boolean;
-  collected: boolean;
+  /** 已收进图库的页数。 */
+  collectedPages: number;
   /** 每一页都收进了图库：“收藏”只剩写 pixiv 收藏。 */
   allCollected: boolean;
+  /** 收进的图库的名字，悬停在勾上时显示。 */
+  libraries?: readonly string[];
   busy: boolean;
   bookmarked: boolean;
   /** 关上安全模式时正从封印书飞回来（#737）：落定之前藏着。 */
@@ -53,10 +58,17 @@ export const PixivWallCard = memo(function PixivWallCard({
   const feedback = useFeedbackContext();
   const src = pixivImageSrc(work.pages[0]?.preview ?? "");
   const animation = work.kind === "animation";
-  // 墙不收图（单独渲染）时卡片不给按钮；动图不收进图库，心形只写 pixiv 收藏。
+  // 墙不收图（单独渲染）时卡片不给收图与收藏按钮；动图不收进图库，心形只写 pixiv 收藏。
   const action = onCollect && !busy ? heartAction({ animation, allCollected, bookmarked }, !!feedback) : null;
   const label = action === "favorite" ? t("browse.favorite") : action === "bookmark" ? t("browse.bookmark") : null;
+  // 还剩几页没收；pixiv 没给全各页（`pagesComplete` 为假）时可能算不出，按“收进图库”写。
+  const rest = work.pageCount - collectedPages;
+  const some = collectedPages > 0 && rest > 0;
+  const arrow = onCollect && !busy && bookmarked && !animation && !allCollected;
+  const pending = feedback?.bookmarkPending(work.id) ?? false;
   const inset = stack?.inset ?? 0;
+  const control = itemProps?.["data-wall-item"];
+  const corner = { left: left + width - 8 - inset, top: top + height - 8 - inset };
   return (
     <>
       <MediaCardFrame
@@ -73,17 +85,17 @@ export const PixivWallCard = memo(function PixivWallCard({
         aria-label={t("browse.work", { title: work.title, artist: work.artist.name })}
         style={{ left, top, width, height, ...(stack && { ["--stack-inset" as string]: `${inset}px` }) }}
         corners={{
-          bottomStart: busy ? (
-            <span className="pw-collected">{t("browse.collecting")}</span>
-          ) : (
-            collected && (
-              <span className="pw-collected">
-                <Check size={12} strokeWidth={2.5} trigger="none" />
-                {t("browse.collected")}
-              </span>
-            )
+          bottomStart: (
+            <CollectedBadge
+              busy={busy}
+              collected={collectedPages}
+              total={work.pageCount}
+              all={allCollected}
+              libraries={libraries}
+            />
           ),
-          bottomEnd: bookmarked && (
+          // 不能写 pixiv 收藏（单独渲染的墙）时，已收藏只是右下角的一个标记。
+          bottomEnd: bookmarked && !feedback && (
             <span className="pw-bookmarked" role="img" aria-label={t("browse.bookmarkedState")}>
               <Heart size={12} strokeWidth={2} trigger="none" />
             </span>
@@ -93,35 +105,52 @@ export const PixivWallCard = memo(function PixivWallCard({
         {src && <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />}
       </MediaCardFrame>
       {stack?.count}
-      {/* 选项里不放可聚焦的子元素：心形按钮是卡片的兄弟元素，叠在卡片右下角（一摞时在封面的右下角）。 */}
+      {/* 顺序固定：卡片、张数、收图箭头、心形；CSS 按这个顺序找相邻的兄弟。 */}
+      {arrow && (
+        <CornerButton
+          className="pw-arrow"
+          control={control}
+          tip={some ? t("browse.collectRest", { count: rest }) : t("browse.collect")}
+          label={
+            some
+              ? t("browse.collectRestOf", { title: work.title, count: rest })
+              : t("browse.collectWorkOf", { title: work.title })
+          }
+          at={corner}
+          onClick={(e) => onCollect(work, { from: cardBefore(e.currentTarget) })}
+        >
+          <ArrowDownToLine size={14} strokeWidth={2} trigger="parent" />
+        </CornerButton>
+      )}
+      {bookmarked && feedback && (
+        <CornerButton
+          className="pw-heart is-on"
+          control={control}
+          tip={t("browse.unbookmark")}
+          label={t("browse.unbookmarkWork", { title: work.title })}
+          at={corner}
+          disabled={pending}
+          onClick={() => void feedback.unbookmark(work)}
+        >
+          <Heart size={14} strokeWidth={2} trigger="parent" />
+        </CornerButton>
+      )}
       {action && label && (
-        <Tip label={label} side="top">
-          <button
-            type="button"
-            className="pw-heart"
-            data-kubai-trigger
-            data-wall-control={itemProps?.["data-wall-item"]}
-            aria-label={t(action === "favorite" ? "browse.favoriteWork" : "browse.bookmarkWork", { title: work.title })}
-            disabled={feedback?.bookmarkPending(work.id) ?? false}
-            style={{ left: left + width - 8 - inset, top: top + height - 8 - inset }}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (action === "favorite") onCollect?.(work, { bookmark: true, from: cardBefore(e.currentTarget) });
-              else void feedback?.setBookmark(work, true);
-            }}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <Heart size={14} strokeWidth={2} trigger="parent" />
-          </button>
-        </Tip>
+        <CornerButton
+          className="pw-heart"
+          control={control}
+          tip={label}
+          label={t(action === "favorite" ? "browse.favoriteWork" : "browse.bookmarkWork", { title: work.title })}
+          at={corner}
+          disabled={pending}
+          onClick={(e) => {
+            if (action === "favorite") onCollect?.(work, { bookmark: true, from: cardBefore(e.currentTarget) });
+            else void feedback?.setBookmark(work, true);
+          }}
+        >
+          <Heart size={14} strokeWidth={2} trigger="parent" />
+        </CornerButton>
       )}
     </>
   );
 });
-
-/** 心形按钮前面的那张卡片：一摞时两者之间隔着张数按钮。收好的图从它飞出去。 */
-function cardBefore(button: Element): Element | null {
-  let node = button.previousElementSibling;
-  while (node && !node.classList.contains("pw-card")) node = node.previousElementSibling;
-  return node;
-}

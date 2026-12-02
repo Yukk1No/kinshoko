@@ -80,6 +80,7 @@ export function MasonryWall<T extends WallItem>({
   onContainerKeyDown,
   className,
   canvasClassName,
+  canvasData,
   role,
   ariaLabel,
   ariaMultiselectable,
@@ -455,6 +456,7 @@ export function MasonryWall<T extends WallItem>({
         // The canvas is the item list: the header stays outside it. It is pulled up under the header so its
         // coordinates equal the scroller's; the header paints above it.
         <div
+          {...canvasData}
           className={canvasClassName}
           role={role}
           aria-label={ariaLabel}

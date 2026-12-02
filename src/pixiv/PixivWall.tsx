@@ -1,65 +1,31 @@
-import {
-  type ReactNode,
-  type Ref,
-  useCallback,
-  useContext,
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
-import {
-  type ContextTarget,
-  MasonryWall,
-  type MasonryWallHandle,
-  type WallCardAdapter,
-  type WallTrayConfig,
-} from "../wall/core";
-import { TRAY_PAD } from "../wall/imageSets";
+import { type ContextTarget, MasonryWall, type MasonryWallHandle } from "../wall/core";
 import { CAP_RATIO, GAP, OVERSCAN, PAD, TARGET } from "../wall/wallShared";
-import { knownPageSizes, measurePageSizes, type PageSize } from "./pageSizes";
-import {
-  dedupe,
-  type OpenTray,
-  type PixivWallItem,
-  pageItemId,
-  type WallSection,
-  wallItems,
-  withoutExplicit,
-  withoutPages,
-} from "./pixivWallItems";
+import { pixivCardAdapter } from "./pixivCardAdapter";
+import { dedupe, type PixivWallItem, pageItemId, type WallSection, withoutExplicit } from "./pixivWallItems";
 import { usePixivInspectorContext, WallActiveContext } from "./PixivInspector";
-import { PixivPageCard, PixivStackCount, pixivStackInset, stackable, stackFrame } from "./PixivStack";
-import { PixivWallCard as Card } from "./PixivWallCard";
+import { stackable } from "./PixivStack";
 import { PixivViewer } from "./PixivViewer";
 import { type MenuTarget, WorkMenu } from "./PixivWallParts";
-import type { CollectedPages, CollectOptions } from "./useCollect";
+import type { CollectedLibraries, CollectedPages, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { usePixivSeal } from "./usePixivSeal";
+import { usePixivTray } from "./usePixivTray";
 import { usePixivViewing } from "./usePixivViewing";
-import { type BatchMode, workState } from "./workState";
+import type { BatchMode } from "./workState";
 
 export { FollowButton } from "./FollowButton";
 export type { WallSection } from "./pixivWallItems";
-
-export type PixivWallHandle = {
-  /** 滚到某一段的开头。 */
-  scrollToSection: (key: string) => void;
-};
-
-/** 点托盘以外的这些地方也关托盘（同图片墙点顶栏）。 */
-const TRAY_OUTSIDE = ".k-page-topbar, .k-page-subbar";
 
 /** 离墙底还剩多少像素时要下一页。 */
 const NEAR_END = 1200;
 
 const NOTHING_COLLECTED: CollectedPages = new Map();
+const NO_LIBRARIES: CollectedLibraries = new Map();
 const NOTHING_BUSY: ReadonlySet<string> = new Set();
 const NOTHING_SELECTED: ReadonlySet<string> = new Set();
 
@@ -76,31 +42,30 @@ export function PixivWall({
   safe,
   density = TARGET,
   collected = NOTHING_COLLECTED,
+  libraries = NO_LIBRARIES,
   busy = NOTHING_BUSY,
   onCollect,
   onCollectMany,
   batching = false,
-  onSection,
   onNearEnd,
   onArtist,
   header,
-  handle,
 }: {
   sections: WallSection[];
   safe: boolean;
   density?: number;
   collected?: CollectedPages;
+  /** 收进的图库的名字（悬停在“已收”的勾上时写）。 */
+  libraries?: CollectedLibraries;
   busy?: ReadonlySet<string>;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onCollectMany?: (works: PixivWork[], mode: BatchMode) => void;
   /** 一次批量处理还没做完。 */
   batching?: boolean;
-  onSection?: (key: string) => void;
   onNearEnd?: () => void;
   onArtist?: (artist: Artist) => void;
   /** 墙头：作品上方、作品列表之外的一块（共用墙的墙头插槽）。 */
   header?: ReactNode;
-  handle?: Ref<PixivWallHandle>;
 }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
@@ -109,11 +74,6 @@ export function PixivWall({
   const wallRef = useRef<MasonryWallHandle>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(NOTHING_SELECTED);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
-  /** 开着的托盘：哪一摞（格子 id），与打开时量好的各页尺寸。托盘开着时尺寸不再变，托盘外的格子不跳。 */
-  const [tray, setTray] = useState<OpenTray | null>(null);
-  /** 正在读各页尺寸、读好就开托盘的那一摞。 */
-  const [measuring, setMeasuring] = useState<string | null>(null);
-
   // 安全模式开着时 pixiv 标为 R-18 的作品不显示（#461），选中的也随之放下。
   // 墙上的 R-18 作品随封印演出离开、回来（#737）；查看器的翻页顺序立刻按安全模式走。
   const viewerOpen = useRef(false);
@@ -126,90 +86,10 @@ export function PixivWall({
   const shown = useMemo(() => withoutExplicit(sections, seal.hideExplicit), [sections, seal.hideExplicit]);
   const viewable = useMemo(() => withoutExplicit(sections, safe), [sections, safe]);
 
-  const { wallSections, trayAt } = useMemo(() => wallItems(shown, tray), [shown, tray]);
-  const itemById = useMemo(
-    () => new Map(wallSections.flatMap((s) => s.items.map((item) => [item.id, item] as const))),
-    [wallSections],
-  );
-
-  // 那一摞已不在结果里（换了安全模式、重读）：在渲染中就关上托盘、放下等着开的托盘，不留一帧打开着的状态。
-  if (tray && trayAt < 0) setTray(null);
-  if (measuring && !itemById.has(measuring)) setMeasuring(null);
-
+  const { measuring, wallSections, itemById, openTray, trayConfig } = usePixivTray({ shown, wallRef, setSelected });
   const [owner] = useState(() => ({}));
-  const live = useRef({ tray, itemById });
-  live.current = { tray, itemById };
-  const openSeq = useRef(0);
-
-  const cancelMeasure = useCallback(() => {
-    openSeq.current += 1;
-    setMeasuring(null);
-  }, []);
-
-  /** 开一摞的托盘。各页尺寸没量过时先读，读好了才开：托盘一次排好，不先按错的比例排再改。 */
-  const openTray = useCallback((hostId: string, work: PixivWork) => {
-    if (live.current.tray?.id === hostId) return;
-    const seq = ++openSeq.current;
-    const open = (sizes: PageSize[]) => {
-      if (seq !== openSeq.current) return;
-      setMeasuring(null);
-      if (!live.current.itemById.has(hostId)) return;
-      // 换一摞时，旧托盘里选中的页放下，只留它的封面（同图片墙）。
-      const old = live.current.tray;
-      if (old) setSelected((prev) => withoutPages(prev, old.id));
-      wallRef.current?.prepareTrayOpen(
-        hostId,
-        sizes.map((_, page) => pageItemId(hostId, page)),
-      );
-      setTray({ id: hostId, sizes });
-    };
-    const sizes = knownPageSizes(work);
-    if (sizes) {
-      open(sizes);
-      return;
-    }
-    setMeasuring(hostId);
-    void measurePageSizes(work).then(open);
-  }, []);
-
-  // 等着开托盘时点到别处或按 Esc：不再打开。
-  useEffect(() => {
-    if (!measuring) return;
-    const onDown = (e: PointerEvent) => {
-      const at =
-        e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item], [data-wall-control]") : null;
-      if ((at?.dataset.wallItem ?? at?.dataset.wallControl) !== measuring) cancelMeasure();
-    };
-    // 键盘上除了在这一摞上再按 Enter，别的键（方向键、Tab、Esc……）都可能把焦点移走：同样不再打开。
-    const onKey = (e: KeyboardEvent) => {
-      const at =
-        e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item], [data-wall-control]") : null;
-      if (e.key !== "Enter" || (at?.dataset.wallItem ?? at?.dataset.wallControl) !== measuring) cancelMeasure();
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("pointerdown", onDown, true);
-      document.removeEventListener("keydown", onKey, true);
-    };
-  }, [measuring, cancelMeasure]);
-
-  const closeTray = useCallback(() => setTray(null), []);
-  const trayConfig = useMemo<WallTrayConfig | null>(
-    () =>
-      tray && trayAt >= 0
-        ? {
-            hostId: tray.id,
-            at: trayAt,
-            count: tray.sizes.length,
-            pad: TRAY_PAD,
-            className: "wall-tray",
-            onClose: closeTray,
-            closeOutsideSelector: TRAY_OUTSIDE,
-          }
-        : null,
-    [tray, trayAt, closeTray],
-  );
+  const trayId = useRef<string | null>(null);
+  trayId.current = trayConfig?.hostId ?? null;
 
   // 选择里只留墙上还在的格子：重读、换安全模式、托盘关上后不在的那几格不进详情面板，也不进批量处理。
   const liveSelected = useMemo(() => {
@@ -236,23 +116,12 @@ export function PixivWall({
     return { works, pages: onlyPages && pages.length ? pages : null };
   }, [wallSections, liveSelected]);
 
-  useImperativeHandle(
-    handle,
-    () => ({
-      scrollToSection: (key) => {
-        wallRef.current?.scrollToSection(key);
-      },
-    }),
-    [],
-  );
-
   // 查看器（#735）：先翻完这件作品的各页，再接着墙上的下一件；翻到哪一格，墙上的选择就换成哪一格。
   const viewing = usePixivViewing({
     sections: viewable,
     active,
     onNearEnd,
-    select: (hostId, page) =>
-      setSelected(new Set([live.current.tray?.id === hostId ? pageItemId(hostId, page) : hostId])),
+    select: (hostId, page) => setSelected(new Set([trayId.current === hostId ? pageItemId(hostId, page) : hostId])),
   });
   const { openWork, current: viewed } = viewing;
   viewerOpen.current = viewed !== null;
@@ -288,88 +157,17 @@ export function PixivWall({
     );
   }, []);
 
-  const cardAdapter: WallCardAdapter<PixivWallItem> = {
-    sameItem: (a, b) => a.work === b.work && a.page === b.page,
-    renderKey: (item) => {
-      const id = item.work.id;
-      const pages = collected.get(id);
-      const isCollected = (
-        item.page === null
-          ? (pages?.size ?? 0) > 0
-          : !!pages?.has(item.work.pages[item.page].sourcePage)
-      )
-        ? 1
-        : 0;
-      const isAll = workState(item.work, pages).allCollected ? 1 : 0;
-      const isBusy = busy.has(id) ? 1 : 0;
-      const isPending = feedback?.bookmarkPending(id) ? 1 : 0;
-      const isBookmarked = (feedback?.bookmarked(item.work) ?? item.work.bookmarked) ? 1 : 0;
-      const canCollect = onCollect ? 1 : 0;
-      const canBookmark = feedback ? 1 : 0;
-      const isMeasuring = measuring === item.id ? 1 : 0;
-      const isArriving = seal.arriving.has(id) ? 1 : 0;
-      return `${isCollected}|${isAll}|${isBusy}|${isPending}|${isBookmarked}|${canCollect}|${canBookmark}|${isMeasuring}|${isArriving}`;
-    },
-    renderCard: ({ item, box, selected: on, trayIndex, itemProps, toggleSelect }) => {
-      const { work } = item;
-      if (item.page !== null && trayIndex > 0) {
-        return (
-          <PixivPageCard
-            key={item.id}
-            itemProps={itemProps}
-            work={work}
-            page={item.page}
-            left={box.x}
-            top={box.y}
-            width={box.w}
-            height={box.h}
-            on={on}
-            collected={collected.get(work.id)?.has(work.pages[item.page].sourcePage) ?? false}
-            busy={busy.has(work.id)}
-            toggleSelect={toggleSelect}
-          />
-        );
-      }
-      const state = workState(work, collected.get(work.id));
-      const inset = stackable(work) ? pixivStackInset(work, box.w) : 0;
-      return (
-        <Card
-          key={item.id}
-          itemProps={itemProps}
-          work={work}
-          left={box.x}
-          top={box.y}
-          width={box.w}
-          height={box.h}
-          on={on}
-          collected={state.collectedPages > 0}
-          allCollected={state.allCollected}
-          busy={busy.has(work.id)}
-          bookmarked={feedback?.bookmarked(work) ?? work.bookmarked}
-          arriving={seal.arriving.has(work.id)}
-          onCollect={onCollect ? collectViaRef : undefined}
-          stack={
-            stackable(work)
-              ? {
-                  ...stackFrame(work, box.w, box.h, inset),
-                  count: (
-                    <PixivStackCount
-                      itemId={item.id}
-                      work={work}
-                      left={box.x}
-                      top={box.y}
-                      inset={inset}
-                      measuring={measuring === item.id}
-                      onOpenTray={openTray}
-                    />
-                  ),
-                }
-              : undefined
-          }
-        />
-      );
-    },
-  };
+  const cardAdapter = pixivCardAdapter({
+    collected,
+    libraries,
+    busy,
+    feedback,
+    canCollect: !!onCollect,
+    onCollect: collectViaRef,
+    measuring,
+    arriving: seal.arriving,
+    openTray,
+  });
 
   return (
     <div className="pw-frame">
@@ -390,7 +188,6 @@ export function PixivWall({
         hasMore={!!onNearEnd}
         nearEndOffset={NEAR_END}
         onNearEnd={onNearEnd}
-        onTopSectionChange={onSection}
         suspended={viewed !== null}
         tray={trayConfig}
         selection={{
@@ -411,6 +208,8 @@ export function PixivWall({
         }}
         className="pw-wall"
         canvasClassName="pw-canvas"
+        // 多选时角上的按钮藏起来（只改画布上的一个属性，不重画卡片）：几件一起处理走详情面板与右键菜单。
+        canvasData={{ "data-multi": liveSelected.size > 1 ? "" : undefined }}
         header={header}
         afterCanvas={createPortal(<div className="fx-layer" ref={seal.fxHost} aria-hidden="true" />, document.body)}
         role="listbox"

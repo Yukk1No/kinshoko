@@ -20,7 +20,7 @@ describe("应用内浏览的收图", () => {
     setup(null);
     renderHome();
     await screen.findByRole("option", { name: "作品1，画师" });
-    await waitFor(() => expect(within(card("作品1，画师")).getByText("已收")).toBeTruthy());
+    await waitFor(() => expect(within(card("作品1，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     // 已收只是收进了图库，不等于 pixiv 收藏：心形与“收藏”按钮分开（#730）。
     expect(within(card("作品1，画师")).queryByRole("img", { name: "已在 pixiv 收藏" })).toBeNull();
     expect(screen.getByRole("button", { name: "在 pixiv 收藏“作品1”" })).toBeTruthy();
@@ -38,9 +38,9 @@ describe("应用内浏览的收图", () => {
     fireEvent.click(within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name: "榜单" }));
     await screen.findByRole("option", { name: "作品2，画师" });
     fireEvent.click(screen.getByRole("button", { name: "收藏“作品2”" }));
-    await waitFor(() => expect(within(card("作品2，画师")).getByText("已收")).toBeTruthy());
+    await waitFor(() => expect(within(card("作品2，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     fireEvent.click(within(screen.getByRole("group", { name: "订阅去处" })).getByRole("button", { name: "新作" }));
-    expect(within(card("作品2，画师")).getByText("已收")).toBeTruthy();
+    expect(within(card("作品2，画师")).getByRole("img", { name: "已收" })).toBeTruthy();
   });
 
   it("记得这个入口上次选的保存目标时，点一次就收进去", async () => {
@@ -52,7 +52,7 @@ describe("应用内浏览的收图", () => {
     await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 0));
     fireEvent.click(collect);
-    await waitFor(() => expect(within(card("作品2，画师")).getByText("已收")).toBeTruthy());
+    await waitFor(() => expect(within(card("作品2，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     const call = db.fake.calls("subscription_collect")[0].args;
     expect(call.destination).toEqual({ libraryId: "L", folderId: "F" });
     expect(call.selection).toEqual({ kind: "all", again: false });
@@ -66,7 +66,7 @@ describe("应用内浏览的收图", () => {
     const dialog = await screen.findByRole("dialog", { name: "收进哪里" });
     await chooseOption(within(dialog).getByRole("combobox", { name: "图库" }), /参考库/);
     fireEvent.click(within(dialog).getByRole("button", { name: "收进图库" }));
-    await waitFor(() => expect(within(card("作品2，画师")).getByText("已收")).toBeTruthy());
+    await waitFor(() => expect(within(card("作品2，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     expect(db.remembered).toEqual({ libraryId: "L", folderId: null });
     expect(db.fake.calls("remember_pixiv_destination")).toHaveLength(1);
   });
@@ -142,9 +142,9 @@ describe("应用内浏览的收图", () => {
     await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 0));
     fireEvent.click(screen.getByRole("button", { name: "收藏“作品2”" }));
-    await waitFor(() => expect(within(card("作品2，画师")).getByText("已收")).toBeTruthy());
+    await waitFor(() => expect(within(card("作品2，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "收藏“作品5”" }));
-    await waitFor(() => expect(within(card("作品5，画师")).getByText("已收")).toBeTruthy());
+    await waitFor(() => expect(within(card("作品5，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     expect(db.fake.calls("subscription_set_bookmark").map((c) => c.args)).toEqual([
       { illustId: "2", on: true, private: false },
       { illustId: "5", on: true, private: true },

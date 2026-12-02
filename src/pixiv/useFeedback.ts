@@ -13,6 +13,8 @@ export type FeedbackWriteOptions = {
   quiet?: boolean;
   /** 静默写入仍把失败原因交给调用方汇总。 */
   onError?: (error: unknown) => void;
+  /** 收藏成公开还是非公开；不给时 R-18 作品收成非公开，其余公开。 */
+  private?: boolean;
 };
 
 /** 改回写之前的样子：之前没有覆盖的就去掉覆盖，回到读到的数据。 */
@@ -79,7 +81,7 @@ export function useFeedback(subs: Subscriptions | null = null) {
       const before = bookmarks.get(work.id);
       setBookmarks((map) => new Map(map).set(work.id, on));
       try {
-        await subscriptionSetBookmark(work.id, on, work.explicit);
+        await subscriptionSetBookmark(work.id, on, options.private ?? work.explicit);
         return true;
       } catch (error) {
         setBookmarks((map) => restore(map, work.id, before));
@@ -120,10 +122,46 @@ export function useFeedback(subs: Subscriptions | null = null) {
     [t, begin, end, follows, subs, toast],
   );
 
+  /** 在我的收藏里读到的作品是公开还是非公开收藏的：撤销取消收藏时按原样收回去。 */
+  const visibility = useRef(new Map<string, boolean>());
+  const learnVisibility = useCallback((works: PixivWork[], isPrivate: boolean) => {
+    for (const work of works) visibility.current.set(work.id, isPrivate);
+  }, []);
+  const setBookmarkRef = useRef(setBookmark);
+  setBookmarkRef.current = setBookmark;
+  /**
+   * 取消 pixiv 收藏（卡片上点实心心形、右键菜单与详情面板）：不先确认，做完给带“撤销”的轻提示；收进图库的图不动。
+   * 撤销时按那时最新的状态重新收藏。
+   */
+  const unbookmark = useCallback(
+    async (work: PixivWork) => {
+      if (!(await setBookmark(work, false))) return false;
+      toast?.show({
+        title: t("browse.unbookmarked"),
+        action: {
+          label: t("browse.undo"),
+          onClick: () => void setBookmarkRef.current(work, true, { private: visibility.current.get(work.id) }),
+        },
+      });
+      return true;
+    },
+    [setBookmark, t, toast],
+  );
+
   const bookmarkPending = useCallback((workId: string) => pending.has(`w:${workId}`), [pending]);
   const followPending = useCallback((userId: string) => pending.has(`a:${userId}`), [pending]);
 
-  return { bookmarked, followed, learn, setBookmark, setFollow, bookmarkPending, followPending };
+  return {
+    bookmarked,
+    followed,
+    learn,
+    learnVisibility,
+    setBookmark,
+    unbookmark,
+    setFollow,
+    bookmarkPending,
+    followPending,
+  };
 }
 
 export type Feedback = ReturnType<typeof useFeedback>;

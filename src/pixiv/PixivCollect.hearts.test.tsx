@@ -28,8 +28,9 @@ function quadrants() {
   renderHome();
 }
 
-const heartState = (name: string) => within(card(name)).queryByRole("img", { name: "已在 pixiv 收藏" });
-const checkState = (name: string) => within(card(name)).queryByText("已收");
+/** 已在 pixiv 收藏：右下角的实心心形是取消收藏的按钮（卡片的兄弟元素）。 */
+const heartState = (name: string) => screen.queryByRole("button", { name: `取消 pixiv 收藏“${name.split("，")[0]}”` });
+const checkState = (name: string) => within(card(name)).queryByRole("img", { name: "已收" });
 /** 卡片右下角的心形按钮（卡片的兄弟元素）。 */
 const heartButton = (title: string) =>
   screen.queryByRole("button", { name: `收藏“${title}”` }) ??
