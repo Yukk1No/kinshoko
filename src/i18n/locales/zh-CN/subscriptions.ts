@@ -1,5 +1,8 @@
+import compass from "./compass";
+
 /** 订阅（#368，`src/subscriptions/`）：图标轨入口、订阅页、首次使用说明与设置 › 订阅。 */
 export default {
+  compass,
   title: "订阅",
   unofficial: "非官方",
   lastFailed: "上次检查未完成",

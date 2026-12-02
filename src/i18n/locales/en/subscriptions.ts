@@ -1,7 +1,9 @@
 import type zh from "../zh-CN/subscriptions";
 import type { Translation } from "../../translation";
+import compass from "./compass";
 
 const subscriptions: Translation<typeof zh> = {
+  compass,
   title: "Subscriptions",
   unofficial: "Unofficial",
   lastFailed: "Last check didn't finish",

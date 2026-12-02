@@ -1,0 +1,306 @@
+/* 订阅页底部的罗盘 Dock（#958，src/pixiv/compass/）：去处 Dock、上方的伴生胶囊、凹槽搜索条、速切托盘与多选。
+   根元素贴主区底边、左右留 8 px，里面的件在正常排版里上下堆叠：换样子时根元素的高度真实变化，页面按它给通知让位。
+   主区窄于 400 px 时（data-compact）槽位收到 36 px、去掉读数，264 px 宽时也不横向溢出。 */
+.pw-dock {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 20px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.pw-dock > * {
+  max-width: 100%;
+  pointer-events: auto;
+}
+.pw-dock-bar {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+/* Dock 不比主区宽：放不下时读数先收窄。 */
+.pw-dock .k-dock {
+  max-width: 100%;
+}
+.pw-dock .k-dock-readout {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.pw-dock .k-dock-readout > .k-label {
+  min-width: 0;
+  overflow-x: clip;
+}
+/* 胶囊在 Dock 上方时，Dock 的悬停标签升到胶囊上面，不盖住胶囊。 */
+.pw-dock[data-pill] .k-dock-tip {
+  bottom: calc(100% + 10px + var(--h-sm) + 16px);
+}
+.pw-dock[data-mode="artistTray"] .k-dock-tip {
+  display: none;
+}
+.pw-dock[data-compact] {
+  bottom: 12px;
+}
+.pw-dock[data-compact] .k-dock {
+  gap: 0;
+  padding: 4px;
+}
+.pw-dock[data-compact] .k-dock-item {
+  width: 36px;
+  height: 36px;
+}
+.pw-dock[data-compact] .k-dock-sep {
+  margin: 0 3px;
+}
+.pw-dock[data-compact] .k-dock-readout {
+  height: 36px;
+  padding: 0 8px 0 4px;
+}
+
+/* ---- 伴生胶囊：榜单、我的收藏、画师 ---- */
+.pw-dock-pill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  border-radius: var(--r-pill);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-pop);
+  white-space: nowrap;
+}
+.pw-dock-pill > .k-seg {
+  flex: none;
+  padding: 2px;
+  border-radius: var(--r-pill);
+}
+.pw-dock-pill .k-seg-thumb,
+.pw-dock-pill .k-seg-item {
+  border-radius: var(--r-pill);
+}
+/* 段按字宽排，“非公开”不被等分挤掉。 */
+.pw-dock-pill .k-seg-item {
+  flex: none;
+}
+.pw-dock-pill-sep {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  background: var(--line-2);
+}
+.pw-dock-pill-stat {
+  flex: none;
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+.pw-dock-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 176px;
+  height: var(--h-sm);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+.pw-dock-pill-btn > svg {
+  flex: none;
+}
+/* 只有图标的（紧凑时的“名录”）不收窄。 */
+.pw-dock-pill-btn:not(:has(.pw-dock-pill-text, .k-name)) {
+  flex: none;
+}
+.pw-dock-pill-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.pw-dock-pill-btn:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.pw-dock-pill-btn[data-state="on"] {
+  color: var(--ink);
+}
+.pw-dock-pill-btn[data-state="offline"] {
+  color: var(--warn);
+}
+.pw-dock-pill-btn:disabled {
+  opacity: var(--disabled-opacity);
+}
+.pw-dock-pill-btn:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+/* 程序自己的短文字放不下时直接截掉，不加省略号；用户起的名字（.k-name）才有省略号。 */
+.pw-dock-pill-text {
+  min-width: 0;
+  overflow-x: clip;
+}
+.pw-dock-pill-btn > .k-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+.pw-dock-auto-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  background: var(--line-2);
+}
+.pw-dock-pill-btn[data-state="on"] > .pw-dock-auto-dot {
+  background: var(--ok);
+}
+.pw-dock[data-compact] .pw-dock-pill-btn {
+  padding: 0 8px;
+}
+
+/* ---- 凹槽搜索条 ---- */
+.pw-dock-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 520px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px;
+  border-radius: var(--r-xl);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-pop);
+}
+.pw-dock-search > .k-seg {
+  flex: none;
+}
+.pw-dock-search-well {
+  flex: 1 1 80px;
+  height: var(--h-lg);
+  color: var(--ink-3);
+}
+.pw-dock-search-well > input,
+.pw-dock-tray-filter > input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.pw-dock[data-compact] .pw-dock-search {
+  gap: 4px;
+  padding: 4px;
+}
+.pw-dock[data-compact] .pw-dock-search-well {
+  flex-basis: 40px;
+  height: 36px;
+  padding: 0 8px;
+}
+
+/* ---- 上拉速切托盘 ---- */
+.pw-dock-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 312px;
+  max-height: var(--pw-dock-room, 360px);
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: var(--r-xl);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-pop);
+  transform-origin: 50% 100%;
+}
+.pw-dock-tray-filter {
+  flex: none;
+  color: var(--ink-3);
+}
+/* 只有名单滚动；矮到连筛选框和名录按钮都放不下时，整个托盘滚动。 */
+.pw-dock-tray-list {
+  flex: 0 1 auto;
+  min-height: var(--h-lg);
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pw-dock-tray-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--h-lg);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.pw-dock-tray-row > .k-name {
+  flex: 1;
+}
+.pw-dock-tray-row:hover {
+  background: var(--hover);
+}
+.pw-dock-tray-row[aria-current="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.pw-dock-tray-row:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+.pw-dock-tray-meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.pw-dock-tray-meta.is-warn {
+  color: var(--warn);
+}
+.pw-dock-tray-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+.pw-dock-tray-empty {
+  margin: 0;
+  padding: 12px 8px;
+  text-align: center;
+}
+.pw-dock-tray-all {
+  flex: none;
+  justify-content: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pw-dock-pill-btn,
+  .pw-dock-tray-row {
+    transition-duration: 0ms;
+  }
+}

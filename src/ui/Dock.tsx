@@ -51,6 +51,7 @@ export function Dock({
   readout,
   tone,
   buttonRef,
+  current = false,
 }: {
   items: DockItem[];
   value?: string | null;
@@ -60,6 +61,8 @@ export function Dock({
   readout?: ReactNode;
   tone?: "dark";
   buttonRef?: RefCallback<HTMLButtonElement>;
+  /** 项是去处（导航）时为 true：`value` 那一项标 `aria-current="page"`，各项不带按下状态。 */
+  current?: boolean;
 }) {
   const { t } = useTranslation("shell");
   const label = labelProp ?? t("dock");
@@ -181,7 +184,8 @@ export function Dock({
                   type="button"
                   data-kubai-trigger=""
                   className={`k-dock-item${item.tone ? ` is-${item.tone}` : ""}`}
-                  aria-pressed={item.tray ? undefined : (item.pressed ?? value === item.id)}
+                  aria-pressed={item.tray || current ? undefined : (item.pressed ?? value === item.id)}
+                  aria-current={current && value === item.id ? "page" : undefined}
                   aria-label={
                     item.shortcut ? t("dockItem", { label: item.label, shortcut: item.shortcut }) : item.label
                   }
