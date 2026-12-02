@@ -46,6 +46,7 @@ const desktop: Translation<typeof zh> = {
     copyName: "{{name}} copy",
     copied: "Reference group duplicated",
     prune: "Remove closed",
+    pruneAll: "Remove all",
     pruned_one: "Removed {{count, number}} image",
     pruned_other: "Removed {{count, number}} images",
     removed: "Removed",

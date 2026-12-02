@@ -46,6 +46,7 @@ export default {
     copyName: "{{name}} 副本",
     copied: "已复制参考组",
     prune: "移出已关闭",
+    pruneAll: "全部移出",
     pruned_other: "已移出 {{count, number}} 张",
     removed: "已移出",
     repin: "钉住",

@@ -241,6 +241,30 @@ describe("参考组面板（参考组改成桌面）", () => {
     expect(ipc.repin).toHaveBeenCalledWith("g1", "m1");
   });
 
+  it("没收藏的组：“已关闭 N 张”旁的“全部移出”一次移出已关闭的，能撤销", async () => {
+    members = [member("m1", { pinned: false }), member("m2", { pinned: false }), member("m3")];
+    ipc.prune.mockResolvedValueOnce(2);
+    await show(lists({ recent: [hair] }));
+    const shown = screen.getByRole("group", { name: "头发 的成员" });
+    await act(async () => {
+      fireEvent.click(within(shown).getByRole("button", { name: "全部移出" }));
+    });
+    expect(ipc.prune).toHaveBeenCalled();
+    expect(await screen.findByText("已移出 2 张")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    });
+    expect(ipc.undoPrune).toHaveBeenCalled();
+  });
+
+  it("收藏的组和一张都没钉着的组没有“全部移出”（已关闭的不折起来）", async () => {
+    members = [member("m1", { pinned: false }), member("m2", { pinned: false })];
+    await show(lists({ recent: [hair] }));
+    expect(
+      within(screen.getByRole("group", { name: "头发 的成员" })).queryByRole("button", { name: "全部移出" }),
+    ).toBeNull();
+  });
+
   it("参考组变化时重读桌面上那组的成员，钉回后“已关闭”立即消失（#778）", async () => {
     members = [member("m1"), member("m2", { pinned: false })];
     await show(lists({ recent: [hair] }));

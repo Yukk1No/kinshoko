@@ -323,6 +323,7 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
             onRepin={(memberId) => void run(() => showGroupMember(g.id, memberId))}
             onShow={(memberId) => void run(() => showGroupMember(g.id, memberId))}
             onRepinAll={() => void run(() => repinAllGroupMembers())}
+            onPruneClosed={() => void prune()}
             onRemove={(memberId) =>
               void undoable(
                 () => removeDeskGroupMember(g.id, memberId),

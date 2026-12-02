@@ -457,6 +457,16 @@
   align-self: flex-start;
 }
 /* 没收藏的组：已关闭的折成底下一行，和段标题一样的展开箭头。 */
+/* 右边的“全部移出”和段标题的“移到新参考组”同样摆法。 */
+.desk-group-closed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.desk-group-prune {
+  margin-right: -6px;
+}
 .desk-group-closed-toggle {
   display: flex;
   align-items: center;

@@ -35,7 +35,8 @@ function entriesOf(view: ReferenceGroupView): Entry[] {
 /**
  * 桌面上那组的成员（#592，#588 11-19 晚）：缩略图按添加日期分段。收藏的组每张留在原位，已关闭的变淡；
  * 没收藏的组只列钉着的，已关闭的折进底下一行“已关闭 N 张”（刚关的在前）。单击已关闭的钉回，
- * 单击钉着的把那张钉图提到最前；悬停右上角可移出。一张都没钉着时顶上给“全部钉上”。
+ * 单击钉着的把那张钉图提到最前；悬停右上角可移出；“已关闭 N 张”右边的“全部移出”一次移出折起来的这些。
+ * 一张都没钉着时顶上给“全部钉上”。
  */
 export function DeskGroupMembers({
   view,
@@ -46,6 +47,7 @@ export function DeskGroupMembers({
   onShow,
   onRepinAll,
   onRemove,
+  onPruneClosed,
   onSplit,
 }: {
   view: ReferenceGroupView;
@@ -56,6 +58,8 @@ export function DeskGroupMembers({
   onShow: (memberId: string) => void;
   onRepinAll: () => void;
   onRemove: (memberId: string) => void;
+  /** 移出全部已关闭的（同 ⋯ 菜单的“移出已关闭”）。 */
+  onPruneClosed: () => void;
   /** 较新的一段（不是最早那天）移到新参考组（#595）。 */
   onSplit: (day: string) => void;
 }) {
@@ -149,17 +153,22 @@ export function DeskGroupMembers({
       ))}
       {folded.length > 0 && (
         <section className="desk-group-closed">
-          <button
-            type="button"
-            className="desk-group-closed-toggle"
-            aria-expanded={unfolded}
-            onClick={() => setUnfolded((v) => !v)}
-          >
-            <span className="desk-groups-chevron" aria-hidden="true">
-              <ChevronRight size={14} />
-            </span>
-            {t("deskPanel.closedCount", { count: folded.length })}
-          </button>
+          <div className="desk-group-closed-head">
+            <button
+              type="button"
+              className="desk-group-closed-toggle"
+              aria-expanded={unfolded}
+              onClick={() => setUnfolded((v) => !v)}
+            >
+              <span className="desk-groups-chevron" aria-hidden="true">
+                <ChevronRight size={14} />
+              </span>
+              {t("deskPanel.closedCount", { count: folded.length })}
+            </button>
+            <button type="button" className="k-btn is-sm is-quiet desk-group-prune" onClick={onPruneClosed}>
+              {t("deskPanel.pruneAll")}
+            </button>
+          </div>
           {unfolded && <ul className="desk-group-tiles">{folded.map(tile)}</ul>}
         </section>
       )}
