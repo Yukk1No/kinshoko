@@ -129,3 +129,24 @@ describe("Dock 里点开菜单的项（#180）", () => {
     expect(document.querySelector(".k-dock-tip")?.textContent).toContain("还没有文件夹");
   });
 });
+
+describe("去处 Dock（#958）", () => {
+  const items = [
+    { id: "a", label: "新作", icon: <X size={16} /> },
+    { id: "b", label: "推荐", icon: <X size={16} /> },
+  ];
+
+  it("current 时当前项标 aria-current=page，各项不带按下状态", () => {
+    render(<Dock label="去处" current value="b" items={items} onSelect={() => {}} />);
+    const [a, b] = screen.getAllByRole("button");
+    expect([a.getAttribute("aria-current"), b.getAttribute("aria-current")]).toEqual([null, "page"]);
+    expect([a.hasAttribute("aria-pressed"), b.hasAttribute("aria-pressed")]).toEqual([false, false]);
+  });
+
+  it("默认仍是工具：选中项按下", () => {
+    render(<Dock label="工具" value="b" items={items} onSelect={() => {}} />);
+    const [a, b] = screen.getAllByRole("button");
+    expect([a.getAttribute("aria-pressed"), b.getAttribute("aria-pressed")]).toEqual(["false", "true"]);
+    expect(b.hasAttribute("aria-current")).toBe(false);
+  });
+});

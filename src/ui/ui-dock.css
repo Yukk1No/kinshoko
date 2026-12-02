@@ -31,10 +31,10 @@
   color: var(--ink);
   background: var(--hover);
 }
-.k-dock-item[aria-pressed="true"] {
+.k-dock-item:is([aria-pressed="true"], [aria-current="page"]) {
   color: var(--accent-strong);
 }
-.k-dock-item[aria-pressed="true"]:hover {
+.k-dock-item:is([aria-pressed="true"], [aria-current="page"]):hover {
   background: transparent;
 }
 .k-dock-item.is-primary {
