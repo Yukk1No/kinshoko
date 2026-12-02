@@ -110,7 +110,7 @@ describe("主窗口", () => {
     // 查看器在图片墙所在的区域里，图片大小调整条藏起来；左栏、顶栏与详情侧栏都不是 inert。
     expect(viewer.closest(".wall-host")).toBeTruthy();
     expect(screen.queryByRole("group", { name: "图片大小" })).toBeNull();
-    expect(screen.getByRole("listbox", { name: "图片墙" }).hasAttribute("inert")).toBe(true);
+    expect(document.querySelector<HTMLElement>(".wall")!.hasAttribute("inert")).toBe(true);
     for (const area of [
       document.querySelector(".rail-slot")!,
       screen.getByRole("complementary", { name: "文件夹" }),
@@ -201,7 +201,7 @@ describe("主窗口", () => {
     render(<App />);
     await screen.findAllByRole("img");
     // 滚到底：最后一张已读到的卡片挂上，下一页还在路上。
-    const wall = screen.getByRole("listbox", { name: "图片墙" });
+    const wall = document.querySelector<HTMLElement>(".wall")!;
     wall.scrollTop = parseFloat(wall.querySelector<HTMLElement>(".wall-canvas")!.style.height) - 800;
     fireEvent.scroll(wall);
     const lastLoaded = await waitFor(() => {

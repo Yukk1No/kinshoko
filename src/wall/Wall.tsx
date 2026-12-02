@@ -460,7 +460,7 @@ export function Wall({
         role="listbox"
         ariaLabel={t("label")}
         ariaMultiselectable
-        beforeCanvas={error ? <p role="alert">{error}</p> : undefined}
+        header={error ? <p role="alert">{error}</p> : undefined}
         empty={emptyNode}
         canvasAfterItems={<div className="wall-ghosts" aria-hidden="true" />}
         afterCanvas={createPortal(<div className="fx-layer" ref={fxHost} aria-hidden="true" />, document.body)}

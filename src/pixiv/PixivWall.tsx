@@ -1,4 +1,5 @@
 import {
+  type ReactNode,
   type Ref,
   useCallback,
   useContext,
@@ -18,13 +19,21 @@ import {
   MasonryWall,
   type MasonryWallHandle,
   type WallCardAdapter,
-  type WallItem,
-  type WallSectionInput,
   type WallTrayConfig,
 } from "../wall/core";
 import { TRAY_PAD } from "../wall/imageSets";
 import { CAP_RATIO, GAP, OVERSCAN, PAD, TARGET } from "../wall/wallShared";
 import { knownPageSizes, measurePageSizes, type PageSize } from "./pageSizes";
+import {
+  dedupe,
+  type OpenTray,
+  type PixivWallItem,
+  pageItemId,
+  type WallSection,
+  wallItems,
+  withoutExplicit,
+  withoutPages,
+} from "./pixivWallItems";
 import { usePixivInspectorContext, WallActiveContext } from "./PixivInspector";
 import { PixivPageCard, PixivStackCount, pixivStackInset, stackable, stackFrame } from "./PixivStack";
 import { PixivWallCard as Card } from "./PixivWallCard";
@@ -37,20 +46,12 @@ import { usePixivViewing } from "./usePixivViewing";
 import { type BatchMode, workState } from "./workState";
 
 export { FollowButton } from "./FollowButton";
-
-/** 墙上的一段作品，例如关注的新作、推荐。段与段之间只留一点空隙，不放标题（#461 2026-11-18）。 */
-export type WallSection = { key: string; works: PixivWork[] };
+export type { WallSection } from "./pixivWallItems";
 
 export type PixivWallHandle = {
   /** 滚到某一段的开头。 */
   scrollToSection: (key: string) => void;
 };
-
-/** `page` 是托盘里的第几页（从 0 起）；不在托盘里的格子（单页作品、合着的一摞）为 null。 */
-type PixivWallItem = WallItem & { sectionKey: string; work: PixivWork; page: number | null };
-
-/** 托盘里各页的格子 id：第 1 页沿用这一摞的 id（共用墙的契约：托盘关上时选择与焦点落回这一摞）。 */
-const pageItemId = (hostId: string, page: number) => (page === 0 ? hostId : `${hostId}:p${page}`);
 
 /** 点托盘以外的这些地方也关托盘（同图片墙点顶栏）。 */
 const TRAY_OUTSIDE = ".k-page-topbar, .k-page-subbar";
@@ -82,6 +83,7 @@ export function PixivWall({
   onSection,
   onNearEnd,
   onArtist,
+  header,
   handle,
 }: {
   sections: WallSection[];
@@ -96,6 +98,8 @@ export function PixivWall({
   onSection?: (key: string) => void;
   onNearEnd?: () => void;
   onArtist?: (artist: Artist) => void;
+  /** 墙头：作品上方、作品列表之外的一块（共用墙的墙头插槽）。 */
+  header?: ReactNode;
   handle?: Ref<PixivWallHandle>;
 }) {
   const { t } = useTranslation("subscriptions");
@@ -106,7 +110,7 @@ export function PixivWall({
   const [selected, setSelected] = useState<ReadonlySet<string>>(NOTHING_SELECTED);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   /** 开着的托盘：哪一摞（格子 id），与打开时量好的各页尺寸。托盘开着时尺寸不再变，托盘外的格子不跳。 */
-  const [tray, setTray] = useState<{ id: string; sizes: PageSize[] } | null>(null);
+  const [tray, setTray] = useState<OpenTray | null>(null);
   /** 正在读各页尺寸、读好就开托盘的那一摞。 */
   const [measuring, setMeasuring] = useState<string | null>(null);
 
@@ -122,41 +126,7 @@ export function PixivWall({
   const shown = useMemo(() => withoutExplicit(sections, seal.hideExplicit), [sections, seal.hideExplicit]);
   const viewable = useMemo(() => withoutExplicit(sections, safe), [sections, safe]);
 
-  const { wallSections, trayAt } = useMemo(() => {
-    let flat = 0;
-    let at = -1;
-    const list: WallSectionInput<PixivWallItem>[] = shown.map((s) => ({
-      key: s.key,
-      items: s.works.flatMap((work): PixivWallItem[] => {
-        const id = `${s.key}:${work.id}`;
-        if (tray?.id === id && stackable(work) && tray.sizes.length === work.pages.length) {
-          at = flat;
-          flat += work.pages.length;
-          return tray.sizes.map((size, page) => ({
-            id: pageItemId(id, page),
-            width: size.width,
-            height: size.height,
-            sectionKey: s.key,
-            work,
-            page,
-          }));
-        }
-        flat += 1;
-        return [
-          {
-            id,
-            width: Math.max(1, work.width),
-            height: Math.max(1, work.height),
-            inset: stackable(work) ? (columnWidth: number) => pixivStackInset(work, columnWidth) : undefined,
-            sectionKey: s.key,
-            work,
-            page: null,
-          },
-        ];
-      }),
-    }));
-    return { wallSections: list, trayAt: at };
-  }, [shown, tray]);
+  const { wallSections, trayAt } = useMemo(() => wallItems(shown, tray), [shown, tray]);
   const itemById = useMemo(
     () => new Map(wallSections.flatMap((s) => s.items.map((item) => [item.id, item] as const))),
     [wallSections],
@@ -435,6 +405,7 @@ export function PixivWall({
         }}
         className="pw-wall"
         canvasClassName="pw-canvas"
+        header={header}
         afterCanvas={createPortal(<div className="fx-layer" ref={seal.fxHost} aria-hidden="true" />, document.body)}
         role="listbox"
         ariaLabel={t("browse.wall")}
@@ -476,20 +447,4 @@ export function PixivWall({
       )}
     </div>
   );
-}
-
-function withoutExplicit(sections: WallSection[], hide: boolean): WallSection[] {
-  return sections.map((s) => ({ key: s.key, works: hide ? s.works.filter((w) => !w.explicit) : s.works }));
-}
-
-function dedupe(works: PixivWork[]): PixivWork[] {
-  const seen = new Set<string>();
-  return works.filter((work) => !seen.has(work.id) && !!seen.add(work.id));
-}
-
-/** 选择里去掉这一摞托盘里的页，留下它的封面。 */
-function withoutPages(selected: ReadonlySet<string>, hostId: string): ReadonlySet<string> {
-  const prefix = `${hostId}:p`;
-  const next = new Set([...selected].filter((id) => !id.startsWith(prefix)));
-  return next.size === selected.size ? selected : next;
 }

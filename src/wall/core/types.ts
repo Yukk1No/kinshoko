@@ -195,11 +195,16 @@ export type MasonryWallProps<T extends WallItem> = {
   onContainerKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
   className?: string;
   canvasClassName?: string;
+  /** Role, label and multi-select state of the canvas (the item list); the header stays outside it. */
   role?: string;
   ariaLabel?: string;
   ariaMultiselectable?: boolean;
   empty?: ReactNode;
-  beforeCanvas?: ReactNode;
+  /**
+   * Chrome above the items, outside the item list. Its measured height is where the first section starts.
+   * Wall clicks, context menus and keys that start inside it are left to it: they keep the selection and the tray.
+   */
+  header?: ReactNode;
   canvasAfterItems?: ReactNode;
   afterCanvas?: ReactNode;
   renderScroller?: (props: WallScrollerProps, children: ReactNode) => ReactNode;

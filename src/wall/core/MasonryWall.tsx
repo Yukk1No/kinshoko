@@ -26,9 +26,13 @@ import {
 } from "./types";
 import { createInteractionState, useWallInteractions } from "./useWallInteractions";
 import { createReflowState, type LiveGeometry, useWallReflow } from "./useWallReflow";
+import { useWallHeader, WALL_CHROME_ATTR } from "./useWallHeader";
 import { createViewportState, type LiveViewportSnapshot, useWallViewport } from "./useWallViewport";
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
+
+/** Header box: contains its children's margins, and paints above the canvas pulled up beneath it. */
+const HEADER_STYLE = { display: "flow-root", position: "relative", zIndex: 1 } as const;
 
 const layoutItemCache = new WeakMap<WallItem, LayoutInputItem>();
 
@@ -80,7 +84,7 @@ export function MasonryWall<T extends WallItem>({
   ariaLabel,
   ariaMultiselectable,
   empty,
-  beforeCanvas,
+  header,
   canvasAfterItems,
   afterCanvas,
   renderScroller,
@@ -184,6 +188,7 @@ export function MasonryWall<T extends WallItem>({
     setPreviewDensity,
   });
   syncMountProxy.current = syncMount;
+  const { headerRef, headerHeight } = useWallHeader(scrollerRef, syncMount);
 
   const resolvedSections = useMemo(() => {
     const inputs = normalizedSections.map((section) => {
@@ -206,32 +211,22 @@ export function MasonryWall<T extends WallItem>({
       inputs,
       { width: size.width, target: scaledTarget, gap: scaledGap, pad: scaledPad, capRatio },
       placedRef.current,
+      headerHeight,
     );
     placedRef.current = result.sections;
     return result;
-  }, [normalizedSections, size.width, size.height, scaledTarget, scaledGap, scaledPad, capRatio]);
+  }, [normalizedSections, size.width, size.height, scaledTarget, scaledGap, scaledPad, capRatio, headerHeight]);
 
   const placed = resolvedSections.sections;
   const totalHeight = resolvedSections.totalHeight;
-  const primaryLayout: Layout = placed[0]?.layout ?? {
-    columns: 1,
-    columnWidth: 1,
-    height: 0,
-    boxes: [],
-    lanes: [[]],
-    breakBox: null,
-    breakKind: null,
-  };
 
-  // Multi-section walls navigate across sections: interactions see every item's box in canvas coordinates.
-  const interactionLayout = useMemo(
-    () => (singleSection ? primaryLayout : mergeSectionLayouts(placed, totalHeight)),
-    [singleSection, primaryLayout, placed, totalHeight],
-  );
+  // Every item's box in canvas coordinates, which equal scroll coordinates: the canvas starts at the top of the
+  // scroller and the sections start below the header. Selection, arrow keys, anchors and mounting all use it.
+  const wallLayout: Layout = useMemo(() => mergeSectionLayouts(placed, totalHeight), [placed, totalHeight]);
 
-  liveGeometryRef.current = { layout: singleSection ? primaryLayout : null, ids };
+  liveGeometryRef.current = { layout: singleSection ? wallLayout : null, ids };
   liveViewportRef.current = {
-    layout: singleSection ? primaryLayout : null,
+    layout: singleSection ? wallLayout : null,
     ids,
     sections: placed,
     sectionsInput: normalizedSections,
@@ -264,7 +259,7 @@ export function MasonryWall<T extends WallItem>({
     items: flatItems,
     itemById,
     position,
-    layout: interactionLayout,
+    layout: wallLayout,
     tray,
     trayIds,
     selection,
@@ -278,7 +273,7 @@ export function MasonryWall<T extends WallItem>({
 
   useLayoutEffect(() => {
     applyAfterLayout({
-      layout: interactionLayout,
+      layout: wallLayout,
       ids,
       itemCount: flatItems.length,
       hasMore,
@@ -292,7 +287,7 @@ export function MasonryWall<T extends WallItem>({
     });
   }, [
     applyAfterLayout,
-    interactionLayout,
+    wallLayout,
     ids,
     flatItems.length,
     hasMore,
@@ -314,26 +309,26 @@ export function MasonryWall<T extends WallItem>({
   const lastOpenedId = interactionRef.current.lastOpened;
   const mountedSingle = useMemo(() => {
     if (!singleSection) return null;
-    const found = new Set(visible(primaryLayout, mount.top, mount.bottom));
+    const found = new Set(visible(wallLayout, mount.top, mount.bottom));
     const reflow = reflowRef.current;
     for (const id of [lastOpenedId, ...reflow.beforeReflow.keys(), ...reflow.motions.keys()]) {
       const i = id === null || reflow.trayMotion?.flights.has(id) ? undefined : position.get(id);
       if (i !== undefined) found.add(i);
     }
     return [...found].sort((a, b) => a - b);
-  }, [singleSection, primaryLayout, mount, position, lastOpenedId]);
+  }, [singleSection, wallLayout, mount, position, lastOpenedId]);
 
   const onViewportChangeRef = useRef(onViewportChange);
   onViewportChangeRef.current = onViewportChange;
   useEffect(() => {
     onViewportChangeRef.current?.({
-      layout: primaryLayout,
+      layout: wallLayout,
       mount,
       scrollDirection: viewportRef.current.scrollDirection,
       viewportHeight: size.height,
       width: size.width,
     });
-  }, [primaryLayout, mount, size.height, size.width]);
+  }, [wallLayout, mount, size.height, size.width]);
 
   useLayoutEffect(() => {
     renderedCache.current = nextCache;
@@ -353,7 +348,7 @@ export function MasonryWall<T extends WallItem>({
       scroller: () => scrollerRef.current,
       layout: () => liveGeometryRef.current.layout,
       layoutSnapshot: () => ({
-        boxes: new Map(liveGeometryRef.current.layout ? ids.map((id, i) => [id, primaryLayout.boxes[i]]) : []),
+        boxes: new Map(liveGeometryRef.current.layout ? ids.map((id, i) => [id, wallLayout.boxes[i]]) : []),
         scrollTop: scrollerRef.current?.scrollTop ?? 0,
       }),
       prepareReflow,
@@ -381,7 +376,7 @@ export function MasonryWall<T extends WallItem>({
       prepareTrayOpen,
       prepareTrayClose,
     }),
-    [ids, primaryLayout, prepareReflow, scheduleReflow, selectAll, scrollToSection, prepareTrayOpen, prepareTrayClose],
+    [ids, wallLayout, prepareReflow, scheduleReflow, selectAll, scrollToSection, prepareTrayOpen, prepareTrayClose],
   );
 
   const setScrollerNode = useCallback((node: HTMLDivElement | null) => {
@@ -390,7 +385,7 @@ export function MasonryWall<T extends WallItem>({
 
   const selectedSet = selection?.selected ?? EMPTY_SET;
   const interactive = !!selection;
-  const breakBox = tray && interactionLayout.breakKind === "tray" ? interactionLayout.breakBox : null;
+  const breakBox = tray && wallLayout.breakKind === "tray" ? wallLayout.breakBox : null;
 
   const renderedItems: ReactNode[] = [];
   if (singleSection && mountedSingle) {
@@ -398,7 +393,7 @@ export function MasonryWall<T extends WallItem>({
     for (const i of mountedSingle) {
       const item = itemsList[i];
       if (!item) continue;
-      const box = primaryLayout.boxes[i];
+      const box = wallLayout.boxes[i];
       const trayIndex = tray && i >= tray.at && i < tray.at + tray.count ? i - tray.at + 1 : 0;
       renderedItems.push(
         resolveCachedCardNode({
@@ -449,11 +444,23 @@ export function MasonryWall<T extends WallItem>({
 
   const content = (
     <>
-      {beforeCanvas}
+      {header !== undefined && header !== null && header !== false && (
+        <div ref={headerRef} {...{ [WALL_CHROME_ATTR]: "" }} style={HEADER_STYLE}>
+          {header}
+        </div>
+      )}
       {empty !== undefined && empty !== null && empty !== false ? (
         empty
       ) : (
-        <div className={canvasClassName} style={{ height: totalHeight }}>
+        // The canvas is the item list: the header stays outside it. It is pulled up under the header so its
+        // coordinates equal the scroller's; the header paints above it.
+        <div
+          className={canvasClassName}
+          role={role}
+          aria-label={ariaLabel}
+          aria-multiselectable={ariaMultiselectable}
+          style={{ height: totalHeight, marginTop: headerHeight ? -headerHeight : undefined }}
+        >
           {tray && breakBox && (
             <div
               className={tray.className}
@@ -479,9 +486,6 @@ export function MasonryWall<T extends WallItem>({
   const scrollerProps: WallScrollerProps = {
     ref: setScrollerNode,
     className,
-    role,
-    "aria-label": ariaLabel,
-    "aria-multiselectable": ariaMultiselectable,
     tabIndex: selection ? -1 : undefined,
     inert: suspended || undefined,
     onScroll,
