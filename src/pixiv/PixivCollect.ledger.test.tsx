@@ -110,6 +110,33 @@ describe("已收账本", () => {
     expect(db.fake.calls("subscription_collect")[0].args.selection).toEqual({ kind: "all", again: false });
   });
 
+  it("收进的库离线了照样写名字", async () => {
+    setup({ libraryId: "L", folderId: null });
+    db.stored = [{ workId: "1", libraryId: "B", pages: [0] }];
+    // 草稿库还登记着、只是打不开：账本照样给名字（名字来自登记表，不看在不在线）。
+    db.fake.on("workspace_directories", {
+      status: {
+        revision: "test",
+        libraries: [
+          { library: { id: "L", name: "参考库", root: "C:/l" }, unavailable: null },
+          { library: { id: "B", name: "草稿库", root: "E:/b" }, unavailable: { code: "notALibrary" } },
+        ],
+      },
+      registrationOrder: [],
+      providers: [
+        {
+          registration: { library: { id: "L", name: "参考库", root: "C:/l" }, unavailable: null },
+          sidebar: { all: 0, trash: 0, folders: [] },
+          unassigned: 0,
+          descendants: {},
+        },
+      ],
+    });
+    renderWith();
+    const panel = await inspectWork("作品1，画师");
+    await waitFor(() => expect(within(panel).getByText("「草稿库」")).toBeTruthy());
+  });
+
   it("登记表变了（改名）就重读，详情跟着换名字", async () => {
     setup({ libraryId: "L", folderId: null });
     renderWith();

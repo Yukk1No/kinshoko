@@ -25,6 +25,7 @@ import {
 import { useSubscriptionOldImages, useSubscriptionPreviews } from "../subscriptions/subscriptionPreviewsMirror";
 import { useOptionalToast } from "../ui/Toast";
 import { displayName, rankingName } from "../subscriptions/rankingNames";
+import { invalidateCollected } from "./collectedLedger";
 
 /** 就地订阅时同一个目标共用的写入锁：开关、“关注”与撤销提示不会同时给它加两条。 */
 function keyOf(target: Subscription["target"]): string {
@@ -256,6 +257,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
     async (works: MovedWork[]) => {
       await write("library", () => subscriptionUndoMove(works), "browse.moveFailed");
       setMoves((n) => n + 1);
+      invalidateCollected();
     },
     [write],
   );
@@ -272,6 +274,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
         "browse.moveFailed",
       );
       setMoves((n) => n + 1);
+      invalidateCollected();
       const r = report as MoveReport | null;
       if (!done || !r?.moved) return done;
       toast?.show({
@@ -306,6 +309,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
         "browse.libraryFailed",
       );
       setMoves((n) => n + 1);
+      invalidateCollected();
       if (!done) return false;
       const library = newName ?? libraryName(libraryId) ?? "";
       const before = new Map<string, string[]>();

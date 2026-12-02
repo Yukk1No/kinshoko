@@ -1,7 +1,7 @@
 import type { PixivWork } from "../bindings/PixivWork";
 import type { Received } from "../bindings/Received";
 import type { WorkPages } from "../bindings/WorkPages";
-import { onLibraryEvent, onWorkspaceChanged } from "../ipc";
+import { onWorkspaceChanged } from "../ipc";
 import { createBackendMirror, type MirrorSnapshot, type Unlisten } from "../ipc/backendMirror";
 import { subscriptionCollected } from "../ipc/pixivBrowse";
 import { onSubscriptionStatus } from "../ipc/subscriptions";
@@ -39,6 +39,7 @@ export function batchHas(key: string, workIds: ReadonlySet<string>): boolean {
 
 /** 镜像快照译成一份读取：重读中的旧结果仍是 `pending`，但显示时照用 `snapshot.value`。 */
 export function reading(snapshot: MirrorSnapshot<Ledger>): Reading<Ledger> {
+  // 镜像在重读时保留上次的失败（`error`），读成了才清掉；这里重读中一律算 `pending`。
   if (snapshot.refreshing || (snapshot.value === null && snapshot.error === null)) return { kind: "pending" };
   if (snapshot.value === null) return { kind: "failed", error: snapshot.error };
   return { kind: "ready", value: snapshot.value };
@@ -55,25 +56,13 @@ export const collectedLedger = createBackendMirror<string, Ledger>({
     const rows = await subscriptionCollected([...batchWorks(key)]);
     return new Map(rows.map((row) => [row.workId, row]));
   },
-  listen: (invalidate, _accept, activeKeys) => {
+  // 账本只由订阅的收图记录与登记表决定：图库里的图怎么变（整理、打标、回收站）都不改它，不听图库事件。
+  // 搬移已收的图由写入方调 `invalidateCollected`。
+  listen: (invalidate) => {
     let last: { checking: boolean; newCount: number } | null = null;
     return listenAll([
       // 登记表变了（新登记、改名、移除）：库名与“已移除”的计数都可能变。
       onWorkspaceChanged(() => invalidate()),
-      // 某个图库里的图变了（搬移、导入收尾、回收站）：只重读账本里提到这个图库的页。
-      onLibraryEvent((event) => {
-        if (event.kind !== "imagesChanged" && event.kind !== "listStale" && event.kind !== "taskFinished") return;
-        for (const key of activeKeys()) {
-          const value = collectedLedger.snapshot(key).value;
-          if (!value) continue;
-          for (const row of value.values()) {
-            if (row.libraries.some((library) => library.libraryId === event.libraryId)) {
-              invalidate(key);
-              break;
-            }
-          }
-        }
-      }),
       // 自动订阅收完一轮：新收进的作品可能就在墙上。
       onSubscriptionStatus((status) => {
         const next = { checking: status.checking, newCount: status.newCount };
@@ -85,7 +74,7 @@ export const collectedLedger = createBackendMirror<string, Ledger>({
   },
 });
 
-/** 账本以外的写入（改收进的库时搬移已收的图、撤销搬移）之后：仍在墙上的各页全部重读。 */
+/** 改收进的库时搬移已收的图、撤销搬移之后：仍在墙上的各页全部重读。 */
 export function invalidateCollected(): void {
   collectedLedger.invalidate();
 }

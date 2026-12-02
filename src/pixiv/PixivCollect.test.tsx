@@ -6,8 +6,11 @@ import type { PixivWork } from "../bindings/PixivWork";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { inspectWork, openPanelMenu, panelAction } from "../test/pixiv";
 import { chooseOption } from "../test/select";
+import type { WorkPages } from "../bindings/WorkPages";
+import { ToastProvider } from "../ui/Toast";
+import { invalidateCollected } from "./collectedLedger";
 import { useCollect } from "./useCollect";
-import { card, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
+import { card, db, prepare, received, renderHome, setup, work } from "./PixivCollect.fixtures";
 import { viewer, viewerDock, viewerTitle } from "./PixivViewer.fixtures";
 
 // 应用内浏览的收图（#461 第 3 步）：已收标记、单击就收、第一次先选保存目标、看全图时只收这一页。
@@ -300,6 +303,61 @@ describe("应用内浏览的收图", () => {
       for (let i = 0; i < 6; i++) await Promise.resolve();
     });
     expect(db.fake.calls("subscription_collected")).toHaveLength(before);
+  });
+
+  it("读不成时说一次；墙读到新的一页时再试，读成了就显示，之后再失败再说", async () => {
+    setup({ libraryId: "L", folderId: "F" });
+    let failing = true;
+    db.fake.on("subscription_collected", (args: Record<string, unknown>) => {
+      if (failing) throw { code: "io" };
+      return received(args.works as WorkPages[], db.stored);
+    });
+    const { result } = renderHook(() => useCollect(null), {
+      wrapper: ({ children }) => (
+        <ToastProvider>
+          <SaveDestinationProvider safe={false}>{children}</SaveDestinationProvider>
+        </ToastProvider>
+      ),
+    });
+    act(() => {
+      result.current.track([[work("1")]]);
+    });
+    await waitFor(() => expect(result.current.lookup.unreadable.has("1")).toBe(true));
+    const errors = () => [...document.querySelectorAll('.k-toast[data-tone="error"]')].map((el) => el.textContent);
+    await waitFor(() => expect(errors()).toHaveLength(1));
+    expect(errors()[0]).toMatch(/^无法读取已收标记：/);
+    // 仍读不成：同一段失败不再说。
+    act(() => {
+      result.current.track([[work("2")]]);
+    });
+    await waitFor(() => expect(result.current.lookup.unreadable.has("2")).toBe(true));
+    expect(db.fake.calls("subscription_collected").length).toBe(3);
+    expect(errors()).toHaveLength(1);
+    // 恢复以后，下一页到来时之前没读成的页也读成了。
+    failing = false;
+    act(() => {
+      result.current.track([[work("3")]]);
+    });
+    await waitFor(() => expect(result.current.lookup.resolved.has("1")).toBe(true));
+    expect(result.current.collected.get("1")?.names).toEqual(["参考库"]);
+    expect(result.current.lookup.unreadable.size).toBe(0);
+  });
+
+  it("改收进的库、撤销搬移以后（invalidateCollected）墙上的各页全部重读", async () => {
+    setup({ libraryId: "L", folderId: "F" });
+    const { result } = renderHook(() => useCollect(null), {
+      wrapper: ({ children }) => <SaveDestinationProvider safe={false}>{children}</SaveDestinationProvider>,
+    });
+    act(() => {
+      result.current.track([[work("1")], [work("2")]]);
+    });
+    await waitFor(() => expect(result.current.lookup.resolved.size).toBe(2));
+    expect(db.fake.calls("subscription_collected")).toHaveLength(2);
+    db.stored = [{ workId: "2", libraryId: "B", pages: [0] }];
+    act(() => invalidateCollected());
+    await waitFor(() => expect(result.current.collected.get("2")?.names).toEqual(["草稿库"]));
+    expect(result.current.collected.has("1")).toBe(false);
+    expect(db.fake.calls("subscription_collected")).toHaveLength(4);
   });
 
   it("两面墙交进同一页只读一份；一面墙交还后另一面仍持有，不重读", async () => {

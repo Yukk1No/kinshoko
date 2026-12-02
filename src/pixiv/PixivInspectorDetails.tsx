@@ -111,7 +111,7 @@ export function WorkDetails({
           </dd>
         </div>
         {places && (
-          <div>
+          <div className="pw-insp-places">
             <dt className="k-section-label">{t("browse.places")}</dt>
             <dd>{places}</dd>
           </div>

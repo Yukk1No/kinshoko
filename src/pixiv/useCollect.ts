@@ -75,9 +75,10 @@ function project(keys: readonly string[], snapshots: readonly MirrorSnapshot<Led
         if (receipt) collected.set(id, receipt);
       }
     }
+    // 还没读成过、最近一次失败了：重试的这段时间也算同一次失败，读成了才算过去。
+    if (snapshot.value === null && snapshot.error !== null) error ??= snapshot.error;
     const state = reading(snapshot);
     if (state.kind === "pending") return;
-    if (state.kind === "failed") error ??= state.error;
     const into = state.kind === "ready" ? resolved : failed;
     for (const work of batchWorks(key)) into.add(work.workId);
   });
@@ -124,12 +125,15 @@ export function useCollect(feedback: Feedback | null = null) {
     };
   }, []);
 
-  // 读不到已收标记时说一次；墙照常显示，读不到的按“未收”。
+  // 读不到已收标记时说一次：一直读不成（重试又失败）也只说这一次，全都读成了才复位。墙照常显示，读不到的按“未收”。
+  const failure = useRef<unknown>(null);
+  if (ledger.error === null) failure.current = null;
+  else failure.current ??= ledger.error;
   const reportRead = useCallback(
     (error: unknown) => toastRef.current?.error(t("browse.collectedReadFailed", { error: errorText(error) })),
     [t],
   );
-  useMirrorErrorReport(ledger.error, reportRead);
+  useMirrorErrorReport(failure.current, reportRead);
 
   /**
    * 一面墙把读回来的作品按页交进来，返回交还的函数（放在 effect 里：墙换页、卸载时交还）。
@@ -143,7 +147,15 @@ export function useCollect(feedback: Feedback | null = null) {
       held.current.set(key, count + 1);
       if (!count) added = true;
     }
-    if (added) setKeys([...held.current.keys()]);
+    if (added) {
+      setKeys([...held.current.keys()]);
+      // 墙读到新的一页时，之前没读成的页再试一次（不另设定时重试）。
+      for (const key of held.current.keys()) {
+        const snapshot = collectedLedger.snapshot(key);
+        if (!mine.includes(key) && snapshot.value === null && snapshot.error !== null && !snapshot.refreshing)
+          collectedLedger.invalidate(key);
+      }
+    }
     return () => {
       let removed = false;
       for (const key of mine) {

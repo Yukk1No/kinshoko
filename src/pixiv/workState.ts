@@ -77,7 +77,8 @@ export function workState(
     allCollected,
     held: !animation && (unverified || collectedPages > 0),
     unverified,
-    partial: !animation && !unverified && collectedPages > 0 && !allCollected,
+    // 只有知道缺哪几页时才能“补收其余 N 页”；pixiv 没给全各页、账本又说不缺时按“收进图库”收全部。
+    partial: !animation && !unverified && collectedPages > 0 && !allCollected && (receipt?.missing.length ?? 0) > 0,
     bookmarked,
   };
 }

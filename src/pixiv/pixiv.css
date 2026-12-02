@@ -290,6 +290,16 @@
   color: var(--ink);
 }
 
+/* 所在图库：名字可能又长又多，换行显示，不撑宽面板；与类别名顶端对齐。 */
+.pw-insp-state > .pw-insp-places {
+  align-items: start;
+}
+
+.pw-insp-places dd {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .pw-insp-state dd > svg {
   flex: none;
   color: var(--accent-strong);

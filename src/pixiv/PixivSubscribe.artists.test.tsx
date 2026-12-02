@@ -1,10 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { tipText } from "../test/tip";
 import type { NewSubscription } from "../bindings/NewSubscription";
 import { fake, list, place, renderHome, setList, stored } from "./PixivSubscribe.fixtures";
 import { inspectWork } from "../test/pixiv";
+import { invalidateCollected } from "./collectedLedger";
+
+// 搬移、撤销搬移之后已收账本要重读（#956）：照常重读，另外记下调用。
+vi.mock("./collectedLedger", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./collectedLedger")>();
+  return { ...actual, invalidateCollected: vi.fn(actual.invalidateCollected) };
+});
 
 const kobayashi = () => ({
   ...list[0],
@@ -209,6 +216,7 @@ describe("画师页", () => {
       },
     ];
     fake.on("subscription_move_old", () => ({ moved: 3, kept: 1, works }));
+    vi.mocked(invalidateCollected).mockClear();
     renderHome();
     await artistCards();
     const menu = await openMore("山田");
@@ -217,8 +225,10 @@ describe("画师页", () => {
     await waitFor(() => expect(fake.calls("subscription_move_old")).toHaveLength(1));
     expect(fake.calls("subscription_move_old")[0].args).toEqual({ ids: ["s-2"] });
     await screen.findByText("山田 以后收进「pixiv」，已收的 3 张也移过去了");
+    expect(invalidateCollected).toHaveBeenCalledTimes(1);
     fireEvent.click(await screen.findByRole("button", { name: "留在「参考库」" }));
     await waitFor(() => expect(fake.calls("subscription_undo_move")).toHaveLength(1));
+    await waitFor(() => expect(invalidateCollected).toHaveBeenCalledTimes(2));
     expect(fake.calls("subscription_undo_move")[0].args).toEqual({ works });
     // 只把图移回去，以后还是收进 pixiv。
     expect(fake.calls("subscription_set_library")).toHaveLength(1);
