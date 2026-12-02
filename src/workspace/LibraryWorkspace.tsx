@@ -6,7 +6,7 @@ import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { type ImportControl } from "../library/ImportMenu";
-import { fitPanes, isNarrow, usePaneFold, useWidth } from "../shell/paneFit";
+import { fitPanes, inspectorFloats, isNarrow, useFloatEscape, usePaneFold, useWidth } from "../shell/paneFit";
 import { usePanelSlide } from "../shell/usePanelSlide";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
@@ -14,6 +14,7 @@ import { scopeKey, Wall, type WallHandle, type BrowserCard } from "../wall/Wall"
 import { coversSelection, useStackSetsSetting, viewedPage } from "../wall/imageSets";
 import type { SelectAllCards } from "../wall/wallShared";
 import { WallFloats } from "../wall/WallFloats";
+import { focusWallCard } from "../wall/wallFocus";
 import { WallMenu } from "../wall/WallMenu";
 import { SelectionActionGate } from "../wall/SelectionActionGate";
 import { WallEmptyAction } from "./WallEmptyAction";
@@ -173,6 +174,7 @@ export function LibraryWorkspace({
   // 窄窗口里侧栏与详情面板按余量一起让位，主区不低于 300（#274）。
   const [appBody, setAppBody] = useState<HTMLDivElement | null>(null);
   const bodyWidth = useWidth(appBody);
+  const inspectorFloating = inspectorFloats(bodyWidth);
   const inspector = useWorkspaceInspector({
     selected,
     setSelected,
@@ -186,7 +188,10 @@ export function LibraryWorkspace({
     inspectorWidth,
     inspectorShown,
     onInspectorShown,
-    fitPanel: (width) => fitPanes(bodyWidth, width, paneOpen && !isNarrow(bodyWidth, width)).inspector,
+    fitPanel: (width) =>
+      inspectorFloating
+        ? Math.min(width, bodyWidth)
+        : fitPanes(bodyWidth, width, paneOpen && !isNarrow(bodyWidth, width)).inspector,
   });
   const {
     selectionLibrary,
@@ -199,6 +204,22 @@ export function LibraryWorkspace({
     openSources,
   } = inspector;
   useInspectorShortcut(toggleInspector, hidden || viewing !== null);
+  const restoreInspectorFocus = useCallback(() => {
+    if (focusWallCard(wallHost.current)) return;
+    const label = t("viewer:tools.showInspector");
+    window.setTimeout(() => {
+      const button = [...(appBody?.querySelectorAll<HTMLButtonElement>(".topbar button") ?? [])].find(
+        (candidate) => candidate.getAttribute("aria-label") === label,
+      );
+      button?.focus({ preventScroll: true });
+    }, 0);
+  }, [appBody, t]);
+  useFloatEscape(inspectorOpen && inspectorFloating, inspector.closeInspector, {
+    pane: "inspector",
+    disabled: hidden || viewerOpen,
+    focusWithin: inspector.inspectorElement,
+    restoreFocus: restoreInspectorFocus,
+  });
   const [sidebarElement, setSidebarElement] = useState<HTMLElement | null>(null);
   const panes = usePaneFold({
     body: bodyWidth,
@@ -210,7 +231,10 @@ export function LibraryWorkspace({
   // 窄窗口里两边会一起让位或收回，变化一并算进终点。
   const panelSlide = usePanelSlide([
     { element: sidebarElement, finalWidth: panes.floating ? null : panes.sidebar },
-    { element: inspector.inspectorElement, finalWidth: inspectorOpen ? inspector.shownWidth : 0 },
+    {
+      element: inspector.inspectorElement,
+      finalWidth: inspectorFloating ? null : inspectorOpen ? inspector.shownWidth : 0,
+    },
   ]);
 
   // 图片墙的右键菜单与卡片快捷键（#102）。
@@ -370,6 +394,7 @@ export function LibraryWorkspace({
               {/* 图片墙右下角：打标图标（#144）在图片大小浮岛（#102 方案 C3，与 Ctrl+滚轮缩放成对）的左边。
               选了两张及以上时底部升起多选悬浮栏（#98，#180），右下角收成圆形按钮让位；查看器打开时悬浮栏隐藏。 */}
               <WallFloats
+                inspectorElement={inspectorFloating ? inspector.inspectorElement : null}
                 tagging={(collapsed) => (
                   <TaggingActivity
                     collapsed={collapsed}
@@ -421,6 +446,7 @@ export function LibraryWorkspace({
           {!hidden && (
             <WorkspaceInspector
               inspector={inspector}
+              floating={inspectorFloating}
               status={status}
               safe={safe}
               safeModeScope={safeModeScope}

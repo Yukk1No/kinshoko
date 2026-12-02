@@ -22,8 +22,10 @@ export function WorkspaceInspector({
   setSelected,
   onError,
   onInspectorWidth,
+  floating,
 }: {
   inspector: WorkspaceInspectorState;
+  floating: boolean;
   status: WorkspaceStatus | null;
   safe: boolean;
   safeModeScope?: SafeModeScope;
@@ -63,6 +65,7 @@ export function WorkspaceInspector({
       data-selection={inspected?.id ?? selectionKey}
       data-collapsed={!inspectorOpen}
       data-resizing={draggedWidth !== null}
+      data-float={floating || undefined}
       aria-hidden={!inspectorOpen}
       inert={!inspectorOpen}
     >

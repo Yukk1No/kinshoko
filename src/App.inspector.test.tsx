@@ -5,6 +5,7 @@ import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import { doubleClick } from "./App.fixtures";
 import { shellSettings } from "./test/backend";
+import { resize } from "./test/platform";
 import {
   backend,
   opened,
@@ -67,6 +68,77 @@ describe("选择变化时", () => {
     expect(opened()).toBe(true);
     fireEvent.keyDown(document.body, { key: "I" });
     expect(opened()).toBe(false);
+  });
+
+  it("窄工作区里详情面板浮起：主区宽度不变，Esc 先收详情再收侧栏，焦点还给当前格", async () => {
+    // jsdom 不排版：这里按真实布局模拟——详情面板一旦不占主区宽度（data-float），墙宽就不变。
+    const widthGetter = function (this: HTMLElement) {
+      if (this.classList.contains("wall")) {
+        const inspector = document.querySelector<HTMLElement>("aside.inspector");
+        const docked = inspector?.dataset.collapsed === "false" && !inspector.hasAttribute("data-float");
+        return docked ? 210 : 490;
+      }
+      return 490;
+    };
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: widthGetter });
+    await start(undefined, false);
+    const card = tile("a1");
+    const wall = document.querySelector<HTMLElement>(".wall");
+    if (!wall) throw new Error("没有墙");
+    const width = wall.clientWidth;
+    fireEvent.click(card);
+    fireEvent.keyDown(document.body, { key: "i" });
+    await waitFor(() => expect(opened()).toBe(true));
+    const inspector = panel()!;
+    await waitFor(() => expect(inspector.hasAttribute("data-float")).toBe(true));
+    expect(wall.clientWidth).toBe(width);
+
+    // 查看器开着时 Esc 仍先回墙，详情面板不收。
+    doubleClick(card);
+    await viewed("L1/i1");
+    fireEvent.keyDown(viewer(), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "原图查看器" })).toBeNull());
+    expect(opened()).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(card));
+
+    const expand = await screen.findByRole("button", { name: "展开侧栏" });
+    fireEvent.click(expand);
+    const sidebar = document.querySelector<HTMLElement>(".sidebar-slot");
+    if (!sidebar) throw new Error("没有侧栏");
+    expect(sidebar.hasAttribute("data-float")).toBe(true);
+    const collapse = within(inspector).getByRole("button", { name: "收起详情" });
+    collapse.focus();
+    const composing = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    Object.defineProperty(composing, "isComposing", { value: true });
+    fireEvent(collapse, composing);
+    expect(opened()).toBe(true);
+    fireEvent.keyDown(collapse, { key: "Escape" });
+    expect(opened()).toBe(false);
+    expect(document.activeElement).toBe(card);
+    expect(sidebar.dataset.collapsed).toBe("false");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(sidebar.dataset.collapsed).toBe("true");
+  });
+
+  it("详情面板浮起时，通知右边界让到面板左边", async () => {
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 490 });
+    await start(undefined, false);
+    fireEvent.keyDown(document.body, { key: "i" });
+    await waitFor(() => expect(opened()).toBe(true));
+    const inspector = panel()!;
+    await waitFor(() => expect(inspector.hasAttribute("data-float")).toBe(true));
+    const host = document.querySelector<HTMLElement>(".wall-host");
+    const corner = document.querySelector<HTMLElement>(".k-wall-corner");
+    if (!host || !corner) throw new Error("没有通知锚点");
+    const rect = (left: number, right: number, bottom: number, width: number) =>
+      ({ x: left, y: 0, top: 0, left, right, bottom, width, height: bottom, toJSON: () => ({}) }) as DOMRect;
+    host.getBoundingClientRect = () => rect(0, 490, 768, 490);
+    inspector.getBoundingClientRect = () => rect(170, 490, 768, 320);
+    act(() => resize(inspector));
+    const inset = Number.parseFloat(getComputedStyle(corner).right) || 0;
+    const root = document.documentElement.style;
+    expect(root.getPropertyValue("--k-notice-right")).toBe(`${Math.round(window.innerWidth - 170 + inset)}px`);
+    expect(root.getPropertyValue("--k-notice-max")).toBe(`${Math.max(0, Math.round(170 - 2 * inset))}px`);
   });
 
   it("启动时的设置回得晚，也不把画师刚开的面板盖回关着", async () => {
