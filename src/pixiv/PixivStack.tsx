@@ -9,6 +9,7 @@ import { stackInset, stackPaper } from "../wall/stackPaper";
 import { CAP_RATIO } from "../wall/wallShared";
 import { CollectedBadge, CornerButton, cardBefore } from "./PixivCardCorners";
 import type { CollectOptions } from "./useCollect";
+import type { WorkReceipt } from "./workState";
 
 // 订阅墙上的一摞与托盘里的页（#734）。一摞只是浏览多页作品的样子：不建图集，没收进图库的页也不是参考图。
 
@@ -137,7 +138,7 @@ export const PixivPageCard = memo(function PixivPageCard({
   on,
   collected,
   busy,
-  libraries,
+  receipt,
   onCollect,
   itemProps,
   toggleSelect,
@@ -149,9 +150,10 @@ export const PixivPageCard = memo(function PixivPageCard({
   width: number;
   height: number;
   on: boolean;
+  /** 这一页能证实已收（旧版多页记录只知道作品级已收，页上不标）。 */
   collected: boolean;
   busy: boolean;
-  libraries?: readonly string[];
+  receipt?: WorkReceipt;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   itemProps?: WallCardItemProps;
   toggleSelect: () => void;
@@ -177,10 +179,8 @@ export const PixivPageCard = memo(function PixivPageCard({
           bottomStart: (
             <CollectedBadge
               busy={busy && !collected}
-              collected={collected ? 1 : 0}
-              total={1}
-              all={collected}
-              libraries={libraries}
+              state={{ collectedPages: collected ? 1 : 0, pages: 1, allCollected: collected, unverified: false }}
+              receipt={receipt}
             />
           ),
         }}

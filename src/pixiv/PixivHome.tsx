@@ -91,7 +91,7 @@ function PixivHomeView({ safe, status, subs, inspector, frame }: SharedHome) {
   const feedback = useFeedback(subs);
   /** 画师页 ⋯ 里打开的“收取范围”。 */
   const [settings, setSettings] = useState<Subscription | null>(null);
-  const collecting = useCollect(undefined, feedback);
+  const collecting = useCollect(feedback);
   const [searching, setSearching] = useState(false);
   const [text, setText] = useState("");
   const [kind, setKind] = useState<SearchKind>("works");

@@ -118,8 +118,9 @@ function ArtistWorkWall({
   const sections = useMemo<WallSection[]>(() => [{ key: feed.kind, works: state.works }], [feed.kind, state.works]);
   const density = usePixivDensity();
   const allWorks = useMemo(() => sections.flatMap((s) => s.works), [sections]);
+  // 读回来的作品按页交给已收账本（#956）；换墙或卸载时交还。
   const { track } = collecting;
-  useEffect(() => track(allWorks), [allWorks, track]);
+  useEffect(() => track(state.batches), [state.batches, track]);
   const learn = useFeedbackContext()?.learn;
   useEffect(() => learn?.(allWorks.map((w) => [w.artist.userId, w.followed])), [allWorks, learn]);
   const empty = state.done && !state.loading && !state.error && !state.works.length;
@@ -130,7 +131,6 @@ function ArtistWorkWall({
         density={density ?? undefined}
         safe={safe}
         collected={collecting.collected}
-        libraries={collecting.libraries}
         busy={collecting.busy}
         onCollect={collecting.collect}
         onCollectMany={collecting.collectMany}

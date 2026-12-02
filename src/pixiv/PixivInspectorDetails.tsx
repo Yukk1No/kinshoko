@@ -4,6 +4,7 @@ import {
   ExternalLink,
   FolderInput,
   Heart,
+  Images,
   MoreHorizontal,
   RotateCw,
 } from "kubai-icons-react/line";
@@ -14,9 +15,11 @@ import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { Menu, MenuItem, MenuPopup } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { FollowButton } from "./FollowButton";
+import { pageTarget, useOpenCollectedContext, workTarget } from "./openCollected";
+import { collectedPlaces } from "./PixivCardCorners";
 import type { Collecting } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
-import { heartAction, workState } from "./workState";
+import { heartAction, pageCollected, workState } from "./workState";
 
 // 订阅页详情面板的内容（#733，从 PixivInspector.tsx 原样移出）：一件作品、托盘里的页、几件作品。
 
@@ -36,7 +39,10 @@ export function WorkDetails({
 }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
-  const state = workState(work, collecting.collected.get(work.id), feedback?.bookmarked(work) ?? work.bookmarked);
+  const openCollected = useOpenCollectedContext();
+  const receipt = collecting.collected.get(work.id);
+  const state = workState(work, receipt, feedback?.bookmarked(work) ?? work.bookmarked);
+  const places = state.held ? collectedPlaces(t, receipt) : null;
   const following = feedback ? (feedback.followed(work.artist.userId) ?? work.followed) : null;
   const busy = collecting.busy.has(work.id);
   const bookmarking = feedback?.bookmarkPending(work.id) ?? false;
@@ -44,9 +50,12 @@ export function WorkDetails({
   const from = (e: { currentTarget: Element }) => e.currentTarget.closest(".pw-inspector");
   const panel = () => document.querySelector(".pw-inspector");
   const collectable = !state.animation;
-  // 唯一的实底按钮（#736）：没收藏时是心形动作（收藏，或图已收齐时只在 pixiv 收藏），已收藏但还有页没收时是收进图库。
+  // 唯一的实底按钮（#736）：没收藏时是心形动作（收藏，或图已收齐时只在 pixiv 收藏），已收藏但还有页没收时是收进图库
+  // （收了几页、知道缺哪几页时是“补收其余 N 页”，只收缺的页）。
   const heart = heartAction(state, !!feedback);
   const primary = heart ?? (collectable && !state.allCollected ? "collect" : null);
+  const rest = state.pages - state.collectedPages;
+  const collectLabel = state.partial ? t("browse.collectRest", { count: rest }) : t("browse.collect");
   return (
     <div className="pw-insp">
       <button type="button" className="pw-insp-preview" aria-label={t("browse.viewFull")} onClick={() => onOpen(work)}>
@@ -89,10 +98,10 @@ export function WorkDetails({
               t("browse.animationSkipped")
             ) : busy ? (
               t("browse.collecting")
-            ) : state.collectedPages > 0 ? (
+            ) : state.held ? (
               <>
                 <Check size={14} strokeWidth={2} trigger="none" />
-                {state.allCollected
+                {state.allCollected || state.unverified
                   ? t("browse.collected")
                   : t("browse.collectedSome", { count: state.collectedPages, total: state.pages })}
               </>
@@ -101,6 +110,12 @@ export function WorkDetails({
             )}
           </dd>
         </div>
+        {places && (
+          <div className="pw-insp-places">
+            <dt className="k-section-label">{t("browse.places")}</dt>
+            <dd>{places}</dd>
+          </div>
+        )}
         <div>
           <dt className="k-section-label">{t("browse.pixivState")}</dt>
           <dd data-on={state.bookmarked || undefined}>
@@ -136,9 +151,9 @@ export function WorkDetails({
             type="button"
             className="k-btn is-primary"
             disabled={busy}
-            onClick={(e) => collecting.collect(work, { from: from(e) })}
+            onClick={(e) => collecting.collect(work, { missing: state.partial, from: from(e) })}
           >
-            {t("browse.collect")}
+            {collectLabel}
           </button>
         )}
         <Tip label={t("browse.openOnPixiv")}>
@@ -153,22 +168,27 @@ export function WorkDetails({
             <ExternalLink size={16} strokeWidth={1.75} trigger="parent" />
           </a>
         </Tip>
-        {(collectable || (feedback && state.bookmarked)) && (
+        {(collectable || (feedback && state.bookmarked) || (openCollected && state.held)) && (
           <Menu.Root>
             <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={t("browse.moreActions")}>
               <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
             </Menu.Trigger>
             <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
+              {openCollected && state.held && (
+                <MenuItem icon={menuIcon(Images)} onClick={() => openCollected(workTarget(work))}>
+                  {t("browse.openCollected")}
+                </MenuItem>
+              )}
               {collectable && !state.allCollected && primary !== "collect" && (
                 <MenuItem
                   icon={menuIcon(ArrowDownToLine)}
                   disabled={busy}
-                  onClick={() => collecting.collect(work, { from: panel() })}
+                  onClick={() => collecting.collect(work, { missing: state.partial, from: panel() })}
                 >
-                  {t("browse.collect")}
+                  {collectLabel}
                 </MenuItem>
               )}
-              {collectable && state.allCollected && (
+              {collectable && (state.allCollected || state.unverified) && (
                 <MenuItem
                   icon={menuIcon(RotateCw)}
                   disabled={busy}
@@ -227,12 +247,14 @@ export function PageDetails({
   onOpen: (work: PixivWork, page?: number) => void;
 }) {
   const { t } = useTranslation("subscriptions");
-  const collected = collecting.collected.get(work.id);
-  const state = workState(work, collected);
+  const openCollected = useOpenCollectedContext();
+  const receipt = collecting.collected.get(work.id);
+  const state = workState(work, receipt);
   const busy = collecting.busy.has(work.id);
   const single = pages.length === 1;
   const page = pages[0];
-  const done = pages.filter((p) => collected?.has(work.pages[p].sourcePage)).length;
+  // 旧版多页记录不知道收的是哪几页：页上不说收没收，也不按页跳到图库。
+  const done = pages.filter((p) => pageCollected(receipt, work.pages[p].sourcePage)).length;
   const allCollected = done === pages.length;
   const src = pixivImageSrc(work.pages[page]?.preview ?? "");
   const from = (e: { currentTarget: Element }) => e.currentTarget.closest(".pw-inspector");
@@ -260,25 +282,29 @@ export function PageDetails({
         </p>
       </div>
       <dl className="pw-insp-state">
-        <div>
-          <dt className="k-section-label">{single ? t("browse.thisPage") : t("browse.libraryState")}</dt>
-          <dd data-on={done > 0 || undefined}>
-            {busy ? (
-              t("browse.collecting")
-            ) : done > 0 ? (
-              <>
-                <Check size={14} strokeWidth={2} trigger="none" />
-                {allCollected ? t("browse.collected") : t("browse.collectedSome", { count: done, total: pages.length })}
-              </>
-            ) : (
-              t("browse.notCollected")
-            )}
-          </dd>
-        </div>
+        {!state.unverified && (
+          <div>
+            <dt className="k-section-label">{single ? t("browse.thisPage") : t("browse.libraryState")}</dt>
+            <dd data-on={done > 0 || undefined}>
+              {busy ? (
+                t("browse.collecting")
+              ) : done > 0 ? (
+                <>
+                  <Check size={14} strokeWidth={2} trigger="none" />
+                  {allCollected
+                    ? t("browse.collected")
+                    : t("browse.collectedSome", { count: done, total: pages.length })}
+                </>
+              ) : (
+                t("browse.notCollected")
+              )}
+            </dd>
+          </div>
+        )}
         <div>
           <dt className="k-section-label">{t("browse.wholeWork")}</dt>
-          <dd data-on={state.collectedPages > 0 || undefined}>
-            {state.allCollected
+          <dd data-on={state.held || undefined}>
+            {state.allCollected || state.unverified
               ? t("browse.collected")
               : state.collectedPages > 0
                 ? t("browse.collectedSome", { count: state.collectedPages, total: state.pages })
@@ -305,6 +331,11 @@ export function PageDetails({
             <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
           </Menu.Trigger>
           <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
+            {openCollected && single && done > 0 && (
+              <MenuItem icon={menuIcon(Images)} onClick={() => openCollected(pageTarget(work, page))}>
+                {t("browse.openCollected")}
+              </MenuItem>
+            )}
             {allCollected && (
               <MenuItem
                 icon={menuIcon(RotateCw)}

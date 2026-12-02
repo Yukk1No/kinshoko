@@ -11,7 +11,7 @@ import { usePixivInspectorContext, WallActiveContext } from "./PixivInspector";
 import { stackable } from "./PixivStack";
 import { PixivViewer } from "./PixivViewer";
 import { type MenuTarget, WorkMenu } from "./PixivWallParts";
-import type { CollectedLibraries, CollectedPages, CollectOptions } from "./useCollect";
+import type { CollectedPages, CollectManyOptions, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { usePixivSeal } from "./usePixivSeal";
 import { usePixivTray } from "./usePixivTray";
@@ -25,7 +25,6 @@ export type { WallSection } from "./pixivWallItems";
 const NEAR_END = 1200;
 
 const NOTHING_COLLECTED: CollectedPages = new Map();
-const NO_LIBRARIES: CollectedLibraries = new Map();
 const NOTHING_BUSY: ReadonlySet<string> = new Set();
 const NOTHING_SELECTED: ReadonlySet<string> = new Set();
 
@@ -42,7 +41,6 @@ export function PixivWall({
   safe,
   density = TARGET,
   collected = NOTHING_COLLECTED,
-  libraries = NO_LIBRARIES,
   busy = NOTHING_BUSY,
   onCollect,
   onCollectMany,
@@ -54,12 +52,11 @@ export function PixivWall({
   sections: WallSection[];
   safe: boolean;
   density?: number;
+  /** 已收账本（收了哪几页、收进了哪些图库）。 */
   collected?: CollectedPages;
-  /** 收进的图库的名字（悬停在“已收”的勾上时写）。 */
-  libraries?: CollectedLibraries;
   busy?: ReadonlySet<string>;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
-  onCollectMany?: (works: PixivWork[], mode: BatchMode) => void;
+  onCollectMany?: (works: PixivWork[], mode: BatchMode, options?: CollectManyOptions) => void;
   /** 一次批量处理还没做完。 */
   batching?: boolean;
   onNearEnd?: () => void;
@@ -159,7 +156,6 @@ export function PixivWall({
 
   const cardAdapter = pixivCardAdapter({
     collected,
-    libraries,
     busy,
     feedback,
     canCollect: !!onCollect,

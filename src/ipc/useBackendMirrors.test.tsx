@@ -1,0 +1,54 @@
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, expect, it } from "vitest";
+import { createBackendMirror } from "./backendMirror";
+import { useBackendMirrors } from "./useBackendMirror";
+
+// 一组键的镜像（#956 订阅墙按页读已收账本）：键增减时只读新来的键，留下的键不重读；走掉的键退订。
+
+afterEach(cleanup);
+
+function counting() {
+  const reads: string[] = [];
+  const mirror = createBackendMirror<string, string>({
+    read: async (key) => {
+      reads.push(key);
+      return `v:${key}`;
+    },
+  });
+  return { mirror, reads };
+}
+
+it("加一个键只读这个键，快照与键一一对应", async () => {
+  const { mirror, reads } = counting();
+  const { result, rerender } = renderHook(({ keys }) => useBackendMirrors(mirror, keys), {
+    initialProps: { keys: ["a"] as readonly string[] },
+  });
+  await waitFor(() => expect(result.current[0]?.value).toBe("v:a"));
+  rerender({ keys: ["a", "b"] });
+  await waitFor(() => expect(result.current.map((s) => s.value)).toEqual(["v:a", "v:b"]));
+  expect(reads).toEqual(["a", "b"]);
+});
+
+it("没有变化时返回同一个数组；去掉的键退订，再加回来重新读", async () => {
+  const { mirror, reads } = counting();
+  const { result, rerender } = renderHook(({ keys }) => useBackendMirrors(mirror, keys), {
+    initialProps: { keys: ["a", "b"] as readonly string[] },
+  });
+  await waitFor(() => expect(result.current.every((s) => s.value !== null)).toBe(true));
+  const before = result.current;
+  rerender({ keys: ["a", "b"] });
+  expect(result.current).toBe(before);
+  rerender({ keys: ["a"] });
+  await act(async () => {});
+  rerender({ keys: ["a", "b"] });
+  await waitFor(() => expect(result.current[1]?.value).toBe("v:b"));
+  expect(reads).toEqual(["a", "b", "b"]);
+});
+
+it("卸载时全部退订", async () => {
+  const { mirror } = counting();
+  const { result, unmount } = renderHook(() => useBackendMirrors(mirror, ["a"]));
+  await waitFor(() => expect(result.current[0]?.value).toBe("v:a"));
+  unmount();
+  expect(mirror.snapshot("a").value).toBeNull();
+});

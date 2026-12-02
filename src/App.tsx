@@ -12,6 +12,7 @@ import { DialogShell } from "./ui/DialogShell";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { ShellSettingsView } from "./bindings/ShellSettingsView";
 import type { LibraryInfo } from "./bindings/LibraryInfo";
+import type { WorkspaceCard } from "./bindings/WorkspaceCard";
 import { appInfo, openLastLibrary, safeMode, changeSetting, uiScale } from "./ipc";
 import { useBackendMirror } from "./ipc/useBackendMirror";
 import { workspaceStatusKey, workspaceStatusMirror } from "./workspace/workspaceStatusMirror";
@@ -39,6 +40,7 @@ import { releaseStartup, startupLibraryOpened } from "./startupGate";
 import { logFailure } from "./runLog";
 import { StartupSplash } from "./shell/StartupSplash";
 import { LoginExpiredNotice, SubscriptionSection, useSubscriptionSection } from "./subscriptions/SubscriptionSection";
+import { OpenCollectedContext, useOpenCollected } from "./pixiv/openCollected";
 import { usePageSwap } from "./shell/usePageSwap";
 import { useMainPageKeymap } from "./shell/useMainPageKeymap";
 import { errorText } from "./ipc/commandError";
@@ -146,6 +148,17 @@ function MainWindow() {
   }, []);
   const { uiScalePercent, uiScaleWriting, acceptUiScale, chooseUiScale } = useUiScaleChoice(toast);
   const { safe, lensSafe, acceptSafe, toggleSafe } = useSafeMode();
+  /** 订阅页“在图库里查看”（#956）解析好的参考图：切回图片页，在查看器里直接打开，不再读一次。 */
+  const [cardRequest, setCardRequest] = useState<{ card: WorkspaceCard; stamp: number } | null>(null);
+  const openCollected = useOpenCollected({
+    safe: lensSafe,
+    here: subscriptions.page !== null,
+    open: (card) => {
+      // 同一次提交：图片页的筛选、文件夹与侧栏都不动，查看器打开这张图。
+      setSection("browse");
+      setCardRequest((last) => ({ card, stamp: (last?.stamp ?? 0) + 1 }));
+    },
+  });
 
   // 钉图菜单“在 Kinshoko 中打开”（#106）：参考图在查看器里打开，截图打开截图历史。
   useOpenInKinshoko((request) => {
@@ -302,6 +315,7 @@ function MainWindow() {
                     captureRequest={captureRequest}
                     onCaptureRequestHandled={collectionHandled}
                     referenceRequest={referenceRequest}
+                    cardRequest={cardRequest}
                     section={section}
                     paneOpen={paneOpen && !swap.paneHeld}
                     onPaneToggle={togglePane}
@@ -326,19 +340,21 @@ function MainWindow() {
                     unfinishedTaggingRequest={unfinishedRequest}
                   />
                 )}
-                <SubscriptionSection
-                  subscriptions={subscriptions}
-                  swap={swap.phase}
-                  safe={lensSafe}
-                  onOpenSettings={() => openSettings("subscriptions")}
-                  density={{ value: density, onCommit: changeDensity }}
-                  inspector={{
-                    shown: inspectorShown,
-                    onShown: changeInspectorShown,
-                    width: inspectorWidth,
-                    onWidth: changeInspectorWidth,
-                  }}
-                />
+                <OpenCollectedContext value={openCollected}>
+                  <SubscriptionSection
+                    subscriptions={subscriptions}
+                    swap={swap.phase}
+                    safe={lensSafe}
+                    onOpenSettings={() => openSettings("subscriptions")}
+                    density={{ value: density, onCommit: changeDensity }}
+                    inspector={{
+                      shown: inspectorShown,
+                      onShown: changeInspectorShown,
+                      width: inspectorWidth,
+                      onWidth: changeInspectorWidth,
+                    }}
+                  />
+                </OpenCollectedContext>
                 {empty && !subscriptions.page && (
                   <EmptyWorkspace
                     hasProviders={hasProviders}

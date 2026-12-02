@@ -6,6 +6,8 @@ import { subscriptionBrowse } from "../ipc/pixivBrowse";
 /** 一条作品流读到哪了。 */
 export type FeedState = {
   works: PixivWork[];
+  /** 按读回来的页分好的作品（去掉重复后，每页一组；没有新作品的页不留空组）：已收账本按页读。 */
+  batches: readonly (readonly PixivWork[])[];
   /** 正在读下一页。 */
   loading: boolean;
   /** 上一次读页失败的原因；再读一页时清掉。 */
@@ -16,7 +18,7 @@ export type FeedState = {
   pages: number;
 };
 
-const EMPTY: FeedState = { works: [], loading: false, error: null, done: false, pages: 0 };
+const EMPTY: FeedState = { works: [], batches: [], loading: false, error: null, done: false, pages: 0 };
 
 /**
  * 应用内浏览（#461）的一条作品流：第一页在挂上时读，之后由 `more` 往下翻。同一个作品只留第一次出现的
@@ -52,7 +54,14 @@ export function usePixivFeed(
         setState((s) => {
           const seen = new Set(s.works.map((w) => w.id));
           const fresh = page.works.filter((w) => !seen.has(w.id) && seen.add(w.id));
-          return { works: [...s.works, ...fresh], loading: false, error: null, done, pages: s.pages + 1 };
+          return {
+            works: [...s.works, ...fresh],
+            batches: fresh.length ? [...s.batches, fresh] : s.batches,
+            loading: false,
+            error: null,
+            done,
+            pages: s.pages + 1,
+          };
         });
       },
       (error: unknown) => {

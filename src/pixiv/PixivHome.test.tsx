@@ -211,7 +211,7 @@ describe("订阅页主区", () => {
     fireEvent.click(screen.getByRole("option", { name: "作品3，画师" }), { ctrlKey: true });
     fireEvent.contextMenu(screen.getByRole("option", { name: "作品3，画师" }));
     menu = await screen.findByRole("menu", { name: "已选 2 件" });
-    expect(labels(menu)).toEqual(["收藏", "收进图库"]);
+    expect(labels(menu)).toEqual(["收藏", "收进图库", "收到别处…"]);
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /详情/ }));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(screen.getByRole("complementary", { name: "详情" })).toBeTruthy();

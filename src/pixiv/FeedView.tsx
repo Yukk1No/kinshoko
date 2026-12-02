@@ -32,9 +32,9 @@ function FeedWall({ feed, safe, collecting, onArtist, onlyUncollected = false }:
   const state = usePixivFeed(feed);
   // 藏起来保活的墙（新作、推荐里眼下没看的那面）不自己读下一页。
   const active = useContext(WallActiveContext);
-  // 读回来的作品都去问已收标记，筛掉的也问：不问就永远不知道它收没收。
+  // 读回来的作品按页交给已收账本，筛掉的也交：不问就永远不知道它收没收。墙换掉或卸载时交还。
   const { track } = collecting;
-  useEffect(() => track(state.works), [state.works, track]);
+  useEffect(() => track(state.batches), [state.batches, track]);
   // 我的收藏里记下每件是公开还是非公开收藏的：取消收藏后“撤销”按原样收回去。
   const learnVisibility = useFeedbackContext()?.learnVisibility;
   const bookmarkedAs = feed.kind === "bookmarks" ? feed.private : null;

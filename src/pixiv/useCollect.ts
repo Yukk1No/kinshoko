@@ -1,78 +1,107 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import type { Received } from "../bindings/Received";
+import type { CollectSelection } from "../bindings/CollectSelection";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import { errorText } from "../ipc";
-import { subscriptionCollect, subscriptionCollected } from "../ipc/pixivBrowse";
+import type { MirrorSnapshot } from "../ipc/backendMirror";
+import { subscriptionCollect } from "../ipc/pixivBrowse";
+import { useBackendMirrors, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { destinationAvailable, useSaveDestination } from "../library/SaveDestination";
 import { useOptionalToast } from "../ui/Toast";
+import {
+  batchHas,
+  batchKey,
+  batchWorks,
+  collectedLedger,
+  type Ledger,
+  ledgerSettled,
+  reading,
+} from "./collectedLedger";
 import { flyToLibrary } from "./flyToLibrary";
 import type { Feedback } from "./useFeedback";
-import { type BatchMode, type BatchOutcome, batchSteps, workState } from "./workState";
+import { type BatchMode, type BatchOutcome, batchSteps, type WorkReceipt, workReceipt, workState } from "./workState";
 
-/** 作品 id → 已收进（任一个）资料库的页。 */
-export type CollectedPages = ReadonlyMap<string, ReadonlySet<number>>;
+/** 作品 id → 账本里的这件作品（只有收进过图库的作品才在里面）。 */
+export type CollectedPages = ReadonlyMap<string, WorkReceipt>;
 
 /**
- * 已收标记读到哪了（#955）。没在 `resolved` 也没在 `unreadable` 里的作品还没读完，不知道收没收；
+ * 已收标记读到哪了（#955）。没在 `resolved` 也没在 `unreadable` 里的作品还没读完（含正在重读），不知道收没收；
  * `resolved` 里的作品读过了，`collected` 里没有它就是一页也没收；`unreadable` 里的读失败了，界面按“未收”显示，不卡住。
  */
 export type CollectLookup = { resolved: ReadonlySet<string>; unreadable: ReadonlySet<string> };
 
-/** 作品 id → 收进的资料库的名字（悬停在“已收”上时显示）；读不到名字的库不在里面。 */
-export type CollectedLibraries = ReadonlyMap<string, readonly string[]>;
-
 /**
- * 收图的方式。`pages` 为空时收全部页；`choose` 时先选保存目标；`again` 时已收的页也再收一次；
- * `bookmark` 时同时在 pixiv 收藏（#461 第 5 步：“收藏”是一个动作）。`from` 是点下去的那张卡（或详情面板、
- * 全图），收好后从它飞一张缩略图到图标轨上的图库图标（#448）。
+ * 收图的方式。`pages` 为空时收全部页；`missing` 时只补收还没收的页（账本知道缺哪几页时）；`choose` 时先选保存目标；
+ * `again` 时已收的页也再收一次；`bookmark` 时同时在 pixiv 收藏（#461 第 5 步：“收藏”是一个动作）。`from` 是点下去的
+ * 那张卡（或详情面板、全图），收好后从它飞一张缩略图到图标轨上的图库图标（#448）。
  */
 export type CollectOptions = {
   pages?: number[] | null;
+  missing?: boolean;
   choose?: boolean;
   again?: boolean;
   bookmark?: boolean;
   from?: Element | null;
 };
 
-const NO_WORKS: PixivWork[] = [];
+/** 多选的批量处理：`choose` 时先选保存目标（“收到别处…”）。 */
+export type CollectManyOptions = { choose?: boolean };
 
 /** 等画师选保存目标的那一次：单件作品的收图（`batch` 为空），或几件作品的批量处理。 */
 type Asking = { works: PixivWork[]; options: CollectOptions; batch: BatchMode | null };
 
-function libraryNames(map: CollectedLibraries, ids: string[], rows: Received[]): CollectedLibraries {
-  const next = new Map(map);
-  for (const id of ids) next.delete(id);
-  for (const row of rows) {
-    const names = [...new Set(row.libraries.flatMap((library) => (library.name ? [library.name] : [])))];
-    if (names.length) next.set(row.workId, names);
+function selection(work: PixivWork, options: CollectOptions, again: boolean): CollectSelection {
+  if (options.pages) {
+    return { kind: "pages", pages: options.pages.flatMap((index) => work.pages[index]?.sourcePage ?? []), again };
   }
-  return next;
+  if (options.missing && !again) return { kind: "missing" };
+  return { kind: "all", again };
 }
 
-function merge(map: CollectedPages, ids: string[], rows: Received[]): Map<string, Set<number>> {
-  const next = new Map(map as Map<string, Set<number>>);
-  for (const id of ids) next.delete(id);
-  for (const row of rows) {
-    const pages = next.get(row.workId) ?? new Set<number>();
-    for (const library of row.libraries) for (const page of library.pages) pages.add(page);
-    next.set(row.workId, pages);
-  }
-  return next;
+/** 各页的读取合成一份：显示用已接受的结果（重读中的旧结果照用），筛选只认读好了的。 */
+function project(keys: readonly string[], snapshots: readonly MirrorSnapshot<Ledger>[]) {
+  const collected = new Map<string, WorkReceipt>();
+  const resolved = new Set<string>();
+  const failed = new Set<string>();
+  let error: unknown = null;
+  keys.forEach((key, i) => {
+    const snapshot = snapshots[i];
+    if (!snapshot) return;
+    if (snapshot.value) {
+      for (const [id, row] of snapshot.value) {
+        const receipt = workReceipt(row);
+        if (receipt) collected.set(id, receipt);
+      }
+    }
+    // 还没读成过、最近一次失败了：重试的这段时间也算同一次失败，读成了才算过去。
+    if (snapshot.value === null && snapshot.error !== null) error ??= snapshot.error;
+    const state = reading(snapshot);
+    if (state.kind === "pending") return;
+    const into = state.kind === "ready" ? resolved : failed;
+    for (const work of batchWorks(key)) into.add(work.workId);
+  });
+  const unreadable = new Set([...failed].filter((id) => !resolved.has(id)));
+  const lookup: CollectLookup = { resolved, unreadable };
+  return { collected: collected as CollectedPages, lookup, error };
 }
 
 /**
- * 应用内浏览的收图（#461 第 3 步）：墙上作品的“已收”标记，以及把作品收进资料库。保存目标用这个入口
- * 上次亲手选的；第一次使用、记住的目标不在了或画师要换地方时先让画师选（`asking`）。
+ * 应用内浏览的收图（#461 第 3 步）：墙上作品的“已收”标记，以及把作品收进资料库。已收标记是后端账本
+ * （`collectedLedger`）的镜像：各面墙把读回来的每一页作品交进来（`track`），这里合成一份给墙、详情面板、菜单与
+ * 查看器共用。收图的回执只有数量，不当账本：写完只让含这件作品的页重读，重读落定才放下“正在收”。
+ * 保存目标用这个入口上次亲手选的；第一次使用、记住的目标不在了或画师要换地方时先让画师选（`asking`）。
  */
-export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | null = null) {
+export function useCollect(feedback: Feedback | null = null) {
   const { t } = useTranslation("subscriptions");
   const save = useSaveDestination();
-  const [collected, setCollected] = useState<CollectedPages>(new Map());
-  const [libraries, setLibraries] = useState<CollectedLibraries>(new Map());
-  const [lookup, setLookup] = useState<CollectLookup>({ resolved: new Set(), unreadable: new Set() });
+  /** 各面墙交进来的页（键 → 交了几次）：同一页在两面墙上只读一份。 */
+  const held = useRef(new Map<string, number>());
+  const [keys, setKeys] = useState<readonly string[]>([]);
+  const snapshots = useBackendMirrors(collectedLedger, keys);
+  const ledger = useMemo(() => project(keys, snapshots), [keys, snapshots]);
+  const { collected, lookup } = ledger;
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [asking, setAsking] = useState<Asking | null>(null);
   /** 一次批量处理正在做：做完之前不再开始第二次，免得两条队列同时写 pixiv。 */
@@ -87,71 +116,67 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
   const toast = useOptionalToast();
   const toastRef = useRef(toast);
   toastRef.current = toast;
-  const asked = useRef(new Set<string>());
   const writing = useRef(new Set<string>());
-  const refreshSeq = useRef(new Map<string, number>());
-  const alive = useRef(true);
+  const mounted = useRef(true);
   useEffect(() => {
-    alive.current = true;
+    mounted.current = true;
     return () => {
-      alive.current = false;
+      mounted.current = false;
     };
   }, []);
 
-  const refresh = useCallback((works: PixivWork[]) => {
-    const requests = [
-      ...new Map(works.map((work) => [work.id, { workId: work.id, pageCount: work.pageCount }])).values(),
-    ];
-    const ids = requests.map(({ workId }) => workId);
-    const tokens = new Map<string, number>();
-    for (const id of ids) {
-      asked.current.add(id);
-      const next = (refreshSeq.current.get(id) ?? 0) + 1;
-      refreshSeq.current.set(id, next);
-      tokens.set(id, next);
+  // 读不到已收标记时说一次：一直读不成（重试又失败）也只说这一次，全都读成了才复位。墙照常显示，读不到的按“未收”。
+  const failure = useRef<unknown>(null);
+  if (ledger.error === null) failure.current = null;
+  else failure.current ??= ledger.error;
+  const reportRead = useCallback(
+    (error: unknown) => toastRef.current?.error(t("browse.collectedReadFailed", { error: errorText(error) })),
+    [t],
+  );
+  useMirrorErrorReport(failure.current, reportRead);
+
+  /**
+   * 一面墙把读回来的作品按页交进来，返回交还的函数（放在 effect 里：墙换页、卸载时交还）。
+   * 每一页是账本的一个键：往下滚读到新的一页只多读这一页，已读的页不重读。
+   */
+  const track = useCallback((batches: readonly (readonly PixivWork[])[]) => {
+    const mine = [...new Set(batches.filter((works) => works.length).map(batchKey))];
+    let added = false;
+    for (const key of mine) {
+      const count = held.current.get(key) ?? 0;
+      held.current.set(key, count + 1);
+      if (!count) added = true;
     }
-    return subscriptionCollected(requests).then(
-      (rows) => {
-        if (!alive.current) return;
-        const freshIds = ids.filter((id) => refreshSeq.current.get(id) === tokens.get(id));
-        if (!freshIds.length) return;
-        const freshSet = new Set(freshIds);
-        const freshRows = rows.filter((r) => freshSet.has(r.workId));
-        setCollected((map) => merge(map, freshIds, freshRows));
-        setLibraries((map) => libraryNames(map, freshIds, freshRows));
-        setLookup((was) => {
-          const resolved = new Set(was.resolved);
-          const unreadable = new Set(was.unreadable);
-          for (const id of freshIds) {
-            resolved.add(id);
-            unreadable.delete(id);
-          }
-          return { resolved, unreadable };
-        });
-      },
-      () => {
-        // 读不到标记时下次再问；不挡浏览。这次没读成的按“未收”显示（读过的保留上次读到的）。
-        const stale = ids.filter((id) => refreshSeq.current.get(id) === tokens.get(id));
-        for (const id of stale) asked.current.delete(id);
-        if (!alive.current) return;
-        setLookup((was) => {
-          const fresh = stale.filter((id) => !was.resolved.has(id) && !was.unreadable.has(id));
-          return fresh.length ? { ...was, unreadable: new Set([...was.unreadable, ...fresh]) } : was;
-        });
-      },
-    );
+    if (added) {
+      setKeys([...held.current.keys()]);
+      // 墙读到新的一页时，之前没读成的页再试一次（不另设定时重试）。
+      for (const key of held.current.keys()) {
+        const snapshot = collectedLedger.snapshot(key);
+        if (!mine.includes(key) && snapshot.value === null && snapshot.error !== null && !snapshot.refreshing)
+          collectedLedger.invalidate(key);
+      }
+    }
+    return () => {
+      let removed = false;
+      for (const key of mine) {
+        const count = held.current.get(key) ?? 0;
+        if (count <= 1) {
+          held.current.delete(key);
+          removed = true;
+        } else held.current.set(key, count - 1);
+      }
+      if (removed && mounted.current) setKeys([...held.current.keys()]);
+    };
   }, []);
 
-  /** 读这些作品的“已收”标记；问过的不再问。几面墙共用一份时，各自把自己的作品交进来。 */
-  const track = useCallback(
-    (list: PixivWork[]) => {
-      const fresh = list.filter((w) => !asked.current.has(w.id));
-      if (fresh.length) void refresh(fresh);
-    },
-    [refresh],
-  );
-
-  useEffect(() => track(works), [works, track]);
+  /** 写完这几件作品：含它们的页重读；返回的 Promise 在重读落定时完成。卸载后不再读。 */
+  const refresh = useCallback((ids: string[]) => {
+    if (!mounted.current) return Promise.resolve();
+    const set = new Set(ids);
+    const affected = [...held.current.keys()].filter((key) => batchHas(key, set));
+    for (const key of affected) collectedLedger.invalidate(key);
+    return ledgerSettled(affected);
+  }, []);
 
   const run = useCallback(
     async (work: PixivWork, destination: SaveDestination, options: CollectOptions) => {
@@ -163,13 +188,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
         if (options.bookmark && feedback && !feedback.bookmarked(work)) await feedback.setBookmark(work, true);
         // 换了地方收（choose）时已收的页也再收一次：同一个资料库里字节相同的图只合并来源，并放进新选的文件夹。
         const again = (options.again ?? false) || (options.choose ?? false);
-        const report = await subscriptionCollect(
-          work,
-          destination,
-          options.pages
-            ? { kind: "pages", pages: options.pages.flatMap((index) => work.pages[index]?.sourcePage ?? []), again }
-            : { kind: "all", again },
-        );
+        const report = await subscriptionCollect(work, destination, selection(work, options, again));
         if (report.skipped) toastRef.current?.show({ title: t("browse.animationSkipped"), tone: "info" });
         else if (report.failed) toastRef.current?.error(t("browse.collectPartly", { count: report.failed }));
         if (!report.skipped && report.collected > 0) flyToLibrary(options.from);
@@ -177,14 +196,15 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
         toastRef.current?.error(t("browse.collectFailed", { error: errorText(error) }));
       } finally {
         writing.current.delete(work.id);
-        if (alive.current) {
+        // 回执只有数量，不能当账本：让含这件作品的页重读，落定了才放下“正在收”。
+        await refresh([work.id]);
+        if (mounted.current) {
           setBusy((s) => {
             const next = new Set(s);
             next.delete(work.id);
             return next;
           });
         }
-        if (alive.current) await refresh([work]);
       }
     },
     [refresh, t, feedback],
@@ -250,10 +270,8 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
             reason ??= errorText(error);
           } finally {
             writing.current.delete(work.id);
-            if (alive.current) {
-              mark(work.id, false);
-              await refresh([work]);
-            }
+            await refresh([work.id]);
+            if (mounted.current) mark(work.id, false);
           }
           if (ok) outcome.done += 1;
           else {
@@ -263,7 +281,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
         }
       } finally {
         batchingRef.current = false;
-        if (alive.current) setBatching(false);
+        if (mounted.current) setBatching(false);
       }
       const summary = batchText(t, outcome, reasons);
       if (summary.failed) toastRef.current?.error(summary.title, { description: summary.description });
@@ -288,7 +306,7 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
    * 换了地方收时同单件：已收的作品也再收一次。
    */
   const collectMany = useCallback(
-    (works: PixivWork[], mode: BatchMode, options: { choose?: boolean } = {}) => {
+    (works: PixivWork[], mode: BatchMode, options: CollectManyOptions = {}) => {
       if (!works.length || batchingRef.current) return;
       if (!options.choose && usable && remembered) void runBatch(works, remembered, mode);
       else setAsking({ works, options: { choose: options.choose }, batch: mode });
@@ -313,7 +331,6 @@ export function useCollect(works: PixivWork[] = NO_WORKS, feedback: Feedback | n
   return {
     track,
     collected,
-    libraries,
     lookup,
     busy,
     collect,

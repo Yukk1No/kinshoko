@@ -76,7 +76,7 @@ describe("卡片角上的角标与按钮", () => {
     await ready();
     fireEvent.click(screen.getByRole("button", { name: "补收“作品5”其余 1 页" }));
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
-    expect(db.fake.calls("subscription_collect")[0].args.selection).toEqual({ kind: "all", again: false });
+    expect(db.fake.calls("subscription_collect")[0].args.selection).toEqual({ kind: "missing" });
     expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(0);
     await waitFor(() => expect(within(card("作品5，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     expect(screen.queryByRole("button", { name: /^补收“作品5”/ })).toBeNull();

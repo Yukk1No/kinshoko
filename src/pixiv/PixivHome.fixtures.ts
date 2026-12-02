@@ -37,6 +37,7 @@ export const homeFeed = { followingPages: 0 };
 export function homeBackend(): FakeBackend {
   homeFeed.followingPages = 0;
   return fakeBackend({
+    subscription_collected: [],
     subscription_artist_profile: (args) => ({
       kind: "fresh",
       artist: { userId: args.userId, name: null, avatar: null },
