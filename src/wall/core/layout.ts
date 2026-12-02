@@ -265,14 +265,16 @@ export function masonry(
 
 /**
  * Compute stacked sections sequentially and return each section's layout and total canvas height.
+ * `start` is where the first section begins (e.g. the height of a header above the sections).
  */
 export function layoutSections(
   sections: readonly { key: string; items: LayoutInput; break?: LayoutBreak | null }[],
   o: LayoutOptions,
   previous: readonly SectionLayout[] | null = null,
+  start = 0,
 ): { sections: SectionLayout[]; totalHeight: number } {
   const prevByKey = previous ? new Map(previous.map((s) => [s.key, s.layout])) : null;
-  let top = 0;
+  let top = start;
   const out: SectionLayout[] = sections.map((section) => {
     const layout = masonry(section.items, o, section.break ?? null, prevByKey?.get(section.key) ?? null);
     const placed: SectionLayout = { key: section.key, top, layout };

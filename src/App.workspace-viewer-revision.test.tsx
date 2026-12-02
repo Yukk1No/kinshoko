@@ -180,7 +180,7 @@ it("真正的新修订撤销正在查看的旧图片，重读后不再显示已�
   Object.assign(state, { initialRevision: "r3", wallRevision: "r3", available: false });
   await act(() => emit("workspace-changed", status("r3")));
   expect(screen.queryByRole("region", { name: "原图查看器" })).toBeNull();
-  await waitFor(() => expect(screen.getByRole("listbox", { name: "图片墙" }).dataset.total).toBe("0"));
+  await waitFor(() => expect(document.querySelector<HTMLElement>(".wall")!.dataset.total).toBe("0"));
   expect(screen.queryByRole("img", { name: "参考图" })).toBeNull();
 });
 
@@ -262,7 +262,7 @@ it("后台已知副本分级使聚合图封印时，保留来源详情面板，�
   // Background tagging revokes the aggregate through the public provider snapshot; no manual onClear action.
   Object.assign(state, { initialRevision: "r3", wallRevision: "r3", available: false });
   await act(() => emit("workspace-changed", status("r3")));
-  await waitFor(() => expect(screen.getByRole("listbox", { name: "图片墙" }).dataset.total).toBe("0"));
+  await waitFor(() => expect(document.querySelector<HTMLElement>(".wall")!.dataset.total).toBe("0"));
   expect(screen.getByLabelText("详情", { selector: "aside" })).toBe(inspector);
   expect(within(inspector).queryByRole("img")).toBeNull();
   expect(await screen.findByRole("alert")).toHaveProperty("textContent", "图库中没有这张参考图");

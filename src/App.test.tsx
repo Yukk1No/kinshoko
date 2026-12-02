@@ -138,7 +138,7 @@ describe("主窗口", () => {
     backend(library);
     render(<App />);
     await screen.findAllByRole("img");
-    const wall = screen.getByRole("listbox", { name: "图片墙" });
+    const wall = document.querySelector<HTMLElement>(".wall")!;
     const card = document.querySelector<HTMLElement>('[data-id="a"]')!;
     const sidebar = document.querySelector<HTMLElement>(".sidebar-slot")!;
     // 收起前侧栏宽 256：墙最终会宽 256。
@@ -175,7 +175,7 @@ describe("主窗口", () => {
     backend(library);
     render(<App />);
     await screen.findAllByRole("img");
-    const wall = screen.getByRole("listbox", { name: "图片墙" });
+    const wall = document.querySelector<HTMLElement>(".wall")!;
     const card = document.querySelector<HTMLElement>('[data-id="a"]')!;
     const inspector = document.querySelector<HTMLElement>(".inspector")!;
     const sidebar = document.querySelector<HTMLElement>(".sidebar-slot")!;
