@@ -12,8 +12,8 @@ use kinshoko_core::error_projection::ErrorKind;
 mod finish;
 mod sources;
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 use kinshoko_core::desktop::{
     CaptureSelection, CaptureSurface, FrozenScreen, OriginalPixels, Region, ScreenRect, Screenshot,
@@ -66,19 +66,13 @@ pub fn start(app: &AppHandle) {
     super::timing("start");
     crate::run_log::record(LogEvent::CaptureStarted);
     let token = uuid::Uuid::new_v4().simple().to_string();
-    {
-        let mut session = lock(&state(app).capture);
-        match *session {
-            Session::Idle => {}
-            Session::Ready(_) => {
-                if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
-                    let _ = window.set_focus();
-                }
-                return;
-            }
-            Session::Grabbing(_) => return,
+    let claimed = claim(&state(app).capture, &token, || {
+        if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
+            let _ = window.set_focus();
         }
-        *session = Session::Grabbing(token.clone());
+    });
+    if !claimed {
+        return;
     }
     let worker = app.clone();
     let worker_token = token.clone();
@@ -93,6 +87,26 @@ pub fn start(app: &AppHandle) {
     if spawned.is_err() {
         *lock(&state(app).capture) = Session::Idle;
     }
+}
+
+/// 在 `capture` 锁内定下这次 F1 的去向：空闲时占下会话（转为 `Grabbing(token)`）并返回 `true`；
+/// 已经在框选时放开锁再调用 `focus`（#925，持锁时不调用窗口 API），正在抓屏时什么也不做。
+fn claim(capture: &Mutex<Session>, token: &str, focus: impl FnOnce()) -> bool {
+    let ready = {
+        let mut session = lock(capture);
+        match *session {
+            Session::Idle => {
+                *session = Session::Grabbing(token.to_owned());
+                return true;
+            }
+            Session::Ready(_) => true,
+            Session::Grabbing(_) => false,
+        }
+    };
+    if ready {
+        focus();
+    }
+    false
 }
 
 fn close_owned(app: &AppHandle, token: &str) {
@@ -355,4 +369,70 @@ pub async fn capture_ready(app: AppHandle, token: String) {
 #[tauri::command]
 pub async fn cancel_capture(app: AppHandle, token: String) {
     close_owned(&app, &token);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use kinshoko_core::WorkspaceSession;
+    use kinshoko_core::approx::BuiltinApproxTable;
+    use kinshoko_core::library::{SafeMode, TagTranslations};
+    use kinshoko_core::search::CatalogSearch;
+
+    use super::*;
+
+    fn ready(dir: &tempfile::TempDir, token: &str) -> Session {
+        let app = dir.path().join("app");
+        let search = CatalogSearch::new(
+            app.clone(),
+            TagTranslations::default(),
+            BuiltinApproxTable::bundled(),
+        );
+        let workspace = WorkspaceSession::new(app, SafeMode::from(false), search);
+        Session::Ready(Pending {
+            screen: Arc::new(Screenshot {
+                image: image::RgbaImage::new(1, 1),
+                icc: None,
+            }),
+            origin: (0, 0),
+            token: token.to_owned(),
+            references: Vec::new(),
+            grant: workspace.grant(),
+        })
+    }
+
+    /// F1 while selecting only brings the overlay forward, and does so with the state lock released (#925).
+    #[test]
+    fn f1_while_selecting_focuses_the_overlay_outside_the_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let capture = Mutex::new(ready(&dir, "current"));
+        let focused = Cell::new(false);
+        let claimed = claim(&capture, "next", || {
+            assert!(
+                capture.try_lock().is_ok(),
+                "window APIs must not run while the capture lock is held"
+            );
+            focused.set(true);
+        });
+        assert!(!claimed, "an open selection must not start a second grab");
+        assert!(focused.get());
+        assert!(matches!(&*lock(&capture), Session::Ready(p) if p.token == "current"));
+    }
+
+    #[test]
+    fn f1_when_idle_claims_the_session_without_touching_windows() {
+        let capture = Mutex::new(Session::Idle);
+        let claimed = claim(&capture, "next", || panic!("idle must not focus"));
+        assert!(claimed);
+        assert!(matches!(&*lock(&capture), Session::Grabbing(t) if t == "next"));
+    }
+
+    #[test]
+    fn f1_while_grabbing_does_nothing() {
+        let capture = Mutex::new(Session::Grabbing("current".to_owned()));
+        let claimed = claim(&capture, "next", || panic!("grabbing must not focus"));
+        assert!(!claimed);
+        assert!(matches!(&*lock(&capture), Session::Grabbing(t) if t == "current"));
+    }
 }
