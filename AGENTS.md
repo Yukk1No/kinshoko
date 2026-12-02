@@ -10,7 +10,7 @@ Before changing `.github/workflows/`, read `docs/agents/github-actions.md`.
 
 ## Checks
 
-To report whether checks pass, use `npm run check` (`--rust` adds the Rust checks; usage at the top of `scripts/check.mjs`). Its exit code covers every step. A test run piped into `tail` or `grep` reports that tool's exit code instead, so read such output only for detail.
+To report whether checks pass, use `npm run check` (`--rust` adds the Rust checks; usage at the top of `scripts/check.mjs`). Its exit code covers every step. A test run piped into `tail` or `grep` reports that tool's exit code instead, so read such output only for detail. `--rust` runs nextest for `kinshoko-core` only; the application shell's tests in `src-tauri`, including the `build.rs` command guards, run in CI or with `cargo nextest run -p kinshoko --locked`.
 
 ## Runtime baseline
 
@@ -24,6 +24,26 @@ Change this number together with `build.target` in `vite.config.ts` and the CI r
 Text the artist sees goes into `src/i18n/locales` (Rust-drawn tray, dialog and pin text into `src-tauri/src/ui_text.rs`), and a Rust failure shown in the interface is an error code (`ErrorKind`); Chinese that only reaches logs carries `// 不上界面：<reason>` on the line above its item. The CI job “写死的界面文字” fails on any other Chinese line.
 
 Before writing or reviewing interface copy (text in the app, prototypes, design notes), read `design/ui-system/interface-text-rules.md`: plain, everyday Chinese with neutral verbs.
+
+## Architecture
+
+Each rule names the path new code takes and the scan test that holds it. A file that must stay outside the path goes into that test's allowlist with its reason; delete the entry once the file moves onto the path.
+
+### Frontend
+
+- Backend state reaches the interface through `createBackendMirror` (`src/ipc/backendMirror.ts`) and `useBackendMirror`. A write that succeeded hands the new state to the mirror's `accept`; a failed read is reported once through `useMirrorErrorReport` (`src/ipc/useBackendMirror.ts`). A hand-written boolean guard such as `let alive = true` is allowed only in the files listed in `src/ipc/handwrittenMirror.guard.test.ts`.
+- An error shown to the artist goes through `errorText()`, and code branches on an error with `isErrorCode()` (`src/ipc/commandError.ts`), by its code and never its text; `src/ipc/errorTextUsage.test.ts` holds the display side.
+- A modal dialog is a `DialogShell` with `purpose` `info`, `form` or `required`, or for a destructive confirmation an `AlertDialog` (both in `src/ui/DialogShell.tsx`). Their closing, `×`, initial focus and `DialogHeight` rules are under “对话框外壳” in `design/ui-system/components.md`. `src/ui/l1-primitives.styles.test.ts` rejects Base UI dialog imports and hand-written `k-dialog-x` / `k-dialog-foot` outside the shell, and lists every `showClose` override with its reason.
+- An in-page shortcut is declared in `src/keymap/registry.ts` and attached with `usePageKeymap`; pass `when: noOverlayOpen` (`src/keymap/overlay.ts`) when it should stay quiet while a dialog or menu is open. An Esc that closes a popover or inline edit goes through `escapeKey(e)` (`src/keymap/escape.ts`), and IME checks live only in `src/keymap/`. `src/keymap/keydown.guard.test.ts` allows a `keydown` listener only in its listed files, one per file.
+- The image wall and the subscription wall both build on `src/wall/core/` and share the multi-select rules in `src/ui/selectionModel.ts`; both viewers sit in `src/viewer/ViewerShell.tsx`. `src/wall/core/boundary.test.ts` keeps domain imports and terms out of `wall/core`, so each wall's deliberate difference stays with its caller, for example a subscription saving to a library root while a 保存目标 picks a library and a folder (ADR-0016).
+
+### Backend
+
+- `kinshoko-core` holds the domain and has no Tauri dependency (`scripts/check-core-dependencies.mjs`); `src-tauri` is the application shell.
+- Each `#[tauri::command]` is listed once in `src-tauri/src/command_registry.rs`, which feeds both the handler and the build script's permissions. `src-tauri/build.rs` rejects an unlisted command or a `rename`, and `scripts/check-command-names.mjs` matches the frontend's command names against the list. A fallible command returns `Result<T, CommandError>` with the shell's `CommandError` (`src-tauri/src/command_error.rs`), checked by `src-tauri/build_support/command_errors.rs`.
+- Blocking command work runs through a verb in `src-tauri/src/library/verbs.rs` (`organize`, `browse`, `lens`, `current_lens`, `registry`, `transition_commit`, `commit_image`) or through `blocking::command` (`src-tauri/src/blocking.rs`). `build.rs` rejects `spawn_blocking` in a command body, aliases included, and the test `spawn_blocking_stays_out_of_commands` allows it only in its listed files.
+- State shared across libraries is taken through `WorkspaceSession` (`crates/kinshoko-core/src/session.rs`) in one order: 切换 → 可见性许可 → 登记表 → 统一标签目录 → 工作区, with no `await` while a lock is held; development builds panic on a wrong order. A safe mode change and the last outward action (send, copy, pin) go through `VisibilityPermit` (`commit`, `commit_image`, `commit_grant`, `stream`), which rechecks the generation for the caller. The tests in `verbs.rs` keep the retired session wrappers out, take the tag catalog lock through the session, and allow a hand-written `transition()` around `with_visibility()` only in `write_visible` and `restore_application_settings`.
+- A core domain module returns its own typed error. Data that carries a failure out (a receipt, status or report) holds an `error_projection::Failure`, projected once with `Failure::project`. `ErrorKind` (`crates/kinshoko-core/src/error_projection/kind.rs`) is the one list of error codes, exported through ts-rs as `src/bindings/CommandError.ts`; after changing it, run `npm run bindings` and commit `src/bindings`, which CI compares. `src-tauri/tests/command_error_guard.rs` keeps `CommandError` out of the whole core crate (`the_core_crate_has_no_command_wrapper`) and keeps error codes out of the domain files listed in `migrated_domain_code_cannot_use_command_rejections_or_error_codes`.
 
 ## Agent skills
 
