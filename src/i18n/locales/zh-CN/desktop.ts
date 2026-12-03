@@ -49,7 +49,7 @@ export default {
     pruned_other: "已移出 {{count, number}} 张",
     removed: "已移出",
     pruneTip: "移出已关闭（{{count, number}} 张）",
-    pruneTipCaptures: "移出已关闭（{{count, number}} 张，含 {{captures, number}} 张截图）",
+    pruneTipCaptures_other: "移出已关闭（{{closed, number}} 张，含 {{count, number}} 张截图）",
     prunedCaptures_other: "含 {{count, number}} 张没收藏的截图",
     repin: "钉住",
     repinLabel: "钉住 第 {{index, number}} 张（{{name}}）",

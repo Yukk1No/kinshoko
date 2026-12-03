@@ -12,7 +12,6 @@ import {
   onReferenceGroupsChanged,
   renameReferenceGroup,
   setReferenceGroupFavorite,
-  showGroupMember,
   switchReferenceGroup,
 } from "../ipc";
 import { describeCommandError, errorText } from "../ipc/commandError";
@@ -141,7 +140,7 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
     }
   };
 
-  const { repinAll, prune, removeMember, split, removeGroup } = useDeskGroupActions(paneRef, focusAfter);
+  const { repinAll, prune, removeMember, showMember, split, removeGroup } = useDeskGroupActions(paneRef, focusAfter);
 
   /** 改名表单卸载后，焦点回到卡片或那一行的“⋯”。 */
   const endRename = (id: string) => {
@@ -309,7 +308,7 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
       onFavorite={(next) => void run(() => setReferenceGroupFavorite(onDeskGroup.id, next))}
       onRetry={() => retryDeskGroupView(onDeskGroup.id)}
       // 点成员也带上参考组：复制出的参考组成员身份相同，只给成员身份会钉回桌面上另一组的那张。
-      onShow={(entry) => void run(() => showGroupMember(onDeskGroup.id, entry.member.id))}
+      onShow={(entry) => void showMember(onDeskGroup.id, entry)}
       onRemove={(entry, region) => void removeMember(onDeskGroup.id, entry, region)}
       onSplit={(day) => void split(day)}
       onRepinAll={() => void repinAll(onDeskGroup.id)}

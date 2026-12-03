@@ -213,6 +213,12 @@ describe("英文界面：桌面", () => {
     expectNoChinese(document.body, data);
   });
 
+  it("移出已关闭的悬停提示：截图一张用单数", () => {
+    const tip = (count: number) => i18n.t("desktop:deskPanel.pruneTipCaptures", { count, closed: 3 });
+    expect(tip(1)).toBe("Remove closed (3, 1 screenshot)");
+    expect(tip(2)).toBe("Remove closed (3, 2 screenshots)");
+  });
+
   it("侧栏卡片上的相对时间", () => {
     const now = new Date(2026, 9, 10, 14, 40).getTime();
     expect(ago(now - 30_000, now)).toBe("Just now");

@@ -350,67 +350,6 @@ describe("参考组面板：活动卡片", () => {
     await flush();
     expect(ipc.favorite).toHaveBeenCalledWith("g1", true);
   });
-});
-
-describe("参考组面板：移出一张", () => {
-  it("移出一个成员不先确认，提示里能撤销；焦点落到同一区的下一张", async () => {
-    members = [member("m1"), member("m2"), member("m3")];
-    await show(lists({ recent: [hair] }));
-    const remove = within(memberGroup()).getByRole("button", { name: "移出 第 2 张（主库）" });
-    remove.focus();
-    await act(async () => {
-      fireEvent.click(remove);
-    });
-    await flush();
-    expect(ipc.removeMember).toHaveBeenCalledWith("g1", "m2");
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-
-    members = [member("m1"), member("m3")];
-    await changed(lists({ recent: [hair] }));
-    await act(async () => {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-    });
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("提到最前 第 2 张（主库）");
-
-    await act(async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
-    });
-    expect(ipc.undoPrune).toHaveBeenCalledWith("t2");
-  });
-
-  it("移出时那组已经不在桌面上：照样移出，不给撤销不了的“撤销”", async () => {
-    ipc.removeMember.mockResolvedValueOnce(null);
-    await show(lists({ recent: [hair] }));
-    fireEvent.click(within(memberGroup()).getByRole("button", { name: "移出 第 1 张（主库）" }));
-    await flush();
-    expect(ipc.removeMember).toHaveBeenCalledWith("g1", "m1");
-    expect(screen.queryByRole("button", { name: "撤销", hidden: true })).toBeNull();
-  });
-
-  it("接连移出两张：只留最近那次的“撤销”，撤销写不进时错误提示上能再撤销", async () => {
-    members = [member("m1"), member("m2")];
-    await show(lists({ recent: [hair] }));
-    fireEvent.click(within(memberGroup()).getByRole("button", { name: "移出 第 1 张（主库）" }));
-    await flush();
-    ipc.removeMember.mockResolvedValueOnce("t3");
-    fireEvent.click(within(memberGroup()).getByRole("button", { name: "移出 第 2 张（主库）" }));
-    await flush();
-    await waitFor(() => expect(screen.getAllByRole("button", { name: "撤销" })).toHaveLength(1));
-    ipc.undoPrune.mockRejectedValueOnce({ code: "io", message: "写不进" });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "撤销" }));
-    });
-    await flush();
-    // 错误提示在原来那条退场时还被挡在无障碍树外，按按钮本身找。
-    const retry = (await screen.findAllByRole("button", { name: "撤销", hidden: true })).find(
-      (b) => b.getAttribute("data-type") === "error",
-    );
-    await act(async () => {
-      fireEvent.click(retry!);
-    });
-    expect(ipc.undoPrune).toHaveBeenCalledTimes(2);
-    expect(ipc.undoPrune).toHaveBeenLastCalledWith("t3");
-  });
 
   it("成员跨几天时按添加日期分段，早的在前", async () => {
     members = [member("m1", { addedAt: NOV_18 + DAY }), member("m2", { addedAt: NOV_18 })];

@@ -59,6 +59,7 @@
   outline: 0;
 }
 /* the fluid pill draws the hover; plain :hover only where it is not running (touch, jsdom) */
-.k-fluid:not([data-fluid-hover-active-index]) .k-row:hover:not(:disabled):not([aria-current="page"]) {
+.k-fluid:not([data-fluid-hover-active-index])
+  .k-row:hover:not(:disabled, [aria-current="page"], [aria-current="true"]) {
   background: var(--hover);
 }

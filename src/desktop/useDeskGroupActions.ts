@@ -9,6 +9,7 @@ import {
   removeDeskGroupMember,
   repinAllGroupMembers,
   restoreReferenceGroup,
+  showGroupMember,
   splitOffReferenceGroup,
   undoPruneUnpinned,
   undoSplitOff,
@@ -18,7 +19,7 @@ import { errorText } from "../ipc/commandError";
 import { useToast } from "../ui/Toast";
 import type { TileRegion } from "./ActiveDeskCard";
 import { firstOf, type FocusPick } from "./deskFocus";
-import type { Entry } from "./DeskGroupMembers";
+import { isClosed, type Entry } from "./DeskGroupMembers";
 import { groupLabel } from "./groupLabel";
 
 // 焦点回退的落点（deskFocus.ts）。
@@ -33,6 +34,10 @@ const lastOf =
     const all = root.querySelectorAll<HTMLElement>(selector);
     return all[all.length - 1] ?? null;
   };
+const tilesOf = (region: TileRegion) => (root: HTMLElement) => [
+  ...root.querySelectorAll<HTMLElement>(CARD_TILES(region)),
+];
+const memberOf = (el: HTMLElement) => el.closest<HTMLElement>(".desk-group-tile")?.dataset.member;
 const either =
   (...picks: FocusPick[]): FocusPick =>
   (root) => {
@@ -131,10 +136,8 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
     });
 
   const removeMember = async (groupId: string, entry: Entry, region: TileRegion) => {
-    const tiles = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(CARD_TILES(region))];
-    const at = tiles(paneRef.current ?? document.body).findIndex(
-      (el) => el.closest<HTMLElement>(".desk-group-tile")?.dataset.member === entry.member.id,
-    );
+    const tiles = tilesOf(region);
+    const at = tiles(paneRef.current ?? document.body).findIndex((el) => memberOf(el) === entry.member.id);
     // 同一区的下一张（卸载后它占了这个位置）、上一张；这一区空了到另一区、卡片标题行；参考组随之消失时到列表。
     focusAfter(
       either(
@@ -154,6 +157,29 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
           isCapture ? t("deskPanel.prunedCaptures", { count: 1 }) : undefined,
         );
       }
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  };
+
+  /**
+   * 显示一张：已关闭的那张钉出来后，凹槽里那格卸载。焦点到凹槽里的下一张、上一张；凹槽空了或折着时到钉着那区的
+   * 同一张；都没有时到钉着的第一张、卡片标题行、列表。
+   */
+  const showMember = async (groupId: string, entry: Entry) => {
+    if (isClosed(entry)) {
+      const closed = tilesOf("closed");
+      const at = closed(paneRef.current ?? document.body).findIndex((el) => memberOf(el) === entry.member.id);
+      focusAfter(
+        either(
+          (root) => (at < 0 ? null : (closed(root)[at] ?? closed(root)[at - 1] ?? null)),
+          (root) => tilesOf("pinned")(root).find((el) => memberOf(el) === entry.member.id) ?? null,
+          firstOf(CARD_TILES("pinned"), CARD_HEAD, FIRST_ROW),
+        ),
+      );
+    }
+    try {
+      await showGroupMember(groupId, entry.member.id);
     } catch (e) {
       toast.error(errorText(e));
     }
@@ -202,5 +228,5 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
     }
   };
 
-  return { repinAll, prune, removeMember, split, removeGroup };
+  return { repinAll, prune, removeMember, showMember, split, removeGroup };
 }

@@ -47,6 +47,7 @@ export function DeskGroupMenuItems({
             {t("deskPanel.copy")}
           </MenuItem>
           {onDesk && (
+            // 菜单里用橡皮，和下面删除整组的垃圾桶分开；卡片上的按钮同一动作用垃圾桶。
             <MenuItem icon={<Eraser {...ICON} />} disabled={!canPrune} onClick={onPrune}>
               {t("deskPanel.prune")}
             </MenuItem>

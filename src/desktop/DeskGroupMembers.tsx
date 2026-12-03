@@ -5,7 +5,9 @@ import type { MemberStatus } from "../bindings/MemberStatus";
 import type { ReferenceGroupView } from "../bindings/ReferenceGroupView";
 import { formatMoment } from "../i18n/format";
 import { captureUrl, thumbnailUrl } from "../ipc";
+import { SealLock } from "../ui/SealLock";
 import { Tip } from "../ui/Tip";
+import { WarnIcon } from "../ui/WarnIcon";
 import { localDay } from "./groupLabel";
 
 /** 桌面上那组的一个成员：`index` 是它在参考组里的位置（从 1 起），读屏靠它分清同一图库的几张。 */
@@ -68,7 +70,12 @@ function MemberTile({ entry, groupId, libraryNames, onShow, onRemove }: { entry:
           <span
             className={`desk-group-thumb${state.kind === "available" ? (state.sealed ? " is-sealed" : "") : " is-missing"}`}
           >
-            {state.kind === "available" && !state.sealed && (
+            {/* 封印的是小圆锁（与封印遮罩同一个），找不到原图的是警示图标：不和纯色的截图混在一起。 */}
+            {state.kind !== "available" ? (
+              <WarnIcon />
+            ) : state.sealed ? (
+              <SealLock />
+            ) : (
               <img
                 src={
                   "libraryId" in status

@@ -109,6 +109,10 @@
 .desk-card-star.is-on {
   color: var(--accent-strong);
 }
+/* 收藏了：星填实，不只靠颜色认出来（图标不用 variant，design/ui-system/icons.md）。 */
+.desk-card-star.is-on svg path {
+  fill: currentColor;
+}
 .desk-card-problem {
   display: flex;
   gap: 6px;
@@ -171,7 +175,8 @@
   outline-offset: var(--focus-inset);
 }
 .desk-group-thumb {
-  display: block;
+  display: grid;
+  place-items: center;
   box-sizing: border-box;
   width: 100%;
   aspect-ratio: 1;
@@ -195,6 +200,10 @@
 }
 .desk-group-thumb.is-missing {
   background: repeating-linear-gradient(135deg, var(--card) 0 5px, var(--surface-2) 5px 10px);
+  color: var(--warn);
+}
+.desk-group-thumb > .k-warn-icon {
+  margin: 0;
 }
 .desk-group-tile-body:hover .desk-group-thumb {
   border-color: var(--line-2);
@@ -354,6 +363,12 @@
   display: none;
 }
 @container desk-card (max-width: 176px) {
+  .desk-shelf-head {
+    gap: 4px;
+  }
+  .desk-shelf-toggle {
+    padding-right: 4px;
+  }
   .desk-prune {
     width: var(--h-xs);
     padding: 0;
@@ -492,4 +507,11 @@
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
+}
+/* 小圆点不跟全局的超椭圆走（tokens.css），保持正圆。 */
+@supports (corner-shape: superellipse(1.25)) {
+  .desk-card-dot,
+  .desk-group-tile-remove-dot {
+    corner-shape: round;
+  }
 }

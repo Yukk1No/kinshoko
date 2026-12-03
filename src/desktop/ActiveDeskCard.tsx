@@ -104,7 +104,7 @@ export function ActiveDeskCard({
           : null;
   const pruneTip =
     captures > 0
-      ? t("deskPanel.pruneTipCaptures", { count: closed.length, captures })
+      ? t("deskPanel.pruneTipCaptures", { count: captures, closed: closed.length })
       : t("deskPanel.pruneTip", { count: closed.length });
 
   const head = renameForm ?? (
