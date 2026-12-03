@@ -74,7 +74,6 @@ export function WorkDetails({
           {feedback && following !== null && (
             <FollowButton
               quiet
-              userId={work.artist.userId}
               followed={following}
               busy={feedback.followPending(work.artist.userId)}
               onToggle={() => void feedback.setFollow(work.artist, !following)}

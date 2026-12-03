@@ -136,6 +136,8 @@ function HomeCanvas({
   const [artist, setArtist] = useState<ArtistHead | null>(null);
   /** 画师卷首名片与左上的岛共用的作品类型（#957 / #959）：同一状态源。 */
   const [artistKind, setArtistKind] = useState<ArtistWorkKind>("illust");
+  /** 单画师页的卷首名片是否还露在顶行下面：露着时左上的岛只放返回，滚出后才写头像、名字与作品类型。 */
+  const [heroShown, setHeroShown] = useState(true);
   /** 画师名录自己的轻量筛选（Q13 A），与全站搜索分开。 */
   const [directoryFilter, setDirectoryFilter] = useState("");
   /** 去过的新作、推荐：第一次去时才挂上，之后一直挂着。 */
@@ -313,13 +315,14 @@ function HomeCanvas({
     tray,
     onPick: openArtist,
     onOpenDirectory: () => setArtist(null),
+    heroShown,
   };
 
   return (
     <SubscriptionCanvasFrame
       viewerOpen={viewerOpen || directWork !== null}
       viewKey={results ? `results:${results.kind}:${results.word}` : `${place}:${artist?.userId ?? ""}`}
-      top={(compact) =>
+      top={(fit) =>
         results ? (
           <div
             className="pw-top-island pw-result-capsule"
@@ -339,7 +342,7 @@ function HomeCanvas({
             ranking={rankingControls}
             bookmarks={bookmarkControls}
             artists={artistControls}
-            compact={compact}
+            fit={fit}
           />
         )
       }
@@ -410,6 +413,7 @@ function HomeCanvas({
             onFilter={setDirectoryFilter}
             onArtist={setArtist}
             onSettings={setSettings}
+            onHeroShown={setHeroShown}
           />
         </PageSurface>
       )}

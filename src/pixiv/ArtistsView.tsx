@@ -28,6 +28,7 @@ export function ArtistsView({
   artistKind,
   onArtistKind,
   onArtist,
+  onHeroShown,
   onSettings,
 }: {
   safe: boolean;
@@ -42,6 +43,8 @@ export function ArtistsView({
   /** 正在看的画师；为空时显示名单。 */
   artist: ArtistHead | null;
   onArtist: (artist: ArtistHead | null) => void;
+  /** 单画师页的卷首名片还露不露在顶行下面：左上的岛按它换样子。 */
+  onHeroShown?: (shown: boolean) => void;
   /** 改一位画师的收取范围（漫画、R-18）。 */
   onSettings?: (subscription: Subscription) => void;
 }) {
@@ -56,7 +59,7 @@ export function ArtistsView({
       artist={artist}
       kind={kind}
       onKind={changeKind}
-      onBack={() => onArtist(null)}
+      onHeroShown={onHeroShown}
       onSettings={onSettings}
     />
   ) : (
@@ -84,7 +87,7 @@ function ArtistWorks({
   artist,
   kind,
   onKind,
-  onBack,
+  onHeroShown,
   onSettings,
 }: {
   safe: boolean;
@@ -92,7 +95,7 @@ function ArtistWorks({
   artist: ArtistHead;
   kind: ArtistWorkKind;
   onKind: (kind: ArtistWorkKind) => void;
-  onBack: () => void;
+  onHeroShown?: (shown: boolean) => void;
   onSettings?: (subscription: Subscription) => void;
 }) {
   const profile = useArtistProfile(artist.userId);
@@ -115,7 +118,7 @@ function ArtistWorks({
           profile={profile.value}
           kind={kind}
           onKind={onKind}
-          onBack={onBack}
+          onShown={onHeroShown}
           onSettings={onSettings}
         />
       }

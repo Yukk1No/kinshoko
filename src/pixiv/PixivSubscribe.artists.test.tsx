@@ -66,7 +66,7 @@ describe("画师页", () => {
     await waitFor(() => expect(card.querySelectorAll("img")).toHaveLength(1));
     // 点缩略图看这位画师的作品。
     fireEvent.click(within(card).getByRole("button", { name: "看 山田 的作品" }));
-    expect(await screen.findByRole("button", { name: "全部画师" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "画师 山田" })).toBeTruthy();
     // 作品页上也看得到订阅着、收进哪个库。
     expect(screen.getByRole("button", { name: "改收进的库，现在收进「参考库」" })).toBeTruthy();
   });
@@ -84,30 +84,28 @@ describe("画师页", () => {
     expect(await tipText(warn)).toBe("上次检查未完成：pixiv 限制了请求次数");
   });
 
-  it("⋯ 里“在 pixiv 上取消关注”取消关注并退订；撤销重新关注，照原来的库与收取范围", async () => {
+  it("⋯ 里“在 pixiv 上取消关注”只取消关注，订阅照旧；撤销重新关注，不另弹订阅提示", async () => {
     setList([{ ...list[0], includeManga: true, includeExplicit: false }]);
     renderHome();
-    await artistCards();
-    fireEvent.click(within(await openMore("山田")).getByRole("menuitem", { name: "在 pixiv 上取消关注，不再自动收" }));
-    await waitFor(() => expect(fake.calls("subscription_remove")).toHaveLength(1));
+    const cards = await artistCards();
+    fireEvent.click(within(await openMore("山田")).getByRole("menuitem", { name: "在 pixiv 上取消关注" }));
+    await waitFor(() => expect(fake.calls("subscription_set_follow")).toHaveLength(1));
     expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "2", on: false });
-    expect(await screen.findByText("还没有订阅画师")).toBeTruthy();
+    await screen.findByText("已取消关注 山田");
+    expect(fake.calls("subscription_remove")).toHaveLength(0);
+    expect(within(cards).getByText("山田")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
-    await waitFor(() => expect(fake.calls("subscription_add")).toHaveLength(1));
+    await waitFor(() => expect(fake.calls("subscription_set_follow")).toHaveLength(2));
     expect(fake.calls("subscription_set_follow")[1].args).toEqual({ userId: "2", on: true });
-    const [back] = fake.calls("subscription_add")[0].args.subscriptions as NewSubscription[];
-    expect(back).toMatchObject({ libraryId: "L", includeManga: true, includeExplicit: false });
-    expect(within(await screen.findByRole("list", { name: "画师" })).getByText("山田")).toBeTruthy();
-    // 订回来了，不再算“已取消订阅的”。
-    expect(screen.queryByText("山田 已取消订阅")).toBeNull();
+    expect(fake.calls("subscription_add")).toHaveLength(0);
   });
 
   it("⋯ 里取消订阅只退订，不动 pixiv 上的关注；退订的能在“已取消订阅的”里找回", async () => {
     setList([...list, kobayashi()]);
     renderHome();
     await artistCards();
-    fireEvent.click(within(await openMore("山田")).getByRole("menuitem", { name: "取消订阅（pixiv 上仍关注）" }));
-    await screen.findByText("不再自动收 山田，pixiv 上仍关注");
+    fireEvent.click(within(await openMore("山田")).getByRole("menuitem", { name: "取消订阅" }));
+    await screen.findByText("不再自动收 山田");
     expect(fake.calls("subscription_remove")[0].args).toEqual({ id: "s-2" });
     expect(fake.calls("subscription_set_follow")).toHaveLength(0);
 
@@ -132,8 +130,8 @@ describe("画师页", () => {
     setList([...list, kobayashi()]);
     renderHome();
     await artistCards();
-    fireEvent.click(within(await openMore("山田")).getByRole("menuitem", { name: "取消订阅（pixiv 上仍关注）" }));
-    await screen.findByText("不再自动收 山田，pixiv 上仍关注");
+    fireEvent.click(within(await openMore("山田")).getByRole("menuitem", { name: "取消订阅" }));
+    await screen.findByText("不再自动收 山田");
     fireEvent.change(screen.getByRole("searchbox", { name: "按名字筛选画师" }), { target: { value: "山" } });
     const matches = await screen.findByRole("list", { name: "已取消订阅的画师" });
     expect(within(matches).getByText("山田 已取消订阅")).toBeTruthy();
@@ -303,14 +301,14 @@ describe("画师页", () => {
     fireEvent.click(
       within(screen.getByRole("toolbar", { name: "已选 2 位" })).getByRole("button", { name: "取消订阅" }),
     );
-    await screen.findByText("已取消订阅 2 位画师，pixiv 上仍关注");
+    await screen.findByText("已取消订阅 2 位画师");
     expect(fake.calls("subscription_remove")).toHaveLength(2);
     fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
     await waitFor(() => expect(fake.calls("subscription_add")).toHaveLength(1));
     expect(fake.calls("subscription_add")[0].args.subscriptions).toHaveLength(2);
   });
 
-  it("墙上正在关注一位画师时，他的卡片上不能退订", async () => {
+  it("墙上正在关注一位画师时，他的卡片上照样能退订：关注与订阅互不等待", async () => {
     setList([...list, kobayashi()]);
     fake.on("subscription_set_follow", () => new Promise(() => {}));
     renderHome();
@@ -320,12 +318,13 @@ describe("画师页", () => {
     fireEvent.click(follow);
     await artistCards();
     const menu = await openMore("小林");
-    expect(
-      within(menu).getByRole("menuitem", { name: "取消订阅（pixiv 上仍关注）" }).hasAttribute("data-disabled"),
-    ).toBe(true);
+    expect(within(menu).getByRole("menuitem", { name: "取消订阅" }).hasAttribute("data-disabled")).toBe(false);
+    expect(within(menu).getByRole("menuitem", { name: "在 pixiv 上取消关注" }).hasAttribute("data-disabled")).toBe(
+      true,
+    );
   });
 
-  it("墙上正在关注一位画师时，选中他就不能批量改库或退订", async () => {
+  it("墙上正在关注一位画师时，选中他照样能批量改库或退订", async () => {
     setList([...list, kobayashi()]);
     fake.on("subscription_set_follow", () => new Promise(() => {}));
     renderHome();
@@ -337,19 +336,19 @@ describe("画师页", () => {
     fireEvent.click(screen.getByRole("button", { name: "选择" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "选择 小林" }));
     const bar = screen.getByRole("toolbar", { name: "已选 1 位" });
-    expect(within(bar).getByRole("button", { name: "取消订阅" })).toHaveProperty("disabled", true);
-    expect(within(bar).getByRole("button", { name: "改收进的库" })).toHaveProperty("disabled", true);
+    expect(within(bar).getByRole("button", { name: "取消订阅" })).toHaveProperty("disabled", false);
+    expect(within(bar).getByRole("button", { name: "改收进的库" })).toHaveProperty("disabled", false);
   });
 
-  it("画师页正在退订一位画师时，墙上不能关注他", async () => {
+  it("画师页正在退订一位画师时，墙上照样能关注他", async () => {
     setList([...list, kobayashi()]);
     fake.on("subscription_remove", () => new Promise(() => {}));
     renderHome();
     await artistCards();
-    fireEvent.click(within(await openMore("小林")).getByRole("menuitem", { name: "取消订阅（pixiv 上仍关注）" }));
+    fireEvent.click(within(await openMore("小林")).getByRole("menuitem", { name: "取消订阅" }));
     fireEvent.click(place("新作"));
     const band = await inspectWork("作品1，小林");
-    expect(within(band).getByRole("button", { name: "关注" })).toHaveProperty("disabled", true);
+    expect(within(band).getByRole("button", { name: "关注" })).toHaveProperty("disabled", false);
   });
 
   it("画师页能订阅画师、从关注导入", async () => {

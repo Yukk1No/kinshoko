@@ -2,6 +2,7 @@ import { type CSSProperties, type ReactNode, type Ref, useCallback, useLayoutEff
 import { useTranslation } from "react-i18next";
 import { PanelRight } from "kubai-icons-react/line";
 import { PageFrame } from "../ui/PageFrame";
+import type { TopFit } from "./compass/CompassTop";
 import { WinCtrls } from "../ui/WinCtrls";
 import { usePixivInspectorContext } from "./PixivInspector";
 
@@ -25,8 +26,8 @@ export function SubscriptionCanvasFrame({
   viewKey,
   children,
 }: {
-  /** 左上岛的内容；`compact` 是主区窄于 400 px。没有内容时给 null。 */
-  top: (compact: boolean) => ReactNode;
+  /** 左上岛的内容，按主区宽度分档（见 `fitFor`）。没有内容时给 null。 */
+  top: (fit: TopFit) => ReactNode;
   viewerOpen: boolean;
   /** 换了去处或搜索结果：重新看新的那一层滚到了哪里。 */
   viewKey: string;
@@ -62,8 +63,7 @@ export function SubscriptionCanvasFrame({
   // biome-ignore lint/correctness/useExhaustiveDependencies(viewKey): 换了去处，按新的那一层重新看
   useLayoutEffect(readScroll, [readScroll, viewKey]);
 
-  const compact = box.width > 0 && box.width < 400;
-  const left = top(compact);
+  const left = top(fitFor(box.width));
   const style = box.corner > 0 ? ({ "--pw-corner-w": `${box.corner}px` } as CSSProperties) : undefined;
   return (
     <PageFrame
@@ -89,6 +89,12 @@ export function SubscriptionCanvasFrame({
       {children}
     </PageFrame>
   );
+}
+
+/** 主区宽度对应的左上岛档位：窄于 400 px 用短文字，窄于 360 px 收成一颗按钮（订阅页补充件 §4.4）；还没量出来时按宽档。 */
+export function fitFor(width: number): TopFit {
+  if (width <= 0 || width >= 400) return "wide";
+  return width < 360 ? "narrow" : "compact";
 }
 
 /** 右上的角岛：详情开关；查看器没开时兼作窗口按钮宿主。查看器开着时让开。 */

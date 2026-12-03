@@ -1,5 +1,5 @@
-import { ArrowLeft, ExternalLink, FolderInput, MoreHorizontal, Sliders } from "kubai-icons-react/line";
-import { useState } from "react";
+import { ExternalLink, FolderInput, MoreHorizontal, Plus, Sliders } from "kubai-icons-react/line";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ArtistDetail } from "../bindings/ArtistDetail";
 import type { Subscription } from "../bindings/Subscription";
@@ -18,15 +18,17 @@ import { useSubscriptionsContext } from "./useSubscriptions";
 export type ArtistWorkKind = "illust" | "manga";
 
 /**
- * 单画师页卷首名片（#957）：挂在作品墙的墙头插槽里，随瀑布流一起滚出视口。窄时先把关注与选库收进“⋯”，
- * 再收起 bio 与头像，最窄时“在 pixiv 打开”也进菜单，名字至少露出开头。
+ * 单画师页卷首名片（#957，订阅页补充件 §2.4）：挂在作品墙的墙头插槽里，随瀑布流一起滚出视口。返回不在名片里：
+ * 左上的岛与 Dock 上的 ← 管返回。订阅与关注各是一个按钮（D3）：没订阅时是“订阅”，订阅了换成收进哪个库；
+ * 关注只写 pixiv。窄时先把关注与选库收进“⋯”，再收起 bio、头像与“订阅”，最窄时“在 pixiv 打开”也进菜单。
+ * 名片在不在顶行下面看得见，交给 `onShown`：左上的岛按它换样子。
  */
 export function ArtistHeroCard({
   artist,
   profile,
   kind,
   onKind,
-  onBack,
+  onShown,
   onSettings,
 }: {
   artist: ArtistHead;
@@ -34,12 +36,14 @@ export function ArtistHeroCard({
   profile: ArtistDetail | null;
   kind: ArtistWorkKind;
   onKind: (kind: ArtistWorkKind) => void;
-  onBack: () => void;
+  /** 名片还露在顶行下面（真），或整张滚到了顶行后面（假）。卸下时回到真。 */
+  onShown?: (shown: boolean) => void;
   onSettings?: (subscription: Subscription) => void;
 }) {
   const { t } = useTranslation("subscriptions");
   const [hero, setHero] = useState<HTMLElement | null>(null);
   const fit = heroFit(useWidth(hero));
+  useHeroShown(hero, onShown);
   const feedback = useFeedbackContext();
   const subs = useSubscriptionsContext();
   const subscription = subs?.artist(artist.userId);
@@ -51,19 +55,19 @@ export function ArtistHeroCard({
   const shownArtist = { userId: artist.userId, name };
   const busy = feedback?.followPending(artist.userId) === true;
   const toggleFollow = () => void (following !== null && feedback?.setFollow(shownArtist, !following));
+  const canSubscribe = Boolean(subs) && !subscription;
+  const subscribing = !subs?.ready || !!subs?.pending(`artist:${artist.userId}`);
+  const subscribe = () => void subs?.subscribeArtist(shownArtist, undefined, { notify: true });
   const userUrl = `https://www.pixiv.net/users/${encodeURIComponent(artist.userId)}`;
   const collapsedFollow = fit !== "wide" && canFollow;
   const collapsedLibrary = fit !== "wide" && Boolean(subscription);
+  const collapsedSubscribe = (fit === "narrow" || fit === "tiny") && canSubscribe;
   const collapsedOpen = fit === "tiny";
-  const menu = collapsedFollow || collapsedLibrary || collapsedOpen || Boolean(subscription);
+  const menu = collapsedFollow || collapsedLibrary || collapsedSubscribe || collapsedOpen || Boolean(subscription);
   const bio = profile?.bio?.trim() ?? "";
   return (
     <section ref={setHero} className="pw-artist-hero" data-fit={fit} aria-label={t("browse.artistHero", { name })}>
       <div className="pw-artist-hero-main">
-        <button type="button" className="k-btn is-sm is-quiet pw-artist-back" onClick={onBack}>
-          <ArrowLeft size={16} strokeWidth={1.75} trigger="parent" />
-          {t("browse.allArtists")}
-        </button>
         {fit !== "narrow" && fit !== "tiny" && <HeroAvatar name={name} avatar={avatar} />}
         <div className="pw-artist-hero-meta">
           <h2 className="k-title k-name pw-artist-hero-name">{name}</h2>
@@ -86,10 +90,15 @@ export function ArtistHeroCard({
             { value: "manga", label: t("browse.manga") },
           ]}
         />
-        {fit === "wide" && feedback && following !== null && (
-          <FollowButton quiet userId={artist.userId} followed={following} busy={busy} onToggle={toggleFollow} />
+        {canSubscribe && !collapsedSubscribe && (
+          <button type="button" className="k-btn is-sm" disabled={subscribing} onClick={subscribe}>
+            {t("browse.subscribe")}
+          </button>
         )}
         {fit === "wide" && subscription && <LibraryChip subscription={subscription} />}
+        {fit === "wide" && feedback && following !== null && (
+          <FollowButton quiet followed={following} busy={busy} onToggle={toggleFollow} />
+        )}
         {fit !== "tiny" && (
           <Tip label={t("browse.openOnPixiv")}>
             <a
@@ -113,6 +122,8 @@ export function ArtistHeroCard({
             openUrl={collapsedOpen ? userUrl : null}
             collapsedFollow={collapsedFollow}
             collapsedLibrary={collapsedLibrary}
+            onSubscribe={collapsedSubscribe ? subscribe : null}
+            subscribing={subscribing}
             onFollow={toggleFollow}
             onSettings={onSettings}
           />
@@ -120,6 +131,25 @@ export function ArtistHeroCard({
       </div>
     </section>
   );
+}
+
+/** 名片是否还露在顶行下面：以作品墙为根、去掉顶部留白（顶行）看交叉。 */
+function useHeroShown(hero: HTMLElement | null, onShown?: (shown: boolean) => void) {
+  const report = useEffectEvent((shown: boolean) => onShown?.(shown));
+  useEffect(() => {
+    if (!hero) return;
+    const root = hero.closest<HTMLElement>(".pw-wall");
+    const top = root ? Number.parseFloat(getComputedStyle(root).paddingTop) || 0 : 0;
+    const observer = new IntersectionObserver((entries) => report(entries.at(-1)?.isIntersecting ?? true), {
+      root,
+      rootMargin: `-${top}px 0px 0px 0px`,
+    });
+    observer.observe(hero);
+    return () => {
+      observer.disconnect();
+      report(true);
+    };
+  }, [hero]);
 }
 
 /** 卷首自己的宽度分档；还没量到时按宽的摆。 */
@@ -146,7 +176,7 @@ function HeroAvatar({ name, avatar }: { name: string; avatar: string | null | un
   );
 }
 
-/** 卷首的“⋯”：窄时收起的关注与选库、收取范围，以及保留 pixiv 关注的取消订阅。 */
+/** 卷首的“⋯”：窄时收起的订阅、关注与选库，收取范围，以及取消订阅（不动 pixiv 上的关注）。 */
 function HeroMenu({
   artist,
   following,
@@ -155,6 +185,8 @@ function HeroMenu({
   openUrl,
   collapsedFollow,
   collapsedLibrary,
+  onSubscribe,
+  subscribing,
   onFollow,
   onSettings,
 }: {
@@ -165,12 +197,15 @@ function HeroMenu({
   openUrl: string | null;
   collapsedFollow: boolean;
   collapsedLibrary: boolean;
+  /** 窄时收进菜单的“订阅”；不收时为空。 */
+  onSubscribe: (() => void) | null;
+  subscribing: boolean;
   onFollow: () => void;
   onSettings?: (subscription: Subscription) => void;
 }) {
   const { t } = useTranslation("subscriptions");
   const subs = useSubscriptionsContext();
-  const { writing } = useFollowState(artist.userId, following ?? false, busy);
+  const { writing } = useFollowState(following ?? false, busy);
   const { allOptions } = useLibraryOptions();
   const change = useLibraryChange(() => (subscription ? [subscription] : []));
   const library = subscription && allOptions.find((o) => o.value === subscription.libraryId)?.label;
@@ -182,6 +217,15 @@ function HeroMenu({
           <MoreHorizontal size={18} strokeWidth={1.75} trigger="parent" />
         </Menu.Trigger>
         <MenuPopup label={label} align="end">
+          {onSubscribe && (
+            <MenuItem
+              icon={<Plus size={14} strokeWidth={1.75} trigger="parent" />}
+              disabled={subscribing}
+              onClick={onSubscribe}
+            >
+              {t("browse.subscribe")}
+            </MenuItem>
+          )}
           {following !== null && collapsedFollow && (
             <MenuCheckboxItem checked={following} disabled={writing} onCheckedChange={onFollow}>
               {t("browse.follow")}
@@ -215,8 +259,11 @@ function HeroMenu({
           )}
           {subscription && <MenuSeparator />}
           {subscription && (
-            <MenuItem disabled={writing} onClick={() => void subs?.unsubscribe(subscription, true)}>
-              {t("browse.unsubscribeKeepFollow")}
+            <MenuItem
+              disabled={!!subs?.pending(subscription.id)}
+              onClick={() => void subs?.unsubscribe(subscription, true)}
+            >
+              {t("browse.unsubscribe")}
             </MenuItem>
           )}
         </MenuPopup>

@@ -40,6 +40,15 @@ describe("罗盘 Dock 最窄时放得下（#958，订阅页补充件 §5.1）", 
     expect(width).toBe(321);
   });
 
+  it("看一位画师时最前面多一格返回与一条分隔线：八格两线 376 px，在宽档最窄的 400 px 主区里放得下", () => {
+    const slot = token(cssRule(dockCss, ".k-dock-item").width);
+    const dock = cssRule(dockCss, ".k-dock");
+    const sep = sepWidth + sides(cssRule(dockCss, ".k-dock-sep").margin);
+    const width = 8 * slot + 9 * dockGap + 2 * sep + sides(dock.padding);
+    expect(width).toBe(376);
+    expect(width).toBeLessThanOrEqual(400 - px(root.left) - px(root.right));
+  });
+
   it("紧凑时格收到 32 px，七格与分隔线不超过 256 px 主区减去左右留边", () => {
     const slot = token(cssRule(css, ".pw-dock[data-compact] .k-dock-item").width);
     const dock = cssRule(css, ".pw-dock[data-compact] .k-dock");

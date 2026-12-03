@@ -9,7 +9,7 @@ import { ToastProvider } from "../ui/Toast";
 import { type FakeBackend, fakeBackend } from "../test/backend";
 import { PixivHome } from "./PixivHome";
 
-// 订阅管理（#461 第 6、7 步）：关注即订阅，榜单与收藏夹的就地开关和收进的库，画师页的卡片、批量改库与退订。几处改的是同一份名单。
+// 订阅管理（#461 第 6、7 步）：关注与订阅分开（D3），榜单与收藏夹的就地开关和收进的库，画师页的卡片、批量改库与退订。几处改的是同一份名单。
 
 function work(id: string, artist = { userId: "77", name: "小林" }): PixivWork {
   const page = {

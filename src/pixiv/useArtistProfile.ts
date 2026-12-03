@@ -36,3 +36,12 @@ export function useArtistProfile(userId: string) {
   useMirrorErrorReport(state.error, reportFailure);
   return state;
 }
+
+/**
+ * 左上的岛用的画师头像：和卷首名片读同一份资料（共用一次读取），读不到时用进入画师页时带来的头像。
+ * 不报读取失败，卷首名片已经报过。
+ */
+export function useArtistAvatar(userId: string, fallback: string | null | undefined): string | null {
+  const state = useBackendMirror(profiles, userId);
+  return state.value?.artist.avatar ?? fallback ?? null;
+}

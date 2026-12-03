@@ -78,19 +78,24 @@ export function ArtistCard({
     : remote.covers;
   const library = libraries.options.find((o) => o.value === subscription.libraryId)?.label;
   const change = useLibraryChange(() => [subscription]);
-  /** 撤销提示晚些才点：用那时的反馈，不用取消关注那一刻的（那一刻的订阅名单里还有这位画师）。 */
+  /** 撤销提示晚些才点：用那时的反馈。 */
   const latestFeedback = useRef(feedback);
   latestFeedback.current = feedback;
+  /** 只在 pixiv 上取消关注，订阅照旧（D3）；做完给带“撤销”的提示。 */
   const unfollow = async () => {
-    if (!feedback) return void subs?.unsubscribe(subscription, true);
-    if (!(await feedback.setFollow(a, false))) return;
+    if (!feedback || !(await feedback.setFollow(a, false))) return;
     toast?.show({
       title: t("browse.unfollowedArtist", { name: a.name }),
-      action: { label: t("browse.undo"), onClick: () => void latestFeedback.current?.setFollow(a, true, subscription) },
+      action: {
+        label: t("browse.undo"),
+        onClick: () => void latestFeedback.current?.setFollow(a, true),
+      },
     });
   };
   const open = (event: MouseEvent) => (selecting && !gone ? onPick(pickModifiers(event, false)) : onOpen());
-  const writing = !!subs?.pending(subscription.id) || !!feedback?.followPending(a.userId);
+  /** 订阅正在写（改库、退订）；关注另算，两边互不等待（D3）。 */
+  const writing = !!subs?.pending(subscription.id);
+  const followWriting = !!feedback?.followPending(a.userId);
   const oldHere = subs?.old.get(subscription.id);
   const oldCount = oldHere?.reduce((sum, o) => sum + o.movable, 0) ?? 0;
   const oldLibrary = oldHere && libraries.options.find((o) => o.value === oldHere[0].libraryId)?.label;
@@ -205,16 +210,17 @@ export function ArtistCard({
                 )}
                 <MenuSeparator />
                 <MenuItem disabled={writing} onClick={() => void subs?.unsubscribe(subscription, true)}>
-                  {t("browse.unsubscribeKeepFollow")}
+                  {t("browse.unsubscribe")}
                 </MenuItem>
-                <MenuItem
-                  icon={<UserMinus size={14} strokeWidth={1.75} trigger="parent" />}
-                  danger
-                  disabled={writing}
-                  onClick={() => void unfollow()}
-                >
-                  {t("browse.unfollowArtist")}
-                </MenuItem>
+                {feedback && (
+                  <MenuItem
+                    icon={<UserMinus size={14} strokeWidth={1.75} trigger="parent" />}
+                    disabled={followWriting}
+                    onClick={() => void unfollow()}
+                  >
+                    {t("browse.unfollowArtist")}
+                  </MenuItem>
+                )}
               </MenuPopup>
             </Menu.Root>
           </>

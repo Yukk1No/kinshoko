@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resize } from "../../test/platform";
-import { hostBox, nav, renderDock, setUpDock } from "./compass.fixtures";
+import { dockProps, hostBox, nav, renderDock, setUpDock } from "./compass.fixtures";
 import type { CompassAccount } from "./types";
 
 vi.mock("../../library/SaveDestination", async () =>
@@ -111,12 +111,88 @@ describe("再点当前去处", () => {
     }
   });
 
+  it("再点弹出的菜单里也有自动收图：榜单是自动收当前周期，我的收藏是同步收藏", async () => {
+    const { props } = renderDock({ place: "ranking" });
+    fireEvent.click(within(nav()).getByRole("button", { name: "榜单" }));
+    const menu = await screen.findByRole("menu", { name: "榜单" });
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "自动收日榜" }));
+    expect(props.ranking.onToggle).toHaveBeenCalledWith(true);
+    expect(screen.getByRole("menu", { name: "榜单" })).toBeTruthy();
+  });
+
+  it("自动收图开着时，再点的菜单里能换收进的图库", async () => {
+    const base = dockProps().bookmarks;
+    const { props } = renderDock({
+      place: "bookmarks",
+      bookmarks: { ...base, auto: { subscriptionId: "sub-b", libraryId: "lib-a" } },
+    });
+    fireEvent.click(within(nav()).getByRole("button", { name: "我的收藏" }));
+    const menu = await screen.findByRole("menu", { name: "我的收藏" });
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "同步收藏到图库" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "照片" }));
+    expect(props.bookmarks.onPickLibrary).toHaveBeenCalledWith("sub-b", "lib-b");
+  });
+
   it("换了去处、进了搜索，菜单收起", async () => {
     const { props, rerender } = renderDock({ place: "ranking" });
     fireEvent.click(within(nav()).getByRole("button", { name: "榜单" }));
     await screen.findByRole("menu");
     rerender({ place: "ranking", search: { ...props.search, open: true } });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+});
+
+describe("看一位画师时的返回格（订阅页补充件 §5.1）", () => {
+  const alice = () => ({ ...dockProps().artists, current: { userId: "11", name: "Alice" } });
+
+  it("Dock 最前面多一格“返回画师”，与去处之间隔一条线；点了回到名录", () => {
+    const { props } = renderDock({ place: "artists", artists: alice() });
+    const buttons = within(nav()).getAllByRole("button");
+    expect(buttons[0].getAttribute("aria-label")).toBe("返回画师");
+    expect(buttons[1].getAttribute("aria-label")).toBe("新作");
+    expect(nav().querySelectorAll(".k-dock-sep")).toHaveLength(2);
+    fireEvent.click(buttons[0]);
+    expect(props.artists.onOpenDirectory).toHaveBeenCalledTimes(1);
+    expect(props.onPlace).not.toHaveBeenCalled();
+  });
+
+  it("托盘开着时点返回格：托盘收起，焦点交给 Dock 上的“画师”", async () => {
+    const { props, rerender } = renderDock({ place: "artists", artists: alice() });
+    fireEvent.click(within(nav()).getByRole("button", { name: "画师" }));
+    await screen.findByRole("region", { name: "速切画师" });
+    fireEvent.click(within(nav()).getByRole("button", { name: "返回画师" }));
+    expect(props.artists.onOpenDirectory).toHaveBeenCalledTimes(1);
+    rerender({ artists: { ...alice(), current: null } });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "速切画师" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(within(nav()).getByRole("button", { name: "画师" })));
+  });
+
+  it("名录、别的去处、搜索结果与紧凑时没有返回格", () => {
+    const cases = [
+      { place: "artists" as const },
+      { place: "following" as const, artists: alice() },
+      { place: "artists" as const, artists: alice(), results: true },
+    ];
+    for (const over of cases) {
+      const { unmount } = renderDock(over);
+      expect(within(nav()).queryByRole("button", { name: "返回画师" })).toBeNull();
+      unmount();
+    }
+    hostBox.width = 380;
+    renderDock({ place: "artists", artists: alice() });
+    expect(within(nav()).queryByRole("button", { name: "返回画师" })).toBeNull();
+  });
+
+  it("多了返回格，Dock 按 376 px 让位：860 px 主区里图片大小收成圆钮", () => {
+    hostBox.width = 860;
+    const density = { value: 240, onCommit: vi.fn() };
+    const { unmount } = renderDock({ place: "artists", density });
+    expect(document.querySelector<HTMLElement>(".pw-density")?.dataset.tier).toBe("slider");
+    unmount();
+    renderDock({ place: "artists", artists: alice(), density });
+    expect(document.querySelector<HTMLElement>(".pw-density")?.dataset.tier).toBe("knob");
   });
 });
 

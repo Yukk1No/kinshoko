@@ -169,7 +169,10 @@ describe("订阅页的去处", () => {
     );
     fireEvent.click(screen.getAllByRole("button", { name: "漫画" })[0]);
     await screen.findByRole("option", { name: "作品2漫，小林" });
-    fireEvent.click(screen.getByRole("button", { name: "全部画师" }));
+    // 卷首名片露着时，左上的岛只有“← 画师”；Dock 最前面也有一格返回。
+    const top = screen.getByRole("group", { name: "去处选项" });
+    expect(top.textContent).toBe("画师");
+    fireEvent.click(place("返回画师"));
     await screen.findByRole("list", { name: "画师" });
   });
 
