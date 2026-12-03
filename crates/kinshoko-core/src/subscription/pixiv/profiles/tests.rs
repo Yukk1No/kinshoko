@@ -116,7 +116,8 @@ fn a_committed_profile_change_reports_the_moved_directory_revision() {
     let store = Arc::new(Store::open(dir.path()).unwrap());
     let account = login(dir.path(), "1");
     let epoch = account.request_epoch().unwrap();
-    let profiles = Profiles::new(store.clone(), account.clone(), Arc::new(|_| ()));
+    // 不起资料线程：只由这里的 `flush` 落盘，通知的次数才确定。
+    let (profiles, _signal) = Profiles::unstarted(store.clone(), account.clone());
     let revision = || -> i64 {
         store
             .conn()

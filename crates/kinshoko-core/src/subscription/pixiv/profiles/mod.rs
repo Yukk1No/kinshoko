@@ -263,16 +263,12 @@ impl Profiles {
         account: Arc<PixivAccount>,
         committed: ProfilesCommitted,
     ) -> Self {
-        let last_observation = store.conn().query_row(
-            "SELECT COALESCE(MAX(MAX(COALESCE(name_observed_at, 0), COALESCE(avatar_observed_at, 0),
-                                     COALESCE(detail_observed_at, 0))), 0) FROM artist_profile",
-            [],
-            |row| row.get(0),
-        ).unwrap_or_default();
-        let queue = Arc::new(Mutex::new(Queue::default()));
-        let (wake, signal) = sync_channel(1);
-        let (worker_store, worker_account, worker_queue) =
-            (store.clone(), account.clone(), queue.clone());
+        let (profiles, signal) = Self::unstarted(store, account);
+        let (worker_store, worker_account, worker_queue) = (
+            profiles.store.clone(),
+            profiles.account.clone(),
+            profiles.queue.clone(),
+        );
         if let Err(error) = std::thread::Builder::new()
             .name("pixiv-profiles".into())
             .spawn(move || {
@@ -283,13 +279,30 @@ impl Profiles {
         {
             eprintln!("Pixiv artist profile cache writer could not start: {error}");
         }
-        Self {
+        profiles
+    }
+
+    /// 还没有资料线程的一份：测试里自己调 `flush`，免得与资料线程抢着落盘。
+    fn unstarted(
+        store: Arc<Store>,
+        account: Arc<PixivAccount>,
+    ) -> (Self, std::sync::mpsc::Receiver<()>) {
+        let last_observation = store.conn().query_row(
+            "SELECT COALESCE(MAX(MAX(COALESCE(name_observed_at, 0), COALESCE(avatar_observed_at, 0),
+                                     COALESCE(detail_observed_at, 0))), 0) FROM artist_profile",
+            [],
+            |row| row.get(0),
+        ).unwrap_or_default();
+        let queue = Arc::new(Mutex::new(Queue::default()));
+        let (wake, signal) = sync_channel(1);
+        let profiles = Self {
             store,
             account,
             queue,
             wake,
             sequence: Mutex::new(last_observation),
-        }
+        };
+        (profiles, signal)
     }
 
     pub(super) fn stamp(&self, now: i64) -> i64 {
