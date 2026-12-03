@@ -68,7 +68,7 @@ fn real_v4_migration_retains_ambiguous_receipts_and_the_v5_index_survives_reopen
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
             .unwrap(),
-        5
+        6
     );
     let archived: String = conn
         .query_row("SELECT image_id FROM superseded_received_page", [], |row| {

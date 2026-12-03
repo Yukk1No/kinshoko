@@ -15,6 +15,7 @@ use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{SaveDestination, SubscriptionPage};
 use kinshoko_core::subscription::image_cache::{IMAGE_CACHE_BYTES, ImageCache};
 use kinshoko_core::subscription::pace::{Pacers, Priority};
+use kinshoko_core::subscription::pixiv::directory::ArtistDirectory;
 use kinshoko_core::subscription::pixiv::{
     LoginRequest, PixivAccount, PixivImages, PixivRequests, PixivSource, RequestEpoch,
 };
@@ -32,6 +33,7 @@ use crate::sync::lock;
 
 mod badge;
 pub mod browse;
+pub mod directory;
 pub mod login;
 pub mod profiles;
 pub mod relocate;
@@ -62,6 +64,8 @@ pub struct SubscriptionState {
     account: Arc<PixivAccount>,
     /// pixiv 的请求节拍：检查线程与查找画师、读关注共用。
     requests: Arc<PixivRequests>,
+    /// 统一画师目录：关注名单与本机画师订阅。
+    directory: Arc<ArtistDirectory>,
     profile_flights: profiles::Flights,
     /// 订阅数据目录：订阅记录、pixiv 登录与登录窗口的 WebView2 数据。
     dir: PathBuf,
@@ -107,6 +111,7 @@ pub(crate) fn synchronize_enabled<R: Runtime>(app: &AppHandle<R>, on: bool) {
         state.images_cancel.store(!on, Ordering::SeqCst);
         if !on {
             state.cancel.store(true, Ordering::SeqCst);
+            state.directory.cancel_all();
             lock(&state.login).take();
         }
         state.poke(false);
@@ -141,10 +146,12 @@ pub fn manage(app: &AppHandle) {
         store.clone(),
         now_ms,
     ));
+    let directory = Arc::new(ArtistDirectory::new(store.clone(), account.clone()));
     app.manage(SubscriptionState {
         store,
         account,
         requests,
+        directory,
         profile_flights: profiles::Flights::default(),
         dir,
         wake: Mutex::new(Wake::default()),
@@ -204,6 +211,10 @@ fn publish(app: &AppHandle) {
     let count = if status.enabled { status.new_count } else { 0 };
     crate::desktop::set_tray_badge(app, count);
     publish_notice(app, AppNotice::SubscriptionStatus(status));
+    // 订阅名单不论从哪个入口改都会推订阅状态；目录按版本号决定要不要重读。
+    if let Ok(epoch) = state.account.request_epoch() {
+        directory::publish_directory(app, &state, epoch);
+    }
 }
 
 /// 检查线程。

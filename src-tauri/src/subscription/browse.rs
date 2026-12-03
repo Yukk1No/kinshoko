@@ -63,14 +63,27 @@ pub async fn subscription_set_bookmark(
     .await
 }
 
-/// 在 pixiv 上关注或取消关注一位画师（#461 第 5 步）。只写 pixiv，不增删订阅。
+/// 在 pixiv 上关注或取消关注一位画师（#461 第 5 步）。只写 pixiv，不增删订阅。写成功后记进画师目录，
+/// 比它早开始的关注名单读取不能盖掉它；记不进时不算失败（pixiv 上已经写好了）。
 #[tauri::command]
 pub async fn subscription_set_follow(
     app: AppHandle,
     user_id: String,
     on: bool,
 ) -> Result<(), CommandError> {
-    ask_pixiv(&app, move |source, _| source.set_follow(&user_id, on)).await
+    let handle = app.clone();
+    let epoch = ask_pixiv(&app, move |source, epoch| {
+        source.set_follow(&user_id, on)?;
+        let state = handle.state::<SubscriptionState>();
+        if let Err(error) = state.directory.followed(epoch, &user_id, on, now_ms()) {
+            eprintln!("artist directory did not record a pixiv follow: {error}");
+        }
+        Ok(epoch)
+    })
+    .await?;
+    let state = require(&app)?;
+    super::directory::publish_directory(&app, &state, epoch);
+    Ok(())
 }
 
 /// 把一个作品收进资料库（#461 第 3 步）：`pages` 为空时收全部页；`again` 为真时已收的页也再收一次。

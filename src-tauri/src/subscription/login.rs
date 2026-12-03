@@ -125,8 +125,11 @@ fn finish_login(app: &AppHandle, request: Arc<LoginRequest>, code: &str) {
         }
         match result {
             Ok(session) => {
+                let user_id = session.account.user_id.clone();
                 if let Err(e) = state.account.logged_in(session) {
                     eprintln!("pixiv 登录没能保存：{e}");
+                } else if let Err(e) = state.directory.retain_only(Some(&user_id)) {
+                    eprintln!("follow lists of other pixiv accounts were not removed: {e}");
                 }
             }
             Err(e) => eprintln!("pixiv 登录没能完成：{e:?}"),
@@ -149,6 +152,11 @@ pub async fn subscription_logout(app: AppHandle) -> Result<SubscriptionStatus, C
         let mut login = lock(&state.login);
         *login = None;
         state.account.log_out().map_err(CommandError::system)?;
+    }
+    // 退出登录：停下正在读的关注名单，删掉本机记着的关注（订阅名单不动）。
+    state.directory.cancel_all();
+    if let Err(e) = state.directory.retain_only(None) {
+        eprintln!("pixiv follow lists were not removed at logout: {e}");
     }
     remove_login_profile(&state.dir);
     publish(&app);

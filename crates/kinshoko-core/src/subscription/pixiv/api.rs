@@ -52,7 +52,7 @@ pub struct PixivSource {
     epoch: RequestEpoch,
     agent: ureq::Agent,
     cancel: Arc<AtomicBool>,
-    priority: Priority,
+    pub(super) priority: Priority,
     #[cfg(test)]
     test_api: Option<TestApi>,
 }
@@ -165,7 +165,9 @@ impl PixivSource {
                 cached.merge(row);
                 let reason =
                     (!response["user"]["comment"].is_string()).then_some(SourceError::Unreadable);
-                cached.into_read(reason)
+                let mut read = cached.into_read(reason)?;
+                read.followed = response["user"]["is_followed"].as_bool();
+                Ok(read)
             }
             Err(ProfileError::NotFound) => Err(ProfileError::NotFound),
             Err(ProfileError::Source(reason)) => {

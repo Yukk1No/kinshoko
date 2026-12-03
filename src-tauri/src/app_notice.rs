@@ -4,6 +4,7 @@ use kinshoko_core::backup::BackupStatus;
 use kinshoko_core::desktop::CaptureEntry;
 use kinshoko_core::library::{LibraryEvent, LibraryInfo, SafeMode};
 use kinshoko_core::subscription::SubscriptionStatus;
+use kinshoko_core::subscription::pixiv::directory::DirectoryChange;
 use kinshoko_core::tagging::TaggingStatus;
 use kinshoko_core::workspace::WorkspaceStatus;
 use kinshoko_core::{OrganizeWaiting, UpdateProgress};
@@ -34,6 +35,7 @@ pub(crate) enum AppNotice {
     InterfaceLanguageChanged(String),
     BackupStatus(Box<BackupStatus>),
     SubscriptionStatus(SubscriptionStatus),
+    ArtistDirectoryChanged(DirectoryChange),
     TaggingStatus(TaggingStatus),
     UpdateChannelChanged,
     UpdateProgress(UpdateProgress),

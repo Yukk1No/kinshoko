@@ -6,6 +6,7 @@ mod artist;
 mod auth;
 mod bookmarks;
 mod browse;
+pub mod directory;
 mod images;
 mod parse;
 mod profiles;
