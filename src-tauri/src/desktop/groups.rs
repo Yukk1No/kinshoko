@@ -1,6 +1,5 @@
-//! 参考组（#66）的命令：列表、成员此刻能否显示、重命名、移出成员；参考组包（#68）的导出与导入。
-//! 桌面上至多摆着一个参考组（#588），切换、新建、钉回、常用、加进上一组、移到新参考组见
-//! [`super::desk_commands`]。
+//! 参考组（#66）的命令：列表、成员此刻能否显示、重命名；参考组包（#68）的导出与导入。移出成员见
+//! [`super::desk_commands`]。桌面上至多摆着一个参考组（#588），切换、新建、钉回、收藏、加进上一组、移到新参考组也在那里。
 //! 规则与存储在 `kinshoko_core::reference_groups`；参考组是应用数据目录 `reference-groups/` 下
 //! 独立于资料库的 JSON（ADR-0002）。
 //!
@@ -119,28 +118,8 @@ pub async fn rename_reference_group(
     .await
 }
 
-/// 从参考组中去掉一个成员。开关关着时桌面上的钉图留着；打开时是桌面上那组的，钉着它的钉图一起关掉，
-/// 能用 `undo_prune_unpinned` 撤销。参考组自带的截图没有成员再用时删除。
-#[tauri::command]
-pub async fn remove_group_member(
-    app: AppHandle,
-    group_id: String,
-    member_id: String,
-) -> Result<Option<ReferenceGroup>, CommandError> {
-    blocking::command(move || {
-        // 桌面上那个参考组的成员由桌面模块移出，钉着它的钉图一起关掉。
-        // 空的且没有名称的参考组随之消失，这时返回 `None`。
-        if super::desk_commands::remove_desk_member(&app, &group_id, &member_id)? {
-            return Ok(lock(&state(&app).groups).get(&group_id).ok());
-        }
-        let group = remove_stored_member(&lock(&state(&app).groups), &group_id, &member_id)?;
-        changed(&app);
-        Ok(Some(group))
-    })
-    .await
-}
-
-fn remove_stored_member(
+/// 从参考组 `group_id` 的文件里去掉一个成员（那组不在桌面上时）。参考组自带的截图没有成员再用时删除。
+pub(super) fn remove_stored_member(
     groups: &ReferenceGroups,
     group_id: &str,
     member_id: &str,

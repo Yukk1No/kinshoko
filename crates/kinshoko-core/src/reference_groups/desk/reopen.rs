@@ -62,23 +62,29 @@ impl Desk {
         Ok(Some(pin))
     }
 
-    /// 全部钉上：桌面上参考组里已关闭的成员都在原位置钉出（切到一张都没钉着的组时侧栏给的入口）。
-    /// 桌面空着或没有已关闭的成员时什么都不做；钉不出来的成员留在已关闭，原因在 `problems` 里。
-    pub fn repin_all(&mut self, history: &mut CaptureHistory) -> Result<OpenedPins, GroupError> {
+    /// 全部钉上：桌面上参考组 `group_id` 里已关闭的成员都在原位置钉出，钉着的不动。
+    /// `group_id` 不在桌面上（界面还没跟上换桌）或没有已关闭的成员时什么都不做；钉不出来的成员留在已关闭，
+    /// 原因在 `problems` 里。
+    pub fn repin_all(
+        &mut self,
+        group_id: &str,
+        history: &mut CaptureHistory,
+    ) -> Result<OpenedPins, GroupError> {
         let none = || OpenedPins {
             pins: Vec::new(),
             problems: Vec::new(),
         };
-        let closed: BTreeSet<String> = match &self.on_desk {
-            Some(held) => held
-                .group
-                .members
-                .iter()
-                .filter(|m| !m.pinned)
-                .map(|m| m.id.clone())
-                .collect(),
-            None => return Ok(none()),
-        };
+        let closed: BTreeSet<String> =
+            match self.on_desk.as_ref().filter(|h| h.group.id == group_id) {
+                Some(held) => held
+                    .group
+                    .members
+                    .iter()
+                    .filter(|m| !m.pinned)
+                    .map(|m| m.id.clone())
+                    .collect(),
+                None => return Ok(none()),
+            };
         if closed.is_empty() {
             return Ok(none());
         }

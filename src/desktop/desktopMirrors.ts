@@ -48,6 +48,11 @@ export function useDeskGroupView(groupId: string, enabled = true) {
   return useBackendMirror(deskGroupViewMirror, groupId, enabled);
 }
 
+/** 成员视图读不出来时“重试”：再读一次。 */
+export function retryDeskGroupView(groupId: string) {
+  deskGroupViewMirror.invalidate(groupId);
+}
+
 const DESKTOP_MENU_KEY = "desktop-menu";
 
 type DesktopMenuMirrorValue = { open: PinMenuOpen | null };

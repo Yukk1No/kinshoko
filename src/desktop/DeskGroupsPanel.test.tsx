@@ -16,8 +16,10 @@ const ipc = vi.hoisted(() => ({
   favorite: vi.fn(() => Promise.resolve()),
   duplicate: vi.fn(() => Promise.resolve("copy")),
   repin: vi.fn(() => Promise.resolve()),
-  prune: vi.fn(() => Promise.resolve(1)),
-  undoPrune: vi.fn(() => Promise.resolve()),
+  repinAll: vi.fn(() => Promise.resolve({ opened: 1, failed: 0 })),
+  prune: vi.fn(() => Promise.resolve({ count: 1, token: "t1" } as { count: number; token: string | null })),
+  undoPrune: vi.fn((_token: string) => Promise.resolve()),
+  forgetPrune: vi.fn((_token: string) => Promise.resolve()),
   split: vi.fn(
     (): Promise<{ to: string; switchError: unknown } | null> => Promise.resolve({ to: "g9", switchError: null }),
   ),
@@ -26,7 +28,7 @@ const ipc = vi.hoisted(() => ({
   remove: vi.fn((id: string) => Promise.resolve({ groupId: id, name: id, unlinkedPins: [] })),
   restore: vi.fn(() => Promise.resolve()),
   purge: vi.fn(() => Promise.resolve()),
-  removeMember: vi.fn((): Promise<boolean> => Promise.resolve(true)),
+  removeMember: vi.fn((): Promise<string | null> => Promise.resolve("t2")),
   exportPackage: vi.fn((): Promise<string | null> => Promise.resolve("D:/导出/头发.kinshoko-group")),
   importPackage: vi.fn(() => Promise.resolve({ name: "别人的参考组" } as unknown)),
 }));
@@ -44,8 +46,10 @@ vi.mock("../ipc", () => ({
   setReferenceGroupFavorite: ipc.favorite,
   duplicateReferenceGroup: ipc.duplicate,
   showGroupMember: ipc.repin,
+  repinAllGroupMembers: ipc.repinAll,
   pruneUnpinnedMembers: ipc.prune,
   undoPruneUnpinned: ipc.undoPrune,
+  forgetPruneUndo: ipc.forgetPrune,
   splitOffReferenceGroup: ipc.split,
   undoSplitOff: ipc.undoSplit,
   renameReferenceGroup: ipc.rename,
@@ -107,10 +111,11 @@ const view = (id: string): ReferenceGroupView => ({
   group: { id, name: "头发", createdAt: NOV_18, updatedAt: 0, members },
   members: members.map((m, i) => ({
     memberId: m.id,
-    libraryId: "lib-a",
-    imageId: `img-${m.id}`,
+    ...("captureFile" in m && m.captureFile
+      ? { captureFile: m.captureFile }
+      : { libraryId: "lib-a", imageId: `img-${m.id}` }),
     state: { kind: "available", sealed: i === 1 && id !== "g1" },
-  })),
+  })) as ReferenceGroupView["members"],
 });
 
 const flush = () =>
@@ -176,12 +181,14 @@ afterEach(() => {
   members = [member("m1"), member("m2", { pinned: false })];
 });
 
-describe("参考组面板（参考组改成桌面）", () => {
+const memberGroup = () => screen.getByRole("group", { name: "头发 的成员" });
+
+describe("参考组面板：切换列表", () => {
   it("收藏、最近、更早三段；更早折着，点开才列出；没有名称的写新建日期", async () => {
     await show(lists({ favorites: [hair], recent: [hands], older: [old] }));
     expect(ids("收藏")).toEqual(["g1"]);
     expect(ids("最近")).toEqual(["g2"]);
-    expect(screen.getByRole("button", { name: /^头发(?! 的更多操作)/ }).getAttribute("aria-current")).toBe("page");
+    expect(within(section("收藏")).getByRole("button", { name: "头发" }).getAttribute("aria-current")).toBe("true");
     expect(
       within(section("最近"))
         .getByRole("button", { name: /^11月18日(?!.*更多操作)/ })
@@ -196,16 +203,18 @@ describe("参考组面板（参考组改成桌面）", () => {
     expect(within(section("更早")).getByText("7")).toBeTruthy();
   });
 
-  it("单击一项就换过去；桌面上的那一项再点不换", async () => {
+  it("单击一项就换过去；桌面上的那一项再点不换；列表里只有行，成员在顶上的卡片里", async () => {
     await show(lists({ recent: [hair, group("g2", "手部")] }));
+    expect(within(section("最近")).queryAllByRole("img")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "手部" }));
     await flush();
     expect(ipc.switchTo).toHaveBeenCalledWith("g2");
-    fireEvent.click(screen.getByRole("button", { name: /^头发(?! 的更多操作)/ }));
+    fireEvent.click(within(section("最近")).getByRole("button", { name: "头发" }));
     await flush();
     expect(ipc.switchTo).toHaveBeenCalledTimes(1);
     await changed(lists({ onDesk: "g2", recent: [hair, group("g2", "手部")] }));
-    expect(screen.getByRole("button", { name: /^手部(?! 的更多操作)/ }).getAttribute("aria-current")).toBe("page");
+    expect(within(section("最近")).getByRole("button", { name: "手部" }).getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("region", { name: "手部" })).toBeTruthy();
   });
 
   it("收藏、最近也能折起；折起时段标题还在，张数写在标题上", async () => {
@@ -217,7 +226,7 @@ describe("参考组面板（参考组改成桌面）", () => {
     expect(ids("收藏")).toEqual(["g1"]);
   });
 
-  it("“新参考组”清空桌面；桌面空着时变灰、没有高亮的一项", async () => {
+  it("“新参考组”清空桌面；桌面空着时变灰、没有卡片，写“桌面已空”", async () => {
     await show(lists({ recent: [hair] }));
     fireEvent.click(screen.getByRole("button", { name: "新参考组" }));
     await flush();
@@ -226,99 +235,25 @@ describe("参考组面板（参考组改成桌面）", () => {
     expect((screen.getByRole("button", { name: "新参考组" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("button", { name: "头发" }).getAttribute("aria-current")).toBeNull();
     expect(screen.queryByRole("group", { name: "头发 的成员" })).toBeNull();
+    expect(screen.getByText("桌面已空")).toBeTruthy();
   });
 
-  it("没收藏的组：已关闭的折进“已关闭 N 张”，展开后点一下钉住", async () => {
-    members = [member("m1", { pinned: false }), member("m2")];
-    await show(lists({ recent: [hair] }));
-    const shown = screen.getByRole("group", { name: "头发 的成员" });
-    expect(within(shown).getAllByRole("listitem")).toHaveLength(1);
-    const fold = within(shown).getByRole("button", { name: "已关闭 1 张" });
-    expect(fold.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(fold);
-    fireEvent.click(within(shown).getByRole("button", { name: "钉住主库" }));
-    await flush();
-    expect(ipc.repin).toHaveBeenCalledWith("g1", "m1");
-  });
-
-  it("参考组变化时重读桌面上那组的成员，钉回后“已关闭”立即消失（#778）", async () => {
-    members = [member("m1"), member("m2", { pinned: false })];
-    await show(lists({ recent: [hair] }));
-    expect(
-      within(screen.getByRole("group", { name: "头发 的成员" })).getByRole("button", { name: "已关闭 1 张" }),
-    ).toBeTruthy();
-    const reads = ipc.group.mock.calls.length;
-
-    members = [member("m1"), member("m2")];
-    await changed(lists({ recent: [hair] }));
-
-    expect(ipc.group.mock.calls.length).toBe(reads + 1);
-    expect(
-      within(screen.getByRole("group", { name: "头发 的成员" })).queryByRole("button", { name: /已关闭/ }),
-    ).toBeNull();
-  });
-
-  it("收藏的组：成员留在原位，已关闭的变淡", async () => {
-    members = [member("m1", { pinned: false }), member("m2")];
-    await show(lists({ favorites: [hair] }));
-    const shown = screen.getByRole("group", { name: "头发 的成员" });
-    const tiles = within(shown).getAllByRole("listitem");
-    expect(tiles.map((li) => li.classList.contains("is-unpinned"))).toEqual([true, false]);
-    expect(within(shown).queryByRole("button", { name: /已关闭/ })).toBeNull();
-  });
-
-  it("移出一个成员不先确认，提示里能撤销", async () => {
-    await show(lists({ recent: [hair] }));
-    fireEvent.click(screen.getAllByRole("button", { name: "移出主库" })[0]);
-    await flush();
-    expect(ipc.removeMember).toHaveBeenCalledWith("g1", "m1");
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    await act(async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
-    });
-    expect(ipc.undoPrune).toHaveBeenCalled();
-  });
-
-  it("移出时那组已经不在桌面上：照样移出，不给撤销不了的“撤销”", async () => {
-    ipc.removeMember.mockResolvedValueOnce(false);
-    await show(lists({ recent: [hair] }));
-    fireEvent.click(screen.getAllByRole("button", { name: "移出主库" })[0]);
-    await flush();
-    expect(ipc.removeMember).toHaveBeenCalledWith("g1", "m1");
-    expect(screen.queryByRole("button", { name: "撤销", hidden: true })).toBeNull();
-  });
-
-  it("接连移出两张：只留最近那次的“撤销”，撤销写不进时错误提示上能再撤销", async () => {
-    members = [member("m1"), member("m2")];
-    await show(lists({ recent: [hair] }));
-    fireEvent.click(screen.getAllByRole("button", { name: "移出主库" })[0]);
-    await flush();
-    fireEvent.click(screen.getAllByRole("button", { name: "移出主库" })[1]);
-    await flush();
-    await waitFor(() => expect(screen.getAllByRole("button", { name: "撤销" })).toHaveLength(1));
-    ipc.undoPrune.mockRejectedValueOnce({ code: "io", message: "写不进" });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "撤销" }));
-    });
-    await flush();
-    // 错误提示在原来那条退场时还被挡在无障碍树外，按按钮本身找。
-    const retry = (await screen.findAllByRole("button", { name: "撤销", hidden: true })).find(
-      (b) => b.getAttribute("data-type") === "error",
+  it("名单第一次就读不出来：写出原因，“重试”再读", async () => {
+    ipc.lists.mockRejectedValueOnce({ code: "io", message: "读不出" });
+    ipc.lists.mockResolvedValueOnce(lists({ recent: [hair] }));
+    ipc.group.mockImplementation((id: string) => Promise.resolve(view(id)));
+    render(
+      <SaveDestinationProvider safe>
+        <ReferenceGroups />
+      </SaveDestinationProvider>,
     );
+    await flush();
     await act(async () => {
-      fireEvent.click(retry!);
+      fireEvent.click(screen.getByRole("button", { name: "重试" }));
     });
-    expect(ipc.undoPrune).toHaveBeenCalledTimes(2);
-  });
-
-  it("成员跨几天时按添加日期分段，早的在前", async () => {
-    members = [member("m1", { addedAt: NOV_18 + DAY }), member("m2", { addedAt: NOV_18 })];
-    await show(lists({ recent: [hair] }));
-    const days = within(screen.getByRole("group", { name: "头发 的成员" })).getAllByRole("heading");
-    expect(days.map((h) => h.textContent)).toEqual([
-      expect.stringMatching(/11月18日/),
-      expect.stringMatching(/11月19日/),
-    ]);
+    await flush();
+    expect(ipc.lists).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("region", { name: "头发" })).toBeTruthy();
   });
 });
 
@@ -326,7 +261,7 @@ describe("参考组面板：移到新参考组", () => {
   it("较新的一段可以移到新参考组，提示里能撤销；最早那天没有这一项", async () => {
     members = [member("m1", { addedAt: NOV_18 }), member("m2", { addedAt: NOV_18 + DAY })];
     await show(lists({ recent: [hair] }));
-    const shown = screen.getByRole("group", { name: "头发 的成员" });
+    const shown = memberGroup();
     const buttons = within(shown).getAllByRole("button", { name: "移到新参考组" });
     expect(buttons).toHaveLength(1);
     expect(within(screen.getByRole("region", { name: /11月19日/ })).getByRole("button", { name: "移到新参考组" })).toBe(
@@ -393,7 +328,7 @@ describe("参考组面板：移到新参考组", () => {
   it("最早那天的都已关闭、折起来时，较新的一段照样能移到新参考组", async () => {
     members = [member("m1", { addedAt: NOV_18, pinned: false }), member("m2", { addedAt: NOV_18 + DAY })];
     await show(lists({ recent: [hair] }));
-    const shown = screen.getByRole("group", { name: "头发 的成员" });
+    const shown = memberGroup();
     expect(within(shown).getAllByRole("button", { name: "移到新参考组" })).toHaveLength(1);
   });
 });

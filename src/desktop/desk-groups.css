@@ -1,208 +1,25 @@
-/* 参考组改成桌面（#592）的侧栏面板：常用、最近、更早三段。行、托盘、选中的短条照左栏图库（#608，
-   design/ui-system/window-frame-and-sidebar.md“三种行”与 main-window-material.md）：段标题是图库行，
-   参考组是 30 高的行（.k-row），放进段下面的浅凹槽；桌面上那组是选中的行，成员展开在它下面。
-   字号只用 13 / 12；圆角、时长、曲线都取 tokens.css 的变量。 */
+/* 参考组侧栏（#592，design/ui-system/interaction-flows.md“参考组”）：顶上桌面上那组的活动卡片，下面收藏、最近、
+   更早三段的切换列表。列表的行、托盘、选中的短条照左栏图库（window-frame-and-sidebar.md“三种行”）；
+   活动卡片是纸里的一块 --bg 画板，已关闭的成员放进卡片里的 --sunken 凹槽（main-window-material.md“纸里的画板”）。
+   字号只用 13 / 12；圆角、高度、时长、曲线都取 tokens.css 的变量。 */
 
-.reference-groups-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.reference-groups-bar h2 {
-  display: none;
-}
-
-.empty-context .reference-groups-bar h2 {
-  display: none;
-}
-
-/* 参考组卡片 */
-
-.group-save {
-  width: 100%;
-  height: 36px;
-  border-radius: var(--r);
-}
-
-/* 起名与改名（GroupNameForm）：字段名与关闭按钮一行，输入框与“保存”同高 32 并排、间距 8。
-   新参考组的表单替换“存下桌面钉图”按钮，用 1 px line-2 圈出，不铺底色，免得和选中的参考组卡片混在一起；
-   同心圆角：输入框 r（10）+ 内边距 8 = 外框 r-xl（18）。 */
-
+/* 改名（GroupNameForm）：字段名与关闭按钮一行，输入框与“保存”同高 32 并排、间距 8。 */
 .group-name-form {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
 }
-
-.group-name-form.is-new {
-  padding: 8px;
-  border-radius: var(--r-xl);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-}
-
 .group-name-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 24px;
+  min-height: var(--h-xs);
   padding-left: 2px;
 }
-
 .group-name-form .k-field-row > .k-btn {
   flex: none;
-}
-
-.reference-groups-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.reference-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  padding: 4px;
-  border-radius: var(--r);
-  transition: background var(--t-fast);
-}
-
-.reference-group.is-on {
-  padding-bottom: 10px;
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.group-card-head {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  width: 100%;
-  min-width: 0;
-  padding: 8px;
-  border: 0;
-  border-radius: var(--r-s);
-  background: transparent;
-  color: var(--ink);
-  text-align: left;
-  font: inherit;
-}
-
-.reference-group:not(.is-on) .group-card-head:hover {
-  background: var(--hover);
-}
-
-.group-card-head:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
-}
-
-.group-thumbs {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 6px;
-  max-width: 100%;
-  overflow: hidden;
-}
-
-.group-thumb {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border-radius: var(--r-xs);
-  overflow: hidden;
-  background: var(--card);
-}
-
-.group-thumb:nth-child(even) {
-  width: 34px;
-}
-
-.group-thumb img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-}
-
-.group-thumb.is-sealed {
-  background: var(--veil);
-}
-
-.group-thumb.is-missing {
-  background: repeating-linear-gradient(135deg, var(--card) 0 5px, var(--surface-2) 5px 10px);
-}
-
-.reference-group-name {
-  font-weight: 600;
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-.reference-group-meta,
-.reference-group-problem {
-  color: var(--ink-2);
-  font-size: 12px;
-  line-height: 18px;
-  overflow-wrap: anywhere;
-}
-
-.reference-group-problem {
-  color: var(--warn);
-}
-
-.reference-group-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 0 6px;
-}
-
-.reference-group .group-name-form {
-  padding: 0 6px 4px;
-}
-
-.reference-group-members {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0 6px 0 22px;
-  font-size: 12px;
-}
-
-.reference-group-members li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 8px;
-  min-width: 0;
-}
-
-.reference-group-members span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.reference-group-member-unavailable {
-  color: var(--warn);
-}
-
-.reference-groups-foot {
-  display: flex;
-  justify-content: center;
-  margin-top: auto;
-  padding-top: 8px;
 }
 
 /* 侧栏标题行：“新参考组”贴着右边的收起按钮。 */
@@ -216,11 +33,328 @@
   padding: 0;
   overflow: hidden;
 }
-
-/* 字形用共用的 .k-description（#602）。 */
-.desk-groups-empty {
-  padding: 6px 8px;
+/* 名单第一次就读不出来：原因与“重试”。 */
+.desk-groups-failed {
+  align-items: flex-start;
+  padding: 8px 16px;
 }
+.desk-groups-empty,
+.desk-groups-clear {
+  margin-bottom: 10px;
+}
+
+/* ---- 活动卡片 ---- */
+
+/* 纸里的画板：--bg 底、1 px --line 描边、不加投影；卡片内宽决定缩略图几列与“移出已关闭”是否只留图标。 */
+.desk-active-card {
+  container: desk-card / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 10px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+.desk-active-card .group-name-form {
+  padding: 0;
+}
+.desk-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: var(--h-sm);
+}
+/* 有钉图在桌面上是实心点；全部已关闭或空组是空心圈。 */
+.desk-card-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+.desk-card-dot.is-idle {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
+}
+.desk-card-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.desk-card-name {
+  display: flex;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.desk-card-meta {
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.desk-card-star.is-on {
+  color: var(--accent-strong);
+}
+.desk-card-problem {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.desk-card-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.desk-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* ---- 缩略图 ---- */
+
+/* 卡片宽时四列，窄窗（卡片内宽不到 196）三列；格子是中性灰 --card，不染米黄或夜紫。 */
+.desk-group-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@container desk-card (max-width: 196px) {
+  .desk-group-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.desk-group-tile {
+  position: relative;
+  min-width: 0;
+}
+.desk-group-tile-body {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+}
+.desk-group-tile-body:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.desk-group-thumb {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  overflow: hidden;
+  background: var(--card);
+  transition:
+    opacity var(--t-fast),
+    filter var(--t-fast),
+    border-color var(--t-fast);
+}
+.desk-group-thumb img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.desk-group-thumb.is-sealed {
+  background: var(--veil);
+}
+.desk-group-thumb.is-missing {
+  background: repeating-linear-gradient(135deg, var(--card) 0 5px, var(--surface-2) 5px 10px);
+}
+.desk-group-tile-body:hover .desk-group-thumb {
+  border-color: var(--line-2);
+}
+/* 已关闭（visual-and-motion.md“已关闭的缩略图”）：淡一些、去掉大半饱和度、虚线框；悬停回到全彩实线，预告点了就钉住。 */
+.desk-group-tile.is-unpinned .desk-group-thumb {
+  opacity: 0.62;
+  filter: saturate(0.35);
+  border: 1px dashed var(--line-2);
+}
+.desk-group-tile.is-unpinned .desk-group-tile-body:hover .desk-group-thumb {
+  opacity: 1;
+  filter: none;
+  border-style: solid;
+  border-color: var(--accent);
+}
+/* 移出：24 × 24 的按钮贴在卡内右上角，不压相邻的格子；看得见的是 2 px 内缩的 18 px 小圆盘，悬停或键盘走到时出现。 */
+.desk-group-tile-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: start end;
+  width: var(--h-xs);
+  height: var(--h-xs);
+  padding: 2px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+}
+.desk-group-tile-remove-dot {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-pill);
+  background: var(--scrim-label);
+  color: var(--on-solid);
+  opacity: 0;
+  transition:
+    opacity var(--t-fast),
+    background var(--t-fast);
+}
+.desk-group-tile:hover .desk-group-tile-remove-dot,
+.desk-group-tile-remove:focus-visible .desk-group-tile-remove-dot {
+  opacity: 1;
+}
+.desk-group-tile-remove:hover .desk-group-tile-remove-dot {
+  background: var(--danger-solid);
+}
+.desk-group-tile-remove:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+
+/* 成员跨几天时按添加日期分段；英文的“移到新参考组”放不下就换到下一行，不撑出横向滚动。 */
+.desk-group-day + .desk-group-day {
+  margin-top: 8px;
+}
+.desk-group-day-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 8px;
+  min-height: var(--h-xs);
+  margin: 0 0 4px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.desk-group-day-head h4 {
+  margin: 0;
+  font: inherit;
+}
+.desk-group-split {
+  margin-right: -6px;
+}
+
+/* ---- 已关闭 ---- */
+
+/* 全部已关闭时顶上的“全部钉上”：整宽的主按钮，本屏唯一的实底。 */
+.desk-repin-all {
+  width: 100%;
+}
+/* 凹槽：--sunken 底、0.5 px 线、圆角 8、内边距 6。全部已关闭时不画槽（.is-flat），只留一行区头。 */
+.desk-shelf {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-s);
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+}
+.desk-shelf.is-flat {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+/* 区头 24 高：左边折叠（或静态的“已关闭 N”），右边动作组；两者是兄弟，不嵌套按钮。 */
+.desk-shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--h-xs);
+}
+.desk-shelf-toggle,
+.desk-shelf-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: var(--h-xs);
+  padding: 0 6px 0 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.desk-shelf-title {
+  padding-left: 2px;
+}
+.desk-shelf-toggle:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.desk-shelf-toggle:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+.desk-shelf-toggle[aria-expanded="true"] .desk-groups-chevron {
+  rotate: 90deg;
+}
+.desk-shelf-count {
+  margin-left: 2px;
+  font-variant-numeric: tabular-nums;
+}
+/* 全部钉上｜移出已关闭：两个 24 px 图标按钮，中间 4 + 1 px 竖线 + 4 隔开，恢复在左、清理在右。 */
+.desk-shelf-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.desk-shelf-divider {
+  width: 1px;
+  height: 12px;
+  background: var(--line-2);
+}
+/* 全部已关闭时区头右边的“移出已关闭”：卡片宽时只写字，窄窗只留图标（名称在无障碍名称与悬停提示里）。 */
+.desk-prune > svg {
+  display: none;
+}
+@container desk-card (max-width: 176px) {
+  .desk-prune {
+    width: var(--h-xs);
+    padding: 0;
+  }
+  .desk-prune > svg {
+    display: block;
+  }
+  .desk-prune > .k-label {
+    display: none;
+  }
+}
+
+/* ---- 切换列表 ---- */
 
 /* 段与段之间空 10，不画分界线（同图库与图库之间）。 */
 .desk-groups-section + .desk-groups-section {
@@ -283,11 +417,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 托盘（#608 甲）：很浅的凹槽，圆角 10，内边距 4，离标题行 2。 */
+/* 托盘（#608 甲）：很浅的凹槽，内边距 4，离标题行 2；同心圆角：行的 --r-s（8）+ 内边距 4 = --r（12），同图库托盘。 */
 .desk-groups-tray {
   margin-top: 2px;
   padding: 4px;
-  border-radius: 10px;
+  border-radius: var(--r);
   background: var(--lib-tray);
   box-shadow: var(--lib-tray-edge);
 }
@@ -302,6 +436,9 @@
 .desk-group {
   min-width: 0;
 }
+.desk-group .group-name-form {
+  padding: 4px;
+}
 /* ⋯ 浮在张数的位置上：悬停、键盘走到或菜单开着时张数让出来，不另占一列（同图库行的 .lib-more）。 */
 .desk-group-row {
   position: relative;
@@ -313,8 +450,8 @@
   position: absolute;
   top: 3px;
   right: 3px;
-  width: 24px;
-  height: 24px;
+  width: var(--h-xs);
+  height: var(--h-xs);
   border-radius: var(--r-xs);
   opacity: 0;
   transition: opacity var(--t-fast);
@@ -343,139 +480,4 @@
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
-}
-.desk-group .group-name-form {
-  padding: 4px;
-}
-.desk-group-thumb {
-  flex: none;
-  border-radius: var(--r-xs);
-  overflow: hidden;
-  background: var(--card);
-}
-.desk-group-thumb img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-}
-.desk-group-thumb.is-sealed {
-  background: var(--veil);
-}
-.desk-group-thumb.is-missing {
-  background: repeating-linear-gradient(135deg, var(--card) 0 5px, var(--surface-2) 5px 10px);
-}
-/* 桌面上那组的成员：钉着的在前，已关闭的变淡、点一下钉回；悬停时右上角出现“移出”。 */
-/* 比行深一层，缩进 16（同文件夹行）；四张一排。 */
-.desk-group-members {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 4px 8px 8px 24px;
-}
-.desk-group-day-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 24px;
-  margin: 0 0 4px;
-  color: var(--ink-2);
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-.desk-group-day-head h4 {
-  margin: 0;
-  font: inherit;
-}
-.desk-group-split {
-  margin-right: -6px;
-}
-.desk-group-tiles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.desk-group-tile {
-  position: relative;
-}
-.desk-group-tile-body {
-  display: block;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-xs);
-  background: transparent;
-}
-.desk-group-tile .desk-group-thumb {
-  display: block;
-  width: 44px;
-  height: 44px;
-}
-.desk-group-tile.is-unpinned .desk-group-thumb {
-  opacity: 0.4;
-  transition: opacity var(--t-fast);
-}
-.desk-group-tile.is-unpinned .desk-group-tile-body:hover .desk-group-thumb {
-  opacity: 0.75;
-}
-.desk-group-tile-body:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-.desk-group-tile-remove {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: var(--shadow-raise);
-  color: var(--ink);
-  opacity: 0;
-  transition: opacity var(--t-fast);
-}
-.desk-group-tile:hover .desk-group-tile-remove,
-.desk-group-tile-remove:focus-visible {
-  opacity: 1;
-}
-.desk-group-tile-remove:focus-visible {
-  outline: var(--focus-ring);
-}
-
-/* 一张都没钉着时（#588 11-19 晚）：顶上一个“全部钉上”。 */
-.desk-group-repin-all {
-  align-self: flex-start;
-}
-/* 没收藏的组：已关闭的折成底下一行，和段标题一样的展开箭头。 */
-.desk-group-closed-toggle {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 24px;
-  padding: 0 6px 0 0;
-  border: 0;
-  border-radius: var(--r-xs);
-  background: transparent;
-  color: var(--ink-2);
-  font-size: 12px;
-}
-.desk-group-closed-toggle:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-.desk-group-closed-toggle[aria-expanded="true"] .desk-groups-chevron {
-  rotate: 90deg;
-}
-.desk-group-closed .desk-group-tiles {
-  margin-top: 4px;
 }

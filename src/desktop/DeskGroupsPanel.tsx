@@ -1,47 +1,42 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, FolderInput, Layers, MoreHorizontal, Plus } from "lucide-react";
+import { ChevronRight, FolderInput, LayoutDashboard, MoreHorizontal, Plus } from "kubai-icons-react/line";
 import type { DeskLists } from "../bindings/DeskLists";
 import type { GroupSummary } from "../bindings/GroupSummary";
 import {
-  deleteReferenceGroup,
   deskReferenceGroups,
   duplicateReferenceGroup,
   exportReferenceGroupPackage,
   importReferenceGroupPackage,
   newReferenceDesk,
   onReferenceGroupsChanged,
-  pruneUnpinnedMembers,
-  purgeDeletedReferenceGroup,
-  removeDeskGroupMember,
   renameReferenceGroup,
-  repinAllGroupMembers,
-  restoreReferenceGroup,
   setReferenceGroupFavorite,
-  splitOffReferenceGroup,
   showGroupMember,
   switchReferenceGroup,
-  undoPruneUnpinned,
-  undoSplitOff,
 } from "../ipc";
 import { describeCommandError, errorText } from "../ipc/commandError";
 import { createBackendMirror } from "../ipc/backendMirror";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { SaveDestinationDialog } from "../library/SaveDestination";
 import { useIndicatorSlide } from "../library/useIndicatorSlide";
 import { useRegisteredLibraries } from "../library/workspaceDirectoriesMirror";
 import { ContextMenu } from "@base-ui/react/context-menu";
+import { EmptyState } from "../ui/EmptyState";
 import { FluidList, FluidRow } from "../ui/FluidList";
 import { Menu, MenuPopup } from "../ui/Menu";
 import { Name } from "../ui/Name";
 import { Tip } from "../ui/Tip";
 import { useToast } from "../ui/Toast";
 import { WarnIcon } from "../ui/WarnIcon";
-import { DeskGroupMembers } from "./DeskGroupMembers";
+import { ActiveDeskCard } from "./ActiveDeskCard";
+import { firstOf, useFocusAfter } from "./deskFocus";
+import { captureCount, entriesOf, isClosed } from "./DeskGroupMembers";
 import { DeskGroupMenuItems } from "./DeskGroupMenu";
-import { useDeskGroupView } from "./desktopMirrors";
+import { retryDeskGroupView, useDeskGroupView } from "./desktopMirrors";
 import { GroupNameForm } from "./GroupNameForm";
 import { groupLabel } from "./groupLabel";
+import { CARD, CARD_HEAD, FIRST_ROW, useDeskGroupActions } from "./useDeskGroupActions";
 
 const DESK_KEY = "desk-reference-groups";
 
@@ -58,14 +53,26 @@ function useDesk() {
   return useBackendMirror(deskMirror, DESK_KEY);
 }
 
-/** 侧栏“参考组”（图标轨 Ctrl+2）：常用、最近、更早三段（{@link DeskGroupsPanel}，#592）。 */
+/** 侧栏“参考组”（图标轨 Ctrl+2）：顶上桌面上那组的活动卡片，下面收藏、最近、更早三段（{@link DeskGroupsPanel}）。 */
 export function ReferenceGroups() {
   const { value: lists, error } = useDesk();
   const toast = useToast();
-  useEffect(() => {
-    if (error) toast.error(errorText(error));
-  }, [error, toast]);
-  if (lists === null) return <section className="reference-groups" aria-busy="true" />;
+  const { t } = useTranslation("desktop");
+  const report = useCallback((e: unknown) => toast.error(errorText(e)), [toast]);
+  // 第一次就读不出来时面板里直接写原因、给“重试”，不另弹提示。
+  const firstRead = useCallback(() => lists === null, [lists]);
+  useMirrorErrorReport(error, report, firstRead);
+  if (lists === null) {
+    if (!error) return <section className="reference-groups" aria-busy="true" />;
+    return (
+      <section className="reference-groups desk-groups-failed" aria-label={t("groups.label")}>
+        <p className="k-error-text">{errorText(error)}</p>
+        <button type="button" className="k-btn is-sm is-quiet" onClick={() => deskMirror.invalidate(DESK_KEY)}>
+          <span className="k-label">{t("deskPanel.retry")}</span>
+        </button>
+      </section>
+    );
+  }
   return <DeskGroupsPanel lists={lists} />;
 }
 
@@ -83,18 +90,19 @@ export function DeskNewGroupButton() {
         className="k-icon-btn desk-new-group"
         aria-label={t("newGroup")}
         disabled={empty}
+        data-kubai-trigger
         onClick={() => void newReferenceDesk().catch((e) => toast.error(errorText(e)))}
       >
-        <Plus size={16} aria-hidden="true" />
+        <Plus size={16} strokeWidth={1.75} trigger="parent" />
       </button>
     </Tip>
   );
 }
 
 /**
- * 常用、最近、更早三段（#592）。单击一项就整桌换成它；桌面上的那一项由左边的短条标出并展开成员，
- * 换一项时只有短条滑过去（useIndicatorSlide），行本身不做位置动画：列表重读、成员展开时不整列重排。
- * “更早”默认折起。减弱动效时都直接到终态。
+ * 参考组侧栏（#592）。顶上是桌面上那组的活动卡片（{@link ActiveDeskCard}）；下面收藏、最近、更早三段只列各组一行，
+ * 单击一项整桌换成它。换组时只有卡片的内容换掉，列表各行不挪位置；桌面上那一项由左边的短条标出
+ * （useIndicatorSlide）。“更早”默认折起。减弱动效时都直接到终态。
  */
 export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
   const { t } = useTranslation("desktop");
@@ -104,10 +112,11 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
     () => new Map((registrations.value ?? []).map((r) => [r.library.id, r.library.name])),
     [registrations.value],
   );
-  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; name: string; busy: boolean } | null>(null);
   const [folded, setFolded] = useState<ReadonlySet<SectionKey>>(() => new Set(["older"]));
   const paneRef = useRef<HTMLElement>(null);
   useIndicatorSlide(paneRef);
+  const focusAfter = useFocusAfter(paneRef);
   const [importing, setImporting] = useState(false);
 
   const all = [...lists.favorites, ...lists.recent, ...lists.older];
@@ -115,18 +124,12 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
   const deskGroup = useDeskGroupView(onDeskGroup?.id ?? "", onDeskGroup !== null && !onDeskGroup.problem);
   const onDeskView = deskGroup.value ?? undefined;
 
-  const libraryError = registrations.error ? errorText(registrations.error) : null;
-  const shownLibraryError = useRef<string | null>(null);
-  useEffect(() => {
-    if (libraryError === null) {
-      shownLibraryError.current = null;
-      return;
-    }
-    // 工作区事件会反复触发重读；一直是同一个原因时只报一次。
-    if (shownLibraryError.current === libraryError) return;
-    shownLibraryError.current = libraryError;
-    toast.error(libraryError);
-  }, [libraryError, toast]);
+  const reportError = useCallback((e: unknown) => toast.error(errorText(e)), [toast]);
+  useMirrorErrorReport(registrations.error, reportError);
+  // 成员还一次都没读出来时卡片里写原因、给“重试”，不另弹提示。
+  const noView = useCallback(() => deskGroup.value === null, [deskGroup.value]);
+  useMirrorErrorReport(deskGroup.error, reportError, noView);
+  const closedCaptures = () => captureCount(onDeskView ? entriesOf(onDeskView).filter(isClosed) : []);
 
   const run = async (action: () => Promise<unknown>, done?: (value: unknown) => string | null) => {
     try {
@@ -138,72 +141,69 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
     }
   };
 
-  /**
-   * 撤销记录各只有最近一次那份（移出与“移出没钉着的”共用一份，移到新参考组一份）：新的“撤销”提示出来时
-   * 关掉同一份记录的旧提示，旧提示上的“撤销”不会撤到新的那次上。撤销写不进时记录还在，
-   * 错误提示上带“撤销”再试一次。
-   */
-  const undoToasts = useRef(new Map<() => Promise<void>, string>());
-  const offerUndo = (
-    shown: { title: string } | { error: unknown; description?: string },
-    undo: () => Promise<void>,
-  ) => {
-    const previous = undoToasts.current.get(undo);
-    if (previous) toast.close(previous);
-    const action = {
-      label: t("groups.undo"),
-      onClick: () => void undo().catch((error) => offerUndo({ error }, undo)),
-    };
-    const id =
-      "title" in shown
-        ? toast.show({ title: shown.title, tone: "success", action })
-        : toast.error(errorText(shown.error), { action, description: shown.description });
-    undoToasts.current.set(undo, id);
+  const { repinAll, prune, removeMember, split, removeGroup } = useDeskGroupActions(paneRef, focusAfter);
+
+  /** 改名表单卸载后，焦点回到卡片或那一行的“⋯”。 */
+  const endRename = (id: string) => {
+    focusAfter(
+      firstOf(
+        id === lists.onDesk ? `${CARD} .desk-card-more` : `.desk-group[data-id="${id}"] .desk-group-more`,
+        CARD_HEAD,
+        FIRST_ROW,
+      ),
+    );
+    setRenaming(null);
   };
+  const renameForm = (g: GroupSummary) =>
+    renaming?.id === g.id ? (
+      <GroupNameForm
+        title={t("groups.renameTitle")}
+        label={t("groups.nameLabel")}
+        value={renaming.name}
+        busy={renaming.busy}
+        allowEmpty
+        onChange={(value) => setRenaming({ id: g.id, name: value, busy: false })}
+        onCancel={() => endRename(g.id)}
+        onSubmit={() => {
+          setRenaming({ ...renaming, busy: true });
+          void renameReferenceGroup(g.id, renaming.name).then(
+            () => endRename(g.id),
+            (e) => {
+              setRenaming((now) => now && { ...now, busy: false });
+              toast.error(errorText(e));
+            },
+          );
+        }}
+      />
+    ) : null;
 
-  /**
-   * 移出、移到新参考组能撤销，所以不先确认：做完给带“撤销”的轻提示（只撤销最近一次）。`title` 为 `null` 时什么都没做；
-   * 给出 `error` 时做成了一半（如成员已移走、没能摆上桌面），错误提示上照样带“撤销”。
-   */
-  const undoable = async <T,>(
-    action: () => Promise<T>,
-    title: (value: T) => string | { error: unknown; description: string } | null,
-    undo: () => Promise<void> = undoPruneUnpinned,
-  ) => {
-    try {
-      const shown = title(await action());
-      if (shown) offerUndo(typeof shown === "string" ? { title: shown } : shown, undo);
-    } catch (e) {
-      toast.error(errorText(e));
-    }
-  };
-
-  const prune = () => undoable(pruneUnpinnedMembers, (count) => (count > 0 ? t("deskPanel.pruned", { count }) : null));
-
-  /** 删除能撤销，所以不先确认：直接删，再给带“撤销”的轻提示。提示关了还没撤销就真正删除暂放的那份。 */
-  const removeGroup = async (g: GroupSummary) => {
-    let undone = false;
-    try {
-      const deleted = await deleteReferenceGroup(g.id);
-      toast.show({
-        title: t("groups.deleted"),
-        description: groupLabel(g),
-        tone: "success",
-        action: {
-          label: t("groups.undo"),
-          onClick: () => {
-            undone = true;
-            restoreReferenceGroup(deleted).catch((e) => toast.error(errorText(e)));
-          },
-        },
-        onClose: () => {
-          // 忽略失败：删不掉的暂放内容由程序下次启动时清掉，界面上参考组已经删除。
-          if (!undone) void purgeDeletedReferenceGroup(g.id).catch(() => {});
-        },
-      });
-    } catch (e) {
-      toast.error(errorText(e));
-    }
+  const menuItems = (g: GroupSummary, favorite: boolean) => {
+    const label = groupLabel(g);
+    const onDesk = g.id === lists.onDesk;
+    return (
+      <DeskGroupMenuItems
+        usable={!g.problem}
+        favorite={favorite}
+        onDesk={onDesk}
+        canPrune={onDesk && !!onDeskView?.group.members.some((m) => m.pinned === false)}
+        onRename={() => setRenaming({ id: g.id, name: g.name, busy: false })}
+        onFavorite={(next) => void run(() => setReferenceGroupFavorite(g.id, next))}
+        onCopy={() =>
+          void run(
+            () => duplicateReferenceGroup(g.id, t("deskPanel.copyName", { name: label })),
+            () => t("deskPanel.copied"),
+          )
+        }
+        onPrune={() => void prune(g.id, closedCaptures())}
+        onExport={() =>
+          void run(
+            () => exportReferenceGroupPackage(g.id),
+            (path) => (path ? t("groups.exported", { path: String(path) }) : null),
+          )
+        }
+        onDelete={() => void removeGroup(g)}
+      />
+    );
   };
 
   const toggleSection = (section: SectionKey) =>
@@ -217,36 +217,13 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
   const item = (g: GroupSummary, section: SectionKey) => {
     const label = groupLabel(g);
     const onDesk = g.id === lists.onDesk;
-    const view = onDesk ? onDeskView : undefined;
-    const unpinned = !!view?.group.members.some((m) => m.pinned === false);
-    const menuItems = (
-      <DeskGroupMenuItems
-        usable={!g.problem}
-        favorite={section === "favorites"}
-        onDesk={onDesk}
-        canPrune={unpinned}
-        onRename={() => setRenaming({ id: g.id, name: g.name })}
-        onFavorite={(favorite) => void run(() => setReferenceGroupFavorite(g.id, favorite))}
-        onCopy={() =>
-          void run(
-            () => duplicateReferenceGroup(g.id, t("deskPanel.copyName", { name: label })),
-            () => t("deskPanel.copied"),
-          )
-        }
-        onPrune={() => void prune()}
-        onExport={() =>
-          void run(
-            () => exportReferenceGroupPackage(g.id),
-            (path) => (path ? t("groups.exported", { path: String(path) }) : null),
-          )
-        }
-        onDelete={() => void removeGroup(g)}
-      />
-    );
+    const items = menuItems(g, section === "favorites");
+    // 桌面上那组在卡片里改名，列表里的行照旧。
+    const form = onDesk ? null : renameForm(g);
     const rowBody = (
       <>
         <span className="k-row-icon" aria-hidden="true">
-          {g.problem ? <WarnIcon /> : <Layers size={15} />}
+          {g.problem ? <WarnIcon /> : <LayoutDashboard size={15} strokeWidth={1.75} trigger="none" />}
         </span>
         <Name className="sidebar-label k-label">{label}</Name>
         <span className="sidebar-count k-label" aria-hidden="true">
@@ -256,34 +233,20 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
     );
     return (
       <li key={g.id} className="desk-group" data-id={g.id}>
-        {renaming?.id === g.id ? (
-          <GroupNameForm
-            title={t("groups.renameTitle")}
-            label={t("groups.nameLabel")}
-            value={renaming.name}
-            allowEmpty
-            onChange={(value) => setRenaming({ id: g.id, name: value })}
-            onCancel={() => setRenaming(null)}
-            onSubmit={() =>
-              void run(
-                () => renameReferenceGroup(g.id, renaming.name),
-                () => (setRenaming(null), null),
-              )
-            }
-          />
-        ) : (
+        {form ?? (
           <FluidRow index={rowIndex++} className="desk-group-row">
             <ContextMenu.Root>
               <ContextMenu.Trigger
                 render={
                   g.problem ? (
-                    <div className="k-row desk-group-head" aria-label={label} />
+                    // 读不懂的参考组点了也不换：只是一行名字，原因写在下面。
+                    <div className="k-row desk-group-head" />
                   ) : (
                     <button
                       type="button"
                       className="sidebar-item k-row desk-group-head"
                       aria-label={label}
-                      aria-current={onDesk ? "page" : undefined}
+                      aria-current={onDesk ? "true" : undefined}
                       onClick={() => {
                         if (!onDesk) void run(() => switchReferenceGroup(g.id));
                       }}
@@ -294,7 +257,7 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
                 {rowBody}
               </ContextMenu.Trigger>
               <MenuPopup width={200} label={t("groups.moreLabel", { name: label })}>
-                {menuItems}
+                {items}
               </MenuPopup>
             </ContextMenu.Root>
             <Menu.Root modal={false}>
@@ -302,53 +265,21 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
                 <Menu.Trigger
                   className="k-icon-btn desk-group-more"
                   aria-label={t("groups.moreLabel", { name: label })}
+                  data-kubai-trigger
                 >
-                  <MoreHorizontal size={14} aria-hidden="true" />
+                  <MoreHorizontal size={14} strokeWidth={1.75} trigger="parent" />
                 </Menu.Trigger>
               </Tip>
               <MenuPopup width={200} label={t("groups.moreLabel", { name: label })}>
-                {menuItems}
+                {items}
               </MenuPopup>
             </Menu.Root>
           </FluidRow>
         )}
         {g.problem && <p className="desk-group-problem">{describeCommandError(g.problem)}</p>}
-        {view && renaming?.id !== g.id && (
-          <DeskGroupMembers
-            view={view}
-            libraryNames={libraryNames}
-            label={label}
-            favorite={lists.favorites.some((f) => f.id === g.id)}
-            // 钉回也带上参考组：复制出的参考组成员身份相同，只给成员身份会钉回桌面上另一组的那张。
-            onRepin={(memberId) => void run(() => showGroupMember(g.id, memberId))}
-            onShow={(memberId) => void run(() => showGroupMember(g.id, memberId))}
-            onRepinAll={() => void run(() => repinAllGroupMembers())}
-            onRemove={(memberId) =>
-              void undoable(
-                () => removeDeskGroupMember(g.id, memberId),
-                // 那组已经不在桌面上时没有撤销记录，不给“撤销”。
-                (undoable) => (undoable ? t("deskPanel.removed") : null),
-              )
-            }
-            onSplit={(day) =>
-              void undoable(
-                () => splitOffReferenceGroup(day),
-                (split) =>
-                  !split
-                    ? null
-                    : split.switchError
-                      ? { error: split.switchError, description: t("deskPanel.splitNotShown") }
-                      : t("deskPanel.splitDone"),
-                undoSplitOff,
-              )
-            }
-          />
-        )}
       </li>
     );
   };
-
-  const deskLayout = `${lists.onDesk ?? ""}:${onDeskView?.group.members.length ?? 0}`;
 
   const section = (key: SectionKey, groups: GroupSummary[]) =>
     groups.length > 0 && (
@@ -358,11 +289,33 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
         count={groups.length}
         open={!folded.has(key)}
         onToggle={() => toggleSection(key)}
-        layoutKey={deskLayout}
       >
         {groups.map((g) => item(g, key))}
       </Section>
     );
+
+  const favorite = onDeskGroup !== null && lists.favorites.some((f) => f.id === onDeskGroup.id);
+  const card = onDeskGroup && (
+    <ActiveDeskCard
+      key={onDeskGroup.id}
+      group={onDeskGroup}
+      label={groupLabel(onDeskGroup)}
+      view={onDeskView}
+      viewError={deskGroup.error}
+      favorite={favorite}
+      libraryNames={libraryNames}
+      menuItems={menuItems(onDeskGroup, favorite)}
+      renameForm={renameForm(onDeskGroup)}
+      onFavorite={(next) => void run(() => setReferenceGroupFavorite(onDeskGroup.id, next))}
+      onRetry={() => retryDeskGroupView(onDeskGroup.id)}
+      // 点成员也带上参考组：复制出的参考组成员身份相同，只给成员身份会钉回桌面上另一组的那张。
+      onShow={(entry) => void run(() => showGroupMember(onDeskGroup.id, entry.member.id))}
+      onRemove={(entry, region) => void removeMember(onDeskGroup.id, entry, region)}
+      onSplit={(day) => void split(day)}
+      onRepinAll={() => void repinAll(onDeskGroup.id)}
+      onPrune={(captures) => void prune(onDeskGroup.id, captures)}
+    />
+  );
 
   return (
     <section ref={paneRef} className="reference-groups desk-groups side-bands" aria-label={t("groups.label")}>
@@ -378,7 +331,11 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
         />
       )}
       <div className="side-scroll">
-        {all.length === 0 && <p className="k-description desk-groups-empty">{t("groups.empty")}</p>}
+        {all.length === 0 ? (
+          <EmptyState size="list" className="desk-groups-empty" title={t("groups.empty")} />
+        ) : (
+          (card ?? <EmptyState size="list" className="desk-groups-clear" title={t("deskPanel.deskEmpty")} />)
+        )}
         {section("favorites", lists.favorites)}
         {section("recent", lists.recent)}
         {section("older", lists.older)}
@@ -386,9 +343,9 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
       <div className="side-foot">
         <FluidList>
           <FluidRow index={0}>
-            <button type="button" className="sidebar-item k-row" onClick={() => setImporting(true)}>
+            <button type="button" className="sidebar-item k-row" data-kubai-trigger onClick={() => setImporting(true)}>
               <span className="k-row-icon" aria-hidden="true">
-                <FolderInput size={15} />
+                <FolderInput size={15} strokeWidth={1.75} trigger="parent" />
               </span>
               <span className="sidebar-label k-label">{t("groups.import")}</span>
             </button>
@@ -411,7 +368,6 @@ function Section({
   count,
   open,
   onToggle,
-  layoutKey,
   children,
 }: {
   id: string;
@@ -419,8 +375,6 @@ function Section({
   count: number;
   open: boolean;
   onToggle: () => void;
-  /** 桌面上换了组、成员读到了：展开的成员挪了行（{@link FluidList} 的 `layoutKey`）。 */
-  layoutKey: string;
   children: ReactNode;
 }) {
   return (
@@ -435,15 +389,14 @@ function Section({
           onClick={onToggle}
         >
           <span className="desk-groups-chevron" aria-hidden="true">
-            <ChevronRight size={14} />
+            <ChevronRight size={14} strokeWidth={1.75} trigger="none" />
           </span>
           <span className="sidebar-label">{title}</span>
           <span className="sidebar-count">{count}</span>
         </button>
       </h3>
       {open && (
-        // 展开的成员夹在两行参考组之间：点它们旁边的空处不能转给下一行，换掉整张桌面。
-        <FluidList className="desk-groups-tray" layoutKey={layoutKey} gapClick={false}>
+        <FluidList className="desk-groups-tray">
           <ul className="desk-groups-list" id={`${id}-list`} aria-label={title}>
             {children}
           </ul>
