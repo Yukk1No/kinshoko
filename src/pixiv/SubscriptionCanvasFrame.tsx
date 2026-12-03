@@ -14,7 +14,8 @@ const CORNER_GAP = 8;
 
 /**
  * 订阅页的画布外框（订阅页补充件 §4）：顶部是透明的 56 px（`--pw-top`），上 48 px 是拖窗带；左上的岛放当前去处的选项
- * 或搜索结果，右上的角岛放详情面板开关，详情面板与查看器都没开时它也是窗口控件的宿主（全窗口同一时刻只有一个宿主）。
+ * 或搜索结果，右上的角岛放详情面板开关，查看器没开时它也是窗口控件的宿主（全窗口同一时刻只有一个宿主）；详情面板开着时
+ * 开关与窗口控件都在面板里，角岛卸下。
  * 防撞雾带取中性的墙色，页面停在顶上时完全透明，内容滚进顶行（滚过 4 px）才淡入。
  * 角岛的实际宽度写进 `--pw-corner-w`，左边的岛最多用到它左边 8 px 处；查看器开着时两个岛都淡出、不能聚焦。
  */
@@ -33,9 +34,11 @@ export function SubscriptionCanvasFrame({
 }) {
   const page = useRef<HTMLDivElement>(null);
   const corner = useRef<HTMLDivElement>(null);
+  const inspectorOpen = usePixivInspectorContext()?.open ?? false;
   const [box, setBox] = useState({ width: 0, corner: 0 });
   const [scrolled, setScrolled] = useState(false);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(inspectorOpen): 角岛随详情面板卸下又装上，重新量、重新观察
   useLayoutEffect(() => {
     const el = page.current;
     if (!el) return;
@@ -49,7 +52,7 @@ export function SubscriptionCanvasFrame({
     observer.observe(el);
     if (corner.current) observer.observe(corner.current);
     return () => observer.disconnect();
-  }, []);
+  }, [inspectorOpen]);
 
   const readScroll = useCallback(() => {
     const el = page.current;
@@ -82,13 +85,13 @@ export function SubscriptionCanvasFrame({
           {left}
         </div>
       )}
-      <WindowIsland ref={corner} viewerOpen={viewerOpen} />
+      {!inspectorOpen && <WindowIsland ref={corner} viewerOpen={viewerOpen} />}
       {children}
     </PageFrame>
   );
 }
 
-/** 右上的角岛：详情开关；详情没开、查看器也没开时兼作窗口按钮宿主。查看器开着时让开。 */
+/** 右上的角岛：详情开关；查看器没开时兼作窗口按钮宿主。查看器开着时让开。 */
 function WindowIsland({ viewerOpen, ref }: { viewerOpen: boolean; ref: Ref<HTMLDivElement> }) {
   const { t } = useTranslation(["workspace", "subscriptions"]);
   const inspector = usePixivInspectorContext();
@@ -104,12 +107,12 @@ function WindowIsland({ viewerOpen, ref }: { viewerOpen: boolean; ref: Ref<HTMLD
         type="button"
         className="k-icon-btn"
         aria-label={t("workspace:inspector.title")}
-        aria-pressed={inspector?.open ?? false}
+        aria-pressed={false}
         onClick={inspector?.toggle}
       >
         <PanelRight size={18} strokeWidth={1.75} trigger="parent" />
       </button>
-      {!inspector?.open && !viewerOpen && <WinCtrls />}
+      {!viewerOpen && <WinCtrls />}
     </div>
   );
 }

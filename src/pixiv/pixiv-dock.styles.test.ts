@@ -23,7 +23,7 @@ const token = (value: string) => {
   return Number(found);
 };
 
-// jsdom 不排版，这里按样式表里的数算最窄时的宽度；真实宽度交给 CI 的无头 Chrome 量。
+// jsdom 不排版，这里按样式表里的数算最窄时的宽度。
 describe("罗盘 Dock 最窄时放得下（#958，订阅页补充件 §5.1）", () => {
   const root = cssRule(css, ".pw-dock");
   /** 640 × 480、200 % 缩放时的逻辑主区宽度。 */

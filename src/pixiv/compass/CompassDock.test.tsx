@@ -174,6 +174,30 @@ describe("账号格", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("面板开着时按下别的格：面板收起，那一格照常换去处；在 Dock 空白处按下不吞掉下一次点击", async () => {
+    const { props } = renderDock({ place: "following", account: account() });
+    const cell = within(nav()).getByRole("button", { name: "pixiv 账号 Mika" });
+    fireEvent.click(cell);
+    await screen.findByRole("dialog");
+    const ranking = within(nav()).getByRole("button", { name: "榜单" });
+    fireEvent.pointerDown(ranking);
+    fireEvent.click(ranking);
+    expect(props.onPlace).toHaveBeenCalledWith("ranking");
+
+    fireEvent.click(cell);
+    await screen.findByRole("dialog");
+    fireEvent.pointerDown(nav());
+    fireEvent.click(within(nav()).getByRole("button", { name: "推荐" }));
+    expect(props.onPlace).toHaveBeenCalledWith("recommended");
+  });
+
+  it("登录失效时悬停标签的第二行写登录已失效", () => {
+    renderDock({ account: account({ expired: true }) });
+    const cell = within(nav()).getByRole("button", { name: "pixiv 账号 Mika，登录已失效" });
+    fireEvent.mouseEnter(cell.closest(".k-dock-cell")!);
+    expect(document.querySelector(".k-dock-tip")?.textContent).toContain("登录已失效");
+  });
+
   it("没登录时 Dock 没有账号格", () => {
     renderDock();
     expect(within(nav()).queryByRole("button", { name: /pixiv 账号/ })).toBeNull();

@@ -37,8 +37,8 @@
 .pw-dock[data-mode="artistTray"] .k-dock-tip {
   display: none;
 }
-/* 弹出了菜单或账号面板的那一格：和悬停同一层浅底，表示它开着。 */
-.pw-dock .k-dock-item.is-open {
+/* 弹出了账号面板的那一格：和悬停同一层浅底，表示它开着。当前去处弹出菜单时保持当前的样子。 */
+.pw-dock .k-dock-item.is-open:not([aria-current="page"]) {
   background: var(--hover);
   color: var(--ink);
 }

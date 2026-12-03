@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cssRule } from "../ui/cssRule";
 import css from "./pixiv.css?raw";
 
-// 订阅页的画布外框（订阅页补充件 §4）：jsdom 不排版，这里守住样式表里的几何；真实排版交给 CI 的无头 Chrome。
+// 订阅页的画布外框（订阅页补充件 §4）：jsdom 不排版，这里守住样式表里的几何。
 /** 左岛与角岛共用的那条规则。 */
 const islands = () => cssRule(css, ".pw-top-left,\n.pw-corner-island");
 

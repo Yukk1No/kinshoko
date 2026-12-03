@@ -138,10 +138,13 @@ export function CompassDock({
   /** 再点当前去处弹出的选项菜单（榜单、我的收藏）。 */
   const [placeMenu, setPlaceMenu] = useState<CompassPlace | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
-  /** 按下那一刻菜单或账号面板开着：这一下点击是收起，不再打开。 */
-  const closingByPress = useRef(false);
+  /** 按下的正是弹出菜单或账号面板的那一格：这一下点击只是收起，不再打开。记的是那一格的 id。 */
+  const closingByPress = useRef<string | null>(null);
   /** 账号面板里的下拉开着。 */
   const holding = useRef(false);
+  useEffect(() => {
+    if (!accountOpen) holding.current = false;
+  }, [accountOpen]);
   const [preview, setPreview] = useState<number | null>(null);
   const mode = compassMode({ selection, searching: search.open, trayOpen: trayOpen && place === "artists" });
   const box = useHostBox(root, host, mode === "artistTray");
@@ -225,6 +228,7 @@ export function CompassDock({
             id: "account",
             label: t(account.expired ? "float.labelExpired" : "float.label", { name: account.name }),
             icon: <AccountGlyph account={account} />,
+            note: account.expired ? t("float.expired") : undefined,
             popup: "dialog" as const,
             expanded: accountOpen,
           },
@@ -232,10 +236,9 @@ export function CompassDock({
       : []),
   ];
   const onNav = (id: string) => {
-    if (closingByPress.current) {
-      closingByPress.current = false;
-      return;
-    }
+    const closing = closingByPress.current === id;
+    closingByPress.current = null;
+    if (closing) return;
     if (id === "search") search.onOpen();
     else if (id === "account") setAccountOpen((open) => !open);
     else if (id === "artists" && place === "artists") {
@@ -283,8 +286,10 @@ export function CompassDock({
         </AnimatePresence>
         <div
           className="pw-dock-bar"
-          onPointerDownCapture={() => {
-            closingByPress.current = placeMenu !== null || accountOpen;
+          onPointerDownCapture={(e) => {
+            const cell = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-dock-id]") : null;
+            const owner = placeMenu ?? (accountOpen ? "account" : null);
+            closingByPress.current = owner !== null && cell?.dataset.dockId === owner ? owner : null;
           }}
           onKeyDownCapture={(e) => {
             // 在当前去处上按上键：榜单、我的收藏弹出选项，画师拉出托盘。
