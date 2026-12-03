@@ -29,7 +29,6 @@ const ALLOWED: Record<string, string> = {
   ".lib-head-name .sidebar-count": "资料库计数",
   ".search-extras .result-count": "搜索计数",
   ".capture-history-meta": "截图元数据",
-  ".desk-card-meta": "参考组活动卡片标题下的在桌张数读数",
   ".capture-save-head span": "截图保存目标的读数",
   ".group-any": "标签分组的匹配条件标记",
   ".k-empty.is-list": "列表内空状态使用共用组件的 12 / 18 字形",

@@ -86,25 +86,15 @@
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--ink-3);
 }
-.desk-card-title {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
+/* 卡头一行：状态点、名称、收藏、⋯ 在同一条中线上；张数看下面的缩略图与区头，不另写读数。 */
 .desk-card-name {
   display: flex;
+  flex: 1;
   min-width: 0;
   color: var(--ink);
   font-size: 13px;
   line-height: 20px;
   font-weight: 600;
-}
-.desk-card-meta {
-  color: var(--ink-2);
-  font-size: 12px;
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
 }
 .desk-card-star.is-on {
   color: var(--accent-strong);

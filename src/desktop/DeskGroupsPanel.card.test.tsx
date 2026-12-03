@@ -181,12 +181,15 @@ afterEach(() => {
 
 const card = () => screen.getByRole("region", { name: "头发" });
 const memberGroup = () => screen.getByRole("group", { name: "头发 的成员" });
+/** 卡头的状态点：有钉着的是实心点，全部已关闭或空组是空心圈（is-idle）。卡头不写张数读数。 */
+const idle = () => card().querySelector(".desk-card-dot")!.classList.contains("is-idle");
 
 describe("参考组面板：活动卡片", () => {
-  it("全在桌：只有缩略图，没有已关闭的凹槽和批量按钮", async () => {
+  it("全部钉着：卡头实心点、不写张数；只有缩略图，没有已关闭的凹槽和批量按钮", async () => {
     members = [member("m1"), member("m2")];
     await show(lists({ recent: [hair] }));
-    expect(within(card()).getByText("在桌 2")).toBeTruthy();
+    expect(idle()).toBe(false);
+    expect(card().querySelector(".desk-card-head")!.textContent).toBe("头发");
     expect(within(card()).queryByRole("button", { name: "全部钉上" })).toBeNull();
     expect(within(card()).queryByRole("button", { name: "移出已关闭" })).toBeNull();
   });
@@ -234,7 +237,7 @@ describe("参考组面板：活动卡片", () => {
     });
     await flush();
     expect(ipc.repinAll).toHaveBeenCalledWith("g1");
-    expect(await screen.findByText("1 张没能钉上")).toBeTruthy();
+    expect(await screen.findByText("有 1 张无法钉住")).toBeTruthy();
 
     members = [member("m1"), member("m2")];
     await changed(lists({ recent: [hair] }));
@@ -255,7 +258,7 @@ describe("参考组面板：活动卡片", () => {
     expect(ipc.prune).toHaveBeenCalledWith("g1");
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(await screen.findByText("已移出 2 张")).toBeTruthy();
-    expect(screen.getByText("含 1 张没收藏的截图")).toBeTruthy();
+    expect(screen.getByText("含 1 张未收藏的截图")).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "撤销" }));
     });
@@ -285,10 +288,10 @@ describe("参考组面板：活动卡片", () => {
     expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
   });
 
-  it("全部已关闭：顶上整宽的“全部钉上”，下面“已关闭 N”与文字按钮“移出已关闭”，已关闭的直接平铺", async () => {
+  it("全部已关闭：卡头空心圈；顶上整宽的“全部钉上”，下面“已关闭 N”与文字按钮“移出已关闭”，已关闭的直接平铺", async () => {
     members = [member("m1", { pinned: false }), member("m2", { pinned: false })];
     await show(lists({ recent: [hair] }));
-    expect(within(card()).getByText("全部已关闭 2")).toBeTruthy();
+    expect(idle()).toBe(true);
     const repin = within(card()).getByRole("button", { name: "全部钉上" });
     expect(repin.className).toContain("is-primary");
     expect(repin.textContent).toBe("全部钉上");
@@ -304,9 +307,11 @@ describe("参考组面板：活动卡片", () => {
     expect(ipc.repinAll).toHaveBeenCalledWith("g1");
   });
 
-  it("有名称的空组：一行空状态，没有批量按钮", async () => {
+  it("有名称的空组：卡头空心圈、不写“0 张”；一行空状态，没有批量按钮", async () => {
     members = [];
     await show(lists({ recent: [hair] }));
+    expect(idle()).toBe(true);
+    expect(within(card()).queryByText("0 张")).toBeNull();
     expect(within(card()).getByText("还没有参考图。")).toBeTruthy();
     expect(within(card()).queryByRole("button", { name: "全部钉上" })).toBeNull();
   });

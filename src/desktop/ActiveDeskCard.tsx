@@ -15,7 +15,7 @@ import { captureCount, entriesOf, isClosed, memberDays, MemberDays, MemberTiles,
 export type TileRegion = "pinned" | "closed";
 
 /**
- * 桌面上那组的状态（design/ui-system/interaction-flows.md“参考组”）：全在桌、有钉着也有已关闭、全部已关闭、
+ * 桌面上那组的状态（design/ui-system/interaction-flows.md“参考组”）：全部钉着、有钉着也有已关闭、全部已关闭、
  * 一张都没有。桌面空着（没有卡片）由面板自己画。
  */
 export type DeskCardState = "allPinned" | "mixed" | "allClosed" | "empty";
@@ -94,14 +94,6 @@ export function ActiveDeskCard({
     onRemove: (entry: Entry) => onRemove(entry, region),
   });
 
-  const meta =
-    state === "allClosed"
-      ? t("deskPanel.allClosed", { count: closed.length })
-      : state === "empty"
-        ? t("groups.memberCount", { count: 0 })
-        : state
-          ? t("deskPanel.pinnedCount", { count: pinned.length })
-          : null;
   const pruneTip =
     captures > 0
       ? t("deskPanel.pruneTipCaptures", { count: captures, closed: closed.length })
@@ -113,12 +105,9 @@ export function ActiveDeskCard({
         className={`desk-card-dot${state === "allClosed" || state === "empty" ? " is-idle" : ""}`}
         aria-hidden="true"
       />
-      <div className="desk-card-title">
-        <span id={nameId} className="desk-card-name">
-          <Name>{label}</Name>
-        </span>
-        {meta && <span className="desk-card-meta">{meta}</span>}
-      </div>
+      <span id={nameId} className="desk-card-name">
+        <Name>{label}</Name>
+      </span>
       {!group.problem && (
         <Tip label={t(favorite ? "deskPanel.unfavorite" : "deskPanel.favorite")}>
           <button

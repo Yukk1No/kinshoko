@@ -65,8 +65,6 @@ const desktop: Translation<typeof zh> = {
     closed: "Closed",
     closedCount: "{{count, number}} closed",
     removeLabel: "Remove #{{index, number}} ({{name}})",
-    pinnedCount: "{{count, number}} pinned",
-    allClosed: "All {{count, number}} closed",
     deskEmpty: "Desktop clear",
     groupEmpty: "No reference images yet.",
     retry: "Retry",

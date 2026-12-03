@@ -1,8 +1,10 @@
 /* 主区没有图库或没有内容时（#172）：空工作区、欢迎页与新建图库。 */
+/* 它不在 .app-body 里：照 .app-body 在纸的上、右、下露出 8 px 桌面（左边贴着图标轨）。 */
 .app-empty-workspace {
   display: flex;
   flex: 1;
   min-height: 0;
+  padding: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 0;
 }
 .app-main-centered {
   align-items: stretch;
