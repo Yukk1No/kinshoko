@@ -2,8 +2,9 @@
    同一层内仍按这里的导入次序决定先后（design/ui-system/scales.md“样式写在哪里”）。 */
 @layer tokens, base, ui, layout, feature;
 
-/* tokens：视觉令牌与全局令牌开关；base：文档底子。 */
+/* tokens：视觉令牌与全局令牌开关（tokens-materials.css 是复合材质，紧跟在后）；base：文档底子。 */
 @import "./styles/tokens.css" layer(tokens);
+@import "./styles/tokens-materials.css" layer(tokens);
 @import "./styles/base.css" layer(base);
 
 /* ui：共用控件与必须留在共用控件之下的低层部件规则。search.css 是查找框底子，tag-panel.css

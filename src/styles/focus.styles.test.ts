@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 // 焦点环只有一种写法（#489）：outline: var(--focus-ring)，偏移只用 var(--focus-offset) / var(--focus-inset)。
 // 令牌在 tokens.css；什么时候用负偏移见 design/ui-system/tokens.md「焦点环」。
-const TOKEN_FILE = "./tokens.css";
+// 令牌分两份：基础令牌与复合材质（tokens-materials.css）。
+const TOKEN_FILES = new Set(["./tokens.css", "./tokens-materials.css"]);
 const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
 
 interface Decl {
@@ -43,7 +44,7 @@ function offenders(css: string): string[] {
 describe("焦点环", () => {
   it("除令牌文件外，焦点样式只写 var(--focus-ring) 与偏移令牌，不用 box-shadow 或光晕", () => {
     const found = Object.entries(sheets)
-      .filter(([path]) => path !== TOKEN_FILE)
+      .filter(([path]) => !TOKEN_FILES.has(path))
       .flatMap(([path, css]) => offenders(css).map((o) => `${path}: ${o}`));
     expect(found).toEqual([]);
   });

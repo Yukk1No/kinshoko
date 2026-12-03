@@ -49,7 +49,7 @@ async function render() {
   const script = bundle[0].output.find((chunk) => chunk.type === "chunk").code.replaceAll("</script", "<\\/script");
   const styles = `<style>
     @layer tokens, base, ui, feature;
-    @layer tokens { ${css("src/styles/tokens.css")} }
+    @layer tokens { ${css("src/styles/tokens.css")} ${css("src/styles/tokens-materials.css")} }
     @layer base { ${css("src/styles/base.css")} }
     @layer ui { ${css("src/ui/ui.css")} ${css("src/ui/ui-dock.css")} ${css("src/ui/menu.css")} }
     @layer feature { ${css("src/viewer/viewer.css")} }

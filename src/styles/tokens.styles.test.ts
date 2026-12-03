@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 // 颜色只在令牌文件里写值（design/ui-system/tokens.md「令牌来源」）；其他样式表只写 var(--token)。
-const TOKEN_FILE = "./tokens.css";
+// 令牌分两份：基础令牌与复合材质（tokens-materials.css）。
+const TOKEN_FILES = new Set(["./tokens.css", "./tokens-materials.css"]);
 // 确有理由写死颜色的样式表列在这里，并写明理由。目前没有。
 const ALLOWED: Record<string, string> = {};
 
@@ -16,7 +17,7 @@ function hexLiterals(css: string): string[] {
 describe("颜色令牌", () => {
   it("令牌文件之外的样式表不写十六进制颜色", () => {
     const offenders = Object.entries(sheets)
-      .filter(([path]) => path !== TOKEN_FILE && !(path in ALLOWED))
+      .filter(([path]) => !TOKEN_FILES.has(path) && !(path in ALLOWED))
       .flatMap(([path, css]) => hexLiterals(css).map((hex) => `${path}: ${hex}`));
     expect(offenders).toEqual([]);
   });
@@ -28,7 +29,10 @@ describe("颜色令牌", () => {
 
 // 日间取 light-dark() 的第一段，夜间取第二段（括号里的 rgba() 也有逗号，只在最外层切开）。
 function themeTokens(theme: "day" | "night"): Record<string, string> {
-  const tokens = sheets[TOKEN_FILE].replace(/\/\*[\s\S]*?\*\//g, "");
+  const tokens = [...TOKEN_FILES]
+    .map((path) => sheets[path])
+    .join("\n")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
   const pairs = [...tokens.matchAll(/(--[\w-]+):\s*light-dark\((.+)\);/g)].map((m) => {
     let depth = 0;
     const cut = [...m[2]].findIndex((c) => (depth += c === "(" ? 1 : c === ")" ? -1 : 0) === 0 && c === ",");
@@ -69,7 +73,7 @@ describe("警告、强调、人工三种颜色分开（#482）", () => {
       expect(t["--warn-strong"]).not.toBe(t["--manual-strong"]);
     });
     it(`${name}：警告文字在各层底色上、胶囊文字在浅底上都到 4.5:1`, () => {
-      for (const ground of ["--bg", "--surface", "--surface-2", "--sunken"]) {
+      for (const ground of ["--bg", "--surface", "--surface-2", "--sunken", "--canvas-card", "--canvas-card-muted"]) {
         expect(contrast(t["--warn"], t[ground]), ground).toBeGreaterThanOrEqual(4.5);
       }
       expect(contrast(t["--warn-strong"], t["--warn-soft"], t["--surface"])).toBeGreaterThanOrEqual(4.5);
@@ -83,13 +87,30 @@ describe("安静危险按钮的浅底与深字", () => {
     const t = themeTokens(theme);
     const name = theme === "day" ? "日间" : "夜间";
     it(`${name}：深字叠在浅红底上、浅红底落在各层底色上都到 4.5:1`, () => {
-      for (const ground of ["--bg", "--surface", "--surface-2", "--sunken"]) {
+      for (const ground of ["--bg", "--surface", "--surface-2", "--sunken", "--canvas-card", "--canvas-card-muted"]) {
         expect(contrast(t["--danger-strong"], t["--danger-soft"], t[ground]), ground).toBeGreaterThanOrEqual(4.5);
       }
     });
     it(`${name}：危险深字不和警告深字共用一个值`, () => {
       expect(t["--danger-strong"]).not.toBe(t["--warn-strong"]);
       expect(t["--danger-soft"]).not.toBe(t["--warn-soft"]);
+    });
+  }
+});
+
+describe("中性画布上的卡片（订阅页补充件 §2.3）", () => {
+  for (const theme of ["day", "night"] as const) {
+    const t = themeTokens(theme);
+    const name = theme === "day" ? "日间" : "夜间";
+    it(`${name}：正文与次要文字在浮纸卡和沉静卡上都到 4.5:1`, () => {
+      for (const ground of ["--canvas-card", "--canvas-card-muted"]) {
+        for (const ink of ["--ink", "--ink-2", "--accent-strong"])
+          expect(contrast(t[ink], t[ground]), `${ink} / ${ground}`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+    it(`${name}：浮纸卡比沉静卡亮，两者都比墙亮`, () => {
+      expect(contrast(t["--canvas-card"], t["--canvas-card-muted"])).toBeGreaterThan(1.1);
+      expect(contrast(t["--canvas-card-muted"], t["--wall"])).toBeGreaterThan(1.03);
     });
   }
 });

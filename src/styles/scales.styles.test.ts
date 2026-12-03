@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 // 控件高度、层级、不可用、半透明面板只取令牌（design/ui-system/scales.md）。
-const TOKEN_FILE = "./tokens.css";
+// 令牌分两份：基础令牌与复合材质（tokens-materials.css）。
+const TOKEN_FILES = new Set(["./tokens.css", "./tokens-materials.css"]);
 // 确有理由写死的地方列在这里，并写明理由。
 const ALLOWED_BACKDROP: Record<string, string> = {};
 
@@ -34,7 +35,7 @@ function hardBackdrops(css: string): string[] {
 
 function offenders(scan: (css: string) => string[], allowed: Record<string, string> = {}): string[] {
   return Object.entries(sheets)
-    .filter(([path]) => path !== TOKEN_FILE && !(path in allowed))
+    .filter(([path]) => !TOKEN_FILES.has(path) && !(path in allowed))
     .flatMap(([path, css]) => scan(css).map((hit) => `${path}: ${hit}`));
 }
 

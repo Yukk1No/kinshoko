@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 // 时长只取令牌（design/ui-system/scales.md「动效」）：样式里的 transition、animation 不写数字时长。
-const TOKEN_FILE = "./tokens.css";
+// 令牌分两份：基础令牌与复合材质（tokens-materials.css）。
+const TOKEN_FILES = new Set(["./tokens.css", "./tokens-materials.css"]);
 // 确有理由写死的地方列在这里，并写明理由。
 const ALLOWED: Record<string, string> = {};
 // 单条例外：“文件: 值”。
@@ -35,7 +36,7 @@ function hardDurations(css: string): string[] {
 describe("动效令牌", () => {
   it("令牌文件之外的过渡与动画不写数字时长", () => {
     const offenders = Object.entries(sheets)
-      .filter(([path]) => path !== TOKEN_FILE && !(path in ALLOWED))
+      .filter(([path]) => !TOKEN_FILES.has(path) && !(path in ALLOWED))
       .flatMap(([path, css]) => hardDurations(css).map((value) => `${path}: ${value}`))
       .filter((hit) => !(hit in ALLOWED_VALUES));
     expect(offenders).toEqual([]);

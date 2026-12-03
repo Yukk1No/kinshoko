@@ -1,0 +1,171 @@
+/* 复合材质令牌：按钮、滑条把手、桌面与纸、折痕与托盘、中性画布上的卡片与浮岛，以及连续圆角的渐进增强。
+   与 tokens.css 一起是令牌的唯一来源（design/ui-system/tokens.md「令牌来源」），在 src/styles.css 里紧跟 tokens.css 进 tokens 层。
+   这里的值可以引用 tokens.css 的基础色；tokens.css 不引用这里。 */
+:root {
+  /* 精确查找开启时的金色浅槽、图片大小滑条（#102 方案 C3） */
+  --exact-on-bg: light-dark(rgba(227, 179, 79, 0.16), rgba(227, 179, 79, 0.18));
+  --exact-on-ink: light-dark(#9a6a10, #e9c26e);
+  --exact-on-inset:
+    inset 0 1px 1.5px light-dark(rgba(110, 75, 10, 0.16), rgba(0, 0, 0, 0.4)),
+    inset 0 0 0 0.5px light-dark(rgba(160, 112, 15, 0.22), rgba(227, 179, 79, 0.3));
+  --range-track: var(--line-2);
+  --range-fill: var(--ink-2);
+  /* 日夜的模糊半径不同（1px 对 1.5px），长度放不进 light-dark()：拆成两层，各在另一个主题里透明。 */
+  --range-inset:
+    inset 0 1px 1px light-dark(rgba(43, 39, 71, 0.18), transparent),
+    inset 0 1px 1.5px light-dark(transparent, rgba(0, 0, 0, 0.55));
+  --knob: light-dark(#fffdf8, #fbf6ec);
+  --knob-shadow:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.28), rgba(0, 0, 0, 0.5)),
+    0 1px 1.5px light-dark(rgba(43, 39, 71, 0.28), rgba(0, 0, 0, 0.45)),
+    0 4px 10px light-dark(rgba(43, 39, 71, 0.16), rgba(0, 0, 0, 0.4));
+  --knob-shadow-pressed:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.3), rgba(0, 0, 0, 0.5)),
+    0 1px 3px light-dark(rgba(43, 39, 71, 0.18), rgba(0, 0, 0, 0.35));
+  /* 文字按钮：和滑条把手、提示条同一套材质，半像素细线、近处一层投影、上沿一道亮边；按下时投影收起 */
+  --btn-face: linear-gradient(light-dark(#fffefb, #302d47), light-dark(#faf6ec, #28253b));
+  --btn-face-hover: linear-gradient(light-dark(#ffffff, #36334f), light-dark(#fcf9f2, #2d2a42));
+  --btn-face-press: light-dark(#f3eee3, #242134);
+  --btn-lift:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.24), rgba(0, 0, 0, 0.65)),
+    0 1px 1.5px light-dark(rgba(43, 39, 71, 0.12), rgba(0, 0, 0, 0.4)),
+    0 2px 6px -1px light-dark(rgba(43, 39, 71, 0.08), rgba(0, 0, 0, 0.35)),
+    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(244, 236, 220, 0.08));
+  --btn-lift-hover:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.28), rgba(0, 0, 0, 0.7)),
+    0 1px 2px light-dark(rgba(43, 39, 71, 0.14), rgba(0, 0, 0, 0.45)),
+    0 4px 10px -2px light-dark(rgba(43, 39, 71, 0.12), rgba(0, 0, 0, 0.45)),
+    inset 0 1px 0 light-dark(#ffffff, rgba(244, 236, 220, 0.11));
+  /* 内凹一层的模糊半径日夜不同（1.5px 对 2px），同 --range-inset 拆成两层。 */
+  --btn-lift-press:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.28), rgba(0, 0, 0, 0.7)),
+    inset 0 1px 1.5px light-dark(rgba(43, 39, 71, 0.1), transparent),
+    inset 0 1px 2px light-dark(transparent, rgba(0, 0, 0, 0.4));
+  --btn-lift-disabled: 0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.24), rgba(0, 0, 0, 0.65));
+  /* 桌面与纸（#606，design/ui-system/main-window-material.md）：窗口底是米黄的桌面，左栏、主区、详情栏是放在上面的三张纸。
+     投影只落在桌面上，图片墙上不画东西。 */
+  --desk: var(--rail);
+  --sheet-gap: 8px;
+  --sheet-main: light-dark(var(--surface), var(--bg));
+  --sheet-lift:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.22), rgba(0, 0, 0, 0.75)),
+    0 1px 2px light-dark(rgba(43, 39, 71, 0.1), rgba(0, 0, 0, 0.45)),
+    0 6px 16px -6px light-dark(rgba(43, 39, 71, 0.14), rgba(0, 0, 0, 0.4));
+  --sheet-top: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(244, 236, 220, 0.09));
+  /* 左栏的行（#635 甲 指示条）：悬停与选中都是平的 --hover 底，按下深一档。 */
+  --row-press: light-dark(rgba(43, 39, 71, 0.11), rgba(244, 236, 220, 0.11));
+  /* 子文件夹的折痕（#608）：每深一层，子文件夹那一块的左边一道纸边（一线暗、一线亮），往右 36 px 渐渐淡掉。 */
+  --crease: linear-gradient(to right, light-dark(rgba(43, 39, 71, 0.045), rgba(0, 0, 0, 0.22)), transparent 36px);
+  --crease-edge:
+    inset 1px 0 0 light-dark(rgba(43, 39, 71, 0.1), rgba(0, 0, 0, 0.5)),
+    inset 2px 0 0 light-dark(#ffffff, rgba(244, 236, 220, 0.06));
+  /* 拖动排顺序（#636）：手里那一行的边与投影；在一行上停住、松手就放进去时那一行的墨色边。 */
+  --held-lift:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.28), rgba(0, 0, 0, 0.7)),
+    0 2px 4px light-dark(rgba(43, 39, 71, 0.12), rgba(0, 0, 0, 0.45)),
+    0 14px 28px -8px light-dark(rgba(43, 39, 71, 0.3), rgba(0, 0, 0, 0.6)),
+    inset 0 1px 0 light-dark(#ffffff, rgba(244, 236, 220, 0.14));
+  --drop-edge: inset 0 0 0 1.5px light-dark(rgba(43, 39, 71, 0.5), rgba(244, 236, 220, 0.45));
+  /* 图库托盘（#608，Lou 选甲）：库里的目录放进一块很浅的凹槽，图库标题行留在纸上。 */
+  --lib-tray: light-dark(rgba(43, 39, 71, 0.028), rgba(0, 0, 0, 0.16));
+  --lib-tray-edge:
+    inset 0 1px 2px light-dark(rgba(43, 39, 71, 0.06), rgba(0, 0, 0, 0.3)),
+    inset 0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.08), rgba(0, 0, 0, 0.35)),
+    0 1px 0 light-dark(#ffffff, rgba(244, 236, 220, 0.05));
+  --btn-primary-face: linear-gradient(light-dark(#3b3661, #fdf9f1), light-dark(#2b2747, #ece3d1));
+  --btn-primary-face-hover: linear-gradient(light-dark(#433e6b, #fffcf6), light-dark(#312c50, #f2eadb));
+  --btn-primary-face-press: light-dark(#2a2645, #e6dcc8);
+  /* 夜间多一道下沿暗线，日间这一层透明 */
+  --btn-primary-lift:
+    0 0 0 0.5px light-dark(#1f1c36, rgba(0, 0, 0, 0.6)), 0 1px 2px light-dark(
+      rgba(43, 39, 71, 0.3),
+      rgba(0, 0, 0, 0.45)
+    ), 0 3px 8px -2px light-dark(rgba(43, 39, 71, 0.35), rgba(0, 0, 0, 0.45)), inset 0 1px 0 light-dark(
+      rgba(255, 255, 255, 0.14),
+      #ffffff
+    ), inset 0 -1px 0 light-dark(transparent, rgba(110, 90, 60, 0.18));
+  --btn-primary-lift-press:
+    0 0 0 0.5px light-dark(#1f1c36, rgba(0, 0, 0, 0.6)),
+    inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.3), rgba(110, 90, 60, 0.35));
+  --btn-danger-face: linear-gradient(light-dark(#c24646, #d25454), light-dark(#ab3535, #bb4141));
+  --btn-danger-face-hover: linear-gradient(light-dark(#c94d4d, #d85b5b), light-dark(#b23a3a, #c24747));
+  --btn-danger-face-press: light-dark(#a33232, #b33c3c);
+  --btn-danger-lift:
+    0 0 0 0.5px light-dark(#8a2828, rgba(0, 0, 0, 0.6)),
+    0 1px 2px light-dark(rgba(120, 30, 30, 0.3), rgba(0, 0, 0, 0.45)),
+    0 3px 8px -2px light-dark(rgba(120, 30, 30, 0.3), rgba(0, 0, 0, 0.45)), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --btn-danger-lift-press:
+    0 0 0 0.5px light-dark(#8a2828, rgba(0, 0, 0, 0.6)),
+    inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.35));
+  /* 中性画布上的卡片（订阅页补充件 §2）：浮纸卡用于已订阅画师卡与单画师卷首，沉静卡用于未订阅画师；不借 --sheet-lift / --sheet-top。 */
+  --canvas-card: light-dark(#fffdf8, #28263b);
+  --canvas-card-hover: light-dark(#ffffff, #2e2b42);
+  --canvas-card-lift:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.14), rgba(244, 236, 220, 0.1)),
+    0 1px 2px light-dark(rgba(43, 39, 71, 0.06), rgba(0, 0, 0, 0.42)),
+    0 4px 10px -4px light-dark(rgba(43, 39, 71, 0.08), rgba(0, 0, 0, 0.38)),
+    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(244, 236, 220, 0.07));
+  --canvas-card-lift-hover:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.22), rgba(244, 236, 220, 0.16)),
+    0 2px 4px light-dark(rgba(43, 39, 71, 0.08), rgba(0, 0, 0, 0.48)),
+    0 8px 18px -6px light-dark(rgba(43, 39, 71, 0.12), rgba(0, 0, 0, 0.46)),
+    inset 0 1px 0 light-dark(#ffffff, rgba(244, 236, 220, 0.1));
+  --canvas-card-muted: light-dark(#f2efe8, #1b1a26);
+  --canvas-card-muted-hover: light-dark(#f7f4ed, #211f30);
+  --canvas-card-muted-edge: inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.09), rgba(244, 236, 220, 0.07));
+  --canvas-card-muted-edge-hover: inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.16), rgba(244, 236, 220, 0.13));
+  /* 画师卡缩略图不足 3 张时的空格 */
+  --thumb-empty: light-dark(rgba(43, 39, 71, 0.045), rgba(244, 236, 220, 0.045));
+  /* 订阅页顶行的玻璃岛（补充件 §4）：比 --shadow-pop 轻一档；岛里的分段开关不带凹槽，选中块用这一对。 */
+  --island-lift:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.12), rgba(244, 236, 220, 0.12)),
+    0 1px 2px light-dark(rgba(43, 39, 71, 0.06), rgba(0, 0, 0, 0.45)),
+    0 4px 12px -2px light-dark(rgba(43, 39, 71, 0.09), rgba(0, 0, 0, 0.42)),
+    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.78), rgba(244, 236, 220, 0.1));
+  --seg-thumb-in-glass: light-dark(#ffffff, rgba(244, 236, 220, 0.11));
+  --seg-thumb-in-glass-shadow:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.12), rgba(244, 236, 220, 0.14)),
+    0 1px 2px light-dark(rgba(43, 39, 71, 0.08), rgba(0, 0, 0, 0.32));
+  /* 罗盘 Dock 账号格的头像细环（补充件 §5.3） */
+  --dock-avatar-ring: light-dark(rgba(43, 39, 71, 0.14), rgba(244, 236, 220, 0.18));
+}
+
+/* Continuous corners as progressive enhancement: Chrome and Edge 139+ draw the superellipse, other browsers keep the plain border-radius.
+   Pills and circles stay fully round. */
+@supports (corner-shape: superellipse(1.25)) {
+  :where(*) {
+    corner-shape: superellipse(1.25);
+  }
+  .k-density-island,
+  .k-density-knob,
+  .k-tagging-dot,
+  .k-tagging-activity,
+  .k-range,
+  .wall-canvas > .card-sources,
+  .wall-canvas > .card-count,
+  .wall-canvas > .card-check,
+  .startup-bar,
+  .startup-bar *,
+  .capture-tip,
+  .fx-burst,
+  .k-token.is-condition,
+  .k-radio-card input,
+  .k-steps i,
+  .k-task-progress,
+  .k-token.is-pill,
+  .k-token-action.is-18,
+  .k-switch,
+  .k-switch-thumb,
+  .k-badge,
+  .k-pill,
+  .pw-dock-avatar,
+  .pw-dock-avatar *,
+  .pw-warn-badge {
+    corner-shape: round;
+  }
+  /* search chips in the top bar and its overflow popover are rounded boxes, not pills */
+  .topbar > .search .k-token.is-condition,
+  .search-more-pop .k-token.is-condition {
+    corner-shape: superellipse(1.25);
+  }
+}
