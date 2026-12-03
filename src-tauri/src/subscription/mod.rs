@@ -97,7 +97,15 @@ fn now_ms() -> i64 {
         .unwrap_or_default()
 }
 
-fn enabled(app: &AppHandle) -> bool {
+/// 命令测试里的订阅开关：`ShellState` 的全局快捷键句柄绑死真实运行时，模拟运行时不能装配它。
+#[cfg(test)]
+struct SubscriptionsEnabledForTest;
+
+fn enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
+    #[cfg(test)]
+    if app.try_state::<SubscriptionsEnabledForTest>().is_some() {
+        return true;
+    }
     app.state::<ShellState>()
         .0
         .lock()
@@ -190,7 +198,7 @@ pub(crate) fn on_notice(app: &AppHandle, notice: &AppNotice) {
     }
 }
 
-fn status(app: &AppHandle, state: &SubscriptionState) -> SubscriptionStatus {
+fn status<R: Runtime>(app: &AppHandle<R>, state: &SubscriptionState) -> SubscriptionStatus {
     let safe = crate::library::saved_safe_mode(app);
     SubscriptionStatus {
         enabled: enabled(app),
@@ -213,7 +221,7 @@ fn status(app: &AppHandle, state: &SubscriptionState) -> SubscriptionStatus {
 }
 
 /// 把状态推给界面，并更新托盘上的数量。
-fn publish(app: &AppHandle) {
+fn publish<R: Runtime>(app: &AppHandle<R>) {
     let Some(state) = app.try_state::<SubscriptionState>() else {
         return;
     };
@@ -344,7 +352,7 @@ impl Destination for Libraries {
     }
 }
 
-fn require(app: &AppHandle) -> Result<State<'_, SubscriptionState>, CommandError> {
+fn require<R: Runtime>(app: &AppHandle<R>) -> Result<State<'_, SubscriptionState>, CommandError> {
     app.try_state::<SubscriptionState>().ok_or_else(unavailable)
 }
 
@@ -454,3 +462,6 @@ pub async fn subscription_mark_seen(app: AppHandle) -> Result<(), CommandError> 
     publish(&app);
     Ok(())
 }
+
+#[cfg(test)]
+mod command_event_tests;

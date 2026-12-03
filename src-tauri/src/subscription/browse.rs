@@ -12,7 +12,7 @@ use kinshoko_core::subscription::{
     SourceError, SourceId, WorkPages, collect_by_hand,
 };
 use tauri::http::{Response, StatusCode, header};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Runtime};
 
 use super::roster::ask_pixiv;
 use super::{SubscriptionState, enabled, now_ms, publish, require};
@@ -89,8 +89,8 @@ pub async fn subscription_set_follow(
 /// 把一个作品收进资料库（#461 第 3 步）：`pages` 为空时收全部页；`again` 为真时已收的页也再收一次。
 /// 原图经图片转发取，看全图时已经下载过的不再联网。
 #[tauri::command]
-pub async fn subscription_collect(
-    app: AppHandle,
+pub async fn subscription_collect<R: Runtime>(
+    app: AppHandle<R>,
     work: PixivWork,
     selection: CollectSelection,
     destination: SaveDestination,
@@ -168,9 +168,9 @@ pub async fn subscription_resolve_collected_reference(
 }
 
 /// 收进画师选的资料库与文件夹。
-struct Picked(AppHandle, SaveDestination);
+struct Picked<R: Runtime>(AppHandle<R>, SaveDestination);
 
-impl Destination for Picked {
+impl<R: Runtime> Destination for Picked<R> {
     fn import(
         &self,
         _library_id: &str,

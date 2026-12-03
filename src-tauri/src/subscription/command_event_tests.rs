@@ -1,0 +1,208 @@
+use std::sync::mpsc;
+use std::time::Duration;
+
+use kinshoko_core::subscription::image_cache::{IMAGE_CACHE_BYTES, ImageCache};
+use kinshoko_core::subscription::pixiv::{Artist, PixivPage, PixivWork};
+use kinshoko_core::subscription::{Backlog, CollectSelection, NewSubscription, Target, WorkKind};
+use serde_json::{Value, json};
+use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+use tauri::{Listener, Manager};
+
+use super::*;
+use crate::app_notice::AppNotices;
+use crate::library::{create_library_for_test, manage_library_state_for_test};
+use crate::window_events::on_notice;
+
+const IMAGE_URL: &str = "https://i.pximg.net/img-original/img/7_p0.png";
+
+struct Fixture {
+    app: tauri::App<MockRuntime>,
+    store: Arc<Store>,
+    account: Arc<PixivAccount>,
+    directory: Arc<ArtistDirectory>,
+    library_id: String,
+    _dir: tempfile::TempDir,
+}
+
+impl Fixture {
+    fn handle(&self) -> AppHandle<MockRuntime> {
+        self.app.handle().clone()
+    }
+
+    fn revision(&self) -> i64 {
+        self.directory
+            .change(self.account.request_epoch().unwrap())
+            .unwrap()
+            .revision
+    }
+}
+
+fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let subscription_dir = dir.path().join("subscriptions");
+    std::fs::create_dir_all(&subscription_dir).unwrap();
+    let store = Arc::new(Store::open(&subscription_dir).unwrap());
+    std::fs::write(
+        subscription_dir.join("pixiv-account.json"),
+        json!({
+            "refreshToken": "unused",
+            "account": {
+                "userId": "1",
+                "name": "Tester",
+                "explicitAllowed": false,
+                "avatar": "",
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let account = Arc::new(PixivAccount::open(&subscription_dir, true));
+    let directory = Arc::new(ArtistDirectory::new(store.clone(), account.clone()));
+    let pacers = Arc::new(Pacers::default());
+    let requests = Arc::new(PixivRequests::new(
+        account.clone(),
+        pacers.clone(),
+        store.clone(),
+        now_ms,
+        Arc::new(|_| ()),
+    ));
+    let cache = ImageCache::new(subscription_dir.join("browse-images"), IMAGE_CACHE_BYTES);
+    let png = dir.path().join("pixel.png");
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([1, 2, 3, 255]))
+        .save(&png)
+        .unwrap();
+    cache.put(IMAGE_URL, &std::fs::read(&png).unwrap()).unwrap();
+    let images = PixivImages::new(pacers, cache);
+    let app = mock_builder()
+        .manage(SubscriptionsEnabledForTest)
+        .manage(AppNotices::<MockRuntime>::new(vec![on_notice]))
+        .build(mock_context(noop_assets()))
+        .unwrap();
+    manage_library_state_for_test(app.handle(), dir.path().join("device"));
+    let library_id = create_library_for_test(app.handle(), &dir.path().join("library"), "Library");
+    app.handle().manage(SubscriptionState {
+        store: store.clone(),
+        account: account.clone(),
+        requests,
+        directory: directory.clone(),
+        profile_flights: profiles::Flights::default(),
+        dir: subscription_dir,
+        wake: Mutex::new(Wake::default()),
+        signal: Condvar::new(),
+        cancel: Arc::new(AtomicBool::new(false)),
+        checking: AtomicBool::new(false),
+        login: Mutex::new(None),
+        images,
+        images_cancel: AtomicBool::new(false),
+    });
+    Fixture {
+        app,
+        store,
+        account,
+        directory,
+        library_id,
+        _dir: dir,
+    }
+}
+
+fn directory_events(app: &AppHandle<MockRuntime>) -> mpsc::Receiver<Value> {
+    let (sender, events) = mpsc::channel();
+    app.listen("artist-directory", move |event| {
+        sender
+            .send(serde_json::from_str::<Value>(event.payload()).unwrap())
+            .unwrap();
+    });
+    events
+}
+
+fn assert_directory_event(events: &mpsc::Receiver<Value>, before: i64) {
+    let event = events.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(event["ownerUserId"], "1");
+    let revision = event["revision"].as_i64().unwrap();
+    assert!(
+        revision > before,
+        "revision {revision} should follow {before}"
+    );
+}
+
+/// 手动收图补页的命令返回前，目录读者收到 `artist-directory`；漏掉 `publish` 里的目录推送时这条失败。
+#[test]
+fn the_collect_command_publishes_the_artist_directory_revision() {
+    let fixture = fixture();
+    let events = directory_events(&fixture.handle());
+    let before = fixture.revision();
+    let work = PixivWork {
+        id: "7".into(),
+        kind: WorkKind::Illustration,
+        title: "Work".into(),
+        artist: Artist {
+            user_id: "10".into(),
+            name: "Artist".into(),
+        },
+        tags: vec![],
+        explicit: false,
+        width: 4,
+        height: 4,
+        pages: vec![PixivPage {
+            source_page: 0,
+            preview: String::new(),
+            large: String::new(),
+            original: Some(IMAGE_URL.into()),
+        }],
+        page_count: 1,
+        pages_complete: true,
+        posted_at: 1,
+        bookmarked: false,
+        followed: false,
+        page_url: "https://www.pixiv.net/artworks/7".into(),
+    };
+    let report = tauri::async_runtime::block_on(browse::subscription_collect(
+        fixture.handle(),
+        work,
+        CollectSelection::All { again: false },
+        SaveDestination {
+            library_id: fixture.library_id.clone(),
+            folder_id: None,
+        },
+    ))
+    .unwrap();
+    assert_eq!(report.collected, 1);
+    assert_directory_event(&events, before);
+}
+
+/// 旧订阅入口改设置也推进目录版本号并通知界面；漏掉 `publish` 里的目录推送时这条失败。
+#[test]
+fn the_roster_options_command_publishes_the_artist_directory_revision() {
+    let fixture = fixture();
+    let events = directory_events(&fixture.handle());
+    let subscription = fixture
+        .store
+        .add_all(
+            vec![NewSubscription {
+                target: Target::PixivArtist {
+                    user_id: "10".into(),
+                },
+                name: "Artist".into(),
+                library_id: fixture.library_id.clone(),
+                include_explicit: true,
+                include_manga: false,
+                backlog: Backlog::NewOnly,
+                private_backlog: None,
+            }],
+            now_ms(),
+        )
+        .unwrap()
+        .remove(0);
+    let before = fixture.revision();
+    let changed = tauri::async_runtime::block_on(roster::subscription_set_options(
+        fixture.handle(),
+        subscription.id,
+        false,
+        true,
+        None,
+    ))
+    .unwrap();
+    assert!(!changed.include_explicit);
+    assert!(changed.include_manga);
+    assert_directory_event(&events, before);
+}

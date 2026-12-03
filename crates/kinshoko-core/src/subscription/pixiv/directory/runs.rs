@@ -17,8 +17,8 @@ use rusqlite::{Transaction, TransactionBehavior};
 use super::scan::{discard_candidate, failure, is_candidate};
 use super::{ArtistDirectory, DirectoryError, Run};
 use crate::error_projection::Failure;
-use crate::subscription::SourceError;
 use crate::subscription::pixiv::RequestEpoch;
+use crate::subscription::{SourceError, StoreError};
 
 /// 正在读的一轮与上一轮没读完的原因。只能经 [`ArtistDirectory::runs`] 拿到（拿着锁）。
 #[derive(Default)]
@@ -238,26 +238,52 @@ fn marker_intent(owner: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
+/// 记号里的待清理意图。认不出的内容按全删认。
+fn pending_marker_intent(pending: &[u8]) -> Option<Option<&str>> {
+    if pending.is_empty() {
+        return Some(None);
+    }
+    pending
+        .strip_prefix(b"keep:")
+        .and_then(|owner| std::str::from_utf8(owner).ok())
+        .map(Some)
+}
+
+/// 合并上次没做完的与这次请求的删除范围：只有两次都只留同一个账号时才只留它，
+/// 其余组合都升格成全删。删除范围只能变严，不能被后到的“只留某账号”放宽。
+fn merged_marker_intent(pending: Option<&[u8]>, owner: Option<&str>) -> String {
+    let Some(pending) = pending else {
+        return marker_intent(owner);
+    };
+    let strictest = match (pending_marker_intent(pending), owner) {
+        (Some(Some(pending)), Some(owner)) if pending == owner => Some(owner),
+        _ => None,
+    };
+    marker_intent(strictest)
+}
+
 impl ArtistDirectory {
     /// 删掉 `owner` 以外的账号的关注记录（退出登录时 `owner` 为空，全删；其中有非公开关注）。
-    /// 动手前先在记号文件 `marker` 里写下这次的意图，删完才去掉：删不掉时报错，记号留着，
-    /// 下次启动（[`Self::finish_forgetting`]）或下次登录、退出登录时再删。
+    /// 动手前先读出上次没做完的意图，与这次请求的意图按最严格的删除范围合并，写进记号文件
+    /// `marker`，然后才删除；删完才去掉记号。删不掉时报错，记号留着，下次启动
+    /// （[`Self::finish_forgetting`]）或下次登录、退出登录时再删。
     ///
-    /// 记号里还留着上次没做完的意图、又不是“只留同一个账号”时，先全删，删成了才写下这次的意图：
-    /// 退出登录（全删）没删完又登回同一个账号时，上一次登录留下的非公开关注也要删掉。
+    /// 退出登录（全删）没删完又登回同一个账号时，上一次登录留下的非公开关注也要删掉；
+    /// 换号清理（只留某账号）没删完又退出登录时，记号也立刻升格成全删，不能停在只留那个账号。
+    /// 记号写不下时不删除：否则清理再失败就没有可靠的最严格意图可恢复。
     /// 读写记号与删除都拿着运行状态的锁，两次同时来的退出与登录不会交错改记号。
     pub fn forget_others(&self, owner: Option<&str>, marker: &Path) -> Result<(), DirectoryError> {
         let mut runs = self.runs();
-        let intent = marker_intent(owner);
-        match std::fs::read(marker) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Ok(pending) if owner.is_some() && pending == intent.as_bytes() => {}
-            // 全删、别的账号或读不出：先全删，记号不动，删不成时下次再来。
-            _ => self.retain_only_locked(&mut runs, None)?,
-        }
-        // 记号写不下时照样删：删成了就不需要它。
-        let _ = std::fs::write(marker, intent.as_bytes());
-        self.retain_only_locked(&mut runs, owner)?;
+        let pending = match std::fs::read(marker) {
+            Ok(pending) => Some(pending),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            // 读不出时按全删合并；写记号失败会在下面拦住删除。
+            Err(_) => Some(Vec::new()),
+        };
+        let intent = merged_marker_intent(pending.as_deref(), owner);
+        std::fs::write(marker, intent.as_bytes()).map_err(StoreError::Io)?;
+        let cleanup_owner = intent.strip_prefix("keep:").map(str::to_owned);
+        self.retain_only_locked(&mut runs, cleanup_owner.as_deref())?;
         let _ = std::fs::remove_file(marker);
         Ok(())
     }

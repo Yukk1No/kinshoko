@@ -240,6 +240,48 @@ fn a_failed_logout_purge_survives_signing_back_in_as_the_same_account() {
     );
 }
 
+/// 换到账号 1 的清理失败留下 `keep:1`，退出登录的清理也失败：记号必须先升格成全删，
+/// 不能停在 `keep:1`。故障解除后重新登录账号 1 时，它上一代已提交的非公开关注也一起清掉。
+#[test]
+fn a_failed_logout_after_a_failed_account_switch_upgrades_the_marker_to_forget_everyone() {
+    let h = harness();
+    baseline(&h);
+    h.store
+        .conn()
+        .execute(
+            "INSERT INTO pixiv_follow_member (owner_user_id, generation, visibility, artist_id,
+                                              ordinal, observed_at, name, avatar_url, preview_works)
+             VALUES ('2', 'g', 'public', '99', 0, 0, 'B', NULL, '[]')",
+            [],
+        )
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("pixiv-follow.forget");
+    let members = || h.count("SELECT COUNT(*) FROM pixiv_follow_member");
+    let private_of_first = || {
+        h.count(
+            "SELECT COUNT(*) FROM pixiv_follow_member
+             WHERE owner_user_id = '1' AND visibility = 'private'",
+        )
+    };
+    assert_eq!(members(), 3);
+    assert_eq!(private_of_first(), 1);
+
+    block_follow_deletes(&h);
+    assert!(h.directory.forget_others(Some("1"), &marker).is_err());
+    assert_eq!(std::fs::read(&marker).unwrap(), b"keep:1");
+    assert!(h.directory.forget_others(None, &marker).is_err());
+    assert_eq!(std::fs::read(&marker).unwrap(), b"");
+    assert_eq!(members(), 3);
+    allow_follow_deletes(&h);
+
+    h.directory.forget_others(Some("1"), &marker).unwrap();
+    assert_eq!(private_of_first(), 0);
+    assert_eq!(members(), 0);
+    assert_eq!(h.count("SELECT COUNT(*) FROM pixiv_follow_sync"), 0);
+    assert!(!marker.exists());
+}
+
 fn artist(user_id: &str) -> NewSubscription {
     NewSubscription {
         target: Target::PixivArtist {

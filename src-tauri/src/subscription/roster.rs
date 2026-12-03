@@ -10,7 +10,7 @@ use kinshoko_core::subscription::pixiv::{Artist, PixivSource, RequestEpoch, arti
 use kinshoko_core::subscription::{
     NewSubscription, RANKING_TOPS, SourceError, StoreError, Subscription,
 };
-use tauri::AppHandle;
+use tauri::{AppHandle, Runtime};
 
 use super::{enabled, now_ms, publish, require, switched_off};
 
@@ -24,15 +24,15 @@ pub(super) fn source_failed(reason: SourceError) -> CommandError {
     )
 }
 
-pub(super) fn request_epoch(app: &AppHandle) -> Result<RequestEpoch, CommandError> {
+pub(super) fn request_epoch<R: Runtime>(app: &AppHandle<R>) -> Result<RequestEpoch, CommandError> {
     if !enabled(app) {
         return Err(switched_off());
     }
     require(app)?.account.request_epoch().map_err(source_failed)
 }
 
-pub(super) async fn ask_pixiv<T: Send + 'static>(
-    app: &AppHandle,
+pub(super) async fn ask_pixiv<R: Runtime, T: Send + 'static>(
+    app: &AppHandle<R>,
     ask: impl FnOnce(&mut PixivSource, RequestEpoch) -> Result<T, SourceError> + Send + 'static,
 ) -> Result<T, CommandError> {
     let epoch = request_epoch(app)?;
@@ -111,8 +111,8 @@ pub async fn subscription_add(
 
 /// 改一条订阅收不收漫画与成人作品；榜单还可以改名次（`top`）。
 #[tauri::command]
-pub async fn subscription_set_options(
-    app: AppHandle,
+pub async fn subscription_set_options<R: Runtime>(
+    app: AppHandle<R>,
     id: String,
     include_explicit: bool,
     include_manga: bool,
