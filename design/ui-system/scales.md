@@ -34,11 +34,12 @@
 
 | 令牌 | 值 | 用在哪里 |
 | --- | --- | --- |
-| `--h-sm` | 28 | 紧凑的按钮与图标按钮、分段项 |
+| `--h-xs` | 24 | 区头、折叠区头里与 12 px 字并排的小动作（`.k-btn.is-xs`、`.k-icon-btn.is-sm`）；行尾的 `⋯` |
+| `--h-sm` | 28 | 紧凑的按钮、分段项 |
 | `--h` | 32 | 按钮、输入框、下拉、设置里的查找框 |
 | `--h-lg` | 40 | 顶栏查找框、顶栏导入按钮 |
 
-按钮、图标按钮、输入框、下拉、分段项、dock 项、图标轨按钮的高度只取这三档。胶囊（22）、标签（26 / 28）、侧栏行（30）、角标不是控件，不在此列。
+按钮、图标按钮、输入框、下拉、分段项、dock 项、图标轨按钮的高度只取这四档。图标按钮的 `.is-sm` 是 24（`--h-xs`），比文字按钮的 `.is-sm`（28）小一档：它和 12 px 字、侧栏行里的张数并排。胶囊（22）、标签（26 / 28）、侧栏行（30）、角标不是控件，不在此列。
 
 ## 页面骨架高度
 
@@ -126,8 +127,9 @@
 
 | 东西 | 类或组件 | 写在哪里 |
 | --- | --- | --- |
-| 按钮（普通、主要、危险） | `.k-btn`、`.k-btn.is-primary`、`.k-btn.is-danger` | `src/ui/ui.css` |
-| 低强调按钮 | `.k-btn.is-quiet`（按钮行里的无底按钮，补救没做成的事加 `.is-warn` 警示语气）、`.k-link`（文字里的操作链接） | `src/ui/ui.css` |
+| 按钮（普通、主要、危险） | `.k-btn`、`.k-btn.is-primary`、`.k-btn.is-danger`；尺寸 `.is-xs`（24）、`.is-sm`（28）、`.is-lg`（40） | `src/ui/ui.css` |
+| 低强调按钮 | `.k-btn.is-quiet`（按钮行里的无底按钮，补救没做成的事加 `.is-warn` 警示语气，能撤销的清理加 `.is-danger` 安静危险）、`.k-link`（文字里的操作链接） | `src/ui/ui.css` |
+| 能撤销的移出、删除（图标按钮） | `.k-icon-btn.is-danger`：平时同图标按钮，悬停、按下出 `--danger-soft` 底、`--danger-strong` 字 | `src/ui/dialogs-tasks.css` |
 | 复选框 | `.k-check` | `src/ui/ui.css` |
 | 图标按钮 | `.k-icon-btn` | `src/ui/ui.css` |
 | 控件里的单行文字 | `.k-label` | `src/ui/ui.css` |
@@ -176,6 +178,7 @@
   - `src/shell/sidebar-base.css` 早于 `src/ui/row.css`，`src/shell/sidebar.css` 排在 `src/shell/frame.css`、`topbar.css` 之后：侧栏的行也带 `.k-row`，前者要让 `.k-row` 盖过，后者要盖过共用类。
 - `:focus-visible` 的全局默认在 `ui` 层；`feature` 层的局部焦点例外能按层覆盖它，例外仍只准写令牌、`0` 或 `none`，`src/styles/focus.styles.test.ts` 会挡住。
 - 新规则写进组件旁边的样式表，不往 `src/styles/` 里加；新样式表同时写进 `src/styles.css` 与 `src/styles/layers.styles.test.ts` 的归层表。
+- 卡片、侧栏里的块随自己的宽度换列数或把文字按钮收成图标时，用容器查询（`container-type: inline-size` 加 `@container`），不按窗口宽度写媒体查询；断点写在那块的样式表里并说明按什么宽度算。例：参考组活动卡片（`src/desktop/desk-groups.css`）。
 
 ### 挡住回退的测试
 

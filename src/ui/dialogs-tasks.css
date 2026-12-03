@@ -177,8 +177,8 @@
   min-width: 0;
 }
 .k-icon-btn.is-sm {
-  width: 24px;
-  height: 24px;
+  width: var(--h-xs);
+  height: var(--h-xs);
   border-radius: var(--r-xs);
 }
 .k-task-progress {
@@ -342,9 +342,11 @@
     opacity: 1;
   }
 }
-.k-icon-btn.is-danger:hover:not(:disabled) {
-  color: var(--danger);
-  background: var(--hover);
+/* 能撤销的移出、删除：平时同图标按钮，悬停、按下出浅红底深红字（同 .k-btn.is-quiet.is-danger）。 */
+.k-icon-btn.is-danger:hover:not(:disabled),
+.k-icon-btn.is-danger:active:not(:disabled) {
+  color: var(--danger-strong);
+  background: var(--danger-soft);
 }
 .k-icon-btn.is-xs {
   width: 20px;

@@ -52,6 +52,8 @@
   ); /* startup splash backdrop (#338), faint enough to sit under the logo */
   --danger: light-dark(#b23a3a, #f08a8a);
   --danger-solid: light-dark(#b23a3a, #c94a4a); /* white text 5.9:1 */
+  --danger-strong: light-dark(#8d2525, #f6a6a6);
+  --danger-soft: light-dark(rgba(178, 58, 58, 0.1), rgba(240, 138, 138, 0.14));
   --on-solid: #ffffff;
   /* amber, apart from the manual gold and the danger red (#482); always beside a warning icon, since the hue sits close to red */
   --warn: light-dark(#a14f12, #ec9a56);
@@ -247,7 +249,8 @@
   --t-splash-hold: 250ms; /* 启动画面退场前标志多停的一会儿 */
 
   /* 档位与层级的说明见 design/ui-system/scales.md。 */
-  /* 控件高度：按钮、图标按钮、输入框、下拉、分段项、dock 项、图标轨按钮只取这三档 */
+  /* 控件高度：按钮、图标按钮、输入框、下拉、分段项、dock 项、图标轨按钮只取这四档 */
+  --h-xs: 24px;
   --h-sm: 28px;
   --h: 32px;
   --h-lg: 40px;
