@@ -36,7 +36,7 @@ export function ArtistsView({
   /** 名录卷首工具卡的“筛选名录”；空的不筛。 */
   filter?: string;
   onFilter?: (filter: string) => void;
-  /** 插画 / 漫画状态提升到页面，罗盘胶囊与卷首名片同源；不给时只记在这里。 */
+  /** 插画 / 漫画状态提升到页面，左上的岛与卷首名片同源；不给时只记在这里。 */
   artistKind?: ArtistWorkKind;
   onArtistKind?: (kind: ArtistWorkKind) => void;
   /** 正在看的画师；为空时显示名单。 */

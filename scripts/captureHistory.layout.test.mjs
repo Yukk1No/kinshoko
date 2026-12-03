@@ -75,6 +75,7 @@ function measure(slotWidth) {
   const file = join(dir, "fixture.html");
   const css = [
     readCss("src/styles/tokens.css"),
+    readCss("src/styles/tokens-materials.css"),
     readCss("src/styles/base.css"),
     readCss("src/ui/ui.css"),
     readCss("src/ui/ui-dock.css"),

@@ -15,6 +15,7 @@ export function PageFrame({
 }: HTMLAttributes<HTMLDivElement> & {
   sidebar?: ReactNode;
   endbar?: ReactNode;
+  ref?: Ref<HTMLDivElement>;
 }) {
   return (
     <div {...props} className={classes("k-page-frame", className)}>

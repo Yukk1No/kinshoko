@@ -78,7 +78,8 @@ describe("英文界面：订阅", () => {
       fireEvent.click(await screen.findByRole("option", { name: "Work 1, Mika" }));
       fireEvent.keyDown(document.body, { key: "i" });
       expect(await screen.findByRole("complementary", { name: "Details" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Subscription settings" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /^pixiv account yuki_sub/ }));
+      expect(await screen.findByRole("button", { name: "Subscription settings" })).toBeTruthy();
       expectNoChinese(document.body, names);
       cleanup();
     }

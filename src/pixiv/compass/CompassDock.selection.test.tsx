@@ -81,18 +81,12 @@ describe("多选接管", () => {
 });
 
 describe("窄主区收成紧凑样子", () => {
-  it("主区窄于 400 px：去掉巡航读数、短文字，搜索不放提交按钮", () => {
+  it("主区窄于 400 px：收成紧凑样子，搜索不写快捷键、不放提交按钮", () => {
     hostBox.width = 399;
     const { root, rerender, props } = renderDock({ place: "ranking" });
     expect(root().dataset.compact).toBe("true");
     expect(nav().querySelector(".k-dock-readout")).toBeNull();
     expect(within(nav()).getByRole("button", { name: "搜索" })).toBeTruthy();
-    const pill = screen.getByRole("group", { name: "去处选项" });
-    expect(within(pill).getByRole("button", { name: "周榜" }).textContent).toBe("周");
-    expect(within(pill).getByRole("button", { name: "自动收日榜，已关闭" }).textContent).toBe("自动");
-
-    rerender({ place: "bookmarks" });
-    expect(screen.getByRole("button", { name: "仅看未收" }).textContent).toBe("未收");
 
     rerender({ search: { ...props.search, open: true, text: "x" } });
     expect(screen.queryByRole("button", { name: /^搜索$/ })).toBeNull();
@@ -120,18 +114,18 @@ describe("窄主区收成紧凑样子", () => {
   });
 
   it("托盘的最大高度按 Dock 上方剩下的高度定；再矮也留一行，没量到时用样式表默认值", () => {
-    let pillTop = 300;
+    let barTop = 300;
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
       const box = (top: number, height: number) => ({ top, bottom: top + height, height }) as DOMRect;
       if (this.classList.contains("host")) return box(0, 400);
-      if (this.classList.contains("pw-dock-pill")) return box(pillTop, 36);
+      if (this.classList.contains("pw-dock-bar")) return box(barTop, 56);
       return box(0, 0);
     });
     const { root } = renderDock({ place: "artists" });
     expect(root().style.getPropertyValue("--pw-dock-room")).toBe("");
-    fireEvent.click(screen.getByRole("button", { name: "速切画师" }));
+    fireEvent.click(within(nav()).getByRole("button", { name: "画师" }));
     expect(root().style.getPropertyValue("--pw-dock-room")).toBe("280px");
-    pillTop = 60;
+    barTop = 60;
     act(() => resize(root().parentElement!));
     expect(root().style.getPropertyValue("--pw-dock-room")).toBe("40px");
   });

@@ -17,8 +17,6 @@ export default {
   libraryOfflineOption: "{{name}} (not connected)",
   libraryHint: "{{name}} ({{path}})",
   quickSwitch: "Switch artist",
-  artistCount_one: "{{count}} artist",
-  artistCount_other: "{{count}} artists",
   directory: "All",
   openDirectory: "All artists",
   trayList: "Subscribed artists",

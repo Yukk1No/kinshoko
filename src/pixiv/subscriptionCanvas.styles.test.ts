@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { cssRule } from "../ui/cssRule";
+import css from "./pixiv.css?raw";
+
+// 订阅页的画布外框（订阅页补充件 §4）：jsdom 不排版，这里守住样式表里的几何。
+/** 左岛与角岛共用的那条规则。 */
+const islands = () => cssRule(css, ".pw-top-left,\n.pw-corner-island");
+
+describe("订阅页画布外框", () => {
+  it("顶行 56 px 与主窗口页面的顶栏同高，底边按 Dock 留白；墙、名录与搜索结果都用这两个值", () => {
+    expect(cssRule(css, ".pw-page")).toMatchObject({
+      "--pw-top": "var(--page-topbar-h)",
+      "--pw-bottom": "88px",
+      background: "var(--wall)",
+    });
+    expect(cssRule(css, ".pw-wall")).toMatchObject({
+      "padding-top": "var(--pw-top)",
+      "padding-bottom": "var(--pw-bottom)",
+    });
+    expect(cssRule(css, ".pw-artist-directory").padding).toBe("var(--pw-top) 0 var(--pw-bottom)");
+    expect(cssRule(css, ".pw-results").padding).toBe("var(--pw-top) 0 var(--pw-bottom)");
+    expect(css).not.toMatch(/\b(?:56|124)px 0/);
+  });
+
+  it("主区窄于 400 px 时底边留白跟着紧凑 Dock 收到 64", () => {
+    expect(css).toMatch(/@container \(max-width: 399px\) \{\s*\.pw-page \{\s*--pw-bottom: 64px;/);
+  });
+
+  it("拖窗带 48 px，在岛下面", () => {
+    const band = cssRule(css, ".pw-dragband");
+    expect(band.height).toBe("48px");
+    expect(Number(band["z-index"])).toBeLessThan(Number(islands()["z-index"]));
+  });
+
+  it("防撞雾带取中性的墙色，停在顶上时完全透明，滚进顶行才淡入", () => {
+    const scrim = cssRule(css, ".pw-topscrim");
+    expect(scrim.opacity).toBe("0");
+    expect(scrim.background).toContain("var(--wall)");
+    expect(scrim.background).not.toContain("--sheet-main");
+    expect(cssRule(css, ".pw-page[data-scrolled] .pw-topscrim").opacity).toBe("1");
+  });
+
+  it("12 px 同心玻璃岛：高 40、内边距 4、外圆角 --r，里面 32 px 的件取 --r-s，投影比弹出层轻", () => {
+    expect(cssRule(css, ".pw-top-island")).toMatchObject({
+      height: "var(--h-lg)",
+      padding: "4px",
+      "border-radius": "var(--r)",
+      "box-shadow": "var(--island-lift)",
+    });
+    expect(cssRule(css, ".pw-top-btn")).toMatchObject({ height: "var(--h)", "border-radius": "var(--r-s)" });
+    expect(cssRule(css, ".pw-top-island .k-seg-item")).toMatchObject({
+      height: "var(--h)",
+      "border-radius": "var(--r-s)",
+    });
+    expect(cssRule(css, ".pw-top-island > .k-seg")).toMatchObject({ background: "transparent", padding: "0" });
+    expect(cssRule(css, ".pw-top-island .k-seg-thumb").background).toBe("var(--seg-thumb-in-glass)");
+  });
+
+  it("左岛从 16 起与下面的左沿齐，离角岛至少 8；很窄时退到 8；角岛贴右上 8", () => {
+    expect(cssRule(css, ".pw-top-left")).toMatchObject({
+      left: "16px",
+      "max-width": "calc(100% - var(--pw-corner-w, 0px) - 24px)",
+    });
+    expect(css).toMatch(/@container \(max-width: 359px\) \{\s*\.pw-top-left \{\s*left: 8px;/);
+    expect(css).toMatch(/\}\s*\.pw-corner-island \{\s*right: 8px;/);
+    expect(islands().top).toBe("8px");
+  });
+
+  it("查看器开着时两个岛淡出并藏起", () => {
+    expect(cssRule(css, ".pw-top-left[data-away],\n.pw-corner-island[data-away]")).toMatchObject({
+      opacity: "0",
+      visibility: "hidden",
+      "pointer-events": "none",
+    });
+  });
+});

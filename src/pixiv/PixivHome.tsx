@@ -11,10 +11,9 @@ import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { ArtistSettingsDialog } from "../subscriptions/ArtistDialog";
 import { useSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
 import { CreateLibraryDialog } from "../library/CreateLibrary";
-import { PageFrame, PageSurface } from "../ui/PageFrame";
+import { PageSurface } from "../ui/PageFrame";
 import { useToast } from "../ui/Toast";
-import { WinCtrls } from "../ui/WinCtrls";
-import { PanelRight, X } from "kubai-icons-react/line";
+import { X } from "kubai-icons-react/line";
 import { type ArtistHead, ArtistsView } from "./ArtistsView";
 import {
   type InspectorControl,
@@ -30,6 +29,9 @@ import { SubscriptionsContext, type Subscriptions, useSubscriptions } from "./us
 import { ArtistResults } from "./Search";
 import { CollectPrompts } from "./WallView";
 import { CompassDock } from "./compass/CompassDock";
+import { CompassTop } from "./compass/CompassTop";
+import type { CompassAccount, CompassDensity } from "./compass/types";
+import { SubscriptionCanvasFrame } from "./SubscriptionCanvasFrame";
 import { trayArtists } from "./compass/ArtistQuickTray";
 import type { CompassPlace, SearchKind, SearchQuery } from "./compass/types";
 import type { ArtistWorkKind } from "./ArtistHeroCard";
@@ -52,9 +54,9 @@ type Visibility = "public" | "private";
 const isHome = (place: Place): place is Home => place === "following" || place === "recommended";
 
 /**
- * 订阅页的主区（#959）：零顶栏画布。顶部只有透明拖窗带、提交后的搜索结果胶囊与右上毛玻璃浮标；
- * 五个去处、榜单与收藏夹的开关、画师速切与全站搜索都在底部罗盘 Dock；多选时 Dock 接管批量动作。
- * 新作与推荐两面墙离开再回来时还停在原处，不重读。
+ * 订阅页的主区（#959，订阅页补充件 M1）：没有顶栏的画布。顶部透明的 56 px 里，左上的岛放当前去处的选项或搜索结果，
+ * 右上的角岛放详情开关与窗口按钮（`SubscriptionCanvasFrame`）；五个去处、全站搜索与 pixiv 账号在底部居中的罗盘 Dock，
+ * 图片大小在右下角；多选时 Dock 接管批量动作。新作与推荐两面墙离开再回来时还停在原处，不重读。
  */
 type SharedHome = {
   safe: boolean;
@@ -66,6 +68,10 @@ type SharedHome = {
   frame?: (page: ReactNode, panel: ReactNode) => ReactNode;
   /** 页面正在淡出：页面级通知锚点立刻交还图片页。 */
   leaving?: boolean;
+  /** Dock 最右的 pixiv 账号格；登录着时由 `SubscriptionsMain` 给。 */
+  account?: CompassAccount | null;
+  /** 右下角的图片大小（与图片页共用一个设置）。 */
+  density?: CompassDensity | null;
 };
 
 /** 生产里由 `SubscriptionsMain` 注入共享名单；独立渲染仍可只给 `safe`，这时按原样自己读。 */
@@ -79,7 +85,7 @@ function StandalonePixivHome({ safe }: { safe: boolean }) {
   return <PixivHomeView safe={safe} status={status} subs={subs} />;
 }
 
-function PixivHomeView({ safe, status, subs, inspector, frame, leaving }: SharedHome) {
+function PixivHomeView({ safe, status, subs, inspector, frame, leaving, account, density }: SharedHome) {
   const feedback = useFeedback(subs);
   const collecting = useCollect(feedback);
   return (
@@ -87,7 +93,15 @@ function PixivHomeView({ safe, status, subs, inspector, frame, leaving }: Shared
       <FeedbackContext value={feedback}>
         <PixivInspectorProvider control={inspector} collecting={collecting} frame={frame}>
           <PixivSelectionProvider>
-            <HomeCanvas safe={safe} status={status} subs={subs} collecting={collecting} leaving={leaving} />
+            <HomeCanvas
+              safe={safe}
+              status={status}
+              subs={subs}
+              collecting={collecting}
+              leaving={leaving}
+              account={account ?? null}
+              density={density ?? null}
+            />
           </PixivSelectionProvider>
         </PixivInspectorProvider>
       </FeedbackContext>
@@ -101,12 +115,16 @@ function HomeCanvas({
   subs,
   collecting,
   leaving = false,
+  account,
+  density,
 }: {
   safe: boolean;
   status: SubscriptionStatus | null;
   subs: Subscriptions;
   collecting: Collecting;
   leaving?: boolean;
+  account: CompassAccount | null;
+  density: CompassDensity | null;
 }) {
   const { t } = useTranslation("subscriptions");
   const toast = useToast();
@@ -116,7 +134,7 @@ function HomeCanvas({
   /** 我的收藏的“仅看未收”（#955）：换公开 / 非公开时开关不变，墙与预算重新来。 */
   const [onlyUncollected, setOnlyUncollected] = useState(false);
   const [artist, setArtist] = useState<ArtistHead | null>(null);
-  /** 画师卷首名片与罗盘胶囊共用的作品类型（#957 / #959）：同一状态源。 */
+  /** 画师卷首名片与左上的岛共用的作品类型（#957 / #959）：同一状态源。 */
   const [artistKind, setArtistKind] = useState<ArtistWorkKind>("illust");
   /** 画师名录自己的轻量筛选（Q13 A），与全站搜索分开。 */
   const [directoryFilter, setDirectoryFilter] = useState("");
@@ -131,7 +149,7 @@ function HomeCanvas({
   const [results, setResults] = useState<{ word: string; kind: SearchKind } | null>(null);
   /** 搜索框认出的作品直接开在查看器里。 */
   const [directWork, setDirectWork] = useState<{ work: PixivWork; page: number } | null>(null);
-  /** 罗盘胶囊里“新建图库”要把建好的库交给哪条自动收图订阅。 */
+  /** 左上的岛里“新建图库”要把建好的库交给哪条自动收图订阅。 */
   const [libraryTarget, setLibraryTarget] = useState<string | null>(null);
   const [compass, setCompass] = useState<HTMLDivElement | null>(null);
   const selection = usePixivSelectionContext()?.selection ?? null;
@@ -269,29 +287,63 @@ function HomeCanvas({
   });
   const rankingSubscription = subs.ranking(period);
   const bookmarksSubscription = subs.bookmarks();
+  const rankingControls = {
+    period,
+    onPeriod: setPeriod,
+    auto: autoFor(rankingSubscription, `ranking:${period}`),
+    onToggle: (on: boolean) => void subs.setRanking(period, on),
+    onPickLibrary: pickLibrary,
+    onCreateLibrary: createLibraryFor,
+  };
+  const bookmarkControls = {
+    visibility,
+    onVisibility: setVisibility,
+    onlyUncollected,
+    onOnlyUncollected: setOnlyUncollected,
+    auto: autoFor(bookmarksSubscription, "bookmarks"),
+    onToggle: (on: boolean) => void subs.setBookmarks(on),
+    onPickLibrary: pickLibrary,
+    onCreateLibrary: createLibraryFor,
+  };
+  const artistControls = {
+    current: artist,
+    kind: artistKind,
+    onKind: setArtistKind,
+    count: artistCards.filter((card) => !card.gone).length,
+    tray,
+    onPick: openArtist,
+    onOpenDirectory: () => setArtist(null),
+  };
 
   return (
-    <PageFrame className="pw-page">
-      {/* 零顶栏画布：透明拖窗带在上，柔和防撞 scrim 只挡视觉不挡指针。 */}
-      <div className="pw-dragband" data-tauri-drag-region />
-      <div className="pw-topscrim" aria-hidden="true" />
-      {results && (
-        <div className="pw-result-capsule" role="group" aria-label={t("browse.searchResult", { word: results.word })}>
-          <button type="button" className="pw-result-word" onClick={() => setSearching(true)}>
-            {t("browse.searchResult", { word: results.word })}
-          </button>
-          <button
-            type="button"
-            className="k-icon-btn is-sm"
-            aria-label={t("browse.closeSearch")}
-            onClick={clearResults}
+    <SubscriptionCanvasFrame
+      viewerOpen={viewerOpen || directWork !== null}
+      viewKey={results ? `results:${results.kind}:${results.word}` : `${place}:${artist?.userId ?? ""}`}
+      top={(compact) =>
+        results ? (
+          <div
+            className="pw-top-island pw-result-capsule"
+            role="group"
+            aria-label={t("browse.searchResult", { word: results.word })}
           >
-            <X size={14} strokeWidth={1.75} trigger="parent" />
-          </button>
-        </div>
-      )}
-      <WindowIsland viewerOpen={viewerOpen} />
-
+            <button type="button" className="pw-top-btn pw-result-word" onClick={() => setSearching(true)}>
+              <span className="pw-top-text">{t("browse.searchResult", { word: results.word })}</span>
+            </button>
+            <button type="button" className="k-icon-btn" aria-label={t("browse.closeSearch")} onClick={clearResults}>
+              <X size={16} strokeWidth={1.75} trigger="parent" />
+            </button>
+          </div>
+        ) : (
+          <CompassTop
+            place={place}
+            ranking={rankingControls}
+            bookmarks={bookmarkControls}
+            artists={artistControls}
+            compact={compact}
+          />
+        )
+      }
+    >
       {/* 新作与推荐各是一面墙，去过就一直挂着；换到别的去处时只是藏起来，回来时停在原处。 */}
       {HOMES.map(
         (key) =>
@@ -325,7 +377,7 @@ function HomeCanvas({
       )}
       {!results && place === "ranking" && (
         <PageSurface className="pw-view">
-          {/* 只读全年龄榜：R-18 榜不在这里。周期与自动收图在罗盘胶囊里。 */}
+          {/* 只读全年龄榜：R-18 榜不在这里。周期与自动收图在左上的岛里。 */}
           <FeedView
             feed={{ kind: "ranking", period, explicit: false }}
             safe={safe}
@@ -366,35 +418,14 @@ function HomeCanvas({
         ref={setCompass}
         place={place}
         onPlace={go}
+        results={results !== null}
         selection={selection}
         viewerOpen={viewerOpen || directWork !== null}
-        ranking={{
-          period,
-          onPeriod: setPeriod,
-          auto: autoFor(rankingSubscription, `ranking:${period}`),
-          onToggle: (on) => void subs.setRanking(period, on),
-          onPickLibrary: pickLibrary,
-          onCreateLibrary: createLibraryFor,
-        }}
-        bookmarks={{
-          visibility,
-          onVisibility: setVisibility,
-          onlyUncollected,
-          onOnlyUncollected: setOnlyUncollected,
-          auto: autoFor(bookmarksSubscription, "bookmarks"),
-          onToggle: (on) => void subs.setBookmarks(on),
-          onPickLibrary: pickLibrary,
-          onCreateLibrary: createLibraryFor,
-        }}
-        artists={{
-          current: artist,
-          kind: artistKind,
-          onKind: setArtistKind,
-          count: artistCards.filter((card) => !card.gone).length,
-          tray,
-          onPick: openArtist,
-          onOpenDirectory: () => setArtist(null),
-        }}
+        ranking={rankingControls}
+        bookmarks={bookmarkControls}
+        artists={artistControls}
+        account={account}
+        density={density}
         search={{
           open: searching,
           text,
@@ -447,32 +478,7 @@ function HomeCanvas({
         />
       )}
       <PixivNoticeAnchor compass={compass} active={!leaving} />
-    </PageFrame>
-  );
-}
-
-/** 右上毛玻璃浮标：详情开关；详情没开、查看器也没开时兼作窗口按钮宿主。查看器开着时让开。 */
-function WindowIsland({ viewerOpen }: { viewerOpen: boolean }) {
-  const { t } = useTranslation(["workspace", "subscriptions"]);
-  const inspector = usePixivInspectorContext();
-  return (
-    <div
-      className="pw-window-island"
-      data-away={viewerOpen || undefined}
-      aria-hidden={viewerOpen || undefined}
-      inert={viewerOpen}
-    >
-      <button
-        type="button"
-        className="k-icon-btn is-sm"
-        aria-label={t("workspace:inspector.title")}
-        aria-pressed={inspector?.open ?? false}
-        onClick={inspector?.toggle}
-      >
-        <PanelRight size={15} strokeWidth={1.75} trigger="parent" />
-      </button>
-      {!inspector?.open && !viewerOpen && <WinCtrls />}
-    </div>
+    </SubscriptionCanvasFrame>
   );
 }
 

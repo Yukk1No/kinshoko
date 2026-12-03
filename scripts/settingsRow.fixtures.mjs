@@ -6,7 +6,8 @@ const readCss = (rel) => readFileSync(resolve(ROOT, rel), "utf8");
 
 const SHARED_CSS = `
 @layer tokens, base, ui, layout, feature;
-@layer tokens { ${readCss("src/styles/tokens.css")} }
+@layer tokens { ${readCss("src/styles/tokens.css")}
+${readCss("src/styles/tokens-materials.css")} }
 @layer base { ${readCss("src/styles/base.css")} }
 @layer ui { ${readCss("src/ui/ui.css")}\n${readCss("src/ui/ui-dock.css")}\n${readCss("src/ui/fields.css")} }
 `;

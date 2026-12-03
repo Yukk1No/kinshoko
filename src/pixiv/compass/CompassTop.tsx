@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronUp, LayoutGrid } from "kubai-icons-react/line";
+import { ArrowLeft, Check, ChevronDown } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { RankingPeriod } from "../../bindings/RankingPeriod";
 import { Menu, MenuCheckboxItem, MenuLabel, MenuPopup, MenuSeparator } from "../../ui/Menu";
@@ -7,6 +7,7 @@ import { WarnIcon } from "../../ui/WarnIcon";
 import { LibraryChoiceItems, useLibraryRows } from "./libraries";
 import type {
   ArtistControls,
+  CompassPlace,
   ArtistKind,
   AutoCollect,
   AutoCollectActions,
@@ -16,7 +17,7 @@ import type {
 } from "./types";
 
 /**
- * 自动收图（榜单）或自动同步（我的收藏）的开关与收进哪个图库，点开向上弹菜单。关着时写“自动收图”，开着时写
+ * 自动收图（榜单）或自动同步（我的收藏）的开关与收进哪个图库，点开向下弹菜单。关着时写“自动收图”，开着时写
  * 收进的图库名；图库未连接或已移除时带警示图标；图库名单还在读时只写“自动收图”。紧凑时只写“自动”或图库名。
  */
 function AutoCollectControl({
@@ -48,28 +49,28 @@ function AutoCollectControl({
   return (
     <Menu.Root modal={false}>
       <Menu.Trigger
-        className="pw-dock-pill-btn"
+        className="pw-top-btn"
         data-state={enabled ? (warn ? "offline" : "on") : "off"}
         disabled={auto.busy}
         aria-label={state}
         data-kubai-trigger=""
       >
-        {warn ? <WarnIcon /> : <span className="pw-dock-auto-dot" aria-hidden="true" />}
+        {warn ? <WarnIcon /> : <span className="pw-top-auto-dot" aria-hidden="true" />}
         {!enabled || library === "loading" ? (
-          <span className="pw-dock-pill-text">{autoText}</span>
+          <span className="pw-top-text">{autoText}</span>
         ) : warn ? (
-          <span className="pw-dock-pill-text">
+          <span className="pw-top-text">
             {library === "offline" ? t("compass.libraryOffline") : t("browse.savesIntoMissing")}
           </span>
         ) : (
           <>
-            {!compact && <span className="pw-dock-pill-text">{t("browse.savesTo")}</span>}
+            {!compact && <span className="pw-top-text">{t("browse.savesTo")}</span>}
             <span className="k-name">{name}</span>
           </>
         )}
         <ChevronDown size={13} strokeWidth={2} trigger="parent" />
       </Menu.Trigger>
-      <MenuPopup side="top" align="end" sideOffset={10} label={label}>
+      <MenuPopup side="bottom" align="start" sideOffset={8} label={label}>
         <MenuCheckboxItem
           checked={enabled}
           disabled={auto.busy}
@@ -95,7 +96,7 @@ function AutoCollectControl({
   );
 }
 
-const Sep = () => <span className="pw-dock-pill-sep" aria-hidden="true" />;
+const Sep = () => <span className="pw-top-sep" aria-hidden="true" />;
 
 export function RankingPill({ ranking, compact }: { ranking: RankingControls; compact: boolean }) {
   const { t } = useTranslation("subscriptions");
@@ -138,13 +139,13 @@ export function BookmarksPill({ bookmarks, compact }: { bookmarks: BookmarkContr
       />
       <button
         type="button"
-        className="pw-dock-pill-btn"
+        className="pw-top-btn"
         aria-pressed={bookmarks.onlyUncollected}
         aria-label={t("compass.onlyUncollected")}
         onClick={() => bookmarks.onOnlyUncollected(!bookmarks.onlyUncollected)}
       >
         {bookmarks.onlyUncollected && <Check size={13} strokeWidth={2} trigger="none" />}
-        <span className="pw-dock-pill-text">{compact ? t("browse.notCollected") : t("compass.onlyUncollected")}</span>
+        <span className="pw-top-text">{compact ? t("browse.notCollected") : t("compass.onlyUncollected")}</span>
       </button>
       <Sep />
       <AutoCollectControl
@@ -157,48 +158,27 @@ export function BookmarksPill({ bookmarks, compact }: { bookmarks: BookmarkContr
   );
 }
 
-/** 画师去处的胶囊。名录时是“速切画师 ▲ | N 位画师”；看一位画师时是“画师名 ▲ | 插画/漫画 | 名录”。 */
-export function ArtistsPill({
-  artists,
-  compact,
-  trayOpen,
-  onToggleTray,
-}: {
-  artists: ArtistControls;
-  compact: boolean;
-  trayOpen: boolean;
-  onToggleTray: () => void;
-}) {
+/**
+ * 看一位画师时的左上岛：“← 名录 | 画师名 | 插画 / 漫画”。名录本身的工具在名录卷首的工具卡里，岛里不放东西；
+ * 速切托盘从 Dock 上再点“画师”拉出。
+ */
+export function ArtistsPill({ artists, compact }: { artists: ArtistControls; compact: boolean }) {
   const { t } = useTranslation("subscriptions");
-  const toggle = (
-    <button
-      type="button"
-      className="pw-dock-pill-btn"
-      data-tray-toggle=""
-      aria-expanded={trayOpen}
-      aria-label={artists.current ? undefined : t("compass.quickSwitch")}
-      onClick={onToggleTray}
-      data-kubai-trigger=""
-    >
-      {artists.current ? (
-        <span className="k-name">{artists.current.name}</span>
-      ) : (
-        <span className="pw-dock-pill-text">{t("compass.quickSwitch")}</span>
-      )}
-      <ChevronUp size={13} strokeWidth={2} trigger="parent" />
-    </button>
-  );
-  if (!artists.current)
-    return (
-      <>
-        {toggle}
-        <Sep />
-        <span className="pw-dock-pill-stat k-description">{t("compass.artistCount", { count: artists.count })}</span>
-      </>
-    );
+  if (!artists.current) return null;
   return (
     <>
-      {toggle}
+      <button
+        type="button"
+        className="pw-top-btn"
+        aria-label={t("compass.openDirectory")}
+        onClick={artists.onOpenDirectory}
+        data-kubai-trigger=""
+      >
+        <ArrowLeft size={16} strokeWidth={1.75} trigger="parent" />
+        {!compact && <span className="pw-top-text">{t("compass.directory")}</span>}
+      </button>
+      <Sep />
+      <span className="k-name pw-top-name">{artists.current.name}</span>
       <Segmented<ArtistKind>
         label={t("browse.artistKind")}
         value={artists.kind}
@@ -208,16 +188,40 @@ export function ArtistsPill({
           { value: "manga", label: t("browse.manga") },
         ]}
       />
-      <button
-        type="button"
-        className="pw-dock-pill-btn"
-        aria-label={t("compass.openDirectory")}
-        onClick={artists.onOpenDirectory}
-        data-kubai-trigger=""
-      >
-        <LayoutGrid size={13} strokeWidth={2} trigger="parent" />
-        {!compact && <span className="pw-dock-pill-text">{t("compass.directory")}</span>}
-      </button>
     </>
+  );
+}
+
+/**
+ * 订阅页左上的岛（订阅页补充件 §4）：榜单是“日榜 / 周榜 / 月榜 | 自动收图”，我的收藏是“公开 / 非公开、仅看未收 |
+ * 同步收藏”，看一位画师时是“← 名录 | 画师名 | 插画 / 漫画”；其余去处没有。`compact` 是主区窄于 400 px。
+ */
+export function CompassTop({
+  place,
+  ranking,
+  bookmarks,
+  artists,
+  compact,
+}: {
+  place: CompassPlace;
+  ranking: RankingControls;
+  bookmarks: BookmarkControls;
+  artists: ArtistControls;
+  compact: boolean;
+}) {
+  const { t } = useTranslation("subscriptions");
+  const content =
+    place === "ranking" ? (
+      <RankingPill ranking={ranking} compact={compact} />
+    ) : place === "bookmarks" ? (
+      <BookmarksPill bookmarks={bookmarks} compact={compact} />
+    ) : place === "artists" && artists.current ? (
+      <ArtistsPill artists={artists} compact={compact} />
+    ) : null;
+  if (!content) return null;
+  return (
+    <div className="pw-top-island" role="group" aria-label={t("compass.options")}>
+      {content}
+    </div>
   );
 }

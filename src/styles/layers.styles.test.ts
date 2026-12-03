@@ -6,6 +6,7 @@ import index from "../styles.css?raw";
 const LAYERS = "@layer tokens, base, ui, layout, feature;";
 const EXPECTED: Record<string, string> = {
   "./styles/tokens.css": "tokens",
+  "./styles/tokens-materials.css": "tokens",
   "./styles/base.css": "base",
   "./search/search.css": "ui",
   "./library/tag-panel.css": "ui",

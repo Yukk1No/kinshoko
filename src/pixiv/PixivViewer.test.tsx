@@ -188,8 +188,8 @@ describe("订阅页查看器的图像来源", () => {
   });
 });
 
-describe("查看器与右下角的头像圆钮", () => {
-  it("查看器打开时头像圆钮让开（不能点、读屏不读），关上后回来", async () => {
+describe("查看器与右下角的浮岛", () => {
+  it("查看器打开时图片大小浮岛让开（不能点、读屏不读），账号面板收起；关上后回来", async () => {
     quadrants();
     db.fake.on("subscriptions", []);
     db.fake.on("subscription_mark_seen", null);
@@ -197,23 +197,29 @@ describe("查看器与右下角的头像圆钮", () => {
     render(
       <ToastProvider>
         <SaveDestinationProvider safe={false}>
-          <SubscriptionsMain status={status()} onStatus={() => {}} safe={false} onOpenSettings={() => {}} />
+          <SubscriptionsMain
+            status={status()}
+            onStatus={() => {}}
+            safe={false}
+            onOpenSettings={() => {}}
+            density={{ value: 240, onCommit: () => {} }}
+          />
         </SaveDestinationProvider>
       </ToastProvider>,
     );
-    const knob = await screen.findByRole("button", { name: "pixiv 账号 yuki_sub" });
-    const float = knob.closest(".pw-account") as HTMLElement;
-    expect(float.hasAttribute("data-away")).toBe(false);
+    const cell = await screen.findByRole("button", { name: "pixiv 账号 yuki_sub" });
+    const corner = document.querySelector<HTMLElement>(".pw-density");
+    if (!corner) throw new Error("没有图片大小浮岛");
+    expect(corner.hasAttribute("data-away")).toBe(false);
+    fireEvent.click(cell);
+    await screen.findByRole("dialog", { name: "pixiv 账号 yuki_sub" });
     await open("作品1，画师");
-    expect(float.hasAttribute("data-away")).toBe(true);
-    expect(float.hasAttribute("inert")).toBe(true);
-    expect(screen.queryByRole("button", { name: "pixiv 账号 yuki_sub" })).toBeNull();
-    // 悬停也不展开。
-    fireEvent.mouseEnter(float);
-    expect(float.hasAttribute("data-open")).toBe(false);
+    expect(corner.hasAttribute("data-away")).toBe(true);
+    expect(corner.hasAttribute("inert")).toBe(true);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "pixiv 账号 yuki_sub" })).toBeNull());
     fireEvent.keyDown(viewer(), { key: "Escape" });
     expect(queryViewer()).toBeNull();
-    expect(float.hasAttribute("data-away")).toBe(false);
+    expect(corner.hasAttribute("data-away")).toBe(false);
     expect(screen.getByRole("button", { name: "pixiv 账号 yuki_sub" })).toBeTruthy();
   });
 });

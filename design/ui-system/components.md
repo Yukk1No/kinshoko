@@ -36,6 +36,8 @@
 | 图库标题的 `⋯` | `Menu` |
 | 图片右键菜单 | `ContextMenu` / `Menu` |
 | 查看器、侧栏文件夹与回收站的右键菜单 | `ContextMenu` / `Menu` |
+| 从某个按钮弹出、但不由按钮自己开合的菜单（订阅页 Dock 上再点榜单、我的收藏） | `AnchoredMenu`（`src/ui/Menu.tsx`，没有触发器的菜单用 `ContextMenu` 作根，子菜单打开时不收起） |
+| 订阅页 Dock 的账号面板 | `Popover`，外形 `.k-popup` |
 | 来源按钮 | 按钮，打开详情面板 |
 | 页面骨架 | `PageFrame`、`PageTopbar`、`PageSubbar`、`PageSurface`（`src/ui/PageFrame.tsx`） |
 | 设置 | `DialogShell` + `Tabs`（竖排） |

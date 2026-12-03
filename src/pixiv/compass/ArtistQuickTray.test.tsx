@@ -18,7 +18,8 @@ afterEach(() => vi.restoreAllMocks());
 function openTray(over: Parameters<typeof dockProps>[0] = {}) {
   const props = dockProps({ place: "artists", ...over });
   render(<CompassDock {...props} />);
-  const toggle = screen.getByRole("button", { name: props.artists.current?.name ?? "速切画师" });
+  // 托盘从 Dock 上再点“画师”拉出。
+  const toggle = screen.getByRole("button", { name: "画师" });
   fireEvent.click(toggle);
   return { props, toggle, tray: screen.getByRole("region", { name: "速切画师" }) };
 }

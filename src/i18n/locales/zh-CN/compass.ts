@@ -1,4 +1,4 @@
-/** 订阅页底部的罗盘 Dock（#958，`src/pixiv/compass/`）：去处、伴生胶囊、搜索、速切画师与多选。去处名等沿用 `browse`。 */
+/** 订阅页底部的罗盘 Dock（#958，`src/pixiv/compass/`）：去处、左上岛里的去处选项、搜索、速切画师与多选。去处名等沿用 `browse`。 */
 export default {
   options: "去处选项",
   dayShort: "日",
@@ -15,7 +15,6 @@ export default {
   libraryOfflineOption: "{{name}}（未连接）",
   libraryHint: "{{name}}（{{path}}）",
   quickSwitch: "速切画师",
-  artistCount_other: "{{count}} 位画师",
   directory: "名录",
   openDirectory: "完整名录",
   trayList: "已订阅画师",

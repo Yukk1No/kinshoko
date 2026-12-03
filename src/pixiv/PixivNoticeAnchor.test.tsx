@@ -6,7 +6,7 @@ import { PixivInspectorProvider } from "./PixivInspector";
 import { PixivNoticeAnchor } from "./PixivNoticeAnchor";
 import type { Collecting } from "./useCollect";
 
-// 订阅页的页面级通知锚点（#959）：头像、罗盘 Dock 与查看器 Dock 取最高处，详情面板浮起时再让开右边界。
+// 订阅页的页面级通知锚点（#959）：图片大小浮岛、罗盘 Dock 与查看器 Dock 取最高处，详情面板浮起时再让开右边界。
 
 afterEach(() => {
   cleanup();
@@ -37,9 +37,7 @@ function NoticeAnchorInside({ active }: { active: boolean }) {
   return (
     <>
       <div ref={setCompass} className="pw-dock" />
-      <div className="pw-account">
-        <div className="pw-account-shape" />
-      </div>
+      <div className="pw-density" />
       <PixivNoticeAnchor compass={compass} active={active} />
     </>
   );
@@ -51,7 +49,7 @@ describe("订阅页通知锚点", () => {
     render(inspectorHarness(true));
     const inspector = document.querySelector<HTMLElement>(".pw-inspector");
     const host = document.querySelector<HTMLElement>("main");
-    const corner = document.querySelector<HTMLElement>(".pw-account");
+    const corner = document.querySelector<HTMLElement>(".pw-density");
     if (!inspector || !host || !corner) throw new Error("没有通知锚点");
     await waitFor(() => expect(inspector.hasAttribute("data-float")).toBe(true));
     const rect = (left: number, right: number, bottom: number, width: number) =>
@@ -84,5 +82,39 @@ describe("订阅页通知锚点", () => {
     expect(root.style.getPropertyValue("--k-notice-right")).toBe("24px");
     expect(root.style.getPropertyValue("--k-notice-bottom")).toBe("72px");
     expect(root.style.getPropertyValue("--k-notice-max")).toBe("320px");
+  });
+
+  it("圆钮形变升起滑条时，通知跟着升到滑条上方", async () => {
+    render(
+      <main className="app-main pw-main">
+        <div className="pw-density" />
+        <PixivNoticeAnchor compass={null} active />
+      </main>,
+    );
+    const host = document.querySelector<HTMLElement>("main")!;
+    const corner = document.querySelector<HTMLElement>(".pw-density")!;
+    host.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 900,
+        bottom: 768,
+        width: 900,
+        height: 768,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    Object.defineProperty(corner, "offsetHeight", {
+      configurable: true,
+      get: () => (corner.hasAttribute("data-rising") ? 104 : 40),
+    });
+    act(() => resize(host));
+    const bottom = () => Number.parseFloat(document.documentElement.style.getPropertyValue("--k-notice-bottom"));
+    const low = bottom();
+    corner.setAttribute("data-rising", "");
+    await waitFor(() => expect(bottom()).toBe(low + 64));
+    corner.removeAttribute("data-rising");
+    await waitFor(() => expect(bottom()).toBe(low));
   });
 });

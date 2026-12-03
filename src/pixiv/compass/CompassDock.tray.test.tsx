@@ -20,7 +20,7 @@ describe("速切托盘的开合", () => {
     fireEvent.click(artists);
     expect(tray()).not.toBeNull();
     expect(root().dataset.mode).toBe("artistTray");
-    expect(screen.getByRole("button", { name: "速切画师" }).getAttribute("aria-expanded")).toBe("true");
+    expect(artists.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(artists);
     expect(root().dataset.mode).toBe("cruise");
     await gone();
@@ -30,7 +30,7 @@ describe("速切托盘的开合", () => {
 
   it("换去处、进多选或搜索时收起，回来时不再自己弹出", async () => {
     const { props, rerender, root } = renderDock({ place: "artists" });
-    fireEvent.click(screen.getByRole("button", { name: "速切画师" }));
+    fireEvent.click(within(nav()).getByRole("button", { name: "画师" }));
     expect(tray()).not.toBeNull();
     rerender({ place: "artists", search: { ...props.search, open: true } });
     await gone();
@@ -39,9 +39,9 @@ describe("速切托盘的开合", () => {
     expect(tray()).toBeNull();
   });
 
-  it("焦点在胶囊上时按 Esc 也收起，焦点回到开它的按钮", async () => {
+  it("焦点在 Dock 上时按 Esc 也收起，焦点回到开它的按钮", async () => {
     const { root } = renderDock({ place: "artists" });
-    const toggle = screen.getByRole("button", { name: "速切画师" });
+    const toggle = within(nav()).getByRole("button", { name: "画师" });
     toggle.focus();
     fireEvent.click(toggle);
     toggle.focus();
@@ -60,7 +60,7 @@ describe("速切托盘的开合", () => {
         <CompassDock {...props} />
       </div>,
     );
-    const toggle = screen.getByRole("button", { name: "速切画师" });
+    const toggle = within(nav()).getByRole("button", { name: "画师" });
     toggle.focus();
     fireEvent.click(toggle);
     fireEvent.click(within(screen.getByRole("region", { name: "速切画师" })).getByRole("button", { name: /Bob/ }));
@@ -70,11 +70,10 @@ describe("速切托盘的开合", () => {
         <CompassDock {...props} artists={{ ...props.artists, current: { userId: "22", name: "Bob" } }} />
       </div>,
     );
-    const named = screen.getByRole("button", { name: "Bob" });
-    expect(named).toBe(toggle);
-    await waitFor(() => expect(document.activeElement).toBe(named));
+    await gone();
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
 
-    fireEvent.click(named);
+    fireEvent.click(toggle);
     fireEvent.click(within(screen.getByRole("region", { name: "速切画师" })).getByRole("button", { name: "完整名录" }));
     view.rerender(
       <div className="host">
@@ -82,13 +81,13 @@ describe("速切托盘的开合", () => {
       </div>,
     );
     await gone();
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "速切画师" })));
+    await waitFor(() => expect(document.activeElement).toBe(within(nav()).getByRole("button", { name: "画师" })));
     expect(document.activeElement?.isConnected).toBe(true);
   });
 
   it("点到 Dock 外面收起，焦点留在点到的地方", async () => {
     const { root } = renderDock({ place: "artists" });
-    fireEvent.click(screen.getByRole("button", { name: "速切画师" }));
+    fireEvent.click(within(nav()).getByRole("button", { name: "画师" }));
     fireEvent.pointerDown(document.body);
     expect(root().dataset.mode).toBe("cruise");
     await gone();

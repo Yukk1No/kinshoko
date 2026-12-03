@@ -1,91 +1,239 @@
-/* 应用内浏览（#461）。第 7 步按设计系统（#599–#604）重做：和主窗口同一套材质；#959 起订阅页是零顶栏画布，
+/* 应用内浏览（#461）。第 7 步按设计系统（#599–#604）重做：和主窗口同一套材质；#959 起订阅页是零顶栏画布（外框见订阅页补充件 §4），
    墙是主窗口的图片墙，卡片的悬停与选中和主墙的 `.card` 一样（design/ui-system/main-window-material.md）。
-   颜色、圆角、阴影、层级、时长只用 tokens.css 的令牌，字号只用 scales.md 的 16 / 13 / 12。 */
+   颜色、圆角、阴影、层级、时长只用 tokens.css 与 tokens-materials.css 的令牌，字号只用 scales.md 的 16 / 13 / 12。 */
 
+/* 顶行与底边的留白：顶行 56 px（上 8 + 岛 40 + 下 8，与图片页、详情面板的顶栏同高），底边让出 Dock
+   （宽档 20 + 56 + 12；主区窄于 400 px 时 12 + 40 + 12）。墙、名录与搜索结果都按这两个值留白。 */
 .pw-page {
+  --pw-top: var(--page-topbar-h);
+  --pw-bottom: 88px;
   position: relative;
   height: 100%;
-  background: var(--sheet-main);
+  background: var(--wall);
 }
 
-/* 账号浮岛的面板宽度按主区实测（`cqw`），详情面板开着时也不越进面板。 */
+/* 顶行左岛、Dock、图片大小浮岛按主区宽度换档（`@container`），详情面板开着时也不越进面板。 */
 .pw-main {
   container-type: inline-size;
 }
 
-/* ---- 零顶栏画布（#959）：透明拖窗带、柔和防撞 scrim、结果胶囊与右上毛玻璃浮标 ---- */
+@container (max-width: 399px) {
+  .pw-page {
+    --pw-bottom: 64px;
+  }
+}
+
+/* ---- 画布外框（订阅页补充件 §4）：拖窗带、按需出现的防撞雾带、左上的岛与右上的角岛 ---- */
 .pw-dragband {
   position: absolute;
   z-index: 7;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 44px;
+  inset: 0 0 auto;
+  height: 48px;
 }
+/* 页面停在顶上时完全透明，画布直通窗沿；内容滚进顶行才淡入中性的墙色，托住岛里的字。 */
 .pw-topscrim {
   position: absolute;
   z-index: 5;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 64px;
-  background: linear-gradient(to bottom, var(--sheet-main) 0%, transparent 100%);
-  opacity: 0.72;
+  inset: 0 0 auto;
+  height: 60px;
   pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--wall) 92%, transparent) 0%,
+    color-mix(in srgb, var(--wall) 52%, transparent) 58%,
+    transparent 100%
+  );
+  transition: opacity var(--t) var(--ease);
 }
-.pw-result-capsule,
-.pw-window-island {
-  position: absolute;
-  z-index: 8;
-  top: 8px;
+.pw-page[data-scrolled] .pw-topscrim {
+  opacity: 1;
+}
+
+/* 12 px 同心玻璃岛：高 40、内边距 4，里面 32 px 的件取 8 px 圆角（12 − 4），投影比弹出层轻一档。 */
+.pw-top-island {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 34px;
-  border-radius: var(--r-pill);
+  box-sizing: border-box;
+  height: var(--h-lg);
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px;
+  border-radius: var(--r);
   background: var(--glass-bg);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--island-lift);
   color: var(--ink);
-}
-.pw-result-capsule {
-  left: 12px;
-  max-width: min(520px, calc(100% - 160px));
-  padding: 3px 4px 3px 12px;
-}
-.pw-result-word {
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
 }
-.pw-result-word:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
+.pw-top-island .k-icon-btn {
+  border-radius: var(--r-s);
 }
-.pw-window-island {
-  right: 10px;
-  padding: 3px;
+/* 岛里的分段不再套凹槽：项高撑到 32，选中的滑块用玻璃上的亮块。 */
+.pw-top-island > .k-seg {
+  flex: none;
+  gap: 2px;
+  padding: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  box-shadow: none;
+}
+.pw-top-island .k-seg-item {
+  flex: none;
+  height: var(--h);
+  padding: 0 10px;
+  border-radius: var(--r-s);
+}
+.pw-top-island .k-seg-thumb {
+  border-radius: var(--r-s);
+  background: var(--seg-thumb-in-glass);
+  box-shadow: var(--seg-thumb-in-glass-shadow);
+}
+
+.pw-top-left,
+.pw-corner-island {
+  position: absolute;
+  z-index: 8;
+  top: 8px;
   transition:
     opacity var(--t) var(--ease),
     scale var(--t) var(--ease),
     visibility 0s;
 }
-.pw-window-island[data-away] {
+/* 左端与下面的墙、名录同一条左沿（16），右边离角岛至少 8。主区很窄时退到 8，与窄版的边距一致。 */
+.pw-top-left {
+  left: 16px;
+  display: flex;
+  max-width: calc(100% - var(--pw-corner-w, 0px) - 24px);
+  transform-origin: 0 0;
+}
+/* 放不下时岛里横向滚动，键盘移到哪里就滚到哪里；不收起任何一项。 */
+.pw-top-left > .pw-top-island {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pw-corner-island {
+  right: 8px;
+  transform-origin: 100% 0;
+}
+@container (max-width: 359px) {
+  .pw-top-left {
+    left: 8px;
+    max-width: calc(100% - var(--pw-corner-w, 0px) - 16px);
+  }
+}
+/* 查看器开着时（#735）两个岛都让开：缩一点淡出，淡完才藏起；关上后立刻回来。 */
+.pw-top-left[data-away],
+.pw-corner-island[data-away] {
   opacity: 0;
-  scale: 0.9;
+  scale: 0.96;
   visibility: hidden;
   pointer-events: none;
   transition:
     opacity var(--t) var(--ease),
     scale var(--t) var(--ease),
     visibility 0s var(--t);
+}
+
+/* 岛里的动作按钮：32 高、8 圆角，和分段的项同高。 */
+.pw-top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 200px;
+  height: var(--h);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+.pw-top-btn > svg {
+  flex: none;
+}
+/* 只有图标的（紧凑时的“名录”）不收窄。 */
+.pw-top-btn:not(:has(.pw-top-text, .k-name)) {
+  flex: none;
+}
+.pw-top-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.pw-top-btn:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.pw-top-btn[data-state="on"] {
+  color: var(--ink);
+}
+.pw-top-btn[data-state="offline"] {
+  color: var(--warn);
+}
+.pw-top-btn:disabled {
+  opacity: var(--disabled-opacity);
+}
+.pw-top-btn:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+/* 程序自己的短文字放不下时直接截掉，不加省略号；用户起的名字（.k-name）才有省略号。 */
+.pw-top-text {
+  min-width: 0;
+  overflow-x: clip;
+}
+.pw-top-btn > .k-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+.pw-top-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 200px;
+  padding: 0 6px;
+  font-weight: 600;
+}
+.pw-top-sep {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--line-2);
+}
+.pw-top-auto-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  background: var(--line-2);
+}
+.pw-top-btn[data-state="on"] > .pw-top-auto-dot {
+  background: var(--ok);
+}
+@container (max-width: 399px) {
+  .pw-top-btn {
+    padding: 0 8px;
+  }
+}
+
+/* 搜索结果：左上的岛写“搜索：某词”，点字回到搜索条改词，旁边的 × 退出结果。 */
+.pw-result-capsule {
+  max-width: min(520px, 100%);
+}
+.pw-result-word {
+  flex: 0 1 auto;
+  max-width: none;
+  color: var(--ink);
+  cursor: pointer;
 }
 
 /* 开关旁边的“收进「某库」”：点开换库。 */
@@ -125,10 +273,10 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-top: 56px;
-  padding-bottom: 124px;
-  scroll-padding-top: 56px;
-  scroll-padding-bottom: 124px;
+  padding-top: var(--pw-top);
+  padding-bottom: var(--pw-bottom);
+  scroll-padding-top: var(--pw-top);
+  scroll-padding-bottom: var(--pw-bottom);
 }
 
 .pw-canvas {
@@ -341,8 +489,8 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 56px 0 124px;
-  scroll-padding: 56px 0 124px;
+  padding: var(--pw-top) 0 var(--pw-bottom);
+  scroll-padding: var(--pw-top) 0 var(--pw-bottom);
   background: var(--wall);
 }
 
@@ -580,8 +728,8 @@
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
-  padding: 56px 0 124px;
-  scroll-padding: 56px 0 124px;
+  padding: var(--pw-top) 0 var(--pw-bottom);
+  scroll-padding: var(--pw-top) 0 var(--pw-bottom);
   background: var(--wall);
 }
 

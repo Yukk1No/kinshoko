@@ -8,24 +8,29 @@ import {
   type Ref,
   type RefObject,
 } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
+import { Popover } from "@base-ui/react/popover";
 import { Compass, Heart, Search as SearchIcon, Sparkles, Trophy, Users } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
+import type { RankingPeriod } from "../../bindings/RankingPeriod";
 import { escapeKey } from "../../keymap/escape";
-import { selectionBarPlacement } from "../../wall/selectionBarPlacement";
 import { noOverlayOpen } from "../../keymap/overlay";
 import { usePageKeymap } from "../../keymap/usePageKeymap";
 import { Dock, type DockItem } from "../../ui/Dock";
-import { arcSpring } from "../../ui/motion";
-import { useReducedMotion } from "../../ui/reducedMotion";
+import { AnchoredMenu, Menu, MenuCheckboxItem, MenuRadioItem, MenuSeparator } from "../../ui/Menu";
+import { WarnIcon } from "../../ui/WarnIcon";
+import { DensityIsland } from "../../wall/DensityIsland";
 import { ArtistQuickTray } from "./ArtistQuickTray";
-import { ArtistsPill, BookmarksPill, RankingPill } from "./CompassPills";
 import { CompassSearch } from "./CompassSearch";
+import { densityTier } from "./densityTier";
 import { SelectionDock } from "./SelectionDock";
 import { useHostBox } from "./useHostBox";
 import type {
   ArtistControls,
   BookmarkControls,
+  BookmarkVisibility,
+  CompassAccount,
+  CompassDensity,
   CompassMode,
   CompassPlace,
   CompassSelection,
@@ -37,9 +42,12 @@ export const PLACES: readonly CompassPlace[] = ["following", "recommended", "ran
 const SEARCH_OPEN_KEYS = ["subscriptionSearch.open"] as const;
 const ICON = { size: 18, strokeWidth: 1.75, trigger: "parent" } as const;
 const PLACE_ICON = { following: Sparkles, recommended: Compass, ranking: Trophy, bookmarks: Heart, artists: Users };
-const pillRest = { opacity: 0, y: 6 };
+/** 再点当前去处弹出菜单的去处；画师去处再点是速切托盘。 */
+const PLACE_MENU = new Set<CompassPlace>(["ranking", "bookmarks"]);
+/** 量到之前按巡航的宽度算：宽档 7 × 40 + 7 × 2 + 11 + 16，紧凑档 7 × 32 + 7 + 8。 */
+const NOMINAL_WIDTH = { wide: 321, compact: 239 };
 
-/** 罗盘 Dock 现在的样子：多选先于搜索，搜索先于速切托盘，都没有时是巡航（去处与伴生胶囊）。 */
+/** 罗盘 Dock 现在的样子：多选先于搜索，搜索先于速切托盘，都没有时是巡航（五个去处、搜索与账号）。 */
 export function compassMode({
   selection,
   searching,
@@ -54,61 +62,31 @@ export function compassMode({
   return trayOpen ? "artistTray" : "cruise";
 }
 
-/**
- * 罗盘与右下角账号浮岛的避让（#959）：账号浮岛的位置按 DOM 实测，不写死宽度。巡航或多选 / 搜索那一排
- * 水平碰到它时整排上抬；速切托盘展开时账号浮岛自己淡出（样式表按 `[data-mode="artistTray"]` 处理）。
- */
-function useAccountAvoidance(root: RefObject<HTMLDivElement | null>, mode: CompassMode, compact: boolean) {
-  const [lift, setLift] = useState(0);
+/** Dock 那一排实际多宽（巡航、搜索条或多选）；还没排版时为 0。 */
+function useBarWidth(root: RefObject<HTMLDivElement | null>, mode: CompassMode, compact: boolean) {
+  const [width, setWidth] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(mode): 换样子时那一排的子元素换了，重新挂观察
+  // biome-ignore lint/correctness/useExhaustiveDependencies(compact): 紧凑与否改了格宽，重新量
   useLayoutEffect(() => {
-    const own = root.current;
-    const main = own?.closest(".pw-main") as HTMLElement | null;
-    if (!own || !main) return;
-    const measure = () => {
-      if (mode === "artistTray") {
-        setLift(0);
-        return;
-      }
-      const account = main.querySelector<HTMLElement>(".pw-account");
-      if (!account || account.hasAttribute("data-away")) {
-        setLift(0);
-        return;
-      }
-      const mainBox = main.getBoundingClientRect();
-      const accountBox = account.getBoundingClientRect();
-      const content = [...own.children] as HTMLElement[];
-      const width = Math.max(
-        0,
-        ...content.filter((el) => !el.classList.contains("pw-dock-tray")).map((el) => el.offsetWidth),
-      );
-      if (!mainBox.width || !width) return;
-      const wallWidth = mainBox.width;
-      const centred = (wallWidth - width) / 2;
-      const cornerLeft = accountBox.left - mainBox.left;
-      const placed = selectionBarPlacement({ wallWidth, barWidth: width, cornerLeft });
-      const overlap = placed.hideCorner || Math.abs(placed.left - centred) > 0.5;
-      // 账号圆钮是 bottom 20 + 高 40，再隔 12；紧凑罗盘自己的底边是 12。
-      const base = compact ? 12 : 20;
-      setLift(overlap ? Math.max(0, 20 + account.offsetHeight + 12 - base) : 0);
-    };
+    const bar = root.current?.querySelector<HTMLElement>(".pw-dock-bar");
+    if (!bar) return;
+    const measure = () => setWidth(Math.max(0, ...[...bar.children].map((el) => (el as HTMLElement).offsetWidth)));
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(main);
-    observer.observe(own);
-    for (const el of own.children) observer.observe(el);
-    const account = main.querySelector<HTMLElement>(".pw-account");
-    if (account) observer.observe(account);
+    observer.observe(bar);
+    for (const el of bar.children) observer.observe(el);
     return () => observer.disconnect();
   }, [root, mode, compact]);
-  return lift;
+  return width;
 }
 
 /**
- * 订阅页底部的罗盘 Dock（#958）：五个去处与搜索；榜单、我的收藏、画师三处在 Dock 上方带一条伴生胶囊；多选时整条换成
- * 批量动作；搜索时换成凹槽搜索条；画师去处可以上拉速切托盘。
+ * 订阅页底部的罗盘 Dock（#958，订阅页补充件 §5）：一排单行，五个去处 | 搜索、pixiv 账号；没有读数，也不在上方带胶囊
+ * （榜单与收藏的选项、画师名在左上的岛里）。再点当前去处：榜单、我的收藏弹出它的选项菜单，画师拉出速切托盘。
+ * 多选时整条换成批量动作，搜索时换成凹槽搜索条。
  *
- * 它是页面底排的浮动件：放在主区（`host`，默认是父元素）里，左右留边、贴底；胶囊与托盘在 Dock 上方的正常排版里，
- * 换样子时根元素的 `offsetHeight` 真实变化，页面用 `ref` 量它给通知让位。主区窄于 400 px 时收成紧凑样子。
+ * Dock 永远在主区底部居中，不左移、不上抬。右下角的图片大小浮岛按 `densityTier` 让位：放得下展开，
+ * 放不下收成圆钮，再放不下就藏起，改在账号面板里调。主区窄于 400 px 时 Dock 收成紧凑样子（格 32）。
  */
 export function CompassDock({
   place,
@@ -118,6 +96,9 @@ export function CompassDock({
   artists,
   search,
   selection,
+  results = false,
+  account = null,
+  density = null,
   viewerOpen = false,
   host,
   ref,
@@ -130,7 +111,13 @@ export function CompassDock({
   artists: ArtistControls;
   search: SearchControls;
   selection: CompassSelection | null;
-  /** 有墙开着查看器：订阅搜索快捷键交给查看器。 */
+  /** 正在看搜索结果：点任何去处（包括当前的）都回到那个去处，不弹菜单或托盘。 */
+  results?: boolean;
+  /** 登录着时的 pixiv 账号格；不给时 Dock 没有这一格。 */
+  account?: CompassAccount | null;
+  /** 右下角的图片大小；不给时不放浮岛。 */
+  density?: CompassDensity | null;
+  /** 有墙开着查看器：订阅搜索快捷键交给查看器，图片大小浮岛让开。 */
   viewerOpen?: boolean;
   /** 量宽高的主区；不传时量父元素。 */
   host?: HTMLElement | null;
@@ -139,7 +126,6 @@ export function CompassDock({
   now?: number;
 }) {
   const { t } = useTranslation("subscriptions");
-  const reduced = useReducedMotion();
   const root = useRef<HTMLDivElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   // 页面量高度用的 ref 只在换了 ref 时重挂，不随每次渲染卸下又挂上。
@@ -152,35 +138,55 @@ export function CompassDock({
     [ref],
   );
   const [trayOpen, setTrayOpen] = useState(false);
+  /** 再点当前去处弹出的选项菜单（榜单、我的收藏）。 */
+  const [placeMenu, setPlaceMenu] = useState<CompassPlace | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  /** 按下的正是弹出菜单或账号面板的那一格：这一下点击只是收起，不再打开。记的是那一格的 id。 */
+  const closingByPress = useRef<string | null>(null);
+  /** 账号面板里的下拉开着。 */
+  const holding = useRef(false);
+  useEffect(() => {
+    if (!accountOpen) holding.current = false;
+  }, [accountOpen]);
+  const [preview, setPreview] = useState<number | null>(null);
+  /** 收成圆钮的图片大小正升在 Dock 上方：外框跟着长高，通知按它让位。 */
+  const [rising, setRising] = useState(false);
   const mode = compassMode({ selection, searching: search.open, trayOpen: trayOpen && place === "artists" });
   const box = useHostBox(root, host, mode === "artistTray");
   const compact = box.width > 0 && box.width < 400;
-  const lift = useAccountAvoidance(root, mode, compact);
+  const barWidth = useBarWidth(root, mode, compact);
+  const tier =
+    box.width > 0
+      ? densityTier({ mainWidth: box.width, dockWidth: barWidth || NOMINAL_WIDTH[compact ? "compact" : "wide"] })
+      : "slider";
 
-  // 换了去处、进了多选或搜索，托盘就收起，回来时不再自己弹出。
+  // 换了去处、进了多选或搜索，托盘与菜单就收起，回来时不再自己弹出。
   const leaveTray = place !== "artists" || mode === "selection" || mode === "search";
   useEffect(() => {
     if (leaveTray) setTrayOpen(false);
   }, [leaveTray]);
+  if (placeMenu && (placeMenu !== place || mode !== "cruise")) setPlaceMenu(null);
+  if (accountOpen && (!account || mode !== "cruise" || viewerOpen)) setAccountOpen(false);
 
   usePageKeymap(SEARCH_OPEN_KEYS, () => search.onOpen(), {
     disabled: mode === "selection",
     when: () => !viewerOpen && noOverlayOpen(),
   });
 
+  const cellButton = (id: string) => root.current?.querySelector<HTMLElement>(`[data-dock-id="${id}"] > .k-dock-item`);
+  const refocus = (id: string) => requestAnimationFrame(() => cellButton(id)?.focus());
+
   const openTray = () => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setTrayOpen(true);
   };
-  /** 收起托盘；`refocus` 时把焦点还给开它的按钮（不在了就给 Dock 上的“画师”）。 */
-  const closeTray = (refocus: boolean) => {
+  /** 收起托盘；`back` 时把焦点还给开它的按钮（不在了就给 Dock 上的“画师”）。 */
+  const closeTray = (back: boolean) => {
     setTrayOpen(false);
-    if (!refocus) return;
+    if (!back) return;
     requestAnimationFrame(() => {
-      const back = opener.current?.isConnected
-        ? opener.current
-        : root.current?.querySelector<HTMLElement>('[data-dock-id="artists"] > .k-dock-item');
-      back?.focus();
+      const target = opener.current?.isConnected ? opener.current : cellButton("artists");
+      target?.focus();
     });
   };
 
@@ -196,12 +202,23 @@ export function CompassDock({
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [mode]);
 
-  // 读数只写去处名：榜单周期、公开范围、画师名已在胶囊里，不写两遍。
-  const placeLabel = (id: CompassPlace) => t(`browse.${id}`);
+  const openPlaceMenu = (id: CompassPlace) => {
+    if (PLACE_MENU.has(id)) setPlaceMenu(id);
+    else if (id === "artists") openTray();
+  };
+
   const navItems: DockItem[] = [
     ...PLACES.map((id) => {
       const Icon = PLACE_ICON[id];
-      return { id, label: placeLabel(id), icon: <Icon {...ICON} /> };
+      const pops = !results && id === place && PLACE_MENU.has(id);
+      const tray = !results && id === place && id === "artists";
+      return {
+        id,
+        label: t(`browse.${id}`),
+        icon: <Icon {...ICON} />,
+        ...(pops ? { popup: "menu" as const, expanded: placeMenu === id } : {}),
+        ...(tray ? { expanded: mode === "artistTray" } : {}),
+      };
     }),
     "sep",
     {
@@ -210,109 +227,226 @@ export function CompassDock({
       shortcut: compact ? undefined : "Ctrl+F",
       icon: <SearchIcon {...ICON} />,
     },
+    ...(account
+      ? [
+          {
+            id: "account",
+            label: t(account.expired ? "float.labelExpired" : "float.label", { name: account.name }),
+            icon: <AccountGlyph account={account} />,
+            note: account.expired ? t("float.expired") : undefined,
+            popup: "dialog" as const,
+            expanded: accountOpen,
+          },
+        ]
+      : []),
   ];
   const onNav = (id: string) => {
+    const closing = closingByPress.current === id;
+    closingByPress.current = null;
+    if (closing) return;
     if (id === "search") search.onOpen();
+    else if (id === "account") setAccountOpen((open) => !open);
+    else if (results) onPlace(id as CompassPlace);
     else if (id === "artists" && place === "artists") {
       if (mode === "artistTray") closeTray(false);
       else openTray();
-    } else onPlace(id as CompassPlace);
+    } else if (id === place) openPlaceMenu(place);
+    else onPlace(id as CompassPlace);
   };
 
-  const pill =
-    (mode === "cruise" && (place === "ranking" || place === "bookmarks")) ||
-    ((mode === "cruise" || mode === "artistTray") && place === "artists");
-  const style =
-    box.room !== null || lift > 0
-      ? ({
-          ...(box.room !== null ? { "--pw-dock-room": `${box.room}px` } : {}),
-          ...(lift > 0 ? { "--pw-dock-lift": `${lift}px` } : {}),
-        } as CSSProperties)
-      : undefined;
-  const fade = reduced ? { duration: 0 } : arcSpring.snappy;
+  const menuAnchor = placeMenu ? cellButton(placeMenu) : null;
+  const accountAnchor = accountOpen ? cellButton("account") : null;
+  const style = box.room !== null ? ({ "--pw-dock-room": `${box.room}px` } as CSSProperties) : undefined;
 
   return (
-    <div
-      ref={setRoot}
-      className="pw-dock"
-      data-mode={mode}
-      data-compact={compact || undefined}
-      data-pill={pill || undefined}
-      data-lift={lift > 0 || undefined}
-      style={style}
-      onKeyDown={(e) => {
-        // 托盘开着时，焦点在胶囊或 Dock 上按 Esc 也收起托盘。
-        if (mode === "artistTray" && escapeKey(e)) closeTray(true);
-      }}
-    >
-      <AnimatePresence mode="popLayout" initial={false}>
-        {mode === "artistTray" && (
-          <ArtistQuickTray
-            key="tray"
-            artists={artists.tray}
-            current={artists.current}
-            now={now}
-            onPick={(artist) => {
-              closeTray(true);
-              artists.onPick(artist);
-            }}
-            onOpenDirectory={() => {
-              closeTray(true);
-              artists.onOpenDirectory();
-            }}
-            onClose={() => closeTray(true)}
-          />
-        )}
-        {pill && (
-          <motion.div
-            // 只按去处换胶囊：在画师页里换画师时开托盘的按钮还是同一个，焦点能回到它上面。
-            key={`pill-${place}`}
-            className="pw-dock-pill"
-            role="group"
-            aria-label={t("compass.options")}
-            initial={reduced ? false : pillRest}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduced ? { opacity: 0, transition: { duration: 0 } } : { ...pillRest, transition: fade }}
-            transition={fade}
-          >
-            {place === "ranking" && <RankingPill ranking={ranking} compact={compact} />}
-            {place === "bookmarks" && <BookmarksPill bookmarks={bookmarks} compact={compact} />}
-            {place === "artists" && (
-              <ArtistsPill
-                artists={artists}
-                compact={compact}
-                trayOpen={mode === "artistTray"}
-                onToggleTray={() => (mode === "artistTray" ? closeTray(true) : openTray())}
-              />
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+    <>
       <div
-        className="pw-dock-bar"
-        onKeyDownCapture={(e) => {
-          if (e.key !== "ArrowUp" || place !== "artists" || mode !== "cruise") return;
-          if (!(e.target instanceof Element) || !e.target.closest('[data-dock-id="artists"]')) return;
-          e.preventDefault();
-          e.stopPropagation();
-          openTray();
+        ref={setRoot}
+        className="pw-dock"
+        data-mode={mode}
+        data-compact={compact || undefined}
+        style={style}
+        onKeyDown={(e) => {
+          // 托盘开着时，焦点在 Dock 上按 Esc 也收起托盘。
+          if (mode === "artistTray" && escapeKey(e)) closeTray(true);
         }}
       >
-        {mode === "selection" && selection ? (
-          <SelectionDock selection={selection} compact={compact} />
-        ) : mode === "search" ? (
-          <CompassSearch search={search} compact={compact} />
-        ) : (
-          <Dock
-            label={t("browse.tabs")}
-            current
-            value={place}
-            items={navItems}
-            onSelect={onNav}
-            readout={compact ? undefined : placeLabel(place)}
-          />
-        )}
+        <AnimatePresence mode="popLayout" initial={false}>
+          {mode === "artistTray" && (
+            <ArtistQuickTray
+              key="tray"
+              artists={artists.tray}
+              current={artists.current}
+              now={now}
+              onPick={(artist) => {
+                closeTray(true);
+                artists.onPick(artist);
+              }}
+              onOpenDirectory={() => {
+                closeTray(true);
+                artists.onOpenDirectory();
+              }}
+              onClose={() => closeTray(true)}
+            />
+          )}
+        </AnimatePresence>
+        <div
+          className="pw-dock-bar"
+          onPointerDownCapture={(e) => {
+            const cell = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-dock-id]") : null;
+            const owner = placeMenu ?? (accountOpen ? "account" : null);
+            closingByPress.current = owner !== null && cell?.dataset.dockId === owner ? owner : null;
+          }}
+          onKeyDownCapture={(e) => {
+            // 在当前去处上按上键：榜单、我的收藏弹出选项，画师拉出托盘。
+            if (e.key !== "ArrowUp" || mode !== "cruise" || results) return;
+            if (!(e.target instanceof Element) || !e.target.closest(`[data-dock-id="${place}"]`)) return;
+            if (!PLACE_MENU.has(place) && place !== "artists") return;
+            e.preventDefault();
+            e.stopPropagation();
+            openPlaceMenu(place);
+          }}
+        >
+          {mode === "selection" && selection ? (
+            <SelectionDock selection={selection} compact={compact} />
+          ) : mode === "search" ? (
+            <CompassSearch search={search} compact={compact} />
+          ) : (
+            <Dock label={t("browse.tabs")} current value={place} items={navItems} onSelect={onNav} />
+          )}
+        </div>
       </div>
-    </div>
+      {density && tier !== "menu" && (
+        <div
+          className="pw-density"
+          data-tier={tier}
+          data-compact={compact || undefined}
+          data-rising={(rising && tier === "knob") || undefined}
+          data-away={viewerOpen || undefined}
+          aria-hidden={viewerOpen || undefined}
+          inert={viewerOpen}
+        >
+          <DensityIsland
+            value={density.value}
+            preview={preview}
+            onPreview={setPreview}
+            onCommit={(v) => {
+              setPreview(null);
+              density.onCommit(v);
+            }}
+            collapsed={tier === "knob"}
+            rise={tier === "knob"}
+            onRising={setRising}
+          />
+        </div>
+      )}
+      {placeMenu && menuAnchor && (
+        <AnchoredMenu
+          anchor={menuAnchor}
+          label={t(`browse.${placeMenu}`)}
+          onClose={() => {
+            setPlaceMenu(null);
+            refocus(placeMenu);
+          }}
+        >
+          {placeMenu === "ranking" ? <RankingMenu ranking={ranking} /> : <BookmarksMenu bookmarks={bookmarks} />}
+        </AnchoredMenu>
+      )}
+      {account && accountAnchor && (
+        <Popover.Root
+          open
+          onOpenChange={(next, details) => {
+            if (next || holding.current) return;
+            setAccountOpen(false);
+            if (details.reason !== "outside-press") refocus("account");
+          }}
+        >
+          <Popover.Portal>
+            <Popover.Positioner
+              className="k-positioner"
+              anchor={accountAnchor}
+              side="top"
+              align="end"
+              sideOffset={10}
+              collisionPadding={8}
+            >
+              <Popover.Popup
+                className="k-popup pw-account-pop"
+                aria-label={t("float.label", { name: account.name })}
+                finalFocus={false}
+              >
+                {account.panel({
+                  density: !!density && tier === "menu",
+                  close: () => {
+                    setAccountOpen(false);
+                    refocus("account");
+                  },
+                  hold: (next) => {
+                    holding.current = next;
+                  },
+                })}
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
+    </>
+  );
+}
+
+/** 账号格里的头像：读不出时写名字的第一个字；登录失效时右上角挂警告角标（不只靠颜色）。 */
+function AccountGlyph({ account }: { account: CompassAccount }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const showImage = account.avatar && failed !== account.avatar;
+  return (
+    <>
+      <span className={`pw-dock-avatar${showImage ? "" : " is-initial"}`} aria-hidden="true">
+        {showImage ? (
+          <img src={account.avatar ?? undefined} alt="" draggable={false} onError={() => setFailed(account.avatar)} />
+        ) : (
+          (Array.from(account.name)[0] ?? "p")
+        )}
+      </span>
+      {account.expired && (
+        <span className="pw-warn-badge" aria-hidden="true">
+          <WarnIcon size={10} />
+        </span>
+      )}
+    </>
+  );
+}
+
+/** 再点“榜单”：日榜、周榜、月榜。自动收图在左上的岛里。 */
+function RankingMenu({ ranking }: { ranking: RankingControls }) {
+  const { t } = useTranslation("subscriptions");
+  const periods: RankingPeriod[] = ["day", "week", "month"];
+  return (
+    <Menu.RadioGroup value={ranking.period} onValueChange={(value) => ranking.onPeriod(value as RankingPeriod)}>
+      {periods.map((p) => (
+        <MenuRadioItem key={p} value={p}>
+          {t(`browse.${p}`)}
+        </MenuRadioItem>
+      ))}
+    </Menu.RadioGroup>
+  );
+}
+
+/** 再点“我的收藏”：公开或非公开、仅看未收。 */
+function BookmarksMenu({ bookmarks }: { bookmarks: BookmarkControls }) {
+  const { t } = useTranslation("subscriptions");
+  return (
+    <>
+      <Menu.RadioGroup
+        value={bookmarks.visibility}
+        onValueChange={(value) => bookmarks.onVisibility(value as BookmarkVisibility)}
+      >
+        <MenuRadioItem value="public">{t("browse.public")}</MenuRadioItem>
+        <MenuRadioItem value="private">{t("browse.private")}</MenuRadioItem>
+      </Menu.RadioGroup>
+      <MenuSeparator />
+      <MenuCheckboxItem checked={bookmarks.onlyUncollected} onCheckedChange={(on) => bookmarks.onOnlyUncollected(on)}>
+        {t("compass.onlyUncollected")}
+      </MenuCheckboxItem>
+    </>
   );
 }
