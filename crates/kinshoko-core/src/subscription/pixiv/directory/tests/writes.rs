@@ -199,6 +199,29 @@ fn legacy_writers_advance_the_same_revision() {
     assert_eq!(after_add.rows[0].name, "Legacy");
     h.store.mark_checked(&added.id, T0 + 1).unwrap();
     assert!(h.read().revision > after_add.revision);
+    // 收图概况跟着收图记录走，不等订阅名单变。
+    let record = |work: &str, page: u32| {
+        let conn = h.store.conn();
+        conn.execute(
+            "INSERT OR IGNORE INTO received_work (library_id, source, work_id, subscription_id,
+                                                  outcome, explicit, received_at, seen)
+             VALUES ('lib', 'pixiv', ?1, ?2, 'collected', 0, ?3, 1)",
+            rusqlite::params![work, added.id, T0 + 5],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO received_page (library_id, source, work_id, page, image_id, received_at)
+             VALUES ('lib', 'pixiv', ?1, ?2, ?1, ?3)",
+            rusqlite::params![work, page, T0 + 5],
+        )
+        .unwrap();
+    };
+    record("w1", 0);
+    assert_eq!(h.read().rows[0].received, 1);
+    record("w1", 1);
+    let counted = h.read();
+    assert_eq!(counted.rows[0].received, 2);
+    assert_eq!(counted.rows[0].last_received_at, Some(T0 + 5));
     let change = h.directory.change(h.epoch()).unwrap();
     assert_eq!(change.owner_user_id, "1");
     assert_eq!(change.revision, h.read().revision);

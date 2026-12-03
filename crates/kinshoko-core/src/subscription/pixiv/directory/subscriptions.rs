@@ -144,7 +144,14 @@ impl ArtistDirectory {
                     }
                 }
             }
-            Ok(rows::snapshot(tx, &owner, mode, running, failed)?)
+            Ok(rows::snapshot(
+                tx,
+                &self.receipts,
+                &owner,
+                mode,
+                running,
+                failed,
+            )?)
         })
     }
 

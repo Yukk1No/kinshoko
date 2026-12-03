@@ -1,6 +1,7 @@
 //! 目录的本地投影：关注名单 ∪ 本机画师订阅，合上资料、预览与收图概况。只读 SQLite。
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -73,6 +74,7 @@ pub(super) fn sync_state(
 /// 一份完整的快照。`running` 是这个账号正在进行的一轮：只有它读到的页才算数。
 pub(super) fn snapshot(
     conn: &Connection,
+    receipts: &ReceiptCache,
     owner: &str,
     mode: SafeMode,
     running: Option<Run>,
@@ -88,8 +90,10 @@ pub(super) fn snapshot(
         .filter(|id| sync_row.as_ref().and_then(|r| r.candidate.as_ref()) == Some(id));
     let members = members(conn, owner, committed.as_deref(), candidate.as_deref())?;
     let writes = writes(conn, owner)?;
+    let received = receipts.get(conn)?;
     let rows = combine(
         conn,
+        &received,
         members,
         writes,
         committed.is_some(),
@@ -177,8 +181,33 @@ fn profiles(conn: &Connection, ids: &[&str]) -> Result<HashMap<String, Identity>
     rows.collect()
 }
 
-/// 每条订阅收进来的页数与最后一次收图的时间。
-fn received(conn: &Connection) -> Result<HashMap<String, (u32, Option<i64>)>, rusqlite::Error> {
+/// 每条订阅收进来的页数与最后一次收图的时间，按订阅 ID。
+type Received = HashMap<String, (u32, Option<i64>)>;
+
+/// 收图概况的缓存：收图记录没变（版本号相同）时不再重算，收图记录多时这是读目录最贵的一步。
+#[derive(Default)]
+pub(super) struct ReceiptCache(Mutex<Option<(i64, Arc<Received>)>>);
+
+impl ReceiptCache {
+    fn get(&self, conn: &Connection) -> Result<Arc<Received>, rusqlite::Error> {
+        let version: i64 = conn.query_row(
+            "SELECT receipts FROM artist_directory_revision WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )?;
+        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((cached, received)) = slot.as_ref()
+            && *cached == version
+        {
+            return Ok(received.clone());
+        }
+        let received = Arc::new(received(conn)?);
+        *slot = Some((version, received.clone()));
+        Ok(received)
+    }
+}
+
+fn received(conn: &Connection) -> Result<Received, rusqlite::Error> {
     let mut stmt = conn.prepare_cached(
         "SELECT w.subscription_id, COUNT(*), MAX(p.received_at)
          FROM received_page p
@@ -193,6 +222,7 @@ fn received(conn: &Connection) -> Result<HashMap<String, (u32, Option<i64>)>, ru
 /// 关注在前（Kinshoko 里刚关注的、公开、非公开），只订阅没关注的在后（按订阅先后）。
 fn combine(
     conn: &Connection,
+    received: &Received,
     members: Vec<Member>,
     writes: Vec<Write>,
     complete: bool,
@@ -250,7 +280,6 @@ fn combine(
 
     let ids: Vec<&str> = order.iter().map(|(id, ..)| id.as_str()).collect();
     let profiles = profiles(conn, &ids)?;
-    let mut received = received(conn)?;
     let rows = order
         .into_iter()
         .map(|(user_id, follow, follow_seen_at)| {
@@ -271,7 +300,7 @@ fn combine(
             let avatar = profile_avatar.or_else(|| member.and_then(|m| m.avatar.clone()));
             let (received, last_received_at) = subscription
                 .as_ref()
-                .and_then(|s| received.remove(&s.id))
+                .and_then(|s| received.get(&s.id).copied())
                 .unwrap_or_default();
             let preview_works = member
                 .map(|m| {

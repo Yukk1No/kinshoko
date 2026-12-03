@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
 import type { DesiredArtist } from "../bindings/DesiredArtist";
 import type { DirectoryIntent } from "../bindings/DirectoryIntent";
@@ -56,11 +56,18 @@ const artistDirectoryMirror = createBackendMirror<ArtistDirectoryKey, ArtistDire
   },
 });
 
-/** 写入或其他入口拿到的完整快照：是这个键的账号、且不比手里的旧，才接受；否则不动。 */
+/**
+ * 写入或其他入口拿到的完整快照：是这个键的账号、且不比手里的旧，才接受；否则不动。
+ * 手里这份已按安全模式投影、送来的却没有时（写入途中开了安全模式），不接受，改为重读。
+ */
 export function acceptArtistDirectory(key: ArtistDirectoryKey, snapshot: ArtistDirectorySnapshot): void {
   if (snapshot.context.ownerUserId !== parseKey(key).owner) return;
   const held = artistDirectoryMirror.snapshot(key).value;
   if (held && held.revision > snapshot.revision) return;
+  if (held?.context.safeMode && !snapshot.context.safeMode) {
+    artistDirectoryMirror.invalidate(key);
+    return;
+  }
   artistDirectoryMirror.accept(key, snapshot);
 }
 
@@ -69,7 +76,7 @@ export type ArtistDirectoryOptions = {
   ownerUserId: string | null;
   /** 界面的安全模式视角。 */
   safeMode: boolean;
-  /** 读取失败只报一次；读关注名单的命令被拒时也报。要传稳定的函数。 */
+  /** 读取失败只报一次；打开时读关注名单的命令被拒时也报。 */
   report: (error: unknown) => void;
   /** 挂上时请后端按需读一次关注名单（默认开）。同一页上只需一处开着。 */
   ensureFresh?: boolean;
@@ -94,12 +101,17 @@ export function useArtistDirectory({
   const enabled = ownerUserId !== null;
   const key = artistDirectoryKey(ownerUserId ?? EMPTY_OWNER, safeMode);
   const snapshot = useBackendMirror(artistDirectoryMirror, key, enabled);
-  useMirrorErrorReport(snapshot.error, report);
-  // 打开时请后端看看关注名单过期没有；过期与否、读哪一页由后端定。按账号只发一次，不跟着推送重发。
+  // 调用方每次渲染给的 report 可能是新函数；只取最新的那个，不让它带着重发核对。
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  const reportLatest = useCallback((error: unknown) => reportRef.current(error), []);
+  useMirrorErrorReport(snapshot.error, reportLatest);
+  // 打开时请后端看看关注名单过期没有；过期与否、读哪一页由后端定。按账号只发一次，不跟着推送或重渲染重发：
+  // 上一轮失败时后端会重新开始，跟着重发就会每次失败都再请求一次。
   useEffect(() => {
     if (ownerUserId === null || !ensureFresh) return;
-    artistDirectorySync({ kind: "ensureFresh" }).catch(report);
-  }, [ownerUserId, ensureFresh, report]);
+    artistDirectorySync({ kind: "ensureFresh" }).catch(reportLatest);
+  }, [ownerUserId, ensureFresh, reportLatest]);
   const sync = useCallback((intent: DirectoryIntent) => artistDirectorySync(intent), []);
   const setSubscriptions = useCallback(
     async (desired: DesiredArtist[]) => {

@@ -1,11 +1,13 @@
 -- 统一画师目录：本机看到的 pixiv 关注，按登录账号的 pixiv 用户 ID 分开存。
 
 -- 目录投影的版本号，只增不减。订阅名单、关注名单与在 Kinshoko 里写的关注一变就加一。
+-- `receipts` 是收图记录的版本号：收图记录一变就加一，目录按它决定要不要重算每条订阅的收图概况。
 CREATE TABLE artist_directory_revision (
     id INTEGER PRIMARY KEY CHECK (id = 1),
-    revision INTEGER NOT NULL
+    revision INTEGER NOT NULL,
+    receipts INTEGER NOT NULL
 );
-INSERT INTO artist_directory_revision (id, revision) VALUES (1, 0);
+INSERT INTO artist_directory_revision (id, revision, receipts) VALUES (1, 0, 0);
 
 -- 每个账号读关注名单的进度。`committed_generation` 为空时还没有一次读完整的名单；
 -- `candidate_generation` 是正在读的这一轮，读完整才换成已提交的一代。
@@ -56,4 +58,24 @@ CREATE TRIGGER artist_directory_subscription_update AFTER UPDATE ON subscription
 END;
 CREATE TRIGGER artist_directory_subscription_delete AFTER DELETE ON subscription BEGIN
     UPDATE artist_directory_revision SET revision = revision + 1 WHERE id = 1;
+END;
+
+-- 收图记录不论从哪里改（检查、手动收、移图与撤销），收图概况都要重算。
+CREATE TRIGGER artist_directory_received_work_insert AFTER INSERT ON received_work BEGIN
+    UPDATE artist_directory_revision SET receipts = receipts + 1 WHERE id = 1;
+END;
+CREATE TRIGGER artist_directory_received_work_update AFTER UPDATE ON received_work BEGIN
+    UPDATE artist_directory_revision SET receipts = receipts + 1 WHERE id = 1;
+END;
+CREATE TRIGGER artist_directory_received_work_delete AFTER DELETE ON received_work BEGIN
+    UPDATE artist_directory_revision SET receipts = receipts + 1 WHERE id = 1;
+END;
+CREATE TRIGGER artist_directory_received_page_insert AFTER INSERT ON received_page BEGIN
+    UPDATE artist_directory_revision SET receipts = receipts + 1 WHERE id = 1;
+END;
+CREATE TRIGGER artist_directory_received_page_update AFTER UPDATE ON received_page BEGIN
+    UPDATE artist_directory_revision SET receipts = receipts + 1 WHERE id = 1;
+END;
+CREATE TRIGGER artist_directory_received_page_delete AFTER DELETE ON received_page BEGIN
+    UPDATE artist_directory_revision SET receipts = receipts + 1 WHERE id = 1;
 END;

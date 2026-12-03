@@ -39,7 +39,10 @@ describe("统一画师目录镜像", () => {
       artist_directory_sync: { complete: true, lastFullSyncAt: 1, lastHeadCheckAt: 1, running: null, error: null },
     });
     const report = vi.fn();
-    const view = renderHook(() => useArtistDirectory({ ownerUserId: "1", safeMode: false, report }));
+    // 每次渲染给一个新的 report：不能因此重发核对。
+    const view = renderHook(() =>
+      useArtistDirectory({ ownerUserId: "1", safeMode: false, report: (error) => report(error) }),
+    );
     await vi.waitFor(() => expect(ids(view.result.current.value)).toEqual(["10"]));
     expect(backend.calls("artist_directory_sync")).toEqual([
       { command: "artist_directory_sync", args: { intent: { kind: "ensureFresh" } } },
@@ -61,6 +64,14 @@ describe("统一画师目录镜像", () => {
     await vi.waitFor(() => expect(view.result.current.value?.context.safeMode).toBe(true));
     view.rerender();
     expect(backend.calls("artist_directory_sync")).toHaveLength(1);
+    // 写入途中开了安全模式：没按安全模式投影的写入结果不接受，改为重读。
+    backend.on("artist_subscriptions_set", () => snapshot("1", 5, ["10", "11", "12"]));
+    const reads = backend.calls("artist_directory_read").length;
+    await act(async () => {
+      await view.result.current.setSubscriptions([]);
+    });
+    await vi.waitFor(() => expect(backend.calls("artist_directory_read")).toHaveLength(reads + 1));
+    expect(view.result.current.value?.context.safeMode).toBe(true);
     expect(report).not.toHaveBeenCalled();
     view.unmount();
   });
