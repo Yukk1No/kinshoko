@@ -8,7 +8,7 @@ use crate::command_error::CommandError;
 use crate::sync::lock;
 use kinshoko_core::subscription::SubscriptionStatus;
 use kinshoko_core::subscription::pixiv::{LoginRequest, callback_code};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
 use super::{SubscriptionState, enabled, publish, require, status, switched_off};
 
@@ -150,9 +150,14 @@ fn finish_login(app: &AppHandle, request: Arc<LoginRequest>, code: &str) {
 }
 
 /// 退出 pixiv 登录：删掉本机保存的登录与登录窗口的 cookie，取消正在进行的检查。
-#[tauri::command]
-pub async fn subscription_logout(app: AppHandle) -> Result<SubscriptionStatus, CommandError> {
-    let state = require(&app)?;
+pub(super) async fn logout<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<SubscriptionStatus, CommandError> {
+    let state = require(app)?;
+    let marker = follow_marker(&state.dir);
+    // 先把“全删”合并进记号并落盘，再让退出生效。记号写不下时退出作废：
+    // 不能留下上一回换号的 `keep:<账号>`，让重登同号时误保上一代非公开关注。
+    state.directory.prepare_forgetting(None, &marker)?;
     state.cancel.store(true, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
         let _ = window.destroy();
@@ -166,11 +171,14 @@ pub async fn subscription_logout(app: AppHandle) -> Result<SubscriptionStatus, C
     // 退出登录：停下正在读的关注名单，删掉本机记着的关注（订阅名单不动）。删不掉时留着记号，
     // 下次启动或登录、退出登录时再删，并把失败交给界面：登录已经退出，关注记录还没删完。
     state.directory.cancel_all();
-    let forgotten = state
-        .directory
-        .forget_others(None, &follow_marker(&state.dir));
+    let forgotten = state.directory.forget_others(None, &marker);
     remove_login_profile(&state.dir);
-    publish(&app);
+    publish(app);
     forgotten?;
-    Ok(status(&app, &state))
+    Ok(status(app, &state))
+}
+
+#[tauri::command]
+pub async fn subscription_logout(app: AppHandle) -> Result<SubscriptionStatus, CommandError> {
+    logout(&app).await
 }

@@ -113,8 +113,7 @@ csv = "1"
 semver = "1"
 # pixiv 登录接口要的 X-Client-Hash（订阅，#368）。
 md-5 = "0.10"
-
-[dev-dependencies]
+# 关注清理记号先写临时文件再原子替换（退出登录前的清理意图不能半写）。
 tempfile = "3.27.0"
 
 [lints]

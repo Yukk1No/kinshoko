@@ -240,8 +240,9 @@ fn a_failed_logout_purge_survives_signing_back_in_as_the_same_account() {
     );
 }
 
-/// 换到账号 1 的清理失败留下 `keep:1`，退出登录的清理也失败：记号必须先升格成全删，
-/// 不能停在 `keep:1`。故障解除后重新登录账号 1 时，它上一代已提交的非公开关注也一起清掉。
+/// 换到账号 1 的清理失败留下 `keep:1`，退出登录时记号又写不下：旧意图不能被这次失败改掉。
+/// 写入故障解除后先升格成全删；即使随后的清理也失败，重新登录账号 1 时，
+/// 它上一代已提交的非公开关注也要一起清掉。
 #[test]
 fn a_failed_logout_after_a_failed_account_switch_upgrades_the_marker_to_forget_everyone() {
     let h = harness();
@@ -269,7 +270,20 @@ fn a_failed_logout_after_a_failed_account_switch_upgrades_the_marker_to_forget_e
 
     block_follow_deletes(&h);
     assert!(h.directory.forget_others(Some("1"), &marker).is_err());
-    assert_eq!(std::fs::read(&marker).unwrap(), b"keep:1");
+    let kept = std::fs::read(&marker).unwrap();
+    assert_eq!(kept, b"keep:1");
+
+    // 记号路径变成目录时写不下。失败的写入不能动关注记录；故障解除后把旧记号原样放回。
+    std::fs::remove_file(&marker).unwrap();
+    std::fs::create_dir(&marker).unwrap();
+    assert!(h.directory.prepare_forgetting(None, &marker).is_err());
+    assert_eq!(members(), 3);
+    std::fs::remove_dir(&marker).unwrap();
+    std::fs::write(&marker, kept).unwrap();
+
+    // 退出登录提交前先持久化全删意图；随后删除事务失败也不能把它放宽回 `keep:1`。
+    h.directory.prepare_forgetting(None, &marker).unwrap();
+    assert_eq!(std::fs::read(&marker).unwrap(), b"");
     assert!(h.directory.forget_others(None, &marker).is_err());
     assert_eq!(std::fs::read(&marker).unwrap(), b"");
     assert_eq!(members(), 3);

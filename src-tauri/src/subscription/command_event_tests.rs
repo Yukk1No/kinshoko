@@ -105,6 +105,33 @@ fn fixture() -> Fixture {
     }
 }
 
+/// 换号清理没删完留下 `keep:1`，退出登录时又写不下记号：退出不能先生效。
+/// 故障解除后重新退出，记号里的严格清理意图才允许继续。
+#[test]
+fn logout_does_not_commit_when_the_forget_everyone_marker_cannot_be_written() {
+    let fixture = fixture();
+    let subscription_dir = fixture._dir.path().join("subscriptions");
+    let marker = login::follow_marker(&subscription_dir);
+    let kept = b"keep:1";
+    std::fs::write(&marker, kept).unwrap();
+
+    // 记号路径变成目录时写不下；原来的 `keep:1` 先保存在测试手里，解除故障后原样放回。
+    std::fs::remove_file(&marker).unwrap();
+    std::fs::create_dir(&marker).unwrap();
+    let failed = tauri::async_runtime::block_on(login::logout(&fixture.handle()));
+    assert!(failed.is_err());
+    assert!(
+        matches!(fixture.account.state(), LoginState::LoggedIn { .. }),
+        "logout must not take effect before the forget-everyone intent is durable"
+    );
+
+    std::fs::remove_dir(&marker).unwrap();
+    std::fs::write(&marker, kept).unwrap();
+    tauri::async_runtime::block_on(login::logout(&fixture.handle())).unwrap();
+    assert_eq!(fixture.account.state(), LoginState::LoggedOut);
+    assert!(!marker.exists());
+}
+
 fn directory_events(app: &AppHandle<MockRuntime>) -> mpsc::Receiver<Value> {
     let (sender, events) = mpsc::channel();
     app.listen("artist-directory", move |event| {

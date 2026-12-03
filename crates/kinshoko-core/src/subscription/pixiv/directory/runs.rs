@@ -8,6 +8,7 @@
 //! 这一轮照样登记着、照样显示在读（它读到的页也还在库里），停下它的原因记着，
 //! 下一次拿锁停它（再开始、取消、退出登录或读取线程自己收尾）时重做清理。
 
+use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -262,7 +263,46 @@ fn merged_marker_intent(pending: Option<&[u8]>, owner: Option<&str>) -> String {
     marker_intent(strictest)
 }
 
+/// 读出上次没做完的意图，与这次请求的删除范围按最严格的范围合并，原子替换记号文件。
+/// 写不下时报错，旧记号不动（原子的替换要么整块换上，要么留旧文件）。
+fn persist_marker_intent(owner: Option<&str>, marker: &Path) -> Result<String, DirectoryError> {
+    let pending = match std::fs::read(marker) {
+        Ok(pending) => Some(pending),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        // 读不出时按全删合并；写记号失败会在下面拦住删除。
+        Err(_) => Some(Vec::new()),
+    };
+    let intent = merged_marker_intent(pending.as_deref(), owner);
+    let dir = marker.parent().ok_or_else(|| {
+        StoreError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "follow forget marker has no parent",
+        ))
+    })?;
+    let mut written = tempfile::NamedTempFile::new_in(dir).map_err(StoreError::Io)?;
+    written
+        .write_all(intent.as_bytes())
+        .map_err(StoreError::Io)?;
+    written.as_file().sync_all().map_err(StoreError::Io)?;
+    written
+        .persist(marker)
+        .map_err(|error| StoreError::Io(error.error))?;
+    Ok(intent)
+}
+
 impl ArtistDirectory {
+    /// 只把这次删除范围合并进记号并落盘，还不动关注记录。退出登录先在退出提交前做这一步：
+    /// 记号写不下时退出不能生效，免得旧 `keep:<账号>` 在退出后继续放行上一代非公开关注。
+    pub fn prepare_forgetting(
+        &self,
+        owner: Option<&str>,
+        marker: &Path,
+    ) -> Result<(), DirectoryError> {
+        let _runs = self.runs();
+        persist_marker_intent(owner, marker)?;
+        Ok(())
+    }
+
     /// 删掉 `owner` 以外的账号的关注记录（退出登录时 `owner` 为空，全删；其中有非公开关注）。
     /// 动手前先读出上次没做完的意图，与这次请求的意图按最严格的删除范围合并，写进记号文件
     /// `marker`，然后才删除；删完才去掉记号。删不掉时报错，记号留着，下次启动
@@ -274,14 +314,7 @@ impl ArtistDirectory {
     /// 读写记号与删除都拿着运行状态的锁，两次同时来的退出与登录不会交错改记号。
     pub fn forget_others(&self, owner: Option<&str>, marker: &Path) -> Result<(), DirectoryError> {
         let mut runs = self.runs();
-        let pending = match std::fs::read(marker) {
-            Ok(pending) => Some(pending),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            // 读不出时按全删合并；写记号失败会在下面拦住删除。
-            Err(_) => Some(Vec::new()),
-        };
-        let intent = merged_marker_intent(pending.as_deref(), owner);
-        std::fs::write(marker, intent.as_bytes()).map_err(StoreError::Io)?;
+        let intent = persist_marker_intent(owner, marker)?;
         let cleanup_owner = intent.strip_prefix("keep:").map(str::to_owned);
         self.retain_only_locked(&mut runs, cleanup_owner.as_deref())?;
         let _ = std::fs::remove_file(marker);
