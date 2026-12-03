@@ -2,7 +2,7 @@
 
 主窗口桌面、纸、槽、顶栏与侧栏的质感规则。为什么这样定、各轮的截图与对比度在原型 `design/prototype/main-window-material/` 的 [README](../prototype/main-window-material/README.md)。
 
-令牌的值在 `src/styles/tokens.css`。下面的表只写意思；两边对不上时以 `tokens.css` 为准，并在同一个 PR 里改这份文件。
+令牌的值在 `src/styles/tokens.css`，主纸、纸边、折痕等合成材质在 `src/styles/tokens-materials.css`。下面的表只写意思；两边对不上时以 `tokens.css` 为准，并在同一个 PR 里改这份文件。
 
 ## 桌面与纸
 

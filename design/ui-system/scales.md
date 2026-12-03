@@ -2,7 +2,7 @@
 
 这份文件是写样式时取数值的地方：字号、圆角、控件高度、层级、不可用、半透明面板、动效各有哪几档，共用类有哪些，样式写在哪个文件里。颜色令牌见 [tokens.md](tokens.md)。
 
-数值的唯一来源是 `src/styles/tokens.css`。这里只写有哪几档、各用在哪里；两边对不上时以 `tokens.css` 为准，并在同一个 PR 里改这份文件。
+数值的唯一来源是 `src/styles/tokens.css` 与合成材质的 `src/styles/tokens-materials.css`（分工见 [tokens.md](tokens.md)）。这里只写有哪几档、各用在哪里；两边对不上时以 `tokens.css` 为准，并在同一个 PR 里改这份文件。
 
 ## 字号
 
@@ -29,6 +29,8 @@
 | `--r-xl` | 20 | dock、设置组 |
 | `--r-2xl` | 32 | 对话框 |
 | `--r-pill` | 999 | 胶囊、圆形 |
+
+玻璃岛的外圆角看里面装什么：装 32 px 方形按钮、分段或窗口控件的岛（订阅页顶行的 `.pw-top-island`）取 `--r`，内边距 4，里面的件取 `--r-s`（12 − 4，同心）；只装圆形控件的（图片大小浮岛、状态胶囊）取 `--r-pill`。
 
 ## 控件高度
 
@@ -78,7 +80,7 @@
 
 一种配方：底色 `--glass-bg`（`--surface` 的 86%），模糊 `--glass-blur`（`blur(18px) saturate(1.2)`）。
 
-用它的：dock、dock 托盘、图片大小浮岛、打标进度、轻提示、任务卡。钉图上的墨色提示条（`src/desktop/capture.css`）只用模糊，底色仍是墨色。
+用它的：dock、dock 托盘、图片大小浮岛、订阅页顶行的玻璃岛、打标进度、轻提示、任务卡。顶行玻璃岛贴着窗沿常驻，投影用比 `--shadow-pop` 轻一档的 `--island-lift`。钉图上的墨色提示条（`src/desktop/capture.css`）只用模糊，底色仍是墨色。
 
 菜单、下拉、可搜索下拉与气泡统一用 `.k-popup`：12 圆角、6 内边距、1 px `--line` 描边、`--surface` 底、`--shadow-pop` 投影，模糊取 `--popup-blur`（`blur(18px) saturate(135%)`）。这一外形与半透明浮动面板分开。
 
@@ -164,9 +166,9 @@
 
 ## 样式写在哪里
 
-- **令牌**只写在 `src/styles/tokens.css`，其他样式表只写 `var(--token)`。
+- **令牌**只写在 `src/styles/tokens.css` 与 `src/styles/tokens-materials.css`，其他样式表只写 `var(--token)`。
 - **共用类**写在 `src/ui/` 的样式表里。
-- **样式表跟着部件走。** 一个部件的规则写在一份样式表里，和它的组件放在同一个文件夹（如 `src/wall/wall.css`、`src/shell/sidebar.css`、`src/settings/settings.css`），只管那一块。`src/styles/` 只放 `tokens.css` 与 `base.css`。
+- **样式表跟着部件走。** 一个部件的规则写在一份样式表里，和它的组件放在同一个文件夹（如 `src/wall/wall.css`、`src/shell/sidebar.css`、`src/settings/settings.css`），只管那一块。`src/styles/` 只放 `tokens.css`、`tokens-materials.css` 与 `base.css`。
 - 一个类的基础规则只写在一份样式表里，不在另一份里写同名规则去覆盖它。`src/styles/single-base-rule.styles.test.ts` 会挡住。
 - 一份样式表保持在 20 KB 以内；超了按职责拆，文件名说明它管什么。
 - `src/styles.css` 是唯一样式入口，先声明 `@layer tokens, base, ui, layout, feature;`，再用带 `layer(...)` 的 `@import` 导入全部样式表。生产 TS 只导入 `src/styles.css`，不绕过入口导入部件样式。
