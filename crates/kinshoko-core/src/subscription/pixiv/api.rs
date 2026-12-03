@@ -432,6 +432,7 @@ mod tests {
             }),
             store,
             || NOW.load(Ordering::Relaxed),
+            Arc::new(|_| ()),
         ));
         let mut source = PixivSource::new(
             requests.clone(),

@@ -245,6 +245,10 @@ struct Queue {
     rows: HashMap<String, Row>,
 }
 
+/// 资料写进库、画师目录的版本号跟着变了之后调（在资料线程里，不拿锁）：参数是写入时的这次登录。
+/// 应用外壳在这里把目录的新版本号推给界面；资料是异步落盘的，读资料的命令返回时还没写进去。
+pub type ProfilesCommitted = Arc<dyn Fn(RequestEpoch) + Send + Sync>;
+
 pub(super) struct Profiles {
     store: Arc<Store>,
     account: Arc<PixivAccount>,
@@ -254,7 +258,11 @@ pub(super) struct Profiles {
 }
 
 impl Profiles {
-    pub(super) fn new(store: Arc<Store>, account: Arc<PixivAccount>) -> Self {
+    pub(super) fn new(
+        store: Arc<Store>,
+        account: Arc<PixivAccount>,
+        committed: ProfilesCommitted,
+    ) -> Self {
         let last_observation = store.conn().query_row(
             "SELECT COALESCE(MAX(MAX(COALESCE(name_observed_at, 0), COALESCE(avatar_observed_at, 0),
                                      COALESCE(detail_observed_at, 0))), 0) FROM artist_profile",
@@ -269,7 +277,7 @@ impl Profiles {
             .name("pixiv-profiles".into())
             .spawn(move || {
                 while signal.recv().is_ok() {
-                    flush(&worker_store, &worker_account, &worker_queue);
+                    flush(&worker_store, &worker_account, &worker_queue, &*committed);
                 }
             })
         {
@@ -419,33 +427,57 @@ fn disk_rows(store: &Store, ids: &[String]) -> Result<HashMap<String, Row>, Stor
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn flush(store: &Store, account: &PixivAccount, queue: &Mutex<Queue>) {
+fn flush(
+    store: &Store,
+    account: &PixivAccount,
+    queue: &Mutex<Queue>,
+    committed: &(dyn Fn(RequestEpoch) + Send + Sync),
+) {
     let (epoch, pending) = {
         let queue = queue.lock().unwrap_or_else(|err| err.into_inner());
         let Some(epoch) = queue.epoch else { return };
         (epoch, queue.rows.clone())
     };
-    if let Err(error) = write_rows(store, account, epoch, &pending) {
-        eprintln!("Pixiv artist profile cache write failed: {error}");
-        return;
+    let moved = match write_rows(store, account, epoch, &pending) {
+        Ok(moved) => moved,
+        Err(error) => {
+            eprintln!("Pixiv artist profile cache write failed: {error}");
+            return;
+        }
+    };
+    {
+        let mut queue = queue.lock().unwrap_or_else(|err| err.into_inner());
+        if queue.epoch == Some(epoch) {
+            queue.rows.retain(|id, row| pending.get(id) != Some(row));
+        }
     }
-    let mut queue = queue.lock().unwrap_or_else(|err| err.into_inner());
-    if queue.epoch == Some(epoch) {
-        queue.rows.retain(|id, row| pending.get(id) != Some(row));
+    // 名字或头像变了（目录版本号已随提交加一）：放开连接与队列的锁后再通知。
+    if moved {
+        committed(epoch);
     }
 }
 
+/// 写进库；提交了、且画师目录的版本号跟着变了（名字或头像变了，见迁移 0971）时返回 true。
+/// 换过号时不提交，返回 false。
 fn write_rows(
     store: &Store,
     account: &PixivAccount,
     epoch: RequestEpoch,
     pending: &HashMap<String, Row>,
-) -> Result<(), StoreError> {
+) -> Result<bool, StoreError> {
     if pending.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let mut conn = store.conn();
     let tx = conn.transaction()?;
+    let revision = |tx: &rusqlite::Transaction| {
+        tx.query_row(
+            "SELECT revision FROM artist_directory_revision WHERE id = 1",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+    };
+    let before = revision(&tx)?;
     {
         let mut stmt = tx.prepare_cached(
             "INSERT INTO artist_profile(source, user_id, name, avatar_url, bio, detail_fetched_at,
@@ -480,10 +512,14 @@ fn write_rows(
             ])?;
         }
     }
-    if let Ok(committed) = account.while_active(epoch, || tx.commit()) {
-        committed?;
+    let moved = revision(&tx)? != before;
+    match account.while_active(epoch, || tx.commit()) {
+        Ok(committed) => {
+            committed?;
+            Ok(moved)
+        }
+        Err(_) => Ok(false),
     }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -10,6 +10,8 @@ use crate::subscription::pixiv::{PixivRequests, PixivSource};
 #[test]
 fn reading_through_pixiv_shares_backoff_and_records_profiles() {
     let h = harness();
+    // 资料线程落盘后的通知：应用外壳在这里推目录的新版本号。
+    let (committed, profiles_committed) = channel();
     let requests = Arc::new(PixivRequests::new(
         h.account.clone(),
         Arc::new(Pacers {
@@ -19,6 +21,9 @@ fn reading_through_pixiv_shares_backoff_and_records_profiles() {
         }),
         h.store.clone(),
         || T0,
+        Arc::new(move |epoch| {
+            let _ = committed.send(epoch);
+        }),
     ));
     let (_, run) = h
         .directory
@@ -65,6 +70,17 @@ fn reading_through_pixiv_shares_backoff_and_records_profiles() {
     );
     let profile = requests.summaries(h.epoch(), &["10".into()]).unwrap();
     assert_eq!(profile[0].name.as_deref(), Some("Real name"));
+    // 资料线程把名字写进库、目录版本号变了之后通知这次登录；那时读到的目录已经是新名字。
+    let notified = profiles_committed
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap();
+    assert_eq!(notified, h.epoch());
+    let change = h.directory.change(notified).unwrap();
+    assert_eq!(change.revision, h.read().revision);
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM artist_profile WHERE user_id = '10' AND name = 'Real name'"),
+        1
+    );
     // 退避期间再打开：不发请求，直接以限流结束。
     let (_, again) = h
         .directory

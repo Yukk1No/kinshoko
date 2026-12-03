@@ -29,7 +29,7 @@ fn explicit_empty_bio_keeps_its_own_clock_and_public_fields_survive_reopen() {
     let store = Arc::new(Store::open(dir.path()).unwrap());
     let account = login(dir.path(), "1");
     let epoch = account.request_epoch().unwrap();
-    let profiles = Profiles::new(store.clone(), account.clone());
+    let profiles = Profiles::new(store.clone(), account.clone(), Arc::new(|_| ()));
     let start = 7_000;
     let (id, mut row) = Row::observe(
         &json!({
@@ -70,13 +70,13 @@ fn explicit_empty_bio_keeps_its_own_clock_and_public_fields_survive_reopen() {
         Some("https://i.pximg.net/user-profile/img/a.jpg")
     );
     assert_eq!(cached.fallback, Some(SourceError::RateLimited));
-    flush(&store, &account, &profiles.queue);
+    flush(&store, &account, &profiles.queue, &|_| ());
     drop(profiles);
 
     let reopened = Arc::new(Store::open(dir.path()).unwrap());
     let new_account = login(dir.path(), "2");
     let epoch = new_account.request_epoch().unwrap();
-    let profiles = Profiles::new(reopened, new_account.clone());
+    let profiles = Profiles::new(reopened, new_account.clone(), Arc::new(|_| ()));
     let items = profiles
         .summaries(epoch, &["9".into(), "10".into()])
         .unwrap();
@@ -106,4 +106,49 @@ fn explicit_empty_bio_keeps_its_own_clock_and_public_fields_survive_reopen() {
         profiles.summaries(epoch, &["9".into()]),
         Err(SourceError::Cancelled)
     ));
+}
+
+/// 资料落盘后，画师目录的版本号变了才通知（应用外壳据此把新版本号推给界面）；同样的名字再写一次、
+/// 或换过号没提交时不通知。
+#[test]
+fn a_committed_profile_change_reports_the_moved_directory_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(dir.path()).unwrap());
+    let account = login(dir.path(), "1");
+    let epoch = account.request_epoch().unwrap();
+    let profiles = Profiles::new(store.clone(), account.clone(), Arc::new(|_| ()));
+    let revision = || -> i64 {
+        store
+            .conn()
+            .query_row(
+                "SELECT revision FROM artist_directory_revision WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let calls = Mutex::new(Vec::new());
+    let committed = |epoch: RequestEpoch| calls.lock().unwrap().push((epoch, revision()));
+    let observe = |name: &str, at: i64| {
+        let (id, row) =
+            Row::observe(&json!({ "id": 9, "name": name }), profiles.stamp(at)).unwrap();
+        profiles.observe(epoch, [(id, row)]).unwrap();
+    };
+
+    let before = revision();
+    observe("First", 1_000);
+    flush(&store, &account, &profiles.queue, &committed);
+    assert_eq!(*calls.lock().unwrap(), [(epoch, before + 1)]);
+
+    // 同一个名字再看到一次：目录投影没变，不通知。
+    observe("First", 2_000);
+    flush(&store, &account, &profiles.queue, &committed);
+    assert_eq!(calls.lock().unwrap().len(), 1);
+
+    // 退出了登录：这次的资料不提交，也不通知。
+    observe("Renamed", 3_000);
+    account.log_out().unwrap();
+    flush(&store, &account, &profiles.queue, &committed);
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    assert_eq!(revision(), before + 1);
 }

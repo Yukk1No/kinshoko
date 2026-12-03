@@ -207,6 +207,67 @@ describe("统一画师目录镜像", () => {
     view.unmount();
   });
 
+  it("写入途中离开目录又回来：旧一段的写入结果晚到，不盖掉也不作废新一段按安全模式的重读", async () => {
+    const reads = heldReads(snapshot("1", 10, ["10"]));
+    const write = deferred<ArtistDirectorySnapshot>();
+    const backend = fakeBackend({
+      artist_directory_read: reads.read,
+      artist_directory_sync: SYNC,
+      artist_subscriptions_set: () => write.promise,
+    });
+    const options = { ownerUserId: "1", safeMode: false, report: () => {} };
+    const before = renderHook(() => useArtistDirectory(options));
+    await vi.waitFor(() => expect(before.result.current.value?.revision).toBe(10));
+    let sent: Promise<ArtistDirectorySnapshot> = Promise.resolve(snapshot("1", 0, []));
+    act(() => {
+      sent = before.result.current.setSubscriptions([]);
+    });
+    // 离开目录：镜像没有订阅者、监听断开。这期间设置里开了安全模式，谁也没收到。
+    before.unmount();
+    await act(() => emit("safe-mode-setting", true));
+    // 同一个键重新挂上：重读，这一次后端按安全模式投影。
+    const shown: [number, boolean][] = [];
+    const after = renderHook(() => {
+      const directory = useArtistDirectory(options);
+      if (directory.value) shown.push([directory.value.revision, directory.value.context.safeMode]);
+      return directory;
+    });
+    await vi.waitFor(() => expect(reads.reads()).toBe(2));
+    // 写入是在开安全模式之前算的，晚到。
+    await act(async () => {
+      write.resolve(snapshot("1", 11, ["10", "11"]));
+      await sent;
+    });
+    expect(after.result.current.value).toBeNull();
+    expect(reads.reads()).toBe(2);
+    await act(async () => reads.release(snapshot("1", 12, ["10", "11"], true)));
+    await vi.waitFor(() => expect(after.result.current.value?.revision).toBe(12));
+    expect(after.result.current.value?.context.safeMode).toBe(true);
+    expect(shown.every(([revision]) => revision === 12)).toBe(true);
+    expect(backend.calls("artist_directory_read")).toHaveLength(2);
+
+    // 旧一段的写入报冲突：新一段已经重读过，不再多读一次。
+    const conflict = deferred<ArtistDirectorySnapshot>();
+    backend.on("artist_subscriptions_set", () => conflict.promise);
+    let failed: Promise<unknown> = Promise.resolve();
+    act(() => {
+      failed = after.result.current.setSubscriptions([]).catch((error) => error);
+    });
+    after.unmount();
+    const again = renderHook(() => useArtistDirectory(options));
+    await vi.waitFor(() => expect(reads.reads()).toBe(3));
+    await act(async () => {
+      conflict.reject({ code: "subscriptionUnknown" });
+      await failed;
+    });
+    expect(isErrorCode(await failed, "subscriptionUnknown")).toBe(true);
+    expect(reads.reads()).toBe(3);
+    await act(async () => reads.release(snapshot("1", 12, ["10", "11"], true)));
+    await vi.waitFor(() => expect(again.result.current.value?.revision).toBe(12));
+    expect(reads.reads()).toBe(3);
+    again.unmount();
+  });
+
   it("写入报冲突时自动重读最新的一份，失败照样交回", async () => {
     let stored = snapshot("1", 5, ["10"]);
     const backend = fakeBackend({

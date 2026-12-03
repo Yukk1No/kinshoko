@@ -268,6 +268,8 @@ struct RunInner {
     cancel: Arc<AtomicBool>,
     /// 只看两组第一页：和上次一样就不往下读。要求完整核对时清掉。
     heads_only: AtomicBool,
+    /// 已经定下只核对第一页、正在收尾（见 `scan::conclude_heads`）；这时再要完整核对就另开一轮。
+    concluding: AtomicBool,
     /// 开始时的目录版本号：比它早的关注写入，这一轮读完后可以丢掉。
     started_revision: i64,
     pages: AtomicU32,

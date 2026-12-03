@@ -3,6 +3,10 @@
 //! 运行状态的锁也是目录的“可见性锁”：读目录、每一次写事务与每一次结束一轮，都从开始拿到提交之后。
 //! 所以读到的版本号与“有没有一轮在读、上一轮为什么没读完”总是同一时刻的——一轮结束时，
 //! 版本号加一、清掉这一轮的登记在同一段锁里做完，推出去的版本号一定对应已经结束的状态。
+//!
+//! 内存里的登记只在版本号加一的那个事务提交之后才改：清理事务回滚时（例如磁盘写不进），
+//! 这一轮照样登记着、照样显示在读（它读到的页也还在库里），停下它的原因记着，
+//! 下一次拿锁停它（再开始、取消、退出登录或读取线程自己收尾）时重做清理。
 
 use std::path::Path;
 use std::sync::Arc;
@@ -22,6 +26,8 @@ pub(super) struct Runs {
     pub(super) flight: Option<Run>,
     /// 上一轮没读完的原因，按账号记。
     pub(super) failed: Option<(String, Failure)>,
+    /// 停下 `flight` 时给的原因；清理没提交成、`flight` 还登记着时留着，清理做成时记进 `failed`。
+    stopping: Option<SourceError>,
 }
 
 impl Runs {
@@ -32,12 +38,13 @@ impl Runs {
             .is_some_and(|flight| Arc::ptr_eq(&flight.inner, &run.inner))
     }
 
-    /// 这个账号正在进行的一轮与上一轮没读完的原因。
+    /// 这个账号正在进行的一轮与上一轮没读完的原因。已经叫停、清理还没提交成的一轮也算在读：
+    /// 它读到的页还在库里，版本号也还没变。
     pub(super) fn state_of(&self, owner: &str) -> (Option<Run>, Option<Failure>) {
         let running = self
             .flight
             .as_ref()
-            .filter(|run| run.inner.owner == owner && !run.cancelled())
+            .filter(|run| run.inner.owner == owner)
             .cloned();
         let failed = self
             .failed
@@ -79,32 +86,43 @@ impl ArtistDirectory {
         self.write(&runs, Some(epoch), f)
     }
 
-    /// 停下登记着的一轮：丢掉它读到的页、版本号加一，与清掉登记在同一段锁里。
-    /// `reason` 给了时记成这个账号上一轮没读完的原因。
+    /// 停下登记着的一轮：丢掉它读到的页、版本号加一，提交之后才清掉登记。
+    /// `reason` 给了时记成这个账号上一轮没读完的原因（上次没停成时记着的原因优先）。
+    ///
+    /// 清理没提交成时报错，登记与读到的页都不动、版本号不变，原因留着等下次重做。
     pub(super) fn stop_flight(
         &self,
         runs: &mut Runs,
         reason: Option<SourceError>,
     ) -> Result<(), DirectoryError> {
-        let Some(run) = runs.flight.take() else {
+        let Some(run) = runs.flight.clone() else {
             return Ok(());
         };
+        // 不管清理成不成都要停下读取线程；读到的页由登记着的这一轮的清理负责丢。
         run.inner.cancel.store(true, Ordering::SeqCst);
-        if let Some(reason) = reason {
-            runs.failed = Some((run.inner.owner.clone(), failure(reason)));
-        }
-        self.write(runs, None, |tx| {
+        let reason = runs.stopping.take().or(reason);
+        let cleaned = self.write(runs, None, |tx| {
             if is_candidate(tx, &run)? {
                 discard_candidate(tx, &run.inner.owner)?;
             }
             Self::bump(tx)?;
             Ok(())
-        })
+        });
+        if let Err(error) = cleaned {
+            runs.stopping = reason;
+            return Err(error);
+        }
+        runs.flight = None;
+        if let Some(reason) = reason {
+            runs.failed = Some((run.inner.owner.clone(), failure(reason)));
+        }
+        Ok(())
     }
 
     /// 结束一轮（读完整、只核对了第一页、失败或取消）。`finish` 在同一段锁里的写事务里落盘，
     /// 只在这一轮仍是数据库里记的那一轮、且没被取消时做；做不成时按 `Cancelled` 收尾。
-    /// 失败时只丢这一轮读到的页，已提交的一代不动。版本号加一与清掉登记一起做完才放锁。
+    /// 失败时只丢这一轮读到的页，已提交的一代不动。版本号加一的事务提交之后才清掉登记；
+    /// 丢页的事务回滚时按 [`Self::stop_flight`] 留着登记，等下次重做。
     pub(super) fn settle(
         &self,
         run: &Run,
@@ -123,26 +141,27 @@ impl ArtistDirectory {
             })
             .map_err(source_reason)
         });
-        if let Err(reason) = ended {
-            // 在锁里停：锁外先停的话，读的人会在旧版本号下看到“没在读”。
-            run.inner.cancel.store(true, Ordering::SeqCst);
-            // 换过号也照样丢：这些页只属于这一轮。
-            let _ = self.write(&runs, None, |tx| {
-                let mine = is_candidate(tx, run)?;
-                if mine {
-                    discard_candidate(tx, &run.inner.owner)?;
+        match ended {
+            Ok(()) => {
+                if current {
+                    runs.flight = None;
                 }
-                if mine || current {
-                    Self::bump(tx)?;
-                }
-                Ok(())
-            });
-            if current {
-                runs.failed = Some((run.inner.owner.clone(), failure(reason)));
             }
-        }
-        if current {
-            runs.flight = None;
+            // 换过号也照样丢：这些页只属于这一轮。丢不成时登记留着，下次拿锁停它时重做。
+            Err(reason) if current => {
+                let _ = self.stop_flight(&mut runs, Some(reason));
+            }
+            // 已经不是登记着的这一轮（被停下或被新的一轮换掉）：库里还记着它时只丢它的页。
+            Err(_) => {
+                run.inner.cancel.store(true, Ordering::SeqCst);
+                let _ = self.write(&runs, None, |tx| {
+                    if is_candidate(tx, run)? {
+                        discard_candidate(tx, &run.inner.owner)?;
+                        Self::bump(tx)?;
+                    }
+                    Ok(())
+                });
+            }
         }
     }
 
@@ -157,21 +176,30 @@ impl ArtistDirectory {
     /// 停下正在进行的一轮（关掉订阅功能、退出登录时）。
     pub fn cancel_all(&self) {
         let mut runs = self.runs();
-        // 丢不掉时也不要紧：只认登记着的一轮读到的页，下一轮开始时还会再清。
-        let _ = self.stop_flight(&mut runs, None);
-        runs.failed = None;
+        // 丢不掉时登记留着，下次开始、退出登录或读取线程收尾时再丢；那之前上一轮的原因也不动。
+        if self.stop_flight(&mut runs, None).is_ok() {
+            runs.failed = None;
+        }
     }
 
     /// 只留下 `owner` 的关注记录，别的账号的全部删掉（退出登录时 `owner` 为空，全删）。
     /// 订阅名单不分账号，不动。
     pub fn retain_only(&self, owner: Option<&str>) -> Result<(), DirectoryError> {
         let mut runs = self.runs();
+        self.retain_only_locked(&mut runs, owner)
+    }
+
+    fn retain_only_locked(
+        &self,
+        runs: &mut Runs,
+        owner: Option<&str>,
+    ) -> Result<(), DirectoryError> {
         if runs
             .flight
             .as_ref()
             .is_some_and(|run| Some(run.inner.owner.as_str()) != owner)
         {
-            self.stop_flight(&mut runs, None)?;
+            self.stop_flight(runs, None)?;
         }
         if runs
             .failed
@@ -181,7 +209,7 @@ impl ArtistDirectory {
             runs.failed = None;
         }
         let owner = owner.unwrap_or_default();
-        self.write(&runs, None, |tx| {
+        self.write(runs, None, |tx| {
             let mut removed = 0;
             for table in [
                 "pixiv_follow_member",
@@ -201,19 +229,39 @@ impl ArtistDirectory {
     }
 }
 
+/// 记号文件里写的意图：只留这个账号的关注时是 `keep:<账号>`，全删时是空的。
+/// 旧版本写下的记号都是空的，按全删认：宁可多删本机记着的关注，下次读关注名单时会再读回来。
+fn marker_intent(owner: Option<&str>) -> String {
+    owner
+        .map(|owner| format!("keep:{owner}"))
+        .unwrap_or_default()
+}
+
 impl ArtistDirectory {
     /// 删掉 `owner` 以外的账号的关注记录（退出登录时 `owner` 为空，全删；其中有非公开关注）。
-    /// 动手前先留下记号文件 `marker`，删完才去掉：删不掉时报错，记号留着，
+    /// 动手前先在记号文件 `marker` 里写下这次的意图，删完才去掉：删不掉时报错，记号留着，
     /// 下次启动（[`Self::finish_forgetting`]）或下次登录、退出登录时再删。
+    ///
+    /// 记号里还留着上次没做完的意图、又不是“只留同一个账号”时，先全删，删成了才写下这次的意图：
+    /// 退出登录（全删）没删完又登回同一个账号时，上一次登录留下的非公开关注也要删掉。
+    /// 读写记号与删除都拿着运行状态的锁，两次同时来的退出与登录不会交错改记号。
     pub fn forget_others(&self, owner: Option<&str>, marker: &Path) -> Result<(), DirectoryError> {
+        let mut runs = self.runs();
+        let intent = marker_intent(owner);
+        match std::fs::read(marker) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Ok(pending) if owner.is_some() && pending == intent.as_bytes() => {}
+            // 全删、别的账号或读不出：先全删，记号不动，删不成时下次再来。
+            _ => self.retain_only_locked(&mut runs, None)?,
+        }
         // 记号写不下时照样删：删成了就不需要它。
-        let _ = std::fs::write(marker, b"");
-        self.retain_only(owner)?;
+        let _ = std::fs::write(marker, intent.as_bytes());
+        self.retain_only_locked(&mut runs, owner)?;
         let _ = std::fs::remove_file(marker);
         Ok(())
     }
 
-    /// 上次没删完（还留着记号）时再删一次。
+    /// 上次没删完（还留着记号）时再删一次；记号里的意图按 [`Self::forget_others`] 先做。
     pub fn finish_forgetting(
         &self,
         owner: Option<&str>,

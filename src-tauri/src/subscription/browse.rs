@@ -82,7 +82,7 @@ pub async fn subscription_set_follow(
     })
     .await?;
     let state = require(&app)?;
-    super::directory::publish_directory(&app, &state, epoch);
+    super::directory::publish_directory(&app, &state.directory, epoch);
     Ok(())
 }
 

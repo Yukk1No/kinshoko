@@ -70,12 +70,10 @@ impl ArtistDirectory {
         let (running, failed) = runs.state_of(&owner);
         self.write(&runs, Some(epoch), |tx| {
             let mut existing: HashMap<String, Vec<Subscription>> = HashMap::new();
+            // 按归一后的 ID 认画师：旧入口或旧版本存下的 `"010"` 与这里的 `"10"` 是同一位。
             for subscription in Store::list_in(tx)? {
-                if let Target::PixivArtist { user_id } = &subscription.target {
-                    existing
-                        .entry(user_id.clone())
-                        .or_default()
-                        .push(subscription);
+                if let Some(user_id) = subscription.target.pixiv_artist() {
+                    existing.entry(user_id).or_default().push(subscription);
                 }
             }
             let mut seen = HashSet::new();

@@ -142,7 +142,8 @@ impl Store {
         };
         let subscription = Subscription {
             id: uuid::Uuid::now_v7().simple().to_string(),
-            target: new.target,
+            // 新旧入口都从这里写：画师 ID 按同一种写法存，查重与目录才认得出是同一位。
+            target: new.target.canonical(),
             name: new.name,
             library_id: new.library_id,
             include_explicit: new.include_explicit,

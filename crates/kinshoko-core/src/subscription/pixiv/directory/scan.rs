@@ -71,8 +71,18 @@ impl ArtistDirectory {
                     self.stop_flight(&mut runs, Some(SourceError::Cancelled))?;
                 }
             }
+            DirectoryIntent::Full
+                if runs
+                    .flight
+                    .as_ref()
+                    .is_some_and(|run| run.inner.concluding.load(Ordering::SeqCst)) =>
+            {
+                // 这一轮已经定下只核对第一页、正在收尾：加入它就读不完整。停下它，另开一轮完整的。
+                self.stop_flight(&mut runs, None)?;
+                launch = self.launch(&mut runs, epoch, &owner, true, now)?;
+            }
             DirectoryIntent::Full if runs.flight.is_some() => {
-                // 正在读的一轮只看第一页时，改成读完整。
+                // 正在读的一轮还没定下只看第一页：改成读完整，它看到后接着往下读。
                 if let Some(run) = &runs.flight {
                     run.inner.heads_only.store(false, Ordering::SeqCst);
                 }
@@ -80,18 +90,31 @@ impl ArtistDirectory {
             _ if runs.flight.is_some() => {}
             DirectoryIntent::EnsureFresh | DirectoryIntent::Full => {
                 let full = intent == DirectoryIntent::Full;
-                let failed = runs.failed.as_ref().is_some_and(|(o, _)| *o == owner);
-                launch = self.begin(&runs, epoch, &owner, full, failed, now)?;
-                if launch.is_some() {
-                    runs.failed = None;
-                }
-                runs.flight = launch.clone();
+                launch = self.launch(&mut runs, epoch, &owner, full, now)?;
             }
         }
         let (running, failed) = runs.state_of(&owner);
         let conn = self.store.conn();
         let state = rows::sync_state(&conn, &owner, running.as_ref(), failed)?;
         Ok((state, launch))
+    }
+
+    /// 按需开始新的一轮并登记它。
+    fn launch(
+        &self,
+        runs: &mut Runs,
+        epoch: crate::subscription::pixiv::RequestEpoch,
+        owner: &str,
+        full: bool,
+        now: i64,
+    ) -> Result<Option<Run>, DirectoryError> {
+        let failed = runs.failed.as_ref().is_some_and(|(o, _)| *o == owner);
+        let launch = self.begin(runs, epoch, owner, full, failed, now)?;
+        if launch.is_some() {
+            runs.failed = None;
+        }
+        runs.flight = launch.clone();
+        Ok(launch)
     }
 
     /// 要读时记下新的一轮：丢掉上次没读完的页，记下这一轮的代号。
@@ -134,6 +157,7 @@ impl ArtistDirectory {
                     id: id.clone(),
                     cancel: Arc::new(AtomicBool::new(false)),
                     heads_only: AtomicBool::new(!full && baseline_fresh),
+                    concluding: AtomicBool::new(false),
                     started_revision,
                     pages: AtomicU32::new(0),
                     artists: AtomicU32::new(0),
@@ -244,7 +268,7 @@ impl ArtistDirectory {
             .map_err(StoreError::from)?
             .unwrap_or(false)
         };
-        if unchanged && run.inner.heads_only.load(Ordering::SeqCst) {
+        if unchanged && self.conclude_heads(run)? {
             return Ok(Ending::HeadsUnchanged);
         }
         for (visibility, mut ordinal, mut next) in streams {
@@ -281,6 +305,20 @@ impl ArtistDirectory {
         Ok(Ending::Complete { heads })
     }
 
+    /// 第一页和上次一样时，定下这一轮只核对第一页。与 [`Self::start`] 里“改成读完整”在同一把锁里：
+    /// 要求完整核对先到时这里看到它、接着往下读；定下之后才到的，由 `start` 停下这一轮、另开一轮完整的。
+    fn conclude_heads(&self, run: &Run) -> Result<bool, SourceError> {
+        let runs = self.runs();
+        if !runs.is_current(run) || run.cancelled() {
+            return Err(SourceError::Cancelled);
+        }
+        let heads_only = run.inner.heads_only.load(Ordering::SeqCst);
+        if heads_only {
+            run.inner.concluding.store(true, Ordering::SeqCst);
+        }
+        Ok(heads_only)
+    }
+
     /// 把一页记进这一轮，返回这一页有几位画师（用作下一页的起始序号）。
     pub(super) fn stage(
         &self,
@@ -292,7 +330,8 @@ impl ArtistDirectory {
     ) -> Result<usize, SourceError> {
         // 进度与这一页在同一段锁里变：读到的版本号与进度是同一时刻的。
         let runs = self.runs();
-        if !runs.is_current(run) {
+        // 叫停了但清理还没做成的一轮仍登记着：它不能再记页。
+        if !runs.is_current(run) || run.cancelled() {
             return Err(SourceError::Cancelled);
         }
         self.write(&runs, Some(run.inner.epoch), |tx| {

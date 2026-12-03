@@ -3,11 +3,13 @@
 
 use kinshoko_core::subscription::SourceError;
 use kinshoko_core::subscription::pace::Priority;
+use std::sync::Arc;
+
 use kinshoko_core::subscription::pixiv::directory::{
-    ArtistDirectorySnapshot, DesiredArtist, DirectoryIntent, DirectorySync, Run,
+    ArtistDirectory, ArtistDirectorySnapshot, DesiredArtist, DirectoryIntent, DirectorySync, Run,
 };
-use kinshoko_core::subscription::pixiv::{PixivSource, RequestEpoch};
-use tauri::{AppHandle, Manager};
+use kinshoko_core::subscription::pixiv::{PixivSource, ProfilesCommitted, RequestEpoch};
+use tauri::{AppHandle, Manager, Runtime};
 
 use crate::app_notice::{AppNotice, publish as publish_notice};
 use crate::blocking::command;
@@ -18,10 +20,23 @@ use super::{SubscriptionState, now_ms, publish, require};
 
 /// 把这次登录的目录版本号推给界面（`artist-directory`）。换过号、没登录或订阅功能关着时不推，
 /// 所以旧账号晚到的一页不会通知新账号的界面。
-pub(super) fn publish_directory(app: &AppHandle, state: &SubscriptionState, epoch: RequestEpoch) {
-    if let Ok(change) = state.directory.change(epoch) {
+pub(super) fn publish_directory<R: Runtime>(
+    app: &AppHandle<R>,
+    directory: &ArtistDirectory,
+    epoch: RequestEpoch,
+) {
+    if let Ok(change) = directory.change(epoch) {
         publish_notice(app, AppNotice::ArtistDirectoryChanged(change));
     }
+}
+
+/// 交给 pixiv 请求的资料落盘通知：画师资料（名字、头像）异步写进库、目录版本号变了之后，
+/// 推这次登录的目录版本号。读资料的命令返回时资料还没写进去，所以不在命令里推。
+pub(super) fn profiles_committed<R: Runtime>(
+    app: AppHandle<R>,
+    directory: Arc<ArtistDirectory>,
+) -> ProfilesCommitted {
+    Arc::new(move |epoch| publish_directory(&app, &directory, epoch))
 }
 
 /// 读目录：关注名单与本机画师订阅的并集，只读本地，不联网。`safe_mode` 是界面的视角，
@@ -49,7 +64,7 @@ pub async fn artist_directory_sync(
     let directory = state.directory.clone();
     let (sync, run) = command(move || Ok(directory.start(epoch, intent, now_ms())?)).await?;
     let launched = run.map_or(Ok(()), |run| launch(&app, &state, run));
-    publish_directory(&app, &state, epoch);
+    publish_directory(&app, &state.directory, epoch);
     launched?;
     Ok(sync)
 }
@@ -70,7 +85,7 @@ fn launch(app: &AppHandle, state: &SubscriptionState, run: Run) -> Result<(), Co
                 run.cancel_flag(),
                 Priority::Background,
             );
-            let changed = || publish_directory(&worker, &state, epoch);
+            let changed = || publish_directory(&worker, &state.directory, epoch);
             state
                 .directory
                 .synchronize(run, &mut source, now_ms, changed);
@@ -101,4 +116,72 @@ pub async fn artist_subscriptions_set(
     state.poke(false);
     publish(&app);
     Ok(snapshot)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use kinshoko_core::subscription::Store;
+    use kinshoko_core::subscription::pixiv::PixivAccount;
+    use serde_json::{Value, json};
+    use tauri::Listener;
+    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+    use super::*;
+    use crate::app_notice::AppNotices;
+    use crate::window_events::on_notice;
+
+    /// 资料线程落盘后的通知经应用外壳变成界面收到的 `artist-directory`，带着这次登录的账号与
+    /// 落盘后的版本号；换过一次登录（这里是关掉又打开订阅功能）之后晚到的旧通知不推。
+    /// 去掉 `profiles_committed` 里的推送，这条就失败。
+    #[test]
+    fn a_committed_profile_reaches_the_interface_as_an_artist_directory_event() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("pixiv-account.json"),
+            json!({
+                "refreshToken": "unused", "account": {
+                    "userId": "1", "name": "Tester", "explicitAllowed": false, "avatar": ""
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let store = Arc::new(Store::open(dir.path()).unwrap());
+        let account = Arc::new(PixivAccount::open(dir.path(), true));
+        let directory = Arc::new(ArtistDirectory::new(store, account.clone()));
+        let app = mock_builder()
+            .manage(AppNotices::<MockRuntime>::new(vec![on_notice]))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let handle = app.handle().clone();
+        let (sender, events) = mpsc::channel();
+        handle.listen("artist-directory", move |event| {
+            let value = serde_json::from_str::<Value>(event.payload()).unwrap();
+            sender.send(value).unwrap();
+        });
+        let committed = profiles_committed(handle, directory.clone());
+
+        let epoch = account.request_epoch().unwrap();
+        let revision = directory.change(epoch).unwrap().revision;
+        committed(epoch);
+        assert_eq!(
+            events.recv_timeout(Duration::from_secs(5)).unwrap(),
+            json!({ "ownerUserId": "1", "revision": revision })
+        );
+
+        account.set_enabled(false);
+        account.set_enabled(true);
+        let fresh = account.request_epoch().unwrap();
+        assert_ne!(fresh, epoch);
+        committed(epoch);
+        committed(fresh);
+        assert_eq!(
+            events.recv_timeout(Duration::from_secs(5)).unwrap(),
+            json!({ "ownerUserId": "1", "revision": revision })
+        );
+        assert!(events.try_recv().is_err());
+    }
 }

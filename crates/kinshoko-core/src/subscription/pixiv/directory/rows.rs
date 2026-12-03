@@ -11,7 +11,7 @@ use super::{
 };
 use crate::error_projection::Failure;
 use crate::library::SafeMode;
-use crate::subscription::{SourceId, Store, StoreError, Subscription, Target};
+use crate::subscription::{SourceId, Store, StoreError, Subscription};
 
 /// 关注名单里的一位画师（已在已提交的一代与正在读的这一轮之间取好）。
 struct Member {
@@ -232,11 +232,12 @@ fn combine(
     let mut subscribed: HashMap<String, Subscription> = HashMap::new();
     let mut subscribed_order = Vec::new();
     for subscription in subscriptions {
-        if let Target::PixivArtist { user_id } = &subscription.target
-            && !subscribed.contains_key(user_id)
+        // 按归一后的 ID 认画师，与关注名单里的 ID 写法相同。
+        if let Some(user_id) = subscription.target.pixiv_artist()
+            && !subscribed.contains_key(&user_id)
         {
             subscribed_order.push(user_id.clone());
-            subscribed.insert(user_id.clone(), subscription);
+            subscribed.insert(user_id, subscription);
         }
     }
     let written: HashMap<&str, &Write> = writes.iter().map(|w| (w.artist_id.as_str(), w)).collect();

@@ -18,6 +18,8 @@ import { useBackendMirror, useMirrorErrorReport } from "./useBackendMirror";
  * - 设置里的安全模式变了时全部重读（版本号不变，但预览要重新按安全模式取舍）。
  * - 写入成功后后端回完整快照，比手里这份不旧时直接接受，在途的旧读取盖不掉它。比已经通知到的版本旧、
  *   或写入途中设置里的安全模式变过时不接受：接受会作废正在读的那一份更新的目录。
+ * - 写入途中目录全部卸下又挂上（监听断开过）时，写入的结果与冲突都不作数：断开期间的推送与设置变化
+ *   都没收到，比不出新旧；重新挂上时已经重读。
  * - 写入报冲突（别处改过）时重读：后端没写，也就不会推版本号。
  */
 export type ArtistDirectoryKey = `${string}|${"safe" | "open"}`;
@@ -38,6 +40,8 @@ class OtherAccount extends Error {}
 const notified = new Map<string, number>();
 /** 设置里的安全模式变过几次。 */
 let settingGeneration = 0;
+/** 镜像的事件监听挂上过几次：每挂上一次是一段新的订阅期，上一段发出的写入结果不带进来。 */
+let lifecycle = 0;
 
 const artistDirectoryMirror = createBackendMirror<ArtistDirectoryKey, ArtistDirectorySnapshot>({
   read: async (key) => {
@@ -48,6 +52,7 @@ const artistDirectoryMirror = createBackendMirror<ArtistDirectoryKey, ArtistDire
   },
   stale: (error) => error instanceof OtherAccount,
   listen: async (invalidate, _accept, activeKeys) => {
+    const attached = ++lifecycle;
     const stops = await Promise.all([
       onArtistDirectory((change) => {
         const before = notified.get(change.ownerUserId) ?? -1;
@@ -68,32 +73,43 @@ const artistDirectoryMirror = createBackendMirror<ArtistDirectoryKey, ArtistDire
     ]);
     return () => {
       for (const stop of stops) stop();
-      notified.clear();
+      // 晚到的退订（已经又挂上了一段）不清下一段记下的版本号。
+      if (attached === lifecycle) notified.clear();
     };
   },
 });
 
-/** 现在的安全模式设置代次；写入发出前记下，交给 {@link acceptArtistDirectory}。 */
-export function artistDirectorySetting(): number {
-  return settingGeneration;
+/** 写入发出时的设置代次与订阅期。 */
+export type ArtistDirectoryStamp = { readonly setting: number; readonly lifecycle: number };
+
+/** 写入发出前记下，交给 {@link acceptArtistDirectory}。 */
+export function artistDirectoryStamp(): ArtistDirectoryStamp {
+  return { setting: settingGeneration, lifecycle };
+}
+
+/** 发出之后目录全部卸下又挂上过：这一段订阅期已经自己重读，旧一段的写入结果不作数。 */
+function fromEarlierLifecycle(sent: ArtistDirectoryStamp): boolean {
+  return sent.lifecycle !== lifecycle;
 }
 
 /**
  * 写入或其他入口拿到的完整快照：是这个键的账号、且不比手里的旧，才接受；否则不动。
- * - 发出之后设置里的安全模式变过（`sentAtSetting` 不是现在的代次），或比已经通知到的版本旧：
+ * - 发出之后目录全部卸下又挂上过（`sent` 的订阅期不是现在这一段）：不接受，也不重读。
+ * - 发出之后设置里的安全模式变过（`sent` 的设置代次不是现在的），或比已经通知到的版本旧：
  *   正在读的那一份更新，不接受，免得作废它；没有在读时重读。
  * - 手里这份已按安全模式投影、送来的却没有时（设置的推送还没到），不接受，改为重读。
  */
 export function acceptArtistDirectory(
   key: ArtistDirectoryKey,
   snapshot: ArtistDirectorySnapshot,
-  sentAtSetting: number = settingGeneration,
+  sent: ArtistDirectoryStamp = artistDirectoryStamp(),
 ): void {
+  if (fromEarlierLifecycle(sent)) return;
   const { owner } = parseKey(key);
   if (snapshot.context.ownerUserId !== owner) return;
   const { value: held, refreshing } = artistDirectoryMirror.snapshot(key);
   if (held && held.revision > snapshot.revision) return;
-  const superseded = sentAtSetting !== settingGeneration || snapshot.revision < (notified.get(owner) ?? -1);
+  const superseded = sent.setting !== settingGeneration || snapshot.revision < (notified.get(owner) ?? -1);
   if (superseded) {
     if (!refreshing) artistDirectoryMirror.invalidate(key);
     return;
@@ -149,16 +165,16 @@ export function useArtistDirectory({
   const sync = useCallback((intent: DirectoryIntent) => artistDirectorySync(intent), []);
   const setSubscriptions = useCallback(
     async (desired: DesiredArtist[]) => {
-      const sentAtSetting = artistDirectorySetting();
+      const sent = artistDirectoryStamp();
       try {
         const next = await artistSubscriptionsSet(desired, safeMode);
-        acceptArtistDirectory(key, next, sentAtSetting);
+        acceptArtistDirectory(key, next, sent);
         return next;
       } catch (error) {
         // 别处改过这些订阅：后端什么也没写、不会推版本号，自己重读最新的一份。
-        if (isErrorCode(error, "subscriptionUnknown") || isErrorCode(error, "alreadySubscribed")) {
-          artistDirectoryMirror.invalidate(key);
-        }
+        // 途中卸下又挂上过时不用：挂上时已经重读。
+        const conflict = isErrorCode(error, "subscriptionUnknown") || isErrorCode(error, "alreadySubscribed");
+        if (conflict && !fromEarlierLifecycle(sent)) artistDirectoryMirror.invalidate(key);
         throw error;
       }
     },

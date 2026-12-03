@@ -140,13 +140,14 @@ pub fn manage(app: &AppHandle) {
     };
     let subscriptions_on = enabled(app);
     let account = Arc::new(PixivAccount::open(&dir, subscriptions_on));
+    let directory = Arc::new(ArtistDirectory::new(store.clone(), account.clone()));
     let requests = Arc::new(PixivRequests::new(
         account.clone(),
         pacers,
         store.clone(),
         now_ms,
+        directory::profiles_committed(app.clone(), directory.clone()),
     ));
-    let directory = Arc::new(ArtistDirectory::new(store.clone(), account.clone()));
     // 上次退出登录或换号时没删完的关注记录：只留现在保存的这个账号的。
     let saved_owner = match account.state() {
         LoginState::LoggedIn { account } | LoginState::Expired { account } => Some(account.user_id),
@@ -222,7 +223,7 @@ fn publish(app: &AppHandle) {
     publish_notice(app, AppNotice::SubscriptionStatus(status));
     // 订阅名单不论从哪个入口改都会推订阅状态；目录按版本号决定要不要重读。
     if let Ok(epoch) = state.account.request_epoch() {
-        directory::publish_directory(app, &state, epoch);
+        directory::publish_directory(app, &state.directory, epoch);
     }
 }
 
