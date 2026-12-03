@@ -175,8 +175,7 @@
   outline-offset: var(--focus-inset);
 }
 .desk-group-thumb {
-  display: grid;
-  place-items: center;
+  display: block;
   box-sizing: border-box;
   width: 100%;
   aspect-ratio: 1;
@@ -194,6 +193,11 @@
   height: 100%;
   display: block;
   object-fit: cover;
+}
+/* 封印、缺图：小圆锁或警示图标放在正中。 */
+.desk-group-thumb:is(.is-sealed, .is-missing) {
+  display: grid;
+  place-items: center;
 }
 .desk-group-thumb.is-sealed {
   background: var(--veil);
