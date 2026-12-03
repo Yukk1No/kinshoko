@@ -61,7 +61,7 @@ impl HookDiagnostics {
                 crate::run_log::warn(
                     site,
                     format_args!(
-                        "{}，{}光标在钉图上 {}，Esc 可拦 {}，该键可拦 {}，菜单打开 {}，注入 {}，此前有键按住 {}，按着 Shift {} Ctrl {} Alt {} Win {}，{}",
+                        "{}，{}光标命中可接收输入的钉图 {}，Esc 可拦 {}，该键可拦 {}，菜单打开 {}，注入 {}，此前有键按住 {}，按着 Shift {} Ctrl {} Alt {} Win {}，{}",
                         shortcut_name(key),
                         detail,
                         context.over_pin,
@@ -147,10 +147,10 @@ fn integrity_label(integrity: Integrity) -> String {
         Integrity::Level(rid) => {
             let label = match rid {
                 ..0x1000 => "不受信任",
-                ..0x2000 => "低",
-                ..0x3000 => "中",
-                ..0x4000 => "高",
-                ..0x5000 => "系统",
+                0x1000..0x2000 => "低",
+                0x2000..0x3000 => "中",
+                0x3000..0x4000 => "高",
+                0x4000..0x5000 => "系统",
                 _ => "受保护或更高",
             };
             format!("{label}（{rid:#x}）")
