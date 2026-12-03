@@ -24,10 +24,13 @@ mod types;
 pub mod windows;
 
 pub use displays::{Display, scale_from_dpi};
-pub use keys::{EscPass, Key, PinKeys};
+pub use keys::{Key, KeyContext, MenuKeyGate, MenuKeyTicket, PinKeys};
 pub use kinshoko_core::desktop::ScreenRect;
 pub use kinshoko_core::desktop::frame::{PointerButton, PointerKind};
-pub use types::{HookEvent, PinCursor, PinId, PinInput, Pointer, PointerEvent, ShellError};
+pub use types::{
+    HookEvent, HookFailure, KeyHandoff, PinCursor, PinId, PinInput, Pointer, PointerEvent,
+    Reinstall, ShellError,
+};
 
 /// 平台层。所有方法都在界面线程上调（Windows 上是 Tauri 的主线程，窗口由它的消息循环分发）。
 ///

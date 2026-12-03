@@ -17,11 +17,22 @@ impl Rig {
     }
 
     fn menus(&mut self) -> usize {
+        self.menu_tickets().len()
+    }
+
+    fn menu_tickets(&mut self) -> Vec<MenuKeyTicket> {
         self.o
             .take_effects()
-            .iter()
-            .filter(|e| matches!(e, Effect::Menu(k) if k == "marker"))
-            .count()
+            .into_iter()
+            .filter_map(|effect| match effect {
+                Effect::Menu {
+                    pin,
+                    reveal: false,
+                    keys,
+                } if pin == "marker" => Some(keys),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -29,12 +40,53 @@ impl Rig {
 fn the_right_button_opens_the_menu_and_the_hook_stops_taking_keys_until_it_closes() {
     let mut r = Rig::shown();
     r.pointer((150, 150), PointerEvent::Down(PointerButton::Secondary));
-    assert_eq!(r.menus(), 1);
-    assert_eq!(r.shell_calls(), [Call::Keys(PinKeys::none())]);
-    r.o.menu_closed();
-    assert_eq!(r.shell_calls(), [Call::Keys(PinKeys::new(KEYS))]);
-    r.o.menu_closed();
-    assert_eq!(r.shell_calls(), [], "已经恢复过");
+    let mut menus = r.menu_tickets();
+    assert_eq!(menus.len(), 1);
+    assert!(r.o.shell().keys().is_empty());
+    drop(menus.pop().unwrap());
+    assert!(r.o.shell().keys().contains(Key::Escape));
+}
+
+#[test]
+fn closing_the_old_menu_does_not_restore_keys_for_a_new_request() {
+    let mut r = Rig::shown();
+    let down = PointerEvent::Down(PointerButton::Secondary);
+    r.pointer((150, 150), down);
+    let old = r.menu_tickets().pop().unwrap();
+    assert!(old.activate());
+    r.wait(1000);
+    r.pointer((150, 150), down);
+    let new = r.menu_tickets().pop().unwrap();
+    drop(old);
+    assert!(r.o.shell().keys().is_empty());
+    assert!(new.activate());
+    drop(new);
+    assert!(r.o.shell().keys().contains(Key::Escape));
+}
+
+#[test]
+fn queued_esc_and_r_are_ignored_while_the_menu_is_open_and_logged_once_each() {
+    let mut r = Rig::shown();
+    r.pointer((150, 150), PointerEvent::Down(PointerButton::Secondary));
+    let menu = r.menu_tickets().pop().unwrap();
+
+    for _ in 0..2 {
+        r.key(Key::Escape, false);
+        r.key(Key::Letter('R'), false);
+    }
+    let effects = r.o.take_effects();
+    assert!(matches!(
+        &effects[..],
+        [Effect::Warn(_, esc), Effect::Warn(_, rotate)]
+            if esc.starts_with("Esc") && rotate.starts_with("R")
+    ));
+
+    drop(menu);
+    r.key(Key::Escape, false);
+    assert_eq!(
+        r.o.take_effects(),
+        [Effect::CloseRequested("marker".into())]
+    );
 }
 
 #[test]
@@ -44,7 +96,6 @@ fn the_pen_barrel_opens_the_menu_once_per_press() {
     r.press(PointerKind::Pen, (150, 150), down);
     r.press(PointerKind::Pen, (150, 150), down);
     assert_eq!(r.menus(), 1, "同一次按下引出的两个事件只开一次");
-    r.o.menu_closed();
     r.wait(1000);
     r.press(PointerKind::Pen, (150, 150), down);
     assert_eq!(r.menus(), 1);
@@ -78,7 +129,6 @@ fn touch_holds_too_but_not_the_mouse_or_a_drag() {
     );
     r.wait(u64::from(HOLD_MS));
     assert_eq!(r.menus(), 1);
-    r.o.menu_closed();
     r.press(
         PointerKind::Touch,
         (150, 150),

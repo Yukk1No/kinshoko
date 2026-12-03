@@ -33,10 +33,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::foreground;
 use super::input::{key_from_vk, pack_key, vk_from_key};
-use crate::keys::{HitTable, Key, KeyGate, Mods, Verdict, esc_pass, late_ms};
+use crate::keys::{HitTable, Key, KeyContext, KeyGate, Mods, Verdict, late_ms};
+use crate::{HookEvent, HookFailure, KeyHandoff, Reinstall};
 
-/// 钩子线程自己的消息：重装钩子，`wParam` 为晚了多少毫秒。
-const WM_REINSTALL: u32 = WM_APP + 1;
+/// 回调返回后，在消息循环里处理键盘诊断与重装。
+const WM_WORK: u32 = WM_APP + 1;
 /// 两次重装至少隔这么久（一阵卡顿里每个按键都会晚）。
 const REINSTALL_GAP: Duration = Duration::from_secs(1);
 /// 松开 Alt 前补的键：没有分配用途的虚拟键码（与 AutoHotkey 的“菜单遮罩”相同）。
@@ -51,17 +52,13 @@ pub(super) fn alt_used() {
 
 /// 兜底：系统移除钩子之后不再有回调，晚到的回调也就看不到。每隔这么久没有按着的键时悄悄重装一次。
 const REFRESH_MS: u32 = 30_000;
-/// 放行的 Esc 两次记日志至少隔这么久（按住不放的自动重复、连按都只记一次）。
-const ESC_REPORT_GAP: Duration = Duration::from_secs(2);
+const REPORT_GAP: Duration = Duration::from_secs(2);
 
 /// 发给宿主窗口的消息号。
 #[derive(Clone, Copy)]
 pub(super) struct Messages {
     /// 拦下的按键，参数见 [`pack_key`]。
     pub key: u32,
-    /// 钩子状况：`wParam` 0 为已重装（`lParam` 晚了多少毫秒），1 为装不上（`lParam` 错误码），
-    /// 2 为放行了 Esc（`lParam` 见 `EscPass::pack`），3 为前台换成权限更高的程序。
-    pub status: u32,
     /// Alt 按下（`wParam` 1）或松开（0）。
     pub alt: u32,
 }
@@ -70,6 +67,19 @@ struct Shared {
     table: Mutex<Arc<HitTable>>,
     target: isize,
     messages: Messages,
+    report: Box<dyn Fn(HookEvent) + Send + Sync>,
+}
+
+#[derive(Default)]
+struct Reports {
+    /// Esc、R 和其他钉图键各有一组槽。同种异常在两秒内只记一次。
+    slots: [[ReportSlot; 4]; 3],
+}
+
+#[derive(Default)]
+struct ReportSlot {
+    last: Option<Instant>,
+    pending: Option<(Key, KeyHandoff, KeyContext)>,
 }
 
 thread_local! {
@@ -78,8 +88,9 @@ thread_local! {
     static THREAD: Cell<u32> = const { Cell::new(0) };
     /// 上一次报出的 Alt 状态（按住不放的自动重复不再报）。
     static ALT: Cell<bool> = const { Cell::new(false) };
-    /// 上一次记下放行的 Esc 的时间。
-    static ESC_REPORTED: Cell<Option<Instant>> = const { Cell::new(None) };
+    static REPORTS: RefCell<Reports> = RefCell::new(Reports::default());
+    static LATE: Cell<Option<u32>> = const { Cell::new(None) };
+    static ALT_POST_ERROR: Cell<Option<i32>> = const { Cell::new(None) };
 }
 
 pub(super) struct Hook {
@@ -89,18 +100,32 @@ pub(super) struct Hook {
 }
 
 impl Hook {
-    pub fn start(target: HWND, messages: Messages) -> Hook {
+    pub fn start(
+        target: HWND,
+        messages: Messages,
+        report: impl Fn(HookEvent) + Send + Sync + 'static,
+    ) -> Hook {
         let shared = Arc::new(Shared {
             table: Mutex::new(Arc::new(HitTable::default())),
             target: target.0 as isize,
             messages,
+            report: Box::new(report),
         });
         let (tx, rx) = mpsc::channel();
         let s = shared.clone();
-        let thread = std::thread::Builder::new()
+        let thread = match std::thread::Builder::new()
             .name("pin-shell keyboard hook".into())
             .spawn(move || run(s, tx))
-            .ok();
+        {
+            Ok(thread) => Some(thread),
+            Err(error) => {
+                (shared.report)(HookEvent::Failed {
+                    stage: HookFailure::StartThread,
+                    code: error.raw_os_error().unwrap_or_default(),
+                });
+                None
+            }
+        };
         let thread_id = if thread.is_some() {
             rx.recv().unwrap_or(0)
         } else {
@@ -115,9 +140,14 @@ impl Hook {
 
     /// 换上新的表（钉图窗口、拦哪些键）。
     pub fn publish(&self, table: HitTable) {
-        if let Ok(mut t) = self.shared.table.lock() {
-            *t = Arc::new(table);
-        }
+        let table = Arc::new(table);
+        let old = self
+            .shared
+            .table
+            .lock()
+            .ok()
+            .map(|mut t| std::mem::replace(&mut *t, table));
+        drop(old);
     }
 }
 
@@ -141,16 +171,24 @@ impl Drop for Hook {
     }
 }
 
-fn post(shared: &Shared, msg: u32, wp: usize, lp: isize) {
-    // SAFETY：只投递消息；宿主窗口已销毁时投递失败，忽略。
+fn post(shared: &Shared, msg: u32, wp: usize, lp: isize) -> Result<(), i32> {
+    // SAFETY：只投递消息，不等宿主处理。
     unsafe {
-        let _ = PostMessageW(
+        PostMessageW(
             Some(HWND(shared.target as *mut _)),
             msg,
             WPARAM(wp),
             LPARAM(lp),
-        );
+        )
     }
+    .map_err(|e| e.code().0)
+}
+
+fn failed(shared: &Shared, stage: HookFailure, error: windows::core::Error) {
+    (shared.report)(HookEvent::Failed {
+        stage,
+        code: error.code().0,
+    });
 }
 
 fn install(shared: &Shared) -> Option<HHOOK> {
@@ -158,7 +196,7 @@ fn install(shared: &Shared) -> Option<HHOOK> {
     match unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(callback), None, 0) } {
         Ok(h) => Some(h),
         Err(e) => {
-            post(shared, shared.messages.status, 1, e.code().0 as isize);
+            failed(shared, HookFailure::Install, e);
             None
         }
     }
@@ -177,43 +215,81 @@ fn run(shared: Arc<Shared>, ready: mpsc::Sender<u32>) {
     SHARED.with(|s| *s.borrow_mut() = Some(shared.clone()));
     let _ = ready.send(me);
     let mut hook = install(&shared);
-    let _watch = foreground::Watch::start(elevated_foreground);
+    let _watch = foreground::Watch::start(foreground_changed)
+        .map_err(|e| failed(&shared, HookFailure::ForegroundWatch, e))
+        .ok();
     let mut last_reinstall: Option<Instant> = None;
+    let mut last_alt_failure: Option<Instant> = None;
     // SAFETY：线程计时器，到时往本线程的队列放 WM_TIMER。
-    unsafe { SetTimer(None, 0, REFRESH_MS, None) };
+    let timer = unsafe { SetTimer(None, 0, REFRESH_MS, None) };
+    if timer == 0 {
+        failed(
+            &shared,
+            HookFailure::RefreshTimer,
+            windows::core::Error::from_thread(),
+        );
+    }
     let mut msg = MSG::default();
-    // SAFETY：`msg` 由本函数持有；GetMessageW 出错（-1）或收到 WM_QUIT（0）时退出。
-    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
-        let report = match msg.message {
-            WM_REINSTALL if last_reinstall.is_none_or(|t| t.elapsed() >= REINSTALL_GAP) => true,
-            WM_TIMER => {
-                // 钩子被移除期间松开的键收不到松开，按物理状态清掉，否则兜底永远等不到空闲。
-                let idle = GATE.with(|g| {
-                    let mut g = g.borrow_mut();
-                    g.forget_released(|key| held(vk_from_key(key) as u16));
-                    g.idle()
-                });
-                if !idle {
-                    continue;
-                }
-                false
-            }
-            _ => continue,
-        };
-        last_reinstall = Some(Instant::now());
-        if let Some(h) = hook.take() {
-            // SAFETY：`h` 是本线程装的钩子；已被系统移除时这里返回失败，忽略。
-            let _ = unsafe { UnhookWindowsHookEx(h) };
+    loop {
+        // SAFETY：`msg` 由本函数持有；-1 是错误，0 是正常退出。
+        let result = unsafe { GetMessageW(&mut msg, None, 0, 0) }.0;
+        if result < 0 {
+            failed(
+                &shared,
+                HookFailure::MessageLoop,
+                windows::core::Error::from_thread(),
+            );
         }
+        flush_reports(&shared);
+        if let Some(code) = ALT_POST_ERROR.take()
+            && last_alt_failure.is_none_or(|at| at.elapsed() >= REPORT_GAP)
+        {
+            last_alt_failure = Some(Instant::now());
+            (shared.report)(HookEvent::Failed {
+                stage: HookFailure::AltPost,
+                code,
+            });
+        }
+        if result <= 0 {
+            break;
+        }
+        let late = LATE
+            .take()
+            .filter(|_| last_reinstall.is_none_or(|at| at.elapsed() >= REINSTALL_GAP));
+        let periodic = msg.message == WM_TIMER && msg.wParam.0 == timer;
+        if !(late.is_some() || periodic && keys_idle()) {
+            continue;
+        }
+        last_reinstall = Some(Instant::now());
+        let removed = hook.take().map(|h| {
+            // SAFETY：`h` 是本线程装的钩子；可能已被系统移除。
+            unsafe { UnhookWindowsHookEx(h) }
+        });
         hook = install(&shared);
-        if report && hook.is_some() {
-            post(&shared, shared.messages.status, 0, msg.wParam.0 as isize);
+        if hook.is_some() {
+            let reason = late.map(Reinstall::Late).or_else(|| match removed {
+                None => Some(Reinstall::Missing(None)),
+                Some(Err(e)) => Some(Reinstall::Missing(Some(e.code().0))),
+                Some(Ok(())) => None,
+            });
+            if let Some(reason) = reason {
+                (shared.report)(HookEvent::Reinstalled(reason));
+            }
         }
     }
     if let Some(h) = hook {
         // SAFETY：同上。
         let _ = unsafe { UnhookWindowsHookEx(h) };
     }
+}
+
+fn keys_idle() -> bool {
+    // 钩子被移除期间松开的键收不到松开，按物理状态清掉，否则兜底永远等不到空闲。
+    GATE.with(|g| {
+        let mut g = g.borrow_mut();
+        g.forget_released(|key| held(vk_from_key(key) as u16));
+        g.idle()
+    })
 }
 
 fn held(vk: u16) -> bool {
@@ -226,11 +302,10 @@ unsafe extern "system" fn callback(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
         // SAFETY：HC_ACTION 时 lParam 指向系统给的 KBDLLHOOKSTRUCT，回调期间有效。
         let k = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
         // SAFETY：无参数。
-        if let Some(late) = late_ms(k.time, unsafe { GetTickCount() }) {
-            let me = THREAD.with(Cell::get);
-            // SAFETY：只投递一条线程消息给本线程。
-            let _ =
-                unsafe { PostThreadMessageW(me, WM_REINSTALL, WPARAM(late as usize), LPARAM(0)) };
+        if let Some(late) = late_ms(k.time, unsafe { GetTickCount() })
+            && LATE.replace(Some(late)).is_none()
+        {
+            wake_reports();
         }
         let down = matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         // 自己补发的键（见 `alt`）原样放行。
@@ -238,7 +313,7 @@ unsafe extern "system" fn callback(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
         if is_alt(k.vkCode) && !injected && alt(k.vkCode, down) {
             return LRESULT(1);
         }
-        if decide(k.vkCode, down) == Some(true) {
+        if decide(k.vkCode, down, injected) {
             return LRESULT(1);
         }
     }
@@ -258,8 +333,11 @@ fn alt(vk: u32, down: bool) -> bool {
         if down {
             ALT_USED.store(false, Ordering::Relaxed);
         }
-        if let Some(shared) = SHARED.with(|s| s.borrow().clone()) {
-            post(&shared, shared.messages.alt, usize::from(down), 0);
+        if let Some(shared) = SHARED.with(|s| s.borrow().clone())
+            && let Err(code) = post(&shared, shared.messages.alt, usize::from(down), 0)
+            && ALT_POST_ERROR.replace(Some(code)).is_none()
+        {
+            wake_reports();
         }
     }
     if down || !ALT_USED.swap(false, Ordering::Relaxed) {
@@ -292,63 +370,119 @@ fn alt(vk: u32, down: bool) -> bool {
     sent as usize == inputs.len()
 }
 
-/// 拦不拦（Some(true) 拦）；不是钉图认的键直接 None，不碰锁也不取光标。
-fn decide(vk: u32, down: bool) -> Option<bool> {
-    let key = key_from_vk(vk)?;
-    let shared = SHARED.with(|s| s.borrow().clone())?;
-    let verdict = if down {
-        let table = shared.table.lock().ok()?.clone();
-        let mut p = POINT::default();
-        // SAFETY：`p` 由本函数持有。
-        unsafe { GetCursorPos(&mut p) }.ok()?;
-        let mods = Mods {
-            shift: held(VK_SHIFT.0),
-            ctrl: held(VK_CONTROL.0),
-            alt: held(VK_MENU.0),
-            win: held(VK_LWIN.0) || held(VK_RWIN.0),
-        };
-        let verdict = GATE.with(|g| g.borrow_mut().down(&table, Some(key), (p.x, p.y), mods));
-        if key == Key::Escape && verdict == Verdict::Pass {
-            report_esc(&shared, &table, (p.x, p.y), mods);
-        }
-        verdict
-    } else {
-        GATE.with(|g| g.borrow_mut().up(Some(key)))
+/// 不是钉图认的键直接放行，不碰表也不取光标。
+fn decide(vk: u32, down: bool, injected: bool) -> bool {
+    let Some(key) = key_from_vk(vk) else {
+        return false;
     };
-    match verdict {
-        Verdict::Pass => Some(false),
-        Verdict::Swallow(captured) => {
-            if let Some(c) = captured {
-                let (wp, lp) = pack_key(c);
-                post(&shared, shared.messages.key, wp, lp);
-            }
-            Some(true)
-        }
+    if !down {
+        return matches!(
+            GATE.with(|g| g.borrow_mut().up(Some(key))),
+            Verdict::Swallow(_)
+        );
     }
-}
-
-/// 屏幕上有钉图时放行了 Esc：报给编排写日志（隔 [`ESC_REPORT_GAP`] 才再报）。
-fn report_esc(shared: &Shared, table: &HitTable, at: (i32, i32), mods: Mods) {
-    let Some(pass) = esc_pass(table, at, mods) else {
-        return;
-    };
-    if ESC_REPORTED
-        .with(Cell::get)
-        .is_some_and(|t| t.elapsed() < ESC_REPORT_GAP)
-    {
-        return;
-    }
-    ESC_REPORTED.with(|t| t.set(Some(Instant::now())));
-    post(shared, shared.messages.status, 2, pass.pack() as isize);
-}
-
-/// 前台换成权限更高的程序：屏幕上有钉图时报给编排，程序名随消息排进 `foreground::queue_exe`。
-fn elevated_foreground(exe: String) {
     let Some(shared) = SHARED.with(|s| s.borrow().clone()) else {
-        return;
+        return false;
     };
-    if shared.table.lock().is_ok_and(|t| !t.pins.is_empty()) {
-        foreground::queue_exe(exe);
-        post(&shared, shared.messages.status, 3, 0);
+    let Ok(table) = shared.table.lock().map(|table| table.clone()) else {
+        return false;
+    };
+    let mut p = POINT::default();
+    // SAFETY：`p` 由本函数持有。
+    let cursor = unsafe { GetCursorPos(&mut p) };
+    let mods = Mods {
+        shift: held(VK_SHIFT.0),
+        ctrl: held(VK_CONTROL.0),
+        alt: held(VK_MENU.0),
+        win: held(VK_LWIN.0) || held(VK_RWIN.0),
+    };
+    let hit = table.hit(key, cursor.as_ref().ok().map(|()| (p.x, p.y)));
+    let (held, outcome) = GATE.with(|g| {
+        let mut g = g.borrow_mut();
+        let held = !g.idle();
+        let outcome = match cursor {
+            Ok(()) => g.dispatch_down(hit, key, mods, |captured| {
+                let (wp, lp) = pack_key(captured);
+                post(&shared, shared.messages.key, wp, lp).map_err(KeyHandoff::PostFailed)
+            }),
+            Err(error) => {
+                g.forward_down(key);
+                Err(KeyHandoff::CursorUnavailable(error.code().0))
+            }
+        };
+        (held, outcome)
+    });
+    let (swallow, handoff) = match outcome {
+        Ok(Verdict::Swallow(Some(_))) => return true,
+        Ok(Verdict::Swallow(None)) => (true, KeyHandoff::SuppressedRepeat),
+        Ok(Verdict::Pass) => (false, KeyHandoff::Passed),
+        Err(handoff) => (false, handoff),
+    };
+    if matches!(key, Key::Escape | Key::Letter('R')) || matches!(handoff, KeyHandoff::PostFailed(_))
+    {
+        let context = KeyContext::new(hit, &table.keys, mods, injected, held);
+        if context.worth_reporting(key, table.visible)
+            || matches!(handoff, KeyHandoff::PostFailed(_))
+            || (table.visible && matches!(handoff, KeyHandoff::CursorUnavailable(_)))
+        {
+            report_key(key, handoff, context);
+        }
+    }
+    swallow
+}
+
+fn wake_reports() {
+    // SAFETY：只投递一条线程消息给本线程。队列满时已有消息或定时器会处理暂存的诊断。
+    let _ = unsafe { PostThreadMessageW(THREAD.get(), WM_WORK, WPARAM(0), LPARAM(0)) };
+}
+
+fn report_key(key: Key, handoff: KeyHandoff, context: KeyContext) {
+    let kind = match key {
+        Key::Escape => 0,
+        Key::Letter('R') => 1,
+        _ => 2,
+    };
+    let stage = match handoff {
+        KeyHandoff::Passed => 0,
+        KeyHandoff::SuppressedRepeat => 1,
+        KeyHandoff::PostFailed(_) => 2,
+        KeyHandoff::CursorUnavailable(_) => 3,
+    };
+    let needs_wake = REPORTS.with_borrow_mut(|report| {
+        let slot = &mut report.slots[kind][stage];
+        if slot.pending.is_some() || slot.last.is_some_and(|at| at.elapsed() < REPORT_GAP) {
+            return false;
+        }
+        slot.last = Some(Instant::now());
+        slot.pending = Some((key, handoff, context));
+        true
+    });
+    if needs_wake {
+        wake_reports();
+    }
+}
+
+fn flush_reports(shared: &Shared) {
+    let pending = REPORTS.with_borrow_mut(|report| {
+        report
+            .slots
+            .each_mut()
+            .map(|group| group.each_mut().map(|slot| slot.pending.take()))
+    });
+    let mut foreground = None;
+    for (key, handoff, context) in pending.into_iter().flatten().flatten() {
+        let foreground_pid = *foreground.get_or_insert_with(foreground::current_pid);
+        (shared.report)(HookEvent::Key {
+            key,
+            handoff,
+            context,
+            foreground_pid,
+        });
+    }
+}
+
+fn foreground_changed(pid: u32) {
+    if let Some(shared) = SHARED.with(|s| s.borrow().clone()) {
+        (shared.report)(HookEvent::Foreground { pid });
     }
 }

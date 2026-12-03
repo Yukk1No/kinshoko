@@ -15,6 +15,7 @@ use kinshoko_core::desktop::ScreenRect;
 use kinshoko_core::desktop::{PinMenu, PinMenuOpen, menu_surface};
 use kinshoko_core::diagnostics::{LogEvent, WindowKind};
 use kinshoko_core::error_projection::ErrorKind;
+use pin_shell::{MenuKeyGate, MenuKeyTicket};
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
     WindowEvent,
@@ -31,45 +32,83 @@ pub const MENU_WINDOW: &str = "desktop-menu";
 #[derive(Default)]
 pub struct MenuState {
     generation: u32,
-    open: Option<PinMenuOpen>,
+    open: Option<OpenMenu>,
     previous_foreground: Option<isize>,
+    /// 菜单窗口会复用，钉图宿主重建时也要使用同一份代次状态。
+    pub(super) keys: MenuKeyGate,
+}
+
+struct OpenMenu {
+    request: PinMenuOpen,
+    // Dropping this ticket restores keys even if the dispatcher rejects the close.
+    keys: MenuKeyTicket,
+}
+
+impl MenuState {
+    fn take(&mut self, generation: u32) -> Option<(OpenMenu, Option<isize>)> {
+        if self.open.as_ref()?.request.generation != generation {
+            return None;
+        }
+        Some((self.open.take()?, self.previous_foreground.take()))
+    }
 }
 
 /// 在指针处为钉图弹出菜单。
-pub fn popup(app: &AppHandle, menu: PinMenu) -> Result<(), CommandError> {
-    #[cfg(windows)]
-    let previous_foreground = super::win32::foreground_window().map(|(hwnd, _)| hwnd);
-    #[cfg(not(windows))]
-    let previous_foreground = None;
+pub fn popup(app: &AppHandle, menu: PinMenu, keys: MenuKeyTicket) -> Result<(), CommandError> {
+    if !keys.is_current() {
+        return Ok(());
+    }
     let cursor = app.cursor_position().map_err(CommandError::system)?;
     let surface = menu_surface(
         (cursor.x.floor() as i32, cursor.y.floor() as i32),
         &pins::monitors(),
     )
     .ok_or_else(|| CommandError::new(ErrorKind::NoMonitor, "找不到显示器"))?;
-    let open = {
-        let mut menus = lock(&state(app).menu);
-        menus.generation = menus.generation.wrapping_add(1);
-        let open = PinMenuOpen {
-            generation: menus.generation,
-            surface,
-            menu,
-        };
-        menus.previous_foreground = foreground_for_popup(
-            menus.open.is_some(),
-            menus.previous_foreground,
-            previous_foreground,
-        );
-        menus.open = Some(open.clone());
-        open
-    };
+    // Windows 上 WebView2 需要从后台线程建窗口。窗口复用后的摆放、显示和隐藏都在界面线程排序。
     let window = match app.get_webview_window(MENU_WINDOW) {
         Some(window) => window,
-        None => build(app)?,
+        None => build(app).or_else(|error| app.get_webview_window(MENU_WINDOW).ok_or(error))?,
     };
-    place(&window, surface.window)?;
-    let _ = window_events::send(app, WindowRequest::DesktopMenu(&open));
-    Ok(())
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        #[cfg(windows)]
+        let previous_foreground = super::win32::foreground_window().map(|(hwnd, _)| hwnd);
+        #[cfg(not(windows))]
+        let previous_foreground = None;
+        let open = {
+            let mut menus = lock(&state(&handle).menu);
+            if !keys.activate() {
+                return;
+            }
+            menus.generation = menus.generation.wrapping_add(1);
+            let open = PinMenuOpen {
+                generation: menus.generation,
+                surface,
+                menu,
+            };
+            menus.previous_foreground = foreground_for_popup(
+                menus.open.is_some(),
+                menus.previous_foreground,
+                previous_foreground,
+            );
+            menus.open = Some(OpenMenu {
+                request: open.clone(),
+                keys,
+            });
+            open
+        };
+        // Set the new generation first because moving the window may cause a resize callback.
+        if let Err(error) = place(&window, surface.window) {
+            close_on_main(&handle, open.generation);
+            crate::run_log::warn("无法摆放钉图菜单", error);
+            return;
+        }
+        if let Err(error) = window_events::send(&handle, WindowRequest::DesktopMenu(&open)) {
+            close_on_main(&handle, open.generation);
+            crate::run_log::warn("无法把钉图菜单交给页面", error);
+        }
+    })
+    .map_err(CommandError::system)
 }
 
 fn foreground_for_popup(
@@ -123,7 +162,7 @@ fn keep_on_monitor(app: &AppHandle, size: PhysicalSize<u32>) {
     let Some(rect) = lock(&state(app).menu)
         .open
         .as_ref()
-        .map(|open| open.surface.window)
+        .map(|open| open.request.surface.window)
     else {
         return;
     };
@@ -136,49 +175,89 @@ fn keep_on_monitor(app: &AppHandle, size: PhysicalSize<u32>) {
 
 /// 此刻打开着的菜单（菜单窗口第一次建好、页面加载完时取）。
 pub fn current(app: &AppHandle) -> Option<PinMenuOpen> {
-    lock(&state(app).menu).open.clone()
+    lock(&state(app).menu)
+        .open
+        .as_ref()
+        .map(|open| open.request.clone())
 }
 
 /// 页面画好了第 `generation` 次菜单：显示菜单窗口并给它焦点。
 pub fn shown(app: &AppHandle, generation: u32) {
-    let current = lock(&state(app).menu)
-        .open
-        .as_ref()
-        .is_some_and(|open| open.generation == generation);
-    if current && let Some(window) = app.get_webview_window(MENU_WINDOW) {
-        let _ = window.show();
-        let _ = window.set_focus();
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || {
+        let current = lock(&state(&handle).menu)
+            .open
+            .as_ref()
+            .is_some_and(|open| open.request.generation == generation);
+        if !current {
+            return;
+        }
+        if let Some(window) = handle.get_webview_window(MENU_WINDOW) {
+            if let Err(error) = window.show().and_then(|()| window.set_focus()) {
+                close_on_main(&handle, generation);
+                crate::run_log::warn("无法显示钉图菜单或给它焦点", error);
+            }
+        } else {
+            lock(&state(&handle).menu).take(generation);
+            crate::run_log::warn("无法显示钉图菜单", "菜单窗口已不在");
+        }
+    }) {
+        release_after_dispatch_error(app, generation, error);
     }
 }
 
 /// 关掉第 `generation` 次菜单，返回它是哪个钉图的；不是此刻打开着的那一次时什么都不做。
 /// 菜单窗口拿着焦点时，焦点交回打开菜单之前的程序。
 pub fn close(app: &AppHandle, generation: u32) -> Option<String> {
-    let (open, previous_foreground) = {
-        let mut menus = lock(&state(app).menu);
-        if menus.open.as_ref()?.generation != generation {
-            return None;
-        }
-        (menus.open.take()?, menus.previous_foreground.take())
-    };
-    let pin = open.menu.pin;
-    if let Some(window) = app.get_webview_window(MENU_WINDOW) {
-        let focused = window.is_focused().unwrap_or(false);
-        let _ = window.hide();
-        crate::run_log::record(LogEvent::WindowHidden {
-            window: WindowKind::PinMenu,
-        });
-        pins::menu_closed(app);
-        super::edge::restore_menu_focus(focused, previous_foreground);
-    } else {
-        pins::menu_closed(app);
+    let (send, result) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || {
+        let _ = send.send(close_on_main(&handle, generation));
+    }) {
+        release_after_dispatch_error(app, generation, error);
+        return None;
     }
-    Some(pin)
+    match result.recv() {
+        Ok(pin) => pin,
+        Err(error) => {
+            release_after_dispatch_error(app, generation, error);
+            None
+        }
+    }
+}
+
+fn release_after_dispatch_error(app: &AppHandle, generation: u32, error: impl std::fmt::Display) {
+    if lock(&state(app).menu).take(generation).is_some() {
+        crate::run_log::warn(
+            "钉图菜单窗口操作未交给界面线程，已结束这次菜单的键盘接管",
+            error,
+        );
+    }
+}
+
+fn close_on_main(app: &AppHandle, generation: u32) -> Option<String> {
+    let (open, previous_foreground) = lock(&state(app).menu).take(generation)?;
+    let mut focused = false;
+    if let Some(window) = app.get_webview_window(MENU_WINDOW) {
+        focused = window.is_focused().unwrap_or(false);
+        match window.hide() {
+            Ok(()) => crate::run_log::record(LogEvent::WindowHidden {
+                window: WindowKind::PinMenu,
+            }),
+            Err(error) => crate::run_log::warn("无法隐藏钉图菜单", error),
+        }
+    }
+    drop(open.keys);
+    super::edge::restore_menu_focus(focused, previous_foreground);
+    Some(open.request.menu.pin)
 }
 
 /// 关掉此刻打开着的菜单（换一桌钉图之前，#591）。没有打开的菜单时什么都不做。
 pub fn close_open(app: &AppHandle) {
-    let generation = lock(&state(app).menu).open.as_ref().map(|o| o.generation);
+    let generation = lock(&state(app).menu)
+        .open
+        .as_ref()
+        .map(|o| o.request.generation);
     if let Some(generation) = generation {
         close(app, generation);
     }
@@ -201,7 +280,45 @@ fn place(window: &tauri::WebviewWindow, rect: ScreenRect) -> Result<(), CommandE
 
 #[cfg(test)]
 mod tests {
-    use super::foreground_for_popup;
+    use super::*;
+
+    #[test]
+    fn dispatch_failure_releases_only_the_matching_generation() {
+        let gate = pin_shell::MenuKeyGate::default();
+        let mut state = MenuState::default();
+        let keys = gate.open();
+        assert!(keys.activate());
+        state.open = Some(OpenMenu {
+            keys,
+            request: PinMenuOpen {
+                generation: 2,
+                surface: menu_surface(
+                    (0, 0),
+                    &[ScreenRect {
+                        x: 0,
+                        y: 0,
+                        width: 100,
+                        height: 100,
+                    }],
+                )
+                .unwrap(),
+                menu: PinMenu {
+                    pin: "pin".into(),
+                    capture: false,
+                    opacity: 100,
+                    locked: false,
+                    actual_size: true,
+                    veiled: false,
+                    can_collect: false,
+                    confirm_reveal: false,
+                },
+            },
+        });
+        assert!(state.take(1).is_none());
+        assert!(gate.is_open());
+        assert!(state.take(2).is_some());
+        assert!(!gate.is_open());
+    }
 
     #[test]
     fn replacing_a_menu_keeps_the_original_foreground() {

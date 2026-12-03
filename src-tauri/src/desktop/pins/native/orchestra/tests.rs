@@ -248,10 +248,8 @@ fn a_new_pin_is_drawn_once_its_image_arrives_then_shown() {
         o.render().calls,
         [RCall::Attach(A), RCall::Load(A, SourceSize::Width(500))]
     );
-    assert_eq!(
-        o.shell().take_calls(),
-        [Call::Keys(PinKeys::new(KEYS)), Call::Create(A)]
-    );
+    let keys = PinKeys::new(KEYS).with_menu_gate(o.menu_keys.clone());
+    assert_eq!(o.shell().take_calls(), [Call::Keys(keys), Call::Create(A)]);
 
     o.render_event(
         RenderEvent::Loaded {

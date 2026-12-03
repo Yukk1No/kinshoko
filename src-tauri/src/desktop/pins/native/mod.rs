@@ -13,6 +13,8 @@
 mod caption;
 #[cfg(windows)]
 mod courier;
+#[cfg(windows)]
+mod diagnostics;
 mod draw;
 #[cfg(windows)]
 mod host;
@@ -94,12 +96,6 @@ pub(super) fn frame(app: &AppHandle, frame: Frame) {
     host::post_existing(app, move |o| o.frame(frame, std::time::Instant::now()));
 }
 
-/// 钉图菜单关掉了（或没打开）：键盘钩子恢复拦键（任意线程）。
-#[cfg(windows)]
-pub(super) fn menu_closed(app: &AppHandle) {
-    host::post_existing(app, |o| o.menu_closed());
-}
-
 /// 菜单“整组移动”（#198）：下一次按下拖动时整组移动（任意线程）。
 #[cfg(windows)]
 pub(super) fn arm_group_move(app: &AppHandle) {
@@ -155,9 +151,6 @@ pub(super) fn open(app: &AppHandle, frame: Frame) {
 
 #[cfg(not(windows))]
 pub(super) fn frame(_: &AppHandle, _: Frame) {}
-
-#[cfg(not(windows))]
-pub(super) fn menu_closed(_: &AppHandle) {}
 
 #[cfg(not(windows))]
 pub(super) fn close(_: &AppHandle, _: &str) {}

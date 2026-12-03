@@ -3,6 +3,8 @@
 //! 回调只查表，不能卡住，否则系统会跳过、移除钩子。
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use kinshoko_core::desktop::ScreenRect;
 
@@ -24,24 +26,108 @@ pub enum Key {
 
 /// 光标在钉图上时拦下的键。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct PinKeys(BTreeSet<Key>);
+pub struct PinKeys {
+    keys: BTreeSet<Key>,
+    menu: Option<MenuKeyGate>,
+}
 
 impl PinKeys {
-    /// 什么都不拦（菜单打开时）。
+    /// 什么都不拦。
     pub fn none() -> PinKeys {
         PinKeys::default()
     }
 
     pub fn new(keys: impl IntoIterator<Item = Key>) -> PinKeys {
-        PinKeys(keys.into_iter().collect())
+        PinKeys {
+            keys: keys.into_iter().collect(),
+            menu: None,
+        }
+    }
+
+    pub fn with_menu_gate(mut self, menu: MenuKeyGate) -> Self {
+        self.menu = Some(menu);
+        self
     }
 
     pub fn contains(&self, key: Key) -> bool {
-        self.0.contains(&key)
+        !self.menu_open() && self.keys.contains(&key)
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.menu_open() || self.keys.is_empty()
+    }
+
+    pub(crate) fn menu_open(&self) -> bool {
+        self.menu.as_ref().is_some_and(MenuKeyGate::is_open)
+    }
+}
+
+/// 菜单请求与键盘钩子共用的状态。关菜单只释放当前代次，无需投递恢复拦键的消息。
+#[derive(Debug, Default)]
+struct MenuGenerations {
+    pending: AtomicU64,
+    open: AtomicU64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct MenuKeyGate(Arc<MenuGenerations>);
+
+impl PartialEq for MenuKeyGate {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for MenuKeyGate {}
+
+impl MenuKeyGate {
+    pub fn open(&self) -> MenuKeyTicket {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let generation = NEXT.fetch_add(1, Ordering::Relaxed);
+        self.0.pending.store(generation, Ordering::Release);
+        MenuKeyTicket {
+            gate: self.clone(),
+            generation,
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.0.pending.load(Ordering::Acquire) != 0 || self.0.open.load(Ordering::Acquire) != 0
+    }
+}
+
+/// 跟着菜单请求走。打开失败、消息被丢弃、菜单关掉时，释放当前代次。
+#[derive(Debug, PartialEq, Eq)]
+pub struct MenuKeyTicket {
+    gate: MenuKeyGate,
+    generation: u64,
+}
+
+impl MenuKeyTicket {
+    pub fn is_current(&self) -> bool {
+        self.gate.0.pending.load(Ordering::Acquire) == self.generation
+    }
+
+    /// 只在界面线程调用。替换失败时，旧菜单仍在，仍由旧菜单负责拦截。
+    pub fn activate(&self) -> bool {
+        if !self.is_current() {
+            return false;
+        }
+        self.gate.0.open.store(self.generation, Ordering::Release);
+        true
+    }
+}
+
+impl Drop for MenuKeyTicket {
+    fn drop(&mut self) {
+        for generation in [&self.gate.0.open, &self.gate.0.pending] {
+            let _ = generation.compare_exchange(
+                self.generation,
+                0,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+        }
     }
 }
 
@@ -50,6 +136,8 @@ impl PinKeys {
 pub(crate) struct HitTable {
     pub pins: Vec<(PinId, ScreenRect)>,
     pub keys: PinKeys,
+    /// 包含点击穿透的可见钉图。
+    pub visible: bool,
 }
 
 impl HitTable {
@@ -60,6 +148,25 @@ impl HitTable {
             .find(|(_, r)| contains(r, at))
             .map(|(pin, _)| *pin)
     }
+
+    pub fn hit(&self, key: Key, at: Option<(i32, i32)>) -> KeyHit {
+        let menu_open = self.keys.menu_open();
+        let enabled = !menu_open && self.keys.keys.contains(&key);
+        KeyHit {
+            pin: at
+                .filter(|_| enabled || matches!(key, Key::Escape | Key::Letter('R')))
+                .and_then(|at| self.pin_at(at)),
+            enabled,
+            menu_open,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct KeyHit {
+    pin: Option<PinId>,
+    enabled: bool,
+    menu_open: bool,
 }
 
 fn contains(r: &ScreenRect, (x, y): (i32, i32)) -> bool {
@@ -105,23 +212,43 @@ pub(crate) struct KeyGate {
 }
 
 impl KeyGate {
-    /// `key` 为 None 表示不是钉图认的键。带 Ctrl、Alt、Win 的组合键是给前台程序的，不拦。
-    pub fn down(
+    /// 宿主接下按键才拦。失败后，这次按下的自动重复与松开都归前台程序。
+    pub fn dispatch_down<E>(
         &mut self,
-        table: &HitTable,
-        key: Option<Key>,
-        at: (i32, i32),
+        hit: KeyHit,
+        key: Key,
         mods: Mods,
-    ) -> Verdict {
+        deliver: impl FnOnce(Captured) -> Result<(), E>,
+    ) -> Result<Verdict, E> {
+        let verdict = self.decide_down(hit, key, mods);
+        if let Verdict::Swallow(Some(captured)) = verdict
+            && let Err(error) = deliver(captured)
+        {
+            self.forward_down(key);
+            return Err(error);
+        }
+        Ok(verdict)
+    }
+
+    pub fn forward_down(&mut self, key: Key) {
+        self.held.insert(key, false);
+    }
+
+    /// `key` 为 None 表示不是钉图认的键。带 Ctrl、Alt、Win 的组合键是给前台程序的，不拦。
+    #[cfg(test)]
+    fn down(&mut self, table: &HitTable, key: Option<Key>, at: (i32, i32), mods: Mods) -> Verdict {
         let Some(key) = key else {
             return Verdict::Pass;
         };
-        let pin = table.pin_at(at);
+        self.decide_down(table.hit(key, Some(at)), key, mods)
+    }
+
+    fn decide_down(&mut self, hit: KeyHit, key: Key, mods: Mods) -> Verdict {
+        let pin = hit.pin.filter(|_| hit.enabled);
         match self.held.get(&key) {
             // 自动重复：跟着按下时的决定走；光标还在钉图上才交给编排。
             // 拦截表已关掉这个键（菜单打开了）：吞到松开为止，但不再交给钉图。
             Some(true) => {
-                let pin = pin.filter(|_| table.keys.contains(key));
                 return Verdict::Swallow(pin.map(|pin| Captured {
                     pin,
                     key,
@@ -132,7 +259,7 @@ impl KeyGate {
             Some(false) => return Verdict::Pass,
             None => {}
         }
-        let pin = pin.filter(|_| !(mods.ctrl || mods.alt || mods.win) && table.keys.contains(key));
+        let pin = pin.filter(|_| !(mods.ctrl || mods.alt || mods.win));
         self.held.insert(key, pin.is_some());
         let Some(pin) = pin else {
             return Verdict::Pass;
@@ -174,54 +301,46 @@ pub(crate) fn late_ms(event_ms: u32, now_ms: u32) -> Option<u32> {
     (LATE_MS..u32::MAX / 2).contains(&d).then_some(d)
 }
 
-/// 屏幕上有钉图、Esc 却被放行时的情况（写进运行日志，查 Esc 有时关不掉钉图）。
+/// 快捷键在钩子里没有交给钉图时的情况。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct EscPass {
+pub struct KeyContext {
     /// 光标在某张钉图（含阴影）上。
     pub over_pin: bool,
     /// Esc 在拦截表里（菜单打开时拦截表是空的）。
     pub esc_enabled: bool,
+    pub key_enabled: bool,
+    pub menu_open: bool,
+    pub injected: bool,
+    pub held: bool,
+    pub shift: bool,
     pub ctrl: bool,
     pub alt: bool,
     pub win: bool,
 }
 
-impl EscPass {
-    /// 打包成一个整数，经窗口消息从钩子线程投给界面线程。
-    pub(crate) fn pack(self) -> usize {
-        [
-            self.over_pin,
-            self.esc_enabled,
-            self.ctrl,
-            self.alt,
-            self.win,
-        ]
-        .iter()
-        .enumerate()
-        .fold(0, |bits, (i, &on)| bits | (usize::from(on) << i))
-    }
-
-    pub(crate) fn unpack(bits: usize) -> EscPass {
-        let on = |i: u32| bits & (1 << i) != 0;
-        EscPass {
-            over_pin: on(0),
-            esc_enabled: on(1),
-            ctrl: on(2),
-            alt: on(3),
-            win: on(4),
+impl KeyContext {
+    pub(crate) fn new(hit: KeyHit, keys: &PinKeys, mods: Mods, injected: bool, held: bool) -> Self {
+        Self {
+            over_pin: hit.pin.is_some(),
+            esc_enabled: !hit.menu_open && keys.keys.contains(&Key::Escape),
+            key_enabled: hit.enabled,
+            menu_open: hit.menu_open,
+            injected,
+            held,
+            shift: mods.shift,
+            ctrl: mods.ctrl,
+            alt: mods.alt,
+            win: mods.win,
         }
     }
-}
 
-/// 放行了一次 Esc 按下：屏幕上有钉图时记下情况；没有钉图时 Esc 本来就不归钉图，返回 None。
-pub(crate) fn esc_pass(table: &HitTable, at: (i32, i32), mods: Mods) -> Option<EscPass> {
-    (!table.pins.is_empty()).then(|| EscPass {
-        over_pin: table.pin_at(at).is_some(),
-        esc_enabled: table.keys.contains(Key::Escape),
-        ctrl: mods.ctrl,
-        alt: mods.alt,
-        win: mods.win,
-    })
+    pub(crate) fn worth_reporting(self, key: Key, visible: bool) -> bool {
+        match key {
+            Key::Escape => visible || self.menu_open,
+            Key::Letter('R') => self.over_pin || self.menu_open,
+            _ => false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -255,6 +374,7 @@ mod tests {
                 ),
             ],
             keys: PinKeys::new([H, R, Key::Escape]),
+            visible: true,
         }
     }
 
@@ -447,24 +567,65 @@ mod tests {
     }
 
     #[test]
-    fn esc_pass_is_only_reported_while_pins_are_on_screen() {
+    fn ordinary_r_typing_is_quiet_even_when_pins_are_visible() {
         let empty = HitTable::default();
-        assert_eq!(esc_pass(&empty, (10, 10), Mods::default()), None);
-        let t = table();
-        let ctrl = Mods {
-            ctrl: true,
-            ..Mods::default()
+        let at = |table: &HitTable, key, point| {
+            KeyContext::new(
+                table.hit(key, Some(point)),
+                &table.keys,
+                Mods::default(),
+                false,
+                false,
+            )
         };
-        let pass = esc_pass(&t, (10, 10), ctrl).expect("有钉图时记下");
-        assert!(pass.over_pin && pass.esc_enabled && pass.ctrl && !pass.alt && !pass.win);
-        let off = esc_pass(&t, (5000, 5000), Mods::default()).expect("有钉图时记下");
-        assert!(!off.over_pin);
+        assert!(!at(&empty, Key::Escape, (10, 10)).worth_reporting(Key::Escape, false));
+        let table = table();
+        assert!(at(&table, R, (10, 10)).worth_reporting(R, true));
+        assert!(!at(&table, R, (500, 500)).worth_reporting(R, true));
+        assert!(at(&table, Key::Escape, (500, 500)).worth_reporting(Key::Escape, true));
     }
 
     #[test]
-    fn esc_pass_round_trips_through_a_message_parameter() {
-        for bits in 0..32 {
-            assert_eq!(EscPass::unpack(bits).pack(), bits);
+    fn failed_delivery_passes_the_rest_of_the_press_and_the_next_press_can_be_captured() {
+        let mut gate = KeyGate::default();
+        let table = table();
+        let send = |gate: &mut KeyGate, result| {
+            gate.dispatch_down(table.hit(R, Some((10, 10))), R, Mods::default(), |_| result)
+        };
+        assert_eq!(send(&mut gate, Err(42)), Err(42));
+        assert_eq!(send(&mut gate, Ok(())), Ok(Verdict::Pass));
+        assert_eq!(gate.up(Some(R)), Verdict::Pass);
+        assert!(gate.idle());
+        assert!(matches!(
+            send(&mut gate, Ok(())),
+            Ok(Verdict::Swallow(Some(Captured { repeat: false, .. })))
+        ));
+        assert_eq!(send(&mut gate, Err(42)), Err(42));
+        assert_eq!(gate.up(Some(R)), Verdict::Pass);
+    }
+
+    #[test]
+    fn dropping_an_old_or_failed_menu_request_only_releases_its_own_generation() {
+        let gate = MenuKeyGate::default();
+        let keys = PinKeys::new([Key::Escape]).with_menu_gate(gate.clone());
+        let old = gate.open();
+        assert!(old.activate());
+        let failed_replacement = gate.open();
+        drop(failed_replacement);
+        assert!(!keys.contains(Key::Escape));
+        let latest = gate.open();
+        assert!(!old.is_current());
+        assert!(!old.activate());
+        assert!(latest.activate());
+        drop(old);
+        assert!(latest.is_current());
+        assert!(!keys.contains(Key::Escape));
+        drop(latest);
+        assert!(keys.contains(Key::Escape));
+        {
+            let _failed_to_dispatch = gate.open();
+            assert!(keys.is_empty());
         }
+        assert!(keys.contains(Key::Escape));
     }
 }
