@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ArtistDetail } from "../bindings/ArtistDetail";
 import type { PixivWork } from "../bindings/PixivWork";
+import { intersect } from "../test/platform";
 import { fake, list, place, renderHome, setList, stored } from "./PixivSubscribe.fixtures";
 
 // 单画师页卷首名片（#957）：嵌在作品墙的墙头，先出作品、资料后到；窄宽分档折叠，操作不清空墙选区。
@@ -160,37 +161,23 @@ describe("单画师页卷首名片", () => {
   });
 
   it("名片滚到顶行后面，左上的岛从“← 画师”展开成头像、名字与插画 / 漫画；离开画师页时复原", async () => {
-    let report: (shown: boolean) => void = () => {};
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
-          report = (shown) => callback([{ isIntersecting: shown }]);
-        }
-        observe() {}
-        disconnect() {}
-      },
-    );
-    try {
-      browse();
-      renderHome();
-      await openYamada();
-      const top = () => screen.getByRole("group", { name: "去处选项" });
-      expect(top().textContent).toBe("画师");
+    const report = (shown: boolean) => intersect(hero(), shown);
+    browse();
+    renderHome();
+    await openYamada();
+    const top = () => screen.getByRole("group", { name: "去处选项" });
+    expect(top().textContent).toBe("画师");
 
-      act(() => report(false));
-      expect(top().textContent).toContain("山田");
-      expect(within(top()).getByRole("button", { name: "漫画" })).toBeTruthy();
-      act(() => report(true));
-      expect(top().textContent).toBe("画师");
+    act(() => report(false));
+    expect(top().textContent).toContain("山田");
+    expect(within(top()).getByRole("button", { name: "漫画" })).toBeTruthy();
+    act(() => report(true));
+    expect(top().textContent).toBe("画师");
 
-      act(() => report(false));
-      fireEvent.click(within(top()).getByRole("button", { name: "返回画师" }));
-      await openListed("山田");
-      expect(screen.getByRole("group", { name: "去处选项" }).textContent).toBe("画师");
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    act(() => report(false));
+    fireEvent.click(within(top()).getByRole("button", { name: "返回画师" }));
+    await openListed("山田");
+    expect(screen.getByRole("group", { name: "去处选项" }).textContent).toBe("画师");
   });
 
   it("点选库与关注不清空作品墙选区", async () => {

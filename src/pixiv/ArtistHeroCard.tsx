@@ -133,13 +133,11 @@ export function ArtistHeroCard({
   );
 }
 
-/**
- * 名片是否还露在顶行下面：以作品墙为根、去掉顶部留白（顶行）看交叉。量不了（没有 IntersectionObserver）时一直算露着。
- */
+/** 名片是否还露在顶行下面：以作品墙为根、去掉顶部留白（顶行）看交叉。 */
 function useHeroShown(hero: HTMLElement | null, onShown?: (shown: boolean) => void) {
   const report = useEffectEvent((shown: boolean) => onShown?.(shown));
   useEffect(() => {
-    if (!hero || typeof IntersectionObserver === "undefined") return;
+    if (!hero) return;
     const root = hero.closest<HTMLElement>(".pw-wall");
     const top = root ? Number.parseFloat(getComputedStyle(root).paddingTop) || 0 : 0;
     const observer = new IntersectionObserver((entries) => report(entries.at(-1)?.isIntersecting ?? true), {

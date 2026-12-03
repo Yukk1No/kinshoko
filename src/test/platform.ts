@@ -35,6 +35,50 @@ export function resize(target: Element): void {
   for (const observer of [...(observed.get(target) ?? [])]) observer.notify(entry);
 }
 
+const intersecting = new Map<Element, Set<FakeIntersectionObserver>>();
+
+// jsdom 没有 IntersectionObserver。像浏览器一样，开始观察时先报一次（默认算看得见）；之后由测试调用 intersect()。
+class FakeIntersectionObserver implements IntersectionObserver {
+  readonly root: Element | Document | null;
+  readonly rootMargin: string;
+  readonly scrollMargin = "0px";
+  readonly thresholds: readonly number[] = [0];
+  private readonly targets = new Set<Element>();
+  constructor(
+    private readonly callback: IntersectionObserverCallback,
+    options: IntersectionObserverInit = {},
+  ) {
+    this.root = options.root ?? null;
+    this.rootMargin = options.rootMargin ?? "0px";
+  }
+  observe(target: Element) {
+    this.targets.add(target);
+    let observers = intersecting.get(target);
+    if (!observers) intersecting.set(target, (observers = new Set()));
+    observers.add(this);
+    this.notify(target, true);
+  }
+  unobserve(target: Element) {
+    this.targets.delete(target);
+    intersecting.get(target)?.delete(this);
+  }
+  disconnect() {
+    for (const target of [...this.targets]) this.unobserve(target);
+  }
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+  notify(target: Element, isIntersecting: boolean) {
+    const entry = { target, isIntersecting, intersectionRatio: isIntersecting ? 1 : 0 };
+    this.callback([entry as IntersectionObserverEntry], this);
+  }
+}
+
+/** 让观察这个元素的 IntersectionObserver 报“进入”或“离开”。 */
+export function intersect(target: Element, isIntersecting: boolean): void {
+  for (const observer of [...(intersecting.get(target) ?? [])]) observer.notify(target, isIntersecting);
+}
+
 const media = new Map<string, boolean>();
 const mediaLists = new Set<FakeMediaQueryList>();
 
@@ -148,12 +192,14 @@ export function animations(target: Element): FakeAnimation[] {
 /** 每个用例之后回到初始状态：没有观察者，媒体查询都不命中，没有未结束的动画。 */
 export function resetPlatform(): void {
   observed.clear();
+  intersecting.clear();
   media.clear();
   mediaLists.clear();
   running.clear();
 }
 
 globalThis.ResizeObserver = FakeResizeObserver;
+globalThis.IntersectionObserver = FakeIntersectionObserver;
 
 window.matchMedia = (query: string) => {
   const list = new FakeMediaQueryList(query);
