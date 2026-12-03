@@ -38,12 +38,18 @@
   align-items: flex-start;
   padding: 8px 16px;
 }
-.desk-groups-empty,
-.desk-groups-clear {
+.desk-groups-empty {
   margin-bottom: 10px;
 }
 
 /* ---- 活动卡片 ---- */
+
+/* 固定在切换列表上面的一段：换组、点列表时它不随列表滚走，下面用一道线与列表分开。 */
+.desk-active-slot {
+  flex: none;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
 
 /* 纸里的画板：--bg 底、1 px --line 描边、不加投影；卡片内宽决定缩略图几列与“移出已关闭”是否只留图标。 */
 .desk-active-card {
@@ -52,7 +58,6 @@
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  margin-bottom: 10px;
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: var(--r);
@@ -119,11 +124,17 @@
   align-items: flex-start;
   gap: 4px;
 }
+/* 成员很多时在卡片里滚，给下面的切换列表留出大半高度。 */
 .desk-card-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+  max-height: min(256px, 40vh);
+  /* 2 px 内边距加等量负外边距：按钮的焦点环画在外面也不被滚动区裁掉，内容仍与卡片边对齐。 */
+  margin: -2px;
+  padding: 2px;
+  overflow-y: auto;
 }
 
 /* ---- 缩略图 ---- */
@@ -154,9 +165,10 @@
   border-radius: var(--r-xs);
   background: transparent;
 }
+/* 卡片里会滚动，外圈的焦点环会被裁掉：画在里面。 */
 .desk-group-tile-body:focus-visible {
   outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
+  outline-offset: var(--focus-inset);
 }
 .desk-group-thumb {
   display: block;
