@@ -58,6 +58,8 @@ pub fn dispatch_pending() {
     }
 }
 
+pub use foreground::{ForegroundProcess, Integrity};
+
 struct WinPin {
     slots: Slots,
     windows: [Slot; 2],
@@ -93,6 +95,16 @@ impl WinShell {
     /// `wake` 在有新输入或通知时（在本线程上）调用，提醒宿主找机会 [`PinShell::pump`]；它不能同步
     /// 回调平台层（可能正处在平台层的方法里），应当投递到事件循环里再 pump。
     pub fn new(wake: impl Fn() + 'static) -> Result<WinShell, ShellError> {
+        Self::with_hook_events(move |_| wake(), |_| {})
+    }
+
+    /// `wake` also carries the shortcut that triggered the wake, if any. Hook diagnostics take
+    /// a separate route so a failed window post or input pump cannot hide them. The report
+    /// callback only enqueues work and is never called inside WH_KEYBOARD_LL.
+    pub fn with_hook_events(
+        wake: impl Fn(Option<crate::Key>) + 'static,
+        report: impl Fn(crate::HookEvent) + Send + Sync + 'static,
+    ) -> Result<WinShell, ShellError> {
         if proc::bound() {
             return Err(ShellError("这个线程上已经有一个 WinShell".into()));
         }
@@ -137,9 +149,9 @@ impl WinShell {
                 host,
                 hook::Messages {
                     key: proc::WM_PIN_KEY,
-                    status: proc::WM_HOOK,
                     alt: proc::WM_PIN_ALT,
                 },
+                report,
             ),
             clock: clock::Clock::start(host, proc::WM_COMPOSED),
         }));
@@ -223,6 +235,7 @@ impl State {
         self.hook.publish(HitTable {
             pins,
             keys: self.keys.clone(),
+            visible: self.pins.values().any(|p| p.slots.window().is_some()),
         });
     }
 

@@ -9,10 +9,12 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use pin_shell::{HookEvent, Key};
 use tauri::AppHandle;
 
+use super::diagnostics::{HookDiagnostics, shortcut_name};
 use super::host;
 use super::orchestra::Effect;
 use super::port::RenderEvent;
@@ -20,7 +22,9 @@ use crate::desktop::{lock, state};
 
 pub enum Job {
     /// 平台层有输入排着。
-    Wake,
+    Wake(Option<Key>),
+    Hook(HookEvent),
+    PumpFailed(Option<Key>, String),
     /// 最早的手势结束时刻（`None`：没有手势）。
     Deadline(Option<Instant>),
     Render(RenderEvent),
@@ -32,6 +36,7 @@ static COURIER: OnceLock<Sender<Job>> = OnceLock::new();
 static PUMP_QUEUED: AtomicBool = AtomicBool::new(false);
 
 /// 任意线程调用；第一次调用时起跑腿线程。
+// 不上界面：输入泵异常只写入运行日志。
 pub fn send(app: &AppHandle, job: Job) {
     let tx = COURIER.get_or_init(|| {
         let (tx, rx) = channel();
@@ -40,6 +45,9 @@ pub fn send(app: &AppHandle, job: Job) {
             .name("pin-courier".into())
             .spawn(move || {
                 let mut deadline: Option<Instant> = None;
+                let mut diagnostics = HookDiagnostics::default();
+                let mut last_wake_warning = [None; 3];
+                let mut last_pump_warning = [None; 3];
                 loop {
                     let job = match deadline {
                         Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
@@ -47,7 +55,20 @@ pub fn send(app: &AppHandle, job: Job) {
                     };
                     match job {
                         Ok(Job::Deadline(at)) => deadline = at,
-                        Ok(job) => run(&app, job),
+                        Ok(Job::Hook(event)) => diagnostics.report(event),
+                        Ok(Job::Wake(key)) => wake_pump(&app, key, &mut last_wake_warning),
+                        Ok(Job::PumpFailed(key, reason)) => warn_pump(
+                            &mut last_pump_warning,
+                            "钉图界面线程未能取走输入",
+                            key,
+                            reason,
+                        ),
+                        Ok(Job::Render(event)) => {
+                            host::post_existing(&app, move |o| {
+                                o.render_event(event, Instant::now())
+                            });
+                        }
+                        Ok(Job::Effect(effect)) => apply(&app, effect),
                         Err(RecvTimeoutError::Timeout) => {
                             deadline = None;
                             host::post_existing(&app, |o| o.tick(Instant::now()));
@@ -62,22 +83,61 @@ pub fn send(app: &AppHandle, job: Job) {
     let _ = tx.send(job);
 }
 
-fn run(app: &AppHandle, job: Job) {
-    match job {
-        Job::Wake => {
-            if !PUMP_QUEUED.swap(true, Ordering::AcqRel) {
-                let handle = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    PUMP_QUEUED.store(false, Ordering::Release);
-                    host::with_existing(&handle, |o| o.pump(Instant::now()));
-                });
+// 不上界面：输入泵异常只写入运行日志。
+fn wake_pump(app: &AppHandle, key: Option<Key>, last_warned: &mut [Option<Instant>; 3]) {
+    let handle = app.clone();
+    if let Err(error) = queue_pump(&PUMP_QUEUED, || {
+        app.run_on_main_thread(move || {
+            PUMP_QUEUED.store(false, Ordering::Release);
+            let failure = match host::pump(&handle) {
+                Ok(false) if key.is_some() => Some("输入到达时原生钉图宿主已关闭".into()),
+                Err(reason) => Some(reason),
+                _ => None,
+            };
+            if let Some(reason) = failure {
+                send(&handle, Job::PumpFailed(key, reason));
             }
+        })
+    }) {
+        warn_pump(
+            last_warned,
+            "钉图输入泵唤醒失败，后续输入可以重试",
+            key,
+            error,
+        );
+    }
+}
+
+fn queue_pump<E>(queued: &AtomicBool, schedule: impl FnOnce() -> Result<(), E>) -> Result<(), E> {
+    if !queued.swap(true, Ordering::AcqRel)
+        && let Err(error) = schedule()
+    {
+        queued.store(false, Ordering::Release);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn warn_pump(
+    last: &mut [Option<Instant>; 3],
+    site: &'static str,
+    key: Option<Key>,
+    error: impl std::fmt::Display,
+) {
+    let last = &mut last[match key {
+        Some(Key::Escape) => 0,
+        Some(Key::Letter('R')) => 1,
+        _ => 2,
+    }];
+    if last.is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
+        return;
+    }
+    *last = Some(Instant::now());
+    match key {
+        Some(key) => {
+            crate::run_log::warn(site, format_args!("已接收 {}：{error}", shortcut_name(key)))
         }
-        Job::Render(event) => {
-            host::post_existing(app, move |o| o.render_event(event, Instant::now()));
-        }
-        Job::Effect(effect) => apply(app, effect),
-        Job::Deadline(_) => {}
+        None => crate::run_log::warn(site, error),
     }
 }
 
@@ -92,8 +152,7 @@ fn apply(app: &AppHandle, effect: Effect) {
             super::super::alignment::NativeReport::Shown(pin),
         ),
         Effect::CloseRequested(pin) => super::super::close(app, &pin),
-        Effect::Menu(pin) => super::super::native_menu(app, &pin, false),
-        Effect::RevealAsked(pin) => super::super::native_menu(app, &pin, true),
+        Effect::Menu { pin, reveal, keys } => super::super::native_menu(app, pin, reveal, keys),
         Effect::Released(pin) => {
             lock(&state(app).edge).release(&pin);
             if let Some(r) = lock(&state(app).pins).get_mut(&pin) {
@@ -109,5 +168,30 @@ fn apply(app: &AppHandle, effect: Effect) {
             super::super::alignment::NativeReport::Failed(pin),
         ),
         Effect::Warn(site, detail) => crate::run_log::warn(site, detail),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_wake_leaves_the_next_input_free_to_schedule_a_pump() {
+        let queued = AtomicBool::new(false);
+        assert_eq!(
+            queue_pump(&queued, || Err("event loop rejected wake")),
+            Err("event loop rejected wake")
+        );
+        assert!(!queued.load(Ordering::Acquire));
+        let mut scheduled = 0;
+        for _ in 0..2 {
+            queue_pump(&queued, || {
+                scheduled += 1;
+                Ok::<(), &str>(())
+            })
+            .unwrap();
+        }
+        assert_eq!(scheduled, 1);
+        assert!(queued.load(Ordering::Acquire));
     }
 }

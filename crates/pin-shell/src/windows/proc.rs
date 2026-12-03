@@ -34,9 +34,8 @@ use super::input::{
     buttons_held, client_to_screen, lparam_point, unpack_key, wheel_ctrl, wheel_notches,
 };
 use super::window::{SlotData, any_slot_data, pin_under_cursor, slot_data};
-use crate::keys::EscPass;
-use crate::types::{HookEvent, PinInput, Pointer, PointerEvent};
-use crate::{PointerButton, PointerKind};
+use crate::types::{PinInput, Pointer, PointerEvent};
+use crate::{Key, PointerButton, PointerKind};
 
 /// 时钟线程：合成器已收下 `wParam` 及以前的换窗请求。
 pub(super) const WM_COMPOSED: u32 = WM_APP + 0x10;
@@ -44,8 +43,6 @@ pub(super) const WM_COMPOSED: u32 = WM_APP + 0x10;
 pub(super) const WM_RETIRE: u32 = WM_APP + 0x11;
 /// 钩子线程拦下的按键。
 pub(super) const WM_PIN_KEY: u32 = WM_APP + 0x12;
-/// 钩子线程的状况。
-pub(super) const WM_HOOK: u32 = WM_APP + 0x13;
 /// 钩子线程看到 Alt 按下（`wParam` 1）或松开（0）。
 pub(super) const WM_PIN_ALT: u32 = WM_APP + 0x15;
 /// 重新看一遍显示器。
@@ -55,13 +52,15 @@ pub(super) const DISPLAY_TIMER: usize = 1;
 
 thread_local! {
     static EVENTS: RefCell<VecDeque<PinInput>> = const { RefCell::new(VecDeque::new()) };
-    static WAKE: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+    static WAKE: RefCell<Option<Rc<Wake>>> = const { RefCell::new(None) };
     static STATE: RefCell<Weak<RefCell<State>>> = const { RefCell::new(Weak::new()) };
     static HOST: Cell<isize> = const { Cell::new(0) };
 }
 
+type Wake = dyn Fn(Option<Key>);
+
 /// 本线程的平台层：宿主窗口过程从这里找到状态，输入排进这里的队列。
-pub(super) fn bind(state: &Rc<RefCell<State>>, host: HWND, wake: Rc<dyn Fn()>) {
+pub(super) fn bind(state: &Rc<RefCell<State>>, host: HWND, wake: Rc<Wake>) {
     STATE.with(|s| *s.borrow_mut() = Rc::downgrade(state));
     HOST.with(|h| h.set(host.0 as isize));
     WAKE.with(|w| *w.borrow_mut() = Some(wake));
@@ -80,15 +79,23 @@ pub(super) fn bound() -> bool {
 
 pub(super) fn push(events: impl IntoIterator<Item = PinInput>) {
     let mut any = false;
+    let mut shortcut = None;
     EVENTS.with(|q| {
         let mut q = q.borrow_mut();
         for e in events {
+            if let PinInput::Key {
+                key: key @ (Key::Escape | Key::Letter('R')),
+                ..
+            } = e
+            {
+                shortcut = Some(key);
+            }
             q.push_back(e);
             any = true;
         }
     });
     if any && let Some(wake) = WAKE.with(|w| w.borrow().clone()) {
-        wake();
+        wake(shortcut);
     }
 }
 
@@ -355,20 +362,6 @@ pub(super) unsafe extern "system" fn host_proc(
         }
         WM_PIN_ALT => {
             push([PinInput::Alt { held: wp.0 != 0 }]);
-            return LRESULT(0);
-        }
-        WM_HOOK => {
-            let event = match wp.0 {
-                0 => HookEvent::Reinstalled {
-                    late_ms: lp.0 as u32,
-                },
-                2 => HookEvent::EscPassed(EscPass::unpack(lp.0 as usize)),
-                3 => HookEvent::ElevatedForeground {
-                    exe: super::foreground::take_exe(),
-                },
-                _ => HookEvent::Failed { code: lp.0 as u32 },
-            };
-            push([PinInput::KeyHook(event)]);
             return LRESULT(0);
         }
         WM_COMPOSED | WM_RETIRE | WM_DISPLAYS => {

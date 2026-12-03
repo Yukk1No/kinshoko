@@ -66,6 +66,17 @@ pub fn with_existing(app: &AppHandle, f: impl FnOnce(&mut Native)) {
     });
 }
 
+/// 取输入与普通通知共用编排，但保留取输入失败的原因，交给跑腿线程报告。
+pub fn pump(app: &AppHandle) -> Result<bool, String> {
+    let mut pumped = false;
+    with(app, false, |o| {
+        o.pump(Instant::now());
+        pumped = true;
+        Ok(())
+    })?;
+    Ok(pumped)
+}
+
 fn with(
     app: &AppHandle,
     create: bool,
@@ -115,14 +126,19 @@ fn with(
 
 fn build(app: &AppHandle) -> Result<Native, String> {
     let wake = app.clone();
-    let shell =
-        WinShell::new(move || courier::send(&wake, Job::Wake)).map_err(|e| e.to_string())?;
+    let report = app.clone();
+    let shell = WinShell::with_hook_events(
+        move |key| courier::send(&wake, Job::Wake(key)),
+        move |event| courier::send(&report, Job::Hook(event)),
+    )
+    .map_err(|e| e.to_string())?;
     let (reader, notifier) = (app.clone(), app.clone());
     let render = RenderThread::start(
         Arc::new(move |pin: &SavedPin, size| read_source(&reader, pin, size)),
         Arc::new(move |event| courier::send(&notifier, Job::Render(event))),
     );
-    let mut o = Orchestra::new(shell, render);
+    let keys = lock(&state(app).menu).keys.clone();
+    let mut o = Orchestra::with_menu_keys(shell, render, keys);
     if let Some(path) = std::env::var_os(TRACE_ENV) {
         let mut file = std::fs::OpenOptions::new()
             .create(true)

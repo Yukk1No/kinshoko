@@ -22,7 +22,9 @@ use std::time::{Duration, Instant};
 
 use kinshoko_core::desktop::frame::{ContentMotion, Monitor, SourceSize, source_size};
 use kinshoko_core::desktop::{SavedPin, ScreenRect};
-use pin_shell::{Display, HookEvent, Key, PinCursor, PinId, PinInput, PinKeys, PinShell};
+use pin_shell::{
+    Display, Key, MenuKeyGate, MenuKeyTicket, PinCursor, PinId, PinInput, PinKeys, PinShell,
+};
 
 use crate::desktop::pins::alignment::PinSave;
 
@@ -66,7 +68,7 @@ pub(super) enum SaveField {
 }
 
 /// 编排要应用壳做的事。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum Effect {
     /// 钉图状态改了，写回 `pins.json`；只提交这次交互改的字段。
     Saved(PinSave),
@@ -78,11 +80,12 @@ pub enum Effect {
     Closed(String),
     /// 第一帧之前读不到图或画不上：钉图已在收掉，应用收掉本次运行的记录，状态留到下次启动。
     Failed(String),
-    /// 画师要打开这张钉图的菜单（鼠标右键、笔的侧键、笔或触摸按住）。键盘钩子已不拦键；菜单
-    /// 关掉后调 [`Orchestra::menu_closed`]。
-    Menu(String),
-    /// 画师点了遮蔽钉图上的小圆锁：在菜单窗口里问“显示这张图？”。
-    RevealAsked(String),
+    /// 菜单打开期间，代次令牌负责暂停钩子拦键。
+    Menu {
+        pin: String,
+        reveal: bool,
+        keys: MenuKeyTicket,
+    },
     /// 收起（贴边隐藏）着的钉图被画师就地拖动、缩放或翻转了：从此刻的位置算起，不再算收起。
     Released(String),
     /// 写进运行日志的警告。
@@ -185,18 +188,24 @@ pub struct Orchestra<S: PinShell, R: RenderPort> {
     /// 动画时间的原点与此刻（每个入口先记下 `now`）。
     epoch: Instant,
     now: Instant,
-    /// 菜单开着：键盘钩子不拦键。
-    menu_open: bool,
+    menu_keys: MenuKeyGate,
     /// 最近一次开菜单的时刻：同一次按下引出的几个事件只开一次。
     menu_at: Option<Instant>,
+    /// Esc 与 R 各记一次，避免按住不放或连续按键刷屏。
+    key_ignored_at: [Option<Instant>; 2],
     /// 整组操作的状态（#198）。
     group: Group,
     notices: BTreeMap<PinId, notices::NoticeSurface>,
 }
 
 impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
-    pub fn new(mut shell: S, render: R) -> Self {
-        shell.set_keys(PinKeys::new(KEYS));
+    #[cfg(test)]
+    pub fn new(shell: S, render: R) -> Self {
+        Self::with_menu_keys(shell, render, MenuKeyGate::default())
+    }
+
+    pub fn with_menu_keys(mut shell: S, render: R, menu_keys: MenuKeyGate) -> Self {
+        shell.set_keys(PinKeys::new(KEYS).with_menu_gate(menu_keys.clone()));
         let screens = to_screens(shell.displays());
         let now = Instant::now();
         Orchestra {
@@ -209,8 +218,9 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             on_submit: None,
             epoch: now,
             now,
-            menu_open: false,
+            menu_keys,
             menu_at: None,
+            key_ignored_at: [None; 2],
             group: Group::default(),
             notices: BTreeMap::new(),
         }
@@ -388,7 +398,6 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                     self.update(id, gesture);
                 }
             }
-            PinInput::KeyHook(event) => self.effects.push(hook_warning(event)),
             PinInput::Alt { held } => self.alt_changed(held),
         }
     }
@@ -498,30 +507,6 @@ fn to_screens(displays: Vec<Display>) -> Vec<Screen> {
             profile: d.profile.map(Arc::from),
         })
         .collect()
-}
-
-// 不上界面：钩子的状况只写进运行日志。
-fn hook_warning(event: HookEvent) -> Effect {
-    match event {
-        HookEvent::Reinstalled { late_ms } => {
-            Effect::Warn("钉图键盘钩子送达太晚，已重装", format!("晚了 {late_ms} ms"))
-        }
-        HookEvent::Failed { code } => Effect::Warn(
-            "钉图键盘钩子装不上，钉图快捷键不可用",
-            format!("错误码 {code}"),
-        ),
-        HookEvent::EscPassed(p) => Effect::Warn(
-            "屏幕上有钉图时 Esc 没有拦下",
-            format!(
-                "光标在钉图上 {}，Esc 在拦截表里 {}，按着 Ctrl {} Alt {} Win {}",
-                p.over_pin, p.esc_enabled, p.ctrl, p.alt, p.win
-            ),
-        ),
-        HookEvent::ElevatedForeground { exe } => Effect::Warn(
-            "前台程序的权限比 Kinshoko 高，它在前台时钉图收不到按键",
-            format!("程序 {exe}"),
-        ),
-    }
 }
 
 #[cfg(test)]

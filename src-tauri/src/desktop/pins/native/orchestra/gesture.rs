@@ -13,10 +13,10 @@ use kinshoko_core::desktop::frame::{
     held_for_menu, hit, press_opens_menu, scale_at, wheel_opacity, wheel_zoom_scale,
 };
 use kinshoko_core::desktop::{ScreenRect, Turn};
-use pin_shell::{Key, PinCursor, PinId, PinKeys, PinShell, Pointer, PointerEvent};
+use pin_shell::{Key, PinCursor, PinId, PinShell, Pointer, PointerEvent};
 
 use super::super::port::RenderPort;
-use super::{Effect, KEYS, Orchestra, SETTLE_MS, SaveField};
+use super::{Effect, Orchestra, SETTLE_MS, SaveField};
 
 /// 同一次按下引出的几个开菜单的事件（按下、长按）只开一次（以前钉图层的 `MENU_DEDUPE_MS`）。
 const MENU_DEDUPE: Duration = Duration::from_millis(800);
@@ -237,9 +237,19 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         }
     }
 
+    // 不上界面：快捷键交到编排后未作用于钉图的原因只写入运行日志。
     pub(super) fn key(&mut self, pin: PinId, key: Key, shift: bool) {
+        if self.menu_keys.is_open() {
+            self.key_ignored(key, "菜单正在打开或已经打开");
+            return;
+        }
+        if self.live(pin).is_none() {
+            self.key_ignored(key, "目标钉图已关闭或正在关闭");
+            return;
+        }
         // 菜单“整组移动”之后：Esc 先取消它，不关钉图。
-        if key == Key::Escape && self.live(pin).is_some() && self.disarm_group_move() {
+        if key == Key::Escape && self.disarm_group_move() {
+            self.key_ignored(key, "已取消整组移动");
             return;
         }
         self.group.forget_wheel();
@@ -268,6 +278,24 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         self.changed(pin, 0, Some(SaveField::Placement));
     }
 
+    // 不上界面：钉图快捷键交给编排后未作用于钉图的原因。
+    fn key_ignored(&mut self, key: Key, reason: &'static str) {
+        let (slot, name) = match key {
+            Key::Escape => (0, "Esc"),
+            Key::Letter('R') => (1, "R"),
+            _ => return,
+        };
+        let last = &mut self.key_ignored_at[slot];
+        if last.is_some_and(|at| self.now.saturating_duration_since(at) < Duration::from_secs(2)) {
+            return;
+        }
+        *last = Some(self.now);
+        self.effects.push(Effect::Warn(
+            "钉图编排收到快捷键，未操作钉图",
+            format!("{name}：{reason}"),
+        ));
+    }
+
     /// 打开菜单（`reveal`：确认显示被遮蔽的图）：键盘钩子不再拦键（菜单窗口要收键），按着的手势
     /// 作废。同一次按下只开一次。
     pub(super) fn open_menu(&mut self, pin: PinId, reveal: bool) {
@@ -281,21 +309,11 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         self.end_group_drag();
         self.disarm_group_move();
         self.menu_at = Some(now);
-        if !std::mem::replace(&mut self.menu_open, true) {
-            self.shell.set_keys(PinKeys::none());
-        }
-        self.effects.push(if reveal {
-            Effect::RevealAsked(key)
-        } else {
-            Effect::Menu(key)
+        self.effects.push(Effect::Menu {
+            pin: key,
+            reveal,
+            keys: self.menu_keys.open(),
         });
-    }
-
-    /// 菜单关掉了（或没打开）：键盘钩子恢复拦键。
-    pub fn menu_closed(&mut self) {
-        if std::mem::replace(&mut self.menu_open, false) {
-            self.shell.set_keys(PinKeys::new(KEYS));
-        }
     }
 
     /// 笔与触摸按住到时：没怎么动就开菜单。

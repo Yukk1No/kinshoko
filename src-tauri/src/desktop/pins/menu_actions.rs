@@ -28,7 +28,12 @@ pub(super) const ACTION_GROUP_MOVE: &str = "groupMove";
 /// 鼠标右键、笔的侧键或笔与触摸按住不动时打开（[`native_menu`]）；菜单弹在光标（笔尖）处。
 ///
 /// `confirm_reveal`：只问“显示这张图？”（点了遮蔽钉图上的小圆锁）。
-fn popup_menu(app: &AppHandle, pin: &str, confirm_reveal: bool) -> Result<(), CommandError> {
+fn popup_menu(
+    app: &AppHandle,
+    pin: &str,
+    confirm_reveal: bool,
+    keys: pin_shell::MenuKeyTicket,
+) -> Result<(), CommandError> {
     let saved = lock(&state(app).store)
         .get(pin)
         .cloned()
@@ -39,24 +44,23 @@ fn popup_menu(app: &AppHandle, pin: &str, confirm_reveal: bool) -> Result<(), Co
         confirm_reveal,
         ..PinMenu::new(&saved, veiled, has_library)
     };
-    super::super::menu::popup(app, menu)
+    super::super::menu::popup(app, menu, keys)
 }
 
 /// 钉图要开菜单（右键、笔侧键、按住；编排已停止键盘钩子拦键），或点了小圆锁要确认显示
 /// （`confirm_reveal`）：在别的线程上弹出。弹不出来时键盘钩子恢复拦键。
-pub(super) fn native_menu(app: &AppHandle, pin: &str, confirm_reveal: bool) {
-    let (app, pin) = (app.clone(), pin.to_owned());
+pub(super) fn native_menu(
+    app: &AppHandle,
+    pin: String,
+    confirm_reveal: bool,
+    keys: pin_shell::MenuKeyTicket,
+) {
+    let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(e) = popup_menu(&app, &pin, confirm_reveal) {
-            native::menu_closed(&app);
+        if let Err(e) = popup_menu(&app, &pin, confirm_reveal, keys) {
             crate::run_log::warn("打不开钉图菜单", e);
         }
     });
-}
-
-/// 菜单关掉了：键盘钩子恢复拦键。
-pub fn menu_closed(app: &AppHandle) {
-    native::menu_closed(app);
 }
 
 /// 选了钉图菜单里的一项：先收起菜单窗口（焦点交回钉图），再在别的线程上做这件事。
