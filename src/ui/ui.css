@@ -122,6 +122,29 @@
 .k-btn.is-quiet.is-warn:active:not(:disabled) {
   color: var(--warn-strong);
 }
+/* 安静危险：常驻界面里能撤销的清理（如“移出已关闭”）。平时同无底按钮，不挂红；悬停、按下才出浅红底深红字。 */
+.k-btn.is-quiet.is-danger {
+  --k-face: transparent;
+  --k-face-hover: var(--danger-soft);
+  --k-face-press: var(--danger-soft);
+  color: var(--ink-2);
+}
+.k-btn.is-quiet.is-danger:hover:not(:disabled) {
+  color: var(--danger-strong);
+}
+.k-btn.is-quiet.is-danger:active:not(:disabled) {
+  color: var(--danger-strong);
+}
+/* 24 高（--h-xs）：段头、折叠区头里与 12 px 字并排的小动作。 */
+.k-btn.is-xs {
+  height: var(--h-xs);
+  padding: 0 8px;
+  font-size: 12px;
+  border-radius: var(--r-xs);
+}
+.k-btn.is-xs:has(> svg:first-child) {
+  padding-left: 6px;
+}
 .k-btn.is-sm {
   height: var(--h-sm);
   padding: 0 10px;

@@ -9,11 +9,18 @@
   position: relative;
 }
 
+/* 还没有图库时的侧栏（EmptyWorkspace）：与工作区的侧栏（.sidebar-slot）是同一张纸，宽度、纸间缝、圆角、投影一致。 */
 .empty-context {
-  width: 248px;
+  position: relative;
+  width: calc(var(--sidebar-width, 256px) - var(--sheet-gap));
   flex: none;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  margin-right: var(--sheet-gap);
+  border-radius: var(--r);
   background: var(--surface);
+  box-shadow: var(--sheet-lift);
 }
 
 /* ---- Frame: the header rows form one 56 px band that is the window's safe area ---- */
@@ -44,7 +51,12 @@
   min-height: 0;
   container: main / inline-size;
 }
-:is(.sidebar-slot:not([data-collapsed="true"]), .app-main, .inspector:not([data-collapsed="true"]))::before {
+:is(
+  .sidebar-slot:not([data-collapsed="true"]),
+  .empty-context,
+  .app-main,
+  .inspector:not([data-collapsed="true"])
+)::before {
   content: "";
   position: absolute;
   inset: 0;

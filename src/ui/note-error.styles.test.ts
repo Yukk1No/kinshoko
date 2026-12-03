@@ -29,7 +29,6 @@ const ALLOWED: Record<string, string> = {
   ".lib-head-name .sidebar-count": "资料库计数",
   ".search-extras .result-count": "搜索计数",
   ".capture-history-meta": "截图元数据",
-  ".reference-group-meta, .reference-group-problem": "参考组元数据行",
   ".capture-save-head span": "截图保存目标的读数",
   ".group-any": "标签分组的匹配条件标记",
   ".k-empty.is-list": "列表内空状态使用共用组件的 12 / 18 字形",
@@ -64,7 +63,7 @@ const ALLOWED: Record<string, string> = {
   ".k-item.is-tip": "菜单状态行，浮层不在本次范围",
   ".desk-groups-toggle .sidebar-count": "参考组侧栏段标题的计数，同 .k-row .sidebar-count",
   ".desk-group-day-head": "成员区按天分段的日期读数",
-  ".desk-group-closed-toggle": "“已关闭 N 张”的展开按钮",
+  ".desk-shelf-toggle, .desk-shelf-title": "活动卡片里“已关闭 N”的折叠按钮与区头",
 };
 
 function typeRoleRules(css: string): string[] {

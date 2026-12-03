@@ -1,6 +1,9 @@
 import { useTranslation } from "react-i18next";
-import { Copy, Eraser, PackageOpen, Pencil, Star, StarOff, Trash2 } from "lucide-react";
+import { Copy, Eraser, Package, PencilLine, Star, StarOff, Trash } from "kubai-icons-react/line";
 import { MenuItem, MenuSeparator } from "../ui/Menu";
+
+/** 菜单行里与 13 px 字并排的图标（design/ui-system/icons.md）。 */
+const ICON = { size: 14, strokeWidth: 1.75, trigger: "parent" } as const;
 
 /**
  * 参考组卡片的菜单项（#592）：“⋯”与卡片的右键菜单是同一组（设计系统“图库标题的 ⋯”一行）。
@@ -34,27 +37,28 @@ export function DeskGroupMenuItems({
     <>
       {usable && (
         <>
-          <MenuItem icon={<Pencil size={14} />} onClick={onRename}>
+          <MenuItem icon={<PencilLine {...ICON} />} onClick={onRename}>
             {t("groups.rename")}
           </MenuItem>
-          <MenuItem icon={favorite ? <StarOff size={14} /> : <Star size={14} />} onClick={() => onFavorite(!favorite)}>
+          <MenuItem icon={favorite ? <StarOff {...ICON} /> : <Star {...ICON} />} onClick={() => onFavorite(!favorite)}>
             {t(favorite ? "deskPanel.unfavorite" : "deskPanel.favorite")}
           </MenuItem>
-          <MenuItem icon={<Copy size={14} />} onClick={onCopy}>
+          <MenuItem icon={<Copy {...ICON} />} onClick={onCopy}>
             {t("deskPanel.copy")}
           </MenuItem>
           {onDesk && (
-            <MenuItem icon={<Eraser size={14} />} disabled={!canPrune} onClick={onPrune}>
+            // 菜单里用橡皮，和下面删除整组的垃圾桶分开；卡片上的按钮同一动作用垃圾桶。
+            <MenuItem icon={<Eraser {...ICON} />} disabled={!canPrune} onClick={onPrune}>
               {t("deskPanel.prune")}
             </MenuItem>
           )}
-          <MenuItem icon={<PackageOpen size={14} />} onClick={onExport}>
+          <MenuItem icon={<Package {...ICON} />} onClick={onExport}>
             {t("groups.export")}
           </MenuItem>
           <MenuSeparator />
         </>
       )}
-      <MenuItem icon={<Trash2 size={14} />} danger onClick={onDelete}>
+      <MenuItem icon={<Trash {...ICON} />} danger onClick={onDelete}>
         {t("groups.delete")}
       </MenuItem>
     </>

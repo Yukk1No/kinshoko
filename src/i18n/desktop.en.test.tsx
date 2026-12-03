@@ -148,7 +148,16 @@ const view: ReferenceGroupView = {
         crop: { x: 0, y: 0, width: 40, height: 30 },
         placement,
       },
-      { id: "m2", libraryId: "lib-a", imageId: "i2", sourceWidth: 100, sourceHeight: 80, crop: null, placement },
+      {
+        id: "m2",
+        libraryId: "lib-a",
+        imageId: "i2",
+        sourceWidth: 100,
+        sourceHeight: 80,
+        crop: null,
+        placement,
+        pinned: false,
+      },
     ],
   },
   members: [
@@ -189,15 +198,25 @@ describe("英文界面：桌面", () => {
     await settle();
     expectNoChinese(document.body, data);
 
-    // 桌面上那组展开着成员（#592）。
+    // 桌面上那组在顶上的活动卡片里（#592）；已关闭的放进凹槽，槽头有全部钉上与移出已关闭。
     expect(screen.getByRole("group", { name: /members/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Recent\s*\d+$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pin all" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove closed" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "1 closed" }));
+    expectNoChinese(document.body, data);
 
-    fireEvent.click(screen.getByRole("button", { name: /More actions/ }));
+    fireEvent.click(screen.getAllByRole("button", { name: /More actions/ })[0]!);
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     expect(await screen.findByText("Reference group deleted")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
     expectNoChinese(document.body, data);
+  });
+
+  it("移出已关闭的悬停提示：截图一张用单数", () => {
+    const tip = (count: number) => i18n.t("desktop:deskPanel.pruneTipCaptures", { count, closed: 3 });
+    expect(tip(1)).toBe("Remove closed (3, 1 screenshot)");
+    expect(tip(2)).toBe("Remove closed (3, 2 screenshots)");
   });
 
   it("侧栏卡片上的相对时间", () => {

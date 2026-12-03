@@ -35,7 +35,7 @@ fn repin_all_opens_every_closed_member_where_it_was() {
     t.pin_reference("c", 30);
     t.desk.close(&a.id, &mut t.history);
     t.desk.close(&b.id, &mut t.history);
-    let opened = t.desk.repin_all(&mut t.history).unwrap();
+    let opened = t.desk.repin_all(&t.desk_id(), &mut t.history).unwrap();
     assert_eq!(opened.pins.len(), 2);
     assert_eq!(t.desk.pins().len(), 3);
     let xs: Vec<i32> = opened.pins.iter().map(|p| p.placement.x).collect();
@@ -43,7 +43,11 @@ fn repin_all_opens_every_closed_member_where_it_was() {
     let group = t.desk.group().unwrap().clone();
     assert_matches(t.desk.pins(), &group);
     assert!(
-        t.desk.repin_all(&mut t.history).unwrap().pins.is_empty(),
+        t.desk
+            .repin_all(&t.desk_id(), &mut t.history)
+            .unwrap()
+            .pins
+            .is_empty(),
         "没有已关闭的时什么都不做"
     );
 }
@@ -111,4 +115,31 @@ fn switching_to_a_group_saved_on_an_unplugged_monitor_pulls_its_pins_back_onto_t
         pin.placement,
         "成员的摆放跟着改"
     );
+}
+
+#[test]
+fn repin_all_of_a_group_no_longer_on_the_desk_does_nothing() {
+    let mut t = TestDesk::new();
+    let a = t.pin_reference("a", 10);
+    t.pin_reference("b", 20);
+    let first = t.desk_id();
+    t.desk.close(&a.id, &mut t.history);
+    // 界面还显示着第一组时，桌面已经换成别的组。
+    t.desk.new_desk(&mut t.history).unwrap();
+    let c = t.pin_reference("c", 30);
+    t.desk.close(&c.id, &mut t.history);
+
+    let opened = t.desk.repin_all(&first, &mut t.history).unwrap();
+
+    assert!(opened.pins.is_empty() && opened.problems.is_empty());
+    assert!(t.desk.pins().is_empty(), "桌面上那组已关闭的照样关着");
+    t.desk.flush().unwrap();
+    let a_member = a.member.as_ref().unwrap().member_id.clone();
+    let first_group = reread(&t, &first);
+    let m = first_group
+        .members
+        .iter()
+        .find(|m| m.id == a_member)
+        .unwrap();
+    assert!(!m.pinned, "不在桌面上的组不动");
 }

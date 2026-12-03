@@ -1,19 +1,21 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, X } from "lucide-react";
+import { X } from "kubai-icons-react/line";
 import type { GroupMember } from "../bindings/GroupMember";
 import type { MemberStatus } from "../bindings/MemberStatus";
 import type { ReferenceGroupView } from "../bindings/ReferenceGroupView";
 import { formatMoment } from "../i18n/format";
 import { captureUrl, thumbnailUrl } from "../ipc";
+import { SealLock } from "../ui/SealLock";
 import { Tip } from "../ui/Tip";
+import { WarnIcon } from "../ui/WarnIcon";
 import { localDay } from "./groupLabel";
 
-type Entry = { member: GroupMember; status: MemberStatus; added: number };
+/** 桌面上那组的一个成员：`index` 是它在参考组里的位置（从 1 起），读屏靠它分清同一图库的几张。 */
+export type Entry = { member: GroupMember; status: MemberStatus; added: number; index: number };
 
-const closed = (e: Entry) => e.member.pinned === false;
+export const isClosed = (e: Entry) => e.member.pinned === false;
 
-/** 成员按添加日期分段，早的在前；每段里照参考组里的先后（钉着、已关闭都不挪位置）。 */
+/** 成员按添加日期分段，早的在前；每段里照参考组里的先后。 */
 export function memberDays(entries: Entry[]): Array<{ day: string; at: number; entries: Entry[] }> {
   const days = new Map<string, { day: string; at: number; entries: Entry[] }>();
   for (const entry of entries) {
@@ -25,144 +27,128 @@ export function memberDays(entries: Entry[]): Array<{ day: string; at: number; e
   return [...days.values()].sort((a, b) => a.at - b.at);
 }
 
-function entriesOf(view: ReferenceGroupView): Entry[] {
+export function entriesOf(view: ReferenceGroupView): Entry[] {
   return view.group.members.flatMap((member, i) => {
     const status = view.members[i];
-    return status ? [{ member, status, added: member.addedAt ?? view.group.createdAt }] : [];
+    return status ? [{ member, status, added: member.addedAt ?? view.group.createdAt, index: i + 1 }] : [];
   });
 }
 
-/**
- * 桌面上那组的成员（#592，#588 11-19 晚）：缩略图按添加日期分段。收藏的组每张留在原位，已关闭的变淡；
- * 没收藏的组只列钉着的，已关闭的折进底下一行“已关闭 N 张”（刚关的在前）。单击已关闭的钉回，
- * 单击钉着的把那张钉图提到最前；悬停右上角可移出。一张都没钉着时顶上给“全部钉上”。
- */
-export function DeskGroupMembers({
-  view,
-  favorite,
-  libraryNames,
-  label,
-  onRepin,
-  onShow,
-  onRepinAll,
-  onRemove,
-  onSplit,
-}: {
-  view: ReferenceGroupView;
-  favorite: boolean;
+/** 一组成员里参考组自带的截图有几张（移出它们时截图随之删除，提示里要说）。 */
+export const captureCount = (entries: Entry[]) => entries.filter((e) => "captureFile" in e.member).length;
+
+export type TileActions = {
+  groupId: string;
   libraryNames: Map<string, string>;
-  label: string;
-  onRepin: (memberId: string) => void;
-  onShow: (memberId: string) => void;
-  onRepinAll: () => void;
-  onRemove: (memberId: string) => void;
-  /** 较新的一段（不是最早那天）移到新参考组（#595）。 */
-  onSplit: (day: string) => void;
-}) {
+  /** 单击：已关闭的钉住，钉着的提到最前。 */
+  onShow: (entry: Entry) => void;
+  onRemove: (entry: Entry) => void;
+};
+
+/**
+ * 一张成员缩略图：单击已关闭的钉住在原位、单击钉着的提到最前；右上角 24 × 24 的“移出”留在卡内，
+ * 视觉上是 18 px 的小圆盘，悬停或键盘走到时出现。
+ */
+function MemberTile({ entry, groupId, libraryNames, onShow, onRemove }: { entry: Entry } & TileActions) {
   const { t } = useTranslation("desktop");
-  const all = entriesOf(view);
-  const none = all.length > 0 && all.every(closed);
-  const [unfolded, setUnfolded] = useState(false);
-  const shown = favorite || none ? all : all.filter((e) => !closed(e));
-  const folded =
-    favorite || none ? [] : all.filter(closed).toSorted((a, b) => (b.member.closedAt ?? 0) - (a.member.closedAt ?? 0));
-  const days = memberDays(shown);
-  // 能不能“移到新参考组”按全部成员的日期算：较早的那天都已关闭（折起来了）时，较新的一段照样能拆。
-  const earliest = memberDays(all)[0]?.day;
-  const split = days.some(({ day }) => day !== earliest);
-
-  const tile = ({ member, status }: Entry) => {
-    const name =
-      "libraryId" in status
-        ? (libraryNames.get(status.libraryId) ?? t("groups.unregisteredLibrary"))
-        : t("groups.captureMember");
-    const isClosed = member.pinned === false;
-    const state = status.state;
-    const thumb = (
-      <span
-        className={`desk-group-thumb${state.kind === "available" ? (state.sealed ? " is-sealed" : "") : " is-missing"}`}
-      >
-        {state.kind === "available" && !state.sealed && (
-          <img
-            src={
-              "libraryId" in status
-                ? thumbnailUrl(`${status.libraryId}/${status.imageId}/128`)
-                : captureUrl(`group/${view.group.id}/${status.memberId}`)
-            }
-            alt=""
-            draggable={false}
-          />
-        )}
-      </span>
-    );
-    return (
-      <li key={member.id} className={`desk-group-tile${isClosed ? " is-unpinned" : ""}`}>
-        <Tip label={t(isClosed ? "deskPanel.repin" : "deskPanel.bringToFront")}>
-          <button
-            type="button"
-            className="desk-group-tile-body"
-            aria-label={t(isClosed ? "deskPanel.repinLabel" : "deskPanel.bringToFrontLabel", { name })}
-            onClick={() => (isClosed ? onRepin(member.id) : onShow(member.id))}
-          >
-            {thumb}
-          </button>
-        </Tip>
-        <Tip label={t("groups.remove")}>
-          <button
-            type="button"
-            className="desk-group-tile-remove"
-            aria-label={t("deskPanel.removeLabel", { name })}
-            onClick={() => onRemove(member.id)}
-          >
-            <X size={11} aria-hidden="true" />
-          </button>
-        </Tip>
-      </li>
-    );
-  };
-
+  const { member, status, index } = entry;
+  const name =
+    "libraryId" in status
+      ? (libraryNames.get(status.libraryId) ?? t("groups.unregisteredLibrary"))
+      : t("groups.captureMember");
+  const closed = isClosed(entry);
+  const state = status.state;
   return (
-    <div className="desk-group-members" aria-label={t("groups.membersLabel", { name: label })} role="group">
-      {none && (
-        <button type="button" className="k-btn is-sm desk-group-repin-all" onClick={onRepinAll}>
-          {t("deskPanel.repinAll")}
-        </button>
-      )}
-      {days.map(({ day, at, entries }) => (
-        <section
-          key={day}
-          className="desk-group-day"
-          aria-label={split ? formatMoment(at, { time: false }) : undefined}
+    <li className={`desk-group-tile${closed ? " is-unpinned" : ""}`} data-member={member.id}>
+      <Tip label={t(closed ? "deskPanel.repin" : "deskPanel.bringToFront")}>
+        <button
+          type="button"
+          className="desk-group-tile-body"
+          aria-label={t(closed ? "deskPanel.repinLabel" : "deskPanel.bringToFrontLabel", { index, name })}
+          onClick={() => onShow(entry)}
         >
-          {split && (
-            <div className="desk-group-day-head">
-              <h4>{formatMoment(at, { time: false })}</h4>
-              {day !== earliest && (
-                <button type="button" className="k-btn is-sm is-quiet desk-group-split" onClick={() => onSplit(day)}>
-                  {t("deskPanel.split")}
-                </button>
-              )}
-            </div>
-          )}
-          <ul className="desk-group-tiles">{entries.map(tile)}</ul>
+          <span
+            className={`desk-group-thumb${state.kind === "available" ? (state.sealed ? " is-sealed" : "") : " is-missing"}`}
+          >
+            {/* 封印的是小圆锁（与封印遮罩同一个），找不到原图的是警示图标：不和纯色的截图混在一起。 */}
+            {state.kind !== "available" ? (
+              <WarnIcon />
+            ) : state.sealed ? (
+              <SealLock />
+            ) : (
+              <img
+                src={
+                  "libraryId" in status
+                    ? thumbnailUrl(`${status.libraryId}/${status.imageId}/128`)
+                    : captureUrl(`group/${groupId}/${status.memberId}`)
+                }
+                alt=""
+                draggable={false}
+              />
+            )}
+          </span>
+        </button>
+      </Tip>
+      <Tip label={t("groups.remove")}>
+        <button
+          type="button"
+          className="desk-group-tile-remove"
+          aria-label={t("deskPanel.removeLabel", { index, name })}
+          onClick={() => onRemove(entry)}
+        >
+          <span className="desk-group-tile-remove-dot" aria-hidden="true">
+            <X size={11} strokeWidth={2} trigger="none" />
+          </span>
+        </button>
+      </Tip>
+    </li>
+  );
+}
+
+/** 缩略图网格：卡片宽时四列，窄时三列（容器查询，见 desk-groups.css）。 */
+export function MemberTiles({ entries, id, ...actions }: { entries: Entry[]; id?: string } & TileActions) {
+  return (
+    <ul className="desk-group-tiles" id={id}>
+      {entries.map((entry) => (
+        <MemberTile key={entry.member.id} entry={entry} {...actions} />
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * 按添加日期分段的缩略图（#588“按天分段”）：只有一天时不写日期。较新的一段（不是参考组最早那天）
+ * 有“移到新参考组”（#595）；最早那天按全部成员算，已关闭的成员也算。
+ */
+export function MemberDays({
+  entries,
+  earliest,
+  onSplit,
+  ...actions
+}: {
+  entries: Entry[];
+  earliest: string | undefined;
+  onSplit: (day: string) => void;
+} & TileActions) {
+  const { t } = useTranslation("desktop");
+  const days = memberDays(entries);
+  const split = days.some(({ day }) => day !== earliest);
+  if (!split) return <MemberTiles entries={entries} {...actions} />;
+  return (
+    <>
+      {days.map(({ day, at, entries }) => (
+        <section key={day} className="desk-group-day" aria-label={formatMoment(at, { time: false })}>
+          <div className="desk-group-day-head">
+            <h4>{formatMoment(at, { time: false })}</h4>
+            {day !== earliest && (
+              <button type="button" className="k-btn is-xs is-quiet desk-group-split" onClick={() => onSplit(day)}>
+                <span className="k-label">{t("deskPanel.split")}</span>
+              </button>
+            )}
+          </div>
+          <MemberTiles entries={entries} {...actions} />
         </section>
       ))}
-      {folded.length > 0 && (
-        <section className="desk-group-closed">
-          <button
-            type="button"
-            className="desk-group-closed-toggle"
-            aria-expanded={unfolded}
-            onClick={() => setUnfolded((v) => !v)}
-          >
-            <span className="desk-groups-chevron" aria-hidden="true">
-              <ChevronRight size={14} />
-            </span>
-            {t("deskPanel.closedCount", { count: folded.length })}
-          </button>
-          {unfolded && <ul className="desk-group-tiles">{folded.map(tile)}</ul>}
-        </section>
-      )}
-    </div>
+    </>
   );
 }

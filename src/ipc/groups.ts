@@ -56,14 +56,15 @@ export function newReferenceDesk(): Promise<void> {
   return invoke<void>(desk("new_reference_desk"));
 }
 
-/** 钉回桌面上参考组里没钉着的成员，在它原来的位置。 */
-export function repinGroupMember(memberId: string): Promise<void> {
-  return invoke<void>(desk("repin_group_member"), { memberId });
-}
+/** {@link repinAllGroupMembers} 的结果：钉出了几张，几张钉不出来。 */
+export type RepinAll = { opened: number; failed: number };
 
-/** 全部钉上：桌面上参考组里已关闭的成员都在原位置钉出。 */
-export function repinAllGroupMembers(): Promise<void> {
-  return invoke<void>(desk("repin_all_group_members"));
+/**
+ * 全部钉上：桌面上参考组 `groupId` 里已关闭的成员都在原位置钉出，钉着的不动；钉图收起着时先全部显示。
+ * `groupId` 已不在桌面上时什么都不做（两个数都是 0）。
+ */
+export function repinAllGroupMembers(groupId: string): Promise<RepinAll> {
+  return invoke<RepinAll>(desk("repin_all_group_members"), { groupId });
 }
 
 /** 侧栏里点了参考组的一张图：不在桌面上的组先整桌换过去，已关闭的钉回，钉着的提到最前。 */
@@ -71,14 +72,28 @@ export function showGroupMember(groupId: string, memberId: string): Promise<void
   return invoke<void>(desk("show_group_member"), { groupId, memberId });
 }
 
-/** 移出桌面上参考组里没钉着的成员，返回移出了几个。撤销用 {@link undoPruneUnpinned}。 */
-export function pruneUnpinnedMembers(): Promise<number> {
-  return invoke<number>(desk("prune_unpinned_members"));
+/** 移出的撤销凭据：交给 {@link undoPruneUnpinned} 撤销，提示关掉时交给 {@link forgetPruneUndo}。 */
+export type PruneUndoToken = string;
+
+/** {@link pruneUnpinnedMembers} 的结果：移出了几张；什么都没做时 `token` 为 `null`。 */
+export type PruneReceipt = { count: number; token: PruneUndoToken | null };
+
+/**
+ * 移出已关闭：桌面上参考组 `groupId` 里没钉着的成员全部移出。`groupId` 已不在桌面上时什么都不做。
+ * 撤销用 {@link undoPruneUnpinned}，只撤销最近一次。
+ */
+export function pruneUnpinnedMembers(groupId: string): Promise<PruneReceipt> {
+  return invoke<PruneReceipt>(desk("prune_unpinned_members"), { groupId });
 }
 
-/** 撤销最近一次“移出没钉着的”。 */
-export function undoPruneUnpinned(): Promise<void> {
-  return invoke<void>(desk("undo_prune_unpinned"));
+/** 撤销凭据为 `token` 的那次移出；已有更新的一次时什么都不做。无名组随之离开了桌面、桌面还空着时摆回桌面。 */
+export function undoPruneUnpinned(token: PruneUndoToken): Promise<void> {
+  return invoke<void>(desk("undo_prune_unpinned"), { token });
+}
+
+/** 撤销提示关掉了（没有撤销）：放掉这次移出的撤销记录。 */
+export function forgetPruneUndo(token: PruneUndoToken): Promise<void> {
+  return invoke<void>(desk("forget_prune_undo"), { token });
 }
 
 /** 设为常用（排在常用的最后）或取消常用。 */
@@ -135,17 +150,12 @@ export function purgeDeletedReferenceGroup(groupId: string): Promise<void> {
   return invoke<void>(desk("purge_deleted_reference_group"), { groupId });
 }
 
-/** 移出一个成员。桌面上那组的成员可用 {@link undoPruneUnpinned} 撤销；参考组随之消失时为 `null`。 */
-export function removeGroupMember(groupId: string, memberId: string): Promise<ReferenceGroup | null> {
-  return invoke<ReferenceGroup | null>(desk("remove_group_member"), { groupId, memberId });
-}
-
 /**
- * 参考组面板移出一个成员。桌面上那组的成员可用 {@link undoPruneUnpinned} 撤销，返回 `true`；
- * 那组已经不在桌面上时从它的文件里移出，返回 `false`，没有撤销。
+ * 参考组面板移出一个成员。桌面上那组的成员可撤销，返回撤销凭据（交给 {@link undoPruneUnpinned}）；
+ * 那组已经不在桌面上时从它的文件里移出，返回 `null`，没有撤销。
  */
-export function removeDeskGroupMember(groupId: string, memberId: string): Promise<boolean> {
-  return invoke<boolean>(desk("remove_desk_group_member"), { groupId, memberId });
+export function removeDeskGroupMember(groupId: string, memberId: string): Promise<PruneUndoToken | null> {
+  return invoke<PruneUndoToken | null>(desk("remove_desk_group_member"), { groupId, memberId });
 }
 
 /**

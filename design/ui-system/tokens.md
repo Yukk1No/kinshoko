@@ -37,6 +37,17 @@
 - `--warn` 在 `bg`、`surface`、`surface-2`、`sunken` 上的对比度：日间 4.68–5.67，夜间 6.22–7.79。胶囊字在各自浅底上都过 4.5:1。
 - `src/styles/tokens.styles.test.ts` 检查这些对比度，并检查三种颜色互不相同。
 
+## 危险
+
+| 令牌 | 用在哪里 | 日间 | 夜间 |
+| --- | --- | --- | --- |
+| `--danger` | 危险文字、菜单里的危险项 | `#b23a3a` | `#f08a8a` |
+| `--danger-solid` | 确认对话框里的红色实底按钮、缩略图上“移出”小圆盘的悬停 | `#b23a3a` | `#c94a4a` |
+| `--danger-strong`、`--danger-soft` | 安静危险按钮（`.k-btn.is-quiet.is-danger`、`.k-icon-btn.is-danger`）悬停、按下时的字与浅底 | `#8d2525` 配 10% 红 | `#f6a6a6` 配 14% 红 |
+
+- 常驻界面里能撤销的清理（参考组的“移出已关闭”）平时不挂红，用 `--ink-2`；只在悬停、按下时出浅红底深红字。红色实底只留给确认对话框。
+- `--danger-strong` 叠在 `--danger-soft` 上，落在 `bg`、`surface`、`surface-2`、`sunken` 上都过 4.5:1；它不和 `--warn-strong` 共用一个值。`src/styles/tokens.styles.test.ts` 检查这两条。
+
 ## 焦点环
 
 - 只有一种：`outline: var(--focus-ring)`，2 px 实线 `--accent`（日间樱色、夜间金色）。

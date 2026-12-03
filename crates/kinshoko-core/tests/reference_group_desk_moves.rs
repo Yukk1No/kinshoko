@@ -262,7 +262,7 @@ fn removing_a_member_of_the_group_on_the_desk_closes_its_pin_and_can_be_undone()
         None
     );
 
-    t.desk.undo_prune(&removed).unwrap();
+    t.desk.undo_prune(&removed, &mut t.history).unwrap();
     let group = reread(&t, &id);
     assert_eq!(group.members.len(), 2);
     assert!(!group.members[1].pinned, "放回时是没钉着的");
@@ -376,4 +376,110 @@ fn adding_from_the_wall_to_another_group_adds_an_unpinned_member_and_leaves_the_
             .is_none(),
         "加进桌面上那组：调用方把它钉出来"
     );
+}
+
+#[test]
+fn pruning_a_group_no_longer_on_the_desk_does_nothing() {
+    let mut t = TestDesk::new();
+    let a = t.pin_reference("a", 10);
+    t.pin_reference("b", 20);
+    let first = t.desk_id();
+    t.desk.close(&a.id, &mut t.history);
+    t.desk.flush().unwrap();
+    t.desk.new_desk(&mut t.history).unwrap();
+    let c = t.pin_reference("c", 30);
+    let second = t.desk_id();
+    t.desk.close(&c.id, &mut t.history);
+
+    assert_eq!(t.desk.prune_unpinned(&first).unwrap(), None);
+
+    t.desk.flush().unwrap();
+    assert_eq!(reread(&t, &first).members.len(), 2, "不在桌面上的组不动");
+    assert_eq!(reread(&t, &second).members.len(), 1, "桌面上那组也不动");
+}
+
+#[test]
+fn undoing_a_prune_that_emptied_an_unnamed_group_puts_it_back_on_the_desk() {
+    let mut t = TestDesk::new();
+    let a = t.pin_reference("a", 10);
+    let b = t.pin_capture("b", 2);
+    let id = t.desk_id();
+    t.desk.close(&a.id, &mut t.history);
+    t.desk.close(&b.id, &mut t.history);
+    t.desk.flush().unwrap();
+
+    let pruned = t.desk.prune_unpinned(&id).unwrap().expect("有已关闭的");
+    assert_eq!(pruned.count(), 2);
+    assert!(t.desk.group().is_none(), "空的且没有名称：随之离开桌面");
+    assert!(t.groups().get(&id).is_err());
+
+    let switched = t
+        .desk
+        .undo_prune(&pruned, &mut t.history)
+        .unwrap()
+        .expect("桌面空着：摆回桌面");
+    assert!(
+        switched.opened.pins.is_empty(),
+        "放回的都是已关闭的，不钉出"
+    );
+    assert_eq!(t.desk_id(), id);
+    let group = reread(&t, &id);
+    assert_eq!(group.members.len(), 2);
+    assert!(group.members.iter().all(|m| !m.pinned));
+    assert_eq!(t.capture_files(&id).len(), 1, "组内截图写回");
+}
+
+#[test]
+fn undoing_such_a_prune_after_a_new_group_started_leaves_the_desk_alone() {
+    let mut t = TestDesk::new();
+    let a = t.pin_reference("a", 10);
+    let id = t.desk_id();
+    t.desk.close(&a.id, &mut t.history);
+    t.desk.flush().unwrap();
+    let pruned = t.desk.prune_unpinned(&id).unwrap().unwrap();
+    t.pin_reference("c", 30);
+    let next = t.desk_id();
+
+    assert_eq!(t.desk.undo_prune(&pruned, &mut t.history).unwrap(), None);
+
+    assert_eq!(t.desk_id(), next, "桌面上已是另一组：不换走");
+    assert_eq!(reread(&t, &id).members.len(), 1, "参考组照样放回");
+}
+
+#[test]
+fn undoing_the_removal_of_the_last_member_puts_the_group_back_on_the_desk() {
+    let mut t = TestDesk::new();
+    let a = t.pin_reference("a", 10);
+    let id = t.desk_id();
+    let member = a.member.clone().unwrap().member_id;
+    let removed = t
+        .desk
+        .remove_member(&id, &member, &mut t.history)
+        .unwrap()
+        .unwrap();
+    assert!(t.desk.group().is_none());
+
+    assert!(
+        t.desk
+            .undo_prune(&removed, &mut t.history)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(t.desk_id(), id);
+    assert!(t.desk.pins().is_empty(), "放回时是已关闭的");
+}
+
+#[test]
+fn undoing_twice_does_not_put_members_back_twice() {
+    let mut t = TestDesk::new();
+    let a = t.pin_reference("a", 10);
+    t.pin_reference("b", 20);
+    let id = t.desk_id();
+    t.desk.close(&a.id, &mut t.history);
+    let pruned = t.desk.prune_unpinned(&id).unwrap().unwrap();
+
+    assert_eq!(t.desk.undo_prune(&pruned, &mut t.history).unwrap(), None);
+    assert_eq!(t.desk.undo_prune(&pruned, &mut t.history).unwrap(), None);
+    t.desk.flush().unwrap();
+    assert_eq!(reread(&t, &id).members.len(), 2);
 }

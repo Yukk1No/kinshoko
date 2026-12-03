@@ -235,14 +235,14 @@
 
 /* 图库名一行选中时与 .k-row 一样（src/ui/row.css）。 */
 
-.lib-head-name[aria-current="page"] {
+.lib-head-name:is([aria-current="page"], [aria-current="true"]) {
   isolation: isolate;
   background: transparent;
   color: var(--ink);
   font-weight: 500;
 }
 
-.lib-head-name[aria-current="page"]::before {
+.lib-head-name:is([aria-current="page"], [aria-current="true"])::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -251,7 +251,7 @@
   background: var(--hover);
 }
 
-.lib-head-name[aria-current="page"]::after {
+.lib-head-name:is([aria-current="page"], [aria-current="true"])::after {
   content: "";
   position: absolute;
   top: 8px;
@@ -264,12 +264,13 @@
 
 /* 按下：底色深一档，不缩。没选中的行按下时深的是悬停滑块。 */
 
-.sidebar-slot :is(.k-row, .lib-head-name)[aria-current="page"]:active:not(:disabled)::before,
-.sidebar-slot .lib-head-name:active:not(:disabled, [aria-current="page"]) {
+.sidebar-slot
+  :is(.k-row, .lib-head-name):is([aria-current="page"], [aria-current="true"]):active:not(:disabled)::before,
+.sidebar-slot .lib-head-name:active:not(:disabled, [aria-current="page"], [aria-current="true"]) {
   background: var(--row-press);
 }
 
-.sidebar-slot .k-fluid:has(.k-row:active:not(:disabled, [aria-current="page"])) > .k-fluid-pill {
+.sidebar-slot .k-fluid:has(.k-row:active:not(:disabled, [aria-current="page"], [aria-current="true"])) > .k-fluid-pill {
   background: var(--row-press);
 }
 
@@ -353,7 +354,7 @@
 .lib-group nav.sidebar {
   margin: 2px 0 0;
   padding: 4px;
-  border-radius: 10px;
+  border-radius: var(--r);
   background: var(--lib-tray);
   box-shadow: var(--lib-tray-edge);
 }
@@ -445,7 +446,7 @@
   text-align: left;
 }
 
-.lib-head-name:hover:not(:disabled, [aria-current="page"]) {
+.lib-head-name:hover:not(:disabled, [aria-current="page"], [aria-current="true"]) {
   background: var(--hover);
 }
 

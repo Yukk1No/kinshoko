@@ -10,7 +10,7 @@
   text-align: left;
 }
 
-.sidebar-item[aria-current="page"] {
+.sidebar-item:is([aria-current="page"], [aria-current="true"]) {
   background: var(--line);
 }
 

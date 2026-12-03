@@ -77,3 +77,19 @@ describe("警告、强调、人工三种颜色分开（#482）", () => {
     });
   }
 });
+
+describe("安静危险按钮的浅底与深字", () => {
+  for (const theme of ["day", "night"] as const) {
+    const t = themeTokens(theme);
+    const name = theme === "day" ? "日间" : "夜间";
+    it(`${name}：深字叠在浅红底上、浅红底落在各层底色上都到 4.5:1`, () => {
+      for (const ground of ["--bg", "--surface", "--surface-2", "--sunken"]) {
+        expect(contrast(t["--danger-strong"], t["--danger-soft"], t[ground]), ground).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+    it(`${name}：危险深字不和警告深字共用一个值`, () => {
+      expect(t["--danger-strong"]).not.toBe(t["--warn-strong"]);
+      expect(t["--danger-soft"]).not.toBe(t["--warn-soft"]);
+    });
+  }
+});

@@ -191,11 +191,15 @@ fn invariant_3_a_capture_file_exists_while_any_member_uses_it() {
     t.desk.close(&back.id, &mut t.history);
 
     // 移出没钉着的：文件随之删除；撤销后成员与文件都回来。
-    let pruned = t.desk.prune_unpinned().unwrap().expect("有没钉着的");
+    let pruned = t
+        .desk
+        .prune_unpinned(&t.desk_id())
+        .unwrap()
+        .expect("有没钉着的");
     assert_eq!(pruned.count(), 1);
     assert!(t.capture_files(&id).is_empty(), "没有成员再用它时删除");
     assert_eq!(reread(&t, &id).members.len(), 1);
-    t.desk.undo_prune(&pruned).unwrap();
+    t.desk.undo_prune(&pruned, &mut t.history).unwrap();
     assert_eq!(t.capture_files(&id), [file]);
     let group = reread(&t, &id);
     assert_eq!(group.members.len(), 2);
@@ -228,7 +232,7 @@ fn invariant_4_desk_actions_write_only_the_group_on_the_desk() {
     t.desk.flush().unwrap();
     let desk = t.desk_id();
     t.desk.close(&b.id, &mut t.history);
-    t.desk.prune_unpinned().unwrap();
+    t.desk.prune_unpinned(&t.desk_id()).unwrap();
     t.desk.rename(&desk, "手").unwrap();
     t.desk.set_favorite(&desk, true).unwrap();
     t.desk.new_desk(&mut t.history).unwrap();
@@ -336,7 +340,7 @@ fn a_named_group_stays_when_emptied_and_an_unnamed_one_disappears() {
     t.desk.rename(&named, "头发").unwrap();
     t.desk.close(&a.id, &mut t.history);
     t.desk.switch_to(&named, &mut t.history).unwrap();
-    t.desk.prune_unpinned().unwrap();
+    t.desk.prune_unpinned(&t.desk_id()).unwrap();
     let group = reread(&t, &named);
     assert_eq!(group.name, "头发");
     assert!(group.members.is_empty(), "有名称的留着，是空的");
@@ -346,7 +350,7 @@ fn a_named_group_stays_when_emptied_and_an_unnamed_one_disappears() {
     let unnamed = t.desk_id();
     t.desk.close(&b.id, &mut t.history);
     t.desk.switch_to(&unnamed, &mut t.history).unwrap();
-    t.desk.prune_unpinned().unwrap();
+    t.desk.prune_unpinned(&t.desk_id()).unwrap();
     assert!(
         !t.group_file(&unnamed).exists(),
         "没有名称的空参考组随之消失"

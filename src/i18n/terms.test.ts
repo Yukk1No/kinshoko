@@ -17,6 +17,8 @@ const terms = table
 /** 放不下或另有原因、不按对照表写的文案：键 → 原因。 */
 const EXCEPTIONS: Record<string, string> = {
   "desktop.groups.importConfirm": "选目标图库对话框的确认按钮，标题已写明导入参考组包",
+  "desktop.deskPanel.split":
+    "日期行里的小按钮，侧栏窄时放不下 reference group 全称；它就在参考组卡片里，group 不会读错",
 };
 
 type Tree = { [key: string]: string | Tree };

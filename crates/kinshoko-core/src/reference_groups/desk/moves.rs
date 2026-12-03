@@ -30,6 +30,8 @@ pub struct Pruned {
     /// 移出的成员与它们原来的位置。
     members: Vec<(usize, GroupMember)>,
     captures: CaptureFiles,
+    /// 移出后参考组随之离开了桌面（空的且没有名称的随之消失）：撤销时桌面还空着就把它摆回桌面。
+    left_desk: bool,
 }
 
 impl Pruned {
@@ -39,6 +41,11 @@ impl Pruned {
 
     pub fn count(&self) -> usize {
         self.members.len()
+    }
+
+    /// 移出后参考组随之离开了桌面（空的且没有名称的随之消失）。
+    pub fn left_desk(&self) -> bool {
+        self.left_desk
     }
 }
 
@@ -144,11 +151,12 @@ impl Desk {
         self.fold(&split.to, &split.from, history)
     }
 
-    /// 移出没钉着的（画完想清理，#588 决定 3）：桌面上参考组里没钉着的成员全部移出，自带截图随之删除。
-    /// 返回撤销要用的（[`Self::undo_prune`]）；桌面空着或没有没钉着的成员时为 `None`。
-    pub fn prune_unpinned(&mut self) -> Result<Option<Pruned>, GroupError> {
+    /// 移出没钉着的（画完想清理，#588 决定 3）：桌面上参考组 `group_id` 里没钉着的成员全部移出，自带截图随之删除。
+    /// 返回撤销要用的（[`Self::undo_prune`]）；`group_id` 不在桌面上（界面还没跟上换桌）或没有没钉着的成员时
+    /// 为 `None`，什么都不做。
+    pub fn prune_unpinned(&mut self, group_id: &str) -> Result<Option<Pruned>, GroupError> {
         self.flush()?;
-        let Some(held) = &self.on_desk else {
+        let Some(held) = self.on_desk.as_ref().filter(|h| h.group.id == group_id) else {
             return Ok(None);
         };
         let before = held.group.clone();
@@ -179,6 +187,7 @@ impl Desk {
             before,
             members,
             captures,
+            left_desk: self.on_desk.is_none(),
         }))
     }
 
@@ -246,11 +255,18 @@ impl Desk {
             before,
             members: vec![(at, member)],
             captures,
+            left_desk: self.on_desk.is_none(),
         }))
     }
 
     /// 撤销移出没钉着的：成员按原来的位置放回（仍是没钉着），自带截图写回。参考组已随之消失时按原样重建。
-    pub fn undo_prune(&mut self, pruned: &Pruned) -> Result<(), GroupError> {
+    /// 移出让它离开了桌面、而桌面此刻还空着时，再把它摆回桌面（返回这次换桌，同删除的撤销）。
+    /// 摆回桌面失败时参考组文件已放回：再撤销一次时成员不会放两遍，接着摆回桌面。
+    pub fn undo_prune(
+        &mut self,
+        pruned: &Pruned,
+        history: &mut CaptureHistory,
+    ) -> Result<Option<Switched>, GroupError> {
         self.flush()?;
         let id = pruned.group_id();
         let on_desk = self.desk_id().as_deref() == Some(id);
@@ -281,7 +297,10 @@ impl Desk {
         if on_desk && let Some(held) = self.on_desk.as_mut() {
             held.group = group;
         }
-        Ok(())
+        if pruned.left_desk && self.on_desk.is_none() {
+            return Ok(Some(self.switch_to(id, history)?));
+        }
+        Ok(None)
     }
 
     /// 参考组 `source_id` 的成员全部移进 `target_id`（连同自带截图与截图历史的关联），再删掉 `source_id`。

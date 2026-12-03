@@ -144,7 +144,7 @@ fn pruning_that_cannot_save_the_desk_state_keeps_the_captures() {
     assert_eq!(before.len(), 1);
 
     let state = break_state(&t);
-    assert!(t.desk.prune_unpinned().is_err());
+    assert!(t.desk.prune_unpinned(&t.desk_id()).is_err());
     std::fs::remove_dir_all(&state).unwrap();
     t.desk.flush().unwrap();
 
@@ -322,7 +322,7 @@ fn pruning_every_member_of_an_unnamed_group_that_cannot_save_keeps_the_group() {
     let before = t.capture_files(&id);
 
     let state = break_state(&t);
-    assert!(t.desk.prune_unpinned().is_err());
+    assert!(t.desk.prune_unpinned(&t.desk_id()).is_err());
     std::fs::remove_dir_all(&state).unwrap();
     assert_eq!(t.desk_id(), id, "桌面上还是它");
     t.desk.flush().unwrap();

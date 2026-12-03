@@ -16,8 +16,9 @@ const ipc = vi.hoisted(() => ({
   favorite: vi.fn(() => Promise.resolve()),
   duplicate: vi.fn(() => Promise.resolve("copy")),
   repin: vi.fn(() => Promise.resolve()),
-  prune: vi.fn(() => Promise.resolve(1)),
-  undoPrune: vi.fn(() => Promise.resolve()),
+  prune: vi.fn(() => Promise.resolve({ count: 1, token: "t1" })),
+  undoPrune: vi.fn((_token: string) => Promise.resolve()),
+  forgetPrune: vi.fn((_token: string) => Promise.resolve()),
   split: vi.fn(
     (): Promise<{ to: string; switchError: unknown } | null> => Promise.resolve({ to: "g9", switchError: null }),
   ),
@@ -26,7 +27,7 @@ const ipc = vi.hoisted(() => ({
   remove: vi.fn((id: string) => Promise.resolve({ groupId: id, name: id, unlinkedPins: [] })),
   restore: vi.fn(() => Promise.resolve()),
   purge: vi.fn(() => Promise.resolve()),
-  removeMember: vi.fn((): Promise<boolean> => Promise.resolve(true)),
+  removeMember: vi.fn((): Promise<string | null> => Promise.resolve("t2")),
   exportPackage: vi.fn((): Promise<string | null> => Promise.resolve("D:/导出/头发.kinshoko-group")),
   importPackage: vi.fn(() => Promise.resolve({ name: "别人的参考组" } as unknown)),
 }));
@@ -46,6 +47,8 @@ vi.mock("../ipc", () => ({
   showGroupMember: ipc.repin,
   pruneUnpinnedMembers: ipc.prune,
   undoPruneUnpinned: ipc.undoPrune,
+  forgetPruneUndo: ipc.forgetPrune,
+  repinAllGroupMembers: () => Promise.resolve({ opened: 0, failed: 0 }),
   splitOffReferenceGroup: ipc.split,
   undoSplitOff: ipc.undoSplit,
   renameReferenceGroup: ipc.rename,
@@ -137,8 +140,11 @@ async function show(desk: DeskLists) {
 }
 
 const section = (name: string) => screen.getByRole("list", { name });
+const rowMore = (name: string) =>
+  screen.getAllByRole("button", { name: `${name} 的更多操作` }).find((b) => b.classList.contains("desk-group-more"))!;
+/** 行上的“⋯”（桌面上那组卡片上也有一个，同一组菜单项）。 */
 async function more(name: string, item: string) {
-  fireEvent.click(screen.getByRole("button", { name: `${name} 的更多操作` }));
+  fireEvent.click(rowMore(name));
   const entry = await screen.findByRole("menuitem", { name: item });
   await act(async () => {
     fireEvent.click(entry);
@@ -169,16 +175,23 @@ afterEach(() => {
 });
 
 describe("参考组面板的“更多”", () => {
-  it("桌面上那组：改名、收藏、复制、移出已关闭、导出、删除", async () => {
+  it("桌面上那组：改名、收藏、复制、移出已关闭、导出、删除；卡片上的“⋯”是同一组", async () => {
     await show(lists({ recent: [hair] }));
-    fireEvent.click(screen.getByRole("button", { name: "头发 的更多操作" }));
+    fireEvent.click(rowMore("头发"));
     const items = await screen.findAllByRole("menuitem");
     expect(items.map((i) => i.textContent)).toEqual(["重命名", "收藏", "复制", "移出已关闭", "导出参考组包", "删除"]);
+    cleanup();
+    await show(lists({ recent: [hair] }));
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "头发" })).getByRole("button", { name: "头发 的更多操作" }),
+    );
+    const card = await screen.findAllByRole("menuitem");
+    expect(card.map((i) => i.textContent)).toEqual(["重命名", "收藏", "复制", "移出已关闭", "导出参考组包", "删除"]);
   });
 
   it("卡片右键与“⋯”是同一组菜单项", async () => {
     await show(lists({ recent: [hair] }));
-    fireEvent.contextMenu(screen.getByRole("button", { name: /^头发(?! 的更多操作)/ }));
+    fireEvent.contextMenu(within(section("最近")).getByRole("button", { name: "头发" }));
     const items = await screen.findAllByRole("menuitem");
     expect(items.map((i) => i.textContent)).toEqual(["重命名", "收藏", "复制", "移出已关闭", "导出参考组包", "删除"]);
   });
@@ -200,15 +213,15 @@ describe("参考组面板的“更多”", () => {
   it("移出已关闭：提示移出了几张，能撤销", async () => {
     await show(lists({ recent: [hair] }));
     await more("头发", "移出已关闭");
-    expect(ipc.prune).toHaveBeenCalled();
+    expect(ipc.prune).toHaveBeenCalledWith("g1");
     expect(await screen.findByText("已移出 1 张")).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "撤销" }));
     });
-    expect(ipc.undoPrune).toHaveBeenCalled();
+    expect(ipc.undoPrune).toHaveBeenCalledWith("t1");
   });
 
-  it("重命名：在卡片上改，保存后收起", async () => {
+  it("重命名：桌面上那组在卡片上改，保存后收起，焦点回到卡片的“⋯”", async () => {
     await show(lists({ recent: [hair] }));
     await more("头发", "重命名");
     fireEvent.change(screen.getByLabelText("参考组名称"), { target: { value: "头发 2" } });
@@ -217,6 +230,10 @@ describe("参考组面板的“更多”", () => {
     });
     expect(ipc.rename).toHaveBeenCalledWith("g1", "头发 2");
     await waitFor(() => expect(screen.queryByLabelText("参考组名称")).toBeNull());
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(document.activeElement?.classList.contains("desk-card-more")).toBe(true);
     // 留空也能保存：回到写新建时间（#588）。
     await more("头发", "重命名");
     fireEvent.change(screen.getByLabelText("参考组名称"), { target: { value: "" } });
@@ -258,7 +275,7 @@ describe("参考组面板的“更多”", () => {
   it("读不懂的参考组照样列出、写明原因，只能删除", async () => {
     await show(lists({ recent: [hair, bad] }));
     expect(screen.getByText("参考组文件已损坏：不是 Kinshoko 参考组")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "bad 的更多操作" }));
+    fireEvent.click(rowMore("bad"));
     const items = await screen.findAllByRole("menuitem");
     expect(items.map((i) => i.textContent)).toEqual(["删除"]);
   });
@@ -271,14 +288,14 @@ describe("参考组面板的“更多”", () => {
 
   it("ReferenceGroups 与 DeskNewGroupButton 同屏渲染时共享名单读取；名单与成员镜像各有一份监听（#716）", async () => {
     await show(lists({ recent: [hair] }));
-    expect(screen.getByText("头发")).toBeTruthy();
+    expect(screen.getAllByText("头发").length).toBeGreaterThan(0);
     expect(ipc.lists).toHaveBeenCalledTimes(1);
     expect(ipc.changed).toHaveLength(2);
   });
 
   it("全部卸载后重置快照并退订，再挂载时重新订阅（#716）", async () => {
     await show(lists({ recent: [hair] }));
-    expect(screen.getByText("头发")).toBeTruthy();
+    expect(screen.getAllByText("头发").length).toBeGreaterThan(0);
     expect(ipc.changed).toHaveLength(2);
     cleanup();
     expect(ipc.changed).toHaveLength(0);
@@ -298,7 +315,7 @@ describe("参考组面板的“更多”", () => {
     );
     await flush();
     expect(document.querySelector(".reference-groups")?.getAttribute("aria-busy")).toBe("true");
-    expect(screen.queryByText("头发")).toBeNull();
+    expect(screen.queryAllByText("头发")).toHaveLength(0);
     expect(ipc.lists).toHaveBeenCalledTimes(2);
     // 名单还没读回来时只有名单镜像在听；成员镜像等面板挂上再来。
     expect(ipc.changed).toHaveLength(1);
@@ -307,7 +324,7 @@ describe("参考组面板的“更多”", () => {
       resolveLists(lists({ recent: [hair] }));
     });
     await flush();
-    expect(screen.getByText("头发")).toBeTruthy();
+    expect(screen.getAllByText("头发").length).toBeGreaterThan(0);
     expect(ipc.changed).toHaveLength(2);
   });
 });

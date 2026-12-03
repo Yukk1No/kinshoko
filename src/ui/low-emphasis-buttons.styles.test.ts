@@ -58,6 +58,28 @@ describe("低强调按钮", () => {
     }
   });
 
+  it("安静危险平时同无底按钮，悬停、按下才出浅红底深红字，不改变尺寸或焦点", () => {
+    const base = ".k-btn.is-quiet.is-danger";
+    expect(
+      Object.entries(sheets).flatMap(([path, css]) =>
+        selectors(css)
+          .filter((selector) => selector === base)
+          .map(() => path),
+      ),
+    ).toEqual(["./ui.css"]);
+    expect(cssRule(sheets["./ui.css"], base)).toEqual({
+      "--k-face": "transparent",
+      "--k-face-hover": "var(--danger-soft)",
+      "--k-face-press": "var(--danger-soft)",
+      color: "var(--ink-2)",
+    });
+    for (const state of ["hover", "active"]) {
+      expect(cssRule(sheets["./ui.css"], `${base}:${state}:not(:disabled)`)).toEqual({
+        color: "var(--danger-strong)",
+      });
+    }
+  });
+
   it("两种共用样式各只有一份，区域调整有理由", () => {
     const shared = [".k-btn.is-quiet", ".k-link"];
     for (const base of shared) {
@@ -82,6 +104,9 @@ describe("低强调按钮", () => {
                 ".k-btn.is-quiet.is-warn",
                 ".k-btn.is-quiet.is-warn:hover:not(:disabled)",
                 ".k-btn.is-quiet.is-warn:active:not(:disabled)",
+                ".k-btn.is-quiet.is-danger",
+                ".k-btn.is-quiet.is-danger:hover:not(:disabled)",
+                ".k-btn.is-quiet.is-danger:active:not(:disabled)",
                 ".k-link",
                 ".k-link:hover:not(:disabled)",
                 ".k-link:disabled",

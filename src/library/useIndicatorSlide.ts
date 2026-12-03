@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 
 type Box = { top: number; left: number; right: number; bottom: number };
 
-const SELECTED = ':is(.k-row, .lib-head-name)[aria-current="page"]';
+// 参考组切换列表上桌面上那组标 `aria-current="true"`（它是“当前的一项”，不是页面），其余选中行标 `"page"`。
+const SELECTED = ':is(.k-row, .lib-head-name):is([aria-current="page"], [aria-current="true"])';
 
 /**
  * 左栏选中的那一行左边的强调色短条（#635 甲 指示条）：换一行时，短条从旧的一行滑过来（弹簧约 0.36 秒）。
