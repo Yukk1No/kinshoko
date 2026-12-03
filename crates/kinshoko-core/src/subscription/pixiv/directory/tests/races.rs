@@ -377,7 +377,9 @@ fn received_pages_and_profile_names_move_the_revision() {
     h.store.set_options(&id, false, true, None).unwrap();
     let options = revision();
     assert!(options > again.revision);
-    h.store.set_library(&[id.clone()], "other").unwrap();
+    h.store
+        .set_library(std::slice::from_ref(&id), "other")
+        .unwrap();
     assert!(revision() > options);
 
     // 资料的写入在资料线程里（与 `profiles` 的写法相同的 upsert）。
