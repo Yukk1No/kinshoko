@@ -188,7 +188,7 @@ describe("订阅页共享镜像的交错竞态", () => {
     await act(() => emit("subscription-status", { ...status, checking: true }));
     await waitFor(() => expect(fake.calls("subscriptions")).toHaveLength(2));
     fireEvent.click(within(await openMore("山田")).getByRole("menuitem", { name: "取消订阅" }));
-    await screen.findByText("不再自动收 山田，pixiv 上仍关注");
+    await screen.findByText("不再自动收 山田");
     expect(fake.calls("subscription_remove")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "看 山田 的作品" })).toBeNull();
 

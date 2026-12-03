@@ -250,8 +250,12 @@ export function CompassDock({
     const closing = closingByPress.current === id;
     closingByPress.current = null;
     if (closing) return;
-    if (id === "back") artists.onOpenDirectory();
-    else if (id === "search") search.onOpen();
+    if (id === "back") {
+      // 返回格随画师页一起卸下：先收起托盘，焦点交给 Dock 上的“画师”。
+      closeTray(false);
+      artists.onOpenDirectory();
+      refocus("artists");
+    } else if (id === "search") search.onOpen();
     else if (id === "account") setAccountOpen((open) => !open);
     else if (results) onPlace(id as CompassPlace);
     else if (id === "artists" && place === "artists") {

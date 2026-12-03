@@ -158,6 +158,17 @@ describe("看一位画师时的返回格（订阅页补充件 §5.1）", () => {
     expect(props.onPlace).not.toHaveBeenCalled();
   });
 
+  it("托盘开着时点返回格：托盘收起，焦点交给 Dock 上的“画师”", async () => {
+    const { props, rerender } = renderDock({ place: "artists", artists: alice() });
+    fireEvent.click(within(nav()).getByRole("button", { name: "画师" }));
+    await screen.findByRole("region", { name: "速切画师" });
+    fireEvent.click(within(nav()).getByRole("button", { name: "返回画师" }));
+    expect(props.artists.onOpenDirectory).toHaveBeenCalledTimes(1);
+    rerender({ artists: { ...alice(), current: null } });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "速切画师" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(within(nav()).getByRole("button", { name: "画师" })));
+  });
+
   it("名录、别的去处、搜索结果与紧凑时没有返回格", () => {
     const cases = [
       { place: "artists" as const },

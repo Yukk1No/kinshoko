@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SubscriptionCanvasFrame } from "./SubscriptionCanvasFrame";
+import { fitFor, SubscriptionCanvasFrame } from "./SubscriptionCanvasFrame";
 
 const inspector = { open: false, toggle: vi.fn() };
 vi.mock("./PixivInspector", () => ({ usePixivInspectorContext: () => inspector }));
@@ -71,5 +71,16 @@ describe("订阅页画布外框", () => {
     render(frame());
     expect(page().querySelector(".pw-corner-island")).toBeNull();
     expect(page().style.getPropertyValue("--pw-corner-w")).toBe("");
+  });
+});
+
+describe("左上岛的宽度档位（订阅页补充件 §4.4）", () => {
+  it("400 起宽档，360–399 紧凑，窄于 360 收成一颗；还没量出来时按宽档", () => {
+    expect(fitFor(0)).toBe("wide");
+    expect(fitFor(400)).toBe("wide");
+    expect(fitFor(399)).toBe("compact");
+    expect(fitFor(360)).toBe("compact");
+    expect(fitFor(359)).toBe("narrow");
+    expect(fitFor(256)).toBe("narrow");
   });
 });

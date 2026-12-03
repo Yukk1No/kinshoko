@@ -88,7 +88,7 @@ export function ArtistCard({
       title: t("browse.unfollowedArtist", { name: a.name }),
       action: {
         label: t("browse.undo"),
-        onClick: () => void latestFeedback.current?.setFollow(a, true, { quiet: true }),
+        onClick: () => void latestFeedback.current?.setFollow(a, true),
       },
     });
   };
