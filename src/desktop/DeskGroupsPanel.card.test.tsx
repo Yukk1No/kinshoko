@@ -157,7 +157,6 @@ async function changed(desk: DeskLists) {
   await flush();
 }
 
-
 // jsdom 没有 ResizeObserver；悬停高亮块（FluidList）用它跟随行的尺寸。
 beforeAll(() => {
   vi.stubGlobal(
