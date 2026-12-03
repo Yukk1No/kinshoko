@@ -11,13 +11,6 @@
   color: var(--ink);
 }
 
-.empty-context > .capture-history,
-.empty-context > .reference-groups {
-  width: 100%;
-  flex: 1;
-  min-height: 0;
-}
-
 /* 截图列表 */
 
 .capture-history-list {

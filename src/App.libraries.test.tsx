@@ -149,7 +149,7 @@ describe("主窗口", () => {
     await libraryAction(/新建图库/);
     const dialog = await screen.findByRole("dialog", { name: "新建图库" });
     expect(document.querySelector('[data-id="a"]')).toBeTruthy();
-    expect(document.querySelector(".app-empty-workspace")).toBeNull();
+    expect(document.querySelector(".library-start-content")).toBeNull();
     window.__KINSHOKO_TEST_PICKS__ = ["D:\\新"];
     fireEvent.click(within(dialog).getByRole("button", { name: "选择存放位置…" }));
     expect(await within(dialog).findByText("D:\\新\\我的参考")).toBeTruthy();

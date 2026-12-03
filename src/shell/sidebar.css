@@ -51,13 +51,6 @@
   padding-left: 14px;
 }
 
-.sidebar-slot > .capture-history,
-.sidebar-slot > .reference-groups {
-  width: 255px;
-  flex: 1;
-  min-height: 0;
-}
-
 .sidebar-slot .sidebar-tag-groups {
   box-sizing: border-box;
   width: 237px;
@@ -125,17 +118,8 @@
 
 /* ---- Sidebar ---- */
 
+/* 工作区侧栏的行为（SideSheet 的 collapse）：收起、浮起与文件夹拖放。纸本身（宽度、圆角、投影、纵向排列）是 frame.css 的 .side-sheet。 */
 .sidebar-slot {
-  position: relative;
-  width: calc(var(--sidebar-width, 256px) - var(--sheet-gap));
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  margin-right: var(--sheet-gap);
-  border-radius: var(--r);
-  background: var(--surface);
-  box-shadow: var(--sheet-lift);
   transition:
     width var(--t-slow) var(--ease),
     margin var(--t-slow) var(--ease);
@@ -720,18 +704,7 @@ li[data-branch] > .k-fluid-row .k-row-icon {
   flex: none;
 }
 
-/* 窄窗口里侧栏让位（#274，shell/paneFit.ts）。排在 frame.css 之后，覆盖侧栏标题行与内容区写死的宽度。 */
-
-/* 侧栏宽度由工作区算好写在 .app-body 的 --sidebar-width 上：平时 256，窄时按余量与详情面板一起让到 200。 */
-
-/* 256 = 纸 + 右边 8 px 桌面（#608）。 */
-
-.sidebar-slot .pane-head,
-.sidebar-slot .pane-body,
-.sidebar-slot > .capture-history,
-.sidebar-slot > .reference-groups {
-  width: calc(var(--sidebar-width, 256px) - var(--sheet-gap));
-}
+/* 窄窗口里侧栏让位（#274，shell/paneFit.ts）：纸与里面标题行、面板的宽度跟着 --sidebar-width，写在 frame.css 的 .side-sheet。 */
 
 /* 再窄就收起；收起期间点开，浮在图片墙上，点空白处、Esc 或选好范围后收回。 */
 

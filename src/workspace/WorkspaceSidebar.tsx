@@ -8,6 +8,7 @@ import { DeskNewGroupButton, ReferenceGroups } from "../desktop/DeskGroupsPanel"
 import { WorkspacePane } from "../library/WorkspacePane";
 import { useFloatEscape } from "../shell/paneFit";
 import type { Section } from "../shell/Rail";
+import { SideSheet } from "../shell/WindowSheets";
 import { Tip } from "../ui/Tip";
 
 /** 工作区左栏：文件夹（图库与查找范围）、参考组或截图历史。 */
@@ -57,16 +58,12 @@ export function WorkspaceSidebar({
   const { t } = useTranslation("workspace");
   const sectionName = section === "groups" ? t("pane.groups") : t("pane.captures");
   return (
-    <aside
+    <SideSheet
       ref={paneRef}
-      className="sidebar-slot pane"
-      data-collapsed={!paneOpen}
-      data-float={floating || undefined}
+      collapse={{ open: paneOpen, floating }}
       aria-label={
         section === "browse" ? t("pane.folders") : section === "groups" ? t("pane.groups") : t("pane.capturesLabel")
       }
-      aria-hidden={!paneOpen}
-      inert={!paneOpen}
     >
       <header className="pane-head" data-tauri-drag-region>
         {section === "browse" ? (
@@ -99,6 +96,6 @@ export function WorkspaceSidebar({
       {section === "captures" && (
         <CaptureHistoryPanel request={captureRequest} onRequestHandled={onCaptureRequestHandled} />
       )}
-    </aside>
+    </SideSheet>
   );
 }

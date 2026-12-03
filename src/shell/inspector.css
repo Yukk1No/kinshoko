@@ -2,20 +2,15 @@
 /* 宽度由主窗口写在 :root 的 --inspector-width 上（#157，280–560，默认 320）；头部与内容区按它定宽，开合过渡中不跟着挤。 */
 /* 320 = 左边 8 px 桌面 + 纸（#608），图片墙的宽度因此与没有桌面时相同。 */
 .inspector {
-  position: relative;
   width: calc(var(--inspector-width, 320px) - var(--sheet-gap));
   flex: none;
   display: flex;
   flex-direction: column;
   min-height: 0;
   margin-left: var(--sheet-gap);
-  border-radius: var(--r);
-  background: var(--surface);
-  box-shadow: var(--sheet-lift);
   transition:
     width var(--t-slow) var(--ease),
     margin var(--t-slow) var(--ease);
-  overflow: hidden;
 }
 .inspector[data-collapsed="true"] {
   width: 0;
