@@ -102,7 +102,7 @@ export function renderDock(over: Partial<Props> = {}) {
         <CompassDock {...props} {...next} />
       </div>,
     );
-  return { props, rerender, root: () => document.querySelector<HTMLElement>(".pw-dock")! };
+  return { props, rerender, unmount: view.unmount, root: () => document.querySelector<HTMLElement>(".pw-dock")! };
 }
 
 export const nav = () => screen.getByRole("toolbar", { name: "订阅去处" });

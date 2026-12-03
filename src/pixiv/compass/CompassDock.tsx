@@ -96,6 +96,7 @@ export function CompassDock({
   artists,
   search,
   selection,
+  results = false,
   account = null,
   density = null,
   viewerOpen = false,
@@ -110,6 +111,8 @@ export function CompassDock({
   artists: ArtistControls;
   search: SearchControls;
   selection: CompassSelection | null;
+  /** 正在看搜索结果：点任何去处（包括当前的）都回到那个去处，不弹菜单或托盘。 */
+  results?: boolean;
   /** 登录着时的 pixiv 账号格；不给时 Dock 没有这一格。 */
   account?: CompassAccount | null;
   /** 右下角的图片大小；不给时不放浮岛。 */
@@ -146,6 +149,8 @@ export function CompassDock({
     if (!accountOpen) holding.current = false;
   }, [accountOpen]);
   const [preview, setPreview] = useState<number | null>(null);
+  /** 收成圆钮的图片大小正升在 Dock 上方：外框跟着长高，通知按它让位。 */
+  const [rising, setRising] = useState(false);
   const mode = compassMode({ selection, searching: search.open, trayOpen: trayOpen && place === "artists" });
   const box = useHostBox(root, host, mode === "artistTray");
   const compact = box.width > 0 && box.width < 400;
@@ -205,8 +210,8 @@ export function CompassDock({
   const navItems: DockItem[] = [
     ...PLACES.map((id) => {
       const Icon = PLACE_ICON[id];
-      const pops = id === place && PLACE_MENU.has(id);
-      const tray = id === place && id === "artists";
+      const pops = !results && id === place && PLACE_MENU.has(id);
+      const tray = !results && id === place && id === "artists";
       return {
         id,
         label: t(`browse.${id}`),
@@ -241,6 +246,7 @@ export function CompassDock({
     if (closing) return;
     if (id === "search") search.onOpen();
     else if (id === "account") setAccountOpen((open) => !open);
+    else if (results) onPlace(id as CompassPlace);
     else if (id === "artists" && place === "artists") {
       if (mode === "artistTray") closeTray(false);
       else openTray();
@@ -293,7 +299,7 @@ export function CompassDock({
           }}
           onKeyDownCapture={(e) => {
             // 在当前去处上按上键：榜单、我的收藏弹出选项，画师拉出托盘。
-            if (e.key !== "ArrowUp" || mode !== "cruise") return;
+            if (e.key !== "ArrowUp" || mode !== "cruise" || results) return;
             if (!(e.target instanceof Element) || !e.target.closest(`[data-dock-id="${place}"]`)) return;
             if (!PLACE_MENU.has(place) && place !== "artists") return;
             e.preventDefault();
@@ -315,6 +321,7 @@ export function CompassDock({
           className="pw-density"
           data-tier={tier}
           data-compact={compact || undefined}
+          data-rising={(rising && tier === "knob") || undefined}
           data-away={viewerOpen || undefined}
           aria-hidden={viewerOpen || undefined}
           inert={viewerOpen}
@@ -329,6 +336,7 @@ export function CompassDock({
             }}
             collapsed={tier === "knob"}
             rise={tier === "knob"}
+            onRising={setRising}
           />
         </div>
       )}

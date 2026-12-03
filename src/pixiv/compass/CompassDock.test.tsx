@@ -97,6 +97,20 @@ describe("再点当前去处", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
+  it("看着搜索结果时点当前去处是回到它，不弹菜单或托盘", () => {
+    for (const place of ["following", "ranking", "artists"] as const) {
+      const { props, unmount } = renderDock({ place, results: true });
+      const label = { following: "新作", ranking: "榜单", artists: "画师" }[place];
+      const button = within(nav()).getByRole("button", { name: label });
+      expect(button.hasAttribute("aria-haspopup")).toBe(false);
+      fireEvent.click(button);
+      expect(props.onPlace).toHaveBeenCalledWith(place);
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(screen.queryByRole("region", { name: "速切画师" })).toBeNull();
+      unmount();
+    }
+  });
+
   it("换了去处、进了搜索，菜单收起", async () => {
     const { props, rerender } = renderDock({ place: "ranking" });
     fireEvent.click(within(nav()).getByRole("button", { name: "榜单" }));

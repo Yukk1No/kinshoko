@@ -83,4 +83,38 @@ describe("订阅页通知锚点", () => {
     expect(root.style.getPropertyValue("--k-notice-bottom")).toBe("72px");
     expect(root.style.getPropertyValue("--k-notice-max")).toBe("320px");
   });
+
+  it("圆钮形变升起滑条时，通知跟着升到滑条上方", async () => {
+    render(
+      <main className="app-main pw-main">
+        <div className="pw-density" />
+        <PixivNoticeAnchor compass={null} active />
+      </main>,
+    );
+    const host = document.querySelector<HTMLElement>("main")!;
+    const corner = document.querySelector<HTMLElement>(".pw-density")!;
+    host.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 900,
+        bottom: 768,
+        width: 900,
+        height: 768,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    Object.defineProperty(corner, "offsetHeight", {
+      configurable: true,
+      get: () => (corner.hasAttribute("data-rising") ? 104 : 40),
+    });
+    act(() => resize(host));
+    const bottom = () => Number.parseFloat(document.documentElement.style.getPropertyValue("--k-notice-bottom"));
+    const low = bottom();
+    corner.setAttribute("data-rising", "");
+    await waitFor(() => expect(bottom()).toBe(low + 64));
+    corner.removeAttribute("data-rising");
+    await waitFor(() => expect(bottom()).toBe(low));
+  });
 });

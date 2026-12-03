@@ -4,7 +4,7 @@ import { NOTICE_VARS } from "../wall/WallFloats";
 import { usePixivInspectorContext } from "./PixivInspector";
 
 /**
- * 订阅页的页面级通知锚点（#959）：综合右下角的图片大小浮岛、罗盘 Dock（含上拉托盘）与查看器 Dock，
+ * 订阅页的页面级通知锚点（#959）：综合右下角的图片大小浮岛（圆钮形变升起时连升起的滑条）、罗盘 Dock（含上拉托盘）与查看器 Dock，
  * 取最高的上沿让通知停在它上面；详情面板浮起时通知再让开它的左边界。离开订阅页或卸载时交还给图片页。
  */
 export function PixivNoticeAnchor({ compass, active }: { compass: HTMLElement | null; active: boolean }) {
@@ -50,9 +50,13 @@ export function PixivNoticeAnchor({ compass, active }: { compass: HTMLElement | 
     const dock = host.querySelector<HTMLElement>(".viewer-dock");
     if (dock) observer.observe(dock);
     if (panel) observer.observe(panel);
+    // 收成圆钮的图片大小升起或落下（`data-rising`）时外框换了高度；浮岛可能随换档重新挂上，所以看属性而不只看那一个元素。
+    const rise = new MutationObserver(measure);
+    rise.observe(host, { subtree: true, attributes: true, attributeFilter: ["data-rising"] });
     window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();
+      rise.disconnect();
       window.removeEventListener("resize", measure);
       delete root.dataset.noticeHost;
       for (const name of NOTICE_VARS) root.style.removeProperty(name);

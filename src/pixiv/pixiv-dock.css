@@ -142,6 +142,10 @@
 .pw-density[data-tier="knob"] {
   right: 16px;
 }
+/* 圆钮形变时滑条升到 Dock 上方（.k-density-slot 的 --density-rise，64）：外框向上长同样高，通知量到它就停在滑条上方。 */
+.pw-density[data-rising] {
+  padding-top: 64px;
+}
 .pw-density[data-compact] {
   bottom: 12px;
 }

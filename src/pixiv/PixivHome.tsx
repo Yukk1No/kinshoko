@@ -418,6 +418,7 @@ function HomeCanvas({
         ref={setCompass}
         place={place}
         onPlace={go}
+        results={results !== null}
         selection={selection}
         viewerOpen={viewerOpen || directWork !== null}
         ranking={rankingControls}
