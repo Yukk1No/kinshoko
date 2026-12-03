@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::writes::{read_as, set, subscription_of, want};
 use super::*;
 use crate::error_projection::ErrorKind;
-use crate::subscription::{NewSubscription, StoreError, Target};
+use crate::subscription::store::{Outcome, WorkKey};
+use crate::subscription::{NewSubscription, SourceId, StoreError, Target};
 
 fn first_of(user: &str, visibility: &str) -> String {
     format!("/v1/user/following?user_id={user}&restrict={visibility}")
@@ -350,30 +351,36 @@ fn received_pages_and_profile_names_move_the_revision() {
     let id = subscription_of(&made, "10").id;
     let revision = || h.read().revision;
     let before = revision();
+    // 走检查与手动收图用的那几个写入口。
+    let key = WorkKey {
+        library_id: "lib",
+        source: SourceId::Pixiv,
+        work_id: "w1",
+    };
     h.store
-        .conn()
-        .execute(
-            "INSERT INTO received_work (library_id, source, work_id, subscription_id, outcome,
-                                        explicit, received_at, seen)
-             VALUES ('lib', 'pixiv', 'w1', ?1, 'collected', 0, ?2, 1)",
-            rusqlite::params![id, T0],
-        )
+        .record_work(&key, &id, Outcome::Collected, false, T0)
         .unwrap();
     let after_work = revision();
     assert!(after_work > before);
     // 补收一页：收图概况变了，版本号也要变，界面才会重读。
-    h.store
-        .conn()
-        .execute(
-            "INSERT INTO received_page (library_id, source, work_id, page, image_id, received_at)
-             VALUES ('lib', 'pixiv', 'w1', 3, 'img', ?1)",
-            [T0 + 1],
-        )
-        .unwrap();
+    h.store.record_page(&key, 3, "img", T0 + 1).unwrap();
     let after_page = h.read();
     assert!(after_page.revision > after_work);
     assert_eq!(after_page.rows[0].received, 1);
+    assert_eq!(after_page.rows[0].last_received_at, Some(T0 + 1));
+    // 同一页再收一次（覆盖旧记录）：收图时间变了。
+    h.store.record_page(&key, 3, "img2", T0 + 2).unwrap();
+    let again = h.read();
+    assert!(again.revision > after_page.revision);
+    assert_eq!(again.rows[0].last_received_at, Some(T0 + 2));
+    // 旧入口改设置与资料库。
+    h.store.set_options(&id, false, true, None).unwrap();
+    let options = revision();
+    assert!(options > again.revision);
+    h.store.set_library(&[id.clone()], "other").unwrap();
+    assert!(revision() > options);
 
+    // 资料的写入在资料线程里（与 `profiles` 的写法相同的 upsert）。
     let profile = |name: &str| {
         h.store
             .conn()

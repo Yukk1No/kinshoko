@@ -124,6 +124,8 @@ impl ArtistDirectory {
             .map_err(source_reason)
         });
         if let Err(reason) = ended {
+            // 在锁里停：锁外先停的话，读的人会在旧版本号下看到“没在读”。
+            run.inner.cancel.store(true, Ordering::SeqCst);
             // 换过号也照样丢：这些页只属于这一轮。
             let _ = self.write(&runs, None, |tx| {
                 let mine = is_candidate(tx, run)?;
@@ -146,7 +148,6 @@ impl ArtistDirectory {
 
     /// 这一轮没能开始（例如建不了读取线程）：按 `run` 收尾。已经不是登记着的这一轮时什么也不做。
     pub fn abort(&self, run: &Run, reason: SourceError) {
-        run.inner.cancel.store(true, Ordering::SeqCst);
         self.settle(
             run,
             Err::<fn(&Transaction) -> Result<(), DirectoryError>, _>(reason),
