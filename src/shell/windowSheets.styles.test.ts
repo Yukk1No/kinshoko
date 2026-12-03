@@ -14,9 +14,7 @@ const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.*", "!..
 });
 
 /** 用到纸的外观令牌、但不是窗口那三张纸的样式表，和理由。 */
-const SHEET_LOOK_ELSEWHERE: Record<string, string> = {
-  "../pixiv/pixiv-artist.css": "单画师页的卷首名片借用纸的投影与亮边（#957），它在作品墙里，不是桌面上的纸",
-};
+const SHEET_LOOK_ELSEWHERE: Record<string, string> = {};
 
 /** 只该由外壳原语写出的类：桌面（.app-workspace > .app-body）、左边的纸与工作区侧栏的行为。 */
 const SHELL_CLASSES = ["app-workspace", "app-body", "side-sheet", "sidebar-slot"];

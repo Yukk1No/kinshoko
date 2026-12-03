@@ -10,13 +10,18 @@ async function autoMenuItem(label: string) {
   return screen.findByRole("menuitemcheckbox", { name: label });
 }
 
-describe("关注即订阅", () => {
-  it("详情面板里关注：pixiv 上关注，同时订阅这位画师（只收新作，和已订阅的画师收进同一个库）；取消关注同时退订", async () => {
+describe("关注与订阅分开（订阅页补充件 D3）", () => {
+  it("详情面板里关注只写 pixiv；轻提示上的“订阅”才订阅（只收新作，和已订阅的画师收进同一个库），订阅后能撤销", async () => {
     renderHome();
     const band = await inspectWork("作品1，小林");
     fireEvent.click(within(band).getByRole("button", { name: "关注" }));
-    await within(band).findByRole("button", { name: "已关注，自动收" });
+    await within(band).findByRole("button", { name: "已关注" });
     expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "77", on: true });
+    expect(fake.calls("subscription_add")).toHaveLength(0);
+
+    await screen.findByText("已关注「小林」");
+    fireEvent.click(screen.getByRole("button", { name: "订阅" }));
+    await waitFor(() => expect(fake.calls("subscription_add")).toHaveLength(1));
     const [added] = fake.calls("subscription_add")[0].args.subscriptions as NewSubscription[];
     expect(added).toMatchObject({
       target: { kind: "pixivArtist", userId: "77" },
@@ -24,58 +29,37 @@ describe("关注即订阅", () => {
       libraryId: "L",
       backlog: { kind: "newOnly" },
     });
-
-    // 画师页里跟着出现。
-    fireEvent.click(place("画师"));
-    expect(within(await screen.findByRole("list", { name: "画师" })).getByText("小林")).toBeTruthy();
-
-    fireEvent.click(place("新作"));
-    fireEvent.click(within(band).getByRole("button", { name: "已关注，自动收" }));
-    await within(band).findByRole("button", { name: "关注" });
-    expect(fake.calls("subscription_set_follow")[1].args).toEqual({ userId: "77", on: false });
+    await screen.findByText("已订阅「小林」");
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(fake.calls("subscription_remove")).toHaveLength(1));
     expect(fake.calls("subscription_remove")[0].args).toEqual({ id: "new-1" });
   });
 
-  it("取消关注时退订写完之前按钮一直锁着，不会关注了却没订阅", async () => {
-    let finish: () => void = () => {};
+  it("取消关注不退订；已订阅的画师关注时不弹订阅提示", async () => {
+    setList([...list, { ...list[0], id: "s-77", name: "小林", target: { kind: "pixivArtist", userId: "77" } }]);
     renderHome();
     const band = await inspectWork("作品1，小林");
-    fireEvent.click(within(band).getByRole("button", { name: "关注" }));
-    const followed = await within(band).findByRole("button", { name: "已关注，自动收" });
+    const follow = within(band).getByRole("button", { name: "关注" });
+    await waitFor(() => expect(follow).toHaveProperty("disabled", false));
+    fireEvent.click(follow);
+    const followed = await within(band).findByRole("button", { name: "已关注" });
+    expect(screen.queryByText("已关注「小林」")).toBeNull();
     await waitFor(() => expect(followed).toHaveProperty("disabled", false));
-    fake.on(
-      "subscription_remove",
-      () =>
-        new Promise<unknown>((resolve) => {
-          finish = () => {
-            setList(list.filter((s) => s.id !== "new-1"));
-            resolve(null);
-          };
-        }),
-    );
     fireEvent.click(followed);
-    await waitFor(() => expect(fake.calls("subscription_remove")).toHaveLength(1));
-    expect(within(band).getByRole("button", { name: /关注/ })).toHaveProperty("disabled", true);
-    finish();
-    await waitFor(() => expect(within(band).getByRole("button", { name: "关注" })).toHaveProperty("disabled", false));
+    await within(band).findByRole("button", { name: "关注" });
+    expect(fake.calls("subscription_set_follow")[1].args).toEqual({ userId: "77", on: false });
+    expect(fake.calls("subscription_remove")).toHaveLength(0);
+    expect(fake.calls("subscription_add")).toHaveLength(0);
   });
 
-  it("订阅名单还没读到时关注按钮不能点", async () => {
+  it("订阅名单还没读到时也能关注：关注不等订阅", async () => {
     fake.on("subscriptions", () => new Promise(() => {}));
     renderHome();
     const band = await inspectWork("作品1，小林");
-    expect(within(band).getByRole("button", { name: "关注" })).toHaveProperty("disabled", true);
+    expect(within(band).getByRole("button", { name: "关注" })).toHaveProperty("disabled", false);
   });
 
-  it("资料库还没读到时关注按钮不能点（否则会当成没有资料库而只关注不订阅）", async () => {
-    fake.on("workspace_directories", () => new Promise(() => {}));
-    renderHome();
-    const band = await inspectWork("作品1，小林");
-    await waitFor(() => expect(fake.calls("subscriptions")).toHaveLength(1));
-    expect(within(band).getByRole("button", { name: "关注" })).toHaveProperty("disabled", true);
-  });
-
-  it("pixiv 上没关注成时不订阅", async () => {
+  it("pixiv 上没关注成时不弹订阅提示，也不订阅", async () => {
     fake.on("subscription_set_follow", () => {
       throw { code: "subscriptionSource", reason: { code: "network" } };
     });
@@ -83,6 +67,7 @@ describe("关注即订阅", () => {
     const band = await inspectWork("作品1，小林");
     fireEvent.click(within(band).getByRole("button", { name: "关注" }));
     await within(band).findByRole("button", { name: "关注" });
+    expect(screen.queryByText("已关注「小林」")).toBeNull();
     expect(fake.calls("subscription_add")).toHaveLength(0);
   });
 });

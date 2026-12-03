@@ -15,7 +15,7 @@ type Props = Parameters<typeof CompassTop>[0];
 /** 左上的岛；入参从罗盘 Dock 的测试入参里取，`over` 按块覆盖。 */
 function renderTop(over: Partial<Props> = {}) {
   const { place, ranking, bookmarks, artists } = dockProps();
-  const props: Props = { place, ranking, bookmarks, artists, compact: false, ...over };
+  const props: Props = { place, ranking, bookmarks, artists, fit: "wide", ...over };
   const view = render(<CompassTop {...props} />);
   const rerender = (next: Partial<Props>) => view.rerender(<CompassTop {...props} {...next} />);
   return { props, rerender };
@@ -120,23 +120,66 @@ describe("左上的岛：去处的选项", () => {
     expect(props.bookmarks.onOnlyUncollected).toHaveBeenCalledWith(true);
   });
 
-  it("看一位画师：← 名录、画师名、插画或漫画", () => {
+  it("看一位画师、卷首名片还露着：只有“← 画师”，名字与作品类型在名片上", () => {
     const { props } = renderTop({
       place: "artists",
       artists: { ...dockProps().artists, current: { userId: "11", name: "Alice" } },
     });
-    expect(island().textContent).toContain("Alice");
-    fireEvent.click(within(island()).getByRole("button", { name: "漫画" }));
-    expect(props.artists.onKind).toHaveBeenCalledWith("manga");
-    fireEvent.click(within(island()).getByRole("button", { name: "完整名录" }));
+    const back = within(island()).getByRole("button", { name: "返回画师" });
+    expect(back.textContent).toBe("画师");
+    expect(island().textContent).not.toContain("Alice");
+    expect(within(island()).queryByRole("button", { name: "漫画" })).toBeNull();
+    fireEvent.click(back);
     expect(props.artists.onOpenDirectory).toHaveBeenCalled();
   });
 
+  it("卷首名片滚出后展开：← 头像 名字 | 插画或漫画；返回钮只剩箭头", () => {
+    const { props } = renderTop({
+      place: "artists",
+      artists: { ...dockProps().artists, current: { userId: "11", name: "Alice" }, heroShown: false },
+    });
+    expect(within(island()).getByRole("button", { name: "返回画师" }).textContent).toBe("");
+    expect(island().querySelector(".pw-mini-avatar")?.textContent).toBe("A");
+    expect(island().textContent).toContain("Alice");
+    fireEvent.click(within(island()).getByRole("button", { name: "漫画" }));
+    expect(props.artists.onKind).toHaveBeenCalledWith("manga");
+  });
+
   it("主区窄于 400 px：短文字", () => {
-    const { rerender } = renderTop({ place: "ranking", compact: true });
+    const { rerender } = renderTop({ place: "ranking", fit: "compact" });
     expect(within(island()).getByRole("button", { name: "周榜" }).textContent).toBe("周");
     expect(within(island()).getByRole("button", { name: "自动收日榜，已关闭" }).textContent).toBe("自动");
     rerender({ place: "bookmarks" });
     expect(screen.getByRole("button", { name: "仅看未收" }).textContent).toBe("未收");
+  });
+
+  it("主区窄于 360 px：榜单收成一颗按钮，点开是周期与自动收图", async () => {
+    const { props } = renderTop({ place: "ranking", fit: "narrow" });
+    const only = within(island()).getByRole("button", { name: "日榜，自动收日榜，已关闭" });
+    expect(within(island()).getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(only);
+    const menu = await screen.findByRole("menu");
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "周榜" }));
+    expect(props.ranking.onPeriod).toHaveBeenCalledWith("week");
+  });
+
+  it("主区窄于 360 px：我的收藏收成一颗按钮，菜单里有仅看未收与同步收藏", async () => {
+    const { props } = renderTop({ place: "bookmarks", fit: "narrow" });
+    fireEvent.click(within(island()).getByRole("button", { name: /^公开，/ }));
+    const menu = await screen.findByRole("menu");
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "同步收藏到图库" }));
+    expect(props.bookmarks.onToggle).toHaveBeenCalledWith(true);
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "仅看未收" })).toBeTruthy();
+  });
+
+  it("主区窄于 360 px、卷首名片滚出：只有 ← 与头像", () => {
+    renderTop({
+      place: "artists",
+      fit: "narrow",
+      artists: { ...dockProps().artists, current: { userId: "11", name: "Alice" }, heroShown: false },
+    });
+    expect(island().querySelector(".pw-mini-avatar")).not.toBeNull();
+    expect(island().textContent).not.toContain("Alice");
+    expect(within(island()).queryByRole("button", { name: "漫画" })).toBeNull();
   });
 });

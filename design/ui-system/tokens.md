@@ -5,7 +5,7 @@
 界面令牌只在两份令牌文件的 `:root` 里，档位见 [scales.md](scales.md)：
 
 - `src/styles/tokens.css`：基础令牌。颜色、封印书的 `--seal-acc`、圆角、控件与页面骨架高度、层级、动效时长、凹槽、毛玻璃与弹出层模糊（`--popup-blur`），以及全局减弱动效规则。
-- `src/styles/tokens-materials.css`：由基础令牌合成的材质。滑条与圆钮、实体按钮、主纸与纸边、折痕、拿起与落点、图库托盘、主次按钮，订阅页的画布卡片（`--canvas-card*`、`--thumb-empty`）、顶行玻璃岛（`--island-lift`、`--seg-thumb-in-glass*`）与 Dock 头像细环（`--dock-avatar-ring`），以及连续圆角（`corner-shape: superellipse`）与它的正圆排除名单。它在入口里紧跟 `tokens.css` 导入，同属 `tokens` 层。
+- `src/styles/tokens-materials.css`：由基础令牌合成的材质。滑条与圆钮、实体按钮、主纸与纸边、折痕、拿起与落点、图库托盘、主次按钮，订阅页的画布卡片（`--canvas-card*`、`--thumb-empty`）与单画师页卷首名片（`--hero-lift`）、顶行玻璃岛（`--island-lift`、`--seg-thumb-in-glass*`）与 Dock 头像细环（`--dock-avatar-ring`），以及连续圆角（`corner-shape: superellipse`）与它的正圆排除名单。它在入口里紧跟 `tokens.css` 导入，同属 `tokens` 层。
 - 两份各自不超过 20 KB（`src/styles/tokensSize.styles.test.ts`）；层级、页面骨架高度、模糊与减弱动效必须留在 `tokens.css`。
 - 改颜色只改令牌文件。其他样式表只写 `var(--token)`，不写十六进制颜色。
 - `src/styles/tokens.styles.test.ts` 扫描 `src/` 下所有样式表，在两份令牌文件之外发现十六进制颜色就失败。确有理由写死的，列进该测试的 `ALLOWED` 并写明理由。

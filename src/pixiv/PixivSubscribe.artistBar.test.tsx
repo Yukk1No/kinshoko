@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ArtistDetail } from "../bindings/ArtistDetail";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -149,7 +149,7 @@ describe("单画师页卷首名片", () => {
     renderHome();
     await openYamada();
 
-    fireEvent.click(screen.getByRole("button", { name: "全部画师" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "去处选项" })).getByRole("button", { name: "返回画师" }));
     await openListed("小林");
     await screen.findByRole("option", { name: "作品70，小林" });
     expect(await screen.findByText("小林 次郎")).toBeTruthy();
@@ -157,6 +157,40 @@ describe("单画师页卷首名片", () => {
     await act(async () => slowA.resolve(profile("2", "山田 太郎")));
     expect(hero().textContent).toContain("小林 次郎");
     expect(hero().textContent).not.toContain("山田 太郎");
+  });
+
+  it("名片滚到顶行后面，左上的岛从“← 画师”展开成头像、名字与插画 / 漫画；离开画师页时复原", async () => {
+    let report: (shown: boolean) => void = () => {};
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          report = (shown) => callback([{ isIntersecting: shown }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      browse();
+      renderHome();
+      await openYamada();
+      const top = () => screen.getByRole("group", { name: "去处选项" });
+      expect(top().textContent).toBe("画师");
+
+      act(() => report(false));
+      expect(top().textContent).toContain("山田");
+      expect(within(top()).getByRole("button", { name: "漫画" })).toBeTruthy();
+      act(() => report(true));
+      expect(top().textContent).toBe("画师");
+
+      act(() => report(false));
+      fireEvent.click(within(top()).getByRole("button", { name: "返回画师" }));
+      await openListed("山田");
+      expect(screen.getByRole("group", { name: "去处选项" }).textContent).toBe("画师");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("点选库与关注不清空作品墙选区", async () => {
@@ -172,7 +206,7 @@ describe("单画师页卷首名片", () => {
     await screen.findByRole("button", { name: "改收进的库，现在收进「pixiv」" });
     expect(card.getAttribute("aria-selected")).toBe("true");
 
-    fireEvent.click(within(hero()).getByRole("button", { name: "已关注，自动收" }));
+    fireEvent.click(within(hero()).getByRole("button", { name: "已关注" }));
     await waitFor(() => expect(fake.calls("subscription_set_follow")).toHaveLength(1));
     expect(card.getAttribute("aria-selected")).toBe("true");
   });
@@ -212,7 +246,7 @@ describe("单画师页卷首名片", () => {
     await openYamada();
 
     expect(hero().dataset.fit).toBe("compact");
-    expect(within(hero()).queryByRole("button", { name: "已关注，自动收" })).toBeNull();
+    expect(within(hero()).queryByRole("button", { name: "已关注" })).toBeNull();
     expect(within(hero()).queryByRole("button", { name: /改收进的库/ })).toBeNull();
     expect(hero().textContent).not.toContain("这段介绍在窄宽收起");
     expect(hero().querySelector(".pw-artist-hero-avatar")).toBeTruthy();
@@ -264,7 +298,7 @@ describe("单画师页卷首名片", () => {
     expect(await screen.findByText(bio, { selector: ".k-tip" })).toBeTruthy();
   });
 
-  it("“⋯”里有收取范围；取消订阅保留 pixiv 关注", async () => {
+  it("“⋯”里有收取范围；取消订阅不动 pixiv 关注，名片上换回“订阅”", async () => {
     browse();
     renderHome();
     await openYamada();
@@ -272,9 +306,10 @@ describe("单画师页卷首名片", () => {
     fireEvent.click(within(hero()).getByRole("button", { name: "更多操作：山田" }));
     const menu = await screen.findByRole("menu", { name: "更多操作：山田" });
     expect(within(menu).getByRole("menuitem", { name: "收取范围…" })).toBeTruthy();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "取消订阅（pixiv 上仍关注）" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "取消订阅" }));
 
-    await screen.findByRole("button", { name: "已关注" });
+    await within(hero()).findByRole("button", { name: "订阅" });
+    expect(within(hero()).getByRole("button", { name: "已关注" })).toBeTruthy();
     expect(fake.calls("subscription_set_follow")).toHaveLength(0);
     expect(fake.calls("subscription_remove")).toHaveLength(1);
   });

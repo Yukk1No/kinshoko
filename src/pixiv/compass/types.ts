@@ -66,6 +66,8 @@ export type ArtistControls = {
   tray: readonly TrayArtist[];
   onPick: (artist: CompassArtist) => void;
   onOpenDirectory: () => void;
+  /** 单画师页的卷首名片还露在顶行下面；不给时按露着算。 */
+  heroShown?: boolean;
 };
 
 /** 全站搜索提交的内容：关键词，或认出来的作品、画师链接与 ID。 */

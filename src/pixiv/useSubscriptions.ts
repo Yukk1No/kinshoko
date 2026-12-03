@@ -355,11 +355,11 @@ export function useSubscriptions(safe = false, received: unknown = null) {
   );
 
   /**
-   * 订阅一位画师：只收之后的新作，漫画不收，R-18 照收（和“订阅画师”对话框的默认一样）。给了 `like`（撤销取消关注时
-   * 原来那条订阅）就照它的资料库与收取范围。已订阅时什么都不做。
+   * 订阅一位画师：只收之后的新作，漫画不收，R-18 照收（和“订阅画师”对话框的默认一样）。给了 `like`（原来那条订阅）
+   * 就照它的资料库与收取范围。已订阅时什么都不做。不碰 pixiv 上的关注（D3）。`notify` 时订上后给一条带“撤销”的轻提示。
    */
   const subscribeArtist = useCallback(
-    async (who: Artist, like?: Subscription) => {
+    async (who: Artist, like?: Subscription, { notify = false }: { notify?: boolean } = {}) => {
       if (latest.current?.some((s) => s.target.kind === "pixivArtist" && s.target.userId === who.userId)) return true;
       const make = (libraryId: string): NewSubscription => ({
         target: { kind: "pixivArtist", userId: who.userId },
@@ -369,25 +369,33 @@ export function useSubscriptions(safe = false, received: unknown = null) {
         includeManga: like?.includeManga ?? false,
         backlog: { kind: "newOnly" },
       });
-      if (like)
-        return write(
-          `artist:${who.userId}`,
-          async () => forgetGone(await addLocalSubscriptions([make(like.libraryId)])),
-          "browse.subscribeFailed",
-        );
-      return subscribe(`artist:${who.userId}`, make);
+      const done = like
+        ? await write(
+            `artist:${who.userId}`,
+            async () => forgetGone(await addLocalSubscriptions([make(like.libraryId)])),
+            "browse.subscribeFailed",
+          )
+        : await subscribe(`artist:${who.userId}`, make);
+      if (done && notify)
+        toast?.show({
+          title: t("browse.subscribedArtist", { name: who.name }),
+          action: { label: t("browse.undo"), onClick: () => void unsubscribeArtistRef.current(who.userId) },
+        });
+      return done;
     },
-    [subscribe, write, forgetGone],
+    [subscribe, write, forgetGone, toast, t],
   );
 
-  /** 退订一位画师；按最新一份名单找（关注的写入发出时名单可能还没读到或已经变了）。 */
+  /** 退订一位画师；按最新一份名单找（撤销提示晚些才点，名单可能已经变了）。不碰 pixiv 上的关注。 */
   const unsubscribeArtist = useCallback(
     async (userId: string) => {
       const sub = latest.current?.find((s) => s.target.kind === "pixivArtist" && s.target.userId === userId);
-      return sub ? unsubscribe(sub) : true;
+      return sub ? drop(sub) : true;
     },
-    [unsubscribe],
+    [drop],
   );
+  const unsubscribeArtistRef = useRef(unsubscribeArtist);
+  unsubscribeArtistRef.current = unsubscribeArtist;
 
   /** 榜单开关（全年龄）：打开时收前 50 名，榜上已有的也收（和对话框一样）。 */
   const setRanking = useCallback(

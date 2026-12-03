@@ -12,10 +12,9 @@ import { Select } from "../ui/Select";
 import { clickSelection, emptySelectionModel, selectAllSelection, type SelectionModifiers } from "../ui/selectionModel";
 import { TARGET } from "../wall/wallShared";
 import { ArtistCard, ResubscribeButton } from "./ArtistCard";
-import { artistId, DAY, lastNew, type ArtistIndexCard } from "./artistIndexShared";
+import { DAY, lastNew, type ArtistIndexCard } from "./artistIndexShared";
 import { sharedLibrary, useLibraryChange } from "./LibraryMenu";
 import { PixivStatus } from "./Status";
-import { useFeedbackContext } from "./useFeedback";
 import { usePixivSelectionContext } from "./selectionReporting";
 import { useSubscriptionsContext } from "./useSubscriptions";
 
@@ -52,7 +51,6 @@ export function ArtistIndex({
 }) {
   const { t, i18n } = useTranslation("subscriptions");
   const subs = useSubscriptionsContext();
-  const feedback = useFeedbackContext();
   const libraries = useLibraryOptions();
   const [library, setLibrary] = useState("");
   const [quiet, setQuiet] = useState<Quiet>("0");
@@ -135,10 +133,8 @@ export function ArtistIndex({
   );
   const selectedTargets = useCallback(() => selected, [selected]);
   const bulk = useLibraryChange(selectedTargets);
-  // 有一位正在关注或取消关注时不能批量动它，否则关注写完会把刚退订的又订回来。
-  const busy =
-    !!subs &&
-    (subs.pending("library") || selected.some((s) => subs.pending(s.id) || feedback?.followPending(artistId(s))));
+  // 关注与订阅各管各的（D3）：只看订阅自己的写入，不等 pixiv 上的关注。
+  const busy = !!subs && (subs.pending("library") || selected.some((s) => subs.pending(s.id)));
 
   // 名录的多选交给页面底部的罗盘 Dock（#959）：这里不再另浮一条多选栏。
   const selectionOwner = useMemo(() => ({}), []);

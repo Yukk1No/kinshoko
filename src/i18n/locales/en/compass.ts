@@ -3,6 +3,7 @@ import type { Translation } from "../../translation";
 
 export default {
   options: "View options",
+  narrowOptions: "{{value}}, {{auto}}",
   dayShort: "D",
   weekShort: "W",
   monthShort: "M",
@@ -17,7 +18,7 @@ export default {
   libraryOfflineOption: "{{name}} (not connected)",
   libraryHint: "{{name}} ({{path}})",
   quickSwitch: "Switch artist",
-  directory: "All",
+  backToArtists: "Back to artists",
   openDirectory: "All artists",
   trayList: "Subscribed artists",
   clearFilter: "Clear filter",

@@ -10,25 +10,24 @@ import {
 } from "react";
 import { AnimatePresence } from "motion/react";
 import { Popover } from "@base-ui/react/popover";
-import { Compass, Heart, Search as SearchIcon, Sparkles, Trophy, Users } from "kubai-icons-react/line";
+import { ArrowLeft, Compass, Heart, Search as SearchIcon, Sparkles, Trophy, Users } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
-import type { RankingPeriod } from "../../bindings/RankingPeriod";
 import { escapeKey } from "../../keymap/escape";
 import { noOverlayOpen } from "../../keymap/overlay";
 import { usePageKeymap } from "../../keymap/usePageKeymap";
 import { Dock, type DockItem } from "../../ui/Dock";
-import { AnchoredMenu, Menu, MenuCheckboxItem, MenuRadioItem, MenuSeparator } from "../../ui/Menu";
+import { AnchoredMenu, MenuSeparator } from "../../ui/Menu";
 import { WarnIcon } from "../../ui/WarnIcon";
 import { DensityIsland } from "../../wall/DensityIsland";
 import { ArtistQuickTray } from "./ArtistQuickTray";
 import { CompassSearch } from "./CompassSearch";
+import { AutoCollectItems, BookmarkOptionItems, RankingOptionItems } from "./CompassTop";
 import { densityTier } from "./densityTier";
 import { SelectionDock } from "./SelectionDock";
 import { useHostBox } from "./useHostBox";
 import type {
   ArtistControls,
   BookmarkControls,
-  BookmarkVisibility,
   CompassAccount,
   CompassDensity,
   CompassMode,
@@ -44,8 +43,11 @@ const ICON = { size: 18, strokeWidth: 1.75, trigger: "parent" } as const;
 const PLACE_ICON = { following: Sparkles, recommended: Compass, ranking: Trophy, bookmarks: Heart, artists: Users };
 /** 再点当前去处弹出菜单的去处；画师去处再点是速切托盘。 */
 const PLACE_MENU = new Set<CompassPlace>(["ranking", "bookmarks"]);
-/** 量到之前按巡航的宽度算：宽档 7 × 40 + 7 × 2 + 11 + 16，紧凑档 7 × 32 + 7 + 8。 */
-const NOMINAL_WIDTH = { wide: 321, compact: 239 };
+/**
+ * 量到之前按巡航的宽度算：宽档 7 × 40 + 7 × 2 + 11 + 16；看一位画师时前面多一格返回与一条分隔线，8 × 40 + 9 × 2 +
+ * 2 × 11 + 16；紧凑档 7 × 32 + 7 + 8，紧凑时没有返回格。
+ */
+const NOMINAL_WIDTH = { wide: 321, back: 376, compact: 239 };
 
 /** 罗盘 Dock 现在的样子：多选先于搜索，搜索先于速切托盘，都没有时是巡航（五个去处、搜索与账号）。 */
 export function compassMode({
@@ -63,10 +65,11 @@ export function compassMode({
 }
 
 /** Dock 那一排实际多宽（巡航、搜索条或多选）；还没排版时为 0。 */
-function useBarWidth(root: RefObject<HTMLDivElement | null>, mode: CompassMode, compact: boolean) {
+function useBarWidth(root: RefObject<HTMLDivElement | null>, mode: CompassMode, compact: boolean, back: boolean) {
   const [width, setWidth] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies(mode): 换样子时那一排的子元素换了，重新挂观察
   // biome-ignore lint/correctness/useExhaustiveDependencies(compact): 紧凑与否改了格宽，重新量
+  // biome-ignore lint/correctness/useExhaustiveDependencies(back): 多了或少了返回格，重新量
   useLayoutEffect(() => {
     const bar = root.current?.querySelector<HTMLElement>(".pw-dock-bar");
     if (!bar) return;
@@ -76,7 +79,7 @@ function useBarWidth(root: RefObject<HTMLDivElement | null>, mode: CompassMode, 
     observer.observe(bar);
     for (const el of bar.children) observer.observe(el);
     return () => observer.disconnect();
-  }, [root, mode, compact]);
+  }, [root, mode, compact, back]);
   return width;
 }
 
@@ -154,11 +157,11 @@ export function CompassDock({
   const mode = compassMode({ selection, searching: search.open, trayOpen: trayOpen && place === "artists" });
   const box = useHostBox(root, host, mode === "artistTray");
   const compact = box.width > 0 && box.width < 400;
-  const barWidth = useBarWidth(root, mode, compact);
-  const tier =
-    box.width > 0
-      ? densityTier({ mainWidth: box.width, dockWidth: barWidth || NOMINAL_WIDTH[compact ? "compact" : "wide"] })
-      : "slider";
+  /** 看一位画师时 Dock 最前面有一格“返回画师”；紧凑时没有（返回在左上的岛里）。 */
+  const back = !results && !compact && place === "artists" && artists.current !== null;
+  const barWidth = useBarWidth(root, mode, compact, back);
+  const nominal = NOMINAL_WIDTH[compact ? "compact" : back ? "back" : "wide"];
+  const tier = box.width > 0 ? densityTier({ mainWidth: box.width, dockWidth: barWidth || nominal }) : "slider";
 
   // 换了去处、进了多选或搜索，托盘与菜单就收起，回来时不再自己弹出。
   const leaveTray = place !== "artists" || mode === "selection" || mode === "search";
@@ -208,6 +211,9 @@ export function CompassDock({
   };
 
   const navItems: DockItem[] = [
+    ...(back
+      ? ([{ id: "back", label: t("compass.backToArtists"), icon: <ArrowLeft {...ICON} /> }, "sep"] as DockItem[])
+      : []),
     ...PLACES.map((id) => {
       const Icon = PLACE_ICON[id];
       const pops = !results && id === place && PLACE_MENU.has(id);
@@ -244,7 +250,8 @@ export function CompassDock({
     const closing = closingByPress.current === id;
     closingByPress.current = null;
     if (closing) return;
-    if (id === "search") search.onOpen();
+    if (id === "back") artists.onOpenDirectory();
+    else if (id === "search") search.onOpen();
     else if (id === "account") setAccountOpen((open) => !open);
     else if (results) onPlace(id as CompassPlace);
     else if (id === "artists" && place === "artists") {
@@ -416,37 +423,30 @@ function AccountGlyph({ account }: { account: CompassAccount }) {
   );
 }
 
-/** 再点“榜单”：日榜、周榜、月榜。自动收图在左上的岛里。 */
+/** 再点“榜单”：日榜、周榜、月榜与自动收图。 */
 function RankingMenu({ ranking }: { ranking: RankingControls }) {
   const { t } = useTranslation("subscriptions");
-  const periods: RankingPeriod[] = ["day", "week", "month"];
   return (
-    <Menu.RadioGroup value={ranking.period} onValueChange={(value) => ranking.onPeriod(value as RankingPeriod)}>
-      {periods.map((p) => (
-        <MenuRadioItem key={p} value={p}>
-          {t(`browse.${p}`)}
-        </MenuRadioItem>
-      ))}
-    </Menu.RadioGroup>
+    <>
+      <RankingOptionItems ranking={ranking} />
+      <MenuSeparator />
+      <AutoCollectItems
+        label={t("browse.autoRanking", { ranking: t(`browse.${ranking.period}`) })}
+        auto={ranking.auto}
+        actions={ranking}
+      />
+    </>
   );
 }
 
-/** 再点“我的收藏”：公开或非公开、仅看未收。 */
+/** 再点“我的收藏”：公开或非公开、仅看未收与同步收藏。 */
 function BookmarksMenu({ bookmarks }: { bookmarks: BookmarkControls }) {
   const { t } = useTranslation("subscriptions");
   return (
     <>
-      <Menu.RadioGroup
-        value={bookmarks.visibility}
-        onValueChange={(value) => bookmarks.onVisibility(value as BookmarkVisibility)}
-      >
-        <MenuRadioItem value="public">{t("browse.public")}</MenuRadioItem>
-        <MenuRadioItem value="private">{t("browse.private")}</MenuRadioItem>
-      </Menu.RadioGroup>
+      <BookmarkOptionItems bookmarks={bookmarks} />
       <MenuSeparator />
-      <MenuCheckboxItem checked={bookmarks.onlyUncollected} onCheckedChange={(on) => bookmarks.onOnlyUncollected(on)}>
-        {t("compass.onlyUncollected")}
-      </MenuCheckboxItem>
+      <AutoCollectItems label={t("browse.syncBookmarks")} auto={bookmarks.auto} actions={bookmarks} />
     </>
   );
 }

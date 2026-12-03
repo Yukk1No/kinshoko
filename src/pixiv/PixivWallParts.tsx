@@ -20,7 +20,6 @@ import { pageTarget, useOpenCollectedContext, workTarget } from "./openCollected
 import { usePixivInspectorContext } from "./PixivInspector";
 import type { CollectedPages, CollectManyOptions, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
-import { useSubscriptionsContext } from "./useSubscriptions";
 import { type BatchMode, pageCollected, type WorkReceipt, workState } from "./workState";
 
 /**
@@ -163,20 +162,13 @@ function SingleWorkMenu({
 }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
-  const subs = useSubscriptionsContext();
   const openCollected = useOpenCollectedContext();
   const state = workState(work, collected, feedback?.bookmarked(work) ?? work.bookmarked);
   const collectable = !!onCollect && !state.animation;
   const bookmarking = feedback?.bookmarkPending(work.id) ?? false;
   const following = feedback ? (feedback.followed(work.artist.userId) ?? work.followed) : null;
   const userId = work.artist.userId;
-  const removing = subs?.artist(userId);
-  const followLocked =
-    !feedback ||
-    feedback.followPending(userId) ||
-    !!subs?.pending(`artist:${userId}`) ||
-    (!!removing && !!subs?.pending(removing.id)) ||
-    (!!subs && !subs.ready);
+  const followLocked = !feedback || feedback.followPending(userId);
   const card = () => document.querySelector(`.pw-card[data-work="${CSS.escape(work.id)}"]`);
   const done = state.allCollected && state.bookmarked;
   return (

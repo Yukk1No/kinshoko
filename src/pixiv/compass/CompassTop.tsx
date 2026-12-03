@@ -1,9 +1,12 @@
 import { ArrowLeft, Check, ChevronDown } from "kubai-icons-react/line";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { RankingPeriod } from "../../bindings/RankingPeriod";
-import { Menu, MenuCheckboxItem, MenuLabel, MenuPopup, MenuSeparator } from "../../ui/Menu";
+import { Menu, MenuCheckboxItem, MenuLabel, MenuPopup, MenuRadioItem, MenuSeparator } from "../../ui/Menu";
 import { Segmented } from "../../ui/Segmented";
 import { WarnIcon } from "../../ui/WarnIcon";
+import { pixivImageSrc } from "../../ipc/pixivBrowse";
+import { useArtistAvatar } from "../useArtistProfile";
 import { LibraryChoiceItems, useLibraryRows } from "./libraries";
 import type {
   ArtistControls,
@@ -16,6 +19,65 @@ import type {
   RankingControls,
 } from "./types";
 
+/** 自动收图（榜单）或自动同步（我的收藏）眼下的样子：开没开、收进的库在不在、读屏名称。 */
+function useAutoCollect(label: string, auto: AutoCollect) {
+  const { t } = useTranslation("subscriptions");
+  const enabled = auto.subscriptionId !== null;
+  const { name, state: library } = useLibraryRows(enabled ? auto.libraryId : null);
+  const warn = enabled && (library === "offline" || library === "missing");
+  const state = !enabled
+    ? t("compass.autoOff", { name: label })
+    : library === "offline"
+      ? t("compass.autoOffline", { name: label })
+      : library === "missing"
+        ? t("compass.autoMissing", { name: label })
+        : library === "loading"
+          ? label
+          : t("compass.autoOn", { name: label, library: name });
+  return { enabled, warn, name, library, state };
+}
+
+/**
+ * 自动收图的菜单项：开关，开着时下面列出收进哪个图库（含“新建图库…”）。左上岛的自动收图菜单、主区很窄时收成一颗的
+ * 选项菜单与 Dock 上再点当前去处弹出的菜单都用这一组。
+ */
+export function AutoCollectItems({
+  label,
+  auto,
+  actions,
+}: {
+  /** 开关的名字，如“自动收日榜”“同步收藏到图库”。 */
+  label: string;
+  auto: AutoCollect;
+  actions: AutoCollectActions;
+}) {
+  const { t } = useTranslation("subscriptions");
+  return (
+    <>
+      <MenuCheckboxItem
+        checked={auto.subscriptionId !== null}
+        disabled={auto.busy}
+        closeOnClick={false}
+        onCheckedChange={(on) => actions.onToggle(on)}
+      >
+        {label}
+      </MenuCheckboxItem>
+      {auto.subscriptionId !== null && (
+        <>
+          <MenuSeparator />
+          <MenuLabel>{t("browse.savesIntoMenu")}</MenuLabel>
+          <LibraryChoiceItems
+            current={auto.libraryId}
+            disabled={auto.busy}
+            onPick={(libraryId) => auto.subscriptionId && actions.onPickLibrary(auto.subscriptionId, libraryId)}
+            onCreate={() => auto.subscriptionId && actions.onCreateLibrary(auto.subscriptionId)}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
 /**
  * 自动收图（榜单）或自动同步（我的收藏）的开关与收进哪个图库，点开向下弹菜单。关着时写“自动收图”，开着时写
  * 收进的图库名；图库未连接或已移除时带警示图标；图库名单还在读时只写“自动收图”。紧凑时只写“自动”或图库名。
@@ -26,26 +88,14 @@ function AutoCollectControl({
   actions,
   compact,
 }: {
-  /** 开关的名字，如“自动收日榜”“同步收藏到图库”。 */
   label: string;
   auto: AutoCollect;
   actions: AutoCollectActions;
   compact: boolean;
 }) {
   const { t } = useTranslation("subscriptions");
-  const enabled = auto.subscriptionId !== null;
-  const { name, state: library } = useLibraryRows(enabled ? auto.libraryId : null);
-  const warn = enabled && (library === "offline" || library === "missing");
+  const { enabled, warn, name, library, state } = useAutoCollect(label, auto);
   const autoText = compact ? t("compass.autoShort") : t("compass.autoCollect");
-  const state = !enabled
-    ? t("compass.autoOff", { name: label })
-    : library === "offline"
-      ? t("compass.autoOffline", { name: label })
-      : library === "missing"
-        ? t("compass.autoMissing", { name: label })
-        : library === "loading"
-          ? label
-          : t("compass.autoOn", { name: label, library: name });
   return (
     <Menu.Root modal={false}>
       <Menu.Trigger
@@ -71,26 +121,48 @@ function AutoCollectControl({
         <ChevronDown size={13} strokeWidth={2} trigger="parent" />
       </Menu.Trigger>
       <MenuPopup side="bottom" align="start" sideOffset={8} label={label}>
-        <MenuCheckboxItem
-          checked={enabled}
-          disabled={auto.busy}
-          closeOnClick={false}
-          onCheckedChange={(on) => actions.onToggle(on)}
-        >
-          {label}
-        </MenuCheckboxItem>
-        {auto.subscriptionId !== null && (
-          <>
-            <MenuSeparator />
-            <MenuLabel>{t("browse.savesIntoMenu")}</MenuLabel>
-            <LibraryChoiceItems
-              current={auto.libraryId}
-              disabled={auto.busy}
-              onPick={(libraryId) => auto.subscriptionId && actions.onPickLibrary(auto.subscriptionId, libraryId)}
-              onCreate={() => auto.subscriptionId && actions.onCreateLibrary(auto.subscriptionId)}
-            />
-          </>
-        )}
+        <AutoCollectItems label={label} auto={auto} actions={actions} />
+      </MenuPopup>
+    </Menu.Root>
+  );
+}
+
+/**
+ * 主区很窄（< 360 px）时左上岛只剩一颗按钮（订阅页补充件 §4.4）：写着眼下的选项（如“日榜”“公开”），点开向下弹出
+ * 全部选项与自动收图。自动收图的图库不在线时按钮带警示图标。
+ */
+function OptionsButton({
+  text,
+  label,
+  autoLabel,
+  auto,
+  actions,
+  children,
+}: {
+  text: string;
+  label: string;
+  autoLabel: string;
+  auto: AutoCollect;
+  actions: AutoCollectActions;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation("subscriptions");
+  const { warn, state } = useAutoCollect(autoLabel, auto);
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger
+        className="pw-top-btn"
+        aria-label={t("compass.narrowOptions", { value: text, auto: state })}
+        data-kubai-trigger=""
+      >
+        {warn && <WarnIcon />}
+        <span className="pw-top-text">{text}</span>
+        <ChevronDown size={13} strokeWidth={2} trigger="parent" />
+      </Menu.Trigger>
+      <MenuPopup side="bottom" align="start" sideOffset={8} label={label}>
+        {children}
+        <MenuSeparator />
+        <AutoCollectItems label={autoLabel} auto={auto} actions={actions} />
       </MenuPopup>
     </Menu.Root>
   );
@@ -98,9 +170,25 @@ function AutoCollectControl({
 
 const Sep = () => <span className="pw-top-sep" aria-hidden="true" />;
 
-export function RankingPill({ ranking, compact }: { ranking: RankingControls; compact: boolean }) {
+/** 左上岛按主区宽度分三档：宽、紧凑（< 400 px，短文字）、很窄（< 360 px，收成一颗按钮）。 */
+export type TopFit = "wide" | "compact" | "narrow";
+
+export function RankingPill({ ranking, fit }: { ranking: RankingControls; fit: TopFit }) {
   const { t } = useTranslation("subscriptions");
   const periods: RankingPeriod[] = ["day", "week", "month"];
+  const autoLabel = t("browse.autoRanking", { ranking: t(`browse.${ranking.period}`) });
+  if (fit === "narrow")
+    return (
+      <OptionsButton
+        text={t(`browse.${ranking.period}`)}
+        label={t("browse.rankingPeriod")}
+        autoLabel={autoLabel}
+        auto={ranking.auto}
+        actions={ranking}
+      >
+        <RankingOptionItems ranking={ranking} />
+      </OptionsButton>
+    );
   return (
     <>
       <Segmented<RankingPeriod>
@@ -109,23 +197,30 @@ export function RankingPill({ ranking, compact }: { ranking: RankingControls; co
         onChange={ranking.onPeriod}
         options={periods.map((p) => ({
           value: p,
-          label: compact ? t(`compass.${p}Short`) : t(`browse.${p}`),
+          label: fit === "compact" ? t(`compass.${p}Short`) : t(`browse.${p}`),
           ariaLabel: t(`browse.${p}`),
         }))}
       />
       <Sep />
-      <AutoCollectControl
-        label={t("browse.autoRanking", { ranking: t(`browse.${ranking.period}`) })}
-        auto={ranking.auto}
-        actions={ranking}
-        compact={compact}
-      />
+      <AutoCollectControl label={autoLabel} auto={ranking.auto} actions={ranking} compact={fit === "compact"} />
     </>
   );
 }
 
-export function BookmarksPill({ bookmarks, compact }: { bookmarks: BookmarkControls; compact: boolean }) {
+export function BookmarksPill({ bookmarks, fit }: { bookmarks: BookmarkControls; fit: TopFit }) {
   const { t } = useTranslation("subscriptions");
+  if (fit === "narrow")
+    return (
+      <OptionsButton
+        text={t(`browse.${bookmarks.visibility}`)}
+        label={t("browse.bookmarksVisibility")}
+        autoLabel={t("browse.syncBookmarks")}
+        auto={bookmarks.auto}
+        actions={bookmarks}
+      >
+        <BookmarkOptionItems bookmarks={bookmarks} />
+      </OptionsButton>
+    );
   return (
     <>
       <Segmented<BookmarkVisibility>
@@ -145,78 +240,142 @@ export function BookmarksPill({ bookmarks, compact }: { bookmarks: BookmarkContr
         onClick={() => bookmarks.onOnlyUncollected(!bookmarks.onlyUncollected)}
       >
         {bookmarks.onlyUncollected && <Check size={13} strokeWidth={2} trigger="none" />}
-        <span className="pw-top-text">{compact ? t("browse.notCollected") : t("compass.onlyUncollected")}</span>
+        <span className="pw-top-text">
+          {fit === "compact" ? t("browse.notCollected") : t("compass.onlyUncollected")}
+        </span>
       </button>
       <Sep />
       <AutoCollectControl
         label={t("browse.syncBookmarks")}
         auto={bookmarks.auto}
         actions={bookmarks}
-        compact={compact}
+        compact={fit === "compact"}
       />
     </>
   );
 }
 
-/**
- * 看一位画师时的左上岛：“← 名录 | 画师名 | 插画 / 漫画”。名录本身的工具在名录卷首的工具卡里，岛里不放东西；
- * 速切托盘从 Dock 上再点“画师”拉出。
- */
-export function ArtistsPill({ artists, compact }: { artists: ArtistControls; compact: boolean }) {
+/** 榜单的周期菜单项：日榜、周榜、月榜。很窄时的一颗按钮与 Dock 上再点“榜单”都用它。 */
+export function RankingOptionItems({ ranking }: { ranking: RankingControls }) {
   const { t } = useTranslation("subscriptions");
-  if (!artists.current) return null;
+  const periods: RankingPeriod[] = ["day", "week", "month"];
+  return (
+    <Menu.RadioGroup value={ranking.period} onValueChange={(value) => ranking.onPeriod(value as RankingPeriod)}>
+      {periods.map((p) => (
+        <MenuRadioItem key={p} value={p}>
+          {t(`browse.${p}`)}
+        </MenuRadioItem>
+      ))}
+    </Menu.RadioGroup>
+  );
+}
+
+/** 我的收藏的选项菜单项：公开或非公开、仅看未收。很窄时的一颗按钮与 Dock 上再点“我的收藏”都用它。 */
+export function BookmarkOptionItems({ bookmarks }: { bookmarks: BookmarkControls }) {
+  const { t } = useTranslation("subscriptions");
   return (
     <>
-      <button
-        type="button"
-        className="pw-top-btn"
-        aria-label={t("compass.openDirectory")}
-        onClick={artists.onOpenDirectory}
-        data-kubai-trigger=""
+      <Menu.RadioGroup
+        value={bookmarks.visibility}
+        onValueChange={(value) => bookmarks.onVisibility(value as BookmarkVisibility)}
       >
-        <ArrowLeft size={16} strokeWidth={1.75} trigger="parent" />
-        {!compact && <span className="pw-top-text">{t("compass.directory")}</span>}
-      </button>
-      <Sep />
-      <span className="k-name pw-top-name">{artists.current.name}</span>
-      <Segmented<ArtistKind>
-        label={t("browse.artistKind")}
-        value={artists.kind}
-        onChange={artists.onKind}
-        options={[
-          { value: "illust", label: t("browse.illust") },
-          { value: "manga", label: t("browse.manga") },
-        ]}
-      />
+        <MenuRadioItem value="public">{t("browse.public")}</MenuRadioItem>
+        <MenuRadioItem value="private">{t("browse.private")}</MenuRadioItem>
+      </Menu.RadioGroup>
+      <MenuSeparator />
+      <MenuCheckboxItem checked={bookmarks.onlyUncollected} onCheckedChange={(on) => bookmarks.onOnlyUncollected(on)}>
+        {t("compass.onlyUncollected")}
+      </MenuCheckboxItem>
     </>
+  );
+}
+
+/**
+ * 看一位画师时的左上岛（订阅页补充件 §2.4、§4.4）。卷首名片还露着时只放“← 画师”，名字与作品类型在名片上；名片滚到
+ * 顶行后面以后展开成“← 头像 名字 | 插画 / 漫画”。主区很窄时滚出后只有“← 头像”。
+ */
+export function ArtistsPill({ artists, fit }: { artists: ArtistControls; fit: TopFit }) {
+  const { t } = useTranslation("subscriptions");
+  const current = artists.current;
+  const avatar = useArtistAvatar(current?.userId ?? "", current?.avatar);
+  if (!current) return null;
+  const shown = artists.heroShown !== false;
+  const back = (
+    <button
+      type="button"
+      className="pw-top-btn"
+      aria-label={t("compass.backToArtists")}
+      onClick={artists.onOpenDirectory}
+      data-kubai-trigger=""
+    >
+      <ArrowLeft size={16} strokeWidth={1.75} trigger="parent" />
+      {shown && <span className="pw-top-text">{t("browse.artists")}</span>}
+    </button>
+  );
+  if (shown) return back;
+  return (
+    <>
+      {back}
+      <MiniAvatar name={current.name} avatar={avatar} />
+      {fit !== "narrow" && (
+        <>
+          <span className="k-name pw-top-name">{current.name}</span>
+          <Sep />
+          <Segmented<ArtistKind>
+            label={t("browse.artistKind")}
+            value={artists.kind}
+            onChange={artists.onKind}
+            options={[
+              { value: "illust", label: t("browse.illust") },
+              { value: "manga", label: t("browse.manga") },
+            ]}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+/** 岛里的 24 px 画师头像；读不出时写名字的第一个字。名字另外写着（或在名片上），头像只是装饰。 */
+function MiniAvatar({ name, avatar }: { name: string; avatar: string | null }) {
+  const src = avatar ? pixivImageSrc(avatar) : null;
+  const [failed, setFailed] = useState<string | null>(null);
+  return (
+    <span className="pw-mini-avatar" aria-hidden="true">
+      {src && failed !== src ? (
+        <img src={src} alt="" draggable={false} onError={() => setFailed(src)} />
+      ) : (
+        Array.from(name.trim())[0]?.toUpperCase()
+      )}
+    </span>
   );
 }
 
 /**
  * 订阅页左上的岛（订阅页补充件 §4）：榜单是“日榜 / 周榜 / 月榜 | 自动收图”，我的收藏是“公开 / 非公开、仅看未收 |
- * 同步收藏”，看一位画师时是“← 名录 | 画师名 | 插画 / 漫画”；其余去处没有。`compact` 是主区窄于 400 px。
+ * 同步收藏”，看一位画师时见 `ArtistsPill`；其余去处没有。主区很窄时榜单与我的收藏收成一颗按钮。
  */
 export function CompassTop({
   place,
   ranking,
   bookmarks,
   artists,
-  compact,
+  fit,
 }: {
   place: CompassPlace;
   ranking: RankingControls;
   bookmarks: BookmarkControls;
   artists: ArtistControls;
-  compact: boolean;
+  fit: TopFit;
 }) {
   const { t } = useTranslation("subscriptions");
   const content =
     place === "ranking" ? (
-      <RankingPill ranking={ranking} compact={compact} />
+      <RankingPill ranking={ranking} fit={fit} />
     ) : place === "bookmarks" ? (
-      <BookmarksPill bookmarks={bookmarks} compact={compact} />
+      <BookmarksPill bookmarks={bookmarks} fit={fit} />
     ) : place === "artists" && artists.current ? (
-      <ArtistsPill artists={artists} compact={compact} />
+      <ArtistsPill artists={artists} fit={fit} />
     ) : null;
   if (!content) return null;
   return (
