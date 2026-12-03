@@ -20,8 +20,8 @@ export function useHostBox(root: RefObject<HTMLElement | null>, host: HTMLElemen
       let room: number | null = null;
       const host = el.getBoundingClientRect();
       if (tray && root.current && host.height > 0) {
-        // 托盘压在胶囊（画师去处总有胶囊）或 Dock 上面。
-        const base = root.current.querySelector(".pw-dock-pill") ?? root.current.querySelector(".pw-dock-bar");
+        // 托盘压在 Dock 那一排上面。
+        const base = root.current.querySelector(".pw-dock-bar");
         const top = base?.getBoundingClientRect().top ?? host.bottom;
         room = Math.max(MIN_ROOM, Math.floor(top - host.top - TOP_MARGIN - GAP));
       }

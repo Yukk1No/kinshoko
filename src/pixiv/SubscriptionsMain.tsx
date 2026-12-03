@@ -6,7 +6,7 @@ import { useToast } from "../ui/Toast";
 import { accountActions } from "../subscriptions/accountActions";
 import { FirstRunDialog, firstRunSeen, markFirstRunSeen } from "../subscriptions/FirstRunDialog";
 import { SubscriptionsEmpty } from "../subscriptions/SubscriptionsEmpty";
-import { AccountFloat } from "./AccountFloat";
+import { compassAccount } from "./AccountPanel";
 import { type DensityControl, PixivDensityContext } from "./density";
 import { PixivHome } from "./PixivHome";
 import type { InspectorControl } from "./PixivInspector";
@@ -28,11 +28,11 @@ export function SubscriptionsMain({
   status: SubscriptionStatus;
   onStatus: (status: SubscriptionStatus) => void;
   safe: boolean;
-  /** 头像卡里的“订阅设置”：打开设置 › 订阅。 */
+  /** 账号面板里的“订阅设置”：打开设置 › 订阅。 */
   onOpenSettings: () => void;
-  /** 图片大小，与图片页共用一个设置；头像卡里调。 */
+  /** 图片大小，与图片页共用一个设置；在右下角调，右下角放不下时在账号面板里调。 */
   density?: DensityControl | null;
-  /** 页面正在淡出：头像卡先放开通知锚点。 */
+  /** 页面正在淡出：先放开通知锚点。 */
   leaving?: boolean;
   /** 详情面板的开合与宽度，与图片页共用。 */
   inspector?: InspectorControl;
@@ -55,11 +55,10 @@ export function SubscriptionsMain({
     void subscriptionMarkSeen().catch(() => {});
   }, [unseen]);
 
-  const frame = (page: ReactNode, panel?: ReactNode, extra?: ReactNode) => (
+  const frame = (page: ReactNode, panel?: ReactNode) => (
     <>
       <main className="app-main pw-main" aria-label={t("title")}>
         {page}
-        {extra}
       </main>
       {panel}
     </>
@@ -93,7 +92,7 @@ export function SubscriptionsMain({
     </>
   );
 }
-/** 登录后的那一半单独成组件：订阅名单只在需要时读，并由墙与头像卡共用。 */
+/** 登录后的那一半单独成组件：订阅名单只在需要时读，并由墙与账号面板共用。 */
 function SignedInPixiv({
   status,
   onStatus,
@@ -111,20 +110,11 @@ function SignedInPixiv({
   onOpenSettings: () => void;
   leaving: boolean;
   inspector?: InspectorControl;
-  /** 主区（含头像卡）与旁边的详情面板。 */
-  frame: (page: ReactNode, panel?: ReactNode, extra?: ReactNode) => ReactNode;
+  /** 主区与旁边的详情面板。 */
+  frame: (page: ReactNode, panel?: ReactNode) => ReactNode;
 }) {
   const subs = useSubscriptions(safe, `${status.checking}:${status.newCount}`);
-  const account = (
-    <AccountFloat
-      status={status}
-      onStatus={onStatus}
-      density={density}
-      onOpenSettings={onOpenSettings}
-      subscriptions={subs}
-      leaving={leaving}
-    />
-  );
+  const account = compassAccount({ status, onStatus, onOpenSettings, subscriptions: subs }, density);
   return (
     <PixivDensityContext value={density?.value ?? null}>
       <PixivHome
@@ -132,8 +122,10 @@ function SignedInPixiv({
         status={status}
         subs={subs}
         inspector={inspector && { ...inspector, disabled: leaving || inspector.disabled }}
-        frame={(page, panel) => frame(page, panel, account)}
+        frame={frame}
         leaving={leaving}
+        account={account}
+        density={density}
       />
     </PixivDensityContext>
   );

@@ -4,7 +4,7 @@ import { NOTICE_VARS } from "../wall/WallFloats";
 import { usePixivInspectorContext } from "./PixivInspector";
 
 /**
- * 订阅页的页面级通知锚点（#959）：综合右下角账号浮岛、罗盘 Dock（含伴生胶囊与上拉托盘）与查看器 Dock，
+ * 订阅页的页面级通知锚点（#959）：综合右下角的图片大小浮岛、罗盘 Dock（含上拉托盘）与查看器 Dock，
  * 取最高的上沿让通知停在它上面；详情面板浮起时通知再让开它的左边界。离开订阅页或卸载时交还给图片页。
  */
 export function PixivNoticeAnchor({ compass, active }: { compass: HTMLElement | null; active: boolean }) {
@@ -23,11 +23,8 @@ export function PixivNoticeAnchor({ compass, active }: { compass: HTMLElement | 
       const box = host.getBoundingClientRect();
       if (box.width === 0) return;
       const rows: number[] = [];
-      const account = host.querySelector<HTMLElement>(".pw-account");
-      if (account) {
-        const shape = account.firstElementChild as HTMLElement | null;
-        rows.push(rowTopOf(account, Math.max(0, (shape?.offsetHeight ?? 0) - account.offsetHeight)));
-      }
+      const corner = host.querySelector<HTMLElement>(".pw-density:not([data-away])");
+      if (corner) rows.push(rowTopOf(corner));
       if (compass) rows.push(rowTopOf(compass));
       if (viewerOpen) {
         const dock = host.querySelector<HTMLElement>(".viewer-dock");
@@ -36,7 +33,7 @@ export function PixivNoticeAnchor({ compass, active }: { compass: HTMLElement | 
       const anchor = noticeAnchor({
         host: box,
         viewport: { width: window.innerWidth, height: window.innerHeight },
-        inset: account ? Number.parseFloat(getComputedStyle(account).right) || 0 : 24,
+        inset: corner ? Number.parseFloat(getComputedStyle(corner).right) || 0 : 24,
         rowTop: Math.max(0, ...rows),
         rightBoundary: panel?.getBoundingClientRect().left,
       });
@@ -47,8 +44,8 @@ export function PixivNoticeAnchor({ compass, active }: { compass: HTMLElement | 
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(host);
-    const account = host.querySelector<HTMLElement>(".pw-account");
-    if (account?.firstElementChild) observer.observe(account.firstElementChild as HTMLElement);
+    const corner = host.querySelector<HTMLElement>(".pw-density");
+    if (corner) observer.observe(corner);
     if (compass) observer.observe(compass);
     const dock = host.querySelector<HTMLElement>(".viewer-dock");
     if (dock) observer.observe(dock);

@@ -1,11 +1,11 @@
-/* 订阅页底部的罗盘 Dock（#958，src/pixiv/compass/）：去处 Dock、上方的伴生胶囊、凹槽搜索条、速切托盘与多选。
-   根元素贴主区底边、左右留 8 px，里面的件在正常排版里上下堆叠：换样子时根元素的高度真实变化，页面按它给通知让位。
-   主区窄于 400 px 时（data-compact）槽位收到 36 px、去掉读数，264 px 宽时也不横向溢出。 */
+/* 订阅页底部的罗盘 Dock（#958，订阅页补充件 §5，src/pixiv/compass/）：去处 Dock、凹槽搜索条、速切托盘与多选，
+   以及右下角的图片大小浮岛。Dock 单行、没有读数，永远贴主区底边居中，不左移、不上抬；换样子时根元素的高度真实变化，
+   页面按它给通知让位。主区窄于 400 px 时（data-compact）格收到 32 px、外圆角收到 16 px，256 px 宽时也不横向溢出。 */
 .pw-dock {
   position: absolute;
   left: 8px;
   right: 8px;
-  bottom: calc(20px + var(--pw-dock-lift, 0px));
+  bottom: 20px;
   z-index: 6;
   display: flex;
   flex-direction: column;
@@ -22,10 +22,10 @@
   justify-content: center;
   min-width: 0;
 }
-/* Dock 不比主区宽：放不下时读数先收窄。 */
 .pw-dock .k-dock {
   max-width: 100%;
 }
+/* 多选时的“已选 N 件”放不下时先收窄。 */
 .pw-dock .k-dock-readout {
   flex: 0 1 auto;
   min-width: 0;
@@ -34,139 +34,133 @@
   min-width: 0;
   overflow-x: clip;
 }
-/* 胶囊在 Dock 上方时，Dock 的悬停标签升到胶囊上面，不盖住胶囊。 */
-.pw-dock[data-pill] .k-dock-tip {
-  bottom: calc(100% + 10px + var(--h-sm) + 16px);
-}
 .pw-dock[data-mode="artistTray"] .k-dock-tip {
   display: none;
 }
+/* 弹出了菜单或账号面板的那一格：和悬停同一层浅底，表示它开着。 */
+.pw-dock .k-dock-item.is-open {
+  background: var(--hover);
+  color: var(--ink);
+}
 .pw-dock[data-compact] {
-  bottom: calc(12px + var(--pw-dock-lift, 0px));
+  bottom: 12px;
 }
 .pw-dock[data-compact] .k-dock {
   gap: 0;
   padding: 4px;
+  border-radius: var(--r-l);
 }
 .pw-dock[data-compact] .k-dock-item {
-  width: 36px;
-  height: 36px;
+  width: var(--h);
+  height: var(--h);
 }
 .pw-dock[data-compact] .k-dock-sep {
   margin: 0 3px;
 }
 .pw-dock[data-compact] .k-dock-readout {
-  height: 36px;
+  height: var(--h);
   padding: 0 8px 0 4px;
 }
 
-/* ---- 伴生胶囊：榜单、我的收藏、画师 ---- */
-.pw-dock-pill {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 4px;
+/* ---- 账号格：22 px 头像（紧凑 18），低对比的细环；读不出头像时写名字的第一个字 ---- */
+.pw-dock-avatar {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
   border-radius: var(--r-pill);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--shadow-pop);
-  white-space: nowrap;
-}
-.pw-dock-pill > .k-seg {
-  flex: none;
-  padding: 2px;
-  border-radius: var(--r-pill);
-}
-.pw-dock-pill .k-seg-thumb,
-.pw-dock-pill .k-seg-item {
-  border-radius: var(--r-pill);
-}
-/* 段按字宽排，“非公开”不被等分挤掉。 */
-.pw-dock-pill .k-seg-item {
-  flex: none;
-}
-.pw-dock-pill-sep {
-  flex: none;
-  width: 1px;
-  height: 16px;
-  background: var(--line-2);
-}
-.pw-dock-pill-stat {
-  flex: none;
-  padding: 0 8px;
-  font-variant-numeric: tabular-nums;
-}
-.pw-dock-pill-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 176px;
-  height: var(--h-sm);
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
+  box-shadow: 0 0 0 1px var(--dock-avatar-ring);
+  font-size: 12px;
+  line-height: 1;
   transition:
     background-color var(--t-fast) var(--ease),
     color var(--t-fast) var(--ease);
 }
-.pw-dock-pill-btn > svg {
-  flex: none;
+.pw-dock-avatar > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
-/* 只有图标的（紧凑时的“名录”）不收窄。 */
-.pw-dock-pill-btn:not(:has(.pw-dock-pill-text, .k-name)) {
-  flex: none;
+/* 首字平时退成低饱和的浅底，只有悬停、聚焦或面板开着时才换成强调色，整条 Dock 平时只有当前去处有色块。 */
+.pw-dock-avatar.is-initial {
+  background: var(--surface-2);
+  color: var(--ink-2);
+  box-shadow: none;
+  font-weight: 600;
 }
-.pw-dock-pill-btn:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--ink);
-}
-.pw-dock-pill-btn:is([aria-pressed="true"], [aria-expanded="true"]) {
+.k-dock-item:is(:hover, :focus-visible, .is-open) .pw-dock-avatar.is-initial {
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-weight: 600;
 }
-.pw-dock-pill-btn[data-state="on"] {
-  color: var(--ink);
-}
-.pw-dock-pill-btn[data-state="offline"] {
-  color: var(--warn);
-}
-.pw-dock-pill-btn:disabled {
-  opacity: var(--disabled-opacity);
-}
-.pw-dock-pill-btn:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-/* 程序自己的短文字放不下时直接截掉，不加省略号；用户起的名字（.k-name）才有省略号。 */
-.pw-dock-pill-text {
-  min-width: 0;
-  overflow-x: clip;
-}
-.pw-dock-pill-btn > .k-name {
-  color: var(--ink);
-  font-weight: 600;
-}
-.pw-dock-auto-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
+/* 登录失效：头像右上角一枚警告色小圆标，带一圈与 Dock 面隔开的细边；警告图标本身就是信息，不只靠颜色。
+   位置按图标框算：宽档贴格的右上 4 px，紧凑档 2 px，两档都是图标框外 5 px。 */
+.pw-warn-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
   border-radius: var(--r-pill);
-  background: var(--line-2);
+  background: var(--warn-soft);
+  color: var(--warn-strong);
+  box-shadow: 0 0 0 1.5px var(--surface);
 }
-.pw-dock-pill-btn[data-state="on"] > .pw-dock-auto-dot {
-  background: var(--ok);
+.pw-warn-badge > svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2;
 }
-.pw-dock[data-compact] .pw-dock-pill-btn {
-  padding: 0 8px;
+.pw-dock[data-compact] .pw-dock-avatar {
+  width: 18px;
+  height: 18px;
+}
+.pw-dock[data-compact] .pw-warn-badge {
+  width: 13px;
+  height: 13px;
+}
+.pw-dock[data-compact] .pw-warn-badge > svg {
+  width: 9px;
+  height: 9px;
+}
+
+/* ---- 右下角的图片大小浮岛（订阅页补充件 §5.4）：按 densityTier 展开、收成圆钮或藏进账号面板 ---- */
+.pw-density {
+  position: absolute;
+  z-index: 6;
+  right: 24px;
+  bottom: 20px;
+  display: flex;
+  transition:
+    opacity var(--t) var(--ease),
+    scale var(--t) var(--ease),
+    visibility 0s;
+  transform-origin: 100% 100%;
+}
+.pw-density[data-tier="knob"] {
+  right: 16px;
+}
+.pw-density[data-compact] {
+  bottom: 12px;
+}
+@container (max-width: 599px) {
+  .pw-density {
+    right: 16px;
+  }
+}
+/* 查看器开着时（#735）、速切托盘拉出时浮岛让开：缩一点淡出，淡完才藏起。 */
+.pw-density[data-away],
+.pw-main:has(.pw-dock[data-mode="artistTray"]) .pw-density {
+  opacity: 0;
+  scale: 0.8;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--t) var(--ease),
+    scale var(--t) var(--ease),
+    visibility 0s var(--t);
 }
 
 /* ---- 凹槽搜索条 ---- */
@@ -207,7 +201,7 @@
 }
 .pw-dock[data-compact] .pw-dock-search-well {
   flex-basis: 40px;
-  height: 36px;
+  height: var(--h);
   padding: 0 8px;
 }
 
@@ -299,20 +293,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pw-dock-pill-btn,
   .pw-dock-tray-row {
     transition-duration: 0ms;
   }
-}
-
-/* 速切托盘展开时账号浮岛淡出，让托盘完整可用；托盘收起后回来。 */
-.pw-main:has(.pw-dock[data-mode="artistTray"]) .pw-account {
-  opacity: 0;
-  scale: 0.8;
-  visibility: hidden;
-  pointer-events: none;
-  transition:
-    opacity var(--t) var(--ease),
-    scale var(--t) var(--ease),
-    visibility 0s var(--t);
 }

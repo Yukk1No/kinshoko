@@ -30,6 +30,13 @@ export type DockEntry = {
   menuWidth?: number;
   /** A second line in the floating label, e.g. why the item is disabled. */
   note?: string;
+  /**
+   * The item opens a popup that its page owns and anchors to it (a menu, or a panel such as the pixiv account), while
+   * staying the same button: `onSelect` still runs and the item gets `aria-haspopup`.
+   */
+  popup?: "menu" | "dialog";
+  /** Whether what the item opens (its `popup`, or a panel the page shows next to the dock) is open: `aria-expanded`. */
+  expanded?: boolean;
 };
 export type DockItem = DockEntry | "sep";
 
@@ -183,15 +190,15 @@ export function Dock({
                   ref={buttonRef}
                   type="button"
                   data-kubai-trigger=""
-                  className={`k-dock-item${item.tone ? ` is-${item.tone}` : ""}`}
-                  aria-pressed={item.tray || current ? undefined : (item.pressed ?? value === item.id)}
+                  className={`k-dock-item${item.tone ? ` is-${item.tone}` : ""}${item.expanded ? " is-open" : ""}`}
+                  aria-pressed={item.tray || item.popup || current ? undefined : (item.pressed ?? value === item.id)}
                   aria-current={current && value === item.id ? "page" : undefined}
                   aria-label={
                     item.shortcut ? t("dockItem", { label: item.label, shortcut: item.shortcut }) : item.label
                   }
                   disabled={item.disabled}
-                  aria-haspopup={item.tray ? "true" : undefined}
-                  aria-expanded={item.tray ? open === item.id : undefined}
+                  aria-haspopup={item.tray ? "true" : item.popup}
+                  aria-expanded={item.tray ? open === item.id : item.expanded}
                   onFocus={() => setHovered(item.id)}
                   onBlur={() => setHovered((h) => (h === item.id ? null : h))}
                   onClick={() => run(item)}
@@ -257,7 +264,7 @@ export function Dock({
           ),
         )}
         <AnimatePresence>
-          {tip && open !== tip.id && trayShown !== tip.id && (
+          {tip && open !== tip.id && trayShown !== tip.id && !tip.expanded && (
             <motion.div
               layoutId="k-dock-tip"
               className="k-dock-tip"

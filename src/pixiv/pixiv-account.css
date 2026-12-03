@@ -1,72 +1,14 @@
-/* 订阅页右下角的 pixiv 头像圆钮与它展开的账号卡片（AccountFloat）。在 feature 层里紧跟 pixiv.css。 */
-
-/* 订阅页右下角的 pixiv 头像（AccountFloat）：与图片页右下角那一组同一种外形——40 px 圆钮，悬停时就地往左上长成卡片，
-   圆钮留在卡片右下角；材质同图片大小浮岛。占位始终 40 px，周围不动。 */
-.pw-account {
-  position: absolute;
-  right: 24px;
-  bottom: 20px;
-  z-index: 7;
-  width: 40px;
-  height: 40px;
-  transition:
-    opacity var(--t) var(--ease),
-    scale var(--t) var(--spring),
-    visibility 0s;
-}
-
-/* 查看器开着时（#735）圆钮让开：缩一点淡出，淡完才藏起；关上后立刻回来。 */
-.pw-account[data-away] {
-  opacity: 0;
-  scale: 0.8;
-  visibility: hidden;
-  pointer-events: none;
-  transition:
-    opacity var(--t) var(--ease),
-    scale var(--t) var(--ease),
-    visibility 0s var(--t);
-}
-
-.pw-account-shape {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  overflow: hidden;
-  border-radius: var(--r-xl);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--shadow-pop);
-  transition:
-    width var(--t-slow) var(--spring),
-    height var(--t-slow) var(--spring),
-    border-radius var(--t-slow) var(--ease);
-}
-/* 展开后头像往里收 8 px（卡片内边距），与底下账号名那一行居中；卡片右下角的圆角与圆钮同心：圆钮半径 20 + 8 = 28。 */
-.pw-account[data-open] .pw-account-shape {
-  border-radius: var(--r) var(--r) calc(var(--r-xl) + 8px) var(--r);
-}
-.pw-account[data-open] .pw-account-knob {
-  transform: translate(-8px, -8px);
-}
-/* 卡片内容按展开后的大小排好，贴右下角；收着时被圆钮的形状裁掉，只淡出不重排。 */
-.pw-account-panel {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: min(320px, calc(100cqw - 48px));
-  max-width: calc(100cqw - 48px);
-  max-height: min(430px, calc(100vh - 150px));
-  box-sizing: border-box;
-  padding: 8px;
+/* 罗盘 Dock 账号格的面板（订阅页补充件 §5.3，src/pixiv/AccountPanel.tsx）。外形是共用的 .k-popup，从账号格向上弹出、
+   右缘对齐；这里只排面板里的行。头像与登录失效角标是 Dock 的一格，样式在 pixiv-dock.css。在 feature 层里紧跟 pixiv.css。 */
+.pw-account-pop {
   display: flex;
   flex-direction: column;
-  opacity: 0;
-  transition: opacity var(--t-fast) var(--ease);
+  width: 320px;
+  max-width: var(--available-width);
+  max-height: min(430px, var(--available-height));
+  box-sizing: border-box;
 }
-.pw-account[data-open] .pw-account-panel {
-  opacity: 1;
-  transition-delay: var(--t-fast);
-}
+
 .pw-account-items {
   display: flex;
   flex-direction: column;
@@ -148,8 +90,7 @@ button.pw-account-item:disabled {
   background: var(--line);
 }
 .pw-account-who {
-  height: 40px;
-  margin-right: 48px;
+  min-height: 40px;
   padding: 0 10px;
   display: flex;
   flex-direction: column;
@@ -160,48 +101,4 @@ button.pw-account-item:disabled {
   font-weight: 600;
   overflow: hidden;
   white-space: nowrap;
-}
-.pw-account-knob {
-  position: absolute;
-  z-index: 1;
-  transition: transform var(--t-slow) var(--spring);
-  right: 0;
-  bottom: 0;
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: transparent;
-}
-.pw-account-knob:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
-}
-.pw-account-knob > img,
-.pw-account-initial {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--r-pill);
-  object-fit: cover;
-}
-.pw-account-initial {
-  display: grid;
-  place-items: center;
-  background: var(--accent-soft);
-  color: var(--ink);
-  font-weight: 600;
-}
-/* 登录失效：圆钮右上角一枚警告色小点，带纸色描边。 */
-.pw-account-dot {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 10px;
-  height: 10px;
-  border-radius: var(--r-pill);
-  background: var(--warn);
-  box-shadow: 0 0 0 2px var(--surface);
 }

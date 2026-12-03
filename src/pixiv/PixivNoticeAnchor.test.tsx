@@ -6,7 +6,7 @@ import { PixivInspectorProvider } from "./PixivInspector";
 import { PixivNoticeAnchor } from "./PixivNoticeAnchor";
 import type { Collecting } from "./useCollect";
 
-// 订阅页的页面级通知锚点（#959）：头像、罗盘 Dock 与查看器 Dock 取最高处，详情面板浮起时再让开右边界。
+// 订阅页的页面级通知锚点（#959）：图片大小浮岛、罗盘 Dock 与查看器 Dock 取最高处，详情面板浮起时再让开右边界。
 
 afterEach(() => {
   cleanup();
@@ -37,9 +37,7 @@ function NoticeAnchorInside({ active }: { active: boolean }) {
   return (
     <>
       <div ref={setCompass} className="pw-dock" />
-      <div className="pw-account">
-        <div className="pw-account-shape" />
-      </div>
+      <div className="pw-density" />
       <PixivNoticeAnchor compass={compass} active={active} />
     </>
   );
@@ -51,7 +49,7 @@ describe("订阅页通知锚点", () => {
     render(inspectorHarness(true));
     const inspector = document.querySelector<HTMLElement>(".pw-inspector");
     const host = document.querySelector<HTMLElement>("main");
-    const corner = document.querySelector<HTMLElement>(".pw-account");
+    const corner = document.querySelector<HTMLElement>(".pw-density");
     if (!inspector || !host || !corner) throw new Error("没有通知锚点");
     await waitFor(() => expect(inspector.hasAttribute("data-float")).toBe(true));
     const rect = (left: number, right: number, bottom: number, width: number) =>

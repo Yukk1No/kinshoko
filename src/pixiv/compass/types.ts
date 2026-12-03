@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { RankingPeriod } from "../../bindings/RankingPeriod";
 
 /** 订阅页的五个去处。 */
@@ -17,7 +18,7 @@ export type AutoCollect = {
   busy?: boolean;
 };
 
-/** 伴生胶囊里改自动收图用的回调；新建图库的对话框由页面挂。 */
+/** 左上的岛里改自动收图用的回调；新建图库的对话框由页面挂。 */
 export type AutoCollectActions = {
   onToggle: (on: boolean) => void;
   onPickLibrary: (subscriptionId: string, libraryId: string) => void;
@@ -113,3 +114,17 @@ export type CompassSelection =
       onUnsubscribe: () => void;
       onClear: () => void;
     };
+
+/**
+ * Dock 最右的 pixiv 账号格：头像地址（没有或读不出时显示名字的第一个字）、登录是否失效，以及面板的内容。
+ * 面板里要不要放图片大小由 Dock 定（右下角放不下图片大小圆钮时放）；`hold` 报告面板里的下拉开着没有。
+ */
+export type CompassAccount = {
+  name: string;
+  avatar: string | null;
+  expired: boolean;
+  panel: (options: { density: boolean; close: () => void; hold: (holding: boolean) => void }) => ReactNode;
+};
+
+/** 订阅页墙的图片大小（与图片页共用一个设置）：右下角的浮岛与账号面板里的那一组都改它。 */
+export type CompassDensity = { value: number; onCommit: (value: number) => void };

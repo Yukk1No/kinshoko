@@ -1,7 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resize } from "../../test/platform";
-import { dockProps, libraries, library, nav, renderDock, setUpDock } from "./compass.fixtures";
+import { hostBox, nav, renderDock, setUpDock } from "./compass.fixtures";
+import type { CompassAccount } from "./types";
 
 vi.mock("../../library/SaveDestination", async () =>
   (await import("./compassLibraries.fixtures")).saveDestinationMock(),
@@ -31,10 +32,11 @@ describe("巡航：五个去处与搜索", () => {
     expect(props.search.onOpen).toHaveBeenCalled();
   });
 
-  it("新作、推荐没有伴生胶囊；读数写当前去处", () => {
-    renderDock();
+  it("没有读数，也不在 Dock 上方带胶囊", () => {
+    const { root } = renderDock({ place: "ranking" });
+    expect(nav().querySelector(".k-dock-readout")).toBeNull();
+    expect(root().querySelector(".pw-top-island")).toBeNull();
     expect(screen.queryByRole("group", { name: "去处选项" })).toBeNull();
-    expect(nav().querySelector(".k-dock-readout")?.textContent).toBe("新作");
   });
 
   it("Ctrl+F 打开搜索；多选时不响应", () => {
@@ -53,153 +55,174 @@ describe("巡航：五个去处与搜索", () => {
     fireEvent.keyDown(window, { key: "3", altKey: true });
     expect(props.onPlace).not.toHaveBeenCalled();
   });
+});
 
-  it("巡航排与账号浮岛水平相碰时按实测位置上抬，离开时放下", () => {
-    let barWidth = 740;
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains("pw-dock-bar") ? barWidth : 0;
-    });
-    const { root } = renderDock();
-    const main = document.querySelector<HTMLElement>(".host");
-    if (!main) throw new Error("没有主区");
-    const account = document.createElement("div");
-    account.className = "pw-account";
-    Object.defineProperty(account, "offsetHeight", { configurable: true, value: 40 });
-    main.prepend(account);
-    const rect = (left: number, right: number) =>
-      ({
-        x: left,
-        y: 0,
-        top: 0,
-        left,
-        right,
-        bottom: 800,
-        width: right - left,
-        height: 800,
-        toJSON: () => ({}),
-      }) as DOMRect;
-    main.getBoundingClientRect = () => rect(0, 900);
-    account.getBoundingClientRect = () => rect(820, 860);
+describe("再点当前去处", () => {
+  it("榜单：再点弹出日榜、周榜、月榜；选了就收起，焦点回到榜单", async () => {
+    const { props } = renderDock({ place: "ranking" });
+    const ranking = within(nav()).getByRole("button", { name: "榜单" });
+    expect(ranking.getAttribute("aria-haspopup")).toBe("menu");
+    expect(ranking.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(ranking);
+    const menu = await screen.findByRole("menu", { name: "榜单" });
+    expect(ranking.getAttribute("aria-expanded")).toBe("true");
+    expect(ranking.classList.contains("is-open")).toBe(true);
+    expect(within(menu).getByRole("menuitemradio", { name: "日榜" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "周榜" }));
+    expect(props.ranking.onPeriod).toHaveBeenCalledWith("week");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(ranking));
+    expect(props.onPlace).not.toHaveBeenCalled();
+  });
 
-    act(() => resize(main));
-    expect(root().dataset.lift).toBe("true");
-    expect(root().style.getPropertyValue("--pw-dock-lift")).toBe("52px");
+  it("我的收藏：再点或按上键弹出公开范围与仅看未收", async () => {
+    const { props } = renderDock({ place: "bookmarks" });
+    const bookmarks = within(nav()).getByRole("button", { name: "我的收藏" });
+    fireEvent.keyDown(bookmarks, { key: "ArrowUp" });
+    const menu = await screen.findByRole("menu", { name: "我的收藏" });
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "仅看未收" }));
+    expect(props.bookmarks.onOnlyUncollected).toHaveBeenCalledWith(true);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    fireEvent.click(bookmarks);
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitemradio", { name: "非公开" }));
+    expect(props.bookmarks.onVisibility).toHaveBeenCalledWith("private");
+  });
 
-    barWidth = 300;
-    act(() => resize(main));
-    expect(root().dataset.lift).toBeUndefined();
-    expect(root().style.getPropertyValue("--pw-dock-lift")).toBe("");
+  it("不是当前去处时只是换过去；新作、推荐再点什么也不弹", () => {
+    const { props } = renderDock({ place: "following" });
+    expect(within(nav()).getByRole("button", { name: "榜单" }).hasAttribute("aria-haspopup")).toBe(false);
+    fireEvent.click(within(nav()).getByRole("button", { name: "榜单" }));
+    expect(props.onPlace).toHaveBeenCalledWith("ranking");
+    fireEvent.click(within(nav()).getByRole("button", { name: "新作" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("换了去处、进了搜索，菜单收起", async () => {
+    const { props, rerender } = renderDock({ place: "ranking" });
+    fireEvent.click(within(nav()).getByRole("button", { name: "榜单" }));
+    await screen.findByRole("menu");
+    rerender({ place: "ranking", search: { ...props.search, open: true } });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 });
 
-describe("伴生胶囊", () => {
-  it("榜单：日榜、周榜、月榜与自动收图，读数是榜单周期", () => {
-    const { props } = renderDock({ place: "ranking" });
-    const pill = screen.getByRole("group", { name: "去处选项" });
-    fireEvent.click(within(pill).getByRole("button", { name: "周榜" }));
-    expect(props.ranking.onPeriod).toHaveBeenCalledWith("week");
-    expect(within(pill).getByRole("button", { name: "自动收日榜，已关闭" }).textContent).toContain("自动收图");
-    expect(nav().querySelector(".k-dock-readout")?.textContent).toBe("榜单");
+/** 登录着的 pixiv 账号格；面板只写出它收到了什么。 */
+function account(over: Partial<CompassAccount> = {}): CompassAccount {
+  return {
+    name: "Mika",
+    avatar: null,
+    expired: false,
+    panel: ({ density, close }) => (
+      <div>
+        <span>{density ? "面板里有图片大小" : "面板里没有图片大小"}</span>
+        <button type="button" onClick={close}>
+          收起面板
+        </button>
+      </div>
+    ),
+    ...over,
+  };
+}
+
+describe("账号格", () => {
+  it("Dock 最右一格：头像读不出时写名字的第一个字，点开面板，再点收起", async () => {
+    renderDock({ account: account() });
+    const cell = within(nav()).getByRole("button", { name: "pixiv 账号 Mika" });
+    expect(within(nav()).getAllByRole("button").at(-1)).toBe(cell);
+    expect(cell.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(cell.querySelector(".pw-dock-avatar.is-initial")?.textContent).toBe("M");
+    expect(cell.querySelector(".pw-warn-badge")).toBeNull();
+    fireEvent.click(cell);
+    const panel = await screen.findByRole("dialog", { name: "pixiv 账号 Mika" });
+    expect(panel.classList.contains("k-popup")).toBe(true);
+    expect(cell.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.pointerDown(cell);
+    fireEvent.click(cell);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("自动收图向上弹菜单：开关，开着时选图库或新建", async () => {
-    const { props, rerender } = renderDock({ place: "ranking" });
-    fireEvent.click(screen.getByRole("button", { name: "自动收日榜，已关闭" }));
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).queryByRole("menuitemradio")).toBeNull();
-    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "自动收日榜" }));
-    expect(props.ranking.onToggle).toHaveBeenCalledWith(true);
-
-    rerender({
-      place: "ranking",
-      ranking: { ...props.ranking, auto: { subscriptionId: "sub-1", libraryId: "lib-a" } },
-    });
-    const on = await screen.findByRole("button", { name: "自动收日榜，收进「参考」" });
-    expect(on.dataset.state).toBe("on");
-    await waitFor(() =>
-      expect(screen.getByRole("menuitemradio", { name: "参考" }).getAttribute("aria-checked")).toBe("true"),
-    );
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "照片" }));
-    expect(props.ranking.onPickLibrary).toHaveBeenCalledWith("sub-1", "lib-b");
+  it("有头像时放头像；读不出时退回首字", () => {
+    renderDock({ account: account({ avatar: "http://asset.localhost/a.png" }) });
+    const cell = within(nav()).getByRole("button", { name: "pixiv 账号 Mika" });
+    const img = cell.querySelector("img");
+    expect(img?.getAttribute("src")).toBe("http://asset.localhost/a.png");
+    fireEvent.error(img!);
+    expect(cell.querySelector("img")).toBeNull();
+    expect(cell.querySelector(".pw-dock-avatar")?.textContent).toBe("M");
   });
 
-  it("新建图库交给页面", async () => {
-    const { props } = renderDock({
-      place: "ranking",
-      ranking: { ...dockProps().ranking, auto: { subscriptionId: "sub-1", libraryId: "lib-a" } },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "自动收日榜，收进「参考」" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "新建图库…" }));
-    expect(props.ranking.onCreateLibrary).toHaveBeenCalledWith("sub-1");
+  it("登录失效：名字里说明，头像右上角挂警告角标", () => {
+    renderDock({ account: account({ expired: true }) });
+    const cell = within(nav()).getByRole("button", { name: "pixiv 账号 Mika，登录已失效" });
+    expect(cell.querySelector(".pw-warn-badge .k-warn-icon")).not.toBeNull();
   });
 
-  it("收进的图库未连接时带警示，菜单里列出但不能选；同名图库带路径", async () => {
-    libraries.list = [
-      library("lib-a", "参考", "D:/work/one/refs/参考"),
-      library("lib-c", "参考", "D:/work/two/refs/参考"),
-      library("lib-x", "旧盘", "F:/old", true),
-    ];
-    renderDock({
-      place: "bookmarks",
-      bookmarks: { ...dockProps().bookmarks, auto: { subscriptionId: "s", libraryId: "lib-x" } },
-    });
-    const trigger = screen.getByRole("button", { name: "同步收藏到图库，图库未连接" });
-    expect(trigger.dataset.state).toBe("offline");
-    expect(trigger.querySelector(".k-warn-icon")).not.toBeNull();
-    fireEvent.click(trigger);
-    const gone = await screen.findByRole("menuitemradio", { name: "旧盘（未连接）" });
-    expect(gone.getAttribute("aria-disabled")).toBe("true");
-    expect(screen.getByRole("menuitemradio", { name: "参考（…/one/refs/参考）" })).toBeTruthy();
-    expect(screen.getByRole("menuitemradio", { name: "参考（…/two/refs/参考）" })).toBeTruthy();
+  it("Esc 收起面板，焦点回到账号格", async () => {
+    renderDock({ account: account() });
+    const cell = within(nav()).getByRole("button", { name: "pixiv 账号 Mika" });
+    fireEvent.click(cell);
+    const panel = await screen.findByRole("dialog");
+    fireEvent.keyDown(panel, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(cell));
   });
 
-  it("收进的图库已移除时写“图库已移除”；图库名单还在读时不示警", () => {
-    const removed = { ...dockProps().bookmarks, auto: { subscriptionId: "s", libraryId: "lib-zzz" } };
-    const { rerender } = renderDock({ place: "bookmarks", bookmarks: removed });
-    const trigger = screen.getByRole("button", { name: "同步收藏到图库，图库已移除" });
-    expect(trigger.textContent).toContain("图库已移除");
-    expect(trigger.querySelector(".k-warn-icon")).not.toBeNull();
-
-    libraries.ready = false;
-    libraries.list = [];
-    rerender({ place: "bookmarks", bookmarks: { ...removed, auto: { subscriptionId: "s", libraryId: "lib-a" } } });
-    const loading = screen.getByRole("button", { name: "同步收藏到图库" });
-    expect(loading.dataset.state).toBe("on");
-    expect(loading.querySelector(".k-warn-icon")).toBeNull();
-    expect(loading.textContent).toBe("自动收图");
+  it("面板里的动作可以收起面板", async () => {
+    renderDock({ account: account() });
+    fireEvent.click(within(nav()).getByRole("button", { name: "pixiv 账号 Mika" }));
+    fireEvent.click(await screen.findByRole("button", { name: "收起面板" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("我的收藏：公开或非公开、仅看未收，读数跟着公开范围", () => {
-    const { props, rerender } = renderDock({ place: "bookmarks" });
-    const pill = screen.getByRole("group", { name: "去处选项" });
-    fireEvent.click(within(pill).getByRole("button", { name: "非公开" }));
-    expect(props.bookmarks.onVisibility).toHaveBeenCalledWith("private");
-    const only = within(pill).getByRole("button", { name: "仅看未收" });
-    expect(only.getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(only);
-    expect(props.bookmarks.onOnlyUncollected).toHaveBeenCalledWith(true);
-    rerender({ place: "bookmarks", bookmarks: { ...props.bookmarks, visibility: "private" } });
-    expect(nav().querySelector(".k-dock-readout")?.textContent).toBe("我的收藏");
+  it("没登录时 Dock 没有账号格", () => {
+    renderDock();
+    expect(within(nav()).queryByRole("button", { name: /pixiv 账号/ })).toBeNull();
+  });
+});
+
+describe("右下角的图片大小让位居中的 Dock", () => {
+  const density = () => ({ value: 240, onCommit: vi.fn() });
+  const corner = () => document.querySelector<HTMLElement>(".pw-density");
+
+  it("宽主区展开滑条；变窄收成圆钮；再窄藏起，改在账号面板里调", async () => {
+    hostBox.width = 1200;
+    const { root } = renderDock({ density: density(), account: account() });
+    expect(corner()?.dataset.tier).toBe("slider");
+    expect(corner()?.querySelector(".k-density-slot")?.hasAttribute("data-collapsed")).toBe(false);
+
+    hostBox.width = 700;
+    act(() => resize(root().parentElement!));
+    expect(corner()?.dataset.tier).toBe("knob");
+    expect(corner()?.querySelector(".k-density-slot")?.hasAttribute("data-collapsed")).toBe(true);
+    fireEvent.click(within(nav()).getByRole("button", { name: "pixiv 账号 Mika" }));
+    expect((await screen.findByRole("dialog")).textContent).toContain("面板里没有图片大小");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    hostBox.width = 440;
+    act(() => resize(root().parentElement!));
+    expect(corner()).toBeNull();
+    fireEvent.click(within(nav()).getByRole("button", { name: "pixiv 账号 Mika" }));
+    expect((await screen.findByRole("dialog")).textContent).toContain("面板里有图片大小");
   });
 
-  it("画师名录：速切画师与订阅了几位", () => {
-    renderDock({ place: "artists" });
-    const pill = screen.getByRole("group", { name: "去处选项" });
-    expect(within(pill).getByRole("button", { name: "速切画师" }).getAttribute("aria-expanded")).toBe("false");
-    expect(pill.textContent).toContain("3 位画师");
+  it("Dock 不因浮岛左移或上抬", () => {
+    hostBox.width = 700;
+    const { root } = renderDock({ density: density() });
+    expect(root().style.getPropertyValue("bottom")).toBe("");
+    expect(root().style.getPropertyValue("left")).toBe("");
+    expect(root().hasAttribute("data-lift")).toBe(false);
   });
 
-  it("看一位画师：画师名、插画或漫画、名录", () => {
-    const { props } = renderDock({
-      place: "artists",
-      artists: { ...dockProps().artists, current: { userId: "11", name: "Alice" } },
-    });
-    const pill = screen.getByRole("group", { name: "去处选项" });
-    expect(within(pill).getByRole("button", { name: "Alice" }).getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(within(pill).getByRole("button", { name: "漫画" }));
-    expect(props.artists.onKind).toHaveBeenCalledWith("manga");
-    fireEvent.click(within(pill).getByRole("button", { name: "完整名录" }));
-    expect(props.artists.onOpenDirectory).toHaveBeenCalled();
-    expect(nav().querySelector(".k-dock-readout")?.textContent).toBe("画师");
+  it("查看器开着时浮岛让开：不能点、读屏不读", () => {
+    renderDock({ density: density(), viewerOpen: true });
+    expect(corner()?.dataset.away).toBe("true");
+    expect(corner()?.getAttribute("aria-hidden")).toBe("true");
+    expect(corner()?.hasAttribute("inert")).toBe(true);
+  });
+
+  it("不给图片大小时不放浮岛", () => {
+    renderDock();
+    expect(corner()).toBeNull();
   });
 });

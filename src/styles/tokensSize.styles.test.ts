@@ -14,10 +14,18 @@ describe("令牌文件的大小", () => {
 
   // 下面这些被别的测试直接从 tokens.css 读，拆分时不能挪到材质文件。
   it("层级、页面骨架、浮层模糊与减弱动效留在 tokens.css", () => {
-    for (const name of ["--z-popup", "--z-dialog", "--page-topbar-h", "--page-subbar-h", "--popup-blur", "--glass-blur"])
+    for (const name of [
+      "--z-popup",
+      "--z-dialog",
+      "--page-topbar-h",
+      "--page-subbar-h",
+      "--popup-blur",
+      "--glass-blur",
+    ])
       expect(core, name).toMatch(new RegExp(`${name}:`));
     expect(core).toContain("@media (prefers-reduced-motion: reduce)");
-    for (const name of ["--z-", "--page-", "--popup-blur", "--t-"]) expect(materials, name).not.toMatch(new RegExp(`${name}[\w-]*:`));
+    for (const name of ["--z-", "--page-", "--popup-blur", "--t-"])
+      expect(materials, name).not.toMatch(new RegExp(`${name}[\w-]*:`));
   });
 
   it("材质文件不另开主题开关与减弱动效", () => {

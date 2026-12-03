@@ -418,6 +418,55 @@ export function PointerMenu({
 }
 
 /**
+ * 挂在一个已有元素上的菜单（如罗盘 Dock 上再点当前去处）：那个元素不是菜单的触发按钮，开合由调用方管。
+ * 根用 ContextMenu，理由同 PointerMenu；关上后焦点交还给谁也由调用方在 `onClose` 里定。
+ */
+export function AnchoredMenu({
+  anchor,
+  label,
+  side = "top",
+  align = "center",
+  sideOffset = 10,
+  onClose,
+  children,
+}: {
+  anchor: Element;
+  label: string;
+  side?: "top" | "bottom";
+  align?: "start" | "center" | "end";
+  sideOffset?: number;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const cascade = useRootCascade();
+  return (
+    <ContextMenu.Root
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <CascadeContext value={cascade}>
+        <BaseMenu.Portal>
+          <BaseMenu.Positioner
+            className="k-positioner"
+            anchor={anchor}
+            side={side}
+            align={align}
+            sideOffset={sideOffset}
+            collisionPadding={8}
+          >
+            <Level cascade={cascade} label={label}>
+              {children}
+            </Level>
+          </BaseMenu.Positioner>
+        </BaseMenu.Portal>
+      </CascadeContext>
+    </ContextMenu.Root>
+  );
+}
+
+/**
  * 按钮打开的菜单的根（替换 Base UI 的 Menu.Root，属性不变）：指针离开触发按钮、所有层与安全区 360 ms 后
  * 整个菜单关闭，及时回来就不关。右键菜单（ContextMenu.Root）不加这一条。
  */

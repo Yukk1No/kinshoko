@@ -140,7 +140,9 @@ describe("订阅页的去处", () => {
     fireEvent.click(place("榜单"));
     fireEvent.keyDown(await screen.findByRole("option", { name: "作品榜day，小林" }), { key: "Enter" });
     expect(viewer()).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "周榜" }));
+    // 左上的岛跟着查看器让开；在 Dock 上再点“榜单”换周期。
+    fireEvent.click(place("榜单"));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "周榜" }));
     await screen.findByRole("option", { name: "作品榜week，小林" });
     expect(queryViewer()).toBeNull();
   });
