@@ -9,20 +9,6 @@
   position: relative;
 }
 
-/* 还没有图库时的侧栏（EmptyWorkspace）：与工作区的侧栏（.sidebar-slot）是同一张纸，宽度、纸间缝、圆角、投影一致。 */
-.empty-context {
-  position: relative;
-  width: calc(var(--sidebar-width, 256px) - var(--sheet-gap));
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  margin-right: var(--sheet-gap);
-  border-radius: var(--r);
-  background: var(--surface);
-  box-shadow: var(--sheet-lift);
-}
-
 /* ---- Frame: the header rows form one 56 px band that is the window's safe area ---- */
 /* 桌面与纸（#608，design/ui-system/main-window-material.md）：图标轨直接放在桌面上；左栏、主区、详情栏是三张纸，
    之间与窗口边露出 8 px 桌面（左边贴着图标轨）。上沿亮边画在纸的最上一层，免得被里面内容的底色盖住。 */
@@ -38,25 +24,16 @@
   min-width: 0;
   position: relative;
 }
-.app-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
+/* 三张纸（src/shell/WindowSheets.tsx）：左边的 .side-sheet、主区的 .app-main、详情面板 .inspector。
+   纸的外观只写在这里（styles 测试守着 --sheet-lift / --sheet-top 不在别处出现）；收起、浮起等行为在各自的样式表里。 */
+:is(.side-sheet, .app-main, .inspector) {
   position: relative;
   overflow: hidden;
   border-radius: var(--r);
-  background: var(--sheet-main);
+  background: var(--surface);
   box-shadow: var(--sheet-lift);
-  min-height: 0;
-  container: main / inline-size;
 }
-:is(
-  .sidebar-slot:not([data-collapsed="true"]),
-  .empty-context,
-  .app-main,
-  .inspector:not([data-collapsed="true"])
-)::before {
+:is(.side-sheet, .app-main, .inspector):not([data-collapsed="true"])::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -64,4 +41,33 @@
   border-radius: inherit;
   box-shadow: var(--sheet-top);
   pointer-events: none;
+}
+.app-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--sheet-main);
+  min-height: 0;
+  container: main / inline-size;
+}
+/* 左边那张纸：256 = 纸 + 右边 8 px 桌面（#608）。宽度由工作区算好写在 .app-body 的 --sidebar-width 上，
+   平时 256，窄时按余量与详情面板一起让到 200；还没有图库时没有这个变量，取 256。 */
+.side-sheet {
+  width: calc(var(--sidebar-width, 256px) - var(--sheet-gap));
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  margin-right: var(--sheet-gap);
+}
+/* 里面的标题行与面板按纸宽写死：侧栏收起时纸变窄，内容不跟着重排，只被裁掉。
+   参考组与截图面板还占满余下的高度，底部的操作（如“导入参考组包”）沉到纸底。 */
+.side-sheet .pane-head,
+.side-sheet .pane-body {
+  width: calc(var(--sidebar-width, 256px) - var(--sheet-gap));
+}
+.side-sheet > :is(.capture-history, .reference-groups) {
+  width: calc(var(--sidebar-width, 256px) - var(--sheet-gap));
+  flex: 1;
+  min-height: 0;
 }

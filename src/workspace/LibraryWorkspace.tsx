@@ -8,6 +8,7 @@ import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { type ImportControl } from "../library/ImportMenu";
 import { fitPanes, inspectorFloats, isNarrow, useFloatEscape, usePaneFold, useWidth } from "../shell/paneFit";
 import { usePanelSlide } from "../shell/usePanelSlide";
+import { SheetDesk } from "../shell/WindowSheets";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
 import { scopeKey, Wall, type WallHandle, type BrowserCard } from "../wall/Wall";
@@ -274,194 +275,192 @@ export function LibraryWorkspace({
 
   return (
     <SelectionActionGate value={canActOnSelection}>
-      <div className="app-workspace workspace" hidden={hidden}>
-        <div
-          className="app-body"
-          ref={setAppBody}
-          data-viewer-flying={flight.dim || undefined}
-          style={{ "--sidebar-width": `${panes.sidebar}px` } as CSSProperties}
-        >
-          {panes.floating && <div className="pane-scrim" aria-hidden="true" onClick={() => onPaneOpen(false)} />}
-          <WorkspaceSidebar
-            section={section}
+      <SheetDesk
+        frame={{ hidden }}
+        ref={setAppBody}
+        data-viewer-flying={flight.dim || undefined}
+        style={{ "--sidebar-width": `${panes.sidebar}px` } as CSSProperties}
+      >
+        {panes.floating && <div className="pane-scrim" aria-hidden="true" onClick={() => onPaneOpen(false)} />}
+        <WorkspaceSidebar
+          section={section}
+          paneOpen={paneOpen}
+          floating={panes.floating}
+          paneRef={setSidebarElement}
+          onPaneToggle={onPaneToggle}
+          libraryControls={libraryControls}
+          status={status}
+          workspaceScope={workspaceScope}
+          safe={safe}
+          reloadKey={reloadKey}
+          onError={onError}
+          onMessage={toast.error}
+          recheck={recheck}
+          onLibraryRemoved={onLibraryRemoved}
+          onLibraryRestore={onLibraryRestore}
+          captureRequest={captureRequest}
+          onCaptureRequestHandled={onCaptureRequestHandled}
+          onScope={(next) => {
+            // 查看中在左栏换范围：离开查看器，进入新的范围（#179）。
+            setWorkspaceScope(next);
+            invalidate({ kind: "scopeChanged" });
+            if (panes.floating) onPaneOpen(false);
+          }}
+        />
+        <main className="app-main main">
+          <WorkspaceTopbar
             paneOpen={paneOpen}
-            floating={panes.floating}
-            paneRef={setSidebarElement}
             onPaneToggle={onPaneToggle}
-            libraryControls={libraryControls}
-            status={status}
-            workspaceScope={workspaceScope}
             safe={safe}
-            reloadKey={reloadKey}
+            vocabularyKey={vocabularyKey}
+            search={search}
+            searching={searching}
+            treeSafe={treeSafe}
+            tree={tree}
+            changeSearch={changeSearch}
+            showApproxSource={showApproxSource}
             onError={onError}
-            onMessage={toast.error}
-            recheck={recheck}
-            onLibraryRemoved={onLibraryRemoved}
-            onLibraryRestore={onLibraryRestore}
-            captureRequest={captureRequest}
-            onCaptureRequestHandled={onCaptureRequestHandled}
-            onScope={(next) => {
-              // 查看中在左栏换范围：离开查看器，进入新的范围（#179）。
-              setWorkspaceScope(next);
-              invalidate({ kind: "scopeChanged" });
-              if (panes.floating) onPaneOpen(false);
-            }}
+            resultCount={resultCount}
+            importControl={importControl}
+            workspaceScope={workspaceScope}
+            setWorkspaceScope={setWorkspaceScope}
+            hidden={hidden}
+            onOpenBrowse={onOpenBrowse}
+            inspectorOpen={inspectorOpen}
+            toggleInspector={toggleInspector}
           />
-          <main className="app-main main">
-            <WorkspaceTopbar
-              paneOpen={paneOpen}
-              onPaneToggle={onPaneToggle}
-              safe={safe}
-              vocabularyKey={vocabularyKey}
-              search={search}
-              searching={searching}
-              treeSafe={treeSafe}
-              tree={tree}
-              changeSearch={changeSearch}
-              showApproxSource={showApproxSource}
+          {/* 图片墙所在的区域：查看器盖在这里（#179），左栏、顶栏与详情侧栏照常可用。 */}
+          <div className="wall-host" ref={wallHost}>
+            <Wall
+              ref={wall}
+              density={density}
+              onDensityPreview={setZoomPreview}
+              onDensityCommit={(value) => {
+                setZoomPreview(null);
+                setDensity(value);
+              }}
+              onTotalChange={setResultCount}
               onError={onError}
-              resultCount={resultCount}
-              importControl={importControl}
+              key={`${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`}
+              stackSets={stacking.on}
               workspaceScope={workspaceScope}
-              setWorkspaceScope={setWorkspaceScope}
-              hidden={hidden}
-              onOpenBrowse={onOpenBrowse}
+              onInspectSources={openSources}
+              onCardsChange={setLoadedCards}
+              browsePager={pager}
+              scope={scope}
+              conditions={tree}
+              reloadKey={reloadKey}
+              safeMode={safe}
+              holdReflow={draggedWidth !== null}
+              settle={panelSlide}
+              selected={selected}
+              selectAllSnapshot={{ cards: selectAllCards, setCards: setSelectAllCards }}
+              onSelectionChange={(next) => {
+                // 来源按钮打开的整理只对那一张：画师改了选择，面板跟着选择走。
+                setSelected(next);
+                setSources(null);
+              }}
+              onOpenImage={(card) => {
+                setViewCrop(false);
+                setViewing(card);
+              }}
+              viewerOpen={viewerOpen}
+              menu={(target) => (
+                <WallMenu
+                  target={target}
+                  scope={scope}
+                  density={density}
+                  actions={wallActions}
+                  inspectorOpen={inspectorOpen}
+                  onToggleInspector={toggleInspector}
+                  stackSets={stacking.menu}
+                />
+              )}
+              onCardCommand={(command, cards, point) => {
+                if (command === "pin") wallActions.pin(cards, point);
+                else if (command === "crop") wallActions.crop(cards[0]);
+                else if (command === "copy") {
+                  if (cards.length === 1) wallActions.copy(cards[0]);
+                  else toast.show({ title: t("copyOneOnly") });
+                } else wallActions.edit(cards, [{ kind: "delete" }], true);
+              }}
+              onPaste={wallActions.importClipboard}
+              emptyAction={(empty) => (
+                <WallEmptyAction
+                  searching={empty}
+                  scope={scope}
+                  importControl={importControl}
+                  onClearConditions={() => changeSearch((prev) => ({ ...prev, conditions: [] }))}
+                />
+              )}
+            />
+            {/* 图片墙右下角：打标图标（#144）在图片大小浮岛（#102 方案 C3，与 Ctrl+滚轮缩放成对）的左边。
+              选了两张及以上时底部升起多选悬浮栏（#98，#180），右下角收成圆形按钮让位；查看器打开时悬浮栏隐藏。 */}
+            <WallFloats
+              inspectorElement={inspectorFloating ? inspector.inspectorElement : null}
+              tagging={(collapsed) => (
+                <TaggingActivity
+                  collapsed={collapsed}
+                  onOpenSettings={onOpenTaggingSettings}
+                  onShowUnfinished={showUnfinishedTagging}
+                />
+              )}
+              density={
+                viewerOpen
+                  ? null
+                  : {
+                      value: density,
+                      preview: zoomPreview,
+                      onPreview: (v) => wall.current?.previewDensity(v),
+                      onCommit: setDensity,
+                    }
+              }
+              bar={wallFloatBar({
+                inspected,
+                hidden,
+                viewerOpen,
+                selectionLibrary,
+                panelIds,
+                scope,
+                setSelected,
+                reloadKey,
+                onError,
+                safe,
+                selectedCards,
+                wallActions,
+              })}
+            />
+            <ViewerLayer
+              flight={flight}
+              viewing={viewing}
+              setViewing={setViewing}
+              reloadKey={reloadKey}
+              viewerPosition={viewerPosition}
+              step={step}
+              viewCrop={viewCrop}
               inspectorOpen={inspectorOpen}
               toggleInspector={toggleInspector}
+              scope={scope}
+              wallActions={wallActions}
             />
-            {/* 图片墙所在的区域：查看器盖在这里（#179），左栏、顶栏与详情侧栏照常可用。 */}
-            <div className="wall-host" ref={wallHost}>
-              <Wall
-                ref={wall}
-                density={density}
-                onDensityPreview={setZoomPreview}
-                onDensityCommit={(value) => {
-                  setZoomPreview(null);
-                  setDensity(value);
-                }}
-                onTotalChange={setResultCount}
-                onError={onError}
-                key={`${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`}
-                stackSets={stacking.on}
-                workspaceScope={workspaceScope}
-                onInspectSources={openSources}
-                onCardsChange={setLoadedCards}
-                browsePager={pager}
-                scope={scope}
-                conditions={tree}
-                reloadKey={reloadKey}
-                safeMode={safe}
-                holdReflow={draggedWidth !== null}
-                settle={panelSlide}
-                selected={selected}
-                selectAllSnapshot={{ cards: selectAllCards, setCards: setSelectAllCards }}
-                onSelectionChange={(next) => {
-                  // 来源按钮打开的整理只对那一张：画师改了选择，面板跟着选择走。
-                  setSelected(next);
-                  setSources(null);
-                }}
-                onOpenImage={(card) => {
-                  setViewCrop(false);
-                  setViewing(card);
-                }}
-                viewerOpen={viewerOpen}
-                menu={(target) => (
-                  <WallMenu
-                    target={target}
-                    scope={scope}
-                    density={density}
-                    actions={wallActions}
-                    inspectorOpen={inspectorOpen}
-                    onToggleInspector={toggleInspector}
-                    stackSets={stacking.menu}
-                  />
-                )}
-                onCardCommand={(command, cards, point) => {
-                  if (command === "pin") wallActions.pin(cards, point);
-                  else if (command === "crop") wallActions.crop(cards[0]);
-                  else if (command === "copy") {
-                    if (cards.length === 1) wallActions.copy(cards[0]);
-                    else toast.show({ title: t("copyOneOnly") });
-                  } else wallActions.edit(cards, [{ kind: "delete" }], true);
-                }}
-                onPaste={wallActions.importClipboard}
-                emptyAction={(empty) => (
-                  <WallEmptyAction
-                    searching={empty}
-                    scope={scope}
-                    importControl={importControl}
-                    onClearConditions={() => changeSearch((prev) => ({ ...prev, conditions: [] }))}
-                  />
-                )}
-              />
-              {/* 图片墙右下角：打标图标（#144）在图片大小浮岛（#102 方案 C3，与 Ctrl+滚轮缩放成对）的左边。
-              选了两张及以上时底部升起多选悬浮栏（#98，#180），右下角收成圆形按钮让位；查看器打开时悬浮栏隐藏。 */}
-              <WallFloats
-                inspectorElement={inspectorFloating ? inspector.inspectorElement : null}
-                tagging={(collapsed) => (
-                  <TaggingActivity
-                    collapsed={collapsed}
-                    onOpenSettings={onOpenTaggingSettings}
-                    onShowUnfinished={showUnfinishedTagging}
-                  />
-                )}
-                density={
-                  viewerOpen
-                    ? null
-                    : {
-                        value: density,
-                        preview: zoomPreview,
-                        onPreview: (v) => wall.current?.previewDensity(v),
-                        onCommit: setDensity,
-                      }
-                }
-                bar={wallFloatBar({
-                  inspected,
-                  hidden,
-                  viewerOpen,
-                  selectionLibrary,
-                  panelIds,
-                  scope,
-                  setSelected,
-                  reloadKey,
-                  onError,
-                  safe,
-                  selectedCards,
-                  wallActions,
-                })}
-              />
-              <ViewerLayer
-                flight={flight}
-                viewing={viewing}
-                setViewing={setViewing}
-                reloadKey={reloadKey}
-                viewerPosition={viewerPosition}
-                step={step}
-                viewCrop={viewCrop}
-                inspectorOpen={inspectorOpen}
-                toggleInspector={toggleInspector}
-                scope={scope}
-                wallActions={wallActions}
-              />
-              {flight.flier}
-            </div>
-          </main>
-          {!hidden && (
-            <WorkspaceInspector
-              inspector={inspector}
-              floating={inspectorFloating}
-              status={status}
-              safe={safe}
-              safeModeScope={safeModeScope}
-              reloadKey={reloadKey}
-              vocabularyKey={vocabularyKey}
-              setSelected={setSelected}
-              onError={onError}
-              onInspectorWidth={onInspectorWidth}
-            />
-          )}
-        </div>
-      </div>
+            {flight.flier}
+          </div>
+        </main>
+        {!hidden && (
+          <WorkspaceInspector
+            inspector={inspector}
+            floating={inspectorFloating}
+            status={status}
+            safe={safe}
+            safeModeScope={safeModeScope}
+            reloadKey={reloadKey}
+            vocabularyKey={vocabularyKey}
+            setSelected={setSelected}
+            onError={onError}
+            onInspectorWidth={onInspectorWidth}
+          />
+        )}
+      </SheetDesk>
       {wallDialogs}
     </SelectionActionGate>
   );

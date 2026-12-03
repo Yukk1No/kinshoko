@@ -9,6 +9,7 @@ import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
 import { WinCtrls } from "../ui/WinCtrls";
 import type { Section } from "./Rail";
+import { SheetDesk, SideSheet } from "./WindowSheets";
 
 type Props = {
   hasProviders: boolean | undefined;
@@ -25,7 +26,10 @@ type Props = {
   creating: boolean;
 };
 
-/** 还没有图库（或在新建第一个图库）时的整页：原样从 App.tsx 移出。 */
+/**
+ * 还没有图库（或在新建第一个图库）时的整页。它和图片页铺在同一块桌面（`SheetDesk`）上，
+ * 参考组与截图在同一种左边的纸（`SideSheet`）里；这张纸是静态的，收起时整张卸掉，不带工作区侧栏的开合与拖放。
+ */
 export function EmptyWorkspace({
   hasProviders,
   paneOpen,
@@ -42,12 +46,9 @@ export function EmptyWorkspace({
 }: Props) {
   const { t } = useTranslation("shell");
   return (
-    <div className="app-empty-workspace">
+    <SheetDesk>
       {!hasProviders && paneOpen && section !== "browse" && (
-        <aside
-          className="pane empty-context"
-          aria-label={section === "groups" ? t("emptyPane.groups") : t("emptyPane.capturesLabel")}
-        >
+        <SideSheet aria-label={section === "groups" ? t("emptyPane.groups") : t("emptyPane.capturesLabel")}>
           <header className="pane-head" data-tauri-drag-region>
             <h2 className="k-title">{section === "groups" ? t("emptyPane.groups") : t("emptyPane.captures")}</h2>
             {section === "groups" && <DeskNewGroupButton />}
@@ -67,7 +68,7 @@ export function EmptyWorkspace({
           ) : (
             <CaptureHistoryPanel request={captureRequest} onRequestHandled={collectionHandled} />
           )}
-        </aside>
+        </SideSheet>
       )}
       <main className="app-main app-main-centered">
         <header className="topbar is-empty" data-tauri-drag-region>
@@ -95,6 +96,6 @@ export function EmptyWorkspace({
           )}
         </div>
       </main>
-    </div>
+    </SheetDesk>
   );
 }

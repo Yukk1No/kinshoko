@@ -60,6 +60,8 @@
 
 侧栏纵向分三段，长目录只在中间滚动。侧栏、主区、详情面板是桌面上的三张纸，见 [main-window-material.md](main-window-material.md)“桌面与纸”。
 
+侧栏都用 `SideSheet`（`src/shell/WindowSheets.tsx`），还没有图库时的参考组与截图侧栏也一样。只有工作区侧栏带开合：随 Ctrl+B 收起、窄窗口里浮在图片墙上、文件夹树拖动排顺序；这些行为与它们的样式挂在 `.sidebar-slot` 上，不加在静态的纸上。
+
 ### 三段
 
 1. **顶部固定**：全部图片，张数是各图库的合计。

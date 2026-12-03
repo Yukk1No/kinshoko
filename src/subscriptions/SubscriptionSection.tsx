@@ -5,6 +5,7 @@ import { NOTICE_ORDER, usePersistentToast, useToast } from "../ui/Toast";
 import { accountActions } from "./accountActions";
 import type { Section } from "../shell/Rail";
 import type { PageSwapPhase } from "../shell/usePageSwap";
+import { SheetDesk } from "../shell/WindowSheets";
 import { SubscriptionsMain } from "../pixiv/SubscriptionsMain";
 import type { DensityControl } from "../pixiv/density";
 import type { InspectorControl } from "../pixiv/PixivInspector";
@@ -88,23 +89,22 @@ export function SubscriptionSection({
   const page = subscriptions.page ?? (leaving ? last.current : null);
   if (!page) return null;
   return (
-    <div
-      className="app-workspace workspace"
-      data-swap={swap === "in" ? "in" : leaving ? "out" : undefined}
-      inert={leaving || undefined}
-      aria-hidden={leaving || undefined}
+    <SheetDesk
+      frame={{
+        "data-swap": swap === "in" ? "in" : leaving ? "out" : undefined,
+        inert: leaving || undefined,
+        "aria-hidden": leaving || undefined,
+      }}
     >
-      <div className="app-body">
-        <SubscriptionsMain
-          status={page}
-          onStatus={subscriptions.setStatus}
-          safe={safe}
-          onOpenSettings={onOpenSettings}
-          density={density}
-          leaving={leaving}
-          inspector={inspector}
-        />
-      </div>
-    </div>
+      <SubscriptionsMain
+        status={page}
+        onStatus={subscriptions.setStatus}
+        safe={safe}
+        onOpenSettings={onOpenSettings}
+        density={density}
+        leaving={leaving}
+        inspector={inspector}
+      />
+    </SheetDesk>
   );
 }
