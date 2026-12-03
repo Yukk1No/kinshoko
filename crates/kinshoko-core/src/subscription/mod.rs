@@ -103,6 +103,26 @@ impl Target {
         }
     }
 
+    /// 是不是同一个订阅对象：画师按画师，榜单按哪个榜（名次不同也算同一个），其余按整个对象。
+    pub fn same_subscription(&self, other: &Target) -> bool {
+        match (self, other) {
+            (Target::PixivArtist { user_id: x }, Target::PixivArtist { user_id: y }) => x == y,
+            (
+                Target::PixivRanking {
+                    period: p,
+                    explicit: e,
+                    ..
+                },
+                Target::PixivRanking {
+                    period: q,
+                    explicit: f,
+                    ..
+                },
+            ) => p == q && e == f,
+            _ => self == other,
+        }
+    }
+
     /// 这个版本能订阅它：榜单的名次是可选的几档之一，R-18 榜没有月榜。
     pub fn is_valid(&self) -> bool {
         match self {

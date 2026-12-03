@@ -8,7 +8,7 @@ use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::subscription::pace::Priority;
 use kinshoko_core::subscription::pixiv::{Artist, PixivSource, RequestEpoch, artist_id};
 use kinshoko_core::subscription::{
-    NewSubscription, RANKING_TOPS, SourceError, Subscription, Target,
+    NewSubscription, RANKING_TOPS, SourceError, StoreError, Subscription,
 };
 use tauri::AppHandle;
 
@@ -87,54 +87,26 @@ pub async fn subscription_add(
     if !enabled(&app) {
         return Err(switched_off());
     }
-    let existing = state.store.list().map_err(CommandError::system)?;
-    let taken = |target: &Target| existing.iter().any(|s| same_target(&s.target, target));
-    let mut seen: Vec<&Target> = Vec::new();
-    for new in &subscriptions {
-        if !new.target.is_valid() {
-            // 界面只给可选的几档，走到这里是界面有错。
-            return Err(CommandError::system(format!(
-                "unsupported subscription target: {:?}",
-                new.target
-            )));
-        }
-        if taken(&new.target) || seen.iter().any(|t| same_target(t, &new.target)) {
-            return Err(CommandError::new(
-                ErrorKind::AlreadySubscribed,
-                "already subscribed",
-            ));
-        }
-        seen.push(&new.target);
+    if let Some(new) = subscriptions.iter().find(|new| !new.target.is_valid()) {
+        // 界面只给可选的几档，走到这里是界面有错。
+        return Err(CommandError::system(format!(
+            "unsupported subscription target: {:?}",
+            new.target
+        )));
     }
-    let now = now_ms();
-    let added = subscriptions
-        .into_iter()
-        .map(|new| state.store.add(new, now))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(CommandError::system)?;
+    // 查重与写入在同一个写事务里：两处同时添加同一位画师时只加一条（目录的批量订阅也在同一个连接上）。
+    let added = state
+        .store
+        .add_all(subscriptions, now_ms())
+        .map_err(|error| match error {
+            StoreError::AlreadySubscribed => {
+                CommandError::new(ErrorKind::AlreadySubscribed, "already subscribed")
+            }
+            error => CommandError::system(error),
+        })?;
     state.poke(false);
     publish(&app);
     Ok(added)
-}
-
-/// 画师订阅按画师判断是不是同一个，榜单按哪个榜（名次不同也算同一个）；其余按整个对象。
-fn same_target(a: &Target, b: &Target) -> bool {
-    match (a, b) {
-        (Target::PixivArtist { user_id: x }, Target::PixivArtist { user_id: y }) => x == y,
-        (
-            Target::PixivRanking {
-                period: p,
-                explicit: e,
-                ..
-            },
-            Target::PixivRanking {
-                period: q,
-                explicit: f,
-                ..
-            },
-        ) => p == q && e == f,
-        _ => a == b,
-    }
 }
 
 /// 改一条订阅收不收漫画与成人作品；榜单还可以改名次（`top`）。
@@ -151,10 +123,13 @@ pub async fn subscription_set_options(
             "unsupported ranking top: {top:?}"
         )));
     }
-    require(&app)?
+    let changed = require(&app)?
         .store
         .set_options(&id, include_explicit, include_manga, top)
-        .map_err(CommandError::system)
+        .map_err(CommandError::system)?;
+    // 订阅名单与画师目录的读者都重读（目录的版本号已由触发器推进）。
+    publish(&app);
+    Ok(changed)
 }
 
 /// 把几条订阅以后收进的资料库改成 `library_id`（一起改或都不改）。已收的图这里不动（界面接着调

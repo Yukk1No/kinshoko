@@ -17,7 +17,7 @@ use kinshoko_core::subscription::image_cache::{IMAGE_CACHE_BYTES, ImageCache};
 use kinshoko_core::subscription::pace::{Pacers, Priority};
 use kinshoko_core::subscription::pixiv::directory::ArtistDirectory;
 use kinshoko_core::subscription::pixiv::{
-    LoginRequest, PixivAccount, PixivImages, PixivRequests, PixivSource, RequestEpoch,
+    LoginRequest, LoginState, PixivAccount, PixivImages, PixivRequests, PixivSource, RequestEpoch,
 };
 use kinshoko_core::subscription::{
     Destination, PreviewImage, SourceError, SourceId, Store, Subscription, SubscriptionStatus,
@@ -147,6 +147,15 @@ pub fn manage(app: &AppHandle) {
         now_ms,
     ));
     let directory = Arc::new(ArtistDirectory::new(store.clone(), account.clone()));
+    // 上次退出登录或换号时没删完的关注记录：只留现在保存的这个账号的。
+    let saved_owner = match account.state() {
+        LoginState::LoggedIn { account } | LoginState::Expired { account } => Some(account.user_id),
+        LoginState::LoggedOut => None,
+    };
+    if let Err(e) = directory.finish_forgetting(saved_owner.as_deref(), &login::follow_marker(&dir))
+    {
+        eprintln!("leftover pixiv follow lists were not removed: {e}");
+    }
     app.manage(SubscriptionState {
         store,
         account,

@@ -19,6 +19,12 @@ fn login_profile(dir: &Path) -> PathBuf {
     dir.join("pixiv-webview")
 }
 
+/// 关注记录没删完的记号：退出登录或换号时删别的账号的关注（含非公开关注）没删成，
+/// 下次启动、登录或退出登录时再删。
+pub(super) fn follow_marker(dir: &Path) -> PathBuf {
+    dir.join("pixiv-follow.forget")
+}
+
 /// 删登录窗口的数据目录；还被占用（窗口刚关）时留个记号，下次启动再删。
 pub(super) fn remove_login_profile(dir: &Path) {
     let profile = login_profile(dir);
@@ -128,7 +134,11 @@ fn finish_login(app: &AppHandle, request: Arc<LoginRequest>, code: &str) {
                 let user_id = session.account.user_id.clone();
                 if let Err(e) = state.account.logged_in(session) {
                     eprintln!("pixiv 登录没能保存：{e}");
-                } else if let Err(e) = state.directory.retain_only(Some(&user_id)) {
+                } else if let Err(e) = state
+                    .directory
+                    .forget_others(Some(&user_id), &follow_marker(&state.dir))
+                {
+                    // 记号留着，下次启动或登录、退出登录时再删。
                     eprintln!("follow lists of other pixiv accounts were not removed: {e}");
                 }
             }
@@ -153,12 +163,14 @@ pub async fn subscription_logout(app: AppHandle) -> Result<SubscriptionStatus, C
         *login = None;
         state.account.log_out().map_err(CommandError::system)?;
     }
-    // 退出登录：停下正在读的关注名单，删掉本机记着的关注（订阅名单不动）。
+    // 退出登录：停下正在读的关注名单，删掉本机记着的关注（订阅名单不动）。删不掉时留着记号，
+    // 下次启动或登录、退出登录时再删，并把失败交给界面：登录已经退出，关注记录还没删完。
     state.directory.cancel_all();
-    if let Err(e) = state.directory.retain_only(None) {
-        eprintln!("pixiv follow lists were not removed at logout: {e}");
-    }
+    let forgotten = state
+        .directory
+        .forget_others(None, &follow_marker(&state.dir));
     remove_login_profile(&state.dir);
     publish(&app);
+    forgotten?;
     Ok(status(&app, &state))
 }

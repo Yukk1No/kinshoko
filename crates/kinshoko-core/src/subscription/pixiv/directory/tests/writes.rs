@@ -2,29 +2,45 @@
 
 use super::*;
 use crate::error_projection::ErrorKind;
-use crate::subscription::{NewSubscription, Target};
+use crate::subscription::{NewSubscription, Subscription, Target};
 
-fn want(user_id: &str, expected: Option<&str>, library: Option<&str>) -> DesiredArtist {
+/// 界面读到的订阅。
+pub(super) fn read_as(subscription: &Subscription) -> ExpectedSubscription {
+    ExpectedSubscription {
+        id: subscription.id.clone(),
+        library_id: subscription.library_id.clone(),
+        include_explicit: subscription.include_explicit,
+        include_manga: subscription.include_manga,
+    }
+}
+
+pub(super) fn want(
+    user_id: &str,
+    expected: Option<&Subscription>,
+    library: Option<&str>,
+) -> DesiredArtist {
     DesiredArtist {
         user_id: user_id.into(),
-        expected_subscription_id: expected.map(str::to_owned),
+        expected: expected.map(read_as),
         subscription: library.map(options),
     }
 }
 
-fn set(h: &Harness, desired: Vec<DesiredArtist>) -> Result<ArtistDirectorySnapshot, ErrorKind> {
+pub(super) fn set(
+    h: &Harness,
+    desired: Vec<DesiredArtist>,
+) -> Result<ArtistDirectorySnapshot, ErrorKind> {
     h.directory
         .set_subscriptions(h.epoch(), OPEN, desired, T0)
         .map_err(ErrorKind::from)
 }
 
-fn subscription_id(snapshot: &ArtistDirectorySnapshot, user_id: &str) -> String {
+pub(super) fn subscription_of(snapshot: &ArtistDirectorySnapshot, user_id: &str) -> Subscription {
     snapshot
         .rows
         .iter()
         .find(|row| row.user_id == user_id)
-        .and_then(|row| row.subscription.as_ref())
-        .map(|s| s.id.clone())
+        .and_then(|row| row.subscription.clone())
         .unwrap()
 }
 
@@ -39,7 +55,7 @@ fn a_batch_is_written_in_one_transaction_and_repeats_are_harmless() {
             want("10", None, Some("lib")),
             DesiredArtist {
                 user_id: "11".into(),
-                expected_subscription_id: None,
+                expected: None,
                 subscription: Some(broken),
             },
         ],
@@ -79,8 +95,8 @@ fn a_batch_is_written_in_one_transaction_and_repeats_are_harmless() {
     assert_eq!(h.store.list().unwrap().len(), 2);
 
     // 第二条冲突时，第一条也不改。
-    let ten = subscription_id(&both, "10");
-    let eleven = subscription_id(&both, "11");
+    let ten = subscription_of(&both, "10");
+    let eleven = subscription_of(&both, "11");
     let conflict = set(
         &h,
         vec![
@@ -108,7 +124,7 @@ fn a_batch_is_written_in_one_transaction_and_repeats_are_harmless() {
             vec![
                 DesiredArtist {
                     user_id: "10".into(),
-                    expected_subscription_id: Some(ten.clone()),
+                    expected: Some(read_as(&ten)),
                     subscription: Some(manga),
                 },
                 want("11", Some(&eleven), None),
@@ -118,7 +134,7 @@ fn a_batch_is_written_in_one_transaction_and_repeats_are_harmless() {
         .unwrap();
     let list = h.store.list().unwrap();
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0].id, ten);
+    assert_eq!(list[0].id, ten.id);
     assert_eq!(list[0].library_id, "other");
     assert!(list[0].include_manga);
     assert_eq!(changed.rows.len(), 1);
@@ -130,14 +146,14 @@ fn a_batch_is_written_in_one_transaction_and_repeats_are_harmless() {
 fn writes_from_elsewhere_are_conflicts_not_overwrites() {
     let h = harness();
     let first = set(&h, vec![want("10", None, Some("lib"))]).unwrap();
-    let old = subscription_id(&first, "10");
+    let old = subscription_of(&first, "10");
     // 界面以为没订阅，要退订：别处已经订阅了。
     assert_eq!(
         set(&h, vec![want("10", None, None)]).unwrap_err(),
         ErrorKind::SubscriptionUnknown
     );
     // 别处退订后又重新订阅：旧的订阅身份不能改新的那条。
-    h.store.remove(&old).unwrap();
+    h.store.remove(&old.id).unwrap();
     let renewed = h
         .store
         .add(
@@ -167,10 +183,10 @@ fn writes_from_elsewhere_are_conflicts_not_overwrites() {
     // 别处退订了，界面要改设置：冲突；要退订：已经做到了。
     h.store.remove(&renewed.id).unwrap();
     assert_eq!(
-        set(&h, vec![want("10", Some(&renewed.id), Some("lib"))]).unwrap_err(),
+        set(&h, vec![want("10", Some(&renewed), Some("lib"))]).unwrap_err(),
         ErrorKind::SubscriptionUnknown
     );
-    set(&h, vec![want("10", Some(&renewed.id), None)]).unwrap();
+    set(&h, vec![want("10", Some(&renewed), None)]).unwrap();
 }
 
 #[test]

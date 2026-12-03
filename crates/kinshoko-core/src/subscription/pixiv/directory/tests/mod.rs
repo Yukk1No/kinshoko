@@ -1,6 +1,7 @@
 //! 画师目录：用脚本代替 pixiv、用临时 SQLite 核对同步、安全模式、竞态与订阅写入。
 
 mod adapter;
+mod races;
 mod sync;
 mod writes;
 

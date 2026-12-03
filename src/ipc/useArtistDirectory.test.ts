@@ -4,6 +4,7 @@ import { emit } from "@tauri-apps/api/event";
 import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import { fakeBackend } from "../test/backend";
+import { isErrorCode } from "./commandError";
 import { useArtistDirectory } from "./useArtistDirectory";
 
 function row(userId: string): DirectoryArtist {
@@ -30,6 +31,36 @@ function snapshot(owner: string, revision: number, ids: string[], safeMode = fal
 }
 
 const ids = (value: ArtistDirectorySnapshot | null) => value?.rows.map((r) => r.userId);
+
+const SYNC = { complete: true, lastFullSyncAt: 1, lastHeadCheckAt: 1, running: null, error: null };
+
+/** 一个可以由测试决定什么时候回的请求。 */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {};
+  let reject: (reason: unknown) => void = () => {};
+  const promise = new Promise<T>((ok, fail) => {
+    resolve = ok;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+/** 第一次读直接回 `initial`，之后每次读都等测试放行。 */
+function heldReads(initial: ArtistDirectorySnapshot) {
+  const pending: ReturnType<typeof deferred<ArtistDirectorySnapshot>>[] = [];
+  let reads = 0;
+  return {
+    read: () => {
+      reads++;
+      if (reads === 1) return initial;
+      const next = deferred<ArtistDirectorySnapshot>();
+      pending.push(next);
+      return next.promise;
+    },
+    reads: () => reads,
+    release: (value: ArtistDirectorySnapshot) => pending.shift()?.resolve(value),
+  };
+}
 
 describe("统一画师目录镜像", () => {
   it("只按更新的版本号重读，别的账号的推送不理，打开时只请后端核对一次", async () => {
@@ -95,7 +126,7 @@ describe("统一画师目录镜像", () => {
 
     await act(() => emit("artist-directory", { ownerUserId: "1", revision: 6 }));
     await vi.waitFor(() => expect(reads).toBe(2));
-    const desired = [{ userId: "12", expectedSubscriptionId: null, subscription: null }];
+    const desired = [{ userId: "12", expected: null, subscription: null }];
     await act(async () => {
       await view.result.current.setSubscriptions(desired);
     });
@@ -110,6 +141,100 @@ describe("统一画师目录镜像", () => {
       await view.result.current.setSubscriptions([]);
     });
     expect(view.result.current.value?.revision).toBe(7);
+    view.unmount();
+  });
+
+  it("先发后到的写入结果不作废更新一轮的读取，乱序的旧推送不重开读取", async () => {
+    const reads = heldReads(snapshot("1", 5, ["10"]));
+    const backend = fakeBackend({
+      artist_directory_read: reads.read,
+      artist_directory_sync: SYNC,
+      artist_subscriptions_set: () => snapshot("1", 6, ["10", "11"]),
+    });
+    const view = renderHook(() => useArtistDirectory({ ownerUserId: "1", safeMode: false, report: () => {} }));
+    await vi.waitFor(() => expect(view.result.current.value?.revision).toBe(5));
+
+    // 已经通知到 8，正在读；7 晚到，不重开读取。
+    await act(() => emit("artist-directory", { ownerUserId: "1", revision: 8 }));
+    await vi.waitFor(() => expect(reads.reads()).toBe(2));
+    await act(() => emit("artist-directory", { ownerUserId: "1", revision: 7 }));
+    expect(reads.reads()).toBe(2);
+
+    // 6 版的写入结果这时才回：不接受，也不作废读 8 的那次读取。
+    await act(async () => {
+      await view.result.current.setSubscriptions([]);
+    });
+    expect(view.result.current.value?.revision).toBe(5);
+    expect(reads.reads()).toBe(2);
+    await act(async () => reads.release(snapshot("1", 8, ["10", "11", "12"])));
+    await vi.waitFor(() => expect(view.result.current.value?.revision).toBe(8));
+    expect(ids(view.result.current.value)).toEqual(["10", "11", "12"]);
+    expect(backend.calls("artist_directory_read")).toHaveLength(2);
+    view.unmount();
+  });
+
+  it("写入途中设置里开了安全模式：先发的写入结果不显示，也不作废按安全模式的重读", async () => {
+    const reads = heldReads(snapshot("1", 5, ["10"]));
+    const write = deferred<ArtistDirectorySnapshot>();
+    fakeBackend({
+      artist_directory_read: reads.read,
+      artist_directory_sync: SYNC,
+      artist_subscriptions_set: () => write.promise,
+    });
+    const view = renderHook(() => useArtistDirectory({ ownerUserId: "1", safeMode: false, report: () => {} }));
+    await vi.waitFor(() => expect(view.result.current.value?.revision).toBe(5));
+    const shown: ArtistDirectorySnapshot[] = [];
+    let sent: Promise<ArtistDirectorySnapshot> = Promise.resolve(snapshot("1", 0, []));
+    act(() => {
+      sent = view.result.current.setSubscriptions([]);
+    });
+    await act(() => emit("safe-mode-setting", true));
+    await vi.waitFor(() => expect(reads.reads()).toBe(2));
+    // 写入是开安全模式之前算的：版本号更新，但预览没按安全模式取舍。
+    await act(async () => {
+      write.resolve(snapshot("1", 6, ["10", "11"]));
+      await sent;
+    });
+    if (view.result.current.value) shown.push(view.result.current.value);
+    expect(reads.reads()).toBe(2);
+    await act(async () => reads.release(snapshot("1", 6, ["10", "11"], true)));
+    await vi.waitFor(() => expect(view.result.current.value?.context.safeMode).toBe(true));
+    shown.push(view.result.current.value as ArtistDirectorySnapshot);
+    expect(shown.map((s) => [s.revision, s.context.safeMode])).toEqual([
+      [5, false],
+      [6, true],
+    ]);
+    view.unmount();
+  });
+
+  it("写入报冲突时自动重读最新的一份，失败照样交回", async () => {
+    let stored = snapshot("1", 5, ["10"]);
+    const backend = fakeBackend({
+      artist_directory_read: () => stored,
+      artist_directory_sync: SYNC,
+      artist_subscriptions_set: () => Promise.reject({ code: "subscriptionUnknown" }),
+    });
+    const view = renderHook(() => useArtistDirectory({ ownerUserId: "1", safeMode: false, report: () => {} }));
+    await vi.waitFor(() => expect(view.result.current.value?.revision).toBe(5));
+    stored = snapshot("1", 9, ["10", "11"]);
+    let failure: unknown;
+    await act(async () => {
+      await view.result.current.setSubscriptions([]).catch((error) => {
+        failure = error;
+      });
+    });
+    expect(isErrorCode(failure, "subscriptionUnknown")).toBe(true);
+    await vi.waitFor(() => expect(view.result.current.value?.revision).toBe(9));
+    expect(backend.calls("artist_directory_read")).toHaveLength(2);
+
+    // 别的失败（例如登录失效）不重读。
+    backend.on("artist_subscriptions_set", () =>
+      Promise.reject({ code: "subscriptionSource", reason: { kind: "loginExpired" } }),
+    );
+    await act(async () => {
+      await view.result.current.setSubscriptions([]).catch(() => {});
+    });
+    expect(backend.calls("artist_directory_read")).toHaveLength(2);
     view.unmount();
   });
 

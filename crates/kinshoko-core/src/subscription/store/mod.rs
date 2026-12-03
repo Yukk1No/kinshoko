@@ -18,6 +18,7 @@ pub use collection::{PreviewImage, ReceivedImage, SubscriptionPreview};
 mod listed;
 mod moved;
 pub(super) mod receipts;
+mod roster;
 
 pub use receipts::{Coverage, ReceiptLibrary, Received, Resolution, ResolveTarget};
 pub use receipts::{ResolveError, WorkPages};
@@ -40,6 +41,9 @@ fn migrations() -> Migrations<'static> {
             "../migrations/0462_source_page_and_artist_profile.sql"
         )),
         M::up(include_str!("../migrations/0970_artist_directory.sql")),
+        M::up(include_str!(
+            "../migrations/0971_artist_directory_revision.sql"
+        )),
     ])
 }
 
@@ -55,6 +59,8 @@ pub enum StoreError {
     /// 作品的记录已经不在原来那个库（之后又移过），这次移动或撤销作废。
     MovedElsewhere,
     InvalidWorkPages,
+    /// 已经订阅过同一个对象（见 [`Target::same_subscription`]）。
+    AlreadySubscribed,
 }
 
 // 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
@@ -68,6 +74,7 @@ impl fmt::Display for StoreError {
             StoreError::AlreadyReceived => write!(f, "新库里已经收过这个作品"),
             StoreError::InvalidWorkPages => write!(f, "invalid subscription work/page request"),
             StoreError::MovedElsewhere => write!(f, "这个作品的记录已经移到别处"),
+            StoreError::AlreadySubscribed => write!(f, "already subscribed"),
         }
     }
 }

@@ -1,6 +1,7 @@
 //! 统一画师目录的命令：读目录只读本地；读关注名单在后台线程里逐页读，每页推一次目录版本号；
 //! 订阅与退订一批画师。领域逻辑在 `kinshoko_core::subscription::pixiv::directory`。
 
+use kinshoko_core::subscription::SourceError;
 use kinshoko_core::subscription::pace::Priority;
 use kinshoko_core::subscription::pixiv::directory::{
     ArtistDirectorySnapshot, DesiredArtist, DirectoryIntent, DirectorySync, Run,
@@ -47,17 +48,17 @@ pub async fn artist_directory_sync(
     let state = require(&app)?;
     let directory = state.directory.clone();
     let (sync, run) = command(move || Ok(directory.start(epoch, intent, now_ms())?)).await?;
-    if let Some(run) = run {
-        launch(&app, run);
-    }
+    let launched = run.map_or(Ok(()), |run| launch(&app, &state, run));
     publish_directory(&app, &state, epoch);
+    launched?;
     Ok(sync)
 }
 
 /// 在后台线程里读完这一轮。请求与检查线程共用节拍与退避；取消开关交给来源，等节拍时也能停下。
-fn launch(app: &AppHandle, run: Run) {
+/// 建不了线程时按这一轮的代号收尾（读状态不再显示在读，版本号加一），并把失败交回调用方。
+fn launch(app: &AppHandle, state: &SubscriptionState, run: Run) -> Result<(), CommandError> {
     let worker = app.clone();
-    let cancel = run.cancel_flag();
+    let held = run.clone();
     let spawned = std::thread::Builder::new()
         .name("pixiv-following".into())
         .spawn(move || {
@@ -76,13 +77,10 @@ fn launch(app: &AppHandle, run: Run) {
             // 限流或登录失效时，订阅状态（退避时间、登录）也要更新。
             publish(&worker);
         });
-    if let Err(error) = spawned {
-        cancel.store(true, std::sync::atomic::Ordering::SeqCst);
-        if let Some(state) = app.try_state::<SubscriptionState>() {
-            state.directory.cancel_all();
-        }
-        eprintln!("pixiv following reader could not start: {error}");
-    }
+    spawned.map(drop).map_err(|error| {
+        state.directory.abort(&held, SourceError::Cancelled);
+        CommandError::system(format!("pixiv following reader could not start: {error}"))
+    })
 }
 
 /// 让这些画师成为要的订阅状态，一个写事务做完一批或一条都不做。界面读到的订阅已经被别处改过时

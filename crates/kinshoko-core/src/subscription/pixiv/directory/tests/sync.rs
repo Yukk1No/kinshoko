@@ -71,7 +71,7 @@ fn first_pages_show_while_the_rest_is_read_and_only_a_complete_read_settles() {
                 OPEN,
                 vec![DesiredArtist {
                     user_id: "10".into(),
-                    expected_subscription_id: None,
+                    expected: None,
                     subscription: Some(options("lib")),
                 }],
                 T0,

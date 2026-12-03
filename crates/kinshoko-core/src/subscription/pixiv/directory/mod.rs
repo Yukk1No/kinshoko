@@ -11,9 +11,11 @@
 //! - 订阅与退订（[`ArtistDirectory::set_subscriptions`]）在一个写事务里做完一批。
 //!
 //! 锁的先后：运行状态 → 订阅记录的连接 → 登录状态。等 pixiv 回应时不拿任何一把。
+//! 运行状态的锁从读目录或写事务开始拿到提交之后（见 `runs`），读到的版本号与读取状态总是同一时刻的。
 
 mod page;
 mod rows;
+mod runs;
 mod scan;
 mod subscriptions;
 
@@ -24,7 +26,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use rusqlite::{Connection, Transaction};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -32,6 +34,7 @@ use super::{PixivAccount, RequestEpoch, normalize_user_id};
 use crate::error_projection::Failure;
 use crate::library::{ContentRating, SafeMode};
 use crate::subscription::{Backlog, SourceError, Store, StoreError, Subscription};
+use runs::Runs;
 
 pub use scan::FollowPages;
 
@@ -171,14 +174,27 @@ pub struct ArtistOptions {
     pub backlog: Backlog,
 }
 
+/// 界面读到的一条订阅：哪一条，以及可以在目录里改的几项当时是什么。
+/// 目录行里的 `subscription` 可以原样传来，多出的字段不看。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ExpectedSubscription {
+    pub id: String,
+    pub library_id: String,
+    pub include_explicit: bool,
+    pub include_manga: bool,
+}
+
 /// 一位画师要成为的订阅状态。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct DesiredArtist {
     pub user_id: String,
-    /// 界面读到的这位画师的订阅；没有订阅时为空。后端看到的不一样时报冲突，不覆盖。
-    pub expected_subscription_id: Option<String>,
+    /// 界面读到的这位画师的订阅；没有订阅时为空。后端现在的订阅不是它（别处退订、重订或改了设置）时
+    /// 报冲突，不覆盖。
+    pub expected: Option<ExpectedSubscription>,
     /// 要的收取设置；为空时退订。
     pub subscription: Option<ArtistOptions>,
 }
@@ -193,7 +209,7 @@ pub enum DirectoryError {
     AlreadySubscribed {
         user_id: String,
     },
-    /// 界面读到的订阅已经不是现在这条（另一处退订或重新订阅了）。
+    /// 界面读到的订阅已经不是现在这条（另一处退订、重新订阅或改了设置）。
     SubscriptionChanged {
         user_id: String,
     },
@@ -281,13 +297,6 @@ impl Run {
     }
 }
 
-#[derive(Default)]
-struct Runs {
-    flight: Option<Run>,
-    /// 上一轮没读完的原因，按账号记。
-    failed: Option<(String, Failure)>,
-}
-
 /// 统一画师目录。线程安全：界面命令与读取线程共用一份。
 pub struct ArtistDirectory {
     store: Arc<Store>,
@@ -341,19 +350,6 @@ impl ArtistDirectory {
         }
     }
 
-    /// 在一个写事务里做 `f`；提交前再看一次账号还是这一个，换过号时整个作废。
-    fn transaction<T>(
-        &self,
-        epoch: RequestEpoch,
-        f: impl FnOnce(&Transaction) -> Result<T, DirectoryError>,
-    ) -> Result<T, DirectoryError> {
-        let mut conn = self.store.conn();
-        let tx = conn.transaction()?;
-        let value = f(&tx)?;
-        self.account.while_active(epoch, || tx.commit())??;
-        Ok(value)
-    }
-
     /// 现在的版本号（不分账号）。
     fn revision(conn: &Connection) -> Result<i64, rusqlite::Error> {
         conn.query_row(
@@ -391,85 +387,19 @@ impl ArtistDirectory {
         })
     }
 
-    /// 停下正在进行的一轮（关掉订阅功能、退出登录时）。
-    pub fn cancel_all(&self) {
-        let mut runs = self.runs();
-        if let Some(run) = runs.flight.take() {
-            run.inner.cancel.store(true, Ordering::SeqCst);
-        }
-        runs.failed = None;
-    }
-
-    /// 只留下 `owner` 的关注记录，别的账号的全部删掉（退出登录时 `owner` 为空，全删）。
-    /// 订阅名单不分账号，不动。
-    pub fn retain_only(&self, owner: Option<&str>) -> Result<(), DirectoryError> {
-        {
-            let mut runs = self.runs();
-            if runs
-                .flight
-                .as_ref()
-                .is_some_and(|run| Some(run.inner.owner.as_str()) != owner)
-                && let Some(run) = runs.flight.take()
-            {
-                run.inner.cancel.store(true, Ordering::SeqCst);
-            }
-            if runs
-                .failed
-                .as_ref()
-                .is_some_and(|(failed, _)| Some(failed.as_str()) != owner)
-            {
-                runs.failed = None;
-            }
-        }
-        let owner = owner.unwrap_or_default();
-        let mut conn = self.store.conn();
-        let tx = conn.transaction()?;
-        let mut removed = 0;
-        for table in [
-            "pixiv_follow_member",
-            "pixiv_follow_write",
-            "pixiv_follow_sync",
-        ] {
-            removed += tx.execute(
-                &format!("DELETE FROM {table} WHERE owner_user_id != ?1"),
-                [owner],
-            )?;
-        }
-        if removed > 0 {
-            Self::bump(&tx)?;
-        }
-        tx.commit()?;
-        Ok(())
-    }
-
-    /// 读目录：只读本地，不联网。
+    /// 读目录：只读本地，不联网。拿着运行状态的锁读，读到的版本号与读取状态是同一时刻的。
     pub fn read(
         &self,
         epoch: RequestEpoch,
         mode: SafeMode,
     ) -> Result<ArtistDirectorySnapshot, DirectoryError> {
+        let runs = self.runs();
         let owner = self.owner(epoch)?;
-        let (running, failed) = self.run_state(&owner);
+        let (running, failed) = runs.state_of(&owner);
         let conn = self.store.conn();
         let snapshot = rows::snapshot(&conn, &self.receipts, &owner, mode, running, failed)?;
         drop(conn);
         self.account.while_active(epoch, || ())?;
         Ok(snapshot)
-    }
-
-    /// 这个账号正在进行的一轮与上一轮没读完的原因。
-    fn run_state(&self, owner: &str) -> (Option<Run>, Option<Failure>) {
-        let runs = self.runs();
-        let running = runs
-            .flight
-            .as_ref()
-            .filter(|run| run.inner.owner == owner && !run.cancelled())
-            .cloned();
-        let failed = runs
-            .failed
-            .as_ref()
-            .filter(|(failed, _)| failed == owner)
-            .map(|(_, failure)| failure.clone());
-        (running, failed)
     }
 }

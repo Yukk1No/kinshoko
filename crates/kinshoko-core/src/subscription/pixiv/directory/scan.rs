@@ -4,10 +4,11 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, Transaction, params};
 use serde_json::Value;
 
 use super::page::{Page, Visibility, first_path};
+use super::runs::{Runs, source_reason};
 use super::{ArtistDirectory, DirectoryError, DirectoryIntent, DirectorySync, Run, RunInner, rows};
 use crate::error_projection::Failure;
 use crate::subscription::pace::Priority;
@@ -34,28 +35,30 @@ impl FollowPages for PixivSource {
     }
 }
 
-fn failure(reason: SourceError) -> Failure {
+pub(super) fn failure(reason: SourceError) -> Failure {
     Failure::project(ProfileError::Source(reason))
 }
 
 impl ArtistDirectory {
     /// 按意图决定要不要开始一轮。已有同一账号、同一登录的一轮在读时加入它，不另开。
     /// 返回现在的读状态；要开始新的一轮时还返回它，调用方在后台线程里调 [`Self::synchronize`]。
+    ///
+    /// 先拿运行状态的锁再核对这次登录：核对之后换号的那一刻，新账号还开不了一轮，
+    /// 所以迟到的旧调用碰不到新账号的那一轮。
     pub fn start(
         &self,
         epoch: crate::subscription::pixiv::RequestEpoch,
         intent: DirectoryIntent,
         now: i64,
     ) -> Result<(DirectorySync, Option<Run>), DirectoryError> {
-        let owner = self.owner(epoch)?;
         let mut runs = self.runs();
+        let owner = self.owner(epoch)?;
         if runs
             .flight
             .as_ref()
             .is_some_and(|run| run.inner.epoch != epoch || run.cancelled())
-            && let Some(stale) = runs.flight.take()
         {
-            stale.inner.cancel.store(true, Ordering::SeqCst);
+            self.stop_flight(&mut runs, None)?;
         }
         let mut launch = None;
         match &intent {
@@ -64,10 +67,8 @@ impl ArtistDirectory {
                     .flight
                     .as_ref()
                     .is_some_and(|run| run.inner.id == *run_id)
-                    && let Some(run) = runs.flight.take()
                 {
-                    run.inner.cancel.store(true, Ordering::SeqCst);
-                    runs.failed = Some((owner.clone(), failure(SourceError::Cancelled)));
+                    self.stop_flight(&mut runs, Some(SourceError::Cancelled))?;
                 }
             }
             DirectoryIntent::Full if runs.flight.is_some() => {
@@ -80,19 +81,14 @@ impl ArtistDirectory {
             DirectoryIntent::EnsureFresh | DirectoryIntent::Full => {
                 let full = intent == DirectoryIntent::Full;
                 let failed = runs.failed.as_ref().is_some_and(|(o, _)| *o == owner);
-                launch = self.begin(epoch, &owner, full, failed, now)?;
+                launch = self.begin(&runs, epoch, &owner, full, failed, now)?;
                 if launch.is_some() {
                     runs.failed = None;
                 }
                 runs.flight = launch.clone();
             }
         }
-        let running = runs.flight.clone();
-        let failed = runs
-            .failed
-            .as_ref()
-            .filter(|(o, _)| *o == owner)
-            .map(|(_, f)| f.clone());
+        let (running, failed) = runs.state_of(&owner);
         let conn = self.store.conn();
         let state = rows::sync_state(&conn, &owner, running.as_ref(), failed)?;
         Ok((state, launch))
@@ -101,6 +97,7 @@ impl ArtistDirectory {
     /// 要读时记下新的一轮：丢掉上次没读完的页，记下这一轮的代号。
     fn begin(
         &self,
+        runs: &Runs,
         epoch: crate::subscription::pixiv::RequestEpoch,
         owner: &str,
         full: bool,
@@ -108,7 +105,7 @@ impl ArtistDirectory {
         now: i64,
     ) -> Result<Option<Run>, DirectoryError> {
         let id = uuid::Uuid::now_v7().simple().to_string();
-        self.transaction(epoch, |tx| {
+        self.write(runs, Some(epoch), |tx| {
             Self::ensure_owner(tx, owner)?;
             let (complete_at, head_at): (Option<i64>, Option<i64>) = tx.query_row(
                 "SELECT CASE WHEN committed_generation IS NULL THEN NULL ELSE last_full_sync_at END,
@@ -145,8 +142,8 @@ impl ArtistDirectory {
         })
     }
 
-    /// 读完这一轮（在后台线程里调）。每页提交后调 `changed`；结束时（读完、失败或取消）也调一次。
-    /// 等 pixiv 回应时不拿锁，也不开着 SQLite 事务。
+    /// 读完这一轮（在后台线程里调）。每页提交后调 `changed`；结束时（读完、失败或取消）也调一次，
+    /// 那时版本号已经加过一、这一轮的登记已经清掉。等 pixiv 回应时不拿锁，也不开着 SQLite 事务。
     pub fn synchronize(
         &self,
         run: Run,
@@ -154,30 +151,51 @@ impl ArtistDirectory {
         now: impl Fn() -> i64,
         changed: impl Fn(),
     ) {
-        let result = self.scan(&run, pages, &now, &changed);
-        {
-            let mut runs = self.runs();
-            let current = runs
-                .flight
-                .as_ref()
-                .is_some_and(|flight| Arc::ptr_eq(&flight.inner, &run.inner));
-            if current {
-                runs.flight = None;
-                if let Err(reason) = &result {
-                    runs.failed = Some((run.inner.owner.clone(), failure(reason.clone())));
+        let ending = self.scan(&run, pages, &now, &changed);
+        let at = now();
+        let owner = run.inner.owner.clone();
+        let id = run.inner.id.clone();
+        let started_revision = run.inner.started_revision;
+        self.settle(
+            &run,
+            ending.map(|ending| {
+                move |tx: &Transaction| -> Result<(), DirectoryError> {
+                    match ending {
+                        // 整轮读完整：换成这一代，丢掉上一代与这一轮开始前写的关注。
+                        Ending::Complete { heads } => {
+                            tx.execute(
+                                "UPDATE pixiv_follow_sync
+                                 SET committed_generation = candidate_generation,
+                                     candidate_generation = NULL,
+                                     last_full_sync_at = ?2, last_head_check_at = ?2, heads = ?3
+                                 WHERE owner_user_id = ?1",
+                                params![owner, at, heads],
+                            )?;
+                            tx.execute(
+                                "DELETE FROM pixiv_follow_member
+                                 WHERE owner_user_id = ?1 AND generation != ?2",
+                                params![owner, id],
+                            )?;
+                            tx.execute(
+                                "DELETE FROM pixiv_follow_write
+                                 WHERE owner_user_id = ?1 AND revision < ?2",
+                                params![owner, started_revision],
+                            )?;
+                        }
+                        // 第一页和上次一样：只记下这次核对的时间，丢掉这一轮读到的第一页。
+                        Ending::HeadsUnchanged => {
+                            discard_candidate(tx, &owner)?;
+                            tx.execute(
+                                "UPDATE pixiv_follow_sync SET last_head_check_at = ?2
+                                 WHERE owner_user_id = ?1",
+                                params![owner, at],
+                            )?;
+                        }
+                    }
+                    Ok(())
                 }
-            }
-        }
-        if result.is_err() {
-            // 只丢这一轮读到的页；已提交的一代不动。
-            let _ = self.transaction(run.inner.epoch, |tx| {
-                if is_candidate(tx, &run)? {
-                    discard_candidate(tx, &run.inner.owner)?;
-                    Self::bump(tx)?;
-                }
-                Ok(())
-            });
-        }
+            }),
+        );
         changed();
     }
 
@@ -187,7 +205,7 @@ impl ArtistDirectory {
         pages: &mut impl FollowPages,
         now: &impl Fn() -> i64,
         changed: &impl Fn(),
-    ) -> Result<(), SourceError> {
+    ) -> Result<Ending, SourceError> {
         let owner = run.inner.owner.as_str();
         let mut fetch = |path: &str, priority: Priority, visibility: Visibility| {
             if run.cancelled() {
@@ -227,7 +245,7 @@ impl ArtistDirectory {
             .unwrap_or(false)
         };
         if unchanged && run.inner.heads_only.load(Ordering::SeqCst) {
-            return self.finish_head_check(run, now());
+            return Ok(Ending::HeadsUnchanged);
         }
         for (visibility, mut ordinal, mut next) in streams {
             let mut seen = HashSet::new();
@@ -260,7 +278,7 @@ impl ArtistDirectory {
                 }
             }
         }
-        self.commit(run, &heads, now())
+        Ok(Ending::Complete { heads })
     }
 
     /// 把一页记进这一轮，返回这一页有几位画师（用作下一页的起始序号）。
@@ -272,7 +290,12 @@ impl ArtistDirectory {
         page: &Page,
         now: i64,
     ) -> Result<usize, SourceError> {
-        self.transaction(run.inner.epoch, |tx| {
+        // 进度与这一页在同一段锁里变：读到的版本号与进度是同一时刻的。
+        let runs = self.runs();
+        if !runs.is_current(run) {
+            return Err(SourceError::Cancelled);
+        }
+        self.write(&runs, Some(run.inner.epoch), |tx| {
             if !is_candidate(tx, run)? {
                 return Err(SourceError::Cancelled.into());
             }
@@ -306,54 +329,18 @@ impl ArtistDirectory {
         );
         Ok(page.members.len())
     }
+}
 
-    /// 第一页和上次一样：只记下这次核对的时间，丢掉这一轮读到的第一页。
-    fn finish_head_check(&self, run: &Run, now: i64) -> Result<(), SourceError> {
-        self.transaction(run.inner.epoch, |tx| {
-            if !is_candidate(tx, run)? || run.cancelled() {
-                return Err(SourceError::Cancelled.into());
-            }
-            discard_candidate(tx, &run.inner.owner)?;
-            tx.execute(
-                "UPDATE pixiv_follow_sync SET last_head_check_at = ?2 WHERE owner_user_id = ?1",
-                params![run.inner.owner, now],
-            )?;
-            Self::bump(tx)?;
-            Ok(())
-        })
-        .map_err(source_reason)
-    }
-
-    /// 整轮读完整：换成这一代，丢掉上一代与这一轮开始前写的关注。
-    fn commit(&self, run: &Run, heads: &str, now: i64) -> Result<(), SourceError> {
-        self.transaction(run.inner.epoch, |tx| {
-            if !is_candidate(tx, run)? || run.cancelled() {
-                return Err(SourceError::Cancelled.into());
-            }
-            tx.execute(
-                "UPDATE pixiv_follow_sync
-                 SET committed_generation = candidate_generation, candidate_generation = NULL,
-                     last_full_sync_at = ?2, last_head_check_at = ?2, heads = ?3
-                 WHERE owner_user_id = ?1",
-                params![run.inner.owner, now, heads],
-            )?;
-            tx.execute(
-                "DELETE FROM pixiv_follow_member WHERE owner_user_id = ?1 AND generation != ?2",
-                params![run.inner.owner, run.inner.id],
-            )?;
-            tx.execute(
-                "DELETE FROM pixiv_follow_write WHERE owner_user_id = ?1 AND revision < ?2",
-                params![run.inner.owner, run.inner.started_revision],
-            )?;
-            Self::bump(tx)?;
-            Ok(())
-        })
-        .map_err(source_reason)
-    }
+/// 一轮读完时怎么收尾。
+enum Ending {
+    /// 两组都读完整了；`heads` 是两组第一页的指纹。
+    Complete { heads: String },
+    /// 只核对了第一页，和上次一样。
+    HeadsUnchanged,
 }
 
 /// 数据库里记的这一轮还是 `run`。
-fn is_candidate(conn: &Connection, run: &Run) -> Result<bool, rusqlite::Error> {
+pub(super) fn is_candidate(conn: &Connection, run: &Run) -> Result<bool, rusqlite::Error> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pixiv_follow_sync
                        WHERE owner_user_id = ?1 AND candidate_generation = ?2)",
@@ -363,7 +350,7 @@ fn is_candidate(conn: &Connection, run: &Run) -> Result<bool, rusqlite::Error> {
 }
 
 /// 丢掉这个账号还没读完整的那一轮读到的页。
-fn discard_candidate(conn: &Connection, owner: &str) -> Result<(), rusqlite::Error> {
+pub(super) fn discard_candidate(conn: &Connection, owner: &str) -> Result<(), rusqlite::Error> {
     conn.execute(
         "DELETE FROM pixiv_follow_member
          WHERE owner_user_id = ?1
@@ -376,12 +363,4 @@ fn discard_candidate(conn: &Connection, owner: &str) -> Result<(), rusqlite::Err
         [owner],
     )?;
     Ok(())
-}
-
-/// 读取线程只报来源的原因：记录写不进时是 `Store`。
-fn source_reason(error: DirectoryError) -> SourceError {
-    match error {
-        DirectoryError::Source(reason) => reason,
-        _ => SourceError::Store,
-    }
 }

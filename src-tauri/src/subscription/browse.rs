@@ -15,7 +15,7 @@ use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, Manager};
 
 use super::roster::ask_pixiv;
-use super::{SubscriptionState, enabled, now_ms, require};
+use super::{SubscriptionState, enabled, now_ms, publish, require};
 
 /// 作品流的一页。`next` 为空时读第一页，否则原样交回上一页给的 `next`。
 #[tauri::command]
@@ -96,7 +96,7 @@ pub async fn subscription_collect(
     destination: SaveDestination,
 ) -> Result<HandReport, CommandError> {
     let handle = app.clone();
-    ask_pixiv(&app, move |source, epoch| {
+    let collected = ask_pixiv(&app, move |source, epoch| {
         let state = handle.state::<SubscriptionState>();
         let work = work.to_work();
         let picked = Picked(handle.clone(), destination);
@@ -121,7 +121,10 @@ pub async fn subscription_collect(
             &state.images_cancel,
         )
     })
-    .await
+    .await;
+    // 补收的页会改订阅的收图概况：失败前已收的页也算，所以不论成败都推一次。
+    publish(&app);
+    collected
 }
 
 /// 这些作品里已收进资料库的页（“已收”标记）。不联网。

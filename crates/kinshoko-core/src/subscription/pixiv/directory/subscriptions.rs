@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::params;
 
 use super::{
-    ArtistDirectory, ArtistDirectorySnapshot, ArtistOptions, DesiredArtist, DirectoryError, rows,
+    ArtistDirectory, ArtistDirectorySnapshot, ArtistOptions, DesiredArtist, DirectoryError,
+    ExpectedSubscription, rows,
 };
 use crate::library::SafeMode;
 use crate::subscription::pixiv::{RequestEpoch, normalize_user_id};
@@ -33,13 +34,25 @@ fn same_options(subscription: &Subscription, options: &ArtistOptions) -> bool {
         && subscription.include_manga == options.include_manga
 }
 
+/// 现在这条订阅还是界面读到的样子（目录里能改的几项都没被别处改过）。
+fn as_read(subscription: &Subscription, expected: &ExpectedSubscription) -> bool {
+    subscription.id == expected.id
+        && subscription.library_id == expected.library_id
+        && subscription.include_explicit == expected.include_explicit
+        && subscription.include_manga == expected.include_manga
+}
+
 impl ArtistDirectory {
     /// 让这些画师成为要的订阅状态：在一个写事务里全部做完，或一条都不做。
     ///
-    /// - 订阅：没有订阅时新建；已有时按 `expected_subscription_id` 认定是同一条，再改资料库与选项
+    /// - 订阅：没有订阅时新建；已有时按 `expected` 认定是同一条，再改资料库与选项
     ///   （改资料库同 [`Store::set_library`]，旧作设置不改）。
     /// - 退订：删掉认定的那一条；已收的图与收图记录留着。
-    /// - 重复发同一个意图得到同一个结果。别处已经改过（界面读到的订阅不是现在这条）时报冲突，不覆盖。
+    /// - 重复发同一个意图得到同一个结果（现在已经是要的样子时什么也不改）。别处已经改过
+    ///   （界面读到的订阅不是现在这条，或它的资料库、选项被别处改了）时报冲突，不覆盖。
+    ///
+    /// 比较与写入在同一个 IMMEDIATE 事务里，旧入口的添加（[`Store::add_all`]）也在同一个连接上，
+    /// 两个窗口同时写时，后到的一方看到的是先到的一方写完的结果。
     ///
     /// 返回同一个事务里读到的目录快照。
     pub fn set_subscriptions(
@@ -49,12 +62,13 @@ impl ArtistDirectory {
         desired: Vec<DesiredArtist>,
         now: i64,
     ) -> Result<ArtistDirectorySnapshot, DirectoryError> {
-        let owner = self.owner(epoch)?;
         if desired.len() > MAX_BATCH {
             return Err(DirectoryError::Invalid("too many artists"));
         }
-        let (running, failed) = self.run_state(&owner);
-        self.transaction(epoch, |tx| {
+        let runs = self.runs();
+        let owner = self.owner(epoch)?;
+        let (running, failed) = runs.state_of(&owner);
+        self.write(&runs, Some(epoch), |tx| {
             let mut existing: HashMap<String, Vec<Subscription>> = HashMap::new();
             for subscription in Store::list_in(tx)? {
                 if let Target::PixivArtist { user_id } = &subscription.target {
@@ -83,19 +97,15 @@ impl ArtistDirectory {
                 };
                 // 同一位画师有两条订阅（旧版本并发写下的）时，按界面读到的那条认定；
                 // 界面读到的那条没了、却有了别的一条时，是别处重新订阅了。
-                let current = match &wanted.expected_subscription_id {
-                    Some(expected) => match held.iter().find(|s| s.id == *expected) {
+                let current = match &wanted.expected {
+                    Some(expected) => match held.iter().find(|s| s.id == expected.id) {
                         Some(current) => Some(current),
                         None if held.is_empty() => None,
                         None => return Err(changed()),
                     },
                     None => held.first(),
                 };
-                match (
-                    current,
-                    wanted.expected_subscription_id,
-                    wanted.subscription,
-                ) {
+                match (current, &wanted.expected, wanted.subscription) {
                     (None, None, None) => {}
                     (None, None, Some(options)) => {
                         Store::insert_in(
@@ -125,7 +135,16 @@ impl ArtistDirectory {
                             });
                         }
                     }
-                    (Some(current), Some(_), None) => Store::remove_in(tx, &current.id)?,
+                    (Some(current), Some(expected), None) => {
+                        if !as_read(current, expected) {
+                            return Err(changed());
+                        }
+                        Store::remove_in(tx, &current.id)?;
+                    }
+                    (Some(current), Some(_), Some(options)) if same_options(current, &options) => {}
+                    (Some(current), Some(expected), Some(_)) if !as_read(current, expected) => {
+                        return Err(changed());
+                    }
                     (Some(current), Some(_), Some(options)) => {
                         if current.library_id != options.library_id {
                             Store::move_target_in(
