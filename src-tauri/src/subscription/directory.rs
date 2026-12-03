@@ -184,4 +184,11 @@ mod tests {
         );
         assert!(events.try_recv().is_err());
     }
+
+    /// 启动时交给 pixiv 请求的就是上面测过的这一个通知，不是空的。
+    #[test]
+    fn startup_hands_the_profile_notice_to_pixiv_requests() {
+        let manage = include_str!("mod.rs");
+        assert!(manage.contains("directory::profiles_committed(app.clone(), directory.clone())"));
+    }
 }

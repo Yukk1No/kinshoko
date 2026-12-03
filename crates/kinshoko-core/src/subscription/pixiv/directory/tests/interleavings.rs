@@ -149,6 +149,33 @@ fn a_settle_whose_cleanup_rolls_back_is_redone_with_its_first_reason() {
     assert_eq!(h.read(), stopped);
 }
 
+/// 关掉订阅功能时丢页没做成（不记原因），读取线程随后以网络失败收尾重做清理：仍按第一次的意图，
+/// 不记成上一轮没读完。
+#[test]
+fn a_redone_cleanup_keeps_the_first_stops_intent() {
+    let h = harness();
+    baseline(&h);
+    let (_, run) = h
+        .directory
+        .start(h.epoch(), DirectoryIntent::Full, T0 + MINUTE)
+        .unwrap();
+    let run = run.unwrap();
+    let staged = Page::parse(&page(&[30], None), "1", Visibility::Public).unwrap();
+    h.directory
+        .stage(&run, Visibility::Public, 0, &staged, T0)
+        .unwrap();
+    let reading = h.read();
+    block_follow_deletes(&h);
+    h.directory.cancel_all();
+    assert_eq!(h.read(), reading);
+    allow_follow_deletes(&h);
+    h.directory.abort(&run, SourceError::Network);
+    let stopped = h.read();
+    assert!(stopped.revision > reading.revision);
+    assert!(stopped.sync.running.is_none());
+    assert_eq!(error_of(&stopped), None);
+}
+
 /// 退出登录（全删）没删完，又登回同一个账号：上一次登录留下的关注（含非公开）也要删掉，
 /// 不能被“只留这个账号”盖掉。
 #[test]

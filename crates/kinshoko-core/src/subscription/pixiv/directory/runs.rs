@@ -26,8 +26,8 @@ pub(super) struct Runs {
     pub(super) flight: Option<Run>,
     /// 上一轮没读完的原因，按账号记。
     pub(super) failed: Option<(String, Failure)>,
-    /// 停下 `flight` 时给的原因；清理没提交成、`flight` 还登记着时留着，清理做成时记进 `failed`。
-    stopping: Option<SourceError>,
+    /// 清理没提交成、`flight` 还登记着时，第一次停它时给的原因（可能没有）；清理做成时记进 `failed`。
+    stopping: Option<Option<SourceError>>,
 }
 
 impl Runs {
@@ -100,7 +100,8 @@ impl ArtistDirectory {
         };
         // 不管清理成不成都要停下读取线程；读到的页由登记着的这一轮的清理负责丢。
         run.inner.cancel.store(true, Ordering::SeqCst);
-        let reason = runs.stopping.take().or(reason);
+        // 上次没停成时以那一次的意图为准（包括“不记原因”）。
+        let reason = runs.stopping.take().unwrap_or(reason);
         let cleaned = self.write(runs, None, |tx| {
             if is_candidate(tx, &run)? {
                 discard_candidate(tx, &run.inner.owner)?;
@@ -109,7 +110,7 @@ impl ArtistDirectory {
             Ok(())
         });
         if let Err(error) = cleaned {
-            runs.stopping = reason;
+            runs.stopping = Some(reason);
             return Err(error);
         }
         runs.flight = None;
