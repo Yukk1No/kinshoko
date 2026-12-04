@@ -229,7 +229,12 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       if (row?.subscription) return true;
       const subscription = optionsFor(who, like, libraryId);
       if (!subscription) {
-        toast?.show({ title: t("browse.noLibrary"), tone: "info", timeout: 0 });
+        toast?.show({
+          title: t("browse.noLibrary"),
+          tone: "info",
+          timeout: 0,
+          action: { label: t("browse.newLibrary"), onClick: subs.openLibraryCreate },
+        });
         return false;
       }
       let created: Subscription | null = null;
@@ -261,7 +266,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       }
       return done === true;
     },
-    [byId, directory, fail, mark, optionsFor, subs.ready, t, toast, unsubscribeCaptured],
+    [byId, directory, fail, mark, optionsFor, subs.openLibraryCreate, subs.ready, t, toast, unsubscribeCaptured],
   );
 
   const unsubscribeArtist = useCallback(
