@@ -200,6 +200,50 @@ describe("统一画师目录", () => {
     });
   });
 
+  it("登录失效的批量退订中途失败时，已经退掉的画师也离开订阅态", async () => {
+    const make = (userId: string, name: string, id: string) =>
+      stored(
+        {
+          target: { kind: "pixivArtist", userId },
+          name,
+          libraryId: "L",
+          includeExplicit: true,
+          includeManga: false,
+          backlog: { kind: "newOnly" },
+        },
+        id,
+      );
+    setList([make("2", "A 画师", "s-2"), make("3", "B 画师", "s-3")]);
+    const expired = { code: "subscriptionSource", reason: { code: "loginExpired" } };
+    fake.on("artist_subscriptions_set", () => {
+      throw expired;
+    });
+    fake.on("subscription_remove", (args) => {
+      if (args.id === "s-3") throw new Error("already gone");
+      setList(list.filter((subscription) => subscription.id !== args.id));
+      return null;
+    });
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    fireEvent.keyDown(cards, { key: "a", ctrlKey: true });
+    const dock = await screen.findByRole("toolbar", { name: "已选 2 位" });
+    fireEvent.click(within(dock).getByRole("button", { name: "取消订阅" }));
+    await waitFor(() => expect(fake.calls("subscription_remove")).toHaveLength(2));
+    await waitFor(() => expect(within(cardOf(cards, "A 画师")).queryByRole("button", { name: "订阅" })).toBeTruthy());
+    expect(within(cardOf(cards, "B 画师")).queryByRole("button", { name: "订阅" })).toBeNull();
+  });
+
+  it("改库后旧图还没移完时，⋯ 里保留“移过来”", async () => {
+    fake.on("subscription_old_images", () => [{ subscriptionId: "s-2", libraryId: "P", movable: 2, kept: 0 }]);
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(within(cardOf(cards, "山田")).getByRole("button", { name: "更多操作：山田" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "把 山田 已收的 2 张移到「参考库」" }));
+    await waitFor(() => expect(fake.calls("subscription_move_old")).toHaveLength(1));
+    expect(fake.calls("subscription_move_old")[0].args).toEqual({ ids: ["s-2"] });
+  });
+
   it("还没收到图的新订阅不算已经安静了一个月", async () => {
     setList([
       {

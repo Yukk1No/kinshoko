@@ -1,10 +1,18 @@
-import { Image as ImageIcon, MoreHorizontal, Sliders, UserRoundCheck, UserMinus } from "kubai-icons-react/line";
+import {
+  FolderInput,
+  Image as ImageIcon,
+  MoreHorizontal,
+  Sliders,
+  UserRoundCheck,
+  UserMinus,
+} from "kubai-icons-react/line";
 import type { TFunction } from "i18next";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
+import { useLibraryOptions } from "../subscriptions/artistOptions";
 import { Menu, MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
 import { LibraryChip } from "./LibraryMenu";
 
@@ -48,24 +56,42 @@ function Thumbs({ row }: { row: DirectoryArtist }) {
 function MoreMenu({
   row,
   busy,
+  oldCount,
+  moveBusy,
   onSettings,
+  onMoveOld,
   onUnsubscribe,
 }: {
   row: DirectoryArtist;
   busy: boolean;
+  oldCount: number;
+  moveBusy: boolean;
   onSettings?: (subscription: Subscription) => void;
+  onMoveOld: () => void;
   onUnsubscribe: () => void;
 }) {
   const { t } = useTranslation("subscriptions");
+  const libraries = useLibraryOptions();
   const subscription = row.subscription;
   if (!subscription) return null;
   const label = t("browse.artistMore", { name: row.name });
+  const library = libraries.options.find((o) => o.value === subscription.libraryId)?.label;
   return (
     <Menu.Root>
       <Menu.Trigger className="k-icon-btn is-sm pw-dir-more" data-kubai-trigger aria-label={label}>
         <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
       </Menu.Trigger>
       <MenuPopup label={label} align="end">
+        {oldCount > 0 && (
+          <MenuItem
+            icon={<FolderInput size={14} strokeWidth={1.75} trigger="parent" />}
+            disabled={busy || moveBusy || !library}
+            aria-label={t("browse.moveHereOf", { name: row.name, count: oldCount, library: library ?? "" })}
+            onClick={onMoveOld}
+          >
+            {t("browse.moveHere")}
+          </MenuItem>
+        )}
         {onSettings && (
           <MenuItem
             icon={<Sliders size={14} strokeWidth={1.75} trigger="parent" />}
@@ -97,10 +123,13 @@ export function ArtistDirectoryCard({
   selecting,
   selected,
   busy,
+  oldCount,
+  moveBusy,
   now,
   onOpen,
   onToggleSelect,
   onSubscribe,
+  onMoveOld,
   onUnsubscribe,
   onSettings,
 }: {
@@ -109,10 +138,13 @@ export function ArtistDirectoryCard({
   selecting: boolean;
   selected: boolean;
   busy: boolean;
+  oldCount: number;
+  moveBusy: boolean;
   now: number;
   onOpen: () => void;
   onToggleSelect: (modifiers?: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }) => void;
   onSubscribe: () => void;
+  onMoveOld: () => void;
   onUnsubscribe: () => void;
   onSettings?: (subscription: Subscription) => void;
 }) {
@@ -182,7 +214,15 @@ export function ArtistDirectoryCard({
         {subscribed && row.subscription ? (
           <>
             <LibraryChip subscription={row.subscription} />
-            <MoreMenu row={row} busy={busy} onSettings={onSettings} onUnsubscribe={onUnsubscribe} />
+            <MoreMenu
+              row={row}
+              busy={busy}
+              oldCount={oldCount}
+              moveBusy={moveBusy}
+              onSettings={onSettings}
+              onMoveOld={onMoveOld}
+              onUnsubscribe={onUnsubscribe}
+            />
           </>
         ) : (
           <button

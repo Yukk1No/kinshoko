@@ -253,14 +253,18 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
             fail(error, "browse.unsubscribeFailed");
             return false;
           }
+          const removed: string[] = [];
           try {
-            for (const row of subscribed) if (row.subscription) await removeLocalSubscription(row.subscription);
-            acceptLocalUnsubscribe(
-              subscribed.map((row) => row.userId),
-              sent,
-            );
+            for (const row of subscribed) {
+              if (!row.subscription) continue;
+              await removeLocalSubscription(row.subscription);
+              removed.push(row.userId);
+            }
+            acceptLocalUnsubscribe(removed, sent);
             return true;
           } catch (fallbackError) {
+            // 已经删掉的本机订阅不能因后面一条失败而留在目录快照里；否则重试时记录已不在，也没有目录推送能纠正。
+            if (removed.length) acceptLocalUnsubscribe(removed, sent);
             fail(fallbackError, "browse.unsubscribeFailed");
             return false;
           }

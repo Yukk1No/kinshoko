@@ -274,10 +274,17 @@ export function ArtistIndex({
                   selecting={view.selecting}
                   selected={selection.selected.has(row.userId)}
                   busy={control.pending(`artist:${row.userId}`)}
+                  oldCount={
+                    row.subscription
+                      ? (subs?.old.get(row.subscription.id)?.reduce((sum, old) => sum + old.movable, 0) ?? 0)
+                      : 0
+                  }
+                  moveBusy={!!subs?.pending("library")}
                   now={now}
                   onOpen={() => onOpenArtist(row)}
                   onToggleSelect={(modifiers) => choose(row, modifiers)}
                   onSubscribe={() => void control.subscribeArtist(row, null, { notify: true })}
+                  onMoveOld={() => row.subscription && void subs?.moveOld([row.subscription])}
                   onUnsubscribe={() => void control.unsubscribeArtist(row.userId, { notify: true })}
                   onSettings={onSettings}
                 />
