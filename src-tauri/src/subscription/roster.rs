@@ -170,10 +170,13 @@ pub async fn subscription_set_libraries(
     app: AppHandle,
     changes: Vec<SubscriptionLibraryWrite>,
 ) -> Result<Vec<Subscription>, CommandError> {
-    let changed = require(&app)?
-        .store
-        .set_libraries_matching(&changes)
-        .map_err(cas_write_failed)?;
+    let store = require(&app)?.store.clone();
+    let changed = command(move || {
+        store
+            .set_libraries_matching(&changes)
+            .map_err(cas_write_failed)
+    })
+    .await?;
     publish(&app);
     Ok(changed)
 }
@@ -186,18 +189,17 @@ pub async fn subscription_remove(
     id: String,
     expected: Option<ExpectedSubscription>,
 ) -> Result<(), CommandError> {
-    let store = &require(&app)?.store;
-    match expected {
+    let store = require(&app)?.store.clone();
+    command(move || match expected {
         Some(expected) if expected.id == id => store
             .remove_matching(&read_of(&expected))
-            .map_err(cas_write_failed)?,
-        Some(_) => {
-            return Err(CommandError::system(
-                "subscription expectation does not match id",
-            ));
-        }
-        None => store.remove(&id).map_err(CommandError::system)?,
-    }
+            .map_err(cas_write_failed),
+        Some(_) => Err(CommandError::system(
+            "subscription expectation does not match id",
+        )),
+        None => store.remove(&id).map_err(CommandError::system),
+    })
+    .await?;
     publish(&app);
     Ok(())
 }
