@@ -11,7 +11,11 @@ const TOP = /^(?:src|src-tauri|crates|scripts|docs|design|e2e|tools|\.github|\.a
 const markdown = (dir) =>
   readdirSync(join(ROOT, dir), { withFileTypes: true, recursive: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
-    .map((entry) => join(entry.parentPath ?? entry.path, entry.name).slice(ROOT.length + 1));
+    .map((entry) =>
+      join(entry.parentPath ?? entry.path, entry.name)
+        .slice(ROOT.length + 1)
+        .replaceAll("\\", "/"),
+    );
 
 // 文档指明“以后放这里”、目前还没有的路径，各写理由。
 const NOT_YET = new Map([["docs/agents/kubai-icons.md: src/ui/icons/", "画出第一枚自绘图标时才建这个目录"]]);
