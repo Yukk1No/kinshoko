@@ -55,7 +55,11 @@ describe("订阅页画布外框", () => {
       height: "var(--h)",
       "border-radius": "var(--r-s)",
     });
-    expect(cssRule(css, ".pw-top-island > .k-seg")).toMatchObject({ background: "transparent", padding: "0" });
+    // 画师名录的分段多包了一层 .pw-dir-top，同一条规则也管它。
+    expect(cssRule(css, ".pw-top-island > .k-seg,\n.pw-top-island > .pw-dir-top > .k-seg")).toMatchObject({
+      background: "transparent",
+      padding: "0",
+    });
     expect(cssRule(css, ".pw-top-island .k-seg-thumb").background).toBe("var(--seg-thumb-in-glass)");
   });
 

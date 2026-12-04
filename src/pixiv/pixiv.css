@@ -70,8 +70,9 @@
 .pw-top-island .k-icon-btn {
   border-radius: var(--r-s);
 }
-/* 岛里的分段不再套凹槽：项高撑到 32，选中的滑块用玻璃上的亮块。 */
-.pw-top-island > .k-seg {
+/* 岛里的分段不再套凹槽：项高撑到 32，选中的滑块用玻璃上的亮块。名录顶行多包了一层 .pw-dir-top，也算在岛里。 */
+.pw-top-island > .k-seg,
+.pw-top-island > .pw-dir-top > .k-seg {
   flex: none;
   gap: 2px;
   padding: 0;

@@ -2,6 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dockProps, libraries, library, setUpDock } from "./compass.fixtures";
 import { CompassTop } from "./CompassTop";
+import uiCss from "../../ui/uiCss";
+import pixivCss from "../pixiv.css?raw";
+import type { DirectoryTopControls } from "./DirectoryPill";
 
 vi.mock("../../library/SaveDestination", async () =>
   (await import("./compassLibraries.fixtures")).saveDestinationMock(),
@@ -21,6 +24,11 @@ function renderTop(over: Partial<Props> = {}) {
   return { props, rerender };
 }
 
+const pick = () => {
+  const { ranking, bookmarks, artists } = dockProps();
+  return { ranking, bookmarks, artists };
+};
+
 const island = () => screen.getByRole("group", { name: "去处选项" });
 
 describe("左上的岛：去处的选项", () => {
@@ -37,6 +45,43 @@ describe("左上的岛：去处的选项", () => {
     renderTop({ place: "ranking" });
     expect(island().classList.contains("pw-top-island")).toBe(true);
     expect(island().querySelector(":scope > .k-seg")).not.toBeNull();
+  });
+
+  it("画师名录的分段也在岛里：不套凹槽，不撑出岛的内边距", () => {
+    const style = document.createElement("style");
+    style.textContent = `${uiCss}\n${pixivCss}`;
+    document.head.append(style);
+    const noop = () => {};
+    const view = {
+      counts: { all: 607, subscribed: 5, unsubscribed: 602 },
+      relation: "all",
+      setRelation: noop,
+      search: "",
+      setSearch: noop,
+      library: "",
+      setLibrary: noop,
+      quiet: "0",
+      setQuiet: noop,
+      sort: "name",
+      setSort: noop,
+      mode: "grid",
+      setMode: noop,
+      selecting: false,
+      setSelecting: noop,
+    } as unknown as DirectoryTopControls["view"];
+    const directory: DirectoryTopControls = { view, sync: null, onSyncFull: noop, onCancelSync: noop, onAdd: noop };
+    try {
+      for (const place of ["ranking", "artists"] as const) {
+        const { unmount } = render(<CompassTop place={place} {...pick()} directory={directory} fit="wide" />);
+        const seg = island().querySelector<HTMLElement>(".k-seg");
+        expect(seg, place).not.toBeNull();
+        expect(getComputedStyle(seg as HTMLElement).paddingTop, place).toBe("0px");
+        expect(getComputedStyle(seg as HTMLElement).boxShadow, place).toBe("none");
+        unmount();
+      }
+    } finally {
+      style.remove();
+    }
   });
 
   it("榜单：日榜、周榜、月榜与自动收图", () => {
