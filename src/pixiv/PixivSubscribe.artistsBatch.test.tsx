@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { fake, place, renderHome, setExtraDirectoryArtists, setList, stored } from "./PixivSubscribe.fixtures";
 
 // 批量订阅与批量退订的撤销都仍走一次 `artist_subscriptions_set`；大目录上不能一位画师发一次整目录写入。
+// 批量改库与随之搬图是同一段写入，这段时间 Dock 不再接受第二次写入。
 
 const followedRow = (userId: string, name: string) => ({
   userId,
@@ -81,5 +82,29 @@ describe("统一画师目录的批量撤销", () => {
     });
     await act(async () => {});
     expect(fake.calls("artist_subscriptions_set")).toHaveLength(2);
+  });
+  it("批量改库还在写时，Dock 的写入动作保持禁用", async () => {
+    let release = () => {};
+    fake.on(
+      "subscription_set_library",
+      () =>
+        new Promise<unknown>((resolve) => {
+          release = () => resolve([]);
+        }),
+    );
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    fireEvent.keyDown(cards, { key: "a", ctrlKey: true });
+    const dock = await screen.findByRole("toolbar", { name: "已选 1 位" });
+    fireEvent.click(within(dock).getByRole("button", { name: "改收进的库" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "pixiv" }));
+    await waitFor(() => expect(fake.calls("subscription_set_library")).toHaveLength(1));
+    expect((within(dock).getByRole("button", { name: "改收进的库" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(dock).getByRole("button", { name: "取消订阅" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => release());
+    await waitFor(() =>
+      expect((within(dock).getByRole("button", { name: "取消订阅" }) as HTMLButtonElement).disabled).toBe(false),
+    );
   });
 });

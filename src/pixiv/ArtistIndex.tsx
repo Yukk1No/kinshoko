@@ -137,7 +137,7 @@ export function ArtistIndex({
     reportSelection?.(owner.current, {
       kind: "artists",
       count: selectedRows.length,
-      busy: control.busy || !control.ready,
+      busy: control.busy || !control.ready || !!subs?.pending("library"),
       libraryId: subscriptions.length ? sharedLibrary(subscriptions) : null,
       subscribable: selectedRows.length - subscribedRows.length,
       unsubscribable: subscribedRows.length,
