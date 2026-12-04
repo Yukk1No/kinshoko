@@ -135,8 +135,8 @@ export function ArtistIndex({
       unsubscribable: subscribedRows.length,
       onSubscribe: (libraryId) => void control.subscribeMany(selectedRows, libraryId),
       onPickLibrary: (libraryId) => void subs?.setLibrary(subscriptions, libraryId),
-      onCreateLibrary: () =>
-        setCreatingLibrary(selectedRows.some((row) => !row.subscription) ? "subscribe" : "library"),
+      onCreateSubscriptionLibrary: () => setCreatingLibrary("subscribe"),
+      onCreateLibrary: () => setCreatingLibrary("library"),
       onUnsubscribe: () => void control.unsubscribeMany(subscribedRows),
       onClear: () => view.setSelecting(false),
     });

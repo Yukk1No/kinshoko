@@ -71,7 +71,7 @@ export function SelectionDock({ selection, compact }: { selection: CompassSelect
                     current={null}
                     disabled={busy}
                     onPick={selection.onSubscribe}
-                    onCreate={selection.onCreateLibrary}
+                    onCreate={selection.onCreateSubscriptionLibrary ?? selection.onCreateLibrary}
                   />
                 ),
               },

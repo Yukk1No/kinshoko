@@ -54,6 +54,33 @@ describe("多选接管", () => {
     expect(pages.onCollectElsewhere).toHaveBeenCalled();
   });
 
+  it("混合画师选择里，两个菜单的新建图库各归各的动作", async () => {
+    const artists = {
+      kind: "artists" as const,
+      count: 2,
+      libraryId: "lib-a",
+      subscribable: 1,
+      unsubscribable: 1,
+      onSubscribe: vi.fn(),
+      onPickLibrary: vi.fn(),
+      onCreateSubscriptionLibrary: vi.fn(),
+      onCreateLibrary: vi.fn(),
+      onUnsubscribe: vi.fn(),
+      onClear: vi.fn(),
+    };
+    renderDock({ selection: artists, place: "artists" });
+    const dock = screen.getByRole("toolbar", { name: "已选 2 位" });
+    fireEvent.click(within(dock).getByRole("button", { name: "订阅到图库" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "新建图库…" }));
+    expect(artists.onCreateSubscriptionLibrary).toHaveBeenCalledTimes(1);
+    expect(artists.onCreateLibrary).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dock).getByRole("button", { name: "改收进的库" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "新建图库…" }));
+    expect(artists.onCreateLibrary).toHaveBeenCalledTimes(1);
+    expect(artists.onCreateSubscriptionLibrary).toHaveBeenCalledTimes(1);
+  });
+
   it("画师名录：改收进的库、取消订阅；忙时只有退出选择能点", async () => {
     const artists = {
       kind: "artists" as const,

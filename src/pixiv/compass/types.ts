@@ -117,6 +117,8 @@ export type CompassSelection =
       /** 把未订阅的画师订阅到指定图库。 */
       onSubscribe: (libraryId: string) => void;
       onPickLibrary: (libraryId: string) => void;
+      /** “订阅到图库”菜单里的新建图库；没有时沿用 `onCreateLibrary`。 */
+      onCreateSubscriptionLibrary?: () => void;
       onCreateLibrary: () => void;
       onUnsubscribe: () => void;
       onClear: () => void;
