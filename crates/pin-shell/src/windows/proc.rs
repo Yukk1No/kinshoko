@@ -23,7 +23,7 @@ use windows::Win32::UI::Input::Pointer::{
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, GWLP_USERDATA, GetWindowRect, HTCLIENT, MA_NOACTIVATE, PA_NOACTIVATE, PT_PEN,
     PT_TOUCH, PostMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, WM_APP,
-    WM_CAPTURECHANGED, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_CAPTURECHANGED, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_POINTERACTIVATE,
     WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERLEAVE, WM_POINTERUP, WM_POINTERUPDATE,
     WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETTINGCHANGE, WM_TIMER,
@@ -163,6 +163,8 @@ pub(super) unsafe extern "system" fn slot_proc(
     match msg {
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_POINTERACTIVATE => return LRESULT(PA_NOACTIVATE as isize),
+        // 钉图当前台时（`take_keys`）Alt+F4 会送来关窗请求；槽窗口只由平台层自己销毁，不交给系统。
+        WM_CLOSE => return LRESULT(0),
         _ => {}
     }
     // SAFETY：本窗口是槽窗口；引用只在这次调用里用。
