@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { fake, list, place, renderHome, setExtraDirectoryArtists, setList, stored } from "./PixivSubscribe.fixtures";
+import {
+  fake,
+  list,
+  place,
+  renderHome,
+  setDirectoryFollow,
+  setExtraDirectoryArtists,
+  setList,
+  stored,
+} from "./PixivSubscribe.fixtures";
 import { chooseOption } from "../test/select";
 
 // 统一画师目录（M3）：卡片与列表都读 `artist_directory_read`，订阅写入都走 `artist_subscriptions_set`。
@@ -85,6 +94,37 @@ describe("统一画师目录", () => {
     expect(desired[0].expected).toBeNull();
     expect(desired[0].subscription).toMatchObject({ name: "白塔", libraryId: "L" });
     expect(fake.calls("subscription_add")).toHaveLength(0);
+  });
+
+  it("上次检查没完成时，卡片先说这件事", async () => {
+    setList([{ ...list[0], lastError: { code: "network" } }]);
+    renderHome();
+    const cards = await artistCards();
+    const card = cardOf(cards, "山田");
+    expect(within(card).getByText("上次检查未完成")).toBeTruthy();
+    expect(within(card).queryByText("订阅后还没有新图")).toBeNull();
+  });
+
+  it("订阅几个月都没有新图时，说出订阅了多久", async () => {
+    setList([{ ...list[0], createdAt: Date.now() - 150 * 86_400_000 }]);
+    renderHome();
+    const cards = await artistCards();
+    expect(within(cardOf(cards, "山田")).getByText("订阅 5 个月，还没有新图")).toBeTruthy();
+  });
+
+  it("⋯ 里在 pixiv 上取消关注不动订阅，轻提示里能撤销", async () => {
+    setDirectoryFollow("2", "public");
+    renderHome();
+    const cards = await artistCards();
+    const card = cardOf(cards, "山田");
+    fireEvent.click(within(card).getByRole("button", { name: "更多操作：山田" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "在 pixiv 上取消关注" }));
+    await waitFor(() => expect(fake.calls("subscription_set_follow")).toHaveLength(1));
+    expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "2", on: false });
+    expect(fake.calls("artist_subscriptions_set")).toHaveLength(0);
+    fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(fake.calls("subscription_set_follow")).toHaveLength(2));
+    expect(fake.calls("subscription_set_follow")[1].args).toEqual({ userId: "2", on: true });
   });
 
   it("⋯ 里取消订阅也走统一写入口，不动 pixiv 上的关注", async () => {
@@ -232,6 +272,17 @@ describe("统一画师目录", () => {
     await waitFor(() => expect(fake.calls("subscription_remove")).toHaveLength(2));
     await waitFor(() => expect(within(cardOf(cards, "A 画师")).queryByRole("button", { name: "订阅" })).toBeTruthy());
     expect(within(cardOf(cards, "B 画师")).queryByRole("button", { name: "订阅" })).toBeNull();
+  });
+
+  it("目录快照在手里时改库，卡片也按本机订阅名单换成新图库", async () => {
+    renderHome();
+    const cards = await artistCards();
+    const card = cardOf(cards, "山田");
+    fireEvent.click(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "pixiv" }));
+    await waitFor(() =>
+      expect(within(card).queryByRole("button", { name: "改收进的库，现在收进「pixiv」" })).toBeTruthy(),
+    );
   });
 
   it("改库后旧图还没移完时，⋯ 里保留“移过来”", async () => {

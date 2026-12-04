@@ -178,6 +178,13 @@
   white-space: nowrap;
 }
 
+/* “上次检查未完成”：警告字带图标，原因在悬停提示里。 */
+.pw-dir-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .pw-dir-unfollowed {
   gap: 3px;
   height: 16px;

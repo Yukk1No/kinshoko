@@ -61,7 +61,40 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       ];
     });
   }, [directory.value, directory.error, subs.list, subs.previews]);
-  const rows = directory.value?.rows ?? expiredLocalRows;
+  const localById = useMemo(
+    () => new Map((subs.list ?? []).map((subscription) => [subscription.id, subscription])),
+    [subs.list],
+  );
+  const localByArtist = useMemo(
+    () =>
+      new Map(
+        (subs.list ?? []).flatMap((subscription) =>
+          subscription.target.kind === "pixivArtist" ? [[subscription.target.userId, subscription] as const] : [],
+        ),
+      ),
+    [subs.list],
+  );
+  const snapshotRows = directory.value?.rows ?? expiredLocalRows;
+  // 目录行里的 subscription 只是读取那一刻的投影；本机订阅名单才是这份记录的真相。登录失效后目录推送停了，
+  // 改库、改收取范围与本机增删仍要立刻反映到卡片、筛选与下一次写入的 expected 上。
+  const rows = useMemo(() => {
+    if (!snapshotRows || !subs.list) return snapshotRows;
+    let changed = false;
+    const reconciled = snapshotRows.map((row) => {
+      const local =
+        (row.subscription ? localById.get(row.subscription.id) : undefined) ?? localByArtist.get(row.userId) ?? null;
+      if (local === row.subscription) return row;
+      changed = true;
+      const anotherRecord = !!(row.subscription && local && row.subscription.id !== local.id);
+      return {
+        ...row,
+        subscription: local,
+        received: anotherRecord ? 0 : row.received,
+        lastReceivedAt: anotherRecord ? null : row.lastReceivedAt,
+      };
+    });
+    return changed ? reconciled : snapshotRows;
+  }, [snapshotRows, subs.list, localById, localByArtist]);
   const byId = useMemo(() => new Map((rows ?? []).map((row) => [row.userId, row])), [rows]);
 
   const mark = useCallback(async <T>(keys: string[], run: () => Promise<T>): Promise<T | null> => {

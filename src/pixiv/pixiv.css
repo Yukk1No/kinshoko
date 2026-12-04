@@ -541,10 +541,3 @@
 .pw-page a.k-btn {
   text-decoration: none;
 }
-
-/* 画师卡片上“上次检查未完成”：警告字带图标，原因在悬停提示里。 */
-.pw-artist-warn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}

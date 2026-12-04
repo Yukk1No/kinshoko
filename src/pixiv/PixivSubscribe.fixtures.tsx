@@ -62,9 +62,14 @@ export function stored(s: NewSubscription, id: string): Subscription {
 }
 
 let extraDirectoryArtists: object[] = [];
+let directoryFollow = new Map<string, string>();
 
 export function setExtraDirectoryArtists(rows: object[]) {
   extraDirectoryArtists = rows;
+}
+
+export function setDirectoryFollow(userId: string, follow: string) {
+  directoryFollow.set(userId, follow);
 }
 let directoryRevision = 1;
 
@@ -76,8 +81,8 @@ function directorySnapshot(safeMode = false) {
         userId: subscription.target.userId,
         name: subscription.name,
         avatar: null,
-        follow: "none",
-        followSeenAt: null,
+        follow: directoryFollow.get(subscription.target.userId) ?? "none",
+        followSeenAt: directoryFollow.has(subscription.target.userId) ? Date.now() : null,
         subscription,
         received: 0,
         lastReceivedAt: subscription.lastCheckedAt,
@@ -111,6 +116,7 @@ beforeEach(() => {
   mockConvertFileSrc("windows");
   directoryRevision = 1;
   extraDirectoryArtists = [];
+  directoryFollow = new Map();
   list = [
     stored(
       {
