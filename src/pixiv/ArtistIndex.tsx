@@ -14,6 +14,7 @@ import { usePixivSelectionContext } from "./selectionReporting";
 import type { ArtistDirectoryControl } from "./useArtistDirectoryControl";
 import type { ArtistDirectoryView } from "./useArtistDirectoryView";
 import { ArtistDirectoryCard } from "./ArtistDirectoryCard";
+import { PixivStatus } from "./Status";
 
 const GRID_GAP = 8;
 const LIST_GAP = 6;
@@ -164,6 +165,8 @@ export function ArtistIndex({
     virtual.element?.querySelector<HTMLElement>(`[data-user-id="${id}"]`)?.focus();
   });
 
+  // 本机订阅名单是订阅事实；第一次就读不到时不能把整份名录当成未订阅摆出来。
+  if (subs?.failed) return <PixivStatus failed={subs.failed} retry={subs.retry} />;
   if (!control.rows) return <div className="pw-empty">{t("browse.loading")}</div>;
   if (rows.length === 0) {
     return (
