@@ -2,65 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
-import type { DirectoryArtist } from "../bindings/DirectoryArtist";
+import type { ArtistSubscriptionsReceipt } from "../bindings/ArtistSubscriptionsReceipt";
 import { fakeBackend } from "../test/backend";
 import { isErrorCode } from "./commandError";
 import { useArtistDirectory } from "./useArtistDirectory";
-
-function row(userId: string): DirectoryArtist {
-  return {
-    userId,
-    name: `A${userId}`,
-    avatar: null,
-    follow: "public",
-    followSeenAt: null,
-    subscription: null,
-    received: 0,
-    lastReceivedAt: null,
-    previewWorks: [],
-  };
-}
-
-function snapshot(owner: string, revision: number, ids: string[], safeMode = false): ArtistDirectorySnapshot {
-  return {
-    context: { ownerUserId: owner, safeMode },
-    revision,
-    rows: ids.map(row),
-    sync: { complete: true, lastFullSyncAt: 1, lastHeadCheckAt: 1, running: null, error: null },
-  };
-}
-
-const ids = (value: ArtistDirectorySnapshot | null) => value?.rows.map((r) => r.userId);
-
-const SYNC = { complete: true, lastFullSyncAt: 1, lastHeadCheckAt: 1, running: null, error: null };
-
-/** 一个可以由测试决定什么时候回的请求。 */
-function deferred<T>() {
-  let resolve: (value: T) => void = () => {};
-  let reject: (reason: unknown) => void = () => {};
-  const promise = new Promise<T>((ok, fail) => {
-    resolve = ok;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
-
-/** 第一次读直接回 `initial`，之后每次读都等测试放行。 */
-function heldReads(initial: ArtistDirectorySnapshot) {
-  const pending: ReturnType<typeof deferred<ArtistDirectorySnapshot>>[] = [];
-  let reads = 0;
-  return {
-    read: () => {
-      reads++;
-      if (reads === 1) return initial;
-      const next = deferred<ArtistDirectorySnapshot>();
-      pending.push(next);
-      return next.promise;
-    },
-    reads: () => reads,
-    release: (value: ArtistDirectorySnapshot) => pending.shift()?.resolve(value),
-  };
-}
+import { SYNC, deferred, heldReads, ids, receipt, snapshot } from "./useArtistDirectory.fixture";
 
 describe("统一画师目录镜像", () => {
   it("只按更新的版本号重读，别的账号的推送不理，打开时只请后端核对一次", async () => {
@@ -96,7 +42,7 @@ describe("统一画师目录镜像", () => {
     view.rerender();
     expect(backend.calls("artist_directory_sync")).toHaveLength(1);
     // 写入途中开了安全模式：没按安全模式投影的写入结果不接受，改为重读。
-    backend.on("artist_subscriptions_set", () => snapshot("1", 5, ["10", "11", "12"]));
+    backend.on("artist_subscriptions_set", () => receipt(snapshot("1", 5, ["10", "11", "12"])));
     const reads = backend.calls("artist_directory_read").length;
     await act(async () => {
       await view.result.current.setSubscriptions([]);
@@ -119,7 +65,7 @@ describe("统一画师目录镜像", () => {
         });
       },
       artist_directory_sync: { complete: true, lastFullSyncAt: 1, lastHeadCheckAt: 1, running: null, error: null },
-      artist_subscriptions_set: () => snapshot("1", 7, ["10", "12"]),
+      artist_subscriptions_set: () => receipt(snapshot("1", 7, ["10", "12"])),
     });
     const view = renderHook(() => useArtistDirectory({ ownerUserId: "1", safeMode: true, report: () => {} }));
     await vi.waitFor(() => expect(ids(view.result.current.value)).toEqual(["10"]));
@@ -136,7 +82,7 @@ describe("统一画师目录镜像", () => {
     expect(ids(view.result.current.value)).toEqual(["10", "12"]);
 
     // 更旧的写入结果（另一处先发、后回）不接受。
-    backend.on("artist_subscriptions_set", () => snapshot("1", 6, []));
+    backend.on("artist_subscriptions_set", () => receipt(snapshot("1", 6, [])));
     await act(async () => {
       await view.result.current.setSubscriptions([]);
     });
@@ -149,7 +95,7 @@ describe("统一画师目录镜像", () => {
     const backend = fakeBackend({
       artist_directory_read: reads.read,
       artist_directory_sync: SYNC,
-      artist_subscriptions_set: () => snapshot("1", 6, ["10", "11"]),
+      artist_subscriptions_set: () => receipt(snapshot("1", 6, ["10", "11"])),
     });
     const view = renderHook(() => useArtistDirectory({ ownerUserId: "1", safeMode: false, report: () => {} }));
     await vi.waitFor(() => expect(view.result.current.value?.revision).toBe(5));
@@ -175,7 +121,7 @@ describe("统一画师目录镜像", () => {
 
   it("写入途中设置里开了安全模式：先发的写入结果不显示，也不作废按安全模式的重读", async () => {
     const reads = heldReads(snapshot("1", 5, ["10"]));
-    const write = deferred<ArtistDirectorySnapshot>();
+    const write = deferred<ArtistSubscriptionsReceipt>();
     fakeBackend({
       artist_directory_read: reads.read,
       artist_directory_sync: SYNC,
@@ -184,7 +130,7 @@ describe("统一画师目录镜像", () => {
     const view = renderHook(() => useArtistDirectory({ ownerUserId: "1", safeMode: false, report: () => {} }));
     await vi.waitFor(() => expect(view.result.current.value?.revision).toBe(5));
     const shown: ArtistDirectorySnapshot[] = [];
-    let sent: Promise<ArtistDirectorySnapshot> = Promise.resolve(snapshot("1", 0, []));
+    let sent: Promise<ArtistSubscriptionsReceipt> = Promise.resolve(receipt(snapshot("1", 0, [])));
     act(() => {
       sent = view.result.current.setSubscriptions([]);
     });
@@ -192,7 +138,7 @@ describe("统一画师目录镜像", () => {
     await vi.waitFor(() => expect(reads.reads()).toBe(2));
     // 写入是开安全模式之前算的：版本号更新，但预览没按安全模式取舍。
     await act(async () => {
-      write.resolve(snapshot("1", 6, ["10", "11"]));
+      write.resolve(receipt(snapshot("1", 6, ["10", "11"])));
       await sent;
     });
     if (view.result.current.value) shown.push(view.result.current.value);
@@ -209,7 +155,7 @@ describe("统一画师目录镜像", () => {
 
   it("写入途中离开目录又回来：旧一段的写入结果晚到，不盖掉也不作废新一段按安全模式的重读", async () => {
     const reads = heldReads(snapshot("1", 10, ["10"]));
-    const write = deferred<ArtistDirectorySnapshot>();
+    const write = deferred<ArtistSubscriptionsReceipt>();
     const backend = fakeBackend({
       artist_directory_read: reads.read,
       artist_directory_sync: SYNC,
@@ -218,7 +164,7 @@ describe("统一画师目录镜像", () => {
     const options = { ownerUserId: "1", safeMode: false, report: () => {} };
     const before = renderHook(() => useArtistDirectory(options));
     await vi.waitFor(() => expect(before.result.current.value?.revision).toBe(10));
-    let sent: Promise<ArtistDirectorySnapshot> = Promise.resolve(snapshot("1", 0, []));
+    let sent: Promise<ArtistSubscriptionsReceipt> = Promise.resolve(receipt(snapshot("1", 0, [])));
     act(() => {
       sent = before.result.current.setSubscriptions([]);
     });
@@ -235,7 +181,7 @@ describe("统一画师目录镜像", () => {
     await vi.waitFor(() => expect(reads.reads()).toBe(2));
     // 写入是在开安全模式之前算的，晚到。
     await act(async () => {
-      write.resolve(snapshot("1", 11, ["10", "11"]));
+      write.resolve(receipt(snapshot("1", 11, ["10", "11"])));
       await sent;
     });
     expect(after.result.current.value).toBeNull();
@@ -247,7 +193,7 @@ describe("统一画师目录镜像", () => {
     expect(backend.calls("artist_directory_read")).toHaveLength(2);
 
     // 旧一段的写入报冲突：新一段已经重读过，不再多读一次。
-    const conflict = deferred<ArtistDirectorySnapshot>();
+    const conflict = deferred<ArtistSubscriptionsReceipt>();
     backend.on("artist_subscriptions_set", () => conflict.promise);
     let failed: Promise<unknown> = Promise.resolve();
     act(() => {

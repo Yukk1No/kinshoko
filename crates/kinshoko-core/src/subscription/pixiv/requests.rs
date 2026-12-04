@@ -1,8 +1,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+#[cfg(test)]
+use super::ArtistSummary;
 use super::profiles::{Profiles, ProfilesCommitted};
-use super::{ArtistSummary, PixivAccount, ProfileError, ProfileRead, RequestEpoch};
+use super::{PixivAccount, ProfileError, ProfileRead, RequestEpoch};
 use crate::subscription::pace::{Pacers, Priority};
 use crate::subscription::{SourceError, SourceId, Store};
 
@@ -42,6 +44,7 @@ impl PixivRequests {
         self.account.while_active(epoch, || ())
     }
 
+    #[cfg(test)]
     pub fn summaries(
         &self,
         epoch: RequestEpoch,

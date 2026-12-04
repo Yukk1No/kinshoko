@@ -106,6 +106,7 @@ pub(super) fn artist(get: &mut Get<'_>, user_id: &str) -> Result<Option<Artist>,
 }
 
 /// 登录账号关注的画师：公开与非公开的关注都读，去掉重复，按 pixiv 给的先后（最近关注的在前）。
+#[cfg(test)]
 pub(super) fn following(get: &mut Get<'_>, self_id: &str) -> Result<Vec<Artist>, SourceError> {
     let mut out: Vec<Artist> = Vec::new();
     for restrict in ["public", "private"] {

@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { Feed } from "../bindings/Feed";
 import type { Subscription } from "../bindings/Subscription";
-import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { usePixivDensity } from "./density";
 import { ArtistHeroCard, type ArtistWorkKind } from "./ArtistHeroCard";
 import { ArtistIndex } from "./ArtistIndex";
@@ -13,6 +12,8 @@ import type { Collecting } from "./useCollect";
 import { useArtistProfile } from "./useArtistProfile";
 import { useFeedbackContext } from "./useFeedback";
 import { usePixivFeed } from "./usePixivFeed";
+import type { ArtistDirectoryControl } from "./useArtistDirectoryControl";
+import type { ArtistDirectoryView } from "./useArtistDirectoryView";
 
 /**
  * “画师”这个去处（#461 第 4 步）：订阅了的画师（`ArtistIndex`），点一位看这位画师在 pixiv 上的作品。
@@ -22,9 +23,8 @@ export function ArtistsView({
   safe,
   collecting,
   artist,
-  filter = "",
-  onFilter,
-  status,
+  directoryControl,
+  directoryView,
   artistKind,
   onArtistKind,
   onArtist,
@@ -32,11 +32,9 @@ export function ArtistsView({
   onSettings,
 }: {
   safe: boolean;
-  status: SubscriptionStatus | null;
   collecting: Collecting;
-  /** 名录卷首工具卡的“筛选名录”；空的不筛。 */
-  filter?: string;
-  onFilter?: (filter: string) => void;
+  directoryControl: ArtistDirectoryControl;
+  directoryView: ArtistDirectoryView;
   /** 插画 / 漫画状态提升到页面，左上的岛与卷首名片同源；不给时只记在这里。 */
   artistKind?: ArtistWorkKind;
   onArtistKind?: (kind: ArtistWorkKind) => void;
@@ -61,16 +59,10 @@ export function ArtistsView({
       onKind={changeKind}
       onHeroShown={onHeroShown}
       onSettings={onSettings}
+      directoryControl={directoryControl}
     />
   ) : (
-    <ArtistIndex
-      safe={safe}
-      status={status}
-      filter={filter}
-      onFilter={onFilter}
-      onArtist={onArtist}
-      onSettings={onSettings}
-    />
+    <ArtistIndex control={directoryControl} view={directoryView} onOpenArtist={onArtist} onSettings={onSettings} />
   );
 }
 
@@ -89,6 +81,7 @@ function ArtistWorks({
   onKind,
   onHeroShown,
   onSettings,
+  directoryControl,
 }: {
   safe: boolean;
   collecting: Collecting;
@@ -97,6 +90,7 @@ function ArtistWorks({
   onKind: (kind: ArtistWorkKind) => void;
   onHeroShown?: (shown: boolean) => void;
   onSettings?: (subscription: Subscription) => void;
+  directoryControl?: ArtistDirectoryControl;
 }) {
   const profile = useArtistProfile(artist.userId);
   const feed = useMemo<Feed>(
@@ -120,6 +114,7 @@ function ArtistWorks({
           onKind={onKind}
           onShown={onHeroShown}
           onSettings={onSettings}
+          directoryControl={directoryControl}
         />
       }
     />

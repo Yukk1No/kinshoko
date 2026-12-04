@@ -75,6 +75,12 @@ beforeEach(() => {
   mockConvertFileSrc("windows");
   HTMLElement.prototype.scrollTo = () => {};
   fake = fakeBackend({
+    subscription_status: {
+      enabled: true,
+      login: { state: "loggedIn", account: { userId: "1", name: "me", explicit: true } },
+      checking: false,
+      newCount: 0,
+    },
     // 关注同时订阅，要先读到能收进去的资料库。
     workspace_directories: {
       status: { revision: "test", libraries: [library] },
@@ -228,9 +234,9 @@ describe("订阅页的搜索", () => {
   it("在“画师”页里罗盘搜索仍是全站搜索；名录自己的筛选框才按名字筛名单", async () => {
     renderHome();
     fireEvent.click(place("画师"));
-    await screen.findByRole("list", { name: "画师" });
+    await screen.findByRole("listbox", { name: "画师" });
     fireEvent.change(screen.getByRole("searchbox", { name: "按名字筛选画师" }), { target: { value: "山" } });
-    const names = [...screen.getByRole("list", { name: "画师" }).querySelectorAll(".pw-artist-name")].map(
+    const names = [...screen.getByRole("listbox", { name: "画师" }).querySelectorAll(".pw-dir-name")].map(
       (b) => b.textContent,
     );
     expect(names).toEqual(["山田"]);
@@ -300,7 +306,9 @@ describe("在 pixiv 上关注", () => {
     expect(within(band).getByRole("button", { name: "已关注" })).toBeTruthy();
 
     fireEvent.click(place("画师"));
-    fireEvent.click(within(await screen.findByRole("list", { name: "画师" })).getByRole("button", { name: /^山田/ }));
+    fireEvent.click(
+      within(await screen.findByRole("listbox", { name: "画师" })).getByRole("button", { name: /^山田/ }),
+    );
     await screen.findByRole("option", { name: "作品画2，x" });
     // 画师 2 的作品里带着“已关注”：卷首名片上写“已关注”。订阅与关注分开，按钮上不再写自动收。
     const hero = await screen.findByRole("region", { name: "画师 山田" });

@@ -20,6 +20,8 @@ mod moved;
 pub(super) mod receipts;
 mod roster;
 
+pub use roster::SubscriptionRead;
+
 pub use receipts::{Coverage, ReceiptLibrary, Received, Resolution, ResolveTarget};
 pub use receipts::{ResolveError, WorkPages};
 mod window;
@@ -319,38 +321,6 @@ impl Store {
         }
     }
 
-    /// 把几条订阅以后收进的资料库改成 `library_id`，一起改或一条都不改。已收的图留在原来的库；
-    /// 改之前收过的作品不会再收进新库（见 [`Store::received_by`]）。
-    pub fn set_library(
-        &self,
-        ids: &[String],
-        library_id: &str,
-    ) -> Result<Vec<Subscription>, StoreError> {
-        {
-            let mut conn = self.conn();
-            let tx = conn.transaction()?;
-            for id in ids {
-                let old: Option<String> = tx
-                    .query_row(
-                        "SELECT library_id FROM subscription WHERE id = ?1",
-                        [id],
-                        |row| row.get(0),
-                    )
-                    .optional()?;
-                let Some(old) = old else {
-                    return Err(StoreError::UnknownSubscription);
-                };
-                if old == library_id {
-                    continue;
-                }
-                Self::move_target_in(&tx, id, &old, library_id)?;
-            }
-            tx.commit()?;
-        }
-        let all = self.list()?;
-        Ok(all.into_iter().filter(|s| ids.contains(&s.id)).collect())
-    }
-
     /// 在 `tx` 里把一条订阅以后收进的资料库从 `old` 改成 `library_id`（见 [`Store::set_library`]）。
     pub(in crate::subscription) fn move_target_in(
         tx: &Connection,
@@ -475,3 +445,6 @@ impl Store {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

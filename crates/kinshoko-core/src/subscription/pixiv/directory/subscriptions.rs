@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::params;
 
 use super::{
-    ArtistDirectory, ArtistDirectorySnapshot, ArtistOptions, DesiredArtist, DirectoryError,
-    ExpectedSubscription, rows,
+    ArtistDirectory, ArtistOptions, ArtistSubscriptionWrite, ArtistSubscriptionWriteKind,
+    ArtistSubscriptionsReceipt, DesiredArtist, DirectoryError, ExpectedSubscription, rows,
 };
 use crate::library::SafeMode;
 use crate::subscription::pixiv::{RequestEpoch, normalize_user_id};
@@ -54,14 +54,14 @@ impl ArtistDirectory {
     /// 比较与写入在同一个 IMMEDIATE 事务里，旧入口的添加（[`Store::add_all`]）也在同一个连接上，
     /// 两个窗口同时写时，后到的一方看到的是先到的一方写完的结果。
     ///
-    /// 返回同一个事务里读到的目录快照。
+    /// 返回同一个事务里读到的写入回执：目录快照、完整订阅名单与每位画师的因果结果。
     pub fn set_subscriptions(
         &self,
         epoch: RequestEpoch,
         mode: SafeMode,
         desired: Vec<DesiredArtist>,
         now: i64,
-    ) -> Result<ArtistDirectorySnapshot, DirectoryError> {
+    ) -> Result<ArtistSubscriptionsReceipt, DirectoryError> {
         if desired.len() > MAX_BATCH {
             return Err(DirectoryError::Invalid("too many artists"));
         }
@@ -77,6 +77,7 @@ impl ArtistDirectory {
                 }
             }
             let mut seen = HashSet::new();
+            let mut writes = Vec::new();
             for wanted in desired {
                 let user_id = normalize_user_id(&wanted.user_id)
                     .ok_or(DirectoryError::Invalid("not a pixiv artist id"))?;
@@ -103,8 +104,8 @@ impl ArtistDirectory {
                     },
                     None => held.first(),
                 };
-                match (current, &wanted.expected, wanted.subscription) {
-                    (None, None, None) => {}
+                let outcome = match (current, &wanted.expected, wanted.subscription) {
+                    (None, None, None) => ArtistSubscriptionWriteKind::Unchanged,
                     (None, None, Some(options)) => {
                         Store::insert_in(
                             tx,
@@ -121,9 +122,10 @@ impl ArtistDirectory {
                             },
                             now,
                         )?;
+                        ArtistSubscriptionWriteKind::Inserted
                     }
                     // 界面读到的那条已经没了：退订就是已经做到了，改设置则是冲突。
-                    (None, Some(_), None) => {}
+                    (None, Some(_), None) => ArtistSubscriptionWriteKind::Unchanged,
                     (None, Some(_), Some(_)) => return Err(changed()),
                     (Some(_), None, None) => return Err(changed()),
                     (Some(current), None, Some(options)) => {
@@ -132,14 +134,18 @@ impl ArtistDirectory {
                                 user_id: user_id.clone(),
                             });
                         }
+                        ArtistSubscriptionWriteKind::Existing
                     }
                     (Some(current), Some(expected), None) => {
                         if !as_read(current, expected) {
                             return Err(changed());
                         }
                         Store::remove_in(tx, &current.id)?;
+                        ArtistSubscriptionWriteKind::Removed
                     }
-                    (Some(current), Some(_), Some(options)) if same_options(current, &options) => {}
+                    (Some(current), Some(_), Some(options)) if same_options(current, &options) => {
+                        ArtistSubscriptionWriteKind::Unchanged
+                    }
                     (Some(current), Some(expected), Some(_)) if !as_read(current, expected) => {
                         return Err(changed());
                     }
@@ -158,17 +164,18 @@ impl ArtistDirectory {
                             options.include_explicit,
                             options.include_manga,
                         )?;
+                        ArtistSubscriptionWriteKind::Changed
                     }
-                }
+                };
+                writes.push(ArtistSubscriptionWrite { user_id, outcome });
             }
-            Ok(rows::snapshot(
-                tx,
-                &self.receipts,
-                &owner,
-                mode,
-                running,
-                failed,
-            )?)
+            let snapshot = rows::snapshot(tx, &self.receipts, &owner, mode, running, failed)?;
+            let subscriptions = Store::list_in(tx)?;
+            Ok(ArtistSubscriptionsReceipt {
+                snapshot,
+                subscriptions,
+                writes,
+            })
         })
     }
 

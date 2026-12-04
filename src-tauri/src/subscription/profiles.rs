@@ -5,8 +5,7 @@ use kinshoko_core::error_projection::{ErrorKind, Failure};
 use kinshoko_core::subscription::SourceError;
 use kinshoko_core::subscription::pace::Priority;
 use kinshoko_core::subscription::pixiv::{
-    ArtistDetail, ArtistSummary, PixivSource, ProfileError, ProfileRead, RequestEpoch,
-    normalize_user_id,
+    ArtistDetail, PixivSource, ProfileError, ProfileRead, RequestEpoch, normalize_user_id,
 };
 use tauri::async_runtime::{Receiver, Sender, channel};
 use tauri::{AppHandle, Manager};
@@ -90,16 +89,6 @@ fn project_detail(result: Result<ProfileRead, ProfileError>) -> Reply {
 }
 
 #[tauri::command]
-pub async fn subscription_artist_summaries(
-    app: AppHandle,
-    user_ids: Vec<String>,
-) -> Result<Vec<ArtistSummary>, CommandError> {
-    let epoch = request_epoch(&app)?;
-    let requests = require(&app)?.requests.clone();
-    command(move || requests.summaries(epoch, &user_ids).map_err(source_failed)).await
-}
-
-#[tauri::command]
 pub async fn subscription_artist_profile(
     app: AppHandle,
     user_id: String,
@@ -161,7 +150,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use kinshoko_core::subscription::pixiv::PixivAccount;
+    use kinshoko_core::subscription::pixiv::{ArtistSummary, PixivAccount};
 
     #[test]
     fn overlapping_profiles_share_one_reply_and_release_failed_flights() {

@@ -24,7 +24,8 @@ pub use by_hand::{CollectSelection, HandReport, collect_by_hand};
 pub use check::{CheckReport, Destination, Source, SourceError, Work, WorkKind, check};
 pub use store::{
     Coverage, MovedPage, MovedWork, OldPage, PreviewImage, ReceiptLibrary, Received, ReceivedImage,
-    Resolution, ResolveError, ResolveTarget, Store, StoreError, SubscriptionPreview, WorkPages,
+    Resolution, ResolveError, ResolveTarget, Store, StoreError, SubscriptionPreview,
+    SubscriptionRead, WorkPages,
 };
 
 /// 订阅来源。以后加来源时在这里加一项，入口与开关不变。
@@ -206,6 +207,19 @@ pub struct Subscription {
     /// 上次检查没完成的时间；成功后清空。
     #[ts(type = "number | null")]
     pub last_failed_at: Option<i64>,
+}
+
+/// 一次批量改库的一条目标：先按 `library_id` 与两个收取开关认定还是调用方读到的那条，
+/// 再改去 `to_library_id`。一整批在一个事务里做完。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SubscriptionLibraryWrite {
+    pub id: String,
+    pub library_id: String,
+    pub include_explicit: bool,
+    pub include_manga: bool,
+    pub to_library_id: String,
 }
 
 /// 新建订阅时由画师决定的部分。

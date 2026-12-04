@@ -7,7 +7,7 @@ import { WinCtrls } from "../ui/WinCtrls";
 import { usePixivInspectorContext } from "./PixivInspector";
 
 /** 各去处里滚动的那一层；藏起来的去处（`data-away`）不算。 */
-const SCROLLERS = ".pw-view:not([data-away]) :is(.pw-wall, .pw-artist-directory, .pw-results)";
+const SCROLLERS = ".pw-view:not([data-away]) :is(.pw-wall, .pw-dir-index, .pw-results)";
 /** 滚过这么多才算内容穿进了顶行。 */
 const SCROLLED = 4;
 /** 角岛离主区右边 8 px；左边的岛与它之间再留 8 px（样式表里的 24 = 左 16 + 8）。 */

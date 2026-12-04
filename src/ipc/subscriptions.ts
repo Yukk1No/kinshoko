@@ -7,6 +7,8 @@ import type { OldImages } from "../bindings/OldImages";
 import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionPreview } from "../bindings/SubscriptionPreview";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
+import type { SubscriptionLibraryWrite } from "../bindings/SubscriptionLibraryWrite";
+import type { ExpectedSubscription } from "../bindings/ExpectedSubscription";
 import { invoke } from "./invoke";
 
 // 订阅（#368）。订阅记录打不开时这些命令都 reject（`subscriptionsUnavailable`）。
@@ -43,6 +45,11 @@ export function subscriptionPreviews(safeMode: boolean): Promise<SubscriptionPre
 /** 把几条订阅以后收进的资料库改成 `libraryId`；已收的图留在原来的库。 */
 export function subscriptionSetLibrary(ids: string[], libraryId: string): Promise<Subscription[]> {
   return invoke<Subscription[]>("subscription_set_library", { ids, libraryId });
+}
+
+/** 按各自的目标库批量改库；先逐条核对调用方读到的状态，任一条冲突就一条都不改。 */
+export function subscriptionSetLibraries(changes: SubscriptionLibraryWrite[]): Promise<Subscription[]> {
+  return invoke<Subscription[]>("subscription_set_libraries", { changes });
 }
 
 /** 这几条订阅留在旧库的图：每条订阅每个旧库能移几张、留下几张（整理过的留下）。 */
@@ -84,11 +91,6 @@ export function subscriptionFindArtist(input: string): Promise<Artist> {
   return invoke<Artist>("subscription_find_artist", { input });
 }
 
-/** 登录账号在 pixiv 上关注的画师。 */
-export function subscriptionFollowing(): Promise<Artist[]> {
-  return invoke<Artist[]>("subscription_following");
-}
-
 /** 添加订阅（可以一次几条）；已订阅过的对象 reject（`alreadySubscribed`），一条都不加。 */
 export function subscriptionAdd(subscriptions: NewSubscription[]): Promise<Subscription[]> {
   return invoke<Subscription[]>("subscription_add", { subscriptions });
@@ -104,7 +106,7 @@ export function subscriptionSetOptions(
   return invoke<Subscription>("subscription_set_options", { id, includeExplicit, includeManga, top });
 }
 
-/** 退订；已收进图库的图留着。 */
-export function subscriptionRemove(id: string): Promise<void> {
-  return invoke<void>("subscription_remove", { id });
+/** 退订；已收进图库的图留着。给了 `expected` 时，它仍按读到的样子才删。 */
+export function subscriptionRemove(id: string, expected?: ExpectedSubscription): Promise<void> {
+  return invoke<void>("subscription_remove", { id, expected });
 }

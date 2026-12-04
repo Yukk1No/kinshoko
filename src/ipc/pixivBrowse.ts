@@ -1,5 +1,4 @@
 import type { ArtistDetail } from "../bindings/ArtistDetail";
-import type { ArtistSummary } from "../bindings/ArtistSummary";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { ArtistsPage } from "../bindings/ArtistsPage";
 import type { CollectSelection } from "../bindings/CollectSelection";
@@ -58,10 +57,6 @@ export async function subscriptionCollected(works: WorkPages[]): Promise<Receive
 
 export function subscriptionResolveCollectedReference(target: ResolveTarget, safeMode: boolean): Promise<Resolution> {
   return invoke<Resolution>("subscription_resolve_collected_reference", { target, safeMode });
-}
-
-export function subscriptionArtistSummaries(userIds: string[]): Promise<ArtistSummary[]> {
-  return invoke<ArtistSummary[]>("subscription_artist_summaries", { userIds });
 }
 
 export function subscriptionArtistProfile(userId: string): Promise<ArtistDetail> {

@@ -208,12 +208,6 @@ impl PixivSource {
         Ok((value, row))
     }
 
-    /// 登录账号关注的画师（#369 从 pixiv 关注导入）。
-    pub fn following(&mut self) -> Result<Vec<Artist>, SourceError> {
-        let self_id = self.self_id()?;
-        artist::following(&mut |path| self.get(path), &self_id)
-    }
-
     /// 登录账号的 pixiv 用户 ID。
     fn self_id(&mut self) -> Result<String, SourceError> {
         let self_id = self.requests.account.user_id(self.epoch)?;

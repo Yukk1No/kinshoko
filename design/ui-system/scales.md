@@ -160,10 +160,6 @@
 
 详情面板一级标签使用 `.is-inspector.is-primary-tag`：最小 28 px、横向内边距 10 px、纵向 4 px、13 px 字与 20 px 名称行高；一般标签最小 26 px、内边距 `4px 8px`、12 px 字与 18 px 名称行高。一级修饰类的优先级高于一般档，避免一般规则覆盖。
 
-### 例外
-
-- 订阅对话框（`src/subscriptions/subscriptions.css`）里从关注导入的复选名单与画师行没有用共用类：只有这两处用，等第三处出现再收。
-
 ## 样式写在哪里
 
 - **令牌**只写在 `src/styles/tokens.css` 与 `src/styles/tokens-materials.css`，其他样式表只写 `var(--token)`。

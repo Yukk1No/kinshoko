@@ -5,6 +5,7 @@ import type { ArtistDetail } from "../bindings/ArtistDetail";
 import type { Subscription } from "../bindings/Subscription";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { useLibraryOptions } from "../subscriptions/artistOptions";
+import { pixivArtistKey } from "../subscriptions/pixivArtistId";
 import { useWidth } from "../shell/paneFit";
 import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuSubmenu } from "../ui/Menu";
 import { Segmented } from "../ui/Segmented";
@@ -14,6 +15,7 @@ import { FollowButton, useFollowState } from "./FollowButton";
 import { LibraryChip, LibraryChoices, useLibraryChange } from "./LibraryMenu";
 import { useFeedbackContext } from "./useFeedback";
 import { useSubscriptionsContext } from "./useSubscriptions";
+import type { ArtistDirectoryControl } from "./useArtistDirectoryControl";
 
 export type ArtistWorkKind = "illust" | "manga";
 
@@ -30,6 +32,7 @@ export function ArtistHeroCard({
   onKind,
   onShown,
   onSettings,
+  directoryControl,
 }: {
   artist: ArtistHead;
   /** 还没读到或读取失败时为空；名片先用进入画师页时带来的名字与头像。 */
@@ -39,6 +42,7 @@ export function ArtistHeroCard({
   /** 名片还露在顶行下面（真），或整张滚到了顶行后面（假）。卸下时回到真。 */
   onShown?: (shown: boolean) => void;
   onSettings?: (subscription: Subscription) => void;
+  directoryControl?: ArtistDirectoryControl;
 }) {
   const { t } = useTranslation("subscriptions");
   const [hero, setHero] = useState<HTMLElement | null>(null);
@@ -56,8 +60,16 @@ export function ArtistHeroCard({
   const busy = feedback?.followPending(artist.userId) === true;
   const toggleFollow = () => void (following !== null && feedback?.setFollow(shownArtist, !following));
   const canSubscribe = Boolean(subs) && !subscription;
-  const subscribing = !subs?.ready || !!subs?.pending(`artist:${artist.userId}`);
-  const subscribe = () => void subs?.subscribeArtist(shownArtist, undefined, { notify: true });
+  const subscribing =
+    !subs?.ready ||
+    (directoryControl
+      ? directoryControl.pending(pixivArtistKey(artist.userId))
+      : !!subs?.pending(pixivArtistKey(artist.userId)));
+  const subscribe = () =>
+    void (
+      directoryControl?.subscribeArtist(shownArtist, undefined, { notify: true }) ??
+      subs?.subscribeArtist(shownArtist, undefined, { notify: true })
+    );
   const userUrl = `https://www.pixiv.net/users/${encodeURIComponent(artist.userId)}`;
   const collapsedFollow = fit !== "wide" && canFollow;
   const collapsedLibrary = fit !== "wide" && Boolean(subscription);
@@ -126,6 +138,7 @@ export function ArtistHeroCard({
             subscribing={subscribing}
             onFollow={toggleFollow}
             onSettings={onSettings}
+            directoryControl={directoryControl}
           />
         )}
       </div>
@@ -189,6 +202,7 @@ function HeroMenu({
   subscribing,
   onFollow,
   onSettings,
+  directoryControl,
 }: {
   artist: { userId: string; name: string };
   following: boolean | null;
@@ -202,6 +216,7 @@ function HeroMenu({
   subscribing: boolean;
   onFollow: () => void;
   onSettings?: (subscription: Subscription) => void;
+  directoryControl?: ArtistDirectoryControl;
 }) {
   const { t } = useTranslation("subscriptions");
   const subs = useSubscriptionsContext();
@@ -261,7 +276,12 @@ function HeroMenu({
           {subscription && (
             <MenuItem
               disabled={!!subs?.pending(subscription.id)}
-              onClick={() => void subs?.unsubscribe(subscription, true)}
+              onClick={() =>
+                void (
+                  directoryControl?.unsubscribeArtist(artist.userId, { notify: true }) ??
+                  subs?.unsubscribe(subscription, true)
+                )
+              }
             >
               {t("browse.unsubscribe")}
             </MenuItem>

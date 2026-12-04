@@ -159,7 +159,12 @@ export function errorCode(error: unknown): string | undefined {
   return isCommandError(error) ? error.code : undefined;
 }
 
-/** 失败是不是这种错误。 */
+/** 失败是不是这种错误。已是 `CommandError` 时按代码收窄，命令抛出的包装错误仍按未知值判断。 */
+export function isErrorCode<C extends CommandErrorCode>(
+  error: CommandError,
+  code: C,
+): error is Extract<CommandError, { code: C }>;
+export function isErrorCode(error: unknown, code: CommandErrorCode): boolean;
 export function isErrorCode(error: unknown, code: CommandErrorCode): boolean {
   return errorCode(error) === code;
 }

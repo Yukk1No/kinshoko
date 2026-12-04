@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { errorText } from "../ipc";
 import { subscriptionFindArtist } from "../ipc/subscriptions";
 import { subscriptionWork } from "../ipc/pixivBrowse";
@@ -8,7 +8,7 @@ import type { PixivWork } from "../bindings/PixivWork";
 import type { RankingPeriod } from "../bindings/RankingPeriod";
 import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
-import { ArtistSettingsDialog } from "../subscriptions/ArtistDialog";
+import { ArtistDialog, ArtistSettingsDialog } from "../subscriptions/ArtistDialog";
 import { useSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
 import { CreateLibraryDialog } from "../library/CreateLibrary";
 import { PageSurface } from "../ui/PageFrame";
@@ -32,13 +32,11 @@ import { CompassDock } from "./compass/CompassDock";
 import { CompassTop } from "./compass/CompassTop";
 import type { CompassAccount, CompassDensity } from "./compass/types";
 import { SubscriptionCanvasFrame } from "./SubscriptionCanvasFrame";
-import { trayArtists } from "./compass/ArtistQuickTray";
 import type { CompassPlace, SearchKind, SearchQuery } from "./compass/types";
 import type { ArtistWorkKind } from "./ArtistHeroCard";
-import type { ArtistIndexCard } from "./artistIndexShared";
-import { useArtistSummaries } from "./useArtistSummaries";
-import { PixivViewer } from "./PixivViewer";
 import { PixivNoticeAnchor } from "./PixivNoticeAnchor";
+import { DirectWorkViewer } from "./DirectWorkViewer";
+import { usePixivArtistDirectory } from "./usePixivArtistDirectory";
 
 /** 新作是关注的人的新作，推荐是 pixiv 的推荐：各是一面墙，往下滚一直读到 pixiv 给的最后一页。 */
 const FEEDS: Record<"following" | "recommended", Feed> = {
@@ -138,12 +136,18 @@ function HomeCanvas({
   const [artistKind, setArtistKind] = useState<ArtistWorkKind>("illust");
   /** 单画师页的卷首名片是否还露在顶行下面：露着时左上的岛只放返回，滚出后才写头像、名字与作品类型。 */
   const [heroShown, setHeroShown] = useState(true);
-  /** 画师名录自己的轻量筛选（Q13 A），与全站搜索分开。 */
-  const [directoryFilter, setDirectoryFilter] = useState("");
   /** 去过的新作、推荐：第一次去时才挂上，之后一直挂着。 */
   const [visited, setVisited] = useState<ReadonlySet<Home>>(() => new Set(["following"]));
   /** 画师页 ⋯ 里打开的“收取范围”。 */
   const [settings, setSettings] = useState<Subscription | null>(null);
+  const [addingArtist, setAddingArtist] = useState(false);
+  const openAddArtist = useCallback(() => setAddingArtist(true), []);
+  const { directoryControl, directoryView, directoryTop, subscribeThroughDirectory, tray } = usePixivArtistDirectory({
+    status,
+    safe,
+    subs,
+    onAdd: openAddArtist,
+  });
   const [searching, setSearching] = useState(false);
   const [text, setText] = useState("");
   const [kind, setKind] = useState<SearchKind>("works");
@@ -242,28 +246,6 @@ function HomeCanvas({
   /** 画师眼下看着的新作或推荐；在别的去处或搜索结果上时为空。 */
   const home = isHome(place) && !results ? place : null;
 
-  const artistCards = useMemo<ArtistIndexCard[]>(() => {
-    if (!subs.list) return [];
-    const card = (s: Subscription, gone: boolean): ArtistIndexCard | null =>
-      s.target.kind === "pixivArtist"
-        ? {
-            artist: { userId: s.target.userId, name: s.name },
-            subscription: s,
-            preview: subs.previews.get(s.id),
-            gone,
-          }
-        : null;
-    return [...subs.list.map((s) => card(s, false)), ...subs.gone.map((s) => card(s, true))].filter(
-      (c): c is ArtistIndexCard => c !== null,
-    );
-  }, [subs.list, subs.gone, subs.previews]);
-  const artistIds = useMemo(
-    () => (subs.list ? artistCards.filter((c) => !c.gone).map((c) => c.artist.userId) : null),
-    [subs.list, artistCards],
-  );
-  const summaries = useArtistSummaries(artistIds);
-  const tray = useMemo(() => trayArtists(artistCards, summaries.value ?? []), [artistCards, summaries.value]);
-
   const subscriptionById = useCallback(
     (id: string) => subs.list?.find((subscription) => subscription.id === id),
     [subs.list],
@@ -311,7 +293,7 @@ function HomeCanvas({
     current: artist,
     kind: artistKind,
     onKind: setArtistKind,
-    count: artistCards.filter((card) => !card.gone).length,
+    count: directoryView.counts.subscribed,
     tray,
     onPick: openArtist,
     onOpenDirectory: () => setArtist(null),
@@ -342,6 +324,7 @@ function HomeCanvas({
             ranking={rankingControls}
             bookmarks={bookmarkControls}
             artists={artistControls}
+            directory={directoryTop}
             fit={fit}
           />
         )
@@ -405,12 +388,11 @@ function HomeCanvas({
           <ArtistsView
             safe={safe}
             collecting={collecting}
-            status={status}
+            directoryControl={directoryControl}
+            directoryView={directoryView}
             artist={artist}
             artistKind={artistKind}
             onArtistKind={setArtistKind}
-            filter={directoryFilter}
-            onFilter={setDirectoryFilter}
             onArtist={setArtist}
             onSettings={setSettings}
             onHeroShown={setHeroShown}
@@ -473,6 +455,15 @@ function HomeCanvas({
           }}
         />
       )}
+      {status && addingArtist && subs.list && directoryControl.rows && (
+        <ArtistDialog
+          status={status}
+          list={subs.list}
+          onClose={() => setAddingArtist(false)}
+          onAdded={subs.added}
+          onSubscribeArtist={subscribeThroughDirectory}
+        />
+      )}
       {status && settings && (
         <ArtistSettingsDialog
           subscription={settings}
@@ -483,45 +474,5 @@ function HomeCanvas({
       )}
       <PixivNoticeAnchor compass={compass} active={!leaving} />
     </SubscriptionCanvasFrame>
-  );
-}
-
-/** 搜索框认出的作品直接打开的查看器；只有这一件作品，翻页在它的各页之间。 */
-function DirectWorkViewer({
-  viewed,
-  collecting,
-  onStep,
-  onClose,
-  onArtist,
-}: {
-  viewed: { work: PixivWork; page: number };
-  collecting: Collecting;
-  onStep: (delta: -1 | 1) => void;
-  onClose: () => void;
-  onArtist: (artist: ArtistHead) => void;
-}) {
-  const inspector = usePixivInspectorContext();
-  const owner = useMemo(() => ({}), []);
-  const reportViewer = inspector?.reportViewer;
-  useLayoutEffect(() => {
-    reportViewer?.(owner, true);
-    return () => reportViewer?.(owner, false);
-  }, [reportViewer, owner]);
-  const { track } = collecting;
-  useLayoutEffect(() => track([[viewed.work]]), [track, viewed.work]);
-  return (
-    <PixivViewer
-      work={viewed.work}
-      page={viewed.page}
-      position={{ index: viewed.page, total: viewed.work.pageCount }}
-      onStep={onStep}
-      onBack={onClose}
-      collected={collecting.collected.get(viewed.work.id)}
-      busy={collecting.busy.has(viewed.work.id)}
-      onCollect={collecting.collect}
-      onArtist={onArtist}
-      inspectorOpen={inspector?.open ?? false}
-      onToggleInspector={inspector?.toggle}
-    />
   );
 }

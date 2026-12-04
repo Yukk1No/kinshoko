@@ -1,5 +1,6 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
+import type { ArtistSubscriptionsReceipt } from "../bindings/ArtistSubscriptionsReceipt";
 import type { DesiredArtist } from "../bindings/DesiredArtist";
 import type { DirectoryChange } from "../bindings/DirectoryChange";
 import type { DirectoryIntent } from "../bindings/DirectoryIntent";
@@ -21,10 +22,13 @@ export function artistDirectorySync(intent: DirectoryIntent): Promise<DirectoryS
 
 /**
  * 让这些画师成为要的订阅状态，一批全做或全不做。界面读到的订阅已被别处改过时 reject
- * （`subscriptionUnknown` 或 `alreadySubscribed`），不覆盖。返回同一个写事务里读到的目录。
+ * （`subscriptionUnknown` 或 `alreadySubscribed`），不覆盖。返回同一个写事务里读到的回执。
  */
-export function artistSubscriptionsSet(desired: DesiredArtist[], safeMode: boolean): Promise<ArtistDirectorySnapshot> {
-  return invoke<ArtistDirectorySnapshot>("artist_subscriptions_set", { desired, safeMode });
+export function artistSubscriptionsSet(
+  desired: DesiredArtist[],
+  safeMode: boolean,
+): Promise<ArtistSubscriptionsReceipt> {
+  return invoke<ArtistSubscriptionsReceipt>("artist_subscriptions_set", { desired, safeMode });
 }
 
 /** 目录变了（读到一页关注、订阅名单变了、在 Kinshoko 里写了关注）：带着账号与新的版本号。 */

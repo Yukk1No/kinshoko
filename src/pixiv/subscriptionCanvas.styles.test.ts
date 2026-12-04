@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cssRule } from "../ui/cssRule";
 import artistCss from "./pixiv-artist.css?raw";
 import css from "./pixiv.css?raw";
+import directoryCss from "./artist-directory.css?raw";
 import materials from "../styles/tokens-materials.css?raw";
 
 // 订阅页的画布外框（订阅页补充件 §4）：jsdom 不排版，这里守住样式表里的几何。
@@ -19,7 +20,7 @@ describe("订阅页画布外框", () => {
       "padding-top": "var(--pw-top)",
       "padding-bottom": "var(--pw-bottom)",
     });
-    expect(cssRule(css, ".pw-artist-directory").padding).toBe("var(--pw-top) 0 var(--pw-bottom)");
+    expect(cssRule(directoryCss, ".pw-dir-index").padding).toBe("var(--pw-top) 16px var(--pw-bottom)");
     expect(cssRule(css, ".pw-results").padding).toBe("var(--pw-top) 0 var(--pw-bottom)");
     expect(css).not.toMatch(/\b(?:56|124)px 0/);
   });
@@ -94,5 +95,25 @@ describe("单画师页卷首名片（订阅页补充件 §2.4）", () => {
 
   it("主区窄于 360 px 时左右与下面收到 8", () => {
     expect(artistCss).toMatch(/@container \(max-width: 359px\) \{\s*\.pw-artist-hero \{\s*margin: 0 8px 8px;/);
+  });
+});
+
+describe("统一画师目录的多选描边", () => {
+  it("悬停与聚焦只换底色和基础投影变量，选中描边始终叠在最外层", () => {
+    expect(cssRule(directoryCss, ".pw-dir-card.is-subscribed")).toMatchObject({
+      "--pw-dir-lift": "var(--canvas-card-lift)",
+      "box-shadow": "var(--pw-dir-lift)",
+    });
+    expect(
+      cssRule(directoryCss, ".pw-dir-card.is-subscribed:hover,\n.pw-dir-card.is-subscribed:focus-within"),
+    ).toMatchObject({
+      "--pw-dir-lift": "var(--canvas-card-lift-hover)",
+    });
+    expect(
+      cssRule(directoryCss, ".pw-dir-card.is-subscribed:hover,\n.pw-dir-card.is-subscribed:focus-within")["box-shadow"],
+    ).toBeUndefined();
+    expect(cssRule(directoryCss, ".pw-dir-card[data-selected]")["box-shadow"].replace(/\s+/g, " ")).toBe(
+      "var(--pw-dir-lift), 0 0 0 2px var(--wall), 0 0 0 4px var(--accent)",
+    );
   });
 });

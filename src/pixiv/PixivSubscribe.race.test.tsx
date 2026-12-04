@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
+import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
 import type { NewSubscription } from "../bindings/NewSubscription";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { Subscription } from "../bindings/Subscription";
@@ -83,6 +84,37 @@ beforeEach(() => {
     ),
   ];
   let next = 0;
+  directoryRevisionForTest = 1;
+  directorySnapshotForTest = (args: { safeMode?: boolean }) => ({
+    context: { ownerUserId: "1", safeMode: !!args.safeMode },
+    revision: directoryRevisionForTest,
+    rows: list.flatMap((subscription) => {
+      if (subscription.target.kind !== "pixivArtist") return [];
+      return [
+        {
+          userId: subscription.target.userId,
+          name: subscription.name,
+          avatar: null,
+          follow: "none" as const,
+          followSeenAt: null,
+          subscription,
+          received: 0,
+          lastReceivedAt: subscription.lastCheckedAt,
+          previewWorks: args.safeMode
+            ? []
+            : [
+                {
+                  workId: "adult",
+                  page: 0,
+                  url: "https://i.pximg.net/c/540x540_70/img-master/adult_p0.jpg",
+                  rating: "explicit" as const,
+                },
+              ],
+        },
+      ];
+    }),
+    sync: { complete: true, lastFullSyncAt: 1, lastHeadCheckAt: null, running: null, error: null },
+  });
   fake = fakeBackend({
     workspace_directories: {
       status: { revision: "test", libraries },
@@ -124,10 +156,63 @@ beforeEach(() => {
       list = list.filter((s) => s.id !== args.id);
       return null;
     },
+    artist_directory_read: (args) => directorySnapshotForTest(args),
+    artist_directory_sync: () => ({
+      complete: true,
+      lastFullSyncAt: 1,
+      lastHeadCheckAt: null,
+      running: null,
+      error: null,
+    }),
+    artist_subscriptions_set: (args) => {
+      const desiredRows = (args.desired ?? []) as Array<{
+        userId: string;
+        subscription: Record<string, unknown> | null;
+      }>;
+      const writes = desiredRows.map((desired) => {
+        const existed = list.some(
+          (subscription) => subscription.target.kind === "pixivArtist" && subscription.target.userId === desired.userId,
+        );
+        return {
+          userId: desired.userId,
+          outcome: existed
+            ? desired.subscription
+              ? "changed"
+              : "removed"
+            : desired.subscription
+              ? "inserted"
+              : "unchanged",
+        };
+      });
+      for (const desired of desiredRows) {
+        const isArtist = (subscription: Subscription) =>
+          subscription.target.kind === "pixivArtist" && subscription.target.userId === desired.userId;
+        const existing = list.find(isArtist);
+        list = list.filter((subscription) => !isArtist(subscription));
+        if (!desired.subscription) continue;
+        list = [
+          ...list,
+          {
+            ...existing,
+            ...desired.subscription,
+            id: existing?.id ?? `directory-${desired.userId}`,
+            target: { kind: "pixivArtist", userId: desired.userId },
+          } as Subscription,
+        ];
+      }
+      directoryRevisionForTest += 1;
+      return { snapshot: directorySnapshotForTest(args), subscriptions: list, writes };
+    },
     subscription_previews: [],
     subscription_old_images: [],
     subscription_move_old: { moved: 0, kept: 0, works: [] },
     subscription_undo_move: null,
+    subscription_set_libraries: (args) => {
+      const changes = args.changes as { id: string; toLibraryId: string }[];
+      const byId = new Map(changes.map((change) => [change.id, change.toLibraryId]));
+      list = list.map((s) => (byId.has(s.id) ? { ...s, libraryId: byId.get(s.id)! } : s));
+      return list.filter((s) => byId.has(s.id));
+    },
     subscription_set_library: (args) => {
       const ids = args.ids as string[];
       list = list.map((s) => (ids.includes(s.id) ? { ...s, libraryId: args.libraryId as string } : s));
@@ -156,15 +241,20 @@ const place = (name: string) =>
 
 async function artistCards() {
   fireEvent.click(place("画师"));
-  return screen.findByRole("list", { name: "画师" });
+  return screen.findByRole("listbox", { name: "画师" });
 }
 
 async function openMore(name: string) {
   fireEvent.click(
-    within(await screen.findByRole("list", { name: "画师" })).getByRole("button", { name: `更多操作：${name}` }),
+    within(await screen.findByRole("listbox", { name: "画师" })).getByRole("button", { name: `更多操作：${name}` }),
   );
   return screen.findByRole("menu", { name: `更多操作：${name}` });
 }
+
+let directoryRevisionForTest = 1;
+let directorySnapshotForTest: (args: { safeMode?: boolean }) => ArtistDirectorySnapshot = () => {
+  throw new Error("directory fixture not ready");
+};
 
 describe("订阅页共享镜像的交错竞态", () => {
   it("重读先发出、退订先完成时，旧名单后返回也不把画师放回来", async () => {
@@ -189,46 +279,41 @@ describe("订阅页共享镜像的交错竞态", () => {
     await waitFor(() => expect(fake.calls("subscriptions")).toHaveLength(2));
     fireEvent.click(within(await openMore("山田")).getByRole("menuitem", { name: "取消订阅" }));
     await screen.findByText("不再自动收 山田");
-    expect(fake.calls("subscription_remove")).toHaveLength(1);
+    expect(fake.calls("artist_subscriptions_set")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "看 山田 的作品" })).toBeNull();
 
     await act(async () => releaseOldRead!());
     expect(screen.queryByRole("button", { name: "看 山田 的作品" })).toBeNull();
   });
 
-  it("安全模式切换时，切换前发出的概况读取晚到也不上屏", async () => {
-    const preview = {
-      subscriptionId: "s-2",
-      received: 1,
-      lastReceivedAt: 1,
-      images: [{ libraryId: "L", imageId: "adult", explicit: true }],
-    };
+  it("安全模式切换时，切换前发出的目录读取晚到也不上屏", async () => {
     let hold = false;
     let releaseUnsafe: (() => void) | null = null;
-    fake.on("subscription_previews", (args) => {
-      if (args.safeMode) return [];
-      if (!hold) return [preview];
-      return new Promise((resolve) => {
-        releaseUnsafe = () => resolve([preview]);
+    fake.on("artist_directory_read", (args: { safeMode?: boolean }) => {
+      if (args.safeMode || !hold) return directorySnapshotForTest(args);
+      return new Promise<unknown>((resolve) => {
+        releaseUnsafe = () => resolve(directorySnapshotForTest(args));
       });
     });
     const view = render(homeElement(false));
-    const cards = await artistCards();
-    const card = () => within(cards).getByText("山田").closest("li") as HTMLElement;
+    await artistCards();
+    const card = () =>
+      within(screen.getByRole("listbox", { name: "画师" }))
+        .getByText("山田")
+        .closest("li") as HTMLElement;
     await waitFor(() => expect(card().querySelectorAll("img")).toHaveLength(1));
 
     hold = true;
-    const before = fake.calls("subscription_previews").filter((call) => call.args.safeMode === false).length;
-    const status = { enabled: true, login: { state: "loggedIn", account: { userId: "1", name: "me" } }, newCount: 1 };
-    await act(() => emit("subscription-status", { ...status, checking: false }));
+    directoryRevisionForTest += 1;
+    await act(() => emit("artist-directory", { ownerUserId: "1", revision: directoryRevisionForTest }));
     await waitFor(() =>
-      expect(fake.calls("subscription_previews").filter((call) => call.args.safeMode === false).length).toBeGreaterThan(
-        before,
+      expect(fake.calls("artist_directory_read").filter((call) => call.args.safeMode === false).length).toBeGreaterThan(
+        1,
       ),
     );
 
     view.rerender(homeElement(true));
-    expect(card().querySelectorAll("img")).toHaveLength(0);
+    await waitFor(() => expect(card().querySelectorAll("img")).toHaveLength(0));
     await act(async () => releaseUnsafe!());
     expect(card().querySelectorAll("img")).toHaveLength(0);
   });

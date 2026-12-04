@@ -7,12 +7,11 @@ import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { subscriptions as listSubscriptions } from "../ipc/subscriptions";
 import { ArtistDialog, ArtistSettingsDialog } from "./ArtistDialog";
-import { FollowingDialog } from "./FollowingDialog";
 import { chooseOption } from "../test/select";
 import { account, list, NOW, status, subscription } from "./subscriptions.fixtures";
 import { type FakeBackend, fakeBackend } from "../test/backend";
 
-// 订阅画师（#369）：添加对话框、从 pixiv 关注导入与收取范围。订阅页（#461）在画师页里打开它们，这里直接挂上。
+// 订阅画师（#369）：添加对话框与收取范围。订阅页（#461）在画师页里打开它们，这里直接挂上。
 
 let fake: FakeBackend;
 /** 让“slow”那次查找回来。 */
@@ -49,11 +48,6 @@ function backend(subs: Subscription[] = list, libraries = registered) {
       if (input.includes("404")) throw { code: "artistNotFound" };
       return { userId: "777", name: "Nanashi" };
     },
-    subscription_following: [
-      { userId: "s1", name: "Mika" },
-      { userId: "21", name: "Akira" },
-      { userId: "22", name: "もち" },
-    ],
     subscription_add: [],
     subscription_set_options: () => subs[0],
     subscription_remove: null,
@@ -62,10 +56,10 @@ function backend(subs: Subscription[] = list, libraries = registered) {
 
 const sent = (command: string) => fake.calls(command).map((call) => call.args);
 
-/** 画师页里的三个对话框：订阅画师、从关注导入、第一条订阅的收取范围。 */
+/** 画师页里的两个对话框：订阅画师与第一条订阅的收取范围。 */
 function Dialogs({ status: s }: { status: SubscriptionStatus }) {
   const [list, setList] = useState<Subscription[] | null>(null);
-  const [open, setOpen] = useState<"add" | "import" | "settings" | null>(null);
+  const [open, setOpen] = useState<"add" | "settings" | null>(null);
   useEffect(() => {
     void listSubscriptions().then(setList);
   }, []);
@@ -78,24 +72,7 @@ function Dialogs({ status: s }: { status: SubscriptionStatus }) {
       <button type="button" onClick={() => setOpen("settings")}>
         打开收取范围
       </button>
-      {open === "add" && (
-        <ArtistDialog
-          status={s}
-          list={list}
-          onClose={() => setOpen(null)}
-          onAdded={() => {}}
-          onImport={() => setOpen("import")}
-        />
-      )}
-      {open === "import" && (
-        <FollowingDialog
-          status={s}
-          list={list}
-          onClose={() => setOpen(null)}
-          onBack={() => setOpen("add")}
-          onAdded={() => {}}
-        />
-      )}
+      {open === "add" && <ArtistDialog status={s} list={list} onClose={() => setOpen(null)} onAdded={() => {}} />}
       {open === "settings" && (
         <ArtistSettingsDialog subscription={list[0]} status={s} onClose={() => setOpen(null)} onSaved={() => {}} />
       )}
@@ -183,6 +160,16 @@ describe("订阅画师", () => {
     expect((within(again).getByRole("button", { name: "订阅" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("旧名单里的 010 与查到的 10 视为同一位已订阅画师", async () => {
+    backend([subscription("s-old", "Nanashi", { target: { kind: "pixivArtist", userId: "010" } })]);
+    fake.on("subscription_find_artist", () => ({ userId: "10", name: "Nanashi" }));
+    page(status());
+    const dialog = await openArtistDialog();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "画师主页链接或 ID" }), { target: { value: "10" } });
+    expect(await within(dialog).findByText("已经订阅了这位画师")).toBeTruthy();
+    expect((within(dialog).getByRole("button", { name: "订阅" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("查找期间改了输入，晚到的结果不算", async () => {
     backend();
     page(status());
@@ -216,19 +203,17 @@ describe("订阅画师", () => {
     expect(sent("subscription_find_artist")).toHaveLength(1);
   });
 
-  it("登录着时有 R-18 与关注导入（安全模式开着也有）；不登录（登录失效）时都不出现", async () => {
+  it("登录着时有 R-18（安全模式开着也有）；不登录（登录失效）时不出现", async () => {
     backend();
     page(status());
     let dialog = await openArtistDialog();
     expect(within(dialog).getByRole("switch", { name: "R-18 作品" })).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: "从 pixiv 关注导入…" })).toBeTruthy();
     cleanup();
 
     backend();
     page(status({ login: { state: "expired", account } }));
     dialog = await openArtistDialog();
     expect(within(dialog).queryByText(/R-18/)).toBeNull();
-    expect(within(dialog).queryByRole("button", { name: "从 pixiv 关注导入…" })).toBeNull();
     cleanup();
 
     backend();
@@ -242,54 +227,6 @@ describe("订阅画师", () => {
     page(status(), true);
     dialog = await openArtistDialog();
     expect(within(dialog).getByRole("switch", { name: "R-18 作品" })).toBeTruthy();
-  });
-
-  it("从 pixiv 关注导入：已订阅的标出来，勾选的用同一套设置订阅", async () => {
-    backend();
-    page(status());
-    const dialog = await openArtistDialog();
-    fireEvent.click(within(dialog).getByRole("button", { name: "从 pixiv 关注导入…" }));
-    const follows = await screen.findByRole("dialog", { name: "从 pixiv 关注导入" });
-    await within(follows).findByText("Akira");
-    const mika = within(follows).getByRole("checkbox", { name: /Mika/ }) as HTMLInputElement;
-    expect(mika.disabled && mika.checked).toBe(true);
-    expect(within(follows).getByText("已订阅")).toBeTruthy();
-    fireEvent.click(within(follows).getByRole("checkbox", { name: /Akira/ }));
-    expect(within(follows).getByText("已选 1 / 3 位")).toBeTruthy();
-    fireEvent.click(within(follows).getByRole("switch", { name: "漫画" }));
-    fireEvent.click(within(follows).getByRole("button", { name: "订阅 1 位画师" }));
-    await waitFor(() => expect(sent("subscription_add")).toHaveLength(1));
-    expect(sent("subscription_add")[0]).toEqual({
-      subscriptions: [
-        {
-          target: { kind: "pixivArtist", userId: "21" },
-          name: "Akira",
-          libraryId: "L1",
-          includeExplicit: true,
-          includeManga: true,
-          backlog: { kind: "newOnly" },
-        },
-      ],
-    });
-  });
-
-  it("关掉关注导入再打开时重新读取最新关注名单（#794）", async () => {
-    backend();
-    page(status());
-    let dialog = await openArtistDialog();
-    fireEvent.click(within(dialog).getByRole("button", { name: "从 pixiv 关注导入…" }));
-    let follows = await screen.findByRole("dialog", { name: "从 pixiv 关注导入" });
-    await within(follows).findByText("Akira");
-    expect(sent("subscription_following")).toHaveLength(1);
-
-    fireEvent.click(within(follows).getByRole("button", { name: "取消" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "从 pixiv 关注导入" })).toBeNull());
-
-    dialog = await openArtistDialog();
-    fireEvent.click(within(dialog).getByRole("button", { name: "从 pixiv 关注导入…" }));
-    follows = await screen.findByRole("dialog", { name: "从 pixiv 关注导入" });
-    await within(follows).findByText("Akira");
-    expect(sent("subscription_following")).toHaveLength(2);
   });
 
   it("收取范围只改漫画与 R-18", async () => {

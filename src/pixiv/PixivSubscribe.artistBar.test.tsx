@@ -72,7 +72,7 @@ function heroWidth(width: number) {
 }
 
 async function openListed(name: string) {
-  const artists = await screen.findByRole("list", { name: "画师" });
+  const artists = await screen.findByRole("listbox", { name: "画师" });
   fireEvent.click(within(artists).getByRole("button", { name: `看 ${name} 的作品` }));
 }
 
@@ -298,6 +298,6 @@ describe("单画师页卷首名片", () => {
     await within(hero()).findByRole("button", { name: "订阅" });
     expect(within(hero()).getByRole("button", { name: "已关注" })).toBeTruthy();
     expect(fake.calls("subscription_set_follow")).toHaveLength(0);
-    expect(fake.calls("subscription_remove")).toHaveLength(1);
+    expect(fake.calls("artist_subscriptions_set")).toHaveLength(1);
   });
 });

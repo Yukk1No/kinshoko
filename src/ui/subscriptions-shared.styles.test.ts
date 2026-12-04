@@ -43,7 +43,6 @@ describe("订阅页共用部件", () => {
     ).toHaveLength(1);
     expect(sources["../main.tsx"]).toContain('import "./styles.css"');
     expect(sources["../subscriptions/ArtistDialog.tsx"]).toContain('className="k-spinner" size={14}');
-    expect(sources["../subscriptions/FollowingDialog.tsx"]).toContain('className="k-spinner" size={14}');
     expect(sources["../subscriptions/SubscriptionsEmpty.tsx"]).toContain(
       '<LoaderCircle className="k-spinner is-accent" />',
     );
@@ -58,29 +57,13 @@ describe("订阅页共用部件", () => {
 
   it("订阅样式不再覆盖报错文字", () => {
     expect(targets(subs, "k-error-text")).toEqual([]);
-    expect(sources["../subscriptions/FollowingDialog.tsx"]).toContain('className="k-error-text is-field" role="alert"');
+    expect(sources["../subscriptions/ArtistDialog.tsx"]).toContain('className="k-error-text is-field" role="alert"');
   });
 
   it("非官方用共用警告胶囊及默认警告图标", () => {
     expect(sources["../subscriptions/UnofficialMark.tsx"]).toContain('<StatusPill tone="warn">');
     expect(sources["./SettingsList.tsx"]).toContain('tone === "warn" && <WarnIcon />');
     expect(cssRule(sheets["./ui-dock.css"], ".k-pill")).toMatchObject({ height: "22px", "font-weight": "600" });
-  });
-
-  it("加载和空名单保留正文字号与原间距，颜色来自共用说明", () => {
-    expect(cssRule(sheets["./ui.css"], ".k-description:where(.is-body)")).toEqual({
-      "font-size": "13px",
-      "line-height": "inherit",
-    });
-    expect(cssRule(subs, ".subs-follow-note")).toEqual({
-      display: "flex",
-      "align-items": "center",
-      gap: "6px",
-      padding: "12px",
-    });
-    expect(
-      sources["../subscriptions/FollowingDialog.tsx"].match(/className="k-description is-body subs-follow-note"/g),
-    ).toHaveLength(2);
   });
 
   it("扫描能找到分组、上下文和媒体规则，不误认较长类名", () => {

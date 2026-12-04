@@ -136,6 +136,43 @@ pub struct ArtistDirectorySnapshot {
     pub sync: DirectorySync,
 }
 
+/// 一位画师在一次批量写入里实际发生了什么。幂等的重发不是新建：撤销只能撤销 `inserted` 的那一条。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ArtistSubscriptionWriteKind {
+    /// 这次事务新建了订阅。
+    Inserted,
+    /// 没按一条已有订阅认定（`expected` 为空），但它已经是要的样子；这次什么也没新建。
+    Existing,
+    /// 已有订阅在这次事务里改了资料库或收取范围。
+    Changed,
+    /// 这次事务退订了。
+    Removed,
+    /// 已经是要的样子，这次事务什么也没改。
+    Unchanged,
+}
+
+/// 一位画师的写入结果；`user_id` 是归一后的画师 ID。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ArtistSubscriptionWrite {
+    pub user_id: String,
+    pub outcome: ArtistSubscriptionWriteKind,
+}
+
+/// 一次批量订阅写入的回执：目录快照、完整本机订阅名单与每位画师的因果结果都在同一个写事务里读到。
+/// 界面只在接受这份快照（不比已知版本旧）时，才把随附名单交进本机订阅镜像。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ArtistSubscriptionsReceipt {
+    pub snapshot: ArtistDirectorySnapshot,
+    pub subscriptions: Vec<Subscription>,
+    pub writes: Vec<ArtistSubscriptionWrite>,
+}
+
 /// 目录变了：这个账号的目录现在是第 `revision` 版。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
