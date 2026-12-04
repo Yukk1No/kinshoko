@@ -18,6 +18,7 @@ pub use collection::{PreviewImage, ReceivedImage, SubscriptionPreview};
 mod listed;
 mod moved;
 pub(super) mod receipts;
+mod roster;
 
 pub use receipts::{Coverage, ReceiptLibrary, Received, Resolution, ResolveTarget};
 pub use receipts::{ResolveError, WorkPages};
@@ -39,6 +40,10 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!(
             "../migrations/0462_source_page_and_artist_profile.sql"
         )),
+        M::up(include_str!("../migrations/0970_artist_directory.sql")),
+        M::up(include_str!(
+            "../migrations/0971_artist_directory_revision.sql"
+        )),
     ])
 }
 
@@ -54,6 +59,8 @@ pub enum StoreError {
     /// 作品的记录已经不在原来那个库（之后又移过），这次移动或撤销作废。
     MovedElsewhere,
     InvalidWorkPages,
+    /// 已经订阅过同一个对象（见 [`Target::same_subscription`]）。
+    AlreadySubscribed,
 }
 
 // 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
@@ -67,6 +74,7 @@ impl fmt::Display for StoreError {
             StoreError::AlreadyReceived => write!(f, "新库里已经收过这个作品"),
             StoreError::InvalidWorkPages => write!(f, "invalid subscription work/page request"),
             StoreError::MovedElsewhere => write!(f, "这个作品的记录已经移到别处"),
+            StoreError::AlreadySubscribed => write!(f, "already subscribed"),
         }
     }
 }
@@ -119,6 +127,14 @@ impl Store {
     /// 新建一条订阅。只收新作时，发布时间早于现在的作品一律不收；榜单不看发布时间，
     /// 每次收当时榜上的前若干名；收藏夹也不看发布时间，按收藏先后认新收藏（见 `listed_work`）。
     pub fn add(&self, new: NewSubscription, now: i64) -> Result<Subscription, StoreError> {
+        Self::insert_in(&self.conn(), new, now)
+    }
+
+    pub(in crate::subscription) fn insert_in(
+        conn: &Connection,
+        new: NewSubscription,
+        now: i64,
+    ) -> Result<Subscription, StoreError> {
         let since = match (&new.target, new.backlog) {
             (Target::PixivRanking { .. } | Target::PixivBookmarks, _) => None,
             (_, Backlog::NewOnly) => Some(now),
@@ -126,7 +142,8 @@ impl Store {
         };
         let subscription = Subscription {
             id: uuid::Uuid::now_v7().simple().to_string(),
-            target: new.target,
+            // 新旧入口都从这里写：画师 ID 按同一种写法存，查重与目录才认得出是同一位。
+            target: new.target.canonical(),
             name: new.name,
             library_id: new.library_id,
             include_explicit: new.include_explicit,
@@ -140,7 +157,7 @@ impl Store {
             last_error: None,
             last_failed_at: None,
         };
-        self.conn().execute(
+        conn.execute(
             "INSERT INTO subscription (id, source, target, name, library_id, include_explicit,
                                        include_manga, backlog, since, created_at, private_backlog)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
@@ -168,10 +185,15 @@ impl Store {
     pub fn remove(&self, id: &str) -> Result<(), StoreError> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        Self::remove_in(&tx, id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(in crate::subscription) fn remove_in(tx: &Connection, id: &str) -> Result<(), StoreError> {
         let removed = tx.execute("DELETE FROM subscription WHERE id = ?1", [id])?;
         tx.execute("DELETE FROM listed_work WHERE subscription_id = ?1", [id])?;
         tx.execute("DELETE FROM page_limit WHERE subscription_id = ?1", [id])?;
-        tx.commit()?;
         match removed {
             0 => Err(StoreError::UnknownSubscription),
             _ => Ok(()),
@@ -180,7 +202,12 @@ impl Store {
 
     /// 全部订阅，按建立先后。认不出的行（新版本写的来源或对象）略过。
     pub fn list(&self) -> Result<Vec<Subscription>, StoreError> {
-        let conn = self.conn();
+        Self::list_in(&self.conn())
+    }
+
+    pub(in crate::subscription) fn list_in(
+        conn: &Connection,
+    ) -> Result<Vec<Subscription>, StoreError> {
         let mut stmt = conn.prepare_cached(
             "SELECT id, source, target, name, library_id, include_explicit, include_manga,
                     created_at, last_checked_at, last_error, last_failed_at, backlog, since,
@@ -316,38 +343,64 @@ impl Store {
                 if old == library_id {
                     continue;
                 }
-                // 收了几页、剩下的等重试的作品：已收的页留在旧库，把它记作收过（不知道是不是成人作品时
-                // 按成人算，安全模式下不露出），不再重试，免得在新库把已收的页再收一遍。
-                tx.execute(
-                    "INSERT OR IGNORE INTO received_work (library_id, source, work_id, subscription_id,
-                                                         outcome, explicit, received_at, seen)
-                     SELECT ?2, f.source, f.work_id, f.subscription_id, 'collected', 1,
-                            MAX(p.received_at), 1
-                     FROM failed_work f
-                     JOIN received_page p
-                       ON p.library_id = ?2 AND p.source = f.source AND p.work_id = f.work_id
-                     WHERE f.subscription_id = ?1
-                     GROUP BY f.source, f.work_id",
-                    params![id, old],
-                )?;
-                tx.execute(
-                    "DELETE FROM failed_work
-                     WHERE subscription_id = ?1
-                       AND EXISTS (SELECT 1 FROM received_work w
-                                   WHERE w.library_id = ?2 AND w.source = failed_work.source
-                                     AND w.work_id = failed_work.work_id
-                                     AND w.subscription_id = ?1)",
-                    params![id, old],
-                )?;
-                tx.execute(
-                    "UPDATE subscription SET library_id = ?2 WHERE id = ?1",
-                    params![id, library_id],
-                )?;
+                Self::move_target_in(&tx, id, &old, library_id)?;
             }
             tx.commit()?;
         }
         let all = self.list()?;
         Ok(all.into_iter().filter(|s| ids.contains(&s.id)).collect())
+    }
+
+    /// 在 `tx` 里把一条订阅以后收进的资料库从 `old` 改成 `library_id`（见 [`Store::set_library`]）。
+    pub(in crate::subscription) fn move_target_in(
+        tx: &Connection,
+        id: &str,
+        old: &str,
+        library_id: &str,
+    ) -> Result<(), StoreError> {
+        // 收了几页、剩下的等重试的作品：已收的页留在旧库，把它记作收过（不知道是不是成人作品时
+        // 按成人算，安全模式下不露出），不再重试，免得在新库把已收的页再收一遍。
+        tx.execute(
+            "INSERT OR IGNORE INTO received_work (library_id, source, work_id, subscription_id,
+                                                 outcome, explicit, received_at, seen)
+             SELECT ?2, f.source, f.work_id, f.subscription_id, 'collected', 1,
+                    MAX(p.received_at), 1
+             FROM failed_work f
+             JOIN received_page p
+               ON p.library_id = ?2 AND p.source = f.source AND p.work_id = f.work_id
+             WHERE f.subscription_id = ?1
+             GROUP BY f.source, f.work_id",
+            params![id, old],
+        )?;
+        tx.execute(
+            "DELETE FROM failed_work
+             WHERE subscription_id = ?1
+               AND EXISTS (SELECT 1 FROM received_work w
+                           WHERE w.library_id = ?2 AND w.source = failed_work.source
+                             AND w.work_id = failed_work.work_id
+                             AND w.subscription_id = ?1)",
+            params![id, old],
+        )?;
+        tx.execute(
+            "UPDATE subscription SET library_id = ?2 WHERE id = ?1",
+            params![id, library_id],
+        )?;
+        Ok(())
+    }
+
+    /// 在 `tx` 里改一条订阅收不收成人作品与漫画。
+    pub(in crate::subscription) fn set_flags_in(
+        tx: &Connection,
+        id: &str,
+        include_explicit: bool,
+        include_manga: bool,
+    ) -> Result<(), StoreError> {
+        tx.execute(
+            "UPDATE subscription SET include_explicit = ?2, include_manga = ?3
+             WHERE id = ?1 AND (include_explicit != ?2 OR include_manga != ?3)",
+            params![id, include_explicit, include_manga],
+        )?;
+        Ok(())
     }
 
     /// 记下一次检查完成的时间。

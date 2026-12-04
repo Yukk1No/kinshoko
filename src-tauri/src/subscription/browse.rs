@@ -12,10 +12,10 @@ use kinshoko_core::subscription::{
     SourceError, SourceId, WorkPages, collect_by_hand,
 };
 use tauri::http::{Response, StatusCode, header};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Runtime};
 
 use super::roster::ask_pixiv;
-use super::{SubscriptionState, enabled, now_ms, require};
+use super::{SubscriptionState, enabled, now_ms, publish, require};
 
 /// 作品流的一页。`next` 为空时读第一页，否则原样交回上一页给的 `next`。
 #[tauri::command]
@@ -63,27 +63,40 @@ pub async fn subscription_set_bookmark(
     .await
 }
 
-/// 在 pixiv 上关注或取消关注一位画师（#461 第 5 步）。只写 pixiv，不增删订阅。
+/// 在 pixiv 上关注或取消关注一位画师（#461 第 5 步）。只写 pixiv，不增删订阅。写成功后记进画师目录，
+/// 比它早开始的关注名单读取不能盖掉它；记不进时不算失败（pixiv 上已经写好了）。
 #[tauri::command]
 pub async fn subscription_set_follow(
     app: AppHandle,
     user_id: String,
     on: bool,
 ) -> Result<(), CommandError> {
-    ask_pixiv(&app, move |source, _| source.set_follow(&user_id, on)).await
+    let handle = app.clone();
+    let epoch = ask_pixiv(&app, move |source, epoch| {
+        source.set_follow(&user_id, on)?;
+        let state = handle.state::<SubscriptionState>();
+        if let Err(error) = state.directory.followed(epoch, &user_id, on, now_ms()) {
+            eprintln!("artist directory did not record a pixiv follow: {error}");
+        }
+        Ok(epoch)
+    })
+    .await?;
+    let state = require(&app)?;
+    super::directory::publish_directory(&app, &state.directory, epoch);
+    Ok(())
 }
 
 /// 把一个作品收进资料库（#461 第 3 步）：`pages` 为空时收全部页；`again` 为真时已收的页也再收一次。
 /// 原图经图片转发取，看全图时已经下载过的不再联网。
 #[tauri::command]
-pub async fn subscription_collect(
-    app: AppHandle,
+pub async fn subscription_collect<R: Runtime>(
+    app: AppHandle<R>,
     work: PixivWork,
     selection: CollectSelection,
     destination: SaveDestination,
 ) -> Result<HandReport, CommandError> {
     let handle = app.clone();
-    ask_pixiv(&app, move |source, epoch| {
+    let collected = ask_pixiv(&app, move |source, epoch| {
         let state = handle.state::<SubscriptionState>();
         let work = work.to_work();
         let picked = Picked(handle.clone(), destination);
@@ -108,7 +121,10 @@ pub async fn subscription_collect(
             &state.images_cancel,
         )
     })
-    .await
+    .await;
+    // 补收的页会改订阅的收图概况：失败前已收的页也算，所以不论成败都推一次。
+    publish(&app);
+    collected
 }
 
 /// 这些作品里已收进资料库的页（“已收”标记）。不联网。
@@ -152,9 +168,9 @@ pub async fn subscription_resolve_collected_reference(
 }
 
 /// 收进画师选的资料库与文件夹。
-struct Picked(AppHandle, SaveDestination);
+struct Picked<R: Runtime>(AppHandle<R>, SaveDestination);
 
-impl Destination for Picked {
+impl<R: Runtime> Destination for Picked<R> {
     fn import(
         &self,
         _library_id: &str,

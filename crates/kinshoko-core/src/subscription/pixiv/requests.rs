@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::profiles::Profiles;
+use super::profiles::{Profiles, ProfilesCommitted};
 use super::{ArtistSummary, PixivAccount, ProfileError, ProfileRead, RequestEpoch};
 use crate::subscription::pace::{Pacers, Priority};
 use crate::subscription::{SourceError, SourceId, Store};
@@ -19,13 +19,15 @@ pub struct PixivRequests {
 }
 
 impl PixivRequests {
+    /// `profiles_committed`：读到的画师资料写进库、画师目录的版本号跟着变了之后调（见 [`ProfilesCommitted`]）。
     pub fn new(
         account: Arc<PixivAccount>,
         pacers: Arc<Pacers>,
         store: Arc<Store>,
         now: fn() -> i64,
+        profiles_committed: ProfilesCommitted,
     ) -> Self {
-        let profiles = Profiles::new(store.clone(), account.clone());
+        let profiles = Profiles::new(store.clone(), account.clone(), profiles_committed);
         Self {
             account,
             pacers,
@@ -147,7 +149,7 @@ mod tests {
             download: Pacer::new(Duration::ZERO),
             thumbnails: Slots::new(1),
         });
-        let requests = PixivRequests::new(account, pacers, store.clone(), || 100);
+        let requests = PixivRequests::new(account, pacers, store.clone(), || 100, Arc::new(|_| ()));
         store.set_backoff(SourceId::Pixiv, 99, 3).unwrap();
         let (entered, wait) = channel();
         let (resume, released) = channel();

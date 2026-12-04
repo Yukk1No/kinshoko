@@ -69,13 +69,19 @@ fn profile_failed(error: ProfileError) -> CommandError {
 
 fn project_detail(result: Result<ProfileRead, ProfileError>) -> Reply {
     let ProfileRead {
+        followed,
         artist,
         bio,
         fallback,
     } = result.map_err(profile_failed)?;
     Ok(match fallback {
-        None => ArtistDetail::Fresh { artist, bio },
+        None => ArtistDetail::Fresh {
+            artist,
+            bio,
+            followed,
+        },
         Some(reason) => ArtistDetail::Cached {
+            followed,
             artist,
             bio,
             reason: Failure::project(ProfileError::Source(reason)),
@@ -204,6 +210,7 @@ mod tests {
     #[test]
     fn cached_detail_exposes_the_same_error_shape_as_a_rejection() {
         let reply = project_detail(Ok(ProfileRead {
+            followed: None,
             artist: ArtistSummary {
                 user_id: "1".into(),
                 name: Some("Artist".into()),

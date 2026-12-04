@@ -389,6 +389,7 @@ impl From<StoreError> for ErrorKind {
             StoreError::UnknownSubscription => ErrorKind::SubscriptionUnknown,
             StoreError::AlreadyReceived => ErrorKind::SubscriptionWorkTaken,
             StoreError::MovedElsewhere => ErrorKind::SubscriptionRecordsChanged,
+            StoreError::AlreadySubscribed => ErrorKind::AlreadySubscribed,
             StoreError::InvalidWorkPages => ErrorKind::SubscriptionSource {
                 reason: crate::subscription::SourceError::Unsupported,
             },

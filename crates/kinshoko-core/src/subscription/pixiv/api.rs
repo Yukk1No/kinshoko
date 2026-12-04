@@ -52,7 +52,7 @@ pub struct PixivSource {
     epoch: RequestEpoch,
     agent: ureq::Agent,
     cancel: Arc<AtomicBool>,
-    priority: Priority,
+    pub(super) priority: Priority,
     #[cfg(test)]
     test_api: Option<TestApi>,
 }
@@ -76,6 +76,13 @@ impl PixivSource {
             #[cfg(test)]
             test_api: None,
         }
+    }
+
+    /// 测试里用假回应代替 pixiv 客户端接口。
+    #[cfg(test)]
+    pub(super) fn with_test_api(mut self, api: TestApi) -> Self {
+        self.test_api = Some(api);
+        self
     }
 
     pub fn validate(&self) -> Result<(), SourceError> {
@@ -165,7 +172,9 @@ impl PixivSource {
                 cached.merge(row);
                 let reason =
                     (!response["user"]["comment"].is_string()).then_some(SourceError::Unreadable);
-                cached.into_read(reason)
+                let mut read = cached.into_read(reason)?;
+                read.followed = response["user"]["is_followed"].as_bool();
+                Ok(read)
             }
             Err(ProfileError::NotFound) => Err(ProfileError::NotFound),
             Err(ProfileError::Source(reason)) => {
@@ -423,6 +432,7 @@ mod tests {
             }),
             store,
             || NOW.load(Ordering::Relaxed),
+            Arc::new(|_| ()),
         ));
         let mut source = PixivSource::new(
             requests.clone(),
@@ -437,7 +447,7 @@ mod tests {
                 return Ok(match calls.fetch_add(1, Ordering::Relaxed) {
                     0 => json!({ "user": { "id": 9, "comment": " " } }),
                     1 => json!({ "user": { "id": 9 } }),
-                    _ => json!({ "user": { "id": 9, "comment": "New bio" } }),
+                    _ => json!({ "user": { "id": 9, "comment": "New bio", "is_followed": true } }),
                 });
             }
             assert!(url.contains("/v2/illust/follow?"));
@@ -462,7 +472,9 @@ mod tests {
             source.profile("9").unwrap().fallback,
             Some(SourceError::Unreadable)
         );
-        assert_eq!(source.profile("9").unwrap().bio.as_deref(), Some("New bio"));
+        let fresh = source.profile("9").unwrap();
+        assert_eq!(fresh.bio.as_deref(), Some("New bio"));
+        assert_eq!(fresh.followed, Some(true));
         assert_eq!(detail_calls.load(Ordering::Relaxed), 3);
     }
 }

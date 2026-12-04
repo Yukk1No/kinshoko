@@ -51,6 +51,7 @@ pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
         AppNotice::InterfaceLanguageChanged(lang) => app.emit("interface-language", lang),
         AppNotice::BackupStatus(status) => app.emit("backup-status", status),
         AppNotice::SubscriptionStatus(status) => app.emit("subscription-status", status),
+        AppNotice::ArtistDirectoryChanged(change) => app.emit("artist-directory", change),
         AppNotice::TaggingStatus(status) => app.emit("tagging-status", status),
         AppNotice::UpdateChannelChanged => app.emit("update-channel-changed", ()),
         AppNotice::UpdateProgress(progress) => app.emit("update-progress", progress),

@@ -2,4 +2,4 @@
 import type { ArtistSummary } from "./ArtistSummary";
 import type { CommandError } from "./CommandError";
 
-export type ArtistDetail = { "kind": "fresh", artist: ArtistSummary, bio: string | null, } | { "kind": "cached", artist: ArtistSummary, bio: string | null, reason: CommandError, };
+export type ArtistDetail = { "kind": "fresh", artist: ArtistSummary, bio: string | null, followed?: boolean, } | { "kind": "cached", artist: ArtistSummary, bio: string | null, followed?: boolean, reason: CommandError, };

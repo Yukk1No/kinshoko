@@ -15,8 +15,9 @@ use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{SaveDestination, SubscriptionPage};
 use kinshoko_core::subscription::image_cache::{IMAGE_CACHE_BYTES, ImageCache};
 use kinshoko_core::subscription::pace::{Pacers, Priority};
+use kinshoko_core::subscription::pixiv::directory::ArtistDirectory;
 use kinshoko_core::subscription::pixiv::{
-    LoginRequest, PixivAccount, PixivImages, PixivRequests, PixivSource, RequestEpoch,
+    LoginRequest, LoginState, PixivAccount, PixivImages, PixivRequests, PixivSource, RequestEpoch,
 };
 use kinshoko_core::subscription::{
     Destination, PreviewImage, SourceError, SourceId, Store, Subscription, SubscriptionStatus,
@@ -32,6 +33,7 @@ use crate::sync::lock;
 
 mod badge;
 pub mod browse;
+pub mod directory;
 pub mod login;
 pub mod profiles;
 pub mod relocate;
@@ -62,6 +64,8 @@ pub struct SubscriptionState {
     account: Arc<PixivAccount>,
     /// pixiv 的请求节拍：检查线程与查找画师、读关注共用。
     requests: Arc<PixivRequests>,
+    /// 统一画师目录：关注名单与本机画师订阅。
+    directory: Arc<ArtistDirectory>,
     profile_flights: profiles::Flights,
     /// 订阅数据目录：订阅记录、pixiv 登录与登录窗口的 WebView2 数据。
     dir: PathBuf,
@@ -93,7 +97,15 @@ fn now_ms() -> i64 {
         .unwrap_or_default()
 }
 
-fn enabled(app: &AppHandle) -> bool {
+/// 命令测试里的订阅开关：`ShellState` 的全局快捷键句柄绑死真实运行时，模拟运行时不能装配它。
+#[cfg(test)]
+struct SubscriptionsEnabledForTest;
+
+fn enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
+    #[cfg(test)]
+    if app.try_state::<SubscriptionsEnabledForTest>().is_some() {
+        return true;
+    }
     app.state::<ShellState>()
         .0
         .lock()
@@ -107,6 +119,7 @@ pub(crate) fn synchronize_enabled<R: Runtime>(app: &AppHandle<R>, on: bool) {
         state.images_cancel.store(!on, Ordering::SeqCst);
         if !on {
             state.cancel.store(true, Ordering::SeqCst);
+            state.directory.cancel_all();
             lock(&state.login).take();
         }
         state.poke(false);
@@ -135,16 +148,28 @@ pub fn manage(app: &AppHandle) {
     };
     let subscriptions_on = enabled(app);
     let account = Arc::new(PixivAccount::open(&dir, subscriptions_on));
+    let directory = Arc::new(ArtistDirectory::new(store.clone(), account.clone()));
     let requests = Arc::new(PixivRequests::new(
         account.clone(),
         pacers,
         store.clone(),
         now_ms,
+        directory::profiles_committed(app.clone(), directory.clone()),
     ));
+    // 上次退出登录或换号时没删完的关注记录：只留现在保存的这个账号的。
+    let saved_owner = match account.state() {
+        LoginState::LoggedIn { account } | LoginState::Expired { account } => Some(account.user_id),
+        LoginState::LoggedOut => None,
+    };
+    if let Err(e) = directory.finish_forgetting(saved_owner.as_deref(), &login::follow_marker(&dir))
+    {
+        eprintln!("leftover pixiv follow lists were not removed: {e}");
+    }
     app.manage(SubscriptionState {
         store,
         account,
         requests,
+        directory,
         profile_flights: profiles::Flights::default(),
         dir,
         wake: Mutex::new(Wake::default()),
@@ -173,7 +198,7 @@ pub(crate) fn on_notice(app: &AppHandle, notice: &AppNotice) {
     }
 }
 
-fn status(app: &AppHandle, state: &SubscriptionState) -> SubscriptionStatus {
+fn status<R: Runtime>(app: &AppHandle<R>, state: &SubscriptionState) -> SubscriptionStatus {
     let safe = crate::library::saved_safe_mode(app);
     SubscriptionStatus {
         enabled: enabled(app),
@@ -196,7 +221,7 @@ fn status(app: &AppHandle, state: &SubscriptionState) -> SubscriptionStatus {
 }
 
 /// 把状态推给界面，并更新托盘上的数量。
-fn publish(app: &AppHandle) {
+fn publish<R: Runtime>(app: &AppHandle<R>) {
     let Some(state) = app.try_state::<SubscriptionState>() else {
         return;
     };
@@ -204,6 +229,10 @@ fn publish(app: &AppHandle) {
     let count = if status.enabled { status.new_count } else { 0 };
     crate::desktop::set_tray_badge(app, count);
     publish_notice(app, AppNotice::SubscriptionStatus(status));
+    // 订阅名单不论从哪个入口改都会推订阅状态；目录按版本号决定要不要重读。
+    if let Ok(epoch) = state.account.request_epoch() {
+        directory::publish_directory(app, &state.directory, epoch);
+    }
 }
 
 /// 检查线程。
@@ -323,7 +352,7 @@ impl Destination for Libraries {
     }
 }
 
-fn require(app: &AppHandle) -> Result<State<'_, SubscriptionState>, CommandError> {
+fn require<R: Runtime>(app: &AppHandle<R>) -> Result<State<'_, SubscriptionState>, CommandError> {
     app.try_state::<SubscriptionState>().ok_or_else(unavailable)
 }
 
@@ -433,3 +462,6 @@ pub async fn subscription_mark_seen(app: AppHandle) -> Result<(), CommandError> 
     publish(&app);
     Ok(())
 }
+
+#[cfg(test)]
+mod command_event_tests;

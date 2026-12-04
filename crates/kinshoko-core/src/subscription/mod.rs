@@ -103,6 +103,47 @@ impl Target {
         }
     }
 
+    /// pixiv 画师订阅的画师 ID，按 pixiv 的写法（`"010"` 与 `"10"` 是同一位）；认不出的 ID 原样给出。
+    /// 不是画师订阅时为空。查重、目录与写入都按它认画师。
+    pub fn pixiv_artist(&self) -> Option<String> {
+        match self {
+            Target::PixivArtist { user_id } => {
+                Some(pixiv::normalize_user_id(user_id).unwrap_or_else(|| user_id.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    /// 存下前的写法：画师 ID 按 [`Self::pixiv_artist`] 归一，别的对象不变。
+    pub(crate) fn canonical(self) -> Target {
+        match self.pixiv_artist() {
+            Some(user_id) => Target::PixivArtist { user_id },
+            None => self,
+        }
+    }
+
+    /// 是不是同一个订阅对象：画师按画师（ID 归一后比），榜单按哪个榜（名次不同也算同一个），其余按整个对象。
+    pub fn same_subscription(&self, other: &Target) -> bool {
+        match (self, other) {
+            (Target::PixivArtist { .. }, Target::PixivArtist { .. }) => {
+                self.pixiv_artist() == other.pixiv_artist()
+            }
+            (
+                Target::PixivRanking {
+                    period: p,
+                    explicit: e,
+                    ..
+                },
+                Target::PixivRanking {
+                    period: q,
+                    explicit: f,
+                    ..
+                },
+            ) => p == q && e == f,
+            _ => self == other,
+        }
+    }
+
     /// 这个版本能订阅它：榜单的名次是可选的几档之一，R-18 榜没有月榜。
     pub fn is_valid(&self) -> bool {
         match self {

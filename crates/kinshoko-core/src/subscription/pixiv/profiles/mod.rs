@@ -30,16 +30,23 @@ pub enum ArtistDetail {
     Fresh {
         artist: ArtistSummary,
         bio: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        followed: Option<bool>,
     },
     Cached {
         artist: ArtistSummary,
         bio: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        followed: Option<bool>,
         #[ts(as = "crate::error_projection::ErrorKind")]
         reason: crate::error_projection::Failure,
     },
 }
 
 pub struct ProfileRead {
+    pub followed: Option<bool>,
     pub artist: ArtistSummary,
     pub bio: Option<String>,
     pub fallback: Option<SourceError>,
@@ -104,6 +111,7 @@ impl Profile {
         let bio = self.row.detail.as_ref().and_then(|d| d.value.bio.clone());
         let artist = self.row.summary(self.user_id);
         Ok(ProfileRead {
+            followed: None,
             artist,
             bio,
             fallback: reason,
@@ -237,6 +245,10 @@ struct Queue {
     rows: HashMap<String, Row>,
 }
 
+/// 资料写进库、画师目录的版本号跟着变了之后调（在资料线程里，不拿锁）：参数是写入时的这次登录。
+/// 应用外壳在这里把目录的新版本号推给界面；资料是异步落盘的，读资料的命令返回时还没写进去。
+pub type ProfilesCommitted = Arc<dyn Fn(RequestEpoch) + Send + Sync>;
+
 pub(super) struct Profiles {
     store: Arc<Store>,
     account: Arc<PixivAccount>,
@@ -246,7 +258,35 @@ pub(super) struct Profiles {
 }
 
 impl Profiles {
-    pub(super) fn new(store: Arc<Store>, account: Arc<PixivAccount>) -> Self {
+    pub(super) fn new(
+        store: Arc<Store>,
+        account: Arc<PixivAccount>,
+        committed: ProfilesCommitted,
+    ) -> Self {
+        let (profiles, signal) = Self::unstarted(store, account);
+        let (worker_store, worker_account, worker_queue) = (
+            profiles.store.clone(),
+            profiles.account.clone(),
+            profiles.queue.clone(),
+        );
+        if let Err(error) = std::thread::Builder::new()
+            .name("pixiv-profiles".into())
+            .spawn(move || {
+                while signal.recv().is_ok() {
+                    flush(&worker_store, &worker_account, &worker_queue, &*committed);
+                }
+            })
+        {
+            eprintln!("Pixiv artist profile cache writer could not start: {error}");
+        }
+        profiles
+    }
+
+    /// 还没有资料线程的一份：测试里自己调 `flush`，免得与资料线程抢着落盘。
+    fn unstarted(
+        store: Arc<Store>,
+        account: Arc<PixivAccount>,
+    ) -> (Self, std::sync::mpsc::Receiver<()>) {
         let last_observation = store.conn().query_row(
             "SELECT COALESCE(MAX(MAX(COALESCE(name_observed_at, 0), COALESCE(avatar_observed_at, 0),
                                      COALESCE(detail_observed_at, 0))), 0) FROM artist_profile",
@@ -255,25 +295,14 @@ impl Profiles {
         ).unwrap_or_default();
         let queue = Arc::new(Mutex::new(Queue::default()));
         let (wake, signal) = sync_channel(1);
-        let (worker_store, worker_account, worker_queue) =
-            (store.clone(), account.clone(), queue.clone());
-        if let Err(error) = std::thread::Builder::new()
-            .name("pixiv-profiles".into())
-            .spawn(move || {
-                while signal.recv().is_ok() {
-                    flush(&worker_store, &worker_account, &worker_queue);
-                }
-            })
-        {
-            eprintln!("Pixiv artist profile cache writer could not start: {error}");
-        }
-        Self {
+        let profiles = Self {
             store,
             account,
             queue,
             wake,
             sequence: Mutex::new(last_observation),
-        }
+        };
+        (profiles, signal)
     }
 
     pub(super) fn stamp(&self, now: i64) -> i64 {
@@ -411,33 +440,57 @@ fn disk_rows(store: &Store, ids: &[String]) -> Result<HashMap<String, Row>, Stor
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn flush(store: &Store, account: &PixivAccount, queue: &Mutex<Queue>) {
+fn flush(
+    store: &Store,
+    account: &PixivAccount,
+    queue: &Mutex<Queue>,
+    committed: &(dyn Fn(RequestEpoch) + Send + Sync),
+) {
     let (epoch, pending) = {
         let queue = queue.lock().unwrap_or_else(|err| err.into_inner());
         let Some(epoch) = queue.epoch else { return };
         (epoch, queue.rows.clone())
     };
-    if let Err(error) = write_rows(store, account, epoch, &pending) {
-        eprintln!("Pixiv artist profile cache write failed: {error}");
-        return;
+    let moved = match write_rows(store, account, epoch, &pending) {
+        Ok(moved) => moved,
+        Err(error) => {
+            eprintln!("Pixiv artist profile cache write failed: {error}");
+            return;
+        }
+    };
+    {
+        let mut queue = queue.lock().unwrap_or_else(|err| err.into_inner());
+        if queue.epoch == Some(epoch) {
+            queue.rows.retain(|id, row| pending.get(id) != Some(row));
+        }
     }
-    let mut queue = queue.lock().unwrap_or_else(|err| err.into_inner());
-    if queue.epoch == Some(epoch) {
-        queue.rows.retain(|id, row| pending.get(id) != Some(row));
+    // 名字或头像变了（目录版本号已随提交加一）：放开连接与队列的锁后再通知。
+    if moved {
+        committed(epoch);
     }
 }
 
+/// 写进库；提交了、且画师目录的版本号跟着变了（名字或头像变了，见迁移 0971）时返回 true。
+/// 换过号时不提交，返回 false。
 fn write_rows(
     store: &Store,
     account: &PixivAccount,
     epoch: RequestEpoch,
     pending: &HashMap<String, Row>,
-) -> Result<(), StoreError> {
+) -> Result<bool, StoreError> {
     if pending.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let mut conn = store.conn();
     let tx = conn.transaction()?;
+    let revision = |tx: &rusqlite::Transaction| {
+        tx.query_row(
+            "SELECT revision FROM artist_directory_revision WHERE id = 1",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+    };
+    let before = revision(&tx)?;
     {
         let mut stmt = tx.prepare_cached(
             "INSERT INTO artist_profile(source, user_id, name, avatar_url, bio, detail_fetched_at,
@@ -472,122 +525,15 @@ fn write_rows(
             ])?;
         }
     }
-    if let Ok(committed) = account.while_active(epoch, || tx.commit()) {
-        committed?;
+    let moved = revision(&tx)? != before;
+    match account.while_active(epoch, || tx.commit()) {
+        Ok(committed) => {
+            committed?;
+            Ok(moved)
+        }
+        Err(_) => Ok(false),
     }
-    Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-    use std::time::{Duration, SystemTime};
-
-    use serde_json::json;
-
-    use super::*;
-    use crate::subscription::pixiv::{Account, Session};
-
-    fn login(dir: &std::path::Path, id: &str) -> Arc<PixivAccount> {
-        let account = Arc::new(PixivAccount::open(dir, true));
-        account
-            .logged_in(Session {
-                access_token: "token".into(),
-                refresh_token: "refresh".into(),
-                expires_at: SystemTime::now() + Duration::from_secs(600),
-                account: Account {
-                    user_id: id.into(),
-                    name: "Name".into(),
-                    avatar: String::new(),
-                    explicit_allowed: false,
-                },
-            })
-            .unwrap();
-        account
-    }
-
-    #[test]
-    fn explicit_empty_bio_keeps_its_own_clock_and_public_fields_survive_reopen() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Arc::new(Store::open(dir.path()).unwrap());
-        let account = login(dir.path(), "1");
-        let epoch = account.request_epoch().unwrap();
-        let profiles = Profiles::new(store.clone(), account.clone());
-        let start = 7_000;
-        let (id, mut row) = Row::observe(
-            &json!({
-                "id": "0009",
-                "name": "  Original  ",
-                "profile_image_urls": {"medium": "https://i.pximg.net/user-profile/img/a.jpg"}
-            }),
-            profiles.stamp(start),
-        )
-        .unwrap();
-        row.set_detail(" \n ", profiles.stamp(start), start);
-        profiles.observe(epoch, [(id.clone(), row)]).unwrap();
-        let (_, late) = Row::observe(
-            &json!({ "id": 9, "name": "Old reply" }),
-            profiles.stamp(start) - 5,
-        )
-        .unwrap();
-        let (_, new) = Row::observe(&json!({
-            "id": 9, "name": "New name", "profile_image_urls": {"medium": "https://i.pximg.net/../bad.jpg"}
-        }), profiles.stamp(start + TTL - 10)).unwrap();
-        profiles
-            .observe(epoch, [(id.clone(), new), (id.clone(), late)])
-            .unwrap();
-        let read = || {
-            profiles
-                .read(epoch, std::slice::from_ref(&id))
-                .unwrap()
-                .remove(0)
-        };
-        assert!(!read().fresh_at(start - 1));
-        assert!(read().fresh_at(start + TTL - 1));
-        assert!(!read().fresh_at(start + TTL));
-        assert_eq!(read().into_read(None).unwrap().bio, None);
-        let cached = read().into_read(Some(SourceError::RateLimited)).unwrap();
-        assert_eq!(cached.artist.name.as_deref(), Some("New name"));
-        assert_eq!(
-            cached.artist.avatar.as_deref(),
-            Some("https://i.pximg.net/user-profile/img/a.jpg")
-        );
-        assert_eq!(cached.fallback, Some(SourceError::RateLimited));
-        flush(&store, &account, &profiles.queue);
-        drop(profiles);
-
-        let reopened = Arc::new(Store::open(dir.path()).unwrap());
-        let new_account = login(dir.path(), "2");
-        let epoch = new_account.request_epoch().unwrap();
-        let profiles = Profiles::new(reopened, new_account.clone());
-        let items = profiles
-            .summaries(epoch, &["9".into(), "10".into()])
-            .unwrap();
-        assert_eq!(items[0].name.as_deref(), Some("New name"));
-        assert_eq!(
-            items[1],
-            ArtistSummary {
-                user_id: "10".into(),
-                name: None,
-                avatar: None
-            }
-        );
-        let read = || profiles.read(epoch, &["9".into()]).unwrap().remove(0);
-        let (_, mut refreshed) =
-            Row::observe(&json!({ "id": 9 }), profiles.stamp(start - 1)).unwrap();
-        refreshed.set_detail(
-            "Text after clock rollback",
-            profiles.stamp(start - 1),
-            start - 1,
-        );
-        profiles.observe(epoch, [("9".into(), refreshed)]).unwrap();
-        assert_eq!(
-            read().into_read(None).unwrap().bio.as_deref(),
-            Some("Text after clock rollback")
-        );
-        new_account.set_enabled(false);
-        assert!(matches!(
-            profiles.summaries(epoch, &["9".into()]),
-            Err(SourceError::Cancelled)
-        ));
-    }
-}
+mod tests;

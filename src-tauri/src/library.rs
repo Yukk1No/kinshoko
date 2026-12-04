@@ -180,6 +180,26 @@ impl LibraryState {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn manage_library_state_for_test<R: Runtime>(app: &AppHandle<R>, device_dir: PathBuf) {
+    app.manage(LibraryState::new(device_dir, SafeMode::from(false)));
+}
+
+#[cfg(test)]
+pub(crate) fn create_library_for_test<R: Runtime>(
+    app: &AppHandle<R>,
+    root: &Path,
+    name: &str,
+) -> String {
+    app.state::<LibraryState>()
+        .session
+        .with_libraries(|device| device.create(root, name))
+        .expect("create a test library")
+        .info()
+        .id
+        .clone()
+}
+
 /// 取资源期间安全模式变了：通用的视角失效（`lensChanged`）。
 fn lens_changed(stale: LensStale) -> CommandError {
     WorkspaceLensError::from(stale).into()

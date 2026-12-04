@@ -175,12 +175,20 @@ mod subscription {
 
     use kinshoko_core::error_projection::ErrorKind;
     use kinshoko_core::subscription::StoreError;
+    use kinshoko_core::subscription::pixiv::directory::DirectoryError;
     use kinshoko_core::subscription::relocate::RelocateError;
 
     use super::CommandError;
 
     impl From<StoreError> for CommandError {
         fn from(error: StoreError) -> Self {
+            let text = error.to_string();
+            Self::new(error.into(), text)
+        }
+    }
+
+    impl From<DirectoryError> for CommandError {
+        fn from(error: DirectoryError) -> Self {
             let text = error.to_string();
             Self::new(error.into(), text)
         }
