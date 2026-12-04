@@ -257,6 +257,7 @@ const subscriptions: Translation<typeof zh> = {
     cancelSync: "Cancel reading",
     directoryReadFailedDetail: "Couldn't read follows: {{error}}",
     directoryReadFailed: "Couldn't read follows",
+    directorySyncCancelled: "Follow sync cancelled",
     retrySync: "Retry",
     directorySynced: "Follows synced",
     directoryNotSynced: "Read follows",

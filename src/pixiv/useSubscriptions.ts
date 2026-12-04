@@ -25,19 +25,9 @@ import {
 import { useSubscriptionOldImages, useSubscriptionPreviews } from "../subscriptions/subscriptionPreviewsMirror";
 import { useOptionalToast } from "../ui/Toast";
 import { displayName, rankingName } from "../subscriptions/rankingNames";
+import { pixivArtistKey, samePixivArtistId } from "../subscriptions/pixivArtistId";
+import { subscriptionWriteKey } from "../subscriptions/subscriptionWriteKey";
 import { invalidateCollected } from "./collectedLedger";
-
-/** 就地订阅时同一个目标共用的写入锁：开关、“关注”与撤销提示不会同时给它加两条。 */
-function keyOf(target: Subscription["target"]): string {
-  switch (target.kind) {
-    case "pixivArtist":
-      return `artist:${target.userId}`;
-    case "pixivRanking":
-      return target.explicit ? `ranking:${target.period}:explicit:${target.top}` : `ranking:${target.period}`;
-    case "pixivBookmarks":
-      return "bookmarks";
-  }
-}
 
 /** 就地打开榜单开关时收前几名；和“订阅榜单”对话框的默认一样。 */
 export const RANKING_TOP = 50;
@@ -94,7 +84,8 @@ export function useSubscriptions(safe = false, received: unknown = null) {
   const saved = useCallback((sub: Subscription) => acceptSavedLocalSubscriptions([sub]), []);
 
   const artist = useCallback(
-    (userId: string) => list?.find((s) => s.target.kind === "pixivArtist" && s.target.userId === userId),
+    (userId: string) =>
+      list?.find((s) => s.target.kind === "pixivArtist" && samePixivArtistId(s.target.userId, userId)),
     [list],
   );
   const ranking = useCallback(
@@ -171,9 +162,11 @@ export function useSubscriptions(safe = false, received: unknown = null) {
   const again = useCallback(
     (subs: Subscription[]) =>
       write(
-        subs.length === 1 ? keyOf(subs[0].target) : "again",
+        subs.length === 1 ? subscriptionWriteKey(subs[0].target) : "again",
         async () => {
-          const back = subs.filter((sub) => !latest.current?.some((s) => keyOf(s.target) === keyOf(sub.target)));
+          const back = subs.filter(
+            (sub) => !latest.current?.some((s) => subscriptionWriteKey(s.target) === subscriptionWriteKey(sub.target)),
+          );
           if (back.length) await restoreLocalSubscriptions(back);
         },
         "browse.subscribeFailed",
@@ -277,7 +270,16 @@ export function useSubscriptions(safe = false, received: unknown = null) {
    * 留在原处），提示上的“留在「旧库」”把图移回去；没有能移的图时，提示带“撤销”，把每条改回原来的库。
    */
   const setLibrary = useCallback(
-    async (subs: Subscription[], libraryId: string, newName?: string) => {
+    async (
+      subs: Subscription[],
+      libraryId: string,
+      newName?: string,
+      writeLibrary?: (
+        moving: Subscription[],
+        libraryId: string,
+        apply: (ids: string[], to: string) => Promise<void>,
+      ) => Promise<void>,
+    ) => {
       const moving = subs.filter((s) => s.libraryId !== libraryId);
       if (!moving.length) return true;
       const apply = async (ids: string[], to: string) => {
@@ -288,7 +290,8 @@ export function useSubscriptions(safe = false, received: unknown = null) {
         "library",
         async () => {
           const ids = moving.map((s) => s.id);
-          await apply(ids, libraryId);
+          if (writeLibrary) await writeLibrary(moving, libraryId, apply);
+          else await apply(ids, libraryId);
           // 忽略失败：移图没成不算改库失败，图留在旧库，卡片上还能“移过来”。
           report = await subscriptionMoveOld(ids).catch(() => null);
         },
@@ -329,7 +332,17 @@ export function useSubscriptions(safe = false, received: unknown = null) {
             void write(
               "library",
               async () => {
-                for (const [from, ids] of before) await apply(ids, from);
+                for (const [from, ids] of before) {
+                  if (!writeLibrary) {
+                    await apply(ids, from);
+                    continue;
+                  }
+                  const current = ids.flatMap((id) => {
+                    const subscription = moving.find((candidate) => candidate.id === id);
+                    return subscription ? [{ ...subscription, libraryId }] : [];
+                  });
+                  if (current.length) await writeLibrary(current, from, apply);
+                }
               },
               "browse.libraryFailed",
             ),
@@ -346,7 +359,10 @@ export function useSubscriptions(safe = false, received: unknown = null) {
    */
   const subscribeArtist = useCallback(
     async (who: Artist, like?: Subscription, { notify = false }: { notify?: boolean } = {}) => {
-      if (latest.current?.some((s) => s.target.kind === "pixivArtist" && s.target.userId === who.userId)) return true;
+      if (
+        latest.current?.some((s) => s.target.kind === "pixivArtist" && samePixivArtistId(s.target.userId, who.userId))
+      )
+        return true;
       const make = (libraryId: string): NewSubscription => ({
         target: { kind: "pixivArtist", userId: who.userId },
         name: who.name,
@@ -357,11 +373,11 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       });
       const done = like
         ? await write(
-            `artist:${who.userId}`,
+            pixivArtistKey(who.userId),
             async () => void (await addLocalSubscriptions([make(like.libraryId)])),
             "browse.subscribeFailed",
           )
-        : await subscribe(`artist:${who.userId}`, make);
+        : await subscribe(pixivArtistKey(who.userId), make);
       if (done && notify)
         toast?.show({
           title: t("browse.subscribedArtist", { name: who.name }),
@@ -375,7 +391,9 @@ export function useSubscriptions(safe = false, received: unknown = null) {
   /** 退订一位画师；按最新一份名单找（撤销提示晚些才点，名单可能已经变了）。不碰 pixiv 上的关注。 */
   const unsubscribeArtist = useCallback(
     async (userId: string) => {
-      const sub = latest.current?.find((s) => s.target.kind === "pixivArtist" && s.target.userId === userId);
+      const sub = latest.current?.find(
+        (s) => s.target.kind === "pixivArtist" && samePixivArtistId(s.target.userId, userId),
+      );
       return sub ? drop(sub) : true;
     },
     [drop],

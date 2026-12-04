@@ -10,6 +10,7 @@ import {
   acceptAddedLocalSubscriptions,
   acceptRemovedLocalSubscriptions,
 } from "../subscriptions/subscriptionListMirror";
+import { normalizePixivArtistId } from "../subscriptions/pixivArtistId";
 import { onSafeModeSetting } from "./tagsAndSearch";
 import { useBackendMirror, useMirrorErrorReport } from "./useBackendMirror";
 
@@ -107,22 +108,23 @@ export function acceptArtistDirectory(
   key: ArtistDirectoryKey,
   snapshot: ArtistDirectorySnapshot,
   sent: ArtistDirectoryStamp = artistDirectoryStamp(),
-): void {
-  if (fromEarlierLifecycle(sent)) return;
+): boolean {
+  if (fromEarlierLifecycle(sent)) return false;
   const { owner } = parseKey(key);
-  if (snapshot.context.ownerUserId !== owner) return;
+  if (snapshot.context.ownerUserId !== owner) return false;
   const { value: held, refreshing } = artistDirectoryMirror.snapshot(key);
-  if (held && held.revision > snapshot.revision) return;
+  if (held && held.revision > snapshot.revision) return false;
   const superseded = sent.setting !== settingGeneration || snapshot.revision < (notified.get(owner) ?? -1);
   if (superseded) {
     if (!refreshing) artistDirectoryMirror.invalidate(key);
-    return;
+    return false;
   }
   if (held?.context.safeMode && !snapshot.context.safeMode) {
     artistDirectoryMirror.invalidate(key);
-    return;
+    return false;
   }
   artistDirectoryMirror.accept(key, snapshot);
+  return true;
 }
 
 /** 此刻镜像里的目录；写入兜底要改手里的快照时读它，不用异步操作开始前的旧一份。 */
@@ -146,6 +148,8 @@ export type ArtistDirectory = MirrorSnapshot<ArtistDirectorySnapshot> & {
   sync: (intent: DirectoryIntent) => Promise<DirectorySync>;
   /** 订阅、改设置或退订一批画师；成功后的快照直接进镜像，报冲突时重读后把失败交回。 */
   setSubscriptions: (desired: DesiredArtist[]) => Promise<ArtistDirectorySnapshot>;
+  /** 读取失败后重新读这一份目录。 */
+  retry: () => void;
 };
 
 const EMPTY_OWNER = "";
@@ -172,19 +176,24 @@ export function useArtistDirectory({
     artistDirectorySync({ kind: "ensureFresh" }).catch(reportLatest);
   }, [ownerUserId, ensureFresh, reportLatest]);
   const sync = useCallback((intent: DirectoryIntent) => artistDirectorySync(intent), []);
+  const retry = useCallback(() => artistDirectoryMirror.invalidate(key), [key]);
   const setSubscriptions = useCallback(
     async (desired: DesiredArtist[]) => {
       const sent = artistDirectoryStamp();
       try {
         const next = await artistSubscriptionsSet(desired, safeMode);
-        acceptArtistDirectory(key, next, sent);
-        const touched = new Set(desired.map((row) => row.userId));
-        acceptAddedLocalSubscriptions(
-          next.rows.filter((row) => touched.has(row.userId) && row.subscription).map((row) => row.subscription!),
-        );
-        acceptRemovedLocalSubscriptions(
-          desired.flatMap((row) => (row.subscription === null && row.expected ? [row.expected.id] : [])),
-        );
+        const accepted = acceptArtistDirectory(key, next, sent);
+        const touched = new Set(desired.map((row) => normalizePixivArtistId(row.userId) ?? row.userId));
+        if (accepted) {
+          acceptAddedLocalSubscriptions(
+            next.rows
+              .filter((row) => touched.has(normalizePixivArtistId(row.userId) ?? row.userId) && row.subscription)
+              .map((row) => row.subscription!),
+          );
+          acceptRemovedLocalSubscriptions(
+            desired.flatMap((row) => (row.subscription === null && row.expected ? [row.expected.id] : [])),
+          );
+        }
         return next;
       } catch (error) {
         // 别处改过这些订阅：后端什么也没写、不会推版本号，自己重读最新的一份。
@@ -196,5 +205,5 @@ export function useArtistDirectory({
     },
     [key, safeMode],
   );
-  return useMemo(() => ({ ...snapshot, sync, setSubscriptions }), [snapshot, sync, setSubscriptions]);
+  return useMemo(() => ({ ...snapshot, sync, setSubscriptions, retry }), [snapshot, sync, setSubscriptions, retry]);
 }

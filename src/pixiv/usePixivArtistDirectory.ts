@@ -37,10 +37,9 @@ export function usePixivArtistDirectory({
   const directoryView = useArtistDirectoryView(directoryControl.rows);
   const subscribeThroughDirectory = useCallback(
     async (artist: Artist, subscription: ArtistOptions) => {
-      const row = directoryControl.byId.get(artist.userId);
-      await directory.setSubscriptions([{ userId: artist.userId, expected: row?.subscription ?? null, subscription }]);
+      await directory.setSubscriptions([{ userId: artist.userId, expected: null, subscription }]);
     },
-    [directory, directoryControl.byId],
+    [directory],
   );
   const tray = useMemo(
     () =>

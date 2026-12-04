@@ -190,22 +190,35 @@ beforeEach(() => {
           backlog: never;
         } | null;
       }[];
+      const normalized = (userId: string) => userId.replace(/^0+/, "") || "0";
+      const isArtist = (subscription: Subscription, userId: string) =>
+        subscription.target.kind === "pixivArtist" && normalized(subscription.target.userId) === normalized(userId);
       for (const row of desired) {
-        list = list.filter((s) => !(s.target.kind === "pixivArtist" && s.target.userId === row.userId));
+        const existing = list.find((subscription) => isArtist(subscription, row.userId));
+        list = list.filter((subscription) => !isArtist(subscription, row.userId));
         if (row.subscription) {
           list = [
             ...list,
-            stored(
-              {
-                target: { kind: "pixivArtist", userId: row.userId },
-                name: row.subscription.name,
-                libraryId: row.subscription.libraryId,
-                includeExplicit: row.subscription.includeExplicit,
-                includeManga: row.subscription.includeManga,
-                backlog: row.subscription.backlog,
-              },
-              `new-${row.userId}`,
-            ),
+            existing
+              ? {
+                  ...existing,
+                  name: row.subscription.name,
+                  libraryId: row.subscription.libraryId,
+                  includeExplicit: row.subscription.includeExplicit,
+                  includeManga: row.subscription.includeManga,
+                  backlog: row.subscription.backlog,
+                }
+              : stored(
+                  {
+                    target: { kind: "pixivArtist", userId: row.userId },
+                    name: row.subscription.name,
+                    libraryId: row.subscription.libraryId,
+                    includeExplicit: row.subscription.includeExplicit,
+                    includeManga: row.subscription.includeManga,
+                    backlog: row.subscription.backlog,
+                  },
+                  `new-${row.userId}`,
+                ),
           ];
         }
       }

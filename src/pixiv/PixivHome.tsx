@@ -455,10 +455,10 @@ function HomeCanvas({
           }}
         />
       )}
-      {status && addingArtist && (
+      {status && addingArtist && subs.list && directoryControl.rows && (
         <ArtistDialog
           status={status}
-          list={subs.list ?? []}
+          list={subs.list}
           onClose={() => setAddingArtist(false)}
           onAdded={subs.added}
           onSubscribeArtist={subscribeThroughDirectory}

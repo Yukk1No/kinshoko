@@ -50,19 +50,21 @@
 }
 
 .pw-dir-card.is-subscribed {
+  --pw-dir-lift: var(--canvas-card-lift);
   background: var(--canvas-card);
-  box-shadow: var(--canvas-card-lift);
+  box-shadow: var(--pw-dir-lift);
 }
 
 .pw-dir-card.is-subscribed:hover,
 .pw-dir-card.is-subscribed:focus-within {
+  --pw-dir-lift: var(--canvas-card-lift-hover);
   background: var(--canvas-card-hover);
-  box-shadow: var(--canvas-card-lift-hover);
 }
 
 .pw-dir-card.is-quiet {
+  --pw-dir-lift: var(--canvas-card-muted-edge);
   background: var(--canvas-card-muted);
-  box-shadow: var(--canvas-card-muted-edge);
+  box-shadow: var(--pw-dir-lift);
 }
 
 .pw-dir-card.is-quiet .pw-dir-thumbs {
@@ -76,8 +78,8 @@
 .pw-dir-card.is-quiet:hover,
 .pw-dir-card.is-quiet:focus-within,
 .pw-dir-card.is-quiet:focus-visible {
+  --pw-dir-lift: var(--canvas-card-muted-edge-hover);
   background: var(--canvas-card-muted-hover);
-  box-shadow: var(--canvas-card-muted-edge-hover);
 }
 
 .pw-dir-card.is-quiet:hover .pw-dir-thumbs,
@@ -95,7 +97,7 @@
 
 .pw-dir-card[data-selected] {
   box-shadow:
-    var(--canvas-card-lift),
+    var(--pw-dir-lift),
     0 0 0 2px var(--wall),
     0 0 0 4px var(--accent);
 }

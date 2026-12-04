@@ -236,6 +236,7 @@ export default {
     cancelSync: "取消读取",
     directoryReadFailedDetail: "无法读取关注：{{error}}",
     directoryReadFailed: "无法读取关注",
+    directorySyncCancelled: "读取关注已取消",
     retrySync: "重试",
     directorySynced: "关注已同步",
     directoryNotSynced: "读取关注",

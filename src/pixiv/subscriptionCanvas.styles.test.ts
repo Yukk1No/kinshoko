@@ -97,3 +97,23 @@ describe("单画师页卷首名片（订阅页补充件 §2.4）", () => {
     expect(artistCss).toMatch(/@container \(max-width: 359px\) \{\s*\.pw-artist-hero \{\s*margin: 0 8px 8px;/);
   });
 });
+
+describe("统一画师目录的多选描边", () => {
+  it("悬停与聚焦只换底色和基础投影变量，选中描边始终叠在最外层", () => {
+    expect(cssRule(directoryCss, ".pw-dir-card.is-subscribed")).toMatchObject({
+      "--pw-dir-lift": "var(--canvas-card-lift)",
+      "box-shadow": "var(--pw-dir-lift)",
+    });
+    expect(
+      cssRule(directoryCss, ".pw-dir-card.is-subscribed:hover,\n.pw-dir-card.is-subscribed:focus-within"),
+    ).toMatchObject({
+      "--pw-dir-lift": "var(--canvas-card-lift-hover)",
+    });
+    expect(
+      cssRule(directoryCss, ".pw-dir-card.is-subscribed:hover,\n.pw-dir-card.is-subscribed:focus-within")["box-shadow"],
+    ).toBeUndefined();
+    expect(cssRule(directoryCss, ".pw-dir-card[data-selected]")["box-shadow"].replace(/\s+/g, " ")).toBe(
+      "var(--pw-dir-lift), 0 0 0 2px var(--wall), 0 0 0 4px var(--accent)",
+    );
+  });
+});

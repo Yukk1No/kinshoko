@@ -36,9 +36,11 @@ describe("统一画师目录的批量撤销", () => {
     fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
     await waitFor(() => expect(fake.calls("artist_subscriptions_set")).toHaveLength(2));
     const { desired } = fake.calls("artist_subscriptions_set")[1].args as {
-      desired: { userId: string; subscription: unknown }[];
+      desired: { userId: string; expected: { id: string } | null; subscription: unknown }[];
     };
     expect(desired.map((row) => row.userId).sort()).toEqual(["88", "99"]);
+    expect(desired.find((row) => row.userId === "88")?.expected).toMatchObject({ id: "new-88" });
+    expect(desired.find((row) => row.userId === "99")?.expected).toMatchObject({ id: "new-99" });
     expect(desired.every((row) => row.subscription === null)).toBe(true);
     await act(async () => {});
     expect(fake.calls("artist_subscriptions_set")).toHaveLength(2);
@@ -83,13 +85,13 @@ describe("统一画师目录的批量撤销", () => {
     await act(async () => {});
     expect(fake.calls("artist_subscriptions_set")).toHaveLength(2);
   });
-  it("批量改库还在写时，Dock 的写入动作保持禁用", async () => {
+  it("批量改库走目录 CAS，搬图还没完时 Dock 的写入动作保持禁用", async () => {
     let release = () => {};
     fake.on(
-      "subscription_set_library",
+      "subscription_move_old",
       () =>
         new Promise<unknown>((resolve) => {
-          release = () => resolve([]);
+          release = () => resolve({ moved: 0, kept: 0, works: [] });
         }),
     );
     renderHome();
@@ -99,12 +101,79 @@ describe("统一画师目录的批量撤销", () => {
     const dock = await screen.findByRole("toolbar", { name: "已选 1 位" });
     fireEvent.click(within(dock).getByRole("button", { name: "改收进的库" }));
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "pixiv" }));
-    await waitFor(() => expect(fake.calls("subscription_set_library")).toHaveLength(1));
+    await waitFor(() => expect(fake.calls("artist_subscriptions_set")).toHaveLength(1));
+    const { desired } = fake.calls("artist_subscriptions_set")[0].args as {
+      desired: {
+        userId: string;
+        expected: { id: string; libraryId: string } | null;
+        subscription: { libraryId: string } | null;
+      }[];
+    };
+    expect(desired).toHaveLength(1);
+    expect(desired[0].expected).toMatchObject({ id: "s-2", libraryId: "L" });
+    expect(desired[0].subscription).toMatchObject({ libraryId: "P" });
+    expect(fake.calls("subscription_set_library")).toHaveLength(0);
     expect((within(dock).getByRole("button", { name: "改收进的库" }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(dock).getByRole("button", { name: "取消订阅" }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => release());
     await waitFor(() =>
       expect((within(dock).getByRole("button", { name: "取消订阅" }) as HTMLButtonElement).disabled).toBe(false),
     );
+  });
+
+  it("批量改库的撤销以改完后的记录做 expected", async () => {
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    fireEvent.keyDown(cards, { key: "a", ctrlKey: true });
+    const dock = await screen.findByRole("toolbar", { name: "已选 1 位" });
+    fireEvent.click(within(dock).getByRole("button", { name: "改收进的库" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "pixiv" }));
+    await waitFor(() => expect(fake.calls("artist_subscriptions_set")).toHaveLength(1));
+    fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(fake.calls("artist_subscriptions_set")).toHaveLength(2));
+    const { desired } = fake.calls("artist_subscriptions_set")[1].args as {
+      desired: {
+        expected: { id: string; libraryId: string } | null;
+        subscription: { libraryId: string } | null;
+      }[];
+    };
+    expect(desired[0].expected).toMatchObject({ id: "s-2", libraryId: "P" });
+    expect(desired[0].subscription).toMatchObject({ libraryId: "L" });
+    expect(fake.calls("subscription_set_library")).toHaveLength(0);
+  });
+
+  it("批量改库冲突时不落旧命令也不搬图，并重读目录", async () => {
+    fake.on("artist_subscriptions_set", () => {
+      throw { code: "subscriptionUnknown" };
+    });
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    fireEvent.keyDown(cards, { key: "a", ctrlKey: true });
+    const dock = await screen.findByRole("toolbar", { name: "已选 1 位" });
+    fireEvent.click(within(dock).getByRole("button", { name: "改收进的库" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "pixiv" }));
+    await waitFor(() => expect(fake.calls("artist_subscriptions_set")).toHaveLength(1));
+    await waitFor(() => expect(fake.calls("artist_directory_read").length).toBeGreaterThan(1));
+    expect(fake.calls("subscription_set_library")).toHaveLength(0);
+    expect(fake.calls("subscription_move_old")).toHaveLength(0);
+  });
+
+  it("登录失效时批量改库退回本机改库命令", async () => {
+    const expired = { code: "subscriptionSource", reason: { code: "loginExpired" } };
+    fake.on("artist_subscriptions_set", () => {
+      throw expired;
+    });
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    fireEvent.keyDown(cards, { key: "a", ctrlKey: true });
+    const dock = await screen.findByRole("toolbar", { name: "已选 1 位" });
+    fireEvent.click(within(dock).getByRole("button", { name: "改收进的库" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "pixiv" }));
+    await waitFor(() => expect(fake.calls("subscription_set_library")).toHaveLength(1));
+    expect(fake.calls("artist_subscriptions_set")).toHaveLength(1);
+    expect(fake.calls("subscription_set_library")[0].args).toEqual({ ids: ["s-2"], libraryId: "P" });
   });
 });

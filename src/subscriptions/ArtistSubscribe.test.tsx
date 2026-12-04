@@ -160,6 +160,16 @@ describe("订阅画师", () => {
     expect((within(again).getByRole("button", { name: "订阅" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("旧名单里的 010 与查到的 10 视为同一位已订阅画师", async () => {
+    backend([subscription("s-old", "Nanashi", { target: { kind: "pixivArtist", userId: "010" } })]);
+    fake.on("subscription_find_artist", () => ({ userId: "10", name: "Nanashi" }));
+    page(status());
+    const dialog = await openArtistDialog();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "画师主页链接或 ID" }), { target: { value: "10" } });
+    expect(await within(dialog).findByText("已经订阅了这位画师")).toBeTruthy();
+    expect((within(dialog).getByRole("button", { name: "订阅" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("查找期间改了输入，晚到的结果不算", async () => {
     backend();
     page(status());

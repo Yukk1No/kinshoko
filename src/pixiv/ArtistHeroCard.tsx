@@ -5,6 +5,7 @@ import type { ArtistDetail } from "../bindings/ArtistDetail";
 import type { Subscription } from "../bindings/Subscription";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { useLibraryOptions } from "../subscriptions/artistOptions";
+import { pixivArtistKey } from "../subscriptions/pixivArtistId";
 import { useWidth } from "../shell/paneFit";
 import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuSubmenu } from "../ui/Menu";
 import { Segmented } from "../ui/Segmented";
@@ -62,8 +63,8 @@ export function ArtistHeroCard({
   const subscribing =
     !subs?.ready ||
     (directoryControl
-      ? directoryControl.pending(`artist:${artist.userId}`)
-      : !!subs?.pending(`artist:${artist.userId}`));
+      ? directoryControl.pending(pixivArtistKey(artist.userId))
+      : !!subs?.pending(pixivArtistKey(artist.userId)));
   const subscribe = () =>
     void (
       directoryControl?.subscribeArtist(shownArtist, undefined, { notify: true }) ??

@@ -3,9 +3,11 @@ import { act, renderHook } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
+import type { Subscription } from "../bindings/Subscription";
 import { fakeBackend } from "../test/backend";
 import { isErrorCode } from "./commandError";
 import { useArtistDirectory } from "./useArtistDirectory";
+import { useLocalSubscriptions } from "../subscriptions/subscriptionListMirror";
 
 function row(userId: string): DirectoryArtist {
   return {
@@ -315,6 +317,58 @@ describe("统一画师目录镜像", () => {
     await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(1), { timeout: 3000 });
     expect(view.result.current.value).toBeNull();
     view.unmount();
+  });
+
+  it("被拒收的旧写回执不改本机订阅镜像", async () => {
+    const reads = heldReads(snapshot("1", 5, ["10"]));
+    const write = deferred<ArtistDirectorySnapshot>();
+    fakeBackend({
+      artist_directory_read: reads.read,
+      artist_directory_sync: SYNC,
+      artist_subscriptions_set: () => write.promise,
+      subscriptions: [],
+    });
+    const local = renderHook(() => useLocalSubscriptions());
+    await vi.waitFor(() => expect(local.result.current.value).toEqual([]));
+    const view = renderHook(() => useArtistDirectory({ ownerUserId: "1", safeMode: false, report: () => {} }));
+    await vi.waitFor(() => expect(view.result.current.value?.revision).toBe(5));
+    const options = {
+      name: "A10",
+      libraryId: "lib",
+      includeExplicit: true,
+      includeManga: false,
+      backlog: { kind: "newOnly" as const },
+    };
+    let sent: Promise<ArtistDirectorySnapshot> = Promise.resolve(snapshot("1", 0, []));
+    act(() => {
+      sent = view.result.current.setSubscriptions([{ userId: "10", expected: null, subscription: options }]);
+    });
+    // 写入在途中换了安全模式代次：这份回执会被目录层拒收。
+    await act(() => emit("safe-mode-setting", true));
+    await vi.waitFor(() => expect(reads.reads()).toBe(2));
+    const subscription: Subscription = {
+      id: "s-10",
+      target: { kind: "pixivArtist", userId: "10" },
+      name: "A10",
+      libraryId: "lib",
+      includeExplicit: true,
+      includeManga: false,
+      backlog: { kind: "newOnly" },
+      since: null,
+      skipped: 0,
+      createdAt: 0,
+      lastCheckedAt: null,
+      lastError: null,
+      lastFailedAt: null,
+    };
+    await act(async () => {
+      write.resolve({ ...snapshot("1", 6, []), rows: [{ ...row("10"), subscription }] });
+      await sent;
+    });
+    expect(view.result.current.value?.revision).toBe(5);
+    expect(local.result.current.value).toEqual([]);
+    view.unmount();
+    local.unmount();
   });
 
   it("没登录时不读、不请后端核对", async () => {

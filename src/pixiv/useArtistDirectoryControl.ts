@@ -15,20 +15,18 @@ import {
   type ArtistDirectory,
   type ArtistDirectoryStamp,
 } from "../ipc/useArtistDirectory";
+import { normalizePixivArtistId, pixivArtistKey, samePixivArtistId } from "../subscriptions/pixivArtistId";
 import type { Subscriptions } from "./useSubscriptions";
 
 export type DirectoryArtistHead = { userId: string; name: string };
 
 type RestoreArtist = { row: DirectoryArtistHead; subscription: Subscription };
+type ApplyLibrary = (ids: string[], to: string) => Promise<void>;
 
 export function isLoginExpiredError(error: unknown): boolean {
   if (!isErrorCode(error, "subscriptionSource")) return false;
   const source = error instanceof CommandFailure ? error.error : error;
   return (source as { reason?: { code?: unknown } }).reason?.code === "loginExpired";
-}
-
-function desiredOf(row: DirectoryArtist, subscription: ArtistOptions | null): DesiredArtist {
-  return { userId: row.userId, expected: row.subscription, subscription };
 }
 
 /**
@@ -71,7 +69,14 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
     () =>
       new Map(
         (subs.list ?? []).flatMap((subscription) =>
-          subscription.target.kind === "pixivArtist" ? [[subscription.target.userId, subscription] as const] : [],
+          subscription.target.kind === "pixivArtist"
+            ? [
+                [
+                  normalizePixivArtistId(subscription.target.userId) ?? subscription.target.userId,
+                  subscription,
+                ] as const,
+              ]
+            : [],
         ),
       ),
     [subs.list],
@@ -82,23 +87,34 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
   const rows = useMemo(() => {
     if (!snapshotRows || !subs.list) return snapshotRows;
     let changed = false;
-    const reconciled = snapshotRows.map((row) => {
-      const local =
-        (row.subscription ? localById.get(row.subscription.id) : undefined) ?? localByArtist.get(row.userId) ?? null;
-      if (local === row.subscription) return row;
-      changed = true;
-      const anotherRecord = !!(row.subscription && local && row.subscription.id !== local.id);
-      return {
-        ...row,
-        subscription: local,
-        received: anotherRecord ? 0 : row.received,
-        lastReceivedAt: anotherRecord ? null : row.lastReceivedAt,
-      };
-    });
+    const reconciled = snapshotRows
+      .flatMap((row) => {
+        const local =
+          (row.subscription ? localById.get(row.subscription.id) : undefined) ??
+          localByArtist.get(normalizePixivArtistId(row.userId) ?? row.userId) ??
+          null;
+        if (!local && row.follow === "none") {
+          changed = true;
+          return null;
+        }
+        if (local === row.subscription) return row;
+        changed = true;
+        const anotherRecord = !!(row.subscription && local && row.subscription.id !== local.id);
+        return {
+          ...row,
+          subscription: local,
+          received: anotherRecord ? 0 : row.received,
+          lastReceivedAt: anotherRecord ? null : row.lastReceivedAt,
+        };
+      })
+      .filter((row): row is DirectoryArtist => row !== null);
     return changed ? reconciled : snapshotRows;
   }, [snapshotRows, subs.list, localById, localByArtist]);
-  const byId = useMemo(() => new Map((rows ?? []).map((row) => [row.userId, row])), [rows]);
-  /** 轻提示上的“撤销”晚些才点：按那时的目录决定哪些还要反向写、expected 是什么。 */
+  const byId = useMemo(
+    () => new Map((rows ?? []).map((row) => [normalizePixivArtistId(row.userId) ?? row.userId, row])),
+    [rows],
+  );
+  /** 批量退订的“撤销”晚些才点：重新订阅前按那时的目录跳过已经订回来的画师。 */
   const latestRows = useRef(rows);
   latestRows.current = rows;
 
@@ -121,12 +137,15 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       if (!base) return;
       const key = artistDirectoryKey(base.context.ownerUserId, base.context.safeMode);
       const current = currentArtistDirectory(key) ?? base;
-      const removed = new Set(userIds);
+      const removed = new Set(userIds.map((userId) => normalizePixivArtistId(userId) ?? userId));
       acceptArtistDirectory(
         key,
         {
           ...current,
-          rows: current.rows.map((row) => (removed.has(row.userId) ? { ...row, subscription: null } : row)),
+          rows: current.rows.flatMap((row) => {
+            if (!removed.has(normalizePixivArtistId(row.userId) ?? row.userId)) return [row];
+            return row.follow === "none" ? [] : [{ ...row, subscription: null }];
+          }),
         },
         sent,
       );
@@ -156,6 +175,48 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
     [subs],
   );
 
+  /** 退订一批已经精确捕获的订阅：撤销晚些才点也用写入返回的那一条，不按画师重新读最新记录。 */
+  const unsubscribeCaptured = useCallback(
+    async (captured: readonly RestoreArtist[]): Promise<boolean> => {
+      if (!captured.length) return true;
+      const keys = captured.map(({ row }) => pixivArtistKey(row.userId));
+      const done = await mark(captured.length > 1 ? ["bulk", ...keys] : keys, async () => {
+        const sent = artistDirectoryStamp();
+        try {
+          await directory.setSubscriptions(
+            captured.map(({ row, subscription }) => ({
+              userId: row.userId,
+              expected: subscription,
+              subscription: null,
+            })),
+          );
+          return true;
+        } catch (error) {
+          if (!isLoginExpiredError(error)) {
+            fail(error, "browse.unsubscribeFailed");
+            return false;
+          }
+          const removed: string[] = [];
+          try {
+            for (const { row, subscription } of captured) {
+              await removeLocalSubscription(subscription);
+              removed.push(row.userId);
+            }
+            acceptLocalUnsubscribe(removed, sent);
+            return true;
+          } catch (fallbackError) {
+            // 已经删掉的本机订阅不能因后面一条失败而留在目录快照里；否则重试时记录已不在，也没有目录推送能纠正。
+            if (removed.length) acceptLocalUnsubscribe(removed, sent);
+            fail(fallbackError, "browse.unsubscribeFailed");
+            return false;
+          }
+        }
+      });
+      return done === true;
+    },
+    [acceptLocalUnsubscribe, directory, fail, mark],
+  );
+
   const subscribeArtist = useCallback(
     async (
       who: DirectoryArtistHead,
@@ -163,62 +224,55 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       { notify = false, libraryId = null }: { notify?: boolean; libraryId?: string | null } = {},
     ): Promise<boolean> => {
       if (!subs.ready) return false;
-      const row = byId.get(who.userId);
+      const id = normalizePixivArtistId(who.userId) ?? who.userId;
+      const row = byId.get(id);
       if (row?.subscription) return true;
       const subscription = optionsFor(who, like, libraryId);
       if (!subscription) {
         toast?.show({ title: t("browse.noLibrary"), tone: "info", timeout: 0 });
         return false;
       }
-      const key = `artist:${who.userId}`;
-      const done = await mark([key], async () => {
+      let created: Subscription | null = null;
+      const done = await mark([pixivArtistKey(who.userId)], async () => {
         try {
-          await directory.setSubscriptions([{ userId: who.userId, expected: row?.subscription ?? null, subscription }]);
+          const next = await directory.setSubscriptions([
+            { userId: who.userId, expected: row?.subscription ?? null, subscription },
+          ]);
+          created =
+            next.rows.find((candidate) => samePixivArtistId(candidate.userId, who.userId))?.subscription ?? null;
           return true;
         } catch (error) {
           fail(error, "browse.subscribeFailed");
           return false;
         }
       });
+      const written = created;
       if (done && notify) {
         toast?.show({
           title: t("browse.subscribedArtist", { name: who.name }),
-          action: { label: t("browse.undo"), onClick: () => void unsubscribeArtistRef.current(who.userId) },
+          action: written
+            ? {
+                label: t("browse.undo"),
+                onClick: () =>
+                  void unsubscribeCaptured([{ row: { userId: who.userId, name: who.name }, subscription: written }]),
+              }
+            : undefined,
         });
       }
       return done === true;
     },
-    [byId, directory, fail, mark, optionsFor, subs.ready, t, toast],
+    [byId, directory, fail, mark, optionsFor, subs.ready, t, toast, unsubscribeCaptured],
   );
 
   const unsubscribeArtist = useCallback(
     async (userId: string, { notify = false }: { notify?: boolean } = {}): Promise<boolean> => {
-      const row = byId.get(userId);
+      const id = normalizePixivArtistId(userId) ?? userId;
+      const row = byId.get(id);
       const subscription = row?.subscription ?? subs.artist(userId) ?? null;
       if (!subscription) return true;
-      const key = `artist:${userId}`;
-      const done = await mark([key], async () => {
-        const sent = artistDirectoryStamp();
-        try {
-          await directory.setSubscriptions([{ userId, expected: subscription, subscription: null }]);
-          return true;
-        } catch (error) {
-          if (isLoginExpiredError(error)) {
-            try {
-              await removeLocalSubscription(subscription);
-              acceptLocalUnsubscribe([userId], sent);
-              return true;
-            } catch (fallbackError) {
-              fail(fallbackError, "browse.unsubscribeFailed");
-              return false;
-            }
-          }
-          fail(error, "browse.unsubscribeFailed");
-          return false;
-        }
-      });
+      const name = row?.name ?? subscription.name;
+      const done = await unsubscribeCaptured([{ row: { userId, name }, subscription }]);
       if (done && notify) {
-        const name = row?.name ?? subscription.name;
         toast?.show({
           title: t("browse.unsubscribedArtist", { name }),
           action: {
@@ -227,12 +281,10 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
           },
         });
       }
-      return done === true;
+      return done;
     },
-    [byId, directory, fail, mark, subs, t, toast, acceptLocalUnsubscribe],
+    [byId, subs, t, toast, unsubscribeCaptured],
   );
-  const unsubscribeArtistRef = useRef(unsubscribeArtist);
-  unsubscribeArtistRef.current = unsubscribeArtist;
   const subscribeArtistRef = useRef(subscribeArtist);
   subscribeArtistRef.current = subscribeArtist;
 
@@ -242,7 +294,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       const desired: DesiredArtist[] = [];
       const keys: string[] = [];
       for (const { row, subscription: like } of restore) {
-        const current = latestRows.current?.find((candidate) => candidate.userId === row.userId);
+        const current = latestRows.current?.find((candidate) => samePixivArtistId(candidate.userId, row.userId));
         if (current?.subscription) continue;
         const head = current ?? row;
         const subscription = optionsFor(head, like, like.libraryId);
@@ -251,7 +303,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
           return false;
         }
         desired.push({ userId: row.userId, expected: current?.subscription ?? null, subscription });
-        keys.push(`artist:${row.userId}`);
+        keys.push(pixivArtistKey(row.userId));
       }
       if (!desired.length) return true;
       const done = await mark(["bulk", ...keys], async () => {
@@ -282,10 +334,17 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
         }
         desired.push({ userId: row.userId, expected: null, subscription });
       }
-      const keys = waiting.map((row) => `artist:${row.userId}`);
+      const keys = waiting.map((row) => pixivArtistKey(row.userId));
+      let created: RestoreArtist[] = [];
       const done = await mark(["bulk", ...keys], async () => {
         try {
-          await directory.setSubscriptions(desired);
+          const next = await directory.setSubscriptions(desired);
+          created = waiting.flatMap((row) => {
+            const subscription = next.rows.find((candidate) =>
+              samePixivArtistId(candidate.userId, row.userId),
+            )?.subscription;
+            return subscription ? [{ row, subscription }] : [];
+          });
           return true;
         } catch (error) {
           fail(error, "browse.subscribeFailed");
@@ -294,61 +353,31 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       });
       if (done) {
         const first = waiting[0];
+        const written = created;
         toast?.show({
           title:
             waiting.length === 1
               ? t("browse.subscribedArtist", { name: first.name })
               : t("browse.subscribedMany", { count: waiting.length }),
-          action: {
-            label: t("browse.undo"),
-            onClick: () => {
-              const current = waiting
-                .map((row) => latestRows.current?.find((candidate) => candidate.userId === row.userId))
-                .filter((row): row is DirectoryArtist => !!row);
-              void unsubscribeManyRef.current(current, { notify: false });
-            },
-          },
+          action: written.length
+            ? {
+                label: t("browse.undo"),
+                onClick: () => void unsubscribeCaptured(written),
+              }
+            : undefined,
         });
       }
       return done === true;
     },
-    [directory, fail, mark, optionsFor, subs.ready, t, toast],
+    [directory, fail, mark, optionsFor, subs.ready, t, toast, unsubscribeCaptured],
   );
 
   const unsubscribeMany = useCallback(
     async (targets: readonly DirectoryArtist[], { notify = true }: { notify?: boolean } = {}): Promise<boolean> => {
-      const subscribed = targets.filter((row) => row.subscription);
-      if (!subscribed.length) return true;
-      const keys = subscribed.map((row) => `artist:${row.userId}`);
-      const done = await mark(["bulk", ...keys], async () => {
-        const sent = artistDirectoryStamp();
-        try {
-          await directory.setSubscriptions(subscribed.map((row) => desiredOf(row, null)));
-          return true;
-        } catch (error) {
-          if (!isLoginExpiredError(error)) {
-            fail(error, "browse.unsubscribeFailed");
-            return false;
-          }
-          const removed: string[] = [];
-          try {
-            for (const row of subscribed) {
-              if (!row.subscription) continue;
-              await removeLocalSubscription(row.subscription);
-              removed.push(row.userId);
-            }
-            acceptLocalUnsubscribe(removed, sent);
-            return true;
-          } catch (fallbackError) {
-            // 已经删掉的本机订阅不能因后面一条失败而留在目录快照里；否则重试时记录已不在，也没有目录推送能纠正。
-            if (removed.length) acceptLocalUnsubscribe(removed, sent);
-            fail(fallbackError, "browse.unsubscribeFailed");
-            return false;
-          }
-        }
-      });
+      const restore = targets.flatMap((row) => (row.subscription ? [{ row, subscription: row.subscription }] : []));
+      if (!restore.length) return true;
+      const done = await unsubscribeCaptured(restore);
       if (done && notify) {
-        const restore = subscribed.map((row) => ({ row, subscription: row.subscription! }));
         toast?.show({
           title: t("browse.unsubscribedMany", { count: restore.length }),
           action: {
@@ -357,12 +386,56 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
           },
         });
       }
-      return done === true;
+      return done;
     },
-    [directory, fail, mark, resubscribeMany, t, toast, acceptLocalUnsubscribe],
+    [resubscribeMany, t, toast, unsubscribeCaptured],
   );
-  const unsubscribeManyRef = useRef(unsubscribeMany);
-  unsubscribeManyRef.current = unsubscribeMany;
+
+  /** 目录里批量改库的写入：先按每条捕获的订阅做 CAS；登录失效时统一写被后端拒绝，退回本机改库旧命令。 */
+  const writeLibraryThroughDirectory = useCallback(
+    async (moving: Subscription[], libraryId: string, apply: ApplyLibrary) => {
+      const artists = moving.flatMap((subscription) =>
+        subscription.target.kind === "pixivArtist" ? [{ subscription, userId: subscription.target.userId }] : [],
+      );
+      const others = moving.filter((subscription) => subscription.target.kind !== "pixivArtist");
+      if (artists.length) {
+        const desired: DesiredArtist[] = artists.map(({ subscription, userId }) => ({
+          userId,
+          expected: subscription,
+          subscription: {
+            name: subscription.name,
+            libraryId,
+            includeExplicit: subscription.includeExplicit,
+            includeManga: subscription.includeManga,
+            backlog: subscription.backlog,
+          },
+        }));
+        try {
+          await directory.setSubscriptions(desired);
+        } catch (error) {
+          if (!isLoginExpiredError(error)) throw error;
+          await apply(
+            artists.map(({ subscription }) => subscription.id),
+            libraryId,
+          );
+        }
+      }
+      if (others.length)
+        await apply(
+          others.map((subscription) => subscription.id),
+          libraryId,
+        );
+    },
+    [directory],
+  );
+
+  const setLibraryMany = useCallback(
+    (targets: readonly DirectoryArtist[], libraryId: string, newName?: string) => {
+      const subscriptions = targets.flatMap((row) => (row.subscription ? [row.subscription] : []));
+      return subs.setLibrary(subscriptions, libraryId, newName, writeLibraryThroughDirectory);
+    },
+    [subs, writeLibraryThroughDirectory],
+  );
 
   const pending = useCallback((key: string) => pendingKeys.has(key) || pendingKeys.has("bulk"), [pendingKeys]);
 
@@ -375,6 +448,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       unsubscribeArtist,
       subscribeMany,
       unsubscribeMany,
+      setLibraryMany,
       pending,
       ready: subs.ready,
       busy: pendingKeys.size > 0,
@@ -387,6 +461,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       unsubscribeArtist,
       subscribeMany,
       unsubscribeMany,
+      setLibraryMany,
       pending,
       subs.ready,
       pendingKeys.size,

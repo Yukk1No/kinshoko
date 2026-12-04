@@ -10,6 +10,7 @@ import { usePageKeymap } from "../keymap/usePageKeymap";
 import { CreateLibraryDialog } from "../library/CreateLibrary";
 import { sharedLibrary } from "./LibraryMenu";
 import { useSubscriptionsContext } from "./useSubscriptions";
+import { pixivArtistKey } from "../subscriptions/pixivArtistId";
 import { usePixivSelectionContext } from "./selectionReporting";
 import type { ArtistDirectoryControl } from "./useArtistDirectoryControl";
 import type { ArtistDirectoryView } from "./useArtistDirectoryView";
@@ -111,6 +112,8 @@ export function ArtistIndex({
   const now = Date.now();
   const virtual = useVirtualDirectory(rows.length, view.mode, density);
   const focusNext = useRef<string | null>(null);
+  const activeArtist = useRef<string | null>(null);
+  const keyboardEntry = useRef(false);
 
   usePageKeymap(SELECT_ALL_KEYS, () => setSelection((current) => selectAllSelection(current.model, ids)), {
     when: () => view.selecting && noOverlayOpen(),
@@ -143,7 +146,7 @@ export function ArtistIndex({
       subscribable: selectedRows.length - subscribedRows.length,
       unsubscribable: subscribedRows.length,
       onSubscribe: (libraryId) => void control.subscribeMany(selectedRows, libraryId),
-      onPickLibrary: (libraryId) => void subs?.setLibrary(subscriptions, libraryId),
+      onPickLibrary: (libraryId) => void control.setLibraryMany(selectedRows, libraryId),
       onCreateSubscriptionLibrary: () => setCreatingLibrary("subscribe"),
       onCreateLibrary: () => setCreatingLibrary("library"),
       onUnsubscribe: () => void control.unsubscribeMany(subscribedRows),
@@ -165,9 +168,20 @@ export function ArtistIndex({
     virtual.element?.querySelector<HTMLElement>(`[data-user-id="${id}"]`)?.focus();
   });
 
+  useLayoutEffect(() => {
+    const element = virtual.element;
+    if (!element || !keyboardEntry.current || element.contains(document.activeElement)) return;
+    if (!activeArtist.current || element.querySelector(`[data-user-id="${activeArtist.current}"]`)) return;
+    element.focus();
+  });
+
   // 本机订阅名单是订阅事实；第一次就读不到时不能把整份名录当成未订阅摆出来。
   if (subs?.failed) return <PixivStatus failed={subs.failed} retry={subs.retry} />;
-  if (!control.rows) return <div className="pw-empty">{t("browse.loading")}</div>;
+  if (!control.rows) {
+    if (control.directory.error)
+      return <PixivStatus failed={control.directory.error} retry={control.directory.retry} />;
+    return <div className="pw-empty">{t("browse.loading")}</div>;
+  }
   if (rows.length === 0) {
     return (
       <div className="pw-empty" role="status">
@@ -232,6 +246,7 @@ export function ArtistIndex({
     const element = virtual.element?.querySelector<HTMLElement>(`[data-user-id="${id}"]`);
     if (element) {
       element.focus();
+      element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       return true;
     }
     focusNext.current = id;
@@ -247,15 +262,27 @@ export function ArtistIndex({
         role="listbox"
         aria-label={t("browse.artists")}
         aria-multiselectable="true"
+        tabIndex={-1}
         data-mode={view.mode}
         data-selecting={view.selecting || undefined}
         style={
           { "--pw-dir-columns": virtual.columns, "--pw-dir-card-h": `${virtual.cardHeight}px` } as React.CSSProperties
         }
         onScroll={virtual.onScroll}
+        onFocusCapture={(event) => {
+          const card = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-user-id]") : null;
+          if (!card) return;
+          activeArtist.current = card.dataset.userId ?? null;
+          keyboardEntry.current = true;
+        }}
+        onBlurCapture={(event) => {
+          if (!(event.relatedTarget instanceof Node) || !virtual.element) return;
+          if (!virtual.element.contains(event.relatedTarget)) keyboardEntry.current = false;
+        }}
         onKeyDown={(event) => {
           const card = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-user-id]") : null;
-          if (card && focusMove(card.dataset.userId ?? "", event.key)) event.preventDefault();
+          const from = card?.dataset.userId ?? (event.target === event.currentTarget ? activeArtist.current : null);
+          if (from && focusMove(from, event.key)) event.preventDefault();
         }}
       >
         <li className="pw-dir-virtual" aria-hidden="true" style={{ height: virtual.totalHeight }} />
@@ -276,7 +303,7 @@ export function ArtistIndex({
                   mode={view.mode}
                   selecting={view.selecting}
                   selected={selection.selected.has(row.userId)}
-                  busy={control.pending(`artist:${row.userId}`) || !control.ready}
+                  busy={control.pending(pixivArtistKey(row.userId)) || !control.ready}
                   oldCount={
                     row.subscription
                       ? (subs?.old.get(row.subscription.id)?.reduce((sum, old) => sum + old.movable, 0) ?? 0)
@@ -303,12 +330,7 @@ export function ArtistIndex({
             const mode = creatingLibrary;
             setCreatingLibrary(null);
             if (mode === "subscribe") void control.subscribeMany(selectedRows, library.id);
-            else
-              void subs?.setLibrary(
-                selectedRows.map((row) => row.subscription).filter((s): s is Subscription => !!s),
-                library.id,
-                library.name,
-              );
+            else void control.setLibraryMany(selectedRows, library.id, library.name);
           }}
         />
       )}

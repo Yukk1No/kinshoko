@@ -184,7 +184,7 @@ describe("统一画师目录", () => {
     await waitFor(() => expect(screen.queryByRole("listbox", { name: "画师" })).toBeNull());
   });
 
-  it("登录失效时并行的两笔本地退订都留在目录快照里", async () => {
+  it("登录失效时并行的两笔本地退订都从目录里消失", async () => {
     setList([
       stored(
         {
@@ -232,12 +232,10 @@ describe("统一画师目录", () => {
     }
     await waitFor(() => expect(fake.calls("subscription_remove")).toHaveLength(2));
     await act(async () => releases[0]());
-    await waitFor(() => expect(within(cardOf(cards, "山田")).queryByRole("button", { name: "订阅" })).toBeTruthy());
+    await waitFor(() => expect(screen.queryByText("山田")).toBeNull());
+    expect(screen.getByText("白石")).toBeTruthy();
     await act(async () => releases[1]());
-    await waitFor(() => {
-      expect(within(cardOf(cards, "山田")).queryByRole("button", { name: "订阅" })).toBeTruthy();
-      expect(within(cardOf(cards, "白石")).queryByRole("button", { name: "订阅" })).toBeTruthy();
-    });
+    await waitFor(() => expect(screen.queryByText("白石")).toBeNull());
   });
 
   it("登录失效的批量退订中途失败时，已经退掉的画师也离开订阅态", async () => {
@@ -270,8 +268,8 @@ describe("统一画师目录", () => {
     const dock = await screen.findByRole("toolbar", { name: "已选 2 位" });
     fireEvent.click(within(dock).getByRole("button", { name: "取消订阅" }));
     await waitFor(() => expect(fake.calls("subscription_remove")).toHaveLength(2));
-    await waitFor(() => expect(within(cardOf(cards, "A 画师")).queryByRole("button", { name: "订阅" })).toBeTruthy());
-    expect(within(cardOf(cards, "B 画师")).queryByRole("button", { name: "订阅" })).toBeNull();
+    await waitFor(() => expect(screen.queryByText("A 画师")).toBeNull());
+    expect(screen.getByText("B 画师")).toBeTruthy();
   });
 
   it("目录快照在手里时改库，卡片也按本机订阅名单换成新图库", async () => {

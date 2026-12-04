@@ -390,6 +390,7 @@ impl Profiles {
             .collect())
     }
 
+    #[cfg(test)]
     pub(super) fn summaries(
         &self,
         epoch: RequestEpoch,

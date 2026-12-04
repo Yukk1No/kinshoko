@@ -187,6 +187,22 @@ function SyncState({ directory, compact = false }: { directory: DirectoryTopCont
     );
   }
   if (error) {
+    const cancelled = error.code === "subscriptionSource" && error.reason.code === "cancelled";
+    if (cancelled) {
+      const text = t("browse.directorySyncCancelled");
+      return (
+        <span className="pw-dir-sync" data-state="cancelled" title={compact ? text : undefined}>
+          {!compact && <span>{text}</span>}
+          <button type="button" aria-label={compact ? text : undefined} onClick={directory.onSyncFull}>
+            {compact ? (
+              <RotateCw size={13} strokeWidth={1.75} aria-hidden="true" trigger="none" />
+            ) : (
+              t("browse.retrySync")
+            )}
+          </button>
+        </span>
+      );
+    }
     return (
       <span
         className="pw-dir-sync is-warn"

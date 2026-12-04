@@ -17,6 +17,7 @@ import {
   useLibraryOptions,
   type ArtistChoices,
 } from "./artistOptions";
+import { normalizePixivArtistId } from "./pixivArtistId";
 import { displayName } from "./rankingNames";
 import { UnofficialMark } from "./UnofficialMark";
 
@@ -31,7 +32,11 @@ const FIND_DELAY_MS = 400;
 
 /** 已订阅的画师 ID。 */
 export function subscribedArtists(list: Subscription[]): Set<string> {
-  return new Set(list.flatMap((s) => (s.target.kind === "pixivArtist" ? [s.target.userId] : [])));
+  return new Set(
+    list.flatMap((s) =>
+      s.target.kind === "pixivArtist" ? [normalizePixivArtistId(s.target.userId) ?? s.target.userId] : [],
+    ),
+  );
 }
 
 /**
@@ -68,7 +73,7 @@ export function ArtistDialog({
   const chosen = { ...choices, libraryId: choices.libraryId || fallback };
   const showExplicit = explicitChoice(status);
   const found = lookup.kind === "found" ? lookup.artist : null;
-  const already = found !== null && subscribedArtists(list).has(found.userId);
+  const already = found !== null && subscribedArtists(list).has(normalizePixivArtistId(found.userId) ?? found.userId);
   const backlog = backlogOf(chosen);
 
   const find = useCallback((text: string) => {
