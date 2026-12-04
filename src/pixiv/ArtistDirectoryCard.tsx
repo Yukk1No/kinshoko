@@ -129,7 +129,7 @@ export function ArtistDirectoryCard({
     if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      activate();
+      activate({ ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey });
     }
   };
 

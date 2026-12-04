@@ -126,6 +126,24 @@ describe("统一画师目录", () => {
     expect(fake.calls("subscription_remove")[0].args).toEqual({ id: "s-2" });
   });
 
+  it("登录失效且没有目录快照时，本地订阅仍在目录里并能退订", async () => {
+    const expired = { code: "subscriptionSource", reason: { code: "loginExpired" } };
+    fake.on("artist_directory_read", () => {
+      throw expired;
+    });
+    fake.on("artist_subscriptions_set", () => {
+      throw expired;
+    });
+    renderHome();
+    const cards = await artistCards();
+    const card = cardOf(cards, "山田");
+    fireEvent.click(within(card).getByRole("button", { name: "更多操作：山田" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "取消订阅" }));
+    await waitFor(() => expect(fake.calls("subscription_remove")).toHaveLength(1));
+    expect(fake.calls("subscription_remove")[0].args).toEqual({ id: "s-2" });
+    await waitFor(() => expect(screen.queryByRole("listbox", { name: "画师" })).toBeNull());
+  });
+
   it("登录失效时并行的两笔本地退订都留在目录快照里", async () => {
     setList([
       stored(
@@ -182,6 +200,30 @@ describe("统一画师目录", () => {
     });
   });
 
+  it("还没收到图的新订阅不算已经安静了一个月", async () => {
+    setList([
+      {
+        ...stored(
+          {
+            target: { kind: "pixivArtist", userId: "2" },
+            name: "山田",
+            libraryId: "L",
+            includeExplicit: true,
+            includeManga: false,
+            backlog: { kind: "newOnly" },
+          },
+          "s-2",
+        ),
+        createdAt: Date.now() - 15 * 86_400_000,
+      },
+    ]);
+    renderHome();
+    await artistCards();
+    await chooseOption(screen.getByRole("combobox", { name: "按新图筛选" }), "1 个月以上没有新图");
+    expect(screen.queryByRole("listbox", { name: "画师" })).toBeNull();
+    expect(screen.getByText("没有符合筛选的画师")).toBeTruthy();
+  });
+
   it("看未订阅匹配时，同时清掉只描述订阅的图库与新图筛选", async () => {
     setExtraDirectoryArtists([followedRow("88", "白塔")]);
     renderHome();
@@ -212,6 +254,39 @@ describe("统一画师目录", () => {
       desired: { userId: string; subscription: unknown }[];
     };
     expect(desired.map((row) => row.userId).sort()).toEqual(["88", "99"]);
+  });
+
+  it("选择态按 Ctrl+Space 会累加选择，不会清掉之前选中的画师", async () => {
+    setExtraDirectoryArtists([followedRow("88", "白塔"), followedRow("99", "青柳")]);
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    fireEvent.keyDown(cardOf(cards, "白塔"), { key: " ", ctrlKey: true });
+    expect(await screen.findByRole("toolbar", { name: "已选 1 位" })).toBeTruthy();
+    fireEvent.keyDown(cardOf(cards, "青柳"), { key: " ", ctrlKey: true });
+    expect(await screen.findByRole("toolbar", { name: "已选 2 位" })).toBeTruthy();
+  });
+
+  it("筛选为空再恢复时，重新挂上的目录回到顶部窗口", async () => {
+    setExtraDirectoryArtists(Array.from({ length: 160 }, (_, index) => followedRow(`u${index}`, `画师${index}`)));
+    renderHome();
+    const cards = await artistCards();
+    await waitFor(() => expect(cards.querySelectorAll("[data-user-id]").length).toBeGreaterThan(0));
+    cards.scrollTop = 5000;
+    fireEvent.scroll(cards);
+    await waitFor(() => {
+      const first = cards.querySelector<HTMLElement>(".pw-dir-row");
+      expect(first?.style.transform).not.toBe("translateY(0px)");
+    });
+    const search = screen.getByRole("searchbox", { name: "按名字筛选画师" });
+    fireEvent.change(search, { target: { value: "没有这位画师" } });
+    await waitFor(() => expect(screen.queryByRole("listbox", { name: "画师" })).toBeNull());
+    fireEvent.change(search, { target: { value: "" } });
+    const again = await screen.findByRole("listbox", { name: "画师" });
+    await waitFor(() => {
+      const first = again.querySelector<HTMLElement>(".pw-dir-row");
+      expect(first?.style.transform).toBe("translateY(0px)");
+    });
   });
 
   it("目录窗口化渲染：上百位画师不同时挂进文档", async () => {

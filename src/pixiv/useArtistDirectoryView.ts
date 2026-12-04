@@ -39,7 +39,8 @@ export function useArtistDirectoryView(rows: readonly DirectoryArtist[] | null) 
       if (word && !`${row.name} ${row.userId}`.toLowerCase().includes(word)) return false;
       if (!row.subscription && (library || cutoff !== null)) return false;
       if (library && row.subscription?.libraryId !== library) return false;
-      if (cutoff !== null && (row.lastReceivedAt ?? 0) >= cutoff) return false;
+      const lastNewAt = row.lastReceivedAt ?? row.subscription?.createdAt ?? 0;
+      if (cutoff !== null && lastNewAt >= cutoff) return false;
       return true;
     });
     list.sort((a, b) => {

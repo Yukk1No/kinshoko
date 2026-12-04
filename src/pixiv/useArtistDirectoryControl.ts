@@ -19,7 +19,7 @@ import type { Subscriptions } from "./useSubscriptions";
 
 export type DirectoryArtistHead = { userId: string; name: string };
 
-function loginExpired(error: unknown): boolean {
+export function isLoginExpiredError(error: unknown): boolean {
   if (!isErrorCode(error, "subscriptionSource")) return false;
   const source = error instanceof CommandFailure ? error.error : error;
   return (source as { reason?: { code?: unknown } }).reason?.code === "loginExpired";
@@ -38,7 +38,30 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
   const toast = useOptionalToast();
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(new Set());
   const writing = useRef(new Set<string>());
-  const rows = directory.value?.rows ?? null;
+  // 登录失效时统一目录命令会被后端拒绝；本机订阅名单仍能读，用它在没有目录快照时撑起名录与速切托盘。
+  // 这些行不写回目录镜像：它们不是后端目录事实，本地订阅镜像删掉一条后这里跟着少一行。
+  const expiredLocalRows = useMemo<DirectoryArtist[] | null>(() => {
+    if (directory.value || !isLoginExpiredError(directory.error)) return null;
+    if (!subs.list) return null;
+    return subs.list.flatMap((subscription) => {
+      if (subscription.target.kind !== "pixivArtist") return [];
+      const preview = subs.previews.get(subscription.id);
+      return [
+        {
+          userId: subscription.target.userId,
+          name: subscription.name,
+          avatar: null,
+          follow: "unknown" as const,
+          followSeenAt: null,
+          subscription,
+          received: preview?.received ?? 0,
+          lastReceivedAt: preview?.lastReceivedAt ?? null,
+          previewWorks: [],
+        },
+      ];
+    });
+  }, [directory.value, directory.error, subs.list, subs.previews]);
+  const rows = directory.value?.rows ?? expiredLocalRows;
   const byId = useMemo(() => new Map((rows ?? []).map((row) => [row.userId, row])), [rows]);
 
   const mark = useCallback(async <T>(keys: string[], run: () => Promise<T>): Promise<T | null> => {
@@ -141,7 +164,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
           await directory.setSubscriptions([{ userId, expected: subscription, subscription: null }]);
           return true;
         } catch (error) {
-          if (loginExpired(error)) {
+          if (isLoginExpiredError(error)) {
             try {
               await removeLocalSubscription(subscription);
               acceptLocalUnsubscribe([userId], sent);
@@ -226,7 +249,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
           await directory.setSubscriptions(subscribed.map((row) => desiredOf(row, null)));
           return true;
         } catch (error) {
-          if (!loginExpired(error)) {
+          if (!isLoginExpiredError(error)) {
             fail(error, "browse.unsubscribeFailed");
             return false;
           }

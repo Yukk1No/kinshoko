@@ -34,6 +34,7 @@ function useVirtualDirectory(count: number, mode: "grid" | "list", density: numb
         width: element.clientWidth,
         height: element.clientHeight,
         top: Number.parseFloat(style.paddingTop) || 0,
+        scrollTop: element.scrollTop,
       }));
     };
     measure();
