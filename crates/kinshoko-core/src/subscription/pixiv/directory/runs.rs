@@ -279,14 +279,24 @@ fn persist_marker_intent(owner: Option<&str>, marker: &Path) -> Result<String, D
             "follow forget marker has no parent",
         ))
     })?;
-    let mut written = tempfile::NamedTempFile::new_in(dir).map_err(StoreError::Io)?;
-    written
-        .write_all(intent.as_bytes())
-        .map_err(StoreError::Io)?;
-    written.as_file().sync_all().map_err(StoreError::Io)?;
-    written
-        .persist(marker)
-        .map_err(|error| StoreError::Io(error.error))?;
+    let temporary = dir.join(format!(
+        ".pixiv-follow.forget.{}.tmp",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let written = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        file.write_all(intent.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temporary, marker)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written.map_err(StoreError::Io)?;
     Ok(intent)
 }
 
