@@ -351,6 +351,31 @@ describe("统一画师目录", () => {
     expect(desired.map((row) => row.userId).sort()).toEqual(["88", "99"]);
   });
 
+  it("本地订阅名单还没读到时，目录卡上的订阅先不点亮", async () => {
+    setExtraDirectoryArtists([followedRow("88", "白塔")]);
+    let release = () => {};
+    fake.on(
+      "subscriptions",
+      () =>
+        new Promise<unknown>((resolve) => {
+          release = () => resolve(list);
+        }),
+    );
+    renderHome();
+    const cards = await artistCards();
+    const button = within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(fake.calls("artist_subscriptions_set")).toHaveLength(0);
+    await waitFor(() => expect(fake.calls("subscriptions")).toHaveLength(1));
+    await act(async () => release());
+    await waitFor(() =>
+      expect((within(cardOf(cards, "白塔")).getByRole("button", { name: "订阅" }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
+  });
+
   it("选择态按 Ctrl+Space 会累加选择，不会清掉之前选中的画师", async () => {
     setExtraDirectoryArtists([followedRow("88", "白塔"), followedRow("99", "青柳")]);
     renderHome();

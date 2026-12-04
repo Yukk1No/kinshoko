@@ -19,6 +19,8 @@ import type { Subscriptions } from "./useSubscriptions";
 
 export type DirectoryArtistHead = { userId: string; name: string };
 
+type RestoreArtist = { row: DirectoryArtistHead; subscription: Subscription };
+
 export function isLoginExpiredError(error: unknown): boolean {
   if (!isErrorCode(error, "subscriptionSource")) return false;
   const source = error instanceof CommandFailure ? error.error : error;
@@ -96,6 +98,9 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
     return changed ? reconciled : snapshotRows;
   }, [snapshotRows, subs.list, localById, localByArtist]);
   const byId = useMemo(() => new Map((rows ?? []).map((row) => [row.userId, row])), [rows]);
+  /** 轻提示上的“撤销”晚些才点：按那时的目录决定哪些还要反向写、expected 是什么。 */
+  const latestRows = useRef(rows);
+  latestRows.current = rows;
 
   const mark = useCallback(async <T>(keys: string[], run: () => Promise<T>): Promise<T | null> => {
     if (keys.some((key) => writing.current.has(key))) return null;
@@ -157,6 +162,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       like?: Subscription | null,
       { notify = false, libraryId = null }: { notify?: boolean; libraryId?: string | null } = {},
     ): Promise<boolean> => {
+      if (!subs.ready) return false;
       const row = byId.get(who.userId);
       if (row?.subscription) return true;
       const subscription = optionsFor(who, like, libraryId);
@@ -182,7 +188,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       }
       return done === true;
     },
-    [byId, directory, fail, mark, optionsFor, t, toast],
+    [byId, directory, fail, mark, optionsFor, subs.ready, t, toast],
   );
 
   const unsubscribeArtist = useCallback(
@@ -230,8 +236,41 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
   const subscribeArtistRef = useRef(subscribeArtist);
   subscribeArtistRef.current = subscribeArtist;
 
+  /** 批量退订的撤销：每位的收取范围各自按退订前恢复，但仍合成一次目录写入。 */
+  const resubscribeMany = useCallback(
+    async (restore: readonly RestoreArtist[]): Promise<boolean> => {
+      const desired: DesiredArtist[] = [];
+      const keys: string[] = [];
+      for (const { row, subscription: like } of restore) {
+        const current = latestRows.current?.find((candidate) => candidate.userId === row.userId);
+        if (current?.subscription) continue;
+        const head = current ?? row;
+        const subscription = optionsFor(head, like, like.libraryId);
+        if (!subscription) {
+          toast?.show({ title: t("browse.noLibrary"), tone: "info", timeout: 0 });
+          return false;
+        }
+        desired.push({ userId: row.userId, expected: current?.subscription ?? null, subscription });
+        keys.push(`artist:${row.userId}`);
+      }
+      if (!desired.length) return true;
+      const done = await mark(["bulk", ...keys], async () => {
+        try {
+          await directory.setSubscriptions(desired);
+          return true;
+        } catch (error) {
+          fail(error, "browse.subscribeFailed");
+          return false;
+        }
+      });
+      return done === true;
+    },
+    [directory, fail, mark, optionsFor, t, toast],
+  );
+
   const subscribeMany = useCallback(
     async (targets: readonly DirectoryArtist[], libraryId?: string | null): Promise<boolean> => {
+      if (!subs.ready) return false;
       const waiting = targets.filter((row) => !row.subscription);
       if (!waiting.length) return true;
       const desired: DesiredArtist[] = [];
@@ -262,17 +301,22 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
               : t("browse.subscribedMany", { count: waiting.length }),
           action: {
             label: t("browse.undo"),
-            onClick: () => void Promise.all(waiting.map((row) => unsubscribeArtistRef.current(row.userId))),
+            onClick: () => {
+              const current = waiting
+                .map((row) => latestRows.current?.find((candidate) => candidate.userId === row.userId))
+                .filter((row): row is DirectoryArtist => !!row);
+              void unsubscribeManyRef.current(current, { notify: false });
+            },
           },
         });
       }
       return done === true;
     },
-    [directory, fail, mark, optionsFor, t, toast],
+    [directory, fail, mark, optionsFor, subs.ready, t, toast],
   );
 
   const unsubscribeMany = useCallback(
-    async (targets: readonly DirectoryArtist[]): Promise<boolean> => {
+    async (targets: readonly DirectoryArtist[], { notify = true }: { notify?: boolean } = {}): Promise<boolean> => {
       const subscribed = targets.filter((row) => row.subscription);
       if (!subscribed.length) return true;
       const keys = subscribed.map((row) => `artist:${row.userId}`);
@@ -303,21 +347,22 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
           }
         }
       });
-      if (done) {
+      if (done && notify) {
         const restore = subscribed.map((row) => ({ row, subscription: row.subscription! }));
         toast?.show({
           title: t("browse.unsubscribedMany", { count: restore.length }),
           action: {
             label: t("browse.undo"),
-            onClick: () =>
-              void Promise.all(restore.map(({ row, subscription }) => subscribeArtistRef.current(row, subscription))),
+            onClick: () => void resubscribeMany(restore),
           },
         });
       }
       return done === true;
     },
-    [directory, fail, mark, t, toast, acceptLocalUnsubscribe],
+    [directory, fail, mark, resubscribeMany, t, toast, acceptLocalUnsubscribe],
   );
+  const unsubscribeManyRef = useRef(unsubscribeMany);
+  unsubscribeManyRef.current = unsubscribeMany;
 
   const pending = useCallback((key: string) => pendingKeys.has(key) || pendingKeys.has("bulk"), [pendingKeys]);
 
@@ -331,6 +376,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       subscribeMany,
       unsubscribeMany,
       pending,
+      ready: subs.ready,
       busy: pendingKeys.size > 0,
     }),
     [
@@ -342,6 +388,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       subscribeMany,
       unsubscribeMany,
       pending,
+      subs.ready,
       pendingKeys.size,
     ],
   );

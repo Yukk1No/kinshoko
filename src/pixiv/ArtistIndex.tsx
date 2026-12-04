@@ -137,7 +137,7 @@ export function ArtistIndex({
     reportSelection?.(owner.current, {
       kind: "artists",
       count: selectedRows.length,
-      busy: control.busy,
+      busy: control.busy || !control.ready,
       libraryId: subscriptions.length ? sharedLibrary(subscriptions) : null,
       subscribable: selectedRows.length - subscribedRows.length,
       unsubscribable: subscribedRows.length,
@@ -273,7 +273,7 @@ export function ArtistIndex({
                   mode={view.mode}
                   selecting={view.selecting}
                   selected={selection.selected.has(row.userId)}
-                  busy={control.pending(`artist:${row.userId}`)}
+                  busy={control.pending(`artist:${row.userId}`) || !control.ready}
                   oldCount={
                     row.subscription
                       ? (subs?.old.get(row.subscription.id)?.reduce((sum, old) => sum + old.movable, 0) ?? 0)

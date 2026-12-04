@@ -59,9 +59,11 @@ export function ArtistHeroCard({
   const busy = feedback?.followPending(artist.userId) === true;
   const toggleFollow = () => void (following !== null && feedback?.setFollow(shownArtist, !following));
   const canSubscribe = Boolean(subs) && !subscription;
-  const subscribing = directoryControl
-    ? directoryControl.pending(`artist:${artist.userId}`)
-    : !subs?.ready || !!subs?.pending(`artist:${artist.userId}`);
+  const subscribing =
+    !subs?.ready ||
+    (directoryControl
+      ? directoryControl.pending(`artist:${artist.userId}`)
+      : !!subs?.pending(`artist:${artist.userId}`));
   const subscribe = () =>
     void (
       directoryControl?.subscribeArtist(shownArtist, undefined, { notify: true }) ??
