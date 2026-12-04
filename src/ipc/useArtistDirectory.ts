@@ -125,6 +125,11 @@ export function acceptArtistDirectory(
   artistDirectoryMirror.accept(key, snapshot);
 }
 
+/** 此刻镜像里的目录；写入兜底要改手里的快照时读它，不用异步操作开始前的旧一份。 */
+export function currentArtistDirectory(key: ArtistDirectoryKey): ArtistDirectorySnapshot | null {
+  return artistDirectoryMirror.snapshot(key).value;
+}
+
 export type ArtistDirectoryOptions = {
   /** 登录账号的 pixiv 用户 ID；没登录或订阅功能关着时为 null，不订阅、不读取。 */
   ownerUserId: string | null;

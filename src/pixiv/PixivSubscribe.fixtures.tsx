@@ -85,10 +85,14 @@ function directorySnapshot(safeMode = false) {
       },
     ];
   });
+  const subscribedIds = new Set(rows.map((row) => row.userId));
   return {
     context: { ownerUserId: "1", safeMode },
     revision: directoryRevision,
-    rows: [...rows, ...extraDirectoryArtists],
+    rows: [
+      ...rows,
+      ...extraDirectoryArtists.filter((row) => !subscribedIds.has((row as { userId?: string }).userId ?? "")),
+    ],
     sync: { complete: true, lastFullSyncAt: Date.now(), lastHeadCheckAt: null, running: null, error: null },
   };
 }

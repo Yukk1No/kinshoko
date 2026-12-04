@@ -1,16 +1,19 @@
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 
 export type DirectoryRelation = "all" | "subscribed" | "unsubscribed";
 export type DirectorySort = "name" | "recent" | "most";
 export type DirectoryMode = "grid" | "list";
 
-function byName(a: DirectoryArtist, b: DirectoryArtist) {
-  return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.userId.localeCompare(b.userId);
+function byName(a: DirectoryArtist, b: DirectoryArtist, collator: Intl.Collator) {
+  return collator.compare(a.name, b.name) || a.userId.localeCompare(b.userId);
 }
 
 /** 目录筛选与视图状态。图库与静默时长只描述订阅；勾上它们时未订阅的画师不出现在结果里。 */
 export function useArtistDirectoryView(rows: readonly DirectoryArtist[] | null) {
+  const { i18n } = useTranslation();
+  const collator = useMemo(() => new Intl.Collator(i18n.language), [i18n.language]);
   const [relation, setRelation] = useState<DirectoryRelation>("all");
   const [library, setLibrary] = useState("");
   const [quiet, setQuiet] = useState("0");
@@ -40,12 +43,12 @@ export function useArtistDirectoryView(rows: readonly DirectoryArtist[] | null) 
       return true;
     });
     list.sort((a, b) => {
-      if (sort === "recent") return (b.lastReceivedAt ?? 0) - (a.lastReceivedAt ?? 0) || byName(a, b);
-      if (sort === "most") return b.received - a.received || byName(a, b);
-      return byName(a, b);
+      if (sort === "recent") return (b.lastReceivedAt ?? 0) - (a.lastReceivedAt ?? 0) || byName(a, b, collator);
+      if (sort === "most") return b.received - a.received || byName(a, b, collator);
+      return byName(a, b, collator);
     });
     return list;
-  }, [rows, relation, search, library, quiet, sort]);
+  }, [rows, relation, search, library, quiet, sort, collator]);
 
   const unsubscribedMatches = useMemo(() => {
     if (!rows || relation === "unsubscribed" || !search.trim()) return 0;

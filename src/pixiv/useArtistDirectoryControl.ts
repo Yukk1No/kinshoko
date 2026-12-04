@@ -4,22 +4,25 @@ import type { ArtistOptions } from "../bindings/ArtistOptions";
 import type { DesiredArtist } from "../bindings/DesiredArtist";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
-import { errorText, CommandFailure } from "../ipc";
+import { CommandFailure, errorText, isErrorCode } from "../ipc";
 import { removeLocalSubscription } from "../subscriptions/subscriptionListMirror";
 import { useOptionalToast } from "../ui/Toast";
-import { acceptArtistDirectory, artistDirectoryKey, type ArtistDirectory } from "../ipc/useArtistDirectory";
+import {
+  acceptArtistDirectory,
+  artistDirectoryKey,
+  artistDirectoryStamp,
+  currentArtistDirectory,
+  type ArtistDirectory,
+  type ArtistDirectoryStamp,
+} from "../ipc/useArtistDirectory";
 import type { Subscriptions } from "./useSubscriptions";
 
 export type DirectoryArtistHead = { userId: string; name: string };
 
 function loginExpired(error: unknown): boolean {
+  if (!isErrorCode(error, "subscriptionSource")) return false;
   const source = error instanceof CommandFailure ? error.error : error;
-  return (
-    typeof source === "object" &&
-    source !== null &&
-    (source as { code?: unknown }).code === "subscriptionSource" &&
-    (source as { reason?: { code?: unknown } }).reason?.code === "loginExpired"
-  );
+  return (source as { reason?: { code?: unknown } }).reason?.code === "loginExpired";
 }
 
 function desiredOf(row: DirectoryArtist, subscription: ArtistOptions | null): DesiredArtist {
@@ -52,14 +55,20 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
 
   // 登录失效时的本地退订兜底走旧命令：统一目录读不了，但本机订阅记录已经删掉；按同一事实改写手里的目录快照。
   const acceptLocalUnsubscribe = useCallback(
-    (userIds: readonly string[]) => {
-      const current = directory.value;
-      if (!current) return;
+    (userIds: readonly string[], sent: ArtistDirectoryStamp) => {
+      const base = directory.value;
+      if (!base) return;
+      const key = artistDirectoryKey(base.context.ownerUserId, base.context.safeMode);
+      const current = currentArtistDirectory(key) ?? base;
       const removed = new Set(userIds);
-      acceptArtistDirectory(artistDirectoryKey(current.context.ownerUserId, current.context.safeMode), {
-        ...current,
-        rows: current.rows.map((row) => (removed.has(row.userId) ? { ...row, subscription: null } : row)),
-      });
+      acceptArtistDirectory(
+        key,
+        {
+          ...current,
+          rows: current.rows.map((row) => (removed.has(row.userId) ? { ...row, subscription: null } : row)),
+        },
+        sent,
+      );
     },
     [directory.value],
   );
@@ -127,6 +136,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       if (!subscription) return true;
       const key = `artist:${userId}`;
       const done = await mark([key], async () => {
+        const sent = artistDirectoryStamp();
         try {
           await directory.setSubscriptions([{ userId, expected: subscription, subscription: null }]);
           return true;
@@ -134,7 +144,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
           if (loginExpired(error)) {
             try {
               await removeLocalSubscription(subscription);
-              acceptLocalUnsubscribe([userId]);
+              acceptLocalUnsubscribe([userId], sent);
               return true;
             } catch (fallbackError) {
               fail(fallbackError, "browse.unsubscribeFailed");
@@ -211,6 +221,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       if (!subscribed.length) return true;
       const keys = subscribed.map((row) => `artist:${row.userId}`);
       const done = await mark(["bulk", ...keys], async () => {
+        const sent = artistDirectoryStamp();
         try {
           await directory.setSubscriptions(subscribed.map((row) => desiredOf(row, null)));
           return true;
@@ -221,7 +232,10 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
           }
           try {
             for (const row of subscribed) if (row.subscription) await removeLocalSubscription(row.subscription);
-            acceptLocalUnsubscribe(subscribed.map((row) => row.userId));
+            acceptLocalUnsubscribe(
+              subscribed.map((row) => row.userId),
+              sent,
+            );
             return true;
           } catch (fallbackError) {
             fail(fallbackError, "browse.unsubscribeFailed");

@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
 import { clickSelection, emptySelectionModel, selectAllSelection, type SelectionModel } from "../ui/selectionModel";
 import { usePixivDensity } from "./density";
 import { TARGET } from "../wall/wallShared";
+import { noOverlayOpen } from "../keymap/overlay";
+import { usePageKeymap } from "../keymap/usePageKeymap";
 import { CreateLibraryDialog } from "../library/CreateLibrary";
 import { sharedLibrary } from "./LibraryMenu";
 import { useSubscriptionsContext } from "./useSubscriptions";
@@ -17,30 +19,31 @@ const GRID_GAP = 8;
 const LIST_GAP = 6;
 const LIST_ROW = 48;
 const OVERSCAN = 2;
+const SELECT_ALL_KEYS = ["wall.selectAll"] as const;
 
 function useVirtualDirectory(count: number, mode: "grid" | "list", density: number) {
-  const ref = useRef<HTMLUListElement | null>(null);
+  const [element, setElement] = useState<HTMLUListElement | null>(null);
+  const ref = useCallback((node: HTMLUListElement | null) => setElement(node), []);
   const [box, setBox] = useState({ width: 0, height: 0, top: 0, scrollTop: 0 });
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
+    if (!element) return;
     const measure = () => {
-      const style = getComputedStyle(el);
+      const style = getComputedStyle(element);
       setBox((prev) => ({
         ...prev,
-        width: el.clientWidth,
-        height: el.clientHeight,
+        width: element.clientWidth,
+        height: element.clientHeight,
         top: Number.parseFloat(style.paddingTop) || 0,
       }));
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(el);
+    observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [element]);
   const onScroll = () => {
-    const el = ref.current;
-    if (el) setBox((prev) => (prev.scrollTop === el.scrollTop ? prev : { ...prev, scrollTop: el.scrollTop }));
+    if (element)
+      setBox((prev) => (prev.scrollTop === element.scrollTop ? prev : { ...prev, scrollTop: element.scrollTop }));
   };
   const padX = 32;
   let columns = 1;
@@ -60,6 +63,7 @@ function useVirtualDirectory(count: number, mode: "grid" | "list", density: numb
   const last = Math.min(rows - 1, Math.ceil((visibleTop + box.height) / rowHeight) + OVERSCAN);
   return {
     ref,
+    element,
     onScroll,
     columns,
     rowHeight,
@@ -69,9 +73,8 @@ function useVirtualDirectory(count: number, mode: "grid" | "list", density: numb
     last,
     totalHeight: rows > 0 ? rows * rowHeight - (mode === "grid" ? GRID_GAP : LIST_GAP) : 0,
     scrollToRow(row: number) {
-      const el = ref.current;
-      if (!el) return;
-      el.scrollTop = box.top + Math.max(0, row * rowHeight - rowHeight);
+      if (!element) return;
+      element.scrollTop = box.top + Math.max(0, row * rowHeight - rowHeight);
     },
   };
 }
@@ -106,6 +109,10 @@ export function ArtistIndex({
   const now = Date.now();
   const virtual = useVirtualDirectory(rows.length, view.mode, density);
   const focusNext = useRef<string | null>(null);
+
+  usePageKeymap(SELECT_ALL_KEYS, () => setSelection((current) => selectAllSelection(current.model, ids)), {
+    when: () => view.selecting && noOverlayOpen(),
+  });
 
   useEffect(() => {
     if (!view.selecting) {
@@ -153,7 +160,7 @@ export function ArtistIndex({
     const id = focusNext.current;
     if (!id) return;
     focusNext.current = null;
-    virtual.ref.current?.querySelector<HTMLElement>(`[data-user-id="${id}"]`)?.focus();
+    virtual.element?.querySelector<HTMLElement>(`[data-user-id="${id}"]`)?.focus();
   });
 
   if (!control.rows) return <div className="pw-empty">{t("browse.loading")}</div>;
@@ -170,7 +177,15 @@ export function ArtistIndex({
             : t("browse.noFilteredArtists")}
         </p>
         {view.unsubscribedMatches > 0 && (
-          <button type="button" className="pw-empty-link" onClick={() => view.setRelation("unsubscribed")}>
+          <button
+            type="button"
+            className="pw-empty-link"
+            onClick={() => {
+              view.setLibrary("");
+              view.setQuiet("0");
+              view.setRelation("unsubscribed");
+            }}
+          >
             {t("browse.showUnsubscribedMatches", { count: view.unsubscribedMatches })}
           </button>
         )}
@@ -210,7 +225,7 @@ export function ArtistIndex({
     const target = Math.max(0, Math.min(ids.length - 1, index + step));
     if (target === index) return true;
     const id = ids[target];
-    const element = virtual.ref.current?.querySelector<HTMLElement>(`[data-user-id="${id}"]`);
+    const element = virtual.element?.querySelector<HTMLElement>(`[data-user-id="${id}"]`);
     if (element) {
       element.focus();
       return true;
@@ -235,11 +250,6 @@ export function ArtistIndex({
         }
         onScroll={virtual.onScroll}
         onKeyDown={(event) => {
-          if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && view.selecting) {
-            event.preventDefault();
-            setSelection((current) => selectAllSelection(current.model, ids));
-            return;
-          }
           const card = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-user-id]") : null;
           if (card && focusMove(card.dataset.userId ?? "", event.key)) event.preventDefault();
         }}
