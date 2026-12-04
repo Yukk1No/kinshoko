@@ -22,11 +22,11 @@ use windows::Win32::UI::Input::Pointer::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, GWLP_USERDATA, GetWindowRect, HTCLIENT, MA_NOACTIVATE, PA_NOACTIVATE, PT_PEN,
-    PT_TOUCH, PostMessageW, SetCursor, SetWindowLongPtrW, WM_APP, WM_CAPTURECHANGED,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_NCDESTROY, WM_POINTERACTIVATE, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN,
-    WM_POINTERLEAVE, WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
-    WM_SETTINGCHANGE, WM_TIMER,
+    PT_TOUCH, PostMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, WM_APP,
+    WM_CAPTURECHANGED, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_POINTERACTIVATE,
+    WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERLEAVE, WM_POINTERUP, WM_POINTERUPDATE,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETTINGCHANGE, WM_TIMER,
 };
 
 use super::State;
@@ -194,6 +194,7 @@ fn slot_message(hwnd: HWND, data: &SlotData, msg: u32, wp: WPARAM, lp: LPARAM) -
             } else {
                 PointerButton::Secondary
             };
+            take_keys(hwnd);
             // SAFETY：本线程的窗口。
             unsafe { SetCapture(hwnd) };
             data.pressed.set(true);
@@ -270,13 +271,23 @@ fn slot_message(hwnd: HWND, data: &SlotData, msg: u32, wp: WPARAM, lp: LPARAM) -
         | WM_POINTERUPDATE
         | WM_POINTERUP
         | WM_POINTERLEAVE
-        | WM_POINTERCAPTURECHANGED => pen_or_touch(data, msg, (wp.0 & 0xffff) as u32),
+        | WM_POINTERCAPTURECHANGED => pen_or_touch(hwnd, data, msg, (wp.0 & 0xffff) as u32),
         _ => None,
     }
 }
 
+/// 按下钉图时，前台若是更高完整性的程序（例如管理员身份的终端），系统不把按键交给低级键盘钩子，
+/// 钉图快捷键就全收不到。这时让钉图成为前台，之后的按键交给本进程，钩子照常判断。前台是普通程序
+/// （绘画软件）或全屏程序时照旧不抢焦点。刚收到这次按下，系统允许本进程换前台。
+fn take_keys(hwnd: HWND) {
+    if super::foreground::should_take_keys() {
+        // SAFETY：本线程的槽窗口；失败时前台不变，只是快捷键仍收不到。
+        let _ = unsafe { SetForegroundWindow(hwnd) };
+    }
+}
+
 /// 笔和触摸的指针消息；鼠标（没开 `EnableMouseInPointer` 时不会来）交给系统。
-fn pen_or_touch(data: &SlotData, msg: u32, id: u32) -> Option<LRESULT> {
+fn pen_or_touch(hwnd: HWND, data: &SlotData, msg: u32, id: u32) -> Option<LRESULT> {
     let mut ty = Default::default();
     // SAFETY：出参由本函数持有。
     unsafe { GetPointerType(id, &mut ty) }.ok()?;
@@ -297,6 +308,7 @@ fn pen_or_touch(data: &SlotData, msg: u32, id: u32) -> Option<LRESULT> {
     }
     let event = match msg {
         WM_POINTERDOWN => {
+            take_keys(hwnd);
             data.contact.set(Some(id));
             let button = if kind == PointerKind::Pen && barrel(id) {
                 PointerButton::Secondary

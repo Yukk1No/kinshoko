@@ -29,10 +29,11 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::SetCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GetWindowLongW, HWND_TOPMOST, KillTimer, MSG,
-    PM_REMOVE, PeekMessageW, SET_WINDOW_POS_FLAGS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetCursor, SetTimer,
-    SetWindowLongW, SetWindowPos, TranslateMessage, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongW,
+    HWND_TOPMOST, KillTimer, MSG, PM_REMOVE, PeekMessageW, SET_WINDOW_POS_FLAGS, SWP_HIDEWINDOW,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SetCursor, SetForegroundWindow, SetTimer, SetWindowLongW, SetWindowPos, TranslateMessage,
+    WS_EX_LAYERED, WS_EX_TRANSPARENT,
 };
 
 use crate::displays::{Display, DisplayWatch};
@@ -273,7 +274,14 @@ impl State {
             return events;
         }
         self.commit();
+        // SAFETY：只读前台窗口句柄。
+        let foreground = unsafe { GetForegroundWindow() };
         for (old, new) in captures {
+            // 钉图为收快捷键当了前台（`proc::take_keys`）：换下的槽收起时前台会落回别的程序，先交给新槽。
+            if foreground == old {
+                // SAFETY：本线程的槽窗口；本进程是前台，可以换。
+                let _ = unsafe { SetForegroundWindow(new) };
+            }
             // 拖动中换窗：鼠标捕获交给新槽（笔和触摸的隐式捕获留在旧槽，旧槽等松开再收起）。
             if proc::holds_capture(old) {
                 // SAFETY：两个都是本线程的槽窗口；引用只在这里用。
