@@ -52,7 +52,13 @@ export function acceptSavedLocalSubscriptions(saved: Subscription[]) {
 }
 
 function acceptRemovedLocalSubscription(id: string) {
-  updateList((current) => current.filter((sub) => sub.id !== id));
+  acceptRemovedLocalSubscriptions([id]);
+}
+
+/** 别的统一写入口（画师目录批量写入）已经成功：把这些本机订阅从同一镜像里拿掉。 */
+export function acceptRemovedLocalSubscriptions(ids: readonly string[]) {
+  const removed = new Set(ids);
+  updateList((current) => current.filter((sub) => !removed.has(sub.id)));
 }
 
 /** 添加订阅并写进同一镜像；后端拒绝时不改镜像。 */

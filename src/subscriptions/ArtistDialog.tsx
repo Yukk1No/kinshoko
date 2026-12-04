@@ -4,6 +4,7 @@ import { DialogShell } from "../ui/DialogShell";
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
+import type { ArtistOptions } from "../bindings/ArtistOptions";
 import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { errorText } from "../ipc";
@@ -12,7 +13,6 @@ import {
   ArtistOptionFields,
   backlogOf,
   explicitChoice,
-  followingChoice,
   initialChoices,
   useLibraryOptions,
   type ArtistChoices,
@@ -36,21 +36,22 @@ export function subscribedArtists(list: Subscription[]): Set<string> {
 
 /**
  * 订阅画师（#369，草图 A）：输入画师主页链接或 ID 后自动查找，再选资料库、旧作收多少、漫画与 R-18。
- * 登录失效时也能添加（恢复登录后才查），但不出现 R-18 与从关注导入。
+ * 登录失效时也能添加（恢复登录后才查），但不出现 R-18。
  */
 export function ArtistDialog({
   status,
   list,
   onClose,
   onAdded,
-  onImport,
+  onSubscribeArtist,
 }: {
   status: SubscriptionStatus;
   list: Subscription[];
   /** 默认收进的资料库（当前打开的）。 */
   onClose: () => void;
   onAdded: (added: Subscription[]) => void;
-  onImport: () => void;
+  /** M3 的画师目录写入口；不给时保留旧的本地订阅添加路径（测试与旧入口）。 */
+  onSubscribeArtist?: (artist: Artist, subscription: ArtistOptions) => Promise<void>;
 }) {
   const { t } = useTranslation("subscriptions", { keyPrefix: "artist" });
   const { t: ts } = useTranslation("subscriptions");
@@ -91,16 +92,24 @@ export function ArtistDialog({
     if (!found || already || !backlog || !chosen.libraryId) return;
     setBusy(true);
     setError(null);
-    subscriptionAdd([
-      {
-        target: { kind: "pixivArtist", userId: found.userId },
-        name: found.name,
-        libraryId: chosen.libraryId,
-        includeExplicit: showExplicit ? chosen.includeExplicit : true,
-        includeManga: chosen.includeManga,
-        backlog,
-      },
-    ]).then(
+    const options: ArtistOptions = {
+      name: found.name,
+      libraryId: chosen.libraryId,
+      includeExplicit: showExplicit ? chosen.includeExplicit : true,
+      includeManga: chosen.includeManga,
+      backlog,
+    };
+    if (onSubscribeArtist) {
+      onSubscribeArtist(found, options).then(
+        () => onClose(),
+        (e) => {
+          setError(t("failed", { error: errorText(e) }));
+          setBusy(false);
+        },
+      );
+      return;
+    }
+    subscriptionAdd([{ target: { kind: "pixivArtist", userId: found.userId }, ...options }]).then(
       (added) => {
         onAdded(added);
         onClose();
@@ -133,11 +142,6 @@ export function ArtistDialog({
       className="subs-artist-dialog"
       footer={
         <>
-          {followingChoice(status) && (
-            <button type="button" className="k-btn is-quiet" disabled={busy} onClick={onImport}>
-              <span className="k-label">{t("importFollowing")}</span>
-            </button>
-          )}
           <span className="k-grow" />
           <button type="button" className="k-btn" disabled={busy} onClick={onClose}>
             <span className="k-label">{t("cancel")}</span>

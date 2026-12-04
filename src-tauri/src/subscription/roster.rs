@@ -71,12 +71,6 @@ pub async fn subscription_find_artist(
         .ok_or_else(|| CommandError::new(ErrorKind::ArtistNotFound, "no such pixiv artist"))
 }
 
-/// 登录账号在 pixiv 上关注的画师（#369 从 pixiv 关注导入）。
-#[tauri::command]
-pub async fn subscription_following(app: AppHandle) -> Result<Vec<Artist>, CommandError> {
-    ask_pixiv(&app, |source, _| source.following()).await
-}
-
 /// 添加订阅（可以一次几条，例如从关注导入）。已订阅过的对象报错，一条都不加；加好后马上检查。
 #[tauri::command]
 pub async fn subscription_add(

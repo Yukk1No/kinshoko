@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cssRule } from "../ui/cssRule";
 import artistCss from "./pixiv-artist.css?raw";
 import css from "./pixiv.css?raw";
+import directoryCss from "./artist-directory.css?raw";
 import materials from "../styles/tokens-materials.css?raw";
 
 // 订阅页的画布外框（订阅页补充件 §4）：jsdom 不排版，这里守住样式表里的几何。
@@ -19,7 +20,7 @@ describe("订阅页画布外框", () => {
       "padding-top": "var(--pw-top)",
       "padding-bottom": "var(--pw-bottom)",
     });
-    expect(cssRule(css, ".pw-artist-directory").padding).toBe("var(--pw-top) 0 var(--pw-bottom)");
+    expect(cssRule(directoryCss, ".pw-dir-index").padding).toBe("var(--pw-top) 16px var(--pw-bottom)");
     expect(cssRule(css, ".pw-results").padding).toBe("var(--pw-top) 0 var(--pw-bottom)");
     expect(css).not.toMatch(/\b(?:56|124)px 0/);
   });

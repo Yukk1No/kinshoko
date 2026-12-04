@@ -19,7 +19,7 @@
 | [buttons-and-dock.md](buttons-and-dock.md) | 导入、精确查找、图片大小浮岛、滑条、按钮层级与质感、Dock | 改按钮、工具条、浮岛 |
 | [window-frame-and-sidebar.md](window-frame-and-sidebar.md) | 自绘窗口框架、顶栏、侧栏的三段与三种行 | 改窗口外框、标题栏、侧栏 |
 | [main-window-material.md](main-window-material.md) | 桌面与纸、输入框的槽、顶栏、侧栏的文件夹视图、详情面板的空状态 | 改主窗口外观、顶栏、侧栏、输入框 |
-| [interaction-flows.md](interaction-flows.md) | 图库切换、侧栏、导入、提示、设置、图集、图片墙底部的浮动件与通知 | 改这些操作的流程 |
+| [interaction-flows.md](interaction-flows.md) | 图库切换、侧栏、导入、提示、设置、图集、参考组索引、订阅页、图片墙底部的浮动件与通知 | 改这些操作的流程 |
 | [interface-text-rules.md](interface-text-rules.md) | 界面文字的名称、描述与用词规则 | 写或审界面文字 |
 | [interface-terms.md](interface-terms.md) | 该用的词与不用的词，按主题列 | 给按钮、菜单、提示起名或改词；写设计文档 |
 | [brand-invariants.md](brand-invariants.md) | logo、封印书等不能改的部分 | 动到品牌元素 |

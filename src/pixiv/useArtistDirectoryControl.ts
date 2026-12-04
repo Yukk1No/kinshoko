@@ -1,0 +1,276 @@
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { ArtistOptions } from "../bindings/ArtistOptions";
+import type { DesiredArtist } from "../bindings/DesiredArtist";
+import type { DirectoryArtist } from "../bindings/DirectoryArtist";
+import type { Subscription } from "../bindings/Subscription";
+import { errorText, CommandFailure } from "../ipc";
+import { removeLocalSubscription } from "../subscriptions/subscriptionListMirror";
+import { useOptionalToast } from "../ui/Toast";
+import { acceptArtistDirectory, artistDirectoryKey, type ArtistDirectory } from "../ipc/useArtistDirectory";
+import type { Subscriptions } from "./useSubscriptions";
+
+export type DirectoryArtistHead = { userId: string; name: string };
+
+function loginExpired(error: unknown): boolean {
+  const source = error instanceof CommandFailure ? error.error : error;
+  return (
+    typeof source === "object" &&
+    source !== null &&
+    (source as { code?: unknown }).code === "subscriptionSource" &&
+    (source as { reason?: { code?: unknown } }).reason?.code === "loginExpired"
+  );
+}
+
+function desiredOf(row: DirectoryArtist, subscription: ArtistOptions | null): DesiredArtist {
+  return { userId: row.userId, expected: row.subscription, subscription };
+}
+
+/**
+ * 画师订阅的统一写入口（#970）：画师目录卡、卷首与批量动作都走 `artist_subscriptions_set`，后端在一个事务里
+ * 改完一批并回目录快照。登录失效时新接口被拒绝；本地退订按契约退回旧的 `subscription_remove`，其他写入不绕过。
+ */
+export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subscriptions) {
+  const { t } = useTranslation("subscriptions");
+  const toast = useOptionalToast();
+  const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(new Set());
+  const writing = useRef(new Set<string>());
+  const rows = directory.value?.rows ?? null;
+  const byId = useMemo(() => new Map((rows ?? []).map((row) => [row.userId, row])), [rows]);
+
+  const mark = useCallback(async <T>(keys: string[], run: () => Promise<T>): Promise<T | null> => {
+    if (keys.some((key) => writing.current.has(key))) return null;
+    for (const key of keys) writing.current.add(key);
+    setPendingKeys(new Set(writing.current));
+    try {
+      return await run();
+    } finally {
+      for (const key of keys) writing.current.delete(key);
+      setPendingKeys(new Set(writing.current));
+    }
+  }, []);
+
+  // 登录失效时的本地退订兜底走旧命令：统一目录读不了，但本机订阅记录已经删掉；按同一事实改写手里的目录快照。
+  const acceptLocalUnsubscribe = useCallback(
+    (userIds: readonly string[]) => {
+      const current = directory.value;
+      if (!current) return;
+      const removed = new Set(userIds);
+      acceptArtistDirectory(artistDirectoryKey(current.context.ownerUserId, current.context.safeMode), {
+        ...current,
+        rows: current.rows.map((row) => (removed.has(row.userId) ? { ...row, subscription: null } : row)),
+      });
+    },
+    [directory.value],
+  );
+
+  const fail = useCallback(
+    (error: unknown, key: "browse.subscribeFailed" | "browse.unsubscribeFailed") => {
+      toast?.error(t(key, { error: errorText(error) }));
+    },
+    [t, toast],
+  );
+
+  const optionsFor = useCallback(
+    (who: DirectoryArtistHead, like?: Subscription | null, libraryId?: string | null): ArtistOptions | null => {
+      const library = libraryId ?? like?.libraryId ?? subs.libraryFor("pixivArtist");
+      if (!library) return null;
+      return {
+        name: who.name,
+        libraryId: library,
+        includeExplicit: like?.includeExplicit ?? true,
+        includeManga: like?.includeManga ?? false,
+        backlog: { kind: "newOnly" },
+      };
+    },
+    [subs],
+  );
+
+  const subscribeArtist = useCallback(
+    async (
+      who: DirectoryArtistHead,
+      like?: Subscription | null,
+      { notify = false, libraryId = null }: { notify?: boolean; libraryId?: string | null } = {},
+    ): Promise<boolean> => {
+      const row = byId.get(who.userId);
+      if (row?.subscription) return true;
+      const subscription = optionsFor(who, like, libraryId);
+      if (!subscription) {
+        toast?.show({ title: t("browse.noLibrary"), tone: "info", timeout: 0 });
+        return false;
+      }
+      const key = `artist:${who.userId}`;
+      const done = await mark([key], async () => {
+        try {
+          await directory.setSubscriptions([{ userId: who.userId, expected: row?.subscription ?? null, subscription }]);
+          return true;
+        } catch (error) {
+          fail(error, "browse.subscribeFailed");
+          return false;
+        }
+      });
+      if (done && notify) {
+        toast?.show({
+          title: t("browse.subscribedArtist", { name: who.name }),
+          action: { label: t("browse.undo"), onClick: () => void unsubscribeArtistRef.current(who.userId) },
+        });
+      }
+      return done === true;
+    },
+    [byId, directory, fail, mark, optionsFor, t, toast],
+  );
+
+  const unsubscribeArtist = useCallback(
+    async (userId: string, { notify = false }: { notify?: boolean } = {}): Promise<boolean> => {
+      const row = byId.get(userId);
+      const subscription = row?.subscription ?? subs.artist(userId) ?? null;
+      if (!subscription) return true;
+      const key = `artist:${userId}`;
+      const done = await mark([key], async () => {
+        try {
+          await directory.setSubscriptions([{ userId, expected: subscription, subscription: null }]);
+          return true;
+        } catch (error) {
+          if (loginExpired(error)) {
+            try {
+              await removeLocalSubscription(subscription);
+              acceptLocalUnsubscribe([userId]);
+              return true;
+            } catch (fallbackError) {
+              fail(fallbackError, "browse.unsubscribeFailed");
+              return false;
+            }
+          }
+          fail(error, "browse.unsubscribeFailed");
+          return false;
+        }
+      });
+      if (done && notify) {
+        const name = row?.name ?? subscription.name;
+        toast?.show({
+          title: t("browse.unsubscribedArtist", { name }),
+          action: {
+            label: t("browse.undo"),
+            onClick: () => void subscribeArtistRef.current({ userId, name }, subscription),
+          },
+        });
+      }
+      return done === true;
+    },
+    [byId, directory, fail, mark, subs, t, toast, acceptLocalUnsubscribe],
+  );
+  const unsubscribeArtistRef = useRef(unsubscribeArtist);
+  unsubscribeArtistRef.current = unsubscribeArtist;
+  const subscribeArtistRef = useRef(subscribeArtist);
+  subscribeArtistRef.current = subscribeArtist;
+
+  const subscribeMany = useCallback(
+    async (targets: readonly DirectoryArtist[], libraryId?: string | null): Promise<boolean> => {
+      const waiting = targets.filter((row) => !row.subscription);
+      if (!waiting.length) return true;
+      const desired: DesiredArtist[] = [];
+      for (const row of waiting) {
+        const subscription = optionsFor(row, null, libraryId);
+        if (!subscription) {
+          toast?.show({ title: t("browse.noLibrary"), tone: "info", timeout: 0 });
+          return false;
+        }
+        desired.push({ userId: row.userId, expected: null, subscription });
+      }
+      const keys = waiting.map((row) => `artist:${row.userId}`);
+      const done = await mark(["bulk", ...keys], async () => {
+        try {
+          await directory.setSubscriptions(desired);
+          return true;
+        } catch (error) {
+          fail(error, "browse.subscribeFailed");
+          return false;
+        }
+      });
+      if (done) {
+        const first = waiting[0];
+        toast?.show({
+          title:
+            waiting.length === 1
+              ? t("browse.subscribedArtist", { name: first.name })
+              : t("browse.subscribedMany", { count: waiting.length }),
+          action: {
+            label: t("browse.undo"),
+            onClick: () => void Promise.all(waiting.map((row) => unsubscribeArtistRef.current(row.userId))),
+          },
+        });
+      }
+      return done === true;
+    },
+    [directory, fail, mark, optionsFor, t, toast],
+  );
+
+  const unsubscribeMany = useCallback(
+    async (targets: readonly DirectoryArtist[]): Promise<boolean> => {
+      const subscribed = targets.filter((row) => row.subscription);
+      if (!subscribed.length) return true;
+      const keys = subscribed.map((row) => `artist:${row.userId}`);
+      const done = await mark(["bulk", ...keys], async () => {
+        try {
+          await directory.setSubscriptions(subscribed.map((row) => desiredOf(row, null)));
+          return true;
+        } catch (error) {
+          if (!loginExpired(error)) {
+            fail(error, "browse.unsubscribeFailed");
+            return false;
+          }
+          try {
+            for (const row of subscribed) if (row.subscription) await removeLocalSubscription(row.subscription);
+            acceptLocalUnsubscribe(subscribed.map((row) => row.userId));
+            return true;
+          } catch (fallbackError) {
+            fail(fallbackError, "browse.unsubscribeFailed");
+            return false;
+          }
+        }
+      });
+      if (done) {
+        const restore = subscribed.map((row) => ({ row, subscription: row.subscription! }));
+        toast?.show({
+          title: t("browse.unsubscribedMany", { count: restore.length }),
+          action: {
+            label: t("browse.undo"),
+            onClick: () =>
+              void Promise.all(restore.map(({ row, subscription }) => subscribeArtistRef.current(row, subscription))),
+          },
+        });
+      }
+      return done === true;
+    },
+    [directory, fail, mark, t, toast, acceptLocalUnsubscribe],
+  );
+
+  const pending = useCallback((key: string) => pendingKeys.has(key) || pendingKeys.has("bulk"), [pendingKeys]);
+
+  return useMemo(
+    () => ({
+      directory,
+      rows,
+      byId,
+      subscribeArtist,
+      unsubscribeArtist,
+      subscribeMany,
+      unsubscribeMany,
+      pending,
+      busy: pendingKeys.size > 0,
+    }),
+    [
+      directory,
+      rows,
+      byId,
+      subscribeArtist,
+      unsubscribeArtist,
+      subscribeMany,
+      unsubscribeMany,
+      pending,
+      pendingKeys.size,
+    ],
+  );
+}
+
+export type ArtistDirectoryControl = ReturnType<typeof useArtistDirectoryControl>;

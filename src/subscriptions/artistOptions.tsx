@@ -47,11 +47,6 @@ export function explicitChoice(status: SubscriptionStatus): boolean {
   return status.login.state === "loggedIn" && status.login.account.explicitAllowed;
 }
 
-/** 从 pixiv 关注导入只在登录着时出现。 */
-export function followingChoice(status: SubscriptionStatus): boolean {
-  return status.login.state === "loggedIn";
-}
-
 /** 能收进去的资料库（开着、在线的）。`allOptions` 另带离线的登记，供选择菜单把它们列为禁用项。 */
 export function useLibraryOptions() {
   const { providers, ready } = useSaveDestination();
@@ -273,8 +268,8 @@ export function KindSwitches({
 }
 
 /**
- * 资料库、旧作、漫画与 R-18 几行。`backlogAs` 为 cards 时旧作是三张单选卡片（订阅画师），为 select 时是下拉
- * （从关注导入，免得对话框太高），为空时不显示（订阅设置里不改旧作与资料库）。
+ * 资料库、旧作、漫画与 R-18 几行。`backlogAs` 为 cards 时旧作是三张单选卡片（订阅画师），为空时不显示
+ * （订阅设置里不改旧作与资料库）。
  */
 export function ArtistOptionFields({
   value,
@@ -285,14 +280,12 @@ export function ArtistOptionFields({
 }: {
   value: ArtistChoices;
   onChange: (value: ArtistChoices) => void;
-  backlogAs: "cards" | "select" | null;
+  backlogAs: "cards" | null;
   showExplicit: boolean;
   disabled?: boolean;
 }) {
   const { t } = useTranslation("subscriptions", { keyPrefix: "artist" });
   const set = (patch: Partial<ArtistChoices>) => onChange({ ...value, ...patch });
-  const recentCount =
-    backlogOf({ ...value, backlog: "recent" })?.kind === "recent" ? Number(value.recentCount) : RECENT_DEFAULT;
   return (
     <>
       {backlogAs && (
@@ -318,22 +311,6 @@ export function ArtistOptionFields({
             all: t("all"),
           }}
         />
-      )}
-      {backlogAs === "select" && (
-        <div className="k-field">
-          <span className="k-section-label">{t("backlog")}</span>
-          <Select
-            label={t("backlog")}
-            disabled={disabled}
-            value={value.backlog}
-            onChange={(backlog) => set({ backlog, recentCount: String(recentCount) })}
-            options={[
-              { value: "newOnly", label: t("newOnly") },
-              { value: "recent", label: t("recentOption", { count: recentCount }) },
-              { value: "all", label: t("all") },
-            ]}
-          />
-        </div>
       )}
       <KindSwitches value={value} onChange={set} showExplicit={showExplicit} disabled={disabled} />
     </>

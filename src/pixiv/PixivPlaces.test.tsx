@@ -83,6 +83,12 @@ beforeEach(() => {
     scrolls += 1;
   };
   fake = fakeBackend({
+    subscription_status: {
+      enabled: true,
+      login: { state: "loggedIn", account: { userId: "1", name: "me", explicit: true } },
+      checking: false,
+      newCount: 0,
+    },
     subscription_browse: (args) => {
       const feed = args.feed as Feed;
       return { works: [work(feedId(feed), { userId: "77", name: "小林" })], next: null } satisfies WorksPage;
@@ -158,8 +164,8 @@ describe("订阅页的去处", () => {
   it("画师是订阅了的画师（不含榜单和收藏夹），按名字排；点一位看作品，可换漫画，再回到名单", async () => {
     render(<PixivHome safe={false} />);
     fireEvent.click(place("画师"));
-    const list = await screen.findByRole("list", { name: "画师" });
-    const names = [...list.querySelectorAll(".pw-artist-name")].map((b) => b.textContent);
+    const list = await screen.findByRole("listbox", { name: "画师" });
+    const names = [...list.querySelectorAll(".pw-dir-name")].map((b) => b.textContent);
     expect(names).toEqual(["阿部", "山田"]);
     fireEvent.click(within(list).getByRole("button", { name: "看 山田 的作品" }));
     expect(screen.getByRole("heading", { name: "山田" })).toBeTruthy();
@@ -173,7 +179,7 @@ describe("订阅页的去处", () => {
     const top = screen.getByRole("group", { name: "去处选项" });
     expect(top.textContent).toBe("画师");
     fireEvent.click(place("返回画师"));
-    await screen.findByRole("list", { name: "画师" });
+    await screen.findByRole("listbox", { name: "画师" });
   });
 
   it("还没订阅画师时说明", async () => {

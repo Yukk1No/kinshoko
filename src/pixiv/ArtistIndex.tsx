@@ -1,365 +1,294 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent } from "react";
-import { ArrowLeft, History, Plus, Search, UserPlus } from "kubai-icons-react/line";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Artist } from "../bindings/Artist";
+import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
-import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
-import { keymapRegistry } from "../keymap/registry";
-import { ArtistDialog } from "../subscriptions/ArtistDialog";
-import { useLibraryOptions } from "../subscriptions/artistOptions";
-import { FollowingDialog } from "../subscriptions/FollowingDialog";
-import { Select } from "../ui/Select";
-import { clickSelection, emptySelectionModel, selectAllSelection, type SelectionModifiers } from "../ui/selectionModel";
+import { clickSelection, emptySelectionModel, selectAllSelection, type SelectionModel } from "../ui/selectionModel";
+import { usePixivDensity } from "./density";
 import { TARGET } from "../wall/wallShared";
-import { ArtistCard, ResubscribeButton } from "./ArtistCard";
-import { DAY, lastNew, type ArtistIndexCard } from "./artistIndexShared";
-import { sharedLibrary, useLibraryChange } from "./LibraryMenu";
-import { PixivStatus } from "./Status";
-import { usePixivSelectionContext } from "./selectionReporting";
+import { CreateLibraryDialog } from "../library/CreateLibrary";
+import { sharedLibrary } from "./LibraryMenu";
 import { useSubscriptionsContext } from "./useSubscriptions";
+import { usePixivSelectionContext } from "./selectionReporting";
+import type { ArtistDirectoryControl } from "./useArtistDirectoryControl";
+import type { ArtistDirectoryView } from "./useArtistDirectoryView";
+import { ArtistDirectoryCard } from "./ArtistDirectoryCard";
 
-/** 筛选里的“多久没有新图”，按天。 */
-const QUIET = ["0", "60", "90", "180"] as const;
-type Quiet = (typeof QUIET)[number];
-type Sort = "name" | "recent" | "most";
-/** 图库筛选里“已取消订阅的”那一项的值（不会和图库 ID 撞）。 */
-const GONE = "\u0000gone";
+const GRID_GAP = 8;
+const LIST_GAP = 6;
+const LIST_ROW = 48;
+const OVERSCAN = 2;
 
-type Card = ArtistIndexCard;
+function useVirtualDirectory(count: number, mode: "grid" | "list", density: number) {
+  const ref = useRef<HTMLUListElement | null>(null);
+  const [box, setBox] = useState({ width: 0, height: 0, top: 0, scrollTop: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const style = getComputedStyle(el);
+      setBox((prev) => ({
+        ...prev,
+        width: el.clientWidth,
+        height: el.clientHeight,
+        top: Number.parseFloat(style.paddingTop) || 0,
+      }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const onScroll = () => {
+    const el = ref.current;
+    if (el) setBox((prev) => (prev.scrollTop === el.scrollTop ? prev : { ...prev, scrollTop: el.scrollTop }));
+  };
+  const padX = 32;
+  let columns = 1;
+  let rowHeight = LIST_ROW + LIST_GAP;
+  let cardHeight = LIST_ROW;
+  if (mode === "grid") {
+    const inner = Math.max(0, box.width - padX);
+    columns = Math.max(1, Math.floor((inner + GRID_GAP) / (density + GRID_GAP)));
+    const cardWidth = columns > 0 ? (inner - GRID_GAP * (columns - 1)) / columns : density;
+    const thumbWidth = Math.max(1, (cardWidth - 16 - 6) / 3);
+    cardHeight = Math.ceil((thumbWidth * 4) / 3 + 109);
+    rowHeight = cardHeight + GRID_GAP;
+  }
+  const rows = Math.ceil(count / columns);
+  const visibleTop = Math.max(0, box.scrollTop - box.top);
+  const first = Math.max(0, Math.floor(visibleTop / rowHeight) - OVERSCAN);
+  const last = Math.min(rows - 1, Math.ceil((visibleTop + box.height) / rowHeight) + OVERSCAN);
+  return {
+    ref,
+    onScroll,
+    columns,
+    rowHeight,
+    cardHeight,
+    rows,
+    first,
+    last,
+    totalHeight: rows > 0 ? rows * rowHeight - (mode === "grid" ? GRID_GAP : LIST_GAP) : 0,
+    scrollToRow(row: number) {
+      const el = ref.current;
+      if (!el) return;
+      el.scrollTop = box.top + Math.max(0, row * rowHeight - rowHeight);
+    },
+  };
+}
 
 /**
- * “画师”页的名单（#461，维护者 2026-11-22 认可的订阅入口）：订阅了的画师一张卡片一位，带最近几个作品的缩略图，
- * 认不出名字也能认出画风。这里就是管理画师订阅的地方：⋯ 里改收进的库、收哪些作品、取消订阅；“选择”以后可以对筛出来
- * 的一批一起改库或取消订阅。这次取消的画师留在“已取消订阅的”里，可以重新订阅。
- *
- * 缩略图先用本机已收的图；还没收过的画师，卡片滚进来时再读 pixiv 上最新的几张。
+ * 统一画师名录（#970/M3）：网格与列表共享同一份目录行，按窗口渲染上千位画师。选择以画师 ID 记，
+ * 因此已订阅与未订阅可以一起框进同一个批量订阅 Dock。
  */
 export function ArtistIndex({
-  safe,
-  status,
-  filter,
-  onFilter,
-  onArtist,
+  control,
+  view,
+  onOpenArtist,
   onSettings,
 }: {
-  safe: boolean;
-  status: SubscriptionStatus | null;
-  filter: string;
-  onFilter?: (filter: string) => void;
-  onArtist: (artist: Artist) => void;
+  control: ArtistDirectoryControl;
+  view: ArtistDirectoryView;
+  onOpenArtist: (artist: { userId: string; name: string }) => void;
   onSettings?: (subscription: Subscription) => void;
 }) {
-  const { t, i18n } = useTranslation("subscriptions");
-  const subs = useSubscriptionsContext();
-  const libraries = useLibraryOptions();
-  const [library, setLibrary] = useState("");
-  const [quiet, setQuiet] = useState<Quiet>("0");
-  const [sort, setSort] = useState<Sort>("name");
-  const [selecting, setSelecting] = useState(false);
-  const [selection, setSelection] = useState(() => ({ model: emptySelectionModel, picked: new Set<string>() }));
-  const picked = selection.picked;
-  const [dialog, setDialog] = useState<"add" | "import" | null>(null);
-
-  const list = subs?.list;
-  const gone = subs?.gone;
-  const previews = subs?.previews;
-  const cards = useMemo<Card[] | null>(() => {
-    if (!list) return null;
-    const card = (s: Subscription, isGone: boolean): Card | null =>
-      s.target.kind === "pixivArtist"
-        ? {
-            artist: { userId: s.target.userId, name: s.name },
-            subscription: s,
-            preview: previews?.get(s.id),
-            gone: isGone,
-          }
-        : null;
-    return [...list.map((s) => card(s, false)), ...(gone ?? []).map((s) => card(s, true))].filter(
-      (c): c is Card => c !== null,
-    );
-  }, [list, gone, previews]);
-
-  const shown = useMemo(() => {
-    if (!cards) return null;
-    const word = filter.trim().toLocaleLowerCase();
-    const now = Date.now();
-    const days = Number(quiet);
-    const collator = new Intl.Collator(i18n.language);
-    return (
-      cards
-        .filter((c) => (library === GONE ? c.gone : !c.gone && (!library || c.subscription.libraryId === library)))
-        .filter((c) => !word || c.artist.name.toLocaleLowerCase().includes(word) || c.artist.userId === word)
-        // 还没收过图的，从订阅那天算起。
-        .filter((c) => !days || now - (lastNew(c) ?? c.subscription.createdAt) >= days * DAY)
-        .sort((a, b) =>
-          sort === "recent"
-            ? (lastNew(b) ?? 0) - (lastNew(a) ?? 0)
-            : sort === "most"
-              ? (b.preview?.received ?? 0) - (a.preview?.received ?? 0)
-              : collator.compare(a.artist.name, b.artist.name),
-        )
-    );
-  }, [cards, filter, library, quiet, sort, i18n.language]);
-
-  // 在“已取消订阅的”里把最后一位订回来了：回到全部图库，不留在一个已经没有的筛选上。
-  const noneGone = !!cards && !cards.some((c) => c.gone);
-  useEffect(() => {
-    if (noneGone && library === GONE) setLibrary("");
-  }, [noneGone, library]);
-
-  // 搜索时，名字对得上的已取消订阅的画师另外列在下面，免得以为他不见了。
-  const goneMatches = useMemo(() => {
-    const word = filter.trim().toLocaleLowerCase();
-    if (!word || library === GONE || !cards) return [];
-    return cards.filter((c) => c.gone && c.artist.name.toLocaleLowerCase().includes(word));
-  }, [cards, filter, library]);
-
-  const stopSelecting = useCallback(() => {
-    setSelecting(false);
-    setSelection({ model: emptySelectionModel, picked: new Set() });
-  }, []);
-  const pick = (id: string, modifiers: SelectionModifiers) => {
-    const ids = (shown ?? []).filter((c) => !c.gone).map((c) => c.subscription.id);
-    setSelecting(true);
-    setSelection((before) => {
-      const next = clickSelection(before.model, ids, before.picked, id, modifiers);
-      return { model: next.model, picked: next.selected };
-    });
-  };
-
-  const selected = useMemo(
-    () => (shown ?? []).filter((c) => picked.has(c.subscription.id)).map((c) => c.subscription),
-    [shown, picked],
-  );
-  const selectedTargets = useCallback(() => selected, [selected]);
-  const bulk = useLibraryChange(selectedTargets);
-  // 关注与订阅各管各的（D3）：只看订阅自己的写入，不等 pixiv 上的关注。
-  const busy = !!subs && (subs.pending("library") || selected.some((s) => subs.pending(s.id)));
-
-  // 名录的多选交给页面底部的罗盘 Dock（#959）：这里不再另浮一条多选栏。
-  const selectionOwner = useMemo(() => ({}), []);
+  const { t } = useTranslation("subscriptions");
+  const density = Math.max(160, usePixivDensity() || TARGET);
+  const rows = view.filtered;
+  const ids = useMemo(() => rows.map((row) => row.userId), [rows]);
+  const [selection, setSelection] = useState<{ model: SelectionModel; selected: Set<string> }>({
+    model: emptySelectionModel,
+    selected: new Set(),
+  });
+  const owner = useRef<object>({});
   const reportSelection = usePixivSelectionContext()?.report;
-  useLayoutEffect(() => {
-    if (!reportSelection) return;
-    if (!selecting || selected.length === 0) {
-      reportSelection(selectionOwner, null);
+  const subs = useSubscriptionsContext();
+  const [creatingLibrary, setCreatingLibrary] = useState<null | "subscribe" | "library">(null);
+  const now = Date.now();
+  const virtual = useVirtualDirectory(rows.length, view.mode, density);
+  const focusNext = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!view.selecting) {
+      setSelection({ model: emptySelectionModel, selected: new Set() });
+      reportSelection?.(owner.current, null);
+    }
+  }, [view.selecting, reportSelection]);
+
+  const selectedRows = useMemo(
+    () => rows.filter((row) => selection.selected.has(row.userId)),
+    [rows, selection.selected],
+  );
+
+  useEffect(() => {
+    if (!view.selecting || selection.selected.size === 0) {
+      reportSelection?.(owner.current, null);
       return;
     }
-    reportSelection(selectionOwner, {
+    const subscribedRows = selectedRows.filter((row) => row.subscription);
+    const subscriptions = subscribedRows.map((row) => row.subscription!);
+    reportSelection?.(owner.current, {
       kind: "artists",
-      count: selected.length,
-      busy,
-      libraryId: sharedLibrary(selected),
-      onPickLibrary: bulk.pick,
-      onCreateLibrary: bulk.create,
-      onUnsubscribe: () => {
-        const targets = selected;
-        stopSelecting();
-        void subs?.unsubscribeMany(targets);
-      },
-      onClear: stopSelecting,
+      count: selectedRows.length,
+      busy: control.busy,
+      libraryId: subscriptions.length ? sharedLibrary(subscriptions) : null,
+      subscribable: selectedRows.length - subscribedRows.length,
+      unsubscribable: subscribedRows.length,
+      onSubscribe: (libraryId) => void control.subscribeMany(selectedRows, libraryId),
+      onPickLibrary: (libraryId) => void subs?.setLibrary(subscriptions, libraryId),
+      onCreateLibrary: () =>
+        setCreatingLibrary(selectedRows.some((row) => !row.subscription) ? "subscribe" : "library"),
+      onUnsubscribe: () => void control.unsubscribeMany(subscribedRows),
+      onClear: () => view.setSelecting(false),
     });
-  }, [reportSelection, selectionOwner, selecting, selected, busy, bulk.pick, bulk.create, subs, stopSelecting]);
-  useLayoutEffect(() => () => reportSelection?.(selectionOwner, null), [reportSelection, selectionOwner]);
+  }, [view, selection.selected.size, selectedRows, control, reportSelection, subs]);
 
-  if (!subs) return null;
-  if (subs.failed) return <PixivStatus failed={subs.failed} retry={subs.retry} />;
-  if (!cards || !shown) return <PixivStatus loading />;
+  useEffect(
+    () => () => {
+      reportSelection?.(owner.current, null);
+    },
+    [reportSelection],
+  );
 
-  const count = (id: string) => cards.filter((c) => !c.gone && c.subscription.libraryId === id).length;
-  const goneCount = cards.filter((c) => c.gone).length;
-  const live = shown.filter((c) => !c.gone);
-  const selectAll = () => {
-    const ids = live.map((c) => c.subscription.id);
-    setSelection((before) => {
-      const next = selectAllSelection(before.model, ids);
-      return { model: next.model, picked: next.selected };
-    });
+  useLayoutEffect(() => {
+    const id = focusNext.current;
+    if (!id) return;
+    focusNext.current = null;
+    virtual.ref.current?.querySelector<HTMLElement>(`[data-user-id="${id}"]`)?.focus();
+  });
+
+  if (!control.rows) return <div className="pw-empty">{t("browse.loading")}</div>;
+  if (rows.length === 0) {
+    return (
+      <div className="pw-empty" role="status">
+        <p>
+          {control.rows.length === 0 &&
+          view.relation === "all" &&
+          !view.search.trim() &&
+          !view.library &&
+          view.quiet === "0"
+            ? t("browse.noArtists")
+            : t("browse.noFilteredArtists")}
+        </p>
+        {view.unsubscribedMatches > 0 && (
+          <button type="button" className="pw-empty-link" onClick={() => view.setRelation("unsubscribed")}>
+            {t("browse.showUnsubscribedMatches", { count: view.unsubscribedMatches })}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const start = virtual.first * virtual.columns;
+  const end = Math.min(rows.length, (virtual.last + 1) * virtual.columns);
+  const visible = rows.slice(start, end);
+  const byRow: DirectoryArtist[][] = [];
+  for (let index = 0; index < visible.length; index += virtual.columns)
+    byRow.push(visible.slice(index, index + virtual.columns));
+
+  const choose = (row: DirectoryArtist, modifiers: Parameters<typeof clickSelection>[4] = {}) => {
+    if (!view.selecting) {
+      onOpenArtist(row);
+      return;
+    }
+    setSelection((current) => clickSelection(current.model, ids, current.selected, row.userId, modifiers));
   };
-  const keySelectAll = (event: KeyboardEvent<HTMLUListElement>) => {
-    if (!selecting || !keymapRegistry.matches("wall.selectAll", event.nativeEvent)) return;
-    event.preventDefault();
-    selectAll();
+
+  const focusMove = (from: string, key: string) => {
+    const index = ids.indexOf(from);
+    if (index < 0) return false;
+    const step =
+      key === "ArrowRight"
+        ? 1
+        : key === "ArrowLeft"
+          ? -1
+          : key === "ArrowDown"
+            ? virtual.columns
+            : key === "ArrowUp"
+              ? -virtual.columns
+              : 0;
+    if (!step) return false;
+    const target = Math.max(0, Math.min(ids.length - 1, index + step));
+    if (target === index) return true;
+    const id = ids[target];
+    const element = virtual.ref.current?.querySelector<HTMLElement>(`[data-user-id="${id}"]`);
+    if (element) {
+      element.focus();
+      return true;
+    }
+    focusNext.current = id;
+    virtual.scrollToRow(Math.floor(target / virtual.columns));
+    return true;
   };
 
   return (
     <>
-      <div className="pw-artist-directory">
-        <div className="pw-artist-toolcard" role="group" aria-label={t("browse.artists")}>
-          <label className="k-input pw-artist-filter">
-            <Search size={14} strokeWidth={1.75} trigger="none" />
-            <input
-              type="search"
-              value={filter}
-              aria-label={t("browse.filterArtists")}
-              placeholder={t("browse.filterArtists")}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(e) => onFilter?.(e.target.value)}
-            />
-          </label>
-          {library === GONE && (
-            <button type="button" className="k-btn is-sm" onClick={() => setLibrary("")}>
-              <ArrowLeft size={14} strokeWidth={1.75} trigger="parent" />
-              {t("browse.allArtists")}
-            </button>
-          )}
-          {library !== GONE && (
-            <>
-              <Select
-                fit
-                label={t("browse.filterLibrary")}
-                value={library}
-                onChange={(value) => {
-                  setLibrary(value);
-                  stopSelecting();
-                }}
-                options={[
-                  { value: "", label: t("browse.allLibraries") },
-                  ...libraries.options.map((o) => ({
-                    value: o.value,
-                    label: t("browse.inLibrary", { library: o.label, count: count(o.value) }),
-                  })),
-                ]}
-              />
-              <Select<Quiet>
-                fit
-                label={t("browse.filterQuiet")}
-                value={quiet}
-                onChange={setQuiet}
-                options={QUIET.map((d) => ({
-                  value: d,
-                  label: d === "0" ? t("browse.anyUpdate") : t("browse.quietFor", { count: Number(d) / 30 }),
-                }))}
-              />
-              <Select<Sort>
-                fit
-                label={t("browse.sortArtists")}
-                value={sort}
-                onChange={setSort}
-                options={[
-                  { value: "name", label: t("browse.sortName") },
-                  { value: "recent", label: t("browse.sortRecent") },
-                  { value: "most", label: t("browse.sortMost") },
-                ]}
-              />
-            </>
-          )}
-          <span className="k-description pw-artist-count">{t("browse.artistCount", { count: shown.length })}</span>
-          <span className="pw-artist-tools-gap" />
-          {goneCount > 0 && (
-            <button
-              type="button"
-              className="k-btn is-sm"
-              aria-pressed={library === GONE}
-              onClick={() => {
-                setLibrary(library === GONE ? "" : GONE);
-                stopSelecting();
-              }}
+      <ul
+        ref={virtual.ref}
+        className="pw-artist-index pw-dir-index"
+        role="listbox"
+        aria-label={t("browse.artists")}
+        aria-multiselectable="true"
+        data-mode={view.mode}
+        data-selecting={view.selecting || undefined}
+        style={
+          { "--pw-dir-columns": virtual.columns, "--pw-dir-card-h": `${virtual.cardHeight}px` } as React.CSSProperties
+        }
+        onScroll={virtual.onScroll}
+        onKeyDown={(event) => {
+          if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && view.selecting) {
+            event.preventDefault();
+            setSelection((current) => selectAllSelection(current.model, ids));
+            return;
+          }
+          const card = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-user-id]") : null;
+          if (card && focusMove(card.dataset.userId ?? "", event.key)) event.preventDefault();
+        }}
+      >
+        <li className="pw-dir-virtual" aria-hidden="true" style={{ height: virtual.totalHeight }} />
+        {byRow.map((line, rowIndex) => {
+          const absolute = virtual.first + rowIndex;
+          return (
+            <li
+              key={absolute}
+              role="presentation"
+              className="pw-dir-row"
+              data-mode={view.mode}
+              style={{ transform: `translateY(${absolute * virtual.rowHeight}px)`, height: virtual.cardHeight }}
             >
-              <History size={14} strokeWidth={1.75} trigger="parent" />
-              {t("browse.goneArtists", { count: goneCount })}
-            </button>
-          )}
-          {library !== GONE &&
-            (selecting ? (
-              <>
-                <button type="button" className="k-btn is-sm" disabled={!live.length} onClick={selectAll}>
-                  {t("browse.selectAll", { count: live.length })}
-                </button>
-                <button type="button" className="k-btn is-sm" onClick={stopSelecting}>
-                  {t("browse.stopSelecting")}
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="k-btn is-sm"
-                  disabled={!live.length}
-                  onClick={() => setSelecting(true)}
-                >
-                  {t("browse.select")}
-                </button>
-                <button type="button" className="k-btn is-sm" disabled={!status} onClick={() => setDialog("import")}>
-                  <UserPlus size={14} strokeWidth={1.75} trigger="parent" />
-                  {t("browse.importFollowing")}
-                </button>
-                <button type="button" className="k-btn is-sm" disabled={!status} onClick={() => setDialog("add")}>
-                  <Plus size={14} strokeWidth={1.75} trigger="parent" />
-                  {t("browse.addArtist")}
-                </button>
-              </>
-            ))}
-        </div>
-
-        {shown.length ? (
-          <ul
-            className={`pw-artists${selecting ? " is-selecting" : ""}`}
-            aria-label={t("browse.artists")}
-            onKeyDown={keySelectAll}
-            style={{ "--pw-column": `${TARGET}px` } as React.CSSProperties}
-          >
-            {shown.map((c) => (
-              <ArtistCard
-                key={c.subscription.id}
-                card={c}
-                safe={safe}
-                selecting={selecting}
-                picked={picked.has(c.subscription.id)}
-                onPick={(modifiers) => pick(c.subscription.id, modifiers)}
-                onOpen={() => onArtist(c.artist)}
-                onSettings={onSettings}
-              />
-            ))}
-          </ul>
-        ) : !cards.some((c) => !c.gone) && library !== GONE ? (
-          <PixivStatus empty={t("browse.noArtists")} />
-        ) : filter.trim() ? (
-          <PixivStatus empty={t("browse.noMatchingArtists")} />
-        ) : (
-          <div className="pw-filter-empty">
-            <PixivStatus empty={t("browse.noFilteredArtists")} />
-            <button
-              type="button"
-              className="k-btn is-sm"
-              onClick={() => {
-                setLibrary("");
-                setQuiet("0");
-              }}
-            >
-              {t("browse.showAllArtists")}
-            </button>
-          </div>
-        )}
-        {goneMatches.length > 0 && (
-          <ul className="pw-gone-matches" aria-label={t("browse.goneMatches")}>
-            {goneMatches.map((c) => (
-              <li key={c.subscription.id}>
-                <span>{t("browse.goneArtist", { name: c.artist.name })}</span>
-                <ResubscribeButton subscription={c.subscription} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      {bulk.dialog}
-      {status && dialog === "add" && list && (
-        <ArtistDialog
-          status={status}
-          list={list}
-          onClose={() => setDialog(null)}
-          onAdded={subs.added}
-          onImport={() => setDialog("import")}
-        />
-      )}
-      {status && dialog === "import" && list && (
-        <FollowingDialog
-          status={status}
-          list={list}
-          onClose={() => setDialog(null)}
-          onBack={() => setDialog("add")}
-          onAdded={subs.added}
+              {line.map((row) => (
+                <ArtistDirectoryCard
+                  key={row.userId}
+                  row={row}
+                  mode={view.mode}
+                  selecting={view.selecting}
+                  selected={selection.selected.has(row.userId)}
+                  busy={control.pending(`artist:${row.userId}`)}
+                  now={now}
+                  onOpen={() => onOpenArtist(row)}
+                  onToggleSelect={(modifiers) => choose(row, modifiers)}
+                  onSubscribe={() => void control.subscribeArtist(row, null, { notify: true })}
+                  onUnsubscribe={() => void control.unsubscribeArtist(row.userId, { notify: true })}
+                  onSettings={onSettings}
+                />
+              ))}
+            </li>
+          );
+        })}
+      </ul>
+      {creatingLibrary && (
+        <CreateLibraryDialog
+          onClose={() => setCreatingLibrary(null)}
+          onCreated={(library) => {
+            const mode = creatingLibrary;
+            setCreatingLibrary(null);
+            if (mode === "subscribe") void control.subscribeMany(selectedRows, library.id);
+            else
+              void subs?.setLibrary(
+                selectedRows.map((row) => row.subscription).filter((s): s is Subscription => !!s),
+                library.id,
+                library.name,
+              );
+          }}
         />
       )}
     </>

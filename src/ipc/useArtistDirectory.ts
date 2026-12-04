@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
 import type { DesiredArtist } from "../bindings/DesiredArtist";
 import type { DirectoryIntent } from "../bindings/DirectoryIntent";
@@ -6,6 +6,10 @@ import type { DirectorySync } from "../bindings/DirectorySync";
 import { artistDirectoryRead, artistDirectorySync, artistSubscriptionsSet, onArtistDirectory } from "./artistDirectory";
 import { createBackendMirror, type MirrorSnapshot } from "./backendMirror";
 import { isErrorCode } from "./commandError";
+import {
+  acceptAddedLocalSubscriptions,
+  acceptRemovedLocalSubscriptions,
+} from "../subscriptions/subscriptionListMirror";
 import { onSafeModeSetting } from "./tagsAndSearch";
 import { useBackendMirror, useMirrorErrorReport } from "./useBackendMirror";
 
@@ -169,6 +173,13 @@ export function useArtistDirectory({
       try {
         const next = await artistSubscriptionsSet(desired, safeMode);
         acceptArtistDirectory(key, next, sent);
+        const touched = new Set(desired.map((row) => row.userId));
+        acceptAddedLocalSubscriptions(
+          next.rows.filter((row) => touched.has(row.userId) && row.subscription).map((row) => row.subscription!),
+        );
+        acceptRemovedLocalSubscriptions(
+          desired.flatMap((row) => (row.subscription === null && row.expected ? [row.expected.id] : [])),
+        );
         return next;
       } catch (error) {
         // 别处改过这些订阅：后端什么也没写、不会推版本号，自己重读最新的一份。
@@ -180,5 +191,5 @@ export function useArtistDirectory({
     },
     [key, safeMode],
   );
-  return { ...snapshot, sync, setSubscriptions };
+  return useMemo(() => ({ ...snapshot, sync, setSubscriptions }), [snapshot, sync, setSubscriptions]);
 }

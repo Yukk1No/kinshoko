@@ -1,5 +1,6 @@
 import { afterEach, beforeEach } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { NewSubscription } from "../bindings/NewSubscription";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -60,6 +61,38 @@ export function stored(s: NewSubscription, id: string): Subscription {
   } as Subscription;
 }
 
+let extraDirectoryArtists: object[] = [];
+
+export function setExtraDirectoryArtists(rows: object[]) {
+  extraDirectoryArtists = rows;
+}
+let directoryRevision = 1;
+
+function directorySnapshot(safeMode = false) {
+  const rows = list.flatMap((subscription) => {
+    if (subscription.target.kind !== "pixivArtist") return [];
+    return [
+      {
+        userId: subscription.target.userId,
+        name: subscription.name,
+        avatar: null,
+        follow: "none",
+        followSeenAt: null,
+        subscription,
+        received: 0,
+        lastReceivedAt: subscription.lastCheckedAt,
+        previewWorks: [],
+      },
+    ];
+  });
+  return {
+    context: { ownerUserId: "1", safeMode },
+    revision: directoryRevision,
+    rows: [...rows, ...extraDirectoryArtists],
+    sync: { complete: true, lastFullSyncAt: Date.now(), lastHeadCheckAt: null, running: null, error: null },
+  };
+}
+
 export let fake: FakeBackend;
 export let list: Subscription[];
 
@@ -72,6 +105,8 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   HTMLElement.prototype.scrollTo = () => {};
   mockConvertFileSrc("windows");
+  directoryRevision = 1;
+  extraDirectoryArtists = [];
   list = [
     stored(
       {
@@ -131,6 +166,48 @@ beforeEach(() => {
     subscription_remove: (args) => {
       list = list.filter((s) => s.id !== args.id);
       return null;
+    },
+    artist_directory_read: (args) => directorySnapshot(!!args.safeMode),
+    artist_directory_sync: () => directorySnapshot().sync,
+    artist_subscriptions_set: (args) => {
+      const desired = args.desired as {
+        userId: string;
+        subscription: {
+          name: string;
+          libraryId: string;
+          includeExplicit: boolean;
+          includeManga: boolean;
+          backlog: never;
+        } | null;
+      }[];
+      for (const row of desired) {
+        list = list.filter((s) => !(s.target.kind === "pixivArtist" && s.target.userId === row.userId));
+        if (row.subscription) {
+          list = [
+            ...list,
+            stored(
+              {
+                target: { kind: "pixivArtist", userId: row.userId },
+                name: row.subscription.name,
+                libraryId: row.subscription.libraryId,
+                includeExplicit: row.subscription.includeExplicit,
+                includeManga: row.subscription.includeManga,
+                backlog: row.subscription.backlog,
+              },
+              `new-${row.userId}`,
+            ),
+          ];
+        }
+      }
+      directoryRevision += 1;
+      void emit("artist-directory", { ownerUserId: "1", revision: directoryRevision });
+      void emit("subscription-status", {
+        enabled: true,
+        login: { state: "loggedIn", account: { userId: "1", name: "me", explicit: true } },
+        checking: false,
+        newCount: 0,
+      });
+      return directorySnapshot(!!args.safeMode);
     },
     subscription_previews: [],
     subscription_old_images: [],

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ArtistIndexCard } from "../artistIndexShared";
-import { isFresh, trayArtists, trayRows } from "./ArtistQuickTray";
+import { isFresh, trayRows } from "./ArtistQuickTray";
 import { compassMode } from "./CompassDock";
 import { parseSearchQuery } from "./CompassSearch";
 import { libraryRows } from "./libraries";
@@ -105,32 +104,6 @@ describe("速切托盘的名单", () => {
     const rows = trayRows(TRAY, "", { userId: "99", name: "Zed", avatar: "https://i.pximg.net/z.png" });
     expect(rows[0]).toMatchObject({ userId: "99", name: "Zed", avatar: "https://i.pximg.net/z.png", failed: false });
     expect(trayRows(TRAY, "", { userId: "11", name: "Alice" })).toHaveLength(3);
-  });
-
-  it("由名录卡片与画师概况拼出：不列已取消订阅的，名字与头像取概况，检查没完成的示警", () => {
-    const card = (userId: string, name: string, extra: object = {}) =>
-      ({
-        artist: { userId, name },
-        subscription: { lastError: null },
-        preview: { lastReceivedAt: NOW },
-        gone: false,
-        ...extra,
-      }) as unknown as ArtistIndexCard;
-    const rows = trayArtists(
-      [
-        card("1", "旧名"),
-        card("2", "B", { subscription: { lastError: { kind: "network" } }, preview: undefined }),
-        card("3", "C", { gone: true }),
-      ],
-      [
-        { userId: "1", name: "新名", avatar: "https://i.pximg.net/1.png" },
-        { userId: "2", name: null, avatar: null },
-      ],
-    );
-    expect(rows).toEqual([
-      { userId: "1", name: "新名", avatar: "https://i.pximg.net/1.png", lastNewAt: NOW, failed: false },
-      { userId: "2", name: "B", avatar: null, lastNewAt: null, failed: true },
-    ]);
   });
 
   it("一天之内有新图或有没看过的图时亮圆点", () => {

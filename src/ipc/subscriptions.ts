@@ -84,11 +84,6 @@ export function subscriptionFindArtist(input: string): Promise<Artist> {
   return invoke<Artist>("subscription_find_artist", { input });
 }
 
-/** 登录账号在 pixiv 上关注的画师。 */
-export function subscriptionFollowing(): Promise<Artist[]> {
-  return invoke<Artist[]>("subscription_following");
-}
-
 /** 添加订阅（可以一次几条）；已订阅过的对象 reject（`alreadySubscribed`），一条都不加。 */
 export function subscriptionAdd(subscriptions: NewSubscription[]): Promise<Subscription[]> {
   return invoke<Subscription[]>("subscription_add", { subscriptions });

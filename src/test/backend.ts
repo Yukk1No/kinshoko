@@ -74,6 +74,102 @@ export function fakeBackend(replies: Replies = {}): FakeBackend {
   on("safe_mode", true);
   on("interface_language_choice", "system");
   on("workspace_status", { revision: "r1", libraries: [] } satisfies WorkspaceStatus);
+  // 统一画师目录（M3）默认由本机订阅名单推导；测试要核对后端细节时仍可用 `on` 覆盖这三条。
+  type ArtistWrite = { userId: string; subscription: Record<string, unknown> | null };
+  const artistWrites: ArtistWrite[] = [];
+  let directoryRevision = 1;
+  const resolveReply = async (command: string, args: Args = {}) => {
+    const reply = table.get(command);
+    return typeof reply === "function" ? reply(args) : reply;
+  };
+  const applyArtistWrites = (subscriptions: Record<string, unknown>[]) => {
+    let next = [...subscriptions];
+    for (const write of artistWrites) {
+      const isArtist = (sub: Record<string, unknown>) => {
+        const target = sub.target as { kind?: string; userId?: string } | undefined;
+        return target?.kind === "pixivArtist" && target.userId === write.userId;
+      };
+      const existing = next.find(isArtist);
+      next = next.filter((sub) => !isArtist(sub));
+      if (!write.subscription) continue;
+      next.push({
+        id: existing?.id ?? `directory-${write.userId}`,
+        since: null,
+        skipped: 0,
+        createdAt: 0,
+        lastCheckedAt: null,
+        lastError: null,
+        lastFailedAt: null,
+        ...existing,
+        ...write.subscription,
+        target: { kind: "pixivArtist", userId: write.userId },
+      });
+    }
+    return next;
+  };
+  // 目录与订阅名单常常同时读同一份名单：并发时共享那一次回答，读完后的下一次失效仍是新读取。
+  let subscriptionsFlight: Promise<unknown> | null = null;
+  const readSubscriptions = () => {
+    if (!subscriptionsFlight) {
+      subscriptionsFlight = Promise.resolve()
+        .then(() => resolveReply("subscriptions"))
+        .finally(() => {
+          subscriptionsFlight = null;
+        });
+    }
+    return subscriptionsFlight;
+  };
+  const subscriptionsNow = async () => {
+    const reply = await readSubscriptions();
+    return applyArtistWrites(Array.isArray(reply) ? (reply as Record<string, unknown>[]) : []);
+  };
+  const directoryOwner = async () => {
+    const status = (await resolveReply("subscription_status")) as
+      | { login?: { account?: { userId?: unknown } } }
+      | undefined;
+    return typeof status?.login?.account?.userId === "string" ? status.login.account.userId : "1";
+  };
+  const directorySnapshot = async (args: Args) => {
+    const safeMode = !!args.safeMode;
+    const subscriptions = await subscriptionsNow();
+    const rows = subscriptions.flatMap((subscription) => {
+      const target = subscription.target as { kind?: string; userId?: string } | undefined;
+      if (target?.kind !== "pixivArtist" || typeof target.userId !== "string") return [];
+      return [
+        {
+          userId: target.userId,
+          name: typeof subscription.name === "string" ? subscription.name : target.userId,
+          avatar: null,
+          follow: "none",
+          followSeenAt: null,
+          subscription,
+          received: 0,
+          lastReceivedAt: subscription.lastCheckedAt ?? null,
+          previewWorks: [],
+        },
+      ];
+    });
+    return {
+      context: { ownerUserId: await directoryOwner(), safeMode },
+      revision: directoryRevision,
+      rows,
+      sync: { complete: true, lastFullSyncAt: Date.now(), lastHeadCheckAt: null, running: null, error: null },
+    };
+  };
+  on("artist_directory_read", (args) => directorySnapshot(args));
+  on("artist_directory_sync", () => ({
+    complete: true,
+    lastFullSyncAt: Date.now(),
+    lastHeadCheckAt: null,
+    running: null,
+    error: null,
+  }));
+  on("artist_subscriptions_set", async (args) => {
+    const desired = (args.desired ?? []) as ArtistWrite[];
+    artistWrites.push(...desired);
+    directoryRevision += desired.length > 0 ? 1 : 0;
+    return directorySnapshot(args);
+  });
   // 暂停、恢复快捷键回的是当前设置：取最近一次回给前端的那份。
   let settings: unknown;
   on("set_shortcuts_paused", () => settings);
@@ -85,7 +181,10 @@ export function fakeBackend(replies: Replies = {}): FakeBackend {
       log.push({ command: name, args: given });
       if (!table.has(name)) throw new Error(`fake backend: no reply for ${name}`);
       const reply = table.get(name);
-      const result = await (typeof reply === "function" ? reply(given) : reply);
+      const result =
+        name === "subscriptions"
+          ? await subscriptionsNow()
+          : await (typeof reply === "function" ? reply(given) : reply);
       if (isSettingsView(result)) settings = result;
       // 浏览与目录的回应嵌着完整工作区状态快照（useBrowseResults 会把它接受进状态镜像）。用例写页时
       // 往往只关心修订号、把登记列表留空；后端不会在有登记时回报空列表，这里按当下的登记回答补齐（#780）。

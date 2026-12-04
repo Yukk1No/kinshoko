@@ -1,0 +1,395 @@
+/* 统一画师目录（M3）：网格 / 列表卡、虚拟化行与左上目录控制条。令牌与档位规则同 pixiv.css。 */
+
+/* 统一画师目录（M3）：虚拟化的网格与列表共用同一张卡。 */
+.pw-dir-index {
+  position: relative;
+  container-type: inline-size;
+  height: 100%;
+  margin: 0;
+  padding: var(--pw-top) 16px var(--pw-bottom);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: var(--pw-top) 0 var(--pw-bottom);
+  list-style: none;
+  scrollbar-gutter: stable;
+}
+
+.pw-dir-virtual {
+  width: 1px;
+  pointer-events: none;
+}
+
+.pw-dir-row {
+  position: absolute;
+  top: var(--pw-top);
+  right: 16px;
+  left: 16px;
+  display: grid;
+  grid-template-columns: repeat(var(--pw-dir-columns), minmax(0, 1fr));
+  gap: 8px;
+  padding: 0;
+}
+
+.pw-dir-index[data-mode="list"] .pw-dir-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.pw-dir-card {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  border-radius: var(--r);
+  outline: none;
+  transition:
+    background var(--t) var(--ease),
+    box-shadow var(--t) var(--ease),
+    filter var(--t) var(--ease),
+    opacity var(--t) var(--ease);
+}
+
+.pw-dir-card.is-subscribed {
+  background: var(--canvas-card);
+  box-shadow: var(--canvas-card-lift);
+}
+
+.pw-dir-card.is-subscribed:hover,
+.pw-dir-card.is-subscribed:focus-within {
+  background: var(--canvas-card-hover);
+  box-shadow: var(--canvas-card-lift-hover);
+}
+
+.pw-dir-card.is-quiet {
+  background: var(--canvas-card-muted);
+  box-shadow: var(--canvas-card-muted-edge);
+}
+
+.pw-dir-card.is-quiet .pw-dir-thumbs {
+  filter: saturate(0.35);
+  opacity: 0.62;
+  transition:
+    filter var(--t-fast) var(--ease),
+    opacity var(--t-fast) var(--ease);
+}
+
+.pw-dir-card.is-quiet:hover,
+.pw-dir-card.is-quiet:focus-within,
+.pw-dir-card.is-quiet:focus-visible {
+  background: var(--canvas-card-muted-hover);
+  box-shadow: var(--canvas-card-muted-edge-hover);
+}
+
+.pw-dir-card.is-quiet:hover .pw-dir-thumbs,
+.pw-dir-card.is-quiet:focus-within .pw-dir-thumbs,
+.pw-dir-card.is-quiet:focus-visible .pw-dir-thumbs {
+  filter: none;
+  opacity: 1;
+}
+
+.pw-dir-card:focus-visible,
+.pw-dir-card:has(:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.pw-dir-card[data-selected] {
+  box-shadow:
+    var(--canvas-card-lift),
+    0 0 0 2px var(--wall),
+    0 0 0 4px var(--accent);
+}
+
+.pw-dir-card[data-selecting] {
+  cursor: pointer;
+}
+
+.pw-dir-card[data-mode="grid"] {
+  display: grid;
+  grid-template-rows: auto 22px 18px 28px;
+  gap: 5px;
+  height: var(--pw-dir-card-h);
+  padding: 8px;
+}
+
+.pw-dir-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  cursor: pointer;
+}
+
+.pw-dir-thumbs {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.pw-dir-card[data-mode="grid"] .pw-dir-thumbs > img,
+.pw-dir-card[data-mode="grid"] .pw-dir-thumb-empty {
+  display: flex;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-xs);
+  color: var(--ink-3);
+  background: var(--thumb-empty);
+  object-fit: cover;
+}
+
+.pw-dir-card[data-mode="grid"] .pw-dir-thumbs.is-empty {
+  grid-template-columns: minmax(0, 1fr);
+  aspect-ratio: 9 / 4;
+}
+
+.pw-dir-card[data-mode="grid"] .pw-dir-thumbs.is-empty > .pw-dir-thumb-empty {
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+.pw-dir-name {
+  min-width: 0;
+  padding: 0 2px;
+  overflow: hidden;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 22px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pw-dir-meta {
+  display: flex;
+  min-width: 0;
+  height: 18px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 2px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.pw-dir-unfollowed {
+  gap: 3px;
+  height: 16px;
+  padding: 0 5px;
+  font-size: 12px;
+}
+
+.pw-dir-foot {
+  display: flex;
+  min-width: 0;
+  height: 28px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pw-dir-foot .pw-library-chip {
+  min-width: 0;
+  max-width: calc(100% - 34px);
+}
+
+.pw-dir-subscribe {
+  margin-left: auto;
+}
+
+.pw-dir-more.k-icon-btn,
+.pw-dir-more.k-btn {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+}
+
+/* 列表：48 px 行、4 px 内边距、12 px 圆角，40×40 缩略图圆角 8。 */
+.pw-dir-card[data-mode="list"] {
+  display: grid;
+  height: 48px;
+  grid-template-columns: auto minmax(0, 1.2fr) minmax(88px, auto) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+}
+
+.pw-dir-card[data-mode="list"] .pw-dir-open {
+  width: 128px;
+  height: 40px;
+  border-radius: 8px;
+}
+
+.pw-dir-card[data-mode="list"] .pw-dir-thumbs {
+  height: 40px;
+  gap: 4px;
+}
+
+.pw-dir-card[data-mode="list"] .pw-dir-thumbs > img,
+.pw-dir-card[data-mode="list"] .pw-dir-thumb-empty {
+  display: flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--ink-3);
+  background: var(--thumb-empty);
+  object-fit: cover;
+}
+
+.pw-dir-card[data-mode="list"] .pw-dir-meta,
+.pw-dir-card[data-mode="list"] .pw-dir-foot {
+  height: auto;
+  padding: 0;
+}
+
+.pw-dir-card[data-mode="list"] .pw-dir-foot {
+  justify-content: end;
+}
+
+@container (width < 460px) {
+  .pw-dir-card[data-mode="list"] .pw-dir-open {
+    width: 40px;
+  }
+  .pw-dir-card[data-mode="list"] .pw-dir-thumbs > :nth-child(n + 2) {
+    display: none;
+  }
+  .pw-dir-card[data-mode="list"] .pw-dir-thumbs {
+    grid-template-columns: 40px;
+  }
+}
+
+@container (width < 300px) {
+  .pw-dir-card[data-mode="list"] {
+    grid-template-columns: minmax(0, 1.2fr) minmax(72px, auto) auto;
+  }
+  .pw-dir-card[data-mode="list"] .pw-dir-open {
+    display: none;
+  }
+}
+
+/* 名录顶行。 */
+.pw-dir-top {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.pw-dir-searchbox {
+  display: flex;
+  width: 150px;
+  height: 28px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 5px;
+  border-radius: var(--r-s);
+  padding: 0 9px;
+  color: var(--ink-3);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.pw-dir-searchbox:focus-within {
+  color: var(--ink);
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+
+.pw-dir-search {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  padding: 0;
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.pw-dir-search::placeholder {
+  color: var(--ink-3);
+}
+
+.pw-dir-filter-pop {
+  display: grid;
+  gap: 8px;
+  min-width: 230px;
+  padding: 8px;
+}
+
+.pw-dir-filter-pop .pw-dir-searchbox {
+  width: 100%;
+}
+
+.pw-dir-pop-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pw-dir-pop-actions .pw-top-btn {
+  height: 28px;
+}
+
+.pw-dir-sync {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 14px;
+  padding: 0 9px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  white-space: nowrap;
+}
+
+.pw-dir-sync[data-state="error"] {
+  color: var(--warn-strong);
+  background: var(--warn-soft);
+}
+
+.pw-dir-sync > button {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  padding: 0 2px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.pw-dir-mode {
+  display: flex;
+  height: 28px;
+  padding: 2px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.pw-dir-mode > button {
+  display: grid;
+  width: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 12px;
+  color: var(--ink-2);
+  background: transparent;
+  cursor: pointer;
+}
+
+.pw-dir-mode > button.is-on {
+  color: var(--ink);
+  background: var(--canvas-card);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
+}

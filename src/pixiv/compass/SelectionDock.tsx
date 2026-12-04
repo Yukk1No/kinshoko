@@ -1,4 +1,4 @@
-import { ArrowDownToLine, FolderInput, Heart, RotateCw, UserMinus, X } from "kubai-icons-react/line";
+import { ArrowDownToLine, FolderInput, Heart, Plus, RotateCw, UserMinus, X } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Dock, type DockItem } from "../../ui/Dock";
 import { LibraryChoiceItems } from "./libraries";
@@ -8,7 +8,7 @@ const ICON = { size: 18, strokeWidth: 1.75, trigger: "parent" } as const;
 
 /**
  * 多选时罗盘 Dock 换成的批量动作，统一承接三处多选：作品（收藏、收进图库、收到别处…）、托盘里的页（收进图库或
- * 再收一次、收到别处…）、画师名录（改收进的库、取消订阅）。最后一项退出选择。读数是选了几件、几页或几位。
+ * 再收一次、收到别处…）、画师目录（订阅到图库、改收进的库、取消订阅）。最后一项退出选择。读数是选了几件、几页或几位。
  */
 export function SelectionDock({ selection, compact }: { selection: CompassSelection; compact: boolean }) {
   const { t } = useTranslation("subscriptions");
@@ -58,22 +58,45 @@ export function SelectionDock({ selection, compact }: { selection: CompassSelect
       label = t("browse.selectedCount", { count });
       short = t("compass.artistsShort", { count });
       items = [
-        {
-          id: "library",
-          label: t("browse.changeLibrary"),
-          tone: "primary",
-          icon: <FolderInput {...ICON} />,
-          disabled: busy,
-          menu: (
-            <LibraryChoiceItems
-              current={selection.libraryId}
-              disabled={busy}
-              onPick={selection.onPickLibrary}
-              onCreate={selection.onCreateLibrary}
-            />
-          ),
-        },
-        { id: "unsubscribe", label: t("browse.unsubscribe"), icon: <UserMinus {...ICON} />, disabled: busy },
+        ...(selection.subscribable > 0
+          ? [
+              {
+                id: "subscribe",
+                label: t("browse.subscribeToLibrary"),
+                tone: "primary" as const,
+                icon: <Plus {...ICON} />,
+                disabled: busy,
+                menu: (
+                  <LibraryChoiceItems
+                    current={null}
+                    disabled={busy}
+                    onPick={selection.onSubscribe}
+                    onCreate={selection.onCreateLibrary}
+                  />
+                ),
+              },
+            ]
+          : []),
+        ...(selection.unsubscribable > 0
+          ? [
+              {
+                id: "library",
+                label: t("browse.changeLibrary"),
+                tone: selection.subscribable > 0 ? undefined : ("primary" as const),
+                icon: <FolderInput {...ICON} />,
+                disabled: busy,
+                menu: (
+                  <LibraryChoiceItems
+                    current={selection.libraryId}
+                    disabled={busy}
+                    onPick={selection.onPickLibrary}
+                    onCreate={selection.onCreateLibrary}
+                  />
+                ),
+              },
+              { id: "unsubscribe", label: t("browse.unsubscribe"), icon: <UserMinus {...ICON} />, disabled: busy },
+            ]
+          : []),
       ];
       actions.unsubscribe = selection.onUnsubscribe;
       break;

@@ -29,8 +29,7 @@ export type AutoCollectActions = {
 export type CompassArtist = { userId: string; name: string; avatar?: string | null };
 
 /**
- * 速切托盘的一行。头像与收图动态都由页面从订阅的画师概况批量读好传进来（`subscription_artist_summaries`），
- * 托盘自己不读 pixiv，也就不会为一位画师单独请求资料。
+ * 速切托盘的一行。头像与收图动态来自统一画师目录，托盘自己不读 pixiv，也就不会为一位画师单独请求资料。
  */
 export type TrayArtist = CompassArtist & {
   avatar: string | null;
@@ -109,8 +108,14 @@ export type CompassSelection =
       kind: "artists";
       count: number;
       busy?: boolean;
-      /** 选中的画师都收进的那个库；收进不同的库时为空。 */
+      /** 选中的画师都收进的那个库；收进不同的库或未订阅时为空。 */
       libraryId: string | null;
+      /** 选中的未订阅画师数。 */
+      subscribable: number;
+      /** 选中的已订阅画师数。 */
+      unsubscribable: number;
+      /** 把未订阅的画师订阅到指定图库。 */
+      onSubscribe: (libraryId: string) => void;
       onPickLibrary: (libraryId: string) => void;
       onCreateLibrary: () => void;
       onUnsubscribe: () => void;

@@ -7,6 +7,7 @@ import { Segmented } from "../../ui/Segmented";
 import { WarnIcon } from "../../ui/WarnIcon";
 import { pixivImageSrc } from "../../ipc/pixivBrowse";
 import { useArtistAvatar } from "../useArtistProfile";
+import { DirectoryPill, type DirectoryTopControls } from "./DirectoryPill";
 import { LibraryChoiceItems, useLibraryRows } from "./libraries";
 import type {
   ArtistControls,
@@ -360,12 +361,14 @@ export function CompassTop({
   ranking,
   bookmarks,
   artists,
+  directory,
   fit,
 }: {
   place: CompassPlace;
   ranking: RankingControls;
   bookmarks: BookmarkControls;
   artists: ArtistControls;
+  directory?: DirectoryTopControls;
   fit: TopFit;
 }) {
   const { t } = useTranslation("subscriptions");
@@ -376,6 +379,8 @@ export function CompassTop({
       <BookmarksPill bookmarks={bookmarks} fit={fit} />
     ) : place === "artists" && artists.current ? (
       <ArtistsPill artists={artists} fit={fit} />
+    ) : place === "artists" && directory ? (
+      <DirectoryPill directory={directory} fit={fit} />
     ) : null;
   if (!content) return null;
   return (

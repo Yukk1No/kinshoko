@@ -2,13 +2,11 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { motion } from "motion/react";
 import { LayoutGrid, Search as SearchIcon, X } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
-import type { ArtistSummary } from "../../bindings/ArtistSummary";
 import { pixivImageSrc } from "../../ipc/pixivBrowse";
 import { escapeKey } from "../../keymap/escape";
 import { arcSpring } from "../../ui/motion";
 import { useReducedMotion } from "../../ui/reducedMotion";
 import { WarnIcon } from "../../ui/WarnIcon";
-import { type ArtistIndexCard, lastNew } from "../artistIndexShared";
 import type { CompassArtist, TrayArtist } from "./types";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -30,26 +28,6 @@ export function trayRows(items: readonly TrayArtist[], filter: string, current: 
 /** 一天之内收进过新图，或有收进来还没看过的。 */
 export const isFresh = (artist: TrayArtist, now: number) =>
   !!artist.unseen || (artist.lastNewAt !== null && now - artist.lastNewAt < DAY);
-
-/**
- * 从画师名录的卡片与批量读到的画师概况（`subscription_artist_summaries`）拼出托盘的名单：已取消订阅的不列；
- * 名字优先用概况里的，头像只用概况里的；最近收图时间来自订阅的收图概况，上次检查没完成的示警。
- */
-export function trayArtists(cards: readonly ArtistIndexCard[], summaries: readonly ArtistSummary[]): TrayArtist[] {
-  const byId = new Map(summaries.map((s) => [s.userId, s]));
-  return cards
-    .filter((card) => !card.gone)
-    .map((card) => {
-      const summary = byId.get(card.artist.userId);
-      return {
-        userId: card.artist.userId,
-        name: summary?.name ?? card.artist.name,
-        avatar: summary?.avatar ?? null,
-        lastNewAt: lastNew(card),
-        failed: !!card.subscription.lastError,
-      };
-    });
-}
 
 function Avatar({ artist }: { artist: TrayArtist }) {
   const src = artist.avatar ? pixivImageSrc(artist.avatar) : null;
