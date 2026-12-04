@@ -66,6 +66,23 @@ describe("统一画师目录的本机名单失败", () => {
     expect(await screen.findByText("山田")).toBeTruthy();
   });
 
+  it("同步状态里的其他来源错误仍显示读取失败，不显示成取消", async () => {
+    fake.on("artist_directory_read", (args) =>
+      directorySnapshot(!!args.safeMode, {
+        complete: false,
+        lastFullSyncAt: null,
+        lastHeadCheckAt: null,
+        running: null,
+        error: { code: "subscriptionSource", reason: { code: "network" } },
+      }),
+    );
+    renderHome();
+    fireEvent.click(place("画师"));
+
+    expect(await screen.findByText("无法读取关注")).toBeTruthy();
+    expect(screen.queryByText("读取关注已取消")).toBeNull();
+  });
+
   it("主动取消读取关注不显示成读取失败，重试会重新发起完整读取", async () => {
     fake.on("artist_directory_read", (args) =>
       directorySnapshot(!!args.safeMode, {

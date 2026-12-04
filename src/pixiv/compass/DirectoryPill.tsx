@@ -14,6 +14,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { DirectorySync } from "../../bindings/DirectorySync";
+import { isErrorCode } from "../../ipc/commandError";
 import { Segmented } from "../../ui/Segmented";
 import { Select } from "../../ui/Select";
 import { WarnIcon } from "../../ui/WarnIcon";
@@ -187,7 +188,7 @@ function SyncState({ directory, compact = false }: { directory: DirectoryTopCont
     );
   }
   if (error) {
-    const cancelled = error.code === "subscriptionSource" && error.reason.code === "cancelled";
+    const cancelled = isErrorCode(error, "subscriptionSource") && error.reason.code === "cancelled";
     if (cancelled) {
       const text = t("browse.directorySyncCancelled");
       return (
