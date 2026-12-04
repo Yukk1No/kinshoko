@@ -32,7 +32,7 @@ describe("关注与订阅分开（订阅页补充件 D3）", () => {
     await screen.findByText("已订阅「小林」");
     fireEvent.click(screen.getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(fake.calls("subscription_remove")).toHaveLength(1));
-    expect(fake.calls("subscription_remove")[0].args).toEqual({ id: "new-1" });
+    expect(fake.calls("subscription_remove")[0].args).toMatchObject({ id: "new-1" });
   });
 
   it("取消关注不退订；已订阅的画师关注时不弹订阅提示", async () => {
@@ -104,14 +104,18 @@ describe("就地开关", () => {
     expect(added.libraryId).toBe("P");
 
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "参考库" }));
-    await waitFor(() => expect(fake.calls("subscription_set_library")).toHaveLength(1));
-    expect(fake.calls("subscription_set_library")[0].args).toEqual({ ids: ["new-1"], libraryId: "L" });
+    await waitFor(() => expect(fake.calls("subscription_set_libraries")).toHaveLength(1));
+    expect(fake.calls("subscription_set_libraries")[0].args).toMatchObject({
+      changes: [{ id: "new-1", libraryId: "P", toLibraryId: "L" }],
+    });
     await screen.findByRole("button", { name: "自动收日榜，收进「参考库」" });
     // 已收的图不搬：提示里说清楚；能撤销。
     await screen.findByText("日榜 前 50 以后收进「参考库」，已收的图留在「pixiv」");
     fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
-    await waitFor(() => expect(fake.calls("subscription_set_library")).toHaveLength(2));
-    expect(fake.calls("subscription_set_library")[1].args).toEqual({ ids: ["new-1"], libraryId: "P" });
+    await waitFor(() => expect(fake.calls("subscription_set_libraries")).toHaveLength(2));
+    expect(fake.calls("subscription_set_libraries")[1].args).toMatchObject({
+      changes: [{ id: "new-1", libraryId: "L", toLibraryId: "P" }],
+    });
     await screen.findByRole("button", { name: "自动收日榜，收进「pixiv」" });
   });
 

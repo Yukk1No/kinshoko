@@ -241,9 +241,17 @@ export function ArtistIndex({
               : 0;
     if (!step) return false;
     const target = Math.max(0, Math.min(ids.length - 1, index + step));
-    if (target === index) return true;
     const id = ids[target];
     const element = virtual.element?.querySelector<HTMLElement>(`[data-user-id="${id}"]`);
+    // 边界上目标还是这张卡（例如首卡再按上）：卡片已被虚拟滚动卸载时仍要滚回恢复聚焦，
+    // 不能把键吞掉后把焦点留在列表上。
+    if (target === index) {
+      if (!element) {
+        focusNext.current = id;
+        virtual.scrollToRow(Math.floor(target / virtual.columns));
+      }
+      return true;
+    }
     if (element) {
       element.focus();
       element.scrollIntoView?.({ block: "nearest", inline: "nearest" });

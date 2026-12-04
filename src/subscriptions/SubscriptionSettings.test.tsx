@@ -129,7 +129,7 @@ describe("设置 › 订阅", () => {
       </ToastProvider>,
     );
     fireEvent.click(await screen.findByRole("button", { name: "取消订阅" }));
-    await waitFor(() => expect(backend.calls("subscription_remove")[0]?.args).toEqual({ id: "r1" }));
+    await waitFor(() => expect(backend.calls("subscription_remove")[0]?.args).toMatchObject({ id: "r1" }));
     expect(screen.queryByText("R-18 日榜 前 50")).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
     await waitFor(() =>

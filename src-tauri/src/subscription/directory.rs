@@ -6,7 +6,8 @@ use kinshoko_core::subscription::pace::Priority;
 use std::sync::Arc;
 
 use kinshoko_core::subscription::pixiv::directory::{
-    ArtistDirectory, ArtistDirectorySnapshot, DesiredArtist, DirectoryIntent, DirectorySync, Run,
+    ArtistDirectory, ArtistDirectorySnapshot, ArtistSubscriptionsReceipt, DesiredArtist,
+    DirectoryIntent, DirectorySync, Run,
 };
 use kinshoko_core::subscription::pixiv::{PixivSource, ProfilesCommitted, RequestEpoch};
 use tauri::{AppHandle, Manager, Runtime};
@@ -99,23 +100,23 @@ fn launch(app: &AppHandle, state: &SubscriptionState, run: Run) -> Result<(), Co
 }
 
 /// 让这些画师成为要的订阅状态，一个写事务做完一批或一条都不做。界面读到的订阅已经被别处改过时
-/// 报 `subscriptionUnknown` 或 `alreadySubscribed`，不覆盖。返回同一个事务里读到的目录。
+/// 报 `subscriptionUnknown` 或 `alreadySubscribed`，不覆盖。返回同一个事务里读到的回执。
 #[tauri::command]
 pub async fn artist_subscriptions_set(
     app: AppHandle,
     desired: Vec<DesiredArtist>,
     safe_mode: bool,
-) -> Result<ArtistDirectorySnapshot, CommandError> {
+) -> Result<ArtistSubscriptionsReceipt, CommandError> {
     let epoch = request_epoch(&app)?;
     let state = require(&app)?;
     let directory = state.directory.clone();
     let mode = crate::library::effective_safe_mode(&app, safe_mode);
-    let snapshot =
+    let receipt =
         command(move || Ok(directory.set_subscriptions(epoch, mode, desired, now_ms())?)).await?;
     // 新订阅马上检查；订阅名单与目录的读者都重读。
     state.poke(false);
     publish(&app);
-    Ok(snapshot)
+    Ok(receipt)
 }
 
 #[cfg(test)]

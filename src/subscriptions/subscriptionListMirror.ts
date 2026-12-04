@@ -29,6 +29,21 @@ export function invalidateLocalSubscriptions() {
   localSubscriptionsMirror.invalidate(KEY);
 }
 
+/** 一次写入在同一事务里带回的完整本机订阅名单：只有写入回执本身被目录层接受时才用它覆盖镜像。 */
+export function acceptLocalSubscriptions(subscriptions: Subscription[]) {
+  localSubscriptionsMirror.accept(KEY, subscriptions);
+}
+
+/** 调用方读到的一条订阅，交给后端做 CAS；多余字段不传。 */
+export function expectedLocalSubscription(subscription: Subscription) {
+  return {
+    id: subscription.id,
+    libraryId: subscription.libraryId,
+    includeExplicit: subscription.includeExplicit,
+    includeManga: subscription.includeManga,
+  };
+}
+
 function updateList(update: (current: Subscription[]) => Subscription[]) {
   const current = localSubscriptionsMirror.snapshot(KEY).value;
   // 写入已经完成但镜像还没读到任何名单：不能拿局部改动冒充完整名单，改成重新读完整的一份。
@@ -70,7 +85,7 @@ export async function addLocalSubscriptions(subscriptions: NewSubscription[]): P
 
 /** 退订并写进同一镜像；已收进图库的图不受影响。 */
 export async function removeLocalSubscription(subscription: Subscription): Promise<void> {
-  await subscriptionRemove(subscription.id);
+  await subscriptionRemove(subscription.id, expectedLocalSubscription(subscription));
   acceptRemovedLocalSubscription(subscription.id);
 }
 

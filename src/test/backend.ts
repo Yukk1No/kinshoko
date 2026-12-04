@@ -76,6 +76,7 @@ export function fakeBackend(replies: Replies = {}): FakeBackend {
   on("workspace_status", { revision: "r1", libraries: [] } satisfies WorkspaceStatus);
   // 统一画师目录（M3）默认由本机订阅名单推导；测试要核对后端细节时仍可用 `on` 覆盖这三条。
   type ArtistWrite = { userId: string; subscription: Record<string, unknown> | null };
+  const normalizedArtist = (userId: string) => userId.replace(/^0+/, "") || "0";
   const artistWrites: ArtistWrite[] = [];
   let directoryRevision = 1;
   const resolveReply = async (command: string, args: Args = {}) => {
@@ -166,9 +167,37 @@ export function fakeBackend(replies: Replies = {}): FakeBackend {
   }));
   on("artist_subscriptions_set", async (args) => {
     const desired = (args.desired ?? []) as ArtistWrite[];
+    const before = await subscriptionsNow();
+    const writes = desired.map((write) => {
+      const existing = before.find((subscription) => {
+        const target = subscription.target as { kind?: string; userId?: string } | undefined;
+        return (
+          target?.kind === "pixivArtist" && normalizedArtist(target.userId ?? "") === normalizedArtist(write.userId)
+        );
+      });
+      const same =
+        existing &&
+        write.subscription &&
+        existing.libraryId === write.subscription.libraryId &&
+        existing.includeExplicit === write.subscription.includeExplicit &&
+        existing.includeManga === write.subscription.includeManga;
+      return {
+        userId: normalizedArtist(write.userId),
+        outcome: existing
+          ? write.subscription
+            ? same
+              ? "unchanged"
+              : "changed"
+            : "removed"
+          : write.subscription
+            ? "inserted"
+            : "unchanged",
+      };
+    });
     artistWrites.push(...desired);
     directoryRevision += desired.length > 0 ? 1 : 0;
-    return directorySnapshot(args);
+    const snapshot = await directorySnapshot(args);
+    return { snapshot, subscriptions: await subscriptionsNow(), writes };
   });
   // 暂停、恢复快捷键回的是当前设置：取最近一次回给前端的那份。
   let settings: unknown;

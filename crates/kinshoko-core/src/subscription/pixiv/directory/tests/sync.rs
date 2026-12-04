@@ -77,8 +77,8 @@ fn first_pages_show_while_the_rest_is_read_and_only_a_complete_read_settles() {
                 T0,
             )
             .unwrap();
-        assert!(subscribed.rows[0].subscription.is_some());
-        assert!(subscribed.revision > partial.revision);
+        assert!(subscribed.snapshot.rows[0].subscription.is_some());
+        assert!(subscribed.snapshot.revision > partial.revision);
         // 再打开一次只是加入这一轮。
         let (joined, again) = h
             .directory

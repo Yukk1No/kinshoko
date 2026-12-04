@@ -6,9 +6,11 @@ use crate::blocking::command;
 use crate::command_error::CommandError;
 use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::subscription::pace::Priority;
+use kinshoko_core::subscription::pixiv::directory::ExpectedSubscription;
 use kinshoko_core::subscription::pixiv::{Artist, PixivSource, RequestEpoch, artist_id};
 use kinshoko_core::subscription::{
-    NewSubscription, RANKING_TOPS, SourceError, StoreError, Subscription,
+    NewSubscription, RANKING_TOPS, SourceError, StoreError, Subscription, SubscriptionLibraryWrite,
+    SubscriptionRead,
 };
 use tauri::{AppHandle, Runtime};
 
@@ -126,6 +128,25 @@ pub async fn subscription_set_options<R: Runtime>(
     Ok(changed)
 }
 
+fn read_of(expected: &ExpectedSubscription) -> SubscriptionRead {
+    SubscriptionRead {
+        id: expected.id.clone(),
+        library_id: expected.library_id.clone(),
+        include_explicit: expected.include_explicit,
+        include_manga: expected.include_manga,
+    }
+}
+
+fn cas_write_failed(error: StoreError) -> CommandError {
+    match error {
+        StoreError::UnknownSubscription => CommandError::new(
+            ErrorKind::SubscriptionUnknown,
+            "subscription changed elsewhere",
+        ),
+        error => CommandError::system(error),
+    }
+}
+
 /// 把几条订阅以后收进的资料库改成 `library_id`（一起改或都不改）。已收的图这里不动（界面接着调
 /// `subscription_move_old` 把能移的移过去），改之前收过的作品不会再收进新库。
 #[tauri::command]
@@ -142,13 +163,41 @@ pub async fn subscription_set_library(
     Ok(changed)
 }
 
-/// 退订：删掉这条订阅，已收进图库的图留着。
+/// 按各自的目标库批量改库：先逐条按调用方读到的资料库与收取范围核对，任一条被别处改过就
+/// 一条都不改，报 `subscriptionUnknown`。异质目标库也在同一个事务里完成，撤销批量改库用它。
 #[tauri::command]
-pub async fn subscription_remove(app: AppHandle, id: String) -> Result<(), CommandError> {
-    require(&app)?
+pub async fn subscription_set_libraries(
+    app: AppHandle,
+    changes: Vec<SubscriptionLibraryWrite>,
+) -> Result<Vec<Subscription>, CommandError> {
+    let changed = require(&app)?
         .store
-        .remove(&id)
-        .map_err(CommandError::system)?;
+        .set_libraries_matching(&changes)
+        .map_err(cas_write_failed)?;
+    publish(&app);
+    Ok(changed)
+}
+
+/// 退订：删掉这条订阅，已收进图库的图留着。`expected` 给了时只有它仍按调用方读到的样子才删；
+/// 资料库或收取范围已被别处改过时不删，报 `subscriptionUnknown`。
+#[tauri::command]
+pub async fn subscription_remove(
+    app: AppHandle,
+    id: String,
+    expected: Option<ExpectedSubscription>,
+) -> Result<(), CommandError> {
+    let store = &require(&app)?.store;
+    match expected {
+        Some(expected) if expected.id == id => store
+            .remove_matching(&read_of(&expected))
+            .map_err(cas_write_failed)?,
+        Some(_) => {
+            return Err(CommandError::system(
+                "subscription expectation does not match id",
+            ));
+        }
+        None => store.remove(&id).map_err(CommandError::system)?,
+    }
     publish(&app);
     Ok(())
 }

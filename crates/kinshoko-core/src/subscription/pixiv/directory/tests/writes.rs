@@ -26,13 +26,20 @@ pub(super) fn want(
     }
 }
 
+pub(super) fn write(
+    h: &Harness,
+    desired: Vec<DesiredArtist>,
+) -> Result<ArtistSubscriptionsReceipt, ErrorKind> {
+    h.directory
+        .set_subscriptions(h.epoch(), OPEN, desired, T0)
+        .map_err(ErrorKind::from)
+}
+
 pub(super) fn set(
     h: &Harness,
     desired: Vec<DesiredArtist>,
 ) -> Result<ArtistDirectorySnapshot, ErrorKind> {
-    h.directory
-        .set_subscriptions(h.epoch(), OPEN, desired, T0)
-        .map_err(ErrorKind::from)
+    write(h, desired).map(|receipt| receipt.snapshot)
 }
 
 pub(super) fn subscription_of(snapshot: &ArtistDirectorySnapshot, user_id: &str) -> Subscription {
@@ -131,7 +138,8 @@ fn a_batch_is_written_in_one_transaction_and_repeats_are_harmless() {
             ],
             T0,
         )
-        .unwrap();
+        .unwrap()
+        .snapshot;
     let list = h.store.list().unwrap();
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].id, ten.id);
@@ -140,6 +148,77 @@ fn a_batch_is_written_in_one_transaction_and_repeats_are_harmless() {
     assert_eq!(changed.rows.len(), 1);
     // 退订已经退掉的：做到了，不报错。
     set(&h, vec![want("11", Some(&eleven), None)]).unwrap();
+}
+
+#[test]
+fn a_write_receipt_says_what_this_transaction_itself_did() {
+    let h = harness();
+    let first = write(&h, vec![want("10", None, Some("lib"))]).unwrap();
+    assert_eq!(
+        first.writes[0].outcome,
+        ArtistSubscriptionWriteKind::Inserted
+    );
+    assert_eq!(first.subscriptions.len(), 1);
+    assert_eq!(
+        first.snapshot.rows[0].subscription,
+        Some(first.subscriptions[0].clone())
+    );
+
+    // 两个窗口发同一个意图时，后到的一方看到的是 existing：它不是这次新建的，不能进自己的撤销闭包。
+    let again = write(&h, vec![want("10", None, Some("lib"))]).unwrap();
+    assert_eq!(
+        again.writes[0].outcome,
+        ArtistSubscriptionWriteKind::Existing
+    );
+    assert_eq!(again.snapshot.revision, first.snapshot.revision);
+
+    let ten = subscription_of(&first.snapshot, "10");
+    let mut manga = options("lib");
+    manga.include_manga = true;
+    let changed = write(
+        &h,
+        vec![DesiredArtist {
+            user_id: "10".into(),
+            expected: Some(read_as(&ten)),
+            subscription: Some(manga),
+        }],
+    )
+    .unwrap();
+    assert_eq!(
+        changed.writes[0].outcome,
+        ArtistSubscriptionWriteKind::Changed
+    );
+    let unchanged = write(
+        &h,
+        vec![DesiredArtist {
+            user_id: "10".into(),
+            expected: Some(read_as(&subscription_of(&changed.snapshot, "10"))),
+            subscription: Some({
+                let mut again = options("lib");
+                again.include_manga = true;
+                again
+            }),
+        }],
+    )
+    .unwrap();
+    assert_eq!(
+        unchanged.writes[0].outcome,
+        ArtistSubscriptionWriteKind::Unchanged
+    );
+    let removed = write(
+        &h,
+        vec![want(
+            "10",
+            Some(&subscription_of(&changed.snapshot, "10")),
+            None,
+        )],
+    )
+    .unwrap();
+    assert_eq!(
+        removed.writes[0].outcome,
+        ArtistSubscriptionWriteKind::Removed
+    );
+    assert!(removed.subscriptions.is_empty());
 }
 
 #[test]

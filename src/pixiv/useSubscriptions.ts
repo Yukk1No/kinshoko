@@ -9,7 +9,7 @@ import type { RankingPeriod } from "../bindings/RankingPeriod";
 import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionPreview } from "../bindings/SubscriptionPreview";
 import { errorText } from "../ipc";
-import { subscriptionMoveOld, subscriptionSetLibrary, subscriptionUndoMove } from "../ipc/subscriptions";
+import { subscriptionMoveOld, subscriptionUndoMove } from "../ipc/subscriptions";
 import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { useSaveDestination } from "../library/SaveDestination";
 import { useLibraryOptions } from "../subscriptions/artistOptions";
@@ -25,6 +25,7 @@ import {
 import { useSubscriptionOldImages, useSubscriptionPreviews } from "../subscriptions/subscriptionPreviewsMirror";
 import { useOptionalToast } from "../ui/Toast";
 import { displayName, rankingName } from "../subscriptions/rankingNames";
+import { applyLocalLibraryWrites, type WriteLibrary } from "./libraryWrites";
 import { pixivArtistKey, samePixivArtistId } from "../subscriptions/pixivArtistId";
 import { subscriptionWriteKey } from "../subscriptions/subscriptionWriteKey";
 import { invalidateCollected } from "./collectedLedger";
@@ -270,28 +271,17 @@ export function useSubscriptions(safe = false, received: unknown = null) {
    * 留在原处），提示上的“留在「旧库」”把图移回去；没有能移的图时，提示带“撤销”，把每条改回原来的库。
    */
   const setLibrary = useCallback(
-    async (
-      subs: Subscription[],
-      libraryId: string,
-      newName?: string,
-      writeLibrary?: (
-        moving: Subscription[],
-        libraryId: string,
-        apply: (ids: string[], to: string) => Promise<void>,
-      ) => Promise<void>,
-    ) => {
+    async (subs: Subscription[], libraryId: string, newName?: string, writeLibrary?: WriteLibrary) => {
       const moving = subs.filter((s) => s.libraryId !== libraryId);
       if (!moving.length) return true;
-      const apply = async (ids: string[], to: string) => {
-        acceptSavedLocalSubscriptions(await subscriptionSetLibrary(ids, to));
-      };
       let report: MoveReport | null = null;
       const done = await write(
         "library",
         async () => {
           const ids = moving.map((s) => s.id);
-          if (writeLibrary) await writeLibrary(moving, libraryId, apply);
-          else await apply(ids, libraryId);
+          const writes = moving.map((subscription) => ({ subscription, to: libraryId }));
+          if (writeLibrary) await writeLibrary(writes, applyLocalLibraryWrites);
+          else await applyLocalLibraryWrites(writes);
           // 忽略失败：移图没成不算改库失败，图留在旧库，卡片上还能“移过来”。
           report = await subscriptionMoveOld(ids).catch(() => null);
         },
@@ -332,17 +322,14 @@ export function useSubscriptions(safe = false, received: unknown = null) {
             void write(
               "library",
               async () => {
-                for (const [from, ids] of before) {
-                  if (!writeLibrary) {
-                    await apply(ids, from);
-                    continue;
-                  }
-                  const current = ids.flatMap((id) => {
-                    const subscription = moving.find((candidate) => candidate.id === id);
-                    return subscription ? [{ ...subscription, libraryId }] : [];
-                  });
-                  if (current.length) await writeLibrary(current, from, apply);
-                }
+                // 撤销异质来源库也是一次批量写入：目录路径用目录事务，本机路径用同一个 CAS 事务；
+                // 任一条冲突就整体失败，不出现只回滚前几组的部分结果。
+                const writes = moving.map((subscription) => ({
+                  subscription: { ...subscription, libraryId },
+                  to: subscription.libraryId,
+                }));
+                if (writeLibrary) await writeLibrary(writes, applyLocalLibraryWrites);
+                else await applyLocalLibraryWrites(writes);
               },
               "browse.libraryFailed",
             ),

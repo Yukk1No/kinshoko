@@ -5,7 +5,7 @@ import type { DesiredArtist } from "../bindings/DesiredArtist";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
 import { CommandFailure, errorText, isErrorCode } from "../ipc";
-import { removeLocalSubscription } from "../subscriptions/subscriptionListMirror";
+import { invalidateLocalSubscriptions, removeLocalSubscription } from "../subscriptions/subscriptionListMirror";
 import { useOptionalToast } from "../ui/Toast";
 import {
   acceptArtistDirectory,
@@ -16,17 +16,25 @@ import {
   type ArtistDirectoryStamp,
 } from "../ipc/useArtistDirectory";
 import { normalizePixivArtistId, pixivArtistKey, samePixivArtistId } from "../subscriptions/pixivArtistId";
+import type { ApplyLibraryWrites, LibraryWrite } from "./libraryWrites";
 import type { Subscriptions } from "./useSubscriptions";
 
 export type DirectoryArtistHead = { userId: string; name: string };
 
 type RestoreArtist = { row: DirectoryArtistHead; subscription: Subscription };
-type ApplyLibrary = (ids: string[], to: string) => Promise<void>;
 
 export function isLoginExpiredError(error: unknown): boolean {
   if (!isErrorCode(error, "subscriptionSource")) return false;
   const source = error instanceof CommandFailure ? error.error : error;
   return (source as { reason?: { code?: unknown } }).reason?.code === "loginExpired";
+}
+
+/** 这次事务确实新建了这位画师的订阅；`existing` 是别窗先到的同意图写入，不能进本窗撤销闭包。 */
+function insertedByThisWrite(receipt: { writes: { userId: string; outcome: string }[] }, userId: string): boolean {
+  const wanted = normalizePixivArtistId(userId) ?? userId;
+  return receipt.writes.some(
+    (write) => write.outcome === "inserted" && (normalizePixivArtistId(write.userId) ?? write.userId) === wanted,
+  );
 }
 
 /**
@@ -205,7 +213,8 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
             acceptLocalUnsubscribe(removed, sent);
             return true;
           } catch (fallbackError) {
-            // 已经删掉的本机订阅不能因后面一条失败而留在目录快照里；否则重试时记录已不在，也没有目录推送能纠正。
+            // CAS 拒收说明别窗改过或删过：先重读本机名单 reconcile，已经安全删掉的仍从手里的目录快照拿掉。
+            invalidateLocalSubscriptions();
             if (removed.length) acceptLocalUnsubscribe(removed, sent);
             fail(fallbackError, "browse.unsubscribeFailed");
             return false;
@@ -240,11 +249,13 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       let created: Subscription | null = null;
       const done = await mark([pixivArtistKey(who.userId)], async () => {
         try {
-          const next = await directory.setSubscriptions([
+          const receipt = await directory.setSubscriptions([
             { userId: who.userId, expected: row?.subscription ?? null, subscription },
           ]);
-          created =
-            next.rows.find((candidate) => samePixivArtistId(candidate.userId, who.userId))?.subscription ?? null;
+          created = insertedByThisWrite(receipt, who.userId)
+            ? (receipt.snapshot.rows.find((candidate) => samePixivArtistId(candidate.userId, who.userId))
+                ?.subscription ?? null)
+            : null;
           return true;
         } catch (error) {
           fail(error, "browse.subscribeFailed");
@@ -343,9 +354,10 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       let created: RestoreArtist[] = [];
       const done = await mark(["bulk", ...keys], async () => {
         try {
-          const next = await directory.setSubscriptions(desired);
+          const receipt = await directory.setSubscriptions(desired);
           created = waiting.flatMap((row) => {
-            const subscription = next.rows.find((candidate) =>
+            if (!insertedByThisWrite(receipt, row.userId)) return [];
+            const subscription = receipt.snapshot.rows.find((candidate) =>
               samePixivArtistId(candidate.userId, row.userId),
             )?.subscription;
             return subscription ? [{ row, subscription }] : [];
@@ -396,40 +408,39 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
     [resubscribeMany, t, toast, unsubscribeCaptured],
   );
 
-  /** 目录里批量改库的写入：先按每条捕获的订阅做 CAS；登录失效时统一写被后端拒绝，退回本机改库旧命令。 */
+  /** 目录里批量改库的写入：先按每条捕获的订阅做 CAS；撤销时 `to` 可以逐条不同，仍是一次目录事务。
+   * 登录失效时统一写被后端拒绝，退回本机订阅记录的同一个 CAS 事务，不覆盖别窗改动。 */
   const writeLibraryThroughDirectory = useCallback(
-    async (moving: Subscription[], libraryId: string, apply: ApplyLibrary) => {
-      const artists = moving.flatMap((subscription) =>
-        subscription.target.kind === "pixivArtist" ? [{ subscription, userId: subscription.target.userId }] : [],
+    async (writes: LibraryWrite[], apply: ApplyLibraryWrites) => {
+      const artists = writes.flatMap((write) =>
+        write.subscription.target.kind === "pixivArtist" ? [{ write, userId: write.subscription.target.userId }] : [],
       );
-      const others = moving.filter((subscription) => subscription.target.kind !== "pixivArtist");
+      const others = writes.filter((write) => write.subscription.target.kind !== "pixivArtist");
       if (artists.length) {
-        const desired: DesiredArtist[] = artists.map(({ subscription, userId }) => ({
+        const desired: DesiredArtist[] = artists.map(({ write, userId }) => ({
           userId,
-          expected: subscription,
+          expected: write.subscription,
           subscription: {
-            name: subscription.name,
-            libraryId,
-            includeExplicit: subscription.includeExplicit,
-            includeManga: subscription.includeManga,
-            backlog: subscription.backlog,
+            name: write.subscription.name,
+            libraryId: write.to,
+            includeExplicit: write.subscription.includeExplicit,
+            includeManga: write.subscription.includeManga,
+            backlog: write.subscription.backlog,
           },
         }));
         try {
           await directory.setSubscriptions(desired);
         } catch (error) {
           if (!isLoginExpiredError(error)) throw error;
-          await apply(
-            artists.map(({ subscription }) => subscription.id),
-            libraryId,
-          );
+          try {
+            await apply(artists.map(({ write }) => write));
+          } catch (fallbackError) {
+            invalidateLocalSubscriptions();
+            throw fallbackError;
+          }
         }
       }
-      if (others.length)
-        await apply(
-          others.map((subscription) => subscription.id),
-          libraryId,
-        );
+      if (others.length) await apply(others);
     },
     [directory],
   );

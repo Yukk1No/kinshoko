@@ -193,6 +193,27 @@ beforeEach(() => {
       const normalized = (userId: string) => userId.replace(/^0+/, "") || "0";
       const isArtist = (subscription: Subscription, userId: string) =>
         subscription.target.kind === "pixivArtist" && normalized(subscription.target.userId) === normalized(userId);
+      const writes = desired.map((row) => {
+        const existing = list.find((subscription) => isArtist(subscription, row.userId));
+        const same =
+          existing &&
+          row.subscription &&
+          existing.libraryId === row.subscription.libraryId &&
+          existing.includeExplicit === row.subscription.includeExplicit &&
+          existing.includeManga === row.subscription.includeManga;
+        return {
+          userId: normalized(row.userId),
+          outcome: existing
+            ? row.subscription
+              ? same
+                ? "unchanged"
+                : "changed"
+              : "removed"
+            : row.subscription
+              ? "inserted"
+              : "unchanged",
+        };
+      });
       for (const row of desired) {
         const existing = list.find((subscription) => isArtist(subscription, row.userId));
         list = list.filter((subscription) => !isArtist(subscription, row.userId));
@@ -230,12 +251,21 @@ beforeEach(() => {
         checking: false,
         newCount: 0,
       });
-      return directorySnapshot(!!args.safeMode);
+      return { snapshot: directorySnapshot(!!args.safeMode), subscriptions: list, writes };
     },
     subscription_previews: [],
     subscription_old_images: [],
     subscription_move_old: { moved: 0, kept: 0, works: [] },
     subscription_undo_move: null,
+    subscription_set_libraries: (args) => {
+      const changes = args.changes as { id: string; libraryId: string; toLibraryId: string }[];
+      const ids = changes.map((change) => change.id);
+      const conflict = changes.some((change) => list.find((s) => s.id === change.id)?.libraryId !== change.libraryId);
+      if (conflict) throw { code: "subscriptionUnknown" };
+      const byId = new Map(changes.map((change) => [change.id, change.toLibraryId]));
+      list = list.map((s) => (byId.has(s.id) ? { ...s, libraryId: byId.get(s.id)! } : s));
+      return list.filter((s) => ids.includes(s.id));
+    },
     subscription_set_library: (args) => {
       const ids = args.ids as string[];
       list = list.map((s) => (ids.includes(s.id) ? { ...s, libraryId: args.libraryId as string } : s));

@@ -165,10 +165,26 @@ beforeEach(() => {
       error: null,
     }),
     artist_subscriptions_set: (args) => {
-      for (const desired of (args.desired ?? []) as Array<{
+      const desiredRows = (args.desired ?? []) as Array<{
         userId: string;
         subscription: Record<string, unknown> | null;
-      }>) {
+      }>;
+      const writes = desiredRows.map((desired) => {
+        const existed = list.some(
+          (subscription) => subscription.target.kind === "pixivArtist" && subscription.target.userId === desired.userId,
+        );
+        return {
+          userId: desired.userId,
+          outcome: existed
+            ? desired.subscription
+              ? "changed"
+              : "removed"
+            : desired.subscription
+              ? "inserted"
+              : "unchanged",
+        };
+      });
+      for (const desired of desiredRows) {
         const isArtist = (subscription: Subscription) =>
           subscription.target.kind === "pixivArtist" && subscription.target.userId === desired.userId;
         const existing = list.find(isArtist);
@@ -185,12 +201,18 @@ beforeEach(() => {
         ];
       }
       directoryRevisionForTest += 1;
-      return directorySnapshotForTest(args);
+      return { snapshot: directorySnapshotForTest(args), subscriptions: list, writes };
     },
     subscription_previews: [],
     subscription_old_images: [],
     subscription_move_old: { moved: 0, kept: 0, works: [] },
     subscription_undo_move: null,
+    subscription_set_libraries: (args) => {
+      const changes = args.changes as { id: string; toLibraryId: string }[];
+      const byId = new Map(changes.map((change) => [change.id, change.toLibraryId]));
+      list = list.map((s) => (byId.has(s.id) ? { ...s, libraryId: byId.get(s.id)! } : s));
+      return list.filter((s) => byId.has(s.id));
+    },
     subscription_set_library: (args) => {
       const ids = args.ids as string[];
       list = list.map((s) => (ids.includes(s.id) ? { ...s, libraryId: args.libraryId as string } : s));

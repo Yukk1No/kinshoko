@@ -60,6 +60,7 @@ macro_rules! command_registry {
             subscription::directory::artist_subscriptions_set,
             subscription::roster::subscription_add,
             subscription::roster::subscription_set_options,
+            subscription::roster::subscription_set_libraries,
             subscription::roster::subscription_set_library,
             subscription::roster::subscription_remove,
             subscription::relocate::subscription_old_images,

@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
+import type { ArtistSubscriptionsReceipt } from "../bindings/ArtistSubscriptionsReceipt";
 import type { DesiredArtist } from "../bindings/DesiredArtist";
 import type { DirectoryIntent } from "../bindings/DirectoryIntent";
 import type { DirectorySync } from "../bindings/DirectorySync";
 import { artistDirectoryRead, artistDirectorySync, artistSubscriptionsSet, onArtistDirectory } from "./artistDirectory";
 import { createBackendMirror, type MirrorSnapshot } from "./backendMirror";
 import { isErrorCode } from "./commandError";
-import {
-  acceptAddedLocalSubscriptions,
-  acceptRemovedLocalSubscriptions,
-} from "../subscriptions/subscriptionListMirror";
-import { normalizePixivArtistId } from "../subscriptions/pixivArtistId";
+import { acceptLocalSubscriptions, invalidateLocalSubscriptions } from "../subscriptions/subscriptionListMirror";
 import { onSafeModeSetting } from "./tagsAndSearch";
 import { useBackendMirror, useMirrorErrorReport } from "./useBackendMirror";
 
@@ -147,7 +144,7 @@ export type ArtistDirectory = MirrorSnapshot<ArtistDirectorySnapshot> & {
   /** 读关注名单的意图：完整核对或取消一轮。 */
   sync: (intent: DirectoryIntent) => Promise<DirectorySync>;
   /** 订阅、改设置或退订一批画师；成功后的快照直接进镜像，报冲突时重读后把失败交回。 */
-  setSubscriptions: (desired: DesiredArtist[]) => Promise<ArtistDirectorySnapshot>;
+  setSubscriptions: (desired: DesiredArtist[]) => Promise<ArtistSubscriptionsReceipt>;
   /** 读取失败后重新读这一份目录。 */
   retry: () => void;
 };
@@ -181,25 +178,20 @@ export function useArtistDirectory({
     async (desired: DesiredArtist[]) => {
       const sent = artistDirectoryStamp();
       try {
-        const next = await artistSubscriptionsSet(desired, safeMode);
-        const accepted = acceptArtistDirectory(key, next, sent);
-        const touched = new Set(desired.map((row) => normalizePixivArtistId(row.userId) ?? row.userId));
-        if (accepted) {
-          acceptAddedLocalSubscriptions(
-            next.rows
-              .filter((row) => touched.has(normalizePixivArtistId(row.userId) ?? row.userId) && row.subscription)
-              .map((row) => row.subscription!),
-          );
-          acceptRemovedLocalSubscriptions(
-            desired.flatMap((row) => (row.subscription === null && row.expected ? [row.expected.id] : [])),
-          );
-        }
-        return next;
+        const receipt = await artistSubscriptionsSet(desired, safeMode);
+        const accepted = acceptArtistDirectory(key, receipt.snapshot, sent);
+        // 回执里的目录快照与完整本机订阅名单在同一个写事务里读到；只有这份快照足够新、被目录层接受时，
+        // 才把随附名单一起接受。倒序到达的旧回执在这里被拒收，两处镜像不会分叉。
+        if (accepted) acceptLocalSubscriptions(receipt.subscriptions);
+        return receipt;
       } catch (error) {
         // 别处改过这些订阅：后端什么也没写、不会推版本号，自己重读最新的一份。
         // 途中卸下又挂上过时不用：挂上时已经重读。
         const conflict = isErrorCode(error, "subscriptionUnknown") || isErrorCode(error, "alreadySubscribed");
-        if (conflict && !fromEarlierLifecycle(sent)) artistDirectoryMirror.invalidate(key);
+        if (conflict && !fromEarlierLifecycle(sent)) {
+          artistDirectoryMirror.invalidate(key);
+          invalidateLocalSubscriptions();
+        }
         throw error;
       }
     },
