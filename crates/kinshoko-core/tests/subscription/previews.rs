@@ -34,6 +34,24 @@ fn insert_receipt(
     }
 }
 
+fn insert_tied_source_receipt(f: &Fixture, source: &str) {
+    let conn = rusqlite::Connection::open(f._dir.path().join("device/subscriptions.db")).unwrap();
+    conn.execute(
+        "INSERT INTO received_work (library_id, source, work_id, subscription_id, outcome,
+                                     explicit, received_at, seen)
+         VALUES ('lib-a', ?1, 'same-work', ?2, 'collected', 0, 100, 0)",
+        rusqlite::params![source, f.subscription.id],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO received_page (library_id, source, work_id, page, image_id,
+                                     received_at, source_page_verified)
+         VALUES ('lib-a', ?1, 'same-work', 0, ?2, 100, 1)",
+        rusqlite::params![source, format!("lib-a-{source}-same-work-p0")],
+    )
+    .unwrap();
+}
+
 fn images(preview: &kinshoko_core::subscription::SubscriptionPreview) -> Vec<(String, String)> {
     preview
         .images
@@ -158,6 +176,22 @@ fn tied_collection_times_have_a_defined_work_library_and_source_order() {
 }
 
 #[test]
+fn tied_collection_times_order_sources_in_ascending_order() {
+    let f = Fixture::new();
+    for source in ["z-source", "a-source"] {
+        insert_tied_source_receipt(&f, source);
+    }
+    let previews = f.store.previews(2).unwrap();
+    assert_eq!(
+        images(&previews[0]),
+        [
+            ("lib-a".into(), "lib-a-a-source-same-work-p0".into()),
+            ("lib-a".into(), "lib-a-z-source-same-work-p0".into())
+        ]
+    );
+}
+
+#[test]
 fn hand_collected_rows_stay_out_and_do_not_shadow_the_subscriptions_copy() {
     let f = Fixture::new();
     insert_receipt(&f, "", "lib-hand", "same-work", 300, &[0], false);
@@ -202,6 +236,34 @@ fn previews_still_cover_every_subscription_when_the_scan_path_is_used() {
         assert_eq!(
             images(preview),
             [("lib-a".into(), format!("lib-a-work-{n:03}-p0"))]
+        );
+    }
+}
+
+#[test]
+fn scan_path_uses_the_smallest_page_of_multi_page_works() {
+    let f = Fixture::new();
+    let pages: Vec<u32> = (4..20).collect();
+    for n in 0..9 {
+        let id = format!("multi-scan-{n}");
+        insert_receipt(
+            &f,
+            &id,
+            "lib-a",
+            &format!("multi-{n}"),
+            100 + n,
+            &pages,
+            false,
+        );
+    }
+
+    let previews = f.store.previews(2).unwrap();
+    assert_eq!(previews.len(), 9);
+    for (n, preview) in previews.iter().enumerate() {
+        assert_eq!(preview.received, 16);
+        assert_eq!(
+            images(preview),
+            [("lib-a".into(), format!("lib-a-multi-{n}-p4"))]
         );
     }
 }

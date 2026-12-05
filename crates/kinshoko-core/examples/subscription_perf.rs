@@ -29,6 +29,25 @@ struct Shape {
     subscriptions: u32,
     works_per_subscription: u32,
     pages_per_work: u32,
+    last_subscription_works: Option<u32>,
+}
+
+fn works_in_subscription(shape: &Shape, subscription: u32) -> u32 {
+    if subscription + 1 == shape.subscriptions {
+        shape
+            .last_subscription_works
+            .unwrap_or(shape.works_per_subscription)
+    } else {
+        shape.works_per_subscription
+    }
+}
+
+fn work_count(shape: &Shape) -> u32 {
+    if shape.subscriptions == 0 {
+        return 0;
+    }
+    shape.works_per_subscription * (shape.subscriptions - 1)
+        + works_in_subscription(shape, shape.subscriptions - 1)
 }
 
 fn fill(dir: &std::path::Path, shape: &Shape) {
@@ -54,6 +73,7 @@ fn fill_rows(dir: &std::path::Path, shape: &Shape) {
             .expect("drop generated-data trigger");
     }
     let tx = conn.transaction().expect("transaction");
+    let mut ordinal = 0u32;
     for subscription in 0..shape.subscriptions {
         let subscription_id = format!("s{subscription:05}");
         tx.execute(
@@ -63,8 +83,7 @@ fn fill_rows(dir: &std::path::Path, shape: &Shape) {
             [&subscription_id],
         )
         .expect("insert subscription");
-        for work in 0..shape.works_per_subscription {
-            let ordinal = subscription * shape.works_per_subscription + work;
+        for _work in 0..works_in_subscription(shape, subscription) {
             let work_id = format!("w{ordinal:07}");
             let received_at = 1_000_000_000i64 + i64::from(ordinal);
             tx.execute(
@@ -93,6 +112,7 @@ fn fill_rows(dir: &std::path::Path, shape: &Shape) {
                 )
                 .expect("insert page");
             }
+            ordinal += 1;
         }
     }
     tx.commit().expect("commit generated rows");
@@ -169,8 +189,8 @@ fn time_migration(shape: &Shape) -> serde_json::Value {
     }
     serde_json::json!({
         "shape": shape.name,
-        "works": shape.subscriptions * shape.works_per_subscription,
-        "pages": shape.subscriptions * shape.works_per_subscription * shape.pages_per_work,
+        "works": work_count(shape),
+        "pages": work_count(shape) * shape.pages_per_work,
         "p50Ms": median(times.clone()),
         "p95Ms": percentile(times, 0.95),
     })
@@ -241,8 +261,8 @@ fn scenario(shape: &Shape) -> serde_json::Value {
     serde_json::json!({
         "scenario": shape.name,
         "subscriptions": shape.subscriptions,
-        "works": shape.subscriptions * shape.works_per_subscription,
-        "pages": shape.subscriptions * shape.works_per_subscription * shape.pages_per_work,
+        "works": work_count(shape),
+        "pages": work_count(shape) * shape.pages_per_work,
         "previews": {
             "firstMs": previews_first,
             "p50Ms": previews_p50,
@@ -265,12 +285,28 @@ fn main() {
             subscriptions: 50,
             works_per_subscription: 1000,
             pages_per_work: 2,
+            last_subscription_works: None,
         },
         Shape {
             name: "short-history-5000-subscriptions",
             subscriptions: 5000,
             works_per_subscription: 4,
             pages_per_work: 1,
+            last_subscription_works: None,
+        },
+        Shape {
+            name: "multi-page-500-subscriptions",
+            subscriptions: 500,
+            works_per_subscription: 4,
+            pages_per_work: 32,
+            last_subscription_works: None,
+        },
+        Shape {
+            name: "mixed-history-500-subscriptions",
+            subscriptions: 500,
+            works_per_subscription: 1,
+            pages_per_work: 16,
+            last_subscription_works: Some(7000),
         },
     ];
     let scenarios: Vec<_> = shapes.iter().map(scenario).collect();

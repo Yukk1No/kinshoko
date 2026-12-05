@@ -41,7 +41,8 @@ pub struct SubscriptionPreview {
     /// 最近一次收进图的时间（Unix 毫秒）；还没收过时为空。
     #[ts(type = "number | null")]
     pub last_received_at: Option<i64>,
-    /// 最近收进来的几个作品的首页，从新到旧。
+    /// 最近收进来的几个作品的首页，从新到旧；同毫秒并列按 `work_id` 降序、
+    /// `library_id` 与 `source` 升序。
     pub images: Vec<PreviewImage>,
 }
 
@@ -209,8 +210,8 @@ impl Store {
                                       AND p.work_id = w.work_id
                  WHERE w.outcome = 'collected' AND w.subscription_id != ''
                    AND p.page = (SELECT MIN(q.page) FROM received_page q
-                                 WHERE q.library_id = p.library_id AND q.source = p.source
-                                   AND q.work_id = p.work_id)
+                                 WHERE q.library_id = w.library_id AND q.source = w.source
+                                   AND q.work_id = w.work_id)
                  ORDER BY w.subscription_id, w.received_at DESC, w.work_id DESC,
                           w.library_id, w.source",
             )?;
