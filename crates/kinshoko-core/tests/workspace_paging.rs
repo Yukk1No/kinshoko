@@ -369,7 +369,7 @@ fn pages_and_reloads_of_one_result_reuse_it_until_a_revision_changes() {
 }
 
 /// 来源分级在安全模式范围同一侧改动（一般 → 敏感）不推进资料库的修订号（自动打标逐张写分级，
-/// 推进就会让翻页游标频繁失效）。按分级查找的结果因此不能复用，每次都重算（#302 评审）。
+/// 推进就会让翻页游标频繁失效）。按分级查找的游标须另行识别匹配项变化。
 #[test]
 fn rating_conditions_see_a_source_rating_change_that_stays_on_one_side_of_safe_mode() {
     let dir = tempfile::tempdir().unwrap();
@@ -428,7 +428,7 @@ fn rating_conditions_see_a_source_rating_change_that_stays_on_one_side_of_safe_m
     assert_eq!(total(&mut workspace), 1);
 }
 
-/// 打标失败的记录变了（记下、单张重试）不推进修订号：按自动标签未完成查找的结果不能复用（#475 评审）。
+/// 打标失败的记录变了（记下、单张重试）不推进修订号：特殊条件须识别这些变化（#475）。
 #[test]
 fn unfinished_tagging_conditions_see_failures_recorded_and_retried() {
     let dir = tempfile::tempdir().unwrap();
@@ -479,4 +479,54 @@ fn unfinished_tagging_conditions_see_failures_recorded_and_retried() {
     a.edit(std::slice::from_ref(&id), &[ImageEdit::RetryTagging])
         .unwrap();
     assert_eq!(total(&mut workspace), 0);
+}
+
+#[test]
+fn unfinished_pages_reuse_rows_and_expire_during_placeholder_io() {
+    use kinshoko_core::search::{Condition, ConditionTree, Term};
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let lib = device.create(&dir.path().join("lib"), "Library").unwrap();
+    let id = files(dir.path(), &[&lib], 33).remove(0);
+    files(dir.path(), &[&lib], 44);
+    let mut workspace = Workspace::open(&app).unwrap();
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let mut query = WorkspaceQuery {
+        conditions: ConditionTree {
+            conditions: vec![Condition {
+                any: vec![Term::TaggingUnfinished],
+                negate: true,
+            }],
+        },
+        ..query()
+    };
+    let first = workspace
+        .browse(&device, &mut catalog, &query, true)
+        .unwrap();
+    query.cursor = Some(first.next_cursor.unwrap());
+    let pending = workspace
+        .browse_rows(&device, &mut catalog, &query, true)
+        .unwrap();
+    assert_eq!(workspace.browse_builds(), 1);
+    lib.finish_tagging(
+        &FactSource::model("test"),
+        &id,
+        TaggingOutcome::BadImage("test".into()),
+    )
+    .unwrap();
+    let expired = workspace
+        .confirm(&device, &mut catalog, pending)
+        .unwrap_err();
+    let stale = workspace
+        .browse(&device, &mut catalog, &query, true)
+        .unwrap_err();
+    for error in [expired, stale] {
+        assert!(matches!(
+            error,
+            kinshoko_core::tag_catalog::CatalogError::Library(
+                kinshoko_core::library::Error::CursorExpired
+            )
+        ));
+    }
 }

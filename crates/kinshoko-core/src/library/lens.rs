@@ -137,6 +137,7 @@ impl ReferenceLens {
                 info,
                 writer: store::read_only_writer(&db)?,
                 readers,
+                match_cache: Default::default(),
                 hub: Default::default(),
                 recovery: Default::default(),
                 translations: Default::default(),
