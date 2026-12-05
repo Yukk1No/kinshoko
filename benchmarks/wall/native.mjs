@@ -126,7 +126,21 @@ async function measure(chunked) {
     const ids = leaves(reply).filter(c => requested.has(c.id)).map(c => c.id);
     if (JSON.stringify(ids) !== JSON.stringify(expected)) throw new Error("Review membership or order changed");
   }
-  return {times, bytes, reviewCount, scroll, heapBytes: performance.memory?.usedJSHeapSize};
+  const heapBytes = performance.memory?.usedJSHeapSize;
+  await sample("ctrlAToToolbar", async () => {
+    const card = scroller.querySelector("[data-wall-item]");
+    card.focus({preventScroll: true});
+    card.dispatchEvent(new KeyboardEvent("keydown", {key:"a", code:"KeyA", ctrlKey:true, bubbles:true, cancelable:true}));
+    const deadline = performance.now() + 30000;
+    while (performance.now() < deadline) {
+      await new Promise(requestAnimationFrame);
+      const count = document.querySelector(".selbar-float [role=toolbar] b");
+      const text = count?.getAttribute("aria-label") ?? count?.textContent ?? "";
+      if (text.replace(/\D/g, "") === String(first.images)) return;
+    }
+    throw new Error("Ctrl+A did not publish the full image count");
+  });
+  return {times, bytes, reviewCount, scroll, heapBytes};
 }
 
 async function run(label, application, port) {
