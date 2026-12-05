@@ -24,10 +24,12 @@ export function createPrefetcher(
   const running = new Set<string>();
   let queue: string[] = [];
   let disposed = false;
-  let pausedWhile: (() => boolean) | null = null;
+  let limitedWhile: (() => boolean) | null = null;
   const pump = () => {
-    if (pausedWhile?.()) return;
-    while (!disposed && running.size < concurrency && queue.length) {
+    // Keep the next scroll landing warm without refilling all four slots
+    // alongside the foreground selection chunks.
+    const limit = limitedWhile?.() ? 1 : concurrency;
+    while (!disposed && running.size < limit && queue.length) {
       const url = queue.shift()!;
       if (done.has(url) || running.has(url)) continue;
       running.add(url);
@@ -41,11 +43,11 @@ export function createPrefetcher(
     }
   };
   return {
-    pauseWhile(active: () => boolean) {
-      pausedWhile = active;
+    limitWhile(active: () => boolean) {
+      limitedWhile = active;
       return () => {
-        if (pausedWhile !== active) return;
-        pausedWhile = null;
+        if (limitedWhile !== active) return;
+        limitedWhile = null;
         pump();
       };
     },

@@ -41,6 +41,6 @@ export function usePrefetchThumbnails({ cards, thumbnailPx }: { cards: BrowserCa
     },
     [syncPrefetch],
   );
-  const pauseWhile = useCallback((active: () => boolean) => prefetcher.current?.pauseWhile(active), []);
-  return { onViewportChange, pauseWhile };
+  const limitWhile = useCallback((active: () => boolean) => prefetcher.current?.limitWhile(active), []);
+  return { onViewportChange, limitWhile };
 }
