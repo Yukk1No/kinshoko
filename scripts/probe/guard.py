@@ -380,3 +380,5 @@ def started(app):
         app.kill()
         raise Refused(f"启动的应用单实例窗口是 {titles[0]}，不是测试实例的 {instance_title()}")
     return bool(titles)
+
+# ci path validation: probe guard
