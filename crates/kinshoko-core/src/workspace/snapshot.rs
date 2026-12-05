@@ -20,15 +20,15 @@ impl Workspace {
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
     ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
-        let (snapshot, registry) =
-            self.build_snapshot(device, catalog, || {})
-                .inspect_err(|_| {
-                    // A failed offline verification also invalidates the last online inventory.
-                    // On reconnect the live source must compare and repair the bytes on disk.
-                    self.cache = None;
-                    self.browse_cache.clear_results();
-                    self.gate.clear();
-                })?;
+        let (snapshot, registry) = self
+            .build_snapshot(device, catalog, || {}, || {})
+            .inspect_err(|_| {
+                // A failed offline verification also invalidates the last online inventory.
+                // On reconnect the live source must compare and repair the bytes on disk.
+                self.cache = None;
+                self.browse_cache.clear_results();
+                self.gate.clear();
+            })?;
         self.gate.publish(snapshot.clone(), registry);
         Ok(snapshot)
     }
@@ -36,6 +36,7 @@ impl Workspace {
         &mut self,
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
+        before_live_read: impl Fn() + Sync,
         before_inventory_transaction: impl FnOnce(),
     ) -> Result<(std::sync::Arc<Snapshot>, crate::device::RegistrationVersion), CatalogError> {
         let registry = device.registration_version();
@@ -102,6 +103,7 @@ impl Workspace {
             if let Some(library) = readers.get(&registration.id) {
                 // Detached reader only, always unfiltered (see `ImageGate`).
                 catalog.synchronize(library)?;
+                before_live_read();
                 let snapshot = library.provider_snapshot()?;
                 let vocabulary = library.vocabulary()?;
                 if (snapshot.list_revision, snapshot.vocabulary_revision) != (*list, *revision)
