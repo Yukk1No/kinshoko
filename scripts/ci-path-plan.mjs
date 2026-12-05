@@ -259,7 +259,7 @@ export function outputLines(plan) {
 export function collectPullRequestPlan(event, { enabled = false } = {}) {
   const inputProblems = [];
   let changes = [];
-  const base = event?.pull_request?.base?.sha;
+  const base = undefined;
   const head = event?.pull_request?.head?.sha;
   if (!base || !head) {
     inputProblems.push("pull_request event lacks base or head sha");
