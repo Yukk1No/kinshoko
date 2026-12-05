@@ -44,7 +44,10 @@ jobs:
         with:
           toolchain: "1.100"
           components: rustfmt, clippy
+      # PR 只恢复缓存；只有 main 和 maint/** 的 push 写回，避免 PR 归档挤占缓存。
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/maint/')) }}
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
@@ -108,10 +111,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100"
-      # 三个分片编译的东西一样，只让第一片保存缓存。
+      # 三个分片编译的东西一样，只让第一片保存缓存；PR 只恢复，main 和 maint/** 的 push 才写回。
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ matrix.partition == 1 }}
+          save-if: ${{ matrix.partition == 1 && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/maint/')) }}
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
@@ -144,7 +147,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100"
+      # PR 只恢复缓存；只有 main 和 maint/** 的 push 写回，避免 PR 归档挤占缓存。
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/maint/')) }}
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
@@ -266,7 +272,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100"
+      # PR 只恢复缓存；只有 main 和 maint/** 的 push 写回，避免 PR 归档挤占缓存。
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/maint/')) }}
 
       - uses: actions/setup-node@v4
         with:
