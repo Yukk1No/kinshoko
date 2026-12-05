@@ -85,14 +85,22 @@ fn read_a_legacy_move(merge: bool, previous_schema: bool) {
     let fixture = eagle::build(&dir.path().join("previousplace.library"), "4.0.0", 2);
     first_import(&library, &fixture);
     let writer = rusqlite::Connection::open(library.info().root.join("library.sqlite")).unwrap();
-    if previous_schema {
+    writer
+        .execute_batch(
+            "DROP TRIGGER IF EXISTS list_revision_eagle_location_update;
+             DROP TRIGGER IF EXISTS list_revision_eagle_location_delete;",
+        )
+        .unwrap();
+    let version = || -> i64 {
         writer
-            .execute_batch(
-                "DROP TRIGGER IF EXISTS list_revision_eagle_location_update;
-                 DROP TRIGGER IF EXISTS list_revision_eagle_location_delete;",
-            )
-            .unwrap();
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap()
+    };
+    let format = version();
+    if !previous_schema {
+        drop(Library::open(&library.info().root).unwrap());
     }
+    assert_eq!(version(), format);
     writer
         .execute(
             "UPDATE image_source SET note=NULL, url=NULL WHERE source='eagle'",
@@ -121,6 +129,12 @@ fn read_a_legacy_move(merge: bool, previous_schema: bool) {
     assert_eq!(first.total, 2);
     let cursor = first.next_cursor.unwrap();
     assert_eq!(browse(&new).unwrap().total, if merge { 2 } else { 0 });
+    let revision = || -> i64 {
+        writer
+            .query_row("SELECT value FROM list_revision", [], |row| row.get(0))
+            .unwrap()
+    };
+    let before = revision();
 
     // The earlier writer committed the root and source rows without editing list_revision.
     writer
@@ -134,6 +148,7 @@ fn read_a_legacy_move(merge: bool, previous_schema: bool) {
              COMMIT;",
         )
         .unwrap();
+    assert_eq!(revision() > before, !previous_schema);
     assert_eq!(browse(&old).unwrap().total, 0);
     assert_eq!(browse(&new).unwrap().total, 2);
     assert!(matches!(
