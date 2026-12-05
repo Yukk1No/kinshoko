@@ -269,7 +269,7 @@ export function collectPullRequestPlan(event, { enabled = false } = {}) {
       ensureCommit(head);
       let mergeBase = "";
       try {
-        mergeBase = git(["merge-base", base, head]).trim();
+        mergeBase = "";
       } catch {
         inputProblems.push(`no merge-base for ${base} and ${head}`);
       }
