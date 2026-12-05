@@ -82,6 +82,9 @@ async function afterThumbnail(port) {
     stages.journey = await evaluate(wallJourney);
     stages.end = await evaluate(() => performance.now());
     stages.completedCommands = (await evaluate(timeline)).commands;
+    stages.thumbnailRequests = await evaluate(() => performance.getEntriesByType("resource")
+      .filter(r => new URL(r.name).hostname === "thumb.localhost")
+      .map(r => ({ start: r.startTime, end: r.responseEnd, type: r.initiatorType })));
     return stages;
   } finally {
     socket.close();
