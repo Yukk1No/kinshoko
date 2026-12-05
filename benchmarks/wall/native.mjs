@@ -31,10 +31,49 @@ async function measure() {
   if (first.images !== 100000 || first.cards.length !== 500) throw new Error("Unexpected fixture counts: " + first.images);
   const bytes = { page: byteSize(first) };
   let cursor = first.nextCursor;
+  let unseenCard;
   for (let i = 0; i < 5; i++) {
     const next = await sample("ordinaryContinuation", () => browse({...query, cursor}));
     cursor = next.nextCursor;
+    unseenCard = next.cards.at(-1);
   }
+  const scroller = document.querySelector(".wall");
+  const src = new URL(scroller.querySelector("[data-wall-item] img").src);
+  src.pathname = "/" + [unseenCard.libraryId, unseenCard.imageId, 192].join("/");
+  for (const cache of ["cold", "diskHot"]) {
+    // Different browser URLs address the same derivative on disk.
+    src.searchParams.set("bench", cache);
+    await sample("thumbnailDecode_" + cache, async () => {
+      const img = new Image();
+      img.src = src.href;
+      await img.decode();
+    });
+  }
+  const frame = () => new Promise(requestAnimationFrame);
+  const intervals = [];
+  let prior = await frame();
+  let noCards = 0, blankCards = 0, sampledCards = 0;
+  const bounds = scroller.getBoundingClientRect();
+  const scan = bounds.top + bounds.height / 2;
+  for (let i = 0; i < 90; i++) {
+    scroller.scrollTop += 320;
+    const now = await frame();
+    intervals.push(now - prior);
+    prior = now;
+    let count = 0;
+    for (const card of scroller.querySelectorAll("[data-wall-item]")) {
+      const r = card.getBoundingClientRect();
+      if (r.top > scan || r.bottom <= scan || r.right <= bounds.left || r.left >= bounds.right) continue;
+      count++;
+      if (!card.querySelector(".card-placeholder") && !Array.from(card.querySelectorAll("img")).some(i => i.complete && i.naturalWidth)) blankCards++;
+    }
+    sampledCards += count;
+    if (!count) noCards++;
+  }
+  const sorted = [...intervals].sort((a,b) => a-b);
+  const p50 = sorted[Math.ceil(sorted.length * .5) - 1];
+  const scroll = {p50, p95: sorted[Math.ceil(sorted.length * .95) - 1], sampledCards, blankCards, noCards,
+    estimatedMissedRefreshes: intervals.reduce((sum, ms) => sum + Math.max(0, Math.round(ms/p50) - 1), 0)};
   const special = {...query, conditions: {conditions: [{negate: true, any: [{kind: "taggingUnfinished"}]}]}};
   const filtered = await sample("filteredPage", () => browse(special));
   cursor = filtered.nextCursor;
@@ -65,7 +104,7 @@ async function measure() {
     const ids = leaves(reply).filter(c => requested.has(c.id)).map(c => c.id);
     if (JSON.stringify(ids) !== JSON.stringify(expected)) throw new Error("Review membership or order changed");
   }
-  return {times, bytes, reviewCount};
+  return {times, bytes, reviewCount, scroll, heapBytes: performance.memory?.usedJSHeapSize};
 }
 
 async function run(label, application, port) {
