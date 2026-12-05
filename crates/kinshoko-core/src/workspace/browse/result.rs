@@ -71,6 +71,13 @@ impl BrowseResult {
     pub(super) fn images(&self) -> usize {
         self.positions.len()
     }
+    pub(super) fn is_small(&self) -> bool {
+        self.images() <= 512
+            && self
+                .providers
+                .iter()
+                .all(|p| !matches!(p, ProviderMatch::Filtered(ids) if ids.len() > 512))
+    }
     fn card(&self, (provider, image): Source) -> WorkspaceCard {
         let shown = &self.snapshot.providers[provider];
         let image = &shown.images[image];

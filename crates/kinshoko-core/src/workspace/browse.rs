@@ -12,23 +12,39 @@ use result::{BrowseResult, BrowseRow, ProviderMatch, Source};
 /// 免得两处用不同条件交替浏览时互相挤掉。特殊条件的键还包含各库匹配项的指纹。
 #[derive(Default)]
 pub(super) struct BrowseCache {
-    results: std::collections::VecDeque<(String, std::sync::Arc<BrowseResult>)>,
+    small: ResultHistory,
+    large: ResultHistory,
     builds: usize,
 }
+type ResultHistory = std::collections::VecDeque<(String, std::sync::Arc<BrowseResult>)>;
+
 impl BrowseCache {
     pub(super) fn clear_results(&mut self) {
-        self.results.clear();
+        self.small.clear();
+        self.large.clear();
     }
     const KEEP: usize = 4;
     fn get(&mut self, key: &str) -> Option<std::sync::Arc<BrowseResult>> {
-        let at = self.results.iter().position(|(k, _)| k == key)?;
-        let hit = self.results.remove(at)?;
-        self.results.push_front(hit);
-        self.results.front().map(|(_, rows)| rows.clone())
+        for history in [&mut self.small, &mut self.large] {
+            if let Some(at) = history.iter().position(|(k, _)| k == key) {
+                let hit = history.remove(at)?;
+                let rows = hit.1.clone();
+                history.push_front(hit);
+                return Some(rows);
+            }
+        }
+        None
     }
     fn put(&mut self, key: String, rows: std::sync::Arc<BrowseResult>) {
-        self.results.push_front((key, rows));
-        self.results.truncate(Self::KEEP);
+        // Refining a short text result should not evict and synchronously
+        // destroy the large result the artist will return to on clearing it.
+        let history = if rows.is_small() {
+            &mut self.small
+        } else {
+            &mut self.large
+        };
+        history.push_front((key, rows));
+        history.truncate(Self::KEEP);
     }
 }
 
