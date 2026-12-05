@@ -185,10 +185,35 @@ async function run(label, application, port, operation = measure) {
     });
     if (reply.error) throw new Error(reply.error);
     const data = {ready, ...reply.x, elapsedMs: performance.now() - start};
-    const exitEnd = await wd("POST", base + "/execute/sync", {
-      script: 'return performance.getEntriesByName("startup-exit-end", "mark")[0]?.startTime ?? null', args: [],
+    const resources = await wd("POST", base + "/execute/sync", {
+      script: `const assets = performance.getEntriesByType("resource")
+        .filter(r => r.startTime <= arguments[0] && new URL(r.name).origin === location.origin)
+        .map(r => ({path: new URL(r.name).pathname, bytes: r.decodedBodySize, end: r.responseEnd}))
+        .filter(r => r.path.startsWith("/assets/") && /\\.(js|css)$/.test(r.path));
+        return {assets, exitEnd: performance.getEntriesByName("startup-exit-end", "mark")[0]?.startTime ?? null};`,
+      args: [ready.navigationMs],
     });
-    data.startup = startupMilestones(join(fixture, "app", "logs"), performance.timeOrigin + start, ready, sessionMs, exitEnd);
+    data.assetsBeforeFocus = resources.assets;
+    data.startup = startupMilestones(join(fixture, "app", "logs"), performance.timeOrigin + start, ready, sessionMs, resources.exitEnd);
+    if (operation === measure) {
+      // Both versions use the same English fixture. Check first-open cost after stopping every wall timer.
+      const settings = await wd("POST", base + "/execute/async", {
+        script: `const done = arguments[0];
+          const button = document.querySelector('.rail button[aria-label="Settings"]');
+          if (!button) return done(null);
+          const start = performance.now();
+          button.click();
+          function check() {
+            const tab = document.querySelector('.k-settings [role="tab"][aria-selected="true"]');
+            if (tab?.getBoundingClientRect().height) return done(performance.now() - start);
+            if (performance.now() - start > 15000) return done(null);
+            requestAnimationFrame(check);
+          }
+          check();`, args: [],
+      });
+      if (!Number.isFinite(settings)) throw new Error("Settings did not open");
+      data.openSettingsMs = settings;
+    }
     writeFileSync(join(results, label + ".json"), JSON.stringify(data, null, 2));
     console.log(label, JSON.stringify(data));
   } finally {
