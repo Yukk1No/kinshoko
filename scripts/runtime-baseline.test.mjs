@@ -12,7 +12,9 @@ describe("运行基线", () => {
   it("AGENTS.md、vite.config.ts 与 CI 的 WebView2 版本是同一个数", () => {
     const agents = read("AGENTS.md").match(/baseline is Chromium (\d+)/)?.[1];
     const vite = read("vite.config.ts").match(/target:\s*["']chrome(\d+)["']/)?.[1];
-    const ci = read(".github/workflows/ci.yml").match(/WebView2 (\d+)）/)?.[1];
+    const ci = [read(".github/workflows/ci.yml"), read(".github/workflows/ci-app.yml")]
+      .join("\n")
+      .match(/WebView2 (\d+)）/)?.[1];
     expect({ vite, ci }).toEqual({ vite: agents, ci: agents });
     expect(agents).toMatch(/^\d+$/);
   });
