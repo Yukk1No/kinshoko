@@ -5,7 +5,7 @@ import { createRef, useState } from "react";
 import { Wall, type WallHandle } from "./Wall";
 import type { WallMenuTarget } from "./WallMenu";
 import { MenuItem } from "../ui/Menu";
-import { workspacePage } from "../test/workspacePage";
+import { selectionFrame, workspacePage } from "../test/workspacePage";
 import { fakeBackend } from "../test/backend";
 
 beforeEach(() => {
@@ -170,8 +170,8 @@ it("Ctrl+A 与 selectAll 也选中未加载的图，Del 作用于完整选择", 
   const ids = Array.from({ length: 501 }, (_, i) => String(i));
   const page = workspacePage(ids.map((id) => ({ id, width: 100, height: 100 })));
   const browse = vi.fn(() => ({ ...page, cards: page.cards.slice(0, 500), nextCursor: "next" }));
-  const selectAll = vi.fn(() => page.cards);
-  fakeBackend({ workspace_browse: browse, workspace_select_all: selectAll });
+  const selectAll = vi.fn(() => selectionFrame(page.cards));
+  fakeBackend({ workspace_browse: browse, workspace_selection_chunk: selectAll });
   const onSelection = vi.fn();
   const onCommand = vi.fn();
   const handle = createRef<WallHandle>();

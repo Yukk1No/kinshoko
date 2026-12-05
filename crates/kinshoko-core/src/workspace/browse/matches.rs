@@ -57,6 +57,43 @@ impl Workspace {
         safe: bool,
         requested: Option<&std::collections::HashSet<String>>,
     ) -> Result<Vec<WorkspaceCard>, CatalogError> {
+        self.with_selection(device, catalog, query, safe, |rows| {
+            Ok(match requested {
+                None => rows.window(0, rows.len()),
+                Some(ids) => rows.review(ids),
+            })
+        })
+    }
+
+    /// Return a bounded number of individual images in the frozen wall order.
+    /// The browse cursor pins the result even when a chunk ends inside a stack.
+    pub fn selection_chunk(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        query: &WorkspaceQuery,
+        safe: bool,
+        start: Option<[usize; 2]>,
+    ) -> Result<SelectionChunk, CatalogError> {
+        if query.cursor.is_none() {
+            return Err(Error::InvalidCursor.into());
+        }
+        self.with_selection(device, catalog, query, safe, |rows| {
+            rows.selection_chunk(
+                start.unwrap_or_default(),
+                query.limit.clamp(1, 4096) as usize,
+            )
+        })
+    }
+
+    fn with_selection<T>(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        query: &WorkspaceQuery,
+        safe: bool,
+        project: impl FnOnce(&BrowseResult) -> Result<T, CatalogError>,
+    ) -> Result<T, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
         let matches = self.matching_rows(
             device,
@@ -65,15 +102,15 @@ impl Workspace {
             query,
             safe,
         )?;
-        let cards = match requested {
-            None => matches.rows.window(0, matches.rows.len()),
-            Some(ids) => matches.rows.review(ids),
-        };
+        let value = project(&matches.rows)?;
         if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
             return Err(Error::CursorExpired.into());
         }
         matches.filters.confirm()?;
-        Ok(cards)
+        if matches.cache_on_confirm {
+            self.browse_cache.put(matches.key, matches.rows);
+        }
+        Ok(value)
     }
 
     pub(super) fn matching_rows(

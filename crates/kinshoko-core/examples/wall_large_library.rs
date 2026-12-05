@@ -143,6 +143,43 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     let all_bytes = timed("serialize_all", || serde_json::to_vec(&all))?;
     println!("select_all_bytes={}", all_bytes.len());
+    let mut selection = query.clone();
+    selection.limit = 4096;
+    let mut expected = all.iter().flat_map(|card| {
+        card.set
+            .as_ref()
+            .map_or_else(|| std::slice::from_ref(card), |set| set.pages.as_slice())
+    });
+    let mut position = None;
+    let mut sum = 0;
+    let mut peak = 0;
+    let mut chunks = 0;
+    timed(
+        "select_chunks_with_encoding",
+        || -> Result<(), Box<dyn Error>> {
+            loop {
+                let chunk = workspace.selection_chunk(
+                    &device,
+                    &mut catalog,
+                    &selection,
+                    false,
+                    position,
+                )?;
+                assert!(chunk.1.iter().all(|c| expected.next() == Some(c)));
+                let bytes = chunk.encode()?.len();
+                sum += bytes;
+                peak = peak.max(bytes);
+                chunks += 1;
+                position = chunk.0;
+                if position.is_none() {
+                    break;
+                }
+            }
+            assert!(expected.next().is_none());
+            Ok(())
+        },
+    )?;
+    println!("selection_chunk_count={chunks} selection_bytes={sum} largest_chunk_bytes={peak}");
     if let Some(path) = export {
         std::fs::write(path, &all_bytes)?;
     }

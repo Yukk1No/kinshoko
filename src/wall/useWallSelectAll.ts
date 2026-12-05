@@ -1,8 +1,9 @@
 import { useCallback, useRef, useState } from "react";
 import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
-import { isLensChanged, workspaceSelectAll } from "../ipc";
+import { isLensChanged } from "../ipc";
+import { workspaceSelection } from "../ipc/workspaceSelection";
 import { cardsById, coversSelection, selectedImages } from "./imageSets";
-import { PAGE, type BrowserCard, type BrowsePager, type SelectAllCards, type WallProps } from "./wallShared";
+import type { BrowserCard, BrowsePager, SelectAllCards, WallProps } from "./wallShared";
 
 type SelectAllRequest = { isCurrent: () => boolean; picked?: ReadonlySet<string> };
 
@@ -79,15 +80,14 @@ export function useWallSelectAll({
 
   const selectAll = () => {
     pending.current = null;
-    const pick = (cards: BrowserCard[]) => {
-      const picked = cardsById(cards);
+    const pick = (picked: SelectAllCards) => {
       const ids = new Set(picked.keys());
       live.current.setResults(picked);
       live.current.onSelectionChange(ids);
       return ids;
     };
     if (!query.cursor) {
-      pick(cards);
+      pick(cardsById(cards));
       return true;
     }
     const token = pager.token();
@@ -104,9 +104,9 @@ export function useWallSelectAll({
       if (pending.current === request) pending.current = null;
       return accept;
     };
-    void workspaceSelectAll({ ...query, limit: PAGE, knownPlaceholders: [] }, safeMode).then(
+    void workspaceSelection({ ...query, limit: 4096, knownPlaceholders: [] }, safeMode, request.isCurrent).then(
       (cards) => {
-        if (!finish()) return;
+        if (!finish() || !cards) return;
         request.picked = pick(cards);
       },
       (error) => {

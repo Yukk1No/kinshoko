@@ -96,6 +96,15 @@ fn select_all_uses_the_browse_scope_and_is_not_limited_to_the_page() {
             .all(|id| selected.iter().any(|card| &card.image_id == id))
     );
     assert!(selected.iter().all(|card| card.placeholder.is_none()));
+    let chunk = workspace
+        .selection_chunk(&device, &mut catalog, &query, true, None)
+        .unwrap();
+    assert_eq!(chunk.1, selected[..1]);
+    let tail = workspace
+        .selection_chunk(&device, &mut catalog, &query, true, chunk.0)
+        .unwrap();
+    assert_eq!(tail.1, selected[1..]);
+    assert_eq!(tail.0, None);
     let requested = [selected[1].id.clone(), "absent".to_owned()].into();
     assert_eq!(
         workspace

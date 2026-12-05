@@ -2723,6 +2723,7 @@ dependencies = [
  "bytemuck",
  "csv",
  "fast_image_resize",
+ "flate2",
  "gif",
  "half",
  "image",
