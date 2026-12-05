@@ -129,6 +129,7 @@ fn one_devices_older_registration_cannot_prune_a_newer_devices_facts() {
     let mut first = DeviceLibraries::open(&app).unwrap();
     let l = first.create(&dir.path().join("l"), "L").unwrap();
     let image = files(dir.path(), &[&l], 12).remove(0);
+    let mut preference_writer = DeviceLibraries::open(&app).unwrap();
     let gate = std::sync::Arc::default();
     let mut warm = Workspace::open_with_gate(&app, std::sync::Arc::clone(&gate)).unwrap();
     let mut catalog = TagCatalog::open(&app).unwrap();
@@ -158,6 +159,24 @@ fn one_devices_older_registration_cannot_prune_a_newer_devices_facts() {
         0
     );
     let mut cold = Workspace::open(&app).unwrap();
+    let destination = kinshoko_core::library::SaveDestination {
+        library_id: l.info().id.clone(),
+        folder_id: None,
+    };
+    preference_writer
+        .remember_import_destination(&destination)
+        .unwrap();
+    let after_preference = cold
+        .browse(&preference_writer, &mut catalog, &query(), true)
+        .unwrap();
+    let durable = DeviceLibraries::open(&app).unwrap();
+    assert_eq!(durable.save_memory().import_destination, Some(destination));
+    assert!(
+        durable
+            .libraries()
+            .iter()
+            .any(|entry| entry.id == x.info().id)
+    );
     let older_read = cold.browse(&first, &mut catalog, &query(), true);
     let db = rusqlite::Connection::open(app.join("workspace.sqlite")).unwrap();
     let facts: i64 = db.query_row(
@@ -165,6 +184,7 @@ fn one_devices_older_registration_cannot_prune_a_newer_devices_facts() {
         [&x.info().id], |r| r.get(0),
     ).unwrap();
     assert_eq!(facts, 1);
+    assert_eq!(after_preference.total, 0);
     assert!(older_read.is_err());
     assert!(
         gate.authorize(&l.info().id, &image, true, first.safe_mode_scope())
@@ -174,6 +194,7 @@ fn one_devices_older_registration_cannot_prune_a_newer_devices_facts() {
     drop(x);
     drop(second);
     drop(latest);
+    drop(cold);
     std::fs::rename(dir.path().join("x"), dir.path().join("offline-x")).unwrap();
     let current = DeviceLibraries::open(&app).unwrap();
     let page = Workspace::open(&app)
