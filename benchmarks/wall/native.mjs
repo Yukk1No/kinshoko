@@ -157,7 +157,7 @@ async function run(label, application, port, operation = measure) {
   const {wd, until, quitOwnApp} = createDriver({driverUrl, application, timeout: 180000, untilTimeout: 90000});
   const driver = spawn("tauri-driver", ["--port", String(port), "--native-port", String(port + 1), "--native-driver", edge], {
     env: {...process.env, KINSHOKO_DATA_DIR: join(fixture, "app"), KINSHOKO_SKIP_AUTOSTART: "1",
-      KINSHOKO_INTERFACE_LANG: "en", WEBVIEW2_USER_DATA_FOLDER: join(results, label + "-webview")},
+      KINSHOKO_INTERFACE_LANG: "en", WEBVIEW2_USER_DATA_FOLDER: profile(label, "driver")},
     windowsHide: true, stdio: "inherit",
   });
   let base;
@@ -213,12 +213,22 @@ async function run(label, application, port, operation = measure) {
 }
 
 let port = 4560;
-const variants = {base: before, head: after};
+const variants = {"base-fresh": before, "head-fresh": after, "base-warm": before, "head-warm": after};
+const orders = [
+  ["base-fresh", "head-warm", "head-fresh", "base-warm"],
+  ["head-warm", "base-warm", "base-fresh", "head-fresh"],
+  ["base-warm", "head-fresh", "head-warm", "base-fresh"],
+  ["head-fresh", "base-fresh", "base-warm", "head-warm"],
+];
 const saved = label => join(results, "journey-fixture-" + label);
-renameSync(fixture, saved("base"));
-cpSync(original, saved("head"), {recursive: true});
+function profile(label, mode) {
+  const name = label.includes("-warm-") ? label.split("-").slice(0, 2).join("-") : label;
+  return join(results, mode + "-" + name + "-webview");
+}
+renameSync(fixture, saved("base-fresh"));
+for (const label of Object.keys(variants).filter(k => k !== "base-fresh")) cpSync(original, saved(label), {recursive: true});
 for (let round = 0; round <= 8; round++) {
-  for (const label of round % 2 === 0 ? ["base", "head"] : ["head", "base"]) {
+  for (const label of orders[round % 4]) {
     renameSync(saved(label), fixture);
     try {
       await run(label + "-" + (round ? "restart-" + round : "initial"), variants[label], port, wallJourney);
@@ -241,7 +251,7 @@ async function direct(label, application) {
   const start = Date.now();
   const app = spawn(application, [], {
     env: {...process.env, KINSHOKO_DATA_DIR: join(fixture, "app"), KINSHOKO_SKIP_AUTOSTART: "1",
-      KINSHOKO_INTERFACE_LANG: "en", WEBVIEW2_USER_DATA_FOLDER: join(results, label + "-webview")},
+      KINSHOKO_INTERFACE_LANG: "en", WEBVIEW2_USER_DATA_FOLDER: profile(label, "direct")},
     windowsHide: true, stdio: "inherit",
   });
   const exited = once(app, "exit");
@@ -268,8 +278,8 @@ async function direct(label, application) {
     await exited;
   }
 }
-for (let round = 1; round <= 6; round++) {
-  for (const label of round % 2 ? ["head", "base"] : ["base", "head"]) {
+for (let round = 0; round <= 4; round++) {
+  for (const label of orders[round % 4]) {
     renameSync(saved(label), fixture);
     try {
       await direct(label + "-direct-" + round, variants[label]);
