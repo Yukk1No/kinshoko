@@ -122,6 +122,7 @@ export type WallTrayConfig = {
 export type WallViewportInfo = {
   layout: Layout;
   mount: MountWindow;
+  landing: boolean;
   scrollDirection: 1 | -1;
   viewportHeight: number;
   width: number;
