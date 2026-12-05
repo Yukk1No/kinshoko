@@ -131,10 +131,6 @@ export function Wall({
 
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
-  const uiScale = useUiScale();
-  const dpr = useDevicePixelRatio();
-  const thumbnailPx = useMemo(() => Math.ceil((density / uiScale) * 1.5 * dpr), [density, uiScale, dpr]);
-  const { onViewportChange: handleViewportChange, pauseWhile } = usePrefetchThumbnails({ cards: shown, thumbnailPx });
   const selection = useWallSelectAll({
     query: { scope: workspaceScope, conditions, cursor, stackSets },
     safeMode,
@@ -146,7 +142,6 @@ export function Wall({
     viewerOpen,
     onSelectionChange,
     selectAllSnapshot,
-    pausePrefetchWhile: pauseWhile,
     onError: onError ?? ((error) => setError(errorText(error))),
   });
   const loadMoreRef = useRef<() => void>(() => {});
@@ -166,10 +161,13 @@ export function Wall({
     setStacked,
   });
 
+  const uiScale = useUiScale();
+  const dpr = useDevicePixelRatio();
   const {
     t,
     i18n: { language },
   } = useTranslation("wall");
+  const thumbnailPx = useMemo(() => Math.ceil((density / uiScale) * 1.5 * dpr), [density, uiScale, dpr]);
   const tier = thumbnailTier(thumbnailPx);
 
   useEffect(() => {
@@ -215,6 +213,8 @@ export function Wall({
     viewerOpen,
     releasePage,
   });
+
+  const { onViewportChange: handleViewportChange, pauseWhile } = usePrefetchThumbnails({ cards: shown, thumbnailPx });
 
   useReleaseLanding({
     releaseDue,
@@ -419,7 +419,7 @@ export function Wall({
           selected,
           onSelectionChange: selection.select,
           preserveTraySelection: selection.preserveTraySelection,
-          onSelectAll: selection.selectAll,
+          onSelectAll: () => selection.selectAll(pauseWhile),
           canActOnSelection: selection.canActOnSelection,
           onActivate: (item) => openCard(item.card),
           resolveReturnTarget: (lastId) => stackHolding(shownRef.current, lastId) ?? lastId,

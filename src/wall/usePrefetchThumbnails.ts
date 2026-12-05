@@ -24,10 +24,7 @@ export function usePrefetchThumbnails({ cards, thumbnailPx }: { cards: BrowserCa
   }, []);
 
   const syncPrefetch = useCallback((info: WallViewportInfo, curCards: BrowserCard[], curPx: number) => {
-    if (!curCards.length || info.mount.bottom <= info.mount.top || info.layout.boxes.length !== curCards.length) {
-      prefetcher.current?.want([]);
-      return;
-    }
+    if (!curCards.length || info.mount.bottom <= info.mount.top) return;
     const order = prefetchOrder(info.layout, info.mount, info.scrollDirection, PREFETCH_PX).slice(0, PREFETCH_MAX);
     prefetcher.current?.want(order.map((i) => thumbnailUrl(cardThumbnail(curCards[i], curPx))));
     startupWallMounted(visible(info.layout, info.mount.top, info.mount.bottom).length);

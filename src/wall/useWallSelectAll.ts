@@ -18,7 +18,6 @@ export function useWallSelectAll({
   viewerOpen,
   onSelectionChange,
   selectAllSnapshot,
-  pausePrefetchWhile,
   onError,
 }: {
   query: Pick<WorkspaceQuery, "scope" | "conditions" | "stackSets" | "cursor">;
@@ -31,7 +30,6 @@ export function useWallSelectAll({
   viewerOpen: boolean;
   onSelectionChange: WallProps["onSelectionChange"];
   selectAllSnapshot: WallProps["selectAllSnapshot"];
-  pausePrefetchWhile: (active: () => boolean) => (() => void) | undefined;
   onError: (error: unknown) => void;
 }) {
   const [localSnapshot, setLocalSnapshot] = useState<SelectAllCards>(() => new Map());
@@ -80,7 +78,7 @@ export function useWallSelectAll({
     if (results.size) setResults(cardsById(selectedImages(cardsById(cards), selected)));
   }, []);
 
-  const selectAll = () => {
+  const selectAll = (pausePrefetchWhile: (active: () => boolean) => (() => void) | undefined) => {
     pending.current = null;
     const pick = (picked: SelectAllCards) => {
       const ids = new Set(picked.keys());
