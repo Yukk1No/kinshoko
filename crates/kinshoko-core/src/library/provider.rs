@@ -4,6 +4,20 @@ use super::{BrowseScope, ContentRating, Error, Library, filter, rating};
 use crate::search::ConditionTree;
 use rusqlite::params_from_iter;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+pub(crate) struct Membership {
+    pub(crate) ids: Arc<BTreeSet<String>>,
+    pub(crate) fingerprint: [u8; 32],
+}
+
+pub(super) struct CachedMembership {
+    data_version: i64,
+    scope: BrowseScope,
+    tree: ConditionTree,
+    value: Arc<Membership>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ProviderImage {
@@ -56,13 +70,84 @@ impl Library {
         scope: &BrowseScope,
         tree: &ConditionTree,
     ) -> Result<std::collections::BTreeSet<String>, Error> {
+        if let Some(needle) = super::provider_text::literal(tree) {
+            return self.refine_text(scope, tree, needle);
+        }
+        Self::read_matches(&self.inner.readers.get(), scope, tree, None)
+    }
+
+    /// A special-condition cursor depends on the matching source IDs. Unrelated
+    /// commits may cause another SQL read, but keep the same cursor and sorted rows.
+    pub(crate) fn tracked_matches(
+        &self,
+        scope: &BrowseScope,
+        tree: &ConditionTree,
+    ) -> Result<Arc<Membership>, Error> {
+        use sha2::{Digest, Sha256};
+        let mut conn = self.inner.readers.first();
+        let tx = conn.transaction()?;
+        let version = tx.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+        let mut cache = self
+            .inner
+            .match_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(hit) = cache.as_ref()
+            && hit.data_version == version
+            && hit.scope == *scope
+            && hit.tree == *tree
+        {
+            return Ok(hit.value.clone());
+        }
+        let ids = Self::read_matches(&tx, scope, tree, None)?;
+        let mut hash = Sha256::new();
+        for id in &ids {
+            hash.update((id.len() as u64).to_le_bytes());
+            hash.update(id.as_bytes());
+        }
+        let value = Arc::new(Membership {
+            ids: Arc::new(ids),
+            fingerprint: hash.finalize().into(),
+        });
+        *cache = Some(CachedMembership {
+            data_version: version,
+            scope: scope.clone(),
+            tree: tree.clone(),
+            value: value.clone(),
+        });
+        Ok(value)
+    }
+
+    pub(super) fn read_matches(
+        conn: &rusqlite::Connection,
+        scope: &BrowseScope,
+        tree: &ConditionTree,
+        candidates: Option<&BTreeSet<String>>,
+    ) -> Result<BTreeSet<String>, Error> {
         let mut args = Vec::new();
-        let conn = self.inner.readers.get();
-        let scope = super::types::scope_sql(&conn, scope, &mut args)?;
+        let scope = super::types::scope_sql(conn, scope, &mut args)?;
         let conditions = filter::sql(tree, &mut args);
-        let mut stmt = conn.prepare(&format!(
-            "SELECT id FROM image WHERE ({scope}) AND ({conditions})"
-        ))?;
+        let select = if let Some(ids) = candidates {
+            if ids.is_empty() {
+                return Ok(BTreeSet::new());
+            }
+            let params: Vec<_> = ids
+                .iter()
+                .map(|id| {
+                    args.push(rusqlite::types::Value::Text(id.clone()));
+                    format!("(?{})", args.len())
+                })
+                .collect();
+            // IN with dozens of IDs can make SQLite scan the entire live-image
+            // index. Drive the join from the bounded previous matches instead.
+            format!(
+                "WITH picked(id) AS (VALUES {}) SELECT image.id FROM picked CROSS JOIN image ON image.id=picked.id",
+                params.join(",")
+            )
+        } else {
+            "SELECT image.id FROM image".to_owned()
+        };
+        let mut stmt = conn.prepare(&format!("{select} WHERE ({scope}) AND ({conditions})"))?;
         Ok(stmt
             .query_map(params_from_iter(&args), |r| r.get(0))?
             .collect::<Result<_, _>>()?)

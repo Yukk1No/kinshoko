@@ -1,0 +1,149 @@
+use super::*;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+/// Index into one immutable provider snapshot.
+pub(super) type Source = (usize, usize);
+
+pub(super) enum ProviderMatch {
+    Outside,
+    Live,
+    Filtered(Arc<BTreeSet<String>>),
+}
+
+impl ProviderMatch {
+    pub(super) fn includes(&self, image: &ProviderImage) -> bool {
+        match self {
+            Self::Outside => false,
+            Self::Live => !image.deleted,
+            Self::Filtered(ids) => ids.contains(&image.id),
+        }
+    }
+}
+
+pub(super) enum BrowseRow {
+    Image(Source),
+    Set { key: String, pages: Vec<Source> },
+}
+impl BrowseRow {
+    fn pages(&self) -> &[Source] {
+        match self {
+            Self::Image(source) => std::slice::from_ref(source),
+            Self::Set { pages, .. } => pages,
+        }
+    }
+}
+
+/// The order and source decisions are shared by every page. DTOs are created
+/// only for the requested window (or for an explicit whole-result selection).
+pub(super) struct BrowseResult {
+    snapshot: Arc<Snapshot>,
+    providers: Vec<ProviderMatch>,
+    rows: Vec<BrowseRow>,
+    positions: HashMap<Source, (usize, usize)>,
+}
+impl BrowseResult {
+    pub(super) fn new(
+        snapshot: Arc<Snapshot>,
+        providers: Vec<ProviderMatch>,
+        rows: Vec<BrowseRow>,
+    ) -> Self {
+        let positions = rows
+            .iter()
+            .enumerate()
+            .flat_map(|(r, row)| {
+                row.pages()
+                    .iter()
+                    .enumerate()
+                    .map(move |(p, &source)| (source, (r, p)))
+            })
+            .collect();
+        Self {
+            snapshot,
+            providers,
+            rows,
+            positions,
+        }
+    }
+    pub(super) fn len(&self) -> usize {
+        self.rows.len()
+    }
+    pub(super) fn images(&self) -> usize {
+        self.positions.len()
+    }
+    pub(super) fn is_small(&self) -> bool {
+        self.images() <= 512
+            && self
+                .providers
+                .iter()
+                .all(|p| !matches!(p, ProviderMatch::Filtered(ids) if ids.len() > 512))
+    }
+    fn card(&self, (provider, image): Source) -> WorkspaceCard {
+        let shown = &self.snapshot.providers[provider];
+        let image = &shown.images[image];
+        let sources = self.snapshot.by_sha256()[&image.sha256]
+            .iter()
+            .map(|&(p, i)| {
+                let provider = &self.snapshot.providers[p];
+                let source = &provider.images[i];
+                WorkspaceSource {
+                    library_id: provider.registration.library.id.clone(),
+                    library_name: provider.registration.library.name.clone(),
+                    image_id: source.id.clone(),
+                    deleted: source.deleted,
+                    unavailable: provider.registration.unavailable.clone(),
+                    matches: self.providers[p].includes(source),
+                }
+            })
+            .collect();
+        WorkspaceCard {
+            id: image.sha256.clone(),
+            width: image.width,
+            height: image.height,
+            adult: self.snapshot.adult.contains(&image.sha256),
+            placeholder: None,
+            library_id: shown.registration.library.id.clone(),
+            image_id: image.id.clone(),
+            sources,
+            set: None,
+        }
+    }
+    pub(super) fn window(&self, offset: usize, limit: usize) -> Vec<WorkspaceCard> {
+        self.rows
+            .iter()
+            .skip(offset)
+            .take(limit)
+            .map(|row| match row {
+                BrowseRow::Image(source) => self.card(*source),
+                BrowseRow::Set { key, pages } => {
+                    let pages: Vec<_> = pages.iter().map(|&source| self.card(source)).collect();
+                    let cover = pages[0].clone();
+                    WorkspaceCard {
+                        set: Some(WorkspaceImageSet {
+                            key: key.clone(),
+                            pages,
+                        }),
+                        ..cover
+                    }
+                }
+            })
+            .collect()
+    }
+    pub(super) fn review(&self, ids: &HashSet<String>) -> Vec<WorkspaceCard> {
+        let mut hits: Vec<_> = ids
+            .iter()
+            .filter_map(|id| {
+                self.snapshot
+                    .by_sha256()
+                    .get(id)?
+                    .iter()
+                    .find_map(|source| self.positions.get(source))
+            })
+            .copied()
+            .collect();
+        hits.sort_unstable();
+        hits.into_iter()
+            .map(|(r, p)| self.card(self.rows[r].pages()[p]))
+            .collect()
+    }
+}
