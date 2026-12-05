@@ -61,7 +61,6 @@ export function useWallInteractions<T extends WallItem>({
   reflowRef,
   ids,
   items,
-  itemById,
   position,
   layout,
   tray,
@@ -80,7 +79,6 @@ export function useWallInteractions<T extends WallItem>({
   reflowRef: MutableRefObject<ReflowState>;
   ids: string[];
   items: readonly T[];
-  itemById: ReadonlyMap<string, T>;
   position: ReadonlyMap<string, number>;
   layout: Layout;
   tray: WallTrayConfig | null;
@@ -133,7 +131,6 @@ export function useWallInteractions<T extends WallItem>({
   const liveRef = useRef({
     ids,
     items,
-    itemById,
     position,
     layout,
     tray,
@@ -145,7 +142,6 @@ export function useWallInteractions<T extends WallItem>({
   liveRef.current = {
     ids,
     items,
-    itemById,
     position,
     layout,
     tray,
@@ -299,7 +295,8 @@ export function useWallInteractions<T extends WallItem>({
       const next = clickSelection(interactionRef.current.selectionModel, curIds, sel.selected, id);
       interactionRef.current.selectionModel = next.model;
       sel.onSelectionChange(next.selected);
-      return curItems.filter((item) => item.id === id);
+      const index = liveRef.current.position.get(id);
+      return index === undefined ? [] : [curItems[index]];
     },
     [interactionRef],
   );
@@ -322,8 +319,9 @@ export function useWallInteractions<T extends WallItem>({
   };
 
   const activateById = (id: string) => {
-    const { itemById: map, selection: sel, trayIds: curTrayIds } = liveRef.current;
-    const item = map.get(id);
+    const { position, items, selection: sel, trayIds: curTrayIds } = liveRef.current;
+    const index = position.get(id);
+    const item = index === undefined ? undefined : items[index];
     if (!item || !sel) return;
     interactionRef.current.selectionModel = anchorSelection(interactionRef.current.selectionModel, id);
     if (!curTrayIds.has(id)) interactionRef.current.lastOpened = id;
@@ -358,8 +356,9 @@ export function useWallInteractions<T extends WallItem>({
       else selectById(id, e);
     },
     itemKeyDown(id, e) {
-      const { selection: sel, ids: curIds, layout: curLayout, position: curPos, itemById: map } = liveRef.current;
-      const item = map.get(id);
+      const { selection: sel, ids: curIds, items, layout: curLayout, position: curPos } = liveRef.current;
+      const index = curPos.get(id);
+      const item = index === undefined ? undefined : items[index];
       if (!sel || !item) return;
       if (e.key === "Enter") {
         e.preventDefault();

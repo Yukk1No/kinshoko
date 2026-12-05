@@ -7,19 +7,19 @@ import { reducedNow } from "../../ui/reducedMotion";
 import { doubleClickSettings } from "./doubleClick";
 import { captureAnchor, resolveAnchor, zoomScrollTop, type Anchor, type Layout } from "./layout";
 import { tokenEasing, tokenMs } from "./motion";
-import type { LayoutSnapshot, ScheduledReflowInput, WallSlide } from "./types";
+import type { ScheduledReflowInput, WallSlide } from "./types";
 import type { ViewportState } from "./useWallViewport";
 
 type ScheduledEntry = ScheduledReflowInput & {
   rects: Map<string, DOMRect>;
-  boxes: LayoutSnapshot;
+  boxes: ReflowGeometry;
   at: number;
   moved?: boolean;
 };
 
 export type ReflowState = {
   beforeReflow: Map<string, DOMRect>;
-  beforeBoxes: LayoutSnapshot | null;
+  beforeBoxes: ReflowGeometry | null;
   motions: Map<string, Animation>;
   scheduled: ScheduledEntry | null;
   activeTiming: ScheduledEntry | null;
@@ -33,7 +33,10 @@ export type ReflowState = {
 export type LiveGeometry = {
   layout: Layout | null;
   ids: string[];
+  position: ReadonlyMap<string, number>;
 };
+
+type ReflowGeometry = { geometry: LiveGeometry; scrollTop: number };
 
 export function createReflowState(): ReflowState {
   return {
@@ -62,14 +65,6 @@ function measureVisibleItems(el: HTMLElement): Map<string, DOMRect> {
     }
   });
   return measured;
-}
-
-function snapshotFromLive(el: HTMLElement, live: LiveGeometry): LayoutSnapshot {
-  const { layout, ids } = live;
-  return {
-    boxes: new Map(layout ? ids.map((id, i) => [id, layout.boxes[i]]) : []),
-    scrollTop: el.scrollTop,
-  };
 }
 
 export function useWallReflow({
@@ -129,7 +124,7 @@ export function useWallReflow({
       reflow.activeTiming = valid;
       if (valid && (valid.moved || moving)) {
         reflow.beforeReflow = measured;
-        reflow.beforeBoxes = snapshotFromLive(el, liveRef.current);
+        reflow.beforeBoxes = { geometry: liveRef.current, scrollTop: el.scrollTop };
         return;
       }
       reflow.beforeReflow = valid ? valid.rects : measured;
@@ -149,7 +144,7 @@ export function useWallReflow({
       reflow.scheduled = {
         ...timing,
         rects: el ? measureVisibleItems(el) : new Map(),
-        boxes: el ? snapshotFromLive(el, liveRef.current) : { boxes: new Map(), scrollTop: 0 },
+        boxes: { geometry: liveRef.current, scrollTop: el?.scrollTop ?? 0 },
         at: performance.now(),
       };
     },
@@ -280,10 +275,10 @@ export function useWallReflow({
       reflow.activeTiming = null;
       reflow.beforeBoxes = null;
 
-      const index = fromBoxes ? new Map(ids.map((id, i) => [id, i])) : null;
       const derive = (id: string, next: DOMRect) => {
-        const prev = fromBoxes?.boxes.get(id);
-        const i = index?.get(id);
+        const oldIndex = fromBoxes?.geometry.position.get(id);
+        const prev = oldIndex === undefined ? undefined : fromBoxes?.geometry.layout?.boxes[oldIndex];
+        const i = liveRef.current.position.get(id);
         const cur = i === undefined ? undefined : layout.boxes[i];
         if (!prev || !cur || !cur.w || !cur.h) return undefined;
         return new DOMRect(
@@ -375,7 +370,7 @@ export function useWallReflow({
         }
       }
     },
-    [animateReflow, scrollerRef, reflowRef, viewportRef, size.width, syncMount],
+    [animateReflow, scrollerRef, reflowRef, viewportRef, size.width, syncMount, liveRef],
   );
 
   return { size, prepareReflow, scheduleReflow, holdForDoubleClick, applyAfterLayout };

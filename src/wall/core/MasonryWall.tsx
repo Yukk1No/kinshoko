@@ -92,7 +92,8 @@ export function MasonryWall<T extends WallItem>({
 }: MasonryWallProps<T>) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const reflowRef = useRef(createReflowState());
-  const viewportRef = useRef(createViewportState(anchorStorageKey));
+  const [viewport] = useState(() => createViewportState(anchorStorageKey));
+  const viewportRef = useRef(viewport);
   const interactionRef = useRef(createInteractionState());
   const placedRef = useRef<SectionLayout[] | null>(null);
   const renderedCache = useRef<RenderedItemCache<T>>(new Map());
@@ -137,11 +138,14 @@ export function MasonryWall<T extends WallItem>({
   }, [singleSection, items, normalizedSections]);
 
   const ids = useMemo(() => flatItems.map((item) => item.id), [flatItems]);
-  const position = useMemo(() => new Map(ids.map((id, i) => [id, i])), [ids]);
-  const itemById = useMemo(() => new Map(flatItems.map((item) => [item.id, item])), [flatItems]);
+  const position = useMemo(() => {
+    const byId = new Map<string, number>();
+    ids.forEach((id, index) => byId.set(id, index));
+    return byId;
+  }, [ids]);
   const trayIds = useMemo(() => (tray ? new Set(ids.slice(tray.at, tray.at + tray.count)) : EMPTY_SET), [ids, tray]);
 
-  const liveGeometryRef = useRef<LiveGeometry>({ layout: null, ids });
+  const liveGeometryRef = useRef<LiveGeometry>({ layout: null, ids, position });
   const liveViewportRef = useRef<LiveViewportSnapshot>({
     layout: null,
     ids,
@@ -191,6 +195,14 @@ export function MasonryWall<T extends WallItem>({
   syncMountProxy.current = syncMount;
   const { headerRef, headerHeight } = useWallHeader(scrollerRef, syncMount);
 
+  const usesViewportHeight = useMemo(
+    () =>
+      normalizedSections.some(
+        (section) => section.break?.kind === "band" && typeof section.break.height === "function",
+      ),
+    [normalizedSections],
+  );
+  const bandViewportHeight = usesViewportHeight ? size.height : 0;
   const resolvedSections = useMemo(() => {
     const inputs = normalizedSections.map((section) => {
       let resolvedBreak: LayoutBreak | null = null;
@@ -200,7 +212,7 @@ export function MasonryWall<T extends WallItem>({
           resolvedBreak = {
             kind: "band",
             at: section.break.at,
-            height: typeof rawHeight === "function" ? rawHeight(size.height) : rawHeight,
+            height: typeof rawHeight === "function" ? rawHeight(bandViewportHeight) : rawHeight,
           };
         } else {
           resolvedBreak = section.break;
@@ -216,7 +228,7 @@ export function MasonryWall<T extends WallItem>({
     );
     placedRef.current = result.sections;
     return result;
-  }, [normalizedSections, size.width, size.height, scaledTarget, scaledGap, scaledPad, capRatio, headerHeight]);
+  }, [normalizedSections, size.width, bandViewportHeight, scaledTarget, scaledGap, scaledPad, capRatio, headerHeight]);
 
   const placed = resolvedSections.sections;
   const totalHeight = resolvedSections.totalHeight;
@@ -225,7 +237,7 @@ export function MasonryWall<T extends WallItem>({
   // scroller and the sections start below the header. Selection, arrow keys, anchors and mounting all use it.
   const wallLayout: Layout = useMemo(() => mergeSectionLayouts(placed, totalHeight), [placed, totalHeight]);
 
-  liveGeometryRef.current = { layout: singleSection ? wallLayout : null, ids };
+  liveGeometryRef.current = { layout: singleSection ? wallLayout : null, ids, position };
   liveViewportRef.current = {
     layout: singleSection ? wallLayout : null,
     ids,
@@ -258,7 +270,6 @@ export function MasonryWall<T extends WallItem>({
     reflowRef,
     ids,
     items: flatItems,
-    itemById,
     position,
     layout: wallLayout,
     tray,
