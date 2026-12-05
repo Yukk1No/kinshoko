@@ -120,8 +120,7 @@ impl Workspace {
         }
         for image_id in image_ids {
             let hash = snapshot
-                .identities
-                .get(&(library_id.to_owned(), image_id.clone()))
+                .identity(library_id, image_id)
                 .ok_or(Error::UnknownImage)?;
             if safe && snapshot.adult.contains(hash) {
                 return Err(Error::UnknownImage.into());

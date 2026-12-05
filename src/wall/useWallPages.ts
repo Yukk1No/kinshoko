@@ -7,7 +7,7 @@ import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { workspaceBrowse, workspaceSelectAll, isCursorExpired, isLensChanged } from "../ipc";
 import { safeTiming } from "../shell/safeTiming";
 import type { MasonryWallHandle } from "./core";
-import { PAGE, type BrowserCard, type BrowsePager } from "./wallShared";
+import { OVERSCAN, PAGE, type BrowserCard, type BrowsePager } from "./wallShared";
 import { startupWallPage } from "../startupGate";
 import { markStartup } from "../startupTiming";
 import { errorText } from "../ipc/commandError";
@@ -18,6 +18,7 @@ const MAX_RELOAD = PAGE * 4;
 
 export function useWallPages({
   coreRef,
+  columnWidth,
   setCards,
   cursor,
   setCursor,
@@ -41,6 +42,7 @@ export function useWallPages({
   setStacked,
 }: {
   coreRef: RefObject<MasonryWallHandle | null>;
+  columnWidth: number;
   setCards: Dispatch<SetStateAction<BrowserCard[]>>;
   cursor: string | null;
   setCursor: Dispatch<SetStateAction<string | null>>;
@@ -64,6 +66,8 @@ export function useWallPages({
   setStacked: Dispatch<SetStateAction<number>>;
 }) {
   const workspaceKey = JSON.stringify(workspaceScope);
+  const currentColumnWidth = useRef(columnWidth);
+  currentColumnWidth.current = columnWidth;
   const clearedFor = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies(reloadKey): 重新浏览时作废在途请求（卡片保留）
   // biome-ignore lint/correctness/useExhaustiveDependencies(safeMode): 安全模式切换时作废在途请求（卡片保留）
@@ -80,6 +84,13 @@ export function useWallPages({
 
   const reloadTarget = useCallback(() => {
     const shown = shownCards.current;
+    if (!shown.length) {
+      const el = coreRef.current?.scroller();
+      const width = currentColumnWidth.current;
+      const columns = Math.ceil((el?.clientWidth || window.innerWidth) / width);
+      const rows = Math.ceil(((el?.clientHeight || window.innerHeight) + OVERSCAN) / width);
+      return Math.min(PAGE, Math.max(16, columns * rows));
+    }
     const wanted = new Set<string>();
     const anchorId = coreRef.current?.getAnchor()?.id;
     if (anchorId) wanted.add(anchorId);
@@ -127,7 +138,7 @@ export function useWallPages({
                   scope: workspaceScope,
                   conditions,
                   cursor: after,
-                  limit: PAGE,
+                  limit: after ? PAGE : Math.min(want, PAGE),
                   knownPlaceholders: knownFrom(next.length),
                   stackSets,
                 },

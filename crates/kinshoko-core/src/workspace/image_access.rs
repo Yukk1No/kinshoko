@@ -16,8 +16,7 @@ impl Workspace {
     ) -> Result<std::sync::Arc<crate::library::Library>, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
         let allowed = snapshot
-            .identities
-            .get(&(library_id.into(), image_id.into()))
+            .identity(library_id, image_id)
             .is_some_and(|hash| !safe || !snapshot.adult.contains(hash));
         if !allowed {
             return Err(Error::UnknownImage.into());
@@ -54,10 +53,7 @@ impl Workspace {
         safe: bool,
     ) -> Result<bool, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
-        let Some(hash) = snapshot
-            .identities
-            .get(&(library_id.into(), image_id.into()))
-        else {
+        let Some(hash) = snapshot.identity(library_id, image_id) else {
             return Ok(false);
         };
         Ok(!safe || !snapshot.adult.contains(hash))

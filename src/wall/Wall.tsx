@@ -179,6 +179,7 @@ export function Wall({
 
   const { loadMore } = useWallPages({
     coreRef,
+    columnWidth: density / uiScale,
     setCards,
     cursor,
     setCursor,

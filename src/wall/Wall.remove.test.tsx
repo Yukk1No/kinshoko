@@ -47,6 +47,31 @@ afterEach(() => {
 const shown = () => [...document.querySelectorAll<HTMLElement>(".card")].map((node) => node.dataset.id);
 const total = () => document.querySelector<HTMLElement>(".wall")?.dataset.total;
 
+it("opens a 1000 by 800 viewport with a bounded first request", async () => {
+  const limits: number[] = [];
+  fakeBackend({
+    workspace_browse: ({ query }) => {
+      limits.push((query as { limit: number }).limit);
+      return { status: { revision: "r", libraries: [] }, cards: [card("a")], total: 1, nextCursor: null };
+    },
+  });
+  render(
+    <Wall
+      scope={{ kind: "all" }}
+      workspaceScope={{ kind: "all" }}
+      selected={new Set()}
+      onSelectionChange={() => {}}
+      onOpenImage={() => {}}
+      viewerOpen={false}
+      reloadKey={0}
+    />,
+  );
+  await settle();
+  expect(shown()).toEqual(["a"]);
+  expect(limits[0]).toBeGreaterThanOrEqual(16);
+  expect(limits[0]).toBeLessThanOrEqual(64);
+});
+
 it.each([[], ["missing"], ["p0"], ["p1"], ["p0", "p2"], ["p0", "p1", "p2"]].map((ids) => ({ ids })))(
   "optimistically removes only addressed stack pages %j and restores failures",
   async ({ ids }) => {
