@@ -109,13 +109,14 @@ async function measure(chunked) {
     let start = null;
     do {
       const frame = await invoke("workspace_selection_chunk", {
-        query: {...query, cursor: first.nextCursor, limit: 4096}, safeMode, start,
+        query: {...query, cursor: first.nextCursor, limit: 4096}, safeMode, start, compact: true,
       });
       bytes.all += frame.byteLength;
       bytes.largestSelectionFrame = Math.max(bytes.largestSelectionFrame, frame.byteLength);
       const stream = new Response(frame).body.pipeThrough(new DecompressionStream("gzip"));
-      const [next, chunk] = await new Response(stream).json();
-      cards.push(...chunk);
+      const payload = await new Response(stream).json();
+      const [next] = payload;
+      for (const row of payload.at(-1)) cards.push(Array.isArray(row) ? {id: row[0]} : row);
       start = next;
     } while (start);
     if (cards.length !== first.images) throw new Error("Incomplete chunked selection");

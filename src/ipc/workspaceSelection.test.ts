@@ -8,7 +8,14 @@ it("restores ordered identities and complete provenance from compact and excepti
     ...workspaceCard({ id: "bytes", width: 23, height: 41, adult: true }),
     imageId: "source-row",
     sources: [
-      { libraryId: "L1", libraryName: "Artists", imageId: "source-row", unavailable: null, matches: true, deleted: false },
+      {
+        libraryId: "L1",
+        libraryName: "Artists",
+        imageId: "source-row",
+        unavailable: null,
+        matches: true,
+        deleted: false,
+      },
     ],
   };
   const shared = workspaceCard({ id: "shared", width: 7, height: 9 }, "L2");

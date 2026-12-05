@@ -217,9 +217,15 @@ pub(super) async fn workspace_selection_chunk<R: Runtime>(
     query: WorkspaceQuery,
     safe_mode: bool,
     start: Option<[usize; 2]>,
+    compact: Option<bool>,
 ) -> Result<tauri::ipc::Response, CommandError> {
     verbs::lens(app, safe_mode, Hold::Stable, move |w, d, c| {
-        w.selection_chunk(d, c, &query, safe_mode, start)?.encode()
+        let chunk = w.selection_chunk(d, c, &query, safe_mode, start)?;
+        if compact.unwrap_or(false) {
+            chunk.encode_compact()
+        } else {
+            chunk.encode()
+        }
     })
     .await
     .map(tauri::ipc::Response::new)
