@@ -1,4 +1,4 @@
-import React, { createRef, Profiler } from "react";
+import { createRef, Profiler } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { MasonryWall, visible, type MasonryWallHandle, type WallCardAdapter } from "../../src/wall/core";
