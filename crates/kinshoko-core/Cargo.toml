@@ -80,6 +80,7 @@ name = "thumbnail_memory"
 path = "tests/thumbnail_memory.rs"
 
 [dependencies]
+flate2 = "1"
 serde.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true

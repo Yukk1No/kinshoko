@@ -13,7 +13,7 @@ const original = join(results, "original");
 cpSync(fixture, original, { recursive: true });
 
 // This function executes inside the actual application WebView.
-async function measure() {
+async function measure(chunked) {
   const invoke = (name, args = {}) => window.__TAURI_INTERNALS__.invoke("plugin:library|" + name, args);
   const safeMode = await invoke("safe_mode");
   const query = {scope: {kind: "all"}, conditions: {conditions: []}, cursor: null, limit: 500, knownPlaceholders: [], stackSets: true};
@@ -89,8 +89,30 @@ async function measure() {
     await browse({...query, conditions});
   });
   const selectedIds = Array.from({length: 10}, (_, i) => (1 + i * 7919).toString(16).padStart(64, "0"));
-  const all = await sample("selectAll", () => select({}));
-  bytes.all = byteSize(all);
+  const all = await sample("selectAll", async () => {
+    if (!chunked) {
+      const reply = await select({});
+      bytes.all = byteSize(reply);
+      return reply;
+    }
+    const cards = [];
+    bytes.all = 0;
+    bytes.largestSelectionFrame = 0;
+    let start = null;
+    do {
+      const frame = await invoke("workspace_selection_chunk", {
+        query: {...query, cursor: first.nextCursor, limit: 4096}, safeMode, start,
+      });
+      bytes.all += frame.byteLength;
+      bytes.largestSelectionFrame = Math.max(bytes.largestSelectionFrame, frame.byteLength);
+      const stream = new Response(frame).body.pipeThrough(new DecompressionStream("gzip"));
+      const [next, chunk] = await new Response(stream).json();
+      cards.push(...chunk);
+      start = next;
+    } while (start);
+    if (cards.length !== first.images) throw new Error("Incomplete chunked selection");
+    return cards;
+  });
   const requested = new Set(selectedIds);
   const leaves = cards => cards.flatMap(c => c.set?.pages ?? [c]);
   const expected = leaves(all).filter(c => requested.has(c.id)).map(c => c.id);
@@ -133,7 +155,7 @@ async function run(label, application, port) {
     ready.launchMs = performance.now() - start;
     await wd("POST", base + "/timeouts", {script: 180000});
     const reply = await wd("POST", base + "/execute/async", {
-      script: "const done = arguments[0]; (" + measure.toString() + ")().then(x=>done({x}),e=>done({error:String(e?.stack??JSON.stringify(e))}));", args: [],
+      script: "const done = arguments[0]; (" + measure.toString() + ")(" + (label === "after") + ").then(x=>done({x}),e=>done({error:String(e?.stack??JSON.stringify(e))}));", args: [],
     });
     if (reply.error) throw new Error(reply.error);
     const data = {ready, ...reply.x};
