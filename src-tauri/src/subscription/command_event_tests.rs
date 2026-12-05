@@ -238,7 +238,7 @@ fn a_logged_out_collect_returns_login_required_after_publishing_subscription_sta
     .unwrap_err();
     assert_eq!(
         serde_json::to_value(&error).unwrap(),
-        json!({ "code": "loginRequired" })
+        json!({ "code": "subscriptionSource", "reason": { "code": "loginRequired" } })
     );
     let event = events.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(event["login"]["state"], "loggedOut");
