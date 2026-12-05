@@ -34,11 +34,13 @@ export function usePrefetchThumbnails({ cards, thumbnailPx }: { cards: BrowserCa
     if (lastViewport.current) syncPrefetch(lastViewport.current, cards, thumbnailPx);
   }, [cards, thumbnailPx, syncPrefetch]);
 
-  return useCallback(
+  const onViewportChange = useCallback(
     (info: WallViewportInfo) => {
       lastViewport.current = info;
       syncPrefetch(info, latest.current.cards, latest.current.thumbnailPx);
     },
     [syncPrefetch],
   );
+  const limitWhile = useCallback((active: () => boolean) => prefetcher.current?.limitWhile(active), []);
+  return { onViewportChange, limitWhile };
 }

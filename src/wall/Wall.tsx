@@ -214,7 +214,7 @@ export function Wall({
     releasePage,
   });
 
-  const handleViewportChange = usePrefetchThumbnails({ cards: shown, thumbnailPx });
+  const { onViewportChange: handleViewportChange, limitWhile } = usePrefetchThumbnails({ cards: shown, thumbnailPx });
 
   useReleaseLanding({
     releaseDue,
@@ -419,7 +419,7 @@ export function Wall({
           selected,
           onSelectionChange: selection.select,
           preserveTraySelection: selection.preserveTraySelection,
-          onSelectAll: selection.selectAll,
+          onSelectAll: () => selection.selectAll(limitWhile),
           canActOnSelection: selection.canActOnSelection,
           onActivate: (item) => openCard(item.card),
           resolveReturnTarget: (lastId) => stackHolding(shownRef.current, lastId) ?? lastId,

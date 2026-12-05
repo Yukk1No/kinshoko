@@ -78,7 +78,7 @@ export function useWallSelectAll({
     if (results.size) setResults(cardsById(selectedImages(cardsById(cards), selected)));
   }, []);
 
-  const selectAll = () => {
+  const selectAll = (limitPrefetchWhile: (active: () => boolean) => (() => void) | undefined) => {
     pending.current = null;
     const pick = (picked: SelectAllCards) => {
       const ids = new Set(picked.keys());
@@ -99,20 +99,23 @@ export function useWallSelectAll({
         !live.current.viewerOpen,
     };
     pending.current = request;
+    const resumePrefetch = limitPrefetchWhile(request.isCurrent);
     const finish = () => {
       const accept = request.isCurrent();
       if (pending.current === request) pending.current = null;
       return accept;
     };
-    void workspaceSelection({ ...query, limit: 4096, knownPlaceholders: [] }, safeMode, request.isCurrent).then(
-      (cards) => {
-        if (!finish() || !cards) return;
-        request.picked = pick(cards);
-      },
-      (error) => {
-        if (finish() && !isLensChanged(error)) onError(error);
-      },
-    );
+    void workspaceSelection({ ...query, limit: 4096, knownPlaceholders: [] }, safeMode, request.isCurrent)
+      .then(
+        (cards) => {
+          if (!finish() || !cards) return;
+          request.picked = pick(cards);
+        },
+        (error) => {
+          if (finish() && !isLensChanged(error)) onError(error);
+        },
+      )
+      .finally(resumePrefetch);
     return true;
   };
 
