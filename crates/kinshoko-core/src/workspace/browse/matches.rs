@@ -66,14 +66,12 @@ impl Workspace {
             safe,
         )?;
         let cards = match requested {
-            None => matches
-                .rows
-                .rows
-                .iter()
-                .map(|row| row.card.clone())
-                .collect(),
+            None => matches.rows.window(0, matches.rows.len()),
             Some(ids) => matches.rows.review(ids),
         };
+        if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
+            return Err(Error::CursorExpired.into());
+        }
         matches.filters.confirm()?;
         Ok(cards)
     }
@@ -81,7 +79,7 @@ impl Workspace {
     pub(super) fn matching_rows(
         &mut self,
         device: &DeviceLibraries,
-        snapshot: &Snapshot,
+        snapshot: &std::sync::Arc<Snapshot>,
         revision: &str,
         query: &WorkspaceQuery,
         safe: bool,
@@ -158,7 +156,7 @@ impl Workspace {
                     self.provider(device, r)
                 })?;
                 crate::diagnostics::took("浏览：排出结果", collecting, Some(rows.len()));
-                std::sync::Arc::new(BrowseResult::new(rows))
+                std::sync::Arc::new(rows)
             }
         };
         Ok(Matches {
