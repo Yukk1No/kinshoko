@@ -122,6 +122,40 @@ impl BrowseResult {
             })
             .collect()
     }
+    pub(super) fn selection_chunk(
+        &self,
+        [mut row, mut page]: [usize; 2],
+        limit: usize,
+    ) -> Result<SelectionChunk, CatalogError> {
+        let mut cards = Vec::with_capacity(limit.min(self.images()));
+        if row > self.rows.len() || (row == self.rows.len() && page != 0) {
+            return Err(Error::InvalidCursor.into());
+        }
+        while let Some(entry) = self.rows.get(row) {
+            let pages = entry.pages();
+            if page >= pages.len() {
+                return Err(Error::InvalidCursor.into());
+            }
+            let count = (limit - cards.len()).min(pages.len() - page);
+            cards.extend(
+                pages[page..page + count]
+                    .iter()
+                    .map(|&source| self.card(source)),
+            );
+            page += count;
+            if page == pages.len() {
+                row += 1;
+                page = 0;
+            }
+            if cards.len() == limit {
+                break;
+            }
+        }
+        Ok(SelectionChunk(
+            (row < self.rows.len()).then_some([row, page]),
+            cards,
+        ))
+    }
     pub(super) fn review(&self, ids: &HashSet<String>) -> Vec<WorkspaceCard> {
         let mut hits: Vec<_> = ids
             .iter()

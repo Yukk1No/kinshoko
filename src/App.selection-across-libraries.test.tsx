@@ -3,30 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import { backend, clean, library, page, selectionBar, sent, wallPage } from "./App.fixtures";
-import { workspaceCard } from "./test/workspacePage";
-import type { WorkspaceCard } from "./bindings/WorkspaceCard";
+import { selectionFrame, workspaceCard } from "./test/workspacePage";
 
-function review(cards: WorkspaceCard[], selectedIds?: string[]) {
-  if (!selectedIds) return cards;
-  const wanted = new Set(selectedIds);
-  return cards.flatMap((card) => card.set?.pages ?? [card]).filter((card) => wanted.has(card.id));
-}
-
-const source = (libraryId: string, imageId: string) => ({
-  libraryId,
-  libraryName: libraryId,
-  imageId,
-  matches: true,
-  unavailable: null,
-  deleted: false,
-});
-/** 每张卡片的来源；第一份是卡片显示的那份。 */
-const sources: Record<string, ReturnType<typeof source>[]> = {
-  a: [source("L1", "a")],
-  b: [source("L1", "b")],
-  x: [source("L2", "x")],
-  m: [source("L1", "m"), source("L2", "m2")],
-};
+import { review, sources } from "./App.selection-across-libraries.fixtures";
 
 it("Ctrl+A 后移到回收站，涵盖图片墙还未加载的图片", async () => {
   const ids = Array.from({ length: 3000 }, (_, i) => `p${i}`);
@@ -38,7 +17,7 @@ it("Ctrl+A 后移到回收站，涵盖图片墙还未加载的图片", async () 
   });
   backend(library, clean, {
     workspace_browse: () => ({ ...all, cards: all.cards.slice(0, 500), nextCursor: "next" }),
-    workspace_select_all: () => all.cards,
+    workspace_selection_chunk: () => selectionFrame(all.cards),
   });
   render(<App />);
   await screen.findAllByRole("img");
@@ -70,6 +49,7 @@ it("浏览结果刷新后保留仍匹配的未加载选择，不选中新加入�
       return { ...result, cards: result.cards.slice(0, 500), nextCursor: `${revision}:500` };
     },
     workspace_select_all: ({ selectedIds }: { selectedIds?: string[] }) => review(currentPage().cards, selectedIds),
+    workspace_selection_chunk: () => selectionFrame(currentPage().cards),
   });
   render(<App />);
   await screen.findAllByRole("img");
@@ -79,7 +59,7 @@ it("浏览结果刷新后保留仍匹配的未加载选择，不选中新加入�
   visible = ["new", ...ids.slice(0, -1)];
   await act(() => emit("workspace-changed", currentPage().status));
   await waitFor(() => expect(card("new")).toBeTruthy());
-  expect(within(await bar()).getByText("已选 501 张")).toBeTruthy();
+  expect(await within(await bar()).findByText("已选 501 张")).toBeTruthy();
   expect(sent("workspace_select_all").at(-1)).toMatchObject({ selectedIds: ["p499", "p500", "p501"] });
   fireEvent.click(within(await bar()).getByRole("button", { name: "移到回收站，Del" }));
   await waitFor(() =>
@@ -106,6 +86,7 @@ it.each([499, 500])("刷新后移到回收站不包含后来进入图集的新�
       return { ...page, cards: page.cards.slice(0, 500), nextCursor: `${revision}:500` };
     },
     workspace_select_all: ({ selectedIds }: { selectedIds?: string[] }) => review(result().cards, selectedIds),
+    workspace_selection_chunk: () => selectionFrame(result().cards),
   });
   render(<App />);
   await screen.findAllByRole("img");
@@ -137,6 +118,7 @@ it("图集换封面后，删除的图片与多选栏计数一致", async () => {
       return { ...page, cards: page.cards.slice(0, 500), nextCursor: `${revision}:500` };
     },
     workspace_select_all: ({ selectedIds }: { selectedIds?: string[] }) => review(result().cards, selectedIds),
+    workspace_selection_chunk: () => selectionFrame(result().cards),
   });
   render(<App />);
   await screen.findAllByRole("img");
@@ -233,19 +215,19 @@ it("全选仍在加载时按 Delete 不会删除旧选择", async () => {
       nextCursor: "next",
       status: { revision: "fixture-0", libraries: [] },
     }),
-    workspace_select_all: () => pending.promise,
+    workspace_selection_chunk: () => selectionFrame(pending.promise),
   });
   render(<App />);
   await screen.findAllByRole("img");
   pick("p0", "p1");
   expect(within(await bar()).getByText("已选 2 张")).toBeTruthy();
   fireEvent.keyDown(card("p0"), { key: "a", ctrlKey: true });
-  expect(sent("workspace_select_all")).toHaveLength(1);
+  expect(sent("workspace_selection_chunk")).toHaveLength(1);
   fireEvent.keyDown(card("p0"), { key: "Delete" });
   await act(async () => {});
   expect(sent("workspace_edit_sources")).toHaveLength(0);
   await act(() => pending.resolve(cards));
-  expect(within(await bar()).getByText("已选 501 张")).toBeTruthy();
+  expect(await within(await bar()).findByText("已选 501 张")).toBeTruthy();
   fireEvent.keyDown(card("p0"), { key: "Delete" });
   await waitFor(() =>
     expect(sent("workspace_edit_sources")).toMatchObject([
@@ -274,7 +256,7 @@ it.each([
       nextCursor: "next",
       status: { revision: "fixture-0", libraries: [] },
     }),
-    workspace_select_all: () => pending.promise,
+    workspace_selection_chunk: () => selectionFrame(pending.promise),
   });
   render(<App />);
   await screen.findAllByRole("img");
@@ -284,7 +266,7 @@ it.each([
     expect(within(await bar()).getByText("已选 2 张")).toBeTruthy();
   }
   fireEvent.keyDown(card("p0"), { key: "a", ctrlKey: true });
-  expect(sent("workspace_select_all")).toHaveLength(1);
+  expect(sent("workspace_selection_chunk")).toHaveLength(1);
   if (entry === "toolbar trash") {
     fireEvent.click(within(await bar()).getByRole("button", { name: "移到回收站，Del" }));
   } else if (entry === "toolbar folder") {
@@ -318,7 +300,7 @@ it.each([
   expect(sent("copy_reference_image")).toHaveLength(0);
   expect(sent("edit_tags")).toHaveLength(0);
   await act(() => pending.resolve(cards));
-  expect(within(await bar()).getByText("已选 501 张")).toBeTruthy();
+  expect(await within(await bar()).findByText("已选 501 张")).toBeTruthy();
 });
 
 it("全选后在查看器换图，返回墙上能删除当前选中的图", async () => {

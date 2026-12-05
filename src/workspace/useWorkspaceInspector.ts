@@ -49,7 +49,7 @@ export function useWorkspaceInspector({
   onInspectorShown: (open: boolean) => void;
 }) {
   // 详情面板（#98）：明确打开的多来源整理优先；否则显示当前选择的整理。开合与选择无关。
-  const selectionKey = [...selected].sort().join("\n");
+  const selectionKey = useMemo(() => [...selected].sort().join("\n"), [selected]);
   // 详情面板整理哪个图库（ADR-0008，#113）：范围是某个图库时就是它；“全部图片”下选中的图都只有同一个图库的
   // 来源时是那个库。单选、多选都可以整理任何一个图库（#422）；单选一张有几份来源的图、定不下图库时，走下面的来源整理；
   // 多选定不下图库时面板内容留空，宽度不变，选择的反馈在多选悬浮栏。
@@ -63,13 +63,17 @@ export function useWorkspaceInspector({
   const viewed = viewing
     ? (selectAllCards?.get(viewing.id) ?? allCards.find((card) => card.id === viewing.id))
     : undefined;
-  const readCards = viewing
-    ? viewed
-      ? [viewedPage(viewed)]
-      : []
-    : selectAllCards?.size
-      ? selectedImages(selectAllCards, selected)
-      : pagesOf(allCards.filter((card) => selected.has(card.id)));
+  const readCards = useMemo(
+    () =>
+      viewing
+        ? viewed
+          ? [viewedPage(viewed)]
+          : []
+        : selectAllCards?.size
+          ? selectedImages(selectAllCards, selected)
+          : pagesOf(allCards.filter((card) => selected.has(card.id))),
+    [viewing, viewed, selectAllCards, selected, allCards],
+  );
   // 列表重读期间选中的图暂时不在已读卡片里：沿用这组选择上次读到的卡片，面板不变空，等修剪选择后再定。
   const lastSelection = useRef<{ key: string; cards: BrowserCard[] } | null>(null);
   if (!viewing && readCards.length) lastSelection.current = { key: selectionKey, cards: readCards };
@@ -106,11 +110,15 @@ export function useWorkspaceInspector({
   const inspected = sources ?? viewedCopy ?? selectedSourceCard ?? null;
   const inspectorContent = inspected !== null || eligible;
   // 详情面板整理的那个图库里的选中图。
-  const panelIds = selectedCards.flatMap(
-    (card) =>
-      card.sources
-        ?.filter((source) => source.libraryId === selectionLibrary && !source.unavailable)
-        .map((source) => source.imageId) ?? [],
+  const panelIds = useMemo(
+    () =>
+      selectedCards.flatMap(
+        (card) =>
+          card.sources
+            ?.filter((source) => source.libraryId === selectionLibrary && !source.unavailable)
+            .map((source) => source.imageId) ?? [],
+      ),
+    [selectedCards, selectionLibrary],
   );
   /** 来源整理是查看器为墙外那张图打开的（不是画师点来源按钮打开的）。 */
   const viewedSources = useRef(false);

@@ -1,6 +1,7 @@
 use crate::LibraryRegistration;
 use crate::library::BrowseScope;
 use crate::search::ConditionTree;
+use crate::tag_catalog::CatalogError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ts_rs::TS;
@@ -38,6 +39,19 @@ pub struct WorkspaceQuery {
     /// 同一图集叠成一摞（#418）：每个图集只占一格，各页放进卡片的 [`WorkspaceCard::set`]。
     #[serde(default)]
     pub stack_sets: bool,
+}
+
+/// Next wall row and inner page, followed by the selected leaves. Gzip frames
+/// keep repeated source labels and image identifiers out of the IPC payload.
+#[derive(Serialize)]
+pub struct SelectionChunk(pub Option<[usize; 2]>, pub Vec<WorkspaceCard>);
+
+impl SelectionChunk {
+    pub fn encode(&self) -> Result<Vec<u8>, CatalogError> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut encoder, &serde_json::to_vec(self)?)?;
+        Ok(encoder.finish()?)
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
