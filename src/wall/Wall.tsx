@@ -390,6 +390,7 @@ export function Wall({
         pad={PAD}
         capRatio={CAP_RATIO}
         overscan={OVERSCAN}
+        prioritizeScrollLanding
         onDensityPreview={onDensityPreview}
         onDensityCommit={onDensityCommit}
         holdReflow={holdReflow}
