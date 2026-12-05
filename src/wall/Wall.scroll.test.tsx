@@ -65,6 +65,21 @@ async function setup() {
 }
 const mountedIds = () => [...document.querySelectorAll<HTMLElement>(".wall .card")].map((node) => node.dataset.id!);
 
+it("waits for a landing to settle before requesting offscreen thumbnails", async () => {
+  const { scrollTo } = await setup();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  decoded.length = 0;
+  scrollTo(6000);
+  expect(decoded).toEqual([]);
+  scrollTo(12000);
+  expect(decoded).toEqual([]);
+  await act(async () => vi.advanceTimersByTimeAsync(200));
+  await act(async () => vi.advanceTimersByTimeAsync(200));
+  const lastMounted = Math.max(...mountedIds().map(Number));
+  expect(decoded.length).toBeGreaterThan(0);
+  expect(decoded.every((url) => Number(/L1\/(\d+)\//.exec(url)![1]) > lastMounted)).toBe(true);
+});
+
 it("gives a distant landing its thumbnails before mounting the full scroll buffer", async () => {
   const { wall, scrollTo } = await setup();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
