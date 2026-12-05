@@ -65,6 +65,22 @@ async function setup() {
 }
 const mountedIds = () => [...document.querySelectorAll<HTMLElement>(".wall .card")].map((node) => node.dataset.id!);
 
+it("gives a distant landing its thumbnails before mounting the full scroll buffer", async () => {
+  const { wall, scrollTo } = await setup();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  scrollTo(6000);
+  const landing = mountedIds();
+  const inView = [...wall.querySelectorAll<HTMLElement>(".card")].filter((node) => {
+    const top = Number.parseFloat(node.style.top);
+    return top < 6800 && top + Number.parseFloat(node.style.height) > 6000;
+  });
+  expect(inView.length).toBeGreaterThan(4);
+  act(() => vi.advanceTimersByTime(200));
+  const settled = mountedIds();
+  expect(settled.length).toBeGreaterThan(landing.length);
+  expect(landing.every((id) => settled.includes(id))).toBe(true);
+});
+
 it("小幅滚动不重新渲染图片墙；越出已挂载的余量时才换一块，视口里的卡片都在", async () => {
   const { wall, scrollTo, commits } = await setup();
   scrollTo(2000);
