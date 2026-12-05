@@ -212,6 +212,19 @@ pub(super) async fn workspace_browse<R: Runtime>(
     .await
 }
 #[tauri::command]
+pub(super) async fn workspace_selection_chunk<R: Runtime>(
+    app: AppHandle<R>,
+    query: WorkspaceQuery,
+    safe_mode: bool,
+    start: Option<[usize; 2]>,
+) -> Result<tauri::ipc::Response, CommandError> {
+    verbs::lens(app, safe_mode, Hold::Stable, move |w, d, c| {
+        w.selection_chunk(d, c, &query, safe_mode, start)?.encode()
+    })
+    .await
+    .map(tauri::ipc::Response::new)
+}
+#[tauri::command]
 pub(super) async fn workspace_select_all<R: Runtime>(
     app: AppHandle<R>,
     query: WorkspaceQuery,

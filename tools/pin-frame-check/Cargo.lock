@@ -646,6 +646,7 @@ dependencies = [
  "fast_image_resize",
  "gif",
  "half",
+ "flate2",
  "image",
  "jpeg-encoder",
  "moxcms 0.9.1",

@@ -2,73 +2,23 @@
 use super::*;
 
 mod matches;
-use matches::Matches;
+use matches::{Matches, TrackedFilters};
 
-/// 一组浏览结果里的一张卡片。占位图不属于结果，按页现取，所以这里的 `card` 不带它
-/// （`placeholder` 为 `None`）。
-struct BrowseRow {
-    card: WorkspaceCard,
-}
-
-/// One confirmed query result, with a compact byte-identity index over its individual pages.
-/// The index borrows the identity strings through row/page coordinates.
-struct BrowseResult {
-    rows: Vec<BrowseRow>,
-    by_id: Vec<(usize, usize)>,
-}
-
-impl BrowseResult {
-    fn new(rows: Vec<BrowseRow>) -> Self {
-        let mut result = Self {
-            rows,
-            by_id: Vec::new(),
-        };
-        let mut by_id: Vec<_> = result
-            .rows
-            .iter()
-            .enumerate()
-            .flat_map(|(row, item)| {
-                (0..item.card.set.as_ref().map_or(1, |set| set.pages.len()))
-                    .map(move |page| (row, page))
-            })
-            .collect();
-        by_id.sort_unstable_by(|&a, &b| result.image(a).id.cmp(&result.image(b).id));
-        result.by_id = by_id;
-        result
-    }
-
-    fn image(&self, (row, page): (usize, usize)) -> &WorkspaceCard {
-        let card = &self.rows[row].card;
-        card.set.as_ref().map_or(card, |set| &set.pages[page])
-    }
-
-    fn review(&self, ids: &std::collections::HashSet<String>) -> Vec<WorkspaceCard> {
-        let mut hits: Vec<_> = ids
-            .iter()
-            .filter_map(|id| {
-                let at = self
-                    .by_id
-                    .binary_search_by(|&position| self.image(position).id.cmp(id))
-                    .ok()?;
-                Some(self.by_id[at])
-            })
-            .collect();
-        hits.sort_unstable();
-        hits.into_iter()
-            .map(|position| self.image(position).clone())
-            .collect()
-    }
-}
+mod result;
+use result::{BrowseResult, BrowseRow, ProviderMatch, Source};
 
 /// 最近几组排好的浏览结果，键与游标里的相同（#288）：同一组结果翻页、从头重读只切片。
 /// 键里含修订号、范围与条件，修订号一变旧结果就再也取不到，不需要另外失效。留几组而不是一组，
-/// 免得两处用不同条件交替浏览时互相挤掉。按分级、按自动标签未完成查找的结果不留（[`uncached`]）。
+/// 免得两处用不同条件交替浏览时互相挤掉。特殊条件的键还包含各库匹配项的指纹。
 #[derive(Default)]
 pub(super) struct BrowseCache {
     results: std::collections::VecDeque<(String, std::sync::Arc<BrowseResult>)>,
     builds: usize,
 }
 impl BrowseCache {
+    pub(super) fn clear_results(&mut self) {
+        self.results.clear();
+    }
     const KEEP: usize = 4;
     fn get(&mut self, key: &str) -> Option<std::sync::Arc<BrowseResult>> {
         let at = self.results.iter().position(|(k, _)| k == key)?;
@@ -120,19 +70,14 @@ impl Workspace {
             key,
             rows,
             cache_on_confirm,
+            filters,
         } = self.matching_rows(device, &snapshot, &status.revision, query, safe)?;
-        let total = rows.rows.len() as u32;
-        let images = query.stack_sets.then_some(rows.by_id.len() as u32);
+        let total = rows.len() as u32;
+        let images = query.stack_sets.then_some(rows.images() as u32);
         let limit = query.limit.clamp(1, 1000) as usize;
         let next = offset.saturating_add(limit);
-        let next_cursor = (next < rows.rows.len()).then(|| format!("{key}:{next}"));
-        let cards = rows
-            .rows
-            .iter()
-            .skip(offset)
-            .take(limit)
-            .map(|row| row.card.clone())
-            .collect::<Vec<_>>();
+        let next_cursor = (next < rows.len()).then(|| format!("{key}:{next}"));
+        let cards = rows.window(offset, limit);
         let sources = snapshot
             .providers
             .iter()
@@ -157,6 +102,7 @@ impl Workspace {
             sources,
             known: query.known_placeholders.iter().cloned().collect(),
             built: cache_on_confirm.then_some((key, rows)),
+            filters,
         })
     }
     /// 读完占位图再复核一次，复用结果时也一样：这期间某张图被封印，就不能带着旧的 `adult` 和
@@ -171,6 +117,7 @@ impl Workspace {
         if self.snapshot(device, catalog)?.status.revision != pending.revision {
             return Err(Error::CursorExpired.into());
         }
+        pending.filters.confirm()?;
         if let Some((key, rows)) = pending.built {
             self.browse_cache.put(key, rows);
         }
@@ -238,6 +185,7 @@ impl Workspace {
 
 /// 浏览的一页，还不带占位图（#313），见 [`Workspace::browse_rows`]。
 pub struct PendingPage {
+    filters: TrackedFilters,
     page: WorkspacePage,
     /// 取这一页时的快照修订号，[`Workspace::confirm`] 按它复核。
     revision: String,
@@ -294,7 +242,7 @@ fn stacked_pages(cards: &[WorkspaceCard]) -> impl Iterator<Item = &WorkspaceCard
 
 /// 条件里有没有修订号管不到的项：按有效分级匹配的（点选的分级，或文字也匹配某档分级的名称），
 /// 或自动标签未完成。
-fn uncached(tree: &ConditionTree) -> bool {
+fn needs_membership_revision(tree: &ConditionTree) -> bool {
     tree.conditions
         .iter()
         .flat_map(|c| &c.any)
@@ -328,120 +276,128 @@ fn addition_key<'a>(
     }
 }
 
+fn provider_scope(provider: &Provider, scope: &WorkspaceScope) -> Option<BrowseScope> {
+    if provider.registration.unavailable.is_some() {
+        return None;
+    }
+    match scope {
+        WorkspaceScope::All => Some(BrowseScope::All),
+        WorkspaceScope::Library { library_id, scope }
+            if *library_id == provider.registration.library.id =>
+        {
+            Some(scope.clone())
+        }
+        WorkspaceScope::Library { .. } => None,
+    }
+}
+
 /// 一组浏览结果：每个来源各自跑完整的查找，再按字节身份合并，按最新加入排序。
 fn collect_rows(
-    snapshot: &Snapshot,
+    snapshot: &std::sync::Arc<Snapshot>,
     query: &WorkspaceQuery,
     safe: bool,
+    filters: &TrackedFilters,
     reader: impl Fn(
         &crate::RegisteredLibrary,
     ) -> Result<std::sync::Arc<crate::library::Library>, CatalogError>,
-) -> Result<Vec<BrowseRow>, CatalogError> {
-    let mut matches = BTreeMap::<String, BTreeSet<String>>::new();
+) -> Result<BrowseResult, CatalogError> {
+    let mut providers = Vec::with_capacity(snapshot.providers.len());
+    let mut hashes = std::collections::HashSet::new();
+    let mut all_live = false;
     for provider in &snapshot.providers {
-        if provider.registration.unavailable.is_some() {
+        let Some(scope) = provider_scope(provider, &query.scope) else {
+            providers.push(ProviderMatch::Outside);
+            continue;
+        };
+        let id = &provider.registration.library.id;
+        if scope == BrowseScope::All && query.conditions.conditions.is_empty() {
+            if query.scope == WorkspaceScope::All {
+                all_live = true;
+            } else {
+                hashes.extend(
+                    provider
+                        .images
+                        .iter()
+                        .filter(|i| !i.deleted)
+                        .map(|i| i.sha256.as_str()),
+                );
+            }
+            providers.push(ProviderMatch::Live);
             continue;
         }
-        let id = &provider.registration.library.id;
-        let scope = match &query.scope {
-            WorkspaceScope::Library { library_id, scope } if library_id == id => scope.clone(),
-            WorkspaceScope::Library { .. } => continue,
-            WorkspaceScope::All => BrowseScope::All,
+        let found = if let Some(source) = filters.0.get(id) {
+            source.membership.ids.clone()
+        } else {
+            let library = reader(&provider.registration.library)?;
+            let found = library.provider_matches(
+                &scope,
+                &local_tree(&query.conditions, &snapshot.catalog, id),
+            )?;
+            if library.provider_revision()? != (provider.list, provider.revision) {
+                return Err(Error::CursorExpired.into());
+            }
+            std::sync::Arc::new(found)
         };
-        let tree = local_tree(&query.conditions, &snapshot.catalog, id);
-        let library = reader(&provider.registration.library)?;
-        let found = library.provider_matches(&scope, &tree)?;
-        if library.provider_revision()? != (provider.list, provider.revision) {
-            return Err(Error::CursorExpired.into());
-        }
-        matches.insert(id.clone(), found);
-    }
-    let matched = |provider: &Provider, image: &ProviderImage| {
-        matches
-            .get(&provider.registration.library.id)
-            .is_some_and(|ids| ids.contains(&image.id))
-    };
-    let mut matched_hashes = std::collections::HashSet::<&str>::new();
-    for (library_id, image_ids) in &matches {
-        for image_id in image_ids {
-            if let Some(hash) = snapshot
-                .identities
-                .get(&(library_id.clone(), image_id.clone()))
-            {
-                matched_hashes.insert(hash.as_str());
+        for image_id in found.iter() {
+            if let Some(hash) = snapshot.identities.get(&(id.clone(), image_id.clone())) {
+                hashes.insert(hash.as_str());
             }
         }
+        providers.push(ProviderMatch::Filtered(found));
     }
-    let by_sha256 = snapshot.by_sha256();
-    let mut rows = Vec::new();
-    for id in matched_hashes {
-        let adult = snapshot.adult.contains(id);
-        if safe && adult {
-            continue;
+    let by_sha = snapshot.by_sha256();
+    let rank = |(p, i): Source| {
+        addition_key(
+            &query.scope,
+            &snapshot.providers[p],
+            &snapshot.providers[p].images[i],
+        )
+    };
+    let candidate = |hash: &str, entries: &[Source]| {
+        if safe && snapshot.adult.contains(hash) {
+            return None;
         }
-        let Some(entries) = by_sha256.get(id) else {
-            continue;
-        };
-        let sources: Vec<(&Provider, &ProviderImage)> = entries
+        let mut matching = entries
             .iter()
-            .map(|&(p_idx, i_idx)| {
-                (
-                    &snapshot.providers[p_idx],
-                    &snapshot.providers[p_idx].images[i_idx],
-                )
-            })
-            .collect();
-        let mut matching = sources.iter().copied().filter(|(p, i)| matched(p, i));
-        let Some((provider, image)) = matching.next() else {
-            continue;
-        };
-        let source_library = &provider.registration.library.id;
-        // 显示用的那份认出的图集优先；它认不出时看同一份字节的其他来源。
-        let set = image
-            .set
-            .clone()
-            .or_else(|| sources.iter().find_map(|(_, i)| i.set.clone()));
-        let shown = addition_key(&query.scope, provider, image);
-        let newest = matching
-            .map(|(p, i)| addition_key(&query.scope, p, i))
-            .fold(shown, std::cmp::max);
-        rows.push((
-            newest,
-            set,
-            shown,
-            BrowseRow {
-                card: WorkspaceCard {
-                    id: id.to_owned(),
-                    width: image.width,
-                    height: image.height,
-                    adult,
-                    placeholder: None,
-                    library_id: source_library.clone(),
-                    image_id: image.id.clone(),
-                    sources: sources
-                        .iter()
-                        .map(|(p, i)| WorkspaceSource {
-                            library_id: p.registration.library.id.clone(),
-                            library_name: p.registration.library.name.clone(),
-                            image_id: i.id.clone(),
-                            deleted: i.deleted,
-                            unavailable: p.registration.unavailable.clone(),
-                            matches: matched(p, i),
-                        })
-                        .collect(),
-                    set: None,
-                },
-            },
-        ));
-    }
-    rows.sort_by(|a, b| b.0.cmp(&a.0).then(a.3.card.id.cmp(&b.3.card.id)));
-    if !query.stack_sets {
-        return Ok(rows.into_iter().map(|(.., row)| row).collect());
-    }
-    Ok(stack(
-        rows.into_iter()
-            .map(|(_, set, shown, row)| (set, shown, row.card)),
-    ))
+            .copied()
+            .filter(|&(p, i)| providers[p].includes(&snapshot.providers[p].images[i]));
+        let shown = matching.next()?;
+        let newest = matching.map(rank).fold(rank(shown), std::cmp::max);
+        let (p, i) = shown;
+        let image = &snapshot.providers[p].images[i];
+        let set = image.set.as_ref().or_else(|| {
+            entries
+                .iter()
+                .find_map(|&(p, i)| snapshot.providers[p].images[i].set.as_ref())
+        });
+        Some((newest, set, rank(shown), shown))
+    };
+    let mut sorted: Vec<_> = if all_live {
+        by_sha
+            .iter()
+            .filter_map(|(hash, entries)| candidate(hash, entries))
+            .collect()
+    } else {
+        hashes
+            .into_iter()
+            .filter_map(|hash| candidate(hash, &by_sha[hash]))
+            .collect()
+    };
+    let hash = |(p, i): Source| &snapshot.providers[p].images[i].sha256;
+    sorted.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| hash(a.3).cmp(hash(b.3))));
+    let rows = if query.stack_sets {
+        stack(
+            sorted
+                .into_iter()
+                .map(|(_, set, added, source)| (set, added, source)),
+        )
+    } else {
+        sorted
+            .into_iter()
+            .map(|(.., source)| BrowseRow::Image(source))
+            .collect()
+    };
+    Ok(BrowseResult::new(snapshot.clone(), providers, rows))
 }
 
 /// 同一图集的卡片合成一格（#418），占最新那一页的位置；封面是页序最前的一页。一次遍历，O(n)
@@ -449,51 +405,39 @@ fn collect_rows(
 fn stack<'a>(
     rows: impl Iterator<
         Item = (
-            Option<crate::library::image_set::ImageSetPage>,
+            Option<&'a crate::library::image_set::ImageSetPage>,
             AdditionKey<'a>,
-            WorkspaceCard,
+            Source,
         ),
     >,
 ) -> Vec<BrowseRow> {
     // 每格：图集键（单张为空）与各页（页码、加入先后、卡片）。
-    type Cell<'a> = (
-        Option<String>,
-        Vec<(Option<u32>, AdditionKey<'a>, WorkspaceCard)>,
-    );
+    type Cell<'a> = (Option<&'a str>, Vec<(Option<u32>, AdditionKey<'a>, Source)>);
     let mut cells: Vec<Cell<'a>> = Vec::new();
-    let mut at = std::collections::HashMap::<String, usize>::new();
+    let mut at = std::collections::HashMap::<&str, usize>::new();
     for (set, added, card) in rows {
         match set {
             None => cells.push((None, vec![(None, added, card)])),
-            Some(set) => match at.get(&set.key) {
+            Some(set) => match at.get(set.key.as_str()) {
                 Some(&i) => cells[i].1.push((set.page, added, card)),
                 None => {
-                    at.insert(set.key.clone(), cells.len());
-                    cells.push((Some(set.key), vec![(set.page, added, card)]));
+                    at.insert(&set.key, cells.len());
+                    cells.push((Some(&set.key), vec![(set.page, added, card)]));
                 }
             },
         }
     }
     cells
         .into_iter()
-        .map(|(key, mut pages)| {
-            let card = match key {
-                Some(key) if pages.len() > 1 => {
-                    // 认出页序的在前、按页序；认不出的随后，按加入的先后。
-                    pages.sort_by_key(|(page, added, _)| (page.is_none(), *page, *added));
-                    let pages: Vec<WorkspaceCard> =
-                        pages.into_iter().map(|(.., card)| card).collect();
-                    WorkspaceCard {
-                        set: Some(WorkspaceImageSet {
-                            key,
-                            pages: pages.clone(),
-                        }),
-                        ..pages[0].clone()
-                    }
+        .map(|(key, mut pages)| match key {
+            Some(key) if pages.len() > 1 => {
+                pages.sort_by_key(|(page, added, _)| (page.is_none(), *page, *added));
+                BrowseRow::Set {
+                    key: key.to_owned(),
+                    pages: pages.into_iter().map(|(.., source)| source).collect(),
                 }
-                _ => pages.remove(0).2,
-            };
-            BrowseRow { card }
+            }
+            _ => BrowseRow::Image(pages[0].2),
         })
         .collect()
 }

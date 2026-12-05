@@ -94,6 +94,7 @@ macro_rules! command_registry {
             workspace::workspace_status,
             workspace::workspace_browse,
             workspace::workspace_select_all,
+            workspace::workspace_selection_chunk,
             workspace::workspace_resolve,
             workspace::workspace_candidates,
             workspace::workspace_library_candidates,

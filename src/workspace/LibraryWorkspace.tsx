@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
 import { useInspectorShortcut } from "./useInspectorShortcut";
@@ -86,7 +86,11 @@ export function LibraryWorkspace({
   const scope: BrowseScope = workspaceScope.kind === "library" ? workspaceScope.scope : { kind: "all" };
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectAllCards, setSelectAllCards] = useState<SelectAllCards>(() => new Map());
-  if (selectAllCards.size && !coversSelection(selectAllCards, selected)) setSelectAllCards(new Map());
+  const staleSelection = useMemo(
+    () => selectAllCards.size > 0 && !coversSelection(selectAllCards, selected),
+    [selectAllCards, selected],
+  );
+  if (staleSelection) setSelectAllCards(new Map());
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
   const [viewing, setViewing] = useState<BrowserCard | null>(null);
   const wallHost = useRef<HTMLDivElement>(null);

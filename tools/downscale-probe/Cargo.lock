@@ -1330,6 +1330,7 @@ dependencies = [
  "fast_image_resize",
  "gif",
  "half",
+ "flate2",
  "image",
  "jiff",
  "jpeg-encoder",
