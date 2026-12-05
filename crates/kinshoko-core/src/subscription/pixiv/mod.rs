@@ -12,6 +12,8 @@ mod parse;
 mod profiles;
 mod ranking;
 mod requests;
+#[cfg(test)]
+mod test_server;
 
 pub use account::{LoginState, PixivAccount, RequestEpoch};
 pub use api::PixivSource;

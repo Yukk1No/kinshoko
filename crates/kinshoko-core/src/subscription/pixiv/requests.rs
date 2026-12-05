@@ -18,6 +18,9 @@ pub struct PixivRequests {
     gate: Mutex<()>,
     pub(super) profiles: Profiles,
     pub(super) now: fn() -> i64,
+    /// 客户端接口共用的连接：界面每点一下都新建一个来源，共用它才能接着用上次的连接，省下一次握手
+    /// （实测每个请求约 360 ms → 160 ms）。
+    pub(super) agent: ureq::Agent,
 }
 
 impl PixivRequests {
@@ -37,6 +40,7 @@ impl PixivRequests {
             gate: Mutex::default(),
             profiles,
             now,
+            agent: super::api::agent(),
         }
     }
 

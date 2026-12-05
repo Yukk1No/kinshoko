@@ -10,8 +10,12 @@ use std::time::{Duration, Instant};
 /// 相邻两次请求的间隔。原型每次隔 1–1.5 秒没有遇到限流（#367），批量检查再放慢一些。
 pub const API_GAP: Duration = Duration::from_secs(3);
 pub const DOWNLOAD_GAP: Duration = Duration::from_secs(2);
-/// 同时下载的缩略图最多几张。
-pub const THUMBNAIL_SLOTS: usize = 4;
+/// 画师在界面里点出来的接口请求（翻页、切页、打开画师）只隔这么久：一次请求本身只要 0.2–0.4 秒，
+/// 等满后台的间隔就是翻页切页时最慢的一环（订阅页提速，见 `docs/validation/subscriptions-speed.md`）。
+/// 人手点的速度本来就像正常用 pixiv；pixiv 一喊限流，照样全部停下。
+pub const FOREGROUND_GAP: Duration = Duration::from_millis(500);
+/// 同时下载的缩略图最多几张。一页 30 张在画师的网络上实测：同时 4 张约 870 ms，8 张约 500 ms。
+pub const THUMBNAIL_SLOTS: usize = 8;
 
 /// 等待时每隔多久看一次取消与排队情况。
 const POLL: Duration = Duration::from_millis(50);
@@ -38,6 +42,8 @@ struct Queue {
 #[derive(Debug)]
 pub struct Pacer {
     gap: Duration,
+    /// 手动请求离上一个请求（不论谁发的）至少隔多久；不大于 `gap`。
+    foreground_gap: Duration,
     queue: Mutex<Queue>,
 }
 
@@ -52,11 +58,19 @@ impl Drop for Waiting<'_> {
 }
 
 impl Pacer {
+    /// 所有请求都隔 `gap`。
     pub fn new(gap: Duration) -> Pacer {
         Pacer {
             gap,
+            foreground_gap: gap,
             queue: Mutex::new(Queue::default()),
         }
+    }
+
+    /// 手动请求只隔 `gap`（不超过后台的间隔）。
+    pub fn foreground_gap(mut self, gap: Duration) -> Pacer {
+        self.foreground_gap = gap.min(self.gap);
+        self
     }
 
     /// 等到可以发下一个请求。`cancel` 置位时立即返回 `false`，不发请求。
@@ -75,7 +89,12 @@ impl Pacer {
             let pause = {
                 let mut queue = self.lock();
                 let now = Instant::now();
-                let ready = queue.last.map_or(now, |last| last + self.gap);
+                let gap = if priority == Priority::Foreground {
+                    self.foreground_gap
+                } else {
+                    self.gap
+                };
+                let ready = queue.last.map_or(now, |last| last + gap);
                 let yielding = priority != Priority::Foreground && queue.foreground_waiting > 0;
                 if now >= ready && !yielding {
                     queue.last = Some(now);
@@ -151,7 +170,7 @@ pub struct Pacers {
 impl Default for Pacers {
     fn default() -> Self {
         Pacers {
-            api: Pacer::new(API_GAP),
+            api: Pacer::new(API_GAP).foreground_gap(FOREGROUND_GAP),
             download: Pacer::new(DOWNLOAD_GAP),
             thumbnails: Slots::new(THUMBNAIL_SLOTS),
         }
@@ -184,6 +203,28 @@ mod tests {
         assert!(start.elapsed() < Duration::from_millis(40));
         assert!(pacer.wait(Priority::Background, &cancel));
         assert!(start.elapsed() >= Duration::from_millis(80));
+    }
+
+    #[test]
+    fn requests_the_artist_makes_only_wait_the_short_gap() {
+        let pacer =
+            Pacer::new(Duration::from_millis(400)).foreground_gap(Duration::from_millis(80));
+        let cancel = AtomicBool::new(false);
+        let start = Instant::now();
+        assert!(pacer.wait(Priority::Background, &cancel));
+        // 画师点的请求只隔短的一段，不论上一个是谁发的。
+        assert!(pacer.wait(Priority::Foreground, &cancel));
+        assert!(pacer.wait(Priority::Foreground, &cancel));
+        let clicked = start.elapsed();
+        assert!(clicked >= Duration::from_millis(160), "{clicked:?}");
+        assert!(clicked < Duration::from_millis(400), "{clicked:?}");
+        // 后台检查仍从上一个请求起隔满长的一段。
+        assert!(pacer.wait(Priority::Background, &cancel));
+        assert!(start.elapsed() >= clicked + Duration::from_millis(400));
+        // 后台读画师资料也一样。
+        let profile = Instant::now();
+        assert!(pacer.wait(Priority::Profile, &cancel));
+        assert!(profile.elapsed() >= Duration::from_millis(350));
     }
 
     #[test]

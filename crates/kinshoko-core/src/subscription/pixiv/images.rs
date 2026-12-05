@@ -7,10 +7,10 @@ use std::io::Read;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use super::api::{APP_UA, agent};
+use super::api::{APP_UA, agent_builder};
 use crate::subscription::SourceError;
 use crate::subscription::image_cache::{ImageCache, mime};
-use crate::subscription::pace::{Pacers, Priority};
+use crate::subscription::pace::{Pacers, Priority, THUMBNAIL_SLOTS};
 
 /// pixiv 的图片主机。只转发这里的图。
 pub const IMAGE_HOST: &str = "https://i.pximg.net/";
@@ -42,6 +42,14 @@ pub(super) fn fetch(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, SourceErr
         Err(ureq::Error::Status(status, _)) => Err(SourceError::Status { status }),
         Err(ureq::Error::Transport(_)) => Err(SourceError::Network),
     }
+}
+
+/// 下载图片用的连接：同时下载的几张图各留一条连接给下一张接着用。默认只留一条，其余每张图都要重新握手，
+/// 一页缩略图因此慢一倍以上（订阅页提速，见 `docs/validation/subscriptions-speed.md`）。
+pub(super) fn image_agent() -> ureq::Agent {
+    agent_builder()
+        .max_idle_connections_per_host(THUMBNAIL_SLOTS)
+        .build()
 }
 
 /// 转发出去的一张图。
@@ -82,7 +90,7 @@ impl PixivImages {
     /// `pacers` 是 pixiv 共用的一份节拍。
     pub fn new(pacers: Arc<Pacers>, cache: ImageCache) -> PixivImages {
         PixivImages {
-            agent: agent(),
+            agent: image_agent(),
             pacers,
             cache,
         }
@@ -167,6 +175,23 @@ mod tests {
         }
         assert!(is_original("/img-original/img/5_p0.png"));
         assert!(!is_original("/c/540x540_70/img-master/img/5_p0.jpg"));
+    }
+
+    #[test]
+    fn thumbnails_fetched_at_once_reuse_their_connections() {
+        use std::sync::atomic::Ordering;
+        let (address, connections) = super::super::test_server::keep_alive(JPEG);
+        let agent = image_agent();
+        // 一页缩略图按名额同时下载，分好几批：每批都该接着用上一批留下的连接，不再重新握手。
+        for _ in 0..3 {
+            std::thread::scope(|scope| {
+                for i in 0..THUMBNAIL_SLOTS {
+                    let (agent, url) = (&agent, format!("{address}{i}.jpg"));
+                    scope.spawn(move || fetch(agent, &url).unwrap());
+                }
+            });
+        }
+        assert_eq!(connections.load(Ordering::SeqCst), THUMBNAIL_SLOTS);
     }
 
     #[test]
