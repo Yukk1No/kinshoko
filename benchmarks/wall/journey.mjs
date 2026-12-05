@@ -30,15 +30,21 @@ export async function wallJourney() {
     }
     return null;
   };
-  const first = await until("decoded wall", cardAtCentre);
-  await step("scrollToAnotherDecodedCard", async () => {
-    const old = first.dataset.wallItem;
+  const geometry = [];
+  const scroll = async () => {
+    const old = (await until("decoded card before scrolling", cardAtCentre)).dataset.wallItem;
+    const from = wall().scrollTop;
     wall().scrollTop += 3 * wall().clientHeight;
-    await until("new decoded card after scrolling", () => {
+    const to = wall().scrollTop;
+    const landed = await until("new decoded card after scrolling", () => {
       const card = cardAtCentre();
-      return wall().scrollTop > 0 && card && card.dataset.wallItem !== old;
+      return wall().scrollTop > 0 && card && card.dataset.wallItem !== old && card;
     });
-  });
+    geometry.push({from, to, old, landed: landed.dataset.wallItem, height: wall().clientHeight});
+  };
+  await until("decoded wall", cardAtCentre);
+  await step("scrollToAnotherDecodedCard", scroll);
+  if (window.__scrollOnly) return {times, boundaries, geometry};
   await step("narrowAndRestoreViewport", async () => {
     const node = wall();
     const width = node.clientWidth;
@@ -80,5 +86,6 @@ export async function wallJourney() {
       return Number((count?.getAttribute("aria-label") ?? count?.textContent ?? "").replace(/\D/g, "")) === 100_000;
     });
   });
-  return {times, boundaries};
+  if (window.__scrollAfterSelect) await step("scrollImmediatelyAfterSelection", scroll);
+  return {times, boundaries, geometry};
 }

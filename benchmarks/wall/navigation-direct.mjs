@@ -8,7 +8,8 @@ import { wallJourney } from "./journey.mjs";
 const [before, after, fixture] = process.argv.slice(2).map(p => resolve(p));
 const results = join(dirname(fixture), "native-results");
 mkdirSync(results);
-const variants = ["base-observe", "head-observe"];
+const scenarios = ["normal", "scrollonly", "drain", "afterselect"];
+const variants = scenarios.flatMap(s => ["base-" + s + "-observe", "head-" + s + "-observe"]);
 for (const name of variants) cpSync(fixture, join(results, name), {recursive: true});
 renameSync(fixture, join(results, "original"));
 const logSteps = new Map([
@@ -45,7 +46,7 @@ async function focusedCard() {
   } while (performance.now() < end);
   throw new Error("No unobscured decoded focusable card");
 }
-async function afterThumbnail(port) {
+async function afterThumbnail(port, variant) {
   const until = Date.now() + 10000;
   let target;
   do {
@@ -90,6 +91,8 @@ async function afterThumbnail(port) {
     });
     const stages = await evaluate(timeline);
     stages.focus = await evaluate(focusedCard);
+    if (variant.includes("scrollonly")) await evaluate(() => { window.__scrollOnly = true; return true; });
+    if (variant.includes("afterselect")) await evaluate(() => { window.__scrollAfterSelect = true; return true; });
     stages.journey = await evaluate(wallJourney);
     stages.end = await evaluate(() => performance.now());
     stages.completedCommands = (await evaluate(timeline)).commands;
@@ -97,6 +100,7 @@ async function afterThumbnail(port) {
       .filter(r => new URL(r.name).hostname === "thumb.localhost")
       .map(r => ({ url: r.name, start: r.startTime, end: r.responseEnd, type: r.initiatorType })));
     stages.offscreenDecodes = await evaluate(() => window.__offscreenDecodes);
+    if (variant.includes("drain")) await delay(1000);
     return stages;
   } finally {
     socket.close();
@@ -127,7 +131,7 @@ async function direct(variant, round) {
       const marks = Object.fromEntries(events.filter(e => e.event === "took" && logSteps.has(e.step))
         .map(e => [logSteps.get(e.step), {ms: e.ms, received: Date.parse(e.at)-start}]));
       if (marks.thumbnail && marks.entry) {
-        const webview = observing ? await afterThumbnail(port++) : null;
+        const webview = observing ? await afterThumbnail(port++, variant) : null;
         const recorded = files.flatMap(n => readFileSync(join(logs,n),"utf8").split("\n").slice(0,-1))
           .filter(Boolean).map(line => JSON.parse(line)).filter(e => Date.parse(e.at) >= start);
         const native = recorded.filter(e => e.event === "took").map(e => ({step: e.step, ms: e.ms, end: Date.parse(e.at)-start}));
@@ -147,7 +151,11 @@ async function direct(variant, round) {
   }
 }
 for (let round = 0; round <= 8; round++) {
-  const order = round % 2 ? variants : [...variants].reverse();
+  const order = scenarios.flatMap((_, i) => {
+    const scenario = scenarios[(round + i) % scenarios.length];
+    const pair = ["base-" + scenario + "-observe", "head-" + scenario + "-observe"];
+    return (round + scenarios.indexOf(scenario)) % 2 ? pair : pair.reverse();
+  });
   for (const variant of order) {
     const saved = join(results, variant);
     renameSync(saved, fixture);
