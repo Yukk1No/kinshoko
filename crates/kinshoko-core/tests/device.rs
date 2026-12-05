@@ -39,6 +39,12 @@ fn independent_registry_writers_preserve_each_others_operations() {
             });
         }
     });
+    initial
+        .remember_import_destination(&SaveDestination {
+            library_id: "remove".into(),
+            folder_id: None,
+        })
+        .unwrap();
     let read = DeviceRegistry::open(app).unwrap();
     let mut ids: Vec<_> = read.libraries().iter().map(|l| l.id.as_str()).collect();
     ids.sort_unstable();
