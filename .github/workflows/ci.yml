@@ -83,8 +83,7 @@ jobs:
         shell: bash
         run: |
           receipt="rust|${{ github.sha }}|${{ github.run_id }}|${{ github.run_attempt }}|${{ matrix.partition }}"
-          printf '%s
-' "$receipt" > "ci-receipt-rust-${{ matrix.partition }}.txt"
+          printf '%s\n' "$receipt" > "ci-receipt-rust-${{ matrix.partition }}.txt"
           echo "part_${{ matrix.partition }}=$receipt" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
@@ -145,8 +144,7 @@ jobs:
         shell: bash
         run: |
           receipt="frontend-test|${{ github.sha }}|${{ github.run_id }}|${{ github.run_attempt }}|${{ matrix.partition }}"
-          printf '%s
-' "$receipt" > "ci-receipt-frontend-test-${{ matrix.partition }}.txt"
+          printf '%s\n' "$receipt" > "ci-receipt-frontend-test-${{ matrix.partition }}.txt"
           echo "part_${{ matrix.partition }}=$receipt" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
