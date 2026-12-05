@@ -5,10 +5,10 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { wallJourney } from "./journey.mjs";
 
-const [before, restore, after, fixture] = process.argv.slice(2).map(p => resolve(p));
+const [before, after, fixture] = process.argv.slice(2).map(p => resolve(p));
 const results = join(dirname(fixture), "native-results");
 mkdirSync(results);
-const variants = ["base-observe", "restore-observe", "head-observe"];
+const variants = ["base-observe", "head-observe"];
 for (const name of variants) cpSync(fixture, join(results, name), {recursive: true});
 renameSync(fixture, join(results, "original"));
 const logSteps = new Map([
@@ -91,7 +91,7 @@ async function afterThumbnail(port) {
 let port = 9570;
 async function direct(variant, round) {
   const observing = true;
-  const application = variant.startsWith("base-") ? before : variant.startsWith("restore-") ? restore : after;
+  const application = variant.startsWith("base-") ? before : after;
   const profile = variant;
   const start = Date.now();
   const app = spawn(application, [], {
@@ -116,7 +116,9 @@ async function direct(variant, round) {
         const recorded = files.flatMap(n => readFileSync(join(logs,n),"utf8").split("\n").slice(0,-1))
           .filter(Boolean).map(line => JSON.parse(line)).filter(e => Date.parse(e.at) >= start);
         const native = recorded.filter(e => e.event === "took").map(e => ({step: e.step, ms: e.ms, end: Date.parse(e.at)-start}));
-        const data = {launchEpoch: start, marks, native, webview};
+        const window = recorded.filter(e => ["appStarted", "mainWindowOpened", "windowCreated"].includes(e.event))
+          .map(e => ({event: e.event, ms: e.ms, end: Date.parse(e.at)-start}));
+        const data = {launchEpoch: start, marks, native, window, webview};
         writeFileSync(join(results, variant + "-" + round + ".json"), JSON.stringify(data, null, 2));
         console.log(variant, round, marks.entry.ms, webview?.document.responseStart);
         return;
@@ -130,8 +132,7 @@ async function direct(variant, round) {
   }
 }
 for (let round = 0; round <= 8; round++) {
-  const order = variants.map((_, i) => variants[(Math.floor(round / 2) + i) % variants.length]);
-  if (round % 2 === 0) order.reverse();
+  const order = round % 2 ? variants : [...variants].reverse();
   for (const variant of order) {
     const saved = join(results, variant);
     renameSync(saved, fixture);

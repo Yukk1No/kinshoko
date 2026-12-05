@@ -1,5 +1,19 @@
 name: ci
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      base_run:
+        type: string
+        required: true
+      base_sha:
+        type: string
+        required: true
+      head_run:
+        type: string
+        required: true
+      head_sha:
+        type: string
+        required: true
 permissions:
   contents: read
   actions: read
@@ -10,6 +24,10 @@ jobs:
     env:
       CARGO_BUILD_JOBS: '4'
       GH_TOKEN: ${{ github.token }}
+      BASE_RUN: ${{ inputs.base_run }}
+      BASE_SHA: ${{ inputs.base_sha }}
+      HEAD_RUN: ${{ inputs.head_run }}
+      HEAD_SHA: ${{ inputs.head_sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -29,9 +47,8 @@ jobs:
         shell: pwsh
         run: |
           $releases = @(
-            @{ label='base'; run='47554968422'; sha='9a3bd1a9a6a13dadb60fddf2c2c228dcab0a700f' }
-            @{ label='restore'; run='47557906726'; sha='1a1098e41ebd53c1c96d9ae6d688592acd3c0d73' }
-            @{ label='head'; run='47563253372'; sha='9bf0b13dcbc10171de7f7ba9993118360b95e45a' }
+            @{ label='base'; run=$env:BASE_RUN; sha=$env:BASE_SHA }
+            @{ label='head'; run=$env:HEAD_RUN; sha=$env:HEAD_SHA }
           )
           foreach ($release in $releases) {
             $label = $release.label
@@ -49,8 +66,8 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           Get-FileHash ".wall-run/*-bin/kinshoko.exe" | Select-Object Hash,Path | ConvertTo-Json > .wall-run/binaries.json
-      - name: Compare interleaved release launches with and without late observation
-        run: node benchmarks/wall/navigation-direct.mjs .wall-run/base-bin/kinshoko.exe .wall-run/restore-bin/kinshoko.exe .wall-run/head-bin/kinshoko.exe .wall-run/fixture
+      - name: Compare eight alternating direct release launch pairs after warm-up
+        run: node benchmarks/wall/navigation-direct.mjs .wall-run/base-bin/kinshoko.exe .wall-run/head-bin/kinshoko.exe .wall-run/fixture
       - uses: actions/upload-artifact@v4
         if: always()
         with:
