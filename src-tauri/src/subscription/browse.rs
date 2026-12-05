@@ -14,7 +14,7 @@ use kinshoko_core::subscription::{
 use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::roster::{ask_pixiv, ask_pixiv_then};
+use super::roster::ask_pixiv;
 use super::{SubscriptionState, enabled, now_ms, publish, require};
 
 /// 作品流的一页。`next` 为空时读第一页，否则原样交回上一页给的 `next`。
@@ -72,25 +72,21 @@ pub async fn subscription_set_follow(
     on: bool,
 ) -> Result<(), CommandError> {
     let handle = app.clone();
-    ask_pixiv_then(
-        &app,
-        move |source, epoch| {
-            source.set_follow(&user_id, on)?;
-            let state = handle.state::<SubscriptionState>();
-            if let Err(error) = state.directory.followed(epoch, &user_id, on, now_ms()) {
-                eprintln!("artist directory did not record a pixiv follow: {error}");
-            }
-            Ok(epoch)
-        },
-        |app, result| {
-            if let Ok(epoch) = result {
-                let state = app.state::<SubscriptionState>();
-                super::directory::publish_directory(app, &state.directory, *epoch);
-            }
-        },
-    )
+    let epoch = ask_pixiv(&app, move |source, epoch| {
+        source.set_follow(&user_id, on)?;
+        let state = handle.state::<SubscriptionState>();
+        if let Err(error) = state.directory.followed(epoch, &user_id, on, now_ms()) {
+            eprintln!("artist directory did not record a pixiv follow: {error}");
+        }
+        Ok(epoch)
+    })
     .await?;
-    Ok(())
+    command(move || {
+        let state = require(&app)?;
+        super::directory::publish_directory(&app, &state.directory, epoch);
+        Ok(())
+    })
+    .await
 }
 
 /// 把一个作品收进资料库（#461 第 3 步）：`pages` 为空时收全部页；`again` 为真时已收的页也再收一次。
@@ -103,39 +99,39 @@ pub async fn subscription_collect<R: Runtime>(
     destination: SaveDestination,
 ) -> Result<HandReport, CommandError> {
     let handle = app.clone();
-    ask_pixiv_then(
-        &app,
-        move |source, epoch| {
-            let state = handle.state::<SubscriptionState>();
-            let work = work.to_work();
-            let picked = Picked(handle.clone(), destination);
-            collect_by_hand(
-                &state.store,
-                SourceId::Pixiv,
-                &picked.1.library_id,
-                &work,
-                &selection,
-                &mut |url| {
-                    source.validate()?;
-                    let path = url
-                        .strip_prefix(IMAGE_HOST)
-                        .ok_or(SourceError::Unsupported)?;
-                    Ok(state
-                        .images
-                        .get(path, &state.images_cancel, &state.requests, epoch)?
-                        .bytes)
-                },
-                &picked,
-                &now_ms,
-                &state.images_cancel,
-            )
-        },
-        |app, _| {
-            // 补收的页会改订阅的收图概况：失败前已收的页也算，所以不论成败都推一次。
-            publish(app);
-        },
-    )
-    .await
+    let collected = ask_pixiv(&app, move |source, epoch| {
+        let state = handle.state::<SubscriptionState>();
+        let work = work.to_work();
+        let picked = Picked(handle.clone(), destination);
+        collect_by_hand(
+            &state.store,
+            SourceId::Pixiv,
+            &picked.1.library_id,
+            &work,
+            &selection,
+            &mut |url| {
+                source.validate()?;
+                let path = url
+                    .strip_prefix(IMAGE_HOST)
+                    .ok_or(SourceError::Unsupported)?;
+                Ok(state
+                    .images
+                    .get(path, &state.images_cancel, &state.requests, epoch)?
+                    .bytes)
+            },
+            &picked,
+            &now_ms,
+            &state.images_cancel,
+        )
+    })
+    .await;
+    // 补收的页会改订阅的收图概况：失败前已收的页也算；登录之类的早期失败也让界面重读状态。
+    command(move || {
+        publish(&app);
+        Ok(())
+    })
+    .await?;
+    collected
 }
 
 /// 这些作品里已收进资料库的页（“已收”标记）。不联网。
