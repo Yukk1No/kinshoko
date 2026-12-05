@@ -115,8 +115,17 @@ async function measure(chunked) {
       bytes.largestSelectionFrame = Math.max(bytes.largestSelectionFrame, frame.byteLength);
       const stream = new Response(frame).body.pipeThrough(new DecompressionStream("gzip"));
       const payload = await new Response(stream).json();
-      const [next] = payload;
-      for (const row of payload.at(-1)) cards.push(Array.isArray(row) ? {id: row[0]} : row);
+      const [next, libraries] = payload;
+      for (const row of payload.at(-1)) {
+        if (!Array.isArray(row)) {
+          cards.push(row);
+          continue;
+        }
+        const [id, width, height, adult, index, imageId] = row;
+        const [libraryId, libraryName] = libraries[index];
+        cards.push({id, width, height, adult, libraryId, imageId,
+          sources: [{libraryId, libraryName, imageId, matches: true, deleted: false, unavailable: null}]});
+      }
       start = next;
     } while (start);
     if (cards.length !== first.images) throw new Error("Incomplete chunked selection");
