@@ -30,7 +30,7 @@ jobs:
         run: |
           $releases = @(
             @{ label='base'; run='47554968422'; sha='9a3bd1a9a6a13dadb60fddf2c2c228dcab0a700f' }
-            @{ label='head'; run='47557906726'; sha='1a1098e41ebd53c1c96d9ae6d688592acd3c0d73' }
+            @{ label='head'; run='47560982582'; sha='ea34a783796bbe1c36e31403cc1137c046d773df' }
           )
           foreach ($release in $releases) {
             $label = $release.label
