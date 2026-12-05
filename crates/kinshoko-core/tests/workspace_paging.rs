@@ -22,6 +22,10 @@ fn query() -> WorkspaceQuery {
         stack_sets: false,
     }
 }
+
+#[path = "workspace_paging/durable.rs"]
+mod durable;
+
 /// 同一份字节导入到每个资料库，返回各自的图片 id。
 fn files(dir: &std::path::Path, libraries: &[&Library], red: u8) -> Vec<String> {
     let path = dir.join(format!("{red}.png"));

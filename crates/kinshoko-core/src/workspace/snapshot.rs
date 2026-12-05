@@ -87,7 +87,8 @@ impl Workspace {
                 providers.push(prior.clone());
                 continue;
             }
-            let (images, vocabulary) = if let Some(library) = readers.get(&registration.id) {
+            let reader = readers.get(&registration.id);
+            let (images, vocabulary, inventory_digest) = if let Some(library) = reader {
                 // Detached reader only, always unfiltered (see `ImageGate`).
                 catalog.synchronize(library)?;
                 let snapshot = library.provider_snapshot()?;
@@ -97,27 +98,15 @@ impl Workspace {
                 {
                     return Err(Error::CursorExpired.into());
                 }
-                self.conn.execute("INSERT INTO provider_facts(library_id,images) VALUES (?1,?2) ON CONFLICT(library_id) DO UPDATE SET images=excluded.images",
-                    params![registration.id, serde_json::to_string(&snapshot.images)?])?;
-                (snapshot.images, Some(vocabulary))
+                let proof =
+                    wall_index::remember(&mut self.conn, &registration.id, &snapshot.images)?;
+                (snapshot.images, Some(vocabulary), proof)
             } else {
-                use rusqlite::OptionalExtension;
-                let text: Option<String> = self
-                    .conn
-                    .query_row(
-                        "SELECT images FROM provider_facts WHERE library_id=?1",
-                        [&registration.id],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                (
-                    text.map(|s| serde_json::from_str(&s))
-                        .transpose()?
-                        .unwrap_or_default(),
-                    None,
-                )
+                let (images, proof) = wall_index::offline(&self.conn, &registration.id)?;
+                (images, None, proof)
             };
             providers.push(std::sync::Arc::new(Provider {
+                inventory_digest,
                 registration: LibraryRegistration {
                     library: registration.clone(),
                     unavailable: unavailable.clone(),
@@ -150,17 +139,31 @@ impl Workspace {
         catalog.ensure_preset_groups(pending)?;
         let inspection = catalog.inspect()?;
         let key = fingerprint(inspection.revision)?;
-        let adult = providers
-            .iter()
-            .flat_map(|p| &p.images)
-            .filter(|i| i.effective_rating().is_some_and(|r| scope.covers(r)))
-            .map(|i| i.sha256.clone())
-            .collect();
+        // Revisions alone can repeat on different branches of a restored backup.
+        // Bind both index kinds to the live facts, in the same order as their coordinates.
+        let inventories: Vec<_> = providers.iter().map(|p| &p.inventory_digest).collect();
+        let wall_proof = digest(&serde_json::to_vec(&("wall-order-v1", &key, inventories))?);
+        self.conn
+            .execute("DELETE FROM wall_index WHERE proof <> ?1", [&wall_proof])?;
+        let adult = match wall_index::read(&self.conn, wall_index::SEALED, &wall_proof)? {
+            Some(known) => known,
+            None => {
+                let sealed: BTreeSet<_> = providers
+                    .iter()
+                    .flat_map(|p| &p.images)
+                    .filter(|i| i.effective_rating().is_some_and(|r| scope.covers(r)))
+                    .map(|i| i.sha256.clone())
+                    .collect();
+                wall_index::write(&self.conn, wall_index::SEALED, &wall_proof, &sealed)?;
+                sealed
+            }
+        };
         let status = WorkspaceStatus {
             revision: key,
             libraries: providers.iter().map(|p| p.registration.clone()).collect(),
         };
         let snapshot = std::sync::Arc::new(Snapshot {
+            wall_proof,
             personal_approx: catalog.approx_search_rules()?,
             providers,
             catalog: inspection,

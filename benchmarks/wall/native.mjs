@@ -4,8 +4,9 @@ import { spawn } from "node:child_process";
 import { cpSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { createDriver } from "../../e2e/lib/driver.mjs";
+import { wallJourney } from "./journey.mjs";
 
-const [before, after, edge, fixture] = process.argv.slice(2).map(p => resolve(p));
+const [before, after, edge, fixture, historical] = process.argv.slice(2).map(p => resolve(p));
 if (!fixture) throw new Error("Expected baseline.exe head.exe msedgedriver.exe and a cold fixture directory");
 const results = join(dirname(fixture), "native-results");
 mkdirSync(results);
@@ -149,7 +150,7 @@ async function measure(chunked) {
   return {times, bytes, reviewCount, scroll, heapBytes};
 }
 
-async function run(label, application, port) {
+async function run(label, application, port, operation = measure) {
   const driverUrl = "http://127.0.0.1:" + port;
   const {wd, until, quitOwnApp} = createDriver({driverUrl, application, timeout: 180000, untilTimeout: 90000});
   const driver = spawn("tauri-driver", ["--port", String(port), "--native-port", String(port + 1), "--native-driver", edge], {
@@ -174,11 +175,12 @@ async function run(label, application, port) {
     }), 90000, 40);
     ready.launchMs = performance.now() - start;
     await wd("POST", base + "/timeouts", {script: 180000});
+    const chunks = label === "after" || (label === "before" && process.env.WALL_BASE_CHUNKS?.toLowerCase() === "true");
     const reply = await wd("POST", base + "/execute/async", {
-      script: "const done = arguments[0]; (" + measure.toString() + ")(" + (label === "after") + ").then(x=>done({x}),e=>done({error:String(e?.stack??JSON.stringify(e))}));", args: [],
+      script: "const done = arguments[1]; (" + operation.toString() + ")(arguments[0]).then(x=>done({x}),e=>done({error:String(e?.stack??JSON.stringify(e))}));", args: [chunks],
     });
     if (reply.error) throw new Error(reply.error);
-    const data = {ready, ...reply.x};
+    const data = {ready, ...reply.x, elapsedMs: performance.now() - start};
     writeFileSync(join(results, label + ".json"), JSON.stringify(data, null, 2));
     console.log(label, JSON.stringify(data));
   } finally {
@@ -192,3 +194,15 @@ await run("before", before, 4560);
 renameSync(fixture, join(results, "used-before"));
 cpSync(original, fixture, {recursive: true});
 await run("after", after, 4562);
+
+if (historical) {
+  let port = 4564;
+  for (const [label, application] of [["original", historical], ["base", before], ["head", after]]) {
+    renameSync(fixture, join(results, "used-before-" + label));
+    cpSync(original, fixture, {recursive: true});
+    for (const phase of ["initial", "restart-1", "restart-2", "restart-3"]) {
+      await run(label + "-" + phase, application, port, wallJourney);
+      port += 2;
+    }
+  }
+}

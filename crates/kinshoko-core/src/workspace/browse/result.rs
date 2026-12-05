@@ -21,6 +21,7 @@ impl ProviderMatch {
     }
 }
 
+#[derive(Serialize, Deserialize)]
 pub(super) enum BrowseRow {
     Image(Source),
     Set { key: String, pages: Vec<Source> },
@@ -40,7 +41,10 @@ pub(super) struct BrowseResult {
     snapshot: Arc<Snapshot>,
     providers: Vec<ProviderMatch>,
     rows: Vec<BrowseRow>,
-    positions: HashMap<Source, (usize, usize)>,
+    images: usize,
+    positions: std::sync::OnceLock<HashMap<Source, (usize, usize)>>,
+    // A restored ordinary wall needs only shared identities to fill visible cards.
+    duplicates: Option<HashMap<String, Vec<Source>>>,
 }
 impl BrowseResult {
     pub(super) fn new(
@@ -48,28 +52,21 @@ impl BrowseResult {
         providers: Vec<ProviderMatch>,
         rows: Vec<BrowseRow>,
     ) -> Self {
-        let positions = rows
-            .iter()
-            .enumerate()
-            .flat_map(|(r, row)| {
-                row.pages()
-                    .iter()
-                    .enumerate()
-                    .map(move |(p, &source)| (source, (r, p)))
-            })
-            .collect();
+        let images = rows.iter().map(|row| row.pages().len()).sum();
         Self {
             snapshot,
             providers,
             rows,
-            positions,
+            images,
+            positions: Default::default(),
+            duplicates: None,
         }
     }
     pub(super) fn len(&self) -> usize {
         self.rows.len()
     }
     pub(super) fn images(&self) -> usize {
-        self.positions.len()
+        self.images
     }
     pub(super) fn is_small(&self) -> bool {
         self.images() <= 512
@@ -78,10 +75,17 @@ impl BrowseResult {
                 .iter()
                 .all(|p| !matches!(p, ProviderMatch::Filtered(ids) if ids.len() > 512))
     }
-    fn card(&self, (provider, image): Source) -> WorkspaceCard {
+    fn card(&self, source: Source) -> WorkspaceCard {
+        let (provider, image) = source;
         let shown = &self.snapshot.providers[provider];
         let image = &shown.images[image];
-        let sources = self.snapshot.by_sha256()[&image.sha256]
+        let entries = match &self.duplicates {
+            Some(shared) => shared
+                .get(&image.sha256)
+                .map_or(std::slice::from_ref(&source), Vec::as_slice),
+            None => self.snapshot.by_sha256()[&image.sha256].as_slice(),
+        };
+        let sources = entries
             .iter()
             .map(|&(p, i)| {
                 let provider = &self.snapshot.providers[p];
@@ -164,6 +168,18 @@ impl BrowseResult {
         ))
     }
     pub(super) fn review(&self, ids: &HashSet<String>) -> Vec<WorkspaceCard> {
+        let positions = self.positions.get_or_init(|| {
+            self.rows
+                .iter()
+                .enumerate()
+                .flat_map(|(r, row)| {
+                    row.pages()
+                        .iter()
+                        .enumerate()
+                        .map(move |(p, &source)| (source, (r, p)))
+                })
+                .collect()
+        });
         let mut hits: Vec<_> = ids
             .iter()
             .filter_map(|id| {
@@ -171,7 +187,7 @@ impl BrowseResult {
                     .by_sha256()
                     .get(id)?
                     .iter()
-                    .find_map(|source| self.positions.get(source))
+                    .find_map(|source| positions.get(source))
             })
             .copied()
             .collect();
@@ -179,5 +195,49 @@ impl BrowseResult {
         hits.into_iter()
             .map(|(r, p)| self.card(self.rows[r].pages()[p]))
             .collect()
+    }
+}
+
+impl BrowseResult {
+    pub(super) fn restore(
+        conn: &Connection,
+        slot: u8,
+        snapshot: &Arc<Snapshot>,
+    ) -> Result<Option<Self>, CatalogError> {
+        type Stored = (Vec<BrowseRow>, HashMap<String, Vec<Source>>);
+        let Some((rows, duplicates)) =
+            wall_index::read::<Stored>(conn, slot, &snapshot.wall_proof)?
+        else {
+            return Ok(None);
+        };
+        let providers = snapshot
+            .providers
+            .iter()
+            .map(|p| {
+                if p.registration.unavailable.is_none() {
+                    ProviderMatch::Live
+                } else {
+                    ProviderMatch::Outside
+                }
+            })
+            .collect();
+        let mut result = Self::new(snapshot.clone(), providers, rows);
+        result.duplicates = Some(duplicates);
+        Ok(Some(result))
+    }
+
+    pub(super) fn store(&self, conn: &Connection, slot: u8) -> Result<(), CatalogError> {
+        let duplicates: HashMap<_, _> = self
+            .snapshot
+            .by_sha256()
+            .iter()
+            .filter(|(_, entries)| entries.len() > 1)
+            .collect();
+        wall_index::write(
+            conn,
+            slot,
+            &self.snapshot.wall_proof,
+            &(&self.rows, duplicates),
+        )
     }
 }

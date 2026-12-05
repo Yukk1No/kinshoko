@@ -66,6 +66,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WALL_BASE: ${{ github.event.pull_request.base.sha }}
+          WALL_JOURNEY: ${{ contains(github.event.pull_request.body, '[wall-journey]') }}
           CARGO_BUILD_JOBS: '4'
         shell: pwsh
         run: |
@@ -90,13 +91,24 @@ jobs:
           cargo run --locked --release -p kinshoko-core --example wall_large_library -- --native-fixture .wall-run/fixture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "Baseline $($baseline.headSha) from run $($baseline.databaseId)" >> $env:GITHUB_STEP_SUMMARY
-          node benchmarks/wall/native.mjs .wall-run/baseline/kinshoko.exe target/release/kinshoko.exe msedgedriver.exe .wall-run/fixture
+          $registry = git show "$($baseline.headSha):src-tauri/src/command_registry.rs"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:WALL_BASE_CHUNKS = [string][bool]($registry -match 'workspace::workspace_selection_chunk,')
+          $extra = @()
+          if ($env:WALL_JOURNEY -eq 'true') {
+            $extra += & ./benchmarks/wall/historical.ps1
+          }
+          node benchmarks/wall/native.mjs .wall-run/baseline/kinshoko.exe target/release/kinshoko.exe msedgedriver.exe .wall-run/fixture @extra
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($env:WALL_JOURNEY -eq 'true') { ./benchmarks/wall/restart.ps1 }
 
       - uses: actions/upload-artifact@v4
         if: always() && github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[wall-benchmark]')
         with:
           name: wall-benchmark-${{ github.sha }}
-          path: .wall-run/native-results/*.json
+          path: |
+            .wall-run/native-results/*.json
+            .wall-run/native-results/core-*.txt
           include-hidden-files: true
 
       - uses: actions/upload-artifact@v4

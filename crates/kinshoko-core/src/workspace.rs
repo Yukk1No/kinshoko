@@ -14,6 +14,7 @@ mod gate;
 mod image_read;
 pub use gate::ImageGate;
 mod snapshot;
+mod wall_index;
 mod types;
 pub use types::*;
 mod catalog_views;
@@ -41,6 +42,7 @@ use ts_rs::TS;
 #[derive(Clone)]
 struct Provider {
     registration: LibraryRegistration,
+    inventory_digest: String,
     images: Vec<ProviderImage>,
     image_ids: std::sync::OnceLock<std::collections::HashMap<String, usize>>,
     /// Unprojected provider definitions; names are resolved by the shared catalog projection.
@@ -49,6 +51,7 @@ struct Provider {
     revision: i64,
 }
 struct Snapshot {
+    wall_proof: String,
     personal_approx: Vec<crate::approx::PersonalApprox>,
     providers: Vec<std::sync::Arc<Provider>>,
     catalog: CatalogInspection,
@@ -131,6 +134,7 @@ impl Workspace {
         let conn = Connection::open(dir.join("workspace.sqlite"))?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch("CREATE TABLE IF NOT EXISTS provider_facts(library_id TEXT PRIMARY KEY, images TEXT NOT NULL);")?;
+        wall_index::open(&conn)?;
         Ok(Self {
             conn,
             cache: None,
