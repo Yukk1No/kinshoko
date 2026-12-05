@@ -200,7 +200,9 @@ export function planFromChanges(changes, { eventName = "pull_request", enabled =
 }
 
 export function parseGitDiffRaw(output) {
-  const tokens = output.split("\0").filter((token) => token.length > 0);
+  if (output.length === 0) return [];
+  if (!output.endsWith("\0")) throw new Error("truncated git diff raw: missing terminating NUL");
+  const tokens = output.slice(0, -1).split("\0");
   const changes = [];
   for (let index = 0; index < tokens.length; ) {
     const header = tokens[index++];
@@ -211,6 +213,7 @@ export function parseGitDiffRaw(output) {
     const status = rawStatus.replace(/\d+$/, "");
     const oldPath = status === "R" || status === "C" ? tokens[index++] : undefined;
     const path = tokens[index++];
+    if ((status === "R" || status === "C") && !oldPath) throw new Error("git diff raw rename without an old path");
     if (!path) throw new Error("git diff raw entry without a path");
     changes.push({ oldMode, newMode, status, path, ...(oldPath ? { oldPath } : {}) });
   }
@@ -229,6 +232,23 @@ function ensureCommit(sha) {
   }
 }
 
+const reasonsBytes = (reasons) => Buffer.byteLength(JSON.stringify(reasons), "utf8");
+
+export function capReasons(reasons, maxBytes = 8192) {
+  if (reasonsBytes(reasons) <= maxBytes) return reasons;
+  const total = reasons.length;
+  const kept = [];
+  for (const reason of reasons) {
+    const candidate = [...kept, reason];
+    const omitted = total - candidate.length;
+    const withSummary = [...candidate, `… 共 ${total} 条原因，已省略 ${omitted} 条`];
+    if (reasonsBytes(withSummary) > maxBytes) break;
+    kept.push(reason);
+  }
+  const omitted = total - kept.length;
+  return [...kept, `… 共 ${total} 条原因，已省略 ${omitted} 条`];
+}
+
 function outputLine(key, value) {
   return `${key}=${String(value).replaceAll("\n", "\\n")}`;
 }
@@ -239,7 +259,7 @@ export function outputLines(plan) {
     outputLine("category", plan.category),
     outputLine("categories", plan.categories.join(",")),
     outputLine("degraded", plan.degraded),
-    outputLine("reasons", JSON.stringify(plan.reasons)),
+    outputLine("reasons", JSON.stringify(capReasons(plan.reasons))),
     outputLine("candidate_jobs", plan.candidateJobs.join(",")),
     outputLine("candidate_skipped_jobs", plan.candidateSkippedJobs.join(",")),
     outputLine("expected_jobs", plan.expectedJobs.join(",")),

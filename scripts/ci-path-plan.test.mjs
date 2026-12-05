@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { JOBS, parseGitDiffRaw, planFromChanges } from "./ci-path-plan.mjs";
+import { JOBS, outputLines, parseGitDiffRaw, planFromChanges } from "./ci-path-plan.mjs";
 
 const change = (path, status = "M", oldMode = "100644", newMode = "100644") => ({ path, status, oldMode, newMode });
 const jobs = (plan) => plan.candidateJobs;
@@ -120,5 +120,22 @@ describe("CI 路径分类", () => {
       { oldMode: "100644", newMode: "100644", status: "M", path: "src/a.ts" },
       { oldMode: "100644", newMode: "100644", status: "R", oldPath: "src/old.ts", path: "src/new.ts" },
     ]);
+  });
+  it("缺终止符的 raw diff 视为坏输入，半条路径不会误入白名单", () => {
+    expect(parseGitDiffRaw("")).toEqual([]);
+    expect(() => parseGitDiffRaw(":100644 100644 aaa bbb M\0src/pixiv/pixiv.css")).toThrow("missing terminating NUL");
+    expect(() => parseGitDiffRaw(":100644 100644 aaa bbb")).toThrow("missing terminating NUL");
+
+    const halfPath = parseGitDiffRaw(":100644 100644 aaa bbb M\0src/pixiv/pixiv\0");
+    expect(planFromChanges(halfPath, { enabled: true }).category).toBe("full");
+  });
+
+  it("分类原因摘要限制字节数并保留总数", () => {
+    const changes = Array.from({ length: 3498 }, (_, index) => change(`unknown/path-${index}.txt`));
+    const plan = planFromChanges(changes, { enabled: true });
+    const line = outputLines(plan).find((candidate) => candidate.startsWith("reasons="));
+    const json = line.slice("reasons=".length);
+    expect(Buffer.byteLength(json, "utf8")).toBeLessThanOrEqual(8192);
+    expect(json).toContain("共 3498 条原因");
   });
 });

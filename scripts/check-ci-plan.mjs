@@ -10,6 +10,10 @@ const MATRIX_LABEL = Object.freeze({
   "frontend-test": "前端测试",
   rust: "Rust 测试",
 });
+const MATRIX_TEST_STEP = Object.freeze({
+  "frontend-test": "前端测试",
+  rust: "核心 crate、钉图平台层与应用壳测试",
+});
 
 const parseList = (value) => (typeof value === "string" && value.length > 0 ? value.split(",") : []);
 const sameJobs = (a, b) => a.length === b.length && a.every((job, index) => job === b[index]);
@@ -49,6 +53,8 @@ function validatePlan(outputs, enabled) {
   if (!validCategory) errors.push(`bad category: ${category ?? "<empty>"}`);
   if (category === "full" && categories.length !== 0) errors.push("full plan must not carry whitelist categories");
   if (category === "mixed" && categories.length < 2) errors.push("mixed plan must carry at least two categories");
+  if (outputs.degraded !== "true" && outputs.degraded !== "false")
+    errors.push("degraded is missing or is not a boolean string");
 
   const candidateJobs = orderedUniqueValidJobs(outputs.candidate_jobs);
   const expectedJobs = orderedUniqueValidJobs(outputs.expected_jobs);
@@ -74,6 +80,20 @@ function validatePlan(outputs, enabled) {
     const derivedExpected = enabled ? candidateJobs : [...JOBS];
     if (!sameJobs(expectedJobs, derivedExpected)) {
       errors.push(`expected jobs do not match ${enabled ? "enabled" : "observe"} mode`);
+    }
+    if (
+      outputs.degraded === "true" &&
+      (category !== "full" || categories.length !== 0 || !sameJobs(candidateJobs, [...FULL_JOBS]))
+    ) {
+      errors.push("degraded plan must be the full candidate plan");
+    }
+    const derivedFrontendBuild = expectedJobs.includes("frontend-test") && !expectedJobs.includes("rust");
+    if (outputs.frontend_static_needs_build !== String(derivedFrontendBuild)) {
+      errors.push("frontend static build flag does not match the validated execution plan");
+    }
+    const derivedExpectsMatrix = expectedJobs.some((job) => MATRIX_JOBS.includes(job));
+    if (outputs.expects_matrix !== String(derivedExpectsMatrix)) {
+      errors.push("matrix expectation flag does not match the validated execution plan");
     }
     if (
       !sameJobs(
@@ -115,21 +135,90 @@ function validatePlan(outputs, enabled) {
   };
 }
 
-export function latestMatrixConclusions(jobs, matrixJob) {
+const matrixRecord = (job, matrixJob, partition) => {
+  const step = job.steps?.find((candidate) => candidate.name === MATRIX_TEST_STEP[matrixJob]);
+  return {
+    partition,
+    attempt: job.run_attempt ?? 0,
+    jobId: job.id,
+    started: job.started_at ?? "",
+    completed: job.completed_at ?? "",
+    conclusion: job.conclusion,
+    name: job.name,
+    testStep: step
+      ? {
+          status: step.status,
+          conclusion: step.conclusion,
+          started: step.started_at ?? "",
+          completed: step.completed_at ?? "",
+        }
+      : null,
+  };
+};
+
+export function matrixJobRecords(jobs, matrixJob) {
   const label = MATRIX_LABEL[matrixJob];
   const result = new Map();
   for (const job of jobs) {
     const match = job.name?.match(new RegExp(`^${label}（([123])/3）$`));
     if (!match) continue;
     const partition = Number(match[1]);
-    const previous = result.get(partition);
-    const attempt = job.run_attempt ?? 0;
-    const completed = job.completed_at ?? "";
-    if (!previous || attempt > previous.attempt || (attempt === previous.attempt && completed > previous.completed)) {
-      result.set(partition, { partition, attempt, completed, conclusion: job.conclusion, name: job.name });
-    }
+    const record = matrixRecord(job, matrixJob, partition);
+    if (!result.has(partition)) result.set(partition, []);
+    result.get(partition).push(record);
   }
   return result;
+}
+
+export function latestMatrixConclusions(jobs, matrixJob) {
+  const grouped = matrixJobRecords(jobs, matrixJob);
+  const result = new Map();
+  for (const [partition, executions] of grouped) {
+    let latest;
+    for (const record of executions) {
+      if (
+        !latest ||
+        record.attempt > latest.attempt ||
+        (record.attempt === latest.attempt && record.completed > latest.completed)
+      ) {
+        latest = record;
+      }
+    }
+    result.set(partition, { ...latest, executions });
+  }
+  return result;
+}
+
+const executionKey = (record) => {
+  const started = record.testStep?.started || record.started || "";
+  const completed = record.testStep?.completed || record.completed || "";
+  return `${started}\0${completed}`;
+};
+
+export function executionRecordForReceipt(part) {
+  if (!part) return null;
+  const executions = part.executions?.length ? part.executions : [part];
+  const key = executionKey(part);
+  return executions.filter((record) => executionKey(record) === key).sort((a, b) => a.attempt - b.attempt)[0] ?? null;
+}
+
+export function receiptAttemptForExecution(part) {
+  return executionRecordForReceipt(part)?.attempt ?? null;
+}
+
+function validateSuccessfulTestStep(matrixJob, part) {
+  if (!part) return [];
+  if (!part.testStep) return [`${matrixJob} part ${part.partition} test step is missing`];
+  const errors = [];
+  if (part.testStep.status !== "completed" || part.testStep.conclusion !== "success") {
+    errors.push(
+      `${matrixJob} part ${part.partition} test step ended as ${part.testStep.conclusion ?? part.testStep.status ?? "missing"}`,
+    );
+  }
+  if (!part.testStep.started || !part.testStep.completed) {
+    errors.push(`${matrixJob} part ${part.partition} test step lacks execution timestamps`);
+  }
+  return errors;
 }
 
 export function parseReceipt(text) {
@@ -173,32 +262,34 @@ export function readReceipts(root) {
   });
 }
 
-function validateMatrixReceipts(matrixJob, outputs, receipts, context) {
+function validateMatrixReceipts(matrixJob, outputs, receipts, context, parts) {
   const errors = [];
   for (let partition = 1; partition <= 3; partition += 1) {
+    const expectedAttempt = receiptAttemptForExecution(parts?.get(partition));
+    if (!expectedAttempt) {
+      errors.push(`${matrixJob} part ${partition} cannot be bound to a successful test execution`);
+      continue;
+    }
+    const matchesExecution = (receipt) =>
+      receipt &&
+      receipt.family === matrixJob &&
+      receipt.partition === partition &&
+      receipt.sha === context.sha &&
+      receipt.runId === context.runId &&
+      receipt.attempt === expectedAttempt;
+
     const output = outputs?.[`part_${partition}`];
     if (output) {
       const receipt = parseReceipt(output);
-      if (
-        !receipt ||
-        receipt.family !== matrixJob ||
-        receipt.partition !== partition ||
-        receipt.sha !== context.sha ||
-        receipt.runId !== context.runId
-      ) {
-        errors.push(`${matrixJob} part ${partition} has a malformed, wrong-SHA, or wrong-run output receipt`);
+      if (!matchesExecution(receipt)) {
+        errors.push(`${matrixJob} part ${partition} output receipt does not match the successful test execution`);
       }
       continue;
     }
 
-    const candidates = receipts
-      .filter((receipt) => receipt.family === matrixJob && receipt.partition === partition)
-      .sort((a, b) => b.attempt - a.attempt);
-    const latest = candidates[0];
-    if (!latest) {
-      errors.push(`${matrixJob} part ${partition} receipt is missing`);
-    } else if (latest.sha !== context.sha || latest.runId !== context.runId) {
-      errors.push(`${matrixJob} part ${partition} receipt is for the wrong SHA or run`);
+    const matching = receipts.filter((receipt) => matchesExecution(receipt));
+    if (matching.length === 0) {
+      errors.push(`${matrixJob} part ${partition} receipt for execution attempt ${expectedAttempt} is missing`);
     }
   }
   return errors;
@@ -241,8 +332,9 @@ export function evaluateGate({ needs, matrixConclusions, receipts, context, enab
       if (!part) errors.push(`${matrixJob} part ${partition} is missing from the run`);
       else if (part.conclusion !== "success")
         errors.push(`${matrixJob} part ${partition} latest conclusion is ${part.conclusion ?? "missing"}`);
+      errors.push(...validateSuccessfulTestStep(matrixJob, executionRecordForReceipt(part) ?? part));
     }
-    errors.push(...validateMatrixReceipts(matrixJob, needs?.[matrixJob]?.outputs, receipts ?? [], context));
+    errors.push(...validateMatrixReceipts(matrixJob, needs?.[matrixJob]?.outputs, receipts ?? [], context, parts));
   }
 
   const lines = [
@@ -257,7 +349,12 @@ export function evaluateGate({ needs, matrixConclusions, receipts, context, enab
     if (!plan.expectedJobs.includes(matrixJob)) continue;
     const parts = [...(matrixConclusions?.[matrixJob]?.values() ?? [])].sort((a, b) => a.partition - b.partition);
     lines.push(
-      `${matrixJob}: ${parts.map((part) => `${part.partition}/${part.conclusion}/attempt ${part.attempt}`).join(", ")}`,
+      `${matrixJob}: ${parts
+        .map(
+          (part) =>
+            `${part.partition}/${part.conclusion}/attempt ${part.attempt}/receipt ${receiptAttemptForExecution(part) ?? "unbound"}`,
+        )
+        .join(", ")}`,
     );
   }
   return { errors, lines, plan };

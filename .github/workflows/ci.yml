@@ -173,11 +173,12 @@ jobs:
       # 应用壳（kinshoko）的测试含原生钉图编排对假平台层的序列测试（#284），以及一条要 GPU 适配器
       # （runner 上是 WARP）的离屏比对；nextest 每个用例一个进程，WARP 不会并发建设备。
       - name: 核心 crate、钉图平台层与应用壳测试
+        id: rust_nextest
         run: cargo nextest run -p kinshoko-core -p pin-shell -p kinshoko --locked --no-fail-fast --partition hash:${{ matrix.partition }}/3
 
       - name: 记录 Rust 分片回执
         id: receipt
-        if: success()
+        if: steps.rust_nextest.outcome == 'success'
         shell: bash
         run: |
           receipt="rust|${{ github.sha }}|${{ github.run_id }}|${{ github.run_attempt }}|${{ matrix.partition }}"
@@ -185,7 +186,7 @@ jobs:
           echo "part_${{ matrix.partition }}=$receipt" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: steps.rust_nextest.outcome == 'success'
         with:
           name: ci-receipt-rust-${{ matrix.partition }}-attempt-${{ github.run_attempt }}
           path: ci-receipt-rust-${{ matrix.partition }}.txt
@@ -338,11 +339,12 @@ jobs:
       # Vitest 按测试文件路径的哈希分片；三片的并集仍是完整测试集，每个文件只进一片。
       # 不在同一台机器硬加 worker 数；单台 runner 内的并行度保持 Vitest 默认值。
       - name: 前端测试
+        id: vitest
         run: npm test -- --shard=${{ matrix.partition }}/3
 
       - name: 记录前端分片回执
         id: receipt
-        if: success()
+        if: steps.vitest.outcome == 'success'
         shell: bash
         run: |
           receipt="frontend-test|${{ github.sha }}|${{ github.run_id }}|${{ github.run_attempt }}|${{ matrix.partition }}"
@@ -350,7 +352,7 @@ jobs:
           echo "part_${{ matrix.partition }}=$receipt" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: steps.vitest.outcome == 'success'
         with:
           name: ci-receipt-frontend-test-${{ matrix.partition }}-attempt-${{ github.run_attempt }}
           path: ci-receipt-frontend-test-${{ matrix.partition }}.txt
