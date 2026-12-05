@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { createDriver } from "../../e2e/lib/driver.mjs";
 import { wallJourney } from "./journey.mjs";
+import { startupMilestones } from "./startup.mjs";
 
 const [before, after, edge, fixture, historical] = process.argv.slice(2).map(p => resolve(p));
 if (!fixture) throw new Error("Expected baseline.exe head.exe msedgedriver.exe and a cold fixture directory");
@@ -163,6 +164,7 @@ async function run(label, application, port, operation = measure) {
     await until("driver", () => fetch(driverUrl + "/status").then(r => r.ok));
     const start = performance.now();
     const {sessionId} = await wd("POST", "/session", {capabilities: {alwaysMatch: {"tauri:options": {application}}}});
+    const sessionMs = performance.now() - start;
     base = "/session/" + sessionId;
     const ready = await until("visible, decoded, focusable wall card", () => wd("POST", base + "/execute/sync", {
       script: `for (const card of document.querySelectorAll(".wall [data-wall-item]")) {
@@ -170,7 +172,9 @@ async function run(label, application, port, operation = measure) {
         if (r.width < 1 || r.height < 1 || !card.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2))) continue;
         if (!Array.from(card.querySelectorAll("img")).some(i => i.complete && i.naturalWidth > 0)) continue;
         card.focus({preventScroll:true});
-        if (document.activeElement === card) return {navigationMs:performance.now(), mounted:document.querySelectorAll(".wall [data-wall-item]").length};
+        if (document.activeElement === card) return {navigationMs:performance.now(), navigationEpoch:performance.timeOrigin,
+          splashExit:performance.getEntriesByName("startup-exit-start", "mark")[0]?.startTime ?? null,
+          mounted:document.querySelectorAll(".wall [data-wall-item]").length};
       } return null;`, args: [],
     }), 90000, 40);
     ready.launchMs = performance.now() - start;
@@ -181,6 +185,10 @@ async function run(label, application, port, operation = measure) {
     });
     if (reply.error) throw new Error(reply.error);
     const data = {ready, ...reply.x, elapsedMs: performance.now() - start};
+    const exitEnd = await wd("POST", base + "/execute/sync", {
+      script: 'return performance.getEntriesByName("startup-exit-end", "mark")[0]?.startTime ?? null', args: [],
+    });
+    data.startup = startupMilestones(join(fixture, "app", "logs"), performance.timeOrigin + start, ready, sessionMs, exitEnd);
     writeFileSync(join(results, label + ".json"), JSON.stringify(data, null, 2));
     console.log(label, JSON.stringify(data));
   } finally {
