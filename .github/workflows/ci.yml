@@ -281,15 +281,17 @@ jobs:
       actions: read
       contents: read
     steps:
-      # needs 只能读到矩阵的汇总结果。逐片问当前 attempt 的 API：少一片、失败或被取消都不能变绿。
+      # needs 只能读到矩阵的汇总结果。逐片问本 run 的全部 attempt，并按片取最新结论：
+      # 部分重跑时先前成功的片不用重跑；少一片、失败或被取消都不能变绿。
       - name: 三片全部成功
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100" \
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100&filter=all" \
             --paginate \
-            --jq '.jobs[] | select(.name | startswith("前端测试（") and endswith("/3）")) | [.name, .conclusion] | @tsv' \
-            > shard-results.txt
+            --slurp \
+            > shard-job-pages.json
+          jq -r '[.[].jobs[] | select(.name | startswith("前端测试（") and endswith("/3）"))] | group_by(.name) | map(sort_by(.run_attempt) | last) | sort_by(.name)[] | [.name, .conclusion] | @tsv' shard-job-pages.json > shard-results.txt
           cat shard-results.txt
           test "$(wc -l < shard-results.txt)" -eq 3
           ! grep -v $'\tsuccess$' shard-results.txt | grep .
