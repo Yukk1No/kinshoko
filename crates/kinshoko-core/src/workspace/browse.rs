@@ -10,23 +10,73 @@ struct BrowseRow {
     card: WorkspaceCard,
 }
 
+/// One confirmed query result, with a compact byte-identity index over its individual pages.
+/// The index borrows the identity strings through row/page coordinates.
+struct BrowseResult {
+    rows: Vec<BrowseRow>,
+    by_id: Vec<(usize, usize)>,
+}
+
+impl BrowseResult {
+    fn new(rows: Vec<BrowseRow>) -> Self {
+        let mut result = Self {
+            rows,
+            by_id: Vec::new(),
+        };
+        let mut by_id: Vec<_> = result
+            .rows
+            .iter()
+            .enumerate()
+            .flat_map(|(row, item)| {
+                (0..item.card.set.as_ref().map_or(1, |set| set.pages.len()))
+                    .map(move |page| (row, page))
+            })
+            .collect();
+        by_id.sort_unstable_by(|&a, &b| result.image(a).id.cmp(&result.image(b).id));
+        result.by_id = by_id;
+        result
+    }
+
+    fn image(&self, (row, page): (usize, usize)) -> &WorkspaceCard {
+        let card = &self.rows[row].card;
+        card.set.as_ref().map_or(card, |set| &set.pages[page])
+    }
+
+    fn review(&self, ids: &std::collections::HashSet<String>) -> Vec<WorkspaceCard> {
+        let mut hits: Vec<_> = ids
+            .iter()
+            .filter_map(|id| {
+                let at = self
+                    .by_id
+                    .binary_search_by(|&position| self.image(position).id.cmp(id))
+                    .ok()?;
+                Some(self.by_id[at])
+            })
+            .collect();
+        hits.sort_unstable();
+        hits.into_iter()
+            .map(|position| self.image(position).clone())
+            .collect()
+    }
+}
+
 /// 最近几组排好的浏览结果，键与游标里的相同（#288）：同一组结果翻页、从头重读只切片。
 /// 键里含修订号、范围与条件，修订号一变旧结果就再也取不到，不需要另外失效。留几组而不是一组，
 /// 免得两处用不同条件交替浏览时互相挤掉。按分级、按自动标签未完成查找的结果不留（[`uncached`]）。
 #[derive(Default)]
 pub(super) struct BrowseCache {
-    results: std::collections::VecDeque<(String, std::sync::Arc<Vec<BrowseRow>>)>,
+    results: std::collections::VecDeque<(String, std::sync::Arc<BrowseResult>)>,
     builds: usize,
 }
 impl BrowseCache {
     const KEEP: usize = 4;
-    fn get(&mut self, key: &str) -> Option<std::sync::Arc<Vec<BrowseRow>>> {
+    fn get(&mut self, key: &str) -> Option<std::sync::Arc<BrowseResult>> {
         let at = self.results.iter().position(|(k, _)| k == key)?;
         let hit = self.results.remove(at)?;
         self.results.push_front(hit);
         self.results.front().map(|(_, rows)| rows.clone())
     }
-    fn put(&mut self, key: String, rows: std::sync::Arc<Vec<BrowseRow>>) {
+    fn put(&mut self, key: String, rows: std::sync::Arc<BrowseResult>) {
         self.results.push_front((key, rows));
         self.results.truncate(Self::KEEP);
     }
@@ -71,16 +121,13 @@ impl Workspace {
             rows,
             cache_on_confirm,
         } = self.matching_rows(device, &snapshot, &status.revision, query, safe)?;
-        let total = rows.len() as u32;
-        let images = query.stack_sets.then(|| {
-            rows.iter()
-                .map(|row| row.card.set.as_ref().map_or(1, |set| set.pages.len()) as u32)
-                .sum()
-        });
+        let total = rows.rows.len() as u32;
+        let images = query.stack_sets.then_some(rows.by_id.len() as u32);
         let limit = query.limit.clamp(1, 1000) as usize;
         let next = offset.saturating_add(limit);
-        let next_cursor = (next < rows.len()).then(|| format!("{key}:{next}"));
+        let next_cursor = (next < rows.rows.len()).then(|| format!("{key}:{next}"));
         let cards = rows
+            .rows
             .iter()
             .skip(offset)
             .take(limit)
@@ -199,7 +246,7 @@ pub struct PendingPage {
     /// 调用方已经有占位图的卡片，不再读。
     known: BTreeSet<String>,
     /// 新算出的一组结果，复核通过后才留着复用。
-    built: Option<(String, std::sync::Arc<Vec<BrowseRow>>)>,
+    built: Option<(String, std::sync::Arc<BrowseResult>)>,
 }
 
 impl PendingPage {

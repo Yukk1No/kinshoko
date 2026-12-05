@@ -216,9 +216,10 @@ pub(super) async fn workspace_select_all<R: Runtime>(
     app: AppHandle<R>,
     query: WorkspaceQuery,
     safe_mode: bool,
+    selected_ids: Option<std::collections::HashSet<String>>,
 ) -> Result<Vec<WorkspaceCard>, CommandError> {
     verbs::lens(app, safe_mode, Hold::Stable, move |w, d, c| {
-        w.select_all(d, c, &query, safe_mode)
+        w.selection_cards(d, c, &query, safe_mode, selected_ids.as_ref())
     })
     .await
 }

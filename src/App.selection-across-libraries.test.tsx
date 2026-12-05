@@ -4,6 +4,13 @@ import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import { backend, clean, library, page, selectionBar, sent, wallPage } from "./App.fixtures";
 import { workspaceCard } from "./test/workspacePage";
+import type { WorkspaceCard } from "./bindings/WorkspaceCard";
+
+function review(cards: WorkspaceCard[], selectedIds?: string[]) {
+  if (!selectedIds) return cards;
+  const wanted = new Set(selectedIds);
+  return cards.flatMap((card) => card.set?.pages ?? [card]).filter((card) => wanted.has(card.id));
+}
 
 const source = (libraryId: string, imageId: string) => ({
   libraryId,
@@ -62,7 +69,7 @@ it("浏览结果刷新后保留仍匹配的未加载选择，不选中新加入�
       const result = currentPage();
       return { ...result, cards: result.cards.slice(0, 500), nextCursor: `${revision}:500` };
     },
-    workspace_select_all: () => currentPage().cards,
+    workspace_select_all: ({ selectedIds }: { selectedIds?: string[] }) => review(currentPage().cards, selectedIds),
   });
   render(<App />);
   await screen.findAllByRole("img");
@@ -73,6 +80,7 @@ it("浏览结果刷新后保留仍匹配的未加载选择，不选中新加入�
   await act(() => emit("workspace-changed", currentPage().status));
   await waitFor(() => expect(card("new")).toBeTruthy());
   expect(within(await bar()).getByText("已选 501 张")).toBeTruthy();
+  expect(sent("workspace_select_all").at(-1)).toMatchObject({ selectedIds: ["p499", "p500", "p501"] });
   fireEvent.click(within(await bar()).getByRole("button", { name: "移到回收站，Del" }));
   await waitFor(() =>
     expect(sent("edit").at(-1)).toMatchObject({ ids: ids.slice(0, -1), edits: [{ kind: "delete" }] }),
@@ -97,7 +105,7 @@ it.each([499, 500])("刷新后移到回收站不包含后来进入图集的新�
       const page = result();
       return { ...page, cards: page.cards.slice(0, 500), nextCursor: `${revision}:500` };
     },
-    workspace_select_all: () => result().cards,
+    workspace_select_all: ({ selectedIds }: { selectedIds?: string[] }) => review(result().cards, selectedIds),
   });
   render(<App />);
   await screen.findAllByRole("img");
@@ -128,7 +136,7 @@ it("图集换封面后，删除的图片与多选栏计数一致", async () => {
       const page = result();
       return { ...page, cards: page.cards.slice(0, 500), nextCursor: `${revision}:500` };
     },
-    workspace_select_all: () => result().cards,
+    workspace_select_all: ({ selectedIds }: { selectedIds?: string[] }) => review(result().cards, selectedIds),
   });
   render(<App />);
   await screen.findAllByRole("img");

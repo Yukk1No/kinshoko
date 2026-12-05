@@ -4,7 +4,7 @@ use crate::error_projection::{ErrorKind, Failure};
 pub(super) struct Matches {
     pub(super) offset: usize,
     pub(super) key: String,
-    pub(super) rows: std::sync::Arc<Vec<BrowseRow>>,
+    pub(super) rows: std::sync::Arc<BrowseResult>,
     pub(super) cache_on_confirm: bool,
 }
 
@@ -17,6 +17,19 @@ impl Workspace {
         query: &WorkspaceQuery,
         safe: bool,
     ) -> Result<Vec<WorkspaceCard>, CatalogError> {
+        self.selection_cards(device, catalog, query, safe, None)
+    }
+
+    /// Review only these byte identities, including inner pages of collapsed sets.
+    /// The result follows wall order and contains individual images with current sources.
+    pub fn selection_cards(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        query: &WorkspaceQuery,
+        safe: bool,
+        requested: Option<&std::collections::HashSet<String>>,
+    ) -> Result<Vec<WorkspaceCard>, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
         let matches = self.matching_rows(
             device,
@@ -25,7 +38,15 @@ impl Workspace {
             query,
             safe,
         )?;
-        Ok(matches.rows.iter().map(|row| row.card.clone()).collect())
+        Ok(match requested {
+            None => matches
+                .rows
+                .rows
+                .iter()
+                .map(|row| row.card.clone())
+                .collect(),
+            Some(ids) => matches.rows.review(ids),
+        })
     }
 
     pub(super) fn matching_rows(
@@ -79,7 +100,7 @@ impl Workspace {
                 self.browse_cache.builds += 1;
                 let rows = collect_rows(snapshot, query, safe, |r| self.provider(device, r))?;
                 crate::diagnostics::took("浏览：排出结果", collecting, Some(rows.len()));
-                std::sync::Arc::new(rows)
+                std::sync::Arc::new(BrowseResult::new(rows))
             }
         };
         Ok(Matches {
