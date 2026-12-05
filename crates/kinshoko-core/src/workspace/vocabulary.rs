@@ -101,17 +101,26 @@ pub(super) fn visible_catalog(snapshot: &Snapshot, safe: bool) -> CatalogInspect
         .map(|mapping| mapping.catalog_id.as_str())
         .collect::<BTreeSet<_>>();
     catalog.tags.retain(|tag| ids.contains(tag.id.as_str()));
-    // 来源名称只取看得见的映射：不可用资料库或安全模式藏起的标签不能露出原文。
-    for tag in &mut catalog.tags {
-        let id = tag.id.clone();
-        let sources = catalog
-            .mappings
-            .iter()
-            .filter(|mapping| mapping.catalog_id == id)
-            .flat_map(|mapping| &mapping.source_names);
-        crate::tag_catalog::fill_names(tag, sources);
-    }
+    fill_visible_names(&mut catalog);
     catalog
+}
+
+/// 来源名称只取看得见的映射：不可用资料库或安全模式藏起的标签不能露出原文。
+/// 映射顺序就是来源名称顺序（ADR-0012）；按统一标签身份分桶不改变桶内先后。
+fn fill_visible_names(catalog: &mut CatalogInspection) {
+    let mut sources = std::collections::HashMap::<&str, Vec<&crate::library::LocalizedName>>::new();
+    for mapping in &catalog.mappings {
+        sources
+            .entry(mapping.catalog_id.as_str())
+            .or_default()
+            .extend(mapping.source_names.iter());
+    }
+    for tag in &mut catalog.tags {
+        crate::tag_catalog::fill_names(
+            tag,
+            sources.get(tag.id.as_str()).into_iter().flatten().copied(),
+        );
+    }
 }
 /// 预置分组的成员还没有任何资料库带着它们时也要能选、能查（#484）；它们没有对应，不涉及安全模式。
 pub(super) fn unattached_preset_tags(snapshot: &Snapshot) -> Vec<VocabularyTag> {
@@ -384,3 +393,6 @@ impl Workspace {
         Ok(Search::new(&vocabulary, builtin).candidates(text, lang, limit))
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -92,6 +92,41 @@ fn source_names_of_a_tag_hidden_by_safe_mode_stay_out_of_the_visible_catalog() {
     };
     assert_eq!(full.catalog.tags.len(), 1, "both map to blue_eyes");
     assert!(names(&full.catalog.tags).contains(&"あおめ".to_owned()));
+    let full_tag = &full.catalog.tags[0];
+    let ordered_sources = full
+        .catalog
+        .mappings
+        .iter()
+        .flat_map(|mapping| mapping.source_names.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        full_tag.source_names, ordered_sources,
+        "source names stay in mapping order across libraries"
+    );
+    let ja = ordered_sources
+        .iter()
+        .filter(|source| source.lang == "ja")
+        .collect::<Vec<_>>();
+    assert_eq!(ja.len(), 2, "the fixture has two same-language sources");
+    assert_eq!(
+        full_tag
+            .names
+            .iter()
+            .filter(|name| name.lang == "ja")
+            .collect::<Vec<_>>(),
+        vec![ja[0]],
+        "only the first same-language source fills the display name"
+    );
+    let safe_tag = &safe.catalog.tags[0];
+    assert_eq!(
+        safe_tag.source_names,
+        safe.catalog
+            .mappings
+            .iter()
+            .flat_map(|mapping| mapping.source_names.clone())
+            .collect::<Vec<_>>(),
+        "the filtered catalog uses only the mappings left by the safety view"
+    );
     let visible = names(&safe.catalog.tags);
     assert!(visible.contains(&"あおいめ".to_owned()));
     assert!(
