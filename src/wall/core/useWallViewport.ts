@@ -322,5 +322,5 @@ export function useWallViewport({
     };
   }, [scrollerRef, viewportRef, liveViewportRef, smoothWheelEnabled, zoomable, prepareReflow, setPreviewDensity]);
 
-  return { mount, syncMount, onScroll, checkEdges, saveMappedAnchor };
+  return { mount, landing, syncMount, onScroll, checkEdges, saveMappedAnchor };
 }

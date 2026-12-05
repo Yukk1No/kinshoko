@@ -180,7 +180,7 @@ export function MasonryWall<T extends WallItem>({
     animateReflow,
   });
 
-  const { mount, syncMount, onScroll, checkEdges, saveMappedAnchor } = useWallViewport({
+  const { mount, landing, syncMount, onScroll, checkEdges, saveMappedAnchor } = useWallViewport({
     scrollerRef,
     viewportRef,
     liveViewportRef,
@@ -345,11 +345,12 @@ export function MasonryWall<T extends WallItem>({
     onViewportChangeRef.current?.({
       layout: wallLayout,
       mount,
+      landing: landing.current,
       scrollDirection: viewportRef.current.scrollDirection,
       viewportHeight: size.height,
       width: size.width,
     });
-  }, [wallLayout, mount, size.height, size.width]);
+  }, [wallLayout, mount, landing, size.height, size.width]);
 
   useLayoutEffect(() => {
     renderedCache.current = nextCache;
