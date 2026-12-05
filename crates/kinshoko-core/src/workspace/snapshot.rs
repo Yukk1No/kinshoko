@@ -10,6 +10,24 @@ enum Inventory {
     Offline,
 }
 
+type LiveInventories = Result<Vec<(usize, Inventory)>, CatalogError>;
+
+fn finish_live_reads(
+    peer: std::io::Result<std::thread::ScopedJoinHandle<'_, LiveInventories>>,
+    first: impl FnOnce() -> LiveInventories,
+    second: impl FnOnce() -> LiveInventories,
+) -> LiveInventories {
+    let mut result = first()?;
+    let remaining = match peer {
+        Ok(handle) => handle
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        Err(_) => second(),
+    };
+    result.extend(remaining?);
+    Ok(result)
+}
+
 struct LiveRead<'a> {
     position: usize,
     library: &'a crate::Library,
@@ -47,15 +65,8 @@ fn read_live(
         return collect(first);
     }
     std::thread::scope(|scope| {
-        let Ok(peer) = std::thread::Builder::new().spawn_scoped(scope, || collect(second)) else {
-            return collect(reads);
-        };
-        let mut result = collect(first)?;
-        result.extend(
-            peer.join()
-                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?,
-        );
-        Ok(result)
+        let peer = std::thread::Builder::new().spawn_scoped(scope, || collect(second));
+        finish_live_reads(peer, || collect(first), || collect(second))
     })
 }
 

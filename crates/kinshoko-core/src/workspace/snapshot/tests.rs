@@ -85,6 +85,73 @@ fn independent_live_inventories_overlap_and_both_can_veto_the_shared_image() {
 }
 
 #[test]
+fn a_failed_peer_read_never_publishes_the_other_library_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let b = device.create(&dir.path().join("b"), "B").unwrap();
+    import_tile(dir.path(), &a);
+    import_tile(dir.path(), &b);
+    let peer = [a.info(), b.info()]
+        .into_iter()
+        .max_by_key(|info| &info.id)
+        .unwrap();
+    let peer_db = peer.root.join(crate::library::DB_FILE);
+    let caller = std::thread::current().id();
+    let faulted = std::sync::atomic::AtomicBool::new(false);
+    let mut workspace = Workspace::open(dir.path()).unwrap();
+    let mut catalog = TagCatalog::open(dir.path()).unwrap();
+    let result = workspace.build_snapshot(
+        &device,
+        &mut catalog,
+        || {
+            if std::thread::current().id() != caller {
+                // The provider was online during discovery. Its inventory SELECT now fails on the worker.
+                rusqlite::Connection::open(&peer_db)
+                    .unwrap()
+                    .execute("ALTER TABLE image_source RENAME TO unavailable_source", [])
+                    .unwrap();
+                faulted.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        },
+        || {},
+    );
+    assert!(faulted.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(
+        matches!(result, Err(CatalogError::Library(Error::Db(ref e))) if e.to_string().contains("image_source"))
+    );
+    assert!(workspace.cache.is_none());
+    for table in ["provider_facts", "wall_inventory_proof"] {
+        let count: i64 = workspace
+            .conn
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0, "{table}");
+    }
+}
+
+#[test]
+fn a_refused_peer_thread_runs_both_halves_once_on_the_caller() {
+    let caller = std::thread::current().id();
+    let visits = std::cell::RefCell::new(Vec::new());
+    let read = |position| {
+        visits
+            .borrow_mut()
+            .push((position, std::thread::current().id()));
+        Ok(vec![(position, Inventory::Offline)])
+    };
+    let refused = std::io::ErrorKind::WouldBlock.into();
+    let rows = finish_live_reads(Err(refused), || read(0), || read(1)).unwrap();
+    assert_eq!(visits.into_inner(), [(0, caller), (1, caller)]);
+    assert_eq!(
+        rows.into_iter()
+            .map(|(position, _)| position)
+            .collect::<Vec<_>>(),
+        [0, 1]
+    );
+}
+
+#[test]
 fn a_rejected_snapshot_preserves_the_newer_committed_inventory() {
     let dir = tempfile::tempdir().unwrap();
     let app = dir.path().join("app");
