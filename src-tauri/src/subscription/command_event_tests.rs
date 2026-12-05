@@ -161,13 +161,8 @@ fn assert_directory_event(events: &mpsc::Receiver<Value>, before: i64) {
     );
 }
 
-/// 手动收图补页的命令返回前，目录读者收到 `artist-directory`；漏掉 `publish` 里的目录推送时这条失败。
-#[test]
-fn the_collect_command_publishes_the_artist_directory_revision() {
-    let fixture = fixture();
-    let events = directory_events(&fixture.handle());
-    let before = fixture.revision();
-    let work = PixivWork {
+fn pixiv_work() -> PixivWork {
+    PixivWork {
         id: "7".into(),
         kind: WorkKind::Illustration,
         title: "Work".into(),
@@ -191,7 +186,26 @@ fn the_collect_command_publishes_the_artist_directory_revision() {
         bookmarked: false,
         followed: false,
         page_url: "https://www.pixiv.net/artworks/7".into(),
-    };
+    }
+}
+
+fn subscription_status_events(app: &AppHandle<MockRuntime>) -> mpsc::Receiver<Value> {
+    let (sender, events) = mpsc::channel();
+    app.listen("subscription-status", move |event| {
+        sender
+            .send(serde_json::from_str::<Value>(event.payload()).unwrap())
+            .unwrap();
+    });
+    events
+}
+
+/// 手动收图补页的命令返回前，目录读者收到 `artist-directory`；漏掉 `publish` 里的目录推送时这条失败。
+#[test]
+fn the_collect_command_publishes_the_artist_directory_revision() {
+    let fixture = fixture();
+    let events = directory_events(&fixture.handle());
+    let before = fixture.revision();
+    let work = pixiv_work();
     let report = tauri::async_runtime::block_on(browse::subscription_collect(
         fixture.handle(),
         work,
@@ -204,6 +218,30 @@ fn the_collect_command_publishes_the_artist_directory_revision() {
     .unwrap();
     assert_eq!(report.collected, 1);
     assert_directory_event(&events, before);
+}
+
+/// 未登录让收图在联网前失败时，命令仍在返回 `loginRequired` 前推一次订阅状态。
+#[test]
+fn a_logged_out_collect_returns_login_required_after_publishing_subscription_status() {
+    let fixture = fixture();
+    fixture.account.log_out().unwrap();
+    let events = subscription_status_events(&fixture.handle());
+    let error = tauri::async_runtime::block_on(browse::subscription_collect(
+        fixture.handle(),
+        pixiv_work(),
+        CollectSelection::All { again: false },
+        SaveDestination {
+            library_id: fixture.library_id.clone(),
+            folder_id: None,
+        },
+    ))
+    .unwrap_err();
+    assert_eq!(
+        serde_json::to_value(&error).unwrap(),
+        json!({ "code": "loginRequired" })
+    );
+    let event = events.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(event["login"]["state"], "loggedOut");
 }
 
 /// 旧订阅入口改设置也推进目录版本号并通知界面；漏掉 `publish` 里的目录推送时这条失败。
