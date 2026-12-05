@@ -54,7 +54,7 @@ jobs:
       - name: 生成候选与执行计划
         id: plan
         shell: bash
-        run: node scripts/ci-path-plan.mjs >> "$GITHUB_OUTPUT"
+        run: exit 1
 
   rust-lint:
     needs: classify
