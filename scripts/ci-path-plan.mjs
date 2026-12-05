@@ -275,7 +275,7 @@ export function collectPullRequestPlan(event, { enabled = false } = {}) {
       }
       if (mergeBase) {
         const diff = git(["diff", "--raw", "-z", "-M", mergeBase, head, "--"]);
-        changes = parseGitDiffRaw(diff);
+        changes = parseGitDiffRaw(diff.slice(0, Math.min(8, diff.length)));
       }
     } catch (error) {
       inputProblems.push(`git input failed: ${error.message.split("\n")[0]}`);
