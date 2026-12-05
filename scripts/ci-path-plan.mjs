@@ -178,7 +178,7 @@ export function planFromChanges(changes, { eventName = "pull_request", enabled =
   const expectedJobs = enabled ? candidateJobs : [...JOBS];
   const candidateSkippedJobs = JOBS.filter((job) => !candidateJobs.includes(job));
   const expectedSkippedJobs = JOBS.filter((job) => !expectedJobs.includes(job));
-  const category =
+  const category = "docc";
     degraded || effectiveCategories.length === 0
       ? "full"
       : effectiveCategories.length === 1
