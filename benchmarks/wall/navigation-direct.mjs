@@ -76,7 +76,18 @@ async function afterThumbnail(port) {
       }
       return reply.result.result.value;
     }
-    await evaluate(() => { performance.setResourceTimingBufferSize(4000); return true; });
+    await evaluate(() => {
+      performance.setResourceTimingBufferSize(4000);
+      window.__offscreenDecodes = [];
+      const decode = HTMLImageElement.prototype.decode;
+      HTMLImageElement.prototype.decode = function () {
+        if (!this.isConnected && this.src.includes("thumb.localhost")) {
+          window.__offscreenDecodes.push({url: this.src, at: performance.now()});
+        }
+        return decode.call(this);
+      };
+      return true;
+    });
     const stages = await evaluate(timeline);
     stages.focus = await evaluate(focusedCard);
     stages.journey = await evaluate(wallJourney);
@@ -84,7 +95,8 @@ async function afterThumbnail(port) {
     stages.completedCommands = (await evaluate(timeline)).commands;
     stages.thumbnailRequests = await evaluate(() => performance.getEntriesByType("resource")
       .filter(r => new URL(r.name).hostname === "thumb.localhost")
-      .map(r => ({ start: r.startTime, end: r.responseEnd, type: r.initiatorType })));
+      .map(r => ({ url: r.name, start: r.startTime, end: r.responseEnd, type: r.initiatorType })));
+    stages.offscreenDecodes = await evaluate(() => window.__offscreenDecodes);
     return stages;
   } finally {
     socket.close();
