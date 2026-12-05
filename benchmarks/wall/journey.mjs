@@ -13,6 +13,7 @@ export async function wallJourney() {
   const times = {};
   const boundaries = {};
   const step = async (label, action) => {
+    if (window.__skipWallMotion && ["scrollToAnotherDecodedCard", "narrowAndRestoreViewport"].includes(label)) return;
     const start = performance.now();
     boundaries[label] = [start];
     await action();

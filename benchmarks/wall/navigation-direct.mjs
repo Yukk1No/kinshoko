@@ -5,10 +5,10 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { wallJourney } from "./journey.mjs";
 
-const [before, restore, after, fixture] = process.argv.slice(2).map(p => resolve(p));
+const [restore, after, fixture] = process.argv.slice(2).map(p => resolve(p));
 const results = join(dirname(fixture), "native-results");
 mkdirSync(results);
-const variants = ["base-observe", "restore-observe", "head-observe"];
+const variants = ["restore-observe", "head-observe", "restore-quiet-observe", "head-quiet-observe"];
 for (const name of variants) cpSync(fixture, join(results, name), {recursive: true});
 renameSync(fixture, join(results, "original"));
 const logSteps = new Map([
@@ -45,7 +45,7 @@ async function focusedCard() {
   } while (performance.now() < end);
   throw new Error("No unobscured decoded focusable card");
 }
-async function afterThumbnail(port) {
+async function afterThumbnail(port, quiet) {
   const until = Date.now() + 10000;
   let target;
   do {
@@ -79,6 +79,7 @@ async function afterThumbnail(port) {
     await evaluate(() => { performance.setResourceTimingBufferSize(4000); return true; });
     const stages = await evaluate(timeline);
     stages.focus = await evaluate(focusedCard);
+    if (quiet) await evaluate(() => { window.__skipWallMotion = true; return true; });
     stages.journey = await evaluate(wallJourney);
     stages.end = await evaluate(() => performance.now());
     stages.completedCommands = (await evaluate(timeline)).commands;
@@ -91,7 +92,7 @@ async function afterThumbnail(port) {
 let port = 9570;
 async function direct(variant, round) {
   const observing = true;
-  const application = variant.startsWith("base-") ? before : variant.startsWith("restore-") ? restore : after;
+  const application = variant.startsWith("restore-") ? restore : after;
   const profile = variant;
   const start = Date.now();
   const app = spawn(application, [], {
@@ -112,7 +113,7 @@ async function direct(variant, round) {
       const marks = Object.fromEntries(events.filter(e => e.event === "took" && logSteps.has(e.step))
         .map(e => [logSteps.get(e.step), {ms: e.ms, received: Date.parse(e.at)-start}]));
       if (marks.thumbnail && marks.entry) {
-        const webview = observing ? await afterThumbnail(port++) : null;
+        const webview = observing ? await afterThumbnail(port++, variant.includes("quiet")) : null;
         const recorded = files.flatMap(n => readFileSync(join(logs,n),"utf8").split("\n").slice(0,-1))
           .filter(Boolean).map(line => JSON.parse(line)).filter(e => Date.parse(e.at) >= start);
         const native = recorded.filter(e => e.event === "took").map(e => ({step: e.step, ms: e.ms, end: Date.parse(e.at)-start}));

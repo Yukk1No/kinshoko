@@ -29,7 +29,6 @@ jobs:
         shell: pwsh
         run: |
           $releases = @(
-            @{ label='base'; run='47554968422'; sha='9a3bd1a9a6a13dadb60fddf2c2c228dcab0a700f' }
             @{ label='restore'; run='47557906726'; sha='1a1098e41ebd53c1c96d9ae6d688592acd3c0d73' }
             @{ label='head'; run='47563253372'; sha='9bf0b13dcbc10171de7f7ba9993118360b95e45a' }
           )
@@ -50,7 +49,7 @@ jobs:
           }
           Get-FileHash ".wall-run/*-bin/kinshoko.exe" | Select-Object Hash,Path | ConvertTo-Json > .wall-run/binaries.json
       - name: Compare interleaved release launches with and without late observation
-        run: node benchmarks/wall/navigation-direct.mjs .wall-run/base-bin/kinshoko.exe .wall-run/restore-bin/kinshoko.exe .wall-run/head-bin/kinshoko.exe .wall-run/fixture
+        run: node benchmarks/wall/navigation-direct.mjs .wall-run/restore-bin/kinshoko.exe .wall-run/head-bin/kinshoko.exe .wall-run/fixture
       - uses: actions/upload-artifact@v4
         if: always()
         with:
