@@ -22,7 +22,9 @@ jobs:
         with:
           node-version: 22
       - name: Seed the release fixture
-        run: cargo run --locked --release -p kinshoko-core --example wall_large_library -- --native-fixture .wall-run/fixture
+        run: |
+          New-Item -Type Directory .wall-run | Out-Null
+          cargo run --locked --release -p kinshoko-core --example wall_large_library -- --native-fixture .wall-run/fixture
       - name: Restore the reviewed base and PR release binaries
         shell: pwsh
         run: |
