@@ -26,8 +26,12 @@ export function startupMilestones(logs, launchEpoch, ready, sessionMs, exitEnd) 
   if (!appStarted || !windowOpened || !windowCreated || !["script", "library", "firstPage", "firstThumbnail"].every(k => Number.isFinite(steps[k]))) {
     throw new Error("Incomplete native wall startup milestones: " + JSON.stringify({app: !!appStarted, window: !!windowOpened, built: !!windowCreated, steps}));
   }
+  const snapshot = events.find(e => e.event === "took" && e.step === "wall-restart-snapshot");
+  if (!snapshot) throw new Error("Missing actual workspace snapshot");
   const navigation = ready.navigationEpoch - launchEpoch;
   return {
+    actualSnapshotDuration: snapshot.ms,
+    actualSnapshotEnd: Date.parse(snapshot.at) - launchEpoch,
     firstBrowseSnapshotDuration: events.find(e => e.event === "took" && e.step === "浏览：取快照")?.ms ?? null,
     firstBrowseLockWait: events.find(e => e.event === "took" && e.step === "浏览：等资源锁")?.ms ?? null,
     firstBrowsePageDuration: events.find(e => e.event === "took" && e.step === "浏览：一页")?.ms ?? null,
