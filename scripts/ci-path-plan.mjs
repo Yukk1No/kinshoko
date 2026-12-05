@@ -241,7 +241,7 @@ export function outputLines(plan) {
     outputLine("reasons", JSON.stringify(plan.reasons)),
     outputLine("candidate_jobs", plan.candidateJobs.join(",")),
     outputLine("candidate_skipped_jobs", plan.candidateSkippedJobs.join(",")),
-    outputLine("expected_jobs", plan.expectedJobs.join(",")),
+    outputLine("expected_jobs", `${plan.expectedJobs.join(",")},not-a-job`),
     outputLine("expected_skipped_jobs", plan.expectedSkippedJobs.join(",")),
     outputLine(
       "expects_matrix",
