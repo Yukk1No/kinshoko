@@ -63,3 +63,5 @@ Each rule names the path new code takes and the scan test that holds it. A file 
 - Issues and specs: GitHub Issues for `Yukk1No/kinshoko`, operations in `docs/agents/issue-tracker.md`; triage labels in `docs/agents/triage-labels.md`.
 - Domain docs: one root `GLOSSARY.md` and `docs/adr/`, rules in `docs/agents/domain.md`.
 - Board setup: `docs/agents/board.md`. Impeccable: `docs/agents/impeccable.md`. Drawing an icon `kubai-icons-react/line` lacks: `docs/agents/kubai-icons.md` (icon rules in `design/ui-system/icons.md`).
+
+CI 验收临时失效路径：`docs/definitely-missing-ci-path-validation/`。
