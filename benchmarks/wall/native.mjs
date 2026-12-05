@@ -82,11 +82,17 @@ async function measure() {
     const next = await sample("filteredContinuation", () => browse({...special, cursor}));
     cursor = next.nextCursor;
   }
-  await sample("textSearch", async () => {
+  for (const [operation, text, images] of [
+    ["textSearch", "no-matching-label", 0],
+    ["textRefinedMiss", "no-matching-label-x", 0],
+    ["textFirstHit", "sample-999", 111],
+    ["textRefinedHit", "sample-9999", 11],
+  ]) await sample(operation, async () => {
     const conditions = await invoke("workspace_resolve", {safeMode, lang: "en", input: {
-      exact: true, conditions: [{negate: false, any: [{kind: "text", text: "no-matching-label", dismissed: []}]}],
+      exact: true, conditions: [{negate: false, any: [{kind: "text", text, dismissed: []}]}],
     }});
-    await browse({...query, conditions});
+    const page = await browse({...query, conditions});
+    if (page.images !== images) throw new Error("Unexpected text results: " + text + " " + page.images);
   });
   const selectedIds = Array.from({length: 10}, (_, i) => (1 + i * 7919).toString(16).padStart(64, "0"));
   const all = await sample("selectAll", () => select({}));

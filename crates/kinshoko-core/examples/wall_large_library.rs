@@ -190,5 +190,37 @@ fn main() -> Result<(), Box<dyn Error>> {
         })?;
         query.cursor = page.next_cursor;
     }
+    query.cursor = None;
+    for (operation, text, images) in [
+        ("text_first_miss", "no-matching-label", 0),
+        ("text_refined_miss", "no-matching-label-x", 0),
+        ("text_first_hit", "sample-999", 111),
+        ("text_refined_hit", "sample-9999", 11),
+    ] {
+        query.conditions = ConditionTree {
+            conditions: vec![Condition {
+                negate: false,
+                any: vec![Term::Text {
+                    text: text.into(),
+                    tags: vec![],
+                    similar: vec![],
+                    ratings: vec![],
+                }],
+            }],
+        };
+        let page = timed(operation, || {
+            workspace.browse(&device, &mut catalog, &query, false)
+        })?;
+        assert_eq!(page.images, Some(images));
+    }
+    let builds = workspace.browse_builds();
+    query.conditions = ConditionTree::default();
+    timed("clear_text", || {
+        workspace.browse(&device, &mut catalog, &query, false)
+    })?;
+    println!(
+        "clear_text_result_builds={}",
+        workspace.browse_builds() - builds
+    );
     Ok(())
 }

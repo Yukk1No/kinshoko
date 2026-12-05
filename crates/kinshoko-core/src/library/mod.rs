@@ -50,6 +50,7 @@ mod mutation;
 mod package;
 mod permanent_delete;
 pub(crate) mod provider;
+mod provider_text;
 mod rating;
 mod recovery;
 mod safe_mode_api;
@@ -156,6 +157,7 @@ pub(crate) struct Inner {
     writer: Writer,
     readers: Readers,
     match_cache: Mutex<Option<provider::CachedMembership>>,
+    text_matches: Mutex<Option<provider_text::TextMatches>>,
     hub: Hub,
     recovery: RecoveryReport,
     translations: RwLock<Arc<tags::TranslationIndex>>,
@@ -305,6 +307,7 @@ impl Library {
                 writer: Writer::spawn(conn),
                 readers,
                 match_cache: Default::default(),
+                text_matches: Default::default(),
                 hub: Hub::default(),
                 recovery,
                 translations: RwLock::default(),

@@ -18,16 +18,26 @@ use super::rating;
 use crate::library::ContentRating;
 use crate::search::{Condition, ConditionTree, Term, fold};
 
-/// 在读连接上注册的比较函数名，与 [`fold`] 相同。
-const FOLD_FN: &str = "kinshoko_fold";
-
-/// 给连接注册 [`FOLD_FN`]。
+/// The SQL parameter already contains the folded needle. Most filenames and
+/// URLs are ASCII; compare them without allocating a normalized string.
 pub(super) fn register(conn: &Connection) -> rusqlite::Result<()> {
     conn.create_scalar_function(
-        FOLD_FN,
-        1,
+        "kinshoko_contains",
+        2,
         FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-        |ctx| Ok(fold(&ctx.get::<String>(0)?)),
+        |ctx| {
+            let text = ctx.get_raw(0).as_str()?;
+            let needle = ctx.get_raw(1).as_str()?;
+            Ok(if text.is_ascii() {
+                if text.bytes().any(|c| c.is_ascii_uppercase()) {
+                    text.to_ascii_lowercase().contains(needle)
+                } else {
+                    text.contains(needle)
+                }
+            } else {
+                fold(text).contains(needle)
+            })
+        },
     )
 }
 
@@ -111,13 +121,15 @@ fn non_tag_term(term: &Term, args: &mut Vec<Value>) -> Option<String> {
         } => {
             let needle = param(args, Value::Text(fold(text)));
             let mut any = vec![
-                format!("instr({FOLD_FN}(image.original_name), {needle}) > 0"),
-                format!("instr({FOLD_FN}(coalesce(image.note_manual, '')), {needle}) > 0"),
+                format!("kinshoko_contains(image.original_name, {needle})"),
+                format!(
+                    "(image.note_manual IS NOT NULL AND kinshoko_contains(image.note_manual, {needle}))"
+                ),
                 format!(
                     "EXISTS (SELECT 1 FROM image_source s WHERE s.image_id = image.id \
-                     AND (instr({FOLD_FN}(coalesce(s.note, '')), {needle}) > 0 \
-                     OR instr({FOLD_FN}(coalesce(s.url, '')), {needle}) > 0 \
-                     OR (s.source <> 'file' AND instr({FOLD_FN}(s.location), {needle}) > 0)))"
+                     AND ((s.note IS NOT NULL AND kinshoko_contains(s.note, {needle})) \
+                     OR (s.url IS NOT NULL AND kinshoko_contains(s.url, {needle})) \
+                     OR (s.source <> 'file' AND kinshoko_contains(s.location, {needle}))))"
                 ),
             ];
             any.extend(has_any_tag(
@@ -134,4 +146,29 @@ fn non_tag_term(term: &Term, args: &mut Vec<Value>) -> Option<String> {
             format!("({})", any.join(" OR "))
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn literal_substrings_keep_unicode_folding_and_treat_wildcards_as_text() {
+        let conn = Connection::open_in_memory().unwrap();
+        register(&conn).unwrap();
+        for (text, needle) in [
+            ("ＲＥＦ％_猫", "f%_猫"),
+            ("ÉTUDE", "ét"),
+            ("x%z", "_"),
+            ("a", ""),
+            ("Ａ", "long"),
+        ] {
+            let found: bool = conn
+                .query_row("SELECT kinshoko_contains(?1, ?2)", [text, needle], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(found, fold(text).contains(needle));
+        }
+    }
 }
