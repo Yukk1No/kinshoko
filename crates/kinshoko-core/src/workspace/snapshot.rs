@@ -189,6 +189,7 @@ impl Workspace {
             full_resolve_search: std::sync::Mutex::new(None),
             by_sha256: std::sync::OnceLock::new(),
         });
+        self.browse_cache.clear_results();
         self.cache = Some(snapshot.clone());
         Ok(snapshot)
     }
