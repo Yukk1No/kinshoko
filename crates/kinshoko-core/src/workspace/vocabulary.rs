@@ -396,3 +396,5 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests;
+
+// ci path validation: rust-only

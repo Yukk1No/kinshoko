@@ -100,3 +100,5 @@ fn main() {
         .collect::<Vec<_>>();
     println!("{}", serde_json::to_string_pretty(&results).expect("JSON"));
 }
+
+// ci path validation: rust-only

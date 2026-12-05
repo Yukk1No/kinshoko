@@ -185,3 +185,5 @@ fn a_merged_tag_hands_its_catalog_name_preference_to_the_tag_it_joined() {
         .unwrap();
     assert_eq!(tag.name_preferences, [preference]);
 }
+
+// ci path validation: rust-only

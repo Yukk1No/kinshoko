@@ -172,3 +172,5 @@ fn measure_visible_name_fill_cost() {
         println!("visible_name_fill size={size} scan_ms={scan:.3} bucketed_ms={bucketed:.3}");
     }
 }
+
+// ci path validation: rust-only
