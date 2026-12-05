@@ -139,6 +139,13 @@ jobs:
       matrix:
         partition: [1, 2, 3]
     steps:
+      - name: 第一次尝试令第二片失败
+        shell: bash
+        run: |
+          if [ "${{ github.run_attempt }}" = "1" ] && [ "${{ matrix.partition }}" = "2" ]; then
+            exit 1
+          fi
+
       - name: 记录前端分片回执
         id: receipt
         shell: bash
