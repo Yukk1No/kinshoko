@@ -61,16 +61,24 @@ function inRegistrationOrder({ providers, registrationOrder }: WorkspaceDirector
   return [...providers].sort((a, b) => rank(a) - rank(b));
 }
 
-export function SaveDestinationProvider({ safe, children }: { safe: boolean; children: ReactNode }) {
+export function SaveDestinationProvider({
+  safe,
+  enabled = true,
+  children,
+}: {
+  safe: boolean;
+  enabled?: boolean;
+  children: ReactNode;
+}) {
   const [destination, setDestination] = useState<SaveDestination | null>(null);
-  const directories = useWorkspaceDirectories(safe);
+  const directories = useWorkspaceDirectories(safe, enabled);
   const providers = useMemo(
     () => (directories.value ? inRegistrationOrder(directories.value) : []),
     [directories.value],
   );
   const problem = directories.error ? errorText(directories.error) : null;
   const ready = directories.value !== null && !directories.error;
-  const memory = useSaveMemory().value ?? NOTHING_REMEMBERED;
+  const memory = useSaveMemory(enabled).value ?? NOTHING_REMEMBERED;
   const rememberImport = useCallback((importDestination: SaveDestination) => {
     // 忽略失败：写不进时只是下次不记得，不打扰这次保存。
     void rememberImportDestination(importDestination).then(
