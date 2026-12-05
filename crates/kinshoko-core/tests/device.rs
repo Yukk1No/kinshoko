@@ -3,6 +3,61 @@
 use kinshoko_core::{DeviceRegistry, Library};
 
 #[test]
+fn independent_registry_writers_preserve_each_others_operations() {
+    use kinshoko_core::library::{LibraryInfo, SaveDestination};
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path();
+    let info = |id: &str| LibraryInfo {
+        id: id.into(),
+        name: id.into(),
+        root: app.join(id),
+    };
+    let mut initial = DeviceRegistry::open(app).unwrap();
+    initial.add_all(&[info("keep"), info("remove")]).unwrap();
+    let destination = SaveDestination {
+        library_id: "keep".into(),
+        folder_id: None,
+    };
+    let gate = std::sync::Barrier::new(7);
+    let writers: Vec<_> = (0..7).map(|_| DeviceRegistry::open(app).unwrap()).collect();
+    std::thread::scope(|scope| {
+        for (operation, mut writer) in writers.into_iter().enumerate() {
+            let gate = &gate;
+            let chosen = &destination;
+            scope.spawn(move || {
+                gate.wait();
+                match operation {
+                    0 => writer.register(&info("active")),
+                    1 => writer.add_all(&[info("batch-a"), info("batch-b")]),
+                    2 => writer.unregister("remove"),
+                    3 => writer.remember_import_destination(chosen),
+                    4 => writer.remember_pixiv_destination(chosen),
+                    5 => writer.remember_subscription_destination(chosen),
+                    _ => writer.remember_new_library_parent(app),
+                }
+                .unwrap();
+            });
+        }
+    });
+    initial
+        .remember_import_destination(&SaveDestination {
+            library_id: "remove".into(),
+            folder_id: None,
+        })
+        .unwrap();
+    let read = DeviceRegistry::open(app).unwrap();
+    let mut ids: Vec<_> = read.libraries().iter().map(|l| l.id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["active", "batch-a", "batch-b", "keep"]);
+    assert_eq!(read.last_opened().unwrap().id, "active");
+    let memory = read.save_memory();
+    assert_eq!(memory.import_destination.as_ref(), Some(&destination));
+    assert_eq!(memory.pixiv_destination.as_ref(), Some(&destination));
+    assert_eq!(memory.subscription_destination.as_ref(), Some(&destination));
+    assert_eq!(memory.new_library_parent.as_deref(), Some(app));
+}
+
+#[test]
 fn a_registered_library_is_remembered_as_the_last_opened_after_restart() {
     let dir = tempfile::tempdir().unwrap();
     let app_data = dir.path().join("app");

@@ -40,7 +40,7 @@ pub struct SaveMemory {
     pub subscription_destination: Option<SaveDestination>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct State {
     format: String,
@@ -51,33 +51,69 @@ struct State {
     save_memory: SaveMemory,
 }
 
+impl State {
+    fn add_library(&mut self, info: &LibraryInfo) {
+        let entry = RegisteredLibrary {
+            id: info.id.clone(),
+            name: info.name.clone(),
+            root: info.root.clone(),
+        };
+        match self.libraries.iter_mut().find(|l| l.id == info.id) {
+            Some(existing) => *existing = entry,
+            None => self.libraries.push(entry),
+        }
+    }
+}
+
 /// 本设备的资料库登记表。
 pub struct DeviceRegistry {
-    path: PathBuf,
-    state: State,
+    path: Arc<Path>,
+    state: Arc<State>,
     /// 改过几次（#313）：缩略图请求不拿登记表的锁，按它判断发布出去的工作区快照是否还对应
     /// 当前的登记。
     generation: Arc<AtomicU64>,
+}
+
+/// A cheap snapshot of the expected membership. The counter detects local changes;
+/// reading the authoritative file also detects registrations made by another instance.
+#[derive(Clone)]
+pub(crate) struct RegistrationVersion {
+    path: Arc<Path>,
+    state: Arc<State>,
+    generation: Arc<AtomicU64>,
+    observed: u64,
+}
+
+impl RegistrationVersion {
+    pub(crate) fn is_current(&self) -> std::io::Result<bool> {
+        let stored = DeviceRegistry::read_state(&self.path)?;
+        Ok(self.generation.load(Ordering::SeqCst) == self.observed
+            && stored.libraries == self.state.libraries)
+    }
 }
 
 impl DeviceRegistry {
     /// 读取 `dir/device.json`；不存在时为空表。
     pub fn open(dir: &Path) -> std::io::Result<DeviceRegistry> {
         let path = dir.join(FILE);
-        let state = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(std::io::Error::other)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => State {
+        let state = Self::read_state(&path)?;
+        Ok(DeviceRegistry {
+            path: path.into(),
+            state: Arc::new(state),
+            generation: Arc::default(),
+        })
+    }
+
+    fn read_state(path: &Path) -> std::io::Result<State> {
+        match std::fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(std::io::Error::other),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(State {
                 format: FORMAT.into(),
                 format_version: FORMAT_VERSION,
                 ..State::default()
-            },
-            Err(e) => return Err(e),
-        };
-        Ok(DeviceRegistry {
-            path,
-            state,
-            generation: Arc::default(),
-        })
+            }),
+            Err(e) => Err(e),
+        }
     }
 
     pub fn libraries(&self) -> &[RegisteredLibrary] {
@@ -92,20 +128,10 @@ impl DeviceRegistry {
 
     /// 登记资料库并记为上次打开。同一资料库（按身份）只登记一次，位置与名称随之更新。
     pub fn register(&mut self, info: &LibraryInfo) -> std::io::Result<()> {
-        let mut next = self.state.clone();
-        let entry = RegisteredLibrary {
-            id: info.id.clone(),
-            name: info.name.clone(),
-            root: info.root.clone(),
-        };
-        match next.libraries.iter_mut().find(|l| l.id == info.id) {
-            Some(existing) => *existing = entry,
-            None => next.libraries.push(entry),
-        }
-        next.last_opened = Some(info.id.clone());
-        self.save(&next)?;
-        self.state = next;
-        Ok(())
+        self.update(|state| {
+            state.add_library(info);
+            state.last_opened = Some(info.id.clone());
+        })
     }
 
     /// 只登记，不记为上次打开（恢复出的资料库）。同一身份已登记时更新位置与名称。
@@ -118,46 +144,34 @@ impl DeviceRegistry {
         if infos.is_empty() {
             return Ok(());
         }
-        let mut next = self.state.clone();
-        for info in infos {
-            let entry = RegisteredLibrary {
-                id: info.id.clone(),
-                name: info.name.clone(),
-                root: info.root.clone(),
-            };
-            match next.libraries.iter_mut().find(|l| l.id == info.id) {
-                Some(existing) => *existing = entry,
-                None => next.libraries.push(entry),
+        self.update(|state| {
+            for info in infos {
+                state.add_library(info);
             }
-        }
-        self.save(&next)?;
-        self.state = next;
-        Ok(())
+        })
     }
 
     /// 取消本设备的登记；资料库文件与整理结果仍保存在原位置。
     pub fn unregister(&mut self, id: &str) -> std::io::Result<()> {
-        let mut next = self.state.clone();
-        next.libraries.retain(|library| library.id != id);
-        if next.last_opened.as_deref() == Some(id) {
-            next.last_opened = None;
-        }
-        let memory = &mut next.save_memory;
-        for remembered in [
-            &mut memory.import_destination,
-            &mut memory.pixiv_destination,
-            &mut memory.subscription_destination,
-        ] {
-            if remembered
-                .as_ref()
-                .is_some_and(|destination| destination.library_id == id)
-            {
-                *remembered = None;
+        self.update(|state| {
+            state.libraries.retain(|library| library.id != id);
+            if state.last_opened.as_deref() == Some(id) {
+                state.last_opened = None;
             }
-        }
-        self.save(&next)?;
-        self.state = next;
-        Ok(())
+            let memory = &mut state.save_memory;
+            for remembered in [
+                &mut memory.import_destination,
+                &mut memory.pixiv_destination,
+                &mut memory.subscription_destination,
+            ] {
+                if remembered
+                    .as_ref()
+                    .is_some_and(|destination| destination.library_id == id)
+                {
+                    *remembered = None;
+                }
+            }
+        })
     }
 
     pub fn save_memory(&self) -> &SaveMemory {
@@ -193,52 +207,62 @@ impl DeviceRegistry {
         destination: &SaveDestination,
         entry: impl FnOnce(&mut SaveMemory) -> &mut Option<SaveDestination>,
     ) -> std::io::Result<()> {
-        if !self
-            .state
-            .libraries
-            .iter()
-            .any(|library| library.id == destination.library_id)
-        {
-            return Ok(());
-        }
-        let mut next = self.state.clone();
-        *entry(&mut next.save_memory) = Some(destination.clone());
-        self.save(&next)?;
-        self.state = next;
-        Ok(())
+        self.update(|state| {
+            if state
+                .libraries
+                .iter()
+                .any(|l| l.id == destination.library_id)
+            {
+                *entry(&mut state.save_memory) = Some(destination.clone());
+            }
+        })
     }
 
     /// 亲手选定的新建资料库位置。
     pub fn remember_new_library_parent(&mut self, parent: &Path) -> std::io::Result<()> {
-        let mut next = self.state.clone();
-        next.save_memory.new_library_parent = Some(parent.to_path_buf());
-        self.save(&next)?;
-        self.state = next;
-        Ok(())
+        self.update(|state| state.save_memory.new_library_parent = Some(parent.to_path_buf()))
     }
 
-    /// 登记表的改动计数与它现在的值，见 [`DeviceRegistry::generation`] 字段。
-    pub(crate) fn generation(&self) -> (Arc<AtomicU64>, u64) {
-        (
-            self.generation.clone(),
-            self.generation.load(Ordering::SeqCst),
-        )
+    /// The registered libraries this reader expects, including its local invalidation counter.
+    pub(crate) fn version(&self) -> RegistrationVersion {
+        RegistrationVersion {
+            path: self.path.clone(),
+            state: self.state.clone(),
+            generation: self.generation.clone(),
+            observed: self.generation.load(Ordering::SeqCst),
+        }
     }
 
-    fn save(&self, state: &State) -> std::io::Result<()> {
-        // 先于写文件前进：写到一半失败也只是多走一次慢路。
-        self.generation.fetch_add(1, Ordering::SeqCst);
+    fn update(&mut self, edit: impl FnOnce(&mut State)) -> std::io::Result<()> {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = self.path.with_extension("json.tmp");
-        let bytes = serde_json::to_vec_pretty(state).map_err(std::io::Error::other)?;
-        {
+        // Renaming device.json changes its file identity. Keep the lock on a stable
+        // sibling, held from the authoritative read through the atomic replacement.
+        let writer = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.path.with_extension("json.lock"))?;
+        writer.lock()?;
+        let stored = Self::read_state(&self.path)?;
+        let mut next = stored.clone();
+        edit(&mut next);
+        if next != stored {
             use std::io::Write;
-            let mut file = std::fs::File::create(&tmp)?;
-            file.write_all(&bytes)?;
-            file.sync_all()?;
+            // Invalidate before the replacement. Failed writes may cause an extra refresh.
+            self.generation.fetch_add(1, Ordering::SeqCst);
+            let tmp = self.path.with_extension("json.tmp");
+            let bytes = serde_json::to_vec_pretty(&next).map_err(std::io::Error::other)?;
+            {
+                let mut file = std::fs::File::create(&tmp)?;
+                file.write_all(&bytes)?;
+                file.sync_all()?;
+            }
+            std::fs::rename(&tmp, &self.path)?;
         }
-        std::fs::rename(&tmp, &self.path)
+        self.state = Arc::new(next);
+        Ok(())
     }
 }

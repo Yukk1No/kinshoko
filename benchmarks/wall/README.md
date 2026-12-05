@@ -1,5 +1,13 @@
 # Image wall interaction benchmark
 
+### Complete Windows interaction and cold process restarts
+
+On a pull request, include both `[wall-benchmark]` and `[wall-journey]` to run the release application on the Windows runner. The artifact contains paired JSON for an installation from before the wall performance work (`7efafa59`), the exact PR base and the PR. Each application starts with an identical restored two-library fixture. The first launch has no workspace index. Three further launches keep each variant's libraries and workspace database, close the application between measurements and start a fresh WebView profile. Variant order rotates across the three restart rounds.
+
+The complete interaction starts at the WebDriver launch request. It waits for a decoded, focusable card, scrolls to a different decoded card, narrows and restores the viewport, applies a literal search and waits for the empty state, clears the search, then presses Ctrl+A and waits for the visible count of 100,000. Compare `elapsedMs` across variants, using the median of the three restarted processes. `ready.launchMs` and the per-action timings identify where a difference occurs. The default native page, selection and thumbnail probes run separately.
+
+The same artifact includes release-core timings for the PR base and head, using one restored fixture at the same registered paths and a separate compilation directory per revision. The runner checks that all eight serialized first pages have the same SHA-256. The base must sort once per launch. The indexed build must sort once on the initial launch and zero times across the three restarts. To repeat that portion manually, use the existing native fixture generator and run `cargo run --release --locked -p kinshoko-core --example wall_restart -- <fixture>` in each checkout, restoring the original fixture before changing versions.
+
 From the checkout root, create `.wall-run`, then run the following with dependencies installed. The Rust example seeds two libraries, samples the backend and exports all cards in production browse order. The browser runner opens its own headless Chromium profile inside the workspace, serves the benchmark on loopback, reports its measurements and removes the profile.
 
 ~~~powershell

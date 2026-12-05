@@ -188,10 +188,7 @@ impl Workspace {
         let rows = match cached {
             Some(rows) => rows,
             None => {
-                self.browse_cache.builds += 1;
-                let rows = collect_rows(snapshot, query, safe, &filters, |r| {
-                    self.provider(device, r)
-                })?;
+                let rows = self.sorted_rows(device, snapshot, query, safe, &filters)?;
                 crate::diagnostics::took("浏览：排出结果", collecting, Some(rows.len()));
                 std::sync::Arc::new(rows)
             }
@@ -203,5 +200,26 @@ impl Workspace {
             cache_on_confirm: !hit,
             filters,
         })
+    }
+
+    fn sorted_rows(
+        &mut self,
+        device: &DeviceLibraries,
+        snapshot: &Arc<Snapshot>,
+        query: &WorkspaceQuery,
+        safe: bool,
+        filters: &TrackedFilters,
+    ) -> Result<BrowseResult, CatalogError> {
+        let ordinary = query.scope == WorkspaceScope::All && query.conditions.conditions.is_empty();
+        let slot = 1 + u8::from(safe) * 2 + u8::from(query.stack_sets);
+        if ordinary && let Some(rows) = BrowseResult::restore(&self.conn, slot, snapshot) {
+            return Ok(rows);
+        }
+        self.browse_cache.builds += 1;
+        let rows = collect_rows(snapshot, query, safe, filters, |r| self.provider(device, r))?;
+        if ordinary {
+            rows.store(&self.conn, slot);
+        }
+        Ok(rows)
     }
 }

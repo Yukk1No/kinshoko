@@ -66,37 +66,50 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WALL_BASE: ${{ github.event.pull_request.base.sha }}
+          WALL_JOURNEY: ${{ contains(github.event.pull_request.body, '[wall-journey]') }}
           CARGO_BUILD_JOBS: '4'
         shell: pwsh
         run: |
           git fetch --depth=64 origin $env:WALL_BASE
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $ancestors = @(git rev-list --first-parent --max-count=64 $env:WALL_BASE)
-          $runs = gh run list --workflow ci --branch main --event push --status success --limit 64 --json databaseId,headSha | ConvertFrom-Json
-          $baseline = $runs | Where-Object {
-            if ($ancestors -notcontains $_.headSha) { return $false }
-            $name = "kinshoko-setup-$($_.headSha)"
-            $artifacts = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$($_.databaseId)/artifacts?name=$name" | ConvertFrom-Json
-            if ($LASTEXITCODE) { throw "Cannot check the baseline installer" }
-            return $artifacts.total_count -gt 0 -and !$artifacts.artifacts[0].expired
-          } | Select-Object -First 1
-          if (-not $baseline) { throw "No successful CI installer for a base ancestor" }
           New-Item -ItemType Directory .wall-run | Out-Null
-          gh run download $baseline.databaseId -n "kinshoko-setup-$($baseline.headSha)" -D .wall-run/installer
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $installer = Get-ChildItem .wall-run/installer/*-setup.exe | Select-Object -First 1
-          7z x $installer.FullName '-o.wall-run/baseline' kinshoko.exe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $baseSha = $env:WALL_BASE
+          $runId = 0
+          $extra = @()
+          if ($env:WALL_JOURNEY -eq 'true') {
+            $extra += & ./benchmarks/wall/comparison.ps1 7efafa5962836a4c71a4e0fac52858ce9dc5f26c original
+          } else {
+            $ancestors = @(git rev-list --first-parent --max-count=64 $env:WALL_BASE)
+            $runs = gh run list --workflow ci --branch main --event push --status success --limit 64 --json databaseId,headSha | ConvertFrom-Json
+            $baseline = $runs | Where-Object {
+              if ($ancestors -notcontains $_.headSha) { return $false }
+              $name = "kinshoko-setup-$($_.headSha)"
+              $artifacts = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$($_.databaseId)/artifacts?name=$name" | ConvertFrom-Json
+              if ($LASTEXITCODE) { throw "Cannot check the baseline installer" }
+              return $artifacts.total_count -gt 0 -and !$artifacts.artifacts[0].expired
+            } | Select-Object -First 1
+            if (-not $baseline) { throw "No successful CI installer for a base ancestor" }
+            $baseSha = $baseline.headSha
+            $runId = $baseline.databaseId
+          }
+          $baseApp = & ./benchmarks/wall/comparison.ps1 $baseSha base $runId
           cargo run --locked --release -p kinshoko-core --example wall_large_library -- --native-fixture .wall-run/fixture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "Baseline $($baseline.headSha) from run $($baseline.databaseId)" >> $env:GITHUB_STEP_SUMMARY
-          node benchmarks/wall/native.mjs .wall-run/baseline/kinshoko.exe target/release/kinshoko.exe msedgedriver.exe .wall-run/fixture
+          "Baseline $baseSha" >> $env:GITHUB_STEP_SUMMARY
+          $registry = git show "${baseSha}:src-tauri/src/command_registry.rs"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:WALL_BASE_CHUNKS = [string][bool]($registry -match 'workspace::workspace_selection_chunk,')
+          node benchmarks/wall/native.mjs $baseApp target/release/kinshoko.exe msedgedriver.exe .wall-run/fixture @extra
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($env:WALL_JOURNEY -eq 'true') { ./benchmarks/wall/restart.ps1 }
 
       - uses: actions/upload-artifact@v4
         if: always() && github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[wall-benchmark]')
         with:
           name: wall-benchmark-${{ github.sha }}
-          path: .wall-run/native-results/*.json
+          path: |
+            .wall-run/native-results/*.json
+            .wall-run/native-results/core-*.txt
           include-hidden-files: true
 
       - uses: actions/upload-artifact@v4
