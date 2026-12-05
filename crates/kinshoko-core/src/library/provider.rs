@@ -58,6 +58,19 @@ pub(crate) struct ProviderSnapshot {
     pub images: Vec<ProviderImage>,
 }
 impl Library {
+    /// A detached legacy library stays read-only. If it has a registered Eagle
+    /// source, old writers can move that source without advancing list_revision.
+    pub(crate) fn has_untracked_eagle_source(&self) -> Result<bool, Error> {
+        if self.inner.tracks_eagle_paths {
+            return Ok(false);
+        }
+        Ok(self.inner.readers.get().query_row(
+            "SELECT EXISTS (SELECT 1 FROM import_source)",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     pub(crate) fn provider_revision(&self) -> Result<(i64, i64), Error> {
         Ok(self.inner.readers.get().query_row(
             "SELECT (SELECT value FROM list_revision),(SELECT value FROM vocabulary_revision)",

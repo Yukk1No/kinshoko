@@ -99,8 +99,23 @@ pub(super) fn open_db(path: &Path) -> Result<Connection, Error> {
     let started = std::time::Instant::now();
     let mut conn = connect(path)?;
     migrations().to_latest(&mut conn)?;
+    if !tracks_eagle_paths(&conn)? {
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        tx.execute_batch(include_str!("migrations/1036_eagle_path_revision.sql"))?;
+        tx.commit()?;
+    }
     crate::diagnostics::took("资料库：打开数据库并迁移", started, None);
     Ok(conn)
+}
+
+/// These additive triggers leave the file format usable by older writers.
+pub(super) fn tracks_eagle_paths(conn: &Connection) -> Result<bool, Error> {
+    Ok(conn.query_row(
+        "SELECT count(*) = 2 FROM sqlite_schema WHERE type='trigger' AND name IN
+         ('list_revision_eagle_location_update', 'list_revision_eagle_location_delete')",
+        [],
+        |row| row.get(0),
+    )?)
 }
 
 /// 只读资料库身份；登记列表的可用性检查不升级数据库，也不启动对账。

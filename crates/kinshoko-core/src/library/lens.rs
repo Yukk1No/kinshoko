@@ -127,7 +127,8 @@ impl ReferenceLens {
             return Err(Error::NotALibrary(root.to_path_buf()));
         }
         let db = root.join(store::DB_FILE);
-        if !store::is_current(&store::inspect_db(&db)?)? {
+        let schema = store::inspect_db(&db)?;
+        if !store::is_current(&schema)? {
             return Err(Error::OutdatedLibrary);
         }
         let readers = store::Readers::open(&db, 1)?;
@@ -137,6 +138,7 @@ impl ReferenceLens {
                 info,
                 writer: store::read_only_writer(&db)?,
                 readers,
+                tracks_eagle_paths: store::tracks_eagle_paths(&schema)?,
                 match_cache: Default::default(),
                 text_matches: Default::default(),
                 hub: Default::default(),
