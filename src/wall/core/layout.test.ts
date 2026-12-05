@@ -60,6 +60,23 @@ describe("共用瀑布流：展开格（band）与多段排布", () => {
 });
 
 describe("前缀增量复用（#713 性能不变量）", () => {
+  it("reopens the same viewport geometry and invalidates it when an input changes", () => {
+    const items = square(30);
+    const sections = [{ key: "first", items }];
+    const wide = layoutSections(sections, o);
+    const narrow = layoutSections(sections, { ...o, width: 210 }, wide.sections);
+    expect(narrow.sections[0].layout.columns).toBe(2);
+    const reopened = layoutSections(sections, o, narrow.sections, 17);
+    expect(reopened.sections[0].top).toBe(17);
+    expect(reopened.sections[0].layout).toBe(wide.sections[0].layout);
+    const tray = { kind: "tray" as const, at: 2, count: 4, pad: 8 };
+    const changed = layoutSections([{ ...sections[0], break: tray }], o, reopened.sections);
+    expect(changed.sections[0].layout).toEqual(masonry(items, o, tray));
+    const replacement = [{ w: 2, h: 1 }, ...items.slice(1)];
+    expect(layoutSections([{ key: "first", items: replacement }], o, changed.sections).sections[0].layout).toEqual(
+      masonry(replacement, o),
+    );
+  });
   it("无打断区域尾部追加新页时复用前缀 Box 对象引用且几何与全量一致", () => {
     const first = Array.from({ length: 12 }, (_, i) => ({ w: 100, h: 100 + (i % 4) * 30 }));
     const prev = masonry(first, o);

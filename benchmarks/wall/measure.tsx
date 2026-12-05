@@ -2,7 +2,7 @@ import { createRef, Profiler } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { MasonryWall, visible, type MasonryWallHandle, type WallCardAdapter } from "../../src/wall/core";
-import { masonry } from "../../src/wall/core/layout";
+import { layoutSections, masonry } from "../../src/wall/core/layout";
 import type { WorkspaceCard } from "../../src/bindings/WorkspaceCard";
 
 // Serve the JSON exported by wall_large_library as cards.json next to this page.
@@ -99,6 +99,12 @@ samples.estimated_missed_refreshes = intervals.reduce(
 await measure("resize_width_ms", () => {
   el.style.width = "950px";
 });
+await measure("resize_wider_ms", () => {
+  el.style.width = "1250px";
+});
+await measure("resize_back_to_narrow_ms", () => {
+  el.style.width = "950px";
+});
 await measure("resize_height_ms", () => {
   el.style.height = "650px";
 });
@@ -146,5 +152,14 @@ for (let i = 0; i < 5; i++) {
   resizeSamples.push(performance.now() - start);
 }
 samples.width_layout_only_ms = percentile(resizeSamples, 0.5);
+const sections = [{ key: "wall", items: dims }];
+let placed = layoutSections(sections, options);
+placed = layoutSections(sections, nextOptions, placed.sections);
+const returnStart = performance.now();
+for (let i = 0; i < 64; i++) {
+  placed = layoutSections(sections, nextOptions, placed.sections);
+  placed = layoutSections(sections, options, placed.sections);
+}
+samples.return_width_layout_ms = (performance.now() - returnStart) / 128;
 document.title = "wall benchmark complete";
 document.body.append(Object.assign(document.createElement("pre"), { textContent: JSON.stringify(samples, null, 2) }));
