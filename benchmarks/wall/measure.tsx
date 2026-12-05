@@ -1,0 +1,104 @@
+import { createRef, Profiler } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import { MasonryWall, visible, type MasonryWallHandle, type WallCardAdapter } from "../../src/wall/core";
+import type { WorkspaceCard } from "../../src/bindings/WorkspaceCard";
+
+// Serve the JSON exported by wall_large_library as cards.json next to this page.
+// The browser half uses the same card order, identities, dimensions and stacks.
+const data: WorkspaceCard[] = await (await fetch("../../.wall-run/cards.json")).json();
+const root = createRoot(document.querySelector("#root")!);
+const ref = createRef<MasonryWallHandle>();
+const frame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
+const samples: Record<string, number> = {};
+const commits: number[] = [];
+const canvas = document.createElement("canvas");
+canvas.width = canvas.height = 192;
+const brush = canvas.getContext("2d")!;
+const urls = Array.from({ length: 64 }, (_, n) => {
+  brush.fillStyle = `hsl(${n * 5} 70% 40%)`;
+  brush.fillRect(0, 0, 192, 192);
+  brush.fillStyle = "white";
+  brush.fillText(String(n), 60, 80);
+  return canvas.toDataURL("image/png");
+});
+const adapter: WallCardAdapter<WorkspaceCard> = {
+  renderCard: ({ item, box, index, itemProps }) => (
+    <img key={item.id} {...itemProps} alt="" src={urls[index % urls.length]} decoding="async"
+      style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />
+  ),
+};
+function render(items: WorkspaceCard[], tray?: { at: number; count: number; pad: number }) {
+  flushSync(() => root.render(
+    <Profiler id="wall" onRender={(_id, _phase, duration) => commits.push(duration)}>
+      <MasonryWall ref={ref} className="wall" items={items} cardAdapter={adapter}
+        tray={tray && { ...tray, hostId: items[tray.at].id, onClose() {} }} />
+    </Profiler>
+  ));
+}
+async function measure(name: string, action: () => void) {
+  const start = performance.now();
+  action();
+  await frame();
+  await frame();
+  samples[name] = performance.now() - start;
+}
+function percentile(xs: number[], p: number) {
+  return [...xs].sort((a, b) => a - b)[Math.ceil(xs.length * p) - 1];
+}
+await measure("first_500_to_second_frame_ms", () => render(data.slice(0, 500)));
+await measure("append_500_to_second_frame_ms", () => render(data.slice(0, 1000)));
+await measure("all_loaded_ms", () => render(data));
+const el = ref.current!.scroller()!;
+const intervals: number[] = [];
+let blank = 0;
+let probes = 0;
+let prev = await frame();
+for (let i = 0; i < 120; i++) {
+  el.scrollTop += 420;
+  const now = await frame();
+  intervals.push(now - prev);
+  prev = now;
+  const layout = ref.current!.layout()!;
+  const y = el.scrollTop + 350;
+  // Sample the centre of a box the layout says intersects this scan line; exclude masonry gaps.
+  for (const i of visible(layout, y, y + 1)) {
+    const box = layout.boxes[i];
+    if (y <= box.y || y >= box.y + box.h) continue;
+    const hit = document.elementFromPoint(box.x + box.w / 2, 350);
+    probes++;
+    if (!(hit instanceof HTMLImageElement && hit.complete && hit.naturalWidth)) blank++;
+  }
+}
+samples.frame_p50_ms = percentile(intervals, .5);
+samples.frame_p95_ms = percentile(intervals, .95);
+samples.frames_over_25ms = intervals.filter((ms) => ms > 25).length;
+samples.blank_card_samples = blank;
+samples.card_samples = probes;
+samples.estimated_missed_refreshes = intervals.reduce((sum, ms) =>
+  sum + Math.max(0, Math.round(ms / samples.frame_p50_ms) - 1), 0);
+await measure("resize_width_ms", () => { el.style.width = "950px"; });
+await measure("resize_height_ms", () => { el.style.height = "650px"; });
+await measure("filter_ms", () => render(data.filter((c) => c.sources.length > 1)));
+await measure("reverse_order_ms", () => render([...data].reverse()));
+render(data);
+el.scrollTop = 0;
+await frame();
+await frame();
+const at = data.findIndex((c) => c.set);
+const pages = data[at].set!.pages;
+await measure("open_stack_ms", () => render([...data.slice(0, at), ...pages, ...data.slice(at + 1)], {
+  at, count: pages.length, pad: 14,
+}));
+const geometryStart = performance.now();
+for (let i = 0; i < 9; i++) ref.current!.scheduleReflow({
+  delay: 0, duration: 160, easing: "linear", expiresIn: 500,
+});
+samples.schedule_reflow_ms = (performance.now() - geometryStart) / 9;
+samples.react_commit_render_p95_ms = percentile(commits, .95);
+samples.js_heap_bytes = (performance as Performance & { memory: { usedJSHeapSize: number } }).memory.usedJSHeapSize;
+const start = performance.now();
+await Promise.all([...el.querySelectorAll("img")].map((img) => img.decode()));
+samples.visible_decode_wait_ms = performance.now() - start;
+document.title = "wall benchmark complete";
+document.body.append(Object.assign(document.createElement("pre"), { textContent: JSON.stringify(samples, null, 2) }));
