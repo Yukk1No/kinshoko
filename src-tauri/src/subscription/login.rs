@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::blocking::command;
 use crate::command_error::CommandError;
 use crate::sync::lock;
 use kinshoko_core::subscription::SubscriptionStatus;
@@ -92,20 +93,26 @@ pub async fn subscription_login(app: AppHandle, title: String) -> Result<(), Com
         }
         publish(app);
     });
-    publish(&app);
-    Ok(())
+    command(move || {
+        publish(&app);
+        Ok(())
+    })
+    .await
 }
 
 /// 订阅页的“取消”：关掉登录窗口，这次登录作废。
 #[tauri::command]
 pub async fn subscription_cancel_login(app: AppHandle) -> Result<SubscriptionStatus, CommandError> {
-    let state = require(&app)?;
-    lock(&state.login).take();
-    if let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
-        let _ = window.destroy();
-    }
-    publish(&app);
-    Ok(status(&app, &state))
+    command(move || {
+        let state = require(&app)?;
+        lock(&state.login).take();
+        if let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
+            let _ = window.destroy();
+        }
+        publish(&app);
+        Ok(status(&app, &state))
+    })
+    .await
 }
 
 /// 用截到的 code 换登录会话，关掉登录窗口，检查线程随即按需开始。
@@ -153,29 +160,33 @@ fn finish_login(app: &AppHandle, request: Arc<LoginRequest>, code: &str) {
 pub(super) async fn logout<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<SubscriptionStatus, CommandError> {
-    let state = require(app)?;
-    let marker = follow_marker(&state.dir);
-    // 先把“全删”合并进记号并落盘，再让退出生效。记号写不下时退出作废：
-    // 不能留下上一回换号的 `keep:<账号>`，让重登同号时误保上一代非公开关注。
-    state.directory.prepare_forgetting(None, &marker)?;
-    state.cancel.store(true, Ordering::SeqCst);
-    if let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
-        let _ = window.destroy();
-    }
-    {
-        // 作废还在换会话的登录，免得它晚到的结果把登录写回来。
-        let mut login = lock(&state.login);
-        *login = None;
-        state.account.log_out().map_err(CommandError::system)?;
-    }
-    // 退出登录：停下正在读的关注名单，删掉本机记着的关注（订阅名单不动）。删不掉时留着记号，
-    // 下次启动或登录、退出登录时再删，并把失败交给界面：登录已经退出，关注记录还没删完。
-    state.directory.cancel_all();
-    let forgotten = state.directory.forget_others(None, &marker);
-    remove_login_profile(&state.dir);
-    publish(app);
-    forgotten?;
-    Ok(status(app, &state))
+    let app = app.clone();
+    command(move || {
+        let state = require(&app)?;
+        let marker = follow_marker(&state.dir);
+        // 先把“全删”合并进记号并落盘，再让退出生效。记号写不下时退出作废：
+        // 不能留下上一回换号的 `keep:<账号>`，让重登同号时误保上一代非公开关注。
+        state.directory.prepare_forgetting(None, &marker)?;
+        state.cancel.store(true, Ordering::SeqCst);
+        if let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
+            let _ = window.destroy();
+        }
+        {
+            // 作废还在换会话的登录，免得它晚到的结果把登录写回来。
+            let mut login = lock(&state.login);
+            *login = None;
+            state.account.log_out().map_err(CommandError::system)?;
+        }
+        // 退出登录：停下正在读的关注名单，删掉本机记着的关注（订阅名单不动）。删不掉时留着记号，
+        // 下次启动或登录、退出登录时再删，并把失败交给界面：登录已经退出，关注记录还没删完。
+        state.directory.cancel_all();
+        let forgotten = state.directory.forget_others(None, &marker);
+        remove_login_profile(&state.dir);
+        publish(&app);
+        forgotten?;
+        Ok(status(&app, &state))
+    })
+    .await
 }
 
 #[tauri::command]

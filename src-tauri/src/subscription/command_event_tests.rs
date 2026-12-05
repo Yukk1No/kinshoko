@@ -130,6 +130,15 @@ fn logout_does_not_commit_when_the_forget_everyone_marker_cannot_be_written() {
     tauri::async_runtime::block_on(login::logout(&fixture.handle())).unwrap();
     assert_eq!(fixture.account.state(), LoginState::LoggedOut);
     assert!(!marker.exists());
+    assert_blocking_action("subscription::login::logout");
+}
+
+fn assert_blocking_action(fragment: &str) {
+    let actions = crate::blocking::blocking_actions_for_test();
+    assert!(
+        actions.iter().any(|name| name.contains(fragment)),
+        "{fragment} should run through blocking::command; actions: {actions:?}"
+    );
 }
 
 fn directory_events(app: &AppHandle<MockRuntime>) -> mpsc::Receiver<Value> {
@@ -231,5 +240,6 @@ fn the_roster_options_command_publishes_the_artist_directory_revision() {
     .unwrap();
     assert!(!changed.include_explicit);
     assert!(changed.include_manga);
+    assert_blocking_action("subscription::roster::subscription_set_options");
     assert_directory_event(&events, before);
 }

@@ -72,18 +72,16 @@ pub async fn subscription_set_follow(
     on: bool,
 ) -> Result<(), CommandError> {
     let handle = app.clone();
-    let epoch = ask_pixiv(&app, move |source, epoch| {
+    ask_pixiv(&app, move |source, epoch| {
         source.set_follow(&user_id, on)?;
         let state = handle.state::<SubscriptionState>();
         if let Err(error) = state.directory.followed(epoch, &user_id, on, now_ms()) {
             eprintln!("artist directory did not record a pixiv follow: {error}");
         }
-        Ok(epoch)
+        super::directory::publish_directory(&handle, &state.directory, epoch);
+        Ok(())
     })
-    .await?;
-    let state = require(&app)?;
-    super::directory::publish_directory(&app, &state.directory, epoch);
-    Ok(())
+    .await
 }
 
 /// 把一个作品收进资料库（#461 第 3 步）：`pages` 为空时收全部页；`again` 为真时已收的页也再收一次。
@@ -96,11 +94,11 @@ pub async fn subscription_collect<R: Runtime>(
     destination: SaveDestination,
 ) -> Result<HandReport, CommandError> {
     let handle = app.clone();
-    let collected = ask_pixiv(&app, move |source, epoch| {
+    ask_pixiv(&app, move |source, epoch| {
         let state = handle.state::<SubscriptionState>();
         let work = work.to_work();
         let picked = Picked(handle.clone(), destination);
-        collect_by_hand(
+        let collected = collect_by_hand(
             &state.store,
             SourceId::Pixiv,
             &picked.1.library_id,
@@ -119,12 +117,12 @@ pub async fn subscription_collect<R: Runtime>(
             &picked,
             &now_ms,
             &state.images_cancel,
-        )
+        );
+        // 补收的页会改订阅的收图概况：失败前已收的页也算，所以不论成败都推一次。
+        publish(&handle);
+        collected
     })
-    .await;
-    // 补收的页会改订阅的收图概况：失败前已收的页也算，所以不论成败都推一次。
-    publish(&app);
-    collected
+    .await
 }
 
 /// 这些作品里已收进资料库的页（“已收”标记）。不联网。

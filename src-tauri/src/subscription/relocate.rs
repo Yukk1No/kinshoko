@@ -112,18 +112,13 @@ pub async fn subscription_move_old(
 ) -> Result<MoveReport, CommandError> {
     let store = require(&app)?.store.clone();
     let worker = app.clone();
-    let report = command(move || {
+    command(move || {
         let used = used_in_groups(&worker, &store, &ids)?;
-        Ok(relocate::move_old(
-            &store,
-            &Opened(worker.clone()),
-            &used,
-            &ids,
-        )?)
+        let report = relocate::move_old(&store, &Opened(worker.clone()), &used, &ids)?;
+        publish(&worker);
+        Ok(report)
     })
-    .await?;
-    publish(&app);
-    Ok(report)
+    .await
 }
 
 /// 撤销 [`subscription_move_old`]。
@@ -134,7 +129,10 @@ pub async fn subscription_undo_move(
 ) -> Result<(), CommandError> {
     let store = require(&app)?.store.clone();
     let worker = app.clone();
-    command(move || Ok(relocate::undo_move(&store, &Opened(worker), &works)?)).await?;
-    publish(&app);
-    Ok(())
+    command(move || {
+        relocate::undo_move(&store, &Opened(worker.clone()), &works)?;
+        publish(&worker);
+        Ok(())
+    })
+    .await
 }
