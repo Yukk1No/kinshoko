@@ -68,7 +68,7 @@ fn real_v4_migration_retains_ambiguous_receipts_and_the_v5_index_survives_reopen
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
             .unwrap(),
-        7
+        8
     );
     let archived: String = conn
         .query_row("SELECT image_id FROM superseded_received_page", [], |row| {
@@ -90,6 +90,78 @@ fn real_v4_migration_retains_ambiguous_receipts_and_the_v5_index_survives_reopen
     assert!(lines.iter().any(
         |line| line.contains("SEARCH received_page") && line.contains("received_page_by_work")
     ));
+}
+
+#[test]
+fn receipt_read_indexes_survive_opening_an_old_store() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut old = rusqlite::Connection::open(dir.path().join(FILE)).unwrap();
+        migrations().to_version(&mut old, 7).unwrap();
+    }
+    let store = Store::open(dir.path()).unwrap();
+    let conn = store.conn();
+    for index in [
+        "received_work_preview_by_subscription",
+        "received_work_unread",
+    ] {
+        let sql: String = conn
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?1",
+                [index],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(sql.contains("WHERE"), "{index} should be partial: {sql}");
+    }
+
+    let plan = |sql: &str| {
+        let mut statement = conn.prepare(sql).unwrap();
+        statement
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    };
+    let per_subscription = plan(
+        "EXPLAIN QUERY PLAN SELECT library_id, source, work_id, explicit
+         FROM received_work
+         WHERE subscription_id = 's' AND outcome = 'collected' AND subscription_id != ''
+         ORDER BY received_at DESC, work_id DESC, library_id, source",
+    );
+    assert!(
+        per_subscription
+            .iter()
+            .any(|line| line.contains("received_work_preview_by_subscription")),
+        "{per_subscription:?}"
+    );
+    let scan = plan(
+        "EXPLAIN QUERY PLAN SELECT w.subscription_id, w.library_id, p.image_id, w.explicit
+         FROM received_work w
+         JOIN received_page p ON p.library_id = w.library_id AND p.source = w.source
+                              AND p.work_id = w.work_id
+         WHERE w.outcome = 'collected' AND w.subscription_id != ''
+           AND p.page = (SELECT MIN(q.page) FROM received_page q
+                         WHERE q.library_id = p.library_id AND q.source = p.source
+                           AND q.work_id = p.work_id)
+         ORDER BY w.subscription_id, w.received_at DESC, w.work_id DESC, w.library_id, w.source",
+    );
+    assert!(
+        scan.iter()
+            .any(|line| line.contains("received_work_preview_by_subscription")),
+        "{scan:?}"
+    );
+    let unread = plan(
+        "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM received_page p
+         JOIN received_work w USING (library_id, source, work_id)
+         WHERE w.seen = 0 AND w.outcome = 'collected' AND (0 OR w.explicit = 0)",
+    );
+    assert!(
+        unread
+            .iter()
+            .any(|line| line.contains("received_work_unread")),
+        "{unread:?}"
+    );
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! Subscription receipts, recent collections and roster previews.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -8,6 +9,8 @@ use ts_rs::TS;
 
 use super::{SourceId, Store, StoreError};
 use crate::subscription::SourceError;
+
+const SCAN_ROWS_PER_IMAGE: u64 = 4;
 
 /// 订阅收进来的一张图（一页），订阅页“最近收进来的图”用。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -81,57 +84,206 @@ pub(in crate::subscription) struct WorkKey<'a> {
     pub(in crate::subscription) work_id: &'a str,
 }
 
+/// 收图概况：每条订阅收进来的页数与最后一次收图的时间，以及参与概况的作品数。
+pub(in crate::subscription) struct ReceiptStats {
+    by_subscription: HashMap<String, (u32, Option<i64>)>,
+    work_count: u64,
+}
+
+impl ReceiptStats {
+    pub(in crate::subscription) fn by_subscription(&self) -> &HashMap<String, (u32, Option<i64>)> {
+        &self.by_subscription
+    }
+}
+
+/// 收图概况的缓存：收图记录没变（版本号相同）时不再重算。
+#[derive(Default)]
+pub(super) struct ReceiptCache(Mutex<Option<(i64, Arc<ReceiptStats>)>>);
+
+impl ReceiptCache {
+    fn get(&self, conn: &rusqlite::Connection) -> Result<Arc<ReceiptStats>, rusqlite::Error> {
+        let version: i64 = conn.query_row(
+            "SELECT receipts FROM artist_directory_revision WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )?;
+        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((cached, received)) = slot.as_ref()
+            && *cached == version
+        {
+            return Ok(received.clone());
+        }
+        let received = Arc::new(receipt_stats(conn)?);
+        if conn.is_autocommit() {
+            *slot = Some((version, received.clone()));
+        }
+        Ok(received)
+    }
+}
+
+fn receipt_stats(conn: &rusqlite::Connection) -> Result<ReceiptStats, rusqlite::Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT w.subscription_id, COUNT(*), MAX(p.received_at)
+         FROM received_page p
+         JOIN received_work w USING (library_id, source, work_id)
+         WHERE w.outcome = 'collected' AND w.subscription_id != ''
+         GROUP BY w.subscription_id",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+    let by_subscription = rows.collect::<Result<_, _>>()?;
+    let work_count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM received_work
+         WHERE outcome = 'collected' AND subscription_id != ''",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(ReceiptStats {
+        by_subscription,
+        work_count: work_count as u64,
+    })
+}
+
+impl Store {
+    pub(in crate::subscription) fn receipt_stats(
+        &self,
+        conn: &rusqlite::Connection,
+    ) -> Result<Arc<ReceiptStats>, rusqlite::Error> {
+        self.receipt_stats.get(conn)
+    }
+}
+
+fn push_first_page(
+    first_page: &mut rusqlite::Statement<'_>,
+    preview: &mut SubscriptionPreview,
+    per: u32,
+    library_id: String,
+    source: String,
+    work_id: String,
+    explicit: bool,
+) -> Result<(), rusqlite::Error> {
+    if preview.images.len() >= per as usize {
+        return Ok(());
+    }
+    let image_id: Option<String> = first_page
+        .query_row(params![library_id, source, work_id], |r| r.get(0))
+        .optional()?;
+    if let Some(image_id) = image_id {
+        preview.images.push(PreviewImage {
+            library_id,
+            image_id,
+            explicit,
+        });
+    }
+    Ok(())
+}
+
 impl Store {
     /// 每条订阅收进来的图的概况；`per` 是每条最多带几个作品的首页。没收过图的订阅不在里面。
     pub fn previews(&self, per: u32) -> Result<Vec<SubscriptionPreview>, StoreError> {
         let conn = self.conn();
-        let mut stats = conn.prepare_cached(
-            "SELECT w.subscription_id, COUNT(*), MAX(p.received_at)
-             FROM received_page p
-             JOIN received_work w USING (library_id, source, work_id)
-             WHERE w.outcome = 'collected' AND w.subscription_id != ''
-             GROUP BY w.subscription_id
-             ORDER BY w.subscription_id",
-        )?;
+        let stats = self.receipt_stats(&conn)?;
         let mut out: Vec<SubscriptionPreview> = stats
-            .query_map([], |r| {
-                Ok(SubscriptionPreview {
-                    subscription_id: r.get(0)?,
-                    received: r.get(1)?,
-                    last_received_at: r.get(2)?,
+            .by_subscription()
+            .iter()
+            .map(
+                |(subscription_id, (received, last_received_at))| SubscriptionPreview {
+                    subscription_id: subscription_id.clone(),
+                    received: *received,
+                    last_received_at: *last_received_at,
                     images: Vec::new(),
-                })
-            })?
-            .collect::<Result<_, _>>()?;
-        let mut firsts = conn.prepare_cached(
-            "SELECT subscription_id, library_id, image_id, explicit FROM (
-                 SELECT w.subscription_id, p.library_id, p.image_id, w.explicit,
-                        ROW_NUMBER() OVER (PARTITION BY w.subscription_id
-                                           ORDER BY w.received_at DESC, p.work_id DESC) AS n
-                 FROM received_page p
-                 JOIN received_work w USING (library_id, source, work_id)
+                },
+            )
+            .collect();
+        out.sort_by(|a, b| a.subscription_id.cmp(&b.subscription_id));
+        if per == 0 {
+            return Ok(out);
+        }
+        let scan_rows = (out.len() as u64)
+            .saturating_mul(u64::from(per))
+            .saturating_mul(SCAN_ROWS_PER_IMAGE);
+        if stats.work_count <= scan_rows {
+            let mut works = conn.prepare_cached(
+                "SELECT w.subscription_id, w.library_id, p.image_id, w.explicit
+                 FROM received_work w
+                 JOIN received_page p ON p.library_id = w.library_id AND p.source = w.source
+                                      AND p.work_id = w.work_id
                  WHERE w.outcome = 'collected' AND w.subscription_id != ''
                    AND p.page = (SELECT MIN(q.page) FROM received_page q
                                  WHERE q.library_id = p.library_id AND q.source = p.source
                                    AND q.work_id = p.work_id)
-             )
-             WHERE n <= ?1
-             ORDER BY subscription_id, n",
-        )?;
-        let rows = firsts.query_map([per], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                PreviewImage {
-                    library_id: r.get(1)?,
-                    image_id: r.get(2)?,
-                    explicit: r.get(3)?,
-                },
-            ))
-        })?;
-        for row in rows {
-            let (id, image) = row?;
-            if let Ok(i) = out.binary_search_by(|p| p.subscription_id.as_str().cmp(&id)) {
-                out[i].images.push(image);
+                 ORDER BY w.subscription_id, w.received_at DESC, w.work_id DESC,
+                          w.library_id, w.source",
+            )?;
+            let rows = works.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, bool>(3)?,
+                ))
+            })?;
+            let mut position = 0;
+            let mut filled = 0;
+            for row in rows {
+                let (id, library_id, image_id, explicit) = row?;
+                while position < out.len() && out[position].subscription_id.as_str() < id.as_str() {
+                    position += 1;
+                }
+                if position == out.len() {
+                    break;
+                }
+                if out[position].subscription_id != id || out[position].images.len() >= per as usize
+                {
+                    continue;
+                }
+                out[position].images.push(PreviewImage {
+                    library_id,
+                    image_id,
+                    explicit,
+                });
+                if out[position].images.len() >= per as usize {
+                    filled += 1;
+                    if filled == out.len() {
+                        break;
+                    }
+                }
+            }
+        } else {
+            let mut first_page = conn.prepare_cached(
+                "SELECT image_id FROM received_page
+                 WHERE library_id = ?1 AND source = ?2 AND work_id = ?3
+                 ORDER BY page LIMIT 1",
+            )?;
+            let mut works = conn.prepare_cached(
+                "SELECT library_id, source, work_id, explicit
+                 FROM received_work
+                 WHERE subscription_id = ?1 AND outcome = 'collected' AND subscription_id != ''
+                 ORDER BY received_at DESC, work_id DESC, library_id, source",
+            )?;
+            for preview in &mut out {
+                let rows = works.query_map([preview.subscription_id.as_str()], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, bool>(3)?,
+                    ))
+                })?;
+                for row in rows {
+                    if preview.images.len() >= per as usize {
+                        break;
+                    }
+                    let (library_id, source, work_id, explicit) = row?;
+                    push_first_page(
+                        &mut first_page,
+                        preview,
+                        per,
+                        library_id,
+                        source,
+                        work_id,
+                        explicit,
+                    )?;
+                }
             }
         }
         Ok(out)

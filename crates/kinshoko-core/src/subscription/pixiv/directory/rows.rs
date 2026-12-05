@@ -1,7 +1,6 @@
 //! 目录的本地投影：关注名单 ∪ 本机画师订阅，合上资料、预览与收图概况。只读 SQLite。
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -11,6 +10,7 @@ use super::{
 };
 use crate::error_projection::Failure;
 use crate::library::SafeMode;
+use crate::subscription::store::ReceiptStats;
 use crate::subscription::{SourceId, Store, StoreError, Subscription};
 
 /// 关注名单里的一位画师（已在已提交的一代与正在读的这一轮之间取好）。
@@ -74,7 +74,7 @@ pub(super) fn sync_state(
 /// 一份完整的快照。`running` 是这个账号正在进行的一轮：只有它读到的页才算数。
 pub(super) fn snapshot(
     conn: &Connection,
-    receipts: &ReceiptCache,
+    received: &ReceiptStats,
     owner: &str,
     mode: SafeMode,
     running: Option<Run>,
@@ -90,10 +90,9 @@ pub(super) fn snapshot(
         .filter(|id| sync_row.as_ref().and_then(|r| r.candidate.as_ref()) == Some(id));
     let members = members(conn, owner, committed.as_deref(), candidate.as_deref())?;
     let writes = writes(conn, owner)?;
-    let received = receipts.get(conn)?;
     let rows = combine(
         conn,
-        &received,
+        received.by_subscription(),
         members,
         writes,
         committed.is_some(),
@@ -183,41 +182,6 @@ fn profiles(conn: &Connection, ids: &[&str]) -> Result<HashMap<String, Identity>
 
 /// 每条订阅收进来的页数与最后一次收图的时间，按订阅 ID。
 type Received = HashMap<String, (u32, Option<i64>)>;
-
-/// 收图概况的缓存：收图记录没变（版本号相同）时不再重算，收图记录多时这是读目录最贵的一步。
-#[derive(Default)]
-pub(super) struct ReceiptCache(Mutex<Option<(i64, Arc<Received>)>>);
-
-impl ReceiptCache {
-    fn get(&self, conn: &Connection) -> Result<Arc<Received>, rusqlite::Error> {
-        let version: i64 = conn.query_row(
-            "SELECT receipts FROM artist_directory_revision WHERE id = 1",
-            [],
-            |r| r.get(0),
-        )?;
-        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((cached, received)) = slot.as_ref()
-            && *cached == version
-        {
-            return Ok(received.clone());
-        }
-        let received = Arc::new(received(conn)?);
-        *slot = Some((version, received.clone()));
-        Ok(received)
-    }
-}
-
-fn received(conn: &Connection) -> Result<Received, rusqlite::Error> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT w.subscription_id, COUNT(*), MAX(p.received_at)
-         FROM received_page p
-         JOIN received_work w USING (library_id, source, work_id)
-         WHERE w.outcome = 'collected' AND w.subscription_id != ''
-         GROUP BY w.subscription_id",
-    )?;
-    let rows = stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
-    rows.collect()
-}
 
 /// 关注在前（Kinshoko 里刚关注的、公开、非公开），只订阅没关注的在后（按订阅先后）。
 fn combine(
