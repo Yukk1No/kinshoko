@@ -63,7 +63,7 @@ export function App() {
 }
 
 function MainWindow() {
-  const { t } = useTranslation("shell");
+  const { t } = useTranslation(["shell", "settings"]);
   useCaptureSources(() => [], -100);
   const toast = useToast();
   useDeskGroupStarted();
