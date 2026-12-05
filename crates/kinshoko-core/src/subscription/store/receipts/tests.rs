@@ -29,6 +29,8 @@ fn pages(id: &str, page_count: u32) -> WorkPages {
     }
 }
 
+mod revisions;
+
 #[test]
 fn real_v4_migration_retains_ambiguous_receipts_and_the_v5_index_survives_reopen() {
     let dir = tempfile::tempdir().unwrap();
@@ -69,7 +71,7 @@ fn real_v4_migration_retains_ambiguous_receipts_and_the_v5_index_survives_reopen
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
             .unwrap(),
-        8
+        9
     );
     let archived: String = conn
         .query_row("SELECT image_id FROM superseded_received_page", [], |row| {
@@ -422,7 +424,7 @@ fn rolled_back_receipt_changes_do_not_seed_the_stats_cache_at_the_same_version()
         // 回滚后版本号回到事务前；这条已提交更新重新用到刚才事务里的同一个版本号，
         // 但不改变 last_received_at。若事务内统计进了缓存，这里会错读成 200。
         conn.execute(
-            "UPDATE received_work SET seen = 1
+            "UPDATE received_work SET outcome = outcome
              WHERE library_id = 'lib-a' AND source = 'pixiv' AND work_id = 'work-a'",
             [],
         )
