@@ -119,7 +119,8 @@ mod tests {
             }],
         };
         let hits = Library::read_matches(&conn, &BrowseScope::All, &query, None).unwrap();
-        assert_eq!(hits, ["i1", "i2", "i3", "i4", "i5"].map(String::from).into());
+        let expected = BTreeSet::from(["i1", "i2", "i3", "i4", "i5"].map(String::from));
+        assert_eq!(hits, expected);
         let visits = calls.load(Ordering::Relaxed);
         assert!(visits <= 6, "visited source identities {visits} times");
     }

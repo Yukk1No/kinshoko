@@ -106,6 +106,32 @@ fn has_any_rating(ratings: &[ContentRating]) -> Option<String> {
     })
 }
 
+/// For an unrestricted image scan, collect matching source identities once.
+/// A folder, a bounded refinement or a compound condition can instead probe
+/// just the sources of each candidate image.
+pub(super) fn whole_library_text(needle: String, args: &mut Vec<Value>) -> String {
+    let needle = param(args, Value::Text(needle));
+    image_text(&needle, true)
+}
+
+fn image_text(needle: &str, scan_sources: bool) -> String {
+    let fields = format!(
+        "((s.note IS NOT NULL AND kinshoko_contains(s.note, {needle})) \
+          OR (s.url IS NOT NULL AND kinshoko_contains(s.url, {needle})) \
+          OR (s.source <> 'file' AND kinshoko_contains(s.location, {needle})))"
+    );
+    let source = if scan_sources {
+        format!("image.id IN (SELECT s.image_id FROM image_source s WHERE {fields})")
+    } else {
+        format!("EXISTS (SELECT 1 FROM image_source s WHERE s.image_id = image.id AND {fields})")
+    };
+    format!(
+        "(kinshoko_contains(image.original_name, {needle}) \
+          OR (image.note_manual IS NOT NULL AND kinshoko_contains(image.note_manual, {needle})) \
+          OR {source})"
+    )
+}
+
 fn non_tag_term(term: &Term, args: &mut Vec<Value>) -> Option<String> {
     Some(match term {
         Term::TaggingUnfinished => {
@@ -120,18 +146,7 @@ fn non_tag_term(term: &Term, args: &mut Vec<Value>) -> Option<String> {
             ratings,
         } => {
             let needle = param(args, Value::Text(fold(text)));
-            let mut any = vec![
-                format!("kinshoko_contains(image.original_name, {needle})"),
-                format!(
-                    "(image.note_manual IS NOT NULL AND kinshoko_contains(image.note_manual, {needle}))"
-                ),
-                format!(
-                    "EXISTS (SELECT 1 FROM image_source s WHERE s.image_id = image.id \
-                     AND ((s.note IS NOT NULL AND kinshoko_contains(s.note, {needle})) \
-                     OR (s.url IS NOT NULL AND kinshoko_contains(s.url, {needle})) \
-                     OR (s.source <> 'file' AND kinshoko_contains(s.location, {needle}))))"
-                ),
-            ];
+            let mut any = vec![image_text(&needle, false)];
             any.extend(has_any_tag(
                 tags.iter()
                     .map(|t| t.id.as_str())
