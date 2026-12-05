@@ -123,7 +123,7 @@ jobs:
     name: 前端静态检查
     runs-on: ubuntu-latest
     steps:
-      - run: echo frontend-static
+      - run: sleep 120
 
   frontend-test:
     needs: classify
