@@ -366,6 +366,7 @@ jobs:
     uses: ./.github/workflows/ci-app.yml
     permissions:
       contents: read
+      actions: read
 
   docs:
     name: 文档检查

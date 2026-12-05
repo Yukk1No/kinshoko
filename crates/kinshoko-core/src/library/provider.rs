@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 pub(crate) struct Membership {
-    pub(crate) ids: BTreeSet<String>,
+    pub(crate) ids: Arc<BTreeSet<String>>,
     pub(crate) fingerprint: [u8; 32],
 }
 
@@ -104,7 +104,7 @@ impl Library {
             hash.update(id.as_bytes());
         }
         let value = Arc::new(Membership {
-            ids,
+            ids: Arc::new(ids),
             fingerprint: hash.finalize().into(),
         });
         *cache = Some(CachedMembership {
