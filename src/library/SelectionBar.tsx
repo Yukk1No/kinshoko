@@ -73,17 +73,17 @@ export function SelectionBar({
   const reduced = useReducedMotion();
   const toast = useToast();
   const canActOnSelection = useCanActOnSelection();
-  const [purging, setPurging] = useState(false);
+  const [purgingFor, setPurgingFor] = useState<string[] | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const selectionKey = ids.join("\n");
-  const currentKey = useRef(selectionKey);
-  currentKey.current = selectionKey;
+  const currentIds = useRef(ids);
+  currentIds.current = ids;
+  const stillSelected = (picked: string[]) => {
+    const current = currentIds.current;
+    return picked === current || (picked.length === current.length && picked.every((id, index) => id === current[index]));
+  };
   // 换了选中的图片就收起永久删除的确认；在渲染中比较，换选择的这一帧就不显示旧的确认。
-  const [purgingFor, setPurgingFor] = useState(selectionKey);
-  if (purgingFor !== selectionKey) {
-    setPurgingFor(selectionKey);
-    setPurging(false);
-  }
+  const purging = purgingFor !== null && stillSelected(purgingFor);
+  if (purgingFor !== null && !purging) setPurgingFor(null);
 
   const folderLibrary = libraryId ?? acrossLibraries?.folderLibrary ?? null;
   const sidebarKey = workspaceSidebarKey(folderLibrary, safeMode);
@@ -111,17 +111,15 @@ export function SelectionBar({
     // 只在挂上时接上观察；宽度变化由观察者报告。
   }, []);
 
-  const edit = (edits: ImageEdit[], clear: boolean, only: string[] = ids) => {
+  const edit = (edits: ImageEdit[], clear: boolean, picked: string[] = ids) => {
     if (!canActOnSelection()) return;
     if (libraryId === null) {
       acrossLibraries?.edit(edits, clear);
       return;
     }
-    const key = selectionKey,
-      picked = only;
     void editImages(libraryId, picked, edits).then(
       () => {
-        if (clear && currentKey.current === key) onClear();
+        if (clear && stillSelected(ids)) onClear();
         // 移到回收站能撤销：不先确认，给一个带“撤销”的轻提示。
         if (edits.length === 1 && edits[0].kind === "delete")
           toast.show({
@@ -135,7 +133,7 @@ export function SelectionBar({
           });
       },
       (e) => {
-        if (currentKey.current === key) onError(e);
+        if (stillSelected(ids)) onError(e);
       },
     );
   };
@@ -147,16 +145,15 @@ export function SelectionBar({
       remove(ids);
       return;
     }
-    const key = selectionKey;
     void Promise.all(ids.map((id) => workspaceImage(libraryId, id))).then(
       (details) => {
-        if (currentKey.current !== key) return;
+        if (!stillSelected(ids)) return;
         const members = ids.filter((_, i) => details[i].folders.some((folder) => folder.id === folderId));
         if (members.length > 0) remove(members);
         else toast.show({ title: t("selection.notDirectlyInFolder"), tone: "info" });
       },
       (e) => {
-        if (currentKey.current === key) onError(e);
+        if (stillSelected(ids)) onError(e);
       },
     );
   };
@@ -218,7 +215,7 @@ export function SelectionBar({
     if (id === "remove" && (scope.kind === "folder" || scope.kind === "folderTree")) removeFromFolder(scope.id);
     else if (id === "restore") edit([{ kind: "restore" }], true);
     else if (id === "delete") edit([{ kind: "delete" }], true);
-    else if (id === "purge") setPurging(true);
+    else if (id === "purge") setPurgingFor(ids);
     else if (id === "clear") onClear();
   };
 
@@ -253,10 +250,10 @@ export function SelectionBar({
           ids={ids}
           safeMode={safeMode}
           onDone={() => {
-            setPurging(false);
+            setPurgingFor(null);
             onClear();
           }}
-          onCancel={() => setPurging(false)}
+          onCancel={() => setPurgingFor(null)}
           onError={toast.error}
         />
       )}

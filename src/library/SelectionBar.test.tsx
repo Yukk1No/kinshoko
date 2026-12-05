@@ -87,6 +87,33 @@ describe("多选悬浮栏（#180）", () => {
     expect(screen.queryByRole("alertdialog", { name: "永久删除" })).toBeNull();
   });
 
+  it.each([
+    { next: ["a", "b"], clears: true },
+    { next: ["b", "a"], clears: false },
+    { next: ["a", "c"], clears: false },
+  ])("写入返回后只清除提交时那组顺序相同的 ID：$next", async ({ next, clears }) => {
+    backend();
+    const onClear = vi.fn();
+    const pending = Promise.withResolvers<unknown[]>();
+    const edit = vi.fn(() => pending.promise);
+    fake.on("edit", edit);
+    const props = {
+      libraryId: "L1",
+      scope: { kind: "all" } as BrowseScope,
+      onClear,
+      reloadKey: 0,
+      left: 0,
+      onWidth: vi.fn(),
+      onError: vi.fn(),
+    };
+    const view = render(<SelectionBar {...props} ids={["a", "b"]} />);
+    fireEvent.click(screen.getByRole("button", { name: "移到回收站，Del" }));
+    await waitFor(() => expect(edit).toHaveBeenCalledOnce());
+    view.rerender(<SelectionBar {...props} ids={next} />);
+    await act(async () => pending.resolve([]));
+    expect(onClear).toHaveBeenCalledTimes(clears ? 1 : 0);
+  });
+
   it("放入文件夹弹出文件夹菜单，选中后放入；删除后取消选择", async () => {
     const edits = backend();
     const { bar, onClear } = renderBar();
