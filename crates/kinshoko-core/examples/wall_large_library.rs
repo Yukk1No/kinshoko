@@ -30,6 +30,40 @@ fn seed(path: &Path, first: i64, last: i64) -> rusqlite::Result<()> {
     tx.commit()
 }
 
+/// Prepare one cold directory for both executable versions in the native benchmark.
+fn native_fixture(root: &Path) -> Result<(), Box<dyn Error>> {
+    std::fs::create_dir(root)?;
+    let root = root.canonicalize()?;
+    let mut device = DeviceLibraries::open(&root.join("app"))?;
+    for (name, first, last) in [("a", 1, 55_000), ("b", 50_001, 100_000)] {
+        let dir = root.join(name);
+        let library = device.create(&dir, name)?;
+        seed(&dir, first, last)?;
+        let mut db = Connection::open(dir.join("library.sqlite"))?;
+        let tx = db.transaction()?;
+        for kind in 0..16 {
+            let height = 320 + 60 * kind;
+            let raster = image::RgbImage::from_fn(640, height, |x, y| {
+                image::Rgb([(x / 20) as u8, (y / 12) as u8, (kind * 15) as u8])
+            });
+            let file = format!("sample-{kind}.png");
+            raster.save(dir.join(&file))?;
+            let small = image::DynamicImage::from(raster).thumbnail(32, 32);
+            let mut p32 = std::io::Cursor::new(Vec::new());
+            small.write_to(&mut p32, image::ImageFormat::Png)?;
+            tx.execute(
+                "UPDATE image SET rel_path=?1,height=?2 WHERE seq%16=?3",
+                params![file, height, kind],
+            )?;
+            tx.execute("INSERT INTO placeholder (sha256,pipeline,mime,bytes) SELECT sha256,'v1','image/png',?1 FROM image WHERE seq%16=?2",
+                params![p32.into_inner(), kind])?;
+        }
+        tx.commit()?;
+        drop(library);
+    }
+    Ok(())
+}
+
 fn timed<T>(name: &str, f: impl FnOnce() -> T) -> T {
     let start = Instant::now();
     let value = f();
@@ -38,6 +72,13 @@ fn timed<T>(name: &str, f: impl FnOnce() -> T) -> T {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    let mut args = std::env::args_os().skip(1);
+    let export = args.next();
+    if export.as_deref() == Some(std::ffi::OsStr::new("--native-fixture")) {
+        return native_fixture(Path::new(
+            &args.next().ok_or("missing new fixture directory")?,
+        ));
+    }
     let fixture = tempfile::Builder::new()
         .prefix(".wall-bench-")
         .tempdir_in(".")?;
@@ -100,7 +141,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     let all_bytes = timed("serialize_all", || serde_json::to_vec(&all))?;
     println!("select_all_bytes={}", all_bytes.len());
-    if let Some(path) = std::env::args_os().nth(1) {
+    if let Some(path) = export {
         std::fs::write(path, &all_bytes)?;
     }
     let ten: std::collections::HashSet<_> =
