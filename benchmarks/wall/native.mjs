@@ -197,12 +197,26 @@ await run("after", after, 4562);
 
 if (historical) {
   let port = 4564;
-  for (const [label, application] of [["original", historical], ["base", before], ["head", after]]) {
-    renameSync(fixture, join(results, "used-before-" + label));
-    cpSync(original, fixture, {recursive: true});
-    for (const phase of ["initial", "restart-1", "restart-2", "restart-3"]) {
-      await run(label + "-" + phase, application, port, wallJourney);
-      port += 2;
+  const variants = {original: historical, base: before, head: after};
+  const saved = label => join(results, "journey-fixture-" + label);
+  renameSync(fixture, join(results, "used-ordinary-head"));
+  for (const label of Object.keys(variants)) cpSync(original, saved(label), {recursive: true});
+  const phases = [
+    ["initial", ["original", "base", "head"]],
+    ["restart-1", ["head", "base", "original"]],
+    ["restart-2", ["base", "original", "head"]],
+    ["restart-3", ["original", "head", "base"]],
+  ];
+  for (const [phase, order] of phases) {
+    for (const label of order) {
+      renameSync(saved(label), fixture);
+      try {
+        await run(label + "-" + phase, variants[label], port, wallJourney);
+        port += 2;
+      } finally {
+        renameSync(fixture, saved(label));
+      }
     }
   }
+  renameSync(saved("head"), fixture);
 }

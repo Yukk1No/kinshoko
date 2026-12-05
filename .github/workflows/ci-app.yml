@@ -72,33 +72,34 @@ jobs:
         run: |
           git fetch --depth=64 origin $env:WALL_BASE
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $ancestors = @(git rev-list --first-parent --max-count=64 $env:WALL_BASE)
-          $runs = gh run list --workflow ci --branch main --event push --status success --limit 64 --json databaseId,headSha | ConvertFrom-Json
-          $baseline = $runs | Where-Object {
-            if ($ancestors -notcontains $_.headSha) { return $false }
-            $name = "kinshoko-setup-$($_.headSha)"
-            $artifacts = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$($_.databaseId)/artifacts?name=$name" | ConvertFrom-Json
-            if ($LASTEXITCODE) { throw "Cannot check the baseline installer" }
-            return $artifacts.total_count -gt 0 -and !$artifacts.artifacts[0].expired
-          } | Select-Object -First 1
-          if (-not $baseline) { throw "No successful CI installer for a base ancestor" }
           New-Item -ItemType Directory .wall-run | Out-Null
-          gh run download $baseline.databaseId -n "kinshoko-setup-$($baseline.headSha)" -D .wall-run/installer
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $installer = Get-ChildItem .wall-run/installer/*-setup.exe | Select-Object -First 1
-          7z x $installer.FullName '-o.wall-run/baseline' kinshoko.exe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo run --locked --release -p kinshoko-core --example wall_large_library -- --native-fixture .wall-run/fixture
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "Baseline $($baseline.headSha) from run $($baseline.databaseId)" >> $env:GITHUB_STEP_SUMMARY
-          $registry = git show "$($baseline.headSha):src-tauri/src/command_registry.rs"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:WALL_BASE_CHUNKS = [string][bool]($registry -match 'workspace::workspace_selection_chunk,')
+          $baseSha = $env:WALL_BASE
+          $runId = 0
           $extra = @()
           if ($env:WALL_JOURNEY -eq 'true') {
-            $extra += & ./benchmarks/wall/historical.ps1
+            $extra += & ./benchmarks/wall/comparison.ps1 7efafa5962836a4c71a4e0fac52858ce9dc5f26c original
+          } else {
+            $ancestors = @(git rev-list --first-parent --max-count=64 $env:WALL_BASE)
+            $runs = gh run list --workflow ci --branch main --event push --status success --limit 64 --json databaseId,headSha | ConvertFrom-Json
+            $baseline = $runs | Where-Object {
+              if ($ancestors -notcontains $_.headSha) { return $false }
+              $name = "kinshoko-setup-$($_.headSha)"
+              $artifacts = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$($_.databaseId)/artifacts?name=$name" | ConvertFrom-Json
+              if ($LASTEXITCODE) { throw "Cannot check the baseline installer" }
+              return $artifacts.total_count -gt 0 -and !$artifacts.artifacts[0].expired
+            } | Select-Object -First 1
+            if (-not $baseline) { throw "No successful CI installer for a base ancestor" }
+            $baseSha = $baseline.headSha
+            $runId = $baseline.databaseId
           }
-          node benchmarks/wall/native.mjs .wall-run/baseline/kinshoko.exe target/release/kinshoko.exe msedgedriver.exe .wall-run/fixture @extra
+          $baseApp = & ./benchmarks/wall/comparison.ps1 $baseSha base $runId
+          cargo run --locked --release -p kinshoko-core --example wall_large_library -- --native-fixture .wall-run/fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "Baseline $baseSha" >> $env:GITHUB_STEP_SUMMARY
+          $registry = git show "${baseSha}:src-tauri/src/command_registry.rs"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:WALL_BASE_CHUNKS = [string][bool]($registry -match 'workspace::workspace_selection_chunk,')
+          node benchmarks/wall/native.mjs $baseApp target/release/kinshoko.exe msedgedriver.exe .wall-run/fixture @extra
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ($env:WALL_JOURNEY -eq 'true') { ./benchmarks/wall/restart.ps1 }
 

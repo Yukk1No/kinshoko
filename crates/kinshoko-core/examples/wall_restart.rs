@@ -29,11 +29,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         let page = workspace.browse(&device, &mut catalog, &q, true)?;
         let payload = serde_json::to_vec(&page)?;
         println!(
-            "{label}: snapshot_ms={:.3} first_page_ms={:.3} bytes={} page_sha256={:x}",
+            "{label}: snapshot_ms={:.3} first_page_ms={:.3} bytes={} page_sha256={:x} order_builds={}",
             snapshot.as_secs_f64() * 1000.0,
             started.elapsed().as_secs_f64() * 1000.0,
             payload.len(),
-            Sha256::digest(&payload)
+            Sha256::digest(&payload),
+            workspace.browse_builds()
         );
         assert_eq!(page.images, Some(100_000));
         if let Some(prev) = previous.as_ref() {

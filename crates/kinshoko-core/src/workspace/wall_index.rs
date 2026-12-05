@@ -32,7 +32,8 @@ pub(super) fn remember(
     let facts = serde_json::to_string(images)?;
     let proof = digest(facts.as_bytes());
     let saved: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM wall_inventory_proof WHERE library_id=?1 AND digest=?2)",
+        "SELECT EXISTS(SELECT 1 FROM wall_inventory_proof JOIN provider_facts USING(library_id)
+         WHERE library_id=?1 AND digest=?2)",
         params![library, proof],
         |r| r.get(0),
     )?;
