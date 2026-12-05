@@ -151,7 +151,7 @@ jobs:
 
       - name: 记录前端分片回执
         id: receipt
-        if: steps.vitest.outcome == 'success'
+        if: steps.vitest.outcome == 'success' && github.run_attempt == 1
         shell: bash
         run: |
           receipt="frontend-test|${{ github.sha }}|${{ github.run_id }}|${{ github.run_attempt }}|${{ matrix.partition }}"
@@ -159,12 +159,16 @@ jobs:
           echo "part_${{ matrix.partition }}=$receipt" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
-        if: steps.vitest.outcome == 'success'
+        if: steps.vitest.outcome == 'success' && github.run_attempt == 1
         with:
           name: ci-receipt-frontend-test-${{ matrix.partition }}-attempt-${{ github.run_attempt }}
           path: ci-receipt-frontend-test-${{ matrix.partition }}.txt
           retention-days: 1
           if-no-files-found: error
+
+      - name: 第一次尝试令第二片失败
+        if: github.run_attempt == 1 && matrix.partition == 2
+        run: exit 1
 
   app:
     name: Windows 应用
