@@ -126,7 +126,9 @@ fn restore_receipt_triggers(conn: &Connection) {
         "CREATE TRIGGER artist_directory_received_work_insert AFTER INSERT ON received_work BEGIN
              UPDATE artist_directory_revision SET revision = revision + 1, receipts = receipts + 1 WHERE id = 1;
          END;
-         CREATE TRIGGER artist_directory_received_work_update AFTER UPDATE ON received_work BEGIN
+         CREATE TRIGGER artist_directory_received_work_update
+         AFTER UPDATE OF library_id, source, work_id, subscription_id, outcome, explicit, received_at
+         ON received_work BEGIN
              UPDATE artist_directory_revision SET revision = revision + 1, receipts = receipts + 1 WHERE id = 1;
          END;
          CREATE TRIGGER artist_directory_received_work_delete AFTER DELETE ON received_work BEGIN
@@ -311,6 +313,6 @@ fn main() {
     ];
     let scenarios: Vec<_> = shapes.iter().map(scenario).collect();
     let migration = time_migration(&shapes[0]);
-    let out = serde_json::json!({ "scenarios": scenarios, "migrationToReceiptIndexes": migration });
+    let out = serde_json::json!({ "scenarios": scenarios, "migrationFromV7ToCurrent": migration });
     println!("{}", serde_json::to_string_pretty(&out).expect("json"));
 }
