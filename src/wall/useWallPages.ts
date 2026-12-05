@@ -1,5 +1,5 @@
 // 图片墙的分页浏览：从头重新浏览（reload）与读下一页（loadMore）。
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "react";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -7,7 +7,7 @@ import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { workspaceBrowse, workspaceSelectAll, isCursorExpired, isLensChanged } from "../ipc";
 import { safeTiming } from "../shell/safeTiming";
 import type { MasonryWallHandle } from "./core";
-import { PAGE, type BrowserCard, type BrowsePager } from "./wallShared";
+import { OVERSCAN, PAGE, type BrowserCard, type BrowsePager } from "./wallShared";
 import { startupWallPage } from "../startupGate";
 import { markStartup } from "../startupTiming";
 import { errorText } from "../ipc/commandError";
@@ -18,6 +18,7 @@ const MAX_RELOAD = PAGE * 4;
 
 export function useWallPages({
   coreRef,
+  columnWidth,
   setCards,
   cursor,
   setCursor,
@@ -41,6 +42,7 @@ export function useWallPages({
   setStacked,
 }: {
   coreRef: RefObject<MasonryWallHandle | null>;
+  columnWidth: number;
   setCards: Dispatch<SetStateAction<BrowserCard[]>>;
   cursor: string | null;
   setCursor: Dispatch<SetStateAction<string | null>>;
@@ -64,6 +66,9 @@ export function useWallPages({
   setStacked: Dispatch<SetStateAction<number>>;
 }) {
   const workspaceKey = JSON.stringify(workspaceScope);
+  const currentColumnWidth = useRef(columnWidth);
+  const prefetchCursor = useRef<string | null>(null);
+  currentColumnWidth.current = columnWidth;
   const clearedFor = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies(reloadKey): 重新浏览时作废在途请求（卡片保留）
   // biome-ignore lint/correctness/useExhaustiveDependencies(safeMode): 安全模式切换时作废在途请求（卡片保留）
@@ -80,6 +85,13 @@ export function useWallPages({
 
   const reloadTarget = useCallback(() => {
     const shown = shownCards.current;
+    if (!shown.length) {
+      const el = coreRef.current?.scroller();
+      const width = currentColumnWidth.current;
+      const columns = Math.ceil((el?.clientWidth || window.innerWidth) / width);
+      const rows = Math.ceil(((el?.clientHeight || window.innerHeight) + OVERSCAN) / width);
+      return Math.min(PAGE, Math.max(16, columns * rows));
+    }
     const wanted = new Set<string>();
     const anchorId = coreRef.current?.getAnchor()?.id;
     if (anchorId) wanted.add(anchorId);
@@ -127,7 +139,7 @@ export function useWallPages({
                   scope: workspaceScope,
                   conditions,
                   cursor: after,
-                  limit: PAGE,
+                  limit: after ? PAGE : Math.min(want, PAGE),
                   knownPlaceholders: knownFrom(next.length),
                   stackSets,
                 },
@@ -195,6 +207,7 @@ export function useWallPages({
             releasePage.current = true;
           }
           setCards(next);
+          prefetchCursor.current = !shown.length && next.length < PAGE ? after : null;
           setCursor(after);
           setTotal(count);
           setStacked(stacked);
@@ -277,6 +290,21 @@ export function useWallPages({
   loadMoreRef.current = () => {
     void loadMore();
   };
+  // Let the first viewport paint before fetching scroll headroom. A near-end
+  // event can win this race; loadMore and the cursor guard share that request.
+  useEffect(() => {
+    if (!cursor || prefetchCursor.current !== cursor) return;
+    const token = pager.token();
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (pager.current(token) && prefetchCursor.current === cursor) {
+          prefetchCursor.current = null;
+          loadMoreRef.current();
+        }
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [cursor, pager, loadMoreRef]);
   // biome-ignore lint/correctness/useExhaustiveDependencies(reloadKey): reloadKey 变了就从头重新浏览
   useLayoutEffect(() => {
     void reload(reloadTarget());

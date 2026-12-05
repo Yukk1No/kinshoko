@@ -42,6 +42,7 @@ use ts_rs::TS;
 struct Provider {
     registration: LibraryRegistration,
     images: Vec<ProviderImage>,
+    image_ids: std::sync::OnceLock<std::collections::HashMap<String, usize>>,
     /// Unprojected provider definitions; names are resolved by the shared catalog projection.
     vocabulary: Option<Vocabulary>,
     list: i64,
@@ -49,14 +50,13 @@ struct Provider {
 }
 struct Snapshot {
     personal_approx: Vec<crate::approx::PersonalApprox>,
-    providers: Vec<Provider>,
+    providers: Vec<std::sync::Arc<Provider>>,
     catalog: CatalogInspection,
     status: WorkspaceStatus,
     /// 快照所用的安全模式范围（#223）：`adult` 按它算出，快照的修订号也随它变。
     scope: crate::library::SafeModeScope,
     /// 有效分级在安全模式范围内的图（原图字节的 SHA-256）：安全模式开启时被封印。
     adult: BTreeSet<String>,
-    identities: BTreeMap<(String, String), String>,
     safe_vocabulary: std::sync::OnceLock<Vocabulary>,
     full_vocabulary: std::sync::OnceLock<Vocabulary>,
     safe_management_vocabulary: std::sync::OnceLock<Vocabulary>,
@@ -69,6 +69,23 @@ struct Snapshot {
     by_sha256: std::sync::OnceLock<std::collections::HashMap<String, Vec<(usize, usize)>>>,
 }
 impl Snapshot {
+    /// Resolve the original bytes only within the addressed, available provider.
+    /// The normal first page already knows its source coordinates from the browse result.
+    fn identity(&self, library_id: &str, image_id: &str) -> Option<&String> {
+        let provider = self.providers.iter().find(|p| {
+            p.registration.library.id == library_id && p.registration.unavailable.is_none()
+        })?;
+        let ids = provider.image_ids.get_or_init(|| {
+            provider
+                .images
+                .iter()
+                .enumerate()
+                .map(|(i, image)| (image.id.clone(), i))
+                .collect()
+        });
+        Some(&provider.images[*ids.get(image_id)?].sha256)
+    }
+
     fn status(&self, safe: bool) -> WorkspaceStatus {
         WorkspaceStatus {
             revision: digest(format!("{}:{safe}", self.status.revision).as_bytes()),

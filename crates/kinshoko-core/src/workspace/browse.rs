@@ -136,8 +136,7 @@ impl Workspace {
     ) -> Result<WorkspaceCard, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
         let hash = snapshot
-            .identities
-            .get(&(library_id.into(), image_id.into()))
+            .identity(library_id, image_id)
             .ok_or(Error::UnknownImage)?
             .clone();
         let adult = snapshot.adult.contains(&hash);
@@ -339,7 +338,7 @@ fn collect_rows(
             std::sync::Arc::new(found)
         };
         for image_id in found.iter() {
-            if let Some(hash) = snapshot.identities.get(&(id.clone(), image_id.clone())) {
+            if let Some(hash) = snapshot.identity(id, image_id) {
                 hashes.insert(hash.as_str());
             }
         }

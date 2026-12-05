@@ -162,8 +162,7 @@ impl ImageGate {
             }
         }
         let allowed = snapshot
-            .identities
-            .get(&(library_id.into(), image_id.into()))
+            .identity(library_id, image_id)
             .is_some_and(|hash| !safe || !snapshot.adult.contains(hash));
         let Some(library) = shown.filter(|_| allowed) else {
             return Some(Err(Error::UnknownImage));
