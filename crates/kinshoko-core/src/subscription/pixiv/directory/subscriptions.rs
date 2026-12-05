@@ -169,7 +169,8 @@ impl ArtistDirectory {
                 };
                 writes.push(ArtistSubscriptionWrite { user_id, outcome });
             }
-            let snapshot = rows::snapshot(tx, &self.receipts, &owner, mode, running, failed)?;
+            let received = self.store.receipt_stats(tx)?;
+            let snapshot = rows::snapshot(tx, &received, &owner, mode, running, failed)?;
             let subscriptions = Store::list_in(tx)?;
             Ok(ArtistSubscriptionsReceipt {
                 snapshot,

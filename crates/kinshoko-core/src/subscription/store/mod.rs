@@ -13,6 +13,8 @@ use super::{Backlog, NewSubscription, SourceId, Subscription, Target};
 mod collection;
 mod failures;
 
+use collection::ReceiptCache;
+pub(in crate::subscription) use collection::ReceiptStats;
 pub(super) use collection::{BY_HAND, Outcome, WorkKey};
 pub use collection::{PreviewImage, ReceivedImage, SubscriptionPreview};
 mod listed;
@@ -45,6 +47,9 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/0970_artist_directory.sql")),
         M::up(include_str!(
             "../migrations/0971_artist_directory_revision.sql"
+        )),
+        M::up(include_str!(
+            "../migrations/0978_subscription_receipt_indexes.sql"
         )),
     ])
 }
@@ -103,6 +108,7 @@ impl From<rusqlite_migration::Error> for StoreError {
 
 pub struct Store {
     conn: Mutex<Connection>,
+    receipt_stats: ReceiptCache,
     claims: Mutex<HashSet<(SourceId, String)>>,
     released: Condvar,
 }
@@ -117,6 +123,7 @@ impl Store {
         migrations().to_latest(&mut conn)?;
         Ok(Store {
             conn: Mutex::new(conn),
+            receipt_stats: ReceiptCache::default(),
             claims: Mutex::default(),
             released: Condvar::new(),
         })

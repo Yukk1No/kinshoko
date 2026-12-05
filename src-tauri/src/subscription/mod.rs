@@ -380,8 +380,11 @@ fn settings_not_saved(error: SettingsError) -> CommandError {
 
 #[tauri::command]
 pub async fn subscription_status(app: AppHandle) -> Result<SubscriptionStatus, CommandError> {
-    let state = require(&app)?;
-    Ok(status(&app, &state))
+    command(move || {
+        let state = require(&app)?;
+        Ok(status(&app, &state))
+    })
+    .await
 }
 
 /// 设置里的订阅开关。关掉时取消正在进行的检查，之后不再联网。
@@ -390,7 +393,7 @@ pub async fn set_subscriptions_enabled(
     app: AppHandle,
     on: bool,
 ) -> Result<SubscriptionStatus, CommandError> {
-    let state = require(&app)?;
+    require(&app)?;
     {
         let shell = app.state::<ShellState>();
         let mut shell = shell.0.lock().map_err(CommandError::system)?;
@@ -403,8 +406,12 @@ pub async fn set_subscriptions_enabled(
     if !on && let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
         let _ = window.close();
     }
-    publish(&app);
-    Ok(status(&app, &state))
+    command(move || {
+        publish(&app);
+        let state = require(&app)?;
+        Ok(status(&app, &state))
+    })
+    .await
 }
 
 /// 立即检查全部订阅（退避中仍不查）。
@@ -420,7 +427,8 @@ pub async fn subscription_check_now(app: AppHandle) -> Result<(), CommandError> 
 
 #[tauri::command]
 pub async fn subscriptions(app: AppHandle) -> Result<Vec<Subscription>, CommandError> {
-    require(&app)?.store.list().map_err(CommandError::from)
+    let store = require(&app)?.store.clone();
+    command(move || store.list().map_err(CommandError::from)).await
 }
 
 /// 每条订阅收进来的图的概况（画师页的卡片用）。安全模式开着时不含成人作品：来源标为成人的，
@@ -431,21 +439,16 @@ pub async fn subscription_previews(
     app: AppHandle,
     safe_mode: bool,
 ) -> Result<Vec<kinshoko_core::subscription::SubscriptionPreview>, CommandError> {
-    let state = require(&app)?;
+    let store = require(&app)?.store.clone();
     let safe = crate::library::effective_safe_mode(&app, safe_mode).on;
-    let mut previews = state
-        .store
-        .previews(PREVIEW_IMAGES)
-        .map_err(CommandError::from)?;
-    if !safe {
-        return Ok(previews);
-    }
-    let app = app.clone();
     command(move || {
-        for preview in &mut previews {
-            preview.images.retain(|i: &PreviewImage| {
-                !i.explicit && crate::library::image_shown(&app, &i.library_id, &i.image_id)
-            });
+        let mut previews = store.previews(PREVIEW_IMAGES).map_err(CommandError::from)?;
+        if safe {
+            for preview in &mut previews {
+                preview.images.retain(|i: &PreviewImage| {
+                    !i.explicit && crate::library::image_shown(&app, &i.library_id, &i.image_id)
+                });
+            }
         }
         Ok(previews)
     })
@@ -455,12 +458,13 @@ pub async fn subscription_previews(
 /// 画师打开了订阅页：新图标为已看，入口与托盘上的数量清零。
 #[tauri::command]
 pub async fn subscription_mark_seen(app: AppHandle) -> Result<(), CommandError> {
-    require(&app)?
-        .store
-        .mark_seen()
-        .map_err(CommandError::from)?;
-    publish(&app);
-    Ok(())
+    let store = require(&app)?.store.clone();
+    command(move || {
+        store.mark_seen().map_err(CommandError::from)?;
+        publish(&app);
+        Ok(())
+    })
+    .await
 }
 
 #[cfg(test)]

@@ -341,7 +341,6 @@ pub struct ArtistDirectory {
     store: Arc<Store>,
     account: Arc<PixivAccount>,
     runs: Mutex<Runs>,
-    receipts: rows::ReceiptCache,
 }
 
 impl ArtistDirectory {
@@ -351,7 +350,6 @@ impl ArtistDirectory {
             store,
             account,
             runs: Mutex::default(),
-            receipts: rows::ReceiptCache::default(),
         };
         // 丢不掉时也不要紧：只认运行中的这一轮读到的页，下一轮开始时还会再清。
         let _ = directory.discard_candidates();
@@ -436,7 +434,8 @@ impl ArtistDirectory {
         let owner = self.owner(epoch)?;
         let (running, failed) = runs.state_of(&owner);
         let conn = self.store.conn();
-        let snapshot = rows::snapshot(&conn, &self.receipts, &owner, mode, running, failed)?;
+        let received = self.store.receipt_stats(&conn)?;
+        let snapshot = rows::snapshot(&conn, &received, &owner, mode, running, failed)?;
         drop(conn);
         self.account.while_active(epoch, || ())?;
         Ok(snapshot)

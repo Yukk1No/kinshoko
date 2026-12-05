@@ -9,6 +9,7 @@ use crate::library::{
     ContentRating, ImageEdit, SafeMode, SafeModeScope, SubscriptionPage, TagTranslations,
 };
 use crate::search::CatalogSearch;
+use crate::subscription::store::collection::SCAN_FIRST_PAGES_SQL;
 use crate::subscription::store::{FILE, MovedPage, MovedWork, Outcome, WorkKey, migrations};
 
 const SOURCE: SourceId = SourceId::Pixiv;
@@ -68,7 +69,7 @@ fn real_v4_migration_retains_ambiguous_receipts_and_the_v5_index_survives_reopen
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
             .unwrap(),
-        7
+        8
     );
     let archived: String = conn
         .query_row("SELECT image_id FROM superseded_received_page", [], |row| {
@@ -90,6 +91,73 @@ fn real_v4_migration_retains_ambiguous_receipts_and_the_v5_index_survives_reopen
     assert!(lines.iter().any(
         |line| line.contains("SEARCH received_page") && line.contains("received_page_by_work")
     ));
+}
+
+#[test]
+fn receipt_read_indexes_survive_opening_an_old_store() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut old = rusqlite::Connection::open(dir.path().join(FILE)).unwrap();
+        migrations().to_version(&mut old, 7).unwrap();
+    }
+    let store = Store::open(dir.path()).unwrap();
+    let conn = store.conn();
+    for index in [
+        "received_work_preview_by_subscription",
+        "received_work_unread",
+    ] {
+        let sql: String = conn
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?1",
+                [index],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(sql.contains("WHERE"), "{index} should be partial: {sql}");
+    }
+
+    let plan = |sql: &str| {
+        let mut statement = conn.prepare(sql).unwrap();
+        statement
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    };
+    let per_subscription = plan(
+        "EXPLAIN QUERY PLAN SELECT library_id, source, work_id, explicit
+         FROM received_work
+         WHERE subscription_id = 's' AND outcome = 'collected' AND subscription_id != ''
+         ORDER BY received_at DESC, work_id DESC, library_id, source",
+    );
+    assert!(
+        per_subscription
+            .iter()
+            .any(|line| line.contains("received_work_preview_by_subscription")),
+        "{per_subscription:?}"
+    );
+    let scan = plan(&format!("EXPLAIN QUERY PLAN {SCAN_FIRST_PAGES_SQL}"));
+    assert!(
+        scan.iter()
+            .any(|line| line.contains("received_work_preview_by_subscription")),
+        "{scan:?}"
+    );
+    assert!(
+        scan.iter()
+            .any(|line| line.contains("SEARCH p") && line.contains("page=?")),
+        "scan path should point-lookup the first page by the complete primary key: {scan:?}"
+    );
+    let unread = plan(
+        "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM received_page p
+         JOIN received_work w USING (library_id, source, work_id)
+         WHERE w.seen = 0 AND w.outcome = 'collected' AND (0 OR w.explicit = 0)",
+    );
+    assert!(
+        unread
+            .iter()
+            .any(|line| line.contains("received_work_unread")),
+        "{unread:?}"
+    );
 }
 
 #[test]
@@ -300,4 +368,67 @@ fn resolution_uses_registration_order_exact_pages_and_effective_cross_library_ra
             .unwrap(),
         Resolution::Unavailable
     );
+}
+
+#[test]
+fn rolled_back_receipt_changes_do_not_seed_the_stats_cache_at_the_same_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    {
+        let conn = store.conn();
+        conn.execute(
+            "INSERT INTO received_work (library_id, source, work_id, subscription_id, outcome,
+                                         explicit, received_at, seen)
+             VALUES ('lib-a', 'pixiv', 'work-a', 'sub-a', 'collected', 0, 100, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO received_page (library_id, source, work_id, page, image_id,
+                                         received_at, source_page_verified)
+             VALUES ('lib-a', 'pixiv', 'work-a', 0, 'image-a', 100, 1)",
+            [],
+        )
+        .unwrap();
+    }
+    assert_eq!(store.previews(4).unwrap()[0].last_received_at, Some(100));
+    let receipt_version = |conn: &rusqlite::Connection| {
+        conn.query_row(
+            "SELECT receipts FROM artist_directory_revision WHERE id = 1",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+
+    {
+        let mut conn = store.conn();
+        let committed_version = receipt_version(&conn);
+        let transaction_version;
+        {
+            let tx = conn.transaction().unwrap();
+            tx.execute(
+                "UPDATE received_page SET received_at = 200
+                 WHERE library_id = 'lib-a' AND source = 'pixiv' AND work_id = 'work-a'",
+                [],
+            )
+            .unwrap();
+            let stats = store.receipt_stats(&tx).unwrap();
+            assert_eq!(stats.by_subscription().get("sub-a"), Some(&(1, Some(200))));
+            transaction_version = receipt_version(&tx);
+            tx.rollback().unwrap();
+        }
+        assert_eq!(receipt_version(&conn), committed_version);
+        // 回滚后版本号回到事务前；这条已提交更新重新用到刚才事务里的同一个版本号，
+        // 但不改变 last_received_at。若事务内统计进了缓存，这里会错读成 200。
+        conn.execute(
+            "UPDATE received_work SET seen = 1
+             WHERE library_id = 'lib-a' AND source = 'pixiv' AND work_id = 'work-a'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(receipt_version(&conn), transaction_version);
+    }
+
+    assert_eq!(store.previews(4).unwrap()[0].last_received_at, Some(100));
 }

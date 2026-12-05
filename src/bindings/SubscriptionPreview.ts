@@ -14,6 +14,7 @@ received: number,
  */
 lastReceivedAt: number | null, 
 /**
- * 最近收进来的几个作品的首页，从新到旧。
+ * 最近收进来的几个作品的首页，从新到旧；同毫秒并列按 `work_id` 降序、
+ * `library_id` 与 `source` 升序。
  */
 images: Array<PreviewImage>, };
