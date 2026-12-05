@@ -59,3 +59,30 @@ it("去掉注释就报出位置", () => {
   ).toEqual([]);
   expect(unexplainedSwallows("a.ts", "void f().catch((e) => undefined);\n")).toEqual(["a.ts:1"]);
 });
+
+// 按错误分支时看错误码（isErrorCode），不看文字：文字会随语言和措辞变（AGENTS.md “Frontend”）。
+const TEXT_BRANCH =
+  /\b(?:e|err|error|reason|cause|failure)\.message\b\s*(?:[!=]==?|\.(?:includes|startsWith|endsWith|match)\()|\.test\(\s*(?:String\(\s*)?(?:e|err|error|reason|cause|failure)(?:\.message)?\s*\)?\s*\)/;
+
+/** 按错误文字分支的位置。 */
+function textBranches(path: string, source: string): string[] {
+  return source.split(/\r?\n/).flatMap((line, i) => (TEXT_BRANCH.test(line) ? [`${path}:${i + 1}`] : []));
+}
+
+it("按错误码分支，不按错误文字", () => {
+  const hits = Object.entries(files).flatMap(([path, source]) =>
+    QUIET_SKIP.some((pattern) => pattern.test(path)) ? [] : textBranches(path, source),
+  );
+  expect(hits).toEqual([]);
+});
+
+it("认得出按文字分支的写法", () => {
+  const source = [
+    'if (err.message.includes("busy")) retry();',
+    'if (error.message === "gone") return;',
+    "if (/locked/.test(String(e))) wait();",
+    'if (isErrorCode(e, "busy")) retry();',
+    "show(errorText(e));",
+  ].join("\n");
+  expect(textBranches("a.ts", source)).toEqual(["a.ts:1", "a.ts:2", "a.ts:3"]);
+});

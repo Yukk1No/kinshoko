@@ -66,7 +66,7 @@ function SearchInput({ view }: { view: ArtistDirectoryView }) {
   const { t } = useTranslation("subscriptions");
   return (
     <label className="pw-dir-searchbox">
-      <SearchIcon size={15} strokeWidth={1.75} aria-hidden="true" />
+      <SearchIcon size={15} strokeWidth={1.75} trigger="none" aria-hidden="true" />
       <input
         type="search"
         className="pw-dir-search"
@@ -129,8 +129,9 @@ function ModeSwitch({ view }: { view: ArtistDirectoryView }) {
         aria-label={t("browse.gridView")}
         aria-pressed={view.mode === "grid"}
         onClick={() => view.setMode("grid")}
+        data-kubai-trigger
       >
-        <LayoutGrid size={15} strokeWidth={1.75} />
+        <LayoutGrid size={15} strokeWidth={1.75} trigger="parent" />
       </button>
       <button
         type="button"
@@ -138,8 +139,9 @@ function ModeSwitch({ view }: { view: ArtistDirectoryView }) {
         aria-label={t("browse.listView")}
         aria-pressed={view.mode === "list"}
         onClick={() => view.setMode("list")}
+        data-kubai-trigger
       >
-        <List size={15} strokeWidth={1.75} />
+        <List size={15} strokeWidth={1.75} trigger="parent" />
       </button>
     </div>
   );
@@ -181,8 +183,8 @@ function SyncState({ directory, compact = false }: { directory: DirectoryTopCont
       >
         <LoaderCircle size={13} strokeWidth={2} className="k-spinner" trigger="none" />
         {!compact && <span>{text}</span>}
-        <button type="button" aria-label={t("browse.cancelSync")} onClick={directory.onCancelSync}>
-          <X size={12} strokeWidth={2} />
+        <button type="button" aria-label={t("browse.cancelSync")} onClick={directory.onCancelSync} data-kubai-trigger>
+          <X size={12} strokeWidth={2} trigger="parent" />
         </button>
       </span>
     );

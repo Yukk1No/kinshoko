@@ -41,7 +41,7 @@ function Thumbs({ row }: { row: DirectoryArtist }) {
     <span className={empty ? "pw-dir-thumbs is-empty" : "pw-dir-thumbs"} aria-hidden="true">
       {empty ? (
         <span className="pw-dir-thumb-empty">
-          <ImageIcon size={16} strokeWidth={1.75} />
+          <ImageIcon size={16} strokeWidth={1.75} trigger="none" />
         </span>
       ) : (
         slots.map((work, index) =>
@@ -251,7 +251,7 @@ export function ArtistDirectoryCard({
         )}
         {row.follow === "none" && (
           <span className="k-pill pw-dir-unfollowed">
-            <UserRoundCheck size={12} strokeWidth={1.75} />
+            <UserRoundCheck size={12} strokeWidth={1.75} trigger="none" />
             {t("browse.notFollowed")}
           </span>
         )}
