@@ -393,20 +393,20 @@ pub async fn set_subscriptions_enabled(
     app: AppHandle,
     on: bool,
 ) -> Result<SubscriptionStatus, CommandError> {
-    require(&app)?;
-    {
-        let shell = app.state::<ShellState>();
-        let mut shell = shell.0.lock().map_err(CommandError::system)?;
-        shell
-            .settings
-            .set_subscriptions(on)
-            .map_err(settings_not_saved)?;
-        synchronize_enabled(&app, on);
-    }
-    if !on && let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
-        let _ = window.close();
-    }
     command(move || {
+        require(&app)?;
+        {
+            let shell = app.state::<ShellState>();
+            let mut shell = shell.0.lock().map_err(CommandError::system)?;
+            shell
+                .settings
+                .set_subscriptions(on)
+                .map_err(settings_not_saved)?;
+            synchronize_enabled(&app, on);
+        }
+        if !on && let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
+            let _ = window.close();
+        }
         publish(&app);
         let state = require(&app)?;
         Ok(status(&app, &state))

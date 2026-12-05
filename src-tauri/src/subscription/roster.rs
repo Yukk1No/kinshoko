@@ -12,9 +12,9 @@ use kinshoko_core::subscription::{
     NewSubscription, RANKING_TOPS, SourceError, StoreError, Subscription, SubscriptionLibraryWrite,
     SubscriptionRead,
 };
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 
-use super::{enabled, now_ms, publish, require, switched_off};
+use super::{SubscriptionState, enabled, now_ms, publish, require, switched_off};
 
 /// 订阅来源的请求没成。
 pub(super) fn source_failed(reason: SourceError) -> CommandError {
@@ -45,14 +45,20 @@ pub(super) async fn ask_pixiv<R: Runtime, T: Send + 'static>(
         Arc::new(AtomicBool::new(false)),
         Priority::Foreground,
     );
-    let result = command(move || Ok(ask(&mut source, epoch))).await?;
-    if matches!(
-        result,
-        Err(SourceError::RateLimited | SourceError::LoginExpired)
-    ) {
-        state.poke(false);
-        publish(app);
-    }
+    let worker = app.clone();
+    let result = command(move || {
+        let result = ask(&mut source, epoch);
+        if matches!(
+            result,
+            Err(SourceError::RateLimited | SourceError::LoginExpired)
+        ) {
+            let state = worker.state::<SubscriptionState>();
+            state.poke(false);
+            publish(&worker);
+        }
+        Ok(result)
+    })
+    .await?;
     result.map_err(source_failed)
 }
 
@@ -79,7 +85,7 @@ pub async fn subscription_add(
     app: AppHandle,
     subscriptions: Vec<NewSubscription>,
 ) -> Result<Vec<Subscription>, CommandError> {
-    let state = require(&app)?;
+    require(&app)?;
     if !enabled(&app) {
         return Err(switched_off());
     }
@@ -90,19 +96,22 @@ pub async fn subscription_add(
             new.target
         )));
     }
-    // 查重与写入在同一个写事务里：两处同时添加同一位画师时只加一条（目录的批量订阅也在同一个连接上）。
-    let added = state
-        .store
-        .add_all(subscriptions, now_ms())
-        .map_err(|error| match error {
-            StoreError::AlreadySubscribed => {
-                CommandError::new(ErrorKind::AlreadySubscribed, "already subscribed")
-            }
-            error => CommandError::system(error),
-        })?;
-    state.poke(false);
-    publish(&app);
-    Ok(added)
+    command(move || {
+        // 查重与写入在同一个写事务里：两处同时添加同一位画师时只加一条（目录的批量订阅也在同一个连接上）。
+        let added = require(&app)?
+            .store
+            .add_all(subscriptions, now_ms())
+            .map_err(|error| match error {
+                StoreError::AlreadySubscribed => {
+                    CommandError::new(ErrorKind::AlreadySubscribed, "already subscribed")
+                }
+                error => CommandError::system(error),
+            })?;
+        require(&app)?.poke(false);
+        publish(&app);
+        Ok(added)
+    })
+    .await
 }
 
 /// 改一条订阅收不收漫画与成人作品；榜单还可以改名次（`top`）。
@@ -119,13 +128,16 @@ pub async fn subscription_set_options<R: Runtime>(
             "unsupported ranking top: {top:?}"
         )));
     }
-    let changed = require(&app)?
-        .store
-        .set_options(&id, include_explicit, include_manga, top)
-        .map_err(CommandError::system)?;
-    // 订阅名单与画师目录的读者都重读（目录的版本号已由触发器推进）。
-    publish(&app);
-    Ok(changed)
+    command(move || {
+        let changed = require(&app)?
+            .store
+            .set_options(&id, include_explicit, include_manga, top)
+            .map_err(CommandError::system)?;
+        // 订阅名单与画师目录的读者都重读（目录的版本号已由触发器推进）。
+        publish(&app);
+        Ok(changed)
+    })
+    .await
 }
 
 fn read_of(expected: &ExpectedSubscription) -> SubscriptionRead {
@@ -155,12 +167,15 @@ pub async fn subscription_set_library(
     ids: Vec<String>,
     library_id: String,
 ) -> Result<Vec<Subscription>, CommandError> {
-    let changed = require(&app)?
-        .store
-        .set_library(&ids, &library_id)
-        .map_err(CommandError::system)?;
-    publish(&app);
-    Ok(changed)
+    command(move || {
+        let changed = require(&app)?
+            .store
+            .set_library(&ids, &library_id)
+            .map_err(CommandError::system)?;
+        publish(&app);
+        Ok(changed)
+    })
+    .await
 }
 
 /// 按各自的目标库批量改库：先逐条按调用方读到的资料库与收取范围核对，任一条被别处改过就
@@ -171,14 +186,14 @@ pub async fn subscription_set_libraries(
     changes: Vec<SubscriptionLibraryWrite>,
 ) -> Result<Vec<Subscription>, CommandError> {
     let store = require(&app)?.store.clone();
-    let changed = command(move || {
-        store
+    command(move || {
+        let changed = store
             .set_libraries_matching(&changes)
-            .map_err(cas_write_failed)
+            .map_err(cas_write_failed)?;
+        publish(&app);
+        Ok(changed)
     })
-    .await?;
-    publish(&app);
-    Ok(changed)
+    .await
 }
 
 /// 退订：删掉这条订阅，已收进图库的图留着。`expected` 给了时只有它仍按调用方读到的样子才删；
@@ -190,16 +205,18 @@ pub async fn subscription_remove(
     expected: Option<ExpectedSubscription>,
 ) -> Result<(), CommandError> {
     let store = require(&app)?.store.clone();
-    command(move || match expected {
-        Some(expected) if expected.id == id => store
-            .remove_matching(&read_of(&expected))
-            .map_err(cas_write_failed),
-        Some(_) => Err(CommandError::system(
-            "subscription expectation does not match id",
-        )),
-        None => store.remove(&id).map_err(CommandError::system),
+    command(move || {
+        match expected {
+            Some(expected) if expected.id == id => store
+                .remove_matching(&read_of(&expected))
+                .map_err(cas_write_failed),
+            Some(_) => Err(CommandError::system(
+                "subscription expectation does not match id",
+            )),
+            None => store.remove(&id).map_err(CommandError::system),
+        }?;
+        publish(&app);
+        Ok(())
     })
-    .await?;
-    publish(&app);
-    Ok(())
+    .await
 }

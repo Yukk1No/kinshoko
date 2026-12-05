@@ -127,21 +127,27 @@ async fn load(app: AppHandle, key: Key) {
         Priority::Background,
     );
     let id = key.0.clone();
-    let reply = command(move || project_detail(source.profile(&id))).await;
-    let reason = match &reply {
-        Ok(ArtistDetail::Cached { reason, .. }) => Some(&reason.kind),
-        Err(error) => Some(error.kind()),
-        Ok(ArtistDetail::Fresh { .. }) => None,
-    };
-    if matches!(
-        reason,
-        Some(ErrorKind::SubscriptionSource {
-            reason: SourceError::LoginExpired | SourceError::RateLimited,
-        })
-    ) {
-        state.poke(false);
-        publish(&app);
-    }
+    let worker = app.clone();
+    let reply = command(move || {
+        let reply = project_detail(source.profile(&id));
+        let reason = match &reply {
+            Ok(ArtistDetail::Cached { reason, .. }) => Some(&reason.kind),
+            Err(error) => Some(error.kind()),
+            Ok(ArtistDetail::Fresh { .. }) => None,
+        };
+        if matches!(
+            reason,
+            Some(ErrorKind::SubscriptionSource {
+                reason: SourceError::LoginExpired | SourceError::RateLimited,
+            })
+        ) {
+            let state = worker.state::<SubscriptionState>();
+            state.poke(false);
+            publish(&worker);
+        }
+        reply
+    })
+    .await;
     state.profile_flights.finish(&key, reply);
 }
 

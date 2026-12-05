@@ -61,13 +61,16 @@ pub async fn artist_directory_sync(
     intent: DirectoryIntent,
 ) -> Result<DirectorySync, CommandError> {
     let epoch = request_epoch(&app)?;
-    let state = require(&app)?;
-    let directory = state.directory.clone();
-    let (sync, run) = command(move || Ok(directory.start(epoch, intent, now_ms())?)).await?;
-    let launched = run.map_or(Ok(()), |run| launch(&app, &state, run));
-    publish_directory(&app, &state.directory, epoch);
-    launched?;
-    Ok(sync)
+    let directory = require(&app)?.directory.clone();
+    command(move || {
+        let state = require(&app)?;
+        let (sync, run) = directory.start(epoch, intent, now_ms())?;
+        let launched = run.map_or(Ok(()), |run| launch(&app, &state, run));
+        publish_directory(&app, &state.directory, epoch);
+        launched?;
+        Ok(sync)
+    })
+    .await
 }
 
 /// 在后台线程里读完这一轮。请求与检查线程共用节拍与退避；取消开关交给来源，等节拍时也能停下。
@@ -108,15 +111,16 @@ pub async fn artist_subscriptions_set(
     safe_mode: bool,
 ) -> Result<ArtistSubscriptionsReceipt, CommandError> {
     let epoch = request_epoch(&app)?;
-    let state = require(&app)?;
-    let directory = state.directory.clone();
+    let directory = require(&app)?.directory.clone();
     let mode = crate::library::effective_safe_mode(&app, safe_mode);
-    let receipt =
-        command(move || Ok(directory.set_subscriptions(epoch, mode, desired, now_ms())?)).await?;
-    // 新订阅马上检查；订阅名单与目录的读者都重读。
-    state.poke(false);
-    publish(&app);
-    Ok(receipt)
+    command(move || {
+        let receipt = directory.set_subscriptions(epoch, mode, desired, now_ms())?;
+        // 新订阅马上检查；订阅名单与目录的读者都重读。
+        require(&app)?.poke(false);
+        publish(&app);
+        Ok(receipt)
+    })
+    .await
 }
 
 #[cfg(test)]

@@ -81,9 +81,12 @@ pub async fn subscription_set_follow(
         Ok(epoch)
     })
     .await?;
-    let state = require(&app)?;
-    super::directory::publish_directory(&app, &state.directory, epoch);
-    Ok(())
+    command(move || {
+        let state = require(&app)?;
+        super::directory::publish_directory(&app, &state.directory, epoch);
+        Ok(())
+    })
+    .await
 }
 
 /// 把一个作品收进资料库（#461 第 3 步）：`pages` 为空时收全部页；`again` 为真时已收的页也再收一次。
@@ -122,8 +125,12 @@ pub async fn subscription_collect<R: Runtime>(
         )
     })
     .await;
-    // 补收的页会改订阅的收图概况：失败前已收的页也算，所以不论成败都推一次。
-    publish(&app);
+    // 补收的页会改订阅的收图概况：失败前已收的页也算；登录之类的早期失败也让界面重读状态。
+    command(move || {
+        publish(&app);
+        Ok(())
+    })
+    .await?;
     collected
 }
 

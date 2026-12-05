@@ -12,13 +12,36 @@ async fn run<T: Send + 'static>(action: impl FnOnce() -> T + Send + 'static) -> 
     tauri::async_runtime::spawn_blocking(action).await
 }
 
+#[cfg(test)]
+static BLOCKING_ACTIONS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn record_blocking_action(name: &'static str) {
+    BLOCKING_ACTIONS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .push(name);
+}
+
+#[cfg(test)]
+pub(crate) fn blocking_actions_for_test() -> Vec<&'static str> {
+    BLOCKING_ACTIONS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+}
+
 /// Run blocking command work off the async executor; a worker failure is a system error.
 pub(crate) async fn command<T: Send + 'static>(
     action: impl FnOnce() -> Result<T, crate::command_error::CommandError> + Send + 'static,
 ) -> Result<T, crate::command_error::CommandError> {
-    run(action)
-        .await
-        .map_err(crate::command_error::CommandError::system)?
+    run(move || {
+        #[cfg(test)]
+        record_blocking_action(std::any::type_name_of_val(&action));
+        action()
+    })
+    .await
+    .map_err(crate::command_error::CommandError::system)?
 }
 
 #[cfg(test)]
@@ -43,6 +66,16 @@ mod tests {
             serde_json::to_value(&error).unwrap(),
             serde_json::json!({ "code": "system", "detail": text })
         );
+    }
+
+    #[test]
+    fn command_runs_on_a_blocking_worker() {
+        let caller = std::thread::current().id();
+        let worker = tauri::async_runtime::block_on(super::command(|| {
+            Ok::<_, crate::command_error::CommandError>(std::thread::current().id())
+        }))
+        .unwrap();
+        assert_ne!(caller, worker);
     }
 
     /// A worker that panics is reported as a system error whose detail is its log text (#866).
