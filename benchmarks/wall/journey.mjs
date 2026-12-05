@@ -1,5 +1,7 @@
 // Executed inside the release application's WebView. Finish each action at its visible effect.
 export async function wallJourney() {
+  performance.setResourceTimingBufferSize(3000);
+  const scrollTrace = {frames: []};
   const frame = () => new Promise(requestAnimationFrame);
   async function until(label, read) {
     const deadline = performance.now() + 45_000;
@@ -29,11 +31,21 @@ export async function wallJourney() {
   const first = await until("decoded wall", cardAtCentre);
   await step("scrollToAnotherDecodedCard", async () => {
     const old = first.dataset.wallItem;
+    scrollTrace.start = performance.now();
+    scrollTrace.old = old;
+    scrollTrace.offset = wall().scrollTop;
+    scrollTrace.height = wall().clientHeight;
+    scrollTrace.mounted = wall().querySelectorAll("[data-wall-item]").length;
     wall().scrollTop += 3 * wall().clientHeight;
     await until("new decoded card after scrolling", () => {
       const card = cardAtCentre();
+      const rect = wall().getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + 0.55 * rect.width, rect.top + 0.55 * rect.height)?.closest("[data-wall-item]");
+      const img = hit?.querySelector("img");
+      scrollTrace.frames.push({time: performance.now(), hit: hit?.dataset.wallItem, image: img?.currentSrc, loaded: img?.complete, decoded: img?.naturalWidth});
       return wall().scrollTop > 0 && card && card.dataset.wallItem !== old;
     });
+    scrollTrace.end = performance.now();
   });
   await step("narrowAndRestoreViewport", async () => {
     const node = wall();
@@ -75,5 +87,5 @@ export async function wallJourney() {
       return Number((count?.getAttribute("aria-label") ?? count?.textContent ?? "").replace(/\D/g, "")) === 100_000;
     });
   });
-  return {times};
+  return {times, scrollTrace};
 }

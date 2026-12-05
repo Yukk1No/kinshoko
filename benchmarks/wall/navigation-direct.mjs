@@ -8,7 +8,7 @@ import { wallJourney } from "./journey.mjs";
 const [before, after, fixture] = process.argv.slice(2).map(p => resolve(p));
 const results = join(dirname(fixture), "native-results");
 mkdirSync(results);
-const variants = ["base-control-warm", "head-observe-warm", "head-control-warm", "base-observe-warm"];
+const variants = ["base-observe-now", "head-observe-settled", "head-observe-now", "base-observe-settled"];
 for (const name of variants) cpSync(fixture, join(results, name), {recursive: true});
 renameSync(fixture, join(results, "original"));
 const logSteps = new Map([
@@ -45,7 +45,7 @@ async function focusedCard() {
   } while (performance.now() < end);
   throw new Error("No unobscured decoded focusable card");
 }
-async function afterThumbnail(port) {
+async function afterThumbnail(port, settled) {
   const until = Date.now() + 10000;
   let target;
   do {
@@ -78,8 +78,12 @@ async function afterThumbnail(port) {
     }
     const stages = await evaluate(timeline);
     stages.focus = await evaluate(focusedCard);
+    if (settled) await delay(250);
     stages.journey = await evaluate(wallJourney);
     stages.end = await evaluate(() => performance.now());
+    stages.resources = await evaluate(() => performance.getEntriesByType("resource").map(r => ({
+      url: r.name, start: r.startTime, end: r.responseEnd, first: r.responseStart, kind: r.initiatorType,
+    })));
     return stages;
   } finally {
     socket.close();
@@ -110,7 +114,7 @@ async function direct(variant, round) {
       const marks = Object.fromEntries(events.filter(e => e.event === "took" && logSteps.has(e.step))
         .map(e => [logSteps.get(e.step), {ms: e.ms, received: Date.parse(e.at)-start}]));
       if (marks.thumbnail && marks.entry) {
-        const webview = observing ? await afterThumbnail(port++) : null;
+        const webview = observing ? await afterThumbnail(port++, variant.endsWith("settled")) : null;
         const native = events.filter(e => e.event === "took").map(e => ({step: e.step, ms: e.ms, end: Date.parse(e.at)-start}));
         const data = {launchEpoch: start, marks, native, webview};
         writeFileSync(join(results, variant + "-" + round + ".json"), JSON.stringify(data, null, 2));
