@@ -116,6 +116,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         .cloned()
         .collect();
     for _ in 0..5 {
+        let control = timed(
+            "review_via_full_result_with_serialization",
+            || -> Result<_, Box<dyn Error>> {
+                let reply = workspace.select_all(&device, &mut catalog, &query, false)?;
+                Ok(serde_json::to_vec(&reply)?)
+            },
+        )?;
+        assert_eq!(control.len(), all_bytes.len());
+        drop(control);
         let bytes = timed(
             "review_ten_with_serialization",
             || -> Result<_, Box<dyn Error>> {
