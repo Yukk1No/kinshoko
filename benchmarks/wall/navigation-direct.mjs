@@ -24,6 +24,9 @@ function timeline() {
     timeOrigin: performance.timeOrigin,
     document: fields(performance.getEntriesByType("navigation")[0]),
     assets: performance.getEntriesByType("resource").filter(r => new URL(r.name).pathname.startsWith("/assets/")).map(fields),
+    commands: performance.getEntriesByType("resource").filter(r => new URL(r.name).hostname === "ipc.localhost").map(r => ({
+      command: decodeURIComponent(new URL(r.name).pathname), start: r.startTime, end: r.responseEnd,
+    })),
     firstContentfulPaint: performance.getEntriesByName("first-contentful-paint", "paint")[0]?.startTime,
   };
 }
@@ -74,7 +77,8 @@ async function direct(variant, round) {
         .map(e => [logSteps.get(e.step), {ms: e.ms, received: Date.parse(e.at)-start}]));
       if (marks.thumbnail && marks.entry) {
         const webview = observing ? await afterThumbnail(port++) : null;
-        const data = {launchEpoch: start, marks, webview};
+        const native = events.filter(e => e.event === "took").map(e => ({step: e.step, ms: e.ms, end: Date.parse(e.at)-start}));
+        const data = {launchEpoch: start, marks, native, webview};
         writeFileSync(join(results, variant + "-" + round + ".json"), JSON.stringify(data, null, 2));
         console.log(variant, round, marks.entry.ms, webview?.document.responseStart);
         return;
