@@ -13,7 +13,11 @@ export async function wallJourney() {
   const times = {};
   const boundaries = {};
   const step = async (label, action) => {
-    if (window.__skipWallMotion && ["scrollToAnotherDecodedCard", "narrowAndRestoreViewport"].includes(label)) return;
+    if (window.__skipSearch && ["typeAndApplyEmptySearch", "clearSearchToDecodedCard"].includes(label)) return;
+    if (window.__paceBeforeSelect && label === "ctrlAToVisibleSelection") {
+      const when = boundaries.typeAndApplyEmptySearch[0] + 1500;
+      while (performance.now() < when) await frame();
+    }
     const start = performance.now();
     boundaries[label] = [start];
     await action();

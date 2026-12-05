@@ -5,10 +5,11 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { wallJourney } from "./journey.mjs";
 
-const [restore, after, fixture] = process.argv.slice(2).map(p => resolve(p));
+const [before, after, fixture] = process.argv.slice(2).map(p => resolve(p));
 const results = join(dirname(fixture), "native-results");
 mkdirSync(results);
-const variants = ["restore-observe", "head-observe", "restore-quiet-observe", "head-quiet-observe"];
+const scenarios = ["", "-paced", "-noquery"];
+const variants = scenarios.flatMap(s => ["base" + s + "-observe", "head" + s + "-observe"]);
 for (const name of variants) cpSync(fixture, join(results, name), {recursive: true});
 renameSync(fixture, join(results, "original"));
 const logSteps = new Map([
@@ -45,7 +46,7 @@ async function focusedCard() {
   } while (performance.now() < end);
   throw new Error("No unobscured decoded focusable card");
 }
-async function afterThumbnail(port, quiet) {
+async function afterThumbnail(port, variant) {
   const until = Date.now() + 10000;
   let target;
   do {
@@ -79,10 +80,14 @@ async function afterThumbnail(port, quiet) {
     await evaluate(() => { performance.setResourceTimingBufferSize(4000); return true; });
     const stages = await evaluate(timeline);
     stages.focus = await evaluate(focusedCard);
-    if (quiet) await evaluate(() => { window.__skipWallMotion = true; return true; });
+    if (variant.includes("paced")) await evaluate(() => { window.__paceBeforeSelect = true; return true; });
+    if (variant.includes("noquery")) await evaluate(() => { window.__skipSearch = true; return true; });
     stages.journey = await evaluate(wallJourney);
     stages.end = await evaluate(() => performance.now());
     stages.completedCommands = (await evaluate(timeline)).commands;
+    stages.thumbnailRequests = await evaluate(() => performance.getEntriesByType("resource")
+      .filter(r => new URL(r.name).hostname === "thumb.localhost")
+      .map(r => ({start:r.startTime, end:r.responseEnd})));
     return stages;
   } finally {
     socket.close();
@@ -92,7 +97,7 @@ async function afterThumbnail(port, quiet) {
 let port = 9570;
 async function direct(variant, round) {
   const observing = true;
-  const application = variant.startsWith("restore-") ? restore : after;
+  const application = variant.startsWith("base-") ? before : after;
   const profile = variant;
   const start = Date.now();
   const app = spawn(application, [], {
@@ -113,7 +118,7 @@ async function direct(variant, round) {
       const marks = Object.fromEntries(events.filter(e => e.event === "took" && logSteps.has(e.step))
         .map(e => [logSteps.get(e.step), {ms: e.ms, received: Date.parse(e.at)-start}]));
       if (marks.thumbnail && marks.entry) {
-        const webview = observing ? await afterThumbnail(port++, variant.includes("quiet")) : null;
+        const webview = observing ? await afterThumbnail(port++, variant) : null;
         const recorded = files.flatMap(n => readFileSync(join(logs,n),"utf8").split("\n").slice(0,-1))
           .filter(Boolean).map(line => JSON.parse(line)).filter(e => Date.parse(e.at) >= start);
         const native = recorded.filter(e => e.event === "took").map(e => ({step: e.step, ms: e.ms, end: Date.parse(e.at)-start}));
@@ -131,8 +136,11 @@ async function direct(variant, round) {
   }
 }
 for (let round = 0; round <= 8; round++) {
-  const order = variants.map((_, i) => variants[(Math.floor(round / 2) + i) % variants.length]);
-  if (round % 2 === 0) order.reverse();
+  const order = scenarios.flatMap((_, i) => {
+    const scenario = scenarios[(round + i) % scenarios.length];
+    const pair = ["base" + scenario + "-observe", "head" + scenario + "-observe"];
+    return (round + scenarios.indexOf(scenario)) % 2 ? pair : pair.reverse();
+  });
   for (const variant of order) {
     const saved = join(results, variant);
     renameSync(saved, fixture);
