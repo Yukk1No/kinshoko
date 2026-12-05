@@ -12,6 +12,19 @@ use crate::subscription::SourceError;
 
 const SCAN_ROWS_PER_IMAGE: u64 = 4;
 
+/// 扫描路径取各作品最小页；计划测试与生产调用共用这一条，防止两份 SQL 悄悄分叉。
+pub(in crate::subscription) const SCAN_FIRST_PAGES_SQL: &str =
+    "SELECT w.subscription_id, w.library_id, p.image_id, w.explicit
+                 FROM received_work w
+                 JOIN received_page p ON p.library_id = w.library_id AND p.source = w.source
+                                      AND p.work_id = w.work_id
+                 WHERE w.outcome = 'collected' AND w.subscription_id != ''
+                   AND p.page = (SELECT MIN(q.page) FROM received_page q
+                                 WHERE q.library_id = w.library_id AND q.source = w.source
+                                   AND q.work_id = w.work_id)
+                 ORDER BY w.subscription_id, w.received_at DESC, w.work_id DESC,
+                          w.library_id, w.source";
+
 /// 订阅收进来的一张图（一页），订阅页“最近收进来的图”用。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -203,18 +216,7 @@ impl Store {
             .saturating_mul(u64::from(per))
             .saturating_mul(SCAN_ROWS_PER_IMAGE);
         if stats.work_count <= scan_rows {
-            let mut works = conn.prepare_cached(
-                "SELECT w.subscription_id, w.library_id, p.image_id, w.explicit
-                 FROM received_work w
-                 JOIN received_page p ON p.library_id = w.library_id AND p.source = w.source
-                                      AND p.work_id = w.work_id
-                 WHERE w.outcome = 'collected' AND w.subscription_id != ''
-                   AND p.page = (SELECT MIN(q.page) FROM received_page q
-                                 WHERE q.library_id = w.library_id AND q.source = w.source
-                                   AND q.work_id = w.work_id)
-                 ORDER BY w.subscription_id, w.received_at DESC, w.work_id DESC,
-                          w.library_id, w.source",
-            )?;
+            let mut works = conn.prepare_cached(SCAN_FIRST_PAGES_SQL)?;
             let rows = works.query_map([], |r| {
                 Ok((
                     r.get::<_, String>(0)?,

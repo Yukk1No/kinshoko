@@ -9,6 +9,7 @@ use crate::library::{
     ContentRating, ImageEdit, SafeMode, SafeModeScope, SubscriptionPage, TagTranslations,
 };
 use crate::search::CatalogSearch;
+use crate::subscription::store::collection::SCAN_FIRST_PAGES_SQL;
 use crate::subscription::store::{FILE, MovedPage, MovedWork, Outcome, WorkKey, migrations};
 
 const SOURCE: SourceId = SourceId::Pixiv;
@@ -135,17 +136,7 @@ fn receipt_read_indexes_survive_opening_an_old_store() {
             .any(|line| line.contains("received_work_preview_by_subscription")),
         "{per_subscription:?}"
     );
-    let scan = plan(
-        "EXPLAIN QUERY PLAN SELECT w.subscription_id, w.library_id, p.image_id, w.explicit
-         FROM received_work w
-         JOIN received_page p ON p.library_id = w.library_id AND p.source = w.source
-                              AND p.work_id = w.work_id
-         WHERE w.outcome = 'collected' AND w.subscription_id != ''
-           AND p.page = (SELECT MIN(q.page) FROM received_page q
-                         WHERE q.library_id = w.library_id AND q.source = w.source
-                           AND q.work_id = w.work_id)
-         ORDER BY w.subscription_id, w.received_at DESC, w.work_id DESC, w.library_id, w.source",
-    );
+    let scan = plan(&format!("EXPLAIN QUERY PLAN {SCAN_FIRST_PAGES_SQL}"));
     assert!(
         scan.iter()
             .any(|line| line.contains("received_work_preview_by_subscription")),
