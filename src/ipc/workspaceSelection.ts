@@ -6,7 +6,9 @@ import { lib } from "./plugins";
 type Position = [row: number, page: number];
 type Library = [libraryId: string, libraryName: string];
 type Single = [id: string, width: number, height: number, adult: boolean, library: number, imageId: string];
-type Frame = [next: Position | null, libraries: Library[], leaves: (WorkspaceCard | Single)[]];
+type Frame =
+  | [next: Position | null, leaves: WorkspaceCard[]]
+  | [next: Position | null, libraries: Library[], leaves: (WorkspaceCard | Single)[]];
 
 function selectionCard(row: WorkspaceCard | Single, libraries: Library[]): WorkspaceCard {
   if (!Array.isArray(row)) return row;
@@ -38,12 +40,17 @@ export async function workspaceSelection(query: WorkspaceQuery, safeMode: boolea
     });
     if (!current()) return null;
     const stream = new Response(frame).body!.pipeThrough(new DecompressionStream("gzip"));
-    const [next, libraries, leaves]: Frame = await new Response(stream).json();
-    for (const row of leaves) {
-      const card = selectionCard(row, libraries);
-      cards.set(card.id, card);
+    const payload: Frame = await new Response(stream).json();
+    if (payload.length === 2) {
+      for (const card of payload[1]) cards.set(card.id, card);
+    } else {
+      const [, libraries, leaves] = payload;
+      for (const row of leaves) {
+        const card = selectionCard(row, libraries);
+        cards.set(card.id, card);
+      }
     }
-    start = next;
+    start = payload[0];
   } while (start);
   return current() ? cards : null;
 }
