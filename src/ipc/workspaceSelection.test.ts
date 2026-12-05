@@ -1,7 +1,54 @@
 import { expect, it } from "vitest";
 import { fakeBackend } from "../test/backend";
+import legacy from "./workspaceSelection.legacy.json";
 import { selectionFrame, workspaceCard } from "../test/workspacePage";
 import { workspaceSelection } from "./workspaceSelection";
+
+const query = {
+  scope: { kind: "all" as const },
+  conditions: { conditions: [] },
+  cursor: "query:500",
+  limit: 500,
+  knownPlaceholders: [],
+  stackSets: true,
+};
+
+// Gzip bytes produced by SelectionChunk::encode() before compact frames existed.
+function legacyBytes(frame: keyof typeof legacy) {
+  return Uint8Array.from(atob(legacy[frame]), (character) => character.charCodeAt(0)).buffer;
+}
+
+it("reads an empty frame from the pre-compact backend", async () => {
+  fakeBackend({ workspace_selection_chunk: () => legacyBytes("empty") });
+  expect(await workspaceSelection(query, true, () => true)).toEqual(new Map());
+});
+
+it("keeps the complete ordered selection across two pre-compact backend frames", async () => {
+  const starts: unknown[] = [];
+  fakeBackend({
+    workspace_selection_chunk: ({ start }) => {
+      starts.push(start);
+      return legacyBytes(start === null ? "first" : "last");
+    },
+  });
+  const leaf = (id: string, libraryId: string, width: number, adult: boolean) => {
+    const card = workspaceCard({ id, width, height: 27, adult }, libraryId);
+    card.imageId = `source-${id}`;
+    card.sources[0].imageId = card.imageId;
+    card.sources[0].libraryName = `Library ${libraryId}`;
+    return card;
+  };
+  const cover = leaf("cover", "L1", 13, false);
+  const shared = leaf("shared", "L2", 31, true);
+  shared.sources.push({ ...cover.sources[0], imageId: "source-other", matches: false, deleted: true });
+  const selected = await workspaceSelection(query, false, () => true);
+  expect(starts).toEqual([null, [2, 1]]);
+  expect([...selected!.entries()]).toEqual([
+    ["cover", cover],
+    ["shared", shared],
+    ["last", leaf("last", "L2", 19, false)],
+  ]);
+});
 
 it("restores ordered identities and complete provenance from compact and exceptional leaves", async () => {
   const ordinary = {
@@ -45,14 +92,6 @@ it("restores ordered identities and complete provenance from compact and excepti
 
 it("reads every selection chunk in order and stops fetching a superseded query", async () => {
   const card = (id: string) => workspaceCard({ id, width: 1, height: 1 });
-  const query = {
-    scope: { kind: "all" as const },
-    conditions: { conditions: [] },
-    cursor: "query:500",
-    limit: 500,
-    knownPlaceholders: [],
-    stackSets: true,
-  };
   let current = true;
   let cancelDuringRead = false;
   const calls: unknown[] = [];
