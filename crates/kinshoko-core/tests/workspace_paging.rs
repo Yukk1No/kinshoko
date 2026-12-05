@@ -1,4 +1,6 @@
 //! 工作区浏览的结果复用与大图库翻页耗时（#288）。
+#[path = "workspace_paging/text.rs"]
+mod text;
 use image::{Rgba, RgbaImage};
 use kinshoko_core::DeviceLibraries;
 use kinshoko_core::approx::BuiltinApproxTable;

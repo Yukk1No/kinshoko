@@ -70,8 +70,10 @@ impl Library {
         scope: &BrowseScope,
         tree: &ConditionTree,
     ) -> Result<std::collections::BTreeSet<String>, Error> {
-        let conn = self.inner.readers.get();
-        Self::read_matches(&conn, scope, tree)
+        if let Some(needle) = super::provider_text::literal(tree) {
+            return self.refine_text(scope, tree, needle);
+        }
+        Self::read_matches(&self.inner.readers.get(), scope, tree, None)
     }
 
     /// A special-condition cursor depends on the matching source IDs. Unrelated
@@ -97,7 +99,7 @@ impl Library {
         {
             return Ok(hit.value.clone());
         }
-        let ids = Self::read_matches(&tx, scope, tree)?;
+        let ids = Self::read_matches(&tx, scope, tree, None)?;
         let mut hash = Sha256::new();
         for id in &ids {
             hash.update((id.len() as u64).to_le_bytes());
@@ -116,17 +118,36 @@ impl Library {
         Ok(value)
     }
 
-    fn read_matches(
+    pub(super) fn read_matches(
         conn: &rusqlite::Connection,
         scope: &BrowseScope,
         tree: &ConditionTree,
+        candidates: Option<&BTreeSet<String>>,
     ) -> Result<BTreeSet<String>, Error> {
         let mut args = Vec::new();
         let scope = super::types::scope_sql(conn, scope, &mut args)?;
         let conditions = filter::sql(tree, &mut args);
-        let mut stmt = conn.prepare(&format!(
-            "SELECT id FROM image WHERE ({scope}) AND ({conditions})"
-        ))?;
+        let select = if let Some(ids) = candidates {
+            if ids.is_empty() {
+                return Ok(BTreeSet::new());
+            }
+            let params: Vec<_> = ids
+                .iter()
+                .map(|id| {
+                    args.push(rusqlite::types::Value::Text(id.clone()));
+                    format!("(?{})", args.len())
+                })
+                .collect();
+            // IN with dozens of IDs can make SQLite scan the entire live-image
+            // index. Drive the join from the bounded previous matches instead.
+            format!(
+                "WITH picked(id) AS (VALUES {}) SELECT image.id FROM picked CROSS JOIN image ON image.id=picked.id",
+                params.join(",")
+            )
+        } else {
+            "SELECT image.id FROM image".to_owned()
+        };
+        let mut stmt = conn.prepare(&format!("{select} WHERE ({scope}) AND ({conditions})"))?;
         Ok(stmt
             .query_map(params_from_iter(&args), |r| r.get(0))?
             .collect::<Result<_, _>>()?)
