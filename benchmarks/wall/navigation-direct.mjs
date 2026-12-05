@@ -45,7 +45,35 @@ async function focusedCard() {
   } while (performance.now() < end);
   throw new Error("No unobscured decoded focusable card");
 }
-async function afterThumbnail(port) {
+function observeLargeSelection() {
+  const records = [];
+  window.__selectionRecords = records;
+  window.addEventListener("keydown", function begin(event) {
+    if (event.key !== "a" || !event.ctrlKey) return;
+    window.removeEventListener("keydown", begin, true);
+    for (const method of ["sort", "join", "map", "flatMap", "filter", "every"]) {
+      const original = Array.prototype[method];
+      Array.prototype[method] = function (...args) {
+        if (this.length < 50_000) return original.apply(this, args);
+        const start = performance.now();
+        const result = original.apply(this, args);
+        const end = performance.now();
+        records.push({ method, length: this.length, start, end, stack: new Error().stack });
+        return result;
+      };
+    }
+    const original = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function(name, value) {
+      if (name !== "data-selection") return original.call(this, name, value);
+      const start = performance.now();
+      const result = original.call(this, name, value);
+      records.push({ method: "setAttribute", length: value.length, start, end: performance.now() });
+      return result;
+    };
+  }, true);
+  return true;
+}
+async function afterThumbnail(port, observeSelection) {
   const until = Date.now() + 10000;
   let target;
   do {
@@ -79,8 +107,10 @@ async function afterThumbnail(port) {
     await evaluate(() => { performance.setResourceTimingBufferSize(4000); return true; });
     const stages = await evaluate(timeline);
     stages.focus = await evaluate(focusedCard);
+    if (observeSelection) await evaluate(observeLargeSelection);
     stages.journey = await evaluate(wallJourney);
     stages.end = await evaluate(() => performance.now());
+    if (observeSelection) stages.selectionRecords = await evaluate(() => window.__selectionRecords);
     stages.completedCommands = (await evaluate(timeline)).commands;
     stages.thumbnailRequests = await evaluate(() => performance.getEntriesByType("resource")
       .filter(r => new URL(r.name).hostname === "thumb.localhost")
@@ -115,7 +145,7 @@ async function direct(variant, round) {
       const marks = Object.fromEntries(events.filter(e => e.event === "took" && logSteps.has(e.step))
         .map(e => [logSteps.get(e.step), {ms: e.ms, received: Date.parse(e.at)-start}]));
       if (marks.thumbnail && marks.entry) {
-        const webview = observing ? await afterThumbnail(port++) : null;
+        const webview = observing ? await afterThumbnail(port++, variant.startsWith("head-")) : null;
         const recorded = files.flatMap(n => readFileSync(join(logs,n),"utf8").split("\n").slice(0,-1))
           .filter(Boolean).map(line => JSON.parse(line)).filter(e => Date.parse(e.at) >= start);
         const native = recorded.filter(e => e.event === "took").map(e => ({step: e.step, ms: e.ms, end: Date.parse(e.at)-start}));
