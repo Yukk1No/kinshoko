@@ -67,7 +67,7 @@ async function setup() {
 }
 const mountedIds = () => [...document.querySelectorAll<HTMLElement>(".wall .card")].map((node) => node.dataset.id!);
 
-it("lets paged Ctrl+A finish before starting more offscreen thumbnails", async () => {
+it("keeps one offscreen thumbnail loading during paged Ctrl+A and refills after selection", async () => {
   const page = workspacePage(Array.from({ length: 501 }, (_, i) => ({ id: String(i), width: 100, height: 100 })));
   const reply = Promise.withResolvers<ArrayBuffer>();
   const backend = fakeBackend({
@@ -83,11 +83,14 @@ it("lets paged Ctrl+A finish before starting more offscreen thumbnails", async (
   const started = decoded.length;
   fireEvent.keyDown(document.querySelector(".wall .card")!, { key: "a", ctrlKey: true });
   await waitFor(() => expect(backend.calls("workspace_selection_chunk")).toHaveLength(1));
+  const nextDecodes = Promise.withResolvers<void>();
+  decode.mockReturnValue(nextDecodes.promise);
   await act(async () => firstDecodes.resolve());
-  expect(decoded).toHaveLength(started);
+  expect(decoded).toHaveLength(started + 1);
   reply.resolve(await selectionFrame(page.cards));
   await waitFor(() => expect(selected).toHaveBeenCalledWith(new Set(page.cards.map((card) => card.id))));
-  await waitFor(() => expect(decoded.length).toBeGreaterThan(started));
+  await waitFor(() => expect(decoded).toHaveLength(started + 4));
+  await act(async () => nextDecodes.resolve());
 });
 
 it("gives a distant landing its thumbnails before mounting the full scroll buffer", async () => {
