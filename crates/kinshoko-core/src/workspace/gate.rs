@@ -21,8 +21,8 @@ pub struct ImageGate {
 
 struct Published {
     snapshot: Arc<Snapshot>,
-    /// 登记表的改动计数，和取快照时它的值。
-    registry: (Arc<std::sync::atomic::AtomicU64>, u64),
+    /// Registry membership at publication, rechecked against the durable registration file.
+    registry: crate::device::RegistrationVersion,
 }
 
 /// 一个登记的资料库长期打开的只读句柄，和打开时数据库文件的标识。
@@ -73,7 +73,7 @@ impl ImageGate {
     pub(super) fn publish(
         &self,
         snapshot: Arc<Snapshot>,
-        registry: (Arc<std::sync::atomic::AtomicU64>, u64),
+        registry: crate::device::RegistrationVersion,
     ) {
         *lock(&self.published) = Some(Published { snapshot, registry });
     }
@@ -138,9 +138,7 @@ impl ImageGate {
             let published = published.as_ref()?;
             (published.snapshot.clone(), published.registry.clone())
         };
-        if registry.0.load(std::sync::atomic::Ordering::SeqCst) != registry.1
-            || snapshot.scope != scope
-        {
+        if snapshot.scope != scope || !registry.is_current().ok()? {
             return None;
         }
         let mut shown = None;

@@ -132,9 +132,9 @@ impl DeviceLibraries {
         self.device.libraries()
     }
 
-    /// 登记表的改动计数与它现在的值（#313）。
-    pub(crate) fn registry_generation(&self) -> (Arc<std::sync::atomic::AtomicU64>, u64) {
-        self.device.generation()
+    /// The authoritative membership check shared by wall publication and image delivery.
+    pub(crate) fn registration_version(&self) -> crate::device::RegistrationVersion {
+        self.device.version()
     }
 
     pub fn current(&self) -> Option<Arc<Library>> {

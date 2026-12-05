@@ -63,6 +63,15 @@ fn a_reopened_wall_reuses_the_global_order_and_rechecks_every_source() {
 
 #[test]
 fn verified_live_facts_repair_damaged_bytes_before_the_next_disconnect() {
+    reconnect_repairs_inventory(false);
+}
+
+#[test]
+fn the_same_workspace_repairs_facts_after_a_failed_offline_read() {
+    reconnect_repairs_inventory(true);
+}
+
+fn reconnect_repairs_inventory(keep_workspace: bool) {
     let dir = tempfile::tempdir().unwrap();
     let app = dir.path().join("app");
     let root = dir.path().join("lib");
@@ -73,12 +82,17 @@ fn verified_live_facts_repair_damaged_bytes_before_the_next_disconnect() {
     let id = library.info().id.clone();
     drop(library);
     drop(device);
-    let browse = || {
-        let device = DeviceLibraries::open(&app).unwrap();
-        let mut catalog = TagCatalog::open(&app).unwrap();
-        Workspace::open(&app)
-            .unwrap()
-            .browse(&device, &mut catalog, &query(), true)
+    let device = DeviceLibraries::open(&app).unwrap();
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let mut workspace = Workspace::open(&app).unwrap();
+    let mut browse = || {
+        if !keep_workspace {
+            workspace = Workspace::open(&app).unwrap();
+        }
+        let result = workspace.browse(&device, &mut catalog, &query(), true);
+        // Release OS file handles so the removable source can be moved on Windows.
+        workspace.release_readers();
+        result
     };
     assert_eq!(browse().unwrap().total, 1);
     let db = rusqlite::Connection::open(app.join("workspace.sqlite")).unwrap();
@@ -106,6 +120,75 @@ fn verified_live_facts_repair_damaged_bytes_before_the_next_disconnect() {
         .query_row("SELECT images FROM provider_facts", [], |r| r.get(0))
         .unwrap();
     assert_eq!(repaired, original);
+}
+
+#[test]
+fn one_devices_older_registration_cannot_prune_a_newer_devices_facts() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut first = DeviceLibraries::open(&app).unwrap();
+    let l = first.create(&dir.path().join("l"), "L").unwrap();
+    let image = files(dir.path(), &[&l], 12).remove(0);
+    let gate = std::sync::Arc::default();
+    let mut warm = Workspace::open_with_gate(&app, std::sync::Arc::clone(&gate)).unwrap();
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    assert_eq!(
+        warm.browse(&first, &mut catalog, &query(), true)
+            .unwrap()
+            .total,
+        1
+    );
+    let mut second = DeviceLibraries::open(&app).unwrap();
+    let x = second.create(&dir.path().join("x"), "X").unwrap();
+    let duplicate = files(dir.path(), &[&x], 12);
+    x.set_safe_mode(false);
+    x.edit(
+        &duplicate,
+        &[ImageEdit::SetRating {
+            rating: ContentRating::Explicit,
+        }],
+    )
+    .unwrap();
+    let mut latest = Workspace::open(&app).unwrap();
+    assert_eq!(
+        latest
+            .browse(&second, &mut catalog, &query(), true)
+            .unwrap()
+            .total,
+        0
+    );
+    let mut cold = Workspace::open(&app).unwrap();
+    let older_read = cold.browse(&first, &mut catalog, &query(), true);
+    let db = rusqlite::Connection::open(app.join("workspace.sqlite")).unwrap();
+    let facts: i64 = db.query_row(
+        "SELECT COUNT(*) FROM provider_facts JOIN wall_inventory_proof USING(library_id) WHERE library_id=?1",
+        [&x.info().id], |r| r.get(0),
+    ).unwrap();
+    assert_eq!(facts, 1);
+    assert!(older_read.is_err());
+    assert!(
+        gate.authorize(&l.info().id, &image, true, first.safe_mode_scope())
+            .is_none()
+    );
+    assert!(warm.browse(&first, &mut catalog, &query(), true).is_err());
+    drop(x);
+    drop(second);
+    drop(latest);
+    std::fs::rename(dir.path().join("x"), dir.path().join("offline-x")).unwrap();
+    let current = DeviceLibraries::open(&app).unwrap();
+    let page = Workspace::open(&app)
+        .unwrap()
+        .browse(&current, &mut catalog, &query(), true)
+        .unwrap();
+    assert_eq!(page.total, 0);
+    assert_eq!(
+        page.status
+            .libraries
+            .iter()
+            .filter(|source| source.unavailable.is_some())
+            .count(),
+        1
+    );
 }
 
 fn derived_failure(sql: &str) {

@@ -61,6 +61,38 @@ fn a_rejected_snapshot_preserves_the_newer_committed_inventory() {
 }
 
 #[test]
+fn registration_is_rechecked_when_a_staged_inventory_acquires_the_workspace_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut first = DeviceLibraries::open(&app).unwrap();
+    let l = first.create(&dir.path().join("l"), "L").unwrap();
+    import_tile(dir.path(), &l);
+    let mut second = DeviceLibraries::open(&app).unwrap();
+    let mut older = Workspace::open(&app).unwrap();
+    let mut newer = Workspace::open(&app).unwrap();
+    let mut first_catalog = TagCatalog::open(&app).unwrap();
+    let mut second_catalog = TagCatalog::open(&app).unwrap();
+    let result = older.build_snapshot(&first, &mut first_catalog, || {
+        let x = second.create(&dir.path().join("x"), "X").unwrap();
+        import_tile(dir.path(), &x);
+        newer.status(&second, &mut second_catalog, true).unwrap();
+    });
+    let committed: i64 = older
+        .conn
+        .query_row(
+            "SELECT COUNT(*) FROM provider_facts JOIN wall_inventory_proof USING(library_id)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(committed, 2);
+    assert!(matches!(
+        result,
+        Err(CatalogError::Library(Error::CursorExpired))
+    ));
+}
+
+#[test]
 fn an_empty_filter_on_a_restored_wall_leaves_the_source_map_unbuilt() {
     let dir = tempfile::tempdir().unwrap();
     let mut device = DeviceLibraries::open(dir.path()).unwrap();

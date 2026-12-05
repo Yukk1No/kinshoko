@@ -11,7 +11,7 @@ enum Inventory {
 }
 
 impl Workspace {
-    /// Only provider/catalog revisions and availability are read on a cache hit.
+    /// Cache hits check the authoritative registry, provider/catalog revisions and availability.
     /// Inventory, tag counts and source safety indexes rebuild only after those facts change.
     /// 提供方经长期打开的只读句柄读（[`ImageGate`]，#313），修订号每次都读，复用的句柄不掩盖变化。
     /// 取到的快照发布给缩略图请求的放行。
@@ -20,8 +20,15 @@ impl Workspace {
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
     ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
-        let registry = device.registry_generation();
-        let snapshot = self.build_snapshot(device, catalog, || {})?;
+        let (snapshot, registry) =
+            self.build_snapshot(device, catalog, || {})
+                .inspect_err(|_| {
+                    // A failed offline verification also invalidates the last online inventory.
+                    // On reconnect the live source must compare and repair the bytes on disk.
+                    self.cache = None;
+                    self.browse_cache.clear_results();
+                    self.gate.clear();
+                })?;
         self.gate.publish(snapshot.clone(), registry);
         Ok(snapshot)
     }
@@ -30,7 +37,15 @@ impl Workspace {
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
         before_inventory_transaction: impl FnOnce(),
-    ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
+    ) -> Result<(std::sync::Arc<Snapshot>, crate::device::RegistrationVersion), CatalogError> {
+        let registry = device.registration_version();
+        let confirm_registry = || -> Result<(), CatalogError> {
+            if registry.is_current()? {
+                Ok(())
+            } else {
+                Err(Error::CursorExpired.into())
+            }
+        };
         let mut readers = BTreeMap::new();
         let mut observed = Vec::new();
         let scope = device.safe_mode_scope();
@@ -64,7 +79,8 @@ impl Workspace {
         if let Some(cache) = &self.cache
             && cache.status.revision == key
         {
-            return Ok(cache.clone());
+            confirm_registry()?;
+            return Ok((cache.clone(), registry));
         }
 
         let mut inventories = Vec::with_capacity(observed.len());
@@ -158,6 +174,9 @@ impl Workspace {
                 return Err(Error::CursorExpired.into());
             }
         }
+        // Staged readers can predate another process adding a library. Check the
+        // persisted registrations while this writer can still roll back its prune.
+        confirm_registry()?;
         tx.commit()?;
         // 所有资料库的旧分组都迁过一遍以后，才决定要不要预置“发色”“瞳色”（#484）。
         // 有资料库打不开时，它的旧分组还不知道，只当作“还没迁完”：已有分组的决定照样记下。
@@ -212,6 +231,6 @@ impl Workspace {
         });
         self.browse_cache.clear_results();
         self.cache = Some(snapshot.clone());
-        Ok(snapshot)
+        Ok((snapshot, registry))
     }
 }
