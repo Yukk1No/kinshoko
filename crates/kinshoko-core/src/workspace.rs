@@ -13,6 +13,7 @@ pub use browse::PendingPage;
 mod gate;
 mod image_read;
 pub use gate::ImageGate;
+mod selection_frame;
 mod snapshot;
 mod types;
 mod wall_index;
