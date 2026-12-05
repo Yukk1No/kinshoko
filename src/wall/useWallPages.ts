@@ -1,5 +1,5 @@
 // 图片墙的分页浏览：从头重新浏览（reload）与读下一页（loadMore）。
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "react";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -67,6 +67,7 @@ export function useWallPages({
 }) {
   const workspaceKey = JSON.stringify(workspaceScope);
   const currentColumnWidth = useRef(columnWidth);
+  const prefetchCursor = useRef<string | null>(null);
   currentColumnWidth.current = columnWidth;
   const clearedFor = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies(reloadKey): 重新浏览时作废在途请求（卡片保留）
@@ -206,6 +207,7 @@ export function useWallPages({
             releasePage.current = true;
           }
           setCards(next);
+          prefetchCursor.current = !shown.length && want < PAGE ? after : null;
           setCursor(after);
           setTotal(count);
           setStacked(stacked);
@@ -288,6 +290,21 @@ export function useWallPages({
   loadMoreRef.current = () => {
     void loadMore();
   };
+  // Let the first viewport paint before fetching scroll headroom. A near-end
+  // event can win this race; loadMore and the cursor guard share that request.
+  useEffect(() => {
+    if (!cursor || prefetchCursor.current !== cursor) return;
+    const token = pager.token();
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (pager.current(token) && prefetchCursor.current === cursor) {
+          prefetchCursor.current = null;
+          loadMoreRef.current();
+        }
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [cursor, pager, loadMoreRef]);
   // biome-ignore lint/correctness/useExhaustiveDependencies(reloadKey): reloadKey 变了就从头重新浏览
   useLayoutEffect(() => {
     void reload(reloadTarget());

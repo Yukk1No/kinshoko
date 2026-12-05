@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { WorkspacePage } from "../bindings/WorkspacePage";
@@ -47,12 +47,20 @@ afterEach(() => {
 const shown = () => [...document.querySelectorAll<HTMLElement>(".card")].map((node) => node.dataset.id);
 const total = () => document.querySelector<HTMLElement>(".wall")?.dataset.total;
 
-it("opens a 1000 by 800 viewport with a bounded first request", async () => {
+it("opens a 1000 by 800 viewport with a bounded first request and prefetches after paint", async () => {
   const limits: number[] = [];
+  const nextPage = Promise.withResolvers<WorkspacePage>();
   fakeBackend({
     workspace_browse: ({ query }) => {
-      limits.push((query as { limit: number }).limit);
-      return { status: { revision: "r", libraries: [] }, cards: [card("a")], total: 1, nextCursor: null };
+      const { limit, cursor } = query as { limit: number; cursor: string | null };
+      limits.push(limit);
+      if (cursor) return nextPage.promise;
+      return {
+        status: { revision: "r", libraries: [] },
+        cards: Array.from({ length: limit }, (_, i) => ({ ...card(String(i)), height: 280 })),
+        total: 2000,
+        nextCursor: "more",
+      };
     },
   });
   render(
@@ -67,9 +75,13 @@ it("opens a 1000 by 800 viewport with a bounded first request", async () => {
     />,
   );
   await settle();
-  expect(shown()).toEqual(["a"]);
+  expect(shown()).toContain("0");
   expect(limits[0]).toBeGreaterThanOrEqual(16);
   expect(limits[0]).toBeLessThanOrEqual(64);
+  await waitFor(() => expect(limits).toEqual([limits[0], 500]));
+  await act(() =>
+    nextPage.resolve({ status: { revision: "r", libraries: [] }, cards: [], total: 2000, nextCursor: null }),
+  );
 });
 
 it.each([[], ["missing"], ["p0"], ["p1"], ["p0", "p2"], ["p0", "p1", "p2"]].map((ids) => ({ ids })))(
