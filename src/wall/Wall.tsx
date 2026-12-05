@@ -190,7 +190,7 @@ export function Wall({
     shownCards,
     publishCards,
     preservedIds: selectedRef,
-    needsSelectionValidation: selection.needsValidation,
+    missingSelection: selection.missingSelection,
     revalidateSelection: selection.revalidate,
     releasePage,
     reloadKey,

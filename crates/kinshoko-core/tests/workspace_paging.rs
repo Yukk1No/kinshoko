@@ -96,6 +96,13 @@ fn select_all_uses_the_browse_scope_and_is_not_limited_to_the_page() {
             .all(|id| selected.iter().any(|card| &card.image_id == id))
     );
     assert!(selected.iter().all(|card| card.placeholder.is_none()));
+    let requested = [selected[1].id.clone(), "absent".to_owned()].into();
+    assert_eq!(
+        workspace
+            .selection_cards(&device, &mut catalog, &query, true, Some(&requested))
+            .unwrap(),
+        selected[1..]
+    );
 
     query.scope = WorkspaceScope::All;
     assert!(

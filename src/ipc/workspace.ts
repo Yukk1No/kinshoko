@@ -59,8 +59,12 @@ export function catalogImageTags(libraryId: string, imageId: string, lang: strin
 export function workspaceBrowse(query: WorkspaceQuery, safeMode: boolean): Promise<WorkspacePage> {
   return invoke<WorkspacePage>(lib("workspace_browse"), { query, safeMode });
 }
-export function workspaceSelectAll(query: WorkspaceQuery, safeMode: boolean): Promise<WorkspaceCard[]> {
-  return invoke<WorkspaceCard[]>(lib("workspace_select_all"), { query, safeMode });
+export function workspaceSelectAll(
+  query: WorkspaceQuery,
+  safeMode: boolean,
+  selectedIds?: string[],
+): Promise<WorkspaceCard[]> {
+  return invoke<WorkspaceCard[]>(lib("workspace_select_all"), { query, safeMode, selectedIds });
 }
 export function workspaceStatus(safeMode: boolean): Promise<WorkspaceStatus> {
   return invoke<WorkspaceStatus>(lib("workspace_status"), { safeMode });

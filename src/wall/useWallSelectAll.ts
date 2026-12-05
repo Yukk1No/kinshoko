@@ -66,11 +66,11 @@ export function useWallSelectAll({
     }
     onSelectionChange(next);
   };
-  const needsValidation = useCallback((page: BrowserCard[]) => {
+  const missingSelection = useCallback((page: BrowserCard[]) => {
     const { selected, results } = live.current;
-    if (!selected.size || !results.size) return false;
+    if (!selected.size || !results.size) return [];
     const loaded = cardsById(page);
-    return [...selected].some((id) => !loaded.has(id));
+    return [...selected].filter((id) => !loaded.has(id));
   }, []);
   const revalidate = useCallback((cards: BrowserCard[]) => {
     const { selected, results, setResults } = live.current;
@@ -125,7 +125,7 @@ export function useWallSelectAll({
     canActOnSelection,
     pendingSelectAll,
     preserveTraySelection: results.size > 0,
-    needsValidation,
+    missingSelection,
     revalidate,
     actionCards: (cards: BrowserCard[]) => (results.size && selected.has(cards[0]?.id) ? selectedCards() : cards),
     selectedCards,

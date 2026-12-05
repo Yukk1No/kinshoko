@@ -29,7 +29,7 @@ export function useWallPages({
   shownCards,
   publishCards,
   preservedIds,
-  needsSelectionValidation,
+  missingSelection,
   revalidateSelection,
   releasePage,
   reloadKey,
@@ -52,7 +52,7 @@ export function useWallPages({
   shownCards: MutableRefObject<BrowserCard[]>;
   publishCards: MutableRefObject<(cards: BrowserCard[]) => void>;
   preservedIds: MutableRefObject<ReadonlySet<string>>;
-  needsSelectionValidation: (cards: BrowserCard[]) => boolean;
+  missingSelection: (cards: BrowserCard[]) => string[];
   revalidateSelection: (cards: BrowserCard[]) => void;
   releasePage: MutableRefObject<boolean>;
   reloadKey: number;
@@ -150,12 +150,20 @@ export function useWallPages({
               if (stack && stack !== target) coreRef.current?.setAnchor({ id: stack, delta: 0 });
               if (next.length >= want && !(target && !stack && !next.some((c) => c.id === target))) break;
             } while (after);
-            if (after && needsSelectionValidation(next)) {
-              selectionCards = await workspaceSelectAll(
+            while (after) {
+              selectionCards = undefined;
+              const requestedSelection = preservedIds.current;
+              const missing = missingSelection(next);
+              if (!missing.length) break;
+              const reviewed = await workspaceSelectAll(
                 { scope: workspaceScope, conditions, cursor: after, limit: PAGE, knownPlaceholders: [], stackSets },
                 safeMode,
+                missing,
               );
               if (!current()) return;
+              if (requestedSelection !== preservedIds.current) continue;
+              selectionCards = next.concat(reviewed);
+              break;
             }
           } catch (e) {
             // 有意立即重试、不等待（#839 D-M3）：游标过期是从头重读，不是等后端的事办完，不套镜像的 150ms 间隔。
@@ -207,7 +215,8 @@ export function useWallPages({
       view,
       shownCards,
       publishCards,
-      needsSelectionValidation,
+      missingSelection,
+      preservedIds,
       revalidateSelection,
       pendingRemoval,
       releasePage,
