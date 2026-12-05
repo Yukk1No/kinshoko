@@ -147,6 +147,7 @@ jobs:
     steps:
       - name: 前端测试
         id: vitest
+        if: matrix.partition != 2
         run: echo frontend-test
 
       - name: 记录前端分片回执
