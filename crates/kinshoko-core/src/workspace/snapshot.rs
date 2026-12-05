@@ -1,6 +1,15 @@
 //! 工作区快照：各提供方的清单、标签计数与安全索引，提供方与标签目录的修订号不变时复用。
 use super::*;
 
+#[cfg(test)]
+mod tests;
+
+enum Inventory {
+    Reuse(std::sync::Arc<Provider>),
+    Online(Vec<ProviderImage>, Vocabulary, wall_index::Facts),
+    Offline,
+}
+
 impl Workspace {
     /// Only provider/catalog revisions and availability are read on a cache hit.
     /// Inventory, tag counts and source safety indexes rebuild only after those facts change.
@@ -12,7 +21,7 @@ impl Workspace {
         catalog: &mut TagCatalog,
     ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
         let registry = device.registry_generation();
-        let snapshot = self.build_snapshot(device, catalog)?;
+        let snapshot = self.build_snapshot(device, catalog, || {})?;
         self.gate.publish(snapshot.clone(), registry);
         Ok(snapshot)
     }
@@ -20,6 +29,7 @@ impl Workspace {
         &mut self,
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
+        before_inventory_transaction: impl FnOnce(),
     ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
         let mut readers = BTreeMap::new();
         let mut observed = Vec::new();
@@ -57,23 +67,7 @@ impl Workspace {
             return Ok(cache.clone());
         }
 
-        let ids = device
-            .libraries()
-            .iter()
-            .map(|r| r.id.as_str())
-            .collect::<BTreeSet<_>>();
-        let cached_ids = {
-            let mut stmt = self.conn.prepare("SELECT library_id FROM provider_facts")?;
-            stmt.query_map([], |r| r.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()?
-        };
-        for id in cached_ids {
-            if !ids.contains(id.as_str()) {
-                self.conn
-                    .execute("DELETE FROM provider_facts WHERE library_id=?1", [id])?;
-            }
-        }
-        let mut providers = Vec::new();
+        let mut inventories = Vec::with_capacity(observed.len());
         for (registration, unavailable, list, revision) in &observed {
             let prior = self.cache.as_ref().and_then(|cache| {
                 cache.providers.iter().find(|p| {
@@ -83,12 +77,13 @@ impl Workspace {
                         && p.revision == *revision
                 })
             });
-            if let Some(prior) = prior {
-                providers.push(prior.clone());
+            if let Some(prior) = prior
+                && unavailable.is_none()
+            {
+                inventories.push(Inventory::Reuse(prior.clone()));
                 continue;
             }
-            let reader = readers.get(&registration.id);
-            let (images, vocabulary, inventory_digest) = if let Some(library) = reader {
+            if let Some(library) = readers.get(&registration.id) {
                 // Detached reader only, always unfiltered (see `ImageGate`).
                 catalog.synchronize(library)?;
                 let snapshot = library.provider_snapshot()?;
@@ -98,12 +93,47 @@ impl Workspace {
                 {
                     return Err(Error::CursorExpired.into());
                 }
-                let proof =
-                    wall_index::remember(&mut self.conn, &registration.id, &snapshot.images)?;
-                (snapshot.images, Some(vocabulary), proof)
+                let facts = wall_index::Facts::new(&snapshot.images)?;
+                inventories.push(Inventory::Online(snapshot.images, vocabulary, facts));
             } else {
-                let (images, proof) = wall_index::offline(&self.conn, &registration.id)?;
-                (images, None, proof)
+                inventories.push(Inventory::Offline);
+            }
+        }
+
+        // Serialize publishers across Workspace instances. Offline reads, pruning and
+        // every replacement roll back together if a source changed while we staged it.
+        before_inventory_transaction();
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let ids: BTreeSet<_> = observed.iter().map(|(r, ..)| r.id.as_str()).collect();
+        let cached_ids = {
+            let mut stmt = tx.prepare("SELECT library_id FROM provider_facts")?;
+            stmt.query_map([], |r| r.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        for id in cached_ids {
+            if !ids.contains(id.as_str()) {
+                tx.execute("DELETE FROM provider_facts WHERE library_id=?1", [id])?;
+            }
+        }
+        let mut providers = Vec::with_capacity(inventories.len());
+        for ((registration, unavailable, list, revision), inventory) in
+            observed.iter().zip(inventories)
+        {
+            let (images, vocabulary, inventory_digest) = match inventory {
+                Inventory::Reuse(prior) => {
+                    providers.push(prior);
+                    continue;
+                }
+                Inventory::Online(images, vocabulary, facts) => {
+                    let proof = facts.remember(&tx, &registration.id)?;
+                    (images, Some(vocabulary), proof)
+                }
+                Inventory::Offline => {
+                    let (images, proof) = wall_index::offline(&tx, &registration.id)?;
+                    (images, None, proof)
+                }
             };
             providers.push(std::sync::Arc::new(Provider {
                 inventory_digest,
@@ -128,6 +158,7 @@ impl Workspace {
                 return Err(Error::CursorExpired.into());
             }
         }
+        tx.commit()?;
         // 所有资料库的旧分组都迁过一遍以后，才决定要不要预置“发色”“瞳色”（#484）。
         // 有资料库打不开时，它的旧分组还不知道，只当作“还没迁完”：已有分组的决定照样记下。
         let pending = observed.iter().any(|o| o.1.is_some())
@@ -143,9 +174,8 @@ impl Workspace {
         // Bind both index kinds to the live facts, in the same order as their coordinates.
         let inventories: Vec<_> = providers.iter().map(|p| &p.inventory_digest).collect();
         let wall_proof = digest(&serde_json::to_vec(&("wall-order-v1", &key, inventories))?);
-        self.conn
-            .execute("DELETE FROM wall_index WHERE proof <> ?1", [&wall_proof])?;
-        let adult = match wall_index::read(&self.conn, wall_index::SEALED, &wall_proof)? {
+        wall_index::discard_stale(&self.conn, &wall_proof);
+        let adult = match wall_index::read(&self.conn, wall_index::SEALED, &wall_proof) {
             Some(known) => known,
             None => {
                 let sealed: BTreeSet<_> = providers
@@ -154,7 +184,7 @@ impl Workspace {
                     .filter(|i| i.effective_rating().is_some_and(|r| scope.covers(r)))
                     .map(|i| i.sha256.clone())
                     .collect();
-                wall_index::write(&self.conn, wall_index::SEALED, &wall_proof, &sealed)?;
+                wall_index::write(&self.conn, wall_index::SEALED, &wall_proof, &sealed);
                 sealed
             }
         };

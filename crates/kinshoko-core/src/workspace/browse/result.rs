@@ -199,17 +199,9 @@ impl BrowseResult {
 }
 
 impl BrowseResult {
-    pub(super) fn restore(
-        conn: &Connection,
-        slot: u8,
-        snapshot: &Arc<Snapshot>,
-    ) -> Result<Option<Self>, CatalogError> {
+    pub(super) fn restore(conn: &Connection, slot: u8, snapshot: &Arc<Snapshot>) -> Option<Self> {
         type Stored = (Vec<BrowseRow>, HashMap<String, Vec<Source>>);
-        let Some((rows, duplicates)) =
-            wall_index::read::<Stored>(conn, slot, &snapshot.wall_proof)?
-        else {
-            return Ok(None);
-        };
+        let (rows, duplicates) = wall_index::read::<Stored>(conn, slot, &snapshot.wall_proof)?;
         let providers = snapshot
             .providers
             .iter()
@@ -223,10 +215,10 @@ impl BrowseResult {
             .collect();
         let mut result = Self::new(snapshot.clone(), providers, rows);
         result.duplicates = Some(duplicates);
-        Ok(Some(result))
+        Some(result)
     }
 
-    pub(super) fn store(&self, conn: &Connection, slot: u8) -> Result<(), CatalogError> {
+    pub(super) fn store(&self, conn: &Connection, slot: u8) {
         let duplicates: HashMap<_, _> = self
             .snapshot
             .by_sha256()

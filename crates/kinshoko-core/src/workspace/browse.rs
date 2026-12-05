@@ -360,6 +360,9 @@ fn collect_rows(
         }
         providers.push(ProviderMatch::Filtered(found));
     }
+    if !all_live && hashes.is_empty() {
+        return Ok(BrowseResult::new(snapshot.clone(), providers, Vec::new()));
+    }
     let by_sha = snapshot.by_sha256();
     let rank = |(p, i): Source| {
         addition_key(

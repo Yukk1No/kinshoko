@@ -212,13 +212,13 @@ impl Workspace {
     ) -> Result<BrowseResult, CatalogError> {
         let ordinary = query.scope == WorkspaceScope::All && query.conditions.conditions.is_empty();
         let slot = 1 + u8::from(safe) * 2 + u8::from(query.stack_sets);
-        if ordinary && let Some(rows) = BrowseResult::restore(&self.conn, slot, snapshot)? {
+        if ordinary && let Some(rows) = BrowseResult::restore(&self.conn, slot, snapshot) {
             return Ok(rows);
         }
         self.browse_cache.builds += 1;
         let rows = collect_rows(snapshot, query, safe, filters, |r| self.provider(device, r))?;
         if ordinary {
-            rows.store(&self.conn, slot)?;
+            rows.store(&self.conn, slot);
         }
         Ok(rows)
     }

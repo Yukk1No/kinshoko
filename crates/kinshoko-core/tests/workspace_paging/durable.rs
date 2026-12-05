@@ -47,5 +47,171 @@ fn a_reopened_wall_reuses_the_global_order_and_rechecks_every_source() {
         .unwrap()
         .execute("UPDATE wall_index SET payload=x'5B5D'", [])
         .unwrap();
+    assert_eq!(browse(&mut catalog), (visible.clone(), 1));
+    // Valid JSON with the correct shape and a stale checksum in the order slot alone.
+    let db = rusqlite::Connection::open(app.join("workspace.sqlite")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE wall_index SET payload=CAST('[[],{}]' AS BLOB) WHERE slot=4",
+            []
+        )
+        .unwrap(),
+        1
+    );
     assert_eq!(browse(&mut catalog), (visible, 1));
+}
+
+#[test]
+fn verified_live_facts_repair_damaged_bytes_before_the_next_disconnect() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let root = dir.path().join("lib");
+    let away = dir.path().join("away");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let library = device.create(&root, "A").unwrap();
+    files(dir.path(), &[&library], 12);
+    let id = library.info().id.clone();
+    drop(library);
+    drop(device);
+    let browse = || {
+        let device = DeviceLibraries::open(&app).unwrap();
+        let mut catalog = TagCatalog::open(&app).unwrap();
+        Workspace::open(&app)
+            .unwrap()
+            .browse(&device, &mut catalog, &query(), true)
+    };
+    assert_eq!(browse().unwrap().total, 1);
+    let db = rusqlite::Connection::open(app.join("workspace.sqlite")).unwrap();
+    let (original, proof): (String, String) = db
+        .query_row(
+            "SELECT images,digest FROM provider_facts JOIN wall_inventory_proof USING(library_id)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    db.execute("UPDATE provider_facts SET images='[]'", [])
+        .unwrap();
+    db.execute(
+        "INSERT INTO wall_inventory_proof VALUES (?1,?2)",
+        (&id, proof),
+    )
+    .unwrap();
+    std::fs::rename(&root, &away).unwrap();
+    assert!(browse().is_err());
+    std::fs::rename(&away, &root).unwrap();
+    assert_eq!(browse().unwrap().total, 1);
+    std::fs::rename(&root, &away).unwrap();
+    assert_eq!(browse().unwrap().total, 0);
+    let repaired: String = db
+        .query_row("SELECT images FROM provider_facts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(repaired, original);
+}
+
+fn derived_failure(sql: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let library = device.create(&dir.path().join("lib"), "A").unwrap();
+    let visible = files(dir.path(), &[&library], 12).remove(0);
+    let hidden = files(dir.path(), &[&library], 14);
+    library.set_safe_mode(false);
+    library
+        .edit(
+            &hidden,
+            &[ImageEdit::SetRating {
+                rating: ContentRating::Explicit,
+            }],
+        )
+        .unwrap();
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let mut workspace = Workspace::open(&app).unwrap();
+    let db = rusqlite::Connection::open(app.join("workspace.sqlite")).unwrap();
+    db.execute_batch(sql).unwrap();
+    let page = workspace
+        .browse(&device, &mut catalog, &query(), true)
+        .unwrap();
+    assert_eq!(page.cards.len(), 1);
+    assert_eq!(page.total, 1);
+    assert_eq!(page.cards[0].image_id, visible);
+    assert_eq!(page.cards[0].sources[0].library_id, library.info().id);
+}
+
+#[test]
+fn a_failed_visibility_cache_write_still_returns_verified_cards() {
+    derived_failure(
+        "CREATE TRIGGER fail BEFORE INSERT ON wall_index WHEN NEW.slot=0 BEGIN SELECT RAISE(ABORT,'derived write'); END;",
+    );
+}
+
+#[test]
+fn a_failed_order_cache_write_still_returns_sorted_cards() {
+    derived_failure(
+        "CREATE TRIGGER fail BEFORE INSERT ON wall_index WHEN NEW.slot<>0 BEGIN SELECT RAISE(ABORT,'derived write'); END;",
+    );
+}
+
+#[test]
+fn a_failed_cache_prune_still_returns_verified_cards() {
+    derived_failure(
+        "INSERT INTO wall_index VALUES(0,'old',x'00',x'00'); CREATE TRIGGER fail BEFORE DELETE ON wall_index BEGIN SELECT RAISE(ABORT,'derived prune'); END;",
+    );
+}
+
+#[test]
+fn a_failed_required_proof_rolls_back_every_provider_and_reports_the_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    device.create(&dir.path().join("a"), "A").unwrap();
+    device.create(&dir.path().join("b"), "B").unwrap();
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let mut workspace = Workspace::open(&app).unwrap();
+    let db = rusqlite::Connection::open(app.join("workspace.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER fail BEFORE INSERT ON wall_inventory_proof
+         WHEN (SELECT COUNT(*) FROM provider_facts)=2
+         BEGIN SELECT RAISE(ABORT,'required proof'); END;",
+    )
+    .unwrap();
+    let error = workspace
+        .browse(&device, &mut catalog, &query(), true)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        kinshoko_core::tag_catalog::CatalogError::Storage(_)
+    ));
+    let counts: (i64, i64) = db.query_row(
+        "SELECT (SELECT COUNT(*) FROM provider_facts), (SELECT COUNT(*) FROM wall_inventory_proof)",
+        [], |r| Ok((r.get(0)?, r.get(1)?)),
+    ).unwrap();
+    assert_eq!(counts, (0, 0));
+}
+
+#[test]
+fn a_legacy_fact_writer_invalidates_proofs_on_insert_update_and_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let _workspace = Workspace::open(dir.path()).unwrap();
+    let db = rusqlite::Connection::open(dir.path().join("workspace.sqlite")).unwrap();
+    for change in [
+        "INSERT INTO provider_facts VALUES('legacy','[]')",
+        "UPDATE provider_facts SET images='[]' WHERE library_id='legacy'",
+        "INSERT OR REPLACE INTO provider_facts VALUES('legacy','[]')",
+        "DELETE FROM provider_facts WHERE library_id='legacy'",
+    ] {
+        let tx = db.unchecked_transaction().unwrap();
+        tx.execute(
+            "INSERT INTO wall_inventory_proof VALUES('legacy','old')",
+            [],
+        )
+        .unwrap();
+        tx.execute(change, []).unwrap();
+        tx.commit().unwrap();
+        let remaining: i64 = db
+            .query_row("SELECT COUNT(*) FROM wall_inventory_proof", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(remaining, 0, "{change}");
+    }
 }
