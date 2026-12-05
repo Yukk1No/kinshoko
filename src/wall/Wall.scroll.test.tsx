@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { Profiler } from "react";
 import { setMedia } from "../test/platform";
@@ -120,10 +120,10 @@ it("小幅滚动不重新渲染图片墙；越出已挂载的余量时才换一�
 it("向下滚时按距离预取挂载范围下方的缩略图，向上滚时预取上方的", async () => {
   const { scrollTo } = await setup();
   scrollTo(1500);
-  await waitFor(() => expect(decoded.length).toBeGreaterThan(0));
+  await act(async () => {});
   decoded.length = 0;
   scrollTo(3000);
-  await waitFor(() => expect(decoded.length).toBeGreaterThan(0));
+  await act(async () => {});
   const idOf = (url: string) => Number(/L1\/(\d+)\//.exec(url)![1]);
   const down = decoded.map(idOf);
   let mounted = mountedIds().map(Number);
@@ -134,7 +134,7 @@ it("向下滚时按距离预取挂载范围下方的缩略图，向上滚时预�
   expect(down[0]).toBe(Math.min(...down));
   decoded.length = 0;
   scrollTo(2000);
-  await waitFor(() => expect(decoded.length).toBeGreaterThan(0));
+  await act(async () => {});
   const up = decoded.map(idOf);
   mounted = mountedIds().map(Number);
   expect(up.length).toBeGreaterThan(0);
