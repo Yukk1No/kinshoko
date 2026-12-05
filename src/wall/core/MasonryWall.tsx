@@ -110,27 +110,30 @@ export function MasonryWall<T extends WallItem>({
   const scaledGap = gap / uiScale;
   const scaledPad = pad / uiScale;
   const scaledTarget = (previewDensity ?? density) / uiScale;
+  const trayAt = tray?.at;
+  const trayCount = tray?.count ?? 0;
+  const trayPad = (tray?.pad ?? 0) / uiScale;
 
   const normalizedSections = useMemo<readonly WallSectionInput<T>[]>(() => {
     if (sections !== undefined) {
-      if (!tray) return sections;
+      if (trayAt === undefined) return sections;
       // A multi-section wall gets its tray as the break of the section holding the host (`tray.at` is a flat index).
       let start = 0;
       return sections.map((section) => {
         const from = start;
         start += section.items.length;
-        if (tray.at < from || tray.at >= start) return section;
-        return { ...section, break: { kind: "tray", at: tray.at - from, count: tray.count, pad: tray.pad / uiScale } };
+        if (trayAt < from || trayAt >= start) return section;
+        return { ...section, break: { kind: "tray", at: trayAt - from, count: trayCount, pad: trayPad } };
       });
     }
     return [
       {
         key: "default",
         items: items ?? [],
-        break: tray ? { kind: "tray", at: tray.at, count: tray.count, pad: tray.pad / uiScale } : null,
+        break: trayAt === undefined ? null : { kind: "tray", at: trayAt, count: trayCount, pad: trayPad },
       },
     ];
-  }, [sections, items, tray, uiScale]);
+  }, [sections, items, trayAt, trayCount, trayPad]);
 
   const flatItems = useMemo(() => {
     if (singleSection) return items ?? [];
@@ -203,23 +206,27 @@ export function MasonryWall<T extends WallItem>({
     [normalizedSections],
   );
   const bandViewportHeight = usesViewportHeight ? size.height : 0;
-  const resolvedSections = useMemo(() => {
-    const inputs = normalizedSections.map((section) => {
-      let resolvedBreak: LayoutBreak | null = null;
-      if (section.break) {
-        if (section.break.kind === "band") {
-          const rawHeight = section.break.height;
-          resolvedBreak = {
-            kind: "band",
-            at: section.break.at,
-            height: typeof rawHeight === "function" ? rawHeight(bandViewportHeight) : rawHeight,
-          };
-        } else {
-          resolvedBreak = section.break;
+  const inputs = useMemo(
+    () =>
+      normalizedSections.map((section) => {
+        let resolvedBreak: LayoutBreak | null = null;
+        if (section.break) {
+          if (section.break.kind === "band") {
+            const rawHeight = section.break.height;
+            resolvedBreak = {
+              kind: "band",
+              at: section.break.at,
+              height: typeof rawHeight === "function" ? rawHeight(bandViewportHeight) : rawHeight,
+            };
+          } else {
+            resolvedBreak = section.break;
+          }
         }
-      }
-      return { key: section.key, items: toLayoutInput(section.items), break: resolvedBreak };
-    });
+        return { key: section.key, items: toLayoutInput(section.items), break: resolvedBreak };
+      }),
+    [normalizedSections, bandViewportHeight],
+  );
+  const resolvedSections = useMemo(() => {
     const result = layoutSections(
       inputs,
       { width: size.width, target: scaledTarget, gap: scaledGap, pad: scaledPad, capRatio },
@@ -228,7 +235,7 @@ export function MasonryWall<T extends WallItem>({
     );
     placedRef.current = result.sections;
     return result;
-  }, [normalizedSections, size.width, bandViewportHeight, scaledTarget, scaledGap, scaledPad, capRatio, headerHeight]);
+  }, [inputs, size.width, scaledTarget, scaledGap, scaledPad, capRatio, headerHeight]);
 
   const placed = resolvedSections.sections;
   const totalHeight = resolvedSections.totalHeight;

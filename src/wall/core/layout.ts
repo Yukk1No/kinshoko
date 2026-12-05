@@ -51,14 +51,21 @@ export function sameBox(a: Box, b: Box): boolean {
   return a === b || (a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 }
 
-type StoredSize = { w: number; h: number; inset: number };
+// Dimensions captured at layout time, including the evaluated column-dependent inset.
+const SIZE_FIELDS = 3;
+function recordSize(sizes: Float64Array, index: number, item: LayoutInputItem, inset: number) {
+  const offset = index * SIZE_FIELDS;
+  sizes[offset] = item.w;
+  sizes[offset + 1] = item.h;
+  sizes[offset + 2] = inset;
+}
 
 type MasonryMeta = {
   options: LayoutOptions;
   breakInput: LayoutBreak | null;
   count: number;
   heights: number[];
-  sizes: StoredSize[];
+  sizes: Float64Array;
   rawItems: LayoutInputItem[];
   canAppend: boolean;
 };
@@ -113,9 +120,9 @@ function canReusePrefix(
   for (let i = 0; i < meta.count; i++) {
     const item = items[i];
     if (item === meta.rawItems[i]) continue;
-    const prevSize = meta.sizes[i];
-    if (item.w !== prevSize.w || item.h !== prevSize.h) return null;
-    if ((item.inset?.(previous.columnWidth) ?? 0) !== prevSize.inset) return null;
+    const offset = i * SIZE_FIELDS;
+    if (item.w !== meta.sizes[offset] || item.h !== meta.sizes[offset + 1]) return null;
+    if ((item.inset?.(previous.columnWidth) ?? 0) !== meta.sizes[offset + 2]) return null;
   }
   return meta;
 }
@@ -137,11 +144,11 @@ export function masonry(
     const heights = reusable.heights.slice();
     const lanes = previous.lanes.map((lane) => lane.slice());
     const boxes = previous.boxes.slice();
-    const sizes = reusable.sizes.slice();
+    const sizes = new Float64Array(items.length * SIZE_FIELDS);
+    sizes.set(reusable.sizes);
     const rawItems = reusable.rawItems.slice();
-    boxes.length = items.length;
-    sizes.length = items.length;
     rawItems.length = items.length;
+    boxes.length = items.length;
     const xOf = (lane: number) => o.pad + lane * (columnWidth + o.gap);
     for (let index = reusable.count; index < items.length; index++) {
       const lane = shortestLane(heights);
@@ -150,7 +157,7 @@ export function masonry(
       boxes[index] = { x: xOf(lane), y: heights[lane], w: columnWidth, h };
       heights[lane] += h + o.gap;
       lanes[lane].push(index);
-      sizes[index] = { w: item.w, h: item.h, inset };
+      recordSize(sizes, index, item, inset);
       rawItems[index] = item;
     }
     const height = items.length ? Math.max(...heights) - o.gap + o.pad : 0;
@@ -181,7 +188,7 @@ export function masonry(
   const heights = new Array<number>(columns).fill(o.pad);
   const lanes: number[][] = Array.from({ length: columns }, () => []);
   const boxes: Box[] = new Array(items.length);
-  const sizes: StoredSize[] = new Array(items.length);
+  const sizes = new Float64Array(items.length * SIZE_FIELDS);
   const rawItems: LayoutInputItem[] = items.slice();
   const xOf = (lane: number) => o.pad + lane * (columnWidth + o.gap);
 
@@ -232,7 +239,7 @@ export function masonry(
     boxes[index] = { x: xOf(target), y: heights[target], w: columnWidth, h };
     heights[target] += h + o.gap;
     lanes[target].push(index);
-    sizes[index] = { w: item.w, h: item.h, inset };
+    recordSize(sizes, index, item, inset);
     if (index === bandAt) {
       bandReach = boxes[index].y + h;
       bandSettled = false;
@@ -324,7 +331,7 @@ function trayRows(
   o: LayoutOptions,
   pad: number,
   boxes: Box[],
-  sizes: StoredSize[],
+  sizes: Float64Array,
 ) {
   const left = o.pad + pad;
   const room = Math.max(1, o.width - left * 2);
@@ -338,7 +345,7 @@ function trayRows(
     for (const page of row) {
       const w = h / ratio(items[page]);
       boxes[page] = { x, y, w, h };
-      sizes[page] = { w: items[page].w, h: items[page].h, inset: 0 };
+      recordSize(sizes, page, items[page], 0);
       x += w + o.gap;
     }
     y += h + o.gap;
