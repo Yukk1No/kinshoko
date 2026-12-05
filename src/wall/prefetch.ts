@@ -24,7 +24,9 @@ export function createPrefetcher(
   const running = new Set<string>();
   let queue: string[] = [];
   let disposed = false;
+  let pausedWhile: (() => boolean) | null = null;
   const pump = () => {
+    if (pausedWhile?.()) return;
     while (!disposed && running.size < concurrency && queue.length) {
       const url = queue.shift()!;
       if (done.has(url) || running.has(url)) continue;
@@ -39,6 +41,14 @@ export function createPrefetcher(
     }
   };
   return {
+    pauseWhile(active: () => boolean) {
+      pausedWhile = active;
+      return () => {
+        if (pausedWhile !== active) return;
+        pausedWhile = null;
+        pump();
+      };
+    },
     want(urls: readonly string[]) {
       if (disposed) return;
       queue = urls.filter((url) => !done.has(url) && !running.has(url));

@@ -18,6 +18,7 @@ export function useWallSelectAll({
   viewerOpen,
   onSelectionChange,
   selectAllSnapshot,
+  pausePrefetchWhile,
   onError,
 }: {
   query: Pick<WorkspaceQuery, "scope" | "conditions" | "stackSets" | "cursor">;
@@ -30,6 +31,7 @@ export function useWallSelectAll({
   viewerOpen: boolean;
   onSelectionChange: WallProps["onSelectionChange"];
   selectAllSnapshot: WallProps["selectAllSnapshot"];
+  pausePrefetchWhile: (active: () => boolean) => (() => void) | undefined;
   onError: (error: unknown) => void;
 }) {
   const [localSnapshot, setLocalSnapshot] = useState<SelectAllCards>(() => new Map());
@@ -99,20 +101,23 @@ export function useWallSelectAll({
         !live.current.viewerOpen,
     };
     pending.current = request;
+    const resumePrefetch = pausePrefetchWhile(request.isCurrent);
     const finish = () => {
       const accept = request.isCurrent();
       if (pending.current === request) pending.current = null;
       return accept;
     };
-    void workspaceSelection({ ...query, limit: 4096, knownPlaceholders: [] }, safeMode, request.isCurrent).then(
-      (cards) => {
-        if (!finish() || !cards) return;
-        request.picked = pick(cards);
-      },
-      (error) => {
-        if (finish() && !isLensChanged(error)) onError(error);
-      },
-    );
+    void workspaceSelection({ ...query, limit: 4096, knownPlaceholders: [] }, safeMode, request.isCurrent)
+      .then(
+        (cards) => {
+          if (!finish() || !cards) return;
+          request.picked = pick(cards);
+        },
+        (error) => {
+          if (finish() && !isLensChanged(error)) onError(error);
+        },
+      )
+      .finally(resumePrefetch);
     return true;
   };
 
