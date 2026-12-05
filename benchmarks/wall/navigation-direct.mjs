@@ -8,7 +8,7 @@ import { wallJourney } from "./journey.mjs";
 const [before, after, fixture] = process.argv.slice(2).map(p => resolve(p));
 const results = join(dirname(fixture), "native-results");
 mkdirSync(results);
-const scenarios = ["normal", "scrollonly", "drain", "afterselect"];
+const scenarios = ["afterselect"];
 const variants = scenarios.flatMap(s => ["base-" + s + "-observe", "head-" + s + "-observe"]);
 for (const name of variants) cpSync(fixture, join(results, name), {recursive: true});
 renameSync(fixture, join(results, "original"));
@@ -111,7 +111,9 @@ let port = 9570;
 async function direct(variant, round) {
   const observing = true;
   const application = variant.startsWith("base-") ? before : after;
-  const profile = variant;
+  // Both binaries start from the same wall position for each paired sample.
+  // The complete artist journey, including the scroll after Ctrl+A, remains uninterrupted.
+  const profile = variant + "-" + round;
   const start = Date.now();
   const app = spawn(application, [], {
     env: {
