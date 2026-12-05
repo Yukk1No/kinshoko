@@ -19,7 +19,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # 观察阶段为 false：所有 job 照跑，分类器只记录候选计划；验收后改为 true。
+  # true 启用保守白名单跳过；false 时所有 job 照跑，分类器只记录候选计划。
   CI_PATH_SELECT_ENABLED: "true"
 
 jobs:
