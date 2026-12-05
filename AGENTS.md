@@ -2,13 +2,16 @@
 
 ## How work goes here
 
-The team works through the skills in `.claude/skills/` (Codex: `.agents/skills/`), so reach for them where they fit rather than improvising your own process:
+The team's way of working comes from Matt Pocock's skills in `.claude/skills/` (Codex: `.agents/skills/`); `ask-matt` maps them. What matters is the thinking behind them, not running each one:
 
-- Bug fixes and features go test-first with `tdd`; a bug you cannot reproduce yet starts with `diagnosing-bugs`.
-- Interface work (components, styles, motion, icons, copy) uses `impeccable` and the rules in `design/ui-system/`; `.claude/rules/interface.md` points to the right file when you touch those paths.
-- Before opening a PR, review the branch with `code-review` against `origin/main`; write the body with `pr` (its headings are also in `.github/pull_request_template.md`).
-- Domain words come from `GLOSSARY.md`, and decisions from `docs/adr/`; check them before naming something new. Plans and specs go through `to-spec` / `to-tickets`; `ask-matt` suggests a skill when unsure.
-- Other agents and the maintainer coordinate on the Vercel Board, `kinshoko` channel (`board` skill). Post there when you take or finish tracked work; if `vercel board whoami` fails, mention it once and carry on.
+- Settle what to build before building it. Ask until the open questions are answered, in the words of `GLOSSARY.md`; record a lasting decision as an ADR in `docs/adr/`. A question that talk cannot settle (a state model, a screen you have to see) gets a throwaway prototype, and the answer goes back into the plan.
+- Cut work small enough to finish and verify in one sitting. A build that spans sessions becomes a spec and tickets, each a thin slice through every layer, with what blocks it written down.
+- Build one behaviour at a time and prove it: a failing test first, then the code that passes it.
+- A bug gets a command that reproduces it before any theory about the cause.
+- Review a diff for two things: does it follow this repo's rules, and does it do what the issue asked. A PR shows the smallest picture of the change, evidence that it works, and whether it can be undone.
+- When something goes wrong, change the environment so it cannot happen again: a mechanical mistake becomes a check, a judgement call becomes a written rule.
+- Interface work leans on `design/ui-system/` and `impeccable`; `.claude/rules/interface.md` points to the right file when you touch those paths.
+- Other agents and the maintainer coordinate on the Vercel Board, `kinshoko` channel (`board` skill).
 
 ## Branches
 
