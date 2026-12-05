@@ -37,6 +37,14 @@ pub(super) async fn ask_pixiv<R: Runtime, T: Send + 'static>(
     app: &AppHandle<R>,
     ask: impl FnOnce(&mut PixivSource, RequestEpoch) -> Result<T, SourceError> + Send + 'static,
 ) -> Result<T, CommandError> {
+    ask_pixiv_then(app, ask, |_, _| {}).await
+}
+
+pub(super) async fn ask_pixiv_then<R: Runtime, T: Send + 'static>(
+    app: &AppHandle<R>,
+    ask: impl FnOnce(&mut PixivSource, RequestEpoch) -> Result<T, SourceError> + Send + 'static,
+    then: impl FnOnce(&AppHandle<R>, &Result<T, SourceError>) + Send + 'static,
+) -> Result<T, CommandError> {
     let epoch = request_epoch(app)?;
     let state = require(app)?;
     let mut source = PixivSource::new(
@@ -56,6 +64,7 @@ pub(super) async fn ask_pixiv<R: Runtime, T: Send + 'static>(
             state.poke(false);
             publish(&worker);
         }
+        then(&worker, &result);
         Ok(result)
     })
     .await?;
