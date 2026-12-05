@@ -113,7 +113,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         scope: Default::default(),
         conditions: Default::default(),
         cursor: None,
-        limit: 500,
+        // Match the requested viewport; the default retains the original 500-card control.
+        limit: std::env::var("WALL_FIRST_LIMIT").map_or(Ok(500), |v| v.parse())?,
         known_placeholders: vec![],
         stack_sets: true,
     };
@@ -130,6 +131,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         bytes.len()
     );
     query.cursor = first.next_cursor;
+    query.limit = 500;
     for _ in 0..5 {
         let page = timed("next_page", || {
             workspace.browse(&device, &mut catalog, &query, false)

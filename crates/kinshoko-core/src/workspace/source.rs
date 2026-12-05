@@ -114,8 +114,7 @@ impl Workspace {
             return Err(CatalogError::Projected(Box::new(reason.clone())));
         }
         let hash = snapshot
-            .identities
-            .get(&(target.library_id.clone(), target.image_id.clone()))
+            .identity(&target.library_id, &target.image_id)
             .filter(|hash| **hash == target.content_id)
             .ok_or(Error::SourceChanged)?;
         if safe && snapshot.adult.contains(hash) {

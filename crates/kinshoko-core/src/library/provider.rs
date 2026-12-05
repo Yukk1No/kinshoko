@@ -146,40 +146,6 @@ impl Library {
         let list_revision = tx.query_row("SELECT value FROM list_revision", [], |r| r.get(0))?;
         let vocabulary_revision =
             tx.query_row("SELECT value FROM vocabulary_revision", [], |r| r.get(0))?;
-        let mut names = std::collections::HashMap::<String, String>::new();
-        let mut images = {
-            let mut stmt = tx.prepare(&format!(
-                "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at FROM image ORDER BY seq DESC",
-                rating::effective_rank_sql("image.id")))?;
-            stmt.query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(7)?,
-                    ProviderImage {
-                        id: r.get(0)?,
-                        sha256: r.get(1)?,
-                        seq: r.get(2)?,
-                        imported_at: r.get(8)?,
-                        width: r.get(3)?,
-                        height: r.get(4)?,
-                        rating: r
-                            .get::<_, Option<i64>>(5)?
-                            .and_then(ContentRating::from_rank),
-                        legacy_adult: false,
-                        deleted: r.get(6)?,
-                        tags: Vec::new(),
-                        folders: Vec::new(),
-                        set: None,
-                    },
-                ))
-            })?
-            .map(|row| {
-                row.map(|(name, image)| {
-                    names.insert(image.id.clone(), name);
-                    image
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?
-        };
         let mut tags = std::collections::HashMap::<String, Vec<String>>::new();
         {
             let mut stmt = tx.prepare("SELECT image_id,tag_id FROM effective_tag")?;
@@ -211,21 +177,41 @@ impl Library {
                 sources.entry(image).or_default().push(record);
             }
         }
-        for image in &mut images {
-            image.tags = tags.remove(&image.id).unwrap_or_default();
-            image.folders = folders.remove(&image.id).unwrap_or_default();
-            let records = sources.remove(&image.id).unwrap_or_default();
-            let records: Vec<_> = records
-                .iter()
-                .map(|(source, location, url)| super::image_set::SourceRecord {
-                    source,
-                    location,
-                    url: url.as_deref(),
+        let images = {
+            let mut stmt = tx.prepare(&format!(
+                "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at FROM image ORDER BY seq DESC",
+                rating::effective_image_rank_sql()))?;
+            stmt.query_map([], |r| {
+                let id: String = r.get(0)?;
+                let name = r.get_ref(7)?.as_str()?;
+                let records = sources.remove(&id).unwrap_or_default();
+                let records: Vec<_> = records
+                    .iter()
+                    .map(|(source, location, url)| super::image_set::SourceRecord {
+                        source,
+                        location,
+                        url: url.as_deref(),
+                    })
+                    .collect();
+                Ok(ProviderImage {
+                    tags: tags.remove(&id).unwrap_or_default(),
+                    folders: folders.remove(&id).unwrap_or_default(),
+                    set: super::image_set::recognize(&records, name),
+                    id,
+                    sha256: r.get(1)?,
+                    seq: r.get(2)?,
+                    imported_at: r.get(8)?,
+                    width: r.get(3)?,
+                    height: r.get(4)?,
+                    rating: r
+                        .get::<_, Option<i64>>(5)?
+                        .and_then(ContentRating::from_rank),
+                    legacy_adult: false,
+                    deleted: r.get(6)?,
                 })
-                .collect();
-            let name = names.get(&image.id).map_or("", String::as_str);
-            image.set = super::image_set::recognize(&records, name);
-        }
+            })?
+            .collect::<Result<Vec<_>, _>>()?
+        };
         tx.finish()?;
         Ok(ProviderSnapshot {
             list_revision,
