@@ -230,8 +230,8 @@ jobs:
             node scripts/check-hardcoded-text.mjs
           fi
 
-  frontend:
-    name: 前端检查与测试
+  frontend-static:
+    name: 前端静态检查
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -252,8 +252,47 @@ jobs:
       - name: Biome 检查
         run: npm run lint
 
+  frontend-test:
+    name: 前端测试（${{ matrix.partition }}/3）
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      # Vitest 按测试文件路径的哈希分片；三片的并集仍是完整测试集，每个文件只进一片。
+      # 不在同一台机器硬加 worker 数；单台 runner 内的并行度保持 Vitest 默认值。
       - name: 前端测试
-        run: npm test
+        run: npm test -- --shard=${{ matrix.partition }}/3
+
+  frontend-test-summary:
+    name: 前端测试汇总
+    runs-on: ubuntu-latest
+    needs: frontend-test
+    if: always()
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      # needs 只能读到矩阵的汇总结果。逐片问当前 attempt 的 API：少一片、失败或被取消都不能变绿。
+      - name: 三片全部成功
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100" \
+            --paginate \
+            --jq '.jobs[] | select(.name | startswith("前端测试（") and endswith("/3）")) | [.name, .conclusion] | @tsv' \
+            > shard-results.txt
+          cat shard-results.txt
+          test "$(wc -l < shard-results.txt)" -eq 3
+          ! grep -v $'\tsuccess$' shard-results.txt | grep .
 
   app:
     name: Windows 应用
