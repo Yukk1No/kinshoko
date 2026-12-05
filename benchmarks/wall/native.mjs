@@ -1,7 +1,8 @@
 // Run on an isolated Windows session with two release executables, tauri-driver
 // on PATH, a matching Edge driver, and a freshly generated native fixture.
 import { spawn } from "node:child_process";
-import { cpSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
 import { join, resolve, dirname } from "node:path";
 import { createDriver } from "../../e2e/lib/driver.mjs";
 import { wallJourney } from "./journey.mjs";
@@ -186,13 +187,19 @@ async function run(label, application, port, operation = measure) {
     if (reply.error) throw new Error(reply.error);
     const data = {ready, ...reply.x, elapsedMs: performance.now() - start};
     const marks = await wd("POST", base + "/execute/sync", {
-      script: `return {
+      script: `const fields = entry => Object.fromEntries(["name", "startTime", "fetchStart", "workerStart",
+          "domainLookupStart", "domainLookupEnd", "connectStart", "connectEnd", "requestStart", "responseStart",
+          "responseEnd", "duration", "transferSize", "encodedBodySize", "decodedBodySize", "domInteractive",
+          "domContentLoadedEventEnd", "loadEventEnd", "nextHopProtocol"].filter(k => k in entry).map(k => [k, entry[k]]));
+        return {
+        document: fields(performance.getEntriesByType("navigation")[0]),
+        assets: performance.getEntriesByType("resource").filter(r => new URL(r.name).pathname.startsWith("/assets/") && r.startTime <= arguments[0]).map(fields),
         exit: performance.getEntriesByName("startup-exit-end", "mark")[0]?.startTime ?? null,
         paint: performance.getEntriesByName("first-paint", "paint")[0]?.startTime ?? null,
         content: performance.getEntriesByName("first-contentful-paint", "paint")[0]?.startTime ?? null,
         statusRequests: performance.getEntriesByType("resource").filter(r => r.name.includes("workspace_status"))
           .map(r => ({start: r.startTime, duration: r.duration})),
-      }`, args: [],
+      }`, args: [ready.navigationMs],
     });
     data.startup = startupMilestones(join(fixture, "app", "logs"), performance.timeOrigin + start, ready, sessionMs, marks.exit);
     data.webview = marks;
@@ -216,6 +223,56 @@ for (let round = 0; round <= 8; round++) {
     try {
       await run(label + "-" + (round ? "restart-" + round : "initial"), variants[label], port, wallJourney);
       port += 2;
+    } finally {
+      renameSync(fixture, saved(label));
+    }
+  }
+}
+
+// Start the identical release binaries directly. No automation driver, remote
+// debugging port, startup tracing or script injection is active in these samples.
+const logSteps = new Map([
+  ["首屏：页面脚本开始执行", "entry"],
+  ["首屏：资料库打开（“正在打开图库”结束）", "library"],
+  ["首屏：图片墙拿到第一页", "page"],
+  ["首屏：第 1 张缩略图显示", "thumbnail"],
+]);
+async function direct(label, application) {
+  const start = Date.now();
+  const app = spawn(application, [], {
+    env: {...process.env, KINSHOKO_DATA_DIR: join(fixture, "app"), KINSHOKO_SKIP_AUTOSTART: "1",
+      KINSHOKO_INTERFACE_LANG: "en", WEBVIEW2_USER_DATA_FOLDER: join(results, label + "-webview")},
+    windowsHide: true, stdio: "inherit",
+  });
+  const exited = once(app, "exit");
+  try {
+    const logs = join(fixture, "app", "logs");
+    const until = start + 60000;
+    while (Date.now() < until) {
+      if (app.exitCode !== null) throw new Error("Premature exit in " + label + ": " + app.exitCode);
+      const events = readdirSync(logs).filter(n => n.startsWith("run-") && n.endsWith(".jsonl"))
+        .flatMap(n => readFileSync(join(logs, n), "utf8").split("\n").slice(0, -1))
+        .filter(Boolean).map(line => JSON.parse(line)).filter(e => Date.parse(e.at) >= start);
+      const timings = Object.fromEntries(events.filter(e => e.event === "took" && logSteps.has(e.step))
+        .map(e => [logSteps.get(e.step), {fromNavigation: e.ms, receivedFromLaunch: Date.parse(e.at) - start}]));
+      if (timings.thumbnail && timings.entry) {
+        writeFileSync(join(results, label + ".json"), JSON.stringify(timings, null, 2));
+        console.log(label, JSON.stringify(timings));
+        return;
+      }
+      await new Promise(r => setTimeout(r, 150));
+    }
+    throw new Error("No thumbnail in direct launch " + label);
+  } finally {
+    app.kill();
+    await exited;
+  }
+}
+for (let round = 1; round <= 6; round++) {
+  for (const label of round % 2 ? ["head", "base"] : ["base", "head"]) {
+    renameSync(saved(label), fixture);
+    try {
+      await direct(label + "-direct-" + round, variants[label]);
     } finally {
       renameSync(fixture, saved(label));
     }

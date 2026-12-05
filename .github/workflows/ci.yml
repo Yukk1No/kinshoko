@@ -26,7 +26,7 @@ jobs:
         run: |
           New-Item -Type Directory .wall-run | Out-Null
           $apps = @()
-          foreach ($target in @(@('base','47548767206','c69db3cf628acde216242841c1ffaff2a6f3873b'), @('head','47550002403','70302b02e9b4fe3c6fcc52925485f2c4e3338d37'))) {
+          foreach ($target in @(@('base','47551301391','97759ead7b34efa83cd8f4d0d20c1197df2332f6'), @('head','47552882204','581acb220789c68973d8a256f1054d0d310edd3d'))) {
             $label,$run,$sha = $target
             gh run download $run -n "kinshoko-setup-$sha" -D ".wall-run/$label-installer"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -46,12 +46,12 @@ jobs:
           msedgedriver-tool
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo run --locked --release -p kinshoko-core --example wall_large_library -- --native-fixture .wall-run/fixture
-      - name: Measure eight balanced pairs of real restarts
+      - name: Compare archived pages with WebDriver and direct app launch
         run: node benchmarks/wall/native.mjs .wall-run/base-bin/kinshoko.exe .wall-run/head-bin/kinshoko.exe msedgedriver.exe .wall-run/fixture
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: archived-restart-pairs
+          name: navigation-stages
           path: |
             .wall-run/binaries.json
             .wall-run/native-results/*.json
