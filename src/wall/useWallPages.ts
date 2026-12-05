@@ -207,7 +207,7 @@ export function useWallPages({
             releasePage.current = true;
           }
           setCards(next);
-          prefetchCursor.current = !shown.length && want < PAGE ? after : null;
+          prefetchCursor.current = !shown.length && next.length < PAGE ? after : null;
           setCursor(after);
           setTotal(count);
           setStacked(stacked);
