@@ -57,3 +57,5 @@ cargo run --release -- --samples-dir ../../samples/pixiv --samples-dir ../../sam
 ```
 
 开发模式从本地目录按清单查找并校验样本，也会用上 R-18 清单。其他参数：`--limit <n>`、`--skip-cpu`、`--skip-gpu`、`--data-dir <dir>`。发给目标机器的版本由 GitHub Actions 的 `tagger-probe` 工作流在 Windows 上构建并上传为 artifact。
+
+CI path validation.

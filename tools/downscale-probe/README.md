@@ -36,3 +36,5 @@ cargo run --release -- --self-test [目录]                   # CI 自测，不�
 ```
 
 本工具有自己的 `Cargo.lock`，不在根工作区里；它按路径依赖 `crates/kinshoko-core`，CI 在 `tools/downscale-probe/**` 或 `crates/kinshoko-core/src/fidelity/**` 改动时构建、测试、打包并自测，产物上传为 artifact。
+
+CI path validation.
