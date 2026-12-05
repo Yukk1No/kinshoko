@@ -1,4 +1,7 @@
 //! 前台切换只取 PID。进程名、令牌与完整性级别由跑腿线程查询。
+//!
+//! 例外：按下钉图时在界面线程上查一次前台的完整性（[`should_take_keys`]）。前台是管理员身份等更高
+//! 完整性的程序时，系统不把按键交给本进程的低级键盘钩子，钉图要自己成为前台才收得到快捷键。
 
 use std::cell::Cell;
 use std::ffi::c_void;
@@ -13,12 +16,16 @@ use windows::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Shell::{
+    QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_SYSTEM_FOREGROUND, GetForegroundWindow, GetWindowThreadProcessId, WINEVENT_OUTOFCONTEXT,
 };
 use windows::core::{Error, PWSTR};
 
 thread_local! {
+    static OWN: Cell<Option<Integrity>> = const { Cell::new(None) };
     static ON_CHANGE: Cell<Option<fn(u32)>> = const { Cell::new(None) };
     static LAST_PID: Cell<u32> = const { Cell::new(0) };
 }
@@ -92,6 +99,40 @@ fn changed(pid: u32) {
     {
         report(pid);
     }
+}
+
+/// 按下钉图时要不要让钉图成为前台：前台程序的完整性级别比本进程高（这时低级键盘钩子收不到
+/// 按键，UIPI），而且不是全屏程序（全屏游戏不能被切走）。
+pub(super) fn should_take_keys() -> bool {
+    let own = OWN.with(|own| {
+        own.get().unwrap_or_else(|| {
+            let level = ForegroundProcess::own_integrity();
+            own.set(Some(level));
+            level
+        })
+    });
+    let front = ForegroundProcess::inspect(current_pid()).integrity;
+    // 先比完整性：平常前台是普通程序，不必再问系统。
+    outranks(front, own) && !fullscreen_running()
+}
+
+/// 只有两边都查得到、前台确实更高时才算：查不到的前台不抢它的焦点。
+fn outranks(front: Integrity, own: Integrity) -> bool {
+    matches!((front, own), (Integrity::Level(front), Integrity::Level(own)) if front > own)
+}
+
+/// 系统认为有全屏程序在跑（独占全屏的 Direct3D 游戏、无边框全屏、演示模式）。查不到时当作有，
+/// 宁可不接过键盘也不把游戏切走。
+fn fullscreen_running() -> bool {
+    // SAFETY：无参数，只读系统状态。
+    unsafe { SHQueryUserNotificationState() }.map_or(true, |state| {
+        [
+            QUNS_BUSY,
+            QUNS_RUNNING_D3D_FULL_SCREEN,
+            QUNS_PRESENTATION_MODE,
+        ]
+        .contains(&state)
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,5 +250,19 @@ mod tests {
         let process = ForegroundProcess::inspect(std::process::id());
         assert_eq!(process.integrity, own);
         assert!(!process.name.is_empty());
+    }
+
+    #[test]
+    fn only_a_known_higher_foreground_outranks_us() {
+        let own = Integrity::Level(0x2000);
+        assert!(outranks(Integrity::Level(0x3000), own));
+        assert!(!outranks(Integrity::Level(0x2000), own));
+        assert!(!outranks(Integrity::Level(0x1000), own));
+        assert!(!outranks(Integrity::ProcessUnavailable(5), own));
+        assert!(!outranks(Integrity::NoForeground, own));
+        assert!(!outranks(
+            Integrity::Level(0x3000),
+            Integrity::TokenUnavailable(5)
+        ));
     }
 }
