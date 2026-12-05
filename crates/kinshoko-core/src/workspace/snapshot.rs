@@ -10,6 +10,66 @@ enum Inventory {
     Offline,
 }
 
+type LiveInventories = Result<Vec<(usize, Inventory)>, CatalogError>;
+
+fn finish_live_reads(
+    peer: std::io::Result<std::thread::ScopedJoinHandle<'_, LiveInventories>>,
+    first: impl FnOnce() -> LiveInventories,
+    second: impl FnOnce() -> LiveInventories,
+) -> LiveInventories {
+    let mut result = first()?;
+    let remaining = match peer {
+        Ok(handle) => handle
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        Err(_) => second(),
+    };
+    result.extend(remaining?);
+    Ok(result)
+}
+
+struct LiveRead<'a> {
+    position: usize,
+    library: &'a crate::Library,
+    revisions: (i64, i64),
+}
+
+/// Work only on detached library handles. The coordinator owns catalog writes and
+/// the workspace transaction; a worker never holds either while waiting for a peer.
+fn read_live(
+    reads: &[LiveRead<'_>],
+    on_read: impl Fn() + Sync,
+) -> Result<Vec<(usize, Inventory)>, CatalogError> {
+    let collect = |batch: &[LiveRead<'_>]| -> Result<Vec<_>, CatalogError> {
+        batch
+            .iter()
+            .map(|read| {
+                on_read();
+                let snapshot = read.library.provider_snapshot()?;
+                let vocabulary = read.library.vocabulary()?;
+                if (snapshot.list_revision, snapshot.vocabulary_revision) != read.revisions
+                    || vocabulary.revision != read.revisions.1
+                {
+                    return Err(Error::CursorExpired.into());
+                }
+                let facts = wall_index::Facts::new(&snapshot.images)?;
+                Ok((
+                    read.position,
+                    Inventory::Online(snapshot.images, vocabulary, facts),
+                ))
+            })
+            .collect()
+    };
+    let (first, second) = reads.split_at(reads.len().div_ceil(2));
+    if second.is_empty() {
+        return collect(first);
+    }
+    std::thread::scope(|scope| {
+        let peer = std::thread::Builder::new().spawn_scoped(scope, || collect(second));
+        finish_live_reads(peer, || collect(first), || collect(second))
+    })
+}
+
 impl Workspace {
     /// Cache hits check the authoritative registry, provider/catalog revisions and availability.
     /// Inventory, tag counts and source safety indexes rebuild only after those facts change.
@@ -20,15 +80,15 @@ impl Workspace {
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
     ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
-        let (snapshot, registry) =
-            self.build_snapshot(device, catalog, || {})
-                .inspect_err(|_| {
-                    // A failed offline verification also invalidates the last online inventory.
-                    // On reconnect the live source must compare and repair the bytes on disk.
-                    self.cache = None;
-                    self.browse_cache.clear_results();
-                    self.gate.clear();
-                })?;
+        let (snapshot, registry) = self
+            .build_snapshot(device, catalog, || {}, || {})
+            .inspect_err(|_| {
+                // A failed offline verification also invalidates the last online inventory.
+                // On reconnect the live source must compare and repair the bytes on disk.
+                self.cache = None;
+                self.browse_cache.clear_results();
+                self.gate.clear();
+            })?;
         self.gate.publish(snapshot.clone(), registry);
         Ok(snapshot)
     }
@@ -36,6 +96,7 @@ impl Workspace {
         &mut self,
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
+        before_live_read: impl Fn() + Sync,
         before_inventory_transaction: impl FnOnce(),
     ) -> Result<(std::sync::Arc<Snapshot>, crate::device::RegistrationVersion), CatalogError> {
         let registry = device.registration_version();
@@ -84,7 +145,8 @@ impl Workspace {
         }
 
         let mut inventories = Vec::with_capacity(observed.len());
-        for (registration, unavailable, list, revision) in &observed {
+        let mut live = Vec::new();
+        for (position, (registration, unavailable, list, revision)) in observed.iter().enumerate() {
             let prior = self.cache.as_ref().and_then(|cache| {
                 cache.providers.iter().find(|p| {
                     p.registration.library == *registration
@@ -96,25 +158,23 @@ impl Workspace {
             if let Some(prior) = prior
                 && unavailable.is_none()
             {
-                inventories.push(Inventory::Reuse(prior.clone()));
+                inventories.push((position, Inventory::Reuse(prior.clone())));
                 continue;
             }
             if let Some(library) = readers.get(&registration.id) {
                 // Detached reader only, always unfiltered (see `ImageGate`).
                 catalog.synchronize(library)?;
-                let snapshot = library.provider_snapshot()?;
-                let vocabulary = library.vocabulary()?;
-                if (snapshot.list_revision, snapshot.vocabulary_revision) != (*list, *revision)
-                    || vocabulary.revision != *revision
-                {
-                    return Err(Error::CursorExpired.into());
-                }
-                let facts = wall_index::Facts::new(&snapshot.images)?;
-                inventories.push(Inventory::Online(snapshot.images, vocabulary, facts));
+                live.push(LiveRead {
+                    position,
+                    library,
+                    revisions: (*list, *revision),
+                });
             } else {
-                inventories.push(Inventory::Offline);
+                inventories.push((position, Inventory::Offline));
             }
         }
+        inventories.extend(read_live(&live, before_live_read)?);
+        inventories.sort_unstable_by_key(|(position, _)| *position);
 
         // Serialize publishers across Workspace instances. Offline reads, pruning and
         // every replacement roll back together if a source changed while we staged it.
@@ -134,7 +194,7 @@ impl Workspace {
             }
         }
         let mut providers = Vec::with_capacity(inventories.len());
-        for ((registration, unavailable, list, revision), inventory) in
+        for ((registration, unavailable, list, revision), (_, inventory)) in
             observed.iter().zip(inventories)
         {
             let (images, vocabulary, inventory_digest) = match inventory {
