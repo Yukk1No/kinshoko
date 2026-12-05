@@ -2,7 +2,7 @@
 use super::*;
 
 mod matches;
-use matches::Matches;
+use matches::{Matches, TrackedFilters};
 
 /// 一组浏览结果里的一张卡片。占位图不属于结果，按页现取，所以这里的 `card` 不带它
 /// （`placeholder` 为 `None`）。
@@ -62,7 +62,7 @@ impl BrowseResult {
 
 /// 最近几组排好的浏览结果，键与游标里的相同（#288）：同一组结果翻页、从头重读只切片。
 /// 键里含修订号、范围与条件，修订号一变旧结果就再也取不到，不需要另外失效。留几组而不是一组，
-/// 免得两处用不同条件交替浏览时互相挤掉。按分级、按自动标签未完成查找的结果不留（[`uncached`]）。
+/// 免得两处用不同条件交替浏览时互相挤掉。特殊条件的键还包含各库匹配项的指纹。
 #[derive(Default)]
 pub(super) struct BrowseCache {
     results: std::collections::VecDeque<(String, std::sync::Arc<BrowseResult>)>,
@@ -120,6 +120,7 @@ impl Workspace {
             key,
             rows,
             cache_on_confirm,
+            filters,
         } = self.matching_rows(device, &snapshot, &status.revision, query, safe)?;
         let total = rows.rows.len() as u32;
         let images = query.stack_sets.then_some(rows.by_id.len() as u32);
@@ -157,6 +158,7 @@ impl Workspace {
             sources,
             known: query.known_placeholders.iter().cloned().collect(),
             built: cache_on_confirm.then_some((key, rows)),
+            filters,
         })
     }
     /// 读完占位图再复核一次，复用结果时也一样：这期间某张图被封印，就不能带着旧的 `adult` 和
@@ -171,6 +173,7 @@ impl Workspace {
         if self.snapshot(device, catalog)?.status.revision != pending.revision {
             return Err(Error::CursorExpired.into());
         }
+        pending.filters.confirm()?;
         if let Some((key, rows)) = pending.built {
             self.browse_cache.put(key, rows);
         }
@@ -238,6 +241,7 @@ impl Workspace {
 
 /// 浏览的一页，还不带占位图（#313），见 [`Workspace::browse_rows`]。
 pub struct PendingPage {
+    filters: TrackedFilters,
     page: WorkspacePage,
     /// 取这一页时的快照修订号，[`Workspace::confirm`] 按它复核。
     revision: String,
@@ -294,7 +298,7 @@ fn stacked_pages(cards: &[WorkspaceCard]) -> impl Iterator<Item = &WorkspaceCard
 
 /// 条件里有没有修订号管不到的项：按有效分级匹配的（点选的分级，或文字也匹配某档分级的名称），
 /// 或自动标签未完成。
-fn uncached(tree: &ConditionTree) -> bool {
+fn needs_membership_revision(tree: &ConditionTree) -> bool {
     tree.conditions
         .iter()
         .flat_map(|c| &c.any)
@@ -328,33 +332,49 @@ fn addition_key<'a>(
     }
 }
 
+fn provider_scope(provider: &Provider, scope: &WorkspaceScope) -> Option<BrowseScope> {
+    if provider.registration.unavailable.is_some() {
+        return None;
+    }
+    match scope {
+        WorkspaceScope::All => Some(BrowseScope::All),
+        WorkspaceScope::Library { library_id, scope }
+            if *library_id == provider.registration.library.id =>
+        {
+            Some(scope.clone())
+        }
+        WorkspaceScope::Library { .. } => None,
+    }
+}
+
 /// 一组浏览结果：每个来源各自跑完整的查找，再按字节身份合并，按最新加入排序。
 fn collect_rows(
     snapshot: &Snapshot,
     query: &WorkspaceQuery,
     safe: bool,
+    filters: &TrackedFilters,
     reader: impl Fn(
         &crate::RegisteredLibrary,
     ) -> Result<std::sync::Arc<crate::library::Library>, CatalogError>,
 ) -> Result<Vec<BrowseRow>, CatalogError> {
-    let mut matches = BTreeMap::<String, BTreeSet<String>>::new();
+    use std::borrow::Cow;
+    let mut matches = BTreeMap::<String, Cow<'_, BTreeSet<String>>>::new();
     for provider in &snapshot.providers {
-        if provider.registration.unavailable.is_some() {
+        let Some(scope) = provider_scope(provider, &query.scope) else {
+            continue;
+        };
+        let id = &provider.registration.library.id;
+        if let Some(source) = filters.0.get(id) {
+            matches.insert(id.clone(), Cow::Borrowed(&source.membership.ids));
             continue;
         }
-        let id = &provider.registration.library.id;
-        let scope = match &query.scope {
-            WorkspaceScope::Library { library_id, scope } if library_id == id => scope.clone(),
-            WorkspaceScope::Library { .. } => continue,
-            WorkspaceScope::All => BrowseScope::All,
-        };
         let tree = local_tree(&query.conditions, &snapshot.catalog, id);
         let library = reader(&provider.registration.library)?;
         let found = library.provider_matches(&scope, &tree)?;
         if library.provider_revision()? != (provider.list, provider.revision) {
             return Err(Error::CursorExpired.into());
         }
-        matches.insert(id.clone(), found);
+        matches.insert(id.clone(), Cow::Owned(found));
     }
     let matched = |provider: &Provider, image: &ProviderImage| {
         matches
@@ -363,7 +383,7 @@ fn collect_rows(
     };
     let mut matched_hashes = std::collections::HashSet::<&str>::new();
     for (library_id, image_ids) in &matches {
-        for image_id in image_ids {
+        for image_id in image_ids.iter() {
             if let Some(hash) = snapshot
                 .identities
                 .get(&(library_id.clone(), image_id.clone()))
