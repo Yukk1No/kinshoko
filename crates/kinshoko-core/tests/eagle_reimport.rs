@@ -728,6 +728,77 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 #[test]
+fn confirming_an_eagle_move_refreshes_cached_path_searches_without_reimport() {
+    use kinshoko_core::DeviceLibraries;
+    use kinshoko_core::search::{Condition, ConditionTree, Term};
+    use kinshoko_core::tag_catalog::{CatalogError, TagCatalog};
+    use kinshoko_core::workspace::{Workspace, WorkspaceQuery, WorkspaceScope};
+
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let library = device.create(&dir.path().join("library"), "A").unwrap();
+    let fixture = eagle::build(&dir.path().join("previousplace.library"), "4.0.0", 2);
+    let mut expected = first_import(&library, &fixture);
+    expected.sort();
+    let moved = dir.path().join("currentplace.library");
+    std::fs::rename(&fixture.root, &moved).unwrap();
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let mut workspace = Workspace::open(&app).unwrap();
+    let query = |text: &str| WorkspaceQuery {
+        scope: WorkspaceScope::All,
+        conditions: ConditionTree {
+            conditions: vec![Condition {
+                negate: false,
+                any: vec![Term::Text {
+                    text: text.into(),
+                    tags: vec![],
+                    similar: vec![],
+                    ratings: vec![],
+                }],
+            }],
+        },
+        cursor: None,
+        limit: 1,
+        known_placeholders: vec![],
+        stack_sets: false,
+    };
+    let mut browse = |q: &WorkspaceQuery| workspace.browse(&device, &mut catalog, q, false);
+    let old = query("previousplace");
+    let new = query("currentplace");
+    let first = browse(&old).unwrap();
+    assert_eq!(first.total, 2);
+    let cursor = first.next_cursor.unwrap();
+    assert_eq!(browse(&new).unwrap().total, 0);
+
+    let source_id = library.eagle_sources().unwrap()[0].id.clone();
+    library
+        .confirm_eagle_location(&moved, EagleLocationChoice::Moved { source_id })
+        .unwrap();
+    assert_eq!(browse(&old).unwrap().total, 0);
+    assert!(matches!(
+        browse(&WorkspaceQuery {
+            cursor: Some(cursor),
+            ..old
+        }),
+        Err(CatalogError::Library(Error::CursorExpired))
+    ));
+    let first = browse(&new).unwrap();
+    assert_eq!(first.total, 2);
+    let second = browse(&WorkspaceQuery {
+        cursor: Some(first.next_cursor.unwrap()),
+        ..new
+    })
+    .unwrap();
+    let mut actual = [
+        first.cards[0].image_id.clone(),
+        second.cards[0].image_id.clone(),
+    ];
+    actual.sort();
+    assert_eq!(actual.as_slice(), expected);
+}
+
+#[test]
 fn moved_eagle_library_is_only_proposed_until_the_artist_confirms_it() {
     for version in VERSIONS {
         let dir = tempfile::tempdir().unwrap();
