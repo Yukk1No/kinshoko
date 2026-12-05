@@ -68,6 +68,7 @@ describe("多选悬浮栏（#180）", () => {
 
   it("永久删除确认在相同顺序的 ID 重读后保留，换成同样张数的另一组时立即关闭", async () => {
     backend();
+    fake.on("preview_permanent_delete", { imageIds: ["a", "b"], groups: [], token: "preview" });
     const props = {
       libraryId: "L1",
       scope: { kind: "trash" } as BrowseScope,
