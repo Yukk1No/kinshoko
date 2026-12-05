@@ -185,10 +185,17 @@ async function run(label, application, port, operation = measure) {
     });
     if (reply.error) throw new Error(reply.error);
     const data = {ready, ...reply.x, elapsedMs: performance.now() - start};
-    const exitEnd = await wd("POST", base + "/execute/sync", {
-      script: 'return performance.getEntriesByName("startup-exit-end", "mark")[0]?.startTime ?? null', args: [],
+    const marks = await wd("POST", base + "/execute/sync", {
+      script: `return {
+        exit: performance.getEntriesByName("startup-exit-end", "mark")[0]?.startTime ?? null,
+        paint: performance.getEntriesByName("first-paint", "paint")[0]?.startTime ?? null,
+        content: performance.getEntriesByName("first-contentful-paint", "paint")[0]?.startTime ?? null,
+        statusRequests: performance.getEntriesByType("resource").filter(r => r.name.includes("workspace_status"))
+          .map(r => ({start: r.startTime, duration: r.duration})),
+      }`, args: [],
     });
-    data.startup = startupMilestones(join(fixture, "app", "logs"), performance.timeOrigin + start, ready, sessionMs, exitEnd);
+    data.startup = startupMilestones(join(fixture, "app", "logs"), performance.timeOrigin + start, ready, sessionMs, marks.exit);
+    data.webview = marks;
     writeFileSync(join(results, label + ".json"), JSON.stringify(data, null, 2));
     console.log(label, JSON.stringify(data));
   } finally {
@@ -198,33 +205,19 @@ async function run(label, application, port, operation = measure) {
   }
 }
 
-await run("before", before, 4560);
-renameSync(fixture, join(results, "used-before"));
-cpSync(original, fixture, {recursive: true});
-await run("after", after, 4562);
-
-if (historical) {
-  let port = 4564;
-  const variants = {original: historical, base: before, head: after};
-  const saved = label => join(results, "journey-fixture-" + label);
-  renameSync(fixture, join(results, "used-ordinary-head"));
-  for (const label of Object.keys(variants)) cpSync(original, saved(label), {recursive: true});
-  const phases = [
-    ["initial", ["original", "base", "head"]],
-    ["restart-1", ["head", "base", "original"]],
-    ["restart-2", ["base", "original", "head"]],
-    ["restart-3", ["original", "head", "base"]],
-  ];
-  for (const [phase, order] of phases) {
-    for (const label of order) {
-      renameSync(saved(label), fixture);
-      try {
-        await run(label + "-" + phase, variants[label], port, wallJourney);
-        port += 2;
-      } finally {
-        renameSync(fixture, saved(label));
-      }
+let port = 4560;
+const variants = {base: before, head: after};
+const saved = label => join(results, "journey-fixture-" + label);
+renameSync(fixture, saved("base"));
+cpSync(original, saved("head"), {recursive: true});
+for (let round = 0; round <= 8; round++) {
+  for (const label of round % 2 === 0 ? ["base", "head"] : ["head", "base"]) {
+    renameSync(saved(label), fixture);
+    try {
+      await run(label + "-" + (round ? "restart-" + round : "initial"), variants[label], port, wallJourney);
+      port += 2;
+    } finally {
+      renameSync(fixture, saved(label));
     }
   }
-  renameSync(saved("head"), fixture);
 }

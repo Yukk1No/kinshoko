@@ -28,6 +28,10 @@ export function startupMilestones(logs, launchEpoch, ready, sessionMs, exitEnd) 
   }
   const navigation = ready.navigationEpoch - launchEpoch;
   return {
+    firstBrowseSnapshotDuration: events.find(e => e.event === "took" && e.step === "浏览：取快照")?.ms ?? null,
+    firstBrowseLockWait: events.find(e => e.event === "took" && e.step === "浏览：等资源锁")?.ms ?? null,
+    firstBrowsePageDuration: events.find(e => e.event === "took" && e.step === "浏览：一页")?.ms ?? null,
+    firstOpenAndCheck: events.find(e => e.event === "took" && e.step === "打开资料库：打开并核对可见性")?.ms ?? null,
     appLogStarted: Date.parse(appStarted.at) - launchEpoch,
     windowBuildStarted: Date.parse(windowOpened.at) - launchEpoch,
     windowBuildFinished: Date.parse(windowCreated.at) - launchEpoch,
