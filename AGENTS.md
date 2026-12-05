@@ -2,7 +2,7 @@
 
 ## How work goes here
 
-The team's way of working comes from Matt Pocock's skills in `.claude/skills/` (Codex: `.agents/skills/`); `ask-matt` maps them. What matters is the thinking behind them, not running each one:
+The team's way of working comes from Matt Pocock's skills, kept as identical copies in `.claude/skills/` (Claude Code) and `.agents/skills/` (Codex and other harnesses); `ask-matt` maps them. `CLAUDE.md` only imports this file, so every harness reads the same instructions. What matters is the thinking behind them, not running each one:
 
 - Settle what to build before building it. Ask until the open questions are answered, in the words of `GLOSSARY.md`; record a lasting decision as an ADR in `docs/adr/`. A question that talk cannot settle (a state model, a screen you have to see) gets a throwaway prototype, and the answer goes back into the plan.
 - Cut work small enough to finish and verify in one sitting. A build that spans sessions becomes a spec and tickets, each a thin slice through every layer, with what blocks it written down.
