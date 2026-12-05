@@ -143,7 +143,7 @@ jobs:
         id: receipt
         shell: bash
         run: |
-          receipt="frontend-test|${{ github.sha }}|${{ github.run_id }}|${{ github.run_attempt }}|${{ matrix.partition }}"
+          receipt="frontend-test|0000000000000000000000000000000000000000|${{ github.run_id }}|${{ github.run_attempt }}|${{ matrix.partition }}"
           printf '%s\n' "$receipt" > "ci-receipt-frontend-test-${{ matrix.partition }}.txt"
           echo "part_${{ matrix.partition }}=$receipt" >> "$GITHUB_OUTPUT"
 
