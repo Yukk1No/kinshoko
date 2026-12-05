@@ -30,7 +30,12 @@ export async function workspaceSelection(query: WorkspaceQuery, safeMode: boolea
   let start: Position | null = null;
   do {
     if (!current()) return null;
-    const frame: ArrayBuffer = await invoke(lib("workspace_selection_chunk"), { query, safeMode, start, compact: true });
+    const frame: ArrayBuffer = await invoke(lib("workspace_selection_chunk"), {
+      query,
+      safeMode,
+      start,
+      compact: true,
+    });
     if (!current()) return null;
     const stream = new Response(frame).body!.pipeThrough(new DecompressionStream("gzip"));
     const [next, libraries, leaves]: Frame = await new Response(stream).json();

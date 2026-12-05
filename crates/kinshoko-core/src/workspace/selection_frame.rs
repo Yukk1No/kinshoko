@@ -114,7 +114,16 @@ mod tests {
         placeholder.placeholder = Some("data:image/png;base64,example".into());
         let chunk = SelectionChunk(
             Some([3, 2]),
-            vec![first, second, other, shared, deleted, nonmatching, foreign, placeholder],
+            vec![
+                first,
+                second,
+                other,
+                shared,
+                deleted,
+                nonmatching,
+                foreign,
+                placeholder,
+            ],
         );
         let legacy = read(chunk.encode().unwrap());
         assert_eq!(legacy, json!([[3, 2], chunk.1]));
