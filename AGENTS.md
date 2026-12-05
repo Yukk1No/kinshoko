@@ -1,5 +1,15 @@
 # Kinshoko
 
+## How work goes here
+
+The team works through the skills in `.claude/skills/` (Codex: `.agents/skills/`), so reach for them where they fit rather than improvising your own process:
+
+- Bug fixes and features go test-first with `tdd`; a bug you cannot reproduce yet starts with `diagnosing-bugs`.
+- Interface work (components, styles, motion, icons, copy) uses `impeccable` and the rules in `design/ui-system/`; `.claude/rules/interface.md` points to the right file when you touch those paths.
+- Before opening a PR, review the branch with `code-review` against `origin/main`; write the body with `pr` (its headings are also in `.github/pull_request_template.md`).
+- Domain words come from `GLOSSARY.md`, and decisions from `docs/adr/`; check them before naming something new. Plans and specs go through `to-spec` / `to-tickets`; `ask-matt` suggests a skill when unsure.
+- Other agents and the maintainer coordinate on the Vercel Board, `kinshoko` channel (`board` skill). Post there when you take or finish tracked work; if `vercel board whoami` fails, mention it once and carry on.
+
 ## Branches
 
 Development trunk is `main`: branch from it and open every PR against it, docs and triage included. Keep `main` releasable: a feature that spans several PRs stays out of sight in the app until its last PR lands. A fix to a shipped version that cannot wait for the next release goes to the maintenance branch `maint/<major>.<minor>` (created from that version's tag when first needed; the 1.0.0 tag predates this branch model, so before `maint/1.0` can release, copy `.github/workflows/` and `scripts/release/` from `main` into it through a PR) and is then merged back into `main`. `integration/v1` is archived; do not branch from or merge into it.
@@ -45,26 +55,8 @@ Each rule names the path new code takes and the scan test that holds it. A file 
 - State shared across libraries is taken through `WorkspaceSession` (`crates/kinshoko-core/src/session.rs`) in one order: 切换 → 可见性许可 → 登记表 → 统一标签目录 → 工作区, with no `await` while a lock is held; development builds panic on a wrong order. A safe mode change and the last outward action (send, copy, pin) go through `VisibilityPermit` (such as `commit` or `stream`), which rechecks the generation for the caller. The tests in `verbs.rs` keep the retired session wrappers out, take the tag catalog lock through the session, and allow a hand-written `transition()` around `with_visibility()` only in `write_visible` and `restore_application_settings`.
 - A core domain module returns its own typed error. Data that carries a failure out (a receipt, status or report) holds an `error_projection::Failure`, projected once with `Failure::project`. `ErrorKind` (`crates/kinshoko-core/src/error_projection/kind.rs`) is the one list of error codes, exported through ts-rs as `src/bindings/CommandError.ts`; after changing it, run `npm run bindings` and commit `src/bindings`, which CI compares. `src-tauri/tests/command_error_guard.rs` keeps `CommandError` out of the whole core crate (`the_core_crate_has_no_command_wrapper`) and keeps error codes out of the domain files listed in `migrated_domain_code_cannot_use_command_rejections_or_error_codes`.
 
-## Agent skills
+## Where process notes live
 
-### Interface design
-
-Use the project-local Impeccable skill for UI design, implementation, review, and refinement. Before these tasks, read `.agents/skills/impeccable/SKILL.md` and follow its relevant playbook. Installation and usage notes are in `docs/agents/impeccable.md`. Before changing the interface, also read `design/ui-system/README.md` and the files its table lists for the task, such as `visual-and-motion.md` for transitions.
-
-Icons come from `kubai-icons-react/line` (rules in `design/ui-system/icons.md`). To draw an icon the library lacks, install and use the Kubai Icons skill as `docs/agents/kubai-icons.md` describes.
-
-### Agent coordination
-
-Agents in this repository, in the cloud and on the maintainer's computer, coordinate through the maintainer's Vercel Board. Before you claim, hand off or report work that other agents or the maintainer track, read `.agents/skills/board/SKILL.md` and use `vercel board` as it describes, passing `--as` with your harness name (`claude`, `codex`). Read, post and queue tasks in the `kinshoko` channel, not `general`. If `vercel board whoami` fails because the CLI is missing or not signed in, say so once and carry on without the board; do not install the CLI or sign in without asking. Setup and update notes are in `docs/agents/board.md`.
-
-### Issue tracker
-
-Track issues and specs in GitHub Issues for `Yukk1No/kinshoko`. Before working with issues, read `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Use the five default triage labels. Before triaging issues, read `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Use a single root `GLOSSARY.md` and `docs/adr/`. Before exploring the domain or changing code, read `docs/agents/domain.md`.
+- Issues and specs: GitHub Issues for `Yukk1No/kinshoko`, operations in `docs/agents/issue-tracker.md`; triage labels in `docs/agents/triage-labels.md`.
+- Domain docs: one root `GLOSSARY.md` and `docs/adr/`, rules in `docs/agents/domain.md`.
+- Board setup: `docs/agents/board.md`. Impeccable: `docs/agents/impeccable.md`. Drawing an icon `kubai-icons-react/line` lacks: `docs/agents/kubai-icons.md` (icon rules in `design/ui-system/icons.md`).

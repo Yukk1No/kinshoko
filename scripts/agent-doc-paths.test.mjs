@@ -20,7 +20,12 @@ const markdown = (dir) =>
 // 文档指明“以后放这里”、目前还没有的路径，各写理由。
 const NOT_YET = new Map([["docs/agents/kubai-icons.md: src/ui/icons/", "画出第一枚自绘图标时才建这个目录"]]);
 
-export const DOCS = ["AGENTS.md", ...markdown("docs/agents"), ...markdown("design/ui-system")];
+export const DOCS = [
+  "AGENTS.md",
+  ...markdown(".claude/rules"),
+  ...markdown("docs/agents"),
+  ...markdown("design/ui-system"),
+];
 
 /** 文档里反引号中的仓库路径（去掉 `:行号` 与 `#锚点`）。 */
 export function repoPaths(text) {

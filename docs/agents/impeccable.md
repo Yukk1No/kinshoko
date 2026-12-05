@@ -1,6 +1,6 @@
 # Impeccable
 
-Impeccable is installed for this project in `.agents/skills/impeccable/`. Codex discovers this directory automatically, and implicit invocation uses the upstream skill description. The root `AGENTS.md` also directs interface work to the skill.
+Impeccable is installed for this project in `.agents/skills/impeccable/`, which Codex discovers, and copied to `.claude/skills/impeccable/`, which Claude Code discovers (a copy, not a symlink, so it works in a Windows checkout; `scripts/skill-copies.test.mjs` keeps the two identical). Implicit invocation uses the upstream skill description. The root `AGENTS.md` also directs interface work to the skill.
 
 ## Usage
 
@@ -27,4 +27,4 @@ Take screenshots you check yourself at `scale` 0.5, or zoom into the region in q
 - Distribution: upstream `.agents/skills/impeccable/`, copied with the Codex skill installer.
 - Licensing: upstream `LICENSE` and `NOTICE.md` are included in the installed skill directory.
 
-Keep the vendored skill files together when updating. Check the upstream installation instructions for changes to the distribution layout and update this source record after replacing the skill.
+Keep the vendored skill files together when updating, and copy `.agents/skills/impeccable/` over `.claude/skills/impeccable/` afterwards. Check the upstream installation instructions for changes to the distribution layout and update this source record after replacing the skill.
