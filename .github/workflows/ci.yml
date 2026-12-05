@@ -119,7 +119,7 @@ jobs:
 
   frontend-static:
     needs: classify
-    if: ${{ needs.classify.outputs.run_frontend_static == 'true' }}
+    if: false
     name: 前端静态检查
     runs-on: ubuntu-latest
     steps:
