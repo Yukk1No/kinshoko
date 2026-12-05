@@ -53,6 +53,7 @@ function render(items: WorkspaceCard[], tray?: { at: number; count: number; pad:
 async function measure(name: string, action: () => void) {
   const start = performance.now();
   action();
+  samples[name.replace(/_ms$/, "_sync_ms")] = performance.now() - start;
   await frame();
   await frame();
   samples[name] = performance.now() - start;
@@ -60,6 +61,8 @@ async function measure(name: string, action: () => void) {
 function percentile(xs: number[], p: number) {
   return [...xs].sort((a, b) => a - b)[Math.ceil(xs.length * p) - 1];
 }
+// Drop the 43 MB JSON parse buffers from fixture setup before timing 500-card pages.
+(window as Window & { gc: () => void }).gc();
 await measure("first_500_to_second_frame_ms", () => render(data.slice(0, 500)));
 await measure("append_500_to_second_frame_ms", () => render(data.slice(0, 1000)));
 await measure("all_loaded_ms", () => render(data));

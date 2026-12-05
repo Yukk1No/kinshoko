@@ -33,6 +33,7 @@ try {
       "--no-first-run",
       "--remote-debugging-port=0",
       "--enable-precise-memory-info",
+      "--js-flags=--expose-gc",
       "--window-size=1400,900",
       "--user-data-dir=" + profile,
       url,
