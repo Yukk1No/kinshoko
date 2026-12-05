@@ -122,6 +122,7 @@ pub(in crate::library) fn confirm_location(
                 let rows: Vec<(String, String, String)> = stmt
                     .query_map([&source_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                     .collect::<Result<_, _>>()?;
+                let mut changed_paths = false;
                 for (image_id, external_id, at) in rows {
                     let entry = format!("{external_id}.info");
                     if !same_path(Path::new(&at), Path::new(&item_location(&old_root, entry.as_ref()))) {
@@ -140,6 +141,11 @@ pub(in crate::library) fn confirm_location(
                             params![image_id, at],
                         )?;
                     }
+                    changed_paths = true;
+                }
+                if changed_paths {
+                    // A source path is searchable even when its note and URL stay the same.
+                    tx.execute("UPDATE list_revision SET value = value + 1", [])?;
                 }
                 Ok(())
             })

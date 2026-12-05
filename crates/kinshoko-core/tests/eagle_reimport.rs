@@ -771,10 +771,13 @@ fn confirming_an_eagle_move_refreshes_cached_path_searches_without_reimport() {
     let cursor = first.next_cursor.unwrap();
     assert_eq!(browse(&new).unwrap().total, 0);
 
-    let source_id = library.eagle_sources().unwrap()[0].id.clone();
-    library
-        .confirm_eagle_location(&moved, EagleLocationChoice::Moved { source_id })
-        .unwrap();
+    let confirm = || {
+        let source_id = library.eagle_sources().unwrap()[0].id.clone();
+        library
+            .confirm_eagle_location(&moved, EagleLocationChoice::Moved { source_id })
+            .unwrap();
+    };
+    confirm();
     assert_eq!(browse(&old).unwrap().total, 0);
     assert!(matches!(
         browse(&WorkspaceQuery {
@@ -785,6 +788,7 @@ fn confirming_an_eagle_move_refreshes_cached_path_searches_without_reimport() {
     ));
     let first = browse(&new).unwrap();
     assert_eq!(first.total, 2);
+    confirm();
     let second = browse(&WorkspaceQuery {
         cursor: Some(first.next_cursor.unwrap()),
         ..new
