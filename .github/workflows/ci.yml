@@ -78,6 +78,13 @@ jobs:
       matrix:
         partition: [1, 2, 3]
     steps:
+      - name: 令 Rust 第二片失败
+        shell: bash
+        run: |
+          if [ "${{ matrix.partition }}" = "2" ]; then
+            exit 1
+          fi
+
       - name: 记录Rust分片回执
         id: receipt
         shell: bash
