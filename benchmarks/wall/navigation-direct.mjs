@@ -73,7 +73,7 @@ function observeLargeSelection() {
   }, true);
   return true;
 }
-async function afterThumbnail(port, observeSelection) {
+async function afterThumbnail(port) {
   const until = Date.now() + 10000;
   let target;
   do {
@@ -107,10 +107,10 @@ async function afterThumbnail(port, observeSelection) {
     await evaluate(() => { performance.setResourceTimingBufferSize(4000); return true; });
     const stages = await evaluate(timeline);
     stages.focus = await evaluate(focusedCard);
-    if (observeSelection) await evaluate(observeLargeSelection);
+    await evaluate(observeLargeSelection);
     stages.journey = await evaluate(wallJourney);
     stages.end = await evaluate(() => performance.now());
-    if (observeSelection) stages.selectionRecords = await evaluate(() => window.__selectionRecords);
+    stages.selectionRecords = await evaluate(() => window.__selectionRecords);
     stages.completedCommands = (await evaluate(timeline)).commands;
     stages.thumbnailRequests = await evaluate(() => performance.getEntriesByType("resource")
       .filter(r => new URL(r.name).hostname === "thumb.localhost")
@@ -145,7 +145,7 @@ async function direct(variant, round) {
       const marks = Object.fromEntries(events.filter(e => e.event === "took" && logSteps.has(e.step))
         .map(e => [logSteps.get(e.step), {ms: e.ms, received: Date.parse(e.at)-start}]));
       if (marks.thumbnail && marks.entry) {
-        const webview = observing ? await afterThumbnail(port++, variant.startsWith("head-")) : null;
+        const webview = observing ? await afterThumbnail(port++) : null;
         const recorded = files.flatMap(n => readFileSync(join(logs,n),"utf8").split("\n").slice(0,-1))
           .filter(Boolean).map(line => JSON.parse(line)).filter(e => Date.parse(e.at) >= start);
         const native = recorded.filter(e => e.event === "took").map(e => ({step: e.step, ms: e.ms, end: Date.parse(e.at)-start}));
