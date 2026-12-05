@@ -21,20 +21,33 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Seed the release fixture
+        run: cargo run --locked --release -p kinshoko-core --example wall_large_library -- --native-fixture .wall-run/fixture
       - name: Restore the reviewed base and PR release binaries
         shell: pwsh
         run: |
-          New-Item -Type Directory .wall-run | Out-Null
-          gh run download 47554968422 -n kinshoko-setup-9a3bd1a9a6a13dadb60fddf2c2c228dcab0a700f -D .wall-run/main-installer
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $installer = Get-ChildItem ".wall-run/main-installer/*-setup.exe" | Select-Object -First 1
-          7z x $installer.FullName "-o.wall-run/main-bin" kinshoko.exe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Get-FileHash ".wall-run/main-bin/kinshoko.exe" | Select-Object Hash,Path | ConvertTo-Json > .wall-run/binaries.json
-      - name: Seed the release fixture
-        run: cargo run --locked --release -p kinshoko-core --example wall_large_library -- --native-fixture .wall-run/fixture
-      - name: Observe main after the first thumbnail and compare direct launches
-        run: node benchmarks/wall/navigation-direct.mjs .wall-run/main-bin/kinshoko.exe .wall-run/fixture
+          $releases = @(
+            @{ label='base'; run='47554968422'; sha='9a3bd1a9a6a13dadb60fddf2c2c228dcab0a700f' }
+            @{ label='head'; run='47557906726'; sha='1a1098e41ebd53c1c96d9ae6d688592acd3c0d73' }
+          )
+          foreach ($release in $releases) {
+            $label = $release.label
+            $run = $release.run
+            $name = 'kinshoko-setup-' + $release.sha
+            $stop = (Get-Date).AddMinutes(25)
+            do {
+              gh run download $run -n $name -D ".wall-run/$label-installer"
+              if ($LASTEXITCODE -eq 0) { break }
+              if ((Get-Date) -gt $stop) { throw "Timed out waiting for $name" }
+              Start-Sleep -Seconds 30
+            } while ($true)
+            $installer = Get-ChildItem ".wall-run/$label-installer/*-setup.exe" | Select-Object -First 1
+            7z x $installer.FullName "-o.wall-run/$label-bin" kinshoko.exe
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          Get-FileHash ".wall-run/*-bin/kinshoko.exe" | Select-Object Hash,Path | ConvertTo-Json > .wall-run/binaries.json
+      - name: Compare interleaved release launches with and without late observation
+        run: node benchmarks/wall/navigation-direct.mjs .wall-run/base-bin/kinshoko.exe .wall-run/head-bin/kinshoko.exe .wall-run/fixture
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -3,11 +3,12 @@ import { once } from "node:events";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { wallJourney } from "./journey.mjs";
 
-const [application, fixture] = process.argv.slice(2).map(p => resolve(p));
+const [before, after, fixture] = process.argv.slice(2).map(p => resolve(p));
 const results = join(dirname(fixture), "native-results");
 mkdirSync(results);
-const variants = ["control-fresh", "observe-warm", "control-warm", "observe-fresh"];
+const variants = ["base-control-warm", "head-observe-warm", "head-control-warm", "base-observe-warm"];
 for (const name of variants) cpSync(fixture, join(results, name), {recursive: true});
 renameSync(fixture, join(results, "original"));
 const logSteps = new Map([
@@ -30,6 +31,20 @@ function timeline() {
     firstContentfulPaint: performance.getEntriesByName("first-contentful-paint", "paint")[0]?.startTime,
   };
 }
+async function focusedCard() {
+  const end = performance.now() + 60000;
+  do {
+    for (const card of document.querySelectorAll(".wall [data-wall-item]")) {
+      const r = card.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1 || !card.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2))) continue;
+      if (!Array.from(card.querySelectorAll("img")).some(image => image.complete && image.naturalWidth > 0)) continue;
+      card.focus({preventScroll: true});
+      if (document.activeElement === card) return performance.now();
+    }
+    await new Promise(requestAnimationFrame);
+  } while (performance.now() < end);
+  throw new Error("No unobscured decoded focusable card");
+}
 async function afterThumbnail(port) {
   const until = Date.now() + 10000;
   let target;
@@ -42,12 +57,30 @@ async function afterThumbnail(port) {
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   try {
     await once(socket, "open", {signal: AbortSignal.timeout(5000)});
-    const received = once(socket, "message", {signal: AbortSignal.timeout(5000)});
-    socket.send(JSON.stringify({id: 1, method: "Runtime.evaluate", params: {expression: "(" + timeline + ")()", returnByValue: true}}));
-    const [message] = await received;
-    const reply = JSON.parse(message.data);
-    if (!reply.result?.result?.value) throw new Error("No native navigation timeline: " + JSON.stringify(reply));
-    return reply.result.result.value;
+    let id = 0;
+    async function evaluate(operation) {
+      id++;
+      const signal = AbortSignal.timeout(180000);
+      const pending = once(socket, "message", {signal});
+      socket.send(JSON.stringify({id, method: "Runtime.evaluate", params: {
+        expression: "(" + operation + ")()", awaitPromise: true, returnByValue: true,
+      }}));
+      let [message] = await pending;
+      let reply = JSON.parse(message.data);
+      while (reply.id !== id) {
+        [message] = await once(socket, "message", {signal});
+        reply = JSON.parse(message.data);
+      }
+      if (reply.error || reply.result?.exceptionDetails || reply.result?.result?.value === undefined) {
+        throw new Error("WebView measurement failed: " + JSON.stringify(reply));
+      }
+      return reply.result.result.value;
+    }
+    const stages = await evaluate(timeline);
+    stages.focus = await evaluate(focusedCard);
+    stages.journey = await evaluate(wallJourney);
+    stages.end = await evaluate(() => performance.now());
+    return stages;
   } finally {
     socket.close();
   }
@@ -55,8 +88,9 @@ async function afterThumbnail(port) {
 
 let port = 9570;
 async function direct(variant, round) {
-  const observing = variant.startsWith("observe");
-  const profile = variant.endsWith("warm") ? variant : variant + "-" + round;
+  const observing = variant.includes("-observe-");
+  const application = variant.startsWith("base-") ? before : after;
+  const profile = variant;
   const start = Date.now();
   const app = spawn(application, [], {
     env: {
