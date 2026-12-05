@@ -75,6 +75,7 @@ const HIGH_RISK = [
   /^src\/bindings\//,
   /^src-tauri\//,
   /^scripts\/check-command-names\.mjs$/,
+  /^scripts\/(?:ci-path-plan|check-ci-plan)(?:\.test)?\.mjs$/,
   /^crates\/pin-(?:shell|render)\//,
   /^src\/(?:desktop|viewer|shell|workspace|library|wall|ui)\//,
   /^src\/App\.tsx$/,
