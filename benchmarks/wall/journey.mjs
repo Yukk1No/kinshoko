@@ -11,10 +11,14 @@ export async function wallJourney() {
     throw new Error("Timed out waiting for " + label);
   }
   const times = {};
+  const boundaries = {};
   const step = async (label, action) => {
     const start = performance.now();
+    boundaries[label] = [start];
     await action();
-    times[label] = performance.now() - start;
+    const end = performance.now();
+    boundaries[label].push(end);
+    times[label] = end - start;
   };
   const wall = () => document.querySelector(".wall");
   const cardAtCentre = () => {
@@ -57,6 +61,7 @@ export async function wallJourney() {
     input.dispatchEvent(new Event("input", {bubbles:true}));
     const option = await until("text search candidate", () =>
       Array.from(document.querySelectorAll('[role="listbox"] [role="option"]')).find(n => n.textContent.includes("no-matching-label")));
+    boundaries.searchCandidate = [performance.now()];
     option.click();
     await until("empty search result", () => document.querySelector(".search-chips .is-condition-action")
       && wall()?.querySelector(".k-empty.is-page") && !wall().querySelector("[data-wall-item]"));
@@ -75,5 +80,5 @@ export async function wallJourney() {
       return Number((count?.getAttribute("aria-label") ?? count?.textContent ?? "").replace(/\D/g, "")) === 100_000;
     });
   });
-  return {times};
+  return {times, boundaries};
 }
