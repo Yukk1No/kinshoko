@@ -1,0 +1,153 @@
+//! Release benchmark. Run from the checkout root with cargo run --release -p
+//! kinshoko-core --example wall_large_library. Fixture setup is outside timings.
+use std::error::Error;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Instant;
+
+use kinshoko_core::DeviceLibraries;
+use kinshoko_core::search::{Condition, ConditionTree, Term};
+use kinshoko_core::tag_catalog::TagCatalog;
+use kinshoko_core::workspace::{ImageGate, Workspace, WorkspaceQuery};
+use rusqlite::{Connection, params};
+
+fn seed(path: &Path, first: i64, last: i64) -> rusqlite::Result<()> {
+    let mut db = Connection::open(path.join("library.sqlite"))?;
+    let tx = db.transaction()?;
+    tx.execute(
+        "WITH RECURSIVE n(i) AS (VALUES(?1) UNION ALL SELECT i+1 FROM n WHERE i<?2)
+         INSERT INTO image(seq,id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
+         SELECT i,printf('%032x',i),printf('%064x',i),0,'png','sample.png',
+                640,320+(i*73)%960,1,printf('sample-%d.png',i),i FROM n",
+        params![first, last],
+    )?;
+    tx.execute(
+        "INSERT INTO image_source(image_id,source,location,recorded_at)
+         SELECT id,printf('pixiv:%d',seq/10),printf('artwork#p%d',seq%10),0
+         FROM image WHERE seq%10 < 3",
+        [],
+    )?;
+    tx.commit()
+}
+
+fn timed<T>(name: &str, f: impl FnOnce() -> T) -> T {
+    let start = Instant::now();
+    let value = f();
+    println!("{name}_ms={:.3}", start.elapsed().as_secs_f64() * 1000.0);
+    value
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let fixture = tempfile::Builder::new()
+        .prefix(".wall-bench-")
+        .tempdir_in(".")?;
+    let root = fixture.path().canonicalize()?;
+    let app = root.join("app");
+    let mut device = DeviceLibraries::open(&app)?;
+    for (name, first, last) in [("a", 1, 55_000), ("b", 50_001, 100_000)] {
+        let lib = device.create(&root.join(name), name)?;
+        seed(&lib.info().root, first, last)?;
+        if first == 1 {
+            // One actual PNG for the cold/hot disk-cache probe; other rows are metadata only.
+            let sample = image::RgbImage::from_fn(640, 393, |x, y| {
+                image::Rgb([x as u8, y as u8, (x ^ y) as u8])
+            });
+            sample.save(lib.info().root.join("sample.png"))?;
+            let id = format!("{:032x}", 1);
+            for label in ["thumbnail_cold", "thumbnail_hot"] {
+                timed(label, || -> Result<_, Box<dyn Error>> {
+                    Ok(std::fs::read(lib.thumbnail(&id, 192)?)?)
+                })?;
+            }
+        }
+    }
+    let gate = Arc::new(ImageGate::default());
+    let mut workspace = Workspace::open_with_gate(&app, gate.clone())?;
+    let mut catalog = TagCatalog::open(&app)?;
+    let start = Instant::now();
+    timed("cold_snapshot", || {
+        workspace.status(&device, &mut catalog, false)
+    })?;
+    let mut query = WorkspaceQuery {
+        scope: Default::default(),
+        conditions: Default::default(),
+        cursor: None,
+        limit: 500,
+        known_placeholders: vec![],
+        stack_sets: true,
+    };
+    let mut pending = timed("cold_match_sort_page", || {
+        workspace.browse_rows(&device, &mut catalog, &query, false)
+    })?;
+    timed("placeholder_sql", || pending.fill_placeholders(&gate));
+    let first = workspace.confirm(&device, &mut catalog, pending)?;
+    assert_eq!(first.images, Some(100_000));
+    let bytes = timed("serialize_page", || serde_json::to_vec(&first))?;
+    println!(
+        "first_page_backend_ms={:.3} bytes={}",
+        start.elapsed().as_secs_f64() * 1000.0,
+        bytes.len()
+    );
+    query.cursor = first.next_cursor;
+    for _ in 0..5 {
+        let page = timed("next_page", || {
+            workspace.browse(&device, &mut catalog, &query, false)
+        })?;
+        query.cursor = page.next_cursor;
+    }
+    let all = timed("select_all", || {
+        workspace.select_all(&device, &mut catalog, &query, false)
+    })?;
+    let all_bytes = timed("serialize_all", || serde_json::to_vec(&all))?;
+    println!("select_all_bytes={}", all_bytes.len());
+    if let Some(path) = std::env::args_os().nth(1) {
+        std::fs::write(path, &all_bytes)?;
+    }
+    let ten: std::collections::HashSet<_> =
+        (0..10).map(|i| format!("{:064x}", 1 + i * 7919)).collect();
+    let expected: Vec<_> = all
+        .iter()
+        .flat_map(|card| {
+            card.set
+                .as_ref()
+                .map_or_else(|| std::slice::from_ref(card), |s| s.pages.as_slice())
+        })
+        .filter(|c| ten.contains(&c.id))
+        .cloned()
+        .collect();
+    for _ in 0..5 {
+        let control = timed(
+            "review_via_full_result_with_serialization",
+            || -> Result<_, Box<dyn Error>> {
+                let reply = workspace.select_all(&device, &mut catalog, &query, false)?;
+                Ok(serde_json::to_vec(&reply)?)
+            },
+        )?;
+        assert_eq!(control.len(), all_bytes.len());
+        drop(control);
+        let bytes = timed(
+            "review_ten_with_serialization",
+            || -> Result<_, Box<dyn Error>> {
+                let reply =
+                    workspace.selection_cards(&device, &mut catalog, &query, false, Some(&ten))?;
+                assert_eq!(reply, expected);
+                Ok(serde_json::to_vec(&reply)?)
+            },
+        )?;
+        println!("review_bytes={}", bytes.len());
+    }
+    query.cursor = None;
+    query.conditions = ConditionTree {
+        conditions: vec![Condition {
+            any: vec![Term::TaggingUnfinished],
+            negate: true,
+        }],
+    };
+    for _ in 0..6 {
+        let page = timed("special_page", || {
+            workspace.browse(&device, &mut catalog, &query, false)
+        })?;
+        query.cursor = page.next_cursor;
+    }
+    Ok(())
+}
