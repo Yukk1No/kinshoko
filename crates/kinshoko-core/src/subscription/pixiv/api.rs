@@ -27,11 +27,14 @@ pub(super) fn json(response: ureq::Response) -> Option<Value> {
 }
 
 pub(super) fn agent() -> ureq::Agent {
+    agent_builder().build()
+}
+
+pub(super) fn agent_builder() -> ureq::AgentBuilder {
     ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(Duration::from_secs(20))
         .timeout_read(Duration::from_secs(60))
-        .build()
 }
 
 impl From<AuthError> for SourceError {
@@ -68,9 +71,9 @@ impl PixivSource {
         priority: Priority,
     ) -> PixivSource {
         PixivSource {
+            agent: requests.agent.clone(),
             requests,
             epoch,
-            agent: agent(),
             cancel,
             priority,
             #[cfg(test)]
@@ -376,6 +379,56 @@ impl Source for PixivSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sources_made_one_after_another_share_their_connection() {
+        use crate::subscription::Store;
+        use crate::subscription::pace::{Pacer, Pacers, Slots};
+        use crate::subscription::pixiv::{Account, PixivAccount, Session};
+        use std::sync::atomic::Ordering;
+        use std::time::SystemTime;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(dir.path()).unwrap());
+        let account = Arc::new(PixivAccount::open(dir.path(), true));
+        account
+            .logged_in(Session {
+                access_token: "a".into(),
+                refresh_token: "r".into(),
+                expires_at: SystemTime::now() + Duration::from_secs(600),
+                account: Account {
+                    user_id: "1".into(),
+                    name: "Signed in".into(),
+                    explicit_allowed: false,
+                    avatar: String::new(),
+                },
+            })
+            .unwrap();
+        let epoch = account.request_epoch().unwrap();
+        let requests = Arc::new(PixivRequests::new(
+            account,
+            Arc::new(Pacers {
+                api: Pacer::new(Duration::ZERO),
+                download: Pacer::new(Duration::ZERO),
+                thumbnails: Slots::new(1),
+            }),
+            store,
+            || 0,
+            Arc::new(|_| ()),
+        ));
+        let (address, connections) = super::super::test_server::keep_alive(b"\xFF\xD8\xFF");
+        // 界面每点一下都新建一个来源（`ask_pixiv`）；它们要接着用上一次留下的连接，不再重新握手。
+        for i in 0..3 {
+            let mut source = PixivSource::new(
+                requests.clone(),
+                epoch,
+                Arc::new(AtomicBool::new(false)),
+                Priority::Foreground,
+            );
+            source.download(&format!("{address}{i}.jpg")).unwrap();
+        }
+        assert_eq!(connections.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn rate_limits_and_expired_tokens_are_recognised() {
