@@ -13,6 +13,7 @@ e2e/** text=auto eol=lf
 # 机器生成或采集的输出，不是 agent 手写的；pre-commit 的 token 上限不检查。
 src/bindings/** linguist-generated
 crates/kinshoko-core/data/builtin-translation-table.json linguist-generated
+docs/validation/sample-manifest.*.json linguist-generated
 # 许可证原文照搬自 GNU，不是手写的。
 LICENSE linguist-vendored
 # Impeccable 技能原样取自上游，不是手写的；更新方法见 docs/agents/impeccable.md。
