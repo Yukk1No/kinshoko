@@ -121,3 +121,5 @@ describe("统一画师目录的多选描边", () => {
     );
   });
 });
+
+// ci path validation: frontend-only

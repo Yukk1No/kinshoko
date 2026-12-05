@@ -228,3 +228,5 @@ describe("左上的岛：去处的选项", () => {
     expect(within(island()).queryByRole("button", { name: "漫画" })).toBeNull();
   });
 });
+
+// ci path validation: frontend-only
