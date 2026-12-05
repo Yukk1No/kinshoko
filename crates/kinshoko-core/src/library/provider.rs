@@ -4,6 +4,20 @@ use super::{BrowseScope, ContentRating, Error, Library, filter, rating};
 use crate::search::ConditionTree;
 use rusqlite::params_from_iter;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+pub(crate) struct Membership {
+    pub(crate) ids: Arc<BTreeSet<String>>,
+    pub(crate) fingerprint: [u8; 32],
+}
+
+pub(super) struct CachedMembership {
+    data_version: i64,
+    scope: BrowseScope,
+    tree: ConditionTree,
+    value: Arc<Membership>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ProviderImage {
@@ -56,9 +70,59 @@ impl Library {
         scope: &BrowseScope,
         tree: &ConditionTree,
     ) -> Result<std::collections::BTreeSet<String>, Error> {
-        let mut args = Vec::new();
         let conn = self.inner.readers.get();
-        let scope = super::types::scope_sql(&conn, scope, &mut args)?;
+        Self::read_matches(&conn, scope, tree)
+    }
+
+    /// A special-condition cursor depends on the matching source IDs. Unrelated
+    /// commits may cause another SQL read, but keep the same cursor and sorted rows.
+    pub(crate) fn tracked_matches(
+        &self,
+        scope: &BrowseScope,
+        tree: &ConditionTree,
+    ) -> Result<Arc<Membership>, Error> {
+        use sha2::{Digest, Sha256};
+        let mut conn = self.inner.readers.first();
+        let tx = conn.transaction()?;
+        let version = tx.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+        let mut cache = self
+            .inner
+            .match_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(hit) = cache.as_ref()
+            && hit.data_version == version
+            && hit.scope == *scope
+            && hit.tree == *tree
+        {
+            return Ok(hit.value.clone());
+        }
+        let ids = Self::read_matches(&tx, scope, tree)?;
+        let mut hash = Sha256::new();
+        for id in &ids {
+            hash.update((id.len() as u64).to_le_bytes());
+            hash.update(id.as_bytes());
+        }
+        let value = Arc::new(Membership {
+            ids: Arc::new(ids),
+            fingerprint: hash.finalize().into(),
+        });
+        *cache = Some(CachedMembership {
+            data_version: version,
+            scope: scope.clone(),
+            tree: tree.clone(),
+            value: value.clone(),
+        });
+        Ok(value)
+    }
+
+    fn read_matches(
+        conn: &rusqlite::Connection,
+        scope: &BrowseScope,
+        tree: &ConditionTree,
+    ) -> Result<BTreeSet<String>, Error> {
+        let mut args = Vec::new();
+        let scope = super::types::scope_sql(conn, scope, &mut args)?;
         let conditions = filter::sql(tree, &mut args);
         let mut stmt = conn.prepare(&format!(
             "SELECT id FROM image WHERE ({scope}) AND ({conditions})"
@@ -82,40 +146,6 @@ impl Library {
         let list_revision = tx.query_row("SELECT value FROM list_revision", [], |r| r.get(0))?;
         let vocabulary_revision =
             tx.query_row("SELECT value FROM vocabulary_revision", [], |r| r.get(0))?;
-        let mut names = std::collections::HashMap::<String, String>::new();
-        let mut images = {
-            let mut stmt = tx.prepare(&format!(
-                "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at FROM image ORDER BY seq DESC",
-                rating::effective_rank_sql("image.id")))?;
-            stmt.query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(7)?,
-                    ProviderImage {
-                        id: r.get(0)?,
-                        sha256: r.get(1)?,
-                        seq: r.get(2)?,
-                        imported_at: r.get(8)?,
-                        width: r.get(3)?,
-                        height: r.get(4)?,
-                        rating: r
-                            .get::<_, Option<i64>>(5)?
-                            .and_then(ContentRating::from_rank),
-                        legacy_adult: false,
-                        deleted: r.get(6)?,
-                        tags: Vec::new(),
-                        folders: Vec::new(),
-                        set: None,
-                    },
-                ))
-            })?
-            .map(|row| {
-                row.map(|(name, image)| {
-                    names.insert(image.id.clone(), name);
-                    image
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?
-        };
         let mut tags = std::collections::HashMap::<String, Vec<String>>::new();
         {
             let mut stmt = tx.prepare("SELECT image_id,tag_id FROM effective_tag")?;
@@ -147,21 +177,41 @@ impl Library {
                 sources.entry(image).or_default().push(record);
             }
         }
-        for image in &mut images {
-            image.tags = tags.remove(&image.id).unwrap_or_default();
-            image.folders = folders.remove(&image.id).unwrap_or_default();
-            let records = sources.remove(&image.id).unwrap_or_default();
-            let records: Vec<_> = records
-                .iter()
-                .map(|(source, location, url)| super::image_set::SourceRecord {
-                    source,
-                    location,
-                    url: url.as_deref(),
+        let images = {
+            let mut stmt = tx.prepare(&format!(
+                "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at FROM image ORDER BY seq DESC",
+                rating::effective_image_rank_sql()))?;
+            stmt.query_map([], |r| {
+                let id: String = r.get(0)?;
+                let name = r.get_ref(7)?.as_str()?;
+                let records = sources.remove(&id).unwrap_or_default();
+                let records: Vec<_> = records
+                    .iter()
+                    .map(|(source, location, url)| super::image_set::SourceRecord {
+                        source,
+                        location,
+                        url: url.as_deref(),
+                    })
+                    .collect();
+                Ok(ProviderImage {
+                    tags: tags.remove(&id).unwrap_or_default(),
+                    folders: folders.remove(&id).unwrap_or_default(),
+                    set: super::image_set::recognize(&records, name),
+                    id,
+                    sha256: r.get(1)?,
+                    seq: r.get(2)?,
+                    imported_at: r.get(8)?,
+                    width: r.get(3)?,
+                    height: r.get(4)?,
+                    rating: r
+                        .get::<_, Option<i64>>(5)?
+                        .and_then(ContentRating::from_rank),
+                    legacy_adult: false,
+                    deleted: r.get(6)?,
                 })
-                .collect();
-            let name = names.get(&image.id).map_or("", String::as_str);
-            image.set = super::image_set::recognize(&records, name);
-        }
+            })?
+            .collect::<Result<Vec<_>, _>>()?
+        };
         tx.finish()?;
         Ok(ProviderSnapshot {
             list_revision,

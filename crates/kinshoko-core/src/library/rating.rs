@@ -220,6 +220,18 @@ pub struct TaggingResult {
 /// 有效分级的唯一定义：画师的人工分级（`image.rating_manual`，#53）优先，否则取各来源建议中
 /// 最严格的一档。
 pub(super) fn effective_rank_sql(image_id: &str) -> String {
+    effective_rank_with_manual(
+        image_id,
+        &format!("(SELECT ri.rating_manual FROM image ri WHERE ri.id = {image_id})"),
+    )
+}
+
+/// A full image-table scan already has the manual value on its current row.
+pub(super) fn effective_image_rank_sql() -> String {
+    effective_rank_with_manual("image.id", "image.rating_manual")
+}
+
+fn effective_rank_with_manual(image_id: &str, manual: &str) -> String {
     let rank = |col: &str| {
         format!(
             "CASE {col} WHEN 'general' THEN 0 WHEN 'sensitive' THEN 1 \
@@ -227,9 +239,9 @@ pub(super) fn effective_rank_sql(image_id: &str) -> String {
         )
     };
     format!(
-        "coalesce((SELECT {} FROM image ri WHERE ri.id = {image_id}), \
+        "coalesce({}, \
          (SELECT max({}) FROM rating_fact rf WHERE rf.image_id = {image_id}))",
-        rank("ri.rating_manual"),
+        rank(manual),
         rank("rf.rating"),
     )
 }

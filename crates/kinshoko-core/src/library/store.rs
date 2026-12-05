@@ -169,6 +169,10 @@ pub(super) struct Readers {
 }
 
 impl Readers {
+    /// SQLite data_version values can only be compared on the same connection.
+    pub(super) fn first(&self) -> MutexGuard<'_, Connection> {
+        self.pool[0].lock().unwrap_or_else(|e| e.into_inner())
+    }
     pub(super) fn open(path: &Path, size: usize) -> Result<Readers, Error> {
         let pool = (0..size.max(1))
             .map(|_| {

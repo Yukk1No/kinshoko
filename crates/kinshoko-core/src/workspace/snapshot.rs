@@ -117,16 +117,17 @@ impl Workspace {
                     None,
                 )
             };
-            providers.push(Provider {
+            providers.push(std::sync::Arc::new(Provider {
                 registration: LibraryRegistration {
                     library: registration.clone(),
                     unavailable: unavailable.clone(),
                 },
                 images,
+                image_ids: Default::default(),
                 vocabulary,
                 list: *list,
                 revision: *revision,
-            });
+            }));
         }
         // Reject an inventory assembled across a provider change.
         for (id, reader) in &readers {
@@ -155,18 +156,6 @@ impl Workspace {
             .filter(|i| i.effective_rating().is_some_and(|r| scope.covers(r)))
             .map(|i| i.sha256.clone())
             .collect();
-        let identities = providers
-            .iter()
-            .filter(|p| p.registration.unavailable.is_none())
-            .flat_map(|p| {
-                p.images.iter().map(|i| {
-                    (
-                        (p.registration.library.id.clone(), i.id.clone()),
-                        i.sha256.clone(),
-                    )
-                })
-            })
-            .collect();
         let status = WorkspaceStatus {
             revision: key,
             libraries: providers.iter().map(|p| p.registration.clone()).collect(),
@@ -178,7 +167,6 @@ impl Workspace {
             status,
             scope,
             adult,
-            identities,
             safe_vocabulary: std::sync::OnceLock::new(),
             full_vocabulary: std::sync::OnceLock::new(),
             safe_management_vocabulary: std::sync::OnceLock::new(),
@@ -189,6 +177,7 @@ impl Workspace {
             full_resolve_search: std::sync::Mutex::new(None),
             by_sha256: std::sync::OnceLock::new(),
         });
+        self.browse_cache.clear_results();
         self.cache = Some(snapshot.clone());
         Ok(snapshot)
     }

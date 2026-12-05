@@ -298,6 +298,9 @@ jobs:
 
   app:
     name: Windows 应用
+    permissions:
+      contents: read
+      actions: read
     # 固定 windows-2022（WebView2 131）：windows-latest（Windows Server 2025 镜像，WebView2 153）上
     # msedgedriver 启动应用后 60 秒等不到 DevToolsActivePort，WebDriver 建不了会话。
     # 与本应用无关，Tauri 官方示例同样失败：
@@ -348,6 +351,38 @@ jobs:
         run: node e2e/smoke.mjs target/release/kinshoko.exe msedgedriver.exe
         env:
           KINSHOKO_SMOKE_WORK_ROOT: ${{ runner.temp }}/kinshoko-smoke
+
+      - name: Native image wall benchmark
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[wall-benchmark]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WALL_BASE: ${{ github.event.pull_request.base.sha }}
+          CARGO_BUILD_JOBS: '4'
+        shell: pwsh
+        run: |
+          git fetch --depth=64 origin $env:WALL_BASE
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $ancestors = @(git rev-list --first-parent --max-count=64 $env:WALL_BASE)
+          $runs = gh run list --workflow ci --branch main --event push --status success --limit 64 --json databaseId,headSha | ConvertFrom-Json
+          $baseline = $runs | Where-Object { $ancestors -contains $_.headSha } | Select-Object -First 1
+          if (-not $baseline) { throw "No successful CI installer for a base ancestor" }
+          New-Item -ItemType Directory .wall-run | Out-Null
+          gh run download $baseline.databaseId -n "kinshoko-setup-$($baseline.headSha)" -D .wall-run/installer
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $installer = Get-ChildItem .wall-run/installer/*-setup.exe | Select-Object -First 1
+          7z x $installer.FullName '-o.wall-run/baseline' kinshoko.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo run --locked --release -p kinshoko-core --example wall_large_library -- --native-fixture .wall-run/fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "Baseline $($baseline.headSha) from run $($baseline.databaseId)" >> $env:GITHUB_STEP_SUMMARY
+          node benchmarks/wall/native.mjs .wall-run/baseline/kinshoko.exe target/release/kinshoko.exe msedgedriver.exe .wall-run/fixture
+
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[wall-benchmark]')
+        with:
+          name: wall-benchmark-${{ github.sha }}
+          path: .wall-run/native-results/*.json
+          include-hidden-files: true
 
       - uses: actions/upload-artifact@v4
         if: always()
