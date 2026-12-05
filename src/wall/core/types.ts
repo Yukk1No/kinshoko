@@ -164,6 +164,8 @@ export type MasonryWallProps<T extends WallItem> = {
   pad?: number;
   capRatio?: number | null;
   overscan?: number;
+  /** Fetch a distant landing's visible cards first, then fill its normal scroll buffer. */
+  prioritizeScrollLanding?: boolean;
   /** Called during Ctrl+wheel preview; null clears preview. */
   onDensityPreview?: (value: number | null) => void;
   /** Called 220 ms after the last Ctrl+wheel notch. */
