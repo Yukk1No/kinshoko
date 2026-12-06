@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
-import { fakeBackend } from "../test/backend";
+import { type FakeBackend, fakeBackend } from "../test/backend";
 import { WinCtrls } from "./WinCtrls";
 
-let backend: ReturnType<typeof fakeBackend>;
+let backend: FakeBackend;
 let maximized: boolean;
 /** 发出过的命令名，按先后。 */
 const calls = () => backend.calls().map((call) => call.command);
