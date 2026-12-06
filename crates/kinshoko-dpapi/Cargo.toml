@@ -1,0 +1,16 @@
+[package]
+name = "kinshoko-dpapi"
+description = "Windows DPAPI 当前用户范围加解密的极小安全封装。"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+windows-registry = "0.6"
+
+# unsafe 只在 Windows DPAPI 适配器模块里局部放开（见 src/lib.rs）。
+[lints.rust]
+unsafe_code = "deny"

@@ -27,18 +27,28 @@ pub(super) fn follow_marker(dir: &Path) -> PathBuf {
 }
 
 /// 删登录窗口的数据目录；还被占用（窗口刚关）时留个记号，下次启动再删。
-pub(super) fn remove_login_profile(dir: &Path) {
+/// 返回删除是否成功；调用方不能因为别处的清理失败而跳过这一步。
+pub(super) fn remove_login_profile(dir: &Path) -> std::io::Result<()> {
     let profile = login_profile(dir);
     let marker = dir.join("pixiv-webview.remove");
-    match std::fs::remove_dir_all(&profile) {
-        Ok(()) => {
-            let _ = std::fs::remove_file(&marker);
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let _ = std::fs::remove_file(&marker);
-        }
-        Err(_) => {
-            let _ = std::fs::write(&marker, b"");
+    let removed = match std::fs::remove_dir_all(&profile) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    };
+    match removed {
+        Ok(()) => match std::fs::remove_file(&marker) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        },
+        Err(e) => {
+            if let Err(marker_error) = std::fs::write(&marker, b"") {
+                return Err(std::io::Error::other(format!(
+                    "{e}; cleanup retry marker could not be written: {marker_error}"
+                )));
+            }
+            Err(e)
         }
     }
 }
@@ -156,6 +166,40 @@ fn finish_login(app: &AppHandle, request: Arc<LoginRequest>, code: &str) {
     publish(app);
 }
 
+/// 退出登录的几项本地清理都已经独立尝试过；只有一项失败时保留它原来的错误类型，
+/// 多项失败时汇成一条不含凭据内容的系统错误。
+fn cleanup_result(
+    account: std::io::Result<()>,
+    forgotten: Result<(), kinshoko_core::subscription::pixiv::directory::DirectoryError>,
+    profile: std::io::Result<()>,
+    cache_prepare: std::io::Result<()>,
+    cache_finish: std::io::Result<()>,
+) -> Result<(), CommandError> {
+    let mut failures = Vec::new();
+    if let Err(e) = account {
+        failures.push(format!("pixiv account cleanup failed: {e}"));
+    }
+    let forgotten_error = forgotten.err();
+    if let Some(e) = &forgotten_error {
+        failures.push(format!("pixiv follow cleanup failed: {e}"));
+    }
+    if let Err(e) = profile {
+        failures.push(format!("pixiv login profile cleanup failed: {e}"));
+    }
+    if let Err(e) = cache_prepare {
+        failures.push(format!("pixiv image cache purge could not start: {e}"));
+    }
+    if let Err(e) = cache_finish {
+        failures.push(format!("pixiv image cache purge could not finish: {e}"));
+    }
+    match (failures.len(), forgotten_error) {
+        (0, _) => Ok(()),
+        (1, Some(e)) => Err(e.into()),
+        (1, _) => Err(CommandError::system(failures.into_iter().next().unwrap())),
+        (_, _) => Err(CommandError::system(failures.join("; "))),
+    }
+}
+
 /// 退出 pixiv 登录：删掉本机保存的登录与登录窗口的 cookie，取消正在进行的检查。
 pub(super) async fn logout<R: Runtime>(
     app: &AppHandle<R>,
@@ -171,19 +215,29 @@ pub(super) async fn logout<R: Runtime>(
         if let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
             let _ = window.destroy();
         }
-        {
+        let (cache_prepare, account_cleanup) = {
             // 作废还在换会话的登录，免得它晚到的结果把登录写回来。
             let mut login = lock(&state.login);
             *login = None;
-            state.account.log_out().map_err(CommandError::system)?;
-        }
-        // 退出登录：停下正在读的关注名单，删掉本机记着的关注（订阅名单不动）。删不掉时留着记号，
-        // 下次启动或登录、退出登录时再删，并把失败交给界面：登录已经退出，关注记录还没删完。
+            let cache_prepare = state.images.prepare_cache_purge();
+            let account_cleanup = state.account.log_out();
+            (cache_prepare, account_cleanup)
+        };
+        // 退出登录：停下正在读的关注名单，删掉本机记着的关注（订阅名单不动）。各类清理互相独立：
+        // 一类删不掉不能跳过其余清理；最后把失败一起交给界面。关注记录删不掉时留着记号，
+        // 下次启动或登录、退出登录时再删。
         state.directory.cancel_all();
         let forgotten = state.directory.forget_others(None, &marker);
-        remove_login_profile(&state.dir);
+        let profile_cleanup = remove_login_profile(&state.dir);
         publish(&app);
-        forgotten?;
+        let cache_finish = state.images.finish_cache_purge();
+        cleanup_result(
+            account_cleanup,
+            forgotten,
+            profile_cleanup,
+            cache_prepare,
+            cache_finish,
+        )?;
         Ok(status(&app, &state))
     })
     .await

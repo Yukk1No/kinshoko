@@ -107,6 +107,28 @@ pub struct DesktopState {
     groups: Mutex<ReferenceGroups>,
 }
 
+impl DesktopState {
+    pub(crate) fn new(history: CaptureHistory, desk: Desk, groups: ReferenceGroups) -> Self {
+        Self {
+            history: Mutex::new(history),
+            pending_collection: Mutex::new(None),
+            pending_open: Mutex::new(None),
+            menu: Mutex::default(),
+            capture: Mutex::new(capture::Session::Idle),
+            capture_frames: capture::FrameChannel::default(),
+            pin_shown: pins::ShownWaiters::default(),
+            capture_geometry_generation: AtomicU64::new(0),
+            pins: Mutex::default(),
+            store: Mutex::new(pin_state::PinState::new(desk)),
+            dirty: AtomicBool::new(false),
+            edge: Mutex::default(),
+            // 先按开启处理（主线程上不读应用壳设置）；恢复钉图的线程再按保存的设置核对。
+            veils: Mutex::new(PinVeils::new(true)),
+            groups: Mutex::new(groups),
+        }
+    }
+}
+
 fn state(app: &AppHandle) -> &DesktopState {
     app.state::<DesktopState>().inner()
 }
@@ -211,23 +233,7 @@ pub fn init() -> TauriPlugin<Wry> {
             std::thread::spawn(move || {
                 kinshoko_core::library::forget_staged_clipboard_images(&staged)
             });
-            app.manage(DesktopState {
-                history: Mutex::new(history),
-                pending_collection: Mutex::new(None),
-                pending_open: Mutex::new(None),
-                menu: Mutex::default(),
-                capture: Mutex::new(capture::Session::Idle),
-                capture_frames: capture::FrameChannel::default(),
-                pin_shown: pins::ShownWaiters::default(),
-                capture_geometry_generation: AtomicU64::new(0),
-                pins: Mutex::default(),
-                store: Mutex::new(pin_state::PinState::new(desk)),
-                dirty: AtomicBool::new(false),
-                edge: Mutex::default(),
-                // 先按开启处理（主线程上不读应用壳设置）；恢复钉图的线程再按保存的设置核对。
-                veils: Mutex::new(PinVeils::new(true)),
-                groups: Mutex::new(groups),
-            });
+            app.manage(DesktopState::new(history, desk, groups));
             edge::start(app);
             // 恢复上次的钉图：建窗口要等事件循环跑起来，放到别的线程。
             let handle = app.clone();

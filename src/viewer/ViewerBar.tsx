@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Minus, Plus } from "kubai-icons-react/line";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
@@ -39,8 +39,14 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
 
   return (
     <header className="viewer-bar" data-tauri-drag-region={dragRegion ? "" : undefined}>
-      <button type="button" className="k-btn is-quiet viewer-back" aria-label={t("backLabel")} onClick={onBack}>
-        <ArrowLeft size={16} />
+      <button
+        type="button"
+        className="k-btn is-quiet viewer-back"
+        aria-label={t("backLabel")}
+        onClick={onBack}
+        data-kubai-trigger
+      >
+        <ArrowLeft size={16} trigger="parent" strokeWidth={1.75} />
         <span className="k-label">{t("back")}</span>
       </button>
       <Tip label={name}>
@@ -59,8 +65,9 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
               ref={previous}
               disabled={previousDisabled}
               onClick={() => onStep?.(-1)}
+              data-kubai-trigger
             >
-              <ChevronLeft size={16} />
+              <ChevronLeft size={16} trigger="parent" strokeWidth={1.75} />
             </button>
           </Tip>
           <Tip label={t("next")} keys="→">
@@ -71,8 +78,9 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
               ref={next}
               disabled={nextDisabled}
               onClick={() => onStep?.(1)}
+              data-kubai-trigger
             >
-              <ChevronRight size={16} />
+              <ChevronRight size={16} trigger="parent" strokeWidth={1.75} />
             </button>
           </Tip>
         </>
@@ -80,14 +88,26 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
       <span className="k-grow" />
       <div className="viewer-zoom" data-viewer-zoom>
         <Tip label={t("zoomOut")} keys="-">
-          <button type="button" className="k-icon-btn" aria-label={t("zoomOut")} onClick={() => zoomAt(0.8)}>
-            <Minus size={15} />
+          <button
+            type="button"
+            className="k-icon-btn"
+            aria-label={t("zoomOut")}
+            onClick={() => zoomAt(0.8)}
+            data-kubai-trigger
+          >
+            <Minus size={15} trigger="parent" strokeWidth={1.75} />
           </button>
         </Tip>
         <output aria-label={t("zoomLevel")}>{Math.round(scale * 100)}%</output>
         <Tip label={t("zoomIn")} keys="+">
-          <button type="button" className="k-icon-btn" aria-label={t("zoomIn")} onClick={() => zoomAt(1.25)}>
-            <Plus size={15} />
+          <button
+            type="button"
+            className="k-icon-btn"
+            aria-label={t("zoomIn")}
+            onClick={() => zoomAt(1.25)}
+            data-kubai-trigger
+          >
+            <Plus size={15} trigger="parent" strokeWidth={1.75} />
           </button>
         </Tip>
       </div>

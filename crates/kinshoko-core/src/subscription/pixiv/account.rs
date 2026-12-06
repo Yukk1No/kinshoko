@@ -1,18 +1,23 @@
 //! 本机保存的 pixiv 登录：只存 refresh token 与账号显示信息，放在本设备数据目录，
-//! 不进程序设置备份。退出登录时删掉。
+//! 不进程序设置备份。refresh token 用 Windows DPAPI 按当前用户加密；退出登录时删掉。
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::auth::{Account, Session};
+use crate::error_projection::Failure;
 use crate::subscription::SourceError;
 
 const FILE: &str = "pixiv-account.json";
+const FORMAT: &str = "kinshoko.pixiv-account";
+const FORMAT_VERSION: u32 = 2;
 
 /// 订阅页显示的登录状态。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -23,19 +28,54 @@ pub enum LoginState {
     LoggedIn {
         account: Account,
     },
-    /// 登录失效（例如在 pixiv 改了密码）：检查暂停，重新登录后继续。
+    /// 登录失效（例如在 pixiv 改了密码，或本机凭据解不开）：检查暂停，重新登录后继续。
     Expired {
         account: Account,
     },
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct Saved {
+    /// 解密后的 refresh token 只在内存里；写盘时经过 [`write`] 加密，序列化类型里没有这个字段。
+    refresh_token: String,
+    account: Account,
+    expired: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProtectedSaved<'a> {
+    format: &'static str,
+    format_version: u32,
+    protected_refresh_token: String,
+    account: &'a Account,
+    expired: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProtectedFile {
+    format: String,
+    format_version: u32,
+    protected_refresh_token: String,
+    account: Account,
+    #[serde(default)]
+    expired: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyFile {
     refresh_token: String,
     account: Account,
     #[serde(default)]
     expired: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedFile {
+    Protected(ProtectedFile),
+    Legacy(LegacyFile),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,26 +99,64 @@ pub struct PixivAccount {
     refreshing: Mutex<()>,
 }
 
+/// 打开 pixiv 登录时发生的本地清理问题；登录本身仍按可读状态继续。
+pub struct OpenedAccount {
+    pub account: PixivAccount,
+    /// 旧明文临时文件删不掉。只带系统错误，不带文件内容；下一次打开会重试。
+    pub temporary_cleanup_error: Option<Failure>,
+    /// 卸载或退出留下的主文件待删标记还没消费完。只带系统错误；标记没清完时不会采用主文件里的登录。
+    pub pending_removal_error: Option<Failure>,
+}
+
 impl PixivAccount {
-    /// 读 `dir/pixiv-account.json`；没有或读不懂时为未登录。
+    /// 读 `dir/pixiv-account.json`；没有或读不懂时为未登录。旧明文格式在这里迁移成加密格式。
     pub fn open(dir: &Path, enabled: bool) -> PixivAccount {
+        Self::open_with_report(dir, enabled).account
+    }
+
+    /// 同 [`Self::open`]，同时把本地清理失败交给应用壳记录。
+    pub fn open_with_report(dir: &Path, enabled: bool) -> OpenedAccount {
         let path = dir.join(FILE);
-        let saved = fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-        PixivAccount {
-            path,
-            state: Mutex::new(State {
-                epoch: RequestEpoch {
-                    account: 0,
-                    enabled: 0,
-                },
-                enabled,
-                saved,
-                session: None,
-            }),
-            refreshing: Mutex::default(),
+        // 旧版本崩溃可能留下明文临时文件；它不是可恢复的登录状态，打开时清掉。
+        // 删不掉不读内容、不记 token：交出不含内容的系统错误，下一次打开再试。
+        let tmp = tmp_path(&path);
+        let temporary_cleanup_error = remove_if_present(&tmp).err().map(Failure::system);
+        // 卸载或退出时主文件可能还被占用。只要待删标记还在，就先消费它：
+        // 删不掉时不能拿这份本该作废的凭据恢复登录；删掉或本来就不在时才清标记。
+        let removal_marker = removal_marker_path(&path);
+        let mut pending_removal_error = None;
+        let saved = if removal_marker.exists() {
+            pending_removal_error = consume_pending_removal(&path).err().map(Failure::system);
+            None
+        } else {
+            read(&path)
+        };
+        OpenedAccount {
+            account: PixivAccount {
+                path,
+                state: Mutex::new(State {
+                    epoch: RequestEpoch {
+                        account: 0,
+                        enabled: 0,
+                    },
+                    enabled,
+                    saved,
+                    session: None,
+                }),
+                refreshing: Mutex::default(),
+            },
+            temporary_cleanup_error,
+            pending_removal_error,
         }
+    }
+
+    /// 消费卸载留在任意数据根里的主文件待删标记；没有标记时什么也不做。
+    pub fn retry_pending_removal(dir: &Path) -> io::Result<bool> {
+        let path = dir.join(FILE);
+        if !removal_marker_path(&path).exists() {
+            return Ok(false);
+        }
+        consume_pending_removal(&path).map(|()| true)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -118,10 +196,10 @@ impl PixivAccount {
         state.epoch.account += 1;
         state.saved = None;
         state.session = None;
-        match fs::remove_file(&self.path) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        }
+        let tmp_path = tmp_path(&self.path);
+        let account = remove_with_pending_marker(&self.path);
+        let tmp = remove_if_present(&tmp_path);
+        combine_removals([(&self.path, account), (&tmp_path, tmp)])
     }
 
     pub fn set_enabled(&self, enabled: bool) {
@@ -244,133 +322,144 @@ impl PixivAccount {
     }
 }
 
+fn tmp_path(path: &Path) -> PathBuf {
+    path.with_extension("json.tmp")
+}
+
+fn removal_marker_path(path: &Path) -> PathBuf {
+    path.with_extension("json.remove")
+}
+
+fn consume_pending_removal(path: &Path) -> io::Result<()> {
+    let marker = removal_marker_path(path);
+    remove_if_present(path).and_then(|()| remove_if_present(&marker))
+}
+
+/// 主文件删除失败时留下待删标记；成功或本来就不在时清掉旧标记。标记是下次打开前不采用这份凭据的唯一持久状态。
+fn remove_with_pending_marker(path: &Path) -> io::Result<()> {
+    let marker = removal_marker_path(path);
+    match remove_if_present(path) {
+        Ok(()) => remove_if_present(&marker),
+        Err(e) => {
+            if let Err(marker_error) = fs::write(&marker, b"") {
+                return Err(io::Error::other(format!(
+                    "{e}; pending removal marker could not be written: {marker_error}"
+                )));
+            }
+            Err(e)
+        }
+    }
+}
+
+fn remove_if_present(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// 退出登录时主文件与临时文件各自尝试；两个都失败时把两个原因都带回去。
+fn combine_removals<const N: usize>(removals: [(&Path, io::Result<()>); N]) -> io::Result<()> {
+    let failed: Vec<String> = removals
+        .into_iter()
+        .filter_map(|(path, result)| result.err().map(|e| format!("{}: {e}", path.display())))
+        .collect();
+    match failed.len() {
+        0 => Ok(()),
+        1 => Err(io::Error::other(failed.into_iter().next().unwrap())),
+        _ => Err(io::Error::other(failed.join("; "))),
+    }
+}
+
+fn read(path: &Path) -> Option<Saved> {
+    let file: SavedFile = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    match file {
+        SavedFile::Legacy(legacy) => {
+            let saved = Saved {
+                refresh_token: legacy.refresh_token,
+                account: legacy.account,
+                expired: legacy.expired,
+            };
+            // 写不成时仍用读到的登录继续运行，下次启动再迁移；临时文件只有密文，不写明文副本。
+            let _ = write(path, &saved);
+            Some(saved)
+        }
+        SavedFile::Protected(protected) => {
+            if protected.format != FORMAT || protected.format_version != FORMAT_VERSION {
+                return None;
+            }
+            let (refresh_token, expired) = if protected.expired {
+                (String::new(), true)
+            } else {
+                match unprotect_token(&protected.protected_refresh_token) {
+                    Some(token) => (token, false),
+                    // 换了 Windows 用户或复制到别的电脑后 DPAPI 解不开：账号状态还在，要求重新登录。
+                    None => (String::new(), true),
+                }
+            };
+            Some(Saved {
+                refresh_token,
+                account: protected.account,
+                expired,
+            })
+        }
+    }
+}
+
+fn protect_token(refresh_token: &str) -> io::Result<String> {
+    Ok(STANDARD.encode(kinshoko_dpapi::protect(refresh_token.as_bytes())?))
+}
+
+fn unprotect_token(protected: &str) -> Option<String> {
+    let protected = STANDARD.decode(protected).ok()?;
+    let plain = kinshoko_dpapi::unprotect(&protected).ok()?;
+    String::from_utf8(plain).ok()
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAIL_NEXT_REPLACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn fail_next_replace_for_test() {
+    FAIL_NEXT_REPLACE.with(|fail| fail.set(true));
+}
+
+fn replace(tmp: &Path, path: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    if FAIL_NEXT_REPLACE.with(|fail| fail.replace(false)) {
+        return Err(io::Error::other("injected replace failure"));
+    }
+    fs::rename(tmp, path)
+}
+
 fn write(path: &Path, saved: &Saved) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_vec(saved).map_err(io::Error::other)?)?;
-    fs::rename(tmp, path)
+    let protected = ProtectedSaved {
+        format: FORMAT,
+        format_version: FORMAT_VERSION,
+        protected_refresh_token: protect_token(&saved.refresh_token)?,
+        account: &saved.account,
+        expired: saved.expired,
+    };
+    let bytes = serde_json::to_vec(&protected).map_err(io::Error::other)?;
+    let tmp = tmp_path(path);
+    let result = (|| {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        replace(&tmp, path)?;
+        remove_if_present(&removal_marker_path(path))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn saved_login_survives_reopen_and_log_out_removes_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let account = PixivAccount::open(dir.path(), true);
-        assert_eq!(account.state(), LoginState::LoggedOut);
-        assert_eq!(account.request_epoch(), Err(SourceError::LoginRequired));
-
-        let session = Session {
-            access_token: "a".into(),
-            expires_at: std::time::SystemTime::now() + std::time::Duration::from_secs(3600),
-            refresh_token: "r".into(),
-            account: Account {
-                user_id: "11".into(),
-                name: "画师".into(),
-                explicit_allowed: false,
-                avatar: String::new(),
-            },
-        };
-        account.logged_in(session).unwrap();
-        assert!(matches!(account.state(), LoginState::LoggedIn { .. }));
-        // 会话没过期时不联网就能拿到。
-        assert_eq!(
-            account
-                .session_for(account.request_epoch().unwrap(), |_| panic!(
-                    "session already present"
-                ))
-                .unwrap()
-                .access_token,
-            "a"
-        );
-
-        let reopened = PixivAccount::open(dir.path(), true);
-        assert!(
-            matches!(reopened.state(), LoginState::LoggedIn { account } if account.name == "画师")
-        );
-
-        reopened.log_out().unwrap();
-        assert_eq!(reopened.state(), LoginState::LoggedOut);
-        assert!(!dir.path().join(FILE).exists());
-    }
-
-    #[test]
-    fn expired_login_does_not_touch_the_network() {
-        let dir = tempfile::tempdir().unwrap();
-        let saved = Saved {
-            refresh_token: "r".into(),
-            account: Account {
-                user_id: "11".into(),
-                name: "画师".into(),
-                explicit_allowed: true,
-                avatar: String::new(),
-            },
-            expired: true,
-        };
-        write(&dir.path().join(FILE), &saved).unwrap();
-        let account = PixivAccount::open(dir.path(), true);
-        assert!(matches!(account.state(), LoginState::Expired { .. }));
-        assert_eq!(account.request_epoch(), Err(SourceError::LoginExpired));
-    }
-
-    #[test]
-    fn old_oauth_refresh_rejection_does_not_touch_the_new_login() {
-        fn session(id: &str, expires_at: std::time::SystemTime) -> Session {
-            Session {
-                access_token: id.into(),
-                expires_at,
-                refresh_token: id.into(),
-                account: Account {
-                    user_id: id.into(),
-                    name: id.into(),
-                    explicit_allowed: false,
-                    avatar: String::new(),
-                },
-            }
-        }
-        let dir = tempfile::tempdir().unwrap();
-        let account = PixivAccount::open(dir.path(), true);
-        account
-            .logged_in(session("11", std::time::SystemTime::UNIX_EPOCH))
-            .unwrap();
-        let old = account.request_epoch().unwrap();
-        assert_eq!(
-            account
-                .session_for(old, |_| {
-                    account.log_out().unwrap();
-                    account
-                        .logged_in(session(
-                            "22",
-                            std::time::SystemTime::now() + std::time::Duration::from_secs(600),
-                        ))
-                        .unwrap();
-                    Err(SourceError::LoginExpired)
-                })
-                .unwrap_err(),
-            SourceError::Cancelled
-        );
-        assert_eq!(
-            account.reject_session(old, "11", true),
-            Err(SourceError::Cancelled)
-        );
-        let new = account.request_epoch().unwrap();
-        assert_eq!(
-            account
-                .session_for(new, |_| panic!("the new login still has its session"))
-                .unwrap()
-                .access_token,
-            "22"
-        );
-        account.set_enabled(false);
-        account.set_enabled(true);
-        assert_eq!(
-            account.reject_session(new, "22", true),
-            Err(SourceError::Cancelled)
-        );
-        assert!(matches!(account.state(), LoginState::LoggedIn { .. }));
-    }
-}
+mod tests;

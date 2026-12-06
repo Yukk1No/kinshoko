@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
+import type { DirectorySync } from "../bindings/DirectorySync";
 import { fake, list, place, renderHome } from "./PixivSubscribe.fixtures";
 
-function directorySnapshot(safeMode = false, sync: object | null = null) {
+function directorySnapshot(safeMode = false, sync: DirectorySync | null = null): ArtistDirectorySnapshot {
   return {
     context: { ownerUserId: "1", safeMode },
     revision: 1,
@@ -13,7 +15,7 @@ function directorySnapshot(safeMode = false, sync: object | null = null) {
           userId: subscription.target.userId,
           name: subscription.name,
           avatar: null,
-          follow: "none",
+          follow: "none" as const,
           followSeenAt: null,
           subscription,
           received: 0,

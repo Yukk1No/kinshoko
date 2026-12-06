@@ -9,10 +9,7 @@ import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import type { Stamp } from "../bindings/Stamp";
 import type { Uncovered } from "../bindings/Uncovered";
 import {
-  backupPreview,
   backupSnapshots,
-  backupStatus,
-  onBackupStatus,
   pickFolder,
   registeredLibraries,
   restoreBackup,
@@ -21,7 +18,7 @@ import {
   startBackup,
   errorText,
 } from "../ipc";
-import { Archive, CircleCheck, HardDrive, Library, RotateCcw } from "lucide-react";
+import { Archive, CircleCheck, HardDrive, Library, RotateCcw } from "kubai-icons-react/line";
 import { SettingsGroup, SettingsRow, StatusPill } from "../ui/SettingsList";
 import { WarnIcon } from "../ui/WarnIcon";
 import { Select } from "../ui/Select";
@@ -29,8 +26,13 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
 import { formatBytes, formatMoment } from "../i18n/format";
 import { describeCommandError, storedReasonText } from "../ipc/commandError";
-import { createBackendMirror } from "../ipc/backendMirror";
 import { useBackendMirror } from "../ipc/useBackendMirror";
+import {
+  BACKUP_STATUS_KEY,
+  backupPreviewKey as previewKey,
+  backupPreviewMirror,
+  backupStatusMirror,
+} from "../state/settings";
 
 /** 日期时间，按记录时的时区偏移，例如“10月5日 08:00”；不在今年时带年份。 */
 export function stampText(s: Stamp): string {
@@ -45,34 +47,12 @@ function uncoveredText(u: Uncovered): string {
     : i18n.t("backup:uncovered.libraryLeftOut", { group: u.group.name, library: u.libraryName });
 }
 
-const BACKUP_STATUS_KEY = "local-backup-status";
-
-/** 备份计划的唯一后端镜像。`backup-status` 推送带着完整状态，直接接受；写入成功后也由调用方交回同一份。 */
-const backupStatusMirror = createBackendMirror<typeof BACKUP_STATUS_KEY, BackupStatus>({
-  read: () => backupStatus(),
-  listen: (_invalidate, accept) => onBackupStatus((status) => accept(BACKUP_STATUS_KEY, status)),
-});
-
 const acceptBackupStatus = (status: BackupStatus) => backupStatusMirror.accept(BACKUP_STATUS_KEY, status);
 
 /** 备份状态：设置页与退出前的提醒共用同一份镜像。 */
 function useBackupStatus(): [BackupStatus | null, (s: BackupStatus) => void] {
   return [useBackendMirror(backupStatusMirror, BACKUP_STATUS_KEY).value, acceptBackupStatus];
 }
-
-type PreviewAnswer = { preview: BackupPreview | null };
-type PreviewQuery = [ScopeSelection, string | null];
-
-const previewKey = (selection: ScopeSelection | null, target: string | null) => JSON.stringify([selection, target]);
-const readPreviewKey = (key: string): PreviewQuery => JSON.parse(key) as PreviewQuery;
-
-/** 备份容量估计镜像。查询键含范围与备份目录；备份进行中退订，结束后重新订阅就是全新的一代。 */
-const backupPreviewMirror = createBackendMirror<string, PreviewAnswer>({
-  read: async (key) => {
-    const [selection] = readPreviewKey(key);
-    return { preview: await backupPreview(selection) };
-  },
-});
 
 type PreviewResult = {
   value: BackupPreview;
@@ -196,7 +176,7 @@ export function BackupSettings() {
     <section className="backup-settings" aria-label={t("label")}>
       <SettingsGroup label={t("group")}>
         <SettingsRow
-          icon={<HardDrive size={16} />}
+          icon={<HardDrive size={16} strokeWidth={1.75} trigger="none" />}
           title={t("target")}
           meta={plan.target ?? t("noTarget")}
           hint={t("targetHint")}
@@ -211,7 +191,7 @@ export function BackupSettings() {
           </button>
         </SettingsRow>
         <SettingsRow
-          icon={<Archive size={16} />}
+          icon={<Archive size={16} strokeWidth={1.75} trigger="none" />}
           title={t("last")}
           hint={t("lastHint")}
           meta={
@@ -232,7 +212,7 @@ export function BackupSettings() {
           }
         >
           {plan.lastFailure === null && plan.lastSuccess !== null && running === null && (
-            <StatusPill tone="ok" icon={<CircleCheck size={12} aria-hidden="true" />}>
+            <StatusPill tone="ok" icon={<CircleCheck size={12} strokeWidth={2} trigger="none" aria-hidden="true" />}>
               {t("done")}
             </StatusPill>
           )}
@@ -246,7 +226,7 @@ export function BackupSettings() {
           </button>
         </SettingsRow>
         <SettingsRow
-          icon={<Library size={16} />}
+          icon={<Library size={16} strokeWidth={1.75} trigger="none" />}
           title={t("scope")}
           meta={
             currentPreview ? t("estimate", { size: formatBytes(currentPreview.estimate.totalBytes) }) : t("estimating")
@@ -366,7 +346,7 @@ function RestoreView({ onError }: { onError: (error: unknown) => void }) {
 
   return (
     <SettingsRow
-      icon={<RotateCcw size={16} />}
+      icon={<RotateCcw size={16} strokeWidth={1.75} trigger="none" />}
       title={t("title")}
       hint={t("hint")}
       className="backup-restore"

@@ -37,22 +37,14 @@ impl From<Shortfall> for ErrorKind {
     }
 }
 
-impl From<Fault> for ErrorKind {
-    fn from(fault: Fault) -> Self {
-        match fault {
-            Fault::OriginalUnreadable(e) => Self::TaggingOriginalUnreadable {
-                cause: Box::new(e.into()),
-            },
-            Fault::StartFailed(failure) => Self::TaggingStartFailed {
-                cause: Box::new(failure.into()),
-            },
-            Fault::Session(failure) => failure.into(),
-            Fault::WriteFailed(e) => Self::TaggingWriteFailed {
-                cause: Box::new(e.into()),
-            },
-        }
+project_error!(Fault as E {
+    cause {
+        OriginalUnreadable => TaggingOriginalUnreadable,
+        StartFailed => TaggingStartFailed,
+        WriteFailed => TaggingWriteFailed,
     }
-}
+    map { E::Session(failure) => failure.into() }
+});
 
 impl From<DownloadError> for ErrorKind {
     fn from(error: DownloadError) -> Self {
@@ -82,61 +74,35 @@ impl From<RewriteError> for ErrorKind {
     }
 }
 
-impl From<PrepareError> for ErrorKind {
-    fn from(error: PrepareError) -> Self {
-        use PrepareError as E;
-        match error {
-            E::DirFailed(e) => Self::ModelDirFailed {
-                detail: e.to_string(),
-            },
-            E::Download(e) => e.into(),
-            E::Unreadable(e) => Self::ModelUnreadable {
-                detail: e.to_string(),
-            },
-            E::ChecksumFailed { model } => Self::ModelChecksumFailed { model },
-            E::TagsChecksumFailed { model } => Self::ModelTagsChecksumFailed { model },
-            E::Rewrite(e) => e.into(),
-            E::Incomplete { model } => Self::ModelIncomplete { model },
-            E::Io(e) => system(e),
-        }
+project_error!(PrepareError as E {
+    detail { DirFailed => ModelDirFailed, Unreadable => ModelUnreadable, Io => System }
+    map {
+        E::Download(e) => e.into(),
+        E::ChecksumFailed { model } => Self::ModelChecksumFailed { model },
+        E::TagsChecksumFailed { model } => Self::ModelTagsChecksumFailed { model },
+        E::Rewrite(e) => e.into(),
+        E::Incomplete { model } => Self::ModelIncomplete { model },
     }
-}
+});
 
-impl From<ImportError> for ErrorKind {
-    fn from(error: ImportError) -> Self {
-        use ImportError as E;
-        match error {
-            E::Unopenable(e) => Self::ModelPackageUnopenable {
-                detail: e.to_string(),
-            },
-            E::NotZip(e) => Self::ModelPackageNotZip {
-                detail: e.to_string(),
-            },
-            E::Unreadable(e) => Self::ModelPackageUnreadable {
-                detail: e.to_string(),
-            },
-            E::ManyModels => Self::ModelPackageManyModels,
-            E::NoModel => Self::ModelPackageNoModel,
-            E::NoTags { file } => Self::ModelPackageNoTags { file: file.into() },
-            E::TagsInvalid { file } => Self::ModelPackageTagsInvalid { file: file.into() },
-            E::Unsupported { file } => Self::ModelPackageUnsupported { file },
-            E::DirFailed(e) => Self::ModelDirFailed {
-                detail: e.to_string(),
-            },
-            E::UnpackFailed(e) => Self::ModelPackageUnpackFailed {
-                detail: e.to_string(),
-            },
-            E::Damaged { file } => Self::ModelPackageDamaged { file },
-            E::TagsMismatch { file, model } => Self::ModelPackageTagsMismatch {
-                file: file.into(),
-                model,
-            },
-            E::InstallFailed(e) => Self::ModelInstallFailed {
-                detail: e.to_string(),
-            },
-            E::Rewrite(e) => e.into(),
-            E::Incomplete { model } => Self::ModelImportIncomplete { model },
-            E::Io(e) => system(e),
-        }
+project_error!(ImportError as E {
+    unit { ManyModels => ModelPackageManyModels, NoModel => ModelPackageNoModel }
+    detail {
+        Unopenable => ModelPackageUnopenable,
+        NotZip => ModelPackageNotZip,
+        Unreadable => ModelPackageUnreadable,
+        DirFailed => ModelDirFailed,
+        UnpackFailed => ModelPackageUnpackFailed,
+        InstallFailed => ModelInstallFailed,
+        Io => System,
     }
-}
+    map {
+        E::NoTags { file } => Self::ModelPackageNoTags { file: file.into() },
+        E::TagsInvalid { file } => Self::ModelPackageTagsInvalid { file: file.into() },
+        E::Unsupported { file } => Self::ModelPackageUnsupported { file },
+        E::Damaged { file } => Self::ModelPackageDamaged { file },
+        E::TagsMismatch { file, model } => Self::ModelPackageTagsMismatch { file: file.into(), model },
+        E::Rewrite(e) => e.into(),
+        E::Incomplete { model } => Self::ModelImportIncomplete { model },
+    }
+});

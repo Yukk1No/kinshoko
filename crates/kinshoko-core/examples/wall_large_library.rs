@@ -34,6 +34,7 @@ fn seed(path: &Path, first: i64, last: i64) -> rusqlite::Result<()> {
 fn native_fixture(root: &Path) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir(root)?;
     let root = root.canonicalize()?;
+    kinshoko_core::AppSettings::open(&root.join("app"))?.set_run_log(true)?;
     let mut device = DeviceLibraries::open(&root.join("app"))?;
     for (name, first, last) in [("a", 1, 55_000), ("b", 50_001, 100_000)] {
         let dir = root.join(name);
@@ -166,7 +167,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     position,
                 )?;
                 assert!(chunk.1.iter().all(|c| expected.next() == Some(c)));
-                let bytes = chunk.encode()?.len();
+                let bytes = chunk.encode_compact()?.len();
                 sum += bytes;
                 peak = peak.max(bytes);
                 chunks += 1;

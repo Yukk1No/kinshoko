@@ -49,8 +49,8 @@ describe("Select", () => {
     expect(options.map((o) => o.textContent)).toEqual(["名称", "添加时间", "尺寸", "分级"]);
     const current = within(list).getByRole("option", { name: "添加时间" });
     expect(current.getAttribute("aria-selected")).toBe("true");
-    expect(current.querySelector(".k-item-ind .lucide-check")).toBeTruthy();
-    expect(within(list).getByRole("option", { name: "名称" }).querySelector(".lucide-check")).toBeNull();
+    expect(current.querySelector(".k-item-ind .kubai-icon-check")).toBeTruthy();
+    expect(within(list).getByRole("option", { name: "名称" }).querySelector(".kubai-icon-check")).toBeNull();
   });
 
   it("点一项即选中并收起", async () => {

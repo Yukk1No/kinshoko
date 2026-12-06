@@ -1,6 +1,6 @@
 import type { Region } from "../bindings/Region";
 import { type CssRect } from "./crop";
-import { Pin, RotateCcw, X } from "lucide-react";
+import { Pin, RotateCcw, X } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Dock } from "../ui/Dock";
 import { Tip } from "../ui/Tip";
@@ -37,15 +37,15 @@ export function CropDock({ shownCropRect, crop, viewport, cropTool }: Props) {
           {
             id: "pin",
             label: t("common:image.pinPart"),
-            icon: <Pin size={18} strokeWidth={1.9} />,
+            icon: <Pin size={18} strokeWidth={1.75} trigger="parent" />,
             shortcut: "Enter",
             tone: "primary",
           },
-          { id: "redo", label: t("crop.redo"), icon: <RotateCcw size={18} strokeWidth={1.75} /> },
+          { id: "redo", label: t("crop.redo"), icon: <RotateCcw size={18} strokeWidth={1.75} trigger="parent" /> },
           {
             id: "cancel",
             label: t("crop.cancel"),
-            icon: <X size={18} strokeWidth={1.75} />,
+            icon: <X size={18} strokeWidth={1.75} trigger="parent" />,
             shortcut: "Esc",
             tone: "danger",
           },

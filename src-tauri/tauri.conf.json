@@ -46,6 +46,7 @@
       },
       "nsis": {
         "installMode": "currentUser",
+        "template": "installer-template.nsi",
         "installerHooks": "installer-hooks.nsh"
       }
     }

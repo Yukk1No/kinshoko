@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { createDriver } from "../../e2e/lib/driver.mjs";
 import { wallJourney } from "./journey.mjs";
+import { startupMilestones } from "./startup.mjs";
 
 const [before, after, edge, fixture, historical] = process.argv.slice(2).map(p => resolve(p));
 if (!fixture) throw new Error("Expected baseline.exe head.exe msedgedriver.exe and a cold fixture directory");
@@ -108,13 +109,27 @@ async function measure(chunked) {
     let start = null;
     do {
       const frame = await invoke("workspace_selection_chunk", {
-        query: {...query, cursor: first.nextCursor, limit: 4096}, safeMode, start,
+        query: {...query, cursor: first.nextCursor, limit: 4096}, safeMode, start, compact: true, leadingCursor: true,
       });
       bytes.all += frame.byteLength;
       bytes.largestSelectionFrame = Math.max(bytes.largestSelectionFrame, frame.byteLength);
-      const stream = new Response(frame).body.pipeThrough(new DecompressionStream("gzip"));
-      const [next, chunk] = await new Response(stream).json();
-      cards.push(...chunk);
+      // Keep the serial IPC control comparable and count every byte of the real
+      // wire format. The ctrlAToToolbar sample below exercises the UI pipeline.
+      const wire = new Uint8Array(frame);
+      const body = wire[0] === 0x5b ? wire.subarray(wire.indexOf(0x0a) + 1) : wire;
+      const stream = new Response(body).body.pipeThrough(new DecompressionStream("gzip"));
+      const payload = await new Response(stream).json();
+      const [next, libraries] = payload;
+      for (const row of payload.at(-1)) {
+        if (!Array.isArray(row)) {
+          cards.push(row);
+          continue;
+        }
+        const [id, width, height, adult, index, imageId] = row;
+        const [libraryId, libraryName] = libraries[index];
+        cards.push({id, width, height, adult, libraryId, imageId,
+          sources: [{libraryId, libraryName, imageId, matches: true, deleted: false, unavailable: null}]});
+      }
       start = next;
     } while (start);
     if (cards.length !== first.images) throw new Error("Incomplete chunked selection");
@@ -163,6 +178,7 @@ async function run(label, application, port, operation = measure) {
     await until("driver", () => fetch(driverUrl + "/status").then(r => r.ok));
     const start = performance.now();
     const {sessionId} = await wd("POST", "/session", {capabilities: {alwaysMatch: {"tauri:options": {application}}}});
+    const sessionMs = performance.now() - start;
     base = "/session/" + sessionId;
     const ready = await until("visible, decoded, focusable wall card", () => wd("POST", base + "/execute/sync", {
       script: `for (const card of document.querySelectorAll(".wall [data-wall-item]")) {
@@ -170,7 +186,9 @@ async function run(label, application, port, operation = measure) {
         if (r.width < 1 || r.height < 1 || !card.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2))) continue;
         if (!Array.from(card.querySelectorAll("img")).some(i => i.complete && i.naturalWidth > 0)) continue;
         card.focus({preventScroll:true});
-        if (document.activeElement === card) return {navigationMs:performance.now(), mounted:document.querySelectorAll(".wall [data-wall-item]").length};
+        if (document.activeElement === card) return {navigationMs:performance.now(), navigationEpoch:performance.timeOrigin,
+          splashExit:performance.getEntriesByName("startup-exit-start", "mark")[0]?.startTime ?? null,
+          mounted:document.querySelectorAll(".wall [data-wall-item]").length};
       } return null;`, args: [],
     }), 90000, 40);
     ready.launchMs = performance.now() - start;
@@ -181,6 +199,10 @@ async function run(label, application, port, operation = measure) {
     });
     if (reply.error) throw new Error(reply.error);
     const data = {ready, ...reply.x, elapsedMs: performance.now() - start};
+    const exitEnd = await wd("POST", base + "/execute/sync", {
+      script: 'return performance.getEntriesByName("startup-exit-end", "mark")[0]?.startTime ?? null', args: [],
+    });
+    data.startup = startupMilestones(join(fixture, "app", "logs"), performance.timeOrigin + start, ready, sessionMs, exitEnd);
     writeFileSync(join(results, label + ".json"), JSON.stringify(data, null, 2));
     console.log(label, JSON.stringify(data));
   } finally {

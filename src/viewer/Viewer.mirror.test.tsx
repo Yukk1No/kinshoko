@@ -37,7 +37,7 @@ afterEach(() => {
 
 describe("查看器详情镜像（#794）", () => {
   it("查看器与详情侧栏共用同一份单图详情读取（#794）", async () => {
-    const backend = fakeBackend({ image: detail("img"), catalog_image_tags: NO_TAGS });
+    const backend = fakeBackend.typed({ image: detail("img"), catalog_image_tags: NO_TAGS });
     render(
       <>
         <Viewer
@@ -60,7 +60,7 @@ describe("查看器详情镜像（#794）", () => {
   });
 
   it("reloadKey 前进与位图读取失败都会让详情镜像重新核对当前图（#794）", async () => {
-    const backend = fakeBackend({ image: detail("a") });
+    const backend = fakeBackend.typed({ image: detail("a") });
     const view = render(
       <Viewer
         libraryId="L1"

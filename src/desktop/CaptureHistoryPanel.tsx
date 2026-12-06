@@ -5,7 +5,7 @@ import { useToast } from "../ui/Toast";
 import { EmptyState } from "../ui/EmptyState";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { BookmarkCheck, BookmarkPlus, Copy, Pin, Trash2, X } from "lucide-react";
+import { BookmarkCheck, BookmarkPlus, Copy, Pin, Trash, X } from "kubai-icons-react/line";
 import { MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import { captureUrl, collectCapture, copyCapture, deleteCapture, pinCapture } from "../ipc";
@@ -31,7 +31,9 @@ function ItemAction({
 }) {
   return (
     <Tooltip.Root>
-      <Tooltip.Trigger render={<button type="button" className={className} aria-label={label} onClick={onClick} />}>
+      <Tooltip.Trigger
+        render={<button type="button" className={className} aria-label={label} data-kubai-trigger onClick={onClick} />}
+      >
         {children}
       </Tooltip.Trigger>
       <Tooltip.Portal>
@@ -101,9 +103,9 @@ export function CaptureHistoryPanel({
                         onClick={() => setCollecting(entry.id)}
                       >
                         {collected ? (
-                          <BookmarkCheck size={14} aria-hidden="true" />
+                          <BookmarkCheck size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
                         ) : (
-                          <BookmarkPlus size={14} aria-hidden="true" />
+                          <BookmarkPlus size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
                         )}
                       </ItemAction>
                       <ItemAction
@@ -111,14 +113,14 @@ export function CaptureHistoryPanel({
                         className="k-icon-btn is-sm"
                         onClick={() => run(pinCapture(entry.id))}
                       >
-                        <Pin size={14} aria-hidden="true" />
+                        <Pin size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
                       </ItemAction>
                       <ItemAction
                         label={t("copyHint")}
                         className="k-icon-btn is-sm"
                         onClick={() => run(copyCapture(entry.id))}
                       >
-                        <Copy size={14} aria-hidden="true" />
+                        <Copy size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
                       </ItemAction>
                     </span>
                   </div>
@@ -127,21 +129,34 @@ export function CaptureHistoryPanel({
                     className="k-icon-btn capture-history-delete"
                     onClick={() => run(deleteCapture(entry.id))}
                   >
-                    <X size={14} aria-hidden="true" />
+                    <X size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
                   </ItemAction>
                 </ContextMenu.Trigger>
                 <MenuPopup label={t("menuLabel")}>
-                  <MenuItem icon={<Pin size={14} />} onClick={() => run(pinCapture(entry.id))}>
+                  <MenuItem
+                    icon={<Pin size={14} strokeWidth={1.75} trigger="parent" />}
+                    onClick={() => run(pinCapture(entry.id))}
+                  >
                     {t("pin")}
                   </MenuItem>
-                  <MenuItem icon={<Copy size={14} />} onClick={() => run(copyCapture(entry.id))}>
+                  <MenuItem
+                    icon={<Copy size={14} strokeWidth={1.75} trigger="parent" />}
+                    onClick={() => run(copyCapture(entry.id))}
+                  >
                     {t("copy")}
                   </MenuItem>
-                  <MenuItem icon={<BookmarkPlus size={14} />} onClick={() => setCollecting(entry.id)}>
+                  <MenuItem
+                    icon={<BookmarkPlus size={14} strokeWidth={1.75} trigger="parent" />}
+                    onClick={() => setCollecting(entry.id)}
+                  >
                     {t("collectTo")}
                   </MenuItem>
                   <MenuSeparator />
-                  <MenuItem icon={<Trash2 size={14} />} danger onClick={() => run(deleteCapture(entry.id))}>
+                  <MenuItem
+                    icon={<Trash size={14} strokeWidth={1.75} trigger="parent" />}
+                    danger
+                    onClick={() => run(deleteCapture(entry.id))}
+                  >
                     {t("delete")}
                   </MenuItem>
                 </MenuPopup>

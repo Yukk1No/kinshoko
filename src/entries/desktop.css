@@ -1,0 +1,16 @@
+/* 截图框选窗口与钉图菜单窗口共用的样式入口（#147）：同 src/styles.css 一样先声明层叠骨架，
+   只导入这两个窗口用到的样式表；次序与归层都和主窗口入口相同（design/ui-system/scales.md“样式写在哪里”）。 */
+@layer tokens, base, ui, layout, feature;
+
+@import "../styles/tokens.css" layer(tokens);
+@import "../styles/tokens-materials.css" layer(tokens);
+@import "../styles/base.css" layer(base);
+
+/* ui：浮层与悬停提示（ui.css）、Dock（ui-dock.css）、菜单（menu.css）与菜单行（fields.css）。 */
+@import "../ui/ui.css" layer(ui);
+@import "../ui/ui-dock.css" layer(ui);
+@import "../ui/menu.css" layer(ui);
+@import "../ui/fields.css" layer(ui);
+
+/* feature：框选与菜单窗口本身。 */
+@import "../desktop/capture.css" layer(feature);

@@ -13,14 +13,31 @@ import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { DockItem } from "../ui/Dock";
-import { MenuItem, MenuSeparator } from "../ui/Menu";
+import { useWallCommands } from "../wall/kit";
 import { pageTarget, useOpenCollectedContext, workTarget } from "./openCollected";
+import { CommandMenuItems, type PixivCommand } from "./PixivWallParts";
 import type { CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
-import { heartAction, pageCollected, type WorkReceipt, workState } from "./workState";
+import { type HeartAction, heartAction, pageCollected, type WorkReceipt, type WorkState, workState } from "./workState";
 
 const dockIcon = (Icon: typeof Heart) => <Icon size={19} strokeWidth={1.75} trigger="parent" />;
 const menuIcon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} trigger="parent" />;
+
+/** 查看器动作的对象：眼下这一页，与作品的收藏、收图状态。 */
+type ViewerTarget = {
+  work: PixivWork;
+  page: number;
+  state: WorkState;
+  heart: HeartAction;
+  multi: boolean;
+  thisPage: boolean;
+  busy: boolean;
+  bookmarking: boolean;
+  collectable: boolean;
+};
+
+/** 图库那一格（已收时）点开的小菜单里的几项。 */
+const COLLECTED_MENU = new Set(["openCollected", "collectAgain", "collectElsewhere"]);
 
 /**
  * 订阅页查看器里的订阅动作（#735，#738 的两格分治）：
@@ -32,7 +49,8 @@ const menuIcon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} trig
  * - “在图库里查看”：这一页能证实已收时按页打开；否则作品收过就按整件打开（旧版多页记录不按页跳）。
  * - “在 pixiv 打开”一直在。钉住、复制、在资源管理器中显示、回收站这些资料库参考图的动作不在这里。
  *
- * 一格 Dock 至多一个实底主按钮。
+ * 一格 Dock 至多一个实底主按钮。Dock、图库那一格的小菜单与右键菜单读同一张动作表（`wall/kit` 的 `useWallCommands`）：
+ * Dock 按 id 派发，菜单按表里的条件列出。
  */
 export function usePixivViewerActions({
   work,
@@ -61,7 +79,6 @@ export function usePixivViewerActions({
   const collectable = !!onCollect && !state.animation;
   const multi = state.pages > 1;
   const thisPage = pageCollected(collected, work.pages[page].sourcePage);
-  const onlyPage = multi ? [page] : null;
   const done = multi ? thisPage : state.allCollected;
   // 在这一页上刚收藏、刚收好时心形与勾形轻轻一跳；翻到别的页、打开查看器时已是这样的不跳。
   const changed = useRef<{ key: string; bookmarked: boolean; done: boolean; pop: Set<"heart" | "check"> } | null>(null);
@@ -75,32 +92,99 @@ export function usePixivViewerActions({
   changed.current = { key, bookmarked: state.bookmarked, done, pop };
   const popClass = (mark: "heart" | "check") => (pop.has(mark) ? " is-new" : "");
 
-  const favorite = () => onCollect?.(work, { bookmark: true, from: from() });
-  const bookmark = () => void feedback?.setBookmark(work, true);
-  const unbookmark = () => void feedback?.unbookmark(work);
-  const collect = (options: CollectOptions = {}) => onCollect?.(work, { from: from(), ...options });
-  const openOnPixiv = () => window.open(work.pageUrl, "_blank", "noreferrer");
   const viewInLibrary =
     openCollected && state.held
       ? () => openCollected(multi && thisPage ? pageTarget(work, page) : workTarget(work))
       : null;
-  const viewInLibraryItem = viewInLibrary && (
-    <MenuItem icon={menuIcon(Images)} onClick={viewInLibrary}>
-      {t("browse.openCollected")}
-    </MenuItem>
-  );
+  const target: ViewerTarget = { work, page, state, heart, multi, thisPage, busy, bookmarking, collectable };
+  const collect = (x: ViewerTarget, options: CollectOptions = {}) => onCollect?.(x.work, { from: from(), ...options });
+  const onlyPage = (x: ViewerTarget) => (x.multi ? [x.page] : null);
+  const isBusy = (x: ViewerTarget) => x.busy;
+  const table: PixivCommand<ViewerTarget>[] = [
+    {
+      id: "favorite",
+      label: t("browse.favorite"),
+      icon: menuIcon(Heart),
+      when: (x) => x.heart === "favorite" && !!onCollect,
+      disabled: (x) => x.busy || x.bookmarking,
+      run: (x) => collect(x, { bookmark: true }),
+    },
+    {
+      id: "bookmark",
+      label: t("browse.bookmark"),
+      icon: menuIcon(Heart),
+      when: (x) => x.heart === "bookmark",
+      disabled: (x) => x.bookmarking,
+      run: (x) => void feedback?.setBookmark(x.work, true),
+    },
+    {
+      id: "openCollected",
+      label: t("browse.openCollected"),
+      icon: menuIcon(Images),
+      when: () => viewInLibrary !== null,
+      run: () => viewInLibrary?.(),
+    },
+    {
+      id: "collectPage",
+      label: t("browse.collectPage"),
+      icon: menuIcon(ArrowDownToLine),
+      when: (x) => x.collectable && x.multi && !x.thisPage,
+      disabled: isBusy,
+      run: (x) => collect(x, { pages: [x.page] }),
+    },
+    {
+      id: "collect",
+      label: multi ? t("browse.collectWork") : t("browse.collect"),
+      icon: menuIcon(ArrowDownToLine),
+      when: (x) => x.collectable && !x.state.allCollected,
+      disabled: isBusy,
+      run: (x) => collect(x),
+    },
+    {
+      id: "collectAgain",
+      label: t("browse.collectAgain"),
+      icon: menuIcon(RotateCw),
+      when: (x) => x.collectable && (x.multi ? x.thisPage : x.state.allCollected),
+      disabled: isBusy,
+      run: (x) => collect(x, { pages: onlyPage(x), again: true }),
+    },
+    {
+      id: "collectElsewhere",
+      label: t("browse.collectElsewhere"),
+      icon: menuIcon(FolderInput),
+      when: (x) => x.collectable,
+      disabled: isBusy,
+      run: (x) => collect(x, { pages: onlyPage(x), choose: true }),
+    },
+    {
+      id: "unbookmark",
+      label: t("browse.unbookmark"),
+      icon: menuIcon(Heart),
+      when: (x) => !!feedback && x.state.bookmarked,
+      disabled: (x) => x.bookmarking,
+      run: (x) => void feedback?.unbookmark(x.work),
+    },
+    {
+      id: "openOnPixiv",
+      group: "pixiv",
+      label: t("browse.openOnPixiv"),
+      icon: menuIcon(ExternalLink),
+      run: (x) => window.open(x.work.pageUrl, "_blank", "noreferrer"),
+    },
+    {
+      id: "viewArtist",
+      group: "pixiv",
+      label: t("browse.viewArtist"),
+      icon: menuIcon(User),
+      when: () => !!onArtist,
+      run: (x) => onArtist?.(x.work.artist),
+    },
+  ];
+  const actions = useWallCommands(table, target);
 
   /** 图库那一格点开的小菜单：在图库里查看、已收的这一页（或整件）再收一次、收到别处。 */
   const collectedMenu = (
-    <>
-      {viewInLibraryItem}
-      <MenuItem icon={menuIcon(RotateCw)} disabled={busy} onClick={() => collect({ pages: onlyPage, again: true })}>
-        {t("browse.collectAgain")}
-      </MenuItem>
-      <MenuItem icon={menuIcon(FolderInput)} disabled={busy} onClick={() => collect({ pages: onlyPage, choose: true })}>
-        {t("browse.collectElsewhere")}
-      </MenuItem>
-    </>
+    <CommandMenuItems commands={actions.commands.filter((command) => COLLECTED_MENU.has(command.spec.id))} />
   );
 
   const slots: DockItem[] = [];
@@ -158,71 +242,11 @@ export function usePixivViewerActions({
   }
   const openItem: DockItem = { id: "openOnPixiv", label: t("browse.openOnPixiv"), icon: dockIcon(ExternalLink) };
 
-  const onDock = (id: string): boolean => {
-    if (id === "favorite") favorite();
-    else if (id === "bookmark") bookmark();
-    else if (id === "unbookmark") unbookmark();
-    else if (id === "collectPage") collect({ pages: [page] });
-    else if (id === "collect") collect();
-    else if (id === "openOnPixiv") openOnPixiv();
-    else return false;
-    return true;
-  };
+  /** Dock 上的按钮按 id 派发到同一张表；表里此刻不提供的那一项不跑。 */
+  const onDock = (id: string): boolean => actions.run(id);
 
   /** 右键菜单里的订阅动作：Dock 上的那几样，加上次级的收图方式、在 pixiv 打开与查看这位画师。 */
-  const menu: ReactNode = (
-    <>
-      {heart === "favorite" && onCollect && (
-        <MenuItem icon={menuIcon(Heart)} disabled={busy || bookmarking} onClick={favorite}>
-          {t("browse.favorite")}
-        </MenuItem>
-      )}
-      {heart === "bookmark" && (
-        <MenuItem icon={menuIcon(Heart)} disabled={bookmarking} onClick={bookmark}>
-          {t("browse.bookmark")}
-        </MenuItem>
-      )}
-      {viewInLibraryItem}
-      {collectable && multi && !thisPage && (
-        <MenuItem icon={menuIcon(ArrowDownToLine)} disabled={busy} onClick={() => collect({ pages: [page] })}>
-          {t("browse.collectPage")}
-        </MenuItem>
-      )}
-      {collectable && !state.allCollected && (
-        <MenuItem icon={menuIcon(ArrowDownToLine)} disabled={busy} onClick={() => collect()}>
-          {multi ? t("browse.collectWork") : t("browse.collect")}
-        </MenuItem>
-      )}
-      {collectable && (multi ? thisPage : state.allCollected) && (
-        <MenuItem icon={menuIcon(RotateCw)} disabled={busy} onClick={() => collect({ pages: onlyPage, again: true })}>
-          {t("browse.collectAgain")}
-        </MenuItem>
-      )}
-      {collectable && (
-        <MenuItem
-          icon={menuIcon(FolderInput)}
-          disabled={busy}
-          onClick={() => collect({ pages: onlyPage, choose: true })}
-        >
-          {t("browse.collectElsewhere")}
-        </MenuItem>
-      )}
-      {feedback && state.bookmarked && (
-        <MenuItem icon={menuIcon(Heart)} disabled={bookmarking} onClick={unbookmark}>
-          {t("browse.unbookmark")}
-        </MenuItem>
-      )}
-      <MenuSeparator />
-      <MenuItem icon={menuIcon(ExternalLink)} onClick={openOnPixiv}>
-        {t("browse.openOnPixiv")}
-      </MenuItem>
-      {onArtist && (
-        <MenuItem icon={menuIcon(User)} onClick={() => onArtist(work.artist)}>
-          {t("browse.viewArtist")}
-        </MenuItem>
-      )}
-    </>
-  );
+  const menu: ReactNode = <CommandMenuItems commands={actions.commands} />;
 
   return { slots, openItem, onDock, menu };
 }

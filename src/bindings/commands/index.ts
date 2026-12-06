@@ -1,0 +1,39 @@
+// Generated from the Rust IPC contract. Do not edit.
+import { app, type AppCommands } from "./app";
+import { backup, type BackupCommands } from "./backup";
+import { capture, type CaptureCommands } from "./capture";
+import { desktop, type DesktopCommands } from "./desktop";
+import { diagnostics, type DiagnosticsCommands } from "./diagnostics";
+import { fidelityGate, type FidelityGateCommands } from "./fidelityGate";
+import { groups, type GroupsCommands } from "./groups";
+import { imports, type ImportsCommands } from "./imports";
+import { library, type LibraryCommands } from "./library";
+import { organize, type OrganizeCommands } from "./organize";
+import { pins, type PinsCommands } from "./pins";
+import { settingsBackup, type SettingsBackupCommands } from "./settingsBackup";
+import { subscription, type SubscriptionCommands } from "./subscription";
+import { tagging, type TaggingCommands } from "./tagging";
+import { tags, type TagsCommands } from "./tags";
+import { updater, type UpdaterCommands } from "./updater";
+import { workspace, type WorkspaceCommands } from "./workspace";
+
+export type CommandMap =
+  AppCommands &
+  BackupCommands &
+  CaptureCommands &
+  DesktopCommands &
+  DiagnosticsCommands &
+  FidelityGateCommands &
+  GroupsCommands &
+  ImportsCommands &
+  LibraryCommands &
+  OrganizeCommands &
+  PinsCommands &
+  SettingsBackupCommands &
+  SubscriptionCommands &
+  TaggingCommands &
+  TagsCommands &
+  UpdaterCommands &
+  WorkspaceCommands;
+
+export const commands = { app, backup, capture, desktop, diagnostics, fidelityGate, groups, imports, library, organize, pins, settingsBackup, subscription, tagging, tags, updater, workspace };

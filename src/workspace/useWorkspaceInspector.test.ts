@@ -61,6 +61,14 @@ it("重读期间详情面板仍整理这组选择里的图，不变空", () => {
   expect(result.current.panelIds).toEqual(["a"]);
 });
 
+it("列表重读期间同一组图换了选择顺序仍沿用原卡，换成同样张数的别组后清空", () => {
+  const { result, rerender } = inspector({ selected: ["a", "b"], cards: [card("a", "L2"), card("b", "L2")] });
+  rerender({ selected: ["b", "a"], cards: [] });
+  expect(result.current.panelIds).toEqual(["a", "b"]);
+  rerender({ selected: ["a", "c"], cards: [] });
+  expect(result.current.panelIds).toEqual([]);
+});
+
 it("修剪掉这组选择后不再沿用读到过的卡片", () => {
   const { result, rerender } = inspector({ selected: ["a", "b"], cards: [card("a", "L2"), card("b", "L2")] });
   rerender({ selected: ["b"], cards: [] });

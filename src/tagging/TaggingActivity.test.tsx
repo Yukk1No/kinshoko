@@ -4,15 +4,15 @@ import { tipText } from "../test/tip";
 import { emit } from "@tauri-apps/api/event";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
 import { TaggingActivity } from "./TaggingActivity";
-import { fakeBackend, type FakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof fakeBackend.typed>;
 /** 前端发出的命令，按先后。 */
 const actions = () => fake.calls();
 
 /** 后端：`tagging_status` 回答所有资料库合计的状态（#414）；推送用 `push`。 */
 function backend(status: TaggingStatus) {
-  fake = fakeBackend({
+  fake = fakeBackend.typed({
     tagging_status: status,
     tagging_pause: null,
     tagging_resume: null,

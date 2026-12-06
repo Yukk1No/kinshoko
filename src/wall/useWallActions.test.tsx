@@ -120,6 +120,20 @@ it("加入参考组带着右键处：加进的是桌面上那组时图钉在那�
   expect(shown).toEqual(staggeredPins({ x: 50, y: 60 }, 2, window.devicePixelRatio));
 });
 
+it.each([false, true])("retires the context-menu preview when the safety view changes (batch=%s)", async (batch) => {
+  const preview = { imageIds: ["i1"], groups: [], token: "preview" };
+  backend.on("preview_permanent_delete", preview);
+  backend.on("preview_permanent_delete_batch", [{ libraryId: "L1", preview, error: null }]);
+  const view = render(<Harness safe={false} />);
+  act(() => api.purge(batch ? [card("1"), card("2")] : [card("1")]));
+  const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+  await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+  view.rerender(<Harness safe />);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(calls("permanent_delete")).toHaveLength(0);
+  expect(calls("permanent_delete_batch")).toHaveLength(0);
+});
+
 it("一张图的彻底删除按它显示的来源预览并确认", async () => {
   backend.on("preview_permanent_delete", { imageIds: ["i1"], groups: [], token: "t" });
   render(<Harness />);

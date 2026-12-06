@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Activity, FileText, Monitor } from "lucide-react";
+import { Activity, FileText, Monitor } from "kubai-icons-react/line";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import { clearRunLog, errorText } from "../ipc";
 import { type ShellSettingsIntent } from "../shell/useShellSettings";
@@ -23,7 +23,7 @@ export function DiagPage({ view, diagnostics, setError, apply }: Props) {
       <RuntimeDetails />
       <SettingsGroup label={t("diag.group")}>
         <SettingsRow
-          icon={<FileText size={16} />}
+          icon={<FileText size={16} strokeWidth={1.75} trigger="none" />}
           title={t("diag.report")}
           hint={t("diag.reportHint")}
           below={
@@ -44,7 +44,7 @@ export function DiagPage({ view, diagnostics, setError, apply }: Props) {
           </button>
         </SettingsRow>
         <SettingsRow
-          icon={<Activity size={16} />}
+          icon={<Activity size={16} strokeWidth={1.75} trigger="none" />}
           title={t("diag.runLog")}
           hint={t("diag.runLogHint")}
           below={
@@ -66,7 +66,7 @@ export function DiagPage({ view, diagnostics, setError, apply }: Props) {
           />
         </SettingsRow>
         <SettingsRow
-          icon={<Monitor size={16} />}
+          icon={<Monitor size={16} strokeWidth={1.75} trigger="none" />}
           title={t("diag.srgb")}
           hint={t("diag.srgbHint")}
           warn={view.forceSrgb !== view.forceSrgbInEffect && t("diag.restartNeeded")}

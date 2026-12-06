@@ -16,6 +16,6 @@
 ## Consequences
 
 - 当前按用户安装到 `%LOCALAPPDATA%\Kinshoko`，安装目录可写。改成按机器安装需要先重开本决定。
-- 卸载程序不能递归删除 `$INSTDIR`；升级 Tauri 时要确认 NSIS 模板仍只逐个删除自己装的文件（`installer-hooks.nsh` 的 `NSIS_HOOK_POSTUNINSTALL`）。
+- 卸载程序不能递归删除 `$INSTDIR`；升级 Tauri 时要确认 NSIS 模板仍只逐个删除自己装的文件（`installer-hooks.nsh` 的 `NSIS_HOOK_POSTUNINSTALL`）。Kinshoko 现在带着一份按上游复制的定制模板（`src-tauri/installer-template.nsi`），额外把安装器发起的“先卸载再安装”标成 `/UPDATE`；升级 Tauri 时对照新上游模板重放这一处补丁。
 - 每个窗口都要用同一个 WebView2 用户数据目录 `data\webview`，否则后建的窗口会因为环境冲突建不出来（`SharedWebview`）。
 - 开发时 `target\debug\data\` 就是开发版的数据根目录。

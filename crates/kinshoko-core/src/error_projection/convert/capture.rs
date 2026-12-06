@@ -24,26 +24,13 @@ impl From<HistoryError> for ErrorKind {
     }
 }
 
-impl From<DroppedImageError> for ErrorKind {
-    fn from(e: DroppedImageError) -> Self {
-        match e {
-            DroppedImageError::Empty => ErrorKind::ImportEmptyFile,
-            DroppedImageError::Decode(detail) => ErrorKind::ImageDecode { detail },
-            DroppedImageError::Unsupported => ErrorKind::DroppedImageUnsupported,
-            DroppedImageError::Io(e) => ErrorKind::System {
-                detail: e.to_string(),
-            },
-        }
-    }
-}
+project_error!(DroppedImageError as E {
+    unit { Empty => ImportEmptyFile, Unsupported => DroppedImageUnsupported }
+    detail { Io => System }
+    map { E::Decode(detail) => Self::ImageDecode { detail } }
+});
 
-impl From<ClipboardImageError> for ErrorKind {
-    fn from(e: ClipboardImageError) -> Self {
-        match e {
-            ClipboardImageError::Empty => ErrorKind::ClipboardImageEmpty,
-            ClipboardImageError::Encode(e) => ErrorKind::System {
-                detail: e.to_string(),
-            },
-        }
-    }
-}
+project_error!(ClipboardImageError as E {
+    unit { Empty => ClipboardImageEmpty }
+    detail { Encode => System }
+});

@@ -1,13 +1,13 @@
-import { PanelRightClose } from "lucide-react";
+import { PanelRightClose } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
-import { useRef, type Dispatch, type SetStateAction } from "react";
+import { useRef } from "react";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { SelectionPanel } from "../library/SelectionPanel";
 import { WorkspaceSources } from "../library/WorkspacePane";
 import { InspectorResizer } from "../shell/InspectorResizer";
 import { WinCtrls } from "../ui/WinCtrls";
-import type { WorkspaceInspectorState } from "./useWorkspaceInspector";
+import { sameInspectorContent, type InspectorContent, type WorkspaceInspectorState } from "./useWorkspaceInspector";
 import { Tip } from "../ui/Tip";
 import { InspectorEmpty } from "./InspectorEmpty";
 
@@ -19,7 +19,8 @@ export function WorkspaceInspector({
   safeModeScope,
   reloadKey,
   vocabularyKey,
-  setSelected,
+  clearCurrentSelection,
+  selectionIsCurrent,
   onError,
   onInspectorWidth,
   floating,
@@ -31,7 +32,8 @@ export function WorkspaceInspector({
   safeModeScope?: SafeModeScope;
   reloadKey: number;
   vocabularyKey: number;
-  setSelected: Dispatch<SetStateAction<Set<string>>>;
+  clearCurrentSelection: () => void;
+  selectionIsCurrent: () => boolean;
   onError: (error: unknown) => void;
   onInspectorWidth: (width: number) => void;
 }) {
@@ -39,7 +41,7 @@ export function WorkspaceInspector({
   const {
     setInspectorElement,
     inspected,
-    selectionKey,
+    selected,
     inspectorOpen,
     draggedWidth,
     setDraggedWidth,
@@ -51,18 +53,18 @@ export function WorkspaceInspector({
     panelIds,
   } = inspector;
   // 收起时不读详情；但开着时已经在看的内容收起后留着，没保存的备注草稿再打开还在。换了内容才放下。
-  const contentKey = inspected ? `sources:${inspected.id}` : `selection:${selectionKey}`;
-  const shownKey = useRef<string | null>(null);
+  const content = inspected?.id ?? selected;
+  const shown = useRef<InspectorContent | null>(null);
   // 收起期间内容一换就忘掉：再换回原来那张时不在收起的面板里重新挂载、去读详情。
-  if (inspectorOpen) shownKey.current = contentKey;
-  else if (shownKey.current !== contentKey) shownKey.current = null;
-  const keepContent = inspectorOpen || shownKey.current === contentKey;
+  if (inspectorOpen || sameInspectorContent(shown.current, content)) shown.current = content;
+  else shown.current = null;
+  const keepContent = shown.current !== null;
   return (
     <aside
       ref={setInspectorElement}
       className="inspector"
       aria-label={t("inspector.label")}
-      data-selection={inspected?.id ?? selectionKey}
+      data-selection={inspected?.id ?? (selected.size === 1 ? selected.values().next().value : undefined)}
       data-collapsed={!inspectorOpen}
       data-resizing={draggedWidth !== null}
       data-float={floating || undefined}
@@ -82,8 +84,14 @@ export function WorkspaceInspector({
       />
       <header className="insp-head" data-tauri-drag-region>
         <Tip label={t("inspector.collapse")}>
-          <button type="button" className="k-icon-btn" aria-label={t("inspector.collapse")} onClick={closeInspector}>
-            <PanelRightClose size={16} aria-hidden="true" />
+          <button
+            type="button"
+            className="k-icon-btn"
+            aria-label={t("inspector.collapse")}
+            onClick={closeInspector}
+            data-kubai-trigger
+          >
+            <PanelRightClose size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
           </button>
         </Tip>
         <span className="insp-title">{t("inspector.title")}</span>
@@ -98,7 +106,9 @@ export function WorkspaceInspector({
             safe={safe}
             safeModeScope={safeModeScope}
             reloadKey={reloadKey}
-            onClose={closeSources}
+            onClose={() => {
+              if (selectionIsCurrent()) closeSources(clearCurrentSelection);
+            }}
           />
         ) : panelIds.length === 0 ? (
           <InspectorEmpty />
@@ -107,7 +117,7 @@ export function WorkspaceInspector({
             <SelectionPanel
               libraryId={selectionLibrary ?? ""}
               selected={new Set(panelIds)}
-              onClear={() => setSelected(new Set())}
+              onClear={clearCurrentSelection}
               reloadKey={reloadKey}
               onError={onError}
               safeMode={safe}

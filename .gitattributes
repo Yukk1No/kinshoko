@@ -27,3 +27,5 @@ design/prototype/** linguist-vendored
 # 第三方技能（modern-web-guidance），由安装器生成，不手工拆分
 .agents/skills/modern-web-guidance/** linguist-generated
 .claude/skills/modern-web-guidance/** linguist-generated
+# Tauri NSIS 模板按 tauri-cli 2.12.1 上游原文复制后只做明确补丁；升级 CLI 时对照上游重放。
+src-tauri/installer-template.nsi linguist-vendored

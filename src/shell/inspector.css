@@ -354,13 +354,13 @@
   opacity: 0.7;
 }
 /* 打标模型那行与“自动标签”分组标题前的星（#482）：星在 Kinshoko 里代表“智能”，跟文字同色。 */
-.k-tag-tip .k-tag-tip-line:has(> .lucide),
-.k-tags .k-tags-sub:has(> .lucide) {
+.k-tag-tip .k-tag-tip-line:has(> :is(.lucide, .kubai-icon)),
+.k-tags .k-tags-sub:has(> :is(.lucide, .kubai-icon)) {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-:is(.k-tag-tip-line, .k-tags-sub) > .lucide {
+:is(.k-tag-tip-line, .k-tags-sub) > :is(.lucide, .kubai-icon) {
   flex: none;
 }
 .k-tag-tip .k-tag-tip-acts {

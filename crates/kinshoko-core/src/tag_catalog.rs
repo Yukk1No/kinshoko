@@ -261,8 +261,7 @@ struct Synchronized {
 impl TagCatalog {
     pub fn open(dir: &Path) -> Result<Self, CatalogError> {
         std::fs::create_dir_all(dir)?;
-        let conn = Connection::open(dir.join("tag-catalog.sqlite"))?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let conn = crate::sqlite::open(dir.join("tag-catalog.sqlite"))?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if version > 5 {
             return Err(CatalogError::UnsupportedFormat);

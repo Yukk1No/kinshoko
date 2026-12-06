@@ -1,6 +1,6 @@
 import type { PixivWork } from "../bindings/PixivWork";
 import type { WorksPage } from "../bindings/WorksPage";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 
 // 订阅页主区测试共用的作品与后端：新作读三页（第一页有一摞、一件 R-18），推荐一页。
 
@@ -34,9 +34,9 @@ export function work(id: string, extra: Partial<PixivWork> = {}): PixivWork {
 /** 新作读了几页；每个测试重新开始数。 */
 export const homeFeed = { followingPages: 0 };
 
-export function homeBackend(): FakeBackend {
+export function homeBackend() {
   homeFeed.followingPages = 0;
-  return fakeBackend({
+  return fakeBackend.typed({
     subscription_collected: [],
     subscription_artist_profile: (args) => ({
       kind: "fresh",

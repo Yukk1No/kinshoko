@@ -4,12 +4,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { type ReactNode, useState } from "react";
+import type { WorkspacePage } from "../bindings/WorkspacePage";
 import { fakeBackend } from "../test/backend";
 import { resize } from "../test/platform";
 import { workspacePage } from "../test/workspacePage";
 import { Wall } from "./Wall";
 
-let browse: ((args: Record<string, unknown>) => unknown) | null;
+let browse: (() => WorkspacePage | Promise<WorkspacePage>) | null;
 let alertHeight = 0;
 
 const nativeOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
@@ -27,7 +28,7 @@ beforeEach(() => {
   });
   mockConvertFileSrc("windows");
   browse = () => workspacePage(Array.from({ length: 6 }, (_, i) => ({ id: String(i), width: 100, height: 100 })));
-  fakeBackend({ workspace_browse: (args) => browse!(args as Record<string, unknown>) });
+  fakeBackend.typed({ workspace_browse: () => browse!() });
 });
 afterEach(() => {
   vi.unstubAllGlobals();

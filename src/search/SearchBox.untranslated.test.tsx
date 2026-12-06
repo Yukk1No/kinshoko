@@ -7,7 +7,7 @@ import { SearchBox } from "./SearchBox";
 import { fakeBackend } from "../test/backend";
 
 it("未翻译的候选标签名后面是翻译图标，没有“文A”", async () => {
-  fakeBackend({
+  fakeBackend.typed({
     search_candidates: [
       {
         tag: { id: "t1", namespace: "general", name: "ahoge", untranslated: true, hasExternal: true },

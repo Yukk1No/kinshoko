@@ -16,6 +16,9 @@ use crate::{
     DeviceLibraryError, SettingsError, ShortcutError, UiScaleError, WriterWaitError, library,
 };
 
+#[macro_use]
+mod project;
+
 mod capture;
 mod eagle;
 mod import;

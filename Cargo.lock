@@ -2729,6 +2729,7 @@ dependencies = [
  "image",
  "jiff 1.0.1",
  "jpeg-encoder",
+ "kinshoko-dpapi",
  "md-5",
  "moxcms 0.9.1",
  "png 0.18.1",
@@ -2746,6 +2747,14 @@ dependencies = [
  "zip 2.4.2",
  "zune-core",
  "zune-jpeg",
+]
+
+[[package]]
+name = "kinshoko-dpapi"
+version = "1.2.0-beta.4"
+dependencies = [
+ "windows 0.62.2",
+ "windows-registry",
 ]
 
 [[package]]

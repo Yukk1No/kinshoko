@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Tags, X } from "lucide-react";
+import { Tags, X } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { KeyboardEvent } from "react";
 import { i18n } from "../i18n";
@@ -37,7 +37,7 @@ export function NewGroup({
   return (
     <div className="k-group-new">
       <span className="k-group-icon" aria-hidden="true">
-        <Tags size={16} />
+        <Tags size={16} trigger="none" strokeWidth={1.75} />
       </span>
       <input
         className="k-input"
@@ -94,8 +94,14 @@ export function PickTag({
         onKeyDown={(e) => escape(e, onCancel)}
       />
       <Tip label={t("cancelTitle")} keys="Esc">
-        <button type="button" className="k-icon-btn is-xs" aria-label={t("cancelLabel")} onClick={onCancel}>
-          <X size={12} aria-hidden="true" />
+        <button
+          type="button"
+          className="k-icon-btn is-xs"
+          aria-label={t("cancelLabel")}
+          onClick={onCancel}
+          data-kubai-trigger
+        >
+          <X size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
         </button>
       </Tip>
     </li>

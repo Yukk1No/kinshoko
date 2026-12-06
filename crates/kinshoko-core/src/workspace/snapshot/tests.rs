@@ -1,4 +1,7 @@
 use super::*;
+
+mod delta;
+mod filters;
 use crate::library::{ContentRating, ImageEdit, ImportSource};
 use image::{Rgba, RgbaImage};
 
@@ -29,6 +32,129 @@ fn import_tile(dir: &std::path::Path, library: &crate::Library) -> String {
 }
 
 #[test]
+fn independent_live_inventories_overlap_and_both_can_veto_the_shared_image() {
+    use std::sync::{Condvar, Mutex};
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let b = device.create(&dir.path().join("b"), "B").unwrap();
+    import_tile(dir.path(), &a);
+    let image = import_tile(dir.path(), &b);
+    b.set_safe_mode(false);
+    b.edit(
+        &[image],
+        &[ImageEdit::SetRating {
+            rating: ContentRating::Explicit,
+        }],
+    )
+    .unwrap();
+    let mut workspace = Workspace::open(dir.path()).unwrap();
+    let mut catalog = TagCatalog::open(dir.path()).unwrap();
+    let entered = Mutex::new(0);
+    let progress = Condvar::new();
+    let missing_peer = std::sync::atomic::AtomicBool::new(false);
+    workspace
+        .build_snapshot(
+            &device,
+            &mut catalog,
+            || {
+                let mut count = entered.lock().unwrap();
+                *count += 1;
+                progress.notify_all();
+                let (count, _) = progress
+                    .wait_timeout_while(count, Duration::from_secs(5), |n| *n < 2)
+                    .unwrap();
+                if *count < 2 {
+                    missing_peer.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            },
+            || {},
+        )
+        .unwrap();
+    assert_eq!(
+        workspace
+            .browse(&device, &mut catalog, &ordinary(), true)
+            .unwrap()
+            .total,
+        0
+    );
+    assert_eq!(*entered.lock().unwrap(), 2);
+    assert!(
+        !missing_peer.load(std::sync::atomic::Ordering::Relaxed),
+        "one live inventory waited alone"
+    );
+}
+
+#[test]
+fn a_failed_peer_read_never_publishes_the_other_library_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let b = device.create(&dir.path().join("b"), "B").unwrap();
+    import_tile(dir.path(), &a);
+    import_tile(dir.path(), &b);
+    let peer = [a.info(), b.info()]
+        .into_iter()
+        .max_by_key(|info| &info.id)
+        .unwrap();
+    let peer_db = peer.root.join(crate::library::DB_FILE);
+    let caller = std::thread::current().id();
+    let faulted = std::sync::atomic::AtomicBool::new(false);
+    let mut workspace = Workspace::open(dir.path()).unwrap();
+    let mut catalog = TagCatalog::open(dir.path()).unwrap();
+    let result = workspace.build_snapshot(
+        &device,
+        &mut catalog,
+        || {
+            if std::thread::current().id() != caller {
+                // The provider was online during discovery. Its inventory SELECT now fails on the worker.
+                rusqlite::Connection::open(&peer_db)
+                    .unwrap()
+                    .execute("ALTER TABLE image_source RENAME TO unavailable_source", [])
+                    .unwrap();
+                faulted.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        },
+        || {},
+    );
+    assert!(faulted.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(
+        matches!(result, Err(CatalogError::Library(Error::Db(ref e))) if e.to_string().contains("image_source"))
+    );
+    assert!(workspace.cache.is_none());
+    for table in ["provider_facts", "wall_inventory_proof"] {
+        let count: i64 = workspace
+            .conn
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0, "{table}");
+    }
+}
+
+#[test]
+fn a_refused_peer_thread_runs_both_halves_once_on_the_caller() {
+    let caller = std::thread::current().id();
+    let visits = std::cell::RefCell::new(Vec::new());
+    let read = |position| {
+        visits
+            .borrow_mut()
+            .push((position, std::thread::current().id()));
+        Ok(vec![(position, Inventory::Offline)])
+    };
+    let refused = std::io::ErrorKind::WouldBlock.into();
+    let rows = finish_live_reads(Err(refused), || read(0), || read(1)).unwrap();
+    assert_eq!(visits.into_inner(), [(0, caller), (1, caller)]);
+    assert_eq!(
+        rows.into_iter()
+            .map(|(position, _)| position)
+            .collect::<Vec<_>>(),
+        [0, 1]
+    );
+}
+
+#[test]
 fn a_rejected_snapshot_preserves_the_newer_committed_inventory() {
     let dir = tempfile::tempdir().unwrap();
     let app = dir.path().join("app");
@@ -39,18 +165,23 @@ fn a_rejected_snapshot_preserves_the_newer_committed_inventory() {
     let mut newer = Workspace::open(&app).unwrap();
     let mut first_catalog = TagCatalog::open(&app).unwrap();
     let mut second_catalog = TagCatalog::open(&app).unwrap();
-    let stale = older.build_snapshot(&device, &mut first_catalog, || {
-        library.set_safe_mode(false);
-        library
-            .edit(
-                std::slice::from_ref(&image),
-                &[ImageEdit::SetRating {
-                    rating: ContentRating::Explicit,
-                }],
-            )
-            .unwrap();
-        newer.status(&device, &mut second_catalog, true).unwrap();
-    });
+    let stale = older.build_snapshot(
+        &device,
+        &mut first_catalog,
+        || {},
+        || {
+            library.set_safe_mode(false);
+            library
+                .edit(
+                    std::slice::from_ref(&image),
+                    &[ImageEdit::SetRating {
+                        rating: ContentRating::Explicit,
+                    }],
+                )
+                .unwrap();
+            newer.status(&device, &mut second_catalog, true).unwrap();
+        },
+    );
     assert!(matches!(
         stale,
         Err(CatalogError::Library(Error::CursorExpired))
@@ -72,11 +203,16 @@ fn registration_is_rechecked_when_a_staged_inventory_acquires_the_workspace_writ
     let mut newer = Workspace::open(&app).unwrap();
     let mut first_catalog = TagCatalog::open(&app).unwrap();
     let mut second_catalog = TagCatalog::open(&app).unwrap();
-    let result = older.build_snapshot(&first, &mut first_catalog, || {
-        let x = second.create(&dir.path().join("x"), "X").unwrap();
-        import_tile(dir.path(), &x);
-        newer.status(&second, &mut second_catalog, true).unwrap();
-    });
+    let result = older.build_snapshot(
+        &first,
+        &mut first_catalog,
+        || {},
+        || {
+            let x = second.create(&dir.path().join("x"), "X").unwrap();
+            import_tile(dir.path(), &x);
+            newer.status(&second, &mut second_catalog, true).unwrap();
+        },
+    );
     let committed: i64 = older
         .conn
         .query_row(

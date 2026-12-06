@@ -27,7 +27,7 @@ it("F1 requests the current loaded visible source after immediate scroll, rather
   });
   const reports: any[] = [];
   mockConvertFileSrc("windows");
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: workspacePage([{ id: "original", width: 2400, height: 1600 }], 1, null, "read-only"),
     report_capture_references: (args) => {
       reports.push(args);

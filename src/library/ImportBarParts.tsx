@@ -1,6 +1,6 @@
 import type { SaveDestination } from "../bindings/SaveDestination";
 import { useId, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { ChevronRight, CircleCheck, CircleSlash, FolderOpen, Images, Library, X } from "lucide-react";
+import { ChevronRight, CircleCheck, CircleSlash, FolderOpen, Images, Library, X } from "kubai-icons-react/line";
 import type { ImportOptions } from "../bindings/ImportOptions";
 import type { ImportOutcome } from "../bindings/ImportOutcome";
 import type { ImportReport } from "../bindings/ImportReport";
@@ -129,11 +129,12 @@ function RejectedFiles({ items }: { items: ImportReport["items"] }) {
           aria-expanded={open}
           aria-controls={list}
           onClick={() => setOpen((value) => !value)}
+          data-kubai-trigger
         >
           <span>
             {t("rejected")} <b>{t("amount", { count: items.length })}</b>
           </span>
-          <ChevronRight size={12} aria-hidden="true" />
+          <ChevronRight size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
         </button>
       </div>
       <div id={list} className="k-task-more" hidden={!open}>
@@ -184,13 +185,19 @@ export function ImportResultCard({
     <section className="k-task" aria-label={t("label")}>
       <div className="k-task-top">
         {report.cancelled ? (
-          <CircleSlash size={16} className="k-task-icon" aria-hidden="true" />
+          <CircleSlash size={16} className="k-task-icon" aria-hidden="true" trigger="none" strokeWidth={1.75} />
         ) : (
-          <CircleCheck size={16} className="k-task-icon" aria-hidden="true" />
+          <CircleCheck size={16} className="k-task-icon" aria-hidden="true" trigger="none" strokeWidth={1.75} />
         )}
         <b>{report.cancelled ? t("cancelled") : t("done")}</b>
-        <button type="button" className="k-icon-btn is-sm" aria-label={t("close")} onClick={onDismissReport}>
-          <X size={14} aria-hidden="true" />
+        <button
+          type="button"
+          className="k-icon-btn is-sm"
+          aria-label={t("close")}
+          onClick={onDismissReport}
+          data-kubai-trigger
+        >
+          <X size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
         </button>
       </div>
       {owner && <p className="k-task-sub">{i18n.t("importing:ownerLine", { owner })}</p>}
@@ -337,7 +344,11 @@ export function ImportPlanDialog({
         <>
           <div className="k-import-summary">
             <span className="k-big-tag-icon" aria-hidden="true">
-              {plan.eagle ? <Library size={18} /> : <Images size={18} />}
+              {plan.eagle ? (
+                <Library size={18} trigger="none" strokeWidth={1.75} />
+              ) : (
+                <Images size={18} trigger="none" strokeWidth={1.75} />
+              )}
             </span>
             <div className="k-list-text">
               <div className="k-list-title">
@@ -428,8 +439,9 @@ export function EagleLibrariesDialog({
                 setEagleLibraries(null);
                 void importFolder(true);
               }}
+              data-kubai-trigger
             >
-              <FolderOpen size={14} aria-hidden="true" />
+              <FolderOpen size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
               <span className="k-label">{t("manual")}</span>
             </button>
             <span className="k-grow" />
@@ -446,7 +458,7 @@ export function EagleLibrariesDialog({
             {eagleLibraries.map((candidate) => (
               <li key={candidate.path} className="k-list-row">
                 <span className="k-list-icon" aria-hidden="true">
-                  <Library size={16} />
+                  <Library size={16} trigger="none" strokeWidth={1.75} />
                 </span>
                 <div className="k-list-text">
                   <div className="k-list-title">{candidate.name}</div>

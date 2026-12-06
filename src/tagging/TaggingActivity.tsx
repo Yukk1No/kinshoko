@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleAlert, Download, EyeOff, Images, MonitorPause, Pause, Play, RotateCw, Settings } from "lucide-react";
+import {
+  CircleAlert,
+  Download,
+  EyeOff,
+  Images,
+  MonitorPause,
+  Pause,
+  Play,
+  RotateCw,
+  Settings,
+} from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { FailedTagging } from "../bindings/FailedTagging";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
@@ -103,12 +113,15 @@ const ACT: Record<
   Exclude<Act, null>,
   { run: () => Promise<void>; icon: ReactNode; failed?: (error: string) => string }
 > = {
-  pause: { run: taggingPause, icon: <Pause size={16} strokeWidth={1.75} aria-hidden="true" /> },
-  resume: { run: taggingResume, icon: <Play size={16} strokeWidth={1.75} aria-hidden="true" /> },
-  retry: { run: taggingRetryFailed, icon: <RotateCw size={16} strokeWidth={1.75} aria-hidden="true" /> },
+  pause: { run: taggingPause, icon: <Pause size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" /> },
+  resume: { run: taggingResume, icon: <Play size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" /> },
+  retry: {
+    run: taggingRetryFailed,
+    icon: <RotateCw size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />,
+  },
   download: {
     run: taggingDownload,
-    icon: <Download size={16} strokeWidth={1.75} aria-hidden="true" />,
+    icon: <Download size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />,
     failed: (error) => i18n.t("tagging:notice.downloadFailed", { error }),
   },
 };
@@ -232,18 +245,18 @@ function Ring({
 }
 
 /** 当前状态的图标。 */
-function stateIcon(status: TaggingStatus): ReactNode {
+function stateIcon(status: TaggingStatus, interactive: boolean): ReactNode {
   switch (status.state) {
     case "needsDownload":
-      return <Download size={16} strokeWidth={1.75} aria-hidden="true" />;
+      return <Download size={16} strokeWidth={1.75} trigger={interactive ? "parent" : "none"} aria-hidden="true" />;
     case "failed":
     case "noDevice":
     case "idle":
-      return <CircleAlert size={16} strokeWidth={1.75} aria-hidden="true" />;
+      return <CircleAlert size={16} strokeWidth={1.75} trigger={interactive ? "parent" : "none"} aria-hidden="true" />;
     case "paused":
-      return <Pause size={16} strokeWidth={1.75} aria-hidden="true" />;
+      return <Pause size={16} strokeWidth={1.75} trigger={interactive ? "parent" : "none"} aria-hidden="true" />;
     case "yieldedToFullScreen":
-      return <MonitorPause size={16} strokeWidth={1.75} aria-hidden="true" />;
+      return <MonitorPause size={16} strokeWidth={1.75} trigger={interactive ? "parent" : "none"} aria-hidden="true" />;
     default:
       return <TwinkleSparkles size={16} />;
   }
@@ -341,6 +354,7 @@ export function TaggingActivity({
           className="k-tagging-activity"
           data-activity={activity}
           data-pending={pending}
+          data-kubai-trigger
           aria-label={act ? i18n.t(`tagging:act.${act}`, { text }) : i18n.t("tagging:openSettings", { text })}
           onClick={click}
           onContextMenu={(e) => {
@@ -352,7 +366,7 @@ export function TaggingActivity({
         >
           <Ring className="k-tagging-ring" size={40} radius={18} progress={ring} />
           <span className="k-tagging-glyph" data-morph={next ? true : undefined}>
-            <span className="k-tagging-now">{stateIcon(status)}</span>
+            <span className="k-tagging-now">{stateIcon(status, !next)}</span>
             {next && <span className="k-tagging-next">{next.icon}</span>}
           </span>
         </button>
@@ -361,16 +375,25 @@ export function TaggingActivity({
         <PointerMenu point={menu} label={i18n.t("tagging:menu.label")} onClose={() => setMenu(null)}>
           {unfinished.shown && (
             <>
-              <MenuItem icon={<Images size={16} aria-hidden="true" />} onClick={() => onShowUnfinished?.()}>
+              <MenuItem
+                icon={<Images size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />}
+                onClick={() => onShowUnfinished?.()}
+              >
                 {i18n.t("tagging:menu.show")}
               </MenuItem>
-              <MenuItem icon={<EyeOff size={16} aria-hidden="true" />} onClick={unfinished.ignore}>
+              <MenuItem
+                icon={<EyeOff size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />}
+                onClick={unfinished.ignore}
+              >
                 {i18n.t("tagging:menu.ignore")}
               </MenuItem>
               <MenuSeparator />
             </>
           )}
-          <MenuItem icon={<Settings size={16} aria-hidden="true" />} onClick={onOpenSettings}>
+          <MenuItem
+            icon={<Settings size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />}
+            onClick={onOpenSettings}
+          >
             {i18n.t("tagging:menu.settings")}
           </MenuItem>
         </PointerMenu>

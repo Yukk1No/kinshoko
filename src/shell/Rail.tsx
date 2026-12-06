@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
-// Ported from bd8aea44:prototype/reference-browser/src/components/Rail.tsx: lucide icons, logo path,
+// Ported from bd8aea44:prototype/reference-browser/src/components/Rail.tsx: icon shapes, logo path,
 // indicator and dark number badges. The badge counts are the app's real ones. 参考组不用 Layers：
-// 三层叠片在绘画软件里是“图层”，换成拼贴板（LayoutDashboard）；截图用取景框，时钟只说得出“历史”；订阅用收件盘，pixiv 订阅不是 RSS。悬停动效见 shell.css 的 `.rail-ic-*`。
-import { LayoutDashboard, Settings } from "lucide-react";
-import { RailImagesIcon, RailInboxIcon, RailViewfinderIcon, type RailIcon } from "./RailIcons";
+// 三层叠片在绘画软件里是“图层”，换成拼贴板（LayoutDashboard）；截图用取景框，时钟只说得出“历史”；订阅用收件盘，pixiv 订阅不是 RSS。Kubai 图标用库自带的悬停动作，自画图标的动作见 shell.css 的 `.rail-ic-*`。
+import { LayoutDashboard, Settings } from "kubai-icons-react/line";
+import { RailImagesIcon, RailInboxIcon, RailViewfinderIcon } from "./RailIcons";
 import { SealBook } from "./SealBookToggle";
 import { BrandMark } from "../ui/BrandMark";
 import { Tip } from "../ui/Tip";
@@ -22,7 +22,9 @@ type Props = {
   subscriptions?: { newCount: number } | null;
 };
 
-const ITEMS: { id: Section; icon: RailIcon; key: string }[] = [
+type RailItemIcon = ComponentType<ComponentProps<typeof RailImagesIcon> & { trigger?: "parent" }>;
+
+const ITEMS: { id: Section; icon: RailItemIcon; key: string }[] = [
   { id: "browse", icon: RailImagesIcon, key: "Ctrl+1" },
   { id: "groups", icon: LayoutDashboard, key: "Ctrl+2" },
   { id: "captures", icon: RailViewfinderIcon, key: "Ctrl+3" },
@@ -87,9 +89,10 @@ export function Rail(p: Props) {
                 aria-current={p.section === id ? "page" : undefined}
                 aria-label={label}
                 aria-expanded={p.section === id ? p.paneOpen : undefined}
+                data-kubai-trigger
                 onClick={() => p.onSection(id)}
               >
-                <Icon size={20} strokeWidth={1.75} className={`rail-ic rail-ic-${id}`} />
+                <Icon size={20} strokeWidth={1.75} trigger="parent" className={`rail-ic rail-ic-${id}`} />
                 {!!badges[id] && <span className="k-badge">{badgeText(badges[id])}</span>}
               </button>
             </Tip>
@@ -99,8 +102,14 @@ export function Rail(p: Props) {
       <div className="rail-foot">
         <SealBook on={p.safeMode} onToggle={p.onSafeMode} />
         <Tip side="right" label={t("nav.settingsTip")}>
-          <button type="button" className="rail-btn" aria-label={t("nav.settings")} onClick={p.onSettings}>
-            <Settings size={20} strokeWidth={1.75} className="rail-ic rail-ic-settings" />
+          <button
+            type="button"
+            className="rail-btn"
+            aria-label={t("nav.settings")}
+            data-kubai-trigger
+            onClick={p.onSettings}
+          >
+            <Settings size={20} strokeWidth={1.75} trigger="parent" className="rail-ic rail-ic-settings" />
           </button>
         </Tip>
       </div>

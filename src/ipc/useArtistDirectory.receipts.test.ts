@@ -5,7 +5,7 @@ import type { ArtistSubscriptionsReceipt } from "../bindings/ArtistSubscriptions
 import type { Subscription } from "../bindings/Subscription";
 import { fakeBackend } from "../test/backend";
 import { useLocalSubscriptions } from "../subscriptions/subscriptionListMirror";
-import { useArtistDirectory } from "./useArtistDirectory";
+import { useArtistDirectory } from "../state/artistDirectory";
 import {
   SYNC,
   artistSubscription,
@@ -22,7 +22,7 @@ describe("统一画师目录写回执", () => {
     const reads = heldReads(snapshot("1", 5, []));
     const ten = deferred<ArtistSubscriptionsReceipt>();
     const twenty = deferred<ArtistSubscriptionsReceipt>();
-    fakeBackend({
+    fakeBackend.typed({
       artist_directory_read: reads.read,
       artist_directory_sync: SYNC,
       subscriptions: [],
@@ -77,7 +77,7 @@ describe("统一画师目录写回执", () => {
   it("被拒收的旧写回执不改本机订阅镜像", async () => {
     const reads = heldReads(snapshot("1", 5, ["10"]));
     const write = deferred<ArtistSubscriptionsReceipt>();
-    fakeBackend({
+    fakeBackend.typed({
       artist_directory_read: reads.read,
       artist_directory_sync: SYNC,
       artist_subscriptions_set: () => write.promise,

@@ -138,7 +138,7 @@ it("英文界面按代码取英文文案", async () => {
 });
 
 it("命令失败时抛出带代码的错误，显示为说明文字", async () => {
-  fakeBackend({ app_info: () => Promise.reject({ code: "unknownImage" }) });
+  fakeBackend.typed({ app_info: () => Promise.reject({ code: "unknownImage" }) });
   const failure = await appInfo().then(
     () => null,
     (e: unknown) => e,
@@ -153,7 +153,7 @@ it("命令失败时抛出带代码的错误，显示为说明文字", async () =
 
 it("工作区接收原有的视角失效、游标过期和资料库不可用代码", async () => {
   const { cursorExpired, lensChanged, libraryUnavailable } = fixtures;
-  fakeBackend({ workspace_status: ({ safeMode }) => Promise.reject(safeMode ? cursorExpired : lensChanged) });
+  fakeBackend.typed({ workspace_status: ({ safeMode }) => Promise.reject(safeMode ? cursorExpired : lensChanged) });
   const stale: unknown = await workspaceStatus(false).catch((error: unknown) => error);
   const expired: unknown = await workspaceStatus(true).catch((error: unknown) => error);
   expect(isErrorCode(stale, "lensChanged")).toBe(true);
@@ -170,16 +170,16 @@ it("工作区接收原有的视角失效、游标过期和资料库不可用代�
     "The results have changed. Browse again from the start",
   );
 
-  fakeBackend({
+  fakeBackend.typed({
     workspace_status: {
       revision: "offline",
       libraries: [
         {
           library: { id: "offline", name: "Offline", root: libraryUnavailable.root },
           unavailable: {
-            ...libraryUnavailable,
             code: "libraryUnavailable",
-            reason: { ...libraryUnavailable.reason, code: "notALibrary" },
+            root: libraryUnavailable.root,
+            reason: { code: "notALibrary", path: libraryUnavailable.root },
           },
         },
       ],
@@ -192,7 +192,7 @@ it("工作区接收原有的视角失效、游标过期和资料库不可用代�
 });
 
 it("不是命令错误的失败原样交回", async () => {
-  fakeBackend({ app_info: () => Promise.reject("插件不在") });
+  fakeBackend.typed({ app_info: () => Promise.reject("插件不在") });
   await expect(appInfo()).rejects.toBe("插件不在");
   expect(errorText({ code: "cursorExpired" })).toBe("浏览结果已变化，请从头重新浏览");
   expect(errorCode("浏览结果已变化，请从头重新浏览")).toBeUndefined();
@@ -200,9 +200,9 @@ it("不是命令错误的失败原样交回", async () => {
 
 it("插件失败与前端异常只显示通用说明，原文写进运行日志", async () => {
   const logged: string[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     log_frontend: (args) => {
-      logged.push((args as { message: string }).message);
+      logged.push(args.message);
       return null;
     },
   });

@@ -1,4 +1,3 @@
-import type { CatalogGroupEdit } from "../bindings/CatalogGroupEdit";
 import { beforeEach, expect } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
@@ -19,8 +18,7 @@ import type { TagNamespace } from "../bindings/TagNamespace";
 import type { TagRef } from "../bindings/TagRef";
 import type { Vocabulary } from "../bindings/Vocabulary";
 import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
-import { appStartup } from "../App.fixtures";
-import { fakeBackend, type Args, type FakeBackend } from "../test/backend";
+import { fakeBackend, shellSettings, type Known } from "../test/backend";
 import { wallPage } from "../test/workspacePage";
 
 // 标签整理测试共用的后端模拟与操作步骤。
@@ -201,9 +199,9 @@ export class FakeTags {
 }
 
 export let fake: FakeTags;
-let backend: FakeBackend;
+let backend: ReturnType<typeof fakeBackend.typed>;
 let notification: Promise<unknown>;
-export const sent = (command: string) => backend.calls(command).map((call) => call.args);
+export const sent = (command: keyof Known) => backend.calls(command).map((call) => call.args);
 export const tagEventsDelivered = () => notification;
 
 /** 写入提交后，核心推送的事件（只推送给界面，事件线程先清掉 Search 缓存）。 */
@@ -221,24 +219,22 @@ export function serve() {
   const sidebar = { all: 2, trash: 0, folders: [] };
   const registrations = [{ library, unavailable: null }];
   const status = { revision: "fixture-0", libraries: registrations };
-  /** 按命令名回答；没有写到的命令被拒绝。 */
-  const replies: Record<string, (a: Record<string, never>) => unknown> = {
-    ...appStartup,
-    app_info: () => ({ productName: "Kinshoko", version: "9.9.9" }),
-    current_library: () => library,
-    registered_libraries: () => [{ library, unavailable: null }],
-    workspace_status: () => status,
-    workspace_directories: () =>
-      ({
-        status,
-        registrationOrder: [library.id],
-        providers: [{ registration: registrations[0], unassigned: 0, descendants: {}, sidebar }],
-      }) satisfies WorkspaceDirectories,
+  backend = fakeBackend.typed({
+    take_collection_request: null,
+    app_info: { productName: "Kinshoko", version: "9.9.9" },
+    current_library: library,
+    registered_libraries: registrations,
+    workspace_status: status,
+    workspace_directories: {
+      status,
+      registrationOrder: [library.id],
+      providers: [{ registration: registrations[0], unassigned: 0, descendants: {}, sidebar }],
+    } satisfies WorkspaceDirectories,
     workspace_browse: () => wallPage(page, library),
-    safe_mode: () => true,
-    workspace_sidebar: () => sidebar,
+    safe_mode: true,
+    workspace_sidebar: sidebar,
     image: (a) => detail(a.imageId),
-    recovery: () => ({ interrupted: [], orphans: [], discardedStaging: 0 }),
+    recovery: { interrupted: [], orphans: [], discardedStaging: 0 },
     catalog_image_tags: (a) => ({ image: fake.imageTags(a.imageId), identities: [] }),
     edit_tags: (a) => {
       fake.editTags(a.imageIds, a.edits);
@@ -248,14 +244,13 @@ export function serve() {
     vocabulary: () => fake.vocabulary(),
     workspace_tag_groups: () => fake.tagGroups(),
     shared_tag_groups: () => fake.tagGroups().map((group) => ({ ...group, sources: [] })),
-    workspace_local_tags: (a) => a.ids,
-    rating_candidates: () => [],
+    rating_candidates: [],
     search_candidates: (a) => fake.candidates(a.text),
     workspace_candidates: (a) => fake.candidates(a.text),
     workspace_library_candidates: (a) => fake.candidates(a.text),
     workspace_resolve: (a) => fake.resolveSearch(a.input),
     add_tag_alias: (a) => {
-      fake.tags.get(a.tagId)!.aliases.push(a.alias as TagAlias);
+      fake.tags.get(a.tagId)!.aliases.push(a.alias);
       announce([]);
       return null;
     },
@@ -267,7 +262,7 @@ export function serve() {
     },
     create_shared_tag_group: (a) => {
       const id = `G${fake.groups.length + 1}`;
-      fake.groups.push({ id, name: a.name, namespace: a.namespace, members: [] });
+      fake.groups.push({ id, name: a.name, namespace: a.namespace ?? null, members: [] });
       announce([]);
       return id;
     },
@@ -285,13 +280,7 @@ export function serve() {
       };
     },
     restore_shared_tag_group: (a) => {
-      const d = a.deleted as {
-        id: string;
-        name: string;
-        namespace: TagNamespace | null;
-        ord: number;
-        members: string[];
-      };
+      const d = a.deleted;
       fake.groups.splice(Math.min(d.ord, fake.groups.length), 0, {
         id: d.id,
         name: d.name,
@@ -302,7 +291,7 @@ export function serve() {
       return null;
     },
     edit_shared_tag_group: (a) => {
-      const edit = a.edit as CatalogGroupEdit;
+      const edit = a.edit;
       switch (edit.kind) {
         case "rename":
           fake.groups.find((g) => g.id === edit.groupId)!.name = edit.name;
@@ -330,10 +319,9 @@ export function serve() {
       announce([]);
       return null;
     },
-    tagging_status: () => ({ state: "starting" }),
-    shell_settings: () => ({ autostart: true, shortcuts: [], showApproxSource: false, inspectorOpen: true }),
-  };
-  backend = fakeBackend(replies as Record<string, (args: Args) => unknown>);
+    tagging_status: { state: "starting" },
+    shell_settings: shellSettings({ autostart: true, inspectorOpen: true }),
+  });
 }
 
 export const card = (id: string) => document.querySelector<HTMLElement>(`[data-id="${id}"]`)!;

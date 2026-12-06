@@ -69,6 +69,7 @@ export function Wall({
   settle = null,
   selected,
   onSelectionChange,
+  onSelectAllStart,
   selectAllSnapshot,
   onOpenImage,
   viewerOpen,
@@ -141,6 +142,7 @@ export function Wall({
     openSet,
     viewerOpen,
     onSelectionChange,
+    onSelectAllStart,
     selectAllSnapshot,
     onError: onError ?? ((error) => setError(errorText(error))),
   });
@@ -214,7 +216,7 @@ export function Wall({
     releasePage,
   });
 
-  const handleViewportChange = usePrefetchThumbnails({ cards: shown, thumbnailPx });
+  const { onViewportChange: handleViewportChange, limitWhile } = usePrefetchThumbnails({ cards: shown, thumbnailPx });
 
   useReleaseLanding({
     releaseDue,
@@ -390,6 +392,7 @@ export function Wall({
         pad={PAD}
         capRatio={CAP_RATIO}
         overscan={OVERSCAN}
+        prioritizeScrollLanding
         onDensityPreview={onDensityPreview}
         onDensityCommit={onDensityCommit}
         holdReflow={holdReflow}
@@ -418,7 +421,7 @@ export function Wall({
           selected,
           onSelectionChange: selection.select,
           preserveTraySelection: selection.preserveTraySelection,
-          onSelectAll: selection.selectAll,
+          onSelectAll: () => selection.selectAll(limitWhile),
           canActOnSelection: selection.canActOnSelection,
           onActivate: (item) => openCard(item.card),
           resolveReturnTarget: (lastId) => stackHolding(shownRef.current, lastId) ?? lastId,

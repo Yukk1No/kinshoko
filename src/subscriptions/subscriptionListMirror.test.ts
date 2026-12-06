@@ -13,7 +13,7 @@ describe("本机订阅名单镜像", () => {
     const existing = subscription("s1", "Mika");
     const added = subscription("s2", "山田");
     let stored = [existing];
-    const backend = fakeBackend({ subscriptions: () => stored });
+    const backend = fakeBackend.typed({ subscriptions: () => stored });
     const view = renderHook(() => useLocalSubscriptions());
     await vi.waitFor(() => expect(view.result.current.value).toHaveLength(1));
 

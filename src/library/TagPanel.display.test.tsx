@@ -43,7 +43,7 @@ function renderPanel(
   image: ImageTags = tags,
   rating?: { label: string; control: ReactNode },
 ) {
-  fakeBackend({ catalog_image_tags: { image, identities: [] } });
+  fakeBackend.typed({ catalog_image_tags: { image, identities: [] } });
   return render(
     <TagDisplayContext value={display}>
       <TagPanel libraryId="L1" ids={["a"]} safe={false} generation={0} onError={() => {}} rating={rating} />

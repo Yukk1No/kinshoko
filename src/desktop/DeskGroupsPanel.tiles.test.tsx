@@ -1,14 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeskLists } from "../bindings/DeskLists";
 import type { GroupMember } from "../bindings/GroupMember";
 import type { GroupSummary } from "../bindings/GroupSummary";
 import type { ReferenceGroupView } from "../bindings/ReferenceGroupView";
+import { fakeBackend } from "../test/backend";
+import { pushStateChanged, trackTopicSubscriptions } from "../test/stateChanged";
 
 // 活动卡片上的一张：移出、钉出已关闭的，以及卡片随之变样时焦点落在哪（#592）。IPC 用替身；钉图窗口的效果见 #591 的真机检查。
 const ipc = vi.hoisted(() => ({
   lists: vi.fn(),
-  changed: [] as Array<() => void>,
   groups: vi.fn(() => Promise.resolve([])),
   group: vi.fn(),
   switchTo: vi.fn(() => Promise.resolve()),
@@ -62,13 +63,6 @@ vi.mock("../ipc", () => ({
   openReferenceGroup: () => Promise.resolve(0),
   saveReferenceGroup: () => Promise.resolve(),
   savePinsToGroup: () => Promise.resolve(),
-  onReferenceGroupsChanged: (handler: () => void) => {
-    ipc.changed.push(handler);
-    return Promise.resolve(() => {
-      const at = ipc.changed.indexOf(handler);
-      if (at >= 0) ipc.changed.splice(at, 1);
-    });
-  },
   onWorkspaceChanged: () => Promise.resolve(() => {}),
   workspaceDirectories: () => Promise.resolve({ status: { revision: "test", libraries: [] }, providers: [] }),
   registeredLibraries: () =>
@@ -140,14 +134,22 @@ async function show(desk: DeskLists) {
   await flush();
 }
 
-/** 参考组变了（例如切换之后）：面板重读三段。 */
+/** 参考组变了（例如切换之后）：后端按主题广播，面板重读三段。 */
 async function changed(desk: DeskLists) {
   ipc.lists.mockResolvedValue(desk);
   await act(async () => {
-    for (const handler of ipc.changed) handler();
+    await pushStateChanged(["reference-groups"]);
   });
   await flush();
 }
+
+let topicSubscriptions: ReturnType<typeof trackTopicSubscriptions>;
+
+beforeEach(() => {
+  // 组件的 IPC 在上面逐条替换；假后端只提供 Tauri 事件循环给状态主题总线。
+  fakeBackend.typed();
+  topicSubscriptions = trackTopicSubscriptions();
+});
 
 // jsdom 没有 ResizeObserver；悬停高亮块（FluidList）用它跟随行的尺寸。
 beforeAll(() => {
@@ -166,8 +168,8 @@ afterAll(() => {
 
 afterEach(() => {
   cleanup();
+  topicSubscriptions.restore();
   vi.clearAllMocks();
-  ipc.changed.length = 0;
   members = [member("m1"), member("m2", { pinned: false })];
 });
 

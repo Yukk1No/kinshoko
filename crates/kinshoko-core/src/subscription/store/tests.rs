@@ -1,4 +1,6 @@
-use super::{Store, StoreError, SubscriptionRead};
+use rusqlite::params;
+
+use super::{OldPage, Store, StoreError, SubscriptionRead};
 use crate::subscription::{
     Backlog, NewSubscription, Subscription, SubscriptionLibraryWrite, Target,
 };
@@ -75,4 +77,129 @@ fn matching_writes_compare_before_writing_and_conflicts_are_atomic() {
 
     store.remove_matching(&read(&one)).unwrap();
     assert!(!store.exists(&one.id).unwrap());
+}
+
+/// 记一个从 pixiv 收进 `library_id` 的作品，各页依次记在 `images` 上。
+fn receive_work(
+    conn: &rusqlite::Connection,
+    library_id: &str,
+    work_id: &str,
+    subscription_id: &str,
+    images: &[&str],
+) {
+    conn.execute(
+        "INSERT INTO received_work (library_id, source, work_id, subscription_id, outcome,
+                                     explicit, received_at, seen)
+         VALUES (?1, 'pixiv', ?2, ?3, 'collected', 0, 1, 0)",
+        params![library_id, work_id, subscription_id],
+    )
+    .unwrap();
+    for (page, image_id) in images.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO received_page (library_id, source, work_id, page, image_id, received_at)
+             VALUES (?1, 'pixiv', ?2, ?3, ?4, 1)",
+            params![library_id, work_id, page as i64, image_id],
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn old_pages_each_groups_like_one_query_per_subscription() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let one = store.add(artist("10", "new"), 1).unwrap();
+    let two = store.add(artist("20", "new"), 1).unwrap();
+    {
+        let conn = store.conn();
+        receive_work(&conn, "old", "1", &one.id, &["a", "b"]);
+        receive_work(&conn, "old", "2", &two.id, &["b"]);
+        // 已经在现在收进的库里：不算旧库的页。
+        receive_work(&conn, "new", "3", &one.id, &["c"]);
+    }
+    let ids = vec![
+        one.id.clone(),
+        two.id.clone(),
+        one.id.clone(),
+        "missing".to_owned(),
+    ];
+    let each = store.old_pages_each(&ids).unwrap();
+    let single: Vec<Vec<OldPage>> = ids
+        .iter()
+        .map(|id| store.old_pages(std::slice::from_ref(id)).unwrap())
+        .collect();
+    assert_eq!(each, single);
+    assert_eq!(each.iter().map(Vec::len).collect::<Vec<_>>(), [2, 1, 2, 0]);
+    assert_eq!(store.old_pages(&ids).unwrap(), each.concat());
+}
+
+#[test]
+fn batch_receipt_lookups_match_one_query_per_item_across_chunks() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    {
+        let mut conn = store.conn();
+        let tx = conn.transaction().unwrap();
+        // 作品数超过一条查询能绑的参数，每个作品两页；另一个库也收过一个同名作品。
+        for n in 0..1000 {
+            let (a, b) = (format!("img-{n}-a"), format!("img-{n}-b"));
+            receive_work(&tx, "lib", &n.to_string(), "sub", &[a.as_str(), b.as_str()]);
+        }
+        receive_work(&tx, "other", "0", "sub", &["img-0-a"]);
+        tx.commit().unwrap();
+    }
+
+    let images: Vec<(String, String)> = (0..1000)
+        .flat_map(|n| {
+            [
+                ("lib".to_owned(), format!("img-{n}-a")),
+                ("lib".to_owned(), format!("missing-{n}")),
+                ("other".to_owned(), format!("img-{n}-b")),
+            ]
+        })
+        .collect();
+    let in_use = store
+        .images_in_use(images.iter().map(|(l, i)| (l.as_str(), i.as_str())))
+        .unwrap();
+    for (library_id, image_id) in &images {
+        assert_eq!(
+            in_use.contains(&(library_id.clone(), image_id.clone())),
+            store.image_in_use(library_id, image_id).unwrap(),
+            "{library_id}/{image_id}"
+        );
+    }
+    assert_eq!(in_use.len(), 1000);
+
+    let works: Vec<(String, String)> = (0..1000)
+        .map(|n| ("lib".to_owned(), n.to_string()))
+        .chain([
+            ("lib".to_owned(), "gone".to_owned()),
+            ("other".to_owned(), "0".to_owned()),
+        ])
+        .collect();
+    let received = store
+        .layers_received(works.iter().map(|(l, w)| (l.as_str(), "pixiv", w.as_str())))
+        .unwrap();
+    for (library_id, work_id) in &works {
+        for image_id in [
+            "img-0-a".to_owned(),
+            format!("img-{work_id}-a"),
+            format!("img-{work_id}-b"),
+        ] {
+            let layer = (
+                library_id.clone(),
+                image_id.clone(),
+                "pixiv".to_owned(),
+                work_id.clone(),
+            );
+            assert_eq!(
+                received.contains(&layer),
+                store
+                    .layer_received(library_id, &image_id, "pixiv", work_id)
+                    .unwrap(),
+                "{layer:?}"
+            );
+        }
+    }
+    assert_eq!(received.len(), 2001);
 }

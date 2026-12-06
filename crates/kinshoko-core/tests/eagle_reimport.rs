@@ -727,6 +727,9 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+#[path = "eagle_reimport/path_search.rs"]
+mod path_search;
+
 #[test]
 fn moved_eagle_library_is_only_proposed_until_the_artist_confirms_it() {
     for version in VERSIONS {

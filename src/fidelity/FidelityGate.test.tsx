@@ -55,7 +55,7 @@ it("一路解码失败时，已创建的 Object URL 仍随卸载回收（#716）
     getContextAttributes: vi.fn(() => ({ colorSpace: "display-p3" })),
   };
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => context as never);
-  const fake = fakeBackend({
+  const fake = fakeBackend.typed({
     gate_plan: { items: [item], environment: {}, library: "D:/samples", autoSave: false },
     gate_image: (args) => ((args.what as string) === "thumbnail" ? [0] : [1, 2, 3, 4]),
     gate_pins: { adapter: "gpu", display: "display", items: [], error: null },

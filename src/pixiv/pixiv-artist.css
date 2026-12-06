@@ -2,8 +2,10 @@
    顶行（--pw-top），名片从那里起，不再另加外距；画布上的浮纸卡，静止不浮起。宽档一行高 68（12 + 44 + 12）。 */
 
 .pw-artist-hero {
+  box-sizing: border-box;
+  height: 68px;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px 16px;
@@ -17,6 +19,10 @@
 @container (max-width: 359px) {
   .pw-artist-hero {
     margin: 0 8px 8px;
+    height: 96px;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    align-items: stretch;
   }
 }
 
