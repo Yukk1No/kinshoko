@@ -53,7 +53,7 @@ describe("first page snapshots", () => {
     );
     let finishPage!: (fresh: WorksPage) => void;
     db.fake.on("subscription_browse", (args) => {
-      if ((args.feed as { kind: string }).kind !== "artist") return page();
+      if (args.feed.kind !== "artist") return page();
       return args.cacheOnly
         ? page("7")
         : new Promise<WorksPage>((resolve) => {

@@ -24,8 +24,8 @@ function quadrants(memory = { libraryId: "L", folderId: null }) {
     { workId: "2", libraryId: "L", pages: [0] },
     { workId: "4", libraryId: "L", pages: [0] },
   ];
-  db.fake.on("subscription_browse", (args: { feed?: unknown }) =>
-    (args.feed as { kind: string }).kind === "following"
+  db.fake.on("subscription_browse", (args) =>
+    args.feed.kind === "following"
       ? {
           works: [work("1"), work("2"), work("3", { bookmarked: true }), work("4", { bookmarked: true })],
           next: null,
@@ -171,8 +171,8 @@ describe("订阅页查看器的图像来源", () => {
 
   it("安全模式打开时正在看的 R-18 作品离开，查看器关上", async () => {
     setup({ libraryId: "L", folderId: null });
-    db.fake.on("subscription_browse", (args: { feed?: unknown }) =>
-      (args.feed as { kind: string }).kind === "following"
+    db.fake.on("subscription_browse", (args) =>
+      args.feed.kind === "following"
         ? { works: [work("1"), work("2", { explicit: true })], next: null }
         : { works: [], next: null },
     );

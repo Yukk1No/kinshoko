@@ -29,8 +29,8 @@ function corners(destination: SaveDestination | null = { libraryId: "L", folderI
     work("7", { bookmarked: true }),
     work("8"),
   ];
-  db.fake.on("subscription_browse", (args: { feed?: unknown }) =>
-    (args.feed as { kind: string }).kind === "following" ? { works, next: null } : { works: [], next: null },
+  db.fake.on("subscription_browse", (args) =>
+    args.feed.kind === "following" ? { works, next: null } : { works: [], next: null },
   );
   render(
     <ToastProvider>
@@ -101,8 +101,8 @@ describe("卡片角上的角标与按钮", () => {
 
   it("在我的收藏 › 非公开里取消收藏后“撤销”，仍收成非公开", async () => {
     corners();
-    db.fake.on("subscription_browse", (args: { feed?: unknown }) => {
-      const feed = args.feed as { kind: string; private?: boolean };
+    db.fake.on("subscription_browse", (args) => {
+      const feed = args.feed;
       return feed.kind === "bookmarks" && feed.private
         ? { works: [work("9", { bookmarked: true })], next: null }
         : { works: [], next: null };

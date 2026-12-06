@@ -25,8 +25,8 @@ describe("新作与推荐两面墙", () => {
     const second = new Promise<void>((resolve) => {
       releaseSecond = resolve;
     });
-    fake.on("subscription_browse", async (args: Record<string, unknown>) => {
-      if ((args.feed as { kind: string }).kind !== "recommended") return { works: [work("1")], next: null };
+    fake.on("subscription_browse", async (args) => {
+      if (args.feed.kind !== "recommended") return { works: [work("1")], next: null };
       recommended += 1;
       const page = recommended;
       if (page === 2) await second;

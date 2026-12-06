@@ -10,8 +10,8 @@ let book: HTMLButtonElement;
 beforeEach(() => {
   prepare();
   setup({ libraryId: "L", folderId: null });
-  db.fake.on("subscription_browse", (args: { feed?: unknown }) =>
-    (args.feed as { kind: string }).kind === "following"
+  db.fake.on("subscription_browse", (args) =>
+    args.feed.kind === "following"
       ? { works: [work("1"), work("2", { explicit: true })], next: null }
       : { works: [], next: null },
   );
