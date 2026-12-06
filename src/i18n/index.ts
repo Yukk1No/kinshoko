@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { interfaceLanguage, onInterfaceLanguage } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
+import { loadLanguage } from "./bundles";
 import { i18n, SOURCE_LANG, supported, type UiLang } from "./instance";
 
 export { SOURCE_LANG, UI_LANGS, type UiLang } from "./instance";
@@ -12,9 +13,22 @@ const syncDocumentLang = (lang: string) => {
 syncDocumentLang(i18n.language);
 i18n.on("languageChanged", syncDocumentLang);
 
-/** 改为 `lang`；不是有翻译的界面语言时不变。 */
+/** 最近一次要求的界面语言：新语言的文案还在路上时又换了别的，晚到的文案不再把语言切回去。 */
+let requested: UiLang | null = null;
+
+/**
+ * 改为 `lang`；不是有翻译的界面语言时不变。这个页面要的文案已经齐了就立即切换，
+ * 否则先取齐（./bundles.ts）再切换，界面不会先出现原始的键。
+ */
 export function applyInterfaceLanguage(lang: string): void {
-  if (supported(lang) && i18n.language !== lang) void i18n.changeLanguage(lang);
+  if (!supported(lang)) return;
+  requested = lang;
+  const switchTo = () => {
+    if (requested === lang && i18n.language !== lang) void i18n.changeLanguage(lang);
+  };
+  const loading = loadLanguage(lang);
+  if (loading === null) switchTo();
+  else void loading.then(switchTo);
 }
 
 const INTERFACE_LANGUAGE_KEY = "interface-language";
@@ -27,7 +41,7 @@ const interfaceLanguageMirror = createBackendMirror<typeof INTERFACE_LANGUAGE_KE
 
 /**
  * 让这个页面跟着核心的界面语言（#354）：先取当前值，之后随 `interface-language` 事件切换，不需重启。
- * 主窗口、截图窗口与钉图菜单窗口共用这个页面，各自启动时调用一次；这里不是 React 组件，直接订阅同一镜像。
+ * 每种窗口的页面启动时调用一次（src/entries/bootstrap.tsx）；这里不是 React 组件，直接订阅同一镜像。
  */
 export function followInterfaceLanguage(): () => void {
   const applyMirrored = () => {

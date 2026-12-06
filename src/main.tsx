@@ -1,13 +1,12 @@
 // 主窗口的页面入口（index.html）。截图框选与钉图菜单窗口各有自己的页面（src/entries/），还原度门槛实验窗口
 // 借这个页面（?view=fidelity-gate），它的界面按需加载，主窗口不带。窗口与页面的对应见 src/entries/windows.ts。
-import { mount, pageView, startWindow } from "./entries/bootstrap";
+import { mount, startWindow, view } from "./entries/bootstrap";
 import { App } from "./App";
 import { RuntimeProvider } from "./RuntimeSupport";
 import { markStartup } from "./startupTiming";
 import { installDialogOrigin } from "./ui/dialogOrigin";
 import "./styles.css";
 
-const view = pageView();
 startWindow();
 
 if (view === "fidelity-gate") {

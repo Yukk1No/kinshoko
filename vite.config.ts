@@ -30,7 +30,8 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.mjs"],
-    setupFiles: ["src/test/setup.ts"],
+    // 页面按语言与窗口取文案（src/i18n/bundles.ts）；测试一开始就装进全部文案，切换语言是同步的。
+    setupFiles: ["src/test/setup.ts", "src/test/i18nBundles.ts"],
     // 单个用例常连等几处 findBy；每处最多等 5 秒（src/test/setup.ts），整条用例的上限随之放宽。
     testTimeout: 20000,
     // 让 `?raw` 读到真实样式表（封印书样式与原型的比对测试）；普通 CSS 导入仍为空。
