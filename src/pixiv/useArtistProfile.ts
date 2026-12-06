@@ -1,24 +1,15 @@
 import { useCallback, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import type { ArtistDetail } from "../bindings/ArtistDetail";
-import { createBackendMirror } from "../ipc/backendMirror";
 import { errorText } from "../ipc/commandError";
-import { subscriptionArtistProfile } from "../ipc/pixivBrowse";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { artistProfileKey, artistProfileMirror } from "../state/artists";
 import { useOptionalToast } from "../ui/Toast";
 import { BrowseOwner } from "./firstPage";
 
-/** 画师卷首资料的镜像：同一个 userId 共用一次读取；换画师时旧读取因代次隔离不会写进新画师。 */
-const profiles = createBackendMirror<string, ArtistDetail>({
-  read: (key) => {
-    const [, artist] = JSON.parse(key) as [string | null, string];
-    return subscriptionArtistProfile(artist);
-  },
-});
-
 function useProfile(userId: string) {
   const owner = useContext(BrowseOwner);
-  return useBackendMirror(profiles, JSON.stringify([owner, userId]));
+  return useBackendMirror(artistProfileMirror, artistProfileKey(owner, userId));
 }
 
 /**
