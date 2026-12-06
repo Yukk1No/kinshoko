@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import { fakeBackend, type FakeBackend } from "../test/backend";
+import { resize } from "../test/platform";
 import { SelectionBar } from "./SelectionBar";
 
 const FOLDERS = [{ id: "F1", name: "人物", count: 1, children: [{ id: "F2", name: "发型", count: 0, children: [] }] }];
@@ -283,6 +284,10 @@ describe("很窄的图片墙（#180）", () => {
     const bar = screen.getByRole("toolbar", { name: "已选参考图操作" });
     expect(bar.classList.contains("is-compact")).toBe(true);
     expect(within(bar).getByLabelText("已选 2 张").textContent).toBe("2 张");
-    expect(onWidth).toHaveBeenCalledWith(expect.any(Number), true);
+    expect(onWidth).not.toHaveBeenCalled();
+    const element = bar.closest<HTMLElement>(".selbar-float")!;
+    vi.spyOn(element, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 206, 56));
+    act(() => resize(element));
+    expect(onWidth).toHaveBeenCalledWith(206, true);
   });
 });

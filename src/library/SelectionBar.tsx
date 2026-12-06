@@ -37,7 +37,7 @@ const workspaceSidebarKey = (libraryId: string | null, safeMode: boolean) => JSO
 /**
  * 多选的悬浮操作栏（#98，#180）：查看器同款 Dock，浮在图片墙底部。读数是“已选 N 张”，每项一格图标：
  * 移到文件夹 | 移出此文件夹（文件夹浏览范围） | 移到回收站（轻提示里可撤销）；回收站里只有 恢复 | 永久删除…；最后是取消选择。
- * 只在选了两张及以上时出现（单张的这些操作在右键菜单里）。left 是 selectionBarPlacement 算出的水平位置；
+ * 只在选了两张及以上时出现（单张的这些操作在右键菜单里）。left 是悬浮栏中心到图片墙左侧的距离；
  * onWidth 报告自己的宽度。升起、离开与左右挪动都用 Dock 的形变弹簧，减少动画时直接到位。
  * 选择定不下一个图库时（跨图库，或含多份来源的图）libraryId 是 null，操作交给 acrossLibraries。
  */
@@ -79,10 +79,6 @@ export function SelectionBar({
   /** 图片墙很窄时（selectionBarCompact）：读数只写“N 张”。 */
   compact?: boolean;
 }) {
-  if (Reflect.has(window, "measureFrozenSelection")) performance.mark("fs-bar-render");
-  useLayoutEffect(() => {
-    if (Reflect.has(window, "measureFrozenSelection")) performance.mark("fs-bar-layout");
-  });
   const { t } = useTranslation("inspector");
   const reduced = useReducedMotion();
   const toast = useToast();
@@ -120,9 +116,9 @@ export function SelectionBar({
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
-    const measure = () => reportWidth(el.offsetWidth);
-    measure();
-    const observer = new ResizeObserver(measure);
+    // The unpadded float shrink-wraps the Dock. Let layout report its width after
+    // the count and controls have committed, including on the initial mount.
+    const observer = new ResizeObserver(([entry]) => reportWidth(entry.contentRect.width));
     observer.observe(el);
     return () => observer.disconnect();
     // 只在挂上时接上观察；宽度变化由观察者报告。

@@ -74,14 +74,7 @@ export function workspaceSelectionFreeze(
   safeMode: boolean,
   seed: SelectionSeed = { kind: "all" },
 ): Promise<SelectionSummary> {
-  const args = { query, safeMode, seed };
-  if (!Reflect.has(window, "measureFrozenSelection")) return commands.workspace.workspaceSelectionFreeze(args);
-  Reflect.set(window, "measureFrozenSelection", args);
-  performance.mark("fs-send", { detail: new TextEncoder().encode(JSON.stringify(args)).length });
-  return commands.workspace.workspaceSelectionFreeze(args).then((summary) => {
-    performance.mark("fs-reply", { detail: new TextEncoder().encode(JSON.stringify(summary)).length });
-    return summary;
-  });
+  return commands.workspace.workspaceSelectionFreeze({ query, safeMode, seed });
 }
 
 /** Reprojection consumes the old handle. Use the returned handle for subsequent requests. */

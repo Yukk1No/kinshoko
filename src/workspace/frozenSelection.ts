@@ -111,9 +111,7 @@ export class FrozenSelection {
         return;
       }
       options.beforePublish?.(members);
-      if (Reflect.has(window, "measureFrozenSelection")) performance.mark("fs-publish", { detail: members.size });
       this.publish({ summary, safe, query, members, originalRows: true });
-      if (Reflect.has(window, "measureFrozenSelection")) performance.mark("fs-published");
     } catch (e) {
       if (epoch === this.epoch && current() && !expired(e)) this.onError(e);
     } finally {
