@@ -33,3 +33,37 @@ fn binary_and_legacy_chunks_preserve_the_offline_projection() {
     trailing.push(0);
     assert!(decode(&trailing).is_err());
 }
+
+#[test]
+fn offline_reads_each_bucket_using_its_own_format_and_digest() {
+    use super::super::{Root, digest, offline, open};
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE provider_facts(library_id TEXT PRIMARY KEY, images TEXT)")
+        .unwrap();
+    open(&db).unwrap();
+    let legacy = br#" [{"id":"old","sha256":"s","seq":1,"width":0,"height":0,"adult":true,"deleted":false}]"#;
+    let mut rows = decode(legacy).unwrap();
+    rows[0].seq = 1024;
+    rows[0].id = "new".into();
+    let binary = encode(&rows).unwrap();
+    let mut root = Root { chunks: Vec::new() };
+    for (bucket, bytes) in [(1, binary.as_slice()), (0, legacy.as_slice())] {
+        let sum = digest(bytes);
+        db.execute(
+            "INSERT INTO provider_fact_chunk VALUES ('lib',?1,?2,?3)",
+            rusqlite::params![bucket, sum, bytes],
+        )
+        .unwrap();
+        root.chunks.push((bucket, sum));
+    }
+    let facts = serde_json::to_string(&root).unwrap();
+    db.execute("INSERT INTO provider_facts VALUES ('lib',?1)", [&facts])
+        .unwrap();
+    let (rows, proof) = offline(&db, "lib").unwrap();
+    assert_eq!(proof, digest(facts.as_bytes()));
+    assert_eq!([rows[0].id.as_str(), rows[1].id.as_str()], ["new", "old"]);
+    assert!(
+        rows.iter()
+            .all(|i| i.effective_rating() == Some(ContentRating::Explicit))
+    );
+}
