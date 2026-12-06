@@ -2,8 +2,10 @@ use super::*;
 
 impl FrozenSelection {
     pub(in crate::workspace) fn fresh_handle(&self) -> Self {
+        let handle = SelectionHandle::new();
         Self {
-            revision: SelectionHandle::new(),
+            handle,
+            revision: handle,
             ..self.clone()
         }
     }
@@ -291,6 +293,7 @@ impl SelectionView<'_> {
             None
         };
         SelectionSummary {
+            handle: f.handle,
             revision: f.revision,
             count: f.counts.selected,
             libraries,

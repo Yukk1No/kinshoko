@@ -1,7 +1,9 @@
 // Generated from the Rust IPC contract. Do not edit.
 import { bind, type Command } from "./client";
+import type { ActionChunk } from "../ActionChunk";
 import type { Candidate } from "../Candidate";
 import type { CatalogImageTags } from "../CatalogImageTags";
+import type { Channel } from "@tauri-apps/api/core";
 import type { ConditionTree } from "../ConditionTree";
 import type { ImageDetail } from "../ImageDetail";
 import type { ImageEdit } from "../ImageEdit";
@@ -9,6 +11,12 @@ import type { LibraryBatchFailure } from "../LibraryBatchFailure";
 import type { ReferenceGroup } from "../ReferenceGroup";
 import type { ScreenRect } from "../ScreenRect";
 import type { SearchInput } from "../SearchInput";
+import type { SelectionCursor } from "../SelectionCursor";
+import type { SelectionHandle } from "../SelectionHandle";
+import type { SelectionMutation } from "../SelectionMutation";
+import type { SelectionPage } from "../SelectionPage";
+import type { SelectionSeed } from "../SelectionSeed";
+import type { SelectionSummary } from "../SelectionSummary";
 import type { Sidebar } from "../Sidebar";
 import type { TagGroupView } from "../TagGroupView";
 import type { WorkspaceCard } from "../WorkspaceCard";
@@ -29,7 +37,12 @@ export type WorkspaceCommands = {
   workspace_library_candidates: Command<"library", { libraryId: string; text: string; lang: string; limit: number; safeMode: boolean }, Array<Candidate>>;
   workspace_resolve: Command<"library", { input: SearchInput; lang: string; safeMode: boolean }, ConditionTree>;
   workspace_select_all: Command<"library", { query: WorkspaceQuery; safeMode: boolean; selectedIds?: Array<string> | null }, Array<WorkspaceCard>>;
+  workspace_selection_action_chunk: Command<"library", { safeMode: boolean; handle: SelectionHandle; cursor?: SelectionCursor | null; limit: number; onChunk: Channel<ActionChunk> }, null>;
   workspace_selection_chunk: Command<"library", { query: WorkspaceQuery; safeMode: boolean; start?: [number, number] | null; compact?: boolean | null; leadingCursor?: boolean | null }, ArrayBuffer | number[]>;
+  workspace_selection_freeze: Command<"library", { safeMode: boolean; query: WorkspaceQuery; seed: SelectionSeed }, SelectionSummary>;
+  workspace_selection_mutate: Command<"library", { safeMode: boolean; handle: SelectionHandle; mutation: SelectionMutation }, SelectionSummary>;
+  workspace_selection_release: Command<"library", { safeMode: boolean; handle: SelectionHandle }, null>;
+  workspace_selection_summary: Command<"library", { safeMode: boolean; handle: SelectionHandle; ids?: Array<string> | null; rows?: Array<number> | null }, SelectionPage>;
   workspace_sidebar: Command<"library", { libraryId: string; safeMode: boolean }, Sidebar>;
   workspace_source_group: Command<"library", { target: WorkspaceSourceTarget; safeMode: boolean; groupId: string; shown?: ScreenRect | null }, ReferenceGroup>;
   workspace_status: Command<"library", { safeMode: boolean }, WorkspaceStatus>;
@@ -48,7 +61,12 @@ export const workspace = {
   workspaceLibraryCandidates: call("workspace_library_candidates"),
   workspaceResolve: call("workspace_resolve"),
   workspaceSelectAll: call("workspace_select_all"),
+  workspaceSelectionActionChunk: call("workspace_selection_action_chunk"),
   workspaceSelectionChunk: call("workspace_selection_chunk"),
+  workspaceSelectionFreeze: call("workspace_selection_freeze"),
+  workspaceSelectionMutate: call("workspace_selection_mutate"),
+  workspaceSelectionRelease: call("workspace_selection_release"),
+  workspaceSelectionSummary: call("workspace_selection_summary"),
   workspaceSidebar: call("workspace_sidebar"),
   workspaceSourceGroup: call("workspace_source_group"),
   workspaceStatus: call("workspace_status"),
