@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
 import { WorkspacePane } from "./WorkspacePane";
 import { ToastProvider } from "../ui/Toast";
 import { fakeBackend } from "../test/backend";
@@ -82,7 +83,7 @@ const actions = () =>
   );
 
 async function show(scope: WorkspaceScope, value = forest(), extra: Partial<Parameters<typeof WorkspacePane>[0]> = {}) {
-  fakeBackend({ workspace_directories: value, ...actions() });
+  const backend = fakeBackend({ workspace_directories: value, ...actions() });
   const pane = (props: Partial<Parameters<typeof WorkspacePane>[0]>) => (
     <ToastProvider>
       <WorkspacePane
@@ -101,7 +102,11 @@ async function show(scope: WorkspaceScope, value = forest(), extra: Partial<Para
   const view = render(pane({}));
   await settle();
   await settle();
-  return { ...view, update: (props: Partial<Parameters<typeof WorkspacePane>[0]>) => view.rerender(pane(props)) };
+  return {
+    ...view,
+    backend,
+    update: (props: Partial<Parameters<typeof WorkspacePane>[0]>) => view.rerender(pane(props)),
+  };
 }
 const openOn = async (node: HTMLElement, label: string) => {
   fireEvent.contextMenu(node, { clientX: 20, clientY: 20 });
@@ -337,6 +342,41 @@ it.each(["safe mode", "library", "close window"])("retires an open trash preview
     else view.unmount();
     await act(async () => pending.resolve({ imageIds: ["x"], groups: [], token: "preview" }));
   }
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(calls.map(({ command }) => command)).toEqual(["preview_empty_trash"]);
+});
+
+it.each([
+  { phase: "loaded", first: "status" },
+  { phase: "pending", first: "status" },
+  { phase: "loaded", first: "directories" },
+  { phase: "pending", first: "directories" },
+])("drops a $phase trash preview when registered content changes ($first observed first)", async ({ phase, first }) => {
+  const preview = {
+    imageIds: ["x", "y"],
+    groups: [{ groupId: "g", name: "fixture-group", imageIds: ["y"] }],
+    token: "before",
+  };
+  const response = Promise.withResolvers<typeof preview>();
+  answers.preview_empty_trash = response.promise;
+  const view = await show(inA({ kind: "all" }));
+  const menu = await openOn(screen.getByRole("button", { name: "回收站（人物参考，2 张）" }), "回收站的操作");
+  fireEvent.click(within(menu).getByRole("menuitem"));
+  const dialog = await screen.findByRole("alertdialog");
+  if (phase === "loaded") {
+    await act(async () => response.resolve(preview));
+    await waitFor(() => expect(dialog.textContent).toContain("fixture-group"));
+  }
+  const next = forest();
+  next.status.revision = "r-next";
+  next.providers[0].sidebar!.trash = 1;
+  if (first === "status") view.update({ status: next.status });
+  else {
+    view.backend.on("workspace_directories", next);
+    await act(() => emit("workspace-changed", next.status));
+    expect(await screen.findByRole("button", { name: "回收站（人物参考，1 张）" })).toBeTruthy();
+  }
+  await act(async () => response.resolve(preview));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(calls.map(({ command }) => command)).toEqual(["preview_empty_trash"]);
 });
