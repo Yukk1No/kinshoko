@@ -52,20 +52,6 @@ type OverrideHandler<K extends OverridableCommand> = (
 /** 用例改写的回答，按命令名；返回 `undefined` 时照下面的默认回答。 */
 export type Override = { [K in OverridableCommand]?: OverrideHandler<K> };
 
-function installOverride<K extends OverridableCommand>(
-  backend: ReturnType<typeof fakeBackend.typed>,
-  command: K,
-  fallback: (args: CommandMap[K]["args"]) => CommandMap[K]["reply"] | Promise<CommandMap[K]["reply"]>,
-  override: Override[K],
-) {
-  if (!override) return;
-  const custom = override;
-  backend.on(command, async (args) => {
-    const answer = await custom(args);
-    return answer === undefined ? fallback(args) : answer;
-  });
-}
-
 export function backend(override: Override = {}, shown = true) {
   const state = { cards: wallCards, open: null as OpenInKinshoko | null, shown, reads: [] as string[] };
   const view = () => shellSettings({ viewerBackground: "mid", inspectorOpen: state.shown });
@@ -132,11 +118,41 @@ export function backend(override: Override = {}, shown = true) {
     app_info: { productName: "Kinshoko", version: "1" },
     current_library: null,
   });
-  installOverride(backend, "shell_settings", view, override.shell_settings);
-  installOverride(backend, "change_setting", changeSetting, override.change_setting);
-  installOverride(backend, "workspace_browse", browse, override.workspace_browse);
-  installOverride(backend, "workspace_resolve", resolveSearch, override.workspace_resolve);
-  installOverride(backend, "workspace_status", () => status, override.workspace_status);
+  if (override.shell_settings) {
+    const custom = override.shell_settings;
+    backend.on("shell_settings", async (args) => {
+      const answer = await custom(args);
+      return answer === undefined ? view() : answer;
+    });
+  }
+  if (override.change_setting) {
+    const custom = override.change_setting;
+    backend.on("change_setting", async (args) => {
+      const answer = await custom(args);
+      return answer === undefined ? changeSetting(args) : answer;
+    });
+  }
+  if (override.workspace_browse) {
+    const custom = override.workspace_browse;
+    backend.on("workspace_browse", async (args) => {
+      const answer = await custom(args);
+      return answer === undefined ? browse() : answer;
+    });
+  }
+  if (override.workspace_resolve) {
+    const custom = override.workspace_resolve;
+    backend.on("workspace_resolve", async (args) => {
+      const answer = await custom(args);
+      return answer === undefined ? resolveSearch() : answer;
+    });
+  }
+  if (override.workspace_status) {
+    const custom = override.workspace_status;
+    backend.on("workspace_status", async (args) => {
+      const answer = await custom(args);
+      return answer === undefined ? status : answer;
+    });
+  }
   return state;
 }
 

@@ -5,6 +5,7 @@ import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import { doubleClick } from "./App.fixtures";
 import type { ShellSettingsView } from "./bindings/ShellSettingsView";
+import type { WorkspacePage } from "./bindings/WorkspacePage";
 import { shellSettings } from "./test/backend";
 import { resize } from "./test/platform";
 import {
@@ -254,7 +255,7 @@ describe("图片墙重新读取时", () => {
   /** 按文字查找时条件树一变，图片墙整个重挂、先清空卡片，而选择还在。 */
   async function searching(select: string) {
     let resolved = 0;
-    let release: ((page: unknown) => void) | null = null;
+    let release: ((page: WorkspacePage) => void) | null = null;
     const state = await start({
       workspace_resolve: () => {
         resolved += 1;
@@ -266,7 +267,7 @@ describe("图片墙重新读取时", () => {
       },
       workspace_browse: () =>
         resolved > 1 && !release
-          ? new Promise((done) => {
+          ? new Promise<WorkspacePage>((done) => {
               release = done;
             })
           : undefined,
