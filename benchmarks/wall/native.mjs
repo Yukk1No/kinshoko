@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import { cpSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { createDriver } from "../../e2e/lib/driver.mjs";
 import { decodeWorkspaceBrowsePack } from "../../src/ipc/workspaceBrowsePack.ts";
 import { wallJourney } from "./journey.mjs";
@@ -13,7 +14,21 @@ if (!fixture) throw new Error("Expected baseline.exe head.exe msedgedriver.exe a
 const results = join(dirname(fixture), "native-results");
 mkdirSync(results);
 const original = join(results, "original");
-cpSync(fixture, original, { recursive: true });
+renameSync(fixture, original);
+
+// wall_large_library seeds 16 synthetic PNG placeholders marked v1. The current
+// app would replace them asynchronously while the two IPC calls are being timed.
+function prepareIpcFixture() {
+  cpSync(original, fixture, {recursive: true});
+  for (const name of ["a", "b"]) {
+    const db = new DatabaseSync(join(fixture, name, "library.sqlite"));
+    try {
+      db.exec("UPDATE placeholder SET pipeline = 'v2' WHERE pipeline = 'v1'");
+    } finally {
+      db.close();
+    }
+  }
+}
 
 // This function executes inside the actual application WebView.
 async function measure(chunked, decode) {
@@ -175,10 +190,23 @@ async function measure(chunked, decode) {
   const canonical = page => JSON.stringify(page, (_, value) =>
     value && typeof value === "object" && !Array.isArray(value)
       ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+  function firstDifference(left, right, path) {
+    if (Object.is(left, right)) return null;
+    if (!left || !right || typeof left !== "object" || typeof right !== "object" ||
+        Array.isArray(left) !== Array.isArray(right)) return path;
+    for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+      const child = Array.isArray(left) ? path + "[" + key + "]" : path + "." + key;
+      if (!Object.hasOwn(left, key) || !Object.hasOwn(right, key)) return child;
+      const difference = firstDifference(left[key], right[key], child);
+      if (difference) return difference;
+    }
+    return null;
+  }
   if (decode) {
-    for (const [q, packed] of [[query, first], [special, filtered]]) {
+    for (const [name, q, packed] of [["ordinary", query, first], ["filtered", special, filtered]]) {
       const json = await invoke("workspace_browse", {query: q, safeMode});
-      if (canonical(packed) !== canonical(json)) throw new Error("Decoded browse page differs from JSON");
+      const path = firstDifference(packed, json, name);
+      if (path) throw new Error("Decoded browse page differs from JSON at " + path);
     }
   }
   const content = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(first.cards)));
@@ -260,9 +288,10 @@ async function run(label, application, port, operation = measure) {
   }
 }
 
+prepareIpcFixture();
 const baseline = await run("before", before, 4560);
 renameSync(fixture, join(results, "used-before"));
-cpSync(original, fixture, {recursive: true});
+prepareIpcFixture();
 const head = await run("after", after, 4562);
 if (baseline.pageHash !== head.pageHash) throw new Error("First page content differs across versions");
 
