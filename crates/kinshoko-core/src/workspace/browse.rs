@@ -15,11 +15,13 @@ pub(super) struct BrowseCache {
     small: ResultHistory,
     large: ResultHistory,
     builds: usize,
+    frozen: Option<(std::sync::Weak<BrowseResult>, selection::FrozenSelection)>,
 }
 type ResultHistory = std::collections::VecDeque<(String, std::sync::Arc<BrowseResult>)>;
 
 impl BrowseCache {
     pub(super) fn clear_results(&mut self) {
+        self.frozen = None;
         self.small.clear();
         self.large.clear();
     }
@@ -49,6 +51,48 @@ impl BrowseCache {
 }
 
 impl Workspace {
+    /// Visit the same ordered cells used by the wall, including every page of a stack.
+    /// A freeze needs neither placeholders nor a whole wall of materialized cards.
+    pub(super) fn freeze_rows(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        query: &WorkspaceQuery,
+        safe: bool,
+    ) -> Result<(selection::FrozenSelection, Generation), CatalogError> {
+        let snapshot = self.snapshot(device, catalog)?;
+        let matched = self.matching_rows(
+            device,
+            &snapshot,
+            &snapshot.status(safe).revision,
+            query,
+            safe,
+        )?;
+        let frozen = if let Some((rows, template)) = &self.browse_cache.frozen
+            && rows.ptr_eq(&std::sync::Arc::downgrade(&matched.rows))
+        {
+            template.fresh_handle()
+        } else {
+            let mut template = selection::FrozenSelection::default();
+            for offset in (0..matched.rows.len()).step_by(128) {
+                for row in matched.rows.window(offset, 128) {
+                    template.push_row(row)?;
+                }
+            }
+            let frozen = template.fresh_handle();
+            self.browse_cache.frozen = Some((std::sync::Arc::downgrade(&matched.rows), template));
+            frozen
+        };
+        if self.snapshot(device, catalog)?.generation != snapshot.generation {
+            return Err(Error::CursorExpired.into());
+        }
+        matched.filters.confirm()?;
+        if matched.cache_on_confirm {
+            self.browse_cache.put(matched.key, matched.rows);
+        }
+        Ok((frozen, snapshot.generation.clone()))
+    }
+
     /// 浏览结果重算了几次（#288）：同一组结果的翻页与重读不该增加它。只供测试观察。
     #[doc(hidden)]
     pub fn browse_builds(&self) -> usize {
@@ -307,8 +351,8 @@ fn provider_scope(provider: &Provider, scope: &WorkspaceScope) -> Option<BrowseS
 }
 
 /// 一组浏览结果：每个来源各自跑完整的查找，再按字节身份合并，按最新加入排序。
-fn collect_rows(
-    snapshot: &std::sync::Arc<Snapshot>,
+fn collect_rows<'s>(
+    snapshot: &'s std::sync::Arc<Snapshot>,
     query: &WorkspaceQuery,
     safe: bool,
     filters: &TrackedFilters,
@@ -316,32 +360,46 @@ fn collect_rows(
         &crate::RegisteredLibrary,
     ) -> Result<std::sync::Arc<crate::library::Library>, CatalogError>,
 ) -> Result<BrowseResult, CatalogError> {
+    use crate::library::provider::MatchIds;
+    if query.scope == WorkspaceScope::All && !filters.0.is_empty() {
+        let compact: Option<Vec<_>> = snapshot
+            .providers
+            .iter()
+            .map(|p| {
+                if p.registration.unavailable.is_some() {
+                    return Some(ProviderMatch::Outside);
+                }
+                let ids = &filters.0.get(&p.registration.library.id)?.membership.ids;
+                (!matches!(ids.as_ref(), MatchIds::Listed(_)))
+                    .then(|| ProviderMatch::Compact(ids.clone()))
+            })
+            .collect();
+        if let Some(providers) = compact {
+            return Ok(BrowseResult::compact(
+                snapshot.clone(),
+                providers,
+                safe,
+                query.stack_sets,
+            ));
+        }
+    }
     let mut providers = Vec::with_capacity(snapshot.providers.len());
-    let mut hashes = std::collections::HashSet::new();
-    let mut all_live = false;
-    for provider in &snapshot.providers {
+    // Record the chosen source and latest matching addition together. In particular, a
+    // shared original can be displayed from one library and sorted by another library.
+    let mut matched = FastMap::default();
+    for (p, provider) in snapshot.providers.iter().enumerate() {
         let Some(scope) = provider_scope(provider, &query.scope) else {
             providers.push(ProviderMatch::Outside);
             continue;
         };
         let id = &provider.registration.library.id;
-        if scope == BrowseScope::All && query.conditions.conditions.is_empty() {
-            if query.scope == WorkspaceScope::All {
-                all_live = true;
-            } else {
-                hashes.extend(
-                    provider
-                        .images
-                        .iter()
-                        .filter(|i| !i.deleted)
-                        .map(|i| i.sha256.as_str()),
-                );
+        let membership = if scope == BrowseScope::All && query.conditions.conditions.is_empty() {
+            ProviderMatch::Live
+        } else if let Some(source) = filters.0.get(id) {
+            match source.membership.ids.as_ref() {
+                MatchIds::Listed(ids) => ProviderMatch::Filtered(ids.clone()),
+                _ => ProviderMatch::Compact(source.membership.ids.clone()),
             }
-            providers.push(ProviderMatch::Live);
-            continue;
-        }
-        let found = if let Some(source) = filters.0.get(id) {
-            source.membership.ids.clone()
         } else {
             let library = reader(&provider.registration.library)?;
             let found = library.provider_matches(
@@ -351,68 +409,56 @@ fn collect_rows(
             if library.provider_revision()? != (provider.list, provider.revision) {
                 return Err(Error::CursorExpired.into());
             }
-            std::sync::Arc::new(found)
+            ProviderMatch::Filtered(std::sync::Arc::new(found))
         };
-        for image_id in found.iter() {
-            if let Some(hash) = snapshot.identity(id, image_id) {
-                hashes.insert(hash.as_str());
+        let mut record = |i, image: &'s ProviderImage| {
+            let source = (p, i);
+            let added = addition_key(&query.scope, provider, image);
+            let (newest, shown) = matched
+                .entry(image.sha256.as_str())
+                .or_insert((added, source));
+            *newest = (*newest).max(added);
+            *shown = (*shown).min(source);
+        };
+        if let ProviderMatch::Filtered(ids) = &membership
+            && ids.len() < provider.images.len() / 8
+        {
+            for id in ids.iter() {
+                if let Some((i, image)) = provider.images.locate(id) {
+                    record(i, image);
+                }
+            }
+        } else {
+            for (i, image) in provider.images.iter().enumerate() {
+                if membership.includes(image) {
+                    record(i, image);
+                }
             }
         }
-        providers.push(ProviderMatch::Filtered(found));
+        providers.push(membership);
     }
-    if !all_live && hashes.is_empty() {
-        return Ok(BrowseResult::new(snapshot.clone(), providers, Vec::new()));
-    }
-    let by_sha = snapshot.by_sha256();
-    let rank = |(p, i): Source| {
-        addition_key(
-            &query.scope,
-            &snapshot.providers[p],
-            &snapshot.providers[p].images[i],
-        )
-    };
-    let candidate = |hash: &str, entries: &[Source]| {
-        if safe && snapshot.adult.contains(hash) {
-            return None;
-        }
-        let mut matching = entries
-            .iter()
-            .copied()
-            .filter(|&(p, i)| providers[p].includes(&snapshot.providers[p].images[i]));
-        let shown = matching.next()?;
-        let newest = matching.map(rank).fold(rank(shown), std::cmp::max);
-        let (p, i) = shown;
-        let image = &snapshot.providers[p].images[i];
-        let set = image.set.as_ref().or_else(|| {
-            entries
-                .iter()
-                .find_map(|&(p, i)| snapshot.providers[p].images[i].set.as_ref())
-        });
-        Some((newest, set, rank(shown), shown))
-    };
-    let mut sorted: Vec<_> = if all_live {
-        by_sha
-            .iter()
-            .filter_map(|(hash, entries)| candidate(hash, entries))
-            .collect()
-    } else {
-        hashes
-            .into_iter()
-            .filter_map(|hash| candidate(hash, &by_sha[hash]))
-            .collect()
-    };
-    let hash = |(p, i): Source| &snapshot.providers[p].images[i].sha256;
-    sorted.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| hash(a.3).cmp(hash(b.3))));
+    let mut sorted: Vec<_> = matched
+        .into_iter()
+        .filter(|(sha, _)| !safe || !snapshot.adult.contains(sha))
+        .collect();
+    sorted.sort_unstable_by(|(a, (a_key, _)), (b, (b_key, _))| {
+        b_key.cmp(a_key).then_with(|| a.cmp(b))
+    });
     let rows = if query.stack_sets {
-        stack(
-            sorted
-                .into_iter()
-                .map(|(_, set, added, source)| (set, added, source)),
-        )
+        stack(sorted.into_iter().map(|(sha, (_, shown @ (p, i)))| {
+            let provider = &snapshot.providers[p];
+            let image = &provider.images[i];
+            let set = image.set.as_ref().or_else(|| {
+                snapshot.by_sha256()[sha]
+                    .iter()
+                    .find_map(|&(p, i)| snapshot.providers[p].images[i].set.as_ref())
+            });
+            (set, addition_key(&query.scope, provider, image), shown)
+        }))
     } else {
         sorted
             .into_iter()
-            .map(|(.., source)| BrowseRow::Image(source))
+            .map(|(_, (_, shown))| BrowseRow::Image(shown))
             .collect()
     };
     Ok(BrowseResult::new(snapshot.clone(), providers, rows))
@@ -429,33 +475,31 @@ fn stack<'a>(
         ),
     >,
 ) -> Vec<BrowseRow> {
-    // 每格：图集键（单张为空）与各页（页码、加入先后、卡片）。
-    type Cell<'a> = (Option<&'a str>, Vec<(Option<u32>, AdditionKey<'a>, Source)>);
-    let mut cells: Vec<Cell<'a>> = Vec::new();
-    let mut at = std::collections::HashMap::<&str, usize>::new();
-    for (set, added, card) in rows {
-        match set {
-            None => cells.push((None, vec![(None, added, card)])),
-            Some(set) => match at.get(set.key.as_str()) {
-                Some(&i) => cells[i].1.push((set.page, added, card)),
-                None => {
-                    at.insert(&set.key, cells.len());
-                    cells.push((Some(&set.key), vec![(set.page, added, card)]));
-                }
-            },
+    // Single images already are complete rows. Allocate page arrays only for actual sets.
+    let mut cells = Vec::new();
+    let mut sets = std::collections::HashMap::<
+        &str,
+        (usize, Vec<(Option<u32>, AdditionKey<'a>, Source)>),
+    >::new();
+    for (set, added, source) in rows {
+        if let Some(set) = set {
+            let (_, pages) = sets.entry(&set.key).or_insert_with(|| {
+                cells.push(BrowseRow::Image(source));
+                (cells.len() - 1, Vec::new())
+            });
+            pages.push((set.page, added, source));
+        } else {
+            cells.push(BrowseRow::Image(source));
+        }
+    }
+    for (key, (at, mut pages)) in sets {
+        if pages.len() > 1 {
+            pages.sort_by_key(|(page, added, _)| (page.is_none(), *page, *added));
+            cells[at] = BrowseRow::Set {
+                key: key.to_owned(),
+                pages: pages.into_iter().map(|(.., source)| source).collect(),
+            };
         }
     }
     cells
-        .into_iter()
-        .map(|(key, mut pages)| match key {
-            Some(key) if pages.len() > 1 => {
-                pages.sort_by_key(|(page, added, _)| (page.is_none(), *page, *added));
-                BrowseRow::Set {
-                    key: key.to_owned(),
-                    pages: pages.into_iter().map(|(.., source)| source).collect(),
-                }
-            }
-            _ => BrowseRow::Image(pages[0].2),
-        })
-        .collect()
 }

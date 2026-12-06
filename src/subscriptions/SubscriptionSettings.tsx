@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FolderInput, RefreshCw, Rss, TriangleAlert, Trophy, User } from "lucide-react";
+import { FolderInput, RotateCw, Rss, TriangleAlert, Trophy, User } from "kubai-icons-react/line";
 import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { errorText } from "../ipc/commandError";
@@ -60,12 +60,12 @@ export function SubscriptionSettings({
         </p>
       )}
       <SettingsGroup label={t("settings.group")}>
-        <SettingsRow icon={<Rss size={16} />} title={t("settings.feature")}>
+        <SettingsRow icon={<Rss size={16} strokeWidth={1.75} trigger="none" />} title={t("settings.feature")}>
           <Switch label={t("settings.feature")} checked={on} onCheckedChange={toggle} />
         </SettingsRow>
         {(on || account) && (
           <SettingsRow
-            icon={<User size={16} />}
+            icon={<User size={16} strokeWidth={1.75} trigger="none" />}
             title={t("settings.account")}
             meta={account ? account.name : t("settings.signedOut")}
             warn={on && status.login.state === "expired" && <span role="status">{t("expired.notice")}</span>}
@@ -94,7 +94,11 @@ export function SubscriptionSettings({
             .filter(isExplicitRanking)
             .map((sub) => <ExplicitRankingRow key={sub.id} subscription={sub} onError={onError} />)}
         {on && (
-          <SettingsRow icon={<TriangleAlert size={16} />} title={t("settings.risks")} hint={t("settings.risksHint")}>
+          <SettingsRow
+            icon={<TriangleAlert size={16} strokeWidth={1.75} trigger="none" />}
+            title={t("settings.risks")}
+            hint={t("settings.risksHint")}
+          >
             <button type="button" className="k-btn is-sm" onClick={() => setRisks(true)}>
               <span className="k-label">{t("settings.view")}</span>
             </button>
@@ -160,7 +164,7 @@ function ExplicitRankingRow({
     );
   };
   return (
-    <SettingsRow icon={<Trophy size={16} />} title={name} meta={library}>
+    <SettingsRow icon={<Trophy size={16} strokeWidth={1.75} trigger="none" />} title={name} meta={library}>
       <button type="button" className="k-btn is-sm" disabled={busy} onClick={remove}>
         <span className="k-label">{t("browse.unsubscribe")}</span>
       </button>
@@ -191,7 +195,11 @@ function CheckRow({
         ? t("check.checking")
         : retryText(view.until);
   return (
-    <SettingsRow icon={<RefreshCw size={16} />} title={t("settings.check")} meta={<span role="status">{meta}</span>}>
+    <SettingsRow
+      icon={<RotateCw size={16} strokeWidth={1.75} trigger="none" />}
+      title={t("settings.check")}
+      meta={<span role="status">{meta}</span>}
+    >
       {view.kind === "idle" && (
         <button
           type="button"
@@ -232,7 +240,10 @@ function NewSubscriptionsLibrary() {
   const library = useNewSubscriptionLibrary();
   if (!library) return null;
   return (
-    <SettingsRow icon={<FolderInput size={16} />} title={t("settings.newSubscriptions")}>
+    <SettingsRow
+      icon={<FolderInput size={16} strokeWidth={1.75} trigger="none" />}
+      title={t("settings.newSubscriptions")}
+    >
       <Select label={t("settings.newSubscriptions")} {...library} fit />
     </SettingsRow>
   );

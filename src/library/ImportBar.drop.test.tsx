@@ -14,7 +14,7 @@ vi.mock("../ipc/fileDrop", () => ({
 }));
 
 it("shows the localized reason when a virtual image cannot be staged", async () => {
-  fakeBackend();
+  fakeBackend.typed();
   render(
     <ImportBar
       enabled

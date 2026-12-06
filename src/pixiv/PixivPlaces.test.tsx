@@ -6,7 +6,7 @@ import type { PixivWork } from "../bindings/PixivWork";
 import type { Subscription } from "../bindings/Subscription";
 import type { Target } from "../bindings/Target";
 import type { WorksPage } from "../bindings/WorksPage";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { PixivHome } from "./PixivHome";
 import { queryViewer, viewer } from "./PixivViewer.fixtures";
 import { inspectWork } from "../test/pixiv";
@@ -71,7 +71,7 @@ function feedId(feed: Feed): string {
   }
 }
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof fakeBackend.typed>;
 let scrolls: number;
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
@@ -82,12 +82,14 @@ beforeEach(() => {
   HTMLElement.prototype.scrollTo = () => {
     scrolls += 1;
   };
-  fake = fakeBackend({
+  fake = fakeBackend.typed({
     subscription_status: {
       enabled: true,
-      login: { state: "loggedIn", account: { userId: "1", name: "me", explicit: true } },
+      login: { state: "loggedIn", account: { userId: "1", name: "me", explicitAllowed: true, avatar: "" } },
+      signingIn: false,
       checking: false,
       newCount: 0,
+      backoffUntil: null,
     },
     subscription_browse: (args) => {
       const feed = args.feed as Feed;

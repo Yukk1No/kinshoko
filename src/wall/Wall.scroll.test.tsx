@@ -1,24 +1,26 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { Profiler } from "react";
 import { setMedia } from "../test/platform";
-import { workspacePage } from "../test/workspacePage";
+import { selectionFrame, workspacePage } from "../test/workspacePage";
 import { DRAG_IMAGES, Wall } from "./Wall";
 import { fakeBackend } from "../test/backend";
 
 // #102 故事17/18（#109）：滚动时不逐事件渲染、按方向预取缩略图；鼠标滚轮插值。
 const decoded = vi.hoisted(() => [] as string[]);
+const decode = vi.hoisted(() => vi.fn<() => Promise<void>>());
 vi.mock("./prefetch", async (original) => ({
   ...(await original<typeof import("./prefetch")>()),
   decodeThumbnail: (url: string) => {
     decoded.push(url);
-    return Promise.resolve();
+    return decode();
   },
 }));
 
 beforeEach(() => {
   decoded.length = 0;
+  decode.mockReset().mockResolvedValue(undefined);
   localStorage.clear();
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1121 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
@@ -64,6 +66,32 @@ async function setup() {
   return { view, wall, scrollTo, commits: () => commits };
 }
 const mountedIds = () => [...document.querySelectorAll<HTMLElement>(".wall .card")].map((node) => node.dataset.id!);
+
+it("keeps one offscreen thumbnail loading during paged Ctrl+A and refills after selection", async () => {
+  const page = workspacePage(Array.from({ length: 501 }, (_, i) => ({ id: String(i), width: 100, height: 100 })));
+  const reply = Promise.withResolvers<ArrayBuffer>();
+  const backend = fakeBackend({
+    workspace_browse: () => ({ ...page, cards: page.cards.slice(0, 500), nextCursor: "next" }),
+    workspace_selection_chunk: () => reply.promise,
+  });
+  const firstDecodes = Promise.withResolvers<void>();
+  decode.mockReturnValue(firstDecodes.promise);
+  const selected = vi.fn();
+  render(<Wall {...props} onSelectionChange={selected} />);
+  await screen.findAllByRole("img");
+  await waitFor(() => expect(decoded.length).toBeGreaterThan(0));
+  const started = decoded.length;
+  fireEvent.keyDown(document.querySelector(".wall .card")!, { key: "a", ctrlKey: true });
+  await waitFor(() => expect(backend.calls("workspace_selection_chunk")).toHaveLength(1));
+  const nextDecodes = Promise.withResolvers<void>();
+  decode.mockReturnValue(nextDecodes.promise);
+  await act(async () => firstDecodes.resolve());
+  expect(decoded).toHaveLength(started + 1);
+  reply.resolve(await selectionFrame(page.cards));
+  await waitFor(() => expect(selected).toHaveBeenCalledWith(new Set(page.cards.map((card) => card.id))));
+  await waitFor(() => expect(decoded).toHaveLength(started + 4));
+  await act(async () => nextDecodes.resolve());
+});
 
 it("gives a distant landing its thumbnails before mounting the full scroll buffer", async () => {
   const { wall, scrollTo } = await setup();

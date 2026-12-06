@@ -2,11 +2,24 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { Rail } from "./Rail";
 import { CaptureHistoryPanel } from "../desktop/CaptureHistoryPanel";
+import type { CaptureEntry } from "../bindings/CaptureEntry";
+import type { GroupSummary } from "../bindings/GroupSummary";
 import { sealBookSVG } from "./sealbook";
 import { fakeBackend } from "../test/backend";
 
-function backend(groups: unknown[], captures: unknown[]) {
-  return fakeBackend({ reference_groups: groups, capture_history: captures });
+const group = (id: string): GroupSummary => ({
+  id,
+  name: id,
+  memberCount: 0,
+  libraryIds: [],
+  createdAt: 0,
+  updatedAt: 0,
+  problem: null,
+});
+const capture = (id: string): CaptureEntry => ({ id, width: 1, height: 1, createdAt: 0, pinned: false, collected: [] });
+
+function backend(groups: GroupSummary[], captures: CaptureEntry[]) {
+  return fakeBackend.typed({ reference_groups: groups, capture_history: captures });
 }
 
 afterEach(async () => {
@@ -46,7 +59,7 @@ describe("图标轨", () => {
   });
 
   it("参考组与截图显示深色数字角标，没有时不显示", async () => {
-    backend([{ id: "g1" }, { id: "g2" }], [{ id: "c1" }, { id: "c2" }, { id: "c3" }]);
+    backend([group("g1"), group("g2")], [capture("c1"), capture("c2"), capture("c3")]);
     rail(false);
     await waitFor(() => expect(within(screen.getByRole("button", { name: "参考组" })).getByText("2")).toBeTruthy());
     expect(within(screen.getByRole("button", { name: "截图" })).getByText("3").className).toContain("k-badge");
@@ -87,10 +100,12 @@ describe("图标轨", () => {
   it("参考组用拼贴板、截图用取景框：不用三层叠片（绘画软件里是图层）和时钟", () => {
     backend([], []);
     rail(false);
-    expect(screen.getByRole("button", { name: "参考组" }).querySelector("svg.lucide-layout-dashboard")).not.toBeNull();
+    expect(
+      screen.getByRole("button", { name: "参考组" }).querySelector("svg.kubai-icon-layout-dashboard"),
+    ).not.toBeNull();
     expect(
       screen.getByRole("button", { name: "截图" }).querySelector("svg.rail-ic-captures .view-frame"),
     ).not.toBeNull();
-    expect(screen.getByRole("button", { name: "设置" }).querySelector("svg.lucide-settings")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "设置" }).querySelector("svg.kubai-icon-settings")).not.toBeNull();
   });
 });

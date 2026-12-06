@@ -46,7 +46,6 @@
 @import "./viewer/viewer.css" layer(feature);
 @import "./pixiv/pixiv-viewer.css" layer(feature);
 @import "./desktop/capture-history.css" layer(feature);
-@import "./desktop/capture.css" layer(feature);
 @import "./fidelity/fidelity-gate.css" layer(feature);
 @import "./search/tag-groups.css" layer(feature);
 @import "./library/import.css" layer(feature);

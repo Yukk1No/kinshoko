@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Sparkles } from "lucide-react";
+import { Sparkles } from "kubai-icons-react/line";
 import { logFailure } from "../runLog";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
 import { NOTICE_ORDER, usePersistentToast } from "../ui/Toast";
-import { useLegacyNamesPlan } from "./tagCatalogMirrors";
+import { useLegacyNamesPlan } from "../state/tagCatalog";
 
 // 旧名称待确认的提示条与设置入口，原样从 LegacyNameMigrationPanel.tsx 移出。
 
@@ -62,7 +62,7 @@ export function LegacyNameEntry({ onOpen }: { onOpen?: () => void }) {
   return (
     <SettingsGroup label={t("entry.title")}>
       <SettingsRow
-        icon={<Sparkles size={16} />}
+        icon={<Sparkles size={16} trigger="none" strokeWidth={1.75} />}
         title={t("entry.title")}
         hint={t("entry.hint")}
         warn={<span role="status">{t("notice.title", { count: pending })}</span>}

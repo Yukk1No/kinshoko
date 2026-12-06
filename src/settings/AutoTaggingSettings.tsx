@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Cpu, PackageOpen, Sparkles, Tags } from "lucide-react";
+import { Cpu, Package, Sparkles, Tags } from "kubai-icons-react/line";
 import type { Device } from "../bindings/Device";
 import type { HardwareOption } from "../bindings/HardwareOption";
 import type { ModelChoice } from "../bindings/ModelChoice";
@@ -11,15 +11,14 @@ import {
   pickModelPackage,
   taggingCancelDownload,
   taggingDownload,
-  taggingModels,
   taggingPause,
   taggingResume,
   taggingRetryFailed,
   taggingSetDevice,
 } from "../ipc";
 import { forgetTaggingDevice, useTaggingMemory, useTaggingStatus } from "../tagging/useTaggingStatus";
-import { createBackendMirror } from "../ipc/backendMirror";
 import { useBackendMirror } from "../ipc/useBackendMirror";
+import { TAGGING_MODELS_KEY, taggingModelsMirror } from "../state/settings";
 import { describeCommandError, describeCommandErrors, errorText } from "../ipc/commandError";
 import { Select } from "../ui/Select";
 import { i18n } from "../i18n/instance";
@@ -57,13 +56,6 @@ function automatic(status: TaggingStatus | null, device: ReturnType<typeof useTa
   if (status?.state === "needsDownload" && status.fallback !== null) return t("autoFallback");
   return t("autoDefault");
 }
-
-const TAGGING_MODELS_KEY = "tagging-models";
-
-/** 打标模型与各硬件档的下载状态镜像。重读不丢掉上一份，界面在后台刷新时不用收起模型区。 */
-const taggingModelsMirror = createBackendMirror<typeof TAGGING_MODELS_KEY, ModelChoice>({
-  read: () => taggingModels(),
-});
 
 /**
  * 设置 › 自动标签（#143）：打标状态（暂停、继续、下载），Tagger 模型（只读），硬件加速（自动／显卡／CPU），
@@ -125,12 +117,17 @@ export function AutoTaggingSettings({
       </SettingsGroup>
       {choice && (
         <SettingsGroup label={t("modelGroup")}>
-          <SettingsRow label={t("model")} icon={<Tags size={16} />} title={t("model")} hint={t("modelHint")}>
+          <SettingsRow
+            label={t("model")}
+            icon={<Tags size={16} strokeWidth={1.75} trigger="none" />}
+            title={t("model")}
+            hint={t("modelHint")}
+          >
             <span className="k-set-muted">{choice.model}</span>
           </SettingsRow>
           <SettingsRow
             label={t("hardware")}
-            icon={<Cpu size={16} />}
+            icon={<Cpu size={16} strokeWidth={1.75} trigger="none" />}
             title={t("hardware")}
             meta={selected ? describe(selected) : automatic(status, memory.device)}
           >
@@ -150,7 +147,7 @@ export function AutoTaggingSettings({
           </SettingsRow>
           <SettingsRow
             label={t("package")}
-            icon={<PackageOpen size={16} />}
+            icon={<Package size={16} strokeWidth={1.75} trigger="none" />}
             title={t("package")}
             hint={t("packageHint")}
             meta={busy ? t("importing") : undefined}
@@ -188,7 +185,7 @@ function TaggingStatusRow({
     <SettingsRow
       label={t("status")}
       className="is-tagging-status"
-      icon={<Sparkles size={16} />}
+      icon={<Sparkles size={16} strokeWidth={1.75} trigger="none" />}
       title={t("status")}
       meta={desc}
       below={below}

@@ -45,7 +45,6 @@ vi.mock("../ipc", () => ({
     }),
   captureUrl: (id: string) => `capture://${id}`,
   thumbnailUrl: (address: string) => `thumb://${address}`,
-  onReferenceGroupsChanged: () => Promise.resolve(() => {}),
   onWorkspaceChanged: () => Promise.resolve(() => {}),
   workspaceDirectories: () =>
     Promise.resolve({

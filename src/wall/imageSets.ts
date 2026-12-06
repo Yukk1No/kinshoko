@@ -42,10 +42,12 @@ export function coversSelection(cards: ReadonlyMap<string, BrowserCard>, selecte
 }
 
 export function selectedImages(cards: ReadonlyMap<string, BrowserCard>, selected: ReadonlySet<string>): BrowserCard[] {
-  return [...selected].flatMap((id) => {
+  const images: BrowserCard[] = [];
+  for (const id of selected) {
     const card = cards.get(id);
-    return card ? [card] : [];
-  });
+    if (card) images.push(card);
+  }
+  return images;
 }
 
 export function withoutPages(cards: BrowserCard[], ids: ReadonlySet<string>): BrowserCard[] {

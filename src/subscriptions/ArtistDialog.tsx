@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Name } from "../ui/Name";
 import { DialogShell } from "../ui/DialogShell";
-import { CircleAlert, LoaderCircle } from "lucide-react";
+import { CircleAlert, LoaderCircle } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { ArtistOptions } from "../bindings/ArtistOptions";
@@ -188,14 +188,22 @@ export function ArtistDialog({
                 }}
               />
               {lookup.kind === "finding" && (
-                <LoaderCircle className="k-spinner" size={14} role="status" aria-label={t("finding")} />
+                <LoaderCircle
+                  className="k-spinner"
+                  size={14}
+                  strokeWidth={1.75}
+                  trigger="none"
+                  role="status"
+                  aria-label={t("finding")}
+                  aria-hidden={false}
+                />
               )}
             </span>
           </span>
         </label>
         {lookup.kind === "failed" && (
           <p className="k-error-text is-field" role="alert">
-            <CircleAlert size={14} aria-hidden="true" />
+            <CircleAlert size={14} strokeWidth={1.75} trigger="none" aria-hidden="true" />
             {lookup.message}
           </p>
         )}
@@ -225,7 +233,7 @@ export function ArtistDialog({
       />
       {error && (
         <p className="k-error-text is-field" role="alert">
-          <CircleAlert size={14} aria-hidden="true" />
+          <CircleAlert size={14} strokeWidth={1.75} trigger="none" aria-hidden="true" />
           {error}
         </p>
       )}
@@ -306,7 +314,7 @@ export function ArtistSettingsDialog({
       />
       {error && (
         <p className="k-error-text is-field" role="alert">
-          <CircleAlert size={14} aria-hidden="true" />
+          <CircleAlert size={14} strokeWidth={1.75} trigger="none" aria-hidden="true" />
           {error}
         </p>
       )}

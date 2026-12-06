@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Gauge, Palette, RotateCcw } from "lucide-react";
+import { Gauge, Palette, RotateCcw } from "kubai-icons-react/line";
 import type { TagDisplay } from "../bindings/TagDisplay";
 import type { TagStyle } from "../bindings/TagStyle";
 import { DEFAULT_TAG_DISPLAY, thresholdProblem } from "../tags/tagConfidence";
@@ -50,7 +50,11 @@ export function TagDisplaySettings({
 
   return (
     <SettingsGroup label={t("group")}>
-      <SettingsRow icon={<Palette size={16} />} title={t("style")} hint={t("styleHint")}>
+      <SettingsRow
+        icon={<Palette size={16} strokeWidth={1.75} trigger="none" />}
+        title={t("style")}
+        hint={t("styleHint")}
+      >
         <Segmented<TagStyle>
           label={t("style")}
           value={display.style}
@@ -63,7 +67,7 @@ export function TagDisplaySettings({
       </SettingsRow>
       <SettingsRow
         className="is-thresholds"
-        icon={<Gauge size={16} />}
+        icon={<Gauge size={16} strokeWidth={1.75} trigger="none" />}
         title={t("thresholds")}
         hint={t("thresholdsHint")}
         below={
@@ -103,6 +107,7 @@ export function TagDisplaySettings({
         <button
           type="button"
           className="k-btn is-sm is-quiet"
+          data-kubai-trigger
           onClick={() => {
             setProblem(null);
             setHigh(shown(DEFAULT_TAG_DISPLAY.high));
@@ -110,7 +115,7 @@ export function TagDisplaySettings({
             onChange({ high: DEFAULT_TAG_DISPLAY.high, low: DEFAULT_TAG_DISPLAY.low });
           }}
         >
-          <RotateCcw size={12} aria-hidden="true" />
+          <RotateCcw size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />
           <span className="k-label">{t("reset")}</span>
         </button>
       </SettingsRow>

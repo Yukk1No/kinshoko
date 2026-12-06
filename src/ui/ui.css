@@ -317,7 +317,7 @@
   place-items: center;
   color: var(--ink-3);
 }
-.k-item-ind svg.lucide-check {
+.k-item-ind svg:is(.lucide-check, .kubai-icon-check) {
   color: var(--accent-strong);
 }
 .k-item-label {

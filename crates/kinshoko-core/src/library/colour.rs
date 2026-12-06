@@ -27,31 +27,32 @@ pub(super) fn record(
     image_id: &str,
     d: &ColourDescription,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    // Import writes one row per new image in the same transaction: reuse the parsed statement.
+    conn.prepare_cached(
         "INSERT OR REPLACE INTO image_colour (image_id, format, bit_depth, colour_model,
              declaration, icc_sha256, icc_version, icc_kind, cicp, alpha, orientation, hdr,
              hdr_metadata, animated)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-        params![
-            image_id,
-            d.format,
-            d.bit_depth,
-            to_text(d.colour_model),
-            to_text(d.declaration),
-            d.icc.as_ref().map(|i| &i.sha256),
-            d.icc.as_ref().map(|i| &i.version),
-            d.icc.as_ref().map(|i| to_text(i.kind)),
-            d.cicp.map(|c| format!(
-                "{}/{}/{}/{}",
-                c.primaries, c.transfer, c.matrix, c.full_range as u8
-            )),
-            d.alpha,
-            d.orientation,
-            d.hdr.map(to_text),
-            d.hdr_metadata,
-            d.animated,
-        ],
-    )?;
+    )?
+    .execute(params![
+        image_id,
+        d.format,
+        d.bit_depth,
+        to_text(d.colour_model),
+        to_text(d.declaration),
+        d.icc.as_ref().map(|i| &i.sha256),
+        d.icc.as_ref().map(|i| &i.version),
+        d.icc.as_ref().map(|i| to_text(i.kind)),
+        d.cicp.map(|c| format!(
+            "{}/{}/{}/{}",
+            c.primaries, c.transfer, c.matrix, c.full_range as u8
+        )),
+        d.alpha,
+        d.orientation,
+        d.hdr.map(to_text),
+        d.hdr_metadata,
+        d.animated,
+    ])?;
     Ok(())
 }
 
@@ -103,22 +104,20 @@ pub(super) fn get(
 ) -> Result<(ColourDescription, String, std::path::PathBuf), Error> {
     let (sha, rel_path, recorded): (String, String, Option<ColourDescription>) = {
         let conn = inner.readers.get();
-        let (sha, rel_path): (String, String) = conn
-            .query_row(
-                "SELECT sha256, rel_path FROM image WHERE id = ?1",
-                [image_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?
-            .ok_or(Error::UnknownImage)?;
-        let recorded = conn
-            .query_row(
-                "SELECT * FROM image_colour WHERE image_id = ?1",
-                [image_id],
-                from_row,
-            )
-            .optional()?;
-        (sha, rel_path, recorded)
+        conn.prepare_cached(
+            "SELECT i.sha256, i.rel_path, c.* FROM image i
+             LEFT JOIN image_colour c ON c.image_id = i.id WHERE i.id = ?1",
+        )?
+        .query_row([image_id], |row| {
+            let recorded = row.get_ref("image_id")? != rusqlite::types::ValueRef::Null;
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                recorded.then(|| from_row(row)).transpose()?,
+            ))
+        })
+        .optional()?
+        .ok_or(Error::UnknownImage)?
     };
     let path = inner.root.join(&rel_path);
     if let Some(d) = recorded {

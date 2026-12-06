@@ -1,29 +1,33 @@
 // 测试用的假后端（#520）：前端到后端只有 src/ipc/invoke.ts 一处接缝，这里是它在测试里的另一个适配器。
 // 测试仍然经过真实的 src/ipc 包装与错误转换，只是 Tauri 的 invoke 换成按命令名查表回答。
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import type { CommandMap } from "../bindings/commands";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 
 export type Args = Record<string, unknown>;
 export type Reply<T> = T | ((args: Args) => T | Promise<T>);
 
-/** 有固定返回类型的命令写在这张表里，类型取自 src/bindings。迁到哪个命令，就把哪个命令加进来。 */
-export type Known = {
-  shell_settings: ShellSettingsView;
-  safe_mode: boolean;
-  workspace_status: WorkspaceStatus;
-};
-/** 不在 `Known` 里的命令：回答任意值（不能是 `undefined`），或按参数算出回答的函数。 */
+export type Known = { [K in keyof CommandMap]: CommandMap[K]["reply"] };
+type CommandReply<K extends keyof Known> = Known[K] | ((args: CommandMap[K]["args"]) => Known[K] | Promise<Known[K]>);
+export type TypedReplies = { [K in keyof Known]?: CommandReply<K> };
+// Existing fixtures can supply partial DTOs and synthetic routes. New fixtures
+// use fakeBackend.typed() to check every command name, argument and reply.
+type LegacyChecked = Pick<Known, "shell_settings" | "safe_mode" | "workspace_status">;
 export type AnyReply = string | number | boolean | null | object | ((args: Args) => unknown);
-export type Replies = { [K in keyof Known]?: Reply<Known[K]> } & Record<string, AnyReply>;
+export type Replies = { [K in keyof LegacyChecked]?: Reply<Known[K]> } & Record<string, AnyReply>;
 
 export type Call = { command: string; args: Args };
 export type FakeBackend = {
   /** 登记或替换一条回答；测试中途可以再调用。 */
-  on<K extends keyof Known>(command: K, reply: Reply<Known[K]>): void;
+  on<K extends keyof LegacyChecked>(command: K, reply: Reply<Known[K]>): void;
   on(command: string, reply: AnyReply): void;
   /** 收到过的调用，按先后；给了命令名就只看那一条命令的。 */
   calls(command?: string): Call[];
+};
+type TypedBackend = {
+  on<K extends keyof Known>(command: K, reply: CommandReply<NoInfer<K>>): void;
+  calls(command?: keyof Known): Call[];
 };
 
 /** 命令名去掉插件前缀：`plugin:library|browse` 与 `browse` 是同一条。 */
@@ -65,6 +69,12 @@ function isSettingsView(value: unknown): value is ShellSettingsView {
 
 /** 测试用的假后端：按命令名登记回答。命令名带不带 `plugin:…|` 前缀都认；改设置的命令见 `route`。 */
 export function fakeBackend(replies: Replies = {}): FakeBackend {
+  return installBackend(replies);
+}
+
+fakeBackend.typed = (replies: TypedReplies = {}): TypedBackend => installBackend(replies);
+
+function installBackend(replies: Record<string, AnyReply>): FakeBackend {
   const table = new Map<string, AnyReply>();
   const log: Call[] = [];
   const on = (command: string, reply: AnyReply) => {
@@ -206,7 +216,13 @@ export function fakeBackend(replies: Replies = {}): FakeBackend {
   mockWindows("main");
   mockIPC(
     async (command, args) => {
-      const { name, args: given } = route(bare(command), (args ?? {}) as Args);
+      const commandName = bare(command);
+      const input = (args ?? {}) as Args;
+      const routed = route(commandName, input);
+      const { name, args: given } =
+        routed.name !== commandName && !table.has(routed.name) && table.has(commandName)
+          ? { name: commandName, args: input }
+          : routed;
       log.push({ command: name, args: given });
       if (!table.has(name)) throw new Error(`fake backend: no reply for ${name}`);
       const reply = table.get(name);

@@ -54,6 +54,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!(
             "../migrations/0982_received_work_seen_revision.sql"
         )),
+        M::up(include_str!("../migrations/1053_pixiv_first_page.sql")),
     ])
 }
 
@@ -120,9 +121,7 @@ impl Store {
     /// 打开 `dir/subscriptions.db`；没有时新建。
     pub fn open(dir: &Path) -> Result<Store, StoreError> {
         std::fs::create_dir_all(dir)?;
-        let mut conn = Connection::open(dir.join(FILE))?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let mut conn = crate::sqlite::open(dir.join(FILE))?;
         migrations().to_latest(&mut conn)?;
         Ok(Store {
             conn: Mutex::new(conn),

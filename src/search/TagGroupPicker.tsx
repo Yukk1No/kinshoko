@@ -4,25 +4,16 @@ import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { Popover } from "@base-ui/react/popover";
-import { PenLine, Tags } from "lucide-react";
+import { PencilLine, Tags } from "kubai-icons-react/line";
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
 import type { TagGroupView } from "../bindings/TagGroupView";
 import type { SearchInput } from "../bindings/SearchInput";
-import { isCursorExpired, isLensChanged, tagGroups, workspaceTagGroups } from "../ipc";
-import { createBackendMirror } from "../ipc/backendMirror";
+import { isLensChanged } from "../ipc";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { tagGroupPickerMirror } from "../state/search";
 import { TagMarks, tagName } from "./SearchBox";
 import { useUiLang } from "../i18n";
-
-/** 查找框标签分组的后端镜像：同一浏览透镜共用读取、过期重试与防乱序；安全模式是键的一部分。 */
-const tagGroupPickerMirror = createBackendMirror<string, TagGroupView[]>({
-  read: (key) => {
-    const [libraryId, safe, workspace, lang] = JSON.parse(key) as [string, boolean, boolean | null, string];
-    return workspace ? workspaceTagGroups(libraryId, lang, safe) : tagGroups(libraryId, lang);
-  },
-  stale: (error) => isCursorExpired(error) || isLensChanged(error),
-});
 
 type Props = {
   workspace?: boolean;
@@ -89,8 +80,8 @@ export function TagGroupPicker(p: Props) {
   return (
     <Popover.Root key={lens}>
       <Tip label={t("groups.label")}>
-        <Popover.Trigger ref={trigger} className="k-groups-btn" aria-label={t("groups.label")}>
-          <Tags size={16} aria-hidden="true" />
+        <Popover.Trigger ref={trigger} className="k-groups-btn" aria-label={t("groups.label")} data-kubai-trigger>
+          <Tags size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
         </Popover.Trigger>
       </Tip>
       <Popover.Portal>
@@ -155,9 +146,9 @@ export function TagGroupPicker(p: Props) {
             {p.onEdit && (
               <>
                 <div className="k-sep" />
-                <Popover.Close className="k-item k-groups-edit" onClick={p.onEdit}>
+                <Popover.Close className="k-item k-groups-edit" data-kubai-trigger onClick={p.onEdit}>
                   <span className="k-item-ind">
-                    <PenLine size={14} aria-hidden="true" />
+                    <PencilLine size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
                   </span>
                   <span className="k-item-label">{t("groups.edit")}</span>
                 </Popover.Close>

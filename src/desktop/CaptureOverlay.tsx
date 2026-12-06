@@ -15,7 +15,7 @@ import {
   type Rect,
   type SelectionPart,
 } from "./pixels";
-import { Copy, Pin, X } from "lucide-react";
+import { Copy, Pin, X } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Dock } from "../ui/Dock";
 import { FollowDock } from "../ui/FollowDock";
@@ -277,14 +277,14 @@ export function CaptureOverlay() {
               {
                 id: "copy",
                 label: t("copy"),
-                icon: <Copy size={18} strokeWidth={1.75} />,
+                icon: <Copy size={18} strokeWidth={1.75} trigger="parent" />,
                 shortcut: "Ctrl C",
                 disabled: !!busy,
               },
               {
                 id: "pin",
                 label: t("pin"),
-                icon: <Pin size={18} strokeWidth={1.9} />,
+                icon: <Pin size={18} strokeWidth={1.75} trigger="parent" />,
                 shortcut: "Enter",
                 tone: "primary",
                 disabled: !!busy,
@@ -293,7 +293,7 @@ export function CaptureOverlay() {
               {
                 id: "cancel",
                 label: t("cancel"),
-                icon: <X size={18} strokeWidth={1.75} />,
+                icon: <X size={18} strokeWidth={1.75} trigger="parent" />,
                 shortcut: "Esc",
                 tone: "danger",
                 disabled: !!busy,

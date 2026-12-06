@@ -8,6 +8,7 @@ import { appStartup } from "./App.fixtures";
 import { fakeBackend, shellSettings } from "./test/backend";
 import type { SearchInput } from "./bindings/SearchInput";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
+import type { TaggingStatus } from "./bindings/TaggingStatus";
 
 const libraries = [{ library: { id: "L1", name: "甲库", root: "A" }, unavailable: null }];
 const status = { revision: "r1", libraries };
@@ -32,11 +33,11 @@ const unfinished = {
   tagged: 0,
   unknown: 0,
   failed: { unreadable: 1, crashed: 0 },
-};
+} satisfies TaggingStatus;
 
 function backend() {
   const resolved: SearchInput[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     safe_mode: false,
     registered_libraries: libraries,
     workspace_status: status,

@@ -2,7 +2,11 @@
  * 后端状态的单一镜像（#741）：按查询键缓存同一份后端状态，订阅者共用读取、失效重读、代次防乱序、
  * 过期重试与事件退订。这里只管镜像机制，不认识任何领域状态；写入方在写成功后用 `accept` 交回新的真相，
  * 让还在路上的旧读取不能把它盖掉。
+ *
+ * 后端变化按主题失效（#147 S12-b）：声明 `topics`，有订阅者时由 `stateEvents` 的主题总线触发精确的 `invalidate`；
+ * 只有事件内容本身就是完整真相、要同步 `accept` 的镜像才自己写 `listen`。
  */
+import { stateTopics, type StateTopic, type StateTopicBus, type Unlisten } from "./stateEvents";
 
 export type MirrorSnapshot<Value> = {
   /** 已接受的镜像；还没读到时为 null。 */
@@ -15,7 +19,7 @@ export type MirrorSnapshot<Value> = {
   readonly refreshing: boolean;
 };
 
-export type Unlisten = () => void;
+export type { Unlisten };
 
 export type BackendMirror<Key extends string, Value> = {
   /** 订阅一个查询键；第一个订阅者触发读取，最后一个离开时这一代的交付资格作废。 */
@@ -40,6 +44,13 @@ export type BackendMirrorOptions<Key extends string, Value> = {
     accept: (key: Key, value: Value) => void,
     activeKeys: () => readonly Key[],
   ) => Promise<Unlisten> | Unlisten;
+  /**
+   * 关心的后端状态主题。给数组：任一主题变化时全部键失效；给函数：按键给出主题，只有命中的键失效
+   * （例如按资料库建键的镜像给“vocabulary:资料库 id”，别的资料库变化时不重读）。
+   */
+  topics?: readonly StateTopic[] | ((key: Key) => readonly StateTopic[]);
+  /** 测试用的主题总线接缝；产品代码不传，用全应用唯一的 `stateTopics`。 */
+  topicBus?: StateTopicBus;
   /** 这种失败表示读取途中后端状态已变，按统一策略重试。 */
   stale?: (error: unknown) => boolean;
   /** 测试用的计时接缝；产品代码不传，统一是 150ms。 */
@@ -75,6 +86,7 @@ export function createBackendMirror<Key extends string, Value>(
   let audience = 0;
   let eventGeneration = 0;
   let eventStop: Unlisten | null = null;
+  let topicStop: Unlisten | null = null;
 
   const publish = (key: Key, entry: Entry<Value>, snapshot: MirrorSnapshot<Value>) => {
     if (entries.get(key) !== entry) return;
@@ -161,8 +173,21 @@ export function createBackendMirror<Key extends string, Value>(
   // 键在第一个订阅者到来时进表、最后一个离开时出表，所以表里的键就是仍有订阅者的键。
   const activeKeys = (): readonly Key[] => [...entries.keys()];
 
+  function onTopics(changed: readonly StateTopic[]) {
+    const topics = options.topics;
+    if (topics === undefined) return;
+    const hit = (wanted: readonly StateTopic[]) => wanted.some((topic) => changed.includes(topic));
+    if (typeof topics !== "function") {
+      if (hit(topics)) invalidate();
+      return;
+    }
+    for (const key of activeKeys()) if (hit(topics(key))) invalidate(key);
+  }
+
   function attachEvents() {
-    if (audience !== 1 || !options.listen) return;
+    if (audience !== 1) return;
+    if (options.topics !== undefined) topicStop = (options.topicBus ?? stateTopics).subscribe(onTopics);
+    if (!options.listen) return;
     const generation = ++eventGeneration;
     let started: Promise<Unlisten> | Unlisten;
     try {
@@ -181,6 +206,9 @@ export function createBackendMirror<Key extends string, Value>(
 
   function detachEvents() {
     if (audience !== 0) return;
+    const stopTopics = topicStop;
+    topicStop = null;
+    stopTopics?.();
     eventGeneration++;
     const stop = eventStop;
     eventStop = null;

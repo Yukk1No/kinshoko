@@ -15,7 +15,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1121 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: () => {
       browsed += 1;
       return workspacePage(
@@ -64,7 +64,7 @@ const cards = () => [...document.querySelectorAll<HTMLElement>(".wall .card")];
 const shownTiers = () =>
   new Set(
     [...document.querySelectorAll<HTMLImageElement>(".wall .card img")].map((image) =>
-      Number(image.getAttribute("src")!.split("/").at(-1)),
+      Number(new URL(image.src).pathname.split("/").at(-1)),
     ),
   );
 /** jsdom 的图片墙在视口 (0, 0)：光标的 clientY 加上 scrollTop 即画布坐标。 */

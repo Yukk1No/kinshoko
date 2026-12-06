@@ -1,7 +1,7 @@
 // 图片墙上的一张卡片：缩略图、占位图与来源按钮。
 import { Fragment } from "react";
 import type { DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode } from "react";
-import { Check, GalleryVerticalEnd, Layers } from "lucide-react";
+import { Check, GalleryVerticalEnd, Layers } from "kubai-icons-react/line";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { thumbnailUrl } from "../ipc";
 import { i18n } from "../i18n";
@@ -33,9 +33,9 @@ export const markThumbnailLoaded = (e: { currentTarget: HTMLImageElement }) => {
   markThumbnailShown();
 };
 
-const SOURCES_ICON = <Layers size={11} aria-hidden="true" />;
-const STACK_ICON = <GalleryVerticalEnd size={12} aria-hidden="true" />;
-const CHECK_ICON = <Check size={11} aria-hidden="true" />;
+const SOURCES_ICON = <Layers size={11} strokeWidth={2} trigger="parent" aria-hidden="true" />;
+const STACK_ICON = <GalleryVerticalEnd size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />;
+const CHECK_ICON = <Check size={11} strokeWidth={2} trigger="parent" aria-hidden="true" />;
 
 /** 卡片的事件处理；沿用的卡片元素读 ref 里的最新版本。 */
 export type CardHandlers = {
@@ -218,6 +218,7 @@ export function wallCardNode({
           data-wall-badge="top-start"
           aria-checked={selected.has(card.id)}
           aria-label={i18n.t("wall:card.pageLabel", { page: trayPage })}
+          data-kubai-trigger
           style={{ left: `${b.x + b.w - 28}px`, top: `${b.y + 6}px` }}
           onClick={(e) => {
             e.stopPropagation();
@@ -240,6 +241,7 @@ export function wallCardNode({
           data-wall-badge="top-start"
           aria-label={i18n.t("wall:card.stackLabel", { count })}
           aria-expanded={false}
+          data-kubai-trigger
           style={{ left: `${b.x + corner + 6}px`, top: `${b.y + corner + 6}px` }}
           onClick={(e) => {
             e.stopPropagation();
@@ -260,6 +262,7 @@ export function wallCardNode({
             data-wall-control={card.id}
             data-wall-badge="bottom-end"
             aria-label={i18n.t("wall:card.sourcesLabel", { count: sources.length })}
+            data-kubai-trigger
             style={{ left: `${b.x + b.w - corner - 8}px`, top: `${b.y + b.h - corner - 8}px` }}
             onClick={(e) => {
               e.stopPropagation();

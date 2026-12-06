@@ -14,18 +14,19 @@ use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::fidelity::gate::{self, GatePlan};
 use kinshoko_core::fidelity::pin_gate::PinGate;
 use tauri::ipc::Response;
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
 
 use crate::blocking;
 use crate::command_error::CommandError;
 use crate::data_dirs::SharedWebview as _;
+use crate::shell::window_pages;
 use crate::sync::lock;
 
 mod pins;
 
 pub const ARG: &str = "--fidelity-gate";
 const EXIT_ARG: &str = "--exit";
-const WINDOW: &str = "fidelity-gate";
+const WINDOW: &str = window_pages::FIDELITY_GATE.label;
 
 /// 门槛实验的参数：报告目录与是否保存后退出。没有 `--fidelity-gate` 时为 `None`。
 pub struct Options {
@@ -99,15 +100,12 @@ pub fn start(app: &AppHandle, options: Options) {
     if let Some(window) = app.get_webview_window(WINDOW) {
         let _ = window.close();
     }
-    if let Err(e) = WebviewWindowBuilder::new(
-        app,
-        WINDOW,
-        WebviewUrl::App("index.html?view=fidelity-gate".into()),
-    )
-    .title("Kinshoko 还原度门槛实验")
-    .inner_size(1100.0, 800.0)
-    .shared_webview(app)
-    .build()
+    if let Err(e) = WebviewWindowBuilder::new(app, WINDOW, window_pages::FIDELITY_GATE.url())
+        .initialization_script(crate::shell::window_seed(app, &window_pages::FIDELITY_GATE))
+        .title("Kinshoko 还原度门槛实验")
+        .inner_size(1100.0, 800.0)
+        .shared_webview(app)
+        .build()
     {
         crate::run_log::error("打开门槛实验窗口失败", e);
     }

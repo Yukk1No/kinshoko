@@ -1,36 +1,16 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TagLabel } from "../bindings/TagLabel";
-import type { Vocabulary } from "../bindings/Vocabulary";
-import { addTagAlias, isLensChanged, removeTagAlias, vocabulary, tagNameConflictTags } from "../ipc";
-import { createBackendMirror } from "../ipc/backendMirror";
+import { addTagAlias, removeTagAlias } from "../ipc";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
-import type { CatalogTag } from "../bindings/CatalogTag";
+import { aliasKey, aliasVocabularyMirror, nameConflictMirror } from "../state/tags";
 import { nameConflict } from "../tags/nameConflict";
 import { NameConflictWarning } from "../tags/NameConflictWarning";
 import { tagName } from "../search/SearchBox";
 import { useUiLang } from "../i18n";
 import { isComposingKey } from "../ui/composing";
-import { X } from "lucide-react";
+import { X } from "kubai-icons-react/line";
 import { Tip } from "../ui/Tip";
-
-/** 别名编辑器的词表镜像（#780）：按资料库与标签建键，共用读取、过期重试与代次防乱序。 */
-const aliasVocabularyMirror = createBackendMirror<string, Vocabulary>({
-  read: (key) => {
-    const [libraryId] = JSON.parse(key) as [string, string];
-    return vocabulary(libraryId);
-  },
-  stale: isLensChanged,
-});
-/** 重名对照的镜像：读取失败按原样忽略（编辑别名时它只是提示）。 */
-const nameConflictMirror = createBackendMirror<string, CatalogTag[]>({
-  read: (key) => {
-    const [libraryId, tagId] = JSON.parse(key) as [string, string];
-    return tagNameConflictTags(libraryId, tagId);
-  },
-  stale: isLensChanged,
-});
-const aliasKey = (libraryId: string, tagId: string) => JSON.stringify([libraryId, tagId]);
 
 /** 一个标签的别名：列出已有的，加新的叫法或去掉一个。别名随词表（vocabulary）刷新。 */
 export function AliasEditor({
@@ -94,8 +74,9 @@ export function AliasEditor({
                   className="k-token-action is-20 is-editor-action"
                   aria-label={t("alias.removeLabel", { name: a.name })}
                   onClick={() => removeTagAlias(libraryId, tag.id, a.name).catch((e) => onError(e))}
+                  data-kubai-trigger
                 >
-                  <X size={12} aria-hidden="true" />
+                  <X size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
                 </button>
               </Tip>
             </li>

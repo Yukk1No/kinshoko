@@ -35,7 +35,7 @@ beforeEach(() => {
     return animation as unknown as Animation;
   });
   mockConvertFileSrc("windows");
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: () =>
       workspacePage(Array.from({ length: 300 }, (_, i) => ({ id: String(i), width: 100, height: 100 + (i % 7) * 30 }))),
   });

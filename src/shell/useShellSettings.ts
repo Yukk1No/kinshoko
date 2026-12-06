@@ -9,10 +9,8 @@ import type { UpdateChannel } from "../bindings/UpdateChannel";
 import {
   errorText,
   changeSetting,
-  onSafeModeSetting,
   rebindShortcut,
   restoreApplicationSettings,
-  safeMode,
   setRunLog,
   setSafeModeScope,
   setShortcutsPaused,
@@ -21,25 +19,9 @@ import {
 } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
 import { useBackendMirror } from "../ipc/useBackendMirror";
+import { SAFE_MODE_KEY, safeModeMirror } from "../state/settings";
 import { DEFAULT_TAG_DISPLAY } from "../tags/tagConfidence";
 import { createSettingsSubmitter, type SettingsCommand, type SubmitterState } from "./settingsSubmitter";
-
-const SAFE_MODE_KEY = "safe-mode-setting";
-
-type SafeModeSetting = { on: boolean; generation: number };
-
-/**
- * 安全模式开关的本机设置镜像；事件带着保存后的布尔值，直接接受，迟到的旧读取不能盖掉它。
- * 后端每次提交都推进视角代次，但事件不带这个代次；这里按本代订阅收到的事件计数，
- * 让快速来回切换即使净开关不变，下游查询键也一定更换。
- */
-const safeModeMirror = createBackendMirror<typeof SAFE_MODE_KEY, SafeModeSetting>({
-  read: async () => ({ on: await safeMode(), generation: 0 }),
-  listen: (_invalidate, accept) => {
-    let generation = 0;
-    return onSafeModeSetting((on) => accept(SAFE_MODE_KEY, { on, generation: ++generation }));
-  },
-});
 
 /** 安全模式开关与提交代次。只在读取本机设置与跟随设置事件时使用；主窗口的切换确认流程仍在 `useSafeMode`。 */
 export function useSafeModeSetting() {

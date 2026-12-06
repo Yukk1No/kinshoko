@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { X } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { escapeKey } from "../keymap/escape";
 import { Tip } from "../ui/Tip";
@@ -48,10 +48,11 @@ export function GroupNameForm({
             type="button"
             className="k-icon-btn is-sm"
             aria-label={t("cancel")}
+            data-kubai-trigger
             disabled={busy}
             onClick={onCancel}
           >
-            <X size={14} aria-hidden="true" />
+            <X size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
           </button>
         </Tip>
       </div>

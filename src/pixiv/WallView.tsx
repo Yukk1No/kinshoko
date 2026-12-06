@@ -7,6 +7,7 @@ import { PixivWall, type WallSection } from "./PixivWall";
 import { PixivStatus } from "./Status";
 import type { Collecting } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
+import type { FeedInteraction } from "./usePixivFeed";
 
 /** 墙下方的读取状态。 */
 export type WallStatus = {
@@ -24,6 +25,7 @@ export type WallStatus = {
  */
 export function WallView({
   sections,
+  interaction,
   safe,
   collecting,
   status,
@@ -32,6 +34,7 @@ export function WallView({
   footer,
 }: {
   sections: WallSection[];
+  interaction?: FeedInteraction;
   safe: boolean;
   /** 订阅页共用的一份（`useCollect`）。 */
   collecting: Collecting;
@@ -50,6 +53,7 @@ export function WallView({
   return (
     <>
       <PixivWall
+        interaction={interaction}
         sections={sections}
         density={density ?? undefined}
         safe={safe}

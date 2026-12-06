@@ -26,7 +26,7 @@ export function useBrowseResults({
   viewerOpen,
   closeViewer,
   clearSources,
-  setSelected,
+  applySelection,
   setResultCount,
   setReloadKey,
   setVocabularyKey,
@@ -37,7 +37,7 @@ export function useBrowseResults({
   viewerOpen: boolean;
   closeViewer: () => void;
   clearSources: () => void;
-  setSelected: Dispatch<SetStateAction<Set<string>>>;
+  applySelection: (ids: Set<string>, reason: "clear" | "prune") => void;
   setResultCount: Dispatch<SetStateAction<number | null>>;
   setReloadKey: Dispatch<SetStateAction<number>>;
   setVocabularyKey: Dispatch<SetStateAction<number>>;
@@ -50,7 +50,7 @@ export function useBrowseResults({
     onError,
     closeViewer,
     clearSources,
-    setSelected,
+    applySelection,
     setResultCount,
     setReloadKey,
     setVocabularyKey,
@@ -59,7 +59,7 @@ export function useBrowseResults({
     onError,
     closeViewer,
     clearSources,
-    setSelected,
+    applySelection,
     setResultCount,
     setReloadKey,
     setVocabularyKey,
@@ -78,7 +78,9 @@ export function useBrowseResults({
     if (decision.acceptStatus && outcome.state.status) setStatus(outcome.state.status);
     if (decision.closeViewer) current.closeViewer();
     if (decision.clearSources) current.clearSources();
-    if (decision.clearSelection || decision.pruneSelection) current.setSelected(new Set(outcome.state.selected));
+    if (decision.clearSelection || decision.pruneSelection) {
+      current.applySelection(new Set(outcome.state.selected), decision.clearSelection ? "clear" : "prune");
+    }
     if (decision.reload) current.setReloadKey((key) => key + 1);
     if (decision.refreshVocabulary) current.setVocabularyKey((key) => key + 1);
   }, []);

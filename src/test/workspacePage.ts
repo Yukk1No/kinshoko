@@ -71,6 +71,6 @@ export async function selectionFrame(
   next: [number, number] | null = null,
 ) {
   const leaves = (await cards).flatMap((card) => card.set?.pages ?? [card]);
-  const stream = new Response(JSON.stringify([next, leaves])).body!.pipeThrough(new CompressionStream("gzip"));
+  const stream = new Response(JSON.stringify([next, [], leaves])).body!.pipeThrough(new CompressionStream("gzip"));
   return new Response(stream).arrayBuffer();
 }

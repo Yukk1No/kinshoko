@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { useTranslation } from "react-i18next";
-import { Pin, Power, Scaling, Tags } from "lucide-react";
+import { Pin, Power, Scaling, Tags } from "kubai-icons-react/line";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { ShortcutAction } from "../bindings/ShortcutAction";
 import { errorText } from "../ipc";
@@ -161,7 +161,7 @@ export function SettingsPanel({
           <Tabs.List className="k-set-tabs" aria-label={t("tabsLabel")} activateOnFocus>
             <Tabs.Indicator className="k-set-tab-indicator" />
             {tabsWith(!!subscriptions).map((entry) => (
-              <Tabs.Tab key={entry.value} value={entry.value} className="k-set-tab">
+              <Tabs.Tab key={entry.value} value={entry.value} className="k-set-tab" data-kubai-trigger>
                 {entry.icon}
                 <span className="k-label">{tabName(entry.value)}</span>
               </Tabs.Tab>
@@ -178,7 +178,7 @@ export function SettingsPanel({
               <>
                 <SettingsGroup label={t("general.group")}>
                   <SettingsRow
-                    icon={<Power size={16} />}
+                    icon={<Power size={16} strokeWidth={1.75} trigger="none" />}
                     title={t("general.autostart")}
                     hint={t("general.autostartHint")}
                   >
@@ -191,7 +191,7 @@ export function SettingsPanel({
                   <InterfaceLanguageSetting onError={setError} />
                   {uiScale !== undefined && onUiScale && (
                     <SettingsRow
-                      icon={<Scaling size={16} />}
+                      icon={<Scaling size={16} strokeWidth={1.75} trigger="none" />}
                       title={t("general.uiScale")}
                       hint={t("general.uiScaleHint")}
                     >
@@ -206,7 +206,11 @@ export function SettingsPanel({
                   )}
                 </SettingsGroup>
                 <SettingsGroup label={t("general.pinsGroup")}>
-                  <SettingsRow icon={<Pin size={16} />} title={t("general.pinEdge")} hint={t("general.pinEdgeHint")}>
+                  <SettingsRow
+                    icon={<Pin size={16} strokeWidth={1.75} trigger="none" />}
+                    title={t("general.pinEdge")}
+                    hint={t("general.pinEdgeHint")}
+                  >
                     <Switch
                       label={t("general.pinEdge")}
                       checked={view.pinEdgeContrast}
@@ -260,7 +264,7 @@ export function SettingsPanel({
                   <>
                     <SettingsGroup label={t("tags.approxGroup")}>
                       <SettingsRow
-                        icon={<Tags size={16} />}
+                        icon={<Tags size={16} strokeWidth={1.75} trigger="none" />}
                         title={t("tags.showSource")}
                         hint={t("tags.showSourceHint")}
                       >

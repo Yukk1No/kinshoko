@@ -38,7 +38,7 @@ pub use pin::{
     Placement, RESTORE_KEEP, SavedPin, initial_scale, pull_onto_screen,
 };
 pub use placement::{ScreenRect, place_new_pin};
-pub use screenshot::{Region, Screenshot};
+pub use screenshot::{BmpTooLarge, Region, Screenshot};
 pub use types::{
     CaptureAction, CaptureReference, CaptureReferenceFrame, FrozenScreen, OriginalPixels,
     PinMotion, Turn,

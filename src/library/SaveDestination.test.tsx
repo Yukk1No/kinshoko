@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import type { ImportReport } from "../bindings/ImportReport";
+import type { ImportTaskSnapshot } from "../bindings/ImportTaskSnapshot";
 import { App } from "../App";
 import { appStartup } from "../App.fixtures";
 import { fakeBackend } from "../test/backend";
@@ -22,7 +24,7 @@ it("global import shows the prefilled destination, can be changed by hand and do
   let submitted: unknown = null;
   const scopes: unknown[] = [];
   const side = { all: 0, trash: 0, folders: [{ id: "folder-b", name: "最终目录", count: 0, children: [] }] };
-  fakeBackend({
+  fakeBackend.typed({
     ...appStartup,
     tagging_status: { state: "starting" },
     app_info: { productName: "Kinshoko", version: "1" },
@@ -46,7 +48,7 @@ it("global import shows the prefilled destination, can be changed by hand and do
       return "fixed-task";
     },
     import_tasks: [],
-    recovery: { interrupted: [], orphans: [] },
+    recovery: { interrupted: [], orphans: [], discardedStaging: 0 },
   });
   render(<App />);
   // #98: the split button picks files first; the panel then asks where to save before anything starts.
@@ -78,7 +80,7 @@ it("a late start reply and cancel keep the submitted owner after selecting anoth
   });
   let cancelled: unknown;
   const side = { all: 0, trash: 0, folders: [] };
-  fakeBackend({
+  fakeBackend.typed({
     ...appStartup,
     tagging_status: { state: "starting" },
     app_info: { productName: "Kinshoko", version: "1" },
@@ -123,7 +125,7 @@ it("a late start reply and cancel keep the submitted owner after selecting anoth
 
 it("retry starts at its original target and an explicit new choice matches the final submitted target", async () => {
   let submitted: unknown;
-  const receipt = {
+  const receipt: ImportTaskSnapshot = {
     taskId: "failed-B",
     destination: { libraryId: "B", folderId: null },
     libraryName: "保存库",
@@ -137,9 +139,12 @@ it("retry starts at its original target and an explicit new choice matches the f
       fromEagle: false,
       eagleMissing: 0,
       eagleRelocations: [],
+      sealedDuplicates: false,
+      privateSummary: false,
+      trashDuplicates: false,
     },
   };
-  fakeBackend({
+  fakeBackend.typed({
     workspace_directories: {
       status: { revision: "test", libraries },
       registrationOrder: [],
@@ -157,7 +162,7 @@ it("retry starts at its original target and an explicit new choice matches the f
       submitted = args;
       return "retry-task";
     },
-    recovery: { interrupted: [], orphans: [] },
+    recovery: { interrupted: [], orphans: [], discardedStaging: 0 },
   });
   render(
     <SaveDestinationProvider safe>
@@ -177,7 +182,7 @@ it("retry starts at its original target and an explicit new choice matches the f
 });
 
 it("a concrete folder entry prefills its provider and folder without activating it", async () => {
-  fakeBackend({
+  fakeBackend.typed({
     workspace_directories: {
       status: { revision: "test", libraries },
       registrationOrder: [],
@@ -207,7 +212,7 @@ it("a concrete folder entry prefills its provider and folder without activating 
 });
 
 it("running import does not claim that content is complete before the actual report", async () => {
-  const receipt = {
+  const receipt: ImportTaskSnapshot = {
     taskId: "publishing-B",
     destination: { libraryId: "B", folderId: null },
     libraryName: "保存库",
@@ -215,15 +220,9 @@ it("running import does not claim that content is complete before the actual rep
     progress: { done: 47, total: 2000 },
     finishing: true,
     warnings: [],
-    report: null as null | {
-      items: never[];
-      cancelled: boolean;
-      fromEagle: boolean;
-      eagleMissing: number;
-      eagleRelocations: never[];
-    },
+    report: null as ImportReport | null,
   };
-  fakeBackend({
+  fakeBackend.typed({
     workspace_directories: {
       status: { revision: "test", libraries },
       registrationOrder: [],
@@ -244,13 +243,22 @@ it("running import does not claim that content is complete before the actual rep
   await screen.findByText("放到 保存库 / 未归类");
   expect(screen.queryByText("已导入，正在把标签信息存进图库…")).toBeNull();
   receipt.progress = { done: 2000, total: 2000 };
-  receipt.report = { items: [], cancelled: false, fromEagle: false, eagleMissing: 0, eagleRelocations: [] };
+  receipt.report = {
+    items: [],
+    cancelled: false,
+    fromEagle: false,
+    eagleMissing: 0,
+    eagleRelocations: [],
+    sealedDuplicates: false,
+    privateSummary: false,
+    trashDuplicates: false,
+  };
   expect(await screen.findByText("已导入，正在把标签信息存进图库…")).toBeTruthy();
 });
 
 it("保存位置读取一直遇到“浏览结果已变化”时最多重试 3 次，然后显示问题", async () => {
   let calls = 0;
-  fakeBackend({
+  fakeBackend.typed({
     workspace_directories: () => {
       calls++;
       return Promise.reject({ code: "cursorExpired" });

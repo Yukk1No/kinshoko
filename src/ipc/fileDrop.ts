@@ -1,8 +1,7 @@
+import { commands } from "../bindings/commands";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import type { SaveDestination } from "../bindings/SaveDestination";
-import { invoke } from "./invoke";
-import { desk } from "./plugins";
 
 export type FileDrop =
   | { kind: "enter"; paths: string[] }
@@ -30,7 +29,7 @@ export async function onFileDrop(handler: (drop: FileDrop) => void): Promise<Unl
       for (const file of dropped) {
         const bytes = new Uint8Array(await file.arrayBuffer());
         paths.push(
-          await invoke<string>(desk("stage_dropped_image"), bytes, {
+          await commands.desktop.stageDroppedImage(bytes, {
             headers: { "x-file-name": encodeURIComponent(file.name) },
           }),
         );

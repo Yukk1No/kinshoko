@@ -1,15 +1,22 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { TagCount } from "../bindings/TagCount";
+import type { TagGroupView } from "../bindings/TagGroupView";
 import { TagGroupPicker } from "./TagGroupPicker";
-import { fakeBackend, type FakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 
-const tag = (id: string, name: string) => ({
+const tag = (id: string, name: string): TagCount => ({
   tag: { id, name, namespace: "general", untranslated: false, hasExternal: false },
   count: 1,
 });
-const hair = { id: "hair", name: "发色", namespace: null, tags: [tag("blue", "蓝发")] };
-const eyes = { id: "eyes", name: "瞳色", namespace: null, tags: [tag("red", "红瞳"), tag("green", "绿瞳")] };
-let groups = [hair, eyes];
+const hair: TagGroupView = { id: "hair", name: "发色", namespace: null, tags: [tag("blue", "蓝发")] };
+const eyes: TagGroupView = {
+  id: "eyes",
+  name: "瞳色",
+  namespace: null,
+  tags: [tag("red", "红瞳"), tag("green", "绿瞳")],
+};
+let groups: TagGroupView[] = [hair, eyes];
 
 const bar = (over: Partial<Parameters<typeof TagGroupPicker>[0]> = {}) => (
   <TagGroupPicker
@@ -29,11 +36,11 @@ const settle = () =>
     await new Promise((r) => setTimeout(r, 0));
   });
 
-let backend: FakeBackend;
+let backend: ReturnType<typeof fakeBackend.typed>;
 
 beforeEach(() => {
   groups = [hair, eyes];
-  backend = fakeBackend({ tag_groups: () => groups });
+  backend = fakeBackend.typed({ tag_groups: () => groups });
 });
 
 const open = async () => {
@@ -193,11 +200,11 @@ describe("标签分组面板（#607）", () => {
   });
 
   it("词表重读时先发的旧分组响应迟到，不覆盖新分组", async () => {
-    const pending: Array<(value: unknown) => void> = [];
+    const pending: Array<(value: TagGroupView[]) => void> = [];
     backend.on(
       "workspace_tag_groups",
       () =>
-        new Promise<unknown>((resolve) => {
+        new Promise<TagGroupView[]>((resolve) => {
           pending.push(resolve);
         }),
     );

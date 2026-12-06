@@ -3,6 +3,22 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { Viewer } from "./Viewer";
 import { fakeBackend } from "../test/backend";
+import type { ImageDetail } from "../bindings/ImageDetail";
+
+const testImageDetail = (id = "img"): ImageDetail => ({
+  id,
+  originalName: `${id}.png`,
+  width: 10,
+  height: 10,
+  folders: [],
+  note: { manual: null, sources: [] },
+  collectedAt: 0,
+  sourceLinks: [],
+  deletedAt: null,
+  rating: { imageId: id, suggested: null, manual: null, effective: null },
+  versions: { previous: null, newer: [] },
+  taggingFailure: null,
+});
 
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
@@ -18,8 +34,8 @@ afterEach(() => {
 describe("查看器生命周期（#716）", () => {
   it("StrictMode 开发态挂载后，当前图的 unknownImage 仍会关闭查看器（#716）", async () => {
     let rejectPin: (reason?: unknown) => void = () => {};
-    fakeBackend({
-      image: {},
+    fakeBackend.typed({
+      image: (args) => testImageDetail(args.imageId),
       pin_reference: () =>
         new Promise((_, reject) => {
           rejectPin = reject;
@@ -44,8 +60,8 @@ describe("查看器生命周期（#716）", () => {
 
   it("查看器关闭后钉图失败，错误仍进全局提示（#716）", async () => {
     let rejectPin: (reason?: unknown) => void = () => {};
-    fakeBackend({
-      image: {},
+    fakeBackend.typed({
+      image: (args) => testImageDetail(args.imageId),
       pin_reference: () =>
         new Promise((_, reject) => {
           rejectPin = reject;
@@ -71,7 +87,7 @@ describe("查看器生命周期（#716）", () => {
   });
 
   it("当前图详情读出 unknownImage 时关闭查看器（#794）", async () => {
-    fakeBackend({ image: () => Promise.reject({ code: "unknownImage" }) });
+    fakeBackend.typed({ image: () => Promise.reject({ code: "unknownImage" }) });
     const close = vi.fn();
     render(
       <Viewer
@@ -86,13 +102,13 @@ describe("查看器生命周期（#716）", () => {
 
   it("切到下一张后，上一张详情迟到的 unknownImage 不关闭当前查看器（#794）", async () => {
     let rejectFirst: (reason?: unknown) => void = () => {};
-    const backend = fakeBackend({
+    const backend = fakeBackend.typed({
       image: (args) => {
         if (args.imageId === "a")
           return new Promise((_, reject) => {
             rejectFirst = reject;
           });
-        return { originalName: "b.png" };
+        return { ...testImageDetail(args.imageId), originalName: "b.png" };
       },
     });
     const close = vi.fn();

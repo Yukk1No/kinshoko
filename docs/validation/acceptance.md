@@ -70,7 +70,7 @@
 
 模型选型跟随社区：默认 PixAI，WD SwinV2 v3 作后备。#6 回答“PixAI 能否在验收机器上以可接受的方式运行”，不再证明哪个模型最好。2026-10-04 修订：PixAI v1.0 已发布，默认改为 v1.0 的社区 ONNX，结果见下文“选定结果”。
 
-1. **首个实验**：使用 PixAI 认可、无门禁的 [DeepGHS ONNX](https://huggingface.co/deepghs/pixai-tagger-v0.9-onnx)（见[标签模型调查](../research/tagger-model-comparison.md)），在 AMD 显卡上用 DirectML 运行；核对与 CPU 结果一致，确认没有算子静默回落 CPU。该 ONNX 在 DirectML 上无法正确运行时，GPU 档先用 WD 官方 ONNX，PixAI 只在 CPU 档提供。实验以 [打标探测程序](../../tools/tagger-probe/README.md) 在验收机器上运行。PixAI v0.9 只输出一般与角色标签，没有内容分级；当时计划同时运行 WD SwinV2 v3 取得分级。改用 v1.0 后分级来源见“选定结果”。
+1. **首个实验**：使用 PixAI 认可、无门禁的 [DeepGHS ONNX](https://huggingface.co/deepghs/pixai-tagger-v0.9-onnx)（见[标签模型调查](../research/tagger-model-comparison.md)），在 AMD 显卡上用 DirectML 运行；核对与 CPU 结果一致，确认没有算子静默回落 CPU。该 ONNX 在 DirectML 上无法正确运行时，GPU 档先用 WD 官方 ONNX，PixAI 只在 CPU 档提供。实验以 [打标探测程序](https://github.com/Yukk1No/kinshoko/tree/v1.2.0-beta.4/tools/tagger-probe/README.md) 在验收机器上运行。PixAI v0.9 只输出一般与角色标签，没有内容分级；当时计划同时运行 WD SwinV2 v3 取得分级。改用 v1.0 后分级来源见“选定结果”。
 2. **选定条件**：能运行、分级达标、对照报告没有明显问题时选定 PixAI；否则退到 WD；两者都不满足时回到 [#9](https://github.com/Yukk1No/kinshoko/issues/9)。
 
 ### 选定结果（2026-10-04）

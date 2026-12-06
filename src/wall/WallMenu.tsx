@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  CheckSquare,
+  Checkbox,
   ClipboardPaste,
   Copy,
   Crop,
@@ -12,12 +12,12 @@ import {
   FolderSearch,
   Images,
   Layers,
-  Maximize2,
+  Maximize,
   Pin,
   RotateCcw,
   ShieldCheck,
-  Trash2,
-} from "lucide-react";
+  Trash,
+} from "kubai-icons-react/line";
 import { Menu, MenuCheckboxItem, MenuItem, MenuRadioItem, MenuSeparator, MenuSubmenu, MenuTip } from "../ui/Menu";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { ContentRating } from "../bindings/ContentRating";
@@ -74,7 +74,7 @@ export const DENSITY_PRESETS: { value: number; label: "small" | "medium" | "larg
 
 const RATINGS: ContentRating[] = ["general", "sensitive", "questionable", "explicit"];
 
-const icon = (Icon: typeof Pin) => <Icon size={14} />;
+const icon = (Icon: typeof Pin) => <Icon size={14} strokeWidth={1.75} trigger="parent" />;
 
 /** 菜单打开时读一次剪贴板：读到之前与读不到时不禁用（真去导入时再报告原因）。 */
 function ClipboardImport({ actions, disabled }: { actions: WallMenuActions; disabled: boolean }) {
@@ -272,10 +272,10 @@ export function WallMenu({
           </MenuItem>
         </MenuSubmenu>
         <ClipboardImport actions={actions} disabled={inTrash} />
-        <MenuItem icon={icon(CheckSquare)} kbd="Ctrl A" onClick={actions.selectAll}>
+        <MenuItem icon={icon(Checkbox)} kbd="Ctrl A" onClick={actions.selectAll}>
           {t("menu.selectAll")}
         </MenuItem>
-        <MenuSubmenu icon={icon(Maximize2)} label={t("density.label")} popupLabel={t("density.label")}>
+        <MenuSubmenu icon={icon(Maximize)} label={t("density.label")} popupLabel={t("density.label")}>
           <Menu.RadioGroup
             value={DENSITY_PRESETS.some((p) => p.value === density) ? density : null}
             onValueChange={(value) => actions.setDensity(value as number)}
@@ -306,7 +306,7 @@ export function WallMenu({
           {t("menu.restore")}
         </MenuItem>
         <MenuSeparator />
-        <MenuItem icon={icon(Trash2)} danger onClick={() => actions.purge(cards)}>
+        <MenuItem icon={icon(Trash)} danger onClick={() => actions.purge(cards)}>
           {t("menu.purge")}
         </MenuItem>
       </>
@@ -317,7 +317,7 @@ export function WallMenu({
     const sources = card.sources ?? [];
     return (
       <>
-        <MenuItem icon={icon(Maximize2)} kbd="Enter" onClick={() => actions.open(card)}>
+        <MenuItem icon={icon(Maximize)} kbd="Enter" onClick={() => actions.open(card)}>
           {t("menu.open")}
         </MenuItem>
         <MenuItem icon={icon(Pin)} kbd="P" onClick={() => actions.pin(cards, point)}>
@@ -342,7 +342,7 @@ export function WallMenu({
         </MenuItem>
         {inspector}
         <MenuSeparator />
-        <MenuItem icon={icon(Trash2)} kbd="Del" danger onClick={() => actions.edit(cards, [{ kind: "delete" }], true)}>
+        <MenuItem icon={icon(Trash)} kbd="Del" danger onClick={() => actions.edit(cards, [{ kind: "delete" }], true)}>
           {pages > 1 ? t("menu.trashCount", { count: pages }) : t("common:image.trash")}
         </MenuItem>
       </>
@@ -361,7 +361,7 @@ export function WallMenu({
       <Organize cards={cards} actions={actions} scope={scope} single={false} point={point} />
       {inspector}
       <MenuSeparator />
-      <MenuItem icon={icon(Trash2)} kbd="Del" danger onClick={() => actions.edit(cards, [{ kind: "delete" }], true)}>
+      <MenuItem icon={icon(Trash)} kbd="Del" danger onClick={() => actions.edit(cards, [{ kind: "delete" }], true)}>
         {t("menu.trashCount", { count: pages })}
       </MenuItem>
     </>

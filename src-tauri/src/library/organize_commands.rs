@@ -5,6 +5,7 @@ use super::*;
 use crate::blocking;
 use crate::command_error::CommandError;
 use kinshoko_core::library::ReferenceGroupsCause;
+use kinshoko_core::reference_groups::ReferenceGroups;
 
 /// 整理这个资料库里的这些图（#425）：按需切换可写句柄、等导入收尾，再在锁里复核这些图此刻可见。
 pub(super) fn write_visible<R: Runtime, T>(
@@ -23,6 +24,28 @@ pub(super) fn write_visible<R: Runtime, T>(
         state.search().invalidate();
         publish(app, AppNotice::LibraryWriteCommitted);
         Ok(value)
+    })
+}
+
+/// Recheck every ID in the named library against the workspace before opening
+/// the group store. Keep the visibility permit through token validation and use.
+fn with_visible_trash<R: Runtime, T>(
+    app: &AppHandle<R>,
+    library_id: &str,
+    ids: &[String],
+    action: impl FnOnce(&Library, &ReferenceGroups) -> Result<T, kinshoko_core::library::Error>,
+) -> Result<T, CommandError> {
+    let writer = writable(app, library_id)?;
+    let state = app.state::<LibraryState>();
+    state.session.with_visibility(|_| {
+        state
+            .session
+            .with_workspace_resources(|w, d, c| {
+                w.write_visible_images(d, c, state.safe_mode(), &writer, ids, |library| {
+                    crate::desktop::with_groups(app, |groups| action(library, groups)).transpose()
+                })
+            })?
+            .ok_or_else(groups_not_ready)
     })
 }
 
@@ -72,9 +95,18 @@ pub(super) async fn preview_empty_trash<R: Runtime>(
 ) -> Result<PermanentDeletePreview, CommandError> {
     blocking::command(move || {
         let library = writable(&app, &library_id)?;
-        crate::desktop::with_groups(&app, |groups| library.preview_empty_trash(groups))
-            .ok_or_else(groups_not_ready)?
-            .map_err(CommandError::from)
+        let state = app.state::<LibraryState>();
+        state.session.with_visibility(|_| {
+            state
+                .session
+                .with_workspace_resources(|w, d, c| {
+                    crate::desktop::with_groups(&app, |groups| {
+                        w.preview_empty_trash(d, c, state.safe_mode(), &library, groups)
+                    })
+                    .transpose()
+                })?
+                .ok_or_else(groups_not_ready)
+        })
     })
     .await
 }
@@ -89,13 +121,8 @@ pub(super) async fn permanent_delete<R: Runtime>(
     token: String,
 ) -> Result<(), CommandError> {
     blocking::command(move || {
-        let library = writable(&app, &library_id)?;
-        app.state::<LibraryState>().session.with_visibility(|_| {
-            crate::desktop::with_groups(&app, |groups| {
-                library.permanent_delete(&ids, &token, groups)
-            })
-            .ok_or_else(groups_not_ready)?
-            .map_err(CommandError::from)
+        with_visible_trash(&app, &library_id, &ids, |library, groups| {
+            library.permanent_delete(&ids, &token, groups)
         })?;
         publish(&app, AppNotice::ReferenceGroupsChanged);
         publish(&app, AppNotice::LibraryWriteCommitted);
@@ -115,12 +142,12 @@ pub(super) async fn preview_permanent_delete_batch<R: Runtime>(
         let previews = each_library(
             group_by_library(&targets),
             |batch| -> Result<_, CommandError> {
-                let library = writable(&app, &batch.library_id)?;
-                crate::desktop::with_groups(&app, |groups| {
-                    library.preview_permanent_delete(&batch.image_ids, groups)
-                })
-                .ok_or_else(groups_not_ready)?
-                .map_err(CommandError::from)
+                with_visible_trash(
+                    &app,
+                    &batch.library_id,
+                    &batch.image_ids,
+                    |library, groups| library.preview_permanent_delete(&batch.image_ids, groups),
+                )
             },
         );
         Ok(previews
@@ -151,14 +178,12 @@ pub(super) async fn permanent_delete_batch<R: Runtime>(
 ) -> Result<Vec<LibraryBatchFailure<CommandError>>, CommandError> {
     blocking::command(move || {
         let results = each_library(groups, |group| -> Result<_, CommandError> {
-            let library = writable(&app, &group.library_id)?;
-            app.state::<LibraryState>().session.with_visibility(|_| {
-                crate::desktop::with_groups(&app, |usage| {
-                    library.permanent_delete(&group.image_ids, &group.token, usage)
-                })
-                .ok_or_else(groups_not_ready)?
-                .map_err(CommandError::from)
-            })
+            with_visible_trash(
+                &app,
+                &group.library_id,
+                &group.image_ids,
+                |library, usage| library.permanent_delete(&group.image_ids, &group.token, usage),
+            )
         });
         if results.iter().any(|(_, result)| result.is_ok()) {
             publish(&app, AppNotice::ReferenceGroupsChanged);
@@ -413,6 +438,149 @@ mod tests {
         ))
         .unwrap_err();
         assert_eq!(rejected(&error), not_ready());
+        assert_eq!(fixture.writes(), 0);
+    }
+
+    #[test]
+    fn empty_trash_preview_only_names_currently_visible_images_and_groups() {
+        use kinshoko_core::desktop::{CaptureHistory, SavedPin};
+        use kinshoko_core::library::ReferenceImage;
+        use kinshoko_core::reference_groups::Desk;
+
+        let fixture = fixture();
+        let dir = fixture._dir.path();
+        let state = fixture.app.state::<LibraryState>();
+        let a = &fixture.library_id;
+        let groups = ReferenceGroups::open(&dir.join("groups")).unwrap();
+        let mut history = CaptureHistory::open(&dir.join("captures")).unwrap();
+        let mut desk = Desk::open(dir, groups.clone(), &mut history).unwrap();
+        let hidden = &fixture.ids[0];
+        let visible = &fixture.ids[1];
+        let image = ReferenceImage {
+            id: hidden.clone(),
+            width: 4,
+            height: 4,
+            sealed: false,
+        };
+        let pin = SavedPin::reference("sample", a, &image, None, Default::default()).unwrap();
+        desk.pin(pin, &mut history).unwrap();
+        desk.flush().unwrap();
+        fixture.app.manage(crate::desktop::DesktopState::new(
+            history,
+            desk,
+            groups.clone(),
+        ));
+        let writer = state
+            .session
+            .with_libraries(|device| device.switch(a))
+            .unwrap();
+        writer
+            .edit(std::slice::from_ref(visible), &[ImageEdit::Delete])
+            .unwrap();
+        let preview = || run(preview_empty_trash(fixture.handle(), a.clone())).unwrap();
+        let before = preview();
+        assert_eq!(before.image_ids.len(), 2);
+        assert_eq!(before.groups[0].image_ids, std::slice::from_ref(hidden));
+
+        let other = state
+            .session
+            .with_libraries(|device| device.create(&dir.join("B"), "B"))
+            .unwrap();
+        let imported = other
+            .import(ImportSource {
+                paths: vec![dir.join("10.png")],
+            })
+            .wait();
+        let copy = imported.items[0].outcome.image_id().unwrap().to_owned();
+        other.set_safe_mode(false);
+        other
+            .edit(
+                &[copy],
+                &[ImageEdit::SetRating {
+                    rating: kinshoko_core::library::ContentRating::Explicit,
+                }],
+            )
+            .unwrap();
+        // Keep the mock shell on A; this fixture does not install background tagging.
+        state
+            .session
+            .with_libraries(|device| device.switch(a))
+            .unwrap();
+        let after = preview();
+        assert_eq!(after.image_ids, std::slice::from_ref(visible));
+        assert!(after.groups.is_empty());
+        let expected = run(preview_permanent_delete(
+            fixture.handle(),
+            a.clone(),
+            vec![visible.clone()],
+        ))
+        .unwrap();
+        assert_eq!(after, expected);
+    }
+
+    #[test]
+    fn deletion_rechecks_workspace_membership_after_a_preview() {
+        let fixture = fixture();
+        let state = fixture.app.state::<LibraryState>();
+        let a = &fixture.library_id;
+        let b = state
+            .session
+            .with_libraries(|device| device.create(&fixture._dir.path().join("B"), "B"))
+            .unwrap();
+        let imported = b
+            .import(ImportSource {
+                paths: vec![fixture._dir.path().join("10.png")],
+            })
+            .wait();
+        let copy = imported.items[0].outcome.image_id().unwrap().to_owned();
+        let writer = state
+            .session
+            .with_libraries(|device| device.switch(a))
+            .unwrap();
+        let ids = fixture.ids[..1].to_vec();
+        let groups = ReferenceGroups::open(&fixture._dir.path().join("groups")).unwrap();
+        let preview = writer.preview_permanent_delete(&ids, &groups).unwrap();
+        b.set_safe_mode(false);
+        b.edit(
+            &[copy],
+            &[ImageEdit::SetRating {
+                rating: kinshoko_core::library::ContentRating::Explicit,
+            }],
+        )
+        .unwrap();
+
+        // The mock shell has no desktop group store. The final destructive
+        // callback cannot run, even if a command reaches it by mistake.
+        let single = run(permanent_delete(
+            fixture.handle(),
+            a.clone(),
+            ids.clone(),
+            preview.token.clone(),
+        ))
+        .unwrap_err();
+        let previews = run(preview_permanent_delete_batch(
+            fixture.handle(),
+            vec![fixture.target(a)],
+        ))
+        .unwrap();
+        let failures = run(permanent_delete_batch(
+            fixture.handle(),
+            vec![LibraryDeleteToken {
+                library_id: a.clone(),
+                image_ids: ids,
+                token: preview.token,
+            }],
+        ))
+        .unwrap();
+        let codes = [
+            rejected(&single).0,
+            rejected(previews[0].error.as_ref().unwrap()).0,
+            rejected(&failures[0].error).0,
+        ];
+        assert_eq!(
+            codes,
+            std::array::from_fn(|_| json!({ "code": "unknownImage" }))
+        );
         assert_eq!(fixture.writes(), 0);
     }
 

@@ -34,7 +34,7 @@ const mapping: EagleTagMapping = {
 };
 
 function backend() {
-  return fakeBackend({
+  return fakeBackend.typed({
     eagle_tag_mapping: mapping,
     external_suggestions: ["aqua_eyes"],
     map_tag_external: { external: "aqua_eyes", known: true, mergedInto: null },
@@ -77,7 +77,7 @@ describe("迁入向导：标签的外部对应", () => {
   });
 
   it("补上外部对应失败时，界面上能看到标签名和后端给的说明", async () => {
-    fakeBackend({
+    fakeBackend.typed({
       eagle_tag_mapping: mapping,
       external_suggestions: [],
       map_tag_external: () => {
@@ -125,7 +125,7 @@ describe("迁入向导：标签的外部对应", () => {
 
   it("超长 Eagle 标签名走截断名称组件，且与输入区拆开排布", async () => {
     const longName = "eagle_source_tag_with_more_than_sixty_characters_for_mapping_test_01";
-    fakeBackend({
+    fakeBackend.typed({
       eagle_tag_mapping: {
         ...mapping,
         unmatched: [{ tag: tag("t-long", longName, false), count: 12, candidates: ["a", "b"] }],

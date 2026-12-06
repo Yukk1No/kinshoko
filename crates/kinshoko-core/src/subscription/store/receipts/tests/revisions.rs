@@ -87,11 +87,7 @@ fn the_narrowed_update_trigger_survives_opening_an_old_store() {
     }
     let store = Store::open(dir.path()).unwrap();
     let conn = store.conn();
-    assert_eq!(
-        conn.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
-            .unwrap(),
-        9
-    );
+    assert_eq!(migrations().pending_migrations(&conn).unwrap(), 0);
     let sql: String = conn
         .query_row(
             "SELECT sql FROM sqlite_master
@@ -158,9 +154,5 @@ fn a_failed_trigger_migration_rolls_back_the_old_trigger_and_user_version() {
 
     let store = Store::open(dir.path()).unwrap();
     let conn = store.conn();
-    assert_eq!(
-        conn.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
-            .unwrap(),
-        9
-    );
+    assert_eq!(migrations().pending_migrations(&conn).unwrap(), 0);
 }

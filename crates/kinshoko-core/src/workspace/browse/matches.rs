@@ -143,14 +143,28 @@ impl Workspace {
             query.stack_sets,
         ))?);
         let mut filters = TrackedFilters::default();
-        if needs_membership_revision(&query.conditions) {
+        // A whole-library tree the sequence index answers is tracked too: its compact
+        // membership lets the wall skip the image-by-image merge.
+        let track_membership = needs_membership_revision(&query.conditions)
+            || (query.scope == WorkspaceScope::All
+                && crate::library::provider::MatchIds::compactable(&query.conditions));
+        let searches_paths = query
+            .conditions
+            .conditions
+            .iter()
+            .flat_map(|condition| &condition.any)
+            .any(|term| matches!(term, Term::Text { .. }));
+        if track_membership || searches_paths {
             for p in &snapshot.providers {
                 let Some(scope) = provider_scope(p, &query.scope) else {
                     continue;
                 };
                 let id = &p.registration.library.id;
-                let tree = local_tree(&query.conditions, &snapshot.catalog, id);
                 let library = self.provider(device, &p.registration.library)?;
+                if !track_membership && !library.has_untracked_eagle_source()? {
+                    continue;
+                }
+                let tree = local_tree(&query.conditions, &snapshot.catalog, id);
                 let membership = library.tracked_matches(&scope, &tree)?;
                 if library.provider_revision()? != (p.list, p.revision) {
                     return Err(Error::CursorExpired.into());
@@ -165,6 +179,8 @@ impl Workspace {
                     },
                 );
             }
+        }
+        if track_membership || !filters.0.is_empty() {
             let versions: Vec<_> = filters
                 .0
                 .iter()

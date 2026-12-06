@@ -11,23 +11,23 @@ import type { HandReport } from "../bindings/HandReport";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import type { WorksPage } from "../bindings/WorksPage";
-import { invoke } from "./invoke";
+import { commands } from "../bindings/commands";
 
 // 应用内浏览（#461）。和查找画师一样：要开着订阅、登录着、不在退避中，否则 reject（`subscriptionSource`）。
 
 /** 作品流的一页。`next` 为空时读第一页，否则原样交回上一页的 `next`。 */
 export function subscriptionBrowse(feed: Feed, next: string | null = null): Promise<WorksPage> {
-  return invoke<WorksPage>("subscription_browse", { feed, next });
+  return commands.subscription.subscriptionBrowse({ feed, next });
 }
 
 /** 按 ID 读一个作品；搜索框认出作品链接或数字 ID 时直接打开。 */
 export function subscriptionWork(illustId: string): Promise<PixivWork | null> {
-  return invoke<PixivWork | null>("subscription_work", { illustId });
+  return commands.subscription.subscriptionWork({ illustId });
 }
 
 /** 按名字找画师的一页。 */
 export function subscriptionSearchArtists(word: string, next: string | null = null): Promise<ArtistsPage> {
-  return invoke<ArtistsPage>("subscription_search_artists", { word, next });
+  return commands.subscription.subscriptionSearchArtists({ word, next });
 }
 
 export function subscriptionCollect(
@@ -35,7 +35,7 @@ export function subscriptionCollect(
   destination: SaveDestination,
   selection: CollectSelection,
 ): Promise<HandReport> {
-  return invoke<HandReport>("subscription_collect", { work, destination, selection });
+  return commands.subscription.subscriptionCollect({ work, destination, selection });
 }
 
 export async function subscriptionCollected(works: WorkPages[]): Promise<Received[]> {
@@ -52,25 +52,25 @@ export async function subscriptionCollected(works: WorkPages[]): Promise<Receive
     total += work.pageCount;
   }
   if (batch.length) batches.push(batch);
-  return (await Promise.all(batches.map((works) => invoke<Received[]>("subscription_collected", { works })))).flat();
+  return (await Promise.all(batches.map((works) => commands.subscription.subscriptionCollected({ works })))).flat();
 }
 
 export function subscriptionResolveCollectedReference(target: ResolveTarget, safeMode: boolean): Promise<Resolution> {
-  return invoke<Resolution>("subscription_resolve_collected_reference", { target, safeMode });
+  return commands.subscription.subscriptionResolveCollectedReference({ target, safeMode });
 }
 
 export function subscriptionArtistProfile(userId: string): Promise<ArtistDetail> {
-  return invoke<ArtistDetail>("subscription_artist_profile", { userId });
+  return commands.subscription.subscriptionArtistProfile({ userId });
 }
 
 /** pixiv 收藏或取消收藏一个作品（#461 第 5 步）。`private` 只在收藏时有用。取消收藏不动资料库里的图。 */
 export function subscriptionSetBookmark(illustId: string, on: boolean, isPrivate: boolean): Promise<void> {
-  return invoke<void>("subscription_set_bookmark", { illustId, on, private: isPrivate });
+  return commands.subscription.subscriptionSetBookmark({ illustId, on, private: isPrivate }).then(() => undefined);
 }
 
 /** 在 pixiv 上关注或取消关注一位画师（#461 第 5 步）。只写 pixiv，不增删订阅。 */
 export function subscriptionSetFollow(userId: string, on: boolean): Promise<void> {
-  return invoke<void>("subscription_set_follow", { userId, on });
+  return commands.subscription.subscriptionSetFollow({ userId, on }).then(() => undefined);
 }
 
 const IMAGE_HOST = "https://i.pximg.net/";

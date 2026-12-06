@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { i18n } from "../i18n/instance";
 import type { InputHTMLAttributes, KeyboardEvent, MouseEvent, ReactNode, RefObject } from "react";
 import { Popover } from "@base-ui/react/popover";
-import { Languages, Plus } from "lucide-react";
+import { Languages, Plus } from "kubai-icons-react/line";
 import { Tip } from "./Tip";
 import { EmptyState } from "./EmptyState";
 import { isComposingKey } from "./composing";
@@ -235,17 +235,18 @@ export function Combobox<T extends ComboboxOption>({
           aria-selected={i === current}
           className={`k-item k-option${option.create ? " is-create" : ""}`}
           data-highlighted={i === current ? "" : undefined}
+          data-kubai-trigger
           onMouseMove={() => i !== current && setActive(i)}
           onClick={(event) => pick(option, event)}
         >
           <span className="k-item-ind" aria-hidden="true">
-            {option.create ? <Plus size={16} /> : option.icon}
+            {option.create ? <Plus size={16} trigger="parent" strokeWidth={1.75} /> : option.icon}
           </span>
           <span className="k-item-label">{option.label}</span>
           {option.untranslated && (
             <Tip label={i18n.t("tags:untranslatedFlag")}>
               <span className="k-option-flag" role="img" aria-label={i18n.t("tags:untranslatedFlag")}>
-                <Languages size={14} aria-hidden="true" />
+                <Languages size={14} aria-hidden="true" trigger="none" strokeWidth={1.75} />
               </span>
             </Tip>
           )}

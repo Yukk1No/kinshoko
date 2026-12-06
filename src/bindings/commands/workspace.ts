@@ -1,0 +1,56 @@
+// Generated from the Rust IPC contract. Do not edit.
+import { bind, type Command } from "./client";
+import type { Candidate } from "../Candidate";
+import type { CatalogImageTags } from "../CatalogImageTags";
+import type { ConditionTree } from "../ConditionTree";
+import type { ImageDetail } from "../ImageDetail";
+import type { ImageEdit } from "../ImageEdit";
+import type { LibraryBatchFailure } from "../LibraryBatchFailure";
+import type { ReferenceGroup } from "../ReferenceGroup";
+import type { ScreenRect } from "../ScreenRect";
+import type { SearchInput } from "../SearchInput";
+import type { Sidebar } from "../Sidebar";
+import type { TagGroupView } from "../TagGroupView";
+import type { WorkspaceCard } from "../WorkspaceCard";
+import type { WorkspaceDirectories } from "../WorkspaceDirectories";
+import type { WorkspacePage } from "../WorkspacePage";
+import type { WorkspaceQuery } from "../WorkspaceQuery";
+import type { WorkspaceSourceTarget } from "../WorkspaceSourceTarget";
+import type { WorkspaceStatus } from "../WorkspaceStatus";
+
+export type WorkspaceCommands = {
+  catalog_image_tags: Command<"library", { libraryId: string; imageId: string; lang: string }, CatalogImageTags>;
+  image: Command<"library", { libraryId: string; imageId: string }, ImageDetail>;
+  workspace_browse: Command<"library", { query: WorkspaceQuery; safeMode: boolean }, WorkspacePage>;
+  workspace_candidates: Command<"library", { text: string; lang: string; limit: number; safeMode: boolean }, Array<Candidate>>;
+  workspace_card: Command<"library", { libraryId: string; imageId: string; safeMode: boolean }, WorkspaceCard>;
+  workspace_directories: Command<"library", { safeMode: boolean }, WorkspaceDirectories>;
+  workspace_edit_sources: Command<"library", { targets: Array<WorkspaceSourceTarget>; safeMode: boolean; edits: Array<ImageEdit> }, Array<LibraryBatchFailure>>;
+  workspace_library_candidates: Command<"library", { libraryId: string; text: string; lang: string; limit: number; safeMode: boolean }, Array<Candidate>>;
+  workspace_resolve: Command<"library", { input: SearchInput; lang: string; safeMode: boolean }, ConditionTree>;
+  workspace_select_all: Command<"library", { query: WorkspaceQuery; safeMode: boolean; selectedIds?: Array<string> | null }, Array<WorkspaceCard>>;
+  workspace_selection_chunk: Command<"library", { query: WorkspaceQuery; safeMode: boolean; start?: [number, number] | null; compact?: boolean | null; leadingCursor?: boolean | null }, ArrayBuffer | number[]>;
+  workspace_sidebar: Command<"library", { libraryId: string; safeMode: boolean }, Sidebar>;
+  workspace_source_group: Command<"library", { target: WorkspaceSourceTarget; safeMode: boolean; groupId: string; shown?: ScreenRect | null }, ReferenceGroup>;
+  workspace_status: Command<"library", { safeMode: boolean }, WorkspaceStatus>;
+  workspace_tag_groups: Command<"library", { libraryId: string; lang: string; safeMode: boolean }, Array<TagGroupView>>;
+};
+
+const call = bind<WorkspaceCommands>("library");
+export const workspace = {
+  catalogImageTags: call("catalog_image_tags"),
+  image: call("image"),
+  workspaceBrowse: call("workspace_browse"),
+  workspaceCandidates: call("workspace_candidates"),
+  workspaceCard: call("workspace_card"),
+  workspaceDirectories: call("workspace_directories"),
+  workspaceEditSources: call("workspace_edit_sources"),
+  workspaceLibraryCandidates: call("workspace_library_candidates"),
+  workspaceResolve: call("workspace_resolve"),
+  workspaceSelectAll: call("workspace_select_all"),
+  workspaceSelectionChunk: call("workspace_selection_chunk"),
+  workspaceSidebar: call("workspace_sidebar"),
+  workspaceSourceGroup: call("workspace_source_group"),
+  workspaceStatus: call("workspace_status"),
+  workspaceTagGroups: call("workspace_tag_groups"),
+};

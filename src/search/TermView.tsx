@@ -6,7 +6,7 @@ import { RatingName, ratingName, TagMarks, tagName } from "./tagLabel";
 import { i18n } from "../i18n";
 import { useTranslation } from "react-i18next";
 import { Tip } from "../ui/Tip";
-import { Plus, X } from "lucide-react";
+import { Plus, X } from "kubai-icons-react/line";
 
 /** 文字项也匹配的标签与分级，鼠标悬停时显示，画师能看见文字查到了什么。 */
 function termTitle(term: Term) {
@@ -82,8 +82,9 @@ export function TermView({
                   type="button"
                   className="k-token-action is-20 is-condition-action"
                   aria-label={t("similar.dismissLabel", { name: tagName(s.tag) })}
+                  data-kubai-trigger
                 >
-                  <X size={12} strokeWidth={2} aria-hidden="true" />
+                  <X size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />
                 </button>,
               )}
             </span>
@@ -99,8 +100,9 @@ export function TermView({
             type="button"
             className="k-token-action is-20 is-condition-action"
             aria-label={t("similar.addLabel", { name: tagName(sole) })}
+            data-kubai-trigger
           >
-            <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
+            <Plus size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
           </button>,
         )}
     </>

@@ -15,7 +15,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => cssWidth });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: () =>
       workspacePage(Array.from({ length: 40 }, (_, i) => ({ id: String(i), width: 100, height: 100 }))),
   });
@@ -26,7 +26,7 @@ afterEach(() => {
 
 /** 墙上第一张卡片缩略图地址里的档位（`L1/0/档位`）。 */
 const shownTier = () =>
-  Number(document.querySelector<HTMLImageElement>(".wall .card img")!.getAttribute("src")!.split("/").at(-1));
+  Number(new URL(document.querySelector<HTMLImageElement>(".wall .card img")!.src).pathname.split("/").at(-1));
 
 async function wallAt(scale: number) {
   cssWidth = SCREEN_WIDTH / scale;

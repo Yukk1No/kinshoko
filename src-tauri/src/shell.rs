@@ -21,13 +21,15 @@ use crate::command_error::CommandError;
 use crate::data_dirs::SharedWebview as _;
 use crate::desktop;
 
+pub mod window_pages;
 mod window_state;
+use window_pages::{Seed, WindowPage};
 use window_state::Placement;
 #[cfg(windows)]
 mod windows_autostart;
 
 /// 主窗口的标签，与 `tauri.conf.json` 一致。
-pub const MAIN_WINDOW: &str = "main";
+pub const MAIN_WINDOW: &str = window_pages::MAIN.label;
 
 /// 开机自启时附带的参数：带着它启动时只进托盘，不打开主窗口。
 pub const AUTOSTART_ARG: &str = "--autostart";
@@ -71,7 +73,8 @@ impl Shell {
 
 /// 打开设置、注册快捷键、按设置同步开机自启。在 `setup` 里调用一次。
 pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let mut settings = AppSettings::open(crate::data_dirs::app_data(app).settings())?;
+    // 资料库插件装配时已经读过一次设置，接着用那份，不再读盘。
+    let mut settings = crate::library::boot_settings(app)?;
     // 在装上新版本之前记下按本构建推定的更新通道（#204）。
     if let Err(e) = settings.remember_update_channel() {
         crate::run_log::warn("记下更新通道失败", e);
@@ -223,6 +226,29 @@ pub fn observe_main_window(app: &AppHandle, save: bool) {
     }
 }
 
+/// 核心预先写给页面的值（#147）：窗口清单里这个页面要的那几项，作为建窗口时的
+/// `initialization_script`。页面首帧就按它们排版、取文案，不等命令往返；英文界面的辅助窗口
+/// 因此不先闪一下中文。
+pub fn window_seed(app: &AppHandle, page: &WindowPage) -> String {
+    let mut seed = String::new();
+    for item in page.seeds {
+        match item {
+            Seed::UiScale => {
+                let percent = app
+                    .try_state::<UiScaleState>()
+                    .and_then(|state| state.0.lock().ok().map(|scale| scale.percent()))
+                    .unwrap_or(100);
+                seed.push_str(&format!("window.__KINSHOKO_UI_SCALE__ = {percent};"));
+            }
+            Seed::Lang => {
+                let lang = serde_json::to_string(interface_lang::current()).expect("lang JSON");
+                seed.push_str(&format!("window.__KINSHOKO_INTERFACE_LANG__ = {lang};"));
+            }
+        }
+    }
+    seed
+}
+
 /// 打开主窗口；关闭后 WebView 已销毁，这里按配置重新建一个。
 ///
 /// 新建的窗口先不显示，套上界面缩放再显示，首帧就是保存的档位。
@@ -251,11 +277,7 @@ pub fn open_main_window(app: &AppHandle) {
         .and_then(|state| state.0.lock().ok().map(|scale| scale.clone()));
     let factor = scale.as_ref().map_or(1.0, UiScale::factor);
     // 档位也预先写给页面：图片墙首帧就按它排，不等 `ui_scale` 命令。界面语言同样，首帧就是它。
-    let seed = format!(
-        "window.__KINSHOKO_UI_SCALE__ = {}; window.__KINSHOKO_INTERFACE_LANG__ = \"{}\";",
-        scale.as_ref().map_or(100, UiScale::percent),
-        interface_lang::current()
-    );
+    let seed = window_seed(app, &window_pages::MAIN);
     #[cfg(windows)]
     let seed = format!("{seed}{}", crate::file_drop::initialization_script(app));
     let placement = *crate::sync::lock(&app.state::<MainWindowState>().0);

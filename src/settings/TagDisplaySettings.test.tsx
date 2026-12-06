@@ -11,10 +11,11 @@ function backend() {
   let saved: TagDisplay = { style: "bands", high: 0.8, low: 0.4 };
   const sent: TagDisplay[] = [];
   const view = (): ShellSettingsView => shellSettings({ autostart: true, tagDisplay: saved });
-  fakeBackend({
+  fakeBackend.typed({
     shell_settings: view,
-    "change_setting:tagDisplay": (args) => {
-      const display = (args as { display: TagDisplay }).display;
+    change_setting: ({ change }) => {
+      if (change.kind !== "tagDisplay") throw new Error(`unexpected setting change: ${change.kind}`);
+      const display = change.display;
       sent.push(display);
       if (display.low >= display.high) throw { code: "message", message: "低档上限要小于高档下限，且都在 0 到 1 之间" };
       saved = display;
@@ -60,11 +61,12 @@ describe("设置：标签外观", () => {
     let saved: TagDisplay = { style: "bands", high: 0.8, low: 0.4 };
     const waiting: (() => void)[] = [];
     const view = (tagDisplay: TagDisplay): ShellSettingsView => shellSettings({ autostart: true, tagDisplay });
-    fakeBackend({
+    fakeBackend.typed({
       shell_settings: () => view(saved),
-      "change_setting:tagDisplay": (args) => {
+      change_setting: ({ change }) => {
+        if (change.kind !== "tagDisplay") throw new Error(`unexpected setting change: ${change.kind}`);
         // 按收到的顺序写入，回复要等测试放行。
-        saved = (args as { display: TagDisplay }).display;
+        saved = change.display;
         const reply = view(saved);
         return new Promise<ShellSettingsView>((resolve) => waiting.push(() => resolve(reply)));
       },
@@ -91,10 +93,11 @@ describe("设置：标签外观", () => {
     let saved: TagDisplay = { style: "bands", high: 0.8, low: 0.4 };
     const waiting: (() => void)[] = [];
     const view = (): ShellSettingsView => shellSettings({ autostart: true, tagDisplay: saved });
-    fakeBackend({
+    fakeBackend.typed({
       shell_settings: view,
-      "change_setting:tagDisplay": (args) => {
-        const display = (args as { display: TagDisplay }).display;
+      change_setting: ({ change }) => {
+        if (change.kind !== "tagDisplay") throw new Error(`unexpected setting change: ${change.kind}`);
+        const display = change.display;
         return new Promise<ShellSettingsView>((resolve) =>
           waiting.push(() => {
             saved = display;
@@ -122,14 +125,15 @@ describe("设置：标签外观", () => {
     let saved: TagDisplay = { style: "bands", high: 0.8, low: 0.4 };
     const view = (): ShellSettingsView => shellSettings({ autostart: true, tagDisplay: saved });
     let failNext = true;
-    fakeBackend({
+    fakeBackend.typed({
       shell_settings: view,
-      "change_setting:tagDisplay": (args) => {
+      change_setting: ({ change }) => {
+        if (change.kind !== "tagDisplay") throw new Error(`unexpected setting change: ${change.kind}`);
         if (failNext) {
           failNext = false;
           throw { code: "message", message: "无法写入设置文件" };
         }
-        saved = (args as { display: TagDisplay }).display;
+        saved = change.display;
         return view();
       },
     });

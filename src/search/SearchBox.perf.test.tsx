@@ -31,7 +31,7 @@ afterEach(() => {
 
 describe("SearchBox 与 SaveDestinationProvider 性能", () => {
   it("空条件时不调用 chipsThatFit，有条件时无关重渲染不重复测量", () => {
-    fakeBackend();
+    fakeBackend.typed();
     const spy = vi.spyOn(fitChips, "chipsThatFit").mockReturnValue(Infinity);
 
     function Harness({ input }: { input: SearchInput }) {
@@ -70,7 +70,7 @@ describe("SearchBox 与 SaveDestinationProvider 性能", () => {
   });
 
   it("界面语言变化时重新测量条件宽度", async () => {
-    fakeBackend();
+    fakeBackend.typed();
     const spy = vi.spyOn(fitChips, "chipsThatFit").mockReturnValue(Infinity);
     render(
       <SearchBox
@@ -102,7 +102,7 @@ describe("SearchBox 与 SaveDestinationProvider 性能", () => {
   it("连续快速击键合并为一次候选请求，清空输入立即隐藏候选且不发请求", async () => {
     vi.useFakeTimers();
     const candidate: Candidate = { tag: sampleTag, via: null, count: 1 };
-    const fake = fakeBackend({
+    const fake = fakeBackend.typed({
       workspace_candidates: [candidate],
       rating_candidates: [],
     });
@@ -154,7 +154,7 @@ describe("SearchBox 与 SaveDestinationProvider 性能", () => {
   });
 
   it("SaveDestinationProvider 在无关状态变更时保持 Context 引用稳定", async () => {
-    fakeBackend({
+    fakeBackend.typed({
       workspace_directories: {
         status: { revision: "r1", libraries: [] },
         providers: [],

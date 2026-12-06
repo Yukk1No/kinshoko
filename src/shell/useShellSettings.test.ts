@@ -15,12 +15,13 @@ describe("标签外观草稿", () => {
     const sent: TagDisplay[] = [];
     let failNextTag = true;
     backend({
-      "change_setting:tagDisplay": (args) => {
-        const display = (args as { display: TagDisplay }).display;
+      change_setting: ({ change }) => {
+        if (change.kind !== "tagDisplay") throw new Error(`unexpected setting change: ${change.kind}`);
+        const display = change.display;
         sent.push(display);
         const fail = failNextTag;
         failNextTag = false;
-        return new Promise((resolve, reject) =>
+        return new Promise<ShellSettingsView>((resolve, reject) =>
           replies.tag.push(() => (fail ? reject("无法写入设置文件") : resolve({ ...backup, tagDisplay: display }))),
         );
       },

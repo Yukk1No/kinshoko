@@ -56,6 +56,24 @@ describe("预取顺序", () => {
 });
 
 describe("预取队列", () => {
+  it("resumes only the latest viewport when a selection is replaced or cancelled", async () => {
+    const load = vi.fn(() => Promise.resolve());
+    const prefetch = createPrefetcher({ load });
+    const releaseFirst = prefetch.limitWhile(() => true);
+    prefetch.want(["old"]);
+    let pending = true;
+    const releaseSecond = prefetch.limitWhile(() => pending);
+    prefetch.want(["new"]);
+    releaseFirst();
+    expect(load.mock.calls).toEqual([["old"]]);
+    pending = false;
+    prefetch.want(["current"]);
+    expect(load.mock.calls).toEqual([["old"], ["current"]]);
+    await Promise.resolve();
+    releaseSecond();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("同时最多解码几张；新的请求替换还没开始的旧请求；已取过的不再取", async () => {
     const started: string[] = [];
     const finish: (() => void)[] = [];

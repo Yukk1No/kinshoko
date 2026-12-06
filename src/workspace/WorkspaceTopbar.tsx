@@ -1,6 +1,6 @@
 import { memo, useMemo, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { PanelLeftOpen, PanelRight } from "lucide-react";
+import { PanelLeftOpen, PanelRight } from "kubai-icons-react/line";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { ImportMenu, type ImportControl } from "../library/ImportMenu";
 import { SearchBox } from "../search/SearchBox";
@@ -87,8 +87,14 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
       <header className="topbar" data-tauri-drag-region>
         {!paneOpen && (
           <Tip label={t("expandPane")} keys="Ctrl+B">
-            <button type="button" className="k-icon-btn" onClick={onPaneToggle} aria-label={t("expandPane")}>
-              <PanelLeftOpen size={16} aria-hidden="true" />
+            <button
+              type="button"
+              className="k-icon-btn"
+              onClick={onPaneToggle}
+              aria-label={t("expandPane")}
+              data-kubai-trigger
+            >
+              <PanelLeftOpen size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
             </button>
           </Tip>
         )}
@@ -133,8 +139,9 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
                 className="k-icon-btn"
                 aria-label={t("viewer:tools.showInspector")}
                 onClick={toggleInspector}
+                data-kubai-trigger
               >
-                <PanelRight size={16} aria-hidden="true" />
+                <PanelRight size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
               </button>
             </Tip>
             <WinCtrls />

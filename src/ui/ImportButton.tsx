@@ -1,4 +1,4 @@
-import { ChevronDown, Download, FileImage, FolderOpen, ListChecks } from "lucide-react";
+import { ChevronDown, Download, FileImage, FolderOpen, ListChecks } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Menu, MenuItem, MenuPopup } from "./Menu";
 import { Tip } from "./Tip";
@@ -51,23 +51,33 @@ export function ImportButton({
           aria-label={busy ? t("busyLabel") : t("label")}
           aria-busy={busy || undefined}
           disabled={busy && !onShowTasks}
+          data-kubai-trigger
         >
-          <Download size={18} strokeWidth={1.75} aria-hidden="true" />
-          <ChevronDown className="k-import-chev" size={14} aria-hidden="true" />
+          <Download size={18} strokeWidth={1.75} aria-hidden="true" trigger="parent" />
+          <ChevronDown className="k-import-chev" size={14} aria-hidden="true" trigger="none" strokeWidth={1.75} />
         </Menu.Trigger>
       </Tip>
       <MenuPopup align="end" sideOffset={8} width={220}>
-        <MenuItem icon={<FileImage size={14} />} kbd="Ctrl O" disabled={busy || !canStart} onClick={onFiles}>
+        <MenuItem
+          icon={<FileImage size={14} trigger="parent" strokeWidth={1.75} />}
+          kbd="Ctrl O"
+          disabled={busy || !canStart}
+          onClick={onFiles}
+        >
           {t("files")}
         </MenuItem>
-        <MenuItem icon={<FolderOpen size={14} />} disabled={busy || !canStart} onClick={onFolder}>
+        <MenuItem
+          icon={<FolderOpen size={14} trigger="parent" strokeWidth={1.75} />}
+          disabled={busy || !canStart}
+          onClick={onFolder}
+        >
           {t("folder")}
         </MenuItem>
         <MenuItem icon={<EagleMark />} disabled={busy || eagleBusy || !canStart} onClick={onEagle}>
           {eagleBusy ? t("findingEagle") : t("eagle")}
         </MenuItem>
         {onShowTasks && (
-          <MenuItem icon={<ListChecks size={14} />} onClick={onShowTasks}>
+          <MenuItem icon={<ListChecks size={14} trigger="parent" strokeWidth={1.75} />} onClick={onShowTasks}>
             {t("tasks")}
           </MenuItem>
         )}

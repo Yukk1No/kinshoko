@@ -3,29 +3,17 @@ import { useTranslation } from "react-i18next";
 import type { UpdateChannel } from "./bindings/UpdateChannel";
 import type { UpdateProgress } from "./bindings/UpdateProgress";
 import type { UpdateStatus } from "./bindings/UpdateStatus";
-import { CircleCheck, Download, FlaskConical, Info, RefreshCw } from "lucide-react";
+import { CircleCheck, Download, Flask, Info, RotateCw } from "kubai-icons-react/line";
 import { Segmented } from "./ui/Segmented";
 import { NOTICE_ORDER, useToast, type ToastOptions } from "./ui/Toast";
 import { SettingsGroup, SettingsRow, StatusPill } from "./ui/SettingsList";
-import { checkUpdate, installUpdate, onUpdateChannelChanged, onUpdateProgress, updateStatus } from "./ipc";
+import { checkUpdate, installUpdate } from "./ipc";
 import { CommandFailure, describeCommandError, errorText } from "./ipc/commandError";
-import { createBackendMirror } from "./ipc/backendMirror";
 import { useBackendMirror } from "./ipc/useBackendMirror";
+import { UPDATE_PROGRESS_KEY, UPDATE_STATUS_KEY, updateProgressMirror, updateStatusMirror } from "./state/update";
 import { i18n } from "./i18n";
 import { formatBytes } from "./i18n/format";
 import { logFailure } from "./runLog";
-
-const UPDATE_STATUS_KEY = "update-status";
-const UPDATE_PROGRESS_KEY = "update-progress";
-
-/**
- * 更新状态的后端镜像（#761）：设置页与主窗口通知共享上次检查结果。
- * 换通道事件不携带状态；后端已先把旧结果作废，镜像失效后重读。
- */
-const updateStatusMirror = createBackendMirror<typeof UPDATE_STATUS_KEY, UpdateStatus>({
-  read: () => updateStatus(),
-  listen: (invalidate) => onUpdateChannelChanged(() => invalidate(UPDATE_STATUS_KEY)),
-});
 
 function acceptUpdateStatus(status: UpdateStatus) {
   updateStatusMirror.accept(UPDATE_STATUS_KEY, status);
@@ -34,14 +22,6 @@ function acceptUpdateStatus(status: UpdateStatus) {
 function useUpdateStatus() {
   return useBackendMirror(updateStatusMirror, UPDATE_STATUS_KEY);
 }
-
-type UpdateProgressValue = { current: UpdateProgress | null };
-
-/** 下载进度镜像：只有正在安装时订阅；事件携带这一刻的完整进度。 */
-const updateProgressMirror = createBackendMirror<typeof UPDATE_PROGRESS_KEY, UpdateProgressValue>({
-  read: async () => ({ current: null }),
-  listen: (_invalidate, accept) => onUpdateProgress((progress) => accept(UPDATE_PROGRESS_KEY, { current: progress })),
-});
 
 function useUpdateProgress(enabled: boolean) {
   return useBackendMirror(updateProgressMirror, UPDATE_PROGRESS_KEY, enabled).value?.current ?? null;
@@ -126,7 +106,7 @@ export function UpdateSection({
 
   const pill =
     status.state === "upToDate" ? (
-      <StatusPill tone="ok" icon={<CircleCheck size={12} aria-hidden="true" />}>
+      <StatusPill tone="ok" icon={<CircleCheck size={12} strokeWidth={2} trigger="none" aria-hidden="true" />}>
         {t("upToDate")}
       </StatusPill>
     ) : status.state === "available" ? (
@@ -136,12 +116,16 @@ export function UpdateSection({
     ) : null;
   return (
     <SettingsGroup label={t("group")}>
-      <SettingsRow icon={<Info size={16} />} title={t("currentVersion")} meta={version ?? "Kinshoko"}>
+      <SettingsRow
+        icon={<Info size={16} strokeWidth={1.75} trigger="none" />}
+        title={t("currentVersion")}
+        meta={version ?? "Kinshoko"}
+      >
         {pill}
       </SettingsRow>
       {status.state === "manual" ? (
         <SettingsRow
-          icon={<Download size={16} />}
+          icon={<Download size={16} strokeWidth={1.75} trigger="none" />}
           title={t("manual.title")}
           hint={t("manual.hint")}
           below={
@@ -159,7 +143,7 @@ export function UpdateSection({
         </SettingsRow>
       ) : status.state === "disabled" ? (
         <SettingsRow
-          icon={<Download size={16} />}
+          icon={<Download size={16} strokeWidth={1.75} trigger="none" />}
           title={t("automatic.title")}
           meta={t("automatic.disabled")}
           below={<p className="k-description is-spaced">{describeCommandError(status.message)}</p>}
@@ -168,7 +152,7 @@ export function UpdateSection({
         <>
           {channel !== undefined && onChannel && (
             <SettingsRow
-              icon={<FlaskConical size={16} />}
+              icon={<Flask size={16} strokeWidth={1.75} trigger="none" />}
               title={t("channel.title")}
               hint={channel === "beta" ? t("channel.betaHint") : t("channel.stableHint")}
             >
@@ -185,7 +169,7 @@ export function UpdateSection({
           )}
           {status.state === "available" && (
             <SettingsRow
-              icon={<Download size={16} />}
+              icon={<Download size={16} strokeWidth={1.75} trigger="none" />}
               title={t("install.title", { version: status.version })}
               meta={installing ? progressText(progress) : undefined}
               below={status.notes && <p className="k-description is-spaced update-notes">{status.notes}</p>}
@@ -198,7 +182,7 @@ export function UpdateSection({
             </SettingsRow>
           )}
           <SettingsRow
-            icon={<RefreshCw size={16} />}
+            icon={<RotateCw size={16} strokeWidth={1.75} trigger="none" />}
             title={t("check.title")}
             below={
               (status.state === "failed" || error !== null) && (

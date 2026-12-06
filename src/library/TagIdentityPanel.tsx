@@ -7,7 +7,7 @@ import { describeCommandError, errorText } from "../ipc/commandError";
 import { correctTagMapping, onSafeModeSetting, publishTagDefinitions } from "../ipc";
 
 import { libraryPathHint } from "./library-path";
-import { acceptTagCatalog, invalidateTagCatalog, useTagCatalog } from "./tagCatalogMirrors";
+import { acceptTagCatalog, invalidateTagCatalog, useTagCatalog } from "../state/tagCatalog";
 import { Select } from "../ui/Select";
 import { useToast } from "../ui/Toast";
 import { useUiLang } from "../i18n";

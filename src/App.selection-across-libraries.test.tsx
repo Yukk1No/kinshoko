@@ -328,7 +328,7 @@ it("全选后在查看器换图，返回墙上能删除当前选中的图", asyn
 
 function start() {
   const first = page.cards[0];
-  backend(library, clean, {
+  const fake = backend(library, clean, {
     workspace_browse: () =>
       wallPage({
         ...page,
@@ -355,6 +355,7 @@ function start() {
     };
   };
   render(<App />);
+  return fake;
 }
 
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-id="${id}"]`)!;
@@ -372,6 +373,23 @@ const bar = () =>
 const settled = () => new Promise((done) => setTimeout(done, 1000));
 
 describe("多选悬浮栏：选择跨图库", () => {
+  it("两库整理写回期间另选两张，只清除提交时的选择", async () => {
+    const pending = Promise.withResolvers<never[]>();
+    const fake = start();
+    fake.on("workspace_edit_sources", () => pending.promise);
+    await screen.findAllByRole("img");
+    pick("a", "x");
+    fireEvent.click(within(await bar()).getByRole("button", { name: "移到回收站，Del" }));
+    await waitFor(() => expect(sent("workspace_edit_sources")).toHaveLength(1));
+    fireEvent.click(card("b"));
+    fireEvent.click(card("m"), { ctrlKey: true });
+    expect(card("b").getAttribute("aria-selected")).toBe("true");
+    expect(card("m").getAttribute("aria-selected")).toBe("true");
+    await act(async () => pending.resolve([]));
+    expect(card("b").getAttribute("aria-selected")).toBe("true");
+    expect(card("m").getAttribute("aria-selected")).toBe("true");
+  });
+
   it("加选另一个图库的图，悬浮栏留下，读数跟上，文件夹操作禁用", async () => {
     start();
     await screen.findAllByRole("img");

@@ -46,6 +46,8 @@ mod image_api;
 pub(crate) mod image_set;
 mod import;
 mod lens;
+#[path = "thumbnail/media_cache_pack.rs"]
+pub(crate) mod media_cache_pack;
 mod mutation;
 mod package;
 mod permanent_delete;
@@ -73,7 +75,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, RwLock};
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::OptionalExtension;
 
 use crate::session::PublicationGate;
 
@@ -108,6 +110,7 @@ pub use lens::{ReferenceImage, ReferenceLens};
 pub use package::{ImageSnapshot, PackageOrigin, SnapshotTag};
 pub use permanent_delete::PermanentDeletePreview;
 pub use rating::{ContentRating, ImageRating, RatingFact, SafeMode, SafeModeScope, TaggingResult};
+pub use recovery::OrphanScanStatus;
 pub use save::SaveDestination;
 pub use sidebar::Sidebar;
 pub use source_names::{UND, compose as compose_names, detect_lang};
@@ -156,10 +159,11 @@ pub(crate) struct Inner {
     info: LibraryInfo,
     writer: Writer,
     readers: Readers,
+    tracks_eagle_paths: bool,
     match_cache: Mutex<Option<provider::CachedMembership>>,
     text_matches: Mutex<Option<provider_text::TextMatches>>,
     hub: Hub,
-    recovery: RecoveryReport,
+    recovery: recovery::Recovery,
     translations: RwLock<Arc<tags::TranslationIndex>>,
     package_publication_gate: RwLock<PublicationGate>,
     /// 安全模式的开关与范围（[`SafeMode::encode`]）；打开资料库时默认开启、默认范围。
@@ -232,19 +236,8 @@ impl Library {
         std::fs::create_dir_all(root.join(ORIGINALS_DIR))?;
         std::fs::create_dir_all(root.join(STAGING_DIR))?;
 
-        let conn = store::open_db(&root.join(DB_FILE))?;
-        // 新库没有旧的占位图文件要清（#313），不留清理标记：打开时后台不必再扫、再写库。
-        conn.execute_batch("DROP TABLE IF EXISTS placeholder_files_pending;")?;
-        conn.execute(
-            "INSERT INTO library (id, name, format_version, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![
-                uuid::Uuid::new_v4().simple().to_string(),
-                name,
-                FORMAT_VERSION,
-                now_ms()
-            ],
-        )?;
-        Self::start(root, conn, RecoveryReport::default())
+        let conn = store::create_db(&root.join(DB_FILE), name)?;
+        Self::start(root, conn, recovery::Recovery::default())
     }
 
     /// 打开已有资料库。
@@ -258,7 +251,10 @@ impl Library {
         std::fs::create_dir_all(root.join(STAGING_DIR))?;
         // 先对账，再启动读写。
         let recovery = recovery::reconcile(&mut conn, root)?;
-        let library = Self::start(root, conn, recovery)?;
+        let library_id = conn.query_row("SELECT id FROM library", [], |r| r.get(0))?;
+        let inventory =
+            recovery::Recovery::start(std::path::absolute(root)?, library_id, recovery)?;
+        let library = Self::start(root, conn, inventory)?;
         // 早于 #110 导入、或缓存被清掉的图：在后台补生成占位图，补齐前界面退回中性底色。
         let inner = Arc::downgrade(&library.inner);
         let _ = std::thread::Builder::new()
@@ -269,13 +265,13 @@ impl Library {
 
     /// 本次打开时的对账结果：撤回了哪些中断的导入项、有哪些未知的孤立原文件。
     pub fn recovery(&self) -> &RecoveryReport {
-        &self.inner.recovery
+        self.inner.recovery.report()
     }
 
     fn start(
         root: &Path,
         conn: rusqlite::Connection,
-        recovery: RecoveryReport,
+        recovery: recovery::Recovery,
     ) -> Result<Library, Error> {
         let info = conn
             .query_row("SELECT id, name FROM library", [], |row| {
@@ -295,7 +291,7 @@ impl Library {
                 .name("kinshoko-stale-thumbnails".into())
                 .spawn(move || thumbnail::remove_stale(&root));
         }
-        let readers = Readers::open(&root.join(DB_FILE), READERS)?;
+        let readers = Readers::current(&root.join(DB_FILE), READERS)?;
         Ok(Library {
             save_destination: None,
             inner: Arc::new(Inner {
@@ -306,6 +302,7 @@ impl Library {
                 root,
                 writer: Writer::spawn(conn),
                 readers,
+                tracks_eagle_paths: true,
                 match_cache: Default::default(),
                 text_matches: Default::default(),
                 hub: Hub::default(),

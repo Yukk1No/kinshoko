@@ -2,7 +2,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { emit } from "@tauri-apps/api/event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Received } from "../bindings/Received";
-import type { WorkPages } from "../bindings/WorkPages";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { inspectWork, openPanelMenu } from "../test/pixiv";
 import { tipText } from "../test/tip";
@@ -119,7 +118,7 @@ describe("已收账本", () => {
         revision: "test",
         libraries: [
           { library: { id: "L", name: "参考库", root: "C:/l" }, unavailable: null },
-          { library: { id: "B", name: "草稿库", root: "E:/b" }, unavailable: { code: "notALibrary" } },
+          { library: { id: "B", name: "草稿库", root: "E:/b" }, unavailable: { code: "notALibrary", path: "E:/b" } },
         ],
       },
       registrationOrder: [],
@@ -142,8 +141,8 @@ describe("已收账本", () => {
     renderWith();
     const panel = await inspectWork("作品1，画师");
     await waitFor(() => expect(within(panel).getByText("「参考库」")).toBeTruthy());
-    db.fake.on("subscription_collected", (args: Record<string, unknown>) =>
-      received(args.works as WorkPages[], db.stored).map(
+    db.fake.on("subscription_collected", (args) =>
+      received(args.works, db.stored).map(
         (row): Received => ({ ...row, libraries: row.libraries.map((l) => ({ ...l, name: "人体参考" })) }),
       ),
     );

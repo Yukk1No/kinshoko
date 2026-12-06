@@ -16,7 +16,7 @@ import { TagChip } from "../tags/TagChip";
 import { UntranslatedRename } from "../tags/UntranslatedRename";
 import { useTagDisplay } from "../tags/TagDisplayContext";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
-import { AtSign, Ban, Check, Plus, Sparkles, Tags, Undo2 } from "lucide-react";
+import { AtSign, Ban, Check, Plus, Sparkles, Tags, Undo2 } from "kubai-icons-react/line";
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
 import { AliasEditor } from "./TagAliasEditor";
@@ -146,8 +146,9 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
             aria-label={t("panel.rejectLabel", { name })}
             aria-keyshortcuts="Alt+Enter"
             onClick={() => decide("reject", byId(tag))}
+            data-kubai-trigger
           >
-            <Ban size={14} aria-hidden="true" />
+            <Ban size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
           </button>
         </Tip>
         {ids.length > 1 && (
@@ -159,8 +160,9 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
               aria-label={t("panel.clearLabel", { name })}
               aria-keyshortcuts="Shift+Enter"
               onClick={() => decide("clear", byId(tag))}
+              data-kubai-trigger
             >
-              <Undo2 size={14} aria-hidden="true" />
+              <Undo2 size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
             </button>
           </Tip>
         )}
@@ -198,8 +200,9 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
             aria-label={t("panel.clearLabel", { name: query })}
             aria-keyshortcuts="Shift+Enter"
             onClick={() => decide("clear")}
+            data-kubai-trigger
           >
-            <Undo2 size={14} aria-hidden="true" />
+            <Undo2 size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
           </button>
         </Tip>
       )}
@@ -238,8 +241,9 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
                 className="k-tag-tip-btn"
                 aria-label={t("panel.clearLabel", { name })}
                 onClick={() => decide("clear", byId(tag))}
+                data-kubai-trigger
               >
-                <Undo2 size={12} aria-hidden="true" />
+                <Undo2 size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
                 <span className="k-label">{t("panel.revert")}</span>
               </button>
             ) : (
@@ -248,8 +252,9 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
                 className="k-tag-tip-btn"
                 aria-label={t("panel.keepLabel", { name })}
                 onClick={() => decide("add", byId(tag))}
+                data-kubai-trigger
               >
-                <Check size={12} aria-hidden="true" />
+                <Check size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
                 <span className="k-label">{t("panel.keep")}</span>
               </button>
             )}
@@ -258,8 +263,9 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
               className="k-tag-tip-btn"
               aria-label={t("panel.rejectLabel", { name })}
               onClick={() => decide("reject", byId(tag))}
+              data-kubai-trigger
             >
-              <Ban size={12} aria-hidden="true" />
+              <Ban size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
               <span className="k-label">{t("panel.reject")}</span>
             </button>
             <button
@@ -267,8 +273,9 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
               className="k-tag-tip-btn"
               aria-label={t("panel.aliasesLabel", { name })}
               onClick={() => setAliasFor(tag)}
+              data-kubai-trigger
             >
-              <AtSign size={12} aria-hidden="true" />
+              <AtSign size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
               <span className="k-label">{t("panel.aliases")}</span>
             </button>
           </>
@@ -321,7 +328,7 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
         aria-busy={single !== null && (tags === null || stale)}
       >
         <h4>
-          <Tags size={13} aria-hidden="true" />
+          <Tags size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
           {t("panel.title")}
         </h4>
         {tags && (
@@ -330,7 +337,9 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
               ? groupByStanding(general).map((group) => (
                   <div key={group.kind} className="k-tag-group">
                     <p className="k-tags-sub">
-                      {group.kind === "model" && <Sparkles size={12} aria-hidden="true" />}
+                      {group.kind === "model" && (
+                        <Sparkles size={12} aria-hidden="true" trigger="none" strokeWidth={2} />
+                      )}
                       {t(`panel.group.${group.kind}`)}
                     </p>
                     <ul
@@ -380,8 +389,9 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
                             className="k-token-action is-20 is-restore"
                             aria-label={t("panel.clearLabel", { name })}
                             onClick={() => decide("clear", byId(tag))}
+                            data-kubai-trigger
                           >
-                            <Undo2 size={12} aria-hidden="true" />
+                            <Undo2 size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
                           </button>
                         </Tip>
                       </li>
@@ -398,7 +408,7 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
             label={t("panel.field")}
             placeholder={t("panel.placeholder")}
             value={text}
-            leading={<Plus size={16} aria-hidden="true" />}
+            leading={<Plus size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
             options={addOptions}
             empty={query && ready && found.length === 0 ? t("panel.noMatch") : undefined}
             onValueChange={setText}
