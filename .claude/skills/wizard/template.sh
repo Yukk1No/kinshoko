@@ -89,8 +89,8 @@ confirm() {
   [[ "$reply" =~ ^[Yy] ]]
 }
 
-# _existing KEY: current value of KEY in ENV_FILE, if any, with write_env's single
-# quotes or a plain dotenv double-quoted value undone.
+# _existing KEY: current value of KEY in ENV_FILE, if any, with the surrounding
+# quotes removed. Also decodes apostrophes written by the upstream v1.3.2 template.
 _existing() {
   [[ -f "$ENV_FILE" ]] || return 1
   local line value sq="'\\''"; line=$(grep -E "^${1}=" "$ENV_FILE" | tail -n1) || return 1
@@ -134,15 +134,28 @@ ask_secret() {
   printf -v "$key" '%s' "$input"
 }
 
-# write_env KEY VALUE upserts KEY='VALUE' into ENV_FILE (replaces any existing
-# line) and sets $KEY. Idempotent. Creates ENV_FILE at mode 0600; writes through
-# a symlink and keeps an existing file's mode.
+# write_env KEY VALUE upserts a single-line value readable by dotenv and Bash,
+# then sets $KEY. Creates ENV_FILE at mode 0600 and preserves an existing file's
+# mode, including when writing through a symlink.
 write_env() {
-  local key="$1" value="$2" tmp sq="'\\''"
+  local key="$1" value="$2" quoted tmp
+  if [[ "$value" == *[$'\r\n']* ]]; then
+    warn "$key must be a single-line .env value"
+    return 1
+  fi
+  # Dotenv stops at the closing quote. Use one quoted field that Bash can also read literally.
+  if [[ "$value" != *\'* ]]; then
+    quoted="'$value'"
+  elif [[ "$value" != *[\\\$\`\"]* ]]; then
+    quoted="\"$value\""
+  else
+    warn "dotenv and Bash read this value for $key differently. Set it with the consuming tool."
+    return 1
+  fi
   [[ -e "$ENV_FILE" ]] || (umask 077 && : > "$ENV_FILE")
   tmp=$(mktemp)
   grep -vE "^${key}=" "$ENV_FILE" > "$tmp" || true
-  printf "%s='%s'\n" "$key" "${value//\'/$sq}" >> "$tmp"
+  printf '%s=%s\n' "$key" "$quoted" >> "$tmp"
   cat "$tmp" > "$ENV_FILE"
   rm -f "$tmp"
   printf -v "$key" '%s' "$value"
