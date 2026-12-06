@@ -8,6 +8,7 @@ pub use import_preview::{
 mod source;
 pub use source::{WorkspaceSourceBatch, WorkspaceSourceTarget, group_sources};
 mod browse;
+use crate::search::fast_hash::FastMap;
 use browse::BrowseCache;
 pub use browse::PendingPage;
 mod gate;
@@ -45,10 +46,9 @@ use ts_rs::TS;
 struct Provider {
     registration: LibraryRegistration,
     inventory_digest: String,
-    images: Vec<ProviderImage>,
-    image_ids: std::sync::OnceLock<std::collections::HashMap<String, usize>>,
+    images: snapshot::Images,
     /// Unprojected provider definitions; names are resolved by the shared catalog projection.
-    vocabulary: Option<Vocabulary>,
+    vocabulary: Option<std::sync::Arc<Vocabulary>>,
     list: i64,
     revision: i64,
     /// Rated sources per original, for the cross-library veto (`snapshot::Veto`).
@@ -84,12 +84,13 @@ struct Snapshot {
     wall_proof: String,
     personal_approx: Vec<crate::approx::PersonalApprox>,
     providers: Vec<std::sync::Arc<Provider>>,
-    catalog: CatalogInspection,
+    catalog: std::sync::Arc<CatalogInspection>,
     status: WorkspaceStatus,
     /// 快照所用的安全模式范围（#223）：`adult` 按它算出，快照的修订号也随它变。
     scope: crate::library::SafeModeScope,
     /// 有效分级在安全模式范围内的图（原图字节的 SHA-256）：安全模式开启时被封印。
-    adult: BTreeSet<String>,
+    adult: snapshot::Seals,
+    workspace_version: i64,
     safe_vocabulary: std::sync::OnceLock<Vocabulary>,
     full_vocabulary: std::sync::OnceLock<Vocabulary>,
     safe_management_vocabulary: std::sync::OnceLock<Vocabulary>,
@@ -99,7 +100,7 @@ struct Snapshot {
     safe_resolve_search: std::sync::Mutex<Option<search_index::CachedSearch>>,
     full_resolve_search: std::sync::Mutex<Option<search_index::CachedSearch>>,
     /// 按原图字节 SHA-256 索引全部来源：`(providers 下标, provider.images 下标)`，按需构建并缓存。
-    by_sha256: std::sync::OnceLock<std::collections::HashMap<String, Vec<(usize, usize)>>>,
+    by_sha256: std::sync::OnceLock<FastMap<String, Vec<(usize, usize)>>>,
 }
 impl Snapshot {
     /// Resolve the original bytes only within the addressed, available provider.
@@ -108,15 +109,7 @@ impl Snapshot {
         let provider = self.providers.iter().find(|p| {
             p.registration.library.id == library_id && p.registration.unavailable.is_none()
         })?;
-        let ids = provider.image_ids.get_or_init(|| {
-            provider
-                .images
-                .iter()
-                .enumerate()
-                .map(|(i, image)| (image.id.clone(), i))
-                .collect()
-        });
-        Some(&provider.images[*ids.get(image_id)?].sha256)
+        Some(&provider.images.by_id(image_id)?.sha256)
     }
 
     fn status(&self, safe: bool) -> WorkspaceStatus {
@@ -126,10 +119,12 @@ impl Snapshot {
         }
     }
 
-    pub(super) fn by_sha256(&self) -> &std::collections::HashMap<String, Vec<(usize, usize)>> {
+    pub(super) fn by_sha256(&self) -> &FastMap<String, Vec<(usize, usize)>> {
         self.by_sha256.get_or_init(|| {
-            let mut map: std::collections::HashMap<String, Vec<(usize, usize)>> =
-                std::collections::HashMap::new();
+            let mut map: FastMap<String, Vec<(usize, usize)>> = FastMap::with_capacity_and_hasher(
+                self.providers.iter().map(|p| p.images.len()).sum(),
+                Default::default(),
+            );
             for (provider_index, provider) in self.providers.iter().enumerate() {
                 for (image_index, image) in provider.images.iter().enumerate() {
                     map.entry(image.sha256.clone())

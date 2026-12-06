@@ -34,6 +34,19 @@ fn card(id: u32, library: &str, copies: usize) -> WorkspaceCard {
 }
 
 #[test]
+fn freezing_the_same_rows_keeps_each_handles_membership_independent() {
+    let mut template = FrozenSelection::default();
+    template.push_row(card(7, "a", 1)).unwrap();
+    let mut first = template.fresh_handle();
+    let mut second = template.fresh_handle();
+    assert!(Arc::ptr_eq(&first.leaves, &second.leaves));
+    assert_ne!(first.revision, second.revision);
+    first.view().apply_delta(&["sha-7"], &[]);
+    assert_eq!(first.view().summary().count, 0);
+    assert_eq!(second.view().summary().count, 1);
+}
+
+#[test]
 fn six_figure_wall_uses_one_index_across_unloaded_pages() {
     let mut frozen = FrozenSelection::default();
     for i in 0..100_000 {

@@ -15,11 +15,13 @@ pub(super) struct BrowseCache {
     small: ResultHistory,
     large: ResultHistory,
     builds: usize,
+    frozen: Option<(std::sync::Weak<BrowseResult>, selection::FrozenSelection)>,
 }
 type ResultHistory = std::collections::VecDeque<(String, std::sync::Arc<BrowseResult>)>;
 
 impl BrowseCache {
     pub(super) fn clear_results(&mut self) {
+        self.frozen = None;
         self.small.clear();
         self.large.clear();
     }
@@ -66,12 +68,21 @@ impl Workspace {
             query,
             safe,
         )?;
-        let mut frozen = selection::FrozenSelection::default();
-        for offset in (0..matched.rows.len()).step_by(128) {
-            for row in matched.rows.window(offset, 128) {
-                frozen.push_row(row)?;
+        let frozen = if let Some((rows, template)) = &self.browse_cache.frozen
+            && rows.ptr_eq(&std::sync::Arc::downgrade(&matched.rows))
+        {
+            template.fresh_handle()
+        } else {
+            let mut template = selection::FrozenSelection::default();
+            for offset in (0..matched.rows.len()).step_by(128) {
+                for row in matched.rows.window(offset, 128) {
+                    template.push_row(row)?;
+                }
             }
-        }
+            let frozen = template.fresh_handle();
+            self.browse_cache.frozen = Some((std::sync::Arc::downgrade(&matched.rows), template));
+            frozen
+        };
         if self.snapshot(device, catalog)?.generation != snapshot.generation {
             return Err(Error::CursorExpired.into());
         }
@@ -350,7 +361,10 @@ fn collect_rows(
     ) -> Result<std::sync::Arc<crate::library::Library>, CatalogError>,
 ) -> Result<BrowseResult, CatalogError> {
     let mut providers = Vec::with_capacity(snapshot.providers.len());
-    let mut hashes = std::collections::HashSet::new();
+    let mut hashes = std::collections::HashSet::<
+        _,
+        std::hash::BuildHasherDefault<crate::search::fast_hash::FastHasher>,
+    >::default();
     let mut all_live = false;
     for provider in &snapshot.providers {
         let Some(scope) = provider_scope(provider, &query.scope) else {
@@ -462,33 +476,31 @@ fn stack<'a>(
         ),
     >,
 ) -> Vec<BrowseRow> {
-    // 每格：图集键（单张为空）与各页（页码、加入先后、卡片）。
-    type Cell<'a> = (Option<&'a str>, Vec<(Option<u32>, AdditionKey<'a>, Source)>);
-    let mut cells: Vec<Cell<'a>> = Vec::new();
-    let mut at = std::collections::HashMap::<&str, usize>::new();
-    for (set, added, card) in rows {
-        match set {
-            None => cells.push((None, vec![(None, added, card)])),
-            Some(set) => match at.get(set.key.as_str()) {
-                Some(&i) => cells[i].1.push((set.page, added, card)),
-                None => {
-                    at.insert(&set.key, cells.len());
-                    cells.push((Some(&set.key), vec![(set.page, added, card)]));
-                }
-            },
+    // Single images already are complete rows. Allocate page arrays only for actual sets.
+    let mut cells = Vec::new();
+    let mut sets = std::collections::HashMap::<
+        &str,
+        (usize, Vec<(Option<u32>, AdditionKey<'a>, Source)>),
+    >::new();
+    for (set, added, source) in rows {
+        if let Some(set) = set {
+            let (_, pages) = sets.entry(&set.key).or_insert_with(|| {
+                cells.push(BrowseRow::Image(source));
+                (cells.len() - 1, Vec::new())
+            });
+            pages.push((set.page, added, source));
+        } else {
+            cells.push(BrowseRow::Image(source));
+        }
+    }
+    for (key, (at, mut pages)) in sets {
+        if pages.len() > 1 {
+            pages.sort_by_key(|(page, added, _)| (page.is_none(), *page, *added));
+            cells[at] = BrowseRow::Set {
+                key: key.to_owned(),
+                pages: pages.into_iter().map(|(.., source)| source).collect(),
+            };
         }
     }
     cells
-        .into_iter()
-        .map(|(key, mut pages)| match key {
-            Some(key) if pages.len() > 1 => {
-                pages.sort_by_key(|(page, added, _)| (page.is_none(), *page, *added));
-                BrowseRow::Set {
-                    key: key.to_owned(),
-                    pages: pages.into_iter().map(|(.., source)| source).collect(),
-                }
-            }
-            _ => BrowseRow::Image(pages[0].2),
-        })
-        .collect()
 }

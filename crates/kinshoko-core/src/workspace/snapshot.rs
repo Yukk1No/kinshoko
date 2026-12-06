@@ -2,8 +2,10 @@
 use super::*;
 
 mod delta;
-pub(super) use delta::Veto;
+mod images;
 use delta::{LiveRead, Online, read_inventory};
+pub(super) use delta::{Seals, Veto};
+pub(super) use images::Images;
 #[cfg(test)]
 mod tests;
 
@@ -127,6 +129,11 @@ impl Workspace {
         let key = fingerprint(catalog.revision()?)?;
         if let Some(cache) = &self.cache
             && cache.status.revision == key
+            && (observed.iter().all(|entry| entry.1.is_none())
+                || cache.workspace_version
+                    == self
+                        .conn
+                        .query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))?)
         {
             confirm_registry()?;
             return Ok((cache.clone(), registry));
@@ -179,6 +186,7 @@ impl Workspace {
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let workspace_version = tx.query_row("PRAGMA data_version", [], |r| r.get(0))?;
         let ids: BTreeSet<_> = observed.iter().map(|(r, ..)| r.id.as_str()).collect();
         let cached_ids = {
             let mut stmt = tx.prepare("SELECT library_id FROM provider_facts")?;
@@ -230,9 +238,19 @@ impl Workspace {
                     (images, Some(vocabulary), proof, veto, live)
                 }
                 Inventory::Offline => {
+                    if let Some(cache) = &self.cache
+                        && cache.workspace_version == workspace_version
+                        && let Some(prior) = cache.providers.iter().find(|p| {
+                            p.registration.library == *registration
+                                && p.registration.unavailable == *unavailable
+                        })
+                    {
+                        providers.push(prior.clone());
+                        continue;
+                    }
                     let (images, proof) = wall_index::offline(&tx, &registration.id)?;
                     let veto = Veto::of(&images);
-                    (images, None, proof, veto, None)
+                    (Images::new(images), None, proof, veto, None)
                 }
             };
             providers.push(std::sync::Arc::new(Provider {
@@ -242,7 +260,6 @@ impl Workspace {
                     unavailable: unavailable.clone(),
                 },
                 images,
-                image_ids: Default::default(),
                 vocabulary,
                 list: *list,
                 revision: *revision,
@@ -286,7 +303,13 @@ impl Workspace {
                     .unwrap_or(true)
             });
         catalog.ensure_preset_groups(pending)?;
-        let inspection = catalog.inspect()?;
+        let catalog_revision = catalog.revision()?;
+        let inspection = match &self.cache {
+            Some(previous) if previous.catalog.revision == catalog_revision => {
+                previous.catalog.clone()
+            }
+            _ => std::sync::Arc::new(catalog.inspect()?),
+        };
         let key = fingerprint(inspection.revision)?;
         // Revisions alone can repeat on different branches of a restored backup.
         // Bind both index kinds to the live facts, in the same order as their coordinates.
@@ -294,17 +317,14 @@ impl Workspace {
         let wall_proof = digest(&serde_json::to_vec(&("wall-order-v1", &key, inventories))?);
         wall_index::discard_stale(&self.conn, &wall_proof);
         // OR over every source, offline and trashed ones included: see `Veto`.
-        let adult: BTreeSet<String> = providers
-            .iter()
-            .flat_map(|p| p.veto.seals(scope))
-            .cloned()
-            .collect();
+        let adult = Seals::collect(&providers, scope, self.cache.as_deref());
         let status = WorkspaceStatus {
             revision: key,
             libraries: providers.iter().map(|p| p.registration.clone()).collect(),
         };
         let snapshot = std::sync::Arc::new(Snapshot {
             generation,
+            workspace_version,
             wall_proof,
             personal_approx: catalog.approx_search_rules()?,
             providers,

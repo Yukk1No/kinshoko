@@ -140,6 +140,11 @@ fn text_predicate(needle: String, args: &mut Vec<Value>, scan_sources: bool) -> 
     )
 }
 
+/// A refinement already has a bounded set of candidates from the broader literal.
+pub(super) fn candidate_text(needle: String, args: &mut Vec<Value>) -> String {
+    image_text(&param(args, Value::Text(needle)), false)
+}
+
 fn image_text(needle: &str, scan_sources: bool) -> String {
     let fields = format!(
         "((s.note IS NOT NULL AND kinshoko_contains(s.note, {needle})) \

@@ -27,9 +27,11 @@ fn raw(library: &crate::Library) -> rusqlite::Connection {
 }
 
 /// Every fact a provider image carries; tags and folders are compared as sets.
-fn inventory(images: &[ProviderImage]) -> Vec<(String, Vec<String>, Vec<String>)> {
+fn inventory<'a>(
+    images: impl IntoIterator<Item = &'a ProviderImage>,
+) -> Vec<(String, Vec<String>, Vec<String>)> {
     images
-        .iter()
+        .into_iter()
         .map(|image| {
             let mut tags = image.tags.clone();
             tags.sort();
@@ -71,7 +73,10 @@ fn refreshed(
     // A library without a complete change log has nothing for a delta to continue.
     assert_eq!(current.live.is_some(), full.cursor.is_some());
     if let Some(live) = &current.live {
-        assert_eq!(live.chunks, wall_index::Chunks::all(&full.images).unwrap());
+        assert_eq!(
+            live.chunks,
+            wall_index::Chunks::all(&Images::new(full.images.clone())).unwrap()
+        );
     }
     let (saved, proof) = wall_index::offline(&workspace.conn, &library.info().id).unwrap();
     assert_eq!(
@@ -89,7 +94,7 @@ fn refreshed(
         })
         .map(|i| i.sha256.clone())
         .collect();
-    assert_eq!(snapshot.adult, sealed);
+    assert_eq!(snapshot.adult.all(), sealed);
     (snapshot, patched)
 }
 
@@ -237,7 +242,7 @@ fn a_change_in_one_library_reseals_the_same_bytes_in_an_unchanged_library() {
     let first = workspace.snapshot(&device, &mut catalog).unwrap();
     let shared = sha(&first, &a, &in_a);
     assert_eq!(shared, sha(&first, &b, &in_b));
-    assert!(first.adult.is_empty());
+    assert!(first.adult.all().is_empty());
     let open = |workspace: &Workspace| {
         matches!(
             workspace
@@ -276,7 +281,7 @@ fn a_change_in_one_library_reseals_the_same_bytes_in_an_unchanged_library() {
         .unwrap();
     let (reopened, patched) = refreshed(&mut workspace, &device, &mut catalog, &b);
     assert!(patched);
-    assert!(reopened.adult.is_empty());
+    assert!(reopened.adult.all().is_empty());
     assert!(open(&workspace));
 }
 
