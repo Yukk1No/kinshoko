@@ -10,7 +10,7 @@ import { nameConflict } from "./nameConflict";
 import { NameConflictWarning } from "./NameConflictWarning";
 import { useOpenTagNameSettings } from "./TagNameSettings";
 import { errorText } from "../ipc/commandError";
-import { invalidateTagCatalog, useTagCatalog } from "../library/tagCatalogMirrors";
+import { invalidateTagCatalog, useTagCatalog } from "../state/tagCatalog";
 
 // 改名框在 portal 里，React 事件仍沿组件树冒泡到外层的标签（它本身是出处浮层的触发器）：在这里截住。
 const stop = (event: SyntheticEvent) => event.stopPropagation();

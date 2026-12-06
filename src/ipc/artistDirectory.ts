@@ -1,4 +1,4 @@
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { onBackendEvent, type Unlisten } from "./stateEvents";
 import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
 import type { ArtistSubscriptionsReceipt } from "../bindings/ArtistSubscriptionsReceipt";
 import type { DesiredArtist } from "../bindings/DesiredArtist";
@@ -32,6 +32,6 @@ export function artistSubscriptionsSet(
 }
 
 /** 目录变了（读到一页关注、订阅名单变了、在 Kinshoko 里写了关注）：带着账号与新的版本号。 */
-export function onArtistDirectory(handler: (change: DirectoryChange) => void): Promise<UnlistenFn> {
-  return listen<DirectoryChange>("artist-directory", (e) => handler(e.payload));
+export function onArtistDirectory(handler: (change: DirectoryChange) => void): Promise<Unlisten> {
+  return onBackendEvent<DirectoryChange>("artist-directory", handler);
 }

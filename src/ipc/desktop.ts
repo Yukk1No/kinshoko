@@ -1,6 +1,7 @@
 import { commands } from "../bindings/commands";
 import type { SaveDestination } from "../bindings/SaveDestination";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { onBackendEvent } from "./stateEvents";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { CaptureAction } from "../bindings/CaptureAction";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
@@ -145,7 +146,7 @@ export function takeOpenRequest(): Promise<OpenInKinshoko | null> {
 
 /** 钉图菜单请主窗口打开参考图或截图历史（随后用 takeOpenRequest 取）。 */
 export function onOpenRequest(handler: () => void): Promise<UnlistenFn> {
-  return listen("open-in-kinshoko", () => handler());
+  return onBackendEvent("open-in-kinshoko", () => handler());
 }
 
 /** 把截图历史中的一张截图复制到剪贴板（截图历史条目菜单“复制”）。 */
@@ -167,7 +168,7 @@ export async function deleteCapture(id: string): Promise<void> {
 }
 
 export function onCaptureHistory(handler: (entries: CaptureEntry[]) => void): Promise<UnlistenFn> {
-  return listen<CaptureEntry[]>("capture-history", (e) => handler(e.payload));
+  return onBackendEvent<CaptureEntry[]>("capture-history", handler);
 }
 
 // ---------- 参考组（#66） ----------

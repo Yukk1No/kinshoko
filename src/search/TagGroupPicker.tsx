@@ -9,20 +9,11 @@ import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
 import type { TagGroupView } from "../bindings/TagGroupView";
 import type { SearchInput } from "../bindings/SearchInput";
-import { isCursorExpired, isLensChanged, tagGroups, workspaceTagGroups } from "../ipc";
-import { createBackendMirror } from "../ipc/backendMirror";
+import { isLensChanged } from "../ipc";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { tagGroupPickerMirror } from "../state/search";
 import { TagMarks, tagName } from "./SearchBox";
 import { useUiLang } from "../i18n";
-
-/** 查找框标签分组的后端镜像：同一浏览透镜共用读取、过期重试与防乱序；安全模式是键的一部分。 */
-const tagGroupPickerMirror = createBackendMirror<string, TagGroupView[]>({
-  read: (key) => {
-    const [libraryId, safe, workspace, lang] = JSON.parse(key) as [string, boolean, boolean | null, string];
-    return workspace ? workspaceTagGroups(libraryId, lang, safe) : tagGroups(libraryId, lang);
-  },
-  stale: (error) => isCursorExpired(error) || isLensChanged(error),
-});
 
 type Props = {
   workspace?: boolean;

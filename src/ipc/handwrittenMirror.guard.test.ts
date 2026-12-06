@@ -58,31 +58,10 @@ const MIRROR_DECLARATION = /\bcreateBackendMirror\s*[<(]/;
 const MIRROR_HOME = "state/";
 const MIRROR_DECLARATION_ALLOWLIST: Record<string, string> = {
   "ipc/backendMirror.ts": "镜像原语本身",
-  "desktop/DeskGroupsPanel.tsx": "待迁入 src/state：桌面参考组",
-  "desktop/desktopMirrors.ts": "待迁入 src/state：桌面截图历史与参考组",
-  "i18n/index.ts": "待迁入 src/state：界面语言（启动时 i18n 自己就要读）",
-  "ipc/useArtistDirectory.ts": "待迁入 src/state：画师名录",
-  "library/imageDetailMirror.ts": "待迁入 src/state：图片详情",
-  "library/imageTagsMirror.ts": "待迁入 src/state：图片标签",
-  "library/SelectionBar.tsx": "待迁入 src/state：工作区侧栏（SelectionBar 正在别的 PR 里改）",
-  "library/tagCatalogMirrors.ts": "待迁入 src/state：统一标签目录与旧名迁移",
-  "library/workspaceDirectoriesMirror.ts": "待迁入 src/state：工作区目录、已登记图库与保存记忆",
-  "pixiv/collectedLedger.ts": "待迁入 src/state：已收账本",
-  "pixiv/firstPage.ts": "待迁入 src/state：订阅页首屏",
-  "search/SharedPersonalApproxSettings.tsx": "待迁入 src/state：近似搜索设置",
-  "search/TagGroupPicker.tsx": "待迁入 src/state：标签分组选择",
-  "settings/AutoTaggingSettings.tsx": "待迁入 src/state：自动打标签模型",
-  "settings/Backup.tsx": "待迁入 src/state：备份状态与预览",
-  "settings/InterfaceLanguageSetting.tsx": "待迁入 src/state：界面语言选项",
-  "shell/useShellSettings.ts": "待迁入 src/state：安全模式与外壳设置",
-  "subscriptions/subscriptionListMirror.ts": "待迁入 src/state：本机订阅列表",
-  "subscriptions/subscriptionPreviewsMirror.ts": "待迁入 src/state：订阅预览与旧图",
-  "subscriptions/useSubscriptionStatus.ts": "待迁入 src/state：订阅状态",
-  "tagging/useTaggingStatus.ts": "待迁入 src/state：打标签状态",
-  "Update.tsx": "待迁入 src/state：更新状态与进度",
-  "viewer/ViewerParts.tsx": "待迁入 src/state：查看器背景",
-  "workspace/useSearchTree.ts": "待迁入 src/state：搜索条件树",
-  "workspace/workspaceStatusMirror.ts": "待迁入 src/state：工作区状态",
+  "i18n/index.ts": "待迁入 src/state：界面语言（启动时 i18n 自己就要读，迁走要先理清 i18n 与 ipc 的加载先后）",
+  "library/SelectionBar.tsx": "待迁入 src/state：工作区侧栏（SelectionBar 正在 #1040 里改，合入后迁）",
+  "shell/useShellSettings.ts": "设置提交模型每次 createShellSettings 自建一份读取镜像（loadMirror），不是模块级声明",
+  "tagging/useTaggingStatus.ts": "待迁入 src/state：打标状态（镜像值里的记忆由同文件的推导函数算出，要连推导一起迁）",
 };
 
 /** glob 的键相对本目录（`./x.ts`、`../a/x.ts`），换成相对 src/ 的路径。 */
@@ -152,4 +131,39 @@ it("镜像声明白名单每项都写了理由，且文件里还有声明", () =
     return !reason.trim() || source === undefined || !MIRROR_DECLARATION.test(source);
   });
   expect(stale.map(([path]) => path)).toEqual([]);
+});
+
+// 后端广播事件只从 `ipc/stateEvents.ts` 挂（#147 S12-b）：状态变化走 `createBackendMirror({ topics })`，带内容的事件走
+// `onBackendEvent`。下面是只发给一个窗口的请求，不是广播的状态变化，留在原处。
+const EVENT_LISTEN_IMPORT = /import\s*\{[^}]*(?<!type\s)\blisten\b[^}]*\}\s*from\s*["']@tauri-apps\/api\/event["']/;
+const EVENT_LISTEN_HOME = "ipc/stateEvents.ts";
+const EVENT_LISTEN_ALLOWLIST: Record<string, string> = {
+  "desktop/CaptureOverlay.tsx": "窗口请求：capture-session 只发给截图窗口",
+  "desktop/captureSources.ts": "窗口请求：capture-reference-request 只发给主窗口",
+};
+
+it("后端事件的 listen 只在 stateEvents 与写了理由的白名单文件里", () => {
+  const offenders = Object.entries(sources).flatMap(([key, source]) => {
+    const path = fromSrc(key);
+    if (path === EVENT_LISTEN_HOME || path in EVENT_LISTEN_ALLOWLIST) return [];
+    return EVENT_LISTEN_IMPORT.test(source) ? [path] : [];
+  });
+  expect(offenders).toEqual([]);
+  expect(EVENT_LISTEN_IMPORT.test(sources["./stateEvents.ts"])).toBe(true);
+});
+
+it("事件白名单里的文件都还在挂 listen：迁走了就删掉那一项", () => {
+  const stale = Object.keys(EVENT_LISTEN_ALLOWLIST).filter((path) => {
+    const source = Object.entries(sources).find(([key]) => fromSrc(key) === path)?.[1];
+    return source === undefined || !EVENT_LISTEN_IMPORT.test(source);
+  });
+  expect(stale).toEqual([]);
+});
+
+it("listen 的导入只认值导入，类型导入与 Unlisten 不算", () => {
+  expect(EVENT_LISTEN_IMPORT.test('import { listen } from "@tauri-apps/api/event";')).toBe(true);
+  expect(EVENT_LISTEN_IMPORT.test('import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";')).toBe(true);
+  expect(EVENT_LISTEN_IMPORT.test('import type { UnlistenFn } from "@tauri-apps/api/event";')).toBe(false);
+  expect(EVENT_LISTEN_IMPORT.test('import { type UnlistenFn } from "@tauri-apps/api/event";')).toBe(false);
+  expect(EVENT_LISTEN_IMPORT.test('import { listen } from "./other";')).toBe(false);
 });

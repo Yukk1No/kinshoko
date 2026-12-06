@@ -2,7 +2,7 @@ import { commands } from "../bindings/commands";
 import type { OrganizeWaiting } from "../bindings/OrganizeWaiting";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { isErrorCode } from "./commandError";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { onBackendEvent, type Unlisten as UnlistenFn } from "./stateEvents";
 import type { ApproxRelation } from "../bindings/ApproxRelation";
 import type { RatingCandidate } from "../bindings/RatingCandidate";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
@@ -78,15 +78,15 @@ export async function setTagApprox(libraryId: string, a: string, b: string, rela
 
 /** Global safe-mode setting changes invalidate asynchronous browser inspection results. */
 export function onSafeModeSetting(handler: (on: boolean) => void): Promise<UnlistenFn> {
-  return listen<boolean>("safe-mode-setting", (event) => handler(event.payload));
+  return onBackendEvent<boolean>("safe-mode-setting", handler);
 }
 export function onLibraryEvent(handler: (event: LibraryEvent) => void): Promise<UnlistenFn> {
-  return listen<LibraryEvent>("library-event", (e) => handler(e.payload));
+  return onBackendEvent<LibraryEvent>("library-event", handler);
 }
 
 /** 整理在等某个图库的导入收尾（#112）：完成后自动执行，界面只给轻提示。 */
 export function onOrganizeWaiting(handler: (waiting: OrganizeWaiting) => void): Promise<UnlistenFn> {
-  return listen<OrganizeWaiting>("organize-waiting", (e) => handler(e.payload));
+  return onBackendEvent<OrganizeWaiting>("organize-waiting", handler);
 }
 
 /** 卡片上的缩略图地址（自定义协议 thumb）转成 <img> 可用的 URL。 */

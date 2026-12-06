@@ -4,22 +4,20 @@ import { ChevronRight, FolderInput, LayoutDashboard, MoreHorizontal, Plus } from
 import type { DeskLists } from "../bindings/DeskLists";
 import type { GroupSummary } from "../bindings/GroupSummary";
 import {
-  deskReferenceGroups,
   duplicateReferenceGroup,
   exportReferenceGroupPackage,
   importReferenceGroupPackage,
   newReferenceDesk,
-  onReferenceGroupsChanged,
   renameReferenceGroup,
   setReferenceGroupFavorite,
   switchReferenceGroup,
 } from "../ipc";
 import { describeCommandError, errorText } from "../ipc/commandError";
-import { createBackendMirror } from "../ipc/backendMirror";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { SaveDestinationDialog } from "../library/SaveDestination";
 import { useIndicatorSlide } from "../library/useIndicatorSlide";
 import { useRegisteredLibraries } from "../library/workspaceDirectoriesMirror";
+import { DESK_KEY, deskMirror } from "../state/desk";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { EmptyState } from "../ui/EmptyState";
 import { FluidList, FluidRow } from "../ui/FluidList";
@@ -36,17 +34,6 @@ import { retryDeskGroupView, useDeskGroupView } from "./desktopMirrors";
 import { GroupNameForm } from "./GroupNameForm";
 import { groupLabel } from "./groupLabel";
 import { CARD, CARD_HEAD, FIRST_ROW, useDeskGroupActions } from "./useDeskGroupActions";
-
-const DESK_KEY = "desk-reference-groups";
-
-/**
- * 桌面参考组名单的后端镜像（#761）。多个挂载点（列表与新建按钮）共享同一份读取与事件订阅；
- * 参考组变化事件不携带名单，失效后由镜像重读，代次防乱序交给 #741 的原语。
- */
-const deskMirror = createBackendMirror<typeof DESK_KEY, DeskLists>({
-  read: () => deskReferenceGroups(),
-  listen: (invalidate) => onReferenceGroupsChanged(() => invalidate(DESK_KEY)),
-});
 
 function useDesk() {
   return useBackendMirror(deskMirror, DESK_KEY);

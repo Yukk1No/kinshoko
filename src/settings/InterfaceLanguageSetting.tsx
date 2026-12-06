@@ -1,23 +1,14 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Languages } from "kubai-icons-react/line";
-import { errorText, interfaceLanguageChoice, setInterfaceLanguage, type InterfaceLanguageChoice } from "../ipc";
+import { errorText, setInterfaceLanguage, type InterfaceLanguageChoice } from "../ipc";
 import { applyInterfaceLanguage } from "../i18n";
-import { createBackendMirror } from "../ipc/backendMirror";
 import { useBackendMirror } from "../ipc/useBackendMirror";
+import { INTERFACE_LANGUAGE_CHOICE_KEY, interfaceLanguageChoiceMirror } from "../state/settings";
 import { SettingsRow } from "../ui/SettingsList";
 import { Select } from "../ui/Select";
 
 const CHOICES: InterfaceLanguageChoice[] = ["system", "zh-CN", "en"];
-const INTERFACE_LANGUAGE_CHOICE_KEY = "interface-language-choice";
-
-/** 界面语言偏好的后端镜像（#778）：读取共享；写入成功后由写入方交回最新选择。 */
-const interfaceLanguageChoiceMirror = createBackendMirror<
-  typeof INTERFACE_LANGUAGE_CHOICE_KEY,
-  InterfaceLanguageChoice
->({
-  read: () => interfaceLanguageChoice(),
-});
 
 function useInterfaceLanguageChoice() {
   return useBackendMirror(interfaceLanguageChoiceMirror, INTERFACE_LANGUAGE_CHOICE_KEY);

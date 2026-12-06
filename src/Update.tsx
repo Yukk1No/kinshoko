@@ -7,25 +7,13 @@ import { CircleCheck, Download, FlaskConical, Info, RefreshCw } from "lucide-rea
 import { Segmented } from "./ui/Segmented";
 import { NOTICE_ORDER, useToast, type ToastOptions } from "./ui/Toast";
 import { SettingsGroup, SettingsRow, StatusPill } from "./ui/SettingsList";
-import { checkUpdate, installUpdate, onUpdateChannelChanged, onUpdateProgress, updateStatus } from "./ipc";
+import { checkUpdate, installUpdate } from "./ipc";
 import { CommandFailure, describeCommandError, errorText } from "./ipc/commandError";
-import { createBackendMirror } from "./ipc/backendMirror";
 import { useBackendMirror } from "./ipc/useBackendMirror";
+import { UPDATE_PROGRESS_KEY, UPDATE_STATUS_KEY, updateProgressMirror, updateStatusMirror } from "./state/update";
 import { i18n } from "./i18n";
 import { formatBytes } from "./i18n/format";
 import { logFailure } from "./runLog";
-
-const UPDATE_STATUS_KEY = "update-status";
-const UPDATE_PROGRESS_KEY = "update-progress";
-
-/**
- * 更新状态的后端镜像（#761）：设置页与主窗口通知共享上次检查结果。
- * 换通道事件不携带状态；后端已先把旧结果作废，镜像失效后重读。
- */
-const updateStatusMirror = createBackendMirror<typeof UPDATE_STATUS_KEY, UpdateStatus>({
-  read: () => updateStatus(),
-  listen: (invalidate) => onUpdateChannelChanged(() => invalidate(UPDATE_STATUS_KEY)),
-});
 
 function acceptUpdateStatus(status: UpdateStatus) {
   updateStatusMirror.accept(UPDATE_STATUS_KEY, status);
@@ -34,14 +22,6 @@ function acceptUpdateStatus(status: UpdateStatus) {
 function useUpdateStatus() {
   return useBackendMirror(updateStatusMirror, UPDATE_STATUS_KEY);
 }
-
-type UpdateProgressValue = { current: UpdateProgress | null };
-
-/** 下载进度镜像：只有正在安装时订阅；事件携带这一刻的完整进度。 */
-const updateProgressMirror = createBackendMirror<typeof UPDATE_PROGRESS_KEY, UpdateProgressValue>({
-  read: async () => ({ current: null }),
-  listen: (_invalidate, accept) => onUpdateProgress((progress) => accept(UPDATE_PROGRESS_KEY, { current: progress })),
-});
 
 function useUpdateProgress(enabled: boolean) {
   return useBackendMirror(updateProgressMirror, UPDATE_PROGRESS_KEY, enabled).value?.current ?? null;

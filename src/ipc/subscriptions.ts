@@ -1,4 +1,4 @@
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { onBackendEvent, type Unlisten as UnlistenFn } from "./stateEvents";
 import type { Artist } from "../bindings/Artist";
 import type { MovedWork } from "../bindings/MovedWork";
 import type { MoveReport } from "../bindings/MoveReport";
@@ -20,7 +20,7 @@ export function subscriptionStatus(): Promise<SubscriptionStatus> {
 
 /** 检查开始或结束、登录变化、新图数量或安全模式变化时推送。 */
 export function onSubscriptionStatus(handler: (status: SubscriptionStatus) => void): Promise<UnlistenFn> {
-  return listen<SubscriptionStatus>("subscription-status", (e) => handler(e.payload));
+  return onBackendEvent<SubscriptionStatus>("subscription-status", handler);
 }
 
 /** 设置里的订阅开关。 */

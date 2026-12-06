@@ -4,7 +4,7 @@ import type { Artist } from "../bindings/Artist";
 import type { ArtistOptions } from "../bindings/ArtistOptions";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { errorText } from "../ipc";
-import { useArtistDirectory } from "../ipc/useArtistDirectory";
+import { useArtistDirectory } from "../state/artistDirectory";
 import { useToast } from "../ui/Toast";
 import { useArtistDirectoryControl } from "./useArtistDirectoryControl";
 import { useArtistDirectoryView } from "./useArtistDirectoryView";

@@ -8,10 +8,18 @@ use tauri::{AppHandle, Emitter, Runtime};
 use crate::app_notice::{AppNotice, VocabularyRevision};
 
 const LIBRARY_EVENT: &str = "library-event";
+/// One event for every state change a window mirror re-reads on (#147 S12-b).
+const STATE_CHANGED_EVENT: &str = "state-changed";
 #[cfg(windows)]
 pub(crate) const FILE_DROP_EVENT: &str = "kinshoko-file-drop";
 
 pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
+    // Sent before the per-notice event: once a window has seen `state-changed`, its bridge
+    // stops deriving topics from the per-notice events, so each change invalidates once.
+    let topics = state_topics(notice);
+    if !topics.is_empty() {
+        let _ = app.emit(STATE_CHANGED_EVENT, StateChanged { topics });
+    }
     let _ = match notice {
         AppNotice::Library(event) => app.emit(LIBRARY_EVENT, event),
         AppNotice::WritableLibraryChanged(info) => app.emit("writable-library", info),
@@ -62,6 +70,72 @@ pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
         | AppNotice::CatalogLabelsChanged(None)
         | AppNotice::MainWindowActivated => return,
     };
+}
+
+#[derive(Clone, Serialize)]
+struct StateChanged {
+    topics: Vec<String>,
+}
+
+/// Topics of a state change. Keep in step with `LEGACY_TOPICS` in `src/ipc/stateEvents.ts`,
+/// which derives the same topics from the per-notice events.
+fn state_topics(notice: &AppNotice) -> Vec<String> {
+    match notice {
+        AppNotice::Library(event) => library_topics(event),
+        AppNotice::CatalogLabelsChanged(Some(VocabularyRevision { library_id, .. })) => {
+            scoped("vocabulary", library_id)
+        }
+        AppNotice::WritableLibraryChanged(_) => fixed(&["writable-library"]),
+        AppNotice::OrganizeWaiting(_) => fixed(&["organize-waiting"]),
+        AppNotice::WorkspaceChanged(_) => fixed(&["workspace"]),
+        AppNotice::SafeModeCommitted(_) => fixed(&["safe-mode"]),
+        AppNotice::ApplicationSettingsRestored(_) => fixed(&["settings-restored", "safe-mode"]),
+        AppNotice::ReferenceGroupsChanged => fixed(&["reference-groups"]),
+        AppNotice::DeskChanged => fixed(&["desk"]),
+        AppNotice::CaptureHistoryChanged(_) => fixed(&["capture-history"]),
+        AppNotice::InterfaceLanguageChanged(_) => fixed(&["language"]),
+        AppNotice::BackupStatus(_) => fixed(&["backup"]),
+        AppNotice::SubscriptionStatus(_) => fixed(&["subscription"]),
+        AppNotice::ArtistDirectoryChanged(_) => fixed(&["artist-directory"]),
+        AppNotice::TaggingStatus(_) => fixed(&["tagging"]),
+        AppNotice::UpdateChannelChanged => fixed(&["update-channel"]),
+        AppNotice::UpdateProgress(_) => fixed(&["update-progress"]),
+        // Requests to one window and notices no window listens to are not state changes.
+        AppNotice::DeskGroupStarted { .. }
+        | AppNotice::OpenInKinshokoRequested
+        | AppNotice::CaptureCollectionRequested
+        | AppNotice::RegistryChanged
+        | AppNotice::LibraryWriteCommitted
+        | AppNotice::TagGroupsChanged
+        | AppNotice::PersonalApproxChanged
+        | AppNotice::CatalogLabelsChanged(None)
+        | AppNotice::MainWindowActivated => Vec::new(),
+    }
+}
+
+fn library_topics(event: &LibraryEvent) -> Vec<String> {
+    let (kind, library_id) = match event {
+        LibraryEvent::ListStale { library_id } => ("library-list", library_id),
+        LibraryEvent::ImagesChanged { library_id, .. } => ("library-images", library_id),
+        LibraryEvent::VocabularyChanged { library_id, .. } => ("vocabulary", library_id),
+        LibraryEvent::SafeModeChanged { library_id, .. } => ("library-safe-mode", library_id),
+        LibraryEvent::TaskProgress { library_id, .. } => ("task-progress", library_id),
+        LibraryEvent::TaskFinished { library_id, .. } => ("task-finished", library_id),
+    };
+    scoped(kind, library_id)
+}
+
+fn fixed(topics: &[&str]) -> Vec<String> {
+    topics.iter().map(|topic| (*topic).to_owned()).collect()
+}
+
+/// A library change carries its kind, the kind in that library, and the library itself.
+fn scoped(kind: &str, library_id: &str) -> Vec<String> {
+    vec![
+        kind.to_owned(),
+        format!("{kind}:{library_id}"),
+        format!("library:{library_id}"),
+    ]
 }
 
 #[derive(Clone, Serialize)]
@@ -130,6 +204,7 @@ mod tests {
         let app = app.handle();
         let (sender, receiver) = mpsc::channel();
         for name in [
+            "state-changed",
             "safe-mode-setting",
             "library-event",
             "workspace-changed",
@@ -183,20 +258,35 @@ mod tests {
         assert_eq!(
             receiver.try_iter().collect::<Vec<_>>(),
             [
+                ("state-changed", json!({"topics": ["safe-mode"]})),
                 ("safe-mode-setting", json!(true)),
+                (
+                    "state-changed",
+                    json!({"topics": ["library-list", "library-list:library", "library:library"]})
+                ),
                 (
                     "library-event",
                     json!({"kind": "listStale", "libraryId": "library"})
                 ),
                 (
+                    "state-changed",
+                    json!({"topics": ["vocabulary", "vocabulary:library", "library:library"]})
+                ),
+                (
                     "library-event",
                     json!({"kind": "vocabularyChanged", "libraryId": "library", "revision": 3})
                 ),
+                ("state-changed", json!({"topics": ["workspace"]})),
                 (
                     "workspace-changed",
                     json!({"revision": "r1", "libraries": []})
                 ),
+                ("state-changed", json!({"topics": ["reference-groups"]})),
                 ("reference-groups", Value::Null),
+                (
+                    "state-changed",
+                    json!({"topics": ["settings-restored", "safe-mode"]})
+                ),
                 ("application-settings-restored", Value::Null),
                 ("safe-mode-setting", json!(false)),
                 (
