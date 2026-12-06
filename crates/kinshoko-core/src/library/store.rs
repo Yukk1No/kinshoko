@@ -104,6 +104,11 @@ pub(super) fn open_db(path: &Path) -> Result<Connection, Error> {
         tx.execute_batch(include_str!("migrations/1037_materialized_search.sql"))?;
     }
     super::provider_text::index_writer(&tx)?;
+    // Same contract as 1037. Reinstalling a lost trigger also writes a barrier row, so no
+    // workspace continues across changes the log may have missed.
+    if !super::provider::tracks_changes(&tx)? {
+        tx.execute_batch(include_str!("migrations/1038_provider_change_log.sql"))?;
+    }
     tx.commit()?;
     crate::diagnostics::took("资料库：打开数据库并迁移", started, None);
     Ok(conn)

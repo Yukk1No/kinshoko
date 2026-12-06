@@ -16,6 +16,14 @@ pub(super) fn open(conn: &Connection) -> Result<(), CatalogError> {
          CREATE TRIGGER IF NOT EXISTS wall_inventory_delete AFTER DELETE ON provider_facts
          BEGIN DELETE FROM wall_inventory_proof WHERE library_id=OLD.library_id; END;",
     )?;
+    // Groups of the stored inventories (`Chunks`); `provider_facts.images` holds their root.
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS provider_fact_chunk (
+             library_id TEXT NOT NULL, bucket INTEGER NOT NULL,
+             digest TEXT NOT NULL, payload BLOB NOT NULL,
+             PRIMARY KEY (library_id, bucket)
+         );",
+    )?;
     // Unlike offline facts and their proofs, these slots can always be rebuilt.
     let _ = conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS wall_index (
@@ -25,45 +33,168 @@ pub(super) fn open(conn: &Connection) -> Result<(), CatalogError> {
     Ok(())
 }
 
-pub(super) struct Facts {
-    json: String,
-    proof: String,
+/// Images are stored in groups of `seq >> CHUNK_BITS`. Inventories are newest first, so a
+/// group is one contiguous run, and a change rewrites only the groups it touched (#147 S7-a).
+const CHUNK_BITS: u32 = 10;
+
+pub(super) fn bucket(seq: i64) -> i64 {
+    seq >> CHUNK_BITS
 }
 
-impl Facts {
-    pub(super) fn new(images: &[ProviderImage]) -> Result<Self, CatalogError> {
-        let json = serde_json::to_string(images)?;
-        let proof = digest(json.as_bytes());
-        Ok(Self { json, proof })
+fn group(images: &[ProviderImage], key: i64) -> &[ProviderImage] {
+    let start = images.partition_point(|image| bucket(image.seq) > key);
+    let end = images.partition_point(|image| bucket(image.seq) >= key);
+    &images[start..end.max(start)]
+}
+
+/// The stored root: each group's key and the digest of its bytes, newest group first.
+/// `provider_facts.images` holds it; the proof is its digest. Older rows hold the whole
+/// inventory as a JSON array instead and are still read.
+#[derive(Serialize, Deserialize)]
+struct Root {
+    chunks: Vec<(i64, String)>,
+}
+
+/// Digests of one online inventory's groups. Shared by the next delta, which rehashes only
+/// the groups whose images it touched.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Chunks(BTreeMap<i64, String>);
+
+impl Chunks {
+    pub(super) fn all(images: &[ProviderImage]) -> Result<Self, CatalogError> {
+        let keys: BTreeSet<i64> = images.iter().map(|image| bucket(image.seq)).collect();
+        Self::default().patched(images, &keys)
     }
 
-    pub(super) fn remember(
-        self,
-        tx: &rusqlite::Transaction<'_>,
-        library: &str,
-    ) -> Result<String, CatalogError> {
-        let saved = tx
-            .query_row(
-                "SELECT images FROM wall_inventory_proof JOIN provider_facts USING(library_id)
-                 WHERE library_id=?1 AND digest=?2",
-                params![library, self.proof],
-                |row| Ok(row.get_ref(0)? == rusqlite::types::ValueRef::Text(self.json.as_bytes())),
-            )
-            .optional()?
-            .unwrap_or(false);
-        if !saved {
+    /// `images` must be newest first; groups outside `keys` keep their digests.
+    pub(super) fn patched(
+        &self,
+        images: &[ProviderImage],
+        keys: &BTreeSet<i64>,
+    ) -> Result<Self, CatalogError> {
+        let mut chunks = self.clone();
+        for &key in keys {
+            let part = group(images, key);
+            if part.is_empty() {
+                chunks.0.remove(&key);
+            } else {
+                chunks.0.insert(key, digest(&serde_json::to_vec(part)?));
+            }
+        }
+        Ok(chunks)
+    }
+
+    fn root(&self) -> Result<String, CatalogError> {
+        let chunks = self.0.iter().rev().map(|(k, d)| (*k, d.clone())).collect();
+        Ok(serde_json::to_string(&Root { chunks })?)
+    }
+}
+
+/// Stored groups whose bytes still match their digest. Rows of the wrong shape count as missing.
+fn stored_chunks(
+    conn: &Connection,
+    library: &str,
+) -> Result<BTreeMap<i64, (String, Vec<u8>)>, CatalogError> {
+    let mut stmt = conn.prepare(
+        "SELECT bucket,digest,payload FROM provider_fact_chunk WHERE library_id=?1
+         AND typeof(bucket)='integer' AND typeof(digest)='text' AND typeof(payload)='blob'",
+    )?;
+    let rows = stmt.query_map([library], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Vec<u8>>(2)?,
+        ))
+    })?;
+    let mut stored = BTreeMap::new();
+    for row in rows {
+        let (key, sum, payload) = row?;
+        if digest(&payload) == sum {
+            stored.insert(key, (sum, payload));
+        }
+    }
+    Ok(stored)
+}
+
+/// Commit an online inventory's facts inside the workspace transaction and return its proof.
+/// Unchanged groups are left alone. `verify` rehashes the stored bytes first; a workspace does
+/// that once per library after it opens, so damage on disk is repaired by the next live read.
+pub(super) fn remember(
+    tx: &rusqlite::Transaction<'_>,
+    library: &str,
+    chunks: &Chunks,
+    images: &[ProviderImage],
+    verify: bool,
+) -> Result<String, CatalogError> {
+    let root = chunks.root()?;
+    let proof = digest(root.as_bytes());
+    let stored: BTreeMap<i64, String> = if verify {
+        stored_chunks(tx, library)?
+            .into_iter()
+            .map(|(key, (sum, _))| (key, sum))
+            .collect()
+    } else {
+        let mut stmt = tx.prepare(
+            "SELECT bucket,digest FROM provider_fact_chunk WHERE library_id=?1
+             AND typeof(bucket)='integer' AND typeof(digest)='text'",
+        )?;
+        stmt.query_map([library], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?
+    };
+    for (&key, sum) in &chunks.0 {
+        if stored.get(&key) != Some(sum) {
+            let payload = serde_json::to_vec(group(images, key))?;
+            debug_assert_eq!(&digest(&payload), sum, "chunk digest out of step");
             tx.execute(
-                "INSERT INTO provider_facts(library_id,images) VALUES (?1,?2)
-                 ON CONFLICT(library_id) DO UPDATE SET images=excluded.images",
-                params![library, self.json],
-            )?;
-            tx.execute(
-                "INSERT OR REPLACE INTO wall_inventory_proof(library_id,digest) VALUES (?1,?2)",
-                params![library, self.proof],
+                "INSERT OR REPLACE INTO provider_fact_chunk(library_id,bucket,digest,payload)
+                 VALUES (?1,?2,?3,?4)",
+                params![library, key, sum, payload],
             )?;
         }
-        Ok(self.proof)
     }
+    tx.execute(
+        "DELETE FROM provider_fact_chunk WHERE library_id=?1
+         AND (typeof(bucket)<>'integer' OR bucket NOT IN (SELECT value FROM json_each(?2)))",
+        params![
+            library,
+            serde_json::to_string(&chunks.0.keys().collect::<Vec<_>>())?
+        ],
+    )?;
+    let saved = tx
+        .query_row(
+            "SELECT images FROM wall_inventory_proof JOIN provider_facts USING(library_id)
+             WHERE library_id=?1 AND digest=?2",
+            params![library, proof],
+            |row| Ok(row.get_ref(0)? == rusqlite::types::ValueRef::Text(root.as_bytes())),
+        )
+        .optional()?
+        .unwrap_or(false);
+    if !saved {
+        tx.execute(
+            "INSERT INTO provider_facts(library_id,images) VALUES (?1,?2)
+             ON CONFLICT(library_id) DO UPDATE SET images=excluded.images",
+            params![library, root],
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO wall_inventory_proof(library_id,digest) VALUES (?1,?2)",
+            params![library, proof],
+        )?;
+    }
+    Ok(proof)
+}
+
+/// Forget the facts of libraries no longer registered, with their groups.
+pub(super) fn forget(tx: &rusqlite::Transaction<'_>, library: &str) -> Result<(), CatalogError> {
+    tx.execute("DELETE FROM provider_facts WHERE library_id=?1", [library])?;
+    tx.execute(
+        "DELETE FROM provider_fact_chunk WHERE library_id=?1",
+        [library],
+    )?;
+    Ok(())
+}
+
+fn damaged(what: &str) -> CatalogError {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, what.to_owned()).into()
 }
 
 pub(super) fn offline(
@@ -83,18 +214,26 @@ pub(super) fn offline(
     };
     let proof = digest(facts.as_bytes());
     if stored.is_some_and(|s| s != proof) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "offline provider inventory checksum mismatch",
-        )
-        .into());
+        return Err(damaged("offline provider inventory checksum mismatch"));
     }
-    Ok((serde_json::from_str(&facts)?, proof))
+    if !facts.trim_start().starts_with('{') {
+        return Ok((serde_json::from_str(&facts)?, proof));
+    }
+    let root: Root = serde_json::from_str(&facts)?;
+    let mut stored = stored_chunks(conn, library)?;
+    let mut images = Vec::new();
+    for (key, sum) in root.chunks {
+        let Some((_, payload)) = stored.remove(&key).filter(|(found, _)| *found == sum) else {
+            return Err(damaged("offline provider fact chunk checksum mismatch"));
+        };
+        images.extend(serde_json::from_slice::<Vec<ProviderImage>>(&payload)?);
+    }
+    Ok((images, proof))
 }
 
-// Slot zero owns the cross-library veto. Four other slots own the ordinary wall,
-// with and without the safe lens and with and without stacked sets.
-pub(super) const SEALED: u8 = 0;
+// Four slots own the ordinary wall, with and without the safe lens and with and without
+// stacked sets. Slot zero held the cross-library veto until each provider carried its own
+// veto counts (#147 S7-a); a stale row there is discarded with the other stale slots.
 
 pub(super) fn discard_stale(conn: &Connection, proof: &str) {
     let _ = conn.execute("DELETE FROM wall_index WHERE proof <> ?1", [proof]);

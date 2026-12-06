@@ -1,12 +1,15 @@
 //! 工作区快照：各提供方的清单、标签计数与安全索引，提供方与标签目录的修订号不变时复用。
 use super::*;
 
+mod delta;
+pub(super) use delta::Veto;
+use delta::{LiveRead, Online, read_inventory};
 #[cfg(test)]
 mod tests;
 
 enum Inventory {
     Reuse(std::sync::Arc<Provider>),
-    Online(Vec<ProviderImage>, Vocabulary, wall_index::Facts),
+    Online(Box<Online>),
     Offline,
 }
 
@@ -28,12 +31,6 @@ fn finish_live_reads(
     Ok(result)
 }
 
-struct LiveRead<'a> {
-    position: usize,
-    library: &'a crate::Library,
-    revisions: (i64, i64),
-}
-
 /// Work only on detached library handles. The coordinator owns catalog writes and
 /// the workspace transaction; a worker never holds either while waiting for a peer.
 fn read_live(
@@ -45,18 +42,8 @@ fn read_live(
             .iter()
             .map(|read| {
                 on_read();
-                let snapshot = read.library.provider_snapshot()?;
-                let vocabulary = read.library.vocabulary()?;
-                if (snapshot.list_revision, snapshot.vocabulary_revision) != read.revisions
-                    || vocabulary.revision != read.revisions.1
-                {
-                    return Err(Error::CursorExpired.into());
-                }
-                let facts = wall_index::Facts::new(&snapshot.images)?;
-                Ok((
-                    read.position,
-                    Inventory::Online(snapshot.images, vocabulary, facts),
-                ))
+                let online = read_inventory(read)?;
+                Ok((read.position, Inventory::Online(Box::new(online))))
             })
             .collect()
     };
@@ -86,6 +73,7 @@ impl Workspace {
                 // A failed offline verification also invalidates the last online inventory.
                 // On reconnect the live source must compare and repair the bytes on disk.
                 self.cache = None;
+                self.verified_facts.clear();
                 self.browse_cache.clear_results();
                 self.gate.clear();
             })?;
@@ -147,16 +135,15 @@ impl Workspace {
         let mut inventories = Vec::with_capacity(observed.len());
         let mut live = Vec::new();
         for (position, (registration, unavailable, list, revision)) in observed.iter().enumerate() {
-            let prior = self.cache.as_ref().and_then(|cache| {
+            let previous = self.cache.as_ref().and_then(|cache| {
                 cache.providers.iter().find(|p| {
-                    p.registration.library == *registration
-                        && p.registration.unavailable == *unavailable
-                        && p.list == *list
-                        && p.revision == *revision
+                    p.registration.library == *registration && p.registration.unavailable.is_none()
                 })
             });
-            if let Some(prior) = prior
+            if let Some(prior) = previous
                 && unavailable.is_none()
+                && prior.list == *list
+                && prior.revision == *revision
             {
                 inventories.push((position, Inventory::Reuse(prior.clone())));
                 continue;
@@ -164,10 +151,20 @@ impl Workspace {
             if let Some(library) = readers.get(&registration.id) {
                 // Detached reader only, always unfiltered (see `ImageGate`).
                 catalog.synchronize(library)?;
+                // A delta continues only the inventory this same handle read. A replaced
+                // file or a reopened handle starts again from a full read.
+                let prior = previous
+                    .filter(|p| {
+                        p.live.as_ref().is_some_and(|live| {
+                            std::ptr::eq(live.reader.as_ptr(), std::sync::Arc::as_ptr(library))
+                        })
+                    })
+                    .cloned();
                 live.push(LiveRead {
                     position,
                     library,
                     revisions: (*list, *revision),
+                    prior,
                 });
             } else {
                 inventories.push((position, Inventory::Offline));
@@ -190,25 +187,52 @@ impl Workspace {
         };
         for id in cached_ids {
             if !ids.contains(id.as_str()) {
-                tx.execute("DELETE FROM provider_facts WHERE library_id=?1", [id])?;
+                wall_index::forget(&tx, &id)?;
             }
         }
+        // Groups left behind by a writer that knew only the whole-inventory format.
+        tx.execute(
+            "DELETE FROM provider_fact_chunk
+             WHERE library_id NOT IN (SELECT library_id FROM provider_facts)",
+            [],
+        )?;
         let mut providers = Vec::with_capacity(inventories.len());
+        let mut remembered = Vec::new();
+        let mut patched = 0;
         for ((registration, unavailable, list, revision), (_, inventory)) in
             observed.iter().zip(inventories)
         {
-            let (images, vocabulary, inventory_digest) = match inventory {
+            let (images, vocabulary, inventory_digest, veto, live) = match inventory {
                 Inventory::Reuse(prior) => {
                     providers.push(prior);
                     continue;
                 }
-                Inventory::Online(images, vocabulary, facts) => {
-                    let proof = facts.remember(&tx, &registration.id)?;
-                    (images, Some(vocabulary), proof)
+                Inventory::Online(online) => {
+                    let Online {
+                        images,
+                        vocabulary,
+                        chunks,
+                        veto,
+                        cursor,
+                        reader,
+                        patched: from_delta,
+                    } = *online;
+                    let verify = !self.verified_facts.contains(&registration.id);
+                    let proof =
+                        wall_index::remember(&tx, &registration.id, &chunks, &images, verify)?;
+                    remembered.push(registration.id.clone());
+                    patched += usize::from(from_delta);
+                    let live = cursor.map(|cursor| Live {
+                        cursor,
+                        reader,
+                        chunks,
+                    });
+                    (images, Some(vocabulary), proof, veto, live)
                 }
                 Inventory::Offline => {
                     let (images, proof) = wall_index::offline(&tx, &registration.id)?;
-                    (images, None, proof)
+                    let veto = Veto::of(&images);
+                    (images, None, proof, veto, None)
                 }
             };
             providers.push(std::sync::Arc::new(Provider {
@@ -222,6 +246,8 @@ impl Workspace {
                 vocabulary,
                 list: *list,
                 revision: *revision,
+                veto,
+                live,
             }));
         }
         // Reject an inventory assembled across a provider change.
@@ -237,7 +263,20 @@ impl Workspace {
         // Staged readers can predate another process adding a library. Check the
         // persisted registrations while this writer can still roll back its prune.
         confirm_registry()?;
+        let generation = tx.query_row(
+            "INSERT INTO snapshot_generation(only,store,seq) VALUES (1,lower(hex(randomblob(16))),1)
+             ON CONFLICT(only) DO UPDATE SET seq=seq+1 RETURNING store,seq",
+            [],
+            |r| {
+                Ok(Generation {
+                    store: r.get(0)?,
+                    seq: r.get(1)?,
+                })
+            },
+        )?;
         tx.commit()?;
+        self.verified_facts.extend(remembered);
+        self.snapshot_patches += patched;
         // 所有资料库的旧分组都迁过一遍以后，才决定要不要预置“发色”“瞳色”（#484）。
         // 有资料库打不开时，它的旧分组还不知道，只当作“还没迁完”：已有分组的决定照样记下。
         let pending = observed.iter().any(|o| o.1.is_some())
@@ -254,24 +293,18 @@ impl Workspace {
         let inventories: Vec<_> = providers.iter().map(|p| &p.inventory_digest).collect();
         let wall_proof = digest(&serde_json::to_vec(&("wall-order-v1", &key, inventories))?);
         wall_index::discard_stale(&self.conn, &wall_proof);
-        let adult = match wall_index::read(&self.conn, wall_index::SEALED, &wall_proof) {
-            Some(known) => known,
-            None => {
-                let sealed: BTreeSet<_> = providers
-                    .iter()
-                    .flat_map(|p| &p.images)
-                    .filter(|i| i.effective_rating().is_some_and(|r| scope.covers(r)))
-                    .map(|i| i.sha256.clone())
-                    .collect();
-                wall_index::write(&self.conn, wall_index::SEALED, &wall_proof, &sealed);
-                sealed
-            }
-        };
+        // OR over every source, offline and trashed ones included: see `Veto`.
+        let adult: BTreeSet<String> = providers
+            .iter()
+            .flat_map(|p| p.veto.seals(scope))
+            .cloned()
+            .collect();
         let status = WorkspaceStatus {
             revision: key,
             libraries: providers.iter().map(|p| p.registration.clone()).collect(),
         };
         let snapshot = std::sync::Arc::new(Snapshot {
+            generation,
             wall_proof,
             personal_approx: catalog.approx_search_rules()?,
             providers,
