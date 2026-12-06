@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CatalogImageTags } from "../bindings/CatalogImageTags";
 import type { ImageTags } from "../bindings/ImageTags";
 import type { ResolvedTagIdentity } from "../bindings/ResolvedTagIdentity";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
