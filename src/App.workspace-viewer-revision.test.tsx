@@ -7,7 +7,7 @@ import { App } from "./App";
 import type { WorkspaceStatus } from "./bindings/WorkspaceStatus";
 import type { WorkspacePage } from "./bindings/WorkspacePage";
 import { appStartup } from "./App.fixtures";
-import { fakeBackend, shellSettings, type FakeBackend } from "./test/backend";
+import { fakeBackend, shellSettings } from "./test/backend";
 
 /** 浏览器里的双击：两次按下与单击，再一次 dblclick。双击按第一下的图判定（#179）。 */
 function doubleClick(target: Element) {
@@ -30,7 +30,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof fakeBackend.typed>;
 
 function workspace(initialReply?: Promise<WorkspaceStatus>, statusReply?: () => Promise<WorkspaceStatus>) {
   const state = {
@@ -46,7 +46,7 @@ function workspace(initialReply?: Promise<WorkspaceStatus>, statusReply?: () => 
     browseReply: null as Promise<WorkspacePage> | null,
     unavailable: null as { code: "system"; detail: string } | null,
   };
-  fake = fakeBackend({
+  fake = fakeBackend.typed({
     safe_mode: () => state.safe,
     current_library: libraries[0].library,
     registered_libraries: libraries,
@@ -117,7 +117,7 @@ function workspace(initialReply?: Promise<WorkspaceStatus>, statusReply?: () => 
     image: (args) => {
       if (!state.available) return Promise.reject({ code: "unknownImage" });
       return {
-        id: (args as { imageId: string }).imageId,
+        id: args.imageId,
         originalName: "参考图",
         width: 100,
         height: 100,
@@ -128,6 +128,7 @@ function workspace(initialReply?: Promise<WorkspaceStatus>, statusReply?: () => 
         deletedAt: null,
         versions: { previous: null, newer: [] },
         rating: { imageId: "a", suggested: null, manual: null, effective: null },
+        taggingFailure: null,
       };
     },
     reference_groups: [],

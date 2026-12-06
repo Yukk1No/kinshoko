@@ -14,7 +14,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
   cards = [];
-  fakeBackend({ workspace_browse: () => workspacePage(cards) });
+  fakeBackend.typed({ workspace_browse: () => workspacePage(cards) });
 });
 afterEach(() => {
   vi.restoreAllMocks();

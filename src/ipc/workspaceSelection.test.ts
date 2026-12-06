@@ -35,7 +35,7 @@ it("starts only the next authorized chunk during decoding and keeps all members 
     cursorFrame("last", null),
   ]);
   const starts: unknown[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     workspace_selection_chunk: ({ start, leadingCursor, query: requestedQuery, safeMode }) => {
       expect(leadingCursor).toBe(true);
       expect(requestedQuery).toEqual(query);
@@ -66,7 +66,7 @@ it("discards the prepared chunk when the selection changes during lookahead", as
   const first = await cursorFrame("cover", [0, 1]);
   const ahead = await cursorFrame("page", [1, 0]);
   let current = true;
-  const backend = fakeBackend({
+  const backend = fakeBackend.typed({
     workspace_selection_chunk: ({ start }) => {
       if (start === null) return first;
       current = false;
@@ -79,7 +79,7 @@ it("discards the prepared chunk when the selection changes during lookahead", as
 
 it("propagates an expired continuation without publishing the previous chunk", async () => {
   const first = await cursorFrame("cover", [0, 1]);
-  fakeBackend({
+  fakeBackend.typed({
     workspace_selection_chunk: ({ start }) => (start === null ? first : Promise.reject({ code: "cursorExpired" })),
   });
   await expect(workspaceSelection(query, true, () => true)).rejects.toMatchObject({ code: "cursorExpired" });
@@ -89,18 +89,18 @@ it("rejects a leading position that disagrees with the compressed cursor", async
   const first = new Uint8Array(await cursorFrame("cover", [0, 1]));
   first.set(new TextEncoder().encode("[1,0]\n"));
   const last = await cursorFrame("last", null);
-  fakeBackend({ workspace_selection_chunk: ({ start }) => (start === null ? first.buffer : last) });
+  fakeBackend.typed({ workspace_selection_chunk: ({ start }) => (start === null ? first.buffer : last) });
   await expect(workspaceSelection(query, false, () => true)).rejects.toMatchObject({ code: "invalidCursor" });
 });
 
 it("reads an empty frame from the pre-compact backend", async () => {
-  fakeBackend({ workspace_selection_chunk: () => legacyBytes("empty") });
+  fakeBackend.typed({ workspace_selection_chunk: () => legacyBytes("empty") });
   expect(await workspaceSelection(query, true, () => true)).toEqual(new Map());
 });
 
 it("keeps the complete ordered selection across two pre-compact backend frames", async () => {
   const starts: unknown[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     workspace_selection_chunk: ({ start }) => {
       starts.push(start);
       return legacyBytes(start === null ? "first" : "last");
@@ -142,7 +142,7 @@ it("restores ordered identities and complete provenance from compact and excepti
   };
   const shared = workspaceCard({ id: "shared", width: 7, height: 9 }, "L2");
   shared.sources.push({ ...ordinary.sources[0], matches: false, deleted: true });
-  fakeBackend({
+  fakeBackend.typed({
     workspace_selection_chunk: async ({ compact }) => {
       expect(compact).toBe(true);
       const frame = [null, [["L1", "Artists"]], [["bytes", 23, 41, true, 0, "source-row"], shared]];
@@ -170,7 +170,7 @@ it("reads every selection chunk in order and stops fetching a superseded query",
   let current = true;
   let cancelDuringRead = false;
   const calls: unknown[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     workspace_selection_chunk: async ({ start }) => {
       calls.push(start);
       if (cancelDuringRead) current = false;

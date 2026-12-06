@@ -43,7 +43,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: (args) => {
       const query = (args as { query: { stackSets: boolean } }).query;
       requests.push(query);
@@ -159,7 +159,7 @@ it("焦点在托盘里时 Ctrl+A 只选中这一摞的全部页", async () => {
 it("全选后重新选中的图集页，钉图和复制按两张单页处理", async () => {
   setSize = 2;
   const result = browse(true);
-  fakeBackend({ workspace_browse: () => ({ ...result, cards: [result.cards[1]], total: 1, images: 2 }) });
+  fakeBackend.typed({ workspace_browse: () => ({ ...result, cards: [result.cards[1]], total: 1, images: 2 }) });
   const onCardCommand = vi.fn();
   render(<Harness onCardCommand={onCardCommand} />);
   fireEvent.click(await screen.findByRole("button", { name: "2 张" }));

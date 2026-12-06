@@ -5,7 +5,7 @@ import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import { appStartup } from "./App.fixtures";
-import { fakeBackend, type Args } from "./test/backend";
+import { fakeBackend, type TypedReplies } from "./test/backend";
 
 const EXPIRED: unknown = { code: "cursorExpired" };
 /** 修订变化在中文界面上的说明；不应留在界面上。 */
@@ -26,9 +26,15 @@ afterEach(() => {
  * calls of that command are rejected the way the library rejects a read whose revision moved.
  */
 function workspace() {
-  const state = { revision: "r1", failing: null as string | null, failures: 0, calls: 0, failure: EXPIRED as unknown };
+  const state = {
+    revision: "r1",
+    failing: null as keyof TypedReplies | null,
+    failures: 0,
+    calls: 0,
+    failure: EXPIRED as unknown,
+  };
   const status = () => ({ revision: state.revision, libraries });
-  const replies: Record<string, () => unknown> = {
+  const replies = {
     safe_mode: () => false,
     current_library: () => libraries[0].library,
     registered_libraries: () => libraries,
@@ -51,7 +57,6 @@ function workspace() {
           imageId: "a",
           width: 100,
           height: 100,
-          thumbnail: "A/a/128",
           adult: false,
           sources: [
             { libraryId: "A", libraryName: "甲库", imageId: "a", unavailable: null, matches: true, deleted: false },
@@ -65,18 +70,28 @@ function workspace() {
     app_info: () => ({ productName: "Kinshoko", version: "1" }),
     // 启动时取走留给主窗口的收集请求：没有。
     ...appStartup,
-  };
+  } satisfies TypedReplies;
   /** 设了 `failing` 的那条命令，接下来 `failures` 次按资料库拒绝修订已变的读取那样被拒绝。 */
-  const failable = (command: string, reply: () => unknown) => (_: Args) => {
+  const failable = <T>(command: keyof TypedReplies, reply: () => T) => (): T => {
     if (command === state.failing) {
       state.calls += 1;
-      if (state.calls <= state.failures) return Promise.reject(state.failure);
+      if (state.calls <= state.failures) throw state.failure;
     }
     return reply();
   };
-  fakeBackend(
-    Object.fromEntries(Object.entries(replies).map(([command, reply]) => [command, failable(command, reply)])),
-  );
+  fakeBackend.typed({
+    safe_mode: failable("safe_mode", replies.safe_mode),
+    current_library: failable("current_library", replies.current_library),
+    registered_libraries: failable("registered_libraries", replies.registered_libraries),
+    workspace_status: failable("workspace_status", replies.workspace_status),
+    workspace_directories: failable("workspace_directories", replies.workspace_directories),
+    workspace_tag_groups: failable("workspace_tag_groups", replies.workspace_tag_groups),
+    import_tasks: failable("import_tasks", replies.import_tasks),
+    tagging_status: failable("tagging_status", replies.tagging_status),
+    workspace_browse: failable("workspace_browse", replies.workspace_browse),
+    app_info: failable("app_info", replies.app_info),
+    take_collection_request: failable("take_collection_request", replies.take_collection_request),
+  });
   return state;
 }
 
@@ -92,7 +107,7 @@ async function settled() {
 /** A library change lands (copy, import…): the workspace moves to r2 and re-reads. */
 async function changed(
   state: ReturnType<typeof workspace>,
-  command: string,
+  command: keyof TypedReplies,
   failures: number,
   failure: unknown = EXPIRED,
 ) {

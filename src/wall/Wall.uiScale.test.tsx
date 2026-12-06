@@ -15,7 +15,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => cssWidth });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: () =>
       workspacePage(Array.from({ length: 40 }, (_, i) => ({ id: String(i), width: 100, height: 100 }))),
   });

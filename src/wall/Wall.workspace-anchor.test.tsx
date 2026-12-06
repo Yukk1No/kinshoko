@@ -12,7 +12,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 961 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 669 });
   mockConvertFileSrc("windows");
-  fakeBackend({ workspace_browse: () => new Promise<WorkspacePage>((resolve) => replies.push(resolve)) });
+  fakeBackend.typed({ workspace_browse: () => new Promise<WorkspacePage>((resolve) => replies.push(resolve)) });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
