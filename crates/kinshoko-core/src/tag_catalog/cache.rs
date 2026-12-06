@@ -72,10 +72,14 @@ impl TagCatalog {
         {
             return Ok((stamp, value.clone()));
         }
-        // 版本与内容取自同一个读事务，读到的是一致的快照。
-        let tx = self.conn.unchecked_transaction()?;
+        // 版本与内容取自同一个读事务，读到的是一致的快照。调用方已开着事务时（如设置快照）就用它的。
+        let tx = if self.conn.is_autocommit() {
+            Some(self.conn.unchecked_transaction()?)
+        } else {
+            None
+        };
         let stamp = self.stamp()?;
-        let value = Arc::new(load(&tx)?);
+        let value = Arc::new(load(&self.conn)?);
         drop(tx);
         self.cache.borrow_mut().inspection = Some((stamp, value.clone()));
         Ok((stamp, value))
