@@ -13,6 +13,7 @@ pub use browse::PendingPage;
 mod gate;
 mod image_read;
 pub use gate::ImageGate;
+pub mod selection;
 mod selection_frame;
 mod snapshot;
 mod types;
@@ -147,6 +148,7 @@ pub struct Workspace {
     conn: Connection,
     cache: Option<std::sync::Arc<Snapshot>>,
     browse_cache: BrowseCache,
+    selections: selection::SelectionStore,
     gate: std::sync::Arc<ImageGate>,
     search_builds: usize,
     /// Libraries whose stored fact groups this workspace has rehashed or written since it
@@ -176,6 +178,7 @@ impl Workspace {
             conn,
             cache: None,
             browse_cache: BrowseCache::default(),
+            selections: Default::default(),
             gate,
             search_builds: 0,
             verified_facts: BTreeSet::new(),
