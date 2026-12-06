@@ -30,6 +30,7 @@ const primitive = new Map(Object.entries({
 
 export function wireType(rust, named) {
   rust = rust.trim();
+  if (rust === "WorkspaceBrowseReply") return `${named("WorkspacePage")} | ArrayBuffer | number[]`;
   if (primitive.has(rust)) {
     if (rust === "serde_json::Value") named("JsonValue");
     return primitive.get(rust);

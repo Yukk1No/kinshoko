@@ -32,7 +32,7 @@ import type { WorkspaceStatus } from "../WorkspaceStatus";
 export type WorkspaceCommands = {
   catalog_image_tags: Command<"library", { libraryId: string; imageId: string; lang: string }, CatalogImageTags>;
   image: Command<"library", { libraryId: string; imageId: string }, ImageDetail>;
-  workspace_browse: Command<"library", { query: WorkspaceQuery; safeMode: boolean }, WorkspacePage>;
+  workspace_browse: Command<"library", { query: WorkspaceQuery; safeMode: boolean; packed?: boolean | null }, WorkspacePage | ArrayBuffer | number[]>;
   workspace_candidates: Command<"library", { text: string; lang: string; limit: number; safeMode: boolean }, Array<Candidate>>;
   workspace_card: Command<"library", { libraryId: string; imageId: string; safeMode: boolean }, WorkspaceCard>;
   workspace_directories: Command<"library", { safeMode: boolean }, WorkspaceDirectories>;

@@ -1,3 +1,4 @@
+import { decodeWorkspaceBrowsePack } from "./workspaceBrowsePack";
 import { commands } from "../bindings/commands";
 import type { ScreenRect } from "../bindings/ScreenRect";
 import type { ImportTaskSnapshot } from "../bindings/ImportTaskSnapshot";
@@ -62,8 +63,11 @@ export function catalogImageTags(libraryId: string, imageId: string, lang: strin
 }
 
 /** Application workspace queries. These never switch an active library or write destination. */
-export function workspaceBrowse(query: WorkspaceQuery, safeMode: boolean): Promise<WorkspacePage> {
-  return commands.workspace.workspaceBrowse({ query, safeMode });
+export async function workspaceBrowse(query: WorkspaceQuery, safeMode: boolean): Promise<WorkspacePage> {
+  const reply = await commands.workspace.workspaceBrowse({ query, safeMode, packed: true });
+  if (Array.isArray(reply)) return decodeWorkspaceBrowsePack(Uint8Array.from(reply).buffer);
+  if (reply instanceof ArrayBuffer) return decodeWorkspaceBrowsePack(reply);
+  return reply;
 }
 export function workspaceStatus(safeMode: boolean): Promise<WorkspaceStatus> {
   return commands.workspace.workspaceStatus({ safeMode });
