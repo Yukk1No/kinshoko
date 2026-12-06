@@ -175,6 +175,10 @@ pub(super) async fn logout<R: Runtime>(
             // 作废还在换会话的登录，免得它晚到的结果把登录写回来。
             let mut login = lock(&state.login);
             *login = None;
+            state
+                .images
+                .prepare_cache_purge()
+                .map_err(CommandError::system)?;
             state.account.log_out().map_err(CommandError::system)?;
         }
         // 退出登录：停下正在读的关注名单，删掉本机记着的关注（订阅名单不动）。删不掉时留着记号，
@@ -183,6 +187,10 @@ pub(super) async fn logout<R: Runtime>(
         let forgotten = state.directory.forget_others(None, &marker);
         remove_login_profile(&state.dir);
         publish(&app);
+        state
+            .images
+            .finish_cache_purge()
+            .map_err(CommandError::system)?;
         forgotten?;
         Ok(status(&app, &state))
     })

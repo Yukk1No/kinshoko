@@ -46,6 +46,8 @@ mod image_api;
 pub(crate) mod image_set;
 mod import;
 mod lens;
+#[path = "thumbnail/media_cache_pack.rs"]
+pub(crate) mod media_cache_pack;
 mod mutation;
 mod package;
 mod permanent_delete;

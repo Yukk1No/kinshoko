@@ -1,159 +1,131 @@
 //! 远端图片的磁盘缓存（#461）：应用内浏览看过的缩略图与原图存在这里，超过上限时先删最久没用的。
 //! 缓存里的图不在资料库里，删掉随时可以重新下载。
 
-use std::collections::HashMap;
-use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::SystemTime;
-
+use crate::library::media_cache_pack::MediaCachePack;
+pub use crate::library::media_cache_pack::media_type as mime;
 use sha2::{Digest, Sha256};
+use std::time::{SystemTime, UNIX_EPOCH};
+use std::{collections::HashMap, fs, io, path::PathBuf, sync::Mutex};
 
-/// 缓存默认的上限。
 pub const IMAGE_CACHE_BYTES: u64 = 1024 * 1024 * 1024;
 
-/// 一个按地址存图的磁盘缓存。
 #[derive(Debug)]
 pub struct ImageCache {
     dir: PathBuf,
+    pack: MediaCachePack,
     cap: u64,
-    /// 缓存里现有多少字节；第一次写入时数一遍。
-    size: Mutex<Option<u64>>,
-    // Untouched entries (including earlier runs) retain their on-disk timestamp.
-    reads: Mutex<HashMap<PathBuf, SystemTime>>,
+    state: Mutex<State>,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    epoch: u64,
+    reads: HashMap<String, i64>,
+}
+
+fn timestamp() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+        .min(i64::MAX as u128) as i64
 }
 
 impl ImageCache {
-    pub fn new(dir: impl Into<PathBuf>, cap: u64) -> ImageCache {
-        ImageCache {
-            dir: dir.into(),
+    pub fn new(dir: impl Into<PathBuf>, cap: u64) -> Self {
+        let dir = dir.into();
+        Self {
+            pack: MediaCachePack::new(dir.join("pack-v1")),
+            dir,
             cap,
-            size: Mutex::new(None),
-            reads: Mutex::default(),
+            state: Mutex::default(),
         }
     }
-
-    fn file(&self, key: &str) -> PathBuf {
-        let hash = Sha256::digest(key.as_bytes());
-        let name: String = hash.iter().map(|b| format!("{b:02x}")).collect();
-        self.dir.join(name)
+    pub(super) fn recover(&self) -> io::Result<()> {
+        self.pack.recover()?;
+        self.remove_loose()
     }
-
-    /// 缓存过的图。读到时记为刚用过。
-    pub fn get(&self, key: &str) -> Option<Vec<u8>> {
-        let path = self.file(key);
-        let bytes = fs::read(&path).ok()?;
-        self.reads
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(path, SystemTime::now());
-        Some(bytes)
-    }
-
-    /// 存一张图；超过上限时删掉最久没用的，删到上限的九成。
-    pub fn put(&self, key: &str, bytes: &[u8]) -> io::Result<()> {
-        if bytes.len() as u64 > self.cap {
+    fn remove_loose(&self) -> io::Result<()> {
+        if !self.dir.exists() {
             return Ok(());
         }
-        fs::create_dir_all(&self.dir)?;
-        let path = self.file(key);
-        let tmp = self.dir.join(format!("{}.part", uuid::Uuid::new_v4()));
-        fs::write(&tmp, bytes)?;
-        // 换文件和记账在同一把锁里：同一张图被两个请求同时存时，后一次替换前一次，只记一份。
-        let mut size = self.size.lock().unwrap_or_else(|e| e.into_inner());
-        let replaced = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        if let Err(e) = fs::rename(&tmp, &path) {
-            let _ = fs::remove_file(&tmp);
-            return Err(e);
-        }
-        let total = match *size {
-            Some(total) => (total + bytes.len() as u64).saturating_sub(replaced),
-            None => entries(&self.dir).iter().map(|e| e.1).sum(),
-        };
-        *size = Some(if total > self.cap {
-            trim(&self.dir, self.cap / 10 * 9, &self.reads)
-        } else {
-            total
-        });
-        Ok(())
-    }
-}
-
-/// 缓存里的图：路径、字节数、上次用的时间。写了一半的不算。
-fn entries(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
-    let Ok(read) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    read.flatten()
-        .filter(|e| e.path().extension().is_none())
-        .filter_map(|e| {
-            let meta = e.metadata().ok()?;
-            meta.is_file().then(|| {
-                let used = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-                (e.path(), meta.len(), used)
-            })
-        })
-        .collect()
-}
-
-/// 从最久没用的删起，删到不超过 `keep`；返回剩下的字节数。
-fn trim(dir: &Path, keep: u64, reads: &Mutex<HashMap<PathBuf, SystemTime>>) -> u64 {
-    let mut entries = entries(dir);
-    {
-        let reads = reads.lock().unwrap_or_else(|e| e.into_inner());
-        for (path, _, used) in &mut entries {
-            if let Some(read) = reads.get(path) {
-                *used = (*used).max(*read);
+        for entry in fs::read_dir(&self.dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if (name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())
+                || name
+                    .strip_suffix(".part")
+                    .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok()))
+                && entry.file_type()?.is_file()
+                && let Err(e) = fs::remove_file(entry.path())
+                && e.kind() != io::ErrorKind::NotFound
+            {
+                return Err(e);
             }
         }
+        Ok(())
     }
-    entries.sort_by_key(|e| e.2);
-    let mut total: u64 = entries.iter().map(|e| e.1).sum();
-    for (path, len, _) in entries {
-        if total <= keep {
-            break;
+    pub fn get(&self, key: &str) -> Option<Vec<u8>> {
+        let generation = self.epoch();
+        if self.dir.join("purge.pending").try_exists().ok()? {
+            return None;
         }
-        if fs::remove_file(&path).is_ok() {
-            total -= len;
-            reads
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&path);
+        let key = format!("{:x}", Sha256::digest(key.as_bytes()));
+        let bytes = self.pack.get(&key)?;
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.epoch != generation {
+            return None;
         }
+        state.reads.insert(key, timestamp());
+        Some(bytes)
     }
-    total
-}
-
-/// 从文件头认出图片格式，给转发回应的 Content-Type。
-pub fn mime(bytes: &[u8]) -> &'static str {
-    match bytes {
-        [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
-        [0x89, b'P', b'N', b'G', ..] => "image/png",
-        [b'G', b'I', b'F', b'8', ..] => "image/gif",
-        [
-            b'R',
-            b'I',
-            b'F',
-            b'F',
-            _,
-            _,
-            _,
-            _,
-            b'W',
-            b'E',
-            b'B',
-            b'P',
-            ..,
-        ] => "image/webp",
-        _ => "application/octet-stream",
+    pub fn put(&self, key: &str, bytes: &[u8]) -> io::Result<()> {
+        self.put_at(self.epoch(), key, bytes)
+    }
+    pub(super) fn epoch(&self) -> u64 {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).epoch
+    }
+    pub(super) fn put_at(&self, epoch: u64, key: &str, bytes: &[u8]) -> io::Result<()> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.epoch != epoch
+            || bytes.len() as u64 > self.cap
+            || self.dir.join("purge.pending").try_exists()?
+        {
+            return Ok(());
+        }
+        let key = format!("{:x}", Sha256::digest(key.as_bytes()));
+        self.pack
+            .put(&key, bytes, timestamp(), Some(self.cap), &state.reads)?;
+        state.reads.clear();
+        Ok(())
+    }
+    pub(super) fn prepare_purge(&self) -> io::Result<()> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        fs::create_dir_all(&self.dir)?;
+        fs::File::create(self.dir.join("purge.pending"))?.sync_all()?;
+        state.epoch += 1;
+        Ok(())
+    }
+    pub(super) fn finish_purge(&self) -> io::Result<()> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let marker = self.dir.join("purge.pending");
+        if marker.try_exists()? {
+            self.pack.remove_prefix("")?;
+            self.pack.recover()?;
+            self.remove_loose()?;
+            fs::remove_file(marker)?;
+            state.reads.clear();
+            state.epoch += 1;
+        }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use std::path::Path;
 
     #[test]
     fn stores_and_reads_back_by_key() {
@@ -170,21 +142,41 @@ mod tests {
     }
 
     #[test]
+    fn reopening_a_populated_cache_reads_many_keys_from_fewer_files() {
+        fn count_files(dir: &Path) -> usize {
+            fs::read_dir(dir)
+                .unwrap()
+                .map(|entry| {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() { count_files(&path) } else { 1 }
+                })
+                .sum()
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let payload = |i: u8| vec![0xff, 0xd8, 0xff, i];
+        {
+            let cache = ImageCache::new(dir.path(), 4096);
+            for i in 0..64 {
+                cache.put(&i.to_string(), &payload(i)).unwrap();
+            }
+        }
+        assert!(count_files(dir.path()) < 32);
+        let reopened = ImageCache::new(dir.path(), 4096);
+        for i in 0..64 {
+            assert_eq!(reopened.get(&i.to_string()), Some(payload(i)));
+        }
+    }
+
+    #[test]
     fn over_the_cap_the_least_recently_used_go_first() {
         let dir = tempfile::tempdir().unwrap();
         let cache = ImageCache::new(dir.path(), 300);
-        let old = SystemTime::now() - Duration::from_secs(3600);
         for key in ["a", "b", "c"] {
             cache.put(key, &[0; 100]).unwrap();
-            fs::File::options()
-                .write(true)
-                .open(cache.file(key))
-                .unwrap()
-                .set_modified(old)
-                .unwrap();
         }
-        // 用过 a，它变成最近用的；再存 d 时超过上限，删到 270 以下：先删 b、c。
-        let modified = || fs::metadata(cache.file("a")).unwrap().modified().unwrap();
+        let index = dir.path().join("pack-v1/index.sqlite");
+        let modified = || fs::metadata(&index).unwrap().modified().unwrap();
         let before = modified();
         assert!(cache.get("a").is_some());
         assert_eq!(modified(), before);
@@ -193,6 +185,25 @@ mod tests {
         assert!(cache.get("b").is_none());
         assert!(cache.get("c").is_none());
         assert!(cache.get("d").is_some());
+    }
+
+    #[test]
+    fn logout_rejects_delayed_publication_and_recovers_an_interrupted_purge() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ImageCache::new(dir.path(), 1024);
+        let late = cache.epoch();
+        cache.put("old", b"old").unwrap();
+        cache.prepare_purge().unwrap();
+        assert_eq!(cache.get("old"), None);
+        cache.finish_purge().unwrap();
+        cache.put_at(late, "late", b"late").unwrap();
+        assert_eq!(cache.get("late"), None);
+        cache.put("new", b"new").unwrap();
+        cache.prepare_purge().unwrap();
+        drop(cache);
+        let reopened = ImageCache::new(dir.path(), 1024);
+        reopened.finish_purge().unwrap();
+        assert_eq!(reopened.get("new"), None);
     }
 
     #[test]

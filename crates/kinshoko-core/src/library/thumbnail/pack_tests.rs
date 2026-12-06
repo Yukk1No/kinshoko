@@ -1,0 +1,193 @@
+use super::*;
+use std::time::Instant;
+
+fn seed(pack: &MediaCachePack, key: &str, bytes: &[u8]) {
+    pack.put(key, bytes, 0, None, &Default::default()).unwrap();
+}
+
+fn selected(pack: &MediaCachePack, key: &str) -> Entry {
+    let db = Connection::open(pack.dir.join("index.sqlite")).unwrap();
+    db.query_row(&format!("{SELECT} WHERE key=?1"), [key], Entry::row)
+        .unwrap()
+}
+
+#[test]
+fn incomplete_unpublished_and_corrupt_records_are_misses() {
+    let temp = tempfile::tempdir().unwrap();
+    let pack = MediaCachePack::new(temp.path().to_owned());
+    let staged = Segment::create(temp.path(), 0).unwrap();
+    let orphan = pack.path(&staged.id).unwrap();
+    drop(staged);
+    let unrelated = temp.path().join("artist.pack");
+    fs::write(&unrelated, b"outside format").unwrap();
+    pack.recover().unwrap();
+    assert!(!orphan.exists() && unrelated.is_file());
+    let key = "test-128";
+    for damage in [
+        "payload",
+        "mime",
+        "length",
+        "generation",
+        "truncate",
+        "offset",
+        "index",
+    ] {
+        seed(&pack, key, b"GIF89a-content");
+        let entry = selected(&pack, key);
+        let path = pack.path(&entry.generation).unwrap();
+        if damage == "index" {
+            fs::write(temp.path().join("index.sqlite"), b"broken").unwrap();
+        } else if damage == "offset" {
+            let db = Connection::open(temp.path().join("index.sqlite")).unwrap();
+            db.execute("UPDATE entry SET pos=-1", []).unwrap();
+        } else {
+            let mut file = OpenOptions::new().write(true).open(path).unwrap();
+            if damage == "truncate" {
+                file.set_len(HEADER + 1).unwrap();
+            } else {
+                let offset = match damage {
+                    "payload" => entry.pos + RECORD as u64,
+                    "mime" => entry.pos + 44,
+                    "length" => entry.pos + 32,
+                    _ => 8,
+                };
+                file.seek(SeekFrom::Start(offset)).unwrap();
+                file.write_all(&[0xff; 4]).unwrap();
+            }
+        }
+        assert_eq!(pack.get(key), None, "{damage}");
+    }
+    seed(&pack, key, b"rebuilt");
+    pack.recover().unwrap();
+    assert_eq!(pack.get(key).unwrap(), b"rebuilt");
+    assert!(unrelated.exists());
+}
+
+#[test]
+fn compacted_reader_finishes_its_generation_and_sha_removal_preserves_neighbors() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = MediaCachePack::new(tmp.path().join("pack"));
+    seed(&pack, "sha-128", b"first");
+    let entry = selected(&pack, "sha-128");
+    let mut old = File::open(pack.path(&entry.generation).unwrap()).unwrap();
+    seed(&pack, "sha-256", b"second");
+    for n in 0..6 {
+        seed(&pack, &format!("other-{n}"), &[n]);
+    }
+    pack.remove_prefix("sha-").unwrap();
+    assert_eq!(entry.read(&mut old).unwrap(), b"first");
+    drop(old);
+    assert_eq!(pack.get("sha-128"), None);
+    assert_eq!(pack.get("sha-256"), None);
+    for n in 0..6 {
+        assert_eq!(pack.get(&format!("other-{n}")).unwrap(), [n]);
+    }
+    pack.recover().unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn a_locked_retired_segment_is_retried_after_reopen() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("pack");
+    let pack = MediaCachePack::new(dir.clone());
+    seed(&pack, "remove-128", b"remove");
+    let entry = selected(&pack, "remove-128");
+    let path = pack.path(&entry.generation).unwrap();
+    let held = OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&path)
+        .unwrap();
+    pack.remove_prefix("remove-").unwrap();
+    assert_eq!(pack.get("remove-128"), None);
+    assert!(path.is_file());
+    drop(held);
+    MediaCachePack::new(dir).recover().unwrap();
+    assert!(!path.exists());
+}
+
+#[test]
+fn relocating_one_cache_root_preserves_its_index_and_leaves_the_other_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let thumbnails = MediaCachePack::new(tmp.path().join("thumbs"));
+    let remote = MediaCachePack::new(tmp.path().join("pixiv"));
+    seed(&thumbnails, "same", b"thumbnail");
+    seed(&remote, "same", b"remote");
+    let moved = tmp.path().join("moved");
+    fs::rename(&thumbnails.dir, &moved).unwrap();
+    let thumbnails = MediaCachePack::new(moved);
+    assert_eq!(thumbnails.get("same").unwrap(), b"thumbnail");
+    remote.remove_prefix("").unwrap();
+    assert_eq!(thumbnails.get("same").unwrap(), b"thumbnail");
+}
+
+#[test]
+fn compare_loose_sqlite_and_pack_on_the_same_images() {
+    let dir = tempfile::tempdir().unwrap();
+    let payloads: Vec<_> = (0..64u8)
+        .map(|i| {
+            let mut data = vec![i; 4096];
+            data[..4].copy_from_slice(b"GIF8");
+            data
+        })
+        .collect();
+    let keys: Vec<_> = (0..payloads.len()).map(|i| format!("image-{i}")).collect();
+    let bench = |name: &str, write: &dyn Fn(&str, &[u8]), read: &dyn Fn(&str) -> Vec<u8>| {
+        let start = Instant::now();
+        for (key, data) in keys.iter().zip(&payloads) {
+            write(key, data);
+        }
+        let writing = start.elapsed();
+        let start = Instant::now();
+        for i in (0..keys.len()).map(|i| (i * 17) % keys.len()) {
+            assert_eq!(read(&keys[i]), payloads[i]);
+        }
+        let report = format!(
+            "{name}: 64 x 4096 bytes, write {writing:?}, warm read {:?}",
+            start.elapsed()
+        );
+        eprintln!("{report}");
+        if let Some(path) = std::env::var_os("GITHUB_STEP_SUMMARY") {
+            writeln!(
+                OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+                    .unwrap(),
+                "- {report}"
+            )
+            .unwrap();
+        }
+    };
+    bench(
+        "loose",
+        &|key, bytes| {
+            let mut f = File::create(dir.path().join(key)).unwrap();
+            f.write_all(bytes).unwrap();
+            f.sync_all().unwrap();
+        },
+        &|key| fs::read(dir.path().join(key)).unwrap(),
+    );
+    let db = Connection::open(dir.path().join("blobs.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE blob(key TEXT PRIMARY KEY, data BLOB NOT NULL)")
+        .unwrap();
+    bench(
+        "SQLite BLOB",
+        &|key, data| {
+            db.execute("INSERT INTO blob VALUES(?1,?2)", params![key, data])
+                .unwrap();
+        },
+        &|key| {
+            db.query_row("SELECT data FROM blob WHERE key=?1", [key], |r| r.get(0))
+                .unwrap()
+        },
+    );
+    let pack = MediaCachePack::new(dir.path().join("pack"));
+    bench(
+        "MediaCachePack",
+        &|key, data| seed(&pack, key, data),
+        &|key| pack.get(key).unwrap(),
+    );
+}
