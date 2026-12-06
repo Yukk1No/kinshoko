@@ -7,7 +7,8 @@ In Git Bash on Windows, run `git show <ref>:<path>` as `MSYS_NO_PATHCONV=1 git s
 ## Operations
 
 - Create issues with `gh issue create`; put multiline bodies in a temporary file and use `--body-file`.
-- Read issues with `gh issue view <number> --comments`.
+- Create a ticket under its source issue with `gh issue create --parent <parent>` (gh 2.94+). On older gh, create the ticket, fetch its database ID with `gh api repos/Yukk1No/kinshoko/issues/<child> --jq .id`, then link it with `gh api --method POST repos/Yukk1No/kinshoko/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>`. If sub-issues are unavailable, record `Part of #<parent>` in the ticket body.
+- Read an issue and its comments with `gh issue view <number> --json number,title,body,labels,comments`.
 - List issues with `gh issue list --state open --json number,title,body,labels` and relevant filters.
 - Append comments with `gh issue comment <number>`; use `--body-file` for multiline text.
 - Apply or remove labels with `gh issue edit <number> --add-label <label>` or `--remove-label <label>`.
@@ -34,7 +35,7 @@ If explicitly enabled here later, use the corresponding `gh pr` operations. GitH
 ## Wayfinding operations
 
 - Map: an issue labelled `wayfinder:map`, containing Notes, Decisions-so-far and Fog.
-- Child ticket: a sub-issue labelled `wayfinder:<type>` (`research`, `prototype`, `grilling` or `task`). When sub-issues are unavailable, link it in the map's task list and add `Part of #<map>` to the child.
+- Child ticket: use the sub-issue operation above and apply `wayfinder:<type>` (`research`, `prototype`, `grilling` or `task`). When sub-issues are unavailable, also link the child in the map's task list.
 - Blocking: use GitHub native issue dependencies via `gh api`; dependency endpoints require database issue IDs, not issue numbers or node IDs. If unavailable, record `Blocked by: #<number>` in the child body.
 - Frontier: open children with no open blockers and no assignee, in map order.
 - Claim: assign the ticket to the driving developer before work.
