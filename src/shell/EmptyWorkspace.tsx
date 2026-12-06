@@ -1,4 +1,4 @@
-import { FolderOpen, PanelLeftClose } from "lucide-react";
+import { FolderOpen, PanelLeftClose } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { CaptureHistoryPanel } from "../desktop/CaptureHistoryPanel";
 import { DeskNewGroupButton, ReferenceGroups } from "../desktop/DeskGroupsPanel";
@@ -57,9 +57,10 @@ export function EmptyWorkspace({
                 type="button"
                 className="k-icon-btn"
                 aria-label={t("emptyPane.collapse")}
+                data-kubai-trigger
                 onClick={() => setPaneOpen(false)}
               >
-                <PanelLeftClose size={16} aria-hidden="true" />
+                <PanelLeftClose size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
               </button>
             </Tip>
           </header>
@@ -77,7 +78,12 @@ export function EmptyWorkspace({
         </header>
         <div className="library-start-content">
           {!opened ? (
-            <EmptyState size="page" role="status" title={t("opening")} icon={<FolderOpen />} />
+            <EmptyState
+              size="page"
+              role="status"
+              title={t("opening")}
+              icon={<FolderOpen size={24} strokeWidth={1.75} trigger="none" />}
+            />
           ) : createPage ? (
             <CreateLibrary
               onCreated={changed}

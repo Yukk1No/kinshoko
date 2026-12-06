@@ -42,9 +42,11 @@ describe("订阅页共用部件", () => {
         .match(/@keyframes k-spin\b/g),
     ).toHaveLength(1);
     expect(sources["../main.tsx"]).toContain('import "./styles.css"');
-    expect(sources["../subscriptions/ArtistDialog.tsx"]).toContain('className="k-spinner" size={14}');
+    expect(sources["../subscriptions/ArtistDialog.tsx"]).toMatch(
+      /<LoaderCircle[\s\S]*?className="k-spinner"[\s\S]*?size=\{14\}/,
+    );
     expect(sources["../subscriptions/SubscriptionsEmpty.tsx"]).toContain(
-      '<LoaderCircle className="k-spinner is-accent" />',
+      '<LoaderCircle className="k-spinner is-accent" size={24} strokeWidth={1.75} trigger="none" />',
     );
     expect(cssRule(sheets["./fields.css"], ".k-input > :is(.lucide, .kubai-icon)").color).toBe("var(--ink-3)");
   });

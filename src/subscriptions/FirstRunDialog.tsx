@@ -1,5 +1,5 @@
 import { DialogShell } from "../ui/DialogShell";
-import { Clock, ImageOff, Info, TriangleAlert } from "lucide-react";
+import { Clock, ImageOff, Info, TriangleAlert } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { UnofficialMark } from "./UnofficialMark";
 
@@ -40,18 +40,22 @@ export function FirstRunDialog({
   const { t } = useTranslation("subscriptions");
   const points = [
     {
-      icon: <Info size={16} strokeWidth={1.75} />,
+      icon: <Info size={16} strokeWidth={1.75} trigger="none" />,
       title: t("firstRun.unofficialTitle"),
       body: t("firstRun.unofficialBody"),
     },
     {
-      icon: <TriangleAlert size={16} strokeWidth={2} />,
+      icon: <TriangleAlert size={16} strokeWidth={1.75} trigger="none" />,
       title: t("firstRun.accountTitle"),
       body: t("firstRun.accountBody"),
       warn: true,
     },
-    { icon: <Clock size={16} strokeWidth={1.75} />, title: t("firstRun.gentleTitle"), body: t("firstRun.gentleBody") },
-    { icon: <ImageOff size={16} strokeWidth={1.75} />, title: t("firstRun.animationTitle") },
+    {
+      icon: <Clock size={16} strokeWidth={1.75} trigger="none" />,
+      title: t("firstRun.gentleTitle"),
+      body: t("firstRun.gentleBody"),
+    },
+    { icon: <ImageOff size={16} strokeWidth={1.75} trigger="none" />, title: t("firstRun.animationTitle") },
   ];
   return (
     <DialogShell

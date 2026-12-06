@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FolderPlus, Library } from "lucide-react";
+import { FolderPlus, Library } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { Backlog } from "../bindings/Backlog";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
@@ -175,7 +175,7 @@ export function LibrarySelect({
       value: NEW_LIBRARY,
       label: (
         <span className="subs-new-library">
-          <FolderPlus size={14} aria-hidden="true" />
+          <FolderPlus size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
           {t("create")}
         </span>
       ),
@@ -185,7 +185,7 @@ export function LibrarySelect({
     <>
       <Select
         label={label}
-        icon={<Library size={16} aria-hidden="true" />}
+        icon={<Library size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
         disabled={disabled || !libraries.ready}
         value={value}
         onChange={(next) => {
