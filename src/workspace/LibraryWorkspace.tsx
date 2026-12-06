@@ -100,31 +100,6 @@ export function LibraryWorkspace({
     const version = ++choiceVersion.current;
     publishSelection(({ ids }) => ({ ids: typeof next === "function" ? next(ids) : next, version }));
   }, []);
-  const activeSelection = useRef<{ selected: Set<string>; scope: WorkspaceScope; safe: boolean } | null>(null);
-  useLayoutEffect(() => {
-    activeSelection.current = { selected, scope: workspaceScope, safe };
-    return () => {
-      activeSelection.current = null;
-    };
-  }, [selected, workspaceScope, safe]);
-  const selectionIsCurrent = (completed?: ReadonlySet<string>) => {
-    const active = activeSelection.current;
-    if (!active || choiceVersion.current !== version || active.scope !== workspaceScope || active.safe !== safe)
-      return false;
-    const current = active.selected;
-    if (current === selected) return true;
-    if (!completed?.size && current.size !== selected.size) return false;
-    const ids = current.values();
-    for (const id of selected) {
-      // A refresh may already have pruned a confirmed deletion from this selection.
-      if (completed?.has(id) && !current.has(id)) continue;
-      if (id !== ids.next().value) return false;
-    }
-    return ids.next().done === true;
-  };
-  const clearCurrentSelection = (completed?: ReadonlySet<string>) => {
-    if (selectionIsCurrent(completed)) setSelected(new Set());
-  };
   const [selectAllCards, setSelectAllCards] = useState<SelectAllCards>(() => new Map());
   const staleSelection = useMemo(
     () => selectAllCards.size > 0 && !coversSelection(selectAllCards, selected),
@@ -215,6 +190,38 @@ export function LibraryWorkspace({
     setReloadKey,
     invalidate,
   });
+
+  const actionGate = useMemo(
+    () => ({
+      canAct: canActOnSelection,
+      view: JSON.stringify([workspaceScope, search, safe, safeModeScope, stacking.on, hidden, section]),
+    }),
+    [canActOnSelection, workspaceScope, search, safe, safeModeScope, stacking.on, hidden, section],
+  );
+  const activeSelection = useRef<{ selected: Set<string>; view: typeof actionGate } | null>(null);
+  useLayoutEffect(() => {
+    activeSelection.current = { selected, view: actionGate };
+    return () => {
+      activeSelection.current = null;
+    };
+  }, [selected, actionGate]);
+  const selectionIsCurrent = (completed?: ReadonlySet<string>) => {
+    const active = activeSelection.current;
+    if (!active || choiceVersion.current !== version || active.view !== actionGate) return false;
+    const current = active.selected;
+    if (current === selected) return true;
+    if (!completed?.size && current.size !== selected.size) return false;
+    const ids = current.values();
+    for (const id of selected) {
+      // A refresh may already have pruned a confirmed deletion from this selection.
+      if (completed?.has(id) && !current.has(id)) continue;
+      if (id !== ids.next().value) return false;
+    }
+    return ids.next().done === true;
+  };
+  const clearCurrentSelection = (completed?: ReadonlySet<string>) => {
+    if (selectionIsCurrent(completed)) setSelected(new Set());
+  };
 
   const showUnfinishedTagging = useShowUnfinishedTagging({
     request: unfinishedTaggingRequest,
@@ -323,7 +330,7 @@ export function LibraryWorkspace({
   });
 
   return (
-    <SelectionActionGate value={canActOnSelection}>
+    <SelectionActionGate value={actionGate}>
       <SheetDesk
         frame={{ hidden }}
         ref={setAppBody}
@@ -506,7 +513,8 @@ export function LibraryWorkspace({
             safeModeScope={safeModeScope}
             reloadKey={reloadKey}
             vocabularyKey={vocabularyKey}
-            setSelected={setSelected}
+            clearCurrentSelection={clearCurrentSelection}
+            selectionIsCurrent={selectionIsCurrent}
             onError={onError}
             onInspectorWidth={onInspectorWidth}
           />

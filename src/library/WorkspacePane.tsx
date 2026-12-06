@@ -349,7 +349,8 @@ export function WorkspacePane({
         <PermanentDeleteConfirm
           libraryId={emptying.libraryId}
           ids={[]}
-          emptyTrash={{ libraryName: emptying.name }}
+          safeMode={safeMode}
+          emptyTrash={{ libraryName: emptying.name, view: JSON.stringify([generation, selectedLibrary]) }}
           onDone={() => setEmptying(null)}
           onCancel={() => setEmptying(null)}
           onError={(message) => onMessage?.(message)}

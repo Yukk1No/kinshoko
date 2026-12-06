@@ -297,6 +297,7 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
       )}
       {purging && !purgeTarget && (
         <PermanentDeleteBatchConfirm
+          safeMode={o.safe}
           targets={purging.pages.map(targetOf)}
           libraryName={libraryName}
           selectionIsCurrent={purging.selectionIsCurrent}

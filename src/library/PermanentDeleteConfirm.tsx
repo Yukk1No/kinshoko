@@ -5,13 +5,34 @@ import type { PermanentDeletePreview } from "../bindings/PermanentDeletePreview"
 import { isDeletePreviewStale, permanentDelete, previewEmptyTrash, previewPermanentDelete } from "../ipc";
 import { errorText } from "../ipc/commandError";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
+import { DeletePreviewBoundary } from "./DeletePreviewBoundary";
 
 /**
  * 永久删除的确认（#67）：列出会受影响的参考组；没有时直接确认。执行时预览已过期（回收站、
  * 参考组或安全模式变了）就重新预览，让画师看过新的影响再确认。
  * emptyTrash：清空这个图库的回收站（#114），预览回收站里的全部图，之后走同一永久删除。
  */
-export function PermanentDeleteConfirm({
+type Props = {
+  libraryId: string;
+  ids: string[];
+  emptyTrash?: { libraryName: string; view: string };
+  safeMode?: boolean;
+  selectionIsCurrent?: () => boolean;
+  onDone: () => void;
+  onCancel: () => void;
+  onError: (message: string) => void;
+};
+
+export function PermanentDeleteConfirm(props: Props) {
+  const view = JSON.stringify([props.libraryId, props.safeMode, props.emptyTrash?.view]);
+  return (
+    <DeletePreviewBoundary targetView={view} onDismiss={props.onCancel}>
+      <Preview {...props} />
+    </DeletePreviewBoundary>
+  );
+}
+
+function Preview({
   libraryId,
   safeMode = false,
   ids,
@@ -20,16 +41,7 @@ export function PermanentDeleteConfirm({
   onDone,
   onCancel,
   onError,
-}: {
-  libraryId: string;
-  ids: string[];
-  emptyTrash?: { libraryName: string };
-  safeMode?: boolean;
-  selectionIsCurrent?: () => boolean;
-  onDone: () => void;
-  onCancel: () => void;
-  onError: (message: string) => void;
-}) {
+}: Props) {
   const [preview, setPreview] = useState<PermanentDeletePreview | null>(null);
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);

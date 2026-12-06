@@ -21,6 +21,29 @@ import type { LibraryTarget } from "./bindings/LibraryTarget";
 describe("整理", () => {
   const card = (id: string) => document.querySelector<HTMLElement>(`[data-id="${id}"]`)!;
 
+  it("changing the wall filter retires a pending context-menu preview", async () => {
+    const response = Promise.withResolvers<{ imageIds: string[]; groups: []; token: string }>();
+    backend(library, clean, { preview_permanent_delete: () => response.promise });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "回收站（全部图库，1 张）" }));
+    const search = await screen.findByRole("combobox", { name: "查找参考图" });
+    await waitFor(() => expect(card("a")).toBeTruthy());
+    fireEvent.click(card("a"));
+    fireEvent.contextMenu(card("a"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "永久删除…" }));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    fireEvent.change(search, { target: { value: "new-filter" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    await waitFor(() =>
+      expect(sent("workspace_resolve").at(-1)).toMatchObject({
+        input: { conditions: [expect.objectContaining({})] },
+      }),
+    );
+    await act(async () => response.resolve({ imageIds: ["a"], groups: [], token: "preview" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(sent("permanent_delete")).toEqual([]);
+  });
+
   it.each(["complete", "fail"])("starting paged select-all supersedes older folder work (%s)", async (result) => {
     const cards = Array.from({ length: 501 }, (_, i) =>
       workspaceCard({ id: ["a", "b"][i] ?? `page-${i}`, width: 100, height: 100 }),

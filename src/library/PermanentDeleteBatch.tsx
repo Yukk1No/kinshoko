@@ -5,6 +5,7 @@ import { AlertDialog } from "../ui/DialogShell";
 import type { LibraryDeletePreview } from "../bindings/LibraryDeletePreview";
 import type { WorkspaceSourceTarget } from "../bindings/WorkspaceSourceTarget";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
+import { DeletePreviewBoundary } from "./DeletePreviewBoundary";
 import {
   describeCommandError,
   errorText,
@@ -30,21 +31,25 @@ export function libraryFailures(
  * 断连等核对不了的图库就地说明、不删；确认后其他图库照常删除，没删完的按图库报告。
  * 某组的预览在确认前过期时只重新预览那些图库，让画师看过新的影响再确认。
  */
-export function PermanentDeleteBatchConfirm({
-  targets,
-  libraryName,
-  selectionIsCurrent,
-  onDone,
-  onCancel,
-  onError,
-}: {
+type Props = {
+  safeMode: boolean;
   targets: WorkspaceSourceTarget[];
   libraryName: (libraryId: string) => string;
   selectionIsCurrent: (completed: ReadonlySet<string>) => boolean;
   onDone: (completed: ReadonlySet<string>) => void;
   onCancel: () => void;
   onError: (message: string) => void;
-}) {
+};
+
+export function PermanentDeleteBatchConfirm(props: Props) {
+  return (
+    <DeletePreviewBoundary targetView={String(props.safeMode)} onDismiss={props.onCancel}>
+      <BatchPreview {...props} />
+    </DeletePreviewBoundary>
+  );
+}
+
+function BatchPreview({ targets, libraryName, selectionIsCurrent, onDone, onCancel, onError }: Props) {
   const { t } = useTranslation("wall", { keyPrefix: "purge" });
   const [pending, setPending] = useState(targets);
   const [previews, setPreviews] = useState<LibraryDeletePreview[] | null>(null);

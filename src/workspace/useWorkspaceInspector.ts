@@ -191,10 +191,10 @@ export function useWorkspaceInspector({
     onInspectorShown(true);
   };
   /** 来源整理自己要关闭（Esc、安全模式下改成成人分级）：明确打开的让位，选择打开的取消选择。 */
-  const closeSources = () => {
+  const closeSources = (clearSelection: () => void) => {
     if (viewingOutside) onInspectorShown(false);
     else if (sources) setSources(null);
-    else setSelected(new Set());
+    else clearSelection();
   };
   /** 顶栏按钮、I 键、查看器 dock 与右键菜单：显示或隐藏详情面板。 */
   const toggleInspector = useCallback(() => {
