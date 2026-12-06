@@ -7,17 +7,28 @@
 //!   不满足，排除时留下；
 //! - 自动标签未完成：有任一模型来源打不上标的记录（#475）；
 //! - 安全模式（#60）等浏览视角的过滤在调用方另加条件，与条件树无关。
+//!
+//! A whole-library tree without free text is also answered as a bitmap over the
+//! dense sequence index (`compact`), with the same members as the SQL above.
 
 use std::collections::BTreeSet;
 
+use rusqlite::Connection;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension};
 
 use super::{BrowseScope, Error, Library, store};
 use crate::library::ContentRating;
 use crate::search::{Condition, ConditionTree, Term, fold};
 use std::sync::Arc;
+
+mod compact;
+#[cfg(test)]
+mod compact_tests;
+mod rating_index;
+
+pub(super) use rating_index::CachedRatings;
+use rating_index::{RatingIndex, include_identity};
 
 pub(crate) enum MatchIds {
     Listed(Arc<BTreeSet<String>>),
@@ -28,6 +39,12 @@ pub(crate) enum MatchIds {
     ExceptFailed {
         index: Arc<RatingIndex>,
         failed: std::collections::HashSet<i64>,
+    },
+    /// One bit per sequence slot of `index`; set bits are live members.
+    SeqBits {
+        index: Arc<RatingIndex>,
+        words: Vec<u64>,
+        count: usize,
     },
 }
 
@@ -41,6 +58,9 @@ impl MatchIds {
             Self::ExceptFailed { index, failed } => {
                 index.live_seq(id).is_some_and(|seq| !failed.contains(&seq))
             }
+            Self::SeqBits { index, words, .. } => index
+                .live_seq(id)
+                .is_some_and(|seq| compact::has(words, index, seq)),
         }
     }
 
@@ -49,6 +69,7 @@ impl MatchIds {
             Self::Listed(ids) => ids.len(),
             Self::Rated { index, mask } => index.count(*mask),
             Self::ExceptFailed { index, failed } => index.live_count() - failed.len(),
+            Self::SeqBits { count, .. } => *count,
         }
     }
 
@@ -56,216 +77,16 @@ impl MatchIds {
         match self {
             Self::Rated { index, mask } => index.contains(seq, *mask),
             Self::ExceptFailed { failed, .. } => !failed.contains(&seq),
+            Self::SeqBits { index, words, .. } => compact::has(words, index, seq),
             Self::Listed(_) => unreachable!("only compact filters use the sequence index"),
         }
     }
-}
 
-/// Dense library sequences need one byte per image for all four rating masks.
-#[derive(Clone)]
-pub(crate) struct RatingIndex {
-    first: i64,
-    masks: Vec<u8>,
-    live: Arc<crate::search::fast_hash::FastMap<String, i64>>,
-    counts: [usize; 4],
-    // Fingerprints compose for a union of disjoint grades. Moving a source
-    // between two selected grades keeps the same query membership.
-    proofs: [[u8; 32]; 4],
-}
-
-pub(super) fn include_identity(proof: &mut [u8; 32], id: &str) {
-    use sha2::{Digest, Sha256};
-    combine(proof, &Sha256::digest(id.as_bytes()).into());
-}
-
-fn combine(proof: &mut [u8; 32], other: &[u8; 32]) {
-    for (byte, rhs) in proof.iter_mut().zip(other) {
-        *byte ^= rhs;
-    }
-}
-
-impl RatingIndex {
-    fn empty(first: i64, last: i64, len: usize) -> Option<Self> {
-        // Older files with far apart sequences keep the exact ID-set path.
-        let span = usize::try_from(last.checked_sub(first)?.checked_add(1)?).ok()?;
-        if span > len.saturating_mul(4).max(64) {
-            return None;
-        }
-        Some(Self {
-            first,
-            masks: vec![0; span],
-            live: Default::default(),
-            counts: [0; 4],
-            proofs: [[0; 32]; 4],
-        })
-    }
-
-    fn from_inventory(images: &[super::provider::ProviderImage]) -> Option<Self> {
-        let mut index = Self::empty(
-            images.last().map_or(0, |i| i.seq),
-            images.first().map_or(0, |i| i.seq),
-            images.len(),
-        )?;
-        for image in images {
-            if image.deleted {
-                continue;
-            }
-            index.insert(image.id.clone(), image.seq, image.effective_rating());
-        }
-        Some(index)
-    }
-
-    fn read(conn: &Connection) -> Result<Option<Self>, Error> {
-        let (first, last, len) = conn.query_row(
-            "SELECT coalesce(min(seq),0),coalesce(max(seq),0),count(*) FROM image",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)?)),
-        )?;
-        let Some(mut index) = Self::empty(first, last, usize::try_from(len).unwrap_or(usize::MAX))
-        else {
-            return Ok(None);
-        };
-        let mut stmt =
-            conn.prepare("SELECT id,seq,effective_rank FROM image WHERE deleted_at IS NULL")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            index.insert(
-                row.get(0)?,
-                row.get(1)?,
-                row.get::<_, Option<i64>>(2)?
-                    .and_then(ContentRating::from_rank),
-            );
-        }
-        Ok(Some(index))
-    }
-
-    fn insert(&mut self, id: String, seq: i64, rank: Option<ContentRating>) {
-        self.set_mask(seq, &id, rank);
-        Arc::make_mut(&mut self.live).insert(id, seq);
-    }
-
-    fn set_mask(&mut self, seq: i64, id: &str, rank: Option<ContentRating>) {
-        let slot = &mut self.masks[(seq - self.first) as usize];
-        let new = rank.map_or(0, |r| 1_u8 << r.rank());
-        if *slot == new {
-            return;
-        }
-        if *slot != 0 {
-            let old = slot.trailing_zeros() as usize;
-            self.counts[old] -= 1;
-            include_identity(&mut self.proofs[old], id);
-        }
-        if let Some(rank) = rank {
-            let r = rank.rank() as usize;
-            self.counts[r] += 1;
-            include_identity(&mut self.proofs[r], id);
-        }
-        *slot = new;
-    }
-
-    pub(crate) fn contains(&self, seq: i64, mask: u8) -> bool {
-        seq.checked_sub(self.first)
-            .and_then(|n| usize::try_from(n).ok())
-            .and_then(|n| self.masks.get(n))
-            .is_some_and(|bits| bits & mask != 0)
-    }
-
-    pub(crate) fn live_seq(&self, id: &str) -> Option<i64> {
-        self.live.get(id).copied()
-    }
-
-    pub(super) fn live_count(&self) -> usize {
-        self.live.len()
-    }
-
-    pub(super) fn count(&self, mask: u8) -> usize {
-        self.counts
-            .iter()
-            .enumerate()
-            .filter(|(rank, _)| mask & (1 << rank) != 0)
-            .map(|(_, n)| *n)
-            .sum()
-    }
-
-    pub(super) fn proof(&self, mask: u8) -> [u8; 32] {
-        let mut proof = [0; 32];
-        for (rank, part) in self.proofs.iter().enumerate() {
-            if mask & (1 << rank) != 0 {
-                combine(&mut proof, part);
-            }
-        }
-        proof
-    }
-}
-
-pub(super) struct CachedRatings {
-    version: i64,
-    cursor: Option<super::provider::ChangeCursor>,
-    index: Option<Arc<RatingIndex>>,
-}
-
-impl CachedRatings {
-    pub(super) fn from_inventory(
-        version: i64,
-        snapshot: &super::provider::ProviderSnapshot,
-    ) -> Self {
-        Self {
-            version,
-            cursor: snapshot.cursor,
-            index: RatingIndex::from_inventory(&snapshot.images).map(Arc::new),
-        }
-    }
-
-    fn current(
-        slot: &mut Option<Self>,
-        conn: &Connection,
-        version: i64,
-    ) -> Result<Option<Arc<RatingIndex>>, Error> {
-        if let Some(saved) = slot {
-            if saved.version == version {
-                return Ok(saved.index.clone());
-            }
-            if let (Some(previous), Some(prev)) = (&saved.index, saved.cursor)
-                && let Some((cursor, ids)) = super::provider::changes_since(conn, prev)?
-            {
-                let mut index = previous.clone();
-                let mut structural = false;
-                let mut stmt = conn.prepare_cached(
-                    "SELECT seq,effective_rank FROM image WHERE id=?1 AND deleted_at IS NULL",
-                )?;
-                for id in ids {
-                    let row = stmt
-                        .query_row([&id], |r| {
-                            Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))
-                        })
-                        .optional()?;
-                    if index.live_seq(&id) != row.map(|(seq, _)| seq) {
-                        structural = true;
-                        break;
-                    }
-                    if let Some((seq, rank)) = row {
-                        let rank = rank.and_then(ContentRating::from_rank);
-                        let mask = rank.map_or(0, |r| 1_u8 << r.rank());
-                        if index.masks[(seq - index.first) as usize] != mask {
-                            Arc::make_mut(&mut index).set_mask(seq, &id, rank);
-                        }
-                    }
-                }
-                if !structural {
-                    saved.index = Some(index);
-                    saved.cursor = Some(cursor);
-                    saved.version = version;
-                    return Ok(saved.index.clone());
-                }
-            }
-        }
-        let index = RatingIndex::read(conn)?.map(Arc::new);
-        *slot = Some(Self {
-            version,
-            cursor: super::provider::change_cursor(conn)?,
-            index: index.clone(),
-        });
-        Ok(index)
+    /// Whether a whole-library browse of `tree` is answered from the sequence index.
+    /// The workspace then tracks its membership so the wall takes the compact path.
+    /// Only the kinds of terms decide it, so a library's local tree agrees.
+    pub(crate) fn compactable(tree: &ConditionTree) -> bool {
+        compact::plan(tree).is_some()
     }
 }
 
@@ -306,7 +127,12 @@ impl Library {
     ) -> Result<(MatchIds, [u8; 32]), Error> {
         use sha2::{Digest, Sha256};
         let filter = single_filter(scope, tree);
-        let index = if filter.is_some() {
+        let plans = if *scope == BrowseScope::All {
+            compact::plan(tree)
+        } else {
+            None
+        };
+        let index = if filter.is_some() || plans.is_some() {
             CachedRatings::current(
                 &mut self
                     .inner
@@ -347,9 +173,13 @@ impl Library {
             if let Some(index) = index {
                 return Ok((MatchIds::ExceptFailed { index, failed }, proof));
             }
+        } else if let (Some(plans), Some(index)) = (&plans, index) {
+            return compact::evaluate(tx, index, plans);
         }
         let ids = Self::read_matches(tx, scope, tree, None)?;
-        if matches!(filter, Some(SingleFilter::Ratings(_))) {
+        if matches!(filter, Some(SingleFilter::Ratings(_))) || (filter.is_none() && plans.is_some())
+        {
+            // The same members prove the same way with or without a dense index.
             for id in &ids {
                 include_identity(&mut proof, id);
             }
