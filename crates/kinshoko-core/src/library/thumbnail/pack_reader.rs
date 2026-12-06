@@ -75,7 +75,8 @@ struct ReadLease {
     pack: MediaCachePack,
     index: Connection,
     query: String,
-    segments: HashMap<String, (u64, Arc<Mutex<ReadSegment>>)>,
+    segments: HashMap<String, OpenSegment>,
+    nearby: HashMap<String, Entry>,
     until: Instant,
     // Drop the SQLite connection before releasing this lock.
     _lock: File,
@@ -90,25 +91,39 @@ impl ReadLease {
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )
         .ok()?;
+        // The file lock already fixes this generation for the lease. Keep one
+        // SQLite snapshot so every key does not reacquire the WAL read lock.
+        index.execute_batch("BEGIN").ok()?;
         Some(Self {
             pack,
             index,
             query: format!("{SELECT} WHERE key=?1"),
             segments: HashMap::new(),
+            nearby: HashMap::new(),
             until: Instant::now() + Duration::from_millis(3),
             _lock: lock,
         })
     }
 
     fn select(&mut self, key: &str) -> Option<(Entry, Arc<Mutex<ReadSegment>>)> {
-        let entry = self
-            .index
-            .prepare_cached(&self.query)
-            .ok()?
-            .query_row([key], Entry::row)
-            .ok()?;
-        if let Some((size, segment)) = self.segments.get(&entry.generation) {
-            return (*size == entry.size).then(|| (entry, Arc::clone(segment)));
+        let entry = match self.nearby.remove(key) {
+            Some(entry) => entry,
+            None => self
+                .index
+                .prepare_cached(&self.query)
+                .ok()?
+                .query_row([key], Entry::row)
+                .ok()?,
+        };
+        if let Some(segment) = self.segments.get_mut(&entry.generation) {
+            // The second request for a segment can share the offsets as well
+            // as the file. Bound speculative work for large packs and discard
+            // all offsets together with their SQLite snapshot.
+            if !segment.loaded_offsets {
+                segment.loaded_offsets = true;
+                let _ = remember_offsets(&self.index, &entry.generation, &mut self.nearby);
+            }
+            return (segment.size == entry.size).then(|| (entry, Arc::clone(&segment.file)));
         }
         let mut file = File::open(self.pack.path(&entry.generation).ok()?).ok()?;
         entry.validate_segment(&mut file).ok()?;
@@ -120,10 +135,38 @@ impl ReadLease {
         if self.segments.len() >= 8 {
             self.segments.clear();
         }
-        self.segments
-            .insert(entry.generation.clone(), (entry.size, Arc::clone(&segment)));
+        self.segments.insert(
+            entry.generation.clone(),
+            OpenSegment {
+                size: entry.size,
+                file: Arc::clone(&segment),
+                loaded_offsets: false,
+            },
+        );
         Some((entry, segment))
     }
+}
+
+struct OpenSegment {
+    size: u64,
+    file: Arc<Mutex<ReadSegment>>,
+    loaded_offsets: bool,
+}
+
+fn remember_offsets(
+    index: &Connection,
+    generation: &str,
+    nearby: &mut HashMap<String, Entry>,
+) -> rusqlite::Result<()> {
+    let remaining = 128_usize.saturating_sub(nearby.len());
+    if remaining != 0 {
+        let mut stmt = index.prepare_cached(&format!("{SELECT} WHERE generation=?1 LIMIT ?2"))?;
+        for entry in stmt.query_map(params![generation, remaining], Entry::row)? {
+            let entry = entry?;
+            nearby.insert(entry.key.clone(), entry);
+        }
+    }
+    Ok(())
 }
 
 struct ReadSegment {

@@ -70,20 +70,28 @@ pub fn media_type(bytes: &[u8]) -> &'static str {
 #[path = "pack_tests.rs"]
 mod tests;
 fn record(key: &str, bytes: &[u8]) -> [u8; RECORD] {
-    let mut crc = flate2::Crc::new();
-    crc.update(bytes);
     let mut header = [0; RECORD];
     header[..32].copy_from_slice(&Sha256::digest(key.as_bytes()));
     header[32..40].copy_from_slice(&(bytes.len() as u64).to_le_bytes());
-    header[40..44].copy_from_slice(&crc.sum().to_le_bytes());
-    header[44] = match media_type(bytes) {
+    header[40..44].copy_from_slice(&checksum(bytes).to_le_bytes());
+    header[44] = mime_tag(bytes);
+    header
+}
+
+fn checksum(bytes: &[u8]) -> u32 {
+    let mut crc = flate2::Crc::new();
+    crc.update(bytes);
+    crc.sum()
+}
+
+fn mime_tag(bytes: &[u8]) -> u8 {
+    match media_type(bytes) {
         "image/jpeg" => 1,
         "image/png" => 2,
         "image/gif" => 3,
         "image/webp" => 4,
         _ => 0,
-    };
-    header
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -148,7 +156,7 @@ impl Entry {
         }
         let mut bytes = vec![0; self.bytes as usize];
         file.read_exact(&mut bytes)?;
-        if header != record(&self.key, &bytes) {
+        if header[40..44] != checksum(&bytes).to_le_bytes() || header[44] != mime_tag(&bytes) {
             return Err(invalid());
         }
         Ok(bytes)

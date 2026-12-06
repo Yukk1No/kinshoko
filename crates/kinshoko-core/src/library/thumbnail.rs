@@ -112,7 +112,8 @@ fn valid_sha(sha: &str) -> bool {
 }
 
 struct Derivative {
-    path: PathBuf,
+    key: String,
+    container: render::Container,
     bytes: Vec<u8>,
 }
 
@@ -129,10 +130,15 @@ impl Derivative {
         // A still-registered image can use its verified derivative while the source
         // file is offline. A deleted image cannot recreate a compatibility file.
         inner.original_path(image_id)?;
-        if std::fs::read(&self.path).ok().as_deref() != Some(self.bytes.as_slice()) {
-            write_atomic(&self.path, &self.bytes)?;
+        let path = placeholder_dir(&inner.root, &self.key[..64]).join(format!(
+            "{}.{}",
+            self.key,
+            self.container.extension()
+        ));
+        if std::fs::read(&path).ok().as_deref() != Some(self.bytes.as_slice()) {
+            write_atomic(&path, &self.bytes)?;
         }
-        Ok(self.path)
+        Ok(path)
     }
 }
 
@@ -247,22 +253,17 @@ pub(super) fn full_size(inner: &Inner, image_id: &str) -> Result<PathBuf, Error>
     cached(inner, image_id, "full", u32::MAX, None)?.materialize(inner, image_id)
 }
 
-fn derivative_path(root: &Path, sha: &str, label: &str, container: render::Container) -> PathBuf {
-    placeholder_dir(root, sha).join(format!("{sha}-{label}.{}", container.extension()))
-}
-
 fn packed(inner: &Inner, sha: &str, label: &str) -> Option<Derivative> {
-    let bytes = inner
-        .readers
-        .thumbnails
-        .get(|| pack(&inner.root), &format!("{sha}-{label}"))?;
+    let key = format!("{sha}-{label}");
+    let bytes = inner.readers.thumbnails.get(|| pack(&inner.root), &key)?;
     let container = match media_type(&bytes) {
         "image/png" => render::Container::Png16,
         "image/webp" => render::Container::WebP,
         _ => return None,
     };
     Some(Derivative {
-        path: derivative_path(&inner.root, sha, label, container),
+        key,
+        container,
         bytes,
     })
 }
@@ -321,19 +322,15 @@ fn cached(
         if !original.is_file() {
             return Err(Error::SourceChanged);
         }
-        pack(&inner.root).put(
-            &format!("{sha}-{label}"),
-            &rendered.bytes,
-            0,
-            None,
-            &Default::default(),
-        )?;
+        let key = format!("{sha}-{label}");
+        pack(&inner.root).put(&key, &rendered.bytes, 0, None, &Default::default())?;
         return Ok(Derivative {
-            path: flight.with_extension(if rendered.mime == "image/png" {
-                "png"
+            key,
+            container: if rendered.mime == "image/png" {
+                render::Container::Png16
             } else {
-                "webp"
-            }),
+                render::Container::WebP
+            },
             bytes: rendered.bytes,
         });
     }

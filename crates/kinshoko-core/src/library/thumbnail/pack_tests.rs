@@ -36,6 +36,27 @@ fn import_grids_share_a_segment_and_keep_existing_keys() {
 }
 
 #[test]
+fn a_compacting_writer_invalidates_the_readers_prefetched_offsets() {
+    let temp = tempfile::tempdir().unwrap();
+    let pack = MediaCachePack::new(temp.path().join("pack"));
+    pack.put_missing(&[
+        ("a".into(), b"first"),
+        ("b".into(), b"neighbor"),
+        ("c".into(), b"retired"),
+    ])
+    .unwrap();
+    let reader = PackReader::default();
+    for (key, expected) in [("a", b"first".as_slice()), ("b", b"neighbor")] {
+        assert_eq!(reader.get(|| pack.clone(), key).as_deref(), Some(expected));
+    }
+    pack.remove_prefix("c").unwrap();
+    assert!(reader.get(|| pack.clone(), "c").is_none());
+    seed(&pack, "c", b"new generation");
+    assert_eq!(reader.get(|| pack.clone(), "c").unwrap(), b"new generation");
+    assert_eq!(reader.get(|| pack.clone(), "a").unwrap(), b"first");
+}
+
+#[test]
 fn incomplete_unpublished_and_corrupt_records_are_misses() {
     let temp = tempfile::tempdir().unwrap();
     let pack = MediaCachePack::new(temp.path().to_owned());
