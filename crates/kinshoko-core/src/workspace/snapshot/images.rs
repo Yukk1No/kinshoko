@@ -11,6 +11,8 @@ pub(in crate::workspace) struct Images {
     len: usize,
     // Image IDs survive a change of sequence. Copy only the affected shards on insert/delete.
     sequences: Vec<Arc<FastMap<String, i64>>>,
+    // Keep stable sequences, since an insertion may move every following wall coordinate.
+    sha_sequences: Vec<Arc<Vec<i64>>>,
 }
 
 #[derive(Clone)]
@@ -20,10 +22,16 @@ struct Group {
     rows: Arc<Vec<ProviderImage>>,
 }
 
-pub(in crate::workspace) fn shard(key: &str) -> usize {
+pub(super) const SHA_SHARDS: usize = 1024;
+
+pub(super) fn sha_shard(key: &str) -> usize {
     let mut hash = FastHasher::default();
     hash.write(key.as_bytes());
-    (hash.finish() & 255) as usize
+    hash.finish() as usize & (SHA_SHARDS - 1)
+}
+
+pub(super) fn shard(key: &str) -> usize {
+    sha_shard(key) & 255
 }
 
 impl Images {
@@ -31,9 +39,12 @@ impl Images {
         let mut groups = Vec::<Group>::new();
         let empty = Arc::new(FastMap::default());
         let mut sequences = vec![empty; 256];
+        let empty_shard = Arc::<Vec<i64>>::default();
+        let mut sha_sequences = vec![empty_shard; SHA_SHARDS];
         let len = images.len();
         for (start, image) in images.into_iter().enumerate() {
             let key = wall_index::bucket(image.seq);
+            Arc::make_mut(&mut sha_sequences[sha_shard(&image.sha256)]).push(image.seq);
             Arc::make_mut(&mut sequences[shard(&image.id)]).insert(image.id.clone(), image.seq);
             if groups.last().is_none_or(|g| g.key != key) {
                 groups.push(Group {
@@ -48,6 +59,7 @@ impl Images {
             groups,
             len,
             sequences,
+            sha_sequences,
         }
     }
 
@@ -64,13 +76,29 @@ impl Images {
 
     pub(in crate::workspace) fn locate(&self, id: &str) -> Option<(usize, &ProviderImage)> {
         let &seq = self.sequences[shard(id)].get(id)?;
+        self.at_sequence(seq)
+    }
+
+    fn at_sequence(&self, seq: i64) -> Option<(usize, &ProviderImage)> {
         let key = wall_index::bucket(seq);
         let group = &self.groups[self.groups.binary_search_by(|g| key.cmp(&g.key)).ok()?];
-        let i = group
-            .rows
-            .binary_search_by(|image| seq.cmp(&image.seq))
-            .ok()?;
+        // In a full bucket sequence numbers directly address the descending run.
+        let dense = (group.rows[0].seq - seq) as usize;
+        let i = if group.rows.get(dense).is_some_and(|image| image.seq == seq) {
+            dense
+        } else {
+            group
+                .rows
+                .binary_search_by(|image| seq.cmp(&image.seq))
+                .ok()?
+        };
         Some((group.start + i, &group.rows[i]))
+    }
+
+    pub(super) fn sha_rows(&self, shard: usize) -> impl Iterator<Item = (usize, &ProviderImage)> {
+        self.sha_sequences[shard]
+            .iter()
+            .map(|&seq| self.at_sequence(seq).expect("indexed inventory sequence"))
     }
 
     pub(in crate::workspace) fn len(&self) -> usize {
@@ -87,6 +115,7 @@ impl Images {
         veto: &mut Veto,
     ) -> Option<(Self, BTreeSet<i64>)> {
         let mut sequences = self.sequences.clone();
+        let mut sha_sequences = self.sha_sequences.clone();
         let mut edits = BTreeMap::<i64, Vec<ProviderImage>>::new();
         let mut count = self.len;
         let mut new_sequences = BTreeMap::new();
@@ -94,6 +123,8 @@ impl Images {
             if let Some(old) = self.by_id(id) {
                 edits.entry(wall_index::bucket(old.seq)).or_default();
                 veto.remove(old);
+                let seqs = Arc::make_mut(&mut sha_sequences[sha_shard(&old.sha256)]);
+                seqs.remove(seqs.binary_search_by(|s| old.seq.cmp(s)).ok()?);
                 count -= 1;
             }
         }
@@ -104,6 +135,9 @@ impl Images {
             count += 1;
             new_sequences.insert(image.id.clone(), image.seq);
             veto.add(&image);
+            let seqs = Arc::make_mut(&mut sha_sequences[sha_shard(&image.sha256)]);
+            let at = seqs.binary_search_by(|s| image.seq.cmp(s)).err()?;
+            seqs.insert(at, image.seq);
             edits
                 .entry(wall_index::bucket(image.seq))
                 .or_default()
@@ -158,6 +192,7 @@ impl Images {
             Self {
                 groups,
                 sequences,
+                sha_sequences,
                 len: count,
             },
             keys,

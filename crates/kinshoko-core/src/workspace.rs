@@ -100,7 +100,7 @@ struct Snapshot {
     safe_resolve_search: std::sync::Mutex<Option<search_index::CachedSearch>>,
     full_resolve_search: std::sync::Mutex<Option<search_index::CachedSearch>>,
     /// 按原图字节 SHA-256 索引全部来源：`(providers 下标, provider.images 下标)`，按需构建并缓存。
-    by_sha256: std::sync::OnceLock<FastMap<String, Vec<(usize, usize)>>>,
+    by_sha256: std::sync::OnceLock<snapshot::Sources>,
 }
 impl Snapshot {
     /// Resolve the original bytes only within the addressed, available provider.
@@ -119,21 +119,9 @@ impl Snapshot {
         }
     }
 
-    pub(super) fn by_sha256(&self) -> &FastMap<String, Vec<(usize, usize)>> {
-        self.by_sha256.get_or_init(|| {
-            let mut map: FastMap<String, Vec<(usize, usize)>> = FastMap::with_capacity_and_hasher(
-                self.providers.iter().map(|p| p.images.len()).sum(),
-                Default::default(),
-            );
-            for (provider_index, provider) in self.providers.iter().enumerate() {
-                for (image_index, image) in provider.images.iter().enumerate() {
-                    map.entry(image.sha256.clone())
-                        .or_default()
-                        .push((provider_index, image_index));
-                }
-            }
-            map
-        })
+    pub(super) fn by_sha256(&self) -> &snapshot::Sources {
+        self.by_sha256
+            .get_or_init(|| snapshot::Sources::new(&self.providers))
     }
 }
 /// Durable known-source facts retain an Adult veto across a disconnected provider.

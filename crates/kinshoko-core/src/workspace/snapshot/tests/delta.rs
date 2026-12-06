@@ -95,6 +95,15 @@ fn refreshed(
         .map(|i| i.sha256.clone())
         .collect();
     assert_eq!(snapshot.adult.all(), sealed);
+    let mut expected = BTreeMap::<&str, Vec<(usize, usize)>>::new();
+    for (p, provider) in snapshot.providers.iter().enumerate() {
+        for (i, image) in provider.images.iter().enumerate() {
+            expected.entry(&image.sha256).or_default().push((p, i));
+        }
+    }
+    for (sha, sources) in expected {
+        assert_eq!(snapshot.by_sha256().get(sha), Some(&sources));
+    }
     (snapshot, patched)
 }
 

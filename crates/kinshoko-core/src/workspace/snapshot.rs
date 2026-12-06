@@ -3,9 +3,11 @@ use super::*;
 
 mod delta;
 mod images;
+mod sources;
 use delta::{LiveRead, Online, read_inventory};
 pub(super) use delta::{Seals, Veto};
 pub(super) use images::Images;
+pub(super) use sources::Sources;
 #[cfg(test)]
 mod tests;
 
@@ -267,6 +269,13 @@ impl Workspace {
                         continue;
                     }
                     let (images, proof) = wall_index::offline(&tx, &registration.id)?;
+                    if images.windows(2).any(|w| w[0].seq <= w[1].seq) {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "unordered offline provider inventory",
+                        )
+                        .into());
+                    }
                     let veto = Veto::of(&images);
                     (Images::new(images), None, proof, veto, None)
                 }
