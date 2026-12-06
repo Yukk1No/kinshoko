@@ -6,7 +6,6 @@ import type { PixivWork } from "../bindings/PixivWork";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { inspectWork, openPanelMenu, panelAction } from "../test/pixiv";
 import { chooseOption } from "../test/select";
-import type { WorkPages } from "../bindings/WorkPages";
 import { ToastProvider } from "../ui/Toast";
 import { invalidateCollected } from "./collectedLedger";
 import { useCollect } from "./useCollect";
@@ -135,8 +134,8 @@ describe("应用内浏览的收图", () => {
 
   it("“收藏”一次就写 pixiv 收藏并收进图库；R-18 作品收成非公开", async () => {
     setup({ libraryId: "L", folderId: null });
-    db.fake.on("subscription_browse", (args: { feed?: unknown }) =>
-      (args.feed as { kind: string }).kind === "following"
+    db.fake.on("subscription_browse", (args) =>
+      args.feed.kind === "following"
         ? { works: [work("2"), work("5", { explicit: true })], next: null }
         : { works: [], next: null },
     );
@@ -168,8 +167,8 @@ describe("应用内浏览的收图", () => {
 
   it("取消 pixiv 收藏不动图库里的图；写失败时改回来并说明", async () => {
     setup({ libraryId: "L", folderId: null });
-    db.fake.on("subscription_browse", (args: { feed?: unknown }) =>
-      (args.feed as { kind: string }).kind === "following"
+    db.fake.on("subscription_browse", (args) =>
+      args.feed.kind === "following"
         ? { works: [work("1", { bookmarked: true })], next: null }
         : { works: [], next: null },
     );
@@ -197,8 +196,8 @@ describe("应用内浏览的收图", () => {
 
   it("取消 pixiv 收藏还在写时，“在 pixiv 收藏”不能点", async () => {
     setup({ libraryId: "L", folderId: null });
-    db.fake.on("subscription_browse", (args: { feed?: unknown }) =>
-      (args.feed as { kind: string }).kind === "following"
+    db.fake.on("subscription_browse", (args) =>
+      args.feed.kind === "following"
         ? { works: [work("1", { bookmarked: true })], next: null }
         : { works: [], next: null },
     );
@@ -308,9 +307,9 @@ describe("应用内浏览的收图", () => {
   it("读不成时说一次；墙读到新的一页时再试，读成了就显示，之后再失败再说", async () => {
     setup({ libraryId: "L", folderId: "F" });
     let failing = true;
-    db.fake.on("subscription_collected", (args: Record<string, unknown>) => {
+    db.fake.on("subscription_collected", (args) => {
       if (failing) throw { code: "io" };
-      return received(args.works as WorkPages[], db.stored);
+      return received(args.works, db.stored);
     });
     const { result } = renderHook(() => useCollect(null), {
       wrapper: ({ children }) => (

@@ -17,8 +17,8 @@ function quadrants() {
     { workId: "2", libraryId: "L", pages: [0] },
     { workId: "4", libraryId: "L", pages: [0] },
   ];
-  db.fake.on("subscription_browse", (args: { feed?: unknown }) =>
-    (args.feed as { kind: string }).kind === "following"
+  db.fake.on("subscription_browse", (args) =>
+    args.feed.kind === "following"
       ? {
           works: [work("1"), work("2"), work("3", { bookmarked: true }), work("4", { bookmarked: true })],
           next: null,

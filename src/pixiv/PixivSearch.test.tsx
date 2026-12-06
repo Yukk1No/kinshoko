@@ -195,7 +195,7 @@ describe("订阅页的搜索", () => {
   });
 
   it("找作品时输入作品链接直接打开查看器，不发关键词搜索", async () => {
-    fake.on("subscription_work", (args) => work(String(args.illustId)));
+    fake.on("subscription_work", (args) => work(args.illustId));
     renderHome();
     openSearch();
     fireEvent.change(searchBox(), { target: { value: "https://www.pixiv.net/artworks/99" } });

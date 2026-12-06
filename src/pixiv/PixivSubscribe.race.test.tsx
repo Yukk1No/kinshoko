@@ -289,7 +289,7 @@ describe("订阅页共享镜像的交错竞态", () => {
   it("安全模式切换时，切换前发出的目录读取晚到也不上屏", async () => {
     let hold = false;
     let releaseUnsafe: (() => void) | null = null;
-    fake.on("artist_directory_read", (args: { safeMode?: boolean }) => {
+    fake.on("artist_directory_read", (args) => {
       if (args.safeMode || !hold) return directorySnapshotForTest(args);
       return new Promise<ArtistDirectorySnapshot>((resolve) => {
         releaseUnsafe = () => resolve(directorySnapshotForTest(args));
