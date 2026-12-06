@@ -329,3 +329,119 @@ fn offline_display_source_counts_as_skipped_and_never_retargets_a_copy() {
     assert_eq!(chunk.targets[0].library_id, b.info().id);
     assert_ne!(chunk.targets[0].image_id, image_id);
 }
+
+#[test]
+fn later_page_inclusion_rechecks_the_shown_source_and_a_new_rating_under_the_same_grant() {
+    let f = Fixture::new();
+    let library = f.library("a");
+    f.session
+        .visibility()
+        .replace_safe_mode(SafeMode::new(true, SafeModeScope::Explicit));
+    let grant = f.session.grant();
+    let handle = f.freeze();
+    let image_id = f.import(&library, 4);
+    let content_id = format!(
+        "{:x}",
+        Sha256::digest(std::fs::read(f.dir.path().join("4.png")).unwrap())
+    );
+    let target = WorkspaceSourceTarget {
+        library_id: library.info().id.clone(),
+        image_id,
+        content_id,
+    };
+    let include = || {
+        f.session
+            .edit_frozen_selection(grant, handle, &[], std::slice::from_ref(&target))
+            .unwrap()
+    };
+    assert_eq!(include().count, 1);
+    assert_eq!(include().count, 1);
+    let chunk = f
+        .session
+        .resolve_for_action(grant, handle, None, 1, |chunk| chunk)
+        .unwrap();
+    assert_eq!(chunk.targets, std::slice::from_ref(&target));
+
+    library
+        .edit(
+            std::slice::from_ref(&target.image_id),
+            &[ImageEdit::SetRating {
+                rating: ContentRating::Explicit,
+            }],
+        )
+        .unwrap();
+    let hidden = include();
+    assert_eq!((hidden.count, hidden.hidden_by_safe_mode), (0, 0));
+    assert!(hidden.libraries.is_empty());
+    f.session
+        .with_frozen_selection(grant, handle, |view| {
+            assert_eq!(
+                view.contains_ids(&[&target.content_id, "absent"]),
+                [false, false]
+            );
+            Ok(())
+        })
+        .unwrap();
+    let chunk = f
+        .session
+        .resolve_for_action(grant, handle, None, 1, |chunk| chunk)
+        .unwrap();
+    assert_eq!(
+        (chunk.targets.len(), chunk.skipped, chunk.next),
+        (0, 0, None)
+    );
+}
+
+#[test]
+fn missing_selected_source_is_counted_without_replacing_its_handle() {
+    let f = Fixture::new();
+    let a = f.library("a");
+    f.import(&a, 7);
+    let b = f.library("b");
+    f.import(&b, 8);
+    let handle = f.freeze();
+    f.session
+        .with_libraries(|d| d.unregister(&a.info().id))
+        .unwrap();
+    let chunk = f
+        .session
+        .resolve_for_action(f.session.grant(), handle, None, 10, |chunk| chunk)
+        .unwrap();
+    assert_eq!((chunk.targets.len(), chunk.skipped), (1, 1));
+    assert_eq!(chunk.targets[0].library_id, b.info().id);
+}
+
+#[test]
+fn safe_mode_commit_waits_for_action_delivery_after_resources_are_released() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let f = Fixture::new();
+    let grant = f.session.grant();
+    let handle = f.freeze();
+    std::thread::scope(|threads| {
+        let (start, wait) = mpsc::channel();
+        let (enter, entering) = mpsc::channel();
+        let (finish, finished) = mpsc::channel();
+        let session = &f.session;
+        threads.spawn(move || {
+            wait.recv().unwrap();
+            enter.send(()).unwrap();
+            session
+                .visibility()
+                .replace_safe_mode(SafeMode::new(true, SafeModeScope::Explicit));
+            finish.send(()).unwrap();
+        });
+        session
+            .resolve_for_action(grant, handle, None, 1, |_| {
+                session.with_workspace_resources(|_, _, _| Ok(())).unwrap();
+                start.send(()).unwrap();
+                entering.recv().unwrap();
+                assert_eq!(
+                    finished.recv_timeout(Duration::from_millis(100)),
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                );
+            })
+            .unwrap();
+        finished.recv_timeout(Duration::from_secs(5)).unwrap();
+    });
+}

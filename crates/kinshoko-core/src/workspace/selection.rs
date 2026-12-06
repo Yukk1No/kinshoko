@@ -151,22 +151,34 @@ impl WorkspaceSession {
         grant: Grant,
         query: &WorkspaceQuery,
     ) -> Result<SelectionHandle, WorkspaceLensError> {
-        let permit = self.visibility();
-        permit.confirm(&grant)?;
-        self.with_workspace_resources(|ws, device, catalog| {
-            if self.safe_mode().current().scope != device.safe_mode_scope() {
-                return Err(Error::LensChanged.into());
-            }
-            let (frozen, generation) = ws.freeze_rows(device, catalog, query, grant.on())?;
-            let handle = SelectionHandle::new();
-            ws.selections.put(Entry {
-                handle,
-                grant,
-                generation,
-                frozen,
-            });
-            Ok(handle)
-        })
+        VisibilityPermit::commit_with(
+            self,
+            grant,
+            || {
+                self.with_workspace_resources(|ws, device, catalog| {
+                    ws.freeze_rows(device, catalog, query, grant.on())
+                })
+            },
+            |_, (frozen, generation)| {
+                self.with_workspace_resources(|ws, device, catalog| {
+                    let snapshot = ws.snapshot(device, catalog)?;
+                    if self.safe_mode().current().scope != snapshot.scope {
+                        return Err(Error::LensChanged.into());
+                    }
+                    if snapshot.generation != generation {
+                        return Err(Error::CursorExpired.into());
+                    }
+                    let handle = SelectionHandle::new();
+                    ws.selections.put(Entry {
+                        handle,
+                        grant,
+                        generation,
+                        frozen,
+                    });
+                    Ok(handle)
+                })
+            },
+        )
     }
 
     /// Read or edit under the current grant. A stale grant fails even after an off/on/off cycle.
@@ -177,7 +189,23 @@ impl WorkspaceSession {
         f: impl FnOnce(&mut SelectionView<'_>) -> Result<T, Error>,
     ) -> Result<T, WorkspaceLensError> {
         let permit = self.visibility();
-        self.with_permitted_selection(&permit, grant, handle, f)
+        self.with_permitted_selection(&permit, grant, handle, |view, _| f(view))
+    }
+
+    /// Apply explicit source inclusions from a later wall read, including images outside
+    /// the frozen query. New leaves follow the original rows in inclusion order.
+    pub fn edit_frozen_selection(
+        &self,
+        grant: Grant,
+        handle: SelectionHandle,
+        excluded: &[&str],
+        included: &[WorkspaceSourceTarget],
+    ) -> Result<SelectionSummary, WorkspaceLensError> {
+        let permit = self.visibility();
+        self.with_permitted_selection(&permit, grant, handle, |view, snapshot| {
+            view.edit_sources(snapshot, grant.on(), excluded, included)?;
+            Ok(view.summary())
+        })
     }
 
     fn with_permitted_selection<T>(
@@ -185,7 +213,7 @@ impl WorkspaceSession {
         permit: &VisibilityPermit<'_>,
         grant: Grant,
         handle: SelectionHandle,
-        f: impl FnOnce(&mut SelectionView<'_>) -> Result<T, Error>,
+        f: impl FnOnce(&mut SelectionView<'_>, &Snapshot) -> Result<T, Error>,
     ) -> Result<T, WorkspaceLensError> {
         permit.confirm(&grant)?;
         self.with_workspace_resources(|ws, device, catalog| {
@@ -201,7 +229,7 @@ impl WorkspaceSession {
                     entry.frozen.refresh(&snapshot, grant.on());
                     entry.generation = snapshot.generation.clone();
                 }
-                f(&mut entry.frozen.view())
+                f(&mut entry.frozen.view(), &snapshot)
             };
             ws.selections.put(entry);
             Ok(result?)
@@ -250,7 +278,7 @@ impl WorkspaceSession {
     ) -> Result<T, WorkspaceLensError> {
         let permit = self.visibility();
         let chunk =
-            self.with_permitted_selection(&permit, grant, handle, |v| v.chunk(cursor, limit))?;
+            self.with_permitted_selection(&permit, grant, handle, |v, _| v.chunk(cursor, limit))?;
         Ok(apply(chunk))
     }
 }

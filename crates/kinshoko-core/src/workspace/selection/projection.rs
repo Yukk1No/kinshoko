@@ -15,36 +15,57 @@ impl FrozenSelection {
     }
 
     fn push_page(&mut self, page: WorkspaceCard, stacked: bool) -> Result<(), Error> {
-        if self.leaves.len() >= u32::MAX as usize {
-            return Err(Error::InvalidCursor);
-        }
         let shown = page
             .sources
             .iter()
             .find(|s| s.library_id == page.library_id && s.image_id == page.image_id)
             .ok_or(Error::SourceChanged)?;
+        self.append(
+            WorkspaceSourceTarget {
+                library_id: page.library_id,
+                image_id: page.image_id,
+                content_id: page.id,
+            },
+            shown.deleted,
+            page.adult,
+            page.sources.len() > 1,
+            stacked,
+        )
+    }
+
+    fn append(
+        &mut self,
+        target: WorkspaceSourceTarget,
+        deleted: bool,
+        adult: bool,
+        multi: bool,
+        stacked: bool,
+    ) -> Result<(), Error> {
+        if self.leaves.len() >= u32::MAX as usize {
+            return Err(Error::InvalidCursor);
+        }
         let library = *self
             .library_slots
-            .entry(page.library_id.clone())
+            .entry(target.library_id.clone())
             .or_insert_with(|| {
                 let slot = self.libraries.len();
                 self.libraries.push(SelectionLibrary {
-                    library_id: page.library_id,
+                    library_id: target.library_id,
                     count: 0,
-                    unavailable: shown.unavailable.is_some(),
+                    unavailable: false,
                 });
                 slot
             });
-        let id: Arc<str> = page.id.into();
+        let id: Arc<str> = target.content_id.into();
         self.by_id.insert(id.clone(), self.leaves.len() as u32);
         let index = self.leaves.len();
         self.leaves.push(Leaf {
             id,
-            image_id: page.image_id,
+            image_id: target.image_id,
             library,
-            deleted: shown.deleted,
-            adult: page.adult,
-            multi: page.sources.len() > 1,
+            deleted,
+            adult,
+            multi,
             stacked,
             selected: false,
         });
@@ -158,6 +179,56 @@ impl FrozenSelection {
 pub struct SelectionView<'a>(pub(super) &'a mut FrozenSelection);
 
 impl SelectionView<'_> {
+    pub(super) fn edit_sources(
+        &mut self,
+        snapshot: &Snapshot,
+        safe: bool,
+        excluded: &[&str],
+        included: &[WorkspaceSourceTarget],
+    ) -> Result<(), Error> {
+        // Validate capacity before changing the selection, even if every include is new.
+        if included.len() > (u32::MAX as usize - self.0.leaves.len()) {
+            return Err(Error::InvalidCursor);
+        }
+        self.apply_delta(excluded, &[]);
+        for target in included {
+            let adult = snapshot.adult.contains(&target.content_id);
+            if safe && adult {
+                continue;
+            }
+            let Some(entries) = snapshot.by_sha256().get(&target.content_id) else {
+                continue;
+            };
+            let Some(image) = entries.iter().find_map(|&(p, i)| {
+                let provider = &snapshot.providers[p];
+                let image = &provider.images[i];
+                (provider.registration.unavailable.is_none()
+                    && provider.registration.library.id == target.library_id
+                    && image.id == target.image_id)
+                    .then_some(image)
+            }) else {
+                continue;
+            };
+            if let Some(&i) = self.0.by_id.get(target.content_id.as_str()) {
+                // Re-selecting a byte identity retains its original display source.
+                if self.0.set(i as usize, true) {
+                    self.0.revision = SelectionHandle::new();
+                }
+            } else {
+                self.0.append(
+                    target.clone(),
+                    image.deleted,
+                    adult,
+                    entries.len() > 1,
+                    false,
+                )?;
+                self.0.row_ends.push(self.0.leaves.len() as u32);
+                self.0.revision = SelectionHandle::new();
+            }
+        }
+        Ok(())
+    }
+
     /// O(number of display libraries); no per-image work on a click.
     pub fn summary(&self) -> SelectionSummary {
         let f = &self.0;
