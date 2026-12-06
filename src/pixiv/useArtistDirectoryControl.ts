@@ -111,9 +111,9 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
     return changed ? reconciled : snapshotRows;
   }, [snapshotRows, subs.list, localById, localByArtist]);
   const byId = useMemo(() => new Map((rows ?? []).map((row) => [artistKey(row.userId), row])), [rows]);
-  /** 批量退订的“撤销”晚些才点：重新订阅前按那时的目录跳过已经订回来的画师。 */
-  const latestRows = useRef(rows);
-  latestRows.current = rows;
+  /** 晚些才点的撤销不看闭包里的旧目录：写入前按那时已经 reconcile 的目录跳过订回来的画师。 */
+  const latestById = useRef(byId);
+  latestById.current = byId;
 
   // 登录失效时的本地退订兜底走旧命令：统一目录读不了，但本机订阅记录已经删掉；按同一事实改写手里的目录快照。
   const acceptLocalUnsubscribe = useCallback(
@@ -218,7 +218,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       const desired: DesiredArtist[] = [];
       const waiting: SubscribeTarget[] = [];
       for (const row of targets) {
-        const current = byId.get(artistKey(row.userId));
+        const current = latestById.current.get(artistKey(row.userId));
         if (current?.subscription) continue;
         const subscription = optionsFor(row, row.like ?? like, libraryId);
         if (!subscription) {
@@ -259,7 +259,6 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       return done === true;
     },
     [
-      byId,
       directory,
       fail,
       mark,
@@ -297,14 +296,14 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
   /** 批量退订的撤销：每位的收取范围各自按退订前恢复，但仍合成一次目录写入。 */
   const resubscribeMany = useCallback(
     (restore: readonly RestoreArtist[]) =>
-      subscribeRowsRef.current(
+      subscribeRows(
         restore.flatMap(({ row, subscription: like }) => {
-          const current = latestRows.current?.find((candidate) => samePixivArtistId(candidate.userId, row.userId));
+          const current = latestById.current.get(artistKey(row.userId));
           return current?.subscription ? [] : [{ ...(current ?? row), like }];
         }),
         { bulk: true, createLibrary: false },
       ),
-    [],
+    [subscribeRows],
   );
 
   const unsubscribeMany = useCallback(
