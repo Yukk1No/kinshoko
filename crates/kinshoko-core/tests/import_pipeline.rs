@@ -235,6 +235,20 @@ fn cancelling_a_waiting_import_keeps_a_concurrent_import_of_the_same_original_in
     );
 }
 
+fn cached_file_count(dir: &Path) -> usize {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|item| {
+            let path = item.unwrap().path();
+            if path.is_dir() {
+                cached_file_count(&path)
+            } else {
+                1
+            }
+        })
+        .sum()
+}
+
 #[test]
 fn import_pre_renders_grid_thumbnails_identical_to_on_demand_ones() {
     use kinshoko_core::fidelity::budget::probe;
@@ -252,7 +266,7 @@ fn import_pre_renders_grid_thumbnails_identical_to_on_demand_ones() {
     let cache = root.join("cache/thumbs/v2/sdr");
     let pack = cache.join("pack");
     assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1);
-    assert!(std::fs::read_dir(&pack).unwrap().count() < 16);
+    assert!(cached_file_count(&pack) < 16);
     let cards = browse(&library);
     assert_eq!(cards.len(), 16);
     let read = || {

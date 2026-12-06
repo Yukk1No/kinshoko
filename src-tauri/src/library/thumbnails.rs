@@ -11,7 +11,7 @@ use super::*;
 const LOGGED_THUMBNAILS_LIMIT: u32 = 80;
 static LOGGED_THUMBNAILS: AtomicU32 = AtomicU32::new(0);
 
-pub(super) fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> Response<Vec<u8>> {
+pub fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> Response<Vec<u8>> {
     let not_found = || {
         Response::builder()
             .status(StatusCode::NOT_FOUND)

@@ -15,7 +15,8 @@ fn rgb_fixture(w: u32, h: u32) -> Vec<u8> {
     });
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, w, h);
-    encoder.set_compression(png::Compression::Fast);
+    encoder.set_compression(png::Compression::Balanced);
+    encoder.set_filter(png::Filter::Sub);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
     encoder
@@ -114,7 +115,12 @@ fn cold_png_peak_working_set_and_time() {
         let source = inspect(&bytes).unwrap().unwrap();
         let _permit = budget::reserve_decode(&source, None).unwrap();
         let image = if mode == "u16" {
-            assert!(stripes::plain_rgb_png(&bytes, &source, DEFAULT_DOWNSCALE));
+            assert!(
+                stripes::plain_rgb_png(&bytes, &source, DEFAULT_DOWNSCALE),
+                "fixture did not enter the fast path: {} compressed bytes, {:?}",
+                bytes.len(),
+                source.description
+            );
             stripes::render(&bytes, &source, &[384], DEFAULT_DOWNSCALE)
                 .unwrap()
                 .pop()

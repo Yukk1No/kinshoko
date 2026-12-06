@@ -241,6 +241,9 @@ fn publish<R: Runtime>(app: &AppHandle<R>) {
 /// 检查线程。
 fn run(app: &AppHandle) {
     let state = app.state::<SubscriptionState>();
+    if let Err(error) = state.images.recover_cache() {
+        eprintln!("pixiv image cache recovery remains pending: {error}");
+    }
     let mut sleep = Duration::ZERO;
     loop {
         let check_all = {

@@ -87,9 +87,9 @@ impl Derivative {
 
     fn materialize(self, inner: &Inner, image_id: &str) -> Result<PathBuf, Error> {
         let _publication = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
-        if !inner.original_path(image_id)?.is_file() {
-            return Err(Error::SourceChanged);
-        }
+        // A still-registered image can use its verified derivative while the source
+        // file is offline. A deleted image cannot recreate a compatibility file.
+        inner.original_path(image_id)?;
         if std::fs::read(&self.path).ok().as_deref() != Some(self.bytes.as_slice()) {
             write_atomic(&self.path, &self.bytes)?;
         }

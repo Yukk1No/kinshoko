@@ -99,6 +99,9 @@ impl PixivImages {
     pub fn prepare_cache_purge(&self) -> std::io::Result<()> {
         self.cache.prepare_purge()
     }
+    pub fn recover_cache(&self) -> std::io::Result<()> {
+        self.cache.recover()
+    }
     pub fn finish_cache_purge(&self) -> std::io::Result<()> {
         self.cache.finish_purge()
     }

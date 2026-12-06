@@ -34,15 +34,16 @@ fn timestamp() -> i64 {
 impl ImageCache {
     pub fn new(dir: impl Into<PathBuf>, cap: u64) -> Self {
         let dir = dir.into();
-        let cache = Self {
+        Self {
             pack: MediaCachePack::new(dir.join("pack-v1")),
             dir,
             cap,
             state: Mutex::default(),
-        };
-        let _ = cache.pack.recover();
-        let _ = cache.remove_loose();
-        cache
+        }
+    }
+    pub(super) fn recover(&self) -> io::Result<()> {
+        self.pack.recover()?;
+        self.remove_loose()
     }
     fn remove_loose(&self) -> io::Result<()> {
         if !self.dir.exists() {
@@ -57,8 +58,10 @@ impl ImageCache {
                     .strip_suffix(".part")
                     .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok()))
                 && entry.file_type()?.is_file()
+                && let Err(e) = fs::remove_file(entry.path())
+                && e.kind() != io::ErrorKind::NotFound
             {
-                fs::remove_file(entry.path())?;
+                return Err(e);
             }
         }
         Ok(())
