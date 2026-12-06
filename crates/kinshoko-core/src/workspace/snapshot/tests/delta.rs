@@ -75,7 +75,9 @@ fn refreshed(
     if let Some(live) = &current.live {
         assert_eq!(
             live.chunks,
-            wall_index::Chunks::all(&Images::new(full.images.clone())).unwrap()
+            wall_index::Chunks::all(&Images::new(full.images.clone()))
+                .unwrap()
+                .chunks
         );
     }
     let (saved, proof) = wall_index::offline(&workspace.conn, &library.info().id).unwrap();

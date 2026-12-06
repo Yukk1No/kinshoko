@@ -258,7 +258,7 @@ impl Workspace {
                     let live = cursor.map(|cursor| Live {
                         cursor,
                         reader,
-                        chunks,
+                        chunks: chunks.chunks,
                     });
                     (images, Some(vocabulary), proof, veto, live)
                 }
