@@ -170,6 +170,33 @@ mod tests {
     }
 
     #[test]
+    fn reopening_a_populated_cache_reads_many_keys_from_fewer_files() {
+        fn count_files(dir: &Path) -> usize {
+            fs::read_dir(dir)
+                .unwrap()
+                .map(|entry| {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() { count_files(&path) } else { 1 }
+                })
+                .sum()
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let payload = |i: u8| vec![0xff, 0xd8, 0xff, i];
+        {
+            let cache = ImageCache::new(dir.path(), 4096);
+            for i in 0..64 {
+                cache.put(&i.to_string(), &payload(i)).unwrap();
+            }
+        }
+        assert!(count_files(dir.path()) < 32);
+        let reopened = ImageCache::new(dir.path(), 4096);
+        for i in 0..64 {
+            assert_eq!(reopened.get(&i.to_string()), Some(payload(i)));
+        }
+    }
+
+    #[test]
     fn over_the_cap_the_least_recently_used_go_first() {
         let dir = tempfile::tempdir().unwrap();
         let cache = ImageCache::new(dir.path(), 300);
