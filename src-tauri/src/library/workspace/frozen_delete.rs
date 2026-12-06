@@ -64,7 +64,9 @@ pub(in crate::library) async fn workspace_selection_delete_preview<R: Runtime>(
                         })
                         .collect();
                 }
-                Err(e) => compact.error = Some(e.kind().clone()),
+                Err(e) => {
+                    compact.error = Some(kinshoko_core::error_projection::Failure::project(e))
+                }
             }
             previews.push(compact);
         }

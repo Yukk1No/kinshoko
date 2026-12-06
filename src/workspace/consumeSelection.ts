@@ -25,10 +25,4 @@ export async function consumeSelection(
   return skipped;
 }
 
-export const shownSource = (card: { id: string; libraryId: string; imageId: string }) => ({
-  contentId: card.id,
-  libraryId: card.libraryId,
-  imageId: card.imageId,
-});
-
 export const fromStart = (view: FrozenView) => ({ ...view.query, cursor: null, knownPlaceholders: [] });

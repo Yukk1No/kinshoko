@@ -157,6 +157,7 @@ impl Default for FrozenSelection {
 }
 
 struct Entry {
+    query: WorkspaceQuery,
     grant: Grant,
     generation: Generation,
     frozen: FrozenSelection,
@@ -225,6 +226,11 @@ impl WorkspaceSession {
                     }
                     let summary = frozen.view().summary();
                     ws.selections.put(Entry {
+                        query: WorkspaceQuery {
+                            cursor: None,
+                            known_placeholders: vec![],
+                            ..query.clone()
+                        },
                         grant,
                         generation,
                         frozen,
@@ -332,7 +338,21 @@ impl WorkspaceSession {
                 return Err(Error::LensChanged.into());
             }
             let mut entry = ws.selections.take(handle)?;
+            let (matched, _) = match ws.freeze_rows(device, catalog, &entry.query, grant.on()) {
+                Ok(rows) => rows,
+                Err(e) => {
+                    ws.selections.put(entry);
+                    return Err(e);
+                }
+            };
             entry.frozen.refresh(&snapshot, grant.on());
+            for i in 0..entry.frozen.leaves.len() {
+                if entry.frozen.selected[i]
+                    && !matched.by_id.contains_key(&entry.frozen.leaves[i].id)
+                {
+                    entry.frozen.set(i, false);
+                }
+            }
             let next = SelectionHandle::new();
             entry.frozen.revision = next;
             entry.frozen.continuations.clear();

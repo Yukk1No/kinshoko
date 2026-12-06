@@ -113,7 +113,10 @@ export function WorkspaceInspector({
               if (selectionIsCurrent()) closeSources(clearCurrentSelection);
             }}
           />
-        ) : owner && inspector.frozen && selectionLibrary ? (
+        ) : owner &&
+          inspector.frozen &&
+          selectionLibrary &&
+          !(inspector.frozen.count === 1 && panelIds.length === 1) ? (
           <div className="selection">
             <TagPanel
               libraryId={selectionLibrary}

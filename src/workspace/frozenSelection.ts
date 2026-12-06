@@ -18,6 +18,8 @@ export type FrozenView = {
   originalRows: boolean;
 };
 
+type Edits = (before: FrozenView) => Iterable<SelectionMutation>;
+
 const expired = (e: unknown) => isErrorCode(e, "cursorExpired") || isErrorCode(e, "lensChanged");
 
 /** One owner per wall. Page reads, source edits and consuming reprojections run in order. */
@@ -64,13 +66,29 @@ export class FrozenSelection {
     safe: boolean,
     ids: () => string[],
     current: () => boolean,
-    options: { expected?: number; seed?: SelectionSeed; beforePublish?: (members: Set<string>) => void } = {},
+    options: {
+      expected?: number;
+      seed?: SelectionSeed;
+      beforePublish?: (members: Set<string>) => void;
+      extend?: Iterable<SelectionMutation>;
+    } = {},
   ) {
     this.clear(safe);
     const epoch = this.epoch;
     this.working++;
     try {
       let summary = await workspaceSelectionFreeze(query, safe, options.seed ?? { kind: "all" });
+      if (options.extend) {
+        try {
+          for (const mutation of options.extend) {
+            if (epoch !== this.epoch || !current()) break;
+            summary = await workspaceSelectionMutate(summary.handle, mutation, safe);
+          }
+        } catch (error) {
+          this.release(summary.handle, safe);
+          throw error;
+        }
+      }
       const visible = ids();
       let members = new Set(visible);
       if (
@@ -102,11 +120,11 @@ export class FrozenSelection {
   }
 
   /** An action keeps its cursor valid across its own library-write notifications. */
-  serialize(run: (value: FrozenView, current: () => boolean) => Promise<void>) {
+  serialize(run: (value: FrozenView, current: () => boolean) => Promise<void>, blockInput = true) {
     if (!this.value) return Promise.resolve();
     const epoch = this.epoch;
     const current = () => epoch === this.epoch;
-    this.working++;
+    if (blockInput) this.working++;
     this.queue = this.queue.then(async () => {
       if (!current() || !this.value) return;
       try {
@@ -116,16 +134,22 @@ export class FrozenSelection {
         if (expired(e)) this.clear();
         else this.onError(e);
       } finally {
-        if (current()) this.working--;
+        if (current() && blockInput) this.working--;
       }
     });
     return this.queue;
   }
 
-  sync(ids: string[], safe: boolean, mutation?: SelectionMutation, append = false) {
-    if (mutation && mutation.kind !== "reproject") ++this.choice;
+  sync(ids: string[], safe: boolean, mutation?: SelectionMutation | Edits, append = false) {
+    const editing = typeof mutation === "function" || (!!mutation && mutation.kind !== "reproject");
+    if (editing) ++this.choice;
     return this.serialize(async (before, current) => {
-      const summary = mutation ? await workspaceSelectionMutate(before.summary.handle, mutation, safe) : before.summary;
+      let summary = before.summary;
+      const edits = typeof mutation === "function" ? mutation(before) : mutation ? [mutation] : [];
+      for (const edit of edits) {
+        if (!current()) break;
+        summary = await workspaceSelectionMutate(summary.handle, edit, safe);
+      }
       if (!current()) {
         if (summary.handle !== before.summary.handle) this.release(summary.handle, safe);
         return;
@@ -135,8 +159,12 @@ export class FrozenSelection {
         this.clear(safe);
         return;
       }
-      const page = await workspaceSelectionSummary(summary.handle, safe, ids);
-      if (!current()) return;
+      const page = await workspaceSelectionSummary(summary.handle, safe, ids).catch((e) => {
+        if (current()) this.clear(safe);
+        if (!expired(e)) this.onError(e);
+        return null;
+      });
+      if (!page || !current()) return;
       if (!page.summary.count) {
         this.clear(safe);
         return;
@@ -151,8 +179,8 @@ export class FrozenSelection {
         safe,
         summary: page.summary,
         members,
-        originalRows: before.originalRows && mutation?.kind !== "reproject",
+        originalRows: before.originalRows && (typeof mutation === "function" || mutation?.kind !== "reproject"),
       });
-    });
+    }, editing);
   }
 }

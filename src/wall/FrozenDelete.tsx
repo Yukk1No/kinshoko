@@ -77,7 +77,11 @@ function Preview(props: Props) {
     }
   }
   const confirm = () => {
-    if (!previews || busy || owner.busy() || !props.current() || !handle) return;
+    if (!props.current()) {
+      cancel();
+      return;
+    }
+    if (!previews || busy || owner.busy() || !handle) return;
     const tokens = previews.flatMap((lib) => (lib.token ? [{ libraryId: lib.libraryId, token: lib.token }] : []));
     setBusy(true);
     void owner.serialize(async (value, current) => {

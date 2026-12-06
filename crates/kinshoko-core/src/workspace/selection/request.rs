@@ -119,7 +119,8 @@ pub struct FrozenDeleteLibrary {
     pub count: usize,
     pub groups: Vec<DeleteImpact>,
     pub token: Option<String>,
-    pub error: Option<crate::error_projection::ErrorKind>,
+    #[ts(as = "Option<crate::error_projection::ErrorKind>")]
+    pub error: Option<crate::error_projection::Failure>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -133,6 +134,82 @@ pub struct FrozenDeleteToken {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use super::super::tests::Fixture;
+
+    #[test]
+    fn seeded_selections_keep_the_handle_across_edits_and_report_page_membership() {
+        let f = Fixture::new();
+        let library = f.library("a");
+        for red in 1..=4 {
+            f.import(&library, red);
+        }
+        let s = &f.session;
+        let grant = s.grant();
+        let query = Fixture::query();
+        let range = s
+            .freeze_selection_from(
+                grant,
+                &query,
+                SelectionSeed::Range {
+                    anchor: 2,
+                    target: 1,
+                },
+            )
+            .unwrap();
+        assert_eq!(range.count, 2);
+        let id = s
+            .resolve_for_action(grant, range.handle, None, 1, |c| {
+                c.targets[0].content_id.clone()
+            })
+            .unwrap();
+        let one = s
+            .freeze_selection_from(
+                grant,
+                &query,
+                SelectionSeed::Ids {
+                    ids: vec![id.clone()],
+                },
+            )
+            .unwrap();
+        assert_eq!(one.count, 1);
+        let replaced = s
+            .mutate_selection(
+                grant,
+                one.handle,
+                SelectionMutation::Range {
+                    revision: one.revision,
+                    anchor: 0,
+                    target: 3,
+                    edit: RangeEdit::Replace,
+                },
+            )
+            .unwrap();
+        assert_eq!((replaced.handle, replaced.count), (one.handle, 4));
+        let removed = s
+            .mutate_selection(
+                grant,
+                one.handle,
+                SelectionMutation::Sources {
+                    excluded: vec![id.clone()],
+                    included: vec![],
+                },
+            )
+            .unwrap();
+        let page = s.selection_page(grant, one.handle, &[id], &[0, 3]).unwrap();
+        assert_eq!(page.summary, removed);
+        assert_eq!(page.ids, [false]);
+        assert_eq!(page.rows, [true, true]);
+        let kept = s
+            .mutate_selection(grant, one.handle, SelectionMutation::Reproject)
+            .unwrap();
+        assert_ne!(kept.handle, one.handle);
+        assert_eq!(kept.count, 3);
+        assert!(matches!(
+            s.selection_page(grant, one.handle, &[], &[]),
+            Err(WorkspaceLensError::CursorExpired)
+        ));
+    }
 
     #[test]
     fn selection_tokens_round_trip_as_uuid_strings() {

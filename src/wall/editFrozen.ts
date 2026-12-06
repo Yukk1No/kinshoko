@@ -14,7 +14,6 @@ import type { ToastApi } from "../ui/Toast";
 import { consumeSelection, fromStart } from "../workspace/consumeSelection";
 import type { FrozenView } from "../workspace/frozenSelection";
 import type { BrowserCard } from "./Wall";
-import { pagesOf } from "./imageSets";
 import type { WallActionsOptions } from "./useWallActions";
 
 export function releaseAction(handle: string, safe: boolean, onError: (error: string) => void) {
@@ -34,7 +33,12 @@ export async function editFrozen(
 ) {
   const { safe } = view;
   const failures = new Map<string, unknown>();
-  const visible = new Map(pagesOf(loaded).map((c) => [c.id, c]));
+  const visible = new Map<string, BrowserCard>();
+  for (const row of loaded) {
+    for (const leaf of row.set?.pages ?? [row]) {
+      if (view.members.has(leaf.id)) visible.set(leaf.id, leaf);
+    }
+  }
   const trash = edits.length === 1 && edits[0].kind === "delete";
   const leaving = trash || (edits.length === 1 && edits[0].kind === "restore");
   let direct: string | undefined;

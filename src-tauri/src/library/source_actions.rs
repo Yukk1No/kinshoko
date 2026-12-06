@@ -133,7 +133,7 @@ fn join_group_chunk<R: Runtime>(
                         }
                         Err(e) => failures.push(LibraryBatchFailure {
                             library_id: target.library_id.clone(),
-                            error: e.into(),
+                            error: kinshoko_core::error_projection::Failure::project(e),
                         }),
                     }
                 }

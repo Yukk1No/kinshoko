@@ -42,7 +42,7 @@ export function wallFloatBar({
 }): ComponentProps<typeof WallFloats>["bar"] {
   if (frozen && !hidden && !viewerOpen && !inspected && frozen.count > 1) {
     return {
-      libraryId: frozen.soleLibrary,
+      libraryId: selectionLibrary,
       scope,
       ids: [],
       count: frozen.count,

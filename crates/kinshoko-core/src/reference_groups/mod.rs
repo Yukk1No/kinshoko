@@ -62,7 +62,8 @@ pub use usage::{GroupUsage, ReferenceGroupUsage};
 #[ts(export)]
 pub struct GroupAddReceipt {
     pub added: usize,
-    pub failures: Vec<crate::library_batch::LibraryBatchFailure<ErrorKind>>,
+    #[ts(as = "Vec<crate::library_batch::LibraryBatchFailure<ErrorKind>>")]
+    pub failures: Vec<crate::library_batch::LibraryBatchFailure<Failure>>,
 }
 
 const FORMAT: &str = "kinshoko.reference-group";

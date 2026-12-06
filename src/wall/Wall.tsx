@@ -134,7 +134,6 @@ export function Wall({
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const selection = useWallSelectAll({
-    visibleId: () => coreRef.current?.visibleItemId() ?? null,
     total: total === null ? null : total + stacked,
     query: { scope: workspaceScope, conditions, cursor, stackSets },
     safeMode,
@@ -219,6 +218,15 @@ export function Wall({
   });
 
   const { onViewportChange: handleViewportChange, limitWhile } = usePrefetchThumbnails({ cards: shown, thumbnailPx });
+
+  const viewport = selection.viewport;
+  const onViewportChange = useCallback(
+    (info: Parameters<typeof viewport>[0]) => {
+      handleViewportChange(info);
+      viewport(info);
+    },
+    [handleViewportChange, viewport],
+  );
 
   useReleaseLanding({
     releaseDue,
@@ -412,7 +420,7 @@ export function Wall({
         anchorStorageKey={storeKey}
         mapStoredAnchor={(anchor) => storableAnchor(anchor, shownRef.current, tray, trayIds)}
         suspended={viewerOpen}
-        onViewportChange={handleViewportChange}
+        onViewportChange={onViewportChange}
         tray={
           tray
             ? {
@@ -429,6 +437,7 @@ export function Wall({
         selection={{
           selected,
           onSelectionChange: selection.select,
+          onSpan: selection.span,
           preserveTraySelection: selection.preserveTraySelection,
           onSelectAll: () => selection.selectAll(limitWhile),
           canActOnSelection: selection.canActOnSelection,
@@ -493,10 +502,6 @@ export function Wall({
             render={
               <div
                 {...scrollerProps}
-                onScroll={(event) => {
-                  scrollerProps.onScroll?.(event);
-                  selection.scroll();
-                }}
                 onContextMenuCapture={(event) => {
                   selection.capture(event);
                   scrollerProps.onContextMenuCapture?.(event);

@@ -66,10 +66,17 @@ export function useWorkspaceInspector({
   // 来源时是那个库。单选、多选都可以整理任何一个图库（#422）；单选一张有几份来源的图、定不下图库时，走下面的来源整理；
   // 多选定不下图库时面板内容留空，宽度不变，选择的反馈在多选悬浮栏。
   // 一摞收着的各页（#418）也算已读：查看器走到它们时，详情面板整理的是正在看的这一页。
-  const allCards = useMemo(
-    () => loadedCards.flatMap((card) => (card.set ? [card, ...(card.set.pages.slice(1) as BrowserCard[])] : [card])),
-    [loadedCards],
-  );
+  const allCards = useMemo(() => {
+    if (!frozen) return loadedCards.flatMap((card) => (card.set ? [card, ...card.set.pages.slice(1)] : [card]));
+    const id = viewing?.id ?? (frozen.count === 1 ? selected.values().next().value : undefined);
+    if (id) {
+      for (const card of loadedCards) {
+        const page = card.id === id ? viewedPage(card) : card.set?.pages.find((p) => p.id === id);
+        if (page) return [page];
+      }
+    }
+    return [];
+  }, [loadedCards, frozen, viewing, selected]);
   // 墙上选中整摞时（#418）整理它的全部页：加标签、移文件夹、删除都作用于每一页，多选悬浮栏报的是张数。
   // 查看器开着时只整理正在看的这一页，即使它是封面。
   const previousView = useRef<BrowserCard | undefined>(undefined);
@@ -78,7 +85,7 @@ export function useWorkspaceInspector({
   const viewed = previousView.current;
   const readCards = useMemo(() => {
     if (viewing) return viewed ? [viewedPage(viewed)] : [];
-    if (frozen) return [];
+    if (frozen) return allCards;
     // A closed stack can be selected as a row or as individual selected leaves.
     const leaves = new Map<string, BrowserCard>();
     for (const card of allCards) {
@@ -109,7 +116,7 @@ export function useWorkspaceInspector({
   const eligible = (frozen?.count ?? selected.size) > 0 && selectionLibrary !== null;
   // 选中一张在几个图库各有一份的图时，详情面板显示它的来源整理（卡片上的来源按钮同样可打开）。
   const selectedSourceCard =
-    !frozen && !eligible && selected.size === 1
+    !eligible && (frozen?.count ?? selected.size) === 1
       ? (selectedCards.find((card) => card.sources?.length && card.libraryId && card.imageId) as
           | SourcesCard
           | undefined)

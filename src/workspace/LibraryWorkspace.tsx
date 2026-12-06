@@ -357,7 +357,10 @@ export function LibraryWorkspace({
                 settle={panelSlide}
                 selected={selected}
                 frozenSelection={choice.owner}
-                onSelectAllStart={choice.begin}
+                onSelectAllStart={() => {
+                  setSources(null);
+                  choice.begin();
+                }}
                 onSelectionChange={(next) => {
                   // 来源按钮打开的整理只对那一张：画师改了选择，面板跟着选择走。
                   setSelected(next);

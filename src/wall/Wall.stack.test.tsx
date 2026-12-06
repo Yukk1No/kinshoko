@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { useState } from "react";
+import { frozenFixture } from "../workspace/frozenSelection.fixtures";
 import { Wall } from "./Wall";
 import type { WallProps } from "./wallShared";
 import { workspaceCard } from "../test/workspacePage";
@@ -135,6 +136,16 @@ it("单击一摞选中整摞；再单击、双击或回车打开托盘，不进�
   expect(onOpen).not.toHaveBeenCalled();
 });
 
+it("keeps every page of a retained collapsed stack in a replacement range", async () => {
+  const onSelection = vi.fn();
+  render(<Harness onSelection={onSelection} />);
+  await screen.findAllByRole("option");
+  fireEvent.click(card("p0")!);
+  fireEvent.keyDown(card("p0")!, { key: "a", ctrlKey: true });
+  fireEvent.click(card("b")!, { shiftKey: true });
+  expect(new Set(onSelection.mock.lastCall![0])).toEqual(new Set(["p0", "p1", "p2", "b"]));
+});
+
 it("托盘里单击一页只选中这一页，双击打开查看器", async () => {
   const onSelection = vi.fn();
   const onOpen = vi.fn();
@@ -154,6 +165,29 @@ it("焦点在托盘里时 Ctrl+A 只选中这一摞的全部页", async () => {
   fireEvent.click(count());
   fireEvent.keyDown(card("p1")!, { key: "a", ctrlKey: true });
   expect(onSelection).toHaveBeenLastCalledWith(["p0", "p1", "p2"]);
+});
+
+it("replaces a frozen selection with just the open tray on Ctrl+A", async () => {
+  const result = browse(true);
+  const fixture = frozenFixture(() => [...result.cards, page("unloaded")]);
+  const backend = fakeBackend.typed({
+    ...fixture,
+    workspace_browse: () => ({ ...result, images: 6, total: 4, nextCursor: "later" }),
+  });
+  const onSelection = vi.fn();
+  render(<Harness onSelection={onSelection} />);
+  await screen.findAllByRole("option");
+  fireEvent.keyDown(card("a")!, { key: "a", ctrlKey: true });
+  await vi.waitFor(() => expect(onSelection).toHaveBeenCalled());
+  fireEvent.click(count());
+  fireEvent.keyDown(card("p1")!, { key: "a", ctrlKey: true });
+  await vi.waitFor(() => expect(new Set(onSelection.mock.lastCall![0])).toEqual(new Set(["p0", "p1", "p2"])));
+  expect(backend.calls("workspace_selection_mutate").at(-1)?.args.mutation).toMatchObject({
+    kind: "range",
+    anchor: 1,
+    target: 1,
+    edit: "replace",
+  });
 });
 
 it("全选后重新选中的图集页，钉图和复制按两张单页处理", async () => {

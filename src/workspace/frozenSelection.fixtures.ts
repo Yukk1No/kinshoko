@@ -5,6 +5,8 @@ import type { SelectionSummary } from "../bindings/SelectionSummary";
 export function frozenFixture(read: () => WorkspaceCard[] | Promise<WorkspaceCard[]>) {
   let serial = 0;
   const selections = new Map<string, WorkspaceCard[]>();
+  const span = (rows: WorkspaceCard[], first: number, last: number) =>
+    rows.slice(Math.min(first, last), Math.max(first, last) + 1).flatMap((c) => c.set?.pages ?? [c]);
   const leaves = async () => (await read()).flatMap((c) => c.set?.pages ?? [c]);
   const store = (cards: WorkspaceCard[]) => {
     const handle = String(++serial);
@@ -31,7 +33,13 @@ export function frozenFixture(read: () => WorkspaceCard[] | Promise<WorkspaceCar
   return {
     workspace_selection_freeze: async ({ seed }) => {
       const cards = await leaves();
-      return store(seed.kind === "ids" ? cards.filter((c) => seed.ids.includes(c.id)) : cards);
+      return store(
+        seed.kind === "ids"
+          ? cards.filter((c) => seed.ids.includes(c.id))
+          : seed.kind === "range"
+            ? span(await read(), seed.anchor, seed.target)
+            : cards,
+      );
     },
     workspace_selection_mutate: async ({ handle, mutation }) => {
       const current = selections.get(handle)!;
@@ -40,6 +48,15 @@ export function frozenFixture(read: () => WorkspaceCard[] | Promise<WorkspaceCar
         const present = new Set(cards.map((c) => c.id));
         selections.delete(handle);
         return store(current.filter((c) => present.has(c.id)));
+      }
+      if (mutation.kind === "range") {
+        const changed = span(await read(), mutation.anchor, mutation.target);
+        const next = new Map((mutation.edit === "replace" ? [] : current).map((c) => [c.id, c]));
+        for (const card of changed) {
+          if (mutation.edit === "exclude") next.delete(card.id);
+          else next.set(card.id, card);
+        }
+        selections.set(handle, [...next.values()]);
       }
       if (mutation.kind === "sources") {
         const next = new Map(current.map((c) => [c.id, c]));

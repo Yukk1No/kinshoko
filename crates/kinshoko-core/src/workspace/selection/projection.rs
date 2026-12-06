@@ -35,6 +35,7 @@ impl FrozenSelection {
                 image_id: page.image_id,
                 content_id: page.id,
             },
+            shown.unavailable.is_some(),
             shown.deleted,
             page.adult,
             page.sources.len() > 1,
@@ -45,6 +46,7 @@ impl FrozenSelection {
     fn append(
         &mut self,
         target: WorkspaceSourceTarget,
+        unavailable: bool,
         deleted: bool,
         adult: bool,
         multi: bool,
@@ -61,7 +63,7 @@ impl FrozenSelection {
                 self.libraries.push(SelectionLibrary {
                     library_id: target.library_id,
                     count: 0,
-                    unavailable: false,
+                    unavailable,
                 });
                 slot
             });
@@ -82,7 +84,7 @@ impl FrozenSelection {
         Ok(())
     }
 
-    fn set(&mut self, index: usize, selected: bool) -> bool {
+    pub(super) fn set(&mut self, index: usize, selected: bool) -> bool {
         let leaf = &self.leaves[index];
         if self.selected[index] == selected {
             return false;
@@ -266,6 +268,7 @@ impl SelectionView<'_> {
             } else {
                 self.0.append(
                     target.clone(),
+                    false,
                     image.deleted,
                     adult,
                     entries.len() > 1,
