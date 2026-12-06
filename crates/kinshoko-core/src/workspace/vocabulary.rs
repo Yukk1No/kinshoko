@@ -1,26 +1,44 @@
 //! 工作区的标签目录与词表：按安全模式与实际使用决定哪些定义可见，以及用它们的整理入口。
 use super::*;
 
-pub(super) fn local_labels(
-    tag: &TagLabel,
-    catalog: &CatalogInspection,
-    library: &str,
-) -> Vec<TagLabel> {
-    catalog
-        .mappings
-        .iter()
-        .filter(|m| m.library_id == library && m.catalog_id == tag.id)
-        .map(|m| TagLabel {
-            id: m.local_tag_id.clone(),
-            ..tag.clone()
-        })
-        .collect()
+mod dense;
+
+/// 一个资料库里各统一标签对应的本库标签，按映射顺序；每次展开条件树建一次，不再逐个标签扫全部映射。
+struct LocalIds<'a> {
+    by_catalog: crate::search::fast_hash::FastMap<&'a str, Vec<&'a str>>,
 }
+
+impl<'a> LocalIds<'a> {
+    fn new(catalog: &'a CatalogInspection, library: &str) -> Self {
+        let mut by_catalog = crate::search::fast_hash::FastMap::<&str, Vec<&str>>::default();
+        for mapping in catalog.mappings.iter().filter(|m| m.library_id == library) {
+            by_catalog
+                .entry(mapping.catalog_id.as_str())
+                .or_default()
+                .push(mapping.local_tag_id.as_str());
+        }
+        LocalIds { by_catalog }
+    }
+
+    fn local_labels(&self, tag: &TagLabel) -> Vec<TagLabel> {
+        self.by_catalog
+            .get(tag.id.as_str())
+            .into_iter()
+            .flatten()
+            .map(|local| TagLabel {
+                id: (*local).to_owned(),
+                ..tag.clone()
+            })
+            .collect()
+    }
+}
+
 pub(super) fn local_tree(
     tree: &ConditionTree,
     catalog: &CatalogInspection,
     library: &str,
 ) -> ConditionTree {
+    let locals = LocalIds::new(catalog, library);
     ConditionTree {
         conditions: tree
             .conditions
@@ -34,7 +52,7 @@ pub(super) fn local_tree(
                         Term::Rating { .. } | Term::TaggingUnfinished => vec![term.clone()],
                         Term::Tag { tag, similar } => std::iter::once(tag)
                             .chain(similar.iter().map(|s| &s.tag))
-                            .flat_map(|label| local_labels(label, catalog, library))
+                            .flat_map(|label| locals.local_labels(label))
                             .map(|tag| Term::Tag {
                                 tag,
                                 similar: vec![],
@@ -51,7 +69,7 @@ pub(super) fn local_tree(
                             tags: tags
                                 .iter()
                                 .chain(similar.iter().map(|s| &s.tag))
-                                .flat_map(|label| local_labels(label, catalog, library))
+                                .flat_map(|label| locals.local_labels(label))
                                 .collect(),
                             similar: vec![],
                         }],
@@ -211,32 +229,84 @@ pub(super) fn global_vocabulary(snapshot: &Snapshot, safe: bool) -> &Vocabulary 
     cache.get_or_init(|| build_vocabulary(snapshot, safe))
 }
 pub(super) fn build_vocabulary(snapshot: &Snapshot, safe: bool) -> Vocabulary {
-    let hidden = &snapshot.adult;
+    let sources = snapshot
+        .providers
+        .iter()
+        .filter_map(|provider| {
+            Some(Source {
+                library: &provider.registration.library.id,
+                vocabulary: provider.vocabulary.as_ref()?,
+                images: &provider.images,
+            })
+        })
+        .collect::<Vec<_>>();
+    let tags = dense::aggregate(&snapshot.catalog, &sources, &snapshot.adult, safe)
+        .unwrap_or_else(|| aggregate_by_sets(&snapshot.catalog, &sources, &snapshot.adult, safe));
+    Vocabulary {
+        revision: snapshot.catalog.revision,
+        tags,
+        personal_approx: snapshot.personal_approx.clone(),
+        safe_mode: safe,
+        safe_mode_scope: snapshot.scope,
+    }
+}
+
+/// 词表聚合的输入：一个有词表的资料库。
+struct Source<'a> {
+    library: &'a str,
+    /// 未投影的本库词表。
+    vocabulary: &'a Vocabulary,
+    images: &'a [ProviderImage],
+}
+
+/// 把本库标签 `local` 的别名、各语言名称与外部对应并进统一标签 `entry`，已有的不重复。
+fn merge(entry: &mut VocabularyTag, local: &VocabularyTag) {
+    for alias in local
+        .aliases
+        .iter()
+        .cloned()
+        .chain(local.names.iter().map(|n| TagAlias {
+            name: n.name.clone(),
+            lang: Some(n.lang.clone()),
+        }))
+    {
+        if !entry.aliases.contains(&alias) {
+            entry.aliases.push(alias);
+        }
+    }
+    for external in &local.external {
+        if !entry.external.contains(external) {
+            entry.external.push(external.clone());
+        }
+    }
+}
+
+/// 逐个集合的聚合：每个标签收一份看得见的原图 SHA-256 集合再数。图或标签数超出 `u32`、
+/// [`dense::aggregate`] 编不了号时用它；它也是那边的对照。
+fn aggregate_by_sets(
+    catalog: &CatalogInspection,
+    sources: &[Source<'_>],
+    hidden: &BTreeSet<String>,
+    safe: bool,
+) -> Vec<VocabularyTag> {
     let mut counts = BTreeMap::<String, BTreeSet<String>>::new();
     let mut tags = BTreeMap::<String, VocabularyTag>::new();
-    for provider in &snapshot.providers {
-        let Some(local_vocabulary) = &provider.vocabulary else {
-            continue;
-        };
-        let vocabulary = snapshot
-            .catalog
-            .search_vocabulary(&provider.registration.library.id, local_vocabulary);
-        let shared = snapshot
-            .catalog
-            .tags
-            .iter()
-            .map(|tag| (tag.id.as_str(), tag))
-            .collect::<BTreeMap<_, _>>();
-        let mappings = snapshot
-            .catalog
+    let shared = catalog
+        .tags
+        .iter()
+        .map(|tag| (tag.id.as_str(), tag))
+        .collect::<BTreeMap<_, _>>();
+    for source in sources {
+        let vocabulary = catalog.search_vocabulary(source.library, source.vocabulary);
+        let mappings = catalog
             .mappings
             .iter()
-            .filter(|m| m.library_id == provider.registration.library.id)
+            .filter(|m| m.library_id == source.library)
             .map(|m| (m.local_tag_id.as_str(), m.catalog_id.as_str()))
             .collect::<BTreeMap<_, _>>();
         // One pass over effective memberships; no vocabulary × image scan.
         let mut visible = BTreeMap::<&str, BTreeSet<String>>::new();
-        for image in &provider.images {
+        for image in source.images {
             if image.deleted || (safe && hidden.contains(&image.sha256)) {
                 continue;
             }
@@ -273,36 +343,13 @@ pub(super) fn build_vocabulary(snapshot: &Snapshot, safe: bool) -> Vocabulary {
                     source_names: Vec::new(),
                     ..local.clone()
                 });
-            for alias in local
-                .aliases
-                .iter()
-                .cloned()
-                .chain(local.names.iter().map(|n| TagAlias {
-                    name: n.name.clone(),
-                    lang: Some(n.lang.clone()),
-                }))
-            {
-                if !entry.aliases.contains(&alias) {
-                    entry.aliases.push(alias);
-                }
-            }
-            for external in &local.external {
-                if !entry.external.contains(external) {
-                    entry.external.push(external.clone());
-                }
-            }
+            merge(entry, local);
         }
     }
     for (id, tag) in &mut tags {
         tag.count = counts.get(id).map_or(0, |c| c.len() as u32);
     }
-    Vocabulary {
-        revision: snapshot.catalog.revision,
-        tags: tags.into_values().collect(),
-        personal_approx: snapshot.personal_approx.clone(),
-        safe_mode: safe,
-        safe_mode_scope: snapshot.scope,
-    }
+    tags.into_values().collect()
 }
 
 impl Workspace {
@@ -390,7 +437,8 @@ impl Workspace {
             tag.count = counts.get(tag.id.as_str()).copied().unwrap_or(0);
             !sealed.contains(tag.id.as_str()) || unsealed.contains(tag.id.as_str())
         });
-        Ok(Search::new(&vocabulary, builtin).candidates(text, lang, limit))
+        // 这份 Search 只查这一次，不建前置索引。
+        Ok(Search::new(&vocabulary, builtin).scan_candidates(text, lang, limit))
     }
 }
 
