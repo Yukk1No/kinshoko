@@ -381,3 +381,68 @@ fn pending_uninstall_removal_is_retried_before_the_saved_login_is_used() {
     assert!(!path.exists(), "the pending uninstall removal is retried");
     assert!(!marker.exists(), "the consumed retry marker is removed");
 }
+
+/// 待删标记还没消费完时用户重新登录：新凭据写成功后，标记不能再在下次启动删掉它。
+#[cfg(windows)]
+#[test]
+fn logging_in_again_clears_a_pending_removal_marker() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE);
+    fs::write(
+        &path,
+        serde_json::to_vec(&serde_json::json!({
+            "refreshToken": "legacy-secret",
+            "account": {
+                "userId": "11",
+                "name": "画师",
+                "explicitAllowed": false,
+                "avatar": ""
+            },
+            "expired": false
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let marker = dir.path().join("pixiv-account.json.remove");
+    fs::write(&marker, b"").unwrap();
+    let hold = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    let opened = PixivAccount::open_with_report(dir.path(), true);
+    assert_eq!(opened.account.state(), LoginState::LoggedOut);
+    assert!(opened.pending_removal_error.is_some());
+
+    drop(hold);
+    opened
+        .account
+        .logged_in(Session {
+            access_token: "new-access".into(),
+            expires_at: std::time::SystemTime::now() + std::time::Duration::from_secs(600),
+            refresh_token: "new-secret".into(),
+            account: Account {
+                user_id: "11".into(),
+                name: "画师".into(),
+                explicit_allowed: false,
+                avatar: String::new(),
+            },
+        })
+        .unwrap();
+    assert!(
+        !marker.exists(),
+        "the new login supersedes the removal marker"
+    );
+    drop(opened);
+
+    let reopened = PixivAccount::open_with_report(dir.path(), true);
+    assert!(matches!(
+        reopened.account.state(),
+        LoginState::LoggedIn { .. }
+    ));
+    assert!(reopened.pending_removal_error.is_none());
+    assert!(path.exists());
+}

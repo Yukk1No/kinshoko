@@ -126,14 +126,7 @@ impl PixivAccount {
         let removal_marker = removal_marker_path(&path);
         let mut pending_removal_error = None;
         let saved = if removal_marker.exists() {
-            match remove_if_present(&path) {
-                Ok(()) => {
-                    pending_removal_error = remove_if_present(&removal_marker)
-                        .err()
-                        .map(Failure::system);
-                }
-                Err(e) => pending_removal_error = Some(Failure::system(e)),
-            }
+            pending_removal_error = consume_pending_removal(&path).err().map(Failure::system);
             None
         } else {
             read(&path)
@@ -155,6 +148,15 @@ impl PixivAccount {
             temporary_cleanup_error,
             pending_removal_error,
         }
+    }
+
+    /// 消费卸载留在任意数据根里的主文件待删标记；没有标记时什么也不做。
+    pub fn retry_pending_removal(dir: &Path) -> io::Result<bool> {
+        let path = dir.join(FILE);
+        if !removal_marker_path(&path).exists() {
+            return Ok(false);
+        }
+        consume_pending_removal(&path).map(|()| true)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -328,6 +330,11 @@ fn removal_marker_path(path: &Path) -> PathBuf {
     path.with_extension("json.remove")
 }
 
+fn consume_pending_removal(path: &Path) -> io::Result<()> {
+    let marker = removal_marker_path(path);
+    remove_if_present(path).and_then(|()| remove_if_present(&marker))
+}
+
 /// 主文件删除失败时留下待删标记；成功或本来就不在时清掉旧标记。标记是下次打开前不采用这份凭据的唯一持久状态。
 fn remove_with_pending_marker(path: &Path) -> io::Result<()> {
     let marker = removal_marker_path(path);
@@ -445,7 +452,8 @@ fn write(path: &Path, saved: &Saved) -> io::Result<()> {
         file.write_all(&bytes)?;
         file.sync_all()?;
         drop(file);
-        replace(&tmp, path)
+        replace(&tmp, path)?;
+        remove_if_present(&removal_marker_path(path))
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);

@@ -128,6 +128,9 @@ pub(crate) fn synchronize_enabled<R: Runtime>(app: &AppHandle<R>, on: bool) {
 
 /// 启动时：打开订阅记录、开始检查线程，并跟着安全模式更新托盘上的数量。
 pub fn manage<R: Runtime>(app: &AppHandle<R>) {
+    let dir = crate::data_dirs::app_data(app)
+        .device()
+        .join("subscriptions");
     let cleanup_dirs = app
         .state::<crate::data_dirs::AppData>()
         .inner()
@@ -141,10 +144,15 @@ pub fn manage<R: Runtime>(app: &AppHandle<R>) {
                 format!("{}: {e}", cleanup_dir.display()),
             );
         }
+        if cleanup_dir != &dir
+            && let Err(e) = PixivAccount::retry_pending_removal(cleanup_dir)
+        {
+            crate::run_log::warn(
+                "清理 pixiv 待删凭据失败，下次启动重试",
+                format!("{}: {e}", cleanup_dir.display()),
+            );
+        }
     }
-    let dir = crate::data_dirs::app_data(app)
-        .device()
-        .join("subscriptions");
     let pacers = Arc::new(Pacers::default());
     let images = PixivImages::new(
         pacers.clone(),
