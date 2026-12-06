@@ -212,6 +212,10 @@ impl ArtistDirectory {
         }
         let owner = owner.unwrap_or_default();
         self.write(runs, None, |tx| {
+            tx.execute(
+                "DELETE FROM pixiv_first_page WHERE owner_user_id != ?1",
+                [owner],
+            )?;
             let mut removed = 0;
             for table in [
                 "pixiv_follow_member",

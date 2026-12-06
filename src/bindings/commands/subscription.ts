@@ -36,7 +36,7 @@ export type SubscriptionCommands = {
   set_subscriptions_enabled: Command<"app", { on: boolean }, SubscriptionStatus>;
   subscription_add: Command<"app", { subscriptions: Array<NewSubscription> }, Array<Subscription>>;
   subscription_artist_profile: Command<"app", { userId: string }, ArtistDetail>;
-  subscription_browse: Command<"app", { feed: Feed; next?: string | null }, WorksPage>;
+  subscription_browse: Command<"app", { feed: Feed; next?: string | null; ownerUserId?: string | null; safeMode?: boolean | null; cacheOnly?: boolean | null }, WorksPage>;
   subscription_cancel_login: Command<"app", NoArgs, SubscriptionStatus>;
   subscription_check_now: Command<"app", NoArgs, null>;
   subscription_collect: Command<"app", { work: PixivWork; selection: CollectSelection; destination: SaveDestination }, HandReport>;
