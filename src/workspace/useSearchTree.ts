@@ -1,23 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { SearchInput } from "../bindings/SearchInput";
-import { isCursorExpired, isLensChanged, workspaceResolve } from "../ipc";
-import { createBackendMirror } from "../ipc/backendMirror";
+import { isLensChanged } from "../ipc";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { useUiLang } from "../i18n";
+import { searchTreeKey, searchTreeMirror } from "../state/search";
 import type { Invalidate } from "./useBrowseResults";
 
 const EMPTY_TREE: ConditionTree = { conditions: [] };
-
-/** 查找条件树的后端镜像：同一个查询键共用读取、过期重试与代次防乱序；安全模式是键的一部分。 */
-const searchTreeMirror = createBackendMirror<string, ConditionTree>({
-  read: (key) => {
-    const [input, lang, safe] = JSON.parse(key) as [SearchInput, string, boolean];
-    return workspaceResolve(input, lang, safe);
-  },
-  stale: (error) => isCursorExpired(error) || isLensChanged(error),
-});
-const searchTreeKey = (search: SearchInput, lang: string, safe: boolean) => JSON.stringify([search, lang, safe]);
 
 /** 查找条件与它解析成的条件树。 */
 export function useSearchTree({

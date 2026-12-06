@@ -288,7 +288,10 @@ function MainWindow() {
     <UiScaleContext value={uiScalePercent / 100}>
       <TagDisplayContext value={tagDisplay}>
         <OpenTagNameSettings value={openTagNameSettings}>
-          <SaveDestinationProvider safe={lensSafe}>
+          <SaveDestinationProvider
+            safe={lensSafe}
+            enabled={opened || showSettings || showCreate || section !== "browse"}
+          >
             <div className="app app-shell">
               <div className="rail-slot">
                 <Rail

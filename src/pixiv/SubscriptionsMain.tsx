@@ -7,6 +7,7 @@ import { accountActions } from "../subscriptions/accountActions";
 import { FirstRunDialog, firstRunSeen, markFirstRunSeen } from "../subscriptions/FirstRunDialog";
 import { SubscriptionsEmpty } from "../subscriptions/SubscriptionsEmpty";
 import { compassAccount } from "./AccountPanel";
+import { BrowseOwner } from "./firstPage";
 import { type DensityControl, PixivDensityContext } from "./density";
 import { PixivHome } from "./PixivHome";
 import type { InspectorControl } from "./PixivInspector";
@@ -41,6 +42,7 @@ export function SubscriptionsMain({
   const toast = useToast();
   const actions = accountActions((message) => toast.error(message), onStatus);
   const signedIn = status.login.state !== "loggedOut";
+  const accountKey = status.login.state === "loggedOut" ? "" : status.login.account.userId;
   const [firstRun, setFirstRun] = useState(() => !signedIn && !status.signingIn && !firstRunSeen());
   const closeFirstRun = () => {
     markFirstRunSeen();
@@ -68,6 +70,7 @@ export function SubscriptionsMain({
     <>
       {signedIn ? (
         <SignedInPixiv
+          key={accountKey}
           status={status}
           onStatus={onStatus}
           safe={safe}
@@ -116,17 +119,19 @@ function SignedInPixiv({
   const subs = useSubscriptions(safe, `${status.checking}:${status.newCount}`);
   const account = compassAccount({ status, onStatus, onOpenSettings, subscriptions: subs }, density);
   return (
-    <PixivDensityContext value={density?.value ?? null}>
-      <PixivHome
-        safe={safe}
-        status={status}
-        subs={subs}
-        inspector={inspector && { ...inspector, disabled: leaving || inspector.disabled }}
-        frame={frame}
-        leaving={leaving}
-        account={account}
-        density={density}
-      />
-    </PixivDensityContext>
+    <BrowseOwner value={status.login.state === "loggedOut" ? null : status.login.account.userId || null}>
+      <PixivDensityContext value={density?.value ?? null}>
+        <PixivHome
+          safe={safe}
+          status={status}
+          subs={subs}
+          inspector={inspector && { ...inspector, disabled: leaving || inspector.disabled }}
+          frame={frame}
+          leaving={leaving}
+          account={account}
+          density={density}
+        />
+      </PixivDensityContext>
+    </BrowseOwner>
   );
 }

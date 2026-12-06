@@ -167,7 +167,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     position,
                 )?;
                 assert!(chunk.1.iter().all(|c| expected.next() == Some(c)));
-                let bytes = chunk.encode()?.len();
+                let bytes = chunk.encode_compact()?.len();
                 sum += bytes;
                 peak = peak.max(bytes);
                 chunks += 1;

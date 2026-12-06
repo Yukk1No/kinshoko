@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { formatNumber, percentOf } from "../i18n/format";
 import { useToast } from "../ui/Toast";
 import { DialogShell } from "../ui/DialogShell";
-import { Download } from "lucide-react";
+import { Download } from "kubai-icons-react/line";
 import { SealLock } from "../ui/SealLock";
 import type { ImportOptions } from "../bindings/ImportOptions";
 import type { ImportProgress } from "../bindings/ImportProgress";
@@ -363,7 +363,7 @@ export function ImportBar({
       {running && !minimized && (
         <section className="k-task" aria-label={t("progress.label")}>
           <div className="k-task-top">
-            <Download size={16} className="k-task-icon" aria-hidden="true" />
+            <Download size={16} className="k-task-icon" aria-hidden="true" trigger="none" strokeWidth={1.75} />
             <b>{t("progress.title")}</b>
             <span className="k-task-count tabular">
               {formatNumber(done)} / {formatNumber(total)}
@@ -466,7 +466,7 @@ export function ImportBar({
             role="img"
             aria-label={destination === null ? t("drop.choose") : t("drop.into", { library: libraryName })}
           >
-            <Download size={32} strokeWidth={1.75} aria-hidden="true" />
+            <Download size={32} strokeWidth={1.75} aria-hidden="true" trigger="none" />
           </span>
         </div>
       )}

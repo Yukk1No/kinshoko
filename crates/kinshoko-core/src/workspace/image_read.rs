@@ -2,7 +2,8 @@
 //! 写入用调用方按需取得的可写句柄。可见性复核与安全模式封印都在 `require_visible_images` 这一处。
 use super::*;
 use crate::Library;
-use crate::library::ImageDetail;
+use crate::library::{ImageDetail, PermanentDeletePreview};
+use crate::reference_groups::ReferenceGroupUsage;
 use crate::safe_mode::SafeModeState;
 use crate::tag_catalog::CatalogImageTags;
 
@@ -99,6 +100,49 @@ impl Workspace {
         image_ids: &[String],
         safe: bool,
     ) -> Result<(), CatalogError> {
+        let snapshot = self.snapshot_for_library(device, catalog, library_id)?;
+        if image_ids
+            .iter()
+            .any(|id| !snapshot.visible_source(library_id, id, safe))
+        {
+            return Err(Error::UnknownImage.into());
+        }
+        Ok(())
+    }
+
+    /// Emptying a library's trash uses its deletion order but only previews
+    /// members permitted by the current workspace, including offline ratings.
+    pub fn preview_empty_trash(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        safe_mode: &SafeModeState,
+        library: &Library,
+        groups: &dyn ReferenceGroupUsage,
+    ) -> Result<PermanentDeletePreview, CatalogError> {
+        let expected = safe_mode.snapshot();
+        let safe = safe_mode.current().on;
+        let library_id = &library.info().id;
+        let snapshot = self.snapshot_for_library(device, catalog, library_id)?;
+        library.set_safe_mode(safe);
+        let mut ids = library.trash_ids()?;
+        ids.retain(|id| snapshot.visible_source(library_id, id, safe));
+        let preview = library.preview_permanent_delete(&ids, groups)?;
+        if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
+            return Err(Error::CursorExpired.into());
+        }
+        if !safe_mode.still(&expected) {
+            return Err(Error::LensChanged.into());
+        }
+        Ok(preview)
+    }
+
+    fn snapshot_for_library(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        library_id: &str,
+    ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
         let mut attempts = 1;
         let snapshot = loop {
             match self.snapshot(device, catalog) {
@@ -118,14 +162,13 @@ impl Workspace {
         if let Some(reason) = &provider.registration.unavailable {
             return Err(CatalogError::Projected(Box::new(reason.clone())));
         }
-        for image_id in image_ids {
-            let hash = snapshot
-                .identity(library_id, image_id)
-                .ok_or(Error::UnknownImage)?;
-            if safe && snapshot.adult.contains(hash) {
-                return Err(Error::UnknownImage.into());
-            }
-        }
-        Ok(())
+        Ok(snapshot)
+    }
+}
+
+impl Snapshot {
+    fn visible_source(&self, library_id: &str, image_id: &str, safe: bool) -> bool {
+        self.identity(library_id, image_id)
+            .is_some_and(|hash| !safe || !self.adult.contains(hash))
     }
 }

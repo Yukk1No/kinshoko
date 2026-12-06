@@ -17,16 +17,17 @@ function Probe() {
 /** 假后端：`registered` 决定登记了什么，`answers` 依次回答读对账结果的请求。 */
 function backend(answers: (RecoveryReport | Promise<RecoveryReport>)[]) {
   const state = { registered: true, revision: 0 };
-  fakeBackend({
+  fakeBackend.typed({
     workspace_directories: () => {
       const registration = { library: { id: "L1", name: "参考", root: "D:/参考" }, unavailable: null };
       const providers = state.registered ? [{ registration, unassigned: 0, descendants: {}, sidebar: null }] : [];
       return {
         status: { revision: String(state.revision), libraries: providers.map((p) => p.registration) },
         providers,
+        registrationOrder: providers.map((provider) => provider.registration.library.id),
       };
     },
-    recovery: () => answers.shift(),
+    recovery: () => answers.shift() ?? clean,
   });
   const setRegistered = (registered: boolean) =>
     act(async () => {

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { TagLabel } from "../bindings/TagLabel";
 import type { TagOrigin } from "../bindings/TagOrigin";
 import { TagMarks, tagName, untranslatedHint } from "../search/SearchBox";
-import { Sparkles } from "lucide-react";
+import { Sparkles } from "kubai-icons-react/line";
 import {
   confidenceBand,
   confidencePercent,
@@ -115,7 +115,7 @@ export function TagChip({ tag, origins, notes = [], actions, meter = false, rena
           >
             {lines.map(([line, model]) => (
               <span key={line} className="k-tag-tip-line">
-                {model && <Sparkles size={12} aria-hidden="true" />}
+                {model && <Sparkles size={12} strokeWidth={2} trigger="none" aria-hidden="true" />}
                 {line}
               </span>
             ))}

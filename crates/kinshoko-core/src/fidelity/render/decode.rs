@@ -40,7 +40,22 @@ pub(super) fn decode_linear_crop(
         };
     }
 
-    let mut image = decode_first_frame(bytes, inspection)?;
+    linear_of_image(
+        decode_first_frame(bytes, inspection)?,
+        inspection,
+        working,
+        crop,
+    )
+}
+
+/// 已解码的普通 RGB／灰度图（存储方向，不是 CMYK 或 PQ／HLG）转到线性光 `working`：
+/// [`decode_linear_crop`] 解码之后的那一半。条带渲染已流式解出的像素也从这里转换，不再解码第二遍。
+pub(super) fn linear_of_image(
+    mut image: DynamicImage,
+    inspection: &Inspection,
+    working: &ColorProfile,
+    crop: Option<UprightCrop>,
+) -> Result<(u32, u32, Vec<f32>), String> {
     if let Some(c) = crop {
         let (x, y, cw, ch) =
             stored_rect(inspection.orientation, (image.width(), image.height()), c)?;
@@ -79,6 +94,60 @@ pub(super) fn decode_linear_crop(
             .map_err(|e| format!("色彩转换失败：{e:?}"))?;
     }
     Ok((w, h, out))
+}
+
+/// 转正后的选区 → 存储方向下的同一块像素（与 `apply_orientation` 互逆），`(x, y, 宽, 高)`。
+fn stored_rect(
+    orientation: Orientation,
+    (w, h): (u32, u32),
+    crop: UprightCrop,
+) -> Result<(u32, u32, u32, u32), String> {
+    let swaps = matches!(
+        orientation,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    );
+    let (uw, uh) = if swaps { (h, w) } else { (w, h) };
+    if crop.width == 0
+        || crop.height == 0
+        || crop.x.checked_add(crop.width).is_none_or(|r| r > uw)
+        || crop.y.checked_add(crop.height).is_none_or(|b| b > uh)
+    {
+        return Err("选区超出原图".into());
+    }
+    // 转正后的 (u, v) 对应存储方向下的 (x, y)。
+    let stored = |u: u32, v: u32| match orientation {
+        Orientation::NoTransforms => (u, v),
+        Orientation::Rotate90 => (v, h - 1 - u),
+        Orientation::Rotate180 => (w - 1 - u, h - 1 - v),
+        Orientation::Rotate270 => (w - 1 - v, u),
+        Orientation::FlipHorizontal => (w - 1 - u, v),
+        Orientation::FlipVertical => (u, h - 1 - v),
+        Orientation::Rotate90FlipH => (v, u),
+        Orientation::Rotate270FlipH => (w - 1 - v, h - 1 - u),
+    };
+    let a = stored(crop.x, crop.y);
+    let b = stored(crop.x + crop.width - 1, crop.y + crop.height - 1);
+    let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
+    let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
+    Ok((x0, y0, x1 - x0 + 1, y1 - y0 + 1))
+}
+
+/// 已转到线性光的整图缓冲（RGBA f32）裁下一块。
+fn crop_linear(
+    (x, y, cw, ch): (u32, u32, u32, u32),
+    (w, _h, linear): (u32, u32, Vec<f32>),
+) -> (u32, u32, Vec<f32>) {
+    // usize：超大 CMYK／HDR 原图的偏移会超出 u32。
+    let (w, x, width) = (w as usize, x as usize, cw as usize);
+    let mut out = Vec::with_capacity(width * ch as usize * 4);
+    for row in y as usize..(y + ch) as usize {
+        let start = (row * w + x) * 4;
+        out.extend_from_slice(&linear[start..start + width * 4]);
+    }
+    (cw, ch, out)
 }
 
 /// 分段色彩转换每段的行数：64 行的整数倍（每段像素数是 64 的倍数，与整图一次转换的分组对齐），

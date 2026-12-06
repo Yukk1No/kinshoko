@@ -37,8 +37,8 @@ const yamada = { userId: "2", name: "山田" };
 const kobayashi = { userId: "77", name: "小林" };
 
 function browse() {
-  fake.on("subscription_browse", (args: { feed?: unknown }) => {
-    const feed = args.feed as { kind: string; userId?: string; manga?: boolean };
+  fake.on("subscription_browse", (args) => {
+    const feed = args.feed;
     if (feed.kind === "following") return { works: [work("1", kobayashi, false)], next: null };
     if (feed.kind === "artist" && feed.userId === "2") return { works: [work("20", yamada, true)], next: null };
     if (feed.kind === "artist" && feed.userId === "77") return { works: [work("70", kobayashi, false)], next: null };
@@ -143,7 +143,7 @@ describe("单画师页卷首名片", () => {
       ),
     ]);
     const slowA = deferred<ArtistDetail>();
-    fake.on("subscription_artist_profile", (args: { userId?: unknown }) =>
+    fake.on("subscription_artist_profile", (args) =>
       args.userId === "2" ? slowA.promise : profile("77", "小林 次郎"),
     );
     browse();
@@ -201,7 +201,7 @@ describe("单画师页卷首名片", () => {
   it("选库菜单写出路径提示，离线图库禁用但不消失", async () => {
     const registration = (id: string, name: string, root: string, offline: boolean) => ({
       library: { id, name, root },
-      unavailable: offline ? { code: "message", message: "未连接" } : null,
+      unavailable: offline ? ({ code: "message", message: "未连接" } as const) : null,
     });
     const registrations = [registration("L", "参考库", "C:/l", false), registration("P", "pixiv", "C:/p", true)];
     fake.on("workspace_directories", {
@@ -259,8 +259,8 @@ describe("单画师页卷首名片", () => {
   });
 
   it("安全模式下卷首照常显示，墙里的 R-18 作品仍不上屏", async () => {
-    fake.on("subscription_browse", (args: { feed?: unknown }) => {
-      const feed = args.feed as { kind: string; userId?: string };
+    fake.on("subscription_browse", (args) => {
+      const feed = args.feed;
       if (feed.kind === "artist" && feed.userId === "2")
         return { works: [work("20", yamada, true), { ...work("21", yamada, true), explicit: true }], next: null };
       return { works: [], next: null };

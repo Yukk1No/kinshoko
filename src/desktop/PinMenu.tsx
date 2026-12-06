@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FlipHorizontal2, FlipVertical2 } from "lucide-react";
 import {
   BookmarkPlus,
   Copy,
   Eye,
   ExternalLink,
-  FlipHorizontal2,
-  FlipVertical2,
   Move,
   PanelRightClose,
   RotateCcw,
@@ -13,7 +12,7 @@ import {
   Scan,
   SunDim,
   X,
-} from "lucide-react";
+} from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import {
   Menu,
@@ -35,7 +34,8 @@ import { errorText } from "../ipc/commandError";
 /** 透明度子菜单的几档（百分比），与原生菜单相同。Ctrl+滚轮可以调到中间的值。 */
 export const OPACITY_STEPS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10];
 
-const icon = (Icon: typeof X) => <Icon size={14} />;
+const icon = (Icon: typeof X) => <Icon size={14} strokeWidth={1.75} trigger="parent" />;
+const lucideIcon = (Icon: typeof FlipHorizontal2) => <Icon size={14} />;
 
 /**
  * 桌面钉图的右键菜单内容（#102 “右键菜单”表的“桌面钉图”一行）：原生菜单的各项逐项保留——翻转、旋转、
@@ -68,10 +68,10 @@ export function PinMenuItems({
   const opacity = OPACITY_STEPS.includes(menu.opacity) ? menu.opacity : null;
   return (
     <>
-      <MenuItem icon={icon(FlipHorizontal2)} kbd="H" onClick={() => act("flipH")}>
+      <MenuItem icon={lucideIcon(FlipHorizontal2)} kbd="H" onClick={() => act("flipH")}>
         {t("flipH")}
       </MenuItem>
-      <MenuItem icon={icon(FlipVertical2)} kbd="V" onClick={() => act("flipV")}>
+      <MenuItem icon={lucideIcon(FlipVertical2)} kbd="V" onClick={() => act("flipV")}>
         {t("flipV")}
       </MenuItem>
       <MenuItem icon={icon(RotateCw)} kbd="R" onClick={() => act("rotateCw")}>

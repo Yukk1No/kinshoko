@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { UpdateStatus } from "../bindings/UpdateStatus";
 import { SettingsPanel } from "./SettingsPanel";
 import { backend, defaults, resetSettingsTest, tab } from "./SettingsPanel.fixtures";
 
@@ -7,7 +8,12 @@ afterEach(resetSettingsTest);
 
 describe("设置：诊断", () => {
   it("打开强制 sRGB 后提示重启生效", async () => {
-    const fake = backend({ "change_setting:forceSrgb": { ...defaults, forceSrgb: true } });
+    const fake = backend({
+      change_setting: ({ change }) => {
+        if (change.kind !== "forceSrgb") throw new Error(`unexpected setting change: ${change.kind}`);
+        return { ...defaults, forceSrgb: change.on };
+      },
+    });
     render(<SettingsPanel />);
     await tab("诊断");
 
@@ -17,7 +23,7 @@ describe("设置：诊断", () => {
     fireEvent.click(toggle);
 
     await screen.findByRole("switch", { name: "按 sRGB 显示", checked: true });
-    expect(fake.calls("change_setting:forceSrgb")[0]?.args).toEqual({ on: true });
+    expect(fake.calls("change_setting")[0]?.args).toEqual({ change: { kind: "forceSrgb", on: true } });
     expect(screen.getByText(/重启 Kinshoko 后生效/)).toBeTruthy();
   });
 
@@ -117,7 +123,7 @@ describe("设置：更新", () => {
     for (const status of [
       { state: "manual", message: { code: "updateManual" } },
       { state: "disabled", message: { code: "updateNoPublicKey" } },
-    ]) {
+    ] satisfies UpdateStatus[]) {
       backend({ update_status: status });
       render(<SettingsPanel initialTab="update" />);
       expect(await screen.findByText(status.state === "manual" ? "手动更新" : "自动更新")).toBeTruthy();

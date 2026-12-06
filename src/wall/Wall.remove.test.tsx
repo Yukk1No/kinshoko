@@ -27,7 +27,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: () => {
       browses += 1;
       const cards = ["a", "b", "c", "d"].map(card);
@@ -50,7 +50,7 @@ const total = () => document.querySelector<HTMLElement>(".wall")?.dataset.total;
 it("opens a 1000 by 800 viewport with a bounded first request and prefetches after paint", async () => {
   const limits: number[] = [];
   const nextPage = Promise.withResolvers<WorkspacePage>();
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: ({ query }) => {
       const { limit, cursor } = query as { limit: number; cursor: string | null };
       limits.push(limit);
@@ -88,7 +88,7 @@ it.each([[], ["missing"], ["p0"], ["p1"], ["p0", "p2"], ["p0", "p1", "p2"]].map(
   "optimistically removes only addressed stack pages %j and restores failures",
   async ({ ids }) => {
     const pages = ["p0", "p1", "p2"].map(card);
-    fakeBackend({
+    fakeBackend.typed({
       workspace_browse: {
         cards: [{ ...pages[0], set: { key: "pixiv:9", pages } }],
         total: 1,
@@ -139,7 +139,7 @@ it.each([[], ["missing"], ["p0"], ["p1"], ["p0", "p2"], ["p0", "p1", "p2"]].map(
 
 it("keeps pending page removals across reload and restores only failed pages in order", async () => {
   const pages = ["p0", "p1", "p2"].map(card);
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: {
       cards: [card("a"), { ...pages[0], set: { key: "pixiv:9", pages } }, card("b")],
       total: 3,
@@ -187,7 +187,7 @@ it.each(["p0", "p1"])(
   async (id) => {
     const pages = ["p0", "p1"].map(card);
     const stack = { ...pages[0], set: { key: "pixiv:9", pages } };
-    fakeBackend({
+    fakeBackend.typed({
       workspace_browse: {
         cards: [card("a"), stack, card("b")],
         total: 3,
@@ -241,7 +241,7 @@ it.each(["p0", "p1"])(
 it.each([false, true])("overlapping page removals preserve both rollbacks, reversed: %s", async (reverse) => {
   const pages = ["p0", "p1", "p2"].map(card);
   const stack = { ...pages[0], set: { key: "pixiv:9", pages } };
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: {
       cards: [stack],
       total: 1,
@@ -361,7 +361,7 @@ it("移走时还在路上的下一页回来也不把移走的卡片带回来（#
   // 第一页取满一整页（PAGE = 500），下一页才由 loadMore 去取。
   const first = Array.from({ length: 500 }, (_, i) => card(`p${i}`));
   let second: ((page: WorkspacePage) => void) | undefined;
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: (args) => {
       const cursor = (args as { query: { cursor: string | null } }).query.cursor;
       if (cursor === null)
@@ -407,7 +407,7 @@ it("移走时还在路上的下一页回来也不把移走的卡片带回来（#
 
 it("全部移走再全部放回仍按原来的先后，几千张也不卡住", async () => {
   const many = Array.from({ length: 2400 }, (_, i) => `c${i}`);
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: {
       cards: many.map(card),
       total: many.length,
@@ -445,7 +445,7 @@ it("全部移走再全部放回仍按原来的先后，几千张也不卡住", a
 it("整理还没结束时不翻下一页，重新浏览回来的页也去掉移走的卡片与张数；结束后照常翻页（#290）", async () => {
   const first = Array.from({ length: 500 }, (_, i) => card(`p${i}`));
   const nextPages: string[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: (args) => {
       const cursor = (args as { query: { cursor: string | null } }).query.cursor;
       if (cursor !== null) nextPages.push(cursor);

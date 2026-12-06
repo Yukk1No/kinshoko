@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { MutableRefObject, UIEvent } from "react";
 import { flushSync } from "react-dom";
 import { cardAt, captureAnchor, type Anchor, type Layout, type SectionLayout } from "./layout";
-import { mountWindow, type MountWindow } from "./mountWindow";
+import { MOUNT_CHUNK, mountWindow, type MountWindow } from "./mountWindow";
 import { createSmoothWheel } from "./smoothWheel";
 import { SAVE_ANCHOR_MS, SCROLLING_MS } from "./types";
 import { createNotchCounter, zoomDensity, ZOOM_COMMIT_MS } from "./zoom";
@@ -88,6 +88,7 @@ export function useWallViewport({
   viewportRef,
   liveViewportRef,
   overscan,
+  prioritizeScrollLanding,
   smoothWheelEnabled,
   zoomable,
   anchorStorageKey,
@@ -103,6 +104,7 @@ export function useWallViewport({
   viewportRef: MutableRefObject<ViewportState>;
   liveViewportRef: MutableRefObject<LiveViewportSnapshot>;
   overscan: number;
+  prioritizeScrollLanding: boolean;
   smoothWheelEnabled: boolean;
   zoomable: boolean;
   anchorStorageKey: string | null;
@@ -115,6 +117,7 @@ export function useWallViewport({
   setPreviewDensity: (value: number | null) => void;
 }) {
   const [mount, setMount] = useState<MountWindow>({ top: 0, bottom: 0 });
+  const landing = useRef(false);
   const callbacksRef = useRef({
     mapStoredAnchor,
     onDensityPreview,
@@ -138,7 +141,12 @@ export function useWallViewport({
   const syncMount = useCallback(
     (el: HTMLElement) => {
       const vp = viewportRef.current;
-      const next = mountWindow(vp.mountWindow, el.scrollTop, el.clientHeight, overscan);
+      const top = el.scrollTop;
+      const height = el.clientHeight;
+      const previous = vp.mountWindow;
+      if (landing.current && previous && previous.top <= top && previous.bottom >= top + height) return;
+      const buffer = landing.current ? Math.min(MOUNT_CHUNK, overscan) : overscan;
+      const next = mountWindow(previous, top, height, buffer);
       if (next === vp.mountWindow) return;
       vp.mountWindow = next;
       setMount(next);
@@ -210,11 +218,20 @@ export function useWallViewport({
       const el = e.currentTarget;
       const vp = viewportRef.current;
       const top = el.scrollTop;
+      const previous = vp.mountWindow;
+      if (prioritizeScrollLanding && previous && (top >= previous.bottom || top + el.clientHeight <= previous.top)) {
+        landing.current = true;
+      }
       syncMount(el);
       el.dataset.scrolling = "";
       clearTimeout(vp.scrollingTimer);
       vp.scrollingTimer = window.setTimeout(() => {
         delete el.dataset.scrolling;
+        if (landing.current) {
+          landing.current = false;
+          vp.mountWindow = null;
+          syncMount(el);
+        }
       }, SCROLLING_MS);
       if (top !== vp.scrollTop) vp.scrollDirection = top > vp.scrollTop ? 1 : -1;
       vp.scrollTop = top;
@@ -231,7 +248,7 @@ export function useWallViewport({
         vp.pendingSave = { key: live.anchorStorageKey, timer: window.setTimeout(flushSave, SAVE_ANCHOR_MS) };
       }
     },
-    [viewportRef, liveViewportRef, syncMount, checkEdges, flushSave],
+    [viewportRef, liveViewportRef, prioritizeScrollLanding, syncMount, checkEdges, flushSave],
   );
 
   useEffect(() => {

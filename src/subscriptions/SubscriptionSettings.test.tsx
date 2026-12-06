@@ -4,15 +4,15 @@ import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { SubscriptionSettings, useSubscriptionList } from "./SubscriptionSettings";
 import { account, list, status, subscription } from "./subscriptions.fixtures";
 import { ToastProvider } from "../ui/Toast";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { chooseOption } from "../test/select";
 import { emit } from "@tauri-apps/api/event";
 
-let backend: FakeBackend;
+let backend: ReturnType<typeof fakeBackend.typed>;
 
 function serve() {
-  backend = fakeBackend({
+  backend = fakeBackend.typed({
     set_subscriptions_enabled: (args) => status({ enabled: (args as { on: boolean }).on }),
     subscription_logout: status({ login: { state: "loggedOut" } }),
     subscription_login: null,
@@ -25,7 +25,7 @@ const rows = () => screen.getAllByRole("listitem").map((row) => row.querySelecto
 
 describe("设置 › 订阅", () => {
   it("退出或登录失效时清空已读到的订阅名单", async () => {
-    fakeBackend({ subscriptions: list });
+    fakeBackend.typed({ subscriptions: list });
     const { result, rerender } = renderHook(({ signedIn }) => useSubscriptionList(signedIn), {
       initialProps: { signedIn: true },
     });
@@ -78,7 +78,7 @@ describe("设置 › 订阅", () => {
       { library: { id: "L", name: "参考库", root: "C:/l" }, unavailable: null },
       { library: { id: "P", name: "pixiv", root: "C:/p" }, unavailable: null },
     ];
-    backend = fakeBackend({
+    backend = fakeBackend.typed({
       workspace_directories: {
         status: { revision: "test", libraries },
         registrationOrder: [],
@@ -118,7 +118,7 @@ describe("设置 › 订阅", () => {
     const r18 = subscription("r1", "R-18 日榜 前 50", {
       target: { kind: "pixivRanking", period: "day", top: 50, explicit: true },
     });
-    backend = fakeBackend({
+    backend = fakeBackend.typed({
       subscriptions: [subscription("s1", "Mika"), r18],
       subscription_remove: null,
       subscription_add: [r18],
@@ -162,7 +162,7 @@ describe("设置 › 订阅", () => {
     let stored = [subscription("s1", "Mika"), r18];
     let reads = 0;
     let releaseOldRead: (() => void) | null = null;
-    backend = fakeBackend({
+    backend = fakeBackend.typed({
       subscriptions: () => {
         reads++;
         if (reads === 2) {

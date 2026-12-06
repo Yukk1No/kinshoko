@@ -3,10 +3,13 @@
 //! - 标签项：有这个有效标签或任一相近标签（`effective_tag`，人工标签决定已算进去）；
 //! - 文字项：有名称或别名含这段文字的任一标签、有效分级是名称含它的分级，或参考图自身的文字含它。参考图自身的文字
 //!   是原文件名、本库备注、来源备注与非本地文件来源的位置（如网址）；
-//! - 分级项：有效分级（[`rating::effective_rank_sql`]，人工分级优先）是其中任一档；还没有分级的图
+//! - 分级项：有效分级（`image.effective_rank`，人工分级优先）是其中任一档；还没有分级的图
 //!   不满足，排除时留下；
 //! - 自动标签未完成：有任一模型来源打不上标的记录（#475）；
 //! - 安全模式（#60）等浏览视角的过滤在调用方另加条件，与条件树无关。
+//!
+//! A whole-library tree without free text is also answered as a bitmap over the
+//! dense sequence index (`compact`), with the same members as the SQL above.
 
 use std::collections::BTreeSet;
 
@@ -14,9 +17,183 @@ use rusqlite::Connection;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::Value;
 
-use super::rating;
+use super::{BrowseScope, Error, Library, store};
 use crate::library::ContentRating;
 use crate::search::{Condition, ConditionTree, Term, fold};
+use std::sync::Arc;
+
+mod compact;
+#[cfg(test)]
+mod compact_tests;
+mod rating_index;
+
+pub(super) use rating_index::CachedRatings;
+use rating_index::{RatingIndex, include_identity};
+
+pub(crate) enum MatchIds {
+    Listed(Arc<BTreeSet<String>>),
+    Rated {
+        index: Arc<RatingIndex>,
+        mask: u8,
+    },
+    ExceptFailed {
+        index: Arc<RatingIndex>,
+        failed: std::collections::HashSet<i64>,
+    },
+    /// One bit per sequence slot of `index`; set bits are live members.
+    SeqBits {
+        index: Arc<RatingIndex>,
+        words: Vec<u64>,
+        count: usize,
+    },
+}
+
+impl MatchIds {
+    pub(crate) fn contains(&self, id: &str) -> bool {
+        match self {
+            Self::Listed(ids) => ids.contains(id),
+            Self::Rated { index, mask } => index
+                .live_seq(id)
+                .is_some_and(|seq| index.contains(seq, *mask)),
+            Self::ExceptFailed { index, failed } => {
+                index.live_seq(id).is_some_and(|seq| !failed.contains(&seq))
+            }
+            Self::SeqBits { index, words, .. } => index
+                .live_seq(id)
+                .is_some_and(|seq| compact::has(words, index, seq)),
+        }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            Self::Listed(ids) => ids.len(),
+            Self::Rated { index, mask } => index.count(*mask),
+            Self::ExceptFailed { index, failed } => index.live_count() - failed.len(),
+            Self::SeqBits { count, .. } => *count,
+        }
+    }
+
+    pub(crate) fn includes_live_seq(&self, seq: i64) -> bool {
+        match self {
+            Self::Rated { index, mask } => index.contains(seq, *mask),
+            Self::ExceptFailed { failed, .. } => !failed.contains(&seq),
+            Self::SeqBits { index, words, .. } => compact::has(words, index, seq),
+            Self::Listed(_) => unreachable!("only compact filters use the sequence index"),
+        }
+    }
+
+    /// Whether a whole-library browse of `tree` is answered from the sequence index.
+    /// The workspace then tracks its membership so the wall takes the compact path.
+    /// Only the kinds of terms decide it, so a library's local tree agrees.
+    pub(crate) fn compactable(tree: &ConditionTree) -> bool {
+        compact::plan(tree).is_some()
+    }
+}
+
+pub(super) enum SingleFilter {
+    Ratings(u8),
+    ExcludingFailed,
+}
+
+pub(super) fn single_filter(
+    scope: &super::BrowseScope,
+    tree: &ConditionTree,
+) -> Option<SingleFilter> {
+    let [condition] = tree.conditions.as_slice() else {
+        return None;
+    };
+    if *scope != super::BrowseScope::All {
+        return None;
+    }
+    match (condition.any.as_slice(), condition.negate) {
+        ([Term::Rating { rating }], false) => Some(SingleFilter::Ratings(
+            rating
+                .ratings
+                .iter()
+                .fold(0, |mask, r| mask | (1 << r.rank())),
+        )),
+        ([Term::TaggingUnfinished], true) => Some(SingleFilter::ExcludingFailed),
+        _ => None,
+    }
+}
+
+impl Library {
+    pub(super) fn membership_in(
+        &self,
+        tx: &rusqlite::Connection,
+        version: i64,
+        scope: &BrowseScope,
+        tree: &ConditionTree,
+    ) -> Result<(MatchIds, [u8; 32]), Error> {
+        use sha2::{Digest, Sha256};
+        let filter = single_filter(scope, tree);
+        let plans = if *scope == BrowseScope::All {
+            compact::plan(tree)
+        } else {
+            None
+        };
+        let index = if filter.is_some() || plans.is_some() {
+            CachedRatings::current(
+                &mut self
+                    .inner
+                    .readers
+                    .ratings
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()),
+                tx,
+                version,
+            )?
+        } else {
+            None
+        };
+        if let (Some(SingleFilter::Ratings(mask)), Some(index)) = (&filter, &index) {
+            return Ok((
+                MatchIds::Rated {
+                    index: index.clone(),
+                    mask: *mask,
+                },
+                index.proof(*mask),
+            ));
+        }
+        let mut proof = [0; 32];
+        if matches!(filter, Some(SingleFilter::ExcludingFailed)) {
+            // Failures may change without a vocabulary or list revision. Probe the
+            // partial index and fingerprint each currently live failed image once.
+            let mut stmt = tx.prepare_cached(
+                "SELECT DISTINCT s.image_id,i.seq FROM tagging_state s CROSS JOIN image i
+                 ON i.id=s.image_id WHERE s.status='failed' AND i.deleted_at IS NULL",
+            )?;
+            let mut rows = stmt.query([])?;
+            let mut failed = std::collections::HashSet::new();
+            while let Some(row) = rows.next()? {
+                let id = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+                include_identity(&mut proof, id);
+                failed.insert(row.get(1)?);
+            }
+            if let Some(index) = index {
+                return Ok((MatchIds::ExceptFailed { index, failed }, proof));
+            }
+        } else if let (Some(plans), Some(index)) = (&plans, index) {
+            return compact::evaluate(tx, index, plans);
+        }
+        let ids = Self::read_matches(tx, scope, tree, None)?;
+        if matches!(filter, Some(SingleFilter::Ratings(_))) || (filter.is_none() && plans.is_some())
+        {
+            // The same members prove the same way with or without a dense index.
+            for id in &ids {
+                include_identity(&mut proof, id);
+            }
+        } else if filter.is_none() {
+            let mut hash = Sha256::new();
+            for id in &ids {
+                hash.update((id.len() as u64).to_le_bytes());
+                hash.update(id.as_bytes());
+            }
+            proof = hash.finalize().into();
+        }
+        Ok((MatchIds::Listed(Arc::new(ids)), proof))
+    }
+}
 
 /// The SQL parameter already contains the folded needle. Most filenames and
 /// URLs are ASCII; compare them without allocating a normalized string.
@@ -88,7 +265,7 @@ fn has_any_tag<'a>(ids: impl Iterator<Item = &'a str>, args: &mut Vec<Value>) ->
         .collect();
     (!list.is_empty()).then(|| {
         format!(
-            "image.id IN (SELECT image_id FROM effective_tag WHERE tag_id IN ({}))",
+            "image.id IN (SELECT image_id FROM effective_tag_mat WHERE tag_id IN ({}))",
             list.join(", ")
         )
     })
@@ -99,11 +276,68 @@ fn has_any_rating(ratings: &[ContentRating]) -> Option<String> {
     let ranks: Vec<String> = ratings.iter().map(|r| r.rank().to_string()).collect();
     (!ranks.is_empty()).then(|| {
         format!(
-            "coalesce({}, -1) IN ({})",
-            rating::effective_rank_sql("image.id"),
+            "coalesce(image.effective_rank, -1) IN ({})",
             ranks.join(", ")
         )
     })
+}
+
+/// For an unrestricted image scan, collect matching source identities once.
+/// A folder, a bounded refinement or a compound condition can instead probe
+/// just the sources of each candidate image.
+pub(super) fn whole_library_text(
+    conn: &Connection,
+    needle: String,
+    args: &mut Vec<Value>,
+) -> rusqlite::Result<String> {
+    Ok(if store::has_search_index(conn)? {
+        text_predicate(needle, args, true)
+    } else {
+        let needle = param(args, Value::Text(needle));
+        image_text(&needle, true)
+    })
+}
+
+fn text_predicate(needle: String, args: &mut Vec<Value>, scan_sources: bool) -> String {
+    // FTS5 phrases are literal in double quotes (double an embedded quote).
+    // Its parser treats NUL as a terminator. Short and NUL queries stay exact.
+    if needle.chars().nth(2).is_none() || needle.contains('\0') {
+        let needle = param(args, Value::Text(needle));
+        return image_text(&needle, scan_sources);
+    }
+    let phrase = param(
+        args,
+        Value::Text(format!("\"{}\"", needle.replace('"', "\"\""))),
+    );
+    let needle = param(args, Value::Text(needle));
+    let exact = image_text(&needle, false);
+    format!(
+        "(image.seq IN (SELECT rowid FROM image_fts({phrase})
+                        UNION ALL SELECT seq FROM image_fts_dirty) AND {exact})"
+    )
+}
+
+/// A refinement already has a bounded set of candidates from the broader literal.
+pub(super) fn candidate_text(needle: String, args: &mut Vec<Value>) -> String {
+    image_text(&param(args, Value::Text(needle)), false)
+}
+
+fn image_text(needle: &str, scan_sources: bool) -> String {
+    let fields = format!(
+        "((s.note IS NOT NULL AND kinshoko_contains(s.note, {needle})) \
+          OR (s.url IS NOT NULL AND kinshoko_contains(s.url, {needle})) \
+          OR (s.source <> 'file' AND kinshoko_contains(s.location, {needle})))"
+    );
+    let source = if scan_sources {
+        format!("image.id IN (SELECT s.image_id FROM image_source s WHERE {fields})")
+    } else {
+        format!("EXISTS (SELECT 1 FROM image_source s WHERE s.image_id = image.id AND {fields})")
+    };
+    format!(
+        "(kinshoko_contains(image.original_name, {needle}) \
+          OR (image.note_manual IS NOT NULL AND kinshoko_contains(image.note_manual, {needle})) \
+          OR {source})"
+    )
 }
 
 fn non_tag_term(term: &Term, args: &mut Vec<Value>) -> Option<String> {
@@ -119,19 +353,7 @@ fn non_tag_term(term: &Term, args: &mut Vec<Value>) -> Option<String> {
             similar,
             ratings,
         } => {
-            let needle = param(args, Value::Text(fold(text)));
-            let mut any = vec![
-                format!("kinshoko_contains(image.original_name, {needle})"),
-                format!(
-                    "(image.note_manual IS NOT NULL AND kinshoko_contains(image.note_manual, {needle}))"
-                ),
-                format!(
-                    "EXISTS (SELECT 1 FROM image_source s WHERE s.image_id = image.id \
-                     AND ((s.note IS NOT NULL AND kinshoko_contains(s.note, {needle})) \
-                     OR (s.url IS NOT NULL AND kinshoko_contains(s.url, {needle})) \
-                     OR (s.source <> 'file' AND kinshoko_contains(s.location, {needle}))))"
-                ),
-            ];
+            let mut any = vec![text_predicate(fold(text), args, false)];
             any.extend(has_any_tag(
                 tags.iter()
                     .map(|t| t.id.as_str())

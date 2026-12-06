@@ -1,10 +1,23 @@
 //! 改了收进的资料库以后，留在旧库的已收作品与把它们记到新库（#461）。
 
-use rusqlite::{OptionalExtension, params};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use rusqlite::{OptionalExtension, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::{Store, StoreError};
+
+/// 一条批量查询最多绑这么多个参数（SQLite 旧版的上限是 999）。
+const BIND_LIMIT: usize = 900;
+
+/// 一个作品在一张图上的来源层：（库，图，来源，作品）。
+pub type LayerAt = (String, String, String, String);
+
+/// `n` 个 `?`，用逗号隔开。
+fn placeholders(n: usize) -> String {
+    vec!["?"; n].join(", ")
+}
 
 /// 一条订阅收进旧库、还没移到现在这个库的一页。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,8 +116,81 @@ impl Store {
         )?)
     }
 
+    /// [`Store::image_in_use`] 的批量版：这些（库，图）里还有订阅记录的页指着的那些。同一个库的
+    /// 图合成一条查询：`received_page` 没有按图的索引，逐张查时每张都要把这个库的页扫一遍。
+    pub fn images_in_use<'a>(
+        &self,
+        images: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<HashSet<(String, String)>, StoreError> {
+        let mut by_library: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for (library_id, image_id) in images {
+            by_library.entry(library_id).or_default().insert(image_id);
+        }
+        let conn = self.conn();
+        let mut out = HashSet::new();
+        for (library_id, image_ids) in by_library {
+            let image_ids: Vec<&str> = image_ids.into_iter().collect();
+            for chunk in image_ids.chunks(BIND_LIMIT - 1) {
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT DISTINCT image_id FROM received_page
+                     WHERE library_id = ? AND image_id IN ({})",
+                    placeholders(chunk.len())
+                ))?;
+                let found = stmt.query_map(
+                    params_from_iter(std::iter::once(&library_id).chain(chunk)),
+                    |row| row.get::<_, String>(0),
+                )?;
+                for image_id in found {
+                    out.insert((library_id.to_owned(), image_id?));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// [`Store::layer_received`] 的批量版：这些（库，来源，作品）在各自的库里记着页的图，每项是
+    /// （库，图，来源，作品）。同一个库同一个来源的作品合成一条查询。
+    pub fn layers_received<'a>(
+        &self,
+        works: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>,
+    ) -> Result<HashSet<LayerAt>, StoreError> {
+        let mut by_source: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
+        for (library_id, source, work_id) in works {
+            by_source
+                .entry((library_id, source))
+                .or_default()
+                .insert(work_id);
+        }
+        let conn = self.conn();
+        let mut out = HashSet::new();
+        for ((library_id, source), work_ids) in by_source {
+            let work_ids: Vec<&str> = work_ids.into_iter().collect();
+            for chunk in work_ids.chunks(BIND_LIMIT - 2) {
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT DISTINCT work_id, image_id FROM received_page
+                     WHERE library_id = ? AND source = ? AND work_id IN ({})",
+                    placeholders(chunk.len())
+                ))?;
+                let found = stmt.query_map(
+                    params_from_iter([&library_id, &source].into_iter().chain(chunk)),
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )?;
+                for row in found {
+                    let (work_id, image_id) = row?;
+                    out.insert((library_id.to_owned(), image_id, source.to_owned(), work_id));
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// `ids` 这几条订阅收进别的库（不是现在收进的库）的页，按订阅、库、作品、页排。
     pub fn old_pages(&self, ids: &[String]) -> Result<Vec<OldPage>, StoreError> {
+        Ok(self.old_pages_each(ids)?.into_iter().flatten().collect())
+    }
+
+    /// 同 [`Store::old_pages`]，按 `ids` 的次序一条订阅一组（`ids` 里重复的订阅也各占一组）。
+    pub fn old_pages_each(&self, ids: &[String]) -> Result<Vec<Vec<OldPage>>, StoreError> {
         let conn = self.conn();
         let mut stmt = conn.prepare_cached(
             "SELECT w.subscription_id, p.library_id, s.library_id, p.source, p.work_id, p.page,
@@ -122,7 +208,7 @@ impl Store {
              WHERE s.id = ?1 AND w.outcome = 'collected'
              ORDER BY p.library_id, p.source, p.work_id, p.page",
         )?;
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(ids.len());
         for id in ids {
             let rows = stmt.query_map([id], |row| {
                 Ok(OldPage {
@@ -136,9 +222,7 @@ impl Store {
                     blocked: row.get(7)?,
                 })
             })?;
-            for row in rows {
-                out.push(row?);
-            }
+            out.push(rows.collect::<Result<Vec<_>, _>>()?);
         }
         Ok(out)
     }

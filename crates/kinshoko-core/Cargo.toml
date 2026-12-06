@@ -81,6 +81,7 @@ path = "tests/thumbnail_memory.rs"
 
 [dependencies]
 flate2 = "1"
+kinshoko-dpapi.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true
@@ -120,3 +121,7 @@ tempfile = "3.27.0"
 
 [lints]
 workspace = true
+
+[[test]]
+name = "sqlite_materialized_fts"
+path = "tests/sqlite_materialized_fts.rs"

@@ -86,7 +86,7 @@ it("共用矩形与逐张读取得到相同的可见范围与遮挡", () => {
 
 it("平时不常驻根级 MutationObserver，仅在收到截图请求后按需观察并推进 generation（#716）", async () => {
   const reports: Array<{ generation: number }> = [];
-  fakeBackend({
+  fakeBackend.typed({
     report_capture_references: (args) => {
       reports.push((args as { frame: { generation: number } }).frame);
       return null;
@@ -117,7 +117,7 @@ it("平时不常驻根级 MutationObserver，仅在收到截图请求后按需�
 it("无变动时 generation 不变，5 秒空闲后停止 DOM 观察（#716）", async () => {
   vi.useFakeTimers();
   const reports: Array<{ generation: number }> = [];
-  fakeBackend({
+  fakeBackend.typed({
     report_capture_references: (args) => {
       reports.push((args as { frame: { generation: number } }).frame);
       return null;

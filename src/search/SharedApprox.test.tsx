@@ -1,6 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { SettingsPanel } from "../settings/SettingsPanel";
+import type { CatalogApproxConflict } from "../bindings/CatalogApproxConflict";
+import type { CatalogApproxEntry } from "../bindings/CatalogApproxEntry";
+import type { CatalogApproxView } from "../bindings/CatalogApproxView";
 import type { TagLabel } from "../bindings/TagLabel";
 const label = (id: string, name: string): TagLabel => ({
   id,
@@ -10,8 +13,10 @@ const label = (id: string, name: string): TagLabel => ({
   hasExternal: false,
 });
 it("lists and deletes application rules without an active library", async () => {
-  let entries = [{ a: label("blue", "蓝瞳"), b: label("sky", "天空色"), relation: "similar", sources: [] }];
-  const fake = fakeBackend({
+  let entries: CatalogApproxEntry[] = [
+    { a: label("blue", "蓝瞳"), b: label("sky", "天空色"), relation: "similar", sources: [] },
+  ];
+  const fake = fakeBackend.typed({
     workspace_status: { revision: "r1", libraries: [] },
     shared_personal_approx: () => ({ revision: 1, entries, conflicts: [] }),
     edit_shared_approx: () => {
@@ -34,7 +39,7 @@ it("lists and deletes application rules without an active library", async () => 
 import { SearchBox } from "./SearchBox";
 it("workspace search saves forever using shared IDs and preserves once as current input", async () => {
   const changes: unknown[] = [];
-  const fake = fakeBackend({ edit_shared_approx: null });
+  const fake = fakeBackend.typed({ edit_shared_approx: null });
   const blue = label("shared-blue", "蓝瞳"),
     aqua = label("shared-aqua", "水色瞳");
   render(
@@ -78,7 +83,7 @@ it("workspace search saves forever using shared IDs and preserves once as curren
 import { emit } from "@tauri-apps/api/event";
 import { fakeBackend } from "../test/backend";
 it("shows legacy disagreement as pending and submits an explicit conflict choice", async () => {
-  const conflict = {
+  const conflict: CatalogApproxConflict = {
     a: label("blue", "蓝瞳"),
     b: label("aqua", "水色瞳"),
     current: null,
@@ -87,7 +92,7 @@ it("shows legacy disagreement as pending and submits an explicit conflict choice
       { libraryId: "B", libraryName: "同名库", libraryRoot: "E:/B", relation: "notSimilar" },
     ],
   };
-  const fake = fakeBackend({
+  const fake = fakeBackend.typed({
     workspace_status: { revision: "r1", libraries: [] },
     shared_personal_approx: { revision: 7, entries: [], conflicts: [conflict] },
     edit_shared_approx: null,
@@ -110,16 +115,16 @@ it("shows legacy disagreement as pending and submits an explicit conflict choice
   );
 });
 it("does not release a late unsafe rule list after safe mode changes", async () => {
-  let resolveOld: (value: unknown) => void = () => {};
+  let resolveOld: (value: CatalogApproxView) => void = () => {};
   let oldStarted = false;
-  const old = new Promise((resolve) => {
+  const old = new Promise<CatalogApproxView>((resolve) => {
     resolveOld = resolve;
   });
-  fakeBackend({
+  fakeBackend.typed({
     safe_mode: false,
     workspace_status: { revision: "r1", libraries: [] },
     shared_personal_approx: (args) => {
-      if ((args as { safeMode: boolean }).safeMode) return { revision: 2, entries: [], conflicts: [] };
+      if (args.safeMode) return { revision: 2, entries: [], conflicts: [] };
       oldStarted = true;
       return old;
     },
@@ -144,7 +149,10 @@ it("does not release a late unsafe rule list after safe mode changes", async () 
 it("workspace plus chooses an unmapped visible tag and saves one global rule", async () => {
   const sky = label("shared-sky", "天空色"),
     blue = label("shared-blue", "蓝瞳");
-  const fake = fakeBackend({ workspace_candidates: [{ tag: sky, via: null, count: 1 }], edit_shared_approx: null });
+  const fake = fakeBackend.typed({
+    workspace_candidates: [{ tag: sky, via: null, count: 1 }],
+    edit_shared_approx: null,
+  });
   render(
     <SearchBox
       workspace

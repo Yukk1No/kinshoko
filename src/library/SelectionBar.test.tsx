@@ -30,12 +30,12 @@ function backend(folders: unknown[] = FOLDERS) {
   return edits;
 }
 
-function renderBar(scope: BrowseScope = { kind: "all" }, onClear = vi.fn()) {
+function renderBar(scope: BrowseScope = { kind: "all" }, onClear = vi.fn(), ids = ["a", "b"]) {
   render(
     <SelectionBar
       libraryId="L1"
       scope={scope}
-      ids={["a", "b"]}
+      ids={ids}
       onClear={onClear}
       reloadKey={0}
       onError={() => {}}
@@ -49,7 +49,9 @@ function renderBar(scope: BrowseScope = { kind: "all" }, onClear = vi.fn()) {
 describe("多选悬浮栏（#180）", () => {
   it("用 Dock 显示“已选 N 张”和只有图标的操作，悬停看标签", async () => {
     backend();
-    const { bar } = renderBar();
+    const ids = ["a", "b"];
+    const joined = vi.spyOn(ids, "join");
+    const { bar } = renderBar({ kind: "all" }, vi.fn(), ids);
     expect(bar.classList.contains("k-dock")).toBe(true);
     expect(within(bar).getByText("已选 2 张")).toBeTruthy();
     expect(
@@ -61,6 +63,55 @@ describe("多选悬浮栏（#180）", () => {
     await waitFor(() =>
       expect(within(bar).getByRole("button", { name: "移到文件夹" })).toHaveProperty("disabled", false),
     );
+    expect(joined).not.toHaveBeenCalled();
+  });
+
+  it("永久删除确认在相同顺序的 ID 重读后保留，换成同样张数的另一组时立即关闭", async () => {
+    backend();
+    fake.on("preview_permanent_delete", { imageIds: ["a", "b"], groups: [], token: "preview" });
+    const props = {
+      libraryId: "L1",
+      scope: { kind: "trash" } as BrowseScope,
+      reloadKey: 0,
+      left: 0,
+      onClear: vi.fn(),
+      onWidth: vi.fn(),
+      onError: vi.fn(),
+    };
+    const view = render(<SelectionBar {...props} ids={["a", "b"]} />);
+    fireEvent.click(screen.getByRole("button", { name: "永久删除…" }));
+    expect(await screen.findByRole("alertdialog", { name: "永久删除" })).toBeTruthy();
+    view.rerender(<SelectionBar {...props} ids={["a", "b"]} />);
+    expect(screen.getByRole("alertdialog", { name: "永久删除" })).toBeTruthy();
+    view.rerender(<SelectionBar {...props} ids={["a", "c"]} />);
+    expect(screen.queryByRole("alertdialog", { name: "永久删除" })).toBeNull();
+  });
+
+  it.each([
+    { next: ["a", "b"], clears: true },
+    { next: ["b", "a"], clears: false },
+    { next: ["a", "c"], clears: false },
+  ])("写入返回后只清除提交时那组顺序相同的 ID：$next", async ({ next, clears }) => {
+    backend();
+    const onClear = vi.fn();
+    const pending = Promise.withResolvers<unknown[]>();
+    const edit = vi.fn(() => pending.promise);
+    fake.on("edit", edit);
+    const props = {
+      libraryId: "L1",
+      scope: { kind: "all" } as BrowseScope,
+      onClear,
+      reloadKey: 0,
+      left: 0,
+      onWidth: vi.fn(),
+      onError: vi.fn(),
+    };
+    const view = render(<SelectionBar {...props} ids={["a", "b"]} />);
+    fireEvent.click(screen.getByRole("button", { name: "移到回收站，Del" }));
+    await waitFor(() => expect(edit).toHaveBeenCalledOnce());
+    view.rerender(<SelectionBar {...props} ids={next} />);
+    await act(async () => pending.resolve([]));
+    expect(onClear).toHaveBeenCalledTimes(clears ? 1 : 0);
   });
 
   it("放入文件夹弹出文件夹菜单，选中后放入；删除后取消选择", async () => {

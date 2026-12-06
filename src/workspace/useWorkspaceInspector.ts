@@ -16,6 +16,18 @@ import type { BrowserCard } from "../wall/Wall";
 import { pagesOf, selectedImages, stackHolding, viewedPage } from "../wall/imageSets";
 import type { SelectAllCards } from "../wall/wallShared";
 
+export type InspectorContent = string | ReadonlySet<string>;
+
+// A source is identified by one image. A wall selection can be read back in a
+// different order while the same draft is open.
+export function sameInspectorContent(previous: InspectorContent | null, next: InspectorContent): boolean {
+  if (previous === next) return true;
+  if (previous === null || typeof previous === "string" || typeof next === "string" || previous.size !== next.size)
+    return false;
+  for (const id of next) if (!previous.has(id)) return false;
+  return true;
+}
+
 /** 详情面板（#98）：整理哪些图、是否打开、宽度与开合过渡。 */
 export function useWorkspaceInspector({
   selected,
@@ -49,7 +61,6 @@ export function useWorkspaceInspector({
   onInspectorShown: (open: boolean) => void;
 }) {
   // 详情面板（#98）：明确打开的多来源整理优先；否则显示当前选择的整理。开合与选择无关。
-  const selectionKey = useMemo(() => [...selected].sort().join("\n"), [selected]);
   // 详情面板整理哪个图库（ADR-0008，#113）：范围是某个图库时就是它；“全部图片”下选中的图都只有同一个图库的
   // 来源时是那个库。单选、多选都可以整理任何一个图库（#422）；单选一张有几份来源的图、定不下图库时，走下面的来源整理；
   // 多选定不下图库时面板内容留空，宽度不变，选择的反馈在多选悬浮栏。
@@ -75,12 +86,12 @@ export function useWorkspaceInspector({
     [viewing, viewed, selectAllCards, selected, allCards],
   );
   // 列表重读期间选中的图暂时不在已读卡片里：沿用这组选择上次读到的卡片，面板不变空，等修剪选择后再定。
-  const lastSelection = useRef<{ key: string; cards: BrowserCard[] } | null>(null);
-  if (!viewing && readCards.length) lastSelection.current = { key: selectionKey, cards: readCards };
+  const lastSelection = useRef<{ selected: ReadonlySet<string>; cards: BrowserCard[] } | null>(null);
+  if (!viewing && readCards.length) lastSelection.current = { selected, cards: readCards };
   const selectedCards =
     viewing || readCards.length
       ? readCards
-      : lastSelection.current?.key === selectionKey
+      : lastSelection.current && sameInspectorContent(lastSelection.current.selected, selected)
         ? lastSelection.current.cards
         : [];
   const soleLibrary = selectedCards[0]?.sources?.length === 1 ? selectedCards[0].sources[0].libraryId : null;
@@ -110,16 +121,16 @@ export function useWorkspaceInspector({
   const inspected = sources ?? viewedCopy ?? selectedSourceCard ?? null;
   const inspectorContent = inspected !== null || eligible;
   // 详情面板整理的那个图库里的选中图。
-  const panelIds = useMemo(
-    () =>
-      selectedCards.flatMap(
-        (card) =>
-          card.sources
-            ?.filter((source) => source.libraryId === selectionLibrary && !source.unavailable)
-            .map((source) => source.imageId) ?? [],
-      ),
-    [selectedCards, selectionLibrary],
-  );
+  const panelIds = useMemo(() => {
+    const ids: string[] = [];
+    if (selectionLibrary === null) return ids;
+    for (const card of selectedCards) {
+      for (const source of card.sources ?? []) {
+        if (source.libraryId === selectionLibrary && !source.unavailable) ids.push(source.imageId);
+      }
+    }
+    return ids;
+  }, [selectedCards, selectionLibrary]);
   /** 来源整理是查看器为墙外那张图打开的（不是画师点来源按钮打开的）。 */
   const viewedSources = useRef(false);
   const viewingOutside = viewedSources.current && sources !== null;
@@ -180,10 +191,10 @@ export function useWorkspaceInspector({
     onInspectorShown(true);
   };
   /** 来源整理自己要关闭（Esc、安全模式下改成成人分级）：明确打开的让位，选择打开的取消选择。 */
-  const closeSources = () => {
+  const closeSources = (clearSelection: () => void) => {
     if (viewingOutside) onInspectorShown(false);
     else if (sources) setSources(null);
-    else setSelected(new Set());
+    else clearSelection();
   };
   /** 顶栏按钮、I 键、查看器 dock 与右键菜单：显示或隐藏详情面板。 */
   const toggleInspector = useCallback(() => {
@@ -192,7 +203,7 @@ export function useWorkspaceInspector({
   }, [inspectorOpen, closeInspector, onInspectorShown]);
 
   return {
-    selectionKey,
+    selected,
     selectionLibrary,
     selectedCards,
     eligible,

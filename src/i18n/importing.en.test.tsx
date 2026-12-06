@@ -46,12 +46,13 @@ const report: ImportReport = {
 };
 
 function backend() {
-  fakeBackend({
-    recovery: { interrupted: ["D:/图/半张.png"], orphans: ["x"] },
+  fakeBackend.typed({
+    recovery: { interrupted: ["D:/图/半张.png"], orphans: ["x"], discardedStaging: 0 },
     workspace_directories: () => {
       const registration = { library: { id: "L1", name: "参考", root: "D:/参考" }, unavailable: null };
       return {
         status: { revision: "r", libraries: [registration] },
+        registrationOrder: ["L1"],
         providers: [{ registration, unassigned: 0, descendants: {}, sidebar: null }],
       };
     },

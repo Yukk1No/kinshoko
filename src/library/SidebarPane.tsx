@@ -8,7 +8,7 @@ import type { Sidebar } from "../bindings/Sidebar";
 import { createFolder, deleteFolder, editImages, moveFolder, renameFolder, restoreFolder } from "../ipc";
 import { DRAG_IMAGE_SOURCES, DRAG_IMAGES } from "../wall/Wall";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
-import { Folder, FolderPlus, FolderUp, FolderX, Inbox, Pencil } from "lucide-react";
+import { Folder, FolderPlus, FolderUp, FolderX, Inbox, Pencil } from "kubai-icons-react/line";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { FluidList, FluidRow } from "../ui/FluidList";
 import { MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
@@ -269,6 +269,7 @@ export function SidebarPane({
                             openMenuAt(e.currentTarget);
                           }
                         }}
+                        data-kubai-trigger
                       />
                     }
                   >
@@ -293,7 +294,7 @@ export function SidebarPane({
                       </Tip>
                     ) : (
                       <span className="k-row-icon" aria-hidden="true">
-                        <Folder size={15} />
+                        <Folder size={15} trigger="parent" strokeWidth={1.75} />
                       </span>
                     )}
                     <Name className="sidebar-label k-label">{node.name}</Name>
@@ -301,7 +302,7 @@ export function SidebarPane({
                   </ContextMenu.Trigger>
                   <MenuPopup label={t("folders.actions", { name: node.name })} width={200}>
                     <MenuItem
-                      icon={<FolderPlus size={14} />}
+                      icon={<FolderPlus size={14} trigger="parent" strokeWidth={1.75} />}
                       onClick={() => {
                         onCreatingDone();
                         setCreatingUnder(node.id);
@@ -309,19 +310,27 @@ export function SidebarPane({
                     >
                       {t("folders.newSubfolder")}
                     </MenuItem>
-                    <MenuItem icon={<Pencil size={14} />} kbd="F2" onClick={() => setRenaming(node.id)}>
+                    <MenuItem
+                      icon={<Pencil size={14} trigger="parent" strokeWidth={1.75} />}
+                      kbd="F2"
+                      onClick={() => setRenaming(node.id)}
+                    >
                       {t("folders.rename")}
                     </MenuItem>
                     <MenuSeparator />
                     <MenuItem
-                      icon={<FolderUp size={14} />}
+                      icon={<FolderUp size={14} trigger="parent" strokeWidth={1.75} />}
                       disabled={depth === 0}
                       onClick={() => void run(moveFolder(libraryId, node.id, null, LAST))}
                     >
                       {t("folders.moveToTop")}
                     </MenuItem>
                     <MenuSeparator />
-                    <MenuItem icon={<FolderX size={14} />} danger onClick={() => removeFolder(node)}>
+                    <MenuItem
+                      icon={<FolderX size={14} trigger="parent" strokeWidth={1.75} />}
+                      danger
+                      onClick={() => removeFolder(node)}
+                    >
                       {t("folders.delete")}
                     </MenuItem>
                   </MenuPopup>
@@ -351,9 +360,10 @@ export function SidebarPane({
               aria-current={current({ kind: "unassigned" })}
               aria-label={t("folders.unassignedCount", { count: unassigned })}
               onClick={() => onScope({ kind: "unassigned" })}
+              data-kubai-trigger
             >
               <span className="k-row-icon" aria-hidden="true">
-                <Inbox size={15} />
+                <Inbox size={15} trigger="parent" strokeWidth={1.75} />
               </span>
               <span className="sidebar-label k-label">{t("folders.unassigned")}</span>
               <span className="sidebar-count k-label">{unassigned}</span>

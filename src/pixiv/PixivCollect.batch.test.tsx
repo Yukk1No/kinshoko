@@ -41,7 +41,7 @@ describe("应用内浏览的批量收藏与收图", () => {
 
   it("多选“收藏”一件接一件写 pixiv 收藏并收图；说明做成几件、哪几件没做成，不重试", async () => {
     setup({ libraryId: "L", folderId: null });
-    db.fake.on("subscription_set_bookmark", (args: { illustId?: unknown }) => {
+    db.fake.on("subscription_set_bookmark", (args) => {
       if (args.illustId === "3") throw { code: "subscriptionSource", reason: { code: "network" } };
       return null;
     });
@@ -58,7 +58,7 @@ describe("应用内浏览的批量收藏与收图", () => {
 
   it("多选几件都没做成时，单件写入静默，只发一条汇总轻提示", async () => {
     setup({ libraryId: "L", folderId: null });
-    db.fake.on("subscription_set_bookmark", (args: { illustId?: unknown }) => {
+    db.fake.on("subscription_set_bookmark", (args) => {
       if (args.illustId === "2" || args.illustId === "3")
         throw { code: "subscriptionSource", reason: { code: "network" } };
       return null;

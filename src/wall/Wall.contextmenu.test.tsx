@@ -13,7 +13,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: () =>
       workspacePage(Array.from({ length: 6 }, (_, i) => ({ id: String(i), width: 100, height: 100 }))),
   });
@@ -171,7 +171,7 @@ it("Ctrl+A 与 selectAll 也选中未加载的图，Del 作用于完整选择", 
   const page = workspacePage(ids.map((id) => ({ id, width: 100, height: 100 })));
   const browse = vi.fn(() => ({ ...page, cards: page.cards.slice(0, 500), nextCursor: "next" }));
   const selectAll = vi.fn(() => selectionFrame(page.cards));
-  fakeBackend({ workspace_browse: browse, workspace_selection_chunk: selectAll });
+  fakeBackend.typed({ workspace_browse: browse, workspace_selection_chunk: selectAll });
   const onSelection = vi.fn();
   const onCommand = vi.fn();
   const handle = createRef<WallHandle>();

@@ -18,7 +18,7 @@ beforeEach(() => {
     { id: "B", name: "服装", namespace: null, tags: [], sources: [] },
     { id: "C", name: "姿势", namespace: null, tags: [], sources: [] },
   ];
-  fakeBackend({
+  fakeBackend.typed({
     shared_tag_groups: () => structuredClone(groups),
     edit_shared_tag_group: (payload) => {
       const edit = payload.edit as CatalogGroupEdit;

@@ -15,7 +15,7 @@ afterEach(async () => {
 /** 模拟核心：界面语言从 `lang` 开始；标签分组按请求的语言给名称。 */
 function backend(lang: string) {
   const asked: string[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     interface_language: lang,
     update_status: { state: "upToDate" },
     tag_groups: (args) => {
@@ -96,7 +96,7 @@ describe("界面语言", () => {
     const reading = new Promise<string>((resolve) => {
       resolveLanguage = resolve;
     });
-    fakeBackend({ interface_language: () => reading });
+    fakeBackend.typed({ interface_language: () => reading });
     const stop = followInterfaceLanguage();
     try {
       await act(async () => {
@@ -122,7 +122,7 @@ describe("界面语言", () => {
     const reading = new Promise<string>((resolve) => {
       resolveLanguage = resolve;
     });
-    fakeBackend({ interface_language: () => reading });
+    fakeBackend.typed({ interface_language: () => reading });
     const stop = followInterfaceLanguage();
     stop();
 
@@ -134,7 +134,7 @@ describe("界面语言", () => {
   });
 
   it("已经显示的更新通知随界面语言换文字", async () => {
-    fakeBackend({
+    fakeBackend.typed({
       interface_language: "zh-CN",
       update_status: { state: "available", version: "1.2.0", notes: null },
     });

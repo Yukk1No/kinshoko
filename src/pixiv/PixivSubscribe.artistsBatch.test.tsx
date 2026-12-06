@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { MoveReport } from "../bindings/MoveReport";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { fake, list, place, renderHome, setExtraDirectoryArtists, setList, stored } from "./PixivSubscribe.fixtures";
 
@@ -9,7 +10,7 @@ const followedRow = (userId: string, name: string) => ({
   userId,
   name,
   avatar: null,
-  follow: "public",
+  follow: "public" as const,
   followSeenAt: Date.now(),
   subscription: null,
   received: 0,
@@ -90,7 +91,7 @@ describe("统一画师目录的批量撤销", () => {
     fake.on(
       "subscription_move_old",
       () =>
-        new Promise<unknown>((resolve) => {
+        new Promise<MoveReport>((resolve) => {
           release = () => resolve({ moved: 0, kept: 0, works: [] });
         }),
     );

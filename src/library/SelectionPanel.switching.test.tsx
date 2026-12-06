@@ -36,17 +36,24 @@ function tags(id: string): CatalogImageTags {
   return { image: { imageId: id, tags: [{ tag, origins: [{ kind: "manual" }] }], rejected: [] }, identities: [] };
 }
 
+type ReplyFor = {
+  image: ImageDetail | Promise<ImageDetail>;
+  catalog_image_tags: CatalogImageTags | Promise<CatalogImageTags>;
+};
+
 /** 回答单张图的详情与标签；`answer` 可以给某张图的回答换成未完成的 Promise。返回每条命令发了几次。 */
-function backend(answer: (cmd: string, id: string) => unknown = () => undefined) {
-  const reply = (name: string, fallback: (id: string) => unknown) => (args: Record<string, unknown>) => {
-    const id = (args.imageId as string | undefined) ?? "";
-    return answer(name, id) ?? fallback(id);
+function backend(answer: <C extends keyof ReplyFor>(cmd: C, id: string) => ReplyFor[C] | undefined = () => undefined) {
+  const reply = <C extends keyof ReplyFor>(name: C, fallback: (id: string) => ReplyFor[C]) => {
+    return (args: Record<string, unknown>) => {
+      const id = (args.imageId as string | undefined) ?? "";
+      return answer(name, id) ?? fallback(id);
+    };
   };
-  const fake = fakeBackend({
+  const fake = fakeBackend.typed({
     image: reply("image", detail),
     catalog_image_tags: reply("catalog_image_tags", tags),
   });
-  return (command: string) => fake.calls(command).length;
+  return (command: Parameters<typeof fake.calls>[0]) => fake.calls(command).length;
 }
 
 function panel(id: string) {
@@ -78,10 +85,10 @@ it("一次选中，详情和标签的后端查询各只发一次", async () => {
 
 function deferred() {
   const pending: Record<string, (value: unknown) => void> = {};
-  const answer = (cmd: string, id: string) => {
-    if (id === "a" || (cmd !== "image" && cmd !== "catalog_image_tags")) return undefined;
-    return new Promise((resolve) => {
-      pending[`${cmd}/${id}`] = resolve;
+  const answer = <C extends keyof ReplyFor>(cmd: C, id: string): ReplyFor[C] | undefined => {
+    if (id === "a") return undefined;
+    return new Promise<never>((resolve) => {
+      pending[`${cmd}/${id}`] = (value) => resolve(value as never);
     });
   };
   const finish = async (id: string) => {

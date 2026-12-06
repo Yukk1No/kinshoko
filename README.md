@@ -65,13 +65,27 @@ The tagging model is not bundled. Kinshoko downloads it from Hugging Face the fi
 
 ## Privacy
 
-Kinshoko works offline on your own machine. There is no telemetry and no account. Kinshoko connects to the network only to:
+Saving, tagging, searching, pinning, reference groups and thumbnails all happen on your own computer and need no network. Your images and tags stay in the library folders you choose. Moving over from Eagle reads the Eagle library files on your computer; to find those libraries, Kinshoko also asks Eagle if it is running on the same computer, over the local address (127.0.0.1) only, so nothing leaves your machine.
 
-- check for and download updates from GitHub Releases;
-- download the tagging model from Hugging Face, once;
-- let the installer download the Microsoft Edge WebView2 runtime from Microsoft, only if it is missing.
+Kinshoko has no telemetry, usage statistics or crash reporting, and no account or server of its own. The images, tags and file names in your libraries, and how you use Kinshoko, are never sent anywhere.
 
-The diagnostics in **设置 → 诊断** (Settings → Diagnostics) list only system, GPU, WebView2 and display information, never file names, paths or images, so you can paste them into an issue. **存成文件…** (Save as file) bundles them with the last 7 days of the run log (运行日志) into a zip. The run log records errors, warnings and the timing of captures, pins, tagging and windows, never file names, paths, tag text or images. It stays on your machine, keeps at most 7 days or 20 MB, and is on by default only in test builds.
+### What connects to the network
+
+Only the following connect to the network. Each talks only to the place named, never through a server of ours.
+
+- **Update check**: every time Kinshoko opens, it reads a public version file from GitHub Releases to see whether a newer version exists. The request carries only the update component's own name and version, nothing about your libraries, accounts or computer. When an update is available, it downloads only after you click **安装并重启** (Install and restart), and its signature is verified before installing. There is currently no switch to turn the automatic check off.
+- **Tagging model download**: the model is not bundled. The first time automatic tagging runs, Kinshoko shows the download size, downloads from Hugging Face only after you click, and keeps the model on your computer. On a computer without internet, **导入模型包…** (Import model package) installs it from a file.
+- **pixiv subscriptions and browsing**: Kinshoko does not connect to pixiv until you log in. You log in in a separate window showing pixiv's own login page, so your account name and password go straight to pixiv; Kinshoko only keeps the login credential pixiv sends back. Once you are logged in, Kinshoko uses that credential to read works and artists from pixiv, show and download images, and check subscribed artists for new works on a schedule, saving them into your library. Bookmarks and follows are sent to pixiv only when you click them yourself. Turning off **订阅功能** (Subscriptions) in **设置 → 订阅** (Settings → Subscriptions) stops all pixiv connections. This uses the interface of pixiv's mobile app, not an official public pixiv API, so the account may be warned or suspended; a spare account is recommended.
+- **WebView2 install**: if the Microsoft Edge WebView2 runtime is missing, the installer downloads it from Microsoft.
+
+### Where your data lives and how to delete it
+
+- **Images and tags**: in the library folders you choose. Uninstalling Kinshoko never deletes them.
+- **Settings, capture history, tagging models and run logs**: in the `data` folder inside the install folder. The uninstaller asks whether to delete it too, and keeps it by default.
+- **pixiv login**: the credential pixiv sends back (a refresh token), with your account name and avatar address, is stored in `data\subscriptions\pixiv-account.json`. The refresh token is encrypted with Windows DPAPI and bound to this computer and the current Windows user; another Windows user, or a computer without this machine identity and your Windows user keys, cannot decrypt it, and Kinshoko will ask you to log in again. If the first migration cannot write the encrypted file, the original plaintext file is kept so the login is not lost, and migration is retried on the next start. The account name and avatar address stay readable. The login window's cookies are in `data\subscriptions\pixiv-webview`. These stay on this computer and are left out of settings backups. **退出登录** (Log out) in **设置 → 订阅** deletes the login and cookies; uninstalling Kinshoko also deletes them, even when you choose to keep other data.
+- **Images cached while browsing pixiv**: in `data\subscriptions\browse-images`. Logging out does not clear them; to remove them, quit Kinshoko from the tray and delete that folder.
+
+The diagnostics in **设置 → 诊断** (Settings → Diagnostics) list only system, GPU, WebView2 and display information, never file names, paths or images, so you can paste them into an issue. **存成文件…** (Save as file) bundles them with the last 7 days of the run log (运行日志) into a zip. The run log records errors, warnings and the timing of captures, pins, tagging and windows, never file names, paths, tag text or images. It stays on your machine, keeps at most 7 days or 20 MB, and is on by default only in test builds. Neither is ever uploaded automatically; whether to send them is up to you.
 
 ## Feedback
 

@@ -10,10 +10,15 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::library::{self, FactSource, Library, MovableImage, ReceivedMove, ReceivedPageRef};
+use crate::library::{self, FactSource, Library, MovableImage, ReceivedMove};
 use crate::reference_groups::ReferenceGroupUsage;
 
 use super::store::{MovedPage, MovedWork, OldPage, Store, StoreError};
+
+mod movable;
+use movable::{Plan, WorkKey, key, plan, plans};
+#[cfg(test)]
+mod tests;
 
 /// 按资料库 id 找到打开着的资料库。没打开或打不开时报原因（`Error`，由调用方定）。
 pub trait Libraries {
@@ -72,100 +77,8 @@ pub struct MoveReport {
     pub works: Vec<MovedWork>,
 }
 
-type WorkKey = (String, String, String, String); // 订阅、库、来源、作品
-
-struct Plan {
-    pages: Vec<OldPage>,
-    images: HashMap<(String, String), MovableImage>,
-    movable: HashSet<WorkKey>,
-}
-
-fn key(p: &OldPage) -> WorkKey {
-    (
-        p.subscription_id.clone(),
-        p.library_id.clone(),
-        p.source.clone(),
-        p.work_id.clone(),
-    )
-}
-
-fn plan<E>(
-    store: &Store,
-    libraries: &dyn Libraries<Error = E>,
-    usage: &dyn ReferenceGroupUsage,
-    ids: &[String],
-) -> Result<Plan, StoreError> {
-    let pages = store.old_pages(ids)?;
-    // 每个旧库的每张图被哪些页指着。
-    let mut by_image: BTreeMap<(String, String), Vec<ReceivedPageRef>> = BTreeMap::new();
-    for p in &pages {
-        let refs = by_image
-            .entry((p.library_id.clone(), p.image_id.clone()))
-            .or_default();
-        let r = ReceivedPageRef {
-            source: p.source.clone(),
-            work_id: p.work_id.clone(),
-            page: p.page,
-        };
-        if !refs.contains(&r) {
-            refs.push(r);
-        }
-    }
-    let mut images = HashMap::new();
-    for ((library_id, image_id), refs) in &by_image {
-        let mut found = None;
-        // 旧库没打开：这些图留在原处，下次再看。
-        let _ = libraries.with(library_id, &mut |library| {
-            found = library.movable_image(image_id, refs, usage)?;
-            Ok(())
-        });
-        if let Some(found) = found {
-            images.insert((library_id.clone(), image_id.clone()), found);
-        }
-    }
-    let mut movable: HashSet<WorkKey> = pages.iter().map(key).collect();
-    // 几条订阅把同一个作品收进了不同的旧库、现在又收进同一个库：只移第一份，别的留下。
-    let mut first: HashMap<(String, String, String), WorkKey> = HashMap::new();
-    for p in &pages {
-        let at = (
-            p.target_library_id.clone(),
-            p.source.clone(),
-            p.work_id.clone(),
-        );
-        let k = key(p);
-        if first.entry(at).or_insert_with(|| k.clone()) != &k {
-            movable.remove(&k);
-        }
-    }
-    loop {
-        let stuck: HashSet<(String, String)> = pages
-            .iter()
-            .filter(|p| {
-                p.blocked
-                    || !movable.contains(&key(p))
-                    || !images.contains_key(&(p.library_id.clone(), p.image_id.clone()))
-            })
-            .map(|p| (p.library_id.clone(), p.image_id.clone()))
-            .collect();
-        let before = movable.len();
-        for p in &pages {
-            if p.blocked || stuck.contains(&(p.library_id.clone(), p.image_id.clone())) {
-                movable.remove(&key(p));
-            }
-        }
-        if movable.len() == before {
-            break;
-        }
-    }
-    Ok(Plan {
-        pages,
-        images,
-        movable,
-    })
-}
-
 /// 这几条订阅留在旧库的图，每条订阅每个旧库一项。每条订阅单独算，和卡片上一条一条地“移过来”
-/// 一致。
+/// 一致：不能把 `ids` 并成一份计划，那样同一个作品收进同一个新库时只有第一条订阅的算能移。
 pub fn old_images<E>(
     store: &Store,
     libraries: &dyn Libraries<Error = E>,
@@ -173,8 +86,7 @@ pub fn old_images<E>(
     ids: &[String],
 ) -> Result<Vec<OldImages>, RelocateError<E>> {
     let mut out: Vec<OldImages> = Vec::new();
-    for id in ids {
-        let plan = plan(store, libraries, usage, std::slice::from_ref(id))?;
+    for plan in plans(libraries, usage, store.old_pages_each(ids)?) {
         count_old(&plan, &mut out);
     }
     Ok(out)
@@ -226,6 +138,20 @@ pub fn move_old<E>(
     // 先把要移的图一张张收进新库（同一张图收进同一个新库只收一次；几条订阅收进不同的库时各收一份）。
     let mut placed: HashMap<(String, String, String), ReceivedMove> = HashMap::new();
     let mut failed: HashSet<(String, String, String)> = HashSet::new();
+    // 收进各新库的作品：（旧库，旧图，新库，来源，作品）。
+    let placed_works: HashSet<_> = plan
+        .pages
+        .iter()
+        .map(|o| {
+            (
+                o.library_id.as_str(),
+                o.image_id.as_str(),
+                o.target_library_id.as_str(),
+                o.source.as_str(),
+                o.work_id.as_str(),
+            )
+        })
+        .collect();
     for p in &plan.pages {
         let at = placement(p);
         if !plan.movable.contains(&key(p)) || placed.contains_key(&at) || failed.contains(&at) {
@@ -234,9 +160,13 @@ pub fn move_old<E>(
         // 只带收进这个新库的作品的页：别的作品收进别的库，来源层不跟过来。
         let mut image = plan.images[&(at.0.clone(), at.1.clone())].clone();
         image.pages.retain(|page| {
-            plan.pages
-                .iter()
-                .any(|o| placement(o) == at && o.source == page.source && o.work_id == page.work_id)
+            placed_works.contains(&(
+                at.0.as_str(),
+                at.1.as_str(),
+                at.2.as_str(),
+                page.source.as_str(),
+                page.work_id.as_str(),
+            ))
         });
         match place(libraries, &image, &p.library_id, &p.target_library_id) {
             Some(to) => {
@@ -359,8 +289,9 @@ pub fn move_old<E>(
             }
         }
     }
+    let in_use = store.images_in_use(trash.keys().map(|(l, i)| (l.as_str(), i.as_str())))?;
     for ((library_id, image_id), layers) in trash {
-        if store.image_in_use(&library_id, &image_id)? {
+        if in_use.contains(&(library_id.clone(), image_id.clone())) {
             continue;
         }
         // 没能移进回收站：旧库多留一份，不影响新库与记录。
@@ -411,24 +342,36 @@ fn not_received(
     store: &Store,
     works: impl Iterator<Item = MovedWork>,
 ) -> Result<(Vec<MovedWork>, HashSet<ImageAt>), StoreError> {
-    let mut out = Vec::new();
-    let mut in_use = HashSet::new();
-    for mut w in works {
-        for p in &w.pages {
-            if store.image_in_use(&w.to_library_id, &p.to_image_id)? {
-                in_use.insert((w.to_library_id.clone(), p.to_image_id.clone()));
-            }
-        }
-        let mut pages = Vec::new();
-        for p in w.pages {
-            if !store.layer_received(&w.to_library_id, &p.to_image_id, &w.source, &w.work_id)? {
-                pages.push(p);
-            }
-        }
-        w.pages = pages;
-        out.push(w);
+    let mut works: Vec<MovedWork> = works.collect();
+    let in_use = store.images_in_use(new_images(&works))?;
+    let received = store.layers_received(works.iter().map(|w| {
+        (
+            w.to_library_id.as_str(),
+            w.source.as_str(),
+            w.work_id.as_str(),
+        )
+    }))?;
+    for w in &mut works {
+        let (library_id, source, work_id) = (&w.to_library_id, &w.source, &w.work_id);
+        w.pages.retain(|p| {
+            !received.contains(&(
+                library_id.clone(),
+                p.to_image_id.clone(),
+                source.clone(),
+                work_id.clone(),
+            ))
+        });
     }
-    Ok((out, in_use))
+    Ok((works, in_use))
+}
+
+/// 这些作品在新库的图：（新库，新库的图）。
+fn new_images(works: &[MovedWork]) -> impl Iterator<Item = (&str, &str)> {
+    works.iter().flat_map(|w| {
+        w.pages
+            .iter()
+            .map(move |p| (w.to_library_id.as_str(), p.to_image_id.as_str()))
+    })
 }
 
 /// 撤回这些作品在新库加上的来源层；新库原来的样子（已有的来源、在回收站里）照旧。同一张新库的图
@@ -502,14 +445,7 @@ pub fn undo_move<E>(
         return Err(e.into());
     }
     // 记录改回去以后还有别的页指着的新库图（之后又移来、收来的）：只去掉来源层，不放回回收站。
-    let mut in_use = HashSet::new();
-    for w in works {
-        for p in &w.pages {
-            if store.image_in_use(&w.to_library_id, &p.to_image_id)? {
-                in_use.insert((w.to_library_id.clone(), p.to_image_id.clone()));
-            }
-        }
-    }
+    let in_use = store.images_in_use(new_images(works))?;
     undo_placed(libraries, works.iter(), &in_use);
     Ok(())
 }

@@ -10,10 +10,6 @@ use ts_rs::TS;
 use super::gate::{GateSample, lab};
 use super::profiles;
 
-fn unit(v: u8) -> f32 {
-    f32::from(v) / 255.0
-}
-
 /// 合成的“校准过的普通显示器”配置文件：gamma 2.2，原色比 sRGB 略偏（矩阵型 ICC v4）。
 /// 钉图颜色（`desktop::pin_colour`）的测试与门槛实验拿它代表装了校准 ICC 的 SDR 显示器。
 pub fn calibrated_display_icc() -> Vec<u8> {
@@ -36,15 +32,6 @@ pub fn calibrated_display_icc() -> Vec<u8> {
     p.blue_trc = Some(curve);
     p.cicp = None;
     profiles::encode(&p).expect("矩阵型配置文件可编码")
-}
-
-/// 把显示器编码的 8 位 RGB 按显示器配置文件（`None` 为 sRGB）换成 CIE Lab（D50）。
-pub fn display_lab(display: Option<&[u8]>, rgb: [u8; 3]) -> Result<[f32; 3], String> {
-    let profile = match display {
-        Some(bytes) => ColorProfile::new_from_slice(bytes).map_err(|e| format!("{e:?}"))?,
-        None => ColorProfile::new_srgb(),
-    };
-    Ok(lab(&profile, &rgb.map(unit)))
 }
 
 /// CIEDE2000 色差（Sharma 2005 的公式）。

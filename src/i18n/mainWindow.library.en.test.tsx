@@ -56,7 +56,7 @@ const data = ["库A", "库B", "人物", "动作", "眼睛", "蓝瞳"];
 
 describe("英文界面：首次启动", () => {
   it("欢迎页与新建图库", async () => {
-    fakeBackend({ registered_libraries: [] });
+    fakeBackend.typed({ registered_libraries: [] });
     render(<LibraryPicker layout="inline" onChanged={vi.fn()} onCreate={vi.fn()} />);
     await settle();
     expect(screen.getByRole("heading", { name: "Welcome to Kinshoko" })).toBeTruthy();
@@ -70,7 +70,7 @@ describe("英文界面：首次启动", () => {
 
 describe("英文界面：资料库与文件夹树", () => {
   it("查找范围、图库标题、文件夹、未归类与回收站", async () => {
-    fakeBackend({ workspace_directories: forest() });
+    fakeBackend.typed({ workspace_directories: forest() });
     render(
       <WorkspacePane
         status={{ revision: "r", libraries: registrations }}
@@ -91,7 +91,7 @@ describe("英文界面：资料库与文件夹树", () => {
   });
 
   it("管理图库", async () => {
-    fakeBackend({ registered_libraries: registrations });
+    fakeBackend.typed({ registered_libraries: registrations });
     render(<LibraryPicker onChanged={vi.fn()} onCreate={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Open, create or manage libraries" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Manage libraries" }));
@@ -102,7 +102,7 @@ describe("英文界面：资料库与文件夹树", () => {
 
 describe("英文界面：标签分组", () => {
   it("分组与任一成员", async () => {
-    fakeBackend({
+    fakeBackend.typed({
       tag_groups: [
         {
           id: "g",

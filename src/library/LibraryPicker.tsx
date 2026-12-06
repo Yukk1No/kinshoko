@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, FolderOpen, FolderPlus, Library, Plus, RefreshCw, Settings2 } from "lucide-react";
+import { ChevronRight, FolderOpen, FolderPlus, Library, Plus, RotateCw, Sliders } from "kubai-icons-react/line";
 import type { LibraryInfo } from "../bindings/LibraryInfo";
 import { describeCommandError, errorText } from "../ipc/commandError";
 import { pickFolder, registerLibrary, unregisterLibrary } from "../ipc";
@@ -102,14 +102,21 @@ export function LibraryPicker({
               disabled={disabled}
               aria-labelledby="welcome-create"
               onClick={onCreate}
+              data-kubai-trigger
             >
               <span className="welcome-choice-tile" aria-hidden="true">
-                <FolderPlus size={20} />
+                <FolderPlus size={20} trigger="parent" strokeWidth={1.75} />
               </span>
               <span className="welcome-choice-text">
                 <b id="welcome-create">{t("welcome.create")}</b>
               </span>
-              <ChevronRight size={16} aria-hidden="true" className="welcome-choice-chev" />
+              <ChevronRight
+                size={16}
+                aria-hidden="true"
+                className="welcome-choice-chev"
+                trigger="none"
+                strokeWidth={1.75}
+              />
             </button>
             <button
               type="button"
@@ -117,14 +124,21 @@ export function LibraryPicker({
               disabled={disabled}
               aria-labelledby="welcome-open"
               onClick={() => void register()}
+              data-kubai-trigger
             >
               <span className="welcome-choice-tile" aria-hidden="true">
-                <FolderOpen size={20} />
+                <FolderOpen size={20} trigger="parent" strokeWidth={1.75} />
               </span>
               <span className="welcome-choice-text">
                 <b id="welcome-open">{t("welcome.open")}</b>
               </span>
-              <ChevronRight size={16} aria-hidden="true" className="welcome-choice-chev" />
+              <ChevronRight
+                size={16}
+                aria-hidden="true"
+                className="welcome-choice-chev"
+                trigger="none"
+                strokeWidth={1.75}
+              />
             </button>
           </div>
           {status}
@@ -143,19 +157,32 @@ export function LibraryPicker({
           }}
         >
           <Tip label={t("picker.addLabel")}>
-            <Menu.Trigger className="k-icon-btn lib-add" aria-label={t("picker.addLabel")} disabled={!ready}>
-              <Plus size={15} aria-hidden="true" />
+            <Menu.Trigger
+              className="k-icon-btn lib-add"
+              aria-label={t("picker.addLabel")}
+              disabled={!ready}
+              data-kubai-trigger
+            >
+              <Plus size={15} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
             </Menu.Trigger>
           </Tip>
           <MenuPopup width={200} label={t("picker.title")}>
-            <MenuItem icon={<FolderOpen size={14} />} disabled={disabled} onClick={() => void register()}>
+            <MenuItem
+              icon={<FolderOpen size={14} trigger="parent" strokeWidth={1.75} />}
+              disabled={disabled}
+              onClick={() => void register()}
+            >
               {t("picker.open")}
             </MenuItem>
-            <MenuItem icon={<FolderPlus size={14} />} disabled={disabled} onClick={onCreate}>
+            <MenuItem
+              icon={<FolderPlus size={14} trigger="parent" strokeWidth={1.75} />}
+              disabled={disabled}
+              onClick={onCreate}
+            >
               {t("picker.create")}
             </MenuItem>
             <MenuItem
-              icon={<Settings2 size={14} />}
+              icon={<Sliders size={14} trigger="parent" strokeWidth={1.75} />}
               onClick={() => {
                 refresh();
                 setManaging(true);
@@ -176,8 +203,14 @@ export function LibraryPicker({
         className="library-manage"
         footer={
           <>
-            <button type="button" className="k-btn" disabled={disabled} onClick={() => void register()}>
-              <FolderOpen size={14} aria-hidden="true" />
+            <button
+              type="button"
+              className="k-btn"
+              disabled={disabled}
+              onClick={() => void register()}
+              data-kubai-trigger
+            >
+              <FolderOpen size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
               <span className="k-label">{t("picker.open")}</span>
             </button>
             <button
@@ -188,8 +221,9 @@ export function LibraryPicker({
                 setManaging(false);
                 onCreate();
               }}
+              data-kubai-trigger
             >
-              <FolderPlus size={14} aria-hidden="true" />
+              <FolderPlus size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
               <span className="k-label">{t("picker.create")}</span>
             </button>
             <span className="k-grow" />
@@ -204,7 +238,7 @@ export function LibraryPicker({
             {entries.map(({ library, unavailable }) => (
               <li key={library.id} className="k-list-row">
                 <span className="k-list-icon" aria-hidden="true">
-                  <Library size={16} />
+                  <Library size={16} trigger="none" strokeWidth={1.75} />
                 </span>
                 <div className="k-list-text">
                   <div className="k-list-title">{library.name}</div>
@@ -224,8 +258,14 @@ export function LibraryPicker({
                     <span className="k-label">{unavailable ? t("manage.offline") : t("manage.online")}</span>
                   </span>
                   {unavailable && (
-                    <button type="button" className="k-btn is-sm" disabled={disabled} onClick={refresh}>
-                      <RefreshCw size={13} aria-hidden="true" />
+                    <button
+                      type="button"
+                      className="k-btn is-sm"
+                      disabled={disabled}
+                      onClick={refresh}
+                      data-kubai-trigger
+                    >
+                      <RotateCw size={13} aria-hidden="true" trigger="parent" strokeWidth={2} />
                       <span className="k-label">{t("manage.reconnect")}</span>
                     </button>
                   )}

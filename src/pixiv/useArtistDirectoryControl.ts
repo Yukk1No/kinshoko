@@ -14,7 +14,7 @@ import {
   currentArtistDirectory,
   type ArtistDirectory,
   type ArtistDirectoryStamp,
-} from "../ipc/useArtistDirectory";
+} from "../state/artistDirectory";
 import { normalizePixivArtistId, pixivArtistKey, samePixivArtistId } from "../subscriptions/pixivArtistId";
 import type { ApplyLibraryWrites, LibraryWrite } from "./libraryWrites";
 import type { Subscriptions } from "./useSubscriptions";

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { CatalogApproxEdit } from "../bindings/CatalogApproxEdit";
-import type { CatalogApproxView } from "../bindings/CatalogApproxView";
-import { editSharedApprox, isLensChanged, sharedPersonalApprox } from "../ipc";
-import { createBackendMirror } from "../ipc/backendMirror";
+import { editSharedApprox, isLensChanged } from "../ipc";
 import { useBackendMirror } from "../ipc/useBackendMirror";
+import { approxKey, sharedPersonalApproxMirror } from "../state/search";
 import { libraryPathHint } from "../library/library-path";
 import { useSafeModeSetting } from "../shell/useShellSettings";
 import { workspaceStatusKey, workspaceStatusMirror } from "../workspace/workspaceStatusMirror";
@@ -15,22 +14,6 @@ import { Tip } from "../ui/Tip";
 
 const relationName = (relation: string) =>
   i18n.t(relation === "similar" ? "tagSettings:approx.similar" : "tagSettings:approx.notSimilar");
-
-const approxKey = (lang: string, safe: boolean, safeGeneration: number, revision: string | null) =>
-  JSON.stringify([lang, safe, safeGeneration, revision]);
-const readApproxKey = (key: string): [string, boolean] => {
-  const [lang, safe] = JSON.parse(key) as [string, boolean, number, string];
-  return [lang, safe];
-};
-
-/** 个人近似对应表的应用级镜像。查询键含界面语言、安全模式视角/代次与工作区修订；修订变化由工作区镜像换成新键。 */
-const sharedPersonalApproxMirror = createBackendMirror<string, CatalogApproxView>({
-  read: (key) => {
-    const [lang, safe] = readApproxKey(key);
-    return sharedPersonalApprox(lang, safe);
-  },
-  stale: isLensChanged,
-});
 
 /** Same formal settings structure, with stable shared identities and source-aware conflict choices. */
 export function SharedPersonalApproxSettings({ onError }: { onError: (error: unknown) => void }) {

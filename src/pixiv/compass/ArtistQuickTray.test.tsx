@@ -2,15 +2,15 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { overlayOpen } from "../../keymap/overlay";
-import { type FakeBackend, fakeBackend } from "../../test/backend";
+import { fakeBackend } from "../../test/backend";
 import { CompassDock } from "./CompassDock";
 import { dockProps } from "./compass.fixtures";
 
 vi.mock("../../library/SaveDestination", () => ({ useSaveDestination: () => ({ providers: [], ready: true }) }));
 
-let backend: FakeBackend;
+let backend: ReturnType<typeof fakeBackend.typed>;
 beforeEach(() => {
-  backend = fakeBackend();
+  backend = fakeBackend.typed();
   mockConvertFileSrc("windows");
 });
 afterEach(() => vi.restoreAllMocks());

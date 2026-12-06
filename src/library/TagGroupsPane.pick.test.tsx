@@ -17,7 +17,7 @@ it("添加标签时不列已有成员，仍列满其余匹配的标签；Esc 收
   const members = ["猫耳", "猫尾"].map((name, i) => tag(`has-${i}`, name));
   const others = Array.from({ length: 9 }, (_, i) => tag(`t-${i}`, `猫${i}`));
   const limits: number[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     shared_tag_groups: [
       { id: "G", name: "猫", namespace: null, tags: members.map((t) => ({ tag: t, count: 1 })), sources: [] },
     ],

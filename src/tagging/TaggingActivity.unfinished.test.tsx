@@ -4,14 +4,14 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { emit } from "@tauri-apps/api/event";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
 import { TaggingActivity } from "./TaggingActivity";
-import { fakeBackend, type FakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof fakeBackend.typed>;
 /** 前端发出的命令，按先后。 */
 const actions = () => fake.calls();
 
 function backend(status: TaggingStatus) {
-  fake = fakeBackend({ tagging_status: status, tagging_retry_failed: null });
+  fake = fakeBackend.typed({ tagging_status: status, tagging_retry_failed: null });
 }
 
 const push = (status: TaggingStatus) => act(() => emit("tagging-status", status));

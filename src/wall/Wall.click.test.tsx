@@ -13,7 +13,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: () =>
       workspacePage(Array.from({ length: 6 }, (_, i) => ({ id: String(i), width: 100, height: 100 }))),
   });
@@ -226,7 +226,7 @@ it("Ctrl 单击切换多选，Shift 单击选到范围，都不打开查看器",
 });
 
 it("安全模式下单击被遮蔽的卡片：只选中，不揭开遮蔽，不打开查看器", async () => {
-  fakeBackend({ workspace_browse: () => workspacePage([{ id: "x", width: 100, height: 100, adult: true }]) });
+  fakeBackend.typed({ workspace_browse: () => workspacePage([{ id: "x", width: 100, height: 100, adult: true }]) });
   const onSelection = vi.fn();
   const onOpen = vi.fn();
   render(<Harness onSelection={onSelection} onOpen={onOpen} />);
@@ -252,7 +252,7 @@ it("单击图片墙空白处：清空选择；按着 Ctrl 或 Shift 时不清空
 
 it("生产入口会注册系统 double_click IPC 读取器，并按系统间隔判定双击", async () => {
   resetDoubleClickSettings();
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: () =>
       workspacePage(Array.from({ length: 6 }, (_, i) => ({ id: String(i), width: 100, height: 100 }))),
     double_click: { intervalMs: 120, width: 4, height: 4 },

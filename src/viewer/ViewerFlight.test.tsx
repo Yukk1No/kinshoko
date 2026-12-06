@@ -8,6 +8,22 @@ import { flightCard, useViewerFlight } from "./ViewerFlight";
 import { findCardElement } from "../wall/wallShared";
 import { setMedia } from "../test/platform";
 import { fakeBackend } from "../test/backend";
+import type { ImageDetail } from "../bindings/ImageDetail";
+
+const testImageDetail = (id = "img"): ImageDetail => ({
+  id,
+  originalName: `${id}.png`,
+  width: 10,
+  height: 10,
+  folders: [],
+  note: { manual: null, sources: [] },
+  collectedAt: 0,
+  sourceLinks: [],
+  deletedAt: null,
+  rating: { imageId: id, suggested: null, manual: null, effective: null },
+  versions: { previous: null, newer: [] },
+  taggingFailure: null,
+});
 
 const LANDED = { timeout: 4000 };
 const makeCard = (id: string, adult = false) =>
@@ -113,7 +129,7 @@ beforeEach(() => {
     return rect ? new DOMRect(rect[0], rect[1], rect[2], rect[3]) : new DOMRect(0, 0, 1000, 800);
   });
   mockConvertFileSrc("windows");
-  fakeBackend({ image: {} });
+  fakeBackend.typed({ image: (args) => testImageDetail(args.imageId) });
 });
 afterEach(() => {
   vi.restoreAllMocks();

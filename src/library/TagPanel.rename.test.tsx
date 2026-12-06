@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { fakeBackend } from "../test/backend";
 import { tipText } from "../test/tip";
+import type { CatalogTag } from "../bindings/CatalogTag";
 import type { ImageTags } from "../bindings/ImageTags";
 import type { TagLabel } from "../bindings/TagLabel";
 import { OpenTagNameSettings } from "../tags/TagNameSettings";
@@ -20,7 +21,7 @@ const image = (ahoge: TagLabel): ImageTags => ({
   tags: [{ tag: ahoge, origins: [{ kind: "source", source: "model:pixai", score: 0.64 }] }],
   rejected: [],
 });
-const catalogTag = (id: string, zh: string | null, external: string) => ({
+const catalogTag = (id: string, zh: string | null, external: string): CatalogTag => ({
   id,
   namespace: "general",
   names: zh ? [{ lang: "zh-CN", name: zh }] : [],
@@ -33,7 +34,7 @@ const catalogTag = (id: string, zh: string | null, external: string) => ({
 /** 后端：一张图一个尚未翻译的标签；保存名称偏好后它按新名字显示。 */
 function backend() {
   const state = { name: null as string | null, edits: [] as unknown[] };
-  fakeBackend({
+  fakeBackend.typed({
     catalog_image_tags: () => {
       const tag = state.name ? label("t-ahoge", state.name) : label("t-ahoge", "ahoge", true);
       return { image: image(tag), identities: [{ localTagId: "t-ahoge", catalogId: "c-ahoge", tag }] };

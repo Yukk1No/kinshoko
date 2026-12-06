@@ -16,6 +16,9 @@ use crate::sync::lock;
 /// 冻结屏幕与截取时的来源，等画师框选或确认后交给收尾。
 pub(in crate::desktop) struct Pending {
     pub(super) screen: Arc<Screenshot>,
+    /// 抓屏线程预先编好的冻结屏幕（BMP，见 `Screenshot::to_bmp`）。页面来取时直接交出（`take`），
+    /// 字节随协议响应发出后释放；会话结束、取消、作废或确认时随 `Pending` 一起丢掉，不留给下一次。
+    pub(super) frozen: Mutex<Option<Vec<u8>>>,
     /// 显示器左上角，物理像素。
     pub(super) origin: (i32, i32),
     /// 冻结屏幕的一次性标记，防止页面拿到上一次的图。
@@ -55,6 +58,14 @@ pub(super) enum StartEffect {
 /// 会话已不是这个令牌的，或授权已失效。
 #[derive(Debug)]
 pub(super) struct Expired;
+
+/// 页面来取冻结屏幕时交出的东西。
+pub(super) enum FrozenImage {
+    /// 预先编好的字节，交出后会话里不再留一份。
+    Prepared(Vec<u8>),
+    /// 已经交过（页面重新载入）或预编失败：调用方在锁外从截图重编。
+    Encode(Arc<Screenshot>),
+}
 
 impl Session {
     /// F1 或主窗口的“截图”按钮：空闲时占下会话。
@@ -97,7 +108,11 @@ impl Session {
             token: token.to_owned(),
         };
         match std::mem::replace(self, finishing) {
-            Session::Selecting(pending) => Some(pending),
+            Session::Selecting(mut pending) => {
+                // 页面早已显示冻结屏幕；收尾只裁像素，不带着这份编码过的整屏。
+                *pending.frozen.get_mut().unwrap_or_else(|e| e.into_inner()) = None;
+                Some(pending)
+            }
             _ => unreachable!("checked to be selecting with this token"),
         }
     }
@@ -139,6 +154,15 @@ impl Session {
         }
     }
 
+    /// 协议来取冻结屏幕：只在 `Selecting` 且令牌相同时给出。预先编好的字节只交出一次。
+    pub(super) fn take_frozen(&self, token: &str) -> Option<FrozenImage> {
+        let pending = self.selecting(Some(token))?;
+        Some(match lock(&pending.frozen).take() {
+            Some(bytes) => FrozenImage::Prepared(bytes),
+            None => FrozenImage::Encode(pending.screen.clone()),
+        })
+    }
+
     fn token(&self) -> Option<&str> {
         match self {
             Session::Idle => None,
@@ -164,7 +188,7 @@ pub(super) fn transition<T>(app: &AppHandle, f: impl FnOnce(&mut Session) -> T) 
     transition_in(&state(app).capture, f)
 }
 
-/// 只读。`frozen_png`、`frozen_screen`、`capture_readout` 用。
+/// 只读（冻结屏幕的缓存除外，它有自己的锁）。`frozen_image`、`frozen_screen`、`capture_readout` 用。
 pub(super) fn read<T>(app: &AppHandle, f: impl FnOnce(&Session) -> T) -> T {
     read_in(&state(app).capture, f)
 }
@@ -213,6 +237,7 @@ mod tests {
                     image: image::RgbaImage::new(1, 1),
                     icc: None,
                 }),
+                frozen: Mutex::new(Some(vec![7; 4])),
                 origin: (0, 0),
                 token: token.to_owned(),
                 references: Vec::new(),
@@ -391,6 +416,74 @@ mod tests {
         for session in [Session::Idle, preparing("a"), finishing("a")] {
             assert!(session.selecting(None).is_none());
             assert!(session.selecting(Some("a")).is_none());
+        }
+    }
+
+    // ---- 冻结屏幕的缓存 ----
+
+    #[test]
+    fn take_frozen_hands_out_the_prepared_bytes_once_then_reencodes() {
+        let fx = Fixture::new();
+        let session = fx.selecting("a");
+        match session.take_frozen("a") {
+            Some(FrozenImage::Prepared(bytes)) => assert_eq!(bytes, vec![7; 4]),
+            _ => panic!("the first request gets the prepared bytes"),
+        }
+        let Some(FrozenImage::Encode(screen)) = session.take_frozen("a") else {
+            panic!("a reload re-encodes from the screenshot instead of keeping a copy");
+        };
+        let Session::Selecting(pending) = &session else {
+            unreachable!()
+        };
+        assert!(Arc::ptr_eq(&screen, &pending.screen));
+        assert!(lock(&pending.frozen).is_none(), "the cache is not refilled");
+    }
+
+    #[test]
+    fn take_frozen_only_for_the_current_selection() {
+        let fx = Fixture::new();
+        let session = fx.selecting("a");
+        assert!(session.take_frozen("b").is_none());
+        let Session::Selecting(pending) = &session else {
+            unreachable!()
+        };
+        assert!(
+            lock(&pending.frozen).is_some(),
+            "an old token must not drain the current cache"
+        );
+        for session in [Session::Idle, preparing("a"), finishing("a")] {
+            assert!(session.take_frozen("a").is_none());
+        }
+    }
+
+    #[test]
+    fn confirm_does_not_carry_the_frozen_bytes_into_finishing() {
+        let fx = Fixture::new();
+        let mut session = fx.selecting("a");
+        let pending = session.confirm("a").unwrap();
+        assert!(lock(&pending.frozen).is_none());
+    }
+
+    /// Cancel, end and reset drop the whole `Pending`: the screenshot and its prepared bytes go with it.
+    #[test]
+    fn leaving_the_selection_releases_the_frozen_screen() {
+        let fx = Fixture::new();
+        for leave in [
+            (|s: &mut Session| assert!(s.cancel("a"))) as fn(&mut Session),
+            |s: &mut Session| assert!(s.end("a")),
+            Session::reset,
+        ] {
+            let pending = fx.pending("a");
+            let screen = Arc::downgrade(&pending.screen);
+            let mut session = Session::Idle;
+            assert_eq!(session.start("a"), StartEffect::Grab);
+            session.frozen(pending, true).unwrap();
+            leave(&mut session);
+            assert!(matches!(session, Session::Idle));
+            assert!(
+                screen.upgrade().is_none(),
+                "nothing keeps the frozen screen"
+            );
         }
     }
 

@@ -8,7 +8,9 @@
 use crate::ui_text::{self, Text};
 use std::path::{Path, PathBuf};
 
-use kinshoko_core::data_dirs::{DataDirs, LegacyDirs, Migration, migrate_legacy};
+use kinshoko_core::data_dirs::{
+    DataDirs, LegacyDirs, Migration, migrate_legacy, migration_staging_dir,
+};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindowBuilder};
 
 /// 测试用的覆盖：设置后全部数据（包括 `settings.json`）都在这个目录，不迁移旧数据。
@@ -21,8 +23,51 @@ const LEGACY_DIR_NAME: &str = "dev.kinshoko";
 pub struct AppData {
     pub dirs: DataDirs,
     pub migration_problem: Option<String>,
+    /// 安装目录的数据根：即使本次因迁移失败退回旧根，也能找到它旁边的迁移暂存目录。
+    install_data_root: PathBuf,
+    /// 受支持的两个旧数据根；只用于迁移与消费卸载留下的凭据清理标记。
+    legacy_dirs: Option<LegacyDirs>,
     /// 进程在世期间一直持有：第二次启动（随后交给单实例插件退出）不会同时迁移。
     _instance: Option<std::fs::File>,
+}
+
+impl AppData {
+    /// 命令入口测试把数据根换到临时目录。
+    #[cfg(test)]
+    pub(crate) fn for_test(root: &Path) -> AppData {
+        AppData {
+            dirs: DataDirs::resolve(Path::new("."), Some(root.to_path_buf())),
+            migration_problem: None,
+            install_data_root: root.to_path_buf(),
+            legacy_dirs: None,
+            _instance: None,
+        }
+    }
+
+    /// 启动入口测试同时指定受支持的旧数据根，不碰本机真实目录。
+    #[cfg(test)]
+    pub(crate) fn for_test_with_legacy(root: &Path, legacy_dirs: LegacyDirs) -> AppData {
+        AppData {
+            legacy_dirs: Some(legacy_dirs),
+            ..Self::for_test(root)
+        }
+    }
+
+    /// 卸载可能在这些 subscriptions 目录留下 pixiv 清理标记：当前根、迁移暂存、两个旧根。
+    pub(crate) fn pixiv_cleanup_subscription_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs = vec![self.dirs.device().join("subscriptions")];
+        let mut push = |dir: PathBuf| {
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        };
+        push(migration_staging_dir(&self.install_data_root).join("subscriptions"));
+        if let Some(legacy) = &self.legacy_dirs {
+            push(legacy.roaming.join("subscriptions"));
+            push(legacy.local.join("subscriptions"));
+        }
+        dirs
+    }
 }
 
 /// 解析数据根目录、确认可写，需要时把旧数据迁过来。数据根目录不可写时返回给画师看的说明，
@@ -35,6 +80,7 @@ pub fn prepare() -> Result<AppData, String> {
     // 开发构建（target\debug）不迁移：免得把本机正式安装的数据搬进开发目录。
     let migrate = override_dir.is_none() && !cfg!(debug_assertions);
     let dirs = DataDirs::resolve(exe_dir, override_dir);
+    let install_data_root = dirs.root().to_path_buf();
     std::fs::create_dir_all(dirs.root())
         .and_then(|()| probe_writable(dirs.root()))
         .map_err(|e| unwritable(dirs.root(), &e))?;
@@ -42,16 +88,19 @@ pub fn prepare() -> Result<AppData, String> {
     let instance = std::fs::File::create(lock_path(dirs.root()))
         .ok()
         .filter(|lock| lock.try_lock().is_ok());
+    let legacy_dirs = legacy_dirs();
     let mut data = AppData {
         dirs,
         migration_problem: None,
+        install_data_root,
+        legacy_dirs: legacy_dirs.clone(),
         _instance: None,
     };
     if !migrate || instance.is_none() {
         return Ok(data);
     }
     data._instance = instance;
-    let Some(legacy) = legacy_dirs() else {
+    let Some(legacy) = legacy_dirs else {
         return Ok(data);
     };
     match migrate_legacy(data.dirs.root(), &legacy) {

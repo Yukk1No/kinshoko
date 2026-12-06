@@ -19,7 +19,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   localStorage.setItem("kinshoko.subscriptions.firstRunSeen", "1");
   mockConvertFileSrc("windows");
-  fakeBackend({ subscriptions: list, subscription_mark_seen: null });
+  fakeBackend.typed({ subscriptions: list, subscription_mark_seen: null });
   await act(async () => {
     await i18n.changeLanguage("en");
   });
@@ -64,13 +64,18 @@ const work = (id: string): PixivWork => {
 
 describe("英文界面：订阅", () => {
   it("订阅页：五个去处、详情面板与订阅设置", async () => {
-    fakeBackend({
+    fakeBackend.typed({
       subscriptions: list,
       subscription_mark_seen: null,
       subscription_browse: { works: [work("1"), work("2")], next: null },
       subscription_collected: [],
       subscription_previews: [],
-      save_memory: { importDestination: null, newLibraryParent: null, pixivDestination: null },
+      save_memory: {
+        importDestination: null,
+        newLibraryParent: null,
+        pixivDestination: null,
+        subscriptionDestination: null,
+      },
       workspace_directories: { status: { revision: "t", libraries: [] }, registrationOrder: [], providers: [] },
     });
     for (const s of [status(), status({ login: { state: "expired", account } })]) {

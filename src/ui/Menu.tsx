@@ -16,7 +16,7 @@ import {
 import { createPortal } from "react-dom";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Menu as BaseMenu } from "@base-ui/react/menu";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "kubai-icons-react/line";
 import { CascadeController, menuDebugEnabled } from "./menu/cascade";
 import { menuMotionVars } from "./menu/timing";
 
@@ -205,10 +205,10 @@ export function MenuRadioItem({
 }: ComponentProps<typeof BaseMenu.RadioItem> & { meta?: ReactNode }) {
   const row = useRow("plain");
   return (
-    <BaseMenu.RadioItem closeOnClick {...props} {...row.props} className={`k-item ${className}`}>
+    <BaseMenu.RadioItem closeOnClick data-kubai-trigger="" {...props} {...row.props} className={`k-item ${className}`}>
       <span className="k-item-ind" aria-hidden="true">
         <BaseMenu.RadioItemIndicator>
-          <Check size={14} />
+          <Check size={14} trigger="parent" strokeWidth={1.75} />
         </BaseMenu.RadioItemIndicator>
       </span>
       <span className="k-item-label">{children}</span>
@@ -226,10 +226,16 @@ export function MenuCheckboxItem({
 }: ComponentProps<typeof BaseMenu.CheckboxItem> & { kbd?: string }) {
   const row = useRow("plain");
   return (
-    <BaseMenu.CheckboxItem closeOnClick {...props} {...row.props} className={`k-item ${className}`}>
+    <BaseMenu.CheckboxItem
+      closeOnClick
+      data-kubai-trigger=""
+      {...props}
+      {...row.props}
+      className={`k-item ${className}`}
+    >
       <span className="k-item-ind" aria-hidden="true">
         <BaseMenu.CheckboxItemIndicator>
-          <Check size={14} />
+          <Check size={14} trigger="parent" strokeWidth={1.75} />
         </BaseMenu.CheckboxItemIndicator>
       </span>
       <span className="k-item-label">{children}</span>
@@ -271,14 +277,20 @@ export function MenuSubmenu({
       open={row.open}
       onOpenChange={(next, details) => parent.ctrl.requestOpen(parent.depth, row.id, next, details.reason)}
     >
-      <BaseMenu.SubmenuTrigger {...row.props} className="k-item is-sub" disabled={disabled} openOnHover={false}>
+      <BaseMenu.SubmenuTrigger
+        data-kubai-trigger=""
+        {...row.props}
+        className="k-item is-sub"
+        disabled={disabled}
+        openOnHover={false}
+      >
         <SubmenuOpenContext value={row.open}>
           <span className="k-item-ind" aria-hidden="true">
             {icon}
           </span>
           <span className="k-item-label">{label}</span>
           {meta !== undefined && <span className="k-item-meta">{meta}</span>}
-          <ChevronRight className="k-item-sub" size={16} aria-hidden="true" />
+          <ChevronRight className="k-item-sub" size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
         </SubmenuOpenContext>
       </BaseMenu.SubmenuTrigger>
       <CascadeContext value={child}>

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { RuntimeDetails, RuntimeNotice, RuntimeProvider } from "./RuntimeSupport";
+import type { RuntimeProblem } from "./bindings/RuntimeProblem";
 import { fakeBackend } from "./test/backend";
 
 afterEach(() => {
@@ -9,7 +10,7 @@ afterEach(() => {
 });
 
 const failing = () =>
-  fakeBackend({
+  fakeBackend.typed({
     runtime_status: { webview2: "154.0.4258.62", assessment: { problems: ["decodeMissing"] } },
     open_runtime_update: null,
   });
@@ -32,8 +33,8 @@ it("reports a failed capability as one notice that opens the details and leaves 
 });
 
 it("collapses the notice once a recheck passes and shows it again if the problem comes back", async () => {
-  let problems = ["decodeMissing"];
-  fakeBackend({ runtime_status: () => ({ webview2: "1", assessment: { problems } }) });
+  let problems: RuntimeProblem[] = ["decodeMissing"];
+  fakeBackend.typed({ runtime_status: () => ({ webview2: "1", assessment: { problems } }) });
   render(
     <RuntimeProvider>
       <RuntimeNotice hidden={false} onOpen={() => {}} />
@@ -92,7 +93,7 @@ it.each([
   ["158.0.4312.75", "158.0.4312.75"],
   [null, "未查询到"],
 ])("keeps the runtime version (%s) beside its status in the reflowing row", async (version, display) => {
-  fakeBackend({ runtime_status: { webview2: version, assessment: { problems: [] } } });
+  fakeBackend.typed({ runtime_status: { webview2: version, assessment: { problems: [] } } });
   render(
     <RuntimeProvider>
       <RuntimeDetails />

@@ -58,6 +58,30 @@ describe("前端一侧", () => {
   it("带行号", () => {
     expect(frontendCalls('\n\nlib(\n"x")')[0].line).toBe(3);
   });
+
+  it("强类型 commands 调用按生成映射还原命令名，尚未迁移的字面量继续识别", () => {
+    const typed = {
+      library: { listImages: { group: "library", name: "list_images" } },
+      desktop: { startCapture: { group: "desktop", name: "start_capture" } },
+      app: { appInfo: { group: "app", name: "app_info" } },
+    };
+    const source = `
+      commands.library.listImages({ id });
+      commands.desktop.startCapture();
+      commands.app.appInfo();
+      invoke("app_info");
+    `;
+    expect(frontendCalls(source, typed).map((c) => [c.group, c.name])).toEqual([
+      ["app", "app_info"],
+      ["library", "list_images"],
+      ["desktop", "start_capture"],
+      ["app", "app_info"],
+    ]);
+  });
+
+  it("生成映射里没有的 commands method 不算使用", () => {
+    expect(frontendCalls("commands.library.listImgse()", { library: {} })).toEqual([]);
+  });
 });
 
 describe("核对", () => {

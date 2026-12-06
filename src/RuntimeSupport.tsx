@@ -3,7 +3,7 @@ import type { RuntimeCapabilities } from "./bindings/RuntimeCapabilities";
 import type { RuntimeStatus } from "./bindings/RuntimeStatus";
 import { diagnosticsReport, exportDiagnostics, openRuntimeUpdate, runtimeStatus } from "./ipc";
 import { probeRuntime } from "./runtime";
-import { CircleCheck, Download, Monitor, RefreshCw } from "lucide-react";
+import { CircleCheck, Download, Monitor, RotateCw } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { SettingsGroup, SettingsRow, StatusPill } from "./ui/SettingsList";
 import { NOTICE_ORDER, usePersistentToast } from "./ui/Toast";
@@ -100,7 +100,7 @@ export function RuntimeDetails() {
   ) : failed ? (
     <StatusPill tone="warn">{t("notPassed")}</StatusPill>
   ) : (
-    <StatusPill tone="ok" icon={<CircleCheck size={12} aria-hidden="true" />}>
+    <StatusPill tone="ok" icon={<CircleCheck size={12} strokeWidth={2} trigger="none" aria-hidden="true" />}>
       {t("ok")}
     </StatusPill>
   );
@@ -109,7 +109,7 @@ export function RuntimeDetails() {
       <SettingsGroup label={t("label")}>
         <SettingsRow
           className="is-runtime-display"
-          icon={<Monitor size={16} />}
+          icon={<Monitor size={16} strokeWidth={1.75} trigger="none" />}
           title={t("display")}
           meta={t("webview2", { version: status?.webview2 ?? t("unknownVersion") })}
           warn={failed && <span role="alert">{problems.map((problem) => t(`problem.${problem}`)).join(" ")}</span>}
@@ -117,7 +117,11 @@ export function RuntimeDetails() {
           {state}
         </SettingsRow>
         {failed && (
-          <SettingsRow icon={<Download size={16} />} title={t("download")} hint={t("advice")}>
+          <SettingsRow
+            icon={<Download size={16} strokeWidth={1.75} trigger="none" />}
+            title={t("download")}
+            hint={t("advice")}
+          >
             <button
               type="button"
               className="k-btn is-sm"
@@ -127,7 +131,11 @@ export function RuntimeDetails() {
             </button>
           </SettingsRow>
         )}
-        <SettingsRow icon={<RefreshCw size={16} />} title={t("recheck")} hint={t("recheckHint")}>
+        <SettingsRow
+          icon={<RotateCw size={16} strokeWidth={1.75} trigger="none" />}
+          title={t("recheck")}
+          hint={t("recheckHint")}
+        >
           <button
             type="button"
             className="k-btn is-sm"

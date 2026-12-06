@@ -22,7 +22,7 @@ it("保存为关闭安全模式且活动库断连时，仍显示可用提供方�
       unavailable: { code: "system" as const, detail: "移动盘未连接" },
     },
   ];
-  fakeBackend({
+  fakeBackend.typed({
     safe_mode: false,
     current_library: () => Promise.reject("移动盘未连接"),
     registered_libraries: libraries,
@@ -49,7 +49,6 @@ it("保存为关闭安全模式且活动库断连时，仍显示可用提供方�
           imageId: "a",
           width: 100,
           height: 100,
-          thumbnail: "A/a/128",
           adult: false,
           sources: [
             { libraryId: "A", libraryName: "可用甲库", imageId: "a", unavailable: null, matches: true, deleted: false },

@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type SetStateAction,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
 import { useInspectorShortcut } from "./useInspectorShortcut";
@@ -84,7 +93,13 @@ export function LibraryWorkspace({
   const wall = useRef<WallHandle>(null);
   const canActOnSelection = useCallback(() => wall.current?.canActOnSelection() ?? true, []);
   const scope: BrowseScope = workspaceScope.kind === "library" ? workspaceScope.scope : { kind: "all" };
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const choiceVersion = useRef(0);
+  const [{ ids: selected, version }, publishSelection] = useState(() => ({ ids: new Set<string>(), version: 0 }));
+  // Revoke pending actions at the time of the choice, even if the same IDs are chosen again.
+  const setSelected = useCallback((next: SetStateAction<Set<string>>) => {
+    const version = ++choiceVersion.current;
+    publishSelection(({ ids }) => ({ ids: typeof next === "function" ? next(ids) : next, version }));
+  }, []);
   const [selectAllCards, setSelectAllCards] = useState<SelectAllCards>(() => new Map());
   const staleSelection = useMemo(
     () => selectAllCards.size > 0 && !coversSelection(selectAllCards, selected),
@@ -133,7 +148,11 @@ export function LibraryWorkspace({
       setViewing(null);
     },
     clearSources: () => setSources(null),
-    setSelected,
+    applySelection: (ids, reason) => {
+      if (reason === "prune")
+        publishSelection((current) => (current.version === version ? { ...current, ids } : current));
+      else setSelected(ids);
+    },
     setResultCount,
     setReloadKey,
     setVocabularyKey,
@@ -171,6 +190,43 @@ export function LibraryWorkspace({
     setReloadKey,
     invalidate,
   });
+
+  const actionGate = useMemo(
+    () => ({
+      canAct: canActOnSelection,
+      view: JSON.stringify([workspaceScope, search, safe, safeModeScope, stacking.on, hidden, section]),
+    }),
+    [canActOnSelection, workspaceScope, search, safe, safeModeScope, stacking.on, hidden, section],
+  );
+  // A library write can change visible references while the artist's selection stays the same.
+  const gateWithRevision = useMemo(
+    () => ({ ...actionGate, previewRevision: JSON.stringify([status?.revision, reloadKey]) }),
+    [actionGate, status?.revision, reloadKey],
+  );
+  const activeSelection = useRef<{ selected: Set<string>; view: typeof actionGate } | null>(null);
+  useLayoutEffect(() => {
+    activeSelection.current = { selected, view: actionGate };
+    return () => {
+      activeSelection.current = null;
+    };
+  }, [selected, actionGate]);
+  const selectionIsCurrent = (completed?: ReadonlySet<string>) => {
+    const active = activeSelection.current;
+    if (!active || choiceVersion.current !== version || active.view !== actionGate) return false;
+    const current = active.selected;
+    if (current === selected) return true;
+    if (!completed?.size && current.size !== selected.size) return false;
+    const ids = current.values();
+    for (const id of selected) {
+      // A refresh may already have pruned a confirmed deletion from this selection.
+      if (completed?.has(id) && !current.has(id)) continue;
+      if (id !== ids.next().value) return false;
+    }
+    return ids.next().done === true;
+  };
+  const clearCurrentSelection = (completed?: ReadonlySet<string>) => {
+    if (selectionIsCurrent(completed)) setSelected(new Set());
+  };
 
   const showUnfinishedTagging = useShowUnfinishedTagging({
     request: unfinishedTaggingRequest,
@@ -249,6 +305,7 @@ export function LibraryWorkspace({
   const { actions: wallActions, dialogs: wallDialogs } = useWallActions({
     safe,
     canActOnSelection,
+    selectionIsCurrent,
     onError: toast.error,
     // 从整摞打开查看器（#418）：看它的第 1 页，左右先在这一摞里翻，翻完接着墙上的下一格。
     onOpen: (card) => {
@@ -265,7 +322,7 @@ export function LibraryWorkspace({
       const putBack = wall.current?.remove(cards.map((card) => card.id));
       return (failed) => putBack?.(failed.map((card) => card.id));
     },
-    onClearSelection: () => setSelected(new Set()),
+    onClearSelection: clearCurrentSelection,
     importFrom: (source) => importControl.current?.[source](),
     importClipboard: async () => {
       await importControl.current?.clipboard();
@@ -278,7 +335,7 @@ export function LibraryWorkspace({
   });
 
   return (
-    <SelectionActionGate value={canActOnSelection}>
+    <SelectionActionGate value={gateWithRevision}>
       <SheetDesk
         frame={{ hidden }}
         ref={setAppBody}
@@ -359,6 +416,7 @@ export function LibraryWorkspace({
               settle={panelSlide}
               selected={selected}
               selectAllSnapshot={{ cards: selectAllCards, setCards: setSelectAllCards }}
+              onSelectAllStart={() => setSelected((ids) => ids)}
               onSelectionChange={(next) => {
                 // 来源按钮打开的整理只对那一张：画师改了选择，面板跟着选择走。
                 setSelected(next);
@@ -426,7 +484,8 @@ export function LibraryWorkspace({
                 selectionLibrary,
                 panelIds,
                 scope,
-                setSelected,
+                selectionIsCurrent,
+                onClear: clearCurrentSelection,
                 reloadKey,
                 onError,
                 safe,
@@ -459,7 +518,8 @@ export function LibraryWorkspace({
             safeModeScope={safeModeScope}
             reloadKey={reloadKey}
             vocabularyKey={vocabularyKey}
-            setSelected={setSelected}
+            clearCurrentSelection={clearCurrentSelection}
+            selectionIsCurrent={selectionIsCurrent}
             onError={onError}
             onInspectorWidth={onInspectorWidth}
           />
