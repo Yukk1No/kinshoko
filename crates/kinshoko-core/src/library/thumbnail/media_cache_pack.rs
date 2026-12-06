@@ -161,6 +161,7 @@ impl MediaCachePack {
         cache_insert: bool,
         action: impl Fn(&Connection) -> io::Result<T>,
     ) -> io::Result<T> {
+        reader::yield_to_writer(&self.dir);
         fs::create_dir_all(&self.dir)?;
         let lock = OpenOptions::new()
             .create(true)

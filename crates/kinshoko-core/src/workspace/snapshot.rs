@@ -93,7 +93,6 @@ impl Workspace {
         before_live_read: impl Fn() + Sync,
         before_inventory_transaction: impl FnOnce(),
     ) -> Result<(std::sync::Arc<Snapshot>, crate::device::RegistrationVersion), CatalogError> {
-        let s21 = std::time::Instant::now();
         let registry = device.registration_version();
         let confirm_registry = || -> Result<(), CatalogError> {
             if registry.is_current()? {
@@ -200,13 +199,7 @@ impl Workspace {
                 inventories.push((position, Inventory::Offline));
             }
         }
-        if !live.is_empty() {
-            eprintln!("S21 workspace before reads {:?}", s21.elapsed());
-        }
         inventories.extend(read_live(&live, before_live_read)?);
-        if !live.is_empty() {
-            eprintln!("S21 workspace inventories {:?}", s21.elapsed());
-        }
         inventories.sort_unstable_by_key(|(position, _)| *position);
 
         // Serialize publishers across Workspace instances. Offline reads, pruning and
@@ -332,9 +325,6 @@ impl Workspace {
             },
         )?;
         tx.commit()?;
-        if !live.is_empty() {
-            eprintln!("S21 workspace facts {:?}", s21.elapsed());
-        }
         self.verified_facts.extend(remembered);
         self.snapshot_patches += patched;
         // 所有资料库的旧分组都迁过一遍以后，才决定要不要预置“发色”“瞳色”（#484）。
@@ -403,9 +393,6 @@ impl Workspace {
         });
         self.browse_cache.clear_results();
         self.offline_version = Some(workspace_version);
-        if !live.is_empty() {
-            eprintln!("S21 workspace complete {:?}", s21.elapsed());
-        }
         self.cache = Some(snapshot.clone());
         Ok((snapshot, registry))
     }

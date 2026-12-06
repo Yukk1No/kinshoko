@@ -236,23 +236,27 @@ pub(super) fn open_db(path: &Path) -> Result<Connection, Error> {
 }
 
 pub(super) fn create_db(path: &Path, name: &str) -> Result<Connection, Error> {
-    let s21 = std::time::Instant::now();
-    let mut conn = crate::sqlite::open(sqlite_path(path)?)?;
+    let target = sqlite_path(path)?;
+    let setup = Connection::open(&target)?;
+    const EMPTY: &str = "SELECT user_version=0 AND NOT EXISTS (SELECT 1 FROM sqlite_schema)
+                         FROM pragma_user_version";
+    if !setup.query_row(EMPTY, [], |row| row.get::<_, bool>(0))? {
+        return Err(Error::NotEmpty(path.parent().unwrap_or(path).to_owned()));
+    }
+    // Switching an empty SQLite file to WAL is a separate transaction. It has
+    // no library facts yet. The authoritative writer uses FULL for the actual
+    // schema and identity commit; SQLite cannot switch synchronous mid-transaction.
+    setup.pragma_update(None, "synchronous", "NORMAL")?;
+    setup.pragma_update(None, "journal_mode", "WAL")?;
+    let mut conn = crate::sqlite::open(target)?;
+    drop(setup);
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    eprintln!("S21 db begin {:?}", s21.elapsed());
-    let empty: bool = tx.query_row(
-        "SELECT user_version=0 AND NOT EXISTS (SELECT 1 FROM sqlite_schema) FROM pragma_user_version",
-        [],
-        |row| row.get(0),
-    )?;
-    if !empty {
+    if !tx.query_row(EMPTY, [], |row| row.get::<_, bool>(0))? {
         return Err(Error::NotEmpty(path.parent().unwrap_or(path).to_owned()));
     }
     tx.execute_batch(BASELINE)?;
-    eprintln!("S21 db tables {:?}", s21.elapsed());
     tx.pragma_update(None, "user_version", BASELINE_VERSION)?;
     install_projections(&tx)?;
-    eprintln!("S21 db projections {:?}", s21.elapsed());
     tx.execute(
         "INSERT INTO library (id,name,format_version,created_at) VALUES (?1,?2,?3,?4)",
         rusqlite::params![
@@ -263,7 +267,6 @@ pub(super) fn create_db(path: &Path, name: &str) -> Result<Connection, Error> {
         ],
     )?;
     tx.commit()?;
-    eprintln!("S21 db committed {:?}", s21.elapsed());
     Ok(conn)
 }
 
@@ -504,6 +507,12 @@ mod tests {
             .execute_batch("DROP TABLE placeholder_files_pending")
             .unwrap();
         let fresh = create_db(&dir.path().join("fresh.db"), "test").unwrap();
+        assert_eq!(
+            fresh
+                .query_row("PRAGMA synchronous", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
         fn rows(db: &Connection, sql: &str) -> Vec<String> {
             db.prepare(sql)
                 .unwrap()

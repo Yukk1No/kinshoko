@@ -223,7 +223,6 @@ impl Library {
 
     /// 在 `root` 建立新资料库。`root` 必须不存在或是空文件夹。
     pub fn create(root: &Path, name: &str) -> Result<Library, Error> {
-        let s21 = std::time::Instant::now();
         let name = name.trim();
         if name.is_empty() {
             return Err(Error::InvalidName);
@@ -237,11 +236,8 @@ impl Library {
         std::fs::create_dir_all(root.join(ORIGINALS_DIR))?;
         std::fs::create_dir_all(root.join(STAGING_DIR))?;
 
-        eprintln!("S21 create dirs {:?}", s21.elapsed());
         let conn = store::create_db(&root.join(DB_FILE), name)?;
-        let lib = Self::start(root, conn, recovery::Recovery::default());
-        eprintln!("S21 create done {:?}", s21.elapsed());
-        lib
+        Self::start(root, conn, recovery::Recovery::default())
     }
 
     /// 打开已有资料库。

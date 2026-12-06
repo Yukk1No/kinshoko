@@ -1,13 +1,34 @@
 use super::*;
 use crate::search::fast_hash::FastMap;
-use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, Weak, mpsc};
 use std::time::{Duration, Instant};
+
+type LeaseState = Mutex<Option<ReadLease>>;
+static READERS: Mutex<Vec<Weak<LeaseState>>> = Mutex::new(Vec::new());
+
+/// Release an idle read burst before a local writer requests the exclusive
+/// file lock. Other processes still coordinate through the bounded file lease.
+pub(super) fn yield_to_writer(dir: &Path) {
+    let readers: Vec<_> = READERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter_map(Weak::upgrade)
+        .collect();
+    for reader in readers {
+        if let Ok(mut active) = reader.try_lock()
+            && active.as_ref().is_some_and(|lease| lease.pack.dir == dir)
+        {
+            active.take();
+        }
+    }
+}
 
 /// A short shared lock lets adjacent requests reuse the SQLite index without
 /// pinning it against compaction, corruption recovery or library relocation.
 #[derive(Default)]
 pub(in crate::library) struct PackReader {
-    lease: Arc<Mutex<Option<ReadLease>>>,
+    lease: Arc<LeaseState>,
     expiry: OnceLock<mpsc::SyncSender<()>>,
 }
 
@@ -31,17 +52,12 @@ impl PackReader {
             *active = Some(ReadLease::open(pack())?);
             self.schedule_expiry();
         }
-        let start = Instant::now();
         let lease = active.as_mut()?;
-        lease.calls += 1;
         if let Some(bytes) = lease.verified(key) {
-            lease.hits += 1;
-            lease.select_time += start.elapsed();
             drop(active);
             return Some(bytes.to_vec());
         }
         let selected = lease.select(key);
-        lease.select_time += start.elapsed();
         let epoch = verified_bytes::epoch();
         if selected.is_none() {
             *active = None;
@@ -60,6 +76,11 @@ impl PackReader {
     fn schedule_expiry(&self) {
         let timer = self.expiry.get_or_init(|| {
             let state = Arc::clone(&self.lease);
+            {
+                let mut readers = READERS.lock().unwrap_or_else(|e| e.into_inner());
+                readers.retain(|reader| reader.strong_count() > 0);
+                readers.push(Arc::downgrade(&state));
+            }
             let (send, wake) = mpsc::sync_channel(1);
             std::thread::spawn(move || {
                 while wake.recv().is_ok() {
@@ -83,33 +104,19 @@ impl PackReader {
 }
 
 struct ReadLease {
-    calls: usize,
-    hits: usize,
-    select_time: Duration,
     pack: MediaCachePack,
     index: Connection,
     query: String,
     segments: FastMap<String, OpenSegment>,
     nearby: FastMap<String, Entry>,
     until: Instant,
+    burst_until: Instant,
     // Drop the SQLite connection before releasing this lock.
     _lock: File,
 }
 
-impl Drop for ReadLease {
-    fn drop(&mut self) {
-        if self.calls > 4 {
-            eprintln!(
-                "S21 pack burst calls={} direct={} select={:?}",
-                self.calls, self.hits, self.select_time
-            );
-        }
-    }
-}
-
 impl ReadLease {
     fn open(pack: MediaCachePack) -> Option<Self> {
-        let s21 = Instant::now();
         let lock = File::open(pack.dir.join("writer.lock")).ok()?;
         lock.lock_shared().ok()?;
         let index = Connection::open_with_flags(
@@ -120,17 +127,15 @@ impl ReadLease {
         // The file lock already fixes this generation for the lease. Keep one
         // SQLite snapshot so every key does not reacquire the WAL read lock.
         index.execute_batch("BEGIN").ok()?;
-        eprintln!("S21 pack open {:?}", s21.elapsed());
+        let opened = Instant::now();
         Some(Self {
-            calls: 0,
-            hits: 0,
-            select_time: Duration::ZERO,
             pack,
             index,
             query: format!("{SELECT} WHERE key=?1"),
             segments: FastMap::default(),
             nearby: FastMap::default(),
-            until: Instant::now() + Duration::from_millis(3),
+            until: opened + Duration::from_millis(3),
+            burst_until: opened + Duration::from_millis(16),
             _lock: lock,
         })
     }
@@ -162,7 +167,11 @@ impl ReadLease {
             // all offsets together with their SQLite snapshot.
             if !segment.loaded_offsets {
                 segment.loaded_offsets = true;
-                let _ = remember_offsets(&self.index, &entry.generation, &mut self.nearby);
+                if remember_offsets(&self.index, &entry.generation, &mut self.nearby).is_ok() {
+                    // Keep the prefetched offsets for one frame from open.
+                    // Further hits cannot extend this deadline.
+                    self.until = self.burst_until;
+                }
             }
             return (segment.size == entry.size).then(|| (entry, Arc::clone(&segment.file)));
         }

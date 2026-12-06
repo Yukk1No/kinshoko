@@ -155,7 +155,6 @@ pub(super) struct LiveRead<'a> {
 /// One live inventory: a delta onto `read.prior` when the change log vouches for it,
 /// otherwise the whole library.
 pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError> {
-    let s21 = std::time::Instant::now();
     let reader = std::sync::Arc::downgrade(read.library);
     let prior = read
         .prior
@@ -211,14 +210,7 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
         },
         None => read.library.provider_snapshot()?,
     };
-    let large = full.images.len() > 5000;
-    if large {
-        eprintln!("S21 inventory {:?}", s21.elapsed());
-    }
     let vocabulary = read.library.shared_vocabulary()?;
-    if large {
-        eprintln!("S21 vocab {:?}", s21.elapsed());
-    }
     if (full.list_revision, full.vocabulary_revision) != read.revisions
         || vocabulary.revision != read.revisions.1
     {
@@ -226,15 +218,8 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
     }
     let veto = Veto::of(&full.images);
     let images = Images::new(full.images);
-    if large {
-        eprintln!("S21 indexes {:?}", s21.elapsed());
-    }
-    let chunks = wall_index::Chunks::all(&images)?;
-    if large {
-        eprintln!("S21 chunks {:?}", s21.elapsed());
-    }
     Ok(Online {
-        chunks,
+        chunks: wall_index::Chunks::all(&images)?,
         veto,
         images,
         vocabulary,
