@@ -172,7 +172,8 @@ it("replaces a frozen selection with just the open tray on Ctrl+A", async () => 
   const fixture = frozenFixture(() => [...result.cards, page("unloaded")]);
   const backend = fakeBackend.typed({
     ...fixture,
-    workspace_browse: () => ({ ...result, images: 6, total: 4, nextCursor: "later" }),
+    workspace_browse: ({ query }) =>
+      query.cursor ? new Promise<WorkspacePage>(() => {}) : { ...result, images: 6, total: 4, nextCursor: "later" },
   });
   const onSelection = vi.fn();
   render(<Harness onSelection={onSelection} />);
