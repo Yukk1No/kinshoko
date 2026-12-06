@@ -76,8 +76,8 @@ use kinshoko_core::tag_catalog::{
     CatalogCorrection, CatalogError, CatalogImageTags, TagCatalog, TagCatalogWorkspace,
 };
 use kinshoko_core::{
-    DeviceLibraries, DeviceLibraryError, DeviceRegistry, Library, LibraryRegistration,
-    WriterAccess, wait_for_writer,
+    AppSettings, DeviceLibraries, DeviceLibraryError, DeviceRegistry, Library, LibraryRegistration,
+    SettingsError, WriterAccess, wait_for_writer,
 };
 use tauri::http::{Response, StatusCode, header};
 use tauri::plugin::{Builder, TauriPlugin};
@@ -245,7 +245,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 dirs.settings(),
             )
             .map_err(std::io::Error::other)?;
-            let saved = kinshoko_core::AppSettings::open(dirs.settings()).ok();
+            let saved = AppSettings::open(dirs.settings()).ok();
             // 读不到设置时按 SafeModeState 的默认值：开启，默认范围。
             let safe_mode = saved.as_ref().map_or_else(
                 || SafeModeState::default().current(),
@@ -254,6 +254,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             let state = LibraryState::new(device_dir, safe_mode);
             state.detached.set_safe_mode_scope(safe_mode.scope);
             app.manage(state);
+            app.manage(BootSettings(Mutex::new(saved)));
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("thumb", |ctx, request, responder| {
@@ -266,15 +267,36 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
+/// 启动时读好的应用壳设置：资料库插件装配时读一次，应用壳（`shell::start`）接着用，不再读第二遍。
+struct BootSettings(Mutex<Option<AppSettings>>);
+
+/// 启动时的应用壳设置：取走资料库插件装配时读好的那份（只给一次）；没有时从磁盘读。
+pub(crate) fn boot_settings<R: Runtime>(app: &AppHandle<R>) -> Result<AppSettings, SettingsError> {
+    let boot = app.try_state::<BootSettings>();
+    take_or_open(boot.as_deref(), crate::data_dirs::app_data(app).settings())
+}
+
+fn take_or_open(boot: Option<&BootSettings>, dir: &Path) -> Result<AppSettings, SettingsError> {
+    match boot.and_then(|boot| lock(&boot.0).take()) {
+        Some(settings) => Ok(settings),
+        None => AppSettings::open(dir),
+    }
+}
+
 /// 设置里的安全模式（[`SafeModeState`]）；资料库插件还没装配时按其默认值。
 /// 开始自动标签与工作区监视。在资料库状态登记好（发布闸门取自它）、运行日志打开之后调用一次：
 /// 打标子进程的显存额度与标准错误要记进运行日志，打标一开始就要用到它。
 pub fn start_background<R: Runtime>(app: &AppHandle<R>) {
     let dirs = crate::data_dirs::app_data(app);
-    // 硬件档保存在应用壳设置里；这里只读一次，之后由设置命令同步。
-    let preferred = kinshoko_core::AppSettings::open(dirs.settings())
-        .ok()
-        .and_then(|s| s.tagging_device());
+    // 硬件档保存在应用壳设置里，取应用壳已读好的那份；之后由设置命令同步。
+    let held = app
+        .try_state::<ShellState>()
+        .and_then(|shell| shell.0.lock().ok().map(|s| s.settings.tagging_device()));
+    let preferred = held.unwrap_or_else(|| {
+        AppSettings::open(dirs.settings())
+            .ok()
+            .and_then(|s| s.tagging_device())
+    });
     crate::tagging::setup(app, dirs.models().to_path_buf(), preferred);
     workspace::monitor(app.clone());
 }
@@ -320,3 +342,25 @@ pub(crate) fn effective_safe_mode<R: Runtime>(app: &AppHandle<R>, view_on: bool)
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod boot_settings_tests {
+    use super::*;
+
+    #[test]
+    fn boot_settings_are_handed_over_once_then_read_from_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut saved = AppSettings::open(dir.path()).unwrap();
+        saved.set_safe_mode(false).unwrap();
+        let boot = BootSettings(Mutex::new(Some(AppSettings::open(dir.path()).unwrap())));
+        // 读好以后磁盘上的设置又变了：第一次拿到的是读好的那份，没有重读。
+        saved.set_safe_mode(true).unwrap();
+        assert!(!take_or_open(Some(&boot), dir.path()).unwrap().safe_mode());
+        // 已经取走：之后从磁盘读。
+        assert!(take_or_open(Some(&boot), dir.path()).unwrap().safe_mode());
+        // 没装配（或当时没读到）：也从磁盘读。
+        assert!(take_or_open(None, dir.path()).unwrap().safe_mode());
+        let empty = BootSettings(Mutex::new(None));
+        assert!(take_or_open(Some(&empty), dir.path()).unwrap().safe_mode());
+    }
+}

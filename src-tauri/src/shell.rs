@@ -73,7 +73,8 @@ impl Shell {
 
 /// 打开设置、注册快捷键、按设置同步开机自启。在 `setup` 里调用一次。
 pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let mut settings = AppSettings::open(crate::data_dirs::app_data(app).settings())?;
+    // 资料库插件装配时已经读过一次设置，接着用那份，不再读盘。
+    let mut settings = crate::library::boot_settings(app)?;
     // 在装上新版本之前记下按本构建推定的更新通道（#204）。
     if let Err(e) = settings.remember_update_channel() {
         crate::run_log::warn("记下更新通道失败", e);

@@ -1,0 +1,194 @@
+//! 一条导入记录在提交事务里的写库：查重、插入或合并、来源层与 pending。
+use super::*;
+
+/// 这张图在回收站里。
+fn in_trash(tx: &rusqlite::Connection, image_id: &str) -> rusqlite::Result<bool> {
+    tx.prepare_cached("SELECT deleted_at IS NOT NULL FROM image WHERE id = ?1")?
+        .query_row([image_id], |row| row.get(0))
+}
+
+/// 这条记录写进库了：去掉它的 pending。
+fn settle_pending(tx: &rusqlite::Connection, op: &str) -> rusqlite::Result<()> {
+    tx.prepare_cached("DELETE FROM import_pending WHERE id = ?1")?
+        .execute([op])
+        .map(drop)
+}
+
+pub(super) fn write_record(
+    tx: &rusqlite::Transaction<'_>,
+    r: &Record,
+    pending: Option<&str>,
+    translations: &tags::TranslationIndex,
+    batch_created: &HashSet<String>,
+) -> Result<(ImportOutcome, Option<i64>), Error> {
+    save::validate_folder(tx, &r.destination)?;
+    let now = now_ms();
+    if r.eagle.is_some()
+        && r.options.eagle_deleted_content == EagleDeletedContentChoice::SkipDeleted
+        && skip_deleted(tx, &r.sha)?
+    {
+        // pending 留给调用方撤回；中断时由下次打开资料库的对账撤回。
+        return Ok((ImportOutcome::SkippedDeleted, None));
+    }
+    // Eagle 条目已迁入过：内容相同只刷新来源层；内容变了，新内容作为新版本进库。
+    let mut previous = None;
+    if let Some(item) = &r.eagle {
+        match eagle::existing(tx, item, &r.sha)? {
+            eagle::Existing::Bound {
+                image_id,
+                unchanged,
+            } => {
+                let revision = if unchanged {
+                    None
+                } else {
+                    Some(eagle::commit(
+                        tx,
+                        translations,
+                        item,
+                        &r.sha,
+                        &image_id,
+                        &r.location,
+                        eagle::CommitContext {
+                            now,
+                            created_in_this_task: batch_created.contains(&image_id)
+                                || r.task_created_images
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .contains(&image_id),
+                        },
+                    )?)
+                };
+                if let Some(op) = pending {
+                    settle_pending(tx, op)?;
+                }
+                let outcome = if in_trash(tx, &image_id)? {
+                    ImportOutcome::TrashDuplicate { image_id }
+                } else {
+                    ImportOutcome::Refreshed { image_id }
+                };
+                save::assign(
+                    tx,
+                    &r.destination,
+                    outcome.image_id().expect("import outcome"),
+                )?;
+                fault::hit(fault::IMPORT_BEFORE_COMMIT);
+                return Ok((outcome, revision));
+            }
+            eagle::Existing::Changed { previous_image_id } => previous = Some(previous_image_id),
+            eagle::Existing::New => {}
+        }
+    }
+    let existing: Option<String> = tx
+        .prepare_cached("SELECT id FROM image WHERE sha256 = ?1")?
+        .query_row([&r.sha], |row| row.get(0))
+        .optional()?;
+    // 准备时判定为合并（没有暂存这份字节），到提交时那份原图却已被永久删除：不能插一条指向已删文件的
+    // 记录，交回调用方用保留的字节重新暂存（#120）。
+    if pending.is_none() && existing.is_none() {
+        return Err(Error::MergeTargetGone);
+    }
+    let was_duplicate = existing.is_some();
+    let outcome = match existing {
+        Some(image_id) => match previous {
+            Some(previous_image_id) => {
+                tx.prepare_cached(
+                    "UPDATE image SET previous_image_id = ?1
+                     WHERE id = ?2 AND previous_image_id IS NULL",
+                )?
+                .execute(params![previous_image_id, image_id])?;
+                ImportOutcome::NewVersion {
+                    image_id,
+                    previous_image_id,
+                }
+            }
+            None => ImportOutcome::Merged { image_id },
+        },
+        None => {
+            tx.prepare_cached(
+                "INSERT INTO image (id, sha256, size, format, rel_path, width, height,
+                                    orientation, original_name, imported_at, collected_at, deleted_at,
+                                    eagle_initial_trash, previous_image_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            )?.execute(params![
+                    &r.id,
+                    &r.sha,
+                    r.size,
+                    r.format,
+                    &r.rel_path,
+                    r.width,
+                    r.height,
+                    r.orientation,
+                    &r.original_name,
+                    now,
+                    match (&r.eagle, &r.package, &r.subscription) {
+                        (Some(item), _, _) => item.collected_at(now),
+                        (None, Some(facts), _) => facts.snapshot.collected_at,
+                        (None, None, Some(page)) => page.collected_at,
+                        (None, None, None) => now,
+                    },
+                    r.eagle.as_ref().and_then(|item| item.deleted_at(now)),
+                    r.eagle.as_ref().is_some_and(|item| item.deleted_at(now).is_some()),
+                    previous
+                ])?;
+            colour::record(tx, &r.id, &r.colour)?;
+            match previous {
+                Some(previous_image_id) => ImportOutcome::NewVersion {
+                    image_id: r.id.clone(),
+                    previous_image_id,
+                },
+                None => ImportOutcome::Imported {
+                    image_id: r.id.clone(),
+                },
+            }
+        }
+    };
+    let image_id = outcome.image_id().expect("进库的结果都有参考图");
+    let revision = if let Some(item) = &r.eagle {
+        Some(eagle::commit(
+            tx,
+            translations,
+            item,
+            &r.sha,
+            image_id,
+            &r.location,
+            eagle::CommitContext {
+                now,
+                created_in_this_task: batch_created.contains(image_id)
+                    || r.task_created_images
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .contains(image_id),
+            },
+        )?)
+    } else if let Some(facts) = &r.package {
+        Some(package::commit(tx, translations, facts, image_id, now)?)
+    } else if let Some(page) = &r.subscription {
+        Some(subscription_import::commit(
+            tx,
+            translations,
+            page,
+            image_id,
+            now,
+        )?)
+    } else {
+        tx.prepare_cached(
+            "INSERT OR IGNORE INTO image_source (image_id, source, location, recorded_at)
+         VALUES (?1, ?2, ?3, ?4)",
+        )?
+        .execute(params![image_id, SOURCE_FILE, r.location, now])?;
+        None
+    };
+    save::assign(tx, &r.destination, image_id)?;
+    let outcome = if was_duplicate && r.eagle.is_some() && in_trash(tx, image_id)? {
+        ImportOutcome::TrashDuplicate {
+            image_id: image_id.to_owned(),
+        }
+    } else {
+        outcome
+    };
+    if let Some(op) = pending {
+        settle_pending(tx, op)?;
+    }
+    fault::hit(fault::IMPORT_BEFORE_COMMIT);
+    Ok((outcome, revision))
+}
