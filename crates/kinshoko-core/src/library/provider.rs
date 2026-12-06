@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+pub(crate) use super::filter::MatchIds;
+
 pub(crate) struct Membership {
-    pub(crate) ids: Arc<BTreeSet<String>>,
+    pub(crate) ids: Arc<MatchIds>,
     pub(crate) fingerprint: [u8; 32],
 }
 
@@ -98,7 +100,6 @@ impl Library {
         scope: &BrowseScope,
         tree: &ConditionTree,
     ) -> Result<Arc<Membership>, Error> {
-        use sha2::{Digest, Sha256};
         let mut conn = self.inner.readers.first();
         let tx = conn.transaction()?;
         let version = tx.query_row("PRAGMA data_version", [], |r| r.get(0))?;
@@ -114,15 +115,10 @@ impl Library {
         {
             return Ok(hit.value.clone());
         }
-        let ids = Self::read_matches(&tx, scope, tree, None)?;
-        let mut hash = Sha256::new();
-        for id in &ids {
-            hash.update((id.len() as u64).to_le_bytes());
-            hash.update(id.as_bytes());
-        }
+        let (ids, fingerprint) = self.membership_in(&tx, version, scope, tree)?;
         let value = Arc::new(Membership {
             ids: Arc::new(ids),
-            fingerprint: hash.finalize().into(),
+            fingerprint,
         });
         *cache = Some(CachedMembership {
             data_version: version,
@@ -189,10 +185,18 @@ impl Library {
 
     /// The whole inventory in one read transaction, with the change log position it covers.
     pub(crate) fn provider_snapshot(&self) -> Result<ProviderSnapshot, Error> {
-        let mut conn = self.inner.readers.get();
+        let mut conn = self.inner.readers.first();
         let tx = conn.transaction()?;
+        let version = tx.query_row("PRAGMA main.data_version", [], |r| r.get(0))?;
         let snapshot = full_snapshot(&tx)?;
         tx.finish()?;
+        *self
+            .inner
+            .readers
+            .ratings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) =
+            Some(filter::CachedRatings::from_inventory(version, &snapshot));
         Ok(snapshot)
     }
 
@@ -256,7 +260,7 @@ pub(crate) struct ChangeCursor {
     nonce: i64,
 }
 
-fn change_cursor(conn: &rusqlite::Connection) -> Result<Option<ChangeCursor>, Error> {
+pub(super) fn change_cursor(conn: &rusqlite::Connection) -> Result<Option<ChangeCursor>, Error> {
     if !tracks_changes(conn)? {
         return Ok(None);
     }
@@ -312,7 +316,10 @@ fn full_snapshot(conn: &rusqlite::Connection) -> Result<ProviderSnapshot, Error>
     })
 }
 
-fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<ProviderDelta>, Error> {
+pub(super) fn changes_since(
+    conn: &rusqlite::Connection,
+    since: ChangeCursor,
+) -> Result<Option<(ChangeCursor, BTreeSet<String>)>, Error> {
     let Some(cursor) = change_cursor(conn)? else {
         return Ok(None);
     };
@@ -334,13 +341,20 @@ fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<Prov
     if rows != cursor.seq - since.seq || named != rows {
         return Ok(None);
     }
-    let (list_revision, vocabulary_revision) = revisions(conn)?;
     let touched = {
         let mut stmt =
             conn.prepare("SELECT DISTINCT image_id FROM provider_change WHERE seq > ?1")?;
         stmt.query_map([since.seq], |r| r.get(0))?
             .collect::<Result<BTreeSet<String>, _>>()?
     };
+    Ok(Some((cursor, touched)))
+}
+
+fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<ProviderDelta>, Error> {
+    let Some((cursor, touched)) = changes_since(conn, since)? else {
+        return Ok(None);
+    };
+    let (list_revision, vocabulary_revision) = revisions(conn)?;
     let changed = read_images(conn, Some(since.seq))?;
     let total: i64 = conn.query_row("SELECT count(*) FROM image", [], |r| r.get(0))?;
     Ok(Some(ProviderDelta {
@@ -368,18 +382,26 @@ fn read_images(
     let mut tags = std::collections::HashMap::<String, Vec<String>>::new();
     {
         let mut stmt = conn.prepare(&format!(
-            "SELECT image_id,tag_id FROM effective_tag_mat{}",
+            "SELECT image_id,tag_id FROM effective_tag_mat{} ORDER BY image_id,tag_id",
             only("image_id")
         ))?;
         let mut rows = stmt.query(params_from_iter(&args))?;
+        // The primary key is (image_id, tag_id). Finish one contiguous list
+        // before inserting it; dense inventories hash each image ID just once.
+        let mut current = String::new();
+        let mut members = Vec::new();
         while let Some(row) = rows.next()? {
             let image = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
-            let tag = row.get(1)?;
-            if let Some(existing) = tags.get_mut(image) {
-                existing.push(tag);
-            } else {
-                tags.insert(image.to_owned(), vec![tag]);
+            if image != current {
+                if !members.is_empty() {
+                    tags.insert(std::mem::take(&mut current), std::mem::take(&mut members));
+                }
+                current = image.to_owned();
             }
+            members.push(row.get(1)?);
+        }
+        if !members.is_empty() {
+            tags.insert(current, members);
         }
     }
     let mut folders = std::collections::HashMap::<String, Vec<String>>::new();

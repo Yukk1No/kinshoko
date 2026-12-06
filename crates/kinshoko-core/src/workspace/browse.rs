@@ -360,6 +360,29 @@ fn collect_rows<'s>(
         &crate::RegisteredLibrary,
     ) -> Result<std::sync::Arc<crate::library::Library>, CatalogError>,
 ) -> Result<BrowseResult, CatalogError> {
+    use crate::library::provider::MatchIds;
+    if query.scope == WorkspaceScope::All && !filters.0.is_empty() {
+        let compact: Option<Vec<_>> = snapshot
+            .providers
+            .iter()
+            .map(|p| {
+                if p.registration.unavailable.is_some() {
+                    return Some(ProviderMatch::Outside);
+                }
+                let ids = &filters.0.get(&p.registration.library.id)?.membership.ids;
+                (!matches!(ids.as_ref(), MatchIds::Listed(_)))
+                    .then(|| ProviderMatch::Compact(ids.clone()))
+            })
+            .collect();
+        if let Some(providers) = compact {
+            return Ok(BrowseResult::compact(
+                snapshot.clone(),
+                providers,
+                safe,
+                query.stack_sets,
+            ));
+        }
+    }
     let mut providers = Vec::with_capacity(snapshot.providers.len());
     // Record the chosen source and latest matching addition together. In particular, a
     // shared original can be displayed from one library and sorted by another library.
@@ -373,7 +396,10 @@ fn collect_rows<'s>(
         let membership = if scope == BrowseScope::All && query.conditions.conditions.is_empty() {
             ProviderMatch::Live
         } else if let Some(source) = filters.0.get(id) {
-            ProviderMatch::Filtered(source.membership.ids.clone())
+            match source.membership.ids.as_ref() {
+                MatchIds::Listed(ids) => ProviderMatch::Filtered(ids.clone()),
+                _ => ProviderMatch::Compact(source.membership.ids.clone()),
+            }
         } else {
             let library = reader(&provider.registration.library)?;
             let found = library.provider_matches(

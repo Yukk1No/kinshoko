@@ -3,6 +3,8 @@ use super::*;
 
 mod delta;
 mod images;
+mod order;
+pub(super) use order::WallOrder;
 mod sources;
 use delta::{LiveRead, Online, read_inventory};
 pub(super) use delta::{Seals, Veto};
@@ -177,7 +179,7 @@ impl Workspace {
             }
             if let Some(library) = readers.get(&registration.id) {
                 // Detached reader only, always unfiltered (see `ImageGate`).
-                catalog.synchronize(library)?;
+                catalog.synchronize_definitions(library)?;
                 // A delta continues only the inventory this same handle read. A replaced
                 // file or a reopened handle starts again from a full read.
                 let prior = previous
@@ -227,6 +229,7 @@ impl Workspace {
         let mut providers = Vec::with_capacity(inventories.len());
         let mut remembered = Vec::new();
         let mut patched = 0;
+        let mut same_order = true;
         for ((registration, unavailable, list, revision), (_, inventory)) in
             observed.iter().zip(inventories)
         {
@@ -244,7 +247,9 @@ impl Workspace {
                         cursor,
                         reader,
                         patched: from_delta,
+                        same_order: provider_order_unchanged,
                     } = *online;
+                    same_order &= provider_order_unchanged;
                     let verify = !self.verified_facts.contains(&registration.id);
                     let proof =
                         wall_index::remember(&tx, &registration.id, &chunks, &images, verify)?;
@@ -268,6 +273,7 @@ impl Workspace {
                         providers.push(prior.clone());
                         continue;
                     }
+                    same_order = false;
                     let (images, proof) = wall_index::offline(&tx, &registration.id)?;
                     if images.windows(2).any(|w| w[0].seq <= w[1].seq) {
                         return Err(std::io::Error::new(
@@ -349,7 +355,23 @@ impl Workspace {
             revision: wall_proof.clone(),
             libraries: providers.iter().map(|p| p.registration.clone()).collect(),
         };
+        let order = self
+            .cache
+            .as_ref()
+            .filter(|old| {
+                same_order
+                    && old.providers.len() == providers.len()
+                    && old.providers.iter().zip(&providers).all(|(a, b)| {
+                        a.registration.library == b.registration.library
+                            && a.registration.unavailable == b.registration.unavailable
+                    })
+            })
+            .map_or_else(
+                || std::sync::Arc::new(WallOrder::new(&providers)),
+                |old| old.order.clone(),
+            );
         let snapshot = std::sync::Arc::new(Snapshot {
+            order,
             generation,
             observed_revision: key,
             wall_proof,
