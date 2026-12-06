@@ -48,7 +48,7 @@ describe("添加标签的输入框", () => {
       workspace_library_candidates: (args) => {
         const { text, limit } = args as { text: string; limit: number };
         limits.push(limit);
-        return [tag("t-cat", "猫"), { ...tag("t-artist", "某某"), namespace: "artist" }]
+        return [tag("t-cat", "猫"), { ...tag("t-artist", "某某"), namespace: "artist" as const }]
           .filter((t) => t.name.includes(text.trim()))
           .map((t) => ({ tag: t, via: null, count: 3 }));
       },

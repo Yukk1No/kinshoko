@@ -78,8 +78,8 @@ it("切到另一份后，备注按（资料库，图）只写那一份", async (
 });
 
 it("换到 B 后，A 迟到的分级响应不能关闭 B 的面板", async () => {
-  let finish!: (details: unknown[]) => void;
-  const pending = new Promise<unknown[]>((resolve) => {
+  let finish!: (details: ImageDetail[]) => void;
+  const pending = new Promise<ImageDetail[]>((resolve) => {
     finish = resolve;
   });
   fakeBackend.typed({ ...sourceReads(), edit: () => pending });
@@ -120,7 +120,7 @@ it("安全模式下把这一份改成成人分级，面板随之关闭", async (
 
 it("同名图库在切换按钮的提示里显示最短独立路径", async () => {
   const sameNames = { ...card, sources: card.sources.map((source) => ({ ...source, libraryName: "同名资料库" })) };
-  fakeBackend.typed({ image: hang, catalog_image_tags: hang });
+  fakeBackend.typed({ image: hangImage, catalog_image_tags: hangTags });
   render(
     <WorkspaceSources
       card={sameNames}
@@ -148,9 +148,9 @@ it("卡片代表的那份未连接时，先打开另一份可用的", async () =
   fakeBackend.typed({
     image: (args) => {
       inspected.push(args.libraryId as string);
-      return hang();
+      return hangImage();
     },
-    catalog_image_tags: hang,
+    catalog_image_tags: hangTags,
   });
   const offline: WorkspaceCard = {
     ...card,

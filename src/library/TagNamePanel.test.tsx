@@ -147,7 +147,7 @@ it("can select an untranslated tag and find it by its external name", async () =
 });
 
 it("marks a tag whose old library name is still pending", async () => {
-  const data = {
+  const data: TagCatalogWorkspace = {
     ...workspace(),
     catalog: {
       ...workspace().catalog,
@@ -224,7 +224,7 @@ it("lists tags without an external mapping, corrects a source name's language an
       sourceNames: [],
     },
   };
-  const data = {
+  const data: TagCatalogWorkspace = {
     libraries: [{ library: { id: "L1", name: "参考", root: "D:/参考" }, unavailable: null }],
     catalog: { revision: 1, tags: [{ ...tag(), sourceNames: [] }, eagle], mappings: [mapping] },
   };

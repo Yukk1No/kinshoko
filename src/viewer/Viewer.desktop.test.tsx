@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
-import type { ViewerBackground } from "../bindings/ViewerBackground";
 import { fakeBackend, shellSettings } from "../test/backend";
 import { Viewer } from "./Viewer";
 import type { ImageDetail } from "../bindings/ImageDetail";
@@ -172,9 +171,10 @@ describe("查看器程序配置", () => {
     const writes: unknown[] = [];
     fakeBackend.typed({
       shell_settings: shellSettings({ viewerBackground: "light" }),
-      "change_setting:viewerBackground": (fields) => {
-        writes.push(fields);
-        return shellSettings({ viewerBackground: fields.background as ViewerBackground });
+      change_setting: (args) => {
+        if (args.change.kind !== "viewerBackground") throw new Error(`unexpected setting ${args.change.kind}`);
+        writes.push({ background: args.change.background });
+        return shellSettings({ viewerBackground: args.change.background });
       },
     });
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
@@ -197,9 +197,10 @@ describe("查看器程序配置", () => {
       shell_settings: () => {
         throw new Error("temporarily unavailable");
       },
-      "change_setting:viewerBackground": (fields) => {
-        writes.push(fields);
-        return shellSettings({ viewerBackground: fields.background as ViewerBackground });
+      change_setting: (args) => {
+        if (args.change.kind !== "viewerBackground") throw new Error(`unexpected setting ${args.change.kind}`);
+        writes.push({ background: args.change.background });
+        return shellSettings({ viewerBackground: args.change.background });
       },
     });
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
@@ -214,7 +215,7 @@ describe("查看器标题行与 dock（#98）", () => {
   beforeEach(() => {
     Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 800));
-    backend = fakeBackend.typed({ image: { originalName: "晨光练习_04.png" }, pin_reference: null });
+    backend = fakeBackend.typed({ image: { ...testImageDetail("a"), originalName: "晨光练习_04.png" }, pin_reference: null });
   });
   const pins = () => backend.calls("pin_reference").map((c) => c.args);
 

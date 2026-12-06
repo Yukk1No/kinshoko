@@ -4,13 +4,13 @@ import { emit } from "@tauri-apps/api/event";
 import { fakeBackend } from "../test/backend";
 import { WinCtrls } from "./WinCtrls";
 
-let backend: ReturnType<typeof fakeBackend.typed>;
+let backend: ReturnType<typeof fakeBackend>;
 let maximized: boolean;
 /** 发出过的命令名，按先后。 */
 const calls = () => backend.calls().map((call) => call.command);
 function serve() {
   maximized = false;
-  backend = fakeBackend.typed({ is_maximized: () => maximized, minimize: null, toggle_maximize: null, close: null });
+  backend = fakeBackend({ is_maximized: () => maximized, minimize: null, toggle_maximize: null, close: null });
 }
 
 it("最小化、最大化与关闭调用主窗口自己的窗口接口", async () => {

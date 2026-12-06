@@ -108,7 +108,7 @@ describe("查看器生命周期（#716）", () => {
           return new Promise((_, reject) => {
             rejectFirst = reject;
           });
-        return { originalName: "b.png" };
+        return { ...testImageDetail(args.imageId), originalName: "b.png" };
       },
     });
     const close = vi.fn();
