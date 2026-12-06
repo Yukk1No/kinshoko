@@ -1,5 +1,6 @@
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
+import { commandFailure } from "./commandError";
 import { invoke } from "./invoke";
 import { lib } from "./plugins";
 
@@ -25,32 +26,54 @@ function selectionCard(row: WorkspaceCard | Single, libraries: Library[]): Works
   };
 }
 
+async function appendCards(gzip: Uint8Array<ArrayBuffer>, cards: Map<string, WorkspaceCard>) {
+  const stream = new Response(gzip).body!.pipeThrough(new DecompressionStream("gzip"));
+  const payload: Frame = await new Response(stream).json();
+  if (payload.length === 2) {
+    for (const card of payload[1]) cards.set(card.id, card);
+  } else {
+    const [, libraries, leaves] = payload;
+    for (const row of leaves) {
+      const card = selectionCard(row, libraries);
+      cards.set(card.id, card);
+    }
+  }
+  return payload[0];
+}
+
 /** Build the atomic selection off-screen. A changed query or cancelled gesture
  * drops the partial map before it can reach any editing action. */
 export async function workspaceSelection(query: WorkspaceQuery, safeMode: boolean, current: () => boolean) {
   const cards = new Map<string, WorkspaceCard>();
-  let start: Position | null = null;
-  do {
-    if (!current()) return null;
-    const frame: ArrayBuffer = await invoke(lib("workspace_selection_chunk"), {
+  const fetchChunk = (start: Position | null) =>
+    invoke<ArrayBuffer>(lib("workspace_selection_chunk"), {
       query,
       safeMode,
       start,
       compact: true,
+      leadingCursor: true,
     });
-    if (!current()) return null;
-    const stream = new Response(frame).body!.pipeThrough(new DecompressionStream("gzip"));
-    const payload: Frame = await new Response(stream).json();
-    if (payload.length === 2) {
-      for (const card of payload[1]) cards.set(card.id, card);
-    } else {
-      const [, libraries, leaves] = payload;
-      for (const row of leaves) {
-        const card = selectionCard(row, libraries);
-        cards.set(card.id, card);
+  if (!current()) return null;
+  let frame = await fetchChunk(null);
+  while (current()) {
+    const bytes = new Uint8Array(frame);
+    if (bytes[0] === 0x5b) {
+      // '[' starts the optional JSON continuation line.
+      const end = bytes.indexOf(0x0a);
+      if (end === -1) throw commandFailure({ code: "invalidCursor" });
+      const next: Position = JSON.parse(new TextDecoder().decode(bytes.subarray(0, end)));
+      const [confirmed, ahead] = await Promise.all([appendCards(bytes.subarray(end + 1), cards), fetchChunk(next)]);
+      if (!confirmed || next[0] !== confirmed[0] || next[1] !== confirmed[1]) {
+        throw commandFailure({ code: "invalidCursor" });
       }
+      frame = ahead;
+      continue;
     }
-    start = payload[0];
-  } while (start);
-  return current() ? cards : null;
+    // Final frames and both older backends have the cursor inside the gzip.
+    const next = await appendCards(bytes, cards);
+    if (!current()) return null;
+    if (!next) return cards;
+    frame = await fetchChunk(next);
+  }
+  return null;
 }
