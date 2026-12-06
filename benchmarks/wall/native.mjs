@@ -1,14 +1,18 @@
 // Run on an isolated Windows session with two release executables, tauri-driver
 // on PATH, a matching Edge driver, and a freshly generated native fixture.
 import { spawn } from "node:child_process";
-import { cpSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join, resolve, dirname } from "node:path";
 import { createDriver } from "../../e2e/lib/driver.mjs";
-import { wallJourney } from "./journey.mjs";
 import { startupMilestones } from "./startup.mjs";
 
-const [before, after, edge, fixture, historical] = process.argv.slice(2).map(p => resolve(p));
+const [before, after, edge, fixture] = process.argv.slice(2).map(p => resolve(p));
 if (!fixture) throw new Error("Expected baseline.exe head.exe msedgedriver.exe and a cold fixture directory");
+const expectedFixture = join(realpathSync(process.env.GITHUB_WORKSPACE), ".wall-run", "fixture");
+if (process.env.GITHUB_ACTIONS !== "true" || realpathSync(fixture) !== expectedFixture) {
+  throw new Error("Expected the CI job's generated fixture");
+}
 const results = join(dirname(fixture), "native-results");
 mkdirSync(results);
 const original = join(results, "original");
@@ -77,7 +81,9 @@ async function measure(chunked) {
   const scroll = {p50, p95: sorted[Math.ceil(sorted.length * .95) - 1], sampledCards, blankCards, noCards,
     estimatedMissedRefreshes: intervals.reduce((sum, ms) => sum + Math.max(0, Math.round(ms/p50) - 1), 0)};
   const special = {...query, conditions: {conditions: [{negate: true, any: [{kind: "taggingUnfinished"}]}]}};
+  const filterStart = Date.now();
   const filtered = await sample("filteredPage", () => browse(special));
+  const filterEnd = Date.now();
   cursor = filtered.nextCursor;
   for (let i = 0; i < 5; i++) {
     if (!cursor) throw new Error("Filtered continuation unexpectedly ended");
@@ -162,7 +168,8 @@ async function measure(chunked) {
     }
     throw new Error("Ctrl+A did not publish the full image count");
   });
-  return {times, bytes, reviewCount, scroll, heapBytes};
+  const filterRows = filtered.cards.map(c => [c.id, c.libraryId, c.imageId, c.set?.pages.map(p => p.id)]);
+  return {times, bytes, reviewCount, scroll, heapBytes, filterStart, filterEnd, filterRows, filterTotal: filtered.images};
 }
 
 async function run(label, application, port, operation = measure) {
@@ -193,7 +200,7 @@ async function run(label, application, port, operation = measure) {
     }), 90000, 40);
     ready.launchMs = performance.now() - start;
     await wd("POST", base + "/timeouts", {script: 180000});
-    const chunks = label === "after" || (label === "before" && process.env.WALL_BASE_CHUNKS?.toLowerCase() === "true");
+    const chunks = true;
     const reply = await wd("POST", base + "/execute/async", {
       script: "const done = arguments[1]; (" + operation.toString() + ")(arguments[0]).then(x=>done({x}),e=>done({error:String(e?.stack??JSON.stringify(e))}));", args: [chunks],
     });
@@ -203,6 +210,13 @@ async function run(label, application, port, operation = measure) {
       script: 'return performance.getEntriesByName("startup-exit-end", "mark")[0]?.startTime ?? null', args: [],
     });
     data.startup = startupMilestones(join(fixture, "app", "logs"), performance.timeOrigin + start, ready, sessionMs, exitEnd);
+    data.filterHash = createHash("sha256").update(JSON.stringify([data.filterTotal, data.filterRows])).digest("hex");
+    delete data.filterRows;
+    const logs = join(fixture, "app", "logs");
+    data.filterEvents = readdirSync(logs).filter(name => /^run-.*\.jsonl$/.test(name))
+      .flatMap(name => readFileSync(join(logs, name), "utf8").trimEnd().split("\n").filter(Boolean).map(line => JSON.parse(line)))
+      .filter(event => Date.parse(event.at) >= data.filterStart - 1 && Date.parse(event.at) <= data.filterEnd + 1)
+      .map(({at, event, step, ms, count, lock}) => ({at, event, step, ms, count, lock}));
     writeFileSync(join(results, label + ".json"), JSON.stringify(data, null, 2));
     console.log(label, JSON.stringify(data));
   } finally {
@@ -212,33 +226,14 @@ async function run(label, application, port, operation = measure) {
   }
 }
 
-await run("before", before, 4560);
-renameSync(fixture, join(results, "used-before"));
-cpSync(original, fixture, {recursive: true});
-await run("after", after, 4562);
-
-if (historical) {
-  let port = 4564;
-  const variants = {original: historical, base: before, head: after};
-  const saved = label => join(results, "journey-fixture-" + label);
-  renameSync(fixture, join(results, "used-ordinary-head"));
-  for (const label of Object.keys(variants)) cpSync(original, saved(label), {recursive: true});
-  const phases = [
-    ["initial", ["original", "base", "head"]],
-    ["restart-1", ["head", "base", "original"]],
-    ["restart-2", ["base", "original", "head"]],
-    ["restart-3", ["original", "head", "base"]],
-  ];
-  for (const [phase, order] of phases) {
-    for (const label of order) {
-      renameSync(saved(label), fixture);
-      try {
-        await run(label + "-" + phase, variants[label], port, wallJourney);
-        port += 2;
-      } finally {
-        renameSync(fixture, saved(label));
-      }
-    }
+let port = 4560;
+for (let pair = 0; pair <= 8; pair++) {
+  const baseFirst = (pair % 2 === 1) === (process.env.WALL_FILTER_ORDER === "base-first");
+  for (const arm of baseFirst ? ["base", "head"] : ["head", "base"]) {
+    if (realpathSync(fixture) !== expectedFixture) throw new Error("Refusing to reset outside the generated fixture");
+    rmSync(fixture, {recursive: true, force: true, maxRetries: 8, retryDelay: 250});
+    cpSync(original, fixture, {recursive: true});
+    await run(arm + "-" + pair, arm === "base" ? before : after, port);
+    port += 2;
   }
-  renameSync(saved("head"), fixture);
 }
