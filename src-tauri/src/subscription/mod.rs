@@ -139,6 +139,9 @@ pub fn manage(app: &AppHandle) {
         pacers.clone(),
         ImageCache::new(dir.join("browse-images"), IMAGE_CACHE_BYTES),
     );
+    if let Err(error) = images.finish_cache_purge() {
+        eprintln!("pixiv image cache purge remains pending: {error}");
+    }
     let store = match Store::open(&dir) {
         Ok(store) => Arc::new(store),
         Err(e) => {

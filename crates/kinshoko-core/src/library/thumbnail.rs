@@ -1,6 +1,6 @@
 //! 缩略图：还原度管线（`crate::fidelity`，ADR-0005）生成的 `sdr` 派生图。
 //!
-//! 缩略图是可重建缓存：`cache/thumbs/<管线版本>/<动态范围变体>/<sha 前两位>/<sha>-<像素|full>.<webp|png>`；
+//! Derivatives live in immutable segments under cache/thumbs/<pipeline>/sdr/pack.
 //! `full` 是不直接显示的原图在 1:1 与放大时用的原尺寸派生图。
 //! 管线版本变化时旧目录整体作废：打开资料库时在后台删除，缩略图按需在新目录重建。
 //!
@@ -10,9 +10,12 @@
 //! 查询读出已有的，缺少时界面退回中性底色。
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, LazyLock, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
-use super::{CACHE_DIR, Error, Inner, colour};
+use super::{
+    CACHE_DIR, Error, Inner, colour,
+    media_cache_pack::{MediaCachePack, media_type},
+};
 use crate::fidelity::{DEFAULT_DOWNSCALE, Downscale, render};
 
 /// 缩略图管线版本。解码器、色彩策略、缩放或存储格式变化时提升。
@@ -22,8 +25,8 @@ pub(crate) const PIPELINE: &str = pipeline(DEFAULT_DOWNSCALE);
 
 const fn pipeline(downscale: Downscale) -> &'static str {
     match downscale {
-        Downscale::LinearLight => "v1",
-        Downscale::EncodedValue => "v1-encoded",
+        Downscale::LinearLight => "v2",
+        Downscale::EncodedValue => "v2-encoded",
     }
 }
 
@@ -46,7 +49,7 @@ pub(super) fn tier(px: u32) -> u32 {
 
 pub(super) fn get(inner: &Inner, image_id: &str, target_px: u32) -> Result<PathBuf, Error> {
     let px = requested_grid_tier(target_px);
-    cached(inner, image_id, &px.to_string(), px, None)
+    cached(inner, image_id, &px.to_string(), px, None)?.materialize(inner, image_id)
 }
 
 fn requested_grid_tier(target_px: u32) -> u32 {
@@ -55,67 +58,58 @@ fn requested_grid_tier(target_px: u32) -> u32 {
     px
 }
 
-// One SDR container per SHA for this PIPELINE. The permit supplies the library root.
-struct DerivativeIndex(Vec<Option<(String, render::Container)>>);
-
-impl DerivativeIndex {
-    fn new() -> Self {
-        Self(vec![None; 4096])
-    }
-
-    fn slot(sha: &str) -> Option<usize> {
-        if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return None;
-        }
-        usize::from_str_radix(&sha[..3], 16).ok()
-    }
-
-    fn remember(&mut self, sha: &str, container: render::Container) {
-        if let Some(slot) = Self::slot(sha) {
-            self.0[slot] = Some((sha.to_owned(), container));
-        }
-    }
-
-    fn container(&self, sha: &str) -> Option<render::Container> {
-        let (stored, container) = self.0[Self::slot(sha)?].as_ref()?;
-        (stored == sha).then_some(*container)
-    }
+fn pack(root: &Path) -> MediaCachePack {
+    MediaCachePack::new(
+        root.join(CACHE_DIR)
+            .join(THUMBS_DIR)
+            .join(PIPELINE)
+            .join(SDR)
+            .join("pack"),
+    )
 }
 
-static DERIVATIVES: LazyLock<Mutex<DerivativeIndex>> =
-    LazyLock::new(|| Mutex::new(DerivativeIndex::new()));
+fn valid_sha(sha: &str) -> bool {
+    sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+struct Derivative {
+    path: PathBuf,
+    bytes: Vec<u8>,
+}
+
+// Serializes publication against permanent deletion, including compatibility files.
+static PUBLISH: Mutex<()> = Mutex::new(());
+
+impl Derivative {
+    fn materialize(self, inner: &Inner, image_id: &str) -> Result<PathBuf, Error> {
+        let _publication = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
+        if !inner.original_path(image_id)?.is_file() {
+            return Err(Error::SourceChanged);
+        }
+        if std::fs::read(&self.path).ok().as_deref() != Some(self.bytes.as_slice()) {
+            write_atomic(&self.path, &self.bytes)?;
+        }
+        Ok(self.path)
+    }
+}
 
 impl crate::session::ImageAccess {
-    /// Grid thumbnail for the identity authorized by the session.
-    pub fn thumbnail(&self, target_px: u32) -> Result<PathBuf, Error> {
-        grid_for_identity(
+    pub fn thumbnail_bytes(&self, target_px: u32) -> Result<(PathBuf, Vec<u8>), Error> {
+        let px = requested_grid_tier(target_px);
+        let image = cached(
             &self.library().inner,
             &self.image_id,
-            &self.sha256,
-            target_px,
-        )
+            &px.to_string(),
+            px,
+            Some(&self.sha256),
+        )?;
+        Ok((image.path, image.bytes))
     }
-}
 
-fn grid_for_identity(
-    inner: &Inner,
-    image_id: &str,
-    sha: &str,
-    target_px: u32,
-) -> Result<PathBuf, Error> {
-    let px = requested_grid_tier(target_px);
-    let label = px.to_string();
-    let container = DERIVATIVES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .container(sha);
-    if let Some(container) = container {
-        let path = derivative_path(&inner.root, sha, &label, container);
-        if path.is_file() {
-            return Ok(path);
-        }
+    pub fn thumbnail(&self, target_px: u32) -> Result<PathBuf, Error> {
+        let (path, bytes) = self.thumbnail_bytes(target_px)?;
+        Derivative { path, bytes }.materialize(&self.library().inner, &self.image_id)
     }
-    cached(inner, image_id, &label, px, Some(sha))
 }
 
 /// 图片墙最近一次请求的网格缩略图档位（全进程）。导入时按它预先生成网格缩略图（#123），
@@ -141,33 +135,44 @@ pub(super) fn store_grid(
     px: u32,
     rendered: &render::SdrDerivative,
 ) -> Result<(), Error> {
-    if sha.len() < 2 {
+    if !valid_sha(sha) {
         return Ok(());
     }
-    let ext = if rendered.mime == "image/png" {
-        "png"
-    } else {
-        "webp"
-    };
-    let path = placeholder_dir(root, sha).join(format!("{sha}-{px}.{ext}"));
-    if path.is_file() {
-        return Ok(());
-    }
-    write_atomic(&path, &rendered.bytes)
+    pack(root).put(
+        &format!("{sha}-{px}"),
+        &rendered.bytes,
+        0,
+        None,
+        &Default::default(),
+    )?;
+    Ok(())
 }
 
 /// 精确宽度（设备像素，不取档位）的 `sdr` 派生图，供查看器缩小显示（#47）。
 pub(super) fn exact(inner: &Inner, image_id: &str, px: u32) -> Result<PathBuf, Error> {
-    cached(inner, image_id, &px.to_string(), px, None)
+    cached(inner, image_id, &px.to_string(), px, None)?.materialize(inner, image_id)
 }
 
 /// 原尺寸（转正后）的 `sdr` 派生图，供不直接显示的原图在 1:1 与放大时使用。
 pub(super) fn full_size(inner: &Inner, image_id: &str) -> Result<PathBuf, Error> {
-    cached(inner, image_id, "full", u32::MAX, None)
+    cached(inner, image_id, "full", u32::MAX, None)?.materialize(inner, image_id)
 }
 
 fn derivative_path(root: &Path, sha: &str, label: &str, container: render::Container) -> PathBuf {
     placeholder_dir(root, sha).join(format!("{sha}-{label}.{}", container.extension()))
+}
+
+fn packed(root: &Path, sha: &str, label: &str) -> Option<Derivative> {
+    let bytes = pack(root).get(&format!("{sha}-{label}"))?;
+    let container = match media_type(&bytes) {
+        "image/png" => render::Container::Png16,
+        "image/webp" => render::Container::WebP,
+        _ => return None,
+    };
+    Some(Derivative {
+        path: derivative_path(root, sha, label, container),
+        bytes,
+    })
 }
 
 fn cached(
@@ -176,30 +181,31 @@ fn cached(
     label: &str,
     max_width: u32,
     authorized: Option<&str>,
-) -> Result<PathBuf, Error> {
+) -> Result<Derivative, Error> {
+    if let Some(sha) = authorized {
+        if !valid_sha(sha) {
+            return Err(Error::SourceChanged);
+        }
+        if let Some(image) = packed(&inner.root, sha, label) {
+            return Ok(image);
+        }
+    }
     let (description, sha, original) = colour::get(inner, image_id)?;
-    if authorized.is_some_and(|expected| expected != sha) || DerivativeIndex::slot(&sha).is_none() {
+    if authorized.is_some_and(|expected| expected != sha) || !valid_sha(&sha) {
         return Err(Error::SourceChanged);
     }
-    let container = render::container(&description);
-    DERIVATIVES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remember(&sha, container);
-    let path = derivative_path(&inner.root, &sha, label, container);
+    let path = derivative_path(&inner.root, &sha, label, render::container(&description));
     loop {
-        if path.is_file() {
-            return Ok(path);
+        if let Some(image) = packed(&inner.root, &sha, label) {
+            return Ok(image);
         }
-        // 同一张图、同一档位同时只渲染一次（#165）：后来的等第一次写完缓存再读同一个文件；
-        // 第一次解码失败时，后来的拿到同一个错误，不再各自重新解码。
         let leading = match Flight::lead(&path) {
             Lead::Leading(leading) => leading,
             Lead::Finished(Some(reason)) => return Err(Error::Undecodable(reason)),
             Lead::Finished(None) => continue,
         };
-        if path.is_file() {
-            return Ok(path);
+        if let Some(image) = packed(&inner.root, &sha, label) {
+            return Ok(image);
         }
         let bytes = std::fs::read(&original)?;
         let rendered = match render::render_sdr(&bytes, max_width, DEFAULT_DOWNSCALE) {
@@ -209,8 +215,21 @@ fn cached(
                 return Err(Error::Undecodable(reason));
             }
         };
-        write_atomic(&path, &rendered.bytes)?;
-        return Ok(path);
+        let _publication = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
+        if !original.is_file() {
+            return Err(Error::SourceChanged);
+        }
+        pack(&inner.root).put(
+            &format!("{sha}-{label}"),
+            &rendered.bytes,
+            0,
+            None,
+            &Default::default(),
+        )?;
+        return Ok(Derivative {
+            path,
+            bytes: rendered.bytes,
+        });
     }
 }
 
@@ -343,25 +362,10 @@ pub(super) fn placeholders(
     let wanted = serde_json::to_string(shas).map_err(std::io::Error::other)?;
     let rows = stmt.query_map(rusqlite::params![wanted, PIPELINE], |row| {
         let (sha, mime, bytes): (String, String, Vec<u8>) = (row.get(0)?, row.get(1)?, row.get(2)?);
-        let container = match (mime.as_str(), image::guess_format(&bytes)) {
-            ("image/webp", Ok(image::ImageFormat::WebP)) => Some(render::Container::WebP),
-            ("image/png", Ok(image::ImageFormat::Png)) => Some(render::Container::Png16),
-            _ => None,
-        };
         let payload = base64::engine::general_purpose::STANDARD.encode(bytes);
-        Ok((sha, format!("data:{mime};base64,{payload}"), container))
+        Ok((sha, format!("data:{mime};base64,{payload}")))
     })?;
-    let rows = rows.collect::<Result<Vec<_>, _>>()?;
-    let mut index = DERIVATIVES.lock().unwrap_or_else(|e| e.into_inner());
-    Ok(rows
-        .into_iter()
-        .map(|(sha, url, container)| {
-            if let Some(container) = container {
-                index.remember(&sha, container);
-            }
-            (sha, url)
-        })
-        .collect())
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// 生成占位图要知道的事实：原图位置与转正后的尺寸。只涉及文件，不占用资料库连接。
@@ -447,10 +451,12 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
 
 /// 删除一个原文件（按 SHA-256）的全部缩略图与派生图（永久删除后）。失败只影响磁盘占用。
 pub(super) fn remove_for(root: &Path, sha: &str) {
-    if sha.get(..2).is_none() {
+    if !valid_sha(sha) {
         return;
     }
     let dir = placeholder_dir(root, sha);
+    let _publication = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = pack(root).remove_prefix(&format!("{sha}-"));
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -464,11 +470,16 @@ pub(super) fn remove_for(root: &Path, sha: &str) {
 
 /// 删除其他管线版本的缩略图目录。在后台线程里调用；失败只影响磁盘占用。
 pub(super) fn remove_stale(root: &Path) {
+    let _ = pack(root).recover();
     let Ok(entries) = std::fs::read_dir(root.join(CACHE_DIR).join(THUMBS_DIR)) else {
         return;
     };
     for entry in entries.flatten() {
-        if entry.file_name() != PIPELINE {
+        if matches!(
+            entry.file_name().to_str(),
+            Some("v0" | "v1" | "v1-encoded" | "v2" | "v2-encoded")
+        ) && entry.file_name() != PIPELINE
+        {
             let _ = std::fs::remove_dir_all(entry.path());
         }
     }
@@ -479,29 +490,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_browse_page_primes_disk_hits_without_reading_image_or_colour_rows() {
+    fn authorized_pack_hits_need_no_image_or_colour_row() {
         let dir = tempfile::tempdir().unwrap();
         let library = crate::Library::create(&dir.path().join("library"), "test").unwrap();
         let inner = &library.inner;
         let sha = "de4d".repeat(16);
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
-        conn.execute_batch(
-            "CREATE TABLE placeholder(sha256 TEXT, pipeline TEXT, mime TEXT, bytes BLOB)",
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO placeholder VALUES (?1, ?2, 'image/png', ?3)",
-            rusqlite::params![sha, PIPELINE, b"\x89PNG\r\n\x1a\n".as_slice()],
-        )
-        .unwrap();
-        let path = derivative_path(&inner.root, &sha, "128", render::Container::Png16);
-        write_atomic(&path, b"cached").unwrap();
-        placeholders(&conn, &[&sha]).unwrap();
-        // The empty library cannot satisfy even a single image lookup.
-        assert_eq!(grid_for_identity(inner, "absent", &sha, 128).unwrap(), path);
-        std::fs::remove_file(path).unwrap();
+        let bytes = b"\x89PNG\r\n\x1a\n";
+        pack(&inner.root)
+            .put(&format!("{sha}-128"), bytes, 0, None, &Default::default())
+            .unwrap();
+        assert_eq!(
+            cached(inner, "absent", "128", 128, Some(&sha))
+                .unwrap()
+                .bytes,
+            bytes
+        );
+        remove_for(&inner.root, &sha);
         assert!(matches!(
-            grid_for_identity(inner, "absent", &sha, 128),
+            cached(inner, "absent", "128", 128, Some(&sha)),
             Err(Error::UnknownImage)
         ));
     }
@@ -514,18 +520,6 @@ mod tests {
         );
         let frontend = include_str!("../../../../src/wall/thumbnailTier.ts");
         assert!(frontend.contains(&format!("const THUMBNAIL_PIPELINE = \"{PIPELINE}\"")));
-    }
-
-    #[test]
-    fn a_slot_collision_or_invalid_identity_never_selects_another_container() {
-        let mut index = DerivativeIndex::new();
-        let a = "a".repeat(64);
-        let b = format!("aaa{}", "b".repeat(61));
-        index.remember(&a, render::Container::WebP);
-        index.remember(&b, render::Container::Png16);
-        assert_eq!(index.container(&a), None);
-        assert_eq!(index.container(&b), Some(render::Container::Png16));
-        assert_eq!(index.container(&format!("aaa/{}", "c".repeat(60))), None);
     }
 
     #[test]

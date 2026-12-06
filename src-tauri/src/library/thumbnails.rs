@@ -48,17 +48,21 @@ pub(super) fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> 
         // `full`：1:1 与放大时显示的文件（Library::display，ADR-0005）。看图界面只用这条路，
         // 不直接读原文件——动图、HDR、Chromium 不能精确表示的 ICC 与 CMYK 要换成 sdr 派生图。
         // `fit-<像素>`：查看器缩小显示（适应窗口等）的精确尺寸派生图（Library::display_scaled，#47）。
-        let found = if px == "full" {
-            library.display(image_id).map(|d| d.path)
+        let (path, bytes) = if px == "full" {
+            library
+                .display(image_id)
+                .map_err(|_| NotFound)
+                .and_then(read_display_file)?
         } else if let Some(fit) = px.strip_prefix("fit-") {
             let fit = fit.parse::<u32>().map_err(|_| NotFound)?;
-            library.display_scaled(image_id, fit).map(|d| d.path)
+            library
+                .display_scaled(image_id, fit)
+                .map_err(|_| NotFound)
+                .and_then(read_display_file)?
         } else {
             let px = px.parse::<u32>().map_err(|_| NotFound)?;
-            access.thumbnail(px)
+            access.thumbnail_bytes(px).map_err(|_| NotFound)?
         };
-        let path = found.map_err(|_| NotFound)?;
-        let bytes = std::fs::read(&path).map_err(|_| NotFound)?;
         if logged {
             took("缩略图：取文件（含生成）", reading, None);
         }
@@ -75,6 +79,13 @@ pub(super) fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> 
         .header(header::CONTENT_TYPE, image_content_type(&path))
         .body(bytes)
         .expect("响应合法")
+}
+
+fn read_display_file(
+    display: kinshoko_core::library::DisplayFile,
+) -> Result<(std::path::PathBuf, Vec<u8>), NotFound> {
+    let bytes = std::fs::read(&display.path).map_err(|_| NotFound)?;
+    Ok((display.path, bytes))
 }
 
 /// 缩略图请求答不了：没放行、档位不对或文件读不到，一律回 404。

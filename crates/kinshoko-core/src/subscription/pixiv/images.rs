@@ -96,6 +96,13 @@ impl PixivImages {
         }
     }
 
+    pub fn prepare_cache_purge(&self) -> std::io::Result<()> {
+        self.cache.prepare_purge()
+    }
+    pub fn finish_cache_purge(&self) -> std::io::Result<()> {
+        self.cache.finish_purge()
+    }
+
     /// 取图片主机上 `path` 这张图：缓存里有就不联网。`cancel` 置位时不再发请求。
     pub fn get(
         &self,
@@ -104,16 +111,20 @@ impl PixivImages {
         requests: &super::PixivRequests,
         epoch: super::RequestEpoch,
     ) -> Result<Image, SourceError> {
+        let generation = self.cache.epoch();
         requests.validate(epoch)?;
-        self.get_with(path, cancel, &mut |url| {
+        let image = self.get_with(path, cancel, generation, &mut |url| {
             requests.send(epoch, cancel, || fetch(&self.agent, url))
-        })
+        })?;
+        requests.validate(epoch)?;
+        Ok(image)
     }
 
     fn get_with(
         &self,
         path: &str,
         cancel: &AtomicBool,
+        generation: u64,
         fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, SourceError>,
     ) -> Result<Image, SourceError> {
         let url = image_url(path).ok_or(SourceError::Unsupported)?;
@@ -138,7 +149,7 @@ impl PixivImages {
         if mime == "application/octet-stream" {
             return Err(SourceError::Unreadable);
         }
-        if let Err(e) = self.cache.put(&url, &bytes) {
+        if let Err(e) = self.cache.put_at(generation, &url, &bytes) {
             // 不上界面：缓存写不进去只影响下次要不要重新下载。
             eprintln!("pixiv 图片缓存写不进去：{e}");
         }
@@ -209,7 +220,9 @@ mod tests {
         };
         let path = "c/540x540_70/img-master/5_p0.jpg";
         for _ in 0..2 {
-            let image = images.get_with(path, &cancel, &mut fetch).unwrap();
+            let image = images
+                .get_with(path, &cancel, images.cache.epoch(), &mut fetch)
+                .unwrap();
             assert_eq!(image.mime, "image/jpeg");
             assert_eq!(image.bytes, JPEG);
         }
@@ -218,11 +231,11 @@ mod tests {
         // 回来的不是图（例如错误页）时不存，下次再试。
         let mut html = |_: &str| Ok(b"<html>".to_vec());
         assert_eq!(
-            images.get_with("c/x/6_p0.jpg", &cancel, &mut html),
+            images.get_with("c/x/6_p0.jpg", &cancel, images.cache.epoch(), &mut html),
             Err(SourceError::Unreadable)
         );
         assert_eq!(
-            images.get_with("../6_p0.jpg", &cancel, &mut html),
+            images.get_with("../6_p0.jpg", &cancel, images.cache.epoch(), &mut html),
             Err(SourceError::Unsupported)
         );
     }

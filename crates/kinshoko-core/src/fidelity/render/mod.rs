@@ -34,6 +34,7 @@ use super::inspect::{Inspection, inspect};
 use super::profiles;
 
 mod decode;
+mod stripes;
 use decode::*;
 
 /// 能按 cICP 解释的原色与传递函数（与 Chromium 支持的常见组合一致）。
@@ -153,6 +154,10 @@ pub(crate) fn render_sdr_widths(
     downscale: Downscale,
 ) -> Result<Vec<Result<SdrDerivative, String>>, String> {
     let _rendering = budget::rendering(budget::estimate(inspection));
+    let mut fast = stripes::render(bytes, inspection, max_widths, downscale)?;
+    if fast.iter().all(Option::is_some) {
+        return Ok(fast.into_iter().flatten().collect());
+    }
     let d = &inspection.description;
     let space = space(d);
     let container = container(d);
@@ -196,7 +201,8 @@ pub(crate) fn render_sdr_widths(
     };
     Ok(max_widths
         .iter()
-        .map(|&max_width| render(&upright, max_width))
+        .zip(&mut fast)
+        .map(|(&width, fast)| fast.take().unwrap_or_else(|| render(&upright, width)))
         .collect())
 }
 
@@ -341,11 +347,32 @@ fn options() -> TransformOptions {
 struct ResizeScratch {
     resizer: Resizer,
     pixels: Vec<f32>,
+    band: Vec<u16>,
 }
 
 // One idle buffer across all threads. Large images release scratch with the decode permit.
 static IDLE_RESIZE: Mutex<Option<ResizeScratch>> = Mutex::new(None);
 const IDLE_RESIZE_BYTES: usize = 32 * 1024 * 1024;
+
+fn take_scratch() -> ResizeScratch {
+    IDLE_RESIZE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .unwrap_or_default()
+}
+fn release_scratch(scratch: ResizeScratch) {
+    if scratch.resizer.size_of_internal_buffers()
+        + scratch.pixels.capacity() * size_of::<f32>()
+        + scratch.band.capacity() * size_of::<u16>()
+        <= IDLE_RESIZE_BYTES
+    {
+        let mut idle = IDLE_RESIZE.lock().unwrap_or_else(|e| e.into_inner());
+        if idle.is_none() {
+            *idle = Some(scratch);
+        }
+    }
+}
 
 fn with_resized<T>(
     image: &Rgba32FImage,
@@ -365,11 +392,7 @@ fn with_resized<T>(
         fr::PixelType::F32x4,
     )
     .map_err(|e| e.to_string())?;
-    let mut scratch = IDLE_RESIZE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take()
-        .unwrap_or_default();
+    let mut scratch = take_scratch();
     scratch.pixels.resize(tw as usize * th as usize * 4, 0.0);
     let mut dst = fr::images::Image::from_slice_u8(
         tw,
@@ -387,14 +410,7 @@ fn with_resized<T>(
         )
         .map_err(|e| e.to_string())?;
     let result = consume(tw, th, &scratch.pixels);
-    if scratch.resizer.size_of_internal_buffers() + scratch.pixels.capacity() * size_of::<f32>()
-        <= IDLE_RESIZE_BYTES
-    {
-        let mut idle = IDLE_RESIZE.lock().unwrap_or_else(|e| e.into_inner());
-        if idle.is_none() {
-            *idle = Some(scratch);
-        }
-    }
+    release_scratch(scratch);
     result
 }
 
@@ -486,43 +502,4 @@ fn encode(
 }
 
 #[cfg(test)]
-mod resize_tests {
-    use super::*;
-
-    #[test]
-    fn reused_f32_output_matches_a_fresh_owned_destination_bit_for_bit() {
-        for (width, height, target) in [(43, 29, 17), (29, 63, 11), (67, 19, 31)] {
-            let image = Rgba32FImage::from_fn(width, height, |x, y| {
-                image::Rgba([
-                    x as f32 / 67.0,
-                    y as f32 / 63.0,
-                    0.35,
-                    ((x + y) % 5) as f32 / 4.0,
-                ])
-            });
-            let height_out = (height as f64 * target as f64 / width as f64).round() as u32;
-            let src = fr::images::ImageRef::new(
-                width,
-                height,
-                bytemuck::cast_slice(image.as_raw()),
-                fr::PixelType::F32x4,
-            )
-            .unwrap();
-            let mut expected = fr::images::Image::new(target, height_out, fr::PixelType::F32x4);
-            Resizer::new()
-                .resize(
-                    &src,
-                    &mut expected,
-                    &ResizeOptions::new()
-                        .resize_alg(ResizeAlg::Convolution(fr::FilterType::Lanczos3)),
-                )
-                .unwrap();
-            with_resized(&image, target, |w, h, pixels| {
-                assert_eq!((w, h), (target, height_out));
-                assert_eq!(bytemuck::cast_slice::<f32, u8>(pixels), expected.buffer());
-                Ok(())
-            })
-            .unwrap();
-        }
-    }
-}
+mod resize_tests;

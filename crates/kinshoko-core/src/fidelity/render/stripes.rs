@@ -1,0 +1,283 @@
+//! Streaming RGB8 PNG decoder and separable Lanczos3 in biased linear u16.
+//! Headroom on both sides of [0,1] preserves the negative lobes between FIR's two passes.
+use super::*;
+
+const ROWS: u32 = 4;
+const MIB: u64 = 1 << 20;
+const ZERO: f64 = 16_384.;
+const WHITE: f64 = 32_767.;
+
+fn input_table() -> &'static [u16; 256] {
+    static TABLE: OnceLock<[u16; 256]> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        std::array::from_fn(|i| {
+            let v = i as f64 / 255.;
+            let linear = if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            };
+            (ZERO + WHITE * linear).round() as u16
+        })
+    })
+}
+
+fn output_table() -> &'static [u8] {
+    static TABLE: OnceLock<Vec<u8>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        (0..=u16::MAX)
+            .map(|i| {
+                let v = ((i as f64 - ZERO) / WHITE).clamp(0., 1.);
+                let encoded = if v <= 0.0031308 {
+                    12.92 * v
+                } else {
+                    1.055 * v.powf(1. / 2.4) - 0.055
+                };
+                (encoded * 255.).round() as u8
+            })
+            .collect()
+    })
+}
+
+// Accept only known container statements. This also rejects interlaced, palette, APNG
+// (including single-frame), tRNS, eXIf, and ignored or unrecognised colour declarations.
+fn plain_rgb_png(bytes: &[u8], inspection: &Inspection, mode: Downscale) -> bool {
+    let d = &inspection.description;
+    if mode != Downscale::LinearLight
+        || inspection.format != ImageFormat::Png
+        || d.bit_depth != 8
+        || d.colour_model != ColourModel::Rgb
+        || d.alpha
+        || d.animated
+        || d.icc.is_some()
+        || d.cicp.is_some()
+        || d.hdr.is_some()
+        || d.hdr_metadata
+        || d.orientation != 1
+        || !matches!(
+            d.declaration,
+            ColourDeclaration::None | ColourDeclaration::Srgb
+        )
+        || bytes.len() > 16 * MIB as usize
+        || bytes.get(24..29) != Some(&[8, 2, 0, 0, 0])
+    {
+        return false;
+    }
+    let mut chunks = &bytes[8..];
+    while let Some(head) = chunks.get(..8) {
+        let len = u32::from_be_bytes(head[..4].try_into().unwrap()) as usize;
+        let Some(rest) = chunks.get(12 + len..) else {
+            return false;
+        };
+        match &head[4..] {
+            b"IEND" => return len == 0 && rest.is_empty(),
+            b"IHDR" | b"IDAT" | b"sRGB" | b"pHYs" => (),
+            _ => return false,
+        }
+        chunks = rest;
+    }
+    false
+}
+
+#[derive(Clone, Copy)]
+struct Size {
+    width: u32,
+    height: u32,
+    scale: f64,
+    max_rows: u32,
+}
+
+impl Size {
+    fn plan(input: &Inspection, width: u32) -> Option<Self> {
+        if width == 0 || width >= input.width || width > 2048 {
+            return None;
+        }
+        let height = (input.height as f64 * width as f64 / input.width as f64)
+            .round()
+            .max(1.) as u32;
+        let scale = input.height as f64 / height as f64;
+        if input.width as f64 / width as f64 > 32.
+            || scale > 32.
+            || u64::from(width) * u64::from(height) > 256 * 1024
+        {
+            return None;
+        }
+        let max_rows = ((ROWS as f64 + 6.) * scale).ceil() as u32 + 6;
+        if u64::from(max_rows) * u64::from(input.width) * 8 > 6 * MIB {
+            return None;
+        }
+        Some(Self {
+            width,
+            height,
+            scale,
+            max_rows,
+        })
+    }
+}
+
+struct Band {
+    size: Size,
+    first: u32,
+    output_y: u32,
+    linear: Vec<u16>,
+    rgb: Vec<u8>,
+}
+impl Band {
+    fn new(size: Size, input_width: u32) -> Self {
+        Self {
+            size,
+            first: 0,
+            output_y: 0,
+            linear: Vec::with_capacity(size.max_rows as usize * input_width as usize * 4),
+            rgb: Vec::with_capacity(size.width as usize * size.height as usize * 3),
+        }
+    }
+    fn bounds(&self, height: u32) -> (u32, u32, u32) {
+        let n = ROWS.min(self.size.height - self.output_y);
+        let scale = self.size.scale;
+        let start = ((self.output_y as f64 - 3.) * scale).floor().max(0.) as u32;
+        let end = (((self.output_y + n) as f64 + 3.) * scale).ceil() as u32;
+        (
+            start.saturating_sub(1),
+            end.saturating_add(1).min(height),
+            n,
+        )
+    }
+    fn row(
+        &mut self,
+        row: &[u16],
+        y: u32,
+        w: u32,
+        h: u32,
+        scratch: &mut ResizeScratch,
+    ) -> Result<(), String> {
+        self.linear.extend_from_slice(row);
+        while self.output_y < self.size.height {
+            let (_, end, n) = self.bounds(h);
+            if end > y + 1 {
+                break;
+            }
+            let src = fr::images::ImageRef::new(
+                w,
+                y + 1 - self.first,
+                bytemuck::cast_slice(&self.linear),
+                fr::PixelType::U16x4,
+            )
+            .map_err(|e| e.to_string())?;
+            scratch
+                .band
+                .resize(self.size.width as usize * n as usize * 4, 0);
+            let mut dst = fr::images::Image::from_slice_u8(
+                self.size.width,
+                n,
+                bytemuck::cast_slice_mut(&mut scratch.band),
+                fr::PixelType::U16x4,
+            )
+            .map_err(|e| e.to_string())?;
+            let top = self.output_y as f64 * self.size.scale - self.first as f64;
+            let bottom =
+                ((self.output_y + n) as f64 * self.size.scale).min(h as f64) - self.first as f64;
+            let options = ResizeOptions::new()
+                .resize_alg(ResizeAlg::Convolution(fr::FilterType::Lanczos3))
+                .use_alpha(false)
+                .crop(0., top, w as f64, bottom - top);
+            scratch
+                .resizer
+                .resize(&src, &mut dst, &options)
+                .map_err(|e| e.to_string())?;
+            let table = output_table();
+            for pixel in scratch.band.chunks_exact(4) {
+                self.rgb.extend_from_slice(&[
+                    table[pixel[0] as usize],
+                    table[pixel[1] as usize],
+                    table[pixel[2] as usize],
+                ]);
+            }
+            self.output_y += n;
+            let first = self.bounds(h).0.min(y + 1);
+            self.linear
+                .drain(..(first - self.first) as usize * w as usize * 4);
+            self.first = first;
+        }
+        Ok(())
+    }
+    fn encode(self) -> Result<SdrDerivative, String> {
+        let mut bytes = Vec::new();
+        WebPEncoder::new_lossless(&mut bytes)
+            .write_image(
+                &self.rgb,
+                self.size.width,
+                self.size.height,
+                ExtendedColorType::Rgb8,
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(SdrDerivative {
+            bytes,
+            mime: "image/webp",
+            width: self.size.width,
+            height: self.size.height,
+        })
+    }
+}
+
+pub(super) fn render(
+    bytes: &[u8],
+    input: &Inspection,
+    widths: &[u32],
+    mode: Downscale,
+) -> Result<Vec<Option<Result<SdrDerivative, String>>>, String> {
+    let mut outputs: Vec<_> = widths.iter().map(|_| None).collect();
+    if !plain_rgb_png(bytes, input, mode) {
+        return Ok(outputs);
+    }
+    let planned: Vec<_> = widths
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &w)| Size::plan(input, w).map(|s| (i, s)))
+        .collect();
+    // Import asks for two widths. Both consume the same decoded row.
+    for group in planned.chunks(2) {
+        let mut bands: Vec<_> = group
+            .iter()
+            .map(|&(_, s)| Band::new(s, input.width))
+            .collect();
+        let mut png = png::Decoder::new(Cursor::new(bytes))
+            .read_info()
+            .map_err(|e| e.to_string())?;
+        let mut scratch = take_scratch();
+        // Do not retain a previous large float convolution while streaming this image.
+        scratch.pixels = Vec::new();
+        if scratch.resizer.size_of_internal_buffers() > MIB as usize {
+            scratch.resizer.reset_internal_buffers();
+        }
+        let mut row = Vec::with_capacity(input.width as usize * 4);
+        let table = input_table();
+        for y in 0..input.height {
+            let decoded = png
+                .next_row()
+                .map_err(|e| e.to_string())?
+                .ok_or("truncated PNG")?;
+            if decoded.data().len() != input.width as usize * 3 {
+                return Err("invalid RGB row".into());
+            }
+            row.clear();
+            for rgb in decoded.data().chunks_exact(3) {
+                row.extend_from_slice(&[
+                    table[rgb[0] as usize],
+                    table[rgb[1] as usize],
+                    table[rgb[2] as usize],
+                    u16::MAX,
+                ]);
+            }
+            for band in &mut bands {
+                band.row(&row, y, input.width, input.height, &mut scratch)?;
+            }
+        }
+        png.finish().map_err(|e| e.to_string())?;
+        release_scratch(scratch);
+        for ((i, _), band) in group.iter().zip(bands) {
+            outputs[*i] = Some(band.encode());
+        }
+    }
+    Ok(outputs)
+}
