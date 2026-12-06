@@ -358,9 +358,11 @@ it.each([
     token: "before",
   };
   const response = Promise.withResolvers<typeof preview>();
+  const refreshed = Promise.withResolvers<typeof preview>();
   answers.preview_empty_trash = response.promise;
   const view = await show(inA({ kind: "all" }));
-  const menu = await openOn(screen.getByRole("button", { name: "回收站（人物参考，2 张）" }), "回收站的操作");
+  const trash = screen.getByRole("button", { name: "回收站（人物参考，2 张）" });
+  const menu = await openOn(trash, "回收站的操作");
   fireEvent.click(within(menu).getByRole("menuitem"));
   const dialog = await screen.findByRole("alertdialog");
   if (phase === "loaded") {
@@ -370,16 +372,63 @@ it.each([
   const next = forest();
   next.status.revision = "r-next";
   next.providers[0].sidebar!.trash = 1;
+  answers.preview_empty_trash = refreshed.promise;
   if (first === "status") view.update({ status: next.status });
   else {
     view.backend.on("workspace_directories", next);
     await act(() => emit("workspace-changed", next.status));
-    expect(await screen.findByRole("button", { name: "回收站（人物参考，1 张）" })).toBeTruthy();
+    await waitFor(() => expect(trash.getAttribute("aria-label")).toBe("回收站（人物参考，1 张）"));
   }
+  expect(screen.queryByRole("alertdialog")).toBe(dialog);
+  const confirm = within(dialog).getByRole("button", { name: "清空回收站" });
+  expect(confirm).toHaveProperty("disabled", true);
+  expect(dialog.textContent).not.toContain("fixture-group");
+  await act(async () => refreshed.resolve({ imageIds: ["x"], groups: [], token: "current" }));
   await act(async () => response.resolve(preview));
-  expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(calls.map(({ command }) => command)).toEqual(["preview_empty_trash"]);
+  expect(dialog.textContent).toContain("回收站里的 1 张图");
+  expect(dialog.textContent).not.toContain("fixture-group");
+  fireEvent.click(confirm);
+  expect(calls.at(-1)).toEqual({ command: "permanent_delete", args: { libraryId: "A", ids: ["x"], token: "current" } });
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
+
+it.each(["error", "stale"])(
+  "handles a pending empty-trash write after an import notification (%s)",
+  async (outcome) => {
+    const preview = { imageIds: ["x"], groups: [], token: "before" };
+    const write = Promise.withResolvers<null>();
+    answers.preview_empty_trash = preview;
+    answers.permanent_delete = write.promise;
+    const view = await show(inA({ kind: "all" }));
+    const menu = await openOn(screen.getByRole("button", { name: "回收站（人物参考，2 张）" }), "回收站的操作");
+    fireEvent.click(within(menu).getByRole("menuitem"));
+    const dialog = await screen.findByRole("alertdialog");
+    const confirm = within(dialog).getByRole("button", { name: "清空回收站" });
+    await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+    fireEvent.click(confirm);
+    answers.preview_empty_trash = { ...preview, token: "after" };
+    view.update({ status: { revision: "after-import", libraries: registrations } });
+    expect(screen.queryByRole("alertdialog")).toBe(dialog);
+    expect(confirm).toHaveProperty("disabled", true);
+    expect(calls.map(({ command }) => command)).toEqual(["preview_empty_trash", "permanent_delete"]);
+    await act(async () =>
+      write.reject(outcome === "stale" ? { code: "deletePreviewStale" } : { code: "system", detail: "write failed" }),
+    );
+    if (outcome === "error") expect(onMessage).toHaveBeenCalledWith(expect.stringContaining("write failed"));
+    else expect(dialog.textContent).toContain("刚有变化");
+    await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+    expect(calls.map(({ command }) => command)).toEqual([
+      "preview_empty_trash",
+      "permanent_delete",
+      "preview_empty_trash",
+    ]);
+    answers.permanent_delete = null;
+    fireEvent.click(confirm);
+    expect(calls.at(-1)).toEqual({ command: "permanent_delete", args: { libraryId: "A", ids: ["x"], token: "after" } });
+    await settle();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  },
+);
 
 it("回收站：空的回收站不能清空；“全部图片”下按图库各给一项", async () => {
   const value = forest();

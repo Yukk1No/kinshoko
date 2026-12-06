@@ -24,8 +24,10 @@ describe("整理", () => {
   it.each([
     ["single", "loaded"],
     ["single", "pending"],
+    ["single", "writing"],
     ["toolbar", "loaded"],
     ["toolbar", "pending"],
+    ["toolbar", "writing"],
     ["batch", "loaded"],
     ["batch", "pending"],
   ])("drops the %s %s preview after another registered library advances its revision", async (entry, phase) => {
@@ -34,18 +36,20 @@ describe("整理", () => {
     let revision = "fixture-0";
     const status = () => ({ revision, libraries });
     const before = {
-      imageIds: ["a", "b"],
+      imageIds: entry === "single" ? ["a"] : ["a", "b"],
       groups: [{ groupId: "g", name: "fixture-group", imageIds: ["a"] }],
       token: "before",
     };
     const first = Promise.withResolvers<typeof before>();
     const fresh = Promise.withResolvers<typeof before>();
+    const write = Promise.withResolvers<null>();
     const read = () => (revision === "fixture-0" ? first.promise : fresh.promise);
     backend(library, clean, {
       workspace_status: status,
       workspace_browse: () => ({ ...wallPage({ ...page, nextCursor: null }), status: status() }),
       preview_permanent_delete: read,
       preview_permanent_delete_batch: async () => [{ libraryId: "L1", preview: await read(), error: null }],
+      permanent_delete: () => write.promise,
     });
     render(<App />);
     await expandLibrary();
@@ -61,25 +65,30 @@ describe("整理", () => {
       fireEvent.click(await screen.findByRole("menuitem", { name: "永久删除…" }));
     }
     const dialog = await screen.findByRole("alertdialog");
-    if (phase === "loaded") {
+    const confirm = within(dialog).getByRole("button", { name: "确认永久删除" });
+    if (phase !== "pending") {
       await act(async () => first.resolve(before));
       await waitFor(() => expect(dialog.textContent).toContain("fixture-group"));
     }
-    revision = "after-L2-write";
+    if (phase === "writing") fireEvent.click(confirm);
+    revision = "after-L2-tagging";
     await act(() => emit("workspace-changed", status()));
-    if (entry === "batch") {
-      const confirm = within(dialog).getByRole("button", { name: "确认永久删除" });
-      expect(screen.queryByText(/fixture-group/)).toBeNull();
-      expect(dialog.textContent).not.toContain("这 2 张图");
-      expect(confirm).toHaveProperty("disabled", true);
-      await act(async () => fresh.resolve({ imageIds: ["b"], groups: [], token: "after" }));
-      await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
-      await act(async () => first.resolve(before));
-      expect(dialog.textContent).toContain("这 1 张图");
-    } else {
-      await act(async () => first.resolve(before));
+    expect(screen.queryByRole("alertdialog")).toBe(dialog);
+    expect(screen.queryByText(/fixture-group/)).toBeNull();
+    expect(dialog.textContent).not.toContain("永久删除这");
+    expect(confirm).toHaveProperty("disabled", true);
+    if (phase === "writing") {
+      expect(sent("preview_permanent_delete")).toHaveLength(1);
+      expect(sent("permanent_delete")).toEqual([{ libraryId: "L1", ids: before.imageIds, token: "before" }]);
+      await act(async () => write.resolve(null));
       expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(card("a").getAttribute("aria-selected")).toBe("false");
+      return;
     }
+    await act(async () => fresh.resolve({ imageIds: [entry === "single" ? "a" : "b"], groups: [], token: "after" }));
+    await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+    await act(async () => first.resolve(before));
+    expect(dialog.textContent).toContain("这 1 张图");
     expect(screen.queryByText(/fixture-group/)).toBeNull();
     expect(sent("permanent_delete")).toEqual([]);
     expect(sent("permanent_delete_batch")).toEqual([]);
