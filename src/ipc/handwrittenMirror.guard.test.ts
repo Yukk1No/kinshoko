@@ -167,3 +167,27 @@ it("listen 的导入只认值导入，类型导入与 Unlisten 不算", () => {
   expect(EVENT_LISTEN_IMPORT.test('import { type UnlistenFn } from "@tauri-apps/api/event";')).toBe(false);
   expect(EVENT_LISTEN_IMPORT.test('import { listen } from "./other";')).toBe(false);
 });
+
+// 只用来失效的 listen（#147 S12-b）：后端变化让镜像重读时声明 `topics`；自己写 listen 是为了同步接受事件内容。
+// 下面几处 listen 只拿 invalidate，各写明为什么还不能换成 topics，换走一处就删一项。
+const INVALIDATE_ONLY_LISTEN = /\blisten:\s*(?:async\s*)?\(\s*invalidate\s*\)\s*=>/;
+const INVALIDATE_ONLY_LISTEN_ALLOWLIST: Record<string, string> = {
+  "library/SelectionBar.tsx": "工作区侧栏镜像，SelectionBar 正在 #1040 里改，合入后迁入 src/state 并改 topics",
+  "state/desk.ts":
+    "参考组三个镜像经 onReferenceGroupsChanged 失效：DeskGroupsPanel 的四份测试替换这个函数来驱动变化并数订阅数，测试改发事件后换成 topics",
+  "state/subscriptions.ts": "已收账本：比较订阅状态前后两份内容（收完一轮、新图数变化）才失效，主题不带内容",
+  "state/tagCatalog.ts": "旧名称计划：按事件种类与登记表内容决定是否重读，并合并连续变化（#142），主题不带内容",
+};
+
+it("只用来失效的 listen 只在写了理由的白名单文件里，且白名单项都还在用", () => {
+  const offenders = Object.entries(sources).flatMap(([key, source]) => {
+    const path = fromSrc(key);
+    return path in INVALIDATE_ONLY_LISTEN_ALLOWLIST || !INVALIDATE_ONLY_LISTEN.test(source) ? [] : [path];
+  });
+  expect(offenders).toEqual([]);
+  const stale = Object.keys(INVALIDATE_ONLY_LISTEN_ALLOWLIST).filter((path) => {
+    const source = Object.entries(sources).find(([key]) => fromSrc(key) === path)?.[1];
+    return source === undefined || !INVALIDATE_ONLY_LISTEN.test(source);
+  });
+  expect(stale).toEqual([]);
+});
