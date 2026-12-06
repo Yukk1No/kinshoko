@@ -7,23 +7,21 @@ use crate::subscription::relocate::RelocateError;
 impl<E: Into<ErrorKind>> From<RelocateError<E>> for ErrorKind {
     fn from(error: RelocateError<E>) -> Self {
         match error {
-            RelocateError::Store(e) => e.into(),
-            RelocateError::Library(e) => e.into(),
+            RelocateError::Store(error) => error.into(),
+            RelocateError::Library(error) => error.into(),
         }
     }
 }
 
-/// 画师目录的失败：订阅冲突照订阅的代码，界面给错的请求是系统错误。
-impl From<DirectoryError> for ErrorKind {
-    fn from(error: DirectoryError) -> Self {
-        match error {
-            DirectoryError::Source(reason) => ErrorKind::SubscriptionSource { reason },
-            DirectoryError::Store(error) => error.into(),
-            DirectoryError::AlreadySubscribed { .. } => ErrorKind::AlreadySubscribed,
-            DirectoryError::SubscriptionChanged { .. } => ErrorKind::SubscriptionUnknown,
-            DirectoryError::Invalid(what) => ErrorKind::System {
-                detail: format!("invalid artist directory request: {what}"),
-            },
-        }
+// 画师目录的失败：订阅冲突照订阅的代码，界面给错的请求是系统错误。
+project_error!(DirectoryError as E {
+    field { reason: Source => SubscriptionSource }
+    forward { Store }
+    map {
+        E::AlreadySubscribed { .. } => Self::AlreadySubscribed,
+        E::SubscriptionChanged { .. } => Self::SubscriptionUnknown,
+        E::Invalid(what) => Self::System {
+            detail: format!("invalid artist directory request: {what}"),
+        },
     }
-}
+});

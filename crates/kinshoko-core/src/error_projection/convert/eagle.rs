@@ -5,10 +5,8 @@ use crate::library::{EagleError, VocabularyError};
 
 project_error!(EagleError as E {
     unit {
-        ItemPathInvalid => EagleItemPathInvalid,
-        RelocationUnconfirmed => EagleRelocationUnconfirmed,
-        FoldersInvalid => EagleFoldersInvalid,
-        ItemIdMismatch => EagleItemIdMismatch,
+        ItemPathInvalid => EagleItemPathInvalid, RelocationUnconfirmed => EagleRelocationUnconfirmed,
+        FoldersInvalid => EagleFoldersInvalid, ItemIdMismatch => EagleItemIdMismatch,
         ItemSizeOrTags => EagleItemSizeOrTags,
     }
     // Database, write and encode failures preserve the original system detail.

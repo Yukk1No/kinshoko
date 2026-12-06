@@ -3,48 +3,22 @@
 use crate::application_settings_backup::SettingsBackupError;
 use crate::error_projection::ErrorKind;
 
-impl From<SettingsBackupError> for ErrorKind {
-    fn from(error: SettingsBackupError) -> Self {
-        use SettingsBackupError as E;
-        match error {
-            E::Incompatible => ErrorKind::SettingsBackupIncompatible,
-            E::PackageIncompatible => ErrorKind::SettingsPackageIncompatible,
-            E::PackageSharedShortcut => ErrorKind::SettingsPackageSharedShortcut,
-            E::Shortcut(error) => error.into(),
-            E::NoLocation => ErrorKind::SettingsBackupNoLocation,
-            E::Extension => ErrorKind::SettingsBackupExtension,
-            E::Changed => ErrorKind::SettingsBackupChanged,
-            E::RestoreUnfinished => ErrorKind::SettingsRestoreUnfinished,
-            E::Unreadable(error) => ErrorKind::SettingsBackupUnreadable {
-                detail: error.to_string(),
-            },
-            E::Invalid(error) => ErrorKind::SettingsBackupInvalid {
-                detail: error.to_string(),
-            },
-            E::RestorePending(cause) => ErrorKind::SettingsRestorePending {
-                cause: Box::new((*cause).into()),
-            },
-            E::RollbackIncomplete {
-                cause,
-                rollback,
-                journal_kept,
-            } => ErrorKind::SettingsRollbackIncomplete {
-                cause: Box::new((*cause).into()),
-                rollback: Box::new((*rollback).into()),
-                journal_kept,
-            },
-            E::Catalog(error) => error.into(),
-            E::Settings(error) => error.into(),
-            // 与其他底层库错误一样，按系统错误附上原文。
-            E::Io(error) => system(error),
-            E::Encode(error) => system(error),
-            E::Storage(error) => system(error),
-        }
+project_error!(SettingsBackupError as E {
+    unit {
+        Incompatible => SettingsBackupIncompatible, PackageIncompatible => SettingsPackageIncompatible,
+        PackageSharedShortcut => SettingsPackageSharedShortcut, NoLocation => SettingsBackupNoLocation,
+        Extension => SettingsBackupExtension, Changed => SettingsBackupChanged, RestoreUnfinished => SettingsRestoreUnfinished,
     }
-}
-
-fn system(error: impl std::fmt::Display) -> ErrorKind {
-    ErrorKind::System {
-        detail: error.to_string(),
+    detail {
+        Unreadable => SettingsBackupUnreadable, Invalid => SettingsBackupInvalid,
+        // 与其他底层库错误一样，按系统错误附上原文。
+        Io => System, Encode => System, Storage => System,
     }
-}
+    boxed_cause { RestorePending => SettingsRestorePending }
+    forward { Shortcut, Catalog, Settings }
+    map {
+        E::RollbackIncomplete { cause, rollback, journal_kept } => Self::SettingsRollbackIncomplete {
+            cause: Box::new((*cause).into()), rollback: Box::new((*rollback).into()), journal_kept,
+        },
+    }
+});

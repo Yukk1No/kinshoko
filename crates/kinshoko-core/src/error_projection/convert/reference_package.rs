@@ -3,29 +3,23 @@
 use crate::error_projection::ErrorKind;
 use crate::reference_groups::PackageDamage;
 
-impl From<PackageDamage> for ErrorKind {
-    fn from(damage: PackageDamage) -> Self {
-        use PackageDamage as D;
-        match damage {
-            D::ImageMissing { file } => ErrorKind::PackageImageMissing { file },
-            D::ImageMismatch { file } => ErrorKind::PackageImageMismatch { file },
-            D::OriginalMismatch { path } => ErrorKind::PackageOriginalMismatch {
-                path: super::path(&path),
-            },
-            D::WrongFormatVersion => ErrorKind::WrongFormatVersion,
-            D::NoDefinitions => ErrorKind::PackageNoDefinitions,
-            D::NoLocalMappings => ErrorKind::PackageNoLocalMappings,
-            D::InvalidDefinition(problem) => problem.into(),
-            D::DefinitionNamespace => ErrorKind::PackageDefinitionNamespace,
-            D::ConflictingDefinitions => ErrorKind::PackageConflictingDefinitions,
-            D::CaptureFileInvalid { file } => ErrorKind::CaptureFileInvalid { file },
-            D::CaptureDuplicate { file } => ErrorKind::PackageCaptureDuplicate { file },
-            D::MemberNoImage { member } => ErrorKind::PackageMemberNoImage { member },
-            D::CaptureMissing { file } => ErrorKind::PackageCaptureMissing { file },
-            D::CaptureMismatch { file } => ErrorKind::PackageCaptureMismatch { file },
-            // 与其他底层库错误一样，按系统错误附上原文。
-            D::Archive(detail) => ErrorKind::System { detail },
-            D::Group(why) => why.kind,
-        }
+project_error!(PackageDamage as E {
+    unit {
+        WrongFormatVersion => WrongFormatVersion, NoDefinitions => PackageNoDefinitions,
+        NoLocalMappings => PackageNoLocalMappings, DefinitionNamespace => PackageDefinitionNamespace,
+        ConflictingDefinitions => PackageConflictingDefinitions,
     }
-}
+    // 与其他底层库错误一样，按系统错误附上原文。
+    detail { Archive => System }
+    fields {
+        ImageMissing => PackageImageMissing { file }, ImageMismatch => PackageImageMismatch { file },
+        CaptureFileInvalid => CaptureFileInvalid { file }, CaptureDuplicate => PackageCaptureDuplicate { file },
+        MemberNoImage => PackageMemberNoImage { member }, CaptureMissing => PackageCaptureMissing { file },
+        CaptureMismatch => PackageCaptureMismatch { file },
+    }
+    forward { InvalidDefinition }
+    map {
+        E::OriginalMismatch { path } => Self::PackageOriginalMismatch { path: super::path(&path) },
+        E::Group(why) => why.kind,
+    }
+});

@@ -2,107 +2,64 @@
 //! 打标中途出的错。调度器组装状态时经 `TaggingProblem` 投影一次。
 //! 准备模型与导入模型包的失败也在这里：各阶段的原因平铺成各自的代码，读写本机文件的失败是系统错误。
 
-use std::io;
-
 use crate::error_projection::ErrorKind;
 use crate::tagging::{
     DownloadError, Fault, ImportError, PrepareError, RewriteError, Shortfall, TagFailure,
 };
 
-fn system(e: io::Error) -> ErrorKind {
-    ErrorKind::System {
-        detail: e.to_string(),
-    }
-}
-
-impl From<TagFailure> for ErrorKind {
-    fn from(failure: TagFailure) -> Self {
-        match failure {
-            TagFailure::BadImage(detail) => Self::TaggingBadImage { detail },
-            TagFailure::Crashed(detail) => Self::TaggingCrashed { detail },
-            TagFailure::DeviceLost(detail) => Self::TaggingDeviceLost { detail },
-        }
-    }
-}
-
-impl From<Shortfall> for ErrorKind {
-    fn from(shortfall: Shortfall) -> Self {
-        match shortfall {
-            Shortfall::NoGpu => Self::TaggingNoGpu,
-            Shortfall::GpuUnreliable => Self::TaggingGpuUnreliable,
-            Shortfall::VramShort { gpu, need } => Self::TaggingVramShort { gpu, need },
-            Shortfall::RamShort { need } => Self::TaggingRamShort { need },
-            Shortfall::NoModel => Self::TaggingNoModel,
-        }
-    }
-}
-
-project_error!(Fault as E {
-    cause {
-        OriginalUnreadable => TaggingOriginalUnreadable,
-        StartFailed => TaggingStartFailed,
-        WriteFailed => TaggingWriteFailed,
-    }
-    map { E::Session(failure) => failure.into() }
+project_error!(TagFailure as E {
+    detail { BadImage => TaggingBadImage, Crashed => TaggingCrashed, DeviceLost => TaggingDeviceLost }
 });
 
-impl From<DownloadError> for ErrorKind {
-    fn from(error: DownloadError) -> Self {
-        match error {
-            DownloadError::Refused(status) => Self::DownloadRefused { status },
-            DownloadError::Failed(detail) => Self::DownloadFailed { detail },
-            DownloadError::Stopped => Self::DownloadStopped,
-            DownloadError::Interrupted(e) => Self::DownloadInterrupted {
-                detail: e.to_string(),
-            },
-            DownloadError::Incomplete { done, total } => Self::DownloadIncomplete { done, total },
-            DownloadError::Io(e) => system(e),
-        }
-    }
-}
+project_error!(Shortfall as E {
+    unit { NoGpu => TaggingNoGpu, GpuUnreliable => TaggingGpuUnreliable, NoModel => TaggingNoModel }
+    fields { VramShort => TaggingVramShort { gpu, need }, RamShort => TaggingRamShort { need } }
+});
 
-impl From<RewriteError> for ErrorKind {
-    fn from(error: RewriteError) -> Self {
-        match error {
-            RewriteError::Failed { model, detail } => Self::ModelRewriteFailed {
-                model,
-                detail: detail.to_string(),
-            },
-            RewriteError::Mismatch { model, .. } => Self::ModelRewriteMismatch { model },
-            RewriteError::Io(e) => system(e),
-        }
+project_error!(Fault as E {
+    cause { OriginalUnreadable => TaggingOriginalUnreadable, StartFailed => TaggingStartFailed, WriteFailed => TaggingWriteFailed }
+    forward { Session }
+});
+
+project_error!(DownloadError as E {
+    unit { Stopped => DownloadStopped }
+    detail { Failed => DownloadFailed, Interrupted => DownloadInterrupted, Io => System }
+    field { status: Refused => DownloadRefused }
+    fields { Incomplete => DownloadIncomplete { done, total } }
+});
+
+project_error!(RewriteError as E {
+    detail { Io => System }
+    map {
+        E::Failed { model, detail } => Self::ModelRewriteFailed { model, detail: detail.to_string() },
+        E::Mismatch { model, .. } => Self::ModelRewriteMismatch { model },
     }
-}
+});
 
 project_error!(PrepareError as E {
     detail { DirFailed => ModelDirFailed, Unreadable => ModelUnreadable, Io => System }
-    map {
-        E::Download(e) => e.into(),
-        E::ChecksumFailed { model } => Self::ModelChecksumFailed { model },
-        E::TagsChecksumFailed { model } => Self::ModelTagsChecksumFailed { model },
-        E::Rewrite(e) => e.into(),
-        E::Incomplete { model } => Self::ModelIncomplete { model },
+    fields {
+        ChecksumFailed => ModelChecksumFailed { model }, TagsChecksumFailed => ModelTagsChecksumFailed { model },
+        Incomplete => ModelIncomplete { model },
     }
+    forward { Download, Rewrite }
 });
 
 project_error!(ImportError as E {
     unit { ManyModels => ModelPackageManyModels, NoModel => ModelPackageNoModel }
     detail {
-        Unopenable => ModelPackageUnopenable,
-        NotZip => ModelPackageNotZip,
-        Unreadable => ModelPackageUnreadable,
-        DirFailed => ModelDirFailed,
-        UnpackFailed => ModelPackageUnpackFailed,
-        InstallFailed => ModelInstallFailed,
-        Io => System,
+        Unopenable => ModelPackageUnopenable, NotZip => ModelPackageNotZip,
+        Unreadable => ModelPackageUnreadable, DirFailed => ModelDirFailed,
+        UnpackFailed => ModelPackageUnpackFailed, InstallFailed => ModelInstallFailed, Io => System,
     }
+    fields {
+        Unsupported => ModelPackageUnsupported { file }, Damaged => ModelPackageDamaged { file },
+        Incomplete => ModelImportIncomplete { model },
+    }
+    forward { Rewrite }
     map {
         E::NoTags { file } => Self::ModelPackageNoTags { file: file.into() },
         E::TagsInvalid { file } => Self::ModelPackageTagsInvalid { file: file.into() },
-        E::Unsupported { file } => Self::ModelPackageUnsupported { file },
-        E::Damaged { file } => Self::ModelPackageDamaged { file },
         E::TagsMismatch { file, model } => Self::ModelPackageTagsMismatch { file: file.into(), model },
-        E::Rewrite(e) => e.into(),
-        E::Incomplete { model } => Self::ModelImportIncomplete { model },
     }
 });
