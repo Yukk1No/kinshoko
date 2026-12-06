@@ -141,7 +141,7 @@ fn grouped_tags(conn: &rusqlite::Connection) -> Result<(TagTable, TagRanges), Er
         let start = table.slots.len();
         // FF cannot occur in UTF-8. Check the count as well so an invalid FF
         // in an externally edited tag cannot silently become two valid tags.
-        let expected: usize = row.get(2)?;
+        let expected: i64 = row.get(2)?;
         for tag in text_bytes(row, 1)?.split(|&byte| byte == 0xff) {
             let slot = match dictionary.get(tag) {
                 Some(&slot) => slot,
@@ -161,7 +161,7 @@ fn grouped_tags(conn: &rusqlite::Connection) -> Result<(TagTable, TagRanges), Er
             };
             table.slots.push(slot);
         }
-        if table.slots.len() - start != expected {
+        if usize::try_from(expected) != Ok(table.slots.len() - start) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "invalid provider tag bytes",
