@@ -9,9 +9,7 @@ export type Args = Record<string, unknown>;
 export type Reply<T> = T | ((args: Args) => T | Promise<T>);
 
 export type Known = { [K in keyof CommandMap]: CommandMap[K]["reply"] };
-type CommandReply<K extends keyof Known> =
-  | Known[K]
-  | ((args: CommandMap[K]["args"]) => Known[K] | Promise<Known[K]>);
+type CommandReply<K extends keyof Known> = Known[K] | ((args: CommandMap[K]["args"]) => Known[K] | Promise<Known[K]>);
 export type TypedReplies = { [K in keyof Known]?: CommandReply<K> };
 // Existing fixtures can supply partial DTOs and synthetic routes. New fixtures
 // use fakeBackend.typed() to check every command name, argument and reply.
@@ -27,8 +25,9 @@ export type FakeBackend = {
   /** 收到过的调用，按先后；给了命令名就只看那一条命令的。 */
   calls(command?: string): Call[];
 };
-type TypedBackend = Pick<FakeBackend, "calls"> & {
+type TypedBackend = {
   on<K extends keyof Known>(command: K, reply: CommandReply<NoInfer<K>>): void;
+  calls(command?: keyof Known): Call[];
 };
 
 /** 命令名去掉插件前缀：`plugin:library|browse` 与 `browse` 是同一条。 */

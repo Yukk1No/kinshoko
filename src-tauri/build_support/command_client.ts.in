@@ -5,7 +5,7 @@ export type JsonValue = null | boolean | number | string | JsonValue[] | { [key:
 export type NoArgs = Record<string, never>;
 export type Command<Plugin extends string, Args extends InvokeArgs, Reply> = { plugin: Plugin; args: Args; reply: Reply };
 
-type ParametersFor<A> = A extends ArrayBuffer | Uint8Array
+type ParametersFor<A> = [A] extends [ArrayBuffer | Uint8Array]
   ? [body: A, options?: InvokeOptions]
   : {} extends A ? [args?: A] : [args: A];
 

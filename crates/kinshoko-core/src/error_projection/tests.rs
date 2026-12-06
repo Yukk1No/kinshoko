@@ -30,7 +30,10 @@ fn recovery_policy_preserves_stored_error_codes() {
         }
     );
     assert_eq!(serde_json::to_value(kind).unwrap(), old);
-    assert!(!ErrorKind::ClipboardPartlyWritten { detail: String::new() }.metadata().retryable);
+    let partial = ErrorKind::ClipboardPartlyWritten {
+        detail: String::new(),
+    };
+    assert!(!partial.metadata().retryable);
 }
 
 fn fixtures() -> Value {
