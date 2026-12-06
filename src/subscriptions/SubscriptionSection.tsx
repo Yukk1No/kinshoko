@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { lazy, Suspense, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { useTranslation } from "react-i18next";
 import { NOTICE_ORDER, usePersistentToast, useToast } from "../ui/Toast";
@@ -6,10 +6,13 @@ import { accountActions } from "./accountActions";
 import type { Section } from "../shell/Rail";
 import type { PageSwapPhase } from "../shell/usePageSwap";
 import { SheetDesk } from "../shell/WindowSheets";
-import { SubscriptionsMain } from "../pixiv/SubscriptionsMain";
 import type { DensityControl } from "../pixiv/density";
 import type { InspectorControl } from "../pixiv/PixivInspector";
 import { useSubscriptionStatus } from "./useSubscriptionStatus";
+
+const SubscriptionsMain = lazy(() =>
+  import("../pixiv/SubscriptionsMain").then((m) => ({ default: m.SubscriptionsMain })),
+);
 
 /**
  * 主窗口的订阅分区（#368）：图标轨第四项，设置里的订阅功能开着时才出现。
@@ -83,6 +86,7 @@ export function SubscriptionSection({
   /** 详情面板的开合与宽度，与图片页共用一份设置。 */
   inspector?: InspectorControl;
 }) {
+  const { t } = useTranslation("subscriptions");
   const last = useRef<SubscriptionStatus | null>(null);
   if (subscriptions.page) last.current = subscriptions.page;
   const leaving = !subscriptions.page && (swap === "out-start" || swap === "out");
@@ -96,15 +100,23 @@ export function SubscriptionSection({
         "aria-hidden": leaving || undefined,
       }}
     >
-      <SubscriptionsMain
-        status={page}
-        onStatus={subscriptions.setStatus}
-        safe={safe}
-        onOpenSettings={onOpenSettings}
-        density={density}
-        leaving={leaving}
-        inspector={inspector}
-      />
+      <Suspense
+        fallback={
+          <p className="k-description is-spaced" role="status">
+            {t("browse.loading")}
+          </p>
+        }
+      >
+        <SubscriptionsMain
+          status={page}
+          onStatus={subscriptions.setStatus}
+          safe={safe}
+          onOpenSettings={onOpenSettings}
+          density={density}
+          leaving={leaving}
+          inspector={inspector}
+        />
+      </Suspense>
     </SheetDesk>
   );
 }
