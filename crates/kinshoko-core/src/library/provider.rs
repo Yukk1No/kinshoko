@@ -22,72 +22,8 @@ pub(super) struct CachedMembership {
     value: Arc<Membership>,
 }
 
-/// Memberships from one read share a dictionary and a contiguous array of slots.
-/// A delta owns its own table, so prior snapshots retain the facts they observed.
-#[derive(Debug, Default)]
-struct TagTable {
-    names: Vec<String>,
-    slots: Vec<usize>,
-}
-
-#[derive(Debug, Clone, Default)]
-pub(crate) struct ProviderTags {
-    table: Option<Arc<TagTable>>,
-    range: std::ops::Range<usize>,
-}
-
-impl ProviderTags {
-    pub(crate) fn iter(&self) -> TagIter<'_> {
-        self.into_iter()
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct TagIter<'a> {
-    slots: std::slice::Iter<'a, usize>,
-    names: &'a [String],
-}
-
-impl<'a> Iterator for TagIter<'a> {
-    type Item = &'a String;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.slots.next().map(|&slot| &self.names[slot])
-    }
-}
-
-impl<'a> IntoIterator for &'a ProviderTags {
-    type Item = &'a String;
-    type IntoIter = TagIter<'a>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        match &self.table {
-            Some(table) => TagIter {
-                slots: table.slots[self.range.clone()].iter(),
-                names: &table.names,
-            },
-            None => TagIter {
-                slots: [].iter(),
-                names: &[],
-            },
-        }
-    }
-}
-
-#[cfg(test)]
-impl FromIterator<String> for ProviderTags {
-    fn from_iter<I: IntoIterator<Item = String>>(iter: I) -> Self {
-        let names: Vec<_> = iter.into_iter().collect();
-        let range = 0..names.len();
-        Self {
-            table: Some(Arc::new(TagTable {
-                slots: range.clone().collect(),
-                names,
-            })),
-            range,
-        }
-    }
-}
+mod tags;
+pub(crate) use tags::ProviderTags;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ProviderImage {
@@ -435,68 +371,6 @@ fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<Prov
     }))
 }
 
-type TagRanges = FastMap<String, std::ops::Range<usize>>;
-
-fn text_bytes<'a>(row: &'a rusqlite::Row<'_>, index: usize) -> rusqlite::Result<&'a [u8]> {
-    match row.get_ref(index)? {
-        rusqlite::types::ValueRef::Text(bytes) => Ok(bytes),
-        other => Err(rusqlite::Error::InvalidColumnType(
-            index,
-            row.as_ref().column_name(index)?.to_owned(),
-            other.data_type(),
-        )),
-    }
-}
-
-fn tag_ranges(
-    conn: &rusqlite::Connection,
-    filter: &str,
-    args: &[i64],
-) -> Result<(TagTable, TagRanges), Error> {
-    let mut table = TagTable::default();
-    let mut ranges = TagRanges::default();
-    let mut dictionary = FastMap::<Box<[u8]>, usize>::default();
-    let mut stmt = conn.prepare(&format!(
-        "SELECT image_id,tag_id FROM effective_tag_mat{filter} ORDER BY image_id,tag_id"
-    ))?;
-    let mut rows = stmt.query(params_from_iter(args))?;
-    let mut image = String::new();
-    let mut start = 0;
-    let mut previous = 0..0;
-    while let Some(row) = rows.next()? {
-        if image.as_bytes() != text_bytes(row, 0)? {
-            if start < table.slots.len() {
-                previous = start..table.slots.len();
-                ranges.insert(std::mem::take(&mut image), previous.clone());
-            }
-            image = row.get(0)?;
-            start = table.slots.len();
-        }
-        let tag = text_bytes(row, 1)?;
-        // Neighbouring images often carry the same tags. Compare the previous
-        // slot before hashing and decode the UTF-8 only for new dictionary keys.
-        let offset = table.slots.len() - start;
-        let matched = table.slots[previous.clone()]
-            .get(offset)
-            .copied()
-            .filter(|&slot| table.names[slot].as_bytes() == tag);
-        let slot = match matched.or_else(|| dictionary.get(tag).copied()) {
-            Some(slot) => slot,
-            None => {
-                let slot = table.names.len();
-                table.names.push(row.get(1)?);
-                dictionary.insert(tag.into(), slot);
-                slot
-            }
-        };
-        table.slots.push(slot);
-    }
-    if start < table.slots.len() {
-        ranges.insert(image, start..table.slots.len());
-    }
-    Ok((table, ranges))
-}
-
 /// Inventory rows, newest first: every image, or only those the change log names after `since`.
 /// Sources keep their insertion order either way, since a set is recognized from the first match.
 fn read_images(
@@ -509,8 +383,7 @@ fn read_images(
         })
     };
     let args: Vec<i64> = since.into_iter().collect();
-    let (table, mut ranges) = tag_ranges(conn, &only("WHERE", "image_id"), &args)?;
-    let table = Arc::new(table);
+    let mut memberships = tags::Memberships::read(conn, &only("WHERE", "image_id"), &args)?;
     let mut folders = FastMap::<String, Vec<String>>::default();
     {
         let mut stmt = conn.prepare(&format!(
@@ -556,12 +429,7 @@ fn read_images(
                 })
                 .collect();
             Ok(ProviderImage {
-                tags: ranges
-                    .remove(&id)
-                    .map_or_else(ProviderTags::default, |range| ProviderTags {
-                        table: Some(table.clone()),
-                        range,
-                    }),
+                tags: memberships.take(&id),
                 folders: folders.remove(&id).unwrap_or_default(),
                 set: super::image_set::recognize(&records, name),
                 id,
@@ -585,30 +453,6 @@ fn read_images(
 mod tests {
     use super::*;
     use crate::library::SafeModeScope;
-
-    #[test]
-    fn streamed_memberships_round_trip_arbitrary_text_and_share_tag_slots() {
-        let db = rusqlite::Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE effective_tag_mat(image_id TEXT,tag_id TEXT,PRIMARY KEY(image_id,tag_id)) WITHOUT ROWID").unwrap();
-        let tags = ["", "a\0b", "quote\"slash\\", "é"];
-        for image in ["one", "two"] {
-            for tag in tags {
-                db.execute("INSERT INTO effective_tag_mat VALUES(?1,?2)", [image, tag])
-                    .unwrap();
-            }
-        }
-        let (table, ranges) = tag_ranges(&db, "", &[]).unwrap();
-        assert_eq!(
-            table.slots[ranges["one"].clone()],
-            table.slots[ranges["two"].clone()]
-        );
-        assert_eq!(table.names.len(), tags.len());
-        let found: BTreeSet<_> = table.slots[ranges["one"].clone()]
-            .iter()
-            .map(|&slot| table.names[slot].as_str())
-            .collect();
-        assert_eq!(found, tags.into_iter().collect());
-    }
 
     #[test]
     fn an_old_cache_entry_marked_adult_is_sealed_under_every_scope() {

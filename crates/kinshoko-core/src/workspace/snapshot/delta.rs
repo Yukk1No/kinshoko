@@ -10,7 +10,7 @@ use std::sync::Arc;
 pub(super) struct Online {
     pub(super) images: Images,
     pub(super) vocabulary: std::sync::Arc<Vocabulary>,
-    pub(super) chunks: wall_index::Chunks,
+    pub(super) chunks: wall_index::Staged,
     pub(super) veto: Veto,
     /// `None` for a library without a complete change log; it is read in full every time.
     pub(super) cursor: Option<ChangeCursor>,
@@ -129,7 +129,7 @@ impl Seals {
     }
 }
 
-type Patched = (Images, wall_index::Chunks, Veto);
+type Patched = (Images, wall_index::Staged, Veto);
 
 fn patch(
     prior: &Provider,
