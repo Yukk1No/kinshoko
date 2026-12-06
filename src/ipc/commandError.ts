@@ -9,7 +9,7 @@ import type { StoredReason } from "../bindings/StoredReason";
 import { metadata, type ErrorFamily } from "../bindings/commands/errorMetadata";
 
 export type { CommandError };
-export type CommandErrorCode = CommandError["code"];
+type CommandErrorCode = CommandError["code"];
 
 type Params = Record<string, string | number | CommandError>;
 // 错误代码是运行时的值；每个代码都有文案由 commandError.test.ts 在类型检查时核对。
@@ -17,7 +17,7 @@ const t = (key: string, params?: Params): string =>
   (i18n.t as (key: string, options?: object) => string)(`errors:${key}`, params);
 
 /** 参考图此刻取不到的原因。 */
-export function unavailableReasonText(reason: UnavailableReason): string {
+function unavailableReasonText(reason: UnavailableReason): string {
   switch (reason.kind) {
     case "libraryUnavailable":
       return t("unavailable.libraryUnavailable", { cause: describeCommandError(reason.cause) });
@@ -27,8 +27,6 @@ export function unavailableReasonText(reason: UnavailableReason): string {
       return t(`unavailable.${reason.kind}`);
   }
 }
-const unavailable = unavailableReasonText;
-
 /** 系统没能注册快捷键的原因。 */
 export function hotkeyFailureText(failure: HotkeyFailure): string {
   return failure.kind === "refused" ? t("hotkey.refused", { detail: failure.detail }) : t(`hotkey.${failure.kind}`);
@@ -86,15 +84,15 @@ export function describeCommandError(error: CommandError): string {
         members: error.members
           .map((m) =>
             m.member === null
-              ? unavailable(m.reason)
-              : t("memberUnavailable", { member: m.member, reason: unavailable(m.reason) }),
+              ? unavailableReasonText(m.reason)
+              : t("memberUnavailable", { member: m.member, reason: unavailableReasonText(m.reason) }),
           )
           .join(t("memberSeparator")),
       });
     case "shortcutUsedBy":
       return t("shortcutUsedBy", { action: t(`shortcutAction.${error.action}`) });
     case "captureSourceUnavailable":
-      return unavailable(error.reason);
+      return unavailableReasonText(error.reason);
     case "settingsRollbackIncomplete":
       return t(error.journalKept ? "settingsRollbackJournalKept" : "settingsRollbackIncomplete", {
         cause: describeCommandError(error.cause),

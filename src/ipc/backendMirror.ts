@@ -31,7 +31,7 @@ export type BackendMirror<Key extends string, Value> = {
   accept: (key: Key, value: Value) => void;
 };
 
-export type BackendMirrorOptions<Key extends string, Value> = {
+type BackendMirrorOptions<Key extends string, Value> = {
   read: (key: Key) => Promise<Value>;
   /**
    * 有订阅者时挂后端事件；返回退订函数（可以是 Promise，与 Tauri 的 listen 相同）。

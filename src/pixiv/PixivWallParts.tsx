@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDownToLine,
@@ -63,6 +64,95 @@ export function CommandMenuItems<Target>({ commands }: CommandMenuItemsProps<Tar
         </Fragment>
       ))}
     </>
+  );
+}
+
+type MenuWorkTarget = { work: PixivWork; busy: boolean };
+type RowOptions<Target> = Pick<CommandSpec<Target>, "group" | "kbd" | "when" | "disabled">;
+
+/** 一件作品与托盘页共用的菜单状态：打开、收图与在 pixiv 打开的行都从这一份真相画。 */
+type SharedWorkMenuTarget = MenuWorkTarget & {
+  open: (() => void) | null;
+  openCollected: (() => void) | null;
+  collectable: boolean;
+  allCollected: boolean;
+  unverified: boolean;
+  collectLabel: string;
+  collectOptions: CollectOptions;
+  collect: (options: CollectOptions) => void;
+};
+
+/** 菜单表项的统一构造：表现字段在前，可见性、禁用与按键留在 `options`。 */
+const pixivRow = <Target>(
+  id: string,
+  label: string,
+  rowIcon: ReactNode,
+  run: (target: Target) => void,
+  options: RowOptions<Target> = {},
+): PixivCommand<Target> => ({ id, label, icon: rowIcon, run, ...options });
+
+const openRows = <Target extends SharedWorkMenuTarget>(t: TFunction<"subscriptions">): PixivCommand<Target>[] => [
+  pixivRow("open", t("browse.open"), icon(Maximize), (x) => x.open?.(), {
+    group: "open",
+    kbd: "Enter",
+    when: (x) => x.open !== null,
+  }),
+  pixivRow("openCollected", t("browse.openCollected"), icon(Images), (x) => x.openCollected?.(), {
+    group: "open",
+    when: (x) => x.openCollected !== null,
+  }),
+];
+
+/** “收图 / 再收一次 / 收到别处”三行；页上后两行互斥，单行原来的先后不变。 */
+const collectRows = <Target extends SharedWorkMenuTarget>(
+  t: TFunction<"subscriptions">,
+  target: Target,
+): PixivCommand<Target>[] => [
+  pixivRow("collect", target.collectLabel, icon(ArrowDownToLine), (x) => x.collect(x.collectOptions), {
+    group: "collect",
+    when: (x) => x.collectable && !x.allCollected,
+    disabled: (x) => x.busy,
+  }),
+  pixivRow("collectAgain", t("browse.collectAgain"), icon(RotateCw), (x) => x.collect({ again: true }), {
+    group: "collect",
+    when: (x) => x.collectable && (x.allCollected || x.unverified),
+    disabled: (x) => x.busy,
+  }),
+  pixivRow("collectElsewhere", t("browse.collectElsewhere"), icon(FolderInput), (x) => x.collect({ choose: true }), {
+    group: "collect",
+    when: (x) => x.collectable,
+    disabled: (x) => x.busy,
+  }),
+];
+
+const openOnPixivRow = <Target extends SharedWorkMenuTarget>(t: TFunction<"subscriptions">): PixivCommand<Target> =>
+  pixivRow(
+    "openOnPixiv",
+    t("browse.openOnPixiv"),
+    icon(ExternalLink),
+    (x) => window.open(x.work.pageUrl, "_blank", "noreferrer"),
+    { group: "pixiv" },
+  );
+
+/** 一张动作表画完的右键菜单壳：墙上几种对象的菜单只差定位标签与表项。 */
+function CommandPointerMenu<Target>({
+  point,
+  label,
+  commands,
+  onClose,
+  children,
+}: {
+  point: Point;
+  label: string;
+  commands: readonly ResolvedCommand<PixivCommand<Target>>[];
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <PointerMenu point={point} label={label} onClose={onClose}>
+      <CommandMenuItems commands={commands} />
+      {children}
+    </PointerMenu>
   );
 }
 
@@ -167,15 +257,12 @@ function BlankMenu({
   children?: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
-  const table: PixivCommand<null>[] = [
-    { id: "selectAll", label: t("browse.selectAll"), icon: icon(Checkbox), kbd: "Ctrl A", run: onSelectAll },
-  ];
+  const table = [pixivRow<null>("selectAll", t("browse.selectAll"), icon(Checkbox), onSelectAll, { kbd: "Ctrl A" })];
   const { commands } = useWallCommands(table, null);
   return (
-    <PointerMenu point={point} label={t("browse.wall")} onClose={onClose}>
-      <CommandMenuItems commands={commands} />
+    <CommandPointerMenu point={point} label={t("browse.wall")} commands={commands} onClose={onClose}>
       {children}
-    </PointerMenu>
+    </CommandPointerMenu>
   );
 }
 
@@ -199,45 +286,38 @@ function WorksMenu({
   const can = () => !!onCollectMany;
   const locked = () => batching;
   const table: PixivCommand<PixivWork[]>[] = [
-    {
-      id: "favorite",
-      label: t("browse.favorite"),
-      icon: icon(Heart),
+    pixivRow("favorite", t("browse.favorite"), icon(Heart), (target) => onCollectMany?.(target, "favorite"), {
       when: can,
       disabled: locked,
-      run: (target) => onCollectMany?.(target, "favorite"),
-    },
-    {
-      id: "collect",
-      label: t("browse.collect"),
-      icon: icon(ArrowDownToLine),
+    }),
+    pixivRow("collect", t("browse.collect"), icon(ArrowDownToLine), (target) => onCollectMany?.(target, "collect"), {
       when: can,
       disabled: locked,
-      run: (target) => onCollectMany?.(target, "collect"),
-    },
-    {
-      id: "collectElsewhere",
-      label: t("browse.collectElsewhere"),
-      icon: icon(FolderInput),
-      when: can,
-      disabled: locked,
-      run: (target) => onCollectMany?.(target, "collect", { choose: true }),
-    },
+    }),
+    pixivRow(
+      "collectElsewhere",
+      t("browse.collectElsewhere"),
+      icon(FolderInput),
+      (target) => onCollectMany?.(target, "collect", { choose: true }),
+      { when: can, disabled: locked },
+    ),
   ];
   const { commands } = useWallCommands(table, works);
   return (
-    <PointerMenu point={point} label={t("browse.selectedWorks", { count: works.length })} onClose={onClose}>
-      <CommandMenuItems commands={commands} />
+    <CommandPointerMenu
+      point={point}
+      label={t("browse.selectedWorks", { count: works.length })}
+      commands={commands}
+      onClose={onClose}
+    >
       {children}
-    </PointerMenu>
+    </CommandPointerMenu>
   );
 }
 
 /** 一件作品的菜单对象：作品与它眼下的收藏、收图、关注状态。 */
-type WorkMenuTarget = {
-  work: PixivWork;
+type WorkMenuTarget = SharedWorkMenuTarget & {
   state: WorkState;
-  busy: boolean;
   bookmarking: boolean;
   following: boolean | null;
   followLocked: boolean;
@@ -269,6 +349,8 @@ function SingleWorkMenu({
   const openCollected = useOpenCollectedContext();
   const state = workState(work, collected, feedback?.bookmarked(work) ?? work.bookmarked);
   const following = feedback ? (feedback.followed(work.artist.userId) ?? work.followed) : null;
+  // 收好的图从墙上这一格飞向图库图标：点下去时才找这一格。
+  const card = () => document.querySelector(`.pw-card[data-work="${CSS.escape(work.id)}"]`);
   const target: WorkMenuTarget = {
     work,
     state,
@@ -276,117 +358,71 @@ function SingleWorkMenu({
     bookmarking: feedback?.bookmarkPending(work.id) ?? false,
     following,
     followLocked: !feedback || feedback.followPending(work.artist.userId),
+    open: () => onOpen(work),
+    openCollected: openCollected && state.held ? () => openCollected?.(workTarget(work)) : null,
+    collectable: !!onCollect && !state.animation,
+    allCollected: state.allCollected,
+    unverified: state.unverified,
+    collectLabel: state.partial
+      ? t("browse.collectRest", { count: state.pages - state.collectedPages })
+      : t("browse.collect"),
+    collectOptions: { missing: state.partial },
+    collect: (options) => onCollect?.(work, { ...options, from: card() }),
   };
   const done = (x: WorkMenuTarget) => x.state.allCollected && x.state.bookmarked;
-  const collectable = (x: WorkMenuTarget) => !!onCollect && !x.state.animation;
-  const isBusy = (x: WorkMenuTarget) => x.busy;
-  // 收好的图从墙上这一格飞向图库图标：点下去时才找这一格。
-  const card = (x: WorkMenuTarget) => document.querySelector(`.pw-card[data-work="${CSS.escape(x.work.id)}"]`);
-  const collect = (x: WorkMenuTarget, options: CollectOptions) => onCollect?.(x.work, { ...options, from: card(x) });
   const table: PixivCommand<WorkMenuTarget>[] = [
-    {
-      id: "open",
-      group: "open",
-      label: t("browse.open"),
-      icon: icon(Maximize),
-      kbd: "Enter",
-      run: (x) => onOpen(x.work),
-    },
-    {
-      id: "openCollected",
-      group: "open",
-      label: t("browse.openCollected"),
-      icon: icon(Images),
-      when: (x) => !!openCollected && x.state.held,
-      run: (x) => openCollected?.(workTarget(x.work)),
-    },
-    {
-      id: "favorite",
-      group: "collect",
-      label: done(target) ? t("browse.favorited") : t("browse.favorite"),
-      icon: icon(Heart),
-      when: collectable,
-      disabled: (x) => x.busy || done(x) || x.bookmarking,
-      run: (x) => collect(x, { bookmark: true }),
-    },
-    {
-      id: "collect",
-      group: "collect",
-      label: state.partial
-        ? t("browse.collectRest", { count: state.pages - state.collectedPages })
-        : t("browse.collect"),
-      icon: icon(ArrowDownToLine),
-      when: (x) => collectable(x) && !x.state.allCollected,
-      disabled: isBusy,
-      run: (x) => collect(x, { missing: x.state.partial }),
-    },
-    {
-      id: "collectAgain",
-      group: "collect",
-      label: t("browse.collectAgain"),
-      icon: icon(RotateCw),
-      when: (x) => collectable(x) && (x.state.allCollected || x.state.unverified),
-      disabled: isBusy,
-      run: (x) => collect(x, { again: true }),
-    },
-    {
-      id: "collectElsewhere",
-      group: "collect",
-      label: t("browse.collectElsewhere"),
-      icon: icon(FolderInput),
-      when: collectable,
-      disabled: isBusy,
-      run: (x) => collect(x, { choose: true }),
-    },
-    {
-      id: "unbookmark",
-      group: "collect",
-      label: t("browse.unbookmark"),
-      icon: icon(Heart),
-      when: (x) => collectable(x) && !!feedback && x.state.bookmarked,
-      disabled: (x) => x.bookmarking,
-      run: (x) => void feedback?.unbookmark(x.work),
-    },
-    {
-      id: "openOnPixiv",
+    ...openRows<WorkMenuTarget>(t),
+    pixivRow<WorkMenuTarget>(
+      "favorite",
+      done(target) ? t("browse.favorited") : t("browse.favorite"),
+      icon(Heart),
+      (x) => x.collect({ bookmark: true }),
+      {
+        group: "collect",
+        when: (x) => x.collectable,
+        disabled: (x) => x.busy || done(x) || x.bookmarking,
+      },
+    ),
+    ...collectRows(t, target),
+    pixivRow<WorkMenuTarget>(
+      "unbookmark",
+      t("browse.unbookmark"),
+      icon(Heart),
+      (x) => void feedback?.unbookmark(x.work),
+      {
+        group: "collect",
+        when: (x) => x.collectable && !!feedback && x.state.bookmarked,
+        disabled: (x) => x.bookmarking,
+      },
+    ),
+    openOnPixivRow<WorkMenuTarget>(t),
+    pixivRow<WorkMenuTarget>("viewArtist", t("browse.viewArtist"), icon(User), (x) => onArtist?.(x.work.artist), {
       group: "pixiv",
-      label: t("browse.openOnPixiv"),
-      icon: icon(ExternalLink),
-      run: (x) => window.open(x.work.pageUrl, "_blank", "noreferrer"),
-    },
-    {
-      id: "viewArtist",
-      group: "pixiv",
-      label: t("browse.viewArtist"),
-      icon: icon(User),
       when: () => !!onArtist,
-      run: (x) => onArtist?.(x.work.artist),
-    },
-    {
-      id: "follow",
-      group: "pixiv",
-      label: following ? t("browse.unfollow") : t("browse.follow"),
-      icon: following ? icon(UserMinus) : icon(UserPlus),
-      when: (x) => !!feedback && x.following !== null,
-      disabled: (x) => x.followLocked,
-      run: (x) => void feedback?.setFollow(x.work.artist, !x.following),
-    },
+    }),
+    pixivRow<WorkMenuTarget>(
+      "follow",
+      following ? t("browse.unfollow") : t("browse.follow"),
+      following ? icon(UserMinus) : icon(UserPlus),
+      (x) => void feedback?.setFollow(x.work.artist, !x.following),
+      { group: "pixiv", when: (x) => !!feedback && x.following !== null, disabled: (x) => x.followLocked },
+    ),
   ];
   const { commands } = useWallCommands(table, target);
   return (
-    <PointerMenu
+    <CommandPointerMenu
       point={point}
       label={t("browse.work", { title: work.title, artist: work.artist.name })}
+      commands={commands}
       onClose={onClose}
     >
-      <CommandMenuItems commands={commands} />
       {children}
-    </PointerMenu>
+    </CommandPointerMenu>
   );
 }
 
 /** 托盘里几页的菜单对象。 */
-type PageMenuTarget = { work: PixivWork; pages: number[]; busy: boolean; allCollected: boolean };
+type PageMenuTarget = SharedWorkMenuTarget & { pages: number[] };
 
 /**
  * 托盘里的页（#734）：只对这几页收图，不写 pixiv 收藏（pixiv 收藏是整件作品的事，在这一摞上做）。一页时有打开；
@@ -417,87 +453,43 @@ function PageMenu({
   const openCollected = useOpenCollectedContext();
   const single = pages.length === 1;
   // 旧版多页记录不知道收的是哪几页：页上按没收处理，也不按页跳到图库。
+  const allCollected = pages.every((page) => pageCollected(collected, work.pages[page].sourcePage));
+  // 收好的图从托盘里的第一页飞向图库图标：点下去时才找这一格。
+  const from = () =>
+    [...document.querySelectorAll<HTMLElement>(".pw-card.is-tray-page")].find(
+      (el) => el.dataset.work === work.id && el.dataset.page === String(pages[0]),
+    ) ?? null;
   const target: PageMenuTarget = {
     work,
     pages,
     busy,
-    allCollected: pages.every((page) => pageCollected(collected, work.pages[page].sourcePage)),
+    allCollected,
+    open: single ? () => onOpen(work, pages[0]) : null,
+    openCollected: openCollected && single && allCollected ? () => openCollected?.(pageTarget(work, pages[0])) : null,
+    collectable: !!onCollect,
+    unverified: false,
+    collectLabel: single ? t("browse.collectPage") : t("browse.collect"),
+    collectOptions: {},
+    collect: (options) => onCollect?.(work, { pages, ...options, from: from() }),
   };
-  // 收好的图从托盘里的第一页飞向图库图标：点下去时才找这一格。
-  const from = (x: PageMenuTarget) =>
-    [...document.querySelectorAll<HTMLElement>(".pw-card.is-tray-page")].find(
-      (el) => el.dataset.work === x.work.id && el.dataset.page === String(x.pages[0]),
-    ) ?? null;
-  const collect = (x: PageMenuTarget, options: CollectOptions) =>
-    onCollect?.(x.work, { pages: x.pages, ...options, from: from(x) });
-  const canCollect = () => !!onCollect;
-  const isBusy = (x: PageMenuTarget) => x.busy;
   const table: PixivCommand<PageMenuTarget>[] = [
-    {
-      id: "open",
-      group: "open",
-      label: t("browse.open"),
-      icon: icon(Maximize),
-      kbd: "Enter",
-      when: () => single,
-      run: (x) => onOpen(x.work, x.pages[0]),
-    },
-    {
-      id: "openCollected",
-      group: "open",
-      label: t("browse.openCollected"),
-      icon: icon(Images),
-      when: (x) => !!openCollected && single && x.allCollected,
-      run: (x) => openCollected?.(pageTarget(x.work, x.pages[0])),
-    },
-    {
-      id: "collectAgain",
-      group: "collect",
-      label: t("browse.collectAgain"),
-      icon: icon(RotateCw),
-      when: (x) => canCollect() && x.allCollected,
-      disabled: isBusy,
-      run: (x) => collect(x, { again: true }),
-    },
-    {
-      id: "collect",
-      group: "collect",
-      label: single ? t("browse.collectPage") : t("browse.collect"),
-      icon: icon(ArrowDownToLine),
-      when: (x) => canCollect() && !x.allCollected,
-      disabled: isBusy,
-      run: (x) => collect(x, {}),
-    },
-    {
-      id: "collectElsewhere",
-      group: "collect",
-      label: t("browse.collectElsewhere"),
-      icon: icon(FolderInput),
-      when: canCollect,
-      disabled: isBusy,
-      run: (x) => collect(x, { choose: true }),
-    },
-    {
-      id: "openOnPixiv",
-      group: "pixiv",
-      label: t("browse.openOnPixiv"),
-      icon: icon(ExternalLink),
-      run: (x) => window.open(x.work.pageUrl, "_blank", "noreferrer"),
-    },
+    ...openRows<PageMenuTarget>(t),
+    ...collectRows(t, target),
+    openOnPixivRow<PageMenuTarget>(t),
   ];
   const { commands } = useWallCommands(table, target);
   return (
-    <PointerMenu
+    <CommandPointerMenu
       point={point}
       label={
         single
           ? t("browse.pageCard", { title: work.title, page: work.pages[pages[0]].sourcePage + 1 })
           : t("browse.selectedPages", { count: pages.length })
       }
+      commands={commands}
       onClose={onClose}
     >
-      <CommandMenuItems commands={commands} />
       {children}
-    </PointerMenu>
+    </CommandPointerMenu>
   );
 }

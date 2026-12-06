@@ -67,7 +67,7 @@ export function ArtistHeroCard({
       : !!subs?.pending(pixivArtistKey(artist.userId)));
   const subscribe = () =>
     void (
-      directoryControl?.subscribeArtist(shownArtist, undefined, { notify: true }) ??
+      directoryControl?.subscribeRows([shownArtist], { notify: true }) ??
       subs?.subscribeArtist(shownArtist, undefined, { notify: true })
     );
   const userUrl = `https://www.pixiv.net/users/${encodeURIComponent(artist.userId)}`;

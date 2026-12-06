@@ -209,33 +209,22 @@ export function ImportResultCard({
           <span>
             {t("imported")} <b>{t("amount", { count: counts.imported })}</b>
           </span>
-          {counts.merged > 0 && (
-            <Tip label={t("mergedHint")} side="top">
-              <span>
-                {t("merged")} <b>{t("amount", { count: counts.merged })}</b>
-              </span>
-            </Tip>
-          )}
-          {counts.refreshed > 0 && (
-            <Tip label={t("refreshedHint")} side="top">
-              <span>
-                {t("refreshed")} <b>{t("amount", { count: counts.refreshed })}</b>
-              </span>
-            </Tip>
-          )}
-          {counts.newVersions > 0 && (
-            <Tip label={t("newVersionsHint")} side="top">
-              <span>
-                {t("newVersions")} <b>{t("amount", { count: counts.newVersions })}</b>
-              </span>
-            </Tip>
-          )}
-          {report.eagleMissing > 0 && (
-            <Tip label={t("eagleMissingHint")} side="top">
-              <span>
-                {t("eagleMissing")} <b>{t("amount", { count: report.eagleMissing })}</b>
-              </span>
-            </Tip>
+          {(
+            [
+              ["merged", counts.merged, "mergedHint"],
+              ["refreshed", counts.refreshed, "refreshedHint"],
+              ["newVersions", counts.newVersions, "newVersionsHint"],
+              ["eagleMissing", report.eagleMissing, "eagleMissingHint"],
+            ] as const
+          ).map(
+            ([key, count, hint]) =>
+              count > 0 && (
+                <Tip key={key} label={t(hint)} side="top">
+                  <span>
+                    {t(key)} <b>{t("amount", { count })}</b>
+                  </span>
+                </Tip>
+              ),
           )}
         </p>
       )}

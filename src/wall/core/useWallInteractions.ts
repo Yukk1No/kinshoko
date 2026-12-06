@@ -319,13 +319,12 @@ export function useWallInteractions<T extends WallItem>({
   };
 
   const activateById = (id: string) => {
-    const { position, items, selection: sel, trayIds: curTrayIds } = liveRef.current;
+    const { position, items, selection: sel } = liveRef.current;
     const index = position.get(id);
     const item = index === undefined ? undefined : items[index];
     if (!item || !sel) return;
     interactionRef.current.selectionModel = anchorSelection(interactionRef.current.selectionModel, id);
-    if (!curTrayIds.has(id)) interactionRef.current.lastOpened = id;
-    else interactionRef.current.lastOpened = id;
+    interactionRef.current.lastOpened = id;
     sel.onActivate(item);
   };
   openByIdRef.current = activateById;
