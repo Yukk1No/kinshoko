@@ -43,16 +43,33 @@ impl Library {
 }
 
 pub(super) fn validate(inner: &super::Inner, destination: &SaveDestination) -> Result<(), Error> {
+    validate_held(inner, destination)?;
+    if Library::inspect(&inner.root)?.id != destination.library_id {
+        return Err(Error::SourceChanged);
+    }
+    validate_folder(&inner.readers.get(), destination)
+}
+
+/// [`validate`] without reopening the database at the library's path to confirm its identity.
+/// For preparing an import item, which only writes a private staging file: publication and
+/// the commit run the full [`validate`] first, and a staged file they reject is removed.
+pub(super) fn validate_prepared(
+    inner: &super::Inner,
+    destination: &SaveDestination,
+) -> Result<(), Error> {
+    validate_held(inner, destination)?;
+    validate_folder(&inner.readers.get(), destination)
+}
+
+fn validate_held(inner: &super::Inner, destination: &SaveDestination) -> Result<(), Error> {
     validate_authority(&inner.write_revoked)?;
     if inner.detached {
         return Err(Error::ReadOnlyProvider);
     }
-    if destination.library_id != inner.info.id
-        || Library::inspect(&inner.root)?.id != destination.library_id
-    {
+    if destination.library_id != inner.info.id {
         return Err(Error::SourceChanged);
     }
-    validate_folder(&inner.readers.get(), destination)
+    Ok(())
 }
 
 pub(super) fn validate_folder(

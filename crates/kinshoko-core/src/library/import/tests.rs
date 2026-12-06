@@ -70,3 +70,63 @@ fn folder_imports_overlap_file_flushes_with_bounded_decoding() {
     assert_eq!(prepare_workers(32, 4), (3, 7));
     assert_eq!(prepare_workers(32, 64), (8, 8));
 }
+
+fn ready(index: usize) -> (usize, Prepared) {
+    (index, Prepared::Done(ImportOutcome::EmptyFile, false))
+}
+
+#[test]
+fn a_steady_stream_of_prepared_items_shares_one_batch() {
+    let timing = BatchTiming {
+        gap: Duration::from_millis(300),
+        hold: Duration::from_secs(30),
+    };
+    let (sender, results) = std::sync::mpsc::sync_channel(COMMIT_WINDOW);
+    let feeder = std::thread::spawn(move || {
+        for index in 0..6 {
+            sender.send(ready(index)).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
+    let started = Instant::now();
+    let batch = collect_batch(&results, &mut Default::default(), 0, 40, timing);
+    feeder.join().unwrap();
+    // The stream outlasts one gap; no pause between two items reaches it.
+    assert!(started.elapsed() > timing.gap);
+    assert_eq!(batch.len(), 6);
+}
+
+#[test]
+fn a_pause_or_the_hold_ends_a_batch() {
+    let paused = BatchTiming {
+        gap: Duration::from_millis(50),
+        hold: Duration::from_secs(30),
+    };
+    let (sender, results) = std::sync::mpsc::sync_channel(COMMIT_WINDOW);
+    sender.send(ready(0)).unwrap();
+    sender.send(ready(1)).unwrap();
+    let batch = collect_batch(&results, &mut Default::default(), 0, 40, paused);
+    assert_eq!(
+        batch.len(),
+        2,
+        "the sender is still open, so only the pause ends it"
+    );
+
+    let held = BatchTiming {
+        gap: Duration::from_secs(30),
+        hold: Duration::from_millis(100),
+    };
+    let feeder = std::thread::spawn(move || {
+        let mut index = 2;
+        while sender.send(ready(index)).is_ok() {
+            index += 1;
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    let started = Instant::now();
+    let batch = collect_batch(&results, &mut Default::default(), 2, 1000, held);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(!batch.is_empty() && batch.len() < BATCH_ITEMS);
+    drop(results);
+    feeder.join().unwrap();
+}

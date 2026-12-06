@@ -43,8 +43,6 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 // Small jobs retain their per-item crash boundary. Large jobs amortize both FULL commits.
 const IMMEDIATE_ITEMS: usize = 8;
 const BATCH_ITEMS: usize = 32;
-const BATCH_BYTES: u64 = 32 * 1024 * 1024;
-const BATCH_WAIT: Duration = Duration::from_millis(24);
 const STALE_EVERY: Duration = Duration::from_millis(500);
 
 /// 一次导入任务各阶段累计的耗时（#120）。供性能检查（`examples/import_stages.rs`）读取，
@@ -323,7 +321,7 @@ fn run(
     std::thread::scope(|scope| {
         // 已准备好、还没轮到提交的项有上限：序号超过“已提交 + 窗口”的项先等提交跟上再准备。
         // 前面某一项特别慢时，后面的项也不会全部提前暂存（内存与取消时要撤回的暂存都有上限）。
-        let window = decoders * IN_FLIGHT_PER_DECODER;
+        let window = COMMIT_WINDOW;
         let (sender, results) = std::sync::mpsc::sync_channel(window);
         let (files, next, progress_gate) = (&files, &next, &progress_gate);
         let handles: Vec<_> = contexts
@@ -366,7 +364,7 @@ fn run(
         let mut waiting = std::collections::BTreeMap::new();
         let mut committed = 0;
         while committed < files.len() && !cancel.load(Ordering::SeqCst) {
-            let batch = collect_batch(&results, &mut waiting, committed, files.len(), window);
+            let batch = collect_batch(&results, &mut waiting, committed, files.len(), BATCH_TIMING);
             if batch.is_empty() || cancel.load(Ordering::SeqCst) {
                 for item in batch {
                     item.discard(inner);

@@ -28,8 +28,8 @@ fn savepoint(tx: &rusqlite::Connection, sql: &str) -> rusqlite::Result<()> {
 
 pub(super) fn already_stored(inner: &Inner, sha: &str) -> bool {
     let conn = inner.readers.get();
-    conn.query_row("SELECT 1 FROM image WHERE sha256 = ?1", [sha], |_| Ok(()))
-        .optional()
+    conn.prepare_cached("SELECT 1 FROM image WHERE sha256 = ?1")
+        .and_then(|mut stmt| stmt.query_row([sha], |_| Ok(())).optional())
         .ok()
         .flatten()
         .is_some()
