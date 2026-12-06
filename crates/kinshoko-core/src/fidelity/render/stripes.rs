@@ -203,7 +203,7 @@ impl Band {
                 .resize(&src, &mut dst, &options)
                 .map_err(|e| e.to_string())?;
             let table = output_table();
-            for pixel in scratch.band.chunks_exact(4) {
+            for pixel in scratch.band.as_chunks::<4>().0 {
                 self.rgb.extend_from_slice(&[
                     table[pixel[0] as usize],
                     table[pixel[1] as usize],
@@ -275,7 +275,7 @@ pub(super) fn render(
             if decoded.data().len() != input.width as usize * 3 {
                 return Err("invalid RGB row".into());
             }
-            for rgb in decoded.data().chunks_exact(3) {
+            for rgb in decoded.data().as_chunks::<3>().0 {
                 block.extend_from_slice(&[
                     table[rgb[0] as usize],
                     table[rgb[1] as usize],

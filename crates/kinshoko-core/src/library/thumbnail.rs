@@ -81,6 +81,10 @@ struct Derivative {
 static PUBLISH: Mutex<()> = Mutex::new(());
 
 impl Derivative {
+    fn into_bytes(self) -> (&'static str, Vec<u8>) {
+        (media_type(&self.bytes), self.bytes)
+    }
+
     fn materialize(self, inner: &Inner, image_id: &str) -> Result<PathBuf, Error> {
         let _publication = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
         if !inner.original_path(image_id)?.is_file() {
@@ -94,21 +98,24 @@ impl Derivative {
 }
 
 impl crate::session::ImageAccess {
-    pub fn thumbnail_bytes(&self, target_px: u32) -> Result<(PathBuf, Vec<u8>), Error> {
+    fn grid(&self, target_px: u32) -> Result<Derivative, Error> {
         let px = requested_grid_tier(target_px);
-        let image = cached(
+        cached(
             &self.library().inner,
             &self.image_id,
             &px.to_string(),
             px,
             Some(&self.sha256),
-        )?;
-        Ok((image.path, image.bytes))
+        )
+    }
+
+    pub fn thumbnail_bytes(&self, target_px: u32) -> Result<(&'static str, Vec<u8>), Error> {
+        Ok(self.grid(target_px)?.into_bytes())
     }
 
     /// Viewer reads inside WorkspaceSession::read_image. Only consumers needing a real
     /// filesystem path materialize a compatibility file.
-    pub fn display_bytes(&self, fit: Option<u32>) -> Result<(PathBuf, Vec<u8>), Error> {
+    pub fn display_bytes(&self, fit: Option<u32>) -> Result<(&'static str, Vec<u8>), Error> {
         let inner = &self.library().inner;
         let conn = inner.readers.get();
         inner.require_visible(&conn, &self.image_id)?;
@@ -130,7 +137,7 @@ impl crate::session::ImageAccess {
                     px,
                     Some(&self.sha256),
                 )?;
-                return Ok((image.path, image.bytes));
+                return Ok(image.into_bytes());
             }
         }
         let (description, sha, path) = colour::get(inner, &self.image_id)?;
@@ -139,15 +146,15 @@ impl crate::session::ImageAccess {
         }
         if description.needs_sdr_derivative() {
             let image = cached(inner, &self.image_id, "full", u32::MAX, Some(&sha))?;
-            return Ok((image.path, image.bytes));
+            return Ok(image.into_bytes());
         }
         let bytes = std::fs::read(&path)?;
-        Ok((path, bytes))
+        Ok((media_type(&bytes), bytes))
     }
 
     pub fn thumbnail(&self, target_px: u32) -> Result<PathBuf, Error> {
-        let (path, bytes) = self.thumbnail_bytes(target_px)?;
-        Derivative { path, bytes }.materialize(&self.library().inner, &self.image_id)
+        self.grid(target_px)?
+            .materialize(&self.library().inner, &self.image_id)
     }
 }
 
@@ -181,13 +188,12 @@ pub(super) fn store_grid(
     if !cleanup::original_exists(root, sha)? {
         return Ok(());
     }
-    pack(root).put(
-        &format!("{sha}-{px}"),
-        &rendered.bytes,
-        0,
-        None,
-        &Default::default(),
-    )?;
+    let pack = pack(root);
+    let key = format!("{sha}-{px}");
+    if pack.get(&key).is_some() {
+        return Ok(());
+    }
+    pack.put(&key, &rendered.bytes, 0, None, &Default::default())?;
     Ok(())
 }
 

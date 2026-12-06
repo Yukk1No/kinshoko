@@ -112,9 +112,15 @@ fn cold_png_peak_working_set_and_time() {
         let started = Instant::now();
         let bytes = fs::read(std::env::var_os(INPUT).unwrap()).unwrap();
         let source = inspect(&bytes).unwrap().unwrap();
+        let _permit = budget::reserve_decode(&source, None).unwrap();
         let image = if mode == "u16" {
             assert!(stripes::plain_rgb_png(&bytes, &source, DEFAULT_DOWNSCALE));
-            render_sdr(&bytes, 384, DEFAULT_DOWNSCALE).unwrap()
+            stripes::render(&bytes, &source, &[384], DEFAULT_DOWNSCALE)
+                .unwrap()
+                .pop()
+                .unwrap()
+                .unwrap()
+                .unwrap()
         } else {
             render_float(&bytes, &source, &[384], DEFAULT_DOWNSCALE)
                 .unwrap()

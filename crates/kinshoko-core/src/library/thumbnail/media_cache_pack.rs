@@ -269,7 +269,7 @@ impl MediaCachePack {
                     if e.kind() == io::ErrorKind::PermissionDenied
                         || e.raw_os_error() == Some(32) =>
                 {
-                    ()
+                    // The savepoint rolls back when dropped. Retry the queued ID on the next write.
                 }
                 Err(e) => return Err(e),
             }
@@ -473,7 +473,9 @@ impl MediaCachePack {
         })
     }
     fn reap(&self, db: &Connection) -> io::Result<()> {
-        let mut stmt = db.prepare("SELECT id FROM retired").map_err(sql)?;
+        let mut stmt = db
+            .prepare("SELECT id FROM retired WHERE id NOT IN (SELECT id FROM segment)")
+            .map_err(sql)?;
         let ids = stmt
             .query_map([], |r| r.get::<_, String>(0))
             .map_err(sql)?

@@ -64,12 +64,16 @@ impl ImageCache {
         Ok(())
     }
     pub fn get(&self, key: &str) -> Option<Vec<u8>> {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let generation = self.epoch();
         if self.dir.join("purge.pending").try_exists().ok()? {
             return None;
         }
         let key = format!("{:x}", Sha256::digest(key.as_bytes()));
         let bytes = self.pack.get(&key)?;
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.epoch != generation {
+            return None;
+        }
         state.reads.insert(key, timestamp());
         Some(bytes)
     }

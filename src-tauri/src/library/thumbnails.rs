@@ -47,7 +47,7 @@ pub(super) fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> 
         // `full`：1:1 与放大时显示的文件（Library::display，ADR-0005）。看图界面只用这条路，
         // 不直接读原文件——动图、HDR、Chromium 不能精确表示的 ICC 与 CMYK 要换成 sdr 派生图。
         // `fit-<像素>`：查看器缩小显示（适应窗口等）的精确尺寸派生图（Library::display_scaled，#47）。
-        let (path, bytes) = if px == "full" {
+        let (mime, bytes) = if px == "full" {
             access.display_bytes(None).map_err(|_| NotFound)?
         } else if let Some(fit) = px.strip_prefix("fit-") {
             let fit = fit.parse::<u32>().map_err(|_| NotFound)?;
@@ -59,9 +59,9 @@ pub(super) fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> 
         if logged {
             took("缩略图：取文件（含生成）", reading, None);
         }
-        Ok::<_, NotFound>((path, bytes))
+        Ok::<_, NotFound>((mime, bytes))
     });
-    let Ok((path, bytes)) = read else {
+    let Ok((mime, bytes)) = read else {
         return not_found();
     };
     if logged {
@@ -69,7 +69,7 @@ pub(super) fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> 
     }
     Response::builder()
         .header(header::CACHE_CONTROL, "no-store")
-        .header(header::CONTENT_TYPE, image_content_type(&path))
+        .header(header::CONTENT_TYPE, mime)
         .body(bytes)
         .expect("响应合法")
 }
@@ -80,16 +80,6 @@ struct NotFound;
 impl From<WorkspaceLensError> for NotFound {
     fn from(_: WorkspaceLensError) -> Self {
         Self
-    }
-}
-
-/// 派生图按来源分档存为无损 WebP 或 16 位 PNG（#45）。
-pub fn image_content_type(path: &std::path::Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()) {
-        Some("png") => "image/png",
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        _ => "image/webp",
     }
 }
 
@@ -210,7 +200,7 @@ mod tests {
     fn a_visible_image_is_served_with_its_content_type_on_both_paths() {
         let f = Fixture::new();
         let image = f.import(10);
-        let expected = image_content_type(&f.library.display(&image).unwrap().path);
+        let expected = "image/png";
         // 第一次走加锁路径并发布快照，第二次按快照放行：两次答得一样。
         for _ in 0..2 {
             let response = f.get(&image, "full");

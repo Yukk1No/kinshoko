@@ -85,6 +85,44 @@ fn compacted_reader_finishes_its_generation_and_sha_removal_preserves_neighbors(
     pack.recover().unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn a_locked_retired_segment_is_retried_after_reopen() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("pack");
+    let pack = MediaCachePack::new(dir.clone());
+    seed(&pack, "remove-128", b"remove");
+    let entry = selected(&pack, "remove-128");
+    let path = pack.path(&entry.generation).unwrap();
+    let held = OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&path)
+        .unwrap();
+    pack.remove_prefix("remove-").unwrap();
+    assert_eq!(pack.get("remove-128"), None);
+    assert!(path.is_file());
+    drop(held);
+    MediaCachePack::new(dir).recover().unwrap();
+    assert!(!path.exists());
+}
+
+#[test]
+fn relocating_one_cache_root_preserves_its_index_and_leaves_the_other_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let thumbnails = MediaCachePack::new(tmp.path().join("thumbs"));
+    let remote = MediaCachePack::new(tmp.path().join("pixiv"));
+    seed(&thumbnails, "same", b"thumbnail");
+    seed(&remote, "same", b"remote");
+    let moved = tmp.path().join("moved");
+    fs::rename(&thumbnails.dir, &moved).unwrap();
+    let thumbnails = MediaCachePack::new(moved);
+    assert_eq!(thumbnails.get("same").unwrap(), b"thumbnail");
+    remote.remove_prefix("").unwrap();
+    assert_eq!(thumbnails.get("same").unwrap(), b"thumbnail");
+}
+
 #[test]
 fn compare_loose_sqlite_and_pack_on_the_same_images() {
     let dir = tempfile::tempdir().unwrap();
