@@ -119,12 +119,15 @@ impl FrozenSelection {
         }
         let mut old = std::mem::take(&mut self.leaves).into_iter();
         let ends = std::mem::take(&mut self.row_ends);
+        let mut removed = Vec::new();
+        let mut lost = Vec::new();
         let mut previous = 0;
         for end in ends {
             let start = self.leaves.len();
-            for mut leaf in old.by_ref().take((end - previous) as usize) {
+            for (index, mut leaf) in (previous..end).zip(&mut old) {
                 let adult = snapshot.adult.contains(leaf.id.as_ref());
                 if safe && adult {
+                    removed.push(index);
                     changed = true;
                     continue;
                 }
@@ -139,7 +142,10 @@ impl FrozenSelection {
                     })
                 });
                 if !present {
-                    self.disappeared += usize::from(!safe && leaf.selected);
+                    removed.push(index);
+                    if !safe && leaf.selected {
+                        lost.push(index);
+                    }
                     changed = true;
                     continue;
                 }
@@ -163,6 +169,13 @@ impl FrozenSelection {
                 }
             }
         }
+        self.disappeared += lost.len();
+        for resume in &mut self.continuations {
+            // Removed prefix entries have already been delivered to this consumer. Update
+            // its next position and report only selected sources lost in its unread suffix.
+            resume.skipped += lost.len() - lost.partition_point(|&i| i < resume.offset);
+            resume.offset -= removed.partition_point(|&i| i < resume.offset) as u32;
+        }
         if changed {
             self.revision = SelectionHandle::new();
         }
@@ -172,6 +185,31 @@ impl FrozenSelection {
         let end = *self.row_ends.get(row)? as usize;
         let start = row.checked_sub(1).map_or(0, |r| self.row_ends[r] as usize);
         Some(start..end)
+    }
+
+    fn selection_edited(&mut self) {
+        self.revision = SelectionHandle::new();
+        self.continuations.clear();
+        self.disappeared = 0;
+    }
+
+    /// Each active stream needs only its most recent position. Keep a bounded replay window.
+    fn continuation(&mut self, offset: u32) -> SelectionCursor {
+        let position = self
+            .continuations
+            .iter()
+            .position(|c| c.offset == offset && c.skipped == 0);
+        let resume = position
+            .and_then(|i| self.continuations.remove(i))
+            .unwrap_or_else(|| Continuation {
+                cursor: SelectionCursor(SelectionHandle::new()),
+                offset,
+                skipped: 0,
+            });
+        let token = resume.cursor;
+        self.continuations.push_front(resume);
+        self.continuations.truncate(32);
+        token
     }
 }
 
@@ -212,7 +250,7 @@ impl SelectionView<'_> {
             if let Some(&i) = self.0.by_id.get(target.content_id.as_str()) {
                 // Re-selecting a byte identity retains its original display source.
                 if self.0.set(i as usize, true) {
-                    self.0.revision = SelectionHandle::new();
+                    self.0.selection_edited();
                 }
             } else {
                 self.0.append(
@@ -223,7 +261,7 @@ impl SelectionView<'_> {
                     false,
                 )?;
                 self.0.row_ends.push(self.0.leaves.len() as u32);
-                self.0.revision = SelectionHandle::new();
+                self.0.selection_edited();
             }
         }
         Ok(())
@@ -293,7 +331,7 @@ impl SelectionView<'_> {
             }
         }
         if changed {
-            self.0.revision = SelectionHandle::new();
+            self.0.selection_edited();
         }
     }
 
@@ -328,24 +366,28 @@ impl SelectionView<'_> {
             changed |= self.0.set(i, edit != RangeEdit::Exclude);
         }
         if changed {
-            self.0.revision = SelectionHandle::new();
+            self.0.selection_edited();
         }
         Ok(())
     }
 
     pub(super) fn chunk(
-        &self,
+        &mut self,
         cursor: Option<SelectionCursor>,
         limit: usize,
     ) -> Result<ActionChunk, Error> {
-        let f = &self.0;
-        let offset = match cursor {
-            Some(c) if c.revision != f.revision => return Err(Error::CursorExpired),
-            Some(c) if c.offset as usize > f.leaves.len() => return Err(Error::InvalidCursor),
-            Some(c) => c.offset as usize,
-            None => 0,
+        let f = &mut self.0;
+        let (offset, mut skipped) = match cursor {
+            Some(cursor) => {
+                let resume = f
+                    .continuations
+                    .iter()
+                    .find(|c| c.cursor == cursor)
+                    .ok_or(Error::CursorExpired)?;
+                (resume.offset as usize, resume.skipped)
+            }
+            None => (0, f.disappeared),
         };
-        let mut skipped = if offset == 0 { f.disappeared } else { 0 };
         let mut selected = f
             .leaves
             .iter()
@@ -368,10 +410,8 @@ impl SelectionView<'_> {
                 })
             })
             .collect();
-        let next = selected.next().map(|(i, _)| SelectionCursor {
-            revision: f.revision,
-            offset: i as u32,
-        });
+        let next = selected.next().map(|(i, _)| i as u32);
+        let next = next.map(|offset| f.continuation(offset));
         Ok(ActionChunk {
             targets,
             skipped,

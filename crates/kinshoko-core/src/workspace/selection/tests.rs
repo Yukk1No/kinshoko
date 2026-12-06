@@ -445,3 +445,58 @@ fn safe_mode_commit_waits_for_action_delivery_after_resources_are_released() {
         finished.recv_timeout(Duration::from_secs(5)).unwrap();
     });
 }
+
+#[test]
+fn delete_chunks_resume_after_removed_prefix_and_count_only_unread_losses() {
+    let f = Fixture::new();
+    let library = f.library("a");
+    for red in 1..=5 {
+        f.import(&library, red);
+    }
+    let handle = f.freeze();
+    let grant = f.session.grant();
+    let original = f
+        .session
+        .resolve_for_action(grant, handle, None, 10, |c| c.targets)
+        .unwrap();
+    let first = f
+        .session
+        .resolve_for_action(grant, handle, None, 1, |c| {
+            assert_eq!(c.targets, original[..1]);
+            library
+                .edit(
+                    std::slice::from_ref(&c.targets[0].image_id),
+                    &[ImageEdit::Delete],
+                )
+                .unwrap();
+            c.next.unwrap()
+        })
+        .unwrap();
+    // A separate write also removes the next unread image.
+    library
+        .edit(
+            std::slice::from_ref(&original[1].image_id),
+            &[ImageEdit::Delete],
+        )
+        .unwrap();
+    let second = f
+        .session
+        .resolve_for_action(grant, handle, Some(first), 2, |c| {
+            assert_eq!(c.targets, original[2..4]);
+            assert_eq!(c.skipped, 1);
+            let ids = c
+                .targets
+                .into_iter()
+                .map(|target| target.image_id)
+                .collect::<Vec<_>>();
+            library.edit(&ids, &[ImageEdit::Delete]).unwrap();
+            c.next.unwrap()
+        })
+        .unwrap();
+    let last = f
+        .session
+        .resolve_for_action(grant, handle, Some(second), 2, |c| c)
+        .unwrap();
+    assert_eq!(last.targets, original[4..]);
+    assert_eq!((last.skipped, last.next), (0, None));
+}

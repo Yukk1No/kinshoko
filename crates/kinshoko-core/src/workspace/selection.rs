@@ -45,16 +45,19 @@ pub struct SelectionSummary {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SelectionCursor {
-    revision: SelectionHandle,
+pub struct SelectionCursor(SelectionHandle);
+
+struct Continuation {
+    cursor: SelectionCursor,
     offset: u32,
+    skipped: usize,
 }
 
 #[derive(Debug)]
 pub struct ActionChunk {
     pub targets: Vec<WorkspaceSourceTarget>,
-    /// Offline display sources in this chunk, plus disappeared selections on the first chunk
-    /// when safe mode is off. Sealed images never contribute.
+    /// Offline display sources in this chunk, plus unprocessed selections that disappeared
+    /// since the previous chunk when safe mode is off. Sealed images never contribute.
     pub skipped: usize,
     pub next: Option<SelectionCursor>,
 }
@@ -88,6 +91,7 @@ pub(super) struct FrozenSelection {
     library_slots: HashMap<String, usize>,
     counts: Counts,
     disappeared: usize,
+    continuations: VecDeque<Continuation>,
 }
 
 #[derive(Default)]
@@ -109,6 +113,7 @@ impl Default for FrozenSelection {
             library_slots: HashMap::new(),
             counts: Counts::default(),
             disappeared: 0,
+            continuations: VecDeque::new(),
         }
     }
 }
@@ -258,6 +263,7 @@ impl WorkspaceSession {
             entry.frozen.refresh(&snapshot, grant.on());
             let next = SelectionHandle::new();
             entry.frozen.revision = next;
+            entry.frozen.continuations.clear();
             entry.handle = next;
             entry.grant = grant;
             entry.generation = snapshot.generation.clone();
