@@ -498,21 +498,7 @@ export function Wall({
         canvasAfterItems={<div className="wall-ghosts" aria-hidden="true" />}
         afterCanvas={createPortal(<div className="fx-layer" ref={fxHost} aria-hidden="true" />, document.body)}
         renderScroller={(scrollerProps, children) => (
-          <ContextMenu.Trigger
-            render={
-              <div
-                {...scrollerProps}
-                onContextMenuCapture={(event) => {
-                  selection.capture(event);
-                  scrollerProps.onContextMenuCapture?.(event);
-                }}
-                onDragStartCapture={selection.capture}
-                onClickCapture={selection.capture}
-                onKeyDownCapture={selection.capture}
-                data-total={total ?? undefined}
-              />
-            }
-          >
+          <ContextMenu.Trigger render={<div {...scrollerProps} data-total={total ?? undefined} />}>
             {children}
           </ContextMenu.Trigger>
         )}

@@ -36,13 +36,6 @@ export function useWallSelectAll(o: {
     return memberWindow(cards, live.current.openSet, windowStart.current);
   }, []);
   const pending = useRef<Request | null>(null);
-  const modifiers = useRef({ additive: false, range: false });
-  const capture = (e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; target: EventTarget | null }) => {
-    modifiers.current = {
-      additive: e.ctrlKey || e.metaKey || (e.target instanceof Element && !!e.target.closest(".card-check")),
-      range: e.shiftKey,
-    };
-  };
   useLayoutEffect(
     () => () => {
       pending.current = null;
@@ -56,19 +49,6 @@ export function useWallSelectAll(o: {
 
   const select = (next: Set<string>) => {
     pending.current = null;
-    const { additive, range } = modifiers.current;
-    const wasLocalAll = isLeafSelection(o.selected);
-    if (wasLocalAll && (additive || range)) {
-      for (const card of o.cards) {
-        if (!card.set || card.set.key === o.openSet) continue;
-        if (!(range && !additive) && o.selected.has(card.id) === next.has(card.id)) continue;
-        for (const page of card.set.pages) {
-          if (next.has(card.id)) next.add(page.id);
-          else next.delete(page.id);
-        }
-      }
-    }
-    if (wasLocalAll && (additive || range)) leafSelection(next);
     frozen.clear(o.safeMode);
     o.onSelectionChange(next);
   };
@@ -76,7 +56,17 @@ export function useWallSelectAll(o: {
   const span: NonNullable<WallSelectionConfig<BrowserCard>["onSpan"]> = (a, b, edit) => {
     const value = frozen.snapshot();
     const part = wallSpan(o.cards, o.shown, o.openSet, a, b);
-    if (!value && part.size + (edit === "include" ? o.selected.size : 0) <= 1500) return false;
+    if (!value && part.size + (edit === "replace" ? 0 : o.selected.size) <= 1500) {
+      if (!isLeafSelection(o.selected)) return false;
+      const next = edit === "replace" ? new Set<string>() : new Set(o.selected);
+      const include = edit === "toggle" ? !next.has(o.shown[a].id) : edit !== "exclude";
+      for (const card of part.leaves()) {
+        if (include) next.add(card.id);
+        else next.delete(card.id);
+      }
+      select(leafSelection(next));
+      return true;
+    }
     pending.current = null;
     const ids = () => windowIds(live.current.cards);
     const token = o.pager.token();
@@ -93,15 +83,19 @@ export function useWallSelectAll(o: {
         .then(publishMembers);
     } else if (value && value.originalRows && !part.partial && (edit !== "toggle" || o.shown[a].set)) {
       void frozen
-        .sync(ids(), o.safeMode, (before) => [
-          {
-            kind: "range",
-            revision: before.summary.revision,
-            anchor: part.anchor,
-            target: part.target,
-            edit: edit === "toggle" ? (before.members.has(o.shown[a].id) ? "exclude" : "include") : edit,
-          },
-        ])
+        .sync(ids(), o.safeMode, (before) =>
+          before.summary.handle !== value.summary.handle
+            ? []
+            : [
+                {
+                  kind: "range",
+                  revision: before.summary.revision,
+                  anchor: part.anchor,
+                  target: part.target,
+                  edit: edit === "toggle" ? (before.members.has(o.shown[a].id) ? "exclude" : "include") : edit,
+                },
+              ],
+        )
         .then(publishMembers);
     } else if (!value || edit === "replace") {
       const old = o.selected;
@@ -230,7 +224,6 @@ export function useWallSelectAll(o: {
   const selectedCards = () =>
     (isLeafSelection(o.selected) ? pagesOf(o.cards) : o.shown).filter((c) => o.selected.has(c.id));
   return {
-    capture,
     span,
     viewport,
     select,
