@@ -80,10 +80,10 @@ input.k-input {
   color: var(--ink-2);
   opacity: 1;
 }
-.k-input:has(> .lucide:first-child) {
+.k-input:has(> :is(.lucide, .kubai-icon):first-child) {
   padding-left: 8px;
 } /* 光学对齐，与按钮相同 */
-.k-input > .lucide {
+.k-input > :is(.lucide, .kubai-icon) {
   flex: none;
   color: var(--ink-3);
 }
@@ -246,7 +246,7 @@ input.k-input {
   box-shadow: var(--well-inset);
   transition: box-shadow var(--t) var(--ease);
 }
-.k-select:has(> .lucide:first-child) {
+.k-select:has(> :is(.lucide, .kubai-icon):first-child) {
   padding-left: 8px;
 }
 .k-select:hover:not(:disabled):not([data-disabled]):not([data-popup-open]):not(:focus-visible) {
@@ -268,14 +268,14 @@ input.k-input {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.k-select > .lucide {
+.k-select > :is(.lucide, .kubai-icon) {
   flex: none;
   color: var(--ink-3);
 }
-.k-select > .lucide:last-child {
+.k-select > :is(.lucide, .kubai-icon):last-child {
   transition: transform var(--t-slow) var(--spring);
 }
-.k-select[data-popup-open] > .lucide:last-child {
+.k-select[data-popup-open] > :is(.lucide, .kubai-icon):last-child {
   transform: rotate(180deg);
 }
 /* 还没换成 Select 的原生 select（编辑分组），先画同样的框和 chevron。 */

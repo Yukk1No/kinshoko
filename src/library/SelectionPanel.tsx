@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Name } from "../ui/Name";
 import { useTranslation } from "react-i18next";
 import { formatMoment } from "../i18n/format";
-import { Folder, Link2, Sparkles, StickyNote } from "lucide-react";
+import { Folder, Link2, Sparkles, StickyNote } from "kubai-icons-react/line";
 import { Segmented } from "../ui/Segmented";
 import type { ContentRating } from "../bindings/ContentRating";
 import type { ImageRating } from "../bindings/ImageRating";
@@ -75,6 +75,8 @@ function RatingPicker({ rating, edit }: { rating: ImageRating; edit: (edits: Ima
               size={12}
               aria-hidden="true"
               className={manual === null ? "insp-rate-star" : "insp-rate-star is-idle"}
+              trigger="none"
+              strokeWidth={2}
             />
           ),
           tip: overridden ? t("rating.revert") : undefined,
@@ -198,7 +200,7 @@ function Detail({
       {detail.folders.length > 0 && (
         <section className="insp-sec selection-folders" aria-label={t("folders.label")}>
           <h4>
-            <Folder size={13} aria-hidden="true" />
+            <Folder size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
             {t("folders.title")}
           </h4>
           <ul className="insp-chips">
@@ -214,7 +216,7 @@ function Detail({
       <section className="insp-sec k-note" ref={noteSectionRef}>
         <label className="selection-note-field">
           <span className="insp-h">
-            <StickyNote size={13} aria-hidden="true" />
+            <StickyNote size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
             {manual === null && sources.length > 0 ? t("note.fromSource") : t("note.title")}
           </span>
           <textarea
@@ -282,7 +284,7 @@ function Detail({
         <ul className="insp-links" aria-label={t("links")}>
           {detail.sourceLinks.map((url) => (
             <li key={url}>
-              <Link2 size={13} aria-hidden="true" />
+              <Link2 size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
               {/^https?:\/\//i.test(url) ? (
                 <a href={url} target="_blank" rel="noreferrer">
                   {url}

@@ -1,7 +1,7 @@
 import { useEffect, useState, type DragEvent } from "react";
 import { useReducedMotion } from "../ui/reducedMotion";
 import { Name } from "../ui/Name";
-import { ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
+import { ChevronDown, ChevronRight, MoreHorizontal } from "kubai-icons-react/line";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useTranslation } from "react-i18next";
 import { Menu, MenuPopup } from "../ui/Menu";
@@ -101,11 +101,12 @@ export function ProviderSection({
                   if (sprung === library.id) setSprung(null);
                   toggle(library.id, !expanded);
                 }}
+                data-kubai-trigger
               >
                 {expanded ? (
-                  <ChevronDown size={12} aria-hidden="true" />
+                  <ChevronDown size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
                 ) : (
-                  <ChevronRight size={12} aria-hidden="true" />
+                  <ChevronRight size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
                 )}
               </button>
             ) : (
@@ -146,8 +147,9 @@ export function ProviderSection({
                 <Menu.Trigger
                   className="k-icon-btn lib-more"
                   aria-label={t("scope.libraryActions", { name: library.name })}
+                  data-kubai-trigger
                 >
-                  <MoreHorizontal size={14} aria-hidden="true" />
+                  <MoreHorizontal size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
                 </Menu.Trigger>
               </Tip>
               <MenuPopup width={200} label={t("scope.libraryActions", { name: library.name })}>

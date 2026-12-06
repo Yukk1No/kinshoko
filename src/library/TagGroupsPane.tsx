@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus } from "lucide-react";
+import { Plus } from "kubai-icons-react/line";
 import type { CatalogGroupView } from "../bindings/CatalogGroupView";
 import type { CatalogGroupEdit } from "../bindings/CatalogGroupEdit";
 import {
@@ -199,9 +199,10 @@ export function TagGroupsPane({ safe, generation, onBrowse, onError, label: labe
             data-focus-key="new"
             disabled={busy || !fresh}
             onClick={() => setCreating(true)}
+            data-kubai-trigger
           >
             <span className="k-group-icon" aria-hidden="true">
-              <Plus size={16} />
+              <Plus size={16} trigger="parent" strokeWidth={1.75} />
             </span>
             <span className="k-label">{t("create.button")}</span>
           </button>

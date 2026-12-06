@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { PenLine, Search, Tag, X } from "lucide-react";
+import { PencilLine, Search, Tag, X } from "kubai-icons-react/line";
 import type { CatalogNameEdit } from "../bindings/CatalogNameEdit";
 import type { CatalogTag } from "../bindings/CatalogTag";
 import type { LibraryTagMapping } from "../bindings/LibraryTagMapping";
@@ -121,7 +121,7 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
     <section className="tag-names" aria-label={t("names.label")} aria-busy={busy}>
       <div className="k-set-toolbar">
         <label className="k-search">
-          <Search size={14} aria-hidden="true" />
+          <Search size={14} aria-hidden="true" trigger="none" strokeWidth={1.75} />
           <input
             aria-label={t("names.filter")}
             value={filter}
@@ -276,7 +276,7 @@ function NameRow({
     .join(t("names.descSeparator"));
   return (
     <SettingsRow
-      icon={<Tag size={15} />}
+      icon={<Tag size={15} trigger="none" strokeWidth={1.75} />}
       title={name}
       hint={desc}
       label={t("names.rowLabel", {
@@ -329,8 +329,9 @@ function NameRow({
                     disabled={busy}
                     aria-label={t("names.removeAlias", { alias: entry.name })}
                     onClick={() => onEdit({ kind: "removeAlias", alias: entry })}
+                    data-kubai-trigger
                   >
-                    <X size={11} aria-hidden="true" />
+                    <X size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
                   </button>
                 </span>
               ))}
@@ -430,8 +431,9 @@ function NameRow({
           aria-expanded={open}
           aria-label={t("names.rename", { name })}
           onClick={onToggle}
+          data-kubai-trigger
         >
-          <PenLine size={14} aria-hidden="true" />
+          <PencilLine size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
         </button>
       </Tip>
     </SettingsRow>

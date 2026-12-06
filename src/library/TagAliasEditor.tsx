@@ -11,7 +11,7 @@ import { NameConflictWarning } from "../tags/NameConflictWarning";
 import { tagName } from "../search/SearchBox";
 import { useUiLang } from "../i18n";
 import { isComposingKey } from "../ui/composing";
-import { X } from "lucide-react";
+import { X } from "kubai-icons-react/line";
 import { Tip } from "../ui/Tip";
 
 /** 别名编辑器的词表镜像（#780）：按资料库与标签建键，共用读取、过期重试与代次防乱序。 */
@@ -94,8 +94,9 @@ export function AliasEditor({
                   className="k-token-action is-20 is-editor-action"
                   aria-label={t("alias.removeLabel", { name: a.name })}
                   onClick={() => removeTagAlias(libraryId, tag.id, a.name).catch((e) => onError(e))}
+                  data-kubai-trigger
                 >
-                  <X size={12} aria-hidden="true" />
+                  <X size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
                 </button>
               </Tip>
             </li>

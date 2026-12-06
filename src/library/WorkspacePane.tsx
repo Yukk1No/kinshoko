@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useIndicatorSlide } from "./useIndicatorSlide";
 import { Name } from "../ui/Name";
-import { Images, Trash2 } from "lucide-react";
+import { Images, Trash } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { FluidList, FluidRow } from "../ui/FluidList";
 import { MenuItem } from "../ui/Menu";
@@ -166,7 +166,7 @@ export function WorkspacePane({
   const emptyItem = (p: WorkspaceDirectory, label: string) => (
     <MenuItem
       key={p.registration.library.id}
-      icon={<Trash2 size={14} />}
+      icon={<Trash size={14} trigger="parent" strokeWidth={1.75} />}
       danger
       disabled={!p.sidebar || p.sidebar.trash === 0}
       onClick={() => setEmptying({ libraryId: p.registration.library.id, name: p.registration.library.name })}
@@ -252,9 +252,10 @@ export function WorkspacePane({
               aria-current={scope.kind === "all" ? "page" : undefined}
               aria-label={total === undefined ? t("scope.allImages") : t("scope.allImagesCount", { count: total })}
               onClick={() => onScope({ kind: "all" })}
+              data-kubai-trigger
             >
               <span className="k-row-icon" aria-hidden="true">
-                <Images size={15} />
+                <Images size={15} trigger="parent" strokeWidth={1.75} />
               </span>
               <span className="sidebar-label k-label">{t("scope.allImages")}</span>
               <span className="sidebar-count k-label">{total ?? ""}</span>
