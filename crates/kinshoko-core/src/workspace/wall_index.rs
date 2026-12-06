@@ -3,6 +3,7 @@
 use super::*;
 use rusqlite::OptionalExtension;
 use serde::de::DeserializeOwned;
+mod chunk;
 
 pub(super) fn open(conn: &Connection) -> Result<(), CatalogError> {
     conn.execute_batch(
@@ -54,10 +55,14 @@ struct Root {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Chunks(BTreeMap<i64, String>);
 
+pub(super) struct Staged {
+    pub(super) chunks: Chunks,
+    bytes: BTreeMap<i64, Vec<u8>>,
+}
+
 impl Chunks {
-    pub(super) fn all(images: &snapshot::Images) -> Result<Self, CatalogError> {
-        let keys: BTreeSet<i64> = images.iter().map(|image| bucket(image.seq)).collect();
-        Self::default().patched(images, &keys)
+    pub(super) fn all(images: &snapshot::Images) -> Result<Staged, CatalogError> {
+        Self::default().stage(images.groups())
     }
 
     /// `images` must be newest first; groups outside `keys` keep their digests.
@@ -65,17 +70,26 @@ impl Chunks {
         &self,
         images: &snapshot::Images,
         keys: &BTreeSet<i64>,
-    ) -> Result<Self, CatalogError> {
+    ) -> Result<Staged, CatalogError> {
+        self.stage(keys.iter().map(|&key| (key, images.group(key))))
+    }
+
+    fn stage<'a>(
+        &self,
+        groups: impl Iterator<Item = (i64, &'a [ProviderImage])>,
+    ) -> Result<Staged, CatalogError> {
         let mut chunks = self.clone();
-        for &key in keys {
-            let part = images.group(key);
+        let mut bytes = BTreeMap::new();
+        for (key, part) in groups {
             if part.is_empty() {
                 chunks.0.remove(&key);
             } else {
-                chunks.0.insert(key, digest(&serde_json::to_vec(part)?));
+                let payload = chunk::encode(part)?;
+                chunks.0.insert(key, digest(&payload));
+                bytes.insert(key, payload);
             }
         }
-        Ok(chunks)
+        Ok(Staged { chunks, bytes })
     }
 
     fn root(&self) -> Result<String, CatalogError> {
@@ -116,17 +130,36 @@ fn stored_chunks(
 pub(super) fn remember(
     tx: &rusqlite::Transaction<'_>,
     library: &str,
-    chunks: &Chunks,
+    staged: &Staged,
     images: &snapshot::Images,
     verify: bool,
 ) -> Result<String, CatalogError> {
+    let chunks = &staged.chunks;
     let root = chunks.root()?;
     let proof = digest(root.as_bytes());
     let stored: BTreeMap<i64, String> = if verify {
-        stored_chunks(tx, library)?
-            .into_iter()
-            .map(|(key, (sum, _))| (key, sum))
-            .collect()
+        let mut stmt = tx.prepare_cached(
+            "SELECT bucket,digest,payload FROM provider_fact_chunk WHERE library_id=?1
+             AND typeof(bucket)='integer' AND typeof(digest)='text' AND typeof(payload)='blob'",
+        )?;
+        let mut rows = stmt.query([library])?;
+        let mut valid = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            let key = row.get(0)?;
+            let sum: String = row.get(1)?;
+            let rusqlite::types::ValueRef::Blob(payload) = row.get_ref(2)? else {
+                continue;
+            };
+            if chunks.0.get(&key) == Some(&sum)
+                && staged
+                    .bytes
+                    .get(&key)
+                    .map_or_else(|| digest(payload) == sum, |expected| expected == payload)
+            {
+                valid.insert(key, sum);
+            }
+        }
+        valid
     } else {
         let mut stmt = tx.prepare(
             "SELECT bucket,digest FROM provider_fact_chunk WHERE library_id=?1
@@ -135,15 +168,22 @@ pub(super) fn remember(
         stmt.query_map([library], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?
     };
+    let mut insert = tx.prepare_cached(
+        "INSERT OR REPLACE INTO provider_fact_chunk(library_id,bucket,digest,payload)
+         VALUES (?1,?2,?3,?4)",
+    )?;
     for (&key, sum) in &chunks.0 {
         if stored.get(&key) != Some(sum) {
-            let payload = serde_json::to_vec(images.group(key))?;
-            debug_assert_eq!(&digest(&payload), sum, "chunk digest out of step");
-            tx.execute(
-                "INSERT OR REPLACE INTO provider_fact_chunk(library_id,bucket,digest,payload)
-                 VALUES (?1,?2,?3,?4)",
-                params![library, key, sum, payload],
-            )?;
+            // Another workspace may have replaced a group outside this delta.
+            let repair;
+            let payload = match staged.bytes.get(&key) {
+                Some(bytes) => bytes,
+                None => {
+                    repair = chunk::encode(images.group(key))?;
+                    &repair
+                }
+            };
+            insert.execute(params![library, key, sum, payload])?;
         }
     }
     tx.execute(
@@ -220,7 +260,7 @@ pub(super) fn offline(
         let Some((_, payload)) = stored.remove(&key).filter(|(found, _)| *found == sum) else {
             return Err(damaged("offline provider fact chunk checksum mismatch"));
         };
-        images.extend(serde_json::from_slice::<Vec<ProviderImage>>(&payload)?);
+        images.extend(chunk::decode(&payload)?);
     }
     Ok((images, proof))
 }
