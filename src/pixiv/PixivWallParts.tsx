@@ -91,7 +91,7 @@ const pixivRow = <Target,>(
   options: RowOptions<Target> = {},
 ): PixivCommand<Target> => ({ id, label, icon: rowIcon, run, ...options });
 
-const openRows = <Target extends SharedWorkMenuTarget,>(t: TFunction<"subscriptions">): PixivCommand<Target>[] => [
+const openRows = <Target extends SharedWorkMenuTarget>(t: TFunction<"subscriptions">): PixivCommand<Target>[] => [
   pixivRow("open", t("browse.open"), icon(Maximize), (x) => x.open?.(), {
     group: "open",
     kbd: "Enter",
@@ -104,7 +104,7 @@ const openRows = <Target extends SharedWorkMenuTarget,>(t: TFunction<"subscripti
 ];
 
 /** “收图 / 再收一次 / 收到别处”三行；页上后两行互斥，单行原来的先后不变。 */
-const collectRows = <Target extends SharedWorkMenuTarget,>(
+const collectRows = <Target extends SharedWorkMenuTarget>(
   t: TFunction<"subscriptions">,
   target: Target,
 ): PixivCommand<Target>[] => [
@@ -125,7 +125,7 @@ const collectRows = <Target extends SharedWorkMenuTarget,>(
   }),
 ];
 
-const openOnPixivRow = <Target extends SharedWorkMenuTarget,>(t: TFunction<"subscriptions">): PixivCommand<Target> =>
+const openOnPixivRow = <Target extends SharedWorkMenuTarget>(t: TFunction<"subscriptions">): PixivCommand<Target> =>
   pixivRow(
     "openOnPixiv",
     t("browse.openOnPixiv"),

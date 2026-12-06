@@ -164,7 +164,9 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       const done = await drop(sub);
       if (done && undoable)
         undoToast(
-          t(sub.target.kind === "pixivArtist" ? "browse.unsubscribedArtist" : "browse.unsubscribed", { name: sub.name }),
+          t(sub.target.kind === "pixivArtist" ? "browse.unsubscribedArtist" : "browse.unsubscribed", {
+            name: sub.name,
+          }),
           () => void again([sub]),
         );
       return done;
@@ -178,8 +180,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       if (subs.length === 1) return unsubscribe(subs[0], true);
       const done: Subscription[] = [];
       for (const sub of subs) if (await drop(sub)) done.push(sub);
-      if (done.length)
-        undoToast(t("browse.unsubscribedMany", { count: done.length }), () => void again(done));
+      if (done.length) undoToast(t("browse.unsubscribedMany", { count: done.length }), () => void again(done));
       return done.length === subs.length;
     },
     [unsubscribe, drop, again, undoToast, t],
@@ -219,8 +220,9 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       invalidateCollected();
       const r = report as MoveReport | null;
       if (!done || !r?.moved) return done;
-      undoToast(t("browse.movedHere", { count: r.moved, library: libraryName(subs[0].libraryId) ?? "" }), () =>
-        void undoMove(r.works),
+      undoToast(
+        t("browse.movedHere", { count: r.moved, library: libraryName(subs[0].libraryId) ?? "" }),
+        () => void undoMove(r.works),
       );
       return true;
     },
@@ -327,8 +329,9 @@ export function useSubscriptions(safe = false, received: unknown = null) {
           )
         : await subscribe(pixivArtistKey(who.userId), make);
       if (done && notify)
-        undoToast(t("browse.subscribedArtist", { name: who.name }), () =>
-          void unsubscribeArtistRef.current(who.userId),
+        undoToast(
+          t("browse.subscribedArtist", { name: who.name }),
+          () => void unsubscribeArtistRef.current(who.userId),
         );
       return done;
     },

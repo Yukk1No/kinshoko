@@ -339,7 +339,12 @@ export function ArtistIndex({
             const mode = creatingLibrary;
             setCreatingLibrary(null);
             if (mode === "subscribe")
-              void control.subscribeRows(selectedRows, { libraryId: library.id, notify: true, bulk: true, createLibrary: false });
+              void control.subscribeRows(selectedRows, {
+                libraryId: library.id,
+                notify: true,
+                bulk: true,
+                createLibrary: false,
+              });
             else void control.setLibraryMany(selectedRows, library.id, library.name);
           }}
         />

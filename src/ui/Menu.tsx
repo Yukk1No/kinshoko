@@ -430,7 +430,12 @@ function DetachedMenu({ onClose, preventContextMenu, ...popup }: DetachedMenuPro
  * 用 ContextMenu 的根而不是 Menu 的根：没有触发元素的 Menu 根不登记成菜单树的根节点，子菜单一打开
  * 或焦点一移进子菜单，它就当成别处的菜单把自己关掉。
  */
-export function PointerMenu({ point, label, onClose, children }: MenuControlProps & { point: { x: number; y: number } }) {
+export function PointerMenu({
+  point,
+  label,
+  onClose,
+  children,
+}: MenuControlProps & { point: { x: number; y: number } }) {
   const anchor: MenuAnchor = useMemo(
     () => ({
       getBoundingClientRect: () => DOMRect.fromRect({ x: point.x, y: point.y, width: 0, height: 0 }),

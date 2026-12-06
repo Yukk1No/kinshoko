@@ -34,9 +34,7 @@ export function isLoginExpiredError(error: unknown): boolean {
 /** 这次事务确实新建了这位画师的订阅；`existing` 是别窗先到的同意图写入，不能进本窗撤销闭包。 */
 function insertedByThisWrite(receipt: { writes: { userId: string; outcome: string }[] }, userId: string): boolean {
   const wanted = artistKey(userId);
-  return receipt.writes.some(
-    (write) => write.outcome === "inserted" && artistKey(write.userId) === wanted,
-  );
+  return receipt.writes.some((write) => write.outcome === "inserted" && artistKey(write.userId) === wanted);
 }
 
 /**
@@ -77,12 +75,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       new Map(
         (subs.list ?? []).flatMap((subscription) =>
           subscription.target.kind === "pixivArtist"
-            ? [
-                [
-                  artistKey(subscription.target.userId),
-                  subscription,
-                ] as const,
-              ]
+            ? [[artistKey(subscription.target.userId), subscription] as const]
             : [],
         ),
       ),
@@ -117,10 +110,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       .filter((row): row is DirectoryArtist => row !== null);
     return changed ? reconciled : snapshotRows;
   }, [snapshotRows, subs.list, localById, localByArtist]);
-  const byId = useMemo(
-    () => new Map((rows ?? []).map((row) => [artistKey(row.userId), row])),
-    [rows],
-  );
+  const byId = useMemo(() => new Map((rows ?? []).map((row) => [artistKey(row.userId), row])), [rows]);
   /** 批量退订的“撤销”晚些才点：重新订阅前按那时的目录跳过已经订回来的画师。 */
   const latestRows = useRef(rows);
   latestRows.current = rows;
@@ -268,7 +258,19 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       }
       return done === true;
     },
-    [byId, directory, fail, mark, noLibrary, optionsFor, subs.openLibraryCreate, subs.ready, t, undoToast, unsubscribeCaptured],
+    [
+      byId,
+      directory,
+      fail,
+      mark,
+      noLibrary,
+      optionsFor,
+      subs.openLibraryCreate,
+      subs.ready,
+      t,
+      undoToast,
+      unsubscribeCaptured,
+    ],
   );
 
   const unsubscribeArtist = useCallback(
@@ -280,8 +282,9 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       const name = row?.name ?? subscription.name;
       const done = await unsubscribeCaptured([{ row: { userId, name }, subscription }]);
       if (done && notify) {
-        undoToast(t("browse.unsubscribedArtist", { name }), () =>
-          void subscribeRowsRef.current([{ userId, name }], { like: subscription }),
+        undoToast(
+          t("browse.unsubscribedArtist", { name }),
+          () => void subscribeRowsRef.current([{ userId, name }], { like: subscription }),
         );
       }
       return done;
