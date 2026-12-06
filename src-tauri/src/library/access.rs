@@ -59,6 +59,16 @@ pub fn tagging_writer<R: Runtime>(
     Ok(library)
 }
 
+/// Overlap the foreground window's WebView creation with the usual library
+/// restore. The first IPC still reads the current handle under the transition
+/// lock and owns any error shown in the UI.
+pub(crate) fn begin_foreground_restore<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = restore(&app);
+    });
+}
+
 /// 活动资料库；还没有时打开本设备上次打开的资料库并装配。会读文件，不要在主线程上调用。
 /// 启动时的这几步记下耗时（#313）；之后再调用时资料库已经打开，不再记。
 pub(super) fn restore<R: Runtime>(
