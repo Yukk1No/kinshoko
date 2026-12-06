@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { Image } from "lucide-react";
+import { Image } from "kubai-icons-react/line";
 import { escapeKey } from "../keymap/escape";
 import { arcSpring } from "../ui/motion";
 import { useReducedMotion } from "../ui/reducedMotion";
@@ -41,7 +41,9 @@ export function DensityIsland(p: {
   useEffect(() => {
     onRising?.(rising);
   }, [rising, onRising]);
-  const large = <Image size={16} strokeWidth={1.75} data-end="large" aria-hidden="true" />;
+  const large = (
+    <Image size={16} strokeWidth={1.75} trigger={p.collapsed ? "parent" : "none"} data-end="large" aria-hidden="true" />
+  );
   // A drag can end outside the slot; the pointer has left by then and only the release can close it.
   const trackDrag = () => {
     dragging.current = true;
@@ -101,6 +103,7 @@ export function DensityIsland(p: {
             className="k-density-knob"
             aria-label={t("density.label")}
             aria-expanded={open}
+            data-kubai-trigger
             onClick={() => setOpen(true)}
           >
             {large}
@@ -117,7 +120,7 @@ export function DensityIsland(p: {
           animate={reduced ? undefined : { opacity: expanded ? 1 : 0 }}
           transition={{ layout: arcSpring.morph, opacity: arcSpring.snappy }}
         >
-          <Image size={12} strokeWidth={1.75} data-end="small" aria-hidden="true" />
+          <Image size={12} strokeWidth={2} trigger="none" data-end="small" aria-hidden="true" />
           <DensitySlider
             label={t("density.label")}
             value={p.value}

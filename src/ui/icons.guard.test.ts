@@ -11,15 +11,11 @@ const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*",
 const LUCIDE_ALLOWLIST = new Set<string>([
   "src/Update.tsx",
   "src/desktop/CaptureHistoryPanel.tsx",
-  "src/desktop/CaptureOverlay.tsx",
   "src/desktop/PinMenu.tsx",
   "src/library/ImportCards.tsx",
   "src/library/SelectionBar.tsx",
   "src/viewer/ViewerParts.tsx",
-  "src/wall/DensityIsland.tsx",
   "src/wall/Wall.tsx",
-  "src/wall/WallCard.tsx",
-  "src/wall/WallMenu.tsx",
 ]);
 
 // 线宽不在 1.75 / 2 两档里的既有图标，各写理由。
