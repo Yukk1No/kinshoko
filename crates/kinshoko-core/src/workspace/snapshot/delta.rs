@@ -216,14 +216,11 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
             ProviderRead::Full(snapshot) => snapshot,
         },
         None => {
-            let __t = std::time::Instant::now();
             let (full, rating) = read.library.provider_inventory()?;
             seed = Some(rating);
-            prof!(__t, "inv.provider_inventory");
             full
         }
     };
-    let __t = std::time::Instant::now();
     // The rating index seed and the stored groups only read the rows: they run beside the
     // vocabulary and the veto.
     let (vocabulary, veto, chunks) = std::thread::scope(|scope| {
@@ -253,14 +250,12 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
         (vocabulary, veto, chunks)
     });
     let (vocabulary, chunks) = (vocabulary?, chunks?);
-    prof!(__t, "inv.vocabulary_veto_seed_chunks");
     if (full.list_revision, full.vocabulary_revision) != read.revisions
         || vocabulary.revision != read.revisions.1
     {
         return Err(Error::CursorExpired.into());
     }
     let images = Images::new(full.images).with_tags(full.tags);
-    prof!(__t, "inv.images_new");
     Ok(Online {
         chunks,
         veto,

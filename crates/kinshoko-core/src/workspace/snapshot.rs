@@ -1,14 +1,5 @@
 //! 工作区快照：各提供方的清单、标签计数与安全索引，提供方与标签目录的修订号不变时复用。
 use super::*;
-macro_rules! prof {
-    ($t:ident, $n:literal) => {
-        eprintln!(
-            concat!("S24PROF ", $n, " {:.3}"),
-            $t.elapsed().as_secs_f64() * 1e3
-        );
-        let $t = std::time::Instant::now();
-    };
-}
 
 mod delta;
 mod images;
@@ -93,7 +84,6 @@ impl Workspace {
                 self.browse_cache.clear_results();
                 self.gate.clear();
             })?;
-        let __t = std::time::Instant::now();
         self.gate.publish(snapshot.clone(), registry);
         Ok(snapshot)
     }
@@ -104,8 +94,6 @@ impl Workspace {
         before_live_read: impl Fn() + Sync,
         before_inventory_transaction: impl FnOnce(),
     ) -> Result<(std::sync::Arc<Snapshot>, crate::device::RegistrationVersion), CatalogError> {
-        let __all = std::time::Instant::now();
-        let __t = std::time::Instant::now();
         let registry = device.registration_version();
         let confirm_registry = || -> Result<(), CatalogError> {
             if registry.is_current()? {
@@ -134,7 +122,6 @@ impl Workspace {
             }
         }
         observed.sort_by(|a, b| a.0.id.cmp(&b.0.id));
-        prof!(__t, "readers");
         // 安全模式范围变了，被封印的图跟着变：修订号不同，旧游标与界面的结果都作废（#223）。
         let fingerprint = |revision| -> Result<String, CatalogError> {
             Ok(digest(&serde_json::to_vec(&(revision, &observed, scope))?))
@@ -230,7 +217,6 @@ impl Workspace {
             (read, early)
         });
         inventories.extend(read?);
-        prof!(__t, "read_live");
         inventories.sort_unstable_by_key(|(position, _)| *position);
 
         // Serialize publishers across Workspace instances. Offline reads, pruning and
@@ -282,13 +268,8 @@ impl Workspace {
                     } = *online;
                     same_order &= provider_order_unchanged;
                     let verify = !self.verified_facts.contains(&registration.id);
-                    let __r = std::time::Instant::now();
                     let proof =
                         wall_index::remember(&tx, &registration.id, &chunks, &images, verify)?;
-                    eprintln!(
-                        "S24PROF remember({verify}) {:.3}",
-                        __r.elapsed().as_secs_f64() * 1000.0
-                    );
                     remembered.push(registration.id.clone());
                     patched += usize::from(from_delta);
                     let live = cursor.map(|cursor| Live {
@@ -336,7 +317,10 @@ impl Workspace {
                 live,
             }));
         }
-        prof!(__t, "providers_loop");
+        // List repeated originals on the spare reader while the primary reader rechecks the
+        // revisions. Both the listing and the wall order can overlap the workspace commit.
+        let order = order::Building::start(&providers, self.cache.as_deref(), same_order);
+        let listing = tag_facts::start(&providers, &readers, self.cache.as_deref())?;
         // Reject an inventory assembled across a provider change.
         for (id, reader) in &readers {
             let (_, _, list, revision) = observed
@@ -355,11 +339,6 @@ impl Workspace {
                     .map(|g| !g.is_empty())
                     .unwrap_or(true)
             });
-        // A read-only library has one reader connection; the reads above come first.
-        // The wall order and the listed tags need only the rows: they are built on their own
-        // threads beside the commit and the catalog.
-        let order = order::Building::start(&providers, self.cache.as_deref(), same_order);
-        let listing = tag_facts::start(&providers, &readers, self.cache.as_deref())?;
         // Staged readers can predate another process adding a library. Check the
         // persisted registrations while this writer can still roll back its prune.
         confirm_registry()?;
@@ -375,7 +354,6 @@ impl Workspace {
             },
         )?;
         tx.commit()?;
-        prof!(__t, "commit");
         self.verified_facts.extend(remembered);
         self.snapshot_patches += patched;
         catalog.ensure_preset_groups(pending)?;
@@ -428,10 +406,6 @@ impl Workspace {
         self.browse_cache.clear_results();
         self.offline_version = Some(workspace_version);
         self.cache = Some(snapshot.clone());
-        eprintln!(
-            "S24PROF build_total {:.3}",
-            __all.elapsed().as_secs_f64() * 1000.0
-        );
         Ok((snapshot, registry))
     }
 }

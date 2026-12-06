@@ -370,31 +370,15 @@ fn full_snapshot(
     conn: &rusqlite::Connection,
     beside: impl FnOnce() -> Option<((i64, i64), rows::Sets)>,
 ) -> Result<ProviderSnapshot, Error> {
-    let __t = std::time::Instant::now();
     let (list_revision, vocabulary_revision) = revisions(conn)?;
     let cursor = change_cursor(conn)?;
-    eprintln!(
-        "S24PROF prov.revisions {:.3}",
-        __t.elapsed().as_secs_f64() * 1000.0
-    );
-    let __t = std::time::Instant::now();
     let mut images = read_images(conn, None)?;
     let sets = match beside() {
         Some((at, sets)) if at == (list_revision, vocabulary_revision) => sets,
         _ => rows::read_sets(conn)?,
     };
     rows::with_sets(&mut images, sets);
-    eprintln!(
-        "S24PROF prov.read_images {:.3}",
-        __t.elapsed().as_secs_f64() * 1000.0
-    );
-    let __t = std::time::Instant::now();
     let tags = facts::read_full(conn, &images)?;
-    eprintln!(
-        "S24PROF prov.read_full {:.3}",
-        __t.elapsed().as_secs_f64() * 1000.0
-    );
-    let __t = std::time::Instant::now();
 
     Ok(ProviderSnapshot {
         list_revision,

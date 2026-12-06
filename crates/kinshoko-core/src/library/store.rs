@@ -203,8 +203,8 @@ pub(super) fn is_current(conn: &Connection) -> Result<bool, Error> {
 }
 
 /// 只读的写连接替身：不在后台另开写入（参考组读取未激活的资料库用，#66）。
-pub(super) fn read_only_writer(path: &Path) -> Result<Writer, Error> {
-    Ok(Writer::spawn(reader(path, false)?))
+pub(super) fn read_only_writer(conn: Connection, has_index: bool) -> Result<Writer, Error> {
+    Ok(Writer::spawn(prepare_reader(conn, has_index)?))
 }
 
 pub(crate) const DB_FILE: &str = "library.sqlite";
@@ -382,8 +382,13 @@ fn install_catalog_input_revision(conn: &Connection) -> rusqlite::Result<()> {
 
 fn reader(path: &Path, current: bool) -> Result<Connection, Error> {
     let conn = inspect_db(path)?;
+    let has_index = current || has_search_index(&conn)?;
+    prepare_reader(conn, has_index)
+}
+
+fn prepare_reader(conn: Connection, has_index: bool) -> Result<Connection, Error> {
     super::filter::register(&conn)?;
-    if !current && !has_search_index(&conn)? {
+    if !has_index {
         // Only temp is writable. Keep the file on the other host in its original format.
         conn.execute_batch(&format!(
             "CREATE TEMP VIEW image AS SELECT image.*, {} AS effective_rank FROM main.image;

@@ -18,36 +18,58 @@ fn image_set(records: &Records, name: &str) -> Option<ImageSetPage> {
     recognize(&records, name)
 }
 
-/// The image set of every image with a source record that can name one, by image ID.
-pub(super) type Sets = FastMap<String, Option<ImageSetPage>>;
+/// Recognized image sets, by the library's unique image sequence.
+pub(super) type Sets = FastMap<i64, ImageSetPage>;
 
 /// [`Sets`] of the whole library. A full read takes them from another connection, beside the
 /// rows, when both transactions see the same revisions.
 pub(super) fn read_sets(conn: &rusqlite::Connection) -> Result<Sets, Error> {
-    let mut found = FastMap::<String, (String, Records)>::default();
+    let mut sets = Sets::default();
+    let mut links = FastMap::<i64, (String, ImageSetPage)>::default();
     let mut stmt = conn.prepare(
-        "SELECT s.image_id,s.source,s.location,s.url,i.original_name
+        "SELECT i.seq,s.source,s.location,s.url,i.original_name
          FROM image_source AS s JOIN image AS i ON i.id=s.image_id
          WHERE s.source GLOB 'pixiv:*' OR s.url IS NOT NULL ORDER BY s.rowid",
     )?;
     let mut rows = stmt.query([])?;
     while let Some(r) = rows.next()? {
-        let image: String = r.get(0)?;
-        let record = (r.get(1)?, r.get(2)?, r.get(3)?);
-        match found.get_mut(&image) {
-            Some((_, records)) => records.push(record),
-            None => {
-                found.insert(image, (r.get(4)?, vec![record]));
-            }
+        let seq = r.get(0)?;
+        if sets.contains_key(&seq) {
+            continue;
+        }
+        // The first subscription wins over every URL. Recognize it directly from the
+        // SQLite row, keeping only the first recognized URL in lexical order otherwise.
+        if let Some(set) = subscription_set(r)? {
+            sets.insert(seq, set);
+            links.remove(&seq);
+            continue;
+        }
+        let Some(url) = r.get::<_, Option<String>>(3)? else {
+            continue;
+        };
+        if links.get(&seq).is_some_and(|(best, _)| *best <= url) {
+            continue;
+        }
+        let record = SourceRecord {
+            source: "",
+            location: "",
+            url: Some(&url),
+        };
+        if let Some(set) = recognize(&[record], &r.get::<_, String>(4)?) {
+            links.insert(seq, (url, set));
         }
     }
-    Ok(found
-        .into_iter()
-        .map(|(id, (name, records))| {
-            let set = image_set(&records, &name);
-            (id, set)
-        })
-        .collect())
+    sets.extend(links.into_iter().map(|(seq, (_, set))| (seq, set)));
+    Ok(sets)
+}
+
+fn subscription_set(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<ImageSetPage>> {
+    let record = SourceRecord {
+        source: row.get_ref(1)?.as_str()?,
+        location: row.get_ref(2)?.as_str()?,
+        url: None,
+    };
+    Ok(recognize(&[record], ""))
 }
 
 /// Give each row its image set from `sets`.
@@ -56,9 +78,7 @@ pub(super) fn with_sets(images: &mut [ProviderImage], mut sets: Sets) {
         return;
     }
     for image in images {
-        if let Some(set) = sets.remove(&image.id) {
-            image.set = set;
-        }
+        image.set = sets.remove(&image.seq);
     }
 }
 
@@ -100,7 +120,6 @@ pub(super) fn read_images(
             sources.entry(image).or_default().push(record);
         }
     }
-    let __t = std::time::Instant::now();
     let mut stmt = conn.prepare(&format!(
         "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at FROM image{} ORDER BY seq DESC",
         rating::effective_image_rank_sql(),
@@ -130,9 +149,36 @@ pub(super) fn read_images(
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    eprintln!(
-        "S24PROF ri.images {:.3}",
-        __t.elapsed().as_secs_f64() * 1000.0
-    );
     Ok(images)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_sets_follow_subscription_then_url_order() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE image(seq INTEGER PRIMARY KEY, id TEXT, original_name TEXT);
+             CREATE TABLE image_source(image_id TEXT, source TEXT, location TEXT, url TEXT);
+             INSERT INTO image VALUES (1,'a','a_p7.png'),(2,'b','b_p3.png'),(3,'c','c.png');
+             INSERT INTO image_source VALUES
+             ('a','link','','https://x.com/u/status/1'),
+             ('b','link','','https://x.com/u/status/1'),
+             ('a','pixiv:42','#p5',NULL),
+             ('a','pixiv:99','#p2',NULL),
+             ('b','pixiv:invalid','','https://www.pixiv.net/artworks/2'),
+             ('b','link','','https://example.com/ignored'),
+             ('c','link','','https://example.com/ignored');",
+        )
+        .unwrap();
+        let sets = read_sets(&conn).unwrap();
+        assert_eq!(sets.len(), 2);
+        assert_eq!(
+            (sets[&1].key.as_str(), sets[&1].page),
+            ("pixiv:42", Some(5))
+        );
+        assert_eq!((sets[&2].key.as_str(), sets[&2].page), ("pixiv:2", Some(3)));
+    }
 }

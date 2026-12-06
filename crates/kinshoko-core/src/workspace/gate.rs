@@ -32,6 +32,8 @@ struct Held {
     library: Arc<crate::library::Library>,
 }
 
+type ReaderAtRevision = (Arc<crate::Library>, (i64, i64));
+
 pub(crate) struct AuthorizedImage {
     pub(crate) library: Arc<crate::Library>,
     pub(crate) sha256: String,
@@ -152,7 +154,7 @@ impl ImageGate {
         &self,
         registrations: &[crate::RegisteredLibrary],
         scope: crate::library::SafeModeScope,
-    ) -> Vec<Result<(Arc<crate::library::Library>, (i64, i64)), crate::DeviceLibraryError>> {
+    ) -> Vec<Result<ReaderAtRevision, crate::DeviceLibraryError>> {
         let open = &|registration: &crate::RegisteredLibrary| {
             self.reader(registration, scope).and_then(|library| {
                 let revisions = library
