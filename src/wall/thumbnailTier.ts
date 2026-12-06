@@ -3,6 +3,7 @@
 import type { BrowserCard } from "./wallShared";
 
 const TIERS = [128, 192, 256, 384, 512, 768, 1024, 1536, 2048] as const;
+export const THUMBNAIL_PIPELINE = "v1";
 
 /** 不小于 px 的最小档位；超过最大档位时取最大档位。 */
 export function thumbnailTier(px: number): number {

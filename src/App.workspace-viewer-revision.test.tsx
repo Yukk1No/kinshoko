@@ -238,7 +238,9 @@ it("旧浏览响应与较新通知同批到达，也不能放回旧图片或回�
     });
   });
   await waitFor(() =>
-    expect(screen.getByRole("img", { name: "参考图" }).getAttribute("src")).toBe("http://thumb.localhost/A/new/384"),
+    expect(screen.getByRole("img", { name: "参考图" }).getAttribute("src")).toBe(
+      "http://thumb.localhost/A/new/384?v=v1",
+    ),
   );
   doubleClick(screen.getByRole("img", { name: "参考图" }).closest<HTMLElement>('[role="option"]')!);
   const currentViewer = await screen.findByRole("region", { name: "原图查看器" });
@@ -317,7 +319,7 @@ it("首个修订通知先于初始状态和浏览响应到达时，图片墙重�
     });
   });
   const image = await screen.findByRole("img", { name: "参考图" });
-  expect(image.getAttribute("src")).toBe("http://thumb.localhost/A/new/384");
+  expect(image.getAttribute("src")).toBe("http://thumb.localhost/A/new/384?v=v1");
   doubleClick(image.closest<HTMLElement>('[role="option"]')!);
   const viewer = await screen.findByRole("region", { name: "原图查看器" });
   await act(() => emit("workspace-changed", status("r3")));

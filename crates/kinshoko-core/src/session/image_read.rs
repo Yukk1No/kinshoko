@@ -18,6 +18,8 @@ use crate::tag_catalog::CatalogError;
 /// 放行一张图的结果：这张图所在资料库的只读句柄，和这次放行走没走加锁路径。
 pub struct ImageAccess {
     library: Arc<Library>,
+    pub(crate) image_id: String,
+    pub(crate) sha256: String,
     slow: bool,
 }
 
@@ -46,10 +48,10 @@ impl WorkspaceSession {
         let published = || {
             let mode = self.safe_mode.current();
             self.gate
-                .authorize(library_id, image_id, mode.on, mode.scope)
+                .authorize_with_identity(library_id, image_id, mode.on, mode.scope)
                 .map(|result| result.map_err(|e| WorkspaceLensError::from(CatalogError::from(e))))
         };
-        let (library, slow) = match published() {
+        let (image, slow) = match published() {
             Some(result) => (result?, false),
             None => {
                 let _refresh = self.gate.refresh();
@@ -57,21 +59,28 @@ impl WorkspaceSession {
                     Some(result) => (result?, false),
                     None => {
                         let safe = self.safe_mode.current().on;
-                        let library = self.with_lens_at(
+                        let image = self.with_lens_at(
                             safe,
                             Hold::Read,
                             site,
                             |workspace, device, catalog| {
-                                workspace.image_reader(device, catalog, library_id, image_id, safe)
+                                workspace.image_reader_with_identity(
+                                    device, catalog, library_id, image_id, safe,
+                                )
                             },
                         )?;
-                        (library, true)
+                        (image, true)
                     }
                 }
             }
         };
         lens.confirm(&self.safe_mode)?;
-        Ok(ImageAccess { library, slow })
+        Ok(ImageAccess {
+            library: image.library,
+            image_id: image_id.to_owned(),
+            sha256: image.sha256,
+            slow,
+        })
     }
 
     /// 读一张图：读前放行，在锁与许可之外调用 `read`（读盘、生成派生图），读完复核读前记下的
@@ -88,7 +97,9 @@ impl WorkspaceSession {
         let value = read(&access)?;
         lens.confirm(&self.safe_mode)
             .map_err(WorkspaceLensError::from)?;
-        self.authorize_image(library_id, image_id)?;
+        if self.authorize_image(library_id, image_id)?.sha256 != access.sha256 {
+            return Err(WorkspaceLensError::CursorExpired.into());
+        }
         Ok(value)
     }
 }

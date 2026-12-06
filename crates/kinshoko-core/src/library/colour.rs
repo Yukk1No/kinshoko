@@ -103,22 +103,20 @@ pub(super) fn get(
 ) -> Result<(ColourDescription, String, std::path::PathBuf), Error> {
     let (sha, rel_path, recorded): (String, String, Option<ColourDescription>) = {
         let conn = inner.readers.get();
-        let (sha, rel_path): (String, String) = conn
-            .query_row(
-                "SELECT sha256, rel_path FROM image WHERE id = ?1",
-                [image_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?
-            .ok_or(Error::UnknownImage)?;
-        let recorded = conn
-            .query_row(
-                "SELECT * FROM image_colour WHERE image_id = ?1",
-                [image_id],
-                from_row,
-            )
-            .optional()?;
-        (sha, rel_path, recorded)
+        conn.prepare_cached(
+            "SELECT i.sha256, i.rel_path, c.* FROM image i
+             LEFT JOIN image_colour c ON c.image_id = i.id WHERE i.id = ?1",
+        )?
+        .query_row([image_id], |row| {
+            let recorded = row.get_ref("image_id")? != rusqlite::types::ValueRef::Null;
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                recorded.then(|| from_row(row)).transpose()?,
+            ))
+        })
+        .optional()?
+        .ok_or(Error::UnknownImage)?
     };
     let path = inner.root.join(&rel_path);
     if let Some(d) = recorded {

@@ -32,6 +32,32 @@ struct Held {
     library: Arc<crate::library::Library>,
 }
 
+pub(crate) struct AuthorizedImage {
+    pub(crate) library: Arc<crate::Library>,
+    pub(crate) sha256: String,
+}
+
+impl Workspace {
+    pub(crate) fn image_reader_with_identity(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        library_id: &str,
+        image_id: &str,
+        safe: bool,
+    ) -> Result<AuthorizedImage, CatalogError> {
+        let library = self.image_reader(device, catalog, library_id, image_id, safe)?;
+        // image_reader just confirmed and published this snapshot under the workspace lock.
+        let sha256 = self
+            .cache
+            .as_ref()
+            .and_then(|snapshot| snapshot.identity(library_id, image_id))
+            .ok_or(Error::UnknownImage)?
+            .clone();
+        Ok(AuthorizedImage { library, sha256 })
+    }
+}
+
 /// 数据库文件的标识：文件被换掉（恢复备份、整个文件夹换成另一个库）就不同，句柄要重开。
 /// Windows 上 SQLite 打开的文件不允许删除或改名，握着句柄时换不掉，创建时间足以区分重开前后；
 /// 其他系统按设备号与 inode。
@@ -133,6 +159,17 @@ impl ImageGate {
         safe: bool,
         scope: crate::library::SafeModeScope,
     ) -> Option<Result<Arc<crate::library::Library>, Error>> {
+        self.authorize_with_identity(library_id, image_id, safe, scope)
+            .map(|result| result.map(|image| image.library))
+    }
+
+    pub(crate) fn authorize_with_identity(
+        &self,
+        library_id: &str,
+        image_id: &str,
+        safe: bool,
+        scope: crate::library::SafeModeScope,
+    ) -> Option<Result<AuthorizedImage, Error>> {
         let (snapshot, registry) = {
             let published = lock(&self.published);
             let published = published.as_ref()?;
@@ -159,14 +196,17 @@ impl ImageGate {
                 shown = Some(library);
             }
         }
-        let allowed = snapshot
+        let sha256 = snapshot
             .identity(library_id, image_id)
-            .is_some_and(|hash| !safe || !snapshot.adult.contains(hash));
-        let Some(library) = shown.filter(|_| allowed) else {
+            .filter(|hash| !safe || !snapshot.adult.contains(*hash));
+        let Some((library, sha256)) = shown.zip(sha256) else {
             return Some(Err(Error::UnknownImage));
         };
         library.init_safe_mode_scope(scope);
-        Some(Ok(library))
+        Some(Ok(AuthorizedImage {
+            library,
+            sha256: sha256.clone(),
+        }))
     }
 }
 

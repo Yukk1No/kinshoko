@@ -69,7 +69,7 @@ describe("主窗口", () => {
     expect(slider.value).toBe("320");
     expect(parseFloat(wall.querySelector<HTMLElement>(".card")!.style.width)).toBeGreaterThan(before);
     const tier = thumbnailTier(Math.ceil(320 * 1.5 * (window.devicePixelRatio || 1)));
-    await waitFor(() => expect(wall.querySelector("img")!.getAttribute("src")).toMatch(new RegExp(`/${tier}$`)));
+    await waitFor(() => expect(wall.querySelector("img")!.getAttribute("src")).toMatch(new RegExp(`/${tier}\\?v=v1$`)));
     expect(
       calls()
         .slice(from)

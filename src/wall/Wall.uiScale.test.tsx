@@ -26,7 +26,7 @@ afterEach(() => {
 
 /** 墙上第一张卡片缩略图地址里的档位（`L1/0/档位`）。 */
 const shownTier = () =>
-  Number(document.querySelector<HTMLImageElement>(".wall .card img")!.getAttribute("src")!.split("/").at(-1));
+  Number(new URL(document.querySelector<HTMLImageElement>(".wall .card img")!.src).pathname.split("/").at(-1));
 
 async function wallAt(scale: number) {
   cssWidth = SCREEN_WIDTH / scale;
