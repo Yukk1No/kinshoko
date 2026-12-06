@@ -373,7 +373,7 @@ fn read_images(
         ))?;
         let mut rows = stmt.query(params_from_iter(&args))?;
         while let Some(row) = rows.next()? {
-            let image = row.get_ref(0)?.as_str()?;
+            let image = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
             let tag = row.get(1)?;
             if let Some(existing) = tags.get_mut(image) {
                 existing.push(tag);
