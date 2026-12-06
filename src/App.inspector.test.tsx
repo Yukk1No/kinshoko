@@ -218,8 +218,10 @@ describe("选择变化时", () => {
     expect(wallWidth()).toBe(width);
     expect(tile("a1").getAttribute("aria-selected")).toBe("true");
     expect(tile(other).getAttribute("aria-selected")).toBe("true");
+    expect(panel()!.hasAttribute("data-selection")).toBe(false);
     fireEvent.click(tile(other), { ctrlKey: true });
     await shows("L1/i1");
+    expect(panel()!.dataset.selection).toBe("a1");
     expect(opened()).toBe(true);
   });
 
