@@ -108,6 +108,7 @@ pub use lens::{ReferenceImage, ReferenceLens};
 pub use package::{ImageSnapshot, PackageOrigin, SnapshotTag};
 pub use permanent_delete::PermanentDeletePreview;
 pub use rating::{ContentRating, ImageRating, RatingFact, SafeMode, SafeModeScope, TaggingResult};
+pub use recovery::OrphanScanStatus;
 pub use save::SaveDestination;
 pub use sidebar::Sidebar;
 pub use source_names::{UND, compose as compose_names, detect_lang};
@@ -160,7 +161,7 @@ pub(crate) struct Inner {
     match_cache: Mutex<Option<provider::CachedMembership>>,
     text_matches: Mutex<Option<provider_text::TextMatches>>,
     hub: Hub,
-    recovery: RecoveryReport,
+    recovery: recovery::Recovery,
     translations: RwLock<Arc<tags::TranslationIndex>>,
     package_publication_gate: RwLock<PublicationGate>,
     /// 安全模式的开关与范围（[`SafeMode::encode`]）；打开资料库时默认开启、默认范围。
@@ -245,7 +246,7 @@ impl Library {
                 now_ms()
             ],
         )?;
-        Self::start(root, conn, RecoveryReport::default())
+        Self::start(root, conn, recovery::Recovery::default())
     }
 
     /// 打开已有资料库。
@@ -259,7 +260,8 @@ impl Library {
         std::fs::create_dir_all(root.join(STAGING_DIR))?;
         // 先对账，再启动读写。
         let recovery = recovery::reconcile(&mut conn, root)?;
-        let library = Self::start(root, conn, recovery)?;
+        let inventory = recovery::Recovery::start(std::path::absolute(root)?, recovery)?;
+        let library = Self::start(root, conn, inventory)?;
         // 早于 #110 导入、或缓存被清掉的图：在后台补生成占位图，补齐前界面退回中性底色。
         let inner = Arc::downgrade(&library.inner);
         let _ = std::thread::Builder::new()
@@ -270,13 +272,13 @@ impl Library {
 
     /// 本次打开时的对账结果：撤回了哪些中断的导入项、有哪些未知的孤立原文件。
     pub fn recovery(&self) -> &RecoveryReport {
-        &self.inner.recovery
+        self.inner.recovery.report()
     }
 
     fn start(
         root: &Path,
         conn: rusqlite::Connection,
-        recovery: RecoveryReport,
+        recovery: recovery::Recovery,
     ) -> Result<Library, Error> {
         let info = conn
             .query_row("SELECT id, name FROM library", [], |row| {

@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -18,6 +19,8 @@ use super::{Error, ORIGINALS_DIR, STAGING_DIR};
 
 pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<RecoveryReport, Error> {
     let started = std::time::Instant::now();
+    let guard = super::import::lock_file(root, ".import.lock")?;
+    guard.lock()?;
     let pending = {
         let mut stmt = conn.prepare(
             "SELECT id, sha256, size, staging_path, rel_path, target_existed, location
@@ -29,6 +32,7 @@ pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<RecoveryRe
                 sha: row.get(1)?,
                 size: row.get(2)?,
                 staging_path: row.get(3)?,
+                staging_file: None,
                 rel_path: row.get(4)?,
                 target_existed: row.get(5)?,
                 location: row.get(6)?,
@@ -43,12 +47,22 @@ pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<RecoveryRe
         report.interrupted.push(PathBuf::from(&p.location));
     }
 
+    let staging_guard = super::import::lock_file(root, ".staging.lock")?;
+    staging_guard.lock()?;
     if let Ok(entries) = std::fs::read_dir(root.join(STAGING_DIR)) {
         for entry in entries.flatten() {
             let path = entry.path();
             let removed = if path.is_dir() {
                 std::fs::remove_dir_all(&path)
             } else {
+                // Another process can be preparing this file without an intent yet.
+                let Ok(file) = std::fs::File::open(&path) else {
+                    continue;
+                };
+                if file.try_lock().is_err() {
+                    continue;
+                }
+                drop(file);
                 std::fs::remove_file(&path)
             };
             if removed.is_ok() {
@@ -56,6 +70,8 @@ pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<RecoveryRe
             }
         }
     }
+
+    drop(staging_guard);
 
     // 永久删除提交后没来得及清除的原文件，接着清。
     for sha in super::permanent_delete::clear_removals(conn, root)? {
@@ -67,9 +83,6 @@ pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<RecoveryRe
         started,
         None,
     );
-    let scanning = std::time::Instant::now();
-    report.orphans = orphans(conn, root)?;
-    crate::diagnostics::took("资料库：对账（找孤立原文件）", scanning, None);
     Ok(report)
 }
 
@@ -97,34 +110,109 @@ pub(super) fn undo(conn: &mut Connection, root: &Path, p: &Pending) -> rusqlite:
     Ok(())
 }
 
-/// `originals/` 下没有参考图引用的文件，相对资料库根目录。
-fn orphans(conn: &Connection, root: &Path) -> Result<Vec<PathBuf>, Error> {
-    let known: HashSet<PathBuf> = {
-        let mut stmt = conn.prepare("SELECT rel_path FROM image")?;
-        stmt.query_map([], |row| row.get::<_, String>(0))?
-            .map(|r| r.map(|p| normalize(Path::new(&p))))
-            .collect::<Result<_, _>>()?
-    };
-    let mut found = Vec::new();
+/// Status of the inventory requested when opening an existing writable library.
+#[derive(Debug)]
+pub enum OrphanScanStatus<'a> {
+    NotRequested,
+    Scanning,
+    Complete(&'a RecoveryReport),
+    Failed(&'a Error),
+}
+
+#[derive(Default)]
+pub(super) struct Recovery {
+    required: RecoveryReport,
+    scan: Option<Arc<OnceLock<Result<RecoveryReport, Error>>>>,
+}
+
+impl Recovery {
+    pub(super) fn start(root: PathBuf, required: RecoveryReport) -> Result<Self, Error> {
+        let result = Arc::new(OnceLock::new());
+        let worker = Arc::clone(&result);
+        let mut report = required.clone();
+        std::thread::Builder::new()
+            .name("kinshoko-orphans".into())
+            .spawn(move || {
+                let started = std::time::Instant::now();
+                let scanned = orphans(&root, || Arc::strong_count(&worker) == 1);
+                if let Some(scanned) = scanned.transpose() {
+                    let _ = worker.set(scanned.map(|paths| {
+                        report.orphans = paths;
+                        report
+                    }));
+                }
+                crate::diagnostics::took("资料库：对账（找孤立原文件）", started, None);
+            })?;
+        Ok(Self {
+            required,
+            scan: Some(result),
+        })
+    }
+
+    pub(super) fn status(&self) -> OrphanScanStatus<'_> {
+        match self.scan.as_ref().map(|scan| scan.get()) {
+            None => OrphanScanStatus::NotRequested,
+            Some(None) => OrphanScanStatus::Scanning,
+            Some(Some(Ok(report))) => OrphanScanStatus::Complete(report),
+            Some(Some(Err(error))) => OrphanScanStatus::Failed(error),
+        }
+    }
+
+    pub(super) fn report(&self) -> &RecoveryReport {
+        self.scan
+            .as_ref()
+            .and_then(|scan| scan.wait().as_ref().ok())
+            .unwrap_or(&self.required)
+    }
+}
+
+/// Inventory disk first. A file published during the walk is protected by either its
+/// durable intent or its image row in the subsequent single SQLite snapshot.
+pub(super) fn orphans(
+    root: &Path,
+    cancelled: impl Fn() -> bool,
+) -> Result<Option<Vec<PathBuf>>, Error> {
+    let mut files = HashSet::new();
     let mut stack = vec![PathBuf::from(ORIGINALS_DIR)];
     while let Some(rel) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(root.join(&rel)) else {
-            continue;
-        };
-        for entry in entries.flatten() {
+        if cancelled() {
+            return Ok(None);
+        }
+        for entry in std::fs::read_dir(root.join(&rel))? {
+            if cancelled() {
+                return Ok(None);
+            }
+            let entry = entry?;
             let child = rel.join(entry.file_name());
-            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            if entry.file_type()?.is_dir() {
                 stack.push(child);
-            } else if !known.contains(&normalize(&child)) {
-                found.push(child);
+            } else {
+                files.insert(child);
             }
         }
     }
+    let conn = super::store::inspect_db(&root.join(super::DB_FILE))?;
+    let mut stmt =
+        conn.prepare("SELECT rel_path FROM image UNION ALL SELECT rel_path FROM import_pending")?;
+    for path in stmt.query_map([], |row| row.get::<_, String>(0))? {
+        if cancelled() {
+            return Ok(None);
+        }
+        files.remove(Path::new(&path?));
+    }
+    let mut found: Vec<_> = files.into_iter().collect();
     found.sort();
-    Ok(found)
+    Ok(Some(found))
 }
 
-/// 统一分隔符，便于比较数据库里以 `/` 记录的相对路径。
-fn normalize(path: &Path) -> PathBuf {
-    path.components().collect()
+impl super::Library {
+    /// Poll the open-time inventory without waiting for disk traversal.
+    pub fn orphan_scan_status(&self) -> OrphanScanStatus<'_> {
+        self.inner.recovery.status()
+    }
+
+    /// Explicit full inventory, including files added after opening.
+    pub fn inspect_orphans(&self) -> Result<Vec<PathBuf>, Error> {
+        Ok(orphans(&self.inner.root, || false)?.expect("uninterrupted inventory"))
+    }
 }
