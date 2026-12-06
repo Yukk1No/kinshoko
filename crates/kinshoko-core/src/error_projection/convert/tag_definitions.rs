@@ -17,10 +17,7 @@ project_error!(TagDefinitionsCause as E {
 });
 
 project_error!(InvalidTagDefinition as E {
-    unit {
-        Identity => InvalidTagIdentity, DefaultNames => InvalidDefaultNames,
-        Alias => InvalidTagAlias, ExternalMapping => InvalidExternalMapping,
-    }
+    unit { Identity => InvalidTagIdentity, DefaultNames => InvalidDefaultNames, Alias => InvalidTagAlias, ExternalMapping => InvalidExternalMapping }
 });
 
 project_error!(ImageNotImported as E {

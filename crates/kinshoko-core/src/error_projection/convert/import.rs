@@ -8,18 +8,13 @@ project_error!(ImportItemError as E {
         Crashed => ImportItemCrashed, Cancelled => ImportCancelled,
         EagleOriginalMissing => EagleOriginalMissing, EagleSizeMismatch => EagleItemSizeMismatch,
         PackageShaMismatch => PackageShaMismatch, StagedFileMismatch => StagedFileMismatch,
-        OriginalContentMismatch => OriginalContentMismatch,
-        OriginalChanged => OriginalChangedDuringImport, BackupFolder => ImportBackupFolder,
+        OriginalContentMismatch => OriginalContentMismatch, OriginalChanged => OriginalChangedDuringImport,
+        BackupFolder => ImportBackupFolder,
     }
-    detail {
-        Undecodable => ImportUndecodable, Io => System,
-        DeletionMemoryUnreadable => DeletionMemoryUnreadable,
-    }
+    detail { Undecodable => ImportUndecodable, Io => System, DeletionMemoryUnreadable => DeletionMemoryUnreadable }
     cause { TargetUnavailable => ImportTargetUnavailable, WriteFailed => ImportWriteFailed }
     map {
         // 写 pending 记录的数据库原文按系统错误原样附上，不经资料库错误的代码。
-        E::PendingNotWritten(error) => Self::ImportWriteFailed {
-            cause: Box::new(Self::System { detail: error.to_string() }),
-        },
+        E::PendingNotWritten(error) => Self::ImportWriteFailed { cause: Box::new(Self::System { detail: error.to_string() }) },
     }
 });

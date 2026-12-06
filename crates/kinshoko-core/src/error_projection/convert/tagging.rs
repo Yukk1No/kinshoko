@@ -13,17 +13,11 @@ project_error!(TagFailure as E {
 
 project_error!(Shortfall as E {
     unit { NoGpu => TaggingNoGpu, GpuUnreliable => TaggingGpuUnreliable, NoModel => TaggingNoModel }
-    fields {
-        VramShort => TaggingVramShort { gpu, need },
-        RamShort => TaggingRamShort { need },
-    }
+    fields { VramShort => TaggingVramShort { gpu, need }, RamShort => TaggingRamShort { need } }
 });
 
 project_error!(Fault as E {
-    cause {
-        OriginalUnreadable => TaggingOriginalUnreadable, StartFailed => TaggingStartFailed,
-        WriteFailed => TaggingWriteFailed,
-    }
+    cause { OriginalUnreadable => TaggingOriginalUnreadable, StartFailed => TaggingStartFailed, WriteFailed => TaggingWriteFailed }
     forward { Session }
 });
 
@@ -37,10 +31,7 @@ project_error!(DownloadError as E {
 project_error!(RewriteError as E {
     detail { Io => System }
     map {
-        E::Failed { model, detail } => Self::ModelRewriteFailed {
-            model,
-            detail: detail.to_string(),
-        },
+        E::Failed { model, detail } => Self::ModelRewriteFailed { model, detail: detail.to_string() },
         E::Mismatch { model, .. } => Self::ModelRewriteMismatch { model },
     }
 });
@@ -48,8 +39,7 @@ project_error!(RewriteError as E {
 project_error!(PrepareError as E {
     detail { DirFailed => ModelDirFailed, Unreadable => ModelUnreadable, Io => System }
     fields {
-        ChecksumFailed => ModelChecksumFailed { model },
-        TagsChecksumFailed => ModelTagsChecksumFailed { model },
+        ChecksumFailed => ModelChecksumFailed { model }, TagsChecksumFailed => ModelTagsChecksumFailed { model },
         Incomplete => ModelIncomplete { model },
     }
     forward { Download, Rewrite }
@@ -63,8 +53,7 @@ project_error!(ImportError as E {
         UnpackFailed => ModelPackageUnpackFailed, InstallFailed => ModelInstallFailed, Io => System,
     }
     fields {
-        Unsupported => ModelPackageUnsupported { file },
-        Damaged => ModelPackageDamaged { file },
+        Unsupported => ModelPackageUnsupported { file }, Damaged => ModelPackageDamaged { file },
         Incomplete => ModelImportIncomplete { model },
     }
     forward { Rewrite }

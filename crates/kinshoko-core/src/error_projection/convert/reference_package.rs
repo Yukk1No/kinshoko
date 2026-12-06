@@ -13,10 +13,8 @@ project_error!(PackageDamage as E {
     detail { Archive => System }
     fields {
         ImageMissing => PackageImageMissing { file }, ImageMismatch => PackageImageMismatch { file },
-        CaptureFileInvalid => CaptureFileInvalid { file },
-        CaptureDuplicate => PackageCaptureDuplicate { file },
-        MemberNoImage => PackageMemberNoImage { member },
-        CaptureMissing => PackageCaptureMissing { file },
+        CaptureFileInvalid => CaptureFileInvalid { file }, CaptureDuplicate => PackageCaptureDuplicate { file },
+        MemberNoImage => PackageMemberNoImage { member }, CaptureMissing => PackageCaptureMissing { file },
         CaptureMismatch => PackageCaptureMismatch { file },
     }
     forward { InvalidDefinition }

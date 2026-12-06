@@ -60,10 +60,7 @@ project_error!(LibraryError as E {
         NotInTrash => NotInTrash, DeletePreviewStale => DeletePreviewStale,
         ReadOnlyProvider => LibraryReadOnly, DestinationRevoked => DestinationRevoked,
     }
-    detail {
-        Io => Io, Db => Database, Migration => Migration,
-        Image => ImageDecode, Undecodable => Undecodable,
-    }
+    detail { Io => Io, Db => Database, Migration => Migration, Image => ImageDecode, Undecodable => Undecodable }
     boxed_cause {
         TagDefinitions => TagDefinitionsNotSaved, PackageImage => PackageImage,
         ReferenceGroups => ReferenceGroupsUnchecked, ClipboardImage => ClipboardImage,
@@ -85,10 +82,7 @@ project_error!(DeviceLibraryError as E {
     forward { Library }
     map {
         E::IdentityChanged { root } => Self::IdentityChanged { root: path(&root) },
-        E::Unavailable { root, reason } => Self::LibraryUnavailable {
-            root: path(&root),
-            reason: Box::new(reason.into()),
-        },
+        E::Unavailable { root, reason } => Self::LibraryUnavailable { root: path(&root), reason: Box::new(reason.into()) },
     }
 });
 
@@ -109,8 +103,7 @@ project_error!(CatalogError as E {
         InvalidGroupMembers => CatalogInvalidGroupMembers, UnknownMapping => CatalogUnknownMapping,
         NamespaceMismatch => CatalogNamespaceMismatch, UnsupportedFormat => CatalogUnsupportedFormat,
         InvalidName => CatalogInvalidName, StaleNameMigration => CatalogStaleNameMigration,
-        StaleApproxConflict => CatalogStaleApproxConflict,
-        IncompleteNameMigration => CatalogIncompleteNameMigration,
+        StaleApproxConflict => CatalogStaleApproxConflict, IncompleteNameMigration => CatalogIncompleteNameMigration,
     }
     detail { Io => CatalogIo, Storage => CatalogStorage, Data => CatalogData }
     cause { InvalidDefinition => CatalogInvalidDefinition }
@@ -118,20 +111,13 @@ project_error!(CatalogError as E {
     map {
         E::Device(error) => (*error).into(),
         E::Projected(error) => error.kind,
-        E::ConflictingDefinitions => Self::CatalogInvalidDefinition {
-            cause: Box::new(Self::ConflictingTagDefinitions),
-        },
-        E::SettingsTagReferences => Self::CatalogInvalidDefinition {
-            cause: Box::new(Self::SettingsTagReferences),
-        },
+        E::ConflictingDefinitions => Self::CatalogInvalidDefinition { cause: Box::new(Self::ConflictingTagDefinitions) },
+        E::SettingsTagReferences => Self::CatalogInvalidDefinition { cause: Box::new(Self::SettingsTagReferences) },
     }
 });
 
 project_error!(GroupError as E {
-    unit {
-        UnknownGroup => UnknownGroup, InvalidName => InvalidGroupName,
-        NoMembers => GroupNoMembers, NotAPackage => NotAPackage,
-    }
+    unit { UnknownGroup => UnknownGroup, InvalidName => InvalidGroupName, NoMembers => GroupNoMembers, NotAPackage => NotAPackage }
     detail { Io => GroupIo }
     map {
         E::UnsupportedVersion(version) => Self::GroupUnsupportedVersion { version },
@@ -139,10 +125,7 @@ project_error!(GroupError as E {
         E::MembersUnavailable(members) => Self::GroupMembersUnavailable { members },
         E::PackageDamaged(damage) => Self::PackageDamaged { cause: Box::new(damage.into()) },
         E::PackageImportStopped { done, total, cause } => Self::PackageImportStopped {
-            done,
-            total,
-            number: done + 1,
-            cause: Box::new(cause.kind),
+            done, total, number: done + 1, cause: Box::new(cause.kind),
         },
         E::Library(cause) => cause.kind,
     }
@@ -178,52 +161,34 @@ project_error!(RestoreProblem as E {
         StageNotOwned => RestoreStageNotOwned, ResultLocation => RestoreResultLocation,
         LibraryNotOwned => RestoreLibraryMismatch, GroupNotOwned => RestoreGroupMismatch,
     }
-    detail {
-        ManifestUnreadable => ManifestUnreadable, ManifestDamaged => ManifestDamaged,
-        JournalDamaged => RestoreJournalDamaged,
-    }
+    detail { ManifestUnreadable => ManifestUnreadable, ManifestDamaged => ManifestDamaged, JournalDamaged => RestoreJournalDamaged }
     cause { DefinitionsConflict => SnapshotDefinitionsConflict }
     field { version: NewerVersion => BackupFromNewerVersion }
     fields {
-        LibraryMismatch => SnapshotLibraryMismatch { name },
-        GroupMismatch => SnapshotGroupMismatch { name },
+        LibraryMismatch => SnapshotLibraryMismatch { name }, GroupMismatch => SnapshotGroupMismatch { name },
         CapturesMismatch => SnapshotCapturesMismatch { name },
     }
     map {
-        E::GroupUnreadable { name, error } => Self::SnapshotGroupUnreadable {
-            name,
-            detail: error.to_string(),
-        },
+        E::GroupUnreadable { name, error } => Self::SnapshotGroupUnreadable { name, detail: error.to_string() },
         E::RollbackIncomplete { cause, rollback } => Self::RestoreRollbackIncomplete {
-            cause: Box::new((*cause).into()),
-            rollback: Box::new((*rollback).into()),
+            cause: Box::new((*cause).into()), rollback: Box::new((*rollback).into()),
         },
     }
 });
 
 project_error!(RoundTripProblem as E {
     fields {
-        GroupMismatch => CheckGroupMismatch { name },
-        MemberMismatch => CheckMemberMismatch { name, member },
-        CaptureMismatch => CheckCaptureMismatch { name, member },
-        MemberSizeMismatch => CheckMemberSizeMismatch { name, member },
+        GroupMismatch => CheckGroupMismatch { name }, MemberMismatch => CheckMemberMismatch { name, member },
+        CaptureMismatch => CheckCaptureMismatch { name, member }, MemberSizeMismatch => CheckMemberSizeMismatch { name, member },
     }
     map {
         E::Original { name, problem } => check_library(name, problem),
         E::Curation { name, problem } => check_library(name, problem),
         E::LibraryUnchecked { name, error } => check_library(name, error),
-        E::LibraryUnreadable { name, error } => Self::CheckLibraryUnreadable {
-            name,
-            cause: Box::new(error.into()),
-        },
-        E::GroupUnreadable { name, error } => Self::BackupGroupProblem {
-            name,
-            cause: Box::new(error.into()),
-        },
+        E::LibraryUnreadable { name, error } => Self::CheckLibraryUnreadable { name, cause: Box::new(error.into()) },
+        E::GroupUnreadable { name, error } => Self::BackupGroupProblem { name, cause: Box::new(error.into()) },
         E::MemberUnreadable { name, member, error } => Self::CheckMemberUnreadable {
-            name,
-            member,
-            cause: Box::new(error.into()),
+            name, member, cause: Box::new(error.into()),
         },
     }
 });
@@ -249,10 +214,7 @@ project_error!(OriginalCheckProblem as E {
     field { file: Missing => CheckOriginalMissing, file: Mismatch => CheckOriginalMismatch }
     fields { Count => CheckOriginalCount { snapshot, restored } }
     map {
-        E::Unreadable { file, error } => Self::CheckOriginalUnreadable {
-            file,
-            detail: error.to_string(),
-        },
+        E::Unreadable { file, error } => Self::CheckOriginalUnreadable { file, detail: error.to_string() },
     }
 });
 
@@ -274,9 +236,7 @@ project_error!(StoreError as E {
     }
     detail { Io => SubscriptionStore, Sqlite => SubscriptionStore, Migration => SubscriptionStoreUpgrade }
     map {
-        E::InvalidWorkPages => Self::SubscriptionSource {
-            reason: crate::subscription::SourceError::Unsupported,
-        },
+        E::InvalidWorkPages => Self::SubscriptionSource { reason: crate::subscription::SourceError::Unsupported },
     }
 });
 
@@ -303,10 +263,7 @@ project_error!(InterfaceLanguageError as E {
 });
 
 project_error!(CaptureError as E {
-    unit {
-        EmptySelection => EmptySelection, SourceChanged => CaptureSourceChanged,
-        Sealed => CaptureSealed,
-    }
+    unit { EmptySelection => EmptySelection, SourceChanged => CaptureSourceChanged, Sealed => CaptureSealed }
     detail { Pixels => CapturePixels }
     field { reason: SourceUnavailable => CaptureSourceUnavailable }
     forward { History }

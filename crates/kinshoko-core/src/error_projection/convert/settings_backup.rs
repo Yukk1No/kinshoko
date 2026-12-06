@@ -7,24 +7,18 @@ project_error!(SettingsBackupError as E {
     unit {
         Incompatible => SettingsBackupIncompatible, PackageIncompatible => SettingsPackageIncompatible,
         PackageSharedShortcut => SettingsPackageSharedShortcut, NoLocation => SettingsBackupNoLocation,
-        Extension => SettingsBackupExtension, Changed => SettingsBackupChanged,
-        RestoreUnfinished => SettingsRestoreUnfinished,
+        Extension => SettingsBackupExtension, Changed => SettingsBackupChanged, RestoreUnfinished => SettingsRestoreUnfinished,
     }
     detail {
-        Unreadable => SettingsBackupUnreadable,
-        Invalid => SettingsBackupInvalid,
+        Unreadable => SettingsBackupUnreadable, Invalid => SettingsBackupInvalid,
         // 与其他底层库错误一样，按系统错误附上原文。
-        Io => System,
-        Encode => System,
-        Storage => System,
+        Io => System, Encode => System, Storage => System,
     }
     boxed_cause { RestorePending => SettingsRestorePending }
     forward { Shortcut, Catalog, Settings }
     map {
         E::RollbackIncomplete { cause, rollback, journal_kept } => Self::SettingsRollbackIncomplete {
-            cause: Box::new((*cause).into()),
-            rollback: Box::new((*rollback).into()),
-            journal_kept,
+            cause: Box::new((*cause).into()), rollback: Box::new((*rollback).into()), journal_kept,
         },
     }
 });

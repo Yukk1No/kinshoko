@@ -13,7 +13,7 @@ impl<E: Into<ErrorKind>> From<RelocateError<E>> for ErrorKind {
     }
 }
 
-/// 画师目录的失败：订阅冲突照订阅的代码，界面给错的请求是系统错误。
+// 画师目录的失败：订阅冲突照订阅的代码，界面给错的请求是系统错误。
 project_error!(DirectoryError as E {
     field { reason: Source => SubscriptionSource }
     forward { Store }
