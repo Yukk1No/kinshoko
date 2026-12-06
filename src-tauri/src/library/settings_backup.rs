@@ -103,7 +103,7 @@ pub(super) async fn restore_application_settings<R: Runtime>(
                                 cause,
                             }));
                         }
-                        Ok((
+                        Ok::<_, CatalogError>((
                             shell.view(),
                             shell.settings.safe_mode(),
                             shell.settings.tagging_device(),
