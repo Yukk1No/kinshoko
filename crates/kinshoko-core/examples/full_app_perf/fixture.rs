@@ -26,7 +26,7 @@ pub(crate) const FULL: Shape = Shape {
     mode: "full",
     libraries: [("a", 1, 55_000), ("b", 50_001, 100_000)],
     tags: 2_000,
-    rounds: 7,
+    rounds: 3,
 };
 
 pub(crate) const QUICK: Shape = Shape {
@@ -69,7 +69,7 @@ fn seed_images(dir: &Path, first: i64, last: i64) -> Res<()> {
 
 /// Dense organisation data over the seeded rows. Tags already exist (created through the public API
 /// on the one real image); this only distributes them, so every row satisfies the schema's checks.
-fn seed_organisation(dir: &Path, tags: usize) -> Res<()> {
+fn seed_organisation(dir: &Path, tags: usize, dense: bool) -> Res<()> {
     let tags = i64::try_from(tags)?;
     let source = FactSource::model(MODEL_SOURCE).as_str().to_owned();
     let mut db = Connection::open(dir.join("library.sqlite"))?;
@@ -87,15 +87,15 @@ fn seed_organisation(dir: &Path, tags: usize) -> Res<()> {
          SELECT row_number() OVER (ORDER BY name) - 1 AS idx, tag_id FROM tag_external;
          CREATE INDEX temp.bench_tag_idx ON bench_tag(idx);",
     )?;
-    // Eight model facts per image; slot 0 is one of 20 popular tags.
+    // Slot 0 is one of 20 popular tags in both density profiles.
     tx.execute(
-        "WITH RECURSIVE k(j) AS (VALUES(0) UNION ALL SELECT j+1 FROM k WHERE j<7)
+        "WITH RECURSIVE k(j) AS (VALUES(0) UNION ALL SELECT j+1 FROM k WHERE j+1<?3)
          INSERT OR IGNORE INTO tag_fact(image_id,tag_id,source,score)
          SELECT image.id, t.tag_id, ?2, 0.35 + ((image.seq + k.j) % 60) / 100.0
          FROM image CROSS JOIN k
          JOIN bench_tag t ON t.idx = CASE WHEN k.j = 0 THEN image.seq % 20
                                           ELSE 20 + ((image.seq * 31 + (k.j - 1) * 977) % (?1 - 20)) END",
-        params![tags, source],
+        params![tags, source, if dense { 16 } else { 8 }],
     )?;
     tx.execute(
         "INSERT OR IGNORE INTO tag_decision(image_id,tag_id,decision,decided_at)
@@ -112,15 +112,16 @@ fn seed_organisation(dir: &Path, tags: usize) -> Res<()> {
         params![tags],
     )?;
     tx.execute(
-        "INSERT OR IGNORE INTO rating_fact(image_id,source,rating,score)
-         SELECT id, ?1,
+        "WITH RECURSIVE models(j) AS (VALUES(0) UNION ALL SELECT j+1 FROM models WHERE j+1<?2)
+         INSERT OR IGNORE INTO rating_fact(image_id,source,rating,score)
+         SELECT id, CASE WHEN j=0 THEN ?1 ELSE ?1 || '-' || j END,
                 CASE WHEN seq % 50 = 0 THEN 'explicit'
                      WHEN seq % 10 = 9 THEN 'questionable'
                      WHEN seq % 10 >= 7 THEN 'sensitive'
                      ELSE 'general' END,
                 0.8
-         FROM image",
-        params![source],
+         FROM image CROSS JOIN models",
+        params![source, if dense { 10 } else { 1 }],
     )?;
     let tagging = if failure_column {
         "INSERT OR IGNORE INTO tagging_state(image_id,source,status,failure,reason,at)
@@ -141,8 +142,9 @@ fn seed_organisation(dir: &Path, tags: usize) -> Res<()> {
     tx.execute(tagging, params![source])?;
     // Plain SQL writers only mark image_fts_dirty. The fixture text is ASCII, so lower() matches
     // kinshoko_fold here and the searches measure the indexed path instead of an all-dirty fallback.
-    tx.execute_batch(
-        "DELETE FROM image_fts WHERE rowid IN (SELECT seq FROM image_fts_dirty);
+    if has_text_index(&tx)? {
+        tx.execute_batch(
+            "DELETE FROM image_fts WHERE rowid IN (SELECT seq FROM image_fts_dirty);
          INSERT INTO image_fts(rowid,original_name,note_manual,source_notes,source_urls,source_locations)
          SELECT image.seq, lower(image.original_name), lower(coalesce(image.note_manual,'')),
                 (SELECT group_concat(lower(s.note), char(10)) FROM image_source s
@@ -153,7 +155,8 @@ fn seed_organisation(dir: &Path, tags: usize) -> Res<()> {
                  WHERE s.image_id=image.id AND s.source<>'file')
          FROM image WHERE image.seq IN (SELECT seq FROM image_fts_dirty);
          DELETE FROM image_fts_dirty",
-    )?;
+        )?;
+    }
     // Copy the real image's placeholder (current pipeline, real bytes) to every synthetic row.
     tx.execute(
         "INSERT OR IGNORE INTO placeholder(sha256,pipeline,mime,bytes)
@@ -173,6 +176,7 @@ fn seed_organisation(dir: &Path, tags: usize) -> Res<()> {
 pub(crate) fn build_fixture(
     root: &Path,
     shape: &Shape,
+    dense: bool,
 ) -> Res<(DeviceLibraries, Vec<Arc<Library>>)> {
     let app = root.join("app");
     let mut device = DeviceLibraries::open(&app)?;
@@ -214,7 +218,7 @@ pub(crate) fn build_fixture(
             })
             .collect();
         library.replace_source_tags(&FactSource::model(MODEL_SOURCE), &host, &tags)?;
-        seed_organisation(&dir, shape.tags)?;
+        seed_organisation(&dir, shape.tags, dense)?;
         libraries.push(library);
     }
     device.set_safe_mode(false);
@@ -223,6 +227,13 @@ pub(crate) fn build_fixture(
 
 fn count(conn: &Connection, sql: &str) -> Res<i64> {
     Ok(conn.query_row(sql, [], |row| row.get(0))?)
+}
+
+fn has_text_index(conn: &Connection) -> Res<bool> {
+    Ok(count(
+        conn,
+        "SELECT count(*) FROM sqlite_schema WHERE name='image_fts_dirty'",
+    )? != 0)
 }
 
 pub(crate) fn describe_fixture(libraries: &[Arc<Library>], shape: &Shape) -> Res<Value> {
@@ -266,7 +277,7 @@ pub(crate) fn describe_fixture(libraries: &[Arc<Library>], shape: &Shape) -> Res
             "sourceNotes": count(&conn, "SELECT count(*) FROM image_source WHERE note IS NOT NULL")?,
             "manualNotes": count(&conn, "SELECT count(*) FROM image WHERE note_manual IS NOT NULL")?,
             "placeholders": count(&conn, "SELECT count(*) FROM placeholder")?,
-            "ftsDirty": count(&conn, "SELECT count(*) FROM image_fts_dirty")?,
+            "ftsDirty": if has_text_index(&conn)? { Some(count(&conn, "SELECT count(*) FROM image_fts_dirty")?) } else { None },
         }));
     }
     Ok(json!({

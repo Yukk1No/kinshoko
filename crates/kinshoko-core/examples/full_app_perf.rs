@@ -6,7 +6,8 @@
 //!
 //! - 默认：a 库 55,000 张、b 库 50,000 张，其中 5,000 张两库字节相同（合计 100,000 张不同的图），2,000 个标签。
 //! - `--quick`：同样的形状缩到十分之一，400 个标签，给 CI 或开发机快速看趋势。
-//! - 每个操作先跑一轮预热（`warmupMs`，不计入统计），再跑 N 轮（默认 7，`--quick` 为 3），
+//! - `--dense-facts`：每张图 16 个模型标签、10 个分级来源。完整夹具的两类事实各超过百万条。
+//! - 每个操作先跑一轮预热（`warmupMs`，不计入统计），再跑 N 轮（默认 3），
 //!   给出中位数、P95、每轮耗时，以及最后一轮的输出字节数与条数。
 //!
 //! 夹具：参考图行与 `wall_large_library` 相同（合成元数据，原图只有一张 `sample.png`），另加每张图 8 条模型
@@ -25,10 +26,14 @@
 
 #[path = "full_app_perf/fixture.rs"]
 mod fixture;
+#[path = "full_app_perf/implementation.rs"]
+mod implementation;
 #[path = "full_app_perf/library_ops.rs"]
 mod library_ops;
 #[path = "full_app_perf/search.rs"]
 mod search;
+#[path = "full_app_perf/slices.rs"]
+mod slices;
 #[path = "full_app_perf/stats.rs"]
 mod stats;
 
@@ -60,11 +65,13 @@ struct Ctx<'a> {
 fn main() -> Res<()> {
     let mut shape = &FULL;
     let mut rounds: Option<usize> = None;
+    let mut dense = false;
     let mut out: Option<PathBuf> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--quick" => shape = &QUICK,
+            "--dense-facts" => dense = true,
             "--rounds" => rounds = Some(args.next().ok_or("--rounds needs a number")?.parse()?),
             "--out" => out = Some(PathBuf::from(args.next().ok_or("--out needs a path")?)),
             // stdout is always JSON; accepted so callers can be explicit.
@@ -79,7 +86,7 @@ fn main() -> Res<()> {
         .tempdir()?;
     let root = fixture_dir.path().canonicalize()?;
     let setup = Instant::now();
-    let (device, libraries) = build_fixture(&root, shape)?;
+    let (device, libraries) = build_fixture(&root, shape, dense)?;
     let fixture = describe_fixture(&libraries, shape)?;
     let setup_ms = ms(setup);
     let app = root.join("app");
@@ -105,12 +112,18 @@ fn main() -> Res<()> {
     ops.extend(search::filtered_pages(&ctx, &mut catalog, &tag_ids)?);
     ops.extend(search::text_search(&ctx, &mut catalog)?);
     ops.extend(library_ops::thumbnails(&ctx)?);
+    ops.extend(slices::run(
+        &ctx,
+        &mut catalog,
+        fixture["uniqueImages"].as_u64().unwrap(),
+    )?);
     // Last: imports change library a's revisions.
     ops.extend(library_ops::batch_import(&ctx)?);
 
     let output = json!({
         "schema": "kinshoko.full-app-perf/v1",
         "mode": shape.mode,
+        "denseFacts": dense,
         "roundsMeasured": rounds,
         "warmupRoundsDiscarded": 1,
         "pageLimit": search::PAGE,

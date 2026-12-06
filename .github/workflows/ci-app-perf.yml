@@ -1,0 +1,57 @@
+name: ci-app-perf
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  app-perf:
+    name: Windows Release 应用性能对比
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: after
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 16f1ad2bdb9d769812cfa123edfd0aae560f5b31
+          path: before
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare the shared harness on the historical revision
+        run: |
+          mkdir -p report before/benchmarks/app
+          examples=crates/kinshoko-core/examples
+          cp -r "after/$examples/full_app_perf" "after/$examples/full_app_perf.rs" "before/$examples/"
+          cp after/benchmarks/app/baseline_perf/implementation.rs "before/$examples/full_app_perf/"
+          cp after/benchmarks/app/*.mjs before/benchmarks/app/
+      - name: Measure 16f1ad2b
+        working-directory: before
+        run: |
+          cargo run --release --locked -p kinshoko-core --example full_app_perf -- --json --out ../report/before.json
+          node benchmarks/app/app-journey.mjs --rust ../report/before.json --out ../report/before-journey.json
+      - name: Measure PR head
+        working-directory: after
+        run: cargo run --release --locked -p kinshoko-core --example full_app_perf -- --json --out ../report/after.json
+      - name: Compare release measurements and code ledgers
+        run: |
+          node after/benchmarks/app/app-journey.mjs --rust report/after.json --baseline report/before-journey.json --out report/after-journey.json --markdown report/comparison.md
+          cat report/comparison.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-perf-report-${{ github.sha }}
+          path: report/
+          if-no-files-found: error

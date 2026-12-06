@@ -9,18 +9,20 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 import { check, measure } from "./code-budget.mjs";
+import { compare, markdown } from "./comparison.mjs";
 
 // <out> is any folder outside the checkout, so results never show up as repository files.
 const COMMANDS = [
   "cargo run --release --locked -p kinshoko-core --example full_app_perf -- --out <out>/full-app-perf.json",
   "cargo run --release --locked -p kinshoko-core --example full_app_perf -- --quick --out <out>/full-app-perf-quick.json",
   "node benchmarks/app/app-journey.mjs --rust <out>/full-app-perf.json --out <out>/app-journey.json",
+  "node benchmarks/app/app-journey.mjs --rust <out>/after.json --baseline <out>/before-journey.json --markdown <out>/comparison.md",
 ];
 
 const RUST_SCHEMA = "kinshoko.full-app-perf/v1";
 
 function parseArgs(argv) {
-  const options = { rust: null, extra: [], out: null, printCommands: false };
+  const options = { rust: null, baseline: null, markdown: null, extra: [], out: null, printCommands: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -29,6 +31,8 @@ function parseArgs(argv) {
       return next;
     };
     if (arg === "--rust") options.rust = value();
+    else if (arg === "--baseline") options.baseline = value();
+    else if (arg === "--markdown") options.markdown = value();
     else if (arg === "--extra") {
       const [name, ...file] = value().split("=");
       if (!name || file.length === 0) throw new Error("--extra takes <name>=<file.json>");
@@ -47,6 +51,7 @@ export function runtimeTable(rust) {
   if (rust.schema !== RUST_SCHEMA) throw new Error(`expected ${RUST_SCHEMA}, got ${rust.schema}`);
   return {
     mode: rust.mode,
+    denseFacts: rust.denseFacts ?? false,
     roundsMeasured: rust.roundsMeasured,
     fixture: {
       imageRows: rust.fixture?.imageRows,
@@ -54,11 +59,13 @@ export function runtimeTable(rust) {
       crossLibraryDuplicates: rust.fixture?.crossLibraryDuplicates,
       tagVocabularyPerLibrary: rust.fixture?.tagVocabularyPerLibrary,
       subscriptions: rust.fixture?.subscriptions,
+      libraries: rust.fixture?.libraries,
     },
     operations: Object.fromEntries(
       rust.operations.map((op) => [
         op.op,
         {
+          note: op.note,
           medianMs: op.stats?.medianMs ?? null,
           p95Ms: op.stats?.p95Ms ?? null,
           warmupMs: op.warmupMs,
@@ -77,7 +84,7 @@ export function report(options) {
   const buckets = Object.fromEntries(
     Object.entries(ledger.buckets).map(([name, b]) => [name, { files: b.files, lines: b.lines, bytes: b.bytes }]),
   );
-  return {
+  const journey = {
     schema: "kinshoko.app-journey/v1",
     commit: ledger.commit,
     code: {
@@ -93,6 +100,14 @@ export function report(options) {
     extra: Object.fromEntries(options.extra.map(({ name, file }) => [name, readJson(file)])),
     inputs: { rust: options.rust, extra: options.extra },
   };
+  if (options.baseline) {
+    if (!journey.runtime) throw new Error("--baseline needs --rust <after.json>");
+    const input = readJson(options.baseline);
+    const before = input.schema === RUST_SCHEMA ? { runtime: runtimeTable(input) } : input;
+    journey.comparison = compare(before, journey);
+    journey.inputs.baseline = options.baseline;
+  }
+  return journey;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
@@ -100,8 +115,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   if (options.printCommands) {
     for (const command of COMMANDS) console.log(command);
   } else {
-    const text = JSON.stringify(report(options), null, 2);
+    const journey = report(options);
+    const text = JSON.stringify(journey, null, 2);
     if (options.out) writeFileSync(options.out, `${text}\n`);
-    console.log(text);
+    if (options.markdown) writeFileSync(options.markdown, markdown(journey));
+    console.log(options.baseline && !options.out ? markdown(journey) : text);
   }
 }
