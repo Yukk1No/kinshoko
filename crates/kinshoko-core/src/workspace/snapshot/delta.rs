@@ -124,6 +124,7 @@ impl Seals {
         self.0[images::shard(sha)].contains(sha)
     }
 
+    #[cfg(test)]
     pub(in crate::workspace) fn all(&self) -> BTreeSet<String> {
         self.0.iter().flat_map(|s| s.iter().cloned()).collect()
     }
