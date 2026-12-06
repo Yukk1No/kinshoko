@@ -131,13 +131,7 @@ export function WorkMenu({
   const { works } = target;
   if (works.length > 1) {
     return (
-      <WorksMenu
-        works={works}
-        point={target.point}
-        batching={batching}
-        onCollectMany={onCollectMany}
-        onClose={onClose}
-      >
+      <WorksMenu works={works} point={target.point} batching={batching} onCollectMany={onCollectMany} onClose={onClose}>
         {details}
       </WorksMenu>
     );
