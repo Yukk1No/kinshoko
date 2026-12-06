@@ -174,7 +174,7 @@ const CATALOG_INPUTS: &[&str] = &[
 pub(super) fn has_catalog_revision(conn: &Connection) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT count(*)=?1 FROM sqlite_schema WHERE type='trigger' AND name GLOB 'catalog_input_*'",
-        [CATALOG_INPUTS.len() * 3],
+        [(CATALOG_INPUTS.len() * 3) as i64],
         |row| row.get(0),
     )
 }
@@ -274,6 +274,7 @@ pub(super) struct Readers {
     pool: Vec<Mutex<Connection>>,
     pub(super) thumbnails: super::media_cache_pack::PackReader,
     pub(super) materialized: Mutex<super::thumbnail::Materialized>,
+    pub(super) ratings: Mutex<Option<(i64, std::sync::Arc<super::filter::RatingIndex>)>>,
     pub(super) vocabulary: Mutex<Option<(i64, super::SafeMode, super::Vocabulary)>>,
 }
 
@@ -291,6 +292,7 @@ impl Readers {
             thumbnails: Default::default(),
             materialized: Mutex::default(),
             vocabulary: Mutex::default(),
+            ratings: Mutex::default(),
         })
     }
 

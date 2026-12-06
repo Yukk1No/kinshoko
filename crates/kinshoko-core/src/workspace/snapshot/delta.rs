@@ -16,6 +16,7 @@ pub(super) struct Online {
     pub(super) cursor: Option<ChangeCursor>,
     pub(super) reader: std::sync::Weak<crate::Library>,
     pub(super) patched: bool,
+    pub(super) same_order: bool,
 }
 
 /// Rated sources per original (by byte SHA-256) in one inventory, per rating rank (#147 S7-a).
@@ -169,6 +170,21 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
                 if revisions != read.revisions {
                     return Err(Error::CursorExpired.into());
                 }
+                let same_order = delta.changed.len()
+                    == delta
+                        .touched
+                        .iter()
+                        .filter(|id| prior.images.by_id(id).is_some())
+                        .count()
+                    && delta.changed.iter().all(|new| {
+                        prior.images.by_id(&new.id).is_some_and(|old| {
+                            old.sha256 == new.sha256
+                                && old.seq == new.seq
+                                && old.imported_at == new.imported_at
+                                && old.deleted == new.deleted
+                                && old.set == new.set
+                        })
+                    });
                 if let Some((images, chunks, veto)) = patch(prior, live, delta)? {
                     let vocabulary = match &prior.vocabulary {
                         Some(known) if prior.revision == read.revisions.1 => known.clone(),
@@ -185,6 +201,7 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
                         cursor: Some(cursor),
                         reader,
                         patched: true,
+                        same_order,
                     });
                 }
                 read.library.provider_snapshot()?
@@ -209,5 +226,6 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
         cursor: full.cursor,
         reader,
         patched: false,
+        same_order: false,
     })
 }

@@ -83,6 +83,7 @@ struct Snapshot {
     generation: Generation,
     observed_revision: String,
     wall_proof: String,
+    order: std::sync::Arc<snapshot::WallOrder>,
     personal_approx: Vec<crate::approx::PersonalApprox>,
     providers: Vec<std::sync::Arc<Provider>>,
     catalog: std::sync::Arc<CatalogInspection>,

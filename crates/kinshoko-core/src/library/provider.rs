@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+pub(crate) use super::filter::MatchIds;
+
 pub(crate) struct Membership {
-    pub(crate) ids: Arc<BTreeSet<String>>,
+    pub(crate) ids: Arc<MatchIds>,
     pub(crate) fingerprint: [u8; 32],
 }
 
@@ -98,7 +100,6 @@ impl Library {
         scope: &BrowseScope,
         tree: &ConditionTree,
     ) -> Result<Arc<Membership>, Error> {
-        use sha2::{Digest, Sha256};
         let mut conn = self.inner.readers.first();
         let tx = conn.transaction()?;
         let version = tx.query_row("PRAGMA data_version", [], |r| r.get(0))?;
@@ -114,15 +115,10 @@ impl Library {
         {
             return Ok(hit.value.clone());
         }
-        let ids = Self::read_matches(&tx, scope, tree, None)?;
-        let mut hash = Sha256::new();
-        for id in &ids {
-            hash.update((id.len() as u64).to_le_bytes());
-            hash.update(id.as_bytes());
-        }
+        let (ids, fingerprint) = self.membership_in(&tx, version, scope, tree)?;
         let value = Arc::new(Membership {
             ids: Arc::new(ids),
-            fingerprint: hash.finalize().into(),
+            fingerprint,
         });
         *cache = Some(CachedMembership {
             data_version: version,
@@ -131,6 +127,69 @@ impl Library {
             value: value.clone(),
         });
         Ok(value)
+    }
+
+    fn membership_in(
+        &self,
+        tx: &rusqlite::Connection,
+        version: i64,
+        scope: &BrowseScope,
+        tree: &ConditionTree,
+    ) -> Result<(MatchIds, [u8; 32]), Error> {
+        use filter::SingleFilter;
+        use sha2::{Digest, Sha256};
+        let filter = filter::single_filter(scope, tree);
+        let index = self
+            .inner
+            .readers
+            .ratings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|(at, _)| *at == version)
+            .map(|(_, index)| index.clone());
+        if let (Some(SingleFilter::Ratings(mask)), Some(index)) = (&filter, &index) {
+            return Ok((
+                MatchIds::Rated {
+                    index: index.clone(),
+                    mask: *mask,
+                },
+                index.proof(*mask),
+            ));
+        }
+        let mut proof = [0; 32];
+        if matches!(filter, Some(SingleFilter::ExcludingFailed)) {
+            // Failures may change without a vocabulary or list revision. Probe the
+            // partial index and fingerprint each currently live failed image once.
+            let mut stmt = tx.prepare_cached(
+                "SELECT DISTINCT s.image_id,i.seq FROM tagging_state s CROSS JOIN image i
+                 ON i.id=s.image_id WHERE s.status='failed' AND i.deleted_at IS NULL",
+            )?;
+            let mut rows = stmt.query([])?;
+            let mut failed = std::collections::HashSet::new();
+            while let Some(row) = rows.next()? {
+                let id = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+                filter::include_identity(&mut proof, id);
+                failed.insert(row.get(1)?);
+            }
+            if let Some(index) = index {
+                return Ok((MatchIds::ExceptFailed { index, failed }, proof));
+            }
+        }
+        let ids = Self::read_matches(tx, scope, tree, None)?;
+        if matches!(filter, Some(SingleFilter::Ratings(_))) {
+            for id in &ids {
+                filter::include_identity(&mut proof, id);
+            }
+        } else if filter.is_none() {
+            let mut hash = Sha256::new();
+            for id in &ids {
+                hash.update((id.len() as u64).to_le_bytes());
+                hash.update(id.as_bytes());
+            }
+            proof = hash.finalize().into();
+        }
+        Ok((MatchIds::Listed(Arc::new(ids)), proof))
     }
 
     pub(super) fn read_matches(
@@ -189,10 +248,18 @@ impl Library {
 
     /// The whole inventory in one read transaction, with the change log position it covers.
     pub(crate) fn provider_snapshot(&self) -> Result<ProviderSnapshot, Error> {
-        let mut conn = self.inner.readers.get();
+        let mut conn = self.inner.readers.first();
         let tx = conn.transaction()?;
+        let version = tx.query_row("PRAGMA main.data_version", [], |r| r.get(0))?;
         let snapshot = full_snapshot(&tx)?;
         tx.finish()?;
+        *self
+            .inner
+            .readers
+            .ratings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) =
+            filter::RatingIndex::new(&snapshot.images).map(|index| (version, Arc::new(index)));
         Ok(snapshot)
     }
 

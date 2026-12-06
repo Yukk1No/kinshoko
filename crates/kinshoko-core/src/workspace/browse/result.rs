@@ -9,6 +9,7 @@ pub(super) enum ProviderMatch {
     Outside,
     Live,
     Filtered(Arc<BTreeSet<String>>),
+    Compact(Arc<crate::library::provider::MatchIds>),
 }
 
 impl ProviderMatch {
@@ -17,6 +18,7 @@ impl ProviderMatch {
             Self::Outside => false,
             Self::Live => !image.deleted,
             Self::Filtered(ids) => ids.contains(&image.id),
+            Self::Compact(ids) => ids.contains(&image.id),
         }
     }
 }
@@ -44,7 +46,7 @@ pub(super) struct BrowseResult {
     images: usize,
     positions: std::sync::OnceLock<HashMap<Source, (usize, usize)>>,
     // A restored ordinary wall needs only shared identities to fill visible cards.
-    duplicates: Option<HashMap<String, Vec<Source>>>,
+    duplicates: Option<Arc<HashMap<String, Vec<Source>>>>,
 }
 impl BrowseResult {
     pub(super) fn new(
@@ -62,6 +64,82 @@ impl BrowseResult {
             duplicates: None,
         }
     }
+    /// Walk the shared addition order. The newest match sets the position but the
+    /// first matching provider in registration order supplies the card and set.
+    pub(super) fn compact(
+        snapshot: Arc<Snapshot>,
+        providers: Vec<ProviderMatch>,
+        safe: bool,
+        stacked: bool,
+    ) -> Self {
+        let order = &snapshot.order;
+        let mut shown = vec![usize::MAX; order.originals];
+        let mut matched = Vec::with_capacity(order.originals);
+        for (position, entry) in order.entries.iter().enumerate() {
+            let ProviderMatch::Compact(ids) = &providers[entry.source.0] else {
+                continue;
+            };
+            if !ids.includes_live_seq(entry.seq) {
+                continue;
+            }
+            let old = &mut shown[entry.original];
+            if *old == usize::MAX {
+                let (p, i) = entry.source;
+                if safe
+                    && snapshot
+                        .adult
+                        .contains(&snapshot.providers[p].images[i].sha256)
+                {
+                    continue;
+                }
+                *old = position;
+                matched.push(entry.original);
+            } else if entry.source < order.entries[*old].source {
+                *old = position;
+            }
+        }
+        let mut rows = Vec::with_capacity(matched.len());
+        let mut groups = if stacked {
+            vec![None; order.sets.len()]
+        } else {
+            Vec::new()
+        };
+        let mut stacks: Vec<(usize, usize, Vec<(Option<u32>, usize)>)> = Vec::new();
+        for id in matched {
+            let position = shown[id];
+            let entry = &order.entries[position];
+            if stacked && let Some((group, page)) = entry.set {
+                let stack = *groups[group].get_or_insert_with(|| {
+                    stacks.push((rows.len(), group, Vec::new()));
+                    rows.push(BrowseRow::Image(entry.source));
+                    stacks.len() - 1
+                });
+                stacks[stack].2.push((page, position));
+            } else {
+                rows.push(BrowseRow::Image(entry.source));
+            }
+        }
+        for (slot, group, mut pages) in stacks {
+            if pages.len() > 1 {
+                // Tied or unnumbered pages follow ascending addition order.
+                pages.sort_unstable_by_key(|(page, pos)| {
+                    (page.is_none(), *page, std::cmp::Reverse(*pos))
+                });
+                rows[slot] = BrowseRow::Set {
+                    key: order.sets[group].clone(),
+                    pages: pages
+                        .into_iter()
+                        .map(|(_, pos)| order.entries[pos].source)
+                        .collect(),
+                };
+            }
+        }
+        let duplicates = order.duplicates.clone();
+        let mut result = Self::new(snapshot, providers, rows);
+        result.duplicates = Some(duplicates);
+        result
+    }
+
     pub(super) fn len(&self) -> usize {
         self.rows.len()
     }
@@ -70,10 +148,11 @@ impl BrowseResult {
     }
     pub(super) fn is_small(&self) -> bool {
         self.images() <= 512
-            && self
-                .providers
-                .iter()
-                .all(|p| !matches!(p, ProviderMatch::Filtered(ids) if ids.len() > 512))
+            && self.providers.iter().all(|p| match p {
+                ProviderMatch::Filtered(ids) => ids.len() <= 512,
+                ProviderMatch::Compact(ids) => ids.len() <= 512,
+                _ => true,
+            })
     }
     fn card(&self, source: Source) -> WorkspaceCard {
         let (provider, image) = source;
@@ -214,7 +293,7 @@ impl BrowseResult {
             })
             .collect();
         let mut result = Self::new(snapshot.clone(), providers, rows);
-        result.duplicates = Some(duplicates);
+        result.duplicates = Some(Arc::new(duplicates));
         Some(result)
     }
 

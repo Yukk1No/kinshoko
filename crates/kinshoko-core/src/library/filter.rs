@@ -17,6 +17,164 @@ use rusqlite::types::Value;
 use super::store;
 use crate::library::ContentRating;
 use crate::search::{Condition, ConditionTree, Term, fold};
+use std::sync::Arc;
+
+pub(crate) enum MatchIds {
+    Listed(Arc<BTreeSet<String>>),
+    Rated {
+        index: Arc<RatingIndex>,
+        mask: u8,
+    },
+    ExceptFailed {
+        index: Arc<RatingIndex>,
+        failed: std::collections::HashSet<i64>,
+    },
+}
+
+impl MatchIds {
+    pub(crate) fn contains(&self, id: &str) -> bool {
+        match self {
+            Self::Listed(ids) => ids.contains(id),
+            Self::Rated { index, mask } => index
+                .live_seq(id)
+                .is_some_and(|seq| index.contains(seq, *mask)),
+            Self::ExceptFailed { index, failed } => {
+                index.live_seq(id).is_some_and(|seq| !failed.contains(&seq))
+            }
+        }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            Self::Listed(ids) => ids.len(),
+            Self::Rated { index, mask } => index.count(*mask),
+            Self::ExceptFailed { index, failed } => index.live_count() - failed.len(),
+        }
+    }
+
+    pub(crate) fn includes_live_seq(&self, seq: i64) -> bool {
+        match self {
+            Self::Rated { index, mask } => index.contains(seq, *mask),
+            Self::ExceptFailed { failed, .. } => !failed.contains(&seq),
+            Self::Listed(_) => unreachable!("only compact filters use the sequence index"),
+        }
+    }
+}
+
+/// Dense library sequences need one byte per image for all four rating masks.
+pub(crate) struct RatingIndex {
+    first: i64,
+    masks: Vec<u8>,
+    live: crate::search::fast_hash::FastMap<String, i64>,
+    counts: [usize; 4],
+    // Fingerprints compose for a union of disjoint grades. Moving a source
+    // between two selected grades keeps the same query membership.
+    proofs: [[u8; 32]; 4],
+}
+
+pub(super) fn include_identity(proof: &mut [u8; 32], id: &str) {
+    use sha2::{Digest, Sha256};
+    combine(proof, &Sha256::digest(id.as_bytes()).into());
+}
+
+fn combine(proof: &mut [u8; 32], other: &[u8; 32]) {
+    for (byte, rhs) in proof.iter_mut().zip(other) {
+        *byte ^= rhs;
+    }
+}
+
+impl RatingIndex {
+    pub(super) fn new(images: &[super::provider::ProviderImage]) -> Option<Self> {
+        // Inventories arrive newest sequence first. Older databases with far
+        // apart sequence numbers keep the indexed SQL path.
+        let first = images.last().map_or(0, |i| i.seq);
+        let last = images.first().map_or(0, |i| i.seq);
+        let span = usize::try_from(last.checked_sub(first)?.checked_add(1)?).ok()?;
+        if span > images.len().saturating_mul(4).max(64) {
+            return None;
+        }
+        let mut index = Self {
+            first,
+            masks: vec![0; span],
+            live: Default::default(),
+            counts: [0; 4],
+            proofs: [[0; 32]; 4],
+        };
+        for image in images {
+            if image.deleted {
+                continue;
+            }
+            index.live.insert(image.id.clone(), image.seq);
+            if let Some(rank) = image.effective_rating() {
+                index.counts[rank.rank() as usize] += 1;
+                index.masks[(image.seq - first) as usize] = 1 << rank.rank();
+                include_identity(&mut index.proofs[rank.rank() as usize], &image.id);
+            }
+        }
+        Some(index)
+    }
+
+    pub(crate) fn contains(&self, seq: i64, mask: u8) -> bool {
+        seq.checked_sub(self.first)
+            .and_then(|n| usize::try_from(n).ok())
+            .and_then(|n| self.masks.get(n))
+            .is_some_and(|bits| bits & mask != 0)
+    }
+
+    pub(crate) fn live_seq(&self, id: &str) -> Option<i64> {
+        self.live.get(id).copied()
+    }
+
+    pub(super) fn live_count(&self) -> usize {
+        self.live.len()
+    }
+
+    pub(super) fn count(&self, mask: u8) -> usize {
+        self.counts
+            .iter()
+            .enumerate()
+            .filter(|(rank, _)| mask & (1 << rank) != 0)
+            .map(|(_, n)| *n)
+            .sum()
+    }
+
+    pub(super) fn proof(&self, mask: u8) -> [u8; 32] {
+        let mut proof = [0; 32];
+        for (rank, part) in self.proofs.iter().enumerate() {
+            if mask & (1 << rank) != 0 {
+                combine(&mut proof, part);
+            }
+        }
+        proof
+    }
+}
+
+pub(super) enum SingleFilter {
+    Ratings(u8),
+    ExcludingFailed,
+}
+
+pub(super) fn single_filter(
+    scope: &super::BrowseScope,
+    tree: &ConditionTree,
+) -> Option<SingleFilter> {
+    let [condition] = tree.conditions.as_slice() else {
+        return None;
+    };
+    if *scope != super::BrowseScope::All {
+        return None;
+    }
+    match (condition.any.as_slice(), condition.negate) {
+        ([Term::Rating { rating }], false) => Some(SingleFilter::Ratings(
+            rating
+                .ratings
+                .iter()
+                .fold(0, |mask, r| mask | (1 << r.rank())),
+        )),
+        ([Term::TaggingUnfinished], true) => Some(SingleFilter::ExcludingFailed),
+        _ => None,
+    }
+}
 
 /// The SQL parameter already contains the folded needle. Most filenames and
 /// URLs are ASCII; compare them without allocating a normalized string.
