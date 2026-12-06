@@ -79,7 +79,9 @@ export function SelectionBar({
   currentIds.current = ids;
   const stillSelected = (picked: string[]) => {
     const current = currentIds.current;
-    return picked === current || (picked.length === current.length && picked.every((id, index) => id === current[index]));
+    return (
+      picked === current || (picked.length === current.length && picked.every((id, index) => id === current[index]))
+    );
   };
   // 换了选中的图片就收起永久删除的确认；在渲染中比较，换选择的这一帧就不显示旧的确认。
   const purging = purgingFor !== null && stillSelected(purgingFor);
