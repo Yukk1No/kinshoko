@@ -163,12 +163,12 @@ fn write_record(
             None => ImportOutcome::Merged { image_id },
         },
         None => {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO image (id, sha256, size, format, rel_path, width, height,
                                     orientation, original_name, imported_at, collected_at, deleted_at,
                                     eagle_initial_trash, previous_image_id)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-                params![
+            )?.execute(params![
                     &r.id,
                     &r.sha,
                     r.size,
@@ -188,8 +188,7 @@ fn write_record(
                     r.eagle.as_ref().and_then(|item| item.deleted_at(now)),
                     r.eagle.as_ref().is_some_and(|item| item.deleted_at(now).is_some()),
                     previous
-                ],
-            )?;
+                ])?;
             colour::record(tx, &r.id, &r.colour)?;
             match previous {
                 Some(previous_image_id) => ImportOutcome::NewVersion {
@@ -231,11 +230,11 @@ fn write_record(
             now,
         )?)
     } else {
-        tx.execute(
+        tx.prepare_cached(
             "INSERT OR IGNORE INTO image_source (image_id, source, location, recorded_at)
          VALUES (?1, ?2, ?3, ?4)",
-            params![image_id, SOURCE_FILE, r.location, now],
-        )?;
+        )?
+        .execute(params![image_id, SOURCE_FILE, r.location, now])?;
         None
     };
     save::assign(tx, &r.destination, image_id)?;
@@ -307,6 +306,8 @@ pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(Imp
         timed(|s| &mut s.commit, || commit_batch(inner, &mut rows));
     }
     let mut changed_ids = Vec::new();
+    let mut placeholders = Vec::new();
+    let mut grids = Vec::new();
     let mut latest_revision = None;
     for row in rows {
         let (outcome, revision) = row.result.expect("settled import");
@@ -315,10 +316,12 @@ pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(Imp
                 changed_ids.push(id.to_owned());
                 latest_revision = revision;
             }
-            timed(
-                |s| &mut s.placeholder,
-                || row.derivatives.store(inner, &row.record.sha),
-            );
+            if let Some(placeholder) = row.derivatives.placeholder {
+                placeholders.push((row.record.sha.clone(), placeholder.mime, placeholder.bytes));
+            }
+            if let Some((px, grid)) = row.derivatives.grid {
+                grids.push((row.record.sha, row.record.rel_path, px, grid.bytes));
+            }
         }
         let changed = revision.is_some()
             || matches!(
@@ -327,6 +330,12 @@ pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(Imp
             );
         outcomes[row.index] = Some((outcome, changed));
     }
+    timed(
+        |s| &mut s.placeholder,
+        || {
+            thumbnail::store_imported(inner, placeholders, grids);
+        },
+    );
     if let Some(revision) = latest_revision {
         changed_ids.sort_unstable();
         changed_ids.dedup();

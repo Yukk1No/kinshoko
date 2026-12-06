@@ -107,6 +107,7 @@ pub(super) struct Origin {
 pub(super) struct ImportContext {
     pub(super) destination: SaveDestination,
     pub(super) task_created_images: Arc<Mutex<HashSet<String>>>,
+    pub(super) decoding: Mutex<()>,
     /// 任务的取消标记；等解码预算时据此放弃（参考组包导入逐张同步进行，没有）。
     pub(super) cancel: Option<Arc<AtomicBool>>,
 }
@@ -162,20 +163,9 @@ pub(super) enum Prepared {
 /// 导入时与校验像素同一次解码生成的派生图，进库后再保存进缓存。生成失败的那一份为空，
 /// 浏览时按需重建（占位图由打开资料库时的后台补齐，网格缩略图由 `thumb` 协议现场生成）。
 pub(super) struct Derivatives {
-    placeholder: Option<SdrDerivative>,
+    pub(super) placeholder: Option<SdrDerivative>,
     /// 网格缩略图与它的档位（#123）。
-    grid: Option<(u32, SdrDerivative)>,
-}
-
-impl Derivatives {
-    pub(super) fn store(&self, inner: &Inner, sha: &str) {
-        if let Some(placeholder) = &self.placeholder {
-            let _ = thumbnail::store_placeholder(inner, sha, placeholder);
-        }
-        if let Some((px, grid)) = &self.grid {
-            let _ = thumbnail::store_grid(&inner.root, sha, *px, grid);
-        }
-    }
+    pub(super) grid: Option<(u32, SdrDerivative)>,
 }
 
 impl Prepared {
@@ -226,13 +216,20 @@ pub(super) const READ_BUDGET_BYTES: u64 = 512 * 1024 * 1024;
 pub(super) static READ_BUDGET: MemoryBudget = MemoryBudget::new(READ_BUDGET_BYTES);
 
 /// 同时准备的线程数：留一个核给提交与界面，最多 8 个；文件很少时不多开。
-pub(super) fn prepare_workers(files: usize) -> usize {
-    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
-    cores.saturating_sub(1).clamp(1, 8).min(files.max(1))
+pub(super) fn prepare_workers(files: usize, cores: usize) -> (usize, usize) {
+    let decoders = cores.saturating_sub(1).clamp(1, 8).min(files.max(1));
+    // A worker syncing an original has released its decoder. Other workers can
+    // prepare and flush the next originals while keeping the same CPU limit.
+    let workers = if files > IMMEDIATE_ITEMS {
+        (decoders + 4).min(8).min(files)
+    } else {
+        decoders
+    };
+    (decoders, workers)
 }
 
-/// 每个准备线程最多领先提交几项。
-pub(super) const IN_FLIGHT_PER_WORKER: usize = 4;
+/// The commit window stays proportional to decode capacity when I/O overlaps.
+pub(super) const IN_FLIGHT_PER_DECODER: usize = 4;
 
 /// 让一份原图字节走完写入顺序（参考组包导入用），进库后保存占位图（#110）。
 /// 占位图是可重建缓存：生成失败不影响导入结果，打开资料库时的后台补齐会再试。
@@ -288,6 +285,14 @@ pub(super) fn prepare(
     // 浏览时也不必在滚动中现场生成。
     let placeholder_width = thumbnail::placeholder_width(probed.width, probed.height);
     let grid_px = thumbnail::grid_tier();
+    let lane = context.decoding.lock().unwrap_or_else(|e| e.into_inner());
+    if context
+        .cancel
+        .as_ref()
+        .is_some_and(|c| c.load(Ordering::SeqCst))
+    {
+        return failed(ImportItemError::Cancelled);
+    }
     let Some(decode) = budget::reserve_decode(&probed, context.cancel.as_deref()) else {
         // 任务已取消：这一项不会提交，不再解码。
         return failed(ImportItemError::Cancelled);
@@ -314,6 +319,7 @@ pub(super) fn prepare(
     };
     drop(decode);
     let sha = timed(|s| &mut s.hash, || sha256_hex(bytes));
+    drop(lane);
     if let Some(facts) = &origin.package
         && facts.snapshot.sha256 != sha
     {

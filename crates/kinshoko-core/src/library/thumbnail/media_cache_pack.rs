@@ -8,6 +8,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+#[path = "pack_reader.rs"]
+mod reader;
+pub(super) use reader::PackReader;
+#[path = "verified_bytes.rs"]
+pub(super) mod verified_bytes;
+
 const MAGIC: &[u8; 8] = b"KMPACK01";
 const HEADER: u64 = 24;
 const RECORD: usize = 45; // key digest, length, CRC32, MIME tag
@@ -66,20 +72,28 @@ pub fn media_type(bytes: &[u8]) -> &'static str {
 #[path = "pack_tests.rs"]
 mod tests;
 fn record(key: &str, bytes: &[u8]) -> [u8; RECORD] {
-    let mut crc = flate2::Crc::new();
-    crc.update(bytes);
     let mut header = [0; RECORD];
     header[..32].copy_from_slice(&Sha256::digest(key.as_bytes()));
     header[32..40].copy_from_slice(&(bytes.len() as u64).to_le_bytes());
-    header[40..44].copy_from_slice(&crc.sum().to_le_bytes());
-    header[44] = match media_type(bytes) {
+    header[40..44].copy_from_slice(&checksum(bytes).to_le_bytes());
+    header[44] = mime_tag(bytes);
+    header
+}
+
+fn checksum(bytes: &[u8]) -> u32 {
+    let mut crc = flate2::Crc::new();
+    crc.update(bytes);
+    crc.sum()
+}
+
+fn mime_tag(bytes: &[u8]) -> u8 {
+    match media_type(bytes) {
         "image/jpeg" => 1,
         "image/png" => 2,
         "image/gif" => 3,
         "image/webp" => 4,
         _ => 0,
-    };
-    header
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -108,20 +122,30 @@ impl Entry {
         })
     }
     fn read(&self, file: &mut File) -> io::Result<Vec<u8>> {
+        self.validate_segment(file)?;
+        self.read_record(file)
+    }
+
+    fn validate_segment(&self, file: &mut File) -> io::Result<()> {
         let mut head = [0; HEADER as usize];
         file.rewind()?;
         file.read_exact(&mut head)?;
+        if &head[..8] != MAGIC
+            || head[8..] != *uuid(&self.generation)?.as_bytes()
+            || self.size > LIMIT
+            || file.metadata()?.len() != self.size
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    fn read_record(&self, file: &mut (impl Read + Seek)) -> io::Result<Vec<u8>> {
         let end = self
             .pos
             .checked_add(RECORD as u64)
             .and_then(|n| n.checked_add(self.bytes));
-        if &head[..8] != MAGIC
-            || head[8..] != *uuid(&self.generation)?.as_bytes()
-            || self.pos < HEADER
-            || end.is_none_or(|end| end > self.size)
-            || self.size > LIMIT
-            || file.metadata()?.len() != self.size
-        {
+        if self.pos < HEADER || end.is_none_or(|end| end > self.size) {
             return Err(invalid());
         }
         file.seek(SeekFrom::Start(self.pos))?;
@@ -134,7 +158,7 @@ impl Entry {
         }
         let mut bytes = vec![0; self.bytes as usize];
         file.read_exact(&mut bytes)?;
-        if header != record(&self.key, &bytes) {
+        if header[40..44] != checksum(&bytes).to_le_bytes() || header[44] != mime_tag(&bytes) {
             return Err(invalid());
         }
         Ok(bytes)
@@ -188,7 +212,8 @@ impl Segment {
         Ok(())
     }
     fn seal(self, db: &Connection) -> io::Result<()> {
-        self.file.sync_all()?;
+        // Segments contain only reproducible bytes. A torn segment fails the UUID,
+        // bounds and CRC checks on read and the caller regenerates the derivative.
         db.execute(
             "INSERT INTO segment VALUES(?1,?2,?3)",
             params![self.id, self.size as u32, self.level],
@@ -202,11 +227,23 @@ impl MediaCachePack {
     pub(crate) fn new(dir: PathBuf) -> Self {
         Self { dir }
     }
+    pub(super) fn remember_file(
+        &self,
+        key: &str,
+        bytes: &[u8],
+        epoch: u64,
+    ) -> Option<std::sync::Weak<[u8]>> {
+        verified_bytes::retain(&self.dir, key, bytes, None, epoch)
+    }
     fn path(&self, id: &str) -> io::Result<PathBuf> {
         uuid(id)?;
         Ok(self.dir.join(format!("{id}.pack")))
     }
-    fn write<T>(&self, action: impl Fn(&Connection) -> io::Result<T>) -> io::Result<T> {
+    fn write<T>(
+        &self,
+        cache_insert: bool,
+        action: impl Fn(&Connection) -> io::Result<T>,
+    ) -> io::Result<T> {
         fs::create_dir_all(&self.dir)?;
         let lock = OpenOptions::new()
             .create(true)
@@ -215,10 +252,26 @@ impl MediaCachePack {
             .write(true)
             .open(self.dir.join("writer.lock"))?;
         lock.lock()?;
+        verified_bytes::invalidate(&self.dir);
         let index = self.dir.join("index.sqlite");
         let mutate = || {
             let mut db = Connection::open(&index).map_err(sql)?;
-            db.execute_batch(SCHEMA).map_err(sql)?;
+            db.pragma_update(None, "journal_mode", "WAL").map_err(sql)?;
+            if cache_insert {
+                db.pragma_update(None, "synchronous", "NORMAL")
+                    .map_err(sql)?;
+            }
+            // SQLite still checkpoints at its normal WAL size threshold. Closing a
+            // short-lived writer between thumbnails need not flush the whole index.
+            db.set_db_config(
+                rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+                true,
+            )
+            .map_err(sql)?;
+            // Install the complete schema atomically, including on an older index.
+            let tx = db.transaction().map_err(sql)?;
+            tx.execute_batch(SCHEMA).map_err(sql)?;
+            tx.commit().map_err(sql)?;
             self.commit(&mut db, &action)
         };
         match mutate() {
@@ -238,6 +291,12 @@ impl MediaCachePack {
                 // No other index handle survives the exclusive cache lock. A new index
                 // publishes no entries; recovery can reap all previously staged segments.
                 fs::remove_file(&index)?;
+                for name in ["index.sqlite-wal", "index.sqlite-shm"] {
+                    match fs::remove_file(self.dir.join(name)) {
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                        result => result?,
+                    }
+                }
                 mutate()
             }
             result => result,
@@ -309,7 +368,7 @@ impl MediaCachePack {
         if bytes.len() as u64 + HEADER + RECORD as u64 > LIMIT {
             return Ok(());
         }
-        self.write(|db| {
+        self.write(cap.is_none(), |db| {
             let previous: Option<String> = db
                 .query_row("SELECT generation FROM entry WHERE key=?1", [key], |r| {
                     r.get(0)
@@ -326,6 +385,59 @@ impl MediaCachePack {
                 Self::trim(db, cap, reads)?;
             }
             self.merge_levels(db)
+        })
+    }
+
+    /// Imported grids already have authoritative originals. Publish a commit batch
+    /// together, retaining valid entries produced by a concurrent renderer.
+    pub(crate) fn put_missing(&self, grids: &[(String, &[u8])]) -> io::Result<()> {
+        if grids.is_empty() {
+            return Ok(());
+        }
+        self.write(true, |db| {
+            let mut lookup = db.prepare(&format!("{SELECT} WHERE key=?1")).map_err(sql)?;
+            let mut segment: Option<Segment> = None;
+            let mut appended = std::collections::HashSet::new();
+            for (key, bytes) in grids {
+                let len = RECORD as u64 + bytes.len() as u64;
+                if HEADER + len > LIMIT || !appended.insert(key) {
+                    continue;
+                }
+                if let Some((previous, entry)) = lookup
+                    .query_row([key], |row| {
+                        Ok((row.get::<_, String>(1)?, Entry::row(row).ok()))
+                    })
+                    .optional()
+                    .map_err(sql)?
+                {
+                    if entry.is_some_and(|entry| {
+                        self.path(&entry.generation)
+                            .and_then(File::open)
+                            .and_then(|mut file| entry.read(&mut file))
+                            .is_ok()
+                    }) {
+                        continue;
+                    }
+                    if uuid(&previous).is_ok() {
+                        Self::schedule_compaction(db, &previous)?;
+                    }
+                }
+                if segment.as_ref().is_some_and(|s| s.size + len > LIMIT) {
+                    segment.take().expect("full segment").seal(db)?;
+                }
+                if segment.is_none() {
+                    segment = Some(Segment::create(&self.dir, 0)?);
+                }
+                segment
+                    .as_mut()
+                    .expect("open segment")
+                    .append(db, key, bytes, 0)?;
+            }
+            if let Some(segment) = segment {
+                segment.seal(db)?;
+                self.merge_levels(db)?;
+            }
+            Ok(())
         })
     }
 
@@ -446,9 +558,10 @@ impl MediaCachePack {
     }
     pub(crate) fn remove_prefix(&self, prefix: &str) -> io::Result<()> {
         if !self.dir.exists() {
+            verified_bytes::invalidate(&self.dir);
             return Ok(());
         }
-        self.write(|db| {
+        self.write(false, |db| {
             // All keys are ASCII. This prefix range uses the entry primary key.
             db.execute("INSERT OR IGNORE INTO compact SELECT generation FROM entry WHERE key>=?1 AND key < ?1 || char(127)",[prefix]).map_err(sql)?;
             db.execute("DELETE FROM entry WHERE key>=?1 AND key < ?1 || char(127)",[prefix]).map_err(sql)?;
@@ -460,7 +573,7 @@ impl MediaCachePack {
         if !self.dir.exists() {
             return Ok(());
         }
-        self.write(|db| {
+        self.write(false, |db| {
             for entry in fs::read_dir(&self.dir)? {
                 let path = entry?.path();
                 if path.extension().is_some_and(|ext| ext == "pack")
