@@ -49,7 +49,9 @@ fn a_compacting_writer_invalidates_the_readers_prefetched_offsets() {
     for (key, expected) in [("a", b"first".as_slice()), ("b", b"neighbor")] {
         assert_eq!(reader.get(|| pack.clone(), key).as_deref(), Some(expected));
     }
+    let before_remove = verified_bytes::epoch();
     pack.remove_prefix("c").unwrap();
+    assert!(pack.remember_file("c", b"retired", before_remove).is_none());
     assert!(reader.get(|| pack.clone(), "c").is_none());
     seed(&pack, "c", b"new generation");
     assert_eq!(reader.get(|| pack.clone(), "c").unwrap(), b"new generation");

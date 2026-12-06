@@ -11,6 +11,8 @@ use uuid::Uuid;
 #[path = "pack_reader.rs"]
 mod reader;
 pub(super) use reader::PackReader;
+#[path = "verified_bytes.rs"]
+pub(super) mod verified_bytes;
 
 const MAGIC: &[u8; 8] = b"KMPACK01";
 const HEADER: u64 = 24;
@@ -225,6 +227,14 @@ impl MediaCachePack {
     pub(crate) fn new(dir: PathBuf) -> Self {
         Self { dir }
     }
+    pub(super) fn remember_file(
+        &self,
+        key: &str,
+        bytes: &[u8],
+        epoch: u64,
+    ) -> Option<std::sync::Weak<[u8]>> {
+        verified_bytes::retain(&self.dir, key, bytes, None, epoch)
+    }
     fn path(&self, id: &str) -> io::Result<PathBuf> {
         uuid(id)?;
         Ok(self.dir.join(format!("{id}.pack")))
@@ -242,6 +252,7 @@ impl MediaCachePack {
             .write(true)
             .open(self.dir.join("writer.lock"))?;
         lock.lock()?;
+        verified_bytes::invalidate(&self.dir);
         let index = self.dir.join("index.sqlite");
         let mutate = || {
             let mut db = Connection::open(&index).map_err(sql)?;
@@ -547,6 +558,7 @@ impl MediaCachePack {
     }
     pub(crate) fn remove_prefix(&self, prefix: &str) -> io::Result<()> {
         if !self.dir.exists() {
+            verified_bytes::invalidate(&self.dir);
             return Ok(());
         }
         self.write(false, |db| {

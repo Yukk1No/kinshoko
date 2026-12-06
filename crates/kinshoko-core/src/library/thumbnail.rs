@@ -15,7 +15,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use super::{
     CACHE_DIR, Error, Inner, colour,
-    media_cache_pack::{MediaCachePack, media_type},
+    media_cache_pack::{MediaCachePack, media_type, verified_bytes},
 };
 use crate::fidelity::{DEFAULT_DOWNSCALE, Downscale, render};
 
@@ -50,6 +50,7 @@ pub(super) fn tier(px: u32) -> u32 {
 
 pub(super) fn get(inner: &Inner, image_id: &str, target_px: u32) -> Result<PathBuf, Error> {
     use rusqlite::OptionalExtension;
+    let epoch = verified_bytes::epoch();
     let px = requested_grid_tier(target_px);
     let sha: String = inner
         .readers
@@ -66,14 +67,32 @@ pub(super) fn get(inner: &Inner, image_id: &str, target_px: u32) -> Result<PathB
         .unwrap_or_else(|e| e.into_inner())
         .get(&key)
         .cloned();
-    if let Some((path, digest)) = remembered
-        && let Ok(bytes) = std::fs::read(&path)
-        && Sha256::digest(&bytes)[..] == digest
+    if let Some(proof) = remembered
+        && let Ok(bytes) = std::fs::read(&proof.path)
     {
-        return Ok(path);
+        if let Some(known) = proof.small.as_ref().and_then(std::sync::Weak::upgrade) {
+            if known.as_ref() == bytes.as_slice() {
+                return Ok(proof.path);
+            }
+        } else if Sha256::digest(&bytes)[..] == proof.digest {
+            if let Some(small) =
+                pack(&inner.root).remember_file(&format!("{}-{px}", key.0), &bytes, epoch)
+                && let Some(stored) = inner
+                    .readers
+                    .materialized
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get_mut(&key)
+                && stored.digest == proof.digest
+            {
+                stored.small = Some(small);
+            }
+            return Ok(proof.path);
+        }
     }
     let derivative = cached(inner, image_id, &px.to_string(), px, Some(&key.0))?;
     let digest = Sha256::digest(&derivative.bytes).into();
+    let small = pack(&inner.root).remember_file(&derivative.key, &derivative.bytes, epoch);
     let path = derivative.materialize(inner, image_id)?;
     let mut remembered = inner
         .readers
@@ -83,13 +102,27 @@ pub(super) fn get(inner: &Inner, image_id: &str, target_px: u32) -> Result<PathB
     if remembered.len() >= 256 {
         remembered.clear();
     }
-    remembered.insert(key, (path.clone(), digest));
+    remembered.insert(
+        key,
+        PathProof {
+            path: path.clone(),
+            digest,
+            small,
+        },
+    );
     Ok(path)
 }
 
 /// A loose file requested by a path consumer is also a usable copy after it
 /// has been compared to the verified pack payload. Recheck its contents on reuse.
-pub(super) type Materialized = std::collections::HashMap<(String, u32), (PathBuf, [u8; 32])>;
+pub(super) type Materialized = std::collections::HashMap<(String, u32), PathProof>;
+
+#[derive(Clone)]
+pub(super) struct PathProof {
+    path: PathBuf,
+    digest: [u8; 32],
+    small: Option<std::sync::Weak<[u8]>>,
+}
 
 fn requested_grid_tier(target_px: u32) -> u32 {
     let px = tier(target_px);

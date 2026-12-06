@@ -32,6 +32,7 @@ impl PackReader {
             self.schedule_expiry();
         }
         let selected = active.as_mut()?.select(key);
+        let epoch = verified_bytes::epoch();
         if selected.is_none() {
             *active = None;
         }
@@ -42,7 +43,7 @@ impl PackReader {
         segment
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .read(&entry)
+            .read(&entry, epoch)
             .ok()
     }
 
@@ -128,6 +129,8 @@ impl ReadLease {
         let mut file = File::open(self.pack.path(&entry.generation).ok()?).ok()?;
         entry.validate_segment(&mut file).ok()?;
         let segment = Arc::new(Mutex::new(ReadSegment {
+            root: self.pack.dir.clone(),
+            modified: file.metadata().ok().and_then(|m| m.modified().ok()),
             file,
             read_once: false,
             contents: None,
@@ -170,13 +173,20 @@ fn remember_offsets(
 }
 
 struct ReadSegment {
+    root: PathBuf,
+    modified: Option<std::time::SystemTime>,
     file: File,
     read_once: bool,
     contents: Option<Vec<u8>>,
 }
 
 impl ReadSegment {
-    fn read(&mut self, entry: &Entry) -> io::Result<Vec<u8>> {
+    fn read(&mut self, entry: &Entry, epoch: u64) -> io::Result<Vec<u8>> {
+        if let Some(modified) = self.modified
+            && let Some(bytes) = verified_bytes::get(&self.root, entry, modified)
+        {
+            return Ok(bytes.to_vec());
+        }
         // A second lookup in the same small immutable segment can serve the
         // rest of the burst from one contiguous read. Isolated requests and
         // larger segments read only their requested record.
@@ -187,9 +197,19 @@ impl ReadSegment {
             self.contents = Some(contents);
         }
         self.read_once = true;
-        match &self.contents {
+        let bytes = match &self.contents {
             Some(bytes) => entry.read_record(&mut io::Cursor::new(bytes)),
             None => entry.read_record(&mut self.file),
+        }?;
+        if let Some(modified) = self.modified {
+            verified_bytes::retain(
+                &self.root,
+                &entry.key,
+                &bytes,
+                Some((&entry.generation, entry.pos, modified)),
+                epoch,
+            );
         }
+        Ok(bytes)
     }
 }
