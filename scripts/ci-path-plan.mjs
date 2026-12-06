@@ -64,7 +64,6 @@ const isDocsPath = (path) =>
 
 const isToolProbePath = (path) =>
   path.startsWith("tools/downscale-probe/") ||
-  path.startsWith("tools/tagger-probe/") ||
   /^docs\/validation\/sample-manifest\.[^/]+\.json$/.test(path);
 
 const isProbeScriptPath = (path) => path.startsWith("scripts/probe/") && /\.(?:py|mjs)$/.test(path);

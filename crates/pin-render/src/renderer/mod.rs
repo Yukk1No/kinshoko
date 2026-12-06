@@ -297,11 +297,6 @@ impl Renderer {
         )
     }
 
-    /// 是否是软件适配器（WARP 等）。
-    pub fn is_software(&self) -> bool {
-        self.adapter.get_info().device_type == wgpu::DeviceType::Cpu
-    }
-
     /// wgpu 显存分配器的报告；后端不支持时为 `None`。
     pub fn memory(&self) -> Option<MemoryReport> {
         self.device
