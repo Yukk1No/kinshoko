@@ -6,15 +6,14 @@ use super::ErrorKind;
 use crate::backup::{BackupError, RestoreProblem, RoundTripProblem, SourceProblem, StoreProblem};
 use crate::desktop::{CaptureError, PinError};
 use crate::interface_lang::InterfaceLanguageError;
-use crate::library::{OriginalCheckProblem, TableCheckProblem};
+use crate::library::{Error as LibraryError, OriginalCheckProblem, TableCheckProblem};
 use crate::reference_groups::GroupError;
 use crate::session::WorkspaceLensError;
 use crate::shortcuts::ShortcutProblem;
 use crate::subscription::StoreError;
+use crate::subscription::pixiv::ProfileError;
 use crate::tag_catalog::CatalogError;
-use crate::{
-    DeviceLibraryError, SettingsError, ShortcutError, UiScaleError, WriterWaitError, library,
-};
+use crate::{DeviceLibraryError, SettingsError, ShortcutError, UiScaleError, WriterWaitError};
 
 #[macro_use]
 mod project;
@@ -33,300 +32,198 @@ fn path(p: &Path) -> String {
     p.display().to_string()
 }
 
-impl From<WorkspaceLensError> for ErrorKind {
-    fn from(error: WorkspaceLensError) -> Self {
-        match error {
-            WorkspaceLensError::LensStale(stale) => library::Error::from(stale).into(),
-            WorkspaceLensError::CursorExpired => library::Error::CursorExpired.into(),
-            WorkspaceLensError::Device(error) => error.into(),
-            WorkspaceLensError::Catalog(error) => error.into(),
-        }
-    }
+fn check_library(name: String, cause: impl Into<ErrorKind>) -> ErrorKind {
+    ErrorKind::CheckLibraryProblem { name, cause: Box::new(cause.into()) }
 }
 
-impl From<library::Error> for ErrorKind {
-    fn from(e: library::Error) -> Self {
-        use library::Error as E;
-        match e {
-            E::InvalidName => ErrorKind::InvalidLibraryName,
-            E::TagDefinitions(cause) => ErrorKind::TagDefinitionsNotSaved {
-                cause: Box::new((*cause).into()),
-            },
-            E::NotEmpty(p) => ErrorKind::NotEmpty { path: path(&p) },
-            E::NotALibrary(p) => ErrorKind::NotALibrary { path: path(&p) },
-            E::UnknownImage => ErrorKind::UnknownImage,
-            E::SourceChanged => ErrorKind::SourceChanged,
-            E::UnknownFolder => ErrorKind::UnknownFolder,
-            E::FolderCycle => ErrorKind::FolderCycle,
-            E::FolderReceivingImport => ErrorKind::FolderReceivingImport,
-            E::InvalidCursor => ErrorKind::InvalidCursor,
-            E::CursorExpired => ErrorKind::CursorExpired,
-            E::InvalidDisplaySize => ErrorKind::InvalidDisplaySize,
-            E::UnknownTag => ErrorKind::UnknownTag,
-            E::UnknownTagGroup => ErrorKind::UnknownTagGroup,
-            E::InvalidTagName => ErrorKind::InvalidTagName,
-            E::AmbiguousTag(name) => ErrorKind::AmbiguousTag { name },
-            // 只在订阅检查线程里出现，不经命令交给界面；错误代码随订阅界面的文案再加（#368）。
-            e @ E::SubscriptionImage(_) => ErrorKind::Message {
-                message: e.to_string(),
-            },
-            E::DuplicateTagName(name) => ErrorKind::DuplicateTagName { name },
-            E::ExternalTaken(name) => ErrorKind::ExternalTaken { name },
-            E::NamespaceGroup => ErrorKind::NamespaceGroup,
-            E::SameTag => ErrorKind::SameTag,
-            E::UnknownEagleSource => ErrorKind::UnknownEagleSource,
-            E::EagleLocationTaken => ErrorKind::EagleLocationTaken,
-            E::LensChanged => ErrorKind::LensChanged,
-            E::OutdatedLibrary => ErrorKind::OutdatedLibrary,
-            E::PackageImage(cause) => ErrorKind::PackageImage {
-                cause: Box::new((*cause).into()),
-            },
-            E::MergeTargetGone => ErrorKind::MergeTargetGone,
-            E::NotInTrash => ErrorKind::NotInTrash,
-            E::DeletePreviewStale => ErrorKind::DeletePreviewStale,
-            E::ReferenceGroups(cause) => ErrorKind::ReferenceGroupsUnchecked {
-                cause: Box::new((*cause).into()),
-            },
-            E::Io(e) => ErrorKind::Io {
-                detail: e.to_string(),
-            },
-            E::Db(e) => ErrorKind::Database {
-                detail: e.to_string(),
-            },
-            E::Migration(e) => ErrorKind::Migration {
-                detail: e.to_string(),
-            },
-            E::Image(e) => ErrorKind::ImageDecode {
-                detail: e.to_string(),
-            },
-            E::Undecodable(detail) => ErrorKind::Undecodable { detail },
-            E::OriginalMissing(p) => ErrorKind::OriginalMissing { path: path(&p) },
-            E::RestoredOriginalMismatch(file) => ErrorKind::RestoredOriginalMismatch { file },
-            E::ReadOnlyProvider => ErrorKind::LibraryReadOnly,
-            E::DestinationRevoked => ErrorKind::DestinationRevoked,
-            E::ClipboardImage(cause) => ErrorKind::ClipboardImage {
-                cause: Box::new((*cause).into()),
-            },
-        }
+project_error!(WorkspaceLensError as E {
+    forward { Device, Catalog }
+    map {
+        E::LensStale(stale) => LibraryError::from(stale).into(),
+        E::CursorExpired => LibraryError::CursorExpired.into(),
     }
-}
+});
 
-impl From<DeviceLibraryError> for ErrorKind {
-    fn from(e: DeviceLibraryError) -> Self {
-        match e {
-            DeviceLibraryError::Registry(e) => ErrorKind::Registry {
-                detail: e.to_string(),
-            },
-            DeviceLibraryError::Library(e) => e.into(),
-            DeviceLibraryError::UnknownLibrary => ErrorKind::UnknownLibrary,
-            DeviceLibraryError::StaleLibrary => ErrorKind::StaleLibrary,
-            DeviceLibraryError::IdentityChanged { root } => {
-                ErrorKind::IdentityChanged { root: path(&root) }
-            }
-            DeviceLibraryError::Unavailable { root, reason } => ErrorKind::LibraryUnavailable {
-                root: path(&root),
-                reason: Box::new(reason.into()),
-            },
-        }
+project_error!(LibraryError as E {
+    unit {
+        InvalidName => InvalidLibraryName, UnknownImage => UnknownImage, SourceChanged => SourceChanged,
+        UnknownFolder => UnknownFolder, FolderCycle => FolderCycle,
+        FolderReceivingImport => FolderReceivingImport, InvalidCursor => InvalidCursor,
+        CursorExpired => CursorExpired, InvalidDisplaySize => InvalidDisplaySize,
+        UnknownTag => UnknownTag, UnknownTagGroup => UnknownTagGroup, InvalidTagName => InvalidTagName,
+        NamespaceGroup => NamespaceGroup, SameTag => SameTag,
+        UnknownEagleSource => UnknownEagleSource, EagleLocationTaken => EagleLocationTaken,
+        LensChanged => LensChanged, OutdatedLibrary => OutdatedLibrary, MergeTargetGone => MergeTargetGone,
+        NotInTrash => NotInTrash, DeletePreviewStale => DeletePreviewStale,
+        ReadOnlyProvider => LibraryReadOnly, DestinationRevoked => DestinationRevoked,
     }
-}
+    detail {
+        Io => Io, Db => Database, Migration => Migration,
+        Image => ImageDecode, Undecodable => Undecodable,
+    }
+    boxed_cause {
+        TagDefinitions => TagDefinitionsNotSaved, PackageImage => PackageImage,
+        ReferenceGroups => ReferenceGroupsUnchecked, ClipboardImage => ClipboardImage,
+    }
+    path { NotEmpty => NotEmpty, NotALibrary => NotALibrary, OriginalMissing => OriginalMissing }
+    field {
+        name: AmbiguousTag => AmbiguousTag, name: DuplicateTagName => DuplicateTagName,
+        name: ExternalTaken => ExternalTaken, file: RestoredOriginalMismatch => RestoredOriginalMismatch,
+    }
+    map {
+        // 只在订阅检查线程里出现，不经命令交给界面；错误代码随订阅界面的文案再加（#368）。
+        e @ E::SubscriptionImage(_) => Self::Message { message: e.to_string() },
+    }
+});
+
+project_error!(DeviceLibraryError as E {
+    unit { UnknownLibrary => UnknownLibrary, StaleLibrary => StaleLibrary }
+    detail { Registry => Registry }
+    forward { Library }
+    map {
+        E::IdentityChanged { root } => Self::IdentityChanged { root: path(&root) },
+        E::Unavailable { root, reason } => Self::LibraryUnavailable {
+            root: path(&root),
+            reason: Box::new(reason.into()),
+        },
+    }
+});
 
 impl<E: Into<ErrorKind>> From<WriterWaitError<E>> for ErrorKind {
-    fn from(e: WriterWaitError<E>) -> Self {
-        match e {
-            WriterWaitError::Request(e) => e.into(),
-            WriterWaitError::TimedOut(notice) => ErrorKind::OrganizeTimedOut {
+    fn from(error: WriterWaitError<E>) -> Self {
+        match error {
+            WriterWaitError::Request(error) => error.into(),
+            WriterWaitError::TimedOut(notice) => Self::OrganizeTimedOut {
                 libraries: notice.finishing,
             },
         }
     }
 }
 
-impl From<CatalogError> for ErrorKind {
-    fn from(e: CatalogError) -> Self {
-        match e {
-            CatalogError::Io(e) => ErrorKind::CatalogIo {
-                detail: e.to_string(),
-            },
-            CatalogError::Storage(e) => ErrorKind::CatalogStorage {
-                detail: e.to_string(),
-            },
-            CatalogError::Data(e) => ErrorKind::CatalogData {
-                detail: e.to_string(),
-            },
-            CatalogError::Library(e) => e.into(),
-            CatalogError::UnknownTag => ErrorKind::CatalogUnknownTag,
-            CatalogError::Device(e) => (*e).into(),
-            CatalogError::Projected(e) => e.kind,
-            CatalogError::InvalidDefinition(cause) => ErrorKind::CatalogInvalidDefinition {
-                cause: Box::new(cause.into()),
-            },
-            CatalogError::ConflictingDefinitions => ErrorKind::CatalogInvalidDefinition {
-                cause: Box::new(ErrorKind::ConflictingTagDefinitions),
-            },
-            CatalogError::SettingsTagReferences => ErrorKind::CatalogInvalidDefinition {
-                cause: Box::new(ErrorKind::SettingsTagReferences),
-            },
-            CatalogError::UnknownGroup => ErrorKind::CatalogUnknownGroup,
-            CatalogError::InvalidGroupMembers => ErrorKind::CatalogInvalidGroupMembers,
-            CatalogError::UnknownMapping => ErrorKind::CatalogUnknownMapping,
-            CatalogError::NamespaceMismatch => ErrorKind::CatalogNamespaceMismatch,
-            CatalogError::UnsupportedFormat => ErrorKind::CatalogUnsupportedFormat,
-            CatalogError::InvalidName => ErrorKind::CatalogInvalidName,
-            CatalogError::StaleNameMigration => ErrorKind::CatalogStaleNameMigration,
-            CatalogError::StaleApproxConflict => ErrorKind::CatalogStaleApproxConflict,
-            CatalogError::IncompleteNameMigration => ErrorKind::CatalogIncompleteNameMigration,
+project_error!(CatalogError as E {
+    unit {
+        UnknownTag => CatalogUnknownTag, UnknownGroup => CatalogUnknownGroup,
+        InvalidGroupMembers => CatalogInvalidGroupMembers, UnknownMapping => CatalogUnknownMapping,
+        NamespaceMismatch => CatalogNamespaceMismatch, UnsupportedFormat => CatalogUnsupportedFormat,
+        InvalidName => CatalogInvalidName, StaleNameMigration => CatalogStaleNameMigration,
+        StaleApproxConflict => CatalogStaleApproxConflict,
+        IncompleteNameMigration => CatalogIncompleteNameMigration,
+    }
+    detail { Io => CatalogIo, Storage => CatalogStorage, Data => CatalogData }
+    cause { InvalidDefinition => CatalogInvalidDefinition }
+    forward { Library }
+    map {
+        E::Device(error) => (*error).into(),
+        E::Projected(error) => error.kind,
+        E::ConflictingDefinitions => Self::CatalogInvalidDefinition {
+            cause: Box::new(Self::ConflictingTagDefinitions),
+        },
+        E::SettingsTagReferences => Self::CatalogInvalidDefinition {
+            cause: Box::new(Self::SettingsTagReferences),
+        },
+    }
+});
+
+project_error!(GroupError as E {
+    unit {
+        UnknownGroup => UnknownGroup, InvalidName => InvalidGroupName,
+        NoMembers => GroupNoMembers, NotAPackage => NotAPackage,
+    }
+    detail { Io => GroupIo }
+    map {
+        E::UnsupportedVersion(version) => Self::GroupUnsupportedVersion { version },
+        E::Invalid(cause) => Self::GroupInvalid { cause: Box::new(cause.kind) },
+        E::MembersUnavailable(members) => Self::GroupMembersUnavailable { members },
+        E::PackageDamaged(damage) => Self::PackageDamaged { cause: Box::new(damage.into()) },
+        E::PackageImportStopped { done, total, cause } => Self::PackageImportStopped {
+            done,
+            total,
+            number: done + 1,
+            cause: Box::new(cause.kind),
+        },
+        E::Library(cause) => cause.kind,
+    }
+});
+
+project_error!(BackupError as E {
+    unit { UnknownSnapshot => UnknownSnapshot }
+    detail { Io => BackupIo }
+    boxed_cause { Incomplete => SnapshotIncomplete }
+    path { TargetUnavailable => BackupTargetUnavailable }
+    forward { Library, Group }
+    map {
+        E::TargetWrite(error) => {
+            if error.kind() == std::io::ErrorKind::StorageFull {
+                Self::BackupTargetDiskFull
+            } else {
+                Self::BackupTargetWriteFailed
+            }
         }
     }
-}
+});
 
-impl From<GroupError> for ErrorKind {
-    fn from(e: GroupError) -> Self {
-        match e {
-            GroupError::Io(detail) => ErrorKind::GroupIo { detail },
-            GroupError::UnknownGroup => ErrorKind::UnknownGroup,
-            GroupError::InvalidName => ErrorKind::InvalidGroupName,
-            GroupError::NoMembers => ErrorKind::GroupNoMembers,
-            GroupError::UnsupportedVersion(version) => {
-                ErrorKind::GroupUnsupportedVersion { version }
-            }
-            GroupError::Invalid(cause) => ErrorKind::GroupInvalid {
-                cause: Box::new(cause.kind),
-            },
-            GroupError::MembersUnavailable(members) => {
-                ErrorKind::GroupMembersUnavailable { members }
-            }
-            GroupError::NotAPackage => ErrorKind::NotAPackage,
-            GroupError::PackageDamaged(damage) => ErrorKind::PackageDamaged {
-                cause: Box::new(damage.into()),
-            },
-            GroupError::PackageImportStopped { done, total, cause } => {
-                ErrorKind::PackageImportStopped {
-                    done,
-                    total,
-                    number: done + 1,
-                    cause: Box::new(cause.kind),
-                }
-            }
-            GroupError::Library(cause) => cause.kind,
-        }
+project_error!(StoreProblem as E {
+    unit { Changed => BackupOriginalChanged } detail { Unreadable => BackupOriginalUnreadable }
+    forward { Target }
+});
+
+project_error!(RestoreProblem as E {
+    unit {
+        Unfinished => BackupUnfinished, NotABackup => NotABackup,
+        DatabaseKey => SnapshotDatabaseKey, RoundTripMismatch => RestoreRoundTripMismatch,
+        JournalMismatch => RestoreJournalMismatch, JournalLocation => RestoreJournalLocation,
+        StageNotOwned => RestoreStageNotOwned, ResultLocation => RestoreResultLocation,
+        LibraryNotOwned => RestoreLibraryMismatch, GroupNotOwned => RestoreGroupMismatch,
     }
-}
-
-impl From<BackupError> for ErrorKind {
-    fn from(e: BackupError) -> Self {
-        match e {
-            BackupError::TargetUnavailable(p) => {
-                ErrorKind::BackupTargetUnavailable { path: path(&p) }
-            }
-            BackupError::UnknownSnapshot => ErrorKind::UnknownSnapshot,
-            BackupError::Incomplete(cause) => ErrorKind::SnapshotIncomplete {
-                cause: Box::new((*cause).into()),
-            },
-            BackupError::Io(e) => ErrorKind::BackupIo {
-                detail: e.to_string(),
-            },
-            BackupError::TargetWrite(e) if e.kind() == std::io::ErrorKind::StorageFull => {
-                ErrorKind::BackupTargetDiskFull
-            }
-            BackupError::TargetWrite(_) => ErrorKind::BackupTargetWriteFailed,
-            BackupError::Library(e) => e.into(),
-            BackupError::Group(e) => e.into(),
-        }
+    detail {
+        ManifestUnreadable => ManifestUnreadable, ManifestDamaged => ManifestDamaged,
+        JournalDamaged => RestoreJournalDamaged,
     }
-}
-
-impl From<StoreProblem> for ErrorKind {
-    fn from(problem: StoreProblem) -> Self {
-        match problem {
-            StoreProblem::Changed => Self::BackupOriginalChanged,
-            StoreProblem::Unreadable(e) => Self::BackupOriginalUnreadable {
-                detail: e.to_string(),
-            },
-            StoreProblem::Target(e) => e.into(),
-        }
+    cause { DefinitionsConflict => SnapshotDefinitionsConflict }
+    field { version: NewerVersion => BackupFromNewerVersion }
+    fields {
+        LibraryMismatch => SnapshotLibraryMismatch { name },
+        GroupMismatch => SnapshotGroupMismatch { name },
+        CapturesMismatch => SnapshotCapturesMismatch { name },
     }
-}
-
-impl From<RestoreProblem> for ErrorKind {
-    fn from(problem: RestoreProblem) -> Self {
-        use RestoreProblem as P;
-        match problem {
-            P::Unfinished => Self::BackupUnfinished,
-            P::ManifestUnreadable(e) => Self::ManifestUnreadable {
-                detail: e.to_string(),
-            },
-            P::ManifestDamaged(e) => Self::ManifestDamaged {
-                detail: e.to_string(),
-            },
-            P::NotABackup => Self::NotABackup,
-            P::NewerVersion(version) => Self::BackupFromNewerVersion { version },
-            P::DatabaseKey => Self::SnapshotDatabaseKey,
-            P::LibraryMismatch { name } => Self::SnapshotLibraryMismatch { name },
-            P::DefinitionsConflict(e) => Self::SnapshotDefinitionsConflict {
-                cause: Box::new(e.into()),
-            },
-            P::GroupUnreadable { name, error } => Self::SnapshotGroupUnreadable {
-                name,
-                detail: error.to_string(),
-            },
-            P::GroupMismatch { name } => Self::SnapshotGroupMismatch { name },
-            P::CapturesMismatch { name } => Self::SnapshotCapturesMismatch { name },
-            P::RoundTripMismatch => Self::RestoreRoundTripMismatch,
-            P::RollbackIncomplete { cause, rollback } => Self::RestoreRollbackIncomplete {
-                cause: Box::new((*cause).into()),
-                rollback: Box::new((*rollback).into()),
-            },
-            P::JournalDamaged(e) => Self::RestoreJournalDamaged {
-                detail: e.to_string(),
-            },
-            P::JournalMismatch => Self::RestoreJournalMismatch,
-            P::JournalLocation => Self::RestoreJournalLocation,
-            P::StageNotOwned => Self::RestoreStageNotOwned,
-            P::ResultLocation => Self::RestoreResultLocation,
-            P::LibraryNotOwned => Self::RestoreLibraryMismatch,
-            P::GroupNotOwned => Self::RestoreGroupMismatch,
-        }
-    }
-}
-
-impl From<RoundTripProblem> for ErrorKind {
-    fn from(problem: RoundTripProblem) -> Self {
-        use RoundTripProblem as P;
-        let library = |name, cause: ErrorKind| Self::CheckLibraryProblem {
+    map {
+        E::GroupUnreadable { name, error } => Self::SnapshotGroupUnreadable {
             name,
-            cause: Box::new(cause),
-        };
-        match problem {
-            P::Original { name, problem } => library(name, problem.into()),
-            P::Curation { name, problem } => library(name, problem.into()),
-            P::LibraryUnchecked { name, error } => library(name, error.into()),
-            P::LibraryUnreadable { name, error } => Self::CheckLibraryUnreadable {
-                name,
-                cause: Box::new(error.into()),
-            },
-            P::GroupUnreadable { name, error } => Self::BackupGroupProblem {
-                name,
-                cause: Box::new(error.into()),
-            },
-            P::GroupMismatch { name } => Self::CheckGroupMismatch { name },
-            P::MemberMismatch { name, member } => Self::CheckMemberMismatch { name, member },
-            P::CaptureMismatch { name, member } => Self::CheckCaptureMismatch { name, member },
-            P::MemberSizeMismatch { name, member } => {
-                Self::CheckMemberSizeMismatch { name, member }
-            }
-            P::MemberUnreadable {
-                name,
-                member,
-                error,
-            } => Self::CheckMemberUnreadable {
-                name,
-                member,
-                cause: Box::new(error.into()),
-            },
-        }
+            detail: error.to_string(),
+        },
+        E::RollbackIncomplete { cause, rollback } => Self::RestoreRollbackIncomplete {
+            cause: Box::new((*cause).into()),
+            rollback: Box::new((*rollback).into()),
+        },
     }
-}
+});
+
+project_error!(RoundTripProblem as E {
+    fields {
+        GroupMismatch => CheckGroupMismatch { name },
+        MemberMismatch => CheckMemberMismatch { name, member },
+        CaptureMismatch => CheckCaptureMismatch { name, member },
+        MemberSizeMismatch => CheckMemberSizeMismatch { name, member },
+    }
+    map {
+        E::Original { name, problem } => check_library(name, problem),
+        E::Curation { name, problem } => check_library(name, problem),
+        E::LibraryUnchecked { name, error } => check_library(name, error),
+        E::LibraryUnreadable { name, error } => Self::CheckLibraryUnreadable {
+            name,
+            cause: Box::new(error.into()),
+        },
+        E::GroupUnreadable { name, error } => Self::BackupGroupProblem {
+            name,
+            cause: Box::new(error.into()),
+        },
+        E::MemberUnreadable { name, member, error } => Self::CheckMemberUnreadable {
+            name,
+            member,
+            cause: Box::new(error.into()),
+        },
+    }
+});
 
 #[cfg(all(test, windows))]
 #[test]
@@ -341,30 +238,20 @@ fn backup_reports_windows_disk_full() {
     }
 }
 
-impl From<SourceProblem> for ErrorKind {
-    fn from(error: SourceProblem) -> Self {
-        match error {
-            SourceProblem::Unregistered => Self::BackupLibraryNotRegistered,
-            SourceProblem::Library(error) => error.into(),
-        }
-    }
-}
+project_error!(SourceProblem as E {
+    unit { Unregistered => BackupLibraryNotRegistered } forward { Library }
+});
 
-impl From<OriginalCheckProblem> for ErrorKind {
-    fn from(problem: OriginalCheckProblem) -> Self {
-        match problem {
-            OriginalCheckProblem::Missing(file) => Self::CheckOriginalMissing { file },
-            OriginalCheckProblem::Mismatch(file) => Self::CheckOriginalMismatch { file },
-            OriginalCheckProblem::Unreadable { file, error } => Self::CheckOriginalUnreadable {
-                file,
-                detail: error.to_string(),
-            },
-            OriginalCheckProblem::Count { snapshot, restored } => {
-                Self::CheckOriginalCount { snapshot, restored }
-            }
-        }
+project_error!(OriginalCheckProblem as E {
+    field { file: Missing => CheckOriginalMissing, file: Mismatch => CheckOriginalMismatch }
+    fields { Count => CheckOriginalCount { snapshot, restored } }
+    map {
+        E::Unreadable { file, error } => Self::CheckOriginalUnreadable {
+            file,
+            detail: error.to_string(),
+        },
     }
-}
+});
 
 impl From<TableCheckProblem> for ErrorKind {
     fn from(problem: TableCheckProblem) -> Self {
@@ -377,108 +264,53 @@ impl From<TableCheckProblem> for ErrorKind {
     }
 }
 
-impl From<StoreError> for ErrorKind {
-    fn from(e: StoreError) -> Self {
-        match e {
-            StoreError::Io(e) => ErrorKind::SubscriptionStore {
-                detail: e.to_string(),
-            },
-            StoreError::Sqlite(e) => ErrorKind::SubscriptionStore {
-                detail: e.to_string(),
-            },
-            StoreError::Migration(e) => ErrorKind::SubscriptionStoreUpgrade {
-                detail: e.to_string(),
-            },
-            StoreError::UnknownSubscription => ErrorKind::SubscriptionUnknown,
-            StoreError::AlreadyReceived => ErrorKind::SubscriptionWorkTaken,
-            StoreError::MovedElsewhere => ErrorKind::SubscriptionRecordsChanged,
-            StoreError::AlreadySubscribed => ErrorKind::AlreadySubscribed,
-            StoreError::InvalidWorkPages => ErrorKind::SubscriptionSource {
-                reason: crate::subscription::SourceError::Unsupported,
-            },
-        }
+project_error!(StoreError as E {
+    unit {
+        UnknownSubscription => SubscriptionUnknown, AlreadyReceived => SubscriptionWorkTaken,
+        MovedElsewhere => SubscriptionRecordsChanged, AlreadySubscribed => AlreadySubscribed,
     }
-}
+    detail { Io => SubscriptionStore, Sqlite => SubscriptionStore, Migration => SubscriptionStoreUpgrade }
+    map {
+        E::InvalidWorkPages => Self::SubscriptionSource {
+            reason: crate::subscription::SourceError::Unsupported,
+        },
+    }
+});
 
-impl From<SettingsError> for ErrorKind {
-    fn from(e: SettingsError) -> Self {
-        match e {
-            SettingsError::Io(e) => ErrorKind::SettingsIo {
-                detail: e.to_string(),
-            },
-            SettingsError::TagThresholds => ErrorKind::TagThresholdsInvalid,
-        }
-    }
-}
+project_error!(SettingsError as E {
+    unit { TagThresholds => TagThresholdsInvalid } detail { Io => SettingsIo }
+});
 
-impl From<ShortcutError> for ErrorKind {
-    fn from(e: ShortcutError) -> Self {
-        match e {
-            ShortcutError::Invalid(ShortcutProblem::TwoMainKeys) => ErrorKind::ShortcutTwoMainKeys,
-            ShortcutError::Invalid(ShortcutProblem::NoMainKey) => ErrorKind::ShortcutNoMainKey,
-            ShortcutError::Invalid(ShortcutProblem::HindersTyping) => {
-                ErrorKind::ShortcutHindersTyping
-            }
-            ShortcutError::UsedBy(action) => ErrorKind::ShortcutUsedBy { action },
-            ShortcutError::Unavailable(reason) => ErrorKind::ShortcutUnavailable { reason },
-            ShortcutError::Settings(e) => e.into(),
-        }
+project_error!(ShortcutError as E {
+    field { action: UsedBy => ShortcutUsedBy, reason: Unavailable => ShortcutUnavailable }
+    forward { Settings }
+    map {
+        E::Invalid(ShortcutProblem::TwoMainKeys) => Self::ShortcutTwoMainKeys,
+        E::Invalid(ShortcutProblem::NoMainKey) => Self::ShortcutNoMainKey,
+        E::Invalid(ShortcutProblem::HindersTyping) => Self::ShortcutHindersTyping,
     }
-}
+});
 
-impl From<UiScaleError> for ErrorKind {
-    fn from(e: UiScaleError) -> Self {
-        match e {
-            UiScaleError::Unsupported(percent) => ErrorKind::UiScaleUnsupported { percent },
-            UiScaleError::Io(e) => ErrorKind::UiScaleIo {
-                detail: e.to_string(),
-            },
-        }
-    }
-}
+project_error!(UiScaleError as E {
+    detail { Io => UiScaleIo } field { percent: Unsupported => UiScaleUnsupported }
+});
 
-impl From<InterfaceLanguageError> for ErrorKind {
-    fn from(e: InterfaceLanguageError) -> Self {
-        match e {
-            InterfaceLanguageError::Unsupported(lang) => {
-                ErrorKind::UnknownInterfaceLanguage { lang }
-            }
-            InterfaceLanguageError::Io(e) => ErrorKind::InterfaceLanguageIo {
-                detail: e.to_string(),
-            },
-        }
-    }
-}
+project_error!(InterfaceLanguageError as E {
+    detail { Io => InterfaceLanguageIo } field { lang: Unsupported => UnknownInterfaceLanguage }
+});
 
-impl From<CaptureError> for ErrorKind {
-    fn from(e: CaptureError) -> Self {
-        match e {
-            CaptureError::EmptySelection => ErrorKind::EmptySelection,
-            CaptureError::SourceUnavailable(reason) => {
-                ErrorKind::CaptureSourceUnavailable { reason }
-            }
-            CaptureError::SourceChanged => ErrorKind::CaptureSourceChanged,
-            CaptureError::Sealed => ErrorKind::CaptureSealed,
-            CaptureError::Pixels(detail) => ErrorKind::CapturePixels { detail },
-            CaptureError::History(e) => e.into(),
-        }
+project_error!(CaptureError as E {
+    unit {
+        EmptySelection => EmptySelection, SourceChanged => CaptureSourceChanged,
+        Sealed => CaptureSealed,
     }
-}
+    detail { Pixels => CapturePixels }
+    field { reason: SourceUnavailable => CaptureSourceUnavailable }
+    forward { History }
+});
 
-impl From<PinError> for ErrorKind {
-    fn from(e: PinError) -> Self {
-        match e {
-            PinError::CropOutsideImage => ErrorKind::CropOutsideImage,
-        }
-    }
-}
+project_error!(PinError as E { unit { CropOutsideImage => CropOutsideImage } });
 
-impl From<crate::subscription::pixiv::ProfileError> for ErrorKind {
-    fn from(error: crate::subscription::pixiv::ProfileError) -> Self {
-        use crate::subscription::pixiv::ProfileError;
-        match error {
-            ProfileError::Source(reason) => Self::SubscriptionSource { reason },
-            ProfileError::NotFound => Self::ArtistNotFound,
-        }
-    }
-}
+project_error!(ProfileError as E {
+    unit { NotFound => ArtistNotFound } field { reason: Source => SubscriptionSource }
+});

@@ -4,40 +4,26 @@ use crate::error_projection::ErrorKind;
 use crate::library::{ImageNotImported, TagDefinitionsCause};
 use crate::portable_tags::InvalidTagDefinition;
 
-impl From<TagDefinitionsCause> for ErrorKind {
-    fn from(cause: TagDefinitionsCause) -> Self {
-        use TagDefinitionsCause as C;
-        match cause {
-            C::Invalid(problem) => problem.into(),
-            C::DuplicateMapping => ErrorKind::DuplicateTagMapping,
-            C::ConflictingDefinitions => ErrorKind::ConflictingTagDefinitions,
-            C::NamespaceMismatch => ErrorKind::TagNamespaceMismatch,
-            C::SnapshotNamespaceMismatch => ErrorKind::SnapshotNamespaceMismatch,
-            C::IdentityNamespaceConflict => ErrorKind::IdentityNamespaceConflict,
-            // 与其他底层库错误一样，按系统错误附上原文。
-            C::Data(error) => ErrorKind::System {
-                detail: error.to_string(),
-            },
-            C::Catalog(error) => (*error).into(),
-        }
+project_error!(TagDefinitionsCause as E {
+    unit {
+        DuplicateMapping => DuplicateTagMapping, ConflictingDefinitions => ConflictingTagDefinitions,
+        NamespaceMismatch => TagNamespaceMismatch, SnapshotNamespaceMismatch => SnapshotNamespaceMismatch,
+        IdentityNamespaceConflict => IdentityNamespaceConflict,
     }
-}
+    // 与其他底层库错误一样，按系统错误附上原文。
+    detail { Data => System }
+    forward { Invalid }
+    map { E::Catalog(error) => (*error).into() }
+});
 
 project_error!(InvalidTagDefinition as E {
     unit {
-        Identity => InvalidTagIdentity,
-        DefaultNames => InvalidDefaultNames,
-        Alias => InvalidTagAlias,
-        ExternalMapping => InvalidExternalMapping,
+        Identity => InvalidTagIdentity, DefaultNames => InvalidDefaultNames,
+        Alias => InvalidTagAlias, ExternalMapping => InvalidExternalMapping,
     }
 });
 
-impl From<ImageNotImported> for ErrorKind {
-    fn from(cause: ImageNotImported) -> Self {
-        match cause {
-            ImageNotImported::ReadFailed(reason) => reason.kind,
-            ImageNotImported::EmptyFile => ErrorKind::ImportEmptyFile,
-            ImageNotImported::Unsupported => ErrorKind::PackageImageUnsupported,
-        }
-    }
-}
+project_error!(ImageNotImported as E {
+    unit { EmptyFile => ImportEmptyFile, Unsupported => PackageImageUnsupported }
+    map { E::ReadFailed(reason) => reason.kind }
+});

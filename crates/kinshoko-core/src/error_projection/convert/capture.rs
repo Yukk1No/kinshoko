@@ -4,25 +4,14 @@ use crate::desktop::HistoryError;
 use crate::error_projection::ErrorKind;
 use crate::library::{ClipboardImageError, DroppedImageError};
 
-impl From<HistoryError> for ErrorKind {
-    fn from(e: HistoryError) -> Self {
-        match e {
-            HistoryError::Unknown => ErrorKind::CaptureUnknown,
-            HistoryError::Collect(cause) => ErrorKind::CollectFailed {
-                cause: Box::new(cause.kind),
-            },
-            HistoryError::NotAccepted => ErrorKind::CollectFailed {
-                cause: Box::new(ErrorKind::CaptureNotAccepted),
-            },
-            HistoryError::Io(e) => ErrorKind::CaptureIo {
-                detail: e.to_string(),
-            },
-            HistoryError::Image(e) => ErrorKind::CaptureSave {
-                detail: e.to_string(),
-            },
-        }
+project_error!(HistoryError as E {
+    unit { Unknown => CaptureUnknown }
+    detail { Io => CaptureIo, Image => CaptureSave }
+    map {
+        E::Collect(cause) => Self::CollectFailed { cause: Box::new(cause.kind) },
+        E::NotAccepted => Self::CollectFailed { cause: Box::new(Self::CaptureNotAccepted) },
     }
-}
+});
 
 project_error!(DroppedImageError as E {
     unit { Empty => ImportEmptyFile, Unsupported => DroppedImageUnsupported }

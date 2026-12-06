@@ -3,11 +3,6 @@
 use crate::error_projection::ErrorKind;
 use crate::library::ReferenceGroupsCause;
 
-impl From<ReferenceGroupsCause> for ErrorKind {
-    fn from(cause: ReferenceGroupsCause) -> Self {
-        match cause {
-            ReferenceGroupsCause::Groups(error) => error.into(),
-            ReferenceGroupsCause::NotReady => ErrorKind::ReferenceGroupsNotReady,
-        }
-    }
-}
+project_error!(ReferenceGroupsCause as E {
+    unit { NotReady => ReferenceGroupsNotReady } forward { Groups }
+});
