@@ -65,7 +65,7 @@ impl ImageCache {
     }
     pub fn get(&self, key: &str) -> Option<Vec<u8>> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if self.dir.join("purge.pending").exists() {
+        if self.dir.join("purge.pending").try_exists().ok()? {
             return None;
         }
         let key = format!("{:x}", Sha256::digest(key.as_bytes()));

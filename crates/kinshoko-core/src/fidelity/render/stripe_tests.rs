@@ -15,6 +15,7 @@ fn rgb_fixture(w: u32, h: u32) -> Vec<u8> {
     });
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, w, h);
+    encoder.set_compression(png::Compression::Fast);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
     encoder
@@ -90,7 +91,7 @@ fn special_sources_and_extreme_ratios_use_the_float_pipeline() {
 #[cfg(windows)]
 #[test]
 fn cold_png_peak_working_set_and_time() {
-    use std::{fs, process::Command, time::Instant};
+    use std::{fs, io::Write, process::Command, time::Instant};
     const MODE: &str = "KINSHOKO_STRIPE_BENCH_MODE";
     const INPUT: &str = "KINSHOKO_STRIPE_BENCH_INPUT";
     if let Ok(mode) = std::env::var(MODE) {
@@ -124,9 +125,21 @@ fn cold_png_peak_working_set_and_time() {
         assert_eq!(image.width, 384);
         let elapsed = started.elapsed();
         let increase = peak().saturating_sub(before);
-        println!(
-            "cold RGB8 PNG 3200x2100 to 384: {mode} {elapsed:?}, peak working set increase {increase} bytes"
+        let report = format!(
+            "cold RGB8 PNG 6000x4000 to 384: {mode} {elapsed:?}, peak working set increase {increase} bytes"
         );
+        println!("{report}");
+        if let Some(path) = std::env::var_os("GITHUB_STEP_SUMMARY") {
+            writeln!(
+                fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+                    .unwrap(),
+                "- {report}"
+            )
+            .unwrap();
+        }
         if mode == "u16" {
             assert!(increase < 32 * 1024 * 1024, "{increase} bytes");
         }
@@ -134,7 +147,7 @@ fn cold_png_peak_working_set_and_time() {
     }
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("input.png");
-    fs::write(&path, rgb_fixture(3200, 2100)).unwrap();
+    fs::write(&path, rgb_fixture(6000, 4000)).unwrap();
     let test = std::thread::current().name().unwrap().to_owned();
     for mode in ["u16", "f32"] {
         let output = Command::new(std::env::current_exe().unwrap())

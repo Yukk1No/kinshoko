@@ -2,7 +2,8 @@
 //! Headroom on both sides of [0,1] preserves the negative lobes between FIR's two passes.
 use super::*;
 
-const ROWS: u32 = 4;
+const ROWS: u32 = 8;
+const INPUT_ROWS: u32 = 32;
 const MIB: u64 = 1 << 20;
 const ZERO: f64 = 16_384.;
 const WHITE: f64 = 32_767.;
@@ -102,8 +103,8 @@ impl Size {
         {
             return None;
         }
-        let max_rows = ((ROWS as f64 + 6.) * scale).ceil() as u32 + 6;
-        if u64::from(max_rows) * u64::from(input.width) * 8 > 6 * MIB {
+        let max_rows = ((ROWS as f64 + 6.) * scale).ceil() as u32 + 6 + INPUT_ROWS;
+        if u64::from(max_rows) * u64::from(width) * 8 > 4 * MIB {
             return None;
         }
         Some(Self {
@@ -123,12 +124,12 @@ struct Band {
     rgb: Vec<u8>,
 }
 impl Band {
-    fn new(size: Size, input_width: u32) -> Self {
+    fn new(size: Size) -> Self {
         Self {
             size,
             first: 0,
             output_y: 0,
-            linear: Vec::with_capacity(size.max_rows as usize * input_width as usize * 4),
+            linear: Vec::with_capacity(size.max_rows as usize * size.width as usize * 4),
             rgb: Vec::with_capacity(size.width as usize * size.height as usize * 3),
         }
     }
@@ -143,23 +144,42 @@ impl Band {
             n,
         )
     }
-    fn row(
+    fn push(
         &mut self,
-        row: &[u16],
-        y: u32,
-        w: u32,
-        h: u32,
+        source: &fr::images::ImageRef<'_>,
+        rows: u32,
+        bottom_row: u32,
+        height: u32,
         scratch: &mut ResizeScratch,
     ) -> Result<(), String> {
-        self.linear.extend_from_slice(row);
+        let w = self.size.width;
+        let stride = w as usize * 4;
+        let start = self.linear.len();
+        self.linear.resize(start + rows as usize * stride, 0);
+        let mut reduced = fr::images::Image::from_slice_u8(
+            w,
+            rows,
+            bytemuck::cast_slice_mut(&mut self.linear[start..]),
+            fr::PixelType::U16x4,
+        )
+        .map_err(|e| e.to_string())?;
+        let filter = ResizeOptions::new()
+            .resize_alg(ResizeAlg::Convolution(fr::FilterType::Lanczos3))
+            .use_alpha(false);
+        scratch
+            .resizer
+            .resize(source, &mut reduced, &filter)
+            .map_err(|e| e.to_string())?;
+        // Each source row is filtered horizontally once. Only the reduced-width halo
+        // survives between blocks for the vertical pass.
         while self.output_y < self.size.height {
-            let (_, end, n) = self.bounds(h);
-            if end > y + 1 {
+            let (_, end, n) = self.bounds(height);
+            if end > bottom_row {
                 break;
             }
             let src = fr::images::ImageRef::new(
                 w,
-                y + 1 - self.first,
+                bottom_row - self.first,
                 bytemuck::cast_slice(&self.linear),
                 fr::PixelType::U16x4,
             )
@@ -175,12 +195,9 @@ impl Band {
             )
             .map_err(|e| e.to_string())?;
             let top = self.output_y as f64 * self.size.scale - self.first as f64;
-            let bottom =
-                ((self.output_y + n) as f64 * self.size.scale).min(h as f64) - self.first as f64;
-            let options = ResizeOptions::new()
-                .resize_alg(ResizeAlg::Convolution(fr::FilterType::Lanczos3))
-                .use_alpha(false)
-                .crop(0., top, w as f64, bottom - top);
+            let bottom = ((self.output_y + n) as f64 * self.size.scale).min(height as f64)
+                - self.first as f64;
+            let options = filter.crop(0., top, w as f64, bottom - top);
             scratch
                 .resizer
                 .resize(&src, &mut dst, &options)
@@ -194,7 +211,7 @@ impl Band {
                 ]);
             }
             self.output_y += n;
-            let first = self.bounds(h).0.min(y + 1);
+            let first = self.bounds(height).0.min(bottom_row);
             self.linear
                 .drain(..(first - self.first) as usize * w as usize * 4);
             self.first = first;
@@ -237,10 +254,7 @@ pub(super) fn render(
         .collect();
     // Import asks for two widths. Both consume the same decoded row.
     for group in planned.chunks(2) {
-        let mut bands: Vec<_> = group
-            .iter()
-            .map(|&(_, s)| Band::new(s, input.width))
-            .collect();
+        let mut bands: Vec<_> = group.iter().map(|&(_, s)| Band::new(s)).collect();
         let mut png = png::Decoder::new(Cursor::new(bytes))
             .read_info()
             .map_err(|e| e.to_string())?;
@@ -250,7 +264,8 @@ pub(super) fn render(
         if scratch.resizer.size_of_internal_buffers() > MIB as usize {
             scratch.resizer.reset_internal_buffers();
         }
-        let mut row = Vec::with_capacity(input.width as usize * 4);
+        let block_rows = INPUT_ROWS.min((MIB as u32 / 8 / input.width).max(1));
+        let mut block = Vec::with_capacity(input.width as usize * block_rows as usize * 4);
         let table = input_table();
         for y in 0..input.height {
             let decoded = png
@@ -260,17 +275,27 @@ pub(super) fn render(
             if decoded.data().len() != input.width as usize * 3 {
                 return Err("invalid RGB row".into());
             }
-            row.clear();
             for rgb in decoded.data().chunks_exact(3) {
-                row.extend_from_slice(&[
+                block.extend_from_slice(&[
                     table[rgb[0] as usize],
                     table[rgb[1] as usize],
                     table[rgb[2] as usize],
                     u16::MAX,
                 ]);
             }
-            for band in &mut bands {
-                band.row(&row, y, input.width, input.height, &mut scratch)?;
+            if (y + 1) % block_rows == 0 || y + 1 == input.height {
+                let rows = (block.len() / 4 / input.width as usize) as u32;
+                let source = fr::images::ImageRef::new(
+                    input.width,
+                    rows,
+                    bytemuck::cast_slice(&block),
+                    fr::PixelType::U16x4,
+                )
+                .map_err(|e| e.to_string())?;
+                for band in &mut bands {
+                    band.push(&source, rows, y + 1, input.height, &mut scratch)?;
+                }
+                block.clear();
             }
         }
         png.finish().map_err(|e| e.to_string())?;

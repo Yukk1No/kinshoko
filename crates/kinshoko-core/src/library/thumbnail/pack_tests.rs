@@ -69,13 +69,14 @@ fn compacted_reader_finishes_its_generation_and_sha_removal_preserves_neighbors(
     let pack = MediaCachePack::new(tmp.path().join("pack"));
     seed(&pack, "sha-128", b"first");
     let entry = selected(&pack, "sha-128");
-    let old = File::open(pack.path(&entry.generation).unwrap()).unwrap();
+    let mut old = File::open(pack.path(&entry.generation).unwrap()).unwrap();
     seed(&pack, "sha-256", b"second");
     for n in 0..6 {
         seed(&pack, &format!("other-{n}"), &[n]);
     }
     pack.remove_prefix("sha-").unwrap();
-    assert_eq!(entry.read(old).unwrap(), b"first");
+    assert_eq!(entry.read(&mut old).unwrap(), b"first");
+    drop(old);
     assert_eq!(pack.get("sha-128"), None);
     assert_eq!(pack.get("sha-256"), None);
     for n in 0..6 {
@@ -105,10 +106,22 @@ fn compare_loose_sqlite_and_pack_on_the_same_images() {
         for i in (0..keys.len()).map(|i| (i * 17) % keys.len()) {
             assert_eq!(read(&keys[i]), payloads[i]);
         }
-        eprintln!(
+        let report = format!(
             "{name}: 64 x 4096 bytes, write {writing:?}, warm read {:?}",
             start.elapsed()
         );
+        eprintln!("{report}");
+        if let Some(path) = std::env::var_os("GITHUB_STEP_SUMMARY") {
+            writeln!(
+                OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+                    .unwrap(),
+                "- {report}"
+            )
+            .unwrap();
+        }
     };
     bench(
         "loose",

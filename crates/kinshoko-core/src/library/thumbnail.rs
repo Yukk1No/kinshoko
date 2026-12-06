@@ -177,6 +177,10 @@ pub(super) fn store_grid(
     if !valid_sha(sha) {
         return Ok(());
     }
+    let _publication = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
+    if !cleanup::original_exists(root, sha)? {
+        return Ok(());
+    }
     pack(root).put(
         &format!("{sha}-{px}"),
         &rendered.bytes,
@@ -493,23 +497,16 @@ pub(super) fn remove_for(root: &Path, sha: &str) {
     if !valid_sha(sha) {
         return;
     }
-    let dir = placeholder_dir(root, sha);
-    let _publication = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
-    let _ = pack(root).remove_prefix(&format!("{sha}-"));
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let start = format!("{sha}-");
-    for entry in entries.flatten() {
-        if entry.file_name().to_string_lossy().starts_with(&start) {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
+    let _ = cleanup::remove(root, sha);
 }
+
+#[path = "thumbnail/cleanup.rs"]
+mod cleanup;
 
 /// 删除其他管线版本的缩略图目录。在后台线程里调用；失败只影响磁盘占用。
 pub(super) fn remove_stale(root: &Path) {
     let _ = pack(root).recover();
+    cleanup::retry(root);
     let Ok(entries) = std::fs::read_dir(root.join(CACHE_DIR).join(THUMBS_DIR)) else {
         return;
     };

@@ -219,8 +219,7 @@ fn render_float(
     };
     Ok(max_widths
         .iter()
-        .zip(&mut fast)
-        .map(|(&width, fast)| fast.take().unwrap_or_else(|| render(&upright, width)))
+        .map(|&width| render(&upright, width))
         .collect())
 }
 

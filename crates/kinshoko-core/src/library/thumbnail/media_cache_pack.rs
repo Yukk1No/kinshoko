@@ -107,8 +107,9 @@ impl Entry {
             size: u64::from(row.get::<_, u32>(5)?),
         })
     }
-    fn read(&self, mut file: File) -> io::Result<Vec<u8>> {
+    fn read(&self, file: &mut File) -> io::Result<Vec<u8>> {
         let mut head = [0; HEADER as usize];
+        file.rewind()?;
         file.read_exact(&mut head)?;
         let end = self
             .pos
@@ -205,7 +206,7 @@ impl MediaCachePack {
         uuid(id)?;
         Ok(self.dir.join(format!("{id}.pack")))
     }
-    fn write<T>(&self, action: impl FnOnce(&Connection) -> io::Result<T>) -> io::Result<T> {
+    fn write<T>(&self, action: impl Fn(&Connection) -> io::Result<T>) -> io::Result<T> {
         fs::create_dir_all(&self.dir)?;
         let lock = OpenOptions::new()
             .create(true)
@@ -215,23 +216,38 @@ impl MediaCachePack {
             .open(self.dir.join("writer.lock"))?;
         lock.lock()?;
         let index = self.dir.join("index.sqlite");
-        let open = || -> rusqlite::Result<Connection> {
-            let db = Connection::open(&index)?;
-            db.execute_batch(SCHEMA)?;
-            Ok(db)
+        let mutate = || {
+            let mut db = Connection::open(&index).map_err(sql)?;
+            db.execute_batch(SCHEMA).map_err(sql)?;
+            self.commit(&mut db, &action)
         };
-        let mut db = match open() {
+        match mutate() {
             Err(e)
-                if matches!(
-                    e.sqlite_error_code(),
-                    Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
-                ) =>
+                if e.get_ref()
+                    .and_then(|e| e.downcast_ref::<rusqlite::Error>())
+                    .is_some_and(|e| {
+                        matches!(
+                            e.sqlite_error_code(),
+                            Some(
+                                rusqlite::ErrorCode::DatabaseCorrupt
+                                    | rusqlite::ErrorCode::NotADatabase
+                            )
+                        )
+                    }) =>
             {
+                // No other index handle survives the exclusive cache lock. A new index
+                // publishes no entries; recovery can reap all previously staged segments.
                 fs::remove_file(&index)?;
-                open().map_err(sql)?
+                mutate()
             }
-            result => result.map_err(sql)?,
-        };
+            result => result,
+        }
+    }
+    fn commit<T>(
+        &self,
+        db: &mut Connection,
+        action: &impl Fn(&Connection) -> io::Result<T>,
+    ) -> io::Result<T> {
         let tx = db.transaction().map_err(sql)?;
         let result = action(&tx)?;
         tx.commit().map_err(sql)?;
@@ -266,7 +282,7 @@ impl MediaCachePack {
     }
     pub(crate) fn get(&self, key: &str) -> Option<Vec<u8>> {
         // Hold the shared lock only until we have the file handle for this generation.
-        let (entry, file) = {
+        let (entry, mut file) = {
             let lock = File::open(self.dir.join("writer.lock")).ok()?;
             lock.lock_shared().ok()?;
             let db = Connection::open_with_flags(
@@ -280,7 +296,7 @@ impl MediaCachePack {
             let file = File::open(self.path(&entry.generation).ok()?).ok()?;
             (entry, file)
         };
-        entry.read(file).ok()
+        entry.read(&mut file).ok()
     }
     pub(crate) fn put(
         &self,
@@ -383,8 +399,16 @@ impl MediaCachePack {
                 .map_err(sql)?
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(sql)?;
+            let mut source = match File::open(self.path(id)?) {
+                Ok(file) => Some(file),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e),
+            };
             for entry in entries {
-                let bytes = File::open(self.path(id)?).and_then(|file| entry.read(file));
+                let bytes = source
+                    .as_mut()
+                    .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+                    .and_then(|f| entry.read(f));
                 match bytes {
                     Ok(bytes) => {
                         if fresh.is_none() {
