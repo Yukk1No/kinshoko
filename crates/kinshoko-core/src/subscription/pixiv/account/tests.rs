@@ -1,0 +1,272 @@
+use super::*;
+
+#[test]
+fn saved_login_survives_reopen_and_log_out_removes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let account = PixivAccount::open(dir.path(), true);
+    assert_eq!(account.state(), LoginState::LoggedOut);
+    assert_eq!(account.request_epoch(), Err(SourceError::LoginRequired));
+
+    let session = Session {
+        access_token: "a".into(),
+        expires_at: std::time::SystemTime::now() + std::time::Duration::from_secs(3600),
+        refresh_token: "r".into(),
+        account: Account {
+            user_id: "11".into(),
+            name: "画师".into(),
+            explicit_allowed: false,
+            avatar: String::new(),
+        },
+    };
+    account.logged_in(session).unwrap();
+    assert!(matches!(account.state(), LoginState::LoggedIn { .. }));
+    // 会话没过期时不联网就能拿到。
+    assert_eq!(
+        account
+            .session_for(account.request_epoch().unwrap(), |_| panic!(
+                "session already present"
+            ))
+            .unwrap()
+            .access_token,
+        "a"
+    );
+
+    let reopened = PixivAccount::open(dir.path(), true);
+    assert!(matches!(reopened.state(), LoginState::LoggedIn { account } if account.name == "画师"));
+
+    reopened.log_out().unwrap();
+    assert_eq!(reopened.state(), LoginState::LoggedOut);
+    assert!(!dir.path().join(FILE).exists());
+}
+
+#[test]
+fn refresh_token_is_protected_at_rest_round_trips_and_log_out_deletes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let account = PixivAccount::open(dir.path(), true);
+    account
+        .logged_in(Session {
+            access_token: "access".into(),
+            expires_at: std::time::SystemTime::UNIX_EPOCH,
+            refresh_token: "refresh-secret".into(),
+            account: Account {
+                user_id: "11".into(),
+                name: "画师".into(),
+                explicit_allowed: false,
+                avatar: String::new(),
+            },
+        })
+        .unwrap();
+
+    let text = fs::read_to_string(dir.path().join(FILE)).unwrap();
+    assert!(!text.contains("refresh-secret"));
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(json.get("refreshToken").is_none());
+    assert!(
+        json.get("protectedRefreshToken")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|protected| !protected.is_empty())
+    );
+
+    let reopened = PixivAccount::open(dir.path(), true);
+    let epoch = reopened.request_epoch().unwrap();
+    let mut presented = None;
+    reopened
+        .session_for(epoch, |token| {
+            presented = Some(token.to_owned());
+            Ok(Session {
+                access_token: "next-access".into(),
+                expires_at: std::time::SystemTime::now() + std::time::Duration::from_secs(600),
+                refresh_token: "next-secret".into(),
+                account: Account {
+                    user_id: "11".into(),
+                    name: "画师".into(),
+                    explicit_allowed: false,
+                    avatar: String::new(),
+                },
+            })
+        })
+        .unwrap();
+    assert_eq!(presented.as_deref(), Some("refresh-secret"));
+    assert!(
+        !fs::read_to_string(dir.path().join(FILE))
+            .unwrap()
+            .contains("next-secret")
+    );
+
+    reopened.log_out().unwrap();
+    assert!(!dir.path().join(FILE).exists());
+}
+
+#[test]
+fn legacy_plaintext_login_is_encrypted_when_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(FILE),
+        serde_json::to_vec(&serde_json::json!({
+            "refreshToken": "legacy-secret",
+            "account": {
+                "userId": "11",
+                "name": "画师",
+                "explicitAllowed": false,
+                "avatar": ""
+            },
+            "expired": false
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let account = PixivAccount::open(dir.path(), true);
+    assert!(matches!(account.state(), LoginState::LoggedIn { .. }));
+    let text = fs::read_to_string(dir.path().join(FILE)).unwrap();
+    assert!(!text.contains("legacy-secret"));
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(json.get("refreshToken").is_none());
+    assert!(json.get("protectedRefreshToken").is_some());
+}
+
+#[test]
+fn interrupted_migration_keeps_the_login_and_leaves_no_plaintext_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let legacy = serde_json::to_string(&serde_json::json!({
+        "refreshToken": "legacy-secret",
+        "account": {
+            "userId": "11",
+            "name": "画师",
+            "explicitAllowed": false,
+            "avatar": ""
+        },
+        "expired": false
+    }))
+    .unwrap();
+    fs::write(dir.path().join(FILE), &legacy).unwrap();
+    fail_next_replace_for_test();
+
+    let account = PixivAccount::open(dir.path(), true);
+    assert!(matches!(account.state(), LoginState::LoggedIn { .. }));
+    assert_eq!(fs::read_to_string(dir.path().join(FILE)).unwrap(), legacy);
+    assert!(!dir.path().join(FILE).with_extension("json.tmp").exists());
+
+    let epoch = account.request_epoch().unwrap();
+    let mut presented = None;
+    account
+        .session_for(epoch, |token| {
+            presented = Some(token.to_owned());
+            Ok(Session {
+                access_token: "next-access".into(),
+                expires_at: std::time::SystemTime::now() + std::time::Duration::from_secs(600),
+                refresh_token: "next-secret".into(),
+                account: Account {
+                    user_id: "11".into(),
+                    name: "画师".into(),
+                    explicit_allowed: false,
+                    avatar: String::new(),
+                },
+            })
+        })
+        .unwrap();
+    assert_eq!(presented.as_deref(), Some("legacy-secret"));
+}
+
+#[test]
+fn protected_login_that_cannot_be_decrypted_needs_a_new_login() {
+    let dir = tempfile::tempdir().unwrap();
+    let protected = serde_json::to_string(&serde_json::json!({
+        "format": "kinshoko.pixiv-account",
+        "formatVersion": 2,
+        "protectedRefreshToken": STANDARD.encode(b"not a dpapi blob"),
+        "account": {
+            "userId": "11",
+            "name": "画师",
+            "explicitAllowed": false,
+            "avatar": ""
+        },
+        "expired": false
+    }))
+    .unwrap();
+    fs::write(dir.path().join(FILE), &protected).unwrap();
+
+    let account = PixivAccount::open(dir.path(), true);
+    assert!(matches!(account.state(), LoginState::Expired { account } if account.name == "画师"));
+    assert_eq!(account.request_epoch(), Err(SourceError::LoginExpired));
+    assert_eq!(
+        fs::read_to_string(dir.path().join(FILE)).unwrap(),
+        protected
+    );
+}
+
+#[test]
+fn expired_login_does_not_touch_the_network() {
+    let dir = tempfile::tempdir().unwrap();
+    let saved = Saved {
+        refresh_token: "r".into(),
+        account: Account {
+            user_id: "11".into(),
+            name: "画师".into(),
+            explicit_allowed: true,
+            avatar: String::new(),
+        },
+        expired: true,
+    };
+    write(&dir.path().join(FILE), &saved).unwrap();
+    let account = PixivAccount::open(dir.path(), true);
+    assert!(matches!(account.state(), LoginState::Expired { .. }));
+    assert_eq!(account.request_epoch(), Err(SourceError::LoginExpired));
+}
+
+#[test]
+fn old_oauth_refresh_rejection_does_not_touch_the_new_login() {
+    fn session(id: &str, expires_at: std::time::SystemTime) -> Session {
+        Session {
+            access_token: id.into(),
+            expires_at,
+            refresh_token: id.into(),
+            account: Account {
+                user_id: id.into(),
+                name: id.into(),
+                explicit_allowed: false,
+                avatar: String::new(),
+            },
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let account = PixivAccount::open(dir.path(), true);
+    account
+        .logged_in(session("11", std::time::SystemTime::UNIX_EPOCH))
+        .unwrap();
+    let old = account.request_epoch().unwrap();
+    assert_eq!(
+        account
+            .session_for(old, |_| {
+                account.log_out().unwrap();
+                account
+                    .logged_in(session(
+                        "22",
+                        std::time::SystemTime::now() + std::time::Duration::from_secs(600),
+                    ))
+                    .unwrap();
+                Err(SourceError::LoginExpired)
+            })
+            .unwrap_err(),
+        SourceError::Cancelled
+    );
+    assert_eq!(
+        account.reject_session(old, "11", true),
+        Err(SourceError::Cancelled)
+    );
+    let new = account.request_epoch().unwrap();
+    assert_eq!(
+        account
+            .session_for(new, |_| panic!("the new login still has its session"))
+            .unwrap()
+            .access_token,
+        "22"
+    );
+    account.set_enabled(false);
+    account.set_enabled(true);
+    assert_eq!(
+        account.reject_session(new, "22", true),
+        Err(SourceError::Cancelled)
+    );
+    assert!(matches!(account.state(), LoginState::LoggedIn { .. }));
+}

@@ -81,6 +81,7 @@ path = "tests/thumbnail_memory.rs"
 
 [dependencies]
 flate2 = "1"
+kinshoko-dpapi.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true
