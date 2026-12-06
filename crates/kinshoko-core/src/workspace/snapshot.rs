@@ -95,7 +95,6 @@ impl Workspace {
             })?;
         let __t = std::time::Instant::now();
         self.gate.publish(snapshot.clone(), registry);
-        prof!(__t, "publish");
         Ok(snapshot)
     }
     fn build_snapshot(
@@ -118,13 +117,8 @@ impl Workspace {
         let mut readers = BTreeMap::new();
         let mut observed = Vec::new();
         let scope = device.safe_mode_scope();
-        for registration in device.libraries() {
-            let result = self.gate.reader(registration, scope).and_then(|library| {
-                let revisions = library
-                    .provider_revision()
-                    .map_err(crate::DeviceLibraryError::Library)?;
-                Ok((library, revisions))
-            });
+        let opened = self.gate.readers(device.libraries(), scope);
+        for (registration, result) in device.libraries().iter().zip(opened) {
             match result {
                 Ok((library, (list, revision))) => {
                     readers.insert(registration.id.clone(), library);
@@ -176,7 +170,6 @@ impl Workspace {
             }
         }
 
-        prof!(__t, "cache_check");
         let mut inventories = Vec::with_capacity(observed.len());
         let mut live = Vec::new();
         for (position, (registration, unavailable, list, revision)) in observed.iter().enumerate() {
@@ -215,7 +208,6 @@ impl Workspace {
                 inventories.push((position, Inventory::Offline));
             }
         }
-        prof!(__t, "sync_defs");
         // The catalog is inspected beside the live reads, unless the prior snapshot holds it.
         let catalog_now = catalog.revision()?;
         let known = self
@@ -265,7 +257,6 @@ impl Workspace {
              WHERE library_id NOT IN (SELECT library_id FROM provider_facts)",
             [],
         )?;
-        prof!(__t, "tx_prep");
         let mut providers = Vec::with_capacity(inventories.len());
         let mut remembered = Vec::new();
         let mut patched = 0;
@@ -388,7 +379,6 @@ impl Workspace {
         self.verified_facts.extend(remembered);
         self.snapshot_patches += patched;
         catalog.ensure_preset_groups(pending)?;
-        prof!(__t, "presets");
         let catalog_revision = catalog.revision()?;
         let inspection = match (&self.cache, early) {
             (_, Some(Ok(early))) if early.revision == catalog_revision => {
@@ -399,26 +389,21 @@ impl Workspace {
             }
             _ => std::sync::Arc::new(catalog.inspect()?),
         };
-        prof!(__t, "inspect");
         // Tags of repeated originals and merged tag groups, which `tag_usage` cannot count.
         listing.finish(&mut providers, &readers, &inspection)?;
-        prof!(__t, "tag_facts");
         let key = fingerprint(inspection.revision)?;
         // Revisions alone can repeat on different branches of a restored backup.
         // Bind both index kinds to the live facts, in the same order as their coordinates.
         let inventories: Vec<_> = providers.iter().map(|p| &p.inventory_digest).collect();
         let wall_proof = digest(&serde_json::to_vec(&("wall-order-v1", &key, inventories))?);
         wall_index::discard_stale(&self.conn, &wall_proof);
-        prof!(__t, "wall_proof");
         // OR over every source, offline and trashed ones included: see `Veto`.
         let adult = Seals::collect(&providers, scope, self.cache.as_deref());
-        prof!(__t, "seals");
         let status = WorkspaceStatus {
             revision: wall_proof.clone(),
             libraries: providers.iter().map(|p| p.registration.clone()).collect(),
         };
         let order = order.finish();
-        prof!(__t, "order");
         let snapshot = std::sync::Arc::new(Snapshot {
             order,
             generation,
@@ -443,7 +428,6 @@ impl Workspace {
         self.browse_cache.clear_results();
         self.offline_version = Some(workspace_version);
         self.cache = Some(snapshot.clone());
-        prof!(__t, "tail");
         eprintln!(
             "S24PROF build_total {:.3}",
             __all.elapsed().as_secs_f64() * 1000.0

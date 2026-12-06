@@ -33,6 +33,34 @@ fn identity(id: &str) -> [u8; 32] {
     Sha256::digest(id.as_bytes()).into()
 }
 
+/// [`identity`] of each live image ID in order; deleted rows get none. Hashing is most of
+/// seeding an index, so the two halves run side by side.
+fn identities(images: &[crate::library::provider::ProviderImage]) -> Vec<[u8; 32]> {
+    let hash = |part: &[crate::library::provider::ProviderImage]| -> Vec<[u8; 32]> {
+        part.iter()
+            .map(|image| {
+                if image.deleted {
+                    [0; 32]
+                } else {
+                    identity(&image.id)
+                }
+            })
+            .collect()
+    };
+    let (first, second) = images.split_at(images.len() / 2);
+    std::thread::scope(|scope| {
+        let peer = std::thread::Builder::new().spawn_scoped(scope, || hash(second));
+        let mut all = hash(first);
+        all.extend(match peer {
+            Ok(thread) => thread
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Err(_) => hash(second),
+        });
+        all
+    })
+}
+
 pub(super) fn combine(proof: &mut [u8; 32], other: &[u8; 32]) {
     for (byte, rhs) in proof.iter_mut().zip(other) {
         *byte ^= rhs;
@@ -62,11 +90,16 @@ impl RatingIndex {
             images.first().map_or(0, |i| i.seq),
             images.len(),
         )?;
-        for image in images {
+        for (image, digest) in images.iter().zip(identities(images)) {
             if image.deleted {
                 continue;
             }
-            index.insert(image.id.clone(), image.seq, image.effective_rating());
+            index.insert_identified(
+                image.id.clone(),
+                digest,
+                image.seq,
+                image.effective_rating(),
+            );
         }
         Some(index)
     }
@@ -96,8 +129,19 @@ impl RatingIndex {
     }
 
     fn insert(&mut self, id: String, seq: i64, rank: Option<ContentRating>) {
+        let digest = identity(&id);
+        self.insert_identified(id, digest, seq, rank);
+    }
+
+    fn insert_identified(
+        &mut self,
+        id: String,
+        digest: [u8; 32],
+        seq: i64,
+        rank: Option<ContentRating>,
+    ) {
         let slot = self.slot(seq);
-        Arc::make_mut(&mut self.digests)[slot] = identity(&id);
+        Arc::make_mut(&mut self.digests)[slot] = digest;
         self.masks[slot] |= LIVE_BIT;
         self.set_rank(seq, rank);
         Arc::make_mut(&mut self.live).insert(id, seq);

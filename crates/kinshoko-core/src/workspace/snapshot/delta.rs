@@ -224,8 +224,9 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
         }
     };
     let __t = std::time::Instant::now();
-    // The rating index seed only reads the rows: it runs beside the vocabulary and the veto.
-    let (vocabulary, veto) = std::thread::scope(|scope| {
+    // The rating index seed and the stored groups only read the rows: they run beside the
+    // vocabulary and the veto.
+    let (vocabulary, veto, chunks) = std::thread::scope(|scope| {
         let rows = &full;
         let seeding = seed.and_then(|seed| {
             std::thread::Builder::new()
@@ -233,17 +234,26 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
                 .inspect_err(|_| seed.store(rows))
                 .ok()
         });
+        let staging = std::thread::Builder::new()
+            .spawn_scoped(scope, move || wall_index::Chunks::of_rows(&rows.images))
+            .ok();
         let vocabulary = read.library.shared_vocabulary();
         let veto = Veto::of(&full.images);
+        let chunks = match staging {
+            Some(thread) => thread
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            None => wall_index::Chunks::of_rows(&full.images),
+        };
         if let Some(seeding) = seeding {
             seeding
                 .join()
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         }
-        (vocabulary, veto)
+        (vocabulary, veto, chunks)
     });
-    let vocabulary = vocabulary?;
-    prof!(__t, "inv.vocabulary_veto_seed");
+    let (vocabulary, chunks) = (vocabulary?, chunks?);
+    prof!(__t, "inv.vocabulary_veto_seed_chunks");
     if (full.list_revision, full.vocabulary_revision) != read.revisions
         || vocabulary.revision != read.revisions.1
     {
@@ -251,8 +261,6 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
     }
     let images = Images::new(full.images).with_tags(full.tags);
     prof!(__t, "inv.images_new");
-    let chunks = wall_index::Chunks::all(&images)?;
-    prof!(__t, "inv.chunks");
     Ok(Online {
         chunks,
         veto,

@@ -384,7 +384,11 @@ impl Library {
         groups: &[Vec<String>],
         revisions: (i64, i64),
     ) -> Result<Option<TagTopUp>, Error> {
-        let mut conn = self.inner.readers.get();
+        // Beside the first connection, which the snapshot's other reads of this library use.
+        let mut conn = match self.inner.readers.beside() {
+            Some(conn) => conn,
+            None => self.inner.readers.get(),
+        };
         let tx = conn.transaction()?;
         if super::revisions(&tx)? != revisions {
             return Ok(None);

@@ -146,6 +146,49 @@ impl ImageGate {
         Ok(library)
     }
 
+    /// [`Self::reader`] of each registration with its provider revisions, in order. Libraries
+    /// this gate does not hold yet open side by side, each on its own thread.
+    pub(super) fn readers(
+        &self,
+        registrations: &[crate::RegisteredLibrary],
+        scope: crate::library::SafeModeScope,
+    ) -> Vec<Result<(Arc<crate::library::Library>, (i64, i64)), crate::DeviceLibraryError>> {
+        let open = &|registration: &crate::RegisteredLibrary| {
+            self.reader(registration, scope).and_then(|library| {
+                let revisions = library
+                    .provider_revision()
+                    .map_err(crate::DeviceLibraryError::Library)?;
+                Ok((library, revisions))
+            })
+        };
+        let missing = {
+            let held = lock(&self.readers);
+            registrations
+                .iter()
+                .filter(|r| !held.contains_key(&r.id))
+                .count()
+        };
+        let Some((first, rest)) = registrations.split_first().filter(|_| missing > 1) else {
+            return registrations.iter().map(open).collect();
+        };
+        std::thread::scope(|threads| {
+            let peers: Vec<_> = rest
+                .iter()
+                .map(|r| std::thread::Builder::new().spawn_scoped(threads, move || open(r)))
+                .collect();
+            let mut opened = vec![open(first)];
+            for (peer, registration) in peers.into_iter().zip(rest) {
+                opened.push(match peer {
+                    Ok(thread) => thread
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                    Err(_) => open(registration),
+                });
+            }
+            opened
+        })
+    }
+
     /// 已经握着、身份没变的句柄；不打开新的。
     pub(super) fn held(
         &self,

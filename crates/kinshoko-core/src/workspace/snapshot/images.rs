@@ -133,10 +133,6 @@ impl Images {
         self.at_sequence(seq).map(|(_, image)| image)
     }
 
-    pub(in crate::workspace) fn groups(&self) -> impl Iterator<Item = (i64, &[ProviderImage])> {
-        self.groups.iter().map(|g| (g.key, g.rows.as_slice()))
-    }
-
     pub(in crate::workspace) fn group(&self, key: i64) -> &[ProviderImage] {
         self.groups
             .binary_search_by(|g| key.cmp(&g.key))

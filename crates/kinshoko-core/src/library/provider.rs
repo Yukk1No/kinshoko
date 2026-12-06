@@ -224,7 +224,17 @@ impl Library {
         let mut conn = self.inner.readers.first();
         let tx = conn.transaction()?;
         let version = tx.query_row("PRAGMA main.data_version", [], |r| r.get(0))?;
-        let snapshot = full_snapshot(&tx)?;
+        let snapshot = std::thread::scope(|scope| {
+            // The image sets are read on another connection, beside the rows.
+            let sets = std::thread::Builder::new()
+                .spawn_scoped(scope, || self.image_sets())
+                .ok();
+            full_snapshot(&tx, || {
+                sets?
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+        })?;
         tx.finish()?;
         Ok((
             snapshot,
@@ -233,6 +243,15 @@ impl Library {
                 version,
             },
         ))
+    }
+
+    /// [`rows::Sets`] with the revisions they were read at, from a connection other than the
+    /// first; `None` when there is none to read them on, or the read failed.
+    fn image_sets(&self) -> Option<((i64, i64), rows::Sets)> {
+        let mut conn = self.inner.readers.beside()?;
+        let tx = conn.transaction().ok()?;
+        let at = revisions(&tx).ok()?;
+        Some((at, rows::read_sets(&tx).ok()?))
     }
 
     /// Continue an inventory read at `since` (#147 S7-a). Only the images the change log names
@@ -249,7 +268,7 @@ impl Library {
         let tx = conn.transaction()?;
         let read = match delta(&tx, since, counted)? {
             Some(delta) => ProviderRead::Delta(delta),
-            None => ProviderRead::Full(full_snapshot(&tx)?),
+            None => ProviderRead::Full(full_snapshot(&tx, || None)?),
         };
         tx.finish()?;
         Ok(read)
@@ -346,7 +365,11 @@ fn revisions(conn: &rusqlite::Connection) -> Result<(i64, i64), Error> {
     )?)
 }
 
-fn full_snapshot(conn: &rusqlite::Connection) -> Result<ProviderSnapshot, Error> {
+/// `beside`: the image sets read on another connection, used when read at the same revisions.
+fn full_snapshot(
+    conn: &rusqlite::Connection,
+    beside: impl FnOnce() -> Option<((i64, i64), rows::Sets)>,
+) -> Result<ProviderSnapshot, Error> {
     let __t = std::time::Instant::now();
     let (list_revision, vocabulary_revision) = revisions(conn)?;
     let cursor = change_cursor(conn)?;
@@ -355,7 +378,12 @@ fn full_snapshot(conn: &rusqlite::Connection) -> Result<ProviderSnapshot, Error>
         __t.elapsed().as_secs_f64() * 1000.0
     );
     let __t = std::time::Instant::now();
-    let images = read_images(conn, None)?;
+    let mut images = read_images(conn, None)?;
+    let sets = match beside() {
+        Some((at, sets)) if at == (list_revision, vocabulary_revision) => sets,
+        _ => rows::read_sets(conn)?,
+    };
+    rows::with_sets(&mut images, sets);
     eprintln!(
         "S24PROF prov.read_images {:.3}",
         __t.elapsed().as_secs_f64() * 1000.0
