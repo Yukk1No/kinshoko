@@ -128,6 +128,8 @@ export type WallProps = {
   settle?: PanelSlide | null;
   selected: ReadonlySet<string>;
   onSelectionChange: (selected: Set<string>) => void;
+  /** Revoke actions for the previous choice while the pending selection is still off-screen. */
+  onSelectAllStart?: () => void;
   selectAllSnapshot?: { cards: SelectAllCards; setCards: (cards: SelectAllCards) => void };
   onOpenImage: (card: BrowserCard) => void;
   viewerOpen: boolean;

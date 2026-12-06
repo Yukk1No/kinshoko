@@ -404,6 +404,7 @@ export function LibraryWorkspace({
               settle={panelSlide}
               selected={selected}
               selectAllSnapshot={{ cards: selectAllCards, setCards: setSelectAllCards }}
+              onSelectAllStart={() => setSelected((ids) => ids)}
               onSelectionChange={(next) => {
                 // 来源按钮打开的整理只对那一张：画师改了选择，面板跟着选择走。
                 setSelected(next);

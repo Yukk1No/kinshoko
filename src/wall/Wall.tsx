@@ -69,6 +69,7 @@ export function Wall({
   settle = null,
   selected,
   onSelectionChange,
+  onSelectAllStart,
   selectAllSnapshot,
   onOpenImage,
   viewerOpen,
@@ -141,6 +142,7 @@ export function Wall({
     openSet,
     viewerOpen,
     onSelectionChange,
+    onSelectAllStart,
     selectAllSnapshot,
     onError: onError ?? ((error) => setError(errorText(error))),
   });

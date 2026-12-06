@@ -75,7 +75,7 @@ export function SelectionBar({
   const reduced = useReducedMotion();
   const toast = useToast();
   const canActOnSelection = useCanActOnSelection();
-  const [purgingFor, setPurgingFor] = useState<string[] | null>(null);
+  const [purge, setPurge] = useState<{ ids: string[]; isCurrent: () => boolean; clear: () => void } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const currentIds = useRef(ids);
   currentIds.current = ids;
@@ -87,8 +87,8 @@ export function SelectionBar({
     );
   };
   // 换了选中的图片就收起永久删除的确认；在渲染中比较，换选择的这一帧就不显示旧的确认。
-  const purging = purgingFor !== null && stillSelected(purgingFor);
-  if (purgingFor !== null && !purging) setPurgingFor(null);
+  const currentPurge = purge?.isCurrent() ? purge : null;
+  if (purge && !currentPurge) setPurge(null);
 
   const folderLibrary = libraryId ?? acrossLibraries?.folderLibrary ?? null;
   const sidebarKey = workspaceSidebarKey(folderLibrary, safeMode);
@@ -220,7 +220,7 @@ export function SelectionBar({
     if (id === "remove" && (scope.kind === "folder" || scope.kind === "folderTree")) removeFromFolder(scope.id);
     else if (id === "restore") edit([{ kind: "restore" }], true);
     else if (id === "delete") edit([{ kind: "delete" }], true);
-    else if (id === "purge") setPurgingFor(ids);
+    else if (id === "purge") setPurge({ ids, isCurrent: () => stillSelected(ids), clear: onClear });
     else if (id === "clear") onClear();
   };
 
@@ -249,16 +249,18 @@ export function SelectionBar({
           )
         }
       />
-      {purging && libraryId !== null && scope.kind === "trash" && (
+      {currentPurge && libraryId !== null && scope.kind === "trash" && (
         <PermanentDeleteConfirm
           libraryId={libraryId}
-          ids={ids}
+          ids={currentPurge.ids}
           safeMode={safeMode}
+          selectionIsCurrent={currentPurge.isCurrent}
           onDone={() => {
-            setPurgingFor(null);
-            onClear();
+            if (!currentPurge.isCurrent()) return;
+            setPurge(null);
+            currentPurge.clear();
           }}
-          onCancel={() => setPurgingFor(null)}
+          onCancel={() => setPurge(null)}
           onError={toast.error}
         />
       )}
