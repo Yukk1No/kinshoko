@@ -37,6 +37,7 @@ export let api: WallMenuActions;
 export function Harness(options: Partial<WallActionsOptions>) {
   const { actions, dialogs } = useWallActions({
     safe: false,
+    selectionIsCurrent: () => true,
     onOpen: () => {},
     onCrop: () => {},
     onInspect: () => {},

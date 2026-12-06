@@ -1,4 +1,4 @@
-import type { ComponentProps, Dispatch, SetStateAction } from "react";
+import type { ComponentProps } from "react";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WallFloats } from "../wall/WallFloats";
 import type { WallMenuActions } from "../wall/WallMenu";
@@ -15,7 +15,8 @@ export function wallFloatBar({
   selectionLibrary,
   panelIds,
   scope,
-  setSelected,
+  selectionIsCurrent,
+  onClear,
   reloadKey,
   onError,
   safe,
@@ -28,7 +29,8 @@ export function wallFloatBar({
   selectionLibrary: Inspector["selectionLibrary"];
   panelIds: Inspector["panelIds"];
   scope: BrowseScope;
-  setSelected: Dispatch<SetStateAction<Set<string>>>;
+  selectionIsCurrent: () => boolean;
+  onClear: () => void;
   reloadKey: number;
   onError: (error: unknown) => void;
   safe: boolean;
@@ -43,7 +45,8 @@ export function wallFloatBar({
             libraryId: selectionLibrary,
             scope,
             ids: panelIds,
-            onClear: () => setSelected(new Set()),
+            selectionIsCurrent,
+            onClear,
             reloadKey,
             onError,
             safeMode: safe,
@@ -54,7 +57,8 @@ export function wallFloatBar({
             libraryId: null,
             scope,
             ids: selectedCards.map((card) => card.id),
-            onClear: () => setSelected(new Set()),
+            selectionIsCurrent,
+            onClear,
             reloadKey,
             onError,
             safeMode: safe,

@@ -17,6 +17,7 @@ export function useWallSelectAll({
   openSet,
   viewerOpen,
   onSelectionChange,
+  onSelectAllStart,
   selectAllSnapshot,
   onError,
 }: {
@@ -29,6 +30,7 @@ export function useWallSelectAll({
   openSet: string | null;
   viewerOpen: boolean;
   onSelectionChange: WallProps["onSelectionChange"];
+  onSelectAllStart: WallProps["onSelectAllStart"];
   selectAllSnapshot: WallProps["selectAllSnapshot"];
   onError: (error: unknown) => void;
 }) {
@@ -90,6 +92,7 @@ export function useWallSelectAll({
       pick(cardsById(cards));
       return true;
     }
+    onSelectAllStart?.();
     const token = pager.token();
     const request: SelectAllRequest = {
       isCurrent: () =>

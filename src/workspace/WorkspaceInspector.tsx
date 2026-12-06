@@ -1,6 +1,6 @@
 import { PanelRightClose } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
-import { useRef, type Dispatch, type SetStateAction } from "react";
+import { useRef } from "react";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { SelectionPanel } from "../library/SelectionPanel";
@@ -19,7 +19,8 @@ export function WorkspaceInspector({
   safeModeScope,
   reloadKey,
   vocabularyKey,
-  setSelected,
+  clearCurrentSelection,
+  selectionIsCurrent,
   onError,
   onInspectorWidth,
   floating,
@@ -31,7 +32,8 @@ export function WorkspaceInspector({
   safeModeScope?: SafeModeScope;
   reloadKey: number;
   vocabularyKey: number;
-  setSelected: Dispatch<SetStateAction<Set<string>>>;
+  clearCurrentSelection: () => void;
+  selectionIsCurrent: () => boolean;
   onError: (error: unknown) => void;
   onInspectorWidth: (width: number) => void;
 }) {
@@ -104,7 +106,9 @@ export function WorkspaceInspector({
             safe={safe}
             safeModeScope={safeModeScope}
             reloadKey={reloadKey}
-            onClose={closeSources}
+            onClose={() => {
+              if (selectionIsCurrent()) closeSources(clearCurrentSelection);
+            }}
           />
         ) : panelIds.length === 0 ? (
           <InspectorEmpty />
@@ -113,7 +117,7 @@ export function WorkspaceInspector({
             <SelectionPanel
               libraryId={selectionLibrary ?? ""}
               selected={new Set(panelIds)}
-              onClear={() => setSelected(new Set())}
+              onClear={clearCurrentSelection}
               reloadKey={reloadKey}
               onError={onError}
               safeMode={safe}

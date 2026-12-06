@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
 import { WorkspacePane } from "./WorkspacePane";
 import { ToastProvider } from "../ui/Toast";
 import { fakeBackend } from "../test/backend";
@@ -82,8 +83,8 @@ const actions = () =>
   );
 
 async function show(scope: WorkspaceScope, value = forest(), extra: Partial<Parameters<typeof WorkspacePane>[0]> = {}) {
-  fakeBackend.typed({ workspace_directories: value, ...actions() });
-  const view = render(
+  const backend = fakeBackend.typed({ workspace_directories: value, ...actions() });
+  const pane = (props: Partial<Parameters<typeof WorkspacePane>[0]>) => (
     <ToastProvider>
       <WorkspacePane
         status={{ revision: "r", libraries: registrations }}
@@ -94,12 +95,18 @@ async function show(scope: WorkspaceScope, value = forest(), extra: Partial<Para
         onError={onError}
         onMessage={onMessage}
         {...extra}
+        {...props}
       />
-    </ToastProvider>,
+    </ToastProvider>
   );
+  const view = render(pane({}));
   await settle();
   await settle();
-  return view;
+  return {
+    ...view,
+    backend,
+    update: (props: Partial<Parameters<typeof WorkspacePane>[0]>) => view.rerender(pane(props)),
+  };
 }
 const openOn = async (node: HTMLElement, label: string) => {
   fireEvent.contextMenu(node, { clientX: 20, clientY: 20 });
@@ -317,6 +324,111 @@ it("回收站：清空回收站先列出将永久删除的张数，确认后按�
   );
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
+
+it.each(["safe mode", "library", "close window"])("retires an open trash preview on a change of %s", async (change) => {
+  const scope = inA({ kind: "all" });
+  const view = await show(scope, forest(), { safeMode: false });
+  const pending = Promise.withResolvers<{ imageIds: string[]; groups: []; token: string }>();
+  answers["preview_empty_trash"] = pending.promise;
+  const menu = await openOn(screen.getByRole("button", { name: "回收站（人物参考，2 张）" }), "回收站的操作");
+  fireEvent.click(within(menu).getByRole("menuitem"));
+  const dialog = await screen.findByRole("alertdialog");
+  if (change === "safe mode") {
+    await act(async () => pending.resolve({ imageIds: ["x"], groups: [], token: "preview" }));
+    await waitFor(() => expect(dialog.textContent).toContain("1 张图"));
+    view.update({ safeMode: true });
+  } else {
+    if (change === "library") view.update({ scope: { kind: "library", libraryId: "B", scope: { kind: "all" } } });
+    else view.unmount();
+    await act(async () => pending.resolve({ imageIds: ["x"], groups: [], token: "preview" }));
+  }
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(calls.map(({ command }) => command)).toEqual(["preview_empty_trash"]);
+});
+
+it.each([
+  { phase: "loaded", first: "status" },
+  { phase: "pending", first: "status" },
+  { phase: "loaded", first: "directories" },
+  { phase: "pending", first: "directories" },
+])("drops a $phase trash preview when registered content changes ($first observed first)", async ({ phase, first }) => {
+  const preview = {
+    imageIds: ["x", "y"],
+    groups: [{ groupId: "g", name: "fixture-group", imageIds: ["y"] }],
+    token: "before",
+  };
+  const response = Promise.withResolvers<typeof preview>();
+  const refreshed = Promise.withResolvers<typeof preview>();
+  answers.preview_empty_trash = response.promise;
+  const view = await show(inA({ kind: "all" }));
+  const trash = screen.getByRole("button", { name: "回收站（人物参考，2 张）" });
+  const menu = await openOn(trash, "回收站的操作");
+  fireEvent.click(within(menu).getByRole("menuitem"));
+  const dialog = await screen.findByRole("alertdialog");
+  if (phase === "loaded") {
+    await act(async () => response.resolve(preview));
+    await waitFor(() => expect(dialog.textContent).toContain("fixture-group"));
+  }
+  const next = forest();
+  next.status.revision = "r-next";
+  next.providers[0].sidebar!.trash = 1;
+  answers.preview_empty_trash = refreshed.promise;
+  if (first === "status") view.update({ status: next.status });
+  else {
+    view.backend.on("workspace_directories", next);
+    await act(() => emit("workspace-changed", next.status));
+    await waitFor(() => expect(trash.getAttribute("aria-label")).toBe("回收站（人物参考，1 张）"));
+  }
+  expect(screen.queryByRole("alertdialog")).toBe(dialog);
+  const confirm = within(dialog).getByRole("button", { name: "清空回收站" });
+  expect(confirm).toHaveProperty("disabled", true);
+  expect(dialog.textContent).not.toContain("fixture-group");
+  await act(async () => refreshed.resolve({ imageIds: ["x"], groups: [], token: "current" }));
+  await act(async () => response.resolve(preview));
+  expect(dialog.textContent).toContain("回收站里的 1 张图");
+  expect(dialog.textContent).not.toContain("fixture-group");
+  fireEvent.click(confirm);
+  expect(calls.at(-1)).toEqual({ command: "permanent_delete", args: { libraryId: "A", ids: ["x"], token: "current" } });
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+});
+
+it.each(["error", "stale"])(
+  "handles a pending empty-trash write after an import notification (%s)",
+  async (outcome) => {
+    const preview = { imageIds: ["x"], groups: [], token: "before" };
+    const write = Promise.withResolvers<null>();
+    answers.preview_empty_trash = preview;
+    answers.permanent_delete = write.promise;
+    const view = await show(inA({ kind: "all" }));
+    const menu = await openOn(screen.getByRole("button", { name: "回收站（人物参考，2 张）" }), "回收站的操作");
+    fireEvent.click(within(menu).getByRole("menuitem"));
+    const dialog = await screen.findByRole("alertdialog");
+    const confirm = within(dialog).getByRole("button", { name: "清空回收站" });
+    await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+    fireEvent.click(confirm);
+    answers.preview_empty_trash = { ...preview, token: "after" };
+    view.update({ status: { revision: "after-import", libraries: registrations } });
+    expect(screen.queryByRole("alertdialog")).toBe(dialog);
+    expect(confirm).toHaveProperty("disabled", true);
+    expect(calls.map(({ command }) => command)).toEqual(["preview_empty_trash", "permanent_delete"]);
+    await act(async () =>
+      write.reject(outcome === "stale" ? { code: "deletePreviewStale" } : { code: "system", detail: "write failed" }),
+    );
+    if (outcome === "error") expect(onMessage).toHaveBeenCalledWith(expect.stringContaining("write failed"));
+    else expect(dialog.textContent).toContain("刚有变化");
+    await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+    expect(calls.map(({ command }) => command)).toEqual([
+      "preview_empty_trash",
+      "permanent_delete",
+      "preview_empty_trash",
+    ]);
+    answers.permanent_delete = null;
+    fireEvent.click(confirm);
+    expect(calls.at(-1)).toEqual({ command: "permanent_delete", args: { libraryId: "A", ids: ["x"], token: "after" } });
+    await settle();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  },
+);
 
 it("回收站：空的回收站不能清空；“全部图片”下按图库各给一项", async () => {
   const value = forest();

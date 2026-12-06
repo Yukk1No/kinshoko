@@ -1,87 +1,88 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertDialog } from "../ui/DialogShell";
 import type { PermanentDeletePreview } from "../bindings/PermanentDeletePreview";
 import { isDeletePreviewStale, permanentDelete, previewEmptyTrash, previewPermanentDelete } from "../ipc";
 import { errorText } from "../ipc/commandError";
-import { useCanActOnSelection } from "../wall/SelectionActionGate";
+import { useCanActOnSelection, useDeletePreviewRevision } from "../wall/SelectionActionGate";
+import { DeletePreviewBoundary } from "./DeletePreviewBoundary";
 
 /**
  * 永久删除的确认（#67）：列出会受影响的参考组；没有时直接确认。执行时预览已过期（回收站、
  * 参考组或安全模式变了）就重新预览，让画师看过新的影响再确认。
  * emptyTrash：清空这个图库的回收站（#114），预览回收站里的全部图，之后走同一永久删除。
  */
-export function PermanentDeleteConfirm({
-  libraryId,
-  safeMode = false,
-  ids,
-  emptyTrash,
-  onDone,
-  onCancel,
-  onError,
-}: {
+type Props = {
   libraryId: string;
   ids: string[];
-  emptyTrash?: { libraryName: string };
+  emptyTrash?: { libraryName: string; view: string; revision: string };
   safeMode?: boolean;
+  selectionIsCurrent?: () => boolean;
   onDone: () => void;
   onCancel: () => void;
   onError: (message: string) => void;
-}) {
-  const [preview, setPreview] = useState<PermanentDeletePreview | null>(null);
+};
+
+export function PermanentDeleteConfirm(props: Props) {
+  const view = JSON.stringify([props.libraryId, props.safeMode, props.emptyTrash?.view]);
+  return (
+    <DeletePreviewBoundary targetView={view} onDismiss={props.onCancel}>
+      <Preview key={JSON.stringify(props.ids)} {...props} />
+    </DeletePreviewBoundary>
+  );
+}
+
+function Preview({ libraryId, ids, emptyTrash, selectionIsCurrent, onDone, onCancel, onError }: Props) {
+  const workspaceRevision = useDeletePreviewRevision();
+  const revision = JSON.stringify([workspaceRevision, emptyTrash?.revision]);
+  const [loaded, setLoaded] = useState<{ revision: string; preview: PermanentDeletePreview } | null>(null);
+  const preview = loaded?.revision === revision ? loaded.preview : null;
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const canActOnSelection = useCanActOnSelection();
-  const key = JSON.stringify([libraryId, ids, safeMode, Boolean(emptyTrash)]);
-  const currentKey = useRef(key);
-  currentKey.current = key;
-  useEffect(() => {
-    currentKey.current = key;
-    return () => {
-      currentKey.current = "";
-    };
-  }, [key]);
-
-  const load = () =>
-    (emptyTrash ? previewEmptyTrash(libraryId) : previewPermanentDelete(libraryId, ids)).then(
-      (value) => {
-        if (currentKey.current === key) setPreview(value);
+  // Reads belong to one revision. A submitted write belongs to the open dialog across revisions.
+  const active = useRef<{ revision: string } | null>(null);
+  const load = useEffectEvent((request: { revision: string }) => {
+    const result = emptyTrash ? previewEmptyTrash(libraryId) : previewPermanentDelete(libraryId, ids);
+    result.then(
+      (preview) => {
+        if (active.current === request) setLoaded({ revision: request.revision, preview });
       },
-      (e) => {
-        if (currentKey.current !== key) return;
-        onError(errorText(e));
+      (error) => {
+        if (active.current !== request) return;
+        onError(errorText(error));
         onCancel();
       },
     );
-
-  // 换了范围先清掉旧的预览；在渲染中比较，这一帧就不显示上一批的数字。重读留在 effect 里。
-  const [previewFor, setPreviewFor] = useState(key);
-  if (previewFor !== key) {
-    setPreviewFor(key);
-    setPreview(null);
-    setChanged(false);
-  }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: key 已含图库、所选与安全模式，内容变了才重读；load 每次渲染都是新函数
-  useEffect(() => {
-    void load();
-  }, [libraryId, key]);
+  });
+  useLayoutEffect(() => {
+    const request = { revision };
+    active.current = request;
+    if (!busy) load(request);
+    return () => {
+      active.current = null;
+    };
+  }, [revision, busy]);
 
   const confirm = () => {
-    if (!preview || (!emptyTrash && !canActOnSelection())) return;
+    if (selectionIsCurrent && !selectionIsCurrent()) {
+      onCancel();
+      return;
+    }
+    if (busy || !preview || (!emptyTrash && !canActOnSelection())) return;
     setBusy(true);
     permanentDelete(libraryId, preview.imageIds, preview.token).then(
       () => {
-        if (currentKey.current !== key) return;
+        if (!active.current) return;
         setBusy(false);
         onDone();
       },
       (e) => {
-        if (currentKey.current !== key) return;
+        if (!active.current) return;
         setBusy(false);
+        setLoaded(null);
         if (isDeletePreviewStale(e)) {
           setChanged(true);
-          setPreview(null);
-          void load();
         } else {
           onError(errorText(e));
         }

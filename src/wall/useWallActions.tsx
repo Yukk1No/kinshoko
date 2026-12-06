@@ -55,6 +55,7 @@ const staysAfter = (card: BrowserCard, target: WorkspaceSourceTarget) =>
 export type WallActionsOptions = {
   safe: boolean;
   canActOnSelection?: () => boolean;
+  selectionIsCurrent: (completed?: ReadonlySet<string>) => boolean;
   onOpen: (card: BrowserCard) => void;
   onCrop: (card: BrowserCard) => void;
   onInspect: (card: BrowserCard) => void;
@@ -62,7 +63,7 @@ export type WallActionsOptions = {
   onChanged: () => void;
   /** 先把卡片从墙上移走（#290）；返回结束函数，后端做完后带上没做成的卡片调用（全部做成时为空）。 */
   removeCards?: (cards: BrowserCard[]) => (failed: BrowserCard[]) => void;
-  onClearSelection: () => void;
+  onClearSelection: (completed?: ReadonlySet<string>) => void;
   onError: (message: string) => void;
   /** 成功的轻提示（例如“已复制图片”）。 */
   onNotice: (message: string) => void;
@@ -83,7 +84,11 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
   const options = useRef(o);
   options.current = o;
   const toast = useToast();
-  const [purging, setPurging] = useState<BrowserCard[] | null>(null);
+  const [purging, setPurging] = useState<{
+    pages: BrowserCard[];
+    selectionIsCurrent: WallActionsOptions["selectionIsCurrent"];
+    clear: WallActionsOptions["onClearSelection"];
+  } | null>(null);
   const canActOnSelection = () => options.current.canActOnSelection?.() ?? true;
 
   const pinNow = async (cards: BrowserCard[], point: Point) => {
@@ -258,7 +263,8 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
       // 多张可以跨图库（ADR-0008）：后端按图库分组，逐组切换可写句柄删除。
       const pages = pagesOf(cards);
       cardsNamed.current = pages;
-      setPurging(pages);
+      const { selectionIsCurrent, onClearSelection } = options.current;
+      setPurging({ pages, selectionIsCurrent, clear: onClearSelection });
     },
     inFolder: (card, folderId) => {
       const target = targetOf(card);
@@ -269,10 +275,11 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
     groups: () => referenceGroups(),
   };
 
-  const purgeTarget = purging?.length === 1 ? targetOf(purging[0]) : undefined;
-  const purged = () => {
-    setPurging(null);
-    options.current.onClearSelection();
+  const purgeTarget = purging?.pages.length === 1 ? targetOf(purging.pages[0]) : undefined;
+  const closePurge = () => setPurging((open) => (open === purging ? null : open));
+  const purged = (completed?: ReadonlySet<string>) => {
+    closePurge();
+    purging?.clear(completed);
     options.current.onChanged();
   };
   const dialogs = (
@@ -282,20 +289,20 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
           libraryId={purgeTarget.libraryId}
           ids={[purgeTarget.imageId]}
           safeMode={o.safe}
+          selectionIsCurrent={purging.selectionIsCurrent}
           onDone={purged}
-          onCancel={() => setPurging(null)}
+          onCancel={closePurge}
           onError={(message) => options.current.onError(message)}
         />
       )}
       {purging && !purgeTarget && (
         <PermanentDeleteBatchConfirm
-          targets={purging.map((card) => {
-            const { libraryId, imageId } = targetOf(card);
-            return { libraryId, imageId };
-          })}
+          safeMode={o.safe}
+          targets={purging.pages.map(targetOf)}
           libraryName={libraryName}
+          selectionIsCurrent={purging.selectionIsCurrent}
           onDone={purged}
-          onCancel={() => setPurging(null)}
+          onCancel={closePurge}
           onError={(message) => options.current.onError(message)}
         />
       )}

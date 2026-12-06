@@ -46,6 +46,7 @@ export function SelectionBar({
   acrossLibraries,
   scope,
   ids,
+  selectionIsCurrent,
   onClear,
   reloadKey,
   onError,
@@ -59,6 +60,7 @@ export function SelectionBar({
   acrossLibraries?: { folderLibrary: string | null; edit: (edits: ImageEdit[], clear: boolean) => void };
   scope: BrowseScope;
   ids: string[];
+  selectionIsCurrent?: () => boolean;
   onClear: () => void;
   reloadKey: number;
   onError: (error: unknown) => void;
@@ -73,19 +75,20 @@ export function SelectionBar({
   const reduced = useReducedMotion();
   const toast = useToast();
   const canActOnSelection = useCanActOnSelection();
-  const [purgingFor, setPurgingFor] = useState<string[] | null>(null);
+  const [purge, setPurge] = useState<{ ids: string[]; isCurrent: () => boolean; clear: () => void } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const currentIds = useRef(ids);
   currentIds.current = ids;
   const stillSelected = (picked: string[]) => {
+    if (selectionIsCurrent?.() === false) return false;
     const current = currentIds.current;
     return (
       picked === current || (picked.length === current.length && picked.every((id, index) => id === current[index]))
     );
   };
   // 换了选中的图片就收起永久删除的确认；在渲染中比较，换选择的这一帧就不显示旧的确认。
-  const purging = purgingFor !== null && stillSelected(purgingFor);
-  if (purgingFor !== null && !purging) setPurgingFor(null);
+  const currentPurge = purge?.isCurrent() ? purge : null;
+  if (purge && !currentPurge) setPurge(null);
 
   const folderLibrary = libraryId ?? acrossLibraries?.folderLibrary ?? null;
   const sidebarKey = workspaceSidebarKey(folderLibrary, safeMode);
@@ -114,7 +117,7 @@ export function SelectionBar({
   }, []);
 
   const edit = (edits: ImageEdit[], clear: boolean, picked: string[] = ids) => {
-    if (!canActOnSelection()) return;
+    if (!canActOnSelection() || selectionIsCurrent?.() === false) return;
     if (libraryId === null) {
       acrossLibraries?.edit(edits, clear);
       return;
@@ -213,11 +216,11 @@ export function SelectionBar({
     { id: "clear", label: t("selection.clear"), icon: <X size={18} strokeWidth={1.75} /> },
   ];
   const run = (id: string) => {
-    if (id !== "clear" && !canActOnSelection()) return;
+    if (id !== "clear" && (!canActOnSelection() || selectionIsCurrent?.() === false)) return;
     if (id === "remove" && (scope.kind === "folder" || scope.kind === "folderTree")) removeFromFolder(scope.id);
     else if (id === "restore") edit([{ kind: "restore" }], true);
     else if (id === "delete") edit([{ kind: "delete" }], true);
-    else if (id === "purge") setPurgingFor(ids);
+    else if (id === "purge") setPurge({ ids, isCurrent: () => stillSelected(ids), clear: onClear });
     else if (id === "clear") onClear();
   };
 
@@ -246,16 +249,18 @@ export function SelectionBar({
           )
         }
       />
-      {purging && libraryId !== null && scope.kind === "trash" && (
+      {currentPurge && libraryId !== null && scope.kind === "trash" && (
         <PermanentDeleteConfirm
           libraryId={libraryId}
-          ids={ids}
+          ids={currentPurge.ids}
           safeMode={safeMode}
+          selectionIsCurrent={currentPurge.isCurrent}
           onDone={() => {
-            setPurgingFor(null);
-            onClear();
+            if (!currentPurge.isCurrent()) return;
+            setPurge(null);
+            currentPurge.clear();
           }}
-          onCancel={() => setPurgingFor(null)}
+          onCancel={() => setPurge(null)}
           onError={toast.error}
         />
       )}
