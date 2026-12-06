@@ -13,6 +13,8 @@ use std::sync::{Arc, OnceLock};
 
 use rusqlite::{Connection, params};
 
+use crate::error_projection::Failure;
+
 use super::import::Pending;
 use super::types::RecoveryReport;
 use super::{Error, ORIGINALS_DIR, STAGING_DIR};
@@ -137,13 +139,13 @@ pub enum OrphanScanStatus<'a> {
     NotRequested,
     Scanning,
     Complete(&'a RecoveryReport),
-    Failed(&'a Error),
+    Failed(&'a Failure),
 }
 
 #[derive(Default)]
 pub(super) struct Recovery {
     required: RecoveryReport,
-    scan: Option<Arc<OnceLock<Result<RecoveryReport, Error>>>>,
+    scan: Option<Arc<OnceLock<Result<RecoveryReport, Failure>>>>,
 }
 
 impl Recovery {
@@ -165,7 +167,7 @@ impl Recovery {
                     orphans(&root, cancelled)
                 });
                 if let Some(scanned) = scanned.transpose() {
-                    let _ = worker.set(scanned.map(|paths| {
+                    let _ = worker.set(scanned.map_err(Failure::project).map(|paths| {
                         report.orphans = paths;
                         report
                     }));
@@ -243,5 +245,26 @@ impl super::Library {
     /// Explicit full inventory, including files added after opening.
     pub fn inspect_orphans(&self) -> Result<Vec<PathBuf>, Error> {
         Ok(orphans(&self.inner.root, || false)?.expect("uninterrupted inventory"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error_projection::ErrorKind;
+
+    #[test]
+    fn missing_library_is_a_failed_inventory() {
+        let root = tempfile::tempdir().unwrap();
+        let recovery = Recovery::start(
+            root.path().into(),
+            "missing".into(),
+            RecoveryReport::default(),
+        )
+        .unwrap();
+        recovery.report();
+        assert!(
+            matches!(recovery.status(), OrphanScanStatus::Failed(failure) if matches!(failure.kind, ErrorKind::NotALibrary { .. }))
+        );
     }
 }
