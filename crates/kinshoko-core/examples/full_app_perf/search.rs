@@ -155,7 +155,6 @@ pub(crate) fn candidates(ctx: &Ctx, catalog: &mut TagCatalog) -> Res<(Op, Vec<St
     if tag_ids.is_empty() {
         return Err("no bench tag is visible in the workspace".into());
     }
-    drop(workspace);
     Ok((op, tag_ids))
 }
 
