@@ -116,68 +116,6 @@ fn tag_ranges(
     filter: &str,
     args: &[i64],
 ) -> Result<(TagTable, TagRanges), Error> {
-    // Small deltas already read very few rows. For a full inventory return a
-    // single SQLite row per image instead of repeating its ID for every tag.
-    if filter.is_empty() {
-        match grouped_tags(conn) {
-            Err(Error::Db(e)) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::TooBig) => {}
-            result => return result,
-        }
-    }
-    streamed_tags(conn, filter, args)
-}
-
-fn grouped_tags(conn: &rusqlite::Connection) -> Result<(TagTable, TagRanges), Error> {
-    let mut stmt = conn.prepare(
-        "SELECT image_id, group_concat(CASE typeof(tag_id) WHEN 'text' THEN tag_id
-                ELSE CAST(x'FE' AS TEXT) END, x'FF'), count(*)
-         FROM effective_tag_mat GROUP BY image_id",
-    )?;
-    let mut rows = stmt.query([])?;
-    let mut table = TagTable::default();
-    let mut ranges = TagRanges::default();
-    let mut dictionary = FastMap::<Box<[u8]>, usize>::default();
-    while let Some(row) = rows.next()? {
-        let start = table.slots.len();
-        // FF cannot occur in UTF-8. Check the count as well so an invalid FF
-        // in an externally edited tag cannot silently become two valid tags.
-        let expected: i64 = row.get(2)?;
-        for tag in text_bytes(row, 1)?.split(|&byte| byte == 0xff) {
-            let slot = match dictionary.get(tag) {
-                Some(&slot) => slot,
-                None => {
-                    let name = std::str::from_utf8(tag).map_err(|e| {
-                        rusqlite::Error::FromSqlConversionFailure(
-                            1,
-                            rusqlite::types::Type::Text,
-                            Box::new(e),
-                        )
-                    })?;
-                    let slot = table.names.len();
-                    table.names.push(name.to_owned());
-                    dictionary.insert(tag.into(), slot);
-                    slot
-                }
-            };
-            table.slots.push(slot);
-        }
-        if usize::try_from(expected) != Ok(table.slots.len() - start) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "invalid provider tag bytes",
-            )
-            .into());
-        }
-        ranges.insert(row.get(0)?, start..table.slots.len());
-    }
-    Ok((table, ranges))
-}
-
-fn streamed_tags(
-    conn: &rusqlite::Connection,
-    filter: &str,
-    args: &[i64],
-) -> Result<(TagTable, TagRanges), Error> {
     let mut table = TagTable::default();
     let mut ranges = TagRanges::default();
     let mut dictionary = FastMap::<Box<[u8]>, usize>::default();
@@ -249,7 +187,7 @@ mod tests {
             .map(|&slot| table.names[slot].as_str())
             .collect();
         assert_eq!(found, tags.into_iter().collect());
-        let (delta, delta_ranges) = streamed_tags(&db, " WHERE image_id='two'", &[]).unwrap();
+        let (delta, delta_ranges) = tag_ranges(&db, " WHERE image_id='two'", &[]).unwrap();
         let changed: BTreeSet<_> = delta.slots[delta_ranges["two"].clone()]
             .iter()
             .map(|&slot| delta.names[slot].as_str())
@@ -257,6 +195,6 @@ mod tests {
         assert_eq!(changed, found);
         db.execute_batch("INSERT INTO effective_tag_mat VALUES('bad',CAST(x'61FF62' AS TEXT))")
             .unwrap();
-        assert!(grouped_tags(&db).is_err());
+        assert!(tag_ranges(&db, "", &[]).is_err());
     }
 }
