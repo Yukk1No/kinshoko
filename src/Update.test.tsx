@@ -44,7 +44,9 @@ describe("主窗口的更新通知", () => {
       update_status: { state: "available", version: "0.2.0", notes: null },
       install_update: () => {
         attempts += 1;
-        return attempts === 1 ? Promise.reject({ code: "message", message: "签名校验失败" }) : new Promise<null>(() => {});
+        return attempts === 1
+          ? Promise.reject({ code: "message", message: "签名校验失败" })
+          : new Promise<null>(() => {});
       },
     });
     notice();
