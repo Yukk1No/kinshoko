@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { UpdateChannel } from "./bindings/UpdateChannel";
 import type { UpdateProgress } from "./bindings/UpdateProgress";
 import type { UpdateStatus } from "./bindings/UpdateStatus";
-import { CircleCheck, Download, FlaskConical, Info, RefreshCw } from "lucide-react";
+import { CircleCheck, Download, Flask, Info, RotateCw } from "kubai-icons-react/line";
 import { Segmented } from "./ui/Segmented";
 import { NOTICE_ORDER, useToast, type ToastOptions } from "./ui/Toast";
 import { SettingsGroup, SettingsRow, StatusPill } from "./ui/SettingsList";
@@ -106,7 +106,7 @@ export function UpdateSection({
 
   const pill =
     status.state === "upToDate" ? (
-      <StatusPill tone="ok" icon={<CircleCheck size={12} aria-hidden="true" />}>
+      <StatusPill tone="ok" icon={<CircleCheck size={12} strokeWidth={2} trigger="none" aria-hidden="true" />}>
         {t("upToDate")}
       </StatusPill>
     ) : status.state === "available" ? (
@@ -116,12 +116,16 @@ export function UpdateSection({
     ) : null;
   return (
     <SettingsGroup label={t("group")}>
-      <SettingsRow icon={<Info size={16} />} title={t("currentVersion")} meta={version ?? "Kinshoko"}>
+      <SettingsRow
+        icon={<Info size={16} strokeWidth={1.75} trigger="none" />}
+        title={t("currentVersion")}
+        meta={version ?? "Kinshoko"}
+      >
         {pill}
       </SettingsRow>
       {status.state === "manual" ? (
         <SettingsRow
-          icon={<Download size={16} />}
+          icon={<Download size={16} strokeWidth={1.75} trigger="none" />}
           title={t("manual.title")}
           hint={t("manual.hint")}
           below={
@@ -139,7 +143,7 @@ export function UpdateSection({
         </SettingsRow>
       ) : status.state === "disabled" ? (
         <SettingsRow
-          icon={<Download size={16} />}
+          icon={<Download size={16} strokeWidth={1.75} trigger="none" />}
           title={t("automatic.title")}
           meta={t("automatic.disabled")}
           below={<p className="k-description is-spaced">{describeCommandError(status.message)}</p>}
@@ -148,7 +152,7 @@ export function UpdateSection({
         <>
           {channel !== undefined && onChannel && (
             <SettingsRow
-              icon={<FlaskConical size={16} />}
+              icon={<Flask size={16} strokeWidth={1.75} trigger="none" />}
               title={t("channel.title")}
               hint={channel === "beta" ? t("channel.betaHint") : t("channel.stableHint")}
             >
@@ -165,7 +169,7 @@ export function UpdateSection({
           )}
           {status.state === "available" && (
             <SettingsRow
-              icon={<Download size={16} />}
+              icon={<Download size={16} strokeWidth={1.75} trigger="none" />}
               title={t("install.title", { version: status.version })}
               meta={installing ? progressText(progress) : undefined}
               below={status.notes && <p className="k-description is-spaced update-notes">{status.notes}</p>}
@@ -178,7 +182,7 @@ export function UpdateSection({
             </SettingsRow>
           )}
           <SettingsRow
-            icon={<RefreshCw size={16} />}
+            icon={<RotateCw size={16} strokeWidth={1.75} trigger="none" />}
             title={t("check.title")}
             below={
               (status.state === "failed" || error !== null) && (

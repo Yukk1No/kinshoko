@@ -58,10 +58,8 @@ const MIRROR_DECLARATION = /\bcreateBackendMirror\s*[<(]/;
 const MIRROR_HOME = "state/";
 const MIRROR_DECLARATION_ALLOWLIST: Record<string, string> = {
   "ipc/backendMirror.ts": "镜像原语本身",
-  "i18n/index.ts": "待迁入 src/state：界面语言（启动时 i18n 自己就要读，迁走要先理清 i18n 与 ipc 的加载先后）",
   "library/SelectionBar.tsx": "待迁入 src/state：工作区侧栏（SelectionBar 正在 #1040 里改，合入后迁）",
   "shell/useShellSettings.ts": "设置提交模型每次 createShellSettings 自建一份读取镜像（loadMirror），不是模块级声明",
-  "tagging/useTaggingStatus.ts": "待迁入 src/state：打标状态（镜像值里的记忆由同文件的推导函数算出，要连推导一起迁）",
 };
 
 /** glob 的键相对本目录（`./x.ts`、`../a/x.ts`），换成相对 src/ 的路径。 */

@@ -5,7 +5,7 @@ import type { ArtistSubscriptionsReceipt } from "../bindings/ArtistSubscriptions
 import type { Subscription } from "../bindings/Subscription";
 import { fakeBackend } from "../test/backend";
 import { useLocalSubscriptions } from "../subscriptions/subscriptionListMirror";
-import { useArtistDirectory } from "./useArtistDirectory";
+import { useArtistDirectory } from "../state/artistDirectory";
 import {
   SYNC,
   artistSubscription,
