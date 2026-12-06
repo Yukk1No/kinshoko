@@ -208,7 +208,7 @@ impl ImageGate {
         }
         let sha256 = snapshot
             .identity(library_id, image_id)
-            .filter(|hash| !safe || !snapshot.adult.contains(*hash));
+            .filter(|hash| !safe || !snapshot.adult.contains(hash));
         let Some((library, sha256)) = shown.zip(sha256) else {
             return Some(Err(Error::UnknownImage));
         };

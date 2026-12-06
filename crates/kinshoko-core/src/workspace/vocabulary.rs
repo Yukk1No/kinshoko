@@ -38,6 +38,18 @@ pub(super) fn local_tree(
     catalog: &CatalogInspection,
     library: &str,
 ) -> ConditionTree {
+    let uses_local_tags = tree
+        .conditions
+        .iter()
+        .flat_map(|c| &c.any)
+        .any(|term| match term {
+            Term::Tag { .. } => true,
+            Term::Text { tags, similar, .. } => !tags.is_empty() || !similar.is_empty(),
+            _ => false,
+        });
+    if !uses_local_tags {
+        return tree.clone();
+    }
     let locals = LocalIds::new(catalog, library);
     ConditionTree {
         conditions: tree
@@ -109,7 +121,7 @@ pub(super) fn visible_catalog(snapshot: &Snapshot, safe: bool) -> CatalogInspect
                 .map(|tag| (provider.registration.library.id.as_str(), tag.id.as_str())),
         );
     }
-    let mut catalog = snapshot.catalog.clone();
+    let mut catalog = (*snapshot.catalog).clone();
     catalog.mappings.retain(|mapping| {
         visible.contains(&(mapping.library_id.as_str(), mapping.local_tag_id.as_str()))
     });
@@ -240,8 +252,13 @@ pub(super) fn build_vocabulary(snapshot: &Snapshot, safe: bool) -> Vocabulary {
             })
         })
         .collect::<Vec<_>>();
-    let tags = dense::aggregate(&snapshot.catalog, &sources, &snapshot.adult, safe)
-        .unwrap_or_else(|| aggregate_by_sets(&snapshot.catalog, &sources, &snapshot.adult, safe));
+    let hidden = if safe {
+        snapshot.adult.all()
+    } else {
+        BTreeSet::new()
+    };
+    let tags = dense::aggregate(&snapshot.catalog, &sources, &hidden, safe)
+        .unwrap_or_else(|| aggregate_by_sets(&snapshot.catalog, &sources, &hidden, safe));
     Vocabulary {
         revision: snapshot.catalog.revision,
         tags,
@@ -256,7 +273,39 @@ struct Source<'a> {
     library: &'a str,
     /// 未投影的本库词表。
     vocabulary: &'a Vocabulary,
-    images: &'a [ProviderImage],
+    images: &'a dyn VocabularyImages,
+}
+
+trait VocabularyImages {
+    fn len(&self) -> usize;
+    fn iter(&self) -> Box<dyn Iterator<Item = &ProviderImage> + '_>;
+}
+
+impl VocabularyImages for snapshot::Images {
+    fn len(&self) -> usize {
+        self.len()
+    }
+    fn iter(&self) -> Box<dyn Iterator<Item = &ProviderImage> + '_> {
+        self.into_iter()
+    }
+}
+
+#[cfg(test)]
+impl VocabularyImages for Vec<ProviderImage> {
+    fn len(&self) -> usize {
+        self.len()
+    }
+    fn iter(&self) -> Box<dyn Iterator<Item = &ProviderImage> + '_> {
+        Box::new(self.as_slice().iter())
+    }
+}
+
+impl<'a> IntoIterator for &'a dyn VocabularyImages {
+    type Item = &'a ProviderImage;
+    type IntoIter = Box<dyn Iterator<Item = Self::Item> + 'a>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
 }
 
 /// 把本库标签 `local` 的别名、各语言名称与外部对应并进统一标签 `entry`，已有的不重复。

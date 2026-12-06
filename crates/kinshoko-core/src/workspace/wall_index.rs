@@ -41,12 +41,6 @@ pub(super) fn bucket(seq: i64) -> i64 {
     seq >> CHUNK_BITS
 }
 
-fn group(images: &[ProviderImage], key: i64) -> &[ProviderImage] {
-    let start = images.partition_point(|image| bucket(image.seq) > key);
-    let end = images.partition_point(|image| bucket(image.seq) >= key);
-    &images[start..end.max(start)]
-}
-
 /// The stored root: each group's key and the digest of its bytes, newest group first.
 /// `provider_facts.images` holds it; the proof is its digest. Older rows hold the whole
 /// inventory as a JSON array instead and are still read.
@@ -61,7 +55,7 @@ struct Root {
 pub(super) struct Chunks(BTreeMap<i64, String>);
 
 impl Chunks {
-    pub(super) fn all(images: &[ProviderImage]) -> Result<Self, CatalogError> {
+    pub(super) fn all(images: &snapshot::Images) -> Result<Self, CatalogError> {
         let keys: BTreeSet<i64> = images.iter().map(|image| bucket(image.seq)).collect();
         Self::default().patched(images, &keys)
     }
@@ -69,12 +63,12 @@ impl Chunks {
     /// `images` must be newest first; groups outside `keys` keep their digests.
     pub(super) fn patched(
         &self,
-        images: &[ProviderImage],
+        images: &snapshot::Images,
         keys: &BTreeSet<i64>,
     ) -> Result<Self, CatalogError> {
         let mut chunks = self.clone();
         for &key in keys {
-            let part = group(images, key);
+            let part = images.group(key);
             if part.is_empty() {
                 chunks.0.remove(&key);
             } else {
@@ -123,7 +117,7 @@ pub(super) fn remember(
     tx: &rusqlite::Transaction<'_>,
     library: &str,
     chunks: &Chunks,
-    images: &[ProviderImage],
+    images: &snapshot::Images,
     verify: bool,
 ) -> Result<String, CatalogError> {
     let root = chunks.root()?;
@@ -143,7 +137,7 @@ pub(super) fn remember(
     };
     for (&key, sum) in &chunks.0 {
         if stored.get(&key) != Some(sum) {
-            let payload = serde_json::to_vec(group(images, key))?;
+            let payload = serde_json::to_vec(images.group(key))?;
             debug_assert_eq!(&digest(&payload), sum, "chunk digest out of step");
             tx.execute(
                 "INSERT OR REPLACE INTO provider_fact_chunk(library_id,bucket,digest,payload)
