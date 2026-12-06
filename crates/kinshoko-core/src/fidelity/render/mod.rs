@@ -154,10 +154,28 @@ pub(crate) fn render_sdr_widths(
     downscale: Downscale,
 ) -> Result<Vec<Result<SdrDerivative, String>>, String> {
     let _rendering = budget::rendering(budget::estimate(inspection));
-    let mut fast = stripes::render(bytes, inspection, max_widths, downscale)?;
-    if fast.iter().all(Option::is_some) {
+    let fast = stripes::render(bytes, inspection, max_widths, downscale)?;
+    let missing: Vec<_> = max_widths
+        .iter()
+        .zip(&fast)
+        .filter_map(|(&w, image)| image.is_none().then_some(w))
+        .collect();
+    if missing.is_empty() {
         return Ok(fast.into_iter().flatten().collect());
     }
+    let mut fallback = render_float(bytes, inspection, &missing, downscale)?.into_iter();
+    Ok(fast
+        .into_iter()
+        .map(|image| image.unwrap_or_else(|| fallback.next().expect("one output per width")))
+        .collect())
+}
+
+fn render_float(
+    bytes: &[u8],
+    inspection: &Inspection,
+    max_widths: &[u32],
+    downscale: Downscale,
+) -> Result<Vec<Result<SdrDerivative, String>>, String> {
     let d = &inspection.description;
     let space = space(d);
     let container = container(d);
@@ -503,3 +521,6 @@ fn encode(
 
 #[cfg(test)]
 mod resize_tests;
+
+#[cfg(test)]
+mod stripe_tests;

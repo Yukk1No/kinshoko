@@ -24,8 +24,7 @@ fn reused_f32_output_matches_a_fresh_owned_destination_bit_for_bit() {
             .resize(
                 &src,
                 &mut expected,
-                &ResizeOptions::new()
-                    .resize_alg(ResizeAlg::Convolution(fr::FilterType::Lanczos3)),
+                &ResizeOptions::new().resize_alg(ResizeAlg::Convolution(fr::FilterType::Lanczos3)),
             )
             .unwrap();
         with_resized(&image, target, |w, h, pixels| {

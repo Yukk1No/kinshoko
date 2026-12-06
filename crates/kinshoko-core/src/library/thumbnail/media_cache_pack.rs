@@ -20,6 +20,15 @@ const SCHEMA: &str = "
     CREATE INDEX IF NOT EXISTS entry_generation ON entry(generation);
     CREATE INDEX IF NOT EXISTS entry_use ON entry(used);
     CREATE TABLE IF NOT EXISTS retired(id TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS compact(id TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS usage(total INTEGER NOT NULL);
+    INSERT INTO usage SELECT (SELECT coalesce(sum(bytes),0) FROM entry) WHERE NOT EXISTS (SELECT 1 FROM usage);
+    CREATE TRIGGER IF NOT EXISTS entry_added AFTER INSERT ON entry BEGIN
+        UPDATE usage SET total=total+NEW.bytes; END;
+    CREATE TRIGGER IF NOT EXISTS entry_removed AFTER DELETE ON entry BEGIN
+        UPDATE usage SET total=total-OLD.bytes; END;
+    CREATE TRIGGER IF NOT EXISTS entry_changed AFTER UPDATE OF bytes ON entry BEGIN
+        UPDATE usage SET total=total+NEW.bytes-OLD.bytes; END;
 ";
 
 fn sql(e: rusqlite::Error) -> io::Error {
@@ -52,6 +61,10 @@ pub fn media_type(bytes: &[u8]) -> &'static str {
         _ => "application/octet-stream",
     }
 }
+
+#[cfg(test)]
+#[path = "pack_tests.rs"]
+mod tests;
 fn record(key: &str, bytes: &[u8]) -> [u8; RECORD] {
     let mut crc = flate2::Crc::new();
     crc.update(bytes);
@@ -88,10 +101,10 @@ impl Entry {
         Ok(Self {
             key: row.get(0)?,
             generation: row.get(1)?,
-            pos: row.get(2)?,
-            bytes: row.get(3)?,
+            pos: u64::from(row.get::<_, u32>(2)?),
+            bytes: u64::from(row.get::<_, u32>(3)?),
             used: row.get(4)?,
-            size: row.get(5)?,
+            size: u64::from(row.get::<_, u32>(5)?),
         })
     }
     fn read(&self, mut file: File) -> io::Result<Vec<u8>> {
@@ -166,8 +179,9 @@ impl Segment {
         self.file.write_all(&record(key, bytes))?;
         self.file.write_all(bytes)?;
         db.execute(
-            "INSERT OR REPLACE INTO entry VALUES(?1,?2,?3,?4,?5)",
-            params![key, self.id, pos, bytes.len(), used],
+            "INSERT INTO entry VALUES(?1,?2,?3,?4,?5) ON CONFLICT(key) DO UPDATE SET
+             generation=excluded.generation,pos=excluded.pos,bytes=excluded.bytes,used=excluded.used",
+            params![key, self.id, pos as u32, bytes.len() as u32, used],
         )
         .map_err(sql)?;
         Ok(())
@@ -176,7 +190,7 @@ impl Segment {
         self.file.sync_all()?;
         db.execute(
             "INSERT INTO segment VALUES(?1,?2,?3)",
-            params![self.id, self.size, self.level],
+            params![self.id, self.size as u32, self.level],
         )
         .map_err(sql)?;
         Ok(())
@@ -221,7 +235,33 @@ impl MediaCachePack {
         let tx = db.transaction().map_err(sql)?;
         let result = action(&tx)?;
         tx.commit().map_err(sql)?;
-        self.reap(&db)?;
+        // Logical removal is already committed. A sharing violation can only delay
+        // physical compaction, and the work survives a process restart.
+        let mut maintenance = db.transaction().map_err(sql)?;
+        let pending = {
+            let mut stmt = maintenance.prepare("SELECT id FROM compact").map_err(sql)?;
+            stmt.query_map([], |r| r.get::<_, String>(0))
+                .map_err(sql)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(sql)?
+        };
+        for id in pending {
+            let savepoint = maintenance.savepoint().map_err(sql)?;
+            match self.rewrite(&savepoint, std::slice::from_ref(&id), 0) {
+                Ok(()) => savepoint.commit().map_err(sql)?,
+                Err(e)
+                    if e.kind() == io::ErrorKind::PermissionDenied
+                        || e.raw_os_error() == Some(32) =>
+                {
+                    ()
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        maintenance.commit().map_err(sql)?;
+        let retired = db.transaction().map_err(sql)?;
+        self.reap(&retired)?;
+        retired.commit().map_err(sql)?;
         Ok(result)
     }
     pub(crate) fn get(&self, key: &str) -> Option<Vec<u8>> {
@@ -254,42 +294,83 @@ impl MediaCachePack {
             return Ok(());
         }
         self.write(|db| {
-            let previous: Option<String> = db.query_row("SELECT generation FROM entry WHERE key=?1",[key],|r|r.get(0)).optional().map_err(sql)?;
+            let previous: Option<String> = db
+                .query_row("SELECT generation FROM entry WHERE key=?1", [key], |r| {
+                    r.get(0)
+                })
+                .optional()
+                .map_err(sql)?;
             let mut segment = Segment::create(&self.dir, 0)?;
             segment.append(db, key, bytes, used)?;
             segment.seal(db)?;
-            if let Some(previous) = previous { self.rewrite(db, &[previous], 0)?; }
+            if let Some(id) = previous {
+                Self::schedule_compaction(db, &id)?;
+            }
             if let Some(cap) = cap {
-                let total: u64 = db.query_row("SELECT coalesce(sum(bytes),0) FROM entry",[],|r|r.get(0)).map_err(sql)?;
-                for (key, used) in reads {
-                        db.execute("UPDATE entry SET used=max(used,?1) WHERE key=?2",params![used,key]).map_err(sql)?;
-                    }
-                if total > cap {
-                    let mut query = db.prepare("SELECT key,generation,bytes FROM entry ORDER BY used,key").map_err(sql)?;
-                    let mut rows = query.query([]).map_err(sql)?;
-                    let mut remaining = total;
-                    let mut removed = Vec::new();
-                    let mut touched = std::collections::BTreeSet::new();
-                    while remaining > cap / 10 * 9 {
-                        let row = rows.next().map_err(sql)?.ok_or_else(invalid)?;
-                        removed.push(row.get::<_,String>(0).map_err(sql)?);
-                        touched.insert(row.get::<_,String>(1).map_err(sql)?);
-                        remaining -= row.get::<_,u64>(2).map_err(sql)?;
-                    }
-                    drop(rows);
-                    for key in removed { db.execute("DELETE FROM entry WHERE key=?1",[key]).map_err(sql)?; }
-                    for id in touched { self.rewrite(db, &[id], 0)?; }
-                }
+                Self::trim(db, cap, reads)?;
             }
-            // An eight-way merge writes each live record once per level.
-            for level in 0..32 {
-                let mut stmt = db.prepare("SELECT id,size FROM segment WHERE level=?1 AND size<=?2 ORDER BY size LIMIT ?3").map_err(sql)?;
-                let groups = stmt.query_map(params![level,LIMIT / FAN_IN as u64,FAN_IN], |r|r.get::<_,String>(0)).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql)?;
-                if groups.len() < FAN_IN { break; }
-                self.rewrite(db, &groups, level+1)?;
-            }
-            Ok(())
+            self.merge_levels(db)
         })
+    }
+
+    fn schedule_compaction(db: &Connection, id: &str) -> io::Result<()> {
+        db.execute("INSERT OR IGNORE INTO compact VALUES(?1)", [id])
+            .map_err(sql)?;
+        Ok(())
+    }
+
+    fn trim(
+        db: &Connection,
+        cap: u64,
+        reads: &std::collections::HashMap<String, i64>,
+    ) -> io::Result<()> {
+        let mut touch = db
+            .prepare("UPDATE entry SET used=max(used,?1) WHERE key=?2")
+            .map_err(sql)?;
+        for (key, time) in reads {
+            touch.execute(params![time, key]).map_err(sql)?;
+        }
+        let signed: i64 = db
+            .query_row("SELECT total FROM usage", [], |r| r.get(0))
+            .map_err(sql)?;
+        let mut total = u64::try_from(signed).map_err(|_| invalid())?;
+        if total <= cap {
+            return Ok(());
+        }
+        let mut oldest = db
+            .prepare("SELECT key,generation,bytes FROM entry ORDER BY used,key LIMIT 1")
+            .map_err(sql)?;
+        while total > cap / 10 * 9 {
+            let (key, id, len): (String, String, u32) = oldest
+                .query_row([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .map_err(sql)?;
+            db.execute("DELETE FROM entry WHERE key=?1", [key])
+                .map_err(sql)?;
+            Self::schedule_compaction(db, &id)?;
+            total = total.checked_sub(u64::from(len)).ok_or_else(invalid)?;
+        }
+        Ok(())
+    }
+
+    fn merge_levels(&self, db: &Connection) -> io::Result<()> {
+        let mut stmt = db
+            .prepare("SELECT id FROM segment WHERE level=?1 AND size<=?2 ORDER BY size LIMIT ?3")
+            .map_err(sql)?;
+        for level in 0..32 {
+            let ids = stmt
+                .query_map(
+                    params![level, (LIMIT / FAN_IN as u64) as u32, FAN_IN as u32],
+                    |r| r.get::<_, String>(0),
+                )
+                .map_err(sql)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(sql)?;
+            if ids.len() < FAN_IN {
+                break;
+            }
+            self.rewrite(db, &ids, level + 1)?;
+        }
+        Ok(())
     }
     fn rewrite(&self, db: &Connection, ids: &[String], level: u32) -> io::Result<()> {
         let mut fresh = None;
@@ -327,6 +408,8 @@ impl MediaCachePack {
                     Err(e) => return Err(e),
                 }
             }
+            db.execute("DELETE FROM compact WHERE id=?1", [id])
+                .map_err(sql)?;
             db.execute("DELETE FROM segment WHERE id=?1", [id])
                 .map_err(sql)?;
             db.execute("INSERT OR IGNORE INTO retired VALUES(?1)", [id])
@@ -342,22 +425,9 @@ impl MediaCachePack {
             return Ok(());
         }
         self.write(|db| {
-            let mut stmt = db
-                .prepare("SELECT DISTINCT generation FROM entry WHERE substr(key,1,length(?1))=?1")
-                .map_err(sql)?;
-            let ids = stmt
-                .query_map([prefix], |r| r.get::<_, String>(0))
-                .map_err(sql)?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(sql)?;
-            db.execute(
-                "DELETE FROM entry WHERE substr(key,1,length(?1))=?1",
-                [prefix],
-            )
-            .map_err(sql)?;
-            for id in ids {
-                self.rewrite(db, &[id], 0)?;
-            }
+            // All keys are ASCII. This prefix range uses the entry primary key.
+            db.execute("INSERT OR IGNORE INTO compact SELECT generation FROM entry WHERE key>=?1 AND key < ?1 || char(127)",[prefix]).map_err(sql)?;
+            db.execute("DELETE FROM entry WHERE key>=?1 AND key < ?1 || char(127)",[prefix]).map_err(sql)?;
             Ok(())
         })
     }

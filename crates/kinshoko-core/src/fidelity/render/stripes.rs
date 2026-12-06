@@ -41,7 +41,7 @@ fn output_table() -> &'static [u8] {
 
 // Accept only known container statements. This also rejects interlaced, palette, APNG
 // (including single-frame), tRNS, eXIf, and ignored or unrecognised colour declarations.
-fn plain_rgb_png(bytes: &[u8], inspection: &Inspection, mode: Downscale) -> bool {
+pub(super) fn plain_rgb_png(bytes: &[u8], inspection: &Inspection, mode: Downscale) -> bool {
     let d = &inspection.description;
     if mode != Downscale::LinearLight
         || inspection.format != ImageFormat::Png

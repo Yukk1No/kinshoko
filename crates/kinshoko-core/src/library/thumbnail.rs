@@ -106,6 +106,45 @@ impl crate::session::ImageAccess {
         Ok((image.path, image.bytes))
     }
 
+    /// Viewer reads inside WorkspaceSession::read_image. Only consumers needing a real
+    /// filesystem path materialize a compatibility file.
+    pub fn display_bytes(&self, fit: Option<u32>) -> Result<(PathBuf, Vec<u8>), Error> {
+        let inner = &self.library().inner;
+        let conn = inner.readers.get();
+        inner.require_visible(&conn, &self.image_id)?;
+        let width: u32 = conn.query_row(
+            "SELECT width FROM image WHERE id=?1",
+            [&self.image_id],
+            |r| r.get(0),
+        )?;
+        drop(conn);
+        if let Some(px) = fit {
+            if px == 0 {
+                return Err(Error::InvalidDisplaySize);
+            }
+            if px < width {
+                let image = cached(
+                    inner,
+                    &self.image_id,
+                    &px.to_string(),
+                    px,
+                    Some(&self.sha256),
+                )?;
+                return Ok((image.path, image.bytes));
+            }
+        }
+        let (description, sha, path) = colour::get(inner, &self.image_id)?;
+        if sha != self.sha256 {
+            return Err(Error::SourceChanged);
+        }
+        if description.needs_sdr_derivative() {
+            let image = cached(inner, &self.image_id, "full", u32::MAX, Some(&sha))?;
+            return Ok((image.path, image.bytes));
+        }
+        let bytes = std::fs::read(&path)?;
+        Ok((path, bytes))
+    }
+
     pub fn thumbnail(&self, target_px: u32) -> Result<PathBuf, Error> {
         let (path, bytes) = self.thumbnail_bytes(target_px)?;
         Derivative { path, bytes }.materialize(&self.library().inner, &self.image_id)
@@ -486,46 +525,5 @@ pub(super) fn remove_stale(root: &Path) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn authorized_pack_hits_need_no_image_or_colour_row() {
-        let dir = tempfile::tempdir().unwrap();
-        let library = crate::Library::create(&dir.path().join("library"), "test").unwrap();
-        let inner = &library.inner;
-        let sha = "de4d".repeat(16);
-        let bytes = b"\x89PNG\r\n\x1a\n";
-        pack(&inner.root)
-            .put(&format!("{sha}-128"), bytes, 0, None, &Default::default())
-            .unwrap();
-        assert_eq!(
-            cached(inner, "absent", "128", 128, Some(&sha))
-                .unwrap()
-                .bytes,
-            bytes
-        );
-        remove_for(&inner.root, &sha);
-        assert!(matches!(
-            cached(inner, "absent", "128", 128, Some(&sha)),
-            Err(Error::UnknownImage)
-        ));
-    }
-
-    #[test]
-    fn changing_the_downscale_changes_the_pipeline_version() {
-        assert_ne!(
-            pipeline(Downscale::LinearLight),
-            pipeline(Downscale::EncodedValue)
-        );
-        let frontend = include_str!("../../../../src/wall/thumbnailTier.ts");
-        assert!(frontend.contains(&format!("const THUMBNAIL_PIPELINE = \"{PIPELINE}\"")));
-    }
-
-    #[test]
-    fn placeholders_keep_the_long_side_near_32_pixels() {
-        assert_eq!(placeholder_width(4000, 3000), 32);
-        assert_eq!(placeholder_width(1000, 4000), 8);
-        assert_eq!(placeholder_width(1, 10_000), 1);
-    }
-}
+#[path = "thumbnail/tests.rs"]
+mod tests;
