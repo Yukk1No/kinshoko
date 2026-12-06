@@ -242,3 +242,84 @@ fn a_record_from_another_program_version_resynchronizes() {
     reopened.synchronize(&library).unwrap();
     assert_eq!(reopened.full_synchronizations, 0);
 }
+
+/// 读出的目录留在内存里（#147 S25）：本连接、别的连接写过都要重读，只换视角时不拿上一个视角的结果；
+/// 什么都没改的重新核对不作废它。
+#[test]
+fn the_cached_catalog_follows_every_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = library_with_sealed_tag(dir.path(), "a");
+    let b = library_with_sealed_tag(dir.path(), "b");
+    let mut catalog = TagCatalog::open(&dir.path().join("app")).unwrap();
+    catalog.search_vocabulary(&a).unwrap();
+    catalog.search_vocabulary(&b).unwrap();
+    // b 的首次同步让 a 的记录过期：再核对一次 a，什么都没改，读出的目录仍是同一份。
+    let before = catalog.shared_inspection().unwrap();
+    catalog.search_vocabulary(&a).unwrap();
+    assert_eq!(catalog.full_synchronizations, 3);
+    assert!(std::sync::Arc::ptr_eq(
+        &before,
+        &catalog.shared_inspection().unwrap()
+    ));
+
+    let public = a.vocabulary().unwrap().tags[0].id.clone();
+    let catalog_id = before
+        .mappings
+        .iter()
+        .find(|m| m.library_id == a.info().id && m.local_tag_id == public)
+        .unwrap()
+        .catalog_id
+        .clone();
+    let has = |catalog: &mut TagCatalog, name: &str| {
+        let vocabulary = catalog.search_vocabulary(&a).unwrap();
+        assert_eq!(
+            vocabulary,
+            catalog
+                .inspect()
+                .unwrap()
+                .search_vocabulary(&a.info().id, &a.vocabulary().unwrap())
+        );
+        vocabulary.tags[0].aliases.iter().any(|x| x.name == name)
+    };
+    assert!(!has(&mut catalog, "mine"));
+    let mine = TagAlias {
+        name: "mine".into(),
+        lang: None,
+    };
+    catalog.add_alias(&catalog_id, &mine).unwrap();
+    assert!(has(&mut catalog, "mine"));
+
+    // 另一个连接（另一个程序实例）改了定义，目录修订号不动。
+    let other =
+        rusqlite::Connection::open(dir.path().join("app").join("tag-catalog.sqlite")).unwrap();
+    let text: String = other
+        .query_row(
+            "SELECT definition FROM catalog_tag WHERE id=?1",
+            [&catalog_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut tag: CatalogTag = serde_json::from_str(&text).unwrap();
+    tag.aliases.push(TagAlias {
+        name: "outside".into(),
+        lang: None,
+    });
+    other
+        .execute(
+            "UPDATE catalog_tag SET definition=?2 WHERE id=?1",
+            params![catalog_id, serde_json::to_string(&tag).unwrap()],
+        )
+        .unwrap();
+    assert!(has(&mut catalog, "outside"));
+    let revision = catalog.inspect().unwrap().revision;
+    other
+        .execute("UPDATE catalog_revision SET value=value+100", [])
+        .unwrap();
+    assert_eq!(catalog.inspect().unwrap().revision, revision + 100);
+
+    // 只换视角：资料库给的是另一份词表快照。
+    a.set_safe_mode(false);
+    assert_eq!(catalog.search_vocabulary(&a).unwrap().tags.len(), 2);
+    a.set_safe_mode(true);
+    assert_eq!(catalog.search_vocabulary(&a).unwrap().tags.len(), 1);
+}

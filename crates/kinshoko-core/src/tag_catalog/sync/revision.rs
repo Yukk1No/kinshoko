@@ -51,17 +51,25 @@ impl TagCatalog {
         library: &Library,
         synchronized: Synchronized,
     ) -> Result<(), CatalogError> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO catalog_library_synchronized
-             (library_id,root,vocabulary,catalog,program) VALUES (?1,?2,?3,?4,?5)",
-            params![
-                library.info().id,
-                synchronized.root.to_string_lossy(),
-                synchronized.vocabulary,
-                synchronized.catalog,
-                PROGRAM
-            ],
-        )?;
+        // 同步记录只是省掉下次核对的提示，不属于目录内容：不让它作废读出的目录（#147 S25）。
+        // 掉电丢了它只是重启后多核对一次，不必等它落盘；之后的写入照常完整落盘。
+        self.write_unrelated(|conn| {
+            let mode: i64 = conn.pragma_query_value(None, "synchronous", |r| r.get(0))?;
+            conn.pragma_update(None, "synchronous", "NORMAL")?;
+            let written = conn.execute(
+                "INSERT OR REPLACE INTO catalog_library_synchronized
+                 (library_id,root,vocabulary,catalog,program) VALUES (?1,?2,?3,?4,?5)",
+                params![
+                    library.info().id,
+                    synchronized.root.to_string_lossy(),
+                    synchronized.vocabulary,
+                    synchronized.catalog,
+                    PROGRAM
+                ],
+            );
+            conn.pragma_update(None, "synchronous", mode)?;
+            written
+        })?;
         self.synchronized
             .insert(library.info().id.clone(), synchronized);
         Ok(())

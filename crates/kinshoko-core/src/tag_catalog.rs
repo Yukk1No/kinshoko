@@ -3,6 +3,7 @@
 //! Local IDs and image decisions remain in each Library. Only an explicit external identity
 //! in the same namespace joins identities automatically; names and aliases never do.
 mod approx;
+mod cache;
 mod settings;
 pub use settings::CatalogSettingsSnapshot;
 mod groups;
@@ -250,6 +251,8 @@ pub struct TagCatalog {
     synchronized: std::collections::HashMap<String, Synchronized>,
     /// 真正逐个标签核对过的次数，测试用来确认没有变化时不重做（#335）。
     full_synchronizations: u64,
+    /// 读出的目录与按目录显示的词表（#147 S25），内容版本变了就重读。
+    cache: cache::SharedCache,
 }
 
 struct Synchronized {
@@ -301,6 +304,7 @@ impl TagCatalog {
             name_defaults: None,
             synchronized: Default::default(),
             full_synchronizations: 0,
+            cache: Default::default(),
         })
     }
 
@@ -331,7 +335,7 @@ impl TagCatalog {
             .into_iter()
             .find(|t| t.id == local_tag_id)
             .ok_or(CatalogError::UnknownMapping)?;
-        self.synchronize(library)?;
+        self.synchronize_definitions(library)?;
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -367,8 +371,9 @@ impl TagCatalog {
     }
 
     pub fn search_vocabulary(&mut self, library: &Library) -> Result<Vocabulary, CatalogError> {
-        let snapshot = self.synchronize(library)?;
-        Ok(snapshot.search_vocabulary(&library.info().id, &library.vocabulary()?))
+        self.synchronize_definitions(library)?;
+        let view = self.search_view(&library.info().id, library.shared_vocabulary()?)?;
+        Ok(view.as_ref().clone())
     }
 
     /// Cheap projection freshness check; does not load any tag definitions.
@@ -378,60 +383,16 @@ impl TagCatalog {
             .query_row("SELECT value FROM catalog_revision", [], |row| row.get(0))?)
     }
 
+    /// 内容没变时直接复制内存里的快照，不重新读库（#147 S25）。
     pub fn inspect(&self) -> Result<CatalogInspection, CatalogError> {
-        let revision = self
-            .conn
-            .query_row("SELECT value FROM catalog_revision", [], |row| row.get(0))?;
-        let mut stmt = self
-            .conn
-            .prepare("SELECT definition FROM catalog_tag ORDER BY id")?;
-        let mut tags: Vec<CatalogTag> = stmt
-            .query_map([], |row| row.get::<_, String>(0))?
-            .map(|row| Ok(serde_json::from_str(&row?)?))
-            .collect::<Result<Vec<_>, CatalogError>>()?;
-        names::resolve_all(&self.conn, &mut tags)?;
-        let mut stmt = self.conn.prepare("SELECT m.library_id,m.local_tag_id,m.catalog_id,m.legacy,m.basis,m.name_provenance,coalesce(s.names,'[]') FROM library_tag_mapping m LEFT JOIN library_tag_source_name s ON s.library_id=m.library_id AND s.local_tag_id=m.local_tag_id ORDER BY m.library_id,m.local_tag_id")?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?,
-            ))
-        })?;
-        let mappings = rows
-            .map(|row| {
-                let (library_id, local_tag_id, catalog_id, legacy, basis, provenance, sources) =
-                    row?;
-                Ok(LibraryTagMapping {
-                    library_id,
-                    local_tag_id,
-                    catalog_id,
-                    legacy: serde_json::from_str(&legacy)?,
-                    basis: serde_json::from_str(&basis)?,
-                    name_provenance: if provenance == "catalog" {
-                        TagNameProvenance::Catalog
-                    } else {
-                        TagNameProvenance::Pending
-                    },
-                    source_names: serde_json::from_str(&sources)?,
-                })
-            })
-            .collect::<Result<Vec<_>, CatalogError>>()?;
-        Ok(CatalogInspection {
-            revision,
-            tags,
-            mappings,
-        })
+        Ok(self.shared_inspection()?.as_ref().clone())
     }
 
     /// Publish current content dependencies without exporting application preferences.
     pub fn publish_library_definitions(&mut self, library: &Library) -> Result<(), CatalogError> {
-        let snapshot = self.synchronize(library)?;
-        let bindings = snapshot
+        self.synchronize_definitions(library)?;
+        let bindings = self
+            .shared_inspection()?
             .content_bindings(&library.info().id, library.tag_definition_dependencies()?)?;
         library.publish_tag_definitions(&bindings)?;
         Ok(())
