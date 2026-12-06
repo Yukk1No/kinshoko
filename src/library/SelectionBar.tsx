@@ -1,20 +1,12 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { motion } from "motion/react";
-import { FolderInput, FolderMinus, RotateCcw, Trash2, X } from "lucide-react";
+import { FolderInput, FolderMinus, RotateCcw, Trash, X } from "kubai-icons-react/line";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { ImageEdit } from "../bindings/ImageEdit";
-import type { Sidebar } from "../bindings/Sidebar";
-import {
-  editImages,
-  isCursorExpired,
-  isLensChanged,
-  onWorkspaceChanged,
-  workspaceImage,
-  workspaceSidebar,
-} from "../ipc";
-import { createBackendMirror } from "../ipc/backendMirror";
+import { editImages, workspaceImage } from "../ipc";
 import { useBackendMirror } from "../ipc/useBackendMirror";
+import { workspaceSidebarKey, workspaceSidebarMirror } from "../state/library";
 import { Dock, type DockItem } from "../ui/Dock";
 import { arcSpring } from "../ui/motion";
 import { MenuItem } from "../ui/Menu";
@@ -22,17 +14,6 @@ import { useReducedMotion } from "../ui/reducedMotion";
 import { flattenFolders, PermanentDeleteConfirm } from "./SelectionPanel";
 import { useToast } from "../ui/Toast";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
-
-/** 悬浮栏文件夹菜单的工作区目录镜像：同一资料库与视角共用读取、事件失效、过期重试与防乱序。 */
-const workspaceSidebarMirror = createBackendMirror<string, Sidebar>({
-  read: (key) => {
-    const [libraryId, safeMode] = JSON.parse(key) as [string, boolean];
-    return workspaceSidebar(libraryId, safeMode);
-  },
-  stale: (error) => isCursorExpired(error) || isLensChanged(error),
-  listen: (invalidate) => onWorkspaceChanged(() => invalidate()),
-});
-const workspaceSidebarKey = (libraryId: string | null, safeMode: boolean) => JSON.stringify([libraryId, safeMode]);
 
 /**
  * 多选的悬浮操作栏（#98，#180）：查看器同款 Dock，浮在图片墙底部。读数是“已选 N 张”，每项一格图标：
@@ -188,7 +169,7 @@ export function SelectionBar({
           {
             id: "put",
             label: t("selection.moveToFolder"),
-            icon: <FolderInput size={18} strokeWidth={1.75} />,
+            icon: <FolderInput size={18} strokeWidth={1.75} trigger="parent" />,
             disabled: !hasFolders,
             note: folders && !hasFolders ? t("selection.noFolders") : undefined,
             menuWidth: 220,
@@ -204,7 +185,7 @@ export function SelectionBar({
                 {
                   id: "remove",
                   label: t("selection.removeFromFolder"),
-                  icon: <FolderMinus size={18} strokeWidth={1.75} />,
+                  icon: <FolderMinus size={18} strokeWidth={1.75} trigger="parent" />,
                 },
               ]
             : []),
@@ -212,12 +193,16 @@ export function SelectionBar({
         ]),
     ...(trash
       ? [
-          { id: "restore", label: t("selection.restore"), icon: <RotateCcw size={18} strokeWidth={1.75} /> },
+          {
+            id: "restore",
+            label: t("selection.restore"),
+            icon: <RotateCcw size={18} strokeWidth={1.75} trigger="parent" />,
+          },
           {
             id: "purge",
             label: t("selection.purge"),
             tone: "danger" as const,
-            icon: <Trash2 size={18} strokeWidth={1.75} />,
+            icon: <Trash size={18} strokeWidth={1.75} trigger="parent" />,
           },
         ]
       : [
@@ -226,10 +211,10 @@ export function SelectionBar({
             label: t("selection.trash"),
             shortcut: "Del",
             tone: "danger" as const,
-            icon: <Trash2 size={18} strokeWidth={1.75} />,
+            icon: <Trash size={18} strokeWidth={1.75} trigger="parent" />,
           },
         ]),
-    { id: "clear", label: t("selection.clear"), icon: <X size={18} strokeWidth={1.75} /> },
+    { id: "clear", label: t("selection.clear"), icon: <X size={18} strokeWidth={1.75} trigger="parent" /> },
   ];
   const run = (id: string) => {
     if (id !== "clear" && (!canActOnSelection() || selectionIsCurrent?.() === false)) return;

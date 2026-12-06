@@ -1,11 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { BrowseScope } from "../bindings/BrowseScope";
-import { fakeBackend, type FakeBackend } from "../test/backend";
+import type { FolderNode } from "../bindings/FolderNode";
+import type { ImageDetail } from "../bindings/ImageDetail";
+import type { Sidebar } from "../bindings/Sidebar";
+import { fakeBackend } from "../test/backend";
 import { resize } from "../test/platform";
 import { SelectionBar } from "./SelectionBar";
 
-const FOLDERS = [{ id: "F1", name: "人物", count: 1, children: [{ id: "F2", name: "发型", count: 0, children: [] }] }];
+const FOLDERS: FolderNode[] = [
+  { id: "F1", name: "人物", count: 1, children: [{ id: "F2", name: "发型", count: 0, children: [] }] },
+];
+
+const detail = (id: string, folders: ImageDetail["folders"]): ImageDetail => ({
+  id,
+  originalName: "参考图",
+  collectedAt: 0,
+  sourceLinks: [],
+  width: 100,
+  height: 100,
+  folders,
+  note: { manual: null, sources: [] },
+  deletedAt: null,
+  rating: { imageId: id, suggested: null, manual: null, effective: null },
+  versions: { previous: null, newer: [] },
+  taggingFailure: null,
+});
 
 let imageFolders: Record<string, string[]> = {};
 /** 每张图直接在哪些文件夹里（workspace_image 的回答只用到 folders）。 */
@@ -13,15 +33,17 @@ function fakeBackendImages(folders: Record<string, string[]>) {
   imageFolders = folders;
 }
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof fakeBackend.typed>;
 
-function backend(folders: unknown[] = FOLDERS) {
+function backend(folders: FolderNode[] = FOLDERS) {
   const edits: unknown[] = [];
   imageFolders = {};
-  fake = fakeBackend({
-    image: (args) => ({
-      folders: (imageFolders[args.imageId as string] ?? []).map((id) => ({ id, name: id })),
-    }),
+  fake = fakeBackend.typed({
+    image: (args) =>
+      detail(
+        args.imageId,
+        (imageFolders[args.imageId] ?? []).map((id) => ({ id, name: id })),
+      ),
     workspace_sidebar: { all: 2, trash: 0, folders },
     edit: (args) => {
       edits.push(args);
@@ -95,7 +117,7 @@ describe("多选悬浮栏（#180）", () => {
   ])("写入返回后只清除提交时那组顺序相同的 ID：$next", async ({ next, clears }) => {
     backend();
     const onClear = vi.fn();
-    const pending = Promise.withResolvers<unknown[]>();
+    const pending = Promise.withResolvers<ImageDetail[]>();
     const edit = vi.fn(() => pending.promise);
     fake.on("edit", edit);
     const props = {
@@ -170,11 +192,11 @@ describe("多选悬浮栏（#180）", () => {
 
   it("reloadKey 重读时先发的旧目录响应迟到，不覆盖新目录", async () => {
     backend();
-    const pending: Array<(value: unknown) => void> = [];
+    const pending: Array<(value: Sidebar) => void> = [];
     fake.on(
       "workspace_sidebar",
       () =>
-        new Promise<unknown>((resolve) => {
+        new Promise<Sidebar>((resolve) => {
           pending.push(resolve);
         }),
     );

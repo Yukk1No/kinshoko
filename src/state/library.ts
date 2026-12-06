@@ -2,6 +2,7 @@ import type { CatalogImageTags } from "../bindings/CatalogImageTags";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import type { SaveMemory } from "../bindings/SaveMemory";
+import type { Sidebar } from "../bindings/Sidebar";
 import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import {
@@ -12,6 +13,7 @@ import {
   saveMemory,
   workspaceDirectories,
   workspaceImage,
+  workspaceSidebar,
 } from "../ipc";
 import { type BackendMirror, createBackendMirror } from "../ipc/backendMirror";
 import { isLensChanged } from "../ipc/tagsAndSearch";
@@ -39,6 +41,19 @@ export const imageTagsMirror = createBackendMirror<string, CatalogImageTags>({
 });
 export const imageTagsKey = (libraryId: string, imageId: string, lang: string) =>
   JSON.stringify([libraryId, imageId, lang]);
+
+export const workspaceSidebarKey = (libraryId: string | null, safeMode: boolean) =>
+  JSON.stringify([libraryId, safeMode]);
+
+/** 悬浮栏文件夹菜单的工作区目录镜像：同一资料库与视角共用读取、`workspace` 主题失效、过期重试与防乱序。 */
+export const workspaceSidebarMirror = createBackendMirror<string, Sidebar>({
+  read: (key) => {
+    const [libraryId, safeMode] = JSON.parse(key) as [string, boolean];
+    return workspaceSidebar(libraryId, safeMode);
+  },
+  stale: (error) => isCursorExpired(error) || isLensChanged(error),
+  topics: ["workspace"],
+});
 
 /**
  * 工作区目录的后端镜像（#760）：保存入口与侧栏共用同一份读取；`workspace` 主题失效、过期重试、
