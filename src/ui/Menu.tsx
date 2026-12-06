@@ -140,6 +140,10 @@ export function MenuPopup({
   side,
   align = "start",
   sideOffset = 6,
+  anchor,
+  collisionPadding,
+  onContextMenu,
+  debugOverlay = true,
   className = "",
   label,
 }: {
@@ -148,6 +152,10 @@ export function MenuPopup({
   side?: "top" | "bottom";
   align?: "start" | "center" | "end";
   sideOffset?: number;
+  anchor?: ComponentProps<typeof BaseMenu.Positioner>["anchor"];
+  collisionPadding?: ComponentProps<typeof BaseMenu.Positioner>["collisionPadding"];
+  onContextMenu?: ComponentProps<typeof BaseMenu.Popup>["onContextMenu"];
+  debugOverlay?: boolean;
   className?: string;
   label?: string;
 }) {
@@ -155,13 +163,26 @@ export function MenuPopup({
   return (
     <CascadeContext value={cascade}>
       <BaseMenu.Portal>
-        <BaseMenu.Positioner className="k-positioner" side={side} sideOffset={sideOffset} align={align}>
-          <Level cascade={cascade} className={className} style={width ? { width } : undefined} label={label}>
+        <BaseMenu.Positioner
+          className="k-positioner"
+          side={side}
+          sideOffset={sideOffset}
+          align={align}
+          anchor={anchor}
+          collisionPadding={collisionPadding}
+        >
+          <Level
+            cascade={cascade}
+            className={className}
+            style={width ? { width } : undefined}
+            label={label}
+            onContextMenu={onContextMenu}
+          >
             {children}
           </Level>
         </BaseMenu.Positioner>
       </BaseMenu.Portal>
-      {cascade.ctrl.debug && <MenuDebugOverlay ctrl={cascade.ctrl} />}
+      {debugOverlay && cascade.ctrl.debug && <MenuDebugOverlay ctrl={cascade.ctrl} />}
     </CascadeContext>
   );
 }
@@ -375,6 +396,32 @@ export function MenuTip({ icon, children }: { icon?: ReactNode; children: ReactN
   );
 }
 
+type MenuAnchor = ComponentProps<typeof BaseMenu.Positioner>["anchor"];
+type MenuControlProps = { label: string; onClose: () => void; children: ReactNode };
+type DetachedMenuProps = MenuControlProps & {
+  anchor: MenuAnchor;
+  side: "top" | "bottom";
+  align: "start" | "center" | "end";
+  sideOffset: number;
+  collisionPadding: number;
+  preventContextMenu?: boolean;
+  debugOverlay?: boolean;
+};
+
+/** 没有触发按钮、开合由调用方管的菜单壳：右键弹出的点或一个已有元素作为定位锚。 */
+function DetachedMenu({ onClose, preventContextMenu, ...popup }: DetachedMenuProps) {
+  return (
+    <ContextMenu.Root
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <MenuPopup {...popup} onContextMenu={preventContextMenu ? (e) => e.preventDefault() : undefined} />
+    </ContextMenu.Root>
+  );
+}
+
 /**
  * 一个从页面上某一点弹出、没有触发元素的菜单（钉图菜单窗口用它，#309）。主菜单和它的子菜单是一棵树，
  * 作为整体打开和关闭：在树里移动指针、焦点在主菜单与子菜单之间来回都不算离开；Esc、点在树外、
@@ -388,44 +435,26 @@ export function PointerMenu({
   label,
   onClose,
   children,
-}: {
-  point: { x: number; y: number };
-  label: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const anchor = useMemo(
+}: MenuControlProps & { point: { x: number; y: number } }) {
+  const anchor: MenuAnchor = useMemo(
     () => ({
       getBoundingClientRect: () => DOMRect.fromRect({ x: point.x, y: point.y, width: 0, height: 0 }),
     }),
     [point.x, point.y],
   );
-  const cascade = useRootCascade();
   return (
-    <ContextMenu.Root
-      open
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
+    <DetachedMenu
+      anchor={anchor}
+      label={label}
+      side="bottom"
+      align="start"
+      sideOffset={2}
+      collisionPadding={4}
+      preventContextMenu
+      onClose={onClose}
     >
-      <CascadeContext value={cascade}>
-        <BaseMenu.Portal>
-          <BaseMenu.Positioner
-            className="k-positioner"
-            anchor={anchor}
-            side="bottom"
-            align="start"
-            sideOffset={2}
-            collisionPadding={4}
-          >
-            <Level cascade={cascade} label={label} onContextMenu={(e) => e.preventDefault()}>
-              {children}
-            </Level>
-          </BaseMenu.Positioner>
-        </BaseMenu.Portal>
-        {cascade.ctrl.debug && <MenuDebugOverlay ctrl={cascade.ctrl} />}
-      </CascadeContext>
-    </ContextMenu.Root>
+      {children}
+    </DetachedMenu>
   );
 }
 
@@ -441,40 +470,25 @@ export function AnchoredMenu({
   sideOffset = 10,
   onClose,
   children,
-}: {
+}: MenuControlProps & {
   anchor: Element;
-  label: string;
   side?: "top" | "bottom";
   align?: "start" | "center" | "end";
   sideOffset?: number;
-  onClose: () => void;
-  children: ReactNode;
 }) {
-  const cascade = useRootCascade();
   return (
-    <ContextMenu.Root
-      open
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
+    <DetachedMenu
+      anchor={anchor}
+      label={label}
+      side={side}
+      align={align}
+      sideOffset={sideOffset}
+      collisionPadding={8}
+      debugOverlay={false}
+      onClose={onClose}
     >
-      <CascadeContext value={cascade}>
-        <BaseMenu.Portal>
-          <BaseMenu.Positioner
-            className="k-positioner"
-            anchor={anchor}
-            side={side}
-            align={align}
-            sideOffset={sideOffset}
-            collisionPadding={8}
-          >
-            <Level cascade={cascade} label={label}>
-              {children}
-            </Level>
-          </BaseMenu.Positioner>
-        </BaseMenu.Portal>
-      </CascadeContext>
-    </ContextMenu.Root>
+      {children}
+    </DetachedMenu>
   );
 }
 

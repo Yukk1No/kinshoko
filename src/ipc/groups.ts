@@ -1,4 +1,5 @@
 import { commands } from "../bindings/commands";
+import type { PruneReceipt, RepinAll, SplitOff } from "../bindings/commands/shellTypes";
 import type { JsonValue } from "../bindings/commands/client";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -34,10 +35,10 @@ export function deskReferenceGroups(): Promise<DeskLists> {
  * 空桌上钉下第一张、开了新参考组，而且有上一组时推送，载荷是新参考组与上一组的 id（`{ groupId, previousId }`）：
  * 提示里可以“加进「上一组」”（{@link foldIntoPrevious}）。
  */
-export const DESK_GROUP_STARTED_EVENT = "desk-group-started";
+const DESK_GROUP_STARTED_EVENT = "desk-group-started";
 
 /** {@link DESK_GROUP_STARTED_EVENT} 的载荷：开出的新参考组与它的上一组。 */
-export interface DeskGroupStarted {
+interface DeskGroupStarted {
   groupId: string;
   previousId: string;
 }
@@ -57,9 +58,6 @@ export async function newReferenceDesk(): Promise<void> {
   await commands.groups.newReferenceDesk();
 }
 
-/** {@link repinAllGroupMembers} 的结果：钉出了几张，几张钉不出来。 */
-export type RepinAll = { opened: number; failed: number };
-
 /**
  * 全部钉上：桌面上参考组 `groupId` 里已关闭的成员都在原位置钉出，钉着的不动；钉图收起着时先全部显示。
  * `groupId` 已不在桌面上时什么都不做（两个数都是 0）。
@@ -75,9 +73,6 @@ export async function showGroupMember(groupId: string, memberId: string): Promis
 
 /** 移出的撤销凭据：交给 {@link undoPruneUnpinned} 撤销，提示关掉时交给 {@link forgetPruneUndo}。 */
 export type PruneUndoToken = string;
-
-/** {@link pruneUnpinnedMembers} 的结果：移出了几张；什么都没做时 `token` 为 `null`。 */
-export type PruneReceipt = { count: number; token: PruneUndoToken | null };
 
 /**
  * 移出已关闭：桌面上参考组 `groupId` 里没钉着的成员全部移出。`groupId` 已不在桌面上时什么都不做。
@@ -114,9 +109,6 @@ export function duplicateReferenceGroup(groupId: string, name: string): Promise<
 export async function foldIntoPrevious(sourceId: string, targetId: string): Promise<void> {
   await commands.groups.foldIntoPrevious({ sourceId, targetId });
 }
-
-/** 移到新参考组的结果：成员已经移到 `to`。`switchError` 是新参考组没能摆上桌面时的错误，这时照样能撤销。 */
-export type SplitOff = { to: string; switchError: unknown | null };
 
 /**
  * 移到新参考组：桌面上参考组里在本地日期 `day`（`YYYY-MM-DD`）添加的成员移到一个新参考组，

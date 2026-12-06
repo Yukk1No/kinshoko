@@ -145,7 +145,8 @@ export function ArtistIndex({
       libraryId: subscriptions.length ? sharedLibrary(subscriptions) : null,
       subscribable: selectedRows.length - subscribedRows.length,
       unsubscribable: subscribedRows.length,
-      onSubscribe: (libraryId) => void control.subscribeMany(selectedRows, libraryId),
+      onSubscribe: (libraryId) =>
+        void control.subscribeRows(selectedRows, { libraryId, notify: true, bulk: true, createLibrary: false }),
       onPickLibrary: (libraryId) => void control.setLibraryMany(selectedRows, libraryId),
       onCreateSubscriptionLibrary: () => setCreatingLibrary("subscribe"),
       onCreateLibrary: () => setCreatingLibrary("library"),
@@ -321,7 +322,7 @@ export function ArtistIndex({
                   now={now}
                   onOpen={() => onOpenArtist(row)}
                   onToggleSelect={(modifiers) => choose(row, modifiers)}
-                  onSubscribe={() => void control.subscribeArtist(row, null, { notify: true })}
+                  onSubscribe={() => void control.subscribeRows([row], { notify: true })}
                   onMoveOld={() => row.subscription && void subs?.moveOld([row.subscription])}
                   onUnsubscribe={() => void control.unsubscribeArtist(row.userId, { notify: true })}
                   onSettings={onSettings}
@@ -337,7 +338,13 @@ export function ArtistIndex({
           onCreated={(library) => {
             const mode = creatingLibrary;
             setCreatingLibrary(null);
-            if (mode === "subscribe") void control.subscribeMany(selectedRows, library.id);
+            if (mode === "subscribe")
+              void control.subscribeRows(selectedRows, {
+                libraryId: library.id,
+                notify: true,
+                bulk: true,
+                createLibrary: false,
+              });
             else void control.setLibraryMany(selectedRows, library.id, library.name);
           }}
         />

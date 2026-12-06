@@ -213,11 +213,6 @@ export function onUpdateProgress(handler: (progress: UpdateProgress) => void): P
   return onBackendEvent<UpdateProgress>("update-progress", handler);
 }
 
-/** 更新通道换了（#204）：之前查到的更新已作废。 */
-export function onUpdateChannelChanged(handler: () => void): Promise<UnlistenFn> {
-  return onBackendEvent("update-channel-changed", () => handler());
-}
-
 /** 当前界面语言（#354）。 */
 export function interfaceLanguage(): Promise<string> {
   return commands.app.interfaceLanguage();

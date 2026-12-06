@@ -1,12 +1,10 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { useCallback, useMemo, useRef } from "react";
 import type { ArtistOptions } from "../bindings/ArtistOptions";
 import type { DesiredArtist } from "../bindings/DesiredArtist";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
-import { CommandFailure, errorText, isErrorCode } from "../ipc";
+import { CommandFailure, isErrorCode } from "../ipc";
 import { invalidateLocalSubscriptions, removeLocalSubscription } from "../subscriptions/subscriptionListMirror";
-import { useOptionalToast } from "../ui/Toast";
 import {
   acceptArtistDirectory,
   artistDirectoryKey,
@@ -17,11 +15,15 @@ import {
 } from "../state/artistDirectory";
 import { normalizePixivArtistId, pixivArtistKey, samePixivArtistId } from "../subscriptions/pixivArtistId";
 import type { ApplyLibraryWrites, LibraryWrite } from "./libraryWrites";
+import { usePendingKeyAction } from "./usePendingKeyAction";
 import type { Subscriptions } from "./useSubscriptions";
 
 export type DirectoryArtistHead = { userId: string; name: string };
 
 type RestoreArtist = { row: DirectoryArtistHead; subscription: Subscription };
+type SubscribeTarget = DirectoryArtistHead & { like?: Subscription | null };
+
+const artistKey = (userId: string) => normalizePixivArtistId(userId) ?? userId;
 
 export function isLoginExpiredError(error: unknown): boolean {
   if (!isErrorCode(error, "subscriptionSource")) return false;
@@ -31,10 +33,8 @@ export function isLoginExpiredError(error: unknown): boolean {
 
 /** 这次事务确实新建了这位画师的订阅；`existing` 是别窗先到的同意图写入，不能进本窗撤销闭包。 */
 function insertedByThisWrite(receipt: { writes: { userId: string; outcome: string }[] }, userId: string): boolean {
-  const wanted = normalizePixivArtistId(userId) ?? userId;
-  return receipt.writes.some(
-    (write) => write.outcome === "inserted" && (normalizePixivArtistId(write.userId) ?? write.userId) === wanted,
-  );
+  const wanted = artistKey(userId);
+  return receipt.writes.some((write) => write.outcome === "inserted" && artistKey(write.userId) === wanted);
 }
 
 /**
@@ -42,10 +42,7 @@ function insertedByThisWrite(receipt: { writes: { userId: string; outcome: strin
  * 改完一批并回目录快照。登录失效时新接口被拒绝；本地退订按契约退回旧的 `subscription_remove`，其他写入不绕过。
  */
 export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subscriptions) {
-  const { t } = useTranslation("subscriptions");
-  const toast = useOptionalToast();
-  const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(new Set());
-  const writing = useRef(new Set<string>());
+  const { t, pendingKeys, run: mark, fail, noLibrary, undoToast } = usePendingKeyAction();
   // 登录失效时统一目录命令会被后端拒绝；本机订阅名单仍能读，用它在没有目录快照时撑起名录与速切托盘。
   // 这些行不写回目录镜像：它们不是后端目录事实，本地订阅镜像删掉一条后这里跟着少一行。
   const expiredLocalRows = useMemo<DirectoryArtist[] | null>(() => {
@@ -78,12 +75,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       new Map(
         (subs.list ?? []).flatMap((subscription) =>
           subscription.target.kind === "pixivArtist"
-            ? [
-                [
-                  normalizePixivArtistId(subscription.target.userId) ?? subscription.target.userId,
-                  subscription,
-                ] as const,
-              ]
+            ? [[artistKey(subscription.target.userId), subscription] as const]
             : [],
         ),
       ),
@@ -99,7 +91,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       .flatMap((row) => {
         const local =
           (row.subscription ? localById.get(row.subscription.id) : undefined) ??
-          localByArtist.get(normalizePixivArtistId(row.userId) ?? row.userId) ??
+          localByArtist.get(artistKey(row.userId)) ??
           null;
         if (!local && row.follow === "none") {
           changed = true;
@@ -118,25 +110,10 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       .filter((row): row is DirectoryArtist => row !== null);
     return changed ? reconciled : snapshotRows;
   }, [snapshotRows, subs.list, localById, localByArtist]);
-  const byId = useMemo(
-    () => new Map((rows ?? []).map((row) => [normalizePixivArtistId(row.userId) ?? row.userId, row])),
-    [rows],
-  );
-  /** 批量退订的“撤销”晚些才点：重新订阅前按那时的目录跳过已经订回来的画师。 */
-  const latestRows = useRef(rows);
-  latestRows.current = rows;
-
-  const mark = useCallback(async <T>(keys: string[], run: () => Promise<T>): Promise<T | null> => {
-    if (keys.some((key) => writing.current.has(key))) return null;
-    for (const key of keys) writing.current.add(key);
-    setPendingKeys(new Set(writing.current));
-    try {
-      return await run();
-    } finally {
-      for (const key of keys) writing.current.delete(key);
-      setPendingKeys(new Set(writing.current));
-    }
-  }, []);
+  const byId = useMemo(() => new Map((rows ?? []).map((row) => [artistKey(row.userId), row])), [rows]);
+  /** 晚些才点的撤销不看闭包里的旧目录：写入前按那时已经 reconcile 的目录跳过订回来的画师。 */
+  const latestById = useRef(byId);
+  latestById.current = byId;
 
   // 登录失效时的本地退订兜底走旧命令：统一目录读不了，但本机订阅记录已经删掉；按同一事实改写手里的目录快照。
   const acceptLocalUnsubscribe = useCallback(
@@ -145,13 +122,13 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       if (!base) return;
       const key = artistDirectoryKey(base.context.ownerUserId, base.context.safeMode);
       const current = currentArtistDirectory(key) ?? base;
-      const removed = new Set(userIds.map((userId) => normalizePixivArtistId(userId) ?? userId));
+      const removed = new Set(userIds.map((userId) => artistKey(userId)));
       acceptArtistDirectory(
         key,
         {
           ...current,
           rows: current.rows.flatMap((row) => {
-            if (!removed.has(normalizePixivArtistId(row.userId) ?? row.userId)) return [row];
+            if (!removed.has(artistKey(row.userId))) return [row];
             return row.follow === "none" ? [] : [{ ...row, subscription: null }];
           }),
         },
@@ -159,13 +136,6 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       );
     },
     [directory.value],
-  );
-
-  const fail = useCallback(
-    (error: unknown, key: "browse.subscribeFailed" | "browse.unsubscribeFailed") => {
-      toast?.error(t(key, { error: errorText(error) }));
-    },
-    [t, toast],
   );
 
   const optionsFor = useCallback(
@@ -226,133 +196,42 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
     [acceptLocalUnsubscribe, directory, fail, mark],
   );
 
-  const subscribeArtist = useCallback(
+  /** 订阅一位或一批画师：每行按此刻目录跳过已订阅的，其余合成一次目录事务；批量写额外占住 `bulk` 锁。 */
+  const subscribeRows = useCallback(
     async (
-      who: DirectoryArtistHead,
-      like?: Subscription | null,
-      { notify = false, libraryId = null }: { notify?: boolean; libraryId?: string | null } = {},
+      targets: readonly SubscribeTarget[],
+      {
+        notify = false,
+        libraryId = null,
+        like = null,
+        bulk = false,
+        createLibrary = true,
+      }: {
+        notify?: boolean;
+        libraryId?: string | null;
+        like?: Subscription | null;
+        bulk?: boolean;
+        createLibrary?: boolean;
+      } = {},
     ): Promise<boolean> => {
       if (!subs.ready) return false;
-      const id = normalizePixivArtistId(who.userId) ?? who.userId;
-      const row = byId.get(id);
-      if (row?.subscription) return true;
-      const subscription = optionsFor(who, like, libraryId);
-      if (!subscription) {
-        toast?.show({
-          title: t("browse.noLibrary"),
-          tone: "info",
-          timeout: 0,
-          action: { label: t("browse.newLibrary"), onClick: subs.openLibraryCreate },
-        });
-        return false;
-      }
-      let created: Subscription | null = null;
-      const done = await mark([pixivArtistKey(who.userId)], async () => {
-        try {
-          const receipt = await directory.setSubscriptions([
-            { userId: who.userId, expected: row?.subscription ?? null, subscription },
-          ]);
-          created = insertedByThisWrite(receipt, who.userId)
-            ? (receipt.snapshot.rows.find((candidate) => samePixivArtistId(candidate.userId, who.userId))
-                ?.subscription ?? null)
-            : null;
-          return true;
-        } catch (error) {
-          fail(error, "browse.subscribeFailed");
-          return false;
-        }
-      });
-      const written = created;
-      if (done && notify) {
-        toast?.show({
-          title: t("browse.subscribedArtist", { name: who.name }),
-          action: written
-            ? {
-                label: t("browse.undo"),
-                onClick: () =>
-                  void unsubscribeCaptured([{ row: { userId: who.userId, name: who.name }, subscription: written }]),
-              }
-            : undefined,
-        });
-      }
-      return done === true;
-    },
-    [byId, directory, fail, mark, optionsFor, subs.openLibraryCreate, subs.ready, t, toast, unsubscribeCaptured],
-  );
-
-  const unsubscribeArtist = useCallback(
-    async (userId: string, { notify = false }: { notify?: boolean } = {}): Promise<boolean> => {
-      const id = normalizePixivArtistId(userId) ?? userId;
-      const row = byId.get(id);
-      const subscription = row?.subscription ?? subs.artist(userId) ?? null;
-      if (!subscription) return true;
-      const name = row?.name ?? subscription.name;
-      const done = await unsubscribeCaptured([{ row: { userId, name }, subscription }]);
-      if (done && notify) {
-        toast?.show({
-          title: t("browse.unsubscribedArtist", { name }),
-          action: {
-            label: t("browse.undo"),
-            onClick: () => void subscribeArtistRef.current({ userId, name }, subscription),
-          },
-        });
-      }
-      return done;
-    },
-    [byId, subs, t, toast, unsubscribeCaptured],
-  );
-  const subscribeArtistRef = useRef(subscribeArtist);
-  subscribeArtistRef.current = subscribeArtist;
-
-  /** 批量退订的撤销：每位的收取范围各自按退订前恢复，但仍合成一次目录写入。 */
-  const resubscribeMany = useCallback(
-    async (restore: readonly RestoreArtist[]): Promise<boolean> => {
       const desired: DesiredArtist[] = [];
-      const keys: string[] = [];
-      for (const { row, subscription: like } of restore) {
-        const current = latestRows.current?.find((candidate) => samePixivArtistId(candidate.userId, row.userId));
+      const waiting: SubscribeTarget[] = [];
+      for (const row of targets) {
+        const current = latestById.current.get(artistKey(row.userId));
         if (current?.subscription) continue;
-        const head = current ?? row;
-        const subscription = optionsFor(head, like, like.libraryId);
+        const subscription = optionsFor(row, row.like ?? like, libraryId);
         if (!subscription) {
-          toast?.show({ title: t("browse.noLibrary"), tone: "info", timeout: 0 });
+          noLibrary(createLibrary ? subs.openLibraryCreate : undefined);
           return false;
         }
         desired.push({ userId: row.userId, expected: current?.subscription ?? null, subscription });
-        keys.push(pixivArtistKey(row.userId));
+        waiting.push(row);
       }
       if (!desired.length) return true;
-      const done = await mark(["bulk", ...keys], async () => {
-        try {
-          await directory.setSubscriptions(desired);
-          return true;
-        } catch (error) {
-          fail(error, "browse.subscribeFailed");
-          return false;
-        }
-      });
-      return done === true;
-    },
-    [directory, fail, mark, optionsFor, t, toast],
-  );
-
-  const subscribeMany = useCallback(
-    async (targets: readonly DirectoryArtist[], libraryId?: string | null): Promise<boolean> => {
-      if (!subs.ready) return false;
-      const waiting = targets.filter((row) => !row.subscription);
-      if (!waiting.length) return true;
-      const desired: DesiredArtist[] = [];
-      for (const row of waiting) {
-        const subscription = optionsFor(row, null, libraryId);
-        if (!subscription) {
-          toast?.show({ title: t("browse.noLibrary"), tone: "info", timeout: 0 });
-          return false;
-        }
-        desired.push({ userId: row.userId, expected: null, subscription });
-      }
       const keys = waiting.map((row) => pixivArtistKey(row.userId));
       let created: RestoreArtist[] = [];
-      const done = await mark(["bulk", ...keys], async () => {
+      const done = await mark(bulk ? ["bulk", ...keys] : keys, async () => {
         try {
           const receipt = await directory.setSubscriptions(desired);
           created = waiting.flatMap((row) => {
@@ -368,25 +247,63 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
           return false;
         }
       });
-      if (done) {
+      if (done && notify) {
         const first = waiting[0];
-        const written = created;
-        toast?.show({
-          title:
-            waiting.length === 1
-              ? t("browse.subscribedArtist", { name: first.name })
-              : t("browse.subscribedMany", { count: waiting.length }),
-          action: written.length
-            ? {
-                label: t("browse.undo"),
-                onClick: () => void unsubscribeCaptured(written),
-              }
-            : undefined,
-        });
+        undoToast(
+          waiting.length === 1
+            ? t("browse.subscribedArtist", { name: first.name })
+            : t("browse.subscribedMany", { count: waiting.length }),
+          created.length ? () => void unsubscribeCaptured(created) : undefined,
+        );
       }
       return done === true;
     },
-    [directory, fail, mark, optionsFor, subs.ready, t, toast, unsubscribeCaptured],
+    [
+      directory,
+      fail,
+      mark,
+      noLibrary,
+      optionsFor,
+      subs.openLibraryCreate,
+      subs.ready,
+      t,
+      undoToast,
+      unsubscribeCaptured,
+    ],
+  );
+
+  const unsubscribeArtist = useCallback(
+    async (userId: string, { notify = false }: { notify?: boolean } = {}): Promise<boolean> => {
+      const id = artistKey(userId);
+      const row = byId.get(id);
+      const subscription = row?.subscription ?? subs.artist(userId) ?? null;
+      if (!subscription) return true;
+      const name = row?.name ?? subscription.name;
+      const done = await unsubscribeCaptured([{ row: { userId, name }, subscription }]);
+      if (done && notify) {
+        undoToast(
+          t("browse.unsubscribedArtist", { name }),
+          () => void subscribeRowsRef.current([{ userId, name }], { like: subscription }),
+        );
+      }
+      return done;
+    },
+    [byId, subs, t, undoToast, unsubscribeCaptured],
+  );
+  const subscribeRowsRef = useRef(subscribeRows);
+  subscribeRowsRef.current = subscribeRows;
+
+  /** 批量退订的撤销：每位的收取范围各自按退订前恢复，但仍合成一次目录写入。 */
+  const resubscribeMany = useCallback(
+    (restore: readonly RestoreArtist[]) =>
+      subscribeRows(
+        restore.flatMap(({ row, subscription: like }) => {
+          const current = latestById.current.get(artistKey(row.userId));
+          return current?.subscription ? [] : [{ ...(current ?? row), like }];
+        }),
+        { bulk: true, createLibrary: false },
+      ),
+    [subscribeRows],
   );
 
   const unsubscribeMany = useCallback(
@@ -395,17 +312,11 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       if (!restore.length) return true;
       const done = await unsubscribeCaptured(restore);
       if (done && notify) {
-        toast?.show({
-          title: t("browse.unsubscribedMany", { count: restore.length }),
-          action: {
-            label: t("browse.undo"),
-            onClick: () => void resubscribeMany(restore),
-          },
-        });
+        undoToast(t("browse.unsubscribedMany", { count: restore.length }), () => void resubscribeMany(restore));
       }
       return done;
     },
-    [resubscribeMany, t, toast, unsubscribeCaptured],
+    [resubscribeMany, t, undoToast, unsubscribeCaptured],
   );
 
   /** 目录里批量改库的写入：先按每条捕获的订阅做 CAS；撤销时 `to` 可以逐条不同，仍是一次目录事务。
@@ -460,9 +371,8 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       directory,
       rows,
       byId,
-      subscribeArtist,
+      subscribeRows,
       unsubscribeArtist,
-      subscribeMany,
       unsubscribeMany,
       setLibraryMany,
       pending,
@@ -473,9 +383,8 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       directory,
       rows,
       byId,
-      subscribeArtist,
+      subscribeRows,
       unsubscribeArtist,
-      subscribeMany,
       unsubscribeMany,
       setLibraryMany,
       pending,

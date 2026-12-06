@@ -21,7 +21,7 @@ export type Unlisten = () => void;
 const LIBRARY_SCOPE = "library";
 type LibraryScope = typeof LIBRARY_SCOPE;
 
-export type LibraryTopic =
+type LibraryTopic =
   | "library-list"
   | "library-images"
   | "vocabulary"
@@ -63,7 +63,7 @@ const LIBRARY_KIND_TOPIC: Record<LibraryEvent["kind"], LibraryTopic> = {
 const KIND_TOPIC: ReadonlyMap<string, LibraryTopic> = new Map(Object.entries(LIBRARY_KIND_TOPIC));
 
 /** 一个资料库事件的主题：种类、这个库里的这种变化、这个库。 */
-export function libraryTopics(kind: LibraryTopic, libraryId: string): StateTopic[] {
+function libraryTopics(kind: LibraryTopic, libraryId: string): StateTopic[] {
   return [kind, `${kind}:${libraryId}`, `${LIBRARY_SCOPE}:${libraryId}`];
 }
 

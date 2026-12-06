@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { MovedWork } from "../bindings/MovedWork";
 import type { MoveReport } from "../bindings/MoveReport";
@@ -23,12 +22,12 @@ import {
   useLocalSubscriptions,
 } from "../subscriptions/subscriptionListMirror";
 import { useSubscriptionOldImages, useSubscriptionPreviews } from "../subscriptions/subscriptionPreviewsMirror";
-import { useOptionalToast } from "../ui/Toast";
 import { displayName, rankingName } from "../subscriptions/rankingNames";
 import { applyLocalLibraryWrites, type WriteLibrary } from "./libraryWrites";
 import { pixivArtistKey, samePixivArtistId } from "../subscriptions/pixivArtistId";
 import { subscriptionWriteKey } from "../subscriptions/subscriptionWriteKey";
 import { invalidateCollected } from "./collectedLedger";
+import { usePendingKeyAction } from "./usePendingKeyAction";
 
 /** 就地打开榜单开关时收前几名；和“订阅榜单”对话框的默认一样。 */
 export const RANKING_TOP = 50;
@@ -46,18 +45,15 @@ const NO_OLD: ReadonlyMap<string, OldImages[]> = new Map();
  * `safe` 是安全模式：卡片上的缩略图按它过滤。`received` 是后台收图的信号（订阅状态里的新图数、是否在检查），变了就重读收图概况。
  */
 export function useSubscriptions(safe = false, received: unknown = null) {
-  const { t } = useTranslation("subscriptions");
+  const { t, toast, pendingKeys: pending, write, noLibrary, undoToast } = usePendingKeyAction();
   const { memory } = useSaveDestination();
-  const toast = useOptionalToast();
   const libraries = useLibraryOptions();
   const { value: list, error } = useLocalSubscriptions();
   // 有旧名单时后台重读失败不打断浏览；只有第一份就读不到时才把整页换成失败状态（与迁移前一致）。
   const failed = list ? null : error;
   const [creatingLibrary, setCreatingLibrary] = useState(false);
-  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   /** 移过图、撤销过移图：再读一次概况与旧库图。 */
   const [moves, setMoves] = useState(0);
-  const writing = useRef(new Set<string>());
   /** 名单的最新一份：撤销提示之类晚些才跑的回调拿到的 `artist` 可能是旧的，订阅前按这一份再看一次。 */
   const latest = useRef(list);
   latest.current = list;
@@ -114,46 +110,17 @@ export function useSubscriptions(safe = false, received: unknown = null) {
     [list, libraries.options, memory.pixivDestination, memory.subscriptionDestination],
   );
 
-  /** 改一条订阅：同一条正在写时再点不算；失败只说明，不抛出。成功返回 true。 */
-  const write = useCallback(
-    async (
-      key: string,
-      run: () => Promise<void>,
-      failure: "browse.subscribeFailed" | "browse.unsubscribeFailed" | "browse.libraryFailed" | "browse.moveFailed",
-    ) => {
-      if (writing.current.has(key)) return false;
-      writing.current.add(key);
-      setPending(new Set(writing.current));
-      try {
-        await run();
-        return true;
-      } catch (error) {
-        toast?.error(t(failure, { error: errorText(error) }));
-        return false;
-      } finally {
-        writing.current.delete(key);
-        setPending(new Set(writing.current));
-      }
-    },
-    [t, toast],
-  );
-
   const subscribe = useCallback(
     async (key: string, make: (libraryId: string) => NewSubscription) => {
       const kind = make("").target.kind;
       const library = libraryFor(kind);
       if (!library) {
-        toast?.show({
-          title: t("browse.noLibrary"),
-          tone: "info",
-          timeout: 0,
-          action: { label: t("browse.newLibrary"), onClick: openLibraryCreate },
-        });
+        noLibrary(openLibraryCreate);
         return false;
       }
       return write(key, async () => void (await addLocalSubscriptions([make(library)])), "browse.subscribeFailed");
     },
-    [libraryFor, write, openLibraryCreate, t, toast],
+    [libraryFor, write, openLibraryCreate, noLibrary],
   );
 
   /**
@@ -196,15 +163,15 @@ export function useSubscriptions(safe = false, received: unknown = null) {
     async (sub: Subscription, undoable = false) => {
       const done = await drop(sub);
       if (done && undoable)
-        toast?.show({
-          title: t(sub.target.kind === "pixivArtist" ? "browse.unsubscribedArtist" : "browse.unsubscribed", {
+        undoToast(
+          t(sub.target.kind === "pixivArtist" ? "browse.unsubscribedArtist" : "browse.unsubscribed", {
             name: sub.name,
           }),
-          action: { label: t("browse.undo"), onClick: () => void again([sub]) },
-        });
+          () => void again([sub]),
+        );
       return done;
     },
-    [drop, again, toast, t],
+    [drop, again, undoToast, t],
   );
 
   /** 一次退订几位画师（画师页的批量）：一条提示，撤销把它们一起订回来。 */
@@ -213,14 +180,10 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       if (subs.length === 1) return unsubscribe(subs[0], true);
       const done: Subscription[] = [];
       for (const sub of subs) if (await drop(sub)) done.push(sub);
-      if (done.length)
-        toast?.show({
-          title: t("browse.unsubscribedMany", { count: done.length }),
-          action: { label: t("browse.undo"), onClick: () => void again(done) },
-        });
+      if (done.length) undoToast(t("browse.unsubscribedMany", { count: done.length }), () => void again(done));
       return done.length === subs.length;
     },
-    [unsubscribe, drop, again, toast, t],
+    [unsubscribe, drop, again, undoToast, t],
   );
 
   /**
@@ -257,13 +220,13 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       invalidateCollected();
       const r = report as MoveReport | null;
       if (!done || !r?.moved) return done;
-      toast?.show({
-        title: t("browse.movedHere", { count: r.moved, library: libraryName(subs[0].libraryId) ?? "" }),
-        action: { label: t("browse.undo"), onClick: () => void undoMove(r.works) },
-      });
+      undoToast(
+        t("browse.movedHere", { count: r.moved, library: libraryName(subs[0].libraryId) ?? "" }),
+        () => void undoMove(r.works),
+      );
       return true;
     },
-    [write, undoMove, libraryName, toast, t],
+    [write, undoMove, libraryName, undoToast, t],
   );
 
   /**
@@ -366,13 +329,13 @@ export function useSubscriptions(safe = false, received: unknown = null) {
           )
         : await subscribe(pixivArtistKey(who.userId), make);
       if (done && notify)
-        toast?.show({
-          title: t("browse.subscribedArtist", { name: who.name }),
-          action: { label: t("browse.undo"), onClick: () => void unsubscribeArtistRef.current(who.userId) },
-        });
+        undoToast(
+          t("browse.subscribedArtist", { name: who.name }),
+          () => void unsubscribeArtistRef.current(who.userId),
+        );
       return done;
     },
-    [subscribe, write, toast, t],
+    [subscribe, write, undoToast, t],
   );
 
   /** 退订一位画师；按最新一份名单找（撤销提示晚些才点，名单可能已经变了）。不碰 pixiv 上的关注。 */
