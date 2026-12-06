@@ -143,7 +143,11 @@ impl Workspace {
             query.stack_sets,
         ))?);
         let mut filters = TrackedFilters::default();
-        let track_membership = needs_membership_revision(&query.conditions);
+        // A whole-library tree the sequence index answers is tracked too: its compact
+        // membership lets the wall skip the image-by-image merge.
+        let track_membership = needs_membership_revision(&query.conditions)
+            || (query.scope == WorkspaceScope::All
+                && crate::library::provider::MatchIds::compactable(&query.conditions));
         let searches_paths = query
             .conditions
             .conditions
