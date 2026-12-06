@@ -14,7 +14,7 @@ use kinshoko_core::workspace::selection::{
     SelectionSummary,
 };
 use kinshoko_core::workspace::{
-    PendingPage, WorkspaceCard, WorkspaceDirectories, WorkspaceQuery, WorkspaceStatus,
+    WorkspaceCard, WorkspaceDirectories, WorkspaceQuery, WorkspaceStatus,
 };
 
 /// 主窗口不可见或最小化时的兜底重检间隔：平时由窗口恢复/聚焦事件即时唤醒，超时仅防漏发。
@@ -213,23 +213,23 @@ pub(super) async fn workspace_browse<R: Runtime>(
             state
                 .session
                 .browse_packed(safe_mode, &query)
-                .map(InvokeResponseBody::Raw)
+                .map(|(count, bytes)| (count, InvokeResponseBody::Raw(bytes)))
         } else {
             state
                 .session
-                .browse(safe_mode, &query, PendingPage::fill_placeholders)
-                .and_then(|page| {
-                    Ok(InvokeResponseBody::Json(
-                        serde_json::to_string(&page)
-                            .map_err(kinshoko_core::tag_catalog::CatalogError::from)?,
-                    ))
-                })
+                .browse_json(safe_mode, &query)
+                .map(|(count, json)| (count, InvokeResponseBody::Json(json)))
         };
-        match &reply {
-            Ok(_) => took("浏览：一页", started, None),
-            Err(_) => took("浏览：失败", started, None),
+        match reply {
+            Ok((count, body)) => {
+                took("浏览：一页", started, Some(count));
+                Ok(Response::new(body))
+            }
+            Err(error) => {
+                took("浏览：失败", started, None);
+                Err(CommandError::from(error))
+            }
         }
-        reply.map(Response::new).map_err(CommandError::from)
     })
     .await
 }

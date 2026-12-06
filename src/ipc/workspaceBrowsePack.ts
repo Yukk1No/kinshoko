@@ -22,7 +22,12 @@ export function decodeWorkspaceBrowsePack(buffer: ArrayBuffer): WorkspacePage {
   }
   if (word() !== 0x0150424b) throw new Error("Unknown browse frame");
   const [status, nextCursor, total, images, strings, libraries] = json() as [
-    WorkspacePage["status"], string | null, number, number | null, string[], [number, number][],
+    WorkspacePage["status"],
+    string | null,
+    number,
+    number | null,
+    string[],
+    [number, number][],
   ];
   function text(index: number) {
     const value = strings[index];
@@ -46,9 +51,12 @@ export function decodeWorkspaceBrowsePack(buffer: ArrayBuffer): WorkspacePage {
         const state = view.getUint8(at++);
         const [libId, name] = libraries[word()];
         sources.push({
-          libraryId: text(libId), libraryName: text(name), imageId: text(word()),
-          unavailable: state & 4 ? json() as WorkspaceSource["unavailable"] : null,
-          matches: Boolean(state & 1), deleted: Boolean(state & 2),
+          libraryId: text(libId),
+          libraryName: text(name),
+          imageId: text(word()),
+          unavailable: state & 4 ? (json() as WorkspaceSource["unavailable"]) : null,
+          matches: Boolean(state & 1),
+          deleted: Boolean(state & 2),
         });
       }
       const card: WorkspaceCard = { id, width, height, adult: Boolean(flags & 1), libraryId, imageId, sources };

@@ -207,7 +207,8 @@ fn collect_rows<'s>(
     ) -> Result<std::sync::Arc<crate::library::Library>, CatalogError>,
 ) -> Result<BrowseResult, CatalogError> {
     use crate::library::provider::MatchIds;
-    if query.scope == WorkspaceScope::All && !filters.0.is_empty() {
+    let ordinary = query.conditions.conditions.is_empty();
+    if query.scope == WorkspaceScope::All && (ordinary || !filters.0.is_empty()) {
         let compact: Option<Vec<_>> = snapshot
             .providers
             .iter()
@@ -215,13 +216,16 @@ fn collect_rows<'s>(
                 if p.registration.unavailable.is_some() {
                     return Some(ProviderMatch::Outside);
                 }
+                if ordinary {
+                    return Some(ProviderMatch::Live);
+                }
                 let ids = &filters.0.get(&p.registration.library.id)?.membership.ids;
                 (!matches!(ids.as_ref(), MatchIds::Listed(_)))
                     .then(|| ProviderMatch::Compact(ids.clone()))
             })
             .collect();
         if let Some(providers) = compact {
-            return Ok(BrowseResult::compact(
+            return Ok(BrowseResult::from_order(
                 snapshot.clone(),
                 providers,
                 safe,

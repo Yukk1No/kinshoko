@@ -34,9 +34,20 @@ impl WorkspaceSession {
         &self,
         safe: bool,
         query: &WorkspaceQuery,
-    ) -> Result<Vec<u8>, WorkspaceLensError> {
+    ) -> Result<(usize, Vec<u8>), WorkspaceLensError> {
         self.browse_project(safe, query, PendingPage::fill_placeholders, |page| {
-            page.encode_packed()
+            Ok((page.cards.len(), page.encode_packed()?))
+        })
+    }
+
+    /// 旧 JSON 命令同样在最终复核之前完成序列化。
+    pub fn browse_json(
+        &self,
+        safe: bool,
+        query: &WorkspaceQuery,
+    ) -> Result<(usize, String), WorkspaceLensError> {
+        self.browse_project(safe, query, PendingPage::fill_placeholders, |page| {
+            Ok((page.cards.len(), serde_json::to_string(&page)?))
         })
     }
 
@@ -59,19 +70,18 @@ impl WorkspaceSession {
             placeholders(&mut pending, &self.gate);
             took("浏览：读占位图", reading, None);
             let value = project(pending.page)?;
-            let acquired;
-            let permit = match held {
-                Some(permit) => permit,
-                None => {
-                    acquired = self.visibility();
-                    &acquired
-                }
+            let finish = |_: &VisibilityPermit<'_>| {
+                self.with_lens_at(safe, Hold::Read, Location::caller(), |w, d, c| {
+                    w.confirm_page(d, c, pending.proof)
+                })?;
+                Ok(value)
             };
-            permit.confirm(&grant)?;
-            self.with_lens_at(safe, Hold::Read, Location::caller(), |w, d, c| {
-                w.confirm_page(d, c, pending.proof)
-            })?;
-            Ok(value)
+            match held {
+                Some(permit) => finish(permit),
+                None => {
+                    VisibilityPermit::commit_grant(self, &grant, WorkspaceLensError::from, finish)
+                }
+            }
         };
         match attempt(None) {
             Err(error) if query.cursor.is_none() && cursor_expired(&error) => {
