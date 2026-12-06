@@ -55,7 +55,7 @@ const staysAfter = (card: BrowserCard, target: WorkspaceSourceTarget) =>
 export type WallActionsOptions = {
   safe: boolean;
   canActOnSelection?: () => boolean;
-  selectionIsCurrent: () => boolean;
+  selectionIsCurrent: (completed?: ReadonlySet<string>) => boolean;
   onOpen: (card: BrowserCard) => void;
   onCrop: (card: BrowserCard) => void;
   onInspect: (card: BrowserCard) => void;
@@ -63,7 +63,7 @@ export type WallActionsOptions = {
   onChanged: () => void;
   /** 先把卡片从墙上移走（#290）；返回结束函数，后端做完后带上没做成的卡片调用（全部做成时为空）。 */
   removeCards?: (cards: BrowserCard[]) => (failed: BrowserCard[]) => void;
-  onClearSelection: () => void;
+  onClearSelection: (completed?: ReadonlySet<string>) => void;
   onError: (message: string) => void;
   /** 成功的轻提示（例如“已复制图片”）。 */
   onNotice: (message: string) => void;
@@ -86,8 +86,8 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
   const toast = useToast();
   const [purging, setPurging] = useState<{
     pages: BrowserCard[];
-    selectionIsCurrent: () => boolean;
-    clear: () => void;
+    selectionIsCurrent: WallActionsOptions["selectionIsCurrent"];
+    clear: WallActionsOptions["onClearSelection"];
   } | null>(null);
   const canActOnSelection = () => options.current.canActOnSelection?.() ?? true;
 
@@ -277,9 +277,9 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
 
   const purgeTarget = purging?.pages.length === 1 ? targetOf(purging.pages[0]) : undefined;
   const closePurge = () => setPurging((open) => (open === purging ? null : open));
-  const purged = () => {
+  const purged = (completed?: ReadonlySet<string>) => {
     closePurge();
-    purging?.clear();
+    purging?.clear(completed);
     options.current.onChanged();
   };
   const dialogs = (
@@ -297,10 +297,7 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
       )}
       {purging && !purgeTarget && (
         <PermanentDeleteBatchConfirm
-          targets={purging.pages.map((card) => {
-            const { libraryId, imageId } = targetOf(card);
-            return { libraryId, imageId };
-          })}
+          targets={purging.pages.map(targetOf)}
           libraryName={libraryName}
           selectionIsCurrent={purging.selectionIsCurrent}
           onDone={purged}

@@ -92,17 +92,23 @@ export function LibraryWorkspace({
       activeSelection.current = null;
     };
   }, [selected, workspaceScope, safe]);
-  const selectionIsCurrent = (current = activeSelection.current?.selected) => {
+  const matchesSelection = (current: ReadonlySet<string> | undefined, completed?: ReadonlySet<string>) => {
     const active = activeSelection.current;
     if (!active || !current || active.scope !== workspaceScope || active.safe !== safe) return false;
     if (current === selected) return true;
-    if (current.size !== selected.size) return false;
+    if (!completed?.size && current.size !== selected.size) return false;
     const ids = current.values();
-    for (const id of selected) if (id !== ids.next().value) return false;
-    return true;
+    for (const id of selected) {
+      // A refresh may already have pruned a confirmed deletion from this selection.
+      if (completed?.has(id) && !current.has(id)) continue;
+      if (id !== ids.next().value) return false;
+    }
+    return ids.next().done === true;
   };
-  const clearCurrentSelection = () => {
-    setSelected((current) => (selectionIsCurrent(current) ? new Set() : current));
+  const selectionIsCurrent = (completed?: ReadonlySet<string>) =>
+    matchesSelection(activeSelection.current?.selected, completed);
+  const clearCurrentSelection = (completed?: ReadonlySet<string>) => {
+    setSelected((current) => (matchesSelection(current, completed) ? new Set() : current));
   };
   const [selectAllCards, setSelectAllCards] = useState<SelectAllCards>(() => new Map());
   const staleSelection = useMemo(

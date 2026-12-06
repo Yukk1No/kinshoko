@@ -77,6 +77,7 @@ describe("整理", () => {
       const remaining = { libraryId: "L2", imageIds: ["local-id"], token: "L2-2" };
       expect(sent("permanent_delete_batch").slice(1)).toEqual(replaceSelection ? [] : [{ groups: [remaining] }]);
       if (replaceSelection) expect(card("c").getAttribute("aria-selected")).toBe("true");
+      else expect(card("b").getAttribute("aria-selected")).toBe("false");
     },
   );
 

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n";
 import { AlertDialog } from "../ui/DialogShell";
 import type { LibraryDeletePreview } from "../bindings/LibraryDeletePreview";
-import type { LibraryTarget } from "../bindings/LibraryTarget";
+import type { WorkspaceSourceTarget } from "../bindings/WorkspaceSourceTarget";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
 import {
   describeCommandError,
@@ -38,10 +38,10 @@ export function PermanentDeleteBatchConfirm({
   onCancel,
   onError,
 }: {
-  targets: LibraryTarget[];
+  targets: WorkspaceSourceTarget[];
   libraryName: (libraryId: string) => string;
-  selectionIsCurrent?: () => boolean;
-  onDone: () => void;
+  selectionIsCurrent: (completed: ReadonlySet<string>) => boolean;
+  onDone: (completed: ReadonlySet<string>) => void;
   onCancel: () => void;
   onError: (message: string) => void;
 }) {
@@ -59,14 +59,14 @@ export function PermanentDeleteBatchConfirm({
     };
   }, []);
   /** 已有图库删完（例如其他图库预览过期、正在重新列出）：之后取消也要让界面刷新、取消选择。 */
-  const deletedSome = useRef(false);
-  const cancel = () => (deletedSome.current ? onDone() : onCancel());
+  const completed = useRef(new Set<string>());
+  const cancel = () => (completed.current.size ? onDone(completed.current) : onCancel());
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在待删范围变了时重新预览；cancel 与 onError 每次渲染都是新函数
   useEffect(() => {
     let current = true;
     setPreviews(null);
-    previewPermanentDeleteBatch(pending).then(
+    previewPermanentDeleteBatch(pending.map(({ libraryId, imageId }) => ({ libraryId, imageId }))).then(
       (value) => {
         if (current) setPreviews(value);
       },
@@ -96,7 +96,7 @@ export function PermanentDeleteBatchConfirm({
   const count = (libraryId: string) => pending.filter((target) => target.libraryId === libraryId).length;
 
   const confirm = () => {
-    if (selectionIsCurrent && !selectionIsCurrent()) {
+    if (!selectionIsCurrent(completed.current)) {
       cancel();
       return;
     }
@@ -108,7 +108,15 @@ export function PermanentDeleteBatchConfirm({
       (failed) => {
         if (!alive.current) return;
         setBusy(false);
-        if (ready.some((p) => !failed.some((f) => f.libraryId === p.libraryId))) deletedSome.current = true;
+        const failedLibraries = new Set(failed.map((failure) => failure.libraryId));
+        const deletedIds = new Map(
+          ready
+            .filter((p) => !failedLibraries.has(p.libraryId))
+            .map((p) => [p.libraryId, new Set(p.preview!.imageIds)]),
+        );
+        for (const target of pending) {
+          if (deletedIds.get(target.libraryId)?.has(target.imageId)) completed.current.add(target.contentId);
+        }
         const stale = new Set(failed.filter((f) => isDeletePreviewStale(f.error)).map((f) => f.libraryId));
         const reported = previews.flatMap((p) => {
           if (p.error !== null) return [{ libraryId: p.libraryId, error: p.error }];
@@ -122,7 +130,7 @@ export function PermanentDeleteBatchConfirm({
           setPending(pending.filter((target) => stale.has(target.libraryId)));
           return;
         }
-        onDone();
+        onDone(completed.current);
       },
       (e) => {
         if (!alive.current) return;
