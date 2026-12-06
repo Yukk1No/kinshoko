@@ -91,7 +91,12 @@ beforeEach(() => {
         { registration: library, sidebar: { all: 0, trash: 0, folders: [] }, unassigned: 0, descendants: {} },
       ],
     },
-    save_memory: { importDestination: null, newLibraryParent: null, pixivDestination: null, subscriptionDestination: null },
+    save_memory: {
+      importDestination: null,
+      newLibraryParent: null,
+      pixivDestination: null,
+      subscriptionDestination: null,
+    },
     subscription_browse: (args) => {
       const feed = args.feed as Feed;
       if (feed.kind === "search") return { works: [work(`搜${feed.word}`)], next: null } satisfies WorksPage;

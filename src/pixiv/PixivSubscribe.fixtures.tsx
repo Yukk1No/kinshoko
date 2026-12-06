@@ -254,7 +254,7 @@ beforeEach(() => {
       void emit("subscription-status", {
         enabled: true,
         login: { state: "loggedIn", account: { userId: "1", name: "me", explicitAllowed: true, avatar: "" } },
-      signingIn: false,
+        signingIn: false,
         checking: false,
         newCount: 0,
       });
