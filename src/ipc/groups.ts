@@ -185,11 +185,6 @@ export function importReferenceGroupPackage(
   });
 }
 
-/** 参考组有变化（切换、重命名、删除……）：重新读取。 */
-export function onReferenceGroupsChanged(handler: () => void): Promise<UnlistenFn> {
-  return onBackendEvent("reference-groups", () => handler());
-}
-
 /** 截图历史中的截图或冻结屏幕（自定义协议 capture）转成 <img> 可用的 URL。 */
 export function captureUrl(address: string): string {
   return convertFileSrc("", "capture") + address;

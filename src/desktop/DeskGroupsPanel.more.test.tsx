@@ -1,14 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeskLists } from "../bindings/DeskLists";
 import type { GroupMember } from "../bindings/GroupMember";
 import type { GroupSummary } from "../bindings/GroupSummary";
 import type { ReferenceGroupView } from "../bindings/ReferenceGroupView";
+import { fakeBackend } from "../test/backend";
+import { trackTopicSubscriptions } from "../test/stateChanged";
 
 // 参考组改成桌面后的侧栏面板（#592）。IPC 用替身；整桌换钉图的效果见 #591 的真机检查。
 const ipc = vi.hoisted(() => ({
   lists: vi.fn(),
-  changed: [] as Array<() => void>,
   groups: vi.fn(() => Promise.resolve([])),
   group: vi.fn(),
   switchTo: vi.fn(() => Promise.resolve()),
@@ -61,13 +62,6 @@ vi.mock("../ipc", () => ({
   openReferenceGroup: () => Promise.resolve(0),
   saveReferenceGroup: () => Promise.resolve(),
   savePinsToGroup: () => Promise.resolve(),
-  onReferenceGroupsChanged: (handler: () => void) => {
-    ipc.changed.push(handler);
-    return Promise.resolve(() => {
-      const at = ipc.changed.indexOf(handler);
-      if (at >= 0) ipc.changed.splice(at, 1);
-    });
-  },
   onWorkspaceChanged: () => Promise.resolve(() => {}),
   workspaceDirectories: () => Promise.resolve({ status: { revision: "test", libraries: [] }, providers: [] }),
   registeredLibraries: () =>
@@ -152,6 +146,14 @@ async function more(name: string, item: string) {
   await flush();
 }
 
+let topicSubscriptions: ReturnType<typeof trackTopicSubscriptions>;
+
+beforeEach(() => {
+  // 组件的 IPC 在上面逐条替换；假后端只提供 Tauri 事件循环给状态主题总线。
+  fakeBackend.typed();
+  topicSubscriptions = trackTopicSubscriptions();
+});
+
 // jsdom 没有 ResizeObserver；悬停高亮块（FluidList）用它跟随行的尺寸。
 beforeAll(() => {
   vi.stubGlobal(
@@ -169,8 +171,8 @@ afterAll(() => {
 
 afterEach(() => {
   cleanup();
+  topicSubscriptions.restore();
   vi.clearAllMocks();
-  ipc.changed.length = 0;
   members = [member("m1"), member("m2", { pinned: false })];
 });
 
@@ -286,19 +288,20 @@ describe("参考组面板的“更多”", () => {
     expect(screen.getByRole("button", { name: "导入参考组包" })).toBeTruthy();
   });
 
-  it("ReferenceGroups 与 DeskNewGroupButton 同屏渲染时共享名单读取；名单与成员镜像各有一份监听（#716）", async () => {
+  it("ReferenceGroups 与 DeskNewGroupButton 同屏渲染时共享名单读取；各主题镜像只有一份订阅（#716）", async () => {
     await show(lists({ recent: [hair] }));
     expect(screen.getAllByText("头发").length).toBeGreaterThan(0);
     expect(ipc.lists).toHaveBeenCalledTimes(1);
-    expect(ipc.changed).toHaveLength(2);
+    // 工作区目录、保存记忆、桌面名单与成员视图各一份；名单在两个组件间共享，不多一份。
+    expect(topicSubscriptions.active()).toBe(4);
   });
 
   it("全部卸载后重置快照并退订，再挂载时重新订阅（#716）", async () => {
     await show(lists({ recent: [hair] }));
     expect(screen.getAllByText("头发").length).toBeGreaterThan(0);
-    expect(ipc.changed).toHaveLength(2);
+    expect(topicSubscriptions.active()).toBe(4);
     cleanup();
-    expect(ipc.changed).toHaveLength(0);
+    expect(topicSubscriptions.active()).toBe(0);
 
     let resolveLists: (value: DeskLists) => void = () => {};
     ipc.lists.mockImplementation(
@@ -317,14 +320,14 @@ describe("参考组面板的“更多”", () => {
     expect(document.querySelector(".reference-groups")?.getAttribute("aria-busy")).toBe("true");
     expect(screen.queryAllByText("头发")).toHaveLength(0);
     expect(ipc.lists).toHaveBeenCalledTimes(2);
-    // 名单还没读回来时只有名单镜像在听；成员镜像等面板挂上再来。
-    expect(ipc.changed).toHaveLength(1);
+    // 名单还没读回来时成员镜像还没挂上；另两份是保存入口的工作区目录与记忆。
+    expect(topicSubscriptions.active()).toBe(3);
 
     await act(async () => {
       resolveLists(lists({ recent: [hair] }));
     });
     await flush();
     expect(screen.getAllByText("头发").length).toBeGreaterThan(0);
-    expect(ipc.changed).toHaveLength(2);
+    expect(topicSubscriptions.active()).toBe(4);
   });
 });
