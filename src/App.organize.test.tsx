@@ -6,6 +6,7 @@ import {
   library,
   page,
   clean,
+  detail,
   backend,
   sent,
   selectionPanel,
@@ -17,6 +18,36 @@ import type { Args } from "./test/backend";
 
 describe("整理", () => {
   const card = (id: string) => document.querySelector<HTMLElement>(`[data-id="${id}"]`)!;
+
+  it("核对文件夹成员期间改为单选另一张，旧悬浮栏不能再移出或清空选择", async () => {
+    const items = [...page.cards, { ...page.cards[0], id: "c" }];
+    const fake = backend(library, clean, {
+      workspace_browse: () => wallPage({ ...page, total: items.length, cards: items, nextCursor: null }),
+    });
+    render(<App />);
+    await expandLibrary();
+    fireEvent.click(await screen.findByRole("button", { name: "人物（1 张）" }));
+    await waitFor(() => expect(card("c")).toBeTruthy());
+    fireEvent.click(card("a"));
+    fireEvent.click(card("b"), { ctrlKey: true });
+    const pending = Promise.withResolvers<void>();
+    const reading: string[] = [];
+    fake.on("image", async ({ imageId }) => {
+      const id = String(imageId);
+      if (id !== "c") {
+        reading.push(id);
+        await pending.promise;
+      }
+      return { ...detail(id, null), folders: [{ id: "F1", name: "人物" }] };
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "移出此文件夹" }));
+    await waitFor(() => expect(new Set(reading)).toEqual(new Set(["a", "b"])));
+    fireEvent.click(card("c"));
+    await waitFor(() => expect(selectionBar()).toBeNull());
+    await act(async () => pending.resolve());
+    expect(sent("edit")).toEqual([]);
+    expect(card("c").getAttribute("aria-selected")).toBe("true");
+  });
 
   it("侧栏列出全部、文件夹树与回收站及其计数，点文件夹按文件夹浏览", async () => {
     backend(library);

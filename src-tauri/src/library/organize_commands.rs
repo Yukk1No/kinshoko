@@ -416,6 +416,74 @@ mod tests {
         assert_eq!(fixture.writes(), 0);
     }
 
+    #[test]
+    fn deletion_rechecks_workspace_membership_after_a_preview() {
+        use kinshoko_core::reference_groups::ReferenceGroups;
+
+        let fixture = fixture();
+        let state = fixture.app.state::<LibraryState>();
+        let a = &fixture.library_id;
+        let b = state
+            .session
+            .with_libraries(|device| device.create(&fixture._dir.path().join("B"), "B"))
+            .unwrap();
+        let imported = b
+            .import(ImportSource {
+                paths: vec![fixture._dir.path().join("10.png")],
+            })
+            .wait();
+        let copy = imported.items[0].outcome.image_id().unwrap().to_owned();
+        let writer = state
+            .session
+            .with_libraries(|device| device.switch(a))
+            .unwrap();
+        let ids = fixture.ids[..1].to_vec();
+        let groups = ReferenceGroups::open(&fixture._dir.path().join("groups")).unwrap();
+        let preview = writer.preview_permanent_delete(&ids, &groups).unwrap();
+        b.set_safe_mode(false);
+        b.edit(
+            &[copy],
+            &[ImageEdit::SetRating {
+                rating: kinshoko_core::library::ContentRating::Explicit,
+            }],
+        )
+        .unwrap();
+
+        // The mock shell has no desktop group store. The final destructive
+        // callback cannot run, even if a command reaches it by mistake.
+        let single = run(permanent_delete(
+            fixture.handle(),
+            a.clone(),
+            ids.clone(),
+            preview.token.clone(),
+        ))
+        .unwrap_err();
+        let previews = run(preview_permanent_delete_batch(
+            fixture.handle(),
+            vec![fixture.target(a)],
+        ))
+        .unwrap();
+        let failures = run(permanent_delete_batch(
+            fixture.handle(),
+            vec![LibraryDeleteToken {
+                library_id: a.clone(),
+                image_ids: ids,
+                token: preview.token,
+            }],
+        ))
+        .unwrap();
+        let codes = [
+            rejected(&single).0,
+            rejected(previews[0].error.as_ref().unwrap()).0,
+            rejected(&failures[0].error).0,
+        ];
+        assert_eq!(
+            codes,
+            std::array::from_fn(|_| json!({ "code": "unknownImage" }))
+        );
+        assert_eq!(fixture.writes(), 0);
+    }
+
     /// 跨资料库：每个资料库各报各的原因，整条命令照常返回；全部失败时不发通知。
     #[test]
     fn batches_list_each_library_and_announce_nothing_when_all_fail() {
