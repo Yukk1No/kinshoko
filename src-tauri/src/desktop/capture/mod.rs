@@ -2,14 +2,14 @@
 //!
 //! 流程（#7 原型）：抓取整台显示器 → 记下截取时的显示器配置文件 → 把隐藏的框选窗口移到显示器的
 //! 物理矩形上（让出最下面一行，ADR 0011）→ 页面载入冻结屏幕后调用 `capture_ready` 才显示，免得先闪一下空窗口。
-//! 框选窗口第一次用时建好、结束时只隐藏，下次复用（#129，与钉图菜单窗口相同）：每次 F1 新建 WebView
-//! 要 0.2～2 秒，主窗口关着时更要冷启动 WebView2，是按键后迟迟没有反应的主因。
+//! The main page warms an empty, hidden overlay after startup. F1 also works before warmup.
 //! 选区以相对显示器的物理像素传回；落在未遮挡参考图内时保留来源、按原始像素裁下，否则裁下屏幕像素。
 //! 两种结果都存入截图历史（#227）。
 
 use kinshoko_core::error_projection::ErrorKind;
 
 mod finish;
+mod overlay;
 mod session;
 mod sources;
 
@@ -23,6 +23,8 @@ use kinshoko_core::desktop::{
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindowBuilder};
 
 pub use finish::*;
+pub(crate) use overlay::{Overlay, shutdown};
+pub(super) use overlay::{main_loaded, register};
 use session::{FrozenImage, Pending, StartEffect, read, transition};
 pub(crate) use session::{Session, reset};
 pub use sources::*;
@@ -53,10 +55,9 @@ pub fn start(app: &AppHandle) {
     let token = uuid::Uuid::new_v4().simple().to_string();
     match transition(app, |s| s.start(&token)) {
         StartEffect::Grab => {}
-        StartEffect::Focus => {
-            if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
-                let _ = window.set_focus();
-            }
+        StartEffect::Focus(current) => {
+            let app = app.clone();
+            std::thread::spawn(move || refocus(&app, &current));
             return;
         }
         StartEffect::Nothing => return,
@@ -73,6 +74,21 @@ pub fn start(app: &AppHandle) {
         });
     if spawned.is_err() {
         end(app, &token);
+    }
+}
+
+fn refocus(app: &AppHandle, token: &str) {
+    if let Some(window) = app.get_webview_window(CAPTURE_WINDOW)
+        && overlay::responds(&window)
+    {
+        if window.is_visible().unwrap_or(false) {
+            show_current(app, token, &window);
+        } else if read(app, |s| s.page_ready(token)) {
+            let _ = window_events::send(app, WindowRequest::CaptureSession);
+        }
+    } else if transition(app, |s| s.cancel(token)) {
+        hide_capture_window(app);
+        start(app);
     }
 }
 
@@ -94,6 +110,17 @@ fn hide_capture_window(app: &AppHandle) {
     }
 }
 
+pub(super) fn revoke(app: &AppHandle) {
+    let active = transition(app, |s| {
+        let active = !matches!(s, Session::Idle);
+        s.reset();
+        active
+    });
+    if active {
+        hide_capture_window(app);
+    }
+}
+
 /// 离开作用域时结束自己的会话并隐藏窗口。
 struct CloseOnDrop<'a>(&'a AppHandle, &'a str);
 
@@ -103,10 +130,7 @@ impl Drop for CloseOnDrop<'_> {
     }
 }
 
-fn capture_window(app: &AppHandle) -> Result<tauri::WebviewWindow, CommandError> {
-    if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
-        return Ok(window);
-    }
+fn build_window(app: &AppHandle) -> Result<tauri::WebviewWindow, CommandError> {
     let started = std::time::Instant::now();
     let window = WebviewWindowBuilder::new(app, CAPTURE_WINDOW, window_pages::CAPTURE.url())
         .initialization_script(crate::shell::window_seed(app, &window_pages::CAPTURE))
@@ -119,6 +143,7 @@ fn capture_window(app: &AppHandle) -> Result<tauri::WebviewWindow, CommandError>
         .skip_taskbar(true)
         .always_on_top(true)
         .visible(false)
+        .focused(false)
         .shared_webview(app)
         .build()
         .map_err(CommandError::system)?;
@@ -130,6 +155,7 @@ fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
     let cursor = app.cursor_position().map_err(CommandError::system)?;
     let monitor = xcap::Monitor::from_point(cursor.x.floor() as i32, cursor.y.floor() as i32)
         .map_err(CommandError::system)?;
+    let display = overlay::Display::at(app, cursor.x, cursor.y).ok_or_else(overlay::moved)?;
     let grant = crate::library::workspace_session(app).grant();
     let mut frozen = None;
     for _ in 0..5 {
@@ -184,6 +210,9 @@ fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
             .sum::<usize>()
     ));
     let (width, height) = image.dimensions();
+    if !display.matches_image(origin, (width, height)) {
+        return Err(overlay::moved());
+    }
     let screen = Arc::new(Screenshot { image, icc });
     // 冻结屏幕在这里就编好（BMP，一次拷贝），页面来取时直接交出，不在请求里现编（#147 S13-a）。
     // 页面要等会话进入 `Selecting` 才拿得到令牌，所以先编好再转换，不用等待原语。
@@ -204,21 +233,16 @@ fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
         token: token.to_owned(),
         references,
         grant,
+        display,
     };
-    let frozen = transition(app, |s| {
-        s.frozen(
-            pending,
-            crate::library::workspace_session(app).is_grant_current(&grant),
-        )
-    });
-    if frozen.is_err() {
-        return Err(CommandError::new(
-            ErrorKind::CaptureSessionExpired,
-            "截图会话已失效，请重新框选",
-        ));
+    let workspace = crate::library::workspace_session(app);
+    let current = || workspace.is_grant_current(&grant) && read(app, |s| s.preparing(token));
+    // Keep ownership of window placement until this frame has been published.
+    let slot = state(app).capture_overlay.claim_for(current)?;
+    let window = slot.window(app, true)?;
+    if !current() {
+        return Err(expired());
     }
-
-    let window = capture_window(app)?;
     super::timing("window.built");
     // 窗口让出显示器最下面一行，免得被当成全屏程序（#230，ADR 0011）；冻结屏幕仍是整台显示器，
     // 拖到最下面时选区补上这一行（页面的 `reachEdges`）。
@@ -235,9 +259,23 @@ fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
     window
         .set_size(PhysicalSize::new(rect.width, rect.height))
         .map_err(CommandError::system)?;
+    if !pending.display.fits(&window) {
+        return Err(overlay::moved());
+    }
+    transition(app, |s| {
+        s.frozen(pending, workspace.is_grant_current(&grant))
+    })
+    .map_err(|_| expired())?;
     // 复用的页面早已载入：通知它取这次的冻结屏幕。新建的页面载入时自己会取。
     window_events::send(app, WindowRequest::CaptureSession).map_err(CommandError::system)?;
     Ok(())
+}
+
+fn expired() -> CommandError {
+    CommandError::new(
+        ErrorKind::CaptureSessionExpired,
+        "截图会话已失效，请重新框选",
+    )
 }
 
 /// 框选途中安全模式变了：这次截图作废。
@@ -279,6 +317,33 @@ pub fn frozen_image(app: &AppHandle, token: &str) -> Option<Vec<u8>> {
 /// 冻结屏幕的媒体类型，与 [`frozen_image`] 一致。
 pub const FROZEN_IMAGE_TYPE: &str = "image/bmp";
 
+pub(super) fn send_screen(
+    app: &AppHandle,
+    token: &str,
+    from_overlay: bool,
+    responder: tauri::UriSchemeResponder,
+) {
+    let workspace = crate::library::workspace_session(app);
+    let grant = read(app, |s| s.selecting(Some(token)).map(|p| p.grant));
+    if from_overlay
+        && let Some(grant) = grant
+        && workspace.is_grant_current(&grant)
+    {
+        let response = super::capture_response(app, &format!("screen/{token}"));
+        let permit = workspace.visibility();
+        if permit.confirm(&grant).is_ok() && read(app, |s| s.page_ready(token)) {
+            responder.respond(response);
+            return;
+        }
+    }
+    responder.respond(
+        tauri::http::Response::builder()
+            .status(tauri::http::StatusCode::NOT_FOUND)
+            .body(Vec::new())
+            .expect("valid empty response"),
+    );
+}
+
 /// 开始截图（主窗口的“截图”按钮）。
 #[tauri::command]
 pub async fn start_capture(app: AppHandle) {
@@ -290,7 +355,9 @@ pub async fn start_capture(app: AppHandle) {
 pub async fn frozen_screen(app: AppHandle) -> Option<FrozenScreen> {
     super::timing("frozen_screen");
     read(&app, |s| {
-        s.selecting(None).map(|p| FrozenScreen {
+        let p = s.selecting(None)?;
+        check_grant(crate::library::workspace_session(&app), &p.grant).ok()?;
+        Some(FrozenScreen {
             width: p.screen.image.width(),
             height: p.screen.image.height(),
             image: format!("screen/{}", p.token),
@@ -325,14 +392,47 @@ pub async fn capture_readout(
 
 /// 冻结屏幕已经画好：显示框选窗口。
 #[tauri::command]
-pub async fn capture_ready(app: AppHandle, token: String) {
-    if !transition(&app, |s| s.page_ready(&token)) {
+pub async fn capture_ready(app: AppHandle, window: tauri::WebviewWindow, token: String) {
+    if window.label() == CAPTURE_WINDOW {
+        show_current(&app, &token, &window);
+    }
+}
+
+fn show_current(app: &AppHandle, token: &str, window: &tauri::WebviewWindow) {
+    let Some((grant, display)) = read(app, |s| {
+        s.selecting(Some(token))
+            .map(|p| (p.grant, p.display.clone()))
+    }) else {
+        return;
+    };
+    if !display.fits(window) {
+        end(app, token);
         return;
     }
-    if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
-        let _ = window.show();
-        let _ = window.set_focus();
-        super::timing("shown");
+    let owner = token.to_owned();
+    let window = window.clone();
+    let shown = kinshoko_core::VisibilityPermit::commit_grant(
+        crate::library::workspace_session(app),
+        &grant,
+        |_| safe_mode_changed(),
+        |_| {
+            app.run_on_main_thread(move || {
+                let app = window.app_handle();
+                if read(app, |s| s.page_ready(&owner))
+                    && crate::library::workspace_session(app).is_grant_current(&grant)
+                {
+                    if window.show().and_then(|()| window.set_focus()).is_ok() {
+                        super::timing("shown");
+                    } else {
+                        end(app, &owner);
+                    }
+                }
+            })
+            .map_err(CommandError::system)
+        },
+    );
+    if shown.is_err() {
+        end(app, token);
     }
 }
 
