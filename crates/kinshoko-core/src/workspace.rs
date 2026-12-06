@@ -64,7 +64,22 @@ struct Live {
     reader: std::sync::Weak<crate::Library>,
     chunks: wall_index::Chunks,
 }
+/// When a snapshot was committed: its workspace store and that store's commit counter, taken
+/// inside the IMMEDIATE transaction that serializes every publisher (#147 S7-a).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Generation {
+    store: String,
+    seq: i64,
+}
+impl Generation {
+    /// Whether `self` was committed after `other` in the same store. Snapshots of different
+    /// stores are not ordered; the newest publication wins as before.
+    fn supersedes(&self, other: &Generation) -> bool {
+        self.store == other.store && self.seq > other.seq
+    }
+}
 struct Snapshot {
+    generation: Generation,
     wall_proof: String,
     personal_approx: Vec<crate::approx::PersonalApprox>,
     providers: Vec<std::sync::Arc<Provider>>,
@@ -151,6 +166,11 @@ impl Workspace {
         std::fs::create_dir_all(dir)?;
         let conn = crate::sqlite::open(dir.join("workspace.sqlite"))?;
         conn.execute_batch("CREATE TABLE IF NOT EXISTS provider_facts(library_id TEXT PRIMARY KEY, images TEXT NOT NULL);")?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS snapshot_generation(
+                 only INTEGER PRIMARY KEY CHECK (only = 1), store TEXT NOT NULL, seq INTEGER NOT NULL
+             );",
+        )?;
         wall_index::open(&conn)?;
         Ok(Self {
             conn,

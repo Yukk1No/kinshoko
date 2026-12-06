@@ -263,6 +263,17 @@ impl Workspace {
         // Staged readers can predate another process adding a library. Check the
         // persisted registrations while this writer can still roll back its prune.
         confirm_registry()?;
+        let generation = tx.query_row(
+            "INSERT INTO snapshot_generation(only,store,seq) VALUES (1,lower(hex(randomblob(16))),1)
+             ON CONFLICT(only) DO UPDATE SET seq=seq+1 RETURNING store,seq",
+            [],
+            |r| {
+                Ok(Generation {
+                    store: r.get(0)?,
+                    seq: r.get(1)?,
+                })
+            },
+        )?;
         tx.commit()?;
         self.verified_facts.extend(remembered);
         self.snapshot_patches += patched;
@@ -293,6 +304,7 @@ impl Workspace {
             libraries: providers.iter().map(|p| p.registration.clone()).collect(),
         };
         let snapshot = std::sync::Arc::new(Snapshot {
+            generation,
             wall_proof,
             personal_approx: catalog.approx_search_rules()?,
             providers,

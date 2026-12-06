@@ -96,12 +96,22 @@ impl ImageGate {
         lock(&self.refresh)
     }
 
+    /// Swap in `snapshot` unless the published one was committed after it: a slow publisher
+    /// never replaces a newer generation (#147 S7-a). Readers only clone the `Arc` under this
+    /// lock. Every outward action still rechecks through `VisibilityPermit`.
     pub(super) fn publish(
         &self,
         snapshot: Arc<Snapshot>,
         registry: crate::device::RegistrationVersion,
     ) {
-        *lock(&self.published) = Some(Published { snapshot, registry });
+        let mut published = lock(&self.published);
+        if published
+            .as_ref()
+            .is_some_and(|p| p.snapshot.generation.supersedes(&snapshot.generation))
+        {
+            return;
+        }
+        *published = Some(Published { snapshot, registry });
     }
 
     /// 这条登记的长期只读句柄；没有、位置变了或数据库文件换了时重新打开（身份核对同
@@ -212,4 +222,46 @@ impl ImageGate {
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::ImportSource;
+    use image::{Rgba, RgbaImage};
+
+    fn published(gate: &ImageGate) -> Arc<Snapshot> {
+        lock(&gate.published).as_ref().unwrap().snapshot.clone()
+    }
+
+    #[test]
+    fn a_slow_publisher_never_replaces_a_newer_generation() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut device = DeviceLibraries::open(dir.path()).unwrap();
+        let library = device.create(&dir.path().join("lib"), "A").unwrap();
+        let path = dir.path().join("tile.png");
+        RgbaImage::from_pixel(2, 2, Rgba([1, 2, 3, 255]))
+            .save(&path)
+            .unwrap();
+        let _ = library.import(ImportSource { paths: vec![path] }).wait();
+        let gate: Arc<ImageGate> = Arc::default();
+        let mut catalog = TagCatalog::open(dir.path()).unwrap();
+        let mut slow = Workspace::open_with_gate(dir.path(), gate.clone()).unwrap();
+        let mut fast = Workspace::open_with_gate(dir.path(), gate.clone()).unwrap();
+        let older = slow.snapshot(&device, &mut catalog).unwrap();
+        let newer = fast.snapshot(&device, &mut catalog).unwrap();
+        assert!(newer.generation.supersedes(&older.generation));
+        assert!(Arc::ptr_eq(&published(&gate), &newer));
+
+        // The slow publisher finishes last.
+        gate.publish(older.clone(), device.registration_version());
+        assert!(Arc::ptr_eq(&published(&gate), &newer));
+        gate.publish(newer.clone(), device.registration_version());
+        assert!(Arc::ptr_eq(&published(&gate), &newer));
+
+        // Clearing forgets the order: the next publication always lands.
+        gate.clear();
+        gate.publish(older.clone(), device.registration_version());
+        assert!(Arc::ptr_eq(&published(&gate), &older));
+    }
 }
