@@ -297,14 +297,14 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
   /** 批量退订的撤销：每位的收取范围各自按退订前恢复，但仍合成一次目录写入。 */
   const resubscribeMany = useCallback(
     (restore: readonly RestoreArtist[]) =>
-      subscribeRows(
+      subscribeRowsRef.current(
         restore.flatMap(({ row, subscription: like }) => {
           const current = latestRows.current?.find((candidate) => samePixivArtistId(candidate.userId, row.userId));
           return current?.subscription ? [] : [{ ...(current ?? row), like }];
         }),
         { bulk: true, createLibrary: false },
       ),
-    [subscribeRows],
+    [],
   );
 
   const unsubscribeMany = useCallback(
