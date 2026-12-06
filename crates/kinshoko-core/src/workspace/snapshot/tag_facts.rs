@@ -21,8 +21,19 @@ enum Listing {
     Thread(std::thread::JoinHandle<Listed>),
 }
 
-/// Rows being listed, per provider position.
+/// Rows being listed, per provider position. A build that fails first still waits for them,
+/// so no read outlives it.
 pub(super) struct Started(Vec<(usize, Listing)>);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        for (_, listing) in self.0.drain(..) {
+            if let Listing::Thread(thread) = listing {
+                let _ = thread.join();
+            }
+        }
+    }
+}
 
 /// List the provider's unlisted rows `ids` at its revisions, on the facts it holds.
 fn list(provider: &Provider, library: &crate::Library, ids: &[String]) -> Listed {
@@ -81,19 +92,26 @@ pub(super) fn start(
 
 impl Started {
     pub(super) fn finish(
-        self,
+        mut self,
         providers: &mut [Arc<Provider>],
         readers: &BTreeMap<String, Arc<crate::Library>>,
         catalog: &CatalogInspection,
     ) -> Result<(), CatalogError> {
+        // Every read is joined before any failure returns.
+        let results: Vec<_> = std::mem::take(&mut self.0)
+            .into_iter()
+            .map(|(position, listing)| match listing {
+                Listing::Done(result) => (position, result),
+                Listing::Thread(thread) => (
+                    position,
+                    thread
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                ),
+            })
+            .collect();
         let mut listed = BTreeMap::new();
-        for (position, listing) in self.0 {
-            let result = match listing {
-                Listing::Done(result) => result,
-                Listing::Thread(thread) => thread
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
-            };
+        for (position, result) in results {
             listed.insert(position, result?.ok_or(Error::CursorExpired)?);
         }
         for (position, provider) in providers.iter_mut().enumerate() {

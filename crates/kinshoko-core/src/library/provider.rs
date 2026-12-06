@@ -25,7 +25,7 @@ pub(super) struct CachedMembership {
 mod facts;
 mod rows;
 mod tags;
-pub(crate) use facts::{TagDelta, TagFacts, TagTopUp, Usage};
+pub(crate) use facts::{TagDelta, TagFacts, Usage};
 use rows::read_images;
 pub(crate) use tags::ProviderTags;
 
