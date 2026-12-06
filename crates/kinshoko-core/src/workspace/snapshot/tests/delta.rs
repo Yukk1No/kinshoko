@@ -17,8 +17,13 @@ fn import_shade(dir: &std::path::Path, library: &crate::Library, shade: u8) -> S
         .to_owned()
 }
 
+/// A writer outside the application, as an older version or another tool would be. Foreign keys
+/// are off so a test can remove an image without the tables a provider never reads.
 fn raw(library: &crate::Library) -> rusqlite::Connection {
-    rusqlite::Connection::open(library.info().root.join(crate::library::DB_FILE)).unwrap()
+    let conn =
+        rusqlite::Connection::open(library.info().root.join(crate::library::DB_FILE)).unwrap();
+    conn.execute_batch("PRAGMA foreign_keys=OFF").unwrap();
+    conn
 }
 
 /// Every fact a provider image carries; tags and folders are compared as sets.
