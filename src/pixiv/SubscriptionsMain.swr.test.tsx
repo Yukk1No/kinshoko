@@ -1,7 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { WorksPage } from "../bindings/WorksPage";
-import { account, status } from "../subscriptions/subscriptions.fixtures";
+import { account, status, subscription } from "../subscriptions/subscriptions.fixtures";
+import { flatCss } from "../test/flatCss";
+import { cssRule } from "../ui/cssRule";
+import artistStyles from "./pixiv-artist.css?raw";
 import { invalidateCollected } from "./collectedLedger";
 import { db, prepare, setup, work } from "./PixivCollect.fixtures";
 import { SubscriptionsMain } from "./SubscriptionsMain";
@@ -27,6 +30,67 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("first page snapshots", () => {
+  it("opens the artist's cached works with space reserved for the late profile", async () => {
+    db.fake.on("subscriptions", [subscription("s9", "画师", { target: { kind: "pixivArtist", userId: "9" } })]);
+    let finishProfile!: (profile: unknown) => void;
+    db.fake.on(
+      "subscription_artist_profile",
+      () =>
+        new Promise((resolve) => {
+          finishProfile = resolve;
+        }),
+    );
+    let finishPage!: (fresh: WorksPage) => void;
+    db.fake.on("subscription_browse", (args) => {
+      if ((args.feed as { kind: string }).kind !== "artist") return page();
+      return args.cacheOnly
+        ? page("7")
+        : new Promise<WorksPage>((resolve) => {
+            finishPage = resolve;
+          });
+    });
+    render(main(false));
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: "画师" }));
+    fireEvent.click(await screen.findByRole("button", { name: "看 画师 的作品" }));
+    const cached = await screen.findByRole("option", { name: "作品7，画师" });
+    const hero = document.querySelector(".pw-artist-hero")!;
+    expect(hero.textContent).toContain("画师");
+    expect(cssRule(flatCss(artistStyles), ".pw-artist-hero").height).toBe("68px");
+    const top = cached.style.top;
+    fireEvent.pointerOver(cached);
+    await act(async () =>
+      finishProfile({ kind: "fresh", artist: { userId: "9", name: "新名字", avatar: null }, bio: "简介" }),
+    );
+    expect(hero.textContent).toContain("新名字");
+    expect(cached.style.top).toBe(top);
+    await act(async () => finishPage(page("8")));
+    expect(option("7")).toBe(cached);
+    expect(option("8")).toBeTruthy();
+  });
+
+  it("drops a disk read that finishes after logout", async () => {
+    let finish!: (value: WorksPage) => void;
+    db.fake.on(
+      "subscription_browse",
+      () =>
+        new Promise<WorksPage>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const view = render(main(false));
+    await waitFor(() => expect(db.fake.calls("subscription_browse")).toHaveLength(1));
+    view.rerender(
+      <SubscriptionsMain
+        status={status({ login: { state: "loggedOut" } })}
+        safe={false}
+        onStatus={() => {}}
+        onOpenSettings={() => {}}
+      />,
+    );
+    await act(async () => finish(page("2")));
+    expect(option("2")).toBeNull();
+    expect(db.fake.calls("subscription_browse")).toHaveLength(1);
+  });
   it("shows the local page and live ledger while refreshing, then replaces an untouched wall", async () => {
     let finish!: (fresh: WorksPage) => void;
     const fresh = new Promise<WorksPage>((resolve) => {

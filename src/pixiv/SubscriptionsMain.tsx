@@ -42,7 +42,8 @@ export function SubscriptionsMain({
   const toast = useToast();
   const actions = accountActions((message) => toast.error(message), onStatus);
   const signedIn = status.login.state !== "loggedOut";
-  const accountKey = signedIn ? JSON.stringify([status.login.state, status.login.account.userId]) : "";
+  const accountKey =
+    status.login.state === "loggedOut" ? "" : JSON.stringify([status.login.state, status.login.account.userId]);
   const [firstRun, setFirstRun] = useState(() => !signedIn && !status.signingIn && !firstRunSeen());
   const closeFirstRun = () => {
     markFirstRunSeen();

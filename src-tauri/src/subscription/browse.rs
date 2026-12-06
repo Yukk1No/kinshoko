@@ -44,6 +44,9 @@ pub async fn subscription_browse(
                 .visibility()
                 .confirm(&grant)
                 .map_err(kinshoko_core::library::Error::from)?;
+            directory
+                .check_browse_owner(epoch, &owner)
+                .map_err(source_failed)?;
             Ok(page.unwrap_or(WorksPage {
                 works: vec![],
                 next: None,
