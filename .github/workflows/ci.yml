@@ -368,6 +368,11 @@ jobs:
       contents: read
       actions: read
 
+  app-perf:
+    name: Windows Release 应用性能对比
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[app-perf]')
+    uses: ./.github/workflows/ci-app-perf.yml
+
   docs:
     name: 文档检查
     needs: classify

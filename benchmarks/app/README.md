@@ -35,3 +35,23 @@ node benchmarks/app/app-journey.mjs --print-commands
 ```
 
 `app-journey.mjs` puts the budget and the backend table side by side. It never starts cargo, a browser or the application; pass result files that were produced beforehand, and other JSON results with `--extra <name>=<file>`. Keep `<out>` outside the checkout.
+
+## Windows Release comparison
+
+Put `[app-perf]` in the PR body when opening it. The opt-in job builds and measures both revisions with `--dense-facts` on one Windows 2022 runner. It copies the same fixture and timing harness into `16f1ad2b`, overlays its small API adapter, and runs it before the exact PR head. The job summary shows the comparison. The `app-perf-report-<sha>` artifact contains that report, both raw measurements and both code ledgers.
+
+The full workload defaults to three measured rounds. Add `--dense-facts` to seed 16 tags and ten rating sources per image. With 105,000 synthetic rows the two fact tables each exceed one million rows. Actual counts by library are in the raw JSON. On three rounds P95 is the slowest sample.
+
+| Slice | What each sample measures |
+|---|---|
+| Delta snapshot | Change one rating per library outside the timer. Time a warm workspace refresh and a separate fresh workspace on the same state. Check the published statuses match and HEAD applied two patches. |
+| Frozen selection | Freeze every distinct image, project its summary, remove and re-add one identity, then exclude a range spanning two pages. The historical revision has no equivalent handle. |
+| Media cache pack | Prewarm 64 thumbnails, then read their bytes in a reproducible permuted order. Authorization is outside the timer. Separately derive a 192px thumbnail from identical RGB8 PNG bytes through each revision’s public renderer. |
+| Capture BMP | Encode identical opaque 2560×1440 pixels. The historical frozen screen uses fast PNG and HEAD uses BMP. A second fast-PNG row is the same-revision reference. |
+
+```sh
+node benchmarks/app/app-journey.mjs --rust after.json --baseline before.json
+node benchmarks/app/app-journey.mjs --rust after.json --baseline before-journey.json --out after-journey.json --markdown comparison.md
+```
+
+Use raw Rust JSON for a runtime comparison, or the baseline journey JSON to include both tracked-code ledgers. The Markdown reports median, P95, median speedup, latency change and output bytes. The Rust measurements cover backend operations only.
