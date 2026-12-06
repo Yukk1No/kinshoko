@@ -5,13 +5,15 @@
 
 use std::path::Path;
 use std::sync::mpsc;
-use std::sync::{Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
 use rusqlite::Connection;
 use rusqlite_migration::{M, Migrations};
 
 use super::Error;
+
+mod readers;
+pub(super) use readers::Readers;
 
 /// 只追加，不改已发布的迁移。
 fn migrations() -> Migrations<'static> {
@@ -201,8 +203,8 @@ pub(super) fn is_current(conn: &Connection) -> Result<bool, Error> {
 }
 
 /// 只读的写连接替身：不在后台另开写入（参考组读取未激活的资料库用，#66）。
-pub(super) fn read_only_writer(path: &Path) -> Result<Writer, Error> {
-    Ok(Writer::spawn(reader(path, false)?))
+pub(super) fn read_only_writer(conn: Connection, has_index: bool) -> Result<Writer, Error> {
+    Ok(Writer::spawn(prepare_reader(conn, has_index)?))
 }
 
 pub(crate) const DB_FILE: &str = "library.sqlite";
@@ -380,8 +382,13 @@ fn install_catalog_input_revision(conn: &Connection) -> rusqlite::Result<()> {
 
 fn reader(path: &Path, current: bool) -> Result<Connection, Error> {
     let conn = inspect_db(path)?;
+    let has_index = current || has_search_index(&conn)?;
+    prepare_reader(conn, has_index)
+}
+
+fn prepare_reader(conn: Connection, has_index: bool) -> Result<Connection, Error> {
     super::filter::register(&conn)?;
-    if !current && !has_search_index(&conn)? {
+    if !has_index {
         // Only temp is writable. Keep the file on the other host in its original format.
         conn.execute_batch(&format!(
             "CREATE TEMP VIEW image AS SELECT image.*, {} AS effective_rank FROM main.image;
@@ -447,155 +454,5 @@ impl Drop for Writer {
     }
 }
 
-/// 只读连接池。读不经过写线程，WAL 下与写入并发。
-pub(super) struct Readers {
-    pool: Vec<Mutex<Connection>>,
-    pub(super) thumbnails: super::media_cache_pack::PackReader,
-    pub(super) materialized: Mutex<super::thumbnail::Materialized>,
-    pub(super) ratings: Mutex<Option<super::filter::CachedRatings>>,
-    pub(super) vocabulary: Mutex<super::tags::VocabularyCache>,
-}
-
-impl Readers {
-    /// SQLite data_version values can only be compared on the same connection.
-    pub(super) fn first(&self) -> MutexGuard<'_, Connection> {
-        self.pool[0].lock().unwrap_or_else(|e| e.into_inner())
-    }
-    pub(super) fn open(path: &Path, size: usize) -> Result<Readers, Error> {
-        Self::pool(path, size, false)
-    }
-
-    // The writer just installed the projections. Let SQLite load each reader's
-    // schema on its first query without probing all four copies at startup.
-    pub(super) fn current(path: &Path, size: usize) -> Result<Readers, Error> {
-        Self::pool(path, size, true)
-    }
-
-    fn pool(path: &Path, size: usize, current: bool) -> Result<Readers, Error> {
-        let pool = (0..size.max(1))
-            .map(|_| reader(path, current).map(Mutex::new))
-            .collect::<Result<_, Error>>()?;
-        Ok(Readers {
-            pool,
-            thumbnails: Default::default(),
-            materialized: Mutex::default(),
-            vocabulary: Mutex::default(),
-            ratings: Mutex::default(),
-        })
-    }
-
-    pub(super) fn get(&self) -> MutexGuard<'_, Connection> {
-        for slot in &self.pool {
-            if let Ok(conn) = slot.try_lock() {
-                return conn;
-            }
-        }
-        self.pool[0].lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fresh_baseline_matches_migrated_schema_and_revision_seeds() {
-        assert_eq!(migration_list().len() as i64, BASELINE_VERSION);
-        let dir = tempfile::tempdir().unwrap();
-        let upgraded = open_db(&dir.path().join("old.db")).unwrap();
-        upgraded
-            .execute_batch("DROP TABLE placeholder_files_pending")
-            .unwrap();
-        let fresh = create_db(&dir.path().join("fresh.db"), "test").unwrap();
-        assert_eq!(
-            fresh
-                .query_row("PRAGMA synchronous", [], |r| r.get::<_, i64>(0))
-                .unwrap(),
-            2
-        );
-        fn rows(db: &Connection, sql: &str) -> Vec<String> {
-            db.prepare(sql)
-                .unwrap()
-                .query_map([], |r| r.get(0))
-                .unwrap()
-                .collect::<Result<_, _>>()
-                .unwrap()
-        }
-        for sql in [
-            "SELECT json_array(type,name,tbl_name,CASE WHEN type<>'table' THEN sql END)
-             FROM sqlite_schema ORDER BY type,name",
-            "SELECT json_array(s.name,t.cid,t.name,t.type,t.[notnull],t.dflt_value,t.pk,t.hidden)
-             FROM sqlite_schema s, pragma_table_xinfo(s.name) t WHERE s.type='table' ORDER BY s.name,t.cid",
-            "SELECT json_array(s.name,f.id,f.seq,f.[table],f.[from],f.[to],f.on_update,f.on_delete)
-             FROM sqlite_schema s, pragma_foreign_key_list(s.name) f WHERE s.type='table' ORDER BY s.name,f.id,f.seq",
-            "SELECT json_array((SELECT user_version FROM pragma_user_version),
-                               (SELECT value FROM list_revision),(SELECT value FROM trash_revision),
-                               (SELECT value FROM vocabulary_revision),(SELECT count(*) FROM provider_change))",
-        ] {
-            assert_eq!(rows(&fresh, sql), rows(&upgraded, sql), "{sql}");
-        }
-        assert!(matches!(
-            create_db(&dir.path().join("fresh.db"), "again"),
-            Err(Error::NotEmpty(_))
-        ));
-    }
-
-    #[test]
-    fn only_searchable_source_inserts_dirty_the_fts_document() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("library.db");
-        drop(open_db(&path).unwrap());
-        let db = Connection::open(path).unwrap();
-        db.execute_batch("INSERT INTO image(id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
-            VALUES('i','s',1,'png','a',1,1,1,'a',0);
-            DELETE FROM image_fts_dirty;").unwrap();
-        for (location, source, url, note, dirty) in [
-            ("local", "file", None, None, 0),
-            ("url", "file", Some("url"), None, 1),
-            ("note", "file", None, Some("note"), 1),
-            ("remote", "remote", None, None, 1),
-        ] {
-            db.execute(
-                "INSERT INTO image_source(image_id,source,location,url,note,recorded_at)
-                VALUES('i',?1,?2,?3,?4,0)",
-                rusqlite::params![source, location, url, note],
-            )
-            .unwrap();
-            assert_eq!(
-                db.execute("DELETE FROM image_fts_dirty", []).unwrap(),
-                dirty
-            );
-        }
-    }
-
-    /// 图集按来源链接现算（#418）：只改链接、没有别的写入时，列表修订号也要前进。
-    #[test]
-    fn changing_a_source_link_advances_the_list_revision() {
-        let dir = tempfile::tempdir().unwrap();
-        let conn = open_db(&dir.path().join("library.db")).unwrap();
-        conn.execute_batch(
-            "INSERT INTO image (id, sha256, size, format, rel_path, width, height, orientation,
-                                original_name, imported_at)
-             VALUES ('i', 's', 1, 'png', 'a', 1, 1, 1, 'a_p0.png', 0);
-             INSERT INTO image_source (image_id, source, location, recorded_at)
-             VALUES ('i', 'eagle', 'x', 0);",
-        )
-        .unwrap();
-        let revision = || -> i64 {
-            conn.query_row("SELECT value FROM list_revision", [], |r| r.get(0))
-                .unwrap()
-        };
-        let before = revision();
-        conn.execute(
-            "UPDATE image_source SET url = 'https://www.pixiv.net/artworks/1'",
-            [],
-        )
-        .unwrap();
-        assert_eq!(revision(), before + 1);
-        conn.execute("UPDATE image_source SET url = url", [])
-            .unwrap();
-        assert_eq!(revision(), before + 1);
-        conn.execute("DELETE FROM image_source", []).unwrap();
-        assert_eq!(revision(), before + 2);
-    }
-}
+mod tests;

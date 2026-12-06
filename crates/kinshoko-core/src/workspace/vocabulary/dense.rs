@@ -4,10 +4,10 @@
 //! `u32`，用完即弃。它不是标签或图片的身份，不进 IPC、不进游标、不跨快照；
 //! `local_tag_id`、`catalog_id`、`sha256` 的含义一概不变。
 //!
-//! 计数是“看得见的图里，带着映射到这个统一标签的本库标签的不同原图字节”的张数。每张图先按
-//! 统一标签去一次重（同一张图上两个本库标签映射到同一个统一标签只算一次）；只出现一次的原图
-//! 直接计数，出现在多处（多个资料库、同库重复导入）的原图记成（统一标签，原图）对，排序去重后
-//! 再计数。不再为每个标签复制一份 SHA-256 字符串。
+//! 计数是“看得见的图里，带着映射到这个统一标签的本库标签的不同原图字节”的张数。直方图里计数的图
+//! 原图只此一处，按统一标签直接相加（同库几个本库标签映射到同一个统一标签时用整组的计数，#147 S24）；
+//! 列出的图先按统一标签去一次重（同一张图上两个本库标签映射到同一个统一标签只算一次），再记成
+//! （统一标签，原图）对，排序去重后计数。不再为每个标签复制一份 SHA-256 字符串。
 
 use super::*;
 use crate::search::fast_hash::FastMap;
@@ -58,88 +58,56 @@ struct Slots<'a> {
     used: Vec<bool>,
 }
 
-/// 与 [`super::aggregate_by_sets`] 结果相同；图或标签数超出 `u32` 时为空，由调用方退回逐个集合。
+/// 与 `count::aggregate_by_sets` 结果相同；编号超出 `u32` 时为空，由调用方退回逐个集合。
 pub(super) fn aggregate(
     catalog: &CatalogInspection,
     sources: &[Source<'_>],
-    hidden: &BTreeSet<String>,
-    safe: bool,
+    lens: &Lens<'_>,
 ) -> Option<Vec<VocabularyTag>> {
-    // 每处图片出现都要一个非零的戳。
-    let occurrences = sources.iter().try_fold(0u32, |sum, s| {
-        sum.checked_add(u32::try_from(s.images.len()).ok()?)
-    })?;
-    occurrences.checked_add(1)?;
-
     let mut catalog_ids = DenseIds::default();
     let mut tables = Vec::with_capacity(sources.len());
+    let mut counts = Vec::<u32>::new();
     for source in sources {
-        let mappings = catalog
-            .mappings
-            .iter()
-            .filter(|m| m.library_id == source.library)
-            .map(|m| (m.local_tag_id.as_str(), m.catalog_id.as_str()))
-            .collect::<FastMap<_, _>>();
+        let slots = count::slots(catalog, source.library, source.vocabulary);
         let mut table = Slots {
             by_local: FastMap::default(),
-            slots: Vec::new(),
-            used: Vec::new(),
+            slots: Vec::with_capacity(slots.len()),
+            used: Vec::with_capacity(slots.len()),
         };
-        for (position, local) in source.vocabulary.tags.iter().enumerate() {
-            if table.by_local.contains_key(local.id.as_str()) {
-                continue;
-            }
-            let Some(&catalog_id) = mappings.get(local.id.as_str()) else {
-                continue;
-            };
+        for &(position, catalog_id) in &slots {
+            let local = source.vocabulary.tags[position].id.as_str();
             let slot = u32::try_from(table.slots.len()).ok()?;
-            table.by_local.insert(local.id.as_str(), slot);
+            table.by_local.insert(local, slot);
             table
                 .slots
                 .push((position, catalog_ids.intern(catalog_id)?));
+            table
+                .used
+                .push(lens.visible(source.tags.counted(local)) > 0);
         }
-        table.used = vec![false; table.slots.len()];
+        // 直方图里计数的图：原图只此一处，按统一标签各算一张（#147 S24）。
+        counts.resize(catalog_ids.count(), 0);
+        for (catalog_id, n) in count::counted(source, &slots, lens) {
+            let id = catalog_ids.get(catalog_id)? as usize;
+            counts[id] = counts[id].checked_add(n)?;
+        }
         tables.push(table);
     }
 
-    // 原图字节编号，以及每个原图出现在几处（到 2 为止）。
+    // 列出的图：原图可能出现在多处，记成（统一标签，原图）对，排序去重后再计数。
     let mut shas = DenseIds::default();
-    let mut sha_of = Vec::with_capacity(sources.len());
-    let mut repeats = Vec::<u8>::new();
-    for source in sources {
-        let mut ids = Vec::with_capacity(source.images.len());
-        for image in source.images {
-            let id = shas.intern(&image.sha256)?;
-            if id as usize == repeats.len() {
-                repeats.push(0);
-            }
-            let seen = &mut repeats[id as usize];
-            *seen = seen.saturating_add(1).min(2);
-            ids.push(id);
-        }
-        sha_of.push(ids);
-    }
-    let mut sealed = vec![false; shas.count()];
-    if safe {
-        for sha in hidden {
-            if let Some(id) = shas.get(sha) {
-                sealed[id as usize] = true;
-            }
-        }
-    }
-
-    let mut counts = vec![0u32; catalog_ids.count()];
     let mut stamps = vec![0u32; catalog_ids.count()];
     let mut shared = Vec::<u64>::new();
     let mut stamp = 0u32;
-    for ((source, table), ids) in sources.iter().zip(&mut tables).zip(&sha_of) {
-        for (image, &sha) in source.images.iter().zip(ids) {
-            if image.deleted || sealed[sha as usize] {
+    for (source, table) in sources.iter().zip(&mut tables) {
+        for (image, tags) in source.listed() {
+            if image.deleted || lens.hides(&image.sha256) {
                 continue;
             }
-            stamp += 1;
-            let repeated = repeats[sha as usize] > 1;
-            for local in &image.tags {
+            // 每张图一个非零的戳。
+            stamp = stamp.checked_add(1)?;
+            let sha = shas.intern(&image.sha256)?;
+            for local in tags {
                 let Some(&slot) = table.by_local.get(local.as_str()) else {
                     continue;
                 };
@@ -149,18 +117,15 @@ pub(super) fn aggregate(
                     continue;
                 }
                 stamps[id as usize] = stamp;
-                if repeated {
-                    shared.push((u64::from(id) << 32) | u64::from(sha));
-                } else {
-                    counts[id as usize] += 1;
-                }
+                shared.push((u64::from(id) << 32) | u64::from(sha));
             }
         }
     }
     shared.sort_unstable();
     shared.dedup();
     for pair in shared {
-        counts[(pair >> 32) as usize] += 1;
+        let id = (pair >> 32) as usize;
+        counts[id] = counts[id].checked_add(1)?;
     }
 
     // 名称、别名与外部对应按资料库顺序、再按词表顺序合并，第一个用到的本库标签打底（同逐个集合）。

@@ -6,6 +6,7 @@ mod images;
 mod order;
 pub(super) use order::WallOrder;
 mod sources;
+mod tag_facts;
 use delta::{LiveRead, Online, read_inventory};
 pub(super) use delta::{Seals, Veto};
 pub(super) use images::Images;
@@ -104,13 +105,8 @@ impl Workspace {
         let mut readers = BTreeMap::new();
         let mut observed = Vec::new();
         let scope = device.safe_mode_scope();
-        for registration in device.libraries() {
-            let result = self.gate.reader(registration, scope).and_then(|library| {
-                let revisions = library
-                    .provider_revision()
-                    .map_err(crate::DeviceLibraryError::Library)?;
-                Ok((library, revisions))
-            });
+        let opened = self.gate.readers(device.libraries(), scope);
+        for (registration, result) in device.libraries().iter().zip(opened) {
             match result {
                 Ok((library, (list, revision))) => {
                     readers.insert(registration.id.clone(), library);
@@ -199,7 +195,28 @@ impl Workspace {
                 inventories.push((position, Inventory::Offline));
             }
         }
-        inventories.extend(read_live(&live, before_live_read)?);
+        // The catalog is inspected beside the live reads, unless the prior snapshot holds it.
+        let catalog_now = catalog.revision()?;
+        let known = self
+            .cache
+            .as_ref()
+            .is_some_and(|c| c.catalog.revision == catalog_now);
+        let (read, early) = std::thread::scope(|scope| {
+            let inspecting = &mut *catalog;
+            let early = (!known)
+                .then(|| {
+                    std::thread::Builder::new().spawn_scoped(scope, move || inspecting.inspect())
+                })
+                .and_then(Result::ok);
+            let read = read_live(&live, before_live_read);
+            let early = early.map(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            });
+            (read, early)
+        });
+        inventories.extend(read?);
         inventories.sort_unstable_by_key(|(position, _)| *position);
 
         // Serialize publishers across Workspace instances. Offline reads, pruning and
@@ -300,6 +317,10 @@ impl Workspace {
                 live,
             }));
         }
+        // List repeated originals on the spare reader while the primary reader rechecks the
+        // revisions. Both the listing and the wall order can overlap the workspace commit.
+        let order = order::Building::start(&providers, self.cache.as_deref(), same_order);
+        let listing = tag_facts::start(&providers, &readers, self.cache.as_deref())?;
         // Reject an inventory assembled across a provider change.
         for (id, reader) in &readers {
             let (_, _, list, revision) = observed
@@ -310,6 +331,14 @@ impl Workspace {
                 return Err(Error::CursorExpired.into());
             }
         }
+        // 所有资料库的旧分组都迁过一遍以后，才决定要不要预置“发色”“瞳色”（#484）。
+        // 有资料库打不开时，它的旧分组还不知道，只当作“还没迁完”：已有分组的决定照样记下。
+        let pending = observed.iter().any(|o| o.1.is_some())
+            || readers.values().any(|l| {
+                l.tag_group_definitions()
+                    .map(|g| !g.is_empty())
+                    .unwrap_or(true)
+            });
         // Staged readers can predate another process adding a library. Check the
         // persisted registrations while this writer can still roll back its prune.
         confirm_registry()?;
@@ -327,22 +356,19 @@ impl Workspace {
         tx.commit()?;
         self.verified_facts.extend(remembered);
         self.snapshot_patches += patched;
-        // 所有资料库的旧分组都迁过一遍以后，才决定要不要预置“发色”“瞳色”（#484）。
-        // 有资料库打不开时，它的旧分组还不知道，只当作“还没迁完”：已有分组的决定照样记下。
-        let pending = observed.iter().any(|o| o.1.is_some())
-            || readers.values().any(|l| {
-                l.tag_group_definitions()
-                    .map(|g| !g.is_empty())
-                    .unwrap_or(true)
-            });
         catalog.ensure_preset_groups(pending)?;
         let catalog_revision = catalog.revision()?;
-        let inspection = match &self.cache {
-            Some(previous) if previous.catalog.revision == catalog_revision => {
+        let inspection = match (&self.cache, early) {
+            (_, Some(Ok(early))) if early.revision == catalog_revision => {
+                std::sync::Arc::new(early)
+            }
+            (Some(previous), _) if previous.catalog.revision == catalog_revision => {
                 previous.catalog.clone()
             }
             _ => std::sync::Arc::new(catalog.inspect()?),
         };
+        // Tags of repeated originals and merged tag groups, which `tag_usage` cannot count.
+        listing.finish(&mut providers, &readers, &inspection)?;
         let key = fingerprint(inspection.revision)?;
         // Revisions alone can repeat on different branches of a restored backup.
         // Bind both index kinds to the live facts, in the same order as their coordinates.
@@ -355,21 +381,7 @@ impl Workspace {
             revision: wall_proof.clone(),
             libraries: providers.iter().map(|p| p.registration.clone()).collect(),
         };
-        let order = self
-            .cache
-            .as_ref()
-            .filter(|old| {
-                same_order
-                    && old.providers.len() == providers.len()
-                    && old.providers.iter().zip(&providers).all(|(a, b)| {
-                        a.registration.library == b.registration.library
-                            && a.registration.unavailable == b.registration.unavailable
-                    })
-            })
-            .map_or_else(
-                || std::sync::Arc::new(WallOrder::new(&providers)),
-                |old| old.order.clone(),
-            );
+        let order = order.finish();
         let snapshot = std::sync::Arc::new(Snapshot {
             order,
             generation,

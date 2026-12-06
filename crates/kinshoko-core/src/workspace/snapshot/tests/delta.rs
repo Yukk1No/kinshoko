@@ -2,7 +2,7 @@
 use super::*;
 use crate::library::{FactSource, RatingFact, TagEdit, TagNamespace, TagRef};
 
-fn import_shade(dir: &std::path::Path, library: &crate::Library, shade: u8) -> String {
+pub(super) fn import_shade(dir: &std::path::Path, library: &crate::Library, shade: u8) -> String {
     let path = dir.join(format!("shade-{shade}.png"));
     RgbaImage::from_pixel(3, 2, Rgba([shade, 40, 50, 255]))
         .save(&path)
@@ -26,23 +26,24 @@ fn raw(library: &crate::Library) -> rusqlite::Connection {
     conn
 }
 
-/// Every fact a provider image carries; tags and folders are compared as sets.
+/// Every fact a provider image carries; folders are compared as sets. Tags: `tags::assert_tags`.
 fn inventory<'a>(
     images: impl IntoIterator<Item = &'a ProviderImage>,
-) -> Vec<(String, Vec<String>, Vec<String>)> {
+) -> Vec<(String, Vec<String>)> {
     images
         .into_iter()
         .map(|image| {
-            let mut tags: Vec<_> = image.tags.iter().cloned().collect();
-            tags.sort();
             let mut folders = image.folders.clone();
             folders.sort();
-            (serde_json::to_string(image).unwrap(), tags, folders)
+            (serde_json::to_string(image).unwrap(), folders)
         })
         .collect()
 }
 
-fn provider<'a>(snapshot: &'a Snapshot, library: &crate::Library) -> &'a std::sync::Arc<Provider> {
+pub(super) fn provider<'a>(
+    snapshot: &'a Snapshot,
+    library: &crate::Library,
+) -> &'a std::sync::Arc<Provider> {
     snapshot
         .providers
         .iter()
@@ -69,15 +70,14 @@ fn refreshed(
     let current = provider(&snapshot, library);
     let full = library.provider_snapshot().unwrap();
     assert_eq!(inventory(&current.images), inventory(&full.images));
+    super::tags::assert_tags(&snapshot, library);
     assert_eq!(current.veto, Veto::of(&full.images));
     // A library without a complete change log has nothing for a delta to continue.
     assert_eq!(current.live.is_some(), full.cursor.is_some());
     if let Some(live) = &current.live {
         assert_eq!(
             live.chunks,
-            wall_index::Chunks::all(&Images::new(full.images.clone()))
-                .unwrap()
-                .chunks
+            wall_index::Chunks::of_rows(&full.images).unwrap().chunks
         );
     }
     let (saved, proof) = wall_index::offline(&workspace.conn, &library.info().id).unwrap();
@@ -180,16 +180,11 @@ fn a_patched_inventory_matches_a_full_read_after_every_kind_of_change() {
         )
         .unwrap();
     let tagged = step("tag decision", &mut workspace, &mut catalog);
-    assert_eq!(
-        provider(&tagged, &library)
-            .images
-            .iter()
-            .find(|i| i.id == b)
-            .unwrap()
-            .tags
-            .iter()
-            .count(),
-        1
+    let facts = provider(&tagged, &library).images.tags();
+    assert!(
+        facts
+            .listed()
+            .any(|(id, tags)| id == b && tags.iter().count() == 1)
     );
 
     library

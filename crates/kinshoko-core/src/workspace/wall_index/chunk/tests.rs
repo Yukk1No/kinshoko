@@ -8,7 +8,6 @@ fn binary_and_legacy_chunks_preserve_the_offline_projection() {
     images[1].id = "絵\0two".into();
     images[0].imported_at = i64::MIN;
     images[1].width = u32::MAX;
-    images[0].tags = ["live tag".to_owned()].into_iter().collect();
     images[0].folders = vec!["live folder".into()];
     let encoded = encode(&images).unwrap();
     assert!(encoded.starts_with(b"KFC1"));
@@ -23,7 +22,7 @@ fn binary_and_legacy_chunks_preserve_the_offline_projection() {
         assert_eq!(before.height, after.height);
         assert_eq!(before.deleted, after.deleted);
         assert_eq!(before.set, after.set);
-        assert!(after.tags.iter().next().is_none() && after.folders.is_empty());
+        assert!(after.folders.is_empty());
     }
     assert_eq!(restored.len(), images.len());
     for end in 0..encoded.len() {

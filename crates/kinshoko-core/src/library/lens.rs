@@ -131,14 +131,20 @@ impl ReferenceLens {
         if !store::is_current(&schema)? {
             return Err(Error::OutdatedLibrary);
         }
-        let readers = store::Readers::open(&db, 1)?;
+        let tracks_eagle_paths = store::tracks_eagle_paths(&schema)?;
+        let has_index = store::has_search_index(&schema)?;
+        let readers = if has_index {
+            store::Readers::current(&db, 1)?
+        } else {
+            store::Readers::open(&db, 1)?
+        };
         Ok(ReferenceLens {
             inner: Arc::new(Inner {
                 root: info.root.clone(),
                 info,
-                writer: store::read_only_writer(&db)?,
+                writer: store::read_only_writer(schema, has_index)?,
                 readers,
-                tracks_eagle_paths: store::tracks_eagle_paths(&schema)?,
+                tracks_eagle_paths,
                 match_cache: Default::default(),
                 text_matches: Default::default(),
                 hub: Default::default(),

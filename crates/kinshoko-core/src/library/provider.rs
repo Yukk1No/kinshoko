@@ -22,7 +22,11 @@ pub(super) struct CachedMembership {
     value: Arc<Membership>,
 }
 
+mod facts;
+mod rows;
 mod tags;
+pub(crate) use facts::{TagDelta, TagFacts, Usage};
+use rows::read_images;
 pub(crate) use tags::ProviderTags;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,8 +47,6 @@ pub(crate) struct ProviderImage {
     pub legacy_adult: bool,
     pub deleted: bool,
     #[serde(skip)]
-    pub tags: ProviderTags,
-    #[serde(skip)]
     pub folders: Vec<String>,
     /// 所在的图集（#418）；旧缓存里没有，按不在图集里算。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -62,9 +64,31 @@ pub(crate) struct ProviderSnapshot {
     pub list_revision: i64,
     pub vocabulary_revision: i64,
     pub images: Vec<ProviderImage>,
+    /// Effective tags of `images`, mostly as `tag_usage` counts (#147 S24).
+    pub tags: TagFacts,
     /// Where the change log stood when the inventory was read; `None` without a complete log.
     pub cursor: Option<ChangeCursor>,
 }
+/// The rating index of an inventory read, stored once the rows are at hand.
+#[derive(Clone, Copy)]
+pub(crate) struct RatingSeed<'a> {
+    library: &'a Library,
+    version: i64,
+}
+
+impl RatingSeed<'_> {
+    pub(crate) fn store(self, snapshot: &ProviderSnapshot) {
+        let ratings = filter::CachedRatings::from_inventory(self.version, snapshot);
+        *self
+            .library
+            .inner
+            .readers
+            .ratings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(ratings);
+    }
+}
+
 impl Library {
     /// A detached legacy library stays read-only. If it has a registered Eagle
     /// source, old writers can move that source without advancing list_revision.
@@ -189,31 +213,62 @@ impl Library {
 
     /// The whole inventory in one read transaction, with the change log position it covers.
     pub(crate) fn provider_snapshot(&self) -> Result<ProviderSnapshot, Error> {
+        let (snapshot, seed) = self.provider_inventory()?;
+        seed.store(&snapshot);
+        Ok(snapshot)
+    }
+
+    /// [`Self::provider_snapshot`] before it seeds the rating index from the rows; the caller
+    /// seeds it, beside other work on the same rows.
+    pub(crate) fn provider_inventory(&self) -> Result<(ProviderSnapshot, RatingSeed<'_>), Error> {
         let mut conn = self.inner.readers.first();
         let tx = conn.transaction()?;
         let version = tx.query_row("PRAGMA main.data_version", [], |r| r.get(0))?;
-        let snapshot = full_snapshot(&tx)?;
+        let snapshot = std::thread::scope(|scope| {
+            // The image sets are read on another connection, beside the rows.
+            let sets = std::thread::Builder::new()
+                .spawn_scoped(scope, || self.image_sets())
+                .ok();
+            full_snapshot(&tx, || {
+                sets?
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+        })?;
         tx.finish()?;
-        *self
-            .inner
-            .readers
-            .ratings
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) =
-            Some(filter::CachedRatings::from_inventory(version, &snapshot));
-        Ok(snapshot)
+        Ok((
+            snapshot,
+            RatingSeed {
+                library: self,
+                version,
+            },
+        ))
+    }
+
+    /// [`rows::Sets`] with the revisions they were read at, from a connection other than the
+    /// first; `None` when there is none to read them on, or the read failed.
+    fn image_sets(&self) -> Option<((i64, i64), rows::Sets)> {
+        let mut conn = self.inner.readers.beside()?;
+        let tx = conn.transaction().ok()?;
+        let at = revisions(&tx).ok()?;
+        Some((at, rows::read_sets(&tx).ok()?))
     }
 
     /// Continue an inventory read at `since` (#147 S7-a). Only the images the change log names
     /// after `since` are read again; the whole inventory is read when the log cannot vouch for
     /// that: no log or a missing trigger, the `since` row trimmed or replaced (a restored file
-    /// that took another branch), a gap, or a barrier row.
-    pub(crate) fn provider_read(&self, since: ChangeCursor) -> Result<ProviderRead, Error> {
+    /// that took another branch), a gap, or a barrier row. `counted` tells whether the rows the
+    /// log names include one the caller's tag histogram counted; then `tag_usage` is read again.
+    pub(crate) fn provider_read(
+        &self,
+        since: ChangeCursor,
+        counted: impl Fn(&BTreeSet<String>) -> bool,
+    ) -> Result<ProviderRead, Error> {
         let mut conn = self.inner.readers.get();
         let tx = conn.transaction()?;
-        let read = match delta(&tx, since)? {
+        let read = match delta(&tx, since, counted)? {
             Some(delta) => ProviderRead::Delta(delta),
-            None => ProviderRead::Full(full_snapshot(&tx)?),
+            None => ProviderRead::Full(full_snapshot(&tx, || None)?),
         };
         tx.finish()?;
         Ok(read)
@@ -296,6 +351,8 @@ pub(crate) struct ProviderDelta {
     pub touched: BTreeSet<String>,
     /// The current rows of the touched images that still exist, newest first.
     pub changed: Vec<ProviderImage>,
+    /// The tags of `changed`, and `tag_usage` if the caller asked for it.
+    pub tags: TagDelta,
     /// How many images the library holds now; a patched inventory must hold as many.
     pub total: usize,
 }
@@ -308,14 +365,26 @@ fn revisions(conn: &rusqlite::Connection) -> Result<(i64, i64), Error> {
     )?)
 }
 
-fn full_snapshot(conn: &rusqlite::Connection) -> Result<ProviderSnapshot, Error> {
+/// `beside`: the image sets read on another connection, used when read at the same revisions.
+fn full_snapshot(
+    conn: &rusqlite::Connection,
+    beside: impl FnOnce() -> Option<((i64, i64), rows::Sets)>,
+) -> Result<ProviderSnapshot, Error> {
     let (list_revision, vocabulary_revision) = revisions(conn)?;
     let cursor = change_cursor(conn)?;
-    let images = read_images(conn, None)?;
+    let mut images = read_images(conn, None)?;
+    let sets = match beside() {
+        Some((at, sets)) if at == (list_revision, vocabulary_revision) => sets,
+        _ => rows::read_sets(conn)?,
+    };
+    rows::with_sets(&mut images, sets);
+    let tags = facts::read_full(conn, &images)?;
+
     Ok(ProviderSnapshot {
         list_revision,
         vocabulary_revision,
         images,
+        tags,
         cursor,
     })
 }
@@ -354,8 +423,15 @@ pub(super) fn changes_since(
     Ok(Some((cursor, touched)))
 }
 
-fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<ProviderDelta>, Error> {
+fn delta(
+    conn: &rusqlite::Connection,
+    since: ChangeCursor,
+    counted: impl Fn(&BTreeSet<String>) -> bool,
+) -> Result<Option<ProviderDelta>, Error> {
     let Some((cursor, touched)) = changes_since(conn, since)? else {
+        return Ok(None);
+    };
+    let Some(tags) = facts::read_delta(conn, since.seq, counted(&touched))? else {
         return Ok(None);
     };
     let (list_revision, vocabulary_revision) = revisions(conn)?;
@@ -367,88 +443,13 @@ fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<Prov
         cursor,
         touched,
         changed,
+        tags,
         total: usize::try_from(total).unwrap_or(usize::MAX),
     }))
 }
 
 /// Inventory rows, newest first: every image, or only those the change log names after `since`.
 /// Sources keep their insertion order either way, since a set is recognized from the first match.
-fn read_images(
-    conn: &rusqlite::Connection,
-    since: Option<i64>,
-) -> Result<Vec<ProviderImage>, Error> {
-    let only = |prefix: &str, column: &str| {
-        since.map_or_else(String::new, |_| {
-            format!(" {prefix} {column} IN (SELECT image_id FROM provider_change WHERE seq > ?1)")
-        })
-    };
-    let args: Vec<i64> = since.into_iter().collect();
-    let mut memberships = tags::Memberships::read(conn, &only("WHERE", "image_id"), &args)?;
-    let mut folders = FastMap::<String, Vec<String>>::default();
-    {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT image_id,folder_id FROM folder_member{}",
-            only("WHERE", "image_id")
-        ))?;
-        for row in stmt.query_map(params_from_iter(&args), |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })? {
-            let (image, folder) = row?;
-            folders.entry(image).or_default().push(folder);
-        }
-    }
-    let mut sources = FastMap::<String, Vec<(String, String, Option<String>)>>::default();
-    {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT image_id,source,location,url FROM image_source WHERE (source GLOB 'pixiv:*' OR url IS NOT NULL){} ORDER BY rowid",
-            only("AND", "image_id")
-        ))?;
-        for row in stmt.query_map(params_from_iter(&args), |r| {
-            Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
-        })? {
-            let (image, record) = row?;
-            sources.entry(image).or_default().push(record);
-        }
-    }
-    let mut stmt = conn.prepare(&format!(
-        "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at FROM image{} ORDER BY seq DESC",
-        rating::effective_image_rank_sql(),
-        only("WHERE", "id")
-    ))?;
-    let images = stmt
-        .query_map(params_from_iter(&args), |r| {
-            let id: String = r.get(0)?;
-            let name = r.get_ref(7)?.as_str()?;
-            let records = sources.remove(&id).unwrap_or_default();
-            let records: Vec<_> = records
-                .iter()
-                .map(|(source, location, url)| super::image_set::SourceRecord {
-                    source,
-                    location,
-                    url: url.as_deref(),
-                })
-                .collect();
-            Ok(ProviderImage {
-                tags: memberships.take(&id),
-                folders: folders.remove(&id).unwrap_or_default(),
-                set: super::image_set::recognize(&records, name),
-                id,
-                sha256: r.get(1)?,
-                seq: r.get(2)?,
-                imported_at: r.get(8)?,
-                width: r.get(3)?,
-                height: r.get(4)?,
-                rating: r
-                    .get::<_, Option<i64>>(5)?
-                    .and_then(ContentRating::from_rank),
-                legacy_adult: false,
-                deleted: r.get(6)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(images)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

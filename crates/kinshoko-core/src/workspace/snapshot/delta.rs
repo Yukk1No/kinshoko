@@ -124,6 +124,7 @@ impl Seals {
         self.0[images::shard(sha)].contains(sha)
     }
 
+    #[cfg(test)]
     pub(in crate::workspace) fn all(&self) -> BTreeSet<String> {
         self.0.iter().flat_map(|s| s.iter().cloned()).collect()
     }
@@ -160,8 +161,14 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
         .prior
         .as_deref()
         .and_then(|p| Some((p, p.live.as_ref()?)));
+    let mut seed = None;
     let full = match prior {
-        Some((prior, live)) => match read.library.provider_read(live.cursor)? {
+        Some((prior, live)) => match read.library.provider_read(live.cursor, |touched| {
+            // A counted row's former tags are known only to `tag_usage` (#147 S24).
+            touched
+                .iter()
+                .any(|id| prior.images.by_id(id).is_some() && !prior.images.tags().is_listed(id))
+        })? {
             ProviderRead::Delta(delta) => {
                 let (cursor, revisions) = (
                     delta.cursor,
@@ -208,18 +215,49 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
             }
             ProviderRead::Full(snapshot) => snapshot,
         },
-        None => read.library.provider_snapshot()?,
+        None => {
+            let (full, rating) = read.library.provider_inventory()?;
+            seed = Some(rating);
+            full
+        }
     };
-    let vocabulary = read.library.shared_vocabulary()?;
+    // The rating index seed and the stored groups only read the rows: they run beside the
+    // vocabulary and the veto.
+    let (vocabulary, veto, chunks) = std::thread::scope(|scope| {
+        let rows = &full;
+        let seeding = seed.and_then(|seed| {
+            std::thread::Builder::new()
+                .spawn_scoped(scope, move || seed.store(rows))
+                .inspect_err(|_| seed.store(rows))
+                .ok()
+        });
+        let staging = std::thread::Builder::new()
+            .spawn_scoped(scope, move || wall_index::Chunks::of_rows(&rows.images))
+            .ok();
+        let vocabulary = read.library.shared_vocabulary();
+        let veto = Veto::of(&full.images);
+        let chunks = match staging {
+            Some(thread) => thread
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            None => wall_index::Chunks::of_rows(&full.images),
+        };
+        if let Some(seeding) = seeding {
+            seeding
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        }
+        (vocabulary, veto, chunks)
+    });
+    let (vocabulary, chunks) = (vocabulary?, chunks?);
     if (full.list_revision, full.vocabulary_revision) != read.revisions
         || vocabulary.revision != read.revisions.1
     {
         return Err(Error::CursorExpired.into());
     }
-    let veto = Veto::of(&full.images);
-    let images = Images::new(full.images);
+    let images = Images::new(full.images).with_tags(full.tags);
     Ok(Online {
-        chunks: wall_index::Chunks::all(&images)?,
+        chunks,
         veto,
         images,
         vocabulary,

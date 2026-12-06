@@ -61,8 +61,12 @@ pub(super) struct Staged {
 }
 
 impl Chunks {
-    pub(super) fn all(images: &snapshot::Images) -> Result<Staged, CatalogError> {
-        Self::default().stage(images.groups())
+    /// The groups of a full read's rows, newest first: the groups [`snapshot::Images`] forms.
+    pub(super) fn of_rows(rows: &[ProviderImage]) -> Result<Staged, CatalogError> {
+        Self::default().stage(
+            rows.chunk_by(|a, b| bucket(a.seq) == bucket(b.seq))
+                .map(|part| (bucket(part[0].seq), part)),
+        )
     }
 
     /// `images` must be newest first; groups outside `keys` keep their digests.

@@ -2,6 +2,7 @@ use super::*;
 
 mod delta;
 mod filters;
+mod tags;
 use crate::library::{ContentRating, ImageEdit, ImportSource};
 use image::{Rgba, RgbaImage};
 

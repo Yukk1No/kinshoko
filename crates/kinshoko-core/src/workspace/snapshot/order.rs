@@ -84,3 +84,47 @@ impl WallOrder {
         }
     }
 }
+
+/// A wall order reused from the prior snapshot, or being built on its own thread from the rows
+/// alone while the snapshot finishes its other parts.
+pub(super) enum Building {
+    Ready(Arc<WallOrder>),
+    Thread(std::thread::JoinHandle<WallOrder>),
+}
+
+impl Building {
+    /// `same_order`: no live inventory moved a row, so the prior order still holds when the
+    /// providers are the same ones in the same state of availability.
+    pub(super) fn start(
+        providers: &[Arc<Provider>],
+        prior: Option<&Snapshot>,
+        same_order: bool,
+    ) -> Self {
+        if let Some(old) = prior.filter(|old| {
+            same_order
+                && old.providers.len() == providers.len()
+                && old.providers.iter().zip(providers).all(|(a, b)| {
+                    a.registration.library == b.registration.library
+                        && a.registration.unavailable == b.registration.unavailable
+                })
+        }) {
+            return Self::Ready(old.order.clone());
+        }
+        let rows = providers.to_vec();
+        match std::thread::Builder::new().spawn(move || WallOrder::new(&rows)) {
+            Ok(thread) => Self::Thread(thread),
+            Err(_) => Self::Ready(Arc::new(WallOrder::new(providers))),
+        }
+    }
+
+    pub(super) fn finish(self) -> Arc<WallOrder> {
+        match self {
+            Self::Ready(order) => order,
+            Self::Thread(thread) => Arc::new(
+                thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            ),
+        }
+    }
+}
