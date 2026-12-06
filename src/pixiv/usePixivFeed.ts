@@ -3,10 +3,9 @@ import type { Feed } from "../bindings/Feed";
 import type { PixivWork } from "../bindings/PixivWork";
 import { subscriptionBrowse } from "../ipc/pixivBrowse";
 import { subscription } from "../bindings/commands/subscription";
-import { useBackendMirror } from "../ipc/useBackendMirror";
 import { isLensChanged } from "../ipc/tagsAndSearch";
 import type { MasonryWallHandle } from "../wall/core";
-import { BrowseOwner, firstPages } from "./firstPage";
+import { BrowseOwner, useFirstPage } from "./firstPage";
 import { dedupe } from "./pixivWallItems";
 
 export type FeedInteraction = {
@@ -51,8 +50,7 @@ export function usePixivFeed(
   const key = feed ? JSON.stringify(feed) : null;
   const ownerUserId = useContext(BrowseOwner);
   const scoped = !!ownerUserId && !!feed;
-  const cacheKey = JSON.stringify({ ownerUserId, safeMode: safe, feed });
-  const snapshot = useBackendMirror(firstPages, cacheKey, scoped);
+  const snapshot = useFirstPage(ownerUserId && feed ? { ownerUserId, safeMode: safe, feed } : null);
   const ready = !scoped || snapshot.value !== null || snapshot.error !== null;
   const cached = useMemo(() => dedupe(snapshot.value?.works ?? []), [snapshot.value]);
   const cachedBatches = useMemo(() => (cached.length ? [cached] : []), [cached]);

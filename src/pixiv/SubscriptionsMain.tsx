@@ -42,8 +42,7 @@ export function SubscriptionsMain({
   const toast = useToast();
   const actions = accountActions((message) => toast.error(message), onStatus);
   const signedIn = status.login.state !== "loggedOut";
-  const accountKey =
-    status.login.state === "loggedOut" ? "" : JSON.stringify([status.login.state, status.login.account.userId]);
+  const accountKey = status.login.state === "loggedOut" ? "" : status.login.account.userId;
   const [firstRun, setFirstRun] = useState(() => !signedIn && !status.signingIn && !firstRunSeen());
   const closeFirstRun = () => {
     markFirstRunSeen();
@@ -120,7 +119,7 @@ function SignedInPixiv({
   const subs = useSubscriptions(safe, `${status.checking}:${status.newCount}`);
   const account = compassAccount({ status, onStatus, onOpenSettings, subscriptions: subs }, density);
   return (
-    <BrowseOwner value={status.login.state === "loggedIn" ? status.login.account.userId || null : null}>
+    <BrowseOwner value={status.login.state === "loggedOut" ? null : status.login.account.userId || null}>
       <PixivDensityContext value={density?.value ?? null}>
         <PixivHome
           safe={safe}

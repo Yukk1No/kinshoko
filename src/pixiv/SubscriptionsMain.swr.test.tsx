@@ -14,9 +14,9 @@ const page = (...ids: string[]): WorksPage => ({
   works: ids.map((id) => work(id, { explicit: id === "2" })),
   next: null,
 });
-const main = (safe: boolean, userId = "1") => (
+const main = (safe: boolean, userId = "1", state: "loggedIn" | "expired" = "loggedIn") => (
   <SubscriptionsMain
-    status={status({ login: { state: "loggedIn", account: { ...account, userId } } })}
+    status={status({ login: { state, account: { ...account, userId } } })}
     safe={safe}
     onStatus={() => {}}
     onOpenSettings={() => {}}
@@ -31,6 +31,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("first page snapshots", () => {
+  it("reports a failed disk read once and still shows the network result", async () => {
+    db.fake.on("subscription_browse", (args) => {
+      if (args.cacheOnly) throw { code: "message", message: "cache-read-error" };
+      return page("3");
+    });
+    const view = render(main(false));
+    await screen.findByRole("option", { name: "作品3，画师" });
+    view.rerender(main(false));
+    expect(await screen.findAllByText(/cache-read-error/)).toHaveLength(1);
+  });
   it("opens the artist's cached works with space reserved for the late profile", async () => {
     db.fake.on("subscriptions", [subscription("s9", "画师", { target: { kind: "pixivArtist", userId: "9" } })]);
     let finishProfile!: (profile: ArtistDetail) => void;
@@ -50,7 +60,7 @@ describe("first page snapshots", () => {
             finishPage = resolve;
           });
     });
-    render(main(false));
+    const view = render(main(false));
     fireEvent.click(within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: "画师" }));
     fireEvent.click(await screen.findByRole("button", { name: "看 画师 的作品" }));
     const cached = await screen.findByRole("option", { name: "作品7，画师" });
@@ -67,6 +77,11 @@ describe("first page snapshots", () => {
     await act(async () => finishPage(page("8")));
     expect(option("7")).toBe(cached);
     expect(option("8")).toBeTruthy();
+    const reads = db.fake.calls("subscription_browse").length;
+    view.rerender(main(false, "1", "expired"));
+    expect(option("7")).toBe(cached);
+    expect(document.querySelector(".pw-artist-hero")).toBe(hero);
+    expect(db.fake.calls("subscription_browse")).toHaveLength(reads);
   });
 
   it("drops a disk read that finishes after logout", async () => {
