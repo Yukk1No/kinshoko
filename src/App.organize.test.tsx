@@ -21,6 +21,83 @@ import type { LibraryTarget } from "./bindings/LibraryTarget";
 describe("整理", () => {
   const card = (id: string) => document.querySelector<HTMLElement>(`[data-id="${id}"]`)!;
 
+  it.each(["subset before retry", "clear before retry", "subset after retry"])(
+    "keeps an artist's new selection when duplicate sources survive a partial stack purge (%s)",
+    async (change) => {
+      const image = (id: string, libraryId: string, imageId: string) => {
+        const local = workspaceCard({ id: imageId, width: 20, height: 20 }, libraryId);
+        const source = { ...local.sources[0], deleted: true };
+        const copy = { ...source, libraryId: "copies", libraryName: "copies", imageId: id };
+        return { ...local, id, sources: id === "b" ? [source] : [source, copy] };
+      };
+      let refreshed = false;
+      const first = image("a", "L1", "same-local-id");
+      const inner = image("b", "L2", "same-local-id");
+      const single = image("c", "L3", "c-local");
+      const survivor = (item: typeof first) =>
+        refreshed ? { ...item, libraryId: "copies", imageId: item.id, sources: item.sources.slice(1) } : item;
+      const status = () => ({
+        revision: refreshed ? "partial" : "fixture-0",
+        libraries: [{ library, unavailable: null }],
+      });
+      let reads = 0;
+      const retry = Promise.withResolvers<[]>();
+      backend(library, clean, {
+        workspace_browse: () => ({
+          cards: [{ ...survivor(first), set: { key: "stack", pages: [survivor(first), inner] } }, survivor(single)],
+          images: 3,
+          total: 2,
+          nextCursor: null,
+          status: status(),
+        }),
+        preview_permanent_delete_batch: ({ targets }: { targets: LibraryTarget[] }) => {
+          reads++;
+          return targets.map(({ libraryId, imageId }) => ({
+            libraryId,
+            preview: { imageIds: [imageId], groups: [], token: `${libraryId}-${reads}` },
+            error: null,
+          }));
+        },
+        permanent_delete_batch: () =>
+          reads === 1 ? [{ libraryId: "L2", error: { code: "deletePreviewStale" } }] : retry.promise,
+      });
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "回收站（全部图库，1 张）" }));
+      await waitFor(() => expect(card("a")).toBeTruthy());
+      fireEvent.click(card("a"));
+      fireEvent.click(card("c"), { ctrlKey: true });
+      fireEvent.contextMenu(card("a"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: /永久删除/ }));
+      const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+      await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+      fireEvent.click(confirm);
+      await waitFor(() =>
+        expect(sent("preview_permanent_delete_batch").at(-1)).toEqual({
+          targets: [{ libraryId: "L2", imageId: "same-local-id" }],
+        }),
+      );
+      refreshed = true;
+      await act(() => emit("workspace-changed", status()));
+      await waitFor(() => {
+        expect(card("a").getAttribute("aria-selected")).toBe("true");
+        expect(card("c").getAttribute("aria-selected")).toBe("true");
+        expect(confirm).toHaveProperty("disabled", false);
+      });
+      if (change === "subset after retry") {
+        fireEvent.click(confirm);
+        await waitFor(() => expect(sent("permanent_delete_batch")).toHaveLength(2));
+      }
+      fireEvent.click(card("c"));
+      if (change === "clear before retry") fireEvent.click(card("c"), { ctrlKey: true });
+      const selected = change !== "clear before retry";
+      expect(card("c").getAttribute("aria-selected")).toBe(String(selected));
+      if (change !== "subset after retry") fireEvent.click(confirm);
+      await act(async () => retry.resolve([]));
+      expect(sent("permanent_delete_batch")).toHaveLength(change === "subset after retry" ? 2 : 1);
+      expect(card("c").getAttribute("aria-selected")).toBe(String(selected));
+    },
+  );
+
   it.each([false, true])(
     "retries only the stale library after a partial purge and workspace pruning (replace selection=%s)",
     async (replaceSelection) => {
