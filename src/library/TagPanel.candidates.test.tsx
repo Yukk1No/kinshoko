@@ -4,7 +4,13 @@ import type { TagLabel } from "../bindings/TagLabel";
 import { fakeBackend } from "../test/backend";
 import { parseTyped, TagPanel } from "./TagPanel";
 
-const tag = (id: string, name: string): TagLabel => ({ id, namespace: "general", name, untranslated: false, hasExternal: true });
+const tag = (id: string, name: string): TagLabel => ({
+  id,
+  namespace: "general",
+  name,
+  untranslated: false,
+  hasExternal: true,
+});
 
 // 添加标签的候选（设计系统 Combobox）：已经有的标签不列，但不能占掉候选的名额。
 it("已经有的标签排在前面时，仍列满其余匹配的标签", async () => {

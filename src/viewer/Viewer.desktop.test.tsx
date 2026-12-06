@@ -215,7 +215,10 @@ describe("查看器标题行与 dock（#98）", () => {
   beforeEach(() => {
     Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 800));
-    backend = fakeBackend.typed({ image: { ...testImageDetail("a"), originalName: "晨光练习_04.png" }, pin_reference: null });
+    backend = fakeBackend.typed({
+      image: { ...testImageDetail("a"), originalName: "晨光练习_04.png" },
+      pin_reference: null,
+    });
   });
   const pins = () => backend.calls("pin_reference").map((c) => c.args);
 
