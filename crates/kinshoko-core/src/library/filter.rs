@@ -28,7 +28,7 @@ mod compact_tests;
 mod rating_index;
 
 pub(super) use rating_index::CachedRatings;
-use rating_index::{LIVE_BIT, RatingIndex, combine, include_identity};
+use rating_index::{RatingIndex, include_identity};
 
 pub(crate) enum MatchIds {
     Listed(Arc<BTreeSet<String>>),

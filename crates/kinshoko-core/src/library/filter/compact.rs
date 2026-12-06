@@ -5,6 +5,7 @@
 //! rating reads the index's rating bits. Image IDs from SQL map to slots through the
 //! index, so no ID set is built. Free text keeps the SQL path.
 
+use super::rating_index::{LIVE_BIT, combine};
 use super::*;
 
 /// One condition: any of these, or none of them when `negate`.
