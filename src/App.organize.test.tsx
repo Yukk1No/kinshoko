@@ -19,6 +19,47 @@ import type { Args } from "./test/backend";
 describe("整理", () => {
   const card = (id: string) => document.querySelector<HTMLElement>(`[data-id="${id}"]`)!;
 
+  it.each([
+    { batch: false, when: "before" },
+    { batch: false, when: "after" },
+    { batch: true, when: "before" },
+    { batch: true, when: "after" },
+  ])(
+    "keeps the replacement selection when it changes $when a context-menu purge is confirmed (batch=$batch)",
+    async ({ batch, when }) => {
+      const items = [...page.cards, { ...page.cards[0], id: "c" }];
+      const ids = batch ? ["a", "b"] : ["a"];
+      const response = Promise.withResolvers<null | []>();
+      const preview = { imageIds: ids, groups: [], token: "preview" };
+      const command = batch ? "permanent_delete_batch" : "permanent_delete";
+      backend(library, clean, {
+        workspace_browse: () => wallPage({ ...page, total: items.length, cards: items, nextCursor: null }),
+        preview_permanent_delete: preview,
+        preview_permanent_delete_batch: [{ libraryId: "L1", preview, error: null }],
+        [command]: () => response.promise,
+      });
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "回收站（全部图库，1 张）" }));
+      await waitFor(() => expect(card("c")).toBeTruthy());
+      fireEvent.click(card("a"));
+      if (batch) fireEvent.click(card("b"), { ctrlKey: true });
+      fireEvent.contextMenu(card("a"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "永久删除…" }));
+      const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+      await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+      if (when === "after") {
+        fireEvent.click(confirm);
+        await waitFor(() => expect(sent(command)).toHaveLength(1));
+      }
+      fireEvent.click(card("c"));
+      await waitFor(() => expect(card("c").getAttribute("aria-selected")).toBe("true"));
+      if (when === "before") fireEvent.click(confirm);
+      await act(async () => response.resolve(batch ? [] : null));
+      expect(sent(command)).toHaveLength(when === "after" ? 1 : 0);
+      expect(card("c").getAttribute("aria-selected")).toBe("true");
+    },
+  );
+
   it("核对文件夹成员期间改为单选另一张，旧悬浮栏不能再移出或清空选择", async () => {
     const items = [...page.cards, { ...page.cards[0], id: "c" }];
     const fake = backend(library, clean, {

@@ -433,6 +433,78 @@ mod tests {
     }
 
     #[test]
+    fn empty_trash_preview_only_names_currently_visible_images_and_groups() {
+        use kinshoko_core::desktop::{CaptureHistory, SavedPin};
+        use kinshoko_core::library::ReferenceImage;
+        use kinshoko_core::reference_groups::Desk;
+
+        let fixture = fixture();
+        let dir = fixture._dir.path();
+        let state = fixture.app.state::<LibraryState>();
+        let a = &fixture.library_id;
+        let groups = ReferenceGroups::open(&dir.join("groups")).unwrap();
+        let mut history = CaptureHistory::open(&dir.join("captures")).unwrap();
+        let mut desk = Desk::open(dir, groups.clone(), &mut history).unwrap();
+        let hidden = &fixture.ids[0];
+        let visible = &fixture.ids[1];
+        let image = ReferenceImage {
+            id: hidden.clone(),
+            width: 4,
+            height: 4,
+            sealed: false,
+        };
+        let pin = SavedPin::reference("sample", a, &image, None, Default::default()).unwrap();
+        desk.pin(pin, &mut history).unwrap();
+        desk.flush().unwrap();
+        fixture.app.manage(crate::desktop::DesktopState::new(
+            history,
+            desk,
+            groups.clone(),
+        ));
+        let writer = state
+            .session
+            .with_libraries(|device| device.switch(a))
+            .unwrap();
+        writer
+            .edit(std::slice::from_ref(visible), &[ImageEdit::Delete])
+            .unwrap();
+        let preview = || run(preview_empty_trash(fixture.handle(), a.clone())).unwrap();
+        let before = preview();
+        assert_eq!(before.image_ids.len(), 2);
+        assert_eq!(before.groups[0].image_ids, [hidden.clone()]);
+
+        let other = state
+            .session
+            .with_libraries(|device| device.create(&dir.join("B"), "B"))
+            .unwrap();
+        let imported = other
+            .import(ImportSource {
+                paths: vec![dir.join("10.png")],
+            })
+            .wait();
+        let copy = imported.items[0].outcome.image_id().unwrap().to_owned();
+        other.set_safe_mode(false);
+        other
+            .edit(
+                &[copy],
+                &[ImageEdit::SetRating {
+                    rating: kinshoko_core::library::ContentRating::Explicit,
+                }],
+            )
+            .unwrap();
+        let after = preview();
+        assert_eq!(after.image_ids, [visible.clone()]);
+        assert!(after.groups.is_empty());
+        let expected = run(preview_permanent_delete(
+            fixture.handle(),
+            a.clone(),
+            vec![visible.clone()],
+        ))
+        .unwrap();
+        assert_eq!(after, expected);
+    }
+
+    #[test]
     fn deletion_rechecks_workspace_membership_after_a_preview() {
         let fixture = fixture();
         let state = fixture.app.state::<LibraryState>();
