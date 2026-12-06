@@ -1,4 +1,6 @@
 use super::*;
+mod frozen;
+use frozen::SelectionFacts;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -39,7 +41,8 @@ impl BrowseRow {
 
 /// The order and source decisions are shared by every page. DTOs are created
 /// only for the requested window (or for an explicit whole-result selection).
-pub(super) struct BrowseResult {
+pub(in crate::workspace) struct BrowseResult {
+    facts: SelectionFacts,
     snapshot: Arc<Snapshot>,
     providers: Vec<ProviderMatch>,
     rows: Vec<BrowseRow>,
@@ -54,8 +57,10 @@ impl BrowseResult {
         providers: Vec<ProviderMatch>,
         rows: Vec<BrowseRow>,
     ) -> Self {
-        let images = rows.iter().map(|row| row.pages().len()).sum();
+        let facts = SelectionFacts::new(&snapshot, &rows);
+        let images = facts.images;
         Self {
+            facts,
             snapshot,
             providers,
             rows,
@@ -260,8 +265,8 @@ impl BrowseResult {
             cards,
         ))
     }
-    pub(super) fn review(&self, ids: &HashSet<String>) -> Vec<WorkspaceCard> {
-        let positions = self.positions.get_or_init(|| {
+    fn source_positions(&self) -> &HashMap<Source, (usize, usize)> {
+        self.positions.get_or_init(|| {
             self.rows
                 .iter()
                 .enumerate()
@@ -272,7 +277,10 @@ impl BrowseResult {
                         .map(move |(p, &source)| (source, (r, p)))
                 })
                 .collect()
-        });
+        })
+    }
+    pub(super) fn review(&self, ids: &HashSet<String>) -> Vec<WorkspaceCard> {
+        let positions = self.source_positions();
         let mut hits: Vec<_> = ids
             .iter()
             .filter_map(|id| {

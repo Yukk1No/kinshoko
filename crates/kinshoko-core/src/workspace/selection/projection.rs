@@ -1,6 +1,7 @@
 use super::*;
 
 impl FrozenSelection {
+    #[cfg(test)]
     pub(in crate::workspace) fn fresh_handle(&self) -> Self {
         let handle = SelectionHandle::new();
         Self {
@@ -10,6 +11,7 @@ impl FrozenSelection {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::workspace) fn push_row(&mut self, card: WorkspaceCard) -> Result<(), Error> {
         if let Some(set) = card.set {
             let stacked = set.pages.len() > 1;
@@ -23,6 +25,7 @@ impl FrozenSelection {
         Ok(())
     }
 
+    #[cfg(test)]
     fn push_page(&mut self, page: WorkspaceCard, stacked: bool) -> Result<(), Error> {
         let shown = page
             .sources
@@ -43,7 +46,7 @@ impl FrozenSelection {
         )
     }
 
-    fn append(
+    pub(super) fn append(
         &mut self,
         target: WorkspaceSourceTarget,
         unavailable: bool,
@@ -112,6 +115,7 @@ impl FrozenSelection {
     /// Recheck the exact original source. Never substitute a copy from another library.
     /// Repack the visible rows: even a cursor offset or an empty row must not count sealed pages.
     pub(super) fn refresh(&mut self, snapshot: &Snapshot, safe: bool) {
+        self.materialize();
         let mut changed = false;
         for group in &mut self.libraries {
             let offline = snapshot
@@ -237,6 +241,7 @@ impl SelectionView<'_> {
         excluded: &[&str],
         included: &[WorkspaceSourceTarget],
     ) -> Result<(), Error> {
+        self.0.materialize();
         // Validate capacity before changing the selection, even if every include is new.
         if included.len() > (u32::MAX as usize - self.0.leaves.len()) {
             return Err(Error::InvalidCursor);
@@ -319,6 +324,14 @@ impl SelectionView<'_> {
                 image_ids: Vec::with_capacity(library.count),
             })
             .collect();
+        if let Some(browse) = &frozen.browse {
+            browse.visit(|registration, image, _, _, _, _| {
+                batches[frozen.library_slots[&registration.library.id]]
+                    .image_ids
+                    .push(image.id.clone());
+            });
+            return batches;
+        }
         for (i, leaf) in frozen.leaves.iter().enumerate() {
             if frozen.selected[i] {
                 batches[leaf.library].image_ids.push(leaf.image_id.clone());
@@ -334,19 +347,15 @@ impl SelectionView<'_> {
     }
 
     pub fn contains_ids(&self, ids: &[&str]) -> Vec<bool> {
-        ids.iter()
-            .map(|id| {
-                self.0
-                    .by_id
-                    .get(*id)
-                    .is_some_and(|&i| self.0.selected[i as usize])
-            })
-            .collect()
+        ids.iter().map(|id| self.0.contains(id)).collect()
     }
 
     /// A collapsed row is fully selected when every visible page is selected.
     /// Reordered live pages should ask by byte identity via contains_ids.
     pub fn contains_rows(&self, rows: &[usize]) -> Vec<bool> {
+        if let Some(browse) = &self.0.browse {
+            return rows.iter().map(|&r| r < browse.row_count()).collect();
+        }
         rows.iter()
             .map(|&row| {
                 self.0
@@ -358,6 +367,7 @@ impl SelectionView<'_> {
 
     /// Idempotent leaf edits within the frozen query. Includes win overlaps.
     pub fn apply_delta(&mut self, excluded: &[&str], included: &[&str]) {
+        self.0.materialize();
         let mut changed = false;
         for (ids, selected) in [(excluded, false), (included, true)] {
             for id in ids {
@@ -382,6 +392,7 @@ impl SelectionView<'_> {
         if revision != self.0.revision {
             return Err(Error::CursorExpired);
         }
+        self.0.materialize();
         let start = self
             .0
             .span(anchor.min(target))
@@ -433,6 +444,15 @@ impl SelectionView<'_> {
             }
             None => (0, f.disappeared),
         };
+        if let Some(rows) = &f.browse {
+            let (targets, offline, next) =
+                rows.targets(offset, limit.clamp(1, 4096), destination.map(|(_, id)| id));
+            return Ok(ActionChunk {
+                targets,
+                skipped: skipped + offline,
+                next: next.map(|i| f.continuation(i)),
+            });
+        }
         let mut selected = f
             .leaves
             .iter()

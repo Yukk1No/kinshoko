@@ -6,6 +6,7 @@ use crate::session::{Grant, VisibilityPermit, WorkspaceLensError, WorkspaceSessi
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
+mod deferred;
 mod projection;
 pub use projection::SelectionView;
 mod request;
@@ -116,6 +117,7 @@ struct Leaf {
 /// and one byte identity shared with the lookup table, regardless of its number of copies.
 #[derive(Clone)]
 pub(super) struct FrozenSelection {
+    browse: Option<Arc<browse::BrowseResult>>,
     handle: SelectionHandle,
     revision: SelectionHandle,
     leaves: Arc<Vec<Leaf>>,
@@ -141,6 +143,7 @@ impl Default for FrozenSelection {
     fn default() -> Self {
         let handle = SelectionHandle::new();
         Self {
+            browse: None,
             handle,
             revision: handle,
             leaves: Default::default(),
@@ -347,9 +350,7 @@ impl WorkspaceSession {
             };
             entry.frozen.refresh(&snapshot, grant.on());
             for i in 0..entry.frozen.leaves.len() {
-                if entry.frozen.selected[i]
-                    && !matched.by_id.contains_key(&entry.frozen.leaves[i].id)
-                {
+                if entry.frozen.selected[i] && !matched.contains(&entry.frozen.leaves[i].id) {
                     entry.frozen.set(i, false);
                 }
             }

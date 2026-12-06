@@ -5,7 +5,8 @@ mod matches;
 use matches::{Matches, TrackedFilters};
 
 mod result;
-use result::{BrowseResult, BrowseRow, ProviderMatch, Source};
+pub(super) use result::BrowseResult;
+use result::{BrowseRow, ProviderMatch, Source};
 
 /// 最近几组排好的浏览结果，键与游标里的相同（#288）：同一组结果翻页、从头重读只切片。
 /// 键里含修订号、范围与条件，修订号一变旧结果就再也取不到，不需要另外失效。留几组而不是一组，
@@ -15,13 +16,11 @@ pub(super) struct BrowseCache {
     small: ResultHistory,
     large: ResultHistory,
     builds: usize,
-    frozen: Option<(std::sync::Weak<BrowseResult>, selection::FrozenSelection)>,
 }
 type ResultHistory = std::collections::VecDeque<(String, std::sync::Arc<BrowseResult>)>;
 
 impl BrowseCache {
     pub(super) fn clear_results(&mut self) {
-        self.frozen = None;
         self.small.clear();
         self.large.clear();
     }
@@ -68,21 +67,7 @@ impl Workspace {
             query,
             safe,
         )?;
-        let frozen = if let Some((rows, template)) = &self.browse_cache.frozen
-            && rows.ptr_eq(&std::sync::Arc::downgrade(&matched.rows))
-        {
-            template.fresh_handle()
-        } else {
-            let mut template = selection::FrozenSelection::default();
-            for offset in (0..matched.rows.len()).step_by(128) {
-                for row in matched.rows.window(offset, 128) {
-                    template.push_row(row)?;
-                }
-            }
-            let frozen = template.fresh_handle();
-            self.browse_cache.frozen = Some((std::sync::Arc::downgrade(&matched.rows), template));
-            frozen
-        };
+        let frozen = selection::FrozenSelection::from_browse(matched.rows.clone())?;
         if self.snapshot(device, catalog)?.generation != snapshot.generation {
             return Err(Error::CursorExpired.into());
         }

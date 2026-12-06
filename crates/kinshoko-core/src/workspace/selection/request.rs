@@ -44,6 +44,7 @@ impl FrozenSelection {
         match seed {
             SelectionSeed::All => {}
             SelectionSeed::Ids { ids } => {
+                self.materialize();
                 self.selected.fill(false);
                 self.counts = Counts::default();
                 for library in &mut self.libraries {
@@ -209,6 +210,35 @@ mod tests {
             s.selection_page(grant, one.handle, &[], &[]),
             Err(WorkspaceLensError::CursorExpired)
         ));
+    }
+
+    #[test]
+    fn select_all_and_first_action_borrow_the_confirmed_browse_order() {
+        let f = Fixture::new();
+        let lib = f.library("photos");
+        f.import(&lib, 1);
+        f.import(&lib, 2);
+        let grant = f.session.grant();
+        let selection = f
+            .session
+            .freeze_selection(grant, &Fixture::query())
+            .unwrap();
+        let page = f
+            .session
+            .resolve_for_action(grant, selection, None, 1, |c| c)
+            .unwrap();
+        assert_eq!(page.targets.len(), 1);
+        assert!(page.next.is_some());
+        f.session
+            .with_frozen_selection(grant, selection, |v| {
+                assert_eq!(v.summary().count, 2);
+                assert_eq!(v.contains_ids(&[&page.targets[0].content_id]), [true]);
+                assert!(v.0.browse.is_some());
+                assert!(v.0.leaves.is_empty());
+                assert!(v.0.selected.is_empty());
+                Ok(())
+            })
+            .unwrap();
     }
 
     #[test]

@@ -169,11 +169,14 @@ it("焦点在托盘里时 Ctrl+A 只选中这一摞的全部页", async () => {
 
 it("replaces a frozen selection with just the open tray on Ctrl+A", async () => {
   const result = browse(true);
-  const fixture = frozenFixture(() => [...result.cards, page("unloaded")]);
+  const cards = [...result.cards, ...Array.from({ length: 200 }, (_, i) => page(String(i)))];
+  const fixture = frozenFixture(() => [...cards, page("unloaded")]);
   const backend = fakeBackend.typed({
     ...fixture,
     workspace_browse: ({ query }) =>
-      query.cursor ? new Promise<WorkspacePage>(() => {}) : { ...result, images: 6, total: 4, nextCursor: "later" },
+      query.cursor
+        ? new Promise<WorkspacePage>(() => {})
+        : { ...result, cards, images: cards.length + 3, total: cards.length + 1, nextCursor: "later" },
   });
   const onSelection = vi.fn();
   render(<Harness onSelection={onSelection} />);
