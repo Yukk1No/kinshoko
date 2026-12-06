@@ -4,42 +4,20 @@
 //! 应用壳的装配路径另在 `src-tauri/src/library.rs` 的测试里覆盖。
 
 use std::collections::HashMap;
-use std::path::Path;
 
-use image::RgbaImage;
 use kinshoko_core::Library;
 use kinshoko_core::approx::BuiltinApproxTable;
 use kinshoko_core::library::{
-    FactSource, ImportOutcome, ImportSource, SourceTag, TagAlias, TagEdit, TagLabel, TagNamespace,
-    TagRef, TagTranslation, TagTranslations,
+    FactSource, SourceTag, TagAlias, TagEdit, TagLabel, TagNamespace, TagRef, TagTranslation,
+    TagTranslations,
 };
 use kinshoko_core::search::Search;
 
-const ZH: &str = "zh-CN";
+#[path = "support/library.rs"]
+mod support_library;
+use support_library::library_with_images;
 
-fn library_with_images(dir: &Path, n: u8) -> (Library, Vec<String>) {
-    let library = Library::create(&dir.join("lib"), "库").unwrap();
-    let paths: Vec<_> = (0..n)
-        .map(|i| {
-            let path = dir.join(format!("in/{i}.png"));
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            RgbaImage::from_fn(4, 4, |x, y| image::Rgba([i, x as u8, y as u8, 255]))
-                .save(&path)
-                .unwrap();
-            path
-        })
-        .collect();
-    let report = library.import(ImportSource { paths }).wait();
-    let ids = report
-        .items
-        .into_iter()
-        .map(|item| match item.outcome {
-            ImportOutcome::Imported { image_id } => image_id,
-            other => panic!("未导入：{other:?}"),
-        })
-        .collect();
-    (library, ids)
-}
+const ZH: &str = "zh-CN";
 
 fn model_tags(library: &Library, image_id: &str, tags: &[(TagNamespace, &str)]) {
     let tags: Vec<_> = tags

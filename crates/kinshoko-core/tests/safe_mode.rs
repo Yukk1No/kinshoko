@@ -6,14 +6,14 @@ use std::collections::BTreeSet;
 use kinshoko_core::Library;
 use kinshoko_core::approx::{ApproxRelation, BuiltinApproxTable};
 use kinshoko_core::library::{
-    BrowseQuery, BrowseScope, ContentRating, Error, FactSource, ImageEdit, LibraryEvent,
-    RatingFact, TagAlias, TagEdit, TagNamespace, TagRef,
+    BrowseQuery, BrowseScope, ContentRating, Error, ImageEdit, LibraryEvent, TagAlias, TagEdit,
+    TagNamespace, TagRef,
 };
 use kinshoko_core::search::{ConditionInput, Search, SearchInput, TermInput};
 
 #[path = "support/library.rs"]
 mod support_library;
-use support_library::import_seeded;
+use support_library::{import_seeded, rate_by_model as rate};
 
 use crate::legacy_tag_groups::insert_tag_group;
 
@@ -32,19 +32,6 @@ struct Fixture {
     trashed_explicit: String,
     trashed_general: String,
     folder: String,
-}
-
-fn rate(library: &Library, id: &str, rating: ContentRating) {
-    library
-        .replace_source_rating(
-            &FactSource::model("test"),
-            id,
-            Some(RatingFact {
-                rating,
-                score: Some(0.9),
-            }),
-        )
-        .unwrap();
 }
 
 fn named(name: &str) -> TagRef {

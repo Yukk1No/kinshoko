@@ -56,39 +56,72 @@ fn a_fresh_install_starts_at_login_and_uses_snipaste_style_function_keys() {
     assert_eq!(settings.shortcut(ShortcutAction::HideAllPins), Some("F4"));
 }
 
+/// 开关类设置：新装时的默认值，改成另一边后重启仍记得。
 #[test]
-fn turning_autostart_off_is_remembered_after_restart() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut settings = AppSettings::open(dir.path()).unwrap();
+fn each_switch_has_its_fresh_install_default_and_a_change_is_remembered_after_restart() {
+    type Get = fn(&AppSettings) -> bool;
+    type Set = fn(&mut AppSettings, bool) -> Result<(), kinshoko_core::SettingsError>;
+    let switches: [(&str, bool, Get, Set); 7] = [
+        (
+            "开机自启",
+            true,
+            AppSettings::autostart,
+            AppSettings::set_autostart,
+        ),
+        (
+            "订阅",
+            true,
+            AppSettings::subscriptions,
+            AppSettings::set_subscriptions,
+        ),
+        (
+            "安全模式",
+            true,
+            AppSettings::safe_mode,
+            AppSettings::set_safe_mode,
+        ),
+        // 近似对应的来源标记。
+        (
+            "来源标记",
+            false,
+            AppSettings::show_approx_source,
+            AppSettings::set_show_approx_source,
+        ),
+        // 默认切换安全模式即清空选择。
+        (
+            "切换安全模式时保留选择",
+            false,
+            AppSettings::keep_selection_on_safe_mode,
+            AppSettings::set_keep_selection_on_safe_mode,
+        ),
+        // #239：钉图常驻阴影；浅色细线只在画师打开“增强钉图边缘”后才加。
+        (
+            "增强钉图边缘",
+            false,
+            AppSettings::pin_edge_contrast,
+            AppSettings::set_pin_edge_contrast,
+        ),
+        (
+            "详情面板",
+            false,
+            AppSettings::inspector_open,
+            AppSettings::set_inspector_open,
+        ),
+    ];
+    for (name, default, get, set) in switches {
+        let dir = tempfile::tempdir().unwrap();
+        let mut settings = AppSettings::open(dir.path()).unwrap();
+        assert_eq!(get(&settings), default, "{name} 的默认值");
 
-    settings.set_autostart(false).unwrap();
-    drop(settings);
+        set(&mut settings, !default).unwrap();
+        drop(settings);
 
-    assert!(!AppSettings::open(dir.path()).unwrap().autostart());
-}
-
-#[test]
-fn subscriptions_are_on_after_a_fresh_install_and_turning_them_off_is_remembered() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut settings = AppSettings::open(dir.path()).unwrap();
-    assert!(settings.subscriptions());
-
-    settings.set_subscriptions(false).unwrap();
-    drop(settings);
-
-    assert!(!AppSettings::open(dir.path()).unwrap().subscriptions());
-}
-
-#[test]
-fn safe_mode_is_on_after_a_fresh_install_and_turning_it_off_is_remembered() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut settings = AppSettings::open(dir.path()).unwrap();
-    assert!(settings.safe_mode());
-
-    settings.set_safe_mode(false).unwrap();
-    drop(settings);
-
-    assert!(!AppSettings::open(dir.path()).unwrap().safe_mode());
+        assert_eq!(
+            get(&AppSettings::open(dir.path()).unwrap()),
+            !default,
+            "{name} 重启后"
+        );
+    }
 }
 
 #[test]
@@ -187,50 +220,6 @@ fn choosing_automatic_replaces_a_tagging_model_saved_by_an_older_version() {
         AppSettings::open(dir.path()).unwrap().tagging_device(),
         None
     );
-}
-
-#[test]
-fn showing_where_similar_tags_come_from_is_off_until_turned_on_and_then_remembered() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut settings = AppSettings::open(dir.path()).unwrap();
-    assert!(!settings.show_approx_source(), "来源标记默认不显示");
-
-    settings.set_show_approx_source(true).unwrap();
-    drop(settings);
-
-    assert!(AppSettings::open(dir.path()).unwrap().show_approx_source());
-}
-
-#[test]
-fn toggling_safe_mode_clears_the_selection_until_the_artist_asks_to_keep_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut settings = AppSettings::open(dir.path()).unwrap();
-    assert!(
-        !settings.keep_selection_on_safe_mode(),
-        "默认切换即清空选择"
-    );
-
-    settings.set_keep_selection_on_safe_mode(true).unwrap();
-    drop(settings);
-
-    assert!(
-        AppSettings::open(dir.path())
-            .unwrap()
-            .keep_selection_on_safe_mode()
-    );
-}
-
-#[test]
-fn the_pin_edge_contrast_is_off_until_the_artist_turns_it_on_and_then_remembered() {
-    // #239：钉图常驻阴影；浅色细线只在画师打开“增强钉图边缘”后才加。
-    let dir = tempfile::tempdir().unwrap();
-    let mut settings = AppSettings::open(dir.path()).unwrap();
-    assert!(!settings.pin_edge_contrast());
-
-    settings.set_pin_edge_contrast(true).unwrap();
-    drop(settings);
-
-    assert!(AppSettings::open(dir.path()).unwrap().pin_edge_contrast());
 }
 
 #[test]
@@ -438,18 +427,6 @@ fn the_details_panel_width_is_unset_until_the_artist_drags_it_and_then_remembere
         AppSettings::open(dir.path()).unwrap().inspector_width(),
         Some(412)
     );
-}
-
-#[test]
-fn the_details_panel_starts_closed_and_remembers_what_the_artist_chose() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut settings = AppSettings::open(dir.path()).unwrap();
-    assert!(!settings.inspector_open());
-
-    settings.set_inspector_open(true).unwrap();
-    drop(settings);
-
-    assert!(AppSettings::open(dir.path()).unwrap().inspector_open());
 }
 
 #[test]

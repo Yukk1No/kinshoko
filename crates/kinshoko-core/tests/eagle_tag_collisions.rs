@@ -3,14 +3,15 @@
 #[path = "support/eagle.rs"]
 #[allow(dead_code)]
 mod eagle;
+use eagle::import_fixture as import;
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use kinshoko_core::Library;
 use kinshoko_core::library::{
-    ExternalVocabulary, ImportOutcome, ImportSource, TagAlias, TagEdit, TagNamespace, TagRef,
-    TagTranslation, TagTranslations,
+    ExternalVocabulary, ImportSource, TagAlias, TagEdit, TagNamespace, TagRef, TagTranslation,
+    TagTranslations,
 };
 use serde_json::json;
 
@@ -24,23 +25,6 @@ fn fixture(dir: &Path, tags: &[&[&str]]) -> eagle::EagleFixture {
         fixture.save_item(i);
     }
     fixture
-}
-
-fn import(library: &Library, fixture: &eagle::EagleFixture) -> Vec<String> {
-    library
-        .import(ImportSource {
-            paths: vec![fixture.root.clone()],
-        })
-        .wait()
-        .items
-        .into_iter()
-        .filter_map(|item| match item.outcome {
-            ImportOutcome::Imported { image_id } | ImportOutcome::Merged { image_id } => {
-                Some(image_id)
-            }
-            _ => None,
-        })
-        .collect()
 }
 
 fn vocabulary() -> ExternalVocabulary {

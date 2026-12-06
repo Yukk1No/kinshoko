@@ -2,8 +2,12 @@
 //! 两者都随钉图状态保存，重新打开后恢复。
 
 use kinshoko_core::desktop::{
-    CaptureHistory, MIN_OPACITY, PinContent, PinStore, Placement, SavedPin, ScreenRect, Screenshot,
+    CaptureHistory, MIN_OPACITY, PinContent, PinStore, Placement, SavedPin, Screenshot,
 };
+
+#[path = "support/screen.rs"]
+mod screen;
+use screen::rect;
 
 fn pin(id: &str, capture_id: &str) -> SavedPin {
     SavedPin {
@@ -22,15 +26,6 @@ fn pin(id: &str, capture_id: &str) -> SavedPin {
         opacity: 1.0,
         locked: false,
         member: None,
-    }
-}
-
-fn rect(x: i32, y: i32, width: u32, height: u32) -> ScreenRect {
-    ScreenRect {
-        x,
-        y,
-        width,
-        height,
     }
 }
 

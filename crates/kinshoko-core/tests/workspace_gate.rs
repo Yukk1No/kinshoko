@@ -4,14 +4,14 @@
 use std::sync::Arc;
 
 use image::{Rgba, RgbaImage};
-use kinshoko_core::library::{ContentRating, ImageEdit, SafeModeScope};
+use kinshoko_core::library::{ContentRating, SafeModeScope};
 use kinshoko_core::tag_catalog::TagCatalog;
 use kinshoko_core::workspace::{ImageGate, Workspace, WorkspaceQuery, WorkspaceScope};
 use kinshoko_core::{DeviceLibraries, Library};
 
 #[path = "support/library.rs"]
 mod support_library;
-use support_library::import_one;
+use support_library::{import_one, set_rating as rate};
 
 fn png(dir: &std::path::Path, red: u8) -> std::path::PathBuf {
     let path = dir.join(format!("{red}.png"));
@@ -19,13 +19,6 @@ fn png(dir: &std::path::Path, red: u8) -> std::path::PathBuf {
         .save(&path)
         .unwrap();
     path
-}
-
-fn rate(library: &Library, id: &str, rating: ContentRating) {
-    library.set_safe_mode(false);
-    library
-        .edit(&[id.to_owned()], &[ImageEdit::SetRating { rating }])
-        .unwrap();
 }
 
 /// 取一次快照（浏览），快照随之发布给放行。

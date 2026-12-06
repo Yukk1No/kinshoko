@@ -6,33 +6,15 @@ use std::collections::BTreeSet;
 use kinshoko_core::Library;
 use kinshoko_core::approx::BuiltinApproxTable;
 use kinshoko_core::library::{
-    BrowseQuery, ContentRating, FactSource, ImageEdit, RatingFact, TagEdit, TagNamespace, TagRef,
+    BrowseQuery, ContentRating, ImageEdit, TagEdit, TagNamespace, TagRef,
 };
 use kinshoko_core::search::{ConditionInput, Search, SearchInput, TermInput, rating_candidates};
 
 #[path = "support/library.rs"]
 mod support_library;
-use support_library::import_seeded;
+use support_library::{import_seeded, rate_by_model as rate, shown_name};
 
 const ZH: &str = "zh-CN";
-
-/// 分级在中文界面里的显示名（界面按 `common:rating` 写出）。
-fn shown_name(label: &kinshoko_core::search::RatingLabel) -> String {
-    if label.r18 {
-        return "R18".into();
-    }
-    label
-        .ratings
-        .iter()
-        .map(|r| match r {
-            ContentRating::General => "全年龄",
-            ContentRating::Sensitive => "轻度",
-            ContentRating::Questionable => "敏感",
-            ContentRating::Explicit => "成人",
-        })
-        .collect::<Vec<_>>()
-        .join("、")
-}
 
 /// 测试库里的图，按内容分级区分；安全模式关着。
 struct Fixture {
@@ -43,19 +25,6 @@ struct Fixture {
     questionable: String,
     explicit: String,
     unrated: String,
-}
-
-fn rate(library: &Library, id: &str, rating: ContentRating) {
-    library
-        .replace_source_rating(
-            &FactSource::model("test"),
-            id,
-            Some(RatingFact {
-                rating,
-                score: Some(0.9),
-            }),
-        )
-        .unwrap();
 }
 
 impl Fixture {
