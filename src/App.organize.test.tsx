@@ -15,11 +15,92 @@ import {
   wallPage,
 } from "./App.fixtures";
 import type { Args } from "./test/backend";
-import { workspaceCard } from "./test/workspacePage";
+import { selectionFrame, workspaceCard } from "./test/workspacePage";
 import type { LibraryTarget } from "./bindings/LibraryTarget";
 
 describe("整理", () => {
   const card = (id: string) => document.querySelector<HTMLElement>(`[data-id="${id}"]`)!;
+
+  it.each(["complete", "fail"])("starting paged select-all supersedes older folder work (%s)", async (result) => {
+    const cards = Array.from({ length: 501 }, (_, i) =>
+      workspaceCard({ id: ["a", "b"][i] ?? `page-${i}`, width: 100, height: 100 }),
+    );
+    const selection = Promise.withResolvers<typeof cards>();
+    const older = Promise.withResolvers<void>();
+    const fake = backend(library, clean, {
+      workspace_browse: () => ({
+        cards: cards.slice(0, 500),
+        total: cards.length,
+        nextCursor: "next",
+        status: { revision: "fixture-0", libraries: [] },
+      }),
+      workspace_selection_chunk: () => selectionFrame(selection.promise),
+      edit: () => older.promise,
+    });
+    render(<App />);
+    await expandLibrary();
+    fireEvent.click(await screen.findByRole("button", { name: "人物（1 张）" }));
+    await waitFor(() => expect(card("b")).toBeTruthy());
+    fireEvent.click(card("a"));
+    fireEvent.click(card("b"), { shiftKey: true });
+    if (result === "complete") {
+      fireEvent.click(within(selectionBar()!).getByRole("button", { name: "移到回收站，Del" }));
+      await waitFor(() => expect(sent("edit")).toHaveLength(1));
+    } else {
+      const reading = new Set<string>();
+      fake.on("image", async ({ imageId }) => {
+        reading.add(String(imageId));
+        await older.promise;
+        return { ...detail(String(imageId), null), folders: [{ id: "F1", name: "人物" }] };
+      });
+      fireEvent.click(within(selectionBar()!).getByRole("button", { name: "移出此文件夹" }));
+      await waitFor(() => expect(reading).toEqual(new Set(["a", "b"])));
+    }
+    fireEvent.keyDown(card("a"), { key: "a", ctrlKey: true });
+    await waitFor(() => expect(sent("workspace_selection_chunk")).toHaveLength(1));
+    expect(within(selectionBar()!).getByText("已选 2 张")).toBeTruthy();
+    if (result === "fail") await act(async () => selection.reject({ code: "unknownImage" }));
+    await act(async () => older.resolve());
+    if (result === "complete") {
+      await act(async () => selection.resolve(cards));
+      expect(await screen.findByText("已选 501 张")).toBeTruthy();
+    } else {
+      expect(sent("edit")).toEqual([]);
+      expect(within(selectionBar()!).getByText("已选 2 张")).toBeTruthy();
+    }
+  });
+
+  it.each(["before", "after"])(
+    "reselecting the same range supersedes the toolbar purge %s confirmation",
+    async (when) => {
+      const response = Promise.withResolvers<void>();
+      backend(library, clean, {
+        workspace_browse: () => wallPage({ ...page, nextCursor: null }),
+        preview_permanent_delete: { imageIds: ["a", "b"], groups: [], token: "original" },
+        permanent_delete: () => response.promise,
+      });
+      render(<App />);
+      await expandLibrary();
+      fireEvent.click(await screen.findByRole("button", { name: "人物（1 张）" }));
+      fireEvent.click(await screen.findByRole("button", { name: "回收站（工作参考，1 张）" }));
+      await waitFor(() => expect(card("b")).toBeTruthy());
+      fireEvent.click(card("a"));
+      fireEvent.click(card("b"), { shiftKey: true });
+      fireEvent.click(within(selectionBar()!).getByRole("button", { name: "永久删除…" }));
+      const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+      await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+      if (when === "after") {
+        fireEvent.click(confirm);
+        await waitFor(() => expect(sent("permanent_delete")).toHaveLength(1));
+      }
+      fireEvent.click(card("b"), { shiftKey: true });
+      if (when === "before") fireEvent.click(confirm);
+      await act(async () => response.resolve());
+      expect(sent("permanent_delete")).toHaveLength(when === "after" ? 1 : 0);
+      expect(card("a").getAttribute("aria-selected")).toBe("true");
+      expect(card("b").getAttribute("aria-selected")).toBe("true");
+    },
+  );
 
   it.each(["subset before retry", "clear before retry", "subset after retry"])(
     "keeps an artist's new selection when duplicate sources survive a partial stack purge (%s)",
