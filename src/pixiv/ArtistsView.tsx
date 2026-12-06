@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { Feed } from "../bindings/Feed";
@@ -12,6 +12,7 @@ import type { Collecting } from "./useCollect";
 import { useArtistProfile } from "./useArtistProfile";
 import { useFeedbackContext } from "./useFeedback";
 import { usePixivFeed } from "./usePixivFeed";
+import { BrowseOwner } from "./firstPage";
 import type { ArtistDirectoryControl } from "./useArtistDirectoryControl";
 import type { ArtistDirectoryView } from "./useArtistDirectoryView";
 
@@ -93,6 +94,7 @@ function ArtistWorks({
   directoryControl?: ArtistDirectoryControl;
 }) {
   const profile = useArtistProfile(artist.userId);
+  const owner = useContext(BrowseOwner);
   const feed = useMemo<Feed>(
     () => ({ kind: "artist", userId: artist.userId, manga: kind === "manga" }),
     [artist.userId, kind],
@@ -102,7 +104,7 @@ function ArtistWorks({
     // 子组件里，切插画 / 漫画的第一帧就不会先摆出上一种作品。卷首名片在作品列表之外，随墙向下滚动退场；
     // 资料晚到时只刷新名片，不挡作品首屏。
     <ArtistWorkWall
-      key={JSON.stringify(feed)}
+      key={JSON.stringify([feed, owner, owner && safe])}
       feed={feed}
       safe={safe}
       collecting={collecting}
@@ -134,7 +136,8 @@ function ArtistWorkWall({
   header: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
-  const state = usePixivFeed(feed);
+  const owner = useContext(BrowseOwner);
+  const state = usePixivFeed(feed, null, !!owner && safe);
   const sections = useMemo<WallSection[]>(() => [{ key: feed.kind, works: state.works }], [feed.kind, state.works]);
   const density = usePixivDensity();
   const allWorks = useMemo(() => sections.flatMap((s) => s.works), [sections]);
@@ -147,6 +150,7 @@ function ArtistWorkWall({
   return (
     <>
       <PixivWall
+        interaction={state.interaction}
         sections={sections}
         density={density ?? undefined}
         safe={safe}

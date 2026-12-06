@@ -18,6 +18,7 @@ import { usePixivSelectionContext } from "./selectionReporting";
 import { usePixivTray } from "./usePixivTray";
 import { usePixivViewing } from "./usePixivViewing";
 import { type BatchMode, pageCollected } from "./workState";
+import type { FeedInteraction } from "./usePixivFeed";
 
 export { FollowButton } from "./FollowButton";
 export type { WallSection } from "./pixivWallItems";
@@ -38,6 +39,7 @@ const NOTHING_SELECTED: ReadonlySet<string> = new Set();
  * 托盘里的页按页序排，打开一页就从那一页看。同一时刻只开一个托盘。
  */
 export function PixivWall({
+  interaction,
   sections,
   safe,
   density = TARGET,
@@ -51,6 +53,7 @@ export function PixivWall({
   header,
 }: {
   sections: WallSection[];
+  interaction?: FeedInteraction;
   safe: boolean;
   density?: number;
   /** 已收账本（收了哪几页、收进了哪些图库）。 */
@@ -69,7 +72,8 @@ export function PixivWall({
   const feedback = useFeedbackContext();
   const inspector = usePixivInspectorContext();
   const active = useContext(WallActiveContext);
-  const wallRef = useRef<MasonryWallHandle>(null);
+  const localWall = useRef<MasonryWallHandle>(null);
+  const wallRef = interaction?.wall ?? localWall;
   const [selected, setSelected] = useState<ReadonlySet<string>>(NOTHING_SELECTED);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   // 安全模式开着时 pixiv 标为 R-18 的作品不显示（#461），选中的也随之放下。
@@ -208,17 +212,25 @@ export function PixivWall({
   });
 
   return (
-    <div className="pw-frame">
+    <div
+      className="pw-frame"
+      onScrollCapture={interaction?.touch}
+      onPointerOverCapture={interaction?.touch}
+      onClickCapture={interaction?.touch}
+      onKeyDownCapture={interaction?.touch}
+      onPointerDownCapture={interaction?.touch}
+    >
       <MasonryWall
         ref={wallRef}
-        sections={wallSections}
+        items={interaction ? wallSections[0]?.items : undefined}
+        sections={interaction ? undefined : wallSections}
         cardAdapter={cardAdapter}
         density={density}
         gap={GAP}
         pad={PAD}
         capRatio={CAP_RATIO}
         overscan={OVERSCAN}
-        animateReflow={false}
+        animateReflow={!!interaction}
         smoothWheel={false}
         zoomable={false}
         holdReflow={inspector?.holdReflow ?? false}

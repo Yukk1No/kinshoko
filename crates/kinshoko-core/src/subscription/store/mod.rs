@@ -54,6 +54,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!(
             "../migrations/0982_received_work_seen_revision.sql"
         )),
+        M::up(include_str!("../migrations/1053_pixiv_first_page.sql")),
     ])
 }
 

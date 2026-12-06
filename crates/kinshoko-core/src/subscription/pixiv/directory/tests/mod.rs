@@ -156,17 +156,30 @@ fn first_pages_keep_raw_ratings_and_belong_to_one_owner_view_and_feed() {
             "followed": false, "pageUrl": ""
         }],
         "next": "cursor"
-    })).unwrap();
+    }))
+    .unwrap();
     let dir = &h.directory;
     dir.save_first_page(epoch, "1", true, &feed, &page).unwrap();
-    assert_eq!(dir.first_page(epoch, "1", true, &feed).unwrap(), Some(page.clone()));
+    assert_eq!(
+        dir.first_page(epoch, "1", true, &feed).unwrap(),
+        Some(page.clone())
+    );
     assert!(dir.first_page(epoch, "1", false, &feed).unwrap().is_none());
-    assert!(dir.first_page(epoch, "1", true, &Feed::Following).unwrap().is_none());
+    assert!(
+        dir.first_page(epoch, "1", true, &Feed::Following)
+            .unwrap()
+            .is_none()
+    );
     h.account.logged_in(session("2")).unwrap();
     assert!(dir.save_first_page(epoch, "1", true, &feed, &page).is_err());
     assert!(dir.first_page(h.epoch(), "1", true, &feed).is_err());
-    assert!(dir.first_page(h.epoch(), "2", true, &feed).unwrap().is_none());
-    dir.forget_others(None, &h._dir.path().join("forget")).unwrap();
+    assert!(
+        dir.first_page(h.epoch(), "2", true, &feed)
+            .unwrap()
+            .is_none()
+    );
+    dir.forget_others(None, &h._dir.path().join("forget"))
+        .unwrap();
     assert_eq!(h.count("SELECT count(*) FROM pixiv_first_page"), 0);
 }
 

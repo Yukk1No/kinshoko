@@ -29,8 +29,10 @@ afterEach(cleanup);
 describe("first page snapshots", () => {
   it("shows the local page and live ledger while refreshing, then replaces an untouched wall", async () => {
     let finish!: (fresh: WorksPage) => void;
-    const fresh = new Promise<WorksPage>((resolve) => { finish = resolve; });
-    db.fake.on("subscription_browse", (args) => args.cacheOnly ? page("1", "2") : fresh);
+    const fresh = new Promise<WorksPage>((resolve) => {
+      finish = resolve;
+    });
+    db.fake.on("subscription_browse", (args) => (args.cacheOnly ? page("1", "2") : fresh));
     render(main(true));
     const cached = await screen.findByRole("option", { name: "作品1，画师" });
     expect(option("2")).toBeNull();
@@ -57,16 +59,20 @@ describe("first page snapshots", () => {
     view.rerender(main(true, "9"));
     expect(option("1")).toBeNull();
     await screen.findByRole("option", { name: "作品3，画师" });
-    await act(async () => { for (const finish of old.slice(0, 2)) finish(page("4")); });
+    await act(async () => {
+      for (const finish of old.slice(0, 2)) finish(page("4"));
+    });
     expect(option("4")).toBeNull();
     expect(option("3")).toBeTruthy();
   });
 
   it.each(["scroll", "hover", "select"])("prepends after %s and keeps the existing card in place", async (gesture) => {
     let finish!: (fresh: WorksPage) => void;
-    const fresh = new Promise<WorksPage>((resolve) => { finish = resolve; });
+    const fresh = new Promise<WorksPage>((resolve) => {
+      finish = resolve;
+    });
     const cached = page(...Array.from({ length: 30 }, (_, i) => String(i + 1)));
-    db.fake.on("subscription_browse", (args) => args.cacheOnly ? cached : fresh);
+    db.fake.on("subscription_browse", (args) => (args.cacheOnly ? cached : fresh));
     render(main(false));
     const card = await screen.findByRole("option", { name: "作品1，画师" });
     const wall = card.closest<HTMLElement>(".pw-wall")!;

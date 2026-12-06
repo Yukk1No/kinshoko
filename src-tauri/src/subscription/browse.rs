@@ -14,7 +14,7 @@ use kinshoko_core::subscription::{
 use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::roster::ask_pixiv;
+use super::roster::{ask_pixiv, request_epoch, source_failed};
 use super::{SubscriptionState, enabled, now_ms, publish, require};
 
 /// 作品流的一页。`next` 为空时读第一页，否则原样交回上一页给的 `next`。
@@ -23,8 +23,60 @@ pub async fn subscription_browse(
     app: AppHandle,
     feed: Feed,
     next: Option<String>,
+    owner_user_id: Option<String>,
+    safe_mode: Option<bool>,
+    cache_only: Option<bool>,
 ) -> Result<WorksPage, CommandError> {
-    ask_pixiv(&app, move |source, _| source.browse(&feed, next.as_deref())).await
+    let Some(owner) = owner_user_id else {
+        return ask_pixiv(&app, move |source, _| source.browse(&feed, next.as_deref())).await;
+    };
+    let epoch = request_epoch(&app)?;
+    let directory = require(&app)?.directory.clone();
+    let grant = crate::library::workspace_session(&app).grant();
+    let safe = safe_mode.unwrap_or(true);
+    if grant.on() && !safe {
+        return Err(source_failed(SourceError::Cancelled));
+    }
+    if cache_only == Some(true) {
+        return command(move || {
+            let page = directory.first_page(epoch, &owner, safe, &feed)?;
+            crate::library::workspace_session(&app)
+                .visibility()
+                .confirm(&grant)
+                .map_err(kinshoko_core::library::Error::from)?;
+            Ok(page.unwrap_or(WorksPage {
+                works: vec![],
+                next: None,
+            }))
+        })
+        .await;
+    }
+    let first = next.is_none();
+    let query = feed.clone();
+    let current_owner = owner.clone();
+    let current_directory = directory.clone();
+    let page = ask_pixiv(&app, move |source, current| {
+        if current != epoch {
+            return Err(SourceError::Cancelled);
+        }
+        current_directory.check_browse_owner(epoch, &current_owner)?;
+        source.browse(&query, next.as_deref())
+    })
+    .await?;
+    command(move || {
+        let permit = crate::library::workspace_session(&app).visibility();
+        permit
+            .confirm(&grant)
+            .map_err(kinshoko_core::library::Error::from)?;
+        if first && let Err(error) = directory.save_first_page(epoch, &owner, safe, &feed, &page) {
+            eprintln!("pixiv first page was not saved: {error}");
+        }
+        directory
+            .check_browse_owner(epoch, &owner)
+            .map_err(source_failed)?;
+        Ok(page)
+    })
+    .await
 }
 
 /// 按 ID 读一个作品：搜索框认出作品链接或数字 ID 时直接打开。找不到时报 `subscriptionSource`（pixiv 的 404）。
