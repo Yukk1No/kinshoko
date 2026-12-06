@@ -8,6 +8,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+#[path = "pack_reader.rs"]
+mod reader;
+pub(super) use reader::PackReader;
+
 const MAGIC: &[u8; 8] = b"KMPACK01";
 const HEADER: u64 = 24;
 const RECORD: usize = 45; // key digest, length, CRC32, MIME tag
@@ -188,7 +192,8 @@ impl Segment {
         Ok(())
     }
     fn seal(self, db: &Connection) -> io::Result<()> {
-        self.file.sync_all()?;
+        // Segments contain only reproducible bytes. A torn segment fails the UUID,
+        // bounds and CRC checks on read and the caller regenerates the derivative.
         db.execute(
             "INSERT INTO segment VALUES(?1,?2,?3)",
             params![self.id, self.size as u32, self.level],
@@ -206,7 +211,11 @@ impl MediaCachePack {
         uuid(id)?;
         Ok(self.dir.join(format!("{id}.pack")))
     }
-    fn write<T>(&self, action: impl Fn(&Connection) -> io::Result<T>) -> io::Result<T> {
+    fn write<T>(
+        &self,
+        cache_insert: bool,
+        action: impl Fn(&Connection) -> io::Result<T>,
+    ) -> io::Result<T> {
         fs::create_dir_all(&self.dir)?;
         let lock = OpenOptions::new()
             .create(true)
@@ -218,7 +227,22 @@ impl MediaCachePack {
         let index = self.dir.join("index.sqlite");
         let mutate = || {
             let mut db = Connection::open(&index).map_err(sql)?;
-            db.execute_batch(SCHEMA).map_err(sql)?;
+            db.pragma_update(None, "journal_mode", "WAL").map_err(sql)?;
+            if cache_insert {
+                db.pragma_update(None, "synchronous", "NORMAL")
+                    .map_err(sql)?;
+            }
+            // SQLite still checkpoints at its normal WAL size threshold. Closing a
+            // short-lived writer between thumbnails need not flush the whole index.
+            db.set_db_config(
+                rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+                true,
+            )
+            .map_err(sql)?;
+            // Install the complete schema atomically, including on an older index.
+            let tx = db.transaction().map_err(sql)?;
+            tx.execute_batch(SCHEMA).map_err(sql)?;
+            tx.commit().map_err(sql)?;
             self.commit(&mut db, &action)
         };
         match mutate() {
@@ -238,6 +262,12 @@ impl MediaCachePack {
                 // No other index handle survives the exclusive cache lock. A new index
                 // publishes no entries; recovery can reap all previously staged segments.
                 fs::remove_file(&index)?;
+                for name in ["index.sqlite-wal", "index.sqlite-shm"] {
+                    match fs::remove_file(self.dir.join(name)) {
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                        result => result?,
+                    }
+                }
                 mutate()
             }
             result => result,
@@ -309,7 +339,7 @@ impl MediaCachePack {
         if bytes.len() as u64 + HEADER + RECORD as u64 > LIMIT {
             return Ok(());
         }
-        self.write(|db| {
+        self.write(cap.is_none(), |db| {
             let previous: Option<String> = db
                 .query_row("SELECT generation FROM entry WHERE key=?1", [key], |r| {
                     r.get(0)
@@ -326,6 +356,52 @@ impl MediaCachePack {
                 Self::trim(db, cap, reads)?;
             }
             self.merge_levels(db)
+        })
+    }
+
+    /// Imported grids already have authoritative originals. Publish a commit batch
+    /// together, retaining valid entries produced by a concurrent renderer.
+    pub(crate) fn put_missing(&self, grids: &[(String, &[u8])]) -> io::Result<()> {
+        if grids.is_empty() {
+            return Ok(());
+        }
+        self.write(true, |db| {
+            let mut lookup = db.prepare(&format!("{SELECT} WHERE key=?1")).map_err(sql)?;
+            let mut segment: Option<Segment> = None;
+            for (key, bytes) in grids {
+                let len = RECORD as u64 + bytes.len() as u64;
+                if HEADER + len > LIMIT {
+                    continue;
+                }
+                if let Some(entry) = lookup
+                    .query_row([key], Entry::row)
+                    .optional()
+                    .map_err(sql)?
+                {
+                    if File::open(self.path(&entry.generation)?)
+                        .and_then(|mut file| entry.read(&mut file))
+                        .is_ok()
+                    {
+                        continue;
+                    }
+                    Self::schedule_compaction(db, &entry.generation)?;
+                }
+                if segment.as_ref().is_some_and(|s| s.size + len > LIMIT) {
+                    segment.take().expect("full segment").seal(db)?;
+                }
+                if segment.is_none() {
+                    segment = Some(Segment::create(&self.dir, 0)?);
+                }
+                segment
+                    .as_mut()
+                    .expect("open segment")
+                    .append(db, key, bytes, 0)?;
+            }
+            if let Some(segment) = segment {
+                segment.seal(db)?;
+                self.merge_levels(db)?;
+            }
+            Ok(())
         })
     }
 
@@ -448,7 +524,7 @@ impl MediaCachePack {
         if !self.dir.exists() {
             return Ok(());
         }
-        self.write(|db| {
+        self.write(false, |db| {
             // All keys are ASCII. This prefix range uses the entry primary key.
             db.execute("INSERT OR IGNORE INTO compact SELECT generation FROM entry WHERE key>=?1 AND key < ?1 || char(127)",[prefix]).map_err(sql)?;
             db.execute("DELETE FROM entry WHERE key>=?1 AND key < ?1 || char(127)",[prefix]).map_err(sql)?;
@@ -460,7 +536,7 @@ impl MediaCachePack {
         if !self.dir.exists() {
             return Ok(());
         }
-        self.write(|db| {
+        self.write(false, |db| {
             for entry in fs::read_dir(&self.dir)? {
                 let path = entry?.path();
                 if path.extension().is_some_and(|ext| ext == "pack")

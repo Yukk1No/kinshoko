@@ -88,14 +88,12 @@ pub(super) fn open_db(path: &Path) -> Result<Connection, Error> {
     let started = std::time::Instant::now();
     let mut conn = crate::sqlite::open(sqlite_path(path)?)?;
     migrations().to_latest(&mut conn)?;
-    if !tracks_eagle_paths(&conn)? {
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        tx.execute_batch(include_str!("migrations/1036_eagle_path_revision.sql"))?;
-        tx.commit()?;
-    }
     // Keep the same user_version as earlier writers. This transaction publishes
     // the complete projections, or rolls everything back, including the new column.
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if !tracks_eagle_paths(&tx)? {
+        tx.execute_batch(include_str!("migrations/1036_eagle_path_revision.sql"))?;
+    }
     if !has_search_index(&tx)? {
         tx.execute_batch(&format!(
             "CREATE VIEW rank_from_facts AS SELECT id, {} AS rank FROM image",
@@ -209,6 +207,9 @@ impl Drop for Writer {
 /// 只读连接池。读不经过写线程，WAL 下与写入并发。
 pub(super) struct Readers {
     pool: Vec<Mutex<Connection>>,
+    pub(super) thumbnails: super::media_cache_pack::PackReader,
+    pub(super) materialized: Mutex<super::thumbnail::Materialized>,
+    pub(super) vocabulary: Mutex<Option<(i64, super::SafeMode, super::Vocabulary)>>,
 }
 
 impl Readers {
@@ -220,7 +221,12 @@ impl Readers {
         let pool = (0..size.max(1))
             .map(|_| reader(path).map(Mutex::new))
             .collect::<Result<_, Error>>()?;
-        Ok(Readers { pool })
+        Ok(Readers {
+            pool,
+            thumbnails: Default::default(),
+            materialized: Mutex::default(),
+            vocabulary: Mutex::default(),
+        })
     }
 
     pub(super) fn get(&self) -> MutexGuard<'_, Connection> {

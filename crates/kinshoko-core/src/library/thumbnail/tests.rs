@@ -1,6 +1,28 @@
 use super::*;
 
 #[test]
+fn materialized_file_is_repaired_after_a_same_length_overwrite() {
+    let temp = tempfile::tempdir().unwrap();
+    let lib = crate::Library::create(&temp.path().join("library"), "test").unwrap();
+    let sha = "af".repeat(32);
+    let db = rusqlite::Connection::open(lib.info().root.join("library.sqlite")).unwrap();
+    db.execute("INSERT INTO image(id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
+                VALUES('id',?1,1,'png','offline.png',1,1,1,'offline.png',0)", [&sha]).unwrap();
+    let bytes = b"\x89PNG\r\n\x1a\n";
+    pack(&lib.inner.root)
+        .put(&format!("{sha}-128"), bytes, 0, None, &Default::default())
+        .unwrap();
+    let path = lib.thumbnail("id", 128).unwrap();
+    std::fs::write(&path, [0; 8]).unwrap();
+    assert_eq!(
+        std::fs::read(lib.thumbnail("id", 128).unwrap()).unwrap(),
+        bytes
+    );
+    db.execute("DELETE FROM image WHERE id='id'", []).unwrap();
+    assert!(matches!(lib.thumbnail("id", 128), Err(Error::UnknownImage)));
+}
+
+#[test]
 fn authorized_pack_hits_need_no_image_or_colour_row() {
     let dir = tempfile::tempdir().unwrap();
     let library = crate::Library::create(&dir.path().join("library"), "test").unwrap();

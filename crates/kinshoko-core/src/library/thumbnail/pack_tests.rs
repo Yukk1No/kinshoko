@@ -12,6 +12,28 @@ fn selected(pack: &MediaCachePack, key: &str) -> Entry {
 }
 
 #[test]
+fn import_grids_share_a_segment_and_keep_existing_keys() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = MediaCachePack::new(tmp.path().join("pack"));
+    seed(&pack, "existing", b"original");
+    pack.put_missing(&[
+        ("existing".into(), b"ignored"),
+        ("a".into(), b"one"),
+        ("b".into(), b"two"),
+    ])
+    .unwrap();
+    assert_eq!(pack.get("existing").unwrap(), b"original");
+    assert_eq!(
+        selected(&pack, "a").generation,
+        selected(&pack, "b").generation
+    );
+    assert_eq!(pack.get("b").unwrap(), b"two");
+    pack.remove_prefix("a").unwrap();
+    assert_eq!(pack.get("a"), None);
+    assert_eq!(pack.get("b").unwrap(), b"two");
+}
+
+#[test]
 fn incomplete_unpublished_and_corrupt_records_are_misses() {
     let temp = tempfile::tempdir().unwrap();
     let pack = MediaCachePack::new(temp.path().to_owned());

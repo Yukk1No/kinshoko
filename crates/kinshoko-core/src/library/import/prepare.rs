@@ -162,20 +162,9 @@ pub(super) enum Prepared {
 /// 导入时与校验像素同一次解码生成的派生图，进库后再保存进缓存。生成失败的那一份为空，
 /// 浏览时按需重建（占位图由打开资料库时的后台补齐，网格缩略图由 `thumb` 协议现场生成）。
 pub(super) struct Derivatives {
-    placeholder: Option<SdrDerivative>,
+    pub(super) placeholder: Option<SdrDerivative>,
     /// 网格缩略图与它的档位（#123）。
-    grid: Option<(u32, SdrDerivative)>,
-}
-
-impl Derivatives {
-    pub(super) fn store(&self, inner: &Inner, sha: &str) {
-        if let Some(placeholder) = &self.placeholder {
-            let _ = thumbnail::store_placeholder(inner, sha, placeholder);
-        }
-        if let Some((px, grid)) = &self.grid {
-            let _ = thumbnail::store_grid(&inner.root, sha, *px, grid);
-        }
-    }
+    pub(super) grid: Option<(u32, SdrDerivative)>,
 }
 
 impl Prepared {

@@ -9,6 +9,7 @@
 //! 时在后台为缺少的补齐（之前存成 `<sha>-p32.<webp|png>` 文件的，读进来后删掉文件）；浏览一页一条
 //! 查询读出已有的，缺少时界面退回中性底色。
 
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -48,9 +49,47 @@ pub(super) fn tier(px: u32) -> u32 {
 }
 
 pub(super) fn get(inner: &Inner, image_id: &str, target_px: u32) -> Result<PathBuf, Error> {
+    use rusqlite::OptionalExtension;
     let px = requested_grid_tier(target_px);
-    cached(inner, image_id, &px.to_string(), px, None)?.materialize(inner, image_id)
+    let sha: String = inner
+        .readers
+        .get()
+        .prepare_cached("SELECT sha256 FROM image WHERE id=?1")?
+        .query_row([image_id], |r| r.get(0))
+        .optional()?
+        .ok_or(Error::UnknownImage)?;
+    let key = (sha, px);
+    let remembered = inner
+        .readers
+        .materialized
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .cloned();
+    if let Some((path, digest)) = remembered
+        && let Ok(bytes) = std::fs::read(&path)
+        && Sha256::digest(&bytes)[..] == digest
+    {
+        return Ok(path);
+    }
+    let derivative = cached(inner, image_id, &px.to_string(), px, Some(&key.0))?;
+    let digest = Sha256::digest(&derivative.bytes).into();
+    let path = derivative.materialize(inner, image_id)?;
+    let mut remembered = inner
+        .readers
+        .materialized
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if remembered.len() >= 256 {
+        remembered.clear();
+    }
+    remembered.insert(key, (path.clone(), digest));
+    Ok(path)
 }
+
+/// A loose file requested by a path consumer is also a usable copy after it
+/// has been compared to the verified pack payload. Recheck its contents on reuse.
+pub(super) type Materialized = std::collections::HashMap<(String, u32), (PathBuf, [u8; 32])>;
 
 fn requested_grid_tier(target_px: u32) -> u32 {
     let px = tier(target_px);
@@ -174,27 +213,28 @@ pub(super) fn grid_tier() -> u32 {
     }
 }
 
-/// 保存导入时已经生成好的网格缩略图（与校验像素共用一次解码，#123）。已有时什么也不做。
-pub(super) fn store_grid(
-    root: &Path,
-    sha: &str,
-    px: u32,
-    rendered: &render::SdrDerivative,
-) -> Result<(), Error> {
-    if !valid_sha(sha) {
-        return Ok(());
+/// Publish the derivatives of a committed batch. The writer receives the
+/// already encoded buffers; originals and source bindings are committed before here.
+pub(super) fn store_imported(
+    inner: &Inner,
+    placeholders: Vec<PlaceholderRow>,
+    grids: Vec<(String, String, u32, Vec<u8>)>,
+) {
+    if !placeholders.is_empty() {
+        let _ = inner
+            .writer
+            .run(move |conn| insert_placeholders(conn, &placeholders));
+    }
+    if grids.is_empty() {
+        return;
     }
     let _publication = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
-    if !cleanup::original_exists(root, sha)? {
-        return Ok(());
-    }
-    let pack = pack(root);
-    let key = format!("{sha}-{px}");
-    if pack.get(&key).is_some() {
-        return Ok(());
-    }
-    pack.put(&key, &rendered.bytes, 0, None, &Default::default())?;
-    Ok(())
+    let entries: Vec<_> = grids
+        .iter()
+        .filter(|(sha, path, _, _)| valid_sha(sha) && inner.root.join(path).is_file())
+        .map(|(sha, _, px, bytes)| (format!("{sha}-{px}"), bytes.as_slice()))
+        .collect();
+    let _ = pack(&inner.root).put_missing(&entries);
 }
 
 /// 精确宽度（设备像素，不取档位）的 `sdr` 派生图，供查看器缩小显示（#47）。
@@ -211,15 +251,18 @@ fn derivative_path(root: &Path, sha: &str, label: &str, container: render::Conta
     placeholder_dir(root, sha).join(format!("{sha}-{label}.{}", container.extension()))
 }
 
-fn packed(root: &Path, sha: &str, label: &str) -> Option<Derivative> {
-    let bytes = pack(root).get(&format!("{sha}-{label}"))?;
+fn packed(inner: &Inner, sha: &str, label: &str) -> Option<Derivative> {
+    let bytes = inner
+        .readers
+        .thumbnails
+        .get(pack(&inner.root), format!("{sha}-{label}"))?;
     let container = match media_type(&bytes) {
         "image/png" => render::Container::Png16,
         "image/webp" => render::Container::WebP,
         _ => return None,
     };
     Some(Derivative {
-        path: derivative_path(root, sha, label, container),
+        path: derivative_path(&inner.root, sha, label, container),
         bytes,
     })
 }
@@ -235,25 +278,35 @@ fn cached(
         if !valid_sha(sha) {
             return Err(Error::SourceChanged);
         }
-        if let Some(image) = packed(&inner.root, sha, label) {
+        if let Some(image) = packed(inner, sha, label) {
             return Ok(image);
         }
     }
-    let (description, sha, original) = colour::get(inner, image_id)?;
+    // Rendering inspects its input. A cold thumbnail needs the registered source
+    // and hash, without separately decoding and backfilling a colour description.
+    use rusqlite::OptionalExtension;
+    let (sha, rel): (String, String) = inner
+        .readers
+        .get()
+        .prepare_cached("SELECT sha256, rel_path FROM image WHERE id=?1")?
+        .query_row([image_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?
+        .ok_or(Error::UnknownImage)?;
+    let original = inner.root.join(rel);
     if authorized.is_some_and(|expected| expected != sha) || !valid_sha(&sha) {
         return Err(Error::SourceChanged);
     }
-    let path = derivative_path(&inner.root, &sha, label, render::container(&description));
+    let flight = placeholder_dir(&inner.root, &sha).join(format!("{sha}-{label}"));
     loop {
-        if let Some(image) = packed(&inner.root, &sha, label) {
+        if let Some(image) = packed(inner, &sha, label) {
             return Ok(image);
         }
-        let leading = match Flight::lead(&path) {
+        let leading = match Flight::lead(&flight) {
             Lead::Leading(leading) => leading,
             Lead::Finished(Some(reason)) => return Err(Error::Undecodable(reason)),
             Lead::Finished(None) => continue,
         };
-        if let Some(image) = packed(&inner.root, &sha, label) {
+        if let Some(image) = packed(inner, &sha, label) {
             return Ok(image);
         }
         let bytes = std::fs::read(&original)?;
@@ -276,7 +329,11 @@ fn cached(
             &Default::default(),
         )?;
         return Ok(Derivative {
-            path,
+            path: flight.with_extension(if rendered.mime == "image/png" {
+                "png"
+            } else {
+                "webp"
+            }),
             bytes: rendered.bytes,
         });
     }
@@ -470,18 +527,6 @@ fn insert_placeholders(
     })();
     conn.pragma_update(None, "synchronous", "FULL")?;
     Ok(written?)
-}
-
-/// 保存导入时已经生成好的占位图（与校验像素共用一次解码，#120）。已有时换成这一份。
-pub(super) fn store_placeholder(
-    inner: &Inner,
-    sha: &str,
-    rendered: &render::SdrDerivative,
-) -> Result<(), Error> {
-    let row = (sha.to_owned(), rendered.mime, rendered.bytes.clone());
-    inner
-        .writer
-        .run(move |conn| insert_placeholders(conn, std::slice::from_ref(&row)))
 }
 
 #[path = "thumbnail/fill.rs"]

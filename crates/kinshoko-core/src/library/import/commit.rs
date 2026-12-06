@@ -307,6 +307,8 @@ pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(Imp
         timed(|s| &mut s.commit, || commit_batch(inner, &mut rows));
     }
     let mut changed_ids = Vec::new();
+    let mut placeholders = Vec::new();
+    let mut grids = Vec::new();
     let mut latest_revision = None;
     for row in rows {
         let (outcome, revision) = row.result.expect("settled import");
@@ -315,10 +317,12 @@ pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(Imp
                 changed_ids.push(id.to_owned());
                 latest_revision = revision;
             }
-            timed(
-                |s| &mut s.placeholder,
-                || row.derivatives.store(inner, &row.record.sha),
-            );
+            if let Some(placeholder) = row.derivatives.placeholder {
+                placeholders.push((row.record.sha.clone(), placeholder.mime, placeholder.bytes));
+            }
+            if let Some((px, grid)) = row.derivatives.grid {
+                grids.push((row.record.sha, row.record.rel_path, px, grid.bytes));
+            }
         }
         let changed = revision.is_some()
             || matches!(
@@ -327,6 +331,12 @@ pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(Imp
             );
         outcomes[row.index] = Some((outcome, changed));
     }
+    timed(
+        |s| &mut s.placeholder,
+        || {
+            thumbnail::store_imported(inner, placeholders, grids);
+        },
+    );
     if let Some(revision) = latest_revision {
         changed_ids.sort_unstable();
         changed_ids.dedup();
