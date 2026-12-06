@@ -31,12 +31,17 @@ impl PackReader {
             *active = Some(ReadLease::open(pack())?);
             self.schedule_expiry();
         }
+        let start = Instant::now();
         let lease = active.as_mut()?;
+        lease.calls += 1;
         if let Some(bytes) = lease.verified(key) {
+            lease.hits += 1;
+            lease.select_time += start.elapsed();
             drop(active);
             return Some(bytes.to_vec());
         }
         let selected = lease.select(key);
+        lease.select_time += start.elapsed();
         let epoch = verified_bytes::epoch();
         if selected.is_none() {
             *active = None;
@@ -78,6 +83,9 @@ impl PackReader {
 }
 
 struct ReadLease {
+    calls: usize,
+    hits: usize,
+    select_time: Duration,
     pack: MediaCachePack,
     index: Connection,
     query: String,
@@ -88,8 +96,20 @@ struct ReadLease {
     _lock: File,
 }
 
+impl Drop for ReadLease {
+    fn drop(&mut self) {
+        if self.calls > 4 {
+            eprintln!(
+                "S21 pack burst calls={} direct={} select={:?}",
+                self.calls, self.hits, self.select_time
+            );
+        }
+    }
+}
+
 impl ReadLease {
     fn open(pack: MediaCachePack) -> Option<Self> {
+        let s21 = Instant::now();
         let lock = File::open(pack.dir.join("writer.lock")).ok()?;
         lock.lock_shared().ok()?;
         let index = Connection::open_with_flags(
@@ -100,7 +120,11 @@ impl ReadLease {
         // The file lock already fixes this generation for the lease. Keep one
         // SQLite snapshot so every key does not reacquire the WAL read lock.
         index.execute_batch("BEGIN").ok()?;
+        eprintln!("S21 pack open {:?}", s21.elapsed());
         Some(Self {
+            calls: 0,
+            hits: 0,
+            select_time: Duration::ZERO,
             pack,
             index,
             query: format!("{SELECT} WHERE key=?1"),

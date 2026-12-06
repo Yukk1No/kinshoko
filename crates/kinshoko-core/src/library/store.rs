@@ -236,8 +236,10 @@ pub(super) fn open_db(path: &Path) -> Result<Connection, Error> {
 }
 
 pub(super) fn create_db(path: &Path, name: &str) -> Result<Connection, Error> {
+    let s21 = std::time::Instant::now();
     let mut conn = crate::sqlite::open(sqlite_path(path)?)?;
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    eprintln!("S21 db begin {:?}", s21.elapsed());
     let empty: bool = tx.query_row(
         "SELECT user_version=0 AND NOT EXISTS (SELECT 1 FROM sqlite_schema) FROM pragma_user_version",
         [],
@@ -247,8 +249,10 @@ pub(super) fn create_db(path: &Path, name: &str) -> Result<Connection, Error> {
         return Err(Error::NotEmpty(path.parent().unwrap_or(path).to_owned()));
     }
     tx.execute_batch(BASELINE)?;
+    eprintln!("S21 db tables {:?}", s21.elapsed());
     tx.pragma_update(None, "user_version", BASELINE_VERSION)?;
     install_projections(&tx)?;
+    eprintln!("S21 db projections {:?}", s21.elapsed());
     tx.execute(
         "INSERT INTO library (id,name,format_version,created_at) VALUES (?1,?2,?3,?4)",
         rusqlite::params![
@@ -259,6 +263,7 @@ pub(super) fn create_db(path: &Path, name: &str) -> Result<Connection, Error> {
         ],
     )?;
     tx.commit()?;
+    eprintln!("S21 db committed {:?}", s21.elapsed());
     Ok(conn)
 }
 

@@ -447,6 +447,7 @@ fn read_images(
         })
     };
     let args: Vec<i64> = since.into_iter().collect();
+    let s21 = std::time::Instant::now();
     let mut ranges = FastMap::default();
     let mut table = TagTable::default();
     {
@@ -483,6 +484,10 @@ fn read_images(
             ranges.insert(current, start..table.slots.len());
         }
     }
+    let large = ranges.len() > 5000;
+    if large {
+        eprintln!("S21 tags {:?}", s21.elapsed());
+    }
     let table = Arc::new(table);
     let mut folders = FastMap::<String, Vec<String>>::default();
     {
@@ -509,6 +514,9 @@ fn read_images(
             let (image, record) = row?;
             sources.entry(image).or_default().push(record);
         }
+    }
+    if large {
+        eprintln!("S21 sources {:?}", s21.elapsed());
     }
     let mut stmt = conn.prepare(&format!(
         "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at FROM image{} ORDER BY seq DESC",
@@ -551,6 +559,9 @@ fn read_images(
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
+    if large {
+        eprintln!("S21 images {:?}", s21.elapsed());
+    }
     Ok(images)
 }
 
