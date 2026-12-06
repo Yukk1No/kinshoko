@@ -287,3 +287,97 @@ fn old_oauth_refresh_rejection_does_not_touch_the_new_login() {
     );
     assert!(matches!(account.state(), LoginState::LoggedIn { .. }));
 }
+
+/// 退出登录时主文件被占用也会留下待删标记；解除占用后的下次打开先删它，不恢复旧登录。
+#[cfg(windows)]
+#[test]
+fn log_out_of_a_locked_account_leaves_a_pending_removal_marker() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE);
+    fs::write(
+        &path,
+        serde_json::to_vec(&serde_json::json!({
+            "refreshToken": "legacy-secret",
+            "account": {
+                "userId": "11",
+                "name": "画师",
+                "explicitAllowed": false,
+                "avatar": ""
+            },
+            "expired": false
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let account = PixivAccount::open(dir.path(), true);
+    assert!(matches!(account.state(), LoginState::LoggedIn { .. }));
+    let hold = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+
+    assert!(account.log_out().is_err());
+    assert_eq!(account.state(), LoginState::LoggedOut);
+    let marker = dir.path().join("pixiv-account.json.remove");
+    assert!(path.exists());
+    assert!(marker.exists());
+
+    drop(account);
+    drop(hold);
+    let reopened = PixivAccount::open_with_report(dir.path(), true);
+    assert_eq!(reopened.account.state(), LoginState::LoggedOut);
+    assert!(reopened.pending_removal_error.is_none());
+    assert!(!path.exists());
+    assert!(!marker.exists());
+}
+
+/// 卸载时主文件被占用会留下待删标记：解除占用前不能拿这份凭据恢复登录，解除占用后先删再打开。
+#[cfg(windows)]
+#[test]
+fn pending_uninstall_removal_is_retried_before_the_saved_login_is_used() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE);
+    fs::write(
+        &path,
+        serde_json::to_vec(&serde_json::json!({
+            "refreshToken": "legacy-secret",
+            "account": {
+                "userId": "11",
+                "name": "画师",
+                "explicitAllowed": false,
+                "avatar": ""
+            },
+            "expired": false
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let marker = dir.path().join("pixiv-account.json.remove");
+    fs::write(&marker, b"").unwrap();
+    let hold = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+
+    let opened = PixivAccount::open_with_report(dir.path(), true);
+    assert_eq!(opened.account.state(), LoginState::LoggedOut);
+    assert!(opened.pending_removal_error.is_some());
+    assert!(path.exists());
+    assert!(marker.exists());
+
+    drop(opened);
+    drop(hold);
+    let reopened = PixivAccount::open_with_report(dir.path(), true);
+    assert_eq!(reopened.account.state(), LoginState::LoggedOut);
+    assert!(reopened.pending_removal_error.is_none());
+    assert!(!path.exists(), "the pending uninstall removal is retried");
+    assert!(!marker.exists(), "the consumed retry marker is removed");
+}

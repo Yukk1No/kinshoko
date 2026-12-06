@@ -104,6 +104,8 @@ pub struct OpenedAccount {
     pub account: PixivAccount,
     /// 旧明文临时文件删不掉。只带系统错误，不带文件内容；下一次打开会重试。
     pub temporary_cleanup_error: Option<Failure>,
+    /// 卸载或退出留下的主文件待删标记还没消费完。只带系统错误；标记没清完时不会采用主文件里的登录。
+    pub pending_removal_error: Option<Failure>,
 }
 
 impl PixivAccount {
@@ -112,14 +114,30 @@ impl PixivAccount {
         Self::open_with_report(dir, enabled).account
     }
 
-    /// 同 [`Self::open`]，同时把旧明文临时文件的清理失败交给应用壳记录。
+    /// 同 [`Self::open`]，同时把本地清理失败交给应用壳记录。
     pub fn open_with_report(dir: &Path, enabled: bool) -> OpenedAccount {
         let path = dir.join(FILE);
         // 旧版本崩溃可能留下明文临时文件；它不是可恢复的登录状态，打开时清掉。
         // 删不掉不读内容、不记 token：交出不含内容的系统错误，下一次打开再试。
         let tmp = tmp_path(&path);
         let temporary_cleanup_error = remove_if_present(&tmp).err().map(Failure::system);
-        let saved = read(&path);
+        // 卸载或退出时主文件可能还被占用。只要待删标记还在，就先消费它：
+        // 删不掉时不能拿这份本该作废的凭据恢复登录；删掉或本来就不在时才清标记。
+        let removal_marker = removal_marker_path(&path);
+        let mut pending_removal_error = None;
+        let saved = if removal_marker.exists() {
+            match remove_if_present(&path) {
+                Ok(()) => {
+                    pending_removal_error = remove_if_present(&removal_marker)
+                        .err()
+                        .map(Failure::system);
+                }
+                Err(e) => pending_removal_error = Some(Failure::system(e)),
+            }
+            None
+        } else {
+            read(&path)
+        };
         OpenedAccount {
             account: PixivAccount {
                 path,
@@ -135,6 +153,7 @@ impl PixivAccount {
                 refreshing: Mutex::default(),
             },
             temporary_cleanup_error,
+            pending_removal_error,
         }
     }
 
@@ -176,7 +195,7 @@ impl PixivAccount {
         state.saved = None;
         state.session = None;
         let tmp_path = tmp_path(&self.path);
-        let account = remove_if_present(&self.path);
+        let account = remove_with_pending_marker(&self.path);
         let tmp = remove_if_present(&tmp_path);
         combine_removals([(&self.path, account), (&tmp_path, tmp)])
     }
@@ -303,6 +322,26 @@ impl PixivAccount {
 
 fn tmp_path(path: &Path) -> PathBuf {
     path.with_extension("json.tmp")
+}
+
+fn removal_marker_path(path: &Path) -> PathBuf {
+    path.with_extension("json.remove")
+}
+
+/// 主文件删除失败时留下待删标记；成功或本来就不在时清掉旧标记。标记是下次打开前不采用这份凭据的唯一持久状态。
+fn remove_with_pending_marker(path: &Path) -> io::Result<()> {
+    let marker = removal_marker_path(path);
+    match remove_if_present(path) {
+        Ok(()) => remove_if_present(&marker),
+        Err(e) => {
+            if let Err(marker_error) = fs::write(&marker, b"") {
+                return Err(io::Error::other(format!(
+                    "{e}; pending removal marker could not be written: {marker_error}"
+                )));
+            }
+            Err(e)
+        }
+    }
 }
 
 fn remove_if_present(path: &Path) -> io::Result<()> {

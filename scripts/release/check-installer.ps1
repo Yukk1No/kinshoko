@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 function Invoke-NsisProcess {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
-        [Parameter(Mandatory = $true)][string[]]$Arguments
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][string[]]$Arguments
     )
     $start = [System.Diagnostics.ProcessStartInfo]::new()
     $start.FileName = $Path
@@ -27,11 +27,54 @@ function Install-Kinshoko {
     if ($code -ne 0) { throw "安装程序退出码 $code" }
 }
 
+# 不打开维护页 GUI，但编译并执行与生产模板同一组宏：手动升级选择必须传 /UPDATE，
+# 同版本“卸载应用”必须是不带 /UPDATE 的真正卸载。假卸载器只记录命令行。
+function Test-MaintenanceUninstallArguments {
+    $makensis = Join-Path $env:LOCALAPPDATA 'tauri\NSIS\makensis.exe'
+    if (-not (Test-Path $makensis)) { throw "找不到 makensis：$makensis" }
+    $release = Split-Path $PSScriptRoot -Parent
+    $hooks = [System.IO.Path]::GetFullPath((Join-Path $release '..\src-tauri\installer-hooks.nsh'))
+    $harnessScript = Join-Path $PSScriptRoot 'maintenance-harness.nsi'
+    $fakeScript = Join-Path $PSScriptRoot 'fake-uninstaller.nsi'
+    $work = Join-Path ([System.IO.Path]::GetTempPath()) ("kinshoko-maintenance-harness-" + [guid]::NewGuid())
+    New-Item -ItemType Directory $work | Out-Null
+    Push-Location $work
+    try {
+        & $makensis /V1 /NOCD /INPUTCHARSET UTF8 $fakeScript | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw '假卸载器编译失败' }
+        $cases = @(
+            @{ Name = '手动升级'; Version = 1; Radio = 1; Action = '1'; ExpectUpdate = $true },
+            @{ Name = '同版本卸载'; Version = 0; Radio = 0; Action = '2'; ExpectUpdate = $false }
+        )
+        foreach ($case in $cases) {
+            & $makensis /V1 /NOCD /INPUTCHARSET UTF8 "/DKINSHOKO_HOOKS=$hooks" "/DVERSION_COMPARE=$($case.Version)" "/DRADIO_STATE=$($case.Radio)" $harnessScript | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "维护页参数 harness 编译失败：$($case.Name)" }
+            Remove-Item 'uninstaller-args.txt', 'maintenance-action.txt' -ErrorAction SilentlyContinue
+            $code = Invoke-NsisProcess -Path (Join-Path $work 'maintenance-harness.exe') -Arguments @()
+            if ($code -ne 0) { throw "维护页参数 harness 退出码 $code：$($case.Name)" }
+            $action = (Get-Content 'maintenance-action.txt' -Raw).Trim()
+            if ($action -ne $case.Action) { throw "维护页动作不符：$($case.Name) 期望 $($case.Action)，实际 $action" }
+            $arguments = Get-Content 'uninstaller-args.txt' -Raw
+            $hasUpdate = $arguments -match '(^|\s)/UPDATE(\s|$)'
+            if ($hasUpdate -ne $case.ExpectUpdate) {
+                throw "维护页卸载参数不符：$($case.Name) 期望 /UPDATE=$($case.ExpectUpdate)，实际命令行：$arguments"
+            }
+        }
+    }
+    finally {
+        Pop-Location
+        Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KinshokoInstallerArgsTest' -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item 'HKCU:\Software\KinshokoInstallerArgsTest' -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Write-FakePixivCredentials {
     param([Parameter(Mandatory = $true)][string]$Root)
     $subscriptions = Join-Path $Root 'subscriptions'
     $profile = Join-Path $subscriptions 'pixiv-webview\Default'
     New-Item -ItemType Directory -Force -Path $profile | Out-Null
+    Set-Content -Path (Join-Path $Root '.kinshoko-installer-check') -Value $script:checkToken
     Set-Content -Path (Join-Path $subscriptions 'pixiv-account.json') -Value 'fake protected account'
     Set-Content -Path (Join-Path $subscriptions 'pixiv-account.json.tmp') -Value 'fake plaintext temporary copy'
     Set-Content -Path (Join-Path $profile 'Cookies') -Value 'fake login cookie'
@@ -51,13 +94,23 @@ function Assert-PixivCredentialsPresent {
 function Assert-PixivCredentialsRemoved {
     param(
         [Parameter(Mandatory = $true)][string]$Root,
-        [switch]$ExpectLockedProfile
+        [switch]$ExpectLockedProfile,
+        [switch]$ExpectLockedAccount
     )
     $subscriptions = Join-Path $Root 'subscriptions'
-    foreach ($relative in @('pixiv-account.json', 'pixiv-account.json.tmp')) {
-        if (Test-Path (Join-Path $subscriptions $relative)) {
-            throw "真正卸载留下了凭据文件：$subscriptions\$relative"
+    $account = Join-Path $subscriptions 'pixiv-account.json'
+    if ($ExpectLockedAccount) {
+        if (-not (Test-Path $account)) {
+            throw "测试前提没成立：被锁定的账号主文件被删掉了"
         }
+        if (-not (Test-Path "$account.remove")) {
+            throw "账号主文件被占用时丢掉了待删标记：$account.remove"
+        }
+    } elseif (Test-Path $account) {
+        throw "真正卸载留下了凭据文件：$account"
+    }
+    if (Test-Path (Join-Path $subscriptions 'pixiv-account.json.tmp')) {
+        throw "真正卸载留下了凭据文件：$subscriptions\pixiv-account.json.tmp"
     }
     if ($ExpectLockedProfile) {
         if (-not (Test-Path (Join-Path $subscriptions 'pixiv-webview\Default\Cookies'))) {
@@ -79,16 +132,27 @@ function Assert-PixivCredentialsRemoved {
     }
 }
 
-$dir = Join-Path ([System.IO.Path]::GetTempPath()) ("kinshoko-installer-check-" + [guid]::NewGuid())
-$roamingLegacy = Join-Path $env:APPDATA 'dev.kinshoko'
-$localLegacy = Join-Path $env:LOCALAPPDATA 'dev.kinshoko'
-# NSIS 的 $APPDATA/$LOCALAPPDATA 是当前用户的 shell 目录，不是能靠子进程环境变量安全改写的值。
-# 这里只能在真实 shell 目录下放假数据；已有 dev.kinshoko 就可能是画师或本机旧版的真实数据，绝不碰。
+$script:checkToken = [guid]::NewGuid().ToString('N')
+$dir = Join-Path ([System.IO.Path]::GetTempPath()) ("kinshoko-installer-check-" + $script:checkToken)
+$roamingShell = [Environment]::GetFolderPath([Environment+SpecialFolder]::ApplicationData)
+$localShell = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+foreach ($pair in @(@($env:APPDATA, $roamingShell, 'APPDATA'), @($env:LOCALAPPDATA, $localShell, 'LOCALAPPDATA'))) {
+    if ([string]::IsNullOrWhiteSpace($pair[0]) -or
+        [System.IO.Path]::GetFullPath($pair[0]) -ine [System.IO.Path]::GetFullPath($pair[1])) {
+        throw "安装包检查拒绝运行：$($pair[2]) 环境变量与 Windows Shell 文件夹不一致；卸载器使用 Shell 文件夹，环境重定向不能隔离旧根"
+    }
+}
+$roamingLegacy = Join-Path $roamingShell 'dev.kinshoko'
+$localLegacy = Join-Path $localShell 'dev.kinshoko'
+# NSIS 的 $APPDATA/$LOCALAPPDATA 是当前用户的 shell 目录。这里只能用同一组 Shell 路径放假数据；
+# 已有 dev.kinshoko 就可能是画师或本机旧版的真实数据，绝不碰。
 foreach ($legacy in @($roamingLegacy, $localLegacy)) {
     if (Test-Path $legacy) { throw "安装包检查拒绝运行：$legacy 已存在，不能判断是不是真实旧数据" }
 }
 $uninstaller = Join-Path $dir 'uninstall.exe'
 try {
+    # 先检查维护页两条入口，失败时不安装、不运行卸载器，也就不会碰任何凭据。
+    Test-MaintenanceUninstallArguments
     Install-Kinshoko -Dir $dir
 
     $missing = @('kinshoko.exe', 'DirectML.dll', 'uninstall.exe') |
@@ -122,16 +186,19 @@ try {
     )
     foreach ($root in $roots) { Write-FakePixivCredentials -Root $root }
     Set-Content -Path (Join-Path $currentRoot 'settings.json') -Value 'user data that stays by default'
+    $lockedAccount = Join-Path $currentRoot 'subscriptions\pixiv-account.json'
     $lockedCookie = Join-Path $currentRoot 'subscriptions\pixiv-webview\Default\Cookies'
-    $lock = [System.IO.File]::Open($lockedCookie, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+    $accountLock = [System.IO.File]::Open($lockedAccount, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+    $cookieLock = [System.IO.File]::Open($lockedCookie, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
     try {
         $code = Invoke-NsisProcess -Path $uninstaller -Arguments @('/S', "_?=$dir")
     } finally {
-        $lock.Dispose()
+        $cookieLock.Dispose()
+        $accountLock.Dispose()
     }
     if ($code -ne 0) { throw "真正卸载退出码 $code" }
 
-    Assert-PixivCredentialsRemoved -Root $currentRoot -ExpectLockedProfile
+    Assert-PixivCredentialsRemoved -Root $currentRoot -ExpectLockedProfile -ExpectLockedAccount
     foreach ($root in $roots[1..3]) { Assert-PixivCredentialsRemoved -Root $root }
     if (-not (Test-Path (Join-Path $currentRoot 'settings.json'))) {
         throw '静默真正卸载误删了默认应保留的数据根'
@@ -149,6 +216,8 @@ finally {
     }
     Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
     foreach ($legacy in @($roamingLegacy, $localLegacy)) {
-        if (Test-Path $legacy) { Remove-Item $legacy -Recurse -Force -ErrorAction SilentlyContinue }
+        $marker = Join-Path $legacy '.kinshoko-installer-check'
+        $createdByThisRun = (Test-Path $marker) -and ((Get-Content $marker -Raw -ErrorAction SilentlyContinue).Trim() -eq $script:checkToken)
+        if ($createdByThisRun) { Remove-Item $legacy -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }

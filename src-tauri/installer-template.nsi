@@ -76,6 +76,7 @@ Var UpdateMode
 Var NoShortcutMode
 Var WixMode
 Var OldMainBinaryName
+Var ReinstallAction
 
 Name "${PRODUCTNAME}"
 BrandingText "${COPYRIGHT}"
@@ -325,24 +326,12 @@ Function PageLeaveReinstall
   ; $R1 holds the radio buttons state:
   ;   1 => first choice was selected
   ;   0 => second choice was selected
-  ${If} $R0 = 0 ; Same version, proceed
-    ${If} $R1 = 1              ; User chose to add/reinstall
-      Goto reinst_done
-    ${Else}                    ; User chose to uninstall
-      Goto reinst_uninstall
-    ${EndIf}
-  ${ElseIf} $R0 = 1 ; Upgrading
-    ${If} $R1 = 1              ; User chose to uninstall
-      Goto reinst_uninstall
-    ${Else}
-      Goto reinst_done         ; User chose NOT to uninstall
-    ${EndIf}
-  ${ElseIf} $R0 = -1 ; Downgrading
-    ${If} $R1 = 1              ; User chose to uninstall
-      Goto reinst_uninstall
-    ${Else}
-      Goto reinst_done         ; User chose NOT to uninstall
-    ${EndIf}
+  ; Kinshoko: the shared macro is also exercised by scripts/release/maintenance-harness.nsi.
+  !insertmacro KINSHOKO_RESOLVE_REINSTALL_ACTION $R0 $R1 $ReinstallAction
+  ${If} $ReinstallAction = ${KINSHOKO_REINSTALL_CONTINUE}
+    Goto reinst_done
+  ${Else}
+    Goto reinst_uninstall
   ${EndIf}
 
   reinst_uninstall:
@@ -353,13 +342,7 @@ Function PageLeaveReinstall
       ReadRegStr $R1 HKLM "$R6" "UninstallString"
       ExecWait '$R1' $0
     ${Else}
-      ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
-      ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
-      ; Kinshoko: this uninstall is always the installer-initiated step of an upgrade or reinstall, not a true uninstall.
-      StrCpy $R1 "$R1 /UPDATE" ; preserve update-scoped state such as pixiv credentials
-      ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
-      StrCpy $R1 "$R1 _?=$4" ; append uninstall directory
-      ExecWait '$R1' $0
+      !insertmacro KINSHOKO_EXEC_INSTALLED_UNINSTALLER $ReinstallAction
     ${EndIf}
 
     BringToFront
@@ -382,6 +365,11 @@ Function PageLeaveReinstall
       ; Other errors? show generic error message and return to select un/reinstall page
       MessageBox MB_ICONEXCLAMATION "$(unableToUninstall)"
       Abort
+    ${EndIf}
+
+    ; Kinshoko: same-version “uninstall app” is a true uninstall, not the first half of a reinstall.
+    ${If} $ReinstallAction = ${KINSHOKO_REINSTALL_UNINSTALL_ONLY}
+      Quit
     ${EndIf}
   reinst_done:
 FunctionEnd

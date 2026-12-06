@@ -17,12 +17,68 @@
   Delete "$INSTDIR\DirectML.dll"
 !macroend
 
+; 维护页的动作：继续安装、为继续安装先卸载、只卸载。安装器模板与动态检查 harness 共用同一段逻辑，
+; 免得测试复制一套分支而漏掉生产分支的变化。
+!define KINSHOKO_REINSTALL_CONTINUE 0
+!define KINSHOKO_REINSTALL_UNINSTALL_THEN_INSTALL 1
+!define KINSHOKO_REINSTALL_UNINSTALL_ONLY 2
+
+; 输入是上游模板里的版本比较结果（0 同版本、1 升级、-1 降级）与维护页单选状态（1 第一项）。
+!macro KINSHOKO_RESOLVE_REINSTALL_ACTION VERSION_COMPARE RADIO_STATE ACTION
+  StrCpy ${ACTION} ${KINSHOKO_REINSTALL_CONTINUE}
+  ${If} ${VERSION_COMPARE} = 0
+    ${If} ${RADIO_STATE} <> 1
+      StrCpy ${ACTION} ${KINSHOKO_REINSTALL_UNINSTALL_ONLY}
+    ${EndIf}
+  ${ElseIf} ${VERSION_COMPARE} = 1
+    ${If} ${RADIO_STATE} = 1
+      StrCpy ${ACTION} ${KINSHOKO_REINSTALL_UNINSTALL_THEN_INSTALL}
+    ${EndIf}
+  ${ElseIf} ${VERSION_COMPARE} = -1
+    ${If} ${RADIO_STATE} = 1
+      StrCpy ${ACTION} ${KINSHOKO_REINSTALL_UNINSTALL_THEN_INSTALL}
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; 调用注册表里的旧卸载器。只有“为继续安装先卸载”才传 /UPDATE；同版本维护页里的“卸载应用”
+; 是真正卸载，不传保留标志，成功后安装器直接退出（模板里判断同一个 ACTION）。
+!macro KINSHOKO_EXEC_INSTALLED_UNINSTALLER ACTION
+  ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
+  ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
+  ${If} ${ACTION} = ${KINSHOKO_REINSTALL_UNINSTALL_THEN_INSTALL}
+    StrCpy $R1 "$R1 /UPDATE" ; preserve update-scoped state such as pixiv credentials
+  ${EndIf}
+  ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
+  StrCpy $R1 "$R1 _?=$4" ; append uninstall directory
+  ExecWait '$R1' $0
+!macroend
+
 ; 凭据文件删除失败时不编造成成功：至少写进卸载日志，文件本身留在原处。
 !macro KINSHOKO_DELETE_PIXIV_FILE PATH
   ClearErrors
   Delete "${PATH}"
   ${If} ${Errors}
     DetailPrint "pixiv credential cleanup failed: ${PATH}"
+  ${EndIf}
+!macroend
+
+; 账号主文件持有时 Delete 会失败。只留下日志会让重装重新采用它，所以失败时写入待删标记；
+; 启动读取账号前先消费这个标记，删不掉就按未登录处理并下次再试。删除成功或文件本来就不在时清掉旧标记。
+!macro KINSHOKO_DELETE_PIXIV_ACCOUNT PATH MARKER
+  ClearErrors
+  Delete "${PATH}"
+  ${If} ${Errors}
+    DetailPrint "pixiv credential cleanup failed: ${PATH}"
+    ClearErrors
+    FileOpen $R8 "${MARKER}" w
+    ${If} ${Errors}
+      DetailPrint "pixiv credential removal marker could not be written: ${MARKER}"
+    ${Else}
+      FileClose $R8
+    ${EndIf}
+  ${Else}
+    Delete "${MARKER}"
   ${EndIf}
 !macroend
 
@@ -67,19 +123,19 @@
   ${If} $UpdateMode <> 1
     SetShellVarContext current
 
-    !insertmacro KINSHOKO_DELETE_PIXIV_FILE $INSTDIR\data\subscriptions\pixiv-account.json
+    !insertmacro KINSHOKO_DELETE_PIXIV_ACCOUNT $INSTDIR\data\subscriptions\pixiv-account.json $INSTDIR\data\subscriptions\pixiv-account.json.remove
     !insertmacro KINSHOKO_DELETE_PIXIV_FILE $INSTDIR\data\subscriptions\pixiv-account.json.tmp
     !insertmacro KINSHOKO_CLEAN_PIXIV_PROFILE $INSTDIR\data\subscriptions\pixiv-webview $INSTDIR\data\subscriptions\pixiv-webview.remove
 
-    !insertmacro KINSHOKO_DELETE_PIXIV_FILE $INSTDIR\data.migrating\subscriptions\pixiv-account.json
+    !insertmacro KINSHOKO_DELETE_PIXIV_ACCOUNT $INSTDIR\data.migrating\subscriptions\pixiv-account.json $INSTDIR\data.migrating\subscriptions\pixiv-account.json.remove
     !insertmacro KINSHOKO_DELETE_PIXIV_FILE $INSTDIR\data.migrating\subscriptions\pixiv-account.json.tmp
     !insertmacro KINSHOKO_CLEAN_PIXIV_PROFILE $INSTDIR\data.migrating\subscriptions\pixiv-webview $INSTDIR\data.migrating\subscriptions\pixiv-webview.remove
 
-    !insertmacro KINSHOKO_DELETE_PIXIV_FILE $APPDATA\dev.kinshoko\subscriptions\pixiv-account.json
+    !insertmacro KINSHOKO_DELETE_PIXIV_ACCOUNT $APPDATA\dev.kinshoko\subscriptions\pixiv-account.json $APPDATA\dev.kinshoko\subscriptions\pixiv-account.json.remove
     !insertmacro KINSHOKO_DELETE_PIXIV_FILE $APPDATA\dev.kinshoko\subscriptions\pixiv-account.json.tmp
     !insertmacro KINSHOKO_CLEAN_PIXIV_PROFILE $APPDATA\dev.kinshoko\subscriptions\pixiv-webview $APPDATA\dev.kinshoko\subscriptions\pixiv-webview.remove
 
-    !insertmacro KINSHOKO_DELETE_PIXIV_FILE $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-account.json
+    !insertmacro KINSHOKO_DELETE_PIXIV_ACCOUNT $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-account.json $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-account.json.remove
     !insertmacro KINSHOKO_DELETE_PIXIV_FILE $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-account.json.tmp
     !insertmacro KINSHOKO_CLEAN_PIXIV_PROFILE $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-webview $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-webview.remove
   ${EndIf}

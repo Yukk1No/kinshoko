@@ -13,6 +13,20 @@ fn app_with_data(root: &std::path::Path) -> tauri::App<MockRuntime> {
         .unwrap()
 }
 
+fn app_with_data_and_legacy(
+    root: &std::path::Path,
+    legacy: &kinshoko_core::data_dirs::LegacyDirs,
+) -> tauri::App<MockRuntime> {
+    mock_builder()
+        .manage(crate::data_dirs::AppData::for_test_with_legacy(
+            root,
+            legacy.clone(),
+        ))
+        .manage(SubscriptionsEnabledForTest)
+        .build(mock_context(noop_assets()))
+        .unwrap()
+}
+
 #[test]
 fn startup_migrates_pixiv_credentials_even_when_the_subscription_store_cannot_open() {
     let dir = tempfile::tempdir().unwrap();
@@ -53,4 +67,51 @@ fn startup_migrates_pixiv_credentials_even_when_the_subscription_store_cannot_op
     assert!(saved.get("refreshToken").is_none(), "{saved}");
     assert!(saved.get("protectedRefreshToken").is_some(), "{saved}");
     assert!(!tmp.exists());
+}
+
+/// 真正卸载在非活动旧根或迁移暂存目录留下的 cookie 重试标记，重装启动时也要消费。
+#[test]
+fn startup_retries_marked_login_profile_cleanup_in_inactive_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("data");
+    let active_subscriptions = root.join("subscriptions");
+    std::fs::create_dir_all(&active_subscriptions).unwrap();
+    std::fs::write(
+        active_subscriptions.join("subscriptions.db"),
+        b"not a sqlite database",
+    )
+    .unwrap();
+    let legacy = kinshoko_core::data_dirs::LegacyDirs {
+        roaming: dir.path().join("roaming").join("dev.kinshoko"),
+        local: dir.path().join("local").join("dev.kinshoko"),
+    };
+    let inactive_roots = [
+        root.with_file_name("data.migrating"),
+        legacy.roaming.clone(),
+        legacy.local.clone(),
+    ];
+    for inactive in &inactive_roots {
+        let subscriptions = inactive.join("subscriptions");
+        let profile = subscriptions.join("pixiv-webview").join("Default");
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(profile.join("Cookies"), "login cookie").unwrap();
+        std::fs::write(subscriptions.join("pixiv-webview.remove"), b"").unwrap();
+    }
+
+    let app = app_with_data_and_legacy(&root, &legacy);
+    manage(app.handle());
+
+    for inactive in &inactive_roots {
+        let subscriptions = inactive.join("subscriptions");
+        assert!(
+            !subscriptions.join("pixiv-webview").exists(),
+            "inactive root profile was not retried: {}",
+            inactive.display()
+        );
+        assert!(
+            !subscriptions.join("pixiv-webview.remove").exists(),
+            "consumed inactive root marker was left behind: {}",
+            inactive.display()
+        );
+    }
 }

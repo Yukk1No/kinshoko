@@ -128,14 +128,23 @@ pub(crate) fn synchronize_enabled<R: Runtime>(app: &AppHandle<R>, on: bool) {
 
 /// 启动时：打开订阅记录、开始检查线程，并跟着安全模式更新托盘上的数量。
 pub fn manage<R: Runtime>(app: &AppHandle<R>) {
+    let cleanup_dirs = app
+        .state::<crate::data_dirs::AppData>()
+        .inner()
+        .pixiv_cleanup_subscription_dirs();
+    for cleanup_dir in &cleanup_dirs {
+        if cleanup_dir.join("pixiv-webview.remove").exists()
+            && let Err(e) = remove_login_profile(cleanup_dir)
+        {
+            crate::run_log::warn(
+                "清理 pixiv 登录窗口数据失败，下次启动重试",
+                format!("{}: {e}", cleanup_dir.display()),
+            );
+        }
+    }
     let dir = crate::data_dirs::app_data(app)
         .device()
         .join("subscriptions");
-    if dir.join("pixiv-webview.remove").exists()
-        && let Err(e) = remove_login_profile(&dir)
-    {
-        crate::run_log::warn("清理 pixiv 登录窗口数据失败，下次启动重试", e);
-    }
     let pacers = Arc::new(Pacers::default());
     let images = PixivImages::new(
         pacers.clone(),
@@ -149,6 +158,9 @@ pub fn manage<R: Runtime>(app: &AppHandle<R>) {
     let opened_account = PixivAccount::open_with_report(&dir, subscriptions_on);
     if let Some(e) = &opened_account.temporary_cleanup_error {
         crate::run_log::warn("清理 pixiv 临时凭据失败，下次启动重试", e);
+    }
+    if let Some(e) = &opened_account.pending_removal_error {
+        crate::run_log::warn("清理 pixiv 待删凭据失败，下次启动重试", e);
     }
     let account = Arc::new(opened_account.account);
     let store = match Store::open(&dir) {
