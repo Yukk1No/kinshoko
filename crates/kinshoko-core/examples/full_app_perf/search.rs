@@ -232,7 +232,7 @@ pub(crate) fn text_search(ctx: &Ctx, catalog: &mut TagCatalog) -> Res<Vec<Op>> {
     );
     for round in 0..=rounds {
         let (mut workspace, gate) = fresh_workspace(ctx, catalog)?;
-        let base = 1000 + round;
+        let base = 100 + (round % 8);
         for (op, input) in [
             (&mut hit, text(format!("sample-{base}"))),
             (&mut refine, text(format!("sample-{base}1"))),
