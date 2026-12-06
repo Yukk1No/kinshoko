@@ -7,7 +7,21 @@ use crate::command_error::CommandError;
 use crate::ui_text::{Text, text};
 use kinshoko_core::application_settings_backup::{
     ApplicationSettingsBackup, ApplicationSettingsPreview, ApplicationSettingsRestored,
+    SettingsBackupError,
 };
+/// Export and restore both read the live shell while holding the catalog lock.
+fn with_shell_catalog<R: Runtime, T>(
+    app: &AppHandle<R>,
+    action: impl FnOnce(&mut crate::shell::Shell, &mut TagCatalog) -> T,
+) -> Result<T, CatalogError> {
+    let state = app.state::<LibraryState>();
+    state.session.with_catalog(|catalog| {
+        let shell_state = app.state::<ShellState>();
+        let mut shell = lock(&shell_state.0);
+        Ok(action(&mut shell, catalog))
+    })
+}
+
 #[tauri::command]
 pub(super) async fn pick_application_settings<R: Runtime>(
     app: AppHandle<R>,
@@ -37,14 +51,8 @@ pub(super) async fn export_application_settings<R: Runtime>(
     blocking::command(move || {
         let state = app.state::<LibraryState>();
         let _transition = state.session.transition();
-        Ok(state.session.with_catalog(|catalog| {
-            let shell_state = app.state::<ShellState>();
-            let shell = lock(&shell_state.0);
-            Ok(ApplicationSettingsBackup::export(
-                &shell.settings,
-                catalog,
-                &path,
-            ))
+        Ok(with_shell_catalog(&app, |shell, catalog| {
+            ApplicationSettingsBackup::export(&shell.settings, catalog, &path)
         })??)
     })
     .await
@@ -71,19 +79,14 @@ pub(super) async fn restore_application_settings<R: Runtime>(
                 // through the replacement and desktop reset, even when the mode stays the same.
                 permit.revoke();
                 let (view, safe, device, mut problems) =
-                    state.session.with_catalog(|catalog| {
-                        let shell_state = app.state::<ShellState>();
-                        let mut shell = lock(&shell_state.0);
+                    with_shell_catalog(&app, |shell, catalog| {
                         let previous = shell.settings.clone();
-                        let result = ApplicationSettingsBackup::restore_checked(
+                        ApplicationSettingsBackup::restore_checked(
                             &mut shell.settings,
                             catalog,
                             &path,
                             &fingerprint,
-                        );
-                        if let Err(error) = result {
-                            return Ok(Err(error));
-                        }
+                        )?;
                         crate::subscription::synchronize_enabled(
                             &app,
                             shell.settings.subscriptions(),
@@ -92,25 +95,21 @@ pub(super) async fn restore_application_settings<R: Runtime>(
                             shell.settings.safe_mode(),
                             shell.settings.safe_mode_scope(),
                         ));
-                        let crate::shell::Shell {
-                            settings,
-                            shortcuts,
-                            ..
-                        } = &mut *shell;
-                        shortcuts.reload(&previous, settings);
+                        shell.shortcuts.reload(&previous, &shell.settings);
                         let mut problems = Vec::new();
-                        if let Err(error) = crate::shell::sync_autostart(&app, settings.autostart())
+                        if let Err(error) =
+                            crate::shell::sync_autostart(&app, shell.settings.autostart())
                         {
                             problems.push(problem(error, |cause| ErrorKind::AutostartNotSynced {
                                 cause,
                             }));
                         }
-                        Ok(Ok((
+                        Ok::<_, SettingsBackupError>((
                             shell.view(),
                             shell.settings.safe_mode(),
                             shell.settings.tagging_device(),
                             problems,
-                        )))
+                        ))
                     })??;
                 state.search().invalidate();
                 state.session.reset_workspace();

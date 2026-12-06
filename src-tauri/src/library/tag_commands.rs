@@ -170,87 +170,9 @@ mod tests {
     use kinshoko_core::DeviceLibraryError;
     use kinshoko_core::library::TagRef;
     use serde_json::{Value, json};
-    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 
+    use super::super::tests::{command_fixture, rejected, run, unknown_library};
     use super::*;
-    use crate::app_notice::AppNotices;
-
-    #[derive(Default)]
-    struct Writes(Mutex<usize>);
-
-    fn count_writes(app: &AppHandle<MockRuntime>, notice: &AppNotice) {
-        if matches!(notice, AppNotice::LibraryWriteCommitted) {
-            *lock(&app.state::<Writes>().0) += 1;
-        }
-    }
-
-    /// 错误送到界面的 JSON 与写进运行日志的原文。
-    fn rejected<E: serde::Serialize + std::fmt::Display>(error: &E) -> (Value, String) {
-        (serde_json::to_value(error).unwrap(), error.to_string())
-    }
-
-    struct Fixture {
-        app: tauri::App<MockRuntime>,
-        library_id: String,
-        image_id: String,
-        _dir: tempfile::TempDir,
-    }
-
-    fn fixture() -> Fixture {
-        let dir = tempfile::tempdir().unwrap();
-        let app = mock_builder()
-            .manage(LibraryState::new(
-                dir.path().join("device"),
-                SafeMode::from(false),
-            ))
-            .manage(Writes::default())
-            .manage(AppNotices::<MockRuntime>::new(vec![count_writes]))
-            .build(mock_context(noop_assets()))
-            .unwrap();
-        let library = app
-            .state::<LibraryState>()
-            .session
-            .with_libraries(|device| device.create(&dir.path().join("A"), "A"))
-            .unwrap();
-        let png = dir.path().join("a.png");
-        image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 2, 3, 255]))
-            .save(&png)
-            .unwrap();
-        let report = library.import(ImportSource { paths: vec![png] }).wait();
-        Fixture {
-            library_id: library.info().id.clone(),
-            image_id: report.items[0].outcome.image_id().unwrap().to_string(),
-            app,
-            _dir: dir,
-        }
-    }
-
-    impl Fixture {
-        fn handle(&self) -> AppHandle<MockRuntime> {
-            self.app.handle().clone()
-        }
-
-        fn writer(&self) -> Arc<Library> {
-            let state = self.app.state::<LibraryState>();
-            let id = &self.library_id;
-            state.session.with_libraries(|d| d.write(id)).unwrap()
-        }
-
-        fn writes(&self) -> usize {
-            *lock(&self.app.state::<Writes>().0)
-        }
-    }
-
-    fn run<T>(command: impl std::future::Future<Output = T>) -> T {
-        tauri::async_runtime::block_on(command)
-    }
-
-    fn unknown_library() -> (Value, String) {
-        (
-            json!({ "code": "unknownLibrary" }),
-            DeviceLibraryError::UnknownLibrary.to_string(),
-        )
-    }
 
     fn add(name: &str) -> Vec<TagEdit> {
         vec![TagEdit::Add {
@@ -264,7 +186,7 @@ mod tests {
     /// 标签整理在锁里复核图此刻可见：失败不发写入通知；写成后整理与定义发布各发一次。
     #[test]
     fn edit_tags_checks_visibility_and_announces_the_write_and_the_publication() {
-        let fixture = fixture();
+        let fixture = command_fixture(false, &[10]);
         let error = run(edit_tags(
             fixture.handle(),
             "nope".into(),
@@ -301,7 +223,7 @@ mod tests {
     /// 词表与侧栏分组先按 id 取只读句柄：未登记的资料库报 `unknownLibrary`。
     #[test]
     fn library_reads_reject_an_unknown_library() {
-        let fixture = fixture();
+        let fixture = command_fixture(false, &[10]);
         run(edit_tags(
             fixture.handle(),
             fixture.library_id.clone(),
@@ -326,7 +248,7 @@ mod tests {
     /// 改标签对应：读不到资料库、没有这个对应时直接报错，不发布定义、不发写入通知。
     #[test]
     fn correcting_a_mapping_rejects_an_unknown_library_or_mapping() {
-        let fixture = fixture();
+        let fixture = command_fixture(false, &[10]);
         run(edit_tags(
             fixture.handle(),
             fixture.library_id.clone(),
@@ -365,7 +287,7 @@ mod tests {
     /// 别名经名称入口：未登记的资料库报 `unknownLibrary`。
     #[test]
     fn alias_edits_reject_an_unknown_library() {
-        let fixture = fixture();
+        let fixture = command_fixture(false, &[10]);
         let error = run(remove_tag_alias(
             fixture.handle(),
             "nope".into(),
@@ -379,7 +301,7 @@ mod tests {
     /// 发布标签定义的失败：代码包在 `tagDefinitionsNotSaved` 里，原文带“标签定义未保存：”。
     #[test]
     fn definition_failures_keep_their_codes_and_text() {
-        let fixture = fixture();
+        let fixture = command_fixture(false, &[10]);
         run(edit_tags(
             fixture.handle(),
             fixture.library_id.clone(),
@@ -429,7 +351,7 @@ mod tests {
     /// 订阅收进来的原图没能进库：投影成带原文的 `message`。
     #[test]
     fn a_subscription_image_that_is_not_imported_keeps_its_text() {
-        let fixture = fixture();
+        let fixture = command_fixture(false, &[10]);
         let library = fixture.writer();
         let page = kinshoko_core::library::SubscriptionPage {
             source: "pixiv".into(),
@@ -469,7 +391,7 @@ mod tests {
     /// 参考组包里的原图没能进库：原因包在 `packageImage` 里。
     #[test]
     fn a_package_image_that_is_not_imported_keeps_its_cause() {
-        let fixture = fixture();
+        let fixture = command_fixture(false, &[10]);
         let library = fixture.writer();
         let snapshot = library
             .take_reference_lens()

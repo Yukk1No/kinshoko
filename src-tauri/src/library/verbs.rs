@@ -13,6 +13,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::LibraryState;
 use super::access::{readable, writable};
 use super::lens::Hold;
+use crate::app_notice::{AppNotice, publish};
 use crate::blocking;
 use crate::command_error::CommandError;
 
@@ -40,6 +41,64 @@ pub(super) async fn browse<R: Runtime, T: Send + 'static, E: Into<CommandError>>
         action(&library).map_err(Into::into)
     })
     .await
+}
+
+/// Resolve the fixed writable provider for a root-level library action inside the blocking task.
+/// `publish_definitions` is on for content writes whose catalog definitions must be saved too.
+pub(super) async fn fixed_library<R: Runtime, T: Send + 'static>(
+    app: AppHandle<R>,
+    library_id: String,
+    publish_definitions: bool,
+    action: impl FnOnce(&AppHandle<R>, &Library) -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
+    blocking::command(move || {
+        let destination = kinshoko_core::library::SaveDestination {
+            library_id,
+            folder_id: None,
+        };
+        let library = super::save_destination::fixed_library(&app, &destination)?;
+        let value = action(&app, &library)?;
+        if publish_definitions {
+            super::save_destination::publish_saved(&app, &library)?;
+        }
+        Ok(value)
+    })
+    .await
+}
+
+/// Commit a catalog mutation through the confirmed lens. The notice is still published when the
+/// mutation completed but the post-commit lens check rejected its result.
+#[track_caller]
+pub(super) fn commit_lens<R: Runtime>(
+    app: AppHandle<R>,
+    safe_mode: bool,
+    notice: AppNotice,
+    action: impl FnOnce(
+        &mut Workspace,
+        &mut DeviceLibraries,
+        &mut TagCatalog,
+    ) -> Result<(), CatalogError>
+    + Send
+    + 'static,
+) -> impl Future<Output = Result<(), CommandError>> {
+    let site = Location::caller();
+    blocking::command(move || {
+        let mut committed = false;
+        let outcome = app.state::<LibraryState>().session.with_lens_at(
+            safe_mode,
+            Hold::Confirmed,
+            site,
+            |workspace, device, catalog| {
+                action(workspace, device, catalog)?;
+                committed = true;
+                Ok(())
+            },
+        );
+        if committed {
+            publish(&app, notice);
+        }
+        outcome.map_err(CommandError::from)
+    })
 }
 
 /// Query the workspace with the visibility and revision guarantees specified by `hold`.
@@ -143,6 +202,7 @@ pub(crate) async fn commit_image<R: Runtime, P, T: Send + 'static>(
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{free_identifier_call, identifier_byte};
     use std::fs;
     use std::path::{Path, PathBuf};
 
@@ -259,36 +319,6 @@ mod tests {
                 (relative, mask_non_code(&source))
             })
             .collect()
-    }
-
-    fn identifier_byte(byte: u8) -> bool {
-        byte.is_ascii_alphanumeric() || byte == b'_'
-    }
-
-    fn free_identifier_call(source: &str, identifier: &str) -> bool {
-        let bytes = source.as_bytes();
-        let mut offset = 0;
-        while let Some(relative) = source[offset..].find(identifier) {
-            let at = offset + relative;
-            let end = at + identifier.len();
-            offset = end;
-            let before = at.checked_sub(1).map(|index| bytes[index]);
-            let after = bytes.get(end).copied();
-            if before.is_some_and(identifier_byte) || after.is_some_and(identifier_byte) {
-                continue;
-            }
-            if matches!(before, Some(b'.') | Some(b':')) {
-                continue;
-            }
-            let mut tail = end;
-            while tail < bytes.len() && bytes[tail].is_ascii_whitespace() {
-                tail += 1;
-            }
-            if bytes.get(tail) == Some(&b'(') {
-                return true;
-            }
-        }
-        false
     }
 
     /// `identifier` appears as a whole identifier, with any path or call around it.

@@ -1,11 +1,177 @@
-//! 应用壳的翻译表装配（#76 Core3、#77 C1）：走生产代码同一条路径——[`LibraryState::new`]
+//! 跨命令共享的测试夹具，以及应用壳装配与跨资料库行为的集成测试。
+//! 翻译表装配（#76 Core3、#77 C1）走生产代码同一条路径——[`LibraryState::new`]
 //! 取 [`bundled_translations`]，[`forward_events`] 调 [`LibraryState::configure_library`]。
 //! 不启动 Tauri；资料库是临时目录里的真库。
 
 use kinshoko_core::library::{FactSource, ImportOutcome, SourceTag, TagNamespace, TagRef};
+use kinshoko_core::reference_groups::ReferenceGroups;
 use kinshoko_core::search::Search;
+use serde_json::{Value, json};
+use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 
 use super::*;
+use crate::app_notice::AppNotices;
+
+/// 命令测试共用的一份应用壳：资料库状态、按需造出的真库与集中记录的通知。
+pub(super) struct CommandFixture {
+    pub(super) app: tauri::App<MockRuntime>,
+    pub(super) library_id: String,
+    pub(super) image_id: String,
+    pub(super) ids: Vec<String>,
+    pub(super) _dir: tempfile::TempDir,
+}
+
+#[derive(Default)]
+struct NoticeLog(Mutex<Vec<&'static str>>);
+
+fn record_notice(app: &AppHandle<MockRuntime>, notice: &AppNotice) {
+    let label = match notice {
+        AppNotice::LibraryWriteCommitted => "write",
+        AppNotice::TagGroupsChanged => "groups",
+        AppNotice::PersonalApproxChanged => "approx",
+        AppNotice::CatalogLabelsChanged(_) => "labels",
+        _ => return,
+    };
+    crate::sync::lock(&app.state::<NoticeLog>().0).push(label);
+}
+
+fn import_image(library: &Library, dir: &Path, shade: u8) -> String {
+    let png = dir.join(format!("{shade}.png"));
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([shade, 2, 3, 255]))
+        .save(&png)
+        .unwrap();
+    let report = library.import(ImportSource { paths: vec![png] }).wait();
+    report.items[0].outcome.image_id().unwrap().to_string()
+}
+
+/// `shades` 为空时只装配应用壳（分组、定义发布等不需要资料库的命令）；否则登记库 A
+/// 并逐张导入这些灰度的 PNG。文件名保持 `<灰度>.png`，跨库副本测试直接复用它们。
+pub(super) fn command_fixture(safe_mode: bool, shades: &[u8]) -> CommandFixture {
+    let dir = tempfile::tempdir().unwrap();
+    let app = mock_builder()
+        .manage(LibraryState::new(
+            dir.path().join("device"),
+            SafeMode::from(safe_mode),
+        ))
+        .manage(NoticeLog::default())
+        .manage(AppNotices::<MockRuntime>::new(vec![record_notice]))
+        .build(mock_context(noop_assets()))
+        .unwrap();
+    let (library_id, ids) = if shades.is_empty() {
+        (String::new(), Vec::new())
+    } else {
+        let library = app
+            .state::<LibraryState>()
+            .session
+            .with_libraries(|device| device.create(&dir.path().join("A"), "A"))
+            .unwrap();
+        let ids = shades
+            .iter()
+            .map(|shade| import_image(&library, dir.path(), *shade))
+            .collect::<Vec<_>>();
+        (library.info().id.clone(), ids)
+    };
+    let image_id = ids.first().cloned().unwrap_or_default();
+    CommandFixture {
+        app,
+        library_id,
+        image_id,
+        ids,
+        _dir: dir,
+    }
+}
+
+impl CommandFixture {
+    pub(super) fn handle(&self) -> AppHandle<MockRuntime> {
+        self.app.handle().clone()
+    }
+
+    pub(super) fn writer(&self) -> Arc<Library> {
+        self.app
+            .state::<LibraryState>()
+            .session
+            .with_libraries(|device| device.write(&self.library_id))
+            .unwrap()
+    }
+
+    fn notices(&self) -> Vec<&'static str> {
+        crate::sync::lock(&self.app.state::<NoticeLog>().0).clone()
+    }
+
+    pub(super) fn take_notices(&self) -> Vec<&'static str> {
+        std::mem::take(&mut *crate::sync::lock(&self.app.state::<NoticeLog>().0))
+    }
+
+    fn notice_count(&self, label: &str) -> usize {
+        self.notices()
+            .iter()
+            .filter(|notice| **notice == label)
+            .count()
+    }
+
+    pub(super) fn writes(&self) -> usize {
+        self.notice_count("write")
+    }
+
+    pub(super) fn group_changes(&self) -> usize {
+        self.notice_count("groups")
+    }
+}
+
+pub(super) fn run<T>(command: impl std::future::Future<Output = T>) -> T {
+    tauri::async_runtime::block_on(command)
+}
+
+/// 错误送到界面的 JSON 与写进运行日志的原文。
+pub(super) fn rejected<E: serde::Serialize + std::fmt::Display>(error: &E) -> (Value, String) {
+    (serde_json::to_value(error).unwrap(), error.to_string())
+}
+
+pub(super) fn rejection<T, E: serde::Serialize + std::fmt::Display>(
+    result: Result<T, E>,
+) -> (Value, String) {
+    let Err(error) = result else {
+        panic!("the command succeeded")
+    };
+    rejected(&error)
+}
+
+pub(super) fn unknown_library() -> (Value, String) {
+    (
+        json!({ "code": "unknownLibrary" }),
+        DeviceLibraryError::UnknownLibrary.to_string(),
+    )
+}
+
+pub(super) fn identifier_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+pub(super) fn free_identifier_call(source: &str, identifier: &str) -> bool {
+    let bytes = source.as_bytes();
+    let mut offset = 0;
+    while let Some(relative) = source[offset..].find(identifier) {
+        let at = offset + relative;
+        let end = at + identifier.len();
+        offset = end;
+        let before = at.checked_sub(1).map(|index| bytes[index]);
+        let after = bytes.get(end).copied();
+        if before.is_some_and(identifier_byte) || after.is_some_and(identifier_byte) {
+            continue;
+        }
+        if matches!(before, Some(b'.') | Some(b':')) {
+            continue;
+        }
+        let mut tail = end;
+        while tail < bytes.len() && bytes[tail].is_ascii_whitespace() {
+            tail += 1;
+        }
+        if bytes.get(tail) == Some(&b'(') {
+            return true;
+        }
+    }
+    false
+}
 
 fn library_with_image(dir: &Path, name: &str) -> (Library, String) {
     let library = Library::create(&dir.join(name), name).unwrap();
@@ -51,6 +217,79 @@ fn state() -> (tempfile::TempDir, LibraryState) {
     let dir = tempfile::tempdir().unwrap();
     let state = LibraryState::new(dir.path().join("device"), SafeMode::from(true));
     (dir, state)
+}
+
+#[test]
+fn deletion_rechecks_workspace_membership_after_a_preview() {
+    let fixture = command_fixture(true, &[10, 200]);
+    fixture
+        .writer()
+        .edit(&fixture.ids[..1], &[ImageEdit::Delete])
+        .unwrap();
+    let state = fixture.app.state::<LibraryState>();
+    let a = &fixture.library_id;
+    let b = state
+        .session
+        .with_libraries(|device| device.create(&fixture._dir.path().join("B"), "B"))
+        .unwrap();
+    let imported = b
+        .import(ImportSource {
+            paths: vec![fixture._dir.path().join("10.png")],
+        })
+        .wait();
+    let copy = imported.items[0].outcome.image_id().unwrap().to_owned();
+    let writer = state
+        .session
+        .with_libraries(|device| device.switch(a))
+        .unwrap();
+    let ids = fixture.ids[..1].to_vec();
+    let groups = ReferenceGroups::open(&fixture._dir.path().join("groups")).unwrap();
+    let preview = writer.preview_permanent_delete(&ids, &groups).unwrap();
+    b.set_safe_mode(false);
+    b.edit(
+        &[copy],
+        &[ImageEdit::SetRating {
+            rating: kinshoko_core::library::ContentRating::Explicit,
+        }],
+    )
+    .unwrap();
+
+    // The mock shell has no desktop group store. The final destructive
+    // callback cannot run, even if a command reaches it by mistake.
+    let single = run(permanent_delete(
+        fixture.handle(),
+        a.clone(),
+        ids.clone(),
+        preview.token.clone(),
+    ))
+    .unwrap_err();
+    let previews = run(preview_permanent_delete_batch(
+        fixture.handle(),
+        vec![LibraryTarget {
+            library_id: a.clone(),
+            image_id: fixture.ids[0].clone(),
+        }],
+    ))
+    .unwrap();
+    let failures = run(permanent_delete_batch(
+        fixture.handle(),
+        vec![LibraryDeleteToken {
+            library_id: a.clone(),
+            image_ids: ids,
+            token: preview.token,
+        }],
+    ))
+    .unwrap();
+    let codes = [
+        rejected(&single).0,
+        rejected(previews[0].error.as_ref().unwrap()).0,
+        rejected(&failures[0].error).0,
+    ];
+    assert_eq!(
+        codes,
+        std::array::from_fn(|_| json!({ "code": "unknownImage" }))
+    );
+    assert_eq!(fixture.writes(), 0);
 }
 
 #[test]
