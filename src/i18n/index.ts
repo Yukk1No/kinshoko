@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { interfaceLanguage, onInterfaceLanguage } from "../ipc";
-import { createBackendMirror } from "../ipc/backendMirror";
+import { INTERFACE_LANGUAGE_KEY, interfaceLanguageMirror } from "../state/interfaceLanguage";
 import { loadLanguage } from "./bundles";
 import { i18n, SOURCE_LANG, supported, type UiLang } from "./instance";
 
@@ -30,14 +29,6 @@ export function applyInterfaceLanguage(lang: string): void {
   if (loading === null) switchTo();
   else void loading.then(switchTo);
 }
-
-const INTERFACE_LANGUAGE_KEY = "interface-language";
-
-/** 核心界面语言的后端镜像（#846）：事件带着完整真相，直接接受；启动读取晚到不能盖掉它。 */
-const interfaceLanguageMirror = createBackendMirror<typeof INTERFACE_LANGUAGE_KEY, string>({
-  read: () => interfaceLanguage(),
-  listen: (_invalidate, accept) => onInterfaceLanguage((lang) => accept(INTERFACE_LANGUAGE_KEY, lang)),
-});
 
 /**
  * 让这个页面跟着核心的界面语言（#354）：先取当前值，之后随 `interface-language` 事件切换，不需重启。

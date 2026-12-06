@@ -1,7 +1,8 @@
 // 导入栏右下角的询问卡：Eagle 库疑似换了位置、选中的路径里有图库备份。
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArchiveRestore, MapPinned } from "lucide-react";
+import { ArchiveRestore } from "lucide-react";
+import { MapPinned } from "kubai-icons-react/line";
 import type { EagleLocationChoice } from "../bindings/EagleLocationChoice";
 import type { EagleRelocation } from "../bindings/EagleRelocation";
 import { i18n } from "../i18n/instance";
@@ -23,7 +24,7 @@ export function RelocationCard({
   return (
     <section className="k-task" role="alert" aria-label={t("relocation.title")}>
       <div className="k-task-top">
-        <MapPinned size={16} className="k-task-icon" aria-hidden="true" />
+        <MapPinned size={16} strokeWidth={1.75} trigger="none" className="k-task-icon" aria-hidden="true" />
         <b>{t("relocation.title")}</b>
       </div>
       <p className="k-task-sub">{t("relocation.overlap", { percent: relocation.overlapPercent })}</p>

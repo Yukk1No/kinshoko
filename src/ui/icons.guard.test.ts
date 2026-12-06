@@ -9,11 +9,12 @@ const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*",
 
 // 还没换成 Kubai 的旧文件。新文件不能再从 lucide-react 引入；换完一个就从这里删一个。
 const LUCIDE_ALLOWLIST = new Set<string>([
-  "src/Update.tsx",
-  "src/desktop/CaptureHistoryPanel.tsx",
+  // kubai-icons-react 0.18.0 没有 FlipHorizontal2 / FlipVertical2 或对应别名；待 Kubai 技能补绘或升包。
   "src/desktop/PinMenu.tsx",
+  // kubai-icons-react 0.18.0 没有 ArchiveRestore 或对应别名；待 Kubai 技能补绘或升包。
   "src/library/ImportCards.tsx",
   "src/library/SelectionBar.tsx",
+  // kubai-icons-react 0.18.0 没有 FlipHorizontal2 或对应别名；待 Kubai 技能补绘或升包。
   "src/viewer/ViewerParts.tsx",
   "src/wall/Wall.tsx",
 ]);

@@ -6,17 +6,8 @@ import { changeSetting } from "../ipc";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 import { VIEWER_BACKGROUND_KEY, type ViewerBackground, viewerBackgroundMirror } from "../state/settings";
 import { cachedViewerBackground, rememberViewerBackground } from "./background";
-import {
-  Copy,
-  Crop as CropIcon,
-  FlipHorizontal2,
-  FolderSearch,
-  PanelRight,
-  Palette,
-  Pin,
-  Scan,
-  Trash2,
-} from "lucide-react";
+import { FlipHorizontal2 } from "lucide-react";
+import { Copy, Crop as CropIcon, FolderSearch, PanelRight, Palette, Pin, Scan, Trash } from "kubai-icons-react/line";
 import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuRadioItem, MenuSeparator, MenuSubmenu } from "../ui/Menu";
 import type { DockItem } from "../ui/Dock";
 import type { CSSProperties } from "react";
@@ -65,7 +56,12 @@ export function useViewerBackground() {
 /** 两种查看器共用的看图工具：适合窗口、原始像素、水平翻转。 */
 export function viewerViewItems(flipped = false): DockItem[] {
   return [
-    { id: "fit", label: i18n.t("viewer:tools.fit"), icon: <Scan size={19} strokeWidth={1.75} />, shortcut: "0" },
+    {
+      id: "fit",
+      label: i18n.t("viewer:tools.fit"),
+      icon: <Scan size={19} strokeWidth={1.75} trigger="parent" />,
+      shortcut: "0",
+    },
     { id: "pixels", label: i18n.t("viewer:originalPixels"), icon: <OneToOne />, shortcut: "1" },
     {
       id: "flip",
@@ -90,7 +86,7 @@ export function viewerGroundItems(background: Background, inspectorOpen: boolean
     {
       id: "inspector",
       label: inspectorOpen ? i18n.t("viewer:tools.hideInspector") : i18n.t("viewer:tools.showInspector"),
-      icon: <PanelRight size={19} strokeWidth={1.75} />,
+      icon: <PanelRight size={19} strokeWidth={1.75} trigger="parent" />,
       shortcut: "I",
     },
   ];
@@ -125,8 +121,18 @@ export function viewerDockItems(background: Background, inspectorOpen: boolean, 
   return [
     ...viewerViewItems(flipped),
     "sep",
-    { id: "crop", label: i18n.t("viewer:tools.crop"), icon: <CropIcon size={19} strokeWidth={1.75} />, shortcut: "F1" },
-    { id: "pin", label: i18n.t("common:image.pinWhole"), icon: <Pin size={19} strokeWidth={1.75} />, shortcut: "P" },
+    {
+      id: "crop",
+      label: i18n.t("viewer:tools.crop"),
+      icon: <CropIcon size={19} strokeWidth={1.75} trigger="parent" />,
+      shortcut: "F1",
+    },
+    {
+      id: "pin",
+      label: i18n.t("common:image.pinWhole"),
+      icon: <Pin size={19} strokeWidth={1.75} trigger="parent" />,
+      shortcut: "P",
+    },
     "sep",
     ...viewerGroundItems(background, inspectorOpen),
   ];
@@ -245,13 +251,13 @@ export function ViewerMenu({
   const { t } = useTranslation(["viewer", "common"]);
   return (
     <MenuPopup label={t("menu.label")} width={220}>
-      <MenuItem icon={<Pin size={14} />} kbd="P" onClick={() => pin(null)}>
+      <MenuItem icon={<Pin size={14} strokeWidth={1.75} trigger="parent" />} kbd="P" onClick={() => pin(null)}>
         {t("common:image.pinWhole")}
       </MenuItem>
-      <MenuItem icon={<CropIcon size={14} />} kbd="F1" onClick={pinPart}>
+      <MenuItem icon={<CropIcon size={14} strokeWidth={1.75} trigger="parent" />} kbd="F1" onClick={pinPart}>
         {t("common:image.pinPart")}
       </MenuItem>
-      <MenuItem icon={<Copy size={14} />} kbd="Ctrl C" onClick={copy}>
+      <MenuItem icon={<Copy size={14} strokeWidth={1.75} trigger="parent" />} kbd="Ctrl C" onClick={copy}>
         {t("common:image.copy")}
       </MenuItem>
       <MenuSeparator />
@@ -265,13 +271,13 @@ export function ViewerMenu({
         onToggleInspector={onToggleInspector}
       />
       <MenuSeparator />
-      <MenuItem icon={<FolderSearch size={14} />} onClick={reveal}>
+      <MenuItem icon={<FolderSearch size={14} strokeWidth={1.75} trigger="parent" />} onClick={reveal}>
         {t("common:image.reveal")}
       </MenuItem>
       {onTrash && (
         <>
           <MenuSeparator />
-          <MenuItem icon={<Trash2 size={14} />} danger onClick={onTrash}>
+          <MenuItem icon={<Trash size={14} strokeWidth={1.75} trigger="parent" />} danger onClick={onTrash}>
             {t("common:image.trash")}
           </MenuItem>
         </>
@@ -301,7 +307,7 @@ export function ViewerViewMenuItems({
   const { t } = useTranslation("viewer");
   return (
     <>
-      <MenuItem icon={<Scan size={14} />} kbd="0" onClick={() => reset("fit")}>
+      <MenuItem icon={<Scan size={14} strokeWidth={1.75} trigger="parent" />} kbd="0" onClick={() => reset("fit")}>
         {t("tools.fit")}
       </MenuItem>
       <MenuItem icon={<OneToOne size={14} />} kbd="1" onClick={() => reset("pixels")}>
@@ -310,7 +316,11 @@ export function ViewerViewMenuItems({
       <MenuCheckboxItem checked={flipped} onCheckedChange={() => onToggleFlip?.()} kbd="H">
         {t("tools.flipHorizontal")}
       </MenuCheckboxItem>
-      <MenuSubmenu icon={<Palette size={14} />} label={t("tools.background")} popupLabel={t("tools.background")}>
+      <MenuSubmenu
+        icon={<Palette size={14} strokeWidth={1.75} trigger="parent" />}
+        label={t("tools.background")}
+        popupLabel={t("tools.background")}
+      >
         <Menu.RadioGroup value={background} onValueChange={(value) => setBackground(value as Background)}>
           {grounds.map((ground) => (
             <MenuRadioItem key={ground} value={ground}>
