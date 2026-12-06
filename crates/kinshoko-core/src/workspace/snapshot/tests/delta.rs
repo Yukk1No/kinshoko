@@ -33,7 +33,7 @@ fn inventory<'a>(
     images
         .into_iter()
         .map(|image| {
-            let mut tags = image.tags.clone();
+            let mut tags: Vec<_> = image.tags.iter().cloned().collect();
             tags.sort();
             let mut folders = image.folders.clone();
             folders.sort();
@@ -185,7 +185,8 @@ fn a_patched_inventory_matches_a_full_read_after_every_kind_of_change() {
             .find(|i| i.id == b)
             .unwrap()
             .tags
-            .len(),
+            .iter()
+            .count(),
         1
     );
 

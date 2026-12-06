@@ -1,13 +1,34 @@
 use super::*;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use crate::search::fast_hash::FastMap;
+use std::sync::{Arc, Mutex, OnceLock, Weak, mpsc};
 use std::time::{Duration, Instant};
+
+type LeaseState = Mutex<Option<ReadLease>>;
+static READERS: Mutex<Vec<Weak<LeaseState>>> = Mutex::new(Vec::new());
+
+/// Release an idle read burst before a local writer requests the exclusive
+/// file lock. Other processes still coordinate through the bounded file lease.
+pub(super) fn yield_to_writer(dir: &Path) {
+    let readers: Vec<_> = READERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter_map(Weak::upgrade)
+        .collect();
+    for reader in readers {
+        if let Ok(mut active) = reader.try_lock()
+            && active.as_ref().is_some_and(|lease| lease.pack.dir == dir)
+        {
+            active.take();
+        }
+    }
+}
 
 /// A short shared lock lets adjacent requests reuse the SQLite index without
 /// pinning it against compaction, corruption recovery or library relocation.
 #[derive(Default)]
 pub(in crate::library) struct PackReader {
-    lease: Arc<Mutex<Option<ReadLease>>>,
+    lease: Arc<LeaseState>,
     expiry: OnceLock<mpsc::SyncSender<()>>,
 }
 
@@ -31,7 +52,12 @@ impl PackReader {
             *active = Some(ReadLease::open(pack())?);
             self.schedule_expiry();
         }
-        let selected = active.as_mut()?.select(key);
+        let lease = active.as_mut()?;
+        if let Some(bytes) = lease.verified(key) {
+            drop(active);
+            return Some(bytes.to_vec());
+        }
+        let selected = lease.select(key);
         let epoch = verified_bytes::epoch();
         if selected.is_none() {
             *active = None;
@@ -50,6 +76,11 @@ impl PackReader {
     fn schedule_expiry(&self) {
         let timer = self.expiry.get_or_init(|| {
             let state = Arc::clone(&self.lease);
+            {
+                let mut readers = READERS.lock().unwrap_or_else(|e| e.into_inner());
+                readers.retain(|reader| reader.strong_count() > 0);
+                readers.push(Arc::downgrade(&state));
+            }
             let (send, wake) = mpsc::sync_channel(1);
             std::thread::spawn(move || {
                 while wake.recv().is_ok() {
@@ -76,9 +107,10 @@ struct ReadLease {
     pack: MediaCachePack,
     index: Connection,
     query: String,
-    segments: HashMap<String, OpenSegment>,
-    nearby: HashMap<String, Entry>,
+    segments: FastMap<String, OpenSegment>,
+    nearby: FastMap<String, Entry>,
     until: Instant,
+    burst_until: Instant,
     // Drop the SQLite connection before releasing this lock.
     _lock: File,
 }
@@ -95,15 +127,28 @@ impl ReadLease {
         // The file lock already fixes this generation for the lease. Keep one
         // SQLite snapshot so every key does not reacquire the WAL read lock.
         index.execute_batch("BEGIN").ok()?;
+        let opened = Instant::now();
         Some(Self {
             pack,
             index,
             query: format!("{SELECT} WHERE key=?1"),
-            segments: HashMap::new(),
-            nearby: HashMap::new(),
-            until: Instant::now() + Duration::from_millis(3),
+            segments: FastMap::default(),
+            nearby: FastMap::default(),
+            until: opened + Duration::from_millis(3),
+            burst_until: opened + Duration::from_millis(16),
             _lock: lock,
         })
+    }
+
+    // Both the index and the open segment belong to this shared lock. A hit
+    // needs neither another SQL lookup nor the segment's seek mutex.
+    fn verified(&self, key: &str) -> Option<Arc<[u8]>> {
+        let entry = self.nearby.get(key)?;
+        let segment = self.segments.get(&entry.generation)?;
+        if entry.size != segment.size {
+            return None;
+        }
+        verified_bytes::get(&self.pack.dir, entry, segment.modified?)
     }
 
     fn select(&mut self, key: &str) -> Option<(Entry, Arc<Mutex<ReadSegment>>)> {
@@ -122,15 +167,20 @@ impl ReadLease {
             // all offsets together with their SQLite snapshot.
             if !segment.loaded_offsets {
                 segment.loaded_offsets = true;
-                let _ = remember_offsets(&self.index, &entry.generation, &mut self.nearby);
+                if remember_offsets(&self.index, &entry.generation, &mut self.nearby).is_ok() {
+                    // Keep the prefetched offsets for one frame from open.
+                    // Further hits cannot extend this deadline.
+                    self.until = self.burst_until;
+                }
             }
             return (segment.size == entry.size).then(|| (entry, Arc::clone(&segment.file)));
         }
         let mut file = File::open(self.pack.path(&entry.generation).ok()?).ok()?;
         let metadata = entry.validate_segment(&mut file).ok()?;
+        let modified = metadata.modified().ok();
         let segment = Arc::new(Mutex::new(ReadSegment {
             root: self.pack.dir.clone(),
-            modified: metadata.modified().ok(),
+            modified,
             file,
             read_once: false,
             contents: None,
@@ -142,6 +192,7 @@ impl ReadLease {
             entry.generation.clone(),
             OpenSegment {
                 size: entry.size,
+                modified,
                 file: Arc::clone(&segment),
                 loaded_offsets: false,
             },
@@ -152,6 +203,7 @@ impl ReadLease {
 
 struct OpenSegment {
     size: u64,
+    modified: Option<std::time::SystemTime>,
     file: Arc<Mutex<ReadSegment>>,
     loaded_offsets: bool,
 }
@@ -159,7 +211,7 @@ struct OpenSegment {
 fn remember_offsets(
     index: &Connection,
     generation: &str,
-    nearby: &mut HashMap<String, Entry>,
+    nearby: &mut FastMap<String, Entry>,
 ) -> rusqlite::Result<()> {
     let remaining = 128_usize.saturating_sub(nearby.len());
     if remaining != 0 {

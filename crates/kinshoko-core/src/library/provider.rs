@@ -2,6 +2,7 @@
 //! Queries use the same SQL condition interpreter as Library::browse.
 use super::{BrowseScope, ContentRating, Error, Library, filter, rating};
 use crate::search::ConditionTree;
+use crate::search::fast_hash::FastMap;
 use rusqlite::{OptionalExtension, params_from_iter};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -19,6 +20,73 @@ pub(super) struct CachedMembership {
     scope: BrowseScope,
     tree: ConditionTree,
     value: Arc<Membership>,
+}
+
+/// Memberships from one read share a dictionary and a contiguous array of slots.
+/// A delta owns its own table, so prior snapshots retain the facts they observed.
+#[derive(Debug, Default)]
+struct TagTable {
+    names: Vec<String>,
+    slots: Vec<usize>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ProviderTags {
+    table: Option<Arc<TagTable>>,
+    range: std::ops::Range<usize>,
+}
+
+impl ProviderTags {
+    pub(crate) fn iter(&self) -> TagIter<'_> {
+        self.into_iter()
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct TagIter<'a> {
+    slots: std::slice::Iter<'a, usize>,
+    names: &'a [String],
+}
+
+impl<'a> Iterator for TagIter<'a> {
+    type Item = &'a String;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.slots.next().map(|&slot| &self.names[slot])
+    }
+}
+
+impl<'a> IntoIterator for &'a ProviderTags {
+    type Item = &'a String;
+    type IntoIter = TagIter<'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        match &self.table {
+            Some(table) => TagIter {
+                slots: table.slots[self.range.clone()].iter(),
+                names: &table.names,
+            },
+            None => TagIter {
+                slots: [].iter(),
+                names: &[],
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+impl FromIterator<String> for ProviderTags {
+    fn from_iter<I: IntoIterator<Item = String>>(iter: I) -> Self {
+        let names: Vec<_> = iter.into_iter().collect();
+        let range = 0..names.len();
+        Self {
+            table: Some(Arc::new(TagTable {
+                slots: range.clone().collect(),
+                names,
+            })),
+            range,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,7 +107,7 @@ pub(crate) struct ProviderImage {
     pub legacy_adult: bool,
     pub deleted: bool,
     #[serde(skip)]
-    pub tags: Vec<String>,
+    pub tags: ProviderTags,
     #[serde(skip)]
     pub folders: Vec<String>,
     /// 所在的图集（#418）；旧缓存里没有，按不在图集里算。
@@ -367,48 +435,87 @@ fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<Prov
     }))
 }
 
+type TagRanges = FastMap<String, std::ops::Range<usize>>;
+
+fn text_bytes<'a>(row: &'a rusqlite::Row<'_>, index: usize) -> rusqlite::Result<&'a [u8]> {
+    match row.get_ref(index)? {
+        rusqlite::types::ValueRef::Text(bytes) => Ok(bytes),
+        other => Err(rusqlite::Error::InvalidColumnType(
+            index,
+            row.as_ref().column_name(index)?.to_owned(),
+            other.data_type(),
+        )),
+    }
+}
+
+fn tag_ranges(
+    conn: &rusqlite::Connection,
+    filter: &str,
+    args: &[i64],
+) -> Result<(TagTable, TagRanges), Error> {
+    let mut table = TagTable::default();
+    let mut ranges = TagRanges::default();
+    let mut dictionary = FastMap::<Box<[u8]>, usize>::default();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT image_id,tag_id FROM effective_tag_mat{filter} ORDER BY image_id,tag_id"
+    ))?;
+    let mut rows = stmt.query(params_from_iter(args))?;
+    let mut image = String::new();
+    let mut start = 0;
+    let mut previous = 0..0;
+    while let Some(row) = rows.next()? {
+        if image.as_bytes() != text_bytes(row, 0)? {
+            if start < table.slots.len() {
+                previous = start..table.slots.len();
+                ranges.insert(std::mem::take(&mut image), previous.clone());
+            }
+            image = row.get(0)?;
+            start = table.slots.len();
+        }
+        let tag = text_bytes(row, 1)?;
+        // Neighbouring images often carry the same tags. Compare the previous
+        // slot before hashing and decode the UTF-8 only for new dictionary keys.
+        let offset = table.slots.len() - start;
+        let matched = table.slots[previous.clone()]
+            .get(offset)
+            .copied()
+            .filter(|&slot| table.names[slot].as_bytes() == tag);
+        let slot = match matched.or_else(|| dictionary.get(tag).copied()) {
+            Some(slot) => slot,
+            None => {
+                let slot = table.names.len();
+                table.names.push(row.get(1)?);
+                dictionary.insert(tag.into(), slot);
+                slot
+            }
+        };
+        table.slots.push(slot);
+    }
+    if start < table.slots.len() {
+        ranges.insert(image, start..table.slots.len());
+    }
+    Ok((table, ranges))
+}
+
 /// Inventory rows, newest first: every image, or only those the change log names after `since`.
 /// Sources keep their insertion order either way, since a set is recognized from the first match.
 fn read_images(
     conn: &rusqlite::Connection,
     since: Option<i64>,
 ) -> Result<Vec<ProviderImage>, Error> {
-    let only = |column: &str| {
+    let only = |prefix: &str, column: &str| {
         since.map_or_else(String::new, |_| {
-            format!(" WHERE {column} IN (SELECT image_id FROM provider_change WHERE seq > ?1)")
+            format!(" {prefix} {column} IN (SELECT image_id FROM provider_change WHERE seq > ?1)")
         })
     };
     let args: Vec<i64> = since.into_iter().collect();
-    let mut tags = std::collections::HashMap::<String, Vec<String>>::new();
-    {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT image_id,tag_id FROM effective_tag_mat{} ORDER BY image_id,tag_id",
-            only("image_id")
-        ))?;
-        let mut rows = stmt.query(params_from_iter(&args))?;
-        // The primary key is (image_id, tag_id). Finish one contiguous list
-        // before inserting it; dense inventories hash each image ID just once.
-        let mut current = String::new();
-        let mut members = Vec::new();
-        while let Some(row) = rows.next()? {
-            let image = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
-            if image != current {
-                if !members.is_empty() {
-                    tags.insert(std::mem::take(&mut current), std::mem::take(&mut members));
-                }
-                current = image.to_owned();
-            }
-            members.push(row.get(1)?);
-        }
-        if !members.is_empty() {
-            tags.insert(current, members);
-        }
-    }
-    let mut folders = std::collections::HashMap::<String, Vec<String>>::new();
+    let (table, mut ranges) = tag_ranges(conn, &only("WHERE", "image_id"), &args)?;
+    let table = Arc::new(table);
+    let mut folders = FastMap::<String, Vec<String>>::default();
     {
         let mut stmt = conn.prepare(&format!(
             "SELECT image_id,folder_id FROM folder_member{}",
-            only("image_id")
+            only("WHERE", "image_id")
         ))?;
         for row in stmt.query_map(params_from_iter(&args), |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
@@ -417,12 +524,11 @@ fn read_images(
             folders.entry(image).or_default().push(folder);
         }
     }
-    let mut sources =
-        std::collections::HashMap::<String, Vec<(String, String, Option<String>)>>::new();
+    let mut sources = FastMap::<String, Vec<(String, String, Option<String>)>>::default();
     {
         let mut stmt = conn.prepare(&format!(
-            "SELECT image_id,source,location,url FROM image_source{} ORDER BY rowid",
-            only("image_id")
+            "SELECT image_id,source,location,url FROM image_source WHERE (source GLOB 'pixiv:*' OR url IS NOT NULL){} ORDER BY rowid",
+            only("AND", "image_id")
         ))?;
         for row in stmt.query_map(params_from_iter(&args), |r| {
             Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
@@ -434,7 +540,7 @@ fn read_images(
     let mut stmt = conn.prepare(&format!(
         "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at FROM image{} ORDER BY seq DESC",
         rating::effective_image_rank_sql(),
-        only("id")
+        only("WHERE", "id")
     ))?;
     let images = stmt
         .query_map(params_from_iter(&args), |r| {
@@ -450,7 +556,12 @@ fn read_images(
                 })
                 .collect();
             Ok(ProviderImage {
-                tags: tags.remove(&id).unwrap_or_default(),
+                tags: ranges
+                    .remove(&id)
+                    .map_or_else(ProviderTags::default, |range| ProviderTags {
+                        table: Some(table.clone()),
+                        range,
+                    }),
                 folders: folders.remove(&id).unwrap_or_default(),
                 set: super::image_set::recognize(&records, name),
                 id,
@@ -474,6 +585,30 @@ fn read_images(
 mod tests {
     use super::*;
     use crate::library::SafeModeScope;
+
+    #[test]
+    fn streamed_memberships_round_trip_arbitrary_text_and_share_tag_slots() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE effective_tag_mat(image_id TEXT,tag_id TEXT,PRIMARY KEY(image_id,tag_id)) WITHOUT ROWID").unwrap();
+        let tags = ["", "a\0b", "quote\"slash\\", "é"];
+        for image in ["one", "two"] {
+            for tag in tags {
+                db.execute("INSERT INTO effective_tag_mat VALUES(?1,?2)", [image, tag])
+                    .unwrap();
+            }
+        }
+        let (table, ranges) = tag_ranges(&db, "", &[]).unwrap();
+        assert_eq!(
+            table.slots[ranges["one"].clone()],
+            table.slots[ranges["two"].clone()]
+        );
+        assert_eq!(table.names.len(), tags.len());
+        let found: BTreeSet<_> = table.slots[ranges["one"].clone()]
+            .iter()
+            .map(|&slot| table.names[slot].as_str())
+            .collect();
+        assert_eq!(found, tags.into_iter().collect());
+    }
 
     #[test]
     fn an_old_cache_entry_marked_adult_is_sealed_under_every_scope() {

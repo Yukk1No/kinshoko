@@ -36,30 +36,65 @@ pub(super) fn shard(key: &str) -> usize {
 
 impl Images {
     pub(in crate::workspace) fn new(images: Vec<ProviderImage>) -> Self {
-        let mut groups = Vec::<Group>::new();
-        let empty = Arc::new(FastMap::default());
-        let mut sequences = vec![empty; 256];
-        let empty_shard = Arc::<Vec<i64>>::default();
-        let mut sha_sequences = vec![empty_shard; SHA_SHARDS];
         let len = images.len();
-        for (start, image) in images.into_iter().enumerate() {
-            let key = wall_index::bucket(image.seq);
-            Arc::make_mut(&mut sha_sequences[sha_shard(&image.sha256)]).push(image.seq);
-            Arc::make_mut(&mut sequences[shard(&image.id)]).insert(image.id.clone(), image.seq);
-            if groups.last().is_none_or(|g| g.key != key) {
+        let mut sequences: Vec<_> = (0..256)
+            .map(|_| FastMap::with_capacity_and_hasher(len / 256, Default::default()))
+            .collect();
+        let mut sha_sequences: Vec<_> = (0..SHA_SHARDS)
+            .map(|_| Vec::with_capacity(len / SHA_SHARDS))
+            .collect();
+        let mut groups = Vec::new();
+        let mut rows = Vec::new();
+        let mut start = 0;
+        let mut key = 0;
+        for image in images {
+            let next = wall_index::bucket(image.seq);
+            if next != key && !rows.is_empty() {
+                let next_start = start + rows.len();
                 groups.push(Group {
                     key,
                     start,
-                    rows: Default::default(),
+                    rows: Arc::new(std::mem::take(&mut rows)),
                 });
+                start = next_start;
             }
-            Arc::make_mut(&mut groups.last_mut().unwrap().rows).push(image);
+            key = next;
+            sha_sequences[sha_shard(&image.sha256)].push(image.seq);
+            sequences[shard(&image.id)].insert(image.id.clone(), image.seq);
+            rows.push(image);
         }
+        if !rows.is_empty() {
+            groups.push(Group {
+                key,
+                start,
+                rows: Arc::new(rows),
+            });
+        }
+        let empty_ids = Arc::new(FastMap::default());
+        let empty_seqs = Arc::new(Vec::new());
         Self {
             groups,
             len,
-            sequences,
-            sha_sequences,
+            sequences: sequences
+                .into_iter()
+                .map(|map| {
+                    if map.is_empty() {
+                        empty_ids.clone()
+                    } else {
+                        Arc::new(map)
+                    }
+                })
+                .collect(),
+            sha_sequences: sha_sequences
+                .into_iter()
+                .map(|seqs| {
+                    if seqs.is_empty() {
+                        empty_seqs.clone()
+                    } else {
+                        Arc::new(seqs)
+                    }
+                })
+                .collect(),
         }
     }
 
