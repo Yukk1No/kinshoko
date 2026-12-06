@@ -161,6 +161,7 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
         .prior
         .as_deref()
         .and_then(|p| Some((p, p.live.as_ref()?)));
+    let mut seed = None;
     let full = match prior {
         Some((prior, live)) => match read.library.provider_read(live.cursor, |touched| {
             // A counted row's former tags are known only to `tag_usage` (#147 S24).
@@ -216,25 +217,38 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
         },
         None => {
             let __t = std::time::Instant::now();
-            let full = read.library.provider_snapshot()?;
-            eprintln!(
-                "S24PROF inv.provider_snapshot {:.3}",
-                __t.elapsed().as_secs_f64() * 1000.0
-            );
+            let (full, rating) = read.library.provider_inventory()?;
+            seed = Some(rating);
+            prof!(__t, "inv.provider_inventory");
             full
         }
     };
     let __t = std::time::Instant::now();
-    let vocabulary = read.library.shared_vocabulary()?;
-    prof!(__t, "inv.shared_vocabulary");
-
+    // The rating index seed only reads the rows: it runs beside the vocabulary and the veto.
+    let (vocabulary, veto) = std::thread::scope(|scope| {
+        let rows = &full;
+        let seeding = seed.and_then(|seed| {
+            std::thread::Builder::new()
+                .spawn_scoped(scope, move || seed.store(rows))
+                .inspect_err(|_| seed.store(rows))
+                .ok()
+        });
+        let vocabulary = read.library.shared_vocabulary();
+        let veto = Veto::of(&full.images);
+        if let Some(seeding) = seeding {
+            seeding
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        }
+        (vocabulary, veto)
+    });
+    let vocabulary = vocabulary?;
+    prof!(__t, "inv.vocabulary_veto_seed");
     if (full.list_revision, full.vocabulary_revision) != read.revisions
         || vocabulary.revision != read.revisions.1
     {
         return Err(Error::CursorExpired.into());
     }
-    let veto = Veto::of(&full.images);
-    prof!(__t, "inv.veto");
     let images = Images::new(full.images).with_tags(full.tags);
     prof!(__t, "inv.images_new");
     let chunks = wall_index::Chunks::all(&images)?;

@@ -143,6 +143,8 @@ pub(crate) struct TagFacts {
     groups: Arc<BTreeMap<Vec<String>, Usage>>,
     /// Every row is listed: the histogram counts nothing on its own.
     all_listed: bool,
+    /// The (catalog, vocabulary) revisions every merged group was counted at.
+    settled: Option<(i64, i64)>,
 }
 
 impl TagFacts {
@@ -196,6 +198,14 @@ impl TagFacts {
         self.groups.get(group).copied()
     }
 
+    pub(crate) fn settled(&self) -> Option<(i64, i64)> {
+        self.settled
+    }
+
+    pub(crate) fn settle(&mut self, at: (i64, i64)) {
+        self.settled = Some(at);
+    }
+
     pub(crate) fn needs_group(&self, group: &[String]) -> bool {
         !self.all_listed && !self.groups.contains_key(group)
     }
@@ -231,6 +241,7 @@ impl TagFacts {
     pub(crate) fn replace_usage(&mut self, usage: TagUsage) {
         self.usage = usage;
         self.groups = Arc::default();
+        self.settled = None;
     }
 
     /// List a row the histogram counts, such as one whose original repeats.

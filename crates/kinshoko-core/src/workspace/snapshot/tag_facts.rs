@@ -7,126 +7,137 @@
 //! tags. Local tags of one library merged into one shared tag also get the count of rows carrying
 //! any of them. Both are read in a transaction pinned to the provider's revisions; a provider
 //! that moved on fails the build, as any change during it does.
+//!
+//! The rows are listed on their own threads, started once the inventories are in, while the
+//! snapshot commits and inspects the catalog; the merged groups, which need the catalog, follow.
 use super::*;
-use crate::library::provider::TagTopUp;
+use crate::library::provider::TagFacts;
 use std::sync::Arc;
 
-/// Rows of one provider to list and merged tag groups to count.
-struct Read {
-    position: usize,
-    library: Arc<crate::Library>,
-    ids: Vec<String>,
-    groups: Vec<Vec<String>>,
-    revisions: (i64, i64),
+type Listed = Result<Option<TagFacts>, crate::library::Error>;
+
+enum Listing {
+    Done(Listed),
+    Thread(std::thread::JoinHandle<Listed>),
 }
 
-pub(super) fn complete(
-    providers: &mut [Arc<Provider>],
+/// Rows being listed, per provider position.
+pub(super) struct Started(Vec<(usize, Listing)>);
+
+/// List the provider's unlisted rows `ids` at its revisions, on the facts it holds.
+fn list(provider: &Provider, library: &crate::Library, ids: &[String]) -> Listed {
+    let revisions = (provider.list, provider.revision);
+    let Some(mut top_up) = library.provider_tags(ids, &[], revisions)? else {
+        return Ok(None);
+    };
+    let mut facts = provider.images.tags().clone();
+    for id in ids {
+        if let Some(image) = provider.images.by_id(id) {
+            facts.list_counted(image, top_up.take(id));
+        }
+    }
+    Ok(Some(facts))
+}
+
+pub(super) fn start(
+    providers: &[Arc<Provider>],
     readers: &BTreeMap<String, Arc<crate::Library>>,
-    catalog: &CatalogInspection,
     prior: Option<&Snapshot>,
-) -> Result<(), CatalogError> {
-    let __t = std::time::Instant::now();
+) -> Result<Started, CatalogError> {
     let repeated = repeated_rows(providers, prior);
-    prof!(__t, "tf.repeated_rows");
-    let mut reads = Vec::new();
+    let mut started = Vec::new();
     for (position, (provider, rows)) in providers.iter().zip(repeated).enumerate() {
-        let Some(vocabulary) = &provider.vocabulary else {
+        if provider.vocabulary.is_none() {
             continue;
-        };
+        }
         let facts = provider.images.tags();
-        let ids: Vec<String> = rows
+        let mut ids: Vec<String> = rows
             .into_iter()
             .filter_map(|seq| provider.images.at_seq(seq))
             .filter(|image| !facts.is_listed(&image.id))
             .map(|image| image.id.clone())
             .collect();
-        let id = &provider.registration.library.id;
-        let groups: Vec<_> = merged_tags(catalog, id, vocabulary)
-            .into_iter()
-            .filter(|group| facts.needs_group(group))
-            .collect();
-        if ids.is_empty() && groups.is_empty() {
+        if ids.is_empty() {
             continue;
         }
-        let library = readers.get(id).ok_or(Error::CursorExpired)?;
-        reads.push(Read {
-            position,
-            library: library.clone(),
-            ids,
-            groups,
-            revisions: (provider.list, provider.revision),
-        });
+        // Neighbouring IDs share index pages.
+        ids.sort_unstable();
+        let library = readers
+            .get(&provider.registration.library.id)
+            .ok_or(Error::CursorExpired)?;
+        let ids = Arc::new(ids);
+        let thread = {
+            let (provider, library, ids) = (provider.clone(), library.clone(), ids.clone());
+            std::thread::Builder::new().spawn(move || list(&provider, &library, &ids))
+        };
+        let listing = match thread {
+            Ok(thread) => Listing::Thread(thread),
+            Err(_) => Listing::Done(list(provider, library, &ids)),
+        };
+        started.push((position, listing));
     }
-    prof!(__t, "tf.collect");
-    let __results = read_all(&reads);
-    for r in &reads {
-        eprintln!(
-            "S24PROF tf.read ids={} groups={}",
-            r.ids.len(),
-            r.groups.len()
-        );
-    }
-    prof!(__t, "tf.read_all");
-    for (read, result) in reads.iter().zip(__results) {
-        let mut top_up = result?.ok_or(Error::CursorExpired)?;
-        let provider = &providers[read.position];
-        let mut facts = provider.images.tags().clone();
-        for id in &read.ids {
-            if let Some(image) = provider.images.by_id(id) {
-                facts.list_counted(image, top_up.take(id));
-            }
-        }
-        for (group, all) in std::mem::take(&mut top_up.groups) {
-            facts.add_group(group, all, |id| provider.images.by_id(id));
-        }
-        let completed = Arc::new(Provider {
-            registration: provider.registration.clone(),
-            inventory_digest: provider.inventory_digest.clone(),
-            images: provider.images.clone().with_tags(facts),
-            vocabulary: provider.vocabulary.clone(),
-            list: provider.list,
-            revision: provider.revision,
-            veto: provider.veto.clone(),
-            live: provider.live.clone(),
-        });
-        providers[read.position] = completed;
-    }
-    prof!(__t, "tf.apply");
-    Ok(())
+    Ok(Started(started))
 }
 
-type TopUp = Result<Option<TagTopUp>, crate::library::Error>;
-
-/// The reads of several libraries run side by side.
-fn read_all(reads: &[Read]) -> Vec<TopUp> {
-    let one = |read: &Read| {
-        read.library
-            .provider_tags(&read.ids, &read.groups, read.revisions)
-    };
-    let Some((first, rest)) = reads.split_first() else {
-        return Vec::new();
-    };
-    std::thread::scope(|scope| {
-        let peers: Vec<_> = rest
-            .iter()
-            .map(|read| {
-                std::thread::Builder::new()
-                    .spawn_scoped(scope, move || one(read))
-                    .map_err(|_| read)
-            })
-            .collect();
-        let mut results = vec![one(first)];
-        for peer in peers {
-            results.push(match peer {
-                Ok(handle) => handle
+impl Started {
+    pub(super) fn finish(
+        self,
+        providers: &mut [Arc<Provider>],
+        readers: &BTreeMap<String, Arc<crate::Library>>,
+        catalog: &CatalogInspection,
+    ) -> Result<(), CatalogError> {
+        let mut listed = BTreeMap::new();
+        for (position, listing) in self.0 {
+            let result = match listing {
+                Listing::Done(result) => result,
+                Listing::Thread(thread) => thread
                     .join()
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
-                Err(read) => one(read),
+            };
+            listed.insert(position, result?.ok_or(Error::CursorExpired)?);
+        }
+        for (position, provider) in providers.iter_mut().enumerate() {
+            let Some(vocabulary) = &provider.vocabulary else {
+                continue;
+            };
+            let at = (catalog.revision, provider.revision);
+            let listed = listed.remove(&position);
+            let facts = listed.as_ref().unwrap_or(provider.images.tags());
+            // The merged groups depend only on the catalog and the vocabulary. Usage read again
+            // forgets the groups together with the revisions they were settled at.
+            if listed.is_none() && facts.settled() == Some(at) {
+                continue;
+            }
+            let id = &provider.registration.library.id;
+            let groups: Vec<_> = merged_tags(catalog, id, vocabulary)
+                .into_iter()
+                .filter(|group| facts.needs_group(group))
+                .collect();
+            let mut facts = listed.unwrap_or_else(|| provider.images.tags().clone());
+            if !groups.is_empty() {
+                let library = readers.get(id).ok_or(Error::CursorExpired)?;
+                let revisions = (provider.list, provider.revision);
+                let mut top_up = library
+                    .provider_tags(&[], &groups, revisions)?
+                    .ok_or(Error::CursorExpired)?;
+                for (group, all) in std::mem::take(&mut top_up.groups) {
+                    facts.add_group(group, all, |id| provider.images.by_id(id));
+                }
+            }
+            facts.settle(at);
+            *provider = Arc::new(Provider {
+                registration: provider.registration.clone(),
+                inventory_digest: provider.inventory_digest.clone(),
+                images: provider.images.clone().with_tags(facts),
+                vocabulary: provider.vocabulary.clone(),
+                list: provider.list,
+                revision: provider.revision,
+                veto: provider.veto.clone(),
+                live: provider.live.clone(),
             });
         }
-        results
-    })
+        Ok(())
+    }
 }
 
 /// Per provider, the sequences of rows whose original another row of the snapshot also holds.

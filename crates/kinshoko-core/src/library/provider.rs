@@ -23,8 +23,10 @@ pub(super) struct CachedMembership {
 }
 
 mod facts;
+mod rows;
 mod tags;
 pub(crate) use facts::{TagDelta, TagFacts, TagTopUp, Usage};
+use rows::read_images;
 pub(crate) use tags::ProviderTags;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,6 +69,26 @@ pub(crate) struct ProviderSnapshot {
     /// Where the change log stood when the inventory was read; `None` without a complete log.
     pub cursor: Option<ChangeCursor>,
 }
+/// The rating index of an inventory read, stored once the rows are at hand.
+#[derive(Clone, Copy)]
+pub(crate) struct RatingSeed<'a> {
+    library: &'a Library,
+    version: i64,
+}
+
+impl RatingSeed<'_> {
+    pub(crate) fn store(self, snapshot: &ProviderSnapshot) {
+        let ratings = filter::CachedRatings::from_inventory(self.version, snapshot);
+        *self
+            .library
+            .inner
+            .readers
+            .ratings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(ratings);
+    }
+}
+
 impl Library {
     /// A detached legacy library stays read-only. If it has a registered Eagle
     /// source, old writers can move that source without advancing list_revision.
@@ -191,19 +213,26 @@ impl Library {
 
     /// The whole inventory in one read transaction, with the change log position it covers.
     pub(crate) fn provider_snapshot(&self) -> Result<ProviderSnapshot, Error> {
+        let (snapshot, seed) = self.provider_inventory()?;
+        seed.store(&snapshot);
+        Ok(snapshot)
+    }
+
+    /// [`Self::provider_snapshot`] before it seeds the rating index from the rows; the caller
+    /// seeds it, beside other work on the same rows.
+    pub(crate) fn provider_inventory(&self) -> Result<(ProviderSnapshot, RatingSeed<'_>), Error> {
         let mut conn = self.inner.readers.first();
         let tx = conn.transaction()?;
         let version = tx.query_row("PRAGMA main.data_version", [], |r| r.get(0))?;
         let snapshot = full_snapshot(&tx)?;
         tx.finish()?;
-        *self
-            .inner
-            .readers
-            .ratings
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) =
-            Some(filter::CachedRatings::from_inventory(version, &snapshot));
-        Ok(snapshot)
+        Ok((
+            snapshot,
+            RatingSeed {
+                library: self,
+                version,
+            },
+        ))
     }
 
     /// Continue an inventory read at `since` (#147 S7-a). Only the images the change log names
@@ -409,80 +438,6 @@ fn delta(
 
 /// Inventory rows, newest first: every image, or only those the change log names after `since`.
 /// Sources keep their insertion order either way, since a set is recognized from the first match.
-fn read_images(
-    conn: &rusqlite::Connection,
-    since: Option<i64>,
-) -> Result<Vec<ProviderImage>, Error> {
-    let only = |prefix: &str, column: &str| {
-        since.map_or_else(String::new, |_| {
-            format!(" {prefix} {column} IN (SELECT image_id FROM provider_change WHERE seq > ?1)")
-        })
-    };
-    let args: Vec<i64> = since.into_iter().collect();
-    let mut folders = FastMap::<String, Vec<String>>::default();
-    {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT image_id,folder_id FROM folder_member{}",
-            only("WHERE", "image_id")
-        ))?;
-        for row in stmt.query_map(params_from_iter(&args), |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })? {
-            let (image, folder) = row?;
-            folders.entry(image).or_default().push(folder);
-        }
-    }
-    let mut sources = FastMap::<String, Vec<(String, String, Option<String>)>>::default();
-    {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT image_id,source,location,url FROM image_source WHERE (source GLOB 'pixiv:*' OR url IS NOT NULL){} ORDER BY rowid",
-            only("AND", "image_id")
-        ))?;
-        for row in stmt.query_map(params_from_iter(&args), |r| {
-            Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
-        })? {
-            let (image, record) = row?;
-            sources.entry(image).or_default().push(record);
-        }
-    }
-    let mut stmt = conn.prepare(&format!(
-        "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at FROM image{} ORDER BY seq DESC",
-        rating::effective_image_rank_sql(),
-        only("WHERE", "id")
-    ))?;
-    let images = stmt
-        .query_map(params_from_iter(&args), |r| {
-            let id: String = r.get(0)?;
-            let name = r.get_ref(7)?.as_str()?;
-            let records = sources.remove(&id).unwrap_or_default();
-            let records: Vec<_> = records
-                .iter()
-                .map(|(source, location, url)| super::image_set::SourceRecord {
-                    source,
-                    location,
-                    url: url.as_deref(),
-                })
-                .collect();
-            Ok(ProviderImage {
-                folders: folders.remove(&id).unwrap_or_default(),
-                set: super::image_set::recognize(&records, name),
-                id,
-                sha256: r.get(1)?,
-                seq: r.get(2)?,
-                imported_at: r.get(8)?,
-                width: r.get(3)?,
-                height: r.get(4)?,
-                rating: r
-                    .get::<_, Option<i64>>(5)?
-                    .and_then(ContentRating::from_rank),
-                legacy_adult: false,
-                deleted: r.get(6)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(images)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

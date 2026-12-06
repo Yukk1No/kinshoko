@@ -216,7 +216,28 @@ impl Workspace {
             }
         }
         prof!(__t, "sync_defs");
-        inventories.extend(read_live(&live, before_live_read)?);
+        // The catalog is inspected beside the live reads, unless the prior snapshot holds it.
+        let catalog_now = catalog.revision()?;
+        let known = self
+            .cache
+            .as_ref()
+            .is_some_and(|c| c.catalog.revision == catalog_now);
+        let (read, early) = std::thread::scope(|scope| {
+            let inspecting = &mut *catalog;
+            let early = (!known)
+                .then(|| {
+                    std::thread::Builder::new().spawn_scoped(scope, move || inspecting.inspect())
+                })
+                .and_then(Result::ok);
+            let read = read_live(&live, before_live_read);
+            let early = early.map(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            });
+            (read, early)
+        });
+        inventories.extend(read?);
         prof!(__t, "read_live");
         inventories.sort_unstable_by_key(|(position, _)| *position);
 
@@ -325,6 +346,10 @@ impl Workspace {
             }));
         }
         prof!(__t, "providers_loop");
+        // The wall order and the listed tags need only the rows: they are built on their own
+        // threads beside the commit and the catalog.
+        let order = order::Building::start(&providers, self.cache.as_deref(), same_order);
+        let listing = tag_facts::start(&providers, &readers, self.cache.as_deref())?;
         // Reject an inventory assembled across a provider change.
         for (id, reader) in &readers {
             let (_, _, list, revision) = observed
@@ -364,15 +389,18 @@ impl Workspace {
         catalog.ensure_preset_groups(pending)?;
         prof!(__t, "presets");
         let catalog_revision = catalog.revision()?;
-        let inspection = match &self.cache {
-            Some(previous) if previous.catalog.revision == catalog_revision => {
+        let inspection = match (&self.cache, early) {
+            (_, Some(Ok(early))) if early.revision == catalog_revision => {
+                std::sync::Arc::new(early)
+            }
+            (Some(previous), _) if previous.catalog.revision == catalog_revision => {
                 previous.catalog.clone()
             }
             _ => std::sync::Arc::new(catalog.inspect()?),
         };
         prof!(__t, "inspect");
         // Tags of repeated originals and merged tag groups, which `tag_usage` cannot count.
-        tag_facts::complete(&mut providers, &readers, &inspection, self.cache.as_deref())?;
+        listing.finish(&mut providers, &readers, &inspection)?;
         prof!(__t, "tag_facts");
         let key = fingerprint(inspection.revision)?;
         // Revisions alone can repeat on different branches of a restored backup.
@@ -388,21 +416,7 @@ impl Workspace {
             revision: wall_proof.clone(),
             libraries: providers.iter().map(|p| p.registration.clone()).collect(),
         };
-        let order = self
-            .cache
-            .as_ref()
-            .filter(|old| {
-                same_order
-                    && old.providers.len() == providers.len()
-                    && old.providers.iter().zip(&providers).all(|(a, b)| {
-                        a.registration.library == b.registration.library
-                            && a.registration.unavailable == b.registration.unavailable
-                    })
-            })
-            .map_or_else(
-                || std::sync::Arc::new(WallOrder::new(&providers)),
-                |old| old.order.clone(),
-            );
+        let order = order.finish();
         prof!(__t, "order");
         let snapshot = std::sync::Arc::new(Snapshot {
             order,
