@@ -23,16 +23,14 @@ impl From<TagDefinitionsCause> for ErrorKind {
     }
 }
 
-impl From<InvalidTagDefinition> for ErrorKind {
-    fn from(problem: InvalidTagDefinition) -> Self {
-        match problem {
-            InvalidTagDefinition::Identity => ErrorKind::InvalidTagIdentity,
-            InvalidTagDefinition::DefaultNames => ErrorKind::InvalidDefaultNames,
-            InvalidTagDefinition::Alias => ErrorKind::InvalidTagAlias,
-            InvalidTagDefinition::ExternalMapping => ErrorKind::InvalidExternalMapping,
-        }
+project_error!(InvalidTagDefinition as E {
+    unit {
+        Identity => InvalidTagIdentity,
+        DefaultNames => InvalidDefaultNames,
+        Alias => InvalidTagAlias,
+        ExternalMapping => InvalidExternalMapping,
     }
-}
+});
 
 impl From<ImageNotImported> for ErrorKind {
     fn from(cause: ImageNotImported) -> Self {
