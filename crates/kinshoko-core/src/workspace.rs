@@ -132,8 +132,7 @@ impl Workspace {
         gate: std::sync::Arc<ImageGate>,
     ) -> Result<Self, CatalogError> {
         std::fs::create_dir_all(dir)?;
-        let conn = Connection::open(dir.join("workspace.sqlite"))?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let conn = crate::sqlite::open(dir.join("workspace.sqlite"))?;
         conn.execute_batch("CREATE TABLE IF NOT EXISTS provider_facts(library_id TEXT PRIMARY KEY, images TEXT NOT NULL);")?;
         wall_index::open(&conn)?;
         Ok(Self {

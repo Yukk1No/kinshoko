@@ -53,9 +53,9 @@ pub(super) fn require_visible_tag(
         let adult = rating::in_scope_sql("image.id", safe.scope);
         let sealed_only: bool = tx.query_row(
             &format!(
-                "SELECT EXISTS (SELECT 1 FROM effective_tag e JOIN image ON image.id = e.image_id
+                "SELECT EXISTS (SELECT 1 FROM effective_tag_mat e JOIN image ON image.id = e.image_id
                                 WHERE e.tag_id = ?1 AND {adult})
-                    AND NOT EXISTS (SELECT 1 FROM effective_tag e JOIN image ON image.id = e.image_id
+                    AND NOT EXISTS (SELECT 1 FROM effective_tag_mat e JOIN image ON image.id = e.image_id
                                     WHERE e.tag_id = ?1 AND NOT ({adult}))"
             ),
             [tag_id],

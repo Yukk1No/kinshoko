@@ -141,7 +141,7 @@ impl Library {
         let all_images = matches!(scope, BrowseScope::All) && candidates.is_none();
         let scope = super::types::scope_sql(conn, scope, &mut args)?;
         let conditions = if all_images && let Some(needle) = super::provider_text::literal(tree) {
-            filter::whole_library_text(needle, &mut args)
+            filter::whole_library_text(conn, needle, &mut args)?
         } else {
             filter::sql(tree, &mut args)
         };

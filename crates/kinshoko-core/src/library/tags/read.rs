@@ -186,7 +186,7 @@ pub(in crate::library) fn counts(
 /// 视角 `safe` 下每个标签的有效张数。
 fn counts_in(conn: &rusqlite::Connection, safe: SafeMode) -> Result<HashMap<String, u32>, Error> {
     let mut stmt = conn.prepare_cached(&format!(
-        "SELECT e.tag_id, COUNT(*) FROM effective_tag e
+        "SELECT e.tag_id, COUNT(*) FROM effective_tag_mat e
          JOIN image ON image.id = e.image_id WHERE {LIVE} AND {} GROUP BY e.tag_id",
         lens::lens_filter(safe)
     ))?;
