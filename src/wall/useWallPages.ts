@@ -206,7 +206,6 @@ export function useWallPages({
       view,
       shownCards,
       publishCards,
-      preservedIds,
       syncSelection,
       pendingRemoval,
       releasePage,
