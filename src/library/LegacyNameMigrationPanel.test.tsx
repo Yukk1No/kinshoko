@@ -50,7 +50,7 @@ const confirmButton = () => screen.getByRole<HTMLButtonElement>("button", { name
 it("shows one old name at a time with both old names and the existing preference, cancels without writing and previews the final display before confirming", async () => {
   const data = view();
   const writes: unknown[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     plan_legacy_names: data,
     preview_legacy_names: {
       revision: 7,
@@ -104,7 +104,7 @@ it("shows one old name at a time with both old names and the existing preference
 
 it("offers the wizard when opening an old library whose name has already adopted a global preference", async () => {
   let opened = false;
-  fakeBackend({ plan_legacy_names: () => view() });
+  fakeBackend.typed({ plan_legacy_names: () => view() });
   render(
     <LegacyNameMigrationNotice
       safe={true}
@@ -122,7 +122,7 @@ it("offers the wizard when opening an old library whose name has already adopted
 
 it("counts pending old names in the settings entry", async () => {
   let opened = false;
-  fakeBackend({ plan_legacy_names: () => view() });
+  fakeBackend.typed({ plan_legacy_names: () => view() });
   render(
     <LegacyNameEntry
       onOpen={() => {
@@ -137,7 +137,7 @@ it("counts pending old names in the settings entry", async () => {
 
 it("keeps the complete draft after a failed write and allows a single atomic retry", async () => {
   let fail = true;
-  fakeBackend({
+  fakeBackend.typed({
     plan_legacy_names: () => view(),
     preview_legacy_names: {
       revision: 7,
@@ -172,7 +172,7 @@ it("clears migration data on a safe-mode change and discards a late plan", async
   const pending = new Promise<ReturnType<typeof view>>((resolve) => {
     finish = resolve;
   });
-  fakeBackend({ plan_legacy_names: () => pending });
+  fakeBackend.typed({ plan_legacy_names: () => pending });
   render(<Host />);
   await openWizard();
   await act(async () => {
@@ -196,7 +196,7 @@ it("uses the default only for remaining unchosen names without conflicts, leaves
   data.plan.groups.push({ ...base, catalogId: "with-preference", sources: [base.sources[0]] });
   data.plan.groups.push({ ...base, catalogId: "old-conflict", existingPreference: null });
   let saved: unknown;
-  fakeBackend({
+  fakeBackend.typed({
     plan_legacy_names: data,
     preview_legacy_names: {
       revision: 7,
@@ -261,7 +261,7 @@ it("requires the preview for the current choices and ignores an earlier preview 
     finish = resolve;
   });
   const writes: unknown[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     plan_legacy_names: () => view(),
     preview_legacy_names: () => (++reads === 1 ? outcome("第一选择的预览") : pending),
     confirm_legacy_names: (args) => {
@@ -309,7 +309,7 @@ it("coalesces a burst of vocabulary changes during automatic tagging into one pl
   let inFlight = 0;
   let peak = 0;
   let calls = 0;
-  fakeBackend({
+  fakeBackend.typed({
     plan_legacy_names: () => {
       calls++;
       inFlight++;
@@ -361,7 +361,7 @@ describe("登记的资料库变化时刷新旧名称提示（#426）", () => {
   function backend() {
     let pending = false,
       reads = 0;
-    fakeBackend({
+    fakeBackend.typed({
       plan_legacy_names: () => {
         reads++;
         const answer = view();

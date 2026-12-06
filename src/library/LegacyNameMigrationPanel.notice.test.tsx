@@ -32,7 +32,7 @@ describe("主窗口的旧名称通知（#433）", () => {
       groups: Array.from({ length: count }, (_, index) => ({ ...view().plan.groups[0], catalogId: `c${index}` })),
     },
   });
-  const serve = (read: () => LegacyNameMigrationWorkspace) => fakeBackend({ plan_legacy_names: () => read() });
+  const serve = (read: () => LegacyNameMigrationWorkspace) => fakeBackend.typed({ plan_legacy_names: () => read() });
   const dismiss = async () => {
     fireEvent.click(screen.getByRole("button", { name: "关闭提示", hidden: true }));
     await waitFor(() => expect(screen.queryByText(/旧名称待确认/)).toBeNull());

@@ -42,7 +42,7 @@ const pause = (ms: number) =>
 describe("统一标签目录镜像", () => {
   it("订阅者共用读取，只在词表事件后失效重读", async () => {
     let revision = 1;
-    const backend = fakeBackend({ inspect_tag_catalog: () => catalog(revision) });
+    const backend = fakeBackend.typed({ inspect_tag_catalog: () => catalog(revision) });
     const first = renderHook(() => useTagCatalog(true));
     const second = renderHook(() => useTagCatalog(true));
     await vi.waitFor(() => expect(first.result.current.value?.catalog.revision).toBe(1));
@@ -69,7 +69,7 @@ describe("统一标签目录镜像", () => {
   it("在途读取期间的词表事件合流，单飞补读并拿到最终状态", async () => {
     let state = catalog(1);
     const reads: { answer: TagCatalogWorkspace; resolve: (value: TagCatalogWorkspace) => void }[] = [];
-    fakeBackend({
+    fakeBackend.typed({
       inspect_tag_catalog: () =>
         new Promise<TagCatalogWorkspace>((resolve) => {
           reads.push({ answer: structuredClone(state), resolve });
@@ -110,7 +110,7 @@ describe("统一标签目录镜像", () => {
   });
 
   it("enabled 为 false 时不读；写入成功后 accept 直接交付，不再重读", async () => {
-    const backend = fakeBackend({ inspect_tag_catalog: () => catalog(1) });
+    const backend = fakeBackend.typed({ inspect_tag_catalog: () => catalog(1) });
     const view = renderHook(({ enabled }) => useTagCatalog(enabled), { initialProps: { enabled: false } });
     await pause(30);
     expect(backend.calls("inspect_tag_catalog")).toHaveLength(0);
@@ -126,7 +126,7 @@ describe("统一标签目录镜像", () => {
 
 describe("名称来源待处理计划镜像", () => {
   it("订阅者共用读取，词表事件按 200ms 合并", async () => {
-    const backend = fakeBackend({ plan_legacy_names: () => legacyPlan(1, 1) });
+    const backend = fakeBackend.typed({ plan_legacy_names: () => legacyPlan(1, 1) });
     const first = renderHook(() => useLegacyNamesPlan(true));
     const second = renderHook(() => useLegacyNamesPlan(true));
     await vi.waitFor(() => expect(first.result.current.value?.plan.groups).toHaveLength(1));
@@ -148,7 +148,7 @@ describe("名称来源待处理计划镜像", () => {
   });
 
   it("只响应词表变化与任务完成；退订后清掉等待中的重读", async () => {
-    const backend = fakeBackend({ plan_legacy_names: () => legacyPlan(1) });
+    const backend = fakeBackend.typed({ plan_legacy_names: () => legacyPlan(1) });
     const view = renderHook(() => useLegacyNamesPlan(true));
     await vi.waitFor(() => expect(view.result.current.value).not.toBeNull());
     for (const event of [
@@ -177,7 +177,7 @@ describe("名称来源待处理计划镜像", () => {
   });
 
   it("登记签名不变的工作区修订不重读；登记或可用状态变化才重读", async () => {
-    const backend = fakeBackend({ plan_legacy_names: () => legacyPlan(1) });
+    const backend = fakeBackend.typed({ plan_legacy_names: () => legacyPlan(1) });
     const view = renderHook(() => useLegacyNamesPlan(true));
     await vi.waitFor(() => expect(view.result.current.value).not.toBeNull());
     await act(async () => {
@@ -213,7 +213,7 @@ describe("名称来源待处理计划镜像", () => {
 
   it("安全模式切换导致的过期读取按镜像统一策略重试", async () => {
     let calls = 0;
-    const backend = fakeBackend({
+    const backend = fakeBackend.typed({
       plan_legacy_names: () => {
         calls++;
         if (calls === 1) throw { code: "nameMigrationSafeModeChanged" };
@@ -233,7 +233,7 @@ describe("旧名称预览镜像", () => {
       { catalogId: "shared", lang: "zh-CN", resolution: { kind: "followDefault" } },
     ];
     const keep: LegacyNameDecision[] = [{ catalogId: "shared", lang: "zh-CN", resolution: { kind: "keepPreference" } }];
-    const backend = fakeBackend({
+    const backend = fakeBackend.typed({
       preview_legacy_names: (args) => ({
         revision: args.revision,
         outcomes: [

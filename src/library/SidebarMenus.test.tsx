@@ -82,7 +82,7 @@ const actions = () =>
   );
 
 async function show(scope: WorkspaceScope, value = forest(), extra: Partial<Parameters<typeof WorkspacePane>[0]> = {}) {
-  fakeBackend({ workspace_directories: value, ...actions() });
+  fakeBackend.typed({ workspace_directories: value, ...actions() });
   const view = render(
     <ToastProvider>
       <WorkspacePane
@@ -179,7 +179,7 @@ it("移除当前范围所在的图库后回到“全部图片”；移除别的�
 
 it("从列表移除后轻提示里可撤销：按原位置重新登记", async () => {
   const onRestore = vi.fn(() => Promise.resolve());
-  fakeBackend({ workspace_directories: forest(), ...actions() });
+  fakeBackend.typed({ workspace_directories: forest(), ...actions() });
   render(
     <ToastProvider>
       <WorkspacePane

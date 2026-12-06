@@ -2,18 +2,34 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { useState } from "react";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { Viewer } from "./Viewer";
+import type { ImageDetail } from "../bindings/ImageDetail";
+
+const testImageDetail = (id = "img"): ImageDetail => ({
+  id,
+  originalName: `${id}.png`,
+  width: 10,
+  height: 10,
+  folders: [],
+  note: { manual: null, sources: [] },
+  collectedAt: 0,
+  sourceLinks: [],
+  deletedAt: null,
+  rating: { imageId: id, suggested: null, manual: null, effective: null },
+  versions: { previous: null, newer: [] },
+  taggingFailure: null,
+});
 
 describe("Viewer Dock overflow", () => {
   const card = { id: "a", width: 800, height: 600, thumbnail: "", adult: false };
-  let backend: FakeBackend;
+  let backend: ReturnType<typeof fakeBackend.typed>;
   beforeEach(() => {
     Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
     Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
     mockConvertFileSrc("windows");
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 800));
-    backend = fakeBackend({ image: {}, pin_reference: null });
+    backend = fakeBackend.typed({ image: (args) => testImageDetail(args.imageId), pin_reference: null });
   });
   afterEach(() => {
     vi.restoreAllMocks();
