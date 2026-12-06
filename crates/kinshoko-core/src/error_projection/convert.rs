@@ -33,7 +33,10 @@ fn path(p: &Path) -> String {
 }
 
 fn check_library(name: String, cause: impl Into<ErrorKind>) -> ErrorKind {
-    ErrorKind::CheckLibraryProblem { name, cause: Box::new(cause.into()) }
+    ErrorKind::CheckLibraryProblem {
+        name,
+        cause: Box::new(cause.into()),
+    }
 }
 
 project_error!(WorkspaceLensError as E {
