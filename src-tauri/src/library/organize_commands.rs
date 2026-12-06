@@ -492,6 +492,11 @@ mod tests {
                 }],
             )
             .unwrap();
+        // Keep the mock shell on A; this fixture does not install background tagging.
+        state
+            .session
+            .with_libraries(|device| device.switch(a))
+            .unwrap();
         let after = preview();
         assert_eq!(after.image_ids, [visible.clone()]);
         assert!(after.groups.is_empty());
