@@ -1,3 +1,5 @@
+// 页面按语言与窗口取文案（src/i18n/bundles.ts）；单独打包的夹具同测试一样先装进全部文案，按钮按真实文字排版。
+import "../src/test/i18nBundles";
 import { useRef } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";

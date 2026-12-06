@@ -36,7 +36,7 @@ const IGNORED: Record<string, { readonly namespaces: readonly Namespace[] | "all
   },
   "ipc/commandError.ts": {
     namespaces: ["subscriptions"],
-    reason: "pixiv 请求的失败原因；只有主窗口发 pixiv 请求",
+    reason: "subscriptionSource（pixiv 请求的失败原因）只由 src-tauri/src/subscription 的命令返回，只有主窗口调用它们",
   },
 };
 
