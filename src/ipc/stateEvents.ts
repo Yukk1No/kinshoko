@@ -3,7 +3,7 @@
  *
  * - `onBackendEvent`：带着内容的广播事件（如备份状态、工作区状态）。各 `onX` 包装都经过这里，别的文件不再直接用 Tauri 的 `listen`。
  * - `stateTopics`：后端状态变了的主题总线。后端每次变化发一条 `state-changed { topics }`；
- *   镜像用 `createBackendMirror({ topics })` 声明关心的主题，命中即失效重读，不再各自挂事件。
+ *   镜像在选项里用 `topics` 声明关心的主题，命中即失效重读，不再各自挂事件。
  *
  * 过渡：后端同时还发旧的逐项事件（`library-event`、`backup-status` ……），而且先发 `state-changed`。
  * 总线在收到第一条 `state-changed` 之前，按 `LEGACY_TOPICS` 从旧事件推出同样的主题（只发旧事件的测试桩
@@ -115,7 +115,7 @@ function stopQuietly(stop: Unlisten) {
   try {
     stop();
   } catch {
-    // 测试撤掉 Tauri 模拟后退订会抛错；这时监听本来就不在了。
+    // 忽略失败：测试撤掉 Tauri 模拟后退订会抛错，这时监听本来就不在了。
   }
 }
 
@@ -125,7 +125,7 @@ export function createStateTopicBus(source: EventSource): StateTopicBus {
   let generation = 0;
   let stops: Unlisten[] = [];
   /** 这一轮挂上之后收到过 `state-changed`：旧事件不再推主题。 */
-  let current = false;
+  let seenStateChanged = false;
 
   const deliver = (topics: readonly StateTopic[]) => {
     if (topics.length === 0) return;
@@ -150,14 +150,14 @@ export function createStateTopicBus(source: EventSource): StateTopicBus {
 
   function attach() {
     const round = ++generation;
-    current = false;
+    seenStateChanged = false;
     add(round, STATE_CHANGED_EVENT, (payload) => {
-      current = true;
+      seenStateChanged = true;
       deliver(topicsOf(payload));
     });
     for (const [name, topicsFor] of Object.entries(LEGACY_TOPICS)) {
       add(round, name, (payload) => {
-        if (!current) deliver(topicsFor(payload));
+        if (!seenStateChanged) deliver(topicsFor(payload));
       });
     }
   }

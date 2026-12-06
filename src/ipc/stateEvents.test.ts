@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { emit } from "@tauri-apps/api/event";
+import { describe, expect, it, vi } from "vitest";
+import { fakeBackend } from "../test/backend";
+import { createBackendMirror } from "./backendMirror";
 import {
   createStateTopicBus,
   type EventSource,
@@ -148,5 +151,27 @@ describe("状态主题总线", () => {
       "task-progress",
       "task-finished",
     ]);
+  });
+});
+
+describe("全应用的主题总线", () => {
+  it("后端先发 state-changed 再发旧事件：主题镜像只重读一次", async () => {
+    fakeBackend.typed({});
+    let reads = 0;
+    const mirror = createBackendMirror({
+      read: async () => ++reads,
+      topics: ["update-channel"],
+    });
+    const stop = mirror.subscribe("k", () => {});
+    await vi.waitFor(() => expect(mirror.snapshot("k").value).toBe(1));
+    // 等总线把 state-changed 与旧事件都挂上。
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    await emit(STATE_CHANGED_EVENT, { topics: ["update-channel"] });
+    await emit("update-channel-changed");
+    await vi.waitFor(() => expect(mirror.snapshot("k").value).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(reads).toBe(2);
+    stop();
   });
 });

@@ -7,7 +7,6 @@ import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import {
   catalogImageTags,
   isCursorExpired,
-  isLensChanged,
   onWorkspaceChanged,
   registeredLibraries,
   saveMemory,
@@ -15,7 +14,7 @@ import {
   workspaceImage,
 } from "../ipc";
 import { type BackendMirror, createBackendMirror } from "../ipc/backendMirror";
-import { isLensChanged as isWorkspaceLensChanged } from "../ipc/tagsAndSearch";
+import { isLensChanged } from "../ipc/tagsAndSearch";
 import { onWorkspaceChanged as onWorkspaceStatus, workspaceStatus } from "../ipc/workspace";
 
 // 资料库与工作区的后端镜像（#147 S12-b 从 library/、workspace/ 集中到这里）：组件与 hook 只用镜像。
@@ -93,7 +92,7 @@ export function onWorkspaceStatusNotice(listener: (key: WorkspaceStatusKey, stat
 /** 工作区状态镜像。不要直接新建第二份：订阅生命周期与事件退订只在它里面。 */
 export const workspaceStatusMirror: BackendMirror<WorkspaceStatusKey, WorkspaceStatus> = createBackendMirror({
   read: (key) => workspaceStatus(key === "workspace-status:safe"),
-  stale: isWorkspaceLensChanged,
+  stale: isLensChanged,
   listen: (invalidate, accept, activeKeys) =>
     onWorkspaceStatus((status) => {
       const keys = activeKeys();

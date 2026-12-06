@@ -2,15 +2,9 @@ import type { CatalogApproxView } from "../bindings/CatalogApproxView";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { SearchInput } from "../bindings/SearchInput";
 import type { TagGroupView } from "../bindings/TagGroupView";
-import {
-  isCursorExpired,
-  isLensChanged,
-  sharedPersonalApprox,
-  tagGroups,
-  workspaceResolve,
-  workspaceTagGroups,
-} from "../ipc";
+import { isCursorExpired, sharedPersonalApprox, tagGroups, workspaceResolve, workspaceTagGroups } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
+import { isLensChanged } from "../ipc/tagsAndSearch";
 
 // 查找相关的后端镜像（#147 S12-b 从 search/、workspace/ 集中到这里）：组件与 hook 只用镜像。
 
