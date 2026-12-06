@@ -6,11 +6,18 @@ impl TagCatalog {
     ///
     /// 上次同步记在目录数据库里（#337）：重启后第一次用到也不必整份重新核对。换了程序版本时
     /// 同步规则可能变了，仍重新同步一次。
-    pub(super) fn is_synchronized(&mut self, library: &Library) -> Result<bool, CatalogError> {
+    pub(in crate::tag_catalog) fn is_synchronized(
+        &mut self,
+        library: &Library,
+    ) -> Result<bool, CatalogError> {
         self.matches_input(library, library.catalog_input_revision()?)
     }
 
-    pub(super) fn matches_input(&mut self, library: &Library, input: i64) -> Result<bool, CatalogError> {
+    pub(super) fn matches_input(
+        &mut self,
+        library: &Library,
+        input: i64,
+    ) -> Result<bool, CatalogError> {
         let library_id = &library.info().id;
         if !self.synchronized.contains_key(library_id) {
             let saved = self

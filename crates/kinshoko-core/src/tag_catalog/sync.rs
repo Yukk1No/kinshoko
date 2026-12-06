@@ -198,7 +198,6 @@ impl TagCatalog {
         crate::diagnostics::took_if_slow("统一标签目录：同步一个资料库", started, Some(tag_count));
         Ok(())
     }
-
 }
 
 mod revision;
