@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { fakeBackend } from "../test/backend";
 import legacy from "./workspaceSelection.legacy.json";
 import { selectionFrame, workspaceCard } from "../test/workspacePage";
@@ -17,6 +17,47 @@ const query = {
 function legacyBytes(frame: keyof typeof legacy) {
   return Uint8Array.from(atob(legacy[frame]), (character) => character.charCodeAt(0)).buffer;
 }
+
+async function cursorFrame(id: string, next: [number, number] | null) {
+  const gzip = await selectionFrame([workspaceCard({ id, width: 2, height: 3 })], next);
+  if (!next) return gzip;
+  const prefix = new TextEncoder().encode(JSON.stringify(next) + "\n");
+  const frame = new Uint8Array(prefix.length + gzip.byteLength);
+  frame.set(prefix);
+  frame.set(new Uint8Array(gzip), prefix.length);
+  return frame.buffer;
+}
+
+it("starts only the next authorized chunk during decoding and keeps all members in wall order", async () => {
+  const frames = await Promise.all([
+    cursorFrame("cover", [0, 1]),
+    cursorFrame("page", [1, 0]),
+    cursorFrame("last", null),
+  ]);
+  const starts: unknown[] = [];
+  fakeBackend({
+    workspace_selection_chunk: ({ start }) => {
+      starts.push(start);
+      return frames[starts.length - 1];
+    },
+  });
+  const pause = Promise.withResolvers<void>();
+  const read = Response.prototype.json;
+  const decoder = vi.spyOn(Response.prototype, "json").mockImplementationOnce(async function (this: Response) {
+    await pause.promise;
+    return read.call(this);
+  });
+  const selection = workspaceSelection(query, true, () => true);
+  try {
+    await vi.waitFor(() => expect(starts).toEqual([null, [0, 1]]));
+  } finally {
+    pause.resolve();
+    await Promise.allSettled([selection]);
+    decoder.mockRestore();
+  }
+  expect([...(await selection)!.keys()]).toEqual(["cover", "page", "last"]);
+  expect(starts).toEqual([null, [0, 1], [1, 0]]);
+});
 
 it("reads an empty frame from the pre-compact backend", async () => {
   fakeBackend({ workspace_selection_chunk: () => legacyBytes("empty") });
