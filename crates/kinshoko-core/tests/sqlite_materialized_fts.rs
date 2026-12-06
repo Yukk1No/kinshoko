@@ -6,7 +6,9 @@ use rusqlite::{Connection, functions::FunctionFlags};
 fn same_rows(conn: &Connection, left: &str, right: &str) {
     for (a, b) in [(left, right), (right, left)] {
         let different: bool = conn
-            .query_row(&format!("SELECT EXISTS ({a} EXCEPT {b})"), [], |row| row.get(0))
+            .query_row(&format!("SELECT EXISTS ({a} EXCEPT {b})"), [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert!(!different, "{a} EXCEPT {b}");
     }
@@ -17,13 +19,20 @@ const IMAGES: &str =
      VALUES ('a','a',1,'png','a',1,1,1,'ＡＢＣ猫と犬',0),('b','b',1,'png','b',1,1,1,'other',0)";
 
 fn check_materialized(conn: &Connection) {
-    same_rows(conn, "SELECT * FROM effective_tag_mat", "SELECT * FROM effective_tag");
-    let rank = |col: &str| format!(
-        "CASE {col} WHEN 'general' THEN 0 WHEN 'sensitive' THEN 1 WHEN 'questionable' THEN 2 WHEN 'explicit' THEN 3 END"
+    same_rows(
+        conn,
+        "SELECT * FROM effective_tag_mat",
+        "SELECT * FROM effective_tag",
     );
+    let rank = |col: &str| {
+        format!(
+            "CASE {col} WHEN 'general' THEN 0 WHEN 'sensitive' THEN 1 WHEN 'questionable' THEN 2 WHEN 'explicit' THEN 3 END"
+        )
+    };
     let reference = format!(
         "SELECT id, coalesce({}, (SELECT max({}) FROM rating_fact WHERE image_id=image.id)) FROM image",
-        rank("rating_manual"), rank("rating"),
+        rank("rating_manual"),
+        rank("rating"),
     );
     same_rows(conn, "SELECT id,effective_rank FROM image", &reference);
 }
@@ -35,7 +44,8 @@ fn source_replacement_decisions_rollback_and_snapshot_remain_equivalent() {
     let library = Library::create(&root, "source").unwrap();
     let conn = Connection::open(root.join("library.sqlite")).unwrap();
     conn.execute_batch(IMAGES).unwrap();
-    conn.execute_batch("INSERT INTO tag VALUES ('t','general',0),('u','artist',0)").unwrap();
+    conn.execute_batch("INSERT INTO tag VALUES ('t','general',0),('u','artist',0)")
+        .unwrap();
     for sql in [
         "INSERT INTO tag_fact VALUES ('a','t','A',NULL),('a','t','B',NULL)",
         "DELETE FROM tag_fact WHERE source='A'",
@@ -61,18 +71,46 @@ fn source_replacement_decisions_rollback_and_snapshot_remain_equivalent() {
 }
 
 fn search(library: &Library, text: &str, negate: bool) -> Vec<String> {
-    library.browse(&BrowseQuery {
-        scope: BrowseScope::All,
-        conditions: ConditionTree { conditions: vec![Condition {
-            negate,
-            any: vec![Term::Text { text: text.into(), tags: vec![], similar: vec![], ratings: vec![] }],
-        }] },
-        limit: 100, thumbnail_px: 64, cursor: None,
-    }).unwrap().cards.into_iter().map(|card| card.id).collect()
+    library
+        .browse(&BrowseQuery {
+            scope: BrowseScope::All,
+            conditions: ConditionTree {
+                conditions: vec![Condition {
+                    negate,
+                    any: vec![Term::Text {
+                        text: text.into(),
+                        tags: vec![],
+                        similar: vec![],
+                        ratings: vec![],
+                    }],
+                }],
+            },
+            limit: 100,
+            thumbnail_px: 64,
+            cursor: None,
+        })
+        .unwrap()
+        .cards
+        .into_iter()
+        .map(|card| card.id)
+        .collect()
 }
 
 fn check_search(library: &Library, conn: &Connection) {
-    for needle in ["", "猫", "ＡＢ", "ＢＣ猫", "猫と犬", "%_\"", "single", "nourl", "mixend", "after", "b\0c", "absent"] {
+    for needle in [
+        "",
+        "猫",
+        "ＡＢ",
+        "ＢＣ猫",
+        "猫と犬",
+        "%_\"",
+        "single",
+        "nourl",
+        "mixend",
+        "after",
+        "b\0c",
+        "absent",
+    ] {
         conn.execute("DELETE FROM expected", []).unwrap();
         conn.execute(
             "INSERT INTO expected SELECT id FROM image WHERE kinshoko_contains(original_name,?1)
@@ -85,7 +123,8 @@ fn check_search(library: &Library, conn: &Connection) {
         for negate in [false, true] {
             conn.execute("DELETE FROM actual", []).unwrap();
             for id in search(library, needle, negate) {
-                conn.execute("INSERT INTO actual VALUES (?1)", [id]).unwrap();
+                conn.execute("INSERT INTO actual VALUES (?1)", [id])
+                    .unwrap();
             }
             let reference = if negate {
                 "SELECT id FROM image WHERE id NOT IN (SELECT id FROM expected)"
@@ -110,18 +149,31 @@ fn trigram_and_unindexed_external_writes_match_the_exact_search() {
          VALUES ('a','file','nourl','end','single',1), ('b','remote','remote','other',NULL,1);
          CREATE TEMP TABLE expected(id TEXT PRIMARY KEY);
          CREATE TEMP TABLE actual(id TEXT PRIMARY KEY);",
-    ).unwrap();
-    conn.execute("UPDATE image SET note_manual=?1 WHERE id='b'", ["b\0c-after"]).unwrap();
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE image SET note_manual=?1 WHERE id='b'",
+        ["b\0c-after"],
+    )
+    .unwrap();
     conn.create_scalar_function("kinshoko_contains", 2, FunctionFlags::SQLITE_UTF8, |ctx| {
         Ok(fold(ctx.get_raw(0).as_str()?).contains(ctx.get_raw(1).as_str()?))
-    }).unwrap();
+    })
+    .unwrap();
     check_search(&library, &conn);
     drop(library);
     let library = Library::open(&root).unwrap();
-    let indexed: i64 = conn.query_row("SELECT count(*) FROM image_fts('\"bc猫\"')", [], |r| r.get(0)).unwrap();
+    let indexed: i64 = conn
+        .query_row("SELECT count(*) FROM image_fts('\"bc猫\"')", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
     assert_eq!(indexed, 1);
     check_search(&library, &conn);
-    conn.execute_batch("UPDATE image_source SET image_id='b', note='猫と犬' WHERE source='file';
-                        UPDATE image SET original_name='renamed' WHERE id='a';").unwrap();
+    conn.execute_batch(
+        "UPDATE image_source SET image_id='b', note='猫と犬' WHERE source='file';
+                        UPDATE image SET original_name='renamed' WHERE id='a';",
+    )
+    .unwrap();
     check_search(&library, &conn);
 }
