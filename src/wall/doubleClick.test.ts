@@ -32,16 +32,16 @@ it("判定矩形按物理像素：缩放 150% 时 CSS 坐标移动 1.5 就超过
 });
 
 it("按系统设置判定；读不到时用 500 ms / 4 px", async () => {
-  fakeBackend({ double_click: { intervalMs: 300, width: 10, height: 6 } });
+  fakeBackend.typed({ double_click: { intervalMs: 300, width: 10, height: 6 } });
   expect(doubleClickSettings()).toEqual(DEFAULT_DOUBLE_CLICK);
   await loadDoubleClickSettings();
   expect(doubleClickSettings()).toEqual({ intervalMs: 300, width: 10, height: 6 });
   resetDoubleClickSettings();
-  fakeBackend({ double_click: null });
+  fakeBackend.typed({ double_click: null });
   await loadDoubleClickSettings();
   expect(doubleClickSettings()).toEqual({ intervalMs: 500, width: 4, height: 4 });
   resetDoubleClickSettings();
-  fakeBackend();
+  fakeBackend.typed();
   await loadDoubleClickSettings();
   expect(doubleClickSettings()).toEqual(DEFAULT_DOUBLE_CLICK);
 });
