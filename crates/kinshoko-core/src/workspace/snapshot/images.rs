@@ -1,6 +1,7 @@
 //! Ordered provider rows. Source coordinates are offsets within this snapshot. A delta
 //! shares untouched sequence buckets, even if inserting a row shifts their offsets.
 use super::*;
+use crate::library::provider::TagFacts;
 use crate::search::fast_hash::{FastHasher, FastMap};
 use std::hash::Hasher;
 use std::sync::Arc;
@@ -12,7 +13,9 @@ pub(in crate::workspace) struct Images {
     // Image IDs survive a change of sequence. Copy only the affected shards on insert/delete.
     sequences: Vec<Arc<FastMap<String, i64>>>,
     // Keep stable sequences, since an insertion may move every following wall coordinate.
-    sha_sequences: Vec<Arc<Vec<i64>>>,
+    // Each carries the full fingerprint of its original, to find repeats without the rows.
+    sha_sequences: Vec<Arc<Vec<(i64, u64)>>>,
+    tags: TagFacts,
 }
 
 #[derive(Clone)]
@@ -24,10 +27,16 @@ struct Group {
 
 pub(super) const SHA_SHARDS: usize = 1024;
 
-pub(super) fn sha_shard(key: &str) -> usize {
+/// A 64-bit hash of an original. Equal originals share it; a rare collision of two different
+/// ones only makes them look repeated.
+pub(super) fn fingerprint(key: &str) -> u64 {
     let mut hash = FastHasher::default();
     hash.write(key.as_bytes());
-    hash.finish() as usize & (SHA_SHARDS - 1)
+    hash.finish()
+}
+
+pub(super) fn sha_shard(key: &str) -> usize {
+    fingerprint(key) as usize & (SHA_SHARDS - 1)
 }
 
 pub(super) fn shard(key: &str) -> usize {
@@ -59,7 +68,8 @@ impl Images {
                 start = next_start;
             }
             key = next;
-            sha_sequences[sha_shard(&image.sha256)].push(image.seq);
+            let print = fingerprint(&image.sha256);
+            sha_sequences[print as usize & (SHA_SHARDS - 1)].push((image.seq, print));
             sequences[shard(&image.id)].insert(image.id.clone(), image.seq);
             rows.push(image);
         }
@@ -95,7 +105,32 @@ impl Images {
                     }
                 })
                 .collect(),
+            tags: TagFacts::default(),
         }
+    }
+
+    /// The same rows with the effective tags read with them.
+    pub(in crate::workspace) fn with_tags(mut self, tags: TagFacts) -> Self {
+        self.tags = tags;
+        self
+    }
+
+    pub(in crate::workspace) fn tags(&self) -> &TagFacts {
+        &self.tags
+    }
+
+    /// Sequences and original fingerprints of one SHA shard, newest first.
+    pub(super) fn sha_entries(&self, shard: usize) -> &[(i64, u64)] {
+        &self.sha_sequences[shard]
+    }
+
+    /// Whether a SHA shard is the very one `other` holds: no row of it changed in between.
+    pub(super) fn same_sha_shard(&self, other: &Images, shard: usize) -> bool {
+        Arc::ptr_eq(&self.sha_sequences[shard], &other.sha_sequences[shard])
+    }
+
+    pub(super) fn at_seq(&self, seq: i64) -> Option<&ProviderImage> {
+        self.at_sequence(seq).map(|(_, image)| image)
     }
 
     pub(in crate::workspace) fn groups(&self) -> impl Iterator<Item = (i64, &[ProviderImage])> {
@@ -137,7 +172,7 @@ impl Images {
     pub(super) fn sha_rows(&self, shard: usize) -> impl Iterator<Item = (usize, &ProviderImage)> {
         self.sha_sequences[shard]
             .iter()
-            .map(|&seq| self.at_sequence(seq).expect("indexed inventory sequence"))
+            .map(|&(seq, _)| self.at_sequence(seq).expect("indexed inventory sequence"))
     }
 
     pub(in crate::workspace) fn len(&self) -> usize {
@@ -148,42 +183,61 @@ impl Images {
         self.groups.iter().flat_map(|g| g.rows.iter())
     }
 
+    /// `None` if the delta does not continue this inventory, or if it replaced a row the tag
+    /// histogram counted without reading `tag_usage` again.
     pub(super) fn patched(
         &self,
         delta: crate::library::provider::ProviderDelta,
         veto: &mut Veto,
     ) -> Option<(Self, BTreeSet<i64>)> {
+        let crate::library::provider::ProviderDelta {
+            touched,
+            changed,
+            tags: mut read,
+            total,
+            ..
+        } = delta;
         let mut sequences = self.sequences.clone();
         let mut sha_sequences = self.sha_sequences.clone();
+        let mut tags = self.tags.clone();
+        let mut counted = false;
         let mut edits = BTreeMap::<i64, Vec<ProviderImage>>::new();
         let mut count = self.len;
         let mut new_sequences = BTreeMap::new();
-        for id in &delta.touched {
+        for id in &touched {
             if let Some(old) = self.by_id(id) {
                 edits.entry(wall_index::bucket(old.seq)).or_default();
                 veto.remove(old);
+                counted |= !tags.remove_listed(old);
                 let seqs = Arc::make_mut(&mut sha_sequences[sha_shard(&old.sha256)]);
-                seqs.remove(seqs.binary_search_by(|s| old.seq.cmp(s)).ok()?);
+                seqs.remove(seqs.binary_search_by(|s| old.seq.cmp(&s.0)).ok()?);
                 count -= 1;
             }
         }
-        for image in delta.changed {
-            if !delta.touched.contains(&image.id) {
+        for image in changed {
+            if !touched.contains(&image.id) {
                 return None;
             }
             count += 1;
             new_sequences.insert(image.id.clone(), image.seq);
             veto.add(&image);
-            let seqs = Arc::make_mut(&mut sha_sequences[sha_shard(&image.sha256)]);
-            let at = seqs.binary_search_by(|s| image.seq.cmp(s)).err()?;
-            seqs.insert(at, image.seq);
+            tags.insert_listed(&image, read.take(&image.id));
+            let print = fingerprint(&image.sha256);
+            let seqs = Arc::make_mut(&mut sha_sequences[print as usize & (SHA_SHARDS - 1)]);
+            let at = seqs.binary_search_by(|s| image.seq.cmp(&s.0)).err()?;
+            seqs.insert(at, (image.seq, print));
             edits
                 .entry(wall_index::bucket(image.seq))
                 .or_default()
                 .push(image);
         }
-        if count != delta.total {
+        if count != total {
             return None;
+        }
+        match read.usage {
+            Some(usage) => tags.replace_usage(usage),
+            None if counted => return None,
+            None => {}
         }
         let keys = edits.keys().copied().collect();
         let mut groups = self.groups.clone();
@@ -191,7 +245,7 @@ impl Images {
             let at = groups.binary_search_by(|g| key.cmp(&g.key));
             if let Ok(at) = at {
                 for old in groups[at].rows.iter() {
-                    if !delta.touched.contains(&old.id) {
+                    if !touched.contains(&old.id) {
                         changed.push(old.clone());
                     }
                 }
@@ -217,7 +271,7 @@ impl Images {
             group.start = start;
             start += group.rows.len();
         }
-        for id in &delta.touched {
+        for id in &touched {
             let shard = &mut sequences[shard(id)];
             if shard.get(id) != new_sequences.get(id) {
                 if let Some(seq) = new_sequences.remove(id) {
@@ -232,6 +286,7 @@ impl Images {
                 groups,
                 sequences,
                 sha_sequences,
+                tags,
                 len: count,
             },
             keys,

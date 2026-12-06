@@ -70,18 +70,44 @@ impl FromIterator<String> for ProviderTags {
     }
 }
 
+#[derive(Default)]
 pub(super) struct Memberships {
     table: Arc<TagTable>,
     ranges: TagRanges,
 }
 
 impl Memberships {
+    /// Every membership, or those `filter` keeps.
     pub(super) fn read(
         conn: &rusqlite::Connection,
         filter: &str,
         args: &[i64],
     ) -> Result<Self, Error> {
-        let (table, ranges) = tag_ranges(conn, filter, args)?;
+        Self::query(
+            conn,
+            &format!(
+                "SELECT image_id,tag_id FROM effective_tag_mat{filter} ORDER BY image_id,tag_id"
+            ),
+            params_from_iter(args),
+        )
+    }
+
+    /// The memberships of `ids`, a JSON array of distinct image IDs: one index seek per image.
+    pub(super) fn of_images(conn: &rusqlite::Connection, ids: &str) -> Result<Self, Error> {
+        Self::query(
+            conn,
+            "SELECT e.image_id,e.tag_id FROM json_each(?1) AS j
+             CROSS JOIN effective_tag_mat AS e ON e.image_id=j.value",
+            [ids],
+        )
+    }
+
+    fn query(
+        conn: &rusqlite::Connection,
+        sql: &str,
+        params: impl rusqlite::Params,
+    ) -> Result<Self, Error> {
+        let (table, ranges) = tag_ranges(conn, sql, params)?;
         Ok(Self {
             table: Arc::new(table),
             ranges,
@@ -111,18 +137,17 @@ fn text_bytes<'a>(row: &'a rusqlite::Row<'_>, index: usize) -> rusqlite::Result<
     }
 }
 
+/// Rows of (image, tag), each image's rows together.
 fn tag_ranges(
     conn: &rusqlite::Connection,
-    filter: &str,
-    args: &[i64],
+    sql: &str,
+    params: impl rusqlite::Params,
 ) -> Result<(TagTable, TagRanges), Error> {
     let mut table = TagTable::default();
     let mut ranges = TagRanges::default();
     let mut dictionary = FastMap::<Box<[u8]>, usize>::default();
-    let mut stmt = conn.prepare(&format!(
-        "SELECT image_id,tag_id FROM effective_tag_mat{filter} ORDER BY image_id,tag_id"
-    ))?;
-    let mut rows = stmt.query(params_from_iter(args))?;
+    let mut stmt = conn.prepare(sql)?;
+    let mut rows = stmt.query(params)?;
     let mut image = String::new();
     let mut start = 0;
     let mut previous = 0..0;
@@ -176,7 +201,8 @@ mod tests {
                     .unwrap();
             }
         }
-        let (table, ranges) = tag_ranges(&db, "", &[]).unwrap();
+        let all = "SELECT image_id,tag_id FROM effective_tag_mat ORDER BY image_id,tag_id";
+        let (table, ranges) = tag_ranges(&db, all, []).unwrap();
         assert_eq!(
             table.slots[ranges["one"].clone()],
             table.slots[ranges["two"].clone()]
@@ -187,7 +213,8 @@ mod tests {
             .map(|&slot| table.names[slot].as_str())
             .collect();
         assert_eq!(found, tags.into_iter().collect());
-        let (delta, delta_ranges) = tag_ranges(&db, " WHERE image_id='two'", &[]).unwrap();
+        let listed = Memberships::of_images(&db, r#"["two","missing"]"#).unwrap();
+        let (delta, delta_ranges) = (&*listed.table, &listed.ranges);
         let changed: BTreeSet<_> = delta.slots[delta_ranges["two"].clone()]
             .iter()
             .map(|&slot| delta.names[slot].as_str())
@@ -195,6 +222,6 @@ mod tests {
         assert_eq!(changed, found);
         db.execute_batch("INSERT INTO effective_tag_mat VALUES('bad',CAST(x'61FF62' AS TEXT))")
             .unwrap();
-        assert!(tag_ranges(&db, "", &[]).is_err());
+        assert!(tag_ranges(&db, all, []).is_err());
     }
 }

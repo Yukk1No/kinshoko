@@ -1,7 +1,10 @@
 //! 工作区的标签目录与词表：按安全模式与实际使用决定哪些定义可见，以及用它们的整理入口。
 use super::*;
 
+mod count;
 mod dense;
+pub(super) use count::merged_tags;
+use count::{Lens, Source, aggregate_by_sets, local_counts, presence};
 
 /// 一个资料库里各统一标签对应的本库标签，按映射顺序；每次展开条件树建一次，不再逐个标签扫全部映射。
 struct LocalIds<'a> {
@@ -94,31 +97,24 @@ pub(super) fn local_tree(
 /// Preserve definitions with no effective usage. Hide only definitions whose usage is all vetoed.
 /// Deleted images still establish usage, matching Library's sealed-only rule; counts exclude trash.
 pub(super) fn visible_catalog(snapshot: &Snapshot, safe: bool) -> CatalogInspection {
+    let seals = |sha: &str| snapshot.adult.contains(sha);
+    let lens = Lens::new(safe, snapshot.scope, &seals);
     let mut visible = BTreeSet::new();
-    for provider in &snapshot.providers {
-        let Some(vocabulary) = &provider.vocabulary else {
-            continue;
+    for source in Source::all(snapshot) {
+        let (sealed, unsealed) = if safe {
+            presence(&source, &lens)
+        } else {
+            Default::default()
         };
-        let mut sealed = BTreeSet::new();
-        let mut unsealed = BTreeSet::new();
-        if safe {
-            for image in &provider.images {
-                let target = if snapshot.adult.contains(&image.sha256) {
-                    &mut sealed
-                } else {
-                    &mut unsealed
-                };
-                target.extend(image.tags.iter().map(String::as_str));
-            }
-        }
         visible.extend(
-            vocabulary
+            source
+                .vocabulary
                 .tags
                 .iter()
                 .filter(|tag| {
                     !sealed.contains(tag.id.as_str()) || unsealed.contains(tag.id.as_str())
                 })
-                .map(|tag| (provider.registration.library.id.as_str(), tag.id.as_str())),
+                .map(|tag| (source.library, tag.id.as_str())),
         );
     }
     let mut catalog = (*snapshot.catalog).clone();
@@ -241,70 +237,17 @@ pub(super) fn global_vocabulary(snapshot: &Snapshot, safe: bool) -> &Vocabulary 
     cache.get_or_init(|| build_vocabulary(snapshot, safe))
 }
 pub(super) fn build_vocabulary(snapshot: &Snapshot, safe: bool) -> Vocabulary {
-    let sources = snapshot
-        .providers
-        .iter()
-        .filter_map(|provider| {
-            Some(Source {
-                library: &provider.registration.library.id,
-                vocabulary: provider.vocabulary.as_ref()?,
-                images: &provider.images,
-            })
-        })
-        .collect::<Vec<_>>();
-    let hidden = if safe {
-        snapshot.adult.all()
-    } else {
-        BTreeSet::new()
-    };
-    let tags = dense::aggregate(&snapshot.catalog, &sources, &hidden, safe)
-        .unwrap_or_else(|| aggregate_by_sets(&snapshot.catalog, &sources, &hidden, safe));
+    let sources = Source::all(snapshot);
+    let seals = |sha: &str| snapshot.adult.contains(sha);
+    let lens = Lens::new(safe, snapshot.scope, &seals);
+    let tags = dense::aggregate(&snapshot.catalog, &sources, &lens)
+        .unwrap_or_else(|| aggregate_by_sets(&snapshot.catalog, &sources, &lens));
     Vocabulary {
         revision: snapshot.catalog.revision,
         tags,
         personal_approx: snapshot.personal_approx.clone(),
         safe_mode: safe,
         safe_mode_scope: snapshot.scope,
-    }
-}
-
-/// 词表聚合的输入：一个有词表的资料库。
-struct Source<'a> {
-    library: &'a str,
-    /// 未投影的本库词表。
-    vocabulary: &'a Vocabulary,
-    images: &'a dyn VocabularyImages,
-}
-
-trait VocabularyImages {
-    fn len(&self) -> usize;
-    fn iter(&self) -> Box<dyn Iterator<Item = &ProviderImage> + '_>;
-}
-
-impl VocabularyImages for snapshot::Images {
-    fn len(&self) -> usize {
-        self.len()
-    }
-    fn iter(&self) -> Box<dyn Iterator<Item = &ProviderImage> + '_> {
-        self.into_iter()
-    }
-}
-
-#[cfg(test)]
-impl VocabularyImages for Vec<ProviderImage> {
-    fn len(&self) -> usize {
-        self.len()
-    }
-    fn iter(&self) -> Box<dyn Iterator<Item = &ProviderImage> + '_> {
-        Box::new(self.as_slice().iter())
-    }
-}
-
-impl<'a> IntoIterator for &'a dyn VocabularyImages {
-    type Item = &'a ProviderImage;
-    type IntoIter = Box<dyn Iterator<Item = Self::Item> + 'a>;
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
     }
 }
 
@@ -328,77 +271,6 @@ fn merge(entry: &mut VocabularyTag, local: &VocabularyTag) {
             entry.external.push(external.clone());
         }
     }
-}
-
-/// 逐个集合的聚合：每个标签收一份看得见的原图 SHA-256 集合再数。图或标签数超出 `u32`、
-/// [`dense::aggregate`] 编不了号时用它；它也是那边的对照。
-fn aggregate_by_sets(
-    catalog: &CatalogInspection,
-    sources: &[Source<'_>],
-    hidden: &BTreeSet<String>,
-    safe: bool,
-) -> Vec<VocabularyTag> {
-    let mut counts = BTreeMap::<String, BTreeSet<String>>::new();
-    let mut tags = BTreeMap::<String, VocabularyTag>::new();
-    let shared = catalog
-        .tags
-        .iter()
-        .map(|tag| (tag.id.as_str(), tag))
-        .collect::<BTreeMap<_, _>>();
-    for source in sources {
-        let vocabulary = catalog.search_vocabulary(source.library, source.vocabulary);
-        let mappings = catalog
-            .mappings
-            .iter()
-            .filter(|m| m.library_id == source.library)
-            .map(|m| (m.local_tag_id.as_str(), m.catalog_id.as_str()))
-            .collect::<BTreeMap<_, _>>();
-        // One pass over effective memberships; no vocabulary × image scan.
-        let mut visible = BTreeMap::<&str, BTreeSet<String>>::new();
-        for image in source.images {
-            if image.deleted || (safe && hidden.contains(&image.sha256)) {
-                continue;
-            }
-            for local_id in &image.tags {
-                visible
-                    .entry(local_id.as_str())
-                    .or_default()
-                    .insert(image.sha256.clone());
-            }
-        }
-        for local in &vocabulary.tags {
-            let Some(catalog_id) = mappings.get(local.id.as_str()) else {
-                continue;
-            };
-            let Some(hashes) = visible.remove(local.id.as_str()) else {
-                continue;
-            };
-            if hashes.is_empty() {
-                continue;
-            }
-            counts
-                .entry((*catalog_id).to_owned())
-                .or_default()
-                .extend(hashes);
-            let entry = tags
-                .entry((*catalog_id).to_owned())
-                .or_insert_with(|| VocabularyTag {
-                    id: (*catalog_id).to_owned(),
-                    count: 0,
-                    // 跨库显示：名称偏好 > 默认名称 > 按资料库顺序的第一个来源名称（ADR-0012）。
-                    names: shared
-                        .get(catalog_id)
-                        .map_or_else(|| local.names.clone(), |tag| tag.names.clone()),
-                    source_names: Vec::new(),
-                    ..local.clone()
-                });
-            merge(entry, local);
-        }
-    }
-    for (id, tag) in &mut tags {
-        tag.count = counts.get(id).map_or(0, |c| c.len() as u32);
-    }
-    tags.into_values().collect()
 }
 
 impl Workspace {
@@ -466,22 +338,20 @@ impl Workspace {
         }
         let raw = provider.vocabulary.as_ref().ok_or(Error::SourceChanged)?;
         let mut vocabulary = snapshot.catalog.search_vocabulary(library_id, raw);
-        let mut counts = BTreeMap::<&str, u32>::new();
-        let mut sealed = BTreeSet::<&str>::new();
-        let mut unsealed = BTreeSet::<&str>::new();
-        for image in &provider.images {
-            let tags = image.tags.iter().map(String::as_str);
-            if safe && snapshot.adult.contains(&image.sha256) {
-                sealed.extend(tags);
-                continue;
-            }
-            unsealed.extend(tags.clone());
-            if !image.deleted {
-                for tag in tags {
-                    *counts.entry(tag).or_default() += 1;
-                }
-            }
-        }
+        let source = Source {
+            library: library_id,
+            vocabulary: raw,
+            images: &provider.images,
+            tags: provider.images.tags(),
+        };
+        let seals = |sha: &str| snapshot.adult.contains(sha);
+        let lens = Lens::new(safe, snapshot.scope, &seals);
+        let counts = local_counts(&source, &lens);
+        let (sealed, unsealed) = if safe {
+            presence(&source, &lens)
+        } else {
+            Default::default()
+        };
         vocabulary.tags.retain_mut(|tag| {
             tag.count = counts.get(tag.id.as_str()).copied().unwrap_or(0);
             !sealed.contains(tag.id.as_str()) || unsealed.contains(tag.id.as_str())

@@ -6,6 +6,7 @@ mod images;
 mod order;
 pub(super) use order::WallOrder;
 mod sources;
+mod tag_facts;
 use delta::{LiveRead, Online, read_inventory};
 pub(super) use delta::{Seals, Veto};
 pub(super) use images::Images;
@@ -343,6 +344,8 @@ impl Workspace {
             }
             _ => std::sync::Arc::new(catalog.inspect()?),
         };
+        // Tags of repeated originals and merged tag groups, which `tag_usage` cannot count.
+        tag_facts::complete(&mut providers, &readers, &inspection, self.cache.as_deref())?;
         let key = fingerprint(inspection.revision)?;
         // Revisions alone can repeat on different branches of a restored backup.
         // Bind both index kinds to the live facts, in the same order as their coordinates.

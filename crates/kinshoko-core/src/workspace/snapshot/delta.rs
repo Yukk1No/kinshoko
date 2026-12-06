@@ -161,7 +161,12 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
         .as_deref()
         .and_then(|p| Some((p, p.live.as_ref()?)));
     let full = match prior {
-        Some((prior, live)) => match read.library.provider_read(live.cursor)? {
+        Some((prior, live)) => match read.library.provider_read(live.cursor, |touched| {
+            // A counted row's former tags are known only to `tag_usage` (#147 S24).
+            touched
+                .iter()
+                .any(|id| prior.images.by_id(id).is_some() && !prior.images.tags().is_listed(id))
+        })? {
             ProviderRead::Delta(delta) => {
                 let (cursor, revisions) = (
                     delta.cursor,
@@ -217,7 +222,7 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
         return Err(Error::CursorExpired.into());
     }
     let veto = Veto::of(&full.images);
-    let images = Images::new(full.images);
+    let images = Images::new(full.images).with_tags(full.tags);
     Ok(Online {
         chunks: wall_index::Chunks::all(&images)?,
         veto,

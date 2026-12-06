@@ -22,7 +22,9 @@ pub(super) struct CachedMembership {
     value: Arc<Membership>,
 }
 
+mod facts;
 mod tags;
+pub(crate) use facts::{TagDelta, TagFacts, TagTopUp, Usage};
 pub(crate) use tags::ProviderTags;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,8 +45,6 @@ pub(crate) struct ProviderImage {
     pub legacy_adult: bool,
     pub deleted: bool,
     #[serde(skip)]
-    pub tags: ProviderTags,
-    #[serde(skip)]
     pub folders: Vec<String>,
     /// 所在的图集（#418）；旧缓存里没有，按不在图集里算。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -62,6 +62,8 @@ pub(crate) struct ProviderSnapshot {
     pub list_revision: i64,
     pub vocabulary_revision: i64,
     pub images: Vec<ProviderImage>,
+    /// Effective tags of `images`, mostly as `tag_usage` counts (#147 S24).
+    pub tags: TagFacts,
     /// Where the change log stood when the inventory was read; `None` without a complete log.
     pub cursor: Option<ChangeCursor>,
 }
@@ -207,11 +209,16 @@ impl Library {
     /// Continue an inventory read at `since` (#147 S7-a). Only the images the change log names
     /// after `since` are read again; the whole inventory is read when the log cannot vouch for
     /// that: no log or a missing trigger, the `since` row trimmed or replaced (a restored file
-    /// that took another branch), a gap, or a barrier row.
-    pub(crate) fn provider_read(&self, since: ChangeCursor) -> Result<ProviderRead, Error> {
+    /// that took another branch), a gap, or a barrier row. `counted` tells whether the rows the
+    /// log names include one the caller's tag histogram counted; then `tag_usage` is read again.
+    pub(crate) fn provider_read(
+        &self,
+        since: ChangeCursor,
+        counted: impl Fn(&BTreeSet<String>) -> bool,
+    ) -> Result<ProviderRead, Error> {
         let mut conn = self.inner.readers.get();
         let tx = conn.transaction()?;
-        let read = match delta(&tx, since)? {
+        let read = match delta(&tx, since, counted)? {
             Some(delta) => ProviderRead::Delta(delta),
             None => ProviderRead::Full(full_snapshot(&tx)?),
         };
@@ -296,6 +303,8 @@ pub(crate) struct ProviderDelta {
     pub touched: BTreeSet<String>,
     /// The current rows of the touched images that still exist, newest first.
     pub changed: Vec<ProviderImage>,
+    /// The tags of `changed`, and `tag_usage` if the caller asked for it.
+    pub tags: TagDelta,
     /// How many images the library holds now; a patched inventory must hold as many.
     pub total: usize,
 }
@@ -312,10 +321,12 @@ fn full_snapshot(conn: &rusqlite::Connection) -> Result<ProviderSnapshot, Error>
     let (list_revision, vocabulary_revision) = revisions(conn)?;
     let cursor = change_cursor(conn)?;
     let images = read_images(conn, None)?;
+    let tags = facts::read_full(conn, &images)?;
     Ok(ProviderSnapshot {
         list_revision,
         vocabulary_revision,
         images,
+        tags,
         cursor,
     })
 }
@@ -354,8 +365,15 @@ pub(super) fn changes_since(
     Ok(Some((cursor, touched)))
 }
 
-fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<ProviderDelta>, Error> {
+fn delta(
+    conn: &rusqlite::Connection,
+    since: ChangeCursor,
+    counted: impl Fn(&BTreeSet<String>) -> bool,
+) -> Result<Option<ProviderDelta>, Error> {
     let Some((cursor, touched)) = changes_since(conn, since)? else {
+        return Ok(None);
+    };
+    let Some(tags) = facts::read_delta(conn, since.seq, counted(&touched))? else {
         return Ok(None);
     };
     let (list_revision, vocabulary_revision) = revisions(conn)?;
@@ -367,6 +385,7 @@ fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<Prov
         cursor,
         touched,
         changed,
+        tags,
         total: usize::try_from(total).unwrap_or(usize::MAX),
     }))
 }
@@ -383,7 +402,6 @@ fn read_images(
         })
     };
     let args: Vec<i64> = since.into_iter().collect();
-    let mut memberships = tags::Memberships::read(conn, &only("WHERE", "image_id"), &args)?;
     let mut folders = FastMap::<String, Vec<String>>::default();
     {
         let mut stmt = conn.prepare(&format!(
@@ -429,7 +447,6 @@ fn read_images(
                 })
                 .collect();
             Ok(ProviderImage {
-                tags: memberships.take(&id),
                 folders: folders.remove(&id).unwrap_or_default(),
                 set: super::image_set::recognize(&records, name),
                 id,
