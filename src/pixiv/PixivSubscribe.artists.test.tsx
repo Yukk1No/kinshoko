@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Subscription } from "../bindings/Subscription";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import {
   fake,
@@ -18,7 +19,7 @@ const followedRow = (userId: string, name: string) => ({
   userId,
   name,
   avatar: null,
-  follow: "public",
+  follow: "public" as const,
   followSeenAt: Date.now(),
   subscription: null,
   received: 0,
@@ -216,7 +217,7 @@ describe("统一画师目录", () => {
     fake.on(
       "subscriptions",
       () =>
-        new Promise<unknown>((resolve) => {
+        new Promise<Subscription[]>((resolve) => {
           release = () => resolve(list);
         }),
     );

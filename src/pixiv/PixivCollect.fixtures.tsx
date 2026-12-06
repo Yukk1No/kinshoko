@@ -99,7 +99,12 @@ export function setup(memory: SaveDestination | null) {
         descendants: {},
       })),
     },
-    save_memory: () => ({ importDestination: null, newLibraryParent: null, pixivDestination: db.remembered }),
+    save_memory: () => ({
+      importDestination: null,
+      newLibraryParent: null,
+      pixivDestination: db.remembered,
+      subscriptionDestination: null,
+    }),
     remember_pixiv_destination: (args) => {
       db.remembered = args.destination as SaveDestination;
       return null;

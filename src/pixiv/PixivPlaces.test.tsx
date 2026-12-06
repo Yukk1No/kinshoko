@@ -85,9 +85,11 @@ beforeEach(() => {
   fake = fakeBackend.typed({
     subscription_status: {
       enabled: true,
-      login: { state: "loggedIn", account: { userId: "1", name: "me", explicit: true } },
+      login: { state: "loggedIn", account: { userId: "1", name: "me", explicitAllowed: true, avatar: "" } },
+      signingIn: false,
       checking: false,
       newCount: 0,
+      backoffUntil: null,
     },
     subscription_browse: (args) => {
       const feed = args.feed as Feed;

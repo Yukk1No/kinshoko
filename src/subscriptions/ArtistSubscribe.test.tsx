@@ -54,7 +54,7 @@ function backend(subs: Subscription[] = list, libraries = registered) {
   });
 }
 
-const sent = (command: string) => fake.calls(command).map((call) => call.args);
+const sent = (command: NonNullable<Parameters<typeof fake.calls>[0]>) => fake.calls(command).map((call) => call.args);
 
 /** 画师页里的两个对话框：订阅画师与第一条订阅的收取范围。 */
 function Dialogs({ status: s }: { status: SubscriptionStatus }) {

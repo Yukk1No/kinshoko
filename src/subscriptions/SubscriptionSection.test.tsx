@@ -1,18 +1,20 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
+import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import type { Section } from "../shell/Rail";
 import { LoginExpiredNotice, useSubscriptionSection } from "./SubscriptionSection";
 import { fakeBackend } from "../test/backend";
 
 // 卸载时异步取消事件订阅，等它完成再撤掉模拟。
 
-const account = { id: "1", name: "画师" };
-const status = (over: object) => ({
+const account = { userId: "1", name: "画师", explicitAllowed: false, avatar: "" };
+const status = (over: Partial<SubscriptionStatus>): SubscriptionStatus => ({
   enabled: true,
   login: { state: "expired", account },
   signingIn: false,
   newCount: 0,
   checking: false,
+  backoffUntil: null,
   ...over,
 });
 const TITLE = "pixiv 登录已失效，检查已暂停";
@@ -21,7 +23,7 @@ function Host({ section = "browse", hidden = false }: { section?: Section; hidde
   const subscriptions = useSubscriptionSection(section, () => {});
   return <LoginExpiredNotice subscriptions={subscriptions} hidden={hidden} />;
 }
-const serve = (initial: object) => {
+const serve = (initial: Partial<SubscriptionStatus>) => {
   const backend = fakeBackend.typed({ subscription_status: status(initial), subscription_login: null });
   return { some: (match: (command: string) => boolean) => backend.calls().some((call) => match(call.command)) };
 };

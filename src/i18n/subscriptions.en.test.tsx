@@ -70,7 +70,7 @@ describe("英文界面：订阅", () => {
       subscription_browse: { works: [work("1"), work("2")], next: null },
       subscription_collected: [],
       subscription_previews: [],
-      save_memory: { importDestination: null, newLibraryParent: null, pixivDestination: null },
+      save_memory: { importDestination: null, newLibraryParent: null, pixivDestination: null, subscriptionDestination: null },
       workspace_directories: { status: { revision: "t", libraries: [] }, registrationOrder: [], providers: [] },
     });
     for (const s of [status(), status({ login: { state: "expired", account } })]) {

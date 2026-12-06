@@ -34,7 +34,7 @@ function collectedForever(stored: StoredPages[]) {
   });
 }
 
-const browseCalls = (fake: ReturnType<typeof fakeBackend>) => fake.calls("subscription_browse").length;
+const browseCalls = (fake: ReturnType<typeof fakeBackend.typed>) => fake.calls("subscription_browse").length;
 
 describe("仅看未收", () => {
   it("一页没收与收了几页的留着，全页收齐的与动图不显示", async () => {
@@ -62,7 +62,7 @@ describe("仅看未收", () => {
   });
 
   it("已收标记还没读回来时不显示、不读下一页；读不到时按未收显示", async () => {
-    let answer: (rows: unknown) => void = () => {};
+    let answer: (rows: import("../bindings/Received").Received[]) => void = () => {};
     let fail: (error: unknown) => void = () => {};
     const fake = fakeBackend.typed({
       subscription_browse: { works: [work("1"), work("2")], next: "https://app-api.pixiv.net/next" },
@@ -122,11 +122,9 @@ describe("订阅页上的“仅看未收”", () => {
   it("开关在我的收藏胶囊里；这一轮收齐的作品留在墙上只换角标，再拨一次开关才拿下", async () => {
     setup({ libraryId: "L", folderId: "F" });
     db.stored = [{ workId: "5", libraryId: "L", pages: [0] }];
-    const bookmarks = (args: { feed: unknown }) =>
-      (args.feed as { kind: string }).kind === "bookmarks"
-        ? { works: [twoPages("5"), work("6")], next: null }
-        : { works: [], next: null };
-    db.fake.on("subscription_browse", bookmarks as (args: Record<string, unknown>) => unknown);
+    db.fake.on("subscription_browse", (args) =>
+      args.feed.kind === "bookmarks" ? { works: [twoPages("5"), work("6")], next: null } : { works: [], next: null },
+    );
     renderHome();
     await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
     fireEvent.click(

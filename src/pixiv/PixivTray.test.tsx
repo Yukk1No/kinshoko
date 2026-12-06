@@ -65,7 +65,12 @@ beforeEach(() => {
         descendants: {},
       })),
     },
-    save_memory: () => ({ importDestination: null, newLibraryParent: null, pixivDestination: destination }),
+    save_memory: () => ({
+      importDestination: null,
+      newLibraryParent: null,
+      pixivDestination: destination,
+      subscriptionDestination: null,
+    }),
     subscription_browse: (args) =>
       (args.feed as { kind: string }).kind === "following" ? { works, next: null } : { works: [], next: null },
     subscription_collected: (args) => received(args.works as WorkPages[], stored),

@@ -2,6 +2,10 @@ import { afterEach, beforeEach } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
+import type { ArtistSubscriptionWrite } from "../bindings/ArtistSubscriptionWrite";
+import type { DirectoryArtist } from "../bindings/DirectoryArtist";
+import type { FollowState } from "../bindings/FollowState";
 import type { NewSubscription } from "../bindings/NewSubscription";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { Subscription } from "../bindings/Subscription";
@@ -61,19 +65,19 @@ export function stored(s: NewSubscription, id: string): Subscription {
   } as Subscription;
 }
 
-let extraDirectoryArtists: object[] = [];
-let directoryFollow = new Map<string, string>();
+let extraDirectoryArtists: DirectoryArtist[] = [];
+let directoryFollow = new Map<string, FollowState>();
 
-export function setExtraDirectoryArtists(rows: object[]) {
+export function setExtraDirectoryArtists(rows: DirectoryArtist[]) {
   extraDirectoryArtists = rows;
 }
 
-export function setDirectoryFollow(userId: string, follow: string) {
+export function setDirectoryFollow(userId: string, follow: FollowState) {
   directoryFollow.set(userId, follow);
 }
 let directoryRevision = 1;
 
-function directorySnapshot(safeMode = false) {
+function directorySnapshot(safeMode = false): ArtistDirectorySnapshot {
   const rows = list.flatMap((subscription) => {
     if (subscription.target.kind !== "pixivArtist") return [];
     return [
@@ -152,9 +156,11 @@ beforeEach(() => {
     subscriptions: () => list,
     subscription_status: {
       enabled: true,
-      login: { state: "loggedIn", account: { userId: "1", name: "me", explicit: true } },
+      login: { state: "loggedIn", account: { userId: "1", name: "me", explicitAllowed: true, avatar: "" } },
+      signingIn: false,
       checking: false,
       newCount: 0,
+      backoffUntil: null,
     },
     subscription_artist_profile: (args) => ({
       kind: "fresh",
@@ -193,7 +199,7 @@ beforeEach(() => {
       const normalized = (userId: string) => userId.replace(/^0+/, "") || "0";
       const isArtist = (subscription: Subscription, userId: string) =>
         subscription.target.kind === "pixivArtist" && normalized(subscription.target.userId) === normalized(userId);
-      const writes = desired.map((row) => {
+      const writes: ArtistSubscriptionWrite[] = desired.map((row) => {
         const existing = list.find((subscription) => isArtist(subscription, row.userId));
         const same =
           existing &&
@@ -247,7 +253,8 @@ beforeEach(() => {
       void emit("artist-directory", { ownerUserId: "1", revision: directoryRevision });
       void emit("subscription-status", {
         enabled: true,
-        login: { state: "loggedIn", account: { userId: "1", name: "me", explicit: true } },
+        login: { state: "loggedIn", account: { userId: "1", name: "me", explicitAllowed: true, avatar: "" } },
+      signingIn: false,
         checking: false,
         newCount: 0,
       });

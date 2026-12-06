@@ -119,7 +119,7 @@ describe("已收账本", () => {
         revision: "test",
         libraries: [
           { library: { id: "L", name: "参考库", root: "C:/l" }, unavailable: null },
-          { library: { id: "B", name: "草稿库", root: "E:/b" }, unavailable: { code: "notALibrary" } },
+          { library: { id: "B", name: "草稿库", root: "E:/b" }, unavailable: { code: "notALibrary", path: "E:/b" } },
         ],
       },
       registrationOrder: [],

@@ -40,7 +40,7 @@ beforeEach(() => {
     cancel_capture: null,
   });
 });
-const sent = (name: string) => backend.calls(name).map((c) => c.args);
+const sent = (name: NonNullable<Parameters<typeof backend.calls>[0]>) => backend.calls(name).map((c) => c.args);
 
 async function open() {
   const { container } = render(<CaptureOverlay />);

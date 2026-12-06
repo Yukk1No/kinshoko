@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
+import type { Subscription } from "../bindings/Subscription";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import {
@@ -18,7 +20,7 @@ const followedRow = (userId: string, name: string) => ({
   userId,
   name,
   avatar: null,
-  follow: "public",
+  follow: "public" as const,
   followSeenAt: Date.now(),
   subscription: null,
   received: 0,
@@ -41,14 +43,14 @@ describe("统一画师目录的写入与焦点回归", () => {
     fake.on(
       "subscriptions",
       () =>
-        new Promise<unknown>((resolve) => {
+        new Promise<Subscription[]>((resolve) => {
           releaseSubscriptions = () => resolve(list);
         }),
     );
     fake.on(
       "artist_directory_read",
       (args) =>
-        new Promise<unknown>((resolve) => {
+        new Promise<ArtistDirectorySnapshot>((resolve) => {
           releaseDirectory = () =>
             resolve({
               context: { ownerUserId: "1", safeMode: !!args.safeMode },
