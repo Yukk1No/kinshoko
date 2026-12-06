@@ -9,6 +9,13 @@ import type { LegacyNameMigrationPreview } from "../bindings/LegacyNameMigration
 import type { LegacyNameMigrationWorkspace } from "../bindings/LegacyNameMigrationWorkspace";
 import type { LegacyNameDecision } from "../bindings/LegacyNameDecision";
 import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
+import type { ActionChunk } from "../bindings/ActionChunk";
+import type { SelectionCursor } from "../bindings/SelectionCursor";
+import type { SelectionHandle } from "../bindings/SelectionHandle";
+import type { SelectionMutation } from "../bindings/SelectionMutation";
+import type { SelectionPage } from "../bindings/SelectionPage";
+import type { SelectionSeed } from "../bindings/SelectionSeed";
+import type { SelectionSummary } from "../bindings/SelectionSummary";
 import type { WorkspacePage } from "../bindings/WorkspacePage";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
@@ -67,6 +74,53 @@ export function workspaceSelectAll(
 }
 export function workspaceStatus(safeMode: boolean): Promise<WorkspaceStatus> {
   return commands.workspace.workspaceStatus({ safeMode });
+}
+
+export function workspaceSelectionFreeze(
+  query: WorkspaceQuery,
+  safeMode: boolean,
+  seed: SelectionSeed = { kind: "all" },
+): Promise<SelectionSummary> {
+  return commands.workspace.workspaceSelectionFreeze({ query, safeMode, seed });
+}
+
+/** Reprojection consumes the old handle. Use the returned handle for subsequent requests. */
+export function workspaceSelectionMutate(
+  handle: SelectionHandle,
+  mutation: SelectionMutation,
+  safeMode: boolean,
+): Promise<SelectionSummary> {
+  return commands.workspace.workspaceSelectionMutate({ handle, mutation, safeMode });
+}
+
+/** Membership flags follow the supplied content IDs and frozen row indices, at the summary's revision. */
+export function workspaceSelectionSummary(
+  handle: SelectionHandle,
+  safeMode: boolean,
+  ids?: string[],
+  rows?: number[],
+): Promise<SelectionPage> {
+  return commands.workspace.workspaceSelectionSummary({ handle, safeMode, ids, rows });
+}
+
+/** The backend sends one page while it holds the visibility permit. Pass next to resume. */
+export async function workspaceSelectionActionChunk(
+  handle: SelectionHandle,
+  safeMode: boolean,
+  cursor: SelectionCursor | null,
+  limit: number,
+): Promise<ActionChunk> {
+  const chunk = Promise.withResolvers<ActionChunk>();
+  const onChunk = new Channel<ActionChunk>(chunk.resolve);
+  const [page] = await Promise.all([
+    chunk.promise,
+    commands.workspace.workspaceSelectionActionChunk({ handle, safeMode, cursor, limit, onChunk }),
+  ]);
+  return page;
+}
+
+export async function workspaceSelectionRelease(handle: SelectionHandle, safeMode: boolean): Promise<void> {
+  await commands.workspace.workspaceSelectionRelease({ handle, safeMode });
 }
 export function workspaceResolve(input: SearchInput, lang: string, safeMode: boolean): Promise<ConditionTree> {
   return commands.workspace.workspaceResolve({ input, lang, safeMode });

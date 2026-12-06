@@ -22,6 +22,7 @@ mod name_migration;
 mod names;
 mod portable;
 mod save_destination;
+mod selection_commands;
 mod settings_backup;
 pub use portable::{
     content_definitions, export_package as export_reference_package,

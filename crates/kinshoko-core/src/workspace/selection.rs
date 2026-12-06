@@ -8,20 +8,40 @@ use std::sync::Arc;
 
 mod projection;
 pub use projection::SelectionView;
+mod request;
+pub use request::{SelectionMutation, SelectionPage, SelectionSeed};
 #[cfg(test)]
 mod tests;
 
 /// Opaque process-independent identity. UUIDv7 allocates time-ordered, unique handles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SelectionHandle([u8; 16]);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(try_from = "String", into = "String")]
+#[ts(export, type = "string")]
+pub struct SelectionHandle(uuid::Uuid);
 
 impl SelectionHandle {
     fn new() -> Self {
-        Self(*uuid::Uuid::now_v7().as_bytes())
+        Self(uuid::Uuid::now_v7())
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl From<SelectionHandle> for String {
+    fn from(handle: SelectionHandle) -> Self {
+        handle.0.simple().to_string()
+    }
+}
+
+impl TryFrom<String> for SelectionHandle {
+    type Error = uuid::Error;
+
+    fn try_from(value: String) -> Result<Self, uuid::Error> {
+        uuid::Uuid::parse_str(&value).map(Self)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct SelectionLibrary {
     pub library_id: String,
     /// Selected display sources, as used by the permanent-delete preview.
@@ -29,8 +49,11 @@ pub struct SelectionLibrary {
     pub unavailable: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct SelectionSummary {
+    pub handle: SelectionHandle,
     pub revision: SelectionHandle,
     pub count: usize,
     pub libraries: Vec<SelectionLibrary>,
@@ -44,7 +67,8 @@ pub struct SelectionSummary {
     pub multi_source_count: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct SelectionCursor(SelectionHandle);
 
 #[derive(Clone)]
@@ -54,7 +78,9 @@ struct Continuation {
     skipped: usize,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct ActionChunk {
     pub targets: Vec<WorkspaceSourceTarget>,
     /// Offline display sources in this chunk, plus unprocessed selections that disappeared
@@ -63,7 +89,9 @@ pub struct ActionChunk {
     pub next: Option<SelectionCursor>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum RangeEdit {
     Replace,
     Include,
@@ -85,6 +113,7 @@ struct Leaf {
 /// and one byte identity shared with the lookup table, regardless of its number of copies.
 #[derive(Clone)]
 pub(super) struct FrozenSelection {
+    handle: SelectionHandle,
     revision: SelectionHandle,
     leaves: Arc<Vec<Leaf>>,
     selected: Vec<bool>,
@@ -107,8 +136,10 @@ struct Counts {
 
 impl Default for FrozenSelection {
     fn default() -> Self {
+        let handle = SelectionHandle::new();
         Self {
-            revision: SelectionHandle::new(),
+            handle,
+            revision: handle,
             leaves: Default::default(),
             selected: Vec::new(),
             row_ends: Default::default(),
@@ -123,7 +154,6 @@ impl Default for FrozenSelection {
 }
 
 struct Entry {
-    handle: SelectionHandle,
     grant: Grant,
     generation: Generation,
     frozen: FrozenSelection,
@@ -140,7 +170,7 @@ impl SelectionStore {
         let position = self
             .0
             .iter()
-            .position(|e| e.handle == handle)
+            .position(|e| e.frozen.handle == handle)
             .ok_or(Error::CursorExpired)?;
         Ok(self
             .0
@@ -160,15 +190,28 @@ impl WorkspaceSession {
         grant: Grant,
         query: &WorkspaceQuery,
     ) -> Result<SelectionHandle, WorkspaceLensError> {
+        self.freeze_selection_from(grant, query, SelectionSeed::All)
+            .map(|summary| summary.handle)
+    }
+
+    pub fn freeze_selection_from(
+        &self,
+        grant: Grant,
+        query: &WorkspaceQuery,
+        seed: SelectionSeed,
+    ) -> Result<SelectionSummary, WorkspaceLensError> {
         VisibilityPermit::commit_with(
             self,
             grant,
             || {
-                self.with_workspace_resources(|ws, device, catalog| {
-                    ws.freeze_rows(device, catalog, query, grant.on())
-                })
+                let (mut frozen, generation) =
+                    self.with_workspace_resources(|ws, device, catalog| {
+                        ws.freeze_rows(device, catalog, query, grant.on())
+                    })?;
+                frozen.seed(seed).map_err(CatalogError::from)?;
+                Ok((frozen, generation))
             },
-            |_, (frozen, generation)| {
+            |_, (mut frozen, generation)| {
                 self.with_workspace_resources(|ws, device, catalog| {
                     let snapshot = ws.snapshot(device, catalog)?;
                     if self.safe_mode().current().scope != snapshot.scope {
@@ -177,14 +220,13 @@ impl WorkspaceSession {
                     if snapshot.generation != generation {
                         return Err(Error::CursorExpired.into());
                     }
-                    let handle = SelectionHandle::new();
+                    let summary = frozen.view().summary();
                     ws.selections.put(Entry {
-                        handle,
                         grant,
                         generation,
                         frozen,
                     });
-                    Ok(handle)
+                    Ok(summary)
                 })
             },
         )
@@ -253,6 +295,32 @@ impl WorkspaceSession {
         handle: SelectionHandle,
         keep: bool,
     ) -> Result<Option<SelectionHandle>, WorkspaceLensError> {
+        if keep {
+            self.reproject_selection(grant, handle)
+                .map(|s| Some(s.handle))
+        } else {
+            self.release_selection(grant, handle).map(|()| None)
+        }
+    }
+
+    pub fn release_selection(
+        &self,
+        grant: Grant,
+        handle: SelectionHandle,
+    ) -> Result<(), WorkspaceLensError> {
+        let permit = self.visibility();
+        permit.confirm(&grant)?;
+        self.with_workspace_resources(|ws, _, _| {
+            ws.selections.take(handle)?;
+            Ok(())
+        })
+    }
+
+    fn reproject_selection(
+        &self,
+        grant: Grant,
+        handle: SelectionHandle,
+    ) -> Result<SelectionSummary, WorkspaceLensError> {
         let permit = self.visibility();
         permit.confirm(&grant)?;
         self.with_workspace_resources(|ws, device, catalog| {
@@ -261,18 +329,16 @@ impl WorkspaceSession {
                 return Err(Error::LensChanged.into());
             }
             let mut entry = ws.selections.take(handle)?;
-            if !keep {
-                return Ok(None);
-            }
             entry.frozen.refresh(&snapshot, grant.on());
             let next = SelectionHandle::new();
             entry.frozen.revision = next;
             entry.frozen.continuations.clear();
-            entry.handle = next;
+            entry.frozen.handle = next;
             entry.grant = grant;
             entry.generation = snapshot.generation.clone();
+            let summary = entry.frozen.view().summary();
             ws.selections.put(entry);
-            Ok(Some(next))
+            Ok(summary)
         })
     }
 

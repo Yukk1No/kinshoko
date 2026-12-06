@@ -1,10 +1,15 @@
 //! Workspace adapter: detached provider reads, revisions and global safe-mode boundaries.
 
+use super::selection_commands::with_selection;
 use super::*;
 use crate::blocking;
 use crate::command_error::CommandError;
 use kinshoko_core::diagnostics::took;
 use kinshoko_core::session::WorkspaceLensError;
+use kinshoko_core::workspace::selection::{
+    ActionChunk, SelectionCursor, SelectionHandle, SelectionMutation, SelectionPage, SelectionSeed,
+    SelectionSummary,
+};
 use kinshoko_core::workspace::{
     PendingPage, WorkspaceCard, WorkspaceDirectories, WorkspacePage, WorkspaceQuery,
     WorkspaceStatus,
@@ -211,6 +216,80 @@ pub(super) async fn workspace_browse<R: Runtime>(
     })
     .await
 }
+#[tauri::command]
+pub(super) async fn workspace_selection_freeze<R: Runtime>(
+    app: AppHandle<R>,
+    safe_mode: bool,
+    query: WorkspaceQuery,
+    seed: SelectionSeed,
+) -> Result<SelectionSummary, CommandError> {
+    with_selection(app, safe_mode, move |session, grant| {
+        Ok(session.freeze_selection_from(grant, &query, seed)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(super) async fn workspace_selection_mutate<R: Runtime>(
+    app: AppHandle<R>,
+    safe_mode: bool,
+    handle: SelectionHandle,
+    mutation: SelectionMutation,
+) -> Result<SelectionSummary, CommandError> {
+    with_selection(app, safe_mode, move |session, grant| {
+        Ok(session.mutate_selection(grant, handle, mutation)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(super) async fn workspace_selection_summary<R: Runtime>(
+    app: AppHandle<R>,
+    safe_mode: bool,
+    handle: SelectionHandle,
+    ids: Option<Vec<String>>,
+    rows: Option<Vec<usize>>,
+) -> Result<SelectionPage, CommandError> {
+    with_selection(app, safe_mode, move |session, grant| {
+        Ok(session.selection_page(
+            grant,
+            handle,
+            ids.as_deref().unwrap_or_default(),
+            rows.as_deref().unwrap_or_default(),
+        )?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(super) async fn workspace_selection_action_chunk<R: Runtime>(
+    app: AppHandle<R>,
+    safe_mode: bool,
+    handle: SelectionHandle,
+    cursor: Option<SelectionCursor>,
+    limit: usize,
+    on_chunk: tauri::ipc::Channel<ActionChunk>,
+) -> Result<(), CommandError> {
+    with_selection(app, safe_mode, move |session, grant| {
+        session.resolve_for_action(grant, handle, cursor, limit, |chunk| {
+            on_chunk.send(chunk).map_err(CommandError::system)
+        })?
+    })
+    .await
+}
+
+#[tauri::command]
+pub(super) async fn workspace_selection_release<R: Runtime>(
+    app: AppHandle<R>,
+    safe_mode: bool,
+    handle: SelectionHandle,
+) -> Result<(), CommandError> {
+    with_selection(app, safe_mode, move |session, grant| {
+        Ok(session.release_selection(grant, handle)?)
+    })
+    .await
+}
+
 #[tauri::command]
 pub(super) async fn workspace_selection_chunk<R: Runtime>(
     app: AppHandle<R>,
