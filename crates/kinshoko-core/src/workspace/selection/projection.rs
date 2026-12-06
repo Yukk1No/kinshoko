@@ -1,0 +1,310 @@
+use super::*;
+
+impl FrozenSelection {
+    pub(in crate::workspace) fn push_row(&mut self, card: WorkspaceCard) -> Result<(), Error> {
+        if let Some(set) = card.set {
+            let stacked = set.pages.len() > 1;
+            for page in set.pages {
+                self.push_page(page, stacked)?;
+            }
+        } else {
+            self.push_page(card, false)?;
+        }
+        self.row_ends.push(self.leaves.len() as u32);
+        Ok(())
+    }
+
+    fn push_page(&mut self, page: WorkspaceCard, stacked: bool) -> Result<(), Error> {
+        if self.leaves.len() >= u32::MAX as usize {
+            return Err(Error::InvalidCursor);
+        }
+        let shown = page
+            .sources
+            .iter()
+            .find(|s| s.library_id == page.library_id && s.image_id == page.image_id)
+            .ok_or(Error::SourceChanged)?;
+        let library = *self
+            .library_slots
+            .entry(page.library_id.clone())
+            .or_insert_with(|| {
+                let slot = self.libraries.len();
+                self.libraries.push(SelectionLibrary {
+                    library_id: page.library_id,
+                    count: 0,
+                    unavailable: shown.unavailable.is_some(),
+                });
+                slot
+            });
+        let id: Arc<str> = page.id.into();
+        self.by_id.insert(id.clone(), self.leaves.len() as u32);
+        let index = self.leaves.len();
+        self.leaves.push(Leaf {
+            id,
+            image_id: page.image_id,
+            library,
+            deleted: shown.deleted,
+            adult: page.adult,
+            multi: page.sources.len() > 1,
+            stacked,
+            selected: false,
+        });
+        self.set(index, true);
+        Ok(())
+    }
+
+    fn set(&mut self, index: usize, selected: bool) -> bool {
+        let leaf = &mut self.leaves[index];
+        if leaf.selected == selected {
+            return false;
+        }
+        leaf.selected = selected;
+        let adjust = |count: &mut usize, amount: usize| {
+            if selected {
+                *count += amount;
+            } else {
+                *count -= amount;
+            }
+        };
+        adjust(&mut self.counts.selected, 1);
+        adjust(&mut self.counts.multi, usize::from(leaf.multi));
+        adjust(&mut self.counts.adult, usize::from(leaf.adult));
+        adjust(&mut self.counts.stacked, usize::from(leaf.stacked));
+        adjust(&mut self.libraries[leaf.library].count, 1);
+        true
+    }
+
+    pub(super) fn view(&mut self) -> SelectionView<'_> {
+        SelectionView(self)
+    }
+
+    /// Recheck the exact original source. Never substitute a copy from another library.
+    /// Repack the visible rows: even a cursor offset or an empty row must not count sealed pages.
+    pub(super) fn refresh(&mut self, snapshot: &Snapshot, safe: bool) {
+        let mut changed = false;
+        for group in &mut self.libraries {
+            let offline = snapshot
+                .providers
+                .iter()
+                .find(|p| p.registration.library.id == group.library_id)
+                .is_none_or(|p| p.registration.unavailable.is_some());
+            changed |= group.unavailable != offline;
+            group.unavailable = offline;
+            group.count = 0;
+        }
+        self.counts = Counts::default();
+        self.by_id.clear();
+        if safe {
+            self.disappeared = 0;
+        }
+        let mut old = std::mem::take(&mut self.leaves).into_iter();
+        let ends = std::mem::take(&mut self.row_ends);
+        let mut previous = 0;
+        for end in ends {
+            let start = self.leaves.len();
+            for mut leaf in old.by_ref().take((end - previous) as usize) {
+                let adult = snapshot.adult.contains(leaf.id.as_ref());
+                if safe && adult {
+                    changed = true;
+                    continue;
+                }
+                let sources = snapshot.by_sha256().get(leaf.id.as_ref());
+                let present = sources.is_some_and(|entries| {
+                    entries.iter().any(|&(p, i)| {
+                        let provider = &snapshot.providers[p];
+                        let image = &provider.images[i];
+                        provider.registration.library.id == self.libraries[leaf.library].library_id
+                            && image.id == leaf.image_id
+                            && image.deleted == leaf.deleted
+                    })
+                });
+                if !present {
+                    self.disappeared += usize::from(!safe && leaf.selected);
+                    changed = true;
+                    continue;
+                }
+                let multi = sources.is_some_and(|entries| entries.len() > 1);
+                changed |= adult != leaf.adult || multi != leaf.multi;
+                leaf.adult = adult;
+                leaf.multi = multi;
+                self.by_id.insert(leaf.id.clone(), self.leaves.len() as u32);
+                self.leaves.push(leaf);
+            }
+            previous = end;
+            let len = self.leaves.len();
+            if len > start {
+                self.row_ends.push(len as u32);
+                for i in start..len {
+                    let leaf = &mut self.leaves[i];
+                    leaf.stacked = len - start > 1;
+                    if std::mem::take(&mut leaf.selected) {
+                        self.set(i, true);
+                    }
+                }
+            }
+        }
+        if changed {
+            self.revision = SelectionHandle::new();
+        }
+    }
+
+    fn span(&self, row: usize) -> Option<std::ops::Range<usize>> {
+        let end = *self.row_ends.get(row)? as usize;
+        let start = row.checked_sub(1).map_or(0, |r| self.row_ends[r] as usize);
+        Some(start..end)
+    }
+}
+
+/// Available only inside the session's visibility permit and workspace lock.
+pub struct SelectionView<'a>(pub(super) &'a mut FrozenSelection);
+
+impl SelectionView<'_> {
+    /// O(number of display libraries); no per-image work on a click.
+    pub fn summary(&self) -> SelectionSummary {
+        let f = &self.0;
+        let libraries: Vec<_> = f
+            .libraries
+            .iter()
+            .filter(|g| g.count != 0)
+            .cloned()
+            .collect();
+        let sole_library = if libraries.len() == 1 && f.counts.multi == 0 {
+            Some(libraries[0].library_id.clone())
+        } else {
+            None
+        };
+        SelectionSummary {
+            revision: f.revision,
+            count: f.counts.selected,
+            libraries,
+            sole_library,
+            hidden_by_safe_mode: f.counts.adult,
+            stacked_pages: f.counts.stacked,
+            multi_source_count: f.counts.multi,
+        }
+    }
+
+    /// Frozen row coordinates are meaningful only within this projection.
+    pub fn revision(&self) -> SelectionHandle {
+        self.0.revision
+    }
+
+    pub fn contains_ids(&self, ids: &[&str]) -> Vec<bool> {
+        ids.iter()
+            .map(|id| {
+                self.0
+                    .by_id
+                    .get(*id)
+                    .is_some_and(|&i| self.0.leaves[i as usize].selected)
+            })
+            .collect()
+    }
+
+    /// A collapsed row is fully selected when every visible page is selected.
+    /// Reordered live pages should ask by byte identity via contains_ids.
+    pub fn contains_rows(&self, rows: &[usize]) -> Vec<bool> {
+        rows.iter()
+            .map(|&row| {
+                self.0
+                    .span(row)
+                    .is_some_and(|mut pages| pages.all(|i| self.0.leaves[i].selected))
+            })
+            .collect()
+    }
+
+    /// Idempotent leaf edits within the frozen query. Includes win overlaps.
+    pub fn apply_delta(&mut self, excluded: &[&str], included: &[&str]) {
+        let mut changed = false;
+        for (ids, selected) in [(excluded, false), (included, true)] {
+            for id in ids {
+                if let Some(&i) = self.0.by_id.get(*id) {
+                    changed |= self.0.set(i as usize, selected);
+                }
+            }
+        }
+        if changed {
+            self.0.revision = SelectionHandle::new();
+        }
+    }
+
+    /// Inclusive in either drag direction. A stack is a single row for Shift selection.
+    pub fn range(
+        &mut self,
+        revision: SelectionHandle,
+        anchor: usize,
+        target: usize,
+        edit: RangeEdit,
+    ) -> Result<(), Error> {
+        if revision != self.0.revision {
+            return Err(Error::CursorExpired);
+        }
+        let start = self
+            .0
+            .span(anchor.min(target))
+            .ok_or(Error::InvalidCursor)?
+            .start;
+        let end = self
+            .0
+            .span(anchor.max(target))
+            .ok_or(Error::InvalidCursor)?
+            .end;
+        let mut changed = false;
+        if edit == RangeEdit::Replace {
+            for i in (0..start).chain(end..self.0.leaves.len()) {
+                changed |= self.0.set(i, false);
+            }
+        }
+        for i in start..end {
+            changed |= self.0.set(i, edit != RangeEdit::Exclude);
+        }
+        if changed {
+            self.0.revision = SelectionHandle::new();
+        }
+        Ok(())
+    }
+
+    pub(super) fn chunk(
+        &self,
+        cursor: Option<SelectionCursor>,
+        limit: usize,
+    ) -> Result<ActionChunk, Error> {
+        let f = &self.0;
+        let offset = match cursor {
+            Some(c) if c.revision != f.revision => return Err(Error::CursorExpired),
+            Some(c) if c.offset as usize > f.leaves.len() => return Err(Error::InvalidCursor),
+            Some(c) => c.offset as usize,
+            None => 0,
+        };
+        let mut skipped = if offset == 0 { f.disappeared } else { 0 };
+        let mut selected = f
+            .leaves
+            .iter()
+            .enumerate()
+            .skip(offset)
+            .filter(|(_, leaf)| leaf.selected);
+        let targets = selected
+            .by_ref()
+            .take(limit.clamp(1, 4096))
+            .filter_map(|(_, leaf)| {
+                let group = &f.libraries[leaf.library];
+                if group.unavailable {
+                    skipped += 1;
+                    return None;
+                }
+                Some(WorkspaceSourceTarget {
+                    library_id: group.library_id.clone(),
+                    image_id: leaf.image_id.clone(),
+                    content_id: leaf.id.to_string(),
+                })
+            })
+            .collect();
+        let next = selected.next().map(|(i, _)| SelectionCursor {
+            revision: f.revision,
+            offset: i as u32,
+        });
+        Ok(ActionChunk {
+            targets,
+            skipped,
+            next,
+        })
+    }
+}

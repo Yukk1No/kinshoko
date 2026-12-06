@@ -49,6 +49,39 @@ impl BrowseCache {
 }
 
 impl Workspace {
+    /// Visit the same ordered cells used by the wall, including every page of a stack.
+    /// A freeze needs neither placeholders nor a whole wall of materialized cards.
+    pub(super) fn freeze_rows(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        query: &WorkspaceQuery,
+        safe: bool,
+    ) -> Result<(selection::FrozenSelection, Generation), CatalogError> {
+        let snapshot = self.snapshot(device, catalog)?;
+        let matched = self.matching_rows(
+            device,
+            &snapshot,
+            &snapshot.status(safe).revision,
+            query,
+            safe,
+        )?;
+        let mut frozen = selection::FrozenSelection::default();
+        for offset in (0..matched.rows.len()).step_by(128) {
+            for row in matched.rows.window(offset, 128) {
+                frozen.push_row(row)?;
+            }
+        }
+        if self.snapshot(device, catalog)?.generation != snapshot.generation {
+            return Err(Error::CursorExpired.into());
+        }
+        matched.filters.confirm()?;
+        if matched.cache_on_confirm {
+            self.browse_cache.put(matched.key, matched.rows);
+        }
+        Ok((frozen, snapshot.generation.clone()))
+    }
+
     /// 浏览结果重算了几次（#288）：同一组结果的翻页与重读不该增加它。只供测试观察。
     #[doc(hidden)]
     pub fn browse_builds(&self) -> usize {

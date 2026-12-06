@@ -1,0 +1,256 @@
+//! A wall selection retains its ordered image identities and their explicit display sources.
+//! Session entry points acquire the visibility permit before workspace resources. Only a
+//! confirmed view can expose membership, aggregates or targets.
+use super::*;
+use crate::session::{Grant, VisibilityPermit, WorkspaceLensError, WorkspaceSession};
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+
+mod projection;
+pub use projection::SelectionView;
+#[cfg(test)]
+mod tests;
+
+/// Opaque process-independent identity. UUIDv7 allocates time-ordered, unique handles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectionHandle([u8; 16]);
+
+impl SelectionHandle {
+    fn new() -> Self {
+        Self(*uuid::Uuid::now_v7().as_bytes())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectionLibrary {
+    pub library_id: String,
+    /// Selected display sources, as used by the permanent-delete preview.
+    pub count: usize,
+    pub unavailable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectionSummary {
+    pub revision: SelectionHandle,
+    pub count: usize,
+    pub libraries: Vec<SelectionLibrary>,
+    /// In the all-libraries scope, every image must have exactly one source in this library.
+    /// The inspector can use its explicit scope directly when browsing a particular library.
+    pub sole_library: Option<String>,
+    /// Selected pages that would be sealed if safe mode were enabled. Always zero in safe mode.
+    pub hidden_by_safe_mode: usize,
+    /// Selected individual pages belonging to multi-page wall cells, including their covers.
+    pub stacked_pages: usize,
+    pub multi_source_count: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectionCursor {
+    revision: SelectionHandle,
+    offset: u32,
+}
+
+#[derive(Debug)]
+pub struct ActionChunk {
+    pub targets: Vec<WorkspaceSourceTarget>,
+    /// Offline display sources in this chunk, plus disappeared selections on the first chunk
+    /// when safe mode is off. Sealed images never contribute.
+    pub skipped: usize,
+    pub next: Option<SelectionCursor>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RangeEdit {
+    Replace,
+    Include,
+    Exclude,
+}
+
+struct Leaf {
+    id: Arc<str>,
+    image_id: String,
+    library: usize,
+    deleted: bool,
+    adult: bool,
+    multi: bool,
+    stacked: bool,
+    selected: bool,
+}
+
+/// Row ends index the flat array of individual images. An image has one membership bit
+/// and one byte identity shared with the lookup table, regardless of its number of copies.
+pub(super) struct FrozenSelection {
+    revision: SelectionHandle,
+    leaves: Vec<Leaf>,
+    row_ends: Vec<u32>,
+    by_id: HashMap<Arc<str>, u32>,
+    libraries: Vec<SelectionLibrary>,
+    library_slots: HashMap<String, usize>,
+    counts: Counts,
+    disappeared: usize,
+}
+
+#[derive(Default)]
+struct Counts {
+    selected: usize,
+    adult: usize,
+    multi: usize,
+    stacked: usize,
+}
+
+impl Default for FrozenSelection {
+    fn default() -> Self {
+        Self {
+            revision: SelectionHandle::new(),
+            leaves: Vec::new(),
+            row_ends: Vec::new(),
+            by_id: HashMap::new(),
+            libraries: Vec::new(),
+            library_slots: HashMap::new(),
+            counts: Counts::default(),
+            disappeared: 0,
+        }
+    }
+}
+
+struct Entry {
+    handle: SelectionHandle,
+    grant: Grant,
+    generation: Generation,
+    frozen: FrozenSelection,
+}
+
+/// WorkspaceSession serializes edits and LRU promotion with the workspace lock.
+#[derive(Default)]
+pub(super) struct SelectionStore(VecDeque<Entry>);
+
+impl SelectionStore {
+    const CAPACITY: usize = 16;
+
+    fn take(&mut self, handle: SelectionHandle) -> Result<Entry, Error> {
+        let position = self
+            .0
+            .iter()
+            .position(|e| e.handle == handle)
+            .ok_or(Error::CursorExpired)?;
+        Ok(self
+            .0
+            .remove(position)
+            .expect("position in selection store"))
+    }
+
+    fn put(&mut self, entry: Entry) {
+        self.0.push_front(entry);
+        self.0.truncate(Self::CAPACITY);
+    }
+}
+
+impl WorkspaceSession {
+    pub fn freeze_selection(
+        &self,
+        grant: Grant,
+        query: &WorkspaceQuery,
+    ) -> Result<SelectionHandle, WorkspaceLensError> {
+        let permit = self.visibility();
+        permit.confirm(&grant)?;
+        self.with_workspace_resources(|ws, device, catalog| {
+            if self.safe_mode().current().scope != device.safe_mode_scope() {
+                return Err(Error::LensChanged.into());
+            }
+            let (frozen, generation) = ws.freeze_rows(device, catalog, query, grant.on())?;
+            let handle = SelectionHandle::new();
+            ws.selections.put(Entry {
+                handle,
+                grant,
+                generation,
+                frozen,
+            });
+            Ok(handle)
+        })
+    }
+
+    /// Read or edit under the current grant. A stale grant fails even after an off/on/off cycle.
+    pub fn with_frozen_selection<T>(
+        &self,
+        grant: Grant,
+        handle: SelectionHandle,
+        f: impl FnOnce(&mut SelectionView<'_>) -> Result<T, Error>,
+    ) -> Result<T, WorkspaceLensError> {
+        let permit = self.visibility();
+        self.with_permitted_selection(&permit, grant, handle, f)
+    }
+
+    fn with_permitted_selection<T>(
+        &self,
+        permit: &VisibilityPermit<'_>,
+        grant: Grant,
+        handle: SelectionHandle,
+        f: impl FnOnce(&mut SelectionView<'_>) -> Result<T, Error>,
+    ) -> Result<T, WorkspaceLensError> {
+        permit.confirm(&grant)?;
+        self.with_workspace_resources(|ws, device, catalog| {
+            let snapshot = ws.snapshot(device, catalog)?;
+            if self.safe_mode().current().scope != snapshot.scope {
+                return Err(Error::LensChanged.into());
+            }
+            let mut entry = ws.selections.take(handle)?;
+            let result = if permit.confirm(&entry.grant).is_err() {
+                Err(Error::LensChanged)
+            } else {
+                if snapshot.generation != entry.generation {
+                    entry.frozen.refresh(&snapshot, grant.on());
+                    entry.generation = snapshot.generation.clone();
+                }
+                f(&mut entry.frozen.view())
+            };
+            ws.selections.put(entry);
+            Ok(result?)
+        })
+    }
+
+    /// Consume the old handle. Keeping issues a fresh handle containing only surviving pages.
+    /// A delayed request carrying the old handle cannot undo the transition.
+    pub fn reproject_on_safe_mode(
+        &self,
+        grant: Grant,
+        handle: SelectionHandle,
+        keep: bool,
+    ) -> Result<Option<SelectionHandle>, WorkspaceLensError> {
+        let permit = self.visibility();
+        permit.confirm(&grant)?;
+        self.with_workspace_resources(|ws, device, catalog| {
+            let snapshot = ws.snapshot(device, catalog)?;
+            if self.safe_mode().current().scope != snapshot.scope {
+                return Err(Error::LensChanged.into());
+            }
+            let mut entry = ws.selections.take(handle)?;
+            if !keep {
+                return Ok(None);
+            }
+            entry.frozen.refresh(&snapshot, grant.on());
+            let next = SelectionHandle::new();
+            entry.frozen.revision = next;
+            entry.handle = next;
+            entry.grant = grant;
+            entry.generation = snapshot.generation.clone();
+            ws.selections.put(entry);
+            Ok(Some(next))
+        })
+    }
+
+    /// Recheck generation, byte identity, availability and the all-source veto, then deliver
+    /// one chunk under the same permit, after releasing registry/catalog/workspace locks.
+    pub fn resolve_for_action<T>(
+        &self,
+        grant: Grant,
+        handle: SelectionHandle,
+        cursor: Option<SelectionCursor>,
+        limit: usize,
+        apply: impl FnOnce(ActionChunk) -> T,
+    ) -> Result<T, WorkspaceLensError> {
+        let permit = self.visibility();
+        let chunk =
+            self.with_permitted_selection(&permit, grant, handle, |v| v.chunk(cursor, limit))?;
+        Ok(apply(chunk))
+    }
+}
