@@ -94,7 +94,7 @@ fn seed_organisation(dir: &Path, tags: usize) -> Res<()> {
          SELECT image.id, t.tag_id, ?2, 0.35 + ((image.seq + k.j) % 60) / 100.0
          FROM image CROSS JOIN k
          JOIN bench_tag t ON t.idx = CASE WHEN k.j = 0 THEN image.seq % 20
-                                          ELSE (image.seq * 31 + k.j * 977) % ?1 END",
+                                          ELSE 20 + ((image.seq * 31 + (k.j - 1) * 977) % (?1 - 20)) END",
         params![tags, source],
     )?;
     tx.execute(
