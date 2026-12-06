@@ -39,7 +39,7 @@ describe("remembered tagging session device", () => {
       replies: {
         tagging_models: () => ({ ...choice, selected }),
         tagging_set_device: ({ device }) => {
-          selected = device as ModelChoice["selected"];
+          selected = device ?? null;
           return { ...choice, selected };
         },
         tagging_resume: null,

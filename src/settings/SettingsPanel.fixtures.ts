@@ -1,6 +1,6 @@
 import { fireEvent, screen } from "@testing-library/react";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
-import { fakeBackend, shellSettings, type Replies } from "../test/backend";
+import { fakeBackend, shellSettings, type TypedReplies } from "../test/backend";
 
 /** 每个设置测试之后撤掉测试用的选择；卸载界面与撤掉模拟在 src/test/setup.ts。 */
 export function resetSettingsTest() {
@@ -24,6 +24,6 @@ export const defaults: ShellSettingsView = shellSettings({
 });
 
 /** 设置测试的假后端：设置读回 `defaults`，其余命令照 `replies` 回答。 */
-export function backend(replies: Replies = {}) {
-  return fakeBackend({ shell_settings: defaults, ...replies });
+export function backend(replies: TypedReplies = {}) {
+  return fakeBackend.typed({ shell_settings: defaults, ...replies });
 }

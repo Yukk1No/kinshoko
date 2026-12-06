@@ -18,7 +18,7 @@ const r18: RatingCandidate = { rating: { ratings: ["questionable", "explicit"], 
 const empty: SearchInput = { conditions: [], exact: false };
 
 function backend(ratingCandidates: RatingCandidate[]) {
-  return fakeBackend({
+  return fakeBackend.typed({
     search_candidates: [{ tag: shortHair, via: null, count: 3 }],
     rating_candidates: ratingCandidates,
   });

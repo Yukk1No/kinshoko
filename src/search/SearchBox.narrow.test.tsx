@@ -10,7 +10,7 @@ const three: SearchInput = { conditions: [text("天空"), text("云"), text("夕
 
 let searchWidth = 0;
 beforeEach(() => {
-  fakeBackend();
+  fakeBackend.typed();
   // jsdom 不排版：查找框宽 searchWidth，每个条件标签宽 100，精确查找开关宽 32。
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
     return this.classList.contains("search") ? searchWidth : 0;

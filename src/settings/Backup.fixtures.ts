@@ -1,6 +1,6 @@
 import type { BackupPreview } from "../bindings/BackupPreview";
 import type { BackupStatus } from "../bindings/BackupStatus";
-import { fakeBackend, type Replies } from "../test/backend";
+import { fakeBackend, type TypedReplies } from "../test/backend";
 
 export const at = { unixMs: 1_791_158_400_000, offsetMinutes: 480 };
 
@@ -46,4 +46,4 @@ export const narrowed: BackupPreview = {
 };
 
 /** 备份设置的假后端：两个已登记的图库，其余照 `replies`。 */
-export const backend = (replies: Replies) => fakeBackend({ registered_libraries: registrations, ...replies });
+export const backend = (replies: TypedReplies) => fakeBackend.typed({ registered_libraries: registrations, ...replies });

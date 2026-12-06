@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import { SettingsPanel } from "./SettingsPanel";
 import { backend, defaults, resetSettingsTest, tab } from "./SettingsPanel.fixtures";
 import { chooseValue, optionNames } from "../test/select";
@@ -15,7 +16,7 @@ describe("设置：读取", () => {
       shell_settings: () => {
         attempts += 1;
         if (attempts === 1)
-          return new Promise((_, reject) => {
+          return new Promise<ShellSettingsView>((_, reject) => {
             fail = reject;
           });
         return defaults;
@@ -52,13 +53,18 @@ describe("设置：常驻与快捷键", () => {
   });
 
   it("关掉开机自启后显示核心保存的结果", async () => {
-    const fake = backend({ "change_setting:autostart": { ...defaults, autostart: false } });
+    const fake = backend({
+      change_setting: ({ change }) => {
+        if (change.kind !== "autostart") throw new Error(`unexpected setting change: ${change.kind}`);
+        return { ...defaults, autostart: change.on };
+      },
+    });
     render(<SettingsPanel />);
 
     fireEvent.click(await screen.findByRole("switch", { name: "开机启动" }));
 
     await screen.findByRole("switch", { name: "开机启动", checked: false });
-    expect(fake.calls("change_setting:autostart")[0]?.args).toEqual({ on: false });
+    expect(fake.calls("change_setting")[0]?.args).toEqual({ change: { kind: "autostart", on: false } });
   });
 
   it("快捷键页列出查看器的操作提示（#179，原在查看器的信息浮层里）", async () => {
@@ -244,8 +250,7 @@ describe("设置：界面语言", () => {
 
   it("通用分页列出三档，默认跟随系统；选 English 后保存并立即换成英文", async () => {
     const fake = backend({
-      set_interface_language: (args) =>
-        (args as { lang: string }).lang === "system" ? "zh-CN" : (args as { lang: string }).lang,
+      set_interface_language: ({ lang }) => (lang === "system" ? "zh-CN" : lang),
     });
     render(<SettingsPanel />);
 

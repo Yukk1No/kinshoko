@@ -63,7 +63,7 @@ describe("remembered tagging status", () => {
   });
 
   it("forgets the device after changing hardware selection", async () => {
-    backend({ status: running, replies: { tagging_set_device: ({ device }) => ({ ...choice, selected: device }) } });
+    backend({ status: running, replies: { tagging_set_device: ({ device }) => ({ ...choice, selected: device ?? null }) } });
     render(<AutoTaggingSettings hasLibrary />);
     await screen.findByText("自动：当前用 CPU");
     await act(async () => {});
@@ -355,7 +355,7 @@ describe("设置 › 自动标签 › 模型", () => {
   });
 
   it("选一档即保存，并显示这一档的需求", async () => {
-    const fake = backend({ replies: { tagging_set_device: (args) => ({ ...choice, selected: args.device }) } });
+    const fake = backend({ replies: { tagging_set_device: (args) => ({ ...choice, selected: args.device ?? null }) } });
     render(<AutoTaggingSettings hasLibrary />);
     await chooseOption(await hardware(), /^CPU/);
     await waitFor(async () => expect((await hardware()).textContent).toMatch(/^CPU/));
@@ -371,7 +371,7 @@ describe("设置 › 自动标签 › 模型", () => {
     let reads = 0;
     backend({
       replies: {
-        tagging_set_device: (args) => ({ ...choice, selected: args.device }),
+        tagging_set_device: (args) => ({ ...choice, selected: args.device ?? null }),
         // 第一次读取立即返回；之后（状态到达触发的重新读取）等换档完成后才送回换档前的结果。
         tagging_models: () =>
           reads++ > 0

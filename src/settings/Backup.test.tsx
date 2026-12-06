@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, isInaccessible, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import type { BackupPreview } from "../bindings/BackupPreview";
+import type { CommandError } from "../bindings/CommandError";
 import type { BackupStatus } from "../bindings/BackupStatus";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
@@ -33,7 +34,7 @@ describe("设置：备份", () => {
             saves.push(() =>
               resolve({
                 ...initial,
-                plan: { ...initial.plan, selection: args.selection as BackupStatus["plan"]["selection"] },
+                plan: { ...initial.plan, selection: args.selection },
               }),
             );
           }),
@@ -345,7 +346,7 @@ describe("备份提醒", () => {
             at,
             reason: {
               code: "backupProblems",
-              problems: ["hash-1", "hash-2"].map((file) => ({
+              problems: ["hash-1", "hash-2"].map((file): CommandError => ({
                 code: "backupOriginalProblem",
                 name: "主库",
                 file,
