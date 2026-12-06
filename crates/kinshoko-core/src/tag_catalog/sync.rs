@@ -1,7 +1,9 @@
 //! 把资料库的标签同步进统一标签目录：建立或纠正库内标签对应，记下来源名称。
 
 use super::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+
+use index::{SyncIndex, drop_copied_source_names};
 
 impl TagCatalog {
     /// Attach every local definition, whatever the handle's safe mode. Repeated attachment retains
@@ -31,7 +33,7 @@ impl TagCatalog {
         let dependency_bindings = dependencies
             .iter()
             .map(|b| (b.local_tag_id.as_str(), b))
-            .collect::<std::collections::BTreeMap<_, _>>();
+            .collect::<HashMap<_, _>>();
         let library_id = &library.info().id;
         let tx = self
             .conn
@@ -45,9 +47,13 @@ impl TagCatalog {
             .optional()?
             .is_some();
         if !enrolled {
-            for id in library.catalog_existing_tag_ids()? {
-                tx.prepare_cached("INSERT OR IGNORE INTO catalog_legacy_tag (library_id,local_tag_id) VALUES (?1,?2)")?.execute(params![library_id, id])?;
-            }
+            // 一条语句记下登记时已有的全部库内标签，不逐个插入（#147 S25）。
+            let existing = serde_json::to_string(&library.catalog_existing_tag_ids()?)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO catalog_legacy_tag (library_id,local_tag_id)
+                 SELECT ?1,value FROM json_each(?2)",
+                params![library_id, existing],
+            )?;
             tx.execute(
                 "INSERT INTO catalog_library_enrollment (library_id) VALUES (?1)",
                 [library_id],
@@ -55,28 +61,30 @@ impl TagCatalog {
         }
         let mut index = SyncIndex::load(&tx, library_id, &vocabulary.tags, &dependencies)?;
         let mut changed = false;
-        for local in vocabulary.tags {
+        for local in &vocabulary.tags {
             let existing = index.mappings.remove(&local.id);
             changed |= record_source_names(
                 &tx,
                 library_id,
-                &local,
+                local,
                 existing.as_ref().and_then(|m| m.sources.as_deref()),
             )?;
             if let Some(mapping) = &existing {
                 changed |=
-                    drop_copied_source_names(&mut index, &mapping.id, &local, &mapping.legacy)?;
+                    drop_copied_source_names(&mut index, &tx, &mapping.id, local, &mapping.legacy)?;
                 if mapping.basis == CatalogMatchBasis::Corrected {
                     continue;
                 }
             }
-            let ns = serde_json::to_string(&local.namespace)?;
-            let owners = index.externals.entry(ns.clone()).or_default();
-            let candidates: BTreeSet<_> = local
-                .external
-                .iter()
-                .filter_map(|e| owners.get(e).cloned())
-                .collect();
+            let ns = index.namespace(local.namespace)?;
+            let candidates: BTreeSet<_> = match index.externals.get(&ns) {
+                Some(owners) => local
+                    .external
+                    .iter()
+                    .filter_map(|e| owners.get(e).cloned())
+                    .collect(),
+                None => BTreeSet::new(),
+            };
             if let Some(mapping) = existing {
                 let target = if candidates.len() == 1 {
                     candidates.first().expect("one candidate")
@@ -106,11 +114,11 @@ impl TagCatalog {
             let (id, basis) = if let Some(binding) = authoritative {
                 let definition = &binding.definition;
                 // Preserve existing definitions when importing a stable ID.
-                if let Some(existing) = index.definitions.get(&definition.id) {
+                if index.contains(&definition.id) {
                     definition
                         .validate()
                         .map_err(CatalogError::InvalidDefinition)?;
-                    if existing.namespace != definition.namespace {
+                    if index.tag(&tx, &definition.id)?.namespace != definition.namespace {
                         return Err(CatalogError::NamespaceMismatch);
                     }
                 } else {
@@ -126,7 +134,7 @@ impl TagCatalog {
                                 .or_insert_with(|| tag.id.clone());
                         }
                     }
-                    index.definitions.insert(tag.id.clone(), tag);
+                    index.insert(tag);
                 }
                 (definition.id.clone(), CatalogMatchBasis::Corrected)
             } else if candidates.len() == 1 {
@@ -139,18 +147,30 @@ impl TagCatalog {
                     .filter(|_| !conflict)
                     .map(|b| b.definition.id.clone());
                 let id = stable_id.unwrap_or_else(new_id);
-                if let Some(tag) = index.definitions.get(&id) {
-                    if tag.namespace != local.namespace {
+                if index.contains(&id) {
+                    if index.tag(&tx, &id)?.namespace != local.namespace {
                         return Err(CatalogError::NamespaceMismatch);
                     }
                 } else {
-                    let tag = local_definition(id.clone(), &local);
+                    // 新标签的外部名称随定义一次写下，不必插入后再整份改写一遍（#147 S25）。
+                    let claimed = if conflict {
+                        Vec::new()
+                    } else {
+                        index.unclaimed(&ns, &local.external)
+                    };
+                    let mut tag = local_definition(id.clone(), local);
+                    tag.external = claimed
+                        .iter()
+                        .map(|name| ExternalTagIdentity {
+                            vocabulary: "danbooru".into(),
+                            name: (*name).clone(),
+                        })
+                        .collect();
+                    tag.external.sort();
                     tx.prepare_cached("INSERT INTO catalog_tag(id,definition) VALUES (?1,?2)")?
                         .execute(params![id, serde_json::to_string(&tag)?])?;
-                    index.definitions.insert(id.clone(), tag);
-                    if !conflict {
-                        index.extend(&tx, &ns, &id, &local.external)?;
-                    }
+                    index.insert(tag);
+                    index.claim(&tx, &ns, &id, &claimed)?;
                 }
                 (
                     id,
@@ -163,13 +183,13 @@ impl TagCatalog {
             };
             let adopted = authoritative.is_some()
                 || index.adopted.contains(&id)
-                || !index.legacy.contains(&local.id);
+                || !index.is_legacy(&tx, library_id, &local.id)?;
             tx.prepare_cached("INSERT INTO library_tag_mapping (library_id,local_tag_id,catalog_id,legacy,basis,name_provenance) VALUES (?1,?2,?3,?4,?5,?6)")?
-                .execute(params![library_id, local.id, id, serde_json::to_string(&local)?, serde_json::to_string(&basis)?, if adopted {"catalog"} else {"pending"}])?;
+                .execute(params![library_id, local.id, id, serde_json::to_string(local)?, serde_json::to_string(&basis)?, if adopted {"catalog"} else {"pending"}])?;
             changed = true;
         }
-        for id in &index.dirty {
-            names::save_tag(&tx, &index.definitions[id])?;
+        for tag in index.changed() {
+            names::save_tag(&tx, tag)?;
         }
         changed |= merges::follow(&tx, library_id, &library.tag_merges()?)?;
         changed |= groups::migrate(&tx, library)?;
@@ -200,6 +220,7 @@ impl TagCatalog {
     }
 }
 
+mod index;
 mod revision;
 
 #[cfg(test)]
@@ -242,168 +263,6 @@ pub(super) fn insert_tag(
     Ok(tag.id)
 }
 
-struct Mapping {
-    id: String,
-    basis: CatalogMatchBasis,
-    legacy: VocabularyTag,
-    adopted: bool,
-    sources: Option<String>,
-}
-
-struct SyncIndex {
-    mappings: HashMap<String, Mapping>,
-    externals: HashMap<String, HashMap<String, String>>,
-    legacy: HashSet<String>,
-    adopted: HashSet<String>,
-    definitions: HashMap<String, CatalogTag>,
-    dirty: HashSet<String>,
-}
-
-impl SyncIndex {
-    fn load(
-        tx: &Transaction<'_>,
-        library_id: &str,
-        tags: &[VocabularyTag],
-        bindings: &[crate::portable_tags::PortableTagBinding],
-    ) -> Result<Self, CatalogError> {
-        let mut ids: HashSet<String> = bindings.iter().map(|b| b.definition.id.clone()).collect();
-        let mut mappings = HashMap::new();
-        let mut stmt = tx.prepare("SELECT m.local_tag_id,m.catalog_id,m.basis,m.legacy,m.name_provenance='catalog',s.names
-            FROM library_tag_mapping m LEFT JOIN library_tag_source_name s USING(library_id,local_tag_id)
-            WHERE m.library_id=?1")?;
-        let mut rows = stmt.query([library_id])?;
-        while let Some(row) = rows.next()? {
-            let id: String = row.get(1)?;
-            ids.insert(id.clone());
-            mappings.insert(
-                row.get(0)?,
-                Mapping {
-                    id,
-                    basis: serde_json::from_str(&row.get::<_, String>(2)?)?,
-                    legacy: serde_json::from_str(&row.get::<_, String>(3)?)?,
-                    adopted: row.get(4)?,
-                    sources: row.get(5)?,
-                },
-            );
-        }
-        let mut keys = BTreeSet::new();
-        for tag in tags {
-            let ns = serde_json::to_string(&tag.namespace)?;
-            keys.extend(tag.external.iter().map(|name| (ns.clone(), name)));
-        }
-        let mut externals: HashMap<String, HashMap<String, String>> = HashMap::new();
-        let mut stmt = tx.prepare("SELECT e.namespace,e.name,e.catalog_id FROM json_each(?1) k
-            CROSS JOIN catalog_external e ON e.namespace=json_extract(k.value,'$[0]') AND e.vocabulary='danbooru' AND e.name=json_extract(k.value,'$[1]')")?;
-        let mut rows = stmt.query([serde_json::to_string(&keys)?])?;
-        while let Some(row) = rows.next()? {
-            let owner: String = row.get(2)?;
-            ids.insert(owner.clone());
-            externals
-                .entry(row.get(0)?)
-                .or_default()
-                .insert(row.get(1)?, owner);
-        }
-        let ids = serde_json::to_string(&ids)?;
-        let mut definitions = HashMap::new();
-        let mut adopted = HashSet::new();
-        let mut stmt = tx.prepare("SELECT t.definition, a.catalog_id IS NOT NULL FROM catalog_tag t
-            LEFT JOIN catalog_name_adoption a ON a.catalog_id=t.id WHERE t.id IN (SELECT value FROM json_each(?1))")?;
-        let mut rows = stmt.query([ids])?;
-        while let Some(row) = rows.next()? {
-            let tag: CatalogTag = serde_json::from_str(&row.get::<_, String>(0)?)?;
-            if row.get(1)? {
-                adopted.insert(tag.id.clone());
-            }
-            definitions.insert(tag.id.clone(), tag);
-        }
-        let legacy = tx
-            .prepare("SELECT local_tag_id FROM catalog_legacy_tag WHERE library_id=?1")?
-            .query_map([library_id], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
-        Ok(Self {
-            mappings,
-            externals,
-            legacy,
-            adopted,
-            definitions,
-            dirty: HashSet::new(),
-        })
-    }
-
-    fn extend(
-        &mut self,
-        tx: &Transaction<'_>,
-        ns: &str,
-        id: &str,
-        names: &[String],
-    ) -> Result<bool, CatalogError> {
-        let owners = self.externals.get_mut(ns).expect("local namespace");
-        let tag = self
-            .definitions
-            .get_mut(id)
-            .ok_or(CatalogError::UnknownTag)?;
-        let mut changed = false;
-        for name in names {
-            if !owners.contains_key(name) {
-                tx.prepare_cached("INSERT INTO catalog_external(namespace,vocabulary,name,catalog_id) VALUES (?1,'danbooru',?2,?3)")?
-                    .execute(params![ns,name,id])?;
-                owners.insert(name.clone(), id.to_owned());
-                tag.external.push(ExternalTagIdentity {
-                    vocabulary: "danbooru".into(),
-                    name: name.clone(),
-                });
-                changed = true;
-            }
-        }
-        if changed {
-            tag.external.sort();
-            self.dirty.insert(id.to_owned());
-        }
-        Ok(changed)
-    }
-}
-
-/// beta1 把 Eagle 原文当作名称同步成了默认名称（#217）。资料库把它改为来源名称或别名后，
-/// 从首次同步时抄来的默认名称里去掉，让默认名称回到翻译表。
-fn drop_copied_source_names(
-    index: &mut SyncIndex,
-    catalog_id: &str,
-    local: &VocabularyTag,
-    legacy: &VocabularyTag,
-) -> Result<bool, CatalogError> {
-    let moved = legacy
-        .names
-        .iter()
-        .filter(|name| {
-            // 只认 Eagle 原文的去处：本库的来源名称，或与外部名称写法相同的不分语言别名。
-            !local.names.contains(name)
-                && (local.source_names.iter().any(|s| s.name == name.name)
-                    || local.aliases.iter().any(|a| {
-                        a.name == name.name
-                            && a.lang.is_none()
-                            && local
-                                .external
-                                .iter()
-                                .any(|e| crate::library::same_spelling(e, &a.name))
-                    }))
-        })
-        .collect::<Vec<_>>();
-    if moved.is_empty() {
-        return Ok(false);
-    }
-    let tag = index
-        .definitions
-        .get_mut(catalog_id)
-        .ok_or(CatalogError::UnknownTag)?;
-    let before = tag.names.len();
-    tag.names.retain(|name| !moved.contains(&name));
-    if tag.names.len() == before {
-        return Ok(false);
-    }
-    index.dirty.insert(catalog_id.to_owned());
-    Ok(true)
-}
-
 /// 记下库内标签现在的来源名称；有变化时返回真。
 fn record_source_names(
     tx: &Transaction<'_>,
@@ -411,8 +270,12 @@ fn record_source_names(
     local: &VocabularyTag,
     old: Option<&str>,
 ) -> Result<bool, CatalogError> {
+    // 从没有来源名称、现在也没有：不必序列化比对（#147 S25）。
+    if old.is_none() && local.source_names.is_empty() {
+        return Ok(false);
+    }
     let names = serde_json::to_string(&local.source_names)?;
-    if old == Some(names.as_str()) || (old.is_none() && local.source_names.is_empty()) {
+    if old == Some(names.as_str()) {
         return Ok(false);
     }
     tx.prepare_cached("INSERT INTO library_tag_source_name (library_id,local_tag_id,names) VALUES (?1,?2,?3) ON CONFLICT(library_id,local_tag_id) DO UPDATE SET names=excluded.names")?.execute(params![library_id, local.id, names])?;

@@ -1,6 +1,7 @@
 //! 按统一标签目录显示一份资料库的词表与一张图的标签。
 
 use super::*;
+use crate::search::fast_hash::{FastHasher, FastMap};
 
 impl CatalogInspection {
     /// A compatibility view: local IDs/primary labels remain usable for Library actions;
@@ -11,12 +12,12 @@ impl CatalogInspection {
             .iter()
             .filter(|m| m.library_id == library_id)
             .map(|m| (m.local_tag_id.as_str(), m))
-            .collect::<std::collections::BTreeMap<_, _>>();
+            .collect::<FastMap<_, _>>();
         let definitions = self
             .tags
             .iter()
             .map(|tag| (tag.id.as_str(), tag))
-            .collect::<std::collections::BTreeMap<_, _>>();
+            .collect::<FastMap<_, _>>();
         let mut view = vocabulary.clone();
         for local in &mut view.tags {
             let Some(mapping) = mappings.get(local.id.as_str()) else {
@@ -36,28 +37,17 @@ impl CatalogInspection {
             } else {
                 local.names = crate::library::compose_names(&local.names, &local.source_names, &[]);
             }
+            let mut aliases = Aliases::new(&mut local.aliases);
             for source in std::mem::take(&mut local.source_names) {
-                let alias = TagAlias {
-                    name: source.name,
-                    // 未注明语言的来源名称是不分语言的叫法。
-                    lang: (source.lang != crate::library::UND).then_some(source.lang),
-                };
-                if !local.aliases.contains(&alias) {
-                    local.aliases.push(alias);
-                }
+                // 未注明语言的来源名称是不分语言的叫法。
+                let lang = (source.lang != crate::library::UND).then_some(source.lang);
+                aliases.add(source.name, lang);
             }
-            for alias in shared
-                .aliases
-                .iter()
-                .cloned()
-                .chain(shared.names.iter().map(|n| TagAlias {
-                    name: n.name.clone(),
-                    lang: Some(n.lang.clone()),
-                }))
-            {
-                if !local.aliases.contains(&alias) {
-                    local.aliases.push(alias);
-                }
+            for alias in &shared.aliases {
+                aliases.add_ref(&alias.name, alias.lang.as_deref());
+            }
+            for name in &shared.names {
+                aliases.add_ref(&name.name, Some(&name.lang));
             }
             local.external = shared
                 .external
@@ -68,6 +58,77 @@ impl CatalogInspection {
         }
         view
     }
+}
+
+/// 往标签的别名表里补别名，已有的不重复加，次序不变。每个标签通常只有几条别名，逐条比较最快；
+/// 条数多时改按散列查，不退化成平方复杂度（#147 S25）。只在要加进去时才复制文字。
+struct Aliases<'a> {
+    list: &'a mut Vec<TagAlias>,
+    /// 名称与语言的散列 → 第一条这样的别名的位置；条数超过 [`Self::LINEAR`] 时才建。
+    index: Option<FastMap<u64, usize>>,
+}
+
+impl<'a> Aliases<'a> {
+    const LINEAR: usize = 16;
+
+    fn new(list: &'a mut Vec<TagAlias>) -> Self {
+        Self { list, index: None }
+    }
+
+    fn add(&mut self, name: String, lang: Option<String>) {
+        if !self.contains(&name, lang.as_deref()) {
+            self.push(TagAlias { name, lang });
+        }
+    }
+
+    fn add_ref(&mut self, name: &str, lang: Option<&str>) {
+        if !self.contains(name, lang) {
+            self.push(TagAlias {
+                name: name.to_owned(),
+                lang: lang.map(str::to_owned),
+            });
+        }
+    }
+
+    fn contains(&mut self, name: &str, lang: Option<&str>) -> bool {
+        let same = |alias: &TagAlias| alias.name == name && alias.lang.as_deref() == lang;
+        if self.list.len() <= Self::LINEAR {
+            return self.list.iter().any(same);
+        }
+        let list = &*self.list;
+        let index = self.index.get_or_insert_with(|| {
+            let mut index = FastMap::default();
+            for (at, alias) in list.iter().enumerate() {
+                index
+                    .entry(alias_key(&alias.name, alias.lang.as_deref()))
+                    .or_insert(at);
+            }
+            index
+        });
+        match index.get(&alias_key(name, lang)) {
+            None => false,
+            Some(&at) if same(&list[at]) => true,
+            // 散列相同而内容不同：逐条比较，不会把没有的当成有。
+            Some(_) => list.iter().any(same),
+        }
+    }
+
+    fn push(&mut self, alias: TagAlias) {
+        if let Some(index) = &mut self.index {
+            index
+                .entry(alias_key(&alias.name, alias.lang.as_deref()))
+                .or_insert(self.list.len());
+        }
+        self.list.push(alias);
+    }
+}
+
+fn alias_key(name: &str, lang: Option<&str>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = FastHasher::default();
+    name.hash(&mut hasher);
+    lang.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl TagCatalog {
@@ -81,7 +142,7 @@ impl TagCatalog {
     ) -> Result<CatalogImageTags, CatalogError> {
         // 选中一张图就读一次（#158）：词表与目录都没变时只查这张图自己的标签对应。
         if !self.is_synchronized(library)? {
-            self.synchronize(library)?;
+            self.synchronize_definitions(library)?;
         }
         let mut image = library.image_tags(image_id, lang)?;
         let library_id = &library.info().id;
@@ -152,5 +213,30 @@ impl TagCatalog {
             });
         }
         Ok(CatalogImageTags { image, identities })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alias(name: &str, lang: Option<&str>) -> TagAlias {
+        TagAlias {
+            name: name.into(),
+            lang: lang.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn many_aliases_keep_their_order_and_skip_repeats() {
+        let mut list: Vec<_> = (0..20).map(|i| alias(&format!("a{i}"), None)).collect();
+        let mut aliases = Aliases::new(&mut list);
+        aliases.add_ref("a3", None);
+        aliases.add_ref("a3", Some("en"));
+        aliases.add("new".into(), None);
+        aliases.add_ref("new", None);
+        aliases.add_ref("a19", None);
+        aliases.add_ref("a3", Some("en"));
+        assert_eq!(list[20..], [alias("a3", Some("en")), alias("new", None)]);
     }
 }
