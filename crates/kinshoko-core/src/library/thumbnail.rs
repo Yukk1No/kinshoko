@@ -255,7 +255,7 @@ fn packed(inner: &Inner, sha: &str, label: &str) -> Option<Derivative> {
     let bytes = inner
         .readers
         .thumbnails
-        .get(pack(&inner.root), format!("{sha}-{label}"))?;
+        .get(|| pack(&inner.root), &format!("{sha}-{label}"))?;
     let container = match media_type(&bytes) {
         "image/png" => render::Container::Png16,
         "image/webp" => render::Container::WebP,

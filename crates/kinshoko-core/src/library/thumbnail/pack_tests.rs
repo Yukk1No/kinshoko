@@ -19,10 +19,12 @@ fn import_grids_share_a_segment_and_keep_existing_keys() {
     pack.put_missing(&[
         ("existing".into(), b"ignored"),
         ("a".into(), b"one"),
+        ("a".into(), b"duplicate"),
         ("b".into(), b"two"),
     ])
     .unwrap();
     assert_eq!(pack.get("existing").unwrap(), b"original");
+    assert_eq!(pack.get("a").unwrap(), b"one");
     assert_eq!(
         selected(&pack, "a").generation,
         selected(&pack, "b").generation

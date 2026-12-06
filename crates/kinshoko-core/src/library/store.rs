@@ -101,6 +101,13 @@ pub(super) fn open_db(path: &Path) -> Result<Connection, Error> {
         ))?;
         tx.execute_batch(include_str!("migrations/1037_materialized_search.sql"))?;
     }
+    if !tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='fts_searchable_source_insert')",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        tx.execute_batch(include_str!("migrations/1072_file_source_fts.sql"))?;
+    }
     super::provider_text::index_writer(&tx)?;
     // Same contract as 1037. Reinstalling a lost trigger also writes a barrier row, so no
     // workspace continues across changes the log may have missed.
@@ -242,6 +249,34 @@ impl Readers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_searchable_source_inserts_dirty_the_fts_document() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.db");
+        drop(open_db(&path).unwrap());
+        let db = Connection::open(path).unwrap();
+        db.execute_batch("INSERT INTO image(id,sha256,size,format,rel_path,width,height,orientation,original_name,imported_at)
+            VALUES('i','s',1,'png','a',1,1,1,'a',0);
+            DELETE FROM image_fts_dirty;").unwrap();
+        for (location, source, url, note, dirty) in [
+            ("local", "file", None, None, 0),
+            ("url", "file", Some("url"), None, 1),
+            ("note", "file", None, Some("note"), 1),
+            ("remote", "remote", None, None, 1),
+        ] {
+            db.execute(
+                "INSERT INTO image_source(image_id,source,location,url,note,recorded_at)
+                VALUES('i',?1,?2,?3,?4,0)",
+                rusqlite::params![source, location, url, note],
+            )
+            .unwrap();
+            assert_eq!(
+                db.execute("DELETE FROM image_fts_dirty", []).unwrap(),
+                dirty
+            );
+        }
+    }
 
     /// 图集按来源链接现算（#418）：只改链接、没有别的写入时，列表修订号也要前进。
     #[test]

@@ -112,20 +112,30 @@ impl Entry {
         })
     }
     fn read(&self, file: &mut File) -> io::Result<Vec<u8>> {
+        self.validate_segment(file)?;
+        self.read_record(file)
+    }
+
+    fn validate_segment(&self, file: &mut File) -> io::Result<()> {
         let mut head = [0; HEADER as usize];
         file.rewind()?;
         file.read_exact(&mut head)?;
+        if &head[..8] != MAGIC
+            || head[8..] != *uuid(&self.generation)?.as_bytes()
+            || self.size > LIMIT
+            || file.metadata()?.len() != self.size
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    fn read_record(&self, file: &mut (impl Read + Seek)) -> io::Result<Vec<u8>> {
         let end = self
             .pos
             .checked_add(RECORD as u64)
             .and_then(|n| n.checked_add(self.bytes));
-        if &head[..8] != MAGIC
-            || head[8..] != *uuid(&self.generation)?.as_bytes()
-            || self.pos < HEADER
-            || end.is_none_or(|end| end > self.size)
-            || self.size > LIMIT
-            || file.metadata()?.len() != self.size
-        {
+        if self.pos < HEADER || end.is_none_or(|end| end > self.size) {
             return Err(invalid());
         }
         file.seek(SeekFrom::Start(self.pos))?;
@@ -368,23 +378,30 @@ impl MediaCachePack {
         self.write(true, |db| {
             let mut lookup = db.prepare(&format!("{SELECT} WHERE key=?1")).map_err(sql)?;
             let mut segment: Option<Segment> = None;
+            let mut appended = std::collections::HashSet::new();
             for (key, bytes) in grids {
                 let len = RECORD as u64 + bytes.len() as u64;
-                if HEADER + len > LIMIT {
+                if HEADER + len > LIMIT || !appended.insert(key) {
                     continue;
                 }
-                if let Some(entry) = lookup
-                    .query_row([key], Entry::row)
+                if let Some((previous, entry)) = lookup
+                    .query_row([key], |row| {
+                        Ok((row.get::<_, String>(1)?, Entry::row(row).ok()))
+                    })
                     .optional()
                     .map_err(sql)?
                 {
-                    if File::open(self.path(&entry.generation)?)
-                        .and_then(|mut file| entry.read(&mut file))
-                        .is_ok()
-                    {
+                    if entry.is_some_and(|entry| {
+                        self.path(&entry.generation)
+                            .and_then(File::open)
+                            .and_then(|mut file| entry.read(&mut file))
+                            .is_ok()
+                    }) {
                         continue;
                     }
-                    Self::schedule_compaction(db, &entry.generation)?;
+                    if uuid(&previous).is_ok() {
+                        Self::schedule_compaction(db, &previous)?;
+                    }
                 }
                 if segment.as_ref().is_some_and(|s| s.size + len > LIMIT) {
                     segment.take().expect("full segment").seal(db)?;

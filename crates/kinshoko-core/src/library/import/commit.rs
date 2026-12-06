@@ -163,12 +163,12 @@ fn write_record(
             None => ImportOutcome::Merged { image_id },
         },
         None => {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO image (id, sha256, size, format, rel_path, width, height,
                                     orientation, original_name, imported_at, collected_at, deleted_at,
                                     eagle_initial_trash, previous_image_id)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-                params![
+            )?.execute(params![
                     &r.id,
                     &r.sha,
                     r.size,
@@ -188,8 +188,7 @@ fn write_record(
                     r.eagle.as_ref().and_then(|item| item.deleted_at(now)),
                     r.eagle.as_ref().is_some_and(|item| item.deleted_at(now).is_some()),
                     previous
-                ],
-            )?;
+                ])?;
             colour::record(tx, &r.id, &r.colour)?;
             match previous {
                 Some(previous_image_id) => ImportOutcome::NewVersion {
@@ -231,11 +230,11 @@ fn write_record(
             now,
         )?)
     } else {
-        tx.execute(
+        tx.prepare_cached(
             "INSERT OR IGNORE INTO image_source (image_id, source, location, recorded_at)
          VALUES (?1, ?2, ?3, ?4)",
-            params![image_id, SOURCE_FILE, r.location, now],
-        )?;
+        )?
+        .execute(params![image_id, SOURCE_FILE, r.location, now])?;
         None
     };
     save::assign(tx, &r.destination, image_id)?;
