@@ -72,13 +72,15 @@ function workspace() {
     ...appStartup,
   } satisfies TypedReplies;
   /** 设了 `failing` 的那条命令，接下来 `failures` 次按资料库拒绝修订已变的读取那样被拒绝。 */
-  const failable = <T>(command: keyof TypedReplies, reply: () => T) => (): T => {
-    if (command === state.failing) {
-      state.calls += 1;
-      if (state.calls <= state.failures) throw state.failure;
-    }
-    return reply();
-  };
+  function failable<T>(command: keyof TypedReplies, reply: () => T): () => T {
+    return () => {
+      if (command === state.failing) {
+        state.calls += 1;
+        if (state.calls <= state.failures) throw state.failure;
+      }
+      return reply();
+    };
+  }
   fakeBackend.typed({
     safe_mode: failable("safe_mode", replies.safe_mode),
     current_library: failable("current_library", replies.current_library),
