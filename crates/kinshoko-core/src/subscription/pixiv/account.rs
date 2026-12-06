@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::auth::{Account, Session};
+use crate::error_projection::Failure;
 use crate::subscription::SourceError;
 
 const FILE: &str = "pixiv-account.json";
@@ -102,7 +103,7 @@ pub struct PixivAccount {
 pub struct OpenedAccount {
     pub account: PixivAccount,
     /// 旧明文临时文件删不掉。只带系统错误，不带文件内容；下一次打开会重试。
-    pub temporary_cleanup_error: Option<io::Error>,
+    pub temporary_cleanup_error: Option<Failure>,
 }
 
 impl PixivAccount {
@@ -117,7 +118,7 @@ impl PixivAccount {
         // 旧版本崩溃可能留下明文临时文件；它不是可恢复的登录状态，打开时清掉。
         // 删不掉不读内容、不记 token：交出不含内容的系统错误，下一次打开再试。
         let tmp = tmp_path(&path);
-        let temporary_cleanup_error = remove_if_present(&tmp).err();
+        let temporary_cleanup_error = remove_if_present(&tmp).err().map(Failure::system);
         let saved = read(&path);
         OpenedAccount {
             account: PixivAccount {
