@@ -17,21 +17,61 @@
   Delete "$INSTDIR\DirectML.dll"
 !macroend
 
+; 凭据文件删除失败时不编造成成功：至少写进卸载日志，文件本身留在原处。
+!macro KINSHOKO_DELETE_PIXIV_FILE PATH
+  ClearErrors
+  Delete "${PATH}"
+  ${If} ${Errors}
+    DetailPrint "pixiv credential cleanup failed: ${PATH}"
+  ${EndIf}
+!macroend
+
+; pixiv 登录窗口的专用 WebView2 profile。删不掉（常见原因是 WebView2 句柄还没放）时保留或重建
+; 重试标记；只有删除成功或本来就不在时才清掉标记，不能丢掉唯一的重试状态。
+!macro KINSHOKO_CLEAN_PIXIV_PROFILE PROFILE MARKER
+  ClearErrors
+  RMDir /r "${PROFILE}"
+  ${If} ${Errors}
+    DetailPrint "pixiv login profile cleanup failed: ${PROFILE}"
+    ClearErrors
+    FileOpen $R9 "${MARKER}" w
+    ${If} ${Errors}
+      DetailPrint "pixiv login profile cleanup marker could not be written: ${MARKER}"
+    ${Else}
+      FileClose $R9
+    ${EndIf}
+  ${Else}
+    Delete "${MARKER}"
+  ${EndIf}
+!macroend
+
 ; 数据根目录（#145，ADR-0009）：设置、打标模型等程序数据在 $INSTDIR\data。
 ; Tauri 的卸载模板只逐个删除自己装的文件，最后 RMDir "$INSTDIR" 不带 /r，不会连带删掉 data。
 ; 自动更新（/UPDATE）、静默（/S）与被动（/P）卸载一律保留程序数据；pixiv 登录凭据例外，真正卸载时先删掉。交互式卸载问一次，默认“否”；
 ; 确认页上 Tauri 自带的“删除应用数据”勾选框只管旧版本的 %APPDATA%／%LOCALAPPDATA% 目录。
-; 注意：手动运行新版安装包、在“已安装”页选“先卸载再安装”时，旧版卸载程序也以交互方式运行，
-; 同样会问这一句；选默认的“否”即保留。
+; 真正卸载还要覆盖迁移失败时仍在使用的两个旧根，以及属于本安装、可能留在 data.migrating 的凭据。
+; 手动运行新版安装包并选“先卸载再安装”时，Kinshoko 的定制模板会显式转发 /UPDATE；那不是真正卸载，凭据保留。
 !macro NSIS_HOOK_POSTUNINSTALL
   ; 实例锁（data 旁边的 data.lock），程序已退出，删掉它好让 RMDir "$INSTDIR" 能成功。
   Delete "$INSTDIR\data.lock"
-  ; 真正卸载时 pixiv 登录不能留在被保留的 data 里；更新安装走卸载器时（$UpdateMode）保留登录。
   ${If} $UpdateMode <> 1
-    Delete "$INSTDIR\data\subscriptions\pixiv-account.json"
-    Delete "$INSTDIR\data\subscriptions\pixiv-account.json.tmp"
-    RMDir /r "$INSTDIR\data\subscriptions\pixiv-webview"
-    Delete "$INSTDIR\data\subscriptions\pixiv-webview.remove"
+    SetShellVarContext current
+
+    !insertmacro KINSHOKO_DELETE_PIXIV_FILE $INSTDIR\data\subscriptions\pixiv-account.json
+    !insertmacro KINSHOKO_DELETE_PIXIV_FILE $INSTDIR\data\subscriptions\pixiv-account.json.tmp
+    !insertmacro KINSHOKO_CLEAN_PIXIV_PROFILE $INSTDIR\data\subscriptions\pixiv-webview $INSTDIR\data\subscriptions\pixiv-webview.remove
+
+    !insertmacro KINSHOKO_DELETE_PIXIV_FILE $INSTDIR\data.migrating\subscriptions\pixiv-account.json
+    !insertmacro KINSHOKO_DELETE_PIXIV_FILE $INSTDIR\data.migrating\subscriptions\pixiv-account.json.tmp
+    !insertmacro KINSHOKO_CLEAN_PIXIV_PROFILE $INSTDIR\data.migrating\subscriptions\pixiv-webview $INSTDIR\data.migrating\subscriptions\pixiv-webview.remove
+
+    !insertmacro KINSHOKO_DELETE_PIXIV_FILE $APPDATA\dev.kinshoko\subscriptions\pixiv-account.json
+    !insertmacro KINSHOKO_DELETE_PIXIV_FILE $APPDATA\dev.kinshoko\subscriptions\pixiv-account.json.tmp
+    !insertmacro KINSHOKO_CLEAN_PIXIV_PROFILE $APPDATA\dev.kinshoko\subscriptions\pixiv-webview $APPDATA\dev.kinshoko\subscriptions\pixiv-webview.remove
+
+    !insertmacro KINSHOKO_DELETE_PIXIV_FILE $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-account.json
+    !insertmacro KINSHOKO_DELETE_PIXIV_FILE $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-account.json.tmp
+    !insertmacro KINSHOKO_CLEAN_PIXIV_PROFILE $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-webview $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-webview.remove
   ${EndIf}
   ${If} $UpdateMode <> 1
   ${AndIf} $PassiveMode <> 1

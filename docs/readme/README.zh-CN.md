@@ -82,7 +82,7 @@ Kinshoko 没有遥测、使用统计和崩溃上报，也没有自己的账号�
 
 - **图和标签**：在你自己选的资料库文件夹里。卸载 Kinshoko 不会删除它们。
 - **设置、截图历史、打标模型和运行日志**：在安装目录下的 `data` 文件夹。卸载时会问是否一起删除，默认保留。
-- **pixiv 登录**：pixiv 发回的登录凭据（refresh token）和账号名称、头像地址存在 `data\subscriptions\pixiv-account.json`。refresh token 用 Windows DPAPI 加密，绑定这台电脑和当前 Windows 用户，换一个 Windows 用户或复制到别的电脑都解不开，Kinshoko 会要求重新登录；账号名称和头像地址仍是明文。登录窗口的 cookie 存在 `data\subscriptions\pixiv-webview`。它们只在这台电脑上，不进设置备份。在“设置 → 订阅”点“退出登录”，登录和 cookie 都会删掉；卸载 Kinshoko 时也会删掉，即使选择保留其他数据。
+- **pixiv 登录**：pixiv 发回的登录凭据（refresh token）和账号名称、头像地址存在 `data\subscriptions\pixiv-account.json`。refresh token 用 Windows DPAPI 加密，绑定这台电脑和当前 Windows 用户，换一个 Windows 用户，或没有这台电脑机器标识与你的 Windows 用户密钥的电脑，都解不开，Kinshoko 会要求重新登录；首次迁移写不进加密文件时，为保住登录会先保留原来的明文文件，下次启动再迁移；账号名称和头像地址仍是明文。登录窗口的 cookie 存在 `data\subscriptions\pixiv-webview`。它们只在这台电脑上，不进设置备份。在“设置 → 订阅”点“退出登录”，登录和 cookie 都会删掉；卸载 Kinshoko 时也会删掉，即使选择保留其他数据。
 - **浏览 pixiv 时缓存的图**：在 `data\subscriptions\browse-images`。退出登录不会清掉它；想清的话，从托盘退出 Kinshoko 后删掉这个文件夹。
 
 “设置 → 诊断”生成的诊断信息只有系统、显卡、WebView2 与显示器信息，不含文件名、路径和图片，可以直接贴进问题反馈。“存成文件…”把它连同最近 7 天的运行日志打包成 zip；运行日志只记出错、警告和截图、钉图、打标、窗口的时间点与耗时，不记文件名、路径、标签文字和图片，只留在本机，最多 7 天、20 MB，测试版默认开启。诊断信息和运行日志都不会自动上传，发不发由你决定。
