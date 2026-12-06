@@ -5,6 +5,34 @@ use crate::tag_catalog::CatalogError;
 use crate::{DeviceLibraryError, UpdateStatus};
 use serde_json::Value;
 
+// The bindings job deletes the entire output directory and runs export_bindings_*
+// tests. These domain clients accompany ts-rs's DTOs in that same clean export.
+#[test]
+fn export_bindings_command_contract() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let status = std::process::Command::new("node")
+        .arg(root.join("src-tauri/build_support/export_commands.mjs"))
+        .arg(std::env::var_os("TS_RS_EXPORT_DIR").expect("bindings output directory"))
+        .status()
+        .expect("run the IPC binding exporter");
+    assert!(status.success(), "IPC binding export failed: {status}");
+}
+
+#[test]
+fn recovery_policy_preserves_stored_error_codes() {
+    let old = serde_json::json!({"code": "subscriptionSource", "reason": {"code": "status", "status": 429}});
+    let kind: ErrorKind = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(
+        kind.metadata(),
+        ErrorMetadata {
+            family: ErrorFamily::RateLimited,
+            retryable: true,
+        }
+    );
+    assert_eq!(serde_json::to_value(kind).unwrap(), old);
+    assert!(!ErrorKind::ClipboardPartlyWritten { detail: String::new() }.metadata().retryable);
+}
+
 fn fixtures() -> Value {
     serde_json::from_str(include_str!("../../tests/fixtures/command-errors.json")).unwrap()
 }
