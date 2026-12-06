@@ -185,7 +185,8 @@ fn a_patched_inventory_matches_a_full_read_after_every_kind_of_change() {
             .find(|i| i.id == b)
             .unwrap()
             .tags
-            .len(),
+            .iter()
+            .count(),
         1
     );
 

@@ -37,11 +37,12 @@ pub(crate) struct ProviderTags {
 }
 
 impl ProviderTags {
-    pub(crate) fn iter(&self) -> impl Iterator<Item = &String> {
+    pub(crate) fn iter(&self) -> TagIter<'_> {
         self.into_iter()
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct TagIter<'a> {
     slots: std::slice::Iter<'a, usize>,
     names: &'a [String],
@@ -440,9 +441,9 @@ fn read_images(
     conn: &rusqlite::Connection,
     since: Option<i64>,
 ) -> Result<Vec<ProviderImage>, Error> {
-    let only = |column: &str| {
+    let only = |prefix: &str, column: &str| {
         since.map_or_else(String::new, |_| {
-            format!(" WHERE {column} IN (SELECT image_id FROM provider_change WHERE seq > ?1)")
+            format!(" {prefix} {column} IN (SELECT image_id FROM provider_change WHERE seq > ?1)")
         })
     };
     let args: Vec<i64> = since.into_iter().collect();
@@ -451,7 +452,7 @@ fn read_images(
     {
         let mut stmt = conn.prepare(&format!(
             "SELECT image_id,tag_id FROM effective_tag_mat{} ORDER BY image_id,tag_id",
-            only("image_id")
+            only("WHERE", "image_id")
         ))?;
         let mut rows = stmt.query(params_from_iter(&args))?;
         let mut current = String::new();
@@ -487,7 +488,7 @@ fn read_images(
     {
         let mut stmt = conn.prepare(&format!(
             "SELECT image_id,folder_id FROM folder_member{}",
-            only("image_id")
+            only("WHERE", "image_id")
         ))?;
         for row in stmt.query_map(params_from_iter(&args), |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
@@ -500,7 +501,7 @@ fn read_images(
     {
         let mut stmt = conn.prepare(&format!(
             "SELECT image_id,source,location,url FROM image_source WHERE (source GLOB 'pixiv:*' OR url IS NOT NULL){} ORDER BY rowid",
-            only("image_id").replace(" WHERE ", " AND ")
+            only("AND", "image_id")
         ))?;
         for row in stmt.query_map(params_from_iter(&args), |r| {
             Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
@@ -512,7 +513,7 @@ fn read_images(
     let mut stmt = conn.prepare(&format!(
         "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at FROM image{} ORDER BY seq DESC",
         rating::effective_image_rank_sql(),
-        only("id")
+        only("WHERE", "id")
     ))?;
     let images = stmt
         .query_map(params_from_iter(&args), |r| {
