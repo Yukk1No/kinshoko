@@ -7,6 +7,7 @@ use crate::command_error::CommandError;
 use crate::ui_text::{Text, text};
 use kinshoko_core::application_settings_backup::{
     ApplicationSettingsBackup, ApplicationSettingsPreview, ApplicationSettingsRestored,
+    SettingsBackupError,
 };
 /// Export and restore both read the live shell while holding the catalog lock.
 fn with_shell_catalog<R: Runtime, T>(
@@ -103,7 +104,7 @@ pub(super) async fn restore_application_settings<R: Runtime>(
                                 cause,
                             }));
                         }
-                        Ok::<_, CatalogError>((
+                        Ok::<_, SettingsBackupError>((
                             shell.view(),
                             shell.settings.safe_mode(),
                             shell.settings.tagging_device(),
