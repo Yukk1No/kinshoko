@@ -5,7 +5,35 @@ import type { SourceError } from "../SourceError";
 export type ErrorFamily = "Stale" | "NotFound" | "Unavailable" | "Permission" | "Validation" | "RateLimited" | "AuthRequired" | "Io" | "Internal" | "Cancelled";
 export type ErrorMetadata = { readonly family: ErrorFamily; readonly retryable: boolean };
 
-const leaves = {
+function httpMetadata(status: number): ErrorMetadata {
+  if (status === 401) return { family: "AuthRequired", retryable: false };
+  if (status === 403) return { family: "Permission", retryable: false };
+  if (status === 404) return { family: "NotFound", retryable: false };
+  if (status === 429) return { family: "RateLimited", retryable: true };
+  if (status === 408) return { family: "Unavailable", retryable: true };
+  if (status >= 500 && status <= 599) return { family: "Unavailable", retryable: true };
+  return { family: "Unavailable", retryable: false };
+}
+
+const sourceMetadataByCode = {
+  busy: { family: "Unavailable", retryable: true },
+  cancelled: { family: "Cancelled", retryable: false },
+  loginExpired: { family: "AuthRequired", retryable: false },
+  loginRequired: { family: "AuthRequired", retryable: false },
+  network: { family: "Unavailable", retryable: true },
+  rateLimited: { family: "RateLimited", retryable: true },
+  store: { family: "Io", retryable: false },
+  unreadable: { family: "Validation", retryable: false },
+  unsupported: { family: "Validation", retryable: false },
+} as const satisfies Record<Exclude<SourceError["code"], "status">, ErrorMetadata>;
+
+function sourceMetadata(error: SourceError): ErrorMetadata | undefined {
+  if (!error) return undefined;
+  if (error.code === "status") return httpMetadata(error.status);
+  return Object.hasOwn(sourceMetadataByCode, error.code) ? sourceMetadataByCode[error.code] : undefined;
+}
+
+const metadataByCode = {
   alreadySubscribed: { family: "Validation", retryable: false },
   ambiguousTag: { family: "Validation", retryable: false },
   artistNotFound: { family: "NotFound", retryable: false },
@@ -335,35 +363,10 @@ const leaves = {
   webView2PageFailed: { family: "Unavailable", retryable: false },
   wrongFormatVersion: { family: "Validation", retryable: false },
 } as const satisfies Record<Exclude<CommandError["code"], "subscriptionSource" | "downloadRefused">, ErrorMetadata>;
-const sources = {
-  busy: { family: "Unavailable", retryable: true },
-  cancelled: { family: "Cancelled", retryable: false },
-  loginExpired: { family: "AuthRequired", retryable: false },
-  loginRequired: { family: "AuthRequired", retryable: false },
-  network: { family: "Unavailable", retryable: true },
-  rateLimited: { family: "RateLimited", retryable: true },
-  store: { family: "Io", retryable: false },
-  unreadable: { family: "Validation", retryable: false },
-  unsupported: { family: "Validation", retryable: false },
-} as const satisfies Record<Exclude<SourceError["code"], "status">, ErrorMetadata>;
-
-function httpMetadata(status: number): ErrorMetadata {
-  if (status === 401) return { family: "AuthRequired", retryable: false };
-  if (status === 403) return { family: "Permission", retryable: false };
-  if (status === 404) return { family: "NotFound", retryable: false };
-  if (status === 429) return { family: "RateLimited", retryable: true };
-  if (status === 408) return { family: "Unavailable", retryable: true };
-  if (status >= 500 && status <= 599) return { family: "Unavailable", retryable: true };
-  return { family: "Unavailable", retryable: false };
-}
 
 export function metadata(error: CommandError): ErrorMetadata | undefined {
+  if (!error) return undefined;
+  if (error.code === "subscriptionSource") return sourceMetadata(error.reason);
   if (error.code === "downloadRefused") return httpMetadata(error.status);
-  if (error.code === "subscriptionSource") {
-    const source = error.reason;
-    if (!source) return undefined;
-    if (source.code === "status") return httpMetadata(source.status);
-    return Object.hasOwn(sources, source.code) ? sources[source.code] : undefined;
-  }
-  return Object.hasOwn(leaves, error.code) ? leaves[error.code] : undefined;
+  return Object.hasOwn(metadataByCode, error.code) ? metadataByCode[error.code] : undefined;
 }
