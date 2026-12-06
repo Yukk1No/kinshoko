@@ -30,7 +30,7 @@ import { errorText } from "../ipc/commandError";
 
 /** 右键菜单作用的对象：一组卡片（右键的那张，或它所在的整组选择），或图片墙的空白处。point 为指针位置（CSS 像素，窗口客户区）。 */
 export type WallMenuTarget =
-  | { kind: "cards"; cards: BrowserCard[]; point: { x: number; y: number } }
+  | { kind: "cards"; count?: number; cards: BrowserCard[]; point: { x: number; y: number } }
   | { kind: "blank"; point: { x: number; y: number } };
 
 export type ImportSource = "files" | "folder" | "eagle";
@@ -298,7 +298,8 @@ export function WallMenu({
   }
   const { cards, point } = target;
   /** 移到回收站作用的张数：整摞算上它的全部页。 */
-  const pages = pagesOf(cards).length;
+  const count = target.count ?? cards.length;
+  const pages = target.count ?? pagesOf(cards).length;
   if (scope.kind === "trash") {
     return (
       <>
@@ -312,7 +313,7 @@ export function WallMenu({
       </>
     );
   }
-  if (cards.length === 1) {
+  if (count === 1) {
     const [card] = cards;
     const sources = card.sources ?? [];
     return (
@@ -351,7 +352,7 @@ export function WallMenu({
   return (
     <>
       <MenuItem icon={icon(Pin)} kbd="P" onClick={() => actions.pin(cards, point)}>
-        {t("menu.pinCount", { count: cards.length })}
+        {t("menu.pinCount", { count })}
       </MenuItem>
       <MenuItem icon={icon(Copy)} disabled className="has-meta">
         {t("menu.copyMany")}

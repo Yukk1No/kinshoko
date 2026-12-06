@@ -1,5 +1,8 @@
 //! Workspace adapter: detached provider reads, revisions and global safe-mode boundaries.
 
+mod frozen_delete;
+pub(super) use frozen_delete::*;
+
 use super::selection_commands::with_selection;
 use super::*;
 use crate::blocking;
@@ -269,11 +272,17 @@ pub(super) async fn workspace_selection_action_chunk<R: Runtime>(
     cursor: Option<SelectionCursor>,
     limit: usize,
     on_chunk: tauri::ipc::Channel<ActionChunk>,
+    library_id: Option<String>,
 ) -> Result<(), CommandError> {
     with_selection(app, safe_mode, move |session, grant| {
-        session.resolve_for_action(grant, handle, cursor, limit, |chunk| {
-            on_chunk.send(chunk).map_err(CommandError::system)
-        })?
+        session.resolve_action_in(
+            grant,
+            handle,
+            cursor,
+            limit,
+            library_id.as_deref(),
+            |chunk| on_chunk.send(chunk).map_err(CommandError::system),
+        )?
     })
     .await
 }

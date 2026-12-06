@@ -4,7 +4,7 @@ import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "reac
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
-import { workspaceBrowse, workspaceSelectAll, isCursorExpired, isLensChanged } from "../ipc";
+import { workspaceBrowse, isCursorExpired, isLensChanged } from "../ipc";
 import { safeTiming } from "../shell/safeTiming";
 import type { MasonryWallHandle } from "./core";
 import { OVERSCAN, PAGE, type BrowserCard, type BrowsePager } from "./wallShared";
@@ -30,8 +30,7 @@ export function useWallPages({
   shownCards,
   publishCards,
   preservedIds,
-  missingSelection,
-  revalidateSelection,
+  syncSelection,
   releasePage,
   reloadKey,
   loadMoreRef,
@@ -54,8 +53,7 @@ export function useWallPages({
   shownCards: MutableRefObject<BrowserCard[]>;
   publishCards: MutableRefObject<(cards: BrowserCard[]) => void>;
   preservedIds: MutableRefObject<ReadonlySet<string>>;
-  missingSelection: (cards: BrowserCard[]) => string[];
-  revalidateSelection: (cards: BrowserCard[]) => void;
+  syncSelection: (cards: BrowserCard[], append: boolean, all: BrowserCard[], more: string | null) => void;
   releasePage: MutableRefObject<boolean>;
   reloadKey: number;
   loadMoreRef: MutableRefObject<() => void>;
@@ -131,7 +129,6 @@ export function useWallPages({
           let count = 0;
           let stacked = 0;
           let acceptedStatus: WorkspaceStatus | null = null;
-          let selectionCards: BrowserCard[] | undefined;
           try {
             do {
               const page = await workspaceBrowse(
@@ -162,21 +159,6 @@ export function useWallPages({
               if (stack && stack !== target) coreRef.current?.setAnchor({ id: stack, delta: 0 });
               if (next.length >= want && !(target && !stack && !next.some((c) => c.id === target))) break;
             } while (after);
-            while (after) {
-              selectionCards = undefined;
-              const requestedSelection = preservedIds.current;
-              const missing = missingSelection(next);
-              if (!missing.length) break;
-              const reviewed = await workspaceSelectAll(
-                { scope: workspaceScope, conditions, cursor: after, limit: PAGE, knownPlaceholders: [], stackSets },
-                safeMode,
-                missing,
-              );
-              if (!current()) return;
-              if (requestedSelection !== preservedIds.current) continue;
-              selectionCards = next.concat(reviewed);
-              break;
-            }
           } catch (e) {
             // 有意立即重试、不等待（#839 D-M3）：游标过期是从头重读，不是等后端的事办完，不套镜像的 150ms 间隔。
             if (current() && isCursorExpired(e) && attempt < 3) continue;
@@ -184,7 +166,6 @@ export function useWallPages({
           }
           const pending = pendingRemoval.current;
           if (pending.size) {
-            if (selectionCards) selectionCards = withoutPages(selectionCards, pending);
             const kept = withoutPages(next, pending);
             stacked -= pagesOf(next).length - pagesOf(kept).length - (next.length - kept.length);
             count -= next.length - kept.length;
@@ -196,12 +177,9 @@ export function useWallPages({
             prev.every((c, i) => c.id === next[i].id && c.width === next[i].width && c.height === next[i].height);
           if (!unchanged) coreRef.current?.prepareReflow();
           if (!acceptedStatus) return;
-          if (
-            !pager.deliver({ token: gen, status: acceptedStatus, cards: next, selectionCards, total: count + stacked })
-          )
-            return;
+          if (!pager.deliver({ token: gen, status: acceptedStatus, cards: next, total: count + stacked })) return;
           publishCards.current(next);
-          revalidateSelection(selectionCards ?? next);
+          syncSelection(next, false, next, after);
           if (!safeMode) {
             safeTiming.mark("cards-returned");
             releasePage.current = true;
@@ -228,9 +206,7 @@ export function useWallPages({
       view,
       shownCards,
       publishCards,
-      missingSelection,
-      preservedIds,
-      revalidateSelection,
+      syncSelection,
       pendingRemoval,
       releasePage,
       setCards,
@@ -257,6 +233,7 @@ export function useWallPages({
       const stacked = (page.images ?? page.total) - page.total;
       if (!pager.deliver({ token: gen, status: page.status, cards: next, total: page.total + stacked })) return;
       publishCards.current(next);
+      syncSelection(page.cards, true, next, page.nextCursor);
       setCards(next);
       setCursor(page.nextCursor);
       setTotal(page.total);
@@ -273,6 +250,7 @@ export function useWallPages({
   }, [
     shownCards,
     publishCards,
+    syncSelection,
     reloadTarget,
     cursor,
     reload,

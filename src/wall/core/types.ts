@@ -95,6 +95,8 @@ export type WallCardAdapter<T extends WallItem> = {
 export type WallSelectionConfig<T extends WallItem> = {
   selected: ReadonlySet<string>;
   onSelectionChange: (next: Set<string>) => void;
+  /** Return true to handle a contiguous span before the local selection is expanded. */
+  onSpan?: (first: number, last: number, edit: "replace" | "include" | "exclude" | "toggle") => boolean;
   preserveTraySelection?: boolean;
   onSelectAll?: () => boolean;
   canActOnSelection?: () => boolean;

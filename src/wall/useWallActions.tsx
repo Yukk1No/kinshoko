@@ -1,3 +1,5 @@
+import { useFrozenActions } from "./useFrozenActions";
+import type { FrozenSelection } from "../workspace/frozenSelection";
 import { useRef, useState, type ReactNode } from "react";
 import type { LibraryBatchFailure } from "../bindings/LibraryBatchFailure";
 import type { ScreenRect } from "../bindings/ScreenRect";
@@ -32,10 +34,10 @@ type Point = { x: number; y: number };
  * 多张钉图的位置：从指针位置起，每张向右下错开一点。钉图以给出的矩形中心出现，
  * 所以这里只给中心（窗口客户区的物理像素，与查看器钉图同一坐标）。
  */
-export function staggeredPins(point: Point, count: number, dpr: number): ScreenRect[] {
+export function staggeredPins(point: Point, count: number, dpr: number, offset = 0): ScreenRect[] {
   return Array.from({ length: count }, (_, i) => ({
-    x: Math.round((point.x + i * PIN_STAGGER) * dpr) - 1,
-    y: Math.round((point.y + i * PIN_STAGGER) * dpr) - 1,
+    x: Math.round((point.x + (offset + i) * PIN_STAGGER) * dpr) - 1,
+    y: Math.round((point.y + (offset + i) * PIN_STAGGER) * dpr) - 1,
     width: 2,
     height: 2,
   }));
@@ -53,6 +55,9 @@ const staysAfter = (card: BrowserCard, target: WorkspaceSourceTarget) =>
   (card.sources ?? []).some((s) => s.matches && !(s.libraryId === target.libraryId && s.imageId === target.imageId));
 
 export type WallActionsOptions = {
+  frozen?: FrozenSelection;
+  loadedCards?: BrowserCard[];
+  libraryName?: (id: string) => string;
   safe: boolean;
   canActOnSelection?: () => boolean;
   selectionIsCurrent: (completed?: ReadonlySet<string>) => boolean;
@@ -80,7 +85,11 @@ export type WallActionsOptions = {
  * 整摞（#418）：整理（删除、还原、移文件夹、分级）与彻底删除作用于它的全部页，钉住与加入参考组只取封面。
  * dialogs 由调用方放进界面。
  */
-export function useWallActions(o: WallActionsOptions): { actions: WallMenuActions; dialogs: ReactNode } {
+export function useWallActions(o: WallActionsOptions): {
+  actions: WallMenuActions;
+  frozenActions: WallMenuActions;
+  dialogs: ReactNode;
+} {
   const options = useRef(o);
   options.current = o;
   const toast = useToast();
@@ -308,6 +317,7 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
       )}
     </>
   );
+  const frozen = useFrozenActions(o, actions);
   return {
     actions: {
       ...actions,
@@ -315,6 +325,12 @@ export function useWallActions(o: WallActionsOptions): { actions: WallMenuAction
         if (canActOnSelection()) actions.edit(...args);
       },
     },
-    dialogs,
+    frozenActions: frozen.actions,
+    dialogs: (
+      <>
+        {dialogs}
+        {frozen.dialog}
+      </>
+    ),
   };
 }

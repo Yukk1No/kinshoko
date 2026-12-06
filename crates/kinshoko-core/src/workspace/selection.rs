@@ -6,10 +6,14 @@ use crate::session::{Grant, VisibilityPermit, WorkspaceLensError, WorkspaceSessi
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
+mod deferred;
 mod projection;
 pub use projection::SelectionView;
 mod request;
-pub use request::{SelectionMutation, SelectionPage, SelectionSeed};
+pub use request::{
+    DeleteImpact, FrozenDeleteLibrary, FrozenDeleteToken, SelectionMutation, SelectionPage,
+    SelectionSeed,
+};
 #[cfg(test)]
 mod tests;
 
@@ -113,6 +117,7 @@ struct Leaf {
 /// and one byte identity shared with the lookup table, regardless of its number of copies.
 #[derive(Clone)]
 pub(super) struct FrozenSelection {
+    browse: Option<Arc<browse::BrowseResult>>,
     handle: SelectionHandle,
     revision: SelectionHandle,
     leaves: Arc<Vec<Leaf>>,
@@ -138,6 +143,7 @@ impl Default for FrozenSelection {
     fn default() -> Self {
         let handle = SelectionHandle::new();
         Self {
+            browse: None,
             handle,
             revision: handle,
             leaves: Default::default(),
@@ -154,6 +160,7 @@ impl Default for FrozenSelection {
 }
 
 struct Entry {
+    query: WorkspaceQuery,
     grant: Grant,
     generation: Generation,
     frozen: FrozenSelection,
@@ -222,6 +229,11 @@ impl WorkspaceSession {
                     }
                     let summary = frozen.view().summary();
                     ws.selections.put(Entry {
+                        query: WorkspaceQuery {
+                            cursor: None,
+                            known_placeholders: vec![],
+                            ..query.clone()
+                        },
                         grant,
                         generation,
                         frozen,
@@ -329,7 +341,19 @@ impl WorkspaceSession {
                 return Err(Error::LensChanged.into());
             }
             let mut entry = ws.selections.take(handle)?;
+            let (matched, _) = match ws.freeze_rows(device, catalog, &entry.query, grant.on()) {
+                Ok(rows) => rows,
+                Err(e) => {
+                    ws.selections.put(entry);
+                    return Err(e);
+                }
+            };
             entry.frozen.refresh(&snapshot, grant.on());
+            for i in 0..entry.frozen.leaves.len() {
+                if entry.frozen.selected[i] && !matched.contains(&entry.frozen.leaves[i].id) {
+                    entry.frozen.set(i, false);
+                }
+            }
             let next = SelectionHandle::new();
             entry.frozen.revision = next;
             entry.frozen.continuations.clear();
@@ -352,9 +376,29 @@ impl WorkspaceSession {
         limit: usize,
         apply: impl FnOnce(ActionChunk) -> T,
     ) -> Result<T, WorkspaceLensError> {
+        self.resolve_action_in(grant, handle, cursor, limit, None, apply)
+    }
+
+    pub fn resolve_action_in<T>(
+        &self,
+        grant: Grant,
+        handle: SelectionHandle,
+        cursor: Option<SelectionCursor>,
+        limit: usize,
+        library_id: Option<&str>,
+        apply: impl FnOnce(ActionChunk) -> T,
+    ) -> Result<T, WorkspaceLensError> {
         let permit = self.visibility();
         let chunk =
-            self.with_permitted_selection(&permit, grant, handle, |v, _| v.chunk(cursor, limit))?;
+            self.with_permitted_selection(
+                &permit,
+                grant,
+                handle,
+                |view, snapshot| match library_id {
+                    Some(id) => view.project_chunk(cursor, limit, Some((snapshot, id))),
+                    None => view.chunk(cursor, limit),
+                },
+            )?;
         Ok(apply(chunk))
     }
 }

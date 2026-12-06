@@ -13,8 +13,9 @@ import type { WorkspaceCard as SourcesCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { useInspectorWidth } from "../shell/InspectorResizer";
 import type { BrowserCard } from "../wall/Wall";
-import { pagesOf, selectedImages, stackHolding, viewedPage } from "../wall/imageSets";
-import type { SelectAllCards } from "../wall/wallShared";
+import { isLeafSelection } from "./localLeaves";
+import { pagesOf, stackHolding, viewedPage } from "../wall/imageSets";
+import type { SelectionSummary } from "../bindings/SelectionSummary";
 
 export type InspectorContent = string | ReadonlySet<string>;
 
@@ -33,7 +34,7 @@ export function useWorkspaceInspector({
   selected,
   setSelected,
   loadedCards,
-  selectAllCards,
+  frozen,
   workspaceScope,
   sources,
   setSources,
@@ -47,7 +48,7 @@ export function useWorkspaceInspector({
   selected: Set<string>;
   setSelected: Dispatch<SetStateAction<Set<string>>>;
   loadedCards: BrowserCard[];
-  selectAllCards?: SelectAllCards;
+  frozen?: SelectionSummary;
   workspaceScope: WorkspaceScope;
   sources: WorkspaceCard | null;
   setSources: Dispatch<SetStateAction<WorkspaceCard | null>>;
@@ -65,31 +66,39 @@ export function useWorkspaceInspector({
   // 来源时是那个库。单选、多选都可以整理任何一个图库（#422）；单选一张有几份来源的图、定不下图库时，走下面的来源整理；
   // 多选定不下图库时面板内容留空，宽度不变，选择的反馈在多选悬浮栏。
   // 一摞收着的各页（#418）也算已读：查看器走到它们时，详情面板整理的是正在看的这一页。
-  const allCards = useMemo(
-    () => loadedCards.flatMap((card) => (card.set ? [card, ...(card.set.pages.slice(1) as BrowserCard[])] : [card])),
-    [loadedCards],
-  );
+  const allCards = useMemo(() => {
+    if (!frozen) return loadedCards.flatMap((card) => (card.set ? [card, ...card.set.pages.slice(1)] : [card]));
+    const id = viewing?.id ?? (frozen.count === 1 ? selected.values().next().value : undefined);
+    if (id) {
+      for (const card of loadedCards) {
+        const page = card.id === id ? viewedPage(card) : card.set?.pages.find((p) => p.id === id);
+        if (page) return [page];
+      }
+    }
+    return [];
+  }, [loadedCards, frozen, viewing, selected]);
   // 墙上选中整摞时（#418）整理它的全部页：加标签、移文件夹、删除都作用于每一页，多选悬浮栏报的是张数。
   // 查看器开着时只整理正在看的这一页，即使它是封面。
-  const viewed = viewing
-    ? (selectAllCards?.get(viewing.id) ?? allCards.find((card) => card.id === viewing.id))
-    : undefined;
-  const readCards = useMemo(
-    () =>
-      viewing
-        ? viewed
-          ? [viewedPage(viewed)]
-          : []
-        : selectAllCards?.size
-          ? selectedImages(selectAllCards, selected)
-          : pagesOf(allCards.filter((card) => selected.has(card.id))),
-    [viewing, viewed, selectAllCards, selected, allCards],
-  );
+  const previousView = useRef<BrowserCard | undefined>(undefined);
+  const found = viewing && allCards.find((card) => card.id === viewing.id);
+  if (found || previousView.current?.id !== viewing?.id) previousView.current = found || undefined;
+  const viewed = previousView.current;
+  const readCards = useMemo(() => {
+    if (viewing) return viewed ? [viewedPage(viewed)] : [];
+    if (frozen) return allCards;
+    // A closed stack can be selected as a row or as individual selected leaves.
+    const leaves = new Map<string, BrowserCard>();
+    for (const card of allCards) {
+      if (!selected.has(card.id)) continue;
+      for (const leaf of isLeafSelection(selected) ? [viewedPage(card)] : pagesOf([card])) leaves.set(leaf.id, leaf);
+    }
+    return [...leaves.values()];
+  }, [viewing, viewed, frozen, selected, allCards]);
   // 列表重读期间选中的图暂时不在已读卡片里：沿用这组选择上次读到的卡片，面板不变空，等修剪选择后再定。
   const lastSelection = useRef<{ selected: ReadonlySet<string>; cards: BrowserCard[] } | null>(null);
   if (!viewing && readCards.length) lastSelection.current = { selected, cards: readCards };
   const selectedCards =
-    viewing || readCards.length
+    frozen || viewing || readCards.length
       ? readCards
       : lastSelection.current && sameInspectorContent(lastSelection.current.selected, selected)
         ? lastSelection.current.cards
@@ -98,14 +107,16 @@ export function useWorkspaceInspector({
   const selectionLibrary =
     workspaceScope.kind === "library"
       ? workspaceScope.libraryId
-      : soleLibrary &&
-          selectedCards.every((card) => card.sources?.length === 1 && card.sources[0].libraryId === soleLibrary)
-        ? soleLibrary
-        : null;
-  const eligible = selected.size > 0 && selectionLibrary !== null;
+      : frozen
+        ? frozen.soleLibrary
+        : soleLibrary &&
+            selectedCards.every((card) => card.sources?.length === 1 && card.sources[0].libraryId === soleLibrary)
+          ? soleLibrary
+          : null;
+  const eligible = (frozen?.count ?? selected.size) > 0 && selectionLibrary !== null;
   // 选中一张在几个图库各有一份的图时，详情面板显示它的来源整理（卡片上的来源按钮同样可打开）。
   const selectedSourceCard =
-    !eligible && selected.size === 1
+    !eligible && (frozen?.count ?? selected.size) === 1
       ? (selectedCards.find((card) => card.sources?.length && card.libraryId && card.imageId) as
           | SourcesCard
           | undefined)
@@ -203,6 +214,7 @@ export function useWorkspaceInspector({
   }, [inspectorOpen, closeInspector, onInspectorShown]);
 
   return {
+    frozen,
     selected,
     selectionLibrary,
     selectedCards,

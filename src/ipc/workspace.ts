@@ -65,13 +65,6 @@ export function catalogImageTags(libraryId: string, imageId: string, lang: strin
 export function workspaceBrowse(query: WorkspaceQuery, safeMode: boolean): Promise<WorkspacePage> {
   return commands.workspace.workspaceBrowse({ query, safeMode });
 }
-export function workspaceSelectAll(
-  query: WorkspaceQuery,
-  safeMode: boolean,
-  selectedIds?: string[],
-): Promise<WorkspaceCard[]> {
-  return commands.workspace.workspaceSelectAll({ query, safeMode, selectedIds });
-}
 export function workspaceStatus(safeMode: boolean): Promise<WorkspaceStatus> {
   return commands.workspace.workspaceStatus({ safeMode });
 }
@@ -109,12 +102,13 @@ export async function workspaceSelectionActionChunk(
   safeMode: boolean,
   cursor: SelectionCursor | null,
   limit: number,
+  libraryId?: string,
 ): Promise<ActionChunk> {
   const chunk = Promise.withResolvers<ActionChunk>();
   const onChunk = new Channel<ActionChunk>(chunk.resolve);
   const [page] = await Promise.all([
     chunk.promise,
-    commands.workspace.workspaceSelectionActionChunk({ handle, safeMode, cursor, limit, onChunk }),
+    commands.workspace.workspaceSelectionActionChunk({ handle, safeMode, cursor, limit, onChunk, libraryId }),
   ]);
   return page;
 }

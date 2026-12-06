@@ -197,6 +197,35 @@ pub fn add_to_reference_group<R: tauri::Runtime>(
     Some(result)
 }
 
+pub(crate) fn add_reference_batch<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    group_id: &str,
+    pins: Vec<kinshoko_core::desktop::SavedPin>,
+    centres: Vec<Option<(i32, i32)>>,
+) -> Option<Result<(), CommandError>> {
+    let state = app.try_state::<DesktopState>()?;
+    let result = (|| -> Result<(), kinshoko_core::reference_groups::GroupError> {
+        let _groups = lock(&state.groups);
+        let mut store = lock(&state.store);
+        let desk = store.desk();
+        if desk.add_members(group_id, &pins)?.is_none() {
+            let mut others: Vec<_> = desk.pins().iter().map(|p| p.rect()).collect();
+            let mut history = lock(&state.history);
+            for (mut pin, centre) in pins.into_iter().zip(centres) {
+                pins::place_around(&mut pin, centre, &others);
+                others.push(pin.rect());
+                desk.pin(pin, &mut history)?;
+            }
+            state.dirty.store(true, Ordering::Relaxed);
+        }
+        Ok(())
+    })();
+    if result.is_ok() {
+        publish(app, AppNotice::DeskChanged);
+    }
+    Some(result.map_err(CommandError::from))
+}
+
 pub fn init() -> TauriPlugin<Wry> {
     Builder::new("desktop")
         .invoke_handler(command_registry!(desktop, command_handler))

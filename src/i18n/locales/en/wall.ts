@@ -65,6 +65,8 @@ const wall: Translation<typeof zh> = {
     pinLimit_one: "Pins up to {{count, number}} image at a time",
     pinLimit_other: "Pins up to {{count, number}} images at a time",
     organizeFailed: "Not finished: {{error}}",
+    selectionSkipped_one: "Skipped {{count, number}} unavailable image",
+    selectionSkipped_other: "Skipped {{count, number}} unavailable images",
     librariesNotOrganized: "Some libraries weren't updated. {{failures}}",
     librariesNotAddedToGroup: "Some libraries weren't added to the reference group. {{failures}}",
     librariesNotDeleted: "Some libraries weren't fully deleted. {{failures}}",

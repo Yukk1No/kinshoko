@@ -34,6 +34,28 @@ fn card(id: u32, library: &str, copies: usize) -> WorkspaceCard {
 }
 
 #[test]
+fn chunks_fill_with_online_targets_after_offline_rows() {
+    let mut frozen = FrozenSelection::default();
+    for (id, library) in ["offline", "offline", "online", "offline", "online"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut row = card(id as u32, library, 1);
+        if library == "offline" {
+            row.sources[0].unavailable = Some(crate::error_projection::Failure::system("offline"));
+        }
+        frozen.push_row(row).unwrap();
+    }
+    let first = frozen.view().chunk(None, 1).unwrap();
+    assert_eq!(first.skipped, 2);
+    assert_eq!(first.targets[0].image_id, "2");
+    let second = frozen.view().chunk(Some(first.next.unwrap()), 1).unwrap();
+    assert_eq!(second.skipped, 1);
+    assert_eq!(second.targets[0].image_id, "4");
+    assert!(second.next.is_none());
+}
+
+#[test]
 fn freezing_the_same_rows_keeps_each_handles_membership_independent() {
     let mut template = FrozenSelection::default();
     template.push_row(card(7, "a", 1)).unwrap();
@@ -47,95 +69,42 @@ fn freezing_the_same_rows_keeps_each_handles_membership_independent() {
 }
 
 #[test]
-fn selection_tokens_round_trip_as_uuid_strings() {
-    let handle = SelectionHandle::new();
-    let cursor = SelectionCursor(handle);
-    let wire = serde_json::to_value(handle).unwrap();
-    assert_eq!(wire.as_str().unwrap().len(), 32);
-    assert_eq!(
-        serde_json::from_value::<SelectionHandle>(wire.clone()).unwrap(),
-        handle
-    );
-    assert_eq!(serde_json::to_value(cursor).unwrap(), wire);
-    assert_eq!(
-        serde_json::from_value::<SelectionCursor>(wire).unwrap(),
-        cursor
-    );
-    assert!(serde_json::from_str::<SelectionHandle>(r#""broken""#).is_err());
-}
-
-#[test]
-fn seeded_selections_keep_the_handle_across_edits_and_report_page_membership() {
+fn reproject_excludes_images_removed_from_the_current_folder() {
     let f = Fixture::new();
     let library = f.library("a");
-    for red in 1..=4 {
-        f.import(&library, red);
-    }
-    let s = &f.session;
-    let grant = s.grant();
-    let query = Fixture::query();
-    let range = s
-        .freeze_selection_from(
-            grant,
-            &query,
-            SelectionSeed::Range {
-                anchor: 2,
-                target: 1,
-            },
+    let ids = [f.import(&library, 1), f.import(&library, 2)];
+    let folder = library.create_folder("current", None).unwrap();
+    library
+        .edit(
+            &ids,
+            &[ImageEdit::AddToFolder {
+                folder_id: folder.clone(),
+            }],
         )
         .unwrap();
-    assert_eq!(range.count, 2);
-    let id = s
-        .resolve_for_action(grant, range.handle, None, 1, |c| {
-            c.targets[0].content_id.clone()
-        })
-        .unwrap();
-    let one = s
-        .freeze_selection_from(
-            grant,
-            &query,
-            SelectionSeed::Ids {
-                ids: vec![id.clone()],
-            },
+    let mut query = Fixture::query();
+    query.scope = WorkspaceScope::Library {
+        library_id: library.info().id.clone(),
+        scope: crate::library::BrowseScope::Folder { id: folder.clone() },
+    };
+    let grant = f.session.grant();
+    let handle = f.session.freeze_selection(grant, &query).unwrap();
+    library
+        .edit(
+            &ids[..1],
+            &[ImageEdit::RemoveFromFolder { folder_id: folder }],
         )
         .unwrap();
-    assert_eq!(one.count, 1);
-    let replaced = s
-        .mutate_selection(
-            grant,
-            one.handle,
-            SelectionMutation::Range {
-                revision: one.revision,
-                anchor: 0,
-                target: 3,
-                edit: RangeEdit::Replace,
-            },
-        )
+    let next = f
+        .session
+        .mutate_selection(grant, handle, SelectionMutation::Reproject)
         .unwrap();
-    assert_eq!((replaced.handle, replaced.count), (one.handle, 4));
-    let removed = s
-        .mutate_selection(
-            grant,
-            one.handle,
-            SelectionMutation::Sources {
-                excluded: vec![id.clone()],
-                included: vec![],
-            },
-        )
+    assert_eq!(next.count, 1);
+    let chunk = f
+        .session
+        .resolve_for_action(grant, next.handle, None, 2, |c| c)
         .unwrap();
-    let page = s.selection_page(grant, one.handle, &[id], &[0, 3]).unwrap();
-    assert_eq!(page.summary, removed);
-    assert_eq!(page.ids, [false]);
-    assert_eq!(page.rows, [true, true]);
-    let kept = s
-        .mutate_selection(grant, one.handle, SelectionMutation::Reproject)
-        .unwrap();
-    assert_ne!(kept.handle, one.handle);
-    assert_eq!(kept.count, 3);
-    assert!(matches!(
-        s.selection_page(grant, one.handle, &[], &[]),
-        Err(WorkspaceLensError::CursorExpired)
-    ));
+    assert_eq!(chunk.targets[0].image_id, ids[1]);
 }
 
 #[test]
@@ -188,13 +157,13 @@ fn stack_range_targets_all_pages_and_leaf_delta_only_the_viewed_page() {
     assert_eq!(view.summary().sole_library.as_deref(), Some("a"));
 }
 
-struct Fixture {
+pub(super) struct Fixture {
     dir: tempfile::TempDir,
-    session: crate::WorkspaceSession,
+    pub(super) session: crate::WorkspaceSession,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let app = dir.path().join("app");
         let search = CatalogSearch::new(
@@ -210,7 +179,7 @@ impl Fixture {
         Self { dir, session }
     }
 
-    fn library(&self, name: &str) -> std::sync::Arc<crate::Library> {
+    pub(super) fn library(&self, name: &str) -> std::sync::Arc<crate::Library> {
         let root = self.dir.path().join(name);
         let library = self
             .session
@@ -220,7 +189,7 @@ impl Fixture {
         library
     }
 
-    fn import(&self, library: &crate::Library, red: u8) -> String {
+    pub(super) fn import(&self, library: &crate::Library, red: u8) -> String {
         let path = self.dir.path().join(format!("{red}.png"));
         RgbaImage::from_pixel(2, 2, Rgba([red, 3, 4, 255]))
             .save(&path)
@@ -235,7 +204,7 @@ impl Fixture {
             .into()
     }
 
-    fn query() -> WorkspaceQuery {
+    pub(super) fn query() -> WorkspaceQuery {
         WorkspaceQuery {
             scope: Default::default(),
             conditions: Default::default(),
@@ -436,6 +405,19 @@ fn offline_display_source_counts_as_skipped_and_never_retargets_a_copy() {
     assert_eq!((chunk.targets.len(), chunk.skipped), (1, 1));
     assert_eq!(chunk.targets[0].library_id, b.info().id);
     assert_ne!(chunk.targets[0].image_id, image_id);
+    let destination = f
+        .session
+        .resolve_action_in(grant, handle, None, 2, Some(&b.info().id), |c| c)
+        .unwrap();
+    assert_eq!(destination.targets.len(), 2);
+    assert!(
+        destination
+            .targets
+            .iter()
+            .all(|t| t.library_id == b.info().id)
+    );
+    assert_eq!(destination.skipped, 0);
+    assert!(destination.next.is_none());
 }
 
 #[test]

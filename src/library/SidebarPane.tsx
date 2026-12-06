@@ -7,6 +7,7 @@ import type { FolderNode } from "../bindings/FolderNode";
 import type { Sidebar } from "../bindings/Sidebar";
 import { createFolder, deleteFolder, editImages, moveFolder, renameFolder, restoreFolder } from "../ipc";
 import { DRAG_IMAGE_SOURCES, DRAG_IMAGES } from "../wall/Wall";
+import { acceptsFrozen, dropFrozen, useFrozenOwner } from "../workspace/frozenConsumers";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
 import { Folder, FolderPlus, FolderUp, FolderX, Inbox, Pencil } from "kubai-icons-react/line";
 import { ContextMenu } from "@base-ui/react/context-menu";
@@ -65,7 +66,7 @@ const inTree = (nodes: FolderNode[], id: string): boolean =>
   nodes.some((node) => node.id === id || inTree(node.children, id));
 
 /** 图片墙上的图拖过来（文件夹自己的拖动用指针事件，见 folderDrag.ts）。 */
-export const acceptsDrag = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_IMAGES);
+export const acceptsDrag = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_IMAGES) || acceptsFrozen(e);
 
 /**
  * 一个图库在侧栏里展开后的内容（方案 D）：未归类与文件夹树，计数只算可见的图。
@@ -88,6 +89,7 @@ export function SidebarPane({
   onCreatingDone,
 }: Props) {
   const { t } = useTranslation("library");
+  const frozen = useFrozenOwner();
   const canActOnSelection = useCanActOnSelection();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -174,6 +176,7 @@ export function SidebarPane({
     setDropTarget(null);
     if (!canActOnSelection() || typeof e.dataTransfer?.getData !== "function") return;
     try {
+      if (dropFrozen(e, frozen, libraryId, folderId)) return;
       const images = droppedImages(e, libraryId);
       if (images.length) void run(editImages(libraryId, images, [{ kind: "addToFolder", folderId }]));
     } catch (error) {

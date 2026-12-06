@@ -9,7 +9,6 @@ import {
   clearSelection,
   clickSelection,
   emptySelectionModel,
-  moveSelection,
   selectAllSelection,
   type SelectionModel,
 } from "../../ui/selectionModel";
@@ -242,6 +241,19 @@ export function useWallInteractions<T extends WallItem>({
       if (!sel) return;
       const apply = change ?? sel.onSelectionChange;
       const state = interactionRef.current;
+      const { position } = liveRef.current;
+      const target = position.get(id);
+      const anchor =
+        e.shiftKey && state.selectionModel.anchor !== null ? position.get(state.selectionModel.anchor) : undefined;
+      const additive = e.ctrlKey || e.metaKey;
+      if (
+        target !== undefined &&
+        (anchor !== undefined || additive) &&
+        sel.onSpan?.(anchor ?? target, target, anchor === undefined ? "toggle" : additive ? "include" : "replace")
+      ) {
+        if (anchor === undefined) state.selectionModel = anchorSelection(state.selectionModel, id);
+        return;
+      }
       const next = clickSelection(state.selectionModel, curIds, sel.selected, id, e);
       state.selectionModel = next.model;
       apply(next.selected);
@@ -282,6 +294,8 @@ export function useWallInteractions<T extends WallItem>({
     const { selection: sel, trayIds: curTrayIds } = liveRef.current;
     if (!sel) return false;
     if (![...sel.selected].some((id) => curTrayIds.has(id))) return false;
+    const tray = liveRef.current.tray;
+    if (tray && sel.onSpan?.(tray.at, tray.at + tray.count - 1, "exclude")) return true;
     sel.onSelectionChange(withoutTray(sel.selected, false));
     return true;
   }, [withoutTray]);
@@ -382,9 +396,9 @@ export function useWallInteractions<T extends WallItem>({
         const to = curIds[neighbour(curLayout, curPos.get(id) ?? -1, dir)];
         if (!to || to === id) return;
         const state = interactionRef.current;
-        const next = moveSelection(state.selectionModel, curIds, sel.selected, id, to, e);
-        state.selectionModel = next.model;
-        sel.onSelectionChange(next.selected);
+        if (e.shiftKey && !curPos.has(state.selectionModel.anchor ?? ""))
+          state.selectionModel = anchorSelection(state.selectionModel, id);
+        selectById(to, e);
         reveal(to);
         return;
       }
@@ -488,8 +502,10 @@ export function useWallInteractions<T extends WallItem>({
         }
       } else if (keymapRegistry.matches("wall.selectAll", e.nativeEvent)) {
         e.preventDefault();
-        if (inTray) sel.onSelectionChange(new Set(curIds.filter((id) => curTrayIds.has(id))));
-        else selectAll();
+        if (inTray && curTray) {
+          if (!sel.onSpan?.(curTray.at, curTray.at + curTray.count - 1, "replace"))
+            sel.onSelectionChange(new Set(curIds.filter((id) => curTrayIds.has(id))));
+        } else selectAll();
       } else if (isMenuKey(e) && e.target === e.currentTarget && sel.hasContextMenu) {
         e.preventDefault();
         openMenuAt(e.currentTarget);

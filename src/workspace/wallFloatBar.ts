@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
 import type { BrowseScope } from "../bindings/BrowseScope";
+import type { SelectionSummary } from "../bindings/SelectionSummary";
 import type { WallFloats } from "../wall/WallFloats";
 import type { WallMenuActions } from "../wall/WallMenu";
 import type { useWorkspaceInspector } from "./useWorkspaceInspector";
@@ -9,6 +10,7 @@ import type { useWorkspaceInspector } from "./useWorkspaceInspector";
 type Inspector = ReturnType<typeof useWorkspaceInspector>;
 
 export function wallFloatBar({
+  frozen,
   inspected,
   hidden,
   viewerOpen,
@@ -23,6 +25,7 @@ export function wallFloatBar({
   selectedCards,
   wallActions,
 }: {
+  frozen?: SelectionSummary;
   inspected: Inspector["inspected"];
   hidden: boolean;
   viewerOpen: boolean;
@@ -37,6 +40,24 @@ export function wallFloatBar({
   selectedCards: Inspector["selectedCards"];
   wallActions: WallMenuActions;
 }): ComponentProps<typeof WallFloats>["bar"] {
+  if (frozen && !hidden && !viewerOpen && !inspected && frozen.count > 1) {
+    return {
+      libraryId: selectionLibrary,
+      scope,
+      ids: [],
+      count: frozen.count,
+      selectionIsCurrent,
+      onClear,
+      reloadKey,
+      onError,
+      safeMode: safe,
+      frozenActions: {
+        folderLibrary: frozen.libraries.length === 1 ? frozen.libraries[0].libraryId : null,
+        edit: (edits, clear) => wallActions.edit([], edits, clear),
+        purge: () => wallActions.purge([]),
+      },
+    };
+  }
   return inspected !== null || hidden || viewerOpen
     ? null
     : selectionLibrary !== null

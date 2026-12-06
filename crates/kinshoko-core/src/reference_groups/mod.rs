@@ -58,6 +58,14 @@ pub use resolve::{
 pub use trash::DeletedGroup;
 pub use usage::{GroupUsage, ReferenceGroupUsage};
 
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct GroupAddReceipt {
+    pub added: usize,
+    #[ts(as = "Vec<crate::library_batch::LibraryBatchFailure<ErrorKind>>")]
+    pub failures: Vec<crate::library_batch::LibraryBatchFailure<Failure>>,
+}
+
 const FORMAT: &str = "kinshoko.reference-group";
 const FORMAT_VERSION: u32 = 1;
 /// 有组内截图成员的参考组按这一版写：旧版本读到时提示升级，而不是“已损坏”。

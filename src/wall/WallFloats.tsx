@@ -62,8 +62,10 @@ export function WallFloats({
   const collapsed = bar !== null;
   const compact = selectionBarCompact(wallWidth, widths.full);
   const barWidth = compact ? widths.compact : widths.full;
-  const onWidth = (width: number, compactBar: boolean) =>
-    setWidths((w) => (compactBar ? { ...w, compact: width } : { ...w, full: width }));
+  const onWidth = (width: number, compactBar: boolean) => {
+    const key = compactBar ? "compact" : "full";
+    setWidths((w) => (w[key] === width ? w : { ...w, [key]: width }));
+  };
   const cornerLeft = wallWidth - cornerRight - KNOB;
   const place = selectionBarPlacement({ wallWidth, barWidth, cornerLeft });
   const hideCorner = collapsed && wallWidth > 0 && barWidth > 0 && place.hideCorner;
@@ -86,7 +88,9 @@ export function WallFloats({
         {density && <DensityIsland {...density} collapsed={collapsed} rise={rise} onRising={setRising} />}
       </motion.div>
       <AnimatePresence>
-        {bar && <SelectionBar key="selbar" {...bar} left={place.left} compact={compact} onWidth={onWidth} />}
+        {bar && (
+          <SelectionBar key="selbar" {...bar} left={place.left + barWidth / 2} compact={compact} onWidth={onWidth} />
+        )}
       </AnimatePresence>
     </>
   );
@@ -142,7 +146,6 @@ function useNoticeAnchor(
       root.setProperty("--k-notice-bottom", `${anchor.bottom}px`);
       root.setProperty("--k-notice-max", `${anchor.maxWidth}px`);
     };
-    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(host);
     if (inspectorElement) observer.observe(inspectorElement);

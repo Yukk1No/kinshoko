@@ -1,3 +1,7 @@
+import { FrozenContext } from "../workspace/frozenConsumers";
+import { frozenFixture } from "../workspace/frozenSelection.fixtures";
+import { FrozenSelection } from "../workspace/frozenSelection";
+import { workspaceCard } from "../test/workspacePage";
 import { expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { fakeBackend } from "../test/backend";
@@ -200,6 +204,54 @@ it("把图拖进任一图库的文件夹，放入的是这张图在那个图库�
   await settle();
   expect(calls()).toEqual([
     { command: "edit", args: { libraryId: "A", ids: ["a-1"], edits: [{ kind: "addToFolder", folderId: "A-child" }] } },
+  ]);
+});
+
+it("resolves an opaque drag in the destination library and ignores a retired drag", async () => {
+  const source = workspaceCard({ id: "shared", width: 20, height: 20 }, "B");
+  source.sources.push({ ...source.sources[0], libraryId: "A", imageId: "copy-in-a" });
+  const backend = fakeBackend.typed({
+    workspace_directories: directories,
+    workspace_edit_sources: [],
+    ...frozenFixture(() => [source]),
+  });
+  const owner = new FrozenSelection();
+  await owner.freeze(
+    {
+      scope: { kind: "all" },
+      cursor: null,
+      conditions: { conditions: [] },
+      knownPlaceholders: [],
+      stackSets: false,
+      limit: 500,
+    },
+    false,
+    () => ["shared"],
+    () => true,
+  );
+  await loaded(
+    render(
+      <FrozenContext value={owner}>
+        <WorkspacePane {...props} scope={inA({ kind: "all" })} />
+      </FrozenContext>,
+    ),
+  );
+  const folder = within(section("A")).getByRole("button", { name: "动作（1 张）" });
+  const dataTransfer = {
+    types: ["application/x-kinshoko-frozen-selection"],
+    getData: () => owner.snapshot()!.summary.revision,
+  };
+  fireEvent.drop(folder, { dataTransfer: { ...dataTransfer, getData: () => "retired" } });
+  fireEvent.drop(folder, { dataTransfer });
+  await settle();
+  expect(backend.calls("workspace_selection_action_chunk")).toHaveLength(1);
+  expect(backend.calls("workspace_edit_sources")).toMatchObject([
+    {
+      args: {
+        targets: [{ contentId: "shared", imageId: "copy-in-a", libraryId: "A" }],
+        edits: [{ kind: "addToFolder", folderId: "A-child" }],
+      },
+    },
   ]);
 });
 

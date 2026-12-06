@@ -58,6 +58,7 @@ mod tests {
                 None,
                 1,
                 tauri::ipc::Channel::new(|_| panic!("stale chunk sent")),
+                None,
             )
             .await
             .unwrap_err();

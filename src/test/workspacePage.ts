@@ -64,13 +64,3 @@ export function wallPage(
     status: { revision, libraries: [] },
   };
 }
-
-/** Binary selection frame returned by the fake Tauri boundary. */
-export async function selectionFrame(
-  cards: WorkspaceCard[] | Promise<WorkspaceCard[]>,
-  next: [number, number] | null = null,
-) {
-  const leaves = (await cards).flatMap((card) => card.set?.pages ?? [card]);
-  const stream = new Response(JSON.stringify([next, [], leaves])).body!.pipeThrough(new CompressionStream("gzip"));
-  return new Response(stream).arrayBuffer();
-}

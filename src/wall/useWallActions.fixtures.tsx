@@ -35,7 +35,7 @@ export function setupWallActions() {
 
 export let api: WallMenuActions;
 export function Harness(options: Partial<WallActionsOptions>) {
-  const { actions, dialogs } = useWallActions({
+  const { actions, frozenActions, dialogs } = useWallActions({
     safe: false,
     selectionIsCurrent: () => true,
     onOpen: () => {},
@@ -51,7 +51,7 @@ export function Harness(options: Partial<WallActionsOptions>) {
     importClipboard: async () => {},
     ...options,
   });
-  api = actions;
+  api = options.frozen ? frozenActions : actions;
   return <>{dialogs}</>;
 }
 export const named = (id: string, libraryId: string, libraryName: string): BrowserCard =>

@@ -22,6 +22,8 @@ export const EXCEPTIONS = {
     file_drop_ack: "由主窗口的 WebView2 初始化脚本调用",
   },
   library: {
+    workspace_select_all: "benchmarks/wall/native.mjs uses the historical full-selection baseline",
+    workspace_selection_chunk: "ci-app.yml detects the chunk baseline used by benchmarks/wall/native.mjs",
     switch_library: "仅 e2e 使用",
   },
   desktop: {

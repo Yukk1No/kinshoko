@@ -34,6 +34,7 @@ import { usePrefetchThumbnails } from "./usePrefetchThumbnails";
 import { thumbnailTier } from "./thumbnailTier";
 import { useWallCaptureSources } from "./useWallCaptureSources";
 import { errorText } from "../ipc";
+import { dragFrozen } from "../workspace/frozenConsumers";
 import { useWallSelectAll } from "./useWallSelectAll";
 import {
   buildLibraryDragPayload,
@@ -70,7 +71,7 @@ export function Wall({
   selected,
   onSelectionChange,
   onSelectAllStart,
-  selectAllSnapshot,
+  frozenSelection,
   onOpenImage,
   viewerOpen,
   menu,
@@ -133,6 +134,7 @@ export function Wall({
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const selection = useWallSelectAll({
+    total: total === null ? null : total + stacked,
     query: { scope: workspaceScope, conditions, cursor, stackSets },
     safeMode,
     pager,
@@ -143,7 +145,7 @@ export function Wall({
     viewerOpen,
     onSelectionChange,
     onSelectAllStart,
-    selectAllSnapshot,
+    frozenSelection,
     onError: onError ?? ((error) => setError(errorText(error))),
   });
   const loadMoreRef = useRef<() => void>(() => {});
@@ -193,8 +195,7 @@ export function Wall({
     shownCards,
     publishCards,
     preservedIds: selectedRef,
-    missingSelection: selection.missingSelection,
-    revalidateSelection: selection.revalidate,
+    syncSelection: selection.page,
     releasePage,
     reloadKey,
     loadMoreRef,
@@ -218,6 +219,15 @@ export function Wall({
 
   const { onViewportChange: handleViewportChange, limitWhile } = usePrefetchThumbnails({ cards: shown, thumbnailPx });
 
+  const viewport = selection.viewport;
+  const onViewportChange = useCallback(
+    (info: Parameters<typeof viewport>[0]) => {
+      handleViewportChange(info);
+      viewport(info);
+    },
+    [handleViewportChange, viewport],
+  );
+
   useReleaseLanding({
     releaseDue,
     safeMode,
@@ -239,7 +249,14 @@ export function Wall({
     const { pending, target } = menuCapture;
     setMenuCapture(
       pending?.picked === selected && target.kind === "cards" && selected.has(target.cards[0].id)
-        ? { target: { ...target, cards: selection.actionCards(target.cards) }, selected }
+        ? {
+            target: {
+              ...target,
+              count: selection.frozen.snapshot()?.summary.count,
+              cards: selection.actionCards(target.cards),
+            },
+            selected,
+          }
         : null,
     );
   }
@@ -403,7 +420,7 @@ export function Wall({
         anchorStorageKey={storeKey}
         mapStoredAnchor={(anchor) => storableAnchor(anchor, shownRef.current, tray, trayIds)}
         suspended={viewerOpen}
-        onViewportChange={handleViewportChange}
+        onViewportChange={onViewportChange}
         tray={
           tray
             ? {
@@ -420,6 +437,7 @@ export function Wall({
         selection={{
           selected,
           onSelectionChange: selection.select,
+          onSpan: selection.span,
           preserveTraySelection: selection.preserveTraySelection,
           onSelectAll: () => selection.selectAll(limitWhile),
           canActOnSelection: selection.canActOnSelection,
@@ -434,7 +452,12 @@ export function Wall({
             const cards = target.items.map((item) => item.card);
             const fromSelection = selected.has(cards[0].id);
             setMenuCapture({
-              target: { kind: "cards", cards: selection.actionCards(cards), point: target.point },
+              target: {
+                kind: "cards",
+                cards: selection.actionCards(cards),
+                count: fromSelection ? selection.frozen.snapshot()?.summary.count : undefined,
+                point: target.point,
+              },
               selected: fromSelection ? selected : undefined,
               pending: fromSelection ? selection.pendingSelectAll() : null,
             });
@@ -443,7 +466,13 @@ export function Wall({
             dragMode === "disabled"
               ? undefined
               : (dragged, e) =>
-                  buildLibraryDragPayload(selection.actionCards(dragged.map((item) => item.card)), workspaceScope, e),
+                  frozenSelection?.snapshot()?.members.has(dragged[0]?.id)
+                    ? dragFrozen(e, frozenSelection)
+                    : buildLibraryDragPayload(
+                        selection.actionCards(dragged.map((item) => item.card)),
+                        workspaceScope,
+                        e,
+                      ),
           onItemKeyDown: (item, e, resolve) =>
             handleLibraryCardKey(item.card, e, (id) => selection.actionCards(resolve(id).map((x) => x.card)), {
               scope,
@@ -479,8 +508,8 @@ export function Wall({
           label={
             activeMenuTarget.kind === "blank"
               ? t("menu.blankLabel")
-              : activeMenuTarget.cards.length > 1
-                ? t("menu.cardsLabel", { count: activeMenuTarget.cards.length })
+              : (activeMenuTarget.count ?? activeMenuTarget.cards.length) > 1
+                ? t("menu.cardsLabel", { count: activeMenuTarget.count ?? activeMenuTarget.cards.length })
                 : t("menu.cardLabel")
           }
           width={232}
