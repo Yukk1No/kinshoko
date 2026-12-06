@@ -10,9 +10,9 @@
 
 use std::collections::BTreeSet;
 
-use rusqlite::Connection;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension};
 
 use super::{BrowseScope, Error, Library, store};
 use crate::library::ContentRating;
@@ -62,10 +62,11 @@ impl MatchIds {
 }
 
 /// Dense library sequences need one byte per image for all four rating masks.
+#[derive(Clone)]
 pub(crate) struct RatingIndex {
     first: i64,
     masks: Vec<u8>,
-    live: crate::search::fast_hash::FastMap<String, i64>,
+    live: Arc<crate::search::fast_hash::FastMap<String, i64>>,
     counts: [usize; 4],
     // Fingerprints compose for a union of disjoint grades. Moving a source
     // between two selected grades keeps the same query membership.
@@ -84,34 +85,82 @@ fn combine(proof: &mut [u8; 32], other: &[u8; 32]) {
 }
 
 impl RatingIndex {
-    pub(super) fn new(images: &[super::provider::ProviderImage]) -> Option<Self> {
-        // Inventories arrive newest sequence first. Older databases with far
-        // apart sequence numbers keep the indexed SQL path.
-        let first = images.last().map_or(0, |i| i.seq);
-        let last = images.first().map_or(0, |i| i.seq);
+    fn empty(first: i64, last: i64, len: usize) -> Option<Self> {
+        // Older files with far apart sequences keep the exact ID-set path.
         let span = usize::try_from(last.checked_sub(first)?.checked_add(1)?).ok()?;
-        if span > images.len().saturating_mul(4).max(64) {
+        if span > len.saturating_mul(4).max(64) {
             return None;
         }
-        let mut index = Self {
+        Some(Self {
             first,
             masks: vec![0; span],
             live: Default::default(),
             counts: [0; 4],
             proofs: [[0; 32]; 4],
-        };
+        })
+    }
+
+    fn from_inventory(images: &[super::provider::ProviderImage]) -> Option<Self> {
+        let mut index = Self::empty(
+            images.last().map_or(0, |i| i.seq),
+            images.first().map_or(0, |i| i.seq),
+            images.len(),
+        )?;
         for image in images {
             if image.deleted {
                 continue;
             }
-            index.live.insert(image.id.clone(), image.seq);
-            if let Some(rank) = image.effective_rating() {
-                index.counts[rank.rank() as usize] += 1;
-                index.masks[(image.seq - first) as usize] = 1 << rank.rank();
-                include_identity(&mut index.proofs[rank.rank() as usize], &image.id);
-            }
+            index.insert(image.id.clone(), image.seq, image.effective_rating());
         }
         Some(index)
+    }
+
+    fn read(conn: &Connection) -> Result<Option<Self>, Error> {
+        let (first, last, len) = conn.query_row(
+            "SELECT coalesce(min(seq),0),coalesce(max(seq),0),count(*) FROM image",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)?)),
+        )?;
+        let Some(mut index) = Self::empty(first, last, usize::try_from(len).unwrap_or(usize::MAX))
+        else {
+            return Ok(None);
+        };
+        let mut stmt =
+            conn.prepare("SELECT id,seq,effective_rank FROM image WHERE deleted_at IS NULL")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            index.insert(
+                row.get(0)?,
+                row.get(1)?,
+                row.get::<_, Option<i64>>(2)?
+                    .and_then(ContentRating::from_rank),
+            );
+        }
+        Ok(Some(index))
+    }
+
+    fn insert(&mut self, id: String, seq: i64, rank: Option<ContentRating>) {
+        self.set_mask(seq, &id, rank);
+        Arc::make_mut(&mut self.live).insert(id, seq);
+    }
+
+    fn set_mask(&mut self, seq: i64, id: &str, rank: Option<ContentRating>) {
+        let slot = &mut self.masks[(seq - self.first) as usize];
+        let new = rank.map_or(0, |r| 1_u8 << r.rank());
+        if *slot == new {
+            return;
+        }
+        if *slot != 0 {
+            let old = slot.trailing_zeros() as usize;
+            self.counts[old] -= 1;
+            include_identity(&mut self.proofs[old], id);
+        }
+        if let Some(rank) = rank {
+            let r = rank.rank() as usize;
+            self.counts[r] += 1;
+            include_identity(&mut self.proofs[r], id);
+        }
+        *slot = new;
     }
 
     pub(crate) fn contains(&self, seq: i64, mask: u8) -> bool {
@@ -146,6 +195,77 @@ impl RatingIndex {
             }
         }
         proof
+    }
+}
+
+pub(super) struct CachedRatings {
+    version: i64,
+    cursor: Option<super::provider::ChangeCursor>,
+    index: Option<Arc<RatingIndex>>,
+}
+
+impl CachedRatings {
+    pub(super) fn from_inventory(
+        version: i64,
+        snapshot: &super::provider::ProviderSnapshot,
+    ) -> Self {
+        Self {
+            version,
+            cursor: snapshot.cursor,
+            index: RatingIndex::from_inventory(&snapshot.images).map(Arc::new),
+        }
+    }
+
+    fn current(
+        slot: &mut Option<Self>,
+        conn: &Connection,
+        version: i64,
+    ) -> Result<Option<Arc<RatingIndex>>, Error> {
+        if let Some(saved) = slot {
+            if saved.version == version {
+                return Ok(saved.index.clone());
+            }
+            if let (Some(previous), Some(prev)) = (&saved.index, saved.cursor)
+                && let Some((cursor, ids)) = super::provider::changes_since(conn, prev)?
+            {
+                let mut index = previous.clone();
+                let mut structural = false;
+                let mut stmt = conn.prepare_cached(
+                    "SELECT seq,effective_rank FROM image WHERE id=?1 AND deleted_at IS NULL",
+                )?;
+                for id in ids {
+                    let row = stmt
+                        .query_row([&id], |r| {
+                            Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))
+                        })
+                        .optional()?;
+                    if index.live_seq(&id) != row.map(|(seq, _)| seq) {
+                        structural = true;
+                        break;
+                    }
+                    if let Some((seq, rank)) = row {
+                        let rank = rank.and_then(ContentRating::from_rank);
+                        let mask = rank.map_or(0, |r| 1_u8 << r.rank());
+                        if index.masks[(seq - index.first) as usize] != mask {
+                            Arc::make_mut(&mut index).set_mask(seq, &id, rank);
+                        }
+                    }
+                }
+                if !structural {
+                    saved.index = Some(index);
+                    saved.cursor = Some(cursor);
+                    saved.version = version;
+                    return Ok(saved.index.clone());
+                }
+            }
+        }
+        let index = RatingIndex::read(conn)?.map(Arc::new);
+        *slot = Some(Self {
+            version,
+            cursor: super::provider::change_cursor(conn)?,
+            index: index.clone(),
+        });
+        Ok(index)
     }
 }
 
@@ -186,15 +306,20 @@ impl Library {
     ) -> Result<(MatchIds, [u8; 32]), Error> {
         use sha2::{Digest, Sha256};
         let filter = single_filter(scope, tree);
-        let index = self
-            .inner
-            .readers
-            .ratings
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .filter(|(at, _)| *at == version)
-            .map(|(_, index)| index.clone());
+        let index = if filter.is_some() {
+            CachedRatings::current(
+                &mut self
+                    .inner
+                    .readers
+                    .ratings
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()),
+                tx,
+                version,
+            )?
+        } else {
+            None
+        };
         if let (Some(SingleFilter::Ratings(mask)), Some(index)) = (&filter, &index) {
             return Ok((
                 MatchIds::Rated {

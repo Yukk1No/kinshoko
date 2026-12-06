@@ -196,7 +196,7 @@ impl Library {
             .ratings
             .lock()
             .unwrap_or_else(|e| e.into_inner()) =
-            filter::RatingIndex::new(&snapshot.images).map(|index| (version, Arc::new(index)));
+            Some(filter::CachedRatings::from_inventory(version, &snapshot));
         Ok(snapshot)
     }
 
@@ -260,7 +260,7 @@ pub(crate) struct ChangeCursor {
     nonce: i64,
 }
 
-fn change_cursor(conn: &rusqlite::Connection) -> Result<Option<ChangeCursor>, Error> {
+pub(super) fn change_cursor(conn: &rusqlite::Connection) -> Result<Option<ChangeCursor>, Error> {
     if !tracks_changes(conn)? {
         return Ok(None);
     }
@@ -316,7 +316,10 @@ fn full_snapshot(conn: &rusqlite::Connection) -> Result<ProviderSnapshot, Error>
     })
 }
 
-fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<ProviderDelta>, Error> {
+pub(super) fn changes_since(
+    conn: &rusqlite::Connection,
+    since: ChangeCursor,
+) -> Result<Option<(ChangeCursor, BTreeSet<String>)>, Error> {
     let Some(cursor) = change_cursor(conn)? else {
         return Ok(None);
     };
@@ -338,13 +341,20 @@ fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<Prov
     if rows != cursor.seq - since.seq || named != rows {
         return Ok(None);
     }
-    let (list_revision, vocabulary_revision) = revisions(conn)?;
     let touched = {
         let mut stmt =
             conn.prepare("SELECT DISTINCT image_id FROM provider_change WHERE seq > ?1")?;
         stmt.query_map([since.seq], |r| r.get(0))?
             .collect::<Result<BTreeSet<String>, _>>()?
     };
+    Ok(Some((cursor, touched)))
+}
+
+fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<ProviderDelta>, Error> {
+    let Some((cursor, touched)) = changes_since(conn, since)? else {
+        return Ok(None);
+    };
+    let (list_revision, vocabulary_revision) = revisions(conn)?;
     let changed = read_images(conn, Some(since.seq))?;
     let total: i64 = conn.query_row("SELECT count(*) FROM image", [], |r| r.get(0))?;
     Ok(Some(ProviderDelta {

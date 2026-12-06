@@ -83,3 +83,44 @@ fn compact_pages_match_sql_for_stacks_duplicates_seals_and_unrated_images() {
         }
     }
 }
+
+#[test]
+fn a_grading_change_patches_membership_and_preserves_frozen_results() {
+    use crate::library::provider::MatchIds;
+    let dir = tempfile::tempdir().unwrap();
+    let lib = crate::Library::create(&dir.path().join("lib"), "A").unwrap();
+    seed(&lib, false);
+    let db = rusqlite::Connection::open(lib.info().root.join(crate::library::DB_FILE)).unwrap();
+    let tree = ConditionTree {
+        conditions: vec![Condition {
+            negate: false,
+            any: vec![Term::Rating {
+                rating: crate::search::RatingLabel {
+                    ratings: vec![ContentRating::General],
+                    r18: false,
+                },
+            }],
+        }],
+    };
+    lib.provider_snapshot().unwrap();
+    let matches = || lib.tracked_matches(&BrowseScope::All, &tree).unwrap();
+    let before = matches();
+    assert!(matches!(before.ids.as_ref(), MatchIds::Rated { .. }));
+    assert_eq!(before.ids.len(), 2);
+    db.execute(
+        "UPDATE image SET rating_manual='sensitive' WHERE id='a'",
+        [],
+    )
+    .unwrap();
+    let after = matches();
+    assert!(matches!(after.ids.as_ref(), MatchIds::Rated { .. }));
+    assert!(before.ids.contains("a"));
+    assert!(!after.ids.contains("a"));
+    assert_ne!(before.fingerprint, after.fingerprint);
+    db.execute("UPDATE image SET note_manual='changed' WHERE id='b'", [])
+        .unwrap();
+    assert_eq!(matches().fingerprint, after.fingerprint);
+    db.execute("UPDATE image SET deleted_at=1 WHERE id='b'", [])
+        .unwrap();
+    assert_eq!(matches().ids.len(), 0);
+}
