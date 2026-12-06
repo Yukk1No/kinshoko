@@ -83,7 +83,7 @@ const actions = () =>
 
 async function show(scope: WorkspaceScope, value = forest(), extra: Partial<Parameters<typeof WorkspacePane>[0]> = {}) {
   fakeBackend({ workspace_directories: value, ...actions() });
-  const view = render(
+  const pane = (props: Partial<Parameters<typeof WorkspacePane>[0]>) => (
     <ToastProvider>
       <WorkspacePane
         status={{ revision: "r", libraries: registrations }}
@@ -94,12 +94,14 @@ async function show(scope: WorkspaceScope, value = forest(), extra: Partial<Para
         onError={onError}
         onMessage={onMessage}
         {...extra}
+        {...props}
       />
-    </ToastProvider>,
+    </ToastProvider>
   );
+  const view = render(pane({}));
   await settle();
   await settle();
-  return view;
+  return { ...view, update: (props: Partial<Parameters<typeof WorkspacePane>[0]>) => view.rerender(pane(props)) };
 }
 const openOn = async (node: HTMLElement, label: string) => {
   fireEvent.contextMenu(node, { clientX: 20, clientY: 20 });
@@ -316,6 +318,27 @@ it("回收站：清空回收站先列出将永久删除的张数，确认后按�
     }),
   );
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+});
+
+it.each(["safe mode", "library", "close window"])("retires an open trash preview on a change of %s", async (change) => {
+  const scope = inA({ kind: "all" });
+  const view = await show(scope, forest(), { safeMode: false });
+  const pending = Promise.withResolvers<{ imageIds: string[]; groups: []; token: string }>();
+  answers["preview_empty_trash"] = pending.promise;
+  const menu = await openOn(screen.getByRole("button", { name: "回收站（人物参考，2 张）" }), "回收站的操作");
+  fireEvent.click(within(menu).getByRole("menuitem"));
+  const dialog = await screen.findByRole("alertdialog");
+  if (change === "safe mode") {
+    await act(async () => pending.resolve({ imageIds: ["x"], groups: [], token: "preview" }));
+    await waitFor(() => expect(dialog.textContent).toContain("1 张图"));
+    view.update({ safeMode: true });
+  } else {
+    if (change === "library") view.update({ scope: { kind: "library", libraryId: "B", scope: { kind: "all" } } });
+    else view.unmount();
+    await act(async () => pending.resolve({ imageIds: ["x"], groups: [], token: "preview" }));
+  }
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(calls.map(({ command }) => command)).toEqual(["preview_empty_trash"]);
 });
 
 it("回收站：空的回收站不能清空；“全部图片”下按图库各给一项", async () => {
