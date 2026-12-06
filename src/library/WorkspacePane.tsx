@@ -353,7 +353,8 @@ export function WorkspacePane({
           safeMode={safeMode}
           emptyTrash={{
             libraryName: emptying.name,
-            view: JSON.stringify([generation, selectedLibrary, status?.revision, forest?.status.revision]),
+            view: JSON.stringify([generation, selectedLibrary]),
+            revision: JSON.stringify([status?.revision, forest?.status.revision]),
           }}
           onDone={() => setEmptying(null)}
           onCancel={() => setEmptying(null)}
