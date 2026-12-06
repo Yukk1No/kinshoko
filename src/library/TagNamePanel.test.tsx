@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CatalogTag } from "../bindings/CatalogTag";
+import type { LibraryTagMapping } from "../bindings/LibraryTagMapping";
 import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
 import { fakeBackend } from "../test/backend";
 import { tipText } from "../test/tip";
@@ -207,7 +208,7 @@ it("lists tags without an external mapping, corrects a source name's language an
     external: [],
     sourceNames: [{ lang: "en", name: "hatsune miku" }],
   };
-  const mapping = {
+  const mapping: LibraryTagMapping = {
     libraryId: "L1",
     localTagId: "local-eagle",
     catalogId: "eagle",
