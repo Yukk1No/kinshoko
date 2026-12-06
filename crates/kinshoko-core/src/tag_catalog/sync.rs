@@ -10,14 +10,23 @@ impl TagCatalog {
     ///
     /// 自上次同步以来词表与目录都没变时不再逐个标签核对，直接读出目录（#335）。
     pub fn synchronize(&mut self, library: &Library) -> Result<CatalogInspection, CatalogError> {
-        if self.is_synchronized(library)? {
-            return self.inspect();
+        self.synchronize_definitions(library)?;
+        self.inspect()
+    }
+
+    pub(crate) fn synchronize_definitions(
+        &mut self,
+        library: &Library,
+    ) -> Result<(), CatalogError> {
+        let input_revision = library.catalog_input_revision()?;
+        if self.matches_input(library, input_revision)? {
+            return Ok(());
         }
         let started = std::time::Instant::now();
         // 不按安全模式过滤（#335）：同步写下的对应关系与视角无关，开着安全模式的可写句柄与总是
         // 不过滤的只读句柄（`ImageGate`）共用一次同步。被藏起的标签由各入口按自己的视角投影掉。
         let vocabulary = library.catalog_vocabulary()?;
-        let vocabulary_revision = vocabulary.revision;
+        let tag_count = vocabulary.tags.len();
         let dependencies = library.tag_definition_dependencies()?;
         let dependency_bindings = dependencies
             .iter()
@@ -173,87 +182,26 @@ impl TagCatalog {
         let synchronized_revision =
             tx.query_row("SELECT value FROM catalog_revision", [], |r| r.get(0))?;
         tx.commit()?;
-        let inspection = if changed && let Some(table) = self.name_defaults.clone() {
-            self.update_name_defaults(&table)?
-        } else {
-            self.inspect()?
-        };
+        if changed && let Some(table) = self.name_defaults.clone() {
+            self.update_name_defaults(&table)?;
+        }
         // 修订号取自同步开始时的词表快照：同步期间词表又变了，下次读仍会重新同步。
         self.remember_synchronized(
             library,
             Synchronized {
                 root: library.info().root.clone(),
-                vocabulary: vocabulary_revision,
+                vocabulary: input_revision,
                 catalog: synchronized_revision,
             },
         )?;
         self.full_synchronizations += 1;
-        crate::diagnostics::took_if_slow(
-            "统一标签目录：同步一个资料库",
-            started,
-            Some(inspection.tags.len()),
-        );
-        Ok(inspection)
-    }
-
-    /// 自上次同步这个资料库以来，它的词表与统一标签目录都没有变化。安全模式不是同步的输入
-    /// （见 [`Library::catalog_vocabulary`]）。
-    ///
-    /// 上次同步记在目录数据库里（#337）：重启后第一次用到也不必整份重新核对。换了程序版本时
-    /// 同步规则可能变了，仍重新同步一次。
-    pub(super) fn is_synchronized(&mut self, library: &Library) -> Result<bool, CatalogError> {
-        let library_id = &library.info().id;
-        if !self.synchronized.contains_key(library_id) {
-            let saved = self
-                .conn
-                .query_row(
-                    "SELECT root,vocabulary,catalog FROM catalog_library_synchronized
-                     WHERE library_id=?1 AND program=?2",
-                    params![library_id, PROGRAM],
-                    |row| {
-                        Ok(Synchronized {
-                            root: std::path::PathBuf::from(row.get::<_, String>(0)?),
-                            vocabulary: row.get(1)?,
-                            catalog: row.get(2)?,
-                        })
-                    },
-                )
-                .optional()?;
-            let Some(saved) = saved else {
-                return Ok(false);
-            };
-            self.synchronized.insert(library_id.clone(), saved);
-        }
-        let last = &self.synchronized[library_id];
-        Ok(last.root == library.info().root
-            && last.vocabulary == library.vocabulary_revision()?
-            && last.catalog == self.revision()?)
-    }
-
-    fn remember_synchronized(
-        &mut self,
-        library: &Library,
-        synchronized: Synchronized,
-    ) -> Result<(), CatalogError> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO catalog_library_synchronized
-             (library_id,root,vocabulary,catalog,program) VALUES (?1,?2,?3,?4,?5)",
-            params![
-                library.info().id,
-                synchronized.root.to_string_lossy(),
-                synchronized.vocabulary,
-                synchronized.catalog,
-                PROGRAM
-            ],
-        )?;
-        self.synchronized
-            .insert(library.info().id.clone(), synchronized);
+        crate::diagnostics::took_if_slow("统一标签目录：同步一个资料库", started, Some(tag_count));
         Ok(())
     }
+
 }
 
-/// 写下同步记录的程序版本（#337）：升级后同步规则可能变了，旧记录不算数。
-const PROGRAM: &str = env!("CARGO_PKG_VERSION");
+mod revision;
 
 #[cfg(test)]
 mod tests;

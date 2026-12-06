@@ -177,7 +177,7 @@ impl Workspace {
             }
             if let Some(library) = readers.get(&registration.id) {
                 // Detached reader only, always unfiltered (see `ImageGate`).
-                catalog.synchronize(library)?;
+                catalog.synchronize_definitions(library)?;
                 // A delta continues only the inventory this same handle read. A replaced
                 // file or a reopened handle starts again from a full read.
                 let prior = previous

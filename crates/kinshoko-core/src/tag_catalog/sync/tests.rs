@@ -105,12 +105,12 @@ fn changing_only_the_view_does_not_resynchronize() {
     assert_eq!(catalog.synchronize(&writable).unwrap(), first);
     assert_eq!(catalog.full_synchronizations, 1);
 
-    // 可写句柄换范围让词表修订号前进：重新核对一次，结果不变。
+    // 可写句柄换范围会改变词表计数，但目录定义没有变动。
     writable
         .set_safe_mode_scope(SafeModeScope::Explicit)
         .unwrap();
     assert_eq!(catalog.synchronize(&writable).unwrap().tags, first.tags);
-    assert_eq!(catalog.full_synchronizations, 2);
+    assert_eq!(catalog.full_synchronizations, 1);
 }
 
 #[test]

@@ -108,6 +108,10 @@ pub(super) fn open_db(path: &Path) -> Result<Connection, Error> {
     )? {
         tx.execute_batch(include_str!("migrations/1072_file_source_fts.sql"))?;
     }
+    if !has_tag_usage(&tx)? {
+        tx.execute_batch(include_str!("tags/counts.sql"))?;
+    }
+    install_catalog_input_revision(&tx)?;
     super::provider_text::index_writer(&tx)?;
     // Same contract as 1037. Reinstalling a lost trigger also writes a barrier row, so no
     // workspace continues across changes the log may have missed.
@@ -140,6 +144,60 @@ pub(super) fn has_search_index(conn: &Connection) -> rusqlite::Result<bool> {
         [],
         |row| row.get(0),
     )
+}
+
+pub(super) fn has_tag_usage(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT count(*)=6 FROM sqlite_schema WHERE type='trigger' AND name IN
+         ('mat_usage_delta','mat_usage_attach','mat_usage_detach','mat_usage_image_insert',
+          'mat_usage_image_delete','mat_usage_image_update')",
+        [],
+        |row| row.get(0),
+    )
+}
+
+// Synchronization consumes definitions and legacy management data. Changes to
+// membership or visibility affect the projected counts, not catalog identity.
+const CATALOG_INPUTS: &[&str] = &[
+    "tag",
+    "tag_name",
+    "tag_external",
+    "tag_alias",
+    "tag_source_name",
+    "tag_merge",
+    "tag_group",
+    "tag_group_member",
+    "personal_approx",
+    "tag_definition_dependency",
+];
+
+pub(super) fn has_catalog_revision(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT count(*)=?1 FROM sqlite_schema WHERE type='trigger' AND name GLOB 'catalog_input_*'",
+        [CATALOG_INPUTS.len() * 3],
+        |row| row.get(0),
+    )
+}
+
+fn install_catalog_input_revision(conn: &Connection) -> rusqlite::Result<()> {
+    if has_catalog_revision(conn)? {
+        return Ok(());
+    }
+    // Negative tokens cannot collide with older persisted vocabulary revisions.
+    const TOKEN: &str = "-1 - (random() & 4611686018427387903)";
+    conn.execute_batch(&format!(
+        "CREATE TABLE IF NOT EXISTS catalog_input_revision(only INTEGER PRIMARY KEY, token INTEGER NOT NULL);
+         INSERT OR REPLACE INTO catalog_input_revision VALUES(1,{TOKEN});"
+    ))?;
+    for table in CATALOG_INPUTS {
+        for op in ["INSERT", "DELETE", "UPDATE"] {
+            conn.execute_batch(&format!(
+                "CREATE TRIGGER IF NOT EXISTS catalog_input_{table}_{op} AFTER {op} ON {table}
+                 BEGIN UPDATE catalog_input_revision SET token={TOKEN}; END;"
+            ))?;
+        }
+    }
+    Ok(())
 }
 
 fn reader(path: &Path) -> Result<Connection, Error> {
