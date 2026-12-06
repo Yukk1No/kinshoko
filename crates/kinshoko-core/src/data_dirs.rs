@@ -159,7 +159,7 @@ pub fn migrate_legacy_with(
     legacy: &LegacyDirs,
     mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
 ) -> Result<Migration, MigrationError> {
-    let staging = staging_dir(target);
+    let staging = migration_staging_dir(target);
     let intact = |source| MigrationError {
         source,
         legacy_intact: true,
@@ -347,7 +347,7 @@ fn has_entries(dir: &Path) -> io::Result<bool> {
 }
 
 /// 迁移时先把旧数据搬进数据根目录旁边的暂存目录，全部到齐后一次改名为数据根目录。
-fn staging_dir(target: &Path) -> PathBuf {
+pub fn migration_staging_dir(target: &Path) -> PathBuf {
     let mut name = target.file_name().unwrap_or_default().to_owned();
     name.push(".migrating");
     target.with_file_name(name)
