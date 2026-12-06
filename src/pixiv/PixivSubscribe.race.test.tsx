@@ -8,7 +8,7 @@ import type { PixivWork } from "../bindings/PixivWork";
 import type { Subscription } from "../bindings/Subscription";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { ToastProvider } from "../ui/Toast";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { PixivHome } from "./PixivHome";
 
 // 订阅名单共享镜像（#741）在订阅页的交错竞态：检查引发的旧读取不能盖掉先完成的退订。
@@ -62,7 +62,7 @@ function stored(s: NewSubscription, id: string): Subscription {
   } as Subscription;
 }
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof fakeBackend.typed>;
 let list: Subscription[];
 
 beforeEach(() => {
@@ -115,7 +115,7 @@ beforeEach(() => {
     }),
     sync: { complete: true, lastFullSyncAt: 1, lastHeadCheckAt: null, running: null, error: null },
   });
-  fake = fakeBackend({
+  fake = fakeBackend.typed({
     workspace_directories: {
       status: { revision: "test", libraries },
       registrationOrder: [],

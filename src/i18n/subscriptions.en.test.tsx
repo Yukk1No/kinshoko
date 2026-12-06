@@ -19,7 +19,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   localStorage.setItem("kinshoko.subscriptions.firstRunSeen", "1");
   mockConvertFileSrc("windows");
-  fakeBackend({ subscriptions: list, subscription_mark_seen: null });
+  fakeBackend.typed({ subscriptions: list, subscription_mark_seen: null });
   await act(async () => {
     await i18n.changeLanguage("en");
   });
@@ -64,7 +64,7 @@ const work = (id: string): PixivWork => {
 
 describe("英文界面：订阅", () => {
   it("订阅页：五个去处、详情面板与订阅设置", async () => {
-    fakeBackend({
+    fakeBackend.typed({
       subscriptions: list,
       subscription_mark_seen: null,
       subscription_browse: { works: [work("1"), work("2")], next: null },

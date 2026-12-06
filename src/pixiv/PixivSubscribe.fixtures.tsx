@@ -7,7 +7,7 @@ import type { PixivWork } from "../bindings/PixivWork";
 import type { Subscription } from "../bindings/Subscription";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { ToastProvider } from "../ui/Toast";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { PixivHome } from "./PixivHome";
 
 // 订阅管理（#461 第 6、7 步）：关注与订阅分开（D3），榜单与收藏夹的就地开关和收进的库，画师页的卡片、批量改库与退订。几处改的是同一份名单。
@@ -102,7 +102,7 @@ function directorySnapshot(safeMode = false) {
   };
 }
 
-export let fake: FakeBackend;
+export let fake: ReturnType<typeof fakeBackend.typed>;
 export let list: Subscription[];
 
 export function setList(next: Subscription[]) {
@@ -131,7 +131,7 @@ beforeEach(() => {
     ),
   ];
   let next = 0;
-  fake = fakeBackend({
+  fake = fakeBackend.typed({
     workspace_directories: {
       status: { revision: "test", libraries },
       registrationOrder: [],

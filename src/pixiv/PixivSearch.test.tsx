@@ -6,7 +6,7 @@ import type { Feed } from "../bindings/Feed";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { Subscription } from "../bindings/Subscription";
 import type { WorksPage } from "../bindings/WorksPage";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { PixivHome } from "./PixivHome";
 import { inspectWork } from "../test/pixiv";
@@ -58,7 +58,7 @@ function artistSubscription(userId: string, name: string): Subscription {
   };
 }
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof fakeBackend.typed>;
 const library = { library: { id: "L", name: "参考库", root: "C:/l" }, unavailable: null };
 
 function renderHome(safe = false) {
@@ -74,7 +74,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
   HTMLElement.prototype.scrollTo = () => {};
-  fake = fakeBackend({
+  fake = fakeBackend.typed({
     subscription_status: {
       enabled: true,
       login: { state: "loggedIn", account: { userId: "1", name: "me", explicit: true } },

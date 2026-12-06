@@ -22,7 +22,7 @@ function Host({ section = "browse", hidden = false }: { section?: Section; hidde
   return <LoginExpiredNotice subscriptions={subscriptions} hidden={hidden} />;
 }
 const serve = (initial: object) => {
-  const backend = fakeBackend({ subscription_status: status(initial), subscription_login: null });
+  const backend = fakeBackend.typed({ subscription_status: status(initial), subscription_login: null });
   return { some: (match: (command: string) => boolean) => backend.calls().some((call) => match(call.command)) };
 };
 

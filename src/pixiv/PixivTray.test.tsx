@@ -5,7 +5,7 @@ import type { WorkPages } from "../bindings/WorkPages";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import { SaveDestinationProvider } from "../library/SaveDestination";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { forgetPageSizes } from "./pageSizes";
 import { PixivHome } from "./PixivHome";
 import { card, prepare, received, selectedPages, type StoredPages, work } from "./PixivCollect.fixtures";
@@ -36,7 +36,7 @@ const pages = (id: string, count: number) =>
 
 const library = { id: "L", name: "参考库", root: "C:/l" };
 const libraries = [{ library, unavailable: null }];
-let fake: FakeBackend;
+let fake: ReturnType<typeof fakeBackend.typed>;
 let stored: StoredPages[];
 let works: PixivWork[];
 
@@ -54,7 +54,7 @@ beforeEach(() => {
     work("9"),
   ];
   const destination: SaveDestination = { libraryId: "L", folderId: null };
-  fake = fakeBackend({
+  fake = fakeBackend.typed({
     workspace_directories: {
       status: { revision: "test", libraries },
       registrationOrder: [],

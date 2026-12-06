@@ -46,7 +46,7 @@ const report: ImportReport = {
 };
 
 function backend() {
-  fakeBackend({
+  fakeBackend.typed({
     recovery: { interrupted: ["D:/图/半张.png"], orphans: ["x"] },
     workspace_directories: () => {
       const registration = { library: { id: "L1", name: "参考", root: "D:/参考" }, unavailable: null };

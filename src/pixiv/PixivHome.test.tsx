@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
-import type { FakeBackend } from "../test/backend";
 import { homeBackend } from "./PixivHome.fixtures";
 import { forgetPageSizes } from "./pageSizes";
 import { PixivHome } from "./PixivHome";
@@ -12,7 +11,7 @@ vi.mock("./imageSize", () => ({ loadImageSize: async () => ({ width: 800, height
 
 // 应用内浏览（#461 第 2 步，#733）：新作与推荐各是一面墙，选择与打开同图片墙，详情面板手动开合，安全模式藏起 R-18。
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof homeBackend>;
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });

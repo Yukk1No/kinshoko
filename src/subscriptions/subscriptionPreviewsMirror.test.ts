@@ -5,7 +5,7 @@ import { useSubscriptionOldImages, useSubscriptionPreviews } from "./subscriptio
 
 describe("订阅概况与旧库图镜像", () => {
   it("同一安全模式的两个消费者共用一次概况读取", async () => {
-    const backend = fakeBackend({ subscription_previews: [] });
+    const backend = fakeBackend.typed({ subscription_previews: [] });
     const first = renderHook(() => useSubscriptionPreviews(false, "s-2", null, 0));
     const second = renderHook(() => useSubscriptionPreviews(false, "s-2", null, 0));
 
@@ -17,7 +17,7 @@ describe("订阅概况与旧库图镜像", () => {
   });
 
   it("订阅 id 串、收图信号与移图计数变化都重读概况", async () => {
-    const backend = fakeBackend({ subscription_previews: [] });
+    const backend = fakeBackend.typed({ subscription_previews: [] });
     const view = renderHook(({ ids, received, moves }) => useSubscriptionPreviews(false, ids, received, moves), {
       initialProps: { ids: "s-2", received: null as unknown, moves: 0 },
     });
@@ -34,7 +34,7 @@ describe("订阅概况与旧库图镜像", () => {
   });
 
   it("旧库图的订阅 id 相同、资料库 id 不同也不共用一键", async () => {
-    const backend = fakeBackend({ subscription_old_images: [] });
+    const backend = fakeBackend.typed({ subscription_old_images: [] });
     const first = renderHook(() => useSubscriptionOldImages("s-2:L", null, 0));
     const second = renderHook(() => useSubscriptionOldImages("s-2:P", null, 0));
 
@@ -46,7 +46,7 @@ describe("订阅概况与旧库图镜像", () => {
   });
 
   it("旧库图按订阅 id 与资料库 id 换键，收图信号与移图计数让同一键重读", async () => {
-    const backend = fakeBackend({
+    const backend = fakeBackend.typed({
       subscription_old_images: () => [
         { subscriptionId: "s-2", libraryId: "L", movable: 2, kept: 0 },
         { subscriptionId: "s-2", libraryId: "X", movable: 0, kept: 1 },

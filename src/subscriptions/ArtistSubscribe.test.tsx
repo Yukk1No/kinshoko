@@ -9,11 +9,11 @@ import { subscriptions as listSubscriptions } from "../ipc/subscriptions";
 import { ArtistDialog, ArtistSettingsDialog } from "./ArtistDialog";
 import { chooseOption } from "../test/select";
 import { account, list, NOW, status, subscription } from "./subscriptions.fixtures";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 
 // 订阅画师（#369）：添加对话框与收取范围。订阅页（#461）在画师页里打开它们，这里直接挂上。
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof fakeBackend.typed>;
 /** 让“slow”那次查找回来。 */
 let finishSlow = () => {};
 const registered = [
@@ -23,7 +23,7 @@ const registered = [
 
 function backend(subs: Subscription[] = list, libraries = registered) {
   mockConvertFileSrc("windows");
-  fake = fakeBackend({
+  fake = fakeBackend.typed({
     subscriptions: subs,
     create_library_unopened: (args) => {
       const { parent, name } = args as { parent: string; name: string };

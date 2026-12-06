@@ -23,7 +23,7 @@ const twoPages = (id: string) => work(id, { pages: [work(id).pages[0], { ...work
 /** 每页三件都已收齐的作品，一直有下一页。 */
 function collectedForever(stored: StoredPages[]) {
   let page = 0;
-  return fakeBackend({
+  return fakeBackend.typed({
     subscription_browse: () => {
       page += 1;
       const works = [1, 2, 3].map((i) => work(`${page}${i}`));
@@ -42,7 +42,7 @@ describe("仅看未收", () => {
       { workId: "1", libraryId: "L", pages: [0] },
       { workId: "2", libraryId: "L", pages: [0] },
     ];
-    fakeBackend({
+    fakeBackend.typed({
       subscription_browse: {
         works: [
           work("1"),
@@ -64,7 +64,7 @@ describe("仅看未收", () => {
   it("已收标记还没读回来时不显示、不读下一页；读不到时按未收显示", async () => {
     let answer: (rows: unknown) => void = () => {};
     let fail: (error: unknown) => void = () => {};
-    const fake = fakeBackend({
+    const fake = fakeBackend.typed({
       subscription_browse: { works: [work("1"), work("2")], next: "https://app-api.pixiv.net/next" },
       subscription_collected: () =>
         new Promise((resolve, reject) => {

@@ -44,7 +44,7 @@ const status: BackupStatus = {
 const data = ["主库（恢复）", "主库", "旧库", "眼睛参考"];
 
 function backend() {
-  fakeBackend({
+  fakeBackend.typed({
     registered_libraries: [{ library: { id: "A", name: "主库", root: "D:/a" }, unavailable: null }],
     backup_status: status,
     backup_preview: {
@@ -135,7 +135,7 @@ describe("英文界面：备份与画面保真检查", () => {
   });
 
   it("还原度门槛实验：页面与报告里的钉图一节", async () => {
-    fakeBackend({ gate_plan: () => new Promise(() => {}) });
+    fakeBackend.typed({ gate_plan: () => new Promise(() => {}) });
     render(<FidelityGate />);
     expect(screen.getByRole("heading", { name: "Color fidelity gate" })).toBeTruthy();
     render(<PinGateSection pins={pins} />);
