@@ -76,16 +76,12 @@ export type BrowserCard = Omit<ImageCard, "thumbnail"> &
   Pick<WorkspaceCard, "libraryId" | "imageId"> &
   Partial<Pick<WorkspaceCard, "sources" | "set">>;
 
-export type SelectAllCards = ReadonlyMap<string, BrowserCard>;
-
 /** 一次完整接受或整页丢弃的浏览结果；分页游标与滚动位置仍归图片墙，不进这里。 */
 export type BrowsePageDelivery = {
   /** 发出这次浏览时拿到的当代令牌；失效后令牌过期，整页不得交付。 */
   token: number;
   status: WorkspaceStatus;
   cards: BrowserCard[];
-  /** 同一修订的完整浏览结果，供选择修剪核对。 */
-  selectionCards?: BrowserCard[];
   /** 画师看到的总张数（叠放时按各页计）。 */
   total: number;
 };
@@ -130,7 +126,7 @@ export type WallProps = {
   onSelectionChange: (selected: Set<string>) => void;
   /** Revoke actions for the previous choice while the pending selection is still off-screen. */
   onSelectAllStart?: () => void;
-  selectAllSnapshot?: { cards: SelectAllCards; setCards: (cards: SelectAllCards) => void };
+  frozenSelection?: import("../workspace/frozenSelection").FrozenSelection;
   onOpenImage: (card: BrowserCard) => void;
   viewerOpen: boolean;
   menu?: (target: WallMenuTarget) => ReactNode;

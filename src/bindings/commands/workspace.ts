@@ -5,6 +5,9 @@ import type { Candidate } from "../Candidate";
 import type { CatalogImageTags } from "../CatalogImageTags";
 import type { Channel } from "@tauri-apps/api/core";
 import type { ConditionTree } from "../ConditionTree";
+import type { FrozenDeleteLibrary } from "../FrozenDeleteLibrary";
+import type { FrozenDeleteToken } from "../FrozenDeleteToken";
+import type { GroupAddReceipt } from "../GroupAddReceipt";
 import type { ImageDetail } from "../ImageDetail";
 import type { ImageEdit } from "../ImageEdit";
 import type { LibraryBatchFailure } from "../LibraryBatchFailure";
@@ -37,14 +40,17 @@ export type WorkspaceCommands = {
   workspace_library_candidates: Command<"library", { libraryId: string; text: string; lang: string; limit: number; safeMode: boolean }, Array<Candidate>>;
   workspace_resolve: Command<"library", { input: SearchInput; lang: string; safeMode: boolean }, ConditionTree>;
   workspace_select_all: Command<"library", { query: WorkspaceQuery; safeMode: boolean; selectedIds?: Array<string> | null }, Array<WorkspaceCard>>;
-  workspace_selection_action_chunk: Command<"library", { safeMode: boolean; handle: SelectionHandle; cursor?: SelectionCursor | null; limit: number; onChunk: Channel<ActionChunk> }, null>;
+  workspace_selection_action_chunk: Command<"library", { safeMode: boolean; handle: SelectionHandle; cursor?: SelectionCursor | null; limit: number; onChunk: Channel<ActionChunk>; libraryId?: string | null }, null>;
   workspace_selection_chunk: Command<"library", { query: WorkspaceQuery; safeMode: boolean; start?: [number, number] | null; compact?: boolean | null; leadingCursor?: boolean | null }, ArrayBuffer | number[]>;
+  workspace_selection_delete: Command<"library", { handle: SelectionHandle; safeMode: boolean; tokens: Array<FrozenDeleteToken> }, Array<LibraryBatchFailure>>;
+  workspace_selection_delete_preview: Command<"library", { handle: SelectionHandle; safeMode: boolean; libraries?: Array<string> | null }, Array<FrozenDeleteLibrary>>;
   workspace_selection_freeze: Command<"library", { safeMode: boolean; query: WorkspaceQuery; seed: SelectionSeed }, SelectionSummary>;
   workspace_selection_mutate: Command<"library", { safeMode: boolean; handle: SelectionHandle; mutation: SelectionMutation }, SelectionSummary>;
   workspace_selection_release: Command<"library", { safeMode: boolean; handle: SelectionHandle }, null>;
   workspace_selection_summary: Command<"library", { safeMode: boolean; handle: SelectionHandle; ids?: Array<string> | null; rows?: Array<number> | null }, SelectionPage>;
   workspace_sidebar: Command<"library", { libraryId: string; safeMode: boolean }, Sidebar>;
   workspace_source_group: Command<"library", { target: WorkspaceSourceTarget; safeMode: boolean; groupId: string; shown?: ScreenRect | null }, ReferenceGroup>;
+  workspace_source_group_batch: Command<"library", { targets: Array<WorkspaceSourceTarget>; safeMode: boolean; groupId: string; shown: Array<ScreenRect> }, GroupAddReceipt>;
   workspace_status: Command<"library", { safeMode: boolean }, WorkspaceStatus>;
   workspace_tag_groups: Command<"library", { libraryId: string; lang: string; safeMode: boolean }, Array<TagGroupView>>;
 };
@@ -63,12 +69,15 @@ export const workspace = {
   workspaceSelectAll: call("workspace_select_all"),
   workspaceSelectionActionChunk: call("workspace_selection_action_chunk"),
   workspaceSelectionChunk: call("workspace_selection_chunk"),
+  workspaceSelectionDelete: call("workspace_selection_delete"),
+  workspaceSelectionDeletePreview: call("workspace_selection_delete_preview"),
   workspaceSelectionFreeze: call("workspace_selection_freeze"),
   workspaceSelectionMutate: call("workspace_selection_mutate"),
   workspaceSelectionRelease: call("workspace_selection_release"),
   workspaceSelectionSummary: call("workspace_selection_summary"),
   workspaceSidebar: call("workspace_sidebar"),
   workspaceSourceGroup: call("workspace_source_group"),
+  workspaceSourceGroupBatch: call("workspace_source_group_batch"),
   workspaceStatus: call("workspace_status"),
   workspaceTagGroups: call("workspace_tag_groups"),
 };

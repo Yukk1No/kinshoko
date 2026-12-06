@@ -9,6 +9,8 @@ import { InspectorResizer } from "../shell/InspectorResizer";
 import { WinCtrls } from "../ui/WinCtrls";
 import { sameInspectorContent, type InspectorContent, type WorkspaceInspectorState } from "./useWorkspaceInspector";
 import { Tip } from "../ui/Tip";
+import { TagPanel } from "../library/TagPanel";
+import { tagFrozen, useFrozenOwner } from "./frozenConsumers";
 import { InspectorEmpty } from "./InspectorEmpty";
 
 /** 工作区右侧的详情面板：明确打开的来源整理，或当前选择的整理；没有可整理的内容时留空，宽度不变。收起时不读详情。 */
@@ -37,6 +39,7 @@ export function WorkspaceInspector({
   onError: (error: unknown) => void;
   onInspectorWidth: (width: number) => void;
 }) {
+  const owner = useFrozenOwner();
   const { t } = useTranslation("workspace");
   const {
     setInspectorElement,
@@ -53,7 +56,7 @@ export function WorkspaceInspector({
     panelIds,
   } = inspector;
   // 收起时不读详情；但开着时已经在看的内容收起后留着，没保存的备注草稿再打开还在。换了内容才放下。
-  const content = inspected?.id ?? selected;
+  const content = inspected?.id ?? inspector.frozen?.revision ?? selected;
   const shown = useRef<InspectorContent | null>(null);
   // 收起期间内容一换就忘掉：再换回原来那张时不在收起的面板里重新挂载、去读详情。
   if (inspectorOpen || sameInspectorContent(shown.current, content)) shown.current = content;
@@ -110,6 +113,21 @@ export function WorkspaceInspector({
               if (selectionIsCurrent()) closeSources(clearCurrentSelection);
             }}
           />
+        ) : owner && inspector.frozen && selectionLibrary ? (
+          <div className="selection">
+            <TagPanel
+              libraryId={selectionLibrary}
+              ids={[]}
+              frozen={{
+                count: inspector.frozen.count,
+                revision: inspector.frozen.revision,
+                edit: (edits) => tagFrozen(owner, selectionLibrary, edits),
+              }}
+              safe={safe}
+              generation={vocabularyKey}
+              onError={onError}
+            />
+          </div>
         ) : panelIds.length === 0 ? (
           <InspectorEmpty />
         ) : (

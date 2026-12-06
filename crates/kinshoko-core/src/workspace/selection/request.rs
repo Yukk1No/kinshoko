@@ -101,3 +101,54 @@ impl WorkspaceSession {
         })
     }
 }
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DeleteImpact {
+    pub group_id: String,
+    pub name: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FrozenDeleteLibrary {
+    pub library_id: String,
+    pub count: usize,
+    pub groups: Vec<DeleteImpact>,
+    pub token: Option<String>,
+    pub error: Option<crate::error_projection::ErrorKind>,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FrozenDeleteToken {
+    pub library_id: String,
+    pub token: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_tokens_round_trip_as_uuid_strings() {
+        let handle = SelectionHandle::new();
+        let cursor = SelectionCursor(handle);
+        let wire = serde_json::to_value(handle).unwrap();
+        assert_eq!(wire.as_str().unwrap().len(), 32);
+        assert_eq!(
+            serde_json::from_value::<SelectionHandle>(wire.clone()).unwrap(),
+            handle
+        );
+        assert_eq!(serde_json::to_value(cursor).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<SelectionCursor>(wire).unwrap(),
+            cursor
+        );
+        assert!(serde_json::from_str::<SelectionHandle>(r#""broken""#).is_err());
+    }
+}

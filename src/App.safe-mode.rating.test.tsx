@@ -6,7 +6,8 @@ import { App } from "./App";
 import { library, clean, detail, backend, sent, selectionPanel } from "./App.fixtures";
 import { cardOf } from "./App.safe-mode.fixtures";
 import type { Args } from "./test/backend";
-import { selectionFrame, workspaceCard } from "./test/workspacePage";
+import { frozenFixture } from "./workspace/frozenSelection.fixtures";
+import { workspaceCard } from "./test/workspacePage";
 
 describe("安全模式", () => {
   describe("详情面板修改分级按安全模式范围取消选择（#711）", () => {
@@ -54,7 +55,7 @@ describe("安全模式", () => {
           nextCursor: "next",
           status: { revision: "fixture-0", libraries: [] },
         }));
-        fake.on("workspace_selection_chunk", () => selectionFrame(selection.promise));
+        for (const [command, reply] of Object.entries(frozenFixture(() => selection.promise))) fake.on(command, reply);
         fake.on("edit", async () => {
           await edit.promise;
           return [
@@ -71,7 +72,7 @@ describe("安全模式", () => {
         fireEvent.click(within(rating).getByRole("button", { name: "轻度" }));
         await waitFor(() => expect(sent("edit")).toHaveLength(1));
         fireEvent.keyDown(cardOf("p0")!, { key: "a", ctrlKey: true });
-        await waitFor(() => expect(sent("workspace_selection_chunk")).toHaveLength(1));
+        await waitFor(() => expect(sent("workspace_selection_freeze")).toHaveLength(1));
         await act(async () => edit.resolve());
         await act(async () => selection.resolve(cards.slice(1)));
         expect(await screen.findByText("已选 500 张")).toBeTruthy();

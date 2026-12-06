@@ -29,6 +29,7 @@ type Props = {
   libraryId: string;
   /** 选中的参考图；只有一张时列出它的标签。 */
   ids: string[];
+  frozen?: { count: number; revision: string; edit: (edits: TagEdit[]) => Promise<void> };
   /** 浏览视角：安全模式是否开启（候选按它取得）。 */
   safe: boolean;
   /** 词表代次（词表、图片或安全模式变化时递增）：重新取得标签、别名与候选。 */
@@ -50,16 +51,17 @@ const byId = (tag: TagLabel): TagRef => ({ kind: "id", id: tag.id });
  * 人工标签决定，给标签加别名；选几张都能按命名空间与名称（或别名）一次添加、否决或清除。
  * 人工标签决定优先于来源事实，重新打标或重新迁入不会覆盖。
  */
-export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: Props) {
+export function TagPanel({ libraryId, ids, frozen, safe, generation, onError, rating }: Props) {
   const { t } = useTranslation("tags");
   const canActOnSelection = useCanActOnSelection();
-  const single = ids.length === 1 ? ids[0] : null;
+  const count = frozen?.count ?? ids.length;
+  const single = !frozen && ids.length === 1 ? ids[0] : null;
   const [aliasFor, setAliasFor] = useState<TagLabel | null>(null);
   const [namespace, setNamespace] = useState<TagNamespace>("general");
   const [text, setText] = useState("");
   const [refresh, setRefresh] = useState(0);
   const display = useTagDisplay();
-  const identityKey = JSON.stringify([libraryId, ids, safe, generation]);
+  const identityKey = JSON.stringify([libraryId, frozen?.revision ?? ids, safe, generation]);
   const currentKey = useRef(identityKey);
   currentKey.current = identityKey;
   useEffect(() => {
@@ -89,7 +91,7 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
   }
 
   const edit = (edits: TagEdit[]) =>
-    editTags(libraryId, ids, edits).then(
+    (frozen ? frozen.edit(edits) : editTags(libraryId, ids, edits)).then(
       () => {
         if (currentKey.current === identityKey) setRefresh((n) => n + 1);
       },
@@ -151,7 +153,7 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
             <Ban size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
           </button>
         </Tip>
-        {ids.length > 1 && (
+        {count > 1 && (
           <Tip label={t("panel.revert")} keys="Shift+Enter">
             <button
               type="button"
@@ -191,7 +193,7 @@ export function TagPanel({ libraryId, ids, safe, generation, onError, rating }: 
           </button>
         ))}
       </span>
-      {ids.length > 1 && (
+      {count > 1 && (
         <Tip label={t("panel.revert")} keys="Shift+Enter">
           <button
             type="button"

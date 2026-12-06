@@ -6,6 +6,9 @@ use std::panic::Location;
 use super::*;
 use crate::blocking;
 use crate::command_error::CommandError;
+use kinshoko_core::desktop::ScreenRect;
+use kinshoko_core::reference_groups::GroupAddReceipt;
+use kinshoko_core::session::VisibilityPermit;
 use kinshoko_core::workspace::{WorkspaceSourceTarget, group_sources};
 
 /// 跨图库的多份来源一次整理（#290）：按图库分组，每个图库只切一次可写句柄、调一次整理；
@@ -70,6 +73,80 @@ pub(super) async fn workspace_source_group<R: Runtime>(
         ))
     });
     blocking::command(move || join_group(&app, &target, safe_mode, &group_id, centre)).await
+}
+
+#[tauri::command]
+pub(super) async fn workspace_source_group_batch<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::Window<R>,
+    targets: Vec<WorkspaceSourceTarget>,
+    safe_mode: bool,
+    group_id: String,
+    shown: Vec<ScreenRect>,
+) -> Result<GroupAddReceipt, CommandError> {
+    let origin = if shown.is_empty() {
+        None
+    } else {
+        let position = window.inner_position().map_err(CommandError::system)?;
+        Some((position.x, position.y))
+    };
+    blocking::command(move || join_group_chunk(&app, targets, safe_mode, &group_id, shown, origin))
+        .await
+}
+
+fn join_group_chunk<R: Runtime>(
+    app: &AppHandle<R>,
+    targets: Vec<WorkspaceSourceTarget>,
+    safe: bool,
+    group_id: &str,
+    shown: Vec<ScreenRect>,
+    origin: Option<(i32, i32)>,
+) -> Result<GroupAddReceipt, CommandError> {
+    let state = app.state::<LibraryState>();
+    let session = &state.session;
+    let grant = session
+        .grant_expecting(safe)
+        .map_err(WorkspaceLensError::from)?;
+    let _transition = session.transition();
+    VisibilityPermit::commit_grant(
+        session,
+        &grant,
+        |e| CommandError::from(WorkspaceLensError::from(e)),
+        |_| {
+            let (pins, centres, failures) = session.with_workspace_resources(|w, d, c| {
+                let mut failures = Vec::<LibraryBatchFailure<_>>::new();
+                let mut pins = Vec::new();
+                let mut centres = Vec::new();
+                for (i, target) in targets.iter().enumerate() {
+                    if failures.iter().any(|f| f.library_id == target.library_id) {
+                        continue;
+                    }
+                    match w.source_reference(d, c, target, safe) {
+                        Ok(pin) => {
+                            pins.push(pin);
+                            centres.push(origin.zip(shown.get(i)).map(|((x, y), r)| {
+                                (
+                                    x + r.x + (r.width / 2) as i32,
+                                    y + r.y + (r.height / 2) as i32,
+                                )
+                            }));
+                        }
+                        Err(e) => failures.push(LibraryBatchFailure {
+                            library_id: target.library_id.clone(),
+                            error: e.into(),
+                        }),
+                    }
+                }
+                Ok((pins, centres, failures))
+            })?;
+            let added = pins.len();
+            if added > 0 {
+                crate::desktop::add_reference_batch(app, group_id, pins, centres)
+                    .ok_or_else(groups_not_ready)??;
+            }
+            Ok(GroupAddReceipt { added, failures })
+        },
+    )
 }
 
 /// 来源在视角里核对完、放开锁之后，才改参考组与桌面。
@@ -197,6 +274,21 @@ mod tests {
             originals: [imported[0].2.clone(), imported[1].2.clone()],
             app,
             _dir: dir,
+        }
+    }
+
+    #[test]
+    fn group_chunk_reports_unavailable_libraries_without_opening_a_desk() {
+        let f = fixture();
+        for path in &f.originals {
+            std::fs::remove_file(path).unwrap();
+        }
+        let receipt =
+            join_group_chunk(&f.handle(), f.sources.to_vec(), true, "group", vec![], None).unwrap();
+        assert_eq!(receipt.added, 0);
+        assert_eq!(receipt.failures.len(), 2);
+        for (failure, target) in receipt.failures.iter().zip(&f.sources) {
+            assert_eq!(failure.library_id, target.library_id);
         }
     }
 

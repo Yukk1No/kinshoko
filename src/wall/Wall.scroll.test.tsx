@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { Profiler } from "react";
 import { setMedia } from "../test/platform";
-import { selectionFrame, workspacePage } from "../test/workspacePage";
+import { frozenFixture } from "../workspace/frozenSelection.fixtures";
+import { workspacePage } from "../test/workspacePage";
 import { DRAG_IMAGES, Wall } from "./Wall";
 import { fakeBackend } from "../test/backend";
 
@@ -69,10 +70,10 @@ const mountedIds = () => [...document.querySelectorAll<HTMLElement>(".wall .card
 
 it("keeps one offscreen thumbnail loading during paged Ctrl+A and refills after selection", async () => {
   const page = workspacePage(Array.from({ length: 501 }, (_, i) => ({ id: String(i), width: 100, height: 100 })));
-  const reply = Promise.withResolvers<ArrayBuffer>();
+  const reply = Promise.withResolvers<typeof page.cards>();
   const backend = fakeBackend({
     workspace_browse: () => ({ ...page, cards: page.cards.slice(0, 500), nextCursor: "next" }),
-    workspace_selection_chunk: () => reply.promise,
+    ...frozenFixture(() => reply.promise),
   });
   const firstDecodes = Promise.withResolvers<void>();
   decode.mockReturnValue(firstDecodes.promise);
@@ -82,13 +83,13 @@ it("keeps one offscreen thumbnail loading during paged Ctrl+A and refills after 
   await waitFor(() => expect(decoded.length).toBeGreaterThan(0));
   const started = decoded.length;
   fireEvent.keyDown(document.querySelector(".wall .card")!, { key: "a", ctrlKey: true });
-  await waitFor(() => expect(backend.calls("workspace_selection_chunk")).toHaveLength(1));
+  await waitFor(() => expect(backend.calls("workspace_selection_freeze")).toHaveLength(1));
   const nextDecodes = Promise.withResolvers<void>();
   decode.mockReturnValue(nextDecodes.promise);
   await act(async () => firstDecodes.resolve());
   expect(decoded).toHaveLength(started + 1);
-  reply.resolve(await selectionFrame(page.cards));
-  await waitFor(() => expect(selected).toHaveBeenCalledWith(new Set(page.cards.map((card) => card.id))));
+  reply.resolve(page.cards);
+  await waitFor(() => expect(selected).toHaveBeenCalledWith(new Set(page.cards.slice(0, 500).map((card) => card.id))));
   await waitFor(() => expect(decoded).toHaveLength(started + 4));
   await act(async () => nextDecodes.resolve());
 });

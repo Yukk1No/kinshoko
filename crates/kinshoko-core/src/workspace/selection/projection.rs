@@ -304,6 +304,27 @@ impl SelectionView<'_> {
         }
     }
 
+    /// Preserve the exact display source for each selected image during trash preflight and commit.
+    pub fn delete_batches(&self) -> Vec<crate::library_batch::LibraryBatch> {
+        use crate::library_batch::LibraryBatch;
+        let frozen = &self.0;
+        let mut batches: Vec<_> = frozen
+            .libraries
+            .iter()
+            .map(|library| LibraryBatch {
+                library_id: library.library_id.clone(),
+                image_ids: Vec::with_capacity(library.count),
+            })
+            .collect();
+        for (i, leaf) in frozen.leaves.iter().enumerate() {
+            if frozen.selected[i] {
+                batches[leaf.library].image_ids.push(leaf.image_id.clone());
+            }
+        }
+        batches.retain(|batch| !batch.image_ids.is_empty());
+        batches
+    }
+
     /// Frozen row coordinates are meaningful only within this projection.
     pub fn revision(&self) -> SelectionHandle {
         self.0.revision
@@ -388,6 +409,15 @@ impl SelectionView<'_> {
         cursor: Option<SelectionCursor>,
         limit: usize,
     ) -> Result<ActionChunk, Error> {
+        self.project_chunk(cursor, limit, None)
+    }
+
+    pub(super) fn project_chunk(
+        &mut self,
+        cursor: Option<SelectionCursor>,
+        limit: usize,
+        destination: Option<(&Snapshot, &str)>,
+    ) -> Result<ActionChunk, Error> {
         let f = &mut self.0;
         let (offset, mut skipped) = match cursor {
             Some(cursor) => {
@@ -408,8 +438,26 @@ impl SelectionView<'_> {
             .filter(|(i, _)| f.selected[*i]);
         let targets = selected
             .by_ref()
-            .take(limit.clamp(1, 4096))
             .filter_map(|(_, leaf)| {
+                if let Some((snapshot, library_id)) = destination {
+                    let target = snapshot
+                        .by_sha256()
+                        .get(leaf.id.as_ref())
+                        .and_then(|sources| {
+                            sources.iter().find_map(|&(p, i)| {
+                                let provider = &snapshot.providers[p];
+                                (provider.registration.library.id == library_id
+                                    && provider.registration.unavailable.is_none())
+                                .then(|| WorkspaceSourceTarget {
+                                    library_id: library_id.to_owned(),
+                                    image_id: provider.images[i].id.clone(),
+                                    content_id: leaf.id.to_string(),
+                                })
+                            })
+                        });
+                    skipped += usize::from(target.is_none());
+                    return target;
+                }
                 let group = &f.libraries[leaf.library];
                 if group.unavailable {
                     skipped += 1;
@@ -421,6 +469,7 @@ impl SelectionView<'_> {
                     content_id: leaf.id.to_string(),
                 })
             })
+            .take(limit.clamp(1, 4096))
             .collect();
         let next = selected.next().map(|(i, _)| i as u32);
         let next = next.map(|offset| f.continuation(offset));

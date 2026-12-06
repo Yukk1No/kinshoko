@@ -206,17 +206,26 @@ impl Desk {
         group_id: &str,
         pin: &SavedPin,
     ) -> Result<Option<ReferenceGroup>, GroupError> {
+        self.add_members(group_id, std::slice::from_ref(pin))
+    }
+
+    pub fn add_members(
+        &mut self,
+        group_id: &str,
+        pins: &[SavedPin],
+    ) -> Result<Option<ReferenceGroup>, GroupError> {
         if self.desk_id().as_deref() == Some(group_id) {
             return Ok(None);
         }
         let mut group = self.groups.get(group_id)?;
-        let mut member = GroupMember::from_pin(new_id(), pin).ok_or(GroupError::NoMembers)?;
-        member.follow(pin);
-        // 加进不在桌面上的组：没钉着，切过去时也不钉出来（#596）。
-        member.pinned = false;
         let now = crate::library::now_ms();
-        member.added_at = Some(now);
-        group.members.push(member);
+        for pin in pins {
+            let mut member = GroupMember::from_pin(new_id(), pin).ok_or(GroupError::NoMembers)?;
+            member.follow(pin);
+            member.pinned = false;
+            member.added_at = Some(now);
+            group.members.push(member);
+        }
         group.updated_at = now;
         self.groups.commit(&group, &[])?;
         Ok(Some(group))

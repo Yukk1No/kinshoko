@@ -97,13 +97,13 @@ function project(
   invalidation: InvalidationState,
   decision: Decision,
   view: BrowseView,
-  page?: Pick<BrowsePageDelivery, "cards" | "selectionCards" | "total">,
+  page?: Pick<BrowsePageDelivery, "cards" | "total">,
 ): BrowseResultsState {
   const cards = page?.cards ?? state.cards;
   const selected = decision.clearSelection
     ? new Set<string>()
     : decision.pruneSelection
-      ? prune(view.selected, page?.selectionCards ?? cards)
+      ? prune(view.selected, cards)
       : view.selected;
   return {
     ...state,
@@ -122,7 +122,7 @@ function projectStatus(
   decision: Decision,
   status: WorkspaceStatus | null,
   view: BrowseView,
-  page?: Pick<BrowsePageDelivery, "cards" | "selectionCards" | "total">,
+  page?: Pick<BrowsePageDelivery, "cards" | "total">,
 ): BrowseResultsState {
   const projected = project(state, invalidation, decision, view, page);
   return decision.acceptStatus && status ? { ...projected, status } : projected;

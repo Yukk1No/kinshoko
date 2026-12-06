@@ -34,6 +34,25 @@ fn card(id: u32, library: &str, copies: usize) -> WorkspaceCard {
 }
 
 #[test]
+fn chunks_fill_with_online_targets_after_offline_rows() {
+    let mut frozen = FrozenSelection::default();
+    for (id, library) in ["offline", "offline", "online", "offline", "online"]
+        .into_iter()
+        .enumerate()
+    {
+        frozen.push_row(card(id as u32, library, 1)).unwrap();
+    }
+    frozen.libraries[0].unavailable = true;
+    let first = frozen.view().chunk(None, 1).unwrap();
+    assert_eq!(first.skipped, 2);
+    assert_eq!(first.targets[0].image_id, "2");
+    let second = frozen.view().chunk(Some(first.next.unwrap()), 1).unwrap();
+    assert_eq!(second.skipped, 1);
+    assert_eq!(second.targets[0].image_id, "4");
+    assert!(second.next.is_none());
+}
+
+#[test]
 fn freezing_the_same_rows_keeps_each_handles_membership_independent() {
     let mut template = FrozenSelection::default();
     template.push_row(card(7, "a", 1)).unwrap();
@@ -44,24 +63,6 @@ fn freezing_the_same_rows_keeps_each_handles_membership_independent() {
     first.view().apply_delta(&["sha-7"], &[]);
     assert_eq!(first.view().summary().count, 0);
     assert_eq!(second.view().summary().count, 1);
-}
-
-#[test]
-fn selection_tokens_round_trip_as_uuid_strings() {
-    let handle = SelectionHandle::new();
-    let cursor = SelectionCursor(handle);
-    let wire = serde_json::to_value(handle).unwrap();
-    assert_eq!(wire.as_str().unwrap().len(), 32);
-    assert_eq!(
-        serde_json::from_value::<SelectionHandle>(wire.clone()).unwrap(),
-        handle
-    );
-    assert_eq!(serde_json::to_value(cursor).unwrap(), wire);
-    assert_eq!(
-        serde_json::from_value::<SelectionCursor>(wire).unwrap(),
-        cursor
-    );
-    assert!(serde_json::from_str::<SelectionHandle>(r#""broken""#).is_err());
 }
 
 #[test]
@@ -436,6 +437,19 @@ fn offline_display_source_counts_as_skipped_and_never_retargets_a_copy() {
     assert_eq!((chunk.targets.len(), chunk.skipped), (1, 1));
     assert_eq!(chunk.targets[0].library_id, b.info().id);
     assert_ne!(chunk.targets[0].image_id, image_id);
+    let destination = f
+        .session
+        .resolve_action_in(grant, handle, None, 2, Some(&b.info().id), |c| c)
+        .unwrap();
+    assert_eq!(destination.targets.len(), 2);
+    assert!(
+        destination
+            .targets
+            .iter()
+            .all(|t| t.library_id == b.info().id)
+    );
+    assert_eq!(destination.skipped, 0);
+    assert!(destination.next.is_none());
 }
 
 #[test]

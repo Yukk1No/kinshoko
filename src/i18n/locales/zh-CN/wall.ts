@@ -56,6 +56,7 @@ export default {
     pinnedFirst_other: "已钉住前 {{count, number}} 张",
     pinLimit_other: "一次最多钉住 {{count, number}} 张",
     organizeFailed: "没有整理完：{{error}}",
+    selectionSkipped: "已跳过 {{count, number}} 张不可用的图片",
     librariesNotOrganized: "有图库没有整理完。{{failures}}",
     librariesNotAddedToGroup: "有图库没有加入参考组。{{failures}}",
     librariesNotDeleted: "有图库没有删完。{{failures}}",

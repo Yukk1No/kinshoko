@@ -46,6 +46,8 @@ export function SelectionBar({
   acrossLibraries,
   scope,
   ids,
+  count = ids.length,
+  frozenActions,
   selectionIsCurrent,
   onClear,
   reloadKey,
@@ -60,6 +62,12 @@ export function SelectionBar({
   acrossLibraries?: { folderLibrary: string | null; edit: (edits: ImageEdit[], clear: boolean) => void };
   scope: BrowseScope;
   ids: string[];
+  count?: number;
+  frozenActions?: {
+    folderLibrary: string | null;
+    edit: (edits: ImageEdit[], clear: boolean) => void;
+    purge: () => void;
+  };
   selectionIsCurrent?: () => boolean;
   onClear: () => void;
   reloadKey: number;
@@ -90,7 +98,7 @@ export function SelectionBar({
   const currentPurge = purge?.isCurrent() ? purge : null;
   if (purge && !currentPurge) setPurge(null);
 
-  const folderLibrary = libraryId ?? acrossLibraries?.folderLibrary ?? null;
+  const folderLibrary = libraryId ?? frozenActions?.folderLibrary ?? acrossLibraries?.folderLibrary ?? null;
   const sidebarKey = workspaceSidebarKey(folderLibrary, safeMode);
   const sidebar = useBackendMirror(workspaceSidebarMirror, sidebarKey, folderLibrary !== null);
   const folders = sidebar.value ? flattenFolders(sidebar.value.folders) : null;
@@ -118,6 +126,10 @@ export function SelectionBar({
 
   const edit = (edits: ImageEdit[], clear: boolean, picked: string[] = ids) => {
     if (!canActOnSelection() || selectionIsCurrent?.() === false) return;
+    if (frozenActions) {
+      frozenActions.edit(edits, clear);
+      return;
+    }
     if (libraryId === null) {
       acrossLibraries?.edit(edits, clear);
       return;
@@ -144,6 +156,10 @@ export function SelectionBar({
   };
 
   const removeFromFolder = (folderId: string) => {
+    if (frozenActions) {
+      frozenActions.edit([{ kind: "removeFromFolder", folderId }], true);
+      return;
+    }
     if (libraryId === null) return;
     const remove = (members: string[]) => edit([{ kind: "removeFromFolder", folderId }], true, members);
     if (scope.kind === "folder") {
@@ -220,6 +236,7 @@ export function SelectionBar({
     if (id === "remove" && (scope.kind === "folder" || scope.kind === "folderTree")) removeFromFolder(scope.id);
     else if (id === "restore") edit([{ kind: "restore" }], true);
     else if (id === "delete") edit([{ kind: "delete" }], true);
+    else if (id === "purge" && frozenActions) frozenActions.purge();
     else if (id === "purge") setPurge({ ids, isCurrent: () => stillSelected(ids), clear: onClear });
     else if (id === "clear") onClear();
   };
@@ -241,11 +258,9 @@ export function SelectionBar({
         className={compact ? "is-compact" : ""}
         readout={
           compact ? (
-            <b aria-label={t("selection.count", { count: ids.length })}>
-              {t("selection.countShort", { count: ids.length })}
-            </b>
+            <b aria-label={t("selection.count", { count })}>{t("selection.countShort", { count })}</b>
           ) : (
-            <b>{t("selection.count", { count: ids.length })}</b>
+            <b>{t("selection.count", { count })}</b>
           )
         }
       />

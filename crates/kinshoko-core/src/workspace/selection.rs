@@ -9,7 +9,10 @@ use std::sync::Arc;
 mod projection;
 pub use projection::SelectionView;
 mod request;
-pub use request::{SelectionMutation, SelectionPage, SelectionSeed};
+pub use request::{
+    DeleteImpact, FrozenDeleteLibrary, FrozenDeleteToken, SelectionMutation, SelectionPage,
+    SelectionSeed,
+};
 #[cfg(test)]
 mod tests;
 
@@ -352,9 +355,29 @@ impl WorkspaceSession {
         limit: usize,
         apply: impl FnOnce(ActionChunk) -> T,
     ) -> Result<T, WorkspaceLensError> {
+        self.resolve_action_in(grant, handle, cursor, limit, None, apply)
+    }
+
+    pub fn resolve_action_in<T>(
+        &self,
+        grant: Grant,
+        handle: SelectionHandle,
+        cursor: Option<SelectionCursor>,
+        limit: usize,
+        library_id: Option<&str>,
+        apply: impl FnOnce(ActionChunk) -> T,
+    ) -> Result<T, WorkspaceLensError> {
         let permit = self.visibility();
         let chunk =
-            self.with_permitted_selection(&permit, grant, handle, |v, _| v.chunk(cursor, limit))?;
+            self.with_permitted_selection(
+                &permit,
+                grant,
+                handle,
+                |view, snapshot| match library_id {
+                    Some(id) => view.project_chunk(cursor, limit, Some((snapshot, id))),
+                    None => view.chunk(cursor, limit),
+                },
+            )?;
         Ok(apply(chunk))
     }
 }
