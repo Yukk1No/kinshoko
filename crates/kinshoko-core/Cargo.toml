@@ -120,3 +120,7 @@ tempfile = "3.27.0"
 
 [lints]
 workspace = true
+
+[[test]]
+name = "sqlite_materialized_fts"
+path = "tests/sqlite_materialized_fts.rs"

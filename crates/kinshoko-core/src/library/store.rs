@@ -62,9 +62,7 @@ pub(super) fn is_current(conn: &Connection) -> Result<bool, Error> {
 
 /// 只读的写连接替身：不在后台另开写入（参考组读取未激活的资料库用，#66）。
 pub(super) fn read_only_writer(path: &Path) -> Result<Writer, Error> {
-    let conn = connect(path)?;
-    conn.pragma_update(None, "query_only", "ON")?;
-    Ok(Writer::spawn(conn))
+    Ok(Writer::spawn(reader(path)?))
 }
 
 pub(crate) const DB_FILE: &str = "library.sqlite";
@@ -85,25 +83,28 @@ pub(super) fn sqlite_path(path: &Path) -> Result<std::path::PathBuf, Error> {
     Ok(path)
 }
 
-fn connect(path: &Path) -> Result<Connection, Error> {
-    let conn = Connection::open(sqlite_path(path)?)?;
-    conn.pragma_update(None, "journal_mode", "WAL")?;
-    conn.pragma_update(None, "synchronous", "FULL")?;
-    conn.pragma_update(None, "foreign_keys", "ON")?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
-    Ok(conn)
-}
-
 /// 打开（必要时升级）数据库。比本程序新的数据库版本会被拒绝。
 pub(super) fn open_db(path: &Path) -> Result<Connection, Error> {
     let started = std::time::Instant::now();
-    let mut conn = connect(path)?;
+    let mut conn = crate::sqlite::open(sqlite_path(path)?)?;
     migrations().to_latest(&mut conn)?;
     if !tracks_eagle_paths(&conn)? {
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute_batch(include_str!("migrations/1036_eagle_path_revision.sql"))?;
         tx.commit()?;
     }
+    // Keep the same user_version as earlier writers. This transaction publishes
+    // the complete projections, or rolls everything back, including the new column.
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if !has_search_index(&tx)? {
+        tx.execute_batch(&format!(
+            "CREATE VIEW rank_from_facts AS SELECT id, {} AS rank FROM image",
+            super::rating::rank_from_facts_sql()
+        ))?;
+        tx.execute_batch(include_str!("migrations/1037_materialized_search.sql"))?;
+    }
+    super::provider_text::index_writer(&tx)?;
+    tx.commit()?;
     crate::diagnostics::took("资料库：打开数据库并迁移", started, None);
     Ok(conn)
 }
@@ -120,10 +121,32 @@ pub(super) fn tracks_eagle_paths(conn: &Connection) -> Result<bool, Error> {
 
 /// 只读资料库身份；登记列表的可用性检查不升级数据库，也不启动对账。
 pub(super) fn inspect_db(path: &Path) -> Result<Connection, Error> {
-    Ok(Connection::open_with_flags(
-        sqlite_path(path)?,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?)
+    Ok(crate::sqlite::read_only(sqlite_path(path)?)?)
+}
+
+pub(super) fn has_search_index(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM main.sqlite_schema WHERE name='image_fts' AND type='table')",
+        [],
+        |row| row.get(0),
+    )
+}
+
+fn reader(path: &Path) -> Result<Connection, Error> {
+    let conn = inspect_db(path)?;
+    super::filter::register(&conn)?;
+    if !has_search_index(&conn)? {
+        // Only temp is writable. Keep the file on the other host in its original format.
+        conn.execute_batch(&format!(
+            "CREATE TEMP VIEW image AS SELECT image.*, {} AS effective_rank FROM main.image;
+             CREATE TEMP VIEW effective_tag_mat AS SELECT * FROM main.effective_tag;
+             CREATE VIRTUAL TABLE temp.image_fts USING fts5(text, tokenize='trigram case_sensitive 1');
+             CREATE TEMP VIEW image_fts_dirty AS SELECT seq FROM main.image;",
+            super::rating::rank_from_facts_sql()
+        ))?;
+    }
+    conn.pragma_update(None, "query_only", "ON")?;
+    Ok(conn)
 }
 
 type Job = Box<dyn FnOnce(&mut Connection) + Send>;
@@ -190,12 +213,7 @@ impl Readers {
     }
     pub(super) fn open(path: &Path, size: usize) -> Result<Readers, Error> {
         let pool = (0..size.max(1))
-            .map(|_| {
-                let conn = connect(path)?;
-                conn.pragma_update(None, "query_only", "ON")?;
-                super::filter::register(&conn)?;
-                Ok(Mutex::new(conn))
-            })
+            .map(|_| reader(path).map(Mutex::new))
             .collect::<Result<_, Error>>()?;
         Ok(Readers { pool })
     }

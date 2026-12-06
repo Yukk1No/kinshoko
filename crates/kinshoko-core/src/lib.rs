@@ -24,6 +24,7 @@ pub mod search;
 pub mod session;
 mod settings;
 mod shortcuts;
+mod sqlite;
 pub mod subscription;
 pub mod tag_catalog;
 pub mod tagging;
