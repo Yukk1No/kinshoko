@@ -1,3 +1,4 @@
+import { commands } from "../bindings/commands";
 import type { ScreenRect } from "../bindings/ScreenRect";
 import type { ImportTaskSnapshot } from "../bindings/ImportTaskSnapshot";
 import type { CatalogGroupView } from "../bindings/CatalogGroupView";
@@ -14,7 +15,6 @@ import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import type { CatalogNameEdit } from "../bindings/CatalogNameEdit";
 import type { CatalogTag } from "../bindings/CatalogTag";
 import { Channel } from "@tauri-apps/api/core";
-import { invoke } from "./invoke";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CatalogCorrection } from "../bindings/CatalogCorrection";
 import type { CatalogImageTags } from "../bindings/CatalogImageTags";
@@ -28,15 +28,14 @@ import type { ReferenceGroup } from "../bindings/ReferenceGroup";
 import type { Sidebar } from "../bindings/Sidebar";
 import type { TagNamespace } from "../bindings/TagNamespace";
 import type { TagGroupView } from "../bindings/TagGroupView";
-import { lib, desk } from "./plugins";
 
 /** Inspect registered content providers and durable application-level tag mappings. */
 export function inspectTagCatalog(): Promise<TagCatalogWorkspace> {
-  return invoke<TagCatalogWorkspace>(lib("inspect_tag_catalog"));
+  return commands.tags.inspectTagCatalog();
 }
 
 export function tagNameConflictTags(libraryId: string, tagId: string): Promise<CatalogTag[]> {
-  return invoke<CatalogTag[]>(lib("tag_name_conflict_tags"), { libraryId, tagId });
+  return commands.tags.tagNameConflictTags({ libraryId, tagId });
 }
 
 export function correctTagMapping(
@@ -44,33 +43,33 @@ export function correctTagMapping(
   localTagId: string,
   correction: CatalogCorrection,
 ): Promise<TagCatalogWorkspace> {
-  return invoke<TagCatalogWorkspace>(lib("correct_tag_mapping"), { libraryId, localTagId, correction });
+  return commands.tags.correctTagMapping({ libraryId, localTagId, correction });
 }
 
 export function publishTagDefinitions(libraryId: string): Promise<TagCatalogWorkspace> {
-  return invoke<TagCatalogWorkspace>(lib("publish_tag_definitions"), { libraryId });
+  return commands.tags.publishTagDefinitions({ libraryId });
 }
 
 export function catalogImageTags(libraryId: string, imageId: string, lang: string): Promise<CatalogImageTags> {
-  return invoke<CatalogImageTags>(lib("catalog_image_tags"), { libraryId, imageId, lang });
+  return commands.workspace.catalogImageTags({ libraryId, imageId, lang });
 }
 
 /** Application workspace queries. These never switch an active library or write destination. */
 export function workspaceBrowse(query: WorkspaceQuery, safeMode: boolean): Promise<WorkspacePage> {
-  return invoke<WorkspacePage>(lib("workspace_browse"), { query, safeMode });
+  return commands.workspace.workspaceBrowse({ query, safeMode });
 }
 export function workspaceSelectAll(
   query: WorkspaceQuery,
   safeMode: boolean,
   selectedIds?: string[],
 ): Promise<WorkspaceCard[]> {
-  return invoke<WorkspaceCard[]>(lib("workspace_select_all"), { query, safeMode, selectedIds });
+  return commands.workspace.workspaceSelectAll({ query, safeMode, selectedIds });
 }
 export function workspaceStatus(safeMode: boolean): Promise<WorkspaceStatus> {
-  return invoke<WorkspaceStatus>(lib("workspace_status"), { safeMode });
+  return commands.workspace.workspaceStatus({ safeMode });
 }
 export function workspaceResolve(input: SearchInput, lang: string, safeMode: boolean): Promise<ConditionTree> {
-  return invoke<ConditionTree>(lib("workspace_resolve"), { input, lang, safeMode });
+  return commands.workspace.workspaceResolve({ input, lang, safeMode });
 }
 export function workspaceCandidates(
   text: string,
@@ -78,28 +77,28 @@ export function workspaceCandidates(
   limit: number,
   safeMode: boolean,
 ): Promise<Candidate[]> {
-  return invoke<Candidate[]>(lib("workspace_candidates"), { text, lang, limit, safeMode });
+  return commands.workspace.workspaceCandidates({ text, lang, limit, safeMode });
 }
 /** 单图详情的读取：详情、标签（上面的 catalogImageTags）与文件夹都按资料库与图寻址，封印由后端复核（#424）。 */
 export function workspaceImage(libraryId: string, imageId: string): Promise<ImageDetail> {
-  return invoke<ImageDetail>(lib("image"), { libraryId, imageId });
+  return commands.workspace.image({ libraryId, imageId });
 }
 /** 一张图的卡片，与图片墙同样构成（id 是字节身份、带全部来源）；不经图片墙打开的入口用。 */
 export function workspaceCard(libraryId: string, imageId: string, safeMode: boolean): Promise<WorkspaceCard> {
-  return invoke<WorkspaceCard>(lib("workspace_card"), { libraryId, imageId, safeMode });
+  return commands.workspace.workspaceCard({ libraryId, imageId, safeMode });
 }
 export function workspaceSidebar(libraryId: string, safeMode: boolean): Promise<Sidebar> {
-  return invoke<Sidebar>(lib("workspace_sidebar"), { libraryId, safeMode });
+  return commands.workspace.workspaceSidebar({ libraryId, safeMode });
 }
 export function workspaceTagGroups(libraryId: string, lang: string, safeMode: boolean): Promise<TagGroupView[]> {
-  return invoke<TagGroupView[]>(lib("workspace_tag_groups"), { libraryId, lang, safeMode });
+  return commands.workspace.workspaceTagGroups({ libraryId, lang, safeMode });
 }
 export function onWorkspaceChanged(handler: (status: WorkspaceStatus) => void): Promise<UnlistenFn> {
   return listen<WorkspaceStatus>("workspace-changed", (event) => handler(event.payload));
 }
 
 export function editTagName(catalogId: string, edit: CatalogNameEdit): Promise<TagCatalogWorkspace> {
-  return invoke<TagCatalogWorkspace>(lib("edit_tag_name"), { catalogId, edit });
+  return commands.tags.editTagName({ catalogId, edit });
 }
 
 // Explicit aggregate-source actions keep browsing and the current library independent.
@@ -109,7 +108,7 @@ export function workspaceEditSources(
   safeMode: boolean,
   edits: ImageEdit[],
 ): Promise<import("../bindings/LibraryBatchFailure").LibraryBatchFailure[]> {
-  return invoke(lib("workspace_edit_sources"), { targets, safeMode, edits });
+  return commands.workspace.workspaceEditSources({ targets, safeMode, edits });
 }
 
 /** 给 `libraryId` 里的图挑标签的候选：标签 id 是这个资料库的，封印按全部来源算（#425）。 */
@@ -120,7 +119,7 @@ export function workspaceLibraryCandidates(
   limit: number,
   safeMode: boolean,
 ): Promise<Candidate[]> {
-  return invoke(lib("workspace_library_candidates"), { libraryId, text, lang, limit, safeMode });
+  return commands.workspace.workspaceLibraryCandidates({ libraryId, text, lang, limit, safeMode });
 }
 /**
  * 图库墙“加入参考组”：把这张图加进参考组 `groupId`；那个参考组正摆在桌面上时钉到桌面上，以 `shown`
@@ -132,81 +131,84 @@ export function workspaceSourceGroup(
   groupId: string,
   shown: ScreenRect | null = null,
 ): Promise<ReferenceGroup> {
-  return invoke(lib("workspace_source_group"), { target, safeMode, groupId, shown });
+  return commands.workspace.workspaceSourceGroup({ target, safeMode, groupId, shown });
 }
 
 export function workspaceDirectories(safeMode: boolean): Promise<WorkspaceDirectories> {
-  return invoke<WorkspaceDirectories>(lib("workspace_directories"), { safeMode });
+  return commands.workspace.workspaceDirectories({ safeMode });
 }
 
 /** Unknown legacy names: read a safe-mode-filtered plan; confirm all choices atomically. */
 export function planLegacyNames(): Promise<LegacyNameMigrationWorkspace> {
-  return invoke<LegacyNameMigrationWorkspace>(lib("plan_legacy_names"));
+  return commands.tags.planLegacyNames();
 }
 export function confirmLegacyNames(
   revision: number,
   decisions: LegacyNameDecision[],
 ): Promise<LegacyNameMigrationWorkspace> {
-  return invoke<LegacyNameMigrationWorkspace>(lib("confirm_legacy_names"), { revision, decisions });
+  return commands.tags.confirmLegacyNames({ revision, decisions });
 }
 
 export function previewLegacyNames(
   revision: number,
   decisions: LegacyNameDecision[],
 ): Promise<LegacyNameMigrationPreview> {
-  return invoke<LegacyNameMigrationPreview>(lib("preview_legacy_names"), { revision, decisions });
+  return commands.tags.previewLegacyNames({ revision, decisions });
 }
 
 export function importTasks(): Promise<ImportTaskSnapshot[]> {
-  return invoke<ImportTaskSnapshot[]>(lib("import_tasks"));
+  return commands.imports.importTasks();
 }
-export function dismissImport(libraryId: string, taskId: string): Promise<void> {
-  return invoke<void>(lib("dismiss_import"), { libraryId, taskId });
+export async function dismissImport(libraryId: string, taskId: string): Promise<void> {
+  await commands.imports.dismissImport({ libraryId, taskId });
 }
 
 export function takeCollectionRequest(): Promise<string | null> {
-  return invoke<string | null>(desk("take_collection_request"));
+  return commands.desktop.takeCollectionRequest();
 }
 export function onCollectionRequest(handler: () => void): Promise<UnlistenFn> {
   return listen("capture-collection-request", handler);
 }
 /** Application groups are independent of the active provider; counts use all-source safety. */
 export function sharedTagGroups(lang: string, safeMode: boolean): Promise<CatalogGroupView[]> {
-  return invoke<CatalogGroupView[]>(lib("shared_tag_groups"), { lang, safeMode });
+  return commands.tags.sharedTagGroups({ lang, safeMode });
 }
 export function createSharedTagGroup(name: string, namespace: TagNamespace | null): Promise<string> {
-  return invoke<string>(lib("create_shared_tag_group"), { name, namespace });
+  return commands.tags.createSharedTagGroup({ name, namespace });
 }
-export function editSharedTagGroup(edit: CatalogGroupEdit, safeMode: boolean): Promise<void> {
-  return invoke<void>(lib("edit_shared_tag_group"), { edit, safeMode });
+export async function editSharedTagGroup(edit: CatalogGroupEdit, safeMode: boolean): Promise<void> {
+  await commands.tags.editSharedTagGroup({ edit, safeMode });
 }
 
 /** 删除分组（#479）：返回删掉的内容，交给 {@link restoreSharedTagGroup} 就原样放回。 */
 export function deleteSharedTagGroup(groupId: string, safeMode: boolean): Promise<DeletedCatalogGroup> {
-  return invoke<DeletedCatalogGroup>(lib("delete_shared_tag_group"), { groupId, safeMode });
+  return commands.tags.deleteSharedTagGroup({ groupId, safeMode });
 }
 /** 撤销 {@link deleteSharedTagGroup}：名称、位置、成员及顺序都放回。 */
-export function restoreSharedTagGroup(deleted: DeletedCatalogGroup): Promise<void> {
-  return invoke<void>(lib("restore_shared_tag_group"), { deleted });
+export async function restoreSharedTagGroup(deleted: DeletedCatalogGroup): Promise<void> {
+  await commands.tags.restoreSharedTagGroup({ deleted });
 }
 
 /** Application-wide personal judgments; labels obey every known provider's safe-mode veto. */
 export function sharedPersonalApprox(lang: string, safeMode: boolean) {
-  return invoke<import("../bindings/CatalogApproxView").CatalogApproxView>(lib("shared_personal_approx"), {
+  return commands.tags.sharedPersonalApprox({
     lang,
     safeMode,
   });
 }
-export function editSharedApprox(edit: import("../bindings/CatalogApproxEdit").CatalogApproxEdit, safeMode: boolean) {
-  return invoke<void>(lib("edit_shared_approx"), { edit, safeMode });
+export async function editSharedApprox(
+  edit: import("../bindings/CatalogApproxEdit").CatalogApproxEdit,
+  safeMode: boolean,
+) {
+  await commands.tags.editSharedApprox({ edit, safeMode });
 }
 
 /** Reply only to this native capture request; delayed replies cannot replace a newer frame. */
-export function reportCaptureReferences(
+export async function reportCaptureReferences(
   request: string,
   frame: import("../bindings/CaptureReferenceFrame").CaptureReferenceFrame,
 ): Promise<void> {
-  return invoke<void>(desk("report_capture_references"), { request, frame });
+  await commands.capture.reportCaptureReferences({ request, frame });
 }
 
 /** Consent only to the backend-owned receipt; arbitrary image IDs are never accepted. */
@@ -214,10 +216,10 @@ export function openImportPreview(
   libraryId: string,
   taskId: string,
 ): Promise<import("../bindings/ImportPreviewSession").ImportPreviewSession> {
-  return invoke(lib("open_import_preview"), { libraryId, taskId });
+  return commands.imports.openImportPreview({ libraryId, taskId });
 }
-export function closeImportPreview(sessionId: string | null): Promise<void> {
-  return invoke(lib("close_import_preview"), { sessionId });
+export async function closeImportPreview(sessionId: string | null): Promise<void> {
+  await commands.imports.closeImportPreview({ sessionId });
 }
 export async function readImportPreview(
   sessionId: string,
@@ -248,7 +250,7 @@ export async function readImportPreview(
       else chunks.push(chunk);
       finish();
     });
-    void invoke<void>(lib("read_import_preview"), { sessionId, itemId, targetPx, onChunk }).then(
+    void commands.imports.readImportPreview({ sessionId, itemId, targetPx, onChunk }).then(
       () => {
         acknowledged = true;
         finish();
@@ -263,19 +265,19 @@ export async function readImportPreview(
 }
 // ---------- 程序设置备份（#78 T13）；与资料库内容备份分开 ----------
 export function pickApplicationSettings(save: boolean): Promise<string | null> {
-  return invoke<string | null>(lib("pick_application_settings"), { save });
+  return commands.settingsBackup.pickApplicationSettings({ save });
 }
-export function exportApplicationSettings(path: string): Promise<void> {
-  return invoke<void>(lib("export_application_settings"), { path });
+export async function exportApplicationSettings(path: string): Promise<void> {
+  await commands.settingsBackup.exportApplicationSettings({ path });
 }
 export function previewApplicationSettings(
   path: string,
 ): Promise<import("../bindings/ApplicationSettingsPreview").ApplicationSettingsPreview> {
-  return invoke(lib("preview_application_settings"), { path });
+  return commands.settingsBackup.previewApplicationSettings({ path });
 }
 export function restoreApplicationSettings(
   path: string,
   fingerprint: string,
 ): Promise<import("../bindings/ApplicationSettingsRestored").ApplicationSettingsRestored> {
-  return invoke(lib("restore_application_settings"), { path, fingerprint });
+  return commands.settingsBackup.restoreApplicationSettings({ path, fingerprint });
 }
