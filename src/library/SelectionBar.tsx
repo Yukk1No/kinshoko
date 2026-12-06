@@ -46,6 +46,7 @@ export function SelectionBar({
   acrossLibraries,
   scope,
   ids,
+  selectionIsCurrent,
   onClear,
   reloadKey,
   onError,
@@ -59,6 +60,7 @@ export function SelectionBar({
   acrossLibraries?: { folderLibrary: string | null; edit: (edits: ImageEdit[], clear: boolean) => void };
   scope: BrowseScope;
   ids: string[];
+  selectionIsCurrent?: () => boolean;
   onClear: () => void;
   reloadKey: number;
   onError: (error: unknown) => void;
@@ -78,6 +80,7 @@ export function SelectionBar({
   const currentIds = useRef(ids);
   currentIds.current = ids;
   const stillSelected = (picked: string[]) => {
+    if (selectionIsCurrent?.() === false) return false;
     const current = currentIds.current;
     return (
       picked === current || (picked.length === current.length && picked.every((id, index) => id === current[index]))
@@ -114,7 +117,7 @@ export function SelectionBar({
   }, []);
 
   const edit = (edits: ImageEdit[], clear: boolean, picked: string[] = ids) => {
-    if (!canActOnSelection()) return;
+    if (!canActOnSelection() || selectionIsCurrent?.() === false) return;
     if (libraryId === null) {
       acrossLibraries?.edit(edits, clear);
       return;
@@ -213,7 +216,7 @@ export function SelectionBar({
     { id: "clear", label: t("selection.clear"), icon: <X size={18} strokeWidth={1.75} /> },
   ];
   const run = (id: string) => {
-    if (id !== "clear" && !canActOnSelection()) return;
+    if (id !== "clear" && (!canActOnSelection() || selectionIsCurrent?.() === false)) return;
     if (id === "remove" && (scope.kind === "folder" || scope.kind === "folderTree")) removeFromFolder(scope.id);
     else if (id === "restore") edit([{ kind: "restore" }], true);
     else if (id === "delete") edit([{ kind: "delete" }], true);

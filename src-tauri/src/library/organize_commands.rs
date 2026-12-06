@@ -5,6 +5,7 @@ use super::*;
 use crate::blocking;
 use crate::command_error::CommandError;
 use kinshoko_core::library::ReferenceGroupsCause;
+use kinshoko_core::reference_groups::ReferenceGroups;
 
 /// 整理这个资料库里的这些图（#425）：按需切换可写句柄、等导入收尾，再在锁里复核这些图此刻可见。
 pub(super) fn write_visible<R: Runtime, T>(
@@ -23,6 +24,28 @@ pub(super) fn write_visible<R: Runtime, T>(
         state.search().invalidate();
         publish(app, AppNotice::LibraryWriteCommitted);
         Ok(value)
+    })
+}
+
+/// Recheck every ID in the named library against the workspace before opening
+/// the group store. Keep the visibility permit through token validation and use.
+fn with_visible_trash<R: Runtime, T>(
+    app: &AppHandle<R>,
+    library_id: &str,
+    ids: &[String],
+    action: impl FnOnce(&Library, &ReferenceGroups) -> Result<T, kinshoko_core::library::Error>,
+) -> Result<T, CommandError> {
+    let writer = writable(app, library_id)?;
+    let state = app.state::<LibraryState>();
+    state.session.with_visibility(|_| {
+        state
+            .session
+            .with_workspace_resources(|w, d, c| {
+                w.write_visible_images(d, c, state.safe_mode(), &writer, ids, |library| {
+                    crate::desktop::with_groups(app, |groups| action(library, groups)).transpose()
+                })
+            })?
+            .ok_or_else(groups_not_ready)
     })
 }
 
@@ -89,13 +112,8 @@ pub(super) async fn permanent_delete<R: Runtime>(
     token: String,
 ) -> Result<(), CommandError> {
     blocking::command(move || {
-        let library = writable(&app, &library_id)?;
-        app.state::<LibraryState>().session.with_visibility(|_| {
-            crate::desktop::with_groups(&app, |groups| {
-                library.permanent_delete(&ids, &token, groups)
-            })
-            .ok_or_else(groups_not_ready)?
-            .map_err(CommandError::from)
+        with_visible_trash(&app, &library_id, &ids, |library, groups| {
+            library.permanent_delete(&ids, &token, groups)
         })?;
         publish(&app, AppNotice::ReferenceGroupsChanged);
         publish(&app, AppNotice::LibraryWriteCommitted);
@@ -115,12 +133,12 @@ pub(super) async fn preview_permanent_delete_batch<R: Runtime>(
         let previews = each_library(
             group_by_library(&targets),
             |batch| -> Result<_, CommandError> {
-                let library = writable(&app, &batch.library_id)?;
-                crate::desktop::with_groups(&app, |groups| {
-                    library.preview_permanent_delete(&batch.image_ids, groups)
-                })
-                .ok_or_else(groups_not_ready)?
-                .map_err(CommandError::from)
+                with_visible_trash(
+                    &app,
+                    &batch.library_id,
+                    &batch.image_ids,
+                    |library, groups| library.preview_permanent_delete(&batch.image_ids, groups),
+                )
             },
         );
         Ok(previews
@@ -151,14 +169,12 @@ pub(super) async fn permanent_delete_batch<R: Runtime>(
 ) -> Result<Vec<LibraryBatchFailure<CommandError>>, CommandError> {
     blocking::command(move || {
         let results = each_library(groups, |group| -> Result<_, CommandError> {
-            let library = writable(&app, &group.library_id)?;
-            app.state::<LibraryState>().session.with_visibility(|_| {
-                crate::desktop::with_groups(&app, |usage| {
-                    library.permanent_delete(&group.image_ids, &group.token, usage)
-                })
-                .ok_or_else(groups_not_ready)?
-                .map_err(CommandError::from)
-            })
+            with_visible_trash(
+                &app,
+                &group.library_id,
+                &group.image_ids,
+                |library, usage| library.permanent_delete(&group.image_ids, &group.token, usage),
+            )
         });
         if results.iter().any(|(_, result)| result.is_ok()) {
             publish(&app, AppNotice::ReferenceGroupsChanged);
@@ -418,8 +434,6 @@ mod tests {
 
     #[test]
     fn deletion_rechecks_workspace_membership_after_a_preview() {
-        use kinshoko_core::reference_groups::ReferenceGroups;
-
         let fixture = fixture();
         let state = fixture.app.state::<LibraryState>();
         let a = &fixture.library_id;

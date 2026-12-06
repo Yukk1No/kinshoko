@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
 import { useInspectorShortcut } from "./useInspectorShortcut";
@@ -85,6 +85,25 @@ export function LibraryWorkspace({
   const canActOnSelection = useCallback(() => wall.current?.canActOnSelection() ?? true, []);
   const scope: BrowseScope = workspaceScope.kind === "library" ? workspaceScope.scope : { kind: "all" };
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const activeSelection = useRef<{ selected: Set<string>; scope: WorkspaceScope; safe: boolean } | null>(null);
+  useLayoutEffect(() => {
+    activeSelection.current = { selected, scope: workspaceScope, safe };
+    return () => {
+      activeSelection.current = null;
+    };
+  }, [selected, workspaceScope, safe]);
+  const selectionIsCurrent = (current = activeSelection.current?.selected) => {
+    const active = activeSelection.current;
+    if (!active || !current || active.scope !== workspaceScope || active.safe !== safe) return false;
+    if (current === selected) return true;
+    if (current.size !== selected.size) return false;
+    const ids = current.values();
+    for (const id of selected) if (id !== ids.next().value) return false;
+    return true;
+  };
+  const clearCurrentSelection = () => {
+    setSelected((current) => (selectionIsCurrent(current) ? new Set() : current));
+  };
   const [selectAllCards, setSelectAllCards] = useState<SelectAllCards>(() => new Map());
   const staleSelection = useMemo(
     () => selectAllCards.size > 0 && !coversSelection(selectAllCards, selected),
@@ -265,7 +284,7 @@ export function LibraryWorkspace({
       const putBack = wall.current?.remove(cards.map((card) => card.id));
       return (failed) => putBack?.(failed.map((card) => card.id));
     },
-    onClearSelection: () => setSelected(new Set()),
+    onClearSelection: clearCurrentSelection,
     importFrom: (source) => importControl.current?.[source](),
     importClipboard: async () => {
       await importControl.current?.clipboard();
@@ -426,7 +445,8 @@ export function LibraryWorkspace({
                 selectionLibrary,
                 panelIds,
                 scope,
-                setSelected,
+                selectionIsCurrent,
+                onClear: clearCurrentSelection,
                 reloadKey,
                 onError,
                 safe,
