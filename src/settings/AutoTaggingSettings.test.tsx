@@ -63,7 +63,10 @@ describe("remembered tagging status", () => {
   });
 
   it("forgets the device after changing hardware selection", async () => {
-    backend({ status: running, replies: { tagging_set_device: ({ device }) => ({ ...choice, selected: device ?? null }) } });
+    backend({
+      status: running,
+      replies: { tagging_set_device: ({ device }) => ({ ...choice, selected: device ?? null }) },
+    });
     render(<AutoTaggingSettings hasLibrary />);
     await screen.findByText("自动：当前用 CPU");
     await act(async () => {});

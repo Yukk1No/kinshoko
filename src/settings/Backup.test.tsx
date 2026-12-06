@@ -345,12 +345,14 @@ describe("备份提醒", () => {
             at,
             reason: {
               code: "backupProblems",
-              problems: ["hash-1", "hash-2"].map((file): CommandError => ({
-                code: "backupOriginalProblem",
-                name: "主库",
-                file,
-                cause: { code: "backupTargetDiskFull" },
-              })),
+              problems: ["hash-1", "hash-2"].map(
+                (file): CommandError => ({
+                  code: "backupOriginalProblem",
+                  name: "主库",
+                  file,
+                  cause: { code: "backupTargetDiskFull" },
+                }),
+              ),
             },
             targetUnavailable: false,
           },

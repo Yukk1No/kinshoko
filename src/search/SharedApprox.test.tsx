@@ -149,7 +149,10 @@ it("does not release a late unsafe rule list after safe mode changes", async () 
 it("workspace plus chooses an unmapped visible tag and saves one global rule", async () => {
   const sky = label("shared-sky", "天空色"),
     blue = label("shared-blue", "蓝瞳");
-  const fake = fakeBackend.typed({ workspace_candidates: [{ tag: sky, via: null, count: 1 }], edit_shared_approx: null });
+  const fake = fakeBackend.typed({
+    workspace_candidates: [{ tag: sky, via: null, count: 1 }],
+    edit_shared_approx: null,
+  });
   render(
     <SearchBox
       workspace

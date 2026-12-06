@@ -10,7 +10,12 @@ const tag = (id: string, name: string): TagCount => ({
   count: 1,
 });
 const hair: TagGroupView = { id: "hair", name: "发色", namespace: null, tags: [tag("blue", "蓝发")] };
-const eyes: TagGroupView = { id: "eyes", name: "瞳色", namespace: null, tags: [tag("red", "红瞳"), tag("green", "绿瞳")] };
+const eyes: TagGroupView = {
+  id: "eyes",
+  name: "瞳色",
+  namespace: null,
+  tags: [tag("red", "红瞳"), tag("green", "绿瞳")],
+};
 let groups: TagGroupView[] = [hair, eyes];
 
 const bar = (over: Partial<Parameters<typeof TagGroupPicker>[0]> = {}) => (
