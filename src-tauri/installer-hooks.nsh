@@ -23,11 +23,14 @@
 !define KINSHOKO_REINSTALL_UNINSTALL_THEN_INSTALL 1
 !define KINSHOKO_REINSTALL_UNINSTALL_ONLY 2
 
-; 输入是上游模板里的版本比较结果（0 同版本、1 升级、-1 降级）与维护页单选状态（1 第一项）。
-!macro KINSHOKO_RESOLVE_REINSTALL_ACTION VERSION_COMPARE RADIO_STATE ACTION
+; 输入是上游模板里的版本比较结果（0 同版本、1 升级、-1 降级）、维护页单选状态（1 第一项）与被动模式。
+; 被动模式不创建单选控件，读到的状态不能当成用户选择了“卸载应用”；同版本按上游重装语义先卸载再继续安装。
+!macro KINSHOKO_RESOLVE_REINSTALL_ACTION VERSION_COMPARE RADIO_STATE PASSIVE_MODE ACTION
   StrCpy ${ACTION} ${KINSHOKO_REINSTALL_CONTINUE}
   ${If} ${VERSION_COMPARE} = 0
-    ${If} ${RADIO_STATE} <> 1
+    ${If} ${PASSIVE_MODE} = 1
+      StrCpy ${ACTION} ${KINSHOKO_REINSTALL_UNINSTALL_THEN_INSTALL}
+    ${ElseIf} ${RADIO_STATE} <> 1
       StrCpy ${ACTION} ${KINSHOKO_REINSTALL_UNINSTALL_ONLY}
     ${EndIf}
   ${ElseIf} ${VERSION_COMPARE} = 1

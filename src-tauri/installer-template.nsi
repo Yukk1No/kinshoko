@@ -327,7 +327,7 @@ Function PageLeaveReinstall
   ;   1 => first choice was selected
   ;   0 => second choice was selected
   ; Kinshoko: the shared macro is also exercised by scripts/release/maintenance-harness.nsi.
-  !insertmacro KINSHOKO_RESOLVE_REINSTALL_ACTION $R0 $R1 $ReinstallAction
+  !insertmacro KINSHOKO_RESOLVE_REINSTALL_ACTION $R0 $R1 $PassiveMode $ReinstallAction
   ${If} $ReinstallAction = ${KINSHOKO_REINSTALL_CONTINUE}
     Goto reinst_done
   ${Else}

@@ -12,7 +12,9 @@ describe("pixiv credential cleanup in the Windows installer", () => {
     const template = readFileSync("src-tauri/installer-template.nsi", "utf8");
     const leave = template.match(/Function PageLeaveReinstall(?<body>[\s\S]*?)reinst_done:/);
     expect(leave, "the reinstall page must leave through one shared decision").toBeTruthy();
-    expect(leave.groups.body).toContain("!insertmacro KINSHOKO_RESOLVE_REINSTALL_ACTION $R0 $R1 $ReinstallAction");
+    expect(leave.groups.body).toContain(
+      "!insertmacro KINSHOKO_RESOLVE_REINSTALL_ACTION $R0 $R1 $PassiveMode $ReinstallAction",
+    );
     expect(leave.groups.body).toContain("!insertmacro KINSHOKO_EXEC_INSTALLED_UNINSTALLER $ReinstallAction");
     expect(leave.groups.body).toMatch(
       /\$\{If\} \$ReinstallAction = \$\{KINSHOKO_REINSTALL_UNINSTALL_ONLY\}[\s\S]*?Quit/,

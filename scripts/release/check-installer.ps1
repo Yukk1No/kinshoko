@@ -43,17 +43,22 @@ function Test-MaintenanceUninstallArguments {
         & $makensis /V1 /NOCD /INPUTCHARSET UTF8 $fakeScript | Out-Null
         if ($LASTEXITCODE -ne 0) { throw '假卸载器编译失败' }
         $cases = @(
-            @{ Name = '手动升级'; Version = 1; Radio = 1; Action = '1'; ExpectUpdate = $true },
-            @{ Name = '同版本卸载'; Version = 0; Radio = 0; Action = '2'; ExpectUpdate = $false }
+            @{ Name = '手动升级'; Version = 1; Radio = 1; Passive = 0; Action = '1'; ExpectUpdate = $true; ExpectContinue = $true },
+            @{ Name = '同版本卸载'; Version = 0; Radio = 0; Passive = 0; Action = '2'; ExpectUpdate = $false; ExpectContinue = $false },
+            @{ Name = '被动同版本重装'; Version = 0; Radio = 0; Passive = 1; Action = '1'; ExpectUpdate = $true; ExpectContinue = $true }
         )
         foreach ($case in $cases) {
-            & $makensis /V1 /NOCD /INPUTCHARSET UTF8 "/DKINSHOKO_HOOKS=$hooks" "/DVERSION_COMPARE=$($case.Version)" "/DRADIO_STATE=$($case.Radio)" $harnessScript | Out-Null
+            & $makensis /V1 /NOCD /INPUTCHARSET UTF8 "/DKINSHOKO_HOOKS=$hooks" "/DVERSION_COMPARE=$($case.Version)" "/DRADIO_STATE=$($case.Radio)" "/DPASSIVE_MODE=$($case.Passive)" $harnessScript | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "维护页参数 harness 编译失败：$($case.Name)" }
-            Remove-Item 'uninstaller-args.txt', 'maintenance-action.txt' -ErrorAction SilentlyContinue
+            Remove-Item 'uninstaller-args.txt', 'maintenance-action.txt', 'maintenance-continued.txt' -ErrorAction SilentlyContinue
             $code = Invoke-NsisProcess -Path (Join-Path $work 'maintenance-harness.exe') -Arguments @()
             if ($code -ne 0) { throw "维护页参数 harness 退出码 $code：$($case.Name)" }
             $action = (Get-Content 'maintenance-action.txt' -Raw).Trim()
             if ($action -ne $case.Action) { throw "维护页动作不符：$($case.Name) 期望 $($case.Action)，实际 $action" }
+            $continued = Test-Path 'maintenance-continued.txt'
+            if ($continued -ne $case.ExpectContinue) {
+                throw "维护页安装继续状态不符：$($case.Name) 期望继续=$($case.ExpectContinue)，实际继续=$continued"
+            }
             $arguments = Get-Content 'uninstaller-args.txt' -Raw
             $hasUpdate = $arguments -match '(^|\s)/UPDATE(\s|$)'
             if ($hasUpdate -ne $case.ExpectUpdate) {
