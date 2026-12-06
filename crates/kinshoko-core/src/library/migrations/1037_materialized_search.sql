@@ -79,24 +79,24 @@ END;
 -- in every indexed search until the application folds its current text.
 CREATE VIRTUAL TABLE image_fts USING fts5(
     original_name, note_manual, source_notes, source_urls, source_locations,
-    tokenize='trigram case_sensitive 1'
+    content='', contentless_delete=1, tokenize='trigram case_sensitive 1'
 );
 CREATE TABLE image_fts_dirty(seq INTEGER PRIMARY KEY);
 INSERT INTO image_fts_dirty SELECT seq FROM image;
 
 CREATE TRIGGER fts_image_insert AFTER INSERT ON image
 BEGIN
-    INSERT INTO image_fts_dirty SELECT NEW.seq WHERE true ON CONFLICT DO NOTHING;
+    INSERT INTO image_fts_dirty VALUES (NEW.seq) ON CONFLICT DO NOTHING;
 END;
 CREATE TRIGGER fts_image_delete AFTER DELETE ON image
 BEGIN
-    INSERT INTO image_fts_dirty SELECT OLD.seq WHERE true ON CONFLICT DO NOTHING;
+    INSERT INTO image_fts_dirty VALUES (OLD.seq) ON CONFLICT DO NOTHING;
 END;
 CREATE TRIGGER fts_image_update AFTER UPDATE OF id, seq, original_name, note_manual ON image
 WHEN OLD.seq<>NEW.seq OR OLD.id<>NEW.id OR OLD.original_name<>NEW.original_name OR OLD.note_manual IS NOT NEW.note_manual
 BEGIN
     INSERT INTO image_fts_dirty SELECT OLD.seq WHERE OLD.seq<>NEW.seq ON CONFLICT DO NOTHING;
-    INSERT INTO image_fts_dirty SELECT NEW.seq WHERE true ON CONFLICT DO NOTHING;
+    INSERT INTO image_fts_dirty VALUES (NEW.seq) ON CONFLICT DO NOTHING;
 END;
 CREATE TRIGGER fts_source_insert AFTER INSERT ON image_source
 BEGIN

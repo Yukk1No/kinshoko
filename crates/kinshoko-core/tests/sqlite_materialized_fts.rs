@@ -137,6 +137,11 @@ fn check_search(library: &Library, conn: &Connection) {
         "nourl",
         "mixend",
         "after",
+        "ffi",
+        "οςx",
+        "οσx",
+        "i\u{307}z",
+        "犬\n猫",
         "b\0c",
         "absent",
     ] {
@@ -175,14 +180,15 @@ fn trigram_and_unindexed_external_writes_match_the_exact_search() {
     conn.execute_batch(
         "UPDATE image SET note_manual='prefix%_\"mix' WHERE id='a';
          INSERT INTO image_source (image_id,source,location,note,url,recorded_at)
-         VALUES ('a','file','nourl','end','single',1), ('b','remote','remote','other',NULL,1);
+         VALUES ('a','file','nourl','end','single',1), ('b','remote','remote','other',NULL,1),
+                ('b','x','x','犬',NULL,1), ('b','y','y','猫',NULL,1);
          CREATE TEMP TABLE expected(id TEXT PRIMARY KEY);
          CREATE TEMP TABLE actual(id TEXT PRIMARY KEY);",
     )
     .unwrap();
     conn.execute(
         "UPDATE image SET note_manual=?1 WHERE id='b'",
-        ["b\0c-after"],
+        ["b\0c-after ﬃ ΟΣx İZ"],
     )
     .unwrap();
     conn.create_scalar_function("kinshoko_contains", 2, FunctionFlags::SQLITE_UTF8, |ctx| {
@@ -198,6 +204,8 @@ fn trigram_and_unindexed_external_writes_match_the_exact_search() {
         })
         .unwrap();
     assert_eq!(indexed, 1);
+    conn.execute("UPDATE image SET note_manual='external' WHERE id='a'", [])
+        .unwrap();
     library
         .edit(
             &["a".into()],
@@ -283,4 +291,71 @@ fn legacy_read_only_library_uses_facts_until_atomic_backfill() {
     assert!(search(&upgraded, "猫と犬", false).is_empty());
     conn.execute("DELETE FROM rating_fact", []).unwrap();
     assert_eq!(search(&upgraded, "猫と犬", false), ["a"]);
+}
+
+#[test]
+fn folder_compound_and_negated_failed_status_follow_the_device_scope() {
+    use kinshoko_core::library::{ContentRating, TagLabel, TagNamespace};
+    use kinshoko_core::search::RatingLabel;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let library = Library::create(&root, "source").unwrap();
+    let conn = Connection::open(root.join("library.sqlite")).unwrap();
+    conn.execute_batch(IMAGES).unwrap();
+    conn.execute_batch(
+        "INSERT INTO tag VALUES ('t','general',0);
+         INSERT INTO tag_decision VALUES ('b','t','conflict',0);
+         INSERT INTO rating_fact VALUES ('b','model','sensitive',NULL);
+         INSERT INTO folder VALUES ('f','test',NULL,0,0);
+         INSERT INTO folder_member VALUES ('f','a',0),('f','b',0);
+         INSERT INTO tagging_state (image_id,source,status,at) VALUES ('a','model','failed',0);",
+    )
+    .unwrap();
+    let compound = Term::Text {
+        text: "猫と犬".into(),
+        similar: vec![],
+        tags: vec![TagLabel {
+            id: "t".into(),
+            namespace: TagNamespace::General,
+            name: "tag".into(),
+            untranslated: false,
+            has_external: false,
+        }],
+        ratings: vec![RatingLabel {
+            ratings: vec![ContentRating::Sensitive],
+            r18: false,
+        }],
+    };
+    let mut query = BrowseQuery {
+        scope: BrowseScope::Folder { id: "f".into() },
+        conditions: ConditionTree {
+            conditions: vec![
+                Condition {
+                    negate: false,
+                    any: vec![compound],
+                },
+                Condition {
+                    negate: true,
+                    any: vec![Term::TaggingUnfinished],
+                },
+            ],
+        },
+        cursor: None,
+        limit: 100,
+        thumbnail_px: 64,
+    };
+    library.set_safe_mode(true);
+    library
+        .set_safe_mode_scope(SafeModeScope::Questionable)
+        .unwrap();
+    assert_eq!(library.browse(&query).unwrap().cards[0].id, "b");
+    library
+        .set_safe_mode_scope(SafeModeScope::Sensitive)
+        .unwrap();
+    assert_eq!(library.browse(&query).unwrap().total, 0);
+    query.conditions.conditions[1].negate = false;
+    assert_eq!(library.browse(&query).unwrap().cards[0].id, "a");
+    conn.execute("DELETE FROM folder_member WHERE image_id='a'", [])
+        .unwrap();
+    assert_eq!(library.browse(&query).unwrap().total, 0);
 }

@@ -69,6 +69,10 @@ pub(super) fn index_writer(conn: &rusqlite::Connection) -> rusqlite::Result<()> 
              SELECT d.* FROM image_fts_dirty q CROSS JOIN search_document d WHERE d.seq=q.seq;
          DELETE FROM image_fts_dirty;
 
+         -- The previous change to this seq may have come from a plain SQL writer.
+         CREATE TEMP TRIGGER claim_dirty_image BEFORE INSERT ON main.image_fts_dirty BEGIN
+             DELETE FROM image_fts_dirty WHERE seq=NEW.seq;
+         END;
          CREATE TEMP TRIGGER index_changed_image AFTER INSERT ON main.image_fts_dirty BEGIN
              DELETE FROM image_fts WHERE rowid=NEW.seq;
              INSERT INTO image_fts(rowid,original_name,note_manual,source_notes,source_urls,source_locations)

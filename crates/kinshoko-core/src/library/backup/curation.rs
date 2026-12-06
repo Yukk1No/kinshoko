@@ -16,7 +16,6 @@ pub(super) const NOT_CURATION: &[&str] = &[
     "image_fts",
     "image_fts_data",
     "image_fts_idx",
-    "image_fts_content",
     "image_fts_docsize",
     "image_fts_config",
 ];
