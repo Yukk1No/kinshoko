@@ -36,4 +36,13 @@ describe("pixiv credential cleanup in the Windows installer", () => {
       /\$\{If\} \$\{Errors\}[\s\S]*FileOpen \$R9 "\$\{MARKER\}" w[\s\S]*\$\{Else\}[\s\S]*Delete "\$\{MARKER\}"/,
     );
   });
+
+  it("rechecks credential cleanup after optional whole-data deletion", () => {
+    const wholeDataDeletion = hooks.indexOf(String.raw`RMDir /r "$INSTDIR\data"`);
+    const currentRootCredentialCleanup = hooks.indexOf(
+      String.raw`KINSHOKO_DELETE_PIXIV_FILE $INSTDIR\data\subscriptions\pixiv-account.json`,
+    );
+    expect(wholeDataDeletion).toBeGreaterThanOrEqual(0);
+    expect(currentRootCredentialCleanup).toBeGreaterThan(wholeDataDeletion);
+  });
 });

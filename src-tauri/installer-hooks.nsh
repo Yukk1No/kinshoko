@@ -47,13 +47,23 @@
 
 ; 数据根目录（#145，ADR-0009）：设置、打标模型等程序数据在 $INSTDIR\data。
 ; Tauri 的卸载模板只逐个删除自己装的文件，最后 RMDir "$INSTDIR" 不带 /r，不会连带删掉 data。
-; 自动更新（/UPDATE）、静默（/S）与被动（/P）卸载一律保留程序数据；pixiv 登录凭据例外，真正卸载时先删掉。交互式卸载问一次，默认“否”；
+; 自动更新（/UPDATE）、静默（/S）与被动（/P）卸载一律保留程序数据；pixiv 登录凭据例外，真正卸载时定点删掉。交互式卸载问一次，默认“否”；
 ; 确认页上 Tauri 自带的“删除应用数据”勾选框只管旧版本的 %APPDATA%／%LOCALAPPDATA% 目录。
-; 真正卸载还要覆盖迁移失败时仍在使用的两个旧根，以及属于本安装、可能留在 data.migrating 的凭据。
+; 真正卸载还要覆盖迁移失败时仍在使用的两个旧根，以及属于本安装、可能留在 data.migrating 的凭据。定点清理放在可选的整棵 data 删除之后：
+; profile 被占用而重建的重试标记不会再被那一步删掉。
 ; 手动运行新版安装包并选“先卸载再安装”时，Kinshoko 的定制模板会显式转发 /UPDATE；那不是真正卸载，凭据保留。
 !macro NSIS_HOOK_POSTUNINSTALL
   ; 实例锁（data 旁边的 data.lock），程序已退出，删掉它好让 RMDir "$INSTDIR" 能成功。
   Delete "$INSTDIR\data.lock"
+  ${If} $UpdateMode <> 1
+  ${AndIf} $PassiveMode <> 1
+  ${AndIfNot} ${Silent}
+  ${AndIf} ${FileExists} "$INSTDIR\data\*.*"
+    ${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "同时删除设置与打标模型？（资料库不受影响）$\r$\n$\r$\n$INSTDIR\data" /SD IDNO IDYES`
+      RMDir /r "$INSTDIR\data"
+    ${EndIf}
+  ${EndIf}
+
   ${If} $UpdateMode <> 1
     SetShellVarContext current
 
@@ -72,14 +82,6 @@
     !insertmacro KINSHOKO_DELETE_PIXIV_FILE $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-account.json
     !insertmacro KINSHOKO_DELETE_PIXIV_FILE $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-account.json.tmp
     !insertmacro KINSHOKO_CLEAN_PIXIV_PROFILE $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-webview $LOCALAPPDATA\dev.kinshoko\subscriptions\pixiv-webview.remove
-  ${EndIf}
-  ${If} $UpdateMode <> 1
-  ${AndIf} $PassiveMode <> 1
-  ${AndIfNot} ${Silent}
-  ${AndIf} ${FileExists} "$INSTDIR\data\*.*"
-    ${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "同时删除设置与打标模型？（资料库不受影响）$\r$\n$\r$\n$INSTDIR\data" /SD IDNO IDYES`
-      RMDir /r "$INSTDIR\data"
-    ${EndIf}
   ${EndIf}
   RMDir "$INSTDIR"
 !macroend
