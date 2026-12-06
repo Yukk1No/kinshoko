@@ -109,11 +109,15 @@ async function measure(chunked) {
     let start = null;
     do {
       const frame = await invoke("workspace_selection_chunk", {
-        query: {...query, cursor: first.nextCursor, limit: 4096}, safeMode, start, compact: true,
+        query: {...query, cursor: first.nextCursor, limit: 4096}, safeMode, start, compact: true, leadingCursor: true,
       });
       bytes.all += frame.byteLength;
       bytes.largestSelectionFrame = Math.max(bytes.largestSelectionFrame, frame.byteLength);
-      const stream = new Response(frame).body.pipeThrough(new DecompressionStream("gzip"));
+      // Keep the serial IPC control comparable and count every byte of the real
+      // wire format. The ctrlAToToolbar sample below exercises the UI pipeline.
+      const wire = new Uint8Array(frame);
+      const body = wire[0] === 0x5b ? wire.subarray(wire.indexOf(0x0a) + 1) : wire;
+      const stream = new Response(body).body.pipeThrough(new DecompressionStream("gzip"));
       const payload = await new Response(stream).json();
       const [next, libraries] = payload;
       for (const row of payload.at(-1)) {

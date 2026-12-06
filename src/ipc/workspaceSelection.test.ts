@@ -36,7 +36,10 @@ it("starts only the next authorized chunk during decoding and keeps all members 
   ]);
   const starts: unknown[] = [];
   fakeBackend({
-    workspace_selection_chunk: ({ start }) => {
+    workspace_selection_chunk: ({ start, leadingCursor, query: requestedQuery, safeMode }) => {
+      expect(leadingCursor).toBe(true);
+      expect(requestedQuery).toEqual(query);
+      expect(safeMode).toBe(true);
       starts.push(start);
       return frames[starts.length - 1];
     },
@@ -57,6 +60,37 @@ it("starts only the next authorized chunk during decoding and keeps all members 
   }
   expect([...(await selection)!.keys()]).toEqual(["cover", "page", "last"]);
   expect(starts).toEqual([null, [0, 1], [1, 0]]);
+});
+
+it("discards the prepared chunk when the selection changes during lookahead", async () => {
+  const first = await cursorFrame("cover", [0, 1]);
+  const ahead = await cursorFrame("page", [1, 0]);
+  let current = true;
+  const backend = fakeBackend({
+    workspace_selection_chunk: ({ start }) => {
+      if (start === null) return first;
+      current = false;
+      return ahead;
+    },
+  });
+  expect(await workspaceSelection(query, true, () => current)).toBeNull();
+  expect(backend.calls("workspace_selection_chunk").map((call) => call.args.start)).toEqual([null, [0, 1]]);
+});
+
+it("propagates an expired continuation without publishing the previous chunk", async () => {
+  const first = await cursorFrame("cover", [0, 1]);
+  fakeBackend({
+    workspace_selection_chunk: ({ start }) => (start === null ? first : Promise.reject({ code: "cursorExpired" })),
+  });
+  await expect(workspaceSelection(query, true, () => true)).rejects.toMatchObject({ code: "cursorExpired" });
+});
+
+it("rejects a leading position that disagrees with the compressed cursor", async () => {
+  const first = new Uint8Array(await cursorFrame("cover", [0, 1]));
+  first.set(new TextEncoder().encode("[1,0]\n"));
+  const last = await cursorFrame("last", null);
+  fakeBackend({ workspace_selection_chunk: ({ start }) => (start === null ? first.buffer : last) });
+  await expect(workspaceSelection(query, false, () => true)).rejects.toMatchObject({ code: "invalidCursor" });
 });
 
 it("reads an empty frame from the pre-compact backend", async () => {

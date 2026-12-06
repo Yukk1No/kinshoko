@@ -13,12 +13,27 @@ enum Leaf<'a> {
 
 impl SelectionChunk {
     pub fn encode(&self) -> Result<Vec<u8>, CatalogError> {
-        gzip(self)
+        gzip(Vec::new(), self)
     }
 
     /// Store each library label once per frame. Only an available, matching
     /// single source can be reconstructed from the card's display identity.
     pub fn encode_compact(&self) -> Result<Vec<u8>, CatalogError> {
+        self.compact_frame(Vec::new())
+    }
+
+    /// Prefix a continuing frame with its JSON position and a newline so the
+    /// reader can fetch one frame ahead while inflating the ordinary gzip body.
+    pub fn encode_with_continuation(&self) -> Result<Vec<u8>, CatalogError> {
+        let mut prefix = Vec::new();
+        if let Some(position) = self.0 {
+            serde_json::to_writer(&mut prefix, &position)?;
+            prefix.push(b'\n');
+        }
+        self.compact_frame(prefix)
+    }
+
+    fn compact_frame(&self, prefix: Vec<u8>) -> Result<Vec<u8>, CatalogError> {
         let mut libraries = Vec::new();
         let mut indices = HashMap::new();
         let rows: Vec<_> = self
@@ -53,12 +68,12 @@ impl SelectionChunk {
                 )
             })
             .collect();
-        gzip(&(self.0, libraries, rows))
+        gzip(prefix, &(self.0, libraries, rows))
     }
 }
 
-fn gzip(frame: &impl Serialize) -> Result<Vec<u8>, CatalogError> {
-    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+fn gzip(output: Vec<u8>, frame: &impl Serialize) -> Result<Vec<u8>, CatalogError> {
+    let mut encoder = flate2::write::GzEncoder::new(output, flate2::Compression::fast());
     encoder.write_all(&serde_json::to_vec(frame)?)?;
     Ok(encoder.finish()?)
 }
@@ -127,7 +142,15 @@ mod tests {
         );
         let legacy = read(chunk.encode().unwrap());
         assert_eq!(legacy, json!([[3, 2], chunk.1]));
-        let packed = read(chunk.encode_compact().unwrap());
+        let compact = chunk.encode_compact().unwrap();
+        let prefixed = chunk.encode_with_continuation().unwrap();
+        assert_eq!(prefixed.strip_prefix(b"[3,2]\n"), Some(compact.as_slice()));
+        let finished = SelectionChunk(None, Vec::new());
+        assert_eq!(
+            finished.encode_with_continuation().unwrap(),
+            finished.encode_compact().unwrap()
+        );
+        let packed = read(compact);
         assert_eq!(packed[0], legacy[0]);
         assert_eq!(packed[1], json!([["a", "Artist"], ["b", "Artist"]]));
         let rows = packed[2].as_array().unwrap();
