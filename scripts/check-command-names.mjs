@@ -3,6 +3,7 @@
 // 命令登记在 command_registry.rs，分三组：app 对应 invoke("name")，
 // library 对应 lib("name")，desktop 对应 desk("name")。
 // 规则：前端出现的命令名必须在对应组注册过；注册过的命令必须在前端出现，或写进下面的 EXCEPTIONS。
+// 强类型客户端调用 commands.<domain>.<method>() 经生成的 src/bindings/commands/ 映射还原成命令名。
 // EXCEPTIONS 里已不需要的条目也算失败。
 //
 // 用法：node scripts/check-command-names.mjs
@@ -31,6 +32,28 @@ export const EXCEPTIONS = {
 
 /** 不扫的前端路径（相对仓库根、用 / 分隔）。 */
 const SKIP = [/\.test\.tsx?$/, /fixture/, /^src\/test\//, /^src\/bindings\//];
+
+/** 生成的分域客户端里的 method → 注册命令。bindings 本身不作为调用扫描，只用来做这张映射。 */
+export function generatedCommandMethods() {
+  const dir = join(ROOT, "src/bindings/commands");
+  const byDomain = {};
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".ts")) continue;
+    const text = readFileSync(join(dir, entry.name), "utf8");
+    const groups = Object.fromEntries(
+      [...text.matchAll(/^\s*([a-z0-9_]+): Command<"(app|library|desktop)"/gm)].map((m) => [m[1], m[2]]),
+    );
+    const object = /export const (\w+) = \{([\s\S]*?)\n\};/.exec(text);
+    if (!object) continue;
+    const [, domain, body] = object;
+    for (const method of body.matchAll(/(\w+): call\("([a-z0-9_]+)"\)/g)) {
+      const group = groups[method[2]];
+      if (!group) continue;
+      (byDomain[domain] ??= {})[method[1]] = { group, name: method[2] };
+    }
+  }
+  return byDomain;
+}
 
 /** 去掉 // 与 /* *\/ 注释，保留换行（行号不变）。字符串内的 // 不当作注释。 */
 function stripComments(text) {
@@ -83,7 +106,7 @@ export function registeredCommands(source, group) {
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
 
 /** 一个前端文件里的命令调用：[{ group, name, line }]。整个文件当一个字符串匹配，所以跨行的调用也算。 */
-export function frontendCalls(source) {
+export function frontendCalls(source, typed = {}) {
   const text = stripComments(source);
   const calls = [];
   const add = (group, match, offset) => calls.push({ group, name: match[offset], line: lineOf(text, match.index) });
@@ -91,6 +114,12 @@ export function frontendCalls(source) {
   for (const m of text.matchAll(/\blib\(\s*(["'])([^"'\n]*)\1\s*\)/g)) add("library", m, 2);
   for (const m of text.matchAll(/\bdesk\(\s*(["'])([^"'\n]*)\1\s*\)/g)) add("desktop", m, 2);
   for (const m of text.matchAll(/\b(?:invoke|tauriInvoke)\b(?:<[^;]*?>)?\(\s*(["'])([^"'\n]*)\1/g)) add("app", m, 2);
+  // 强类型客户端没有命令字符串；按生成客户端的 method 映射回注册命令。method 写错时类型检查先拒绝，
+  // 这里只把生成映射里确实存在的调用算作使用。
+  for (const m of text.matchAll(/\bcommands\.([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)\s*\(/g)) {
+    const call = typed[m[1]]?.[m[2]];
+    if (call) calls.push({ group: call.group, name: call.name, line: lineOf(text, m.index) });
+  }
   return calls;
 }
 
@@ -139,9 +168,10 @@ function* sourceFiles(dir) {
 function main() {
   const registry = readFileSync(join(ROOT, COMMAND_REGISTRY), "utf8");
   const registered = Object.fromEntries(GROUPS.map((group) => [group, registeredCommands(registry, group)]));
+  const typed = generatedCommandMethods();
   const calls = [];
   for (const file of sourceFiles("src")) {
-    for (const call of frontendCalls(readFileSync(join(ROOT, file), "utf8"))) calls.push({ ...call, file });
+    for (const call of frontendCalls(readFileSync(join(ROOT, file), "utf8"), typed)) calls.push({ ...call, file });
   }
   const problems = findProblems({ registered, calls });
   for (const problem of problems) console.error(problem);

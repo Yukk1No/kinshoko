@@ -1,6 +1,6 @@
+import { commands } from "../bindings/commands";
 import type { RuntimeCapabilities } from "../bindings/RuntimeCapabilities";
 import type { RuntimeStatus } from "../bindings/RuntimeStatus";
-import { invoke } from "./invoke";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { BackupPreview } from "../bindings/BackupPreview";
 import type { BackupStatus } from "../bindings/BackupStatus";
@@ -20,52 +20,52 @@ import { testPick } from "./plugins";
 
 /** 自动标签的当前状态，所有资料库合计（#414）。 */
 export function taggingStatus(): Promise<TaggingStatus> {
-  return invoke<TaggingStatus>("tagging_status");
+  return commands.tagging.taggingStatus();
 }
 
 /** 画师确认后下载打标模型（可续传）。 */
-export function taggingDownload(): Promise<void> {
-  return invoke<void>("tagging_download");
+export async function taggingDownload(): Promise<void> {
+  await commands.tagging.taggingDownload();
 }
 
 /** 取消下载打标模型：回到需要下载，已下的部分保留以便下次续传。 */
-export function taggingCancelDownload(): Promise<void> {
-  return invoke<void>("tagging_cancel_download");
+export async function taggingCancelDownload(): Promise<void> {
+  await commands.tagging.taggingCancelDownload();
 }
 
 /** 暂停打标：结束打标子进程，归还显存；下载中则停下下载，继续时续传。 */
-export function taggingPause(): Promise<void> {
-  return invoke<void>("tagging_pause");
+export async function taggingPause(): Promise<void> {
+  await commands.tagging.taggingPause();
 }
 
-export function taggingResume(): Promise<void> {
-  return invoke<void>("tagging_resume");
+export async function taggingResume(): Promise<void> {
+  await commands.tagging.taggingResume();
 }
 
 /** 重试没有完成自动标签的图（#475）：各库无法读取与出错的图各再打一次。 */
-export function taggingRetryFailed(): Promise<void> {
-  return invoke<void>("tagging_retry_failed");
+export async function taggingRetryFailed(): Promise<void> {
+  await commands.tagging.taggingRetryFailed();
 }
 
 /** 设置中的打标模型名称、各硬件档的需求与是否已下载，以及画师选的硬件档。 */
 export function taggingModels(): Promise<ModelChoice> {
-  return invoke<ModelChoice>("tagging_models");
+  return commands.tagging.taggingModels();
 }
 
 /** 换用硬件档（`null` 为自动），保存在本设备。 */
 export function taggingSetDevice(device: Device | null): Promise<ModelChoice> {
-  return invoke<ModelChoice>("tagging_set_device", { device });
+  return commands.tagging.taggingSetDevice({ device });
 }
 
 /** 选择要导入的模型包（zip）；取消时为 null。 */
 export function pickModelPackage(): Promise<string | null> {
   const t = testPick<string | null>();
-  return t ? Promise.resolve(t.value) : invoke<string | null>("tagging_pick_package");
+  return t ? Promise.resolve(t.value) : commands.tagging.taggingPickPackage();
 }
 
 /** 从文件导入模型包并校验；校验不过时 reject 中文原因。 */
 export function importModelPackage(path: string): Promise<ModelChoice> {
-  return invoke<ModelChoice>("tagging_import_package", { path });
+  return commands.tagging.taggingImportPackage({ path });
 }
 
 export function onTaggingStatus(handler: (status: TaggingStatus) => void): Promise<UnlistenFn> {
@@ -74,7 +74,7 @@ export function onTaggingStatus(handler: (status: TaggingStatus) => void): Promi
 
 /** 应用壳设置：开机自启与全局快捷键。 */
 export function shellSettings(): Promise<ShellSettingsView> {
-  return invoke<ShellSettingsView>("shell_settings");
+  return commands.app.shellSettings();
 }
 
 /**
@@ -82,32 +82,32 @@ export function shellSettings(): Promise<ShellSettingsView> {
  * 哪些设置走这里见 `SettingChange`；开机自启先改系统，增强钉图边缘改后已钉着的钉图立即重画。
  */
 export function changeSetting(change: SettingChange): Promise<ShellSettingsView> {
-  return invoke<ShellSettingsView>("change_setting", { change });
+  return commands.app.changeSetting({ change });
 }
 
 /** 更换全局快捷键，立即生效；`null` 表示清除。失败时 reject 中文原因，原来的键不变。 */
 export function rebindShortcut(action: ShortcutAction, accelerator: string | null): Promise<ShellSettingsView> {
-  return invoke<ShellSettingsView>("rebind_shortcut", { action, accelerator });
+  return commands.app.rebindShortcut({ action, accelerator });
 }
 
 /** 设置里录新快捷键期间暂停或恢复全部全局快捷键，让已绑定的键被录下而不是执行原来的动作。 */
 export function setShortcutsPaused(paused: boolean): Promise<ShellSettingsView> {
-  return invoke<ShellSettingsView>("set_shortcuts_paused", { paused });
+  return commands.app.setShortcutsPaused({ paused });
 }
 
 /** 开关运行日志（只写本机），立即生效。 */
 export function setRunLog(on: boolean): Promise<ShellSettingsView> {
-  return invoke<ShellSettingsView>("set_run_log", { on });
+  return commands.app.setRunLog({ on });
 }
 
 /** 本机的界面缩放档位（百分比，#173）。只存本机，不进程序设置备份。 */
 export function uiScale(): Promise<number> {
-  return invoke<number>("ui_scale");
+  return commands.app.uiScale();
 }
 
 /** 换一档界面缩放，主窗口立即缩放；返回保存后的档位。 */
 export function setUiScale(percent: number): Promise<number> {
-  return invoke<number>("set_ui_scale", { percent });
+  return commands.app.setUiScale({ percent });
 }
 
 /** 系统的双击间隔（毫秒）与以第一下为中心的判定矩形（物理像素，#179）。 */
@@ -115,79 +115,79 @@ export type DoubleClickSettings = { intervalMs: number; width: number; height: n
 
 /** 读系统的双击设置；读不到（或不是 Windows）时为 null。 */
 export function doubleClick(): Promise<DoubleClickSettings | null> {
-  return invoke<DoubleClickSettings | null>("double_click");
+  return commands.app.doubleClick();
 }
 
 // ---------- 诊断与更新（#70） ----------
 
 /** 诊断日志全文：硬件、系统、WebView2 与显示器色彩状态，不含文件名、路径与图片。 */
 export function diagnosticsReport(runtime?: RuntimeCapabilities): Promise<string> {
-  return invoke<string>("diagnostics_report", { runtime });
+  return commands.diagnostics.diagnosticsReport({ runtime });
 }
 
 /** 把诊断信息连同最近几天的运行日志存成 zip；画师取消时为 false。 */
 export function exportDiagnostics(runtime?: RuntimeCapabilities): Promise<boolean> {
-  return invoke<boolean>("export_diagnostics", { runtime });
+  return commands.diagnostics.exportDiagnostics({ runtime });
 }
 
 /** 当前窗口实际渲染能力的解释；不根据 Runtime 版本猜测。 */
 export function runtimeStatus(runtime: RuntimeCapabilities): Promise<RuntimeStatus> {
-  return invoke("runtime_status", { runtime });
+  return commands.diagnostics.runtimeStatus({ runtime });
 }
 
 /** 只打开固定的微软 WebView2 下载页，不下载或安装运行时。 */
-export function openRuntimeUpdate(): Promise<void> {
-  return invoke("open_runtime_update");
+export async function openRuntimeUpdate(): Promise<void> {
+  await commands.diagnostics.openRuntimeUpdate();
 }
 
 /** 删掉已记录的运行日志。 */
-export function clearRunLog(): Promise<void> {
-  return invoke<void>("clear_run_log");
+export async function clearRunLog(): Promise<void> {
+  await commands.app.clearRunLog();
 }
 
 /** 上次检查更新的结果。 */
 export function updateStatus(): Promise<UpdateStatus> {
-  return invoke<UpdateStatus>("update_status");
+  return commands.updater.updateStatus();
 }
 
 // ---------- 本地备份与恢复（#69） ----------
 
 /** 备份计划（目标、范围、上次结果）与正在进行的备份。 */
 export function backupStatus(): Promise<BackupStatus> {
-  return invoke<BackupStatus>("backup_status");
+  return commands.backup.backupStatus();
 }
 
 /** 选择备份目标目录；`null` 为清除。 */
 export function setBackupTarget(target: string | null): Promise<BackupStatus> {
-  return invoke<BackupStatus>("set_backup_target", { target });
+  return commands.backup.setBackupTarget({ target });
 }
 
 export function setBackupSelection(selection: ScopeSelection): Promise<BackupStatus> {
-  return invoke<BackupStatus>("set_backup_selection", { selection });
+  return commands.backup.setBackupSelection({ selection });
 }
 
 /** 执行前的范围、未覆盖内容与容量。 */
 export function backupPreview(selection: ScopeSelection): Promise<BackupPreview> {
-  return invoke<BackupPreview>("backup_preview", { selection });
+  return commands.backup.backupPreview({ selection });
 }
 
 /** 马上备份一次；进度与结果经 `onBackupStatus` 推送。 */
-export function startBackup(): Promise<void> {
-  return invoke<void>("start_backup");
+export async function startBackup(): Promise<void> {
+  await commands.backup.startBackup();
 }
 
 export function backupSnapshots(): Promise<SnapshotSummary[]> {
-  return invoke<SnapshotSummary[]>("backup_snapshots");
+  return commands.backup.backupSnapshots();
 }
 
 /** 从快照恢复出独立的资料库（放在 `into` 下）与参考组，返回自动运行的往返检查结果。 */
 export function restoreBackup(snapshotId: string, into: string): Promise<RestoreReport> {
-  return invoke<RestoreReport>("restore_backup", { snapshotId, into });
+  return commands.backup.restoreBackup({ snapshotId, into });
 }
 
 /** 把导入时选中的备份文件夹最新的完整快照恢复成新资料库（放在 `into` 下），不用先设为备份目标。 */
 export function restoreBackupFolder(folder: string, into: string): Promise<RestoreReport> {
-  return invoke<RestoreReport>("restore_backup_folder", { folder, into });
+  return commands.backup.restoreBackupFolder({ folder, into });
 }
 
 export function onBackupStatus(handler: (status: BackupStatus) => void): Promise<UnlistenFn> {
@@ -196,17 +196,17 @@ export function onBackupStatus(handler: (status: BackupStatus) => void): Promise
 
 /** 向 GitHub Releases 检查新版本。 */
 export function checkUpdate(): Promise<UpdateStatus> {
-  return invoke<UpdateStatus>("check_update");
+  return commands.updater.checkUpdate();
 }
 
 /** 换更新通道（#204）：保存选择，作废上一次检查的结果；随后按新通道重新检查。 */
 export function setUpdateChannel(channel: UpdateChannel): Promise<ShellSettingsView> {
-  return invoke<ShellSettingsView>("set_update_channel", { channel });
+  return commands.updater.setUpdateChannel({ channel });
 }
 
 /** 下载并安装新版本；成功时 Kinshoko 退出、装好后重新启动。 */
-export function installUpdate(): Promise<void> {
-  return invoke<void>("install_update");
+export async function installUpdate(): Promise<void> {
+  await commands.updater.installUpdate();
 }
 
 export function onUpdateProgress(handler: (progress: UpdateProgress) => void): Promise<UnlistenFn> {
@@ -220,7 +220,7 @@ export function onUpdateChannelChanged(handler: () => void): Promise<UnlistenFn>
 
 /** 当前界面语言（#354）。 */
 export function interfaceLanguage(): Promise<string> {
-  return invoke<string>("interface_language");
+  return commands.app.interfaceLanguage();
 }
 
 /** 设置里「界面语言」可选的值（#358）：跟随系统或某种界面语言。 */
@@ -228,12 +228,12 @@ export type InterfaceLanguageChoice = "system" | "zh-CN" | "en";
 
 /** 设置里选的界面语言。 */
 export function interfaceLanguageChoice(): Promise<InterfaceLanguageChoice> {
-  return invoke<InterfaceLanguageChoice>("interface_language_choice");
+  return commands.app.interfaceLanguageChoice() as Promise<InterfaceLanguageChoice>;
 }
 
 /** 改选界面语言并保存，回实际采用的界面语言；各窗口随即收到 `onInterfaceLanguage`。 */
 export function setInterfaceLanguage(choice: InterfaceLanguageChoice): Promise<string> {
-  return invoke<string>("set_interface_language", { lang: choice });
+  return commands.app.setInterfaceLanguage({ lang: choice });
 }
 
 /** 界面语言改了。 */
