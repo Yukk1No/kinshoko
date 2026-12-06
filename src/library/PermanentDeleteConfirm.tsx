@@ -16,6 +16,7 @@ export function PermanentDeleteConfirm({
   safeMode = false,
   ids,
   emptyTrash,
+  selectionIsCurrent,
   onDone,
   onCancel,
   onError,
@@ -24,6 +25,7 @@ export function PermanentDeleteConfirm({
   ids: string[];
   emptyTrash?: { libraryName: string };
   safeMode?: boolean;
+  selectionIsCurrent?: () => boolean;
   onDone: () => void;
   onCancel: () => void;
   onError: (message: string) => void;
@@ -67,6 +69,10 @@ export function PermanentDeleteConfirm({
   }, [libraryId, key]);
 
   const confirm = () => {
+    if (selectionIsCurrent && !selectionIsCurrent()) {
+      onCancel();
+      return;
+    }
     if (!preview || (!emptyTrash && !canActOnSelection())) return;
     setBusy(true);
     permanentDelete(libraryId, preview.imageIds, preview.token).then(

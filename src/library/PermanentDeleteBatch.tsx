@@ -33,12 +33,14 @@ export function libraryFailures(
 export function PermanentDeleteBatchConfirm({
   targets,
   libraryName,
+  selectionIsCurrent,
   onDone,
   onCancel,
   onError,
 }: {
   targets: LibraryTarget[];
   libraryName: (libraryId: string) => string;
+  selectionIsCurrent?: () => boolean;
   onDone: () => void;
   onCancel: () => void;
   onError: (message: string) => void;
@@ -94,6 +96,10 @@ export function PermanentDeleteBatchConfirm({
   const count = (libraryId: string) => pending.filter((target) => target.libraryId === libraryId).length;
 
   const confirm = () => {
+    if (selectionIsCurrent && !selectionIsCurrent()) {
+      cancel();
+      return;
+    }
     if (!previews || total === 0 || !canActOnSelection()) return;
     setBusy(true);
     permanentDeleteBatch(

@@ -268,6 +268,7 @@ export function LibraryWorkspace({
   const { actions: wallActions, dialogs: wallDialogs } = useWallActions({
     safe,
     canActOnSelection,
+    selectionIsCurrent,
     onError: toast.error,
     // 从整摞打开查看器（#418）：看它的第 1 页，左右先在这一摞里翻，翻完接着墙上的下一格。
     onOpen: (card) => {

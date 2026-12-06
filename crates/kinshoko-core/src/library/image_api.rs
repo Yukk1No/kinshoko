@@ -34,7 +34,11 @@ impl Library {
         &self,
         usage: &dyn crate::reference_groups::ReferenceGroupUsage,
     ) -> Result<PermanentDeletePreview, Error> {
-        permanent_delete::preview_trash(&self.inner, usage)
+        self.preview_permanent_delete(&self.trash_ids()?, usage)
+    }
+
+    pub(crate) fn trash_ids(&self) -> Result<Vec<String>, Error> {
+        permanent_delete::trash_ids(&self.inner)
     }
 
     /// 永久删除回收站里的 `ids`：令牌须来自对同一组图的预览，且之后回收站、受影响的参考组与

@@ -95,9 +95,18 @@ pub(super) async fn preview_empty_trash<R: Runtime>(
 ) -> Result<PermanentDeletePreview, CommandError> {
     blocking::command(move || {
         let library = writable(&app, &library_id)?;
-        crate::desktop::with_groups(&app, |groups| library.preview_empty_trash(groups))
-            .ok_or_else(groups_not_ready)?
-            .map_err(CommandError::from)
+        let state = app.state::<LibraryState>();
+        state.session.with_visibility(|_| {
+            state
+                .session
+                .with_workspace_resources(|w, d, c| {
+                    crate::desktop::with_groups(&app, |groups| {
+                        w.preview_empty_trash(d, c, state.safe_mode(), &library, groups)
+                    })
+                    .transpose()
+                })?
+                .ok_or_else(groups_not_ready)
+        })
     })
     .await
 }
@@ -471,7 +480,7 @@ mod tests {
         let preview = || run(preview_empty_trash(fixture.handle(), a.clone())).unwrap();
         let before = preview();
         assert_eq!(before.image_ids.len(), 2);
-        assert_eq!(before.groups[0].image_ids, [hidden.clone()]);
+        assert_eq!(before.groups[0].image_ids, std::slice::from_ref(hidden));
 
         let other = state
             .session
@@ -498,7 +507,7 @@ mod tests {
             .with_libraries(|device| device.switch(a))
             .unwrap();
         let after = preview();
-        assert_eq!(after.image_ids, [visible.clone()]);
+        assert_eq!(after.image_ids, std::slice::from_ref(visible));
         assert!(after.groups.is_empty());
         let expected = run(preview_permanent_delete(
             fixture.handle(),
