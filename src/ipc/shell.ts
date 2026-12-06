@@ -1,7 +1,7 @@
 import { commands } from "../bindings/commands";
 import type { RuntimeCapabilities } from "../bindings/RuntimeCapabilities";
 import type { RuntimeStatus } from "../bindings/RuntimeStatus";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { onBackendEvent, type Unlisten as UnlistenFn } from "./stateEvents";
 import type { BackupPreview } from "../bindings/BackupPreview";
 import type { BackupStatus } from "../bindings/BackupStatus";
 import type { RestoreReport } from "../bindings/RestoreReport";
@@ -69,7 +69,7 @@ export function importModelPackage(path: string): Promise<ModelChoice> {
 }
 
 export function onTaggingStatus(handler: (status: TaggingStatus) => void): Promise<UnlistenFn> {
-  return listen<TaggingStatus>("tagging-status", (e) => handler(e.payload));
+  return onBackendEvent<TaggingStatus>("tagging-status", handler);
 }
 
 /** 应用壳设置：开机自启与全局快捷键。 */
@@ -191,7 +191,7 @@ export function restoreBackupFolder(folder: string, into: string): Promise<Resto
 }
 
 export function onBackupStatus(handler: (status: BackupStatus) => void): Promise<UnlistenFn> {
-  return listen<BackupStatus>("backup-status", (e) => handler(e.payload));
+  return onBackendEvent<BackupStatus>("backup-status", handler);
 }
 
 /** 向 GitHub Releases 检查新版本。 */
@@ -210,12 +210,12 @@ export async function installUpdate(): Promise<void> {
 }
 
 export function onUpdateProgress(handler: (progress: UpdateProgress) => void): Promise<UnlistenFn> {
-  return listen<UpdateProgress>("update-progress", (e) => handler(e.payload));
+  return onBackendEvent<UpdateProgress>("update-progress", handler);
 }
 
 /** 更新通道换了（#204）：之前查到的更新已作废。 */
 export function onUpdateChannelChanged(handler: () => void): Promise<UnlistenFn> {
-  return listen("update-channel-changed", () => handler());
+  return onBackendEvent("update-channel-changed", () => handler());
 }
 
 /** 当前界面语言（#354）。 */
@@ -238,5 +238,5 @@ export function setInterfaceLanguage(choice: InterfaceLanguageChoice): Promise<s
 
 /** 界面语言改了。 */
 export function onInterfaceLanguage(handler: (lang: string) => void): Promise<UnlistenFn> {
-  return listen<string>("interface-language", (e) => handler(e.payload));
+  return onBackendEvent<string>("interface-language", handler);
 }

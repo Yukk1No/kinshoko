@@ -1,24 +1,8 @@
 import type { NewSubscription } from "../bindings/NewSubscription";
 import type { Subscription } from "../bindings/Subscription";
-import { createBackendMirror } from "../ipc/backendMirror";
 import { useBackendMirror } from "../ipc/useBackendMirror";
-import {
-  onSubscriptionStatus,
-  subscriptionAdd,
-  subscriptionRemove,
-  subscriptions as listSubscriptions,
-} from "../ipc/subscriptions";
-
-/**
- * 本机订阅名单的唯一后端镜像（#741）。订阅页与设置 › 订阅都从这里读；写入成功后才用 `accept` 写回，
- * 因此重读先发出、写入先完成、旧名单后返回时，退订结果不会被盖掉。名单真相仍在后端订阅记录里。
- */
-const KEY = "local-subscriptions";
-
-const localSubscriptionsMirror = createBackendMirror<typeof KEY, Subscription[]>({
-  read: () => listSubscriptions(),
-  listen: (invalidate) => onSubscriptionStatus(() => invalidate(KEY)),
-});
+import { subscriptionAdd, subscriptionRemove } from "../ipc/subscriptions";
+import { LOCAL_SUBSCRIPTIONS_KEY as KEY, localSubscriptionsMirror } from "../state/subscriptions";
 
 /** 订阅名单镜像。`enabled` 为 false 时不订阅后端事件，也不发读取。 */
 export function useLocalSubscriptions(enabled = true) {

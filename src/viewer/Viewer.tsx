@@ -16,7 +16,7 @@ import type { ViewerFlightAttr, ViewerPlaced } from "./ViewerFlight";
 import { ViewerShell } from "./ViewerShell";
 import { errorText } from "../ipc/commandError";
 import { useBackendMirror } from "../ipc/useBackendMirror";
-import { imageDetailKey, imageDetailMirror } from "../library/imageDetailMirror";
+import { imageDetailKey, imageDetailMirror } from "../state/library";
 
 type Props = {
   libraryId: string;

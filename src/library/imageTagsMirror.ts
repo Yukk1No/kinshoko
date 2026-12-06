@@ -1,20 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CatalogImageTags } from "../bindings/CatalogImageTags";
 import type { ImageTags } from "../bindings/ImageTags";
 import type { ResolvedTagIdentity } from "../bindings/ResolvedTagIdentity";
-import { catalogImageTags, isLensChanged } from "../ipc";
-import { createBackendMirror } from "../ipc/backendMirror";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
-
-/** 单图标签与统一标签身份的后端镜像（#780）：同一资料库、图与语言共用读取、过期重试与代次防乱序。 */
-const imageTagsMirror = createBackendMirror<string, CatalogImageTags>({
-  read: (key) => {
-    const [libraryId, imageId, lang] = JSON.parse(key) as [string, string, string];
-    return catalogImageTags(libraryId, imageId, lang);
-  },
-  stale: isLensChanged,
-});
-const imageTagsKey = (libraryId: string, imageId: string, lang: string) => JSON.stringify([libraryId, imageId, lang]);
+import { imageTagsKey, imageTagsMirror } from "../state/library";
 
 /**
  * 标签面板与单图标签镜像之间的接缝（#780）：面板只订阅当前这张图，镜像交付时以当时的 loadKey 记进

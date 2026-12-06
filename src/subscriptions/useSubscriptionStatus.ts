@@ -1,15 +1,6 @@
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
-import { createBackendMirror } from "../ipc/backendMirror";
 import { useBackendMirror } from "../ipc/useBackendMirror";
-import { onSubscriptionStatus, subscriptionStatus } from "../ipc/subscriptions";
-
-const KEY = "subscription-status";
-
-/** 订阅状态的后端镜像（#761）：事件携带完整状态，直接接受，先发出的旧读取不能盖掉它。 */
-const statusMirror = createBackendMirror<typeof KEY, SubscriptionStatus>({
-  read: () => subscriptionStatus(),
-  listen: (_invalidate, accept) => onSubscriptionStatus((status) => accept(KEY, status)),
-});
+import { SUBSCRIPTION_STATUS_KEY as KEY, subscriptionStatusMirror as statusMirror } from "../state/subscriptions";
 
 /** 写入流程自己已经拿到后端返回的完整状态时，把它交进同一镜像。 */
 export function acceptSubscriptionStatus(status: SubscriptionStatus) {

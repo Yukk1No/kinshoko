@@ -2,7 +2,7 @@ import { commands } from "../bindings/commands";
 import type { JsonValue } from "../bindings/commands/client";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { onBackendEvent, type Unlisten as UnlistenFn } from "./stateEvents";
 import type { GatePlan } from "../bindings/GatePlan";
 import type { PinGate } from "../bindings/PinGate";
 import type { DeletedGroup } from "../bindings/DeletedGroup";
@@ -44,7 +44,7 @@ export interface DeskGroupStarted {
 
 /** 见 {@link DESK_GROUP_STARTED_EVENT}。 */
 export function onDeskGroupStarted(handler: (started: DeskGroupStarted) => void): Promise<UnlistenFn> {
-  return listen<DeskGroupStarted>(DESK_GROUP_STARTED_EVENT, (event) => handler(event.payload));
+  return onBackendEvent<DeskGroupStarted>(DESK_GROUP_STARTED_EVENT, handler);
 }
 
 /** 整桌换成参考组 `groupId`，原来那一桌原样留着。 */
@@ -187,7 +187,7 @@ export function importReferenceGroupPackage(
 
 /** 参考组有变化（切换、重命名、删除……）：重新读取。 */
 export function onReferenceGroupsChanged(handler: () => void): Promise<UnlistenFn> {
-  return listen("reference-groups", () => handler());
+  return onBackendEvent("reference-groups", () => handler());
 }
 
 /** 截图历史中的截图或冻结屏幕（自定义协议 capture）转成 <img> 可用的 URL。 */

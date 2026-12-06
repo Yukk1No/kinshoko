@@ -12,7 +12,7 @@ import { DialogSwap } from "../ui/DialogHeight";
 import { DialogShell } from "../ui/DialogShell";
 import { WarnIcon } from "../ui/WarnIcon";
 
-import { acceptLegacyNamesPlan, invalidateTagCatalog, useLegacyNamesPreview } from "./tagCatalogMirrors";
+import { acceptLegacyNamesPlan, invalidateTagCatalog, useLegacyNamesPreview } from "../state/tagCatalog";
 
 export { LegacyNameEntry, LegacyNameMigrationNotice } from "./LegacyNameNotice";
 const PREVIEW_PAGE = 20;

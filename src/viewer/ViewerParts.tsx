@@ -2,9 +2,9 @@ import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n";
 import type { Region } from "../bindings/Region";
-import { changeSetting, shellSettings } from "../ipc";
-import { createBackendMirror } from "../ipc/backendMirror";
+import { changeSetting } from "../ipc";
 import { useBackendMirror } from "../ipc/useBackendMirror";
+import { VIEWER_BACKGROUND_KEY, type ViewerBackground, viewerBackgroundMirror } from "../state/settings";
 import { cachedViewerBackground, rememberViewerBackground } from "./background";
 import {
   Copy,
@@ -22,7 +22,7 @@ import type { DockItem } from "../ui/Dock";
 import type { CSSProperties } from "react";
 import type { ViewerSource } from "./useViewerSource";
 
-export type Background = "dark" | "mid" | "light" | "checker";
+export type Background = ViewerBackground;
 export const grounds: Background[] = ["dark", "mid", "light", "checker"];
 /** 查看器 dock 底部留给自己的高度，框选 dock 不压在它上面。 */
 export const DOCK_RESERVE = 76;
@@ -46,13 +46,6 @@ export const OneToOne = ({ size = 19 }: { size?: number }) => (
     <path d="M12 11.2v.1M12 14v.1" />
   </svg>
 );
-
-const VIEWER_BACKGROUND_KEY = "viewer-background";
-
-/** 查看器背景的本机设置镜像（#794）：读取共享；画师选背景时立即接受新值，写入失败也保留本机缓存语义。 */
-const viewerBackgroundMirror = createBackendMirror<typeof VIEWER_BACKGROUND_KEY, Background>({
-  read: () => shellSettings().then((view) => view.viewerBackground ?? "mid"),
-});
 
 /** 查看器的背景：本设备设置，读到之前沿用本机缓存。只在画师选背景时写核心设置。 */
 export function useViewerBackground() {

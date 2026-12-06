@@ -26,7 +26,7 @@ import type { TagNamespace } from "../bindings/TagNamespace";
 import { Tip } from "../ui/Tip";
 import { nameConflict } from "../tags/nameConflict";
 import { NameConflictWarning } from "../tags/NameConflictWarning";
-import { acceptTagCatalog, invalidateTagCatalog, useTagCatalog } from "./tagCatalogMirrors";
+import { acceptTagCatalog, invalidateTagCatalog, useTagCatalog } from "../state/tagCatalog";
 
 const LIMIT = 80;
 /** 行描述里的类别名；一般标签不写。 */

@@ -4,7 +4,7 @@ import { Sparkles } from "kubai-icons-react/line";
 import { logFailure } from "../runLog";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
 import { NOTICE_ORDER, usePersistentToast } from "../ui/Toast";
-import { useLegacyNamesPlan } from "./tagCatalogMirrors";
+import { useLegacyNamesPlan } from "../state/tagCatalog";
 
 // 旧名称待确认的提示条与设置入口，原样从 LegacyNameMigrationPanel.tsx 移出。
 

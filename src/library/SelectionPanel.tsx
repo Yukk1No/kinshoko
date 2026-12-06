@@ -13,7 +13,7 @@ import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { TaggingFailure } from "../bindings/TaggingFailure";
 import { editImages } from "../ipc";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
-import { imageDetailKey, imageDetailMirror } from "./imageDetailMirror";
+import { imageDetailKey, imageDetailMirror } from "../state/library";
 import { TagPanel } from "./TagPanel";
 import { DEFAULT_SAFE_MODE_SCOPE, ratingInSafeScope } from "../shell/safeLens";
 import { Tip } from "../ui/Tip";

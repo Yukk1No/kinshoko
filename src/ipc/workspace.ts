@@ -15,7 +15,7 @@ import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import type { CatalogNameEdit } from "../bindings/CatalogNameEdit";
 import type { CatalogTag } from "../bindings/CatalogTag";
 import { Channel } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { onBackendEvent, type Unlisten as UnlistenFn } from "./stateEvents";
 import type { CatalogCorrection } from "../bindings/CatalogCorrection";
 import type { CatalogImageTags } from "../bindings/CatalogImageTags";
 import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
@@ -94,7 +94,7 @@ export function workspaceTagGroups(libraryId: string, lang: string, safeMode: bo
   return commands.workspace.workspaceTagGroups({ libraryId, lang, safeMode });
 }
 export function onWorkspaceChanged(handler: (status: WorkspaceStatus) => void): Promise<UnlistenFn> {
-  return listen<WorkspaceStatus>("workspace-changed", (event) => handler(event.payload));
+  return onBackendEvent<WorkspaceStatus>("workspace-changed", handler);
 }
 
 export function editTagName(catalogId: string, edit: CatalogNameEdit): Promise<TagCatalogWorkspace> {
@@ -167,7 +167,7 @@ export function takeCollectionRequest(): Promise<string | null> {
   return commands.desktop.takeCollectionRequest();
 }
 export function onCollectionRequest(handler: () => void): Promise<UnlistenFn> {
-  return listen("capture-collection-request", handler);
+  return onBackendEvent("capture-collection-request", () => handler());
 }
 /** Application groups are independent of the active provider; counts use all-source safety. */
 export function sharedTagGroups(lang: string, safeMode: boolean): Promise<CatalogGroupView[]> {

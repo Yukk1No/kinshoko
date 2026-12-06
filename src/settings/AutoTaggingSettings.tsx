@@ -11,15 +11,14 @@ import {
   pickModelPackage,
   taggingCancelDownload,
   taggingDownload,
-  taggingModels,
   taggingPause,
   taggingResume,
   taggingRetryFailed,
   taggingSetDevice,
 } from "../ipc";
 import { forgetTaggingDevice, useTaggingMemory, useTaggingStatus } from "../tagging/useTaggingStatus";
-import { createBackendMirror } from "../ipc/backendMirror";
 import { useBackendMirror } from "../ipc/useBackendMirror";
+import { TAGGING_MODELS_KEY, taggingModelsMirror } from "../state/settings";
 import { describeCommandError, describeCommandErrors, errorText } from "../ipc/commandError";
 import { Select } from "../ui/Select";
 import { i18n } from "../i18n/instance";
@@ -57,13 +56,6 @@ function automatic(status: TaggingStatus | null, device: ReturnType<typeof useTa
   if (status?.state === "needsDownload" && status.fallback !== null) return t("autoFallback");
   return t("autoDefault");
 }
-
-const TAGGING_MODELS_KEY = "tagging-models";
-
-/** 打标模型与各硬件档的下载状态镜像。重读不丢掉上一份，界面在后台刷新时不用收起模型区。 */
-const taggingModelsMirror = createBackendMirror<typeof TAGGING_MODELS_KEY, ModelChoice>({
-  read: () => taggingModels(),
-});
 
 /**
  * 设置 › 自动标签（#143）：打标状态（暂停、继续、下载），Tagger 模型（只读），硬件加速（自动／显卡／CPU），
