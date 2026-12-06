@@ -437,18 +437,14 @@ fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<Prov
 
 type TagRanges = FastMap<String, std::ops::Range<usize>>;
 
-impl TagTable {
-    fn push(&mut self, tag: &str, dictionary: &mut FastMap<String, usize>) {
-        let slot = match dictionary.get(tag) {
-            Some(&slot) => slot,
-            None => {
-                let slot = self.names.len();
-                self.names.push(tag.to_owned());
-                dictionary.insert(tag.to_owned(), slot);
-                slot
-            }
-        };
-        self.slots.push(slot);
+fn text_bytes<'a>(row: &'a rusqlite::Row<'_>, index: usize) -> rusqlite::Result<&'a [u8]> {
+    match row.get_ref(index)? {
+        rusqlite::types::ValueRef::Text(bytes) => Ok(bytes),
+        other => Err(rusqlite::Error::InvalidColumnType(
+            index,
+            row.as_ref().column_name(index)?.to_owned(),
+            other.data_type(),
+        )),
     }
 }
 
@@ -457,62 +453,46 @@ fn tag_ranges(
     filter: &str,
     args: &[i64],
 ) -> Result<(TagTable, TagRanges), Error> {
-    #[derive(Deserialize)]
-    struct TagId<'a>(#[serde(borrow)] std::borrow::Cow<'a, str>);
-
     let mut table = TagTable::default();
     let mut ranges = TagRanges::default();
-    let mut dictionary = FastMap::default();
-    let mut stmt = conn.prepare(&format!(
-        "SELECT image_id,json_group_array(tag_id) FROM effective_tag_mat{filter} GROUP BY image_id"
-    ))?;
-    let mut rows = stmt.query(params_from_iter(args))?;
-    // Pages of one work can have the same memberships. Bound the temporary
-    // keys used to share complete ranges, even when every image is different.
-    let mut groups = FastMap::<Box<str>, std::ops::Range<usize>>::default();
-    let mut key_bytes = 0;
-    loop {
-        let row = match rows.next() {
-            Ok(Some(row)) => row,
-            Ok(None) => return Ok((table, ranges)),
-            Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::TooBig) => break,
-            Err(e) => return Err(e.into()),
-        };
-        let packed = row.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?;
-        let range = if let Some(range) = groups.get(packed) {
-            range.clone()
-        } else {
-            let start = table.slots.len();
-            let tags: Vec<TagId<'_>> =
-                serde_json::from_str(packed).map_err(std::io::Error::from)?;
-            for tag in tags {
-                table.push(&tag.0, &mut dictionary);
-            }
-            let range = start..table.slots.len();
-            if key_bytes + packed.len() <= 4 << 20 && groups.len() < 8192 {
-                key_bytes += packed.len();
-                groups.insert(packed.into(), range.clone());
-            }
-            range
-        };
-        ranges.insert(row.get(0)?, range);
-    }
-    // A group can exceed SQLite's limit for one value even when every tag is
-    // readable. Stream those memberships using the same canonical dictionary.
-    table.slots.clear();
-    ranges.clear();
+    let mut dictionary = FastMap::<Box<[u8]>, usize>::default();
     let mut stmt = conn.prepare(&format!(
         "SELECT image_id,tag_id FROM effective_tag_mat{filter} ORDER BY image_id,tag_id"
     ))?;
     let mut rows = stmt.query(params_from_iter(args))?;
+    let mut image = String::new();
+    let mut start = 0;
+    let mut previous = 0..0;
     while let Some(row) = rows.next()? {
-        let image: String = row.get(0)?;
-        let start = table.slots.len();
-        table.push(
-            row.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?,
-            &mut dictionary,
-        );
-        ranges.entry(image).or_insert(start..start).end = start + 1;
+        if image.as_bytes() != text_bytes(row, 0)? {
+            if start < table.slots.len() {
+                previous = start..table.slots.len();
+                ranges.insert(std::mem::take(&mut image), previous.clone());
+            }
+            image = row.get(0)?;
+            start = table.slots.len();
+        }
+        let tag = text_bytes(row, 1)?;
+        // Neighbouring images often carry the same tags. Compare the previous
+        // slot before hashing and decode the UTF-8 only for new dictionary keys.
+        let offset = table.slots.len() - start;
+        let matched = table.slots[previous.clone()]
+            .get(offset)
+            .copied()
+            .filter(|&slot| table.names[slot].as_bytes() == tag);
+        let slot = match matched.or_else(|| dictionary.get(tag).copied()) {
+            Some(slot) => slot,
+            None => {
+                let slot = table.names.len();
+                table.names.push(row.get(1)?);
+                dictionary.insert(tag.into(), slot);
+                slot
+            }
+        };
+        table.slots.push(slot);
+    }
+    if start < table.slots.len() {
+        ranges.insert(image, start..table.slots.len());
     }
     Ok((table, ranges))
 }
@@ -607,7 +587,7 @@ mod tests {
     use crate::library::SafeModeScope;
 
     #[test]
-    fn grouped_memberships_round_trip_arbitrary_text_and_share_equal_groups() {
+    fn streamed_memberships_round_trip_arbitrary_text_and_share_tag_slots() {
         let db = rusqlite::Connection::open_in_memory().unwrap();
         db.execute_batch("CREATE TABLE effective_tag_mat(image_id TEXT,tag_id TEXT,PRIMARY KEY(image_id,tag_id)) WITHOUT ROWID").unwrap();
         let tags = ["", "a\0b", "quote\"slash\\", "é"];
@@ -618,7 +598,11 @@ mod tests {
             }
         }
         let (table, ranges) = tag_ranges(&db, "", &[]).unwrap();
-        assert_eq!(ranges["one"], ranges["two"]);
+        assert_eq!(
+            table.slots[ranges["one"].clone()],
+            table.slots[ranges["two"].clone()]
+        );
+        assert_eq!(table.names.len(), tags.len());
         let found: BTreeSet<_> = table.slots[ranges["one"].clone()]
             .iter()
             .map(|&slot| table.names[slot].as_str())
