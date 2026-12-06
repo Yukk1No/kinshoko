@@ -26,7 +26,9 @@ pub(super) fn complete(
     catalog: &CatalogInspection,
     prior: Option<&Snapshot>,
 ) -> Result<(), CatalogError> {
+    let __t = std::time::Instant::now();
     let repeated = repeated_rows(providers, prior);
+    prof!(__t, "tf.repeated_rows");
     let mut reads = Vec::new();
     for (position, (provider, rows)) in providers.iter().zip(repeated).enumerate() {
         let Some(vocabulary) = &provider.vocabulary else {
@@ -56,7 +58,17 @@ pub(super) fn complete(
             revisions: (provider.list, provider.revision),
         });
     }
-    for (read, result) in reads.iter().zip(read_all(&reads)) {
+    prof!(__t, "tf.collect");
+    let __results = read_all(&reads);
+    for r in &reads {
+        eprintln!(
+            "S24PROF tf.read ids={} groups={}",
+            r.ids.len(),
+            r.groups.len()
+        );
+    }
+    prof!(__t, "tf.read_all");
+    for (read, result) in reads.iter().zip(__results) {
         let mut top_up = result?.ok_or(Error::CursorExpired)?;
         let provider = &providers[read.position];
         let mut facts = provider.images.tags().clone();
@@ -80,6 +92,7 @@ pub(super) fn complete(
         });
         providers[read.position] = completed;
     }
+    prof!(__t, "tf.apply");
     Ok(())
 }
 

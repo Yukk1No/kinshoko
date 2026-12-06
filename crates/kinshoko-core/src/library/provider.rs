@@ -318,10 +318,27 @@ fn revisions(conn: &rusqlite::Connection) -> Result<(i64, i64), Error> {
 }
 
 fn full_snapshot(conn: &rusqlite::Connection) -> Result<ProviderSnapshot, Error> {
+    let __t = std::time::Instant::now();
     let (list_revision, vocabulary_revision) = revisions(conn)?;
     let cursor = change_cursor(conn)?;
+    eprintln!(
+        "S24PROF prov.revisions {:.3}",
+        __t.elapsed().as_secs_f64() * 1000.0
+    );
+    let __t = std::time::Instant::now();
     let images = read_images(conn, None)?;
+    eprintln!(
+        "S24PROF prov.read_images {:.3}",
+        __t.elapsed().as_secs_f64() * 1000.0
+    );
+    let __t = std::time::Instant::now();
     let tags = facts::read_full(conn, &images)?;
+    eprintln!(
+        "S24PROF prov.read_full {:.3}",
+        __t.elapsed().as_secs_f64() * 1000.0
+    );
+    let __t = std::time::Instant::now();
+
     Ok(ProviderSnapshot {
         list_revision,
         vocabulary_revision,

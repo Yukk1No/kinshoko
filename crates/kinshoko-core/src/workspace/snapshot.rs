@@ -1,5 +1,14 @@
 //! 工作区快照：各提供方的清单、标签计数与安全索引，提供方与标签目录的修订号不变时复用。
 use super::*;
+macro_rules! prof {
+    ($t:ident, $n:literal) => {
+        eprintln!(
+            concat!("S24PROF ", $n, " {:.3}"),
+            $t.elapsed().as_secs_f64() * 1e3
+        );
+        let $t = std::time::Instant::now();
+    };
+}
 
 mod delta;
 mod images;
@@ -84,7 +93,9 @@ impl Workspace {
                 self.browse_cache.clear_results();
                 self.gate.clear();
             })?;
+        let __t = std::time::Instant::now();
         self.gate.publish(snapshot.clone(), registry);
+        prof!(__t, "publish");
         Ok(snapshot)
     }
     fn build_snapshot(
@@ -94,6 +105,8 @@ impl Workspace {
         before_live_read: impl Fn() + Sync,
         before_inventory_transaction: impl FnOnce(),
     ) -> Result<(std::sync::Arc<Snapshot>, crate::device::RegistrationVersion), CatalogError> {
+        let __all = std::time::Instant::now();
+        let __t = std::time::Instant::now();
         let registry = device.registration_version();
         let confirm_registry = || -> Result<(), CatalogError> {
             if registry.is_current()? {
@@ -127,6 +140,7 @@ impl Workspace {
             }
         }
         observed.sort_by(|a, b| a.0.id.cmp(&b.0.id));
+        prof!(__t, "readers");
         // 安全模式范围变了，被封印的图跟着变：修订号不同，旧游标与界面的结果都作废（#223）。
         let fingerprint = |revision| -> Result<String, CatalogError> {
             Ok(digest(&serde_json::to_vec(&(revision, &observed, scope))?))
@@ -162,6 +176,7 @@ impl Workspace {
             }
         }
 
+        prof!(__t, "cache_check");
         let mut inventories = Vec::with_capacity(observed.len());
         let mut live = Vec::new();
         for (position, (registration, unavailable, list, revision)) in observed.iter().enumerate() {
@@ -200,7 +215,9 @@ impl Workspace {
                 inventories.push((position, Inventory::Offline));
             }
         }
+        prof!(__t, "sync_defs");
         inventories.extend(read_live(&live, before_live_read)?);
+        prof!(__t, "read_live");
         inventories.sort_unstable_by_key(|(position, _)| *position);
 
         // Serialize publishers across Workspace instances. Offline reads, pruning and
@@ -227,6 +244,7 @@ impl Workspace {
              WHERE library_id NOT IN (SELECT library_id FROM provider_facts)",
             [],
         )?;
+        prof!(__t, "tx_prep");
         let mut providers = Vec::with_capacity(inventories.len());
         let mut remembered = Vec::new();
         let mut patched = 0;
@@ -252,8 +270,13 @@ impl Workspace {
                     } = *online;
                     same_order &= provider_order_unchanged;
                     let verify = !self.verified_facts.contains(&registration.id);
+                    let __r = std::time::Instant::now();
                     let proof =
                         wall_index::remember(&tx, &registration.id, &chunks, &images, verify)?;
+                    eprintln!(
+                        "S24PROF remember({verify}) {:.3}",
+                        __r.elapsed().as_secs_f64() * 1000.0
+                    );
                     remembered.push(registration.id.clone());
                     patched += usize::from(from_delta);
                     let live = cursor.map(|cursor| Live {
@@ -301,6 +324,7 @@ impl Workspace {
                 live,
             }));
         }
+        prof!(__t, "providers_loop");
         // Reject an inventory assembled across a provider change.
         for (id, reader) in &readers {
             let (_, _, list, revision) = observed
@@ -326,6 +350,7 @@ impl Workspace {
             },
         )?;
         tx.commit()?;
+        prof!(__t, "commit");
         self.verified_facts.extend(remembered);
         self.snapshot_patches += patched;
         // 所有资料库的旧分组都迁过一遍以后，才决定要不要预置“发色”“瞳色”（#484）。
@@ -337,6 +362,7 @@ impl Workspace {
                     .unwrap_or(true)
             });
         catalog.ensure_preset_groups(pending)?;
+        prof!(__t, "presets");
         let catalog_revision = catalog.revision()?;
         let inspection = match &self.cache {
             Some(previous) if previous.catalog.revision == catalog_revision => {
@@ -344,16 +370,20 @@ impl Workspace {
             }
             _ => std::sync::Arc::new(catalog.inspect()?),
         };
+        prof!(__t, "inspect");
         // Tags of repeated originals and merged tag groups, which `tag_usage` cannot count.
         tag_facts::complete(&mut providers, &readers, &inspection, self.cache.as_deref())?;
+        prof!(__t, "tag_facts");
         let key = fingerprint(inspection.revision)?;
         // Revisions alone can repeat on different branches of a restored backup.
         // Bind both index kinds to the live facts, in the same order as their coordinates.
         let inventories: Vec<_> = providers.iter().map(|p| &p.inventory_digest).collect();
         let wall_proof = digest(&serde_json::to_vec(&("wall-order-v1", &key, inventories))?);
         wall_index::discard_stale(&self.conn, &wall_proof);
+        prof!(__t, "wall_proof");
         // OR over every source, offline and trashed ones included: see `Veto`.
         let adult = Seals::collect(&providers, scope, self.cache.as_deref());
+        prof!(__t, "seals");
         let status = WorkspaceStatus {
             revision: wall_proof.clone(),
             libraries: providers.iter().map(|p| p.registration.clone()).collect(),
@@ -373,6 +403,7 @@ impl Workspace {
                 || std::sync::Arc::new(WallOrder::new(&providers)),
                 |old| old.order.clone(),
             );
+        prof!(__t, "order");
         let snapshot = std::sync::Arc::new(Snapshot {
             order,
             generation,
@@ -397,6 +428,11 @@ impl Workspace {
         self.browse_cache.clear_results();
         self.offline_version = Some(workspace_version);
         self.cache = Some(snapshot.clone());
+        prof!(__t, "tail");
+        eprintln!(
+            "S24PROF build_total {:.3}",
+            __all.elapsed().as_secs_f64() * 1000.0
+        );
         Ok((snapshot, registry))
     }
 }

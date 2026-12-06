@@ -214,18 +214,33 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
             }
             ProviderRead::Full(snapshot) => snapshot,
         },
-        None => read.library.provider_snapshot()?,
+        None => {
+            let __t = std::time::Instant::now();
+            let full = read.library.provider_snapshot()?;
+            eprintln!(
+                "S24PROF inv.provider_snapshot {:.3}",
+                __t.elapsed().as_secs_f64() * 1000.0
+            );
+            full
+        }
     };
+    let __t = std::time::Instant::now();
     let vocabulary = read.library.shared_vocabulary()?;
+    prof!(__t, "inv.shared_vocabulary");
+
     if (full.list_revision, full.vocabulary_revision) != read.revisions
         || vocabulary.revision != read.revisions.1
     {
         return Err(Error::CursorExpired.into());
     }
     let veto = Veto::of(&full.images);
+    prof!(__t, "inv.veto");
     let images = Images::new(full.images).with_tags(full.tags);
+    prof!(__t, "inv.images_new");
+    let chunks = wall_index::Chunks::all(&images)?;
+    prof!(__t, "inv.chunks");
     Ok(Online {
-        chunks: wall_index::Chunks::all(&images)?,
+        chunks,
         veto,
         images,
         vocabulary,
