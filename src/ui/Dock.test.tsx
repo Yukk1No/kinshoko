@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { FolderInput, X } from "lucide-react";
+import { FolderInput, X } from "kubai-icons-react/line";
 import { Dock } from "./Dock";
 import { MenuItem } from "./Menu";
 import { resize, setMedia } from "../test/platform";
@@ -14,11 +14,11 @@ const trayDock = () =>
         {
           id: "ground",
           label: "背景",
-          icon: <X size={16} />,
+          icon: <X size={16} strokeWidth={1.75} trigger="parent" />,
           trayValue: "grey",
           tray: [
-            { id: "grey", label: "浅灰", icon: <X size={16} /> },
-            { id: "dark", label: "深色", icon: <X size={16} /> },
+            { id: "grey", label: "浅灰", icon: <X size={16} strokeWidth={1.75} trigger="parent" /> },
+            { id: "dark", label: "深色", icon: <X size={16} strokeWidth={1.75} trigger="parent" /> },
           ],
         },
       ]}
@@ -86,10 +86,10 @@ describe("Dock 里点开菜单的项（#180）", () => {
           {
             id: "put",
             label: "放入文件夹",
-            icon: <FolderInput size={16} />,
+            icon: <FolderInput size={16} strokeWidth={1.75} trigger="parent" />,
             menu: <MenuItem onClick={() => put("F1")}>人物</MenuItem>,
           },
-          { id: "clear", label: "取消选择", icon: <X size={16} /> },
+          { id: "clear", label: "取消选择", icon: <X size={16} strokeWidth={1.75} trigger="parent" /> },
         ]}
       />,
     );
@@ -115,7 +115,7 @@ describe("Dock 里点开菜单的项（#180）", () => {
             label: "放入文件夹",
             note: "还没有文件夹",
             disabled: true,
-            icon: <FolderInput size={16} />,
+            icon: <FolderInput size={16} strokeWidth={1.75} trigger="parent" />,
             menu: <MenuItem>人物</MenuItem>,
           },
         ]}
@@ -132,8 +132,8 @@ describe("Dock 里点开菜单的项（#180）", () => {
 
 describe("去处 Dock（#958）", () => {
   const items = [
-    { id: "a", label: "新作", icon: <X size={16} /> },
-    { id: "b", label: "推荐", icon: <X size={16} /> },
+    { id: "a", label: "新作", icon: <X size={16} strokeWidth={1.75} trigger="parent" /> },
+    { id: "b", label: "推荐", icon: <X size={16} strokeWidth={1.75} trigger="parent" /> },
   ];
 
   it("current 时当前项标 aria-current=page，各项不带按下状态", () => {

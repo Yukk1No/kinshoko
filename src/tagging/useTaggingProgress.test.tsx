@@ -6,7 +6,7 @@ import { useTaggingStatus } from "./useTaggingStatus";
 import { useTaggingProgress } from "./useTaggingProgress";
 
 it("shares remaining with a progress observer mounted after pausing and clears unknown states", async () => {
-  fakeBackend({ tagging_status: { state: "paused" } });
+  fakeBackend.typed({ tagging_status: { state: "paused" } });
   const first = renderHook(() => useTaggingProgress(useTaggingStatus()));
   await act(async () => {});
   expect(first.result.current.remaining).toBeNull();

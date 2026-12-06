@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Toast } from "@base-ui/react/toast";
-import { CircleAlert, CircleCheck, Info, X } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, X } from "kubai-icons-react/line";
 import { Tip } from "./Tip";
 
 export type ToastTone = "success" | "info" | "error";
@@ -148,7 +148,7 @@ function Stack() {
         {/* Content clips a taller toast to the frontmost one's height while the stack is collapsed. */}
         <Toast.Content className="k-toast-content">
           <span className="k-toast-icon">
-            <Icon size={16} aria-hidden="true" />
+            <Icon size={16} strokeWidth={1.75} trigger="none" aria-hidden="true" />
           </span>
           <div className="k-toast-text">
             <Toast.Title className="k-toast-title" />
@@ -162,8 +162,9 @@ function Stack() {
               className="k-toast-close"
               aria-label={toast.type === "error" ? t("toast.gotIt") : t("toast.dismissLabel")}
               onClick={() => close(toast.id)}
+              data-kubai-trigger
             >
-              <X size={14} aria-hidden="true" />
+              <X size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
             </button>
           </Tip>
         </Toast.Content>

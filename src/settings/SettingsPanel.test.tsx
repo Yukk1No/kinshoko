@@ -24,7 +24,12 @@ describe("设置：近似查找", () => {
   ];
 
   it("相近标签来源标记默认关闭，打开后告诉主窗口", async () => {
-    const fake = backend({ "change_setting:showApproxSource": { ...defaults, showApproxSource: true } });
+    const fake = backend({
+      change_setting: ({ change }) => {
+        if (change.kind !== "showApproxSource") throw new Error(`unexpected setting change: ${change.kind}`);
+        return { ...defaults, showApproxSource: change.on };
+      },
+    });
     const seen: ShellSettingsView[] = [];
     render(<SettingsPanel onChange={(v) => seen.push(v)} initialTab="tags" />);
     fireEvent.click(await screen.findByRole("button", { name: "相近" }));
@@ -34,12 +39,17 @@ describe("设置：近似查找", () => {
     fireEvent.click(toggle);
 
     await screen.findByRole("switch", { name: "标出来源", checked: true });
-    expect(fake.calls("change_setting:showApproxSource")[0]?.args).toEqual({ on: true });
+    expect(fake.calls("change_setting")[0]?.args).toEqual({ change: { kind: "showApproxSource", on: true } });
     expect(seen.at(-1)?.showApproxSource).toBe(true);
   });
 
   it("切换安全模式时保留选择默认关闭，打开后告诉主窗口", async () => {
-    const fake = backend({ "change_setting:keepSelectionOnSafeMode": { ...defaults, keepSelectionOnSafeMode: true } });
+    const fake = backend({
+      change_setting: ({ change }) => {
+        if (change.kind !== "keepSelectionOnSafeMode") throw new Error(`unexpected setting change: ${change.kind}`);
+        return { ...defaults, keepSelectionOnSafeMode: change.on };
+      },
+    });
     const seen: ShellSettingsView[] = [];
     render(<SettingsPanel onChange={(v) => seen.push(v)} initialTab="safety" safe onSafeMode={() => {}} />);
 
@@ -48,12 +58,17 @@ describe("设置：近似查找", () => {
     fireEvent.click(toggle);
 
     await screen.findByRole("switch", { name: "切换时保留选择", checked: true });
-    expect(fake.calls("change_setting:keepSelectionOnSafeMode")[0]?.args).toEqual({ on: true });
+    expect(fake.calls("change_setting")[0]?.args).toEqual({ change: { kind: "keepSelectionOnSafeMode", on: true } });
     expect(seen.at(-1)?.keepSelectionOnSafeMode).toBe(true);
   });
 
   it("增强钉图边缘默认关闭，打开后保存（#239）", async () => {
-    const fake = backend({ "change_setting:pinEdgeContrast": { ...defaults, pinEdgeContrast: true } });
+    const fake = backend({
+      change_setting: ({ change }) => {
+        if (change.kind !== "pinEdgeContrast") throw new Error(`unexpected setting change: ${change.kind}`);
+        return { ...defaults, pinEdgeContrast: change.on };
+      },
+    });
     render(<SettingsPanel initialTab="general" />);
 
     const toggle = await screen.findByRole("switch", { name: "增强钉图边缘" });
@@ -61,7 +76,7 @@ describe("设置：近似查找", () => {
     fireEvent.click(toggle);
 
     await screen.findByRole("switch", { name: "增强钉图边缘", checked: true });
-    expect(fake.calls("change_setting:pinEdgeContrast")[0]?.args).toEqual({ on: true });
+    expect(fake.calls("change_setting")[0]?.args).toEqual({ change: { kind: "pinEdgeContrast", on: true } });
   });
 
   it("安全模式范围默认敏感及以上，改选后保存并告诉主窗口", async () => {
@@ -92,7 +107,7 @@ describe("设置：近似查找", () => {
     const waiting: (() => void)[] = [];
     const fake = backend({
       set_safe_mode_scope: (args) => {
-        const reply = { ...defaults, safeModeScope: args.scope as ShellSettingsView["safeModeScope"] };
+        const reply = { ...defaults, safeModeScope: args.scope };
         return new Promise((resolve) => waiting.push(() => resolve(reply)));
       },
     });
@@ -125,8 +140,8 @@ describe("设置：近似查找", () => {
     let listed = entries;
     const fake = backend({
       shared_personal_approx: () => ({ revision: 1, entries: listed, conflicts: [] }),
-      edit_shared_approx: (args) => {
-        const edit = args.edit as { a: string; b: string };
+      edit_shared_approx: ({ edit }) => {
+        if (edit.kind !== "remove") throw new Error(`unexpected approx edit: ${edit.kind}`);
         listed = listed.filter((e) => !(e.a.id === edit.a && e.b.id === edit.b));
         return null;
       },
@@ -226,7 +241,10 @@ describe("偏好设置备份", () => {
         new Promise((resolve) => {
           releaseRestore = () => resolve({ settings: backup, safeMode: true, problems: [] });
         }),
-      "change_setting:tagDisplay": (args) => ({ ...backup, tagDisplay: args.display }),
+      change_setting: ({ change }) => {
+        if (change.kind !== "tagDisplay") throw new Error(`unexpected setting change: ${change.kind}`);
+        return { ...backup, tagDisplay: change.display };
+      },
     });
     render(<SettingsPanel initialTab="backup" />);
     fireEvent.change(await screen.findByRole("textbox", { name: "偏好设置备份文件" }), {
@@ -239,8 +257,8 @@ describe("偏好设置备份", () => {
     fireEvent.click(await screen.findByRole("button", { name: "按出处分组" }));
     releaseRestore();
     await waitFor(() =>
-      expect(fake.calls("change_setting:tagDisplay")[0]?.args).toEqual({
-        display: { style: "grouped", high: 0.9, low: 0.2 },
+      expect(fake.calls("change_setting")[0]?.args).toEqual({
+        change: { kind: "tagDisplay", display: { style: "grouped", high: 0.9, low: 0.2 } },
       }),
     );
     await waitFor(() =>
@@ -252,10 +270,12 @@ describe("偏好设置备份", () => {
     let releaseAutostart = () => {};
     const restoredView: ShellSettingsView = { ...defaults, autostart: true, showApproxSource: true };
     const fake = backend({
-      "change_setting:autostart": () =>
-        new Promise((resolve) => {
+      change_setting: ({ change }) => {
+        if (change.kind !== "autostart") throw new Error(`unexpected setting change: ${change.kind}`);
+        return new Promise<ShellSettingsView>((resolve) => {
           releaseAutostart = () => resolve({ ...defaults, autostart: false });
-        }),
+        });
+      },
       preview_application_settings: { fingerprint: "fixed-backup", safeMode: true, forceSrgb: false },
       restore_application_settings: { settings: restoredView, safeMode: true, problems: [] },
     });

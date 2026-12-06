@@ -37,6 +37,7 @@ fn a_merge_whose_original_is_deleted_before_its_turn_is_staged_again() {
             folder_id: None,
         },
         task_created_images: Arc::default(),
+        decoding: Mutex::new(()),
         cancel: None,
     };
     // 准备时同库已有这份内容：判定为合并，不暂存。
@@ -60,4 +61,12 @@ fn a_merge_whose_original_is_deleted_before_its_turn_is_staged_again() {
         panic!("应作为新图重新进库：{outcome:?}");
     };
     assert!(library.original_path(&image_id).unwrap().is_file());
+}
+
+#[test]
+fn folder_imports_overlap_file_flushes_with_bounded_decoding() {
+    assert_eq!(prepare_workers(1, 4), (1, 1));
+    assert_eq!(prepare_workers(3, 2), (1, 1));
+    assert_eq!(prepare_workers(32, 4), (3, 7));
+    assert_eq!(prepare_workers(32, 64), (8, 8));
 }

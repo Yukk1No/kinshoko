@@ -220,18 +220,20 @@ pub struct TaggingResult {
 /// 有效分级的唯一定义：画师的人工分级（`image.rating_manual`，#53）优先，否则取各来源建议中
 /// 最严格的一档。
 pub(super) fn effective_rank_sql(image_id: &str) -> String {
-    effective_rank_with_manual(
-        image_id,
-        &format!("(SELECT ri.rating_manual FROM image ri WHERE ri.id = {image_id})"),
-    )
+    if image_id == "image.id" {
+        effective_image_rank_sql().to_owned()
+    } else {
+        format!("(SELECT ri.effective_rank FROM image ri WHERE ri.id = {image_id})")
+    }
 }
 
 /// A full image-table scan already has the manual value on its current row.
-pub(super) fn effective_image_rank_sql() -> String {
-    effective_rank_with_manual("image.id", "image.rating_manual")
+pub(super) fn effective_image_rank_sql() -> &'static str {
+    "image.effective_rank"
 }
 
-fn effective_rank_with_manual(image_id: &str, manual: &str) -> String {
+/// Shared by the durable projection and the temporary view on older read-only libraries.
+pub(super) fn rank_from_facts_sql() -> String {
     let rank = |col: &str| {
         format!(
             "CASE {col} WHEN 'general' THEN 0 WHEN 'sensitive' THEN 1 \
@@ -240,8 +242,8 @@ fn effective_rank_with_manual(image_id: &str, manual: &str) -> String {
     };
     format!(
         "coalesce({}, \
-         (SELECT max({}) FROM rating_fact rf WHERE rf.image_id = {image_id}))",
-        rank(manual),
+         (SELECT max({}) FROM rating_fact rf WHERE rf.image_id = image.id))",
+        rank("image.rating_manual"),
         rank("rf.rating"),
     )
 }
@@ -344,10 +346,7 @@ pub(super) fn image_rating(inner: &Inner, image_id: &str) -> Result<ImageRating,
 pub(super) fn rating_of(conn: &Connection, image_id: &str) -> Result<ImageRating, Error> {
     let (manual, effective): (Option<String>, Option<i64>) = conn
         .query_row(
-            &format!(
-                "SELECT rating_manual, {} FROM image WHERE id = ?1",
-                effective_rank_sql("?1")
-            ),
+            "SELECT rating_manual, effective_rank FROM image WHERE id = ?1",
             [image_id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )

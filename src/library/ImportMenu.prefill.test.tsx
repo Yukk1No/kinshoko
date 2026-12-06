@@ -26,7 +26,7 @@ function setup({
   const started: unknown[] = [],
     remembered: unknown[] = [];
   let next = 0;
-  fakeBackend({
+  fakeBackend.typed({
     workspace_directories: {
       status: { revision: "t", libraries },
       registrationOrder: libraries.map((entry) => entry.library.id),
@@ -43,7 +43,7 @@ function setup({
       return null;
     },
     import_tasks: [],
-    recovery: { interrupted: [], orphans: [] },
+    recovery: { interrupted: [], orphans: [], discardedStaging: 0 },
     stage_clipboard_import: "C:/data/剪贴板.png",
     import_contains_eagle: false,
     import_backups: [],

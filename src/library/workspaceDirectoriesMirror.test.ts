@@ -14,7 +14,7 @@ const directories = (revision: string): WorkspaceDirectories => ({
 describe("工作区目录镜像", () => {
   it("同一 safe 透镜的订阅者共用一份读取，工作区事件让共享镜像重读", async () => {
     let current = directories("r1");
-    const backend = fakeBackend({ workspace_directories: () => current });
+    const backend = fakeBackend.typed({ workspace_directories: () => current });
     const first = renderHook(() => useWorkspaceDirectories(true));
     const second = renderHook(() => useWorkspaceDirectories(true));
     await vi.waitFor(() => expect(first.result.current.value?.status.revision).toBe("r1"));
@@ -34,7 +34,7 @@ describe("工作区目录镜像", () => {
 
   it("safe 与完整透镜分开缓存；读取过期按镜像统一策略重试", async () => {
     let calls = 0;
-    const backend = fakeBackend({
+    const backend = fakeBackend.typed({
       workspace_directories: () => {
         calls++;
         return calls === 1 ? Promise.reject({ code: "cursorExpired" }) : directories(`r${calls}`);
@@ -51,7 +51,7 @@ describe("工作区目录镜像", () => {
 
   it("资料库登记镜像直接接受工作区事件携带的完整登记", async () => {
     const library = { id: "L", name: "参考", root: "D:/参考" };
-    const backend = fakeBackend({ registered_libraries: [] });
+    const backend = fakeBackend.typed({ registered_libraries: [] });
     const view = renderHook(() => useRegisteredLibraries());
     await vi.waitFor(() => expect(view.result.current.value).toEqual([]));
     const before = backend.calls("registered_libraries").length;

@@ -1,8 +1,10 @@
 import { expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { WorkspaceSources } from "./WorkspacePane";
+import type { CatalogImageTags } from "../bindings/CatalogImageTags";
+import type { ImageDetail } from "../bindings/ImageDetail";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
-import { type Args, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { tipText } from "../test/tip";
 
 const card: WorkspaceCard = {
@@ -18,8 +20,8 @@ const card: WorkspaceCard = {
   ],
 };
 /** 一份来源的详情；`detail` 改写其中的字段。 */
-function imageDetail(id: string, detail: (id: string) => object = () => ({})) {
-  return {
+function imageDetail(id: string, detail: (id: string) => Partial<ImageDetail> = () => ({})): ImageDetail {
+  const base: ImageDetail = {
     id,
     originalName: id + ".png",
     width: 100,
@@ -31,27 +33,29 @@ function imageDetail(id: string, detail: (id: string) => object = () => ({})) {
     deletedAt: null,
     rating: { imageId: id, suggested: null, manual: null, effective: null },
     versions: { previous: null, newer: [] },
-    ...detail(id),
+    taggingFailure: null,
   };
+  return Object.assign(base, detail(id));
 }
 
 /** 一份来源的读取（#424）：详情与标签。 */
-function sourceReads(detail: (id: string) => object = () => ({})) {
+function sourceReads(detail: (id: string) => Partial<ImageDetail> = () => ({})) {
   return {
-    image: (args: Args) => imageDetail(args.imageId as string, detail),
-    catalog_image_tags: (args: Args) => ({
-      image: { imageId: args.imageId as string, tags: [], rejected: [] },
+    image: (args: { imageId: string }) => imageDetail(args.imageId, detail),
+    catalog_image_tags: (args: { imageId: string }): CatalogImageTags => ({
+      image: { imageId: args.imageId, tags: [], rejected: [] },
       identities: [],
     }),
   };
 }
 
 /** 一直没有回答的请求。 */
-const hang = () => new Promise(() => {});
+const hangImage = () => new Promise<ImageDetail>(() => {});
+const hangTags = () => new Promise<CatalogImageTags>(() => {});
 
 it("切到另一份后，备注按（资料库，图）只写那一份", async () => {
   const edits: unknown[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     ...sourceReads((id) => ({ note: { manual: id === "b" ? "B 的备注" : "A 的备注", sources: [] } })),
     reference_groups: [],
     edit: (args) => {
@@ -74,11 +78,11 @@ it("切到另一份后，备注按（资料库，图）只写那一份", async (
 });
 
 it("换到 B 后，A 迟到的分级响应不能关闭 B 的面板", async () => {
-  let finish!: (details: unknown[]) => void;
-  const pending = new Promise<unknown[]>((resolve) => {
+  let finish!: (details: ImageDetail[]) => void;
+  const pending = new Promise<ImageDetail[]>((resolve) => {
     finish = resolve;
   });
-  fakeBackend({ ...sourceReads(), edit: () => pending });
+  fakeBackend.typed({ ...sourceReads(), edit: () => pending });
   const close = vi.fn();
   render(<WorkspaceSources card={card} onClose={close} />);
   await screen.findByRole("textbox", { name: "备注" });
@@ -99,7 +103,7 @@ it("换到 B 后，A 迟到的分级响应不能关闭 B 的面板", async () =>
 });
 
 it("安全模式下把这一份改成成人分级，面板随之关闭", async () => {
-  fakeBackend({
+  fakeBackend.typed({
     ...sourceReads(),
     edit: [
       imageDetail("a", () => ({
@@ -116,7 +120,7 @@ it("安全模式下把这一份改成成人分级，面板随之关闭", async (
 
 it("同名图库在切换按钮的提示里显示最短独立路径", async () => {
   const sameNames = { ...card, sources: card.sources.map((source) => ({ ...source, libraryName: "同名资料库" })) };
-  fakeBackend({ image: hang, catalog_image_tags: hang });
+  fakeBackend.typed({ image: hangImage, catalog_image_tags: hangTags });
   render(
     <WorkspaceSources
       card={sameNames}
@@ -133,7 +137,7 @@ it("同名图库在切换按钮的提示里显示最短独立路径", async () =
 });
 
 it("只在一个图库的图直接显示详情，没有图库切换", async () => {
-  fakeBackend(sourceReads(() => ({ originalName: "only.png" })));
+  fakeBackend.typed(sourceReads(() => ({ originalName: "only.png" })));
   render(<WorkspaceSources card={{ ...card, sources: card.sources.slice(0, 1) }} onClose={vi.fn()} />);
   await screen.findByText("only.png");
   expect(screen.queryByRole("group", { name: "所在图库" })).toBeNull();
@@ -141,12 +145,12 @@ it("只在一个图库的图直接显示详情，没有图库切换", async () =
 
 it("卡片代表的那份未连接时，先打开另一份可用的", async () => {
   const inspected: string[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     image: (args) => {
       inspected.push(args.libraryId as string);
-      return hang();
+      return hangImage();
     },
-    catalog_image_tags: hang,
+    catalog_image_tags: hangTags,
   });
   const offline: WorkspaceCard = {
     ...card,
@@ -157,7 +161,7 @@ it("卡片代表的那份未连接时，先打开另一份可用的", async () =
 });
 
 it("来源读不出来时只留原因，收起面板", async () => {
-  fakeBackend({ ...sourceReads(), image: () => Promise.reject({ code: "unknownImage" }) });
+  fakeBackend.typed({ ...sourceReads(), image: () => Promise.reject({ code: "unknownImage" }) });
   render(<WorkspaceSources card={{ ...card, sources: card.sources.slice(0, 1) }} onClose={vi.fn()} />);
   await screen.findByRole("alert");
   await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
@@ -165,7 +169,7 @@ it("来源读不出来时只留原因，收起面板", async () => {
 });
 
 it("和普通单选面板一样：没有操作栏，文件夹标签不能移出", async () => {
-  fakeBackend(sourceReads(() => ({ deletedAt: 1, folders: [{ id: "f", name: "人物" }] })));
+  fakeBackend.typed(sourceReads(() => ({ deletedAt: 1, folders: [{ id: "f", name: "人物" }] })));
   render(<WorkspaceSources card={card} onClose={vi.fn()} />);
   await screen.findByText("人物");
   expect(screen.queryByRole("toolbar")).toBeNull();

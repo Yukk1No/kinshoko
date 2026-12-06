@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, isInaccessible, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import type { BackupPreview } from "../bindings/BackupPreview";
+import type { CommandError } from "../bindings/CommandError";
 import type { BackupStatus } from "../bindings/BackupStatus";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
@@ -33,7 +34,7 @@ describe("设置：备份", () => {
             saves.push(() =>
               resolve({
                 ...initial,
-                plan: { ...initial.plan, selection: args.selection as BackupStatus["plan"]["selection"] },
+                plan: { ...initial.plan, selection: args.selection },
               }),
             );
           }),
@@ -142,14 +143,13 @@ describe("设置：备份", () => {
     expect(await screen.findByText(/这次新写入 512 KB（新原图 0 张）/)).toBeTruthy();
   });
 
-  it.each([null, new Error("preview unavailable")])("备份失败后估计返回 %s 时不保留旧容量", async (reply) => {
+  it("备份失败后估计出错时不保留旧容量", async () => {
     const fake = backend({ backup_status: withTarget, backup_preview: narrowed });
     render(<BackupSettings />);
     await screen.findByText(/新原图 1 张/);
     await act(() => emit("backup-status", { ...withTarget, running: { done: 1, total: 12 } }));
     fake.on("backup_preview", () => {
-      if (reply instanceof Error) throw reply;
-      return reply;
+      throw new Error("preview unavailable");
     });
     await act(() =>
       emit("backup-status", {
@@ -159,7 +159,7 @@ describe("设置：备份", () => {
     );
     await waitFor(() => expect(fake.calls("backup_preview")).toHaveLength(2));
     expect(screen.queryByText(/新原图 1 张/)).toBeNull();
-    if (reply instanceof Error) expect(await screen.findAllByRole("alert")).toHaveLength(2);
+    expect(await screen.findAllByRole("alert")).toHaveLength(2);
   });
 
   it("备份前尚未返回的估计不能覆盖结束后的估计", async () => {
@@ -345,12 +345,14 @@ describe("备份提醒", () => {
             at,
             reason: {
               code: "backupProblems",
-              problems: ["hash-1", "hash-2"].map((file) => ({
-                code: "backupOriginalProblem",
-                name: "主库",
-                file,
-                cause: { code: "backupTargetDiskFull" },
-              })),
+              problems: ["hash-1", "hash-2"].map(
+                (file): CommandError => ({
+                  code: "backupOriginalProblem",
+                  name: "主库",
+                  file,
+                  cause: { code: "backupTargetDiskFull" },
+                }),
+              ),
             },
             targetUnavailable: false,
           },

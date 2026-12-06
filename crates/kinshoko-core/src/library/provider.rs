@@ -2,7 +2,7 @@
 //! Queries use the same SQL condition interpreter as Library::browse.
 use super::{BrowseScope, ContentRating, Error, Library, filter, rating};
 use crate::search::ConditionTree;
-use rusqlite::params_from_iter;
+use rusqlite::{OptionalExtension, params_from_iter};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -56,6 +56,8 @@ pub(crate) struct ProviderSnapshot {
     pub list_revision: i64,
     pub vocabulary_revision: i64,
     pub images: Vec<ProviderImage>,
+    /// Where the change log stood when the inventory was read; `None` without a complete log.
+    pub cursor: Option<ChangeCursor>,
 }
 impl Library {
     /// A detached legacy library stays read-only. If it has a registered Eagle
@@ -140,8 +142,14 @@ impl Library {
         let mut args = Vec::new();
         let all_images = matches!(scope, BrowseScope::All) && candidates.is_none();
         let scope = super::types::scope_sql(conn, scope, &mut args)?;
-        let conditions = if all_images && let Some(needle) = super::provider_text::literal(tree) {
-            filter::whole_library_text(needle, &mut args)
+        let conditions = if let Some(needle) = super::provider_text::literal(tree) {
+            if all_images {
+                filter::whole_library_text(conn, needle, &mut args)?
+            } else if candidates.is_some() {
+                filter::candidate_text(needle, &mut args)
+            } else {
+                filter::sql(tree, &mut args)
+            }
         } else {
             filter::sql(tree, &mut args)
         };
@@ -179,85 +187,265 @@ impl Library {
         super::thumbnail::placeholders(&self.inner.readers.get(), shas)
     }
 
+    /// The whole inventory in one read transaction, with the change log position it covers.
     pub(crate) fn provider_snapshot(&self) -> Result<ProviderSnapshot, Error> {
         let mut conn = self.inner.readers.get();
         let tx = conn.transaction()?;
-        let list_revision = tx.query_row("SELECT value FROM list_revision", [], |r| r.get(0))?;
-        let vocabulary_revision =
-            tx.query_row("SELECT value FROM vocabulary_revision", [], |r| r.get(0))?;
-        let mut tags = std::collections::HashMap::<String, Vec<String>>::new();
-        {
-            let mut stmt = tx.prepare("SELECT image_id,tag_id FROM effective_tag")?;
-            for row in
-                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
-            {
-                let (image, tag) = row?;
-                tags.entry(image).or_default().push(tag);
-            }
-        }
-        let mut folders = std::collections::HashMap::<String, Vec<String>>::new();
-        {
-            let mut stmt = tx.prepare("SELECT image_id,folder_id FROM folder_member")?;
-            for row in
-                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
-            {
-                let (image, folder) = row?;
-                folders.entry(image).or_default().push(folder);
-            }
-        }
-        let mut sources =
-            std::collections::HashMap::<String, Vec<(String, String, Option<String>)>>::new();
-        {
-            let mut stmt = tx.prepare("SELECT image_id,source,location,url FROM image_source")?;
-            for row in stmt.query_map([], |r| {
-                Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
-            })? {
-                let (image, record) = row?;
-                sources.entry(image).or_default().push(record);
-            }
-        }
-        let images = {
-            let mut stmt = tx.prepare(&format!(
-                "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at FROM image ORDER BY seq DESC",
-                rating::effective_image_rank_sql()))?;
-            stmt.query_map([], |r| {
-                let id: String = r.get(0)?;
-                let name = r.get_ref(7)?.as_str()?;
-                let records = sources.remove(&id).unwrap_or_default();
-                let records: Vec<_> = records
-                    .iter()
-                    .map(|(source, location, url)| super::image_set::SourceRecord {
-                        source,
-                        location,
-                        url: url.as_deref(),
-                    })
-                    .collect();
-                Ok(ProviderImage {
-                    tags: tags.remove(&id).unwrap_or_default(),
-                    folders: folders.remove(&id).unwrap_or_default(),
-                    set: super::image_set::recognize(&records, name),
-                    id,
-                    sha256: r.get(1)?,
-                    seq: r.get(2)?,
-                    imported_at: r.get(8)?,
-                    width: r.get(3)?,
-                    height: r.get(4)?,
-                    rating: r
-                        .get::<_, Option<i64>>(5)?
-                        .and_then(ContentRating::from_rank),
-                    legacy_adult: false,
-                    deleted: r.get(6)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?
+        let snapshot = full_snapshot(&tx)?;
+        tx.finish()?;
+        Ok(snapshot)
+    }
+
+    /// Continue an inventory read at `since` (#147 S7-a). Only the images the change log names
+    /// after `since` are read again; the whole inventory is read when the log cannot vouch for
+    /// that: no log or a missing trigger, the `since` row trimmed or replaced (a restored file
+    /// that took another branch), a gap, or a barrier row.
+    pub(crate) fn provider_read(&self, since: ChangeCursor) -> Result<ProviderRead, Error> {
+        let mut conn = self.inner.readers.get();
+        let tx = conn.transaction()?;
+        let read = match delta(&tx, since)? {
+            Some(delta) => ProviderRead::Delta(delta),
+            None => ProviderRead::Full(full_snapshot(&tx)?),
         };
         tx.finish()?;
-        Ok(ProviderSnapshot {
-            list_revision,
-            vocabulary_revision,
-            images,
-        })
+        Ok(read)
     }
+}
+
+/// Every trigger that feeds `provider_change`, and the table itself (1038).
+const CHANGE_LOG: [&str; 17] = [
+    "provider_change",
+    "provider_change_trim",
+    "provider_change_image_insert",
+    "provider_change_image_delete",
+    "provider_change_image_update",
+    "provider_change_source_insert",
+    "provider_change_source_delete",
+    "provider_change_source_update",
+    "provider_change_member_insert",
+    "provider_change_member_delete",
+    "provider_change_member_update",
+    "provider_change_tag_fact_insert",
+    "provider_change_tag_fact_delete",
+    "provider_change_tag_fact_update",
+    "provider_change_decision_insert",
+    "provider_change_decision_delete",
+    "provider_change_decision_update",
+];
+
+/// Whether this file logs every provider change. A library that predates the log, or lost one
+/// of its triggers, is always read in full.
+pub(super) fn tracks_changes(conn: &rusqlite::Connection) -> Result<bool, Error> {
+    let names: Vec<_> = CHANGE_LOG.iter().map(|name| format!("'{name}'")).collect();
+    Ok(conn.query_row(
+        &format!(
+            "SELECT count(*) = {} FROM sqlite_schema WHERE name IN ({})",
+            CHANGE_LOG.len(),
+            names.join(",")
+        ),
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+/// The last change log row a read covers. `nonce` tells two files apart that reached the same
+/// `seq` on different branches, such as two restored copies of one backup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ChangeCursor {
+    seq: i64,
+    nonce: i64,
+}
+
+fn change_cursor(conn: &rusqlite::Connection) -> Result<Option<ChangeCursor>, Error> {
+    if !tracks_changes(conn)? {
+        return Ok(None);
+    }
+    Ok(conn
+        .query_row(
+            "SELECT seq, nonce FROM provider_change ORDER BY seq DESC LIMIT 1",
+            [],
+            |r| {
+                Ok(ChangeCursor {
+                    seq: r.get(0)?,
+                    nonce: r.get(1)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+pub(crate) enum ProviderRead {
+    Full(ProviderSnapshot),
+    Delta(ProviderDelta),
+}
+
+/// What changed after a cursor, read in one transaction with the revisions it reaches.
+pub(crate) struct ProviderDelta {
+    pub list_revision: i64,
+    pub vocabulary_revision: i64,
+    pub cursor: ChangeCursor,
+    /// Every image the log names after the cursor, whether it still exists or not.
+    pub touched: BTreeSet<String>,
+    /// The current rows of the touched images that still exist, newest first.
+    pub changed: Vec<ProviderImage>,
+    /// How many images the library holds now; a patched inventory must hold as many.
+    pub total: usize,
+}
+
+fn revisions(conn: &rusqlite::Connection) -> Result<(i64, i64), Error> {
+    Ok(conn.query_row(
+        "SELECT (SELECT value FROM list_revision),(SELECT value FROM vocabulary_revision)",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?)
+}
+
+fn full_snapshot(conn: &rusqlite::Connection) -> Result<ProviderSnapshot, Error> {
+    let (list_revision, vocabulary_revision) = revisions(conn)?;
+    let cursor = change_cursor(conn)?;
+    let images = read_images(conn, None)?;
+    Ok(ProviderSnapshot {
+        list_revision,
+        vocabulary_revision,
+        images,
+        cursor,
+    })
+}
+
+fn delta(conn: &rusqlite::Connection, since: ChangeCursor) -> Result<Option<ProviderDelta>, Error> {
+    let Some(cursor) = change_cursor(conn)? else {
+        return Ok(None);
+    };
+    let anchor: Option<i64> = conn
+        .query_row(
+            "SELECT nonce FROM provider_change WHERE seq=?1",
+            [since.seq],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if anchor != Some(since.nonce) || cursor.seq < since.seq {
+        return Ok(None);
+    }
+    let (rows, named): (i64, i64) = conn.query_row(
+        "SELECT count(*), count(image_id) FROM provider_change WHERE seq > ?1",
+        [since.seq],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if rows != cursor.seq - since.seq || named != rows {
+        return Ok(None);
+    }
+    let (list_revision, vocabulary_revision) = revisions(conn)?;
+    let touched = {
+        let mut stmt =
+            conn.prepare("SELECT DISTINCT image_id FROM provider_change WHERE seq > ?1")?;
+        stmt.query_map([since.seq], |r| r.get(0))?
+            .collect::<Result<BTreeSet<String>, _>>()?
+    };
+    let changed = read_images(conn, Some(since.seq))?;
+    let total: i64 = conn.query_row("SELECT count(*) FROM image", [], |r| r.get(0))?;
+    Ok(Some(ProviderDelta {
+        list_revision,
+        vocabulary_revision,
+        cursor,
+        touched,
+        changed,
+        total: usize::try_from(total).unwrap_or(usize::MAX),
+    }))
+}
+
+/// Inventory rows, newest first: every image, or only those the change log names after `since`.
+/// Sources keep their insertion order either way, since a set is recognized from the first match.
+fn read_images(
+    conn: &rusqlite::Connection,
+    since: Option<i64>,
+) -> Result<Vec<ProviderImage>, Error> {
+    let only = |column: &str| {
+        since.map_or_else(String::new, |_| {
+            format!(" WHERE {column} IN (SELECT image_id FROM provider_change WHERE seq > ?1)")
+        })
+    };
+    let args: Vec<i64> = since.into_iter().collect();
+    let mut tags = std::collections::HashMap::<String, Vec<String>>::new();
+    {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT image_id,tag_id FROM effective_tag_mat{}",
+            only("image_id")
+        ))?;
+        let mut rows = stmt.query(params_from_iter(&args))?;
+        while let Some(row) = rows.next()? {
+            let image = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+            let tag = row.get(1)?;
+            if let Some(existing) = tags.get_mut(image) {
+                existing.push(tag);
+            } else {
+                tags.insert(image.to_owned(), vec![tag]);
+            }
+        }
+    }
+    let mut folders = std::collections::HashMap::<String, Vec<String>>::new();
+    {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT image_id,folder_id FROM folder_member{}",
+            only("image_id")
+        ))?;
+        for row in stmt.query_map(params_from_iter(&args), |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })? {
+            let (image, folder) = row?;
+            folders.entry(image).or_default().push(folder);
+        }
+    }
+    let mut sources =
+        std::collections::HashMap::<String, Vec<(String, String, Option<String>)>>::new();
+    {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT image_id,source,location,url FROM image_source{} ORDER BY rowid",
+            only("image_id")
+        ))?;
+        for row in stmt.query_map(params_from_iter(&args), |r| {
+            Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
+        })? {
+            let (image, record) = row?;
+            sources.entry(image).or_default().push(record);
+        }
+    }
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at FROM image{} ORDER BY seq DESC",
+        rating::effective_image_rank_sql(),
+        only("id")
+    ))?;
+    let images = stmt
+        .query_map(params_from_iter(&args), |r| {
+            let id: String = r.get(0)?;
+            let name = r.get_ref(7)?.as_str()?;
+            let records = sources.remove(&id).unwrap_or_default();
+            let records: Vec<_> = records
+                .iter()
+                .map(|(source, location, url)| super::image_set::SourceRecord {
+                    source,
+                    location,
+                    url: url.as_deref(),
+                })
+                .collect();
+            Ok(ProviderImage {
+                tags: tags.remove(&id).unwrap_or_default(),
+                folders: folders.remove(&id).unwrap_or_default(),
+                set: super::image_set::recognize(&records, name),
+                id,
+                sha256: r.get(1)?,
+                seq: r.get(2)?,
+                imported_at: r.get(8)?,
+                width: r.get(3)?,
+                height: r.get(4)?,
+                rating: r
+                    .get::<_, Option<i64>>(5)?
+                    .and_then(ContentRating::from_rank),
+                legacy_adult: false,
+                deleted: r.get(6)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(images)
 }
 
 #[cfg(test)]

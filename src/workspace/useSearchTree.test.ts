@@ -40,7 +40,7 @@ it("changeSearch 改查找条件，并恰好通知一次条件变了", () => {
 it("workspace_resolve 遇到游标过期时重试，成功后交付条件树", async () => {
   let calls = 0;
   const fresh: ConditionTree = { conditions: [] };
-  fakeBackend({
+  fakeBackend.typed({
     workspace_resolve: () => {
       calls++;
       if (calls === 1) return Promise.reject({ code: "cursorExpired" });
@@ -56,7 +56,7 @@ it("workspace_resolve 遇到游标过期时重试，成功后交付条件树", a
 
 it("词表重读时先发的旧解析迟到，不覆盖新解析", async () => {
   const pending: Array<(value: ConditionTree) => void> = [];
-  fakeBackend({
+  fakeBackend.typed({
     workspace_resolve: () =>
       new Promise<ConditionTree>((resolve) => {
         pending.push(resolve);
@@ -81,7 +81,7 @@ it("词表重读时先发的旧解析迟到，不覆盖新解析", async () => {
 
 it("安全模式切换后，旧视角的树只留在旧视角标记下；新解析到达才换标记", async () => {
   const pending: Array<(value: ConditionTree) => void> = [];
-  fakeBackend({
+  fakeBackend.typed({
     workspace_resolve: () =>
       new Promise<ConditionTree>((resolve) => {
         pending.push(resolve);

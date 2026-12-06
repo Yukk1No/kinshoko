@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import index from "../styles.css?raw";
 
 // 样式入口显式建立 cascade layers（#740）。新样式表必须在这里归位：先决定它属于令牌/基础、共用件、窗口框架还是功能定制，
-// 再写进 src/styles.css 与本表；层优先级高于选择器特异性，不能只按迁移前的文件次序判断。
+// 再写进用到它的样式入口与本表；层优先级高于选择器特异性，不能只按迁移前的文件次序判断。
+// 每个页面一份样式入口（#147）：主窗口 src/styles.css，截图框选与钉图菜单窗口共用 src/entries/desktop.css。
+// 各入口写同一行层声明，导入的样式表按本表的次序与层取一段子序列。
 const LAYERS = "@layer tokens, base, ui, layout, feature;";
 const EXPECTED: Record<string, string> = {
   "./styles/tokens.css": "tokens",
@@ -58,6 +59,17 @@ const EXPECTED: Record<string, string> = {
   "./subscriptions/subscriptions.css": "feature",
 };
 
+/** 样式入口（相对 src/）与导入它的页面脚本。 */
+const ENTRIES: Record<string, string> = {
+  "./styles.css": "./main.tsx",
+  "./entries/desktop.css": "./entries/capture.tsx ./entries/desktop-menu.tsx",
+};
+
+/** 不进主窗口样式入口的样式表与理由。 */
+const NOT_IN_MAIN: Record<string, string> = {
+  "./desktop/capture.css": "只管截图框选与钉图菜单窗口，由 src/entries/desktop.css 导入",
+};
+
 const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
 const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*", "!../test/**"], {
   query: "?raw",
@@ -65,8 +77,9 @@ const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*",
   eager: true,
 });
 
+/** 样式表里的 `@import` 与它归入的层；路径原样。 */
 function importEntries(css: string): [string, string][] {
-  return [...css.matchAll(/@import "(\.\/[^"]+)"(?:\s+layer\((tokens|base|ui|layout|feature)\))?;/g)].map(
+  return [...css.matchAll(/@import "(\.{1,2}\/[^"]+)"(?:\s+layer\((tokens|base|ui|layout|feature)\))?;/g)].map(
     ([, path, layer]) => [path, layer ?? ""],
   );
 }
@@ -75,9 +88,33 @@ function imports(css: string): Record<string, string> {
   return Object.fromEntries(importEntries(css));
 }
 
+/** glob 的键（相对本文件）换成相对 src/ 的写法，如 `./ui/ui.css`。 */
 function rootImportPath(path: string): string {
   if (path.startsWith("./")) return `./styles/${path.slice(2)}`;
   return `./${path.slice(3)}`;
+}
+
+/** 相对 src/ 的文件里写的相对路径，换成相对 src/ 的写法。 */
+function resolveFrom(file: string, spec: string): string {
+  return `.${new URL(spec, `file:///src/${file.slice(2)}`).pathname.slice("/src".length)}`;
+}
+
+/** 样式入口导入的样式表（相对 src/）与层，按导入次序。 */
+function entryImports(entry: string): [string, string][] {
+  const css = Object.entries(sheets).find(([path]) => rootImportPath(path) === entry)?.[1];
+  if (css === undefined) throw new Error(`没有样式入口 ${entry}`);
+  return importEntries(css).map(([spec, layer]) => [resolveFrom(entry, spec), layer]);
+}
+
+/** `list` 是不是 `order` 的子序列（次序不变，可以跳过）。 */
+function isSubsequence(list: string[], order: string[]): boolean {
+  let at = 0;
+  for (const item of list) {
+    at = order.indexOf(item, at);
+    if (at < 0) return false;
+    at++;
+  }
+  return true;
 }
 
 function directCssImports(path: string, source: string): string[] {
@@ -91,28 +128,64 @@ function directCssImports(path: string, source: string): string[] {
 }
 
 describe("CSS cascade layers", () => {
-  it("样式入口先声明 tokens、base、ui、layout、feature 的顺序", () => {
-    expect(index).toContain(LAYERS);
-    expect(index.indexOf(LAYERS)).toBeLessThan(index.indexOf("@import"));
+  it("每个样式入口先写同一行层声明：tokens、base、ui、layout、feature", () => {
+    for (const entry of Object.keys(ENTRIES)) {
+      const css = sheets[`../${entry.slice(2)}`] ?? "";
+      expect(css, entry).toContain(LAYERS);
+      expect(css.match(/@layer [^;{]+;/g), entry).toEqual([LAYERS]);
+      expect(css.indexOf(LAYERS), entry).toBeLessThan(css.indexOf("@import"));
+    }
   });
 
-  it("每份样式表从入口导入一次，按预期次序归入预期层", () => {
-    expect(importEntries(index)).toEqual(Object.entries(EXPECTED));
+  it("主窗口入口按预期次序把每份样式表导入一次，归入预期层", () => {
+    expect(entryImports("./styles.css")).toEqual(Object.entries(EXPECTED).filter(([path]) => !(path in NOT_IN_MAIN)));
+  });
+
+  it("其他入口导入的样式表按同样的次序与层，取主表的一段子序列", () => {
+    const order = Object.keys(EXPECTED);
+    for (const entry of Object.keys(ENTRIES)) {
+      const entries = entryImports(entry);
+      const paths = entries.map(([path]) => path);
+      expect(new Set(paths).size, entry).toBe(paths.length);
+      for (const [path, layer] of entries) expect([entry, path, layer]).toEqual([entry, path, EXPECTED[path]]);
+      expect(isSubsequence(paths, order), entry).toBe(true);
+    }
+  });
+
+  it("每份样式表都登记在本表，并至少由一个入口导入", () => {
     const files = Object.keys(sheets)
-      .filter((path) => path !== "../styles.css")
       .map(rootImportPath)
+      .filter((path) => !(path in ENTRIES))
       .sort();
     expect(files).toEqual(Object.keys(EXPECTED).sort());
+    const imported = new Set(Object.keys(ENTRIES).flatMap((entry) => entryImports(entry).map(([path]) => path)));
+    expect(Object.keys(EXPECTED).filter((path) => !imported.has(path))).toEqual([]);
+    for (const path of Object.keys(NOT_IN_MAIN)) expect(imported.has(path), path).toBe(true);
   });
 
-  it("生产 TS 不绕过入口直接导入部件样式", () => {
-    const direct = Object.entries(sources).flatMap(([path, source]) => directCssImports(path, source));
-    expect(direct).toEqual(["../main.tsx: ./styles.css"]);
+  it("生产 TS 只由页面脚本导入自己的样式入口，不绕过入口直接导入部件样式", () => {
+    const direct = Object.entries(sources)
+      .flatMap(([path, source]) => directCssImports(path, source))
+      .sort();
+    const expected = Object.entries(ENTRIES)
+      .flatMap(([entry, pages]) =>
+        pages.split(" ").map((page) => {
+          const dir = page.slice(0, page.lastIndexOf("/") + 1);
+          return `.${page}: ./${entry.slice(dir.length)}`;
+        }),
+      )
+      .sort();
+    expect(direct).toEqual(expected);
   });
 
-  it("扫描能认出没有归层的导入与 TS 里的直接导入", () => {
+  it("扫描能认出没有归层的导入、上一级的路径与 TS 里的直接导入", () => {
     expect(imports('@import "./x.css";')).toEqual({ "./x.css": "" });
     expect(imports('@import "./x.css" layer(feature);')).toEqual({ "./x.css": "feature" });
+    expect(imports('@import "../ui/x.css" layer(ui);')).toEqual({ "../ui/x.css": "ui" });
+    expect(resolveFrom("./entries/desktop.css", "../ui/ui.css")).toBe("./ui/ui.css");
+    expect(resolveFrom("./styles.css", "./ui/ui.css")).toBe("./ui/ui.css");
+    expect(isSubsequence(["a", "c"], ["a", "b", "c"])).toBe(true);
+    expect(isSubsequence(["c", "a"], ["a", "b", "c"])).toBe(false);
     expect(directCssImports("x.ts", 'import "./x.css";\nawait import("./y.css");')).toEqual([
       "x.ts: ./x.css",
       "x.ts: import(./y.css)",

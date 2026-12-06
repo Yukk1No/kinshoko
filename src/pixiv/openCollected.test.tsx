@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Resolution } from "../bindings/Resolution";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { ToastProvider } from "../ui/Toast";
 import { useOpenCollected } from "./openCollected";
 
@@ -20,11 +20,11 @@ const card: WorkspaceCard = {
 };
 const target = { workId: "1", pageCount: 2, page: 1 };
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof fakeBackend.typed>;
 let replies: Array<{ resolve: (r: Resolution) => void; reject: (e: unknown) => void }>;
 beforeEach(() => {
   replies = [];
-  fake = fakeBackend({
+  fake = fakeBackend.typed({
     subscription_resolve_collected_reference: () =>
       new Promise<Resolution>((resolve, reject) => {
         replies.push({ resolve, reject });

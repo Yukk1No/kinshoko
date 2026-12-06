@@ -8,7 +8,7 @@ const followedRow = (userId: string, name: string) => ({
   userId,
   name,
   avatar: null,
-  follow: "public",
+  follow: "public" as const,
   followSeenAt: Date.now(),
   subscription: null,
   received: 0,

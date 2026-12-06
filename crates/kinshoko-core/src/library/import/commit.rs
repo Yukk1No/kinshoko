@@ -2,52 +2,6 @@
 use super::*;
 use crate::session::{PublicationGate, PublicationGuard};
 
-/// pending 记录 → 发布原文件 → 提交参考图；任一步失败都撤回这一项。
-pub(super) fn publish_and_commit(
-    inner: &Inner,
-    record: Record,
-    mut pending: Pending,
-) -> (ImportOutcome, bool) {
-    let failed = |reason: ImportItemError| (ImportOutcome::read_failed(reason), false);
-    let write_failed = |e: Error| failed(ImportItemError::WriteFailed(e));
-    let gate = publication_gate(inner);
-    let _publication = match record.lock_publication(&gate) {
-        Ok(guard) => guard,
-        Err(error) => {
-            let _ = std::fs::remove_file(inner.root.join(&pending.staging_path));
-            return write_failed(error);
-        }
-    };
-    // Serialize publication through commit or rollback: another import must not reuse
-    // an uncommitted original that this item's rollback could still remove.
-    pending.target_existed = inner.root.join(&pending.rel_path).exists();
-    let row = pending.clone();
-    if let Err(e) = inner.writer.run(move |conn| row.insert(conn)) {
-        let _ = std::fs::remove_file(inner.root.join(&pending.staging_path));
-        return failed(ImportItemError::PendingNotWritten(e));
-    }
-    fault::hit(fault::IMPORT_AFTER_PENDING);
-
-    if let Err(reason) = publish(inner, &pending) {
-        abandon(inner, pending);
-        return failed(reason);
-    }
-    fault::hit(fault::IMPORT_AFTER_PUBLISH);
-
-    match commit_record(inner, record, Some(pending.id.clone())).0 {
-        Ok(outcome) => {
-            if matches!(outcome.0, ImportOutcome::SkippedDeleted) {
-                abandon(inner, pending);
-            }
-            outcome
-        }
-        Err(e) => {
-            abandon(inner, pending);
-            write_failed(e)
-        }
-    }
-}
-
 /// 记忆只挡住没有本库副本的内容；明确允许后，已有活图和回收站仍正常刷新来源信息。
 pub(super) fn skip_deleted(conn: &rusqlite::Connection, sha: &str) -> Result<bool, Error> {
     Ok(conn.query_row(
@@ -65,115 +19,6 @@ pub(super) fn already_stored(inner: &Inner, sha: &str) -> bool {
         .ok()
         .flatten()
         .is_some()
-}
-
-/// 同库暂存：写入 `.staging/<操作 id>` 并落盘，重新读出校验。
-pub(super) fn stage(
-    inner: &Inner,
-    bytes: &[u8],
-    record: &Record,
-) -> Result<Pending, ImportItemError> {
-    let id = uuid::Uuid::new_v4().simple().to_string();
-    let staging_path = format!("{STAGING_DIR}/{id}");
-    let staging = inner.root.join(&staging_path);
-    let result = (|| -> Result<(), ImportItemError> {
-        let mut file = std::fs::File::create_new(&staging)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        drop(file);
-        if sha256_hex(&std::fs::read(&staging)?) != record.sha {
-            return Err(ImportItemError::StagedFileMismatch);
-        }
-        Ok(())
-    })();
-    if let Err(e) = result {
-        let _ = std::fs::remove_file(&staging);
-        return Err(e);
-    }
-    Ok(Pending {
-        id,
-        sha: record.sha.clone(),
-        size: record.size,
-        staging_path,
-        target_existed: false,
-        rel_path: record.rel_path.clone(),
-        location: record.location.clone(),
-    })
-}
-
-/// 发布暂存文件到按哈希命名的位置，从不覆盖。目标已存在且内容相同则直接复用。
-pub(super) fn publish(inner: &Inner, pending: &Pending) -> Result<(), ImportItemError> {
-    let staging = inner.root.join(&pending.staging_path);
-    let target = inner.root.join(&pending.rel_path);
-    let result = (|| -> Result<(), ImportItemError> {
-        std::fs::create_dir_all(target.parent().expect("原文件路径有父目录"))?;
-        match publish_no_replace(&staging, &target) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                match std::fs::read(&target) {
-                    Ok(existing) if sha256_hex(&existing) == pending.sha => Ok(()),
-                    Ok(_) => Err(ImportItemError::OriginalContentMismatch),
-                    Err(e) => Err(ImportItemError::Io(e)),
-                }
-            }
-            Err(e) => Err(ImportItemError::Io(e)),
-        }
-    })();
-    let _ = std::fs::remove_file(&staging);
-    result
-}
-
-/// 把 `staging` 放到 `target`，目标已存在时返回 `AlreadyExists`。
-/// 优先用硬链接（原子地拒绝覆盖）；文件系统不支持硬链接（如 exFAT）时退回先查后改名。
-pub(super) fn publish_no_replace(staging: &Path, target: &Path) -> std::io::Result<()> {
-    match std::fs::hard_link(staging, target) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists || target.exists() => {
-            Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, e))
-        }
-        Err(_) => std::fs::rename(staging, target),
-    }
-}
-
-/// 放弃一个未提交的导入项：撤回它发布的原文件与暂存，结束 pending。
-pub(super) fn abandon(inner: &Inner, pending: Pending) {
-    let root = inner.root.clone();
-    let _ = inner
-        .writer
-        .run(move |conn| crate::library::recovery::undo(conn, &root, &pending));
-}
-
-/// 一个导入项的 pending 记录：发布原文件前写入，与参考图同一个事务结束。
-#[derive(Clone)]
-pub(in crate::library) struct Pending {
-    pub(in crate::library) id: String,
-    pub(in crate::library) sha: String,
-    pub(in crate::library) size: i64,
-    pub(in crate::library) staging_path: String,
-    pub(in crate::library) rel_path: String,
-    pub(in crate::library) target_existed: bool,
-    pub(in crate::library) location: String,
-}
-
-impl Pending {
-    fn insert(&self, conn: &mut rusqlite::Connection) -> rusqlite::Result<()> {
-        conn.execute(
-            "INSERT INTO import_pending (id, sha256, size, staging_path, rel_path,
-                                         target_existed, location, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                self.id,
-                self.sha,
-                self.size,
-                self.staging_path,
-                self.rel_path,
-                self.target_existed,
-                self.location,
-                now_ms()
-            ],
-        )?;
-        Ok(())
-    }
 }
 
 pub(super) struct Record {
@@ -222,82 +67,18 @@ impl Record {
     }
 }
 
-/// 合并时发现原图已被删除（[`Error::MergeTargetGone`]），调用方要用交回的记录重新暂存。
-pub(super) fn commit_merge(
-    inner: &Inner,
-    record: Record,
-) -> (Result<(ImportOutcome, bool), Error>, Record) {
-    let gate = publication_gate(inner);
-    let _publication = match record.lock_publication(&gate) {
-        Ok(guard) => guard,
-        Err(error) => return (Err(error), record),
-    };
-    commit_record(inner, record, None)
-}
-
-/// 调用方持有发布锁。
-fn commit_record(
-    inner: &Inner,
-    record: Record,
-    pending: Option<String>,
-) -> (Result<(ImportOutcome, bool), Error>, Record) {
-    if let Err(error) = save::validate(inner, &record.destination) {
-        return (Err(error), record);
-    }
-    let translations = inner.translations();
-    let authority = inner.write_revoked.clone();
-    let candidate_id = record.id.clone();
-    let task_created_images = record.task_created_images.clone();
-    let (committed, record) = inner.writer.run(move |conn| {
-        let committed = save::validate_authority(&authority)
-            .and_then(|()| commit(conn, &record, pending.as_deref(), &translations));
-        (committed, record)
-    });
-    let (outcome, revision) = match committed {
-        Ok(committed) => committed,
-        Err(error) => return (Err(error), record),
-    };
-    if outcome.image_id() == Some(candidate_id.as_str()) {
-        task_created_images
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(candidate_id);
-    }
-    let list_changed = revision.is_some()
-        || matches!(
-            outcome,
-            ImportOutcome::Imported { .. } | ImportOutcome::NewVersion { .. }
-        );
-    if let Some(revision) = revision {
-        let image_id = outcome
-            .image_id()
-            .expect("写入了来源事实的结果都有参考图")
-            .to_owned();
-        inner.hub.publish(LibraryEvent::ImagesChanged {
-            library_id: inner.info.id.clone(),
-            image_ids: vec![image_id],
-        });
-        inner.hub.publish(LibraryEvent::VocabularyChanged {
-            library_id: inner.info.id.clone(),
-            revision,
-        });
-    }
-    (Ok((outcome, list_changed)), record)
-}
-
-/// 一个短事务：同库字节相同的原图合并为一条记录，来源各自保留；同时结束 pending。
-pub(super) fn commit(
-    conn: &mut rusqlite::Connection,
+fn write_record(
+    tx: &rusqlite::Transaction<'_>,
     r: &Record,
     pending: Option<&str>,
     translations: &tags::TranslationIndex,
+    batch_created: &HashSet<String>,
 ) -> Result<(ImportOutcome, Option<i64>), Error> {
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    save::validate_folder(&tx, &r.destination)?;
+    save::validate_folder(tx, &r.destination)?;
     let now = now_ms();
     if r.eagle.is_some()
         && r.options.eagle_deleted_content == EagleDeletedContentChoice::SkipDeleted
-        && skip_deleted(&tx, &r.sha)?
+        && skip_deleted(tx, &r.sha)?
     {
         // pending 留给调用方撤回；中断时由下次打开资料库的对账撤回。
         return Ok((ImportOutcome::SkippedDeleted, None));
@@ -305,7 +86,7 @@ pub(super) fn commit(
     // Eagle 条目已迁入过：内容相同只刷新来源层；内容变了，新内容作为新版本进库。
     let mut previous = None;
     if let Some(item) = &r.eagle {
-        match eagle::existing(&tx, item, &r.sha)? {
+        match eagle::existing(tx, item, &r.sha)? {
             eagle::Existing::Bound {
                 image_id,
                 unchanged,
@@ -314,7 +95,7 @@ pub(super) fn commit(
                     None
                 } else {
                     Some(eagle::commit(
-                        &tx,
+                        tx,
                         translations,
                         item,
                         &r.sha,
@@ -322,11 +103,11 @@ pub(super) fn commit(
                         &r.location,
                         eagle::CommitContext {
                             now,
-                            created_in_this_task: r
-                                .task_created_images
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner())
-                                .contains(&image_id),
+                            created_in_this_task: batch_created.contains(&image_id)
+                                || r.task_created_images
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .contains(&image_id),
                         },
                     )?)
                 };
@@ -344,12 +125,11 @@ pub(super) fn commit(
                     ImportOutcome::Refreshed { image_id }
                 };
                 save::assign(
-                    &tx,
+                    tx,
                     &r.destination,
                     outcome.image_id().expect("import outcome"),
                 )?;
                 fault::hit(fault::IMPORT_BEFORE_COMMIT);
-                tx.commit()?;
                 return Ok((outcome, revision));
             }
             eagle::Existing::Changed { previous_image_id } => previous = Some(previous_image_id),
@@ -383,12 +163,12 @@ pub(super) fn commit(
             None => ImportOutcome::Merged { image_id },
         },
         None => {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO image (id, sha256, size, format, rel_path, width, height,
                                     orientation, original_name, imported_at, collected_at, deleted_at,
                                     eagle_initial_trash, previous_image_id)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-                params![
+            )?.execute(params![
                     &r.id,
                     &r.sha,
                     r.size,
@@ -408,9 +188,8 @@ pub(super) fn commit(
                     r.eagle.as_ref().and_then(|item| item.deleted_at(now)),
                     r.eagle.as_ref().is_some_and(|item| item.deleted_at(now).is_some()),
                     previous
-                ],
-            )?;
-            colour::record(&tx, &r.id, &r.colour)?;
+                ])?;
+            colour::record(tx, &r.id, &r.colour)?;
             match previous {
                 Some(previous_image_id) => ImportOutcome::NewVersion {
                     image_id: r.id.clone(),
@@ -425,7 +204,7 @@ pub(super) fn commit(
     let image_id = outcome.image_id().expect("进库的结果都有参考图");
     let revision = if let Some(item) = &r.eagle {
         Some(eagle::commit(
-            &tx,
+            tx,
             translations,
             item,
             &r.sha,
@@ -433,32 +212,32 @@ pub(super) fn commit(
             &r.location,
             eagle::CommitContext {
                 now,
-                created_in_this_task: r
-                    .task_created_images
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .contains(image_id),
+                created_in_this_task: batch_created.contains(image_id)
+                    || r.task_created_images
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .contains(image_id),
             },
         )?)
     } else if let Some(facts) = &r.package {
-        Some(package::commit(&tx, translations, facts, image_id, now)?)
+        Some(package::commit(tx, translations, facts, image_id, now)?)
     } else if let Some(page) = &r.subscription {
         Some(subscription_import::commit(
-            &tx,
+            tx,
             translations,
             page,
             image_id,
             now,
         )?)
     } else {
-        tx.execute(
+        tx.prepare_cached(
             "INSERT OR IGNORE INTO image_source (image_id, source, location, recorded_at)
          VALUES (?1, ?2, ?3, ?4)",
-            params![image_id, SOURCE_FILE, r.location, now],
-        )?;
+        )?
+        .execute(params![image_id, SOURCE_FILE, r.location, now])?;
         None
     };
-    save::assign(&tx, &r.destination, image_id)?;
+    save::assign(tx, &r.destination, image_id)?;
     let outcome = if was_duplicate
         && r.eagle.is_some()
         && tx.query_row(
@@ -476,6 +255,298 @@ pub(super) fn commit(
         tx.execute("DELETE FROM import_pending WHERE id = ?1", [op])?;
     }
     fault::hit(fault::IMPORT_BEFORE_COMMIT);
-    tx.commit()?;
     Ok((outcome, revision))
+}
+
+struct BatchItem {
+    index: usize,
+    record: Record,
+    pending: Option<Pending>,
+    source: Option<MergeSource>,
+    derivatives: Derivatives,
+    registered: bool,
+    result: Option<(ImportOutcome, Option<i64>)>,
+}
+
+fn failed(error: ImportItemError) -> (ImportOutcome, Option<i64>) {
+    (ImportOutcome::read_failed(error), None)
+}
+
+pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(ImportOutcome, bool)> {
+    let mut outcomes = vec![None; prepared.len()];
+    let mut rows = Vec::new();
+    for (index, item) in prepared.into_iter().enumerate() {
+        let (record, pending, source, derivatives) = match item {
+            Prepared::Done(outcome, changed) => {
+                outcomes[index] = Some((outcome, changed));
+                continue;
+            }
+            Prepared::Staged {
+                record,
+                pending,
+                derivatives,
+            } => (record, Some(pending), None, derivatives),
+            Prepared::Merge {
+                record,
+                source,
+                derivatives,
+            } => (record, None, Some(source), derivatives),
+        };
+        rows.push(BatchItem {
+            index,
+            record,
+            pending,
+            source,
+            derivatives,
+            registered: false,
+            result: None,
+        });
+    }
+    if !rows.is_empty() {
+        timed(|s| &mut s.commit, || commit_batch(inner, &mut rows));
+    }
+    let mut changed_ids = Vec::new();
+    let mut placeholders = Vec::new();
+    let mut grids = Vec::new();
+    let mut latest_revision = None;
+    for row in rows {
+        let (outcome, revision) = row.result.expect("settled import");
+        if let Some(id) = outcome.image_id() {
+            if revision.is_some() {
+                changed_ids.push(id.to_owned());
+                latest_revision = revision;
+            }
+            if let Some(placeholder) = row.derivatives.placeholder {
+                placeholders.push((row.record.sha.clone(), placeholder.mime, placeholder.bytes));
+            }
+            if let Some((px, grid)) = row.derivatives.grid {
+                grids.push((row.record.sha, row.record.rel_path, px, grid.bytes));
+            }
+        }
+        let changed = revision.is_some()
+            || matches!(
+                outcome,
+                ImportOutcome::Imported { .. } | ImportOutcome::NewVersion { .. }
+            );
+        outcomes[row.index] = Some((outcome, changed));
+    }
+    timed(
+        |s| &mut s.placeholder,
+        || {
+            thumbnail::store_imported(inner, placeholders, grids);
+        },
+    );
+    if let Some(revision) = latest_revision {
+        changed_ids.sort_unstable();
+        changed_ids.dedup();
+        inner.hub.publish(LibraryEvent::ImagesChanged {
+            library_id: inner.info.id.clone(),
+            image_ids: changed_ids,
+        });
+        inner.hub.publish(LibraryEvent::VocabularyChanged {
+            library_id: inner.info.id.clone(),
+            revision,
+        });
+    }
+    outcomes
+        .into_iter()
+        .map(|item| item.expect("one result per input"))
+        .collect()
+}
+
+fn commit_batch(inner: &Inner, rows: &mut Vec<BatchItem>) {
+    let gate = publication_gate(inner);
+    let guards = (|| {
+        let local = rows[0].record.lock_publication(&gate)?;
+        let file = publication_lock(&inner.root, || {
+            rows[0]
+                .record
+                .cancel
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::SeqCst))
+        })?
+        .ok_or(Error::DestinationRevoked)?;
+        Ok::<_, Error>((local, file))
+    })();
+    let held = match guards {
+        Ok(guards) => Some(guards),
+        Err(error) => {
+            fail_remaining(rows, ImportItemError::WriteFailed(error));
+            None
+        }
+    };
+    if held.is_some()
+        && let Err(error) = publish_batch(inner, rows)
+    {
+        fail_remaining(rows, ImportItemError::WriteFailed(error));
+    }
+    for row in rows {
+        if let Some(mut pending) = row.pending.take() {
+            pending.staging_file.take();
+            if row.registered
+                && row
+                    .result
+                    .as_ref()
+                    .is_some_and(|(r, _)| r.image_id().is_none())
+            {
+                abandon(inner, pending);
+            } else if !row.registered {
+                let _ = std::fs::remove_file(inner.root.join(pending.staging_path));
+            }
+        }
+    }
+}
+
+fn fail_remaining(rows: &mut [BatchItem], error: ImportItemError) {
+    let failure = failed(error);
+    for row in rows.iter_mut().filter(|row| row.result.is_none()) {
+        row.result = Some(failure.clone());
+    }
+}
+
+fn publish_batch(inner: &Inner, rows: &mut Vec<BatchItem>) -> Result<(), Error> {
+    save::validate(inner, &rows[0].record.destination)?;
+    loop {
+        let mut intents = Vec::new();
+        for (index, row) in rows.iter_mut().enumerate() {
+            if row.result.is_none()
+                && !row.registered
+                && let Some(pending) = &mut row.pending
+            {
+                fault::hit(fault::IMPORT_AFTER_STAGING);
+                match inner.root.join(&pending.rel_path).try_exists() {
+                    Ok(exists) => pending.target_existed = exists,
+                    Err(error) => {
+                        row.result = Some(failed(ImportItemError::Io(error)));
+                        continue;
+                    }
+                }
+                pending.staging_file.take();
+                intents.push((index, pending.clone()));
+            }
+        }
+        if !intents.is_empty() {
+            let registrations = inner.writer.run(move |conn| -> rusqlite::Result<_> {
+                let tx =
+                    conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                let mut registered = Vec::new();
+                for (index, intent) in intents {
+                    let result = intent.insert(&tx);
+                    if tx.is_autocommit() {
+                        result?;
+                        return Err(rusqlite::Error::InvalidQuery);
+                    }
+                    registered.push((index, result));
+                }
+                tx.commit()?;
+                Ok(registered)
+            })?;
+            for (index, registered) in registrations {
+                let row = &mut rows[index];
+                if let Err(error) = registered {
+                    row.result = Some(failed(ImportItemError::PendingNotWritten(error)));
+                    continue;
+                }
+                row.registered = true;
+                fault::hit(fault::IMPORT_AFTER_PENDING);
+                match publish(inner, row.pending.as_ref().expect("registered intent")) {
+                    Ok(()) => fault::hit(fault::IMPORT_AFTER_PUBLISH),
+                    Err(error) => row.result = Some(failed(error)),
+                }
+            }
+        }
+        save::validate(inner, &rows[0].record.destination)?;
+        let authority = inner.write_revoked.clone();
+        let translations = inner.translations();
+        let owned = std::mem::take(rows);
+        let (returned, pass) = inner.writer.run(move |conn| {
+            let pass = write_batch(conn, &owned, &authority, &translations);
+            (owned, pass)
+        });
+        *rows = returned;
+        match pass? {
+            WritePass::Committed(results) => {
+                for (index, result) in results {
+                    let row = &mut rows[index];
+                    if result.0.image_id() == Some(row.record.id.as_str()) {
+                        row.record
+                            .task_created_images
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(row.record.id.clone());
+                    }
+                    row.result = Some(result);
+                }
+                return Ok(());
+            }
+            WritePass::Restage(index) => {
+                // The merge target disappeared between preparation and the write transaction.
+                // That transaction rolled back. Recheck the source hash before publishing.
+                let row = &mut rows[index];
+                let source = row.source.take().expect("merge source");
+                match source
+                    .bytes(&row.record.sha)
+                    .and_then(|(bytes, _permit)| stage(inner, &bytes, &row.record))
+                {
+                    Ok(pending) => row.pending = Some(pending),
+                    Err(error) => row.result = Some(failed(error)),
+                }
+            }
+        }
+    }
+}
+
+type RecordResult = (ImportOutcome, Option<i64>);
+enum WritePass {
+    Committed(Vec<(usize, RecordResult)>),
+    Restage(usize),
+}
+
+fn write_batch(
+    conn: &mut rusqlite::Connection,
+    rows: &[BatchItem],
+    authority: &AtomicBool,
+    translations: &tags::TranslationIndex,
+) -> Result<WritePass, Error> {
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let library_id: String = tx.query_row("SELECT id FROM library", [], |row| row.get(0))?;
+    if library_id != rows[0].record.destination.library_id {
+        return Err(Error::SourceChanged);
+    }
+    let mut created = HashSet::new();
+    let mut results = Vec::new();
+    for (index, row) in rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.result.is_none())
+    {
+        save::validate_authority(authority)?;
+        if row
+            .record
+            .cancel
+            .as_ref()
+            .is_some_and(|c| c.load(Ordering::SeqCst))
+        {
+            results.push((index, failed(ImportItemError::Cancelled)));
+            continue;
+        }
+        tx.execute_batch("SAVEPOINT import_item")?;
+        let pending = row.pending.as_ref().map(|p| p.id.as_str());
+        let result = match write_record(&tx, &row.record, pending, translations, &created) {
+            Ok(result) => result,
+            Err(Error::MergeTargetGone) => return Ok(WritePass::Restage(index)),
+            Err(error) => {
+                tx.execute_batch("ROLLBACK TO import_item")?;
+                failed(ImportItemError::WriteFailed(error))
+            }
+        };
+        tx.execute_batch("RELEASE import_item")?;
+        if result.0.image_id() == Some(row.record.id.as_str()) {
+            created.insert(row.record.id.clone());
+        }
+        results.push((index, result));
+    }
+    save::validate_authority(authority)?;
+    tx.commit()?;
+    Ok(WritePass::Committed(results))
 }

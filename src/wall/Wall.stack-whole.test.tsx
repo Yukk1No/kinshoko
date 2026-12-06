@@ -19,7 +19,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
-  fakeBackend({ workspace_browse: () => browse() });
+  fakeBackend.typed({ workspace_browse: () => browse() });
 });
 afterEach(() => {
   vi.unstubAllGlobals();

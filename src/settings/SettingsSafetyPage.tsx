@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Layers, MousePointerClick, ShieldCheck } from "lucide-react";
+import { Layers, MousePointerClick, ShieldCheck } from "kubai-icons-react/line";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import { type ShellSettingsIntent } from "../shell/useShellSettings";
@@ -37,7 +37,11 @@ export function SafetyPage({ view, safe, onSafeMode, apply }: Props) {
           />
         )}
       </SettingsRow>
-      <SettingsRow icon={<Layers size={16} />} title={t("safety.scope")} hint={t("safety.scopeHint")}>
+      <SettingsRow
+        icon={<Layers size={16} strokeWidth={1.75} trigger="none" />}
+        title={t("safety.scope")}
+        hint={t("safety.scopeHint")}
+      >
         <Segmented<SafeModeScope>
           label={t("safety.scope")}
           value={view.safeModeScope ?? "questionable"}
@@ -46,7 +50,7 @@ export function SafetyPage({ view, safe, onSafeMode, apply }: Props) {
         />
       </SettingsRow>
       <SettingsRow
-        icon={<MousePointerClick size={16} />}
+        icon={<MousePointerClick size={16} strokeWidth={1.75} trigger="none" />}
         title={t("safety.keepSelection")}
         hint={t("safety.keepSelectionHint")}
       >
@@ -57,7 +61,7 @@ export function SafetyPage({ view, safe, onSafeMode, apply }: Props) {
         />
       </SettingsRow>
       <SettingsRow
-        icon={<ShieldCheck size={16} />}
+        icon={<ShieldCheck size={16} strokeWidth={1.75} trigger="none" />}
         title={t("safety.groupsAndPins")}
         hint={t("safety.groupsAndPinsHint")}
       >

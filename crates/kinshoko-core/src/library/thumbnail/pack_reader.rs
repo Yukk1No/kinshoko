@@ -1,0 +1,215 @@
+use super::*;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::time::{Duration, Instant};
+
+/// A short shared lock lets adjacent requests reuse the SQLite index without
+/// pinning it against compaction, corruption recovery or library relocation.
+#[derive(Default)]
+pub(in crate::library) struct PackReader {
+    lease: Arc<Mutex<Option<ReadLease>>>,
+    expiry: OnceLock<mpsc::SyncSender<()>>,
+}
+
+impl Drop for PackReader {
+    fn drop(&mut self) {
+        self.lease.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+}
+
+impl PackReader {
+    pub(in crate::library) fn get(
+        &self,
+        pack: impl FnOnce() -> MediaCachePack,
+        key: &str,
+    ) -> Option<Vec<u8>> {
+        let mut active = self.lease.lock().unwrap_or_else(|e| e.into_inner());
+        if active.as_ref().is_some_and(|l| l.until <= Instant::now()) {
+            *active = None;
+        }
+        if active.is_none() {
+            *active = Some(ReadLease::open(pack())?);
+            self.schedule_expiry();
+        }
+        let selected = active.as_mut()?.select(key);
+        let epoch = verified_bytes::epoch();
+        if selected.is_none() {
+            *active = None;
+        }
+        drop(active);
+        // An open segment is a lease on that generation. Large reads do not hold
+        // the index mutex or extend its deadline while validating the payload.
+        let (entry, segment) = selected?;
+        segment
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .read(&entry, epoch)
+            .ok()
+    }
+
+    fn schedule_expiry(&self) {
+        let timer = self.expiry.get_or_init(|| {
+            let state = Arc::clone(&self.lease);
+            let (send, wake) = mpsc::sync_channel(1);
+            std::thread::spawn(move || {
+                while wake.recv().is_ok() {
+                    loop {
+                        let mut active = state.lock().unwrap_or_else(|e| e.into_inner());
+                        let Some(lease) = active.as_ref() else { break };
+                        let remaining = lease.until.saturating_duration_since(Instant::now());
+                        if remaining.is_zero() {
+                            *active = None;
+                            break;
+                        }
+                        drop(active);
+                        std::thread::sleep(remaining);
+                    }
+                }
+            });
+            send
+        });
+        let _ = timer.try_send(());
+    }
+}
+
+struct ReadLease {
+    pack: MediaCachePack,
+    index: Connection,
+    query: String,
+    segments: HashMap<String, OpenSegment>,
+    nearby: HashMap<String, Entry>,
+    until: Instant,
+    // Drop the SQLite connection before releasing this lock.
+    _lock: File,
+}
+
+impl ReadLease {
+    fn open(pack: MediaCachePack) -> Option<Self> {
+        let lock = File::open(pack.dir.join("writer.lock")).ok()?;
+        lock.lock_shared().ok()?;
+        let index = Connection::open_with_flags(
+            pack.dir.join("index.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .ok()?;
+        // The file lock already fixes this generation for the lease. Keep one
+        // SQLite snapshot so every key does not reacquire the WAL read lock.
+        index.execute_batch("BEGIN").ok()?;
+        Some(Self {
+            pack,
+            index,
+            query: format!("{SELECT} WHERE key=?1"),
+            segments: HashMap::new(),
+            nearby: HashMap::new(),
+            until: Instant::now() + Duration::from_millis(3),
+            _lock: lock,
+        })
+    }
+
+    fn select(&mut self, key: &str) -> Option<(Entry, Arc<Mutex<ReadSegment>>)> {
+        let entry = match self.nearby.remove(key) {
+            Some(entry) => entry,
+            None => self
+                .index
+                .prepare_cached(&self.query)
+                .ok()?
+                .query_row([key], Entry::row)
+                .ok()?,
+        };
+        if let Some(segment) = self.segments.get_mut(&entry.generation) {
+            // The second request for a segment can share the offsets as well
+            // as the file. Bound speculative work for large packs and discard
+            // all offsets together with their SQLite snapshot.
+            if !segment.loaded_offsets {
+                segment.loaded_offsets = true;
+                let _ = remember_offsets(&self.index, &entry.generation, &mut self.nearby);
+            }
+            return (segment.size == entry.size).then(|| (entry, Arc::clone(&segment.file)));
+        }
+        let mut file = File::open(self.pack.path(&entry.generation).ok()?).ok()?;
+        entry.validate_segment(&mut file).ok()?;
+        let segment = Arc::new(Mutex::new(ReadSegment {
+            root: self.pack.dir.clone(),
+            modified: file.metadata().ok().and_then(|m| m.modified().ok()),
+            file,
+            read_once: false,
+            contents: None,
+        }));
+        if self.segments.len() >= 8 {
+            self.segments.clear();
+        }
+        self.segments.insert(
+            entry.generation.clone(),
+            OpenSegment {
+                size: entry.size,
+                file: Arc::clone(&segment),
+                loaded_offsets: false,
+            },
+        );
+        Some((entry, segment))
+    }
+}
+
+struct OpenSegment {
+    size: u64,
+    file: Arc<Mutex<ReadSegment>>,
+    loaded_offsets: bool,
+}
+
+fn remember_offsets(
+    index: &Connection,
+    generation: &str,
+    nearby: &mut HashMap<String, Entry>,
+) -> rusqlite::Result<()> {
+    let remaining = 128_usize.saturating_sub(nearby.len());
+    if remaining != 0 {
+        let mut stmt = index.prepare_cached(&format!("{SELECT} WHERE generation=?1 LIMIT ?2"))?;
+        for entry in stmt.query_map(params![generation, remaining as u32], Entry::row)? {
+            let entry = entry?;
+            nearby.insert(entry.key.clone(), entry);
+        }
+    }
+    Ok(())
+}
+
+struct ReadSegment {
+    root: PathBuf,
+    modified: Option<std::time::SystemTime>,
+    file: File,
+    read_once: bool,
+    contents: Option<Vec<u8>>,
+}
+
+impl ReadSegment {
+    fn read(&mut self, entry: &Entry, epoch: u64) -> io::Result<Vec<u8>> {
+        if let Some(modified) = self.modified
+            && let Some(bytes) = verified_bytes::get(&self.root, entry, modified)
+        {
+            return Ok(bytes.to_vec());
+        }
+        // A second lookup in the same small immutable segment can serve the
+        // rest of the burst from one contiguous read. Isolated requests and
+        // larger segments read only their requested record.
+        if self.read_once && self.contents.is_none() && entry.size <= 2 << 20 {
+            self.file.rewind()?;
+            let mut contents = vec![0; entry.size as usize];
+            self.file.read_exact(&mut contents)?;
+            self.contents = Some(contents);
+        }
+        self.read_once = true;
+        let bytes = match &self.contents {
+            Some(bytes) => entry.read_record(&mut io::Cursor::new(bytes)),
+            None => entry.read_record(&mut self.file),
+        }?;
+        if let Some(modified) = self.modified {
+            verified_bytes::retain(
+                &self.root,
+                &entry.key,
+                &bytes,
+                Some((&entry.generation, entry.pos, modified)),
+                epoch,
+            );
+        }
+        Ok(bytes)
+    }
+}

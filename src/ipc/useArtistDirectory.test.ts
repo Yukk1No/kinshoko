@@ -11,7 +11,7 @@ import { SYNC, deferred, heldReads, ids, receipt, snapshot } from "./useArtistDi
 describe("统一画师目录镜像", () => {
   it("只按更新的版本号重读，别的账号的推送不理，打开时只请后端核对一次", async () => {
     let stored = snapshot("1", 3, ["10"]);
-    const backend = fakeBackend({
+    const backend = fakeBackend.typed({
       artist_directory_read: () => stored,
       artist_directory_sync: { complete: true, lastFullSyncAt: 1, lastHeadCheckAt: 1, running: null, error: null },
     });
@@ -56,7 +56,7 @@ describe("统一画师目录镜像", () => {
   it("写入的结果直接进镜像，在途的旧读取与更旧的写入结果都盖不掉它", async () => {
     let release: (value: ArtistDirectorySnapshot) => void = () => {};
     let reads = 0;
-    const backend = fakeBackend({
+    const backend = fakeBackend.typed({
       artist_directory_read: () => {
         reads++;
         if (reads === 1) return snapshot("1", 5, ["10"]);
@@ -92,7 +92,7 @@ describe("统一画师目录镜像", () => {
 
   it("先发后到的写入结果不作废更新一轮的读取，乱序的旧推送不重开读取", async () => {
     const reads = heldReads(snapshot("1", 5, ["10"]));
-    const backend = fakeBackend({
+    const backend = fakeBackend.typed({
       artist_directory_read: reads.read,
       artist_directory_sync: SYNC,
       artist_subscriptions_set: () => receipt(snapshot("1", 6, ["10", "11"])),
@@ -122,7 +122,7 @@ describe("统一画师目录镜像", () => {
   it("写入途中设置里开了安全模式：先发的写入结果不显示，也不作废按安全模式的重读", async () => {
     const reads = heldReads(snapshot("1", 5, ["10"]));
     const write = deferred<ArtistSubscriptionsReceipt>();
-    fakeBackend({
+    fakeBackend.typed({
       artist_directory_read: reads.read,
       artist_directory_sync: SYNC,
       artist_subscriptions_set: () => write.promise,
@@ -156,7 +156,7 @@ describe("统一画师目录镜像", () => {
   it("写入途中离开目录又回来：旧一段的写入结果晚到，不盖掉也不作废新一段按安全模式的重读", async () => {
     const reads = heldReads(snapshot("1", 10, ["10"]));
     const write = deferred<ArtistSubscriptionsReceipt>();
-    const backend = fakeBackend({
+    const backend = fakeBackend.typed({
       artist_directory_read: reads.read,
       artist_directory_sync: SYNC,
       artist_subscriptions_set: () => write.promise,
@@ -216,7 +216,7 @@ describe("统一画师目录镜像", () => {
 
   it("写入报冲突时自动重读最新的一份，失败照样交回", async () => {
     let stored = snapshot("1", 5, ["10"]);
-    const backend = fakeBackend({
+    const backend = fakeBackend.typed({
       artist_directory_read: () => stored,
       artist_directory_sync: SYNC,
       artist_subscriptions_set: () => Promise.reject({ code: "subscriptionUnknown" }),
@@ -246,7 +246,7 @@ describe("统一画师目录镜像", () => {
   });
 
   it("读到别的账号的目录时不显示，重试仍不对时报一次失败", async () => {
-    fakeBackend({
+    fakeBackend.typed({
       artist_directory_read: () => snapshot("2", 1, ["20"]),
       artist_directory_sync: {
         complete: false,
@@ -264,7 +264,7 @@ describe("统一画师目录镜像", () => {
   });
 
   it("没登录时不读、不请后端核对", async () => {
-    const backend = fakeBackend({});
+    const backend = fakeBackend.typed({});
     const view = renderHook(() => useArtistDirectory({ ownerUserId: null, safeMode: false, report: () => {} }));
     expect(view.result.current.value).toBeNull();
     expect(backend.calls()).toEqual([]);

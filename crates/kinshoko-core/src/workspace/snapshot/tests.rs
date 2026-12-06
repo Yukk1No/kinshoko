@@ -1,4 +1,6 @@
 use super::*;
+
+mod delta;
 use crate::library::{ContentRating, ImageEdit, ImportSource};
 use image::{Rgba, RgbaImage};
 

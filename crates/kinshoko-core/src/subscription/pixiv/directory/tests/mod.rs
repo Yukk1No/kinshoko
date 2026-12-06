@@ -138,6 +138,64 @@ pub(super) fn harness() -> Harness {
     }
 }
 
+#[test]
+fn first_pages_keep_raw_ratings_and_belong_to_one_owner_view_and_feed() {
+    use crate::subscription::pixiv::{Feed, WorksPage};
+
+    let h = harness();
+    let epoch = h.epoch();
+    let feed = Feed::Artist {
+        user_id: "9".into(),
+        manga: true,
+    };
+    let page: WorksPage = serde_json::from_value(serde_json::json!({
+        "works": [{
+            "id": "8", "kind": "manga", "title": "", "artist": {"userId": "9", "name": ""},
+            "tags": [], "explicit": true, "width": 1, "height": 1, "pages": [],
+            "pageCount": 1, "pagesComplete": false, "postedAt": 0, "bookmarked": false,
+            "followed": false, "pageUrl": ""
+        }],
+        "next": "cursor"
+    }))
+    .unwrap();
+    let dir = &h.directory;
+    dir.save_first_page(epoch, "1", true, &feed, &page).unwrap();
+    let reopened = ArtistDirectory::new(
+        Arc::new(Store::open(h._dir.path()).unwrap()),
+        h.account.clone(),
+    );
+    assert_eq!(
+        reopened.first_page(epoch, "1", true, &feed).unwrap(),
+        Some(page.clone())
+    );
+    let illustrations = Feed::Artist {
+        user_id: "9".into(),
+        manga: false,
+    };
+    assert!(
+        dir.first_page(epoch, "1", true, &illustrations)
+            .unwrap()
+            .is_none()
+    );
+    assert!(dir.first_page(epoch, "1", false, &feed).unwrap().is_none());
+    assert!(
+        dir.first_page(epoch, "1", true, &Feed::Following)
+            .unwrap()
+            .is_none()
+    );
+    h.account.logged_in(session("2")).unwrap();
+    assert!(dir.save_first_page(epoch, "1", true, &feed, &page).is_err());
+    assert!(dir.first_page(h.epoch(), "1", true, &feed).is_err());
+    assert!(
+        dir.first_page(h.epoch(), "2", true, &feed)
+            .unwrap()
+            .is_none()
+    );
+    dir.forget_others(None, &h._dir.path().join("forget"))
+        .unwrap();
+    assert_eq!(h.count("SELECT count(*) FROM pixiv_first_page"), 0);
+}
+
 pub(super) const SAFE: SafeMode = SafeMode {
     on: true,
     scope: SafeModeScope::Questionable,

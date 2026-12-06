@@ -44,7 +44,7 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
   function noteBackend(initial: Record<string, ImageDetail>) {
     const store = new Map(Object.entries(initial));
     const calls: Array<{ libraryId: string; ids: string[]; edits: unknown[] }> = [];
-    fakeBackend({
+    fakeBackend.typed({
       catalog_image_tags: NO_TAGS,
       image: (args) => store.get(String(args.imageId))!,
       edit: (args) => {
@@ -139,7 +139,7 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
     const calls: string[] = [];
     let failNext = true;
     let current = detail({});
-    fakeBackend({
+    fakeBackend.typed({
       catalog_image_tags: NO_TAGS,
       image: () => current,
       edit: (args) => {
@@ -192,7 +192,7 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
       ["imgB", imgB],
     ]);
     const pending: Array<{ text: string; gate: ReturnType<typeof deferred<ImageDetail[]>> }> = [];
-    fakeBackend({
+    fakeBackend.typed({
       catalog_image_tags: NO_TAGS,
       image: (args) => store.get(String(args.imageId))!,
       edit: (args) => {
@@ -247,7 +247,7 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
   it("Ctrl+Enter 保存未返回时继续输入不被旧响应覆盖，并发保存乱序返回也不回退草稿", async () => {
     const current = detail({});
     const pending: Array<{ text: string; gate: ReturnType<typeof deferred<ImageDetail[]>> }> = [];
-    fakeBackend({
+    fakeBackend.typed({
       catalog_image_tags: NO_TAGS,
       image: () => current,
       edit: (args) => {
@@ -292,7 +292,7 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
     const imgBGate = deferred<ImageDetail>();
     const calls: Array<{ libraryId: string; ids: string[]; edits: unknown[] }> = [];
     const errors: unknown[] = [];
-    fakeBackend({
+    fakeBackend.typed({
       catalog_image_tags: NO_TAGS,
       image: (args) => (args.libraryId === "L1" ? imgA : imgBGate.promise),
       edit: (args) => {

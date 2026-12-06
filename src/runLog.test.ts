@@ -12,7 +12,7 @@ afterEach(() => {
 
 /** 记进运行日志的每一条。 */
 function backend() {
-  const fake = fakeBackend({ log_frontend: null });
+  const fake = fakeBackend.typed({ log_frontend: null });
   return () => fake.calls("log_frontend").map((call) => call.args);
 }
 

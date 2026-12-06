@@ -26,21 +26,26 @@
 
 mod cache;
 mod catalog;
+pub(crate) mod fast_hash;
+mod index;
 mod ratings;
+mod similar;
 
 pub use cache::SearchCache;
 pub use catalog::CatalogSearch;
+use index::{CandidateIndex, Top};
 pub use ratings::{RatingCandidate, RatingLabel, rating_candidates};
 use ratings::{matching_ratings, rating_label};
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::approx::{ApproxRelation, ApproxSource, BuiltinApproxTable, ordered};
+use crate::approx::{ApproxSource, BuiltinApproxTable};
 use crate::library::{ContentRating, SafeMode, TagLabel, Vocabulary, compose_names, display_label};
 
 /// 搜索框里的一项：点选的标签、点选的内容分级，或直接输入的文字。
@@ -188,6 +193,54 @@ impl Entry {
     fn contains(&self, needle: &str) -> bool {
         self.words.iter().any(|(w, _)| w.contains(needle))
     }
+
+    /// 不看显示名时最好的命中位置：完全相同 0、开头相同 1、包含 2；都不含时为空。
+    fn best_place(&self, needle: &str) -> Option<u8> {
+        self.words
+            .iter()
+            .filter_map(|(folded, _)| place(folded, needle))
+            .min()
+    }
+
+    /// 作为候选：没有图、没有叫法含 `needle` 时为空；否则是（名次，候选）。名次是命中位置 × 2，
+    /// 经由别名或其他语言的名称命中时再加一；取名次最小的叫法里排在最前的一个。
+    fn candidate(&self, needle: &str, lang: &str) -> Option<(u8, Candidate)> {
+        if self.count == 0 {
+            return None;
+        }
+        self.best_place(needle)?;
+        let tag = self.label(lang);
+        let (rank, via) = self
+            .words
+            .iter()
+            .filter_map(|(folded, original)| {
+                let place = place(folded, needle)?;
+                let via = (*original != tag.name).then(|| original.clone());
+                Some((place * 2 + u8::from(via.is_some()), via))
+            })
+            .min_by_key(|(rank, _)| *rank)?;
+        Some((
+            rank,
+            Candidate {
+                tag,
+                via,
+                count: self.count,
+            },
+        ))
+    }
+}
+
+/// 折叠后的叫法 `folded` 与 `needle`：完全相同 0、开头相同 1、包含 2，不含时为空。
+fn place(folded: &str, needle: &str) -> Option<u8> {
+    if folded == needle {
+        Some(0)
+    } else if folded.starts_with(needle) {
+        Some(1)
+    } else if folded.contains(needle) {
+        Some(2)
+    } else {
+        None
+    }
 }
 
 /// 基于一份词表快照的查找。词表修订号不变时可以一直复用。
@@ -198,6 +251,9 @@ pub struct Search {
     entries: Vec<Entry>,
     /// 每个标签的相近标签（`entries` 下标）及来源，已按个人近似对应表优先合并。
     neighbours: HashMap<String, Vec<(usize, ApproxSource)>>,
+    /// 候选的前置索引：第一次查候选时建立，之后同一份 Search 的每次击键都复用；只给解析条件用的
+    /// Search 不建。标签数超出 `u32` 时为空，逐个扫描。
+    index: OnceLock<Option<CandidateIndex>>,
 }
 
 impl Search {
@@ -227,12 +283,13 @@ impl Search {
                 }
             })
             .collect();
-        let neighbours = neighbours(&entries, vocabulary, builtin);
+        let neighbours = similar::neighbours(&entries, vocabulary, builtin);
         Search {
             revision: vocabulary.revision,
             safe: vocabulary.safe(),
             entries,
             neighbours,
+            index: OnceLock::new(),
         }
     }
 
@@ -246,50 +303,33 @@ impl Search {
     /// 别名与其他语言的名称，再按张数从多到少、名称从短到长。没有图的标签不列出。
     pub fn candidates(&self, text: &str, lang: &str, limit: usize) -> Vec<Candidate> {
         let needle = fold(text.trim());
-        if needle.is_empty() {
+        if needle.is_empty() || limit == 0 {
             return Vec::new();
         }
-        let mut found: Vec<(u8, Candidate)> = self
-            .entries
-            .iter()
-            .filter(|e| e.count > 0)
-            .filter_map(|e| {
-                let tag = e.label(lang);
-                let (rank, via) = e
-                    .words
-                    .iter()
-                    .filter_map(|(folded, original)| {
-                        let place = if *folded == needle {
-                            0
-                        } else if folded.starts_with(&needle) {
-                            1
-                        } else if folded.contains(&needle) {
-                            2
-                        } else {
-                            return None;
-                        };
-                        let via = (*original != tag.name).then(|| original.clone());
-                        Some((place * 2 + u8::from(via.is_some()), via))
-                    })
-                    .min_by_key(|(rank, _)| *rank)?;
-                Some((
-                    rank,
-                    Candidate {
-                        tag,
-                        via,
-                        count: e.count,
-                    },
-                ))
-            })
-            .collect();
-        found.sort_by(|(ra, a), (rb, b)| {
-            ra.cmp(rb)
-                .then(b.count.cmp(&a.count))
-                .then(a.tag.name.chars().count().cmp(&b.tag.name.chars().count()))
-                .then_with(|| by_display(&a.tag, &b.tag))
-        });
-        found.truncate(limit);
-        found.into_iter().map(|(_, c)| c).collect()
+        match self
+            .index
+            .get_or_init(|| CandidateIndex::new(&self.entries))
+        {
+            Some(index) => index.candidates(&self.entries, &needle, lang, limit),
+            None => self.scan(&needle, lang, limit),
+        }
+    }
+
+    /// 同 [`Self::candidates`]，但逐个比对、不建前置索引：给只查一次就丢掉的 Search 用。
+    pub(crate) fn scan_candidates(&self, text: &str, lang: &str, limit: usize) -> Vec<Candidate> {
+        let needle = fold(text.trim());
+        if needle.is_empty() || limit == 0 {
+            return Vec::new();
+        }
+        self.scan(&needle, lang, limit)
+    }
+
+    fn scan(&self, needle: &str, lang: &str, limit: usize) -> Vec<Candidate> {
+        let mut top = Top::new(limit);
+        for i in 0..self.entries.len() {
+            top.consider(&self.entries, i, needle, lang);
+        }
+        top.into_candidates()
     }
 
     /// 把搜索框里的条件解析成可见的条件树，标签名按界面语言 `lang`。
@@ -381,104 +421,9 @@ impl Search {
     }
 }
 
-impl Search {
-    /// `primary`（`entries` 下标）各自的相近标签，去掉 `primary` 本身、“只这次”不展开的与
-    /// 没有可见的图的；按张数从多到少、再按命名空间与名称排序。
-    fn similar(
-        &self,
-        primary: &[usize],
-        dismissed: &[String],
-        exact: bool,
-        lang: &str,
-    ) -> Vec<SimilarTag> {
-        if exact {
-            return Vec::new();
-        }
-        let mut found: BTreeMap<usize, (ApproxSource, Vec<String>)> = BTreeMap::new();
-        for &p in primary {
-            let Some(near) = self.neighbours.get(&self.entries[p].id) else {
-                continue;
-            };
-            for &(n, source) in near {
-                let entry = &self.entries[n];
-                if primary.contains(&n) || entry.count == 0 || dismissed.contains(&entry.id) {
-                    continue;
-                }
-                let slot = found.entry(n).or_insert((source, Vec::new()));
-                if source == ApproxSource::Personal {
-                    slot.0 = source;
-                }
-                slot.1.push(self.entries[p].id.clone());
-            }
-        }
-        let mut similar: Vec<(u32, SimilarTag)> = found
-            .into_iter()
-            .map(|(n, (source, of))| {
-                (
-                    self.entries[n].count,
-                    SimilarTag {
-                        tag: self.entries[n].label(lang),
-                        source,
-                        of,
-                    },
-                )
-            })
-            .collect();
-        similar.sort_by(|(ca, a), (cb, b)| cb.cmp(ca).then_with(|| by_display(&a.tag, &b.tag)));
-        similar.into_iter().map(|(_, s)| s).collect()
-    }
-}
-
-/// 合并两份近似对应表：内置表经外部对应落到库内标签，个人表按标签身份覆盖同一对。
-fn neighbours(
-    entries: &[Entry],
-    vocabulary: &Vocabulary,
-    builtin: &BuiltinApproxTable,
-) -> HashMap<String, Vec<(usize, ApproxSource)>> {
-    let index: HashMap<&str, usize> = entries
-        .iter()
-        .enumerate()
-        .map(|(i, e)| (e.id.as_str(), i))
-        .collect();
-    let by_external: HashMap<&str, usize> = entries
-        .iter()
-        .enumerate()
-        .flat_map(|(i, e)| e.external.iter().map(move |x| (x.as_str(), i)))
-        .collect();
-    let mut pairs: BTreeMap<(String, String), ApproxSource> = BTreeMap::new();
-    for (a, b) in builtin.pairs() {
-        if let (Some(&ia), Some(&ib)) = (by_external.get(a), by_external.get(b))
-            && ia != ib
-        {
-            let key = ordered(entries[ia].id.clone(), entries[ib].id.clone());
-            pairs.insert(key, ApproxSource::Builtin);
-        }
-    }
-    for entry in &vocabulary.personal_approx {
-        if entry.a == entry.b {
-            continue;
-        }
-        let key = ordered(entry.a.clone(), entry.b.clone());
-        match entry.relation {
-            ApproxRelation::Similar => {
-                pairs.insert(key, ApproxSource::Personal);
-            }
-            ApproxRelation::NotSimilar => {
-                pairs.remove(&key);
-            }
-        }
-    }
-    let mut neighbours: HashMap<String, Vec<(usize, ApproxSource)>> = HashMap::new();
-    for ((a, b), source) in pairs {
-        let (Some(&ia), Some(&ib)) = (index.get(a.as_str()), index.get(b.as_str())) else {
-            continue;
-        };
-        neighbours.entry(a).or_default().push((ib, source));
-        neighbours.entry(b).or_default().push((ia, source));
-    }
-    neighbours
-}
-
 fn by_display(a: &TagLabel, b: &TagLabel) -> Ordering {
     (a.namespace, &a.name, &a.id).cmp(&(b.namespace, &b.name, &b.id))
 }
+
+#[cfg(test)]
+mod tests;

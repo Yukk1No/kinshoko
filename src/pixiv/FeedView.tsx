@@ -9,6 +9,7 @@ import type { Collecting } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { useUncollectedFilter } from "./useUncollectedFilter";
 import { WallView } from "./WallView";
+import { BrowseOwner } from "./firstPage";
 
 type FeedViewProps = {
   feed: Feed;
@@ -24,12 +25,14 @@ type FeedViewProps = {
  * 换了流（例如换周榜、换公开 / 非公开）就换一面新墙：选择、详情、看全图与“仅看未收”的预算都跟着旧作品走，不能留下来。
  */
 export function FeedView(props: FeedViewProps) {
-  return <FeedWall key={JSON.stringify(props.feed)} {...props} />;
+  const owner = useContext(BrowseOwner);
+  return <FeedWall key={JSON.stringify([props.feed, owner, owner && props.safe])} {...props} />;
 }
 
 function FeedWall({ feed, safe, collecting, onArtist, onlyUncollected = false }: FeedViewProps) {
   const { t } = useTranslation("subscriptions");
-  const state = usePixivFeed(feed);
+  const owner = useContext(BrowseOwner);
+  const state = usePixivFeed(feed, null, !!owner && safe);
   // 藏起来保活的墙（新作、推荐里眼下没看的那面）不自己读下一页。
   const active = useContext(WallActiveContext);
   // 读回来的作品按页交给已收账本，筛掉的也交：不问就永远不知道它收没收。墙换掉或卸载时交还。
@@ -54,6 +57,7 @@ function FeedWall({ feed, safe, collecting, onArtist, onlyUncollected = false }:
   const { paused } = filter;
   return (
     <WallView
+      interaction={state.interaction}
       sections={sections}
       safe={safe}
       collecting={collecting}

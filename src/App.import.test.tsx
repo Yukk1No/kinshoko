@@ -163,7 +163,7 @@ describe("主窗口", () => {
   });
 
   it("从状态栏打开设置", async () => {
-    fakeBackend({
+    fakeBackend.typed({
       app_info: { productName: "Kinshoko", version: "9.9.9" },
       shell_settings: shellSettings({ autostart: true }),
       // 启动时取走留给主窗口的收集请求：没有。

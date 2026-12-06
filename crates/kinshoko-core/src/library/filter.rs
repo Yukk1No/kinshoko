@@ -3,7 +3,7 @@
 //! - 标签项：有这个有效标签或任一相近标签（`effective_tag`，人工标签决定已算进去）；
 //! - 文字项：有名称或别名含这段文字的任一标签、有效分级是名称含它的分级，或参考图自身的文字含它。参考图自身的文字
 //!   是原文件名、本库备注、来源备注与非本地文件来源的位置（如网址）；
-//! - 分级项：有效分级（[`rating::effective_rank_sql`]，人工分级优先）是其中任一档；还没有分级的图
+//! - 分级项：有效分级（`image.effective_rank`，人工分级优先）是其中任一档；还没有分级的图
 //!   不满足，排除时留下；
 //! - 自动标签未完成：有任一模型来源打不上标的记录（#475）；
 //! - 安全模式（#60）等浏览视角的过滤在调用方另加条件，与条件树无关。
@@ -14,7 +14,7 @@ use rusqlite::Connection;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::Value;
 
-use super::rating;
+use super::store;
 use crate::library::ContentRating;
 use crate::search::{Condition, ConditionTree, Term, fold};
 
@@ -88,7 +88,7 @@ fn has_any_tag<'a>(ids: impl Iterator<Item = &'a str>, args: &mut Vec<Value>) ->
         .collect();
     (!list.is_empty()).then(|| {
         format!(
-            "image.id IN (SELECT image_id FROM effective_tag WHERE tag_id IN ({}))",
+            "image.id IN (SELECT image_id FROM effective_tag_mat WHERE tag_id IN ({}))",
             list.join(", ")
         )
     })
@@ -99,8 +99,7 @@ fn has_any_rating(ratings: &[ContentRating]) -> Option<String> {
     let ranks: Vec<String> = ratings.iter().map(|r| r.rank().to_string()).collect();
     (!ranks.is_empty()).then(|| {
         format!(
-            "coalesce({}, -1) IN ({})",
-            rating::effective_rank_sql("image.id"),
+            "coalesce(image.effective_rank, -1) IN ({})",
             ranks.join(", ")
         )
     })
@@ -109,9 +108,41 @@ fn has_any_rating(ratings: &[ContentRating]) -> Option<String> {
 /// For an unrestricted image scan, collect matching source identities once.
 /// A folder, a bounded refinement or a compound condition can instead probe
 /// just the sources of each candidate image.
-pub(super) fn whole_library_text(needle: String, args: &mut Vec<Value>) -> String {
+pub(super) fn whole_library_text(
+    conn: &Connection,
+    needle: String,
+    args: &mut Vec<Value>,
+) -> rusqlite::Result<String> {
+    Ok(if store::has_search_index(conn)? {
+        text_predicate(needle, args, true)
+    } else {
+        let needle = param(args, Value::Text(needle));
+        image_text(&needle, true)
+    })
+}
+
+fn text_predicate(needle: String, args: &mut Vec<Value>, scan_sources: bool) -> String {
+    // FTS5 phrases are literal in double quotes (double an embedded quote).
+    // Its parser treats NUL as a terminator. Short and NUL queries stay exact.
+    if needle.chars().nth(2).is_none() || needle.contains('\0') {
+        let needle = param(args, Value::Text(needle));
+        return image_text(&needle, scan_sources);
+    }
+    let phrase = param(
+        args,
+        Value::Text(format!("\"{}\"", needle.replace('"', "\"\""))),
+    );
     let needle = param(args, Value::Text(needle));
-    image_text(&needle, true)
+    let exact = image_text(&needle, false);
+    format!(
+        "(image.seq IN (SELECT rowid FROM image_fts({phrase})
+                        UNION ALL SELECT seq FROM image_fts_dirty) AND {exact})"
+    )
+}
+
+/// A refinement already has a bounded set of candidates from the broader literal.
+pub(super) fn candidate_text(needle: String, args: &mut Vec<Value>) -> String {
+    image_text(&param(args, Value::Text(needle)), false)
 }
 
 fn image_text(needle: &str, scan_sources: bool) -> String {
@@ -145,8 +176,7 @@ fn non_tag_term(term: &Term, args: &mut Vec<Value>) -> Option<String> {
             similar,
             ratings,
         } => {
-            let needle = param(args, Value::Text(fold(text)));
-            let mut any = vec![image_text(&needle, false)];
+            let mut any = vec![text_predicate(fold(text), args, false)];
             any.extend(has_any_tag(
                 tags.iter()
                     .map(|t| t.id.as_str())

@@ -1,11 +1,11 @@
 //! 普通文件导入：选择的文件与文件夹（含子文件夹）中的 JPEG、PNG、WebP、GIF。
 //! 导入时记录色彩描述（#45）。
 //!
-//! 每项的写入顺序：读取并识别格式 → 完整解码像素 → 哈希 → 同库暂存并完整校验 → 最小 pending 记录 →
+//! 每项的写入顺序：读取并识别格式 → 完整解码像素 → 哈希 → 同库暂存并落盘 → 最小 pending 记录 →
 //! 发布原文件（按 SHA-256 命名、拒绝覆盖）→ 写线程上一个短事务提交参考图与来源，并在
 //! 同一事务里结束 pending。同库已有字节相同的原图时跳过暂存与发布，只合并来源。
 //! 文件 I/O、解码与哈希在任务的准备线程里并行做（完整解码顺带生成占位图，#120）；pending、发布与
-//! 提交由任务线程按文件顺序逐项进行，事务里只有 SQL。任何一步中断，重开时由
+//! 提交由任务线程按文件顺序分批进行，事务里只有 SQL。任何一步中断，重开时由
 //! [`super::recovery`] 按 pending 撤回、清掉暂存，不留下半张图或幽灵记录。
 
 use std::cell::RefCell;
@@ -40,6 +40,11 @@ use crate::fidelity::{DEFAULT_DOWNSCALE, SdrDerivative};
 /// 来源标记：普通文件导入。
 const SOURCE_FILE: &str = "file";
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
+// Small jobs retain their per-item crash boundary. Large jobs amortize both FULL commits.
+const IMMEDIATE_ITEMS: usize = 8;
+const BATCH_ITEMS: usize = 32;
+const BATCH_BYTES: u64 = 32 * 1024 * 1024;
+const BATCH_WAIT: Duration = Duration::from_millis(24);
 const STALE_EVERY: Duration = Duration::from_millis(500);
 
 /// 一次导入任务各阶段累计的耗时（#120）。供性能检查（`examples/import_stages.rs`）读取，
@@ -55,7 +60,7 @@ pub struct ImportStages {
     pub decode: Duration,
     /// 来源字节的 SHA-256。
     pub hash: Duration,
-    /// 同库暂存：写入、落盘、读回校验。
+    /// 同库暂存：写入、落盘，包清单另做读回校验。
     pub stage: Duration,
     /// pending 记录、发布原文件与提交参考图的事务。
     pub commit: Duration,
@@ -297,25 +302,35 @@ fn run(
 
     let (mut last_progress, mut last_stale) = (Instant::now(), Instant::now());
     let mut stale = false;
-    let context = ImportContext {
-        destination: destination.clone(),
-        task_created_images: Arc::new(Mutex::new(HashSet::new())),
-        cancel: Some(cancel.clone()),
-    };
+    let (decoders, workers) = prepare_workers(
+        files.len(),
+        std::thread::available_parallelism().map_or(2, |n| n.get()),
+    );
+    let created = Arc::new(Mutex::new(HashSet::new()));
+    let contexts: Vec<_> = (0..decoders)
+        .map(|_| ImportContext {
+            destination: destination.clone(),
+            task_created_images: Arc::clone(&created),
+            decoding: Mutex::new(()),
+            cancel: Some(cancel.clone()),
+        })
+        .collect();
     // 读取、解码校验、哈希、暂存与生成占位图互不依赖，由几个工作线程并行做（#120）；
-    // pending、发布与提交仍在本线程按文件顺序逐项进行，浏览顺序与逐项结果和串行时相同。
+    // pending、发布与提交在本线程按文件顺序分批进行，浏览顺序与逐项结果和串行时相同。
     let mut worker_stages = ImportStages::default();
     let next = AtomicUsize::new(0);
     let progress_gate = CommitGate::default();
     std::thread::scope(|scope| {
-        let workers = prepare_workers(files.len());
         // 已准备好、还没轮到提交的项有上限：序号超过“已提交 + 窗口”的项先等提交跟上再准备。
         // 前面某一项特别慢时，后面的项也不会全部提前暂存（内存与取消时要撤回的暂存都有上限）。
-        let window = workers * IN_FLIGHT_PER_WORKER;
+        let window = decoders * IN_FLIGHT_PER_DECODER;
         let (sender, results) = std::sync::mpsc::sync_channel(window);
-        let (files, next, context, progress_gate) = (&files, &next, &context, &progress_gate);
-        let handles: Vec<_> = (0..workers)
-            .map(|_| {
+        let (files, next, progress_gate) = (&files, &next, &progress_gate);
+        let handles: Vec<_> = contexts
+            .iter()
+            .cycle()
+            .take(workers)
+            .map(|context| {
                 let sender = sender.clone();
                 scope.spawn(move || {
                     while !cancel.load(Ordering::SeqCst) {
@@ -350,14 +365,15 @@ fn run(
 
         let mut waiting = std::collections::BTreeMap::new();
         let mut committed = 0;
-        'items: for (index, prepared) in results.iter() {
-            waiting.insert(index, prepared);
-            while let Some(prepared) = waiting.remove(&committed) {
-                if cancel.load(Ordering::SeqCst) {
-                    waiting.insert(committed, prepared);
-                    break 'items;
+        while committed < files.len() && !cancel.load(Ordering::SeqCst) {
+            let batch = collect_batch(&results, &mut waiting, committed, files.len(), window);
+            if batch.is_empty() || cancel.load(Ordering::SeqCst) {
+                for item in batch {
+                    item.discard(inner);
                 }
-                let (outcome, list_changed) = complete(inner, prepared);
+                break;
+            }
+            for (outcome, list_changed) in complete_batch(inner, batch) {
                 stale |= list_changed;
                 report.items.push(ImportItem {
                     path: files[committed].clone(),
@@ -419,10 +435,10 @@ mod originals;
 mod prepare;
 pub(super) use collect::contains_eagle;
 use collect::*;
-pub(super) use commit::Pending;
 use commit::*;
+pub(super) use originals::{Pending, lock_file, publication_lock};
+use originals::{abandon, publish, stage};
 pub(super) use originals::{import_package_original, import_subscription_original};
-pub(super) use prepare::sha256_hex;
 use prepare::*;
 
 #[cfg(test)]

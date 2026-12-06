@@ -6,6 +6,7 @@ import type { CommandError } from "../bindings/CommandError";
 import type { UnavailableReason } from "../bindings/UnavailableReason";
 import type { HotkeyFailure } from "../bindings/HotkeyFailure";
 import type { StoredReason } from "../bindings/StoredReason";
+import { metadata, type ErrorFamily } from "../bindings/commands/errorMetadata";
 
 export type { CommandError };
 export type CommandErrorCode = CommandError["code"];
@@ -157,6 +158,19 @@ export function commandFailure(reason: unknown): unknown {
 export function errorCode(error: unknown): string | undefined {
   if (error instanceof CommandFailure) return error.code;
   return isCommandError(error) ? error.code : undefined;
+}
+
+function recoveryMetadata(error: unknown) {
+  const reason = error instanceof CommandFailure ? error.error : error;
+  return isCommandError(reason) ? metadata(reason) : undefined;
+}
+
+export function errorFamily(error: unknown): ErrorFamily | undefined {
+  return recoveryMetadata(error)?.family;
+}
+
+export function errorRetryable(error: unknown): boolean | undefined {
+  return recoveryMetadata(error)?.retryable;
 }
 
 /** 失败是不是这种错误。已是 `CommandError` 时按代码收窄，命令抛出的包装错误仍按未知值判断。 */

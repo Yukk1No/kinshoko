@@ -167,10 +167,8 @@ pub(super) fn raw_tag(conn: &Connection, id: &str) -> Result<CatalogTag, Catalog
     Ok(serde_json::from_str(&text)?)
 }
 pub(super) fn save_tag(tx: &Transaction<'_>, tag: &CatalogTag) -> Result<(), CatalogError> {
-    tx.execute(
-        "UPDATE catalog_tag SET definition=?2 WHERE id=?1",
-        params![tag.id, serde_json::to_string(tag)?],
-    )?;
+    tx.prepare_cached("UPDATE catalog_tag SET definition=?2 WHERE id=?1")?
+        .execute(params![tag.id, serde_json::to_string(tag)?])?;
     Ok(())
 }
 pub(super) fn removed(conn: &Connection, id: &str, alias: &TagAlias) -> Result<bool, CatalogError> {

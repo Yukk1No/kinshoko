@@ -1,9 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
-import type { ViewerBackground } from "../bindings/ViewerBackground";
-import { type FakeBackend, fakeBackend, shellSettings } from "../test/backend";
+import { fakeBackend, shellSettings } from "../test/backend";
 import { Viewer } from "./Viewer";
+import type { ImageDetail } from "../bindings/ImageDetail";
+
+const testImageDetail = (id = "img"): ImageDetail => ({
+  id,
+  originalName: `${id}.png`,
+  width: 10,
+  height: 10,
+  folders: [],
+  note: { manual: null, sources: [] },
+  collectedAt: 0,
+  sourceLinks: [],
+  deletedAt: null,
+  rating: { imageId: id, suggested: null, manual: null, effective: null },
+  versions: { previous: null, newer: [] },
+  taggingFailure: null,
+});
 
 const events = vi.hoisted(() => new Map<string, (event: { payload: unknown }) => void>());
 vi.mock("@tauri-apps/api/event", () => ({
@@ -35,11 +50,11 @@ afterEach(() => {
 
 describe("从查看器钉到桌面（#65）", () => {
   const card = { id: "a", width: 800, height: 600, thumbnail: "", adult: false };
-  let backend: FakeBackend;
+  let backend: ReturnType<typeof fakeBackend.typed>;
   beforeEach(() => {
     Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 800));
-    backend = fakeBackend({ image: {}, pin_reference: null });
+    backend = fakeBackend.typed({ image: (args) => testImageDetail(args.imageId), pin_reference: null });
   });
   const pins = () => backend.calls("pin_reference").map((c) => c.args);
 
@@ -154,11 +169,12 @@ describe("查看器程序配置", () => {
   it("已恢复的背景优先于本机缓存；打开查看器不写设置，选一次背景恰好写一次", async () => {
     localStorage.setItem("kinshoko.viewer.background", "dark");
     const writes: unknown[] = [];
-    fakeBackend({
+    fakeBackend.typed({
       shell_settings: shellSettings({ viewerBackground: "light" }),
-      "change_setting:viewerBackground": (fields) => {
-        writes.push(fields);
-        return shellSettings({ viewerBackground: fields.background as ViewerBackground });
+      change_setting: (args) => {
+        if (args.change.kind !== "viewerBackground") throw new Error(`unexpected setting ${args.change.kind}`);
+        writes.push({ background: args.change.background });
+        return shellSettings({ viewerBackground: args.change.background });
       },
     });
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
@@ -177,13 +193,14 @@ describe("查看器程序配置", () => {
   it("首次读取程序配置失败时不把旧缓存写回", async () => {
     localStorage.setItem("kinshoko.viewer.background", "dark");
     const writes: unknown[] = [];
-    fakeBackend({
+    fakeBackend.typed({
       shell_settings: () => {
         throw new Error("temporarily unavailable");
       },
-      "change_setting:viewerBackground": (fields) => {
-        writes.push(fields);
-        return shellSettings({ viewerBackground: fields.background as ViewerBackground });
+      change_setting: (args) => {
+        if (args.change.kind !== "viewerBackground") throw new Error(`unexpected setting ${args.change.kind}`);
+        writes.push({ background: args.change.background });
+        return shellSettings({ viewerBackground: args.change.background });
       },
     });
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
@@ -194,11 +211,14 @@ describe("查看器程序配置", () => {
 
 describe("查看器标题行与 dock（#98）", () => {
   const card = { id: "a", width: 800, height: 600, thumbnail: "", adult: false };
-  let backend: FakeBackend;
+  let backend: ReturnType<typeof fakeBackend.typed>;
   beforeEach(() => {
     Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 800));
-    backend = fakeBackend({ image: { originalName: "晨光练习_04.png" }, pin_reference: null });
+    backend = fakeBackend.typed({
+      image: { ...testImageDetail("a"), originalName: "晨光练习_04.png" },
+      pin_reference: null,
+    });
   });
   const pins = () => backend.calls("pin_reference").map((c) => c.args);
 
@@ -332,7 +352,7 @@ describe("查看器标题行与 dock（#98）", () => {
 
 describe("从图片墙进入框选（#102 右键“框选局部钉住”）", () => {
   it("startCrop 时打开即在框选模式，换到下一张后不再自动框选", () => {
-    fakeBackend({ image: {} });
+    fakeBackend.typed({ image: (args) => testImageDetail(args.imageId) });
     const card = (id: string) => ({ id, width: 400, height: 300, thumbnail: "", adult: false });
     const { rerender } = render(<Viewer libraryId="L1" card={card("a")} startCrop onClose={() => {}} />);
     const pressed = () => screen.getByRole("button", { name: /^框选局部/ }).getAttribute("aria-pressed");

@@ -1,7 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Feed } from "../bindings/Feed";
 import type { PixivWork } from "../bindings/PixivWork";
 import { subscriptionBrowse } from "../ipc/pixivBrowse";
+import { subscription } from "../bindings/commands/subscription";
+import { isLensChanged } from "../ipc/tagsAndSearch";
+import type { MasonryWallHandle } from "../wall/core";
+import { BrowseOwner, useFirstPage } from "./firstPage";
+import { dedupe } from "./pixivWallItems";
+
+export type FeedInteraction = {
+  wall: RefObject<MasonryWallHandle | null>;
+  touch: () => void;
+};
 
 /** 一条作品流读到哪了。 */
 export type FeedState = {
@@ -27,7 +37,8 @@ const EMPTY: FeedState = { works: [], batches: [], loading: false, error: null, 
 export function usePixivFeed(
   feed: Feed | null,
   limit: number | null = null,
-): FeedState & { more: () => void; retry: () => void } {
+  safe = false,
+): FeedState & { more: () => void; retry: () => void; interaction?: FeedInteraction } {
   const [state, setState] = useState<FeedState>(EMPTY);
   const next = useRef<string | null>(null);
   const pages = useRef(0);
@@ -37,6 +48,23 @@ export function usePixivFeed(
   /** 已经开始读的作品流；子组件的副作用先于这里的重置运行，换流之前的 `more` 不算数。 */
   const active = useRef<string | null>(null);
   const key = feed ? JSON.stringify(feed) : null;
+  const ownerUserId = useContext(BrowseOwner);
+  const scoped = !!ownerUserId && !!feed;
+  const snapshot = useFirstPage(ownerUserId && feed ? { ownerUserId, safeMode: safe, feed } : null);
+  const ready = !scoped || snapshot.value !== null || snapshot.error !== null;
+  const cached = useMemo(() => dedupe(snapshot.value?.works ?? []), [snapshot.value]);
+  const cachedBatches = useMemo(() => (cached.length ? [cached] : []), [cached]);
+  const wall = useRef<MasonryWallHandle>(null);
+  const touched = useRef(false);
+  const interaction = useMemo(
+    () => ({
+      wall,
+      touch: () => {
+        touched.current = true;
+      },
+    }),
+    [],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies(feed): 按内容比较，`key` 就是 `feed` 的内容；对象本身每次渲染都是新的
   const load = useCallback(() => {
@@ -44,14 +72,46 @@ export function usePixivFeed(
     const gen = generation.current;
     busy.current = true;
     setState((s) => ({ ...s, loading: true, error: null }));
-    subscriptionBrowse(feed, next.current).then(
+    const cursor = next.current;
+    const read = () =>
+      ownerUserId
+        ? subscription.subscriptionBrowse({ feed, next: cursor, ownerUserId, safeMode: safe })
+        : subscriptionBrowse(feed, cursor);
+    const request = read().catch((error: unknown) => {
+      // A stricter view can mount just before its setting commits and revokes the first grant.
+      if (ownerUserId && gen === generation.current && isLensChanged(error)) return read();
+      throw error;
+    });
+    request.then(
       (page) => {
         if (gen !== generation.current) return;
         busy.current = false;
+        const first = pages.current === 0;
+        const prepend = first && touched.current && cached.length > 0;
+        if (prepend && wall.current) {
+          const id = wall.current.visibleItemId();
+          const before = wall.current.layoutSnapshot();
+          const box = id && before.boxes.get(id);
+          if (id && box) wall.current.setAnchor({ id, delta: before.scrollTop - box.y });
+        }
         pages.current += 1;
         next.current = page.next;
         const done = page.next === null || (limit !== null && pages.current >= limit);
         setState((s) => {
+          if (prepend) {
+            const updated = new Map(page.works.map((w) => [w.id, w]));
+            const previous = new Set(cached.map((w) => w.id));
+            const added = dedupe(page.works.filter((w) => !previous.has(w.id)));
+            const kept = cached.map((w) => updated.get(w.id) ?? w);
+            return {
+              works: [...added, ...kept],
+              batches: added.length ? [added, kept] : [kept],
+              loading: false,
+              error: null,
+              done,
+              pages: 1,
+            };
+          }
           const seen = new Set(s.works.map((w) => w.id));
           const fresh = page.works.filter((w) => !seen.has(w.id) && seen.add(w.id));
           return {
@@ -70,17 +130,22 @@ export function usePixivFeed(
         setState((s) => ({ ...s, loading: false, error }));
       },
     );
-  }, [key, limit]);
+  }, [key, limit, ownerUserId, safe, cached]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     generation.current += 1;
-    active.current = key;
+    active.current = ready ? key : null;
     next.current = null;
     pages.current = 0;
     busy.current = false;
+    touched.current = false;
     setState(EMPTY);
-    if (key !== null) load();
-  }, [key, load]);
+    if (key !== null && ready) load();
+    return () => {
+      generation.current += 1;
+      active.current = null;
+    };
+  }, [key, load, ready]);
 
   const latest = useRef(state);
   latest.current = state;
@@ -89,5 +154,7 @@ export function usePixivFeed(
     if (!s.done && !s.loading && s.error === null) load();
   }, [load]);
 
-  return { ...state, more, retry: load };
+  const shown =
+    state.pages === 0 && cached.length ? { ...state, works: cached, batches: cachedBatches, loading: false } : state;
+  return { ...shown, more, retry: load, interaction: scoped ? interaction : undefined };
 }

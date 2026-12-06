@@ -2,7 +2,18 @@ import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Name } from "../ui/Name";
 import { formatNumber } from "../i18n/format";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Link2, PenLine, Plus, Tags, Trash2, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Link2,
+  PencilLine,
+  Plus,
+  Tags,
+  Trash,
+  X,
+} from "kubai-icons-react/line";
 import type { CatalogGroupView } from "../bindings/CatalogGroupView";
 import type { CatalogGroupEdit } from "../bindings/CatalogGroupEdit";
 import { TagMarks, tagName } from "../search/SearchBox";
@@ -69,7 +80,7 @@ export function GroupRow({
       {renaming === group.id ? (
         <div className="k-group-head is-renaming" onKeyDown={escapeKey}>
           <span className="k-group-icon" aria-hidden="true">
-            <Tags size={16} />
+            <Tags size={16} trigger="none" strokeWidth={1.75} />
           </span>
           <NameInput
             label={t("group.rename")}
@@ -85,7 +96,7 @@ export function GroupRow({
         fresh && (
           <div className="k-group-head">
             <span className="k-group-icon" aria-hidden="true">
-              <Tags size={16} />
+              <Tags size={16} trigger="none" strokeWidth={1.75} />
             </span>
             <Tip
               label={
@@ -102,11 +113,12 @@ export function GroupRow({
                 disabled={busy || !onBrowse || !group.tags.length}
                 onClick={() => onBrowse?.(ids)}
                 onDoubleClick={() => setRenaming(group.id)}
+                data-kubai-trigger
               >
                 <Name className="k-group-label k-label">{group.name}</Name>
                 {origin && (
                   <span className="k-group-origin" role="img" aria-label={t("group.origin", { origin })}>
-                    <Link2 size={14} aria-hidden="true" />
+                    <Link2 size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
                   </span>
                 )}
               </button>
@@ -120,8 +132,9 @@ export function GroupRow({
                   aria-label={t("group.renameLabel", { name: group.name })}
                   disabled={busy}
                   onClick={() => setRenaming(group.id)}
+                  data-kubai-trigger
                 >
-                  <PenLine size={14} aria-hidden="true" />
+                  <PencilLine size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
                 </button>
               </Tip>
               <Tip label={t("group.up")}>
@@ -141,8 +154,9 @@ export function GroupRow({
                       ),
                     })
                   }
+                  data-kubai-trigger
                 >
-                  <ArrowUp size={14} aria-hidden="true" />
+                  <ArrowUp size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
                 </button>
               </Tip>
               <Tip label={t("group.down")}>
@@ -162,8 +176,9 @@ export function GroupRow({
                       ),
                     })
                   }
+                  data-kubai-trigger
                 >
-                  <ArrowDown size={14} aria-hidden="true" />
+                  <ArrowDown size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
                 </button>
               </Tip>
               <Tip label={t("group.delete")}>
@@ -174,8 +189,9 @@ export function GroupRow({
                   aria-label={t("group.deleteLabel", { name: group.name })}
                   disabled={busy}
                   onClick={() => remove(group)}
+                  data-kubai-trigger
                 >
-                  <Trash2 size={14} aria-hidden="true" />
+                  <Trash size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
                 </button>
               </Tip>
             </span>
@@ -222,8 +238,9 @@ export function GroupRow({
                           onClick={() =>
                             void edit({ kind: "orderMembers", groupId: group.id, tagIds: moved(ids, memberIndex, -1) })
                           }
+                          data-kubai-trigger
                         >
-                          <ArrowLeft size={12} aria-hidden="true" />
+                          <ArrowLeft size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
                         </button>
                       </Tip>
                       <Tip label={t("member.next")}>
@@ -236,8 +253,9 @@ export function GroupRow({
                           onClick={() =>
                             void edit({ kind: "orderMembers", groupId: group.id, tagIds: moved(ids, memberIndex, 1) })
                           }
+                          data-kubai-trigger
                         >
-                          <ArrowRight size={12} aria-hidden="true" />
+                          <ArrowRight size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
                         </button>
                       </Tip>
                       <Tip label={t("member.remove")}>
@@ -248,8 +266,9 @@ export function GroupRow({
                           aria-label={t("member.removeLabel", { tag: name, group: group.name })}
                           disabled={busy}
                           onClick={() => void edit({ kind: "removeMembers", groupId: group.id, tagIds: [tag.id] })}
+                          data-kubai-trigger
                         >
-                          <X size={12} aria-hidden="true" />
+                          <X size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
                         </button>
                       </Tip>
                     </span>
@@ -284,8 +303,9 @@ export function GroupRow({
                   aria-label={t("member.addLabel", { group: group.name })}
                   disabled={busy}
                   onClick={() => setPicking(group.id)}
+                  data-kubai-trigger
                 >
-                  <Plus size={14} aria-hidden="true" />
+                  <Plus size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
                   <span className="k-label">{t("member.add")}</span>
                 </button>
               </li>

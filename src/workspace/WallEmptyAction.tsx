@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { FileImage, FolderOpen } from "lucide-react";
+import { FileImage, FolderOpen } from "kubai-icons-react/line";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { ImportControl } from "../library/ImportMenu";
 
@@ -30,12 +30,17 @@ export function WallEmptyAction({
   if (scope.kind !== "all") return null;
   return (
     <>
-      <button type="button" className="k-btn is-primary" onClick={() => importControl.current?.files()}>
-        <FileImage size={16} aria-hidden="true" />
+      <button
+        type="button"
+        className="k-btn is-primary"
+        onClick={() => importControl.current?.files()}
+        data-kubai-trigger
+      >
+        <FileImage size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
         <span className="k-label">{t("empty.importFiles")}</span>
       </button>
-      <button type="button" className="k-btn" onClick={() => importControl.current?.folder()}>
-        <FolderOpen size={16} aria-hidden="true" />
+      <button type="button" className="k-btn" onClick={() => importControl.current?.folder()} data-kubai-trigger>
+        <FolderOpen size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
         <span className="k-label">{t("empty.importFolder")}</span>
       </button>
     </>

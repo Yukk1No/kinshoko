@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { FolderOpen, FolderPlus, ListX, RefreshCw, Trash2 } from "lucide-react";
+import { FolderOpen, FolderPlus, ListX, RotateCw, Trash } from "kubai-icons-react/line";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useTranslation } from "react-i18next";
 import { FluidList, FluidRow } from "../ui/FluidList";
@@ -39,22 +39,22 @@ export function LibraryMenuItems({
   return (
     <>
       <MenuItem
-        icon={<FolderPlus size={14} />}
+        icon={<FolderPlus size={14} trigger="parent" strokeWidth={1.75} />}
         disabled={!provider.sidebar || Boolean(provider.registration.unavailable)}
         onClick={onNewFolder}
       >
         {t("newFolder")}
       </MenuItem>
-      <MenuItem icon={<FolderOpen size={14} />} onClick={onReveal}>
+      <MenuItem icon={<FolderOpen size={14} trigger="parent" strokeWidth={1.75} />} onClick={onReveal}>
         {t("reveal")}
       </MenuItem>
       {provider.registration.unavailable && onRecheck && (
-        <MenuItem icon={<RefreshCw size={14} />} onClick={onRecheck}>
+        <MenuItem icon={<RotateCw size={14} trigger="parent" strokeWidth={1.75} />} onClick={onRecheck}>
           {t("reconnect")}
         </MenuItem>
       )}
       <MenuSeparator />
-      <MenuItem icon={<ListX size={14} />} onClick={onRemove}>
+      <MenuItem icon={<ListX size={14} trigger="parent" strokeWidth={1.75} />} onClick={onRemove}>
         {t("remove")}
       </MenuItem>
     </>
@@ -100,11 +100,12 @@ export function TrashRow({
                     count === undefined ? t("labelLoading", { library: label }) : t("label", { library: label, count })
                   }
                   onClick={onClick}
+                  data-kubai-trigger
                 />
               }
             >
               <span className="k-row-icon" aria-hidden="true">
-                <Trash2 size={15} />
+                <Trash size={15} trigger="parent" strokeWidth={1.75} />
               </span>
               <span className="sidebar-label k-label">{t("title")}</span>
               <span className="sidebar-count k-label">{count ?? ""}</span>

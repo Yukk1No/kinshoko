@@ -13,6 +13,7 @@
 //! 动图取首帧；增益图取基础图；PQ/HLG 色调映射到 SDR。派生图不带方向。
 
 use std::io::Cursor;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use fast_image_resize::{self as fr, ResizeAlg, ResizeOptions, Resizer};
 use image::codecs::png::PngEncoder;
@@ -33,6 +34,7 @@ use super::inspect::{Inspection, inspect};
 use super::profiles;
 
 mod decode;
+mod stripes;
 use decode::*;
 
 /// 能按 cICP 解释的原色与传递函数（与 Chromium 支持的常见组合一致）。
@@ -152,6 +154,30 @@ pub(crate) fn render_sdr_widths(
     downscale: Downscale,
 ) -> Result<Vec<Result<SdrDerivative, String>>, String> {
     let _rendering = budget::rendering(budget::estimate(inspection));
+    let Ok(fast) = stripes::render(bytes, inspection, max_widths, downscale) else {
+        return render_float(bytes, inspection, max_widths, downscale);
+    };
+    let missing: Vec<_> = max_widths
+        .iter()
+        .zip(&fast)
+        .filter_map(|(&w, image)| image.is_none().then_some(w))
+        .collect();
+    if missing.is_empty() && !max_widths.is_empty() {
+        return Ok(fast.into_iter().flatten().collect());
+    }
+    let mut fallback = render_float(bytes, inspection, &missing, downscale)?.into_iter();
+    Ok(fast
+        .into_iter()
+        .map(|image| image.unwrap_or_else(|| fallback.next().expect("one output per width")))
+        .collect())
+}
+
+fn render_float(
+    bytes: &[u8],
+    inspection: &Inspection,
+    max_widths: &[u32],
+    downscale: Downscale,
+) -> Result<Vec<Result<SdrDerivative, String>>, String> {
     let d = &inspection.description;
     let space = space(d);
     let container = container(d);
@@ -161,55 +187,41 @@ pub(crate) fn render_sdr_widths(
 
     let (w, h, linear) = decode_linear(bytes, inspection, &working)?;
     // 转正方向。各个宽度都从这一份借用，不再各复制一份整图。
-    let upright = (|| {
-        let mut upright = DynamicImage::ImageRgba32F(
-            Rgba32FImage::from_raw(w, h, linear).ok_or("像素缓冲尺寸不符")?,
-        );
-        upright.apply_orientation(inspection.orientation);
-        Ok::<_, String>(upright.into_rgba32f())
-    })();
+    let mut upright =
+        DynamicImage::ImageRgba32F(Rgba32FImage::from_raw(w, h, linear).ok_or("像素缓冲尺寸不符")?);
+    upright.apply_orientation(inspection.orientation);
+    let upright = upright.into_rgba32f();
     let icc = match space {
         Space::Srgb => None,
         Space::SourceIcc => inspection.icc.clone(),
         Space::DisplayP3 => Some(profiles::display_p3_icc()),
     };
+    let transform = output_transform(space, &working, &output);
     let render = |upright: &Rgba32FImage, max_width: u32| -> Result<SdrDerivative, String> {
-        let (w, h, encoded) = match downscale {
-            Downscale::LinearLight => match resize(upright, max_width)? {
-                Some(resized) => {
-                    let (w, h) = resized.dimensions();
-                    (w, h, to_output(&resized, &working, &output)?)
-                }
-                None => {
-                    let (w, h) = upright.dimensions();
-                    (w, h, to_output(upright, &working, &output)?)
-                }
-            },
+        let transform = transform.as_ref().map_err(Clone::clone)?;
+        let finish = |w, h, encoded: &[f32]| {
+            Ok(SdrDerivative {
+                bytes: encode(encoded, w, h, d.alpha, container, icc.clone())?,
+                mime: container.mime(),
+                width: w,
+                height: h,
+            })
+        };
+        match downscale {
+            Downscale::LinearLight => with_resized(upright, max_width, |w, h, pixels| {
+                finish(w, h, &to_output(pixels, transform)?)
+            }),
             Downscale::EncodedValue => {
                 let (w, h) = upright.dimensions();
-                let values = to_output(upright, &working, &output)?;
+                let values = to_output(upright, transform)?;
                 let values = Rgba32FImage::from_raw(w, h, values).ok_or("像素缓冲尺寸不符")?;
-                match resize(&values, max_width)? {
-                    Some(resized) => {
-                        let (w, h) = resized.dimensions();
-                        (w, h, resized.into_raw())
-                    }
-                    None => (w, h, values.into_raw()),
-                }
+                with_resized(&values, max_width, finish)
             }
-        };
-        let bytes = encode(&encoded, w, h, d.alpha, container, icc.clone())?;
-        Ok(SdrDerivative {
-            bytes,
-            mime: container.mime(),
-            width: w,
-            height: h,
-        })
+        }
     };
-    let upright = upright?;
     Ok(max_widths
         .iter()
-        .map(|&max_width| render(&upright, max_width))
+        .map(|&width| render(&upright, width))
         .collect())
 }
 
@@ -266,7 +278,8 @@ fn clipboard_pixels(
     let srgb = ColorProfile::new_srgb();
     let working = profiles::linear_of(&srgb);
     let (w, h, linear) = decode_linear_crop(bytes, inspection, &working, crop)?;
-    let encoded = to_output(&linear, &working, &srgb)?;
+    let transform = output_transform(Space::Srgb, &working, &srgb)?;
+    let encoded = to_output(&linear, &transform)?;
     drop(linear);
     let pixels = encoded
         .into_iter()
@@ -349,12 +362,45 @@ fn options() -> TransformOptions {
     }
 }
 
-/// 预乘 alpha 的 Lanczos3 缩放（在传入像素所在的空间里）；不放大，原图不比 `max_width` 宽时为 `None`。
-/// 直接借用传入的缓冲，不另存一份整图大小的像素副本。
-fn resize(image: &Rgba32FImage, max_width: u32) -> Result<Option<Rgba32FImage>, String> {
+#[derive(Default)]
+struct ResizeScratch {
+    resizer: Resizer,
+    pixels: Vec<f32>,
+    band: Vec<u16>,
+}
+
+// One idle buffer across all threads. Large images release scratch with the decode permit.
+static IDLE_RESIZE: Mutex<Option<ResizeScratch>> = Mutex::new(None);
+const IDLE_RESIZE_BYTES: usize = 32 * 1024 * 1024;
+
+fn take_scratch() -> ResizeScratch {
+    IDLE_RESIZE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .unwrap_or_default()
+}
+fn release_scratch(scratch: ResizeScratch) {
+    if scratch.resizer.size_of_internal_buffers()
+        + scratch.pixels.capacity() * size_of::<f32>()
+        + scratch.band.capacity() * size_of::<u16>()
+        <= IDLE_RESIZE_BYTES
+    {
+        let mut idle = IDLE_RESIZE.lock().unwrap_or_else(|e| e.into_inner());
+        if idle.is_none() {
+            *idle = Some(scratch);
+        }
+    }
+}
+
+fn with_resized<T>(
+    image: &Rgba32FImage,
+    max_width: u32,
+    consume: impl FnOnce(u32, u32, &[f32]) -> Result<T, String>,
+) -> Result<T, String> {
     let (w, h) = image.dimensions();
     if w <= max_width {
-        return Ok(None);
+        return consume(w, h, image.as_raw());
     }
     let tw = max_width;
     let th = ((h as f64) * (tw as f64) / (w as f64)).round().max(1.0) as u32;
@@ -365,33 +411,56 @@ fn resize(image: &Rgba32FImage, max_width: u32) -> Result<Option<Rgba32FImage>, 
         fr::PixelType::F32x4,
     )
     .map_err(|e| e.to_string())?;
-    let mut dst = fr::images::Image::new(tw, th, fr::PixelType::F32x4);
-    Resizer::new()
+    let mut scratch = take_scratch();
+    scratch.pixels.resize(tw as usize * th as usize * 4, 0.0);
+    let mut dst = fr::images::Image::from_slice_u8(
+        tw,
+        th,
+        bytemuck::cast_slice_mut(&mut scratch.pixels),
+        fr::PixelType::F32x4,
+    )
+    .map_err(|e| e.to_string())?;
+    scratch
+        .resizer
         .resize(
             &src,
             &mut dst,
             &ResizeOptions::new().resize_alg(ResizeAlg::Convolution(fr::FilterType::Lanczos3)),
         )
         .map_err(|e| e.to_string())?;
-    let typed = dst
-        .typed_image::<fr::pixels::F32x4>()
-        .ok_or("缩放结果类型不符")?;
-    let raw: Vec<f32> = typed.pixels().iter().flat_map(|p| p.0).collect();
-    Rgba32FImage::from_raw(tw, th, raw)
-        .map(Some)
-        .ok_or_else(|| "缩放结果尺寸不符".into())
+    let result = consume(tw, th, &scratch.pixels);
+    release_scratch(scratch);
+    result
+}
+
+type OutputTransform = Result<Arc<moxcms::TransformF32Executor>, String>;
+
+fn output_transform(
+    space: Space,
+    working: &ColorProfile,
+    output: &ColorProfile,
+) -> OutputTransform {
+    static SRGB: OnceLock<OutputTransform> = OnceLock::new();
+    static DISPLAY_P3: OnceLock<OutputTransform> = OnceLock::new();
+    let build = || {
+        working
+            .create_transform_f32(Layout::Rgba, output, Layout::Rgba, options())
+            .map_err(|e| format!("无法建立色彩转换：{e:?}"))
+    };
+    match space {
+        Space::Srgb => SRGB.get_or_init(build).clone(),
+        Space::DisplayP3 => DISPLAY_P3.get_or_init(build).clone(),
+        Space::SourceIcc => build(),
+    }
 }
 
 /// 线性光工作空间 → 存储空间（编码值，0～1）。
 fn to_output(
     linear: &[f32],
-    working: &ColorProfile,
-    output: &ColorProfile,
+    transform: &Arc<moxcms::TransformF32Executor>,
 ) -> Result<Vec<f32>, String> {
     let mut out = vec![0f32; linear.len()];
-    working
-        .create_transform_f32(Layout::Rgba, output, Layout::Rgba, options())
-        .map_err(|e| format!("无法建立色彩转换：{e:?}"))?
+    transform
         .transform(linear, &mut out)
         .map_err(|e| format!("色彩转换失败：{e:?}"))?;
     Ok(out)
@@ -450,3 +519,9 @@ fn encode(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod resize_tests;
+
+#[cfg(test)]
+mod stripe_tests;

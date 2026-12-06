@@ -27,7 +27,7 @@ function detail(rating: Partial<ImageRating>): ImageDetail {
 
 function backend(initial: ImageDetail, afterEdit: ImageDetail) {
   const edits: unknown[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     catalog_image_tags: NO_TAGS,
     image: initial,
     edit: (args) => {
@@ -137,7 +137,7 @@ describe("选中一张图：内容分级（#518）", () => {
 
   it("安全模式范围为轻度及以上（sensitive）时，改为轻度即取消选择；改为全年龄保持选中", async () => {
     let current = detail({ suggested: "general", effective: "general" });
-    fakeBackend({
+    fakeBackend.typed({
       catalog_image_tags: NO_TAGS,
       image: () => current,
       edit: (args) => {
@@ -170,7 +170,7 @@ describe("选中一张图：内容分级（#518）", () => {
 
   it("安全模式范围为仅成人（explicit）时，改为敏感保持选中；改为成人才取消选择", async () => {
     let current = detail({ suggested: "general", effective: "general" });
-    fakeBackend({
+    fakeBackend.typed({
       catalog_image_tags: NO_TAGS,
       image: () => current,
       edit: (args) => {
@@ -258,7 +258,7 @@ describe("选中一张图：内容分级（#518）", () => {
 
 it("当前选择的有效详情请求失败仍交给错误提示", async () => {
   const problems: string[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     catalog_image_tags: NO_TAGS,
     image: () => Promise.reject("读取资料库失败"),
   });
@@ -275,7 +275,7 @@ it("当前选择的有效详情请求失败仍交给错误提示", async () => {
 });
 
 it("单张详情读失败后改成多选，标签面板照常出现", async () => {
-  fakeBackend({
+  fakeBackend.typed({
     image: () => Promise.reject({ code: "unknownImage" }),
     catalog_image_tags: NO_TAGS,
     workspace_sidebar: { all: 2, trash: 0, folders: [] },
@@ -300,7 +300,7 @@ describe("选中一张图：自动标签未完成（#475）", () => {
     const retry = screen.getByRole("button", { name: "重试" });
     expect(retry.classList.contains("is-warn")).toBe(true);
     expect(retry.querySelector("svg")).toBeNull();
-    const icon = line.querySelector("svg.lucide-triangle-alert");
+    const icon = line.querySelector("svg.kubai-icon-triangle-alert");
     expect(icon?.getAttribute("width")).toBe("13");
     expect(icon?.getAttribute("aria-hidden")).toBe("true");
     expect(line.classList.contains("is-warn")).toBe(true);
@@ -312,7 +312,7 @@ describe("选中一张图：自动标签未完成（#475）", () => {
 
   it("选着的图之后打标失败：收到图片变化的通知就补上这一行，不用重新选", async () => {
     let failure: "unreadable" | null = null;
-    fakeBackend({
+    fakeBackend.typed({
       catalog_image_tags: NO_TAGS,
       image: () => ({ ...detail({}), taggingFailure: failure }),
     });

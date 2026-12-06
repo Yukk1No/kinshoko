@@ -1,6 +1,6 @@
+import { commands } from "../bindings/commands";
 import type { OrganizeWaiting } from "../bindings/OrganizeWaiting";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { invoke } from "./invoke";
 import { isErrorCode } from "./commandError";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ApproxRelation } from "../bindings/ApproxRelation";
@@ -13,31 +13,32 @@ import type { TagAlias } from "../bindings/TagAlias";
 import type { TagEdit } from "../bindings/TagEdit";
 import type { TagGroupView } from "../bindings/TagGroupView";
 import type { Vocabulary } from "../bindings/Vocabulary";
-import { lib, testPick } from "./plugins";
+import { testPick } from "./plugins";
+import { THUMBNAIL_PIPELINE } from "../wall/thumbnailTier";
 
 /** 一张参考图的有效标签及出处、被否决的标签，名称按界面语言 lang。 */
 /** 对若干参考图批量添加、否决或清除标签决定。 */
-export function editTags(libraryId: string, imageIds: string[], edits: TagEdit[]): Promise<void> {
-  return invoke<void>(lib("edit_tags"), { libraryId, imageIds, edits });
+export async function editTags(libraryId: string, imageIds: string[], edits: TagEdit[]): Promise<void> {
+  await commands.tags.editTags({ libraryId, imageIds, edits });
 }
 
 /** 标签词表快照，按 revision 缓存；词表变化时收到 vocabularyChanged 事件。 */
 export function vocabulary(libraryId: string): Promise<Vocabulary> {
-  return invoke<Vocabulary>(lib("vocabulary"), { libraryId });
+  return commands.tags.vocabulary({ libraryId });
 }
 
 /** 侧栏的标签分组及计数，名称按界面语言 lang。 */
 export function tagGroups(libraryId: string, lang: string): Promise<TagGroupView[]> {
-  return invoke<TagGroupView[]>(lib("tag_groups"), { libraryId, lang });
+  return commands.tags.tagGroups({ libraryId, lang });
 }
 
 /** 给标签加一个别名（按语言 lang 区分，null 为不区分）；之后按这个叫法能查到、能添加它。 */
-export function addTagAlias(libraryId: string, tagId: string, alias: TagAlias): Promise<void> {
-  return invoke<void>(lib("add_tag_alias"), { libraryId, tagId, alias });
+export async function addTagAlias(libraryId: string, tagId: string, alias: TagAlias): Promise<void> {
+  await commands.tags.addTagAlias({ libraryId, tagId, alias });
 }
 
-export function removeTagAlias(libraryId: string, tagId: string, alias: string): Promise<void> {
-  return invoke<void>(lib("remove_tag_alias"), { libraryId, tagId, alias });
+export async function removeTagAlias(libraryId: string, tagId: string, alias: string): Promise<void> {
+  await commands.tags.removeTagAlias({ libraryId, tagId, alias });
 }
 
 /**
@@ -53,7 +54,7 @@ export function isLensChanged(error: unknown): boolean {
  * 不含成人内容的分级。
  */
 export function ratingCandidates(text: string, safeMode: boolean): Promise<RatingCandidate[]> {
-  return invoke<RatingCandidate[]>(lib("rating_candidates"), { text, safeMode });
+  return commands.library.ratingCandidates({ text, safeMode });
 }
 
 /**
@@ -67,12 +68,12 @@ export function searchCandidates(
   limit: number,
   safeMode: boolean,
 ): Promise<Candidate[]> {
-  return invoke<Candidate[]>(lib("search_candidates"), { libraryId, text, lang, limit, safeMode });
+  return commands.library.searchCandidates({ libraryId, text, lang, limit, safeMode });
 }
 
 /** 在个人近似对应表中记下两个标签相近（“＋”）或不相近（“以后都不展开”）。 */
-export function setTagApprox(libraryId: string, a: string, b: string, relation: ApproxRelation): Promise<void> {
-  return invoke<void>(lib("set_tag_approx"), { libraryId, a, b, relation });
+export async function setTagApprox(libraryId: string, a: string, b: string, relation: ApproxRelation): Promise<void> {
+  await commands.library.setTagApprox({ libraryId, a, b, relation });
 }
 
 /** Global safe-mode setting changes invalidate asynchronous browser inspection results. */
@@ -90,7 +91,7 @@ export function onOrganizeWaiting(handler: (waiting: OrganizeWaiting) => void): 
 
 /** 卡片上的缩略图地址（自定义协议 thumb）转成 <img> 可用的 URL。 */
 export function thumbnailUrl(address: string): string {
-  return convertFileSrc("", "thumb") + address;
+  return convertFileSrc("", "thumb") + address + `?v=${THUMBNAIL_PIPELINE}`;
 }
 
 /** 1:1 与放大时显示的图（看图界面只用这条路）：静态 SDR 原图，或动图、HDR、Chromium 不能
@@ -107,25 +108,25 @@ export function displayScaledUrl(libraryId: string, imageId: string, targetPx: n
 
 export function pickFolder(): Promise<string | null> {
   const t = testPick<string | null>();
-  return t ? Promise.resolve(t.value) : invoke<string | null>(lib("pick_folder"));
+  return t ? Promise.resolve(t.value) : commands.imports.pickFolder();
 }
 
 export function pickFiles(): Promise<string[]> {
   const t = testPick<string[]>();
-  return t ? Promise.resolve(t.value ?? []) : invoke<string[]>(lib("pick_files"));
+  return t ? Promise.resolve(t.value ?? []) : commands.imports.pickFiles();
 }
 
 /** 安全模式是否开启（全局设置，新装默认开启）。 */
 export function safeMode(): Promise<boolean> {
-  return invoke<boolean>(lib("safe_mode"));
+  return commands.library.safeMode();
 }
 
 /** 开关安全模式；开着的资料库随后推送 safeModeChanged。 */
 export function setSafeMode(on: boolean): Promise<boolean> {
-  return invoke<boolean>(lib("set_safe_mode"), { on });
+  return commands.library.setSafeMode({ on });
 }
 
 /** 调整安全模式范围（#223），返回新的设置；浏览、查找、计数与钉图随后按新范围刷新。 */
 export function setSafeModeScope(scope: SafeModeScope): Promise<ShellSettingsView> {
-  return invoke<ShellSettingsView>(lib("set_safe_mode_scope"), { scope });
+  return commands.library.setSafeModeScope({ scope });
 }

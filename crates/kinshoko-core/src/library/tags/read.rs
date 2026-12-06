@@ -186,7 +186,7 @@ pub(in crate::library) fn counts(
 /// 视角 `safe` 下每个标签的有效张数。
 fn counts_in(conn: &rusqlite::Connection, safe: SafeMode) -> Result<HashMap<String, u32>, Error> {
     let mut stmt = conn.prepare_cached(&format!(
-        "SELECT e.tag_id, COUNT(*) FROM effective_tag e
+        "SELECT e.tag_id, COUNT(*) FROM effective_tag_mat e
          JOIN image ON image.id = e.image_id WHERE {LIVE} AND {} GROUP BY e.tag_id",
         lens::lens_filter(safe)
     ))?;
@@ -208,9 +208,21 @@ pub(in crate::library) fn vocabulary_in(
     inner: &Inner,
     safe: SafeMode,
 ) -> Result<Vocabulary, Error> {
-    let mut conn = inner.readers.get();
+    let mut conn = inner.readers.first();
     // 修订号与内容取自同一个读事务，保证快照一致。
     let tx = conn.transaction()?;
+    let version: i64 = tx.query_row("PRAGMA main.data_version", [], |r| r.get(0))?;
+    let mut cache = inner
+        .readers
+        .vocabulary
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some((cached_version, lens, value)) = cache.as_ref()
+        && *cached_version == version
+        && *lens == safe
+    {
+        return Ok(value.clone());
+    }
     let revision: i64 = tx.query_row("SELECT value FROM vocabulary_revision", [], |r| r.get(0))?;
     let counts = counts_in(&tx, safe)?;
     let hidden = lens::sealed_only_tags(&tx, safe)?;
@@ -279,11 +291,41 @@ pub(in crate::library) fn vocabulary_in(
     let mut personal_approx = read_personal_approx(&tx)?;
     personal_approx.retain(|e| !hidden.contains(&e.a) && !hidden.contains(&e.b));
     tx.finish()?;
-    Ok(Vocabulary {
+    let vocabulary = Vocabulary {
         revision,
         tags: tags.into_values().collect(),
         personal_approx,
         safe_mode: safe.on,
         safe_mode_scope: safe.scope,
-    })
+    };
+    *cache = Some((version, safe, vocabulary.clone()));
+    Ok(vocabulary)
+}
+
+#[cfg(test)]
+mod vocabulary_cache_tests {
+    use super::*;
+
+    #[test]
+    fn external_commit_and_visibility_change_refresh_the_projection() {
+        let temp = tempfile::tempdir().unwrap();
+        let lib = crate::Library::create(&temp.path().join("lib"), "test").unwrap();
+        let lens = SafeMode::default();
+        let before = vocabulary_in(&lib.inner, lens).unwrap();
+        let db = rusqlite::Connection::open(lib.info().root.join("library.sqlite")).unwrap();
+        db.execute(
+            "INSERT INTO tag(id,namespace,created_at) VALUES('external','general',0)",
+            [],
+        )
+        .unwrap();
+        let updated = vocabulary_in(&lib.inner, lens).unwrap();
+        assert_eq!(updated.tags.len(), before.tags.len() + 1);
+        assert_eq!(vocabulary_in(&lib.inner, lens).unwrap(), updated);
+        assert_ne!(
+            vocabulary_in(&lib.inner, SafeMode::new(!lens.on, lens.scope))
+                .unwrap()
+                .safe_mode,
+            updated.safe_mode
+        );
+    }
 }
