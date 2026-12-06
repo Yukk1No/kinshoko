@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ArtistDetail } from "../bindings/ArtistDetail";
 import type { WorksPage } from "../bindings/WorksPage";
 import { account, status, subscription } from "../subscriptions/subscriptions.fixtures";
 import { flatCss } from "../test/flatCss";
@@ -32,11 +33,11 @@ afterEach(cleanup);
 describe("first page snapshots", () => {
   it("opens the artist's cached works with space reserved for the late profile", async () => {
     db.fake.on("subscriptions", [subscription("s9", "画师", { target: { kind: "pixivArtist", userId: "9" } })]);
-    let finishProfile!: (profile: unknown) => void;
+    let finishProfile!: (profile: ArtistDetail) => void;
     db.fake.on(
       "subscription_artist_profile",
       () =>
-        new Promise((resolve) => {
+        new Promise<ArtistDetail>((resolve) => {
           finishProfile = resolve;
         }),
     );

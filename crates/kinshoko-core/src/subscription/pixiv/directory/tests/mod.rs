@@ -160,9 +160,22 @@ fn first_pages_keep_raw_ratings_and_belong_to_one_owner_view_and_feed() {
     .unwrap();
     let dir = &h.directory;
     dir.save_first_page(epoch, "1", true, &feed, &page).unwrap();
+    let reopened = ArtistDirectory::new(
+        Arc::new(Store::open(h._dir.path()).unwrap()),
+        h.account.clone(),
+    );
     assert_eq!(
-        dir.first_page(epoch, "1", true, &feed).unwrap(),
+        reopened.first_page(epoch, "1", true, &feed).unwrap(),
         Some(page.clone())
+    );
+    let illustrations = Feed::Artist {
+        user_id: "9".into(),
+        manga: false,
+    };
+    assert!(
+        dir.first_page(epoch, "1", true, &illustrations)
+            .unwrap()
+            .is_none()
     );
     assert!(dir.first_page(epoch, "1", false, &feed).unwrap().is_none());
     assert!(

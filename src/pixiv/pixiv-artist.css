@@ -18,16 +18,11 @@
 
 @container (max-width: 359px) {
   .pw-artist-hero {
-    height: 96px;
-    flex-direction: column;
-    align-items: stretch;
     margin: 0 8px 8px;
-  }
-}
-
-@container (max-width: 359px) {
-  .pw-artist-hero .pw-artist-hero-main {
-    flex: 1 1 auto;
+    height: 96px;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    align-items: stretch;
   }
 }
 

@@ -4,6 +4,7 @@ import type { PixivWork } from "../bindings/PixivWork";
 import { subscriptionBrowse } from "../ipc/pixivBrowse";
 import { subscription } from "../bindings/commands/subscription";
 import { useBackendMirror } from "../ipc/useBackendMirror";
+import { isLensChanged } from "../ipc/tagsAndSearch";
 import type { MasonryWallHandle } from "../wall/core";
 import { BrowseOwner, firstPages } from "./firstPage";
 import { dedupe } from "./pixivWallItems";
@@ -73,9 +74,16 @@ export function usePixivFeed(
     const gen = generation.current;
     busy.current = true;
     setState((s) => ({ ...s, loading: true, error: null }));
-    const request = ownerUserId
-      ? subscription.subscriptionBrowse({ feed, next: next.current, ownerUserId, safeMode: safe })
-      : subscriptionBrowse(feed, next.current);
+    const cursor = next.current;
+    const read = () =>
+      ownerUserId
+        ? subscription.subscriptionBrowse({ feed, next: cursor, ownerUserId, safeMode: safe })
+        : subscriptionBrowse(feed, cursor);
+    const request = read().catch((error: unknown) => {
+      // A stricter view can mount just before its setting commits and revokes the first grant.
+      if (ownerUserId && gen === generation.current && isLensChanged(error)) return read();
+      throw error;
+    });
     request.then(
       (page) => {
         if (gen !== generation.current) return;
