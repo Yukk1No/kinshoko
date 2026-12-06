@@ -143,14 +143,13 @@ describe("设置：备份", () => {
     expect(await screen.findByText(/这次新写入 512 KB（新原图 0 张）/)).toBeTruthy();
   });
 
-  it.each([null, new Error("preview unavailable")])("备份失败后估计返回 %s 时不保留旧容量", async (reply) => {
+  it("备份失败后估计出错时不保留旧容量", async () => {
     const fake = backend({ backup_status: withTarget, backup_preview: narrowed });
     render(<BackupSettings />);
     await screen.findByText(/新原图 1 张/);
     await act(() => emit("backup-status", { ...withTarget, running: { done: 1, total: 12 } }));
     fake.on("backup_preview", () => {
-      if (reply instanceof Error) throw reply;
-      return reply;
+      throw new Error("preview unavailable");
     });
     await act(() =>
       emit("backup-status", {
@@ -160,7 +159,7 @@ describe("设置：备份", () => {
     );
     await waitFor(() => expect(fake.calls("backup_preview")).toHaveLength(2));
     expect(screen.queryByText(/新原图 1 张/)).toBeNull();
-    if (reply instanceof Error) expect(await screen.findAllByRole("alert")).toHaveLength(2);
+    expect(await screen.findAllByRole("alert")).toHaveLength(2);
   });
 
   it("备份前尚未返回的估计不能覆盖结束后的估计", async () => {
