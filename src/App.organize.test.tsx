@@ -15,9 +15,70 @@ import {
   wallPage,
 } from "./App.fixtures";
 import type { Args } from "./test/backend";
+import { workspaceCard } from "./test/workspacePage";
+import type { LibraryTarget } from "./bindings/LibraryTarget";
 
 describe("整理", () => {
   const card = (id: string) => document.querySelector<HTMLElement>(`[data-id="${id}"]`)!;
+
+  it.each([false, true])(
+    "retries only the stale library after a partial purge and workspace pruning (replace selection=%s)",
+    async (replaceSelection) => {
+      const image = (id: string, libraryId: string) => {
+        const source = workspaceCard({ id: "local-id", width: 20, height: 20 }, libraryId);
+        return { ...source, id };
+      };
+      let cards = [image("a", "L1"), image("b", "L2"), image("c", "L3")];
+      let revision = "fixture-0";
+      const status = () => ({ revision, libraries: [{ library, unavailable: null }] });
+      let previews = 0;
+      backend(library, clean, {
+        workspace_browse: () => ({ cards, total: cards.length, nextCursor: null, status: status() }),
+        workspace_select_all: ({ selectedIds }: { selectedIds: string[] }) =>
+          cards.filter((item) => selectedIds.includes(item.id)),
+        preview_permanent_delete_batch: ({ targets }: { targets: LibraryTarget[] }) => {
+          previews++;
+          return targets.map(({ libraryId, imageId }) => ({
+            libraryId,
+            preview: { imageIds: [imageId], groups: [], token: `${libraryId}-${previews}` },
+            error: null,
+          }));
+        },
+        permanent_delete_batch: () =>
+          previews === 1 ? [{ libraryId: "L2", error: { code: "deletePreviewStale" } }] : [],
+      });
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "回收站（全部图库，1 张）" }));
+      await waitFor(() => expect(card("c")).toBeTruthy());
+      fireEvent.click(card("a"));
+      fireEvent.click(card("b"), { ctrlKey: true });
+      fireEvent.contextMenu(card("a"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "永久删除…" }));
+      const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+      await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+      fireEvent.click(confirm);
+      await waitFor(() =>
+        expect(sent("preview_permanent_delete_batch").at(-1)).toEqual({
+          targets: [{ libraryId: "L2", imageId: "local-id" }],
+        }),
+      );
+      cards = cards.slice(1);
+      revision = "after-partial-purge";
+      await act(() => emit("workspace-changed", status()));
+      await waitFor(() => {
+        expect(card("a")).toBeNull();
+        expect(card("b").getAttribute("aria-selected")).toBe("true");
+        expect(selectionBar()).toBeNull();
+        expect(confirm).toHaveProperty("disabled", false);
+      });
+      if (replaceSelection) fireEvent.click(card("c"));
+      fireEvent.click(confirm);
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      const remaining = { libraryId: "L2", imageIds: ["local-id"], token: "L2-2" };
+      expect(sent("permanent_delete_batch").slice(1)).toEqual(replaceSelection ? [] : [{ groups: [remaining] }]);
+      if (replaceSelection) expect(card("c").getAttribute("aria-selected")).toBe("true");
+    },
+  );
 
   it.each([
     { batch: false, when: "before" },
