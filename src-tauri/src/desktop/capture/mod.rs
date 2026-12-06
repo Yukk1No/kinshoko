@@ -13,8 +13,8 @@ mod finish;
 mod session;
 mod sources;
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 use kinshoko_core::desktop::{
     CaptureSelection, CaptureSurface, FrozenScreen, OriginalPixels, Region, ScreenRect, Screenshot,
@@ -23,7 +23,7 @@ use kinshoko_core::desktop::{
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindowBuilder};
 
 pub use finish::*;
-use session::{Pending, StartEffect, read, transition};
+use session::{FrozenImage, Pending, StartEffect, read, transition};
 pub(crate) use session::{Session, reset};
 pub use sources::*;
 use sources::{main_metrics, references, request_main_frame, same_surfaces};
@@ -184,8 +184,22 @@ fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
             .sum::<usize>()
     ));
     let (width, height) = image.dimensions();
+    let screen = Arc::new(Screenshot { image, icc });
+    // 冻结屏幕在这里就编好（BMP，一次拷贝），页面来取时直接交出，不在请求里现编（#147 S13-a）。
+    // 页面要等会话进入 `Selecting` 才拿得到令牌，所以先编好再转换，不用等待原语。
+    let prepared = match screen.to_bmp() {
+        Ok(bytes) => {
+            super::timing(&format!("frozen.encoded bytes={}", bytes.len()));
+            Some(bytes)
+        }
+        Err(e) => {
+            crate::run_log::warn("冻结屏幕编码失败", e);
+            None
+        }
+    };
     let pending = Pending {
-        screen: Arc::new(Screenshot { image, icc }),
+        screen,
+        frozen: Mutex::new(prepared),
         origin,
         token: token.to_owned(),
         references,
@@ -253,13 +267,17 @@ fn display_profile(_device: &str) -> Option<Vec<u8>> {
     None
 }
 
-/// 冻结屏幕的 PNG，供自定义协议使用。标记不对（已是上一次的截图）时为 `None`。
-pub fn frozen_png(app: &AppHandle, token: &str) -> Option<Vec<u8>> {
-    let screen = read(app, |s| s.selecting(Some(token)).map(|p| p.screen.clone()))?;
-    let mut png = Vec::new();
-    screen.write_png(&mut png, true).ok()?;
-    Some(png)
+/// 冻结屏幕的 BMP，供自定义协议使用。标记不对（已是上一次的截图）时为 `None`。
+/// 平时交出抓屏时预先编好的字节；已经交过（页面重新载入）时在锁外从截图重编一份。
+pub fn frozen_image(app: &AppHandle, token: &str) -> Option<Vec<u8>> {
+    match read(app, |s| s.take_frozen(token))? {
+        FrozenImage::Prepared(bytes) => Some(bytes),
+        FrozenImage::Encode(screen) => screen.to_bmp().ok(),
+    }
 }
+
+/// 冻结屏幕的媒体类型，与 [`frozen_image`] 一致。
+pub const FROZEN_IMAGE_TYPE: &str = "image/bmp";
 
 /// 开始截图（主窗口的“截图”按钮）。
 #[tauri::command]

@@ -58,16 +58,21 @@ pub(crate) fn on_notice(app: &AppHandle, notice: &AppNotice) {
     }
 }
 
-/// 冻结屏幕现场编码；历史中的截图与参考组自带的截图直接读文件，都是内嵌显示器配置文件的 PNG。
+/// 冻结屏幕交出抓屏时预先编好的 BMP；历史中的截图与参考组自带的截图直接读文件，是 PNG。
+/// 两种都内嵌截取时的显示器配置文件。
 pub(super) fn capture_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
+    let mut content_type = "image/png";
     let body = if let Some(token) = path.strip_prefix("screen/") {
+        // 阶段名沿用 png.begin / png.end（scripts/perf/capture-timing.mjs 按名取）；
+        // 预编之后这一段只是交出字节，编码耗时见 frozen.encoded 之前的一段。
         timing("png.begin");
-        let png = capture::frozen_png(app, token);
+        let image = capture::frozen_image(app, token);
         timing(&format!(
             "png.end bytes={}",
-            png.as_ref().map_or(0, Vec::len)
+            image.as_ref().map_or(0, Vec::len)
         ));
-        png
+        content_type = capture::FROZEN_IMAGE_TYPE;
+        image
     } else if let Some((group, member)) =
         path.strip_prefix("group/").and_then(|p| p.split_once('/'))
     {
@@ -80,7 +85,7 @@ pub(super) fn capture_response(app: &AppHandle, path: &str) -> Response<Vec<u8>>
     };
     match body {
         Some(bytes) => Response::builder()
-            .header(header::CONTENT_TYPE, "image/png")
+            .header(header::CONTENT_TYPE, content_type)
             .header(header::CACHE_CONTROL, "no-store")
             .body(bytes),
         None => Response::builder()
