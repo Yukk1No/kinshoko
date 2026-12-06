@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
-import { LoaderCircle, Rss } from "lucide-react";
+import { LoaderCircle, Rss } from "kubai-icons-react/line";
 import type { accountActions } from "./accountActions";
 import { EmptyState } from "../ui/EmptyState";
 import { WinCtrls } from "../ui/WinCtrls";
@@ -25,7 +25,13 @@ export function SubscriptionsEmpty({ signingIn, actions, setFirstRun }: Props) {
         size="page"
         headingAs="h1"
         title={t(signingIn ? "empty.waitingTitle" : "empty.signedOutTitle")}
-        icon={signingIn ? <LoaderCircle className="k-spinner is-accent" /> : <Rss strokeWidth={1.75} />}
+        icon={
+          signingIn ? (
+            <LoaderCircle className="k-spinner is-accent" size={24} strokeWidth={1.75} trigger="none" />
+          ) : (
+            <Rss size={24} strokeWidth={1.75} trigger="none" />
+          )
+        }
         hint={signingIn ? undefined : t("empty.signedOutHint")}
         actions={
           signingIn ? (
