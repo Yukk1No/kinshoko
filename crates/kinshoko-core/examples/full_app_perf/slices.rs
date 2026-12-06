@@ -40,6 +40,10 @@ fn snapshots(ctx: &Ctx, catalog: &mut TagCatalog) -> Res<Vec<Op>> {
     );
     let mut warm = Workspace::open(ctx.app)?;
     warm.status(ctx.device, catalog, false)?;
+    // Both paths start each edit with the previous persisted facts. Sharing the
+    // same workspace DB would let the second reader skip the first one's writes.
+    let full_index = ctx.root.join("full-reload-workspace");
+    Workspace::open(&full_index)?.status(ctx.device, catalog, false)?;
     let mut edits = Vec::new();
     for library in ctx.libraries {
         let db = rusqlite::Connection::open(library.info().root.join("library.sqlite"))?;
@@ -69,7 +73,7 @@ fn snapshots(ctx: &Ctx, catalog: &mut TagCatalog) -> Res<Vec<Op>> {
             count: 2,
             ..Sample::default()
         });
-        let mut fresh = Workspace::open(ctx.app)?;
+        let mut fresh = Workspace::open(&full_index)?;
         let t = Instant::now();
         let rebuilt = fresh.status(ctx.device, catalog, false)?;
         let elapsed = ms(t);

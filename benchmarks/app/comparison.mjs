@@ -32,10 +32,14 @@ export function markdown(journey) {
   const comparison = journey.comparison;
   if (!comparison) throw new Error("--markdown needs --baseline");
   const { fixture, roundsMeasured, operations } = journey.runtime;
+  const tagFacts = fixture.libraries?.reduce((sum, lib) => sum + lib.tagFacts, 0);
+  const ratingFacts = fixture.libraries?.reduce((sum, lib) =>
+    sum + Object.values(lib.ratingFacts).reduce((total, count) => total + count, 0), 0);
   const rows = [
     "## Windows Release application benchmark", "",
     `Before \`${comparison.baselineCommit ?? "raw input"}\` · After \`${journey.commit}\``, "",
     `${fixture.uniqueImages} distinct images, ${fixture.imageRows} library rows, ${roundsMeasured} measured rounds after warm-up.`,
+    `Tag facts: ${tagFacts ?? "unknown"}. Rating facts: ${ratingFacts ?? "unknown"}.`,
     "",
     "| Operation | Before median ms | After median ms | Before P95 ms | After P95 ms | Speedup | Latency reduction | Before bytes | After bytes |",
     "|---|---:|---:|---:|---:|---:|---:|---:|---:|",

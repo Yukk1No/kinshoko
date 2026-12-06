@@ -38,7 +38,7 @@ node benchmarks/app/app-journey.mjs --print-commands
 
 ## Windows Release comparison
 
-Put `[app-perf]` in the PR body when opening it. The opt-in job builds and measures both revisions on one Windows 2022 runner. It copies the same fixture and timing harness into `16f1ad2b`, overlays its small API adapter, and runs it before the exact PR head. The report and both raw JSON files are in the job summary and the `app-perf-report-<sha>` artifact (raw files in the artifact).
+Put `[app-perf]` in the PR body when opening it. The opt-in job builds and measures both revisions with `--dense-facts` on one Windows 2022 runner. It copies the same fixture and timing harness into `16f1ad2b`, overlays its small API adapter, and runs it before the exact PR head. The job summary shows the comparison. The `app-perf-report-<sha>` artifact contains that report, both raw measurements and both code ledgers.
 
 The full workload defaults to three measured rounds. Add `--dense-facts` to seed 16 tags and ten rating sources per image. With 105,000 synthetic rows the two fact tables each exceed one million rows. Actual counts by library are in the raw JSON. On three rounds P95 is the slowest sample.
 

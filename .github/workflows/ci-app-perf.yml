@@ -41,11 +41,11 @@ jobs:
       - name: Measure 16f1ad2b
         working-directory: before
         run: |
-          cargo run --release --locked -p kinshoko-core --example full_app_perf -- --json --out ../report/before.json
+          cargo run --release --locked -p kinshoko-core --example full_app_perf -- --json --dense-facts --out ../report/before.json
           node benchmarks/app/app-journey.mjs --rust ../report/before.json --out ../report/before-journey.json
       - name: Measure PR head
         working-directory: after
-        run: cargo run --release --locked -p kinshoko-core --example full_app_perf -- --json --out ../report/after.json
+        run: cargo run --release --locked -p kinshoko-core --example full_app_perf -- --json --dense-facts --out ../report/after.json
       - name: Compare release measurements and code ledgers
         run: |
           node after/benchmarks/app/app-journey.mjs --rust report/after.json --baseline report/before-journey.json --out report/after-journey.json --markdown report/comparison.md
