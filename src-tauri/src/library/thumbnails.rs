@@ -15,6 +15,7 @@ pub(super) fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> 
     let not_found = || {
         Response::builder()
             .status(StatusCode::NOT_FOUND)
+            .header(header::CACHE_CONTROL, "no-store")
             .body(Vec::new())
             .expect("响应合法")
     };
@@ -54,7 +55,7 @@ pub(super) fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> 
             library.display_scaled(image_id, fit).map(|d| d.path)
         } else {
             let px = px.parse::<u32>().map_err(|_| NotFound)?;
-            library.thumbnail(image_id, px)
+            access.thumbnail(px)
         };
         let path = found.map_err(|_| NotFound)?;
         let bytes = std::fs::read(&path).map_err(|_| NotFound)?;
@@ -70,6 +71,7 @@ pub(super) fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> 
         took("缩略图：一张", started, None);
     }
     Response::builder()
+        .header(header::CACHE_CONTROL, "no-store")
         .header(header::CONTENT_TYPE, image_content_type(&path))
         .body(bytes)
         .expect("响应合法")
@@ -175,6 +177,39 @@ mod tests {
     }
 
     #[test]
+    fn rating_another_copy_revokes_a_warm_grid_thumbnail() {
+        let f = Fixture::new();
+        let image = f.import(19);
+        let session = &f.app.state::<LibraryState>().session;
+        let other = session
+            .with_libraries(|device| device.create(&f._dir.path().join("b"), "b"))
+            .unwrap();
+        session.configure_library(&other);
+        let report = other
+            .import(ImportSource {
+                paths: vec![f._dir.path().join("19.png")],
+            })
+            .wait();
+        let copy = report.items[0].outcome.image_id().unwrap().to_owned();
+        for _ in 0..2 {
+            assert_eq!(f.get(&image, "128").status(), StatusCode::OK);
+        }
+        other.set_safe_mode(false);
+        other
+            .edit(
+                &[copy],
+                &[ImageEdit::SetRating {
+                    rating: ContentRating::Explicit,
+                }],
+            )
+            .unwrap();
+        let denied = f.get(&image, "128");
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+        assert_eq!(denied.headers()[header::CACHE_CONTROL], "no-store");
+        assert!(denied.body().is_empty());
+    }
+
+    #[test]
     fn a_visible_image_is_served_with_its_content_type_on_both_paths() {
         let f = Fixture::new();
         let image = f.import(10);
@@ -187,6 +222,7 @@ mod tests {
             assert!(!response.body().is_empty());
         }
         let thumbnail = f.get(&image, "64");
+        assert_eq!(thumbnail.headers()[header::CACHE_CONTROL], "no-store");
         assert_eq!(thumbnail.status(), StatusCode::OK);
         assert!(content_type(&thumbnail).is_some_and(|t| t.starts_with("image/")));
         assert!(f.shown(&image));

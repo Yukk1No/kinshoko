@@ -211,6 +211,7 @@ pub fn image_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
     let status = |code: StatusCode| {
         Response::builder()
             .status(code)
+            .header(header::CACHE_CONTROL, "no-store")
             .body(Vec::new())
             .expect("响应合法")
     };
@@ -227,11 +228,17 @@ pub fn image_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
         .images
         .get(path, &state.images_cancel, &state.requests, epoch)
     {
+        Ok(_)
+            if state.images_cancel.load(Ordering::SeqCst)
+                || state.requests.validate(epoch).is_err() =>
+        {
+            status(StatusCode::FORBIDDEN)
+        }
         Ok(image) => Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, image.mime)
-            // 同一地址的图不会变。
-            .header(header::CACHE_CONTROL, "private, max-age=604800, immutable")
+            // The URL has no account epoch. Each request must pass the current account gate.
+            .header(header::CACHE_CONTROL, "no-store")
             .body(image.bytes)
             .expect("响应合法"),
         Err(e) => {

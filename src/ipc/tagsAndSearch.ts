@@ -14,6 +14,7 @@ import type { TagEdit } from "../bindings/TagEdit";
 import type { TagGroupView } from "../bindings/TagGroupView";
 import type { Vocabulary } from "../bindings/Vocabulary";
 import { lib, testPick } from "./plugins";
+import { THUMBNAIL_PIPELINE } from "../wall/thumbnailTier";
 
 /** 一张参考图的有效标签及出处、被否决的标签，名称按界面语言 lang。 */
 /** 对若干参考图批量添加、否决或清除标签决定。 */
@@ -90,7 +91,7 @@ export function onOrganizeWaiting(handler: (waiting: OrganizeWaiting) => void): 
 
 /** 卡片上的缩略图地址（自定义协议 thumb）转成 <img> 可用的 URL。 */
 export function thumbnailUrl(address: string): string {
-  return convertFileSrc("", "thumb") + address;
+  return convertFileSrc("", "thumb") + address + `?v=${THUMBNAIL_PIPELINE}`;
 }
 
 /** 1:1 与放大时显示的图（看图界面只用这条路）：静态 SDR 原图，或动图、HDR、Chromium 不能

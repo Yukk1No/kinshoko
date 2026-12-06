@@ -1,6 +1,7 @@
 //! 远端图片的磁盘缓存（#461）：应用内浏览看过的缩略图与原图存在这里，超过上限时先删最久没用的。
 //! 缓存里的图不在资料库里，删掉随时可以重新下载。
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,8 @@ pub struct ImageCache {
     cap: u64,
     /// 缓存里现有多少字节；第一次写入时数一遍。
     size: Mutex<Option<u64>>,
+    // Untouched entries (including earlier runs) retain their on-disk timestamp.
+    reads: Mutex<HashMap<PathBuf, SystemTime>>,
 }
 
 impl ImageCache {
@@ -27,6 +30,7 @@ impl ImageCache {
             dir: dir.into(),
             cap,
             size: Mutex::new(None),
+            reads: Mutex::default(),
         }
     }
 
@@ -40,9 +44,10 @@ impl ImageCache {
     pub fn get(&self, key: &str) -> Option<Vec<u8>> {
         let path = self.file(key);
         let bytes = fs::read(&path).ok()?;
-        if let Ok(file) = fs::File::options().write(true).open(&path) {
-            let _ = file.set_modified(SystemTime::now());
-        }
+        self.reads
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(path, SystemTime::now());
         Some(bytes)
     }
 
@@ -67,7 +72,7 @@ impl ImageCache {
             None => entries(&self.dir).iter().map(|e| e.1).sum(),
         };
         *size = Some(if total > self.cap {
-            trim(&self.dir, self.cap / 10 * 9)
+            trim(&self.dir, self.cap / 10 * 9, &self.reads)
         } else {
             total
         });
@@ -93,8 +98,16 @@ fn entries(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
 }
 
 /// 从最久没用的删起，删到不超过 `keep`；返回剩下的字节数。
-fn trim(dir: &Path, keep: u64) -> u64 {
+fn trim(dir: &Path, keep: u64, reads: &Mutex<HashMap<PathBuf, SystemTime>>) -> u64 {
     let mut entries = entries(dir);
+    {
+        let reads = reads.lock().unwrap_or_else(|e| e.into_inner());
+        for (path, _, used) in &mut entries {
+            if let Some(read) = reads.get(path) {
+                *used = (*used).max(*read);
+            }
+        }
+    }
     entries.sort_by_key(|e| e.2);
     let mut total: u64 = entries.iter().map(|e| e.1).sum();
     for (path, len, _) in entries {
@@ -103,6 +116,10 @@ fn trim(dir: &Path, keep: u64) -> u64 {
         }
         if fs::remove_file(&path).is_ok() {
             total -= len;
+            reads
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&path);
         }
     }
     total
@@ -167,7 +184,10 @@ mod tests {
                 .unwrap();
         }
         // 用过 a，它变成最近用的；再存 d 时超过上限，删到 270 以下：先删 b、c。
+        let modified = || fs::metadata(cache.file("a")).unwrap().modified().unwrap();
+        let before = modified();
         assert!(cache.get("a").is_some());
+        assert_eq!(modified(), before);
         cache.put("d", &[0; 100]).unwrap();
         assert!(cache.get("a").is_some());
         assert!(cache.get("b").is_none());
