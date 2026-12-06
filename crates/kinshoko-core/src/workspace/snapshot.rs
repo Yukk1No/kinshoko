@@ -128,15 +128,33 @@ impl Workspace {
         };
         let key = fingerprint(catalog.revision()?)?;
         if let Some(cache) = &self.cache
-            && cache.status.revision == key
-            && (observed.iter().all(|entry| entry.1.is_none())
-                || cache.workspace_version
-                    == self
-                        .conn
-                        .query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))?)
+            && cache.observed_revision == key
         {
-            confirm_registry()?;
-            return Ok((cache.clone(), registry));
+            let mut current = true;
+            if observed.iter().any(|entry| entry.1.is_some()) {
+                let tx = self.conn.transaction()?;
+                let version = tx.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+                if self.offline_version != Some(version) {
+                    for p in cache
+                        .providers
+                        .iter()
+                        .filter(|p| p.registration.unavailable.is_some())
+                    {
+                        let (_, proof) = wall_index::offline(&tx, &p.registration.library.id)?;
+                        if proof != p.inventory_digest {
+                            current = false;
+                            break;
+                        }
+                    }
+                    if current {
+                        self.offline_version = Some(version);
+                    }
+                }
+            }
+            if current {
+                confirm_registry()?;
+                return Ok((cache.clone(), registry));
+            }
         }
 
         let mut inventories = Vec::with_capacity(observed.len());
@@ -239,7 +257,7 @@ impl Workspace {
                 }
                 Inventory::Offline => {
                     if let Some(cache) = &self.cache
-                        && cache.workspace_version == workspace_version
+                        && self.offline_version == Some(workspace_version)
                         && let Some(prior) = cache.providers.iter().find(|p| {
                             p.registration.library == *registration
                                 && p.registration.unavailable == *unavailable
@@ -319,12 +337,12 @@ impl Workspace {
         // OR over every source, offline and trashed ones included: see `Veto`.
         let adult = Seals::collect(&providers, scope, self.cache.as_deref());
         let status = WorkspaceStatus {
-            revision: key,
+            revision: wall_proof.clone(),
             libraries: providers.iter().map(|p| p.registration.clone()).collect(),
         };
         let snapshot = std::sync::Arc::new(Snapshot {
             generation,
-            workspace_version,
+            observed_revision: key,
             wall_proof,
             personal_approx: catalog.approx_search_rules()?,
             providers,
@@ -343,6 +361,7 @@ impl Workspace {
             by_sha256: std::sync::OnceLock::new(),
         });
         self.browse_cache.clear_results();
+        self.offline_version = Some(workspace_version);
         self.cache = Some(snapshot.clone());
         Ok((snapshot, registry))
     }

@@ -351,8 +351,8 @@ fn provider_scope(provider: &Provider, scope: &WorkspaceScope) -> Option<BrowseS
 }
 
 /// 一组浏览结果：每个来源各自跑完整的查找，再按字节身份合并，按最新加入排序。
-fn collect_rows(
-    snapshot: &std::sync::Arc<Snapshot>,
+fn collect_rows<'s>(
+    snapshot: &'s std::sync::Arc<Snapshot>,
     query: &WorkspaceQuery,
     safe: bool,
     filters: &TrackedFilters,
@@ -361,34 +361,19 @@ fn collect_rows(
     ) -> Result<std::sync::Arc<crate::library::Library>, CatalogError>,
 ) -> Result<BrowseResult, CatalogError> {
     let mut providers = Vec::with_capacity(snapshot.providers.len());
-    let mut hashes = std::collections::HashSet::<
-        _,
-        std::hash::BuildHasherDefault<crate::search::fast_hash::FastHasher>,
-    >::default();
-    let mut all_live = false;
-    for provider in &snapshot.providers {
+    // Record the chosen source and latest matching addition together. In particular, a
+    // shared original can be displayed from one library and sorted by another library.
+    let mut matched = FastMap::default();
+    for (p, provider) in snapshot.providers.iter().enumerate() {
         let Some(scope) = provider_scope(provider, &query.scope) else {
             providers.push(ProviderMatch::Outside);
             continue;
         };
         let id = &provider.registration.library.id;
-        if scope == BrowseScope::All && query.conditions.conditions.is_empty() {
-            if query.scope == WorkspaceScope::All {
-                all_live = true;
-            } else {
-                hashes.extend(
-                    provider
-                        .images
-                        .iter()
-                        .filter(|i| !i.deleted)
-                        .map(|i| i.sha256.as_str()),
-                );
-            }
-            providers.push(ProviderMatch::Live);
-            continue;
-        }
-        let found = if let Some(source) = filters.0.get(id) {
-            source.membership.ids.clone()
+        let membership = if scope == BrowseScope::All && query.conditions.conditions.is_empty() {
+            ProviderMatch::Live
+        } else if let Some(source) = filters.0.get(id) {
+            ProviderMatch::Filtered(source.membership.ids.clone())
         } else {
             let library = reader(&provider.registration.library)?;
             let found = library.provider_matches(
@@ -398,68 +383,56 @@ fn collect_rows(
             if library.provider_revision()? != (provider.list, provider.revision) {
                 return Err(Error::CursorExpired.into());
             }
-            std::sync::Arc::new(found)
+            ProviderMatch::Filtered(std::sync::Arc::new(found))
         };
-        for image_id in found.iter() {
-            if let Some(hash) = snapshot.identity(id, image_id) {
-                hashes.insert(hash.as_str());
+        let mut record = |i, image: &'s ProviderImage| {
+            let source = (p, i);
+            let added = addition_key(&query.scope, provider, image);
+            let (newest, shown) = matched
+                .entry(image.sha256.as_str())
+                .or_insert((added, source));
+            *newest = (*newest).max(added);
+            *shown = (*shown).min(source);
+        };
+        if let ProviderMatch::Filtered(ids) = &membership
+            && ids.len() < provider.images.len() / 8
+        {
+            for id in ids.iter() {
+                if let Some((i, image)) = provider.images.locate(id) {
+                    record(i, image);
+                }
+            }
+        } else {
+            for (i, image) in provider.images.iter().enumerate() {
+                if membership.includes(image) {
+                    record(i, image);
+                }
             }
         }
-        providers.push(ProviderMatch::Filtered(found));
+        providers.push(membership);
     }
-    if !all_live && hashes.is_empty() {
-        return Ok(BrowseResult::new(snapshot.clone(), providers, Vec::new()));
-    }
-    let by_sha = snapshot.by_sha256();
-    let rank = |(p, i): Source| {
-        addition_key(
-            &query.scope,
-            &snapshot.providers[p],
-            &snapshot.providers[p].images[i],
-        )
-    };
-    let candidate = |hash: &str, entries: &[Source]| {
-        if safe && snapshot.adult.contains(hash) {
-            return None;
-        }
-        let mut matching = entries
-            .iter()
-            .copied()
-            .filter(|&(p, i)| providers[p].includes(&snapshot.providers[p].images[i]));
-        let shown = matching.next()?;
-        let newest = matching.map(rank).fold(rank(shown), std::cmp::max);
-        let (p, i) = shown;
-        let image = &snapshot.providers[p].images[i];
-        let set = image.set.as_ref().or_else(|| {
-            entries
-                .iter()
-                .find_map(|&(p, i)| snapshot.providers[p].images[i].set.as_ref())
-        });
-        Some((newest, set, rank(shown), shown))
-    };
-    let mut sorted: Vec<_> = if all_live {
-        by_sha
-            .iter()
-            .filter_map(|(hash, entries)| candidate(hash, entries))
-            .collect()
-    } else {
-        hashes
-            .into_iter()
-            .filter_map(|hash| candidate(hash, &by_sha[hash]))
-            .collect()
-    };
-    let hash = |(p, i): Source| &snapshot.providers[p].images[i].sha256;
-    sorted.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| hash(a.3).cmp(hash(b.3))));
+    let mut sorted: Vec<_> = matched
+        .into_iter()
+        .filter(|(sha, _)| !safe || !snapshot.adult.contains(sha))
+        .collect();
+    sorted.sort_unstable_by(|(a, (a_key, _)), (b, (b_key, _))| {
+        b_key.cmp(a_key).then_with(|| a.cmp(b))
+    });
     let rows = if query.stack_sets {
-        stack(
-            sorted
-                .into_iter()
-                .map(|(_, set, added, source)| (set, added, source)),
-        )
+        stack(sorted.into_iter().map(|(sha, (_, shown @ (p, i)))| {
+            let provider = &snapshot.providers[p];
+            let image = &provider.images[i];
+            let set = image.set.as_ref().or_else(|| {
+                snapshot.by_sha256()[sha]
+                    .iter()
+                    .find_map(|&(p, i)| snapshot.providers[p].images[i].set.as_ref())
+            });
+            (set, addition_key(&query.scope, provider, image), shown)
+        }))
     } else {
         sorted
             .into_iter()
-            .map(|(.., source)| BrowseRow::Image(source))
+            .map(|(_, (_, shown))| BrowseRow::Image(shown))
             .collect()
     };
     Ok(BrowseResult::new(snapshot.clone(), providers, rows))

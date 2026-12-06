@@ -38,6 +38,18 @@ pub(super) fn local_tree(
     catalog: &CatalogInspection,
     library: &str,
 ) -> ConditionTree {
+    let uses_local_tags = tree
+        .conditions
+        .iter()
+        .flat_map(|c| &c.any)
+        .any(|term| match term {
+            Term::Tag { .. } => true,
+            Term::Text { tags, similar, .. } => !tags.is_empty() || !similar.is_empty(),
+            _ => false,
+        });
+    if !uses_local_tags {
+        return tree.clone();
+    }
     let locals = LocalIds::new(catalog, library);
     ConditionTree {
         conditions: tree

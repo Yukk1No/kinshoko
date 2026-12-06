@@ -29,7 +29,8 @@ pub(in crate::workspace) fn shard(key: &str) -> usize {
 impl Images {
     pub(in crate::workspace) fn new(images: Vec<ProviderImage>) -> Self {
         let mut groups = Vec::<Group>::new();
-        let mut sequences = vec![Arc::new(FastMap::default()); 256];
+        let empty = Arc::new(FastMap::default());
+        let mut sequences = vec![empty; 256];
         let len = images.len();
         for (start, image) in images.into_iter().enumerate() {
             let key = wall_index::bucket(image.seq);
@@ -58,9 +59,18 @@ impl Images {
     }
 
     pub(in crate::workspace) fn by_id(&self, id: &str) -> Option<&ProviderImage> {
+        self.locate(id).map(|(_, image)| image)
+    }
+
+    pub(in crate::workspace) fn locate(&self, id: &str) -> Option<(usize, &ProviderImage)> {
         let &seq = self.sequences[shard(id)].get(id)?;
-        let rows = self.group(wall_index::bucket(seq));
-        Some(&rows[rows.binary_search_by(|image| seq.cmp(&image.seq)).ok()?])
+        let key = wall_index::bucket(seq);
+        let group = &self.groups[self.groups.binary_search_by(|g| key.cmp(&g.key)).ok()?];
+        let i = group
+            .rows
+            .binary_search_by(|image| seq.cmp(&image.seq))
+            .ok()?;
+        Some((group.start + i, &group.rows[i]))
     }
 
     pub(in crate::workspace) fn len(&self) -> usize {

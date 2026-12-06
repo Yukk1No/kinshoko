@@ -230,6 +230,38 @@ fn a_patched_inventory_matches_a_full_read_after_every_kind_of_change() {
 }
 
 #[test]
+fn a_rating_edit_shares_the_unchanged_sequence_bucket_with_the_previous_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let library = device.create(&dir.path().join("library"), "A").unwrap();
+    let old = import_shade(dir.path(), &library, 1);
+    let db = raw(&library);
+    let changed = import_shade(dir.path(), &library, 2);
+    db.execute("UPDATE image SET seq=2048 WHERE id=?1", [&changed])
+        .unwrap();
+    let mut catalog = TagCatalog::open(dir.path()).unwrap();
+    let mut workspace = Workspace::open(dir.path()).unwrap();
+    let before = workspace.snapshot(&device, &mut catalog).unwrap();
+    let images = &provider(&before, &library).images;
+    let key = wall_index::bucket(images.by_id(&old).unwrap().seq);
+    assert_ne!(key, wall_index::bucket(images.by_id(&changed).unwrap().seq));
+    library
+        .edit(
+            &[changed],
+            &[ImageEdit::SetRating {
+                rating: ContentRating::General,
+            }],
+        )
+        .unwrap();
+    let (after, patched) = refreshed(&mut workspace, &device, &mut catalog, &library);
+    assert!(patched);
+    assert!(std::ptr::eq(
+        images.group(key),
+        provider(&after, &library).images.group(key)
+    ));
+}
+
+#[test]
 fn a_change_in_one_library_reseals_the_same_bytes_in_an_unchanged_library() {
     let dir = tempfile::tempdir().unwrap();
     let mut device = DeviceLibraries::open(dir.path()).unwrap();
@@ -336,6 +368,59 @@ fn after_a_restart_an_offline_library_stays_sealed_by_another_offline_library() 
             .all(|p| p.registration.unavailable.is_some())
     );
     assert!(snapshot.adult.contains(&shared));
+}
+
+#[test]
+fn newer_offline_facts_expire_a_pending_page_and_unrelated_writes_keep_its_generation() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let root = dir.path().join("b");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let b = device.create(&root, "B").unwrap();
+    import_tile(dir.path(), &a);
+    import_tile(dir.path(), &b);
+    let id = b.info().id.clone();
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let mut workspace = Workspace::open(&app).unwrap();
+    workspace.status(&device, &mut catalog, true).unwrap();
+    workspace.release_readers();
+    drop(b);
+    drop(a);
+    drop(device);
+    std::fs::rename(root, dir.path().join("offline")).unwrap();
+    let device = DeviceLibraries::open(&app).unwrap();
+    let before = workspace.snapshot(&device, &mut catalog).unwrap();
+    let pending = workspace
+        .browse_rows(&device, &mut catalog, &ordinary(), true)
+        .unwrap();
+    let writer = rusqlite::Connection::open(app.join("workspace.sqlite")).unwrap();
+    writer
+        .execute("UPDATE snapshot_generation SET seq=seq+1", [])
+        .unwrap();
+    let confirmed = workspace.snapshot(&device, &mut catalog).unwrap();
+    assert_eq!(before.generation, confirmed.generation);
+
+    let (mut facts, _) = wall_index::offline(&writer, &id).unwrap();
+    facts[0].rating = Some(ContentRating::Explicit);
+    // A writer that stores a whole inventory publishes the newly sealed copy.
+    writer
+        .execute(
+            "UPDATE provider_facts SET images=?1 WHERE library_id=?2",
+            params![serde_json::to_string(&facts).unwrap(), id],
+        )
+        .unwrap();
+    assert!(matches!(
+        workspace.confirm(&device, &mut catalog, pending),
+        Err(CatalogError::Library(Error::CursorExpired))
+    ));
+    assert_eq!(
+        workspace
+            .browse(&device, &mut catalog, &ordinary(), true)
+            .unwrap()
+            .total,
+        0
+    );
 }
 
 #[test]

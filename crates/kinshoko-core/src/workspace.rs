@@ -81,6 +81,7 @@ impl Generation {
 }
 struct Snapshot {
     generation: Generation,
+    observed_revision: String,
     wall_proof: String,
     personal_approx: Vec<crate::approx::PersonalApprox>,
     providers: Vec<std::sync::Arc<Provider>>,
@@ -90,7 +91,6 @@ struct Snapshot {
     scope: crate::library::SafeModeScope,
     /// 有效分级在安全模式范围内的图（原图字节的 SHA-256）：安全模式开启时被封印。
     adult: snapshot::Seals,
-    workspace_version: i64,
     safe_vocabulary: std::sync::OnceLock<Vocabulary>,
     full_vocabulary: std::sync::OnceLock<Vocabulary>,
     safe_management_vocabulary: std::sync::OnceLock<Vocabulary>,
@@ -141,6 +141,7 @@ impl Snapshot {
 /// Cached unavailable tag definitions are never used for browsing or search.
 pub struct Workspace {
     conn: Connection,
+    offline_version: Option<i64>,
     cache: Option<std::sync::Arc<Snapshot>>,
     browse_cache: BrowseCache,
     selections: selection::SelectionStore,
@@ -171,6 +172,7 @@ impl Workspace {
         wall_index::open(&conn)?;
         Ok(Self {
             conn,
+            offline_version: None,
             cache: None,
             browse_cache: BrowseCache::default(),
             selections: Default::default(),
