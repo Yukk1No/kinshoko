@@ -21,7 +21,7 @@ import {
   startBackup,
   errorText,
 } from "../ipc";
-import { Archive, CircleCheck, HardDrive, Library, RotateCcw } from "lucide-react";
+import { Archive, CircleCheck, HardDrive, Library, RotateCcw } from "kubai-icons-react/line";
 import { SettingsGroup, SettingsRow, StatusPill } from "../ui/SettingsList";
 import { WarnIcon } from "../ui/WarnIcon";
 import { Select } from "../ui/Select";
@@ -196,7 +196,7 @@ export function BackupSettings() {
     <section className="backup-settings" aria-label={t("label")}>
       <SettingsGroup label={t("group")}>
         <SettingsRow
-          icon={<HardDrive size={16} />}
+          icon={<HardDrive size={16} strokeWidth={1.75} trigger="none" />}
           title={t("target")}
           meta={plan.target ?? t("noTarget")}
           hint={t("targetHint")}
@@ -211,7 +211,7 @@ export function BackupSettings() {
           </button>
         </SettingsRow>
         <SettingsRow
-          icon={<Archive size={16} />}
+          icon={<Archive size={16} strokeWidth={1.75} trigger="none" />}
           title={t("last")}
           hint={t("lastHint")}
           meta={
@@ -232,7 +232,7 @@ export function BackupSettings() {
           }
         >
           {plan.lastFailure === null && plan.lastSuccess !== null && running === null && (
-            <StatusPill tone="ok" icon={<CircleCheck size={12} aria-hidden="true" />}>
+            <StatusPill tone="ok" icon={<CircleCheck size={12} strokeWidth={2} trigger="none" aria-hidden="true" />}>
               {t("done")}
             </StatusPill>
           )}
@@ -246,7 +246,7 @@ export function BackupSettings() {
           </button>
         </SettingsRow>
         <SettingsRow
-          icon={<Library size={16} />}
+          icon={<Library size={16} strokeWidth={1.75} trigger="none" />}
           title={t("scope")}
           meta={
             currentPreview ? t("estimate", { size: formatBytes(currentPreview.estimate.totalBytes) }) : t("estimating")
@@ -366,7 +366,7 @@ function RestoreView({ onError }: { onError: (error: unknown) => void }) {
 
   return (
     <SettingsRow
-      icon={<RotateCcw size={16} />}
+      icon={<RotateCcw size={16} strokeWidth={1.75} trigger="none" />}
       title={t("title")}
       hint={t("hint")}
       className="backup-restore"

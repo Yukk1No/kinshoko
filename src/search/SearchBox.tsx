@@ -8,7 +8,7 @@ import type { TagLabel } from "../bindings/TagLabel";
 import type { TermInput } from "../bindings/TermInput";
 import type { ReactNode } from "react";
 import { Popover } from "@base-ui/react/popover";
-import { Ban, Search, X } from "lucide-react";
+import { Ban, Search, X } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Combobox, Highlight, type ComboboxOption } from "../ui/Combobox";
 import { ExactToggle } from "./ExactToggle";
@@ -96,7 +96,7 @@ export const SearchBox = memo(function SearchBox({
     ? [
         {
           id: "text",
-          icon: <Search size={14} />,
+          icon: <Search size={14} strokeWidth={1.75} trigger="none" />,
           label: t("findText", { text: query }),
           term: { kind: "text", text: query, dismissed: [] },
         },
@@ -217,12 +217,15 @@ export const SearchBox = memo(function SearchBox({
                       <MenuPopup label={t("dismiss.label")}>
                         <MenuLabel>{t("dismiss.prompt", { name: tagName(similar.tag) })}</MenuLabel>
                         <MenuItem
-                          icon={<X size={16} strokeWidth={1.75} />}
+                          icon={<X size={16} strokeWidth={1.75} trigger="parent" />}
                           onClick={() => dismissOnce({ condition: i, term: place, similar })}
                         >
                           {t("dismiss.once")}
                         </MenuItem>
-                        <MenuItem icon={<Ban size={16} strokeWidth={1.75} />} onClick={() => dismissForever(similar)}>
+                        <MenuItem
+                          icon={<Ban size={16} strokeWidth={1.75} trigger="parent" />}
+                          onClick={() => dismissForever(similar)}
+                        >
                           {t("dismiss.forever")}
                         </MenuItem>
                       </MenuPopup>
@@ -249,20 +252,22 @@ export const SearchBox = memo(function SearchBox({
           className="k-token-action is-20 is-condition-action"
           aria-label={c.negate ? t("include") : t("exclude")}
           aria-pressed={c.negate}
+          data-kubai-trigger
           onClick={() => toggle(i)}
         >
-          <Ban size={14} strokeWidth={1.75} aria-hidden="true" />
+          <Ban size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
         </button>
         <button
           type="button"
           className="k-token-action is-20 is-condition-action"
           aria-label={t("remove")}
+          data-kubai-trigger
           onClick={() => {
             remove(i);
             if (last) field.current?.focus();
           }}
         >
-          <X size={14} strokeWidth={1.75} aria-hidden="true" />
+          <X size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
         </button>
       </li>
     );
@@ -271,7 +276,7 @@ export const SearchBox = memo(function SearchBox({
   const hiddenCount = Math.max(input.conditions.length - fit, 0);
   return (
     <div className="search" ref={root}>
-      <Search className="search-icon" size={16} aria-hidden="true" />
+      <Search className="search-icon" size={16} strokeWidth={1.75} trigger="none" aria-hidden="true" />
       <ul className="search-chips" aria-label={t("conditions")}>
         {hiddenCount > 0 && (
           <li className="search-more">

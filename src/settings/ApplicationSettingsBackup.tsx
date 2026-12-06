@@ -7,7 +7,7 @@ import {
   pickApplicationSettings,
   previewApplicationSettings,
 } from "../ipc";
-import { Settings2 } from "lucide-react";
+import { Sliders } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { useToast } from "../ui/Toast";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
@@ -77,7 +77,7 @@ export function ApplicationSettingsBackup({
     <section className="application-settings-backup" aria-label={t("label")}>
       <SettingsGroup label={t("group")}>
         <SettingsRow
-          icon={<Settings2 size={16} />}
+          icon={<Sliders size={16} strokeWidth={1.75} trigger="none" />}
           title={t("title")}
           hint={t("hint")}
           below={
