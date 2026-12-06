@@ -10,7 +10,7 @@ pub(super) fn ext(format: ImageFormat) -> &'static str {
     }
 }
 
-pub(in crate::library) fn sha256_hex(bytes: &[u8]) -> String {
+fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -121,7 +121,10 @@ pub(super) enum MergeSource {
 impl MergeSource {
     /// 重新取字节，并核对仍是准备时那份内容。重读原文件时与准备线程一样先占用读取预算，
     /// 调用方持有返回的占用直到暂存完。
-    fn bytes(self, sha: &str) -> Result<(Vec<u8>, Option<BudgetPermit>), ImportItemError> {
+    pub(super) fn bytes(
+        self,
+        sha: &str,
+    ) -> Result<(Vec<u8>, Option<BudgetPermit>), ImportItemError> {
         let (bytes, permit) = match self {
             MergeSource::Bytes(bytes) => (bytes, None),
             MergeSource::File(path) => {
@@ -165,7 +168,7 @@ pub(super) struct Derivatives {
 }
 
 impl Derivatives {
-    fn store(&self, inner: &Inner, sha: &str) {
+    pub(super) fn store(&self, inner: &Inner, sha: &str) {
         if let Some(placeholder) = &self.placeholder {
             let _ = thumbnail::store_placeholder(inner, sha, placeholder);
         }
@@ -178,7 +181,8 @@ impl Derivatives {
 impl Prepared {
     /// 不再提交（任务取消）：撤回暂存文件。还没有 pending 记录，不需要别的善后。
     pub(super) fn discard(self, inner: &Inner) {
-        if let Prepared::Staged { pending, .. } = self {
+        if let Prepared::Staged { mut pending, .. } = self {
+            pending.staging_file.take();
             let _ = std::fs::remove_file(inner.root.join(&pending.staging_path));
         }
     }
@@ -372,52 +376,7 @@ pub(super) fn prepare(
 
 /// 按顺序提交准备好的一项，再保存占位图与网格缩略图。提交前再次核对保存目标。
 pub(super) fn complete(inner: &Inner, prepared: Prepared) -> (ImportOutcome, bool) {
-    let (result, derivatives, sha) = match prepared {
-        Prepared::Done(outcome, list_changed) => return (outcome, list_changed),
-        Prepared::Merge {
-            record,
-            source,
-            derivatives,
-        } => {
-            let sha = record.sha.clone();
-            let (committed, record) = timed(|s| &mut s.commit, || commit_merge(inner, record));
-            let result = match committed {
-                Ok(outcome) => outcome,
-                // 准备之后、提交之前同内容的原图被永久删除：按新图重新暂存并发布。
-                Err(Error::MergeTargetGone) => match source
-                    .bytes(&record.sha)
-                    .and_then(|(bytes, _read)| stage(inner, &bytes, &record))
-                {
-                    Ok(pending) => timed(
-                        |s| &mut s.commit,
-                        || publish_and_commit(inner, record, pending),
-                    ),
-                    Err(reason) => (ImportOutcome::read_failed(reason), false),
-                },
-                Err(e) => (
-                    ImportOutcome::read_failed(ImportItemError::WriteFailed(e)),
-                    false,
-                ),
-            };
-            (result, derivatives, sha)
-        }
-        Prepared::Staged {
-            record,
-            pending,
-            derivatives,
-        } => {
-            let sha = record.sha.clone();
-            // 按提交顺序命中：这一项已暂存、还没有 pending 记录（后面的项可能也已暂存）。
-            fault::hit(fault::IMPORT_AFTER_STAGING);
-            let result = timed(
-                |s| &mut s.commit,
-                || publish_and_commit(inner, record, pending),
-            );
-            (result, derivatives, sha)
-        }
-    };
-    if result.0.image_id().is_some() {
-        timed(|s| &mut s.placeholder, || derivatives.store(inner, &sha));
-    }
-    result
+    complete_batch(inner, vec![prepared])
+        .pop()
+        .expect("one import result")
 }

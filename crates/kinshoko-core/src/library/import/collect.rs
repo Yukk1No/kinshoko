@@ -110,3 +110,58 @@ fn walk(
         Ok(_) => files.push(path.to_path_buf()),
     }
 }
+
+/// Collect a contiguous prefix of ready inputs; out-of-order preparations wait for their turn.
+pub(super) fn collect_batch(
+    results: &std::sync::mpsc::Receiver<(usize, Prepared)>,
+    waiting: &mut std::collections::BTreeMap<usize, Prepared>,
+    committed: usize,
+    total: usize,
+    window: usize,
+) -> Vec<Prepared> {
+    let mut batch = Vec::new();
+    let mut bytes = 0_u64;
+    let limit = if total <= IMMEDIATE_ITEMS {
+        1
+    } else {
+        BATCH_ITEMS.min(window)
+    };
+    let mut started = Instant::now();
+    while batch.len() < limit && committed + batch.len() < total {
+        let index = committed + batch.len();
+        if let Some(item) = waiting.remove(&index) {
+            let size = match &item {
+                Prepared::Done(..) => 0,
+                Prepared::Merge { record, .. } | Prepared::Staged { record, .. } => {
+                    record.size as u64
+                }
+            };
+            if !batch.is_empty() && bytes.saturating_add(size) > BATCH_BYTES {
+                waiting.insert(index, item);
+                break;
+            }
+            if batch.is_empty() {
+                started = Instant::now();
+            }
+            bytes = bytes.saturating_add(size);
+            batch.push(item);
+            if started.elapsed() >= BATCH_WAIT || bytes >= BATCH_BYTES {
+                break;
+            }
+        } else {
+            let next = if batch.is_empty() {
+                results.recv().ok()
+            } else {
+                let Some(left) = BATCH_WAIT.checked_sub(started.elapsed()) else {
+                    break;
+                };
+                results.recv_timeout(left).ok()
+            };
+            let Some((index, item)) = next else {
+                break;
+            };
+            waiting.insert(index, item);
+        }
+    }
+    batch
+}
