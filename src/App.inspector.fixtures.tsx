@@ -4,9 +4,10 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
-import { appStartup } from "./App.fixtures";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
 import type { WorkspaceSource } from "./bindings/WorkspaceSource";
+import type { CommandMap } from "./bindings/commands";
+import type { OpenInKinshoko } from "./bindings/OpenInKinshoko";
 import { fakeBackend, shellSettings } from "./test/backend";
 
 export const libraries = [
@@ -39,18 +40,46 @@ const wallCards = [
 ];
 const outside = card("out", source("L1", "e1"), source("L2", "e2"));
 
-type Args = Record<string, string>;
+type OverridableCommand =
+  | "change_setting"
+  | "shell_settings"
+  | "workspace_browse"
+  | "workspace_resolve"
+  | "workspace_status";
+type OverrideHandler<K extends OverridableCommand> = (
+  args: CommandMap[K]["args"],
+) => CommandMap[K]["reply"] | Promise<CommandMap[K]["reply"]> | undefined;
 /** 用例改写的回答，按命令名；返回 `undefined` 时照下面的默认回答。 */
-export type Override = Record<string, (args: Args) => unknown>;
+export type Override = { [K in OverridableCommand]?: OverrideHandler<K> };
+
+function installOverride<K extends OverridableCommand>(
+  backend: ReturnType<typeof fakeBackend.typed>,
+  command: K,
+  fallback: (args: CommandMap[K]["args"]) => CommandMap[K]["reply"] | Promise<CommandMap[K]["reply"]>,
+  override: Override[K],
+) {
+  if (!override) return;
+  const custom = override;
+  backend.on(command, async (args) => {
+    const answer = await custom(args);
+    return answer === undefined ? fallback(args) : answer;
+  });
+}
 
 export function backend(override: Override = {}, shown = true) {
-  const state = { cards: wallCards, open: null as unknown, shown, reads: [] as string[] };
+  const state = { cards: wallCards, open: null as OpenInKinshoko | null, shown, reads: [] as string[] };
   const view = () => shellSettings({ viewerBackground: "mid", inspectorOpen: state.shown });
-  const replies: Override = {
-    safe_mode: () => false,
-    registered_libraries: () => libraries,
-    workspace_status: () => status,
-    workspace_directories: () => ({
+  const browse = () => ({ cards: state.cards, total: state.cards.length, nextCursor: null, status });
+  const resolveSearch = () => ({ conditions: [] });
+  const changeSetting: (args: CommandMap["change_setting"]["args"]) => ReturnType<typeof view> = ({ change }) => {
+    if (change.kind === "inspectorOpen") state.shown = change.open;
+    return view();
+  };
+  const backend = fakeBackend.typed({
+    safe_mode: false,
+    registered_libraries: libraries,
+    workspace_status: status,
+    workspace_directories: {
       status,
       registrationOrder: [],
       providers: libraries.map((registration) => ({
@@ -59,12 +88,13 @@ export function backend(override: Override = {}, shown = true) {
         unassigned: 0,
         descendants: {},
       })),
-    }),
-    workspace_tag_groups: () => [],
-    import_tasks: () => [],
-    reference_groups: () => [],
-    workspace_candidates: () => [],
-    workspace_browse: () => ({ cards: state.cards, total: state.cards.length, nextCursor: null, status }),
+    },
+    workspace_tag_groups: [],
+    import_tasks: [],
+    reference_groups: [],
+    workspace_candidates: [],
+    workspace_browse: browse,
+    workspace_resolve: resolveSearch,
     workspace_card: (args) =>
       args.imageId === "m2"
         ? card("both", source("L2", "m2"), source("L1", "m1"))
@@ -84,36 +114,29 @@ export function backend(override: Override = {}, shown = true) {
         note: { manual: null, sources: [] },
         deletedAt: null,
         versions: { previous: null, newer: [] },
+        taggingFailure: null,
         rating: { imageId: args.imageId, suggested: null, manual: null, effective: null },
       };
     },
     catalog_image_tags: (args) => ({ image: { imageId: args.imageId, tags: [], rejected: [] }, identities: [] }),
-    workspace_sidebar: () => ({ all: 1, trash: 0, folders: [] }),
+    workspace_sidebar: { all: 1, trash: 0, folders: [] },
     take_open_request: () => {
       const next = state.open;
       state.open = null;
       return next;
     },
-    // 启动时取走留给主窗口的收集请求：没有。
-    ...appStartup,
-    tagging_status: () => ({ state: "starting" }),
+    take_collection_request: null,
+    tagging_status: { state: "starting" },
     shell_settings: view,
-    "change_setting:inspectorOpen": (args) => {
-      state.shown = (args as unknown as { open: boolean }).open;
-      return view();
-    },
-    app_info: () => ({ productName: "Kinshoko", version: "1" }),
-    // 没有上次打开的图库要接着打开。
-    current_library: () => null,
-  };
-  for (const [command, reply] of Object.entries(override)) {
-    const fallback = replies[command];
-    replies[command] = (args) => {
-      const answer = reply(args);
-      return answer !== undefined ? answer : (fallback?.(args) ?? null);
-    };
-  }
-  fakeBackend(replies);
+    change_setting: changeSetting,
+    app_info: { productName: "Kinshoko", version: "1" },
+    current_library: null,
+  });
+  installOverride(backend, "shell_settings", view, override.shell_settings);
+  installOverride(backend, "change_setting", changeSetting, override.change_setting);
+  installOverride(backend, "workspace_browse", browse, override.workspace_browse);
+  installOverride(backend, "workspace_resolve", resolveSearch, override.workspace_resolve);
+  installOverride(backend, "workspace_status", () => status, override.workspace_status);
   return state;
 }
 

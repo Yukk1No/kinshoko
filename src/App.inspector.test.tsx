@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import { doubleClick } from "./App.fixtures";
+import type { ShellSettingsView } from "./bindings/ShellSettingsView";
 import { shellSettings } from "./test/backend";
 import { resize } from "./test/platform";
 import {
@@ -142,8 +143,8 @@ describe("选择变化时", () => {
   });
 
   it("启动时的设置回得晚，也不把画师刚开的面板盖回关着", async () => {
-    let answer: (view: unknown) => void = () => {};
-    const late = new Promise((done) => {
+    let answer: (view: ShellSettingsView) => void = () => {};
+    const late = new Promise<ShellSettingsView>((done) => {
       answer = done;
     });
     backend({ shell_settings: () => late }, false);
@@ -160,7 +161,7 @@ describe("选择变化时", () => {
 
   it("亲手开过面板后，设置页交来的新快照（例如恢复备份）照样改面板的开合", async () => {
     const view = shellSettings({ viewerBackground: "mid", inspectorOpen: false });
-    await start({ "change_setting:autostart": () => view }, false);
+    await start({ change_setting: ({ change }) => (change.kind === "autostart" ? view : undefined) }, false);
     fireEvent.keyDown(document.body, { key: "i" });
     expect(opened()).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "设置" }));

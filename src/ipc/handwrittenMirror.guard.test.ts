@@ -174,8 +174,6 @@ const INVALIDATE_ONLY_LISTEN_ALLOWLIST: Record<string, string> = {
   "state/artistDirectory.ts":
     "画师目录：按推送里的账号与版本号只失效该账号、比手里旧的键，并记下设置代次与订阅期给写入回执比对，主题不带内容",
   "library/SelectionBar.tsx": "工作区侧栏镜像，SelectionBar 正在 #1040 里改，合入后迁入 src/state 并改 topics",
-  "state/desk.ts":
-    "参考组三个镜像经 onReferenceGroupsChanged 失效：DeskGroupsPanel 的四份测试替换这个函数来驱动变化并数订阅数，测试改发事件后换成 topics",
   "state/subscriptions.ts": "已收账本：比较订阅状态前后两份内容（收完一轮、新图数变化）才失效，主题不带内容",
   "state/tagCatalog.ts": "旧名称计划：按事件种类与登记表内容决定是否重读，并合并连续变化（#142），主题不带内容",
 };

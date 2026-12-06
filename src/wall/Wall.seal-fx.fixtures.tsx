@@ -42,7 +42,7 @@ export function installSealFx() {
     fx.book.className = "rail-btn seal-book";
     document.body.appendChild(fx.book);
     mockConvertFileSrc("windows");
-    fakeBackend({
+    fakeBackend.typed({
       workspace_browse: () => {
         return new Promise<WorkspacePage>((resolve) => {
           fx.resolvers.push((page) => resolve({ ...page, status: { revision: "r", libraries: [] } }));

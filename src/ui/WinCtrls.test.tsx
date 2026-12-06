@@ -1,17 +1,38 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { fakeBackend } from "../test/backend";
 import { WinCtrls } from "./WinCtrls";
 
-let backend: FakeBackend;
 let maximized: boolean;
-/** 发出过的命令名，按先后。 */
-const calls = () => backend.calls().map((call) => call.command);
+let invoked: string[];
+/** 调用过的窗口接口，按先后。 */
+const calls = () => invoked;
 function serve() {
   maximized = false;
-  backend = fakeBackend({ is_maximized: () => maximized, minimize: null, toggle_maximize: null, close: null });
+  invoked = [];
+  // Tauri 自带的窗口接口不在应用 CommandMap 里；逐条替换窗口对象的方法，假后端只提供事件循环。
+  fakeBackend.typed();
+  const win = getCurrentWindow();
+  vi.spyOn(win, "isMaximized").mockImplementation(() => Promise.resolve(maximized));
+  vi.spyOn(win, "minimize").mockImplementation(() => {
+    invoked.push("minimize");
+    return Promise.resolve();
+  });
+  vi.spyOn(win, "toggleMaximize").mockImplementation(() => {
+    invoked.push("toggle_maximize");
+    return Promise.resolve();
+  });
+  vi.spyOn(win, "close").mockImplementation(() => {
+    invoked.push("close");
+    return Promise.resolve();
+  });
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 it("最小化、最大化与关闭调用主窗口自己的窗口接口", async () => {
   serve();

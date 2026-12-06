@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, vi } from "vitest";
 import { act, render, within } from "@testing-library/react";
-import { type Args, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { WorkspacePane } from "./WorkspacePane";
 import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -56,15 +56,13 @@ export const arrow = (id: string) =>
 export const expanded = (id: string) => arrow(id).getAttribute("aria-expanded") === "true";
 export const inA = (local: BrowseScope): WorkspaceScope => ({ kind: "library", libraryId: "A", scope: local });
 /** 目录读取的回答：留在 `pending` 里，由测试放出。 */
-export const directories = (args: Args) =>
-  new Promise<WorkspaceDirectories>((resolve, reject) =>
-    pending.push({ safeMode: args.safeMode as boolean, resolve, reject }),
-  );
+export const directories = (args: { safeMode: boolean }) =>
+  new Promise<WorkspaceDirectories>((resolve, reject) => pending.push({ safeMode: args.safeMode, resolve, reject }));
 beforeEach(() => {
   pending = [];
   props.onScope.mockClear();
   props.onError.mockClear();
-  fakeBackend({ workspace_directories: directories });
+  fakeBackend.typed({ workspace_directories: directories });
 });
 afterEach(() => {
   vi.useRealTimers();

@@ -9,14 +9,12 @@ import {
   desktopMenu,
   onCaptureHistory,
   onDesktopMenu,
-  onReferenceGroupsChanged,
   referenceGroup,
   referenceGroups,
 } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
 
 // 桌面参考组、截图历史与钉图菜单的后端镜像（#147 S12-b 从 desktop/ 集中到这里）。
-// 参考组几个镜像仍经 `onReferenceGroupsChanged` 挂事件：桌面面板的测试替换这个函数来驱动变化。
 
 export const DESK_KEY = "desk-reference-groups";
 
@@ -26,7 +24,7 @@ export const DESK_KEY = "desk-reference-groups";
  */
 export const deskMirror = createBackendMirror<typeof DESK_KEY, DeskLists>({
   read: () => deskReferenceGroups(),
-  listen: (invalidate) => onReferenceGroupsChanged(() => invalidate(DESK_KEY)),
+  topics: ["reference-groups"],
 });
 
 export const CAPTURE_HISTORY_KEY = "capture-history";
@@ -42,13 +40,13 @@ export const REFERENCE_GROUPS_KEY = "reference-groups";
 /** 参考组名单的共享后端镜像（#778）：图标轨角标继续用 `referenceGroups()` 的全部名单计数。 */
 export const referenceGroupsMirror = createBackendMirror<typeof REFERENCE_GROUPS_KEY, GroupSummary[]>({
   read: () => referenceGroups(),
-  listen: (invalidate) => onReferenceGroupsChanged(() => invalidate(REFERENCE_GROUPS_KEY)),
+  topics: ["reference-groups"],
 });
 
 /** 桌面上一个参考组的成员视图，按参考组 id 建键；事件不带成员真相，失效后重读。 */
 export const deskGroupViewMirror = createBackendMirror<string, ReferenceGroupView>({
   read: (groupId) => referenceGroup(groupId),
-  listen: (invalidate) => onReferenceGroupsChanged(() => invalidate()),
+  topics: ["reference-groups"],
 });
 
 export const DESKTOP_MENU_KEY = "desktop-menu";
