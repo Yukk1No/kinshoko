@@ -98,25 +98,42 @@ pub struct PixivAccount {
     refreshing: Mutex<()>,
 }
 
+/// 打开 pixiv 登录时发生的本地清理问题；登录本身仍按可读状态继续。
+pub struct OpenedAccount {
+    pub account: PixivAccount,
+    /// 旧明文临时文件删不掉。只带系统错误，不带文件内容；下一次打开会重试。
+    pub temporary_cleanup_error: Option<io::Error>,
+}
+
 impl PixivAccount {
     /// 读 `dir/pixiv-account.json`；没有或读不懂时为未登录。旧明文格式在这里迁移成加密格式。
     pub fn open(dir: &Path, enabled: bool) -> PixivAccount {
+        Self::open_with_report(dir, enabled).account
+    }
+
+    /// 同 [`Self::open`]，同时把旧明文临时文件的清理失败交给应用壳记录。
+    pub fn open_with_report(dir: &Path, enabled: bool) -> OpenedAccount {
         let path = dir.join(FILE);
         // 旧版本崩溃可能留下明文临时文件；它不是可恢复的登录状态，打开时清掉。
-        let _ = fs::remove_file(tmp_path(&path));
+        // 删不掉不读内容、不记 token：交出不含内容的系统错误，下一次打开再试。
+        let tmp = tmp_path(&path);
+        let temporary_cleanup_error = remove_if_present(&tmp).err();
         let saved = read(&path);
-        PixivAccount {
-            path,
-            state: Mutex::new(State {
-                epoch: RequestEpoch {
-                    account: 0,
-                    enabled: 0,
-                },
-                enabled,
-                saved,
-                session: None,
-            }),
-            refreshing: Mutex::default(),
+        OpenedAccount {
+            account: PixivAccount {
+                path,
+                state: Mutex::new(State {
+                    epoch: RequestEpoch {
+                        account: 0,
+                        enabled: 0,
+                    },
+                    enabled,
+                    saved,
+                    session: None,
+                }),
+                refreshing: Mutex::default(),
+            },
+            temporary_cleanup_error,
         }
     }
 
@@ -157,10 +174,10 @@ impl PixivAccount {
         state.epoch.account += 1;
         state.saved = None;
         state.session = None;
+        let tmp_path = tmp_path(&self.path);
         let account = remove_if_present(&self.path);
-        let tmp = remove_if_present(&tmp_path(&self.path));
-        account?;
-        tmp
+        let tmp = remove_if_present(&tmp_path);
+        combine_removals([(&self.path, account), (&tmp_path, tmp)])
     }
 
     pub fn set_enabled(&self, enabled: bool) {
@@ -291,6 +308,19 @@ fn remove_if_present(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
+    }
+}
+
+/// 退出登录时主文件与临时文件各自尝试；两个都失败时把两个原因都带回去。
+fn combine_removals<const N: usize>(removals: [(&Path, io::Result<()>); N]) -> io::Result<()> {
+    let failed: Vec<String> = removals
+        .into_iter()
+        .filter_map(|(path, result)| result.err().map(|e| format!("{}: {e}", path.display())))
+        .collect();
+    match failed.len() {
+        0 => Ok(()),
+        1 => Err(io::Error::other(failed.into_iter().next().unwrap())),
+        _ => Err(io::Error::other(failed.join("; "))),
     }
 }
 

@@ -25,6 +25,18 @@ pub struct AppData {
     _instance: Option<std::fs::File>,
 }
 
+impl AppData {
+    /// 命令入口测试把数据根换到临时目录。
+    #[cfg(test)]
+    pub(crate) fn for_test(root: &Path) -> AppData {
+        AppData {
+            dirs: DataDirs::resolve(Path::new("."), Some(root.to_path_buf())),
+            migration_problem: None,
+            _instance: None,
+        }
+    }
+}
+
 /// 解析数据根目录、确认可写，需要时把旧数据迁过来。数据根目录不可写时返回给画师看的说明，
 /// 不换到别处；迁移失败时本次运行用旧位置、下次启动重试（ADR-0009）。说明按界面语言写。
 pub fn prepare() -> Result<AppData, String> {

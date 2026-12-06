@@ -127,12 +127,14 @@ pub(crate) fn synchronize_enabled<R: Runtime>(app: &AppHandle<R>, on: bool) {
 }
 
 /// 启动时：打开订阅记录、开始检查线程，并跟着安全模式更新托盘上的数量。
-pub fn manage(app: &AppHandle) {
+pub fn manage<R: Runtime>(app: &AppHandle<R>) {
     let dir = crate::data_dirs::app_data(app)
         .device()
         .join("subscriptions");
-    if dir.join("pixiv-webview.remove").exists() {
-        remove_login_profile(&dir);
+    if dir.join("pixiv-webview.remove").exists()
+        && let Err(e) = remove_login_profile(&dir)
+    {
+        crate::run_log::warn("清理 pixiv 登录窗口数据失败，下次启动重试", e);
     }
     let pacers = Arc::new(Pacers::default());
     let images = PixivImages::new(
@@ -142,6 +144,13 @@ pub fn manage(app: &AppHandle) {
     if let Err(error) = images.finish_cache_purge() {
         eprintln!("pixiv image cache purge remains pending: {error}");
     }
+    // 凭据迁移不依赖订阅记录：数据库坏了也不能把旧明文留在磁盘。
+    let subscriptions_on = enabled(app);
+    let opened_account = PixivAccount::open_with_report(&dir, subscriptions_on);
+    if let Some(e) = &opened_account.temporary_cleanup_error {
+        crate::run_log::warn("清理 pixiv 临时凭据失败，下次启动重试", e);
+    }
+    let account = Arc::new(opened_account.account);
     let store = match Store::open(&dir) {
         Ok(store) => Arc::new(store),
         Err(e) => {
@@ -149,8 +158,6 @@ pub fn manage(app: &AppHandle) {
             return;
         }
     };
-    let subscriptions_on = enabled(app);
-    let account = Arc::new(PixivAccount::open(&dir, subscriptions_on));
     let directory = Arc::new(ArtistDirectory::new(store.clone(), account.clone()));
     let requests = Arc::new(PixivRequests::new(
         account.clone(),
@@ -239,7 +246,7 @@ fn publish<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// 检查线程。
-fn run(app: &AppHandle) {
+fn run<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<SubscriptionState>();
     if let Err(error) = state.images.recover_cache() {
         eprintln!("pixiv image cache recovery remains pending: {error}");
@@ -260,7 +267,7 @@ fn run(app: &AppHandle) {
 }
 
 /// 一轮：查到期的订阅，返回睡多久。开关关着、没有订阅或没登录时不联网，等下一次唤醒。
-fn round(app: &AppHandle, state: &SubscriptionState, check_all: bool) -> Duration {
+fn round<R: Runtime>(app: &AppHandle<R>, state: &SubscriptionState, check_all: bool) -> Duration {
     let Ok(epoch) = state.account.request_epoch() else {
         return MAX_SLEEP;
     };
@@ -300,8 +307,8 @@ fn round(app: &AppHandle, state: &SubscriptionState, check_all: bool) -> Duratio
     })
 }
 
-fn check_each(
-    app: &AppHandle,
+fn check_each<R: Runtime>(
+    app: &AppHandle<R>,
     state: &SubscriptionState,
     due: &[Subscription],
     epoch: RequestEpoch,
@@ -338,9 +345,9 @@ fn check_each(
 }
 
 /// 收进资料库：按订阅选的资料库，放在未归类。
-struct Libraries(AppHandle);
+struct Libraries<R: Runtime>(AppHandle<R>);
 
-impl Destination for Libraries {
+impl<R: Runtime> Destination for Libraries<R> {
     fn import(
         &self,
         library_id: &str,
@@ -475,3 +482,5 @@ pub async fn subscription_mark_seen(app: AppHandle) -> Result<(), CommandError> 
 
 #[cfg(test)]
 mod command_event_tests;
+#[cfg(test)]
+mod startup_tests;

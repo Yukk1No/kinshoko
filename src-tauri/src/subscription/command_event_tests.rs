@@ -133,6 +133,50 @@ fn logout_does_not_commit_when_the_forget_everyone_marker_cannot_be_written() {
     assert_blocking_action("subscription::login::logout");
 }
 
+/// 退出时旧明文临时文件被占住：账号文件与 cookie 仍要各自尝试删除；解除占用后下次打开再试。
+#[cfg(windows)]
+#[test]
+fn logout_cleans_the_login_profile_even_when_the_plaintext_tmp_file_cannot_be_deleted() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    let fixture = fixture();
+    let subscription_dir = fixture._dir.path().join("subscriptions");
+    let account_file = subscription_dir.join("pixiv-account.json");
+    let tmp = subscription_dir.join("pixiv-account.json.tmp");
+    std::fs::write(&tmp, r#"{"refreshToken":"legacy-secret"}"#).unwrap();
+    let profile = subscription_dir.join("pixiv-webview");
+    std::fs::create_dir_all(profile.join("Default")).unwrap();
+    std::fs::write(profile.join("Default").join("Cookies"), "login cookie").unwrap();
+    let hold = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .open(&tmp)
+        .unwrap();
+
+    let failed = tauri::async_runtime::block_on(login::logout(&fixture.handle()));
+
+    assert!(failed.is_err());
+    assert_eq!(fixture.account.state(), LoginState::LoggedOut);
+    assert!(!account_file.exists());
+    assert!(tmp.exists());
+    assert!(
+        !profile.exists(),
+        "temporary account cleanup failure must not skip cookie cleanup"
+    );
+
+    let reopened = PixivAccount::open_with_report(&subscription_dir, true);
+    assert!(reopened.temporary_cleanup_error.is_some());
+    assert!(
+        tmp.exists(),
+        "a locked plaintext temporary file cannot be removed yet"
+    );
+    drop(reopened);
+    drop(hold);
+    let _retried = PixivAccount::open(&subscription_dir, true);
+    assert!(!tmp.exists(), "the next startup retries temporary cleanup");
+}
+
 fn assert_blocking_action(fragment: &str) {
     let actions = crate::blocking::blocking_actions_for_test();
     assert!(
