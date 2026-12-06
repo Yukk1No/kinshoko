@@ -235,7 +235,14 @@ fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
         grant,
         display,
     };
-    let window = overlay::acquire(app, true)?;
+    let workspace = crate::library::workspace_session(app);
+    let current = || workspace.is_grant_current(&grant) && read(app, |s| s.preparing(token));
+    // Keep ownership of window placement until this frame has been published.
+    let slot = state(app).capture_overlay.claim_for(current)?;
+    let window = slot.window(app, true)?;
+    if !current() {
+        return Err(expired());
+    }
     super::timing("window.built");
     // 窗口让出显示器最下面一行，免得被当成全屏程序（#230，ADR 0011）；冻结屏幕仍是整台显示器，
     // 拖到最下面时选区补上这一行（页面的 `reachEdges`）。
@@ -255,21 +262,20 @@ fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
     if !pending.display.fits(&window) {
         return Err(overlay::moved());
     }
-    let frozen = transition(app, |s| {
-        s.frozen(
-            pending,
-            crate::library::workspace_session(app).is_grant_current(&grant),
-        )
-    });
-    if frozen.is_err() {
-        return Err(CommandError::new(
-            ErrorKind::CaptureSessionExpired,
-            "截图会话已失效，请重新框选",
-        ));
-    }
+    transition(app, |s| {
+        s.frozen(pending, workspace.is_grant_current(&grant))
+    })
+    .map_err(|_| expired())?;
     // 复用的页面早已载入：通知它取这次的冻结屏幕。新建的页面载入时自己会取。
     window_events::send(app, WindowRequest::CaptureSession).map_err(CommandError::system)?;
     Ok(())
+}
+
+fn expired() -> CommandError {
+    CommandError::new(
+        ErrorKind::CaptureSessionExpired,
+        "截图会话已失效，请重新框选",
+    )
 }
 
 /// 框选途中安全模式变了：这次截图作废。

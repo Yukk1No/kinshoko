@@ -83,15 +83,18 @@ impl Session {
         }
     }
 
-    /// 抓屏完成：仍是 `Preparing{token}` 且 `grant_current` 时转 `Selecting`，调用方随后摆窗口、通知页面。
+    pub(super) fn preparing(&self, token: &str) -> bool {
+        matches!(self, Self::Preparing { token: owner } if owner == token)
+    }
+
+    /// Publish only after the owner has positioned the shared window.
     /// 否则 `Expired`，状态不变；调用方照旧走失败路径（`end`）。
     pub(super) fn frozen(&mut self, pending: Pending, grant_current: bool) -> Result<(), Expired> {
-        match self {
-            Session::Preparing { token } if *token == pending.token && grant_current => {
-                *self = Session::Selecting(pending);
-                Ok(())
-            }
-            _ => Err(Expired),
+        if self.preparing(&pending.token) && grant_current {
+            *self = Session::Selecting(pending);
+            Ok(())
+        } else {
+            Err(Expired)
         }
     }
 

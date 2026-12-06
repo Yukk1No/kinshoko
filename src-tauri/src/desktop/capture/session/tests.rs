@@ -384,3 +384,35 @@ fn losing_the_window_releases_selection_but_preserves_a_grab_or_commit_in_flight
         assert_eq!(active.start("another"), StartEffect::Nothing);
     }
 }
+
+#[test]
+fn a_revoked_grab_waiting_to_place_cannot_move_the_new_selection() {
+    use super::super::Overlay;
+    let fx = Fixture::new();
+    let window = Overlay::default();
+    let capture = Mutex::new(preparing("old"));
+    transition_in(&capture, |s| {
+        s.reset();
+        s.start("new")
+    });
+    let new_slot = window
+        .claim_for(|| read_in(&capture, |s| s.preparing("new")))
+        .unwrap();
+    let (arrived, wait) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let stale = scope.spawn(|| {
+            arrived.send(()).unwrap();
+            window
+                .claim_for(|| read_in(&capture, |s| s.preparing("old")))
+                .is_ok()
+        });
+        wait.recv().unwrap();
+        transition_in(&capture, |s| s.frozen(fx.pending("new"), true)).unwrap();
+        drop(new_slot);
+        assert!(
+            !stale.join().unwrap(),
+            "the expired worker must never obtain a placement slot"
+        );
+    });
+    assert!(read_in(&capture, |s| s.page_ready("new")));
+}

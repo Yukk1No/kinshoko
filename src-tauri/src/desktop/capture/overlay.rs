@@ -18,9 +18,9 @@ pub(crate) struct Overlay {
     exiting: AtomicBool,
 }
 
-struct BuilderSlot<'a>(&'a Overlay);
+pub(super) struct WindowSlot<'a>(&'a Overlay);
 
-impl Drop for BuilderSlot<'_> {
+impl Drop for WindowSlot<'_> {
     fn drop(&mut self) {
         *lock(&self.0.building) = false;
         self.0.available.notify_all();
@@ -29,7 +29,7 @@ impl Drop for BuilderSlot<'_> {
 
 impl Overlay {
     // Only background builders wait. Neither this lock nor the session lock crosses a window API.
-    fn claim(&self) -> Option<BuilderSlot<'_>> {
+    fn claim(&self) -> Option<WindowSlot<'_>> {
         let mut busy = self
             .available
             .wait_while(lock(&self.building), |busy| {
@@ -40,7 +40,20 @@ impl Overlay {
             return None;
         }
         *busy = true;
-        Some(BuilderSlot(self))
+        Some(WindowSlot(self))
+    }
+
+    // Ownership may have changed while this worker waited for another monitor's placement.
+    pub(super) fn claim_for(
+        &self,
+        current: impl FnOnce() -> bool,
+    ) -> Result<WindowSlot<'_>, CommandError> {
+        let slot = self.claim().ok_or_else(stopped)?;
+        if current() {
+            Ok(slot)
+        } else {
+            Err(super::expired())
+        }
     }
 
     fn stop(&self) {
@@ -54,8 +67,10 @@ pub(crate) fn register(app: &AppHandle) {
     let handle = app.clone();
     app.once("capture-warmup", move |_| {
         std::thread::spawn(move || {
-            if read(&handle, |s| matches!(s, Session::Idle)) {
-                let _ = acquire(&handle, false);
+            if let Some(slot) = state(&handle).capture_overlay.claim()
+                && read(&handle, |s| matches!(s, Session::Idle))
+            {
+                let _ = slot.window(&handle, false);
             }
         });
     });
@@ -136,55 +151,57 @@ pub(super) fn responds(window: &WebviewWindow) -> bool {
             .is_ok_and(|v| v == "true")
 }
 
-pub(super) fn acquire(
-    app: &AppHandle,
-    check_renderer: bool,
-) -> Result<WebviewWindow, CommandError> {
-    let overlay = &state(app).capture_overlay;
-    let _slot = overlay.claim().ok_or_else(stopped)?;
-    if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
-        if !check_renderer || responds(&window) {
-            return Ok(window);
-        }
-        window.destroy().map_err(CommandError::system)?;
-        // destroy queues a native event. Wait for Tauri to release the label before rebuilding.
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while app.get_webview_window(CAPTURE_WINDOW).is_some() {
-            if overlay.exiting.load(Ordering::Acquire) || Instant::now() >= deadline {
-                return Err(CommandError::system("capture window did not close"));
+impl WindowSlot<'_> {
+    pub(super) fn window(
+        &self,
+        app: &AppHandle,
+        check_renderer: bool,
+    ) -> Result<WebviewWindow, CommandError> {
+        let overlay = self.0;
+        if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
+            if !check_renderer || responds(&window) {
+                return Ok(window);
             }
-            std::thread::sleep(Duration::from_millis(10));
+            window.destroy().map_err(CommandError::system)?;
+            // destroy queues a native event. Wait for Tauri to release the label before rebuilding.
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while app.get_webview_window(CAPTURE_WINDOW).is_some() {
+                if overlay.exiting.load(Ordering::Acquire) || Instant::now() >= deadline {
+                    return Err(CommandError::system("capture window did not close"));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
-    }
-    let window = build_window(app)?;
-    let handle = app.clone();
-    window.on_window_event(move |event| match event {
-        WindowEvent::Destroyed => transition(&handle, Session::window_destroyed),
-        WindowEvent::Moved(_)
-        | WindowEvent::Resized(_)
-        | WindowEvent::ScaleFactorChanged { .. } => {
-            let selected = read(&handle, |s| {
-                s.selecting(None)
-                    .map(|p| (p.token.clone(), p.display.clone()))
-            });
-            if let Some((token, display)) = selected {
-                let app = handle.clone();
-                std::thread::spawn(move || {
-                    if let Some(window) = app.get_webview_window(CAPTURE_WINDOW)
-                        && !display.fits(&window)
-                    {
-                        super::end(&app, &token);
-                    }
+        let window = build_window(app)?;
+        let handle = app.clone();
+        window.on_window_event(move |event| match event {
+            WindowEvent::Destroyed => transition(&handle, Session::window_destroyed),
+            WindowEvent::Moved(_)
+            | WindowEvent::Resized(_)
+            | WindowEvent::ScaleFactorChanged { .. } => {
+                let selected = read(&handle, |s| {
+                    s.selecting(None)
+                        .map(|p| (p.token.clone(), p.display.clone()))
                 });
+                if let Some((token, display)) = selected {
+                    let app = handle.clone();
+                    std::thread::spawn(move || {
+                        if let Some(window) = app.get_webview_window(CAPTURE_WINDOW)
+                            && !display.fits(&window)
+                        {
+                            super::end(&app, &token);
+                        }
+                    });
+                }
             }
+            _ => {}
+        });
+        if overlay.exiting.load(Ordering::Acquire) {
+            let _ = window.destroy();
+            return Err(stopped());
         }
-        _ => {}
-    });
-    if overlay.exiting.load(Ordering::Acquire) {
-        let _ = window.destroy();
-        return Err(stopped());
+        Ok(window)
     }
-    Ok(window)
 }
 
 pub(crate) fn shutdown(app: &AppHandle) {
