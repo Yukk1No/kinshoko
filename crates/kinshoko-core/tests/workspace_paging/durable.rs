@@ -1,6 +1,90 @@
 use super::*;
 
 #[test]
+fn a_filter_covering_every_live_source_reuses_the_wall_only_until_a_source_stops_matching() {
+    use kinshoko_core::search::{Condition, ConditionTree, Term};
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let b = device.create(&dir.path().join("b"), "B").unwrap();
+    let shared = files(dir.path(), &[&a, &b], 10);
+    let trashed = files(dir.path(), &[&a, &b], 20);
+    a.finish_tagging(
+        &FactSource::model("test"),
+        &trashed[0],
+        TaggingOutcome::BadImage("test".into()),
+    )
+    .unwrap();
+    a.edit(&trashed[..1], &[ImageEdit::Delete]).unwrap();
+    let hidden = files(dir.path(), &[&a, &b], 30);
+    b.set_safe_mode(false);
+    b.edit(
+        &hidden[1..],
+        &[ImageEdit::SetRating {
+            rating: ContentRating::Explicit,
+        }],
+    )
+    .unwrap();
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let mut wall = Workspace::open(&app).unwrap();
+    let base = WorkspaceQuery {
+        limit: 10,
+        stack_sets: true,
+        ..query()
+    };
+    let ordinary = wall.browse(&device, &mut catalog, &base, true).unwrap();
+    let built = wall.browse_builds();
+    let q = WorkspaceQuery {
+        conditions: ConditionTree {
+            conditions: vec![Condition {
+                any: vec![Term::TaggingUnfinished],
+                negate: true,
+            }],
+        },
+        ..base
+    };
+    let filtered = wall.browse(&device, &mut catalog, &q, true).unwrap();
+    assert_eq!(ordinary.cards.len(), 2);
+    assert_eq!(filtered.cards, ordinary.cards);
+    let surviving = filtered
+        .cards
+        .iter()
+        .find(|c| c.image_id == trashed[1])
+        .unwrap();
+    assert_eq!(surviving.library_id, b.info().id);
+    let deleted = surviving.sources.iter().find(|s| s.deleted).unwrap();
+    assert_eq!(deleted.library_id, a.info().id);
+    assert!(!deleted.matches);
+    let complete_builds = wall.browse_builds();
+    a.finish_tagging(
+        &FactSource::model("test"),
+        &shared[0],
+        TaggingOutcome::BadImage("test".into()),
+    )
+    .unwrap();
+    let partial = wall.browse(&device, &mut catalog, &q, true).unwrap();
+    assert_eq!(partial.cards.len(), 2);
+    let card = partial
+        .cards
+        .iter()
+        .find(|c| c.image_id == shared[1])
+        .unwrap();
+    assert_eq!(card.sources.len(), 2);
+    assert_eq!(card.library_id, b.info().id);
+    assert!(
+        card.sources
+            .iter()
+            .all(|s| s.matches == (s.library_id == b.info().id))
+    );
+    assert_eq!(
+        complete_builds, built,
+        "the verified full-membership filter rebuilt the ordinary order"
+    );
+    assert_eq!(wall.browse_builds(), complete_builds + 1);
+}
+
+#[test]
 fn a_reopened_wall_reuses_the_global_order_and_rechecks_every_source() {
     let dir = tempfile::tempdir().unwrap();
     let app = dir.path().join("app");

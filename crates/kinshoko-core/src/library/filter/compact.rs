@@ -92,6 +92,7 @@ pub(super) fn evaluate(
             index,
             words: members,
             count,
+            cursor: change_cursor(conn)?,
         },
         proof,
     ))

@@ -14,6 +14,30 @@ pub(super) struct SourceFilter {
 pub(super) struct TrackedFilters(pub(super) BTreeMap<String, SourceFilter>);
 
 impl TrackedFilters {
+    /// Prove full membership per online library, before copies are grouped by original.
+    fn covers_live_sources(&self, snapshot: &Snapshot) -> bool {
+        !self.0.is_empty()
+            && snapshot.providers.iter().all(|provider| {
+                if provider.registration.unavailable.is_some() {
+                    return true;
+                }
+                let Some(filter) = self.0.get(&provider.registration.library.id) else {
+                    return false;
+                };
+                let ids = &filter.membership.ids;
+                // A restored library can have the same numeric revisions but other live IDs.
+                // Compare counts only when both reads identify the same inventory.
+                if let Some(live) = &provider.live
+                    && std::ptr::eq(live.reader.as_ptr(), Arc::as_ptr(&filter.library))
+                    && let Some(complete) = ids.covers_all_live(live.cursor)
+                {
+                    return complete;
+                }
+                let live = || provider.images.iter().filter(|image| !image.deleted);
+                ids.len() == live().count() && live().all(|image| ids.contains(&image.id))
+            })
+    }
+
     pub(super) fn confirm(&self) -> Result<(), CatalogError> {
         for source in self.0.values() {
             let now = source
@@ -33,6 +57,17 @@ pub(super) struct Matches {
     pub(super) key: String,
     pub(super) rows: std::sync::Arc<BrowseResult>,
     pub(super) cache_on_confirm: bool,
+}
+
+fn query_key(
+    revision: &str,
+    scope: &WorkspaceScope,
+    conditions: &ConditionTree,
+    stack_sets: bool,
+) -> Result<String, CatalogError> {
+    Ok(digest(&serde_json::to_vec(&(
+        revision, scope, conditions, stack_sets,
+    ))?))
 }
 
 impl Workspace {
@@ -136,12 +171,7 @@ impl Workspace {
                 return Err(CatalogError::Projected(Box::new(reason.clone())));
             }
         }
-        let mut key = digest(&serde_json::to_vec(&(
-            revision,
-            &query.scope,
-            &query.conditions,
-            query.stack_sets,
-        ))?);
+        let mut key = query_key(revision, &query.scope, &query.conditions, query.stack_sets)?;
         let mut filters = TrackedFilters::default();
         // A whole-library tree the sequence index answers is tracked too: its compact
         // membership lets the wall skip the image-by-image merge.
@@ -204,9 +234,9 @@ impl Workspace {
         let rows = match cached {
             Some(rows) => rows,
             None => {
-                let rows = self.sorted_rows(device, snapshot, query, safe, &filters)?;
+                let rows = self.sorted_rows(device, snapshot, revision, query, safe, &filters)?;
                 crate::diagnostics::took("浏览：排出结果", collecting, Some(rows.len()));
-                std::sync::Arc::new(rows)
+                rows
             }
         };
         Ok(Matches {
@@ -222,20 +252,35 @@ impl Workspace {
         &mut self,
         device: &DeviceLibraries,
         snapshot: &Arc<Snapshot>,
+        revision: &str,
         query: &WorkspaceQuery,
         safe: bool,
         filters: &TrackedFilters,
-    ) -> Result<BrowseResult, CatalogError> {
+    ) -> Result<Arc<BrowseResult>, CatalogError> {
         let ordinary = query.scope == WorkspaceScope::All && query.conditions.conditions.is_empty();
         let slot = 1 + u8::from(safe) * 2 + u8::from(query.stack_sets);
-        if ordinary && let Some(rows) = BrowseResult::restore(&self.conn, slot, snapshot) {
-            return Ok(rows);
+        let complete = query.scope == WorkspaceScope::All && filters.covers_live_sources(snapshot);
+        if complete {
+            let key = query_key(
+                revision,
+                &query.scope,
+                &ConditionTree::default(),
+                query.stack_sets,
+            )?;
+            if let Some(rows) = self.browse_cache.get(&key) {
+                return Ok(rows);
+            }
+        }
+        if (ordinary || complete)
+            && let Some(rows) = BrowseResult::restore(&self.conn, slot, snapshot)
+        {
+            return Ok(Arc::new(rows));
         }
         self.browse_cache.builds += 1;
         let rows = collect_rows(snapshot, query, safe, filters, |r| self.provider(device, r))?;
         if ordinary {
             rows.store(&self.conn, slot);
         }
-        Ok(rows)
+        Ok(Arc::new(rows))
     }
 }
