@@ -3,12 +3,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
+import type { ArtistSubscriptionWrite } from "../bindings/ArtistSubscriptionWrite";
 import type { NewSubscription } from "../bindings/NewSubscription";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { Subscription } from "../bindings/Subscription";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { ToastProvider } from "../ui/Toast";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { PixivHome } from "./PixivHome";
 
 // 订阅名单共享镜像（#741）在订阅页的交错竞态：检查引发的旧读取不能盖掉先完成的退订。
@@ -62,7 +63,7 @@ function stored(s: NewSubscription, id: string): Subscription {
   } as Subscription;
 }
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof fakeBackend.typed>;
 let list: Subscription[];
 
 beforeEach(() => {
@@ -115,7 +116,7 @@ beforeEach(() => {
     }),
     sync: { complete: true, lastFullSyncAt: 1, lastHeadCheckAt: null, running: null, error: null },
   });
-  fake = fakeBackend({
+  fake = fakeBackend.typed({
     workspace_directories: {
       status: { revision: "test", libraries },
       registrationOrder: [],
@@ -136,9 +137,11 @@ beforeEach(() => {
     subscriptions: () => list,
     subscription_status: {
       enabled: true,
-      login: { state: "loggedIn", account: { userId: "1", name: "me", explicit: true } },
+      login: { state: "loggedIn", account: { userId: "1", name: "me", explicitAllowed: true, avatar: "" } },
+      signingIn: false,
       checking: false,
       newCount: 0,
+      backoffUntil: null,
     },
     subscription_browse: (args) => {
       const feed = args.feed as { kind: string };
@@ -165,11 +168,8 @@ beforeEach(() => {
       error: null,
     }),
     artist_subscriptions_set: (args) => {
-      const desiredRows = (args.desired ?? []) as Array<{
-        userId: string;
-        subscription: Record<string, unknown> | null;
-      }>;
-      const writes = desiredRows.map((desired) => {
+      const desiredRows = args.desired;
+      const writes: ArtistSubscriptionWrite[] = desiredRows.map((desired) => {
         const existed = list.some(
           (subscription) => subscription.target.kind === "pixivArtist" && subscription.target.userId === desired.userId,
         );
@@ -291,7 +291,7 @@ describe("订阅页共享镜像的交错竞态", () => {
     let releaseUnsafe: (() => void) | null = null;
     fake.on("artist_directory_read", (args: { safeMode?: boolean }) => {
       if (args.safeMode || !hold) return directorySnapshotForTest(args);
-      return new Promise<unknown>((resolve) => {
+      return new Promise<ArtistDirectorySnapshot>((resolve) => {
         releaseUnsafe = () => resolve(directorySnapshotForTest(args));
       });
     });

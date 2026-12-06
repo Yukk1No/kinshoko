@@ -4,7 +4,7 @@ import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { ToastProvider } from "../ui/Toast";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { account, list, NOW, status } from "../subscriptions/subscriptions.fixtures";
 import { compassAccount } from "./AccountPanel";
 import { CompassDock } from "./compass/CompassDock";
@@ -13,14 +13,14 @@ import type { Subscriptions } from "./useSubscriptions";
 
 // 罗盘 Dock 的账号格面板（订阅页补充件 §5.3）：检查新作、新订阅收进、订阅设置；右下角放不下图片大小时多一组图片大小。
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof fakeBackend.typed>;
 let mainWidth = 1000;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   mainWidth = 1000;
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => mainWidth });
   mockConvertFileSrc("windows");
-  fake = fakeBackend({
+  fake = fakeBackend.typed({
     subscriptions: list,
     subscription_check_now: null,
   });

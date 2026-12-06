@@ -6,7 +6,7 @@ import type { Feed } from "../bindings/Feed";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { Subscription } from "../bindings/Subscription";
 import type { WorksPage } from "../bindings/WorksPage";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { PixivHome } from "./PixivHome";
 import { inspectWork } from "../test/pixiv";
@@ -58,7 +58,7 @@ function artistSubscription(userId: string, name: string): Subscription {
   };
 }
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof fakeBackend.typed>;
 const library = { library: { id: "L", name: "参考库", root: "C:/l" }, unavailable: null };
 
 function renderHome(safe = false) {
@@ -74,12 +74,14 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
   HTMLElement.prototype.scrollTo = () => {};
-  fake = fakeBackend({
+  fake = fakeBackend.typed({
     subscription_status: {
       enabled: true,
-      login: { state: "loggedIn", account: { userId: "1", name: "me", explicit: true } },
+      login: { state: "loggedIn", account: { userId: "1", name: "me", explicitAllowed: true, avatar: "" } },
+      signingIn: false,
       checking: false,
       newCount: 0,
+      backoffUntil: null,
     },
     // 关注同时订阅，要先读到能收进去的资料库。
     workspace_directories: {
@@ -89,7 +91,12 @@ beforeEach(() => {
         { registration: library, sidebar: { all: 0, trash: 0, folders: [] }, unassigned: 0, descendants: {} },
       ],
     },
-    save_memory: { importDestination: null, newLibraryParent: null, pixivDestination: null },
+    save_memory: {
+      importDestination: null,
+      newLibraryParent: null,
+      pixivDestination: null,
+      subscriptionDestination: null,
+    },
     subscription_browse: (args) => {
       const feed = args.feed as Feed;
       if (feed.kind === "search") return { works: [work(`搜${feed.word}`)], next: null } satisfies WorksPage;

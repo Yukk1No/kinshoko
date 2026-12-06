@@ -9,13 +9,13 @@ import type { SubscriptionPreview } from "../bindings/SubscriptionPreview";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import type { SubscriptionLibraryWrite } from "../bindings/SubscriptionLibraryWrite";
 import type { ExpectedSubscription } from "../bindings/ExpectedSubscription";
-import { invoke } from "./invoke";
+import { commands } from "../bindings/commands";
 
 // 订阅（#368）。订阅记录打不开时这些命令都 reject（`subscriptionsUnavailable`）。
 
 /** 订阅入口与托盘的状态；订阅记录打不开时 reject。 */
 export function subscriptionStatus(): Promise<SubscriptionStatus> {
-  return invoke<SubscriptionStatus>("subscription_status");
+  return commands.subscription.subscriptionStatus();
 }
 
 /** 检查开始或结束、登录变化、新图数量或安全模式变化时推送。 */
@@ -25,75 +25,75 @@ export function onSubscriptionStatus(handler: (status: SubscriptionStatus) => vo
 
 /** 设置里的订阅开关。 */
 export function setSubscriptionsEnabled(on: boolean): Promise<SubscriptionStatus> {
-  return invoke<SubscriptionStatus>("set_subscriptions_enabled", { on });
+  return commands.subscription.setSubscriptionsEnabled({ on });
 }
 
 /** 立即检查全部订阅（退避中仍不查）。 */
 export function subscriptionCheckNow(): Promise<void> {
-  return invoke<void>("subscription_check_now");
+  return commands.subscription.subscriptionCheckNow().then(() => undefined);
 }
 
 export function subscriptions(): Promise<Subscription[]> {
-  return invoke<Subscription[]>("subscriptions");
+  return commands.subscription.subscriptions();
 }
 
 /** 每条订阅收进来的图的概况：张数、最近一次收图的时间、最近几个作品的首页（画师页的卡片用）。 */
 export function subscriptionPreviews(safeMode: boolean): Promise<SubscriptionPreview[]> {
-  return invoke<SubscriptionPreview[]>("subscription_previews", { safeMode });
+  return commands.subscription.subscriptionPreviews({ safeMode });
 }
 
 /** 把几条订阅以后收进的资料库改成 `libraryId`；已收的图留在原来的库。 */
 export function subscriptionSetLibrary(ids: string[], libraryId: string): Promise<Subscription[]> {
-  return invoke<Subscription[]>("subscription_set_library", { ids, libraryId });
+  return commands.subscription.subscriptionSetLibrary({ ids, libraryId });
 }
 
 /** 按各自的目标库批量改库；先逐条核对调用方读到的状态，任一条冲突就一条都不改。 */
 export function subscriptionSetLibraries(changes: SubscriptionLibraryWrite[]): Promise<Subscription[]> {
-  return invoke<Subscription[]>("subscription_set_libraries", { changes });
+  return commands.subscription.subscriptionSetLibraries({ changes });
 }
 
 /** 这几条订阅留在旧库的图：每条订阅每个旧库能移几张、留下几张（整理过的留下）。 */
 export function subscriptionOldImages(ids: string[]): Promise<OldImages[]> {
-  return invoke<OldImages[]>("subscription_old_images", { ids });
+  return commands.subscription.subscriptionOldImages({ ids });
 }
 
 /** 把这几条订阅留在旧库、没整理过的图移到它们现在收进的库。 */
 export function subscriptionMoveOld(ids: string[]): Promise<MoveReport> {
-  return invoke<MoveReport>("subscription_move_old", { ids });
+  return commands.subscription.subscriptionMoveOld({ ids });
 }
 
 /** 撤销 {@link subscriptionMoveOld}。 */
 export function subscriptionUndoMove(works: MovedWork[]): Promise<void> {
-  return invoke<void>("subscription_undo_move", { works });
+  return commands.subscription.subscriptionUndoMove({ works }).then(() => undefined);
 }
 
 /** 订阅页看过了：新图标为已看，入口与托盘上的数量清零。 */
 export function subscriptionMarkSeen(): Promise<void> {
-  return invoke<void>("subscription_mark_seen");
+  return commands.subscription.subscriptionMarkSeen().then(() => undefined);
 }
 
 /** 打开 pixiv 登录窗口（已开着时把它提到前面）。`title` 是按界面语言给的窗口标题。 */
 export function subscriptionLogin(title: string): Promise<void> {
-  return invoke<void>("subscription_login", { title });
+  return commands.subscription.subscriptionLogin({ title }).then(() => undefined);
 }
 
 /** 关掉登录窗口，这次登录作废。 */
 export function subscriptionCancelLogin(): Promise<SubscriptionStatus> {
-  return invoke<SubscriptionStatus>("subscription_cancel_login");
+  return commands.subscription.subscriptionCancelLogin();
 }
 
 export function subscriptionLogout(): Promise<SubscriptionStatus> {
-  return invoke<SubscriptionStatus>("subscription_logout");
+  return commands.subscription.subscriptionLogout();
 }
 
 /** 订阅画师（#369）：从画师主页链接或 ID 找到画师。认不出、找不到时 reject（`artistUnrecognized`、`artistNotFound`）。 */
 export function subscriptionFindArtist(input: string): Promise<Artist> {
-  return invoke<Artist>("subscription_find_artist", { input });
+  return commands.subscription.subscriptionFindArtist({ input });
 }
 
 /** 添加订阅（可以一次几条）；已订阅过的对象 reject（`alreadySubscribed`），一条都不加。 */
 export function subscriptionAdd(subscriptions: NewSubscription[]): Promise<Subscription[]> {
-  return invoke<Subscription[]>("subscription_add", { subscriptions });
+  return commands.subscription.subscriptionAdd({ subscriptions });
 }
 
 /** 改一条订阅收不收漫画与成人作品；榜单还可以改名次（`top`，#370）。 */
@@ -103,10 +103,10 @@ export function subscriptionSetOptions(
   includeManga: boolean,
   top: number | null = null,
 ): Promise<Subscription> {
-  return invoke<Subscription>("subscription_set_options", { id, includeExplicit, includeManga, top });
+  return commands.subscription.subscriptionSetOptions({ id, includeExplicit, includeManga, top });
 }
 
 /** 退订；已收进图库的图留着。给了 `expected` 时，它仍按读到的样子才删。 */
 export function subscriptionRemove(id: string, expected?: ExpectedSubscription): Promise<void> {
-  return invoke<void>("subscription_remove", { id, expected });
+  return commands.subscription.subscriptionRemove({ id, expected }).then(() => undefined);
 }

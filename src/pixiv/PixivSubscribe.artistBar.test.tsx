@@ -201,7 +201,7 @@ describe("单画师页卷首名片", () => {
   it("选库菜单写出路径提示，离线图库禁用但不消失", async () => {
     const registration = (id: string, name: string, root: string, offline: boolean) => ({
       library: { id, name, root },
-      unavailable: offline ? { code: "message", message: "未连接" } : null,
+      unavailable: offline ? ({ code: "message", message: "未连接" } as const) : null,
     });
     const registrations = [registration("L", "参考库", "C:/l", false), registration("P", "pixiv", "C:/p", true)];
     fake.on("workspace_directories", {

@@ -120,7 +120,7 @@ describe("订阅页查看器的 Dock", () => {
     expect(db.fake.calls("subscription_set_bookmark")[1].args).toMatchObject({ on: false });
     // 已收的图留着：勾形还在，也没有删除命令。
     await waitFor(() => expect(dockButtons()).toContain("已收进图库"));
-    expect(db.fake.calls("workspace_edit")).toHaveLength(0);
+    expect(db.fake.calls("workspace_edit_sources")).toHaveLength(0);
   });
 
   it("没记住保存目标时“收藏”先问收进哪里；取消时两样都不做", async () => {

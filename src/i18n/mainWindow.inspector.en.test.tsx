@@ -22,7 +22,7 @@ afterEach(async () => {
 
 describe("英文界面：详情侧栏", () => {
   it("选择操作条", async () => {
-    fakeBackend({ workspace_sidebar: { all: 2, trash: 0, folders: [] } });
+    fakeBackend.typed({ workspace_sidebar: { all: 2, trash: 0, folders: [] } });
     render(
       <SelectionBar
         libraryId="L1"

@@ -6,7 +6,7 @@ import type { WorkPages } from "../bindings/WorkPages";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import { SaveDestinationProvider } from "../library/SaveDestination";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { PixivHome } from "./PixivHome";
 
 // 订阅页收图测试的共用数据：假后端、作品与渲染。
@@ -80,7 +80,7 @@ export function selectedPages(work: PixivWork, selection: CollectSelection): num
 
 /** 每个用例的假后端与它记着的状态（几个测试文件共用，所以放在一个对象里）。 */
 export const db = {
-  fake: undefined as unknown as FakeBackend,
+  fake: undefined as unknown as ReturnType<typeof fakeBackend.typed>,
   stored: [] as StoredPages[],
   remembered: null as SaveDestination | null,
 };
@@ -88,7 +88,7 @@ export const db = {
 export function setup(memory: SaveDestination | null) {
   db.stored = [{ workId: "1", libraryId: "L", pages: [0] }];
   db.remembered = memory;
-  db.fake = fakeBackend({
+  db.fake = fakeBackend.typed({
     workspace_directories: {
       status: { revision: "test", libraries },
       registrationOrder: [],
@@ -99,7 +99,12 @@ export function setup(memory: SaveDestination | null) {
         descendants: {},
       })),
     },
-    save_memory: () => ({ importDestination: null, newLibraryParent: null, pixivDestination: db.remembered }),
+    save_memory: () => ({
+      importDestination: null,
+      newLibraryParent: null,
+      pixivDestination: db.remembered,
+      subscriptionDestination: null,
+    }),
     remember_pixiv_destination: (args) => {
       db.remembered = args.destination as SaveDestination;
       return null;

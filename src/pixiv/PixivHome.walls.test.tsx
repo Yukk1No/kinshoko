@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
-import type { FakeBackend } from "../test/backend";
 import { forgetPageSizes } from "./pageSizes";
 import { PixivHome } from "./PixivHome";
 import { homeBackend, homeFeed, work } from "./PixivHome.fixtures";
 
 // 新作与推荐（#955）：各是一面墙，去过就一直挂着；藏着的墙不读下一页，新作一直读到 pixiv 给的最后一页。
 
-let fake: FakeBackend;
+let fake: ReturnType<typeof homeBackend>;
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });

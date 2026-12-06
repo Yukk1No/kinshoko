@@ -4,7 +4,7 @@ import { tipText } from "../test/tip";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { CaptureOverlay } from "./CaptureOverlay";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 
 let reduced = false;
 vi.mock("motion/react", async (actual) => ({
@@ -12,7 +12,7 @@ vi.mock("motion/react", async (actual) => ({
   useReducedMotion: () => reduced,
 }));
 
-let backend: FakeBackend;
+let backend: ReturnType<typeof fakeBackend.typed>;
 /** 冻结时登记的参考图在框选窗口里的范围（物理像素）与原图倍率：选区完全落在里面时读原始像素。 */
 let reference: { x: number; y: number; width: number; height: number; scale: number } | null;
 /** 原生端此刻的冻结屏幕；会话结束时为 null。 */
@@ -23,7 +23,7 @@ beforeEach(() => {
   frozen = { image: "screen/tok", width: 2400, height: 1500 };
   Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1.25 });
   mockConvertFileSrc("windows");
-  backend = fakeBackend({
+  backend = fakeBackend.typed({
     frozen_screen: () => frozen,
     capture_readout: (args) => {
       const { region: r } = args as { region: { x: number; y: number; width: number; height: number } };
@@ -40,7 +40,7 @@ beforeEach(() => {
     cancel_capture: null,
   });
 });
-const sent = (name: string) => backend.calls(name).map((c) => c.args);
+const sent = (name: NonNullable<Parameters<typeof backend.calls>[0]>) => backend.calls(name).map((c) => c.args);
 
 async function open() {
   const { container } = render(<CaptureOverlay />);
