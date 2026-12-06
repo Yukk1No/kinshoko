@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Languages } from "lucide-react";
+import { Languages } from "kubai-icons-react/line";
 import { errorText, interfaceLanguageChoice, setInterfaceLanguage, type InterfaceLanguageChoice } from "../ipc";
 import { applyInterfaceLanguage } from "../i18n";
 import { createBackendMirror } from "../ipc/backendMirror";
@@ -49,7 +49,11 @@ export function InterfaceLanguageSetting({ onError }: { onError: (message: strin
     );
   };
   return (
-    <SettingsRow icon={<Languages size={16} />} title={t("general.language")} hint={t("general.languageHint")}>
+    <SettingsRow
+      icon={<Languages size={16} strokeWidth={1.75} trigger="none" />}
+      title={t("general.language")}
+      hint={t("general.languageHint")}
+    >
       <Select
         label={t("general.language")}
         value={choice}

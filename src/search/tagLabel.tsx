@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { RatingLabel } from "../bindings/RatingLabel";
 import type { TagLabel } from "../bindings/TagLabel";
-import { Languages } from "lucide-react";
+import { Languages } from "kubai-icons-react/line";
 import { i18n } from "../i18n";
 import { Tip } from "../ui/Tip";
 
@@ -37,7 +37,7 @@ export function TagMarks({ tag, untranslated }: { tag: TagLabel; untranslated?: 
         (untranslated ?? (
           <Tip label={untranslatedHint()}>
             <span className="untranslated" role="img" aria-label={untranslatedHint()}>
-              <Languages size={12} aria-hidden="true" />
+              <Languages size={12} strokeWidth={2} trigger="none" aria-hidden="true" />
             </span>
           </Tip>
         ))}

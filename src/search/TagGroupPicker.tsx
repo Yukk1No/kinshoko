@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { Popover } from "@base-ui/react/popover";
-import { PenLine, Tags } from "lucide-react";
+import { PencilLine, Tags } from "kubai-icons-react/line";
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
 import type { TagGroupView } from "../bindings/TagGroupView";
@@ -89,8 +89,8 @@ export function TagGroupPicker(p: Props) {
   return (
     <Popover.Root key={lens}>
       <Tip label={t("groups.label")}>
-        <Popover.Trigger ref={trigger} className="k-groups-btn" aria-label={t("groups.label")}>
-          <Tags size={16} aria-hidden="true" />
+        <Popover.Trigger ref={trigger} className="k-groups-btn" aria-label={t("groups.label")} data-kubai-trigger>
+          <Tags size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
         </Popover.Trigger>
       </Tip>
       <Popover.Portal>
@@ -155,9 +155,9 @@ export function TagGroupPicker(p: Props) {
             {p.onEdit && (
               <>
                 <div className="k-sep" />
-                <Popover.Close className="k-item k-groups-edit" onClick={p.onEdit}>
+                <Popover.Close className="k-item k-groups-edit" data-kubai-trigger onClick={p.onEdit}>
                   <span className="k-item-ind">
-                    <PenLine size={14} aria-hidden="true" />
+                    <PencilLine size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
                   </span>
                   <span className="k-item-label">{t("groups.edit")}</span>
                 </Popover.Close>

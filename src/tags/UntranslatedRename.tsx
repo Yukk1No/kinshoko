@@ -1,6 +1,6 @@
 import { useState, type SyntheticEvent } from "react";
 import { Popover } from "@base-ui/react/popover";
-import { Languages } from "lucide-react";
+import { Languages } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Tip } from "../ui/Tip";
 import type { TagLabel } from "../bindings/TagLabel";
@@ -74,8 +74,13 @@ export function UntranslatedRename({ tag, catalogId, onSaved, onOpenChange }: Pr
   return (
     <Popover.Root open={open} onOpenChange={change}>
       <Tip label={t("trigger")}>
-        <Popover.Trigger className="untranslated is-action" aria-label={t("label", { name })} {...contained}>
-          <Languages size={12} aria-hidden="true" />
+        <Popover.Trigger
+          className="untranslated is-action"
+          aria-label={t("label", { name })}
+          data-kubai-trigger
+          {...contained}
+        >
+          <Languages size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />
         </Popover.Trigger>
       </Tip>
       <Popover.Portal>

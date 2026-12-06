@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Cpu, PackageOpen, Sparkles, Tags } from "lucide-react";
+import { Cpu, Package, Sparkles, Tags } from "kubai-icons-react/line";
 import type { Device } from "../bindings/Device";
 import type { HardwareOption } from "../bindings/HardwareOption";
 import type { ModelChoice } from "../bindings/ModelChoice";
@@ -125,12 +125,17 @@ export function AutoTaggingSettings({
       </SettingsGroup>
       {choice && (
         <SettingsGroup label={t("modelGroup")}>
-          <SettingsRow label={t("model")} icon={<Tags size={16} />} title={t("model")} hint={t("modelHint")}>
+          <SettingsRow
+            label={t("model")}
+            icon={<Tags size={16} strokeWidth={1.75} trigger="none" />}
+            title={t("model")}
+            hint={t("modelHint")}
+          >
             <span className="k-set-muted">{choice.model}</span>
           </SettingsRow>
           <SettingsRow
             label={t("hardware")}
-            icon={<Cpu size={16} />}
+            icon={<Cpu size={16} strokeWidth={1.75} trigger="none" />}
             title={t("hardware")}
             meta={selected ? describe(selected) : automatic(status, memory.device)}
           >
@@ -150,7 +155,7 @@ export function AutoTaggingSettings({
           </SettingsRow>
           <SettingsRow
             label={t("package")}
-            icon={<PackageOpen size={16} />}
+            icon={<Package size={16} strokeWidth={1.75} trigger="none" />}
             title={t("package")}
             hint={t("packageHint")}
             meta={busy ? t("importing") : undefined}
@@ -188,7 +193,7 @@ function TaggingStatusRow({
     <SettingsRow
       label={t("status")}
       className="is-tagging-status"
-      icon={<Sparkles size={16} />}
+      icon={<Sparkles size={16} strokeWidth={1.75} trigger="none" />}
       title={t("status")}
       meta={desc}
       below={below}
