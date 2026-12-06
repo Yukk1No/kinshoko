@@ -12,6 +12,7 @@ pub(super) const NOT_CURATION: &[&str] = &[
     "placeholder",
     "placeholder_files_pending",
     "effective_tag_mat",
+    "provider_change",
     "image_fts_dirty",
     "image_fts",
     "image_fts_data",

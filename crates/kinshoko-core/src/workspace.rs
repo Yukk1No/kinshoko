@@ -50,6 +50,19 @@ struct Provider {
     vocabulary: Option<Vocabulary>,
     list: i64,
     revision: i64,
+    /// Rated sources per original, for the cross-library veto (`snapshot::Veto`).
+    veto: snapshot::Veto,
+    /// How a later delta continues this online inventory; `None` offline or without a log.
+    live: Option<Live>,
+}
+/// The change log position an online inventory covers, the reader that read it, and its
+/// stored groups. A delta applies only through the same reader (#147 S7-a).
+#[derive(Clone)]
+struct Live {
+    cursor: crate::library::provider::ChangeCursor,
+    /// Held weakly, so a dropped handle keeps its address from being reused by another.
+    reader: std::sync::Weak<crate::Library>,
+    chunks: wall_index::Chunks,
 }
 struct Snapshot {
     wall_proof: String,
@@ -121,6 +134,10 @@ pub struct Workspace {
     browse_cache: BrowseCache,
     gate: std::sync::Arc<ImageGate>,
     search_builds: usize,
+    /// Libraries whose stored fact groups this workspace has rehashed or written since it
+    /// opened; the first live read of any other library rehashes them before trusting them.
+    verified_facts: BTreeSet<String>,
+    snapshot_patches: usize,
 }
 impl Workspace {
     pub fn open(dir: &Path) -> Result<Self, CatalogError> {
@@ -141,11 +158,18 @@ impl Workspace {
             browse_cache: BrowseCache::default(),
             gate,
             search_builds: 0,
+            verified_facts: BTreeSet::new(),
+            snapshot_patches: 0,
         })
     }
     #[doc(hidden)]
     pub fn search_builds(&self) -> usize {
         self.search_builds
+    }
+    /// How many live inventories were patched from a library's change log instead of read in full.
+    #[doc(hidden)]
+    pub fn snapshot_patches(&self) -> usize {
+        self.snapshot_patches
     }
     /// 放掉长期只读打开的提供方（[`ImageGate::clear`]）。Windows 上握着句柄时资料库文件夹改不了名、
     /// 删不掉；应用壳在切换、登记变化时经它握着的放行清掉，这里给只持有工作区的调用方用。
