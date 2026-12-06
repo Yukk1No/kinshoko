@@ -129,6 +129,10 @@ fn check(f: &Fixture, tree: &ConditionTree) -> [u8; 32] {
         "{tree:?}"
     );
     let expected = Library::read_matches(&f.db, &BrowseScope::All, tree, None).unwrap();
+    let live =
+        Library::read_matches(&f.db, &BrowseScope::All, &ConditionTree::default(), None).unwrap();
+    let inventory = change_cursor(&f.db).unwrap().unwrap();
+    assert_eq!(got.ids.covers_all_live(inventory), Some(expected == live));
     let mut stmt = f.db.prepare("SELECT id, seq FROM image").unwrap();
     let rows: Vec<(String, i64)> = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -204,9 +208,25 @@ fn single_grade_and_failure_filters_keep_their_own_index_views() {
     let rated = tree(vec![any(vec![rating(&[ContentRating::General])])]);
     let got = f.lib.tracked_matches(&BrowseScope::All, &rated).unwrap();
     assert!(matches!(got.ids.as_ref(), MatchIds::Rated { .. }));
+    let inventory = change_cursor(&f.db).unwrap().unwrap();
+    assert_eq!(got.ids.covers_all_live(inventory), Some(false));
     let failed = tree(vec![none(vec![Term::TaggingUnfinished])]);
     let got = f.lib.tracked_matches(&BrowseScope::All, &failed).unwrap();
     assert!(matches!(got.ids.as_ref(), MatchIds::ExceptFailed { .. }));
+    assert_eq!(got.ids.covers_all_live(inventory), Some(false));
+
+    // Leave one live grade; the remaining failed tagging belongs to trashed rows.
+    f.db.execute_batch(
+        "UPDATE image SET deleted_at=1 WHERE seq IN (3,6);
+         UPDATE image SET rating_manual='general' WHERE deleted_at IS NULL;",
+    )
+    .unwrap();
+    let current = change_cursor(&f.db).unwrap().unwrap();
+    for t in [&rated, &failed] {
+        let got = f.lib.tracked_matches(&BrowseScope::All, t).unwrap();
+        assert_eq!(got.ids.covers_all_live(current), Some(true));
+        assert_eq!(got.ids.covers_all_live(inventory), None);
+    }
 }
 
 #[test]
@@ -264,6 +284,11 @@ fn without_a_dense_index_the_same_members_prove_the_same_way() {
     let t = tree(vec![any(vec![tag("t1", &[])])]);
     let got = lib.tracked_matches(&BrowseScope::All, &t).unwrap();
     assert!(matches!(got.ids.as_ref(), MatchIds::Listed(_)));
+    assert_eq!(
+        got.ids
+            .covers_all_live(change_cursor(&db).unwrap().unwrap()),
+        None
+    );
     let expected = Library::read_matches(&db, &BrowseScope::All, &t, None).unwrap();
     assert_eq!(expected.len(), 2);
     assert_eq!(got.fingerprint, xor(&expected));

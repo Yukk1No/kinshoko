@@ -9,7 +9,14 @@ fn a_filter_covering_every_live_source_reuses_the_wall_only_until_a_source_stops
     let a = device.create(&dir.path().join("a"), "A").unwrap();
     let b = device.create(&dir.path().join("b"), "B").unwrap();
     let shared = files(dir.path(), &[&a, &b], 10);
-    files(dir.path(), &[&a], 20);
+    let trashed = files(dir.path(), &[&a, &b], 20);
+    a.finish_tagging(
+        &FactSource::model("test"),
+        &trashed[0],
+        TaggingOutcome::BadImage("test".into()),
+    )
+    .unwrap();
+    a.edit(&trashed[..1], &[ImageEdit::Delete]).unwrap();
     let hidden = files(dir.path(), &[&a, &b], 30);
     b.set_safe_mode(false);
     b.edit(
@@ -40,6 +47,15 @@ fn a_filter_covering_every_live_source_reuses_the_wall_only_until_a_source_stops
     let filtered = wall.browse(&device, &mut catalog, &q, true).unwrap();
     assert_eq!(ordinary.cards.len(), 2);
     assert_eq!(filtered.cards, ordinary.cards);
+    let surviving = filtered
+        .cards
+        .iter()
+        .find(|c| c.image_id == trashed[1])
+        .unwrap();
+    assert_eq!(surviving.library_id, b.info().id);
+    let deleted = surviving.sources.iter().find(|s| s.deleted).unwrap();
+    assert_eq!(deleted.library_id, a.info().id);
+    assert!(!deleted.matches);
     let complete_builds = wall.browse_builds();
     a.finish_tagging(
         &FactSource::model("test"),
@@ -49,7 +65,12 @@ fn a_filter_covering_every_live_source_reuses_the_wall_only_until_a_source_stops
     .unwrap();
     let partial = wall.browse(&device, &mut catalog, &q, true).unwrap();
     assert_eq!(partial.cards.len(), 2);
-    let card = partial.cards.iter().find(|c| c.sources.len() == 2).unwrap();
+    let card = partial
+        .cards
+        .iter()
+        .find(|c| c.image_id == shared[1])
+        .unwrap();
+    assert_eq!(card.sources.len(), 2);
     assert_eq!(card.library_id, b.info().id);
     assert!(
         card.sources

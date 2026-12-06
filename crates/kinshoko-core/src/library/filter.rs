@@ -17,6 +17,7 @@ use rusqlite::Connection;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::Value;
 
+use super::provider::{ChangeCursor, change_cursor};
 use super::{BrowseScope, Error, Library, store};
 use crate::library::ContentRating;
 use crate::search::{Condition, ConditionTree, Term, fold};
@@ -35,27 +36,42 @@ pub(crate) enum MatchIds {
     Rated {
         index: Arc<RatingIndex>,
         mask: u8,
+        cursor: Option<ChangeCursor>,
     },
     ExceptFailed {
         index: Arc<RatingIndex>,
         failed: std::collections::HashSet<i64>,
+        cursor: Option<ChangeCursor>,
     },
     /// One bit per sequence slot of `index`; set bits are live members.
     SeqBits {
         index: Arc<RatingIndex>,
         words: Vec<u64>,
         count: usize,
+        cursor: Option<ChangeCursor>,
     },
 }
 
 impl MatchIds {
+    /// Counts prove coverage only for the inventory read at the same change-log position.
+    pub(crate) fn covers_all_live(&self, inventory: ChangeCursor) -> Option<bool> {
+        let (cursor, complete) = match self {
+            Self::ExceptFailed { failed, cursor, .. } => (cursor, failed.is_empty()),
+            Self::Rated { index, cursor, .. } | Self::SeqBits { index, cursor, .. } => {
+                (cursor, self.len() == index.live_count())
+            }
+            Self::Listed(_) => return None,
+        };
+        (*cursor == Some(inventory)).then_some(complete)
+    }
+
     pub(crate) fn contains(&self, id: &str) -> bool {
         match self {
             Self::Listed(ids) => ids.contains(id),
-            Self::Rated { index, mask } => index
+            Self::Rated { index, mask, .. } => index
                 .live_seq(id)
                 .is_some_and(|seq| index.contains(seq, *mask)),
-            Self::ExceptFailed { index, failed } => {
+            Self::ExceptFailed { index, failed, .. } => {
                 index.live_seq(id).is_some_and(|seq| !failed.contains(&seq))
             }
             Self::SeqBits { index, words, .. } => index
@@ -67,15 +83,15 @@ impl MatchIds {
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Listed(ids) => ids.len(),
-            Self::Rated { index, mask } => index.count(*mask),
-            Self::ExceptFailed { index, failed } => index.live_count() - failed.len(),
+            Self::Rated { index, mask, .. } => index.count(*mask),
+            Self::ExceptFailed { index, failed, .. } => index.live_count() - failed.len(),
             Self::SeqBits { count, .. } => *count,
         }
     }
 
     pub(crate) fn includes_live_seq(&self, seq: i64) -> bool {
         match self {
-            Self::Rated { index, mask } => index.contains(seq, *mask),
+            Self::Rated { index, mask, .. } => index.contains(seq, *mask),
             Self::ExceptFailed { failed, .. } => !failed.contains(&seq),
             Self::SeqBits { index, words, .. } => compact::has(words, index, seq),
             Self::Listed(_) => unreachable!("only compact filters use the sequence index"),
@@ -151,6 +167,7 @@ impl Library {
                 MatchIds::Rated {
                     index: index.clone(),
                     mask: *mask,
+                    cursor: change_cursor(tx)?,
                 },
                 index.proof(*mask),
             ));
@@ -171,7 +188,14 @@ impl Library {
                 failed.insert(row.get(1)?);
             }
             if let Some(index) = index {
-                return Ok((MatchIds::ExceptFailed { index, failed }, proof));
+                return Ok((
+                    MatchIds::ExceptFailed {
+                        index,
+                        failed,
+                        cursor: change_cursor(tx)?,
+                    },
+                    proof,
+                ));
             }
         } else if let (Some(plans), Some(index)) = (&plans, index) {
             return compact::evaluate(tx, index, plans);

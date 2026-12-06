@@ -14,8 +14,7 @@ pub(super) struct SourceFilter {
 pub(super) struct TrackedFilters(pub(super) BTreeMap<String, SourceFilter>);
 
 impl TrackedFilters {
-    /// Compare each source copy, including deleted copies of a visible identity.
-    /// Equal visible-card counts alone would lose the selected display source and flags.
+    /// Prove full membership per online library, before copies are grouped by original.
     fn covers_live_sources(&self, snapshot: &Snapshot) -> bool {
         !self.0.is_empty()
             && snapshot.providers.iter().all(|provider| {
@@ -26,14 +25,16 @@ impl TrackedFilters {
                     return false;
                 };
                 let ids = &filter.membership.ids;
-                let mut live = 0;
-                for image in provider.images.iter().filter(|image| !image.deleted) {
-                    if !ids.contains(&image.id) {
-                        return false;
-                    }
-                    live += 1;
+                // A restored library can have the same numeric revisions but other live IDs.
+                // Compare counts only when both reads identify the same inventory.
+                if let Some(live) = &provider.live
+                    && std::ptr::eq(live.reader.as_ptr(), Arc::as_ptr(&filter.library))
+                    && let Some(complete) = ids.covers_all_live(live.cursor)
+                {
+                    return complete;
                 }
-                live == ids.len()
+                let live = || provider.images.iter().filter(|image| !image.deleted);
+                ids.len() == live().count() && live().all(|image| ids.contains(&image.id))
             })
     }
 
