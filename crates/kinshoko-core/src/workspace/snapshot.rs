@@ -2,8 +2,12 @@
 use super::*;
 
 mod delta;
-pub(super) use delta::Veto;
+mod images;
+mod sources;
 use delta::{LiveRead, Online, read_inventory};
+pub(super) use delta::{Seals, Veto};
+pub(super) use images::Images;
+pub(super) use sources::Sources;
 #[cfg(test)]
 mod tests;
 
@@ -126,10 +130,33 @@ impl Workspace {
         };
         let key = fingerprint(catalog.revision()?)?;
         if let Some(cache) = &self.cache
-            && cache.status.revision == key
+            && cache.observed_revision == key
         {
-            confirm_registry()?;
-            return Ok((cache.clone(), registry));
+            let mut current = true;
+            if observed.iter().any(|entry| entry.1.is_some()) {
+                let tx = self.conn.transaction()?;
+                let version = tx.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+                if self.offline_version != Some(version) {
+                    for p in cache
+                        .providers
+                        .iter()
+                        .filter(|p| p.registration.unavailable.is_some())
+                    {
+                        let (_, proof) = wall_index::offline(&tx, &p.registration.library.id)?;
+                        if proof != p.inventory_digest {
+                            current = false;
+                            break;
+                        }
+                    }
+                    if current {
+                        self.offline_version = Some(version);
+                    }
+                }
+            }
+            if current {
+                confirm_registry()?;
+                return Ok((cache.clone(), registry));
+            }
         }
 
         let mut inventories = Vec::with_capacity(observed.len());
@@ -179,6 +206,7 @@ impl Workspace {
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let workspace_version = tx.query_row("PRAGMA data_version", [], |r| r.get(0))?;
         let ids: BTreeSet<_> = observed.iter().map(|(r, ..)| r.id.as_str()).collect();
         let cached_ids = {
             let mut stmt = tx.prepare("SELECT library_id FROM provider_facts")?;
@@ -230,9 +258,26 @@ impl Workspace {
                     (images, Some(vocabulary), proof, veto, live)
                 }
                 Inventory::Offline => {
+                    if let Some(cache) = &self.cache
+                        && self.offline_version == Some(workspace_version)
+                        && let Some(prior) = cache.providers.iter().find(|p| {
+                            p.registration.library == *registration
+                                && p.registration.unavailable == *unavailable
+                        })
+                    {
+                        providers.push(prior.clone());
+                        continue;
+                    }
                     let (images, proof) = wall_index::offline(&tx, &registration.id)?;
+                    if images.windows(2).any(|w| w[0].seq <= w[1].seq) {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "unordered offline provider inventory",
+                        )
+                        .into());
+                    }
                     let veto = Veto::of(&images);
-                    (images, None, proof, veto, None)
+                    (Images::new(images), None, proof, veto, None)
                 }
             };
             providers.push(std::sync::Arc::new(Provider {
@@ -242,7 +287,6 @@ impl Workspace {
                     unavailable: unavailable.clone(),
                 },
                 images,
-                image_ids: Default::default(),
                 vocabulary,
                 list: *list,
                 revision: *revision,
@@ -286,7 +330,13 @@ impl Workspace {
                     .unwrap_or(true)
             });
         catalog.ensure_preset_groups(pending)?;
-        let inspection = catalog.inspect()?;
+        let catalog_revision = catalog.revision()?;
+        let inspection = match &self.cache {
+            Some(previous) if previous.catalog.revision == catalog_revision => {
+                previous.catalog.clone()
+            }
+            _ => std::sync::Arc::new(catalog.inspect()?),
+        };
         let key = fingerprint(inspection.revision)?;
         // Revisions alone can repeat on different branches of a restored backup.
         // Bind both index kinds to the live facts, in the same order as their coordinates.
@@ -294,17 +344,14 @@ impl Workspace {
         let wall_proof = digest(&serde_json::to_vec(&("wall-order-v1", &key, inventories))?);
         wall_index::discard_stale(&self.conn, &wall_proof);
         // OR over every source, offline and trashed ones included: see `Veto`.
-        let adult: BTreeSet<String> = providers
-            .iter()
-            .flat_map(|p| p.veto.seals(scope))
-            .cloned()
-            .collect();
+        let adult = Seals::collect(&providers, scope, self.cache.as_deref());
         let status = WorkspaceStatus {
-            revision: key,
+            revision: wall_proof.clone(),
             libraries: providers.iter().map(|p| p.registration.clone()).collect(),
         };
         let snapshot = std::sync::Arc::new(Snapshot {
             generation,
+            observed_revision: key,
             wall_proof,
             personal_approx: catalog.approx_search_rules()?,
             providers,
@@ -323,6 +370,7 @@ impl Workspace {
             by_sha256: std::sync::OnceLock::new(),
         });
         self.browse_cache.clear_results();
+        self.offline_version = Some(workspace_version);
         self.cache = Some(snapshot.clone());
         Ok((snapshot, registry))
     }

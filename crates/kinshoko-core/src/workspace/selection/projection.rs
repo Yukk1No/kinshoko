@@ -1,6 +1,13 @@
 use super::*;
 
 impl FrozenSelection {
+    pub(in crate::workspace) fn fresh_handle(&self) -> Self {
+        Self {
+            revision: SelectionHandle::new(),
+            ..self.clone()
+        }
+    }
+
     pub(in crate::workspace) fn push_row(&mut self, card: WorkspaceCard) -> Result<(), Error> {
         if let Some(set) = card.set {
             let stacked = set.pages.len() > 1;
@@ -10,7 +17,7 @@ impl FrozenSelection {
         } else {
             self.push_page(card, false)?;
         }
-        self.row_ends.push(self.leaves.len() as u32);
+        Arc::make_mut(&mut self.row_ends).push(self.leaves.len() as u32);
         Ok(())
     }
 
@@ -57,9 +64,9 @@ impl FrozenSelection {
                 slot
             });
         let id: Arc<str> = target.content_id.into();
-        self.by_id.insert(id.clone(), self.leaves.len() as u32);
+        Arc::make_mut(&mut self.by_id).insert(id.clone(), self.leaves.len() as u32);
         let index = self.leaves.len();
-        self.leaves.push(Leaf {
+        Arc::make_mut(&mut self.leaves).push(Leaf {
             id,
             image_id: target.image_id,
             library,
@@ -67,18 +74,18 @@ impl FrozenSelection {
             adult,
             multi,
             stacked,
-            selected: false,
         });
+        self.selected.push(false);
         self.set(index, true);
         Ok(())
     }
 
     fn set(&mut self, index: usize, selected: bool) -> bool {
-        let leaf = &mut self.leaves[index];
-        if leaf.selected == selected {
+        let leaf = &self.leaves[index];
+        if self.selected[index] == selected {
             return false;
         }
-        leaf.selected = selected;
+        self.selected[index] = selected;
         let adjust = |count: &mut usize, amount: usize| {
             if selected {
                 *count += amount;
@@ -113,16 +120,17 @@ impl FrozenSelection {
             group.count = 0;
         }
         self.counts = Counts::default();
-        self.by_id.clear();
+        self.by_id = Default::default();
         if safe {
             self.disappeared = 0;
         }
-        let mut old = std::mem::take(&mut self.leaves).into_iter();
+        let mut old = Arc::unwrap_or_clone(std::mem::take(&mut self.leaves)).into_iter();
+        let selected = std::mem::take(&mut self.selected);
         let ends = std::mem::take(&mut self.row_ends);
         let mut removed = Vec::new();
         let mut lost = Vec::new();
         let mut previous = 0;
-        for end in ends {
+        for &end in ends.iter() {
             let start = self.leaves.len();
             for (index, mut leaf) in (previous..end).zip(&mut old) {
                 let adult = snapshot.adult.contains(leaf.id.as_ref());
@@ -143,7 +151,7 @@ impl FrozenSelection {
                 });
                 if !present {
                     removed.push(index);
-                    if !safe && leaf.selected {
+                    if !safe && selected[index as usize] {
                         lost.push(index);
                     }
                     changed = true;
@@ -153,17 +161,18 @@ impl FrozenSelection {
                 changed |= adult != leaf.adult || multi != leaf.multi;
                 leaf.adult = adult;
                 leaf.multi = multi;
-                self.by_id.insert(leaf.id.clone(), self.leaves.len() as u32);
-                self.leaves.push(leaf);
+                Arc::make_mut(&mut self.by_id).insert(leaf.id.clone(), self.leaves.len() as u32);
+                Arc::make_mut(&mut self.leaves).push(leaf);
+                self.selected.push(selected[index as usize]);
             }
             previous = end;
             let len = self.leaves.len();
             if len > start {
-                self.row_ends.push(len as u32);
+                Arc::make_mut(&mut self.row_ends).push(len as u32);
                 for i in start..len {
-                    let leaf = &mut self.leaves[i];
+                    let leaf = &mut Arc::make_mut(&mut self.leaves)[i];
                     leaf.stacked = len - start > 1;
-                    if std::mem::take(&mut leaf.selected) {
+                    if std::mem::take(&mut self.selected[i]) {
                         self.set(i, true);
                     }
                 }
@@ -260,7 +269,7 @@ impl SelectionView<'_> {
                     entries.len() > 1,
                     false,
                 )?;
-                self.0.row_ends.push(self.0.leaves.len() as u32);
+                Arc::make_mut(&mut self.0.row_ends).push(self.0.leaves.len() as u32);
                 self.0.selection_edited();
             }
         }
@@ -303,7 +312,7 @@ impl SelectionView<'_> {
                 self.0
                     .by_id
                     .get(*id)
-                    .is_some_and(|&i| self.0.leaves[i as usize].selected)
+                    .is_some_and(|&i| self.0.selected[i as usize])
             })
             .collect()
     }
@@ -315,7 +324,7 @@ impl SelectionView<'_> {
             .map(|&row| {
                 self.0
                     .span(row)
-                    .is_some_and(|mut pages| pages.all(|i| self.0.leaves[i].selected))
+                    .is_some_and(|mut pages| pages.all(|i| self.0.selected[i]))
             })
             .collect()
     }
@@ -393,7 +402,7 @@ impl SelectionView<'_> {
             .iter()
             .enumerate()
             .skip(offset)
-            .filter(|(_, leaf)| leaf.selected);
+            .filter(|(i, _)| f.selected[*i]);
         let targets = selected
             .by_ref()
             .take(limit.clamp(1, 4096))

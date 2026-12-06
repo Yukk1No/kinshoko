@@ -1,13 +1,15 @@
 //! Continue a live inventory from the library's change log, and the per-source veto counts
 //! the sealed set is built from (#147 S7-a).
 use super::*;
-use crate::library::ContentRating;
 use crate::library::provider::{ChangeCursor, ProviderDelta, ProviderRead};
+use crate::library::{ContentRating, SafeModeScope};
+use crate::search::fast_hash::FastMap;
+use std::sync::Arc;
 
 /// A live inventory read in full, or patched from the change log onto the prior one.
 pub(super) struct Online {
-    pub(super) images: Vec<ProviderImage>,
-    pub(super) vocabulary: Vocabulary,
+    pub(super) images: Images,
+    pub(super) vocabulary: std::sync::Arc<Vocabulary>,
     pub(super) chunks: wall_index::Chunks,
     pub(super) veto: Veto,
     /// `None` for a library without a complete change log; it is read in full every time.
@@ -21,8 +23,14 @@ pub(super) struct Online {
 /// last known facts and trashed images, has a rating the scope covers: the sealed set is the
 /// OR over every provider's counts, so one library's change reseals another library's copy.
 /// Ratings no scope covers are not counted.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(in crate::workspace) struct Veto(std::collections::HashMap<String, [u32; 4]>);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::workspace) struct Veto(Vec<Arc<FastMap<String, [u32; 4]>>>);
+
+impl Default for Veto {
+    fn default() -> Self {
+        Self(vec![Default::default(); 256])
+    }
+}
 
 impl Veto {
     pub(in crate::workspace) fn of(images: &[ProviderImage]) -> Self {
@@ -40,29 +48,33 @@ impl Veto {
             .then_some(rating as usize)
     }
 
-    fn add(&mut self, image: &ProviderImage) {
+    pub(super) fn add(&mut self, image: &ProviderImage) {
         if let Some(rank) = Self::rank(image) {
-            self.0.entry(image.sha256.clone()).or_default()[rank] += 1;
+            Arc::make_mut(&mut self.0[images::shard(&image.sha256)])
+                .entry(image.sha256.clone())
+                .or_default()[rank] += 1;
         }
     }
 
-    fn remove(&mut self, image: &ProviderImage) {
+    pub(super) fn remove(&mut self, image: &ProviderImage) {
         let Some(rank) = Self::rank(image) else {
             return;
         };
-        if let Some(counts) = self.0.get_mut(&image.sha256) {
+        let bucket = Arc::make_mut(&mut self.0[images::shard(&image.sha256)]);
+        if let Some(counts) = bucket.get_mut(&image.sha256) {
             counts[rank] = counts[rank].saturating_sub(1);
             if counts.iter().all(|&n| n == 0) {
-                self.0.remove(&image.sha256);
+                bucket.remove(&image.sha256);
             }
         }
     }
 
     pub(in crate::workspace) fn seals(
         &self,
-        scope: crate::library::SafeModeScope,
+        bucket: usize,
+        scope: SafeModeScope,
     ) -> impl Iterator<Item = &String> + '_ {
-        self.0
+        self.0[bucket]
             .iter()
             .filter(move |(_, counts)| {
                 counts.iter().enumerate().any(|(rank, &n)| {
@@ -73,58 +85,60 @@ impl Veto {
     }
 }
 
-/// Merge two newest-first runs with distinct `seq`.
-fn merge(kept: Vec<ProviderImage>, changed: Vec<ProviderImage>) -> Vec<ProviderImage> {
-    let mut out = Vec::with_capacity(kept.len() + changed.len());
-    let mut kept = kept.into_iter().peekable();
-    let mut changed = changed.into_iter().peekable();
-    loop {
-        let from_kept = match (kept.peek(), changed.peek()) {
-            (Some(a), Some(b)) => a.seq > b.seq,
-            (Some(_), None) => true,
-            (None, Some(_)) => false,
-            (None, None) => break,
-        };
-        out.extend(if from_kept {
-            kept.next()
-        } else {
-            changed.next()
-        });
+/// A change to a source invalidates only the corresponding hash shards of the all-source OR.
+pub(in crate::workspace) struct Seals(Vec<Arc<BTreeSet<String>>>);
+
+impl Seals {
+    pub(super) fn collect(
+        providers: &[Arc<Provider>],
+        scope: SafeModeScope,
+        prior: Option<&Snapshot>,
+    ) -> Self {
+        let previous = prior.filter(|s| s.scope == scope && s.providers.len() == providers.len());
+        Self(
+            (0..256)
+                .map(|i| {
+                    if let Some(s) = previous
+                        && providers
+                            .iter()
+                            .zip(&s.providers)
+                            .all(|(a, b)| Arc::ptr_eq(&a.veto.0[i], &b.veto.0[i]))
+                    {
+                        s.adult.0[i].clone()
+                    } else {
+                        Arc::new(
+                            providers
+                                .iter()
+                                .flat_map(|p| p.veto.seals(i, scope))
+                                .cloned()
+                                .collect(),
+                        )
+                    }
+                })
+                .collect(),
+        )
     }
-    out
+
+    pub(in crate::workspace) fn contains(&self, sha: &str) -> bool {
+        self.0[images::shard(sha)].contains(sha)
+    }
+
+    pub(in crate::workspace) fn all(&self) -> BTreeSet<String> {
+        self.0.iter().flat_map(|s| s.iter().cloned()).collect()
+    }
 }
 
-type Patched = (Vec<ProviderImage>, wall_index::Chunks, Veto);
+type Patched = (Images, wall_index::Chunks, Veto);
 
-/// Patch the prior inventory with a delta. `None` when the result cannot be the library's
-/// inventory (a count or an order that does not hold); the caller then reads it in full.
 fn patch(
     prior: &Provider,
     live: &Live,
     delta: ProviderDelta,
 ) -> Result<Option<Patched>, CatalogError> {
     let mut veto = prior.veto.clone();
-    let mut keys = BTreeSet::new();
-    let mut kept = Vec::with_capacity(prior.images.len());
-    for image in &prior.images {
-        if delta.touched.contains(&image.id) {
-            veto.remove(image);
-            keys.insert(wall_index::bucket(image.seq));
-        } else {
-            kept.push(image.clone());
-        }
-    }
-    for image in &delta.changed {
-        if !delta.touched.contains(&image.id) {
-            return Ok(None);
-        }
-        veto.add(image);
-        keys.insert(wall_index::bucket(image.seq));
-    }
-    let images = merge(kept, delta.changed);
-    if images.len() != delta.total || images.windows(2).any(|w| w[0].seq <= w[1].seq) {
+    let Some((images, keys)) = prior.images.patched(delta, &mut veto) else {
         return Ok(None);
-    }
+    };
     let chunks = live.chunks.patched(&images, &keys)?;
     Ok(Some((images, chunks, veto)))
 }
@@ -158,7 +172,7 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
                 if let Some((images, chunks, veto)) = patch(prior, live, delta)? {
                     let vocabulary = match &prior.vocabulary {
                         Some(known) if prior.revision == read.revisions.1 => known.clone(),
-                        _ => read.library.vocabulary()?,
+                        _ => std::sync::Arc::new(read.library.vocabulary()?),
                     };
                     if vocabulary.revision != read.revisions.1 {
                         return Err(Error::CursorExpired.into());
@@ -185,11 +199,13 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
     {
         return Err(Error::CursorExpired.into());
     }
+    let veto = Veto::of(&full.images);
+    let images = Images::new(full.images);
     Ok(Online {
-        chunks: wall_index::Chunks::all(&full.images)?,
-        veto: Veto::of(&full.images),
-        images: full.images,
-        vocabulary,
+        chunks: wall_index::Chunks::all(&images)?,
+        veto,
+        images,
+        vocabulary: std::sync::Arc::new(vocabulary),
         cursor: full.cursor,
         reader,
         patched: false,

@@ -142,8 +142,14 @@ impl Library {
         let mut args = Vec::new();
         let all_images = matches!(scope, BrowseScope::All) && candidates.is_none();
         let scope = super::types::scope_sql(conn, scope, &mut args)?;
-        let conditions = if all_images && let Some(needle) = super::provider_text::literal(tree) {
-            filter::whole_library_text(conn, needle, &mut args)?
+        let conditions = if let Some(needle) = super::provider_text::literal(tree) {
+            if all_images {
+                filter::whole_library_text(conn, needle, &mut args)?
+            } else if candidates.is_some() {
+                filter::candidate_text(needle, &mut args)
+            } else {
+                filter::sql(tree, &mut args)
+            }
         } else {
             filter::sql(tree, &mut args)
         };
@@ -362,14 +368,18 @@ fn read_images(
     let mut tags = std::collections::HashMap::<String, Vec<String>>::new();
     {
         let mut stmt = conn.prepare(&format!(
-            "SELECT image_id,tag_id FROM effective_tag{}",
+            "SELECT image_id,tag_id FROM effective_tag_mat{}",
             only("image_id")
         ))?;
-        for row in stmt.query_map(params_from_iter(&args), |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })? {
-            let (image, tag) = row?;
-            tags.entry(image).or_default().push(tag);
+        let mut rows = stmt.query(params_from_iter(&args))?;
+        while let Some(row) = rows.next()? {
+            let image = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+            let tag = row.get(1)?;
+            if let Some(existing) = tags.get_mut(image) {
+                existing.push(tag);
+            } else {
+                tags.insert(image.to_owned(), vec![tag]);
+            }
         }
     }
     let mut folders = std::collections::HashMap::<String, Vec<String>>::new();

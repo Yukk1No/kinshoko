@@ -47,6 +47,7 @@ pub struct SelectionSummary {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SelectionCursor(SelectionHandle);
 
+#[derive(Clone)]
 struct Continuation {
     cursor: SelectionCursor,
     offset: u32,
@@ -69,6 +70,7 @@ pub enum RangeEdit {
     Exclude,
 }
 
+#[derive(Clone)]
 struct Leaf {
     id: Arc<str>,
     image_id: String,
@@ -77,16 +79,17 @@ struct Leaf {
     adult: bool,
     multi: bool,
     stacked: bool,
-    selected: bool,
 }
 
 /// Row ends index the flat array of individual images. An image has one membership bit
 /// and one byte identity shared with the lookup table, regardless of its number of copies.
+#[derive(Clone)]
 pub(super) struct FrozenSelection {
     revision: SelectionHandle,
-    leaves: Vec<Leaf>,
-    row_ends: Vec<u32>,
-    by_id: HashMap<Arc<str>, u32>,
+    leaves: Arc<Vec<Leaf>>,
+    selected: Vec<bool>,
+    row_ends: Arc<Vec<u32>>,
+    by_id: Arc<HashMap<Arc<str>, u32>>,
     libraries: Vec<SelectionLibrary>,
     library_slots: HashMap<String, usize>,
     counts: Counts,
@@ -94,7 +97,7 @@ pub(super) struct FrozenSelection {
     continuations: VecDeque<Continuation>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Counts {
     selected: usize,
     adult: usize,
@@ -106,9 +109,10 @@ impl Default for FrozenSelection {
     fn default() -> Self {
         Self {
             revision: SelectionHandle::new(),
-            leaves: Vec::new(),
-            row_ends: Vec::new(),
-            by_id: HashMap::new(),
+            leaves: Default::default(),
+            selected: Vec::new(),
+            row_ends: Default::default(),
+            by_id: Default::default(),
             libraries: Vec::new(),
             library_slots: HashMap::new(),
             counts: Counts::default(),
