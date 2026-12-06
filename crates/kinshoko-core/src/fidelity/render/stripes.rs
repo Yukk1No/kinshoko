@@ -237,21 +237,36 @@ impl Band {
     }
 }
 
+/// What the stripes produced: one slot per requested width (`None` for widths they cannot plan).
+pub(super) struct Rendered {
+    pub(super) outputs: Vec<Option<Result<SdrDerivative, String>>>,
+    /// The decoded RGB8 rows, kept only when some width was left to the float pipeline.
+    pub(super) rows: Option<DynamicImage>,
+}
+
 pub(super) fn render(
     bytes: &[u8],
     input: &Inspection,
     widths: &[u32],
     mode: Downscale,
-) -> Result<Vec<Option<Result<SdrDerivative, String>>>, String> {
+) -> Result<Rendered, String> {
     let mut outputs: Vec<_> = widths.iter().map(|_| None).collect();
     if !plain_rgb_png(bytes, input, mode) {
-        return Ok(outputs);
+        return Ok(Rendered {
+            outputs,
+            rows: None,
+        });
     }
     let planned: Vec<_> = widths
         .iter()
         .enumerate()
         .filter_map(|(i, &w)| Size::plan(input, w).map(|s| (i, s)))
         .collect();
+    // The float pipeline would decode the whole image again for the widths left over
+    // (an import of a small image asks for a grid width at or above its own width).
+    let mut kept = (!planned.is_empty() && planned.len() < widths.len())
+        .then(|| Vec::with_capacity(input.width as usize * input.height as usize * 3));
+    let mut rest = None;
     // Import asks for two widths. Both consume the same decoded row.
     for group in planned.chunks(2) {
         let mut bands: Vec<_> = group.iter().map(|&(_, s)| Band::new(s)).collect();
@@ -274,6 +289,9 @@ pub(super) fn render(
                 .ok_or("truncated PNG")?;
             if decoded.data().len() != input.width as usize * 3 {
                 return Err("invalid RGB row".into());
+            }
+            if let Some(kept) = &mut kept {
+                kept.extend_from_slice(decoded.data());
             }
             for rgb in decoded.data().as_chunks::<3>().0 {
                 block.extend_from_slice(&[
@@ -303,6 +321,14 @@ pub(super) fn render(
         for ((i, _), band) in group.iter().zip(bands) {
             outputs[*i] = Some(band.encode());
         }
+        if let Some(rows) = kept.take() {
+            let image = image::RgbImage::from_raw(input.width, input.height, rows)
+                .ok_or("invalid RGB rows")?;
+            rest = Some(DynamicImage::ImageRgb8(image));
+        }
     }
-    Ok(outputs)
+    Ok(Rendered {
+        outputs,
+        rows: rest,
+    })
 }

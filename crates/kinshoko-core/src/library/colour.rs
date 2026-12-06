@@ -27,31 +27,32 @@ pub(super) fn record(
     image_id: &str,
     d: &ColourDescription,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    // Import writes one row per new image in the same transaction: reuse the parsed statement.
+    conn.prepare_cached(
         "INSERT OR REPLACE INTO image_colour (image_id, format, bit_depth, colour_model,
              declaration, icc_sha256, icc_version, icc_kind, cicp, alpha, orientation, hdr,
              hdr_metadata, animated)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-        params![
-            image_id,
-            d.format,
-            d.bit_depth,
-            to_text(d.colour_model),
-            to_text(d.declaration),
-            d.icc.as_ref().map(|i| &i.sha256),
-            d.icc.as_ref().map(|i| &i.version),
-            d.icc.as_ref().map(|i| to_text(i.kind)),
-            d.cicp.map(|c| format!(
-                "{}/{}/{}/{}",
-                c.primaries, c.transfer, c.matrix, c.full_range as u8
-            )),
-            d.alpha,
-            d.orientation,
-            d.hdr.map(to_text),
-            d.hdr_metadata,
-            d.animated,
-        ],
-    )?;
+    )?
+    .execute(params![
+        image_id,
+        d.format,
+        d.bit_depth,
+        to_text(d.colour_model),
+        to_text(d.declaration),
+        d.icc.as_ref().map(|i| &i.sha256),
+        d.icc.as_ref().map(|i| &i.version),
+        d.icc.as_ref().map(|i| to_text(i.kind)),
+        d.cicp.map(|c| format!(
+            "{}/{}/{}/{}",
+            c.primaries, c.transfer, c.matrix, c.full_range as u8
+        )),
+        d.alpha,
+        d.orientation,
+        d.hdr.map(to_text),
+        d.hdr_metadata,
+        d.animated,
+    ])?;
     Ok(())
 }
 

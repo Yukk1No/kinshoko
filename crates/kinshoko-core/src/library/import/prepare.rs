@@ -25,7 +25,7 @@ pub(super) fn prepare_file(
 ) -> Prepared {
     let failed =
         |reason: ImportItemError| Prepared::Done(ImportOutcome::read_failed(reason), false);
-    if let Err(error) = save::validate(inner, &context.destination) {
+    if let Err(error) = save::validate_prepared(inner, &context.destination) {
         return failed(ImportItemError::TargetUnavailable(error));
     }
     let eagle = if eagle::is_item(path) {
@@ -228,8 +228,9 @@ pub(super) fn prepare_workers(files: usize, cores: usize) -> (usize, usize) {
     (decoders, workers)
 }
 
-/// The commit window stays proportional to decode capacity when I/O overlaps.
-pub(super) const IN_FLIGHT_PER_DECODER: usize = 4;
+/// How far preparation may run ahead of the commit: two full batches. While one batch commits,
+/// the next is staged instead of waiting for it, and a commit can take a full batch at once.
+pub(super) const COMMIT_WINDOW: usize = 2 * BATCH_ITEMS;
 
 /// 让一份原图字节走完写入顺序（参考组包导入用），进库后保存占位图（#110）。
 /// 占位图是可重建缓存：生成失败不影响导入结果，打开资料库时的后台补齐会再试。
@@ -242,7 +243,7 @@ pub(super) fn ingest(
     options: ImportOptions,
     context: ImportContext,
 ) -> (ImportOutcome, bool) {
-    if let Err(error) = save::validate(inner, &context.destination) {
+    if let Err(error) = save::validate_prepared(inner, &context.destination) {
         return (
             ImportOutcome::read_failed(ImportItemError::TargetUnavailable(error)),
             false,

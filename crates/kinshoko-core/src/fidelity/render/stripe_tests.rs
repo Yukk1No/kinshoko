@@ -37,7 +37,9 @@ fn every_stripe_including_its_halo_matches_the_float_reference() {
         let bytes = rgb_fixture(w, h);
         let source = inspect(&bytes).unwrap().unwrap();
         let reference = render_float(&bytes, &source, &widths, DEFAULT_DOWNSCALE).unwrap();
-        let fast = stripes::render(&bytes, &source, &widths, DEFAULT_DOWNSCALE).unwrap();
+        let fast = stripes::render(&bytes, &source, &widths, DEFAULT_DOWNSCALE)
+            .unwrap()
+            .outputs;
         let srgb = ColorProfile::new_srgb();
         for (fast, reference) in fast.into_iter().zip(reference) {
             let decode =
@@ -72,7 +74,9 @@ fn special_sources_and_extreme_ratios_use_the_float_pipeline() {
             || d.orientation != 1
             || d.colour_model == ColourModel::Cmyk
         {
-            let outputs = stripes::render(&item.bytes, &source, &[32], DEFAULT_DOWNSCALE).unwrap();
+            let outputs = stripes::render(&item.bytes, &source, &[32], DEFAULT_DOWNSCALE)
+                .unwrap()
+                .outputs;
             assert!(outputs[0].is_none(), "{}", item.file_name);
         }
     }
@@ -83,8 +87,50 @@ fn special_sources_and_extreme_ratios_use_the_float_pipeline() {
         (512, Downscale::EncodedValue),
         (1024, DEFAULT_DOWNSCALE),
     ] {
-        assert!(stripes::render(&bytes, &source, &[width], mode).unwrap()[0].is_none());
+        assert!(
+            stripes::render(&bytes, &source, &[width], mode)
+                .unwrap()
+                .outputs[0]
+                .is_none()
+        );
     }
+}
+
+#[test]
+fn a_width_left_to_the_float_pipeline_reuses_the_streamed_rows_byte_for_byte() {
+    // An import of a 96x96 PNG asks for a 32 px placeholder and a 384 px grid image.
+    // The stripes render the placeholder; the grid image is not an upscale, so the
+    // float pipeline renders it from the rows the stripes already decoded.
+    let bytes = rgb_fixture(96, 96);
+    let source = inspect(&bytes).unwrap().unwrap();
+    let streamed = stripes::render(&bytes, &source, &[32, 384], DEFAULT_DOWNSCALE).unwrap();
+    assert!(streamed.outputs[0].is_some() && streamed.outputs[1].is_none());
+    assert!(streamed.rows.is_some());
+    let all_planned = stripes::render(&bytes, &source, &[32, 48], DEFAULT_DOWNSCALE).unwrap();
+    assert!(
+        all_planned.rows.is_none(),
+        "rows are kept only for a fallback"
+    );
+
+    let permit = budget::reserve_decode(&source, None).unwrap();
+    let both = render_sdr_widths(&permit, &bytes, &source, &[32, 384], DEFAULT_DOWNSCALE).unwrap();
+    let alone = |width| {
+        render_sdr_widths(&permit, &bytes, &source, &[width], DEFAULT_DOWNSCALE)
+            .unwrap()
+            .pop()
+            .unwrap()
+            .unwrap()
+            .bytes
+    };
+    let decoded_again = render_float(&bytes, &source, &[384], DEFAULT_DOWNSCALE)
+        .unwrap()
+        .pop()
+        .unwrap()
+        .unwrap();
+    assert_eq!(both[1].as_ref().unwrap().bytes, decoded_again.bytes);
+    assert_eq!(both[1].as_ref().unwrap().width, 96);
+    assert_eq!(both[0].as_ref().unwrap().bytes, alone(32));
+    assert_eq!(both[1].as_ref().unwrap().bytes, alone(384));
 }
 
 // Compare isolated high-water marks, including input, decoding, convolution and encoding.
@@ -123,6 +169,7 @@ fn cold_png_peak_working_set_and_time() {
             );
             stripes::render(&bytes, &source, &[384], DEFAULT_DOWNSCALE)
                 .unwrap()
+                .outputs
                 .pop()
                 .unwrap()
                 .unwrap()

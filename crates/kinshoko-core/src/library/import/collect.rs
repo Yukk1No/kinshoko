@@ -111,22 +111,43 @@ fn walk(
     }
 }
 
+const BATCH_BYTES: u64 = 32 * 1024 * 1024;
+const BATCH_WAIT: Duration = Duration::from_millis(24);
+const BATCH_HOLD: Duration = Duration::from_millis(250);
+
+/// When a batch stops waiting for more prepared items.
+#[derive(Clone, Copy)]
+pub(super) struct BatchTiming {
+    /// A pause this long between two prepared items ends the batch.
+    pub(super) gap: Duration,
+    /// The longest a batch waits after its first item, however steadily items arrive.
+    pub(super) hold: Duration,
+}
+
+pub(super) const BATCH_TIMING: BatchTiming = BatchTiming {
+    gap: BATCH_WAIT,
+    hold: BATCH_HOLD,
+};
+
 /// Collect a contiguous prefix of ready inputs; out-of-order preparations wait for their turn.
+/// The batch keeps growing while preparation keeps delivering, so a steady stream of staged
+/// originals shares one pair of FULL commits instead of being cut a fixed time after its
+/// first item.
 pub(super) fn collect_batch(
     results: &std::sync::mpsc::Receiver<(usize, Prepared)>,
     waiting: &mut std::collections::BTreeMap<usize, Prepared>,
     committed: usize,
     total: usize,
-    window: usize,
+    timing: BatchTiming,
 ) -> Vec<Prepared> {
     let mut batch = Vec::new();
     let mut bytes = 0_u64;
     let limit = if total <= IMMEDIATE_ITEMS {
         1
     } else {
-        BATCH_ITEMS.min(window)
+        BATCH_ITEMS
     };
-    let mut started = Instant::now();
+    let (mut started, mut arrived) = (Instant::now(), Instant::now());
     while batch.len() < limit && committed + batch.len() < total {
         let index = committed + batch.len();
         if let Some(item) = waiting.remove(&index) {
@@ -145,14 +166,16 @@ pub(super) fn collect_batch(
             }
             bytes = bytes.saturating_add(size);
             batch.push(item);
-            if started.elapsed() >= BATCH_WAIT || bytes >= BATCH_BYTES {
+            if started.elapsed() >= timing.hold || bytes >= BATCH_BYTES {
                 break;
             }
         } else {
             let next = if batch.is_empty() {
                 results.recv().ok()
             } else {
-                let Some(left) = BATCH_WAIT.checked_sub(started.elapsed()) else {
+                let gap = timing.gap.checked_sub(arrived.elapsed());
+                let hold = timing.hold.checked_sub(started.elapsed());
+                let Some(left) = gap.zip(hold).map(|(gap, hold)| gap.min(hold)) else {
                     break;
                 };
                 results.recv_timeout(left).ok()
@@ -160,6 +183,7 @@ pub(super) fn collect_batch(
             let Some((index, item)) = next else {
                 break;
             };
+            arrived = Instant::now();
             waiting.insert(index, item);
         }
     }

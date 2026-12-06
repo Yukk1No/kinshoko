@@ -154,7 +154,11 @@ pub(crate) fn render_sdr_widths(
     downscale: Downscale,
 ) -> Result<Vec<Result<SdrDerivative, String>>, String> {
     let _rendering = budget::rendering(budget::estimate(inspection));
-    let Ok(fast) = stripes::render(bytes, inspection, max_widths, downscale) else {
+    let Ok(stripes::Rendered {
+        outputs: fast,
+        rows,
+    }) = stripes::render(bytes, inspection, max_widths, downscale)
+    else {
         return render_float(bytes, inspection, max_widths, downscale);
     };
     let missing: Vec<_> = max_widths
@@ -165,7 +169,15 @@ pub(crate) fn render_sdr_widths(
     if missing.is_empty() && !max_widths.is_empty() {
         return Ok(fast.into_iter().flatten().collect());
     }
-    let mut fallback = render_float(bytes, inspection, &missing, downscale)?.into_iter();
+    // A width the stripes cannot plan (no upscaling, or an extreme ratio) takes the float
+    // pipeline. The stripes kept the rows they already decoded, so the PNG is not decoded twice.
+    let fallback = match rows {
+        Some(image) => render_linear(inspection, &missing, downscale, |working| {
+            linear_of_image(image, inspection, working, None)
+        }),
+        None => render_float(bytes, inspection, &missing, downscale),
+    };
+    let mut fallback = fallback?.into_iter();
     Ok(fast
         .into_iter()
         .map(|image| image.unwrap_or_else(|| fallback.next().expect("one output per width")))
@@ -178,6 +190,18 @@ fn render_float(
     max_widths: &[u32],
     downscale: Downscale,
 ) -> Result<Vec<Result<SdrDerivative, String>>, String> {
+    render_linear(inspection, max_widths, downscale, |working| {
+        decode_linear(bytes, inspection, working)
+    })
+}
+
+/// The float pipeline after decoding: `linear` yields the stored-orientation RGBA in `working`.
+fn render_linear(
+    inspection: &Inspection,
+    max_widths: &[u32],
+    downscale: Downscale,
+    linear: impl FnOnce(&ColorProfile) -> Result<(u32, u32, Vec<f32>), String>,
+) -> Result<Vec<Result<SdrDerivative, String>>, String> {
     let d = &inspection.description;
     let space = space(d);
     let container = container(d);
@@ -185,7 +209,7 @@ fn render_float(
     let output = output_profile(space, inspection)?;
     let working = profiles::linear_of(&output);
 
-    let (w, h, linear) = decode_linear(bytes, inspection, &working)?;
+    let (w, h, linear) = linear(&working)?;
     // 转正方向。各个宽度都从这一份借用，不再各复制一份整图。
     let mut upright =
         DynamicImage::ImageRgba32F(Rgba32FImage::from_raw(w, h, linear).ok_or("像素缓冲尺寸不符")?);
@@ -290,60 +314,6 @@ fn clipboard_pixels(
     );
     upright.apply_orientation(inspection.orientation);
     Ok(upright.into_rgba8())
-}
-
-/// 转正后的选区 → 存储方向下的同一块像素（与 `apply_orientation` 互逆），`(x, y, 宽, 高)`。
-fn stored_rect(
-    orientation: Orientation,
-    (w, h): (u32, u32),
-    crop: UprightCrop,
-) -> Result<(u32, u32, u32, u32), String> {
-    let swaps = matches!(
-        orientation,
-        Orientation::Rotate90
-            | Orientation::Rotate270
-            | Orientation::Rotate90FlipH
-            | Orientation::Rotate270FlipH
-    );
-    let (uw, uh) = if swaps { (h, w) } else { (w, h) };
-    if crop.width == 0
-        || crop.height == 0
-        || crop.x.checked_add(crop.width).is_none_or(|r| r > uw)
-        || crop.y.checked_add(crop.height).is_none_or(|b| b > uh)
-    {
-        return Err("选区超出原图".into());
-    }
-    // 转正后的 (u, v) 对应存储方向下的 (x, y)。
-    let stored = |u: u32, v: u32| match orientation {
-        Orientation::NoTransforms => (u, v),
-        Orientation::Rotate90 => (v, h - 1 - u),
-        Orientation::Rotate180 => (w - 1 - u, h - 1 - v),
-        Orientation::Rotate270 => (w - 1 - v, u),
-        Orientation::FlipHorizontal => (w - 1 - u, v),
-        Orientation::FlipVertical => (u, h - 1 - v),
-        Orientation::Rotate90FlipH => (v, u),
-        Orientation::Rotate270FlipH => (w - 1 - v, h - 1 - u),
-    };
-    let a = stored(crop.x, crop.y);
-    let b = stored(crop.x + crop.width - 1, crop.y + crop.height - 1);
-    let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
-    let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
-    Ok((x0, y0, x1 - x0 + 1, y1 - y0 + 1))
-}
-
-/// 已转到线性光的整图缓冲（RGBA f32）裁下一块。
-fn crop_linear(
-    (x, y, cw, ch): (u32, u32, u32, u32),
-    (w, _h, linear): (u32, u32, Vec<f32>),
-) -> (u32, u32, Vec<f32>) {
-    // usize：超大 CMYK／HDR 原图的偏移会超出 u32。
-    let (w, x, width) = (w as usize, x as usize, cw as usize);
-    let mut out = Vec::with_capacity(width * ch as usize * 4);
-    for row in y as usize..(y + ch) as usize {
-        let start = (row * w + x) * 4;
-        out.extend_from_slice(&linear[start..start + width * 4]);
-    }
-    (cw, ch, out)
 }
 
 /// 派生图的存储色彩空间。
