@@ -26,7 +26,7 @@ const workspace = () => ({ libraries: [], catalog: { revision: 1, tags: [tag()],
 it("loads the catalog and saves an equal-default preference explicitly, keeps aliases separate and resets the preference", async () => {
   let data = workspace();
   const edits: unknown[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     inspect_tag_catalog: () => data,
     edit_tag_name: (args) => {
       edits.push(args);
@@ -67,7 +67,7 @@ it("discards a late name edit result when safe mode changes", async () => {
   const pending = new Promise<ReturnType<typeof workspace>>((resolve) => {
     finish = resolve;
   });
-  fakeBackend({ edit_tag_name: () => pending, inspect_tag_catalog: () => data });
+  fakeBackend.typed({ edit_tag_name: () => pending, inspect_tag_catalog: () => data });
   render(<TagNamePanel />);
   fireEvent.click(await screen.findByRole("button", { name: "重命名“分缝发型”" }));
   fireEvent.click(screen.getByRole("button", { name: "保存显示名" }));
@@ -83,7 +83,7 @@ it("discards a late name edit result when safe mode changes", async () => {
 it("keeps the old safety lens hidden when reloading after a safe-mode switch fails", async () => {
   const data = workspace();
   let failing = false;
-  fakeBackend({
+  fakeBackend.typed({
     inspect_tag_catalog: () => {
       if (failing) throw { code: "message", message: "目录暂时读不到" };
       return data;
@@ -111,7 +111,7 @@ it("edits one selected tag at a time and finds it by a separate alias in a large
     names: [{ lang: "zh-CN", name: `发型 ${index}` }],
     aliases: [{ lang: "zh-CN", name: index === 149 ? "目标别名" : `叫法 ${index}` }],
   }));
-  fakeBackend({ inspect_tag_catalog: () => data });
+  fakeBackend.typed({ inspect_tag_catalog: () => data });
   render(<TagNamePanel />);
   const list = await screen.findByRole("list", { name: "标签" });
   expect(within(list).getAllByRole("listitem")).toHaveLength(80);
@@ -135,7 +135,7 @@ it("can select an untranslated tag and find it by its external name", async () =
       external: [{ vocabulary: "danbooru", name: "untranslated_hair" }],
     },
   ];
-  fakeBackend({ inspect_tag_catalog: () => data });
+  fakeBackend.typed({ inspect_tag_catalog: () => data });
   render(<TagNamePanel />);
   fireEvent.change(screen.getByRole("textbox", { name: "查找要重命名的标签" }), {
     target: { value: "untranslated_hair" },
@@ -161,7 +161,7 @@ it("marks a tag whose old library name is still pending", async () => {
       ],
     },
   };
-  fakeBackend({ inspect_tag_catalog: () => data });
+  fakeBackend.typed({ inspect_tag_catalog: () => data });
   render(<TagNamePanel />);
   expect(await screen.findByRole("listitem", { name: "分缝发型，待确认" })).toBeTruthy();
 });
@@ -172,7 +172,7 @@ it("uses one set of words: renamed/default status and an only-renamed filter", a
     { ...tag(), namePreferences: [{ lang: "zh-CN", name: "分缝发型" }] },
     { ...tag(), id: "other", names: [{ lang: "zh-CN", name: "长发" }] },
   ];
-  fakeBackend({ inspect_tag_catalog: () => data });
+  fakeBackend.typed({ inspect_tag_catalog: () => data });
   render(<TagNamePanel />);
   expect(await screen.findByRole("listitem", { name: "分缝发型，已重命名" })).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: "只看改过名的" }));
@@ -187,7 +187,7 @@ it("opens with the requested tag first and expanded, even past the listing limit
     names: [{ lang: "zh-CN", name: `发型 ${index}` }],
     aliases: [],
   }));
-  fakeBackend({ inspect_tag_catalog: () => data });
+  fakeBackend.typed({ inspect_tag_catalog: () => data });
   render(<TagNamePanel focus="shared-110" />);
   const row = await screen.findByRole("listitem", { name: "发型 110，默认" });
   expect(within(screen.getByRole("list", { name: "标签" })).getAllByRole("listitem")[0]).toBe(row);
@@ -226,7 +226,7 @@ it("lists tags without an external mapping, corrects a source name's language an
     libraries: [{ library: { id: "L1", name: "参考" }, unavailable: null }],
     catalog: { revision: 1, tags: [{ ...tag(), sourceNames: [] }, eagle], mappings: [mapping] },
   };
-  const fake = fakeBackend({
+  const fake = fakeBackend.typed({
     inspect_tag_catalog: () => data,
     set_source_name_lang: () => data,
     map_tag_external: { external: "hatsune_miku", known: true, mergedInto: null },

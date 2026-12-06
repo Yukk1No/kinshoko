@@ -113,7 +113,7 @@ beforeEach(() => {
     return rect ? new DOMRect(rect[0], rect[1], rect[2], rect[3]) : new DOMRect(0, 0, 1000, 800);
   });
   mockConvertFileSrc("windows");
-  fakeBackend({ image: {} });
+  fakeBackend.typed({ image: {} });
 });
 afterEach(() => {
   vi.restoreAllMocks();

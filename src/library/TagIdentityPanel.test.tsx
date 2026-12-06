@@ -34,7 +34,7 @@ it("inspects ambiguous local tags and saves an explicit shared correspondence", 
       mappings: [mapping("a", "local-a", "blue", "蓝发"), mapping("b", "local-b", "azure", "青丝")],
     },
   };
-  fakeBackend({
+  fakeBackend.typed({
     inspect_tag_catalog: () => workspace,
     correct_tag_mapping: (args) => {
       const a = args as { libraryId: string; localTagId: string; correction: { kind: string; catalogId: string } };
@@ -112,7 +112,7 @@ it.each(["inspect", "correct"])(
     const pending = new Promise<TagCatalogWorkspace>((resolve) => {
       finish = resolve;
     });
-    fakeBackend({
+    fakeBackend.typed({
       inspect_tag_catalog: () => {
         if (!inspected) {
           inspected = true;
@@ -149,7 +149,7 @@ it("refreshes inspected shared labels after a global name vocabulary event", asy
     count: 1,
   };
   let current = "默认名称";
-  fakeBackend({
+  fakeBackend.typed({
     inspect_tag_catalog: () => ({
       libraries: [],
       catalog: {
@@ -213,7 +213,7 @@ it("offers an explicit provider publication retry without discarding the saved a
     },
   };
   let attempt = 0;
-  fakeBackend({
+  fakeBackend.typed({
     inspect_tag_catalog: () => workspace,
     publish_tag_definitions: (args) => {
       expect(args).toEqual({ libraryId: "b" });
@@ -284,7 +284,7 @@ it("keeps a correction publication failure through queued and later vocabulary r
     rejectCorrection = reject;
   });
   let inspections = 0;
-  fakeBackend({
+  fakeBackend.typed({
     inspect_tag_catalog: () => {
       if (++inspections === 4) throw { code: "message", message: "自动读取暂时失败" };
       return inspections === 1 ? workspace : corrected;
@@ -355,7 +355,7 @@ it("keeps a correction chosen right after the rows appear, before their mount ef
       ],
     },
   };
-  fakeBackend({ inspect_tag_catalog: () => workspace });
+  fakeBackend.typed({ inspect_tag_catalog: () => workspace });
   render(<TagIdentityPanel />);
   // MutationObserver 回调是微任务：在 React 提交之后、被动 effect 之前就点开选择，等同于手比挂载 effect 快。
   const opened = new Promise<HTMLElement>((done) => {

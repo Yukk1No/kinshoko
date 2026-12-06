@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { Viewer } from "./Viewer";
 
 const events = vi.hoisted(() => new Map<string, (event: { payload: unknown }) => void>());
@@ -25,7 +25,7 @@ afterEach(() => {
 
 describe("查看器右键菜单（#114）", () => {
   const card = { id: "a", width: 800, height: 600, thumbnail: "", adult: false };
-  let backend: FakeBackend;
+  let backend: ReturnType<typeof fakeBackend.typed>;
   let fail: string | null;
   beforeEach(() => {
     Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
@@ -36,7 +36,7 @@ describe("查看器右键菜单（#114）", () => {
       if (fail) throw { code: "message", message: fail };
       return null;
     };
-    backend = fakeBackend({
+    backend = fakeBackend.typed({
       image: {},
       copy_reference_image: desktop,
       reveal_reference_image: desktop,

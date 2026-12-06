@@ -16,7 +16,7 @@ let reads: number;
 beforeEach(() => {
   registered = [{ library: opened, unavailable: null }];
   reads = 0;
-  fakeBackend({
+  fakeBackend.typed({
     registered_libraries: () => {
       reads += 1;
       return structuredClone(registered);

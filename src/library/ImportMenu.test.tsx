@@ -52,7 +52,7 @@ function menu() {
 
 describe("导入结束走轻提示（#388）", () => {
   function serve(tasks: ImportTaskSnapshot[]) {
-    fakeBackend({ import_tasks: tasks });
+    fakeBackend.typed({ import_tasks: tasks });
   }
 
   it("结束时只发一条轻提示，回执卡不自己弹出；“查看”打开它", async () => {
@@ -115,7 +115,7 @@ describe("导入结束走轻提示（#388）", () => {
       report: null,
     };
     let calls = 0;
-    fakeBackend({ import_tasks: () => (++calls === 1 ? [receipt] : [receipt, running]) });
+    fakeBackend.typed({ import_tasks: () => (++calls === 1 ? [receipt] : [receipt, running]) });
     render(<>{menu()}</>);
     await screen.findByText("导入完成");
     await screen.findByRole("region", { name: "导入进度" }, { timeout: 3000 });
@@ -171,7 +171,7 @@ describe("导入回执上下文撤销", () => {
       const pending = new Promise<ImportTaskSnapshot[]>((resolve) => {
         release = resolve;
       });
-      fakeBackend({
+      fakeBackend.typed({
         import_tasks: () => {
           calls++;
           return calls === 1 ? [receipt] : pending;
@@ -211,7 +211,7 @@ for (const phase of ["已显示图片", "读取尚未完成"] as const)
       progress: { done: 0, total: 0 },
       report: { ...receipt.report!, items: [], sealedDuplicates: true, privateSummary: true },
     };
-    fakeBackend({
+    fakeBackend.typed({
       import_tasks: [sealed],
       open_import_preview: { id: "actual-receipt-session", items: ["opaque-item"] },
       read_import_preview: (args) => {
@@ -289,7 +289,7 @@ it("另一个图库的任务回执关闭后，不留下“正在导入”的空�
     libraryName: "另一个",
   };
   let tasks: ImportTaskSnapshot[] = [other];
-  fakeBackend({
+  fakeBackend.typed({
     import_tasks: () => tasks,
     dismiss_import: () => {
       tasks = [];
@@ -310,7 +310,7 @@ it("另一个图库的任务回执关闭后，不留下“正在导入”的空�
 
 it("回执轮询碰上浏览结果变化时只重读，不在卡片上留下“浏览结果已变化”（#98 本机 r16）", async () => {
   let calls = 0;
-  fakeBackend({
+  fakeBackend.typed({
     import_tasks: () => {
       calls++;
       if (calls === 1) throw { code: "cursorExpired" };
@@ -329,7 +329,7 @@ describe("导入任务轮询", () => {
     vi.useFakeTimers();
     try {
       let calls = 0;
-      fakeBackend({
+      fakeBackend.typed({
         import_tasks: () => {
           calls++;
           return tasks;

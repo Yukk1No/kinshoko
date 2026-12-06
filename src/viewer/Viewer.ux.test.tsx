@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { tipText } from "../test/tip";
 import { Viewer } from "./Viewer";
 
@@ -16,7 +16,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 describe("查看器翻转、双击与快捷键", () => {
   const largeCard = { id: "a", width: 2000, height: 1600, thumbnail: "", adult: false };
   const exactCard = { id: "b", width: 800, height: 600, thumbnail: "", adult: false };
-  let backend: FakeBackend;
+  let backend: ReturnType<typeof fakeBackend.typed>;
 
   beforeEach(() => {
     Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
@@ -24,7 +24,7 @@ describe("查看器翻转、双击与快捷键", () => {
     Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 800));
     mockConvertFileSrc("windows");
-    backend = fakeBackend({
+    backend = fakeBackend.typed({
       image: {},
       copy_reference_image: null,
       pin_reference: null,

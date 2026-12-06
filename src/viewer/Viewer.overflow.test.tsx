@@ -2,18 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { useState } from "react";
-import { type FakeBackend, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { Viewer } from "./Viewer";
 
 describe("Viewer Dock overflow", () => {
   const card = { id: "a", width: 800, height: 600, thumbnail: "", adult: false };
-  let backend: FakeBackend;
+  let backend: ReturnType<typeof fakeBackend.typed>;
   beforeEach(() => {
     Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
     Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
     mockConvertFileSrc("windows");
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 800));
-    backend = fakeBackend({ image: {}, pin_reference: null });
+    backend = fakeBackend.typed({ image: {}, pin_reference: null });
   });
   afterEach(() => {
     vi.restoreAllMocks();

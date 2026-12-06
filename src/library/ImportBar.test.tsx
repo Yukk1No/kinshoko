@@ -20,7 +20,7 @@ const report: ImportReport = {
 };
 
 function backend() {
-  fakeBackend({
+  fakeBackend.typed({
     discover_eagle_libraries: [
       { name: "主库", path: "D:/Eagle/主库.library", items: 3, version: "4.0.0", foundBy: "settings" },
     ],
@@ -123,7 +123,7 @@ it("关闭期间迟到的预览字节不会创建图片，且回执仍需重新�
   const pending = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const fake = fakeBackend({
+  const fake = fakeBackend.typed({
     open_import_preview: { id: "receipt-session", items: ["opaque-item"] },
     read_import_preview: (args) => {
       channel = args.onChunk as Channel<ArrayBuffer>;
@@ -157,7 +157,7 @@ it("关闭期间迟到的预览字节不会创建图片，且回执仍需重新�
 });
 
 it("展开后是界面系统的对话框：标题用规格原话，关闭按钮可用", async () => {
-  fakeBackend({
+  fakeBackend.typed({
     open_import_preview: { id: "session", items: [] },
     close_import_preview: null,
   });
@@ -172,7 +172,7 @@ it("展开后是界面系统的对话框：标题用规格原话，关闭按钮�
 
 it("切换到另一张回执不会自动沿用前一张回执的明确同意", async () => {
   const opened: string[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     open_import_preview: (args) => {
       opened.push(args.taskId as string);
       return { id: "session", items: [] };
@@ -207,7 +207,7 @@ it("切换到另一张回执不会自动沿用前一张回执的明确同意", a
 describe("导入对话框与右下角卡片（#98）", () => {
   it("Eagle 的删过的图默认继续跳过，选“这次也导入”只对这次任务生效", async () => {
     const started: unknown[] = [];
-    fakeBackend({
+    fakeBackend.typed({
       discover_eagle_libraries: [
         { name: "主库", path: "D:/Eagle/主库.library", items: 3, version: "4.0.0", foundBy: "settings" },
       ],
@@ -373,7 +373,7 @@ describe("导入对话框与右下角卡片（#98）", () => {
 
 describe("选中的路径里有图库备份", () => {
   it("备份不当散图导入，别的图照常导入；点恢复选好位置后恢复成新图库", async () => {
-    const fake = fakeBackend({
+    const fake = fakeBackend.typed({
       import_backups: ["E:/移动盘"],
       import_contains_eagle: false,
       start_import: "task-1",
@@ -405,7 +405,7 @@ describe("选中的路径里有图库备份", () => {
   });
 
   it("只选了备份时不开始导入；选恢复位置时取消就什么都不做", async () => {
-    const fake = fakeBackend({ import_backups: ["E:/移动盘/kinshoko-backup"], pick_folder: null });
+    const fake = fakeBackend.typed({ import_backups: ["E:/移动盘/kinshoko-backup"], pick_folder: null });
     render(bar({ report: null }));
     act(() => {
       actions.current!.paths(["E:/移动盘/kinshoko-backup"]);

@@ -4,7 +4,7 @@ import { fakeBackend } from "../test/backend";
 import { AliasEditor } from "./TagAliasEditor";
 
 function setup(save: () => Promise<null>) {
-  const backend = fakeBackend({ vocabulary: { tags: [] }, add_tag_alias: save });
+  const backend = fakeBackend.typed({ vocabulary: { tags: [] }, add_tag_alias: save });
   const onError = vi.fn();
   render(
     <AliasEditor

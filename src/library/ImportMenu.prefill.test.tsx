@@ -26,7 +26,7 @@ function setup({
   const started: unknown[] = [],
     remembered: unknown[] = [];
   let next = 0;
-  fakeBackend({
+  fakeBackend.typed({
     workspace_directories: {
       status: { revision: "t", libraries },
       registrationOrder: libraries.map((entry) => entry.library.id),

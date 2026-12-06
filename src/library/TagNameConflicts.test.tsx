@@ -51,7 +51,7 @@ const workspace = {
 for (const surface of ["settings rename", "settings alias", "popover rename", "detail alias"] as const) {
   it(`${surface}: warns for another name/alias but not self, another namespace, empty or unrelated text; allows saving`, async () => {
     const onSaved = vi.fn();
-    const backend = fakeBackend({
+    const backend = fakeBackend.typed({
       inspect_tag_catalog: workspace,
       tag_name_conflict_tags: [
         other,
@@ -111,7 +111,7 @@ for (const surface of ["settings rename", "settings alias", "popover rename", "d
 }
 
 it("keeps detail alias saving available when the warning query fails", async () => {
-  const backend = fakeBackend({
+  const backend = fakeBackend.typed({
     vocabulary: { tags: [] },
     tag_name_conflict_tags: () => Promise.reject(new Error("unavailable")),
     add_tag_alias: null,

@@ -33,7 +33,7 @@ afterEach(() => {
 describe("查看器设备像素", () => {
   it("F1 reads only the currently loaded image through a fresh native request", async () => {
     const reports: any[] = [];
-    fakeBackend({
+    fakeBackend.typed({
       image: {},
       report_capture_references: (args) => {
         reports.push(args);
@@ -357,7 +357,7 @@ describe("查看器设备像素", () => {
 
   it("切到下一张图后，上一张图迟到的 unknownImage 不关闭当前查看器；拖动时不重复绑定 wheel（#716）", async () => {
     let rejectPin: (reason?: unknown) => void = () => {};
-    fakeBackend({
+    fakeBackend.typed({
       image: {},
       pin_reference: () =>
         new Promise((_, reject) => {

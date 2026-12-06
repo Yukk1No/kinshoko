@@ -10,7 +10,7 @@ it("已经有的标签排在前面时，仍列满其余匹配的标签", async (
   const assigned = ["猫耳", "猫尾"].map((name, i) => tag(`has-${i}`, name));
   const others = Array.from({ length: 9 }, (_, i) => tag(`t-${i}`, `猫${i}`));
   const limits: number[] = [];
-  fakeBackend({
+  fakeBackend.typed({
     catalog_image_tags: {
       image: { imageId: "a", rejected: [], tags: assigned.map((t) => ({ tag: t, origins: [{ kind: "manual" }] })) },
       identities: [],
@@ -42,7 +42,7 @@ describe("添加标签的输入框", () => {
   const setup = (ids: string[]) => {
     const edits: unknown[] = [];
     const limits: number[] = [];
-    fakeBackend({
+    fakeBackend.typed({
       catalog_image_tags: { image: { imageId: "a", rejected: [], tags: [] }, identities: [] },
       workspace_library_candidates: (args) => {
         const { text, limit } = args as { text: string; limit: number };

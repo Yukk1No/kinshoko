@@ -33,7 +33,7 @@ const catalogTag = (id: string, zh: string | null, external: string) => ({
 /** 后端：一张图一个尚未翻译的标签；保存名称偏好后它按新名字显示。 */
 function backend() {
   const state = { name: null as string | null, edits: [] as unknown[] };
-  fakeBackend({
+  fakeBackend.typed({
     catalog_image_tags: () => {
       const tag = state.name ? label("t-ahoge", state.name) : label("t-ahoge", "ahoge", true);
       return { image: image(tag), identities: [{ localTagId: "t-ahoge", catalogId: "c-ahoge", tag }] };

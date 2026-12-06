@@ -42,7 +42,7 @@ function backend(answer: (cmd: string, id: string) => unknown = () => undefined)
     const id = (args.imageId as string | undefined) ?? "";
     return answer(name, id) ?? fallback(id);
   };
-  const fake = fakeBackend({
+  const fake = fakeBackend.typed({
     image: reply("image", detail),
     catalog_image_tags: reply("catalog_image_tags", tags),
   });

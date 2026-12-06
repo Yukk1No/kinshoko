@@ -18,7 +18,7 @@ afterEach(() => {
 describe("查看器生命周期（#716）", () => {
   it("StrictMode 开发态挂载后，当前图的 unknownImage 仍会关闭查看器（#716）", async () => {
     let rejectPin: (reason?: unknown) => void = () => {};
-    fakeBackend({
+    fakeBackend.typed({
       image: {},
       pin_reference: () =>
         new Promise((_, reject) => {
@@ -44,7 +44,7 @@ describe("查看器生命周期（#716）", () => {
 
   it("查看器关闭后钉图失败，错误仍进全局提示（#716）", async () => {
     let rejectPin: (reason?: unknown) => void = () => {};
-    fakeBackend({
+    fakeBackend.typed({
       image: {},
       pin_reference: () =>
         new Promise((_, reject) => {
@@ -71,7 +71,7 @@ describe("查看器生命周期（#716）", () => {
   });
 
   it("当前图详情读出 unknownImage 时关闭查看器（#794）", async () => {
-    fakeBackend({ image: () => Promise.reject({ code: "unknownImage" }) });
+    fakeBackend.typed({ image: () => Promise.reject({ code: "unknownImage" }) });
     const close = vi.fn();
     render(
       <Viewer
@@ -86,7 +86,7 @@ describe("查看器生命周期（#716）", () => {
 
   it("切到下一张后，上一张详情迟到的 unknownImage 不关闭当前查看器（#794）", async () => {
     let rejectFirst: (reason?: unknown) => void = () => {};
-    const backend = fakeBackend({
+    const backend = fakeBackend.typed({
       image: (args) => {
         if (args.imageId === "a")
           return new Promise((_, reject) => {

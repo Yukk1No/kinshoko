@@ -7,7 +7,7 @@ import { fakeBackend } from "../test/backend";
 import { chooseOption } from "../test/select";
 
 it("图片墙右键的“导入 ▸”与导入按钮走同一入口：选图片文件、选文件夹", async () => {
-  const fake = fakeBackend({
+  const fake = fakeBackend.typed({
     import_tasks: [],
     pick_files: [],
     pick_folder: null,
@@ -28,7 +28,7 @@ it("从剪贴板导入（#105）：剪贴板图片暂存成文件后走同一导
     { library: { id: "B", name: "保存库", root: "D:/b" }, unavailable: null },
   ];
   let submitted: unknown = null;
-  fakeBackend({
+  fakeBackend.typed({
     workspace_directories: {
       status: { revision: "t", libraries },
       registrationOrder: [],
@@ -75,7 +75,7 @@ it("从剪贴板导入（#105）：剪贴板图片暂存成文件后走同一导
 });
 
 it("从剪贴板导入：剪贴板没有图片时报告原因，不打开导入对话框", async () => {
-  fakeBackend({
+  fakeBackend.typed({
     import_tasks: [],
     stage_clipboard_import: () => {
       throw "剪贴板里没有图片";

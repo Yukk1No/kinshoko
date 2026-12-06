@@ -39,7 +39,7 @@ it("新建标签分组：选字时的回车和 Esc 不提交也不取消，普�
 });
 
 it("标签别名：选字时的回车和 Esc 不添加也不关闭，普通回车添加", async () => {
-  const backend = fakeBackend({ vocabulary: { tags: [] }, add_tag_alias: null });
+  const backend = fakeBackend.typed({ vocabulary: { tags: [] }, add_tag_alias: null });
   const commands = () => backend.calls().map((call) => call.command);
   const onClose = vi.fn();
   const tag = { id: "t1", namespace: "general" as const, name: "猫", untranslated: false, hasExternal: false };

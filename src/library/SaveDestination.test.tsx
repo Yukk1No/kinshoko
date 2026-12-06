@@ -22,7 +22,7 @@ it("global import shows the prefilled destination, can be changed by hand and do
   let submitted: unknown = null;
   const scopes: unknown[] = [];
   const side = { all: 0, trash: 0, folders: [{ id: "folder-b", name: "最终目录", count: 0, children: [] }] };
-  fakeBackend({
+  fakeBackend.typed({
     ...appStartup,
     tagging_status: { state: "starting" },
     app_info: { productName: "Kinshoko", version: "1" },
@@ -78,7 +78,7 @@ it("a late start reply and cancel keep the submitted owner after selecting anoth
   });
   let cancelled: unknown;
   const side = { all: 0, trash: 0, folders: [] };
-  fakeBackend({
+  fakeBackend.typed({
     ...appStartup,
     tagging_status: { state: "starting" },
     app_info: { productName: "Kinshoko", version: "1" },
@@ -139,7 +139,7 @@ it("retry starts at its original target and an explicit new choice matches the f
       eagleRelocations: [],
     },
   };
-  fakeBackend({
+  fakeBackend.typed({
     workspace_directories: {
       status: { revision: "test", libraries },
       registrationOrder: [],
@@ -177,7 +177,7 @@ it("retry starts at its original target and an explicit new choice matches the f
 });
 
 it("a concrete folder entry prefills its provider and folder without activating it", async () => {
-  fakeBackend({
+  fakeBackend.typed({
     workspace_directories: {
       status: { revision: "test", libraries },
       registrationOrder: [],
@@ -223,7 +223,7 @@ it("running import does not claim that content is complete before the actual rep
       eagleRelocations: never[];
     },
   };
-  fakeBackend({
+  fakeBackend.typed({
     workspace_directories: {
       status: { revision: "test", libraries },
       registrationOrder: [],
@@ -250,7 +250,7 @@ it("running import does not claim that content is complete before the actual rep
 
 it("保存位置读取一直遇到“浏览结果已变化”时最多重试 3 次，然后显示问题", async () => {
   let calls = 0;
-  fakeBackend({
+  fakeBackend.typed({
     workspace_directories: () => {
       calls++;
       return Promise.reject({ code: "cursorExpired" });
