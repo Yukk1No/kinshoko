@@ -112,6 +112,10 @@ jobs:
             .wall-run/native-results/core-*.txt
           include-hidden-files: true
 
+      - name: Selection phase diagnostics
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[wall-journey]')
+        run: node benchmarks/wall/selection-diagnostics.mjs
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -226,10 +226,19 @@ pub(super) async fn workspace_selection_freeze<R: Runtime>(
     query: WorkspaceQuery,
     seed: SelectionSeed,
 ) -> Result<SelectionSummary, CommandError> {
-    with_selection(app, safe_mode, move |session, grant| {
+    let start = std::time::Instant::now();
+    let enabled = std::env::var_os("KINSHOKO_SELECTION_DIAGNOSTICS").is_some();
+    if enabled {
+        took("fs-command-start", start, None);
+    }
+    let result = with_selection(app, safe_mode, move |session, grant| {
         Ok(session.freeze_selection_from(grant, &query, seed)?)
     })
-    .await
+    .await;
+    if enabled {
+        took("fs-command-return", start, None);
+    }
+    result
 }
 
 #[tauri::command]

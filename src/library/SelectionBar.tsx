@@ -79,6 +79,10 @@ export function SelectionBar({
   /** 图片墙很窄时（selectionBarCompact）：读数只写“N 张”。 */
   compact?: boolean;
 }) {
+  if (Reflect.has(window, "measureFrozenSelection")) performance.mark("fs-bar-render");
+  useLayoutEffect(() => {
+    if (Reflect.has(window, "measureFrozenSelection")) performance.mark("fs-bar-layout");
+  });
   const { t } = useTranslation("inspector");
   const reduced = useReducedMotion();
   const toast = useToast();

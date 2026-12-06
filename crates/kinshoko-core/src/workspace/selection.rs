@@ -207,19 +207,31 @@ impl WorkspaceSession {
         query: &WorkspaceQuery,
         seed: SelectionSeed,
     ) -> Result<SelectionSummary, WorkspaceLensError> {
-        VisibilityPermit::commit_with(
+        let started = std::time::Instant::now();
+        let enabled = std::env::var_os("KINSHOKO_SELECTION_DIAGNOSTICS").is_some();
+        let trace = |step| {
+            if enabled {
+                crate::diagnostics::took(step, started, None);
+            }
+        };
+        trace("fs-core-start");
+        let result = VisibilityPermit::commit_with(
             self,
             grant,
             || {
                 let (mut frozen, generation) =
                     self.with_workspace_resources(|ws, device, catalog| {
+                        trace("fs-first-locks-acquired");
                         ws.freeze_rows(device, catalog, query, grant.on())
                     })?;
+                trace("fs-rows-built");
                 frozen.seed(seed).map_err(CatalogError::from)?;
                 Ok((frozen, generation))
             },
             |_, (mut frozen, generation)| {
+                trace("fs-permit-acquired");
                 self.with_workspace_resources(|ws, device, catalog| {
+                    trace("fs-confirm-locks-acquired");
                     let snapshot = ws.snapshot(device, catalog)?;
                     if self.safe_mode().current().scope != snapshot.scope {
                         return Err(Error::LensChanged.into());
@@ -241,7 +253,9 @@ impl WorkspaceSession {
                     Ok(summary)
                 })
             },
-        )
+        );
+        trace("fs-core-return");
+        result
     }
 
     /// Read or edit under the current grant. A stale grant fails even after an off/on/off cycle.
