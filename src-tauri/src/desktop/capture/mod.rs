@@ -20,7 +20,7 @@ use kinshoko_core::desktop::{
     CaptureSelection, CaptureSurface, FrozenScreen, OriginalPixels, Region, ScreenRect, Screenshot,
     overlay_window,
 };
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindowBuilder};
 
 pub use finish::*;
 use session::{Pending, StartEffect, read, transition};
@@ -31,12 +31,13 @@ use sources::{main_metrics, references, request_main_frame, same_surfaces};
 use super::state;
 use crate::command_error::CommandError;
 use crate::data_dirs::SharedWebview as _;
+use crate::shell::window_pages;
 use crate::window_events::{self, WindowRequest};
 use kinshoko_core::WorkspaceSession;
 use kinshoko_core::diagnostics::{LogEvent, WindowKind};
 use kinshoko_core::session::Grant;
 
-pub const CAPTURE_WINDOW: &str = "capture";
+pub const CAPTURE_WINDOW: &str = window_pages::CAPTURE.label;
 
 pub(super) struct ReferenceSurface {
     pub window: String,
@@ -107,23 +108,20 @@ fn capture_window(app: &AppHandle) -> Result<tauri::WebviewWindow, CommandError>
         return Ok(window);
     }
     let started = std::time::Instant::now();
-    let window = WebviewWindowBuilder::new(
-        app,
-        CAPTURE_WINDOW,
-        WebviewUrl::App("index.html?view=capture".into()),
-    )
-    .title(crate::ui_text::text(
-        crate::ui_text::Text::CaptureWindowTitle,
-    ))
-    .decorations(false)
-    .resizable(false)
-    .shadow(false)
-    .skip_taskbar(true)
-    .always_on_top(true)
-    .visible(false)
-    .shared_webview(app)
-    .build()
-    .map_err(CommandError::system)?;
+    let window = WebviewWindowBuilder::new(app, CAPTURE_WINDOW, window_pages::CAPTURE.url())
+        .initialization_script(crate::shell::window_seed(app, &window_pages::CAPTURE))
+        .title(crate::ui_text::text(
+            crate::ui_text::Text::CaptureWindowTitle,
+        ))
+        .decorations(false)
+        .resizable(false)
+        .shadow(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .visible(false)
+        .shared_webview(app)
+        .build()
+        .map_err(CommandError::system)?;
     crate::run_log::window_created(WindowKind::Capture, started);
     Ok(window)
 }
