@@ -26,7 +26,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1121 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
-  fakeBackend({
+  fakeBackend.typed({
     workspace_browse: () =>
       workspacePage(Array.from({ length: 400 }, (_, i) => ({ id: String(i), width: 100, height: 100 + (i % 5) * 40 }))),
   });
@@ -71,7 +71,7 @@ const mountedIds = () => [...document.querySelectorAll<HTMLElement>(".wall .card
 it("keeps one offscreen thumbnail loading during paged Ctrl+A and refills after selection", async () => {
   const page = workspacePage(Array.from({ length: 501 }, (_, i) => ({ id: String(i), width: 100, height: 100 })));
   const reply = Promise.withResolvers<typeof page.cards>();
-  const backend = fakeBackend({
+  const backend = fakeBackend.typed({
     workspace_browse: () => ({ ...page, cards: page.cards.slice(0, 500), nextCursor: "next" }),
     ...frozenFixture(() => reply.promise),
   });

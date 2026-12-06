@@ -58,7 +58,6 @@ const MIRROR_DECLARATION = /\bcreateBackendMirror\s*[<(]/;
 const MIRROR_HOME = "state/";
 const MIRROR_DECLARATION_ALLOWLIST: Record<string, string> = {
   "ipc/backendMirror.ts": "镜像原语本身",
-  "library/SelectionBar.tsx": "待迁入 src/state：工作区侧栏（SelectionBar 正在 #1040 里改，合入后迁）",
   "shell/useShellSettings.ts": "设置提交模型每次 createShellSettings 自建一份读取镜像（loadMirror），不是模块级声明",
 };
 
@@ -173,7 +172,6 @@ const INVALIDATE_ONLY_LISTEN = /\blisten:\s*(?:async\s*)?\(\s*invalidate\s*(?:,\
 const INVALIDATE_ONLY_LISTEN_ALLOWLIST: Record<string, string> = {
   "state/artistDirectory.ts":
     "画师目录：按推送里的账号与版本号只失效该账号、比手里旧的键，并记下设置代次与订阅期给写入回执比对，主题不带内容",
-  "library/SelectionBar.tsx": "工作区侧栏镜像，SelectionBar 正在 #1040 里改，合入后迁入 src/state 并改 topics",
   "state/subscriptions.ts": "已收账本：比较订阅状态前后两份内容（收完一轮、新图数变化）才失效，主题不带内容",
   "state/tagCatalog.ts": "旧名称计划：按事件种类与登记表内容决定是否重读，并合并连续变化（#142），主题不带内容",
 };

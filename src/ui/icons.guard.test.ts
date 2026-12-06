@@ -13,10 +13,8 @@ const LUCIDE_ALLOWLIST = new Set<string>([
   "src/desktop/PinMenu.tsx",
   // kubai-icons-react 0.18.0 没有 ArchiveRestore 或对应别名；待 Kubai 技能补绘或升包。
   "src/library/ImportCards.tsx",
-  "src/library/SelectionBar.tsx",
   // kubai-icons-react 0.18.0 没有 FlipHorizontal2 或对应别名；待 Kubai 技能补绘或升包。
   "src/viewer/ViewerParts.tsx",
-  "src/wall/Wall.tsx",
 ]);
 
 // 线宽不在 1.75 / 2 两档里的既有图标，各写理由。

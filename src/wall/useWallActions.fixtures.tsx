@@ -20,11 +20,11 @@ export const calls = (command?: string) => backend.calls(command);
 export function setupWallActions() {
   beforeEach(() => {
     // 图片墙动作发出的命令都答 void；用例要别的回答时用 `backend.on` 改。
-    backend = fakeBackend({
+    backend = fakeBackend.typed({
       pin_reference: null,
       copy_reference_image: null,
       reveal_reference_image: null,
-      workspace_source_group: null,
+      workspace_source_group: { id: "G1", name: "", createdAt: 0, updatedAt: 0, members: [] },
       permanent_delete: null,
     });
   });

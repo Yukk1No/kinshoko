@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FolderOpen, Image, Search, Trash2 } from "lucide-react";
+import { FolderOpen, Image, Search, Trash } from "kubai-icons-react/line";
 import { EmptyState } from "../ui/EmptyState";
 import { useTranslation } from "react-i18next";
 import { ContextMenu } from "@base-ui/react/context-menu";
@@ -378,13 +378,13 @@ export function Wall({
         title={searching ? t("empty.searching") : t(`empty.${scope.kind}`)}
         icon={
           searching ? (
-            <Search />
+            <Search size={24} strokeWidth={1.75} trigger="none" />
           ) : scope.kind === "trash" ? (
-            <Trash2 />
+            <Trash size={24} strokeWidth={1.75} trigger="none" />
           ) : scope.kind === "folder" || scope.kind === "folderTree" ? (
-            <FolderOpen />
+            <FolderOpen size={24} strokeWidth={1.75} trigger="none" />
           ) : (
-            <Image />
+            <Image size={24} strokeWidth={1.75} trigger="none" />
           )
         }
         actions={emptyAction?.(searching)}
