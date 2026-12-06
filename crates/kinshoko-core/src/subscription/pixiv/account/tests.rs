@@ -40,6 +40,17 @@ fn saved_login_survives_reopen_and_log_out_removes_it() {
 }
 
 #[test]
+fn a_stale_plaintext_temporary_copy_is_removed_on_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let tmp = tmp_path(&dir.path().join(FILE));
+    fs::write(&tmp, r#"{"refreshToken":"legacy-secret"}"#).unwrap();
+
+    let account = PixivAccount::open(dir.path(), true);
+    assert_eq!(account.state(), LoginState::LoggedOut);
+    assert!(!tmp.exists());
+}
+
+#[test]
 fn refresh_token_is_protected_at_rest_round_trips_and_log_out_deletes_it() {
     let dir = tempfile::tempdir().unwrap();
     let account = PixivAccount::open(dir.path(), true);
@@ -93,8 +104,14 @@ fn refresh_token_is_protected_at_rest_round_trips_and_log_out_deletes_it() {
             .contains("next-secret")
     );
 
+    fs::write(
+        tmp_path(&dir.path().join(FILE)),
+        "old plaintext temporary copy",
+    )
+    .unwrap();
     reopened.log_out().unwrap();
     assert!(!dir.path().join(FILE).exists());
+    assert!(!tmp_path(&dir.path().join(FILE)).exists());
 }
 
 #[test]

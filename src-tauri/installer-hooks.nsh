@@ -29,6 +29,7 @@
   ; 真正卸载时 pixiv 登录不能留在被保留的 data 里；更新安装走卸载器时（$UpdateMode）保留登录。
   ${If} $UpdateMode <> 1
     Delete "$INSTDIR\data\subscriptions\pixiv-account.json"
+    Delete "$INSTDIR\data\subscriptions\pixiv-account.json.tmp"
     RMDir /r "$INSTDIR\data\subscriptions\pixiv-webview"
     Delete "$INSTDIR\data\subscriptions\pixiv-webview.remove"
   ${EndIf}

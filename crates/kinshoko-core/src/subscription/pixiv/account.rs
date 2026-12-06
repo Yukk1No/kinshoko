@@ -102,6 +102,8 @@ impl PixivAccount {
     /// 读 `dir/pixiv-account.json`；没有或读不懂时为未登录。旧明文格式在这里迁移成加密格式。
     pub fn open(dir: &Path, enabled: bool) -> PixivAccount {
         let path = dir.join(FILE);
+        // 旧版本崩溃可能留下明文临时文件；它不是可恢复的登录状态，打开时清掉。
+        let _ = fs::remove_file(tmp_path(&path));
         let saved = read(&path);
         PixivAccount {
             path,
@@ -155,10 +157,10 @@ impl PixivAccount {
         state.epoch.account += 1;
         state.saved = None;
         state.session = None;
-        match fs::remove_file(&self.path) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        }
+        let account = remove_if_present(&self.path);
+        let tmp = remove_if_present(&tmp_path(&self.path));
+        account?;
+        tmp
     }
 
     pub fn set_enabled(&self, enabled: bool) {
@@ -281,6 +283,17 @@ impl PixivAccount {
     }
 }
 
+fn tmp_path(path: &Path) -> PathBuf {
+    path.with_extension("json.tmp")
+}
+
+fn remove_if_present(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 fn read(path: &Path) -> Option<Saved> {
     let file: SavedFile = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
     match file {
@@ -356,7 +369,7 @@ fn write(path: &Path, saved: &Saved) -> io::Result<()> {
         expired: saved.expired,
     };
     let bytes = serde_json::to_vec(&protected).map_err(io::Error::other)?;
-    let tmp = path.with_extension("json.tmp");
+    let tmp = tmp_path(path);
     let result = (|| {
         let mut file = fs::File::create(&tmp)?;
         file.write_all(&bytes)?;
