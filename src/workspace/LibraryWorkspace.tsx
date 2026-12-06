@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type SetStateAction,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
 import { useInspectorShortcut } from "./useInspectorShortcut";
@@ -84,7 +93,13 @@ export function LibraryWorkspace({
   const wall = useRef<WallHandle>(null);
   const canActOnSelection = useCallback(() => wall.current?.canActOnSelection() ?? true, []);
   const scope: BrowseScope = workspaceScope.kind === "library" ? workspaceScope.scope : { kind: "all" };
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const choiceVersion = useRef(0);
+  const [{ ids: selected, version }, publishSelection] = useState(() => ({ ids: new Set<string>(), version: 0 }));
+  // Revoke pending actions at the time of the choice, even if the same IDs are chosen again.
+  const setSelected = useCallback((next: SetStateAction<Set<string>>) => {
+    const version = ++choiceVersion.current;
+    publishSelection(({ ids }) => ({ ids: typeof next === "function" ? next(ids) : next, version }));
+  }, []);
   const activeSelection = useRef<{ selected: Set<string>; scope: WorkspaceScope; safe: boolean } | null>(null);
   useLayoutEffect(() => {
     activeSelection.current = { selected, scope: workspaceScope, safe };
@@ -92,9 +107,11 @@ export function LibraryWorkspace({
       activeSelection.current = null;
     };
   }, [selected, workspaceScope, safe]);
-  const matchesSelection = (current: ReadonlySet<string> | undefined, completed?: ReadonlySet<string>) => {
+  const selectionIsCurrent = (completed?: ReadonlySet<string>) => {
     const active = activeSelection.current;
-    if (!active || !current || active.scope !== workspaceScope || active.safe !== safe) return false;
+    if (!active || choiceVersion.current !== version || active.scope !== workspaceScope || active.safe !== safe)
+      return false;
+    const current = active.selected;
     if (current === selected) return true;
     if (!completed?.size && current.size !== selected.size) return false;
     const ids = current.values();
@@ -105,10 +122,8 @@ export function LibraryWorkspace({
     }
     return ids.next().done === true;
   };
-  const selectionIsCurrent = (completed?: ReadonlySet<string>) =>
-    matchesSelection(activeSelection.current?.selected, completed);
   const clearCurrentSelection = (completed?: ReadonlySet<string>) => {
-    setSelected((current) => (matchesSelection(current, completed) ? new Set() : current));
+    if (selectionIsCurrent(completed)) setSelected(new Set());
   };
   const [selectAllCards, setSelectAllCards] = useState<SelectAllCards>(() => new Map());
   const staleSelection = useMemo(
@@ -158,7 +173,11 @@ export function LibraryWorkspace({
       setViewing(null);
     },
     clearSources: () => setSources(null),
-    setSelected,
+    applySelection: (ids, reason) => {
+      if (reason === "prune")
+        publishSelection((current) => (current.version === version ? { ...current, ids } : current));
+      else setSelected(ids);
+    },
     setResultCount,
     setReloadKey,
     setVocabularyKey,
