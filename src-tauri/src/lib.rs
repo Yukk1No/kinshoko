@@ -90,6 +90,7 @@ pub fn run() {
             if let Some(options) = fidelity_gate::options(&args) {
                 fidelity_gate::start(handle, options);
             } else if !args.iter().any(|arg| arg == shell::AUTOSTART_ARG) {
+                library::begin_foreground_restore(handle);
                 shell::open_main_window(handle);
             }
             Ok(())
