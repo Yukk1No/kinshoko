@@ -54,8 +54,35 @@ const HANDLES: Grip[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
  * 小数坐标乘 dpr（鼠标事件只有整 CSS 像素，110% 下会差 ±1 物理像素）。
  */
 export function CaptureOverlay() {
-  const { t } = useTranslation("desktop", { keyPrefix: "capture" });
   const [screen, setScreen] = useState<FrozenScreen | null>(null);
+  useEffect(() => {
+    let alive = true;
+    let sequence = 0;
+    const refresh = () => {
+      if (!alive) return;
+      const request = ++sequence;
+      setScreen(null);
+      void frozenScreen().then((next) => {
+        if (alive && request === sequence) setScreen(next);
+      });
+    };
+    const off = listen("capture-session", refresh);
+    void off.then(() => {
+      if (!alive) return;
+      document.documentElement.dataset.captureListening = "true";
+      refresh();
+    });
+    return () => {
+      alive = false;
+      delete document.documentElement.dataset.captureListening;
+      void off.then((f) => f());
+    };
+  }, []);
+  return screen && <CaptureSelection key={screen.image} screen={screen} />;
+}
+
+function CaptureSelection({ screen }: { screen: FrozenScreen }) {
+  const { t } = useTranslation("desktop", { keyPrefix: "capture" });
   const [rect, setRect] = useState<Rect | null>(null);
   const [dragging, setDragging] = useState(false);
   /** 已确认、正在等结果的动作。 */
@@ -68,35 +95,11 @@ export function CaptureOverlay() {
   const [hover, setHover] = useState<SelectionPart>("outside");
   const dpr = window.devicePixelRatio;
 
-  useEffect(() => {
-    let alive = true;
-    let sequence = 0;
-    // 只认最后一次请求的回复：会话结束与下一次开始可能紧挨着到达。
-    const refresh = () => {
-      const request = ++sequence;
-      setRect(null);
-      setDragging(false);
-      setBusy(null);
-      setReadout(null);
-      setHover("outside");
-      start.current = null;
-      void frozenScreen().then((next) => {
-        if (alive && request === sequence) setScreen(next);
-      });
-    };
-    refresh();
-    const off = listen("capture-session", refresh);
-    return () => {
-      alive = false;
-      void off.then((f) => f());
-    };
-  }, []);
-
   const usable = rect !== null && rect.width >= MIN_SIZE && rect.height >= MIN_SIZE;
 
   // 选区每次变化都问一次读数（拖动中按帧合并，松手时立即问一次）；只认与当前选区相同的回复。
   useEffect(() => {
-    if (!screen || !rect || !usable) return;
+    if (!rect || !usable) return;
     let alive = true;
     const settle = (original: OriginalPixels | null) => {
       if (alive) setReadout({ rect, original });
@@ -122,8 +125,8 @@ export function CaptureOverlay() {
 
   const finish = (action: CaptureAction | "cancel") => {
     if (busy) return;
-    if (action === "cancel") return screen && void cancelCapture(screen.image.slice("screen/".length));
-    if (!screen || !rect || !usable) return;
+    if (action === "cancel") return void cancelCapture(screen.image.slice("screen/".length));
+    if (!rect || !usable) return;
     setBusy(action);
     // 成功与失败都由原生端隐藏窗口并发 capture-session；这里只防止回复丢失时一直停在进度上。
     finishCapture(rect, action, screen.image.slice("screen/".length)).catch(() => setBusy(null));
@@ -152,7 +155,7 @@ export function CaptureOverlay() {
   /** 拖动中的选区，拖到显示器边上时补到边缘（框选窗口让出了最下面一行，#230）。 */
   const drag = (previous: Rect | null, from: Point, to: Point) => {
     const next = dragSelection(previous, from, to);
-    return next && next !== previous && screen ? reachEdges(next, screen) : next;
+    return next && next !== previous ? reachEdges(next, screen) : next;
   };
 
   const partAt = (point: Point) => (rect ? selectionPart(rect, point, Math.round(GRIP_REACH * dpr)) : "outside");
@@ -162,7 +165,7 @@ export function CaptureOverlay() {
     const gesture = start.current;
     if (!gesture) return;
     const { at: from, part, rect: before } = gesture;
-    if (part === "outside" || !before || !screen) setRect((previous) => drag(previous, from, to));
+    if (part === "outside" || !before) setRect((previous) => drag(previous, from, to));
     else setRect(editSelection(before, part, to.x - from.x, to.y - from.y, screen));
   };
 
@@ -193,7 +196,6 @@ export function CaptureOverlay() {
     setDragging(false);
   };
 
-  if (!screen) return null;
   const css = (px: number) => `${px / dpr}px`;
   return (
     <div
@@ -209,7 +211,6 @@ export function CaptureOverlay() {
       onContextMenu={(e) => e.preventDefault()}
     >
       <img
-        key={screen.image}
         className="capture-screen"
         alt=""
         draggable={false}

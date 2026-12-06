@@ -90,6 +90,7 @@ pub struct DesktopState {
     /// 钉图的菜单窗口（#106）。
     menu: Mutex<menu::MenuState>,
     capture: Mutex<capture::Session>,
+    capture_overlay: capture::Overlay,
     capture_frames: capture::FrameChannel,
     /// 框选结束前等新钉图显示（#127）。
     pin_shown: pins::ShownWaiters,
@@ -115,6 +116,7 @@ impl DesktopState {
             pending_open: Mutex::new(None),
             menu: Mutex::default(),
             capture: Mutex::new(capture::Session::Idle),
+            capture_overlay: capture::Overlay::default(),
             capture_frames: capture::FrameChannel::default(),
             pin_shown: pins::ShownWaiters::default(),
             capture_geometry_generation: AtomicU64::new(0),
@@ -263,17 +265,24 @@ pub fn init() -> TauriPlugin<Wry> {
                 kinshoko_core::library::forget_staged_clipboard_images(&staged)
             });
             app.manage(DesktopState::new(history, desk, groups));
+            capture::register(app);
             edge::start(app);
             // 恢复上次的钉图：建窗口要等事件循环跑起来，放到别的线程。
             let handle = app.clone();
             std::thread::spawn(move || pins::restore(&handle));
             Ok(())
         })
+        .on_page_load(capture::main_loaded)
         .register_asynchronous_uri_scheme_protocol("capture", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
+            let from_overlay = ctx.webview_label() == CAPTURE_WINDOW;
             let path = request.uri().path().trim_start_matches('/').to_owned();
             tauri::async_runtime::spawn_blocking(move || {
-                responder.respond(capture_response(&app, &path));
+                if let Some(token) = path.strip_prefix("screen/") {
+                    capture::send_screen(&app, token, from_overlay, responder);
+                } else {
+                    responder.respond(capture_response(&app, &path));
+                }
             });
         })
         .build()
@@ -367,4 +376,11 @@ pub fn on_shortcut(app: &AppHandle, action: ShortcutAction) {
     }
 }
 
-pub(crate) use events::on_notice;
+pub(crate) fn on_notice(app: &AppHandle, notice: &AppNotice) {
+    if matches!(notice, AppNotice::SafeModeCommitted(_))
+        && app.try_state::<DesktopState>().is_some()
+    {
+        capture::revoke(app);
+    }
+    events::on_notice(app, notice);
+}
