@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { DialogShell } from "../ui/DialogShell";
-import { ChevronLeft, FolderOpen } from "lucide-react";
+import { ChevronLeft, FolderOpen } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { createLibrary, createLibraryUnopened, errorText, pickFolder, picturesFolder } from "../ipc";
 import { useSaveDestination } from "./SaveDestination";
@@ -58,7 +58,7 @@ export function NewLibraryFields({
           />
         </span>
         <div className={`create-library-path is-compact${value.parent ? " is-set" : ""}`}>
-          <FolderOpen size={14} aria-hidden="true" />
+          <FolderOpen size={14} aria-hidden="true" trigger="none" strokeWidth={1.75} />
           <Tip label={value.parent} align="start">
             <span className="create-library-path-text">{path}</span>
           </Tip>
@@ -84,7 +84,7 @@ export function NewLibraryFields({
           {t("location")}
         </span>
         <div className={`create-library-path${value.parent ? " is-set" : ""}`}>
-          <FolderOpen size={16} aria-hidden="true" />
+          <FolderOpen size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />
           <Tip label={value.parent} align="start">
             <span className="create-library-path-text">{path}</span>
           </Tip>
@@ -235,8 +235,8 @@ export function CreateLibrary({
   return (
     <div className="welcome">
       <section className="create-library" aria-labelledby={`${ids}-title`}>
-        <button type="button" className="welcome-back" disabled={busy} onClick={onBack}>
-          <ChevronLeft size={14} aria-hidden="true" />
+        <button type="button" className="welcome-back" disabled={busy} onClick={onBack} data-kubai-trigger>
+          <ChevronLeft size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
           <span className="k-label">{backLabel}</span>
         </button>
         <h1 id={`${ids}-title`} className="k-title">

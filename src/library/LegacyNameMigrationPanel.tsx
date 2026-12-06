@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
-import { Tag } from "lucide-react";
+import { Tag } from "kubai-icons-react/line";
 import type { LegacyNameGroup } from "../bindings/LegacyNameGroup";
 import type { LegacyNameMigrationWorkspace } from "../bindings/LegacyNameMigrationWorkspace";
 import type { LegacyNameResolution } from "../bindings/LegacyNameResolution";
@@ -279,7 +279,7 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
             <>
               <div className="k-big-tag">
                 <span className="k-big-tag-icon" aria-hidden="true">
-                  <Tag size={18} />
+                  <Tag size={18} trigger="none" strokeWidth={1.75} />
                 </span>
                 <div>
                   <div className="k-big-tag-name">{shown}</div>

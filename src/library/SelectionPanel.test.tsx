@@ -300,7 +300,7 @@ describe("选中一张图：自动标签未完成（#475）", () => {
     const retry = screen.getByRole("button", { name: "重试" });
     expect(retry.classList.contains("is-warn")).toBe(true);
     expect(retry.querySelector("svg")).toBeNull();
-    const icon = line.querySelector("svg.lucide-triangle-alert");
+    const icon = line.querySelector("svg.kubai-icon-triangle-alert");
     expect(icon?.getAttribute("width")).toBe("13");
     expect(icon?.getAttribute("aria-hidden")).toBe("true");
     expect(line.classList.contains("is-warn")).toBe(true);

@@ -1,4 +1,4 @@
-import { PanelLeftClose } from "lucide-react";
+import { PanelLeftClose } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -73,8 +73,14 @@ export function WorkspaceSidebar({
         )}
         {section === "groups" && <DeskNewGroupButton />}
         <Tip label={t("collapsePane")} keys="Ctrl+B">
-          <button type="button" className="k-icon-btn" aria-label={t("collapsePane")} onClick={onPaneToggle}>
-            <PanelLeftClose size={16} aria-hidden="true" />
+          <button
+            type="button"
+            className="k-icon-btn"
+            aria-label={t("collapsePane")}
+            onClick={onPaneToggle}
+            data-kubai-trigger
+          >
+            <PanelLeftClose size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
           </button>
         </Tip>
       </header>

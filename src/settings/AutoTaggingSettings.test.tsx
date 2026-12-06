@@ -165,7 +165,7 @@ describe("设置 › 自动标签 › 自动打标", () => {
     expect(within(statusRow()).getByRole("button", { name: "查看" }).classList.contains("is-warn")).toBe(false);
     const warning = within(statusRow()).getByText(text);
     expect(warning.classList.contains("is-warn")).toBe(true);
-    expect(warning.querySelector("svg.lucide-triangle-alert")?.getAttribute("width")).toBe("13");
+    expect(warning.querySelector("svg.kubai-icon-triangle-alert")?.getAttribute("width")).toBe("13");
     expect(warning.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     expect(
       within(statusRow())

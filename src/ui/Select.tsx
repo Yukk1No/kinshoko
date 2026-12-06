@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Select as Base } from "@base-ui/react/select";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "kubai-icons-react/line";
 import { Tip } from "./Tip";
 
 export type SelectOption<V extends string = string> = { value: V; label: ReactNode; disabled?: boolean };
@@ -46,10 +46,10 @@ export function Select<V extends string>({
       }}
     >
       <Tip label={tip}>
-        <Base.Trigger className={`k-select ${className}`} aria-label={label} data-value={value}>
+        <Base.Trigger className={`k-select ${className}`} aria-label={label} data-value={value} data-kubai-trigger>
           {icon}
           <Base.Value className="k-select-value" />
-          <ChevronDown size={16} aria-hidden="true" />
+          <ChevronDown size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
         </Base.Trigger>
       </Tip>
       <Base.Portal>
@@ -69,10 +69,11 @@ export function Select<V extends string>({
                   disabled={option.disabled}
                   className="k-item k-option"
                   data-value={option.value}
+                  data-kubai-trigger
                 >
                   <span className="k-item-ind" aria-hidden="true">
                     <Base.ItemIndicator>
-                      <Check size={14} />
+                      <Check size={14} trigger="parent" strokeWidth={1.75} />
                     </Base.ItemIndicator>
                   </span>
                   <Base.ItemText className="k-item-label">{option.label}</Base.ItemText>

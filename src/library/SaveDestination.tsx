@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Folder, Library } from "lucide-react";
+import { Folder, Library } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
 import type { SaveDestination } from "../bindings/SaveDestination";
@@ -191,7 +191,7 @@ export function SaveDestinationPicker({
           <span className="k-section-label">{libraryLabel}</span>
           <Select
             label={libraryLabel}
-            icon={<Library size={16} aria-hidden="true" />}
+            icon={<Library size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
             disabled={disabled}
             value={value?.libraryId ?? ""}
             onChange={(id) => onChange(id ? { libraryId: id, folderId: null } : null)}
@@ -213,7 +213,7 @@ export function SaveDestinationPicker({
           <span className="k-section-label">{t("folder")}</span>
           <Select
             label={t("folder")}
-            icon={<Folder size={16} aria-hidden="true" />}
+            icon={<Folder size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
             value={value?.folderId ?? ""}
             disabled={disabled || !provider || !!provider.registration.unavailable}
             onChange={(id) => value && onChange({ ...value, folderId: id || null })}

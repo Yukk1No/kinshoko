@@ -1,4 +1,4 @@
-import { PanelRightClose } from "lucide-react";
+import { PanelRightClose } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { useRef, type Dispatch, type SetStateAction } from "react";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
@@ -82,8 +82,14 @@ export function WorkspaceInspector({
       />
       <header className="insp-head" data-tauri-drag-region>
         <Tip label={t("inspector.collapse")}>
-          <button type="button" className="k-icon-btn" aria-label={t("inspector.collapse")} onClick={closeInspector}>
-            <PanelRightClose size={16} aria-hidden="true" />
+          <button
+            type="button"
+            className="k-icon-btn"
+            aria-label={t("inspector.collapse")}
+            onClick={closeInspector}
+            data-kubai-trigger
+          >
+            <PanelRightClose size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
           </button>
         </Tip>
         <span className="insp-title">{t("inspector.title")}</span>
