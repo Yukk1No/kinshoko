@@ -83,6 +83,8 @@ fn refocus(app: &AppHandle, token: &str) {
     {
         if window.is_visible().unwrap_or(false) {
             show_current(app, token, &window);
+        } else if read(app, |s| s.page_ready(token)) {
+            let _ = window_events::send(app, WindowRequest::CaptureSession);
         }
     } else if transition(app, |s| s.cancel(token)) {
         hide_capture_window(app);

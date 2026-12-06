@@ -62,14 +62,21 @@ export function CaptureOverlay() {
       if (!alive) return;
       const request = ++sequence;
       setScreen(null);
-      void frozenScreen().then((next) => {
-        if (alive && request === sequence) setScreen(next);
-      });
+      void frozenScreen().then(
+        (next) => {
+          if (alive && request === sequence) {
+            document.documentElement.dataset.captureListening = "true";
+            setScreen(next);
+          }
+        },
+        () => {
+          if (alive && request === sequence) delete document.documentElement.dataset.captureListening;
+        },
+      );
     };
     const off = listen("capture-session", refresh);
     void off.then(() => {
       if (!alive) return;
-      document.documentElement.dataset.captureListening = "true";
       refresh();
     });
     return () => {

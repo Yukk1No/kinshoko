@@ -34,3 +34,16 @@ it("clears the previous frame and gesture while the next session is still loadin
   fireEvent.load(next);
   expect(backend.calls("capture_ready").map((call) => call.args)).toEqual([{ token: "new" }]);
 });
+
+it("retires a live renderer that failed to read its session so F1 can rebuild it", async () => {
+  const backend = fakeBackend.typed({
+    frozen_screen: async () => {
+      throw new Error("IPC disconnected");
+    },
+  });
+  const { container } = render(<CaptureOverlay />);
+  await act(async () => {});
+  expect(backend.calls("frozen_screen")).toHaveLength(1);
+  expect(document.documentElement.dataset.captureListening).toBeUndefined();
+  expect(container.childElementCount).toBe(0);
+});
