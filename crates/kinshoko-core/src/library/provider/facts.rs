@@ -381,7 +381,10 @@ impl Library {
         let memberships = if ids.is_empty() {
             Memberships::default()
         } else {
-            Memberships::of_images(&tx, &serde_json::to_string(ids).map_err(Error::Data)?)?
+            Memberships::of_images(
+                &tx,
+                &serde_json::to_string(ids).map_err(std::io::Error::from)?,
+            )?
         };
         let mut counted = Vec::with_capacity(groups.len());
         {
@@ -393,7 +396,7 @@ impl Library {
             )?;
             for group in groups {
                 let mut all = Usage::default();
-                let json = serde_json::to_string(group).map_err(Error::Data)?;
+                let json = serde_json::to_string(group).map_err(std::io::Error::from)?;
                 let mut rows = stmt.query([json])?;
                 while let Some(row) = rows.next()? {
                     let rating = ContentRating::from_rank(row.get(0)?);
