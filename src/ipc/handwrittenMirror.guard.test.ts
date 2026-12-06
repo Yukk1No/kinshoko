@@ -52,6 +52,39 @@ const HANDWRITTEN_GUARD_ALLOWLIST: Record<string, string> = {
   "desktop/CaptureOverlay.tsx": "会话或令牌（frozenScreen）；一次交互只读一次（选区读数）",
 };
 
+// 镜像集中声明（#147 S12-a）：模块级的 `createBackendMirror` 声明放进 `src/state/<领域>.ts`，组件与 hook 只用镜像。
+// 下面是还没迁过去的声明，迁走一个就删一个；新的镜像直接写在 src/state/ 里。
+const MIRROR_DECLARATION = /\bcreateBackendMirror\s*[<(]/;
+const MIRROR_HOME = "state/";
+const MIRROR_DECLARATION_ALLOWLIST: Record<string, string> = {
+  "ipc/backendMirror.ts": "镜像原语本身",
+  "desktop/DeskGroupsPanel.tsx": "待迁入 src/state：桌面参考组",
+  "desktop/desktopMirrors.ts": "待迁入 src/state：桌面截图历史与参考组",
+  "i18n/index.ts": "待迁入 src/state：界面语言（启动时 i18n 自己就要读）",
+  "ipc/useArtistDirectory.ts": "待迁入 src/state：画师名录",
+  "library/imageDetailMirror.ts": "待迁入 src/state：图片详情",
+  "library/imageTagsMirror.ts": "待迁入 src/state：图片标签",
+  "library/SelectionBar.tsx": "待迁入 src/state：工作区侧栏（SelectionBar 正在别的 PR 里改）",
+  "library/tagCatalogMirrors.ts": "待迁入 src/state：统一标签目录与旧名迁移",
+  "library/workspaceDirectoriesMirror.ts": "待迁入 src/state：工作区目录、已登记图库与保存记忆",
+  "pixiv/collectedLedger.ts": "待迁入 src/state：已收账本",
+  "pixiv/firstPage.ts": "待迁入 src/state：订阅页首屏",
+  "search/SharedPersonalApproxSettings.tsx": "待迁入 src/state：近似搜索设置",
+  "search/TagGroupPicker.tsx": "待迁入 src/state：标签分组选择",
+  "settings/AutoTaggingSettings.tsx": "待迁入 src/state：自动打标签模型",
+  "settings/Backup.tsx": "待迁入 src/state：备份状态与预览",
+  "settings/InterfaceLanguageSetting.tsx": "待迁入 src/state：界面语言选项",
+  "shell/useShellSettings.ts": "待迁入 src/state：安全模式与外壳设置",
+  "subscriptions/subscriptionListMirror.ts": "待迁入 src/state：本机订阅列表",
+  "subscriptions/subscriptionPreviewsMirror.ts": "待迁入 src/state：订阅预览与旧图",
+  "subscriptions/useSubscriptionStatus.ts": "待迁入 src/state：订阅状态",
+  "tagging/useTaggingStatus.ts": "待迁入 src/state：打标签状态",
+  "Update.tsx": "待迁入 src/state：更新状态与进度",
+  "viewer/ViewerParts.tsx": "待迁入 src/state：查看器背景",
+  "workspace/useSearchTree.ts": "待迁入 src/state：搜索条件树",
+  "workspace/workspaceStatusMirror.ts": "待迁入 src/state：工作区状态",
+};
+
 /** glob 的键相对本目录（`./x.ts`、`../a/x.ts`），换成相对 src/ 的路径。 */
 function fromSrc(path: string): string {
   return path.startsWith("./") ? `ipc/${path.slice(2)}` : path.replace(/^\.\.\//, "");
@@ -94,4 +127,29 @@ it("布尔初值的守卫报出位置，同名的非守卫变量不报", () => {
       ].join("\n"),
     ),
   ).toEqual(["a.ts:1", "a.ts:2", "a.ts:3", "a.ts:4"]);
+});
+
+it("白名单里的文件都还有手写守卫：迁走了就删掉那一项", () => {
+  const stale = Object.keys(HANDWRITTEN_GUARD_ALLOWLIST).filter((path) => {
+    const source = Object.entries(sources).find(([key]) => fromSrc(key) === path)?.[1];
+    return source === undefined || guardLines(path, source).length === 0;
+  });
+  expect(stale).toEqual([]);
+});
+
+it("镜像声明只在 src/state/ 与写了理由的白名单文件里", () => {
+  const offenders = Object.entries(sources).flatMap(([key, source]) => {
+    const path = fromSrc(key);
+    if (path.startsWith(MIRROR_HOME) || path in MIRROR_DECLARATION_ALLOWLIST) return [];
+    return MIRROR_DECLARATION.test(source) ? [path] : [];
+  });
+  expect(offenders).toEqual([]);
+});
+
+it("镜像声明白名单每项都写了理由，且文件里还有声明", () => {
+  const stale = Object.entries(MIRROR_DECLARATION_ALLOWLIST).filter(([path, reason]) => {
+    const source = Object.entries(sources).find(([key]) => fromSrc(key) === path)?.[1];
+    return !reason.trim() || source === undefined || !MIRROR_DECLARATION.test(source);
+  });
+  expect(stale.map(([path]) => path)).toEqual([]);
 });

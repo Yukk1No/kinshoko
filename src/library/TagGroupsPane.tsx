@@ -8,14 +8,13 @@ import {
   deleteSharedTagGroup,
   editSharedTagGroup,
   restoreSharedTagGroup,
-  sharedTagGroups,
   isLensChanged,
 } from "../ipc";
 import type { Lens } from "../search/useCandidates";
 import { useUiLang } from "../i18n";
 import { useToast } from "../ui/Toast";
-import { createBackendMirror } from "../ipc/backendMirror";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { sharedTagGroupsMirror, tagGroupsKey } from "../state/tags";
 
 type Props = {
   /** Kept for callers from the previous local UI; group ownership is always application-wide. */
@@ -31,16 +30,6 @@ import { NewGroup } from "./TagGroupsRows";
 import { GroupRow } from "./TagGroupsRow";
 
 export { NewGroup };
-
-/** 应用级标签分组列表镜像：工作区对话框与设置页里的同一个透镜共用读取、重试与防乱序。 */
-const sharedTagGroupsMirror = createBackendMirror<string, CatalogGroupView[]>({
-  read: (key) => {
-    const [lang, safe] = JSON.parse(key) as [string, boolean];
-    return sharedTagGroups(lang, safe);
-  },
-  stale: isLensChanged,
-});
-const tagGroupsKey = (lang: string, safe: boolean) => JSON.stringify([lang, safe]);
 
 /** Reuses the formal sidebar editor and the accepted prototype's tag-chip structure.
  * Shared IDs are already query identities. Group actions never edit an image's tags. */
