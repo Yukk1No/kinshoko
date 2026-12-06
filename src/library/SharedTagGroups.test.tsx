@@ -24,7 +24,7 @@ const groups: CatalogGroupView[] = [
   },
   { id: "G2", name: "作品", namespace: "work", tags: [], sources: [] },
 ];
-function backend(read: () => unknown = () => groups) {
+function backend(read: () => CatalogGroupView[] | Promise<CatalogGroupView[]> = () => groups) {
   return fakeBackend.typed({
     shared_tag_groups: () => read(),
     workspace_tag_groups: () => read(),

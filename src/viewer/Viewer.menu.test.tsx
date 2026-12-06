@@ -3,6 +3,22 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { fakeBackend } from "../test/backend";
 import { Viewer } from "./Viewer";
+import type { ImageDetail } from "../bindings/ImageDetail";
+
+const testImageDetail = (id = "img"): ImageDetail => ({
+  id,
+  originalName: `${id}.png`,
+  width: 10,
+  height: 10,
+  folders: [],
+  note: { manual: null, sources: [] },
+  collectedAt: 0,
+  sourceLinks: [],
+  deletedAt: null,
+  rating: { imageId: id, suggested: null, manual: null, effective: null },
+  versions: { previous: null, newer: [] },
+  taggingFailure: null,
+});
 
 const events = vi.hoisted(() => new Map<string, (event: { payload: unknown }) => void>());
 vi.mock("@tauri-apps/api/event", () => ({
@@ -37,7 +53,7 @@ describe("查看器右键菜单（#114）", () => {
       return null;
     };
     backend = fakeBackend.typed({
-      image: {},
+      image: (args) => testImageDetail(args.imageId),
       copy_reference_image: desktop,
       reveal_reference_image: desktop,
       pin_reference: desktop,

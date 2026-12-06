@@ -1,8 +1,10 @@
 import { expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { WorkspaceSources } from "./WorkspacePane";
+import type { CatalogImageTags } from "../bindings/CatalogImageTags";
+import type { ImageDetail } from "../bindings/ImageDetail";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
-import { type Args, fakeBackend } from "../test/backend";
+import { fakeBackend } from "../test/backend";
 import { tipText } from "../test/tip";
 
 const card: WorkspaceCard = {
@@ -18,8 +20,8 @@ const card: WorkspaceCard = {
   ],
 };
 /** 一份来源的详情；`detail` 改写其中的字段。 */
-function imageDetail(id: string, detail: (id: string) => object = () => ({})) {
-  return {
+function imageDetail(id: string, detail: (id: string) => Partial<ImageDetail> = () => ({})): ImageDetail {
+  const base: ImageDetail = {
     id,
     originalName: id + ".png",
     width: 100,
@@ -31,23 +33,25 @@ function imageDetail(id: string, detail: (id: string) => object = () => ({})) {
     deletedAt: null,
     rating: { imageId: id, suggested: null, manual: null, effective: null },
     versions: { previous: null, newer: [] },
-    ...detail(id),
+    taggingFailure: null,
   };
+  return Object.assign(base, detail(id));
 }
 
 /** 一份来源的读取（#424）：详情与标签。 */
-function sourceReads(detail: (id: string) => object = () => ({})) {
+function sourceReads(detail: (id: string) => Partial<ImageDetail> = () => ({})) {
   return {
-    image: (args: Args) => imageDetail(args.imageId as string, detail),
-    catalog_image_tags: (args: Args) => ({
-      image: { imageId: args.imageId as string, tags: [], rejected: [] },
+    image: (args: { imageId: string }) => imageDetail(args.imageId, detail),
+    catalog_image_tags: (args: { imageId: string }): CatalogImageTags => ({
+      image: { imageId: args.imageId, tags: [], rejected: [] },
       identities: [],
     }),
   };
 }
 
 /** 一直没有回答的请求。 */
-const hang = () => new Promise(() => {});
+const hangImage = () => new Promise<ImageDetail>(() => {});
+const hangTags = () => new Promise<CatalogImageTags>(() => {});
 
 it("切到另一份后，备注按（资料库，图）只写那一份", async () => {
   const edits: unknown[] = [];

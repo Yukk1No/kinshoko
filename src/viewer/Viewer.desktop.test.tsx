@@ -4,6 +4,22 @@ import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { ViewerBackground } from "../bindings/ViewerBackground";
 import { fakeBackend, shellSettings } from "../test/backend";
 import { Viewer } from "./Viewer";
+import type { ImageDetail } from "../bindings/ImageDetail";
+
+const testImageDetail = (id = "img"): ImageDetail => ({
+  id,
+  originalName: `${id}.png`,
+  width: 10,
+  height: 10,
+  folders: [],
+  note: { manual: null, sources: [] },
+  collectedAt: 0,
+  sourceLinks: [],
+  deletedAt: null,
+  rating: { imageId: id, suggested: null, manual: null, effective: null },
+  versions: { previous: null, newer: [] },
+  taggingFailure: null,
+});
 
 const events = vi.hoisted(() => new Map<string, (event: { payload: unknown }) => void>());
 vi.mock("@tauri-apps/api/event", () => ({
@@ -39,7 +55,7 @@ describe("从查看器钉到桌面（#65）", () => {
   beforeEach(() => {
     Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 800));
-    backend = fakeBackend.typed({ image: {}, pin_reference: null });
+    backend = fakeBackend.typed({ image: (args) => testImageDetail(args.imageId), pin_reference: null });
   });
   const pins = () => backend.calls("pin_reference").map((c) => c.args);
 
@@ -332,7 +348,7 @@ describe("查看器标题行与 dock（#98）", () => {
 
 describe("从图片墙进入框选（#102 右键“框选局部钉住”）", () => {
   it("startCrop 时打开即在框选模式，换到下一张后不再自动框选", () => {
-    fakeBackend.typed({ image: {} });
+    fakeBackend.typed({ image: (args) => testImageDetail(args.imageId) });
     const card = (id: string) => ({ id, width: 400, height: 300, thumbnail: "", adult: false });
     const { rerender } = render(<Viewer libraryId="L1" card={card("a")} startCrop onClose={() => {}} />);
     const pressed = () => screen.getByRole("button", { name: /^框选局部/ }).getAttribute("aria-pressed");

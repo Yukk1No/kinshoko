@@ -3,6 +3,22 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { Viewer } from "./Viewer";
 import { fakeBackend } from "../test/backend";
+import type { ImageDetail } from "../bindings/ImageDetail";
+
+const testImageDetail = (id = "img"): ImageDetail => ({
+  id,
+  originalName: `${id}.png`,
+  width: 10,
+  height: 10,
+  folders: [],
+  note: { manual: null, sources: [] },
+  collectedAt: 0,
+  sourceLinks: [],
+  deletedAt: null,
+  rating: { imageId: id, suggested: null, manual: null, effective: null },
+  versions: { previous: null, newer: [] },
+  taggingFailure: null,
+});
 
 const events = vi.hoisted(() => new Map<string, (event: { payload: unknown }) => void>());
 vi.mock("@tauri-apps/api/event", () => ({
@@ -34,7 +50,7 @@ describe("查看器设备像素", () => {
   it("F1 reads only the currently loaded image through a fresh native request", async () => {
     const reports: any[] = [];
     fakeBackend.typed({
-      image: {},
+      image: (args) => testImageDetail(args.imageId),
       report_capture_references: (args) => {
         reports.push(args);
         return null;
@@ -358,7 +374,7 @@ describe("查看器设备像素", () => {
   it("切到下一张图后，上一张图迟到的 unknownImage 不关闭当前查看器；拖动时不重复绑定 wheel（#716）", async () => {
     let rejectPin: (reason?: unknown) => void = () => {};
     fakeBackend.typed({
-      image: {},
+      image: (args) => testImageDetail(args.imageId),
       pin_reference: () =>
         new Promise((_, reject) => {
           rejectPin = reject;

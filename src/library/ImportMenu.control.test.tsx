@@ -40,7 +40,7 @@ it("从剪贴板导入（#105）：剪贴板图片暂存成文件后走同一导
       })),
     },
     import_tasks: [],
-    recovery: { interrupted: [], orphans: [] },
+    recovery: { interrupted: [], orphans: [], discardedStaging: 0 },
     stage_clipboard_import: "C:/data/clipboard-import/剪贴板图片-1.png",
     import_contains_eagle: false,
     import_backups: [],

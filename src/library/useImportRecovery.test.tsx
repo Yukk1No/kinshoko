@@ -24,9 +24,10 @@ function backend(answers: (RecoveryReport | Promise<RecoveryReport>)[]) {
       return {
         status: { revision: String(state.revision), libraries: providers.map((p) => p.registration) },
         providers,
+        registrationOrder: providers.map((provider) => provider.registration.library.id),
       };
     },
-    recovery: () => answers.shift(),
+    recovery: () => answers.shift() ?? clean,
   });
   const setRegistered = (registered: boolean) =>
     act(async () => {

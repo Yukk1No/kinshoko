@@ -127,7 +127,7 @@ it("关闭期间迟到的预览字节不会创建图片，且回执仍需重新�
     open_import_preview: { id: "receipt-session", items: ["opaque-item"] },
     read_import_preview: (args) => {
       channel = args.onChunk as Channel<ArrayBuffer>;
-      return pending;
+      return pending.then(() => null);
     },
     close_import_preview: null,
   });

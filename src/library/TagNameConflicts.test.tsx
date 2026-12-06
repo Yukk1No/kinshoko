@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { CatalogTag } from "../bindings/CatalogTag";
+import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
 import { fakeBackend } from "../test/backend";
 import { UntranslatedRename } from "../tags/UntranslatedRename";
 import { TagNamePanel } from "./TagNamePanel";
@@ -23,7 +24,7 @@ const other: CatalogTag = {
   aliases: [{ lang: "ja", name: "Other alias" }],
 };
 const label = { id: "self", namespace: "general" as const, name: "Self", untranslated: true, hasExternal: false };
-const workspace = {
+const workspace: TagCatalogWorkspace = {
   libraries: [],
   catalog: {
     revision: 1,
@@ -57,7 +58,7 @@ for (const surface of ["settings rename", "settings alias", "popover rename", "d
         other,
         { ...other, id: "artist", namespace: "artist", names: [{ lang: "en", name: "Artist" }], aliases: [] },
       ],
-      vocabulary: { tags: [] },
+      vocabulary: { revision: 1, tags: [], personalApprox: [], safeMode: false },
       edit_tag_name: workspace,
       add_tag_alias: null,
     });
@@ -112,7 +113,7 @@ for (const surface of ["settings rename", "settings alias", "popover rename", "d
 
 it("keeps detail alias saving available when the warning query fails", async () => {
   const backend = fakeBackend.typed({
-    vocabulary: { tags: [] },
+    vocabulary: { revision: 1, tags: [], personalApprox: [], safeMode: false },
     tag_name_conflict_tags: () => Promise.reject(new Error("unavailable")),
     add_tag_alias: null,
   });

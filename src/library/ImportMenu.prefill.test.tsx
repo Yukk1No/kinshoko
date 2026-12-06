@@ -43,7 +43,7 @@ function setup({
       return null;
     },
     import_tasks: [],
-    recovery: { interrupted: [], orphans: [] },
+    recovery: { interrupted: [], orphans: [], discardedStaging: 0 },
     stage_clipboard_import: "C:/data/剪贴板.png",
     import_contains_eagle: false,
     import_backups: [],

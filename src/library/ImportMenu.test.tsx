@@ -216,7 +216,7 @@ for (const phase of ["已显示图片", "读取尚未完成"] as const)
       open_import_preview: { id: "actual-receipt-session", items: ["opaque-item"] },
       read_import_preview: (args) => {
         channel = args.onChunk as Channel<ArrayBuffer>;
-        if (phase === "读取尚未完成") return pending;
+        if (phase === "读取尚未完成") return pending.then(() => null);
         channel.onmessage(new Uint8Array([137, 80, 78, 71]).buffer);
         channel.onmessage(new ArrayBuffer(0));
         return null;

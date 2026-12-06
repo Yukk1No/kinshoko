@@ -33,6 +33,7 @@ beforeEach(() => {
     workspace_status: () => structuredClone(status),
     workspace_directories: () => ({
       status: structuredClone(status),
+      registrationOrder: status.libraries.map((registration) => registration.library.id),
       providers: [
         {
           registration: status.libraries[0],

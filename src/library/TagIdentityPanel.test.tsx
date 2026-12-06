@@ -1,21 +1,33 @@
 import { expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
+import type { CatalogTag } from "../bindings/CatalogTag";
+import type { LibraryTagMapping } from "../bindings/LibraryTagMapping";
 import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
+import type { VocabularyTag } from "../bindings/VocabularyTag";
 import { fakeBackend } from "../test/backend";
 import { TagIdentityPanel } from "./TagIdentityPanel";
 import { chooseValue, optionNames } from "../test/select";
 
 it("inspects ambiguous local tags and saves an explicit shared correspondence", async () => {
-  const tag = (id: string, name: string) => ({
+  const tag = (id: string, name: string): CatalogTag => ({
+    id,
+    namespace: "general",
+    names: [{ lang: "zh-CN", name }],
+    defaultNames: [],
+    namePreferences: [],
+    aliases: [],
+    external: [],
+  });
+  const local = (id: string, name: string): VocabularyTag => ({
     id,
     namespace: "general",
     names: [{ lang: "zh-CN", name }],
     aliases: [],
     external: [],
+    count: 1,
   });
-  const local = (id: string, name: string) => ({ ...tag(id, name), count: 1 });
-  const mapping = (libraryId: string, localTagId: string, catalogId: string, name: string) => ({
+  const mapping = (libraryId: string, localTagId: string, catalogId: string, name: string): LibraryTagMapping => ({
     libraryId,
     localTagId,
     catalogId,
@@ -23,7 +35,7 @@ it("inspects ambiguous local tags and saves an explicit shared correspondence", 
     basis: "independent",
     nameProvenance: "pending",
   });
-  let workspace = {
+  let workspace: TagCatalogWorkspace = {
     libraries: [
       { library: { id: "a", name: "第一库", root: "a" }, unavailable: null },
       { library: { id: "b", name: "第二库", root: "b" }, unavailable: null },

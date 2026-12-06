@@ -1,12 +1,14 @@
 import { expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { CatalogTag } from "../bindings/CatalogTag";
+import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
 import { fakeBackend } from "../test/backend";
 import { tipText } from "../test/tip";
 import { emit } from "@tauri-apps/api/event";
 import { TagNamePanel } from "./TagNamePanel";
 import { chooseValue } from "../test/select";
 
-const tag = () => ({
+const tag = (): CatalogTag => ({
   id: "shared",
   namespace: "general",
   names: [
@@ -21,7 +23,7 @@ const tag = () => ({
   aliases: [{ name: "分发", lang: "zh-CN" }],
   external: [{ vocabulary: "danbooru", name: "parted_hair" }],
 });
-const workspace = () => ({ libraries: [], catalog: { revision: 1, tags: [tag()], mappings: [] } });
+const workspace = (): TagCatalogWorkspace => ({ libraries: [], catalog: { revision: 1, tags: [tag()], mappings: [] } });
 
 it("loads the catalog and saves an equal-default preference explicitly, keeps aliases separate and resets the preference", async () => {
   let data = workspace();
@@ -154,7 +156,7 @@ it("marks a tag whose old library name is still pending", async () => {
           libraryId: "a",
           localTagId: "x",
           catalogId: "shared",
-          legacy: { id: "x", namespace: "general", names: [], aliases: [], external: [] },
+          legacy: { id: "x", namespace: "general", names: [], aliases: [], external: [], count: 1 },
           nameProvenance: "pending",
           basis: "external",
         },
@@ -223,12 +225,12 @@ it("lists tags without an external mapping, corrects a source name's language an
     },
   };
   const data = {
-    libraries: [{ library: { id: "L1", name: "参考" }, unavailable: null }],
+    libraries: [{ library: { id: "L1", name: "参考", root: "D:/参考" }, unavailable: null }],
     catalog: { revision: 1, tags: [{ ...tag(), sourceNames: [] }, eagle], mappings: [mapping] },
   };
   const fake = fakeBackend.typed({
     inspect_tag_catalog: () => data,
-    set_source_name_lang: () => data,
+    set_source_name_lang: () => null,
     map_tag_external: { external: "hatsune_miku", known: true, mergedInto: null },
     external_suggestions: ["hatsune_miku"],
   });
