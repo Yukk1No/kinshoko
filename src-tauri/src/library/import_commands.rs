@@ -112,17 +112,9 @@ pub(super) async fn confirm_eagle_location<R: Runtime>(
     path: PathBuf,
     choice: kinshoko_core::library::EagleLocationChoice,
 ) -> Result<(), CommandError> {
-    let library = save_destination::fixed_library(
-        &app,
-        &kinshoko_core::library::SaveDestination {
-            library_id,
-            folder_id: None,
-        },
-    )?;
-    blocking::command(move || {
-        library
-            .confirm_eagle_location(&path, choice)
-            .map_err(CommandError::from)
+    verbs::fixed_library(app, library_id, false, move |_app, library| {
+        library.confirm_eagle_location(&path, choice)?;
+        Ok(())
     })
     .await
 }

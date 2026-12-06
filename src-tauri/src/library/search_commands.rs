@@ -175,20 +175,9 @@ pub(super) async fn eagle_tag_mapping<R: Runtime>(
     library_id: String,
     lang: String,
 ) -> Result<EagleTagMapping, CommandError> {
-    let library = save_destination::fixed_library(
-        &app,
-        &kinshoko_core::library::SaveDestination {
-            library_id,
-            folder_id: None,
-        },
-    )?;
-    blocking::command(move || {
-        let vocabulary = external_vocabulary(&app)?;
-        let mapping = library
-            .map_eagle_tags(&vocabulary, &lang)
-            .map_err(CommandError::from)?;
-        save_destination::publish_saved(&app, &library)?;
-        Ok(mapping)
+    verbs::fixed_library(app, library_id, true, move |app, library| {
+        let vocabulary = external_vocabulary(app)?;
+        Ok(library.map_eagle_tags(&vocabulary, &lang)?)
     })
     .await
 }
@@ -201,20 +190,9 @@ pub(super) async fn map_tag_external<R: Runtime>(
     tag_id: String,
     external: String,
 ) -> Result<MappedExternal, CommandError> {
-    let library = save_destination::fixed_library(
-        &app,
-        &kinshoko_core::library::SaveDestination {
-            library_id,
-            folder_id: None,
-        },
-    )?;
-    blocking::command(move || {
-        let vocabulary = external_vocabulary(&app)?;
-        let mapping = library
-            .map_tag_external(&tag_id, &external, &vocabulary)
-            .map_err(CommandError::from)?;
-        save_destination::publish_saved(&app, &library)?;
-        Ok(mapping)
+    verbs::fixed_library(app, library_id, true, move |app, library| {
+        let vocabulary = external_vocabulary(app)?;
+        Ok(library.map_tag_external(&tag_id, &external, &vocabulary)?)
     })
     .await
 }
@@ -228,18 +206,9 @@ pub(super) async fn set_source_name_lang<R: Runtime>(
     name: String,
     lang: String,
 ) -> Result<(), CommandError> {
-    let library = save_destination::fixed_library(
-        &app,
-        &kinshoko_core::library::SaveDestination {
-            library_id,
-            folder_id: None,
-        },
-    )?;
-    blocking::command(move || {
-        library
-            .set_source_name_lang(&tag_id, &name, &lang)
-            .map_err(CommandError::from)?;
-        save_destination::publish_saved(&app, &library)
+    verbs::fixed_library(app, library_id, true, move |_app, library| {
+        library.set_source_name_lang(&tag_id, &name, &lang)?;
+        Ok(())
     })
     .await
 }
@@ -258,63 +227,16 @@ pub(super) async fn external_suggestions<R: Runtime>(
 mod tests {
     //! 查找、近似对应与固定保存目标的命令失败时的错误代码与原文（#860）。
 
-    use kinshoko_core::DeviceLibraryError;
     use kinshoko_core::library::Error as LibraryError;
     use serde_json::json;
-    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 
+    use super::super::tests::{CommandFixture, command_fixture, rejection, unknown_library};
     use super::*;
-    use crate::app_notice::AppNotices;
-
-    #[derive(Default)]
-    struct Writes(std::sync::Mutex<usize>);
-
-    fn count_writes(app: &AppHandle<MockRuntime>, notice: &AppNotice) {
-        if matches!(notice, AppNotice::LibraryWriteCommitted) {
-            *lock(&app.state::<Writes>().0) += 1;
-        }
-    }
-
-    /// 错误送到界面的 JSON 与写进运行日志的原文。
-    fn rejected<T, E: serde::Serialize + std::fmt::Display>(
-        result: Result<T, E>,
-    ) -> (serde_json::Value, String) {
-        let Err(error) = result else {
-            panic!("the command succeeded")
-        };
-        (serde_json::to_value(&error).unwrap(), error.to_string())
-    }
-
-    struct Fixture {
-        app: tauri::App<MockRuntime>,
-        library_id: String,
-        tag_ids: [String; 2],
-        _dir: tempfile::TempDir,
-    }
 
     /// 一个已登记的资料库，带两个标签。
-    fn fixture() -> Fixture {
-        let dir = tempfile::tempdir().unwrap();
-        let app = mock_builder()
-            .manage(LibraryState::new(
-                dir.path().join("device"),
-                SafeMode::from(true),
-            ))
-            .manage(Writes::default())
-            .manage(AppNotices::<MockRuntime>::new(vec![count_writes]))
-            .build(mock_context(noop_assets()))
-            .unwrap();
-        let library = app
-            .state::<LibraryState>()
-            .session
-            .with_libraries(|device| device.create(&dir.path().join("A"), "A"))
-            .unwrap();
-        let png = dir.path().join("a.png");
-        image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 2, 3, 255]))
-            .save(&png)
-            .unwrap();
-        let report = library.import(ImportSource { paths: vec![png] }).wait();
-        let image_id = report.items[0].outcome.image_id().unwrap().to_string();
+    fn fixture() -> (CommandFixture, [String; 2]) {
+        let fixture = command_fixture(true, &[10]);
+        let library = fixture.writer();
         let tags = ["blue_sky", "aqua"].map(|name| kinshoko_core::library::SourceTag {
             tag: kinshoko_core::library::TagRef::External {
                 namespace: TagNamespace::General,
@@ -325,40 +247,18 @@ mod tests {
         library
             .replace_source_tags(
                 &kinshoko_core::library::FactSource::model("test"),
-                &image_id,
+                &fixture.image_id,
                 &tags,
             )
             .unwrap();
         let tags = library.vocabulary().unwrap().tags;
         let tag_ids = [tags[0].id.clone(), tags[1].id.clone()];
-        Fixture {
-            library_id: library.info().id.clone(),
-            tag_ids,
-            app,
-            _dir: dir,
-        }
-    }
-
-    impl Fixture {
-        fn handle(&self) -> AppHandle<MockRuntime> {
-            self.app.handle().clone()
-        }
-
-        fn writes(&self) -> usize {
-            *lock(&self.app.state::<Writes>().0)
-        }
-    }
-
-    fn unknown_library() -> (serde_json::Value, String) {
-        (
-            json!({ "code": "unknownLibrary" }),
-            DeviceLibraryError::UnknownLibrary.to_string(),
-        )
+        (fixture, tag_ids)
     }
 
     #[test]
     fn approx_rejections_keep_their_codes_and_text() {
-        let f = fixture();
+        let (f, tag_ids) = fixture();
         let approx = |library_id: &str, a: &str, b: &str| {
             tauri::async_runtime::block_on(set_tag_approx(
                 f.handle(),
@@ -368,17 +268,17 @@ mod tests {
                 ApproxRelation::Similar,
             ))
         };
-        let [a, b] = &f.tag_ids;
-        assert_eq!(rejected(approx("missing", a, b)), unknown_library());
+        let [a, b] = &tag_ids;
+        assert_eq!(rejection(approx("missing", a, b)), unknown_library());
         assert_eq!(
-            rejected(approx(&f.library_id, a, a)),
+            rejection(approx(&f.library_id, a, a)),
             (
                 json!({ "code": "sameTag" }),
                 LibraryError::SameTag.to_string()
             )
         );
         assert_eq!(
-            rejected(approx(&f.library_id, a, "no-such-tag")),
+            rejection(approx(&f.library_id, a, "no-such-tag")),
             (
                 json!({ "code": "unknownTag" }),
                 LibraryError::UnknownTag.to_string()
@@ -390,7 +290,7 @@ mod tests {
     /// 未登记的资料库与界面视角跟资料库不同（刚切换）时的拒绝。
     #[test]
     fn search_candidates_reject_an_unknown_library_and_a_changed_lens() {
-        let f = fixture();
+        let (f, _) = fixture();
         let candidates = |library_id: &str, safe_mode: bool| {
             tauri::async_runtime::block_on(search_candidates(
                 f.handle(),
@@ -402,9 +302,9 @@ mod tests {
                 safe_mode,
             ))
         };
-        assert_eq!(rejected(candidates("missing", true)), unknown_library());
+        assert_eq!(rejection(candidates("missing", true)), unknown_library());
         assert_eq!(
-            rejected(candidates(&f.library_id, false)),
+            rejection(candidates(&f.library_id, false)),
             (
                 json!({ "code": "lensChanged" }),
                 LibraryError::LensChanged.to_string()
@@ -417,7 +317,7 @@ mod tests {
     #[test]
     fn an_unreadable_vocabulary_keeps_its_code_and_text() {
         assert_eq!(
-            rejected(Err::<(), _>(vocabulary_rejection(
+            rejection(Err::<(), _>(vocabulary_rejection(
                 VocabularyError::NoNameColumn
             ))),
             (
@@ -430,7 +330,7 @@ mod tests {
     /// 固定保存目标先取到资料库；写不成时不发写入通知，写成了发一次。
     #[test]
     fn source_name_language_resolves_its_library_before_writing() {
-        let f = fixture();
+        let (f, tag_ids) = fixture();
         let set = |library_id: &str, tag_id: &str| {
             tauri::async_runtime::block_on(set_source_name_lang(
                 f.handle(),
@@ -440,9 +340,9 @@ mod tests {
                 "ja".into(),
             ))
         };
-        assert_eq!(rejected(set("missing", &f.tag_ids[0])), unknown_library());
+        assert_eq!(rejection(set("missing", &tag_ids[0])), unknown_library());
         assert_eq!(
-            rejected(set(&f.library_id, "no-such-tag")),
+            rejection(set(&f.library_id, "no-such-tag")),
             (
                 json!({ "code": "unknownTag" }),
                 LibraryError::UnknownTag.to_string()
@@ -452,16 +352,16 @@ mod tests {
         let mapped = tauri::async_runtime::block_on(map_tag_external(
             f.handle(),
             "missing".into(),
-            f.tag_ids[0].clone(),
+            tag_ids[0].clone(),
             "blue_sky".into(),
         ));
-        assert_eq!(rejected(mapped), unknown_library());
+        assert_eq!(rejection(mapped), unknown_library());
         let mapping = tauri::async_runtime::block_on(eagle_tag_mapping(
             f.handle(),
             "missing".into(),
             "en".into(),
         ));
-        assert_eq!(rejected(mapping), unknown_library());
+        assert_eq!(rejection(mapping), unknown_library());
         assert_eq!(f.writes(), 0);
     }
 }

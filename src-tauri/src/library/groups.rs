@@ -63,24 +63,12 @@ pub(super) async fn edit_shared_tag_group<R: Runtime>(
     edit: CatalogGroupEdit,
     safe_mode: bool,
 ) -> Result<(), CommandError> {
-    blocking::command(move || {
-        let mut committed = false;
-        let outcome = app.state::<LibraryState>().session.with_lens_at(
-            safe_mode,
-            Hold::Confirmed,
-            Location::caller(),
-            |workspace, device, catalog| {
-                workspace.edit_group(device, catalog, &edit, safe_mode)?;
-                committed = true;
-                Ok(())
-            },
-        );
-        if committed {
-            publish(&app, AppNotice::TagGroupsChanged);
-        }
-        outcome?;
-        Ok(())
-    })
+    verbs::commit_lens(
+        app,
+        safe_mode,
+        AppNotice::TagGroupsChanged,
+        move |workspace, device, catalog| workspace.edit_group(device, catalog, &edit, safe_mode),
+    )
     .await
 }
 
@@ -127,58 +115,9 @@ mod tests {
     //! 全局标签分组的命令失败时送到界面的错误代码、运行日志的原文与分组通知（#870）。
 
     use serde_json::{Value, json};
-    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 
+    use super::super::tests::{command_fixture, rejected, run};
     use super::*;
-    use crate::app_notice::AppNotices;
-
-    #[derive(Default)]
-    struct Changes(Mutex<usize>);
-
-    fn count_changes(app: &AppHandle<MockRuntime>, notice: &AppNotice) {
-        if matches!(notice, AppNotice::TagGroupsChanged) {
-            *lock(&app.state::<Changes>().0) += 1;
-        }
-    }
-
-    /// 错误送到界面的 JSON 与写进运行日志的原文。
-    fn rejected<E: serde::Serialize + std::fmt::Display>(error: &E) -> (Value, String) {
-        (serde_json::to_value(error).unwrap(), error.to_string())
-    }
-
-    struct Fixture {
-        app: tauri::App<MockRuntime>,
-        _dir: tempfile::TempDir,
-    }
-
-    /// 设置里安全模式关着。
-    fn fixture() -> Fixture {
-        let dir = tempfile::tempdir().unwrap();
-        let app = mock_builder()
-            .manage(LibraryState::new(
-                dir.path().join("device"),
-                SafeMode::from(false),
-            ))
-            .manage(Changes::default())
-            .manage(AppNotices::<MockRuntime>::new(vec![count_changes]))
-            .build(mock_context(noop_assets()))
-            .unwrap();
-        Fixture { app, _dir: dir }
-    }
-
-    impl Fixture {
-        fn handle(&self) -> AppHandle<MockRuntime> {
-            self.app.handle().clone()
-        }
-
-        fn changes(&self) -> usize {
-            *lock(&self.app.state::<Changes>().0)
-        }
-    }
-
-    fn run<T>(command: impl std::future::Future<Output = T>) -> T {
-        tauri::async_runtime::block_on(command)
-    }
 
     fn lens_changed() -> (Value, String) {
         (
@@ -197,7 +136,7 @@ mod tests {
     /// 新建与改动分组：失败不发通知，写成后发一次。
     #[test]
     fn group_edits_announce_only_a_write() {
-        let fixture = fixture();
+        let fixture = command_fixture(false, &[]);
         let error = run(create_shared_tag_group(fixture.handle(), " ".into(), None)).unwrap_err();
         assert_eq!(
             rejected(&error),
@@ -223,7 +162,7 @@ mod tests {
         ))
         .unwrap_err();
         assert_eq!(rejected(&error), unknown_group());
-        assert_eq!(fixture.changes(), 0);
+        assert_eq!(fixture.group_changes(), 0);
 
         let id = run(create_shared_tag_group(
             fixture.handle(),
@@ -231,7 +170,7 @@ mod tests {
             None,
         ))
         .unwrap();
-        assert_eq!(fixture.changes(), 1);
+        assert_eq!(fixture.group_changes(), 1);
         run(edit_shared_tag_group(
             fixture.handle(),
             CatalogGroupEdit::Rename {
@@ -241,24 +180,24 @@ mod tests {
             false,
         ))
         .unwrap();
-        assert_eq!(fixture.changes(), 2);
+        assert_eq!(fixture.group_changes(), 2);
         let deleted = run(delete_shared_tag_group(fixture.handle(), id, false)).unwrap();
-        assert_eq!(fixture.changes(), 3);
+        assert_eq!(fixture.group_changes(), 3);
         run(restore_shared_tag_group(fixture.handle(), deleted)).unwrap();
-        assert_eq!(fixture.changes(), 4);
+        assert_eq!(fixture.group_changes(), 4);
     }
 
     /// 界面按另一种安全模式发来的读取与改动：报视角失效，改动不写、不发通知。
     #[test]
     fn a_request_under_another_safe_mode_is_rejected() {
-        let fixture = fixture();
+        let fixture = command_fixture(false, &[]);
         let id = run(create_shared_tag_group(
             fixture.handle(),
             "Eyes".into(),
             None,
         ))
         .unwrap();
-        let changes = fixture.changes();
+        let changes = fixture.group_changes();
         let error = run(shared_tag_groups(fixture.handle(), "zh-CN".into(), true)).unwrap_err();
         assert_eq!(rejected(&error), lens_changed());
         let error = run(edit_shared_tag_group(
@@ -273,7 +212,7 @@ mod tests {
         assert_eq!(rejected(&error), lens_changed());
         let error = run(delete_shared_tag_group(fixture.handle(), id, true)).unwrap_err();
         assert_eq!(rejected(&error), lens_changed());
-        assert_eq!(fixture.changes(), changes);
+        assert_eq!(fixture.group_changes(), changes);
         let groups = run(shared_tag_groups(fixture.handle(), "zh-CN".into(), false)).unwrap();
         assert!(groups.iter().any(|group| group.name == "Eyes"));
     }

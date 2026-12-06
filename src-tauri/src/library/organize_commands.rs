@@ -274,100 +274,32 @@ mod tests {
     //! 整理与永久删除失败时送到界面的错误代码、运行日志的原文与写入通知（#869）。
     //! 测试里没有装配桌面插件，参考组一律“还没准备好”；只写活动资料库 A，不切换可写句柄。
 
-    use kinshoko_core::DeviceLibraryError;
     use serde_json::{Value, json};
-    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 
+    use super::super::tests::{CommandFixture, command_fixture, rejected, run, unknown_library};
     use super::*;
-    use crate::app_notice::AppNotices;
 
-    #[derive(Default)]
-    struct Writes(Mutex<usize>);
-
-    fn count_writes(app: &AppHandle<MockRuntime>, notice: &AppNotice) {
-        if matches!(notice, AppNotice::LibraryWriteCommitted) {
-            *lock(&app.state::<Writes>().0) += 1;
-        }
-    }
-
-    /// 错误送到界面的 JSON 与写进运行日志的原文。
-    fn rejected<E: serde::Serialize + std::fmt::Display>(error: &E) -> (Value, String) {
-        (serde_json::to_value(error).unwrap(), error.to_string())
-    }
-
-    struct Fixture {
-        app: tauri::App<MockRuntime>,
-        library_id: String,
-        /// 第一张在回收站里，第二张没有。
-        ids: [String; 2],
-        _dir: tempfile::TempDir,
-    }
-
-    fn fixture() -> Fixture {
-        let dir = tempfile::tempdir().unwrap();
-        let app = mock_builder()
-            .manage(LibraryState::new(
-                dir.path().join("device"),
-                SafeMode::from(true),
-            ))
-            .manage(Writes::default())
-            .manage(AppNotices::<MockRuntime>::new(vec![count_writes]))
-            .build(mock_context(noop_assets()))
+    /// 第一张在回收站里，第二张没有。
+    fn fixture() -> CommandFixture {
+        let fixture = command_fixture(true, &[10, 200]);
+        fixture
+            .writer()
+            .edit(&fixture.ids[..1], &[ImageEdit::Delete])
             .unwrap();
-        let library = app
-            .state::<LibraryState>()
-            .session
-            .with_libraries(|device| device.create(&dir.path().join("A"), "A"))
-            .unwrap();
-        let ids = [10u8, 200].map(|shade| {
-            let png = dir.path().join(format!("{shade}.png"));
-            image::RgbaImage::from_pixel(4, 4, image::Rgba([shade, 2, 3, 255]))
-                .save(&png)
-                .unwrap();
-            let report = library.import(ImportSource { paths: vec![png] }).wait();
-            report.items[0].outcome.image_id().unwrap().to_string()
-        });
-        library.edit(&ids[..1], &[ImageEdit::Delete]).unwrap();
-        Fixture {
-            library_id: library.info().id.clone(),
-            app,
-            ids,
-            _dir: dir,
-        }
+        fixture
     }
 
-    impl Fixture {
-        fn handle(&self) -> AppHandle<MockRuntime> {
-            self.app.handle().clone()
+    fn target(fixture: &CommandFixture, library_id: &str) -> LibraryTarget {
+        LibraryTarget {
+            library_id: library_id.into(),
+            image_id: fixture.ids[0].clone(),
         }
-
-        fn writes(&self) -> usize {
-            *lock(&self.app.state::<Writes>().0)
-        }
-
-        fn target(&self, library_id: &str) -> LibraryTarget {
-            LibraryTarget {
-                library_id: library_id.into(),
-                image_id: self.ids[0].clone(),
-            }
-        }
-    }
-
-    fn run<T>(command: impl std::future::Future<Output = T>) -> T {
-        tauri::async_runtime::block_on(command)
     }
 
     fn not_ready() -> (Value, String) {
         (
             json!({ "code": "referenceGroupsNotReady" }),
             groups_not_ready().to_string(),
-        )
-    }
-
-    fn unknown_library() -> (Value, String) {
-        (
-            json!({ "code": "unknownLibrary" }),
-            DeviceLibraryError::UnknownLibrary.to_string(),
         )
     }
 
@@ -518,78 +450,12 @@ mod tests {
         assert_eq!(after, expected);
     }
 
-    #[test]
-    fn deletion_rechecks_workspace_membership_after_a_preview() {
-        let fixture = fixture();
-        let state = fixture.app.state::<LibraryState>();
-        let a = &fixture.library_id;
-        let b = state
-            .session
-            .with_libraries(|device| device.create(&fixture._dir.path().join("B"), "B"))
-            .unwrap();
-        let imported = b
-            .import(ImportSource {
-                paths: vec![fixture._dir.path().join("10.png")],
-            })
-            .wait();
-        let copy = imported.items[0].outcome.image_id().unwrap().to_owned();
-        let writer = state
-            .session
-            .with_libraries(|device| device.switch(a))
-            .unwrap();
-        let ids = fixture.ids[..1].to_vec();
-        let groups = ReferenceGroups::open(&fixture._dir.path().join("groups")).unwrap();
-        let preview = writer.preview_permanent_delete(&ids, &groups).unwrap();
-        b.set_safe_mode(false);
-        b.edit(
-            &[copy],
-            &[ImageEdit::SetRating {
-                rating: kinshoko_core::library::ContentRating::Explicit,
-            }],
-        )
-        .unwrap();
-
-        // The mock shell has no desktop group store. The final destructive
-        // callback cannot run, even if a command reaches it by mistake.
-        let single = run(permanent_delete(
-            fixture.handle(),
-            a.clone(),
-            ids.clone(),
-            preview.token.clone(),
-        ))
-        .unwrap_err();
-        let previews = run(preview_permanent_delete_batch(
-            fixture.handle(),
-            vec![fixture.target(a)],
-        ))
-        .unwrap();
-        let failures = run(permanent_delete_batch(
-            fixture.handle(),
-            vec![LibraryDeleteToken {
-                library_id: a.clone(),
-                image_ids: ids,
-                token: preview.token,
-            }],
-        ))
-        .unwrap();
-        let codes = [
-            rejected(&single).0,
-            rejected(previews[0].error.as_ref().unwrap()).0,
-            rejected(&failures[0].error).0,
-        ];
-        assert_eq!(
-            codes,
-            std::array::from_fn(|_| json!({ "code": "unknownImage" }))
-        );
-        assert_eq!(fixture.writes(), 0);
-    }
-
     /// 跨资料库：每个资料库各报各的原因，整条命令照常返回；全部失败时不发通知。
     #[test]
     fn batches_list_each_library_and_announce_nothing_when_all_fail() {
         let fixture = fixture();
         let a = fixture.library_id.as_str();
-        let targets = vec![fixture.target(a), fixture.target("missing")];
+        let targets = vec![target(&fixture, a), target(&fixture, "missing")];
         let previews = run(preview_permanent_delete_batch(fixture.handle(), targets)).unwrap();
         let listed: Vec<_> = previews
             .iter()

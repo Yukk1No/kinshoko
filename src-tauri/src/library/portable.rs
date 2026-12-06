@@ -108,43 +108,16 @@ pub fn import_package<R: Runtime>(
 mod tests {
     //! 保存标签定义的命令失败时送到界面的错误代码、运行日志原文与写入通知（#872）。
 
-    use serde_json::{Value, json};
-    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+    use serde_json::json;
 
+    use super::super::tests::{command_fixture, rejected, run};
     use super::*;
-    use crate::app_notice::AppNotices;
-
-    #[derive(Default)]
-    struct Writes(Mutex<usize>);
-
-    fn count_writes(app: &AppHandle<MockRuntime>, notice: &AppNotice) {
-        if matches!(notice, AppNotice::LibraryWriteCommitted) {
-            *lock(&app.state::<Writes>().0) += 1;
-        }
-    }
-
-    fn rejected(error: &CommandError) -> (Value, String) {
-        (serde_json::to_value(error).unwrap(), error.to_string())
-    }
 
     /// 资料库不在登记表里：报“标签定义未保存”并带上原因，不发写入通知。
     #[test]
     fn publishing_to_an_unknown_library_is_rejected_without_a_write_notice() {
-        let dir = tempfile::tempdir().unwrap();
-        let app = mock_builder()
-            .manage(LibraryState::new(
-                dir.path().join("device"),
-                SafeMode::from(false),
-            ))
-            .manage(Writes::default())
-            .manage(AppNotices::<MockRuntime>::new(vec![count_writes]))
-            .build(mock_context(noop_assets()))
-            .unwrap();
-        let error = tauri::async_runtime::block_on(publish_tag_definitions(
-            app.handle().clone(),
-            "nope".into(),
-        ))
-        .unwrap_err();
+        let fixture = command_fixture(false, &[]);
+        let error = run(publish_tag_definitions(fixture.handle(), "nope".into())).unwrap_err();
         assert_eq!(
             rejected(&error),
             (
@@ -155,6 +128,6 @@ mod tests {
                 )
             )
         );
-        assert_eq!(*lock(&app.state::<Writes>().0), 0);
+        assert_eq!(fixture.writes(), 0);
     }
 }
