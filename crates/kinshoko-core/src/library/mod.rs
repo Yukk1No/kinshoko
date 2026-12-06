@@ -75,7 +75,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, RwLock};
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::OptionalExtension;
 
 use crate::session::PublicationGate;
 
@@ -236,18 +236,7 @@ impl Library {
         std::fs::create_dir_all(root.join(ORIGINALS_DIR))?;
         std::fs::create_dir_all(root.join(STAGING_DIR))?;
 
-        let conn = store::open_db(&root.join(DB_FILE))?;
-        // 新库没有旧的占位图文件要清（#313），不留清理标记：打开时后台不必再扫、再写库。
-        conn.execute_batch("DROP TABLE IF EXISTS placeholder_files_pending;")?;
-        conn.execute(
-            "INSERT INTO library (id, name, format_version, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![
-                uuid::Uuid::new_v4().simple().to_string(),
-                name,
-                FORMAT_VERSION,
-                now_ms()
-            ],
-        )?;
+        let conn = store::create_db(&root.join(DB_FILE), name)?;
         Self::start(root, conn, recovery::Recovery::default())
     }
 
@@ -302,7 +291,7 @@ impl Library {
                 .name("kinshoko-stale-thumbnails".into())
                 .spawn(move || thumbnail::remove_stale(&root));
         }
-        let readers = Readers::open(&root.join(DB_FILE), READERS)?;
+        let readers = Readers::current(&root.join(DB_FILE), READERS)?;
         Ok(Library {
             save_destination: None,
             inner: Arc::new(Inner {

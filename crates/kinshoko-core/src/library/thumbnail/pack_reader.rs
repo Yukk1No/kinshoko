@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::HashMap;
+use crate::search::fast_hash::FastMap;
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
@@ -31,7 +31,12 @@ impl PackReader {
             *active = Some(ReadLease::open(pack())?);
             self.schedule_expiry();
         }
-        let selected = active.as_mut()?.select(key);
+        let lease = active.as_mut()?;
+        if let Some(bytes) = lease.verified(key) {
+            drop(active);
+            return Some(bytes.to_vec());
+        }
+        let selected = lease.select(key);
         let epoch = verified_bytes::epoch();
         if selected.is_none() {
             *active = None;
@@ -76,8 +81,8 @@ struct ReadLease {
     pack: MediaCachePack,
     index: Connection,
     query: String,
-    segments: HashMap<String, OpenSegment>,
-    nearby: HashMap<String, Entry>,
+    segments: FastMap<String, OpenSegment>,
+    nearby: FastMap<String, Entry>,
     until: Instant,
     // Drop the SQLite connection before releasing this lock.
     _lock: File,
@@ -99,11 +104,22 @@ impl ReadLease {
             pack,
             index,
             query: format!("{SELECT} WHERE key=?1"),
-            segments: HashMap::new(),
-            nearby: HashMap::new(),
+            segments: FastMap::default(),
+            nearby: FastMap::default(),
             until: Instant::now() + Duration::from_millis(3),
             _lock: lock,
         })
+    }
+
+    // Both the index and the open segment belong to this shared lock. A hit
+    // needs neither another SQL lookup nor the segment's seek mutex.
+    fn verified(&self, key: &str) -> Option<Arc<[u8]>> {
+        let entry = self.nearby.get(key)?;
+        let segment = self.segments.get(&entry.generation)?;
+        if entry.size != segment.size {
+            return None;
+        }
+        verified_bytes::get(&self.pack.dir, entry, segment.modified?)
     }
 
     fn select(&mut self, key: &str) -> Option<(Entry, Arc<Mutex<ReadSegment>>)> {
@@ -128,9 +144,10 @@ impl ReadLease {
         }
         let mut file = File::open(self.pack.path(&entry.generation).ok()?).ok()?;
         let metadata = entry.validate_segment(&mut file).ok()?;
+        let modified = metadata.modified().ok();
         let segment = Arc::new(Mutex::new(ReadSegment {
             root: self.pack.dir.clone(),
-            modified: metadata.modified().ok(),
+            modified,
             file,
             read_once: false,
             contents: None,
@@ -142,6 +159,7 @@ impl ReadLease {
             entry.generation.clone(),
             OpenSegment {
                 size: entry.size,
+                modified,
                 file: Arc::clone(&segment),
                 loaded_offsets: false,
             },
@@ -152,6 +170,7 @@ impl ReadLease {
 
 struct OpenSegment {
     size: u64,
+    modified: Option<std::time::SystemTime>,
     file: Arc<Mutex<ReadSegment>>,
     loaded_offsets: bool,
 }
@@ -159,7 +178,7 @@ struct OpenSegment {
 fn remember_offsets(
     index: &Connection,
     generation: &str,
-    nearby: &mut HashMap<String, Entry>,
+    nearby: &mut FastMap<String, Entry>,
 ) -> rusqlite::Result<()> {
     let remaining = 128_usize.saturating_sub(nearby.len());
     if remaining != 0 {

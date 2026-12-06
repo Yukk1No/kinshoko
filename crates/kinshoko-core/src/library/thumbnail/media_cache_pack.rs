@@ -119,11 +119,12 @@ impl Segment {
         }
         self.file.write_all(&record(key, bytes))?;
         self.file.write_all(bytes)?;
-        db.execute(
+        db.prepare_cached(
             "INSERT INTO entry VALUES(?1,?2,?3,?4,?5) ON CONFLICT(key) DO UPDATE SET
              generation=excluded.generation,pos=excluded.pos,bytes=excluded.bytes,used=excluded.used",
-            params![key, self.id, pos as u32, bytes.len() as u32, used],
         )
+        .map_err(sql)?
+        .execute(params![key, self.id, pos as u32, bytes.len() as u32, used])
         .map_err(sql)?;
         Ok(())
     }
@@ -184,10 +185,6 @@ impl MediaCachePack {
                 true,
             )
             .map_err(sql)?;
-            // Install the complete schema atomically, including on an older index.
-            let tx = db.transaction().map_err(sql)?;
-            tx.execute_batch(SCHEMA).map_err(sql)?;
-            tx.commit().map_err(sql)?;
             self.commit(&mut db, &action)
         };
         match mutate() {
@@ -224,10 +221,37 @@ impl MediaCachePack {
         action: &impl Fn(&Connection) -> io::Result<T>,
     ) -> io::Result<T> {
         let tx = db.transaction().map_err(sql)?;
+        // The version lives in this index, so relocation and corruption recovery
+        // cannot carry an initialized flag over from a different file.
+        let version: i64 = tx
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .map_err(sql)?;
+        if version == 0 {
+            tx.execute_batch(SCHEMA).map_err(sql)?;
+            tx.pragma_update(None, "user_version", 1).map_err(sql)?;
+        }
         let result = action(&tx)?;
+        let (compact, retired): (bool, bool) = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM compact), EXISTS(SELECT 1 FROM retired)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(sql)?;
         tx.commit().map_err(sql)?;
-        // Logical removal is already committed. A sharing violation can only delay
-        // physical compaction, and the work survives a process restart.
+        // Never unlink a segment until the index that supersedes it is committed.
+        if compact {
+            self.compact_pending(db)?;
+        }
+        if compact || retired {
+            let tx = db.transaction().map_err(sql)?;
+            self.reap(&tx)?;
+            tx.commit().map_err(sql)?;
+        }
+        Ok(result)
+    }
+
+    fn compact_pending(&self, db: &mut Connection) -> io::Result<()> {
         let mut maintenance = db.transaction().map_err(sql)?;
         let pending = {
             let mut stmt = maintenance.prepare("SELECT id FROM compact").map_err(sql)?;
@@ -249,11 +273,7 @@ impl MediaCachePack {
                 Err(e) => return Err(e),
             }
         }
-        maintenance.commit().map_err(sql)?;
-        let retired = db.transaction().map_err(sql)?;
-        self.reap(&retired)?;
-        retired.commit().map_err(sql)?;
-        Ok(result)
+        maintenance.commit().map_err(sql)
     }
     pub(crate) fn get(&self, key: &str) -> Option<Vec<u8>> {
         // Hold the shared lock only until we have the file handle for this generation.

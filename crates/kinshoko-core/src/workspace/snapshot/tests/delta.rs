@@ -33,7 +33,7 @@ fn inventory<'a>(
     images
         .into_iter()
         .map(|image| {
-            let mut tags = image.tags.clone();
+            let mut tags: Vec<_> = image.tags.iter().cloned().collect();
             tags.sort();
             let mut folders = image.folders.clone();
             folders.sort();

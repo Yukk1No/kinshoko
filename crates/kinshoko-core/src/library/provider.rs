@@ -2,6 +2,7 @@
 //! Queries use the same SQL condition interpreter as Library::browse.
 use super::{BrowseScope, ContentRating, Error, Library, filter, rating};
 use crate::search::ConditionTree;
+use crate::search::fast_hash::FastMap;
 use rusqlite::{OptionalExtension, params_from_iter};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -19,6 +20,72 @@ pub(super) struct CachedMembership {
     scope: BrowseScope,
     tree: ConditionTree,
     value: Arc<Membership>,
+}
+
+/// Memberships from one read share a dictionary and a contiguous array of slots.
+/// A delta owns its own table, so prior snapshots retain the facts they observed.
+#[derive(Debug, Default)]
+struct TagTable {
+    names: Vec<String>,
+    slots: Vec<usize>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ProviderTags {
+    table: Option<Arc<TagTable>>,
+    range: std::ops::Range<usize>,
+}
+
+impl ProviderTags {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &String> {
+        self.into_iter()
+    }
+}
+
+pub(crate) struct TagIter<'a> {
+    slots: std::slice::Iter<'a, usize>,
+    names: &'a [String],
+}
+
+impl<'a> Iterator for TagIter<'a> {
+    type Item = &'a String;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.slots.next().map(|&slot| &self.names[slot])
+    }
+}
+
+impl<'a> IntoIterator for &'a ProviderTags {
+    type Item = &'a String;
+    type IntoIter = TagIter<'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        match &self.table {
+            Some(table) => TagIter {
+                slots: table.slots[self.range.clone()].iter(),
+                names: &table.names,
+            },
+            None => TagIter {
+                slots: [].iter(),
+                names: &[],
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+impl FromIterator<String> for ProviderTags {
+    fn from_iter<I: IntoIterator<Item = String>>(iter: I) -> Self {
+        let names: Vec<_> = iter.into_iter().collect();
+        let range = 0..names.len();
+        Self {
+            table: Some(Arc::new(TagTable {
+                slots: range.clone().collect(),
+                names,
+            })),
+            range,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,7 +106,7 @@ pub(crate) struct ProviderImage {
     pub legacy_adult: bool,
     pub deleted: bool,
     #[serde(skip)]
-    pub tags: Vec<String>,
+    pub tags: ProviderTags,
     #[serde(skip)]
     pub folders: Vec<String>,
     /// 所在的图集（#418）；旧缓存里没有，按不在图集里算。
@@ -379,32 +446,44 @@ fn read_images(
         })
     };
     let args: Vec<i64> = since.into_iter().collect();
-    let mut tags = std::collections::HashMap::<String, Vec<String>>::new();
+    let mut ranges = FastMap::default();
+    let mut table = TagTable::default();
     {
         let mut stmt = conn.prepare(&format!(
             "SELECT image_id,tag_id FROM effective_tag_mat{} ORDER BY image_id,tag_id",
             only("image_id")
         ))?;
         let mut rows = stmt.query(params_from_iter(&args))?;
-        // The primary key is (image_id, tag_id). Finish one contiguous list
-        // before inserting it; dense inventories hash each image ID just once.
         let mut current = String::new();
-        let mut members = Vec::new();
+        let mut start = 0;
+        let mut dictionary = FastMap::<String, usize>::default();
         while let Some(row) = rows.next()? {
             let image = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
             if image != current {
-                if !members.is_empty() {
-                    tags.insert(std::mem::take(&mut current), std::mem::take(&mut members));
+                if start < table.slots.len() {
+                    ranges.insert(std::mem::take(&mut current), start..table.slots.len());
                 }
                 current = image.to_owned();
+                start = table.slots.len();
             }
-            members.push(row.get(1)?);
+            let tag = row.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?;
+            let slot = match dictionary.get(tag) {
+                Some(&slot) => slot,
+                None => {
+                    let slot = table.names.len();
+                    table.names.push(tag.to_owned());
+                    dictionary.insert(tag.to_owned(), slot);
+                    slot
+                }
+            };
+            table.slots.push(slot);
         }
-        if !members.is_empty() {
-            tags.insert(current, members);
+        if start < table.slots.len() {
+            ranges.insert(current, start..table.slots.len());
         }
     }
-    let mut folders = std::collections::HashMap::<String, Vec<String>>::new();
+    let table = Arc::new(table);
+    let mut folders = FastMap::<String, Vec<String>>::default();
     {
         let mut stmt = conn.prepare(&format!(
             "SELECT image_id,folder_id FROM folder_member{}",
@@ -417,12 +496,11 @@ fn read_images(
             folders.entry(image).or_default().push(folder);
         }
     }
-    let mut sources =
-        std::collections::HashMap::<String, Vec<(String, String, Option<String>)>>::new();
+    let mut sources = FastMap::<String, Vec<(String, String, Option<String>)>>::default();
     {
         let mut stmt = conn.prepare(&format!(
-            "SELECT image_id,source,location,url FROM image_source{} ORDER BY rowid",
-            only("image_id")
+            "SELECT image_id,source,location,url FROM image_source WHERE (source GLOB 'pixiv:*' OR url IS NOT NULL){} ORDER BY rowid",
+            only("image_id").replace(" WHERE ", " AND ")
         ))?;
         for row in stmt.query_map(params_from_iter(&args), |r| {
             Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
@@ -450,7 +528,12 @@ fn read_images(
                 })
                 .collect();
             Ok(ProviderImage {
-                tags: tags.remove(&id).unwrap_or_default(),
+                tags: ranges
+                    .remove(&id)
+                    .map_or_else(ProviderTags::default, |range| ProviderTags {
+                        table: Some(table.clone()),
+                        range,
+                    }),
                 folders: folders.remove(&id).unwrap_or_default(),
                 set: super::image_set::recognize(&records, name),
                 id,

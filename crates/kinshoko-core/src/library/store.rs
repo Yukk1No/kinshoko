@@ -53,6 +53,146 @@ fn migration_list() -> Vec<M<'static>> {
     ]
 }
 
+// The baseline covers the 24 published migrations. Tables whose columns changed
+// are created in their final shape. The other objects use the original SQL.
+const BASELINE_VERSION: i64 = 24;
+const BASELINE: &str = concat!(
+    "CREATE TABLE library (
+    id             TEXT PRIMARY KEY,
+    name           TEXT NOT NULL,
+    format_version INTEGER NOT NULL,
+    created_at     INTEGER NOT NULL
+);
+
+CREATE TABLE image (
+    seq           INTEGER PRIMARY KEY,
+    id            TEXT NOT NULL UNIQUE,
+    sha256        TEXT NOT NULL UNIQUE,
+    size          INTEGER NOT NULL,
+    format        TEXT NOT NULL,
+    rel_path      TEXT NOT NULL,
+
+    width         INTEGER NOT NULL,
+    height        INTEGER NOT NULL,
+    orientation   INTEGER NOT NULL,
+    original_name TEXT NOT NULL,
+    imported_at   INTEGER NOT NULL,
+    note_manual TEXT,
+    deleted_at INTEGER,
+    rating_manual TEXT CHECK (rating_manual IN ('general', 'sensitive', 'questionable', 'explicit')),
+    collected_at INTEGER,
+    eagle_initial_trash INTEGER NOT NULL DEFAULT 0 CHECK (eagle_initial_trash IN (0, 1)),
+    previous_image_id TEXT REFERENCES image(id)
+);
+
+CREATE TABLE image_source (
+    image_id    TEXT NOT NULL REFERENCES image(id),
+    source      TEXT NOT NULL,
+    location    TEXT NOT NULL,
+    recorded_at INTEGER NOT NULL,
+    note TEXT,
+    url TEXT,
+    PRIMARY KEY (image_id, source, location)
+);
+CREATE TABLE folder (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    parent_id  TEXT REFERENCES folder(id),
+    ord        INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX folder_parent ON folder(parent_id, ord);
+
+CREATE TABLE folder_member (
+    folder_id TEXT NOT NULL REFERENCES folder(id),
+    image_id  TEXT NOT NULL REFERENCES image(id),
+    added_at  INTEGER NOT NULL,
+    PRIMARY KEY (folder_id, image_id)
+);
+CREATE INDEX folder_member_image ON folder_member(image_id);
+CREATE TABLE rating_fact (
+    image_id TEXT NOT NULL REFERENCES image(id),
+    source   TEXT NOT NULL,
+    rating   TEXT NOT NULL CHECK (rating IN ('general', 'sensitive', 'questionable', 'explicit')),
+    score    REAL,
+    PRIMARY KEY (image_id, source)
+);
+
+
+CREATE TABLE tagging_state (
+    image_id TEXT NOT NULL REFERENCES image(id),
+    source   TEXT NOT NULL,
+    status   TEXT NOT NULL CHECK (status IN ('done', 'failed')),
+    reason   TEXT,
+    at       INTEGER NOT NULL,
+    failure TEXT CHECK (failure IN ('bad_image', 'crashed')),
+    PRIMARY KEY (image_id, source)
+);
+CREATE INDEX tagging_state_by_source ON tagging_state(source);
+CREATE TABLE import_source (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind = 'eagle'),
+    location TEXT NOT NULL UNIQUE,
+    raw_library_json TEXT NOT NULL,
+    mapping_version INTEGER NOT NULL,
+    registered_at INTEGER NOT NULL,
+    relocated_from TEXT
+);
+
+CREATE TABLE eagle_folder (
+    source_id TEXT NOT NULL REFERENCES import_source(id),
+    external_id TEXT NOT NULL,
+    folder_id TEXT NOT NULL UNIQUE REFERENCES folder(id),
+    PRIMARY KEY (source_id, external_id)
+);
+
+CREATE TABLE source_binding (
+    source_id TEXT NOT NULL REFERENCES import_source(id),
+    external_id TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    image_id TEXT NOT NULL REFERENCES image(id),
+    raw_item_json TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('present', 'trashed', 'missing', 'superseded')),
+    collected_at INTEGER NOT NULL,
+    PRIMARY KEY (source_id, external_id, sha256)
+);
+CREATE INDEX source_binding_image ON source_binding(image_id);
+
+CREATE TABLE region_note (
+    source_id TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    ord INTEGER NOT NULL,
+    basis TEXT NOT NULL CHECK (basis = 'eagle-raw-unverified'),
+    raw_json TEXT NOT NULL,
+    PRIMARY KEY (source_id, external_id, sha256, ord),
+    FOREIGN KEY (source_id, external_id, sha256)
+        REFERENCES source_binding(source_id, external_id, sha256)
+);
+CREATE INDEX image_deleted ON image(deleted_at, seq);
+CREATE INDEX image_previous ON image(previous_image_id);
+CREATE TABLE IF NOT EXISTS placeholder (
+    sha256 TEXT PRIMARY KEY,
+    pipeline TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    bytes BLOB NOT NULL
+) WITHOUT ROWID;",
+    include_str!("migrations/0051_tags.sql"),
+    include_str!("migrations/0046_import_pending.sql"),
+    include_str!("migrations/0056_personal_approx.sql"),
+    include_str!("migrations/0045_image_colour.sql"),
+    include_str!("migrations/0077_folder_decision.sql"),
+    include_str!("migrations/0077_list_revision.sql"),
+    include_str!("migrations/0067_permanent_delete.sql"),
+    include_str!("migrations/0068_package_import.sql"),
+    include_str!("migrations/0069_restore_provenance.sql"),
+    include_str!("migrations/0093_eagle_deleted_content.sql"),
+    include_str!("migrations/0087_folder_revision.sql"),
+    include_str!("migrations/0090_portable_tags.sql"),
+    include_str!("migrations/0217_tag_source_name.sql"),
+    include_str!("migrations/0418_image_set_revision.sql"),
+);
+
 /// 数据库是最新格式（迁移都已执行）。只读打开、不能升级时用它核对。
 pub(super) fn is_current(conn: &Connection) -> Result<bool, Error> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -62,7 +202,7 @@ pub(super) fn is_current(conn: &Connection) -> Result<bool, Error> {
 
 /// 只读的写连接替身：不在后台另开写入（参考组读取未激活的资料库用，#66）。
 pub(super) fn read_only_writer(path: &Path) -> Result<Writer, Error> {
-    Ok(Writer::spawn(reader(path)?))
+    Ok(Writer::spawn(reader(path, false)?))
 }
 
 pub(crate) const DB_FILE: &str = "library.sqlite";
@@ -88,13 +228,45 @@ pub(super) fn open_db(path: &Path) -> Result<Connection, Error> {
     let started = std::time::Instant::now();
     let mut conn = crate::sqlite::open(sqlite_path(path)?)?;
     migrations().to_latest(&mut conn)?;
-    // Keep the same user_version as earlier writers. This transaction publishes
-    // the complete projections, or rolls everything back, including the new column.
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    if !tracks_eagle_paths(&tx)? {
+    install_projections(&tx)?;
+    tx.commit()?;
+    crate::diagnostics::took("资料库：打开数据库并迁移", started, None);
+    Ok(conn)
+}
+
+pub(super) fn create_db(path: &Path, name: &str) -> Result<Connection, Error> {
+    let mut conn = crate::sqlite::open(sqlite_path(path)?)?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let empty: bool = tx.query_row(
+        "SELECT user_version=0 AND NOT EXISTS (SELECT 1 FROM sqlite_schema) FROM pragma_user_version",
+        [],
+        |row| row.get(0),
+    )?;
+    if !empty {
+        return Err(Error::NotEmpty(path.parent().unwrap_or(path).to_owned()));
+    }
+    tx.execute_batch(BASELINE)?;
+    tx.pragma_update(None, "user_version", BASELINE_VERSION)?;
+    install_projections(&tx)?;
+    tx.execute(
+        "INSERT INTO library (id,name,format_version,created_at) VALUES (?1,?2,?3,?4)",
+        rusqlite::params![
+            uuid::Uuid::new_v4().simple().to_string(),
+            name,
+            super::FORMAT_VERSION,
+            super::now_ms()
+        ],
+    )?;
+    tx.commit()?;
+    Ok(conn)
+}
+
+fn install_projections(tx: &rusqlite::Transaction<'_>) -> Result<(), Error> {
+    if !tracks_eagle_paths(tx)? {
         tx.execute_batch(include_str!("migrations/1036_eagle_path_revision.sql"))?;
     }
-    if !has_search_index(&tx)? {
+    if !has_search_index(tx)? {
         tx.execute_batch(&format!(
             "CREATE VIEW rank_from_facts AS SELECT id, {} AS rank FROM image",
             super::rating::rank_from_facts_sql()
@@ -108,19 +280,17 @@ pub(super) fn open_db(path: &Path) -> Result<Connection, Error> {
     )? {
         tx.execute_batch(include_str!("migrations/1072_file_source_fts.sql"))?;
     }
-    if !has_tag_usage(&tx)? {
+    if !has_tag_usage(tx)? {
         tx.execute_batch(include_str!("tags/counts.sql"))?;
     }
-    install_catalog_input_revision(&tx)?;
-    super::provider_text::index_writer(&tx)?;
+    install_catalog_input_revision(tx)?;
+    super::provider_text::index_writer(tx)?;
     // Same contract as 1037. Reinstalling a lost trigger also writes a barrier row, so no
     // workspace continues across changes the log may have missed.
-    if !super::provider::tracks_changes(&tx)? {
+    if !super::provider::tracks_changes(tx)? {
         tx.execute_batch(include_str!("migrations/1038_provider_change_log.sql"))?;
     }
-    tx.commit()?;
-    crate::diagnostics::took("资料库：打开数据库并迁移", started, None);
-    Ok(conn)
+    Ok(())
 }
 
 /// These additive triggers leave the file format usable by older writers.
@@ -200,10 +370,10 @@ fn install_catalog_input_revision(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn reader(path: &Path) -> Result<Connection, Error> {
+fn reader(path: &Path, current: bool) -> Result<Connection, Error> {
     let conn = inspect_db(path)?;
     super::filter::register(&conn)?;
-    if !has_search_index(&conn)? {
+    if !current && !has_search_index(&conn)? {
         // Only temp is writable. Keep the file on the other host in its original format.
         conn.execute_batch(&format!(
             "CREATE TEMP VIEW image AS SELECT image.*, {} AS effective_rank FROM main.image;
@@ -284,8 +454,18 @@ impl Readers {
         self.pool[0].lock().unwrap_or_else(|e| e.into_inner())
     }
     pub(super) fn open(path: &Path, size: usize) -> Result<Readers, Error> {
+        Self::pool(path, size, false)
+    }
+
+    // The writer just installed the projections. Let SQLite load each reader's
+    // schema on its first query without probing all four copies at startup.
+    pub(super) fn current(path: &Path, size: usize) -> Result<Readers, Error> {
+        Self::pool(path, size, true)
+    }
+
+    fn pool(path: &Path, size: usize, current: bool) -> Result<Readers, Error> {
         let pool = (0..size.max(1))
-            .map(|_| reader(path).map(Mutex::new))
+            .map(|_| reader(path, current).map(Mutex::new))
             .collect::<Result<_, Error>>()?;
         Ok(Readers {
             pool,
@@ -309,6 +489,42 @@ impl Readers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fresh_baseline_matches_migrated_schema_and_revision_seeds() {
+        assert_eq!(migration_list().len() as i64, BASELINE_VERSION);
+        let dir = tempfile::tempdir().unwrap();
+        let upgraded = open_db(&dir.path().join("old.db")).unwrap();
+        upgraded
+            .execute_batch("DROP TABLE placeholder_files_pending")
+            .unwrap();
+        let fresh = create_db(&dir.path().join("fresh.db"), "test").unwrap();
+        fn rows(db: &Connection, sql: &str) -> Vec<String> {
+            db.prepare(sql)
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        }
+        for sql in [
+            "SELECT json_array(type,name,tbl_name,CASE WHEN type<>'table' THEN sql END)
+             FROM sqlite_schema ORDER BY type,name",
+            "SELECT json_array(s.name,t.cid,t.name,t.type,t.[notnull],t.dflt_value,t.pk,t.hidden)
+             FROM sqlite_schema s, pragma_table_xinfo(s.name) t WHERE s.type='table' ORDER BY s.name,t.cid",
+            "SELECT json_array(s.name,f.id,f.seq,f.[table],f.[from],f.[to],f.on_update,f.on_delete)
+             FROM sqlite_schema s, pragma_foreign_key_list(s.name) f WHERE s.type='table' ORDER BY s.name,f.id,f.seq",
+            "SELECT json_array((SELECT user_version FROM pragma_user_version),
+                               (SELECT value FROM list_revision),(SELECT value FROM trash_revision),
+                               (SELECT value FROM vocabulary_revision),(SELECT count(*) FROM provider_change))",
+        ] {
+            assert_eq!(rows(&fresh, sql), rows(&upgraded, sql), "{sql}");
+        }
+        assert!(matches!(
+            create_db(&dir.path().join("fresh.db"), "again"),
+            Err(Error::NotEmpty(_))
+        ));
+    }
 
     #[test]
     fn only_searchable_source_inserts_dirty_the_fts_document() {
