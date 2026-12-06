@@ -198,6 +198,11 @@ export function LibraryWorkspace({
     }),
     [canActOnSelection, workspaceScope, search, safe, safeModeScope, stacking.on, hidden, section],
   );
+  // A library write can change visible references while the artist's selection stays the same.
+  const gateWithRevision = useMemo(
+    () => ({ ...actionGate, previewRevision: JSON.stringify([status?.revision, reloadKey]) }),
+    [actionGate, status?.revision, reloadKey],
+  );
   const activeSelection = useRef<{ selected: Set<string>; view: typeof actionGate } | null>(null);
   useLayoutEffect(() => {
     activeSelection.current = { selected, view: actionGate };
@@ -330,7 +335,7 @@ export function LibraryWorkspace({
   });
 
   return (
-    <SelectionActionGate value={actionGate}>
+    <SelectionActionGate value={gateWithRevision}>
       <SheetDesk
         frame={{ hidden }}
         ref={setAppBody}

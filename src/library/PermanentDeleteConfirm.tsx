@@ -4,7 +4,7 @@ import { AlertDialog } from "../ui/DialogShell";
 import type { PermanentDeletePreview } from "../bindings/PermanentDeletePreview";
 import { isDeletePreviewStale, permanentDelete, previewEmptyTrash, previewPermanentDelete } from "../ipc";
 import { errorText } from "../ipc/commandError";
-import { useCanActOnSelection } from "../wall/SelectionActionGate";
+import { useCanActOnSelection, useDeletePreviewRevision } from "../wall/SelectionActionGate";
 import { DeletePreviewBoundary } from "./DeletePreviewBoundary";
 
 /**
@@ -24,7 +24,8 @@ type Props = {
 };
 
 export function PermanentDeleteConfirm(props: Props) {
-  const view = JSON.stringify([props.libraryId, props.safeMode, props.emptyTrash?.view]);
+  const revision = useDeletePreviewRevision();
+  const view = JSON.stringify([props.libraryId, props.safeMode, props.emptyTrash?.view, revision]);
   return (
     <DeletePreviewBoundary targetView={view} onDismiss={props.onCancel}>
       <Preview {...props} />

@@ -4,7 +4,7 @@ import { i18n } from "../i18n";
 import { AlertDialog } from "../ui/DialogShell";
 import type { LibraryDeletePreview } from "../bindings/LibraryDeletePreview";
 import type { WorkspaceSourceTarget } from "../bindings/WorkspaceSourceTarget";
-import { useCanActOnSelection } from "../wall/SelectionActionGate";
+import { useCanActOnSelection, useDeletePreviewRevision } from "../wall/SelectionActionGate";
 import { DeletePreviewBoundary } from "./DeletePreviewBoundary";
 import {
   describeCommandError,
@@ -52,7 +52,13 @@ export function PermanentDeleteBatchConfirm(props: Props) {
 function BatchPreview({ targets, libraryName, selectionIsCurrent, onDone, onCancel, onError }: Props) {
   const { t } = useTranslation("wall", { keyPrefix: "purge" });
   const [pending, setPending] = useState(targets);
-  const [previews, setPreviews] = useState<LibraryDeletePreview[] | null>(null);
+  const revision = useDeletePreviewRevision();
+  const [loaded, setLoaded] = useState<{
+    targets: WorkspaceSourceTarget[];
+    revision: string;
+    previews: LibraryDeletePreview[];
+  } | null>(null);
+  const previews = loaded?.targets === pending && loaded.revision === revision ? loaded.previews : null;
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const canActOnSelection = useCanActOnSelection();
@@ -67,13 +73,14 @@ function BatchPreview({ targets, libraryName, selectionIsCurrent, onDone, onCanc
   const completed = useRef(new Set<string>());
   const cancel = () => (completed.current.size ? onDone(completed.current) : onCancel());
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在待删范围变了时重新预览；cancel 与 onError 每次渲染都是新函数
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cancel and onError change each render without changing the preview request.
   useEffect(() => {
+    // The write result identifies which libraries still need a preview after a partial deletion.
+    if (busy) return;
     let current = true;
-    setPreviews(null);
     previewPermanentDeleteBatch(pending.map(({ libraryId, imageId }) => ({ libraryId, imageId }))).then(
       (value) => {
-        if (current) setPreviews(value);
+        if (current) setLoaded({ targets: pending, revision, previews: value });
       },
       (e) => {
         if (!current) return;
@@ -84,7 +91,7 @@ function BatchPreview({ targets, libraryName, selectionIsCurrent, onDone, onCanc
     return () => {
       current = false;
     };
-  }, [pending]);
+  }, [pending, revision, busy]);
 
   const ready = previews?.filter((p) => p.preview) ?? [];
   const unavailable = previews?.filter((p) => p.error !== null) ?? [];
