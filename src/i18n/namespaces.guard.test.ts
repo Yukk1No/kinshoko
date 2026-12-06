@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WindowView } from "../entries/windows";
-import { NAMESPACES, WINDOW_NAMESPACES, type Namespace } from "./bundles";
+import { GROUP_OF, LOADERS, NAMESPACES, WINDOW_NAMESPACES, type Namespace, type TextGroup } from "./bundles";
 import { resources, zhCN } from "./resources";
 
 // 页面只取这种窗口要的文案模块（./bundles.ts，#147）。少登记一个模块，那个窗口就会显示原始的键：
@@ -114,6 +114,15 @@ describe("每种窗口的文案模块", () => {
       expect(missing).toEqual([]);
     });
   }
+
+  it("每种语言每组一个分块，分块里正是这一组的模块", async () => {
+    for (const [lang, groups] of Object.entries(LOADERS)) {
+      for (const [group, loader] of Object.entries(groups) as [TextGroup, () => Promise<{ default: object }>][]) {
+        const expected = NAMESPACES.filter((ns) => GROUP_OF[ns] === group).sort();
+        expect([lang, group, Object.keys((await loader()).default).sort()]).toEqual([lang, group, expected]);
+      }
+    }
+  });
 
   it("还原度门槛实验取全部模块", () => {
     expect([...WINDOW_NAMESPACES["fidelity-gate"]].sort()).toEqual([...NAMESPACES].sort());
