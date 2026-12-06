@@ -194,7 +194,22 @@ fn counts_in(conn: &rusqlite::Connection, safe: SafeMode) -> Result<HashMap<Stri
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+#[derive(Default)]
+pub(in crate::library) struct VocabularyCache {
+    projected: Option<(i64, SafeMode, Arc<Vocabulary>)>,
+    definitions: Option<(i64, Arc<Definitions>)>,
+}
+
+struct Definitions {
+    tags: Vec<VocabularyTag>,
+    approx: Vec<PersonalApprox>,
+}
+
 impl crate::Library {
+    pub(crate) fn shared_vocabulary(&self) -> Result<Arc<Vocabulary>, Error> {
+        shared_vocabulary_in(&self.inner, self.inner.safe())
+    }
+
     pub(crate) fn catalog_input_revision(&self) -> Result<i64, Error> {
         let mut conn = self.inner.readers.get();
         let tx = conn.transaction()?;
@@ -251,6 +266,10 @@ pub(in crate::library) fn vocabulary_in(
     inner: &Inner,
     safe: SafeMode,
 ) -> Result<Vocabulary, Error> {
+    Ok(shared_vocabulary_in(inner, safe)?.as_ref().clone())
+}
+
+fn shared_vocabulary_in(inner: &Inner, safe: SafeMode) -> Result<Arc<Vocabulary>, Error> {
     let mut conn = inner.readers.first();
     // 修订号与内容取自同一个读事务，保证快照一致。
     let tx = conn.transaction()?;
@@ -260,7 +279,7 @@ pub(in crate::library) fn vocabulary_in(
         .vocabulary
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    if let Some((cached_version, lens, value)) = cache.as_ref()
+    if let Some((cached_version, lens, value)) = cache.projected.as_ref()
         && *cached_version == version
         && *lens == safe
     {
@@ -268,6 +287,49 @@ pub(in crate::library) fn vocabulary_in(
     }
     let revision: i64 = tx.query_row("SELECT value FROM vocabulary_revision", [], |r| r.get(0))?;
     let (counts, hidden) = vocabulary_counts(&tx, safe)?;
+    let token = if crate::library::store::has_catalog_revision(&tx)? {
+        Some(
+            tx.query_row("SELECT token FROM catalog_input_revision", [], |r| {
+                r.get::<_, i64>(0)
+            })?,
+        )
+    } else {
+        None
+    };
+    let definitions = match &cache.definitions {
+        Some((at, known)) if token == Some(*at) => known.clone(),
+        _ => Arc::new(read_definitions(&tx)?),
+    };
+    tx.finish()?;
+    let tags = definitions
+        .tags
+        .iter()
+        .filter(|tag| !hidden.contains(&tag.id))
+        .cloned()
+        .map(|mut tag| {
+            tag.count = counts.get(&tag.id).copied().unwrap_or(0);
+            tag
+        })
+        .collect();
+    let personal_approx = definitions
+        .approx
+        .iter()
+        .filter(|e| !hidden.contains(&e.a) && !hidden.contains(&e.b))
+        .cloned()
+        .collect();
+    let vocabulary = Arc::new(Vocabulary {
+        revision,
+        tags,
+        personal_approx,
+        safe_mode: safe.on,
+        safe_mode_scope: safe.scope,
+    });
+    cache.definitions = token.map(|at| (at, definitions));
+    cache.projected = Some((version, safe, vocabulary.clone()));
+    Ok(vocabulary)
+}
+
+fn read_definitions(tx: &rusqlite::Connection) -> Result<Definitions, Error> {
     let mut tags: BTreeMap<String, VocabularyTag> = BTreeMap::new();
     {
         let mut stmt = tx.prepare("SELECT id, namespace FROM tag")?;
@@ -278,13 +340,10 @@ pub(in crate::library) fn vocabulary_in(
             ))
         })? {
             let (id, namespace) = row?;
-            if hidden.contains(&id) {
-                continue;
-            }
             tags.insert(
                 id.clone(),
                 VocabularyTag {
-                    count: counts.get(&id).copied().unwrap_or(0),
+                    count: 0,
                     id,
                     namespace,
                     names: Vec::new(),
@@ -330,18 +389,10 @@ pub(in crate::library) fn vocabulary_in(
             }
         }
     }
-    let mut personal_approx = read_personal_approx(&tx)?;
-    personal_approx.retain(|e| !hidden.contains(&e.a) && !hidden.contains(&e.b));
-    tx.finish()?;
-    let vocabulary = Vocabulary {
-        revision,
+    Ok(Definitions {
         tags: tags.into_values().collect(),
-        personal_approx,
-        safe_mode: safe.on,
-        safe_mode_scope: safe.scope,
-    };
-    *cache = Some((version, safe, vocabulary.clone()));
-    Ok(vocabulary)
+        approx: read_personal_approx(tx)?,
+    })
 }
 
 #[cfg(test)]

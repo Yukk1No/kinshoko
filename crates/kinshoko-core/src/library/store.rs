@@ -275,7 +275,7 @@ pub(super) struct Readers {
     pub(super) thumbnails: super::media_cache_pack::PackReader,
     pub(super) materialized: Mutex<super::thumbnail::Materialized>,
     pub(super) ratings: Mutex<Option<(i64, std::sync::Arc<super::filter::RatingIndex>)>>,
-    pub(super) vocabulary: Mutex<Option<(i64, super::SafeMode, super::Vocabulary)>>,
+    pub(super) vocabulary: Mutex<super::tags::VocabularyCache>,
 }
 
 impl Readers {

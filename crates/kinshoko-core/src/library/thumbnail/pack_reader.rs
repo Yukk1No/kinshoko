@@ -127,10 +127,10 @@ impl ReadLease {
             return (segment.size == entry.size).then(|| (entry, Arc::clone(&segment.file)));
         }
         let mut file = File::open(self.pack.path(&entry.generation).ok()?).ok()?;
-        entry.validate_segment(&mut file).ok()?;
+        let metadata = entry.validate_segment(&mut file).ok()?;
         let segment = Arc::new(Mutex::new(ReadSegment {
             root: self.pack.dir.clone(),
-            modified: file.metadata().ok().and_then(|m| m.modified().ok()),
+            modified: metadata.modified().ok(),
             file,
             read_once: false,
             contents: None,

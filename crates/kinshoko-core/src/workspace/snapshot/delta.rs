@@ -188,7 +188,7 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
                 if let Some((images, chunks, veto)) = patch(prior, live, delta)? {
                     let vocabulary = match &prior.vocabulary {
                         Some(known) if prior.revision == read.revisions.1 => known.clone(),
-                        _ => std::sync::Arc::new(read.library.vocabulary()?),
+                        _ => read.library.shared_vocabulary()?,
                     };
                     if vocabulary.revision != read.revisions.1 {
                         return Err(Error::CursorExpired.into());
@@ -210,7 +210,7 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
         },
         None => read.library.provider_snapshot()?,
     };
-    let vocabulary = read.library.vocabulary()?;
+    let vocabulary = read.library.shared_vocabulary()?;
     if (full.list_revision, full.vocabulary_revision) != read.revisions
         || vocabulary.revision != read.revisions.1
     {
@@ -222,7 +222,7 @@ pub(super) fn read_inventory(read: &LiveRead<'_>) -> Result<Online, CatalogError
         chunks: wall_index::Chunks::all(&images)?,
         veto,
         images,
-        vocabulary: std::sync::Arc::new(vocabulary),
+        vocabulary,
         cursor: full.cursor,
         reader,
         patched: false,

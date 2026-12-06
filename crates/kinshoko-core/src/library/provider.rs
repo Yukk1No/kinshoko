@@ -129,69 +129,6 @@ impl Library {
         Ok(value)
     }
 
-    fn membership_in(
-        &self,
-        tx: &rusqlite::Connection,
-        version: i64,
-        scope: &BrowseScope,
-        tree: &ConditionTree,
-    ) -> Result<(MatchIds, [u8; 32]), Error> {
-        use filter::SingleFilter;
-        use sha2::{Digest, Sha256};
-        let filter = filter::single_filter(scope, tree);
-        let index = self
-            .inner
-            .readers
-            .ratings
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .filter(|(at, _)| *at == version)
-            .map(|(_, index)| index.clone());
-        if let (Some(SingleFilter::Ratings(mask)), Some(index)) = (&filter, &index) {
-            return Ok((
-                MatchIds::Rated {
-                    index: index.clone(),
-                    mask: *mask,
-                },
-                index.proof(*mask),
-            ));
-        }
-        let mut proof = [0; 32];
-        if matches!(filter, Some(SingleFilter::ExcludingFailed)) {
-            // Failures may change without a vocabulary or list revision. Probe the
-            // partial index and fingerprint each currently live failed image once.
-            let mut stmt = tx.prepare_cached(
-                "SELECT DISTINCT s.image_id,i.seq FROM tagging_state s CROSS JOIN image i
-                 ON i.id=s.image_id WHERE s.status='failed' AND i.deleted_at IS NULL",
-            )?;
-            let mut rows = stmt.query([])?;
-            let mut failed = std::collections::HashSet::new();
-            while let Some(row) = rows.next()? {
-                let id = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
-                filter::include_identity(&mut proof, id);
-                failed.insert(row.get(1)?);
-            }
-            if let Some(index) = index {
-                return Ok((MatchIds::ExceptFailed { index, failed }, proof));
-            }
-        }
-        let ids = Self::read_matches(tx, scope, tree, None)?;
-        if matches!(filter, Some(SingleFilter::Ratings(_))) {
-            for id in &ids {
-                filter::include_identity(&mut proof, id);
-            }
-        } else if filter.is_none() {
-            let mut hash = Sha256::new();
-            for id in &ids {
-                hash.update((id.len() as u64).to_le_bytes());
-                hash.update(id.as_bytes());
-            }
-            proof = hash.finalize().into();
-        }
-        Ok((MatchIds::Listed(Arc::new(ids)), proof))
-    }
-
     pub(super) fn read_matches(
         conn: &rusqlite::Connection,
         scope: &BrowseScope,
@@ -435,18 +372,26 @@ fn read_images(
     let mut tags = std::collections::HashMap::<String, Vec<String>>::new();
     {
         let mut stmt = conn.prepare(&format!(
-            "SELECT image_id,tag_id FROM effective_tag_mat{}",
+            "SELECT image_id,tag_id FROM effective_tag_mat{} ORDER BY image_id,tag_id",
             only("image_id")
         ))?;
         let mut rows = stmt.query(params_from_iter(&args))?;
+        // The primary key is (image_id, tag_id). Finish one contiguous list
+        // before inserting it; dense inventories hash each image ID just once.
+        let mut current = String::new();
+        let mut members = Vec::new();
         while let Some(row) = rows.next()? {
             let image = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
-            let tag = row.get(1)?;
-            if let Some(existing) = tags.get_mut(image) {
-                existing.push(tag);
-            } else {
-                tags.insert(image.to_owned(), vec![tag]);
+            if image != current {
+                if !members.is_empty() {
+                    tags.insert(std::mem::take(&mut current), std::mem::take(&mut members));
+                }
+                current = image.to_owned();
             }
+            members.push(row.get(1)?);
+        }
+        if !members.is_empty() {
+            tags.insert(current, members);
         }
     }
     let mut folders = std::collections::HashMap::<String, Vec<String>>::new();

@@ -14,7 +14,7 @@ use rusqlite::Connection;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::Value;
 
-use super::store;
+use super::{BrowseScope, Error, Library, store};
 use crate::library::ContentRating;
 use crate::search::{Condition, ConditionTree, Term, fold};
 use std::sync::Arc;
@@ -173,6 +173,70 @@ pub(super) fn single_filter(
         )),
         ([Term::TaggingUnfinished], true) => Some(SingleFilter::ExcludingFailed),
         _ => None,
+    }
+}
+
+impl Library {
+    pub(super) fn membership_in(
+        &self,
+        tx: &rusqlite::Connection,
+        version: i64,
+        scope: &BrowseScope,
+        tree: &ConditionTree,
+    ) -> Result<(MatchIds, [u8; 32]), Error> {
+        use sha2::{Digest, Sha256};
+        let filter = single_filter(scope, tree);
+        let index = self
+            .inner
+            .readers
+            .ratings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|(at, _)| *at == version)
+            .map(|(_, index)| index.clone());
+        if let (Some(SingleFilter::Ratings(mask)), Some(index)) = (&filter, &index) {
+            return Ok((
+                MatchIds::Rated {
+                    index: index.clone(),
+                    mask: *mask,
+                },
+                index.proof(*mask),
+            ));
+        }
+        let mut proof = [0; 32];
+        if matches!(filter, Some(SingleFilter::ExcludingFailed)) {
+            // Failures may change without a vocabulary or list revision. Probe the
+            // partial index and fingerprint each currently live failed image once.
+            let mut stmt = tx.prepare_cached(
+                "SELECT DISTINCT s.image_id,i.seq FROM tagging_state s CROSS JOIN image i
+                 ON i.id=s.image_id WHERE s.status='failed' AND i.deleted_at IS NULL",
+            )?;
+            let mut rows = stmt.query([])?;
+            let mut failed = std::collections::HashSet::new();
+            while let Some(row) = rows.next()? {
+                let id = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+                include_identity(&mut proof, id);
+                failed.insert(row.get(1)?);
+            }
+            if let Some(index) = index {
+                return Ok((MatchIds::ExceptFailed { index, failed }, proof));
+            }
+        }
+        let ids = Self::read_matches(tx, scope, tree, None)?;
+        if matches!(filter, Some(SingleFilter::Ratings(_))) {
+            for id in &ids {
+                include_identity(&mut proof, id);
+            }
+        } else if filter.is_none() {
+            let mut hash = Sha256::new();
+            for id in &ids {
+                hash.update((id.len() as u64).to_le_bytes());
+                hash.update(id.as_bytes());
+            }
+            proof = hash.finalize().into();
+        }
+        Ok((MatchIds::Listed(Arc::new(ids)), proof))
     }
 }
 
