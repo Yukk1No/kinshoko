@@ -10,7 +10,7 @@ pub(super) fn ext(format: ImageFormat) -> &'static str {
     }
 }
 
-pub(in crate::library) fn sha256_hex(bytes: &[u8]) -> String {
+fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }

@@ -349,16 +349,26 @@ fn commit_batch(inner: &Inner, rows: &mut Vec<BatchItem>) {
     let gate = publication_gate(inner);
     let guards = (|| {
         let local = rows[0].record.lock_publication(&gate)?;
-        let file = lock_file(&inner.root, ".import.lock")?;
-        file.lock()?;
+        let file = publication_lock(&inner.root, || {
+            rows[0]
+                .record
+                .cancel
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::SeqCst))
+        })?
+        .ok_or(Error::DestinationRevoked)?;
         Ok::<_, Error>((local, file))
     })();
-    let result = guards.as_ref().map(|_| ());
-    if result.is_ok() {
-        if let Err(error) = publish_batch(inner, rows) {
+    let held = match guards {
+        Ok(guards) => Some(guards),
+        Err(error) => {
             fail_remaining(rows, ImportItemError::WriteFailed(error));
+            None
         }
-    } else if let Err(error) = guards {
+    };
+    if held.is_some()
+        && let Err(error) = publish_batch(inner, rows)
+    {
         fail_remaining(rows, ImportItemError::WriteFailed(error));
     }
     for row in rows {
@@ -386,6 +396,7 @@ fn fail_remaining(rows: &mut [BatchItem], error: ImportItemError) {
 }
 
 fn publish_batch(inner: &Inner, rows: &mut Vec<BatchItem>) -> Result<(), Error> {
+    save::validate(inner, &rows[0].record.destination)?;
     loop {
         let mut intents = Vec::new();
         for (index, row) in rows.iter_mut().enumerate() {
@@ -394,7 +405,13 @@ fn publish_batch(inner: &Inner, rows: &mut Vec<BatchItem>) -> Result<(), Error> 
                 && let Some(pending) = &mut row.pending
             {
                 fault::hit(fault::IMPORT_AFTER_STAGING);
-                pending.target_existed = inner.root.join(&pending.rel_path).try_exists()?;
+                match inner.root.join(&pending.rel_path).try_exists() {
+                    Ok(exists) => pending.target_existed = exists,
+                    Err(error) => {
+                        row.result = Some(failed(ImportItemError::Io(error)));
+                        continue;
+                    }
+                }
                 pending.staging_file.take();
                 intents.push((index, pending.clone()));
             }

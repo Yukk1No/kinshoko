@@ -260,7 +260,9 @@ impl Library {
         std::fs::create_dir_all(root.join(STAGING_DIR))?;
         // 先对账，再启动读写。
         let recovery = recovery::reconcile(&mut conn, root)?;
-        let inventory = recovery::Recovery::start(std::path::absolute(root)?, recovery)?;
+        let library_id = conn.query_row("SELECT id FROM library", [], |r| r.get(0))?;
+        let inventory =
+            recovery::Recovery::start(std::path::absolute(root)?, library_id, recovery)?;
         let library = Self::start(root, conn, inventory)?;
         // 早于 #110 导入、或缓存被清掉的图：在后台补生成占位图，补齐前界面退回中性底色。
         let inner = Arc::downgrade(&library.inner);

@@ -3,7 +3,7 @@
 //! - 每条剩下的 pending 都是没有提交的导入项：删掉它的暂存文件；它发布的原文件若没有
 //!   参考图引用、内容与预期一致、且不是发布前就已存在的文件，也删掉；最后结束 pending。
 //!   先删文件再删记录，对账本身中断后重来也安全。
-//! - `.staging/` 里的文件都还没发布，全部清掉。
+//! - 后台清理无人持有的暂存文件，再盘点孤立原文件。
 //! - 永久删除（#67）已提交、原文件还没清除的，接着清除。
 //! - `originals/` 里没有参考图引用的其他文件只报告，不删除。
 
@@ -11,9 +11,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 
-use super::import::{Pending, sha256_hex};
+use super::import::Pending;
 use super::types::RecoveryReport;
 use super::{Error, ORIGINALS_DIR, STAGING_DIR};
 
@@ -47,10 +47,39 @@ pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<RecoveryRe
         report.interrupted.push(PathBuf::from(&p.location));
     }
 
+    // 永久删除提交后没来得及清除的原文件，接着清。
+    for sha in super::permanent_delete::clear_removals(conn, root)? {
+        super::thumbnail::remove_for(root, &sha);
+    }
+
+    crate::diagnostics::took("资料库：对账（中断的导入、待清原文件）", started, None);
+    Ok(report)
+}
+
+/// Sweep only after open. The publication lock protects files between releasing their
+/// private staging lock and linking/renaming them. The creation lock covers create+lock.
+fn sweep_staging(
+    root: &Path,
+    library_id: &str,
+    cancelled: &impl Fn() -> bool,
+) -> Result<u32, Error> {
+    if cancelled() {
+        return Ok(0);
+    }
+    let Some(_guard) = super::import::publication_lock(root, cancelled)? else {
+        return Ok(0);
+    };
+    if super::Library::inspect(root)?.id != library_id {
+        return Err(Error::SourceChanged);
+    }
+    let mut discarded = 0;
     let staging_guard = super::import::lock_file(root, ".staging.lock")?;
     staging_guard.lock()?;
     if let Ok(entries) = std::fs::read_dir(root.join(STAGING_DIR)) {
         for entry in entries.flatten() {
+            if cancelled() {
+                break;
+            }
             let path = entry.path();
             let removed = if path.is_dir() {
                 std::fs::remove_dir_all(&path)
@@ -66,44 +95,36 @@ pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<RecoveryRe
                 std::fs::remove_file(&path)
             };
             if removed.is_ok() {
-                report.discarded_staging += 1;
+                discarded += 1;
             }
         }
     }
 
-    drop(staging_guard);
-
-    // 永久删除提交后没来得及清除的原文件，接着清。
-    for sha in super::permanent_delete::clear_removals(conn, root)? {
-        super::thumbnail::remove_for(root, &sha);
-    }
-
-    crate::diagnostics::took(
-        "资料库：对账（中断的导入、暂存、待清原文件）",
-        started,
-        None,
-    );
-    Ok(report)
+    Ok(discarded)
 }
 
 /// 撤回一个未提交的导入项。
-pub(super) fn undo(conn: &mut Connection, root: &Path, p: &Pending) -> rusqlite::Result<()> {
-    let _ = std::fs::remove_file(root.join(&p.staging_path));
+pub(super) fn undo(conn: &mut Connection, root: &Path, p: &Pending) -> Result<(), Error> {
+    fn if_present<T>(operation: std::io::Result<T>) -> std::io::Result<Option<T>> {
+        match operation {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+    if_present(std::fs::remove_file(root.join(&p.staging_path)))?;
     if !p.target_existed {
-        let referenced = conn
-            .query_row(
-                "SELECT 1 FROM image WHERE rel_path = ?1",
-                [&p.rel_path],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some();
+        let referenced: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM image WHERE rel_path = ?1)",
+            [&p.rel_path],
+            |row| row.get(0),
+        )?;
         let target = root.join(&p.rel_path);
-        let ours = std::fs::read(&target)
-            .map(|bytes| bytes.len() as i64 == p.size && sha256_hex(&bytes) == p.sha)
-            .unwrap_or(false);
-        if !referenced && ours {
-            let _ = std::fs::remove_file(&target);
+        if !referenced
+            && if_present(std::fs::metadata(&target))?.is_some_and(|m| m.len() == p.size as u64)
+            && if_present(super::hash_file(&target))?.as_deref() == Some(p.sha.as_str())
+        {
+            if_present(std::fs::remove_file(target))?;
         }
     }
     conn.execute("DELETE FROM import_pending WHERE id = ?1", params![p.id])?;
@@ -126,7 +147,11 @@ pub(super) struct Recovery {
 }
 
 impl Recovery {
-    pub(super) fn start(root: PathBuf, required: RecoveryReport) -> Result<Self, Error> {
+    pub(super) fn start(
+        root: PathBuf,
+        library_id: String,
+        required: RecoveryReport,
+    ) -> Result<Self, Error> {
         let result = Arc::new(OnceLock::new());
         let worker = Arc::clone(&result);
         let mut report = required.clone();
@@ -134,7 +159,11 @@ impl Recovery {
             .name("kinshoko-orphans".into())
             .spawn(move || {
                 let started = std::time::Instant::now();
-                let scanned = orphans(&root, || Arc::strong_count(&worker) == 1);
+                let cancelled = || Arc::strong_count(&worker) == 1;
+                let scanned = sweep_staging(&root, &library_id, &cancelled).and_then(|count| {
+                    report.discarded_staging = count;
+                    orphans(&root, cancelled)
+                });
                 if let Some(scanned) = scanned.transpose() {
                     let _ = worker.set(scanned.map(|paths| {
                         report.orphans = paths;

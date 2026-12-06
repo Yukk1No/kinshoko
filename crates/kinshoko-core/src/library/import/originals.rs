@@ -76,6 +76,22 @@ pub(in crate::library) fn lock_file(root: &Path, name: &str) -> std::io::Result<
         .open(root.join(name))
 }
 
+pub(in crate::library) fn publication_lock(
+    root: &Path,
+    cancelled: impl Fn() -> bool,
+) -> std::io::Result<Option<std::fs::File>> {
+    use std::fs::TryLockError;
+    let file = lock_file(root, ".import.lock")?;
+    while !cancelled() {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+    }
+    Ok(None)
+}
+
 pub(super) fn stage(
     inner: &Inner,
     bytes: &[u8],
@@ -138,8 +154,8 @@ pub(super) fn publish(inner: &Inner, pending: &Pending) -> Result<(), ImportItem
         match publish_no_replace(&staging, &target) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                match std::fs::read(&target) {
-                    Ok(existing) if sha256_hex(&existing) == pending.sha => Ok(()),
+                match crate::library::hash_file(&target) {
+                    Ok(sha) if sha == pending.sha => Ok(()),
                     Ok(_) => Err(ImportItemError::OriginalContentMismatch),
                     Err(e) => Err(ImportItemError::Io(e)),
                 }
@@ -227,6 +243,45 @@ mod batch_recovery_tests {
             .collect()
     }
 
+    fn write_inputs(root: &Path) {
+        for i in 0..3 {
+            let path = root.with_file_name(format!("batch-{i}.png"));
+            image::RgbaImage::from_pixel(5, 5, image::Rgba([i, 0, 2, 255]))
+                .save(path)
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn a_failed_middle_record_rolls_back_only_its_savepoint_and_original() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("library");
+        let library = Library::create(&root, "batch").unwrap();
+        write_inputs(&root);
+        library.inner.writer.run(|conn| conn.execute_batch(
+            "CREATE TRIGGER reject_middle BEFORE INSERT ON image WHEN NEW.original_name='batch-1.png'
+             BEGIN SELECT RAISE(ABORT,'middle item rejected'); END;"
+        )).unwrap();
+        let first = prepared(&library);
+        // A separately opened writer must leave another import's live staging files alone.
+        let second = Library::open(&root).unwrap();
+        assert_eq!(second.recovery().discarded_staging, 0);
+        assert!(matches!(
+            second.orphan_scan_status(),
+            crate::library::OrphanScanStatus::Complete(_)
+        ));
+        let outcomes = complete_batch(&library.inner, first);
+        assert!(matches!(outcomes[0].0, ImportOutcome::Imported { .. }));
+        assert!(matches!(outcomes[1].0, ImportOutcome::ReadFailed { .. }));
+        assert!(matches!(outcomes[2].0, ImportOutcome::Imported { .. }));
+        assert_eq!(second.sidebar().unwrap().all, 2);
+        assert!(second.inspect_orphans().unwrap().is_empty());
+        assert_eq!(
+            std::fs::read_dir(root.join(STAGING_DIR)).unwrap().count(),
+            0
+        );
+    }
+
     #[test]
     #[ignore = "fault injection subprocess"]
     fn publish_until_crash() {
@@ -246,12 +301,7 @@ mod batch_recovery_tests {
             let temp = tempfile::tempdir().unwrap();
             let root = temp.path().join("library");
             drop(Library::create(&root, "batch").unwrap());
-            for i in 0..3 {
-                let path = root.with_file_name(format!("batch-{i}.png"));
-                image::RgbaImage::from_pixel(5, 5, image::Rgba([i, 0, 2, 255]))
-                    .save(path)
-                    .unwrap();
-            }
+            write_inputs(&root);
             let status = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--ignored",

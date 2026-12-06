@@ -426,10 +426,9 @@ mod prepare;
 pub(super) use collect::contains_eagle;
 use collect::*;
 use commit::*;
-pub(super) use originals::{Pending, lock_file};
+pub(super) use originals::{Pending, lock_file, publication_lock};
 use originals::{abandon, publish, stage};
 pub(super) use originals::{import_package_original, import_subscription_original};
-pub(super) use prepare::sha256_hex;
 use prepare::*;
 
 #[cfg(test)]

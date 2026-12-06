@@ -96,7 +96,7 @@ impl TagCatalog {
             let authoritative = binding.filter(|b| b.authoritative);
             let (id, basis) = if let Some(binding) = authoritative {
                 let definition = &binding.definition;
-                // The adapter validates the portable identity, including existing definitions.
+                // Preserve existing definitions when importing a stable ID.
                 if let Some(existing) = index.definitions.get(&definition.id) {
                     definition
                         .validate()
@@ -346,7 +346,7 @@ impl SyncIndex {
         }
         let mut externals: HashMap<String, HashMap<String, String>> = HashMap::new();
         let mut stmt = tx.prepare("SELECT e.namespace,e.name,e.catalog_id FROM json_each(?1) k
-            JOIN catalog_external e ON e.namespace=json_extract(k.value,'$[0]') AND e.vocabulary='danbooru' AND e.name=json_extract(k.value,'$[1]')")?;
+            CROSS JOIN catalog_external e ON e.namespace=json_extract(k.value,'$[0]') AND e.vocabulary='danbooru' AND e.name=json_extract(k.value,'$[1]')")?;
         let mut rows = stmt.query([serde_json::to_string(&keys)?])?;
         while let Some(row) = rows.next()? {
             let owner: String = row.get(2)?;
