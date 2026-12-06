@@ -169,9 +169,12 @@ it("listen 的导入只认值导入，类型导入与 Unlisten 不算", () => {
 });
 
 // 只用来失效的 listen（#147 S12-b）：后端变化让镜像重读时声明 `topics`；自己写 listen 是为了同步接受事件内容。
-// 下面几处 listen 只拿 invalidate，各写明为什么还不能换成 topics，换走一处就删一项。
-const INVALIDATE_ONLY_LISTEN = /\blisten:\s*(?:async\s*)?\(\s*invalidate\s*\)\s*=>/;
+// 下面几处 listen 不用 accept，各写明为什么还不能换成 topics，换走一处就删一项。
+// 不用 accept 的 listen：只有 invalidate 一个参数，或 accept 位置写成 `_accept` 之类的下划线名。
+const INVALIDATE_ONLY_LISTEN = /\blisten:\s*(?:async\s*)?\(\s*invalidate\s*(?:,\s*_\w*\s*(?:,[^)]*)?)?\)\s*=>/;
 const INVALIDATE_ONLY_LISTEN_ALLOWLIST: Record<string, string> = {
+  "state/artistDirectory.ts":
+    "画师目录：按推送里的账号与版本号只失效该账号、比手里旧的键，并记下设置代次与订阅期给写入回执比对，主题不带内容",
   "library/SelectionBar.tsx": "工作区侧栏镜像，SelectionBar 正在 #1040 里改，合入后迁入 src/state 并改 topics",
   "state/desk.ts":
     "参考组三个镜像经 onReferenceGroupsChanged 失效：DeskGroupsPanel 的四份测试替换这个函数来驱动变化并数订阅数，测试改发事件后换成 topics",
@@ -190,4 +193,11 @@ it("只用来失效的 listen 只在写了理由的白名单文件里，且白�
     return source === undefined || !INVALIDATE_ONLY_LISTEN.test(source);
   });
   expect(stale).toEqual([]);
+});
+
+it("不用 accept 的 listen 认得出来，用 accept 的不算", () => {
+  expect(INVALIDATE_ONLY_LISTEN.test("listen: (invalidate) => on(() => invalidate()),")).toBe(true);
+  expect(INVALIDATE_ONLY_LISTEN.test("listen: async (invalidate, _accept, activeKeys) => {")).toBe(true);
+  expect(INVALIDATE_ONLY_LISTEN.test("listen: (_invalidate, accept) => on((v) => accept(K, v)),")).toBe(false);
+  expect(INVALIDATE_ONLY_LISTEN.test("listen: (invalidate, accept, activeKeys) =>")).toBe(false);
 });
