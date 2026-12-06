@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import type { ModelChoice } from "../bindings/ModelChoice";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
-import { fakeBackend, type Replies } from "../test/backend";
+import { fakeBackend, type TypedReplies } from "../test/backend";
 
 export const choice: ModelChoice = {
   model: "PixAI Tagger v1.0",
@@ -16,9 +16,9 @@ export const choice: ModelChoice = {
 export function backend({
   status = { state: "paused" } as TaggingStatus,
   models = choice,
-  replies = {} as Replies,
+  replies = {} as TypedReplies,
 } = {}) {
-  return fakeBackend({ tagging_models: models, tagging_status: status, ...replies });
+  return fakeBackend.typed({ tagging_models: models, tagging_status: status, ...replies });
 }
 
 export const statusRow = () => screen.getByRole("listitem", { name: "状态" });

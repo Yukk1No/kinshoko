@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import { backend, defaults } from "../settings/SettingsPanel.fixtures";
 import { createShellSettings } from "./useShellSettings";
 
@@ -9,10 +10,12 @@ const shown = (settings: ReturnType<typeof createShellSettings>) =>
 it("keeps the latest optimistic size over earlier density replies", async () => {
   const replies: (() => void)[] = [];
   backend({
-    "change_setting:wallDensity": (args) =>
-      new Promise((resolve) => {
-        replies.push(() => resolve({ ...defaults, wallDensity: args.density }));
-      }),
+    change_setting: ({ change }) => {
+      if (change.kind !== "wallDensity") throw new Error(`unexpected setting change: ${change.kind}`);
+      return new Promise<ShellSettingsView>((resolve) => {
+        replies.push(() => resolve({ ...defaults, wallDensity: change.density }));
+      });
+    },
   });
   const settings = createShellSettings();
   expect(shown(settings)).toBe(240);
@@ -29,7 +32,12 @@ it("keeps the latest optimistic size over earlier density replies", async () => 
 });
 
 it("keeps the chosen size usable when saving fails", async () => {
-  backend({ "change_setting:wallDensity": () => Promise.reject("cannot save") });
+  backend({
+    change_setting: ({ change }) => {
+      if (change.kind !== "wallDensity") throw new Error(`unexpected setting change: ${change.kind}`);
+      return Promise.reject("cannot save");
+    },
+  });
   const settings = createShellSettings();
   await settings.load();
   settings.changeWallDensity(330);
@@ -42,10 +50,12 @@ it("keeps the chosen size usable when saving fails", async () => {
 it("lets an explicit restore replace an earlier choice but not a choice made after it", async () => {
   const replies: (() => void)[] = [];
   backend({
-    "change_setting:wallDensity": (args) =>
-      new Promise((resolve) => {
-        replies.push(() => resolve({ ...defaults, wallDensity: args.density }));
-      }),
+    change_setting: ({ change }) => {
+      if (change.kind !== "wallDensity") throw new Error(`unexpected setting change: ${change.kind}`);
+      return new Promise<ShellSettingsView>((resolve) => {
+        replies.push(() => resolve({ ...defaults, wallDensity: change.density }));
+      });
+    },
     restore_application_settings: () => ({
       settings: { ...defaults, wallDensity: 180 },
       safeMode: true,

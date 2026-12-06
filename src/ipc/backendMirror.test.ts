@@ -1,7 +1,7 @@
 import { renderHook } from "@testing-library/react";
 import { useEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { invoke } from "./invoke";
+import { commands } from "../bindings/commands";
 import { isErrorCode } from "./commandError";
 import { createBackendMirror } from "./backendMirror";
 import { useMirrorErrorReport } from "./useBackendMirror";
@@ -9,25 +9,26 @@ import { fakeBackend } from "../test/backend";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const stale = (error: unknown) => isErrorCode(error, "cursorExpired");
+const readLanguage = (key: string) => commands.app.setInterfaceLanguage({ lang: key });
 
 describe("createBackendMirror", () => {
   it("按查询键分别缓存，后开始的读取回来后不被先开始的旧读取盖掉", async () => {
     const pending: { key: string; resolve: (value: string) => void }[] = [];
-    const backend = fakeBackend({
-      read: (args) =>
+    const backend = fakeBackend.typed({
+      set_interface_language: ({ lang }) =>
         new Promise<string>((resolve) => {
-          pending.push({ key: args.key as string, resolve });
+          pending.push({ key: lang, resolve });
         }),
     });
-    const mirror = createBackendMirror({ read: (key: string) => invoke<string>("read", { key }) });
+    const mirror = createBackendMirror({ read: (key: string) => readLanguage(key) });
     mirror.subscribe("safe", () => {});
     mirror.subscribe("all", () => {});
     await flush();
-    expect(backend.calls("read").map((call) => call.args.key)).toEqual(["safe", "all"]);
+    expect(backend.calls("set_interface_language").map((call) => call.args.lang)).toEqual(["safe", "all"]);
 
     mirror.invalidate("safe");
     await flush();
-    expect(backend.calls("read")).toHaveLength(3);
+    expect(backend.calls("set_interface_language")).toHaveLength(3);
     pending[2].resolve("safe-new");
     await flush();
     expect(mirror.snapshot("safe").value).toBe("safe-new");
@@ -42,14 +43,14 @@ describe("createBackendMirror", () => {
 
   it("读取过期时重试，重读成功后接受新值", async () => {
     let calls = 0;
-    fakeBackend({
-      read: () => {
+    fakeBackend.typed({
+      set_interface_language: () => {
         calls++;
         return calls < 3 ? Promise.reject({ code: "cursorExpired" }) : "fresh";
       },
     });
     const mirror = createBackendMirror({
-      read: () => invoke<string>("read"),
+      read: (key: string) => readLanguage(key),
       stale,
       wait: () => Promise.resolve(),
     });
@@ -61,14 +62,14 @@ describe("createBackendMirror", () => {
 
   it("读取一直过期时最多重试三次，然后交出错误", async () => {
     let calls = 0;
-    fakeBackend({
-      read: () => {
+    fakeBackend.typed({
+      set_interface_language: () => {
         calls++;
         return Promise.reject({ code: "cursorExpired" });
       },
     });
     const mirror = createBackendMirror({
-      read: () => invoke<string>("read"),
+      read: (key: string) => readLanguage(key),
       stale,
       wait: () => Promise.resolve(),
     });
@@ -80,14 +81,14 @@ describe("createBackendMirror", () => {
   it("事件携带完整真相时直接接受，先发的旧读取回来也不能盖掉", async () => {
     let resolveRead!: (value: string) => void;
     let publish: ((value: string) => void) | null = null;
-    fakeBackend({
-      read: () =>
+    fakeBackend.typed({
+      set_interface_language: () =>
         new Promise<string>((resolve) => {
           resolveRead = resolve;
         }),
     });
     const mirror = createBackendMirror({
-      read: () => invoke<string>("read"),
+      read: (key: string) => readLanguage(key),
       listen: (_invalidate, accept) => {
         publish = (value) => accept("lens", value);
         return () => {};
@@ -123,14 +124,14 @@ describe("createBackendMirror", () => {
   it("最后一个订阅者退订后，等待重试的令牌作废，不再发新的读取", async () => {
     let calls = 0;
     let releaseWait: (() => void) | null = null;
-    fakeBackend({
-      read: () => {
+    fakeBackend.typed({
+      set_interface_language: () => {
         calls++;
         return Promise.reject({ code: "cursorExpired" });
       },
     });
     const mirror = createBackendMirror({
-      read: () => invoke<string>("read"),
+      read: (key: string) => readLanguage(key),
       stale,
       wait: () =>
         new Promise((resolve) => {
@@ -150,9 +151,9 @@ describe("createBackendMirror", () => {
     let value = "first";
     let event: (() => void) | null = null;
     const unlisten = vi.fn();
-    const backend = fakeBackend({ read: () => value });
+    const backend = fakeBackend.typed({ set_interface_language: () => value });
     const mirror = createBackendMirror({
-      read: () => invoke<string>("read"),
+      read: (key: string) => readLanguage(key),
       listen: (invalidate) => {
         event = () => invalidate("lens");
         return unlisten;
@@ -164,7 +165,7 @@ describe("createBackendMirror", () => {
     value = "second";
     event!();
     await flush();
-    expect(backend.calls("read")).toHaveLength(2);
+    expect(backend.calls("set_interface_language")).toHaveLength(2);
     expect(mirror.snapshot("lens").value).toBe("second");
     stop();
     expect(unlisten).toHaveBeenCalledTimes(1);
