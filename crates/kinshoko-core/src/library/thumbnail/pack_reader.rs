@@ -161,7 +161,7 @@ fn remember_offsets(
     let remaining = 128_usize.saturating_sub(nearby.len());
     if remaining != 0 {
         let mut stmt = index.prepare_cached(&format!("{SELECT} WHERE generation=?1 LIMIT ?2"))?;
-        for entry in stmt.query_map(params![generation, remaining], Entry::row)? {
+        for entry in stmt.query_map(params![generation, remaining as u32], Entry::row)? {
             let entry = entry?;
             nearby.insert(entry.key.clone(), entry);
         }
