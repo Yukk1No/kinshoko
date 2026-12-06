@@ -1,5 +1,7 @@
 use kinshoko_core::Library;
-use kinshoko_core::library::{BrowseQuery, BrowseScope};
+use kinshoko_core::library::{
+    BrowseQuery, BrowseScope, ImageEdit, RestoreProvenance, SafeModeScope,
+};
 use kinshoko_core::search::{Condition, ConditionTree, Term, fold};
 use rusqlite::{Connection, functions::FunctionFlags};
 
@@ -66,8 +68,35 @@ fn source_replacement_decisions_rollback_and_snapshot_remain_equivalent() {
         conn.execute_batch(sql).unwrap();
         check_materialized(&conn);
     }
+    conn.execute_batch(
+        "UPDATE image SET sha256='ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb';
+         INSERT INTO rating_fact VALUES ('a','A','sensitive',NULL);
+         INSERT INTO tag_decision VALUES ('a','t','conflict',0);",
+    ).unwrap();
     let copy = Library::snapshot_at(&root, &library.info().id, &dir.path().join("copy")).unwrap();
     check_materialized(&Connection::open(&copy.database).unwrap());
+    let restored = Library::restore_at(
+        &copy.database,
+        &dir.path().join("restored"),
+        "copy",
+        &RestoreProvenance {
+            old_library_id: library.info().id.clone(),
+            backup_id: "snapshot".into(),
+            restored_at: 1,
+        },
+        &mut |_, path| std::fs::write(path, b"a"),
+    )
+    .unwrap();
+    check_materialized(&Connection::open(restored.root.join("library.sqlite")).unwrap());
+    let originals: Vec<_> = copy.originals.iter().map(|dep| dep.file.clone()).collect();
+    let checked =
+        Library::check_restored(&restored.root, &restored.id, &originals, &copy.curation).unwrap();
+    assert!(
+        checked.curation_problems.is_empty(),
+        "{:?}",
+        checked.curation_problems
+    );
+    assert!(checked.original_problems.is_empty());
 }
 
 fn search(library: &Library, text: &str, negate: bool) -> Vec<String> {
@@ -169,6 +198,19 @@ fn trigram_and_unindexed_external_writes_match_the_exact_search() {
         })
         .unwrap();
     assert_eq!(indexed, 1);
+    library
+        .edit(
+            &["a".into()],
+            &[ImageEdit::SetNote {
+                text: "index immediately %_\"mix".into(),
+            }],
+        )
+        .unwrap();
+    let visible: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM image_fts('immediately')) AND NOT EXISTS(SELECT 1 FROM image_fts_dirty)",
+        [], |r| r.get(0),
+    ).unwrap();
+    assert!(visible);
     check_search(&library, &conn);
     conn.execute_batch(
         "UPDATE image_source SET image_id='b', note='猫と犬' WHERE source='file';
@@ -176,4 +218,69 @@ fn trigram_and_unindexed_external_writes_match_the_exact_search() {
     )
     .unwrap();
     check_search(&library, &conn);
+}
+
+#[test]
+fn legacy_read_only_library_uses_facts_until_atomic_backfill() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let library = Library::create(&root, "source").unwrap();
+    let id = library.info().id.clone();
+    drop(library);
+    let conn = Connection::open(root.join("library.sqlite")).unwrap();
+    let triggers: Vec<String> = conn
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type='trigger' AND
+         (name GLOB 'fts_*' OR name GLOB 'mat_*' OR name GLOB 'rank_*')",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    for trigger in triggers {
+        conn.execute_batch(&format!("DROP TRIGGER {trigger}"))
+            .unwrap();
+    }
+    conn.execute_batch(
+        "DROP VIEW refresh_tag; DROP VIEW rank_from_facts;
+         DROP TABLE effective_tag_mat; DROP TABLE image_fts; DROP TABLE image_fts_dirty;
+         DROP INDEX image_rank; DROP INDEX image_scope_id; DROP INDEX failed_tagging_image;
+         ALTER TABLE image DROP COLUMN effective_rank;",
+    )
+    .unwrap();
+    conn.execute_batch(IMAGES).unwrap();
+    conn.execute_batch(
+        "INSERT INTO tag VALUES ('t','general',0);
+                        INSERT INTO tag_fact VALUES ('a','t','A',NULL);
+                        INSERT INTO rating_fact VALUES ('a','A','questionable',NULL)",
+    )
+    .unwrap();
+    let detached = Library::open_read_only(&root, &id).unwrap();
+    detached.set_safe_mode(true);
+    detached
+        .set_safe_mode_scope(SafeModeScope::Questionable)
+        .unwrap();
+    assert!(search(&detached, "猫と犬", false).is_empty());
+    detached
+        .set_safe_mode_scope(SafeModeScope::Explicit)
+        .unwrap();
+    assert_eq!(search(&detached, "猫と犬", false), ["a"]);
+    let tables: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE name='image_fts'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(tables, 0);
+    let upgraded = Library::open(&root).unwrap();
+    check_materialized(&conn);
+    upgraded.set_safe_mode(true);
+    upgraded
+        .set_safe_mode_scope(SafeModeScope::Questionable)
+        .unwrap();
+    assert!(search(&upgraded, "猫と犬", false).is_empty());
+    conn.execute("DELETE FROM rating_fact", []).unwrap();
+    assert_eq!(search(&upgraded, "猫と犬", false), ["a"]);
 }

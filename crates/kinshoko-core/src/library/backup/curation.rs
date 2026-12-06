@@ -11,6 +11,14 @@ pub(super) const NOT_CURATION: &[&str] = &[
     "original_removal",
     "placeholder",
     "placeholder_files_pending",
+    "effective_tag_mat",
+    "image_fts_dirty",
+    "image_fts",
+    "image_fts_data",
+    "image_fts_idx",
+    "image_fts_content",
+    "image_fts_docsize",
+    "image_fts_config",
 ];
 
 /// 整理信息摘要。`like` 给出时按它的表与列（快照里的列；之后的迁移只会加列）计算，顺序一致。
