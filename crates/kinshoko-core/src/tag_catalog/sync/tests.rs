@@ -131,6 +131,37 @@ fn vocabulary_change_resynchronizes() {
 }
 
 #[test]
+fn rating_and_membership_change_counts_without_remapping_existing_tags() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::create(&dir.path().join("lib"), "A").unwrap();
+    let id = import(&lib, dir.path(), "tile", 4);
+    tag(&lib, &id, "tile");
+    let mut catalog = TagCatalog::open(&dir.path().join("app")).unwrap();
+    let first = catalog.synchronize(&lib).unwrap();
+    let local = &first.mappings[0].local_tag_id;
+    lib.edit(
+        std::slice::from_ref(&id),
+        &[ImageEdit::SetRating {
+            rating: ContentRating::Explicit,
+        }],
+    )
+    .unwrap();
+    lib.set_safe_mode(true);
+    assert!(lib.vocabulary().unwrap().tags.is_empty());
+    lib.set_safe_mode(false);
+    assert_eq!(catalog.search_vocabulary(&lib).unwrap().tags[0].count, 1);
+    let db = rusqlite::Connection::open(lib.info().root.join("library.sqlite")).unwrap();
+    db.execute(
+        "DELETE FROM tag_decision WHERE image_id=?1 AND tag_id=?2",
+        params![id, local],
+    )
+    .unwrap();
+    assert_eq!(catalog.search_vocabulary(&lib).unwrap().tags[0].count, 0);
+    assert_eq!(catalog.synchronize(&lib).unwrap(), first);
+    assert_eq!(catalog.full_synchronizations, 1);
+}
+
+#[test]
 fn catalog_change_resynchronizes() {
     let dir = tempfile::tempdir().unwrap();
     let library = library_with_sealed_tag(dir.path(), "a");

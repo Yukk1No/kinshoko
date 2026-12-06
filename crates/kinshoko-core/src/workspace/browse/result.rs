@@ -104,22 +104,36 @@ impl BrowseResult {
         } else {
             Vec::new()
         };
-        let mut stacks: Vec<(usize, usize, Vec<(Option<u32>, usize)>)> = Vec::new();
+        struct Stack {
+            slot: usize,
+            group: usize,
+            pages: Vec<(Option<u32>, usize)>,
+        }
+        let mut stacks = Vec::<Stack>::new();
         for id in matched {
             let position = shown[id];
             let entry = &order.entries[position];
             if stacked && let Some((group, page)) = entry.set {
                 let stack = *groups[group].get_or_insert_with(|| {
-                    stacks.push((rows.len(), group, Vec::new()));
+                    stacks.push(Stack {
+                        slot: rows.len(),
+                        group,
+                        pages: Vec::new(),
+                    });
                     rows.push(BrowseRow::Image(entry.source));
                     stacks.len() - 1
                 });
-                stacks[stack].2.push((page, position));
+                stacks[stack].pages.push((page, position));
             } else {
                 rows.push(BrowseRow::Image(entry.source));
             }
         }
-        for (slot, group, mut pages) in stacks {
+        for Stack {
+            slot,
+            group,
+            mut pages,
+        } in stacks
+        {
             if pages.len() > 1 {
                 // Tied or unnumbered pages follow ascending addition order.
                 pages.sort_unstable_by_key(|(page, pos)| {
