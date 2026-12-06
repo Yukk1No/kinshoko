@@ -1,7 +1,7 @@
 //! 钉图的统一样式菜单窗口（#102 T5，#106）。
 //!
 //! 钉图窗口小且透明，菜单不在里面渲染：右键（笔侧键、按住不动）时，应用壳把一个置顶、无边框、
-//! 透明、不进任务栏的菜单窗口（[`MENU_WINDOW`]，页面 `?view=desktop-menu`）铺满指针所在的显示器
+//! 透明、不进任务栏的菜单窗口（[`MENU_WINDOW`]，页面 `desktop-menu.html`）铺满指针所在的显示器
 //! （[`menu_surface`]），把这次菜单（[`PinMenuOpen`]）发给它；页面画好菜单后调用
 //! `desktop_menu_shown` 才显示窗口并给它焦点。菜单关掉（Esc、点外部、窗口失去焦点）或选中一项后
 //! 窗口只隐藏，下次复用。显示、隐藏都是即时的，不带系统过渡（#194）。
@@ -17,16 +17,16 @@ use kinshoko_core::diagnostics::{LogEvent, WindowKind};
 use kinshoko_core::error_projection::ErrorKind;
 use pin_shell::{MenuKeyGate, MenuKeyTicket};
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
-    WindowEvent,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindowBuilder, WindowEvent,
 };
 
 use super::{lock, pins, state};
 use crate::command_error::CommandError;
 use crate::data_dirs::SharedWebview as _;
+use crate::shell::window_pages;
 use crate::window_events::{self, WindowRequest};
 
-pub const MENU_WINDOW: &str = "desktop-menu";
+pub const MENU_WINDOW: &str = window_pages::DESKTOP_MENU.label;
 
 /// 菜单窗口的状态：最近一次菜单的编号，以及此刻打开着的那一次。
 #[derive(Default)]
@@ -121,24 +121,21 @@ fn foreground_for_popup(
 
 fn build(app: &AppHandle) -> Result<tauri::WebviewWindow, CommandError> {
     let started = std::time::Instant::now();
-    let window = WebviewWindowBuilder::new(
-        app,
-        MENU_WINDOW,
-        WebviewUrl::App("index.html?view=desktop-menu".into()),
-    )
-    .title(crate::ui_text::text(crate::ui_text::Text::MenuWindowTitle))
-    .decorations(false)
-    .transparent(true)
-    .resizable(false)
-    .maximizable(false)
-    .minimizable(false)
-    .shadow(false)
-    .skip_taskbar(true)
-    .always_on_top(true)
-    .visible(false)
-    .shared_webview(app)
-    .build()
-    .map_err(CommandError::system)?;
+    let window = WebviewWindowBuilder::new(app, MENU_WINDOW, window_pages::DESKTOP_MENU.url())
+        .initialization_script(crate::shell::window_seed(app, &window_pages::DESKTOP_MENU))
+        .title(crate::ui_text::text(crate::ui_text::Text::MenuWindowTitle))
+        .decorations(false)
+        .transparent(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .shadow(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .visible(false)
+        .shared_webview(app)
+        .build()
+        .map_err(CommandError::system)?;
     crate::run_log::window_created(WindowKind::PinMenu, started);
     // 显示、隐藏都要即时：系统过渡会让铺满显示器的窗口从中间放大、隐藏时边缩小边淡出，
     // 菜单就像向左滑走（#194）。三种关法最后都只是隐藏这个窗口，在这里关掉一次即可。
