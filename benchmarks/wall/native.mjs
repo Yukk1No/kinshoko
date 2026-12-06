@@ -3,7 +3,9 @@
 import { spawn } from "node:child_process";
 import { cpSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { createDriver } from "../../e2e/lib/driver.mjs";
+import { decodeWorkspaceBrowsePack } from "../../src/ipc/workspaceBrowsePack.ts";
 import { wallJourney } from "./journey.mjs";
 import { startupMilestones } from "./startup.mjs";
 
@@ -12,10 +14,24 @@ if (!fixture) throw new Error("Expected baseline.exe head.exe msedgedriver.exe a
 const results = join(dirname(fixture), "native-results");
 mkdirSync(results);
 const original = join(results, "original");
-cpSync(fixture, original, { recursive: true });
+renameSync(fixture, original);
+
+// wall_large_library seeds 16 synthetic PNG placeholders marked v1. The current
+// app would replace them asynchronously while the two IPC calls are being timed.
+function prepareIpcFixture() {
+  cpSync(original, fixture, {recursive: true});
+  for (const name of ["a", "b"]) {
+    const db = new DatabaseSync(join(fixture, name, "library.sqlite"));
+    try {
+      db.exec("UPDATE placeholder SET pipeline = 'v2' WHERE pipeline = 'v1'");
+    } finally {
+      db.close();
+    }
+  }
+}
 
 // This function executes inside the actual application WebView.
-async function measure(chunked) {
+async function measure(chunked, decode) {
   const invoke = (name, args = {}) => window.__TAURI_INTERNALS__.invoke("plugin:library|" + name, args);
   const safeMode = await invoke("safe_mode");
   const query = {scope: {kind: "all"}, conditions: {conditions: []}, cursor: null, limit: 500, knownPlaceholders: [], stackSets: true};
@@ -26,12 +42,19 @@ async function measure(chunked) {
     (times[name] ??= []).push(performance.now() - start);
     return result;
   };
-  const browse = q => invoke("workspace_browse", {query: q, safeMode});
+  let wireBytes;
+  const browse = async q => {
+    if (!decode) return invoke("workspace_browse", {query: q, safeMode});
+    const wire = await invoke("workspace_browse", {query: q, safeMode, packed: true});
+    if (!(wire instanceof ArrayBuffer)) throw new Error("Expected a binary browse response");
+    wireBytes = wire.byteLength;
+    return decode(wire);
+  };
   const select = args => invoke("workspace_select_all", {query, safeMode, ...args});
   const byteSize = x => new TextEncoder().encode(JSON.stringify(x)).length;
   const first = await sample("ordinaryPage", () => browse(query));
   if (first.images !== 100000 || first.cards.length !== 500) throw new Error("Unexpected fixture counts: " + first.images);
-  const bytes = { page: byteSize(first) };
+  const bytes = { page: wireBytes ?? byteSize(first) };
   let cursor = first.nextCursor;
   let unseenCard;
   for (let i = 0; i < 5; i++) {
@@ -78,6 +101,7 @@ async function measure(chunked) {
     estimatedMissedRefreshes: intervals.reduce((sum, ms) => sum + Math.max(0, Math.round(ms/p50) - 1), 0)};
   const special = {...query, conditions: {conditions: [{negate: true, any: [{kind: "taggingUnfinished"}]}]}};
   const filtered = await sample("filteredPage", () => browse(special));
+  bytes.filteredPage = wireBytes ?? byteSize(filtered);
   cursor = filtered.nextCursor;
   for (let i = 0; i < 5; i++) {
     if (!cursor) throw new Error("Filtered continuation unexpectedly ended");
@@ -162,7 +186,32 @@ async function measure(chunked) {
     }
     throw new Error("Ctrl+A did not publish the full image count");
   });
-  return {times, bytes, reviewCount, scroll, heapBytes};
+  // Compare complete decoded pages after all timers, including missing optional fields.
+  const canonical = page => JSON.stringify(page, (_, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+  function firstDifference(left, right, path) {
+    if (Object.is(left, right)) return null;
+    if (!left || !right || typeof left !== "object" || typeof right !== "object" ||
+        Array.isArray(left) !== Array.isArray(right)) return path;
+    for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+      const child = Array.isArray(left) ? path + "[" + key + "]" : path + "." + key;
+      if (!Object.hasOwn(left, key) || !Object.hasOwn(right, key)) return child;
+      const difference = firstDifference(left[key], right[key], child);
+      if (difference) return difference;
+    }
+    return null;
+  }
+  if (decode) {
+    for (const [name, q, packed] of [["ordinary", query, first], ["filtered", special, filtered]]) {
+      const json = await invoke("workspace_browse", {query: q, safeMode});
+      const path = firstDifference(packed, json, name);
+      if (path) throw new Error("Decoded browse page differs from JSON at " + path);
+    }
+  }
+  const content = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(first.cards)));
+  const pageHash = Array.from(new Uint8Array(content), b => b.toString(16).padStart(2, "0")).join("");
+  return {times, bytes, reviewCount, scroll, heapBytes, pageHash};
 }
 
 async function run(label, application, port, operation = measure) {
@@ -194,8 +243,9 @@ async function run(label, application, port, operation = measure) {
     ready.launchMs = performance.now() - start;
     await wd("POST", base + "/timeouts", {script: 180000});
     const chunks = label === "after" || (label === "before" && process.env.WALL_BASE_CHUNKS?.toLowerCase() === "true");
+    const decoder = label === "after" ? decodeWorkspaceBrowsePack.toString() : "null";
     const reply = await wd("POST", base + "/execute/async", {
-      script: "const done = arguments[1]; (" + operation.toString() + ")(arguments[0]).then(x=>done({x}),e=>done({error:String(e?.stack??JSON.stringify(e))}));", args: [chunks],
+      script: "const done = arguments[1]; (" + operation.toString() + ")(arguments[0]," + decoder + ").then(x=>done({x}),e=>done({error:String(e?.stack??JSON.stringify(e))}));", args: [chunks],
     });
     if (reply.error) throw new Error(reply.error);
     const data = {ready, ...reply.x, elapsedMs: performance.now() - start};
@@ -230,6 +280,7 @@ async function run(label, application, port, operation = measure) {
     }
     writeFileSync(join(results, label + ".json"), JSON.stringify(data, null, 2));
     console.log(label, JSON.stringify(data));
+    return data;
   } finally {
     if (base) await wd("DELETE", base).catch(() => {});
     quitOwnApp();
@@ -237,10 +288,12 @@ async function run(label, application, port, operation = measure) {
   }
 }
 
-await run("before", before, 4560);
+prepareIpcFixture();
+const baseline = await run("before", before, 4560);
 renameSync(fixture, join(results, "used-before"));
-cpSync(original, fixture, {recursive: true});
-await run("after", after, 4562);
+prepareIpcFixture();
+const head = await run("after", after, 4562);
+if (baseline.pageHash !== head.pageHash) throw new Error("First page content differs across versions");
 
 if (historical) {
   let port = 4564;

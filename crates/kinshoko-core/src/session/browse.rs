@@ -1,4 +1,4 @@
-//! 两段式浏览（#313、#364、#868）：锁里只取当页的行，占位图在锁外读，读完再取一次锁按修订号
+//! 两段式浏览（#313、#364、#868）：锁里取得不可变的浏览结果，锁外组装卡片、读占位图和编码，读完再取一次锁按修订号
 //! 复核这一页，最后复核安全模式代次。读盘慢时不拖住缩略图请求（ADR-0015）。
 //!
 //! 两次取锁之间修订号变了得到游标过期，安全模式提交过得到视角失效。第一页另有一次防饥饿重试
@@ -7,7 +7,7 @@
 use std::panic::Location;
 use std::time::Instant;
 
-use super::{Hold, WorkspaceLensError, WorkspaceSession};
+use super::{Hold, VisibilityPermit, WorkspaceLensError, WorkspaceSession};
 use crate::DeviceLibraryError;
 use crate::diagnostics::took;
 use crate::error_projection::ErrorKind;
@@ -24,52 +24,74 @@ impl WorkspaceSession {
         &self,
         safe: bool,
         query: &WorkspaceQuery,
+        placeholders: impl FnMut(&mut PendingPage, &ImageGate),
+    ) -> Result<WorkspacePage, WorkspaceLensError> {
+        self.browse_project(safe, query, placeholders, Ok)
+    }
+
+    /// 在资源锁外准备返回值，再按快照、筛选与安全视角复核。第一页过期时一并重做准备。
+    pub fn browse_packed(
+        &self,
+        safe: bool,
+        query: &WorkspaceQuery,
+    ) -> Result<(usize, Vec<u8>), WorkspaceLensError> {
+        self.browse_project(safe, query, PendingPage::fill_placeholders, |page| {
+            Ok((page.cards.len(), page.encode_packed()?))
+        })
+    }
+
+    /// 旧 JSON 命令同样在最终复核之前完成序列化。
+    pub fn browse_json(
+        &self,
+        safe: bool,
+        query: &WorkspaceQuery,
+    ) -> Result<(usize, String), WorkspaceLensError> {
+        self.browse_project(safe, query, PendingPage::fill_placeholders, |page| {
+            Ok((page.cards.len(), serde_json::to_string(&page)?))
+        })
+    }
+
+    fn browse_project<T>(
+        &self,
+        safe: bool,
+        query: &WorkspaceQuery,
         mut placeholders: impl FnMut(&mut PendingPage, &ImageGate),
-    ) -> Result<WorkspacePage, WorkspaceLensError> {
+        mut project: impl FnMut(WorkspacePage) -> Result<T, CatalogError>,
+    ) -> Result<T, WorkspaceLensError> {
         let started = Instant::now();
-        let page = self.browse_once(started, safe, query, &mut placeholders);
-        match page {
-            Err(error) if query.cursor.is_none() && cursor_expired(&error) => {
-                self.browse_first_page_again(started, safe, query, &mut placeholders)
+        let grant = self.grant_expecting(safe)?;
+        let mut attempt = |held: Option<&VisibilityPermit<'_>>| {
+            let window = self.with_lens_at(safe, Hold::Read, Location::caller(), |w, d, c| {
+                took("浏览：等资源锁", started, None);
+                w.browse_window(d, c, query, safe)
+            })?;
+            let reading = Instant::now();
+            let mut pending = window.materialize(query);
+            placeholders(&mut pending, &self.gate);
+            took("浏览：读占位图", reading, None);
+            let value = project(pending.page)?;
+            let finish = |_: &VisibilityPermit<'_>| {
+                self.with_lens_at(safe, Hold::Read, Location::caller(), |w, d, c| {
+                    w.confirm_page(d, c, pending.proof)
+                })?;
+                Ok(value)
+            };
+            match held {
+                Some(permit) => finish(permit),
+                None => {
+                    VisibilityPermit::commit_grant(self, &grant, WorkspaceLensError::from, finish)
+                }
             }
-            page => page,
+        };
+        match attempt(None) {
+            Err(error) if query.cursor.is_none() && cursor_expired(&error) => {
+                // 防饥饿重试：持许可挡住连续发布，也复核最初请求的视角。
+                let permit = self.visibility();
+                permit.confirm(&grant)?;
+                attempt(Some(&permit))
+            }
+            result => result,
         }
-    }
-
-    /// 防饥饿重试：持可见性许可再浏览一次。许可与导入、包与复制的分级发布是同一个门。
-    fn browse_first_page_again(
-        &self,
-        started: Instant,
-        safe: bool,
-        query: &WorkspaceQuery,
-        placeholders: &mut impl FnMut(&mut PendingPage, &ImageGate),
-    ) -> Result<WorkspacePage, WorkspaceLensError> {
-        let _visibility = self.visibility();
-        self.browse_once(started, safe, query, placeholders)
-    }
-
-    /// 浏览一次：先记视角，锁里取行，锁外读占位图，再取锁复核修订号，最后复核视角。
-    /// 不用 `Hold::Stable`：复核页面本身就核对修订号。
-    fn browse_once(
-        &self,
-        started: Instant,
-        safe: bool,
-        query: &WorkspaceQuery,
-        placeholders: &mut impl FnMut(&mut PendingPage, &ImageGate),
-    ) -> Result<WorkspacePage, WorkspaceLensError> {
-        let lens = self.safe_mode.lens();
-        let mut pending = self.with_lens_at(safe, Hold::Read, Location::caller(), |w, d, c| {
-            took("浏览：等资源锁", started, None);
-            w.browse_rows(d, c, query, safe)
-        })?;
-        let reading = Instant::now();
-        placeholders(&mut pending, &self.gate);
-        took("浏览：读占位图", reading, None);
-        let page = self.with_lens_at(safe, Hold::Read, Location::caller(), |w, d, c| {
-            w.confirm(d, c, pending)
-        })?;
-        lens.confirm(&self.safe_mode)?;
-        Ok(page)
     }
 }
 

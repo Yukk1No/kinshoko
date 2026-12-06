@@ -2,7 +2,10 @@
 use super::*;
 
 mod matches;
+mod pack;
+mod page;
 use matches::{Matches, TrackedFilters};
+pub use page::PendingPage;
 
 mod result;
 pub(super) use result::BrowseResult;
@@ -83,91 +86,6 @@ impl Workspace {
     pub fn browse_builds(&self) -> usize {
         self.browse_cache.builds
     }
-    /// 浏览一页：[`Self::browse_rows`]、读占位图、[`Self::confirm`] 连着做。应用壳在锁外读占位图，
-    /// 分开调用这三步。
-    pub fn browse(
-        &mut self,
-        device: &DeviceLibraries,
-        catalog: &mut TagCatalog,
-        query: &WorkspaceQuery,
-        safe: bool,
-    ) -> Result<WorkspacePage, CatalogError> {
-        let mut pending = self.browse_rows(device, catalog, query, safe)?;
-        pending.fill_placeholders(&self.gate);
-        self.confirm(device, catalog, pending)
-    }
-    /// 浏览一页的行，还不带占位图（#313）：只切出当页的卡片，占位图由调用方在锁外读
-    /// （[`PendingPage::fill_placeholders`]），读完交给 [`Self::confirm`] 复核。
-    pub fn browse_rows(
-        &mut self,
-        device: &DeviceLibraries,
-        catalog: &mut TagCatalog,
-        query: &WorkspaceQuery,
-        safe: bool,
-    ) -> Result<PendingPage, CatalogError> {
-        // 分段耗时（#288、#313）：记进运行日志，与应用壳的总耗时对照。
-        let started = std::time::Instant::now();
-        let snapshot = self.snapshot(device, catalog)?;
-        crate::diagnostics::took("浏览：取快照", started, None);
-        let status = snapshot.status(safe);
-        let Matches {
-            offset,
-            key,
-            rows,
-            cache_on_confirm,
-            filters,
-        } = self.matching_rows(device, &snapshot, &status.revision, query, safe)?;
-        let total = rows.len() as u32;
-        let images = query.stack_sets.then_some(rows.images() as u32);
-        let limit = query.limit.clamp(1, 1000) as usize;
-        let next = offset.saturating_add(limit);
-        let next_cursor = (next < rows.len()).then(|| format!("{key}:{next}"));
-        let cards = rows.window(offset, limit);
-        let sources = snapshot
-            .providers
-            .iter()
-            .filter(|p| {
-                // 一摞里露出的页可能来自别的资料库，也要读它的占位图。
-                cards
-                    .iter()
-                    .chain(stacked_pages(&cards))
-                    .any(|c| c.library_id == p.registration.library.id)
-            })
-            .map(|p| p.registration.library.clone())
-            .collect();
-        Ok(PendingPage {
-            page: WorkspacePage {
-                cards,
-                total,
-                images,
-                next_cursor,
-                status,
-            },
-            revision: snapshot.status.revision.clone(),
-            sources,
-            known: query.known_placeholders.iter().cloned().collect(),
-            built: cache_on_confirm.then_some((key, rows)),
-            filters,
-        })
-    }
-    /// 读完占位图再复核一次，复用结果时也一样：这期间某张图被封印，就不能带着旧的 `adult` 和
-    /// 占位图交出去。Includes registration, catalog and changes in providers that did not match
-    /// this query.
-    pub fn confirm(
-        &mut self,
-        device: &DeviceLibraries,
-        catalog: &mut TagCatalog,
-        pending: PendingPage,
-    ) -> Result<WorkspacePage, CatalogError> {
-        if self.snapshot(device, catalog)?.status.revision != pending.revision {
-            return Err(Error::CursorExpired.into());
-        }
-        pending.filters.confirm()?;
-        if let Some((key, rows)) = pending.built {
-            self.browse_cache.put(key, rows);
-        }
-        Ok(pending.page)
-    }
     /// 一张图的卡片，与图片墙（[`Self::browse`]）同样构成：id 是字节身份，带全部来源，显示所请求的
     /// 那份来源。给不经图片墙打开的入口用（钉图“在 Kinshoko 中打开”），查看器里的整理据此核对来源。
     /// 没有查找条件，“符合当前查找”只标所请求的来源。
@@ -225,63 +143,6 @@ impl Workspace {
             set: None,
         })
     }
-}
-
-/// 浏览的一页，还不带占位图（#313），见 [`Workspace::browse_rows`]。
-pub struct PendingPage {
-    filters: TrackedFilters,
-    page: WorkspacePage,
-    /// 取这一页时的快照修订号，[`Workspace::confirm`] 按它复核。
-    revision: String,
-    /// 当页卡片显示用的来源。
-    sources: Vec<crate::RegisteredLibrary>,
-    /// 调用方已经有占位图的卡片，不再读。
-    known: BTreeSet<String>,
-    /// 新算出的一组结果，复核通过后才留着复用。
-    built: Option<(String, std::sync::Arc<BrowseResult>)>,
-}
-
-impl PendingPage {
-    /// 只为这一页读占位图：按显示用的来源分组，每个资料库一条查询，用 `gate` 长期握着的只读句柄，
-    /// 不拿全局锁；调用方已有的不读。卡片 id 就是原图字节的 SHA-256。句柄不在手里或读不出时这些卡片不带占位图
-    /// （界面退回中性底色），不影响这一页。
-    pub fn fill_placeholders(&mut self, gate: &ImageGate) {
-        let cards = &mut self.page.cards;
-        let mut found = std::collections::HashMap::new();
-        for source in &self.sources {
-            let Some(library) = gate.held(source) else {
-                continue;
-            };
-            // 一摞的封面就是卡片本身；露在下面的几层与它一起读。
-            let shas = cards
-                .iter()
-                .chain(stacked_pages(cards))
-                .filter(|c| c.library_id == source.id && !self.known.contains(&c.id))
-                .map(|c| c.id.as_str())
-                .collect::<Vec<_>>();
-            if let Ok(placeholders) = library.placeholders(&shas) {
-                found.extend(placeholders);
-            }
-        }
-        for card in cards.iter_mut() {
-            card.placeholder = found.get(&card.id).cloned();
-            if let Some(set) = &mut card.set {
-                for page in set.pages.iter_mut().take(STACK_PLACEHOLDER_PAGES) {
-                    page.placeholder = found.get(&page.id).cloned();
-                }
-            }
-        }
-    }
-}
-
-/// 各摞里带占位图的页，封面除外。
-fn stacked_pages(cards: &[WorkspaceCard]) -> impl Iterator<Item = &WorkspaceCard> {
-    cards.iter().flat_map(|card| {
-        card.set
-            .iter()
-            .flat_map(|set| set.pages.iter().take(STACK_PLACEHOLDER_PAGES))
-            .filter(move |page| page.id != card.id)
-    })
 }
 
 /// 条件里有没有修订号管不到的项：按有效分级匹配的（点选的分级，或文字也匹配某档分级的名称），
@@ -346,7 +207,8 @@ fn collect_rows<'s>(
     ) -> Result<std::sync::Arc<crate::library::Library>, CatalogError>,
 ) -> Result<BrowseResult, CatalogError> {
     use crate::library::provider::MatchIds;
-    if query.scope == WorkspaceScope::All && !filters.0.is_empty() {
+    let ordinary = query.conditions.conditions.is_empty();
+    if query.scope == WorkspaceScope::All && (ordinary || !filters.0.is_empty()) {
         let compact: Option<Vec<_>> = snapshot
             .providers
             .iter()
@@ -354,13 +216,16 @@ fn collect_rows<'s>(
                 if p.registration.unavailable.is_some() {
                     return Some(ProviderMatch::Outside);
                 }
+                if ordinary {
+                    return Some(ProviderMatch::Live);
+                }
                 let ids = &filters.0.get(&p.registration.library.id)?.membership.ids;
                 (!matches!(ids.as_ref(), MatchIds::Listed(_)))
                     .then(|| ProviderMatch::Compact(ids.clone()))
             })
             .collect();
         if let Some(providers) = compact {
-            return Ok(BrowseResult::compact(
+            return Ok(BrowseResult::from_order(
                 snapshot.clone(),
                 providers,
                 safe,

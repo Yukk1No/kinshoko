@@ -14,8 +14,7 @@ use kinshoko_core::workspace::selection::{
     SelectionSummary,
 };
 use kinshoko_core::workspace::{
-    PendingPage, WorkspaceCard, WorkspaceDirectories, WorkspacePage, WorkspaceQuery,
-    WorkspaceStatus,
+    WorkspaceCard, WorkspaceDirectories, WorkspaceQuery, WorkspaceStatus,
 };
 
 /// 主窗口不可见或最小化时的兜底重检间隔：平时由窗口恢复/聚焦事件即时唤醒，超时仅防漏发。
@@ -196,26 +195,41 @@ pub(super) async fn workspace_status<R: Runtime>(
     )
     .await
 }
+// Wire type depends on the opt-in flag. The command generator exports both forms.
+type WorkspaceBrowseReply = tauri::ipc::Response;
+
 #[tauri::command]
 pub(super) async fn workspace_browse<R: Runtime>(
     app: AppHandle<R>,
     query: WorkspaceQuery,
     safe_mode: bool,
-) -> Result<WorkspacePage, CommandError> {
+    packed: Option<bool>,
+) -> Result<WorkspaceBrowseReply, CommandError> {
     blocking::command(move || {
-        // 浏览耗时（#183、#313）：记进运行日志。等资源锁与锁外读占位图的分段在会话里（#868），
-        // core 另有锁里的分段（#288）。
+        use tauri::ipc::{InvokeResponseBody, Response};
         let started = std::time::Instant::now();
-        let page = app.state::<LibraryState>().session.browse(
-            safe_mode,
-            &query,
-            PendingPage::fill_placeholders,
-        );
-        match &page {
-            Ok(page) => took("浏览：一页", started, Some(page.cards.len())),
-            Err(_) => took("浏览：失败", started, None),
+        let state = app.state::<LibraryState>();
+        let reply = if packed.unwrap_or(false) {
+            state
+                .session
+                .browse_packed(safe_mode, &query)
+                .map(|(count, bytes)| (count, InvokeResponseBody::Raw(bytes)))
+        } else {
+            state
+                .session
+                .browse_json(safe_mode, &query)
+                .map(|(count, json)| (count, InvokeResponseBody::Json(json)))
+        };
+        match reply {
+            Ok((count, body)) => {
+                took("浏览：一页", started, Some(count));
+                Ok(Response::new(body))
+            }
+            Err(error) => {
+                took("浏览：失败", started, None);
+                Err(CommandError::from(error))
+            }
         }
-        page.map_err(CommandError::from)
     })
     .await
 }

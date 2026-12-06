@@ -71,7 +71,7 @@ impl BrowseResult {
     }
     /// Walk the shared addition order. The newest match sets the position but the
     /// first matching provider in registration order supplies the card and set.
-    pub(super) fn compact(
+    pub(super) fn from_order(
         snapshot: Arc<Snapshot>,
         providers: Vec<ProviderMatch>,
         safe: bool,
@@ -81,11 +81,10 @@ impl BrowseResult {
         let mut shown = vec![usize::MAX; order.originals];
         let mut matched = Vec::with_capacity(order.originals);
         for (position, entry) in order.entries.iter().enumerate() {
-            let ProviderMatch::Compact(ids) = &providers[entry.source.0] else {
-                continue;
-            };
-            if !ids.includes_live_seq(entry.seq) {
-                continue;
+            match &providers[entry.source.0] {
+                ProviderMatch::Live => {}
+                ProviderMatch::Compact(ids) if ids.includes_live_seq(entry.seq) => {}
+                _ => continue,
             }
             let old = &mut shown[entry.original];
             if *old == usize::MAX {
@@ -320,6 +319,15 @@ impl BrowseResult {
     }
 
     pub(super) fn store(&self, conn: &Connection, slot: u8) {
+        if let Some(duplicates) = &self.duplicates {
+            wall_index::write(
+                conn,
+                slot,
+                &self.snapshot.wall_proof,
+                &(&self.rows, duplicates.as_ref()),
+            );
+            return;
+        }
         let duplicates: HashMap<_, _> = self
             .snapshot
             .by_sha256()
