@@ -3,11 +3,12 @@
 #[path = "support/eagle.rs"]
 #[allow(dead_code)]
 mod eagle;
+use eagle::import_fixture as import;
 
 use std::path::Path;
 
 use kinshoko_core::Library;
-use kinshoko_core::library::{ContentRating, ImportOutcome, ImportSource};
+use kinshoko_core::library::ContentRating;
 use serde_json::json;
 
 const ZH: &str = "zh-CN";
@@ -20,23 +21,6 @@ fn fixture(dir: &Path, tags: &[&[&str]]) -> eagle::EagleFixture {
         fixture.save_item(i);
     }
     fixture
-}
-
-fn import(library: &Library, fixture: &eagle::EagleFixture) -> Vec<String> {
-    library
-        .import(ImportSource {
-            paths: vec![fixture.root.clone()],
-        })
-        .wait()
-        .items
-        .into_iter()
-        .filter_map(|item| match item.outcome {
-            ImportOutcome::Imported { image_id } | ImportOutcome::Merged { image_id } => {
-                Some(image_id)
-            }
-            _ => None,
-        })
-        .collect()
 }
 
 fn shown(library: &Library, image: &str) -> Vec<String> {

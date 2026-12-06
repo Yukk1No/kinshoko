@@ -3,6 +3,7 @@
 #[path = "support/eagle.rs"]
 #[allow(dead_code)]
 mod eagle;
+use eagle::import_fixture as import;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,8 +11,8 @@ use std::path::Path;
 use kinshoko_core::Library;
 use kinshoko_core::approx::BuiltinApproxTable;
 use kinshoko_core::library::{
-    ExternalVocabulary, ImportOutcome, ImportSource, LocalizedName, TagAlias, TagEdit,
-    TagNamespace, TagRef, TagTranslation, TagTranslations,
+    ExternalVocabulary, LocalizedName, TagAlias, TagEdit, TagNamespace, TagRef, TagTranslation,
+    TagTranslations,
 };
 use kinshoko_core::search::Search;
 use kinshoko_core::tag_catalog::TagCatalog;
@@ -28,23 +29,6 @@ fn fixture(dir: &Path, tags: &[&[&str]]) -> eagle::EagleFixture {
         fixture.save_item(i);
     }
     fixture
-}
-
-fn import(library: &Library, fixture: &eagle::EagleFixture) -> Vec<String> {
-    library
-        .import(ImportSource {
-            paths: vec![fixture.root.clone()],
-        })
-        .wait()
-        .items
-        .into_iter()
-        .filter_map(|item| match item.outcome {
-            ImportOutcome::Imported { image_id } | ImportOutcome::Merged { image_id } => {
-                Some(image_id)
-            }
-            _ => None,
-        })
-        .collect()
 }
 
 /// 外部词表：blue_eyes 的简中名称“蓝瞳”、简中别名“蓝眼睛”。

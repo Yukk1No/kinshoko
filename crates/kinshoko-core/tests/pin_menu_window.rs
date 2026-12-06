@@ -7,14 +7,9 @@ use kinshoko_core::desktop::{
     GroupMemberRef, MenuSurface, PinContent, PinMenu, Placement, SavedPin, ScreenRect, menu_surface,
 };
 
-fn rect(x: i32, y: i32, width: u32, height: u32) -> ScreenRect {
-    ScreenRect {
-        x,
-        y,
-        width,
-        height,
-    }
-}
+#[path = "support/screen.rs"]
+mod screen;
+use screen::rect;
 
 /// 主显示器 2560×1440（150%），右侧一台 1920×1080（125%）略低一些，左侧一台 1920×1080 在负坐标。
 fn monitors() -> Vec<ScreenRect> {

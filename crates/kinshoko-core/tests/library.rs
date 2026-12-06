@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 #[path = "support/library.rs"]
 mod support_library;
-use support_library::{import_all, write_png};
+use support_library::{import_all, link_dir, write_png};
 
 fn sha256(path: &Path) -> String {
     format!("{:x}", Sha256::digest(std::fs::read(path).unwrap()))
@@ -194,23 +194,6 @@ fn a_folder_import_walks_subfolders_and_lists_each_file_that_did_not_come_in() {
         ]
     );
     assert_eq!(all(&library).len(), 3);
-}
-
-/// 在 `link` 建一个指向 `target` 的目录链接：Windows 上是目录联接（不需要权限），其他系统是符号链接。
-fn link_dir(target: &Path, link: &Path) {
-    #[cfg(windows)]
-    {
-        let status = std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(link)
-            .arg(target)
-            .stdout(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        assert!(status.success(), "mklink /J 失败");
-    }
-    #[cfg(not(windows))]
-    std::os::unix::fs::symlink(target, link).unwrap();
 }
 
 #[test]

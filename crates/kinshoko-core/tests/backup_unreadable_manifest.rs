@@ -3,6 +3,9 @@
 
 #[path = "support/backup_device.rs"]
 mod backup_device;
+#[path = "support/library.rs"]
+mod support_library;
+use support_library::link_dir;
 
 use backup_device::*;
 
@@ -136,20 +139,4 @@ fn a_snapshot_linked_to_a_missing_folder_keeps_the_originals_only_it_references(
             std::fs::rename(elsewhere.with_file_name("别处-拔掉"), &elsewhere).unwrap();
         },
     );
-}
-
-fn link_dir(target: &Path, link: &Path) {
-    #[cfg(windows)]
-    {
-        let status = std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(link)
-            .arg(target)
-            .stdout(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        assert!(status.success(), "mklink /J 失败");
-    }
-    #[cfg(not(windows))]
-    std::os::unix::fs::symlink(target, link).unwrap();
 }

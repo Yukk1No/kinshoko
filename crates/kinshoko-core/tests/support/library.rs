@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 
 use image::{Rgba, RgbaImage};
 use kinshoko_core::Library;
-use kinshoko_core::library::{ImportReport, ImportSource};
+use kinshoko_core::library::{
+    ContentRating, FactSource, ImageEdit, ImportReport, ImportSource, RatingFact,
+};
 
 /// 在 `path` 写一张 `w`×`h` 的 PNG，像素随 `seed` 变化，返回 `path`。
 pub fn write_png(path: &Path, w: u32, h: u32, seed: u8) -> PathBuf {
@@ -51,4 +53,68 @@ pub fn import_seeded(
         .into_iter()
         .map(|item| item.outcome.image_id().unwrap().to_owned())
         .collect()
+}
+
+/// 新建资料库并按种子导入 `n` 张图（见 [`import_seeded`]），返回资料库与参考图 id。
+pub fn library_with_images(dir: &Path, n: u8) -> (Library, Vec<String>) {
+    let library = Library::create(&dir.join("lib"), "库").unwrap();
+    let ids = import_seeded(&library, dir, 0..n);
+    (library, ids)
+}
+
+/// 记一条模型给出的分级建议（来源 `model:test`，置信度 0.9）。
+pub fn rate_by_model(library: &Library, id: &str, rating: ContentRating) {
+    library
+        .replace_source_rating(
+            &FactSource::model("test"),
+            id,
+            Some(RatingFact {
+                rating,
+                score: Some(0.9),
+            }),
+        )
+        .unwrap();
+}
+
+/// 关掉安全模式后手动设定分级。
+pub fn set_rating(library: &Library, id: &str, rating: ContentRating) {
+    library.set_safe_mode(false);
+    library
+        .edit(&[id.to_owned()], &[ImageEdit::SetRating { rating }])
+        .unwrap();
+}
+
+/// 分级标签在界面上的写法：“R18”，或按顺序列出的分级名。
+pub fn shown_name(label: &kinshoko_core::search::RatingLabel) -> String {
+    if label.r18 {
+        return "R18".into();
+    }
+    label
+        .ratings
+        .iter()
+        .map(|r| match r {
+            ContentRating::General => "全年龄",
+            ContentRating::Sensitive => "轻度",
+            ContentRating::Questionable => "敏感",
+            ContentRating::Explicit => "成人",
+        })
+        .collect::<Vec<_>>()
+        .join("、")
+}
+
+/// 在 `link` 建一个指向 `target` 的目录链接（Windows 用目录联接，其他系统用符号链接）。
+pub fn link_dir(target: &Path, link: &Path) {
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "mklink /J 失败");
+    }
+    #[cfg(not(windows))]
+    std::os::unix::fs::symlink(target, link).unwrap();
 }

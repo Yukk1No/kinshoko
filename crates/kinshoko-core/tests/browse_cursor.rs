@@ -5,29 +5,16 @@
 use kinshoko_core::Library;
 use kinshoko_core::approx::BuiltinApproxTable;
 use kinshoko_core::library::{
-    BrowsePage, BrowseQuery, BrowseScope, ContentRating, Error, FactSource, ImageEdit, RatingFact,
-    TagEdit, TagNamespace, TagRef,
+    BrowsePage, BrowseQuery, BrowseScope, ContentRating, Error, ImageEdit, TagEdit, TagNamespace,
+    TagRef,
 };
 use kinshoko_core::search::{ConditionInput, ConditionTree, Search, SearchInput, TermInput};
 
 #[path = "support/library.rs"]
 mod support_library;
-use support_library::import_seeded;
+use support_library::{import_seeded, rate_by_model as rate};
 
 const ZH: &str = "zh-CN";
-
-fn rate(library: &Library, id: &str, rating: ContentRating) {
-    library
-        .replace_source_rating(
-            &FactSource::model("test"),
-            id,
-            Some(RatingFact {
-                rating,
-                score: Some(0.9),
-            }),
-        )
-        .unwrap();
-}
 
 fn tag(library: &Library, ids: &[&String], name: &str) {
     let ids: Vec<String> = ids.iter().map(|s| (*s).clone()).collect();

@@ -12,6 +12,10 @@ use kinshoko_core::workspace::Workspace;
 use kinshoko_core::{DeviceLibraries, Library, WriterAccess};
 use std::sync::Arc;
 
+#[path = "support/library.rs"]
+mod support_library;
+use support_library::set_rating as rate;
+
 struct Fixture {
     dir: tempfile::TempDir,
     device: DeviceLibraries,
@@ -100,13 +104,6 @@ impl Fixture {
 
 fn safe_mode(on: bool) -> SafeModeState {
     SafeModeState::new(SafeMode::new(on, Default::default()))
-}
-
-fn rate(library: &Library, id: &str, rating: ContentRating) {
-    library.set_safe_mode(false);
-    library
-        .edit(&[id.to_owned()], &[ImageEdit::SetRating { rating }])
-        .unwrap();
 }
 
 fn tag(library: &Library, id: &str, name: &str) {

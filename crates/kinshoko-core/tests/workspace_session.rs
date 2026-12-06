@@ -9,12 +9,16 @@ use image::{Rgba, RgbaImage};
 use kinshoko_core::approx::BuiltinApproxTable;
 use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{
-    ContentRating, ImageEdit, ImportSource, SafeMode, SafeModeScope, TagTranslations,
+    ContentRating, ImportSource, SafeMode, SafeModeScope, TagTranslations,
 };
 use kinshoko_core::safe_mode::LensStale;
 use kinshoko_core::search::CatalogSearch;
 use kinshoko_core::session::Hold;
 use kinshoko_core::{Library, PublicationGate, VisibilityPermit, WorkspaceSession};
+
+#[path = "support/library.rs"]
+mod support_library;
+use support_library::set_rating as rate;
 
 struct Fixture {
     dir: tempfile::TempDir,
@@ -70,13 +74,6 @@ impl Fixture {
             .try_commit_safe_mode(change, |_| Ok::<_, ()>(()))
             .unwrap();
     }
-}
-
-fn rate(library: &Library, id: &str, rating: ContentRating) {
-    library.set_safe_mode(false);
-    library
-        .edit(&[id.to_owned()], &[ImageEdit::SetRating { rating }])
-        .unwrap();
 }
 
 #[test]

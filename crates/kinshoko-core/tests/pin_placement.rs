@@ -3,6 +3,10 @@
 
 use kinshoko_core::desktop::{ScreenRect, place_new_pin};
 
+#[path = "support/screen.rs"]
+mod screen;
+use screen::rect;
+
 const MONITOR: ScreenRect = ScreenRect {
     x: 0,
     y: 0,
@@ -10,15 +14,6 @@ const MONITOR: ScreenRect = ScreenRect {
     height: 1080,
 };
 const STEP: i32 = 16;
-
-fn rect(x: i32, y: i32, width: u32, height: u32) -> ScreenRect {
-    ScreenRect {
-        x,
-        y,
-        width,
-        height,
-    }
-}
 
 #[test]
 fn a_new_pin_appears_slightly_offset_from_where_it_was_captured() {
