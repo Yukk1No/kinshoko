@@ -410,6 +410,8 @@ pub enum ErrorKind {
     // 以下是 Tauri 命令层自己的错误。
     /// 本设备还没有登记任何资料库。
     NoLibrary,
+    /// 直存截图找不到能写的图库：没有登记，或登记的都不可用（#149）。`NoLibrary` 只说“还没有图库”。
+    NoAvailableSaveDestination,
     LibraryNotOpen,
     ReferenceGroupsNotReady,
     /// 导入或保存任务认领的资料库与这次的保存目标不一致。

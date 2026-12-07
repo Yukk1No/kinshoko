@@ -38,8 +38,8 @@ pub use app_shell::{
 };
 pub use device::{DeviceRegistry, RegisteredLibrary, SaveMemory};
 pub use device_libraries::{
-    DefinitionPublicationError, DeviceLibraries, DeviceLibraryError, ImportFinishWait,
-    ImportTaskSnapshot, LibraryRegistration, OrganizeWaiting, PublicationWarning, WriterAccess,
+    CaptureDestinationBasis, DefinitionPublicationError, DeviceLibraries, DeviceLibraryError, ImportFinishWait,
+    FixedCaptureDestination, ImportTaskSnapshot, LibraryRegistration, OrganizeWaiting, PublicationWarning, WriterAccess,
     WriterWaitError, wait_for_writer,
 };
 pub use library::Library;
