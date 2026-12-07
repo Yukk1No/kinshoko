@@ -1,4 +1,6 @@
-import { SaveDestinationDialog } from "../library/SaveDestination";
+import { SaveDestinationDialog, useSaveDestination } from "../library/SaveDestination";
+import { capturePrefill } from "../library/savePrefill";
+import { refreshSaveMemory } from "../library/workspaceDirectoriesMirror";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useToast } from "../ui/Toast";
@@ -61,6 +63,7 @@ export function CaptureHistoryPanel({
 }) {
   const { value: entries, error } = useCaptureHistory();
   const [collecting, setCollecting] = useState<string | null>(null);
+  const saving = useSaveDestination();
   useEffect(() => {
     if (request) {
       setCollecting(request.id);
@@ -172,7 +175,14 @@ export function CaptureHistoryPanel({
           summary={<CaptureSummary entry={entries?.find((entry) => entry.id === collecting)} id={collecting} />}
           confirmLabel={t("collectConfirm")}
           onClose={() => setCollecting(null)}
-          onConfirm={(destination) => collectCapture(collecting, destination)}
+          initial={capturePrefill(saving.memory.captureDestination, saving.providers)}
+          onConfirm={(destination) =>
+            // 显式收藏成功后后端记下截图收藏的位置（#149）：重读记忆。
+            collectCapture(collecting, destination).then((collected) => {
+              refreshSaveMemory();
+              return collected;
+            })
+          }
         />
       )}
     </section>

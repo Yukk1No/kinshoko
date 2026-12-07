@@ -96,6 +96,7 @@ beforeEach(() => {
       newLibraryParent: null,
       pixivDestination: null,
       subscriptionDestination: null,
+      captureDestination: null,
     },
     subscription_browse: (args) => {
       const feed = args.feed as Feed;

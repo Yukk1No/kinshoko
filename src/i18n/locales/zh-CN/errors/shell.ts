@@ -1,6 +1,7 @@
 /** 应用壳（Tauri 命令层）的错误。 */
 export default {
   noLibrary: "还没有图库",
+  noAvailableSaveDestination: "没有可以存入的图库",
   libraryNotOpen: "还没有打开图库",
   referenceGroupsNotReady: "参考组还没有准备好",
   saveTargetMismatch: "要保存到的图库与导入任务不一致",

@@ -14,7 +14,8 @@ import {
 } from "../ipc";
 import { describeCommandError, errorText } from "../ipc/commandError";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
-import { SaveDestinationDialog } from "../library/SaveDestination";
+import { SaveDestinationDialog, useSaveDestination } from "../library/SaveDestination";
+import { importPrefill } from "../library/savePrefill";
 import { useIndicatorSlide } from "../library/useIndicatorSlide";
 import { useRegisteredLibraries } from "../library/workspaceDirectoriesMirror";
 import { DESK_KEY, deskMirror } from "../state/desk";
@@ -93,6 +94,7 @@ export function DeskNewGroupButton() {
 export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
   const { t } = useTranslation("desktop");
   const toast = useToast();
+  const saving = useSaveDestination();
   const registrations = useRegisteredLibraries();
   const libraryNames = useMemo(
     () => new Map((registrations.value ?? []).map((r) => [r.library.id, r.library.name])),
@@ -309,9 +311,13 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
         <SaveDestinationDialog
           title={t("groups.importTitle")}
           confirmLabel={t("groups.importConfirm")}
+          // 参考组包归「导入」入口（ADR-0016）：侧栏没有指向的目标，用导入上次亲手选的。
+          initial={importPrefill(undefined, saving.memory.importDestination, saving.providers)}
           onClose={() => setImporting(false)}
           onConfirm={async (destination) => {
             const group = await importReferenceGroupPackage(destination.libraryId, destination);
+            // 选文件时取消（null）不算选定；真的导入了才记住。
+            if (group) saving.rememberImport(destination);
             if (group) toast.show({ title: t("groups.imported", { name: group.name }), tone: "success" });
           }}
         />

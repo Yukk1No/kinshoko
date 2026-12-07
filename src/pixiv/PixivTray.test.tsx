@@ -70,6 +70,7 @@ beforeEach(() => {
       newLibraryParent: null,
       pixivDestination: destination,
       subscriptionDestination: null,
+      captureDestination: null,
     }),
     subscription_browse: (args) =>
       (args.feed as { kind: string }).kind === "following" ? { works, next: null } : { works: [], next: null },

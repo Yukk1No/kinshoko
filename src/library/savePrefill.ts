@@ -40,6 +40,20 @@ export function importPrefill(
   );
 }
 
+/**
+ * 主窗口截图收藏（#149）：截图收藏自己的记忆 → 登记最早的可用资料库的未归类。不看浏览范围，
+ * 也不用导入或 pixiv 的记忆；与后端直存的解析表相同，后端仍是最终裁判。
+ */
+export function capturePrefill(
+  remembered: SaveDestination | null,
+  providers: WorkspaceDirectory[],
+): SaveDestination | null {
+  const earliest = providers.find(usable);
+  return (
+    settle(remembered, providers) ?? (earliest ? { libraryId: earliest.registration.library.id, folderId: null } : null)
+  );
+}
+
 /** 新建榜单资料库的位置：已有榜单订阅所在资料库的旁边（`rankingLibraries` 先订的在前）→ 上次新建资料库的位置 → 登记最早的资料库旁边。 */
 export function newLibraryParentPrefill(
   rankingLibraries: string[],

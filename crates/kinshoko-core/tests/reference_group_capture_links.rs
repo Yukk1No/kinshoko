@@ -291,7 +291,11 @@ fn links_that_cannot_be_removed_from_the_index_are_reported_and_skipped_next_tim
     let report = desk.relink(&entry.id, &collected);
 
     assert_eq!(report.relinked, vec![member(&group)]);
-    assert!(report.unlink_error.is_some());
+    assert!(!report.complete());
+    assert!(matches!(
+        report.unlink_error.unwrap().kind,
+        kinshoko_core::error_projection::ErrorKind::CaptureIo { .. }
+    ));
     assert_eq!(desk.history.linked_members(&entry.id), vec![member(&group)]);
 
     fs::remove_dir(desk.history_tmp()).unwrap();
@@ -301,6 +305,9 @@ fn links_that_cannot_be_removed_from_the_index_are_reported_and_skipped_next_tim
     assert_eq!(retry.unlink_error, None);
     assert!(desk.history.linked_members(&entry.id).is_empty());
 }
+
+#[path = "reference_group_capture_links/placement.rs"]
+mod placement;
 
 #[test]
 fn stale_links_are_skipped_once_and_then_forgotten() {
@@ -370,4 +377,46 @@ fn a_pinned_capture_hidden_from_history_is_also_applied_when_the_group_comes_bac
         .unwrap();
     assert_eq!(report.relinked, vec![member(&group)]);
     assert!(matches!(desk.source(&group), MemberSource::Library { .. }));
+}
+
+/// 成批收藏（#149）：两张截图各在自己的参考组里，一次导入后各自改连；改连失败的那张不算落定，
+/// 不能交出换位置的凭据，关联留着下次再试。
+#[test]
+fn a_batch_relinks_each_capture_and_only_a_fully_relinked_one_is_complete() {
+    let mut desk = Desk::new();
+    let first = desk.history.add(&shot(20)).unwrap();
+    let second = desk.history.add(&shot(21)).unwrap();
+    let a = desk.keep_in_new_group("甲", &first.id);
+    let b = desk.keep_in_new_group("乙", &second.id);
+    let b_file = desk.group_file(&b);
+    let bytes = make_unreadable(&b_file);
+
+    let ids = [first.id.clone(), second.id.clone()];
+    let (batch, early) = desk.history.prepare_collect_batch(&ids);
+    assert!(early.is_empty());
+    let destination = kinshoko_core::library::SaveDestination {
+        library_id: desk.library.info().id.clone(),
+        folder_id: None,
+    };
+    let imported = batch.import(&desk.library, &destination, "成批").unwrap();
+    let (items, failure) = desk.history.finish_collect_batch(imported);
+    assert!(failure.is_none());
+    let reports: Vec<(String, RelinkReport)> = items
+        .iter()
+        .map(|item| match item {
+            kinshoko_core::desktop::CollectedItem::Collected {
+                capture_id,
+                collected,
+                ..
+            } => (capture_id.clone(), desk.relink(capture_id, collected)),
+            other => panic!("应收藏成功：{other:?}"),
+        })
+        .collect();
+
+    assert_eq!(reports[0].0, first.id);
+    assert_eq!(reports[0].1.relinked, vec![member(&a)]);
+    assert!(reports[0].1.complete());
+    assert!(!reports[1].1.complete(), "乙读不了，这张没落定");
+    assert_eq!(desk.history.linked_members(&second.id), vec![member(&b)]);
+    make_readable(&b_file, &bytes);
 }

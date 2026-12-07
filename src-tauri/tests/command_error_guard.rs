@@ -64,6 +64,10 @@ fn migrated_domain_code_cannot_use_command_rejections_or_error_codes() {
         include_str!("../../crates/kinshoko-core/src/tagging/models/package.rs"),
         include_str!("../../crates/kinshoko-core/src/tagging/models/error.rs"),
         include_str!("../../crates/kinshoko-core/src/desktop/history.rs"),
+        include_str!("../../crates/kinshoko-core/src/desktop/history/batch.rs"),
+        include_str!("../../crates/kinshoko-core/src/device_libraries/capture_destination.rs"),
+        include_str!("../../crates/kinshoko-core/src/library/placement.rs"),
+        include_str!("../../crates/kinshoko-core/src/library/import/receiving.rs"),
         include_str!("../../crates/kinshoko-core/src/library/dropped_image.rs"),
         include_str!("../../crates/kinshoko-core/src/library/clipboard.rs"),
     ] {

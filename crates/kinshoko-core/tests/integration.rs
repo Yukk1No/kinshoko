@@ -41,6 +41,8 @@ mod backup_unreadable_manifest;
 mod browse_cursor;
 #[path = "browse_search.rs"]
 mod browse_search;
+#[path = "capture_destination.rs"]
+mod capture_destination;
 #[path = "capture_history.rs"]
 mod capture_history;
 #[path = "capture_readout.rs"]

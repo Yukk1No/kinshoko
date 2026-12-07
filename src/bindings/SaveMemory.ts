@@ -12,4 +12,8 @@ pixivDestination: SaveDestination | null,
 /**
  * 订阅设置里亲手选的“新订阅收进”（#461）：关注画师、打开榜单或收藏夹同步时就地订阅，收进它。
  */
-subscriptionDestination: SaveDestination | null, };
+subscriptionDestination: SaveDestination | null, 
+/**
+ * 主窗口截图历史亲手「收藏到…」或换位置成功的目标（#149）。直存只读它，不写它。
+ */
+captureDestination: SaveDestination | null, };

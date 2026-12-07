@@ -1,6 +1,7 @@
 /** App shell (Tauri command layer) errors。 */
 export default {
   noLibrary: "There's no library yet",
+  noAvailableSaveDestination: "No library is available to save into",
   libraryNotOpen: "No library is open yet",
   referenceGroupsNotReady: "Reference groups aren't ready yet",
   saveTargetMismatch: "The library to save into doesn't match the one the task belongs to",

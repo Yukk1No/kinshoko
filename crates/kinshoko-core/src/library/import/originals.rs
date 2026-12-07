@@ -31,6 +31,7 @@ pub(in crate::library) fn import_package_original(
             task_created_images: Arc::new(Mutex::new(HashSet::new())),
             decoding: Mutex::new(()),
             cancel: None,
+            placement: None,
         },
     )
 }
@@ -63,6 +64,7 @@ pub(in crate::library) fn import_subscription_original(
             task_created_images: Arc::new(Mutex::new(HashSet::new())),
             decoding: Mutex::new(()),
             cancel: None,
+            placement: None,
         },
     )
 }
@@ -237,6 +239,7 @@ mod batch_recovery_tests {
             task_created_images: Arc::default(),
             decoding: Mutex::new(()),
             cancel: None,
+            placement: None,
         };
         (0..3)
             .map(|i| {

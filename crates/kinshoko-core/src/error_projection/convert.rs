@@ -77,7 +77,10 @@ project_error!(LibraryError as E {
 });
 
 project_error!(DeviceLibraryError as E {
-    unit { UnknownLibrary => UnknownLibrary, StaleLibrary => StaleLibrary }
+    unit {
+        UnknownLibrary => UnknownLibrary, StaleLibrary => StaleLibrary,
+        NoAvailableSaveDestination => NoAvailableSaveDestination,
+    }
     detail { Registry => Registry }
     forward { Library }
     map {

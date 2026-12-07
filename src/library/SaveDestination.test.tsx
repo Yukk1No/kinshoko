@@ -7,7 +7,7 @@ import { App } from "../App";
 import { appStartup } from "../App.fixtures";
 import { fakeBackend } from "../test/backend";
 import { ImportMenu } from "./ImportMenu";
-import { SaveDestinationProvider } from "./SaveDestination";
+import { SaveDestinationDialog, SaveDestinationProvider } from "./SaveDestination";
 import { chooseOption } from "../test/select";
 const a = { id: "A", name: "浏览库", root: "C:/a" },
   b = { id: "B", name: "保存库", root: "D:/b" };
@@ -273,4 +273,44 @@ it("保存位置读取一直遇到“浏览结果已变化”时最多重试 3 �
   await waitFor(() => expect(screen.getByRole("status").textContent).toContain("浏览结果已变化"), { timeout: 3000 });
   await new Promise((resolve) => setTimeout(resolve, 600));
   expect(calls).toBe(4);
+});
+
+it("每个入口按自己的初值打开：上一个对话框确认的位置不会带进下一个（#149）", async () => {
+  fakeBackend.typed({
+    workspace_directories: {
+      status: { revision: "test", libraries },
+      registrationOrder: [],
+      providers: libraries.map((registration) => ({
+        registration,
+        sidebar: { all: 0, trash: 0, folders: [{ id: "folder-b", name: "具体目录", children: [], count: 0 }] },
+        unassigned: 0,
+        descendants: {},
+      })),
+    },
+  });
+  const confirmed: unknown[] = [];
+  const dialog = (title: string, initial: { libraryId: string; folderId: string | null } | null) => (
+    <SaveDestinationProvider safe>
+      <SaveDestinationDialog
+        key={title}
+        title={title}
+        initial={initial}
+        onConfirm={async (value) => {
+          confirmed.push(value);
+        }}
+        onClose={() => {}}
+      />
+    </SaveDestinationProvider>
+  );
+  const { rerender } = render(dialog("收藏截图", { libraryId: "B", folderId: "folder-b" }));
+  const save = await screen.findByRole("button", { name: "保存" });
+  await waitFor(() => expect(save).toHaveProperty("disabled", false));
+  fireEvent.click(save);
+  await waitFor(() => expect(confirmed).toEqual([{ libraryId: "B", folderId: "folder-b" }]));
+
+  // 组包导入没有记忆时给 null：不拿截图刚选的位置补上。
+  rerender(dialog("导入参考组包", null));
+  const library = await screen.findByRole("combobox", { name: "图库" });
+  expect(library.textContent).toBe("选择图库…");
+  expect(screen.getByRole("button", { name: "保存" })).toHaveProperty("disabled", true);
 });

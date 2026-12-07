@@ -2,6 +2,7 @@
 
 use super::{Collected, Desk, Held};
 use crate::desktop::{CaptureHistory, CollectedCapture, GroupMemberRef, PinContent};
+use crate::library::PlacementRelinks;
 use crate::reference_groups::GroupError;
 
 impl Desk {
@@ -13,9 +14,24 @@ impl Desk {
         capture_id: &str,
         collected: &CollectedCapture,
     ) -> Result<Collected, GroupError> {
+        self.collected_with_placement(history, capture_id, collected, None)
+    }
+
+    pub fn collected_with_placement(
+        &mut self,
+        history: &mut CaptureHistory,
+        capture_id: &str,
+        collected: &CollectedCapture,
+        placement: Option<PlacementRelinks<'_>>,
+    ) -> Result<Collected, GroupError> {
         // 先落盘：改连读写的是参考组文件。
         self.flush()?;
-        let report = self.groups.relink_collected(history, capture_id, collected);
+        let report = match placement {
+            Some(placement) => self
+                .groups
+                .relink_placement(history, capture_id, collected, placement)?,
+            None => self.groups.relink_collected(history, capture_id, collected),
+        };
         let Some(desk) = self.desk_id() else {
             return Ok(Collected {
                 report,

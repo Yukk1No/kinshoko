@@ -38,6 +38,8 @@ pub struct SaveMemory {
     pub pixiv_destination: Option<SaveDestination>,
     /// 订阅设置里亲手选的“新订阅收进”（#461）：关注画师、打开榜单或收藏夹同步时就地订阅，收进它。
     pub subscription_destination: Option<SaveDestination>,
+    /// 主窗口截图历史亲手「收藏到…」或换位置成功的目标（#149）。直存只读它，不写它。
+    pub capture_destination: Option<SaveDestination>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +165,7 @@ impl DeviceRegistry {
                 &mut memory.import_destination,
                 &mut memory.pixiv_destination,
                 &mut memory.subscription_destination,
+                &mut memory.capture_destination,
             ] {
                 if remembered
                     .as_ref()
@@ -200,6 +203,14 @@ impl DeviceRegistry {
         destination: &SaveDestination,
     ) -> std::io::Result<()> {
         self.remember_destination(destination, |memory| &mut memory.subscription_destination)
+    }
+
+    /// 主窗口截图亲手收藏到的目标（#149）。只由已成功的收藏命令在事务尾写，规则同导入。
+    pub fn remember_capture_destination(
+        &mut self,
+        destination: &SaveDestination,
+    ) -> std::io::Result<()> {
+        self.remember_destination(destination, |memory| &mut memory.capture_destination)
     }
 
     fn remember_destination(

@@ -10,6 +10,22 @@ const ipc = vi.hoisted(() => ({
   pin: vi.fn(() => Promise.resolve()),
   copy: vi.fn(() => Promise.resolve()),
 }));
+const saving = vi.hoisted(() => {
+  const provider = (id: string) => ({
+    registration: { library: { id, name: id, root: `D:/${id}` }, unavailable: null },
+    sidebar: { folders: [] },
+  });
+  return {
+    refresh: vi.fn(),
+    providers: [provider("A"), provider("B")],
+    memory: {
+      importDestination: { libraryId: "A", folderId: null },
+      pixivDestination: { libraryId: "A", folderId: null },
+      captureDestination: { libraryId: "B", folderId: null },
+    },
+  };
+});
+vi.mock("../library/workspaceDirectoriesMirror", () => ({ refreshSaveMemory: saving.refresh }));
 vi.mock("../ipc", () => ({
   captureHistory: ipc.history,
   captureUrl: (id: string) => `capture://${id}`,
@@ -19,16 +35,20 @@ vi.mock("../ipc", () => ({
   pinCapture: ipc.pin,
 }));
 vi.mock("../library/SaveDestination", () => ({
+  folderChoices: () => [],
+  useSaveDestination: () => ({ providers: saving.providers, memory: saving.memory }),
   SaveDestinationDialog: ({
     title,
+    initial,
     onConfirm,
     onClose,
   }: {
     title: string;
+    initial: unknown;
     onConfirm: (d: unknown) => Promise<unknown>;
     onClose: () => void;
   }) => (
-    <div role="dialog" aria-label={title}>
+    <div role="dialog" aria-label={title} data-initial={JSON.stringify(initial)}>
       <button type="button" onClick={() => void onConfirm({ libraryId: "lib-a", folderId: null }).then(onClose)}>
         确认收藏
       </button>
@@ -137,6 +157,18 @@ describe("截图面板", () => {
       );
     });
     expect(ipc.collect).toHaveBeenCalledWith("s1", { libraryId: "lib-a", folderId: null });
+  });
+
+  it("「收藏到…」用截图收藏自己的记忆预填，成功后重读记忆（#149）", async () => {
+    saving.refresh.mockClear();
+    await show([entry("s1", 3)]);
+    fireEvent.click(within(screen.getByRole("listitem")).getByRole("button", { name: "收藏到图库" }));
+    const dialog = screen.getByRole("dialog", { name: "收藏截图" });
+    expect(JSON.parse(dialog.dataset.initial ?? "null")).toEqual({ libraryId: "B", folderId: null });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "确认收藏" }));
+    });
+    expect(saving.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("钉住与删除走各自的入口", async () => {

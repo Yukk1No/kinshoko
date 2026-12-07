@@ -14,6 +14,7 @@
 
 mod capture;
 mod clipboard;
+mod collect_commands;
 mod desk_commands;
 mod edge;
 mod events;
@@ -41,9 +42,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use kinshoko_core::ShortcutAction;
-use kinshoko_core::desktop::{
-    CaptureHistory, CollectedCapture, EdgeHide, OpenInKinshoko, PinMenuOpen, PinVeils,
-};
+use kinshoko_core::desktop::{CaptureHistory, EdgeHide, OpenInKinshoko, PinMenuOpen, PinVeils};
 use kinshoko_core::reference_groups::{Desk, ReferenceGroups};
 use tauri::http::{Response, StatusCode, header};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -54,8 +53,8 @@ use tauri::{AppHandle, Manager, Wry};
 use crate::app_notice::{AppNotice, publish};
 use crate::blocking;
 use crate::command_error::CommandError;
+use crate::shell;
 use crate::sync::lock;
-use crate::{library, shell};
 
 /// 框选计时（#127、#129）：设置了 [`TIMING_ENV`] 时，把 `capture.timing <阶段> at=<epoch 毫秒>` 追加到那个文件，
 /// 供 `scripts/perf/capture-timing.mjs` 算出按键到框选可用、确认到结果可用的各段耗时；未设置时什么也不做。
@@ -327,25 +326,6 @@ async fn copy_capture(app: AppHandle, id: String) -> Result<(), CommandError> {
 #[tauri::command]
 async fn take_collection_request(app: AppHandle) -> Option<String> {
     lock(&state(&app).pending_collection).take()
-}
-
-#[tauri::command]
-async fn collect_capture(
-    app: AppHandle,
-    id: String,
-    destination: kinshoko_core::library::SaveDestination,
-) -> Result<CollectedCapture, CommandError> {
-    blocking::command(move || {
-        let collected = library::with_destination_published(&app, &destination, |library| {
-            let pending = lock(&state(&app).history).prepare_collect(&id)?;
-            let collected = pending.import(library)?;
-            Ok(lock(&state(&app).history).finish_collect(collected)?)
-        })?;
-        history_changed(&app);
-        groups::capture_collected(&app, &id, &collected);
-        Ok(collected)
-    })
-    .await
 }
 
 /// 贴边隐藏全部钉图，或让它们回到原位（与全局快捷键相同）。
