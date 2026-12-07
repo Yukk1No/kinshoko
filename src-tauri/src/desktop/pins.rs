@@ -299,7 +299,9 @@ pub(super) fn recall_open(app: &AppHandle, pin: &str) {
         return;
     };
     show(app, pin, saved.rect(), PinMotion::Jump, false);
-    super::edge::reveal(app);
+    if !super::edge::reveal_for_pin(app, pin) {
+        return;
+    }
     if capture_source_open(app, pin) {
         raise(app, pin);
     }
