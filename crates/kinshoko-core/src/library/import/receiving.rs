@@ -19,7 +19,10 @@ impl ReceivingFolder {
     }
 
     /// 在登记表的锁里核对保存位置并登记：与删除文件夹（核对到提交都持有这把锁）不会交错。
-    pub(super) fn enter_validated(inner: &Arc<Inner>, destination: &SaveDestination) -> Result<Self, Error> {
+    pub(super) fn enter_validated(
+        inner: &Arc<Inner>,
+        destination: &SaveDestination,
+    ) -> Result<Self, Error> {
         let mut folders = inner.receiving_folders();
         save::validate(inner, destination)?;
         if let Some(folder) = &destination.folder_id {

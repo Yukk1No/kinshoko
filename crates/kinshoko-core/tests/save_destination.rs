@@ -508,4 +508,3 @@ fn each_publication_failure_projects_its_code_cause_and_log_text_onto_the_receip
         assert_eq!(receipt.warnings[0].to_string(), text);
     }
 }
-

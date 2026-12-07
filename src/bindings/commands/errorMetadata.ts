@@ -222,6 +222,7 @@ const metadataByCode = {
   modelUnreadable: { family: "Io", retryable: false },
   nameMigrationSafeModeChanged: { family: "Stale", retryable: false },
   namespaceGroup: { family: "Validation", retryable: false },
+  noAvailableSaveDestination: { family: "Unavailable", retryable: true },
   noBackupTarget: { family: "NotFound", retryable: false },
   noCaptureInProgress: { family: "NotFound", retryable: false },
   noLibrary: { family: "NotFound", retryable: false },

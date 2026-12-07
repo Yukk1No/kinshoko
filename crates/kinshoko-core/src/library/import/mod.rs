@@ -22,6 +22,7 @@ use rusqlite::{OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
 use super::events::LibraryEvent;
+use super::placement::{self, CollectPlacement};
 use super::types::{
     EagleDeletedContentChoice, ImportItem, ImportOptions, ImportOutcome, ImportProgress,
     ImportReport, ImportSource,
@@ -30,15 +31,14 @@ use super::{
     Error, Inner, ORIGINALS_DIR, STAGING_DIR, SaveDestination, SubscriptionPage, eagle, fault,
     now_ms, package, save, subscription_import, tags,
 };
-use super::placement::{self, CollectPlacement};
 mod receiving;
-use receiving::ReceivingFolder;
 use super::{colour, thumbnail};
 use crate::fidelity::ColourDescription;
 use crate::fidelity::budget::{self, BudgetPermit, MemoryBudget};
 use crate::fidelity::inspect::inspect;
 use crate::fidelity::render::render_sdr_widths;
 use crate::fidelity::{DEFAULT_DOWNSCALE, SdrDerivative};
+use receiving::ReceivingFolder;
 
 /// 来源标记：普通文件导入。
 const SOURCE_FILE: &str = "file";
@@ -215,10 +215,9 @@ fn spawn(
                     &id,
                     &source,
                     options,
-                    &destination,
+                    (&destination, placement),
                     &cancel,
                     &progress,
-                    placement,
                 );
                 let mut stages = STAGES.with(|stages| *stages.borrow());
                 stages.total = start.elapsed();
@@ -239,10 +238,9 @@ fn run(
     task_id: &str,
     source: &ImportSource,
     options: ImportOptions,
-    destination: &SaveDestination,
+    (destination, placement): (&SaveDestination, Option<Arc<CollectPlacement>>),
     cancel: &Arc<AtomicBool>,
     shared: &Mutex<ImportProgress>,
-    placement: Option<Arc<CollectPlacement>>,
 ) -> ImportReport {
     let library_id = inner.info.id.clone();
     let mut report = ImportReport::default();

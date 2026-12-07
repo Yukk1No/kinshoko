@@ -88,8 +88,10 @@ CREATE INDEX IF NOT EXISTS collect_placement_request ON collect_placement(reques
 
 /// 这张图此刻在不在这个文件夹里。
 pub(super) fn in_folder(conn: &Connection, folder: &str, image_id: &str) -> rusqlite::Result<bool> {
-    conn.prepare_cached("SELECT EXISTS (SELECT 1 FROM folder_member WHERE folder_id=?1 AND image_id=?2)")?
-        .query_row([folder, image_id], |row| row.get(0))
+    conn.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM folder_member WHERE folder_id=?1 AND image_id=?2)",
+    )?
+    .query_row([folder, image_id], |row| row.get(0))
 }
 
 pub(super) struct Contribution<'a> {

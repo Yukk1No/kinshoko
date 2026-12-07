@@ -15,14 +15,14 @@ use crate::library::{
 };
 use crate::{DeviceRegistry, Library, RegisteredLibrary};
 
+mod capture_destination;
 mod imports;
 mod registration;
-mod capture_destination;
 mod save_memory;
 mod writer_wait;
 
-use imports::OwnedImport;
 pub use capture_destination::{CaptureDestinationBasis, FixedCaptureDestination};
+use imports::OwnedImport;
 pub use imports::{DefinitionPublicationError, PublicationWarning};
 use writer_wait::FinishSignal;
 pub use writer_wait::{
@@ -61,7 +61,10 @@ impl fmt::Display for DeviceLibraryError {
                 root.display()
             ),
             Self::NoAvailableSaveDestination => {
-                write!(f, "没有可以直接收下截图的图库：没有登记图库，或登记的图库都不可用")
+                write!(
+                    f,
+                    "没有可以直接收下截图的图库：没有登记图库，或登记的图库都不可用"
+                )
             }
             Self::Unavailable { root, reason } => write!(
                 f,

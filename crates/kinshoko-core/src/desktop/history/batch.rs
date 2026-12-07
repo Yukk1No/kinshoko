@@ -218,7 +218,9 @@ pub(super) fn accepted(
     let (image_id, created) = match outcome {
         ImportOutcome::Imported { image_id } => (image_id, true),
         ImportOutcome::Merged { image_id } => (image_id, false),
-        ImportOutcome::ReadFailed { reason } => return Err(HistoryError::Collect(Box::new(reason))),
+        ImportOutcome::ReadFailed { reason } => {
+            return Err(HistoryError::Collect(Box::new(reason)));
+        }
         // 回收站里的同一内容保持删除状态；其余（Eagle 专用结果、空文件、不认识的格式）没收下。
         _ => return Err(HistoryError::NotAccepted),
     };

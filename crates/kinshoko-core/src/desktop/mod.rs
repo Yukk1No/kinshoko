@@ -27,16 +27,16 @@ mod types;
 mod veil;
 
 pub use capture::{CaptureDraft, CaptureError, CaptureOutcome, CaptureSelection, CaptureSurface};
-pub use edge::{DeskPin, EdgeHide, PEEK_SLACK, PinMove, SLIVER, Toggle};
 pub use collect_receipt::{
     CaptureCollectItem, CaptureCollectReceipt, CollectLedger, CollectLedgerClaim, CollectLedgerRun,
     LedgerKey, PlaceLabelParts, ReceiptItem,
 };
+pub use edge::{DeskPin, EdgeHide, PEEK_SLACK, PinMove, SLIVER, Toggle};
 pub use history::{
-    CaptureBatch, CaptureCollection, CaptureEntry, CaptureHistory, CaptureLease, CollectedCapture,
-    CollectedBatch, CollectedCaptureDraft, CollectedItem, CollectionFact, CollectionState, DeleteReceipt, HISTORY_LIMIT,
-    HistoryError, HistorySnapshot, PreparedCapture, ReconciledHistory, UNDO_WINDOW, UndoReceipt,
-    reconcile,
+    CaptureBatch, CaptureCollection, CaptureEntry, CaptureHistory, CaptureLease, CollectedBatch,
+    CollectedCapture, CollectedCaptureDraft, CollectedItem, CollectionFact, CollectionState,
+    DeleteReceipt, HISTORY_LIMIT, HistoryError, HistorySnapshot, PreparedCapture,
+    ReconciledHistory, UNDO_WINDOW, UndoReceipt, reconcile,
 };
 pub use menu::{MenuSurface, OpenInKinshoko, PinMenu, PinMenuOpen, PinNotice, menu_surface};
 pub use motion::{PIN_EDGE, overlay_window, pin_area};

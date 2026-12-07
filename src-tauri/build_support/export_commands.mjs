@@ -38,7 +38,7 @@ function domain(path) {
   }
   if (area === "desktop") {
     if (["groups", "group_trash", "desk_commands"].includes(module)) return "groups";
-    return ["image_actions", "history_commands", "mod"].includes(module) ? "desktop" : camel(module);
+    return ["image_actions", "history_commands", "collect_commands", "mod"].includes(module) ? "desktop" : camel(module);
   }
   return ["commands", "file_drop", "run_log"].includes(area) ? "app" : camel(area);
 }

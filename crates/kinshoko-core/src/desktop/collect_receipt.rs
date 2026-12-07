@@ -125,7 +125,11 @@ impl CaptureCollectReceipt {
     }
 }
 
-fn project(entry: ReceiptItem, folders: Option<Vec<FolderRef>>, private: bool) -> CaptureCollectItem {
+fn project(
+    entry: ReceiptItem,
+    folders: Option<Vec<FolderRef>>,
+    private: bool,
+) -> CaptureCollectItem {
     match entry.item {
         CollectedItem::Collected {
             capture_id,
@@ -209,10 +213,7 @@ impl CollectLedger {
                     return Ok(CollectLedgerClaim::Done(Box::new(receipt.clone())));
                 }
                 Some((.., None)) => {
-                    state = self
-                        .settled
-                        .wait(state)
-                        .unwrap_or_else(|e| e.into_inner());
+                    state = self.settled.wait(state).unwrap_or_else(|e| e.into_inner());
                 }
             }
         }

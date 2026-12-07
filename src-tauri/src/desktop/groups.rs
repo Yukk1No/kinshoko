@@ -4,7 +4,7 @@
 //! 独立于资料库的 JSON（ADR-0002）。
 //!
 //! 截图钉图是参考组自带的截图（#270）：截图文件复制进参考组，摆到桌面上时放回截图历史再钉出；
-//! 收藏进资料库后改连收藏成的参考图（[`capture_collected`]）。
+//! 收藏进资料库后改连收藏成的参考图（[`super::collect_commands`]）。
 //!
 //! 成员按“资料库＋参考图”引用，可跨资料库：活动资料库经参考视角，其他已登记的资料库只读打开
 //! （[`crate::library::with_references`]）。资料库不可用、图已删除的成员照样按原布局钉出来，钉图上
@@ -15,49 +15,19 @@
 
 use crate::blocking;
 use crate::command_error::CommandError;
-use kinshoko_core::desktop::CollectedCapture;
 
 use kinshoko_core::reference_groups::{
     GroupSummary, ReferenceGroup, ReferenceGroupView, ReferenceGroups,
 };
 use tauri::AppHandle;
 
-use super::{AppNotice, lock, pins, publish, state};
+use super::{AppNotice, lock, publish, state};
 
 mod package;
 pub use package::*;
 
 pub(super) fn changed(app: &AppHandle) {
     publish(app, AppNotice::ReferenceGroupsChanged);
-}
-
-/// 截图收藏进了资料库（钉图菜单或截图历史的“收藏”）：截图历史记得由它而来的组内截图成员，
-/// 都改为引用收藏成的参考图（局部与摆放不变，组内那份截图删除）；桌面上来自这些成员的截图钉图
-/// 也改连，不论它显示的是哪条截图历史条目。
-/// 钉图早已关掉、截图在几个参考组里都一样。只转换这次改连成功的成员的钉图；没改连的写进运行日志。
-pub fn capture_collected(app: &AppHandle, capture_id: &str, collected: &CollectedCapture) {
-    let done = super::desk_commands::with_desk(app, |desk, history| {
-        desk.collected(history, capture_id, collected)
-    });
-    let done = match done {
-        Ok(done) => done,
-        Err(e) => {
-            crate::run_log::warn("桌面上的参考组未改连到收藏的参考图", e);
-            return;
-        }
-    };
-    for failed in &done.report.failed {
-        crate::run_log::warn(
-            "参考组成员未改连到收藏的参考图",
-            format!(
-                "参考组 {} 成员 {}：{}",
-                failed.member.group_id, failed.member.member_id, failed.reason
-            ),
-        );
-    }
-    let converted: Vec<String> = done.converted.iter().map(|p| p.id.clone()).collect();
-    pins::converted_to_references(app, &converted);
-    changed(app);
 }
 
 /// 本设备的参考组，最近保存的在前；读不懂的文件也列出并说明原因。

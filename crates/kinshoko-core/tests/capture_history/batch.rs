@@ -162,13 +162,16 @@ fn a_capture_whose_content_is_in_the_trash_is_not_reported_as_collected() {
         .unwrap();
 
     let destination = unassigned(&f.library);
-    let items = collect(&mut f, &[capture.clone()], &destination, "回收");
+    let items = collect(&mut f, std::slice::from_ref(&capture), &destination, "回收");
 
     assert_eq!(
         failed(&items[0]),
         serde_json::json!({"code": "collectFailed", "cause": {"code": "captureNotAccepted"}})
     );
-    assert!(f.library.image(&image).unwrap().deleted_at.is_some(), "仍在回收站");
+    assert!(
+        f.library.image(&image).unwrap().deleted_at.is_some(),
+        "仍在回收站"
+    );
     // 旧的单项收藏走同一判断。
     let single = f.history.collect(&capture, &f.library).unwrap_err();
     assert!(matches!(single, HistoryError::NotAccepted));
@@ -196,7 +199,7 @@ fn a_merge_into_an_image_already_in_a_folder_reports_that_folder() {
         .wait();
 
     let destination = unassigned(&f.library);
-    let items = collect(&mut f, &[capture.clone()], &destination, "合并");
+    let items = collect(&mut f, std::slice::from_ref(&capture), &destination, "合并");
     let (reference, created, placement) = collected(&items[0]);
     let (reference, placement) = (reference.clone(), placement.to_owned());
     assert!(!created);
@@ -263,7 +266,9 @@ fn an_explicit_folder_records_that_this_collection_added_the_folder() {
 fn an_entry_deleted_during_import_is_not_brought_back() {
     let mut f = fixture();
     let capture = f.history.add(&shot(10, 4, 6, None)).unwrap().id;
-    let (batch, early) = f.history.prepare_collect_batch(std::slice::from_ref(&capture));
+    let (batch, early) = f
+        .history
+        .prepare_collect_batch(std::slice::from_ref(&capture));
     assert!(early.is_empty());
     f.history.delete(&capture).unwrap();
     let imported = batch

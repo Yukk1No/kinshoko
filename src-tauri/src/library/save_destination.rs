@@ -27,6 +27,40 @@ fn with_fixed_library<R: Runtime, T>(
     action(library)
 }
 
+/// 截图收藏固定一次目标（#149）：显式目标只核对，缺省按截图收藏的记忆与登记顺序解析。
+/// 与 [`with_fixed_library`] 同样在切换锁下短取登记表，交回按身份核对过的独立句柄。
+pub fn fixed_capture_destination<R: Runtime>(
+    app: &AppHandle<R>,
+    explicit: Option<&SaveDestination>,
+) -> Result<kinshoko_core::FixedCaptureDestination, CommandError> {
+    let state = app.state::<LibraryState>();
+    let _transition = state.session.transition();
+    let fixed = with_libraries(&state, |device| device.capture_destination(explicit))?;
+    state.configure_library(&fixed.library);
+    Ok(fixed)
+}
+
+/// 收藏的内容已提交：发布它带来的定义并通知界面。定义发布失败时内容仍在，由调用方作为警告公开。
+pub fn publish_collected<R: Runtime>(
+    app: &AppHandle<R>,
+    library: &Library,
+) -> Result<(), CommandError> {
+    publish_saved(app, library)
+}
+
+/// 显式收藏成功后记下截图收藏的目标（#149）；按登记身份复核，库刚被取消登记时不记。
+/// 返回写后的全部记忆。
+pub fn remember_capture_destination<R: Runtime>(
+    app: &AppHandle<R>,
+    destination: &SaveDestination,
+) -> Result<kinshoko_core::SaveMemory, CommandError> {
+    let state = app.state::<LibraryState>();
+    with_libraries(&state, |device| {
+        device.remember_capture_destination(destination)?;
+        Ok(device.save_memory())
+    })
+}
+
 /// 导入（文件、参考组包）到哪里：没给保存目标时是资料库的根；给了就必须属于这个资料库。
 pub fn import_destination(
     library_id: String,
@@ -68,13 +102,6 @@ pub fn with_destination<R: Runtime, T>(
     f: impl FnOnce(&Library) -> Result<T, CommandError>,
 ) -> Result<T, CommandError> {
     save(app, destination, false, f)
-}
-pub fn with_destination_published<R: Runtime, T>(
-    app: &AppHandle<R>,
-    destination: &SaveDestination,
-    f: impl FnOnce(&Library) -> Result<T, CommandError>,
-) -> Result<T, CommandError> {
-    save(app, destination, true, f)
 }
 pub(super) fn publish_saved<R: Runtime>(
     app: &AppHandle<R>,

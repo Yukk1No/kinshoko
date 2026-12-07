@@ -1,5 +1,6 @@
 // Generated from the Rust IPC contract. Do not edit.
 import { bind, type Command } from "./client";
+import type { CaptureCollectReceipt } from "../CaptureCollectReceipt";
 import type { CaptureEntry } from "../CaptureEntry";
 import type { CollectedCapture } from "../CollectedCapture";
 import type { DeleteReceipt } from "../DeleteReceipt";
@@ -15,6 +16,7 @@ export type DesktopCommands = {
   clipboard_has_image: Command<"desktop", NoArgs, boolean>;
   close_desktop_menu: Command<"desktop", { generation: number }, null>;
   collect_capture: Command<"desktop", { id: string; destination: SaveDestination }, CollectedCapture>;
+  collect_captures: Command<"desktop", { ids: Array<string>; destination?: SaveDestination | null; requestId: string }, CaptureCollectReceipt>;
   copy_capture: Command<"desktop", { id: string }, null>;
   copy_reference_image: Command<"desktop", { libraryId: string; imageId: string }, null>;
   delete_capture: Command<"desktop", { id: string }, null>;
@@ -39,6 +41,7 @@ export const desktop = {
   clipboardHasImage: call("clipboard_has_image"),
   closeDesktopMenu: call("close_desktop_menu"),
   collectCapture: call("collect_capture"),
+  collectCaptures: call("collect_captures"),
   copyCapture: call("copy_capture"),
   copyReferenceImage: call("copy_reference_image"),
   deleteCapture: call("delete_capture"),
