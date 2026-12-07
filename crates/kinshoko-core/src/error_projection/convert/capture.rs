@@ -10,6 +10,7 @@ project_error!(HistoryError as E {
     map {
         E::Collect(cause) => Self::CollectFailed { cause: Box::new(cause.kind) },
         E::NotAccepted => Self::CollectFailed { cause: Box::new(Self::CaptureNotAccepted) },
+        E::RequestReused => Self::SaveTargetMismatch,
     }
 });
 

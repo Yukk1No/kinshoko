@@ -110,6 +110,8 @@ pub(super) struct ImportContext {
     pub(super) decoding: Mutex<()>,
     /// 任务的取消标记；等解码预算时据此放弃（参考组包导入逐张同步进行，没有）。
     pub(super) cancel: Option<Arc<AtomicBool>>,
+    /// 截图收藏（#149）：在提交事务里一起登记每项的放置。
+    pub(super) placement: Option<Arc<CollectPlacement>>,
 }
 
 /// 合并项提交时若要重新暂存，从哪里取字节。普通文件与 Eagle 条目重读原文件，不在等待提交时占着内存；
@@ -346,6 +348,7 @@ pub(super) fn prepare(
         destination: context.destination.clone(),
         task_created_images: context.task_created_images.clone(),
         cancel: context.cancel.clone(),
+        placement: context.placement.clone(),
     };
 
     // 在暂存前快速跳过；事务提交时再次核对，覆盖导入与永久删除并发的情况。

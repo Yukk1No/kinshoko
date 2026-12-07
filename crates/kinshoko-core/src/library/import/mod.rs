@@ -30,6 +30,9 @@ use super::{
     Error, Inner, ORIGINALS_DIR, STAGING_DIR, SaveDestination, SubscriptionPage, eagle, fault,
     now_ms, package, save, subscription_import, tags,
 };
+use super::placement::{self, CollectPlacement};
+mod receiving;
+use receiving::ReceivingFolder;
 use super::{colour, thumbnail};
 use crate::fidelity::ColourDescription;
 use crate::fidelity::budget::{self, BudgetPermit, MemoryBudget};
@@ -155,7 +158,7 @@ pub(super) fn start_to(
 ) -> ImportTask {
     // 任务开始前登记保存文件夹，结束（含中途出错）时撤下：期间删除这个文件夹会被拒绝。
     let receiving = ReceivingFolder::enter(&inner, destination.folder_id.clone());
-    spawn(inner, source, options, destination, receiving)
+    spawn(inner, source, options, destination, receiving, None)
 }
 
 /// 先核对保存位置再开始：核对与登记在删除文件夹用的同一把锁里一起做（见 `folders::delete`），
@@ -167,7 +170,25 @@ pub(super) fn start_validated(
     destination: SaveDestination,
 ) -> Result<ImportTask, Error> {
     let receiving = ReceivingFolder::enter_validated(&inner, &destination)?;
-    Ok(spawn(inner, source, options, destination, receiving))
+    Ok(spawn(inner, source, options, destination, receiving, None))
+}
+
+/// 截图收藏（#149）：同 [`start_validated`]，并在提交事务里登记每项的放置。
+pub(super) fn start_placed(
+    inner: Arc<Inner>,
+    source: ImportSource,
+    destination: SaveDestination,
+    placement: CollectPlacement,
+) -> Result<ImportTask, Error> {
+    let receiving = ReceivingFolder::enter_validated(&inner, &destination)?;
+    Ok(spawn(
+        inner,
+        source,
+        ImportOptions::default(),
+        destination,
+        receiving,
+        Some(Arc::new(placement)),
+    ))
 }
 
 fn spawn(
@@ -176,6 +197,7 @@ fn spawn(
     options: ImportOptions,
     destination: SaveDestination,
     receiving: ReceivingFolder,
+    placement: Option<Arc<CollectPlacement>>,
 ) -> ImportTask {
     let id = uuid::Uuid::new_v4().simple().to_string();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -196,6 +218,7 @@ fn spawn(
                     &destination,
                     &cancel,
                     &progress,
+                    placement,
                 );
                 let mut stages = STAGES.with(|stages| *stages.borrow());
                 stages.total = start.elapsed();
@@ -211,49 +234,6 @@ fn spawn(
     }
 }
 
-/// 一个导入任务对保存文件夹的登记；撤下时只去掉自己那一项（同一文件夹可能有几个任务）。
-struct ReceivingFolder {
-    inner: Arc<Inner>,
-    folder: Option<String>,
-}
-
-impl ReceivingFolder {
-    fn enter(inner: &Arc<Inner>, folder: Option<String>) -> Self {
-        if let Some(folder) = &folder {
-            inner.receiving_folders().push(folder.clone());
-        }
-        Self {
-            inner: inner.clone(),
-            folder,
-        }
-    }
-
-    /// 在登记表的锁里核对保存位置并登记：与删除文件夹（核对到提交都持有这把锁）不会交错。
-    fn enter_validated(inner: &Arc<Inner>, destination: &SaveDestination) -> Result<Self, Error> {
-        let mut folders = inner.receiving_folders();
-        save::validate(inner, destination)?;
-        if let Some(folder) = &destination.folder_id {
-            folders.push(folder.clone());
-        }
-        drop(folders);
-        Ok(Self {
-            inner: inner.clone(),
-            folder: destination.folder_id.clone(),
-        })
-    }
-}
-
-impl Drop for ReceivingFolder {
-    fn drop(&mut self) {
-        if let Some(folder) = &self.folder {
-            let mut folders = self.inner.receiving_folders();
-            if let Some(at) = folders.iter().position(|f| f == folder) {
-                folders.swap_remove(at);
-            }
-        }
-    }
-}
-
 fn run(
     inner: &Inner,
     task_id: &str,
@@ -262,6 +242,7 @@ fn run(
     destination: &SaveDestination,
     cancel: &Arc<AtomicBool>,
     shared: &Mutex<ImportProgress>,
+    placement: Option<Arc<CollectPlacement>>,
 ) -> ImportReport {
     let library_id = inner.info.id.clone();
     let mut report = ImportReport::default();
@@ -311,6 +292,7 @@ fn run(
             task_created_images: Arc::clone(&created),
             decoding: Mutex::new(()),
             cancel: Some(cancel.clone()),
+            placement: placement.clone(),
         })
         .collect();
     // 读取、解码校验、哈希、暂存与生成占位图互不依赖，由几个工作线程并行做（#120）；

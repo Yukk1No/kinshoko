@@ -6,6 +6,8 @@
 mod group_fixture;
 use group_fixture::GroupFixture;
 
+#[path = "capture_history/batch.rs"]
+mod batch;
 #[path = "capture_history/collect_errors.rs"]
 mod collect_errors;
 #[path = "capture_history/collection.rs"]

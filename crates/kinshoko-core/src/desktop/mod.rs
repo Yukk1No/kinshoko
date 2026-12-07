@@ -13,6 +13,7 @@
 //! - [`pin_colour`]：钉图上传给 GPU 的像素与到显示器的查找表（ADR 0014）。
 
 mod capture;
+mod collect_receipt;
 mod edge;
 pub mod frame;
 mod history;
@@ -27,9 +28,13 @@ mod veil;
 
 pub use capture::{CaptureDraft, CaptureError, CaptureOutcome, CaptureSelection, CaptureSurface};
 pub use edge::{DeskPin, EdgeHide, PEEK_SLACK, PinMove, SLIVER, Toggle};
+pub use collect_receipt::{
+    CaptureCollectItem, CaptureCollectReceipt, CollectLedger, CollectLedgerClaim, CollectLedgerRun,
+    LedgerKey, PlaceLabelParts, ReceiptItem,
+};
 pub use history::{
-    CaptureCollection, CaptureEntry, CaptureHistory, CaptureLease, CollectedCapture,
-    CollectedCaptureDraft, CollectionFact, CollectionState, DeleteReceipt, HISTORY_LIMIT,
+    CaptureBatch, CaptureCollection, CaptureEntry, CaptureHistory, CaptureLease, CollectedCapture,
+    CollectedBatch, CollectedCaptureDraft, CollectedItem, CollectionFact, CollectionState, DeleteReceipt, HISTORY_LIMIT,
     HistoryError, HistorySnapshot, PreparedCapture, ReconciledHistory, UNDO_WINDOW, UndoReceipt,
     reconcile,
 };

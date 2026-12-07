@@ -39,6 +39,7 @@ fn a_merge_whose_original_is_deleted_before_its_turn_is_staged_again() {
         task_created_images: Arc::default(),
         decoding: Mutex::new(()),
         cancel: None,
+        placement: None,
     };
     // 准备时同库已有这份内容：判定为合并，不暂存。
     let prepared = prepare_file(inner, &png, ImportOptions::default(), &context);

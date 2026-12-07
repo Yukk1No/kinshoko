@@ -143,6 +143,7 @@ pub(super) fn write_record(
         }
     };
     let image_id = outcome.image_id().expect("进库的结果都有参考图");
+    let mut source_added = false;
     let revision = if let Some(item) = &r.eagle {
         Some(eagle::commit(
             tx,
@@ -171,14 +172,43 @@ pub(super) fn write_record(
             now,
         )?)
     } else {
-        tx.prepare_cached(
-            "INSERT OR IGNORE INTO image_source (image_id, source, location, recorded_at)
+        source_added = tx
+            .prepare_cached(
+                "INSERT OR IGNORE INTO image_source (image_id, source, location, recorded_at)
          VALUES (?1, ?2, ?3, ?4)",
-        )?
-        .execute(params![image_id, SOURCE_FILE, r.location, now])?;
+            )?
+            .execute(params![image_id, SOURCE_FILE, r.location, now])?
+            > 0;
         None
     };
+    let folder = r.destination.folder_id.as_deref();
+    let folder_before = match folder {
+        Some(folder) if r.placement.is_some() => placement::in_folder(tx, folder, image_id)?,
+        _ => false,
+    };
     save::assign(tx, &r.destination, image_id)?;
+    if let Some(placed) = &r.placement
+        && let Some(placement_id) = placed.slot(&r.location)
+    {
+        let folder_added = match folder {
+            Some(folder) => !folder_before && placement::in_folder(tx, folder, image_id)?,
+            None => false,
+        };
+        placement::record(
+            tx,
+            placement::Contribution {
+                placement_id,
+                request_id: placed.request_id(),
+                location: &r.location,
+                image_id,
+                created: matches!(outcome, ImportOutcome::Imported { .. }),
+                folder_id: folder,
+                folder_added,
+                source_added,
+            },
+            now,
+        )?;
+    }
     let outcome = if was_duplicate && r.eagle.is_some() && in_trash(tx, image_id)? {
         ImportOutcome::TrashDuplicate {
             image_id: image_id.to_owned(),
