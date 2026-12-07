@@ -29,6 +29,7 @@ mod collection;
 mod commit;
 mod links;
 mod open;
+mod thumbs;
 mod undo;
 
 pub use collect::{CaptureCollection, CaptureLease, CollectedCaptureDraft};
@@ -37,6 +38,10 @@ pub use collection::{
     CollectionFact, CollectionState, HistorySnapshot, ReconciledHistory, reconcile,
 };
 use open::Index;
+pub use thumbs::{
+    CAPTURE_THUMB_PIPELINE, CaptureThumb, CaptureThumbCache, CaptureThumbError,
+    CaptureThumbRequest, parse_thumb_route,
+};
 pub use undo::{DeleteReceipt, UNDO_WINDOW, UndoReceipt};
 
 const INDEX_FILE: &str = "history.json";

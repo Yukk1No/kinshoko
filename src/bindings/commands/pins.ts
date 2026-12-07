@@ -1,12 +1,13 @@
 // Generated from the Rust IPC contract. Do not edit.
 import { bind, type Command } from "./client";
 import type { NoArgs } from "./client";
+import type { PinCaptureMode } from "../PinCaptureMode";
 import type { PinNotice } from "../PinNotice";
 import type { Region } from "../Region";
 import type { ScreenRect } from "../ScreenRect";
 
 export type PinsCommands = {
-  pin_capture: Command<"desktop", { id: string }, null>;
+  pin_capture: Command<"desktop", { id: string; mode?: PinCaptureMode | null }, null>;
   pin_clipboard: Command<"desktop", NoArgs, null>;
   pin_menu_action: Command<"desktop", { pin: string; action: string; generation: number }, PinNotice | null>;
   pin_reference: Command<"desktop", { libraryId: string; imageId: string; crop?: Region | null; shown: ScreenRect }, null>;

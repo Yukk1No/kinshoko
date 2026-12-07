@@ -60,7 +60,14 @@ pub(crate) fn on_notice(app: &AppHandle, notice: &AppNotice) {
 
 /// 冻结屏幕交出抓屏时预先编好的 BMP；历史中的截图与参考组自带的截图直接读文件，是 PNG。
 /// 两种都内嵌截取时的显示器配置文件。
-pub(super) fn capture_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
+pub(super) fn capture_response<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    path: &str,
+    query: Option<&str>,
+) -> Response<Vec<u8>> {
+    if let Some(request) = kinshoko_core::desktop::parse_thumb_route(path, query) {
+        return capture_thumb_response(app, request);
+    }
     let mut content_type = "image/png";
     let body = if let Some(token) = path.strip_prefix("screen/") {
         // 阶段名沿用 png.begin / png.end（scripts/perf/capture-timing.mjs 按名取）；
@@ -94,6 +101,52 @@ pub(super) fn capture_response(app: &AppHandle, path: &str) -> Response<Vec<u8>>
             .body(Vec::new()),
     }
     .expect("响应合法")
+}
+
+fn capture_thumb_response<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    request: Result<
+        kinshoko_core::desktop::CaptureThumbRequest,
+        kinshoko_core::desktop::CaptureThumbError,
+    >,
+) -> Response<Vec<u8>> {
+    let response = |status, bytes: Vec<u8>, content_type: Option<&str>| {
+        let mut builder = Response::builder()
+            .status(status)
+            .header(header::CACHE_CONTROL, "no-store");
+        if let Some(content_type) = content_type {
+            builder = builder.header(header::CONTENT_TYPE, content_type);
+        }
+        builder.body(bytes).expect("响应合法")
+    };
+    let request = match request {
+        Ok(request) => request,
+        Err(kinshoko_core::desktop::CaptureThumbError::BadRequest) => {
+            return response(StatusCode::BAD_REQUEST, Vec::new(), None);
+        }
+        Err(_) => return response(StatusCode::INTERNAL_SERVER_ERROR, Vec::new(), None),
+    };
+    let lease = {
+        let mut history = lock(&state(app).history);
+        if history.visible_entry(&request.capture_id).is_none() {
+            None
+        } else {
+            history.lease(&request.capture_id)
+        }
+    };
+    let Some(lease) = lease else {
+        return response(StatusCode::NOT_FOUND, Vec::new(), None);
+    };
+    match state(app).thumb_cache.serve(&lease, &request) {
+        Ok(thumb) => response(StatusCode::OK, thumb.bytes, Some(thumb.mime)),
+        Err(kinshoko_core::desktop::CaptureThumbError::BadRequest) => {
+            response(StatusCode::BAD_REQUEST, Vec::new(), None)
+        }
+        Err(e) => {
+            crate::run_log::warn("生成截图缩略图失败", e);
+            response(StatusCode::INTERNAL_SERVER_ERROR, Vec::new(), None)
+        }
+    }
 }
 
 /// 截图历史变了：通知各窗口失效重读（列表按资料库事实对账，通知不带内容）。不持历史锁调用，
@@ -182,5 +235,142 @@ mod tests {
             lock(&app.state::<Refreshes>().0).last(),
             Some(&PinRefresh::All)
         );
+    }
+    use image::RgbaImage;
+    use kinshoko_core::desktop::{CaptureEntry, CaptureHistory, Screenshot};
+    use kinshoko_core::reference_groups::{Desk, ReferenceGroups};
+
+    fn capture_fixture(
+        width: u32,
+        height: u32,
+    ) -> (tempfile::TempDir, tauri::App<MockRuntime>, CaptureEntry) {
+        let dir = tempfile::tempdir().unwrap();
+        let captures = dir.path().join("captures");
+        let mut history = CaptureHistory::open(&captures).unwrap();
+        let shot = Screenshot {
+            image: RgbaImage::from_pixel(width, height, image::Rgba([20, 80, 160, 255])),
+            icc: None,
+        };
+        let prepared = CaptureHistory::prepare(&shot).unwrap();
+        let entry = history.add_prepared(prepared).unwrap();
+        let groups = ReferenceGroups::open(&dir.path().join("groups")).unwrap();
+        let desk = Desk::open(dir.path(), groups.clone(), &mut history).unwrap();
+        let app = mock_builder()
+            .manage(crate::desktop::DesktopState::new(
+                history, desk, groups, captures,
+            ))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        (dir, app, entry)
+    }
+
+    fn no_store(response: &Response<Vec<u8>>) {
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+    }
+
+    #[test]
+    fn capture_thumb_protocol_serves_derivatives_and_rejects_bad_or_invisible_requests() {
+        let (_dir, app, entry) = capture_fixture(640, 400);
+        let app = app.handle();
+        let path = format!("{}/thumb/256", entry.id);
+        let query = format!("v={}&w=217", kinshoko_core::desktop::CAPTURE_THUMB_PIPELINE);
+        let response = capture_response(app, &path, Some(&query));
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "image/webp"
+        );
+        assert!(!response.body().is_empty());
+        no_store(&response);
+
+        for (path, query) in [
+            (path.as_str(), None),
+            (path.as_str(), Some("v=wrong&w=217")),
+            (path.as_str(), Some("v=v2&w=300")),
+            ("../thumb/256", Some(query.as_str())),
+        ] {
+            let response = capture_response(app, path, query);
+            assert_eq!(
+                response.status(),
+                StatusCode::BAD_REQUEST,
+                "{path} {query:?}"
+            );
+            no_store(&response);
+        }
+
+        let missing = "missing/thumb/256";
+        let response = capture_response(app, missing, Some(&query));
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        no_store(&response);
+
+        lock(&state(app).history).delete(&entry.id).unwrap();
+        let response = capture_response(app, &path, Some(&query));
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        no_store(&response);
+    }
+
+    #[test]
+    fn old_capture_id_route_still_serves_the_original_png() {
+        let (_dir, app, entry) = capture_fixture(640, 400);
+        let app = app.handle();
+        let response = capture_response(app, &entry.id, None);
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "image/png"
+        );
+        assert!(response.body().starts_with(b"\x89PNG\r\n\x1a\n"));
+        no_store(&response);
+    }
+    #[test]
+    fn group_capture_route_still_serves_the_members_own_png() {
+        let dir = tempfile::tempdir().unwrap();
+        let captures = dir.path().join("captures");
+        let mut history = CaptureHistory::open(&captures).unwrap();
+        let shot = Screenshot {
+            image: RgbaImage::from_pixel(12, 8, image::Rgba([20, 80, 160, 255])),
+            icc: None,
+        };
+        let entry = history
+            .add_prepared(CaptureHistory::prepare(&shot).unwrap())
+            .unwrap();
+        let groups = ReferenceGroups::open(&dir.path().join("groups")).unwrap();
+        let mut desk = Desk::open(dir.path(), groups.clone(), &mut history).unwrap();
+        let pin = SavedPin {
+            id: "pin".into(),
+            content: PinContent::Capture {
+                capture_id: entry.id.clone(),
+            },
+            crop: None,
+            width: 12,
+            height: 8,
+            placement: Placement::default(),
+            opacity: 1.0,
+            locked: false,
+            member: None,
+        };
+        let pinned = desk.pin(pin, &mut history).unwrap();
+        desk.flush().unwrap();
+        let member = pinned.pin.member.unwrap();
+        let app = mock_builder()
+            .manage(crate::desktop::DesktopState::new(
+                history, desk, groups, captures,
+            ))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let app = app.handle();
+
+        let path = format!("group/{}/{}", member.group_id, member.member_id);
+        let response = capture_response(app, &path, None);
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "image/png"
+        );
+        assert!(response.body().starts_with(b"\x89PNG\r\n\x1a\n"));
+        no_store(&response);
     }
 }

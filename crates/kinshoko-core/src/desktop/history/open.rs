@@ -122,6 +122,9 @@ impl CaptureHistory {
         let before = self.revision;
         let committed = self.commit(self.entries.clone(), self.undo.clone());
         self.remove_strays();
+        super::thumbs::remove_thumb_strays(&self.dir, |id| {
+            self.entries.iter().any(|stored| stored.id == id)
+        });
         committed?;
         Ok(self.revision != before)
     }

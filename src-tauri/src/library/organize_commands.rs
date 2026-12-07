@@ -401,6 +401,7 @@ mod tests {
             history,
             desk,
             groups.clone(),
+            dir.join("captures"),
         ));
         let writer = state
             .session

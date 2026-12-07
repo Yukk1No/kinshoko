@@ -12,6 +12,7 @@ import type { GroupSummary } from "../bindings/GroupSummary";
 import type { ReferenceGroup } from "../bindings/ReferenceGroup";
 import type { ReferenceGroupView } from "../bindings/ReferenceGroupView";
 import { testPick } from "./plugins";
+import { THUMBNAIL_MAX_WIDTH, THUMBNAIL_PIPELINE, thumbnailTier } from "../wall/thumbnailTier";
 
 /** 本设备的参考组，最近保存的在前；读不懂的文件也列出（`problem`）。 */
 export function referenceGroups(): Promise<GroupSummary[]> {
@@ -180,6 +181,16 @@ export function importReferenceGroupPackage(
 /** 截图历史中的截图或冻结屏幕（自定义协议 capture）转成 <img> 可用的 URL。 */
 export function captureUrl(address: string): string {
   return convertFileSrc("", "capture") + address;
+}
+
+/**
+ * 截图历史卡片的缩略图地址。`px` 是稳定布局的实际设备像素宽：路径里同时带取整后的档位
+ * 与这个精确宽，后端只按本机 `capture` 协议派生，id 不进入 URI host。
+ */
+export function captureThumbUrl(id: string, px: number): string {
+  const width = Math.min(THUMBNAIL_MAX_WIDTH, Math.max(1, Math.ceil(px)));
+  const tier = thumbnailTier(width);
+  return captureUrl(`${id}/thumb/${tier}?v=${THUMBNAIL_PIPELINE}&w=${width}`);
 }
 
 // ---------- 还原度门槛实验（#45） ----------

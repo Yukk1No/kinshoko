@@ -85,6 +85,7 @@ enum AlignmentAction {
     Close(String),
     Retire(String),
     Shown(String),
+    Recall(String),
     Writeback(PinSave),
 }
 
@@ -105,6 +106,7 @@ struct Window {
 struct PinAlignment {
     desired: Vec<SavedPin>,
     windows: BTreeMap<String, Window>,
+    recalls: BTreeSet<String>,
 }
 
 impl PinAlignment {
@@ -112,6 +114,7 @@ impl PinAlignment {
         PinAlignment {
             desired: Vec::new(),
             windows: BTreeMap::new(),
+            recalls: BTreeSet::new(),
         }
     }
 
@@ -119,6 +122,9 @@ impl PinAlignment {
         // 三个入口走同一份决策：意图不另开分支，最终一致性只由最新快照与窗口回报推出。
         let _ = intent;
         self.desired = desired;
+        let desired_ids: BTreeSet<&str> = self.desired.iter().map(|p| p.id.as_str()).collect();
+        self.recalls
+            .retain(|pin| desired_ids.contains(pin.as_str()));
         self.reconcile()
     }
 
@@ -143,6 +149,9 @@ impl PinAlignment {
             }
             Stage::Opening { close_after: false } => {
                 window.stage = Stage::Open;
+                if self.recalls.remove(&pin) {
+                    actions.push(AlignmentAction::Recall(pin.clone()));
+                }
                 actions.extend(self.reconcile());
             }
             _ => {}
@@ -180,6 +189,23 @@ impl PinAlignment {
         let mut actions = vec![AlignmentAction::Retire(pin)];
         actions.extend(self.reconcile());
         actions
+    }
+
+    /// 记录一次截图召回意图。已打开时立即召回；仍在打开路上时等这张窗口的 `Shown` 回报补召回。
+    /// 返回值为 `true` 表示调用方可以马上做召回动作。
+    fn note_recall(&mut self, pin: &str) -> bool {
+        if self.desired.iter().any(|p| p.id == pin)
+            && self
+                .windows
+                .get(pin)
+                .is_some_and(|window| window.stage == Stage::Open)
+        {
+            return true;
+        }
+        // 新钉图已在同一 Desk 序列里加入、但它的对齐提交还没到达时，也先记住召回；
+        // 下一次快照若已切走会把它清掉，若仍是目标就在 Shown 后补召回。
+        self.recalls.insert(pin.to_owned());
+        false
     }
 
     /// 先关掉不想要的，再打开还没有的。关闭中的同 id 等 `Closed` 之后再按快照重开。
@@ -241,6 +267,13 @@ pub(in crate::desktop) fn submit(app: &AppHandle, intent: AlignIntent) {
         lock(alignment()).submit(intent, desired)
     };
     execute(app, Some(intent), actions);
+}
+
+/// 在可见性许可里登记召回意图；窗口已打开时返回 `true`，调用方放锁后执行。
+/// 仍在打开路上的由 `Shown` 回报补一次；其间切桌或关闭会按最新快照撤掉意图。
+pub(in crate::desktop) fn note_recall(pin: &str) -> bool {
+    let _aligning = lock(&ALIGNING);
+    lock(alignment()).note_recall(pin)
 }
 
 /// 原生窗口或输入的异步回报。与入口提交走同一把串行锁，晚到的回报按最新快照收口。
@@ -314,6 +347,7 @@ fn perform(app: &AppHandle, action: AlignmentAction) {
         AlignmentAction::Open(pin) => adapter.open(pin),
         AlignmentAction::Close(pin) => adapter.close(&pin),
         AlignmentAction::Retire(pin) => super::closed(app, &pin),
+        AlignmentAction::Recall(pin) => super::recall_open(app, &pin),
         AlignmentAction::Shown(pin) => {
             if let Some(record) = lock(&state(app).pins).get_mut(&pin) {
                 record.shown = true;
