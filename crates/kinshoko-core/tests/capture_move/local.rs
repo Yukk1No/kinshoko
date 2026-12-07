@@ -200,7 +200,18 @@ fn the_same_place_counts_only_where_the_image_still_is() {
             folder_id: hands.clone(),
         },
     );
-    // 已被移出原文件夹：再换回那里时真的放回去，回执说的位置与库里一致。
-    w.run(&filed, &w.dest(&w.a, Some(&hands)), "back").unwrap();
+    // 已被移出原文件夹：再换回那里时真的放回去，回执说的位置与库里一致。这次改了库，
+    // 回执是 moved、凭据用掉，之后别的请求不能再换这条放置。
+    let back = w.run(&filed, &w.dest(&w.a, Some(&hands)), "back").unwrap();
+    assert!(matches!(back, MoveOutcome::Moved { .. }), "{back:?}");
+    assert_eq!(
+        w.folders_of(&w.a, &collected.image_id),
+        std::slice::from_ref(&hands)
+    );
+    assert!(matches!(
+        w.lib(&w.a)
+            .move_placement_within("again", &filed, &w.dest(&w.a, Some(&mine))),
+        Err(kinshoko_core::library::Error::CaptureMoveConflict)
+    ));
     assert_eq!(w.folders_of(&w.a, &collected.image_id), [hands]);
 }

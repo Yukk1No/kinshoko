@@ -49,14 +49,6 @@ impl Library {
             };
             save::validate_folder(tx, &destination)?;
             let from = p.folder_id.clone();
-            let outcome = LocalMove {
-                placement_id: placement_id.clone(),
-                image_id: p.image_id.clone(),
-                from: from.clone(),
-                to: to.clone(),
-            };
-            let sha = image_sha(tx, &p.image_id)?;
-            let detail = serde_json::to_string(&outcome).unwrap_or_default();
             // 收藏之后画师可能自己改过文件夹：只有图此刻确实还在那里，才算原位置。
             let still_there = match &to {
                 Some(folder) => crate::library::placement::in_folder(tx, folder, &p.image_id)?,
@@ -66,7 +58,16 @@ impl Library {
                     |r| r.get(0),
                 )?,
             };
-            if from == to && still_there {
+            let outcome = LocalMove {
+                placement_id: placement_id.clone(),
+                image_id: p.image_id.clone(),
+                from: from.clone(),
+                to: to.clone(),
+                changed: !(from == to && still_there),
+            };
+            let sha = image_sha(tx, &p.image_id)?;
+            let detail = serde_json::to_string(&outcome).unwrap_or_default();
+            if !outcome.changed {
                 // 原位置：图与放置都不动，只记下这个请求，换了目标的重试按它拒绝。
                 record(
                     tx,

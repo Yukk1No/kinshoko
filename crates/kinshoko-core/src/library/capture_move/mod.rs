@@ -143,6 +143,9 @@ pub struct LocalMove {
     pub image_id: String,
     pub from: Option<String>,
     pub to: Option<String>,
+    /// 这次确实改了库（换了文件夹，或把被移出的图放回原文件夹）；原位置没动时为 false。
+    #[serde(default)]
+    pub changed: bool,
 }
 
 /// 一行移动记录（重试据此回答）。
@@ -179,7 +182,7 @@ pub(super) fn placement_moved(
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM capture_move WHERE role = 'local' AND placement_id = ?1
                         AND operation_id <> ?2
-                        AND json_extract(detail, '$.from') IS NOT json_extract(detail, '$.to'))",
+                        AND json_extract(detail, '$.changed') = 1)",
         params![placement_id, operation],
         |r| r.get(0),
     )?)

@@ -322,10 +322,10 @@ impl CaptureMoves {
                 &request.destination,
             )?;
             // 原位置不动：凭据留着，还能再换。
-            if moved.from != moved.to {
+            if moved.changed {
                 self.credentials.release(&request.placement_id);
             }
-            return Ok(if moved.from == moved.to {
+            return Ok(if !moved.changed {
                 MoveOutcome::Unchanged {
                     destination: request.destination.clone(),
                     reference: old,
@@ -378,7 +378,8 @@ impl CaptureMoves {
             if folder.and_then(|f| f.as_str()) != request.destination.folder_id.as_deref() {
                 return Err(CaptureMoveError::Conflict);
             }
-            let unchanged = role == "local" && detail.get("from") == detail.get("to");
+            let unchanged =
+                role == "local" && detail.get("changed") != Some(&serde_json::Value::Bool(true));
             return Ok(Some(if unchanged {
                 MoveOutcome::Unchanged {
                     destination: request.destination.clone(),
