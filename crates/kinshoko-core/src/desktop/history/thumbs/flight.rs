@@ -3,10 +3,13 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
+use super::CaptureThumb;
+
 #[derive(Default)]
 pub(super) struct FlightOutcome {
     done: bool,
     failed: Option<String>,
+    thumb: Option<CaptureThumb>,
 }
 
 pub(super) struct Flight {
@@ -17,7 +20,7 @@ pub(super) struct Flight {
 
 pub(super) enum Lead {
     Leading(Leading),
-    Finished(Option<String>),
+    Finished(Option<String>, Option<CaptureThumb>),
 }
 
 /// 由这个线程派生；放开时（包括失败与 panic）登记撤下并唤醒等待者。
@@ -30,6 +33,14 @@ impl Leading {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .failed = Some(reason);
+    }
+
+    pub(super) fn succeeded(&self, thumb: CaptureThumb) {
+        self.0
+            .outcome
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .thumb = Some(thumb);
     }
 }
 
@@ -51,7 +62,7 @@ impl Flight {
                     .wait(outcome)
                     .unwrap_or_else(|e| e.into_inner());
             }
-            return Lead::Finished(outcome.failed.clone());
+            return Lead::Finished(outcome.failed.clone(), outcome.thumb.clone());
         }
         let flight = Arc::new(Flight {
             key,

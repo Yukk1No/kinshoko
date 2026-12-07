@@ -175,17 +175,21 @@ impl CaptureThumbCache {
         }
         let key = self.key(request);
         match Flight::lead(key) {
-            Lead::Finished(why) => {
+            Lead::Finished(why, thumb) => {
                 if let Some(why) = why {
                     return Err(CaptureThumbError::Render(why));
+                }
+                if let Some(thumb) = thumb {
+                    return Ok(thumb);
                 }
                 self.read_cached(request)?
                     .ok_or_else(|| CaptureThumbError::Render("派生图没有落盘".into()))
             }
             Lead::Leading(leading) => {
                 let generated = self.generate(lease, request);
-                if let Err(e) = &generated {
-                    leading.failed(e.to_string());
+                match &generated {
+                    Ok(thumb) => leading.succeeded(thumb.clone()),
+                    Err(e) => leading.failed(e.to_string()),
                 }
                 drop(leading);
                 generated

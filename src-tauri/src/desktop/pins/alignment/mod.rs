@@ -191,6 +191,15 @@ impl PinAlignment {
         actions
     }
 
+    /// 本次运行已经终局失败、仍在桌面状态里的钉图。它们不能当召回目标。
+    fn failed_pins(&self) -> std::collections::HashSet<String> {
+        self.windows
+            .iter()
+            .filter(|(_, window)| window.stage == Stage::Failed)
+            .map(|(pin, _)| pin.clone())
+            .collect()
+    }
+
     /// 记录一次截图召回意图。已打开时立即召回；仍在打开路上时等这张窗口的 `Shown` 回报补召回。
     /// 返回值为 `true` 表示调用方可以马上做召回动作。
     fn note_recall(&mut self, pin: &str) -> bool {
@@ -267,6 +276,13 @@ pub(in crate::desktop) fn submit(app: &AppHandle, intent: AlignIntent) {
         lock(alignment()).submit(intent, desired)
     };
     execute(app, Some(intent), actions);
+}
+
+/// 本次运行已经终局失败、仍在桌面状态里的钉图。调用方在取桌面快照之前读取，
+/// 与运行关闭标记一起作为同一轮召回裁决的排除项。
+pub(in crate::desktop) fn failed_pins() -> std::collections::HashSet<String> {
+    let _aligning = lock(&ALIGNING);
+    lock(alignment()).failed_pins()
 }
 
 /// 在可见性许可里登记召回意图；窗口已打开时返回 `true`，调用方放锁后执行。
