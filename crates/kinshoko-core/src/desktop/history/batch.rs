@@ -163,6 +163,13 @@ impl CaptureBatch {
                 )?
                 .wait();
             // 按后端自己的“路径 → 截图”表归因，不按返回数组的下标。
+            // 同一 `requestId` 重放（例如重启后重试）时，放置记录保留第一次的凭据与“这次新建”。
+            let stored: HashMap<String, (String, bool)> = library
+                .collect_placements(request_id)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|row| (row.location, (row.placement_id, row.created)))
+                .collect();
             let mut outcomes: HashMap<PathBuf, ImportOutcome> = report
                 .items
                 .into_iter()
@@ -176,6 +183,10 @@ impl CaptureBatch {
                     },
                     Some(outcome) => match accepted(library, outcome) {
                         Ok((image_id, created)) => {
+                            let (placement_id, created) = stored
+                                .get(&CollectPlacement::location_of(collection.path()))
+                                .cloned()
+                                .unwrap_or((placement_id, created));
                             let collected = CollectedCapture {
                                 library_id: library.info().id.clone(),
                                 image_id,

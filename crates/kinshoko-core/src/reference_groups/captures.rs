@@ -39,6 +39,14 @@ pub struct RelinkReport {
     pub unlink_error: Option<String>,
 }
 
+impl RelinkReport {
+    /// 这张截图的改连都已落定（#149）：没有失败的成员，关联也从截图历史去掉了。只有这样，
+    /// 这次收藏才能交出换位置用的凭据。
+    pub fn complete(&self) -> bool {
+        self.failed.is_empty() && self.unlink_error.is_none()
+    }
+}
+
 /// 没改连的成员与原因。
 #[derive(Debug, Clone, PartialEq)]
 pub struct RelinkFailure {

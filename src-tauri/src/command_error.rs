@@ -413,6 +413,24 @@ mod desktop {
                     "删除已不能撤销".to_owned()
                 )
             );
+            // 同一次收藏请求换了截图或目标（#149）。
+            assert_eq!(
+                wire(CommandError::from(HistoryError::RequestReused)),
+                (
+                    serde_json::json!({ "code": "saveTargetMismatch" }),
+                    "同一次收藏请求换了截图或保存目标".to_owned()
+                )
+            );
+            // 直存截图没有能写的图库（#149）：不同于“还没有图库”。
+            assert_eq!(
+                wire(CommandError::from(
+                    kinshoko_core::DeviceLibraryError::NoAvailableSaveDestination
+                )),
+                (
+                    serde_json::json!({ "code": "noAvailableSaveDestination" }),
+                    "没有可以直接收下截图的图库：没有登记图库，或登记的图库都不可用".to_owned()
+                )
+            );
         }
 
         #[test]

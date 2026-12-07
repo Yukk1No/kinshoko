@@ -188,7 +188,10 @@ fn relink(
     for (capture, result) in results {
         match result {
             Ok(done) => {
-                let complete = done.report.failed.is_empty();
+                let complete = done.report.complete();
+                if let Some(error) = &done.report.unlink_error {
+                    crate::run_log::warn("参考组已改连，但截图历史没去掉关联", error);
+                }
                 for failed in done.report.failed {
                     crate::run_log::warn(
                         "参考组成员未改连到收藏的参考图",

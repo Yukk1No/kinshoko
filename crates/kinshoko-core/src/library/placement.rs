@@ -34,6 +34,11 @@ impl CollectPlacement {
         }
     }
 
+    /// 原图位置在放置记录里的写法。
+    pub fn location_of(path: &Path) -> String {
+        location(path)
+    }
+
     pub fn request_id(&self) -> &str {
         &self.request_id
     }
@@ -84,7 +89,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS collect_placement (
     members      TEXT,
     recorded_at  INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS collect_placement_request ON collect_placement(request_id);";
+CREATE UNIQUE INDEX IF NOT EXISTS collect_placement_request ON collect_placement(request_id, location);";
 
 /// 这张图此刻在不在这个文件夹里。
 pub(super) fn in_folder(conn: &Connection, folder: &str, image_id: &str) -> rusqlite::Result<bool> {
@@ -105,7 +110,8 @@ pub(super) struct Contribution<'a> {
     pub(super) source_added: bool,
 }
 
-/// 在导入的同一事务里登记一项放置。同一 `placementId` 重放时保留第一次的记录。
+/// 在导入的同一事务里登记一项放置。同一次收藏（`requestId`）对同一原图重放时保留第一次的记录：
+/// 重启后用同一 `requestId` 重试，拿回的仍是第一次的 `placementId` 与“这次新建”。
 pub(super) fn record(conn: &Connection, c: Contribution<'_>, now: i64) -> rusqlite::Result<()> {
     conn.prepare_cached(
         "INSERT OR IGNORE INTO collect_placement (placement_id, request_id, location, image_id,

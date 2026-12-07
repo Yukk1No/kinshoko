@@ -6,7 +6,9 @@ use kinshoko_core::desktop::{
     CollectedCapture, CollectedItem, HistoryError, PlaceLabelParts, ReceiptItem,
 };
 use kinshoko_core::error_projection::ErrorKind;
-use kinshoko_core::library::{FolderRef, ImageEdit, ImportSource, SaveDestination};
+use kinshoko_core::library::{
+    ContentRating, FactSource, FolderRef, ImageEdit, ImportSource, RatingFact, SaveDestination,
+};
 
 use super::shot;
 
@@ -103,7 +105,9 @@ fn a_batch_keeps_request_order_and_two_captures_with_the_same_bytes_share_one_im
     ];
 
     let destination = unassigned(&f.library);
+    let before = f.history.revision();
     let items = collect(&mut f, &ids, &destination, "请求-1");
+    assert_eq!(f.history.revision(), before + 1, "整批只提交一次历史");
 
     let order: Vec<&str> = items.iter().map(CollectedItem::capture_id).collect();
     assert_eq!(order, [other.as_str(), &a, "不在历史里", &same]);
@@ -127,6 +131,8 @@ fn a_batch_keeps_request_order_and_two_captures_with_the_same_bytes_share_one_im
         (first.image_id.as_str(), first_created, true)
     );
     assert_eq!(placements.iter().filter(|row| row.created).count(), 2);
+    let candidates = f.history.snapshot().candidates();
+    assert!(candidates.contains(first), "历史记下了收藏成的参考图");
     // 一次历史提交记下每张截图收藏成的参考图。
     for id in [&a, &same] {
         assert!(
@@ -356,4 +362,95 @@ fn retrying_a_request_returns_the_same_receipt_and_a_changed_request_is_refused(
         ledger.claim("同一次", (vec!["b".to_owned()], None)),
         Err(HistoryError::RequestReused)
     ));
+}
+
+/// 同一 `requestId` 重放（重启后进程内账本已空）：拿回第一次的凭据与“这次新建”，不另记一份。
+#[test]
+fn replaying_a_request_keeps_its_first_placement() {
+    let mut f = fixture();
+    let capture = f.history.add(&shot(12, 9, 8, None)).unwrap().id;
+    let destination = unassigned(&f.library);
+    let first = collect(&mut f, std::slice::from_ref(&capture), &destination, "重放");
+    let again = collect(&mut f, std::slice::from_ref(&capture), &destination, "重放");
+    let (one, created, placement) = collected(&first[0]);
+    let (two, created_again, placement_again) = collected(&again[0]);
+    assert_eq!(
+        (one, created, placement),
+        (two, created_again, placement_again)
+    );
+    assert!(created);
+    assert_eq!(f.library.collect_placements("重放").unwrap().len(), 1);
+    // 另一次动作合并到同一张图：自己的记录写明不是新建。
+    let other = collect(
+        &mut f,
+        std::slice::from_ref(&capture),
+        &destination,
+        "另一次",
+    );
+    assert!(!collected(&other[0]).1);
+}
+
+/// 真实的安全视角：合并到被挡住的成人图时只给受保护摘要；安全模式下新收的截图照常可见。
+#[test]
+fn a_merge_into_a_sealed_image_is_protected_under_the_real_safe_lens() {
+    let mut f = fixture();
+    f.library.set_safe_mode(false);
+    let sealed = f.history.add(&shot(14, 9, 9, None)).unwrap().id;
+    let copy = f._dir.path().join("sealed.png");
+    std::fs::copy(f.history.file(&sealed).unwrap(), &copy).unwrap();
+    let image = f
+        .library
+        .import(ImportSource { paths: vec![copy] })
+        .wait()
+        .items[0]
+        .outcome
+        .image_id()
+        .unwrap()
+        .to_owned();
+    f.library
+        .replace_source_rating(
+            &FactSource::model("test"),
+            &image,
+            Some(RatingFact {
+                rating: ContentRating::Explicit,
+                score: Some(0.9),
+            }),
+        )
+        .unwrap();
+    f.library.set_safe_mode(true);
+    let fresh = f.history.add(&shot(14, 9, 10, None)).unwrap().id;
+    let destination = unassigned(&f.library);
+    let receipt = |f: &mut Fixture, ids: &[String], request: &str| {
+        let items = collect(f, ids, &destination, request);
+        let library = &f.library;
+        CaptureCollectReceipt::assemble(
+            request.into(),
+            destination.clone(),
+            PlaceLabelParts::default(),
+            items
+                .into_iter()
+                .map(|item| ReceiptItem { item, ready: true })
+                .collect(),
+            |collected| library.image(&collected.image_id).ok().map(|d| d.folders),
+        )
+    };
+
+    let alone = receipt(&mut f, std::slice::from_ref(&fresh), "新图");
+    assert!(!alone.private_summary);
+    assert!(matches!(
+        alone.items[0],
+        CaptureCollectItem::Imported { .. }
+    ));
+
+    let mixed = receipt(&mut f, &[fresh.clone(), sealed.clone()], "混合");
+    assert!(mixed.private_summary);
+    let json = serde_json::to_string(&mixed).unwrap();
+    assert!(!json.contains(&image), "回执里不出现被挡住的参考图身份");
+    assert!(
+        mixed
+            .items
+            .iter()
+            .all(|item| matches!(item, CaptureCollectItem::Protected { .. })),
+        "成功项都只给受保护摘要，不能靠数量相减认出是哪张"
+    );
 }

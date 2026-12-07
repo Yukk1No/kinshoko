@@ -371,3 +371,45 @@ fn a_pinned_capture_hidden_from_history_is_also_applied_when_the_group_comes_bac
     assert_eq!(report.relinked, vec![member(&group)]);
     assert!(matches!(desk.source(&group), MemberSource::Library { .. }));
 }
+
+/// 成批收藏（#149）：两张截图各在自己的参考组里，一次导入后各自改连；改连失败的那张不算落定，
+/// 不能交出换位置的凭据，关联留着下次再试。
+#[test]
+fn a_batch_relinks_each_capture_and_only_a_fully_relinked_one_is_complete() {
+    let mut desk = Desk::new();
+    let first = desk.history.add(&shot(20)).unwrap();
+    let second = desk.history.add(&shot(21)).unwrap();
+    let a = desk.keep_in_new_group("甲", &first.id);
+    let b = desk.keep_in_new_group("乙", &second.id);
+    let b_file = desk.group_file(&b);
+    let bytes = make_unreadable(&b_file);
+
+    let ids = [first.id.clone(), second.id.clone()];
+    let (batch, early) = desk.history.prepare_collect_batch(&ids);
+    assert!(early.is_empty());
+    let destination = kinshoko_core::library::SaveDestination {
+        library_id: desk.library.info().id.clone(),
+        folder_id: None,
+    };
+    let imported = batch.import(&desk.library, &destination, "成批").unwrap();
+    let (items, failure) = desk.history.finish_collect_batch(imported);
+    assert!(failure.is_none());
+    let reports: Vec<(String, RelinkReport)> = items
+        .iter()
+        .map(|item| match item {
+            kinshoko_core::desktop::CollectedItem::Collected {
+                capture_id,
+                collected,
+                ..
+            } => (capture_id.clone(), desk.relink(capture_id, collected)),
+            other => panic!("应收藏成功：{other:?}"),
+        })
+        .collect();
+
+    assert_eq!(reports[0].0, first.id);
+    assert_eq!(reports[0].1.relinked, vec![member(&a)]);
+    assert!(reports[0].1.complete());
+    assert!(!reports[1].1.complete(), "乙读不了，这张没落定");
+    assert_eq!(desk.history.linked_members(&second.id), vec![member(&b)]);
+    make_readable(&b_file, &bytes);
+}
