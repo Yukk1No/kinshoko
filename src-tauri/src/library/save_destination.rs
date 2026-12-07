@@ -40,6 +40,20 @@ pub fn fixed_capture_destination<R: Runtime>(
     Ok(fixed)
 }
 
+/// 按此刻的安全视角读这个资料库（#149 收藏回执的投影）：在切换锁下按登记身份取句柄并配置视角。
+pub fn viewing_library<R: Runtime>(
+    app: &AppHandle<R>,
+    library_id: &str,
+) -> Result<Arc<Library>, CommandError> {
+    fixed_library(
+        app,
+        &SaveDestination {
+            library_id: library_id.to_owned(),
+            folder_id: None,
+        },
+    )
+}
+
 /// 收藏的内容已提交：发布它带来的定义并通知界面。定义发布失败时内容仍在，由调用方作为警告公开。
 pub fn publish_collected<R: Runtime>(
     app: &AppHandle<R>,

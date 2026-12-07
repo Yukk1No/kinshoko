@@ -28,8 +28,8 @@ mod veil;
 
 pub use capture::{CaptureDraft, CaptureError, CaptureOutcome, CaptureSelection, CaptureSurface};
 pub use collect_receipt::{
-    CaptureCollectItem, CaptureCollectReceipt, CollectLedger, CollectLedgerClaim, CollectLedgerRun,
-    LedgerKey, PlaceLabelParts, ReceiptItem,
+    CaptureCollectItem, CaptureCollectReceipt, CollectFacts, CollectLedger, CollectLedgerClaim,
+    CollectLedgerRun, LedgerKey, PlaceLabelParts, ReceiptItem,
 };
 pub use edge::{DeskPin, EdgeHide, PEEK_SLACK, PinMove, SLIVER, Toggle};
 pub use history::{

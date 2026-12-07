@@ -9,8 +9,8 @@ use std::sync::LazyLock;
 
 use kinshoko_core::CaptureDestinationBasis;
 use kinshoko_core::desktop::{
-    CaptureCollectReceipt, CollectLedger, CollectLedgerClaim, CollectedCapture, CollectedItem,
-    GroupMemberRef, PlaceLabelParts, ReceiptItem,
+    CaptureCollectReceipt, CollectFacts, CollectLedger, CollectLedgerClaim, CollectedCapture,
+    CollectedItem, GroupMemberRef, PlaceLabelParts, ReceiptItem,
 };
 use kinshoko_core::error_projection::Failure;
 use kinshoko_core::library::{FolderNode, SaveDestination};
@@ -21,7 +21,7 @@ use crate::blocking;
 use crate::command_error::CommandError;
 use crate::library;
 
-/// 进程内最近几次收藏的回执，供同一 `requestId` 的重试。
+/// 进程内最近几次收藏的事实，供同一 `requestId` 的重试；交出前都按当前安全视角投影。
 static LEDGER: LazyLock<CollectLedger> = LazyLock::new(CollectLedger::default);
 
 /// 成批收藏截图。`destination` 缺省为直存；`requestId` 是这次用户动作的标识。
@@ -32,7 +32,11 @@ pub(super) async fn collect_captures(
     destination: Option<SaveDestination>,
     request_id: String,
 ) -> Result<CaptureCollectReceipt, CommandError> {
-    blocking::command(move || collect(&app, ids, destination, &request_id).map(|(r, _)| r)).await
+    blocking::command(move || {
+        let facts = collect(&app, ids, destination, &request_id)?;
+        Ok(receipt(&app, &facts))
+    })
+    .await
 }
 
 /// 旧入口：收藏一张截图到画师选定的位置（截图历史的“收藏到…”、钉图菜单转来的请求）。
@@ -44,16 +48,11 @@ pub(super) async fn collect_capture(
 ) -> Result<CollectedCapture, CommandError> {
     blocking::command(move || {
         let request = uuid::Uuid::new_v4().simple().to_string();
-        let (receipt, mut collected) =
-            collect(&app, vec![id.clone()], Some(destination), &request)?;
-        if let Some(index) = collected.iter().position(|(capture, _)| *capture == id) {
-            return Ok(collected.swap_remove(index).1);
+        let facts = collect(&app, vec![id.clone()], Some(destination), &request)?;
+        if let Some((_, reference)) = facts.collected().into_iter().find(|(c, _)| *c == id) {
+            return Ok(reference);
         }
-        let failure = receipt.items.into_iter().find_map(|item| match item {
-            kinshoko_core::desktop::CaptureCollectItem::Failed { error, .. } => Some(error),
-            _ => None,
-        });
-        Err(match failure {
+        Err(match facts.first_failure() {
             Some(failure) => CommandError::new(failure.kind.clone(), failure.to_string()),
             None => kinshoko_core::desktop::HistoryError::NotAccepted.into(),
         })
@@ -63,17 +62,26 @@ pub(super) async fn collect_capture(
 
 type Collected = Vec<(String, CollectedCapture)>;
 
+/// 按此刻的安全视角把事实投影成回执：首次与重试都走这里。资料库此刻打不开时一律给受保护的摘要。
+fn receipt(app: &AppHandle, facts: &CollectFacts) -> CaptureCollectReceipt {
+    let library = library::viewing_library(app, &facts.destination.library_id).ok();
+    facts.receipt(|collected| {
+        let library = library.as_ref()?;
+        (library.info().id == collected.library_id)
+            .then(|| library.image(&collected.image_id).ok())
+            .flatten()
+            .map(|detail| detail.folders)
+    })
+}
+
 fn collect(
     app: &AppHandle,
     ids: Vec<String>,
     explicit: Option<SaveDestination>,
     request_id: &str,
-) -> Result<(CaptureCollectReceipt, Collected), CommandError> {
+) -> Result<CollectFacts, CommandError> {
     let run = match LEDGER.claim(request_id, (ids.clone(), explicit.clone()))? {
-        CollectLedgerClaim::Done(receipt) => {
-            let collected = collected_of(&receipt);
-            return Ok((*receipt, collected));
-        }
+        CollectLedgerClaim::Done(facts) => return Ok(*facts),
         CollectLedgerClaim::Run(run) => run,
     };
     let fixed = library::fixed_capture_destination(app, explicit.as_ref())?;
@@ -132,30 +140,24 @@ fn collect(
         })
         .collect();
     let place = place_label(&library, &destination);
-    let mut receipt = CaptureCollectReceipt::assemble(
+    let mut facts = CollectFacts::new(
         request_id.to_owned(),
         destination.clone(),
         place,
         receipt_items,
-        |collected| {
-            library
-                .image(&collected.image_id)
-                .ok()
-                .map(|detail| detail.folders)
-        },
     );
     if fixed.basis == CaptureDestinationBasis::Explicit && !collected.is_empty() {
         match library::remember_capture_destination(app, &destination) {
-            Ok(memory) => receipt.memory = Some(memory),
+            Ok(memory) => facts.memory = Some(memory),
             Err(error) => {
                 crate::run_log::warn("截图已收藏，但没记住这次的位置", &error);
                 warnings.push(warning(error));
             }
         }
     }
-    receipt.warnings = warnings;
-    run.finish(&receipt);
-    Ok((receipt, collected))
+    facts.warnings = warnings;
+    run.finish(&facts);
+    Ok(facts)
 }
 
 /// 每张收藏成功的截图改连了哪些参考组成员；改连没全部完成的不在表里。一次桌面锁、一次通知。
@@ -266,25 +268,4 @@ fn folder_path(nodes: &[FolderNode], id: &str) -> Option<Vec<String>> {
             rest
         })
     })
-}
-
-fn collected_of(receipt: &CaptureCollectReceipt) -> Collected {
-    use kinshoko_core::desktop::CaptureCollectItem as Item;
-    receipt
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            Item::Imported {
-                capture_id,
-                reference: Some(reference),
-                ..
-            }
-            | Item::Merged {
-                capture_id,
-                reference: Some(reference),
-                ..
-            } => Some((capture_id.clone(), reference.clone())),
-            _ => None,
-        })
-        .collect()
 }

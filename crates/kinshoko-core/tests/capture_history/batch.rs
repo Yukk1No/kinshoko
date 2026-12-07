@@ -2,8 +2,9 @@
 
 use kinshoko_core::Library;
 use kinshoko_core::desktop::{
-    CaptureCollectItem, CaptureCollectReceipt, CaptureHistory, CollectLedger, CollectLedgerClaim,
-    CollectedCapture, CollectedItem, HistoryError, PlaceLabelParts, ReceiptItem,
+    CaptureCollectItem, CaptureCollectReceipt, CaptureHistory, CollectFacts, CollectLedger,
+    CollectLedgerClaim, CollectedCapture, CollectedItem, HistoryError, PlaceLabelParts,
+    ReceiptItem,
 };
 use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{
@@ -331,19 +332,31 @@ fn a_hidden_result_turns_every_success_into_a_protected_summary() {
     );
 }
 
+/// 同一请求的重试拿回同一份事实，交出前按重试时的安全视角重新投影：
+/// 安全模式在两次之间打开时，重试不会交出第一次看得到的参考图身份。
 #[test]
-fn retrying_a_request_returns_the_same_receipt_and_a_changed_request_is_refused() {
+fn retrying_a_request_reprojects_the_same_facts_and_a_changed_request_is_refused() {
     let ledger = CollectLedger::default();
     let key = (vec!["a".to_owned()], None);
-    let receipt = CaptureCollectReceipt::assemble(
+    let facts = CollectFacts::new(
         "同一次".into(),
         SaveDestination {
             library_id: "库".into(),
             folder_id: None,
         },
         PlaceLabelParts::default(),
-        Vec::new(),
-        |_| Some(Vec::new()),
+        vec![ReceiptItem {
+            item: CollectedItem::Collected {
+                capture_id: "a".into(),
+                collected: CollectedCapture {
+                    library_id: "库".into(),
+                    image_id: "图".into(),
+                },
+                created: false,
+                placement_id: "p-a".into(),
+            },
+            ready: true,
+        }],
     );
     // 放弃的认领不留下记录，可以重来。
     match ledger.claim("同一次", key.clone()).unwrap() {
@@ -351,17 +364,59 @@ fn retrying_a_request_returns_the_same_receipt_and_a_changed_request_is_refused(
         CollectLedgerClaim::Done(_) => panic!("第一次应执行"),
     }
     match ledger.claim("同一次", key.clone()).unwrap() {
-        CollectLedgerClaim::Run(run) => run.finish(&receipt),
+        CollectLedgerClaim::Run(run) => run.finish(&facts),
         CollectLedgerClaim::Done(_) => panic!("放弃后应再执行"),
     }
-    match ledger.claim("同一次", key).unwrap() {
-        CollectLedgerClaim::Done(again) => assert_eq!(*again, receipt),
+    let first = facts.receipt(|_| Some(Vec::new()));
+    assert!(matches!(
+        &first.items[..],
+        [CaptureCollectItem::Merged {
+            reference: Some(_),
+            ..
+        }]
+    ));
+    let again = match ledger.claim("同一次", key).unwrap() {
+        CollectLedgerClaim::Done(again) => again,
         CollectLedgerClaim::Run(_) => panic!("同一次请求不应再执行"),
-    }
+    };
+    assert_eq!(*again, facts);
+    let hidden = again.receipt(|_| None);
+    assert!(hidden.private_summary);
+    assert_eq!(
+        hidden.items,
+        [CaptureCollectItem::Protected {
+            capture_id: "a".into(),
+            placement_id: Some("p-a".into()),
+        }]
+    );
     assert!(matches!(
         ledger.claim("同一次", (vec!["b".to_owned()], None)),
         Err(HistoryError::RequestReused)
     ));
+}
+
+/// 重放时改连早已完成、这次看到的成员为空：放置保留第一次登记的成员。
+#[test]
+fn settling_a_replayed_placement_keeps_the_first_members() {
+    let mut f = fixture();
+    let capture = f.history.add(&shot(16, 7, 3, None)).unwrap().id;
+    let destination = unassigned(&f.library);
+    let items = collect(&mut f, std::slice::from_ref(&capture), &destination, "成员");
+    let placement = collected(&items[0]).2.to_owned();
+    let first = r#"[{"groupId":"g","memberId":"m"}]"#;
+    f.library
+        .settle_collect_placement(&placement, first)
+        .unwrap();
+    f.library
+        .settle_collect_placement(&placement, "[]")
+        .unwrap();
+    let row = f.library.collect_placement(&placement).unwrap().unwrap();
+    assert_eq!(row.members.as_deref(), Some(first));
+    assert!(
+        f.library
+            .settle_collect_placement("没有这项", "[]")
+            .is_err()
+    );
 }
 
 /// 同一 `requestId` 重放（重启后进程内账本已空）：拿回第一次的凭据与“这次新建”，不另记一份。

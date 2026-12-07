@@ -173,11 +173,13 @@ impl Library {
     }
 
     /// 后续阶段都可恢复地登记完：写下这项放置连带改连的成员（JSON），换位置据此判断能否移动。
+    /// 已经登记过的保留第一次的成员：同一 `requestId` 重放时改连早已完成，这次看到的成员为空，
+    /// 不能覆盖掉第一次登记的关联。
     pub fn settle_collect_placement(&self, placement_id: &str, members: &str) -> Result<(), Error> {
         let (placement, members) = (placement_id.to_owned(), members.to_owned());
         let changed = self.inner.writer.run(move |conn| {
             conn.execute(
-                "UPDATE collect_placement SET members=?2 WHERE placement_id=?1",
+                "UPDATE collect_placement SET members=COALESCE(members, ?2) WHERE placement_id=?1",
                 params![placement, members],
             )
         })?;
