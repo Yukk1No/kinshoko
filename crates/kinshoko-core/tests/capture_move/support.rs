@@ -399,7 +399,7 @@ impl World {
     pub fn prepared_rows(&self, library: &str) -> i64 {
         self.db(library)
             .query_row(
-                "SELECT count(*) FROM capture_move WHERE phase = 'prepared'",
+                "SELECT count(*) FROM capture_move WHERE phase <> 'applied'",
                 [],
                 |r| r.get(0),
             )

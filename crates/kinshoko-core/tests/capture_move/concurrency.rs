@@ -273,3 +273,101 @@ fn bs_destination_folder_cannot_be_deleted_while_the_move_is_prepared() {
     );
     assert_eq!(w.folders_of(&w.b, &new.image_id), [poses]);
 }
+
+#[test]
+fn bs_published_image_stays_locked_until_the_whole_move_finishes() {
+    let w = World::new();
+    let (_, _, placement, _) = collected_in_two_groups(&w, 59);
+    let deleted: Arc<Mutex<Option<bool>>> = Arc::default();
+    let slot = deleted.clone();
+    // B 已发布、参考组已改，截图历史还没换、A 还没回收：此刻别处想删 B 那张。
+    w.host.before("history", 3, move |host| {
+        let b = host
+            .libraries
+            .lock()
+            .unwrap()
+            .values()
+            .find(|l| l.info().name == "B")
+            .unwrap()
+            .clone();
+        let db =
+            rusqlite::Connection::open(host.roots[&b.info().id].join("library.sqlite")).unwrap();
+        let id: String = db
+            .query_row("SELECT id FROM image", [], |r| r.get(0))
+            .unwrap();
+        *slot.lock().unwrap() = Some(b.edit(&[id], &[ImageEdit::Delete]).is_ok());
+    });
+    let new = moved_reference(
+        &w.run(&placement, &w.dest(&w.b, None), "published-held")
+            .unwrap(),
+    );
+    assert_eq!(
+        *deleted.lock().unwrap(),
+        Some(false),
+        "做完之前 B 那张删不掉"
+    );
+    assert_eq!(
+        w.images(&w.b),
+        [(new.image_id.clone(), w.images(&w.b)[0].1.clone(), false)]
+    );
+    // 做完以后放开。
+    w.edit(
+        &w.b,
+        &new.image_id,
+        ImageEdit::SetNote {
+            text: "能改".into(),
+        },
+    );
+}
+
+/// 打标线程看到的：结果收下了没有、此刻待打标的图。
+type TaggingSeen = (bool, Vec<String>);
+
+#[test]
+fn a_rating_arriving_while_the_source_is_reserved_waits_for_the_move() {
+    use kinshoko_core::library::{
+        ContentRating, FactSource, RatingFact, SourceTag, TagNamespace, TagRef, TaggingResult,
+    };
+    let w = World::new();
+    let (_, _, placement, old) = collected_in_two_groups(&w, 60);
+    let model = FactSource::model("test-model");
+    let outcome: Arc<Mutex<Option<TaggingSeen>>> = Arc::default();
+    let (slot, image, source) = (outcome.clone(), old.image_id.clone(), model.clone());
+    // 两库都已预留：后台打标这时才交回 A 那张的结果（explicit）。
+    w.host.before("desk", 2, move |host| {
+        let a = host
+            .libraries
+            .lock()
+            .unwrap()
+            .values()
+            .find(|l| l.info().name == "A")
+            .unwrap()
+            .clone();
+        let result = TaggingResult {
+            tags: vec![SourceTag {
+                tag: TagRef::External {
+                    namespace: TagNamespace::General,
+                    name: "blue_eyes".into(),
+                },
+                score: Some(0.9),
+            }],
+            rating: Some(RatingFact {
+                rating: ContentRating::Explicit,
+                score: Some(0.9),
+            }),
+        };
+        let committed = a.commit_tagging_result(&source, &image, &result).is_ok();
+        *slot.lock().unwrap() = Some((committed, a.images_to_tag(&source, 10).unwrap()));
+    });
+    let new = moved_reference(&w.run(&placement, &w.dest(&w.b, None), "tagging").unwrap());
+    let (committed, pending) = outcome.lock().unwrap().take().unwrap();
+    assert!(!committed, "预留中的图不收打标结果");
+    assert!(!pending.contains(&old.image_id), "预留中的图不排进打标");
+    // B 那张没有打标记录：由 B 重新打标，不会被当成已打完。
+    assert!(
+        w.lib(&w.b)
+            .images_to_tag(&model, 10)
+            .unwrap()
+            .contains(&new.image_id)
+    );
+}

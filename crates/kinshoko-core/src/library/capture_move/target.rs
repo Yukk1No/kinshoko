@@ -80,7 +80,8 @@ impl Library {
     }
 
     /// 目标库：按准备行发布（决定已提交之后）。新图先把暂存的原图改名进原图目录（同卷），再在
-    /// 一个事务里写图片、颜色、占位图、来源、文件夹、放置记录与已应用标记。已应用时是空操作。
+    /// 一个事务里写图片、颜色、占位图、分级事实、来源、文件夹、放置记录，记为已发布（仍锁着，
+    /// 见 [`Self::finish_moving_target`]）。已发布时只核对那张图仍是活图。
     /// 暂存文件不在（例如上次已改名进去）时，原图目录里已有同内容的文件就直接用；都没有时从
     /// `fallback`（设备数据根下移动日志里的那份）复制。
     pub fn publish_moving_target(&self, operation: &str, fallback: &Path) -> Result<String, Error> {
@@ -92,7 +93,16 @@ impl Library {
         let image = self.inner.commit(move |tx, effects| {
             let row = move_row(tx, &operation, "target")?.ok_or(Error::CaptureMoveConflict)?;
             if row.applied {
-                return Ok(row.image_id);
+                // 已发布（或整笔已做完）：那张图由预留锁着，仍应是活图。
+                let live: bool = tx
+                    .query_row(
+                        "SELECT deleted_at IS NULL FROM image WHERE id = ?1",
+                        [&row.image_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .unwrap_or(false);
+                return if live { Ok(row.image_id) } else { conflict() };
             }
             let detail: TargetDetail =
                 serde_json::from_str(&row.detail).map_err(|_| Error::CaptureMoveConflict)?;
@@ -219,7 +229,7 @@ impl Library {
             record(
                 tx,
                 &operation,
-                ("target", "applied"),
+                ("target", "published"),
                 &p.placement_id,
                 &plan.image_id,
                 &sha,
@@ -235,6 +245,19 @@ impl Library {
         })?;
         let _ = std::fs::remove_dir_all(cleanup);
         Ok(image)
+    }
+
+    /// 目标库：整笔移动都做完了（原库那张已回收），放开收下的那张图。已放开时是空操作。
+    pub fn finish_moving_target(&self, operation: &str) -> Result<(), Error> {
+        let operation = operation.to_owned();
+        self.inner.commit(move |tx, _| {
+            tx.execute(
+                "UPDATE capture_move SET phase = 'applied'
+                 WHERE operation_id = ?1 AND role = 'target' AND phase = 'published'",
+                [&operation],
+            )?;
+            Ok(())
+        })
     }
 }
 

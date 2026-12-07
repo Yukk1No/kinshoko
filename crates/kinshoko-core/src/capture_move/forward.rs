@@ -57,6 +57,7 @@ impl CaptureMoves {
             || host.with_history(|h| h.collected_elsewhere(&old, &journal.capture_id));
         source.release_moving_source(&journal.request_id, still)?;
         drop(mark);
+        target.finish_moving_target(&journal.request_id)?;
         drop(hold);
         crate::library::fault::hit(faults::BEFORE_NOTIFY);
         journal::remove(&self.root, &journal.request_id)?;

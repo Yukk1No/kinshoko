@@ -23,10 +23,11 @@ use crate::library::placement::PlacementRecord;
 /// 资料库根目录下放移动私有文件的目录：不在原图、暂存与孤儿扫描的范围里。
 pub(crate) const MOVES_DIR: &str = "capture-moves";
 
+// 阶段：prepared 已预留；目标库发布后为 published（仍锁着）；整笔移动做完为 applied。
 pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS capture_move (
     operation_id TEXT NOT NULL,
     role         TEXT NOT NULL CHECK (role IN ('local', 'source', 'target')),
-    phase        TEXT NOT NULL CHECK (phase IN ('prepared', 'applied')),
+    phase        TEXT NOT NULL CHECK (phase IN ('prepared', 'published', 'applied')),
     placement_id TEXT NOT NULL,
     image_id     TEXT NOT NULL,
     sha256       TEXT NOT NULL,
@@ -34,7 +35,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS capture_move (
     recorded_at  INTEGER NOT NULL,
     PRIMARY KEY (operation_id, role)
 );
-CREATE INDEX IF NOT EXISTS capture_move_reserved_image ON capture_move(image_id) WHERE phase = 'prepared';
+CREATE INDEX IF NOT EXISTS capture_move_reserved_image ON capture_move(image_id) WHERE phase <> 'applied';
 CREATE INDEX IF NOT EXISTS capture_move_reserved_sha ON capture_move(sha256) WHERE phase = 'prepared';";
 
 /// 一格 SQLite 值，照原样带进移动日志与准备行（占位图是 BLOB，以十六进制保存）。
@@ -164,11 +165,12 @@ fn conflict<T>() -> Result<T, Error> {
     Err(Error::CaptureMoveConflict)
 }
 
-/// 这些图有没有正在移走的（跨库移动的原图预留）。普通整理、回收与永久删除在自己的事务里先问一次。
+/// 这些图有没有被一次移动锁着：原库要移走的那张（准备到回收前），目标库要收下或已收下的那张
+/// （准备到整笔做完）。普通整理、回收、永久删除与打标在自己的事务里先问一次。
 pub(super) fn require_unreserved(conn: &Connection, ids: &[String]) -> Result<(), Error> {
     let mut stmt = conn.prepare_cached(
         "SELECT EXISTS (SELECT 1 FROM capture_move WHERE image_id = ?1
-                        AND role IN ('source', 'target') AND phase = 'prepared')",
+                        AND role IN ('source', 'target') AND phase <> 'applied')",
     )?;
     for id in ids {
         if stmt.query_row([id], |row| row.get::<_, bool>(0))? {
@@ -226,7 +228,7 @@ fn placement_in(conn: &Connection, placement_id: &str) -> Result<Option<Placemen
 fn move_row(conn: &Connection, operation: &str, role: &str) -> Result<Option<MoveRow>, Error> {
     Ok(conn
         .prepare_cached(
-            "SELECT phase = 'applied', placement_id, image_id, detail FROM capture_move
+            "SELECT phase <> 'prepared', placement_id, image_id, detail FROM capture_move
              WHERE operation_id = ?1 AND role = ?2",
         )?
         .query_row([operation, role], |row| {

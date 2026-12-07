@@ -58,7 +58,7 @@ impl CaptureMoves {
         };
         // 日志先写下（未决定），再写副本与暂存：任何一步停下，撤回都知道该清哪个库的暂存。
         journal.save(&self.root)?;
-        let prepared = (|| -> Result<(), CaptureMoveError> {
+        let prepared = (|| -> Result<crate::library::MovedSource, CaptureMoveError> {
             journal::write_durably(&journal.original(&self.root), &bytes)?;
             if plan.created {
                 let staging = target.moving_target_staging(&request.request_id);
@@ -66,10 +66,15 @@ impl CaptureMoves {
                 journal::write_durably(&moving_staged_file(&staging, &facts), &bytes)?;
             }
             crate::library::fault::hit(faults::BEFORE_PREPARED);
-            source.reserve_moving_source(&request.request_id, &placement)?;
+            // 预留时在同一个写事务里重读的事实为准：之后它不再变（分级、整理都被预留挡住），
+            // 目标库照它写，日志也记它。
+            let frozen = source.reserve_moving_source(&request.request_id, &placement)?;
+            if frozen.sha256 != facts.sha256 || frozen.rel_path != facts.rel_path {
+                return Err(CaptureMoveError::Conflict);
+            }
             target.reserve_moving_target(
                 &request.request_id,
-                &facts,
+                &frozen,
                 &placement,
                 &request.destination,
                 &plan,
@@ -78,18 +83,22 @@ impl CaptureMoves {
             if Self::referenced_elsewhere(host, &old, &capture_id, &members)? {
                 return Err(CaptureMoveError::Conflict);
             }
-            Ok(())
+            Ok(frozen)
         })();
-        if let Err(error) = prepared {
-            // 撤回没做完时日志留着（仍是未决定），下次启动或同一请求重试时再撤回。
-            let _ = self.roll_back_with(source, target, &journal);
-            return Err(error);
-        }
+        let frozen = match prepared {
+            Ok(frozen) => frozen,
+            Err(error) => {
+                // 撤回没做完时日志留着（仍是未决定），下次启动或同一请求重试时再撤回。
+                let _ = self.roll_back_with(source, target, &journal);
+                return Err(error);
+            }
+        };
         crate::library::fault::hit(faults::AFTER_PREPARED);
 
         crate::library::fault::hit(faults::BEFORE_COMMIT);
         let committed = Journal {
             decision: Decision::Committed,
+            source: frozen,
             ..journal
         };
         if let Err(error) = committed.save(&self.root) {
