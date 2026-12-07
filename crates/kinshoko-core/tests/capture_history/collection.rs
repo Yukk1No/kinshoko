@@ -152,7 +152,7 @@ fn an_offline_library_makes_the_capture_unavailable_and_cleanup_skips_it() {
 
     let listed = reconcile(&session, &history);
     let state = |id: &str| {
-        let entry = listed.entries.iter().find(|e| &e.id == id).unwrap();
+        let entry = listed.entries.iter().find(|e| e.id == id).unwrap();
         (entry.collection_state, entry.collected.len())
     };
     assert_eq!(state(&offline), (CollectionState::Unavailable, 0));

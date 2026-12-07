@@ -17,7 +17,7 @@ fn a_deletion_still_undoable_at_a_crash_is_carried_out_on_the_next_start() {
     let a = history.add(&shot(4, 4, 2, None)).unwrap();
     let file = history.file(&a.id).unwrap();
     let token = history
-        .delete_captures(&[a.id.clone()])
+        .delete_captures(std::slice::from_ref(&a.id))
         .unwrap()
         .token
         .unwrap();

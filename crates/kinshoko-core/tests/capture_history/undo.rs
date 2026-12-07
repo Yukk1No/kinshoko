@@ -41,7 +41,9 @@ fn undo_brings_a_deleted_capture_back_in_place_with_its_file_and_links() {
     let file = history.file(&a.id).unwrap();
     let bytes = std::fs::read(&file).unwrap();
 
-    let receipt = history.delete_captures(&[a.id.clone()]).unwrap();
+    let receipt = history
+        .delete_captures(std::slice::from_ref(&a.id))
+        .unwrap();
 
     assert_eq!(receipt.removed_ids, vec![a.id.clone()]);
     assert_eq!(receipt.count, 1);
@@ -70,7 +72,9 @@ fn a_batch_that_deletes_nothing_keeps_the_previous_batch_undoable() {
     let dir = tempfile::tempdir().unwrap();
     let mut history = CaptureHistory::open(dir.path()).unwrap();
     let a = history.add(&shot(4, 4, 1, None)).unwrap();
-    let first = history.delete_captures(&[a.id.clone()]).unwrap();
+    let first = history
+        .delete_captures(std::slice::from_ref(&a.id))
+        .unwrap();
 
     let nothing = history
         .delete_captures(&["nope".into(), a.id.clone(), a.id.clone()])
@@ -114,13 +118,13 @@ fn a_new_batch_finalizes_the_previous_one_and_its_token() {
     let b = history.add(&shot(4, 4, 2, None)).unwrap();
     let a_file = history.file(&a.id).unwrap();
     let t1 = history
-        .delete_captures(&[a.id.clone()])
+        .delete_captures(std::slice::from_ref(&a.id))
         .unwrap()
         .token
         .unwrap();
 
     let t2 = history
-        .delete_captures(&[b.id.clone()])
+        .delete_captures(std::slice::from_ref(&b.id))
         .unwrap()
         .token
         .unwrap();
@@ -145,13 +149,13 @@ fn undo_and_delete_again_gives_a_new_token_the_old_one_cannot_touch() {
     let mut history = CaptureHistory::open(dir.path()).unwrap();
     let a = history.add(&shot(4, 4, 1, None)).unwrap();
     let t1 = history
-        .delete_captures(&[a.id.clone()])
+        .delete_captures(std::slice::from_ref(&a.id))
         .unwrap()
         .token
         .unwrap();
     history.undo_delete(&t1).unwrap();
     let t2 = history
-        .delete_captures(&[a.id.clone()])
+        .delete_captures(std::slice::from_ref(&a.id))
         .unwrap()
         .token
         .unwrap();
@@ -176,7 +180,7 @@ fn an_expired_batch_cannot_be_undone_and_is_finalized() {
     let a = history.add(&shot(4, 4, 1, None)).unwrap();
     let file = history.file(&a.id).unwrap();
     let token = history
-        .delete_captures(&[a.id.clone()])
+        .delete_captures(std::slice::from_ref(&a.id))
         .unwrap()
         .token
         .unwrap();
@@ -202,7 +206,9 @@ fn an_expired_slot_is_finalized_by_the_next_change() {
     let now = clock(&mut history);
     let a = history.add(&shot(4, 4, 1, None)).unwrap();
     let file = history.file(&a.id).unwrap();
-    history.delete_captures(&[a.id.clone()]).unwrap();
+    history
+        .delete_captures(std::slice::from_ref(&a.id))
+        .unwrap();
     advance(&now, UNDO_WINDOW);
 
     history.add(&shot(4, 4, 2, None)).unwrap();
@@ -217,7 +223,7 @@ fn forgetting_is_idempotent_and_ends_the_batch() {
     let a = history.add(&shot(4, 4, 1, None)).unwrap();
     let file = history.file(&a.id).unwrap();
     let token = history
-        .delete_captures(&[a.id.clone()])
+        .delete_captures(std::slice::from_ref(&a.id))
         .unwrap()
         .token
         .unwrap();
@@ -242,7 +248,7 @@ fn closing_the_last_pin_during_the_undo_window_keeps_the_file_for_undo() {
     history.pin(&a.id);
     let file = history.file(&a.id).unwrap();
     let token = history
-        .delete_captures(&[a.id.clone()])
+        .delete_captures(std::slice::from_ref(&a.id))
         .unwrap()
         .token
         .unwrap();
@@ -266,7 +272,7 @@ fn after_forgetting_a_pinned_capture_its_file_waits_for_every_pin_to_close() {
     history.pin(&a.id);
     let file = history.file(&a.id).unwrap();
     let token = history
-        .delete_captures(&[a.id.clone()])
+        .delete_captures(std::slice::from_ref(&a.id))
         .unwrap()
         .token
         .unwrap();
@@ -292,7 +298,7 @@ fn restoring_an_old_capture_into_a_full_history_clips_it_by_rank() {
     let oldest = &added[0];
     let file = history.file(&oldest.id).unwrap();
     let token = history
-        .delete_captures(&[oldest.id.clone()])
+        .delete_captures(std::slice::from_ref(&oldest.id))
         .unwrap()
         .token
         .unwrap();
@@ -318,7 +324,7 @@ fn restoring_the_newest_capture_after_a_new_one_clips_the_old_tenth() {
     let first = added.last().unwrap();
     let tenth = &added[0];
     let token = history
-        .delete_captures(&[first.id.clone()])
+        .delete_captures(std::slice::from_ref(&first.id))
         .unwrap()
         .token
         .unwrap();
@@ -348,7 +354,7 @@ fn a_pinned_capture_pushed_past_the_limit_by_undo_stays_until_unpinned() {
     let tenth = &added[0];
     history.pin(&tenth.id);
     let token = history
-        .delete_captures(&[added.last().unwrap().id.clone()])
+        .delete_captures(std::slice::from_ref(&added.last().unwrap().id))
         .unwrap()
         .token
         .unwrap();
@@ -378,14 +384,14 @@ fn a_failed_second_delete_keeps_the_first_batch_undoable() {
     let b = history.add(&shot(4, 4, 2, None)).unwrap();
     let a_file = history.file(&a.id).unwrap();
     let t1 = history
-        .delete_captures(&[a.id.clone()])
+        .delete_captures(std::slice::from_ref(&a.id))
         .unwrap()
         .token
         .unwrap();
     let blocker = block_index_writes(dir.path());
 
     assert!(matches!(
-        history.delete_captures(&[b.id.clone()]),
+        history.delete_captures(std::slice::from_ref(&b.id)),
         Err(HistoryError::Io(_))
     ));
 
@@ -402,7 +408,7 @@ fn a_failed_undo_can_be_retried_before_it_expires() {
     let mut history = CaptureHistory::open(dir.path()).unwrap();
     let a = history.add(&shot(4, 4, 1, None)).unwrap();
     let token = history
-        .delete_captures(&[a.id.clone()])
+        .delete_captures(std::slice::from_ref(&a.id))
         .unwrap()
         .token
         .unwrap();
@@ -452,7 +458,7 @@ fn a_collection_finished_during_the_undo_window_survives_the_undo() {
     let a = history.add(&shot(7, 5, 1, None)).unwrap();
     let pending = history.prepare_collect(&a.id).unwrap();
     let token = history
-        .delete_captures(&[a.id.clone()])
+        .delete_captures(std::slice::from_ref(&a.id))
         .unwrap()
         .token
         .unwrap();
@@ -475,7 +481,7 @@ fn an_import_holding_the_file_outlives_deletion_and_forgetting() {
     let bytes = std::fs::read(&file).unwrap();
     let pending = history.prepare_collect(&a.id).unwrap();
     let token = history
-        .delete_captures(&[a.id.clone()])
+        .delete_captures(std::slice::from_ref(&a.id))
         .unwrap()
         .token
         .unwrap();

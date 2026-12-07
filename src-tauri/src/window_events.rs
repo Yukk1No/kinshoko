@@ -324,8 +324,7 @@ mod tests {
             AppNotice::Library(LibraryEvent::TaskProgress {
                 library_id: "library".into(),
                 task_id: "task".into(),
-                done: 1,
-                total: 2,
+                progress: Default::default(),
             }),
         );
 
