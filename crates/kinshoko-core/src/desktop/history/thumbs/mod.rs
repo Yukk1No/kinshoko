@@ -8,7 +8,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 
 use image::ImageReader;
 
@@ -283,6 +283,41 @@ fn extension_of(mime: &str) -> Option<&'static str> {
 
 static TEMP_FILE: AtomicU64 = AtomicU64::new(0);
 
+fn active_temps() -> &'static Mutex<Vec<PathBuf>> {
+    static ACTIVE_TEMPS: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
+    ACTIVE_TEMPS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// 本次运行中正在写的派生临时文件。写完或失败退出作用域时撤下；进程中断留下的下次启动没有登记。
+struct ActiveTemp(PathBuf);
+
+impl ActiveTemp {
+    fn new(path: PathBuf) -> ActiveTemp {
+        active_temps()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(path.clone());
+        ActiveTemp(path)
+    }
+}
+
+impl Drop for ActiveTemp {
+    fn drop(&mut self) {
+        active_temps()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|path| path != &self.0);
+    }
+}
+
+fn temp_is_active(path: &Path) -> bool {
+    active_temps()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|active| active == path)
+}
+
 /// 在同一派生子目录独占写临时文件，完整后替换目标。目标已存在时它是不可变缓存，先让位给同 key 的新字节。
 fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("thumb");
@@ -291,6 +326,7 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
         std::process::id(),
         TEMP_FILE.fetch_add(1, Ordering::Relaxed)
     ));
+    let _active = ActiveTemp::new(tmp.clone());
     // `std::fs::rename` 在两个平台都替换已存在目标；同 key 的缓存字节不可变，替换只是补上同一份。
     let written = fs::write(&tmp, bytes).and_then(|()| fs::rename(&tmp, path));
     if written.is_err() {
@@ -412,6 +448,14 @@ fn clean_sdr_files(dir: &Path) {
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".tmp") {
+            // 启动清扫可能赶在本次运行最早的派生请求之前完成；登记在册的临时文件还可能正在写，
+            // 只有没有写入者的（上次运行留下的）才在这里收掉。
+            if !temp_is_active(&entry.path()) {
+                let _ = fs::remove_file(entry.path());
+            }
+            continue;
+        }
         let Some((tier, width, _)) = parse_cache_file(&name) else {
             let _ = fs::remove_file(entry.path());
             continue;
@@ -463,80 +507,8 @@ fn parse_cache_file(name: &str) -> Option<(u32, u32, &str)> {
     Some((tier, width, extension))
 }
 
-#[derive(Default)]
-struct FlightOutcome {
-    done: bool,
-    failed: Option<String>,
-}
-
-struct Flight {
-    key: PathBuf,
-    outcome: Mutex<FlightOutcome>,
-    finished: Condvar,
-}
-
-enum Lead {
-    Leading(Leading),
-    Finished(Option<String>),
-}
-
-/// 由这个线程派生；放开时（包括失败与 panic）登记撤下并唤醒等待者。
-struct Leading(Arc<Flight>);
-
-impl Leading {
-    fn failed(&self, reason: String) {
-        self.0
-            .outcome
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .failed = Some(reason);
-    }
-}
-
-fn flights() -> &'static Mutex<Vec<Arc<Flight>>> {
-    static FLIGHTS: OnceLock<Mutex<Vec<Arc<Flight>>>> = OnceLock::new();
-    FLIGHTS.get_or_init(|| Mutex::new(Vec::new()))
-}
-
-impl Flight {
-    /// 没有人在派生 `key` 时登记由自己派生；已经有人在派生时等它结束。
-    fn lead(key: PathBuf) -> Lead {
-        let mut flights = flights().lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(flight) = flights.iter().find(|f| f.key == key).cloned() {
-            drop(flights);
-            let mut outcome = flight.outcome.lock().unwrap_or_else(|e| e.into_inner());
-            while !outcome.done {
-                outcome = flight
-                    .finished
-                    .wait(outcome)
-                    .unwrap_or_else(|e| e.into_inner());
-            }
-            return Lead::Finished(outcome.failed.clone());
-        }
-        let flight = Arc::new(Flight {
-            key,
-            outcome: Mutex::default(),
-            finished: Condvar::new(),
-        });
-        flights.push(flight.clone());
-        Lead::Leading(Leading(flight))
-    }
-}
-
-impl Drop for Leading {
-    fn drop(&mut self) {
-        flights()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|f| !Arc::ptr_eq(f, &self.0));
-        self.0
-            .outcome
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .done = true;
-        self.0.finished.notify_all();
-    }
-}
+mod flight;
+use flight::{Flight, Lead};
 
 #[cfg(test)]
 mod tests;

@@ -223,6 +223,10 @@ fn startup_sweeps_only_thumb_strays_and_outdated_pipelines() {
     std::fs::write(valid.join("256-217.webp"), b"old exact").unwrap();
     std::fs::write(valid.join("256-218.webp"), b"new exact").unwrap();
     std::fs::write(valid.join("junk"), b"x").unwrap();
+    std::fs::write(valid.join(".256-219.webp.999999999.0.tmp"), b"stale").unwrap();
+    let active_temp = valid.join(".256-219.webp.1.0.tmp");
+    std::fs::write(&active_temp, b"active").unwrap();
+    let _active = ActiveTemp::new(active_temp.clone());
     let old = captures.join("thumbs/live/old-pipeline");
     std::fs::create_dir_all(&old).unwrap();
     std::fs::write(old.join("stale"), b"x").unwrap();
@@ -239,6 +243,11 @@ fn startup_sweeps_only_thumb_strays_and_outdated_pipelines() {
         "同一档位只留一个精确宽；启动清扫不依赖这里造文件的时序分辨率"
     );
     assert!(!valid.join("junk").exists());
+    assert!(!valid.join(".256-219.webp.999999999.0.tmp").exists());
+    assert!(
+        active_temp.exists(),
+        "启动清扫不能删掉本次运行还在写的临时文件"
+    );
     assert!(!old.exists());
     assert!(!captures.join("thumbs/gone").exists());
     assert!(!stray.exists());
