@@ -47,6 +47,7 @@ struct Rig {
     adapter: DeferredAdapter,
     desk: Vec<SavedPin>,
     writebacks: Vec<PinSave>,
+    recalls: Vec<String>,
 }
 
 impl Rig {
@@ -56,6 +57,7 @@ impl Rig {
             adapter: DeferredAdapter::new(),
             desk: Vec::new(),
             writebacks: Vec::new(),
+            recalls: Vec::new(),
         }
     }
 
@@ -104,6 +106,7 @@ impl Rig {
                     }
                     self.writebacks.push(save);
                 }
+                AlignmentAction::Recall(pin) => self.recalls.push(pin),
                 AlignmentAction::Retire(_) | AlignmentAction::Shown(_) => {}
             }
         }
@@ -239,4 +242,35 @@ fn a_delayed_writeback_merges_only_the_fields_it_changed() {
     assert_eq!(r.desk[0].placement, placement);
     assert_eq!(r.desk[0].opacity, 0.4);
     assert!(r.desk[0].locked);
+}
+
+#[test]
+fn a_recall_for_a_still_opening_pin_arrives_after_its_shown_report() {
+    let mut r = Rig::new();
+    r.submit(AlignIntent::Pin, vec![pin("a")]);
+    assert!(!r.alignment.note_recall("a"), "窗口还没打开，不能立即召回");
+
+    r.deliver_next();
+    assert_eq!(r.recalls, ["a"]);
+}
+
+#[test]
+fn a_recall_registered_before_the_pins_first_submit_waits_for_its_shown_report() {
+    let mut r = Rig::new();
+    assert!(!r.alignment.note_recall("a"));
+
+    r.submit(AlignIntent::Pin, vec![pin("a")]);
+    r.deliver_next();
+    assert_eq!(r.recalls, ["a"]);
+}
+
+#[test]
+fn a_desk_switch_drops_a_recall_intent_before_the_late_shown_report() {
+    let mut r = Rig::new();
+    r.submit(AlignIntent::Pin, vec![pin("a")]);
+    assert!(!r.alignment.note_recall("a"));
+    r.submit(AlignIntent::Desk, Vec::new());
+
+    r.deliver_next();
+    assert!(r.recalls.is_empty(), "切桌后的晚到 Shown 绝不补召回");
 }

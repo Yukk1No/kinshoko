@@ -307,7 +307,7 @@ fn display_profile(_device: &str) -> Option<Vec<u8>> {
 
 /// 冻结屏幕的 BMP，供自定义协议使用。标记不对（已是上一次的截图）时为 `None`。
 /// 平时交出抓屏时预先编好的字节；已经交过（页面重新载入）时在锁外从截图重编一份。
-pub fn frozen_image(app: &AppHandle, token: &str) -> Option<Vec<u8>> {
+pub fn frozen_image<R: tauri::Runtime>(app: &AppHandle<R>, token: &str) -> Option<Vec<u8>> {
     match read(app, |s| s.take_frozen(token))? {
         FrozenImage::Prepared(bytes) => Some(bytes),
         FrozenImage::Encode(screen) => screen.to_bmp().ok(),
@@ -329,7 +329,7 @@ pub(super) fn send_screen(
         && let Some(grant) = grant
         && workspace.is_grant_current(&grant)
     {
-        let response = super::capture_response(app, &format!("screen/{token}"));
+        let response = super::capture_response(app, &format!("screen/{token}"), None);
         let permit = workspace.visibility();
         if permit.confirm(&grant).is_ok() && read(app, |s| s.page_ready(token)) {
             responder.respond(response);

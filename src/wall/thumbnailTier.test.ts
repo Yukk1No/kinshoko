@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import rust from "../../crates/kinshoko-core/src/library/thumbnail.rs?raw";
+import rust from "../../crates/kinshoko-core/src/fidelity/mod.rs?raw";
 import { thumbnailTier } from "./thumbnailTier";
 
 it("取整到不小于它的最小档位，超过最大档位时取最大档位", () => {
@@ -12,7 +12,7 @@ it("取整到不小于它的最小档位，超过最大档位时取最大档位"
 
 it("档位与后端的 TIERS 相同", () => {
   const tiers = rust
-    .match(/const TIERS: \[u32; \d+\] = \[([^\]]+)\]/)![1]
+    .match(/const THUMBNAIL_TIERS: \[u32; \d+\] = \[([^\]]+)\]/)![1]
     .split(",")
     .map(Number);
   for (const tier of tiers) expect(thumbnailTier(tier)).toBe(tier);

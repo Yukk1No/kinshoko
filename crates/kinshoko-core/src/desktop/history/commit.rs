@@ -51,6 +51,7 @@ impl CaptureHistory {
             } else {
                 // 删不掉（例如被别的程序占用）只是留下一个孤立文件，下次打开时清理。
                 let _ = fs::remove_file(self.path_of(id));
+                super::thumbs::remove_capture_thumbs(&self.dir, id);
             }
         }
         Ok(dropped)

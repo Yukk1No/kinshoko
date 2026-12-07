@@ -95,6 +95,22 @@ pub(super) fn reveal(app: &AppHandle) {
     apply(app, &moves);
 }
 
+/// 召回 `pin` 时按全桌贴边显露。目标核对、当前桌面快照与贴边状态修改同持钉图状态锁：
+/// 换桌要先改这份状态，所以换桌后的迟到召回在这里落空，不会把新桌的收起状态清掉。
+/// 返回 `false` 表示目标已经不在当前桌面。窗口移动仍在锁外做。
+pub(super) fn reveal_for_pin(app: &AppHandle, pin: &str) -> bool {
+    let moves = {
+        let store = lock(&state(app).store);
+        if !store.pins().iter().any(|p| p.id == pin) {
+            return false;
+        }
+        let pins: Vec<DeskPin> = store.pins().iter().map(desk_pin).collect();
+        lock(&state(app).edge).reveal(&pins)
+    };
+    apply(app, &moves);
+    true
+}
+
 /// 换了一桌钉图（#591）：之前是收起的，新钉图也直接收起（不带滑动）。
 pub(super) fn tuck_all(app: &AppHandle) {
     let pins: Vec<DeskPin> = open_pins(app).iter().map(desk_pin).collect();

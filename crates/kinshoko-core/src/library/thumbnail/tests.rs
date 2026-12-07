@@ -33,14 +33,14 @@ fn authorized_pack_hits_need_no_image_or_colour_row() {
         .put(&format!("{sha}-128"), bytes, 0, None, &Default::default())
         .unwrap();
     assert_eq!(
-        cached(inner, "absent", "128", 128, Some(&sha))
+        derivative::cached(inner, "absent", "128", 128, Some(&sha))
             .unwrap()
             .bytes,
         bytes
     );
     remove_for(&inner.root, &sha);
     assert!(matches!(
-        cached(inner, "absent", "128", 128, Some(&sha)),
+        derivative::cached(inner, "absent", "128", 128, Some(&sha)),
         Err(Error::UnknownImage)
     ));
 }
@@ -48,8 +48,8 @@ fn authorized_pack_hits_need_no_image_or_colour_row() {
 #[test]
 fn changing_the_downscale_changes_the_pipeline_version() {
     assert_ne!(
-        pipeline(Downscale::LinearLight),
-        pipeline(Downscale::EncodedValue)
+        thumbnail_pipeline(crate::fidelity::Downscale::LinearLight),
+        thumbnail_pipeline(crate::fidelity::Downscale::EncodedValue)
     );
     let frontend = include_str!("../../../../../src/wall/thumbnailTier.ts");
     assert!(frontend.contains(&format!("const THUMBNAIL_PIPELINE = \"{PIPELINE}\"")));

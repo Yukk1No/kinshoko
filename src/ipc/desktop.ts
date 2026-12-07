@@ -17,6 +17,7 @@ import type { OpenInKinshoko } from "../bindings/OpenInKinshoko";
 import type { Region } from "../bindings/Region";
 import type { ScreenRect } from "../bindings/ScreenRect";
 import type { UndoReceipt } from "../bindings/UndoReceipt";
+import type { PinCaptureMode } from "../bindings/PinCaptureMode";
 
 // ---------- 截图与钉图（#62） ----------
 
@@ -44,9 +45,9 @@ export async function cancelCapture(token: string): Promise<void> {
   await commands.capture.cancelCapture({ token });
 }
 
-/** 从截图历史钉住一张截图。 */
-export async function pinCapture(id: string): Promise<void> {
-  await commands.pins.pinCapture({ id });
+/** 从截图历史钉住一张截图。过渡期不传 `mode`，后端保持旧的显式副本行为。 */
+export async function pinCapture(id: string, mode?: PinCaptureMode): Promise<void> {
+  await commands.pins.pinCapture({ id, ...(mode ? { mode } : {}) });
 }
 
 /**

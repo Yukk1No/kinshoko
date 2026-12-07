@@ -43,7 +43,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use kinshoko_core::ShortcutAction;
-use kinshoko_core::desktop::{CaptureHistory, EdgeHide, OpenInKinshoko, PinMenuOpen, PinVeils};
+use kinshoko_core::desktop::{
+    CaptureHistory, CaptureThumbCache, EdgeHide, OpenInKinshoko, PinMenuOpen, PinVeils,
+};
 use kinshoko_core::reference_groups::{Desk, ReferenceGroups};
 use tauri::http::{Response, StatusCode, header};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -85,6 +87,7 @@ const HISTORY_DIR: &str = "captures";
 const GROUPS_DIR: &str = "reference-groups";
 pub struct DesktopState {
     history: Mutex<CaptureHistory>,
+    thumb_cache: CaptureThumbCache,
     pending_collection: Mutex<Option<String>>,
     /// 钉图菜单“在 Kinshoko 中打开”留给主窗口的请求（#106）。
     pending_open: Mutex<Option<OpenInKinshoko>>,
@@ -110,8 +113,14 @@ pub struct DesktopState {
 }
 
 impl DesktopState {
-    pub(crate) fn new(history: CaptureHistory, desk: Desk, groups: ReferenceGroups) -> Self {
+    pub(crate) fn new(
+        history: CaptureHistory,
+        desk: Desk,
+        groups: ReferenceGroups,
+        captures_dir: PathBuf,
+    ) -> Self {
         Self {
+            thumb_cache: CaptureThumbCache::new(captures_dir),
             history: Mutex::new(history),
             pending_collection: Mutex::new(None),
             pending_open: Mutex::new(None),
@@ -132,7 +141,7 @@ impl DesktopState {
     }
 }
 
-fn state(app: &AppHandle) -> &DesktopState {
+fn state<R: tauri::Runtime>(app: &AppHandle<R>) -> &DesktopState {
     app.state::<DesktopState>().inner()
 }
 
@@ -266,7 +275,12 @@ pub fn init() -> TauriPlugin<Wry> {
             std::thread::spawn(move || {
                 kinshoko_core::library::forget_staged_clipboard_images(&staged)
             });
-            app.manage(DesktopState::new(history, desk, groups));
+            app.manage(DesktopState::new(
+                history,
+                desk,
+                groups,
+                dir.join(HISTORY_DIR),
+            ));
             // 截图收藏换位置（#149）：留下的移动在钉图恢复之前做完或撤回，期间读屏障立着。
             let pending_moves = move_commands::init(&dir);
             capture::register(app);
@@ -285,11 +299,12 @@ pub fn init() -> TauriPlugin<Wry> {
             let app = ctx.app_handle().clone();
             let from_overlay = ctx.webview_label() == CAPTURE_WINDOW;
             let path = request.uri().path().trim_start_matches('/').to_owned();
+            let query = request.uri().query().map(str::to_owned);
             tauri::async_runtime::spawn_blocking(move || {
                 if let Some(token) = path.strip_prefix("screen/") {
                     capture::send_screen(&app, token, from_overlay, responder);
                 } else {
-                    responder.respond(capture_response(&app, &path));
+                    responder.respond(capture_response(&app, &path, query.as_deref()));
                 }
             });
         })

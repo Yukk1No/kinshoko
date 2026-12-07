@@ -164,16 +164,25 @@ fn stray_cleanup_stays_in_the_captures_folder_root() {
     drop(history);
     let nested = dir
         .path()
-        .join("thumbs")
+        .join("nested")
         .join("0123456789abcdef0123456789abcdef");
     std::fs::create_dir_all(&nested).unwrap();
     let derived = nested.join("0123456789abcdef0123456789abcdef.png");
     std::fs::write(&derived, b"x").unwrap();
+    let orphan_thumbs = dir
+        .path()
+        .join("thumbs")
+        .join("0123456789abcdef0123456789abcdef");
+    std::fs::create_dir_all(&orphan_thumbs).unwrap();
     let moving = dir.path().join("0123456789abcdef0123456789abcdee.png");
     std::fs::create_dir(&moving).unwrap();
 
     CaptureHistory::open(dir.path()).unwrap();
 
-    assert!(derived.exists(), "不进子目录");
+    assert!(derived.exists(), "普通 stray 清理不进其他子目录");
+    assert!(
+        !orphan_thumbs.exists(),
+        "截图缩略图由专门的 thumbs 清扫按可信索引回收"
+    );
     assert!(moving.exists(), "只清理文件");
 }
