@@ -199,7 +199,7 @@ pub(super) fn transition<T>(app: &AppHandle, f: impl FnOnce(&mut Session) -> T) 
 }
 
 /// 只读（冻结屏幕的缓存除外，它有自己的锁）。`frozen_image`、`frozen_screen`、`capture_readout` 用。
-pub(super) fn read<T>(app: &AppHandle, f: impl FnOnce(&Session) -> T) -> T {
+pub(super) fn read<R: tauri::Runtime, T>(app: &AppHandle<R>, f: impl FnOnce(&Session) -> T) -> T {
     read_in(&state(app).capture, f)
 }
 

@@ -15,6 +15,29 @@ pub(crate) mod render;
 
 pub use render::{DEFAULT_DOWNSCALE, Downscale, SdrDerivative, render_sdr};
 
+/// 缩略图宽度档位（设备像素）。请求取整到不小于它的最小档位，避免每种列宽各存一份。
+/// 图片墙与截图历史共用这一组档位（`src/wall/thumbnailTier.ts`），两边一起改。
+pub const THUMBNAIL_TIERS: [u32; 9] = [128, 192, 256, 384, 512, 768, 1024, 1536, 2048];
+
+/// 不小于 `px` 的最小档位；超过最大档位时取最大档位。
+pub fn thumbnail_tier(px: u32) -> u32 {
+    THUMBNAIL_TIERS
+        .iter()
+        .copied()
+        .find(|&t| t >= px)
+        .unwrap_or(THUMBNAIL_TIERS[THUMBNAIL_TIERS.len() - 1])
+}
+
+/// 缩略图管线版本。解码器、色彩策略、缩放或存储格式变化时提升。
+/// v0：#44 的 sRGB 管线；v1：#45 的色彩管理管线。
+/// 缩小方式（#48）也是版本的一部分：改 `DEFAULT_DOWNSCALE` 即换缓存，旧缓存整体作废。
+pub const fn thumbnail_pipeline(downscale: Downscale) -> &'static str {
+    match downscale {
+        Downscale::LinearLight => "v2",
+        Downscale::EncodedValue => "v2-encoded",
+    }
+}
+
 pub use description::{
     Cicp, ColourDeclaration, ColourDescription, ColourModel, HdrKind, IccKind, IccSummary,
 };

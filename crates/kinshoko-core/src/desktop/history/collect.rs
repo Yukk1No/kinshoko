@@ -31,6 +31,7 @@ impl CaptureLease {
 
 #[derive(Debug)]
 pub(super) struct CaptureFile {
+    pub(super) capture_id: String,
     pub(super) path: std::path::PathBuf,
     pub(super) discarded: AtomicBool,
 }
@@ -40,6 +41,9 @@ impl Drop for CaptureFile {
         if self.discarded.load(Ordering::SeqCst) {
             // A failed removal leaves a stray for the next startup, as with normal eviction.
             let _ = fs::remove_file(&self.path);
+            if let Some(captures) = self.path.parent() {
+                super::thumbs::remove_capture_thumbs(captures, &self.capture_id);
+            }
         }
     }
 }
@@ -146,6 +150,7 @@ impl CaptureHistory {
             Some(file) => file,
             None => {
                 let file = Arc::new(CaptureFile {
+                    capture_id: id.to_owned(),
                     path: self.path_of(id),
                     discarded: AtomicBool::new(false),
                 });

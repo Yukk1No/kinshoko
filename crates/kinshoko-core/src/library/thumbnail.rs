@@ -17,41 +17,24 @@ use super::{
     CACHE_DIR, Error, Inner, colour,
     media_cache_pack::{MediaCachePack, media_type, verified_bytes},
 };
-use crate::fidelity::{DEFAULT_DOWNSCALE, Downscale, render};
+use crate::fidelity::{DEFAULT_DOWNSCALE, render, thumbnail_pipeline, thumbnail_tier};
 
-/// 缩略图管线版本。解码器、色彩策略、缩放或存储格式变化时提升。
-/// v0：#44 的 sRGB 管线；v1：#45 的色彩管理管线。
-/// 缩小方式（#48）也是版本的一部分：改 `DEFAULT_DOWNSCALE` 即换目录，旧缓存整体作废。
-pub(crate) const PIPELINE: &str = pipeline(DEFAULT_DOWNSCALE);
-
-const fn pipeline(downscale: Downscale) -> &'static str {
-    match downscale {
-        Downscale::LinearLight => "v2",
-        Downscale::EncodedValue => "v2-encoded",
-    }
-}
+/// 缩略图管线版本：共享常量的说明见 `fidelity`。管线变化时旧目录整体作废。
+pub(crate) const PIPELINE: &str = thumbnail_pipeline(DEFAULT_DOWNSCALE);
 
 /// 动态范围变体。首版只有 `sdr`；HDR 显示上线时加 `hdr`，不覆盖 `sdr`。
 const SDR: &str = "sdr";
 
 const THUMBS_DIR: &str = "thumbs";
 
-/// 缩略图宽度档位（设备像素）。请求取整到不小于它的最小档位，避免每种列宽各存一份。
-/// 图片墙按同一组档位决定何时重新浏览（`src/wall/thumbnailTier.ts`），两边一起改。
-const TIERS: [u32; 9] = [128, 192, 256, 384, 512, 768, 1024, 1536, 2048];
-
 pub(super) fn tier(px: u32) -> u32 {
-    TIERS
-        .iter()
-        .copied()
-        .find(|&t| t >= px)
-        .unwrap_or(TIERS[TIERS.len() - 1])
+    thumbnail_tier(px)
 }
 
 pub(super) fn get(inner: &Inner, image_id: &str, target_px: u32) -> Result<PathBuf, Error> {
     use rusqlite::OptionalExtension;
     let epoch = verified_bytes::epoch();
-    let px = requested_grid_tier(target_px);
+    let px = derivative::requested_grid_tier(target_px);
     let sha: String = inner
         .readers
         .get()
@@ -90,7 +73,7 @@ pub(super) fn get(inner: &Inner, image_id: &str, target_px: u32) -> Result<PathB
             return Ok(proof.path);
         }
     }
-    let derivative = cached(inner, image_id, &px.to_string(), px, Some(&key.0))?;
+    let derivative = derivative::cached(inner, image_id, &px.to_string(), px, Some(&key.0))?;
     let digest = Sha256::digest(&derivative.bytes).into();
     let small = pack(&inner.root).remember_file(&derivative.key, &derivative.bytes, epoch);
     let path = derivative.materialize(inner, image_id)?;
@@ -122,12 +105,6 @@ pub(super) struct PathProof {
     path: PathBuf,
     digest: [u8; 32],
     small: Option<std::sync::Weak<[u8]>>,
-}
-
-fn requested_grid_tier(target_px: u32) -> u32 {
-    let px = tier(target_px);
-    GRID_TIER.store(px, std::sync::atomic::Ordering::Relaxed);
-    px
 }
 
 fn pack(root: &Path) -> MediaCachePack {
@@ -175,276 +152,9 @@ impl Derivative {
     }
 }
 
-impl crate::session::ImageAccess {
-    fn grid(&self, target_px: u32) -> Result<Derivative, Error> {
-        let px = requested_grid_tier(target_px);
-        cached(
-            &self.library().inner,
-            &self.image_id,
-            &px.to_string(),
-            px,
-            Some(&self.sha256),
-        )
-    }
-
-    pub fn thumbnail_bytes(&self, target_px: u32) -> Result<(&'static str, Vec<u8>), Error> {
-        Ok(self.grid(target_px)?.into_bytes())
-    }
-
-    /// Viewer reads inside WorkspaceSession::read_image. Only consumers needing a real
-    /// filesystem path materialize a compatibility file.
-    pub fn display_bytes(&self, fit: Option<u32>) -> Result<(&'static str, Vec<u8>), Error> {
-        let inner = &self.library().inner;
-        let conn = inner.readers.get();
-        inner.require_visible(&conn, &self.image_id)?;
-        let width: u32 = conn.query_row(
-            "SELECT width FROM image WHERE id=?1",
-            [&self.image_id],
-            |r| r.get(0),
-        )?;
-        drop(conn);
-        if let Some(px) = fit {
-            if px == 0 {
-                return Err(Error::InvalidDisplaySize);
-            }
-            if px < width {
-                let image = cached(
-                    inner,
-                    &self.image_id,
-                    &px.to_string(),
-                    px,
-                    Some(&self.sha256),
-                )?;
-                return Ok(image.into_bytes());
-            }
-        }
-        let (description, sha, path) = colour::get(inner, &self.image_id)?;
-        if sha != self.sha256 {
-            return Err(Error::SourceChanged);
-        }
-        if description.needs_sdr_derivative() {
-            let image = cached(inner, &self.image_id, "full", u32::MAX, Some(&sha))?;
-            return Ok(image.into_bytes());
-        }
-        let bytes = std::fs::read(&path)?;
-        Ok((media_type(&bytes), bytes))
-    }
-
-    pub fn thumbnail(&self, target_px: u32) -> Result<PathBuf, Error> {
-        self.grid(target_px)?
-            .materialize(&self.library().inner, &self.image_id)
-    }
-}
-
-/// 图片墙最近一次请求的网格缩略图档位（全进程）。导入时按它预先生成网格缩略图（#123），
-/// 浏览时不必在滚动中现场生成。档位取决于图片大小与显示缩放，只有界面请求过才知道。
-static GRID_TIER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-/// 还没浏览过时按默认图片大小（240）与 100% 缩放的档位预先生成，与 `src/wall/Wall.tsx` 的
-/// `thumbnailPx = density × 1.5 × devicePixelRatio` 一致。
-const DEFAULT_GRID_PX: u32 = 360;
-
-/// 导入时预先生成的网格缩略图档位。
-pub(super) fn grid_tier() -> u32 {
-    match GRID_TIER.load(std::sync::atomic::Ordering::Relaxed) {
-        0 => tier(DEFAULT_GRID_PX),
-        px => px,
-    }
-}
-
-/// Publish the derivatives of a committed batch. The writer receives the
-/// already encoded buffers; originals and source bindings are committed before here.
-pub(super) fn store_imported(
-    inner: &Inner,
-    placeholders: Vec<PlaceholderRow>,
-    grids: Vec<(String, String, u32, Vec<u8>)>,
-) {
-    if !placeholders.is_empty() {
-        let _ = inner
-            .writer
-            .run(move |conn| insert_placeholders(conn, &placeholders));
-    }
-    if grids.is_empty() {
-        return;
-    }
-    let _publication = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
-    let entries: Vec<_> = grids
-        .iter()
-        .filter(|(sha, path, _, _)| valid_sha(sha) && inner.root.join(path).is_file())
-        .map(|(sha, _, px, bytes)| (format!("{sha}-{px}"), bytes.as_slice()))
-        .collect();
-    let _ = pack(&inner.root).put_missing(&entries);
-}
-
-/// 精确宽度（设备像素，不取档位）的 `sdr` 派生图，供查看器缩小显示（#47）。
-pub(super) fn exact(inner: &Inner, image_id: &str, px: u32) -> Result<PathBuf, Error> {
-    cached(inner, image_id, &px.to_string(), px, None)?.materialize(inner, image_id)
-}
-
-/// 原尺寸（转正后）的 `sdr` 派生图，供不直接显示的原图在 1:1 与放大时使用。
-pub(super) fn full_size(inner: &Inner, image_id: &str) -> Result<PathBuf, Error> {
-    cached(inner, image_id, "full", u32::MAX, None)?.materialize(inner, image_id)
-}
-
-fn packed(inner: &Inner, sha: &str, label: &str) -> Option<Derivative> {
-    let key = format!("{sha}-{label}");
-    let bytes = inner.readers.thumbnails.get(|| pack(&inner.root), &key)?;
-    let container = match media_type(&bytes) {
-        "image/png" => render::Container::Png16,
-        "image/webp" => render::Container::WebP,
-        _ => return None,
-    };
-    Some(Derivative {
-        key,
-        container,
-        bytes,
-    })
-}
-
-fn cached(
-    inner: &Inner,
-    image_id: &str,
-    label: &str,
-    max_width: u32,
-    authorized: Option<&str>,
-) -> Result<Derivative, Error> {
-    if let Some(sha) = authorized {
-        if !valid_sha(sha) {
-            return Err(Error::SourceChanged);
-        }
-        if let Some(image) = packed(inner, sha, label) {
-            return Ok(image);
-        }
-    }
-    // Rendering inspects its input. A cold thumbnail needs the registered source
-    // and hash, without separately decoding and backfilling a colour description.
-    use rusqlite::OptionalExtension;
-    let (sha, rel): (String, String) = inner
-        .readers
-        .get()
-        .prepare_cached("SELECT sha256, rel_path FROM image WHERE id=?1")?
-        .query_row([image_id], |r| Ok((r.get(0)?, r.get(1)?)))
-        .optional()?
-        .ok_or(Error::UnknownImage)?;
-    let original = inner.root.join(rel);
-    if authorized.is_some_and(|expected| expected != sha) || !valid_sha(&sha) {
-        return Err(Error::SourceChanged);
-    }
-    let flight = placeholder_dir(&inner.root, &sha).join(format!("{sha}-{label}"));
-    loop {
-        if let Some(image) = packed(inner, &sha, label) {
-            return Ok(image);
-        }
-        let leading = match Flight::lead(&flight) {
-            Lead::Leading(leading) => leading,
-            Lead::Finished(Some(reason)) => return Err(Error::Undecodable(reason)),
-            Lead::Finished(None) => continue,
-        };
-        if let Some(image) = packed(inner, &sha, label) {
-            return Ok(image);
-        }
-        let bytes = std::fs::read(&original)?;
-        let rendered = match render::render_sdr(&bytes, max_width, DEFAULT_DOWNSCALE) {
-            Ok(rendered) => rendered,
-            Err(reason) => {
-                leading.undecodable(reason.clone());
-                return Err(Error::Undecodable(reason));
-            }
-        };
-        let _publication = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
-        if !original.is_file() {
-            return Err(Error::SourceChanged);
-        }
-        let key = format!("{sha}-{label}");
-        pack(&inner.root).put(&key, &rendered.bytes, 0, None, &Default::default())?;
-        return Ok(Derivative {
-            key,
-            container: if rendered.mime == "image/png" {
-                render::Container::Png16
-            } else {
-                render::Container::WebP
-            },
-            bytes: rendered.bytes,
-        });
-    }
-}
-
-/// 正在渲染的缓存文件（全进程）。
-static RENDERING_FILES: Mutex<Vec<Arc<Flight>>> = Mutex::new(Vec::new());
-
-/// 一次正在进行的渲染：持有它的线程负责生成 `path`，放开时唤醒等着同一文件的请求。
-struct Flight {
-    path: PathBuf,
-    outcome: Mutex<Outcome>,
-    finished: Condvar,
-}
-
-#[derive(Default)]
-struct Outcome {
-    done: bool,
-    /// 原图解码失败的原因；其余失败（读写文件）让后来的重新试。
-    undecodable: Option<String>,
-}
-
-enum Lead {
-    /// 由这个线程渲染。
-    Leading(Leading),
-    /// 别人刚渲染完：缓存已写好，或给出解码失败的原因。
-    Finished(Option<String>),
-}
-
-/// 由这个线程渲染；放开时（包括失败与 panic）登记撤下并唤醒等待者。
-struct Leading(Arc<Flight>);
-
-impl Leading {
-    fn undecodable(&self, reason: String) {
-        self.0
-            .outcome
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .undecodable = Some(reason);
-    }
-}
-
-impl Flight {
-    /// 没有人在渲染 `path` 时登记由自己渲染；已经有人在渲染时等它结束。
-    fn lead(path: &Path) -> Lead {
-        let mut flights = RENDERING_FILES.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(flight) = flights.iter().find(|f| f.path == path).cloned() {
-            drop(flights);
-            let mut outcome = flight.outcome.lock().unwrap_or_else(|e| e.into_inner());
-            while !outcome.done {
-                outcome = flight
-                    .finished
-                    .wait(outcome)
-                    .unwrap_or_else(|e| e.into_inner());
-            }
-            return Lead::Finished(outcome.undecodable.clone());
-        }
-        let flight = Arc::new(Flight {
-            path: path.to_path_buf(),
-            outcome: Mutex::default(),
-            finished: Condvar::new(),
-        });
-        flights.push(flight.clone());
-        Lead::Leading(Leading(flight))
-    }
-}
-
-impl Drop for Leading {
-    fn drop(&mut self) {
-        RENDERING_FILES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|f| !Arc::ptr_eq(f, &self.0));
-        self.0
-            .outcome
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .done = true;
-        self.0.finished.notify_all();
-    }
-}
+#[path = "thumbnail/derivative.rs"]
+mod derivative;
+pub(super) use derivative::{exact, full_size, grid_tier, store_imported};
 
 /// 占位图长边（像素）。
 const PLACEHOLDER_PX: u32 = 32;

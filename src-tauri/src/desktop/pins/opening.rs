@@ -27,7 +27,15 @@ pub fn open(
     let others: Vec<ScreenRect> = open_pins(app).iter().map(SavedPin::rect).collect();
     let (x, y) = place_new_pin(at, monitor, &others, step);
 
-    let pin = SavedPin {
+    let pin = capture_pin_at(capture, x, y);
+    let pin = add_and_open(app, pin)?;
+    history_changed(app);
+    Ok(pin.id)
+}
+
+/// 一张放在 `(x, y)` 的截图钉图；成员身份由加入桌面时补上。
+pub(super) fn capture_pin_at(capture: &CaptureEntry, x: i32, y: i32) -> SavedPin {
+    SavedPin {
         id: uuid::Uuid::new_v4().simple().to_string(),
         content: PinContent::Capture {
             capture_id: capture.id.clone(),
@@ -43,10 +51,7 @@ pub fn open(
         opacity: 1.0,
         locked: false,
         member: None,
-    };
-    let pin = add_and_open(app, pin)?;
-    history_changed(app);
-    Ok(pin.id)
+    }
 }
 
 /// 从查看器把资料库中的一张参考图钉到桌面：整图（`crop` 为 `None`）或局部（原图像素）。

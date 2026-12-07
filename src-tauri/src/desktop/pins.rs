@@ -23,10 +23,11 @@ use std::time::Instant;
 
 use image::RgbaImage;
 use kinshoko_core::desktop::{
-    CaptureEntry, CaptureSurface, OpenInKinshoko, PinContent, PinMenu, PinMotion, Placement,
-    Region, SavedPin, ScreenRect, Screenshot, Turn, initial_scale, place_new_pin,
+    CaptureEntry, CaptureSurface, OpenInKinshoko, PinCaptureMode, PinContent, PinMenu, PinMotion,
+    Placement, Region, SavedPin, ScreenRect, Screenshot, Turn, initial_scale, place_new_pin,
+    pull_onto_screen,
 };
-use kinshoko_core::reference_groups::ReferenceSource;
+use kinshoko_core::reference_groups::{Desk, ReferenceSource};
 use tauri::{AppHandle, Manager};
 
 use super::{history_changed, lock, request_collection, request_open, state};
@@ -285,6 +286,25 @@ pub(super) fn capture_source_open(app: &AppHandle, pin: &str) -> bool {
     lock(&state(app).pins)
         .get(pin)
         .is_some_and(|record| !record.closing)
+}
+
+/// 把已在桌面上的截图钉图召回到原位：贴边的按全桌贴边显露唤出，最后抬到最上面。
+/// 召回只动窗口层级与位置，不拿键盘焦点。执行时重新核对记录仍在且没有开始关闭，
+/// 让切桌或关闭后的晚到动作自然落空。
+pub(super) fn recall_open(app: &AppHandle, pin: &str) {
+    if !capture_source_open(app, pin) {
+        return;
+    }
+    let Some(saved) = lock(&state(app).store).get(pin).cloned() else {
+        return;
+    };
+    show(app, pin, saved.rect(), PinMotion::Jump, false);
+    if !super::edge::reveal_for_pin(app, pin) {
+        return;
+    }
+    if capture_source_open(app, pin) {
+        raise(app, pin);
+    }
 }
 
 /// 应用壳设置在桌面插件之后才装好：恢复钉图前等它一会儿，免得钉图的外观（增强钉图边缘）按“没设置”

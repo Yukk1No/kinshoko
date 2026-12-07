@@ -60,6 +60,17 @@ pub struct OriginalPixels {
     pub height: u32,
 }
 
+/// 从截图历史钉住一张截图时，已在桌面上的同一张截图怎么处理。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PinCaptureMode {
+    /// 已在桌面上时召回那张；没有在桌面上时才新开一张。
+    RecallOrPin,
+    /// 总是再钉一份显式副本。
+    Duplicate,
+}
+
 /// 钉图怎样到达新的位置（#64）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

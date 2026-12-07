@@ -33,10 +33,11 @@ pub use collect_receipt::{
 };
 pub use edge::{DeskPin, EdgeHide, PEEK_SLACK, PinMove, SLIVER, Toggle};
 pub use history::{
-    CaptureBatch, CaptureCollection, CaptureEntry, CaptureHistory, CaptureLease, CollectedBatch,
-    CollectedCapture, CollectedCaptureDraft, CollectedItem, CollectionFact, CollectionState,
-    DeleteReceipt, HISTORY_LIMIT, HistoryError, HistorySnapshot, PreparedCapture,
-    ReconciledHistory, UNDO_WINDOW, UndoReceipt, reconcile,
+    CAPTURE_THUMB_PIPELINE, CaptureBatch, CaptureCollection, CaptureEntry, CaptureHistory,
+    CaptureLease, CaptureThumb, CaptureThumbCache, CaptureThumbError, CaptureThumbRequest,
+    CollectedBatch, CollectedCapture, CollectedCaptureDraft, CollectedItem, CollectionFact,
+    CollectionState, DeleteReceipt, HISTORY_LIMIT, HistoryError, HistorySnapshot, PreparedCapture,
+    ReconciledHistory, UNDO_WINDOW, UndoReceipt, parse_thumb_route, reconcile,
 };
 pub use menu::{MenuSurface, OpenInKinshoko, PinMenu, PinMenuOpen, PinNotice, menu_surface};
 pub use motion::{PIN_EDGE, overlay_window, pin_area};
@@ -48,6 +49,6 @@ pub use placement::{ScreenRect, place_new_pin};
 pub use screenshot::{BmpTooLarge, Region, Screenshot};
 pub use types::{
     CaptureAction, CaptureReference, CaptureReferenceFrame, FrozenScreen, OriginalPixels,
-    PinMotion, Turn,
+    PinCaptureMode, PinMotion, Turn,
 };
 pub use veil::PinVeils;
