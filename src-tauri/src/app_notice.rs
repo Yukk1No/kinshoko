@@ -1,7 +1,6 @@
 //! In-process notifications. Only the window adapter translates them to Tauri events.
 
 use kinshoko_core::backup::BackupStatus;
-use kinshoko_core::desktop::CaptureEntry;
 use kinshoko_core::library::{LibraryEvent, LibraryInfo, SafeMode};
 use kinshoko_core::subscription::SubscriptionStatus;
 use kinshoko_core::subscription::pixiv::directory::DirectoryChange;
@@ -29,7 +28,8 @@ pub(crate) enum AppNotice {
         group_id: String,
         previous_id: String,
     },
-    CaptureHistoryChanged(Vec<CaptureEntry>),
+    /// 截图历史或它的收藏事实变了：失效通知，不带列表（列表按资料库事实重读）。
+    CaptureHistoryChanged,
     OpenInKinshokoRequested,
     CaptureCollectionRequested,
     InterfaceLanguageChanged(String),

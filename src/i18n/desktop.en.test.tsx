@@ -25,7 +25,15 @@ vi.mock("../ipc", () => ({
   deskReferenceGroups: ipc.lists,
   captureHistory: () =>
     Promise.resolve([
-      { id: "c1", width: 412, height: 380, createdAt: Date.now() - 5 * 60_000, pinned: true, collected: [] },
+      {
+        id: "c1",
+        width: 412,
+        height: 380,
+        createdAt: Date.now() - 5 * 60_000,
+        pinned: true,
+        collected: [],
+        collectionState: "uncollected",
+      },
       {
         id: "c2",
         width: 200,
@@ -33,9 +41,9 @@ vi.mock("../ipc", () => ({
         createdAt: Date.now() - 3 * 86_400_000,
         pinned: false,
         collected: [{ libraryId: "lib-a" }],
+        collectionState: "collected",
       },
     ]),
-  onCaptureHistory: () => Promise.resolve(() => {}),
   shellSettings: () =>
     Promise.resolve({
       shortcuts: [

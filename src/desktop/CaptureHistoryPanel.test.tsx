@@ -16,7 +16,6 @@ vi.mock("../ipc", () => ({
   collectCapture: ipc.collect,
   copyCapture: ipc.copy,
   deleteCapture: ipc.remove,
-  onCaptureHistory: () => Promise.resolve(() => {}),
   pinCapture: ipc.pin,
 }));
 vi.mock("../library/SaveDestination", () => ({
@@ -47,6 +46,7 @@ const entry = (id: string, minutesAgo: number, extra: Partial<CaptureEntry> = {}
   createdAt: now - minutesAgo * 60_000,
   pinned: false,
   collected: [],
+  collectionState: "uncollected",
   ...extra,
 });
 
@@ -111,8 +111,22 @@ describe("截图面板", () => {
     );
   });
 
+  it("已收藏只看图库此刻的事实：核对不了或已回收的不算", async () => {
+    await show([
+      entry("s1", 3, { collectionState: "unavailable" }),
+      entry("s2", 5, { collectionState: "uncollected" }),
+    ]);
+    for (const item of screen.getAllByRole("listitem")) {
+      expect(within(item).queryByRole("button", { name: "已收藏，再收藏到别处" })).toBeNull();
+      expect(within(item).getByRole("button", { name: "收藏到图库" })).toBeTruthy();
+    }
+  });
+
   it("收藏到明确选择的图库；已收藏的仍可再收藏到别处", async () => {
-    await show([entry("s1", 3), entry("s2", 5, { collected: [{ libraryId: "另一个图库" } as never] })]);
+    await show([
+      entry("s1", 3),
+      entry("s2", 5, { collected: [{ libraryId: "另一个图库" } as never], collectionState: "collected" }),
+    ]);
     const [first, second] = screen.getAllByRole("listitem");
     expect(within(second).getByRole("button", { name: "已收藏，再收藏到别处" })).toBeTruthy();
     expect(within(first).queryByRole("button", { name: "已收藏，再收藏到别处" })).toBeNull();

@@ -1,5 +1,5 @@
 import { SaveDestinationDialog } from "../library/SaveDestination";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useToast } from "../ui/Toast";
 import { EmptyState } from "../ui/EmptyState";
@@ -12,6 +12,7 @@ import { captureUrl, collectCapture, copyCapture, deleteCapture, pinCapture } fr
 import { ago } from "./relativeTime";
 import { formatMoment } from "../i18n/format";
 import { errorText } from "../ipc/commandError";
+import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { useCaptureHistory } from "./desktopMirrors";
 
 /** 当天只显示时间，其他天带日期，免得跨天的两条同是“09:05”分不清。 */
@@ -48,7 +49,8 @@ function ItemAction({
 /**
  * 截图：最近的截图，从新到旧。可以再钉住、复制、选择图库和文件夹收藏、删除。
  * 每一条也有与主窗口同样式的右键菜单（#106）：钉住 · 复制 · 收藏到… · ─ · 删除，与条目上的按钮相同。
- * 没收藏也没钉住的旧截图会被自动丢弃；收藏进任何一个图库都显示“已收藏”。
+ * 保留最近 10 张，更旧的仍钉着时也留着；“已收藏”按图库此刻的事实（`collectionState`），
+ * 收藏成的图进了回收站或图库取消登记后不再显示。
  */
 export function CaptureHistoryPanel({
   request,
@@ -68,9 +70,8 @@ export function CaptureHistoryPanel({
   const toast = useToast();
   const { t } = useTranslation("desktop", { keyPrefix: "history" });
 
-  useEffect(() => {
-    if (error) toast.error(errorText(error));
-  }, [error, toast]);
+  const reportError = useCallback((e: unknown) => toast.error(errorText(e)), [toast]);
+  useMirrorErrorReport(error, reportError);
 
   const run = (action: Promise<unknown>) => {
     action.catch((e) => toast.error(errorText(e)));
@@ -82,7 +83,7 @@ export function CaptureHistoryPanel({
       <Tooltip.Provider delay={400}>
         <ul className="capture-history-list">
           {entries?.map((entry) => {
-            const collected = entry.collected.length > 0;
+            const collected = entry.collectionState === "collected";
             return (
               <ContextMenu.Root key={entry.id}>
                 <ContextMenu.Trigger render={<li className="capture-history-item" data-id={entry.id} />}>

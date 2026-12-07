@@ -121,6 +121,7 @@ export default {
   captureSealed: "The reference image is covered. Select again",
   capturePixels: "Couldn't read the reference image: {{detail}}",
   captureUnknown: "This screenshot is no longer in the screenshot history",
+  captureUndoExpired: "It's too late to undo",
   collectFailed: "Couldn't collect: {{cause}}",
   captureIo: "Couldn't read or write the screenshot: {{detail}}",
   captureSave: "Couldn't save the screenshot: {{detail}}",

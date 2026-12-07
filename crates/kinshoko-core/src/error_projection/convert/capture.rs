@@ -5,7 +5,7 @@ use crate::error_projection::ErrorKind;
 use crate::library::{ClipboardImageError, DroppedImageError};
 
 project_error!(HistoryError as E {
-    unit { Unknown => CaptureUnknown }
+    unit { Unknown => CaptureUnknown, UndoExpired => CaptureUndoExpired }
     detail { Io => CaptureIo, Image => CaptureSave }
     map {
         E::Collect(cause) => Self::CollectFailed { cause: Box::new(cause.kind) },

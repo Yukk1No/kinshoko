@@ -7,7 +7,6 @@ import {
   captureHistory,
   deskReferenceGroups,
   desktopMenu,
-  onCaptureHistory,
   onDesktopMenu,
   referenceGroup,
   referenceGroups,
@@ -29,10 +28,22 @@ export const deskMirror = createBackendMirror<typeof DESK_KEY, DeskLists>({
 
 export const CAPTURE_HISTORY_KEY = "capture-history";
 
-/** 截图历史的共享后端镜像（#778）：图标轨角标与截图面板共用同一份读取与事件订阅。 */
+/**
+ * 截图历史的共享后端镜像（#778）：图标轨角标与截图面板共用同一份读取与事件订阅。
+ * 收藏状态按图库事实读时对账，事件只让它失效重读：截图历史本身、图库内容（回收、还原、永久删除）、
+ * 登记与离线（工作区）、安全模式与设置恢复都会改变它。
+ */
 export const captureHistoryMirror = createBackendMirror<typeof CAPTURE_HISTORY_KEY, CaptureEntry[]>({
   read: () => captureHistory(),
-  listen: (_invalidate, accept) => onCaptureHistory((entries) => accept(CAPTURE_HISTORY_KEY, entries)),
+  topics: [
+    "capture-history",
+    "library-list",
+    "library-images",
+    "library-safe-mode",
+    "workspace",
+    "safe-mode",
+    "settings-restored",
+  ],
 });
 
 export const REFERENCE_GROUPS_KEY = "reference-groups";

@@ -6,7 +6,7 @@
 //! - 截图历史、冻结屏幕与参考组自带的截图走自定义协议 `capture`：`screen/<标记>`、`<截图 id>`、
 //!   `group/<参考组 id>/<成员>`；
 //! - 资料库事件（安全模式开关、分级变化）到达时，资料库钉图重新核对要不要遮蔽；
-//! - 截图历史变化时向所有窗口推送 `capture-history`（截图列表，从新到旧）；
+//! - 截图历史变化时通知各窗口失效（`capture-history` 主题），列表由 [`history_commands`] 按资料库事实重读；
 //! - 参考组（#66、#588）：桌面上始终摆着一个参考组，钉图就是它的成员；切换、归档、并入等见
 //!   [`desk_commands`]，参考组包与成员见 [`groups`]；
 //! - 钉图的右键菜单（#106）：与主窗口同样式，由独立的置顶无边框菜单窗口承载（[`menu`]）；
@@ -20,6 +20,7 @@ mod events;
 mod exit;
 mod group_trash;
 mod groups;
+mod history_commands;
 mod image_actions;
 mod menu;
 mod pin_state;
@@ -41,7 +42,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use kinshoko_core::ShortcutAction;
 use kinshoko_core::desktop::{
-    CaptureEntry, CaptureHistory, CollectedCapture, EdgeHide, OpenInKinshoko, PinMenuOpen, PinVeils,
+    CaptureHistory, CollectedCapture, EdgeHide, OpenInKinshoko, PinMenuOpen, PinVeils,
 };
 use kinshoko_core::reference_groups::{Desk, ReferenceGroups};
 use tauri::http::{Response, StatusCode, header};
@@ -233,7 +234,8 @@ pub fn init() -> TauriPlugin<Wry> {
         .invoke_handler(command_registry!(desktop, command_handler))
         .setup(|app, _api| {
             let dir = crate::data_dirs::app_data(app).device().to_path_buf();
-            let mut history = CaptureHistory::open(&dir.join(HISTORY_DIR))?;
+            // 第一阶段：钉图恢复（pins::restore）之前不丢条目、不清理文件，那里再做第二阶段。
+            let mut history = CaptureHistory::open_restoring(&dir.join(HISTORY_DIR))?;
             let groups = ReferenceGroups::open(&dir.join(GROUPS_DIR))?;
             // 桌面上的参考组（#588）。第一次打开时迁移：旧参考组都算收藏，`pins.json` 的钉图成为一个
             // 没有名称的参考组摆在桌面上。打不开时不启动（Lou 2026-11-22，#632）：说明原因，文件原样留着。
@@ -328,11 +330,6 @@ async fn take_collection_request(app: AppHandle) -> Option<String> {
 }
 
 #[tauri::command]
-async fn capture_history(app: AppHandle) -> Vec<CaptureEntry> {
-    lock(&state(&app).history).entries()
-}
-
-#[tauri::command]
 async fn collect_capture(
     app: AppHandle,
     id: String,
@@ -357,13 +354,15 @@ async fn edge_hide(app: AppHandle) {
     edge::toggle_in_background(&app);
 }
 
+/// 旧单删：立即定删、不可撤销。界面换到 `delete_captures` 之前保留。
 #[tauri::command]
 async fn delete_capture(app: AppHandle, id: String) -> Result<(), CommandError> {
-    lock(&state(&app).history)
-        .delete(&id)
-        .map_err(CommandError::from)?;
-    history_changed(&app);
-    Ok(())
+    blocking::command(move || {
+        lock(&state(&app).history).delete(&id)?;
+        history_changed(&app);
+        Ok(())
+    })
+    .await
 }
 
 /// 全局快捷键按下时在主线程上调用。不能阻塞，也不能加 [`shell::ShellState`] 的锁；

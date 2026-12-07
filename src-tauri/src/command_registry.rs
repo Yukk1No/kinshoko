@@ -230,10 +230,14 @@ macro_rules! command_registry {
             groups::export_reference_group_package,
             groups::import_reference_group_package,
             edge_hide,
-            capture_history,
+            history_commands::capture_history,
             collect_capture,
             take_collection_request,
             delete_capture,
+            history_commands::delete_captures,
+            history_commands::clear_uncollected_captures,
+            history_commands::undo_delete_captures,
+            history_commands::forget_capture_undo,
         ]
     };
 }

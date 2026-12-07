@@ -309,17 +309,25 @@ pub fn restore(app: &AppHandle) {
         veils.set_scope(crate::library::safe_mode_scope(app));
     });
     let monitors = monitors();
-    let opened = {
+    let (opened, finished) = {
         let mut store = lock(&state(app).store);
-        store.restore(&mut lock(&state(app).history), &monitors)
+        let mut history = lock(&state(app).history);
+        let opened = store.restore(&mut history, &monitors);
+        // 截图历史启动的第二阶段：钉着的截图都已登记，统一裁剪、落盘、清理孤儿文件。
+        (opened, history.finish_restore())
     };
     for problem in &opened.problems {
         crate::run_log::warn("桌面上的参考组有成员钉不出来", problem);
     }
+    if let Err(e) = &finished {
+        crate::run_log::warn("截图历史启动整理没有写进索引", e);
+    }
+    if !opened.pins.is_empty() || matches!(finished, Ok(true)) {
+        history_changed(app);
+    }
     if opened.pins.is_empty() {
         return;
     }
-    history_changed(app);
     alignment::submit(app, alignment::AlignIntent::Restore);
 }
 

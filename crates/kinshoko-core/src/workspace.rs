@@ -140,6 +140,7 @@ pub struct Workspace {
     /// opened; the first live read of any other library rehashes them before trusting them.
     verified_facts: BTreeSet<String>,
     snapshot_patches: usize,
+    collection_fact_batches: usize,
 }
 impl Workspace {
     pub fn open(dir: &Path) -> Result<Self, CatalogError> {
@@ -169,6 +170,7 @@ impl Workspace {
             search_builds: 0,
             verified_facts: BTreeSet::new(),
             snapshot_patches: 0,
+            collection_fact_batches: 0,
         })
     }
     #[doc(hidden)]

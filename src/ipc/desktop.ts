@@ -6,6 +6,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { CaptureAction } from "../bindings/CaptureAction";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import type { CollectedCapture } from "../bindings/CollectedCapture";
+import type { DeleteReceipt } from "../bindings/DeleteReceipt";
 import type { FrozenScreen } from "../bindings/FrozenScreen";
 import type { OriginalPixels } from "../bindings/OriginalPixels";
 import type { PinNotice } from "../bindings/PinNotice";
@@ -13,6 +14,7 @@ import type { PinMenuOpen } from "../bindings/PinMenuOpen";
 import type { OpenInKinshoko } from "../bindings/OpenInKinshoko";
 import type { Region } from "../bindings/Region";
 import type { ScreenRect } from "../bindings/ScreenRect";
+import type { UndoReceipt } from "../bindings/UndoReceipt";
 
 // ---------- 截图与钉图（#62） ----------
 
@@ -154,6 +156,7 @@ export async function copyCapture(id: string): Promise<void> {
   await commands.desktop.copyCapture({ id });
 }
 
+/** 截图历史，从新到旧；收藏状态按图库此刻的事实（`collectionState`）。 */
 export function captureHistory(): Promise<CaptureEntry[]> {
   return commands.desktop.captureHistory();
 }
@@ -163,12 +166,29 @@ export function collectCapture(id: string, destination: SaveDestination): Promis
   return commands.desktop.collectCapture({ id, destination });
 }
 
+/** 旧单删：立即删除、不能撤销。 */
 export async function deleteCapture(id: string): Promise<void> {
   await commands.desktop.deleteCapture({ id });
 }
 
-export function onCaptureHistory(handler: (entries: CaptureEntry[]) => void): Promise<UnlistenFn> {
-  return onBackendEvent<CaptureEntry[]>("capture-history", handler);
+/** 删除这些截图，成为最近一批可撤销的删除；回执带撤销凭据与到期时刻。 */
+export function deleteCaptures(ids: string[]): Promise<DeleteReceipt> {
+  return commands.desktop.deleteCaptures({ ids });
+}
+
+/** 清理未收藏：删除此刻确定未收藏的截图（核对不了的跳过）。 */
+export function clearUncollectedCaptures(): Promise<DeleteReceipt> {
+  return commands.desktop.clearUncollectedCaptures();
+}
+
+/** 撤销凭据为 token 的那批删除；过期或被顶替时 reject `captureUndoExpired`。 */
+export function undoDeleteCaptures(token: string): Promise<UndoReceipt> {
+  return commands.desktop.undoDeleteCaptures({ token });
+}
+
+/** 撤销提示关掉了：放掉那批删除。重复或过期时什么都不做。 */
+export async function forgetCaptureUndo(token: string): Promise<void> {
+  await commands.desktop.forgetCaptureUndo({ token });
 }
 
 // ---------- 参考组（#66） ----------

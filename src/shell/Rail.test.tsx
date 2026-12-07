@@ -16,7 +16,15 @@ const group = (id: string): GroupSummary => ({
   updatedAt: 0,
   problem: null,
 });
-const capture = (id: string): CaptureEntry => ({ id, width: 1, height: 1, createdAt: 0, pinned: false, collected: [] });
+const capture = (id: string): CaptureEntry => ({
+  id,
+  width: 1,
+  height: 1,
+  createdAt: 0,
+  pinned: false,
+  collected: [],
+  collectionState: "uncollected",
+});
 
 function backend(groups: GroupSummary[], captures: CaptureEntry[]) {
   return fakeBackend.typed({ reference_groups: groups, capture_history: captures });

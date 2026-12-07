@@ -405,6 +405,14 @@ mod desktop {
                     "收藏失败：资料库没有收下这张截图".to_owned()
                 )
             );
+            // 过期、已用过或被顶替的撤销凭据：代码给界面，原文只进日志。
+            assert_eq!(
+                wire(CommandError::from(HistoryError::UndoExpired)),
+                (
+                    serde_json::json!({ "code": "captureUndoExpired" }),
+                    "删除已不能撤销".to_owned()
+                )
+            );
         }
 
         #[test]

@@ -8,6 +8,12 @@ use group_fixture::GroupFixture;
 
 #[path = "capture_history/collect_errors.rs"]
 mod collect_errors;
+#[path = "capture_history/collection.rs"]
+mod collection;
+#[path = "capture_history/restart.rs"]
+mod restart;
+#[path = "capture_history/undo.rs"]
+mod undo;
 
 use std::path::Path;
 

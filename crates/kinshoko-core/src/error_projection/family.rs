@@ -80,7 +80,7 @@ impl ErrorKind {
                 SubscriptionRecordsChanged, CaptureSourceChanged, TagMappingSafeModeChanged,
                 TagNamesSafeModeChanged, NameMigrationSafeModeChanged, CaptureSessionExpired,
                 CaptureSourceClosed, CaptureSafeModeChanged, CaptureMainWindowRebuilt,
-                PinClosed, PinCaptureGone, OriginalChangedDuringImport,
+                PinClosed, PinCaptureGone, OriginalChangedDuringImport, CaptureUndoExpired,
             ],
             NotFound false => [
                 UnknownImage, UnknownFolder, UnknownTag, UnknownTagGroup, UnknownEagleSource,
