@@ -10,8 +10,13 @@ impl CaptureMoves {
         capture_id: &str,
         ours: &[GroupMemberRef],
     ) -> Result<bool, CaptureMoveError> {
-        let refs = host.with_desk(|desk| desk.library_references(old))?;
-        if refs.iter().any(|m| !ours.contains(m)) || host.undo_references(old) {
+        // 等撤销的记录与参考组在同一段桌面锁里核对：应用壳在桌面锁里登记与取出撤销记录，
+        // 撤销做到一半时不会两头都看不到。
+        let (refs, held) = host.with_desk(|desk| {
+            desk.library_references(old)
+                .map(|refs| (refs, host.undo_references(old)))
+        })?;
+        if refs.iter().any(|m| !ours.contains(m)) || held {
             return Ok(true);
         }
         Ok(host.with_history(|h| h.collected_elsewhere(old, capture_id)))

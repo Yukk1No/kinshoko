@@ -131,6 +131,12 @@ impl MoveHost for Host {
     }
 
     fn undo_references(&self, reference: &CollectedCapture) -> bool {
+        // 应用壳在桌面锁里登记与取出撤销记录：核对它们也得在桌面锁里，否则撤销进行到一半时
+        // 两头（组里的成员、撤销记录）都看不到。
+        assert!(
+            self.desk.try_lock().is_err(),
+            "等撤销的记录要在桌面锁里核对"
+        );
         self.undo_holds.lock().unwrap().contains(reference)
     }
 }

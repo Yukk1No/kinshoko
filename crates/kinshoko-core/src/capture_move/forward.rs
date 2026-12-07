@@ -63,14 +63,16 @@ impl CaptureMoves {
         crate::library::fault::hit(faults::BEFORE_SOURCE);
         // 最后一次核对引用与立起标记在同一段桌面锁里：之后参考组再也加不进指着 A 那张的成员，
         // 直到 A 回收完（标记放下）。这时参考组里已有的引用都不是这次收藏的（这次的已改到 B）。
-        let (refs, mark) = host.with_desk(|desk| {
+        // 等撤销的记录也在这段锁里核对（应用壳在桌面锁里登记与取出它们）。
+        let (refs, held, mark) = host.with_desk(|desk| {
             desk.library_references(&old).map(|refs| {
+                let held = host.undo_references(&old);
                 let mark = moving::mark(&old, &refs);
-                (refs, mark)
+                (refs, held, mark)
             })
         })?;
         let still = !refs.is_empty()
-            || host.undo_references(&old)
+            || held
             || host.with_history(|h| h.collected_elsewhere(&old, &journal.capture_id));
         source.release_moving_source(&journal.request_id, still)?;
         drop(mark);

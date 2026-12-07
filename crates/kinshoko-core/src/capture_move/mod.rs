@@ -131,7 +131,8 @@ pub trait MoveHost {
     fn with_desk<T>(&self, f: impl FnOnce(&mut Desk) -> T) -> T;
     /// 历史阶段：只拿截图历史。
     fn with_history<T>(&self, f: impl FnOnce(&mut CaptureHistory) -> T) -> T;
-    /// 进程内等撤销的状态（移出成员、拆分）是否还指着这张图。
+    /// 进程内等撤销的状态（移出成员、拆分）是否还指着这张图。只在 [`Self::with_desk`] 的回调里调用：
+    /// 实现者在桌面锁里登记与取出这些记录。
     fn undo_references(&self, _reference: &CollectedCapture) -> bool {
         false
     }
