@@ -36,7 +36,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS capture_move (
     PRIMARY KEY (operation_id, role)
 );
 CREATE INDEX IF NOT EXISTS capture_move_reserved_image ON capture_move(image_id) WHERE phase <> 'applied';
-CREATE INDEX IF NOT EXISTS capture_move_reserved_sha ON capture_move(sha256) WHERE phase = 'prepared';";
+CREATE INDEX IF NOT EXISTS capture_move_held_sha ON capture_move(sha256) WHERE phase <> 'applied';";
 
 /// 一格 SQLite 值，照原样带进移动日志与准备行（占位图是 BLOB，以十六进制保存）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -201,7 +201,7 @@ pub(super) fn require_unreserved(conn: &Connection, ids: &[String]) -> Result<()
 pub(super) fn sha_reserved(conn: &Connection, sha: &str) -> Result<bool, Error> {
     Ok(conn
         .prepare_cached(
-            "SELECT EXISTS (SELECT 1 FROM capture_move WHERE sha256 = ?1 AND phase = 'prepared')",
+            "SELECT EXISTS (SELECT 1 FROM capture_move WHERE sha256 = ?1 AND phase <> 'applied')",
         )?
         .query_row([sha], |row| row.get(0))?)
 }

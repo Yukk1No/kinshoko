@@ -19,6 +19,9 @@ mod crash;
 #[path = "capture_move/concurrency.rs"]
 mod concurrency;
 
+#[path = "capture_move/published.rs"]
+mod published;
+
 #[path = "support/eagle.rs"]
 #[allow(dead_code)]
 mod eagle_fixture;
