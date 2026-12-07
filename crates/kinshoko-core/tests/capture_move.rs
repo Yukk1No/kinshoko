@@ -15,3 +15,6 @@ mod conflicts;
 
 #[path = "capture_move/crash.rs"]
 mod crash;
+
+#[path = "capture_move/concurrency.rs"]
+mod concurrency;

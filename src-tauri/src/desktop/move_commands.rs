@@ -123,6 +123,8 @@ pub(super) async fn move_collected_capture(
 fn receipt(app: &AppHandle, request_id: String, outcome: MoveOutcome) -> CaptureMoveReceipt {
     let (moved, destination, reference) = match outcome {
         MoveOutcome::Pending { reason } => {
+            // 已决定、做了一部分（B 可能已发布、参考组可能已改）：界面照样重读，看到的是此刻的事实。
+            notify(app, &[]);
             return CaptureMoveReceipt::Pending { request_id, reason };
         }
         MoveOutcome::Moved {

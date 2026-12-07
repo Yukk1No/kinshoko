@@ -8,7 +8,7 @@ use super::cross::{assert_moved, collected_in_two_groups};
 use super::support::*;
 use kinshoko_core::capture_move::{MoveOutcome, Recovered, faults};
 use kinshoko_core::desktop::{CollectedCapture, GroupMemberRef};
-use kinshoko_core::library::{ImageEdit, ImportSource};
+use kinshoko_core::library::{ImageEdit, ImportSource, TagEdit, TagNamespace, TagRef};
 
 const CHILD: &str = "crash::child_moves_until_the_fault_point";
 const ROOT: &str = "KINSHOKO_TEST_MOVE_ROOT";
@@ -102,6 +102,17 @@ fn stopping_after_prepare_keeps_the_reservation_until_rolled_back() {
             &[ImageEdit::SetNote { text: "x".into() }],
         );
         assert!(edited.is_err(), "{fault}: 预留中的图不能编辑");
+        let tagged = w.lib(&w.a).edit_tags(
+            std::slice::from_ref(&c.old.image_id),
+            &[TagEdit::Add {
+                tag: TagRef::Named {
+                    namespace: TagNamespace::General,
+                    name: "手".into(),
+                    lang: "zh-CN".into(),
+                },
+            }],
+        );
+        assert!(tagged.is_err(), "{fault}: 预留中的图不能打标签");
         let file = w.host.history.lock().unwrap().file(&c.capture).unwrap();
         w.lib(&w.b)
             .import(ImportSource { paths: vec![file] })

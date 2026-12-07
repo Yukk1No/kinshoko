@@ -15,8 +15,8 @@ pub const WAIT_LIMIT: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
 struct State {
-    /// 正在发布的资料库：持有者线程与层数。
-    active: HashMap<String, (ThreadId, usize)>,
+    /// 正在发布的资料库：每个持有者线程立了几层。两笔移动可以同时涉及同一个库。
+    active: HashMap<String, HashMap<ThreadId, usize>>,
     /// 每个资料库的世代：屏障每开、关一次前进。
     generation: HashMap<String, u64>,
 }
@@ -31,6 +31,8 @@ fn lock() -> std::sync::MutexGuard<'static, State> {
 #[must_use]
 pub struct BarrierHold {
     libraries: Vec<String>,
+    /// 立起它的线程。放下时按它记账，即使在别的线程上放下（启动时立起、恢复线程放下）。
+    owner: ThreadId,
 }
 
 /// 为这些资料库立起屏障（重复的只算一次）。
@@ -43,27 +45,32 @@ pub fn hold<'a>(libraries: impl IntoIterator<Item = &'a str>) -> BarrierHold {
             continue;
         }
         held.push(library.to_owned());
-        state
+        *state
             .active
             .entry(library.to_owned())
-            // 再立一层的线程接过持有（启动时立起、恢复线程接着做的那种）。
-            .and_modify(|(owner, n)| {
-                *owner = me;
-                *n += 1;
-            })
-            .or_insert((me, 1));
+            .or_default()
+            .entry(me)
+            .or_default() += 1;
         *state.generation.entry(library.to_owned()).or_default() += 1;
     }
-    BarrierHold { libraries: held }
+    BarrierHold {
+        libraries: held,
+        owner: me,
+    }
 }
 
 impl Drop for BarrierHold {
     fn drop(&mut self) {
         let mut state = lock();
         for library in &self.libraries {
-            if let Some((_, n)) = state.active.get_mut(library) {
-                *n -= 1;
-                if *n == 0 {
+            if let Some(owners) = state.active.get_mut(library) {
+                if let Some(n) = owners.get_mut(&self.owner) {
+                    *n -= 1;
+                    if *n == 0 {
+                        owners.remove(&self.owner);
+                    }
+                }
+                if owners.is_empty() {
                     state.active.remove(library);
                 }
             }
@@ -73,14 +80,14 @@ impl Drop for BarrierHold {
     }
 }
 
-/// 等这个资料库没有正在发布的移动（本线程自己持有的不等），返回此刻的世代。
+/// 等这个资料库没有别的线程正在发布的移动（本线程自己持有的不等），返回此刻的世代。
 fn settle_generation(library_id: &str) -> u64 {
     let me = std::thread::current().id();
     let deadline = Instant::now() + WAIT_LIMIT;
     let mut state = lock();
     loop {
         match state.active.get(library_id) {
-            Some((owner, _)) if *owner != me => {
+            Some(owners) if owners.keys().any(|owner| *owner != me) => {
                 let now = Instant::now();
                 if now >= deadline {
                     crate::diagnostics::took(
@@ -146,6 +153,22 @@ mod tests {
     fn the_owner_thread_reads_through_its_own_barrier() {
         let _hold = hold(["barrier-test-b"]);
         assert_eq!(read("barrier-test-b", || 7), 7);
+    }
+
+    #[test]
+    fn a_mover_waits_for_another_movers_publication_on_the_same_library() {
+        let other = std::thread::spawn(|| {
+            let hold = hold(["barrier-test-d"]);
+            std::thread::sleep(Duration::from_millis(100));
+            drop(hold);
+        });
+        std::thread::sleep(Duration::from_millis(30));
+        let _mine = hold(["barrier-test-d"]);
+        let started = Instant::now();
+        // 自己立着屏障，别的线程的那层还在：照样等它放下。
+        read("barrier-test-d", || ());
+        assert!(started.elapsed() >= Duration::from_millis(40));
+        other.join().unwrap();
     }
 
     #[test]

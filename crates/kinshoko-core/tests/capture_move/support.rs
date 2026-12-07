@@ -66,6 +66,45 @@ pub struct Host {
     pub groups: ReferenceGroups,
     pub offline: Mutex<HashSet<String>>,
     pub undo_holds: Mutex<Vec<CollectedCapture>>,
+    /// 第 n 次进桌面 / 截图历史之前要做的事（模拟别处在这一刻改了东西）。不持任何锁时运行。
+    pub hooks: Mutex<Vec<(&'static str, usize, Hook)>>,
+    calls: Mutex<HashMap<&'static str, usize>>,
+}
+
+pub type Hook = Box<dyn FnOnce(&Host) + Send>;
+
+impl Host {
+    /// 第 `n` 次进 `participant`（"desk" 或 "history"）之前运行 `hook`。
+    pub fn before(
+        &self,
+        participant: &'static str,
+        n: usize,
+        hook: impl FnOnce(&Host) + Send + 'static,
+    ) {
+        self.hooks
+            .lock()
+            .unwrap()
+            .push((participant, n, Box::new(hook)));
+    }
+
+    fn enter(&self, participant: &'static str) {
+        let n = {
+            let mut calls = self.calls.lock().unwrap();
+            let n = calls.entry(participant).or_default();
+            *n += 1;
+            *n
+        };
+        let hook = {
+            let mut hooks = self.hooks.lock().unwrap();
+            hooks
+                .iter()
+                .position(|(p, at, _)| *p == participant && *at == n)
+                .map(|i| hooks.remove(i).2)
+        };
+        if let Some(hook) = hook {
+            hook(self);
+        }
+    }
 }
 
 impl MoveHost for Host {
@@ -82,10 +121,12 @@ impl MoveHost for Host {
     }
 
     fn with_desk<T>(&self, f: impl FnOnce(&mut Desk) -> T) -> T {
+        self.enter("desk");
         f(&mut self.desk.lock().unwrap())
     }
 
     fn with_history<T>(&self, f: impl FnOnce(&mut CaptureHistory) -> T) -> T {
+        self.enter("history");
         f(&mut self.history.lock().unwrap())
     }
 
@@ -143,6 +184,8 @@ impl World {
                 groups,
                 offline: Mutex::default(),
                 undo_holds: Mutex::default(),
+                hooks: Mutex::default(),
+                calls: Mutex::default(),
             },
             moves: CaptureMoves::new(root),
         }
@@ -362,6 +405,13 @@ impl World {
             )
             .unwrap()
     }
+}
+
+/// 把参考图 `reference` 钉进一个新参考组（钉图已关），像画师在别处用了它。
+pub fn pin_into_new_group(host: &Host, name: &str, reference: &CollectedCapture) {
+    let mut pins = [reference_pin("q", reference)];
+    let mut history = host.history.lock().unwrap();
+    save_group_with_history(&host.groups, &mut history, name, &mut pins).unwrap();
 }
 
 pub fn library_member(reference: &CollectedCapture) -> MemberSource {
