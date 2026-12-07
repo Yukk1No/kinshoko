@@ -275,8 +275,10 @@
   margin: 0;
   font: inherit;
 }
+/* 字的右端与缩略图右边对齐，按钮只伸进滚动区的 2 px 内边距（.desk-card-body），再多就撑出横向滚动条。 */
 .desk-group-split {
-  margin-right: -6px;
+  margin-right: -2px;
+  padding-right: 4px;
 }
 
 /* ---- 已关闭 ---- */
