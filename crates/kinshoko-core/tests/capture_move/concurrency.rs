@@ -212,20 +212,27 @@ fn a_reused_image_in_b_cannot_be_deleted_while_the_move_holds_it() {
 fn a_reference_added_between_the_last_check_and_the_release_is_refused() {
     let w = World::new();
     let (_, _, placement, old) = collected_in_two_groups(&w, 57);
-    let added: Arc<Mutex<Option<bool>>> = Arc::default();
+    let added: Arc<Mutex<Option<Result<(), kinshoko_core::error_projection::ErrorKind>>>> =
+        Arc::default();
     let (slot, reference) = (added.clone(), old.clone());
     // 最后一次核对引用已过、A 还没回收：这时别处想把 A 那张加进参考组。
     w.host.before("history", 4, move |host| {
         let mut pins = [reference_pin("late", &reference)];
         let mut history = host.history.lock().unwrap();
         let saved = save_group_with_history(&host.groups, &mut history, "迟到", &mut pins);
-        *slot.lock().unwrap() = Some(saved.is_ok());
+        *slot.lock().unwrap() = Some(
+            saved
+                .map(drop)
+                .map_err(kinshoko_core::error_projection::ErrorKind::from),
+        );
     });
     w.run(&placement, &w.dest(&w.b, None), "late-add").unwrap();
     assert_eq!(
         *added.lock().unwrap(),
-        Some(false),
-        "移走途中不能再引用 A 那张"
+        Some(Err(
+            kinshoko_core::error_projection::ErrorKind::CaptureMoveConflict
+        )),
+        "移走途中不能再引用 A 那张：按移动冲突拒绝"
     );
     assert!(w.images(&w.a).iter().all(|(id, ..)| *id != old.image_id));
     for summary in w.host.groups.list().unwrap() {

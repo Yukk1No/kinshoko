@@ -61,6 +61,8 @@ pub enum GroupError {
     },
     /// 资料库读写失败。
     Library(Box<Failure>),
+    /// 这张参考图正在换位置（#149）：不能再加进参考组或钉出来。
+    Moving,
 }
 
 impl GroupError {
@@ -116,6 +118,7 @@ impl fmt::Display for GroupError {
                 done + 1
             ),
             GroupError::Library(why) => write!(f, "{why}"),
+            GroupError::Moving => write!(f, "这张参考图正在换位置，不能再加进参考组"),
         }
     }
 }

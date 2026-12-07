@@ -121,7 +121,7 @@ project_error!(CatalogError as E {
 });
 
 project_error!(GroupError as E {
-    unit { UnknownGroup => UnknownGroup, InvalidName => InvalidGroupName, NoMembers => GroupNoMembers, NotAPackage => NotAPackage }
+    unit { UnknownGroup => UnknownGroup, InvalidName => InvalidGroupName, NoMembers => GroupNoMembers, NotAPackage => NotAPackage, Moving => CaptureMoveConflict }
     detail { Io => GroupIo }
     map {
         E::UnsupportedVersion(version) => Self::GroupUnsupportedVersion { version },

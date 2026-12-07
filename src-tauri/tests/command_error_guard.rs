@@ -74,6 +74,8 @@ fn migrated_domain_code_cannot_use_command_rejections_or_error_codes() {
         include_str!("../../crates/kinshoko-core/src/capture_move/forward.rs"),
         include_str!("../../crates/kinshoko-core/src/capture_move/journal.rs"),
         include_str!("../../crates/kinshoko-core/src/capture_move/barrier.rs"),
+        include_str!("../../crates/kinshoko-core/src/capture_move/moving.rs"),
+        include_str!("../../crates/kinshoko-core/src/capture_move/credentials.rs"),
         include_str!("../../crates/kinshoko-core/src/library/capture_move/mod.rs"),
         include_str!("../../crates/kinshoko-core/src/library/capture_move/local.rs"),
         include_str!("../../crates/kinshoko-core/src/library/capture_move/source.rs"),

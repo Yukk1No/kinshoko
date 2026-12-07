@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use crate::desktop::{CollectedCapture, GroupMemberRef};
-use crate::error_projection::ErrorKind;
 use crate::reference_groups::{GroupError, ReferenceGroup};
 
 #[derive(Default)]
@@ -64,18 +63,10 @@ impl Drop for MovingMark {
     }
 }
 
-fn refused() -> GroupError {
-    GroupError::invalid(
-        ErrorKind::CaptureMoveConflict,
-        // 不上界面：界面按错误代码 captureMoveConflict 显示。
-        "这张参考图正在换位置，不能再加进参考组",
-    )
-}
-
 /// 钉出一张资料库图之前：它正在移走时拒绝。
 pub(crate) fn check_source(library_id: &str, image_id: &str) -> Result<(), GroupError> {
     if lock().contains_key(&key(library_id, image_id)) {
-        return Err(refused());
+        return Err(GroupError::Moving);
     }
     Ok(())
 }
@@ -96,7 +87,7 @@ pub(crate) fn check(group: &ReferenceGroup) -> Result<(), GroupError> {
                 member_id: member.id.clone(),
             };
             if !entry.allowed.contains(&at) {
-                return Err(refused());
+                return Err(GroupError::Moving);
             }
         }
     }
