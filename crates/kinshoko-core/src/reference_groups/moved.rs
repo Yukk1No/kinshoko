@@ -10,7 +10,6 @@ use std::io;
 
 use super::{EXTENSION, GroupError, MemberSource, ReferenceGroup, ReferenceGroups, parse};
 use crate::desktop::{CollectedCapture, GroupMemberRef};
-use crate::error_projection::ErrorKind;
 
 /// 一个成员条件替换的结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,13 +73,10 @@ impl ReferenceGroups {
         let mut out = Vec::new();
         for summary in self.list()? {
             if let Some(problem) = summary.problem {
-                return Err(GroupError::invalid(
-                    ErrorKind::GroupUnreadable {
-                        name: summary.name.clone(),
-                        cause: Box::new(problem.kind.clone()),
-                    },
-                    format!("无法核对参考组“{}”：{problem}", summary.name),
-                ));
+                return Err(GroupError::Unreadable {
+                    name: summary.name.clone(),
+                    cause: Box::new(problem),
+                });
             }
             if !summary.library_ids.contains(&reference.library_id) {
                 continue;
@@ -111,10 +107,7 @@ impl ReferenceGroups {
 fn read(path: &std::path::Path, id: &str) -> Result<ReferenceGroup, GroupError> {
     let group = parse(&fs::read(path)?)?;
     if group.id != id {
-        return Err(GroupError::invalid(
-            ErrorKind::GroupFileMismatch,
-            "文件名与参考组身份不符",
-        ));
+        return Err(GroupError::FileMismatch);
     }
     Ok(group)
 }

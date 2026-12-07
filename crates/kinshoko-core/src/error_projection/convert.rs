@@ -132,6 +132,11 @@ project_error!(GroupError as E {
             done, total, number: done + 1, cause: Box::new(cause.kind),
         },
         E::Library(cause) => cause.kind,
+        // 与参考组文件的其他毛病一样归在 GroupInvalid 下（同 usage 与 get 的投影）。
+        E::Unreadable { name, cause } => Self::GroupInvalid {
+            cause: Box::new(Self::GroupUnreadable { name, cause: Box::new(cause.kind) }),
+        },
+        E::FileMismatch => Self::GroupInvalid { cause: Box::new(Self::GroupFileMismatch) },
     }
 });
 

@@ -126,6 +126,14 @@ fn an_unreadable_group_means_references_cannot_be_proven() {
         matches!(result, Err(CaptureMoveError::Groups(_))),
         "{result:?}"
     );
+    // 界面上与别处读不懂的参考组一样：参考组文件有问题，说出是哪一组。
+    use kinshoko_core::error_projection::ErrorKind;
+    let kind = ErrorKind::from(result.unwrap_err());
+    assert!(
+        matches!(&kind, ErrorKind::GroupInvalid { cause }
+            if matches!(cause.as_ref(), ErrorKind::GroupUnreadable { .. })),
+        "{kind:?}"
+    );
     assert_untouched(&w, &capture, &members, &old);
 }
 
