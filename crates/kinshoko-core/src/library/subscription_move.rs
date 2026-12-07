@@ -230,6 +230,8 @@ impl Library {
         let id = image_id.to_owned();
         let layers: Vec<String> = layers.iter().map(|l| l.as_str().to_owned()).collect();
         let revision = self.inner.write(move |tx| {
+            // 换位置（#149）锁着这张图时一点不删：去掉来源后才发现回收不了，会留下没有来源的图。
+            super::capture_move::require_unreserved(tx, std::slice::from_ref(&id))?;
             for layer in &layers {
                 tx.execute(
                     "DELETE FROM image_source WHERE image_id = ?1 AND source = ?2",

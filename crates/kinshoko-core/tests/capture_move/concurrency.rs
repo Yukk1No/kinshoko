@@ -437,3 +437,41 @@ fn a_subscription_relocation_leaves_bs_reserved_image_alone() {
     let new = assert_moved(&w, &capture, &members, &old, None);
     assert_eq!(new.image_id, existing);
 }
+
+#[test]
+fn undoing_a_subscription_relocation_keeps_bs_reserved_image_whole() {
+    let w = World::new();
+    let (capture, _, placement, old) = collected_in_two_groups(&w, 65);
+    let file = w.host.history.lock().unwrap().file(&capture).unwrap();
+    let b = w.lib(&w.b);
+    b.import(ImportSource { paths: vec![file] }).wait();
+    let existing = w.images(&w.b)[0].0.clone();
+    let undone: Arc<Mutex<Option<bool>>> = Arc::default();
+    let (slot, id, reference) = (undone.clone(), existing.clone(), old.clone());
+    // 两库都已预留：此刻撤销一次订阅搬家，要去掉 B 里那张图的来源并回收它；
+    // 画师又把参考图钉进了别的参考组，这次换位置随后撤回。
+    w.host.before("desk", 2, move |host| {
+        let layers = [kinshoko_core::library::FactSource::file()];
+        let result = b.undo_receive_moved(&id, &layers, true, false);
+        *slot.lock().unwrap() = Some(matches!(
+            result,
+            Err(kinshoko_core::library::Error::CaptureMoveConflict)
+        ));
+        pin_into_new_group(host, "别处", &reference)
+    });
+    assert!(is_conflict(&w.run(
+        &placement,
+        &w.dest(&w.b, None),
+        "undo-held"
+    )));
+    assert_eq!(*undone.lock().unwrap(), Some(true), "锁着的图不撤");
+    let layers: i64 = w
+        .db(&w.b)
+        .query_row(
+            "SELECT COUNT(*) FROM image_source WHERE image_id = ?1",
+            [&existing],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(layers, 1, "B 那张图的来源原样留着");
+}
