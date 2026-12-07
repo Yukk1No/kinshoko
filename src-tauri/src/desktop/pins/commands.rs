@@ -94,12 +94,14 @@ impl PinCaptureDecision {
     }
 }
 
-/// 单次 Desk 序列里的召回裁决：只看当前桌面参考组成员、`PinContent::Capture` 的 id 与运行关闭标记，
-/// 不看界面临时态。命中最后加入的一份；显示器拔走后只把它按原位拉回屏幕。
+/// 单次 Desk 序列里的召回裁决：只看当前桌面参考组成员、`PinContent::Capture` 的 id、运行登记与关闭标记，
+/// 不看界面临时态。失败退休的窗口没有运行登记，不能召回；仍在打开路上的登记可以。命中最后加入的一份；
+/// 显示器拔走后只把它按原位拉回屏幕。
 fn decide_pin_capture(
     desk: &mut Desk,
     entry: &CaptureEntry,
     mode: PinCaptureMode,
+    open: &std::collections::HashSet<String>,
     closing: &std::collections::HashSet<String>,
     monitors: &[ScreenRect],
 ) -> Option<PinCaptureDecision> {
@@ -117,6 +119,7 @@ fn decide_pin_capture(
                     .member
                     .as_ref()
                     .is_some_and(|member| member.group_id == active_group)
+                && open.contains(&pin.id)
                 && !closing.contains(&pin.id)
         })
         .cloned()?;
@@ -187,7 +190,7 @@ pub async fn pin_capture(
                 let mut history = lock(&state(&app).history);
                 let entry = history.visible_entry(&id).ok_or_else(pin_capture_gone)?;
                 let mut decision = if let Some(recall) =
-                    decide_pin_capture(store.desk(), &entry, mode, &closing, &monitors)
+                    decide_pin_capture(store.desk(), &entry, mode, &open, &closing, &monitors)
                 {
                     recall
                 } else {
@@ -413,12 +416,14 @@ mod recall_tests {
         desk.pin(capture_pin("second", &entry.id, 40), &mut history)
             .unwrap();
         let closing = Default::default();
+        let open = std::collections::HashSet::from(["first".to_owned(), "second".to_owned()]);
         let monitors = [monitor()];
 
         let decision = decide_pin_capture(
             &mut desk,
             &entry,
             PinCaptureMode::RecallOrPin,
+            &open,
             &closing,
             &monitors,
         )
@@ -432,6 +437,7 @@ mod recall_tests {
                 &mut desk,
                 &entry,
                 PinCaptureMode::Duplicate,
+                &open,
                 &closing,
                 &monitors,
             )
@@ -449,10 +455,12 @@ mod recall_tests {
         let monitors = [monitor()];
 
         let closing = std::collections::HashSet::from(["offline".to_owned()]);
+        let open = std::collections::HashSet::from(["closing".to_owned(), "offline".to_owned()]);
         let decision = decide_pin_capture(
             &mut desk,
             &entry,
             PinCaptureMode::RecallOrPin,
+            &open,
             &closing,
             &monitors,
         )
@@ -466,6 +474,7 @@ mod recall_tests {
             &mut desk,
             &entry,
             PinCaptureMode::RecallOrPin,
+            &open,
             &Default::default(),
             &monitors,
         )
@@ -478,6 +487,41 @@ mod recall_tests {
         assert!(
             hit.rect().intersect(&monitor()).is_some(),
             "拔屏后的原位被拉回可见显示器"
+        );
+    }
+
+    #[test]
+    fn recall_requires_a_live_runtime_record_so_a_failed_window_becomes_a_new_pin() {
+        let (_dir, mut history, mut desk, entry) = fixture();
+        desk.pin(capture_pin("failed", &entry.id, 20), &mut history)
+            .unwrap();
+        let monitors = [monitor()];
+
+        assert!(
+            decide_pin_capture(
+                &mut desk,
+                &entry,
+                PinCaptureMode::RecallOrPin,
+                &Default::default(),
+                &Default::default(),
+                &monitors,
+            )
+            .is_none(),
+            "失败退休的窗口已没有运行记录，不能被当成可召回目标"
+        );
+
+        let opening = std::collections::HashSet::from(["failed".to_owned()]);
+        assert!(
+            decide_pin_capture(
+                &mut desk,
+                &entry,
+                PinCaptureMode::RecallOrPin,
+                &opening,
+                &Default::default(),
+                &monitors,
+            )
+            .is_some(),
+            "仍在打开路上的成员有运行记录，仍可登记迟到 Shown 后的补召回"
         );
     }
 }

@@ -243,3 +243,21 @@ fn startup_sweeps_only_thumb_strays_and_outdated_pipelines() {
     assert!(!captures.join("thumbs/gone").exists());
     assert!(!stray.exists());
 }
+
+#[test]
+fn pruning_leaves_temporary_files_for_startup_cleanup() {
+    let dir = tempfile::tempdir().unwrap();
+    let sdr = dir.path().join("sdr");
+    std::fs::create_dir_all(&sdr).unwrap();
+    std::fs::write(sdr.join("256-217.webp"), b"current").unwrap();
+    std::fs::write(sdr.join("256-218.webp"), b"new exact").unwrap();
+    std::fs::write(sdr.join(".256-219.webp.1.0.tmp"), b"active temp").unwrap();
+
+    prune_exact_widths(&sdr, 256, "256-218.webp");
+    assert!(!sdr.join("256-217.webp").exists());
+    assert!(sdr.join("256-218.webp").exists());
+    assert!(
+        sdr.join(".256-219.webp.1.0.tmp").exists(),
+        "另一个派生请求的临时文件不能被这次清扫删掉"
+    );
+}

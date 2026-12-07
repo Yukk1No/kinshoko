@@ -299,7 +299,8 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     written
 }
 
-/// 同一 `id/tier` 只保留档位版与最近一次精确宽；拖动纸宽留下的旧精确宽与临时文件在这里清掉。
+/// 同一 `id/tier` 只保留档位版与最近一次精确宽；拖动纸宽留下的旧精确宽在这里清掉。
+/// 临时文件可能正被同目录另一个宽度的请求写入，只能留给启动清扫。
 fn prune_exact_widths(dir: &Path, tier: u32, keep: &str) {
     let Ok(read) = fs::read_dir(dir) else {
         return;
@@ -315,12 +316,11 @@ fn prune_exact_widths(dir: &Path, tier: u32, keep: &str) {
         if name == keep {
             continue;
         }
-        let stale_temp = name.ends_with(".tmp");
         let same_tier = name
             .split_once('-')
             .is_some_and(|(head, _)| head == tier.to_string());
         let tier_version = parse_cache_file(name).is_some_and(|(_, width, _)| width == tier);
-        if stale_temp || (same_tier && !tier_version) {
+        if same_tier && !tier_version {
             let _ = fs::remove_file(file.path());
         }
     }
