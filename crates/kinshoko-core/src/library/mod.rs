@@ -110,7 +110,7 @@ pub use import::{ImportStages, ImportTask};
 pub use lens::{ReferenceImage, ReferenceLens};
 pub use package::{ImageSnapshot, PackageOrigin, SnapshotTag};
 pub use permanent_delete::PermanentDeletePreview;
-pub use placement::{CollectPlacement, PlacementRecord};
+pub use placement::{CollectPlacement, PlacementRecord, PlacementRelinks};
 pub use rating::{ContentRating, ImageRating, RatingFact, SafeMode, SafeModeScope, TaggingResult};
 pub use recovery::OrphanScanStatus;
 pub use save::SaveDestination;

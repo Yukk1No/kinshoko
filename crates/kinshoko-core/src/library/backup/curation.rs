@@ -9,6 +9,7 @@ pub(super) const NOT_CURATION: &[&str] = &[
     "restore_provenance",
     "import_pending",
     "collect_placement",
+    "collect_relink",
     "original_removal",
     "placeholder",
     "placeholder_files_pending",

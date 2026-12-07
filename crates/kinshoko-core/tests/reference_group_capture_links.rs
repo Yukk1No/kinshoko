@@ -306,6 +306,9 @@ fn links_that_cannot_be_removed_from_the_index_are_reported_and_skipped_next_tim
     assert!(desk.history.linked_members(&entry.id).is_empty());
 }
 
+#[path = "reference_group_capture_links/placement.rs"]
+mod placement;
+
 #[test]
 fn stale_links_are_skipped_once_and_then_forgotten() {
     let mut desk = Desk::new();

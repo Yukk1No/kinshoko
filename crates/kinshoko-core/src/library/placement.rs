@@ -11,6 +11,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use super::{Error, Library};
+mod relinks;
+pub use relinks::PlacementRelinks;
 
 /// 一次收藏要在导入事务里登记的放置：按原图位置（绝对路径）分配好每项的 `placementId`。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +91,14 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS collect_placement (
     members      TEXT,
     recorded_at  INTEGER NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS collect_placement_request ON collect_placement(request_id, location);";
+CREATE UNIQUE INDEX IF NOT EXISTS collect_placement_request ON collect_placement(request_id, location);
+CREATE TABLE IF NOT EXISTS collect_relink (
+    placement_id TEXT NOT NULL REFERENCES collect_placement(placement_id) ON DELETE CASCADE,
+    group_id TEXT NOT NULL, member_id TEXT NOT NULL,
+    confirmed INTEGER NOT NULL CHECK (confirmed IN (0, 1)),
+    PRIMARY KEY (placement_id, group_id, member_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS collect_relink_pending ON collect_relink(group_id, member_id) WHERE confirmed=0;";
 
 /// 这张图此刻在不在这个文件夹里。
 pub(super) fn in_folder(conn: &Connection, folder: &str, image_id: &str) -> rusqlite::Result<bool> {
@@ -115,15 +124,14 @@ pub(super) struct Contribution<'a> {
 /// 第一次的参考图已被永久删除、这次落到了另一张图时，旧记录不再指向任何东西，整行换成这次的。
 pub(super) fn record(conn: &Connection, c: Contribution<'_>, now: i64) -> rusqlite::Result<()> {
     conn.prepare_cached(
+        "DELETE FROM collect_placement WHERE request_id=?1 AND location=?2 AND image_id<>?3",
+    )?
+    .execute(params![c.request_id, c.location, c.image_id])?;
+    conn.prepare_cached(
         "INSERT INTO collect_placement (placement_id, request_id, location, image_id,
              created, folder_id, folder_added, source_added, members, recorded_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)
-         ON CONFLICT (request_id, location) DO UPDATE SET
-             placement_id=excluded.placement_id, image_id=excluded.image_id,
-             created=excluded.created, folder_id=excluded.folder_id,
-             folder_added=excluded.folder_added, source_added=excluded.source_added,
-             members=NULL, recorded_at=excluded.recorded_at
-         WHERE collect_placement.image_id <> excluded.image_id",
+         ON CONFLICT (request_id, location) DO NOTHING",
     )?
     .execute(params![
         c.placement_id,
@@ -186,7 +194,17 @@ impl Library {
         let (placement, members) = (placement_id.to_owned(), members.to_owned());
         let changed = self.inner.writer.run(move |conn| {
             conn.execute(
-                "UPDATE collect_placement SET members=COALESCE(members, ?2) WHERE placement_id=?1",
+                "UPDATE collect_placement SET members=(
+                    SELECT json_group_array(json_object('groupId', g, 'memberId', m)) FROM (
+                        SELECT DISTINCT g, m FROM (
+                            SELECT value->>'groupId' AS g, value->>'memberId' AS m FROM json_each(collect_placement.members)
+                            UNION ALL SELECT group_id, member_id FROM collect_relink WHERE placement_id=?1 AND confirmed=1
+                            UNION ALL SELECT value->>'groupId', value->>'memberId' FROM json_each(?2)
+                        )
+                    )
+                ) WHERE placement_id=?1 AND NOT EXISTS (
+                    SELECT 1 FROM collect_relink WHERE placement_id=?1 AND confirmed=0
+                )",
                 params![placement, members],
             )
         })?;

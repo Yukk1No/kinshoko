@@ -3,6 +3,7 @@
 
 use crate::error_projection::ErrorKind;
 use crate::error_projection::Failure;
+use crate::library::PlacementRelinks;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -37,13 +38,15 @@ pub struct RelinkReport {
     pub failed: Vec<RelinkFailure>,
     /// 改连了、略过了的关联没能从截图历史去掉时的原因。关联留着，下次按已改连略过后再去掉。
     pub unlink_error: Option<Failure>,
+    /// The group file was handled, but its placement checkpoint could not be saved.
+    pub placement_errors: Vec<Failure>,
 }
 
 impl RelinkReport {
     /// 这张截图的改连都已落定（#149）：没有失败的成员，关联也从截图历史去掉了。只有这样，
     /// 这次收藏才能交出换位置用的凭据。
     pub fn complete(&self) -> bool {
-        self.failed.is_empty() && self.unlink_error.is_none()
+        self.failed.is_empty() && self.unlink_error.is_none() && self.placement_errors.is_empty()
     }
 }
 
@@ -192,24 +195,63 @@ impl ReferenceGroups {
         capture_id: &str,
         collected: &CollectedCapture,
     ) -> RelinkReport {
+        self.relink_members(history, capture_id, collected, None, &[])
+    }
+
+    pub fn relink_placement(
+        &self,
+        history: &mut CaptureHistory,
+        capture_id: &str,
+        collected: &CollectedCapture,
+        placement: PlacementRelinks<'_>,
+    ) -> Result<RelinkReport, GroupError> {
+        let pending = placement.pending(collected).map_err(GroupError::library)?;
+        Ok(self.relink_members(history, capture_id, collected, Some(placement), &pending))
+    }
+
+    fn relink_members(
+        &self,
+        history: &mut CaptureHistory,
+        capture_id: &str,
+        collected: &CollectedCapture,
+        placement: Option<PlacementRelinks<'_>>,
+        pending: &[GroupMemberRef],
+    ) -> RelinkReport {
         let mut report = RelinkReport::default();
-        for member in history.linked_members(capture_id) {
+        let mut linked = history.linked_members(capture_id);
+        for member in pending {
+            if !linked.contains(member) {
+                linked.push(member.clone());
+            }
+        }
+        let mut done = Vec::new();
+        for member in linked {
             // 参考组刚删除、还在回收位置（可撤销）：关联留着，撤销时补上（untrash_reconciling）。
             if self.is_trashed(&member.group_id) {
                 continue;
             }
-            match self.relink(&member, collected) {
-                Ok(true) => report.relinked.push(member),
-                Ok(false) => report.skipped.push(member),
-                Err(reason) => report.failed.push(RelinkFailure { member, reason }),
+            let interrupted = pending.contains(&member);
+            let changed = match self.relink(&member, collected, placement, interrupted) {
+                Ok(changed) => changed,
+                Err(reason) => {
+                    report.failed.push(RelinkFailure { member, reason });
+                    continue;
+                }
+            };
+            if changed {
+                report.relinked.push(member.clone());
+            } else {
+                report.skipped.push(member.clone());
             }
+            if let Some(placement) = placement
+                && (changed || interrupted)
+                && let Err(error) = placement.finish(&member, changed)
+            {
+                report.placement_errors.push(Failure::project(error));
+                continue;
+            }
+            done.push(member);
         }
-        let done: Vec<GroupMemberRef> = report
-            .relinked
-            .iter()
-            .chain(&report.skipped)
-            .cloned()
-            .collect();
         report.unlink_error = history
             .unlink_members(capture_id, &done)
             .err()
@@ -223,18 +265,23 @@ impl ReferenceGroups {
         &self,
         member: &GroupMemberRef,
         collected: &CollectedCapture,
+        placement: Option<PlacementRelinks<'_>>,
+        interrupted: bool,
     ) -> Result<bool, GroupError> {
         let mut group = match self.get(&member.group_id) {
             Err(GroupError::UnknownGroup) => return Ok(false),
             got => got?,
         };
-        let Some(m) = group
-            .members
-            .iter_mut()
-            .find(|m| m.id == member.member_id && m.library_id().is_none())
-        else {
+        let Some(m) = group.members.iter_mut().find(|m| m.id == member.member_id) else {
             return Ok(false);
         };
+        if let Some(target) = m.source.library_image() {
+            return Ok(interrupted
+                && target == (collected.library_id.as_str(), collected.image_id.as_str()));
+        }
+        if let Some(placement) = placement {
+            placement.begin(member).map_err(GroupError::library)?;
+        }
         m.source = MemberSource::Library {
             library_id: collected.library_id.clone(),
             image_id: collected.image_id.clone(),

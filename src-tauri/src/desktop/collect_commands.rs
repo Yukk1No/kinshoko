@@ -61,7 +61,7 @@ pub(super) async fn collect_capture(
     .await
 }
 
-type Collected = Vec<(String, CollectedCapture)>;
+type Collected = Vec<(String, CollectedCapture, String)>;
 
 /// 按此刻的安全视角把事实投影成回执：首次与重试都走这里。整份回执在同一个安全模式代次里读出，
 /// 中途切过安全模式就整份重读；资料库此刻打不开时一律给受保护的摘要。
@@ -103,8 +103,9 @@ fn collect(
             CollectedItem::Collected {
                 capture_id,
                 collected,
+                placement_id,
                 ..
-            } => Some((capture_id.clone(), collected.clone())),
+            } => Some((capture_id.clone(), collected.clone(), placement_id.clone())),
             _ => None,
         })
         .collect();
@@ -121,7 +122,7 @@ fn collect(
         }
         history_changed(app);
     }
-    let members = relink(app, &collected, &mut warnings);
+    let members = relink(app, &library, &collected, &mut warnings);
 
     let receipt_items = items
         .into_iter()
@@ -166,6 +167,7 @@ fn collect(
 /// 每张收藏成功的截图改连了哪些参考组成员；改连没全部完成的不在表里。一次桌面锁、一次通知。
 fn relink(
     app: &AppHandle,
+    library: &kinshoko_core::Library,
     collected: &Collected,
     warnings: &mut Vec<Failure>,
 ) -> std::collections::HashMap<String, Vec<GroupMemberRef>> {
@@ -176,8 +178,16 @@ fn relink(
     let results = super::desk_commands::with_desk(app, |desk, history| {
         Ok(collected
             .iter()
-            .map(|(capture, reference)| {
-                (capture.clone(), desk.collected(history, capture, reference))
+            .map(|(capture, reference, placement)| {
+                (
+                    capture.clone(),
+                    desk.collected_with_placement(
+                        history,
+                        capture,
+                        reference,
+                        Some(library.placement_relinks(placement)),
+                    ),
+                )
             })
             .collect::<Vec<_>>())
     });
@@ -216,6 +226,10 @@ fn relinked_members(
     let complete = report.complete();
     if let Some(error) = report.unlink_error {
         crate::run_log::warn("参考组已改连，但截图历史没去掉关联", &error);
+        warnings.push(error);
+    }
+    for error in report.placement_errors {
+        crate::run_log::warn("参考组已改连，但放置记录没记下成员", &error);
         warnings.push(error);
     }
     for failed in report.failed {
