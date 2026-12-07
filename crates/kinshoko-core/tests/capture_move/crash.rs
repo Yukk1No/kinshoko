@@ -177,14 +177,14 @@ fn an_unplugged_library_leaves_the_move_pending_until_it_returns() {
     c.w.host.offline.lock().unwrap().insert(c.w.b.clone());
     let recovered = c.w.moves.recover(&c.w.host);
     assert!(
-        matches!(&recovered[..], [Recovered::Pending { .. }]),
+        matches!(&recovered[..], [Recovered::Pending { reason, .. }] if reason.kind == kinshoko_core::error_projection::ErrorKind::CaptureMovePending),
         "{recovered:?}"
     );
     let retried =
         c.w.run(&c.placement, &c.w.dest(&c.w.b, None), "crashed")
             .unwrap();
     assert!(
-        matches!(retried, MoveOutcome::Pending { .. }),
+        matches!(&retried, MoveOutcome::Pending { reason } if reason.kind == kinshoko_core::error_projection::ErrorKind::CaptureMovePending),
         "{retried:?}"
     );
     assert_eq!(c.w.journals(), ["crashed"]);
@@ -226,7 +226,10 @@ fn a_journal_from_a_newer_version_is_kept_and_reported() {
     );
     assert_eq!(w.journals().len(), 2, "原样留着");
     let retried = w.run(&placement, &w.dest(&w.b, None), "future").unwrap();
-    assert!(matches!(retried, MoveOutcome::Pending { .. }));
+    assert!(
+        matches!(&retried, MoveOutcome::Pending { reason } if reason.kind == kinshoko_core::error_projection::ErrorKind::CaptureMovePending),
+        "{retried:?}"
+    );
     assert!(w.images(&w.b).is_empty());
 }
 

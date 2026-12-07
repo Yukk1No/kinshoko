@@ -13,11 +13,8 @@
 //! 的写线程。任何一段都不在持锁时等别的存储。发布期间受影响的资料库立读屏障（[`barrier`]）。
 
 use std::collections::VecDeque;
-use std::fmt;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -27,15 +24,19 @@ use crate::Library;
 use crate::SaveMemory;
 use crate::desktop::{CaptureHistory, CollectedCapture, GroupMemberRef, SavedPin};
 use crate::error_projection::{ErrorKind, Failure};
-use crate::library::{Error as LibraryError, PlacementRecord, SaveDestination, moving_staged_file};
-use crate::reference_groups::{Desk, GroupError};
+use crate::library::{PlacementRecord, SaveDestination, moving_staged_file};
+use crate::reference_groups::Desk;
 
 pub mod barrier;
+mod credentials;
+mod error;
 mod forward;
 mod journal;
 pub mod moving;
 mod prepare;
 
+pub use credentials::{CREDENTIAL_IDLE, MoveCredentials};
+pub use error::{CaptureMoveError, MovePending};
 use journal::{Decision, Journal, Loaded};
 
 /// 故障注入点（测试在子进程里模拟崩溃，见 `crate::library::fault`）。
@@ -122,62 +123,6 @@ pub enum MoveOutcome {
     },
 }
 
-/// 换位置的错误。`Display` 只进日志，界面按错误代码显示。
-#[derive(Debug)]
-pub enum CaptureMoveError {
-    /// 凭据已失效、归属变了，或不能安全地整张移走。
-    Conflict,
-    Library(LibraryError),
-    Groups(GroupError),
-    History(crate::desktop::HistoryError),
-    /// 应用壳取不到资料库（未登记、不可用）的原因。
-    Unavailable(Failure),
-    Io(io::Error),
-}
-
-// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
-impl fmt::Display for CaptureMoveError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            CaptureMoveError::Conflict => write!(f, "换位置做不了：凭据已失效或归属已变"),
-            CaptureMoveError::Library(e) => write!(f, "换位置：{e}"),
-            CaptureMoveError::Groups(e) => write!(f, "换位置：{e}"),
-            CaptureMoveError::History(e) => write!(f, "换位置：{e}"),
-            CaptureMoveError::Unavailable(e) => write!(f, "换位置：{e}"),
-            CaptureMoveError::Io(e) => write!(f, "换位置：读写移动日志失败：{e}"),
-        }
-    }
-}
-
-impl std::error::Error for CaptureMoveError {}
-
-impl From<LibraryError> for CaptureMoveError {
-    fn from(e: LibraryError) -> Self {
-        match e {
-            LibraryError::CaptureMoveConflict => CaptureMoveError::Conflict,
-            e => CaptureMoveError::Library(e),
-        }
-    }
-}
-
-impl From<GroupError> for CaptureMoveError {
-    fn from(e: GroupError) -> Self {
-        CaptureMoveError::Groups(e)
-    }
-}
-
-impl From<crate::desktop::HistoryError> for CaptureMoveError {
-    fn from(e: crate::desktop::HistoryError) -> Self {
-        CaptureMoveError::History(e)
-    }
-}
-
-impl From<io::Error> for CaptureMoveError {
-    fn from(e: io::Error) -> Self {
-        CaptureMoveError::Io(e)
-    }
-}
-
 /// 移动要用的应用状态，按锁规约分段交出。实现者每个方法只在调用期间持自己的锁。
 pub trait MoveHost {
     /// 按登记身份取资料库的可写句柄。取不到（未登记、拔走、身份变了）时报错。
@@ -189,48 +134,6 @@ pub trait MoveHost {
     /// 进程内等撤销的状态（移出成员、拆分）是否还指着这张图。
     fn undo_references(&self, _reference: &CollectedCapture) -> bool {
         false
-    }
-}
-
-/// 换位置的凭据：只由本进程的收藏发出，闲置一段时间、用过或重启后失效。
-#[derive(Default)]
-pub struct MoveCredentials {
-    issued: Mutex<Vec<(String, String, Instant)>>,
-}
-
-/// 凭据闲置这么久就失效（回执的提示早已消失，对话框也没再碰它）。
-pub const CREDENTIAL_IDLE: Duration = Duration::from_secs(30 * 60);
-const CREDENTIALS_KEPT: usize = 256;
-
-impl MoveCredentials {
-    /// 收藏完成：`placement_id` 在 `library_id` 里，可以换位置。
-    pub fn issue(&self, placement_id: &str, library_id: &str) {
-        let mut issued = self.issued.lock().unwrap_or_else(|e| e.into_inner());
-        issued.retain(|(p, ..)| p != placement_id);
-        issued.push((
-            placement_id.to_owned(),
-            library_id.to_owned(),
-            Instant::now(),
-        ));
-        let excess = issued.len().saturating_sub(CREDENTIALS_KEPT);
-        issued.drain(..excess);
-    }
-
-    /// 仍有效的凭据所在的资料库；用一次就刷新闲置时间。
-    fn library_of(&self, placement_id: &str) -> Option<String> {
-        let mut issued = self.issued.lock().unwrap_or_else(|e| e.into_inner());
-        issued.retain(|(.., at)| at.elapsed() < CREDENTIAL_IDLE);
-        let found = issued.iter_mut().find(|(p, ..)| p == placement_id)?;
-        found.2 = Instant::now();
-        Some(found.1.clone())
-    }
-
-    /// 对话框关掉、提示过期：这张凭据不再能发起移动。
-    pub fn release(&self, placement_id: &str) {
-        self.issued
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|(p, ..)| p != placement_id);
     }
 }
 
@@ -276,8 +179,8 @@ impl Drop for Running<'_> {
     }
 }
 
-fn reason(detail: impl fmt::Display) -> Failure {
-    Failure::new(ErrorKind::CaptureMovePending, detail.to_string())
+fn reason(pending: impl Into<MovePending>) -> Failure {
+    Failure::project(pending.into())
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -371,8 +274,7 @@ impl CaptureMoves {
         match journal::load(&self.root, &request.request_id)? {
             Some(Loaded::Unknown) => {
                 return Ok(MoveOutcome::Pending {
-                    // 不上界面：原因只进日志，界面按错误代码 captureMovePending 显示。
-                    reason: reason("移动日志的版本不认识，原样保留"),
+                    reason: reason(MovePending::UnknownJournal),
                 });
             }
             Some(Loaded::Known(journal)) => {

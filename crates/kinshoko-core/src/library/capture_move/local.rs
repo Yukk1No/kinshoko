@@ -57,7 +57,16 @@ impl Library {
             };
             let sha = image_sha(tx, &p.image_id)?;
             let detail = serde_json::to_string(&outcome).unwrap_or_default();
-            if from == to {
+            // 收藏之后画师可能自己改过文件夹：只有图此刻确实还在那里，才算原位置。
+            let still_there = match &to {
+                Some(folder) => crate::library::placement::in_folder(tx, folder, &p.image_id)?,
+                None => !tx.query_row::<bool, _, _>(
+                    "SELECT EXISTS (SELECT 1 FROM folder_member WHERE image_id = ?1)",
+                    [&p.image_id],
+                    |r| r.get(0),
+                )?,
+            };
+            if from == to && still_there {
                 // 原位置：图与放置都不动，只记下这个请求，换了目标的重试按它拒绝。
                 record(
                     tx,

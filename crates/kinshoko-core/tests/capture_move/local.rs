@@ -165,3 +165,42 @@ fn a_placement_moves_once_even_when_two_requests_passed_its_credential() {
     assert_eq!(w.folders_of(&w.a, &collected.image_id), [poses]);
     assert_eq!(w.prepared_rows(&w.a), 0);
 }
+
+#[test]
+fn the_same_place_counts_only_where_the_image_still_is() {
+    let w = World::new();
+    let mine = w.folder(&w.a, "画师自己的");
+    let first = w.capture(11);
+    let (unassigned, loose) = w.collect(&first, &w.dest(&w.a, None));
+    w.edit(
+        &w.a,
+        &loose.image_id,
+        ImageEdit::AddToFolder {
+            folder_id: mine.clone(),
+        },
+    );
+    // 收到未归类后画师放进了自己的文件夹：再“换到未归类”不是原位置，按冲突拒绝。
+    assert!(is_conflict(&w.run(
+        &unassigned,
+        &w.dest(&w.a, None),
+        "loose"
+    )));
+    assert_eq!(
+        w.folders_of(&w.a, &loose.image_id),
+        std::slice::from_ref(&mine)
+    );
+
+    let hands = w.folder(&w.a, "手");
+    let second = w.capture(12);
+    let (filed, collected) = w.collect(&second, &w.dest(&w.a, Some(&hands)));
+    w.edit(
+        &w.a,
+        &collected.image_id,
+        ImageEdit::RemoveFromFolder {
+            folder_id: hands.clone(),
+        },
+    );
+    // 已被移出原文件夹：再换回那里时真的放回去，回执说的位置与库里一致。
+    w.run(&filed, &w.dest(&w.a, Some(&hands)), "back").unwrap();
+    assert_eq!(w.folders_of(&w.a, &collected.image_id), [hands]);
+}

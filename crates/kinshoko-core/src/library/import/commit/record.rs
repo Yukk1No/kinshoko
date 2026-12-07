@@ -30,6 +30,11 @@ pub(super) fn write_record(
         // pending 留给调用方撤回；中断时由下次打开资料库的对账撤回。
         return Ok((ImportOutcome::SkippedDeleted, None));
     }
+    // 这份内容正在换位置（#149）：既不合并进要移走的图，也不抢在目标库发布前另建一张；
+    // 也不刷新已绑定的 Eagle 条目（那会改它的文件夹）。
+    if crate::library::capture_move::sha_reserved(tx, &r.sha)? {
+        return Err(Error::CaptureMoveConflict);
+    }
     // Eagle 条目已迁入过：内容相同只刷新来源层；内容变了，新内容作为新版本进库。
     let mut previous = None;
     if let Some(item) = &r.eagle {
@@ -38,6 +43,11 @@ pub(super) fn write_record(
                 image_id,
                 unchanged,
             } => {
+                // 已发布、还锁着的那张（目标库收下或复用的图）同样不刷新。
+                crate::library::capture_move::require_unreserved(
+                    tx,
+                    std::slice::from_ref(&image_id),
+                )?;
                 let revision = if unchanged {
                     None
                 } else {
@@ -77,10 +87,6 @@ pub(super) fn write_record(
             eagle::Existing::Changed { previous_image_id } => previous = Some(previous_image_id),
             eagle::Existing::New => {}
         }
-    }
-    // 这份内容正在换位置（#149）：既不合并进要移走的图，也不抢在目标库发布前另建一张。
-    if crate::library::capture_move::sha_reserved(tx, &r.sha)? {
-        return Err(Error::CaptureMoveConflict);
     }
     let existing: Option<String> = tx
         .prepare_cached("SELECT id FROM image WHERE sha256 = ?1")?

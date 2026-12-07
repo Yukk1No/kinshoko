@@ -18,3 +18,10 @@ mod crash;
 
 #[path = "capture_move/concurrency.rs"]
 mod concurrency;
+
+#[path = "support/eagle.rs"]
+#[allow(dead_code)]
+mod eagle_fixture;
+
+#[path = "capture_move/eagle.rs"]
+mod eagle;

@@ -440,13 +440,12 @@ fn relink(history: &mut CaptureHistory, from: &str, to: &str, moved: &BTreeSet<S
 }
 
 impl Pruned {
-    /// 等撤销的移出里有成员指着 `reference`（撤销后会放回它）。
+    /// 等撤销的移出里有成员指着 `reference`（撤销后会放回它）。只看移出的成员：撤销只放回它们，
+    /// 留在组里的成员由参考组自己的引用核对管。
     pub fn references(&self, reference: &crate::desktop::CollectedCapture) -> bool {
         let target = Some((reference.library_id.as_str(), reference.image_id.as_str()));
-        self.before
-            .members
+        self.members
             .iter()
-            .chain(self.members.iter().map(|(_, m)| m))
-            .any(|m| m.source.library_image() == target)
+            .any(|(_, m)| m.source.library_image() == target)
     }
 }
