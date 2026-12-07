@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
-import { createLibraryParentPrefill, importPrefill, newLibraryParentPrefill } from "./savePrefill";
+import { capturePrefill, createLibraryParentPrefill, importPrefill, newLibraryParentPrefill } from "./savePrefill";
 
 const provider = (id: string, root: string, { unavailable = false, folders = [] as string[] } = {}) =>
   ({
@@ -63,6 +63,25 @@ describe("导入预填（ADR-0016）", () => {
   it("一个可用资料库都没有时留空", () => {
     expect(importPrefill({ kind: "all" }, null, [offline])).toBeNull();
     expect(importPrefill({ kind: "all" }, null, [])).toBeNull();
+  });
+});
+
+describe("截图收藏预填（#149）", () => {
+  it("用截图收藏自己记住的位置", () => {
+    expect(capturePrefill({ libraryId: "B", folderId: "fb" }, [a, b])).toEqual({ libraryId: "B", folderId: "fb" });
+  });
+  it("记住的文件夹已删除时落到那个资料库的未归类", () => {
+    expect(capturePrefill({ libraryId: "B", folderId: "已删" }, [a, b])).toEqual({ libraryId: "B", folderId: null });
+  });
+  it("没记过或记住的资料库不可用时，用登记最早的可用资料库的未归类", () => {
+    expect(capturePrefill(null, [offline, a, b])).toEqual({ libraryId: "A", folderId: null });
+    expect(capturePrefill({ libraryId: "C", folderId: null }, [offline, a, b])).toEqual({
+      libraryId: "A",
+      folderId: null,
+    });
+  });
+  it("一个可用资料库都没有时留空", () => {
+    expect(capturePrefill({ libraryId: "C", folderId: null }, [offline])).toBeNull();
   });
 });
 

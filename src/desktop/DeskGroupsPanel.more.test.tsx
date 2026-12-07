@@ -30,7 +30,8 @@ const ipc = vi.hoisted(() => ({
   purge: vi.fn(() => Promise.resolve()),
   removeMember: vi.fn((): Promise<string | null> => Promise.resolve("t2")),
   exportPackage: vi.fn((): Promise<string | null> => Promise.resolve("D:/导出/头发.kinshoko-group")),
-  importPackage: vi.fn(() => Promise.resolve({ name: "别人的参考组" } as unknown)),
+  importPackage: vi.fn((): Promise<unknown> => Promise.resolve({ name: "别人的参考组" })),
+  rememberImport: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock("../ipc", () => ({
@@ -59,11 +60,24 @@ vi.mock("../ipc", () => ({
   removeDeskGroupMember: ipc.removeMember,
   exportReferenceGroupPackage: ipc.exportPackage,
   importReferenceGroupPackage: ipc.importPackage,
+  rememberImportDestination: ipc.rememberImport,
   openReferenceGroup: () => Promise.resolve(0),
   saveReferenceGroup: () => Promise.resolve(),
   savePinsToGroup: () => Promise.resolve(),
   onWorkspaceChanged: () => Promise.resolve(() => {}),
-  workspaceDirectories: () => Promise.resolve({ status: { revision: "test", libraries: [] }, providers: [] }),
+  workspaceDirectories: () =>
+    Promise.resolve({
+      status: { revision: "test", libraries: [] },
+      registrationOrder: ["lib-a"],
+      providers: [
+        {
+          registration: { library: { id: "lib-a", name: "主库", root: "D:/a" }, unavailable: null },
+          sidebar: { all: 0, trash: 0, folders: [] },
+          unassigned: 0,
+          descendants: {},
+        },
+      ],
+    }),
   registeredLibraries: () =>
     Promise.resolve([{ library: { id: "lib-a", name: "主库", root: "D:/a" }, unavailable: null }]),
 }));
@@ -286,6 +300,29 @@ describe("参考组面板的“更多”", () => {
     await show(lists({ onDesk: null }));
     expect(screen.getByText("还没有参考组。")).toBeTruthy();
     expect(screen.getByRole("button", { name: "导入参考组包" })).toBeTruthy();
+  });
+
+  it("导入参考组包按导入入口预填；选文件时取消不记，真的导入了才记住（#149）", async () => {
+    await show(lists({ onDesk: null }));
+    const importOnce = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "导入参考组包" }));
+      const dialog = await screen.findByRole("dialog", { name: "导入参考组包" });
+      const confirm = within(dialog).getByRole("button", { name: "选择参考组包并导入" });
+      await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+      await act(async () => {
+        fireEvent.click(confirm);
+      });
+      await flush();
+    };
+    ipc.rememberImport.mockClear();
+    ipc.importPackage.mockResolvedValueOnce(null);
+    await importOnce();
+    expect(ipc.importPackage).toHaveBeenLastCalledWith("lib-a", { libraryId: "lib-a", folderId: null });
+    expect(ipc.rememberImport).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "导入参考组包" })).toBeNull();
+
+    await importOnce();
+    expect(ipc.rememberImport).toHaveBeenCalledWith({ libraryId: "lib-a", folderId: null });
   });
 
   it("ReferenceGroups 与 DeskNewGroupButton 同屏渲染时共享名单读取；各主题镜像只有一份订阅（#716）", async () => {

@@ -94,6 +94,7 @@ describe("设置 › 订阅", () => {
         newLibraryParent: null,
         pixivDestination: { libraryId: "P", folderId: null },
         subscriptionDestination: null,
+        captureDestination: null,
       },
       remember_subscription_destination: null,
     });

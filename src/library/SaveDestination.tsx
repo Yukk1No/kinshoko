@@ -21,8 +21,6 @@ import { errorText } from "../ipc/commandError";
 import { Tip } from "../ui/Tip";
 
 type SaveContext = {
-  destination: SaveDestination | null;
-  setDestination: (value: SaveDestination | null) => void;
   providers: WorkspaceDirectory[];
   problem: string | null;
   ready: boolean;
@@ -40,10 +38,9 @@ const NOTHING_REMEMBERED: SaveMemory = {
   newLibraryParent: null,
   pixivDestination: null,
   subscriptionDestination: null,
+  captureDestination: null,
 };
 const Context = createContext<SaveContext>({
-  destination: null,
-  setDestination: () => {},
   providers: [],
   problem: null,
   ready: false,
@@ -70,7 +67,6 @@ export function SaveDestinationProvider({
   enabled?: boolean;
   children: ReactNode;
 }) {
-  const [destination, setDestination] = useState<SaveDestination | null>(null);
   const directories = useWorkspaceDirectories(safe, enabled);
   const providers = useMemo(
     () => (directories.value ? inRegistrationOrder(directories.value) : []),
@@ -109,8 +105,6 @@ export function SaveDestinationProvider({
   }, []);
   const contextValue = useMemo(
     () => ({
-      destination,
-      setDestination,
       providers,
       problem,
       ready,
@@ -120,17 +114,7 @@ export function SaveDestinationProvider({
       rememberSubscription,
       rememberNewLibraryParent: rememberParent,
     }),
-    [
-      destination,
-      providers,
-      problem,
-      ready,
-      memory,
-      rememberImport,
-      rememberPixiv,
-      rememberSubscription,
-      rememberParent,
-    ],
+    [providers, problem, ready, memory, rememberImport, rememberPixiv, rememberSubscription, rememberParent],
   );
   return <Context value={contextValue}>{children}</Context>;
 }
@@ -263,14 +247,17 @@ export function SaveDestinationDialog({
   title: string;
   summary?: ReactNode;
   confirmLabel?: string;
-  /** 预填的保存目标（例如这个入口上次亲手选的）；不给时用上一次在对话框里选的。 */
-  initial?: SaveDestination | null;
+  /**
+   * 打开时的选择，由入口按自己的规则给（ADR-0016）；`null` 表示没有选择，不拿别的入口选过的位置补上。
+   * 记不记住这次的选择由入口在动作成功后自己决定，对话框不写任何记忆。
+   */
+  initial: SaveDestination | null;
   onConfirm: (value: SaveDestination) => Promise<unknown>;
   onClose: () => void;
 }) {
   const { t } = useTranslation("common", { keyPrefix: "saveDestination" });
   const context = useSaveDestination();
-  const [value, setValue] = useState(initial ?? context.destination);
+  const [value, setValue] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
@@ -302,7 +289,6 @@ export function SaveDestinationDialog({
             onClick={() => {
               if (!value || busy) return;
               const fixed = { ...value };
-              context.setDestination(fixed);
               setBusy(true);
               setError(null);
               void onConfirm(fixed)

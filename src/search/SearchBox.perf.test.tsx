@@ -165,6 +165,7 @@ describe("SearchBox 与 SaveDestinationProvider 性能", () => {
         newLibraryParent: null,
         pixivDestination: null,
         subscriptionDestination: null,
+        captureDestination: null,
       },
     });
 
