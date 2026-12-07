@@ -27,6 +27,7 @@
 //! （按 SHA-256 命名、写入一次、从不重编码）＋ `.staging/`（同库暂存）＋ `cache/`（可重建）。
 
 mod backup;
+mod capture_move;
 mod clipboard;
 mod colour;
 mod display;
@@ -89,6 +90,10 @@ pub(crate) use backup::{
 pub use backup::{
     Dependency, LibraryCheck, LibraryDependencies, LibrarySnapshot, OriginalFile, OriginalsLease,
     RestoreProvenance, TableDigest,
+};
+pub use capture_move::{
+    Cell as MovedCell, LocalMove, MoveRow, MovedImageRows, MovedSource, SourceReleased, TargetPlan,
+    moving_staged_file,
 };
 pub use clipboard::{ClipboardImageError, forget_staged_clipboard_images, stage_clipboard_image};
 pub use dropped_image::{DroppedImageError, stage_dropped_image};
@@ -352,7 +357,9 @@ impl Library {
 
     /// 按查询浏览参考图，按导入先后从新到旧，keyset 分页。
     pub fn browse(&self, query: &BrowseQuery) -> Result<BrowsePage, Error> {
-        types::browse(&self.inner, query)
+        crate::capture_move::barrier::read(&self.inner.info.id, || {
+            types::browse(&self.inner, query)
+        })
     }
 
     /// 开始导入，立即返回任务。文件 I/O 与哈希在任务自己的线程里做。

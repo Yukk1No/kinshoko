@@ -190,6 +190,12 @@ impl ReferenceLens {
     }
 
     fn image_in(&self, image_id: &str, safe_mode: SafeMode) -> Result<ReferenceImage, Error> {
+        crate::capture_move::barrier::read(&self.inner.info.id, || {
+            self.image_now(image_id, safe_mode)
+        })
+    }
+
+    fn image_now(&self, image_id: &str, safe_mode: SafeMode) -> Result<ReferenceImage, Error> {
         let conn = self.inner.readers.get();
         let (width, height, in_scope) = conn
             .query_row(

@@ -23,6 +23,7 @@ mod collected;
 mod copies;
 mod lists;
 mod migrate;
+mod moved;
 mod moves;
 mod naming;
 mod opening;
@@ -44,6 +45,7 @@ use crate::error_projection::ErrorKind;
 pub use lists::{DeskLists, OLDER_AFTER_MS};
 use state::{DeskFile, Loaded};
 
+pub use moved::DeskSwap;
 pub use moves::{Pruned, Split};
 
 /// 换了一桌（切换、新建、删除桌面上那个、加进上一组）：先关掉 `closed`，再钉出 `opened`。

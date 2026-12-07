@@ -176,6 +176,7 @@ pub(in crate::library) fn edit_tags(
         for id in &ids {
             lens::require_visible(tx, &lens, id)?;
         }
+        super::super::capture_move::require_unreserved(tx, &ids)?;
         let now = now_ms();
         for edit in &edits {
             let (tag, decision) = match edit {

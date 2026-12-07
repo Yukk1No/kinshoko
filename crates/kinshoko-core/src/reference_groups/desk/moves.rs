@@ -438,3 +438,15 @@ fn relink(history: &mut CaptureHistory, from: &str, to: &str, moved: &BTreeSet<S
         }
     }
 }
+
+impl Pruned {
+    /// 等撤销的移出里有成员指着 `reference`（撤销后会放回它）。
+    pub fn references(&self, reference: &crate::desktop::CollectedCapture) -> bool {
+        let target = Some((reference.library_id.as_str(), reference.image_id.as_str()));
+        self.before
+            .members
+            .iter()
+            .chain(self.members.iter().map(|(_, m)| m))
+            .any(|m| m.source.library_image() == target)
+    }
+}

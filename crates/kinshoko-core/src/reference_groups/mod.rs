@@ -25,6 +25,7 @@ mod captures;
 mod desk;
 mod error;
 mod member;
+mod moved;
 mod package;
 mod packages;
 mod resolve;
@@ -43,9 +44,12 @@ use ts_rs::TS;
 use captures::write_atomically;
 
 pub use captures::{CaptureFiles, OpenedPins, RelinkFailure, RelinkReport};
-pub use desk::{Collected, Desk, DeskLists, OLDER_AFTER_MS, Pinned, Pruned, Split, Switched};
+pub use desk::{
+    Collected, Desk, DeskLists, DeskSwap, OLDER_AFTER_MS, Pinned, Pruned, Split, Switched,
+};
 pub use error::{GroupError, MemberUnavailable};
 pub use member::{GroupCapture, GroupMember, MemberSource};
+pub use moved::SourceSwap;
 pub use package::{
     PACKAGE_EXTENSION, PackageDamage, PackageImage, PackageManifest, PackageProvenance,
     read_package,
@@ -386,7 +390,11 @@ impl ReferenceGroups {
     }
 
     fn write(&self, group: &ReferenceGroup) -> Result<(), GroupError> {
-        let path = self.path(&group.id)?;
+        self.write_to(&self.path(&group.id)?, group)
+    }
+
+    /// 把参考组写到 `path`（原位置，或回收位置里的那份）。
+    fn write_to(&self, path: &Path, group: &ReferenceGroup) -> Result<(), GroupError> {
         let has_captures = group.members.iter().any(|m| m.library_id().is_none());
         let file = GroupFile {
             format: FORMAT.to_owned(),
@@ -400,7 +408,7 @@ impl ReferenceGroups {
             group: group.clone(),
         };
         let bytes = serde_json::to_vec_pretty(&file).map_err(io::Error::other)?;
-        Ok(write_atomically(&path, &bytes)?)
+        Ok(write_atomically(path, &bytes)?)
     }
 }
 

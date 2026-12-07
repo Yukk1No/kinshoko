@@ -78,6 +78,10 @@ pub(super) fn write_record(
             eagle::Existing::New => {}
         }
     }
+    // 这份内容正在换位置（#149）：既不合并进要移走的图，也不抢在目标库发布前另建一张。
+    if crate::library::capture_move::sha_reserved(tx, &r.sha)? {
+        return Err(Error::CaptureMoveConflict);
+    }
     let existing: Option<String> = tx
         .prepare_cached("SELECT id FROM image WHERE sha256 = ?1")?
         .query_row([&r.sha], |row| row.get(0))

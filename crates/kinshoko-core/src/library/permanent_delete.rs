@@ -175,6 +175,7 @@ pub(super) fn execute(
         for id in &deleted {
             require_in_trash(tx, &lens, id)?;
         }
+        super::capture_move::require_unreserved(tx, &deleted)?;
         for id in &deleted {
             remove_image(tx, id)?;
         }

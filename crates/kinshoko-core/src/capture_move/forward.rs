@@ -1,0 +1,154 @@
+//! 有决定的向前做完、没决定的撤回，以及启动时的恢复（#149）。
+
+use super::*;
+
+impl CaptureMoves {
+    /// 按日志向前做完；做不完时日志留着，回执为 `pending`。
+    pub(super) fn complete(&self, host: &impl MoveHost, journal: &Journal) -> MoveOutcome {
+        match self.forward(host, journal) {
+            Ok(done) => done,
+            Err(error) => MoveOutcome::Pending {
+                reason: reason(error),
+            },
+        }
+    }
+
+    pub(super) fn forward(
+        &self,
+        host: &impl MoveHost,
+        journal: &Journal,
+    ) -> Result<MoveOutcome, CaptureMoveError> {
+        let source = host
+            .library(&journal.source_library)
+            .map_err(CaptureMoveError::Unavailable)?;
+        let target = host
+            .library(&journal.destination.library_id)
+            .map_err(CaptureMoveError::Unavailable)?;
+        let old = CollectedCapture {
+            library_id: journal.source_library.clone(),
+            image_id: journal.source.image_id.clone(),
+        };
+        let hold = barrier::hold([
+            journal.source_library.as_str(),
+            journal.destination.library_id.as_str(),
+        ]);
+        let image =
+            target.publish_moving_target(&journal.request_id, &journal.original(&self.root))?;
+        let new = CollectedCapture {
+            library_id: journal.destination.library_id.clone(),
+            image_id: image,
+        };
+        crate::library::fault::hit(faults::AFTER_TARGET);
+        let swapped =
+            host.with_desk(|desk| desk.swap_library_source(&journal.members, &old, &new))?;
+        host.with_history(|h| h.replace_collected(&journal.capture_id, &old, &new))?;
+        crate::library::fault::hit(faults::AFTER_HISTORY);
+        crate::library::fault::hit(faults::BEFORE_SOURCE);
+        let still = Self::referenced_elsewhere(host, &old, &journal.capture_id, &[])?;
+        source.release_moving_source(&journal.request_id, still)?;
+        drop(hold);
+        crate::library::fault::hit(faults::BEFORE_NOTIFY);
+        journal::remove(&self.root, &journal.request_id)?;
+        let mut groups: Vec<String> = swapped
+            .members
+            .iter()
+            .filter(|(_, s)| *s == crate::reference_groups::SourceSwap::Replaced)
+            .map(|(m, _)| m.group_id.clone())
+            .collect();
+        groups.dedup();
+        Ok(MoveOutcome::Moved {
+            destination: journal.destination.clone(),
+            reference: new,
+            capture_id: journal.capture_id.clone(),
+            converted: swapped.converted,
+            groups,
+        })
+    }
+
+    pub(super) fn roll_back(
+        &self,
+        host: &impl MoveHost,
+        journal: &Journal,
+    ) -> Result<(), CaptureMoveError> {
+        let source = host
+            .library(&journal.source_library)
+            .map_err(CaptureMoveError::Unavailable)?;
+        let target = host
+            .library(&journal.destination.library_id)
+            .map_err(CaptureMoveError::Unavailable)?;
+        self.roll_back_with(&source, &target, journal)
+    }
+
+    /// 没有决定：撤回两库的准备行与预留、暂存，最后删日志。
+    pub(super) fn roll_back_with(
+        &self,
+        source: &Library,
+        target: &Library,
+        journal: &Journal,
+    ) -> Result<(), CaptureMoveError> {
+        source.abandon_capture_move(&journal.request_id)?;
+        target.abandon_capture_move(&journal.request_id)?;
+        journal::remove(&self.root, &journal.request_id)?;
+        Ok(())
+    }
+
+    /// 启动时（显示受影响的读模型之前）处理留下的移动：有决定的做完，没决定的撤回，
+    /// 图库不在的留到下次，不认识的日志原样保留。没有留下的移动时什么都不扫。
+    pub fn recover(&self, host: &impl MoveHost) -> Vec<Recovered> {
+        let ids = match journal::list(&self.root) {
+            Ok(ids) => ids,
+            Err(error) => {
+                return vec![Recovered::Pending {
+                    request_id: String::new(),
+                    reason: reason(error),
+                }];
+            }
+        };
+        let mut out = Vec::new();
+        for request_id in ids {
+            let _running = self.claim(&request_id);
+            let loaded = match journal::load(&self.root, &request_id) {
+                Ok(loaded) => loaded,
+                Err(error) => {
+                    out.push(Recovered::Pending {
+                        request_id,
+                        reason: reason(error),
+                    });
+                    continue;
+                }
+            };
+            out.push(match loaded {
+                // 日志还没写下：只有原图副本与暂存，没有参与者记过它。
+                None => match journal::remove(&self.root, &request_id) {
+                    Ok(()) => Recovered::RolledBack { request_id },
+                    Err(error) => Recovered::Pending {
+                        request_id,
+                        reason: reason(error),
+                    },
+                },
+                Some(Loaded::Unknown) => Recovered::Unknown { request_id },
+                Some(Loaded::Known(journal)) => match journal.decision {
+                    Decision::Prepared => match self.roll_back(host, &journal) {
+                        Ok(()) => Recovered::RolledBack { request_id },
+                        Err(error) => Recovered::Pending {
+                            request_id,
+                            reason: reason(error),
+                        },
+                    },
+                    Decision::Committed => match self.complete(host, &journal) {
+                        MoveOutcome::Pending { reason } => {
+                            Recovered::Pending { request_id, reason }
+                        }
+                        _ => Recovered::Completed { request_id },
+                    },
+                },
+            });
+        }
+        out
+    }
+
+    /// 还有没做完的移动（日志目录里有东西）。
+    pub fn has_pending(&self) -> bool {
+        journal::list(&self.root).is_ok_and(|ids| !ids.is_empty())
+    }
+}

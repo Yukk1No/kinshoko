@@ -71,6 +71,9 @@ pub enum Error {
     ReadOnlyProvider,
     /// 资料库已取消登记，保存目标不再可用。
     DestinationRevoked,
+    /// 换位置（#149）做不了：这张图的归属变了，或它（这份内容）正在换位置。移动做完或撤回之前，
+    /// 不改它的整理、不删它，也不让导入合并进来。
+    CaptureMoveConflict,
     /// 剪贴板里的图片无法交给导入（#105）。
     ClipboardImage(Box<super::ClipboardImageError>),
 }
@@ -245,6 +248,7 @@ impl fmt::Display for Error {
             Error::RestoredOriginalMismatch(key) => write!(f, "恢复的原文件内容不符：{key}"),
             Error::ReadOnlyProvider => write!(f, "此资料库为只读提供方"),
             Error::DestinationRevoked => write!(f, "资料库已取消登记，保存目标不可用"),
+            Error::CaptureMoveConflict => write!(f, "这张图不能换位置：归属已变，或正在换位置"),
             Error::ClipboardImage(why) => write!(f, "剪贴板里的图片无法导入：{why}"),
         }
     }

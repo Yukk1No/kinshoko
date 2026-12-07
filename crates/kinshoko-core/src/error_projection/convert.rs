@@ -59,6 +59,7 @@ project_error!(LibraryError as E {
         LensChanged => LensChanged, OutdatedLibrary => OutdatedLibrary, MergeTargetGone => MergeTargetGone,
         NotInTrash => NotInTrash, DeletePreviewStale => DeletePreviewStale,
         ReadOnlyProvider => LibraryReadOnly, DestinationRevoked => DestinationRevoked,
+        CaptureMoveConflict => CaptureMoveConflict,
     }
     detail { Io => Io, Db => Database, Migration => Migration, Image => ImageDecode, Undecodable => Undecodable }
     boxed_cause {

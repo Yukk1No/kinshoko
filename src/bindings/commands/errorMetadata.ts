@@ -73,6 +73,8 @@ const metadataByCode = {
   captureSourceMoving: { family: "Unavailable", retryable: true },
   captureSourceUnavailable: { family: "Unavailable", retryable: false },
   captureSourcesUnconfirmed: { family: "Unavailable", retryable: false },
+  captureMoveConflict: { family: "Stale", retryable: false },
+  captureMovePending: { family: "Unavailable", retryable: true },
   captureUndoExpired: { family: "Stale", retryable: false },
   captureUnknown: { family: "NotFound", retryable: false },
   catalogData: { family: "Validation", retryable: false },

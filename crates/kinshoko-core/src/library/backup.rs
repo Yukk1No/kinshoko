@@ -185,6 +185,8 @@ fn leases() -> &'static Mutex<HashMap<String, usize>> {
 
 impl OriginalsLease {
     fn take(library_id: &str) -> OriginalsLease {
+        // 换位置正在发布（#149）：等它做完再复制，快照里不会只有一半。
+        crate::capture_move::barrier::settle(library_id);
         *leases()
             .lock()
             .unwrap_or_else(|e| e.into_inner())

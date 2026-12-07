@@ -11,7 +11,7 @@ use super::{EXTENSION, GroupError, ReferenceGroups, RelinkReport};
 use crate::desktop::CaptureHistory;
 
 /// 刚删除、还能撤销的参考组暂放在 `trash/` 下。
-const TRASH_DIR: &str = "trash";
+pub(super) const TRASH_DIR: &str = "trash";
 
 /// 删除了的参考组（#480）：由应用壳在删除时返回、撤销时带回；参考组本身暂放在回收位置
 /// （[`ReferenceGroups::trash`]）。
@@ -113,7 +113,7 @@ impl ReferenceGroups {
         }
     }
 
-    fn trash_slot(&self, id: &str) -> Result<PathBuf, GroupError> {
+    pub(super) fn trash_slot(&self, id: &str) -> Result<PathBuf, GroupError> {
         self.path(id)?;
         Ok(self.dir.join(TRASH_DIR).join(id))
     }

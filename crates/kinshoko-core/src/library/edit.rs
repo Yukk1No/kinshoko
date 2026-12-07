@@ -148,6 +148,8 @@ pub(super) fn edit_in(
         for id in &ids {
             lens::require_visible(tx, &lens, id)?;
         }
+        // 正在换位置的图（#149）：移动做完或撤回之前不接受整理与回收。
+        super::capture_move::require_unreserved(tx, &ids)?;
         let mut resealed = false;
         for edit in &edits {
             resealed |= apply(tx, &ids, edit, mode.scope)?;

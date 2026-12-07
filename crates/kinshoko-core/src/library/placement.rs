@@ -59,7 +59,7 @@ pub(super) fn location(path: &Path) -> String {
 }
 
 /// 已登记的一项放置：这次收藏对这张参考图做了哪些改变。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlacementRecord {
     pub placement_id: String,

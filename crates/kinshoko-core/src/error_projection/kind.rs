@@ -399,6 +399,10 @@ pub enum ErrorKind {
     CaptureNotAccepted,
     /// 删除的撤销凭据已过期、已用过或被更新的删除顶替（`HistoryError::UndoExpired`）。
     CaptureUndoExpired,
+    /// 换位置做不了：凭据已失效、这张图的归属变了，或不能把它整张安全地移走（#149）。
+    CaptureMoveConflict,
+    /// 换位置已经决定、还没做完：要等恢复或等图库接回来，按同一次请求再取进度（#149）。
+    CaptureMovePending,
     CaptureIo {
         detail: String,
     },
