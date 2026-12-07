@@ -53,7 +53,8 @@ pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
                 previous_id,
             },
         ),
-        AppNotice::CaptureHistoryChanged(entries) => app.emit("capture-history", entries),
+        // Legacy stub: no payload; windows re-read the reconciled list.
+        AppNotice::CaptureHistoryChanged => app.emit("capture-history", ()),
         AppNotice::OpenInKinshokoRequested => app.emit("open-in-kinshoko", ()),
         AppNotice::CaptureCollectionRequested => app.emit("capture-collection-request", ()),
         AppNotice::InterfaceLanguageChanged(lang) => app.emit("interface-language", lang),
@@ -92,7 +93,12 @@ fn state_topics(notice: &AppNotice) -> Vec<String> {
         AppNotice::ApplicationSettingsRestored(_) => fixed(&["settings-restored", "safe-mode"]),
         AppNotice::ReferenceGroupsChanged => fixed(&["reference-groups"]),
         AppNotice::DeskChanged => fixed(&["desk"]),
-        AppNotice::CaptureHistoryChanged(_) => fixed(&["capture-history"]),
+        AppNotice::CaptureHistoryChanged => fixed(&["capture-history"]),
+        // Registry and library commits change what a capture's collection points at; the list
+        // re-reads once per commit. High-frequency task progress never reaches it.
+        AppNotice::RegistryChanged | AppNotice::LibraryWriteCommitted => {
+            fixed(&["capture-history"])
+        }
         AppNotice::InterfaceLanguageChanged(_) => fixed(&["language"]),
         AppNotice::BackupStatus(_) => fixed(&["backup"]),
         AppNotice::SubscriptionStatus(_) => fixed(&["subscription"]),
@@ -104,8 +110,6 @@ fn state_topics(notice: &AppNotice) -> Vec<String> {
         AppNotice::DeskGroupStarted { .. }
         | AppNotice::OpenInKinshokoRequested
         | AppNotice::CaptureCollectionRequested
-        | AppNotice::RegistryChanged
-        | AppNotice::LibraryWriteCommitted
         | AppNotice::TagGroupsChanged
         | AppNotice::PersonalApproxChanged
         | AppNotice::CatalogLabelsChanged(None)
@@ -294,6 +298,53 @@ mod tests {
                     json!({"groupId": "group", "previousId": "previous"})
                 ),
             ],
+        );
+    }
+
+    #[test]
+    fn collection_facts_invalidate_the_capture_history_once_without_a_payload() {
+        let app = mock_builder()
+            .manage(AppNotices::<MockRuntime>::new(vec![on_notice]))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let (sender, receiver) = mpsc::channel();
+        for name in ["state-changed", "capture-history"] {
+            let sender = sender.clone();
+            app.listen(name, move |event| {
+                let value = serde_json::from_str::<Value>(event.payload()).unwrap();
+                sender.send((name, value)).unwrap();
+            });
+        }
+        publish(app, AppNotice::CaptureHistoryChanged);
+        publish(app, AppNotice::RegistryChanged);
+        publish(app, AppNotice::LibraryWriteCommitted);
+        publish(
+            app,
+            AppNotice::Library(LibraryEvent::TaskProgress {
+                library_id: "library".into(),
+                task_id: "task".into(),
+                done: 1,
+                total: 2,
+            }),
+        );
+
+        let capture = json!({"topics": ["capture-history"]});
+        let received: Vec<_> = receiver.try_iter().collect();
+        assert_eq!(
+            received[..4],
+            [
+                ("state-changed", capture.clone()),
+                ("capture-history", Value::Null),
+                ("state-changed", capture.clone()),
+                ("state-changed", capture),
+            ],
+        );
+        assert!(
+            received[4..]
+                .iter()
+                .all(|(_, value)| !value.to_string().contains("capture-history")),
+            "任务进度不让截图历史重读"
         );
     }
 }

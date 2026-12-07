@@ -116,9 +116,12 @@ fn a_pinned_capture_beyond_the_history_limit_survives_a_restart() {
     store.save().unwrap();
     drop(history);
 
-    let mut history = CaptureHistory::open(&captures).unwrap();
+    // 启动分两阶段：钉图恢复之前不按排名丢弃，恢复之后再统一裁剪。
+    let mut history = CaptureHistory::open_restoring(&captures).unwrap();
     let mut store = PinStore::open(dir.path()).unwrap();
     assert_eq!(store.restore(&mut history, &[MONITOR]).len(), 1);
+    history.finish_restore().unwrap();
+    assert!(history.file(&old.id).unwrap().exists());
     // 再来一张新截图也不会把它丢掉：恢复的钉图还钉着它。
     history.add(&shot(120, 80, 99)).unwrap();
     assert!(history.file(&old.id).unwrap().exists());

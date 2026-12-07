@@ -17,7 +17,6 @@ const ipc = vi.hoisted(() => ({
 }));
 vi.mock("../ipc", () => ({
   captureHistory: () => Promise.resolve([]),
-  onCaptureHistory: () => Promise.resolve(() => {}),
   referenceGroup: () => Promise.reject(new Error("not used")),
   referenceGroups: () => Promise.resolve([]),
   desktopMenu: () => ipc.read?.() ?? Promise.resolve(ipc.first),

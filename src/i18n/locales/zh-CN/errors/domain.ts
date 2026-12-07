@@ -116,6 +116,7 @@ export default {
   captureSealed: "参考图已被遮蔽，请重新框选",
   capturePixels: "读取参考图失败：{{detail}}",
   captureUnknown: "这张截图已删除",
+  captureUndoExpired: "已过撤销时限",
   collectFailed: "收藏失败：{{cause}}",
   captureIo: "读写截图失败：{{detail}}",
   captureSave: "保存截图失败：{{detail}}",

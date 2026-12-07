@@ -167,10 +167,12 @@ pub(in crate::desktop) fn copy_capture_image(
     app: &AppHandle,
     capture_id: &str,
 ) -> Result<(), CommandError> {
-    let file = lock(&state(app).history)
-        .file(capture_id)
+    let lease = lock(&state(app).history)
+        .lease(capture_id)
         .ok_or_else(pin_capture_gone)?;
-    let image = image::open(file).map_err(CommandError::system)?.to_rgba8();
+    let image = image::open(lease.path())
+        .map_err(CommandError::system)?
+        .to_rgba8();
     copy_to_clipboard(app, &image)
 }
 

@@ -2,47 +2,60 @@
 //!
 //! 保存在应用数据目录的 `captures/`：每张截图一个 PNG（`<id>.png`，无损、内嵌截取时的
 //! 显示器配置文件），加一份索引 `history.json`。
+//!
+//! 历史只管三件事：条目、条目的文件、最近一次删除。改动都走同一条提交路径（[`commit`]）：
+//! 算出候选条目与暂存槽 → 原子替换索引 → 换内存 → 回收失去所有者的文件；通知由调用方在放锁后发。
+//! 最近一次删除留在进程内的单槽里，可在 [`UNDO_WINDOW`] 内撤销（[`undo`]）。
+//! 打开分两阶段（[`CaptureHistory::open_restoring`]、[`CaptureHistory::finish_restore`]）：
+//! 桌面钉图恢复之前不丢任何条目，也不清理孤儿文件。
 
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::path::PathBuf;
+use std::sync::Weak;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{GroupMemberRef, PinContent, SavedPin, Screenshot};
-use crate::Library;
-use crate::library::{ImportFailure, ImportOutcome, ImportSource};
+use super::{GroupMemberRef, Screenshot};
+use crate::library::ImportFailure;
 use crate::reference_groups::GroupCapture;
 
+mod collect;
+mod collection;
+mod commit;
 mod links;
+mod open;
+mod undo;
+
+pub use collect::{CaptureCollection, CaptureLease, CollectedCaptureDraft};
+use collect::{CaptureFile, Collecting};
+pub use collection::{
+    CollectionFact, CollectionState, HistorySnapshot, ReconciledHistory, reconcile,
+};
+use open::Index;
+pub use undo::{DeleteReceipt, UNDO_WINDOW, UndoReceipt};
 
 const INDEX_FILE: &str = "history.json";
+/// 索引读不懂或版本不认识时，原文件按字节留在这里作证据（不覆盖更早留下的）。
+const UNREADABLE_INDEX_FILE: &str = "history.unreadable.json";
 const FORMAT_VERSION: u32 = 1;
 
-/// `history.json` 的内容。
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct Index {
-    format_version: u32,
-    entries: Vec<Stored>,
-}
-
 /// 索引里的一条记录。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Stored {
     id: String,
     width: u32,
     height: u32,
     created_at: i64,
-    /// 画师删除了它，但还有钉图在显示：不再列出，钉图关闭后删除文件。
+    /// 画师删除了它：不再列出。在撤销槽里时文件保留；定删后还有钉图在显示时，钉图关闭后删除文件。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     deleted: bool,
+    /// 收藏成的参考图（候选）。列表按资料库事实核对后才显示（[`reconcile`]），这里不因回收而删除。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     collected: Vec<CollectedCapture>,
     /// 由它而来的组内截图成员（#270），收藏时据此改连；条目丢弃时随之消失。
@@ -51,7 +64,7 @@ struct Stored {
 }
 
 /// 截图收藏进资料库后成为的参考图。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct CollectedCapture {
@@ -59,7 +72,7 @@ pub struct CollectedCapture {
     pub image_id: String,
 }
 
-/// 截图历史保留的张数（#7：5～10 张）。超出的旧截图在没被钉住时丢弃。
+/// 截图历史保留的张数（#7：5～10 张）：最近的这几张，加上更旧但仍钉在桌面上的。
 pub const HISTORY_LIMIT: usize = 10;
 
 /// 截图历史中的一张截图。
@@ -75,11 +88,13 @@ pub struct CaptureEntry {
     pub created_at: i64,
     /// 还有钉图在显示它。钉住的截图不会因为太旧被丢弃。
     pub pinned: bool,
-    /// 已收藏进哪些资料库。
+    /// 收藏成的、此刻可以查看的参考图，按登记顺序。交给界面的列表只含核对过的活引用。
     pub collected: Vec<CollectedCapture>,
+    /// 按资料库事实核对的收藏状态，见 [`CollectionState`]。
+    pub collection_state: CollectionState,
 }
 
-/// 截图历史的错误。`Display` 是给画师看的中文说明。
+/// 截图历史的错误。`Display` 只进日志，界面按错误代码显示。
 #[derive(Debug)]
 pub enum HistoryError {
     /// 截图已不在历史中。
@@ -88,6 +103,8 @@ pub enum HistoryError {
     Collect(Box<ImportFailure>),
     /// 资料库没有收下这张截图，导入没给原因。
     NotAccepted,
+    /// 撤销凭据已过期、已用过或被更新的删除顶替。
+    UndoExpired,
     Io(io::Error),
     Image(image::ImageError),
 }
@@ -99,6 +116,7 @@ impl fmt::Display for HistoryError {
             HistoryError::Unknown => write!(f, "截图已不在截图历史中"),
             HistoryError::Collect(why) => write!(f, "收藏失败：{why}"),
             HistoryError::NotAccepted => write!(f, "收藏失败：资料库没有收下这张截图"),
+            HistoryError::UndoExpired => write!(f, "删除已不能撤销"),
             HistoryError::Io(e) => write!(f, "读写截图失败：{e}"),
             HistoryError::Image(e) => write!(f, "保存截图失败：{e}"),
         }
@@ -134,120 +152,39 @@ impl PreparedCapture {
     }
 }
 
-/// A screenshot retained for one collection, independently of visible desktop pins.
-/// Import may decode and copy the complete image; run it outside the history mutex.
-#[derive(Debug)]
-pub struct CaptureCollection {
-    capture_id: String,
-    width: u32,
-    height: u32,
-    file: Arc<CollectionFile>,
-}
-
-/// A completed import awaiting a short history update.
-#[derive(Debug)]
-pub struct CollectedCaptureDraft {
-    source: CaptureCollection,
-    collected: CollectedCapture,
-}
-
-#[derive(Debug)]
-struct CollectionFile {
-    path: PathBuf,
-    discarded: AtomicBool,
-}
-
-impl Drop for CollectionFile {
-    fn drop(&mut self) {
-        if self.discarded.load(Ordering::SeqCst) {
-            // A failed removal leaves a stray for the next startup, as with normal eviction.
-            let _ = fs::remove_file(&self.path);
-        }
-    }
-}
-
-impl CaptureCollection {
-    /// Import the retained PNG through the ordinary library entrance, with no history access.
-    /// Failure or abandonment releases this request's file retention automatically.
-    pub fn import(self, library: &Library) -> Result<CollectedCaptureDraft, HistoryError> {
-        let report = library
-            .import(ImportSource {
-                paths: vec![self.file.path.clone()],
-            })
-            .wait();
-        let image_id = match report.items.into_iter().next().map(|item| item.outcome) {
-            Some(ImportOutcome::ReadFailed { reason }) => {
-                return Err(HistoryError::Collect(Box::new(reason)));
-            }
-            Some(outcome) if outcome.image_id().is_some() => {
-                outcome.image_id().unwrap_or_default().to_owned()
-            }
-            _ => return Err(HistoryError::NotAccepted),
-        };
-        Ok(CollectedCaptureDraft {
-            source: self,
-            collected: CollectedCapture {
-                library_id: library.info().id.clone(),
-                image_id,
-            },
-        })
-    }
-}
+type Clock = Box<dyn Fn() -> Instant + Send + Sync>;
 
 /// 截图历史。不是线程安全的；应用壳把它放在锁里。
 /// 同目录只有一个运行中的历史实例；重新打开目录前应结束该实例的收藏请求。
 pub struct CaptureHistory {
     dir: PathBuf,
-    /// 从新到旧。
+    /// 从新到旧。等撤销与定删后仍钉着的条目留在原位置，只是不再列出。
     entries: Vec<Stored>,
+    /// 不知主人、清理孤儿时跳过的文件（见 [`Index::preserved`]）。
+    preserved: Vec<String>,
     /// 每张截图正被几个钉图显示。只在本次运行中有效，不写入索引。
     pins: HashMap<String, usize>,
-    /// Pending collections retain files, but never set CaptureEntry.pinned.
-    collections: HashMap<String, Weak<CollectionFile>>,
+    /// 原文件的租约。只是找回同一个 `Arc` 的线索，不保管文件：没有强引用时文件归索引。
+    leases: HashMap<String, Weak<CaptureFile>>,
+    /// 收藏进行中的条目。
+    collecting: HashMap<String, Weak<Collecting>>,
+    /// 最近一次删除，可撤销（单槽）。
+    undo: Option<undo::UndoSlot>,
+    /// 每次可见内容变化都前进，读时对账据此判断结果是否过期。
+    revision: u64,
+    /// 每个条目最后一次改动时的 [`Self::revision`]，清理未收藏时据此复核。
+    entry_revisions: HashMap<String, u64>,
+    /// 桌面钉图还没恢复：不丢弃任何条目，不清理孤儿文件。
+    restoring: bool,
+    clock: Clock,
+    undo_window: Duration,
 }
 
 impl CaptureHistory {
-    /// 打开 `dir` 下的截图历史；没有时新建。
-    pub fn open(dir: &Path) -> Result<CaptureHistory, HistoryError> {
-        fs::create_dir_all(dir)?;
-        // 索引读不懂时从空历史开始，但不清理文件：它们可能还是好的截图。
-        let (index, trusted) = match fs::read(dir.join(INDEX_FILE)) {
-            Ok(bytes) => match serde_json::from_slice::<Index>(&bytes) {
-                Ok(index) => (index, true),
-                Err(_) => (Index::default(), false),
-            },
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (Index::default(), true),
-            Err(e) => return Err(e.into()),
-        };
-        let history = CaptureHistory {
-            dir: dir.to_path_buf(),
-            entries: index.entries,
-            pins: HashMap::new(),
-            collections: HashMap::new(),
-        };
-        if trusted {
-            history.remove_strays();
-        }
-        Ok(history)
-    }
-
-    /// 删除索引里没有的截图文件和写到一半的临时文件（上次运行中断留下的）。
-    fn remove_strays(&self) {
-        let Ok(dir) = fs::read_dir(&self.dir) else {
-            return;
-        };
-        for file in dir.flatten() {
-            let name = file.file_name();
-            let name = name.to_string_lossy();
-            let stray = if let Some(id) = name.strip_suffix(".png") {
-                !self.entries.iter().any(|s| s.id == id)
-            } else {
-                name.ends_with(".png.tmp") || name.ends_with(".json.tmp")
-            };
-            if stray {
-                let _ = fs::remove_file(file.path());
-            }
-        }
+    /// 换上测试用的时钟（判定撤销到期）。
+    #[doc(hidden)]
+    pub fn set_clock(&mut self, clock: impl Fn() -> Instant + Send + Sync + 'static) {
+        self.clock = Box::new(clock);
     }
 
     /// 存下一张新截图，放在历史最前面。
@@ -267,7 +204,8 @@ impl CaptureHistory {
         })
     }
 
-    /// Persist already encoded data in one history update.
+    /// Persist already encoded data in one history update. 文件先写好再写索引：索引写不进时
+    /// 新文件只是一个可清扫的孤儿，历史保持上次的状态。
     pub fn add_prepared(&mut self, shot: PreparedCapture) -> Result<CaptureEntry, HistoryError> {
         let stored = Stored {
             id: uuid::Uuid::now_v7().simple().to_string(),
@@ -280,16 +218,22 @@ impl CaptureHistory {
         };
         let path = self.path_of(&stored.id);
         let tmp = path.with_extension("png.tmp");
-        fs::write(&tmp, shot.png)?;
-        fs::rename(&tmp, &path)?;
+        if let Err(e) = fs::write(&tmp, shot.png).and_then(|()| fs::rename(&tmp, &path)) {
+            let _ = fs::remove_file(&tmp);
+            return Err(e.into());
+        }
         let entry = self.view(&stored);
-        self.entries.insert(0, stored);
-        self.discard_old();
-        self.save()?;
+        let mut candidate = self.entries.clone();
+        candidate.insert(0, stored);
+        if let Err(e) = self.commit(candidate, self.undo.clone()) {
+            let _ = fs::remove_file(&path);
+            return Err(e);
+        }
         Ok(entry)
     }
 
-    /// 历史中的截图，从新到旧。
+    /// 历史中列出的截图，从新到旧。收藏状态未按资料库核对（见 [`CaptureEntry::collected`]、
+    /// [`reconcile`]）：有候选时为 [`CollectionState::Unavailable`]。
     pub fn entries(&self) -> Vec<CaptureEntry> {
         self.entries
             .iter()
@@ -298,7 +242,7 @@ impl CaptureHistory {
             .collect()
     }
 
-    /// 已删除但仍被钉住的截图也可用，保存参考组时不能无声漏掉。
+    /// 已删除但仍被钉住、或在撤销槽里的截图也可用，保存参考组时不能无声漏掉。
     pub fn entry(&self, id: &str) -> Option<CaptureEntry> {
         self.entries
             .iter()
@@ -306,167 +250,48 @@ impl CaptureHistory {
             .map(|e| self.view(e))
     }
 
-    /// 从历史中删除一张截图。还有钉图在显示它时，文件留到钉图关闭。
+    /// 列出的截图（不含已删除的）。历史列表上的动作只接受这些。
+    pub fn visible_entry(&self, id: &str) -> Option<CaptureEntry> {
+        self.entries
+            .iter()
+            .find(|e| e.id == id && !e.deleted)
+            .map(|e| self.view(e))
+    }
+
+    /// 从历史中删除一张截图，不可撤销（旧单删）。还有钉图在显示它时，文件留到钉图关闭。
+    /// 不动撤销槽。
     pub fn delete(&mut self, id: &str) -> Result<(), HistoryError> {
-        let stored = self
-            .entries
+        let mut candidate = self.entries.clone();
+        let stored = candidate
             .iter_mut()
             .find(|s| s.id == id && !s.deleted)
             .ok_or(HistoryError::Unknown)?;
         stored.deleted = true;
-        self.discard_old();
-        self.save()?;
+        self.commit(candidate, self.undo.clone())?;
         Ok(())
-    }
-
-    /// 收藏：把截图经资料库的普通导入入口存为参考图（技术路线：剪贴板与收藏截图都是
-    /// 普通文件来源），等导入完成后记下成为了哪张参考图。导入事件照常推送给界面。
-    ///
-    /// 原文件按字节收进资料库、从不重编码，截取时的显示器配置文件随文件保留。
-    /// 同一截图再次收藏时，资料库按内容去重，得到同一张参考图。
-    /// 此便利方法会等待完整导入。持锁调用方应拆成 prepare_collect、锁外 import、finish_collect。
-    pub fn collect(
-        &mut self,
-        id: &str,
-        library: &Library,
-    ) -> Result<CollectedCapture, HistoryError> {
-        let collected = self.prepare_collect(id)?.import(library)?;
-        self.finish_collect(collected)
-    }
-
-    /// Fix dimensions and retain the PNG in a short history update.
-    /// Deletion/eviction may hide the entry while this request is importing.
-    pub fn prepare_collect(&mut self, id: &str) -> Result<CaptureCollection, HistoryError> {
-        let entry = self.entry(id).ok_or(HistoryError::Unknown)?;
-        self.collections.retain(|_, file| file.strong_count() != 0);
-        let file = match self.collections.get(id).and_then(Weak::upgrade) {
-            Some(file) => file,
-            None => {
-                let file = Arc::new(CollectionFile {
-                    path: self.path_of(id),
-                    discarded: AtomicBool::new(false),
-                });
-                self.collections
-                    .insert(id.to_owned(), Arc::downgrade(&file));
-                file
-            }
-        };
-        Ok(CaptureCollection {
-            capture_id: id.to_owned(),
-            width: entry.width,
-            height: entry.height,
-            file,
-        })
-    }
-
-    /// Remember a completed collection if its entry still exists; never resurrect an evicted entry.
-    /// Consuming the draft releases its file retention, including when saving the index fails.
-    pub fn finish_collect(
-        &mut self,
-        draft: CollectedCaptureDraft,
-    ) -> Result<CollectedCapture, HistoryError> {
-        if draft.source.file.path != self.path_of(&draft.source.capture_id) {
-            return Err(HistoryError::Unknown);
-        }
-        if let Some(stored) = self
-            .entries
-            .iter_mut()
-            .find(|s| s.id == draft.source.capture_id)
-            && !stored.collected.contains(&draft.collected)
-        {
-            stored.collected.push(draft.collected.clone());
-            self.save()?;
-        }
-        Ok(draft.collected)
-    }
-
-    /// 收藏截图钉图并连接成为的参考图。裁切、摆放、透明度与锁定保持原样。
-    /// 返回值可直接交给 ReferenceGroups；普通参考图钉图原样返回。
-    /// 持锁调用方应拆成 prepare_collect、锁外 import、finish_collect_pin。
-    pub fn collect_pin(
-        &mut self,
-        pin: &SavedPin,
-        library: &Library,
-    ) -> Result<SavedPin, HistoryError> {
-        let Some(id) = pin.capture_id() else {
-            return Ok(pin.clone());
-        };
-        let collected = self.prepare_collect(id)?.import(library)?;
-        self.finish_collect_pin(pin, collected)
-    }
-
-    /// Finish a capture pin's collection using its fixed source dimensions, preserving its layout.
-    pub fn finish_collect_pin(
-        &mut self,
-        pin: &SavedPin,
-        draft: CollectedCaptureDraft,
-    ) -> Result<SavedPin, HistoryError> {
-        if pin.capture_id() != Some(draft.source.capture_id.as_str()) {
-            return Err(HistoryError::Unknown);
-        }
-        let (source_width, source_height) = (draft.source.width, draft.source.height);
-        let collected = self.finish_collect(draft)?;
-        let mut reference = pin.clone();
-        reference.content = PinContent::Reference {
-            library_id: collected.library_id,
-            image_id: collected.image_id,
-            source_width,
-            source_height,
-        };
-        Ok(reference)
     }
 
     /// 一个钉图开始显示这张截图。
     pub fn pin(&mut self, id: &str) {
         *self.pins.entry(id.to_owned()).or_default() += 1;
+        self.revision += 1;
     }
 
     /// 显示这张截图的一个钉图关闭了；没有钉图再显示它时，按规则丢弃。
+    /// 钉图关闭照记；索引写不进时这次不回收，下次提交再试。
     pub fn unpin(&mut self, id: &str) {
         if let Some(count) = self.pins.get_mut(id) {
             *count -= 1;
             if *count == 0 {
                 self.pins.remove(id);
             }
+            self.revision += 1;
         }
-        if self.discard_old() {
-            let _ = self.save();
-        }
+        let _ = self.commit(self.entries.clone(), self.undo.clone());
     }
 
     fn is_pinned(&self, id: &str) -> bool {
         self.pins.contains_key(id)
-    }
-
-    /// 丢弃已删除的截图和超出 [`HISTORY_LIMIT`] 的旧截图，还被钉住的除外。
-    /// 返回是否丢弃了截图。
-    fn discard_old(&mut self) -> bool {
-        let mut discarded = Vec::new();
-        let mut listed = 0;
-        let entries = std::mem::take(&mut self.entries);
-        for stored in entries {
-            let keep = if stored.deleted {
-                self.is_pinned(&stored.id)
-            } else {
-                listed += 1;
-                listed <= HISTORY_LIMIT || self.is_pinned(&stored.id)
-            };
-            if keep {
-                self.entries.push(stored);
-            } else {
-                discarded.push(stored.id);
-            }
-        }
-        for id in &discarded {
-            if let Some(file) = self.collections.remove(id).and_then(|file| file.upgrade()) {
-                // The last real collection request removes it after all imports stop using it.
-                file.discarded.store(true, Ordering::SeqCst);
-            } else {
-                // 删不掉（例如被别的程序占用）只是留下一个孤立文件，下次打开时清理。
-                let _ = fs::remove_file(self.path_of(id));
-            }
-        }
-        !discarded.is_empty()
     }
 
     fn view(&self, stored: &Stored) -> CaptureEntry {
@@ -477,6 +302,11 @@ impl CaptureHistory {
             created_at: stored.created_at,
             pinned: self.is_pinned(&stored.id),
             collected: stored.collected.clone(),
+            collection_state: if stored.collected.is_empty() {
+                CollectionState::Uncollected
+            } else {
+                CollectionState::Unavailable
+            },
         }
     }
 
@@ -491,27 +321,12 @@ impl CaptureHistory {
         })
     }
 
-    /// 截图文件的位置；不在历史中时为 `None`。
+    /// 截图文件的位置；不在历史中时为 `None`。要在锁外读文件时用 [`Self::lease`]。
     pub fn file(&self, id: &str) -> Option<PathBuf> {
         self.entries
             .iter()
             .any(|e| e.id == id)
             .then(|| self.path_of(id))
-    }
-
-    /// 先写临时文件再改名，写到一半断电也不会留下半份索引。
-    fn save(&self) -> io::Result<()> {
-        let index = Index {
-            format_version: FORMAT_VERSION,
-            entries: self.entries.clone(),
-        };
-        let path = self.dir.join(INDEX_FILE);
-        let tmp = path.with_extension("json.tmp");
-        fs::write(
-            &tmp,
-            serde_json::to_vec_pretty(&index).map_err(io::Error::other)?,
-        )?;
-        fs::rename(&tmp, &path)
     }
 
     fn path_of(&self, id: &str) -> PathBuf {

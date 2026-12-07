@@ -80,8 +80,9 @@ pub(super) fn capture_response(app: &AppHandle, path: &str) -> Response<Vec<u8>>
         let file = lock(&state(app).groups).capture_path(group, member);
         file.and_then(|f| std::fs::read(f).ok())
     } else {
-        let file = lock(&state(app).history).file(path);
-        file.and_then(|f| std::fs::read(f).ok())
+        // 短锁取租约，锁外读文件：读的途中条目被删也不会删掉文件。
+        let lease = lock(&state(app).history).lease(path);
+        lease.and_then(|lease| std::fs::read(lease.path()).ok())
     };
     match body {
         Some(bytes) => Response::builder()
@@ -95,10 +96,10 @@ pub(super) fn capture_response(app: &AppHandle, path: &str) -> Response<Vec<u8>>
     .expect("响应合法")
 }
 
-/// 截图历史变了：推送给所有窗口（主窗口的截图历史、钉图的收藏状态）。
+/// 截图历史变了：通知各窗口失效重读（列表按资料库事实对账，通知不带内容）。不持历史锁调用，
+/// 也不在这里读任何东西。
 pub(super) fn history_changed(app: &AppHandle) {
-    let entries = lock(&state(app).history).entries();
-    publish(app, AppNotice::CaptureHistoryChanged(entries));
+    publish(app, AppNotice::CaptureHistoryChanged);
 }
 
 /// 钉图菜单“在 Kinshoko 中打开”（#106）：打开主窗口，请它显示参考图（查看器）或截图历史。

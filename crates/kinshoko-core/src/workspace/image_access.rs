@@ -58,4 +58,55 @@ impl Workspace {
         };
         Ok(!safe || !snapshot.adult.contains(hash))
     }
+    /// 截图收藏引用的资料库事实（读时对账，见 `desktop::reconcile`），按 `refs` 的顺序。
+    /// 一次取工作区快照：每个资料库的清单只读一次（快照没变时复用），不逐图开库。
+    pub fn collection_facts(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        refs: &[crate::desktop::CollectedCapture],
+        safe: bool,
+    ) -> Result<Vec<crate::desktop::CollectionFact>, CatalogError> {
+        use crate::desktop::CollectionFact;
+        self.collection_fact_batches += 1;
+        let snapshot = self.snapshot(device, catalog)?;
+        let order: std::collections::HashMap<&str, usize> = device
+            .libraries()
+            .iter()
+            .enumerate()
+            .map(|(order, library)| (library.id.as_str(), order))
+            .collect();
+        Ok(refs
+            .iter()
+            .map(|reference| {
+                let Some(&order) = order.get(reference.library_id.as_str()) else {
+                    return CollectionFact::Gone;
+                };
+                let Some(provider) = snapshot
+                    .providers
+                    .iter()
+                    .find(|p| p.registration.library.id == reference.library_id)
+                else {
+                    return CollectionFact::Unavailable;
+                };
+                if provider.registration.unavailable.is_some() {
+                    return CollectionFact::Unavailable;
+                }
+                match provider.images.by_id(&reference.image_id) {
+                    None => CollectionFact::Gone,
+                    Some(image) if image.deleted => CollectionFact::Gone,
+                    Some(image) if safe && snapshot.adult.contains(&image.sha256) => {
+                        CollectionFact::Unavailable
+                    }
+                    Some(_) => CollectionFact::Live { order },
+                }
+            })
+            .collect())
+    }
+
+    /// [`Self::collection_facts`] 被调用了几次（测试核对读时对账是一批一次）。
+    #[doc(hidden)]
+    pub fn collection_fact_batches(&self) -> usize {
+        self.collection_fact_batches
+    }
 }

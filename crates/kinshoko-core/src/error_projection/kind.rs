@@ -397,6 +397,8 @@ pub enum ErrorKind {
         cause: Box<ErrorKind>,
     },
     CaptureNotAccepted,
+    /// 删除的撤销凭据已过期、已用过或被更新的删除顶替（`HistoryError::UndoExpired`）。
+    CaptureUndoExpired,
     CaptureIo {
         detail: String,
     },

@@ -9,14 +9,15 @@ use crate::desktop::GroupMemberRef;
 impl CaptureHistory {
     /// 记下截图 `id` 成了参考组成员 `member`。截图不在历史中或已记下时什么都不改。
     pub fn link_member(&mut self, id: &str, member: GroupMemberRef) -> Result<(), HistoryError> {
-        let Some(stored) = self.entries.iter_mut().find(|s| s.id == id) else {
+        let mut candidate = self.entries.clone();
+        let Some(stored) = candidate.iter_mut().find(|s| s.id == id) else {
             return Ok(());
         };
         if stored.members.contains(&member) {
             return Ok(());
         }
         stored.members.push(member);
-        self.save()?;
+        self.commit(candidate, self.undo.clone())?;
         Ok(())
     }
 
@@ -54,20 +55,15 @@ impl CaptureHistory {
         id: &str,
         done: &[GroupMemberRef],
     ) -> Result<(), HistoryError> {
-        let Some(stored) = self.entries.iter_mut().find(|s| s.id == id) else {
+        let mut candidate = self.entries.clone();
+        let Some(stored) = candidate.iter_mut().find(|s| s.id == id) else {
             return Ok(());
         };
         if !stored.members.iter().any(|m| done.contains(m)) {
             return Ok(());
         }
-        let before = stored.members.clone();
         stored.members.retain(|m| !done.contains(m));
-        if let Err(e) = self.save() {
-            if let Some(stored) = self.entries.iter_mut().find(|s| s.id == id) {
-                stored.members = before;
-            }
-            return Err(e.into());
-        }
+        self.commit(candidate, self.undo.clone())?;
         Ok(())
     }
 }

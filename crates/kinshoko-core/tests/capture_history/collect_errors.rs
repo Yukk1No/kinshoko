@@ -49,3 +49,16 @@ fn a_capture_the_library_cannot_read_reports_the_import_reason() {
         )
     );
 }
+
+#[test]
+fn an_expired_undo_reports_its_own_code() {
+    let error = HistoryError::UndoExpired;
+    let text = error.to_string();
+    assert_eq!(
+        (serde_json::to_value(ErrorKind::from(error)).unwrap(), text),
+        (
+            json!({"code": "captureUndoExpired"}),
+            "删除已不能撤销".to_owned()
+        )
+    );
+}
