@@ -27,6 +27,9 @@ impl Library {
                 }
                 return Ok(done);
             }
+            if placement_moved(tx, &placement_id, &operation)? {
+                return conflict();
+            }
             let p = placement_in(tx, &placement_id)?.ok_or(Error::CaptureMoveConflict)?;
             let live: bool = tx
                 .query_row(

@@ -53,11 +53,21 @@ impl Library {
 }
 
 pub(super) fn validate(inner: &super::Inner, destination: &SaveDestination) -> Result<(), Error> {
+    validate_library(inner, destination)?;
+    validate_folder(&inner.readers.get(), destination)
+}
+
+/// [`validate`] without the folder: for a writer that checks the folder inside its own
+/// transaction, so a deletion committed in between cannot slip past.
+pub(super) fn validate_library(
+    inner: &super::Inner,
+    destination: &SaveDestination,
+) -> Result<(), Error> {
     validate_held(inner, destination)?;
     if Library::inspect(&inner.root)?.id != destination.library_id {
         return Err(Error::SourceChanged);
     }
-    validate_folder(&inner.readers.get(), destination)
+    Ok(())
 }
 
 /// [`validate`] without reopening the database at the library's path to confirm its identity.

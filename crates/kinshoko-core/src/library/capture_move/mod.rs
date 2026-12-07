@@ -167,6 +167,22 @@ fn conflict<T>() -> Result<T, Error> {
 
 /// 这些图有没有被一次移动锁着：原库要移走的那张（准备到回收前），目标库要收下或已收下的那张
 /// （准备到整笔做完）。普通整理、回收、永久删除与打标在自己的事务里先问一次。
+/// 别的请求已用这条放置记录真正换过位置：一条放置只能换一次（凭据只用一次），
+/// 两个请求同时拿着同一个凭据时，写事务里后到的那个按冲突拒绝。原位置的记录不算。
+pub(super) fn placement_moved(
+    conn: &Connection,
+    placement_id: &str,
+    operation: &str,
+) -> Result<bool, Error> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM capture_move WHERE role = 'local' AND placement_id = ?1
+                        AND operation_id <> ?2
+                        AND json_extract(detail, '$.from') IS NOT json_extract(detail, '$.to'))",
+        params![placement_id, operation],
+        |r| r.get(0),
+    )?)
+}
+
 pub(super) fn require_unreserved(conn: &Connection, ids: &[String]) -> Result<(), Error> {
     let mut stmt = conn.prepare_cached(
         "SELECT EXISTS (SELECT 1 FROM capture_move WHERE image_id = ?1

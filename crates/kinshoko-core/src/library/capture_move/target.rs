@@ -34,7 +34,7 @@ impl Library {
         destination: &SaveDestination,
         expected: &TargetPlan,
     ) -> Result<(), Error> {
-        save::validate(&self.inner, destination)?;
+        save::validate_library(&self.inner, destination)?;
         let lens = self.inner.lens_filter();
         let operation = operation.to_owned();
         let destination = destination.clone();
@@ -58,6 +58,8 @@ impl Library {
             if sha_reserved(tx, &sha)? {
                 return conflict();
             }
+            // 核对与写事务之间目标文件夹可能已被删掉：在这里再看一次，不留一笔发布不了的预留。
+            save::validate_folder(tx, &destination)?;
             let now = plan(tx, &lens, &sha, &detail.rows.source_location, &destination)?;
             if now.created != detail.plan.created
                 || (!now.created && now.image_id != detail.plan.image_id)

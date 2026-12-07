@@ -135,3 +135,33 @@ fn an_unchanged_request_is_recorded_and_cannot_be_reused_for_another_folder() {
         kinshoko_core::capture_move::MoveOutcome::Unchanged { .. }
     ));
 }
+
+#[test]
+fn a_placement_moves_once_even_when_two_requests_passed_its_credential() {
+    let w = World::new();
+    let (hands, poses, feet) = (
+        w.folder(&w.a, "手"),
+        w.folder(&w.a, "姿势"),
+        w.folder(&w.a, "脚"),
+    );
+    let capture = w.capture(10);
+    let (placement, collected) = w.collect(&capture, &w.dest(&w.a, Some(&hands)));
+    let first = w
+        .run(&placement, &w.dest(&w.a, Some(&poses)), "first")
+        .unwrap();
+    assert!(matches!(first, MoveOutcome::Moved { .. }));
+
+    // 另两个请求在第一个用掉凭据之前就过了凭据核对：库的写事务按已换过的记录拒绝它们。
+    let a = w.lib(&w.a);
+    assert!(matches!(
+        a.move_placement_within("second", &placement, &w.dest(&w.a, Some(&feet))),
+        Err(kinshoko_core::library::Error::CaptureMoveConflict)
+    ));
+    let record = a.collect_placement(&placement).unwrap().unwrap();
+    assert!(matches!(
+        a.reserve_moving_source("third", &record),
+        Err(kinshoko_core::library::Error::CaptureMoveConflict)
+    ));
+    assert_eq!(w.folders_of(&w.a, &collected.image_id), [poses]);
+    assert_eq!(w.prepared_rows(&w.a), 0);
+}

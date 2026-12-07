@@ -175,3 +175,26 @@ fn a_different_request_for_a_placement_that_is_moving_is_refused() {
     );
     let _ = (capture, members, old);
 }
+
+#[test]
+fn bs_destination_folder_deleted_just_before_the_reservation_reserves_nothing() {
+    let w = World::new();
+    let capture = w.capture(20);
+    let (placement, _) = w.collect(&capture, &w.dest(&w.a, None));
+    let poses = w.folder(&w.b, "姿势");
+    let (a, b) = (w.lib(&w.a), w.lib(&w.b));
+    let record = a.collect_placement(&placement).unwrap().unwrap();
+    let facts = a.moving_source(&record).unwrap().unwrap();
+    let to = w.dest(&w.b, Some(&poses));
+    let plan = b
+        .moving_target_plan(&facts.sha256, &record.location, &to)
+        .unwrap();
+
+    // 核对之后、预留的写事务之前，别处删掉了 B 的目标文件夹：不留一笔发布不了的预留。
+    b.delete_folder(&poses).unwrap();
+    assert!(
+        b.reserve_moving_target("gone", &facts, &record, &to, &plan)
+            .is_err()
+    );
+    assert_eq!(w.prepared_rows(&w.b), 0);
+}

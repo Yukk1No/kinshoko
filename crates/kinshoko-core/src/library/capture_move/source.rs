@@ -37,7 +37,10 @@ impl Library {
                 return serde_json::from_str(&row.detail).map_err(|_| Error::CaptureMoveConflict);
             }
             let current = placement_in(tx, &placement.placement_id)?;
-            if current.as_ref() != Some(&placement) || !exclusive(tx, &placement, &operation)? {
+            if current.as_ref() != Some(&placement)
+                || placement_moved(tx, &placement.placement_id, &operation)?
+                || !exclusive(tx, &placement, &operation)?
+            {
                 return conflict();
             }
             let facts = source_facts(tx, &placement)?;
