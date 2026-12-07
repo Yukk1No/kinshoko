@@ -284,3 +284,19 @@ fn a_backup_taken_mid_move_restores_without_the_reservation() {
         )
         .unwrap();
 }
+
+#[test]
+fn a_finished_move_whose_journal_was_left_behind_only_cleans_up() {
+    // 两库都做完了、日志还没删就停下：B 那张已放开，画师随后把它删进了回收站。
+    let c = crash_at(faults::BEFORE_NOTIFY);
+    let held = c.w.images(&c.w.b)[0].0.clone();
+    c.w.edit(&c.w.b, &held, ImageEdit::Delete);
+    assert!(completed(&c.w.moves.recover(&c.w.host)));
+    assert_eq!(c.w.journals(), Vec::<String>::new(), "只删了日志");
+    assert!(
+        c.w.images(&c.w.b)
+            .iter()
+            .any(|(id, _, t)| *id == held && *t),
+        "B 那张照画师的操作留在回收站"
+    );
+}

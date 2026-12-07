@@ -38,15 +38,38 @@ impl Desk {
     ) -> Result<DeskSwap, GroupError> {
         self.flush()?;
         let mut out = DeskSwap::default();
+        let mut failed = None;
         for member in members {
-            let swap = self.groups.swap_library_source(member, old, new)?;
-            if swap == SourceSwap::Replaced {
-                crate::library::fault::hit(BETWEEN_GROUPS);
+            match self.groups.swap_library_source(member, old, new) {
+                Ok(swap) => {
+                    if swap == SourceSwap::Replaced {
+                        crate::library::fault::hit(BETWEEN_GROUPS);
+                    }
+                    out.members.push((member.clone(), swap));
+                }
+                Err(error) => {
+                    failed = Some(error);
+                    break;
+                }
             }
-            out.members.push((member.clone(), swap));
         }
+        // 后面的组写不进时，已写好的桌上那组照样同步进内存：否则之后落盘会把它改回旧来源。
+        let synced = self.sync_swapped(&mut out, old, new);
+        match failed {
+            Some(error) => Err(error),
+            None => synced.map(|()| out),
+        }
+    }
+
+    /// 桌上那组里已改了来源的成员：重读进内存，显示它们的钉图换成新来源。
+    fn sync_swapped(
+        &mut self,
+        out: &mut DeskSwap,
+        old: &CollectedCapture,
+        new: &CollectedCapture,
+    ) -> Result<(), GroupError> {
         let Some(desk) = self.desk_id() else {
-            return Ok(out);
+            return Ok(());
         };
         let mine: Vec<&GroupMemberRef> = out
             .members
@@ -55,7 +78,7 @@ impl Desk {
             .map(|(m, _)| m)
             .collect();
         if mine.is_empty() {
-            return Ok(out);
+            return Ok(());
         }
         let group = self.groups.get(&desk)?;
         for pin in &mut self.pins {
@@ -80,7 +103,7 @@ impl Desk {
             }
         }
         self.on_desk = Some(Held::saved(group));
-        Ok(out)
+        Ok(())
     }
 }
 

@@ -149,6 +149,8 @@ pub struct LocalMove {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoveRow {
     pub applied: bool,
+    /// 整笔移动已做完（`applied` 阶段）：本库的锁已放开。
+    pub finished: bool,
     pub placement_id: String,
     pub image_id: String,
     pub detail: String,
@@ -244,15 +246,16 @@ fn placement_in(conn: &Connection, placement_id: &str) -> Result<Option<Placemen
 fn move_row(conn: &Connection, operation: &str, role: &str) -> Result<Option<MoveRow>, Error> {
     Ok(conn
         .prepare_cached(
-            "SELECT phase <> 'prepared', placement_id, image_id, detail FROM capture_move
+            "SELECT phase <> 'prepared', phase = 'applied', placement_id, image_id, detail FROM capture_move
              WHERE operation_id = ?1 AND role = ?2",
         )?
         .query_row([operation, role], |row| {
             Ok(MoveRow {
                 applied: row.get(0)?,
-                placement_id: row.get(1)?,
-                image_id: row.get(2)?,
-                detail: row.get(3)?,
+                finished: row.get(1)?,
+                placement_id: row.get(2)?,
+                image_id: row.get(3)?,
+                detail: row.get(4)?,
             })
         })
         .optional()?)

@@ -28,6 +28,23 @@ impl CaptureMoves {
             library_id: journal.source_library.clone(),
             image_id: journal.source.image_id.clone(),
         };
+        // 两库都已做完、只差删日志（上次删日志没成）：目标库那张已放开，画师可能已动过它，
+        // 不再按发布核对，只把日志删掉。
+        if let Some(row) = target.capture_move_row(&journal.request_id, "target")?
+            && row.finished
+        {
+            journal::remove(&self.root, &journal.request_id)?;
+            return Ok(MoveOutcome::Moved {
+                destination: journal.destination.clone(),
+                reference: CollectedCapture {
+                    library_id: journal.destination.library_id.clone(),
+                    image_id: row.image_id,
+                },
+                capture_id: journal.capture_id.clone(),
+                converted: Vec::new(),
+                groups: Vec::new(),
+            });
+        }
         let hold = barrier::hold([
             journal.source_library.as_str(),
             journal.destination.library_id.as_str(),
