@@ -32,6 +32,7 @@ use crate::reference_groups::{Desk, GroupError};
 pub mod barrier;
 mod forward;
 mod journal;
+pub mod moving;
 mod prepare;
 
 use journal::{Decision, Journal, Loaded};

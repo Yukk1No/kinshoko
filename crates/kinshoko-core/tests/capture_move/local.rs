@@ -105,3 +105,33 @@ fn a_credential_this_process_never_issued_is_a_conflict() {
     )));
     assert_eq!(w.images(&w.b).len(), 0);
 }
+
+#[test]
+fn an_unchanged_request_is_recorded_and_cannot_be_reused_for_another_folder() {
+    let w = World::new();
+    let hands = w.folder(&w.a, "手");
+    let poses = w.folder(&w.a, "姿势");
+    let capture = w.capture(9);
+    let (placement, _) = w.collect(&capture, &w.dest(&w.a, Some(&hands)));
+    let same = w
+        .run(&placement, &w.dest(&w.a, Some(&hands)), "stay")
+        .unwrap();
+    assert!(matches!(
+        same,
+        kinshoko_core::capture_move::MoveOutcome::Unchanged { .. }
+    ));
+    assert!(is_conflict(&w.run(
+        &placement,
+        &w.dest(&w.a, Some(&poses)),
+        "stay"
+    )));
+    // 凭据过期以后，同一请求照样按记录回答。
+    w.moves.credentials.release(&placement);
+    let again = w
+        .run(&placement, &w.dest(&w.a, Some(&hands)), "stay")
+        .unwrap();
+    assert!(matches!(
+        again,
+        kinshoko_core::capture_move::MoveOutcome::Unchanged { .. }
+    ));
+}

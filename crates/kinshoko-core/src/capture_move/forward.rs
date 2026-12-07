@@ -44,8 +44,19 @@ impl CaptureMoves {
         host.with_history(|h| h.replace_collected(&journal.capture_id, &old, &new))?;
         crate::library::fault::hit(faults::AFTER_HISTORY);
         crate::library::fault::hit(faults::BEFORE_SOURCE);
-        let still = Self::referenced_elsewhere(host, &old, &journal.capture_id, &[])?;
+        // 最后一次核对引用与立起标记在同一段桌面锁里：之后参考组再也加不进指着 A 那张的成员，
+        // 直到 A 回收完（标记放下）。这时参考组里已有的引用都不是这次收藏的（这次的已改到 B）。
+        let (refs, mark) = host.with_desk(|desk| {
+            desk.library_references(&old).map(|refs| {
+                let mark = moving::mark(&old, &refs);
+                (refs, mark)
+            })
+        })?;
+        let still = !refs.is_empty()
+            || host.undo_references(&old)
+            || host.with_history(|h| h.collected_elsewhere(&old, &journal.capture_id));
         source.release_moving_source(&journal.request_id, still)?;
+        drop(mark);
         drop(hold);
         crate::library::fault::hit(faults::BEFORE_NOTIFY);
         journal::remove(&self.root, &journal.request_id)?;

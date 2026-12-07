@@ -212,6 +212,11 @@ fn source_facts(conn: &Connection, p: &PlacementRecord) -> Result<MovedSource, E
         "SELECT * FROM image_colour WHERE image_id = ?1",
         &p.image_id,
     )?;
+    let rating = read_rows(
+        conn,
+        "SELECT * FROM rating_fact WHERE image_id = ?1",
+        &p.image_id,
+    )?;
     let placeholder = read_rows(conn, "SELECT * FROM placeholder WHERE sha256 = ?1", &sha256)?
         .into_iter()
         .next();
@@ -228,6 +233,7 @@ fn source_facts(conn: &Connection, p: &PlacementRecord) -> Result<MovedSource, E
             image,
             colour,
             placeholder,
+            rating,
             source_location: p.location.clone(),
             source_recorded_at,
         },

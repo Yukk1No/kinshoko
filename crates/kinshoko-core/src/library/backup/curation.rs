@@ -3,13 +3,15 @@
 use super::*;
 
 /// 不进整理信息核对的表：资料库身份、恢复来源、未完成导入与待清除原文件的对账记录，以及可重建的
-/// 占位图与清理旧占位图文件的一次性标记（#313：恢复后打开资料库时后台补齐会改它们）。
+/// 占位图与清理旧占位图文件的一次性标记（#313：恢复后打开资料库时后台补齐会改它们），以及
+/// 截图收藏换位置途中的准备行（#149：只对本设备的移动日志有意义，恢复时清掉）。
 pub(super) const NOT_CURATION: &[&str] = &[
     "library",
     "restore_provenance",
     "import_pending",
     "collect_placement",
     "collect_relink",
+    "capture_move",
     "original_removal",
     "placeholder",
     "placeholder_files_pending",

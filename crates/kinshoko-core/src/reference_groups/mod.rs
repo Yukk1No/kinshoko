@@ -395,6 +395,8 @@ impl ReferenceGroups {
 
     /// 把参考组写到 `path`（原位置，或回收位置里的那份）。
     fn write_to(&self, path: &Path, group: &ReferenceGroup) -> Result<(), GroupError> {
+        // 截图收藏换位置正在回收原库那张图时，不多出指着它的成员（#149）。
+        crate::capture_move::moving::check(group)?;
         let has_captures = group.members.iter().any(|m| m.library_id().is_none());
         let file = GroupFile {
             format: FORMAT.to_owned(),

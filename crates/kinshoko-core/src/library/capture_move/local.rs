@@ -52,7 +52,19 @@ impl Library {
                 from: from.clone(),
                 to: to.clone(),
             };
+            let sha = image_sha(tx, &p.image_id)?;
+            let detail = serde_json::to_string(&outcome).unwrap_or_default();
             if from == to {
+                // 原位置：图与放置都不动，只记下这个请求，换了目标的重试按它拒绝。
+                record(
+                    tx,
+                    &operation,
+                    ("local", "applied"),
+                    &placement_id,
+                    &p.image_id,
+                    &sha,
+                    &detail,
+                )?;
                 return Ok(outcome);
             }
             if p.folder_added
@@ -90,8 +102,6 @@ impl Library {
                 "UPDATE collect_placement SET folder_id = ?2, folder_added = ?3 WHERE placement_id = ?1",
                 params![placement_id, to, added],
             )?;
-            let sha = image_sha(tx, &p.image_id)?;
-            let detail = serde_json::to_string(&outcome).unwrap_or_default();
             record(
                 tx,
                 &operation,

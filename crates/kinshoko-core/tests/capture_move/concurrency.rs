@@ -7,7 +7,7 @@ use std::thread::JoinHandle;
 use super::cross::{assert_moved, collected_in_two_groups};
 use super::support::*;
 use kinshoko_core::capture_move::{CaptureMoveError, MoveOutcome};
-use kinshoko_core::library::BrowseQuery;
+use kinshoko_core::library::{BrowseQuery, ImageEdit, ImportSource};
 
 #[test]
 fn the_same_request_clicked_twice_at_once_moves_once() {
@@ -174,4 +174,68 @@ fn an_unregistered_library_moves_nothing() {
     // 凭据还在：库回来以后照样能换。
     let new = moved_reference(&w.run(&placement, &w.dest(&w.b, None), "back").unwrap());
     assert_eq!(w.collected_of(&capture), [new]);
+}
+
+#[test]
+fn a_reused_image_in_b_cannot_be_deleted_while_the_move_holds_it() {
+    let w = World::new();
+    let (capture, _, placement, _) = collected_in_two_groups(&w, 56);
+    let file = w.host.history.lock().unwrap().file(&capture).unwrap();
+    w.lib(&w.b)
+        .import(ImportSource { paths: vec![file] })
+        .wait();
+    let existing = w.images(&w.b)[0].0.clone();
+    let deleted: Arc<Mutex<Option<bool>>> = Arc::default();
+    let (slot, id) = (deleted.clone(), existing.clone());
+    // 两库都已预留：B 那张要被这次复用，此刻别处想把它移进回收站。
+    w.host.before("desk", 2, move |host| {
+        let b = host
+            .libraries
+            .lock()
+            .unwrap()
+            .values()
+            .find(|l| l.info().name == "B")
+            .unwrap()
+            .clone();
+        *slot.lock().unwrap() = Some(b.edit(&[id], &[ImageEdit::Delete]).is_ok());
+    });
+    let new = moved_reference(
+        &w.run(&placement, &w.dest(&w.b, None), "reuse-held")
+            .unwrap(),
+    );
+    assert_eq!(*deleted.lock().unwrap(), Some(false), "预留中的 B 图不能删");
+    assert_eq!(new.image_id, existing);
+    assert!(w.images(&w.b).iter().all(|(_, _, trashed)| !trashed));
+}
+
+#[test]
+fn a_reference_added_between_the_last_check_and_the_release_is_refused() {
+    let w = World::new();
+    let (_, _, placement, old) = collected_in_two_groups(&w, 57);
+    let added: Arc<Mutex<Option<bool>>> = Arc::default();
+    let (slot, reference) = (added.clone(), old.clone());
+    // 最后一次核对引用已过、A 还没回收：这时别处想把 A 那张加进参考组。
+    w.host.before("history", 4, move |host| {
+        let mut pins = [reference_pin("late", &reference)];
+        let mut history = host.history.lock().unwrap();
+        let saved = save_group_with_history(&host.groups, &mut history, "迟到", &mut pins);
+        *slot.lock().unwrap() = Some(saved.is_ok());
+    });
+    w.run(&placement, &w.dest(&w.b, None), "late-add").unwrap();
+    assert_eq!(
+        *added.lock().unwrap(),
+        Some(false),
+        "移走途中不能再引用 A 那张"
+    );
+    assert!(w.images(&w.a).iter().all(|(id, ..)| *id != old.image_id));
+    for summary in w.host.groups.list().unwrap() {
+        let group = w.host.groups.get(&summary.id).unwrap();
+        assert!(
+            group
+                .members
+                .iter()
+                .all(|m| m.source != library_member(&old)),
+            "没有指着已回收图的成员"
+        );
+    }
 }

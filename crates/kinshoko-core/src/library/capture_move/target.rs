@@ -140,6 +140,9 @@ impl Library {
                     "image",
                     &detail.rows.image,
                     &[
+                        // 序号与派生的分级由目标库自己定：分级随下面的事实由触发器算出。
+                        ("seq", Value::Null),
+                        ("effective_rank", Value::Null),
                         ("id", Value::Text(plan.image_id.clone())),
                         ("rel_path", Value::Text(detail.rel_path.clone())),
                         ("imported_at", Value::Integer(now)),
@@ -156,6 +159,15 @@ impl Library {
                         tx,
                         "image_colour",
                         colour,
+                        &[("image_id", Value::Text(plan.image_id.clone()))],
+                        true,
+                    )?;
+                }
+                for rating in &detail.rows.rating {
+                    insert_row(
+                        tx,
+                        "rating_fact",
+                        rating,
                         &[("image_id", Value::Text(plan.image_id.clone()))],
                         true,
                     )?;

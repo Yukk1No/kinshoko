@@ -157,7 +157,17 @@ impl Desk {
         let member_id = new_id();
         let mut copy = None;
         let mut member = match pin.capture_id() {
-            None => GroupMember::from_pin(member_id.clone(), &pin).ok_or(GroupError::NoMembers)?,
+            None => {
+                if let crate::desktop::PinContent::Reference {
+                    library_id,
+                    image_id,
+                    ..
+                } = &pin.content
+                {
+                    crate::capture_move::moving::check_source(library_id, image_id)?;
+                }
+                GroupMember::from_pin(member_id.clone(), &pin).ok_or(GroupError::NoMembers)?
+            }
             Some(capture_id) => {
                 let capture = history.group_capture(capture_id).ok_or_else(|| {
                     GroupError::invalid(ErrorKind::MemberCaptureMissing, "截图已不在截图历史中")

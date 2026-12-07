@@ -243,3 +243,41 @@ fn a_journal_directory_without_a_journal_is_swept() {
     );
     assert!(w.journals().is_empty());
 }
+
+#[test]
+fn a_backup_taken_mid_move_restores_without_the_reservation() {
+    use kinshoko_core::Library;
+    use kinshoko_core::library::RestoreProvenance;
+    let c = crash_at(faults::AFTER_PREPARED);
+    let w = &c.w;
+    let a_root = w.root.join("a");
+    let copy = Library::snapshot_at(&a_root, &w.a, &w.root.join("snapshot")).unwrap();
+    let original = w.originals(&w.a)[0].clone();
+    let restored = Library::restore_at(
+        &copy.database,
+        &w.root.join("restored"),
+        "恢复的",
+        &RestoreProvenance {
+            old_library_id: w.a.clone(),
+            backup_id: "mid-move".into(),
+            restored_at: 1,
+        },
+        &mut |_, path| std::fs::copy(&original, path).map(drop),
+    )
+    .unwrap();
+    let db = rusqlite::Connection::open(restored.root.join("library.sqlite")).unwrap();
+    let rows: i64 = db
+        .query_row("SELECT count(*) FROM capture_move", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 0, "恢复出的库不带这台设备上那次移动的准备行");
+    drop(db);
+    let library = Library::open(&restored.root).unwrap();
+    library
+        .edit(
+            std::slice::from_ref(&c.old.image_id),
+            &[ImageEdit::SetNote {
+                text: "能改".into(),
+            }],
+        )
+        .unwrap();
+}

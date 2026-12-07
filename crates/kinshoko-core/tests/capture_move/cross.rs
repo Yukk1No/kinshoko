@@ -231,3 +231,56 @@ fn a_capture_gone_from_history_is_not_brought_back() {
     }
     assert!(w.images(&w.a).iter().all(|(id, ..)| *id != old.image_id));
 }
+
+#[test]
+fn b_already_holding_other_images_takes_the_move_with_its_own_sequence() {
+    let w = World::new();
+    let (capture, members, placement, old) = collected_in_two_groups(&w, 17);
+    // B 里已有一张别的图：它与 A 那张的内部序号相同。
+    let other = w.capture(99);
+    let file = w.host.history.lock().unwrap().file(&other).unwrap();
+    w.lib(&w.b)
+        .import(ImportSource { paths: vec![file] })
+        .wait();
+    let new = moved_reference(&w.run(&placement, &w.dest(&w.b, None), "seq").unwrap());
+    assert_eq!(w.images(&w.b).len(), 2);
+    for member in &members {
+        assert_eq!(w.source_of(member), library_member(&new));
+    }
+    assert_eq!(w.collected_of(&capture), [new]);
+    assert!(w.images(&w.a).iter().all(|(id, ..)| *id != old.image_id));
+    assert!(w.journals().is_empty());
+}
+
+#[test]
+fn the_automatic_rating_moves_with_the_image() {
+    let w = World::new();
+    let (_, _, placement, old) = collected_in_two_groups(&w, 18);
+    w.db(&w.a)
+        .execute(
+            "INSERT INTO rating_fact (image_id, source, rating, score) VALUES (?1, 'tagger', 'explicit', 0.9)",
+            [&old.image_id],
+        )
+        .unwrap();
+    let rank = |db: rusqlite::Connection, id: &str| -> Option<i64> {
+        db.query_row(
+            "SELECT effective_rank FROM image WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let before = rank(w.db(&w.a), &old.image_id);
+    assert!(before.is_some());
+    let new = moved_reference(&w.run(&placement, &w.dest(&w.b, None), "rated").unwrap());
+    assert_eq!(rank(w.db(&w.b), &new.image_id), before, "安全分级跟着图走");
+    let facts: i64 = w
+        .db(&w.b)
+        .query_row(
+            "SELECT count(*) FROM rating_fact WHERE image_id = ?1 AND rating = 'explicit'",
+            [&new.image_id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(facts, 1);
+}

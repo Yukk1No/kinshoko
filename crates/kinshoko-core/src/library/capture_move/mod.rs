@@ -83,6 +83,9 @@ pub struct MovedImageRows {
     image: Row,
     colour: Vec<Row>,
     placeholder: Option<Row>,
+    /// 自动分级的事实（安全模式按它遮蔽）。标签事实按库内的标签身份记，不搬：目标库重新打标。
+    #[serde(default)]
+    rating: Vec<Row>,
     /// 这次收藏加上的来源（普通文件来源的位置与记下的时间）。
     source_location: String,
     source_recorded_at: i64,
@@ -164,8 +167,8 @@ fn conflict<T>() -> Result<T, Error> {
 /// 这些图有没有正在移走的（跨库移动的原图预留）。普通整理、回收与永久删除在自己的事务里先问一次。
 pub(super) fn require_unreserved(conn: &Connection, ids: &[String]) -> Result<(), Error> {
     let mut stmt = conn.prepare_cached(
-        "SELECT EXISTS (SELECT 1 FROM capture_move WHERE image_id = ?1 AND role = 'source'
-                        AND phase = 'prepared')",
+        "SELECT EXISTS (SELECT 1 FROM capture_move WHERE image_id = ?1
+                        AND role IN ('source', 'target') AND phase = 'prepared')",
     )?;
     for id in ids {
         if stmt.query_row([id], |row| row.get::<_, bool>(0))? {
