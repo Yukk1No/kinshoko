@@ -75,6 +75,7 @@ describe("英文界面：订阅", () => {
         newLibraryParent: null,
         pixivDestination: null,
         subscriptionDestination: null,
+        captureDestination: null,
       },
       workspace_directories: { status: { revision: "t", libraries: [] }, registrationOrder: [], providers: [] },
     });

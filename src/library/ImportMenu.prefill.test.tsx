@@ -16,7 +16,13 @@ const folders = [{ id: "fb", name: "人物", count: 0, children: [] }];
 
 function setup({
   scope = { kind: "all" },
-  memory = { importDestination: null, newLibraryParent: null, pixivDestination: null, subscriptionDestination: null },
+  memory = {
+    importDestination: null,
+    newLibraryParent: null,
+    pixivDestination: null,
+    subscriptionDestination: null,
+    captureDestination: null,
+  },
   listed = libraries,
 }: {
   scope?: WorkspaceScope;
@@ -96,6 +102,7 @@ it("「全部图片」下用导入上次亲手选的保存目标", async () => {
       newLibraryParent: null,
       pixivDestination: null,
       subscriptionDestination: null,
+      captureDestination: null,
     },
   });
   const dialog = await open();
@@ -121,6 +128,7 @@ it("在文件夹里导入预填这个文件夹，只用这一次，不写进记�
       newLibraryParent: null,
       pixivDestination: null,
       subscriptionDestination: null,
+      captureDestination: null,
     },
   });
   const dialog = await open();

@@ -31,6 +31,11 @@ export function useSaveMemory(enabled = true) {
   return useBackendMirror(saveMemoryMirror, SAVE_MEMORY_KEY, enabled);
 }
 
+/** 后端在动作里写了记忆（截图收藏，#149）而界面不知道写后的值：重读。 */
+export function refreshSaveMemory() {
+  saveMemoryMirror.invalidate(SAVE_MEMORY_KEY);
+}
+
 /** 记忆写入已成功后的最新值；还没读到完整记忆时不能拿局部改动冒充，改为重读。 */
 export function acceptSaveMemoryUpdate(update: (current: SaveMemory) => SaveMemory) {
   const current = saveMemoryMirror.snapshot(SAVE_MEMORY_KEY).value;

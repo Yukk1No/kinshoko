@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::command_error::CommandError;
+use kinshoko_core::safe_mode::LensStale;
+use kinshoko_core::session::VisibilityPermit;
 use kinshoko_core::{DefinitionPublicationError, ImportTaskSnapshot, library::SaveDestination};
 
 pub(super) fn fixed_library<R: Runtime>(
@@ -25,6 +27,69 @@ fn with_fixed_library<R: Runtime, T>(
         .map_err(CommandError::from)?;
     state.configure_library(&library);
     action(library)
+}
+
+/// 截图收藏固定一次目标（#149）：显式目标只核对，缺省按截图收藏的记忆与登记顺序解析。
+/// 与 [`with_fixed_library`] 同样在切换锁下短取登记表，交回按身份核对过的独立句柄。
+pub fn fixed_capture_destination<R: Runtime>(
+    app: &AppHandle<R>,
+    explicit: Option<&SaveDestination>,
+) -> Result<kinshoko_core::FixedCaptureDestination, CommandError> {
+    let state = app.state::<LibraryState>();
+    let _transition = state.session.transition();
+    let fixed = with_libraries(&state, |device| device.capture_destination(explicit))?;
+    state.configure_library(&fixed.library);
+    Ok(fixed)
+}
+
+/// 在同一个安全模式代次里读这个资料库（#149 收藏回执的整份投影）：先记下代次，门外按登记身份
+/// 取句柄（按此刻的设置配置视角）交给 `read`，再进可见性许可复核代次。中途提交过安全模式就整份
+/// 重读；几次都没稳下来，或资料库此刻打不开，交给 `read` 的是 `None`（回执只给受保护的摘要）。
+pub fn under_one_generation<R: Runtime, T>(
+    app: &AppHandle<R>,
+    library_id: &str,
+    read: impl Fn(Option<&Library>) -> T,
+) -> T {
+    let state = app.state::<LibraryState>();
+    let unassigned = SaveDestination {
+        library_id: library_id.to_owned(),
+        folder_id: None,
+    };
+    for _ in 0..4 {
+        let projected = VisibilityPermit::commit(
+            &state.session,
+            |_| {
+                let library = fixed_library(app, &unassigned).ok();
+                Ok::<_, LensStale>(read(library.as_deref()))
+            },
+            |_, value| Ok(value),
+        );
+        if let Ok(value) = projected {
+            return value;
+        }
+    }
+    read(None)
+}
+
+/// 收藏的内容已提交：发布它带来的定义并通知界面。定义发布失败时内容仍在，由调用方作为警告公开。
+pub fn publish_collected<R: Runtime>(
+    app: &AppHandle<R>,
+    library: &Library,
+) -> Result<(), CommandError> {
+    publish_saved(app, library)
+}
+
+/// 显式收藏成功后记下截图收藏的目标（#149）；按登记身份复核，库刚被取消登记时不记。
+/// 返回写后的全部记忆。
+pub fn remember_capture_destination<R: Runtime>(
+    app: &AppHandle<R>,
+    destination: &SaveDestination,
+) -> Result<kinshoko_core::SaveMemory, CommandError> {
+    let state = app.state::<LibraryState>();
+    with_libraries(&state, |device| {
+        device.remember_capture_destination(destination)?;
+        Ok(device.save_memory())
+    })
 }
 
 /// 导入（文件、参考组包）到哪里：没给保存目标时是资料库的根；给了就必须属于这个资料库。
@@ -68,13 +133,6 @@ pub fn with_destination<R: Runtime, T>(
     f: impl FnOnce(&Library) -> Result<T, CommandError>,
 ) -> Result<T, CommandError> {
     save(app, destination, false, f)
-}
-pub fn with_destination_published<R: Runtime, T>(
-    app: &AppHandle<R>,
-    destination: &SaveDestination,
-    f: impl FnOnce(&Library) -> Result<T, CommandError>,
-) -> Result<T, CommandError> {
-    save(app, destination, true, f)
 }
 pub(super) fn publish_saved<R: Runtime>(
     app: &AppHandle<R>,
@@ -186,4 +244,70 @@ pub(super) async fn dismiss_import<R: Runtime>(
         })
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::tests::command_fixture;
+
+    #[test]
+    fn under_one_generation_restarts_the_whole_projection_after_a_mode_change() {
+        use kinshoko_core::desktop::{
+            CaptureCollectItem, CollectFacts, CollectedCapture, CollectedItem, PlaceLabelParts,
+            ReceiptItem,
+        };
+        let fixture = command_fixture(false, &[1]);
+        let app = fixture.handle();
+        let state = app.state::<LibraryState>();
+        let destination = SaveDestination {
+            library_id: fixture.library_id.clone(),
+            folder_id: None,
+        };
+        let items = ["first", "second"].map(|id| ReceiptItem {
+            item: CollectedItem::Collected {
+                capture_id: id.into(),
+                collected: CollectedCapture {
+                    library_id: fixture.library_id.clone(),
+                    image_id: id.into(),
+                },
+                created: false,
+                placement_id: id.into(),
+            },
+            ready: true,
+        });
+        let facts = CollectFacts::new(
+            "batch".into(),
+            destination,
+            PlaceLabelParts::default(),
+            items.into(),
+        );
+        let first_reads = std::cell::Cell::new(0);
+        let read = |library: Option<&Library>| {
+            facts.receipt(|image| {
+                let on = library?.safe_mode();
+                if image.image_id == "first" {
+                    first_reads.set(first_reads.get() + 1);
+                    if !on {
+                        state
+                            .session
+                            .visibility()
+                            .try_commit_safe_mode(|mode| mode.on = true, |_| Ok::<_, ()>(()))
+                            .unwrap();
+                    }
+                    return (!on).then(Vec::new);
+                }
+                Some(Vec::new())
+            })
+        };
+        let receipt = under_one_generation(&app, &fixture.library_id, read);
+        assert!(receipt.private_summary);
+        assert!(
+            receipt
+                .items
+                .iter()
+                .all(|item| matches!(item, CaptureCollectItem::Protected { .. }))
+        );
+        assert_eq!(first_reads.get(), 2);
+    }
 }

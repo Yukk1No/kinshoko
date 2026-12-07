@@ -15,11 +15,13 @@ use crate::library::{
 };
 use crate::{DeviceRegistry, Library, RegisteredLibrary};
 
+mod capture_destination;
 mod imports;
 mod registration;
 mod save_memory;
 mod writer_wait;
 
+pub use capture_destination::{CaptureDestinationBasis, FixedCaptureDestination};
 use imports::OwnedImport;
 pub use imports::{DefinitionPublicationError, PublicationWarning};
 use writer_wait::FinishSignal;
@@ -41,6 +43,8 @@ pub enum DeviceLibraryError {
         root: PathBuf,
         reason: crate::library::Error,
     },
+    /// 直存截图没有目标（#149）：本设备没有登记图库，或登记的都暂时不可写。
+    NoAvailableSaveDestination,
 }
 
 // 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
@@ -56,6 +60,12 @@ impl fmt::Display for DeviceLibraryError {
                 "{} 已是另一个资料库，请选择正确位置重新登记",
                 root.display()
             ),
+            Self::NoAvailableSaveDestination => {
+                write!(
+                    f,
+                    "没有可以直接收下截图的图库：没有登记图库，或登记的图库都不可用"
+                )
+            }
             Self::Unavailable { root, reason } => write!(
                 f,
                 "资料库暂时不可用：{}。请确认移动盘已连接；资料库搬家后请选择新位置重新登记。原因：{reason}",

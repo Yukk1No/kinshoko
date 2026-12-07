@@ -18,8 +18,8 @@ fn independent_registry_writers_preserve_each_others_operations() {
         library_id: "keep".into(),
         folder_id: None,
     };
-    let gate = std::sync::Barrier::new(7);
-    let writers: Vec<_> = (0..7).map(|_| DeviceRegistry::open(app).unwrap()).collect();
+    let gate = std::sync::Barrier::new(8);
+    let writers: Vec<_> = (0..8).map(|_| DeviceRegistry::open(app).unwrap()).collect();
     std::thread::scope(|scope| {
         for (operation, mut writer) in writers.into_iter().enumerate() {
             let gate = &gate;
@@ -33,6 +33,7 @@ fn independent_registry_writers_preserve_each_others_operations() {
                     3 => writer.remember_import_destination(chosen),
                     4 => writer.remember_pixiv_destination(chosen),
                     5 => writer.remember_subscription_destination(chosen),
+                    6 => writer.remember_capture_destination(chosen),
                     _ => writer.remember_new_library_parent(app),
                 }
                 .unwrap();
@@ -54,6 +55,7 @@ fn independent_registry_writers_preserve_each_others_operations() {
     assert_eq!(memory.import_destination.as_ref(), Some(&destination));
     assert_eq!(memory.pixiv_destination.as_ref(), Some(&destination));
     assert_eq!(memory.subscription_destination.as_ref(), Some(&destination));
+    assert_eq!(memory.capture_destination.as_ref(), Some(&destination));
     assert_eq!(memory.new_library_parent.as_deref(), Some(app));
 }
 
@@ -229,6 +231,67 @@ mod save_memory {
         assert_eq!(device.save_memory().pixiv_destination, None);
         device.unregister(&id).unwrap();
         assert_eq!(device.save_memory().subscription_destination, None);
+    }
+
+    /// 主窗口截图收藏的目标另记一份（#149）：与导入、pixiv 各记各的，取消登记时一起忘掉。
+    #[test]
+    fn capture_collection_remembers_its_own_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let app_data = dir.path().join("app");
+        let library = Library::create(&dir.path().join("甲"), "甲").unwrap();
+        let id = library.info().id.clone();
+        let mut device = DeviceRegistry::open(&app_data).unwrap();
+        device.register(library.info()).unwrap();
+        let imported = destination(&id, None);
+        let picked = destination(&id, Some("F1"));
+        device.remember_import_destination(&imported).unwrap();
+        device.remember_capture_destination(&picked).unwrap();
+        device
+            .remember_capture_destination(&destination("没登记", None))
+            .unwrap();
+        drop(device);
+
+        let mut device = DeviceRegistry::open(&app_data).unwrap();
+        assert_eq!(device.save_memory().capture_destination, Some(picked));
+        assert_eq!(device.save_memory().import_destination, Some(imported));
+        assert_eq!(device.save_memory().pixiv_destination, None);
+        device.unregister(&id).unwrap();
+        assert_eq!(device.save_memory().capture_destination, None);
+    }
+
+    /// 旧的 device.json 没有这个字段：读为没记住，格式版本不变。
+    #[test]
+    fn a_device_file_without_the_capture_field_reads_as_nothing_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("device.json"),
+            r#"{"format":"kinshoko.device","formatVersion":1,"libraries":[],"lastOpened":null,
+                "saveMemory":{"importDestination":null,"pixivDestination":null}}"#,
+        )
+        .unwrap();
+
+        let device = DeviceRegistry::open(dir.path()).unwrap();
+        assert_eq!(device.save_memory().capture_destination, None);
+    }
+
+    /// 迟到的记忆写入：另一个句柄已取消登记这个库，不能把它的记忆写回来。
+    #[test]
+    fn a_late_capture_memory_write_does_not_revive_an_unregistered_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let app_data = dir.path().join("app");
+        let library = Library::create(&dir.path().join("甲"), "甲").unwrap();
+        let id = library.info().id.clone();
+        let mut late = DeviceRegistry::open(&app_data).unwrap();
+        late.register(library.info()).unwrap();
+        let mut device = DeviceRegistry::open(&app_data).unwrap();
+        device.unregister(&id).unwrap();
+
+        late.remember_capture_destination(&destination(&id, None))
+            .unwrap();
+
+        let device = DeviceRegistry::open(&app_data).unwrap();
+        assert_eq!(device.save_memory().capture_destination, None);
+        assert!(device.libraries().is_empty());
     }
 
     #[test]

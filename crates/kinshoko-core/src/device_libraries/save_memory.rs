@@ -35,6 +35,14 @@ impl DeviceLibraries {
         Ok(self.device.remember_subscription_destination(destination)?)
     }
 
+    /// 主窗口截图亲手收藏到的目标（#149）；不开放给界面直接写，由收藏命令成功后调用。
+    pub fn remember_capture_destination(
+        &mut self,
+        destination: &SaveDestination,
+    ) -> Result<(), DeviceLibraryError> {
+        Ok(self.device.remember_capture_destination(destination)?)
+    }
+
     pub fn remember_new_library_parent(&mut self, parent: &Path) -> Result<(), DeviceLibraryError> {
         Ok(self.device.remember_new_library_parent(parent)?)
     }

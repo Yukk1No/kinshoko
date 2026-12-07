@@ -133,6 +133,7 @@ beforeEach(() => {
       newLibraryParent: null,
       pixivDestination: { libraryId: "P", folderId: null },
       subscriptionDestination: null,
+      captureDestination: null,
     },
     subscriptions: () => list,
     subscription_status: {

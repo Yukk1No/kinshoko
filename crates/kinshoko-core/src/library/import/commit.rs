@@ -55,6 +55,7 @@ pub(super) struct Record {
     pub(super) task_created_images: Arc<Mutex<HashSet<String>>>,
     /// 任务的取消标记：等发布锁时据此放弃。
     pub(super) cancel: Option<Arc<AtomicBool>>,
+    pub(super) placement: Option<Arc<CollectPlacement>>,
 }
 
 fn publication_gate(inner: &Inner) -> PublicationGate {

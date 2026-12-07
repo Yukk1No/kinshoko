@@ -4,6 +4,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { onBackendEvent } from "./stateEvents";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { CaptureAction } from "../bindings/CaptureAction";
+import type { CaptureCollectReceipt } from "../bindings/CaptureCollectReceipt";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import type { CollectedCapture } from "../bindings/CollectedCapture";
 import type { DeleteReceipt } from "../bindings/DeleteReceipt";
@@ -162,9 +163,21 @@ export function captureHistory(): Promise<CaptureEntry[]> {
   return commands.desktop.captureHistory();
 }
 
-/** 收藏：经资料库的普通导入入口存进当前资料库。 */
+/** 收藏到画师选定的位置：经资料库的普通导入入口；成功后后端记下截图收藏的位置（#149）。 */
 export function collectCapture(id: string, destination: SaveDestination): Promise<CollectedCapture> {
   return commands.desktop.collectCapture({ id, destination });
+}
+
+/**
+ * 成批收藏截图（#149）。`destination` 为空时直存：后端按截图收藏的记忆与登记顺序解析；`requestId`
+ * 每次用户动作一个，重试同一动作时沿用，拿回同一份回执。
+ */
+export function collectCaptures(
+  ids: string[],
+  destination: SaveDestination | null,
+  requestId: string,
+): Promise<CaptureCollectReceipt> {
+  return commands.desktop.collectCaptures({ ids, destination, requestId });
 }
 
 /** 旧单删：立即删除、不能撤销。 */

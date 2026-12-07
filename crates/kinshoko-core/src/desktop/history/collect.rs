@@ -8,7 +8,7 @@ use std::sync::{Arc, Weak};
 use super::{CaptureHistory, CollectedCapture, HistoryError};
 use crate::Library;
 use crate::desktop::{PinContent, SavedPin};
-use crate::library::{ImportOutcome, ImportSource};
+use crate::library::ImportSource;
 
 /// 一张截图原文件的租约：读图、生成派生图或导入时在历史的短锁里取，之后在锁外用。
 /// 同一 id 的租约共用一个 `Arc`；条目在租约期间被定删或超龄丢弃时，最后一个租约放下时删除文件。
@@ -78,22 +78,48 @@ impl CaptureCollection {
                 paths: vec![self.lease.path().to_path_buf()],
             })
             .wait();
-        let image_id = match report.items.into_iter().next().map(|item| item.outcome) {
-            Some(ImportOutcome::ReadFailed { reason }) => {
-                return Err(HistoryError::Collect(Box::new(reason)));
-            }
-            Some(outcome) if outcome.image_id().is_some() => {
-                outcome.image_id().unwrap_or_default().to_owned()
-            }
-            _ => return Err(HistoryError::NotAccepted),
+        let outcome = report
+            .items
+            .into_iter()
+            .next()
+            .map(|item| item.outcome)
+            .ok_or(HistoryError::NotAccepted)?;
+        // 回收站里的同一内容不算收下（#149）：只有存成可用活图的新建或合并成功。
+        let (image_id, _created) = super::batch::accepted(library, outcome)?;
+        let collected = CollectedCapture {
+            library_id: library.info().id.clone(),
+            image_id,
         };
-        Ok(CollectedCaptureDraft {
+        Ok(self.draft(collected))
+    }
+
+    pub fn capture_id(&self) -> &str {
+        &self.lease.capture_id
+    }
+
+    pub fn path(&self) -> &Path {
+        self.lease.path()
+    }
+
+    pub(super) fn draft(self, collected: CollectedCapture) -> CollectedCaptureDraft {
+        CollectedCaptureDraft {
             source: self,
-            collected: CollectedCapture {
-                library_id: library.info().id.clone(),
-                image_id,
-            },
-        })
+            collected,
+        }
+    }
+}
+
+impl CollectedCaptureDraft {
+    pub fn capture_id(&self) -> &str {
+        &self.source.lease.capture_id
+    }
+
+    pub fn path(&self) -> &Path {
+        self.source.lease.path()
+    }
+
+    pub fn collected(&self) -> &CollectedCapture {
+        &self.collected
     }
 }
 

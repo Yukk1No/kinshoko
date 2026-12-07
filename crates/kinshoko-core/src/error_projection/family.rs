@@ -94,6 +94,7 @@ impl ErrorKind {
             Permission false => [LibraryReadOnly, DestinationRevoked, PinLocked, PinVeiledNoCopy],
             Unavailable true => [
                 FolderReceivingImport, OrganizeTimedOut, LibraryUnavailable, BackupTargetUnavailable,
+                NoAvailableSaveDestination,
                 ShortcutUnavailable, ReferenceGroupsNotReady, UpdateCheckFailed, BackupRunning,
                 BackupOrRestoreRunning, CaptureSourceMoving, ClipboardOpenFailed, DownloadFailed,
                 DownloadInterrupted, DownloadIncomplete,

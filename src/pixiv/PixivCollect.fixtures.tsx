@@ -104,6 +104,7 @@ export function setup(memory: SaveDestination | null) {
       newLibraryParent: null,
       pixivDestination: db.remembered,
       subscriptionDestination: null,
+      captureDestination: null,
     }),
     remember_pixiv_destination: (args) => {
       db.remembered = args.destination as SaveDestination;

@@ -37,6 +37,16 @@ impl Library {
         super::import::start_validated(self.inner.clone(), source, options, destination.clone())
     }
 
+    /// 截图收藏（#149）：导入到 `destination`，在同一提交事务里登记 `placement` 的每项放置。
+    pub fn import_placed(
+        &self,
+        source: ImportSource,
+        destination: &SaveDestination,
+        placement: super::CollectPlacement,
+    ) -> Result<ImportTask, Error> {
+        super::import::start_placed(self.inner.clone(), source, destination.clone(), placement)
+    }
+
     pub fn validate_destination(&self, destination: &SaveDestination) -> Result<(), Error> {
         validate(&self.inner, destination)
     }

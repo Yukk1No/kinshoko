@@ -24,6 +24,7 @@ use super::{GroupMemberRef, Screenshot};
 use crate::library::ImportFailure;
 use crate::reference_groups::GroupCapture;
 
+mod batch;
 mod collect;
 mod collection;
 mod commit;
@@ -32,6 +33,7 @@ mod open;
 mod thumbs;
 mod undo;
 
+pub use batch::{CaptureBatch, CollectedBatch, CollectedItem};
 pub use collect::{CaptureCollection, CaptureLease, CollectedCaptureDraft};
 use collect::{CaptureFile, Collecting};
 pub use collection::{
@@ -110,6 +112,8 @@ pub enum HistoryError {
     NotAccepted,
     /// 撤销凭据已过期、已用过或被更新的删除顶替。
     UndoExpired,
+    /// 同一次收藏请求（`requestId`）换了截图或目标（#149）。
+    RequestReused,
     Io(io::Error),
     Image(image::ImageError),
 }
@@ -122,6 +126,7 @@ impl fmt::Display for HistoryError {
             HistoryError::Collect(why) => write!(f, "收藏失败：{why}"),
             HistoryError::NotAccepted => write!(f, "收藏失败：资料库没有收下这张截图"),
             HistoryError::UndoExpired => write!(f, "删除已不能撤销"),
+            HistoryError::RequestReused => write!(f, "同一次收藏请求换了截图或保存目标"),
             HistoryError::Io(e) => write!(f, "读写截图失败：{e}"),
             HistoryError::Image(e) => write!(f, "保存截图失败：{e}"),
         }
