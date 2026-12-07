@@ -56,18 +56,16 @@ impl CaptureMoves {
             plan: plan.clone(),
             members: members.clone(),
         };
-        let dir = journal::dir_of(&self.root, &request.request_id);
-        std::fs::create_dir_all(&dir)?;
-        journal::write_durably(&journal.original(&self.root), &bytes)?;
-        if plan.created {
-            let staging = target.moving_target_staging(&request.request_id);
-            std::fs::create_dir_all(&staging)?;
-            journal::write_durably(&moving_staged_file(&staging, &facts), &bytes)?;
-        }
-        crate::library::fault::hit(faults::BEFORE_PREPARED);
+        // 日志先写下（未决定），再写副本与暂存：任何一步停下，撤回都知道该清哪个库的暂存。
         journal.save(&self.root)?;
-
         let prepared = (|| -> Result<(), CaptureMoveError> {
+            journal::write_durably(&journal.original(&self.root), &bytes)?;
+            if plan.created {
+                let staging = target.moving_target_staging(&request.request_id);
+                std::fs::create_dir_all(&staging)?;
+                journal::write_durably(&moving_staged_file(&staging, &facts), &bytes)?;
+            }
+            crate::library::fault::hit(faults::BEFORE_PREPARED);
             source.reserve_moving_source(&request.request_id, &placement)?;
             target.reserve_moving_target(
                 &request.request_id,

@@ -95,8 +95,7 @@ impl Library {
             record(
                 tx,
                 &operation,
-                "local",
-                "applied",
+                ("local", "applied"),
                 &placement_id,
                 &p.image_id,
                 &sha,

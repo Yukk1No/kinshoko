@@ -30,8 +30,8 @@ pub use portable::{
 };
 mod source_actions;
 pub use save_destination::{
-    fixed_capture_destination, import_destination, publish_collected, remember_capture_destination,
-    under_one_generation, with_destination,
+    fixed_capture_destination, import_destination, library_for_move, publish_collected,
+    remember_capture_destination, under_one_generation, with_destination,
 };
 mod access;
 mod lens;

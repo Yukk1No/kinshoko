@@ -46,7 +46,11 @@ pub fn hold<'a>(libraries: impl IntoIterator<Item = &'a str>) -> BarrierHold {
         state
             .active
             .entry(library.to_owned())
-            .and_modify(|(_, n)| *n += 1)
+            // 再立一层的线程接过持有（启动时立起、恢复线程接着做的那种）。
+            .and_modify(|(owner, n)| {
+                *owner = me;
+                *n += 1;
+            })
             .or_insert((me, 1));
         *state.generation.entry(library.to_owned()).or_default() += 1;
     }

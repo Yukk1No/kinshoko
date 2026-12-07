@@ -147,6 +147,19 @@ impl CaptureMoves {
         out
     }
 
+    /// 启动时、恢复之前：为留下的移动涉及的资料库立起读屏障，恢复做完放下之前，这些库的读取
+    /// 等着（最多 [`barrier::WAIT_LIMIT`]）。没有留下的移动时为 `None`。
+    pub fn hold_pending(&self) -> Option<barrier::BarrierHold> {
+        let mut libraries = Vec::new();
+        for request_id in journal::list(&self.root).ok()? {
+            if let Ok(Some(Loaded::Known(journal))) = journal::load(&self.root, &request_id) {
+                libraries.push(journal.source_library.clone());
+                libraries.push(journal.destination.library_id.clone());
+            }
+        }
+        (!libraries.is_empty()).then(|| barrier::hold(libraries.iter().map(String::as_str)))
+    }
+
     /// 还有没做完的移动（日志目录里有东西）。
     pub fn has_pending(&self) -> bool {
         journal::list(&self.root).is_ok_and(|ids| !ids.is_empty())

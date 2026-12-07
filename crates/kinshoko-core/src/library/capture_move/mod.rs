@@ -237,11 +237,11 @@ fn move_row(conn: &Connection, operation: &str, role: &str) -> Result<Option<Mov
         .optional()?)
 }
 
+/// 记下（或推进）一笔准备行；第三个参数是（参与者角色，阶段）。
 fn record(
     tx: &Connection,
     operation: &str,
-    role: &str,
-    phase: &str,
+    (role, phase): (&str, &str),
     placement_id: &str,
     image_id: &str,
     sha: &str,

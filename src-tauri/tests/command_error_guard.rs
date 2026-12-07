@@ -70,6 +70,16 @@ fn migrated_domain_code_cannot_use_command_rejections_or_error_codes() {
         include_str!("../../crates/kinshoko-core/src/library/import/receiving.rs"),
         include_str!("../../crates/kinshoko-core/src/library/dropped_image.rs"),
         include_str!("../../crates/kinshoko-core/src/library/clipboard.rs"),
+        include_str!("../../crates/kinshoko-core/src/capture_move/prepare.rs"),
+        include_str!("../../crates/kinshoko-core/src/capture_move/forward.rs"),
+        include_str!("../../crates/kinshoko-core/src/capture_move/journal.rs"),
+        include_str!("../../crates/kinshoko-core/src/capture_move/barrier.rs"),
+        include_str!("../../crates/kinshoko-core/src/library/capture_move/mod.rs"),
+        include_str!("../../crates/kinshoko-core/src/library/capture_move/local.rs"),
+        include_str!("../../crates/kinshoko-core/src/library/capture_move/source.rs"),
+        include_str!("../../crates/kinshoko-core/src/library/capture_move/target.rs"),
+        include_str!("../../crates/kinshoko-core/src/desktop/history/moved.rs"),
+        include_str!("../../crates/kinshoko-core/src/reference_groups/desk/moved.rs"),
     ] {
         command_errors::check_domain(source).unwrap();
     }

@@ -24,6 +24,7 @@ mod groups;
 mod history_commands;
 mod image_actions;
 mod menu;
+mod move_commands;
 mod pin_state;
 mod pins;
 mod tray;
@@ -266,11 +267,17 @@ pub fn init() -> TauriPlugin<Wry> {
                 kinshoko_core::library::forget_staged_clipboard_images(&staged)
             });
             app.manage(DesktopState::new(history, desk, groups));
+            // 截图收藏换位置（#149）：留下的移动在钉图恢复之前做完或撤回，期间读屏障立着。
+            let pending_moves = move_commands::init(&dir);
             capture::register(app);
             edge::start(app);
             // 恢复上次的钉图：建窗口要等事件循环跑起来，放到别的线程。
             let handle = app.clone();
-            std::thread::spawn(move || pins::restore(&handle));
+            std::thread::spawn(move || {
+                pins::wait_for_shell_settings(&handle);
+                move_commands::recover(&handle, pending_moves);
+                pins::restore(&handle)
+            });
             Ok(())
         })
         .on_page_load(capture::main_loaded)

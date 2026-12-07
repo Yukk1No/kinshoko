@@ -5,6 +5,7 @@ import { onBackendEvent } from "./stateEvents";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { CaptureAction } from "../bindings/CaptureAction";
 import type { CaptureCollectReceipt } from "../bindings/CaptureCollectReceipt";
+import type { CaptureMoveReceipt } from "../bindings/CaptureMoveReceipt";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import type { CollectedCapture } from "../bindings/CollectedCapture";
 import type { DeleteReceipt } from "../bindings/DeleteReceipt";
@@ -177,6 +178,19 @@ export function collectCaptures(
   requestId: string,
 ): Promise<CaptureCollectReceipt> {
   return commands.desktop.collectCaptures({ ids, destination, requestId });
+}
+
+/**
+ * 换位置（#149）：把收藏回执里 `placementId` 那一项移到 `destination`。`requestId` 每次用户动作一个，
+ * 重试同一动作时沿用：拿回同一份回执；`pending` 表示已决定还没做完，用同一个 `requestId` 再取。
+ * 同一 `requestId` 换了目标、凭据失效或这张图已不能整张移走时 reject `captureMoveConflict`。
+ */
+export function moveCollectedCapture(
+  placementId: string,
+  destination: SaveDestination,
+  requestId: string,
+): Promise<CaptureMoveReceipt> {
+  return commands.desktop.moveCollectedCapture({ placementId, destination, requestId });
 }
 
 /** 旧单删：立即删除、不能撤销。 */

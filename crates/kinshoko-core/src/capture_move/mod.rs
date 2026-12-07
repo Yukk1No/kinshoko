@@ -38,7 +38,7 @@ use journal::{Decision, Journal, Loaded};
 
 /// 故障注入点（测试在子进程里模拟崩溃，见 `crate::library::fault`）。
 pub mod faults {
-    /// 原图副本已写好，日志与各参与者都还没有准备。
+    /// 日志已写下（未决定），原图副本与暂存已写好，各参与者都还没有准备。
     pub const BEFORE_PREPARED: &str = "capture_move_before_prepared";
     /// 日志与各参与者都已准备，还没有决定。
     pub const AFTER_PREPARED: &str = "capture_move_after_prepared";
@@ -332,6 +332,7 @@ impl CaptureMoves {
         match journal::load(&self.root, &request.request_id)? {
             Some(Loaded::Unknown) => {
                 return Ok(MoveOutcome::Pending {
+                    // 不上界面：原因只进日志，界面按错误代码 captureMovePending 显示。
                     reason: reason("移动日志的版本不认识，原样保留"),
                 });
             }
@@ -429,15 +430,13 @@ impl CaptureMoves {
                 .placement_row(&request.placement_id)?
                 .map(|p| capture_of(&p))
                 .unwrap_or_default();
-            let unchanged = role == "local"
-                && serde_json::from_str::<crate::library::LocalMove>(&row.detail)
-                    .is_ok_and(|m| m.from == m.to);
-            if role == "local"
-                && serde_json::from_str::<crate::library::LocalMove>(&row.detail)
-                    .is_ok_and(|m| m.to != request.destination.folder_id)
-            {
+            // 记下的目标文件夹（两种记录都用 camelCase 的 `to` / `folderId`）与这次不同：换了参数。
+            let detail: serde_json::Value = serde_json::from_str(&row.detail).unwrap_or_default();
+            let folder = detail.get(if role == "local" { "to" } else { "folderId" });
+            if folder.and_then(|f| f.as_str()) != request.destination.folder_id.as_deref() {
                 return Err(CaptureMoveError::Conflict);
             }
+            let unchanged = role == "local" && detail.get("from") == detail.get("to");
             return Ok(Some(if unchanged {
                 MoveOutcome::Unchanged {
                     destination: request.destination.clone(),

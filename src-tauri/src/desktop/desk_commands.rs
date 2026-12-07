@@ -48,6 +48,32 @@ fn take_pruned(token: &str) -> Option<Pruned> {
 /// 最近一次“移到新参考组”，撤销用（[`undo_split_off`]）。
 static LAST_SPLIT: Mutex<Option<Split>> = Mutex::new(None);
 
+/// 等撤销的移出与拆分还留着这张参考图（截图收藏换位置时，#149）：撤销会把它放回参考组。
+pub(super) fn undo_references(reference: &kinshoko_core::desktop::CollectedCapture) -> bool {
+    LAST_PRUNED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|(_, pruned)| pruned.references(reference))
+        || LAST_SPLIT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|split| split.references(reference))
+}
+
+/// 换位置的参与者（#149）：桌面模块按 [`with_desk`] 的顺序取参考组与钉图状态的锁，不取截图历史。
+pub(super) fn with_desk_only<T>(app: &AppHandle, f: impl FnOnce(&mut Desk) -> T) -> T {
+    let _groups = lock(&state(app).groups);
+    let mut store = lock(&state(app).store);
+    let desk = store.desk();
+    let result = f(desk);
+    if desk.is_dirty() {
+        mark_dirty(app);
+    }
+    result
+}
+
 /// 在桌面模块上做一件事：先参考组、后钉图状态、再截图历史。
 pub(super) fn with_desk<T>(
     app: &AppHandle,

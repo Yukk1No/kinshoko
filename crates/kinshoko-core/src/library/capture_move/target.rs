@@ -69,8 +69,7 @@ impl Library {
             record(
                 tx,
                 &operation,
-                "target",
-                "prepared",
+                ("target", "prepared"),
                 &detail.placement.placement_id,
                 &detail.plan.image_id,
                 &sha,
@@ -208,8 +207,7 @@ impl Library {
             record(
                 tx,
                 &operation,
-                "target",
-                "applied",
+                ("target", "applied"),
                 &p.placement_id,
                 &plan.image_id,
                 &sha,

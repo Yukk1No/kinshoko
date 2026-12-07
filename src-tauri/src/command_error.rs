@@ -328,6 +328,7 @@ mod library {
 
 // Capture, capture history and dropped images (#878); pins and the clipboard (#879).
 mod desktop {
+    use kinshoko_core::capture_move::CaptureMoveError;
     use kinshoko_core::desktop::{CaptureError, HistoryError, PinError};
     use kinshoko_core::library::DroppedImageError;
 
@@ -344,7 +345,13 @@ mod desktop {
         )*};
     }
 
-    from_desktop_error!(CaptureError, HistoryError, PinError, DroppedImageError);
+    from_desktop_error!(
+        CaptureError,
+        HistoryError,
+        PinError,
+        DroppedImageError,
+        CaptureMoveError
+    );
 
     #[cfg(test)]
     mod tests {
@@ -420,6 +427,22 @@ mod desktop {
                     serde_json::json!({ "code": "saveTargetMismatch" }),
                     "同一次收藏请求换了截图或保存目标".to_owned()
                 )
+            );
+            // 换位置（#149 PR 4）：归属变了是移动冲突；取不到资料库时带着那个原因。
+            assert_eq!(
+                wire(CommandError::from(CaptureMoveError::Conflict)),
+                projected(CaptureMoveError::Conflict)
+            );
+            assert_eq!(
+                serde_json::to_value(CommandError::from(CaptureMoveError::Conflict)).unwrap(),
+                serde_json::json!({ "code": "captureMoveConflict" })
+            );
+            assert_eq!(
+                serde_json::to_value(CommandError::from(CaptureMoveError::Library(
+                    kinshoko_core::library::Error::CaptureMoveConflict
+                )))
+                .unwrap(),
+                serde_json::json!({ "code": "captureMoveConflict" })
             );
             // 直存截图没有能写的图库（#149）：不同于“还没有图库”。
             assert_eq!(

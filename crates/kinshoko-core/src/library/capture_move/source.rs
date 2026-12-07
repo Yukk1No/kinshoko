@@ -45,8 +45,7 @@ impl Library {
             record(
                 tx,
                 &operation,
-                "source",
-                "prepared",
+                ("source", "prepared"),
                 &placement.placement_id,
                 &facts.image_id,
                 &facts.sha256,
@@ -96,8 +95,7 @@ impl Library {
             record(
                 tx,
                 &operation,
-                "source",
-                "applied",
+                ("source", "applied"),
                 &row.placement_id,
                 &row.image_id,
                 &sha,
