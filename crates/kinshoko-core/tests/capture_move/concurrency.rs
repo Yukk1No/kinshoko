@@ -239,3 +239,37 @@ fn a_reference_added_between_the_last_check_and_the_release_is_refused() {
         );
     }
 }
+
+#[test]
+fn bs_destination_folder_cannot_be_deleted_while_the_move_is_prepared() {
+    let w = World::new();
+    let (_, _, placement, _) = collected_in_two_groups(&w, 58);
+    let parent = w.folder(&w.b, "人体");
+    let poses = w.lib(&w.b).create_folder("姿势", Some(&parent)).unwrap();
+    let deleted: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let (slot, folders) = (deleted.clone(), [poses.clone(), parent.clone()]);
+    // 两库都已预留：此刻别处删 B 的目标文件夹，或它的上级。
+    w.host.before("desk", 2, move |host| {
+        let b = host
+            .libraries
+            .lock()
+            .unwrap()
+            .values()
+            .find(|l| l.info().name == "B")
+            .unwrap()
+            .clone();
+        for folder in &folders {
+            slot.lock().unwrap().push(b.delete_folder(folder).is_ok());
+        }
+    });
+    let new = moved_reference(
+        &w.run(&placement, &w.dest(&w.b, Some(&poses)), "folder-held")
+            .unwrap(),
+    );
+    assert_eq!(
+        *deleted.lock().unwrap(),
+        [false, false],
+        "目标文件夹与上级都删不掉"
+    );
+    assert_eq!(w.folders_of(&w.b, &new.image_id), [poses]);
+}

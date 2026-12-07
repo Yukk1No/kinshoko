@@ -206,6 +206,19 @@ pub(super) fn delete(inner: &Inner, id: &str) -> Result<DeletedFolders, Error> {
                 return Err(Error::FolderReceivingImport);
             }
         }
+        // 截图收藏换位置（#149）已在这个资料库准备收下一张图：它的目标文件夹（含上级）发布前不能删。
+        let moving: bool = tx.query_row(
+            &format!(
+                "{SUBTREE} SELECT EXISTS (SELECT 1 FROM capture_move
+                    WHERE role = 'target' AND phase = 'prepared'
+                      AND json_extract(detail, '$.folderId') IN (SELECT id FROM subtree))"
+            ),
+            [&id],
+            |row| row.get(0),
+        )?;
+        if moving {
+            return Err(Error::FolderReceivingImport);
+        }
         #[cfg(test)]
         tests::after_receiving_check(&id);
         let deleted = snapshot(tx, &id)?;
