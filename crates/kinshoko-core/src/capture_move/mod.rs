@@ -12,6 +12,7 @@
 //! 锁按 [`MoveHost`] 分段：历史阶段只拿历史；组与桌面阶段只拿参考组再拿桌面；资料库写入走各自
 //! 的写线程。任何一段都不在持锁时等别的存储。发布期间受影响的资料库立读屏障（[`barrier`]）。
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -239,7 +240,15 @@ pub struct CaptureMoves {
     pub credentials: MoveCredentials,
     running: Mutex<Vec<String>>,
     settled: Condvar,
+    /// 进程里最近用过的 `requestId` 与它的参数（放置、目标）：做完、日志删掉后，同一 `requestId`
+    /// 换了放置或目标库也认得出来，按冲突拒绝（与收藏的 `CollectLedger` 同一范围）。
+    seen: Mutex<VecDeque<(String, RequestKey)>>,
 }
+
+type RequestKey = (String, SaveDestination);
+
+/// 进程里记住的请求数。
+const REQUESTS_KEPT: usize = 256;
 
 /// 启动恢复里一笔移动的结局。
 #[derive(Debug, Clone, PartialEq)]
@@ -299,6 +308,7 @@ impl CaptureMoves {
             credentials: MoveCredentials::default(),
             running: Mutex::new(Vec::new()),
             settled: Condvar::new(),
+            seen: Mutex::new(VecDeque::new()),
         }
     }
 
@@ -330,6 +340,34 @@ impl CaptureMoves {
             return Err(CaptureMoveError::Conflict);
         }
         let _running = self.claim(&request.request_id);
+        let key = (request.placement_id.clone(), request.destination.clone());
+        {
+            let seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+            if seen
+                .iter()
+                .any(|(id, known)| *id == request.request_id && *known != key)
+            {
+                return Err(CaptureMoveError::Conflict);
+            }
+        }
+        let outcome = self.run_claimed(host, request);
+        if outcome.is_ok() {
+            let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+            if !seen.iter().any(|(id, _)| *id == request.request_id) {
+                seen.push_back((request.request_id.clone(), key));
+                if seen.len() > REQUESTS_KEPT {
+                    seen.pop_front();
+                }
+            }
+        }
+        outcome
+    }
+
+    fn run_claimed(
+        &self,
+        host: &impl MoveHost,
+        request: &CaptureMoveRequest,
+    ) -> Result<MoveOutcome, CaptureMoveError> {
         match journal::load(&self.root, &request.request_id)? {
             Some(Loaded::Unknown) => {
                 return Ok(MoveOutcome::Pending {

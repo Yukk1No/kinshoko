@@ -198,3 +198,25 @@ fn bs_destination_folder_deleted_just_before_the_reservation_reserves_nothing() 
     );
     assert_eq!(w.prepared_rows(&w.b), 0);
 }
+
+#[test]
+fn a_finished_request_id_cannot_run_another_placement_or_library() {
+    let w = World::new();
+    let first = w.capture(21);
+    let (moved, _) = w.collect(&first, &w.dest(&w.a, None));
+    assert!(matches!(
+        w.run(&moved, &w.dest(&w.b, None), "reused").unwrap(),
+        kinshoko_core::capture_move::MoveOutcome::Moved { .. }
+    ));
+
+    // 同一 requestId 拿去换另一张、到另一个库：B 的记录里没有它，A 也没有同库换的记录。
+    let (hands, poses) = (w.folder(&w.a, "手"), w.folder(&w.a, "姿势"));
+    let second = w.capture(22);
+    let (other, collected) = w.collect(&second, &w.dest(&w.a, Some(&hands)));
+    assert!(is_conflict(&w.run(
+        &other,
+        &w.dest(&w.a, Some(&poses)),
+        "reused"
+    )));
+    assert_eq!(w.folders_of(&w.a, &collected.image_id), [hands]);
+}
