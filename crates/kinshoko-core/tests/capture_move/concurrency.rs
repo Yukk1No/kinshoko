@@ -414,3 +414,26 @@ fn undoing_a_folder_deletion_cannot_put_bs_reserved_image_back() {
         "回执说的未归类与库里一致"
     );
 }
+
+#[test]
+fn a_subscription_relocation_leaves_bs_reserved_image_alone() {
+    let w = World::new();
+    let (capture, members, placement, old) = collected_in_two_groups(&w, 64);
+    let file = w.host.history.lock().unwrap().file(&capture).unwrap();
+    let b = w.lib(&w.b);
+    b.import(ImportSource { paths: vec![file] }).wait();
+    let existing = w.images(&w.b)[0].0.clone();
+    let trashed: Arc<Mutex<Option<bool>>> = Arc::default();
+    let (slot, id) = (trashed.clone(), existing.clone());
+    // 两库都已预留：此刻订阅搬家想把 B 里那张“没动过”的图回收掉。
+    w.host.before("desk", 2, move |_| {
+        let done = b
+            .trash_moved_if_untouched(&id, &[kinshoko_core::library::FactSource::file()])
+            .unwrap();
+        *slot.lock().unwrap() = Some(done);
+    });
+    w.run(&placement, &w.dest(&w.b, None), "relocate").unwrap();
+    assert_eq!(*trashed.lock().unwrap(), Some(false), "锁着的图当作动过");
+    let new = assert_moved(&w, &capture, &members, &old, None);
+    assert_eq!(new.image_id, existing);
+}

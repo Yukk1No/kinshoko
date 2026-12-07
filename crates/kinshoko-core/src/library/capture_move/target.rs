@@ -126,6 +126,21 @@ impl Library {
                     source_added: true,
                 };
             }
+            // 复用的那张由预留锁着，应仍是活图；万一已在回收站（漏挡的写入），不把这次收藏接到
+            // 回收站里的图上：按冲突留着，移动保持没做完。
+            if !plan.created {
+                let live: bool = tx
+                    .query_row(
+                        "SELECT deleted_at IS NULL FROM image WHERE id = ?1",
+                        [&plan.image_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .unwrap_or(false);
+                if !live {
+                    return conflict();
+                }
+            }
             let now = crate::library::now_ms();
             if plan.created {
                 let target = root.join(&detail.rel_path);
