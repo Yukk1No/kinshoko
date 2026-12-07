@@ -153,6 +153,8 @@ mod reference_group_desk_moves;
 mod reference_group_desk_reopen;
 #[path = "reference_group_desk_rollback.rs"]
 mod reference_group_desk_rollback;
+#[path = "reference_group_desk_swap.rs"]
+mod reference_group_desk_swap;
 #[path = "reference_group_package.rs"]
 mod reference_group_package;
 #[path = "reference_group_resolve.rs"]

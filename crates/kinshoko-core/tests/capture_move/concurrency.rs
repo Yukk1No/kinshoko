@@ -371,3 +371,39 @@ fn a_rating_arriving_while_the_source_is_reserved_waits_for_the_move() {
             .contains(&new.image_id)
     );
 }
+
+#[test]
+fn undoing_a_folder_deletion_cannot_put_bs_reserved_image_back() {
+    let w = World::new();
+    let (capture, members, placement, old) = collected_in_two_groups(&w, 63);
+    let file = w.host.history.lock().unwrap().file(&capture).unwrap();
+    let b = w.lib(&w.b);
+    b.import(kinshoko_core::library::ImportSource { paths: vec![file] })
+        .wait();
+    let existing = w.images(&w.b)[0].0.clone();
+    let mine = w.folder(&w.b, "画师自己的");
+    w.edit(
+        &w.b,
+        &existing,
+        ImageEdit::AddToFolder {
+            folder_id: mine.clone(),
+        },
+    );
+    // 文件夹删掉后那张图不在任何文件夹里：移到未归类时复用它。
+    let deleted = b.delete_folder(&mine).unwrap();
+    let restored: Arc<Mutex<Option<bool>>> = Arc::default();
+    let slot = restored.clone();
+    // 两库都已预留：此刻撤销删除文件夹。
+    w.host.before("desk", 2, move |_| {
+        *slot.lock().unwrap() = Some(b.restore_folder(deleted).is_ok());
+    });
+    w.run(&placement, &w.dest(&w.b, None), "restore-folder")
+        .unwrap();
+    assert_eq!(*restored.lock().unwrap(), Some(false), "撤销被拒");
+    let new = assert_moved(&w, &capture, &members, &old, None);
+    assert_eq!(new.image_id, existing);
+    assert!(
+        w.folders_of(&w.b, &existing).is_empty(),
+        "回执说的未归类与库里一致"
+    );
+}

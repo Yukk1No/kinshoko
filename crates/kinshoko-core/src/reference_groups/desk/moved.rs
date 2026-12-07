@@ -62,16 +62,20 @@ impl Desk {
             if !pin.member.as_ref().is_some_and(|m| mine.contains(&m)) {
                 continue;
             }
-            if let PinContent::Reference {
+            let PinContent::Reference {
                 library_id,
                 image_id,
                 ..
             } = &mut pin.content
-                && *library_id == old.library_id
-                && *image_id == old.image_id
-            {
+            else {
+                continue;
+            };
+            if *library_id == old.library_id && *image_id == old.image_id {
                 library_id.clone_from(&new.library_id);
                 image_id.clone_from(&new.image_id);
+                out.converted.push(pin.clone());
+            } else if *library_id == new.library_id && *image_id == new.image_id {
+                // 上次已改过来源、窗口却可能还没刷新（中途停下）：重做时照样交出，让应用壳刷新。
                 out.converted.push(pin.clone());
             }
         }

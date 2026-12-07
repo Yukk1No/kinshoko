@@ -328,6 +328,9 @@ fn snapshot(conn: &Connection, root: &str) -> Result<DeletedFolders, Error> {
 /// 原来的上级已经不在了就放到顶层；删除之后被永久删除的图、被去掉的导入来源不再放回。
 pub(super) fn restore(inner: &Inner, deleted: DeletedFolders) -> Result<(), Error> {
     inner.write(move |tx| {
+        // 换位置（#149）锁着的图不放回文件夹：例如移到未归类、复用的那张，放回就与回执不符。
+        let members: Vec<String> = deleted.members.iter().map(|m| m.image_id.clone()).collect();
+        super::capture_move::require_unreserved(tx, &members)?;
         let root = deleted.folders.first().ok_or(Error::UnknownFolder)?;
         let parent = match &root.parent_id {
             Some(p) if ensure_folder(tx, p).is_ok() => Some(p.clone()),
