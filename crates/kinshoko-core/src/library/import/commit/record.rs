@@ -189,6 +189,7 @@ pub(super) fn write_record(
     save::assign(tx, &r.destination, image_id)?;
     if let Some(placed) = &r.placement
         && let Some(placement_id) = placed.slot(&r.location)
+        && !(was_duplicate && in_trash(tx, image_id)?)
     {
         let folder_added = match folder {
             Some(folder) => !folder_before && placement::in_folder(tx, folder, image_id)?,

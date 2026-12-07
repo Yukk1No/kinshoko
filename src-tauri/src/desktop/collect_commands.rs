@@ -14,6 +14,7 @@ use kinshoko_core::desktop::{
 };
 use kinshoko_core::error_projection::Failure;
 use kinshoko_core::library::{FolderNode, SaveDestination};
+use kinshoko_core::reference_groups::RelinkReport;
 use tauri::AppHandle;
 
 use super::{groups, history_changed, lock, pins, state};
@@ -62,15 +63,17 @@ pub(super) async fn collect_capture(
 
 type Collected = Vec<(String, CollectedCapture)>;
 
-/// 按此刻的安全视角把事实投影成回执：首次与重试都走这里。资料库此刻打不开时一律给受保护的摘要。
+/// 按此刻的安全视角把事实投影成回执：首次与重试都走这里。整份回执在同一个安全模式代次里读出，
+/// 中途切过安全模式就整份重读；资料库此刻打不开时一律给受保护的摘要。
 fn receipt(app: &AppHandle, facts: &CollectFacts) -> CaptureCollectReceipt {
-    let library = library::viewing_library(app, &facts.destination.library_id).ok();
-    facts.receipt(|collected| {
-        let library = library.as_ref()?;
-        (library.info().id == collected.library_id)
-            .then(|| library.image(&collected.image_id).ok())
-            .flatten()
-            .map(|detail| detail.folders)
+    library::under_one_generation(app, &facts.destination.library_id, |library| {
+        facts.receipt(|collected| {
+            let library = library?;
+            (library.info().id == collected.library_id)
+                .then(|| library.image(&collected.image_id).ok())
+                .flatten()
+                .map(|detail| detail.folders)
+        })
     })
 }
 
@@ -190,23 +193,9 @@ fn relink(
     for (capture, result) in results {
         match result {
             Ok(done) => {
-                let complete = done.report.complete();
-                if let Some(error) = &done.report.unlink_error {
-                    crate::run_log::warn("参考组已改连，但截图历史没去掉关联", error);
-                }
-                for failed in done.report.failed {
-                    crate::run_log::warn(
-                        "参考组成员未改连到收藏的参考图",
-                        format!(
-                            "参考组 {} 成员 {}：{}",
-                            failed.member.group_id, failed.member.member_id, failed.reason
-                        ),
-                    );
-                    warnings.push(Failure::project(failed.reason));
-                }
                 converted.extend(done.converted.into_iter().map(|pin| pin.id));
-                if complete {
-                    members.insert(capture, done.report.relinked);
+                if let Some(relinked) = relinked_members(done.report, warnings) {
+                    members.insert(capture, relinked);
                 }
             }
             Err(error) => {
@@ -218,6 +207,28 @@ fn relink(
     pins::converted_to_references(app, &converted);
     groups::changed(app);
     members
+}
+
+fn relinked_members(
+    report: RelinkReport,
+    warnings: &mut Vec<Failure>,
+) -> Option<Vec<GroupMemberRef>> {
+    let complete = report.complete();
+    if let Some(error) = report.unlink_error {
+        crate::run_log::warn("参考组已改连，但截图历史没去掉关联", &error);
+        warnings.push(error);
+    }
+    for failed in report.failed {
+        crate::run_log::warn(
+            "参考组成员未改连到收藏的参考图",
+            format!(
+                "参考组 {} 成员 {}：{}",
+                failed.member.group_id, failed.member.member_id, failed.reason
+            ),
+        );
+        warnings.push(Failure::project(failed.reason));
+    }
+    complete.then_some(report.relinked)
 }
 
 fn warning(error: CommandError) -> Failure {
@@ -268,4 +279,28 @@ fn folder_path(nodes: &[FolderNode], id: &str) -> Option<Vec<String>> {
             rest
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kinshoko_core::desktop::HistoryError;
+
+    #[test]
+    fn history_unlink_failure_withholds_placement_and_reaches_receipt_warnings() {
+        let failure = Failure::project(HistoryError::Io(std::io::Error::other(
+            "index write failed",
+        )));
+        let report = RelinkReport {
+            relinked: vec![GroupMemberRef {
+                group_id: "g".into(),
+                member_id: "m".into(),
+            }],
+            unlink_error: Some(failure.clone()),
+            ..Default::default()
+        };
+        let mut warnings = Vec::new();
+        assert!(relinked_members(report, &mut warnings).is_none());
+        assert_eq!(warnings, [failure]);
+    }
 }

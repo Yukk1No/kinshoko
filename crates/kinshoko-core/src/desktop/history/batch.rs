@@ -10,7 +10,9 @@ use std::path::PathBuf;
 use super::collect::CollectedCaptureDraft;
 use super::{CaptureCollection, CaptureHistory, CollectedCapture, HistoryError};
 use crate::Library;
-use crate::library::{CollectPlacement, Error as LibraryError, ImportOutcome, SaveDestination};
+use crate::library::{
+    CollectPlacement, Error as LibraryError, ImportOutcome, PlacementRecord, SaveDestination,
+};
 use crate::library::{ImportItem, ImportSource};
 
 /// 一批要收藏的截图：按请求顺序去重，各自持有原文件的租约。
@@ -57,6 +59,27 @@ pub struct CollectedBatch {
 }
 
 impl CollectedBatch {
+    fn collected(
+        &mut self,
+        library: &Library,
+        collection: CaptureCollection,
+        image_id: String,
+        created: bool,
+        placement_id: String,
+    ) {
+        let collected = CollectedCapture {
+            library_id: library.info().id.clone(),
+            image_id,
+        };
+        self.items.push(CollectedItem::Collected {
+            capture_id: collection.capture_id().to_owned(),
+            collected: collected.clone(),
+            created,
+            placement_id,
+        });
+        self.drafts.push(collection.draft(collected));
+    }
+
     pub fn items(&self) -> &[CollectedItem] {
         &self.items
     }
@@ -133,88 +156,102 @@ impl CaptureBatch {
         destination: &SaveDestination,
         request_id: &str,
     ) -> Result<CollectedBatch, LibraryError> {
-        let placements: Vec<String> = self
-            .prepared
-            .iter()
-            .map(|_| uuid::Uuid::new_v4().simple().to_string())
-            .collect();
-        let paths: Vec<PathBuf> = self
-            .prepared
-            .iter()
-            .map(|c| c.path().to_path_buf())
-            .collect();
-        let mut items: HashMap<String, CollectedItem> = HashMap::new();
-        let mut drafts = Vec::new();
-        if !paths.is_empty() {
+        let mut batch = CollectedBatch {
+            items: Vec::new(),
+            drafts: Vec::new(),
+        };
+        if self.prepared.is_empty() {
+            return Ok(batch);
+        }
+
+        let stored = placements_by_location(library, request_id)?;
+        if !stored.is_empty() {
+            library.validate_destination(destination)?;
+        }
+        let mut pending = Vec::new();
+        for collection in self.prepared {
+            let location = CollectPlacement::location_of(collection.path());
+            if let Some(row) = stored.get(&location) {
+                if row.folder_id != destination.folder_id {
+                    batch.items.push(CollectedItem::Failed {
+                        capture_id: collection.capture_id().to_owned(),
+                        error: HistoryError::RequestReused,
+                    });
+                    continue;
+                }
+                if library.is_live_image(&row.image_id)? {
+                    batch.collected(
+                        library,
+                        collection,
+                        row.image_id.clone(),
+                        row.created,
+                        row.placement_id.clone(),
+                    );
+                    continue;
+                }
+            }
+            pending.push((collection, uuid::Uuid::new_v4().simple().to_string()));
+        }
+
+        if !pending.is_empty() {
             let placement = CollectPlacement::new(
                 request_id,
-                paths
-                    .iter()
-                    .map(PathBuf::as_path)
-                    .zip(placements.iter().cloned()),
+                pending.iter().map(|(c, id)| (c.path(), id.clone())),
             );
-            let report = library
-                .import_placed(
-                    ImportSource {
-                        paths: paths.clone(),
-                    },
-                    destination,
-                    placement,
-                )?
-                .wait();
-            // 按后端自己的“路径 → 截图”表归因，不按返回数组的下标。
-            // 同一 `requestId` 重放（例如重启后重试）时，放置记录保留第一次的凭据与“这次新建”。
-            let stored: HashMap<String, (String, bool)> = library
-                .collect_placements(request_id)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|row| (row.location, (row.placement_id, row.created)))
+            let paths = pending
+                .iter()
+                .map(|(c, _)| c.path().to_path_buf())
                 .collect();
+            let report = library
+                .import_placed(ImportSource { paths }, destination, placement)?
+                .wait();
+            // Another importer can have recorded the same request between the read and commit.
+            let committed = placements_by_location(library, request_id).unwrap_or_default();
             let mut outcomes: HashMap<PathBuf, ImportOutcome> = report
                 .items
                 .into_iter()
                 .map(|ImportItem { path, outcome }| (normalized(&path), outcome))
                 .collect();
-            for (collection, placement_id) in self.prepared.into_iter().zip(placements) {
+            for (collection, placement_id) in pending {
                 let capture_id = collection.capture_id().to_owned();
-                let item = match outcomes.remove(&normalized(collection.path())) {
-                    None => CollectedItem::Skipped {
-                        capture_id: capture_id.clone(),
-                    },
-                    Some(outcome) => match accepted(library, outcome) {
-                        Ok((image_id, created)) => {
-                            let (placement_id, created) = stored
-                                .get(&CollectPlacement::location_of(collection.path()))
-                                .cloned()
-                                .unwrap_or((placement_id, created));
-                            let collected = CollectedCapture {
-                                library_id: library.info().id.clone(),
-                                image_id,
-                            };
-                            drafts.push(collection.draft(collected.clone()));
-                            CollectedItem::Collected {
-                                capture_id: capture_id.clone(),
-                                collected,
-                                created,
-                                placement_id,
-                            }
-                        }
-                        Err(error) => CollectedItem::Failed {
-                            capture_id: capture_id.clone(),
-                            error,
-                        },
-                    },
-                };
-                items.insert(capture_id, item);
+                match outcomes
+                    .remove(&normalized(collection.path()))
+                    .map(|outcome| accepted(library, outcome))
+                {
+                    Some(Ok((image_id, created))) => {
+                        let (placement_id, created) = committed
+                            .get(&CollectPlacement::location_of(collection.path()))
+                            .filter(|row| {
+                                row.image_id == image_id && row.folder_id == destination.folder_id
+                            })
+                            .map_or((placement_id, created), |row| {
+                                (row.placement_id.clone(), row.created)
+                            });
+                        batch.collected(library, collection, image_id, created, placement_id);
+                    }
+                    Some(Err(error)) => batch
+                        .items
+                        .push(CollectedItem::Failed { capture_id, error }),
+                    None => batch.items.push(CollectedItem::Skipped { capture_id }),
+                }
             }
         }
-        let items = self
-            .order
-            .iter()
-            .filter_map(|id| items.remove(id))
-            .collect();
-        Ok(CollectedBatch { items, drafts })
+        batch
+            .items
+            .sort_by_key(|item| self.order.iter().position(|id| id == item.capture_id()));
+        Ok(batch)
     }
+}
+
+fn placements_by_location(
+    library: &Library,
+    request_id: &str,
+) -> Result<HashMap<String, PlacementRecord>, LibraryError> {
+    Ok(library
+        .collect_placements(request_id)?
+        .into_iter()
+        .map(|row| (row.location.clone(), row))
+        .collect())
 }
 
 fn normalized(path: &std::path::Path) -> PathBuf {

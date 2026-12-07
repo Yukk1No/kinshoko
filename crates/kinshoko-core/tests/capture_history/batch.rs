@@ -13,13 +13,13 @@ use kinshoko_core::library::{
 
 use super::shot;
 
-struct Fixture {
-    _dir: tempfile::TempDir,
-    history: CaptureHistory,
-    library: Library,
+pub(super) struct Fixture {
+    pub(super) _dir: tempfile::TempDir,
+    pub(super) history: CaptureHistory,
+    pub(super) library: Library,
 }
 
-fn fixture() -> Fixture {
+pub(super) fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let history = CaptureHistory::open(&dir.path().join("captures")).unwrap();
     let library = Library::create(&dir.path().join("library"), "收藏").unwrap();
@@ -30,7 +30,7 @@ fn fixture() -> Fixture {
     }
 }
 
-fn unassigned(library: &Library) -> SaveDestination {
+pub(super) fn unassigned(library: &Library) -> SaveDestination {
     SaveDestination {
         library_id: library.info().id.clone(),
         folder_id: None,
@@ -38,7 +38,7 @@ fn unassigned(library: &Library) -> SaveDestination {
 }
 
 /// 收藏 `ids`：短锁取租约、锁外导入、一次历史提交。
-fn collect(
+pub(super) fn collect(
     f: &mut Fixture,
     ids: &[String],
     destination: &SaveDestination,
@@ -62,7 +62,7 @@ fn collect(
     items
 }
 
-fn collected(item: &CollectedItem) -> (&CollectedCapture, bool, &str) {
+pub(super) fn collected(item: &CollectedItem) -> (&CollectedCapture, bool, &str) {
     match item {
         CollectedItem::Collected {
             collected,
@@ -171,6 +171,7 @@ fn a_capture_whose_content_is_in_the_trash_is_not_reported_as_collected() {
     let destination = unassigned(&f.library);
     let items = collect(&mut f, std::slice::from_ref(&capture), &destination, "回收");
 
+    assert!(f.library.collect_placements("回收").unwrap().is_empty());
     assert_eq!(
         failed(&items[0]),
         serde_json::json!({"code": "collectFailed", "cause": {"code": "captureNotAccepted"}})
@@ -393,56 +394,6 @@ fn retrying_a_request_reprojects_the_same_facts_and_a_changed_request_is_refused
         ledger.claim("同一次", (vec!["b".to_owned()], None)),
         Err(HistoryError::RequestReused)
     ));
-}
-
-/// 重放时改连早已完成、这次看到的成员为空：放置保留第一次登记的成员。
-#[test]
-fn settling_a_replayed_placement_keeps_the_first_members() {
-    let mut f = fixture();
-    let capture = f.history.add(&shot(16, 7, 3, None)).unwrap().id;
-    let destination = unassigned(&f.library);
-    let items = collect(&mut f, std::slice::from_ref(&capture), &destination, "成员");
-    let placement = collected(&items[0]).2.to_owned();
-    let first = r#"[{"groupId":"g","memberId":"m"}]"#;
-    f.library
-        .settle_collect_placement(&placement, first)
-        .unwrap();
-    f.library
-        .settle_collect_placement(&placement, "[]")
-        .unwrap();
-    let row = f.library.collect_placement(&placement).unwrap().unwrap();
-    assert_eq!(row.members.as_deref(), Some(first));
-    assert!(
-        f.library
-            .settle_collect_placement("没有这项", "[]")
-            .is_err()
-    );
-}
-
-/// 同一 `requestId` 重放（重启后进程内账本已空）：拿回第一次的凭据与“这次新建”，不另记一份。
-#[test]
-fn replaying_a_request_keeps_its_first_placement() {
-    let mut f = fixture();
-    let capture = f.history.add(&shot(12, 9, 8, None)).unwrap().id;
-    let destination = unassigned(&f.library);
-    let first = collect(&mut f, std::slice::from_ref(&capture), &destination, "重放");
-    let again = collect(&mut f, std::slice::from_ref(&capture), &destination, "重放");
-    let (one, created, placement) = collected(&first[0]);
-    let (two, created_again, placement_again) = collected(&again[0]);
-    assert_eq!(
-        (one, created, placement),
-        (two, created_again, placement_again)
-    );
-    assert!(created);
-    assert_eq!(f.library.collect_placements("重放").unwrap().len(), 1);
-    // 另一次动作合并到同一张图：自己的记录写明不是新建。
-    let other = collect(
-        &mut f,
-        std::slice::from_ref(&capture),
-        &destination,
-        "另一次",
-    );
-    assert!(!collected(&other[0]).1);
 }
 
 /// 真实的安全视角：合并到被挡住的成人图时只给受保护摘要；安全模式下新收的截图照常可见。

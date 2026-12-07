@@ -110,13 +110,20 @@ pub(super) struct Contribution<'a> {
     pub(super) source_added: bool,
 }
 
-/// 在导入的同一事务里登记一项放置。同一次收藏（`requestId`）对同一原图重放时保留第一次的记录：
-/// 重启后用同一 `requestId` 重试，拿回的仍是第一次的 `placementId` 与“这次新建”。
+/// 在导入的同一事务里登记一项放置。同一次收藏（`requestId`）对同一原图重放、落到同一张参考图时
+/// 保留第一次的记录：重启后用同一 `requestId` 重试，拿回的仍是第一次的 `placementId` 与“这次新建”。
+/// 第一次的参考图已被永久删除、这次落到了另一张图时，旧记录不再指向任何东西，整行换成这次的。
 pub(super) fn record(conn: &Connection, c: Contribution<'_>, now: i64) -> rusqlite::Result<()> {
     conn.prepare_cached(
-        "INSERT OR IGNORE INTO collect_placement (placement_id, request_id, location, image_id,
+        "INSERT INTO collect_placement (placement_id, request_id, location, image_id,
              created, folder_id, folder_added, source_added, members, recorded_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)
+         ON CONFLICT (request_id, location) DO UPDATE SET
+             placement_id=excluded.placement_id, image_id=excluded.image_id,
+             created=excluded.created, folder_id=excluded.folder_id,
+             folder_added=excluded.folder_added, source_added=excluded.source_added,
+             members=NULL, recorded_at=excluded.recorded_at
+         WHERE collect_placement.image_id <> excluded.image_id",
     )?
     .execute(params![
         c.placement_id,

@@ -291,7 +291,11 @@ fn links_that_cannot_be_removed_from_the_index_are_reported_and_skipped_next_tim
     let report = desk.relink(&entry.id, &collected);
 
     assert_eq!(report.relinked, vec![member(&group)]);
-    assert!(report.unlink_error.is_some());
+    assert!(!report.complete());
+    assert!(matches!(
+        report.unlink_error.unwrap().kind,
+        kinshoko_core::error_projection::ErrorKind::CaptureIo { .. }
+    ));
     assert_eq!(desk.history.linked_members(&entry.id), vec![member(&group)]);
 
     fs::remove_dir(desk.history_tmp()).unwrap();

@@ -36,7 +36,7 @@ pub struct RelinkReport {
     /// 这次没改连的成员；关联留着，下次收藏这张截图时再试。
     pub failed: Vec<RelinkFailure>,
     /// 改连了、略过了的关联没能从截图历史去掉时的原因。关联留着，下次按已改连略过后再去掉。
-    pub unlink_error: Option<String>,
+    pub unlink_error: Option<Failure>,
 }
 
 impl RelinkReport {
@@ -213,7 +213,7 @@ impl ReferenceGroups {
         report.unlink_error = history
             .unlink_members(capture_id, &done)
             .err()
-            .map(|e| e.to_string());
+            .map(Failure::project);
         report
     }
 
