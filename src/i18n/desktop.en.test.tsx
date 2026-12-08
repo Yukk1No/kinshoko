@@ -40,7 +40,7 @@ vi.mock("../ipc", () => ({
         height: 100,
         createdAt: Date.now() - 3 * 86_400_000,
         pinned: false,
-        collected: [{ libraryId: "lib-a" }],
+        collected: [{ libraryId: "lib-a", imageId: "img-a" }],
         collectionState: "collected",
       },
     ]),
@@ -52,6 +52,7 @@ vi.mock("../ipc", () => ({
       ],
     }),
   captureUrl: (id: string) => `capture://${id}`,
+  captureThumbUrl: (id: string, px: number) => `capture://${id}/thumb?w=${px}`,
   thumbnailUrl: (address: string) => `thumb://${address}`,
   onWorkspaceChanged: () => Promise.resolve(() => {}),
   workspaceDirectories: () =>
@@ -183,15 +184,22 @@ describe("英文界面：桌面", () => {
     expect(screen.getByRole("menuitem", { name: "Show" })).toBeTruthy();
   });
 
-  it("截图与它的右键菜单", async () => {
+  it("截图卡片、底条与它的右键菜单", async () => {
     render(<CaptureHistoryPanel />);
     await settle();
-    expect(screen.getAllByRole("button", { name: "Pin to desktop" }).length).toBeGreaterThan(0);
-    expect(screen.getByText("5 minutes ago")).toBeTruthy();
-    expectNoChinese(document.body);
-    fireEvent.contextMenu(screen.getAllByRole("listitem")[0]!);
+    // 图库名是资料，不是界面文字。
+    const data = ["主库"];
+    const cards = [...document.querySelectorAll<HTMLElement>(".capture-tile-open")];
+    expect(cards).toHaveLength(2);
+    expect(cards[0]!.getAttribute("aria-label")).toMatch(/^\d{1,2}:\d{2}( [AP]M)?, 412 × 380, Pinned$/);
+    expect(cards[1]!.getAttribute("aria-label")).toMatch(/, 200 × 100, Collected/);
+    expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Collect" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Collect elsewhere…" })).toBeTruthy();
+    expectNoChinese(document.body, data);
+    fireEvent.contextMenu(cards[0]!);
     expect(await screen.findByRole("menu", { name: "Screenshot menu" })).toBeTruthy();
-    expectNoChinese(document.body);
+    expectNoChinese(document.body, data);
   });
 
   it("参考组：卡片、成员、更多操作与删除可撤销", async () => {

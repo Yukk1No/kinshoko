@@ -16,7 +16,6 @@ import { startCapture } from "../ipc";
 import { errorText } from "../ipc/commandError";
 import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { keymapRegistry } from "../keymap/registry";
-import { noOverlayOpen } from "../keymap/overlay";
 import { useSaveDestination } from "../library/SaveDestination";
 import { useWidth } from "../shell/paneFit";
 import { EmptyState } from "../ui/EmptyState";
@@ -174,6 +173,7 @@ export function CaptureHistoryPanel({
     handledSeq.current = next.seq;
     onRequestHandled?.(next.seq);
   });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 列表读到、读不出来或面板挂上时，等着的请求再试一次
   useEffect(() => {
     if (request) handleRequest(request);
   }, [request, entries, error, root]);
@@ -192,8 +192,10 @@ export function CaptureHistoryPanel({
       openMenuAt(tile);
       return;
     }
+    // 按键只在焦点落在侧栏里时到这里：对话框与菜单会把焦点带走，所以不用 noOverlayOpen——
+    // 那边把提示（Base UI 的非模态 role="dialog"）也算作浮层，复制或删除后的几秒里快捷键会失灵。
     const action = keymapRegistry.match(e.nativeEvent, "captures")?.action;
-    if (!action || !noOverlayOpen()) return;
+    if (!action) return;
     const usable = id !== null && !missing.has(id);
     const step = (delta: -1 | 1) => {
       const at = id ? ids.indexOf(id) : -1;
