@@ -6,20 +6,27 @@ import { createRoot } from "react-dom/client";
 import { ViewerShell } from "../src/viewer/ViewerShell";
 import { viewerDockItems } from "../src/viewer/ViewerParts";
 import { useViewerGeometry } from "../src/viewer/useViewerGeometry";
+import type { ViewerStage } from "../src/viewer/useViewerStage";
 import { TipProvider } from "../src/ui/Tip";
 
 function Fixture() {
   const stage = useRef<HTMLDivElement>(null);
   const geometry = useViewerGeometry(stage, { width: 800, height: 800 });
+  // 只看 Dock 的排版：舞台不接手势，背景固定，不读设置。
+  const viewerStage: ViewerStage = {
+    ref: stage,
+    geometry,
+    stageProps: {} as ViewerStage["stageProps"],
+    background: "mid",
+    setBackground: () => {},
+    hideImage: false,
+  };
   return (
     <TipProvider>
       <ViewerShell
-        stage={stage}
-        geometry={geometry}
+        stage={viewerStage}
         name="Reference"
         onBack={() => {}}
-        background="mid"
-        stageProps={{}}
         dock={{ label: "Viewer tools", items: viewerDockItems("mid", true), value: "fit", onSelect: () => {} }}
         menu={null}
       >

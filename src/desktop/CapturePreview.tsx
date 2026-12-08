@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef } from "react";
+import { createContext, useContext } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Copy, Pin, Scan, Trash } from "kubai-icons-react/line";
@@ -6,15 +6,8 @@ import type { CaptureEntry } from "../bindings/CaptureEntry";
 import { captureUrl } from "../ipc";
 import type { DockItem } from "../ui/Dock";
 import { MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
-import { stagePointerHandlers } from "../viewer/stagePointer";
-import { useViewerGeometry } from "../viewer/useViewerGeometry";
-import {
-  OneToOne,
-  runViewerTool,
-  useViewerBackground,
-  viewerGroundItems,
-  viewerViewItems,
-} from "../viewer/ViewerParts";
+import { useViewerStage } from "../viewer/useViewerStage";
+import { OneToOne, runViewerTool, viewerGroundItems, viewerViewItems } from "../viewer/ViewerParts";
 import { ViewerShell } from "../viewer/ViewerShell";
 import { captureTime } from "./captureGallery";
 
@@ -63,13 +56,11 @@ function CaptureViewer({
   onDelete: () => void;
 }) {
   const { t } = useTranslation(["desktop", "viewer"]);
-  const stage = useRef<HTMLDivElement>(null);
   const natural = { width: Math.max(1, entry.width), height: Math.max(1, entry.height) };
-  const geometry = useViewerGeometry(stage, natural);
-  const { viewport, offset, setOffset, flipped, toggleFlip, reset, stagePoint } = geometry;
-  const [background, setBackground] = useViewerBackground();
-  const drag = useRef<{ id: number; x: number; y: number; offset: typeof offset } | null>(null);
-  const select = useRef<{ id: number; start: { x: number; y: number } } | null>(null);
+  // 换一张截图时面板整个换新（key），这里不用另外复位。
+  const viewerStage = useViewerStage({ natural, itemKey: entry.id });
+  const { geometry, background, setBackground } = viewerStage;
+  const { viewport, flipped, toggleFlip, reset } = geometry;
   const actions: DockItem[] = [
     {
       id: "pin",
@@ -98,12 +89,10 @@ function CaptureViewer({
   };
   return (
     <ViewerShell
-      stage={stage}
-      geometry={geometry}
+      stage={viewerStage}
       className="capture-viewer"
       name={captureTime(entry.createdAt)}
       onBack={onBack}
-      background={background}
       onKey={(action, e) => {
         // 查看器里的按键：Space 收起（与打开同一个键），Enter 钉住，Ctrl C 复制，Delete 删除。
         // 焦点在返回、Dock 等按钮上时，Enter 与 Space 留给按钮本身。
@@ -122,22 +111,6 @@ function CaptureViewer({
         }
         return false;
       }}
-      stageProps={stagePointerHandlers({
-        drag,
-        select,
-        selecting: false,
-        selectable: false,
-        flipped,
-        stagePoint,
-        setDragging: () => {},
-        setSelecting: () => {},
-        shown: geometry.shown,
-        natural,
-        setCrop: () => {},
-        offset,
-        setOffset,
-        onDoubleClick: geometry.toggleFitPixelsAt,
-      })}
       dock={{
         label: t("viewer:tools.label"),
         // 背景放在最后；截图没有详情面板，不放详情开关。
