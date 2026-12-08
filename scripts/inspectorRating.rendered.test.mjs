@@ -125,7 +125,22 @@ function sweep(measure, name, fitRatingLayout) {
   return { failureCount: failures.length, firstFailures: failures.slice(0, 8) };
 }
 
-async function render({ width, lang, labels, title, tags = [], sweepWidths = false }) {
+function measureReflows(fitRatingLayout) {
+  const row = document.querySelector(".insp-prop.is-rating");
+  const body = row.closest(".insp-body");
+  const title = row.querySelector("dt");
+  const track = row.querySelector(".insp-rate");
+  return Array.from({ length: 6 }, () => {
+    fitRatingLayout(row);
+    return {
+      stacked: title.getBoundingClientRect().bottom <= track.getBoundingClientRect().top,
+      contentWidth: row.getBoundingClientRect().width,
+      scrolls: body.scrollHeight > body.clientHeight,
+    };
+  });
+}
+
+async function render({ width, lang, labels, title, tags = [], sweepWidths = false, inspectorHeight }) {
   const profile = mkdtempSync(join(tmpdir(), "kinshoko-inspector-rating-"));
   try {
     const page = join(profile, "rating.html");
@@ -137,7 +152,7 @@ async function render({ width, lang, labels, title, tags = [], sweepWidths = fal
       @layer base { ${css("src/styles/base.css")} }
       @layer ui { ${css("src/ui/ui.css")} }
       @layer feature { ${css("src/shell/inspector.css")} }
-      .insp-body { overflow-y: scroll; }`,
+      ${inspectorHeight ? `.inspector { height: ${inspectorHeight}px; }` : ".insp-body { overflow-y: scroll; }"}`,
     );
     writeFileSync(
       page,
@@ -168,7 +183,9 @@ async function render({ width, lang, labels, title, tags = [], sweepWidths = fal
           const measured = ${
             sweepWidths
               ? `(${sweep})(measureRating, ${JSON.stringify(title)}, fitRatingLayout)`
-              : `(() => {
+              : inspectorHeight
+                ? `(${measureReflows})(fitRatingLayout)`
+                : `(() => {
                    const unobserve = observeRatingLayout(document.querySelector(".insp-prop.is-rating"));
                    const result = measureRating();
                    unobserve();
@@ -207,6 +224,17 @@ async function render({ width, lang, labels, title, tags = [], sweepWidths = fal
 }
 
 describe.skipIf(!browser)("Details rating rendered geometry", () => {
+  it("keeps the rating layout stable when stacking removes vertical overflow", { timeout: 60000 }, async () => {
+    const states = await render({
+      lang: "en",
+      width: 208,
+      inspectorHeight: 189,
+      labels: en.rating,
+      title: enInspector.rating.title,
+      tags: [enTags.namespaceOption.character],
+    });
+    expect(states).toEqual(Array(6).fill({ ...states[0], stacked: true, scrolls: false }));
+  });
   it.each(cases)("shows the row label and each full option: $name", { timeout: 60000 }, async (scenario) => {
     const { options, title, besideTitle, belowTitle, rows, trackWidth } = await render(scenario);
     expect(title).toBe(scenario.title);
