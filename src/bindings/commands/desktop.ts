@@ -2,6 +2,7 @@
 import { bind, type Command } from "./client";
 import type { CaptureCollectReceipt } from "../CaptureCollectReceipt";
 import type { CaptureEntry } from "../CaptureEntry";
+import type { CaptureMoveReceipt } from "../CaptureMoveReceipt";
 import type { CollectedCapture } from "../CollectedCapture";
 import type { DeleteReceipt } from "../DeleteReceipt";
 import type { NoArgs } from "./client";
@@ -25,6 +26,7 @@ export type DesktopCommands = {
   desktop_menu_shown: Command<"desktop", { generation: number }, null>;
   edge_hide: Command<"desktop", NoArgs, null>;
   forget_capture_undo: Command<"desktop", { token: string }, null>;
+  move_collected_capture: Command<"desktop", { placementId: string; destination: SaveDestination; requestId: string }, CaptureMoveReceipt>;
   reveal_library: Command<"desktop", { libraryId: string }, null>;
   reveal_reference_image: Command<"desktop", { libraryId: string; imageId: string }, null>;
   stage_clipboard_import: Command<"desktop", NoArgs, string>;
@@ -50,6 +52,7 @@ export const desktop = {
   desktopMenuShown: call("desktop_menu_shown"),
   edgeHide: call("edge_hide"),
   forgetCaptureUndo: call("forget_capture_undo"),
+  moveCollectedCapture: call("move_collected_capture"),
   revealLibrary: call("reveal_library"),
   revealReferenceImage: call("reveal_reference_image"),
   stageClipboardImport: call("stage_clipboard_import"),

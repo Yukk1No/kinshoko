@@ -55,14 +55,16 @@ impl Library {
 
     /// 单张参考图的详情。
     pub fn image(&self, image_id: &str) -> Result<ImageDetail, Error> {
-        let conn = self.inner.readers.get();
-        self.inner.require_visible(&conn, image_id)?;
-        edit::detail(&conn, &self.inner.lens_filter(), image_id)
+        crate::capture_move::barrier::read(&self.inner.info.id, || {
+            let conn = self.inner.readers.get();
+            self.inner.require_visible(&conn, image_id)?;
+            edit::detail(&conn, &self.inner.lens_filter(), image_id)
+        })
     }
 
     /// 侧栏：全部、回收站与文件夹树，计数只算可见的图。
     pub fn sidebar(&self) -> Result<Sidebar, Error> {
-        sidebar::get(&self.inner)
+        crate::capture_move::barrier::read(&self.inner.info.id, || sidebar::get(&self.inner))
     }
 
     /// 新建文件夹，放在 `parent` 下（`None` 为顶层）的最后，返回文件夹 id。

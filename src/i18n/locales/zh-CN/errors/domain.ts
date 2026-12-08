@@ -117,6 +117,8 @@ export default {
   capturePixels: "读取参考图失败：{{detail}}",
   captureUnknown: "这张截图已删除",
   captureUndoExpired: "已过撤销时限",
+  captureMoveConflict: "这张图不能再换位置",
+  captureMovePending: "换位置还没做完",
   collectFailed: "收藏失败：{{cause}}",
   captureIo: "读写截图失败：{{detail}}",
   captureSave: "保存截图失败：{{detail}}",

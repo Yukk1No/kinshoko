@@ -258,7 +258,10 @@ fn settle(
 ) -> bool {
     let json = serde_json::to_string(members).unwrap_or_else(|_| "[]".into());
     match library.settle_collect_placement(placement, &json) {
-        Ok(()) => true,
+        Ok(()) => {
+            super::move_commands::issue(placement, &library.info().id);
+            true
+        }
         Err(error) => {
             crate::run_log::warn("截图已收藏，但没登记好可以换位置", &error);
             warnings.push(Failure::project(error));

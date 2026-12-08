@@ -221,6 +221,11 @@ impl Library {
     /// [`Self::provider_snapshot`] before it seeds the rating index from the rows; the caller
     /// seeds it, beside other work on the same rows.
     pub(crate) fn provider_inventory(&self) -> Result<(ProviderSnapshot, RatingSeed<'_>), Error> {
+        // 换位置发布期间（#149）等它做完再读，读的途中有移动开始或结束就重读。
+        crate::capture_move::barrier::read(&self.inner.info.id, || self.inventory_now())
+    }
+
+    fn inventory_now(&self) -> Result<(ProviderSnapshot, RatingSeed<'_>), Error> {
         let mut conn = self.inner.readers.first();
         let tx = conn.transaction()?;
         let version = tx.query_row("PRAGMA main.data_version", [], |r| r.get(0))?;
@@ -263,6 +268,14 @@ impl Library {
         &self,
         since: ChangeCursor,
         counted: impl Fn(&BTreeSet<String>) -> bool,
+    ) -> Result<ProviderRead, Error> {
+        crate::capture_move::barrier::read(&self.inner.info.id, || self.read_since(since, &counted))
+    }
+
+    fn read_since(
+        &self,
+        since: ChangeCursor,
+        counted: &impl Fn(&BTreeSet<String>) -> bool,
     ) -> Result<ProviderRead, Error> {
         let mut conn = self.inner.readers.get();
         let tx = conn.transaction()?;

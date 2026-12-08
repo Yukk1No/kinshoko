@@ -29,6 +29,7 @@ mod collect;
 mod collection;
 mod commit;
 mod links;
+mod moved;
 mod open;
 mod thumbs;
 mod undo;

@@ -61,6 +61,12 @@ pub enum GroupError {
     },
     /// 资料库读写失败。
     Library(Box<Failure>),
+    /// 这张参考图正在换位置（#149）：不能再加进参考组或钉出来。
+    Moving,
+    /// 核对引用时有参考组读不懂（#149）：不能确认它没有用到那张图。
+    Unreadable { name: String, cause: Box<Failure> },
+    /// 回收位置里的参考组文件名与它记的身份不符（#149）。
+    FileMismatch,
 }
 
 impl GroupError {
@@ -116,6 +122,11 @@ impl fmt::Display for GroupError {
                 done + 1
             ),
             GroupError::Library(why) => write!(f, "{why}"),
+            GroupError::Moving => write!(f, "这张参考图正在换位置，不能再加进参考组"),
+            GroupError::Unreadable { name, cause } => {
+                write!(f, "参考组文件已损坏：无法核对参考组“{name}”：{cause}")
+            }
+            GroupError::FileMismatch => write!(f, "参考组文件已损坏：文件名与参考组身份不符"),
         }
     }
 }

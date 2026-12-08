@@ -413,7 +413,10 @@ impl Worker {
             }
         };
         match written {
-            Ok(()) | Err(LibraryError::UnknownImage) => true,
+            // 换位置正锁着这张图（#149）：跳过，移动做完后再打。
+            Ok(()) | Err(LibraryError::UnknownImage) | Err(LibraryError::CaptureMoveConflict) => {
+                true
+            }
             Err(e) => {
                 self.fail(Fault::WriteFailed(e));
                 false

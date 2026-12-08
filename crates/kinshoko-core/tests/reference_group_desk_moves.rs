@@ -483,3 +483,24 @@ fn undoing_twice_does_not_put_members_back_twice() {
     t.desk.flush().unwrap();
     assert_eq!(reread(&t, &id).members.len(), 2);
 }
+
+#[test]
+fn a_prune_holds_for_undo_only_the_members_it_removed() {
+    let mut t = TestDesk::new();
+    t.pin_reference("kept", 10);
+    let gone = t.pin_reference("gone", 20);
+    let id = t.desk_id();
+    t.desk.close(&gone.id, &mut t.history);
+    t.desk.flush().unwrap();
+    let pruned = t.desk.prune_unpinned(&id).unwrap().expect("有已关闭的");
+
+    let image = |name: &str| kinshoko_core::desktop::CollectedCapture {
+        library_id: "lib".into(),
+        image_id: format!("img-{name}"),
+    };
+    assert!(pruned.references(&image("gone")), "撤销会放回移出的那张");
+    assert!(
+        !pruned.references(&image("kept")),
+        "留在组里的那张撤销不碰：不算撤销还留着它"
+    );
+}

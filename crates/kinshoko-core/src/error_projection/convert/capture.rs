@@ -1,5 +1,6 @@
 //! 截图历史、拖入图片与剪贴板图片的失败换成错误代码（#878，#879）。
 
+use crate::capture_move::{CaptureMoveError, MovePending};
 use crate::desktop::HistoryError;
 use crate::error_projection::ErrorKind;
 use crate::library::{ClipboardImageError, DroppedImageError};
@@ -12,6 +13,18 @@ project_error!(HistoryError as E {
         E::NotAccepted => Self::CollectFailed { cause: Box::new(Self::CaptureNotAccepted) },
         E::RequestReused => Self::SaveTargetMismatch,
     }
+});
+
+project_error!(CaptureMoveError as E {
+    unit { Conflict => CaptureMoveConflict }
+    detail { Io => CaptureIo }
+    forward { Library, Groups, History }
+    map { E::Unavailable(failure) => failure.kind }
+});
+
+project_error!(MovePending as E {
+    unit { UnknownJournal => CaptureMovePending }
+    map { E::Stalled(_) => Self::CaptureMovePending }
 });
 
 project_error!(DroppedImageError as E {

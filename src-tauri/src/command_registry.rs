@@ -233,6 +233,7 @@ macro_rules! command_registry {
             history_commands::capture_history,
             collect_commands::collect_capture,
             collect_commands::collect_captures,
+            move_commands::move_collected_capture,
             take_collection_request,
             delete_capture,
             history_commands::delete_captures,

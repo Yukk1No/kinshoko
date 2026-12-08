@@ -295,6 +295,8 @@ fn install_projections(tx: &rusqlite::Transaction<'_>) -> Result<(), Error> {
     }
     // #149：截图收藏的放置记录，加表不影响旧版本读写。
     tx.execute_batch(super::placement::SCHEMA)?;
+    // #149：换位置的准备行、资源预留与已应用标记。
+    tx.execute_batch(super::capture_move::SCHEMA)?;
     install_catalog_input_revision(tx)?;
     super::provider_text::index_writer(tx)?;
     // Same contract as 1037. Reinstalling a lost trigger also writes a barrier row, so no

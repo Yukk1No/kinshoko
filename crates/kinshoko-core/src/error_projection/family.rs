@@ -81,6 +81,7 @@ impl ErrorKind {
                 TagNamesSafeModeChanged, NameMigrationSafeModeChanged, CaptureSessionExpired,
                 CaptureSourceClosed, CaptureSafeModeChanged, CaptureMainWindowRebuilt,
                 PinClosed, PinCaptureGone, OriginalChangedDuringImport, CaptureUndoExpired,
+                CaptureMoveConflict,
             ],
             NotFound false => [
                 UnknownImage, UnknownFolder, UnknownTag, UnknownTagGroup, UnknownEagleSource,
@@ -94,7 +95,7 @@ impl ErrorKind {
             Permission false => [LibraryReadOnly, DestinationRevoked, PinLocked, PinVeiledNoCopy],
             Unavailable true => [
                 FolderReceivingImport, OrganizeTimedOut, LibraryUnavailable, BackupTargetUnavailable,
-                NoAvailableSaveDestination,
+                NoAvailableSaveDestination, CaptureMovePending,
                 ShortcutUnavailable, ReferenceGroupsNotReady, UpdateCheckFailed, BackupRunning,
                 BackupOrRestoreRunning, CaptureSourceMoving, ClipboardOpenFailed, DownloadFailed,
                 DownloadInterrupted, DownloadIncomplete,

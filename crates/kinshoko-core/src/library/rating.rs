@@ -321,6 +321,9 @@ pub(super) fn commit_tagging_result(
     let scope = inner.safe().scope;
     let translations = inner.translations();
     inner.commit(move |tx, effects| {
+        // 截图收藏换位置正锁着这张图（#149）：分级已随图抄到目标库，这时改它会让两边不一致。
+        // 不收这次结果，移动做完后这张图（或目标库那张）再打标。
+        super::capture_move::require_unreserved(tx, std::slice::from_ref(&id))?;
         effects.images([id.clone()]);
         effects.vocabulary();
         tags::replace_source_tags_in(tx, &translations, &source, &id, &result.tags)?;

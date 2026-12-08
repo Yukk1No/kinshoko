@@ -29,6 +29,21 @@ fn with_fixed_library<R: Runtime, T>(
     action(library)
 }
 
+/// 截图收藏换位置（#149）取一个资料库：在切换锁下短取登记表，交回按登记身份核对过的独立句柄。
+/// 不在调用方的任何锁里调用。
+pub fn library_for_move<R: Runtime>(
+    app: &AppHandle<R>,
+    library_id: &str,
+) -> Result<Arc<Library>, CommandError> {
+    fixed_library(
+        app,
+        &SaveDestination {
+            library_id: library_id.to_owned(),
+            folder_id: None,
+        },
+    )
+}
+
 /// 截图收藏固定一次目标（#149）：显式目标只核对，缺省按截图收藏的记忆与登记顺序解析。
 /// 与 [`with_fixed_library`] 同样在切换锁下短取登记表，交回按身份核对过的独立句柄。
 pub fn fixed_capture_destination<R: Runtime>(

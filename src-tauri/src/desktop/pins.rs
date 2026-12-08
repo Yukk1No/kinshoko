@@ -309,7 +309,7 @@ pub(super) fn recall_open(app: &AppHandle, pin: &str) {
 
 /// 应用壳设置在桌面插件之后才装好：恢复钉图前等它一会儿，免得钉图的外观（增强钉图边缘）按“没设置”
 /// 定下。最多等 10 秒。
-fn wait_for_shell_settings(app: &AppHandle) {
+pub(super) fn wait_for_shell_settings(app: &AppHandle) {
     let started = Instant::now();
     while app.try_state::<crate::shell::ShellState>().is_none()
         && started.elapsed() < std::time::Duration::from_secs(10)

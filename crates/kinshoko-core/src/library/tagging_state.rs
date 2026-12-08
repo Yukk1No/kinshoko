@@ -71,6 +71,8 @@ pub(super) fn images_to_tag(
         "SELECT i.id FROM image i
          WHERE i.deleted_at IS NULL AND NOT EXISTS (
             SELECT 1 FROM tagging_state s WHERE s.image_id = i.id AND s.source = ?1)
+           AND NOT EXISTS (
+            SELECT 1 FROM capture_move m WHERE m.image_id = i.id AND m.phase <> 'applied')
          ORDER BY i.seq DESC LIMIT ?2",
     )?;
     let ids = stmt
@@ -84,7 +86,9 @@ pub(super) fn count_images_to_tag(inner: &Inner, source: &FactSource) -> Result<
     let count = conn.query_row(
         "SELECT COUNT(*) FROM image i
          WHERE i.deleted_at IS NULL AND NOT EXISTS (
-            SELECT 1 FROM tagging_state s WHERE s.image_id = i.id AND s.source = ?1)",
+            SELECT 1 FROM tagging_state s WHERE s.image_id = i.id AND s.source = ?1)
+           AND NOT EXISTS (
+            SELECT 1 FROM capture_move m WHERE m.image_id = i.id AND m.phase <> 'applied')",
         [source.as_str()],
         |r| r.get(0),
     )?;

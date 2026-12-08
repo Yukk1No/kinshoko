@@ -52,6 +52,10 @@ name = "import_crash"
 path = "tests/import_crash.rs"
 
 [[test]]
+name = "capture_move"
+path = "tests/capture_move.rs"
+
+[[test]]
 name = "legacy_name_migration"
 path = "tests/legacy_name_migration.rs"
 

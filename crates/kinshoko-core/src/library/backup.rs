@@ -185,6 +185,8 @@ fn leases() -> &'static Mutex<HashMap<String, usize>> {
 
 impl OriginalsLease {
     fn take(library_id: &str) -> OriginalsLease {
+        // 换位置正在发布（#149）：等它做完再复制，快照里不会只有一半。
+        crate::capture_move::barrier::settle(library_id);
         *leases()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -307,6 +309,9 @@ impl Library {
                 "UPDATE library SET id = ?1, name = ?2",
                 params![uuid::Uuid::new_v4().simple().to_string(), name],
             )?;
+            // 换位置的准备行属于原设备上那次移动的日志：恢复出的是另一个资料库，留着会一直挡住
+            // 那张图的编辑与同内容导入（#149）。
+            tx.execute("DELETE FROM capture_move", [])?;
             tx.execute(
                 "INSERT INTO restore_provenance (old_library_id, backup_id, restored_at)
                  VALUES (?1, ?2, ?3)",

@@ -23,6 +23,7 @@ mod collected;
 mod copies;
 mod lists;
 mod migrate;
+mod moved;
 mod moves;
 mod naming;
 mod opening;
@@ -44,6 +45,7 @@ use crate::error_projection::ErrorKind;
 pub use lists::{DeskLists, OLDER_AFTER_MS};
 use state::{DeskFile, Loaded};
 
+pub use moved::DeskSwap;
 pub use moves::{Pruned, Split};
 
 /// 换了一桌（切换、新建、删除桌面上那个、加进上一组）：先关掉 `closed`，再钉出 `opened`。
@@ -155,7 +157,17 @@ impl Desk {
         let member_id = new_id();
         let mut copy = None;
         let mut member = match pin.capture_id() {
-            None => GroupMember::from_pin(member_id.clone(), &pin).ok_or(GroupError::NoMembers)?,
+            None => {
+                if let crate::desktop::PinContent::Reference {
+                    library_id,
+                    image_id,
+                    ..
+                } = &pin.content
+                {
+                    crate::capture_move::moving::check_source(library_id, image_id)?;
+                }
+                GroupMember::from_pin(member_id.clone(), &pin).ok_or(GroupError::NoMembers)?
+            }
             Some(capture_id) => {
                 let capture = history.group_capture(capture_id).ok_or_else(|| {
                     GroupError::invalid(ErrorKind::MemberCaptureMissing, "截图已不在截图历史中")

@@ -420,3 +420,72 @@ fn a_batch_relinks_each_capture_and_only_a_fully_relinked_one_is_complete() {
     assert_eq!(desk.history.linked_members(&second.id), vec![member(&b)]);
     make_readable(&b_file, &bytes);
 }
+
+/// 换位置（#149 PR 4）：首次收藏改连成的成员按「仍指着旧图 → 改指新图」条件替换，布局与保存时间不变；
+/// 回收位置里的参考组照改；已改过的不再改，改指别处的不动。
+#[test]
+fn a_moved_collection_swaps_only_members_still_pointing_at_the_old_image() {
+    let mut desk = Desk::new();
+    let entry = desk.history.add(&shot(30)).unwrap();
+    let live = desk.keep_in_new_group("在桌上", &entry.id);
+    let trashed = desk.keep_in_new_group("在回收位置", &entry.id);
+    let (old, report) = desk.collect(&entry.id);
+    assert_eq!(report.relinked.len(), 2);
+    desk.groups.trash(&trashed.id).unwrap();
+    let mut refs = desk.groups.library_references(&old).unwrap();
+    refs.sort_by(|a, b| a.group_id.cmp(&b.group_id));
+    let mut expected = vec![member(&live), member(&trashed)];
+    expected.sort_by(|a, b| a.group_id.cmp(&b.group_id));
+    assert_eq!(refs, expected, "回收位置里的也算引用");
+
+    let new = CollectedCapture {
+        library_id: "另一个库".into(),
+        image_id: "新图".into(),
+    };
+    let before = desk.groups.get(&live.id).unwrap();
+    use kinshoko_core::reference_groups::SourceSwap;
+    assert_eq!(
+        desk.groups
+            .swap_library_source(&member(&live), &old, &new)
+            .unwrap(),
+        SourceSwap::Replaced
+    );
+    let after = desk.groups.get(&live.id).unwrap();
+    assert_eq!(after.updated_at, before.updated_at, "保存时间不变");
+    assert_eq!(after.members[0].placement, before.members[0].placement);
+    assert_eq!(after.members[0].crop, before.members[0].crop);
+    assert_eq!(
+        after.members[0].source.library_image(),
+        Some(("另一个库", "新图"))
+    );
+    assert_eq!(
+        desk.groups
+            .swap_library_source(&member(&live), &old, &new)
+            .unwrap(),
+        SourceSwap::AlreadyNew
+    );
+    assert_eq!(
+        desk.groups
+            .swap_library_source(&member(&trashed), &old, &new)
+            .unwrap(),
+        SourceSwap::Replaced
+    );
+    desk.groups.untrash(&trashed.id).unwrap();
+    assert_eq!(
+        desk.source(&trashed).library_image(),
+        Some(("另一个库", "新图")),
+        "撤销删除后指着新图"
+    );
+    // 已改指别处的成员（这里是新图之外的第三张）不动。
+    let elsewhere = CollectedCapture {
+        library_id: "第三个库".into(),
+        image_id: "别的图".into(),
+    };
+    assert_eq!(
+        desk.groups
+            .swap_library_source(&member(&live), &old, &elsewhere)
+            .unwrap(),
+        SourceSwap::Gone
+    );
+    assert!(desk.groups.library_references(&old).unwrap().is_empty());
+}

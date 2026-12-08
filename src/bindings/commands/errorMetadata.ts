@@ -61,6 +61,8 @@ const metadataByCode = {
   captureFileInvalid: { family: "Validation", retryable: false },
   captureIo: { family: "Io", retryable: false },
   captureMainWindowRebuilt: { family: "Stale", retryable: false },
+  captureMoveConflict: { family: "Stale", retryable: false },
+  captureMovePending: { family: "Unavailable", retryable: true },
   captureNotAccepted: { family: "Validation", retryable: false },
   capturePixels: { family: "Internal", retryable: false },
   captureSafeModeChanged: { family: "Stale", retryable: false },

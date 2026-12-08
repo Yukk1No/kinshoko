@@ -59,6 +59,7 @@ project_error!(LibraryError as E {
         LensChanged => LensChanged, OutdatedLibrary => OutdatedLibrary, MergeTargetGone => MergeTargetGone,
         NotInTrash => NotInTrash, DeletePreviewStale => DeletePreviewStale,
         ReadOnlyProvider => LibraryReadOnly, DestinationRevoked => DestinationRevoked,
+        CaptureMoveConflict => CaptureMoveConflict,
     }
     detail { Io => Io, Db => Database, Migration => Migration, Image => ImageDecode, Undecodable => Undecodable }
     boxed_cause {
@@ -120,7 +121,7 @@ project_error!(CatalogError as E {
 });
 
 project_error!(GroupError as E {
-    unit { UnknownGroup => UnknownGroup, InvalidName => InvalidGroupName, NoMembers => GroupNoMembers, NotAPackage => NotAPackage }
+    unit { UnknownGroup => UnknownGroup, InvalidName => InvalidGroupName, NoMembers => GroupNoMembers, NotAPackage => NotAPackage, Moving => CaptureMoveConflict }
     detail { Io => GroupIo }
     map {
         E::UnsupportedVersion(version) => Self::GroupUnsupportedVersion { version },
@@ -131,6 +132,11 @@ project_error!(GroupError as E {
             done, total, number: done + 1, cause: Box::new(cause.kind),
         },
         E::Library(cause) => cause.kind,
+        // 与参考组文件的其他毛病一样归在 GroupInvalid 下（同 usage 与 get 的投影）。
+        E::Unreadable { name, cause } => Self::GroupInvalid {
+            cause: Box::new(Self::GroupUnreadable { name, cause: Box::new(cause.kind) }),
+        },
+        E::FileMismatch => Self::GroupInvalid { cause: Box::new(Self::GroupFileMismatch) },
     }
 });
 
