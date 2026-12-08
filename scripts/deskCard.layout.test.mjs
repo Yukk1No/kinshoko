@@ -87,6 +87,18 @@ function measure(slotWidth) {
       </section>
     </div>
   </section>`;
+  // 全部已关闭：顶上整宽的“全部钉上”，底下成员多到成员区要竖着滚。
+  const allClosed = `<section id="allClosed" class="reference-groups desk-groups">
+    <div class="desk-active-slot">
+      <section class="desk-active-card">
+        <div class="desk-card-body">
+          <button type="button" class="k-btn is-sm is-primary desk-repin-all"><span class="k-label">全部钉上</span></button>
+          <div class="desk-shelf is-flat">${day("12月3日", null)}${day("12月5日", SPLIT.zh)}${day("12月8日", SPLIT.zh)}</div>
+        </div>
+      </section>
+    </div>
+  </section>
+  <button type="button" id="refSm" class="k-btn is-sm is-primary"><span class="k-label">全部钉上</span></button>`;
   const html = `<!doctype html>
 <html>
 <head>
@@ -101,10 +113,19 @@ function measure(slotWidth) {
   ${Object.entries(SPLIT)
     .map(([lang, split]) => `<div class="slot">${card(lang, split)}</div>`)
     .join("")}
+  <div class="slot">${allClosed}</div>
   <pre id="out"></pre>
   <script>
     const result = {};
-    for (const card of document.querySelectorAll(".desk-groups")) {
+    {
+      const body = document.querySelector("#allClosed .desk-card-body");
+      result.repinAll = {
+        height: body.querySelector(".desk-repin-all").getBoundingClientRect().height,
+        expected: document.getElementById("refSm").getBoundingClientRect().height,
+        scrolls: body.scrollHeight > body.clientHeight,
+      };
+    }
+    for (const card of document.querySelectorAll(".desk-groups:not(#allClosed)")) {
       const body = card.querySelector(".desk-card-body");
       result[card.id] = {
         scrollWidth: body.scrollWidth,
@@ -150,4 +171,10 @@ describe.runIf(BROWSER !== null)("reference group card members in Chromium", () 
       }
     });
   }
+
+  it(`keeps the full-height "pin all" button when the member area scrolls (${SIDEBAR_SLOTS.initial}px)`, () => {
+    const { repinAll } = measure(SIDEBAR_SLOTS.initial);
+    expect(repinAll.scrolls, "member area overflows in the fixture").toBe(true);
+    expect(repinAll.height).toBe(repinAll.expected);
+  });
 });
