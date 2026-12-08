@@ -1,7 +1,11 @@
 //! 钉图的缩放、旋转与翻转（#63）：窗口尺寸按物理像素取整，与前端 canvas 的算法一致；
 //! 缩放时锚点（光标或按住的角）不动，旋转时中心不动。
 
-use kinshoko_core::desktop::{MAX_SCALE, MIN_SIDE, PinContent, Placement, SavedPin, ScreenRect};
+use kinshoko_core::desktop::{MAX_SCALE, MIN_SIDE, PinContent, Placement, SavedPin};
+
+#[path = "support/screen.rs"]
+mod screen;
+use screen::rect;
 
 fn pin(width: u32, height: u32, x: i32, y: i32) -> SavedPin {
     SavedPin {
@@ -20,15 +24,6 @@ fn pin(width: u32, height: u32, x: i32, y: i32) -> SavedPin {
         opacity: 1.0,
         locked: false,
         member: None,
-    }
-}
-
-fn rect(x: i32, y: i32, width: u32, height: u32) -> ScreenRect {
-    ScreenRect {
-        x,
-        y,
-        width,
-        height,
     }
 }
 

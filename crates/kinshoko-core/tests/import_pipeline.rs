@@ -11,8 +11,8 @@ use image::{Rgba, RgbaImage};
 use kinshoko_core::approx::BuiltinApproxTable;
 use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{
-    BrowseQuery, ContentRating, ImageEdit, ImportOutcome, ImportSource, LibraryEvent, SafeMode,
-    SafeModeScope, TagTranslations,
+    BrowseQuery, ContentRating, ImportOutcome, ImportSource, LibraryEvent, SafeMode, SafeModeScope,
+    TagTranslations,
 };
 use kinshoko_core::safe_mode::LensStale;
 use kinshoko_core::search::CatalogSearch;
@@ -22,7 +22,7 @@ use kinshoko_core::{Library, VisibilityPermit, WorkspaceSession};
 
 #[path = "support/library.rs"]
 mod support_library;
-use support_library::write_png;
+use support_library::{set_rating as rate, write_png};
 
 fn browse(library: &Library) -> Vec<kinshoko_core::library::ImageCard> {
     library
@@ -320,13 +320,6 @@ impl PreviewFixture {
         self.session.configure_library(&library);
         library
     }
-}
-
-fn rate(library: &Library, id: &str, rating: ContentRating) {
-    library.set_safe_mode(false);
-    library
-        .edit(&[id.to_owned()], &[ImageEdit::SetRating { rating }])
-        .unwrap();
 }
 
 #[test]

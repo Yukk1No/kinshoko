@@ -2,46 +2,22 @@
 //! 按来源分层写入与 `vocabulary()`。用临时目录里的真库；库内遗留分组行按旧格式直接写入 SQLite，
 //! 其余动作经 `Library` 的对外接口。
 
-use std::path::Path;
-
-use image::RgbaImage;
 use kinshoko_core::Library;
 use kinshoko_core::library::{
-    Error, FactSource, ImageTags, ImportOutcome, ImportSource, LibraryEvent, LocalizedName,
-    SourceTag, TagAlias, TagEdit, TagNamespace, TagOrigin, TagRef, TagTranslation, TagTranslations,
+    Error, FactSource, ImageTags, LibraryEvent, LocalizedName, SourceTag, TagAlias, TagEdit,
+    TagNamespace, TagOrigin, TagRef, TagTranslation, TagTranslations,
 };
 
 const ZH: &str = "zh-CN";
 
 use crate::legacy_tag_groups::insert_tag_group;
 
+#[path = "support/library.rs"]
+mod support_library;
+use support_library::library_with_images;
+
 #[path = "tags/groups.rs"]
 mod groups;
-
-/// 建库并导入 `n` 张内容不同的图，返回资料库与参考图 id。
-fn library_with_images(dir: &Path, n: u8) -> (Library, Vec<String>) {
-    let library = Library::create(&dir.join("lib"), "库").unwrap();
-    let paths: Vec<_> = (0..n)
-        .map(|i| {
-            let path = dir.join(format!("in/{i}.png"));
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            RgbaImage::from_fn(4, 4, |x, y| image::Rgba([i, x as u8, y as u8, 255]))
-                .save(&path)
-                .unwrap();
-            path
-        })
-        .collect();
-    let report = library.import(ImportSource { paths }).wait();
-    let ids = report
-        .items
-        .into_iter()
-        .map(|item| match item.outcome {
-            ImportOutcome::Imported { image_id } => image_id,
-            other => panic!("未导入：{other:?}"),
-        })
-        .collect();
-    (library, ids)
-}
 
 fn named(namespace: TagNamespace, name: &str) -> TagRef {
     TagRef::Named {

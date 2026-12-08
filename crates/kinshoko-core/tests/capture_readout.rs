@@ -6,14 +6,9 @@ use kinshoko_core::desktop::{
 };
 use kinshoko_core::library::ReferenceImage;
 
-fn rect(x: i32, y: i32, width: u32, height: u32) -> ScreenRect {
-    ScreenRect {
-        x,
-        y,
-        width,
-        height,
-    }
-}
+#[path = "support/screen.rs"]
+mod screen;
+use screen::rect;
 
 /// 2400×1600 的原图在屏幕 (100, 50) 处缩小显示为 600×400：一个屏幕像素是 4 个原始像素。
 fn surface(id: &str, shown: ScreenRect, placement: Placement) -> CaptureSurface {

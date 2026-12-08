@@ -3,36 +3,18 @@
 
 #[path = "support/desk.rs"]
 mod desk;
+use desk::assert_matches;
 #[path = "support/group_fixture.rs"]
 mod group_fixture;
 
 use desk::{TestDesk, capture_pin, reference_pin, shot};
 use group_fixture::GroupFixture;
-use kinshoko_core::desktop::SavedPin;
-use kinshoko_core::reference_groups::{GroupMember, ReferenceGroup};
+use kinshoko_core::reference_groups::ReferenceGroup;
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
 fn reread(t: &TestDesk, id: &str) -> ReferenceGroup {
     t.groups().get(id).unwrap()
-}
-
-/// 不变量 2：钉图与钉着的成员一一对应，摆放相同。
-fn assert_matches(pins: &[SavedPin], group: &ReferenceGroup) {
-    let pinned: Vec<&GroupMember> = group.members.iter().filter(|m| m.pinned).collect();
-    assert_eq!(pins.len(), pinned.len(), "钉图与钉着的成员一样多");
-    for pin in pins {
-        let member = pin.member.as_ref().expect("钉图记着成员");
-        assert_eq!(member.group_id, group.id);
-        let m = pinned
-            .iter()
-            .find(|m| m.id == member.member_id)
-            .expect("成员在参考组里，钉着");
-        assert_eq!(m.crop, pin.crop);
-        assert_eq!(m.placement, pin.placement);
-        assert_eq!(m.opacity, pin.opacity);
-        assert_eq!(m.locked, pin.locked);
-    }
 }
 
 fn ids(list: &[kinshoko_core::reference_groups::GroupSummary]) -> Vec<String> {

@@ -98,3 +98,23 @@ pub fn build(root: &Path, version: &str, n: usize) -> EagleFixture {
     write_json(&root.join("mtime.json"), &json!({"all": 0}));
     fixture
 }
+
+/// 导入一个 Eagle 资料库，返回导入或合并进来的参考图 id。
+#[allow(dead_code)]
+pub fn import_fixture(library: &kinshoko_core::Library, fixture: &EagleFixture) -> Vec<String> {
+    use kinshoko_core::library::{ImportOutcome, ImportSource};
+    library
+        .import(ImportSource {
+            paths: vec![fixture.root.clone()],
+        })
+        .wait()
+        .items
+        .into_iter()
+        .filter_map(|item| match item.outcome {
+            ImportOutcome::Imported { image_id } | ImportOutcome::Merged { image_id } => {
+                Some(image_id)
+            }
+            _ => None,
+        })
+        .collect()
+}
