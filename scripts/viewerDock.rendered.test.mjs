@@ -33,6 +33,28 @@ const cases = [
   { label: "1440 × 800 at 200%", width: 1440, scale: 2, stageWidth: 336, visible: controls },
   { label: "1024 × 800 at 100%", width: 1024, scale: 1, stageWidth: 688, visible: controls },
 ];
+const navigationCases = [
+  [640, 96],
+  [704, 112],
+  [768, 128],
+  [824, 142],
+  [872, 154],
+  [960, 176],
+  [1040, 196],
+  [1140, 221],
+  [1180, 231],
+  [1260, 251],
+  [1600, 440],
+].flatMap(([width, stageWidth]) =>
+  ["short", "long"].map((navigation) => ({
+    label: `${width} × 800 at 200% (${navigation})`,
+    width,
+    stageWidth,
+    scale: 2,
+    navigation,
+  })),
+);
+const allCases = [...cases, ...navigationCases];
 
 async function render() {
   const bundle = await build({
@@ -52,8 +74,9 @@ async function render() {
     @layer tokens { ${css("src/styles/tokens.css")} ${css("src/styles/tokens-materials.css")} }
     @layer base { ${css("src/styles/base.css")} }
     @layer ui { ${css("src/ui/ui.css")} ${css("src/ui/ui-dock.css")} ${css("src/ui/menu.css")} }
-    @layer feature { ${css("src/viewer/viewer.css")} }
+    @layer feature { ${css("src/shell/frame.css")} ${css("src/viewer/viewer.css")} }
     #fixture { position: absolute; top: 54px; bottom: 4px; left: 56px; overflow: hidden; }
+    #details { position: absolute; top: 54px; bottom: 4px; right: 8px; z-index: 30; }
     </style>`;
   const html = `<!doctype html><meta charset="utf-8">
     <pre id="geometry">null</pre>
@@ -66,7 +89,7 @@ async function render() {
         document.getElementById("geometry").textContent = JSON.stringify(results);
       });
     </script>
-    ${cases
+    ${allCases
       .map(
         ({ width, scale }, index) =>
           `<iframe style="border:0; width:${width / scale}px; height:${800 / scale}px" src="case-${index}.html"></iframe>`,
@@ -75,10 +98,12 @@ async function render() {
   const profile = mkdtempSync(join(tmpdir(), "kinshoko-viewer-dock-"));
   try {
     const fixture = join(profile, "viewer.html");
-    cases.forEach(({ stageWidth }, index) =>
+    allCases.forEach(({ width, scale, stageWidth, navigation }, index) =>
       writeFileSync(
         join(profile, `case-${index}.html`),
-        `<!doctype html><meta charset="utf-8">${styles}<div id="fixture" style="width:${stageWidth}px"></div>
+        `<!doctype html><meta charset="utf-8">${styles}
+        <div id="fixture"${navigation ? ` class="app-main main" data-counter="${navigation}"` : ""} style="width:${stageWidth}px"></div>
+        ${navigation ? `<aside id="details" style="width:${width / scale - stageWidth - 72}px"></aside>` : ""}
         <script>addEventListener("error", ({ message }) => parent.postMessage({ error: message }, "*"));</script>
         <script>${script}</script>`,
       ),
@@ -101,7 +126,7 @@ async function render() {
       { encoding: "utf8", timeout: 45000 },
     );
     const results = JSON.parse(dom.match(/<pre id="geometry">(.*?)<\/pre>/)?.[1] ?? "null");
-    if (!results || results.filter(Boolean).length !== cases.length)
+    if (!results || results.filter(Boolean).length !== allCases.length)
       throw new Error("Incomplete viewer geometry results");
     if (results.some((result) => result.error)) throw new Error(JSON.stringify(results.map((result) => result.error)));
     return results;
@@ -116,6 +141,44 @@ async function render() {
 
 describe.skipIf(!browser)("viewer dock rendered geometry", () => {
   let measurements;
+  it.each(navigationCases)("keeps each counter number on one line at $label", { timeout: 60000 }, async (entry) => {
+    measurements ??= render();
+    const { counter } = (await measurements)[allCases.indexOf(entry)];
+    const values = entry.navigation === "long" ? ["23,456", "100,000"] : ["2", "3"];
+    expect(counter).toEqual(values.map((value) => ({ value, lines: 1, inside: true })));
+  });
+  it.each(navigationCases)(
+    "hides title stubs and fits the counter on its row at $label",
+    { timeout: 60000 },
+    async (entry) => {
+      measurements ??= render();
+      const { bar } = (await measurements)[allCases.indexOf(entry)];
+      if (bar.title.visible)
+        expect(bar.title.width, "visible title width").toBeGreaterThanOrEqual(bar.title.minimum - 1);
+      if (bar.counterWidth <= bar.rowCapacity + 1) expect(bar.lines, "counter lines").toBe(1);
+      const center = ({ top, bottom }) => (top + bottom) / 2;
+      expect(center(bar.counter), "counter centered on Back's row").toBeCloseTo(center(bar.back), 0);
+      if (bar.arrows.top >= bar.back.bottom) expect(bar.arrows.top).toBeGreaterThanOrEqual(bar.counter.bottom);
+      else expect(center(bar.arrows), "arrows on the first row").toBeCloseTo(center(bar.back), 0);
+      if (bar.counterWidth > bar.oneRowCapacity + 1)
+        expect(bar.arrows.top, "arrows on a second row when they cannot fit beside the counter").toBeGreaterThanOrEqual(
+          bar.back.bottom,
+        );
+      if (entry.stageWidth === 440) {
+        expect(bar.title.visible).toBe(true);
+        expect(bar.title.width).toBeGreaterThanOrEqual(bar.title.fullWidth - 1);
+        expect(bar.arrows.top).toBeLessThan(bar.back.bottom);
+      }
+    },
+  );
+  it.each(navigationCases)("keeps both arrows clickable at $label", { timeout: 60000 }, async (entry) => {
+    measurements ??= render();
+    const { arrows } = (await measurements)[allCases.indexOf(entry)];
+    expect(arrows).toEqual([
+      { inside: true, clickable: true },
+      { inside: true, clickable: true },
+    ]);
+  });
   it.each(cases)(
     "contains one row and any open menus at $label",
     { timeout: 60000 },

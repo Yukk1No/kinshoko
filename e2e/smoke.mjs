@@ -16,6 +16,7 @@ import { deflateSync } from "node:zlib";
 import { diagnosticsLayout, diagnosticsLayoutCases } from "./lib/diagnostics-layout.mjs";
 import { createDriver } from "./lib/driver.mjs";
 import { chunk } from "./lib/fixtures.mjs";
+import { viewerNavigation } from "./lib/viewer-navigation.mjs";
 
 const [, , appArg, edgeDriverArg] = process.argv;
 if (!appArg) {
@@ -375,6 +376,8 @@ try {
     isDeepStrictEqual(layout, diagnosticsLayoutCases),
     `诊断版本与状态按宽度并排或换行：${JSON.stringify(layout)}`,
   );
+
+  await viewerNavigation({ session, wd, until, assert, elementKey: ELEMENT });
   await session.close();
   session = null;
   result.status = "passed";
