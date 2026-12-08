@@ -374,16 +374,13 @@ export function CaptureHistoryPanel({
       </ContextMenu.Trigger>
       <CaptureMenu target={menuTarget} actions={menuActions} />
       {collecting.dialogs}
-      {previewed && (
-        <CapturePreview
-          key={previewed.id}
-          entry={previewed}
-          onBack={() => togglePreview(null)}
-          onPin={() => actions.pin(previewed.id, "recallOrPin")}
-          onCopy={() => actions.copy(previewed.id)}
-          onDelete={() => removeMany([previewed.id])}
-        />
-      )}
+      <CapturePreview
+        entry={previewed}
+        onBack={() => togglePreview(null)}
+        onPin={(shown) => actions.pin(shown.id, "recallOrPin")}
+        onCopy={(shown) => actions.copy(shown.id)}
+        onDelete={(shown) => removeMany([shown.id])}
+      />
     </ContextMenu.Root>
   );
 }

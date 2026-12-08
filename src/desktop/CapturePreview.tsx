@@ -7,6 +7,8 @@ import { captureUrl } from "../ipc";
 import type { DockItem } from "../ui/Dock";
 import { MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
 import { useViewerStage } from "../viewer/useViewerStage";
+import { ViewerLayer } from "../viewer/ViewerLayer";
+import type { LocateTile } from "../viewer/tileAnchor";
 import { OneToOne, runViewerTool, viewerGroundItems, viewerViewItems } from "../viewer/ViewerParts";
 import { ViewerShell } from "../viewer/ViewerShell";
 import { captureTime } from "./captureGallery";
@@ -18,8 +20,11 @@ import { captureTime } from "./captureGallery";
 export const CapturePreviewHost = createContext<HTMLElement | null>(null);
 
 /**
- * 截图的大图（#149）：共用查看器外壳（`ViewerShell`）的截图 Adapter。不必先钉到桌面就能看清细节；
+ * 截图的大图（#149）：共用查看器外壳（`ViewerShell`）的截图 Adapter，放在查看器层里（#1108）。不必先钉到桌面就能看清细节；
  * 缩放、平移、翻转、背景与 Esc 同图片页。Space 再按一次也收起，焦点回到原来那张卡片（由面板负责）。
+ *
+ * 开合淡入淡出，不从侧栏的截图飞出：截图在左边那张纸上、大图在主区，跨纸飞会被裁切，侧栏缩略图又是裁过的（#1103）。
+ * 关上后（`entry` 变 null）查看器留到淡出结束；删掉正在看的那张时当场收掉。
  */
 export function CapturePreview({
   entry,
@@ -28,19 +33,33 @@ export function CapturePreview({
   onCopy,
   onDelete,
 }: {
-  entry: CaptureEntry;
+  entry: CaptureEntry | null;
   onBack: () => void;
-  onPin: () => void;
-  onCopy: () => void;
-  onDelete: () => void;
+  onPin: (entry: CaptureEntry) => void;
+  onCopy: (entry: CaptureEntry) => void;
+  onDelete: (entry: CaptureEntry) => void;
 }) {
   const host = useContext(CapturePreviewHost);
   if (!host) return null;
   return createPortal(
-    <CaptureViewer entry={entry} onBack={onBack} onPin={onPin} onCopy={onCopy} onDelete={onDelete} />,
+    <ViewerLayer opened={entry} locate={noTile}>
+      {(shown) => (
+        // 换一张截图时整个换新：缩放、翻转回到默认，焦点落进新的一张。
+        <CaptureViewer
+          key={shown.id}
+          entry={shown}
+          onBack={onBack}
+          onPin={() => onPin(shown)}
+          onCopy={() => onCopy(shown)}
+          onDelete={() => onDelete(shown)}
+        />
+      )}
+    </ViewerLayer>,
     host,
   );
 }
+
+const noTile: LocateTile = () => null;
 
 function CaptureViewer({
   entry,
@@ -57,7 +76,7 @@ function CaptureViewer({
 }) {
   const { t } = useTranslation(["desktop", "viewer"]);
   const natural = { width: Math.max(1, entry.width), height: Math.max(1, entry.height) };
-  // 换一张截图时面板整个换新（key），这里不用另外复位。
+  // 换一张截图时整个换新（key），这里不用另外复位。
   const viewerStage = useViewerStage({ natural, itemKey: entry.id });
   const { geometry, background, setBackground } = viewerStage;
   const { viewport, flipped, toggleFlip, reset } = geometry;
@@ -93,14 +112,14 @@ function CaptureViewer({
       className="capture-viewer"
       name={captureTime(entry.createdAt)}
       onBack={onBack}
-      onKey={(action, e) => {
+      onKey={(action, e, back) => {
         // 查看器里的按键：Space 收起（与打开同一个键），Enter 钉住，Ctrl C 复制，Delete 删除。
         // 焦点在返回、Dock 等按钮上时，Enter 与 Space 留给按钮本身。
         const onControl = e.target instanceof Element && !!e.target.closest("button, a[href], input, [role='button']");
         if ((e.key === " " || e.key === "Enter") && onControl) return false;
         if (e.key === " " || e.key === "Enter" || e.key === "Delete") {
           e.preventDefault();
-          if (e.key === " ") onBack();
+          if (e.key === " ") back();
           else run(e.key === "Enter" ? "pin" : "delete");
           return true;
         }
