@@ -6,11 +6,6 @@
   display: contents;
 }
 
-/* 查看器打开时淡入（同图片页找不到起飞卡片时的淡入）。 */
-.pw-viewer {
-  animation: viewer-enter var(--t-slow) var(--ease) both;
-}
-
 /* 已在 pixiv 收藏：按下的心形把路径填实（Kubai 的线性心形把填充写在路径上）。 */
 .pw-viewer-heart.is-on path {
   fill: currentColor;

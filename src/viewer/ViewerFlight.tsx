@@ -199,11 +199,17 @@ export function useViewerFlight<T extends Openable>({
     };
   }, [cardEl]);
 
+  const tileRef = useRef(flying?.cardEl ?? null);
+  tileRef.current = flying?.cardEl ?? null;
   // 飞回途中画师滚动图片墙：落点跟着卡片走，卡片滚出视口就改为淡出。
   const following = stage?.kind === "fly" && stage.direction === "close" && !stage.lost ? stage.card.id : null;
   useEffect(() => {
     if (!following) return;
-    const follow = () => {
+    const follow = (event: Event) => {
+      // 只跟墙的滚动：滚详情面板、侧栏这些不含这一格的区域不算。
+      const scrolled = event.target;
+      const tile = tileRef.current;
+      if (tile && scrolled instanceof Node && scrolled !== document && !scrolled.contains(tile)) return;
       const target = locateRef.current(following);
       setStage((current) => {
         if (current?.kind !== "fly" || current.direction !== "close" || current.lost) return current;
