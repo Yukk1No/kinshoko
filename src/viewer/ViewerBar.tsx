@@ -21,12 +21,51 @@ type Props = {
   dragRegion?: boolean;
 };
 
+function fitViewerBar(bar: HTMLElement, title: HTMLElement, hasTitle: boolean, hasPosition: boolean) {
+  if (!bar.clientWidth) return;
+  bar.removeAttribute("data-nav-wrap");
+  bar.removeAttribute("data-title-collapsed");
+  const titleWidth = title.clientWidth;
+  const minimumTitleWidth = 3 * parseFloat(getComputedStyle(title).fontSize);
+  if (hasTitle && title.scrollWidth > titleWidth && titleWidth < minimumTitleWidth) {
+    bar.setAttribute("data-title-collapsed", "");
+  }
+  if (!hasPosition) return;
+  const last = [...bar.children].findLast((child) => getComputedStyle(child).display !== "none");
+  const contentEnd = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
+  if (last && last.getBoundingClientRect().right > contentEnd + 0.5) {
+    bar.setAttribute("data-nav-wrap", "");
+  }
+}
+
 export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scale, barEnd, dragRegion }: Props) {
   const { t } = useTranslation(["viewer", "common"]);
+  const barRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLSpanElement>(null);
   const previous = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const previousDisabled = !!position && position.index <= 0;
   const nextDisabled = !!position && position.index >= position.total - 1;
+  const counter = position ? `${formatNumber(position.index + 1)} / ${formatNumber(position.total)}` : null;
+
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const title = titleRef.current;
+    if (!bar?.closest(".app-main.main") || !title) return;
+    const fit = () => fitViewerBar(bar, title, !!name, counter !== null);
+    fit();
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
+    observer.observe(bar);
+    for (const child of bar.querySelectorAll(".viewer-back, .viewer-index, .viewer-zoom")) observer.observe(child);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [counter, name]);
 
   useLayoutEffect(() => {
     const root = viewer.current;
@@ -38,7 +77,7 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
   }, [previousDisabled, nextDisabled, viewer]);
 
   return (
-    <header className="viewer-bar" data-tauri-drag-region={dragRegion ? "" : undefined}>
+    <header ref={barRef} className="viewer-bar" data-tauri-drag-region={dragRegion ? "" : undefined}>
       <button
         type="button"
         className="k-btn is-quiet viewer-back"
@@ -50,13 +89,13 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
         <span className="k-label">{t("back")}</span>
       </button>
       <Tip label={name}>
-        <span className="viewer-title">{name}</span>
+        <span ref={titleRef} className="viewer-title">
+          {name}
+        </span>
       </Tip>
       {position && (
         <>
-          <span className="viewer-index">
-            {formatNumber(position.index + 1)} / {formatNumber(position.total)}
-          </span>
+          <span className="viewer-index">{counter}</span>
           <div className="viewer-navigation">
             <Tip label={t("previous")} keys="←">
               <button

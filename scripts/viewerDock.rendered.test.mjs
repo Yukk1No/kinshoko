@@ -34,10 +34,26 @@ const cases = [
   { label: "1024 × 800 at 100%", width: 1024, scale: 1, stageWidth: 688, visible: controls },
 ];
 const navigationCases = [
-  { label: "1140 × 800 at 200%", width: 1140, scale: 2, stageWidth: 221, navigation: true },
-  { label: "872 × 800 at 200%", width: 872, scale: 2, stageWidth: 154, navigation: true },
-  { label: "640 × 800 at 200%", width: 640, scale: 2, stageWidth: 96, navigation: true },
-];
+  [640, 96],
+  [704, 112],
+  [768, 128],
+  [824, 142],
+  [872, 154],
+  [960, 176],
+  [1040, 196],
+  [1140, 221],
+  [1180, 231],
+  [1260, 251],
+  [1600, 440],
+].flatMap(([width, stageWidth]) =>
+  ["short", "long"].map((navigation) => ({
+    label: `${width} × 800 at 200% (${navigation})`,
+    width,
+    stageWidth,
+    scale: 2,
+    navigation,
+  })),
+);
 const allCases = [...cases, ...navigationCases];
 
 async function render() {
@@ -86,7 +102,7 @@ async function render() {
       writeFileSync(
         join(profile, `case-${index}.html`),
         `<!doctype html><meta charset="utf-8">${styles}
-        <div id="fixture"${navigation ? ' class="app-main main"' : ""} style="width:${stageWidth}px"></div>
+        <div id="fixture"${navigation ? ` class="app-main main" data-counter="${navigation}"` : ""} style="width:${stageWidth}px"></div>
         ${navigation ? `<aside id="details" style="width:${width / scale - stageWidth - 72}px"></aside>` : ""}
         <script>addEventListener("error", ({ message }) => parent.postMessage({ error: message }, "*"));</script>
         <script>${script}</script>`,
@@ -128,23 +144,41 @@ describe.skipIf(!browser)("viewer dock rendered geometry", () => {
   it.each(navigationCases)("keeps each counter number on one line at $label", { timeout: 60000 }, async (entry) => {
     measurements ??= render();
     const { counter } = (await measurements)[allCases.indexOf(entry)];
-    expect(counter).toEqual([
-      { value: "23,456", lines: 1, inside: true },
-      { value: "100,000", lines: 1, inside: true },
-    ]);
+    const values = entry.navigation === "long" ? ["23,456", "100,000"] : ["2", "3"];
+    expect(counter).toEqual(values.map((value) => ({ value, lines: 1, inside: true })));
   });
   it.each(navigationCases)(
-    "keeps both arrows clickable with a long counter at $label",
+    "hides title stubs and fits the counter on its row at $label",
     { timeout: 60000 },
     async (entry) => {
       measurements ??= render();
-      const { arrows } = (await measurements)[allCases.indexOf(entry)];
-      expect(arrows).toEqual([
-        { inside: true, clickable: true },
-        { inside: true, clickable: true },
-      ]);
+      const { bar } = (await measurements)[allCases.indexOf(entry)];
+      if (bar.title.visible)
+        expect(bar.title.width, "visible title width").toBeGreaterThanOrEqual(bar.title.minimum - 1);
+      if (bar.counterWidth <= bar.rowCapacity + 1) expect(bar.lines, "counter lines").toBe(1);
+      const center = ({ top, bottom }) => (top + bottom) / 2;
+      expect(center(bar.counter), "counter centered on Back's row").toBeCloseTo(center(bar.back), 0);
+      if (bar.arrows.top >= bar.back.bottom) expect(bar.arrows.top).toBeGreaterThanOrEqual(bar.counter.bottom);
+      else expect(center(bar.arrows), "arrows on the first row").toBeCloseTo(center(bar.back), 0);
+      if (bar.counterWidth > bar.oneRowCapacity + 1)
+        expect(bar.arrows.top, "arrows on a second row when they cannot fit beside the counter").toBeGreaterThanOrEqual(
+          bar.back.bottom,
+        );
+      if (entry.stageWidth === 440) {
+        expect(bar.title.visible).toBe(true);
+        expect(bar.title.width).toBeGreaterThanOrEqual(bar.title.fullWidth - 1);
+        expect(bar.arrows.top).toBeLessThan(bar.back.bottom);
+      }
     },
   );
+  it.each(navigationCases)("keeps both arrows clickable at $label", { timeout: 60000 }, async (entry) => {
+    measurements ??= render();
+    const { arrows } = (await measurements)[allCases.indexOf(entry)];
+    expect(arrows).toEqual([
+      { inside: true, clickable: true },
+      { inside: true, clickable: true },
+    ]);
+  });
   it.each(cases)(
     "contains one row and any open menus at $label",
     { timeout: 60000 },
