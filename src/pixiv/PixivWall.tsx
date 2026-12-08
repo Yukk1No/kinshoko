@@ -6,6 +6,8 @@ import type { PixivWork } from "../bindings/PixivWork";
 import { MasonryWall, type MasonryWallHandle } from "../wall/core";
 import { explicitSelection, useInspectorSlot, useSlotOwner, useWallContextMenu, useWallSelection } from "../wall/kit";
 import { CAP_RATIO, GAP, OVERSCAN, PAD, TARGET } from "../wall/wallShared";
+import { wallTiles } from "../viewer/tileAnchor";
+import { ViewerLayer } from "../viewer/ViewerLayer";
 import { pixivCardAdapter } from "./pixivCardAdapter";
 import type { CompassSelection } from "./compass/types";
 import { pageItemId, type WallSection, withoutExplicit } from "./pixivWallItems";
@@ -18,7 +20,7 @@ import { useFeedbackContext } from "./useFeedback";
 import { usePixivSeal } from "./usePixivSeal";
 import { usePixivSelectionContext } from "./selectionReporting";
 import { usePixivTray } from "./usePixivTray";
-import { usePixivViewing } from "./usePixivViewing";
+import { usePixivViewing, type ViewedPage } from "./usePixivViewing";
 import { type BatchMode, pageCollected } from "./workState";
 import type { FeedInteraction } from "./usePixivFeed";
 
@@ -31,6 +33,9 @@ const NEAR_END = 1200;
 const NOTHING_COLLECTED: CollectedPages = new Map();
 const NOTHING_BUSY: ReadonlySet<string> = new Set();
 const NOTHING_SELECTED: ReadonlySet<string> = new Set();
+
+/** 查看器里的一页，带着它在墙上的格子 id。 */
+type OpenedPage = ViewedPage & { id: string };
 
 /**
  * 应用内浏览的墙（#733）：共用图片墙（`MasonryWall`）的一个 Adapter。选择、方向键、双击、Ctrl / Shift / Ctrl+A、
@@ -125,7 +130,14 @@ export function PixivWall({
   });
   const { openWork, current: viewed } = viewing;
   viewerOpen.current = viewed !== null;
-  useInspectorSlot(inspector?.reportViewer, owner, viewed !== null, false);
+  // 查看器层按格子 id 找起落点（#1107）：托盘开着时是那一页的格子；一摞合着时第 1 页落在这一摞上，
+  // 翻到后面的页再关上就找不到格子，淡出而不是从第 N 页突然变成封面飞回。
+  const opened = useMemo<OpenedPage | null>(
+    () => (viewed ? { ...viewed, id: pageItemId(viewed.hostId, viewed.page) } : null),
+    [viewed],
+  );
+  const frame = useRef<HTMLDivElement>(null);
+  const locate = useMemo(() => wallTiles(() => frame.current), []);
 
   // 罗盘 Dock 的多选（#959）：作品选了两件及以上才接管；托盘里的页即使只选一页，也把按页收图交给它。
   const selectionContext = usePixivSelectionContext();
@@ -190,6 +202,7 @@ export function PixivWall({
 
   return (
     <div
+      ref={frame}
       className="pw-frame"
       onScrollCapture={interaction?.touch}
       onPointerOverCapture={interaction?.touch}
@@ -262,21 +275,23 @@ export function PixivWall({
           onClose={menu.close}
         />
       )}
-      {viewed && (
-        <PixivViewer
-          work={viewed.work}
-          page={viewed.page}
-          position={viewing.position}
-          onStep={viewing.step}
-          onBack={viewing.close}
-          collected={collected.get(viewed.work.id)}
-          busy={busy.has(viewed.work.id)}
-          onCollect={onCollect}
-          onArtist={onArtist}
-          inspectorOpen={inspector?.open ?? false}
-          onToggleInspector={inspector?.toggle}
-        />
-      )}
+      <ViewerLayer opened={opened} locate={locate} isSealed={(page) => safe && page.work.explicit} instant={!active}>
+        {(page) => (
+          <PixivViewer
+            work={page.work}
+            page={page.page}
+            position={viewing.position}
+            onStep={viewing.step}
+            onBack={viewing.close}
+            collected={collected.get(page.work.id)}
+            busy={busy.has(page.work.id)}
+            onCollect={onCollect}
+            onArtist={onArtist}
+            inspectorOpen={inspector?.open ?? false}
+            onToggleInspector={inspector?.toggle}
+          />
+        )}
+      </ViewerLayer>
     </div>
   );
 }

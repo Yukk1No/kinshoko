@@ -424,21 +424,20 @@ function HomeCanvas({
         }}
       />
 
-      {directWork && !directHidden && (
-        <DirectWorkViewer
-          viewed={directWork}
-          collecting={collecting}
-          onStep={(delta) =>
-            setDirectWork((current) =>
-              current
-                ? { ...current, page: Math.min(current.work.pageCount - 1, Math.max(0, current.page + delta)) }
-                : current,
-            )
-          }
-          onClose={() => setDirectWork(null)}
-          onArtist={viewArtistFromDirect}
-        />
-      )}
+      <DirectWorkViewer
+        viewed={directHidden ? null : directWork}
+        safe={safe}
+        collecting={collecting}
+        onStep={(delta) =>
+          setDirectWork((current) =>
+            current
+              ? { ...current, page: Math.min(current.work.pageCount - 1, Math.max(0, current.page + delta)) }
+              : current,
+          )
+        }
+        onClose={() => setDirectWork(null)}
+        onArtist={viewArtistFromDirect}
+      />
 
       <CollectPrompts collecting={collecting} />
       {subs.creatingLibrary && (

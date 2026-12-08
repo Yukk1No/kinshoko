@@ -1,3 +1,4 @@
+import { useLayoutEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -7,6 +8,7 @@ import { useViewerStage } from "../viewer/useViewerStage";
 import { runViewerTool, viewerGroundItems, viewerViewItems, ViewerViewMenuItems } from "../viewer/ViewerParts";
 import { ViewerShell } from "../viewer/ViewerShell";
 import { WinCtrls } from "../ui/WinCtrls";
+import { usePixivInspectorContext } from "./PixivInspector";
 import { usePixivViewerActions } from "./pixivViewerActions";
 import { PixivViewerImages, usePixivViewerSource } from "./pixivViewerSource";
 import type { CollectOptions } from "./useCollect";
@@ -19,6 +21,9 @@ export const COMPACT_DOCK_BELOW = 440;
  * 订阅页的查看器（#735）：共用查看器外壳（`ViewerShell`）的 pixiv Adapter。顶栏、缩放、平移、双击适合 / 100%、翻转、
  * 背景、按键、右键菜单与 Esc / 返回同图片页的查看器；图像来源是经后端转发的 pixiv 图（`usePixivViewerSource`），
  * 不为了看大图先收进资料库。Dock 与右键菜单只有订阅动作（`usePixivViewerActions`），没有资料库参考图的动作。
+ *
+ * 开合由外面的查看器层（`ViewerLayer`）负责。查看器挂着的整段时间（含飞回、淡出）都向订阅页报告自己开着：
+ * 窗口按钮这时画在查看器的顶栏上，角岛让开，全窗口只有一套（#1107）。
  */
 export function PixivViewer({
   work,
@@ -48,6 +53,12 @@ export function PixivViewer({
   onToggleInspector?: () => void;
 }) {
   const { t } = useTranslation(["viewer", "subscriptions"]);
+  const reportViewer = usePixivInspectorContext()?.reportViewer;
+  const owner = useMemo(() => ({}), []);
+  useLayoutEffect(() => {
+    reportViewer?.(owner, true);
+    return () => reportViewer?.(owner, false);
+  }, [reportViewer, owner]);
   const source = usePixivViewerSource(work, page);
   // 换了一页：回到适合窗口、不翻转。
   const viewerStage = useViewerStage({
@@ -55,7 +66,7 @@ export function PixivViewer({
     itemKey: `${work.id}:${page}`,
     resetZoomOnChange: true,
   });
-  const { ref: stage, geometry, background, setBackground } = viewerStage;
+  const { ref: stage, geometry, background, setBackground, hideImage } = viewerStage;
   const { viewport, flipped, toggleFlip, reset } = geometry;
   const actions = usePixivViewerActions({
     work,
@@ -121,6 +132,7 @@ export function PixivViewer({
         placed={geometry.placed}
         scale={geometry.scale}
         flipped={flipped}
+        hidden={hideImage}
       />
     </ViewerShell>
   );
