@@ -35,6 +35,10 @@ type Fly = {
   /** 真正落定（差不到 1 px）：此时才能换上原图。 */
   arrived: boolean;
   settled: boolean;
+  /** 飞回途中图片墙滚动过：落点改到卡片的新位置，不再等起飞前的停顿。 */
+  followed?: boolean;
+  /** 飞回途中卡片被滚出视口：就地淡出，卡片当场回来。 */
+  lost?: boolean;
 };
 type Stage =
   | { kind: "measure"; direction: "open" | "close"; card: BrowserCard; resume: Fly | null }
@@ -190,7 +194,7 @@ export function useViewerFlight({
   const flying = stage?.kind === "fly" ? stage : stage?.kind === "measure" ? stage.resume : null;
   // 卡片用透明度藏起来而不是 visibility：图片墙刚把焦点接回它，不能丢。
   // 和飞行元素的增删在同一次提交里生效，否则落地时卡片会空一帧。
-  const cardEl = flying?.cardEl;
+  const cardEl = flying && !flying.lost ? flying.cardEl : undefined;
   useLayoutEffect(() => {
     if (!cardEl) return;
     cardEl.dataset.flying = "";
@@ -198,6 +202,38 @@ export function useViewerFlight({
       delete cardEl.dataset.flying;
     };
   }, [cardEl]);
+
+  // 飞回途中画师滚动图片墙：落点跟着卡片走，卡片滚出视口就改为淡出。
+  const following = stage?.kind === "fly" && stage.direction === "close" && !stage.lost ? stage.card.id : null;
+  useEffect(() => {
+    if (!following) return;
+    const follow = () => {
+      const target = flightCard(following, host.current);
+      setStage((current) => {
+        if (current?.kind !== "fly" || current.direction !== "close" || current.lost) return current;
+        if (!target) return { ...current, lost: true };
+        const { to } = current;
+        const same =
+          to &&
+          to.x === target.rect.x &&
+          to.y === target.rect.y &&
+          to.width === target.rect.width &&
+          to.height === target.rect.height;
+        return same && current.cardEl === target.el
+          ? current
+          : { ...current, cardEl: target.el, to: target.rect, followed: true };
+      });
+    };
+    // 滚动不冒泡：在捕获阶段听整页，墙的滚动容器是哪个元素都接得到。
+    document.addEventListener("scroll", follow, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", follow, { capture: true });
+  }, [following, host]);
+  const lost = !!flying?.lost;
+  useEffect(() => {
+    if (!lost) return;
+    const timer = window.setTimeout(() => setStage(null), tokenMs("--t-fast"));
+    return () => window.clearTimeout(timer);
+  }, [lost]);
 
   const flyingIn = !!flying && flying.direction === "open" && !flying.inPlace;
   useEffect(() => {
@@ -249,7 +285,10 @@ export function useViewerFlight({
       current?.kind !== "fly"
         ? current
         : current.direction === "close"
-          ? null
+          ? // 卡片滚出视口后在淡出：等淡完再收，不被落地打断。
+            current.lost
+            ? current
+            : null
           : current.arrived
             ? current
             : { ...current, arrived: true },
@@ -285,7 +324,7 @@ export function useViewerFlight({
         flight={flying}
         to={flying.to}
         veiled={flying.veiled || sealed(flying.card)}
-        fading={fading}
+        fading={fading || !!flying.lost}
         onLanded={landed}
       />
     ) : null,
@@ -305,9 +344,14 @@ function ViewerFlier({
   fading: boolean;
   onLanded: () => void;
 }) {
-  const { box, host, direction, radius, src, from } = flight;
+  const { box, host, direction, radius, src, from, followed } = flight;
   const opening = direction === "open";
-  const spring = opening ? arcSpring.smooth : { ...arcSpring.snappy, delay: tokenMs("--t-fast") / 1000 };
+  // 起飞前停一下，等顶栏与 Dock 先退；跟着滚动改落点时已经在飞，不再停。
+  const spring = opening
+    ? arcSpring.smooth
+    : followed
+      ? arcSpring.snappy
+      : { ...arcSpring.snappy, delay: tokenMs("--t-fast") / 1000 };
   return (
     <div className="viewer-flight" aria-hidden="true">
       <motion.div
