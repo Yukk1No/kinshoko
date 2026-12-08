@@ -17,6 +17,12 @@
   inset: 0;
 }
 
+/* 钉图菜单有十几行，比主窗口菜单 420 px 的上限（src/ui/menu.css）高，按那个上限会出竖向滚动条；
+   这个窗口就是整台显示器，只按显示器高度封顶。 */
+:root[data-view="desktop-menu"] .k-popup[data-k-level] {
+  max-height: min(calc(100vh - 24px), var(--available-height, 100vh));
+}
+
 .capture {
   position: fixed;
   inset: 0;
