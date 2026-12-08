@@ -184,7 +184,7 @@ describe.runIf(BROWSER !== null)("capture history single-column gallery in Chrom
       expect(flat.card.height, `${label} flattest card held by min-height`).toBeGreaterThanOrEqual(76);
       for (const corner of ["check", "remove"])
         expect(flat.bar.top - flat[corner].bottom, `${label} ${corner} to bar`).toBeGreaterThanOrEqual(8);
-      // 左下的状态胶囊与底条同一条底线，横向不相交（底条出现时胶囊让开，但排版上也不能叠住）。
+      // 只有一枚图标的状态胶囊与底条横向不相交；两枚都在时窄栏会挨上底条，靠悬停时胶囊让开（capture-history.css）。
       expect(flat.status.right, `${label} status left of bar`).toBeLessThanOrEqual(flat.bar.left);
     });
 

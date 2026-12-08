@@ -142,6 +142,23 @@ describe("截图侧栏：动作", () => {
     expect(screen.queryByRole("toolbar", { name: "已选截图" })).toBeNull();
   });
 
+  it("收藏对话框里按 Delete、Ctrl A：不删、不改选中", async () => {
+    await show([entry("s1", 1), entry("s2", 2)]);
+    fireEvent.click(within(tile("s1")).getByRole("checkbox", { name: "选择" }));
+    fireEvent.contextMenu(card("s1"));
+    const menu = await screen.findByRole("menu", { name: "截图菜单" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^收藏到…/ }));
+    const confirm = within(await screen.findByRole("dialog", { name: "收藏截图" })).getByRole("button", {
+      name: "确认",
+    });
+    fireEvent.keyDown(confirm, { key: "Delete" });
+    fireEvent.keyDown(confirm, { key: "a", ctrlKey: true });
+    await settle();
+    expect(ipc.remove).not.toHaveBeenCalled();
+    expect(tile("s2").dataset.selected).toBeUndefined();
+    expect(tile("s1").dataset.selected).toBe("true");
+  });
+
   it("删除失败：报原因，多选保持原样", async () => {
     await show([entry("s1", 1), entry("s2", 2)]);
     card("s1").focus();

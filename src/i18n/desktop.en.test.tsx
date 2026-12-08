@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { i18n } from "./instance";
 import type { PinMenu } from "../bindings/PinMenu";
 import type { DeskLists } from "../bindings/DeskLists";
@@ -185,16 +185,20 @@ describe("英文界面：桌面", () => {
   });
 
   it("截图卡片、底条与它的右键菜单", async () => {
-    render(<CaptureHistoryPanel />);
+    render(
+      <SaveDestinationProvider safe={false}>
+        <CaptureHistoryPanel />
+      </SaveDestinationProvider>,
+    );
     await settle();
     // 图库名是资料，不是界面文字。
     const data = ["主库"];
     const cards = [...document.querySelectorAll<HTMLElement>(".capture-tile-open")];
     expect(cards).toHaveLength(2);
     expect(cards[0]!.getAttribute("aria-label")).toMatch(/^\d{1,2}:\d{2}( [AP]M)?, 412 × 380, Pinned$/);
-    expect(cards[1]!.getAttribute("aria-label")).toMatch(/, 200 × 100, Collected/);
+    await waitFor(() => expect(cards[1]!.getAttribute("aria-label")).toContain("Collected to “主库”"));
     expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Collect" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Collect" }).getAttribute("aria-disabled")).toBeNull();
     expect(screen.getByRole("button", { name: "Collect elsewhere…" })).toBeTruthy();
     expectNoChinese(document.body, data);
     fireEvent.contextMenu(cards[0]!);

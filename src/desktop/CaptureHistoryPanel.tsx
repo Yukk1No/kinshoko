@@ -184,7 +184,9 @@ export function CaptureHistoryPanel({
   }, [flash]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (!(e.target instanceof Element) || e.target.closest("[role='menu']")) return;
+    // 只认真落在侧栏里的按键：React 事件会顺着组件树从别处挂出去的浮层冒上来。
+    if (!(e.target instanceof Element) || !e.currentTarget.contains(e.target) || e.target.closest("[role='menu']"))
+      return;
     const tile = e.target.closest<HTMLElement>(".capture-tile");
     const id = tile?.dataset.id ?? null;
     if (tile && isMenuKey(e)) {
