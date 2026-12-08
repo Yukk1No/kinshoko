@@ -32,6 +32,7 @@ import { BackupCards, RelocationCard } from "./ImportCards";
 import { useImportNotices } from "./useImportNotices";
 import { useImportRecovery } from "./useImportRecovery";
 import { errorText } from "../ipc/commandError";
+import type { ImportCompletion } from "./importReceipts";
 
 export type RunningImport = {
   taskId: string | null;
@@ -62,6 +63,7 @@ type Props = {
   destinationReady?: boolean;
   running: RunningImport | null;
   finished: FinishedImport | null;
+  completions?: readonly ImportCompletion[];
   onStarted: (taskId: string, destination?: SaveDestination) => void;
   onRetryDestination?: (destination: SaveDestination) => void;
   onDismissReport: () => void;
@@ -111,6 +113,7 @@ export function ImportBar({
   destinationReady = true,
   running,
   finished,
+  completions,
   onStarted,
   onRetryDestination,
   onDismissReport,
@@ -338,6 +341,7 @@ export function ImportBar({
 
   const { receiptOpen, setReceipt, closeReceipt } = useImportNotices({
     finished,
+    completions,
     owner,
     warnings,
     onSelectTask,

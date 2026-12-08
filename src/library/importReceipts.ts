@@ -182,6 +182,8 @@ export function receiveReceipt(state: ImportReceipts, event: ReceiptEvent): Impo
   }
 }
 
+export type ImportCompletion = FinishedImport & Pick<ImportTaskSnapshot, "warnings">;
+
 export type ReceiptProjection = {
   /** 任务切换里列出的回执。 */
   tasks: readonly ImportTaskSnapshot[];
@@ -189,6 +191,7 @@ export type ReceiptProjection = {
   task: ImportTaskSnapshot | undefined;
   running: RunningImport | null;
   finished: FinishedImport | null;
+  completions: readonly ImportCompletion[];
   /** 列表里还有进行中或收尾中的任务：轮询保持 400 ms。 */
   busy: boolean;
 };
@@ -228,11 +231,24 @@ export function projectReceipts(state: ImportReceipts): ReceiptProjection {
     : state.report
       ? { ...state.report, report: concealSuccesses(state.report.report) }
       : null;
+  const completions: ImportCompletion[] = listed.flatMap((entry) => {
+    const report = reportOf(state, entry);
+    return report && !entry.finishing ? [{ ...owner(entry), report, warnings: entry.warnings }] : [];
+  });
+  const event = state.report;
+  if (event && !state.dismissed.has(event.taskId) && !listed.some((entry) => entry.taskId === event.taskId)) {
+    completions.push({
+      ...event,
+      report: concealSuccesses(event.report),
+      warnings: [],
+    });
+  }
   return {
     tasks: listed,
     task,
     running,
     finished,
+    completions,
     busy: listed.some((t) => t.report === null || t.finishing),
   };
 }

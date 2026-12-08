@@ -13,6 +13,7 @@ import { fakeBackend } from "../test/backend";
 // 英文界面下导入（确认对话框、进度与结果、上次中断、Eagle 迁入与标签的外部对应）没有中文界面文案（#357）。
 // 图库名、Eagle 库名、标签名与文件路径是画师的数据。
 beforeEach(async () => {
+  localStorage.clear();
   await act(async () => {
     await i18n.changeLanguage("en");
   });
