@@ -3,19 +3,26 @@ import type { BrowseScope } from "../bindings/BrowseScope";
 import { type BrowserCard } from "../wall/Wall";
 import { type WallMenuActions } from "../wall/WallMenu";
 import { Viewer } from "../viewer/Viewer";
-import { useViewerFlight } from "../viewer/ViewerFlight";
+import { ViewerLayer } from "../viewer/ViewerLayer";
+import type { LocateTile } from "../viewer/tileAnchor";
 
 /**
  * 同一工作区浏览所有已登记资料库。没有“窗口打开的资料库”（ADR-0008）：资料库只来自卡片、浏览范围
  * 或画师的明确选择，后端按需切换可写句柄不影响这里的任何状态。
  */
 
-// 工作区里的查看器层，原样从 LibraryWorkspace.tsx 移出。
+// 图片页的查看器：资料库 Adapter 放进查看器层（#1103），开合由查看器层负责。
 
 type Props = {
-  flight: ReturnType<typeof useViewerFlight>;
   viewing: BrowserCard | null;
   setViewing: (card: BrowserCard | null) => void;
+  /** 图片墙上的格子在哪。 */
+  locate: LocateTile;
+  safe: boolean;
+  /** 要立刻看到图片墙（页面藏起、捕获请求）。 */
+  instant: boolean;
+  /** 浏览结果撤销了这次查看（换范围、改条件、变严）时递增：还在飞回的过渡当场收掉。 */
+  revoked: number;
   reloadKey: number;
   viewerPosition: { current: { index: number; total: number } | undefined };
   step: ComponentProps<typeof Viewer>["onStep"];
@@ -26,10 +33,13 @@ type Props = {
   wallActions: WallMenuActions;
 };
 
-export function ViewerLayer({
-  flight,
+export function LibraryViewer({
   viewing,
   setViewing,
+  locate,
+  safe,
+  instant,
+  revoked,
   reloadKey,
   viewerPosition,
   step,
@@ -40,20 +50,18 @@ export function ViewerLayer({
   wallActions,
 }: Props) {
   return (
-    <>
-      {flight.card && (
+    <ViewerLayer
+      opened={viewing}
+      locate={locate}
+      isSealed={(card) => card.adult && safe}
+      instant={instant}
+      scopeKey={revoked}
+    >
+      {(card) => (
         <Viewer
-          key={flight.session}
-          flight={flight.attr}
-          hideImage={flight.hideImage}
-          onPlaced={flight.onPlaced}
-          libraryId={flight.card.libraryId}
-          card={{ ...flight.card, id: flight.card.imageId ?? flight.card.id }}
+          libraryId={card.libraryId}
+          card={{ ...card, id: card.imageId ?? card.id }}
           onClose={() => setViewing(null)}
-          onBack={() => {
-            flight.back();
-            setViewing(null);
-          }}
           reloadKey={reloadKey}
           position={viewerPosition.current}
           onStep={step}
@@ -72,6 +80,6 @@ export function ViewerLayer({
           }
         />
       )}
-    </>
+    </ViewerLayer>
   );
 }

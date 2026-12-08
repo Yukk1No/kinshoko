@@ -508,6 +508,7 @@ export function MasonryWall<T extends WallItem>({
   const scrollerProps: WallScrollerProps = {
     ref: setScrollerNode,
     className,
+    "data-wall-scroller": "",
     tabIndex: selection ? -1 : undefined,
     inert: suspended || undefined,
     onScroll,

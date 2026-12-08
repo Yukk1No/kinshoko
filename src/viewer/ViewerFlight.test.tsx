@@ -4,7 +4,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { BrowserCard } from "../wall/wallShared";
 import { Viewer } from "./Viewer";
-import { flightCard, useViewerFlight } from "./ViewerFlight";
+import { ViewerLayer } from "./ViewerLayer";
+import { wallTiles } from "./tileAnchor";
 import { findCardElement } from "../wall/wallShared";
 import { setMedia } from "../test/platform";
 import { fakeBackend } from "../test/backend";
@@ -34,77 +35,57 @@ const cards = {
   far: makeCard("far"),
   r18: makeCard("r18", true),
   veil: makeCard("veil", true),
+  media: makeCard("media"),
 };
 
-/** 图片墙的替身：`a`、`b`、`r18`、`veil` 在视口里，`far` 滚出了视口，`gone` 不在墙上。 */
+/** 图片墙的替身：`a`、`b`、`r18`、`veil`、`media` 在视口里，`far` 滚出了视口，`gone` 不在墙上。 */
 function Harness({
   initial = null,
   safe = false,
   instant = false,
+  scope = 0,
 }: {
   initial?: BrowserCard | null;
   safe?: boolean;
   instant?: boolean;
+  /** 查看器层的 scopeKey：宿主撤销这次查看时变。 */
+  scope?: number;
 }) {
   const [viewing, setViewing] = useState<BrowserCard | null>(initial);
   const host = useRef<HTMLDivElement>(null);
-  const flight = useViewerFlight({ viewing, safe, host, instant });
+  const item = (id: string, rect: string, extra: Record<string, string | boolean> = {}) => (
+    <div className="card" data-id={id} data-wall-item={id} data-rect={rect} {...extra}>
+      <img src={`thumb://${id}`} />
+    </div>
+  );
   return (
     <div className="wall-host" ref={host}>
-      <div className="wall" data-testid="wall">
-        <div className="card" data-id="a" data-rect="10,20,100,80">
-          <img src="thumb://a" />
-        </div>
-        <div className="card" data-id="b" data-rect="200,300,100,80">
-          <img src="thumb://b" />
-        </div>
-        <div className="card" data-id="far" data-rect="10,5000,100,80">
-          <img src="thumb://far" />
-        </div>
-        <div className="card" data-id="r18" data-rect="10,120,100,80" data-leaving={safe}>
-          <img src="thumb://r18" />
-        </div>
-        <div className="card" data-id="veil" data-rect="10,220,100,80" data-veiled="true">
-          <img src="thumb://veil" />
+      <div className="wall" data-testid="wall" data-wall-scroller="">
+        {item("a", "10,20,100,80")}
+        {item("b", "200,300,100,80")}
+        {item("far", "10,5000,100,80")}
+        {item("r18", "10,120,100,80", { "data-leaving": safe })}
+        {item("veil", "10,220,100,80", { "data-veiled": "true" })}
+        <div className="k-media-card" data-wall-item="media" data-rect="300,20,100,80">
+          <span className="k-media-card-content">
+            <img src="thumb://media" />
+          </span>
         </div>
       </div>
       {Object.values(cards).map((card) => (
         <button key={card.id} onClick={() => setViewing(card)}>{`open-${card.id}`}</button>
       ))}
       <button onClick={() => setViewing(makeCard("gone"))}>open-gone</button>
-      <button
-        onClick={() => {
-          flight.back();
-          setViewing(null);
-        }}
-      >
-        close
-      </button>
       <button onClick={() => setViewing(null)}>revoke</button>
-      <button
-        onClick={() => {
-          flight.cut();
-          setViewing(null);
-        }}
+      <ViewerLayer
+        opened={viewing}
+        locate={wallTiles(() => host.current)}
+        isSealed={(card) => card.adult && safe}
+        instant={instant}
+        scopeKey={scope}
       >
-        revoke-landing
-      </button>
-      {flight.card && (
-        <Viewer
-          key={flight.session}
-          libraryId="L1"
-          card={flight.card}
-          onClose={() => setViewing(null)}
-          onBack={() => {
-            flight.back();
-            setViewing(null);
-          }}
-          flight={flight.attr}
-          hideImage={flight.hideImage}
-          onPlaced={flight.onPlaced}
-        />
-      )}
-      {flight.flier}
+        {(card) => <Viewer libraryId="L1" card={card} onClose={() => setViewing(null)} />}
+      </ViewerLayer>
     </div>
   );
 }
@@ -112,7 +93,11 @@ function Harness({
 const flier = () => document.querySelector<HTMLElement>(".viewer-flier");
 const viewer = () => document.querySelector<HTMLElement>(".viewer");
 const original = () => screen.getByAltText("正在查看的参考图") as HTMLImageElement;
-const press = (name: string) => fireEvent.click(screen.getByText(name));
+/** `close` 是画师按查看器顶栏的返回；其余是替身上的按钮。 */
+const press = (name: string) =>
+  name === "close"
+    ? viewer() && fireEvent.click(viewer()!.querySelector(".viewer-back")!)
+    : fireEvent.click(screen.getByText(name));
 /** 让查看器的位图读完。 */
 const loadOriginal = async () => {
   await act(async () => {
@@ -194,6 +179,22 @@ describe("打开", () => {
     expect(document.querySelector<HTMLElement>('.card[data-id="a"]')!.dataset.flying).toBeUndefined();
     await loadOriginal();
     expect(original().style.visibility).toBe("visible");
+  });
+
+  it("MediaCardFrame 的格子：从内容层的缩略图起飞（订阅墙这类卡片）", () => {
+    render(<Harness />);
+    press("open-media");
+    expect(flier()!.querySelector("img")!.getAttribute("src")).toBe("thumb://media");
+    expect(flier()!.style.left).toBe("300px");
+    expect(document.querySelector<HTMLElement>('[data-wall-item="media"]')!.dataset.flying).toBe("");
+  });
+
+  it("飞行时墙外的界面退到背景，落定后回来", async () => {
+    render(<Harness />);
+    press("open-a");
+    expect(document.querySelector(".viewer-flight[data-dim]")).not.toBeNull();
+    await waitFor(() => expect(viewer()!.dataset.flight).toBeUndefined(), LANDED);
+    expect(document.querySelector(".viewer-flight[data-dim]")).toBeNull();
   });
 
   it("飞行中换图：直接到位", () => {
@@ -381,12 +382,12 @@ describe("撤销图片的关闭", () => {
     expect(flier()).toBeNull();
   });
 
-  it("飞回途中图片被撤销：当场收掉", async () => {
-    render(<Harness initial={cards.a} />);
+  it("飞回途中宿主撤销了这次查看（换了浏览范围）：当场收掉", async () => {
+    const { rerender } = render(<Harness initial={cards.a} />);
     await loadOriginal();
     press("close");
     expect(flier()).not.toBeNull();
-    press("revoke-landing");
+    rerender(<Harness initial={cards.a} scope={1} />);
     expect(viewer()).toBeNull();
     expect(flier()).toBeNull();
   });
@@ -468,17 +469,19 @@ describe("安全模式", () => {
     expect(viewer()).toBeNull();
   });
 
-  it("findCardElement 对含引号、反斜杠与方括号的 id 正常查找且不抛 SyntaxError（#716）", () => {
+  it("findCardElement 与格子位置对含引号、反斜杠与方括号的 id 正常查找且不抛 SyntaxError（#716）", () => {
     const host = document.createElement("div");
     const wall = document.createElement("div");
     wall.className = "wall";
+    wall.dataset.wallScroller = "";
     const card = document.createElement("div");
     card.className = "card";
     const weirdId = 'a"b\\c[1]';
     card.dataset.id = weirdId;
+    card.dataset.wallItem = weirdId;
     wall.appendChild(card);
     host.appendChild(wall);
     expect(findCardElement(host, weirdId)).toBe(card);
-    expect(flightCard(weirdId, host)?.el).toBe(card);
+    expect(wallTiles(() => host)(weirdId)?.el).toBe(card);
   });
 });

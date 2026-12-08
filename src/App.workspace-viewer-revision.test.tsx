@@ -441,13 +441,14 @@ it("从真实的图片墙飞进查看器；返回时查看器留到落地，图�
   expect(viewer.dataset.flight).toBe("fly-in");
   expect(flier()!.querySelector("img")!.getAttribute("src")).toBe(image.getAttribute("src"));
   expect(card.dataset.flying).toBe("");
-  expect(document.querySelector<HTMLElement>(".app-body")!.dataset.viewerFlying).toBe("true");
+  // 墙外的界面退到背景：样式按 `.app-body:has(.viewer-flight[data-dim])` 接管。
+  expect(document.querySelector(".app-body .viewer-flight[data-dim]")).not.toBeNull();
 
   fireEvent.click(within(viewer).getByRole("button", { name: "返回图片墙" }));
   expect(screen.getByRole("region", { name: "原图查看器" }).dataset.flight).toBe("land");
   expect(document.activeElement).toBe(card);
   await waitFor(() => expect(screen.queryByRole("region", { name: "原图查看器" })).toBeNull(), { timeout: 4000 });
   expect(card.dataset.flying).toBeUndefined();
-  expect(document.querySelector<HTMLElement>(".app-body")!.dataset.viewerFlying).toBeUndefined();
+  expect(document.querySelector(".app-body .viewer-flight[data-dim]")).toBeNull();
   vi.restoreAllMocks();
 });

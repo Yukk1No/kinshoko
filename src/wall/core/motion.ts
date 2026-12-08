@@ -19,3 +19,20 @@ export function findWallItem(root: ParentNode | null | undefined, id: string): H
   }
   return null;
 }
+
+/**
+ * The mounted item's element and box when at least part of it shows inside its wall's scroller
+ * (`[data-wall-scroller]`); null when it is not mounted, has no size, or is scrolled out of view.
+ */
+export function visibleWallItem(
+  root: ParentNode | null | undefined,
+  id: string,
+): { el: HTMLElement; rect: DOMRect } | null {
+  const el = findWallItem(root, id);
+  const scroller = el?.closest<HTMLElement>("[data-wall-scroller]");
+  if (!el || !scroller) return null;
+  const rect = el.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  const inView = rect.right > view.left && rect.left < view.right && rect.bottom > view.top && rect.top < view.bottom;
+  return rect.width > 0 && rect.height > 0 && inView ? { el, rect } : null;
+}

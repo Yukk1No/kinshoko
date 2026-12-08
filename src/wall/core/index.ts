@@ -24,7 +24,7 @@ export {
   type SectionLayout,
   type TrayBreak,
 } from "./layout";
-export { findWallItem, tokenEasing, tokenMs } from "./motion";
+export { findWallItem, tokenEasing, tokenMs, visibleWallItem } from "./motion";
 export { MOUNT_CHUNK, mountWindow, prefetchOrder, type MountWindow } from "./mountWindow";
 export {
   addNotch,

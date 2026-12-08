@@ -12,7 +12,7 @@ import { CropDock } from "./CropDock";
 import { stagePointerHandlers } from "./stagePointer";
 import { useViewerGeometry } from "./useViewerGeometry";
 import { useViewerSource } from "./useViewerSource";
-import type { ViewerFlightAttr, ViewerPlaced } from "./ViewerFlight";
+import { useViewerTransition } from "./viewerTransition";
 import { ViewerShell } from "./ViewerShell";
 import { errorText } from "../ipc/commandError";
 import { useBackendMirror } from "../ipc/useBackendMirror";
@@ -37,12 +37,6 @@ type Props = {
   /** 旁边的详情侧栏是否显示着（#179）：I 键、dock 的“详情”与右键菜单的“详情”切换它。 */
   inspectorOpen?: boolean;
   onToggleInspector?: () => void;
-  /** 开合过渡的阶段（#449）；不给出时直接显示。 */
-  flight?: ViewerFlightAttr;
-  /** 不显示原图：飞行元素正代替它，或这张图在安全模式下被遮蔽。 */
-  hideImage?: boolean;
-  /** 报告图此刻的位置与位图状态，飞行元素据此起落。 */
-  onPlaced?: (placed: ViewerPlaced) => void;
 };
 
 /**
@@ -65,10 +59,11 @@ export function Viewer({
   onTrash,
   inspectorOpen = false,
   onToggleInspector,
-  flight,
-  hideImage = false,
-  onPlaced,
 }: Props) {
+  // 开合（#449）由外面的查看器层给出：飞行元素正代替原图或这张图被封住时不显示原图，并报告图的位置供它起落。
+  const transition = useViewerTransition();
+  const hideImage = transition?.hideImage ?? false;
+  const onPlaced = transition?.onPlaced;
   const { t } = useTranslation(["viewer", "common"]);
   const stage = useRef<HTMLDivElement>(null);
   const geometry = useViewerGeometry(stage, card);
@@ -263,7 +258,6 @@ export function Viewer({
       onToggleInspector={onToggleInspector}
       onKey={libraryKey}
       onBackKey={backKey}
-      flight={flight}
       stageProps={stagePointerHandlers({
         drag,
         select,

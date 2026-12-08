@@ -68,6 +68,12 @@
   pointer-events: none;
 }
 
+/* 正在飞的那一格：飞行元素代替它。用透明度而不是 visibility，墙要把焦点接回它。 */
+
+[data-wall-item][data-flying] {
+  opacity: 0;
+}
+
 .viewer-flier {
   position: absolute;
   overflow: hidden;
@@ -104,8 +110,8 @@
   transition: opacity var(--t-slow) var(--ease);
 }
 
-.app-body[data-viewer-flying] > :is(.sidebar-slot, .inspector)::after,
-.app-body[data-viewer-flying] > .app-main > .topbar::after {
+.app-body:has(.viewer-flight[data-dim]) > :is(.sidebar-slot, .inspector)::after,
+.app-body:has(.viewer-flight[data-dim]) > .app-main > .topbar::after {
   opacity: 0.6;
 }
 

@@ -6,13 +6,15 @@ import type { DockItem } from "../ui/Dock";
 import { isMenuKey, openMenuAt } from "../ui/menuKey";
 import { ViewerBar } from "./ViewerBar";
 import { ViewerDock } from "./ViewerDock";
-import type { ViewerFlightAttr } from "./ViewerFlight";
+import { useViewerTransition } from "./viewerTransition";
 import type { ViewerGeometry } from "./useViewerGeometry";
 
 /**
  * 查看器的外壳（#735）：图片页与订阅页共用同一套顶栏（返回、标题、序号、上一张 / 下一张、缩放）、舞台、底部 Dock、
  * 右键菜单与按键。图从哪里读（图像来源）、Dock 与菜单里有哪些动作由各自的 Adapter 给出：图片页是资料库参考图
  * （钉住、复制、回收站……），订阅页是 pixiv 作品（收藏、在 pixiv 打开）。
+ *
+ * 开合（飞出、飞回、淡入淡出）由外面的 `ViewerLayer` 经 `useViewerTransition` 给出，Adapter 不传。
  *
  * 外壳自己处理的按键：返回、适合窗口、100%、翻转、放大缩小、详情、上一张 / 下一张、菜单键。`onKey` 先看，
  * 返回 true 表示 Adapter 已处理；`onBackKey` 返回 true 表示这一下返回已被 Adapter 用掉（例如先取消框选）。
@@ -29,7 +31,6 @@ export function ViewerShell({
   onKey,
   onBackKey,
   stageProps,
-  flight,
   className,
   dock,
   menu,
@@ -49,7 +50,6 @@ export function ViewerShell({
   onBackKey?: () => boolean;
   /** 舞台上的指针手势（拖动平移、双击……），见 `stagePointerHandlers`。 */
   stageProps: object;
-  flight?: ViewerFlightAttr;
   className?: string;
   dock: { label: string; items: DockItem[]; value: string | null; onSelect: (id: string, member?: string) => void };
   /** 右键菜单（`MenuPopup`）。 */
@@ -65,6 +65,13 @@ export function ViewerShell({
   const root = useRef<HTMLElement>(null);
   useLayoutEffect(() => root.current?.focus(), []);
   const { reset, zoomAt, toggleFlip } = geometry;
+  // 开合由查看器层给出；不在查看器层里时直接显示。画师按返回先告诉查看器层，它才飞回格子。
+  const transition = useViewerTransition();
+  const flight = transition?.attr;
+  const back = () => {
+    transition?.back();
+    onBack();
+  };
   const keyDown = (e: KeyboardEvent<HTMLElement>) => {
     // 右键菜单渲染在 portal 里，按键仍沿 React 树冒泡到这里：菜单里的按键归菜单处理。
     if (e.target instanceof Element && e.target.closest("[role='menu']")) return;
@@ -78,7 +85,7 @@ export function ViewerShell({
     if (action === "viewer.back") {
       e.preventDefault();
       e.stopPropagation();
-      if (!onBackKey?.()) onBack();
+      if (!onBackKey?.()) back();
       return;
     }
     if (onKey?.(action, e)) return;
@@ -119,7 +126,7 @@ export function ViewerShell({
       <ViewerBar
         name={name}
         position={position}
-        onBack={onBack}
+        onBack={back}
         onStep={onStep}
         viewer={root}
         zoomAt={zoomAt}
