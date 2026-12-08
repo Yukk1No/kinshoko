@@ -197,6 +197,42 @@
   }
 }
 
+/* 详情面板挤窄图片页时，标题给翻页让位；再窄就把两个方向一起放到下一行。 */
+@container main (max-width: 220px) {
+  .app-main.main .viewer-bar:has(> .viewer-index) {
+    display: grid;
+    height: auto;
+    grid-template-columns: var(--h) minmax(0, 1fr) repeat(2, var(--h));
+    gap: 0 4px;
+    padding-inline: 6px;
+  }
+
+  .app-main.main .viewer-bar:has(> .viewer-index) > :is(.viewer-title, .k-grow) {
+    display: none;
+  }
+
+  .app-main.main .viewer-bar .viewer-back {
+    width: var(--h);
+    padding: 0;
+  }
+
+  .app-main.main .viewer-index {
+    margin: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: center;
+    white-space: normal;
+  }
+}
+
+@container main (max-width: 148px) {
+  .app-main.main .viewer-bar:has(> .viewer-index) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: center;
+    padding-block: 4px;
+  }
+}
+
 /* 订阅页查看器顶栏还要放窗口按钮（#959）：264 px 宽时先收起缩放组和序号，避免溢出；图片页不受影响。 */
 @container viewer-bar (max-width: 264px) {
   .pw-viewer .viewer-zoom,
