@@ -48,7 +48,8 @@ export function ViewerShell({
   onBack: () => void;
   onStep?: (delta: -1 | 1) => void;
   onToggleInspector?: () => void;
-  onKey?: (action: KeymapAction | undefined, e: KeyboardEvent<HTMLElement>) => boolean;
+  /** `back` 同顶栏的返回（先告诉查看器层再调 `onBack`）：Adapter 自己的返回键（截图大图的 Space）用它。 */
+  onKey?: (action: KeymapAction | undefined, e: KeyboardEvent<HTMLElement>, back: () => void) => boolean;
   onBackKey?: () => boolean;
   className?: string;
   dock: { label: string; items: DockItem[]; value: string | null; onSelect: (id: string, member?: string) => void };
@@ -69,6 +70,12 @@ export function ViewerShell({
   // 开合由查看器层给出；不在查看器层里时直接显示。画师按返回先告诉查看器层，它才飞回格子。
   const transition = useViewerTransition();
   const flight = transition?.attr;
+  const leaving = flight === "land" || flight === "fade-out";
+  // 关上后查看器还要淡出或飞回一会儿，这期间它是 inert 的：焦点若还在里面就放掉，宿主才能把焦点接回格子。
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (leaving && active instanceof HTMLElement && root.current?.contains(active)) active.blur();
+  }, [leaving]);
   const back = () => {
     transition?.back();
     onBack();
@@ -99,7 +106,7 @@ export function ViewerShell({
       if (!onBackKey?.()) back();
       return;
     }
-    if (onKey?.(action, e)) return;
+    if (onKey?.(action, e, back)) return;
     // dock 的快捷键与点按 dock 走同一处理；方向键在 dock 内只移动焦点。
     const inDock = e.target instanceof Element && !!e.target.closest(".k-dock");
     const shortcut: Partial<Record<KeymapAction, () => void>> = {

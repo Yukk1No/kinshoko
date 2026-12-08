@@ -280,6 +280,46 @@ describe("截图侧栏：动作", () => {
     host.remove();
   });
 
+  describe("大图开合（#1108）：淡入淡出，不飞", () => {
+    const open = async (entries: CaptureEntry[]) => {
+      document.documentElement.style.setProperty("--t", "40ms");
+      ipc.history.mockResolvedValue(entries);
+      const host = document.createElement("div");
+      document.body.append(host);
+      render(
+        <CapturePreviewHost value={host}>
+          <CaptureHistoryPanel />
+        </CapturePreviewHost>,
+      );
+      await settle();
+      fireEvent.click(bar("s1", "查看大图"));
+      const viewer = await waitFor(() => host.querySelector<HTMLElement>(".capture-viewer")!);
+      return { host, viewer };
+    };
+    afterEach(() => document.documentElement.style.removeProperty("--t"));
+
+    it("打开淡入，没有飞行元素", async () => {
+      const { host, viewer } = await open([entry("s1", 1)]);
+      expect(viewer.dataset.flight).toBe("fade-in");
+      expect(host.querySelector(".viewer-flier")).toBeNull();
+      host.remove();
+    });
+
+    it.each([
+      ["返回按钮", (viewer: HTMLElement) => fireEvent.click(viewer.querySelector(".viewer-back")!)],
+      ["Space", (viewer: HTMLElement) => fireEvent.keyDown(viewer.querySelector(".viewer-stage")!, { key: " " })],
+      ["Esc", (viewer: HTMLElement) => fireEvent.keyDown(viewer.querySelector(".viewer-stage")!, { key: "Escape" })],
+    ])("%s 收起：淡出后才卸下，焦点当场回到那张截图", async (_, close) => {
+      const { host, viewer } = await open([entry("s1", 1)]);
+      close(viewer);
+      expect(viewer.dataset.flight).toBe("fade-out");
+      expect(viewer.hasAttribute("inert")).toBe(true);
+      await waitFor(() => expect(host.querySelector(".capture-viewer")).toBeNull());
+      expect(tile("s1").contains(document.activeElement)).toBe(true);
+      host.remove();
+    });
+  });
+
   it("钉住失败：提示写原因", async () => {
     ipc.pin.mockRejectedValueOnce({ code: "pinCaptureGone" });
     await show([entry("s1", 3)]);
