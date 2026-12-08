@@ -290,7 +290,10 @@
   min-width: 0;
   margin: 0;
 }
-/* 分级在属性表里比整行窄：各档先按文字占宽，余下的平分，“全年龄”前面加了星也放得下（面板最窄 280）。 */
+.insp-rate {
+  flex-wrap: wrap;
+}
+/* 分级各档先按文字占宽，放不下的档移到下一行，每行余下的宽度平分。 */
 .insp-rate .k-seg-item {
   flex: 1 1 auto;
   padding: 0 6px;
