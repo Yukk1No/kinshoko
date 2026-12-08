@@ -165,6 +165,12 @@
   white-space: normal;
 }
 
+.viewer-navigation {
+  display: flex;
+  flex: none;
+  gap: inherit;
+}
+
 .viewer-bar .k-icon-btn:disabled {
   opacity: var(--disabled-opacity);
 }
@@ -205,11 +211,11 @@
 /* 详情面板挤窄图片页时，标题给翻页让位；再窄就把两个方向一起放到下一行。 */
 @container main (max-width: 220px) {
   .app-main.main .viewer-bar:has(> .viewer-index) {
-    display: grid;
     height: auto;
-    grid-template-columns: var(--h) minmax(0, 1fr) repeat(2, var(--h));
-    gap: 0 4px;
-    padding-inline: 6px;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    padding: 4px 6px;
   }
 
   .app-main.main .viewer-bar:has(> .viewer-index) > :is(.viewer-title, .k-grow) {
@@ -217,23 +223,15 @@
   }
 
   .app-main.main .viewer-bar .viewer-back {
+    flex: none;
     width: var(--h);
     padding: 0;
   }
 
   .app-main.main .viewer-index {
+    flex: 1 1 min-content;
     margin: 0;
-    max-width: 100%;
-    overflow-wrap: anywhere;
     text-align: center;
-  }
-}
-
-@container main (max-width: 148px) {
-  .app-main.main .viewer-bar:has(> .viewer-index) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    justify-items: center;
-    padding-block: 4px;
   }
 }
 

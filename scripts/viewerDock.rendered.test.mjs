@@ -33,7 +33,11 @@ const cases = [
   { label: "1440 × 800 at 200%", width: 1440, scale: 2, stageWidth: 336, visible: controls },
   { label: "1024 × 800 at 100%", width: 1024, scale: 1, stageWidth: 688, visible: controls },
 ];
-const navigationCases = [{ label: "1140 × 800 at 200%", width: 1140, scale: 2, stageWidth: 221, navigation: true }];
+const navigationCases = [
+  { label: "1140 × 800 at 200%", width: 1140, scale: 2, stageWidth: 221, navigation: true },
+  { label: "872 × 800 at 200%", width: 872, scale: 2, stageWidth: 154, navigation: true },
+  { label: "640 × 800 at 200%", width: 640, scale: 2, stageWidth: 96, navigation: true },
+];
 const allCases = [...cases, ...navigationCases];
 
 async function render() {
@@ -121,6 +125,14 @@ async function render() {
 
 describe.skipIf(!browser)("viewer dock rendered geometry", () => {
   let measurements;
+  it.each(navigationCases)("keeps each counter number on one line at $label", { timeout: 60000 }, async (entry) => {
+    measurements ??= render();
+    const { counter } = (await measurements)[allCases.indexOf(entry)];
+    expect(counter).toEqual([
+      { value: "23,456", lines: 1, inside: true },
+      { value: "100,000", lines: 1, inside: true },
+    ]);
+  });
   it.each(navigationCases)(
     "keeps both arrows clickable with a long counter at $label",
     { timeout: 60000 },

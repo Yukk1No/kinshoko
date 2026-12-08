@@ -51,6 +51,28 @@ function measureArrows() {
   });
 }
 
+function measureCounter() {
+  const counter = document.querySelector(".viewer-index")!;
+  const nodes = document.createTreeWalker(counter, NodeFilter.SHOW_TEXT);
+  const numbers = [];
+  while (nodes.nextNode()) {
+    const node = nodes.currentNode;
+    for (const match of (node.textContent ?? "").matchAll(/\d[\d,]*/g)) {
+      const range = document.createRange();
+      range.setStart(node, match.index);
+      range.setEnd(node, match.index + match[0].length);
+      const fragments = [...range.getClientRects()];
+      const bar = box(counter.closest(".viewer-bar")!);
+      numbers.push({
+        value: match[0],
+        lines: new Set(fragments.map(({ top }) => top)).size,
+        inside: fragments.every(({ left, right }) => left >= bar.left && right <= bar.right),
+      });
+    }
+  }
+  return numbers;
+}
+
 const navigation = fixture.matches(".app-main");
 flushSync(() => createRoot(fixture).render(<Fixture navigation={navigation} />));
 
@@ -79,6 +101,7 @@ const result = {
   image: box(document.getElementById("reference")!),
   controls,
   arrows: navigation ? measureArrows() : null,
+  counter: navigation ? measureCounter() : null,
 };
 const send = (extra: object) => parent.postMessage({ ...result, ...extra }, "*");
 const trigger = toolbar.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]');

@@ -57,32 +57,34 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
           <span className="viewer-index">
             {formatNumber(position.index + 1)} / {formatNumber(position.total)}
           </span>
-          <Tip label={t("previous")} keys="←">
-            <button
-              type="button"
-              className="k-icon-btn"
-              aria-label={t("previous")}
-              ref={previous}
-              disabled={previousDisabled}
-              onClick={() => onStep?.(-1)}
-              data-kubai-trigger
-            >
-              <ChevronLeft size={16} trigger="parent" strokeWidth={1.75} />
-            </button>
-          </Tip>
-          <Tip label={t("next")} keys="→">
-            <button
-              type="button"
-              className="k-icon-btn"
-              aria-label={t("next")}
-              ref={next}
-              disabled={nextDisabled}
-              onClick={() => onStep?.(1)}
-              data-kubai-trigger
-            >
-              <ChevronRight size={16} trigger="parent" strokeWidth={1.75} />
-            </button>
-          </Tip>
+          <div className="viewer-navigation">
+            <Tip label={t("previous")} keys="←">
+              <button
+                type="button"
+                className="k-icon-btn"
+                aria-label={t("previous")}
+                ref={previous}
+                disabled={previousDisabled}
+                onClick={() => onStep?.(-1)}
+                data-kubai-trigger
+              >
+                <ChevronLeft size={16} trigger="parent" strokeWidth={1.75} />
+              </button>
+            </Tip>
+            <Tip label={t("next")} keys="→">
+              <button
+                type="button"
+                className="k-icon-btn"
+                aria-label={t("next")}
+                ref={next}
+                disabled={nextDisabled}
+                onClick={() => onStep?.(1)}
+                data-kubai-trigger
+              >
+                <ChevronRight size={16} trigger="parent" strokeWidth={1.75} />
+              </button>
+            </Tip>
+          </div>
         </>
       )}
       <span className="k-grow" />
