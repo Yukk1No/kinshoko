@@ -1,11 +1,13 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { onSafeModeSetting, onWorkspaceChanged } from "../ipc";
+import { describeCommandError } from "../ipc/commandError";
 import { useToast } from "../ui/Toast";
 import { useTranslation } from "react-i18next";
 import type { FinishedImport } from "./ImportBar";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import { importNotice } from "./ImportBarParts";
 import { noticedTasks, rememberNotice } from "./importNoticeHistory";
+import type { ImportCompletion } from "./importReceipts";
 import type { LibraryRecovery } from "./useImportRecovery";
 
 /**
@@ -14,6 +16,7 @@ import type { LibraryRecovery } from "./useImportRecovery";
  */
 export function useImportNotices({
   finished,
+  completions,
   owner,
   warnings = [],
   onSelectTask,
@@ -25,6 +28,7 @@ export function useImportNotices({
   showSealed,
 }: {
   finished: FinishedImport | null;
+  completions?: readonly ImportCompletion[];
   owner: string | null;
   warnings?: readonly string[];
   /** 让导入菜单选中某个任务：“查看”先选中它，回执显示的才是这条提示的任务。 */
@@ -85,54 +89,77 @@ export function useImportNotices({
     };
   }, [toast, recovery, dismissRecovery]);
 
-  // 导入结束：每个任务一条轻提示；安全模式或工作区变化收起数字时，已显示的提示原地更新（notice.key 概括了提示内容）。
-  const notice = report && finished ? importNotice(report, owner, warnings) : null;
-  const shownNotices = useRef(new Map<string, string | null>());
-  const view = (taskId: string, id: string) => () => {
-    toast.close(id);
-    latest.current.onSelectTask?.(taskId);
-    setReceipt(true);
-  };
-  const target =
-    finished?.destination ?? (finished?.libraryId ? { libraryId: finished.libraryId, folderId: null } : null);
-  const show = (id: string) =>
-    target && onShowDestination
-      ? () => {
-          toast.close(id);
-          latest.current.onShowDestination?.(target);
-        }
-      : undefined;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 按任务与 notice.key 判断要不要显示或原地更新；notice、view、show 每次渲染都是新的，receipt 只在提示出现那一刻读
+  // 导入结束：每个任务一条轻提示，不受回执卡当前选中的任务影响。
+  const standaloneNotice = !completions && report ? importNotice(report, owner, warnings) : null;
+  const shownNotices = useRef(new Map<string, { id: string; key: string } | null>());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 回执列表或独立提示内容变动才更新提示；receipt 只在任务第一次出现时读
   useEffect(() => {
-    if (!finished || !notice) return;
-    const taskId = finished.taskId;
-    if (shownNotices.current.has(taskId)) {
-      const id = shownNotices.current.get(taskId);
-      if (id) toast.update(id, notice.toast(view(taskId, id), show(id)));
-      return;
+    const candidates = completions
+      ? completions.map((entry) => ({
+          entry,
+          notice: importNotice(
+            entry.report,
+            entry.libraryName
+              ? t("owner", { library: entry.libraryName, folder: entry.folderName ?? t("unassigned") })
+              : null,
+            entry.warnings.map(describeCommandError),
+          ),
+        }))
+      : finished && standaloneNotice
+        ? [{ entry: finished, notice: standaloneNotice }]
+        : [];
+    const seen = noticedTasks();
+    for (const { entry, notice } of candidates) {
+      const { taskId } = entry;
+      const existing = shownNotices.current.get(taskId);
+      if (existing === null) continue;
+      const target = entry.destination ?? (entry.libraryId ? { libraryId: entry.libraryId, folderId: null } : null);
+      const options = (id: () => string) =>
+        notice.toast(
+          () => {
+            toast.close(id());
+            latest.current.onSelectTask?.(taskId);
+            setReceipt(true);
+          },
+          target && onShowDestination
+            ? () => {
+                toast.close(id());
+                latest.current.onShowDestination?.(target);
+              }
+            : undefined,
+        );
+      if (existing !== undefined) {
+        if (existing.key !== notice.key) {
+          toast.update(
+            existing.id,
+            options(() => existing.id),
+          );
+          shownNotices.current.set(taskId, { id: existing.id, key: notice.key });
+        }
+        continue;
+      }
+      if (seen.has(taskId)) {
+        shownNotices.current.set(taskId, null);
+        continue;
+      }
+      rememberNotice(taskId);
+      if (receipt && taskId === finished?.taskId) {
+        shownNotices.current.set(taskId, null);
+        continue;
+      }
+      const id: string = toast.show({
+        ...options(() => id),
+        onClose: () => shownNotices.current.set(taskId, null),
+      });
+      shownNotices.current.set(taskId, { id, key: notice.key });
     }
-    if (noticedTasks().has(taskId)) {
-      shownNotices.current.set(taskId, null);
-      return;
-    }
-    rememberNotice(taskId);
-    // 回执正开着时它已显示这个任务，不再另外提示。
-    if (receipt) {
-      shownNotices.current.set(taskId, null);
-      return;
-    }
-    const id: string = toast.show({
-      ...notice.toast(() => view(taskId, id)(), target && onShowDestination ? () => show(id)?.() : undefined),
-      onClose: () => shownNotices.current.set(taskId, null),
-    });
-    shownNotices.current.set(taskId, id);
-  }, [toast, finished?.taskId, notice?.key]);
+  }, [toast, completions, finished?.taskId, standaloneNotice?.key]);
   // 安全模式或工作区变化时，别的任务留着的提示无法跟着收起数字，直接收起；所选任务的提示由上面原地更新。
   const selectedTask = finished?.taskId ?? null;
   const conceal = useEffectEvent(() => {
-    for (const [taskId, id] of shownNotices.current) {
-      if (id && taskId !== selectedTask) {
-        toast.close(id);
+    for (const [taskId, shown] of shownNotices.current) {
+      if (shown && taskId !== selectedTask) {
+        toast.close(shown.id);
         shownNotices.current.set(taskId, null);
       }
     }
@@ -166,9 +193,9 @@ export function useImportNotices({
   /** 回执关掉（任务回执被删除）时，它的结束提示也收起，免得“查看”指向已不存在的任务。 */
   const closeReceipt = (taskId: string | undefined) => {
     setReceipt(false);
-    const id = taskId === undefined ? null : shownNotices.current.get(taskId);
-    if (taskId !== undefined && id) {
-      toast.close(id);
+    const shown = taskId === undefined ? null : shownNotices.current.get(taskId);
+    if (taskId !== undefined && shown) {
+      toast.close(shown.id);
       shownNotices.current.set(taskId, null);
     }
   };

@@ -32,13 +32,13 @@ export function ImportMenu({
   ...p
 }: Omit<
   ComponentProps<typeof ImportBar>,
-  "libraryId" | "libraryName" | "running" | "finished" | "onStarted" | "onDismissReport"
+  "libraryId" | "libraryName" | "running" | "finished" | "completions" | "onStarted" | "onDismissReport"
 > & {
   scope?: WorkspaceScope;
   control?: Ref<ImportControl>;
 }) {
   const receipts = useImportReceipts();
-  const { tasks, task, running, finished, problem } = receipts;
+  const { tasks, task, running, finished, completions, problem } = receipts;
   const { t } = useTranslation("importing");
   const context = useSaveDestination();
   const actions = useRef<ImportActions>(null);
@@ -149,6 +149,7 @@ export function ImportMenu({
         destinationReady={context.ready && destinationAvailable(destination, context.providers)}
         running={running}
         finished={finished}
+        completions={completions}
         picker={
           <SaveDestinationPicker
             value={destination}
@@ -161,7 +162,6 @@ export function ImportMenu({
         }
         taskSwitcher={switcher}
         cardNotes={notes}
-        warnings={warnings}
         onSelectTask={receipts.select}
         ownerLabel={task ? t("owner", { library: task.libraryName, folder: task.folderName ?? t("unassigned") }) : null}
         onStarted={(id, fixed) => {
