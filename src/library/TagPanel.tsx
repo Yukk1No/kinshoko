@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TagEdit } from "../bindings/TagEdit";
 import type { TagLabel } from "../bindings/TagLabel";
@@ -21,6 +21,7 @@ import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
 import { AliasEditor } from "./TagAliasEditor";
 import { decisionOf, groupByStanding, NAMESPACES, ordered, parseTyped } from "./tagPanelInput";
+import { observeRatingLayout } from "./ratingLayout";
 
 export { AliasEditor } from "./TagAliasEditor";
 export { parseTyped } from "./tagPanelInput";
@@ -45,6 +46,20 @@ const PRIMARY: TagNamespace[] = ["artist", "character", "work"];
 const PREFIXED_POOL = 500;
 
 const byId = (tag: TagLabel): TagRef => ({ kind: "id", id: tag.id });
+
+function RatingProperty({ label, control }: NonNullable<Props["rating"]>) {
+  const row = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 翻译和星标改变时重新量宽
+  useLayoutEffect(() => {
+    if (row.current) return observeRatingLayout(row.current);
+  }, [label, control]);
+  return (
+    <div ref={row} className="insp-prop is-rating">
+      <dt>{label}</dt>
+      <dd>{control}</dd>
+    </div>
+  );
+}
 
 /**
  * 选中参考图的标签（#51）：只选一张时列出有效标签及出处、被否决的标签，可以确认、否决或清除
@@ -315,12 +330,7 @@ export function TagPanel({ libraryId, ids, frozen, safe, generation, onError, ra
               </dd>
             </div>
           ))}
-          {rating && (
-            <div className="insp-prop is-rating">
-              <dt>{rating.label}</dt>
-              <dd>{rating.control}</dd>
-            </div>
-          )}
+          {rating && <RatingProperty {...rating} />}
         </dl>
       )}
       {/* aria-busy：这张图的标签还没读到，或还留着上一张的（src/perf/inspector.ts 靠它判断面板显示完了）。 */}
