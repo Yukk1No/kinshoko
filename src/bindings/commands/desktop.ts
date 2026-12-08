@@ -20,7 +20,6 @@ export type DesktopCommands = {
   collect_captures: Command<"desktop", { ids: Array<string>; destination?: SaveDestination | null; requestId: string }, CaptureCollectReceipt>;
   copy_capture: Command<"desktop", { id: string }, null>;
   copy_reference_image: Command<"desktop", { libraryId: string; imageId: string }, null>;
-  delete_capture: Command<"desktop", { id: string }, null>;
   delete_captures: Command<"desktop", { ids: Array<string> }, DeleteReceipt>;
   desktop_menu: Command<"desktop", NoArgs, PinMenuOpen | null>;
   desktop_menu_shown: Command<"desktop", { generation: number }, null>;
@@ -46,7 +45,6 @@ export const desktop = {
   collectCaptures: call("collect_captures"),
   copyCapture: call("copy_capture"),
   copyReferenceImage: call("copy_reference_image"),
-  deleteCapture: call("delete_capture"),
   deleteCaptures: call("delete_captures"),
   desktopMenu: call("desktop_menu"),
   desktopMenuShown: call("desktop_menu_shown"),

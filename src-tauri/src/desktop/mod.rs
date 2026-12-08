@@ -356,17 +356,6 @@ async fn edge_hide(app: AppHandle) {
     edge::toggle_in_background(&app);
 }
 
-/// 旧单删：立即定删、不可撤销。界面换到 `delete_captures` 之前保留。
-#[tauri::command]
-async fn delete_capture(app: AppHandle, id: String) -> Result<(), CommandError> {
-    blocking::command(move || {
-        lock(&state(&app).history).delete(&id)?;
-        history_changed(&app);
-        Ok(())
-    })
-    .await
-}
-
 /// 全局快捷键按下时在主线程上调用。不能阻塞，也不能加 [`shell::ShellState`] 的锁；
 /// 耗时的工作（截图、读剪贴板）放到别的线程。
 pub fn on_shortcut(app: &AppHandle, action: ShortcutAction) {

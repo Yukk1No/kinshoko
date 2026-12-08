@@ -45,9 +45,12 @@ export async function cancelCapture(token: string): Promise<void> {
   await commands.capture.cancelCapture({ token });
 }
 
-/** 从截图历史钉住一张截图。过渡期不传 `mode`，后端保持旧的显式副本行为。 */
-export async function pinCapture(id: string, mode?: PinCaptureMode): Promise<void> {
-  await commands.pins.pinCapture({ id, ...(mode ? { mode } : {}) });
+/**
+ * 从截图历史钉住一张截图：`recallOrPin` 在当前桌面已有这张时提到最前，没有才钉一张新的；
+ * `duplicate` 总是再钉一张。
+ */
+export async function pinCapture(id: string, mode: PinCaptureMode): Promise<void> {
+  await commands.pins.pinCapture({ id, mode });
 }
 
 /**
@@ -192,11 +195,6 @@ export function moveCollectedCapture(
   requestId: string,
 ): Promise<CaptureMoveReceipt> {
   return commands.desktop.moveCollectedCapture({ placementId, destination, requestId });
-}
-
-/** 旧单删：立即删除、不能撤销。 */
-export async function deleteCapture(id: string): Promise<void> {
-  await commands.desktop.deleteCapture({ id });
 }
 
 /** 删除这些截图，成为最近一批可撤销的删除；回执带撤销凭据与到期时刻。 */
