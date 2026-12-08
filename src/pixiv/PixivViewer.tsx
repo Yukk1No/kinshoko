@@ -66,7 +66,7 @@ export function PixivViewer({
     itemKey: `${work.id}:${page}`,
     resetZoomOnChange: true,
   });
-  const { ref: stage, geometry, background, setBackground } = viewerStage;
+  const { ref: stage, geometry, background, setBackground, hideImage } = viewerStage;
   const { viewport, flipped, toggleFlip, reset } = geometry;
   const actions = usePixivViewerActions({
     work,
@@ -132,6 +132,7 @@ export function PixivViewer({
         placed={geometry.placed}
         scale={geometry.scale}
         flipped={flipped}
+        hidden={hideImage}
       />
     </ViewerShell>
   );

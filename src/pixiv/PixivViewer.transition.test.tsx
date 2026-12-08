@@ -125,6 +125,22 @@ describe("订阅墙的开合", () => {
     expect(new Set(counts)).toEqual(new Set([1]));
   });
 
+  it("飞行元素代替舞台上的图：飞出、飞回途中预览图与原图都藏着", async () => {
+    renderHome();
+    await enter("作品1，画师");
+    const bitmaps = () =>
+      [...viewer().querySelectorAll<HTMLImageElement>(".viewer-stand-in, img.viewer-image")].map(
+        (img) => img.style.visibility,
+      );
+    expect(flier()).not.toBeNull();
+    expect(bitmaps().length).toBeGreaterThan(0);
+    expect(new Set(bitmaps())).toEqual(new Set(["hidden"]));
+    await waitFor(() => expect(viewer().dataset.flight).toBeUndefined(), LANDED);
+    fireEvent.keyDown(viewer(), { key: "Escape" });
+    expect(flier()).not.toBeNull();
+    expect(new Set(bitmaps())).toEqual(new Set(["hidden"]));
+  });
+
   it("关上途中滚动订阅墙：落点跟着格子走", async () => {
     renderHome();
     await enter("作品1，画师");

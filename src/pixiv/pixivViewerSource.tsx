@@ -101,9 +101,12 @@ export function PixivViewerImages({
   placed,
   scale,
   flipped,
+  hidden = false,
 }: {
   source: PixivViewerSource;
   shown: boolean;
+  /** 开合途中飞行元素代替舞台上的图：照常读取，只是不显示。 */
+  hidden?: boolean;
   placed: CSSProperties;
   scale: number;
   flipped: boolean;
@@ -126,7 +129,7 @@ export function PixivViewerImages({
           style={{
             ...placed,
             imageRendering: scale > 2 ? "pixelated" : "auto",
-            visibility: ready ? "visible" : "hidden",
+            visibility: ready && !hidden ? "visible" : "hidden",
           }}
         />
       )}
@@ -138,7 +141,7 @@ export function PixivViewerImages({
           alt=""
           aria-hidden="true"
           draggable={false}
-          style={placed}
+          style={{ ...placed, visibility: hidden ? "hidden" : "visible" }}
         />
       )}
       {failed ? (
