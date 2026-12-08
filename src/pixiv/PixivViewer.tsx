@@ -1,18 +1,10 @@
-import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { DockItem } from "../ui/Dock";
 import { MenuPopup, MenuSeparator } from "../ui/Menu";
-import { stagePointerHandlers } from "../viewer/stagePointer";
-import { useViewerGeometry } from "../viewer/useViewerGeometry";
-import {
-  runViewerTool,
-  useViewerBackground,
-  viewerGroundItems,
-  viewerViewItems,
-  ViewerViewMenuItems,
-} from "../viewer/ViewerParts";
+import { useViewerStage } from "../viewer/useViewerStage";
+import { runViewerTool, viewerGroundItems, viewerViewItems, ViewerViewMenuItems } from "../viewer/ViewerParts";
 import { ViewerShell } from "../viewer/ViewerShell";
 import { WinCtrls } from "../ui/WinCtrls";
 import { usePixivViewerActions } from "./pixivViewerActions";
@@ -56,22 +48,15 @@ export function PixivViewer({
   onToggleInspector?: () => void;
 }) {
   const { t } = useTranslation(["viewer", "subscriptions"]);
-  const stage = useRef<HTMLDivElement>(null);
   const source = usePixivViewerSource(work, page);
-  const geometry = useViewerGeometry(stage, source.natural);
-  const { viewport, offset, setOffset, flipped, setFlipped, toggleFlip, reset, stagePoint } = geometry;
-  const [background, setBackground] = useViewerBackground();
-  const drag = useRef<{ id: number; x: number; y: number; offset: typeof offset } | null>(null);
-  const select = useRef<{ id: number; start: { x: number; y: number } } | null>(null);
-  // 换了一页：回到适合窗口、不翻转，同图片页换图。
-  // biome-ignore lint/correctness/useExhaustiveDependencies(work.id): 换了作品就重置
-  // biome-ignore lint/correctness/useExhaustiveDependencies(page): 换了一页就重置
-  // biome-ignore lint/correctness/useExhaustiveDependencies(reset): 每次渲染都是新函数
-  useLayoutEffect(() => {
-    setFlipped(false);
-    reset("fit");
-    drag.current = null;
-  }, [work.id, page, setFlipped]);
+  // 换了一页：回到适合窗口、不翻转。
+  const viewerStage = useViewerStage({
+    natural: source.natural,
+    itemKey: `${work.id}:${page}`,
+    resetZoomOnChange: true,
+  });
+  const { ref: stage, geometry, background, setBackground } = viewerStage;
+  const { viewport, flipped, toggleFlip, reset } = geometry;
   const actions = usePixivViewerActions({
     work,
     page,
@@ -96,33 +81,18 @@ export function PixivViewer({
       : work.title;
   return (
     <ViewerShell
-      stage={stage}
-      geometry={geometry}
+      stage={viewerStage}
+      loaded={
+        source.sized ? { src: source.ready ? source.original : null, settled: source.ready || source.failed } : null
+      }
       className="pw-viewer"
       name={name}
       position={position}
       onBack={onBack}
       onStep={onStep}
-      background={background}
       onToggleInspector={onToggleInspector}
       barEnd={!inspectorOpen ? <WinCtrls /> : undefined}
       dragRegion
-      stageProps={stagePointerHandlers({
-        drag,
-        select,
-        selecting: false,
-        selectable: false,
-        flipped,
-        stagePoint,
-        setDragging: () => {},
-        setSelecting: () => {},
-        shown: geometry.shown,
-        natural: source.natural,
-        setCrop: () => {},
-        offset,
-        setOffset,
-        onDoubleClick: geometry.toggleFitPixelsAt,
-      })}
       dock={{
         label: t("tools.label"),
         items,

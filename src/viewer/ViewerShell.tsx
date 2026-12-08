@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useTranslation } from "react-i18next";
 import { type KeymapAction, keymapRegistry } from "../keymap/registry";
@@ -7,7 +7,7 @@ import { isMenuKey, openMenuAt } from "../ui/menuKey";
 import { ViewerBar } from "./ViewerBar";
 import { ViewerDock } from "./ViewerDock";
 import { useViewerTransition } from "./viewerTransition";
-import type { ViewerGeometry } from "./useViewerGeometry";
+import type { ViewerStage } from "./useViewerStage";
 
 /**
  * 查看器的外壳（#735）：图片页与订阅页共用同一套顶栏（返回、标题、序号、上一张 / 下一张、缩放）、舞台、底部 Dock、
@@ -20,17 +20,15 @@ import type { ViewerGeometry } from "./useViewerGeometry";
  * 返回 true 表示 Adapter 已处理；`onBackKey` 返回 true 表示这一下返回已被 Adapter 用掉（例如先取消框选）。
  */
 export function ViewerShell({
-  stage,
-  geometry,
+  stage: viewerStage,
+  loaded,
   name,
   position,
   onBack,
   onStep,
-  background,
   onToggleInspector,
   onKey,
   onBackKey,
-  stageProps,
   className,
   dock,
   menu,
@@ -38,18 +36,20 @@ export function ViewerShell({
   dragRegion,
   children,
 }: {
-  stage: RefObject<HTMLDivElement | null>;
-  geometry: ViewerGeometry;
+  /** 舞台（`useViewerStage`）：图怎么摆、手势、背景。 */
+  stage: ViewerStage;
+  /**
+   * 位图读到了哪一步：`src` 是已读完、可以拿来飞回的位图，`settled` 为真表示不会再变（读完或失败）。
+   * 还不知道原始像素时给 null，外壳不报告图的位置。不在查看器层里时不用给。
+   */
+  loaded?: { src: string | null; settled: boolean } | null;
   name: string | null;
   position?: { index: number; total: number };
   onBack: () => void;
   onStep?: (delta: -1 | 1) => void;
-  background: string;
   onToggleInspector?: () => void;
   onKey?: (action: KeymapAction | undefined, e: KeyboardEvent<HTMLElement>) => boolean;
   onBackKey?: () => boolean;
-  /** 舞台上的指针手势（拖动平移、双击……），见 `stagePointerHandlers`。 */
-  stageProps: object;
   className?: string;
   dock: { label: string; items: DockItem[]; value: string | null; onSelect: (id: string, member?: string) => void };
   /** 右键菜单（`MenuPopup`）。 */
@@ -64,6 +64,7 @@ export function ViewerShell({
   const { t } = useTranslation(["viewer", "common"]);
   const root = useRef<HTMLElement>(null);
   useLayoutEffect(() => root.current?.focus(), []);
+  const { ref: stage, geometry, stageProps, background } = viewerStage;
   const { reset, zoomAt, toggleFlip } = geometry;
   // 开合由查看器层给出；不在查看器层里时直接显示。画师按返回先告诉查看器层，它才飞回格子。
   const transition = useViewerTransition();
@@ -72,6 +73,16 @@ export function ViewerShell({
     transition?.back();
     onBack();
   };
+  // 告诉查看器层图此刻在哪、位图读到了哪一步，飞行元素据此起落。
+  const onPlaced = transition?.onPlaced;
+  const { viewport, left, top, width, height, manual } = geometry;
+  const src = loaded?.src ?? null;
+  const settled = loaded?.settled ?? false;
+  const known = !!loaded;
+  useLayoutEffect(() => {
+    if (known && viewport.width > 0)
+      onPlaced?.({ rect: { x: viewport.left + left, y: viewport.top + top, width, height }, src, settled, manual });
+  }, [known, viewport.width, viewport.left, viewport.top, left, top, width, height, src, settled, manual, onPlaced]);
   const keyDown = (e: KeyboardEvent<HTMLElement>) => {
     // 右键菜单渲染在 portal 里，按键仍沿 React 树冒泡到这里：菜单里的按键归菜单处理。
     if (e.target instanceof Element && e.target.closest("[role='menu']")) return;

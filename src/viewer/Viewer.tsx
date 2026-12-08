@@ -7,12 +7,10 @@ import { cropOnScreen, toScreenRect, type CssRect, type Point } from "./crop";
 import { useTranslation } from "react-i18next";
 import { useToast } from "../ui/Toast";
 import type { KeymapAction } from "../keymap/registry";
-import { runViewerTool, useViewerBackground, viewerDockItems, ViewerImages, ViewerMenu } from "./ViewerParts";
+import { runViewerTool, viewerDockItems, ViewerImages, ViewerMenu } from "./ViewerParts";
 import { CropDock } from "./CropDock";
-import { stagePointerHandlers } from "./stagePointer";
-import { useViewerGeometry } from "./useViewerGeometry";
+import { useViewerStage } from "./useViewerStage";
 import { useViewerSource } from "./useViewerSource";
-import { useViewerTransition } from "./viewerTransition";
 import { ViewerShell } from "./ViewerShell";
 import { errorText } from "../ipc/commandError";
 import { useBackendMirror } from "../ipc/useBackendMirror";
@@ -60,22 +58,21 @@ export function Viewer({
   inspectorOpen = false,
   onToggleInspector,
 }: Props) {
-  // 开合（#449）由外面的查看器层给出：飞行元素正代替原图或这张图被封住时不显示原图，并报告图的位置供它起落。
-  const transition = useViewerTransition();
-  const hideImage = transition?.hideImage ?? false;
-  const onPlaced = transition?.onPlaced;
   const { t } = useTranslation(["viewer", "common"]);
-  const stage = useRef<HTMLDivElement>(null);
-  const geometry = useViewerGeometry(stage, card);
-  const { viewport, dpr, mode, offset, setOffset, flipped, setFlipped, toggleFlip, physicalWidth } = geometry;
-  const { left, top, width, height, scale, shown, placed, manual, reset, stagePoint } = geometry;
-  const [background, setBackground] = useViewerBackground();
-  const drag = useRef<{ id: number; x: number; y: number; offset: typeof offset } | null>(null);
   /** 框选局部：选区（原图像素）、是否在框选模式、拖动中的起点（舞台上的 CSS 像素）。 */
   const [crop, setCrop] = useState<Region | null>(null);
   const [selecting, setSelecting] = useState(false);
   const select = useRef<{ id: number; start: Point } | null>(null);
   const [dragging, setDragging] = useState(false);
+  // 换图保留缩放（#323）：放大对比一组图时不用每张重新放大。
+  const viewerStage = useViewerStage({
+    natural: card,
+    itemKey: `${libraryId}\n${card.id}`,
+    crop: { selecting, select, setSelecting, setDragging, setCrop, holdsDoubleClick: selecting || crop !== null },
+  });
+  const { ref: stage, geometry, background, setBackground, hideImage } = viewerStage;
+  const { viewport, dpr, mode, flipped, toggleFlip, physicalWidth } = geometry;
+  const { left, top, width, height, scale, shown, placed, reset } = geometry;
   const toast = useToast();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -89,17 +86,14 @@ export function Viewer({
     };
   }, []);
   const source = useViewerSource({ libraryId, card, mode, physicalWidth });
-  // A crop and an active gesture belong to one exact source, including same-sized images.
+  // A crop belongs to one exact source, including same-sized images（翻转与手势由舞台重置）。
   // biome-ignore lint/correctness/useExhaustiveDependencies(libraryId): 换了图就重置
   // biome-ignore lint/correctness/useExhaustiveDependencies(card.id): 换了图就重置
   useLayoutEffect(() => {
     setCrop(null);
     setSelecting(false);
     setDragging(false);
-    setFlipped(false);
-    select.current = null;
-    drag.current = null;
-  }, [libraryId, card.id, setFlipped]);
+  }, [libraryId, card.id]);
   // 在上面的重置之后执行，只在打开时一次。
   // biome-ignore lint/correctness/useExhaustiveDependencies(startCrop): 只在打开时看一次
   useLayoutEffect(() => {
@@ -129,17 +123,6 @@ export function Viewer({
     if (detail.error === null || !isUnknownImage(detail.error)) return;
     if (activeCardRef.current.libraryId === libraryId && activeCardRef.current.id === card.id) closeRef.current();
   }, [detail.error, libraryId, card.id]);
-  const { src, ready } = source;
-  const settled = ready || source.failed;
-  useLayoutEffect(() => {
-    if (viewport.width > 0)
-      onPlaced?.({
-        rect: { x: viewport.left + left, y: viewport.top + top, width, height },
-        src: ready ? src : null,
-        settled,
-        manual,
-      });
-  }, [viewport.width, viewport.left, viewport.top, left, top, width, height, src, ready, settled, manual, onPlaced]);
   const natural = { width: card.width, height: card.height };
   const cropRect = crop && cropOnScreen(crop, shown, natural, flipped);
   const isCurrentCard = (target: { libraryId: string; id: string }) =>
@@ -201,10 +184,6 @@ export function Viewer({
     select.current = null;
   };
   const toggleSelecting = () => setSelecting((on) => !on);
-  const toggleFitPixelsAt = (point: Point) => {
-    if (selecting || crop !== null) return;
-    geometry.toggleFitPixelsAt(point);
-  };
   /** 资料库参考图才有的按键：复制、框选、钉住。 */
   const libraryKey = (action: KeymapAction | undefined, e: KeyboardEvent<HTMLElement>) => {
     if (action === "viewer.copy" && !window.getSelection()?.toString()) {
@@ -248,31 +227,15 @@ export function Viewer({
   const toolValue = selecting ? "crop" : mode === "zoom" ? null : mode;
   return (
     <ViewerShell
-      stage={stage}
-      geometry={geometry}
+      stage={viewerStage}
+      loaded={{ src: source.ready ? source.src : null, settled: source.ready || source.failed }}
       name={name}
       position={position}
       onBack={onBack}
       onStep={onStep}
-      background={background}
       onToggleInspector={onToggleInspector}
       onKey={libraryKey}
       onBackKey={backKey}
-      stageProps={stagePointerHandlers({
-        drag,
-        select,
-        selecting,
-        flipped,
-        stagePoint,
-        setDragging,
-        setSelecting,
-        shown,
-        natural,
-        setCrop,
-        offset,
-        setOffset,
-        onDoubleClick: toggleFitPixelsAt,
-      })}
       dock={{ label: t("tools.label"), items: viewerTools, value: toolValue, onSelect: tool }}
       menu={
         // 查看器右键菜单（#102 表“查看器”行，#114）：每项另有 dock 按钮或快捷键。
