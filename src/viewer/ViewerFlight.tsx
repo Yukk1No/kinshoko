@@ -285,7 +285,10 @@ export function useViewerFlight({
       current?.kind !== "fly"
         ? current
         : current.direction === "close"
-          ? null
+          ? // 卡片滚出视口后在淡出：等淡完再收，不被落地打断。
+            current.lost
+            ? current
+            : null
           : current.arrived
             ? current
             : { ...current, arrived: true },

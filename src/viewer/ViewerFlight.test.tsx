@@ -134,6 +134,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   document.documentElement.style.removeProperty("--t");
+  document.documentElement.style.removeProperty("--t-fast");
 });
 
 describe("打开", () => {
@@ -259,6 +260,19 @@ describe("返回", () => {
     expect(card.dataset.flying).toBeUndefined();
     await waitFor(() => expect(viewer()).toBeNull(), LANDED);
     expect(flier()).toBeNull();
+  });
+
+  it("飞回快落地时卡片被滚出视口：淡完才收掉，不被落地打断", async () => {
+    render(<Harness />);
+    await openSettled("open-a");
+    press("close");
+    document.documentElement.style.setProperty("--t-fast", "1500ms");
+    const card = document.querySelector<HTMLElement>('.card[data-id="a"]')!;
+    card.dataset.rect = "10,5000,100,80";
+    fireEvent.scroll(screen.getByTestId("wall"));
+    // 弹簧这时早已落定，淡出还没走完。
+    await act(() => new Promise((resolve) => setTimeout(resolve, 800)));
+    expect(flier()!.dataset.fading).toBe("true");
   });
 
   it("查看中换过图：缩回换后的那张", async () => {
