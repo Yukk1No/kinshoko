@@ -12,10 +12,15 @@
   outline-offset: -1px;
 }
 
+/* 选中环与卡片之间的缝取卡片底下的颜色：图片墙是 --wall，侧栏的纸（data-surface="sheet"）是 --surface。 */
+.k-media-card[data-surface="sheet"] {
+  --k-card-ring-gap: var(--surface);
+}
+
 .k-media-card[data-selected="true"] {
   outline: 0;
   box-shadow:
-    0 0 0 2px var(--wall),
+    0 0 0 2px var(--k-card-ring-gap, var(--wall)),
     0 0 0 4px var(--accent);
 }
 
@@ -74,6 +79,12 @@
   left: 8px;
 }
 
+.k-media-corner.is-bottomCenter {
+  bottom: 8px;
+  left: 50%;
+  translate: -50% 0;
+}
+
 .k-media-corner.is-bottomEnd {
   right: 8px;
   bottom: 8px;
@@ -121,7 +132,7 @@
 
 .k-media-card.is-stack[data-selected="true"] .k-media-card-content {
   box-shadow:
-    0 0 0 2px var(--wall),
+    0 0 0 2px var(--k-card-ring-gap, var(--wall)),
     0 0 0 4px var(--accent);
 }
 

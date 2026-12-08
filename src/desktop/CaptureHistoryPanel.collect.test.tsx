@@ -1,0 +1,307 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CaptureEntry } from "../bindings/CaptureEntry";
+import { tipText } from "../test/tip";
+import type { CaptureRequest } from "./captureRequest";
+import { card, collectReceipt, entry, ipc, now, saving, settle, tile } from "./CaptureHistoryPanel.fixtures";
+
+// 截图收藏（#149）：直存与回执、换位置、收不了时的说明、已收藏的卡片、钉图送来的请求。
+vi.mock("../ipc", async () => (await import("./CaptureHistoryPanel.fixtures")).ipcModule);
+vi.mock("../library/SaveDestination", async () => (await import("./CaptureHistoryPanel.fixtures")).savingModule);
+vi.mock(
+  "../library/workspaceDirectoriesMirror",
+  async () => (await import("./CaptureHistoryPanel.fixtures")).memoryModule,
+);
+
+import { CaptureHistoryPanel } from "./CaptureHistoryPanel";
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  saving.reset();
+  document.body.removeAttribute("data-dialog-error");
+  vi.useRealTimers();
+});
+
+async function show(entries: CaptureEntry[], props: Parameters<typeof CaptureHistoryPanel>[0] = {}) {
+  ipc.history.mockResolvedValue(entries);
+  const view = render(<CaptureHistoryPanel {...props} />);
+  await settle();
+  return view;
+}
+const collectButton = (id: string) => within(tile(id)).getByRole("button", { name: /^(收藏|再收藏到…)$/ });
+/** 提示上的操作按钮；报错的提示对读屏是 aria-hidden（由播报区另读），所以按类名找。 */
+const toastAction = (label: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>(".k-toast-action")].find((b) => b.textContent === label)!;
+const toast = (title: string) => screen.findByText(title, { selector: ".k-toast-title" });
+const collected = (id: string, extra: Partial<CaptureEntry> = {}) =>
+  entry(id, 3, {
+    collectionState: "collected",
+    collected: [{ libraryId: "B", imageId: `img-${id}` }],
+    ...extra,
+  });
+
+describe("截图侧栏：收藏", () => {
+  it("点“收藏”直存：不开对话框，提示写出实际位置并带“换位置”；换位置的初值是这次的位置", async () => {
+    await show([entry("s1", 3)]);
+    await act(async () => {
+      fireEvent.click(collectButton("s1"));
+    });
+    expect(ipc.collect).toHaveBeenCalledWith(["s1"], null, expect.any(String));
+    expect(await toast("已收藏到 人物参考 / 未归类")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "换位置" }));
+    const dialog = await screen.findByRole("dialog", { name: "换位置" });
+    expect(JSON.parse(dialog.dataset.initial!)).toEqual({ libraryId: "B", folderId: null });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "确认" }));
+    });
+    expect(ipc.move).toHaveBeenCalledWith("place-s1", { libraryId: "A", folderId: "f1" }, expect.any(String));
+    expect(await toast("已换到 A / f1")).toBeTruthy();
+  });
+
+  it("每次收藏是新的动作：同一张、同一位置再收藏也换新的请求编号", async () => {
+    await show([entry("s1", 3)]);
+    await act(async () => {
+      fireEvent.click(collectButton("s1"));
+    });
+    await act(async () => {
+      fireEvent.click(collectButton("s1"));
+    });
+    expect(ipc.collect).toHaveBeenCalledTimes(2);
+    expect(ipc.collect.mock.calls[1][2]).not.toBe(ipc.collect.mock.calls[0][2]);
+  });
+
+  it("对话框每打开一次是新的动作；同一次里失败后再确认才沿用", async () => {
+    ipc.collect.mockRejectedValueOnce({ code: "message", message: "写不进" });
+    await show([collected("s1")]);
+    const confirm = async () => {
+      const dialog = await screen.findByRole("dialog", { name: "收藏截图" });
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole("button", { name: "确认" }));
+      });
+    };
+    fireEvent.click(collectButton("s1"));
+    await confirm();
+    await confirm();
+    const [first, retry] = ipc.collect.mock.calls.map((call) => call[2]);
+    expect(retry).toBe(first);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "收藏截图" })).toBeNull());
+    fireEvent.click(collectButton("s1"));
+    await confirm();
+    expect(ipc.collect.mock.calls[2][2]).not.toBe(first);
+  });
+
+  it("回执带记忆就交给记忆镜像；警告逐条提示", async () => {
+    const memory = { ...saving.memory, captureDestination: { libraryId: "A", folderId: null } };
+    ipc.collect.mockResolvedValueOnce(
+      collectReceipt(["s1"], { memory, warnings: [{ code: "message", message: "缩略图稍后补上" }] }),
+    );
+    await show([entry("s1", 3)]);
+    await act(async () => {
+      fireEvent.click(collectButton("s1"));
+    });
+    expect(saving.accept).toHaveBeenCalledTimes(1);
+    expect(saving.accept.mock.calls[0][0]()).toBe(memory);
+    expect(await screen.findByText("缩略图稍后补上")).toBeTruthy();
+  });
+
+  it("位置在安全模式下不能说：提示只写“已收藏”，不带“换位置”", async () => {
+    ipc.collect.mockResolvedValueOnce(collectReceipt(["s1"], { privateSummary: true }));
+    await show([entry("s1", 3)]);
+    await act(async () => {
+      fireEvent.click(collectButton("s1"));
+    });
+    expect(await toast("已收藏")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "换位置" })).toBeNull();
+  });
+
+  it("直存整个失败：提示带“重试”，重试沿用同一个请求编号", async () => {
+    ipc.collect.mockRejectedValueOnce({ code: "message", message: "写不进" });
+    await show([entry("s1", 3)]);
+    await act(async () => {
+      fireEvent.click(collectButton("s1"));
+    });
+    expect(await screen.findByText("写不进")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(toastAction("重试"));
+    });
+    expect(ipc.collect).toHaveBeenCalledTimes(2);
+    expect(ipc.collect.mock.calls[1][2]).toBe(ipc.collect.mock.calls[0][2]);
+  });
+
+  it("换位置还没做完：提示带“重试”，重试用同一个请求编号取进度", async () => {
+    await show([entry("s1", 3)]);
+    await act(async () => {
+      fireEvent.click(collectButton("s1"));
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "换位置" }));
+    ipc.move.mockResolvedValueOnce({
+      status: "pending",
+      requestId: "m",
+      reason: { code: "message", message: "还在移" },
+    });
+    const dialog = await screen.findByRole("dialog", { name: "换位置" });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "确认" }));
+    });
+    expect(await screen.findByText("还在移")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(toastAction("重试"));
+    });
+    expect(ipc.move).toHaveBeenCalledTimes(2);
+    expect(ipc.move.mock.calls[1][2]).toBe(ipc.move.mock.calls[0][2]);
+  });
+
+  it("这一次收藏已不能换位置：关掉对话框，只留提示", async () => {
+    await show([entry("s1", 3)]);
+    await act(async () => {
+      fireEvent.click(collectButton("s1"));
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "换位置" }));
+    ipc.move.mockRejectedValueOnce({ code: "captureMoveConflict" });
+    const dialog = await screen.findByRole("dialog", { name: "换位置" });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "确认" }));
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "换位置" })).toBeNull());
+    expect(document.body.hasAttribute("data-dialog-error")).toBe(false);
+    expect(document.querySelector('.k-toast[data-type="error"], [data-type="error"]')).not.toBeNull();
+  });
+
+  it("还没有可用的图库：收藏按钮不可用，悬停写出原因", async () => {
+    saving.providers = [];
+    await show([entry("s1", 3)]);
+    const button = collectButton("s1");
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(button);
+    expect(ipc.collect).not.toHaveBeenCalled();
+    expect(await tipText(button)).toContain("先打开或新建一个图库");
+  });
+
+  it("所在图库暂时用不了：收藏按钮不可用，悬停写出原因", async () => {
+    await show([entry("s1", 3, { collectionState: "unavailable" })]);
+    const button = collectButton("s1");
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(await tipText(button)).toContain("所在图库暂时用不了");
+  });
+
+  it("已收藏的卡片：底条是“再收藏到…”，打开对话框；右键菜单能“在图库里查看”", async () => {
+    const onOpenReference = vi.fn();
+    await show([collected("s1")], { onOpenReference });
+    expect(card("s1").getAttribute("aria-label")).toContain("已收藏到「人物参考」");
+    fireEvent.click(collectButton("s1"));
+    expect(await screen.findByRole("dialog", { name: "收藏截图" })).toBeTruthy();
+    expect(ipc.collect).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("dialog", { name: "收藏截图" })).getByRole("button", { name: "确认" }));
+    });
+    expect(ipc.collect).toHaveBeenCalledWith(["s1"], { libraryId: "A", folderId: "f1" }, expect.any(String));
+
+    fireEvent.contextMenu(card("s1"));
+    const menu = await screen.findByRole("menu", { name: "截图菜单" });
+    expect(within(menu).queryByRole("menuitem", { name: /^收藏$/ })).toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "在图库里查看" }));
+    expect(onOpenReference).toHaveBeenCalledWith("B", "img-s1");
+  });
+
+  it("对话框里一张都没收成：留在对话框里写原因", async () => {
+    ipc.collect.mockResolvedValueOnce(
+      collectReceipt([], {
+        items: [{ status: "failed", captureId: "s1", error: { code: "message", message: "坏了" } }],
+      }),
+    );
+    await show([collected("s1")]);
+    fireEvent.click(collectButton("s1"));
+    const dialog = await screen.findByRole("dialog", { name: "收藏截图" });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "确认" }));
+    });
+    await waitFor(() => expect(document.body.getAttribute("data-dialog-error")).toContain("坏了"));
+    expect(screen.getByRole("dialog", { name: "收藏截图" })).toBeTruthy();
+  });
+
+  it("成批收藏部分失败：成功的退出选择，失败的保持选中", async () => {
+    ipc.collect.mockResolvedValueOnce(
+      collectReceipt(["s1"], {
+        items: [
+          ...collectReceipt(["s1"]).items,
+          { status: "failed", captureId: "s2", error: { code: "message", message: "坏了" } },
+        ],
+      }),
+    );
+    await show([entry("s1", 1), entry("s2", 2)]);
+    card("s1").focus();
+    fireEvent.keyDown(card("s1"), { key: "a", ctrlKey: true });
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("toolbar", { name: "已选截图" })).getByRole("button", { name: /^收藏/ }));
+    });
+    expect(ipc.collect).toHaveBeenCalledWith(["s1", "s2"], null, expect.any(String));
+    expect(await screen.findByText("坏了")).toBeTruthy();
+    await waitFor(() => expect(tile("s1").dataset.selected).toBeUndefined());
+    expect(tile("s2").dataset.selected).toBe("true");
+  });
+  it("成批直存失败后点“重试”：重试的结果也更新选中（成功的退出选择）", async () => {
+    ipc.collect.mockRejectedValueOnce({ code: "message", message: "写不进" });
+    ipc.collect.mockResolvedValueOnce(
+      collectReceipt(["s1"], {
+        items: [
+          ...collectReceipt(["s1"]).items,
+          { status: "failed", captureId: "s2", error: { code: "message", message: "坏了" } },
+        ],
+      }),
+    );
+    await show([entry("s1", 1), entry("s2", 2)]);
+    card("s1").focus();
+    fireEvent.keyDown(card("s1"), { key: "a", ctrlKey: true });
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("toolbar", { name: "已选截图" })).getByRole("button", { name: /^收藏/ }));
+    });
+    expect(await screen.findByText("写不进")).toBeTruthy();
+    expect(tile("s1").dataset.selected).toBe("true");
+    await act(async () => {
+      toastAction("重试").click();
+    });
+    await waitFor(() => expect(tile("s1").dataset.selected).toBeUndefined());
+    expect(tile("s2").dataset.selected).toBe("true");
+  });
+});
+
+describe("截图侧栏：钉图送来的请求", () => {
+  it("collect：打开收藏对话框，处理后回报序号；确认后照常读回执（记忆、提示）", async () => {
+    const onRequestHandled = vi.fn();
+    const request: CaptureRequest = { kind: "collect", id: "s1", seq: 4 };
+    const memory = { ...saving.memory, captureDestination: { libraryId: "A", folderId: "f1" } };
+    ipc.collect.mockResolvedValueOnce(collectReceipt(["s1"], { memory }));
+    await show([entry("s1", 3)], { request, onRequestHandled });
+    const dialog = await screen.findByRole("dialog", { name: "收藏截图" });
+    expect(onRequestHandled).toHaveBeenCalledWith(4);
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "确认" }));
+    });
+    expect(saving.accept).toHaveBeenCalledTimes(1);
+    expect(await toast("已收藏到 人物参考 / 未归类")).toBeTruthy();
+  });
+
+  it("reveal：聚焦那一张并闪一下；同一个序号只处理一次", async () => {
+    const onRequestHandled = vi.fn();
+    const request: CaptureRequest = { kind: "reveal", id: "s2", seq: 7 };
+    const view = await show([entry("s1", 1), entry("s2", 2)], { request, onRequestHandled });
+    await waitFor(() => expect(document.activeElement).toBe(card("s2")));
+    expect(tile("s2").dataset.flash).toBe("true");
+    expect(onRequestHandled).toHaveBeenCalledWith(7);
+    view.rerender(<CaptureHistoryPanel request={{ ...request }} onRequestHandled={onRequestHandled} />);
+    await settle();
+    expect(onRequestHandled).toHaveBeenCalledTimes(1);
+  });
+
+  it("reveal 一张已不在的截图：轻提示“找不到这张截图”", async () => {
+    const onRequestHandled = vi.fn();
+    await show([entry("s1", 1)], { request: { kind: "reveal", id: "gone", seq: 1 }, onRequestHandled });
+    expect(await toast("找不到这张截图")).toBeTruthy();
+    expect(onRequestHandled).toHaveBeenCalledWith(1);
+  });
+});

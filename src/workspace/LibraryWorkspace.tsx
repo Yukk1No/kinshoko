@@ -8,6 +8,7 @@ import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { type ImportControl } from "../library/ImportMenu";
 import { fitPanes, inspectorFloats, isNarrow, useWidth } from "../shell/paneFit";
 import { SheetDesk } from "../shell/WindowSheets";
+import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
 import { scopeKey, Wall, type WallHandle, type BrowserCard } from "../wall/Wall";
@@ -42,6 +43,7 @@ import type { WorkspaceProps } from "./workspaceProps";
 export function LibraryWorkspace({
   captureRequest,
   onCaptureRequestHandled,
+  onOpenReference,
   referenceRequest,
   cardRequest = null,
   section,
@@ -87,7 +89,7 @@ export function LibraryWorkspace({
   const { selected, setSelected } = choice;
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
   const [viewing, setViewing] = useState<BrowserCard | null>(null);
-  const wallHost = useRef<HTMLDivElement>(null);
+  const { ref: wallHost, element: previewHost, attach: attachWallHost } = useWallHost();
   const flight = useViewerFlight({ viewing, safe, host: wallHost, instant: hidden || !!captureRequest });
   /** 查看器打开时即进入框选（图片墙右键“框选局部钉住”或 F1）。 */
   const [viewCrop, setViewCrop] = useState(false);
@@ -95,15 +97,10 @@ export function LibraryWorkspace({
   if (!viewing && viewCrop) setViewCrop(false);
   const importControl = useRef<ImportControl>(null);
   useImportShortcut(importControl, hidden);
-  // 有截图请求时关掉查看器与来源面板；在渲染中比较，截图请求到的这一帧就不再画查看器。
-  const [handledCapture, setHandledCapture] = useState(captureRequest);
-  if (handledCapture !== captureRequest) {
-    setHandledCapture(captureRequest);
-    if (captureRequest) {
-      setViewing(null);
-      setSources(null);
-    }
-  }
+  useClearForCaptureRequest(captureRequest, () => {
+    setViewing(null);
+    setSources(null);
+  });
   const openReference = (card: BrowserCard) => {
     setViewCrop(false);
     setViewing(card);
@@ -300,8 +297,7 @@ export function LibraryWorkspace({
             recheck={recheck}
             onLibraryRemoved={onLibraryRemoved}
             onLibraryRestore={onLibraryRestore}
-            captureRequest={captureRequest}
-            onCaptureRequestHandled={onCaptureRequestHandled}
+            capture={{ request: captureRequest, onHandled: onCaptureRequestHandled, onOpenReference, previewHost }}
             onScope={(next) => {
               // 查看中在左栏换范围：离开查看器，进入新的范围（#179）。
               setWorkspaceScope(next);
@@ -332,7 +328,7 @@ export function LibraryWorkspace({
               toggleInspector={toggleInspector}
             />
             {/* 图片墙所在的区域：查看器盖在这里（#179），左栏、顶栏与详情侧栏照常可用。 */}
-            <div className="wall-host" ref={wallHost}>
+            <div className="wall-host" ref={attachWallHost}>
               <Wall
                 ref={wall}
                 density={density}

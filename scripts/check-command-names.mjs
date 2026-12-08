@@ -28,7 +28,6 @@ export const EXCEPTIONS = {
   },
   desktop: {
     pin_clipboard: "仅 e2e 使用",
-    start_capture: "仅 e2e 使用",
   },
 };
 

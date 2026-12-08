@@ -3,7 +3,9 @@ import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
+import type { CaptureRequest, CaptureRequestHandled, OpenReference } from "../desktop/captureRequest";
 import { CaptureHistoryPanel } from "../desktop/CaptureHistoryPanel";
+import { CapturePreviewHost } from "../desktop/CapturePreview";
 import { DeskNewGroupButton, ReferenceGroups } from "../desktop/DeskGroupsPanel";
 import { WorkspacePane } from "../library/WorkspacePane";
 import { useFloatEscape } from "../shell/paneFit";
@@ -29,8 +31,7 @@ export function WorkspaceSidebar({
   onLibraryRemoved,
   onLibraryRestore,
   onScope,
-  captureRequest,
-  onCaptureRequestHandled,
+  capture,
 }: {
   section: Section;
   paneOpen: boolean;
@@ -50,8 +51,13 @@ export function WorkspaceSidebar({
   onLibraryRemoved?: (libraryId: string) => void;
   onLibraryRestore?: (root: string) => Promise<void>;
   onScope: (next: WorkspaceScope) => void;
-  captureRequest?: { id: string; stamp: number } | null;
-  onCaptureRequestHandled?: () => void;
+  /** 截图侧栏：别的窗口送来的请求、“在图库里查看”与截图大图盖在哪里（图片墙所在的区域）。 */
+  capture?: {
+    request?: CaptureRequest | null;
+    onHandled?: CaptureRequestHandled;
+    onOpenReference?: OpenReference;
+    previewHost: HTMLElement | null;
+  };
 }) {
   useFloatEscape(!!floating, onPaneToggle);
   const libInPane = paneOpen && section === "browse";
@@ -100,7 +106,13 @@ export function WorkspaceSidebar({
       </div>
       {section === "groups" && <ReferenceGroups />}
       {section === "captures" && (
-        <CaptureHistoryPanel request={captureRequest} onRequestHandled={onCaptureRequestHandled} />
+        <CapturePreviewHost value={capture?.previewHost ?? null}>
+          <CaptureHistoryPanel
+            request={capture?.request}
+            onRequestHandled={capture?.onHandled}
+            onOpenReference={capture?.onOpenReference}
+          />
+        </CapturePreviewHost>
       )}
     </SideSheet>
   );

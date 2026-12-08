@@ -1,210 +1,389 @@
-import { SaveDestinationDialog, useSaveDestination } from "../library/SaveDestination";
-import { capturePrefill } from "../library/savePrefill";
-import { refreshSaveMemory } from "../library/workspaceDirectoriesMirror";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { useToast } from "../ui/Toast";
-import { EmptyState } from "../ui/EmptyState";
 import { ContextMenu } from "@base-ui/react/context-menu";
-import { Tooltip } from "@base-ui/react/tooltip";
-import { BookmarkCheck, BookmarkPlus, Copy, Pin, Trash, X } from "kubai-icons-react/line";
-import { MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
+import { Scan } from "kubai-icons-react/line";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
-import { captureUrl, collectCapture, copyCapture, deleteCapture, pinCapture } from "../ipc";
-import { ago } from "./relativeTime";
-import { formatMoment } from "../i18n/format";
+import { startCapture } from "../ipc";
 import { errorText } from "../ipc/commandError";
 import { useMirrorErrorReport } from "../ipc/useBackendMirror";
-import { useCaptureHistory } from "./desktopMirrors";
+import { keymapRegistry } from "../keymap/registry";
+import { useSaveDestination } from "../library/SaveDestination";
+import { useWidth } from "../shell/paneFit";
+import { EmptyState } from "../ui/EmptyState";
+import { isMenuKey, openMenuAt } from "../ui/menuKey";
+import {
+  clearSelection,
+  clickSelection,
+  emptySelectionModel,
+  moveSelection,
+  selectAllSelection,
+  type SelectionResult,
+} from "../ui/selectionModel";
+import { Tip } from "../ui/Tip";
+import { useToast } from "../ui/Toast";
+import { captureDays } from "./captureGallery";
+import { CaptureDock, CaptureMenu, type CaptureMenuActions, type CaptureMenuTarget } from "./CaptureMenus";
+import { CapturePreview } from "./CapturePreview";
+import type { CaptureRequest, CaptureRequestHandled, OpenReference } from "./captureRequest";
+import { CaptureTile, type CaptureTileHandlers } from "./CaptureTile";
+import { useFocusAfter } from "./deskFocus";
+import { retryCaptureHistory, useCaptureHistory } from "./desktopMirrors";
+import { tileOpen, useCaptureActions } from "./useCaptureActions";
+import { useCaptureCollect } from "./useCaptureCollect";
 
-/** 当天只显示时间，其他天带日期，免得跨天的两条同是“09:05”分不清。 */
-const time = (ms: number) => formatMoment(ms, { todayAsTime: true });
+/** 侧栏纸宽到这以下（窄窗）Dock 收成紧凑档，与样式表的容器查询同一条线。 */
+const COMPACT_BELOW = 196;
+/** 卡片左右各 10 px 边距；还没量到宽度时按 248 px 纸宽算。 */
+const GALLERY_PADDING = 20;
+const FALLBACK_CARD = 228;
 
-/** 只有图标的操作按钮；悬停或键盘聚焦时用提示写出它做什么。 */
-function ItemAction({
-  label,
-  className,
-  onClick,
-  children,
-}: {
-  label: string;
-  className: string;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Tooltip.Root>
-      <Tooltip.Trigger
-        render={<button type="button" className={className} aria-label={label} data-kubai-trigger onClick={onClick} />}
-      >
-        {children}
-      </Tooltip.Trigger>
-      <Tooltip.Portal>
-        <Tooltip.Positioner className="k-positioner" side="top" sideOffset={6}>
-          <Tooltip.Popup className="k-tip">{label}</Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
-  );
-}
+const NO_SELECTION: SelectionResult = { model: emptySelectionModel, selected: new Set() };
 
 /**
- * 截图：最近的截图，从新到旧。可以再钉住、复制、选择图库和文件夹收藏、删除。
- * 每一条也有与主窗口同样式的右键菜单（#106）：钉住 · 复制 · 收藏到… · ─ · 删除，与条目上的按钮相同。
- * 保留最近 10 张，更旧的仍钉着时也留着；“已收藏”按图库此刻的事实（`collectionState`），
- * 收藏成的图进了回收站或图库取消登记后不再显示。
+ * 截图（#62 / #149）：最近的截图从新到旧排成一列，画幅保比例并封顶。点卡片钉住（桌面上已有就提到最前），
+ * 右键“再钉一张”；底条复制、收藏、查看大图；删除不先确认，8 秒内可撤销。多选时纸底升起小 Dock。
+ * “收藏”直存到截图收藏记住的位置，提示上可以“换位置”；已收藏的卡片“再收藏到…”或“在图库里查看”。
+ * 键盘：焦点在卡片上时 Enter 钉住、Space 查看大图、Ctrl C 复制、Delete 删除、Ctrl A 全选、Esc 退出选择、↑↓ 换卡片。
  */
 export function CaptureHistoryPanel({
   request,
   onRequestHandled,
+  onOpenReference,
 }: {
-  request?: { id: string; stamp: number } | null;
-  onRequestHandled?: () => void;
+  request?: CaptureRequest | null;
+  onRequestHandled?: CaptureRequestHandled;
+  onOpenReference?: OpenReference;
 }) {
-  const { value: entries, error } = useCaptureHistory();
-  const [collecting, setCollecting] = useState<string | null>(null);
-  const saving = useSaveDestination();
-  useEffect(() => {
-    if (request) {
-      setCollecting(request.id);
-      onRequestHandled?.();
-    }
-  }, [request, onRequestHandled]);
-  const toast = useToast();
   const { t } = useTranslation("desktop", { keyPrefix: "history" });
-
+  const toast = useToast();
+  const { value: entries, error } = useCaptureHistory();
   const reportError = useCallback((e: unknown) => toast.error(errorText(e)), [toast]);
-  useMirrorErrorReport(error, reportError);
+  // 第一次就没读出来写在面板里（带“重试”）；读出来以后再读失败才用提示。
+  useMirrorErrorReport(entries ? error : null, reportError);
 
-  const run = (action: Promise<unknown>) => {
-    action.catch((e) => toast.error(errorText(e)));
+  const [root, setRoot] = useState<HTMLElement | null>(null);
+  const rootRef = useRef<HTMLElement | null>(null);
+  rootRef.current = root;
+  const width = useWidth(root);
+  const compact = width > 0 && width <= COMPACT_BELOW;
+  const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+  const thumbPx = Math.ceil((width > GALLERY_PADDING ? width - GALLERY_PADDING : FALLBACK_CARD) * dpr);
+
+  const focusAfter = useFocusAfter(rootRef);
+  const actions = useCaptureActions(entries, focusAfter);
+  const collecting = useCaptureCollect(entries);
+
+  const ids = useMemo(() => entries?.map((entry) => entry.id) ?? [], [entries]);
+  const [selection, setSelection] = useState(NO_SELECTION);
+  // 已删掉的不算选中。
+  const selected = useMemo(() => new Set(ids.filter((id) => selection.selected.has(id))), [ids, selection.selected]);
+  const multi = selected.size > 0;
+  const clear = () => setSelection((s) => clearSelection(s.model));
+  /** 收藏完只留没收成的几张选中；这期间已取消选中的不再选回来。 */
+  const keepOnly = (failed: readonly string[]) =>
+    setSelection((s) => ({ model: s.model, selected: new Set(failed.filter((id) => s.selected.has(id))) }));
+
+  const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  /** Space 打开 / 收起大图之后那一下按钮的键盘点击不算钉住（焦点回到卡片时 Space 松开会点到它）。 */
+  const swallowKeyClick = useRef(false);
+  const [flash, setFlash] = useState<string | null>(null);
+
+  const saving = useSaveDestination();
+  const libraryReady = saving.providers.some((p) => !p.registration.unavailable && p.sidebar);
+  const blockedFor = (entry: CaptureEntry | null) =>
+    !libraryReady ? t("noLibraryToCollect") : entry?.collectionState === "unavailable" ? t("collectionUnknown") : null;
+  const libraryName = useCallback(
+    (libraryId: string) =>
+      saving.providers.find((p) => p.registration.library.id === libraryId)?.registration.library.name ?? null,
+    [saving.providers],
+  );
+  const entry = (id: string) => entries?.find((e) => e.id === id) ?? null;
+
+  const openReference = (shown: CaptureEntry) => {
+    const first = shown.collected[0];
+    if (first) onOpenReference?.(first.libraryId, first.imageId);
+  };
+  const removeMany = (list: readonly string[]) =>
+    void actions.remove(list).then((ok) => {
+      if (ok && list.some((id) => selected.has(id))) clear();
+    });
+  const collectDirect = (list: string[]) => void collecting.collect(list, multi ? keepOnly : undefined);
+  const collectTo = (list: string[]) => collecting.collectTo(list, (failed) => multi && keepOnly(failed));
+
+  const activate = (id: string, modifiers: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean } = {}) => {
+    const additive = modifiers.ctrlKey || modifiers.metaKey || modifiers.shiftKey;
+    if (multi || additive) {
+      setSelection((s) =>
+        clickSelection(s.model, ids, selected, id, multi && !additive ? { ctrlKey: true } : modifiers),
+      );
+      return;
+    }
+    if (!missing.has(id)) actions.pin(id, "recallOrPin");
+  };
+  const togglePreview = (id: string | null) => {
+    swallowKeyClick.current = true;
+    if (id === null && previewId) focusAfter(tileOpen(previewId));
+    setPreviewId(id);
   };
 
+  const handlers: CaptureTileHandlers = {
+    onOpen: (id: string, e: MouseEvent) => {
+      if (e.detail === 0 && swallowKeyClick.current) {
+        swallowKeyClick.current = false;
+        return;
+      }
+      swallowKeyClick.current = false;
+      activate(id, e);
+    },
+    onToggle: (id) => setSelection((s) => clickSelection(s.model, ids, selected, id, { ctrlKey: true })),
+    onCopy: actions.copy,
+    onCollect: (shown) =>
+      shown.collectionState === "collected" && shown.collected.length > 0
+        ? collectTo([shown.id])
+        : collectDirect([shown.id]),
+    onPreview: (id) => togglePreview(id),
+    onDelete: (id) => removeMany([id]),
+    onMissing: (id) => setMissing((current) => new Set(current).add(id)),
+  };
+
+  // 别的窗口送来的请求：collect 打开收藏对话框；reveal 等列表读到后找出那一张，滚到看得见、聚焦并闪一下。
+  // 每个序号只处理一次；列表第一次就读不出来时交给面板里的错误，不报“找不到”。
+  const handledSeq = useRef<number | null>(null);
+  const handleRequest = useEffectEvent((next: CaptureRequest) => {
+    if (handledSeq.current === next.seq) return;
+    if (next.kind === "collect") collecting.collectTo([next.id]);
+    else if (!entries) {
+      if (!error) return;
+    } else if (!entries.some((e) => e.id === next.id)) toast.show({ title: t("revealGone"), tone: "info" });
+    else {
+      const target = root && tileOpen(next.id)(root);
+      if (!target) return;
+      target.scrollIntoView({ block: "nearest" });
+      target.focus({ preventScroll: true });
+      setFlash(next.id);
+    }
+    handledSeq.current = next.seq;
+    onRequestHandled?.(next.seq);
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 列表读到、读不出来或面板挂上时，等着的请求再试一次
+  useEffect(() => {
+    if (request) handleRequest(request);
+  }, [request, entries, error, root]);
+  useEffect(() => {
+    if (!flash) return;
+    const timer = window.setTimeout(() => setFlash(null), 1200);
+    return () => window.clearTimeout(timer);
+  }, [flash]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    // 只认真落在侧栏里的按键：React 事件会顺着组件树从别处挂出去的浮层冒上来。
+    if (!(e.target instanceof Element) || !e.currentTarget.contains(e.target) || e.target.closest("[role='menu']"))
+      return;
+    const tile = e.target.closest<HTMLElement>(".capture-tile");
+    const id = tile?.dataset.id ?? null;
+    if (tile && isMenuKey(e)) {
+      e.preventDefault();
+      openMenuAt(tile);
+      return;
+    }
+    // 按键只在焦点落在侧栏里时到这里：对话框与菜单会把焦点带走，所以不用 noOverlayOpen——
+    // 那边把提示（Base UI 的非模态 role="dialog"）也算作浮层，复制或删除后的几秒里快捷键会失灵。
+    const action = keymapRegistry.match(e.nativeEvent, "captures")?.action;
+    if (!action) return;
+    const usable = id !== null && !missing.has(id);
+    const step = (delta: -1 | 1) => {
+      const at = id ? ids.indexOf(id) : -1;
+      const next = ids[at + delta];
+      if (!next || !root) return;
+      e.preventDefault();
+      if (e.shiftKey && id) setSelection((s) => moveSelection(s.model, ids, selected, id, next, { shiftKey: true }));
+      const target = tileOpen(next)(root);
+      target?.focus();
+      target?.scrollIntoView({ block: "nearest" });
+    };
+    switch (action) {
+      case "captures.open":
+        if (!id) return;
+        e.preventDefault();
+        activate(id);
+        return;
+      case "captures.preview":
+        if (!usable) return;
+        e.preventDefault();
+        togglePreview(id);
+        return;
+      case "captures.copy":
+        if (!usable) return;
+        e.preventDefault();
+        actions.copy(id);
+        return;
+      case "captures.delete":
+        if (multi) removeMany([...selected]);
+        else if (id) removeMany([id]);
+        else return;
+        e.preventDefault();
+        return;
+      case "captures.selectAll":
+        e.preventDefault();
+        setSelection((s) => selectAllSelection(s.model, ids));
+        return;
+      case "captures.stopSelecting":
+        if (!multi) return;
+        e.preventDefault();
+        e.stopPropagation();
+        clear();
+        return;
+      case "captures.previous":
+        step(-1);
+        return;
+      case "captures.next":
+        step(1);
+        return;
+    }
+  };
+
+  // 右键：按点到哪里决定菜单（卡片、选中的几张或空白处）。
+  const [menuAt, setMenuAt] = useState<string | null>(null);
+  const menuTarget: CaptureMenuTarget | null = (() => {
+    if (!entries || entries.length === 0) return null;
+    const shown = menuAt ? entry(menuAt) : null;
+    if (!shown)
+      return {
+        kind: "blank",
+        canSelectAll: true,
+        canClean: entries.some((e) => e.collectionState === "uncollected"),
+      };
+    if (multi && selected.has(shown.id))
+      return { kind: "selection", ids: [...selected], collectBlocked: blockedFor(null) };
+    return { kind: "card", entry: shown, missing: missing.has(shown.id), collectBlocked: blockedFor(shown) };
+  })();
+  const menuActions: CaptureMenuActions = {
+    pin: (id) => actions.pin(id, "recallOrPin"),
+    pinAgain: (id) => actions.pin(id, "duplicate"),
+    preview: (id) => togglePreview(id),
+    copy: actions.copy,
+    collect: collectDirect,
+    collectTo,
+    openInLibrary: openReference,
+    remove: removeMany,
+    pinMany: (list) => void actions.pinMany(list),
+    selectAll: () => setSelection((s) => selectAllSelection(s.model, ids)),
+    clean: () => void actions.clearUncollected(),
+  };
+
+  const previewed = previewId ? entry(previewId) : null;
+  // 大图里的那张删掉了（这里删的或别处删的）：收起大图。
+  if (previewId && entries && !previewed) setPreviewId(null);
+
   return (
-    <section className="capture-history" aria-label={t("label")}>
-      {entries && entries.length === 0 && <EmptyState size="list" title={t("empty")} />}
-      <Tooltip.Provider delay={400}>
-        <ul className="capture-history-list">
-          {entries?.map((entry) => {
-            const collected = entry.collectionState === "collected";
-            return (
-              <ContextMenu.Root key={entry.id}>
-                <ContextMenu.Trigger render={<li className="capture-history-item" data-id={entry.id} />}>
-                  <img src={captureUrl(entry.id)} alt="" loading="lazy" draggable={false} />
-                  <div className="capture-history-text">
-                    <span className="capture-history-name">{t("name", { time: time(entry.createdAt) })}</span>
-                    <span className="capture-history-meta k-parts">
-                      <span>
-                        {entry.width} × {entry.height}
-                      </span>
-                      <span>{ago(entry.createdAt)}</span>
-                      {entry.pinned && <span>{t("pinned")}</span>}
-                    </span>
-                    <span className="capture-history-actions">
-                      <ItemAction
-                        label={collected ? t("collectedAgain") : t("collectHint")}
-                        className={`k-icon-btn is-sm${collected ? " is-done" : ""}`}
-                        onClick={() => setCollecting(entry.id)}
-                      >
-                        {collected ? (
-                          <BookmarkCheck size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-                        ) : (
-                          <BookmarkPlus size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-                        )}
-                      </ItemAction>
-                      <ItemAction
-                        label={t("pinHint")}
-                        className="k-icon-btn is-sm"
-                        onClick={() => run(pinCapture(entry.id))}
-                      >
-                        <Pin size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-                      </ItemAction>
-                      <ItemAction
-                        label={t("copyHint")}
-                        className="k-icon-btn is-sm"
-                        onClick={() => run(copyCapture(entry.id))}
-                      >
-                        <Copy size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-                      </ItemAction>
-                    </span>
-                  </div>
-                  <ItemAction
-                    label={t("deleteLabel")}
-                    className="k-icon-btn capture-history-delete"
-                    onClick={() => run(deleteCapture(entry.id))}
-                  >
-                    <X size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-                  </ItemAction>
-                </ContextMenu.Trigger>
-                <MenuPopup label={t("menuLabel")}>
-                  <MenuItem
-                    icon={<Pin size={14} strokeWidth={1.75} trigger="parent" />}
-                    onClick={() => run(pinCapture(entry.id))}
-                  >
-                    {t("pin")}
-                  </MenuItem>
-                  <MenuItem
-                    icon={<Copy size={14} strokeWidth={1.75} trigger="parent" />}
-                    onClick={() => run(copyCapture(entry.id))}
-                  >
-                    {t("copy")}
-                  </MenuItem>
-                  <MenuItem
-                    icon={<BookmarkPlus size={14} strokeWidth={1.75} trigger="parent" />}
-                    onClick={() => setCollecting(entry.id)}
-                  >
-                    {t("collectTo")}
-                  </MenuItem>
-                  <MenuSeparator />
-                  <MenuItem
-                    icon={<Trash size={14} strokeWidth={1.75} trigger="parent" />}
-                    danger
-                    onClick={() => run(deleteCapture(entry.id))}
-                  >
-                    {t("delete")}
-                  </MenuItem>
-                </MenuPopup>
-              </ContextMenu.Root>
-            );
-          })}
-        </ul>
-      </Tooltip.Provider>
-      {collecting && (
-        <SaveDestinationDialog
-          title={t("collectTitle")}
-          summary={<CaptureSummary entry={entries?.find((entry) => entry.id === collecting)} id={collecting} />}
-          confirmLabel={t("collectConfirm")}
-          onClose={() => setCollecting(null)}
-          initial={capturePrefill(saving.memory.captureDestination, saving.providers)}
-          onConfirm={(destination) =>
-            // 显式收藏成功后后端记下截图收藏的位置（#149）：重读记忆。
-            collectCapture(collecting, destination).then((collected) => {
-              refreshSaveMemory();
-              return collected;
-            })
-          }
+    <ContextMenu.Root>
+      <ContextMenu.Trigger
+        render={
+          <section
+            ref={setRoot}
+            className="capture-history"
+            aria-label={t("label")}
+            aria-busy={entries === null && !error ? true : undefined}
+            onKeyDown={onKeyDown}
+            onContextMenu={(e) => {
+              const tile = (e.target as Element).closest<HTMLElement>(".capture-tile");
+              setMenuAt(tile?.dataset.id ?? null);
+            }}
+          />
+        }
+      >
+        {entries === null ? (
+          error ? (
+            <div className="capture-empty">
+              <p className="k-error-text">{errorText(error)}</p>
+              <button type="button" className="k-btn is-sm is-quiet" onClick={retryCaptureHistory}>
+                <span className="k-label">{t("retry")}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="capture-gallery" aria-hidden="true">
+              <section className="capture-day">
+                {["16 / 9", "4 / 3", "1 / 1"].map((ratio) => (
+                  <div key={ratio} className="capture-skeleton" style={{ aspectRatio: ratio }} />
+                ))}
+              </section>
+            </div>
+          )
+        ) : entries.length === 0 ? (
+          <div className="capture-empty">
+            <EmptyState size="list" title={t("empty")} />
+            <Tip label={t("startCapture")} keys="F1">
+              <button
+                type="button"
+                className="k-btn is-sm"
+                data-kubai-trigger
+                onClick={() => void startCapture().catch(reportError)}
+              >
+                <Scan size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+                <span className="k-label">{t("startCapture")}</span>
+              </button>
+            </Tip>
+          </div>
+        ) : (
+          <div className="capture-gallery" data-multi={multi || undefined}>
+            {captureDays(entries).map((day) => (
+              <section key={day.key} className="capture-day" aria-label={day.label ?? undefined}>
+                {day.label && <h3 className="capture-day-head k-description">{day.label}</h3>}
+                {day.entries.map((shown) => (
+                  <CaptureTile
+                    key={shown.id}
+                    entry={shown}
+                    selected={selected.has(shown.id)}
+                    multi={multi}
+                    thumbPx={thumbPx}
+                    missing={missing.has(shown.id)}
+                    flash={flash === shown.id}
+                    collectBlocked={blockedFor(shown)}
+                    libraryName={libraryName}
+                    handlers={handlers}
+                  />
+                ))}
+              </section>
+            ))}
+          </div>
+        )}
+        {multi && (
+          <CaptureDock
+            count={selected.size}
+            compact={compact}
+            collectBlocked={blockedFor(null)}
+            onSelect={(id) => {
+              const list = [...selected];
+              if (id === "pin") void actions.pinMany(list);
+              else if (id === "collect") collectDirect(list);
+              else if (id === "delete") removeMany(list);
+              else clear();
+            }}
+          />
+        )}
+      </ContextMenu.Trigger>
+      <CaptureMenu target={menuTarget} actions={menuActions} />
+      {collecting.dialogs}
+      {previewed && (
+        <CapturePreview
+          key={previewed.id}
+          entry={previewed}
+          onBack={() => togglePreview(null)}
+          onPin={() => actions.pin(previewed.id, "recallOrPin")}
+          onCopy={() => actions.copy(previewed.id)}
+          onDelete={() => removeMany([previewed.id])}
         />
       )}
-    </section>
-  );
-}
-
-/** 收藏对话框里要收藏的那张截图：缩略图、名称与尺寸。 */
-function CaptureSummary({ entry, id }: { entry: CaptureEntry | undefined; id: string }) {
-  const { t } = useTranslation("desktop", { keyPrefix: "history" });
-  return (
-    <>
-      <img className="capture-collect-thumb" src={captureUrl(id)} alt="" draggable={false} />
-      <span className="capture-history-text">
-        <span className="capture-history-name">
-          {entry ? t("name", { time: time(entry.createdAt) }) : t("unnamed")}
-        </span>
-        {entry && (
-          <span className="capture-history-meta">
-            {entry.width} × {entry.height}
-          </span>
-        )}
-      </span>
-    </>
+    </ContextMenu.Root>
   );
 }

@@ -6,7 +6,7 @@ const shell: Translation<typeof zh> = {
     label: "Main navigation",
     browse: "Images and folders",
     groups: "Reference groups",
-    captures: "Screenshot history",
+    captures: "Screenshots",
     subscriptions: "Subscriptions",
     settings: "Settings",
     settingsTip: "Settings",
@@ -51,7 +51,7 @@ const shell: Translation<typeof zh> = {
   emptyPane: {
     groups: "Reference groups",
     captures: "Screenshots",
-    capturesLabel: "Screenshot history",
+    capturesLabel: "Screenshots",
     collapse: "Collapse sidebar",
   },
   back: "Back",

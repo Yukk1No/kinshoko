@@ -364,8 +364,16 @@ try {
   await session.desktop("pin_clipboard");
   // The native capture pin (ADR 0013) is not a WebView window; WebDriver clicks go into the page and are not blocked by it.
   const capture = (await session.desktop("capture_history"))[0];
-  await openPane("截图历史");
-  await readyClick("//*[contains(@class,'capture-history')]//button[@aria-label='收藏到图库']");
+  await openPane("截图");
+  // 卡片底条的“收藏”是直存；要选位置走右键菜单的“收藏到…”。
+  await until("capture card", () =>
+    session.exec("return !!document.querySelector('.capture-tile[data-id=\"'+arguments[0]+'\"]');", [capture.id]),
+  );
+  await session.exec(
+    "const el = document.querySelector('.capture-tile[data-id=\"'+arguments[0]+'\"] .capture-tile-open'); const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })); return true;",
+    [capture.id],
+  );
+  await readyClick("//*[@role='menuitem' and starts-with(normalize-space(), '收藏到…')]");
   // The 收藏截图 save-target dialog: one dialog, two choices (图库, 文件夹).
   const collectDialog = dialogX("收藏截图");
   await choose(b.id, bFolder, collectDialog);

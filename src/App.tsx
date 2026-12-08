@@ -2,7 +2,7 @@ import { useCaptureSources } from "./desktop/captureSources";
 import { EmptyWorkspace } from "./shell/EmptyWorkspace";
 import { DEFAULT_SAFE_MODE_SCOPE } from "./shell/safeLens";
 import { useSafeMode } from "./shell/useSafeMode";
-import { onCollectionRequest, registerLibrary, takeCollectionRequest } from "./ipc";
+import { registerLibrary } from "./ipc";
 import { SaveDestinationProvider } from "./library/SaveDestination";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,6 +17,7 @@ import { appInfo, openLastLibrary, safeMode, changeSetting, uiScale } from "./ip
 import { useBackendMirror } from "./ipc/useBackendMirror";
 import { workspaceStatusKey, workspaceStatusMirror } from "./workspace/workspaceStatusMirror";
 import { useOpenInKinshoko } from "./desktop/openInKinshoko";
+import { useCaptureRequest } from "./shell/useCaptureRequest";
 import { useDeskGroupStarted } from "./desktop/useDeskGroupStarted";
 import { CreateLibraryDialog } from "./library/CreateLibrary";
 import { LegacyNameMigrationNotice, LegacyNameWizard } from "./library/LegacyNameMigrationPanel";
@@ -84,8 +85,6 @@ function MainWindow() {
   }, []);
   /** 确认旧名称向导：通知或设置 › 标签打开，叠在当前界面上。 */
   const [nameWizard, setNameWizard] = useState(false);
-  const [captureRequest, setCaptureRequest] = useState<{ id: string; stamp: number } | null>(null);
-  const collectionHandled = useCallback(() => setCaptureRequest(null), []);
   const [referenceRequest, setReferenceRequest] = useState<{
     libraryId: string;
     imageId: string;
@@ -95,6 +94,14 @@ function MainWindow() {
   const [unfinishedRequest, setUnfinishedRequest] = useState(0);
   const [section, setSection] = useState<Section>("browse");
   const [paneOpen, setPaneOpen] = useState(true);
+  const {
+    request: captureRequest,
+    handled: collectionHandled,
+    requestCapture,
+  } = useCaptureRequest(() => {
+    setSection("captures");
+    setPaneOpen(true);
+  });
   const togglePane = useCallback(() => setPaneOpen((open) => !open), []);
   const openBrowse = useCallback(() => {
     setSection("browse");
@@ -162,48 +169,17 @@ function MainWindow() {
     },
   });
 
-  // 钉图菜单“在 Kinshoko 中打开”（#106）：参考图在查看器里打开，截图打开截图历史。
-  useOpenInKinshoko((request) => {
-    if (request.kind === "capture") {
-      setSection("captures");
-      setPaneOpen(true);
-      return;
-    }
-    // 查看器在图片与文件夹的工作区里：正开着订阅页时先回去，不然打开了也看不见。
+  /** 在查看器里打开参考图。查看器在图片与文件夹的工作区里：正开着订阅页时先回去，不然打开了也看不见。 */
+  const openReference = useCallback((libraryId: string, imageId: string) => {
     setSection((current) => (current === "subscriptions" ? "browse" : current));
-    setReferenceRequest((last) => ({
-      libraryId: request.libraryId,
-      imageId: request.imageId,
-      stamp: (last?.stamp ?? 0) + 1,
-    }));
-  });
-
-  useEffect(() => {
-    let alive = true,
-      stamp = 0,
-      sequence = 0;
-    const accept = () => {
-      const request = ++sequence;
-      void takeCollectionRequest().then(
-        (id) => {
-          if (alive && request === sequence && id) {
-            setCaptureRequest({ id, stamp: ++stamp });
-            setSection("captures");
-            setPaneOpen(true);
-          }
-        },
-        (e) => logFailure("takeCollectionRequest", e),
-      );
-    };
-    const stop = onCollectionRequest(accept).then((fn) => {
-      if (alive) accept();
-      return fn;
-    });
-    return () => {
-      alive = false;
-      void stop.then((fn) => fn());
-    };
+    setReferenceRequest((last) => ({ libraryId, imageId, stamp: (last?.stamp ?? 0) + 1 }));
   }, []);
+
+  // 钉图菜单“在 Kinshoko 中打开”（#106）：参考图在查看器里打开，截图在截图侧栏里找出那一张（#149）。
+  useOpenInKinshoko((request) => {
+    if (request.kind === "capture") requestCapture("reveal", request.captureId);
+    else openReference(request.libraryId, request.imageId);
+  });
 
   useEffect(() => {
     let alive = true;
@@ -319,6 +295,7 @@ function MainWindow() {
                     key="workspace"
                     captureRequest={captureRequest}
                     onCaptureRequestHandled={collectionHandled}
+                    onOpenReference={openReference}
                     referenceRequest={referenceRequest}
                     cardRequest={cardRequest}
                     section={section}

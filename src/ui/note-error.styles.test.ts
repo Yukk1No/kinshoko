@@ -28,8 +28,6 @@ const ALLOWED: Record<string, string> = {
   ".k-row .sidebar-count": "侧栏计数",
   ".lib-head-name .sidebar-count": "资料库计数",
   ".search-extras .result-count": "搜索计数",
-  ".capture-history-meta": "截图元数据",
-  ".capture-save-head span": "截图保存目标的读数",
   ".group-any": "标签分组的匹配条件标记",
   ".k-empty.is-list": "列表内空状态使用共用组件的 12 / 18 字形",
   ".k-token-count": "标签计数",

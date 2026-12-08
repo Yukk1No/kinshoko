@@ -47,8 +47,8 @@ const HANDWRITTEN_GUARD_ALLOWLIST: Record<string, string> = {
   "App.fixtures.tsx": "测试夹具",
   "library/useImportNotices.ts": "启动引导：上次导入中断的恢复提示，current 标记这条提示是否还有效",
   // 一个文件里有两类守卫
-  "App.tsx":
-    "破坏性队列（takeCollectionRequest）；启动引导（appInfo/safeMode/uiScale，安全模式走 useSafeMode 乐观状态机，#183 有意不是镜像）",
+  "shell/useCaptureRequest.ts": "破坏性 take* 队列（takeCollectionRequest），读一次就取走",
+  "App.tsx": "启动引导（appInfo/safeMode/uiScale，安全模式走 useSafeMode 乐观状态机，#183 有意不是镜像）",
   "desktop/CaptureOverlay.tsx": "会话或令牌（frozenScreen）；一次交互只读一次（选区读数）",
 };
 
