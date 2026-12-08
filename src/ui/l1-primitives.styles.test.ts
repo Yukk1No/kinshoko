@@ -151,11 +151,25 @@ describe("L1 骨架原语样式", () => {
   it("媒体卡片选中描边、焦点环与四角槽位锁在原语里", () => {
     const selected = cssRule(mediaCard, '.k-media-card[data-selected="true"]');
     expect(selected.outline).toBe("0");
-    expect(selected["box-shadow"].replace(/\s+/g, " ")).toBe("0 0 0 2px var(--wall), 0 0 0 4px var(--accent)");
+    expect(selected["box-shadow"].replace(/\s+/g, " ")).toBe(
+      "0 0 0 2px var(--k-card-ring-gap, var(--wall)), 0 0 0 4px var(--accent)",
+    );
+    const stackSelected = cssRule(mediaCard, '.k-media-card.is-stack[data-selected="true"] .k-media-card-content');
+    expect(stackSelected["box-shadow"].replace(/\s+/g, " ")).toBe(
+      "0 0 0 2px var(--k-card-ring-gap, var(--wall)), 0 0 0 4px var(--accent)",
+    );
     expect(cssRule(mediaCard, ".k-media-card:has(.k-media-card-open:focus-visible)").outline).toBe("var(--focus-ring)");
     expect(cssRule(mediaCard, ".k-media-card:focus-visible").outline).toBe("var(--focus-ring)");
     expect(cssRule(mediaCard, ".k-media-corner").position).toBe("absolute");
     expect(cssRule(mediaCard, ".k-media-corner.is-bottomEnd").right).toBe("8px");
+  });
+
+  it("纸上的卡片（截图侧栏）选中环缝透出纸色；底边居中槽位也在原语里", () => {
+    expect(cssRule(mediaCard, '.k-media-card[data-surface="sheet"]')["--k-card-ring-gap"]).toBe("var(--surface)");
+    const center = cssRule(mediaCard, ".k-media-corner.is-bottomCenter");
+    expect(center.bottom).toBe("8px");
+    expect(center.left).toBe("50%");
+    expect(center.translate).toBe("-50% 0");
   });
 
   it("对话框外壳的容器焦点不画环，关闭叉属于外壳", () => {
