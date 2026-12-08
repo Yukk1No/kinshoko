@@ -75,6 +75,9 @@
   flex-direction: column;
   gap: 16px;
 }
+.insp-body:has(.insp-prop.is-rating) {
+  scrollbar-gutter: stable;
+}
 /* 没选图片时（#608）：一张矢量画的抽象详情栏，下面一句提示。 */
 .insp-empty {
   margin: 24px auto 0;
@@ -290,9 +293,16 @@
   min-width: 0;
   margin: 0;
 }
-/* 分级在属性表里比整行窄：各档先按文字占宽，余下的平分，“全年龄”前面加了星也放得下（面板最窄 280）。 */
+.insp-prop.is-rating[data-stacked] > dd {
+  grid-column: 1 / -1;
+}
+.insp-rate {
+  flex-wrap: wrap;
+}
+/* 分级各档先按文字占宽，放不下的档移到下一行，每行余下的宽度平分。 */
 .insp-rate .k-seg-item {
   flex: 1 1 auto;
+  min-inline-size: max-content;
   padding: 0 6px;
   gap: 4px;
   font-size: 12px;
