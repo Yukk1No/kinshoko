@@ -5,7 +5,7 @@ members = ["crates/kinshoko-core", "crates/kinshoko-dpapi", "crates/kinshoko-tag
 exclude = ["tools", "prototype"]
 
 [workspace.package]
-version = "1.2.0-rc.1"
+version = "1.2.0-rc.2"
 edition = "2024"
 rust-version = "1.95"
 publish = false
