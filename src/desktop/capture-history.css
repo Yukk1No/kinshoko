@@ -1,6 +1,6 @@
-/* 截图（#62）与参考组（#66）侧栏面板（#98，预览 10 / 11）。标题在侧栏标题行，面板只放内容。 */
+/* 截图（#62 / #149）与参考组（#66）侧栏面板（#98）。标题在侧栏标题行，面板只放内容。 */
 
-.capture-history,
+/* 参考组面板：滚动区，左右 10 px 与标题行对齐（scripts/deskCard.layout.test.mjs 用这条规则量参考组卡片）。 */
 .reference-groups {
   display: flex;
   flex-direction: column;
@@ -11,69 +11,363 @@
   color: var(--ink);
 }
 
-/* 截图列表 */
+/* ---- 截图：一列从新到旧，画幅保比例并封顶（单列轻画廊，design/ui-system/components.md） ---- */
 
-.capture-history-list {
+/* 面板是滚动区，也是容器查询的容器。边距写在里面的画廊与空态上：容器查询改不了容器自己的内边距。 */
+.capture-history {
+  container: capture-pane / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.capture-history-item {
-  position: relative;
-  display: flex;
-  gap: 10px;
-  align-items: center;
   min-width: 0;
-  padding: 8px;
-  border-radius: var(--r);
+  overflow-y: auto;
+  color: var(--ink);
 }
 
-.capture-history-item:hover,
-.capture-history-item:focus-within {
+/* 左右 10 px 与标题行（.pane-head 的 0 10px）对齐，也容得下向外 4 px 的选中环；248 纸宽下卡宽 228，滚动条出来时 216。 */
+.capture-gallery,
+.capture-empty {
+  padding: 4px 10px 16px;
+}
+
+.capture-gallery {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 卡距 10 px：上下两张都选中时，两圈选中环之间还留 2 px 纸。 */
+.capture-day {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.capture-day + .capture-day {
+  margin-top: 16px;
+}
+
+/* 跨天时才有分段头；字形用共用的 .k-description，这里只管高度。与本组第一张隔 6 px。 */
+.capture-day-head {
+  display: flex;
+  align-items: center;
+  min-height: var(--h-xs);
+  margin-bottom: -4px;
+  padding: 0 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 卡片：MediaCardFrame（surface="sheet"）；这里只定画幅 ---- */
+
+/* 画幅取截图的宽高比（--capture-ratio = 宽 / 高），夹在 0.85 到 2.8，高 76 到 232 px。
+   76 = 8 + 24（删除钮）+ 8 + 28（底条）+ 8：最扁的卡上角与底条也隔 8 px。 */
+.capture-tile {
+  flex: none;
+  aspect-ratio: clamp(0.85, var(--capture-ratio), 2.8);
+  min-height: 76px;
+  max-height: 232px;
+  transition: box-shadow var(--t-slow) var(--ease);
+}
+
+/* 钉图菜单“在 Kinshoko 中打开”找出的那张：闪一圈强调色，随后退回。 */
+.capture-tile[data-flash] {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--accent);
+}
+
+.capture-tile .k-media-card-open {
+  cursor: default;
+}
+
+.capture-tile-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 比 0.85 还瘦的图从顶上裁：人物的头肩、手机屏与长教程的第一步留在画里。 */
+.capture-tile[data-crop="tall"] .capture-tile-img {
+  object-position: top center;
+}
+
+/* 图上一道很轻的内边线：白底线稿、浅色色板在纸上也有整齐的边。 */
+.capture-tile .k-media-card-content::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent);
+  pointer-events: none;
+}
+
+/* 读不到图：与参考组缺图同一条纹，警示图标居中。 */
+.capture-tile-missing {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: repeating-linear-gradient(135deg, var(--card) 0 5px, var(--surface-2) 5px 10px);
+  color: var(--warn);
+}
+
+.capture-tile-missing > .k-warn-icon {
+  margin: 0;
+}
+
+/* ---- 卡上的小控件：一律是纸面轻玻璃，只给指针用，不进 Tab 顺序 ---- */
+
+/* 左上：多选圈，与图片墙的 .card-check 一个样子。悬停或多选时出现。 */
+.capture-tile-check {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: var(--glass-blur);
+  color: var(--ink-3);
+  box-shadow: var(--shadow-raise);
+  opacity: 0;
+  transition:
+    opacity var(--t-fast),
+    background var(--t-fast),
+    color var(--t-fast);
+}
+
+.capture-tile-check:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.capture-tile-check[aria-checked="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.capture-tile:is(:hover, :focus-within) .capture-tile-check,
+.capture-gallery[data-multi] .capture-tile-check {
+  opacity: 1;
+}
+
+/* 右上：删除，24 px 的圆钮；指到它自己时变红。 */
+.capture-tile-remove {
+  display: grid;
+  place-items: center;
+  width: var(--h-xs);
+  height: var(--h-xs);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: var(--glass-blur);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-raise);
+  opacity: 0;
+  transition:
+    opacity var(--t-fast),
+    background var(--t-fast),
+    color var(--t-fast);
+}
+
+.capture-tile:is(:hover, :focus-within) .capture-tile-remove {
+  opacity: 1;
+}
+
+.capture-tile-remove:hover {
+  background: var(--danger-solid);
+  color: var(--on-solid);
+}
+
+/* 左下：已钉住、已收藏合在一枚小胶囊里；只有一项时是 22 px 的圆。底条出现时让开。 */
+.capture-tile-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  backdrop-filter: var(--glass-blur);
+  color: var(--ink);
+  box-shadow:
+    var(--shadow-raise),
+    inset 0 0 0 0.5px color-mix(in srgb, var(--ink) 10%, transparent);
+  pointer-events: none;
+  transition: opacity var(--t-fast);
+}
+
+.capture-tile-status:has(> :only-child) {
+  padding: 0;
+}
+
+.capture-gallery:not([data-multi]) .capture-tile:is(:hover, :focus-within) .capture-tile-status {
+  opacity: 0;
+}
+
+/* 底边居中：复制、收藏、查看大图。 */
+.capture-tile-bar {
+  display: flex;
+  gap: 2px;
+  height: var(--h-sm);
+  padding: 2px 3px;
+  border-radius: var(--r-pill);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--island-lift);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-fast);
+}
+
+.capture-gallery:not([data-multi]) .capture-tile:is(:hover, :focus-within) .capture-tile-bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.capture-tile-bar-btn {
+  display: grid;
+  place-items: center;
+  width: var(--h-xs);
+  height: var(--h-xs);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink);
+  transition: background var(--t-fast);
+}
+
+.capture-tile-bar-btn:hover:not([aria-disabled="true"]) {
   background: var(--hover);
 }
 
-.capture-history-item img {
-  width: 64px;
-  height: 64px;
-  flex: none;
-  border-radius: var(--r-xs);
-  object-fit: cover;
+.capture-tile-bar-btn.is-done {
+  color: var(--accent-strong);
+}
+
+/* 用不了的按钮仍留着提示（为什么用不了），所以是 aria-disabled，不是 disabled。 */
+.capture-tile-bar-btn[aria-disabled="true"] {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+
+/* 多选时删除藏起来，几张一起处理走纸底的 Dock 与右键菜单。 */
+.capture-gallery[data-multi] .capture-tile-remove {
+  visibility: hidden;
+}
+
+@media (hover: none) {
+  .capture-tile-check,
+  .capture-tile-remove {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .capture-tile,
+  .capture-tile-check,
+  .capture-tile-remove,
+  .capture-tile-status,
+  .capture-tile-bar {
+    transition: none;
+  }
+}
+
+/* ---- 首次读取：一列三块静止的 --card 占位 ---- */
+
+.capture-skeleton {
+  border-radius: var(--r-s);
   background: var(--card);
 }
 
-.capture-history-text {
-  flex: 1;
-  min-width: 0;
+/* ---- 空态：“还没有截图。”下面一颗开始截图；读不出来时是原因与重试 ---- */
+
+.capture-empty {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: flex-start;
+  gap: 8px;
 }
 
-.capture-history-name {
-  font-weight: 500;
-  overflow-wrap: anywhere;
+/* ---- 多选：纸底的小 Dock（与订阅页紧凑 Dock 同一配方，40 px 高；窄栏 36 px） ---- */
+
+.capture-dock {
+  position: sticky;
+  bottom: 12px;
+  z-index: 6;
+  display: flex;
+  justify-content: center;
+  margin-top: auto;
+  padding-top: 12px;
+  pointer-events: none;
 }
 
-/* 删除按钮压在行的右上角（.capture-history-delete）。名称在右边让出按钮的宽度，且至少高到按钮底边，
-   下面的读数与操作行就从按钮下方开始，可以用满整行宽度。收藏对话框里的名称没有删除按钮，不让位。 */
-
-.capture-history-item .capture-history-name {
-  min-height: 22px;
-  padding-right: 24px;
+.capture-dock > .k-dock {
+  gap: 0;
+  padding: 4px;
+  border-radius: var(--r-l);
+  pointer-events: auto;
 }
 
-.capture-history-meta {
-  color: var(--ink-2);
-  font-size: 12px;
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+.capture-dock .k-dock-item {
+  width: var(--h);
+  height: var(--h);
 }
+
+.capture-dock .k-dock-sep {
+  margin: 0 3px;
+}
+
+.capture-dock .k-dock-readout {
+  height: var(--h);
+  padding: 0 8px 0 4px;
+}
+
+/* ---- 纸宽到 196 px 以下（窄窗）：边距 8 px，画幅 0.85 – 2.4、最高 196 px，Dock 收成紧凑档 ---- */
+
+@container capture-pane (max-width: 196px) {
+  .capture-gallery,
+  .capture-empty {
+    padding-inline: 8px;
+  }
+
+  .capture-tile {
+    aspect-ratio: clamp(0.85, var(--capture-ratio), 2.4);
+    max-height: 196px;
+  }
+
+  .capture-dock > .k-dock {
+    border-radius: var(--r);
+  }
+
+  .capture-dock .k-dock-item {
+    width: var(--h-sm);
+    height: var(--h-sm);
+    border-radius: var(--r-s);
+  }
+
+  .capture-dock .k-dock-readout {
+    height: var(--h-sm);
+    padding: 0 6px 0 2px;
+  }
+}
+
+/* 小圆钮与胶囊不跟全局的超椭圆走（tokens.css），保持正圆。 */
+@supports (corner-shape: superellipse(1.25)) {
+  .capture-tile-check,
+  .capture-tile-remove,
+  .capture-tile-status,
+  .capture-tile-bar,
+  .capture-tile-bar-btn {
+    corner-shape: round;
+  }
+}
+
+/* ---- 收藏对话框里的截图：缩略图、时间与尺寸（.k-import-summary 里） ---- */
 
 .capture-collect-thumb {
   width: 64px;
@@ -84,120 +378,16 @@
   background: var(--card);
 }
 
-/* 左移 5px：图标与上面的文字对齐，而不是透明的按钮框。 */
-
-.capture-history-actions {
-  display: flex;
-  gap: 2px;
-  margin: 2px 0 0 -5px;
-}
-
-.capture-history-actions .k-icon-btn.is-done,
-.capture-history-actions .k-icon-btn.is-done:hover:not(:disabled) {
-  color: var(--accent-strong);
-}
-
-.capture-history-delete {
-  position: absolute;
-  top: 6px;
-  right: 4px;
-  width: 24px;
-  height: 24px;
-  opacity: 0;
-}
-
-.capture-history-item:hover .capture-history-delete,
-.capture-history-delete:focus-visible {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .capture-history-delete {
-    opacity: 1;
-  }
-}
-
-/* 收藏截图并保存参考组：沿用保存对话框（.k-save-dialog，宽 480）。截图列表同 .k-list：surface 底、1 px line 圈出、行间 1 px line。
-   每张截图一行：缩略图在左，名称、尺寸与“已收藏”在上，图库与文件夹两个 Select 并排。 */
-
-.capture-save-list {
-  display: flex;
-  flex-direction: column;
-  max-height: min(360px, calc(100vh - 260px));
-  overflow-y: auto;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-radius: var(--r);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.capture-save-row {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  min-width: 0;
-  padding: 12px;
-}
-
-.capture-save-row + .capture-save-row {
-  border-top: 1px solid var(--line);
-}
-
-.capture-save-thumb {
-  width: 64px;
-  height: 64px;
-  flex: none;
-  border-radius: var(--r-xs);
-  object-fit: cover;
-  background: var(--card);
-  transition: opacity var(--t-fast);
-}
-
-.capture-save-row.is-skipped .capture-save-thumb {
-  opacity: 0.5;
-}
-
-.capture-save-main {
+.capture-collect-text {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
 }
 
-.capture-save-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 22px;
-  margin: 0;
-  min-width: 0;
-}
-
-.capture-save-head .k-pill {
-  margin-left: auto;
-}
-
-.capture-save-head strong {
-  font-weight: 600;
-}
-
-.capture-save-head span {
-  color: var(--ink-2);
-  font-size: 12px;
+.capture-collect-name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
-}
-
-.capture-save-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-@media (max-width: 480px) {
-  .capture-save-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }

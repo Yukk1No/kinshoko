@@ -281,6 +281,54 @@ export const KEYMAP_ENTRIES = [
     ],
   },
 
+  // 截图侧栏的卡片（#149）：焦点在卡片上时才响应，浮层开着时不响应（CaptureHistoryPanel）。
+  {
+    scope: "captures",
+    action: "captures.open",
+    labelKey: "desktop:history.pin",
+    bindings: [key("Enter")],
+  },
+  {
+    scope: "captures",
+    action: "captures.preview",
+    labelKey: "desktop:history.preview",
+    bindings: [key(" ", { display: "Space" })],
+  },
+  {
+    scope: "captures",
+    action: "captures.copy",
+    labelKey: "desktop:history.copy",
+    bindings: [key("c", { mod: true, shift: false })],
+  },
+  {
+    scope: "captures",
+    action: "captures.delete",
+    labelKey: "desktop:history.delete",
+    bindings: [key("Delete"), key("Backspace")],
+  },
+  {
+    scope: "captures",
+    action: "captures.selectAll",
+    labelKey: "desktop:history.selectAll",
+    bindings: [key("a", { mod: true, shift: false })],
+  },
+  {
+    scope: "captures",
+    action: "captures.stopSelecting",
+    labelKey: "desktop:history.stopSelecting",
+    bindings: [key("Escape")],
+  },
+  {
+    scope: "captures",
+    action: "captures.previous",
+    bindings: [key("ArrowUp", { shift: "any" })],
+  },
+  {
+    scope: "captures",
+    action: "captures.next",
+    bindings: [key("ArrowDown", { shift: "any" })],
+  },
+
   // 详情里的备注框。
   {
     scope: "inspector",

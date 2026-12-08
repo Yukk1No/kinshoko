@@ -1,0 +1,168 @@
+import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { CaptureCollectReceipt } from "../bindings/CaptureCollectReceipt";
+import type { CaptureEntry } from "../bindings/CaptureEntry";
+import type { SaveDestination } from "../bindings/SaveDestination";
+import { captureThumbUrl, collectCaptures, moveCollectedCapture } from "../ipc";
+import { errorText, isErrorCode } from "../ipc/commandError";
+import { destinationLabel, SaveDestinationDialog, useSaveDestination } from "../library/SaveDestination";
+import { capturePrefill } from "../library/savePrefill";
+import { acceptSaveMemoryUpdate } from "../library/workspaceDirectoriesMirror";
+import { useToast } from "../ui/Toast";
+import { captureTime, placeLabel } from "./captureGallery";
+
+type Dialog =
+  | { kind: "collect"; ids: string[]; onDone?: (failed: string[]) => void }
+  | { kind: "move"; placementId: string; initial: SaveDestination };
+
+/** 同一个用户动作重试时沿用同一个 `requestId`；换了目标就是新的动作（后端拒绝同键不同参数）。 */
+function useRequestIds() {
+  const last = useRef<{ key: string; id: string } | null>(null);
+  return (key: string) => {
+    if (last.current?.key !== key) last.current = { key, id: crypto.randomUUID() };
+    return last.current.id;
+  };
+}
+
+const destinationKey = (d: SaveDestination | null) => (d ? `${d.libraryId}/${d.folderId ?? ""}` : "direct");
+
+/**
+ * 截图收藏（#149）：点“收藏”直存（后端按截图收藏自己的记忆解析位置，ADR-0016），提示写出实际位置并带“换位置”；
+ * “收藏到…”与钉图送来的收藏请求打开选图库与文件夹的对话框。换位置按收藏回执移动这一次收藏，可能还没做完（`pending`）。
+ */
+export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
+  const { t } = useTranslation("desktop", { keyPrefix: "history" });
+  const toast = useToast();
+  const saving = useSaveDestination();
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const collectRequest = useRequestIds();
+  const moveRequest = useRequestIds();
+
+  const offerMove = (placementId: string, initial: SaveDestination) => ({
+    label: t("changeLocation"),
+    onClick: () => setDialog({ kind: "move", placementId, initial }),
+  });
+
+  /** 读回执：写后的记忆、内容已存下后的警告、成功提示；返回没收成的截图（多选时它们保持选中）。 */
+  const settle = (receipt: CaptureCollectReceipt, offer: boolean): string[] => {
+    const memory = receipt.memory;
+    if (memory) acceptSaveMemoryUpdate(() => memory);
+    for (const warning of receipt.warnings) toast.error(errorText(warning));
+    const done = receipt.items.filter((item) => item.status !== "failed" && item.status !== "skipped");
+    const failed = receipt.items.filter((item) => item.status === "failed" || item.status === "skipped");
+    const failure = receipt.items.find((item) => item.status === "failed");
+    if (failure && "error" in failure) toast.error(errorText(failure.error));
+    if (done.length > 0) {
+      const place = receipt.privateSummary ? null : placeLabel(receipt.placeLabelParts);
+      const single = done.length === 1 && receipt.items.length === 1 ? done[0] : null;
+      const placement = single && "placementId" in single ? single.placementId : null;
+      toast.show({
+        title: single
+          ? place
+            ? t("collectedTo", { place })
+            : t("collected")
+          : t("collectedBatch", { count: done.length }),
+        description: !single && place ? place : undefined,
+        tone: "success",
+        action: offer && placement && place ? offerMove(placement, receipt.destination) : undefined,
+      });
+    }
+    return failed.map((item) => item.captureId);
+  };
+
+  /** 直存。失败整个动作没做成时，提示上的“重试”沿用同一个 `requestId`。 */
+  const collect = async (ids: string[]): Promise<string[]> => {
+    const requestId = collectRequest(`direct:${ids.join(",")}`);
+    const attempt = async (): Promise<string[]> => {
+      try {
+        return settle(await collectCaptures(ids, null, requestId), true);
+      } catch (error) {
+        toast.error(errorText(error), { action: { label: t("retry"), onClick: () => void attempt() } });
+        return ids;
+      }
+    };
+    return attempt();
+  };
+
+  const collectTo = (ids: string[], onDone?: (failed: string[]) => void) => setDialog({ kind: "collect", ids, onDone });
+
+  const moveTo = async (placementId: string, destination: SaveDestination) => {
+    const requestId = moveRequest(`${placementId}:${destinationKey(destination)}`);
+    const receipt = await moveCollectedCapture(placementId, destination, requestId);
+    if (receipt.status === "pending") {
+      // 已决定、还没做完：后端会接着做完。提示上的“重试”用同一个 requestId 取进度，不会再移一次。
+      toast.error(errorText(receipt.reason), {
+        action: { label: t("retry"), onClick: () => void moveTo(placementId, destination).catch(moveFailed) },
+      });
+      return;
+    }
+    const memory = receipt.memory;
+    if (memory) acceptSaveMemoryUpdate(() => memory);
+    for (const warning of receipt.warnings) toast.error(errorText(warning));
+    toast.show({
+      title: t("movedTo", { place: destinationLabel(receipt.actualDestination, saving.providers) }),
+      tone: "success",
+    });
+  };
+  const moveFailed = (error: unknown) => toast.error(errorText(error));
+
+  const entry = (id: string) => entries?.find((e) => e.id === id);
+  const dialogs =
+    dialog?.kind === "collect" ? (
+      <SaveDestinationDialog
+        title={t("collectTitle")}
+        summary={<CollectSummary ids={dialog.ids} entry={entry} />}
+        confirmLabel={t("collectConfirm")}
+        onClose={() => setDialog(null)}
+        initial={capturePrefill(saving.memory.captureDestination, saving.providers)}
+        onConfirm={async (destination) => {
+          const requestId = collectRequest(`${dialog.ids.join(",")}:${destinationKey(destination)}`);
+          const receipt = await collectCaptures(dialog.ids, destination, requestId);
+          // 一张都没收成：留在对话框里写出原因，可以换个位置再试。
+          const first = receipt.items.find((item) => item.status === "failed");
+          if (first && "error" in first && receipt.items.every((item) => item.status === "failed")) throw first.error;
+          dialog.onDone?.(settle(receipt, false));
+        }}
+      />
+    ) : dialog?.kind === "move" ? (
+      <SaveDestinationDialog
+        title={t("changeLocationTitle")}
+        confirmLabel={t("changeLocationConfirm")}
+        onClose={() => setDialog(null)}
+        initial={dialog.initial}
+        onConfirm={(destination) =>
+          moveTo(dialog.placementId, destination).catch((error) => {
+            // 这张图已不能换位置（凭据失效、已被别处引用）：再试也一样，关掉对话框只留提示。
+            if (isErrorCode(error, "captureMoveConflict")) {
+              moveFailed(error);
+              return;
+            }
+            throw error;
+          })
+        }
+      />
+    ) : null;
+
+  return { collect, collectTo, dialogs };
+}
+
+/** 收藏对话框里要收藏的截图：一张时写缩略图、时间与尺寸，几张时写张数。 */
+function CollectSummary({ ids, entry }: { ids: string[]; entry: (id: string) => CaptureEntry | undefined }) {
+  const { t } = useTranslation("desktop", { keyPrefix: "history" });
+  if (ids.length !== 1)
+    return <span className="capture-collect-name">{t("collectSelected", { count: ids.length })}</span>;
+  const shown = entry(ids[0]);
+  return (
+    <>
+      <img className="capture-collect-thumb" src={captureThumbUrl(ids[0], 128)} alt="" draggable={false} />
+      <span className="capture-collect-text">
+        <span className="capture-collect-name">{shown ? captureTime(shown.createdAt) : t("unnamed")}</span>
+        {shown && (
+          <span className="k-description">
+            {shown.width} × {shown.height}
+          </span>
+        )}
+      </span>
+    </>
+  );
+}

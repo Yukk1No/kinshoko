@@ -41,6 +41,11 @@ export async function finishCapture(region: Region, action: CaptureAction, token
   await commands.capture.finishCapture({ region, action, token });
 }
 
+/** 开始框选截图（与全局截图快捷键相同）。 */
+export async function startCapture(): Promise<void> {
+  await commands.capture.startCapture();
+}
+
 export async function cancelCapture(token: string): Promise<void> {
   await commands.capture.cancelCapture({ token });
 }

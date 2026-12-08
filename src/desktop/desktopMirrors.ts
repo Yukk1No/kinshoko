@@ -13,6 +13,11 @@ export function useCaptureHistory(enabled = true) {
   return useBackendMirror(captureHistoryMirror, CAPTURE_HISTORY_KEY, enabled);
 }
 
+/** 截图读不出来时“重试”：再读一次。 */
+export function retryCaptureHistory() {
+  captureHistoryMirror.invalidate(CAPTURE_HISTORY_KEY);
+}
+
 export function useReferenceGroups(enabled = true) {
   return useBackendMirror(referenceGroupsMirror, REFERENCE_GROUPS_KEY, enabled);
 }

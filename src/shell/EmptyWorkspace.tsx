@@ -1,10 +1,13 @@
+import { useState } from "react";
 import { FolderOpen, PanelLeftClose } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { CaptureHistoryPanel } from "../desktop/CaptureHistoryPanel";
+import { CapturePreviewHost } from "../desktop/CapturePreview";
 import { DeskNewGroupButton, ReferenceGroups } from "../desktop/DeskGroupsPanel";
 import { CreateLibrary } from "../library/CreateLibrary";
 import { LibraryPicker } from "../library/LibraryPicker";
 import type { LibraryInfo } from "../bindings/LibraryInfo";
+import type { CaptureRequest, CaptureRequestHandled } from "../desktop/captureRequest";
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
 import { WinCtrls } from "../ui/WinCtrls";
@@ -16,8 +19,8 @@ type Props = {
   paneOpen: boolean;
   section: Section;
   setPaneOpen: (open: boolean) => void;
-  captureRequest: { id: string; stamp: number } | null;
-  collectionHandled: () => void;
+  captureRequest: CaptureRequest | null;
+  collectionHandled: CaptureRequestHandled;
   opened: boolean;
   createPage: boolean;
   changed: (added: LibraryInfo | null) => void;
@@ -45,6 +48,8 @@ export function EmptyWorkspace({
   creating,
 }: Props) {
   const { t } = useTranslation("shell");
+  /** 截图大图盖在主区这张纸上。 */
+  const [main, setMain] = useState<HTMLElement | null>(null);
   return (
     <SheetDesk>
       {!hasProviders && paneOpen && section !== "browse" && (
@@ -67,11 +72,13 @@ export function EmptyWorkspace({
           {section === "groups" ? (
             <ReferenceGroups />
           ) : (
-            <CaptureHistoryPanel request={captureRequest} onRequestHandled={collectionHandled} />
+            <CapturePreviewHost value={main}>
+              <CaptureHistoryPanel request={captureRequest} onRequestHandled={collectionHandled} />
+            </CapturePreviewHost>
           )}
         </SideSheet>
       )}
-      <main className="app-main app-main-centered">
+      <main className="app-main app-main-centered" ref={setMain}>
         <header className="topbar is-empty" data-tauri-drag-region>
           <span className="k-grow" />
           <WinCtrls />

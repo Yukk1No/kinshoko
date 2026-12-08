@@ -1,6 +1,14 @@
 /** 页面内快捷键注册表：声明、匹配、输入框与 IME 守卫都在这里。 */
 
-export type KeymapScope = "main" | "wall" | "viewer" | "subscriptionSearch" | "sidebar" | "inspector" | "capture";
+export type KeymapScope =
+  | "main"
+  | "wall"
+  | "viewer"
+  | "subscriptionSearch"
+  | "sidebar"
+  | "inspector"
+  | "capture"
+  | "captures";
 export type KeymapSettingsGroup = "main" | "viewer";
 export type EditableKeyPolicy = "ignore" | "allow";
 type ModifierRule = boolean | "any";

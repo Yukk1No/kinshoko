@@ -18,7 +18,7 @@ const workspace: Translation<typeof zh> = {
     folders: "Folders",
     groups: "Reference groups",
     captures: "Screenshots",
-    capturesLabel: "Screenshot history",
+    capturesLabel: "Screenshots",
   },
   inspector: {
     label: "Details",
