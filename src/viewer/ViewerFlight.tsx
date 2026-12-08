@@ -3,9 +3,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { motion } from "motion/react";
 import { arcSpring } from "../ui/motion";
 import { useReducedMotion } from "../ui/reducedMotion";
-import { findCardElement, type BrowserCard } from "../wall/wallShared";
+import type { FlightRect, LocateTile } from "./tileAnchor";
 
-export type FlightRect = { x: number; y: number; width: number; height: number };
+export type { FlightRect } from "./tileAnchor";
+/** 查看器层能打开的东西：只要一个格子 id。 */
+export type Openable = { id: string };
 /** 查看器此刻把图放在哪（窗口坐标），以及位图读到了哪一步。 */
 export type ViewerPlaced = {
   rect: FlightRect;
@@ -17,10 +19,10 @@ export type ViewerPlaced = {
 /** 查看器的过渡阶段，写在 `.viewer[data-flight]` 上，顶栏、Dock 与底色的进退由样式接管。 */
 export type ViewerFlightAttr = "fly-in" | "land" | "fade-in" | "fade-out";
 
-type Fly = {
+type Fly<T> = {
   kind: "fly";
   direction: "open" | "close";
-  card: BrowserCard;
+  card: T;
   cardEl: HTMLElement;
   /** 飞行元素按卡片的矩形排版，靠变换到达查看区：放大只会加重遮蔽的模糊，从大尺寸缩小才会减轻它。 */
   box: FlightRect;
@@ -40,11 +42,11 @@ type Fly = {
   /** 飞回途中卡片被滚出视口：就地淡出，卡片当场回来。 */
   lost?: boolean;
 };
-type Stage =
-  | { kind: "measure"; direction: "open" | "close"; card: BrowserCard; resume: Fly | null }
-  | Fly
-  | { kind: "fade-in"; card: BrowserCard }
-  | { kind: "fade-out"; card: BrowserCard }
+type Stage<T> =
+  | { kind: "measure"; direction: "open" | "close"; card: T; resume: Fly<T> | null }
+  | Fly<T>
+  | { kind: "fade-in"; card: T }
+  | { kind: "fade-out"; card: T }
   | null;
 
 /** 读动效令牌的毫秒数；减弱动效时令牌为 0。 */
@@ -54,22 +56,6 @@ export const tokenMs = (name: string) => {
   return Number.isFinite(value) ? (raw.endsWith("ms") ? value : value * 1000) : 0;
 };
 
-/**
- * 能作为飞行起点或落点的卡片：挂载着、有大小、至少一部分在图片墙的视口里，且没有交给封印或释放的影子。
- * 找不到时（墙外的图、被移走的图）退回淡入淡出。
- */
-export function flightCard(id: string, host: HTMLElement | null): { el: HTMLElement; rect: FlightRect } | null {
-  const el = findCardElement(host, id);
-  const wall = el?.closest<HTMLElement>(".wall");
-  if (!el || !wall || el.dataset.leaving === "true" || el.classList.contains("is-arriving")) return null;
-  const rect = el.getBoundingClientRect();
-  const view = wall.getBoundingClientRect();
-  const inView = rect.right > view.left && rect.left < view.right && rect.bottom > view.top && rect.top < view.bottom;
-  return rect.width > 0 && rect.height > 0 && inView
-    ? { el, rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } }
-    : null;
-}
-
 const transformTo = (box: FlightRect, rect: FlightRect) => ({
   x: rect.x - box.x,
   y: rect.y - box.y,
@@ -77,29 +63,33 @@ const transformTo = (box: FlightRect, rect: FlightRect) => ({
   scaleY: rect.height / box.height,
 });
 
-const cardImage = (el: HTMLElement) => {
-  // 一摞（#418）取封面那张图，不取下面的纸：纸上的页可能是遮着的成人内容。
-  const img = el.querySelector<HTMLImageElement>(":scope > img, :scope > .stack-cover > img");
-  return img?.currentSrc || img?.getAttribute("src") || "";
-};
-
 /**
  * 查看器开合的状态机。查看器保持挂载到飞行结束；`viewing` 变空时图片墙立刻接回焦点与滚动，不等动画。
  *
  * 用 motion 而不用 `startViewTransition`：后者要给新旧画面拍快照，查看器里的原图可能进入快照，安全模式下不能接受；
  * 过渡期间整页还会被冻结、不能交互，中途按返回也接不上。这里飞的是一个独立元素，遮蔽时它只拿卡片上的缩略图，原图全程隐藏。
  */
-export function useViewerFlight({
+export function useViewerFlight<T extends Openable>({
   viewing,
-  safe,
-  host,
+  isSealed,
+  locate,
+  frame,
   instant,
+  scopeKey,
 }: {
-  viewing: BrowserCard | null;
-  safe: boolean;
-  host: RefObject<HTMLElement | null>;
+  viewing: T | null;
+  /** 这一项此刻不能显示（安全模式封住）：对正在看的和只因过渡还留着的那一项都问。 */
+  isSealed: (item: T) => boolean;
+  locate: LocateTile;
+  /** 飞行元素所在的层（铺满查看器所在的区域）：飞行元素按它的左上角排版。 */
+  frame: RefObject<HTMLElement | null>;
   instant: boolean;
+  /** 一变就收掉还留着的过渡：画师换了浏览范围、去处，或宿主撤销了这次查看。 */
+  scopeKey: unknown;
 }) {
+  // 宿主每次渲染可以给新的 locate；量位置时取最新的，不为它重订滚动。
+  const locateRef = useRef(locate);
+  locateRef.current = locate;
   const reduced = useReducedMotion();
   const animated = !reduced && !instant;
   const lastCard = useRef(viewing);
@@ -107,11 +97,12 @@ export function useViewerFlight({
   const placed = useRef<ViewerPlaced | null>(null);
   const [session, setSession] = useState(0);
   const [prevId, setPrevId] = useState<string | null>(viewing?.id ?? null);
-  const [stage, setStage] = useState<Stage>(null);
+  const [stage, setStage] = useState<Stage<T>>(null);
+  const [prevScope, setPrevScope] = useState(scopeKey);
   /** 这次关闭是画师按的返回。别的关闭（修订前进、安全模式、图已不在）是撤销这张图，不能再把它留在屏幕上。 */
   const [backing, setBacking] = useState(false);
   const id = viewing?.id ?? null;
-  const sealed = (card: BrowserCard | null) => !!card?.adult && safe;
+  const sealed = (card: T | null) => !!card && isSealed(card);
   if (id !== prevId) {
     setPrevId(id);
     if (id === null) {
@@ -128,6 +119,11 @@ export function useViewerFlight({
       setStage(null);
     }
   }
+  if (scopeKey !== prevScope) {
+    setPrevScope(scopeKey);
+    // 换了浏览范围或撤销了这次查看：还留着的飞回、淡出当场收掉；正在看的这张不受影响。
+    if (!viewing) setStage(null);
+  }
   // 过渡中途要求不再有动画（打开减弱动效、捕获请求）：直接到终态。
   if (stage && !animated) setStage(null);
   const closing =
@@ -138,8 +134,8 @@ export function useViewerFlight({
 
   useLayoutEffect(() => {
     if (stage?.kind !== "measure") return;
-    const target = flightCard(stage.card.id, host.current);
-    const hostRect = host.current?.getBoundingClientRect();
+    const target = locateRef.current(stage.card.id);
+    const hostRect = frame.current?.getBoundingClientRect();
     if (stage.direction === "open") {
       if (!target || !hostRect) {
         setStage({ kind: "fade-in", card: stage.card });
@@ -152,9 +148,9 @@ export function useViewerFlight({
         cardEl: target.el,
         box: target.rect,
         host: { x: hostRect.left, y: hostRect.top },
-        radius: getComputedStyle(target.el).borderRadius || "0px",
-        src: cardImage(target.el),
-        veiled: target.el.dataset.veiled === "true",
+        radius: target.radius,
+        src: target.thumbUrl,
+        veiled: target.veiled,
         from: target.rect,
         to: placed.current?.rect ?? null,
         inPlace: false,
@@ -171,7 +167,7 @@ export function useViewerFlight({
       setStage({ ...stage.resume, direction: "close", to: target.rect, inPlace: false, arrived: false });
       return;
     }
-    const veiled = target.el.dataset.veiled === "true";
+    const veiled = target.veiled;
     setStage({
       kind: "fly",
       direction: "close",
@@ -179,8 +175,8 @@ export function useViewerFlight({
       cardEl: target.el,
       box: target.rect,
       host: { x: hostRect.left, y: hostRect.top },
-      radius: getComputedStyle(target.el).borderRadius || "0px",
-      src: (!veiled && placed.current?.src) || cardImage(target.el),
+      radius: target.radius,
+      src: (!veiled && placed.current?.src) || target.thumbUrl,
       veiled,
       from: placed.current?.rect ?? target.rect,
       to: target.rect,
@@ -188,7 +184,7 @@ export function useViewerFlight({
       arrived: false,
       settled: true,
     });
-  }, [stage, host]);
+  }, [stage, frame]);
 
   // 中途掉头时量落点这一步也留着飞行元素，它接着当前的位置与速度飞回去。
   const flying = stage?.kind === "fly" ? stage : stage?.kind === "measure" ? stage.resume : null;
@@ -208,7 +204,7 @@ export function useViewerFlight({
   useEffect(() => {
     if (!following) return;
     const follow = () => {
-      const target = flightCard(following, host.current);
+      const target = locateRef.current(following);
       setStage((current) => {
         if (current?.kind !== "fly" || current.direction !== "close" || current.lost) return current;
         if (!target) return { ...current, lost: true };
@@ -227,7 +223,7 @@ export function useViewerFlight({
     // 滚动不冒泡：在捕获阶段听整页，墙的滚动容器是哪个元素都接得到。
     document.addEventListener("scroll", follow, { capture: true, passive: true });
     return () => document.removeEventListener("scroll", follow, { capture: true });
-  }, [following, host]);
+  }, [following]);
   const lost = !!flying?.lost;
   useEffect(() => {
     if (!lost) return;
@@ -276,10 +272,8 @@ export function useViewerFlight({
       return same && settled === next.settled ? current : { ...current, to: next.rect, settled: next.settled };
     });
   }, []);
-  /** 画师按返回：和 `setViewing(null)` 一起调用，查看器才飞回卡片。 */
+  /** 画师按返回：在宿主关上查看器之前调用，查看器才飞回卡片。 */
   const back = useCallback(() => setBacking(true), []);
-  /** 飞回途中图片被撤销：当场收掉。 */
-  const cut = useCallback(() => setStage(null), []);
   const landed = useCallback(() => {
     setStage((current) =>
       current?.kind !== "fly"
@@ -313,7 +307,6 @@ export function useViewerFlight({
     attr,
     onPlaced,
     back,
-    cut,
     /** 飞行期间与安全模式下，查看区不显示原图。 */
     hideImage: sealed(card) || (!!stage && (stage.kind === "measure" || (stage.kind === "fly" && !fading))),
     /** 墙、侧栏与详情面板退到背景，只在图片飞行时。 */
@@ -331,14 +324,14 @@ export function useViewerFlight({
   };
 }
 
-function ViewerFlier({
+function ViewerFlier<T>({
   flight,
   to,
   veiled,
   fading,
   onLanded,
 }: {
-  flight: Fly;
+  flight: Fly<T>;
   to: FlightRect;
   veiled: boolean;
   fading: boolean;
@@ -353,32 +346,30 @@ function ViewerFlier({
       ? arcSpring.snappy
       : { ...arcSpring.snappy, delay: tokenMs("--t-fast") / 1000 };
   return (
-    <div className="viewer-flight" aria-hidden="true">
-      <motion.div
-        className="viewer-flier"
-        data-veiled={veiled}
-        data-fading={fading || undefined}
-        style={{
-          left: box.x - host.x,
-          top: box.y - host.y,
-          width: box.width,
-          height: box.height,
-          originX: 0,
-          originY: 0,
-        }}
-        initial={{ ...transformTo(box, from), borderRadius: opening ? radius : "0px" }}
-        animate={{ ...transformTo(box, to), borderRadius: opening ? "0px" : radius }}
-        // 缩放差到相当于 1 px 就算落定；默认精度下弹簧的尾巴要多拖几百毫秒。
-        transition={{
-          ...spring,
-          scaleX: { ...spring, restDelta: 1 / box.width },
-          scaleY: { ...spring, restDelta: 1 / box.height },
-        }}
-        onAnimationComplete={onLanded}
-      >
-        {/* 遮蔽中的飞行元素只拿卡片上的缩略图；模糊与遮罩的样式与卡片同一条规则。 */}
-        {src && <img src={src} alt="" draggable={false} />}
-      </motion.div>
-    </div>
+    <motion.div
+      className="viewer-flier"
+      data-veiled={veiled}
+      data-fading={fading || undefined}
+      style={{
+        left: box.x - host.x,
+        top: box.y - host.y,
+        width: box.width,
+        height: box.height,
+        originX: 0,
+        originY: 0,
+      }}
+      initial={{ ...transformTo(box, from), borderRadius: opening ? radius : "0px" }}
+      animate={{ ...transformTo(box, to), borderRadius: opening ? "0px" : radius }}
+      // 缩放差到相当于 1 px 就算落定；默认精度下弹簧的尾巴要多拖几百毫秒。
+      transition={{
+        ...spring,
+        scaleX: { ...spring, restDelta: 1 / box.width },
+        scaleY: { ...spring, restDelta: 1 / box.height },
+      }}
+      onAnimationComplete={onLanded}
+    >
+      {/* 遮蔽中的飞行元素只拿卡片上的缩略图；模糊与遮罩的样式与卡片同一条规则。 */}
+      {src && <img src={src} alt="" draggable={false} />}
+    </motion.div>
   );
 }

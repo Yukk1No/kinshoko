@@ -20,7 +20,7 @@ import { WallMenu } from "../wall/WallMenu";
 import { SelectionActionGate } from "../wall/SelectionActionGate";
 import { WallEmptyAction } from "./WallEmptyAction";
 import { useWallActions } from "../wall/useWallActions";
-import { useViewerFlight } from "../viewer/ViewerFlight";
+import { wallTiles } from "../viewer/tileAnchor";
 import { useBrowseResults } from "./useBrowseResults";
 import { useLibraryEvents } from "./useLibraryEvents";
 import { useCardRequest, useReferenceRequest } from "./useReferenceRequest";
@@ -32,7 +32,7 @@ import { WorkspaceInspector } from "./WorkspaceInspector";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { useWorkspaceInspector } from "./useWorkspaceInspector";
 import { wallFloatBar } from "./wallFloatBar";
-import { ViewerLayer } from "./ViewerLayer";
+import { LibraryViewer } from "./LibraryViewer";
 import { WorkspaceTopbar } from "./WorkspaceTopbar";
 import type { WorkspaceProps } from "./workspaceProps";
 
@@ -90,7 +90,9 @@ export function LibraryWorkspace({
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
   const [viewing, setViewing] = useState<BrowserCard | null>(null);
   const { ref: wallHost, element: previewHost, attach: attachWallHost } = useWallHost();
-  const flight = useViewerFlight({ viewing, safe, host: wallHost, instant: hidden || !!captureRequest });
+  const locateTile = useMemo(() => wallTiles(() => wallHost.current), [wallHost]);
+  /** 浏览结果撤销这次查看的次数：查看器层据此收掉还在飞回的过渡。 */
+  const [revoked, setRevoked] = useState(0);
   /** 查看器打开时即进入框选（图片墙右键“框选局部钉住”或 F1）。 */
   const [viewCrop, setViewCrop] = useState(false);
   // 查看器关上时框选跟着收起（在渲染中，不留一帧）。
@@ -120,7 +122,7 @@ export function LibraryWorkspace({
     selected,
     viewerOpen,
     closeViewer: () => {
-      flight.cut();
+      setRevoked((count) => count + 1);
       setViewing(null);
     },
     clearSources: () => setSources(null),
@@ -277,7 +279,6 @@ export function LibraryWorkspace({
         <SheetDesk
           frame={{ hidden }}
           ref={setAppBody}
-          data-viewer-flying={flight.dim || undefined}
           style={{ "--sidebar-width": `${panes.sidebar}px` } as CSSProperties}
         >
           {panes.floating && <div className="pane-scrim" aria-hidden="true" onClick={() => onPaneOpen(false)} />}
@@ -436,10 +437,13 @@ export function LibraryWorkspace({
                   wallActions: choice.projection ? frozenActions : wallActions,
                 })}
               />
-              <ViewerLayer
-                flight={flight}
+              <LibraryViewer
                 viewing={viewing}
                 setViewing={setViewing}
+                locate={locateTile}
+                safe={safe}
+                instant={hidden || !!captureRequest}
+                revoked={revoked}
                 reloadKey={reloadKey}
                 viewerPosition={viewerPosition}
                 step={step}
@@ -449,7 +453,6 @@ export function LibraryWorkspace({
                 scope={scope}
                 wallActions={wallActions}
               />
-              {flight.flier}
             </div>
           </main>
           {!hidden && (

@@ -1,0 +1,46 @@
+// 查看器开合的起落点：一格缩略图此刻在哪、长什么样（#1103）。
+import { visibleWallItem } from "../wall/core";
+
+export type FlightRect = { x: number; y: number; width: number; height: number };
+
+/** 一格缩略图此刻的样子：飞出从这里起飞，飞回落到这里。 */
+export type TileAnchor = {
+  /** 这一格的元素：飞行期间查看器层给它挂 `data-flying`，让飞行元素代替它。 */
+  el: HTMLElement;
+  /** 窗口坐标。 */
+  rect: FlightRect;
+  /** 这一格显示着的缩略图地址；一摞取封面那张，不取下面的纸。 */
+  thumbUrl: string;
+  /** 缩略图此刻是遮着的样子（安全模式下的成人内容）：飞行元素同样遮着。 */
+  veiled: boolean;
+  radius: string;
+};
+
+/** 给一个格子 id，回答它此刻的样子；不在视口里、不在墙上或正在离开时回答 null，查看器改为淡入淡出。 */
+export type LocateTile = (id: string) => TileAnchor | null;
+
+// 墙卡、一摞的封面（#418）、MediaCardFrame 的内容层。纸上的页可能是遮着的成人内容，所以不取任意 img。
+const THUMB = ":scope > img, :scope > .stack-cover > img, :scope > .k-media-card-content > img";
+
+export function tileAnchor(el: HTMLElement, rect: DOMRect | FlightRect): TileAnchor {
+  const img = el.querySelector<HTMLImageElement>(THUMB);
+  return {
+    el,
+    rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+    thumbUrl: img?.currentSrc || img?.getAttribute("src") || "",
+    veiled: el.dataset.veiled === "true",
+    radius: getComputedStyle(el).borderRadius || "0px",
+  };
+}
+
+/**
+ * 建在共用墙（`wall/core`）上的页面的格子位置：按 `data-wall-item` 找格子，至少一部分在墙的视口里才算。
+ * 交给封印或释放的影子（正在离开、正在到达）的格子不算。
+ */
+export function wallTiles(root: () => ParentNode | null | undefined): LocateTile {
+  return (id) => {
+    const found = visibleWallItem(root(), id);
+    if (!found || found.el.dataset.leaving === "true" || found.el.classList.contains("is-arriving")) return null;
+    return tileAnchor(found.el, found.rect);
+  };
+}

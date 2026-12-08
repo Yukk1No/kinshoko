@@ -136,9 +136,8 @@
   transition: visibility 0s linear 160ms;
 }
 
-/* 正在飞的那张的卡片：飞行元素代替它。用透明度而不是 visibility，图片墙要把焦点接回它。 */
+/* 正在飞的那张的卡片由 viewer.css 藏起（飞行元素代替它）；旁边的来源角标跟着藏。 */
 
-.card[data-flying],
 .card[data-flying] + .card-sources {
   opacity: 0;
 }

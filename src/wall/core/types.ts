@@ -131,6 +131,8 @@ export type WallViewportInfo = {
 
 export type WallScrollerProps = HTMLAttributes<HTMLDivElement> & {
   ref: (node: HTMLDivElement | null) => void;
+  /** Marks the scroller so callers can tell whether an item shows in it (`visibleWallItem`). */
+  "data-wall-scroller": "";
 };
 
 export type MasonryWallHandle = {
