@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Channel } from "@tauri-apps/api/core";
 import type { ImportReport } from "../bindings/ImportReport";
@@ -7,6 +7,8 @@ import { fakeBackend } from "../test/backend";
 import dialogsTasksCss from "../ui/dialogs-tasks.css?raw";
 import { ImportBar, type ImportActions } from "./ImportBar";
 import importCss from "./import.css?raw";
+
+beforeEach(() => localStorage.clear());
 
 const report: ImportReport = {
   items: [],

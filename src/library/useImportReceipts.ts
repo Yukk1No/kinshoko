@@ -9,6 +9,7 @@ import {
   onWorkspaceChanged,
 } from "../ipc";
 import { errorText } from "../ipc/commandError";
+import { forgetMissingNotices, noticedTasks } from "./importNoticeHistory";
 import {
   emptyReceipts,
   projectReceipts,
@@ -58,6 +59,7 @@ export function useImportReceipts() {
     let alive = true,
       timer: ReturnType<typeof setTimeout> | undefined,
       delay = POLL_MIN;
+    let previousNotices: ReadonlySet<string> | null = noticedTasks();
     const schedule = () => {
       clearTimeout(timer);
       if (alive) timer = setTimeout(refresh, delay);
@@ -80,6 +82,10 @@ export function useImportReceipts() {
         .then(
           (tasks) => {
             if (!alive || context !== store.get().context) return;
+            if (previousNotices) {
+              forgetMissingNotices(previousNotices, new Set(tasks.map((task) => task.taskId)));
+              previousNotices = null;
+            }
             store.dispatch({ kind: "snapshotReceived", context, tasks });
             delay = projectReceipts(store.get()).busy ? POLL_MIN : Math.min(delay * 2, POLL_MAX);
           },

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import type { Channel } from "@tauri-apps/api/core";
@@ -7,6 +7,8 @@ import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { fakeBackend } from "../test/backend";
 import { ImportMenu } from "./ImportMenu";
 import { SaveDestinationProvider } from "./SaveDestination";
+
+beforeEach(() => localStorage.clear());
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -77,6 +79,21 @@ describe("导入结束走轻提示（#388）", () => {
     render(<>{menu()}</>);
     expect((await screen.findByText("导入完成")).closest(".k-toast")?.textContent).toContain("新增 1");
     expect(screen.queryByRole("button", { name: "查看" })).toBeNull();
+  });
+
+  it("重新打开主窗口时保留回执，不再提示已经显示过的导入结果", async () => {
+    serve([{ ...receipt, taskId: "before-window-reopen" }]);
+    const first = render(menu());
+    await screen.findByText("导入完成");
+    first.unmount();
+
+    render(menu());
+    fireEvent.click(screen.getByRole("button", { name: "导入" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "导入任务" }));
+    const region = await screen.findByRole("region", { name: "导入结果" });
+    fireEvent.click(screen.getByRole("button", { name: "未导入 1 张" }));
+    expect(region.textContent).toContain("missing.png");
+    expect(screen.queryByText("导入完成", { selector: ".k-toast-title" })).toBeNull();
   });
 
   it("从导入菜单打开回执再关掉时，这个任务的结束提示一并收起", async () => {

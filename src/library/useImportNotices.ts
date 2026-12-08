@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { FinishedImport } from "./ImportBar";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import { importNotice } from "./ImportBarParts";
+import { noticedTasks, rememberNotice } from "./importNoticeHistory";
 import type { LibraryRecovery } from "./useImportRecovery";
 
 /**
@@ -110,6 +111,11 @@ export function useImportNotices({
       if (id) toast.update(id, notice.toast(view(taskId, id), show(id)));
       return;
     }
+    if (noticedTasks().has(taskId)) {
+      shownNotices.current.set(taskId, null);
+      return;
+    }
+    rememberNotice(taskId);
     // 回执正开着时它已显示这个任务，不再另外提示。
     if (receipt) {
       shownNotices.current.set(taskId, null);
