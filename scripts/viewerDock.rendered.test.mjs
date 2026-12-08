@@ -33,6 +33,8 @@ const cases = [
   { label: "1440 × 800 at 200%", width: 1440, scale: 2, stageWidth: 336, visible: controls },
   { label: "1024 × 800 at 100%", width: 1024, scale: 1, stageWidth: 688, visible: controls },
 ];
+const navigationCases = [{ label: "1140 × 800 at 200%", width: 1140, scale: 2, stageWidth: 221, navigation: true }];
+const allCases = [...cases, ...navigationCases];
 
 async function render() {
   const bundle = await build({
@@ -52,8 +54,9 @@ async function render() {
     @layer tokens { ${css("src/styles/tokens.css")} ${css("src/styles/tokens-materials.css")} }
     @layer base { ${css("src/styles/base.css")} }
     @layer ui { ${css("src/ui/ui.css")} ${css("src/ui/ui-dock.css")} ${css("src/ui/menu.css")} }
-    @layer feature { ${css("src/viewer/viewer.css")} }
+    @layer feature { ${css("src/shell/frame.css")} ${css("src/viewer/viewer.css")} }
     #fixture { position: absolute; top: 54px; bottom: 4px; left: 56px; overflow: hidden; }
+    #details { position: absolute; top: 54px; bottom: 4px; right: 8px; z-index: 30; }
     </style>`;
   const html = `<!doctype html><meta charset="utf-8">
     <pre id="geometry">null</pre>
@@ -66,7 +69,7 @@ async function render() {
         document.getElementById("geometry").textContent = JSON.stringify(results);
       });
     </script>
-    ${cases
+    ${allCases
       .map(
         ({ width, scale }, index) =>
           `<iframe style="border:0; width:${width / scale}px; height:${800 / scale}px" src="case-${index}.html"></iframe>`,
@@ -75,10 +78,12 @@ async function render() {
   const profile = mkdtempSync(join(tmpdir(), "kinshoko-viewer-dock-"));
   try {
     const fixture = join(profile, "viewer.html");
-    cases.forEach(({ stageWidth }, index) =>
+    allCases.forEach(({ width, scale, stageWidth, navigation }, index) =>
       writeFileSync(
         join(profile, `case-${index}.html`),
-        `<!doctype html><meta charset="utf-8">${styles}<div id="fixture" style="width:${stageWidth}px"></div>
+        `<!doctype html><meta charset="utf-8">${styles}
+        <div id="fixture"${navigation ? ' class="app-main main"' : ""} style="width:${stageWidth}px"></div>
+        ${navigation ? `<aside id="details" style="width:${width / scale - stageWidth - 72}px"></aside>` : ""}
         <script>addEventListener("error", ({ message }) => parent.postMessage({ error: message }, "*"));</script>
         <script>${script}</script>`,
       ),
@@ -101,7 +106,7 @@ async function render() {
       { encoding: "utf8", timeout: 45000 },
     );
     const results = JSON.parse(dom.match(/<pre id="geometry">(.*?)<\/pre>/)?.[1] ?? "null");
-    if (!results || results.filter(Boolean).length !== cases.length)
+    if (!results || results.filter(Boolean).length !== allCases.length)
       throw new Error("Incomplete viewer geometry results");
     if (results.some((result) => result.error)) throw new Error(JSON.stringify(results.map((result) => result.error)));
     return results;
@@ -116,6 +121,18 @@ async function render() {
 
 describe.skipIf(!browser)("viewer dock rendered geometry", () => {
   let measurements;
+  it.each(navigationCases)(
+    "keeps both arrows clickable with a long counter at $label",
+    { timeout: 60000 },
+    async (entry) => {
+      measurements ??= render();
+      const { arrows } = (await measurements)[allCases.indexOf(entry)];
+      expect(arrows).toEqual([
+        { inside: true, clickable: true },
+        { inside: true, clickable: true },
+      ]);
+    },
+  );
   it.each(cases)(
     "contains one row and any open menus at $label",
     { timeout: 60000 },

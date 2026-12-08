@@ -160,6 +160,11 @@
   white-space: nowrap;
 }
 
+.app-main.main .viewer-index {
+  min-width: 0;
+  white-space: normal;
+}
+
 .viewer-bar .k-icon-btn:disabled {
   opacity: var(--disabled-opacity);
 }
@@ -221,7 +226,6 @@
     max-width: 100%;
     overflow-wrap: anywhere;
     text-align: center;
-    white-space: normal;
   }
 }
 

@@ -9,7 +9,7 @@ import { useViewerGeometry } from "../src/viewer/useViewerGeometry";
 import type { ViewerStage } from "../src/viewer/useViewerStage";
 import { TipProvider } from "../src/ui/Tip";
 
-function Fixture() {
+function Fixture({ navigation }: { navigation: boolean }) {
   const stage = useRef<HTMLDivElement>(null);
   const geometry = useViewerGeometry(stage, { width: 800, height: 800 });
   // 只看 Dock 的排版：舞台不接手势，背景固定，不读设置。
@@ -26,6 +26,7 @@ function Fixture() {
       <ViewerShell
         stage={viewerStage}
         name="Reference"
+        position={navigation ? { index: 23455, total: 100000 } : undefined}
         onBack={() => {}}
         dock={{ label: "Viewer tools", items: viewerDockItems("mid", true), value: "fit", onSelect: () => {} }}
         menu={null}
@@ -36,9 +37,23 @@ function Fixture() {
   );
 }
 
-flushSync(() => createRoot(document.getElementById("fixture")!).render(<Fixture />));
-
 const box = (element: Element) => element.getBoundingClientRect().toJSON();
+const fixture = document.getElementById("fixture")!;
+
+function measureArrows() {
+  const stage = box(fixture);
+  return [...fixture.querySelectorAll<HTMLButtonElement>(".viewer-bar button")].slice(1, 3).map((button) => {
+    const { left, right, top, bottom } = box(button);
+    return {
+      inside: left >= stage.left && right <= stage.right && top >= stage.top && bottom <= stage.bottom,
+      clickable: !button.disabled && button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)),
+    };
+  });
+}
+
+const navigation = fixture.matches(".app-main");
+flushSync(() => createRoot(fixture).render(<Fixture navigation={navigation} />));
+
 const stage = document.querySelector(".viewer-stage")!;
 const toolbar = document.querySelector(".viewer-dock .k-dock")!;
 const controls = [...toolbar.querySelectorAll(".k-dock-item")].map((button) => {
@@ -58,7 +73,13 @@ const controls = [...toolbar.querySelectorAll(".k-dock-item")].map((button) => {
     reachable: points.every(([x, y]) => button.contains(document.elementFromPoint(x, y))),
   };
 });
-const result = { stage: box(stage), dock: box(toolbar), image: box(document.getElementById("reference")!), controls };
+const result = {
+  stage: box(stage),
+  dock: box(toolbar),
+  image: box(document.getElementById("reference")!),
+  controls,
+  arrows: navigation ? measureArrows() : null,
+};
 const send = (extra: object) => parent.postMessage({ ...result, ...extra }, "*");
 const trigger = toolbar.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]');
 
