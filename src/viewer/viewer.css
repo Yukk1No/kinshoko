@@ -160,6 +160,10 @@
   white-space: nowrap;
 }
 
+.app-main.main .viewer-bar:has(> .viewer-index) {
+  height: auto;
+}
+
 .app-main.main .viewer-index {
   min-width: 0;
   white-space: normal;
@@ -211,7 +215,6 @@
 /* 详情面板挤窄图片页时，标题给翻页让位；再窄就把两个方向一起放到下一行。 */
 @container main (max-width: 220px) {
   .app-main.main .viewer-bar:has(> .viewer-index) {
-    height: auto;
     flex-wrap: wrap;
     justify-content: center;
     gap: 4px;

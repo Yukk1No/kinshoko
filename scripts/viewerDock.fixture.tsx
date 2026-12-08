@@ -66,7 +66,10 @@ function measureCounter() {
       numbers.push({
         value: match[0],
         lines: new Set(fragments.map(({ top }) => top)).size,
-        inside: fragments.every(({ left, right }) => left >= bar.left && right <= bar.right),
+        inside: fragments.every(
+          ({ left, right, top, bottom }) =>
+            left >= bar.left && right <= bar.right && top >= bar.top && bottom <= bar.bottom,
+        ),
       });
     }
   }
