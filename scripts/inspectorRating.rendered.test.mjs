@@ -27,6 +27,14 @@ const css = (path) =>
   });
 
 const cases = [
+  {
+    name: "English, 640px at 200%",
+    lang: "en",
+    width: 160,
+    labels: en.rating,
+    title: enInspector.rating.title,
+    allowStacked: true,
+  },
   { name: "English, 872px at 200%", lang: "en", width: 218, labels: en.rating, title: enInspector.rating.title },
   { name: "English, 800px at 175%", lang: "en", width: 228, labels: en.rating, title: enInspector.rating.title },
   { name: "Chinese, 872px at 200%", lang: "zh-CN", width: 218, labels: zh.rating, title: zhInspector.rating.title },
@@ -65,6 +73,7 @@ function measure() {
   return {
     trackWidth: track.width,
     besideTitle: title.right <= track.left && title.top === track.top,
+    belowTitle: title.bottom <= track.top && Math.abs(title.left - track.left) < 0.02,
     rows: new Set(options.map(({ top }) => top)).size,
     options,
   };
@@ -138,9 +147,9 @@ async function render({ width, lang, labels, title }) {
 }
 
 describe.skipIf(!browser)("Details rating rendered geometry", () => {
-  it.each(cases)("shows each full option alongside the row label: $name", { timeout: 60000 }, async (scenario) => {
-    const { options, besideTitle, rows, trackWidth } = await render(scenario);
-    expect(besideTitle).toBe(true);
+  it.each(cases)("shows the row label and each full option: $name", { timeout: 60000 }, async (scenario) => {
+    const { options, besideTitle, belowTitle, rows, trackWidth } = await render(scenario);
+    expect(besideTitle || (scenario.allowStacked && belowTitle)).toBe(true);
     expect(options.map(({ text }) => text)).toEqual(Object.values(scenario.labels));
     expect(
       options.filter(({ fits }) => !fits),

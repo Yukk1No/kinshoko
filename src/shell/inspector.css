@@ -266,6 +266,7 @@
 /* 属性表（#518）：文件名下面，作者、角色、作品（一级标签）与分级各占一行，四行同级。左列是类别名，宽度取最长的那个；
    右列是内容。没有标签的类别不占行；分级总在最后一行。类别名与右列第一行的内容对齐中线（行高等于右列的行高）。 */
 .insp-props.k-tags {
+  container: inspector-properties / inline-size;
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 10px 12px;
@@ -299,6 +300,12 @@
   padding: 0 6px;
   gap: 4px;
   font-size: 12px;
+}
+/* 英文左列加上带星的最长一档需要约 156 px；放不下时让控件独占一行。 */
+@container inspector-properties (width < 156px) {
+  .insp-prop.is-rating:lang(en) > dd {
+    grid-column: 1 / -1;
+  }
 }
 /* 星标代表“智能”（#482）：在模型给的那一档上，跟文字同色。画师改过之后星留在原处，变成图标色；悬停那一档时星亮回文字色，
    示意点下去改回自动。 */
