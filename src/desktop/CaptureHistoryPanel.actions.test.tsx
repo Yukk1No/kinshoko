@@ -12,6 +12,7 @@ vi.mock(
 );
 
 import { CaptureHistoryPanel } from "./CaptureHistoryPanel";
+import { CapturePreviewHost } from "./CapturePreview";
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -209,6 +210,33 @@ describe("截图侧栏：动作", () => {
     fireEvent.contextMenu(document.querySelector(".capture-gallery")!);
     const menu = await screen.findByRole("menu", { name: "截图菜单" });
     expect(within(menu).queryByRole("menuitem", { name: "清理未收藏" })).toBeNull();
+  });
+
+  it("大图里：Enter 落在按钮上时按按钮，不钉住；落在画面上才钉住", async () => {
+    ipc.history.mockResolvedValue([entry("s1", 3)]);
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(
+      <CapturePreviewHost value={host}>
+        <CaptureHistoryPanel />
+      </CapturePreviewHost>,
+    );
+    await settle();
+    card("s1").focus();
+    fireEvent.keyDown(card("s1"), { key: " " });
+    const viewer = await waitFor(() => {
+      const found = host.querySelector<HTMLElement>(".capture-viewer");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    const button = viewer.querySelector<HTMLButtonElement>("button")!;
+    fireEvent.keyDown(button, { key: "Enter" });
+    fireEvent.keyDown(button, { key: " " });
+    expect(ipc.pin).not.toHaveBeenCalled();
+    expect(host.querySelector(".capture-viewer")).not.toBeNull();
+    fireEvent.keyDown(viewer.querySelector(".viewer-stage")!, { key: "Enter" });
+    expect(ipc.pin).toHaveBeenCalledWith("s1", "recallOrPin");
+    host.remove();
   });
 
   it("钉住失败：提示写原因", async () => {

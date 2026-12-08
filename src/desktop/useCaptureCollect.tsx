@@ -15,12 +15,20 @@ type Dialog =
   | { kind: "collect"; ids: string[]; onDone?: (failed: string[]) => void }
   | { kind: "move"; placementId: string; initial: SaveDestination };
 
-/** 同一个用户动作重试时沿用同一个 `requestId`；换了目标就是新的动作（后端拒绝同键不同参数）。 */
-function useRequestIds() {
+/**
+ * 对话框里的请求编号：每打开一次对话框是一个新的用户动作；同一次里点“确认”失败后再点沿用同一个编号，
+ * 换了目标就是新的动作（后端拒绝同键不同参数）。做完的动作不留编号：同一张、同一位置再收藏要真的再做一次。
+ */
+function useDialogRequestIds() {
   const last = useRef<{ key: string; id: string } | null>(null);
-  return (key: string) => {
-    if (last.current?.key !== key) last.current = { key, id: crypto.randomUUID() };
-    return last.current.id;
+  return {
+    id: (key: string) => {
+      if (last.current?.key !== key) last.current = { key, id: crypto.randomUUID() };
+      return last.current.id;
+    },
+    reset: () => {
+      last.current = null;
+    },
   };
 }
 
@@ -35,12 +43,15 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
   const toast = useToast();
   const saving = useSaveDestination();
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const collectRequest = useRequestIds();
-  const moveRequest = useRequestIds();
+  const requests = useDialogRequestIds();
+  const open = (next: Dialog) => {
+    requests.reset();
+    setDialog(next);
+  };
 
   const offerMove = (placementId: string, initial: SaveDestination) => ({
     label: t("changeLocation"),
-    onClick: () => setDialog({ kind: "move", placementId, initial }),
+    onClick: () => open({ kind: "move", placementId, initial }),
   });
 
   /** 读回执：写后的记忆、内容已存下后的警告、成功提示；返回没收成的截图（多选时它们保持选中）。 */
@@ -70,9 +81,9 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
     return failed.map((item) => item.captureId);
   };
 
-  /** 直存。失败整个动作没做成时，提示上的“重试”沿用同一个 `requestId`。 */
+  /** 直存。每次点击是新的动作；整个动作没做成时，提示上的“重试”沿用这次的 `requestId`。 */
   const collect = async (ids: string[]): Promise<string[]> => {
-    const requestId = collectRequest(`direct:${ids.join(",")}`);
+    const requestId = crypto.randomUUID();
     const attempt = async (): Promise<string[]> => {
       try {
         return settle(await collectCaptures(ids, null, requestId), true);
@@ -84,15 +95,17 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
     return attempt();
   };
 
-  const collectTo = (ids: string[], onDone?: (failed: string[]) => void) => setDialog({ kind: "collect", ids, onDone });
+  const collectTo = (ids: string[], onDone?: (failed: string[]) => void) => open({ kind: "collect", ids, onDone });
 
-  const moveTo = async (placementId: string, destination: SaveDestination) => {
-    const requestId = moveRequest(`${placementId}:${destinationKey(destination)}`);
+  const moveTo = async (placementId: string, destination: SaveDestination, requestId: string) => {
     const receipt = await moveCollectedCapture(placementId, destination, requestId);
     if (receipt.status === "pending") {
       // 已决定、还没做完：后端会接着做完。提示上的“重试”用同一个 requestId 取进度，不会再移一次。
       toast.error(errorText(receipt.reason), {
-        action: { label: t("retry"), onClick: () => void moveTo(placementId, destination).catch(moveFailed) },
+        action: {
+          label: t("retry"),
+          onClick: () => void moveTo(placementId, destination, requestId).catch(moveFailed),
+        },
       });
       return;
     }
@@ -116,12 +129,14 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
         onClose={() => setDialog(null)}
         initial={capturePrefill(saving.memory.captureDestination, saving.providers)}
         onConfirm={async (destination) => {
-          const requestId = collectRequest(`${dialog.ids.join(",")}:${destinationKey(destination)}`);
+          const requestId = requests.id(`${dialog.ids.join(",")}:${destinationKey(destination)}`);
           const receipt = await collectCaptures(dialog.ids, destination, requestId);
           // 一张都没收成：留在对话框里写出原因，可以换个位置再试。
           const first = receipt.items.find((item) => item.status === "failed");
           if (first && "error" in first && receipt.items.every((item) => item.status === "failed")) throw first.error;
-          dialog.onDone?.(settle(receipt, false));
+          // 先读回执（记忆、警告、提示），再交给调用方；不能写成 onDone?.(settle(…))，没有回调时 settle 不会执行。
+          const failed = settle(receipt, false);
+          dialog.onDone?.(failed);
         }}
       />
     ) : dialog?.kind === "move" ? (
@@ -131,7 +146,11 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
         onClose={() => setDialog(null)}
         initial={dialog.initial}
         onConfirm={(destination) =>
-          moveTo(dialog.placementId, destination).catch((error) => {
+          moveTo(
+            dialog.placementId,
+            destination,
+            requests.id(`${dialog.placementId}:${destinationKey(destination)}`),
+          ).catch((error) => {
             // 这张图已不能换位置（凭据失效、已被别处引用）：再试也一样，关掉对话框只留提示。
             if (isErrorCode(error, "captureMoveConflict")) {
               moveFailed(error);

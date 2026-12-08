@@ -106,6 +106,9 @@ function CaptureViewer({
       background={background}
       onKey={(action, e) => {
         // 查看器里的按键：Space 收起（与打开同一个键），Enter 钉住，Ctrl C 复制，Delete 删除。
+        // 焦点在返回、Dock 等按钮上时，Enter 与 Space 留给按钮本身。
+        const onControl = e.target instanceof Element && !!e.target.closest("button, a[href], input, [role='button']");
+        if ((e.key === " " || e.key === "Enter") && onControl) return false;
         if (e.key === " " || e.key === "Enter" || e.key === "Delete") {
           e.preventDefault();
           if (e.key === " ") onBack();

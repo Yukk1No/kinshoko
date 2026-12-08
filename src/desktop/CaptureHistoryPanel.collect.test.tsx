@@ -63,6 +63,38 @@ describe("截图侧栏：收藏", () => {
     expect(await toast("已换到 A / f1")).toBeTruthy();
   });
 
+  it("每次收藏是新的动作：同一张、同一位置再收藏也换新的请求编号", async () => {
+    await show([entry("s1", 3)]);
+    await act(async () => {
+      fireEvent.click(collectButton("s1"));
+    });
+    await act(async () => {
+      fireEvent.click(collectButton("s1"));
+    });
+    expect(ipc.collect).toHaveBeenCalledTimes(2);
+    expect(ipc.collect.mock.calls[1][2]).not.toBe(ipc.collect.mock.calls[0][2]);
+  });
+
+  it("对话框每打开一次是新的动作；同一次里失败后再确认才沿用", async () => {
+    ipc.collect.mockRejectedValueOnce({ code: "message", message: "写不进" });
+    await show([collected("s1")]);
+    const confirm = async () => {
+      const dialog = await screen.findByRole("dialog", { name: "收藏截图" });
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole("button", { name: "确认" }));
+      });
+    };
+    fireEvent.click(collectButton("s1"));
+    await confirm();
+    await confirm();
+    const [first, retry] = ipc.collect.mock.calls.map((call) => call[2]);
+    expect(retry).toBe(first);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "收藏截图" })).toBeNull());
+    fireEvent.click(collectButton("s1"));
+    await confirm();
+    expect(ipc.collect.mock.calls[2][2]).not.toBe(first);
+  });
+
   it("回执带记忆就交给记忆镜像；警告逐条提示", async () => {
     const memory = { ...saving.memory, captureDestination: { libraryId: "A", folderId: null } };
     ipc.collect.mockResolvedValueOnce(
@@ -215,12 +247,19 @@ describe("截图侧栏：收藏", () => {
 });
 
 describe("截图侧栏：钉图送来的请求", () => {
-  it("collect：打开收藏对话框，处理后回报序号", async () => {
+  it("collect：打开收藏对话框，处理后回报序号；确认后照常读回执（记忆、提示）", async () => {
     const onRequestHandled = vi.fn();
     const request: CaptureRequest = { kind: "collect", id: "s1", seq: 4 };
+    const memory = { ...saving.memory, captureDestination: { libraryId: "A", folderId: "f1" } };
+    ipc.collect.mockResolvedValueOnce(collectReceipt(["s1"], { memory }));
     await show([entry("s1", 3)], { request, onRequestHandled });
-    expect(await screen.findByRole("dialog", { name: "收藏截图" })).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "收藏截图" });
     expect(onRequestHandled).toHaveBeenCalledWith(4);
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "确认" }));
+    });
+    expect(saving.accept).toHaveBeenCalledTimes(1);
+    expect(await toast("已收藏到 人物参考 / 未归类")).toBeTruthy();
   });
 
   it("reveal：聚焦那一张并闪一下；同一个序号只处理一次", async () => {
