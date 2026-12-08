@@ -30,41 +30,47 @@ const cases = [
   { name: "English, 872px at 200%", lang: "en", width: 218, labels: en.rating, title: enInspector.rating.title },
   { name: "English, 800px at 175%", lang: "en", width: 228, labels: en.rating, title: enInspector.rating.title },
   { name: "Chinese, 872px at 200%", lang: "zh-CN", width: 218, labels: zh.rating, title: zhInspector.rating.title },
-  { name: "English, wide at 100%", lang: "en", width: 360, labels: en.rating, title: enInspector.rating.title },
+  {
+    name: "English, wide at 100%",
+    lang: "en",
+    width: 360,
+    labels: en.rating,
+    title: enInspector.rating.title,
+    singleRow: true,
+  },
 ];
 
 function measure() {
-  return [...document.querySelectorAll(".insp-prop.is-rating")].map((row) => {
-    const title = row.querySelector("dt").getBoundingClientRect();
-    const track = row.querySelector(".insp-rate").getBoundingClientRect();
-    const options = [...row.querySelectorAll(".k-seg-item")].map((option) => {
-      const label = option.querySelector(".k-label");
-      const range = document.createRange();
-      range.selectNodeContents(label);
-      const text = range.getBoundingClientRect();
-      const clip = label.getBoundingClientRect();
-      const button = option.getBoundingClientRect();
-      const icon = option.querySelector("svg")?.getBoundingClientRect();
-      const inside = (inner, outer) => inner.left >= outer.left - 0.02 && inner.right <= outer.right + 0.02;
-      return {
-        text: label.textContent,
-        textWidth: text.width,
-        labelWidth: clip.width,
-        buttonWidth: button.width,
-        fits: inside(text, clip) && inside(button, track) && (!icon || inside(icon, button)),
-        top: button.top,
-      };
-    });
+  const row = document.querySelector(".insp-prop.is-rating");
+  const title = row.querySelector("dt").getBoundingClientRect();
+  const track = row.querySelector(".insp-rate").getBoundingClientRect();
+  const options = [...row.querySelectorAll(".k-seg-item")].map((option) => {
+    const label = option.querySelector(".k-label");
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const text = range.getBoundingClientRect();
+    const clip = label.getBoundingClientRect();
+    const button = option.getBoundingClientRect();
+    const icon = option.querySelector("svg")?.getBoundingClientRect();
+    const inside = (inner, outer) => inner.left >= outer.left - 0.02 && inner.right <= outer.right + 0.02;
     return {
-      trackWidth: track.width,
-      besideTitle: title.right <= track.left && title.top === track.top,
-      rows: new Set(options.map(({ top }) => top)).size,
-      options,
+      text: label.textContent,
+      textWidth: text.width,
+      labelWidth: clip.width,
+      buttonWidth: button.width,
+      fits: inside(text, clip) && inside(button, track) && (!icon || inside(icon, button)),
+      top: button.top,
     };
   });
+  return {
+    trackWidth: track.width,
+    besideTitle: title.right <= track.left && title.top === track.top,
+    rows: new Set(options.map(({ top }) => top)).size,
+    options,
+  };
 }
 
-async function render() {
+async function render({ width, lang, labels, title }) {
   const profile = mkdtempSync(join(tmpdir(), "kinshoko-inspector-rating-"));
   try {
     const page = join(profile, "rating.html");
@@ -81,9 +87,6 @@ async function render() {
     writeFileSync(
       page,
       `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="rating.css"><pre id="geometry"></pre>
-      ${cases
-        .map(
-          ({ width, lang, labels, title }) => `
         <section class="inspector" lang="${lang}" style="--inspector-width:${width}px">
           <div class="insp-body"><dl class="insp-props k-tags">
             <div class="insp-prop is-rating"><dt>${title}</dt><dd>
@@ -100,9 +103,7 @@ async function render() {
               </div></div>
             </dd></div>
           </dl></div>
-        </section>`,
-        )
-        .join("")}
+        </section>
       <script>
         document.fonts.ready.then(() => {
           document.getElementById("geometry").textContent = JSON.stringify((${measure})());
@@ -124,7 +125,9 @@ async function render() {
       ],
       { timeout: 45000 },
     );
-    return JSON.parse(stdout.match(/<pre id="geometry">(.*?)<\/pre>/)?.[1] ?? "null");
+    const geometry = stdout.match(/<pre id="geometry">(.+?)<\/pre>/)?.[1];
+    if (!geometry) throw new Error("Missing rating geometry from headless browser");
+    return JSON.parse(geometry);
   } finally {
     try {
       rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -135,22 +138,14 @@ async function render() {
 }
 
 describe.skipIf(!browser)("Details rating rendered geometry", () => {
-  let measurements;
-  it.each(cases)(
-    "shows each full option alongside the row label: $name",
-    { timeout: 60000 },
-    async ({ name, labels, width }) => {
-      measurements ??= render();
-      const { options, besideTitle, rows, trackWidth } = (await measurements)[
-        cases.findIndex((entry) => entry.name === name)
-      ];
-      expect(besideTitle).toBe(true);
-      expect(options.map(({ text }) => text)).toEqual(Object.values(labels));
-      expect(
-        options.filter(({ fits }) => !fits),
-        `rating track width: ${trackWidth}px`,
-      ).toEqual([]);
-      if (width === 360) expect(rows).toBe(1);
-    },
-  );
+  it.each(cases)("shows each full option alongside the row label: $name", { timeout: 60000 }, async (scenario) => {
+    const { options, besideTitle, rows, trackWidth } = await render(scenario);
+    expect(besideTitle).toBe(true);
+    expect(options.map(({ text }) => text)).toEqual(Object.values(scenario.labels));
+    expect(
+      options.filter(({ fits }) => !fits),
+      `rating track width: ${trackWidth}px`,
+    ).toEqual([]);
+    if (scenario.singleRow) expect(rows).toBe(1);
+  });
 });
