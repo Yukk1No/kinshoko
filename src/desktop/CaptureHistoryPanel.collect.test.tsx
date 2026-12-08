@@ -244,6 +244,30 @@ describe("截图侧栏：收藏", () => {
     await waitFor(() => expect(tile("s1").dataset.selected).toBeUndefined());
     expect(tile("s2").dataset.selected).toBe("true");
   });
+  it("成批直存失败后点“重试”：重试的结果也更新选中（成功的退出选择）", async () => {
+    ipc.collect.mockRejectedValueOnce({ code: "message", message: "写不进" });
+    ipc.collect.mockResolvedValueOnce(
+      collectReceipt(["s1"], {
+        items: [
+          ...collectReceipt(["s1"]).items,
+          { status: "failed", captureId: "s2", error: { code: "message", message: "坏了" } },
+        ],
+      }),
+    );
+    await show([entry("s1", 1), entry("s2", 2)]);
+    card("s1").focus();
+    fireEvent.keyDown(card("s1"), { key: "a", ctrlKey: true });
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("toolbar", { name: "已选截图" })).getByRole("button", { name: /^收藏/ }));
+    });
+    expect(await screen.findByText("写不进")).toBeTruthy();
+    expect(tile("s1").dataset.selected).toBe("true");
+    await act(async () => {
+      toastAction("重试").click();
+    });
+    await waitFor(() => expect(tile("s1").dataset.selected).toBeUndefined());
+    expect(tile("s2").dataset.selected).toBe("true");
+  });
 });
 
 describe("截图侧栏：钉图送来的请求", () => {

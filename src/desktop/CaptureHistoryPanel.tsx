@@ -88,7 +88,9 @@ export function CaptureHistoryPanel({
   const selected = useMemo(() => new Set(ids.filter((id) => selection.selected.has(id))), [ids, selection.selected]);
   const multi = selected.size > 0;
   const clear = () => setSelection((s) => clearSelection(s.model));
-  const keepOnly = (failed: readonly string[]) => setSelection((s) => ({ model: s.model, selected: new Set(failed) }));
+  /** 收藏完只留没收成的几张选中；这期间已取消选中的不再选回来。 */
+  const keepOnly = (failed: readonly string[]) =>
+    setSelection((s) => ({ model: s.model, selected: new Set(failed.filter((id) => s.selected.has(id))) }));
 
   const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -115,7 +117,7 @@ export function CaptureHistoryPanel({
     void actions.remove(list).then((ok) => {
       if (ok && list.some((id) => selected.has(id))) clear();
     });
-  const collectDirect = (list: string[]) => void collecting.collect(list).then((failed) => multi && keepOnly(failed));
+  const collectDirect = (list: string[]) => void collecting.collect(list, multi ? keepOnly : undefined);
   const collectTo = (list: string[]) => collecting.collectTo(list, (failed) => multi && keepOnly(failed));
 
   const activate = (id: string, modifiers: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean } = {}) => {
@@ -259,7 +261,7 @@ export function CaptureHistoryPanel({
       return {
         kind: "blank",
         canSelectAll: true,
-        canClean: entries.some((e) => e.collectionState === "uncollected" && !e.pinned),
+        canClean: entries.some((e) => e.collectionState === "uncollected"),
       };
     if (multi && selected.has(shown.id))
       return { kind: "selection", ids: [...selected], collectBlocked: blockedFor(null) };
@@ -374,6 +376,7 @@ export function CaptureHistoryPanel({
       {collecting.dialogs}
       {previewed && (
         <CapturePreview
+          key={previewed.id}
           entry={previewed}
           onBack={() => togglePreview(null)}
           onPin={() => actions.pin(previewed.id, "recallOrPin")}

@@ -68,6 +68,18 @@ describe("截图侧栏：动作", () => {
     expect(ipc.forget).not.toHaveBeenCalled();
   });
 
+  it("到了后端的撤销时限：提示自己关掉，不再给“撤销”（悬停暂停计时也一样）", async () => {
+    ipc.remove.mockResolvedValueOnce({ ...deleteReceipt(["s1"], "tok-e"), expiresAtMs: now + 60 });
+    await show([entry("s1", 3)]);
+    await act(async () => {
+      fireEvent.click(within(tile("s1")).getByRole("button", { name: /^删除 / }));
+    });
+    const title = await toast("已删除");
+    fireEvent.mouseEnter(title.closest(".k-toast")!);
+    // 时限一到提示自己关掉（onClose 放掉那批），不等悬停结束。
+    await waitFor(() => expect(ipc.forget).toHaveBeenCalledWith("tok-e"));
+  });
+
   it("提示关掉而没有撤销：放掉后端留着的那批", async () => {
     await show([entry("s1", 3)]);
     await act(async () => {
@@ -205,8 +217,20 @@ describe("截图侧栏：动作", () => {
     expect(screen.getByRole("button", { name: "撤销" })).toBeTruthy();
   });
 
-  it("全都已收藏或钉着：空白处右键没有“清理未收藏”", async () => {
+  it("清理未收藏也删钉着的未收藏截图：提示写钉图仍会保留", async () => {
+    ipc.clear.mockResolvedValueOnce(deleteReceipt(["s1"]));
     await show([entry("s1", 1, { pinned: true })]);
+    fireEvent.contextMenu(document.querySelector(".capture-gallery")!);
+    const menu = await screen.findByRole("menu", { name: "截图菜单" });
+    await act(async () => {
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "清理未收藏" }));
+    });
+    expect(await toast("已清理 1 张")).toBeTruthy();
+    expect(screen.getByText("桌面上的钉图仍会保留")).toBeTruthy();
+  });
+
+  it("全都已收藏：空白处右键没有“清理未收藏”", async () => {
+    await show([entry("s1", 1, { collectionState: "collected", collected: [{ libraryId: "B", imageId: "i" }] })]);
     fireEvent.contextMenu(document.querySelector(".capture-gallery")!);
     const menu = await screen.findByRole("menu", { name: "截图菜单" });
     expect(within(menu).queryByRole("menuitem", { name: "清理未收藏" })).toBeNull();
@@ -236,6 +260,23 @@ describe("截图侧栏：动作", () => {
     expect(host.querySelector(".capture-viewer")).not.toBeNull();
     fireEvent.keyDown(viewer.querySelector(".viewer-stage")!, { key: "Enter" });
     expect(ipc.pin).toHaveBeenCalledWith("s1", "recallOrPin");
+    host.remove();
+  });
+
+  it("大图开着时换一张：缩放与翻转回到新的一张的默认", async () => {
+    ipc.history.mockResolvedValue([entry("s1", 1), entry("s2", 2)]);
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(
+      <CapturePreviewHost value={host}>
+        <CaptureHistoryPanel />
+      </CapturePreviewHost>,
+    );
+    await settle();
+    fireEvent.click(bar("s1", "查看大图"));
+    const first = await waitFor(() => host.querySelector<HTMLElement>(".capture-viewer")!);
+    fireEvent.click(bar("s2", "查看大图"));
+    await waitFor(() => expect(host.querySelector(".capture-viewer")).not.toBe(first));
     host.remove();
   });
 

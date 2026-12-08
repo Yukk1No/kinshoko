@@ -81,15 +81,18 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
     return failed.map((item) => item.captureId);
   };
 
-  /** 直存。每次点击是新的动作；整个动作没做成时，提示上的“重试”沿用这次的 `requestId`。 */
-  const collect = async (ids: string[]): Promise<string[]> => {
+  /**
+   * 直存。每次点击是新的动作；整个动作没做成时，提示上的“重试”沿用这次的 `requestId`。
+   * `onDone` 拿到没收成的截图，第一次与每次重试都给（多选时据此只留失败的几张）。
+   */
+  const collect = (ids: string[], onDone?: (failed: string[]) => void) => {
     const requestId = crypto.randomUUID();
-    const attempt = async (): Promise<string[]> => {
+    const attempt = async () => {
       try {
-        return settle(await collectCaptures(ids, null, requestId), true);
+        const failed = settle(await collectCaptures(ids, null, requestId), true);
+        onDone?.(failed);
       } catch (error) {
         toast.error(errorText(error), { action: { label: t("retry"), onClick: () => void attempt() } });
-        return ids;
       }
     };
     return attempt();
