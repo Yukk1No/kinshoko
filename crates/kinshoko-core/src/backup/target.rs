@@ -10,6 +10,7 @@
 
 use crate::error_projection::{ErrorKind, StoredReason};
 use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsStr;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -75,7 +76,7 @@ pub fn is_whole_backup(path: &Path) -> bool {
         && fs::read_dir(path).is_ok_and(|entries| {
             entries
                 .flatten()
-                .all(|entry| entry.file_name() == ROOT || is_hidden(&entry))
+                .all(|entry| layout_name_is(&entry.file_name(), ROOT) || is_hidden(&entry))
         })
 }
 
@@ -98,7 +99,13 @@ fn has_hidden_attribute(_: &fs::DirEntry) -> bool {
 }
 
 fn is_layout(dir: &Path) -> bool {
-    dir.file_name().is_some_and(|name| name == ROOT) && dir.join(SNAPSHOTS).is_dir()
+    dir.file_name()
+        .is_some_and(|name| layout_name_is(name, ROOT))
+        && dir.join(SNAPSHOTS).is_dir()
+}
+
+fn layout_name_is(name: &OsStr, expected: &str) -> bool {
+    name == expected || (cfg!(windows) && name.eq_ignore_ascii_case(expected))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

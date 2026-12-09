@@ -174,7 +174,7 @@ fn a_date_folder_copied_on_its_own_is_recognized_as_an_incomplete_backup() {
     let source = ImportSource {
         paths: vec![chosen.clone(), ordinary],
     };
-    assert_eq!(source.backups(), [chosen.clone()]);
+    assert_eq!(source.backups().as_slice(), std::slice::from_ref(&chosen));
     let error = BackupSource::open(&chosen)
         .and_then(|source| source.snapshots())
         .unwrap_err();
@@ -235,6 +235,28 @@ fn choosing_an_older_date_only_offers_and_restores_that_date() {
     let copy = Library::open(&main.library.root).unwrap();
     assert!(copy.sidebar().unwrap().folders.is_empty());
     assert_eq!(std::fs::read(&manifest).unwrap(), before);
+}
+
+#[test]
+#[cfg(windows)]
+fn a_date_path_with_a_different_directory_case_still_only_offers_that_date() {
+    let device = Device::new();
+    let backups = tempfile::tempdir().unwrap();
+    let target = target(backups.path());
+    let first = device.backup(&target, at(0, 1));
+    let second = device.backup(&target, at(1, 1));
+    assert!(first.complete && second.complete);
+    for layout in ["kinshoko-backup/Snapshots", "Kinshoko-Backup/snapshots"] {
+        let chosen = target.dir().join(layout).join(&first.snapshot_id);
+        let previews = BackupSource::open(&chosen).unwrap().snapshots().unwrap();
+        assert_eq!(
+            previews
+                .iter()
+                .map(|summary| &summary.id)
+                .collect::<Vec<_>>(),
+            [&first.snapshot_id],
+        );
+    }
 }
 
 #[test]

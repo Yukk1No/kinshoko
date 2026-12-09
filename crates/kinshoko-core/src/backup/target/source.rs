@@ -187,13 +187,8 @@ impl BackupSource {
                 });
             };
             let mut target = BackupTarget::new(&dir);
-            if let Ok(relative) = path.strip_prefix(dir.join(ROOT).join(SNAPSHOTS))
-                && let Some(component) = relative.components().next()
-            {
-                let id = component
-                    .as_os_str()
-                    .to_str()
-                    .ok_or(BackupError::UnknownSnapshot)?;
+            if let Some(name) = selected_snapshot_name(path, &dir) {
+                let id = name.to_str().ok_or(BackupError::UnknownSnapshot)?;
                 target.selected_snapshot = Some(id.to_owned());
             }
             return Ok(BackupSource::Folder(target));
@@ -235,4 +230,14 @@ impl BackupSource {
     ) -> Result<RestoreReport, BackupError> {
         restoring::restore_from(self.inner(), snapshot_id, into, groups, at, Some(catalog))
     }
+}
+
+fn selected_snapshot_name<'a>(path: &'a Path, target: &Path) -> Option<&'a OsStr> {
+    let mut components = path.strip_prefix(target).ok()?.components();
+    let layout = components.next()?.as_os_str();
+    let snapshots = components.next()?.as_os_str();
+    if !layout_name_is(layout, ROOT) || !layout_name_is(snapshots, SNAPSHOTS) {
+        return None;
+    }
+    components.next().map(|name| name.as_os_str())
 }
