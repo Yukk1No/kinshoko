@@ -57,6 +57,22 @@ pub(super) async fn export_application_settings<R: Runtime>(
     })
     .await
 }
+/// 偏好设置包的字节，随备份包一起导出；与 [`export_application_settings`] 取同一份快照。
+pub fn settings_package_bytes<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<u8>, CommandError> {
+    let state = app.state::<LibraryState>();
+    let _transition = state.session.transition();
+    Ok(with_shell_catalog(app, |shell, catalog| {
+        ApplicationSettingsBackup::export_bytes(&shell.settings, catalog)
+    })??)
+}
+
+/// 本机改过偏好（从备份恢复时偏好设置默认不勾）。
+pub fn has_custom_preferences<R: Runtime>(app: &AppHandle<R>) -> Result<bool, CommandError> {
+    Ok(with_shell_catalog(app, |shell, catalog| {
+        ApplicationSettingsBackup::has_custom_preferences(&shell.settings, catalog)
+    })??)
+}
+
 #[tauri::command]
 pub(super) async fn preview_application_settings(
     path: PathBuf,

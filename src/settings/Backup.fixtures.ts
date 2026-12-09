@@ -15,6 +15,7 @@ export const empty: BackupStatus = {
   },
   running: null,
   lastReport: null,
+  packageExport: null,
 };
 
 export const withTarget: BackupStatus = {

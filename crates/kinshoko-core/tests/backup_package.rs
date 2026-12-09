@@ -11,8 +11,9 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use kinshoko_core::backup::{
-    BackupError, BackupSource, BackupSources, PackageExport, RestoreSelection, ScopeSelection,
-    compute_scope, export_backup_package, is_zipped_backup_folder, restored_copies,
+    BackupError, BackupSource, BackupSources, PackageExport, PackageExportReport, RestoreSelection,
+    ScopeSelection, Uncovered, compute_scope, export_backup_package, is_zipped_backup_folder,
+    restored_copies,
 };
 use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::package::{PackageError, VolumeLimits};
@@ -21,7 +22,11 @@ use kinshoko_core::{Library, RegisteredLibrary};
 
 const SETTINGS: &[u8] = b"{\"format\":\"kinshoko-application-settings\",\"version\":1}";
 
-fn export(device: &Device, out: &Path, volume: VolumeLimits) -> Result<u64, BackupError> {
+fn export(
+    device: &Device,
+    out: &Path,
+    volume: VolumeLimits,
+) -> Result<PackageExportReport, BackupError> {
     export_with(device, out, volume, &|| false)
 }
 
@@ -30,7 +35,7 @@ fn export_with(
     out: &Path,
     volume: VolumeLimits,
     cancel: &dyn Fn() -> bool,
-) -> Result<u64, BackupError> {
+) -> Result<PackageExportReport, BackupError> {
     let registry = device.registry();
     let scope = compute_scope(
         &registry,
@@ -58,7 +63,7 @@ fn export_with(
     assert_eq!(report.libraries.len(), 2);
     assert_eq!(report.groups.len(), 2);
     assert!(report.settings);
-    Ok(report.bytes)
+    Ok(report)
 }
 
 fn names(dir: &Path) -> Vec<String> {
@@ -126,7 +131,9 @@ fn a_backup_file_restores_on_another_machine_without_the_original() {
     {
         let device = Device::new();
         device.curate();
-        let bytes = export(&device, &file, VolumeLimits::default()).unwrap();
+        let bytes = export(&device, &file, VolumeLimits::default())
+            .unwrap()
+            .bytes;
         assert_eq!(bytes, std::fs::metadata(&file).unwrap().len());
         // 只有成品：临时文件与快照工作目录都清掉了。
         assert_eq!(names(out_dir.path()), vec!["备份.ksk"]);
@@ -277,6 +284,29 @@ fn only_the_chosen_libraries_and_groups_are_restored_and_can_be_renamed() {
     assert_eq!(again.libraries[1].library.name, "AUX");
     assert!(again.libraries[1].library.root.ends_with("_AUX"));
     assert_eq!(again.groups.len(), 1);
+}
+
+#[test]
+fn an_unreadable_group_left_out_of_the_export_is_reported() {
+    let device = Device::new();
+    device.curate();
+    let groups_dir = device.dir.path().join("reference-groups");
+    std::fs::write(groups_dir.join("g-bad.json"), b"{").unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let report = export(
+        &device,
+        &out.path().join("备份.ksk"),
+        VolumeLimits::default(),
+    )
+    .unwrap();
+    assert!(
+        report
+            .uncovered
+            .iter()
+            .any(|u| matches!(u, Uncovered::UnreadableGroup { group, .. } if group.id == "g-bad")),
+        "{:?}",
+        report.uncovered
+    );
 }
 
 #[test]

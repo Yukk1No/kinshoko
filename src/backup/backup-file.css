@@ -1,0 +1,49 @@
+/* 备份文件的恢复对话框（ADR 0019、0021）：按图库、参考组与偏好设置勾选。 */
+
+.k-dialog.backup-file-dialog {
+  width: min(480px, calc(100vw - 48px));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.backup-file-dialog .k-dialog-desc {
+  margin: -10px 0 0;
+}
+.backup-file-set {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+.backup-file-set > legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+.backup-file-item {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.backup-file-item > .k-input {
+  margin-left: 22px;
+}
+.backup-file-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 0 22px;
+  min-width: 0;
+}
+.backup-file-copies,
+.backup-file-done p {
+  margin: 0;
+}
+.backup-file-done,
+.backup-file-retry {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}

@@ -31,6 +31,7 @@ import { BackupCards, RelocationCard } from "./ImportCards";
 import { ShareImportDialog } from "./ShareImportDialog";
 import type { Props } from "./importBarTypes";
 export type { FinishedImport, ImportActions, RunningImport } from "./importBarTypes";
+import { openBackupFiles } from "../backup/backupFile";
 import { useImportNotices } from "./useImportNotices";
 import { useImportRecovery } from "./useImportRecovery";
 import { errorText } from "../ipc/commandError";
@@ -147,7 +148,12 @@ export function ImportBar({
       const notShares = paths.filter((path) => !shares.includes(path));
       const found = fromEagle ? [] : await importBackups(notShares);
       if (!alive.current || !enabledRef.current) return;
-      if (found.length) setBackups((shown) => [...shown, ...found.filter((path) => !shown.includes(path))]);
+      // 备份文件走恢复对话框，旧格式的备份文件夹与压缩包仍用询问卡。
+      const folders = await openBackupFiles(found, (error) =>
+        toast.error(t("failed.restore", { error: errorText(error) })),
+      );
+      if (!alive.current || !enabledRef.current) return;
+      if (folders.length) setBackups((shown) => [...shown, ...folders.filter((path) => !shown.includes(path))]);
       const images = notShares.filter((path) => !found.includes(path));
       if (!images.length) return;
       const isEagle = fromEagle || (await importContainsEagle(images));

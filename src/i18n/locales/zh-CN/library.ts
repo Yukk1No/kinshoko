@@ -5,6 +5,7 @@ export default {
     create: "新建图库",
     open: "打开图库",
     importShare: "导入图库文件",
+    restore: "从备份恢复",
   },
   create: {
     title: "新建图库",

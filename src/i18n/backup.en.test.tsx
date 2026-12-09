@@ -40,6 +40,7 @@ const status: BackupStatus = {
   },
   running: null,
   lastReport: null,
+  packageExport: null,
 };
 const data = ["主库（恢复）", "主库", "旧库", "眼睛参考"];
 
@@ -104,8 +105,7 @@ describe("英文界面：备份与画面保真检查", () => {
       await screen.findByText(/About 30 MB in total, 2 MB newly written this time \(1 new original\)/),
     ).toBeTruthy();
     expectNoChinese(document.body, data);
-    fireEvent.click(screen.getByRole("button", { name: "Choose a backup…" }));
-    fireEvent.click(await screen.findByRole("button", { name: /^Restore the backup from/ }));
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
     expect(await screen.findByText("Complete")).toBeTruthy();
     expectNoChinese(document.body, data);
   });

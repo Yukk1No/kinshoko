@@ -228,7 +228,7 @@ pub(super) fn restore_from(
             if restored.library.root.exists() {
                 return Err(library::Error::NotEmpty(restored.library.root.clone()).into());
             }
-            fs::rename(stage, &restored.library.root)?;
+            publish::publish_dir(stage, &restored.library.root)?;
             library::fault::storage("content_restore_library_published")
                 .map_err(library::Error::from)?;
         }

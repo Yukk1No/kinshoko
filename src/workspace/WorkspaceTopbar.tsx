@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type RefObject } from "react";
+import { memo, useEffect, useMemo, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { PanelLeftOpen, PanelRight } from "kubai-icons-react/line";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -9,6 +9,7 @@ import { WinCtrls } from "../ui/WinCtrls";
 import { Tip } from "../ui/Tip";
 import { TagGroupsDialog } from "./TagGroupsDialog";
 import { useSearchTree } from "./useSearchTree";
+import { registerLibraryOpener } from "../backup/backupFile";
 
 // 工作区顶栏与分组编辑对话框（#607）：顶栏只有一行，查找框、导入、详情栏开关、窗口控件。
 // 张数只在有查找条件时出现，与标签分组一起放在查找框尾部（design/ui-system/main-window-material.md“顶栏”）。
@@ -60,6 +61,16 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
 }: Props) {
   const { t } = useTranslation(["workspace", "viewer"]);
   const [editingGroups, setEditingGroups] = useState(false);
+  // 从备份文件恢复时“打开”已有副本：回到图片页，看那个图库的全部图。
+  useEffect(
+    () =>
+      registerLibraryOpener((libraryId) => {
+        onOpenBrowse();
+        setWorkspaceScope({ kind: "library", libraryId, scope: { kind: "all" } });
+        changeSearch((prev) => ({ ...prev, conditions: [] }));
+      }),
+    [onOpenBrowse, setWorkspaceScope, changeSearch],
+  );
   const searchExtras = useMemo(
     () => (
       <>

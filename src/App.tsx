@@ -27,6 +27,7 @@ import { UiScaleContext } from "./shell/uiScale";
 import { useUiScaleChoice } from "./shell/useUiScaleChoice";
 import type { SettingsTab } from "./settings/settingsTabs";
 import { createShellSettings } from "./shell/useShellSettings";
+import { BackupFileRestoreHost } from "./backup/BackupFileRestore";
 import { BackupReminder } from "./settings/Backup";
 import { UpdateNotice } from "./Update";
 import { RuntimeNotice } from "./RuntimeSupport";
@@ -397,6 +398,7 @@ function MainWindow() {
                   </Suspense>
                 </DialogShell>
                 <LegacyNameWizard open={nameWizard} onOpenChange={setNameWizard} />
+                <BackupFileRestoreHost restoreSettings={shellSettingsStore.restore} />
                 {opened && (
                   <>
                     <RuntimeNotice hidden={showSettings} onOpen={() => openSettings("diag")} />

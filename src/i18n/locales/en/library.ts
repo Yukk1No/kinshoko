@@ -7,6 +7,7 @@ const library: Translation<typeof zh> = {
     create: "New library",
     open: "Open library",
     importShare: "Import library file",
+    restore: "Restore from backup",
   },
   create: {
     title: "New library",

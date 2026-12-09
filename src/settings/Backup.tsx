@@ -3,10 +3,7 @@ import type { BackupPreview } from "../bindings/BackupPreview";
 import { NOTICE_ORDER, useToast } from "../ui/Toast";
 import type { BackupStatus } from "../bindings/BackupStatus";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
-import type { RestoreReport } from "../bindings/RestoreReport";
 import type { ScopeSelection } from "../bindings/ScopeSelection";
-import type { SnapshotSummary } from "../bindings/SnapshotSummary";
-import type { Stamp } from "../bindings/Stamp";
 import type { Uncovered } from "../bindings/Uncovered";
 import {
   backupSnapshots,
@@ -18,14 +15,14 @@ import {
   startBackup,
   errorText,
 } from "../ipc";
-import { Archive, CircleCheck, HardDrive, Library, RotateCcw } from "kubai-icons-react/line";
+import { Archive, CircleCheck, HardDrive, Library } from "kubai-icons-react/line";
 import { SettingsGroup, SettingsRow, StatusPill } from "../ui/SettingsList";
 import { WarnIcon } from "../ui/WarnIcon";
 import { Select } from "../ui/Select";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
-import { formatBytes, formatMoment } from "../i18n/format";
-import { describeCommandError, storedReasonText } from "../ipc/commandError";
+import { formatBytes } from "../i18n/format";
+import { storedReasonText } from "../ipc/commandError";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 import {
   BACKUP_STATUS_KEY,
@@ -33,13 +30,11 @@ import {
   backupPreviewMirror,
   backupStatusMirror,
 } from "../state/settings";
+import { stampText, useSnapshotRestore } from "./SnapshotRestore";
 
-/** 日期时间，按记录时的时区偏移，例如“10月5日 08:00”；不在今年时带年份。 */
-export function stampText(s: Stamp): string {
-  return formatMoment(s.unixMs, { offsetMinutes: s.offsetMinutes });
-}
+export { RestoreResult, stampText } from "./SnapshotRestore";
 
-function uncoveredText(u: Uncovered): string {
+export function uncoveredText(u: Uncovered): string {
   if (u.kind === "unreadableGroup")
     return i18n.t("backup:uncovered.unreadable", { group: u.group.name, problem: storedReasonText(u.problem) });
   return u.libraryName === null
@@ -50,7 +45,7 @@ function uncoveredText(u: Uncovered): string {
 const acceptBackupStatus = (status: BackupStatus) => backupStatusMirror.accept(BACKUP_STATUS_KEY, status);
 
 /** 备份状态：设置页与退出前的提醒共用同一份镜像。 */
-function useBackupStatus(): [BackupStatus | null, (s: BackupStatus) => void] {
+export function useBackupStatus(): [BackupStatus | null, (s: BackupStatus) => void] {
   return [useBackendMirror(backupStatusMirror, BACKUP_STATUS_KEY).value, acceptBackupStatus];
 }
 
@@ -61,8 +56,8 @@ type PreviewResult = {
 };
 
 /**
- * 设置 › 备份 › 图库（原“资料库备份”）：备份目录、范围（全部或按库缩小，执行前列出带上的参考组、没覆盖的内容与容量）、
- * 上次结果、马上备份，以及从快照恢复（恢复后显示往返检查结果）。
+ * 设置 › 备份 › 自动备份（ADR 0019）：没选备份位置时只有一行“开启”；开启后是备份位置、范围（全部或按库缩小，
+ * 执行前列出带上的参考组、没覆盖的内容与容量）、上次结果、马上备份，以及从备份位置里的日期恢复。
  */
 export function BackupSettings() {
   const { t } = useTranslation("backup");
@@ -70,6 +65,7 @@ export function BackupSettings() {
   const [libraries, setLibraries] = useState<LibraryRegistration[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pendingSelection, setPendingSelection] = useState<ScopeSelection | null>(null);
+  const history = useSnapshotRestore((e) => setError(errorText(e)));
   const nextSelection = useRef<ScopeSelection | null>(null);
   const selectionSave = useRef<Promise<boolean> | null>(null);
 
@@ -128,6 +124,34 @@ export function BackupSettings() {
     const dir = await pickFolder();
     if (dir) await apply(setBackupTarget(dir));
   };
+  const errorView = error !== null && (
+    <p className="k-error-text is-boxed" role="alert">
+      {error}
+    </p>
+  );
+  if (plan.target === null)
+    return (
+      <section className="backup-settings" aria-label={t("label")}>
+        <SettingsGroup label={t("group")}>
+          <SettingsRow
+            icon={<HardDrive size={16} strokeWidth={1.75} trigger="none" />}
+            title={t("group")}
+            meta={t("off")}
+            hint={t("targetHint")}
+            label={t("group")}
+          >
+            <button
+              type="button"
+              className="k-btn is-sm"
+              onClick={() => void choose().catch((e) => setError(errorText(e)))}
+            >
+              <span className="k-label">{t("turnOn")}</span>
+            </button>
+          </SettingsRow>
+        </SettingsGroup>
+        {errorView}
+      </section>
+    );
 
   const select = (next: ScopeSelection) => {
     nextSelection.current = next;
@@ -187,13 +211,15 @@ export function BackupSettings() {
             className="k-btn is-sm"
             onClick={() => void choose().catch((e) => setError(errorText(e)))}
           >
-            <span className="k-label">{plan.target === null ? t("choose") : t("change")}</span>
+            <span className="k-label">{t("change")}</span>
           </button>
         </SettingsRow>
         <SettingsRow
           icon={<Archive size={16} strokeWidth={1.75} trigger="none" />}
           title={t("last")}
           hint={t("lastHint")}
+          className="backup-restore"
+          below={history.view}
           meta={
             running !== null ? (
               <span role="status">{t("running", { done: running.done, total: running.total })}</span>
@@ -219,10 +245,18 @@ export function BackupSettings() {
           <button
             type="button"
             className="k-btn is-sm is-primary"
-            disabled={plan.target === null || running !== null}
+            disabled={running !== null}
             onClick={() => void start().catch((e) => setError(errorText(e)))}
           >
             <span className="k-label">{t("start")}</span>
+          </button>
+          <button
+            type="button"
+            className="k-btn is-sm"
+            disabled={history.busy}
+            onClick={() => void history.open({ list: backupSnapshots, restore: (id, into) => restoreBackup(id, into) })}
+          >
+            <span className="k-label">{t("history")}</span>
           </button>
         </SettingsRow>
         <SettingsRow
@@ -272,13 +306,8 @@ export function BackupSettings() {
             fit
           />
         </SettingsRow>
-        <RestoreView onError={(e) => setError(errorText(e))} />
       </SettingsGroup>
-      {error !== null && (
-        <p className="k-error-text is-boxed" role="alert">
-          {error}
-        </p>
-      )}
+      {errorView}
     </section>
   );
 }
@@ -318,112 +347,6 @@ function PreviewView({ preview, pending }: { preview: BackupPreview; pending: bo
           ))}
         </ul>
       )}
-    </div>
-  );
-}
-
-/** 从快照恢复：列出完整快照，选一个和放恢复出的资料库的文件夹，显示往返检查结果。 */
-function RestoreView({ onError }: { onError: (error: unknown) => void }) {
-  const { t } = useTranslation("backup", { keyPrefix: "restore" });
-  const [snapshots, setSnapshots] = useState<SnapshotSummary[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [report, setReport] = useState<RestoreReport | null>(null);
-
-  const list = () => backupSnapshots().then(setSnapshots, (e) => onError(e));
-
-  const restore = async (snapshot: SnapshotSummary) => {
-    const into = await pickFolder();
-    if (!into) return;
-    setBusy(true);
-    try {
-      setReport(await restoreBackup(snapshot.id, into));
-    } catch (e) {
-      onError(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <SettingsRow
-      icon={<RotateCcw size={16} strokeWidth={1.75} trigger="none" />}
-      title={t("title")}
-      hint={t("hint")}
-      className="backup-restore"
-      below={
-        (snapshots !== null || busy || report !== null) && (
-          <>
-            {snapshots !== null && snapshots.length === 0 && <p className="k-description is-spaced">{t("empty")}</p>}
-            {snapshots !== null && snapshots.length > 0 && (
-              <>
-                <ul className="backup-snapshots">
-                  {snapshots.map((s) => (
-                    <li key={s.id}>
-                      <button
-                        type="button"
-                        className="k-btn is-sm"
-                        disabled={busy}
-                        aria-label={t("snapshotLabel", { at: stampText(s.createdAt) })}
-                        onClick={() => void restore(s)}
-                      >
-                        <span className="k-label">{stampText(s.createdAt)}</span>
-                      </button>
-                      <span>
-                        {t("snapshot", {
-                          libraries:
-                            s.libraries.map((l) => l.name).join(i18n.t("backup:separator")) || i18n.t("backup:none"),
-                          count: s.groups.length,
-                        })}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            {busy && <p role="status">{t("busy")}</p>}
-            {report !== null && <RestoreResult report={report} />}
-          </>
-        )
-      }
-    >
-      <button type="button" className="k-btn is-sm" onClick={() => void list()}>
-        <span className="k-label">{t("choose")}</span>
-      </button>
-    </SettingsRow>
-  );
-}
-
-function RestoreResult({ report }: { report: RestoreReport }) {
-  const { t } = useTranslation("backup");
-  const { check } = report;
-  const names = (list: string[]) => list.join(t("separator")) || t("none");
-  const problems = [...check.originals.problems, ...check.curation.problems, ...check.groups.problems];
-  return (
-    <div className="backup-result" aria-label={t("restore.result")}>
-      <p role={problems.length === 0 ? "status" : "alert"}>
-        <StatusPill tone={problems.length === 0 ? "ok" : "warn"}>
-          {problems.length === 0 ? t("restore.complete") : t("restore.problems")}
-        </StatusPill>{" "}
-        {t("restore.check", {
-          originals: check.originals.checked,
-          curation: check.curation.checked,
-          groups: check.groups.checked,
-        })}
-        {problems.length === 0 ? t("restore.consistent") : t("restore.checked")}
-      </p>
-      {problems.length > 0 && (
-        <ul>
-          {problems.map((p, i) => (
-            <li key={i}>{describeCommandError(p)}</li>
-          ))}
-        </ul>
-      )}
-      <p>
-        {t("restore.restored", {
-          libraries: names(report.libraries.map((l) => l.library.name)),
-          groups: names(report.groups.map((g) => g.name)),
-        })}
-      </p>
     </div>
   );
 }

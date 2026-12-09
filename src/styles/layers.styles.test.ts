@@ -53,6 +53,7 @@ const EXPECTED: Record<string, string> = {
   "./wall/wall.css": "feature",
   "./desktop/desk-groups.css": "feature",
   "./settings/settings.css": "feature",
+  "./backup/backup-file.css": "feature",
   "./ui/dialogs.css": "feature",
   "./ui/dialogs-tasks.css": "feature",
   "./search/search-bar.css": "feature",

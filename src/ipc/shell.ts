@@ -7,6 +7,10 @@ import type { BackupStatus } from "../bindings/BackupStatus";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import type { ScopeSelection } from "../bindings/ScopeSelection";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
+import type { BackupPackageView } from "../bindings/BackupPackageView";
+import type { ExtractedSettings } from "../bindings/ExtractedSettings";
+import type { PackageExportReport } from "../bindings/PackageExportReport";
+import type { RestoreSelection } from "../bindings/RestoreSelection";
 import type { ModelChoice } from "../bindings/ModelChoice";
 import type { Device } from "../bindings/Device";
 import type { SettingChange } from "../bindings/SettingChange";
@@ -193,6 +197,41 @@ export function backupSourceSnapshots(source: string): Promise<SnapshotSummary[]
 /** 把导入时认出的备份里的快照 `snapshotId` 恢复成新资料库（放在 `into` 下），不用先设为备份目标。 */
 export function restoreBackupSource(source: string, snapshotId: string, into: string): Promise<RestoreReport> {
   return commands.backup.restoreBackupSource({ source, snapshotId, into });
+}
+
+/** 选备份文件：`save` 时是“存为”，`fileName` 是建议的文件名。 */
+export function pickBackupFile(save: boolean, fileName?: string): Promise<string | null> {
+  const t = testPick<string | null>();
+  return t ? Promise.resolve(t.value) : commands.backup.pickBackupFile({ save, fileName: fileName ?? null });
+}
+
+/** 把图库（`null` 为全部）连同关联参考组与偏好设置存成备份文件；进度经备份状态推送。 */
+export function exportBackupFile(path: string, libraries: string[] | null): Promise<PackageExportReport> {
+  return commands.backup.exportBackupFile({ path, libraries });
+}
+
+export async function cancelBackupFileExport(): Promise<void> {
+  await commands.backup.cancelBackupFileExport();
+}
+
+/** 打开备份文件：包里有什么、本机已有的副本、偏好设置默认勾不勾。 */
+export function openBackupFile(path: string): Promise<BackupPackageView> {
+  return commands.backup.openBackupFile({ path });
+}
+
+/** 把备份文件里勾选的图库与参考组恢复成独立副本，图库放在 `into` 下。 */
+export function restoreBackupFile(
+  path: string,
+  packageId: string,
+  selection: RestoreSelection,
+  into: string,
+): Promise<RestoreReport> {
+  return commands.backup.restoreBackupFile({ path, packageId, selection, into });
+}
+
+/** 取出备份文件里的偏好设置包，交给偏好设置的恢复流程。 */
+export function backupFileSettings(path: string, packageId: string): Promise<ExtractedSettings> {
+  return commands.backup.backupFileSettings({ path, packageId });
 }
 
 export function onBackupStatus(handler: (status: BackupStatus) => void): Promise<UnlistenFn> {

@@ -108,13 +108,16 @@ impl ImportSource {
     }
 
     /// 只读找出选中的路径里哪些整个就是 Kinshoko 备份（见 [`crate::backup::is_whole_backup`]），
-    /// 或是手动压成 ZIP 的备份文件夹（降级兼容，见 [`crate::backup::is_zipped_backup_folder`]），
+    /// 单文件包（见 [`crate::package::looks_like_package`]），或是手动压成 ZIP 的备份文件夹
+    /// （降级兼容，见 [`crate::backup::is_zipped_backup_folder`]），
     /// 原样返回这些路径。它们要经恢复还原成新资料库，当散图导入会丢掉文件夹与整理信息。
     pub fn backups(&self) -> Vec<PathBuf> {
         self.paths
             .iter()
             .filter(|path| {
-                crate::backup::is_whole_backup(path) || crate::backup::is_zipped_backup_folder(path)
+                crate::backup::is_whole_backup(path)
+                    || crate::package::looks_like_package(path)
+                    || crate::backup::is_zipped_backup_folder(path)
             })
             .cloned()
             .collect()

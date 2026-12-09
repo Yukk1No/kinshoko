@@ -23,6 +23,9 @@ function bar() {
   );
 }
 
+// 旧格式的备份文件夹与压缩包不是备份文件：仍用询问卡。
+const notAFile = () => Promise.reject({ code: "notAKinshokoFile" });
+
 describe("选中的路径里有图库备份", () => {
   const snapshot = (id: string, unixMs: number) => ({
     id,
@@ -44,6 +47,7 @@ describe("选中的路径里有图库备份", () => {
 
   it("备份不当散图导入，别的图照常导入；只有一份时点恢复选好位置后恢复成新图库", async () => {
     const fake = fakeBackend.typed({
+      open_backup_file: notAFile,
       import_backups: ["E:/移动盘"],
       import_contains_eagle: false,
       start_import: "task-1",
@@ -71,6 +75,7 @@ describe("选中的路径里有图库备份", () => {
 
   it("手动压成 ZIP 的备份里有几个日期时先挑日期，恢复挑中的那一天", async () => {
     const fake = fakeBackend.typed({
+      open_backup_file: notAFile,
       import_backups: ["D:/下载/备份.zip"],
       pick_folder: "D:/恢复",
       backup_source_snapshots: [snapshot("new", 1_796_795_262_698), snapshot("old", 1_796_708_862_698)],
@@ -95,6 +100,7 @@ describe("选中的路径里有图库备份", () => {
 
   it("列日期时连点恢复只问一次位置", async () => {
     const fake = fakeBackend.typed({
+      open_backup_file: notAFile,
       import_backups: ["D:/下载/备份.zip"],
       pick_folder: null,
       backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
@@ -116,6 +122,7 @@ describe("选中的路径里有图库备份", () => {
   it("只选了日期且缺少原图时提示选择完整备份文件夹", async () => {
     const chosen = "E:/kinshoko-backup/snapshots/20261005-090000-abcdef";
     const fake = fakeBackend.typed({
+      open_backup_file: notAFile,
       import_backups: [chosen],
       backup_source_snapshots: () => Promise.reject({ code: "backupFolderRequired" }),
     });
@@ -133,6 +140,7 @@ describe("选中的路径里有图库备份", () => {
 
   it("只选了备份时不开始导入；选恢复位置时取消就什么都不做", async () => {
     const fake = fakeBackend.typed({
+      open_backup_file: notAFile,
       import_backups: ["E:/移动盘/kinshoko-backup"],
       backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
       pick_folder: null,

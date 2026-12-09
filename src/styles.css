@@ -57,6 +57,7 @@
 @import "./wall/wall.css" layer(feature);
 @import "./desktop/desk-groups.css" layer(feature);
 @import "./settings/settings.css" layer(feature);
+@import "./backup/backup-file.css" layer(feature);
 @import "./ui/dialogs.css" layer(feature);
 @import "./ui/dialogs-tasks.css" layer(feature);
 @import "./search/search-bar.css" layer(feature);

@@ -1,6 +1,15 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, FolderOpen, FolderPlus, Library, Plus, RotateCw, Sliders } from "kubai-icons-react/line";
+import {
+  ChevronRight,
+  FolderOpen,
+  FolderPlus,
+  Library,
+  Plus,
+  RotateCcw,
+  RotateCw,
+  Sliders,
+} from "kubai-icons-react/line";
 import type { LibraryInfo } from "../bindings/LibraryInfo";
 import { describeCommandError, errorText } from "../ipc/commandError";
 import { pickFolder, registerLibrary, unregisterLibrary } from "../ipc";
@@ -15,6 +24,7 @@ import { useToast } from "../ui/Toast";
 import { WarnIcon } from "../ui/WarnIcon";
 import { Tip } from "../ui/Tip";
 import { offerUndoRemoval } from "./undoRemoval";
+import { chooseBackupFile } from "../backup/backupFile";
 
 /**
  * 本设备的资料库登记与取消登记（界面称“图库”，design/ui-system/interface-terms.md）。
@@ -139,6 +149,28 @@ export function LibraryPicker({
               </span>
               <span className="welcome-choice-text">
                 <b id="welcome-open">{t("welcome.open")}</b>
+              </span>
+              <ChevronRight
+                size={16}
+                aria-hidden="true"
+                className="welcome-choice-chev"
+                trigger="none"
+                strokeWidth={1.75}
+              />
+            </button>
+            <button
+              type="button"
+              className="welcome-choice"
+              disabled={disabled}
+              aria-labelledby="welcome-restore"
+              onClick={() => void run(chooseBackupFile)}
+              data-kubai-trigger
+            >
+              <span className="welcome-choice-tile" aria-hidden="true">
+                <RotateCcw size={20} trigger="parent" strokeWidth={1.75} />
+              </span>
+              <span className="welcome-choice-text">
+                <b id="welcome-restore">{t("welcome.restore")}</b>
               </span>
               <ChevronRight
                 size={16}

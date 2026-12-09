@@ -23,6 +23,9 @@ use crate::package::{
 };
 use std::path::Component;
 
+mod view;
+pub use view::*;
+
 /// 读快照段必需的能力；快照段的布局或语义不兼容地改动时换新名。
 const FEATURE_SNAPSHOT: &str = "backup.snapshot.v1";
 const SECTION_SNAPSHOT: &str = "snapshot";
@@ -61,23 +64,6 @@ pub struct PackageExport<'a> {
     pub at: Stamp,
     /// 目标卷的剩余空间与单文件上限。
     pub volume: VolumeLimits,
-}
-
-/// 导出的结果。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct PackageExportReport {
-    pub path: PathBuf,
-    pub package_id: String,
-    pub snapshot_id: String,
-    /// 包文件的字节数。
-    #[ts(type = "number")]
-    pub bytes: u64,
-    pub originals: u32,
-    pub libraries: Vec<ScopeItem>,
-    pub groups: Vec<ScopeItem>,
-    pub settings: bool,
 }
 
 /// 写完或失败时删掉快照的工作目录。
@@ -258,6 +244,7 @@ pub fn export_backup_package(
         package_id: root.package_id,
         snapshot_id: id,
         bytes,
+        uncovered: export.scope.uncovered.clone(),
         originals: originals.len() as u32,
         libraries: manifest
             .libraries
