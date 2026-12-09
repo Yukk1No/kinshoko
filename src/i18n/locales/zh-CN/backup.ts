@@ -69,6 +69,7 @@ export default {
     saved: "备份文件已保存（{{size}}）",
     leftOut: "没存进文件的内容",
     chooseLibraries: "要备份的图库",
+    unavailable: "{{library}}（无法读取：{{reason}}）",
     next: "下一步",
     restoreTitle: "恢复图库",
     restoreHint: "恢复为新图库，不覆盖现有",

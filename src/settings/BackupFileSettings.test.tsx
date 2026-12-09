@@ -102,6 +102,38 @@ describe("备份文件", () => {
     expect(fake.calls("export_backup_file")[1]?.args.libraries).toEqual(["A", "B"]);
   });
 
+  it("只有一个图库能读时也先列出读不了的，全都读不了时不能继续", async () => {
+    const offline = {
+      library: { id: "C", name: "移动盘", root: "F:\图" },
+      unavailable: { code: "io" as const, detail: "盘不在" },
+    };
+    const fake = backend({
+      registered_libraries: [{ library: { id: "A", name: "主库", root: "D:\主库" }, unavailable: null }, offline],
+      backup_status: empty,
+      pick_backup_file: "E:/备份.ksk",
+      export_backup_file: exported,
+    });
+    render(
+      <ToastProvider>
+        <BackupFileSettings />
+      </ToastProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "存为文件" }));
+    const chooser = await screen.findByRole("dialog", { name: "要备份的图库" });
+    const skipped = within(chooser).getByRole<HTMLInputElement>("checkbox", { name: /移动盘（无法读取：/ });
+    expect(skipped.disabled).toBe(true);
+    expect(skipped.checked).toBe(false);
+    fireEvent.click(within(chooser).getByRole("button", { name: "下一步" }));
+    await waitFor(() => expect(fake.calls("export_backup_file")).toHaveLength(1));
+    expect(fake.calls("export_backup_file")[0]?.args.libraries).toEqual(["A"]);
+
+    fake.on("registered_libraries", [offline]);
+    await screen.findByText(/备份文件已保存/);
+    fireEvent.click(screen.getByRole("button", { name: "存为文件" }));
+    const none = await screen.findByRole("dialog", { name: "要备份的图库" });
+    expect(within(none).getByRole<HTMLButtonElement>("button", { name: "下一步" }).disabled).toBe(true);
+  });
+
   it("没存进文件的参考组在保存后列出来", async () => {
     backend({
       registered_libraries: [{ library: { id: "A", name: "主库", root: "D:\主库" }, unavailable: null }],

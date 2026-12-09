@@ -70,6 +70,7 @@ const backup: Translation<typeof zh> = {
     saved: "Backup file saved ({{size}})",
     leftOut: "Not in the file",
     chooseLibraries: "Libraries to back up",
+    unavailable: "{{library}} (can't be read: {{reason}})",
     next: "Next",
     restoreTitle: "Restore libraries",
     restoreHint: "Restores as new libraries without overwriting existing ones",

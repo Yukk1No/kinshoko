@@ -38,8 +38,14 @@ export function BackupFileSettings() {
   const [status] = useBackupStatus();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
-  /** 有几个图库时先选；`complete` 是本机登记的图库都能读，全选时就按“全部”存（连同只有截图的参考组）。 */
-  const [choosing, setChoosing] = useState<{ usable: LibraryRegistration[]; complete: boolean } | null>(null);
+  /**
+   * 有几个图库或有打不开的图库时先选：打不开的列出原因、不能勾，免得以为都存进去了。
+   * `unavailable` 为空时全选就按“全部”存（连同只有截图的参考组）。
+   */
+  const [choosing, setChoosing] = useState<{
+    usable: LibraryRegistration[];
+    unavailable: LibraryRegistration[];
+  } | null>(null);
   const [starting, setStarting] = useState(false);
   /** 上次存的文件里没包含的内容（读不懂的参考组、引用的图库不在本机）。 */
   const [leftOut, setLeftOut] = useState<Uncovered[]>([]);
@@ -71,9 +77,10 @@ export function BackupFileSettings() {
     try {
       const registered = await registeredLibraries();
       const usable = registered.filter((r) => !r.unavailable);
-      // 打不开的图库存不进去：这时按名单存，不按“全部”。
-      if (usable.length > 1) setChoosing({ usable, complete: usable.length === registered.length });
-      else await save(usable.length === registered.length ? null : usable.map((r) => r.library.id));
+      const unavailable = registered.filter((r) => r.unavailable);
+      // 打不开的图库存不进去：这时先让画师看到并按名单存，不按“全部”。
+      if (usable.length > 1 || unavailable.length > 0) setChoosing({ usable, unavailable });
+      else await save(null);
     } catch (e) {
       fail(e);
     }
@@ -158,8 +165,11 @@ export function BackupFileSettings() {
       {choosing && (
         <LibraryChooser
           libraries={choosing.usable}
+          unavailable={choosing.unavailable}
           onCancel={() => setChoosing(null)}
-          onChoose={(ids) => void save(choosing.complete && ids.length === choosing.usable.length ? null : ids)}
+          onChoose={(ids) =>
+            void save(choosing.unavailable.length === 0 && ids.length === choosing.usable.length ? null : ids)
+          }
         />
       )}
     </section>
@@ -169,10 +179,12 @@ export function BackupFileSettings() {
 /** 有几个图库时先选存哪些；参考组引用的图库一并带上。 */
 function LibraryChooser({
   libraries,
+  unavailable,
   onCancel,
   onChoose,
 }: {
   libraries: LibraryRegistration[];
+  unavailable: LibraryRegistration[];
   onCancel: () => void;
   onChoose: (ids: string[]) => void;
 }) {
@@ -221,6 +233,12 @@ function LibraryChooser({
               }}
             />
             {library.name}
+          </label>
+        ))}
+        {unavailable.map(({ library, unavailable: why }) => (
+          <label key={library.id} className="k-check">
+            <input type="checkbox" checked={false} disabled />
+            {t("unavailable", { library: library.name, reason: errorText(why) })}
           </label>
         ))}
       </fieldset>
