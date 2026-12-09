@@ -30,8 +30,12 @@ mod group_captures;
 mod prune;
 mod report;
 mod restoring;
+mod source;
+mod zipped;
 
 pub use report::*;
+pub use source::BackupSource;
+pub use zipped::{ZippedBackupFolder, is_zipped_backup_folder};
 
 pub(crate) use files::StoreProblem;
 pub(super) use files::write_synced;
@@ -459,44 +463,5 @@ impl BackupTarget {
         report.complete = true;
         report.removed_snapshots = self.prune(&root)?;
         Ok(report)
-    }
-
-    /// 最新的完整快照；没有完整快照时是 [`BackupError::UnknownSnapshot`]。
-    pub fn latest_snapshot(&self) -> Result<SnapshotSummary, BackupError> {
-        self.snapshots()?
-            .into_iter()
-            .next()
-            .ok_or(BackupError::UnknownSnapshot)
-    }
-
-    /// 备份目标里的完整快照，新的在前。
-    pub fn snapshots(&self) -> Result<Vec<SnapshotSummary>, BackupError> {
-        let root = self.root()?;
-        let mut out: Vec<SnapshotSummary> = complete_manifests(&root)
-            .into_iter()
-            .map(|(_, m)| SnapshotSummary {
-                libraries: m
-                    .libraries
-                    .iter()
-                    .map(|l| ScopeItem {
-                        id: l.id.clone(),
-                        name: l.name.clone(),
-                    })
-                    .collect(),
-                groups: m
-                    .groups
-                    .iter()
-                    .map(|g| ScopeItem {
-                        id: g.id.clone(),
-                        name: g.name.clone(),
-                    })
-                    .collect(),
-                skipped: m.skipped,
-                created_at: m.created_at,
-                id: m.id,
-            })
-            .collect();
-        out.sort_by_key(|s| std::cmp::Reverse(s.created_at.unix_ms));
-        Ok(out)
     }
 }

@@ -1,5 +1,6 @@
 //! 从快照恢复出独立的资料库与参考组，恢复后做往返检查。
 
+use super::source::SnapshotSource;
 use super::*;
 use crate::library::{OriginalCheckProblem, TableCheckProblem};
 
@@ -14,7 +15,7 @@ impl BackupTarget {
         groups: &ReferenceGroups,
         at: Stamp,
     ) -> Result<RestoreReport, BackupError> {
-        self.restore_content(snapshot_id, into, groups, at, None)
+        restore_from(self, snapshot_id, into, groups, at, None)
     }
 
     /// Validate against the current complete application definitions before publishing content.
@@ -27,55 +28,68 @@ impl BackupTarget {
         at: Stamp,
         catalog: &crate::tag_catalog::CatalogInspection,
     ) -> Result<RestoreReport, BackupError> {
-        self.restore_content(snapshot_id, into, groups, at, Some(catalog))
+        restore_from(self, snapshot_id, into, groups, at, Some(catalog))
     }
+}
 
-    fn restore_content(
-        &self,
-        snapshot_id: &str,
-        into: &Path,
-        groups: &ReferenceGroups,
-        at: Stamp,
-        catalog: Option<&crate::tag_catalog::CatalogInspection>,
-    ) -> Result<RestoreReport, BackupError> {
-        let _gate = crate::backup::restore::lock();
-        crate::backup::restore::recover(groups)?;
-        let root = self.root()?;
-        if snapshot_id.ends_with(INCOMPLETE) {
-            return Err(unfinished());
+/// 单个参考组文件或组内截图的上限，挡住清单之外的超大条目。
+const GROUP_FILE_LIMIT: u64 = 1 << 30;
+
+/// 清单列出的原图在来源里都在；缺了就在写入前拒绝，说出缺的是哪张。内容坏了由写出后的哈希核对。
+fn check_originals(source: &dyn SnapshotSource, manifest: &Manifest) -> Result<(), BackupError> {
+    for lib in &manifest.libraries {
+        if let Some(file) = lib.originals.iter().find(|f| !source.has_original(f)) {
+            return Err(RestoreProblem::OriginalMissing {
+                name: lib.name.clone(),
+                file: file.key.clone(),
+            }
+            .into());
         }
-        if !valid_id(snapshot_id) {
-            return Err(BackupError::UnknownSnapshot);
-        }
-        let dir = root.join(SNAPSHOTS).join(snapshot_id);
-        if !dir.is_dir() {
-            return if root
-                .join(SNAPSHOTS)
-                .join(format!("{snapshot_id}{INCOMPLETE}"))
-                .is_dir()
-            {
-                Err(unfinished())
-            } else {
-                Err(BackupError::UnknownSnapshot)
-            };
-        }
-        let manifest = read_manifest(&dir)?;
-        // 先核对快照本身，有问题就不动本设备。
+    }
+    Ok(())
+}
+
+/// 从来源 `source` 的快照恢复，见 [`BackupTarget::restore`]。数据库快照不在磁盘上的来源先写进
+/// 本批的暂存，原图直接写到恢复出的资料库里；失败、中断时随本批撤回。
+pub(super) fn restore_from(
+    source: &dyn SnapshotSource,
+    snapshot_id: &str,
+    into: &Path,
+    groups: &ReferenceGroups,
+    at: Stamp,
+    catalog: Option<&crate::tag_catalog::CatalogInspection>,
+) -> Result<RestoreReport, BackupError> {
+    let _gate = crate::backup::restore::lock();
+    crate::backup::restore::recover(groups)?;
+    let manifest = source.manifest(snapshot_id)?;
+    // 先核对快照本身，有问题就不动本设备。
+    check_originals(source, &manifest)?;
+
+    fs::create_dir_all(into)?;
+    let mut report = RestoreReport {
+        snapshot_id: manifest.id.clone(),
+        libraries: Vec::new(),
+        groups: Vec::new(),
+        check: RoundTripCheck::default(),
+    };
+    let mut batch = crate::backup::restore::RestoreBatch::new(into, groups, &manifest.id)?;
+    let outcome = (|| -> Result<(), BackupError> {
+        let scratch = batch.stage().join(".read");
+        let mut databases = Vec::new();
         for lib in &manifest.libraries {
-            let db = dir.join("libraries").join(&lib.id).join(&lib.database_key);
+            let db = source.database(snapshot_id, lib, &scratch)?;
             if library::hash_file(&db).ok().as_deref() != Some(&lib.database_sha256) {
                 return Err(RestoreProblem::LibraryMismatch {
                     name: lib.name.clone(),
                 }
                 .into());
             }
+            databases.push(db);
         }
         if let Some(catalog) = catalog {
             let mut definitions = Vec::new();
-            for lib in &manifest.libraries {
-                definitions.extend(Library::snapshot_tag_definitions(
-                    &dir.join("libraries").join(&lib.id).join(&lib.database_key),
-                )?);
+            for db in &databases {
+                definitions.extend(Library::snapshot_tag_definitions(db)?);
             }
             catalog
                 .validate_content_dependencies(&definitions)
@@ -84,8 +98,13 @@ impl BackupTarget {
         let mut group_bytes = Vec::new();
         let mut group_captures = Vec::new();
         for g in &manifest.groups {
-            let bytes =
-                fs::read(dir.join("groups").join(format!("{}.json", g.id))).map_err(|error| {
+            let bytes = source
+                .snapshot_file(
+                    snapshot_id,
+                    &format!("groups/{}.json", g.id),
+                    GROUP_FILE_LIMIT,
+                )
+                .map_err(|error| {
                     BackupError::from(RestoreProblem::GroupUnreadable {
                         name: g.name.clone(),
                         error,
@@ -98,107 +117,93 @@ impl BackupTarget {
                 .into());
             }
             group_bytes.push((g, bytes));
-            group_captures.push(group_captures::load(&dir.join("groups"), g)?);
+            group_captures.push(group_captures::load(g, |rel| {
+                source.snapshot_file(snapshot_id, rel, GROUP_FILE_LIMIT)
+            })?);
         }
 
-        fs::create_dir_all(into)?;
-        let mut report = RestoreReport {
-            snapshot_id: manifest.id.clone(),
-            libraries: Vec::new(),
-            groups: Vec::new(),
-            check: RoundTripCheck::default(),
-        };
-        let mut batch = crate::backup::restore::RestoreBatch::new(into, groups, &manifest.id)?;
-        let outcome = (|| -> Result<(), BackupError> {
-            let mut mapping: HashMap<String, String> = HashMap::new();
-            let mut staged_libraries = Vec::new();
-            let library_staging = batch.stage().join(".libraries");
-            fs::create_dir(&library_staging)?;
-            for lib in &manifest.libraries {
-                let lang = crate::interface_lang::current();
-                let dir_name = |n| {
-                    crate::written_names::restored_library_dir(lang, &lib.name, &at.local_date(), n)
-                };
-                let (dest, stage) = reserve_library_dir(into, &library_staging, dir_name)?;
-                let provenance = RestoreProvenance {
-                    old_library_id: lib.id.clone(),
+        let mut mapping: HashMap<String, String> = HashMap::new();
+        let mut staged_libraries = Vec::new();
+        let library_staging = batch.stage().join(".libraries");
+        fs::create_dir(&library_staging)?;
+        for (lib, database) in manifest.libraries.iter().zip(&databases) {
+            let lang = crate::interface_lang::current();
+            let dir_name = |n| {
+                crate::written_names::restored_library_dir(lang, &lib.name, &at.local_date(), n)
+            };
+            let (dest, stage) = reserve_library_dir(into, &library_staging, dir_name)?;
+            let provenance = RestoreProvenance {
+                old_library_id: lib.id.clone(),
+                backup_id: manifest.id.clone(),
+                restored_at: at.unix_ms,
+            };
+            let mut info = Library::restore_at(
+                database,
+                &stage,
+                &crate::written_names::restored_library_name(lang, &lib.name),
+                &provenance,
+                &mut |file, target| source.fetch_original(file, target),
+            )?;
+            mapping.insert(lib.id.clone(), info.id.clone());
+            info.root = std::path::absolute(&dest)?;
+            staged_libraries.push(stage);
+            report.libraries.push(RestoredLibrary {
+                old_id: lib.id.clone(),
+                library: info,
+            });
+        }
+        let staged_groups = ReferenceGroups::open(&batch.stage().join("groups"))?;
+        let mut ready_groups = Vec::new();
+        for (g, bytes) in &group_bytes {
+            let restored = staged_groups.restore(
+                bytes,
+                &mapping,
+                RestoredFrom {
+                    group_id: g.id.clone(),
                     backup_id: manifest.id.clone(),
-                    restored_at: at.unix_ms,
-                };
-                let mut info = Library::restore_at(
-                    &dir.join("libraries").join(&lib.id).join(&lib.database_key),
-                    &stage,
-                    &crate::written_names::restored_library_name(lang, &lib.name),
-                    &provenance,
-                    &mut |file, target| {
-                        fs::copy(self.stored(&root, &file.sha256), target).map(|_| ())
-                    },
-                )?;
-                mapping.insert(lib.id.clone(), info.id.clone());
-                info.root = std::path::absolute(&dest)?;
-                staged_libraries.push(stage);
-                report.libraries.push(RestoredLibrary {
-                    old_id: lib.id.clone(),
-                    library: info,
-                });
-            }
-            let staged_groups = ReferenceGroups::open(&batch.stage().join("groups"))?;
-            let mut ready_groups = Vec::new();
-            for (g, bytes) in &group_bytes {
-                let restored = staged_groups.restore(
-                    bytes,
-                    &mapping,
-                    RestoredFrom {
-                        group_id: g.id.clone(),
-                        backup_id: manifest.id.clone(),
-                    },
-                )?;
-                report.groups.push(RestoredGroup {
-                    old_id: g.id.clone(),
-                    id: restored.id.clone(),
-                    name: restored.name.clone(),
-                });
-                ready_groups.push(restored);
-            }
-            // Record every new identity before the first publication. Recovery can undo the
-            // exact whole batch even if the process dies between individual filesystem commits.
-            batch.prepare(&report.libraries, &ready_groups)?;
-            for (stage, restored) in staged_libraries.iter().zip(&report.libraries) {
-                if restored.library.root.exists() {
-                    return Err(library::Error::NotEmpty(restored.library.root.clone()).into());
-                }
-                fs::rename(stage, &restored.library.root)?;
-                library::fault::storage("content_restore_library_published")
-                    .map_err(library::Error::from)?;
-            }
-            for (group, captures) in ready_groups.into_iter().zip(&group_captures) {
-                groups.publish_restored(&group, captures)?;
-                library::fault::storage("content_restore_group_published")
-                    .map_err(library::Error::from)?;
-            }
-            report.check = check(&manifest, &report, &group_bytes, groups);
-            if !report.check.passed() {
-                return Err(RestoreProblem::RoundTripMismatch.into());
-            }
-            Ok(())
-        })();
-        if let Err(error) = outcome {
-            if let Err(rollback) = batch.rollback() {
-                return Err(RestoreProblem::RollbackIncomplete {
-                    cause: Box::new(error),
-                    rollback: Box::new(rollback),
-                }
-                .into());
-            }
-            return Err(error);
+                },
+            )?;
+            report.groups.push(RestoredGroup {
+                old_id: g.id.clone(),
+                id: restored.id.clone(),
+                name: restored.name.clone(),
+            });
+            ready_groups.push(restored);
         }
-        batch.finish()?;
-        Ok(report)
+        // Record every new identity before the first publication. Recovery can undo the
+        // exact whole batch even if the process dies between individual filesystem commits.
+        batch.prepare(&report.libraries, &ready_groups)?;
+        for (stage, restored) in staged_libraries.iter().zip(&report.libraries) {
+            if restored.library.root.exists() {
+                return Err(library::Error::NotEmpty(restored.library.root.clone()).into());
+            }
+            fs::rename(stage, &restored.library.root)?;
+            library::fault::storage("content_restore_library_published")
+                .map_err(library::Error::from)?;
+        }
+        for (group, captures) in ready_groups.into_iter().zip(&group_captures) {
+            groups.publish_restored(&group, captures)?;
+            library::fault::storage("content_restore_group_published")
+                .map_err(library::Error::from)?;
+        }
+        report.check = check(&manifest, &report, &group_bytes, groups);
+        if !report.check.passed() {
+            return Err(RestoreProblem::RoundTripMismatch.into());
+        }
+        Ok(())
+    })();
+    if let Err(error) = outcome {
+        if let Err(rollback) = batch.rollback() {
+            return Err(RestoreProblem::RollbackIncomplete {
+                cause: Box::new(error),
+                rollback: Box::new(rollback),
+            }
+            .into());
+        }
+        return Err(error);
     }
-}
-
-fn unfinished() -> BackupError {
-    RestoreProblem::Unfinished.into()
+    batch.finish()?;
+    Ok(report)
 }
 
 /// 往返检查的一个问题。

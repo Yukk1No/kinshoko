@@ -56,6 +56,11 @@ pub enum RestoreProblem {
     LibraryMismatch {
         name: String,
     },
+    /// 资料库 `name` 用到的原图 `file`（原图键）不在备份里。
+    OriginalMissing {
+        name: String,
+        file: String,
+    },
     /// 快照里的标签定义与当前程序冲突。
     DefinitionsConflict(crate::tag_catalog::CatalogError),
     GroupUnreadable {
@@ -105,6 +110,7 @@ impl std::fmt::Display for RestoreProblem {
             }
             Self::DatabaseKey => f.write_str("数据库快照文件键无效"),
             Self::LibraryMismatch { name } => write!(f, "资料库“{name}”的数据库快照不符"),
+            Self::OriginalMissing { name, file } => write!(f, "资料库“{name}”缺少原图 {file}"),
             Self::DefinitionsConflict(e) => {
                 write!(f, "标签定义与当前程序冲突，未恢复内容：{e}")
             }

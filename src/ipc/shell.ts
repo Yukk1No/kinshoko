@@ -185,9 +185,14 @@ export function restoreBackup(snapshotId: string, into: string): Promise<Restore
   return commands.backup.restoreBackup({ snapshotId, into });
 }
 
-/** 把导入时选中的备份文件夹最新的完整快照恢复成新资料库（放在 `into` 下），不用先设为备份目标。 */
-export function restoreBackupFolder(folder: string, into: string): Promise<RestoreReport> {
-  return commands.backup.restoreBackupFolder({ folder, into });
+/** 导入时认出的备份（备份文件夹，或手动压成 ZIP 的备份文件夹）里的完整快照，新的在前。 */
+export function backupSourceSnapshots(source: string): Promise<SnapshotSummary[]> {
+  return commands.backup.backupSourceSnapshots({ source });
+}
+
+/** 把导入时认出的备份里的快照 `snapshotId` 恢复成新资料库（放在 `into` 下），不用先设为备份目标。 */
+export function restoreBackupSource(source: string, snapshotId: string, into: string): Promise<RestoreReport> {
+  return commands.backup.restoreBackupSource({ source, snapshotId, into });
 }
 
 export function onBackupStatus(handler: (status: BackupStatus) => void): Promise<UnlistenFn> {
