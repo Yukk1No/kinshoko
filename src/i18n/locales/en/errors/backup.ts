@@ -1,6 +1,8 @@
 /** Parts a backup couldn't back up, and problems the round-trip check found after a restore (#359). */
 export default {
   problemSeparator: "; ",
+  backupFolderRequired: "Original images are missing. Select the complete backup folder",
+  snapshotManifestMismatch: "The backup record doesn't match the selected date",
   restorePendingRollback:
     "The last library restore hasn't been rolled back yet: {{cause}}. It will be rolled back again when you retry the restore",
   restoredOriginalMismatch: "A restored original doesn't match: {{file}}",

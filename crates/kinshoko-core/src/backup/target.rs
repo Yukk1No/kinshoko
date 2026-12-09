@@ -64,11 +64,11 @@ pub fn target_of(path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// 选中的 `path` 整个就是备份：在 `kinshoko-backup/` 里，或是除它以外只有隐藏项的备份目标
-/// （以 `.` 开头，或 Windows 的隐藏属性，如盘符根目录的 `System Volume Information`）。
+/// 选中的 `path` 整个就是备份：在 `kinshoko-backup/` 里、是单独搬走的快照，或是除它以外
+/// 只有隐藏项的备份目标（以 `.` 开头，或 Windows 的隐藏属性，如 `System Volume Information`）。
 /// 备份目标里还有别的内容时不算，那些内容照常导入，导入时跳过其中的备份。
 pub fn is_whole_backup(path: &Path) -> bool {
-    if layout_containing(path).is_some() {
+    if layout_containing(path).is_some() || has_snapshot_manifest(path) {
         return true;
     }
     is_layout(&path.join(ROOT))
@@ -136,12 +136,15 @@ fn legacy_database_key() -> PathBuf {
 #[derive(Debug, Clone)]
 pub struct BackupTarget {
     dir: PathBuf,
+    /// 从某个日期文件夹打开恢复时，只读取这一天。
+    selected_snapshot: Option<String>,
 }
 
 impl BackupTarget {
     pub fn new(dir: &Path) -> BackupTarget {
         BackupTarget {
             dir: dir.to_path_buf(),
+            selected_snapshot: None,
         }
     }
 

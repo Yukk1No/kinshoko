@@ -104,6 +104,19 @@ pub(super) fn read_manifest(dir: &Path) -> Result<Manifest, RestoreProblem> {
     parse_manifest(&bytes)
 }
 
+/// 单独搬走的日期文件夹也能靠清单认出，恢复时会提示选完整备份。
+pub(super) fn has_snapshot_manifest(dir: &Path) -> bool {
+    #[derive(Deserialize)]
+    struct Header {
+        format: String,
+    }
+
+    fs::File::open(dir.join(MANIFEST))
+        .ok()
+        .and_then(|file| serde_json::from_reader::<_, Header>(std::io::BufReader::new(file)).ok())
+        .is_some_and(|header| header.format == FORMAT)
+}
+
 pub(super) fn parse_manifest(bytes: &[u8]) -> Result<Manifest, RestoreProblem> {
     let m: Manifest = serde_json::from_slice(bytes).map_err(RestoreProblem::ManifestDamaged)?;
     if m.format != FORMAT {

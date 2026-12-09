@@ -10,6 +10,8 @@ pub enum BackupError {
     TargetUnavailable(PathBuf),
     /// 没有这个快照。
     UnknownSnapshot,
+    /// 单个日期文件夹缺少它所属备份的原图区。
+    BackupFolderRequired,
     /// 快照没有完成或已损坏，不能恢复。
     Incomplete(Box<RestoreProblem>),
     Io(std::io::Error),
@@ -28,6 +30,7 @@ impl std::fmt::Display for BackupError {
                 p.display()
             ),
             BackupError::UnknownSnapshot => write!(f, "备份目标里没有这个快照"),
+            BackupError::BackupFolderRequired => f.write_str("缺少原图，请选择完整备份文件夹"),
             BackupError::Incomplete(why) => write!(f, "这个快照不完整或已损坏，不能恢复：{why}"),
             BackupError::Io(e) => write!(f, "读写备份失败：{e}"),
             BackupError::TargetWrite(e) => write!(f, "写入备份目标失败：{e}"),
@@ -46,6 +49,8 @@ pub enum RestoreProblem {
     Unfinished,
     ManifestUnreadable(std::io::Error),
     ManifestDamaged(serde_json::Error),
+    /// 清单记录的身份与所选日期文件夹不符。
+    ManifestIdMismatch,
     /// 清单不是 Kinshoko 备份。
     NotABackup,
     /// 清单由更新版本写成，带着它的格式版本。
@@ -104,6 +109,7 @@ impl std::fmt::Display for RestoreProblem {
             Self::Unfinished => f.write_str("备份没有完成"),
             Self::ManifestUnreadable(e) => write!(f, "读不到清单：{e}"),
             Self::ManifestDamaged(e) => write!(f, "清单已损坏：{e}"),
+            Self::ManifestIdMismatch => f.write_str("备份记录与所选日期不符"),
             Self::NotABackup => f.write_str("不是 Kinshoko 备份"),
             Self::NewerVersion(version) => {
                 write!(f, "由更新版本的 Kinshoko 写成（格式版本 {version}）")

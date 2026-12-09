@@ -1,6 +1,8 @@
 /** 备份没能备份的部分、恢复后往返检查发现的问题（#359）。 */
 export default {
   problemSeparator: "；",
+  backupFolderRequired: "缺少原图，请选择完整备份文件夹",
+  snapshotManifestMismatch: "备份记录与所选日期不符",
   restorePendingRollback: "上次图库恢复尚未回退：{{cause}}。重试恢复时会再次回退",
   restoredOriginalMismatch: "恢复的原文件内容不符：{{file}}",
   backupGroupProblem: "参考组“{{name}}”：{{cause}}",

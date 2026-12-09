@@ -141,7 +141,7 @@ project_error!(GroupError as E {
 });
 
 project_error!(BackupError as E {
-    unit { UnknownSnapshot => UnknownSnapshot }
+    unit { UnknownSnapshot => UnknownSnapshot, BackupFolderRequired => BackupFolderRequired }
     detail { Io => BackupIo }
     boxed_cause { Incomplete => SnapshotIncomplete }
     path { TargetUnavailable => BackupTargetUnavailable }
@@ -165,6 +165,7 @@ project_error!(StoreProblem as E {
 project_error!(RestoreProblem as E {
     unit {
         Unfinished => BackupUnfinished, NotABackup => NotABackup,
+        ManifestIdMismatch => SnapshotManifestMismatch,
         DatabaseKey => SnapshotDatabaseKey, RoundTripMismatch => RestoreRoundTripMismatch,
         JournalMismatch => RestoreJournalMismatch, JournalLocation => RestoreJournalLocation,
         StageNotOwned => RestoreStageNotOwned, ResultLocation => RestoreResultLocation,
