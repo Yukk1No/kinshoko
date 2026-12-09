@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import { tipText } from "../test/tip";
-import { card, entry, ipc, now, settle, tile } from "./CaptureHistoryPanel.fixtures";
+import { CAPTURE_SHORTCUT_KEY, captureShortcutMirror } from "../state/settings";
+import { card, entry, ipc, now, settle, shortcutView, tile } from "./CaptureHistoryPanel.fixtures";
 
 // 截图侧栏的单列画廊（#149）：渲染、画幅、点卡片钉住与缺图。动作与收藏另见 .actions / .collect。
 vi.mock("../ipc", async () => (await import("./CaptureHistoryPanel.fixtures")).ipcModule);
@@ -34,23 +35,82 @@ const clock = (minutesAgo: number) =>
   new Date(now - minutesAgo * 60_000).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 
 describe("截图侧栏：单列画廊", () => {
-  it("空的时候只写“还没有截图。”，下面一颗“开始截图”，按它开始框选", async () => {
+  it("空的时候：画卷、“还没有记录”、说明、实底“框选屏幕”与“按 F1 随时开始”，按它开始框选", async () => {
     await show([]);
     const pane = screen.getByRole("region", { name: "截图" });
+    const empty = pane.querySelector<HTMLElement>(".capture-empty")!;
+    expect(empty.className).toBe("capture-empty");
+    expect(empty.querySelector("svg.capture-empty-art.is-a2")!.getAttribute("aria-hidden")).toBe("true");
     expect(
       within(pane)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["开始截图"]);
-    expect(pane.textContent).toBe("还没有截图。开始截图");
-    const start = within(pane).getByRole("button", { name: "开始截图" });
-    expect(start.className).toBe("k-btn is-sm");
-    // 快捷键在悬停提示里，不嵌在按钮上。
+    ).toEqual(["框选屏幕"]);
+    expect(pane.textContent).toBe("还没有记录框选屏幕后可钉在桌面或收藏框选屏幕按F1随时开始");
+    // 侧栏标题已经写了“截图”，空态里不再重复。
+    expect(empty.textContent).not.toContain("截图");
+    const start = within(pane).getByRole("button", { name: "框选屏幕" });
+    expect(start.className).toBe("k-btn is-primary capture-empty-btn");
+    // 快捷键写在按钮下面一行，不嵌在按钮上。
     expect(start.querySelector("kbd")).toBeNull();
+    const line = empty.querySelector(".capture-empty-shortcut")!;
+    expect(line.className).toBe("k-description capture-empty-shortcut");
+    expect([...line.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual(["F1"]);
     await act(async () => {
       fireEvent.click(start);
     });
     expect(ipc.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("空态的选区圆角 1.5，手柄压在角上；两份空态的 clipPath 与 mask 不撞 id", async () => {
+    await show([]);
+    render(<CaptureHistoryPanel />);
+    await settle();
+    const arts = [...document.querySelectorAll<SVGElement>(".capture-empty-art")];
+    expect(arts).toHaveLength(2);
+    for (const art of arts) {
+      expect(art.querySelector(".a2-crop")!.getAttribute("rx")).toBe("1.5");
+      expect(art.querySelector("mask rect[fill='black']")!.getAttribute("rx")).toBe("1.5");
+      expect(art.querySelectorAll(".a2-handles rect")).toHaveLength(4);
+    }
+    const ids = arts.flatMap((art) => [...art.querySelectorAll("[id]")].map((el) => el.id));
+    expect(new Set(ids).size).toBe(4);
+    expect(ids.every((id) => !id.includes(":"))).toBe(true);
+    expect(arts[0]!.querySelector("g[clip-path]")!.getAttribute("clip-path")).toBe(
+      `url(#${arts[0]!.querySelector("clipPath")!.id})`,
+    );
+  });
+
+  it("空态写当前的截图快捷键：改过的照写，悬停提示也带上", async () => {
+    vi.useRealTimers();
+    ipc.settings.mockResolvedValueOnce(shortcutView("Ctrl+Shift+A"));
+    await show([]);
+    const line = document.querySelector(".capture-empty-shortcut")!;
+    expect([...line.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual(["Ctrl", "Shift", "A"]);
+    const tip = await tipText(screen.getByRole("button", { name: "框选屏幕" }));
+    expect(tip).toBe("框选屏幕CtrlShiftA");
+  });
+
+  it("快捷键被清掉了：不写“按 … 随时开始”，悬停提示也不带键", async () => {
+    vi.useRealTimers();
+    ipc.settings.mockResolvedValueOnce(shortcutView(null));
+    await show([]);
+    expect(document.querySelector(".capture-empty-shortcut")).toBeNull();
+    const tip = await tipText(screen.getByRole("button", { name: "框选屏幕" }));
+    expect(tip).toBe("框选屏幕");
+  });
+
+  it("设置里改了快捷键：开着的空态跟着换；读不到设置时报告一次，按 F1 写", async () => {
+    ipc.settings.mockRejectedValueOnce({ code: "message", message: "设置读不出来" });
+    await show([]);
+    expect(await screen.findAllByText("设置读不出来", { selector: ".k-toast-title" })).toHaveLength(1);
+    const keys = () =>
+      [...document.querySelectorAll(".capture-empty-shortcut kbd")].map((k) => k.textContent).join(" ");
+    expect(keys()).toBe("F1");
+    act(() => captureShortcutMirror.accept(CAPTURE_SHORTCUT_KEY, { accelerator: "F2" }));
+    expect(keys()).toBe("F2");
+    act(() => captureShortcutMirror.accept(CAPTURE_SHORTCUT_KEY, { accelerator: null }));
+    expect(document.querySelector(".capture-empty-shortcut")).toBeNull();
   });
 
   it("第一次读取时一列三块静止占位，面板标忙", async () => {
@@ -66,6 +126,10 @@ describe("截图侧栏：单列画廊", () => {
     render(<CaptureHistoryPanel />);
     await settle();
     expect(screen.getByText("读不出来").className).toBe("k-error-text");
+    // 错误不居中：贴在纸顶左对齐（capture-history.css 的 .capture-empty.is-error），也没有画卷与快捷键。
+    const failed = document.querySelector<HTMLElement>(".capture-empty")!;
+    expect(failed.className).toBe("capture-empty is-error");
+    expect(failed.querySelector(".capture-empty-art, .capture-empty-shortcut")).toBeNull();
     ipc.history.mockResolvedValue([entry("s1", 3)]);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "重试" }));

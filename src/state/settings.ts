@@ -2,6 +2,7 @@ import type { BackupPreview } from "../bindings/BackupPreview";
 import type { BackupStatus } from "../bindings/BackupStatus";
 import type { ModelChoice } from "../bindings/ModelChoice";
 import type { ScopeSelection } from "../bindings/ScopeSelection";
+import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import {
   backupPreview,
   backupStatus,
@@ -81,4 +82,19 @@ export const VIEWER_BACKGROUND_KEY = "viewer-background";
 /** 查看器背景的本机设置镜像（#794）：读取共享；画师选背景时立即接受新值，写入失败也保留本机缓存语义。 */
 export const viewerBackgroundMirror = createBackendMirror<typeof VIEWER_BACKGROUND_KEY, ViewerBackground>({
   read: () => shellSettings().then((view) => view.viewerBackground ?? "mid"),
+});
+
+export const CAPTURE_SHORTCUT_KEY = "capture-shortcut";
+
+/** 截图快捷键；`accelerator` 为 null 表示画师清掉了它。 */
+export type CaptureShortcut = { accelerator: string | null };
+
+/** 从应用壳设置里取截图快捷键。 */
+export const captureShortcutOf = (view: Pick<ShellSettingsView, "shortcuts">): CaptureShortcut => ({
+  accelerator: view.shortcuts.find((binding) => binding.action === "capture")?.accelerator ?? null,
+});
+
+/** 截图快捷键镜像（#151）：截图侧栏空态写出当前的键。设置里改键、恢复备份后由应用壳设置交回新值。 */
+export const captureShortcutMirror = createBackendMirror<typeof CAPTURE_SHORTCUT_KEY, CaptureShortcut>({
+  read: () => shellSettings().then(captureShortcutOf),
 });

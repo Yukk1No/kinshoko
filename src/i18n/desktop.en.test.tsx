@@ -14,6 +14,8 @@ const ipc = vi.hoisted(() => ({
   group: vi.fn(),
   lists: vi.fn((): Promise<DeskLists> => Promise.resolve({ onDesk: null, favorites: [], recent: [], older: [] })),
   remove: vi.fn(() => Promise.resolve({ groupId: "g1", name: "Hair" })),
+  /** 截图侧栏的列表；不另设时是两张（见下面 captureHistory）。 */
+  captures: vi.fn((): Promise<unknown[] | null> => Promise.resolve(null)),
 }));
 vi.mock("../ipc", () => ({
   saveMemory: () => Promise.resolve({ importDestination: null, newLibraryParent: null, pixivDestination: null }),
@@ -23,8 +25,8 @@ vi.mock("../ipc", () => ({
   restoreReferenceGroup: () => Promise.resolve(),
   purgeDeletedReferenceGroup: () => Promise.resolve(),
   deskReferenceGroups: ipc.lists,
-  captureHistory: () =>
-    Promise.resolve([
+  captureHistory: async () =>
+    (await ipc.captures()) ?? [
       {
         id: "c1",
         width: 412,
@@ -43,7 +45,7 @@ vi.mock("../ipc", () => ({
         collected: [{ libraryId: "lib-a", imageId: "img-a" }],
         collectionState: "collected",
       },
-    ]),
+    ],
   shellSettings: () =>
     Promise.resolve({
       shortcuts: [
@@ -204,6 +206,22 @@ describe("英文界面：桌面", () => {
     fireEvent.contextMenu(cards[0]!);
     expect(await screen.findByRole("menu", { name: "Screenshot menu" })).toBeTruthy();
     expectNoChinese(document.body, data);
+  });
+
+  it("截图侧栏空着时：标题、说明、“框选屏幕”与快捷键一行", async () => {
+    ipc.captures.mockResolvedValueOnce([]);
+    render(
+      <SaveDestinationProvider safe={false}>
+        <CaptureHistoryPanel />
+      </SaveDestinationProvider>,
+    );
+    await settle();
+    const empty = document.querySelector<HTMLElement>(".capture-empty")!;
+    expect(empty.querySelector(".capture-empty-title")!.textContent).toBe("Nothing captured yet");
+    expect(empty.querySelector(".capture-empty-desc")!.textContent).toBe("Capture an area to pin or collect");
+    expect(screen.getByRole("button", { name: "Capture screen" })).toBeTruthy();
+    expect(empty.querySelector(".capture-empty-shortcut")!.textContent).toBe("PressF1anytime");
+    expectNoChinese(document.body);
   });
 
   it("参考组：卡片、成员、更多操作与删除可撤销", async () => {

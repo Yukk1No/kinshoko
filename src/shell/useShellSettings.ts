@@ -19,7 +19,13 @@ import {
 } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
 import { useBackendMirror } from "../ipc/useBackendMirror";
-import { SAFE_MODE_KEY, safeModeMirror } from "../state/settings";
+import {
+  CAPTURE_SHORTCUT_KEY,
+  captureShortcutMirror,
+  captureShortcutOf,
+  SAFE_MODE_KEY,
+  safeModeMirror,
+} from "../state/settings";
 import { DEFAULT_TAG_DISPLAY } from "../tags/tagConfidence";
 import { createSettingsSubmitter, type SettingsCommand, type SubmitterState } from "./settingsSubmitter";
 
@@ -108,6 +114,7 @@ export function createShellSettings(onChange?: (view: ShellSettingsView) => void
     describe: errorText,
     onAccepted: (view, command) => {
       loadMirror.accept(LOAD, view);
+      captureShortcutMirror.accept(CAPTURE_SHORTCUT_KEY, captureShortcutOf(view));
       if (command.key !== LOAD && command.key !== "wallDensity") onChange?.(view);
     },
   });
