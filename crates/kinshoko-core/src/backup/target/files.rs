@@ -186,7 +186,8 @@ pub(super) fn reserve_library_dir(
                 c => c,
             })
             .collect();
-        let clean = clean.trim().trim_end_matches('.');
+        let clean = crate::written_names::escape_reserved_name(clean.trim().trim_end_matches('.'));
+        let clean = clean.as_str();
         let dest = into.join(clean);
         if !dest.try_exists()? {
             let stage = staging.join(clean);

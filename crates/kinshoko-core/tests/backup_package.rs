@@ -264,15 +264,18 @@ fn only_the_chosen_libraries_and_groups_are_restored_and_can_be_renamed() {
             at(1, 2),
             None,
             &RestoreSelection {
-                libraries: vec![main.clone(), old],
+                libraries: vec![main.clone(), old.clone()],
                 groups: vec![eyes],
-                names: [(main, "场景参考".to_string())].into(),
+                // Windows 保留的设备名只在文件夹名上加前缀，图库名照用。
+                names: [(main, "场景参考".to_string()), (old, "AUX".to_string())].into(),
             },
         )
         .unwrap();
     assert!(again.check.passed(), "{:?}", again.check);
     assert_eq!(again.libraries[0].library.name, "场景参考");
     assert!(again.libraries[0].library.root.ends_with("场景参考 2"));
+    assert_eq!(again.libraries[1].library.name, "AUX");
+    assert!(again.libraries[1].library.root.ends_with("_AUX"));
     assert_eq!(again.groups.len(), 1);
 }
 

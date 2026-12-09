@@ -42,6 +42,28 @@ pub(crate) fn chosen_library_dir(name: &str, n: Option<usize>) -> String {
     fit_dir_name(name, &n.map_or_else(String::new, |n| format!(" {n}")))
 }
 
+/// Windows 保留的设备名（`CON`、`AUX`、`COM1` 等，带不带扩展名都算）前面加 `_`，其余原样返回。
+pub(crate) fn escape_reserved_name(name: &str) -> String {
+    let device = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let numbered = |prefix: &str| {
+        device
+            .strip_prefix(prefix)
+            .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit() && n != "0")
+    };
+    if matches!(device.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || numbered("COM")
+        || numbered("LPT")
+    {
+        format!("_{name}")
+    } else {
+        name.to_owned()
+    }
+}
+
 /// `name` 截到加上 `suffix` 后仍在文件夹名上限内。
 fn fit_dir_name(name: &str, suffix: &str) -> String {
     let budget = MAX_DIR_NAME_UNITS - dir_name_units(suffix);
@@ -166,6 +188,16 @@ mod tests {
                     )
                 );
             }
+        }
+    }
+
+    #[test]
+    fn reserved_device_names_are_escaped() {
+        for name in ["AUX", "con", "Nul.ksk", "COM1", "lpt9"] {
+            assert_eq!(escape_reserved_name(name), format!("_{name}"));
+        }
+        for name in ["AUXILIARY", "COM0", "COM10", "场景参考", "CONTE"] {
+            assert_eq!(escape_reserved_name(name), name);
         }
     }
 
