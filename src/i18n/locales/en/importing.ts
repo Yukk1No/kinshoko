@@ -121,6 +121,7 @@ const importing: Translation<typeof zh> = {
     unreadable: "This file can't be read",
     summary_one: "{{count, number}} image, {{size}}",
     summary_other: "{{count, number}} images, {{size}}",
+    skipped: "Some content in this file won't be imported: {{sections}}",
     cancel: "Cancel",
     start: "Import as new library",
     progress: "Import progress",

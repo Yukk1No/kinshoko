@@ -331,7 +331,14 @@ pub(super) async fn import_share_package<R: Runtime>(
             )));
         }
         let catalog = super::content_definitions(&worker)?;
-        let library = Library::create(&root, &name).map_err(DeviceLibraryError::Library)?;
+        // 建库失败也会留下半个文件夹：一并清掉，不然修好问题后重试会被占用检查挡住。
+        let library = match Library::create(&root, &name) {
+            Ok(library) => library,
+            Err(error) => {
+                remove_created_library(&root);
+                return Err(CommandError::from(DeviceLibraryError::Library(error)));
+            }
+        };
         let mut progress = progress_callback(&worker, operation_in_blocking, "import", cancel);
         if let Err(error) =
             import_share_package_core(&path, &library, Some(&catalog), &mut progress)

@@ -117,6 +117,7 @@ export default {
     loading: "正在读取…",
     unreadable: "无法读取这个文件",
     summary_other: "{{count, number}} 张，{{size}}",
+    skipped: "这个文件里有些内容不会导入：{{sections}}",
     cancel: "取消",
     start: "导入为新图库",
     progress: "导入进度",

@@ -153,6 +153,9 @@ export function ShareImportDialog({
                 ? t("unreadable")
                 : t("loading")}
           </p>
+          {preview && preview.skippedSections.length > 0 && (
+            <p className="k-list-desc">{t("skipped", { sections: preview.skippedSections.join(", ") })}</p>
+          )}
         </div>
       </div>
       <NewLibraryFields
