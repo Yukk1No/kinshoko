@@ -87,8 +87,13 @@ export default {
   /** 侧栏的截图历史（`CaptureHistoryPanel`）。 */
   history: {
     label: "截图",
-    empty: "还没有截图。",
-    startCapture: "开始截图",
+    /** 还没有截图时的空态：标题、说明、主按钮与它的悬停提示，下面一行“按 F1 随时开始”。 */
+    emptyTitle: "还没有记录",
+    emptyHint: "框选屏幕后可钉在桌面或收藏",
+    startCapture: "框选屏幕",
+    startCaptureTip: "框选屏幕",
+    shortcutPrefix: "按",
+    shortcutSuffix: "随时开始",
     retry: "重试",
     groupToday: "今天",
     groupYesterday: "昨天",

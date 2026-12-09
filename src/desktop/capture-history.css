@@ -24,8 +24,7 @@
 }
 
 /* 左右 10 px 与标题行（.pane-head 的 0 10px）对齐，也容得下向外 4 px 的选中环；248 纸宽下卡宽 228，滚动条出来时 216。 */
-.capture-gallery,
-.capture-empty {
+.capture-gallery {
   padding: 4px 10px 16px;
 }
 
@@ -284,13 +283,176 @@
   background: var(--card);
 }
 
-/* ---- 空态：“还没有截图。”下面一颗开始截图；读不出来时是原因与重试 ---- */
+/* ---- 空态（#151 方案 A2）：远山画卷框出一隅，标题、说明、“框选屏幕”与快捷键一行；读不出来时是原因与重试 ---- */
 
+/* 占满纸面余下的高度。上下两段空隙按 1:2 分，负外边距抵掉它们与内容之间的 gap，整块落在纸高约 44.7%；
+   矮窗时空隙收到 0，不出滚动条。 */
 .capture-empty {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  text-align: center;
+}
+
+.capture-empty::before,
+.capture-empty::after {
+  content: "";
+  flex: 1 1 0;
+}
+
+.capture-empty::before {
+  margin-bottom: -16px;
+}
+
+.capture-empty::after {
+  flex-grow: 2;
+  margin-top: -16px;
+}
+
+/* 第一次就读不出来：不居中，原因与重试贴在纸顶左对齐，边距同画廊。 */
+.capture-empty.is-error {
+  flex: none;
   align-items: flex-start;
   gap: 8px;
+  padding: 4px 10px 16px;
+  text-align: left;
+}
+
+.capture-empty.is-error::before,
+.capture-empty.is-error::after {
+  content: none;
+}
+
+.capture-empty-art {
+  flex: none;
+  display: block;
+  width: 148px;
+  height: auto;
+  overflow: visible;
+}
+
+.capture-empty-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.capture-empty-title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+/* 字形用共用的 .k-description（12 / 18，--ink-2），这里只管居中。 */
+.capture-empty-desc {
+  text-align: center;
+  text-wrap: balance;
+}
+
+.capture-empty-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.capture-empty-btn {
+  min-width: 136px;
+}
+
+.capture-empty-shortcut {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  text-align: center;
+}
+
+.capture-empty-shortcut .k-key {
+  padding: 1px 6px;
+  line-height: 16px;
+}
+
+/* 画卷：与详情面板没选图时的远山（InspectorEmpty）同一套颜色；只有一道外框，框外蒙一层纸色。 */
+.capture-empty-art .a2-frame {
+  fill: var(--sunken);
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.capture-empty-art .a2-sun {
+  fill: var(--manual-soft);
+  stroke: var(--line-2);
+  stroke-width: 1;
+}
+
+.capture-empty-art .a2-hill.is-far {
+  fill: var(--line);
+}
+
+.capture-empty-art .a2-hill.is-near {
+  fill: var(--line-2);
+  opacity: 0.7;
+}
+
+.capture-empty-art .a2-veil {
+  fill: var(--surface);
+  opacity: 0.56;
+  transition: opacity var(--t) var(--ease);
+}
+
+/* 选区：一道虚线，四枚 3 px 手柄压在 1.5 px 圆角上。 */
+.capture-empty-art .a2-crop {
+  fill: color-mix(in srgb, var(--accent-soft) 35%, transparent);
+  stroke: var(--ink-3);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 3;
+  opacity: 0.78;
+  transition:
+    fill var(--t-fast),
+    stroke var(--t-fast),
+    opacity var(--t-fast);
+}
+
+.capture-empty-art .a2-handles {
+  fill: var(--ink-3);
+  opacity: 0.65;
+  transition:
+    fill var(--t-fast),
+    opacity var(--t-fast);
+}
+
+/* 悬停或键盘聚焦“框选屏幕”：框外再退一点，选区与手柄亮起强调色。只回应画师，自己不动。 */
+.capture-empty:has(.capture-empty-btn:is(:hover, :focus-visible)) .a2-veil {
+  opacity: 0.68;
+}
+
+.capture-empty:has(.capture-empty-btn:is(:hover, :focus-visible)) .a2-crop {
+  fill: color-mix(in srgb, var(--accent-soft) 72%, transparent);
+  stroke: var(--accent);
+  opacity: 1;
+}
+
+.capture-empty:has(.capture-empty-btn:is(:hover, :focus-visible)) .a2-handles {
+  fill: var(--accent-strong);
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .capture-empty-art :is(.a2-veil, .a2-crop, .a2-handles) {
+    transition: none;
+  }
 }
 
 /* ---- 多选：纸底的小 Dock（与订阅页紧凑 Dock 同一配方，40 px 高；窄栏 36 px） ---- */
@@ -330,9 +492,35 @@
 /* ---- 纸宽到 196 px 以下（窄窗）：边距 8 px，画幅 0.85 – 2.4、最高 196 px，Dock 收成紧凑档 ---- */
 
 @container capture-pane (max-width: 196px) {
-  .capture-gallery,
-  .capture-empty {
+  .capture-gallery {
     padding-inline: 8px;
+  }
+
+  /* 空态：间距与边距收一点，图 132 px，按钮占满宽，英文也不折行。 */
+  .capture-empty {
+    gap: 14px;
+    padding: 12px;
+  }
+
+  .capture-empty::before {
+    margin-bottom: -14px;
+  }
+
+  .capture-empty::after {
+    margin-top: -14px;
+  }
+
+  .capture-empty-art {
+    width: 132px;
+  }
+
+  .capture-empty-btn {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .capture-empty.is-error {
+    padding: 4px 8px 16px;
   }
 
   .capture-tile {

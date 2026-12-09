@@ -90,7 +90,7 @@ describe("图标轨", () => {
       </>,
     );
 
-    await screen.findByText("还没有截图。");
+    await screen.findByText("还没有记录");
 
     expect(fake.calls("capture_history")).toHaveLength(1);
     expect(fake.calls("reference_groups")).toHaveLength(1);

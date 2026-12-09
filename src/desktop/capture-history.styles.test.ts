@@ -29,7 +29,7 @@ describe("截图侧栏：单列画幅", () => {
     const tile = cssRule(narrow, ".capture-tile");
     expect(tile["aspect-ratio"]).toBe("clamp(0.85, var(--capture-ratio), 2.4)");
     expect(px(tile["max-height"])).toBe(196);
-    expect(px(cssRule(narrow, ".capture-gallery,\n  .capture-empty")["padding-inline"])).toBe(8);
+    expect(px(cssRule(narrow, ".capture-gallery")["padding-inline"])).toBe(8);
   });
 
   it("比 0.85 还瘦的图从顶上裁，其余居中铺满", () => {
@@ -37,9 +37,77 @@ describe("截图侧栏：单列画幅", () => {
     expect(cssRule(css, '.capture-tile[data-crop="tall"] .capture-tile-img')["object-position"]).toBe("top center");
   });
 
-  it("画廊与空态左右 10 px，与标题行对齐；卡距 10 px", () => {
-    expect(cssRule(css, ".capture-gallery,\n.capture-empty").padding).toBe("4px 10px 16px");
+  it("画廊左右 10 px，与标题行对齐；卡距 10 px", () => {
+    expect(cssRule(css, ".capture-gallery").padding).toBe("4px 10px 16px");
     expect(px(cssRule(css, ".capture-day").gap)).toBe(10);
+  });
+});
+
+describe("截图侧栏：空态（#151 方案 A2，位置甲）", () => {
+  const hover = ".capture-empty:has(.capture-empty-btn:is(:hover, :focus-visible))";
+
+  it("占满纸面余下的高度，内容居中；上下空隙 1:2，负外边距抵掉 gap", () => {
+    expect(cssRule(css, ".capture-empty")).toEqual({
+      flex: "1",
+      "min-height": "0",
+      display: "flex",
+      "flex-direction": "column",
+      "align-items": "center",
+      gap: "16px",
+      padding: "16px",
+      "text-align": "center",
+    });
+    expect(cssRule(css, ".capture-empty::before,\n.capture-empty::after")).toEqual({ content: '""', flex: "1 1 0" });
+    expect(cssRule(css, ".capture-empty::before")).toEqual({ "margin-bottom": "-16px" });
+    // 共用那条规则的第二行也以 .capture-empty::after 开头，从下面单写的那条起找。
+    const own = css.slice(css.indexOf(".capture-empty::before {"));
+    expect(cssRule(own, ".capture-empty::after")).toEqual({ "flex-grow": "2", "margin-top": "-16px" });
+  });
+
+  it("第一次就读不出来：不居中，原因与重试贴在纸顶左对齐，边距同画廊", () => {
+    expect(cssRule(css, ".capture-empty.is-error")).toEqual({
+      flex: "none",
+      "align-items": "flex-start",
+      gap: "8px",
+      padding: "4px 10px 16px",
+      "text-align": "left",
+    });
+    expect(cssRule(css, ".capture-empty.is-error::before,\n.capture-empty.is-error::after")).toEqual({
+      content: "none",
+    });
+    expect(cssRule(narrow, ".capture-empty.is-error")).toEqual({ padding: "4px 8px 16px" });
+  });
+
+  it("纸宽 196 px 以下：间距 14 px、边距 12 px，图 148 收到 132 px，按钮占满宽", () => {
+    expect(cssRule(narrow, ".capture-empty")).toEqual({ gap: "14px", padding: "12px" });
+    expect(cssRule(narrow, ".capture-empty::before")).toEqual({ "margin-bottom": "-14px" });
+    expect(cssRule(narrow, ".capture-empty::after")).toEqual({ "margin-top": "-14px" });
+    expect(cssRule(css, ".capture-empty-art").width).toBe("148px");
+    expect(cssRule(narrow, ".capture-empty-art")).toEqual({ width: "132px" });
+    expect(cssRule(narrow, ".capture-empty-btn")).toEqual({ width: "100%", "min-width": "0" });
+  });
+
+  it("画卷只用颜色令牌；说明文字用共用的 .k-description，不另写字形", () => {
+    const empty = css.slice(css.indexOf("/* ---- 空态"), css.indexOf("/* ---- 多选")).replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(empty.length).toBeGreaterThan(0);
+    expect(empty).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(empty).not.toMatch(/\.k-empty|capture-history-empty|--sheet-(?:lift|top)/);
+    expect(cssRule(css, ".capture-empty-desc")).toEqual({ "text-align": "center", "text-wrap": "balance" });
+    expect(cssRule(css, ".capture-empty-art .a2-veil")).toMatchObject({ fill: "var(--surface)", opacity: "0.56" });
+    expect(cssRule(css, ".capture-empty-art .a2-crop")).toMatchObject({
+      stroke: "var(--ink-3)",
+      "stroke-dasharray": "4 3",
+    });
+  });
+
+  it("悬停或聚焦“框选屏幕”时框外再退一点，选区与手柄亮起强调色；减弱动效时不过渡", () => {
+    expect(cssRule(css, `${hover} .a2-veil`)).toEqual({ opacity: "0.68" });
+    expect(cssRule(css, `${hover} .a2-crop`).stroke).toBe("var(--accent)");
+    expect(cssRule(css, `${hover} .a2-handles`).fill).toBe("var(--accent-strong)");
+    const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce) {\n  .capture-empty-art"));
+    expect(cssRule(reduced, ".capture-empty-art :is(.a2-veil, .a2-crop, .a2-handles)")).toEqual({
+      transition: "none",
+    });
   });
 });
 

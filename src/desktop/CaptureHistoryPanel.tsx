@@ -10,7 +10,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { ContextMenu } from "@base-ui/react/context-menu";
-import { Scan } from "kubai-icons-react/line";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import { startCapture } from "../ipc";
 import { errorText } from "../ipc/commandError";
@@ -18,7 +17,6 @@ import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { keymapRegistry } from "../keymap/registry";
 import { useSaveDestination } from "../library/SaveDestination";
 import { useWidth } from "../shell/paneFit";
-import { EmptyState } from "../ui/EmptyState";
 import { isMenuKey, openMenuAt } from "../ui/menuKey";
 import {
   clearSelection,
@@ -28,8 +26,8 @@ import {
   selectAllSelection,
   type SelectionResult,
 } from "../ui/selectionModel";
-import { Tip } from "../ui/Tip";
 import { useToast } from "../ui/Toast";
+import { CaptureEmpty } from "./CaptureEmpty";
 import { captureDays } from "./captureGallery";
 import { CaptureDock, CaptureMenu, type CaptureMenuActions, type CaptureMenuTarget } from "./CaptureMenus";
 import { CapturePreview } from "./CapturePreview";
@@ -304,7 +302,7 @@ export function CaptureHistoryPanel({
       >
         {entries === null ? (
           error ? (
-            <div className="capture-empty">
+            <div className="capture-empty is-error">
               <p className="k-error-text">{errorText(error)}</p>
               <button type="button" className="k-btn is-sm is-quiet" onClick={retryCaptureHistory}>
                 <span className="k-label">{t("retry")}</span>
@@ -320,20 +318,7 @@ export function CaptureHistoryPanel({
             </div>
           )
         ) : entries.length === 0 ? (
-          <div className="capture-empty">
-            <EmptyState size="list" title={t("empty")} />
-            <Tip label={t("startCapture")} keys="F1">
-              <button
-                type="button"
-                className="k-btn is-sm"
-                data-kubai-trigger
-                onClick={() => void startCapture().catch(reportError)}
-              >
-                <Scan size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-                <span className="k-label">{t("startCapture")}</span>
-              </button>
-            </Tip>
-          </div>
+          <CaptureEmpty onStart={() => void startCapture().catch(reportError)} />
         ) : (
           <div className="capture-gallery" data-multi={multi || undefined}>
             {captureDays(entries).map((day) => (
