@@ -247,6 +247,12 @@ pub(super) async fn suggest_share_library_name<R: Runtime>(
             .iter()
             .map(|library| library.name.as_str())
             .collect();
+        // 来源图库的显示名可以带 '/' 等字符，不能直接当文件夹名：
+        // 建议名先把这些字符换成空格，空结果留给收图人自己起。
+        let base = sanitize_file_name(&base);
+        if base.is_empty() {
+            return Ok(base);
+        }
         if !names.contains(base.as_str()) {
             return Ok(base);
         }
@@ -261,15 +267,34 @@ pub(super) async fn suggest_share_library_name<R: Runtime>(
     .await
 }
 
+const WINDOWS_FORBIDDEN: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+
+/// 把不能进文件名的字符换成空格并收拢空白；只用于建议名，校验仍在建库边界。
+fn sanitize_file_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut pending_space = false;
+    for c in name.trim().chars() {
+        if c.is_control() || c.is_whitespace() || WINDOWS_FORBIDDEN.contains(&c) {
+            pending_space = true;
+        } else {
+            if pending_space && !out.is_empty() {
+                out.push(' ');
+            }
+            pending_space = false;
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// 新图库名字直接当文件夹名：单文件名，不带路径成分与 Windows 不能用的字符。
 fn valid_library_file_name(name: &str) -> bool {
-    const FORBIDDEN: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
     !name.is_empty()
         && name != "."
         && name != ".."
         && !name
             .chars()
-            .any(|c| c.is_control() || FORBIDDEN.contains(&c))
+            .any(|c| c.is_control() || WINDOWS_FORBIDDEN.contains(&c))
 }
 
 fn remove_created_library(root: &Path) {
@@ -298,13 +323,13 @@ pub(super) async fn import_share_package<R: Runtime>(
     let worker = app.clone();
     let operation_in_blocking = operation_id.clone();
     let root = parent.join(&name);
-    if root.exists() {
-        end_operation(&operation_id);
-        return Err(CommandError::from(DeviceLibraryError::Library(
-            kinshoko_core::library::Error::NotEmpty(root),
-        )));
-    }
     let blocking = blocking::command(move || {
+        // 目标盘可能是慢速网络盘：占用检查也要进 blocking 线程。
+        if root.exists() {
+            return Err(CommandError::from(DeviceLibraryError::Library(
+                kinshoko_core::library::Error::NotEmpty(root),
+            )));
+        }
         let catalog = super::content_definitions(&worker)?;
         let library = Library::create(&root, &name).map_err(DeviceLibraryError::Library)?;
         let mut progress = progress_callback(&worker, operation_in_blocking, "import", cancel);

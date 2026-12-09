@@ -152,7 +152,7 @@ fn a_damaged_package_imports_nothing() {
         .unwrap()
         .read_to_string(&mut content)
         .unwrap();
-    let damaged_content = content.replace("\"角色参考\"", "\"\"");
+    let damaged_content = content.replace("\"contentVersion\":1", "\"contentVersion\":0");
     let mut writer = zip::ZipWriter::new(std::fs::File::create(&damaged_path).unwrap());
     for index in 0..zip.len() {
         let mut entry = zip.by_index(index).unwrap();

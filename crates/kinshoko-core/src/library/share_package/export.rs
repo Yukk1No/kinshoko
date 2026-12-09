@@ -70,13 +70,16 @@ fn content(
     options: ShareExportOptions,
     catalog: Option<&CatalogInspection>,
 ) -> Result<(ShareContent, Vec<Row>), Error> {
-    let conn = library.inner.readers.get();
-    let rows = live_rows(&conn)?;
-    let (folders, members) = folders_and_members(&conn)?;
+    let mut conn = library.inner.readers.get();
+    // 元数据分几条查询读：放进同一个读事务，WAL 下就是一个一致快照，
+    // 不然并发的导入写入会让文件夹与归属关系对不上。
+    let tx = conn.transaction()?;
+    let rows = live_rows(&tx)?;
+    let (folders, members) = folders_and_members(&tx)?;
     let library_id = library.info().id.clone();
     let mut images = Vec::with_capacity(rows.len());
     for row in &rows {
-        let mut snapshot = package::snapshot(&conn, &row.id)?;
+        let mut snapshot = package::snapshot(&tx, &row.id)?;
         if let Some(catalog) = catalog {
             catalog
                 .apply_content_definitions(&library_id, &mut snapshot)
