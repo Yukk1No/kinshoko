@@ -51,14 +51,15 @@
 }
 
 /* 图标轨的悬停动效：只动图标里的线条（位移不超过 2.5 px），各图标的动作贴着它的意思；移入用 --t-icon 加弹簧，移出用 --t 加 --ease。
-   lucide 按图标定义的顺序输出子元素，下面按 nth-child 指到具体的线条。按下时整个图标缩一点。 */
+   这里只写自画图标（RailIcons.tsx）的动作。Kubai 图标用库自带的动作，样式不碰它内部的元素：库在 transform 属性里
+   自带轴心，再叠一层 transform-origin，转动时整个图标会甩出按钮。按下时整个图标缩一点，两种图标都一样。 */
 
 .rail-ic {
   overflow: visible;
   transition: transform var(--t-fast) var(--ease);
 }
 
-.rail-ic > *,
+.rail-ic:not(.kubai-icon) > *,
 .rail-ic .rail-part {
   transform-box: view-box;
   transform-origin: 12px 12px;
@@ -67,7 +68,7 @@
     opacity var(--t) var(--ease);
 }
 
-.rail-btn:is(:hover, :focus-visible) :is(.rail-ic > *, .rail-ic .rail-part) {
+.rail-btn:is(:hover, :focus-visible) :is(.rail-ic:not(.kubai-icon) > *, .rail-ic .rail-part) {
   transition-duration: var(--t-icon);
   transition-timing-function: var(--spring);
 }
@@ -101,31 +102,6 @@
     translate(-15px, -16px);
 }
 
-/* 参考组（拼贴板）：重新排一下。左列高块变矮、矮块变高，右列反过来，排完是原来的镜像。
-   改的是方块的位置与高度（SVG 几何属性），不是缩放，线宽不变。lucide 的顺序：左上、右上、右下、左下。 */
-
-.rail-ic-groups > * {
-  transition-property: y, height;
-}
-
-.rail-btn:is(:hover, :focus-visible) .rail-ic-groups > :nth-child(1) {
-  height: 5px;
-}
-
-.rail-btn:is(:hover, :focus-visible) .rail-ic-groups > :nth-child(2) {
-  height: 9px;
-}
-
-.rail-btn:is(:hover, :focus-visible) .rail-ic-groups > :nth-child(3) {
-  y: 16px;
-  height: 5px;
-}
-
-.rail-btn:is(:hover, :focus-visible) .rail-ic-groups > :nth-child(4) {
-  y: 12px;
-  height: 9px;
-}
-
 /* 截图（RailViewfinderIcon）：取景框四角往里收，框里的画随后描上一圈边，成了一张截下来的图。
    边框的虚线从零长到一整圈（不用 dashoffset：零长度的一段会在起点留下线帽）。 */
 
@@ -153,16 +129,6 @@
 .rail-btn:is(:hover, :focus-visible) .rail-ic-captures .view-frame {
   stroke-dasharray: 1 0;
   transition-delay: var(--t-fast);
-}
-
-/* 设置：齿轮转 60°（六个齿，转完和原来重合），轴心跟着收紧 */
-
-.rail-btn:is(:hover, :focus-visible) .rail-ic-settings > :nth-child(1) {
-  transform: rotate(60deg);
-}
-
-.rail-btn:is(:hover, :focus-visible) .rail-ic-settings > :nth-child(2) {
-  transform: scale(0.83);
 }
 
 /* 订阅（RailInboxIcon，收件盘）：一封信从盘口被抽出来。信从盘沿后面露出（clipPath），盘身被信挡住的线用遮罩藏起，
