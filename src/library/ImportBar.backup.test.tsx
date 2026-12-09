@@ -92,6 +92,26 @@ describe("选中的路径里有图库备份", () => {
     expect(fake.calls("start_import")).toEqual([]);
   });
 
+  it("列日期时连点恢复只问一次位置", async () => {
+    const fake = fakeBackend.typed({
+      import_backups: ["D:/下载/备份.zip"],
+      pick_folder: null,
+      backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
+    });
+    render(bar());
+    act(() => {
+      actions.current!.paths(["D:/下载/备份.zip"]);
+    });
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    const button = within(card).getByRole("button", { name: "恢复…" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(fake.calls("pick_folder")).toHaveLength(1));
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    expect(fake.calls("backup_source_snapshots")).toHaveLength(1);
+    expect(fake.calls("pick_folder")).toHaveLength(1);
+  });
+
   it("只选了备份时不开始导入；选恢复位置时取消就什么都不做", async () => {
     const fake = fakeBackend.typed({
       import_backups: ["E:/移动盘/kinshoko-backup"],

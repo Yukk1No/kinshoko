@@ -57,6 +57,9 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
   const { t } = useTranslation("importing");
   const toast = useToast();
   const [restoring, setRestoring] = useState<string | null>(null);
+  // 列日期、选位置、恢复期间只接受一次点击：连点不会弹出两次位置选择。
+  const [pending, setPending] = useState(false);
+  const busy = useRef(false);
   const [dates, setDates] = useState<ReadonlyMap<string, SnapshotSummary[]>>(() => new Map());
   const alive = useRef(true);
   useEffect(() => {
@@ -67,6 +70,17 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
   }, []);
   const failed = (error: unknown) => {
     if (alive.current) toast.error(t("failed.restore", { error: errorText(error) }));
+  };
+  const once = async (work: () => Promise<void>) => {
+    if (busy.current) return;
+    busy.current = true;
+    setPending(true);
+    try {
+      await work();
+    } finally {
+      busy.current = false;
+      if (alive.current) setPending(false);
+    }
   };
   const restore = async (path: string, snapshotId: string) => {
     const into = await pickFolder();
@@ -112,8 +126,8 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
               <button
                 type="button"
                 className="k-btn is-sm"
-                disabled={restoring !== null}
-                onClick={() => void choose(path)}
+                disabled={pending}
+                onClick={() => void once(() => choose(path))}
               >
                 <span className="k-label">{restoring === path ? t("backup.busy") : t("backup.restore")}</span>
               </button>
@@ -130,8 +144,8 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
                   <button
                     type="button"
                     className="k-btn is-sm"
-                    disabled={restoring !== null}
-                    onClick={() => void restore(path, snapshot.id)}
+                    disabled={pending}
+                    onClick={() => void once(() => restore(path, snapshot.id))}
                   >
                     <span className="k-label">{at}</span>
                   </button>

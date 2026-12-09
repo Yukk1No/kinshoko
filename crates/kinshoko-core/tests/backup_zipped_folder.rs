@@ -26,6 +26,7 @@ struct Zipping<'a> {
     /// 条目名前缀，如 `kinshoko-backup/`；空串表示没有外层文件夹。
     prefix: &'a str,
     method: CompressionMethod,
+    /// 条目带 ZIP64 字段，并补足 65536 个空条目，逼出 ZIP64 的目录结尾记录。
     large_file: bool,
     /// 跳过或改写某些条目（按 `dir` 下的相对路径，用 `/` 分隔）。
     edit: &'a Edit<'a>,
@@ -70,6 +71,13 @@ fn zip_folder(to: &Path, z: Zipping) -> PathBuf {
             .start_file(format!("{}{rel}", z.prefix), options)
             .unwrap();
         writer.write_all(&bytes).unwrap();
+    }
+    if z.large_file {
+        for i in 0..=u16::MAX {
+            writer
+                .start_file(format!("{}填充/{i}", z.prefix), options)
+                .unwrap();
+        }
     }
     writer.finish().unwrap();
     to.to_path_buf()
@@ -269,6 +277,15 @@ fn a_zip64_backup_is_restored() {
             large_file: true,
             edit: &keep,
         },
+    );
+    let bytes = std::fs::read(&zip).unwrap();
+    assert!(
+        bytes
+            .windows(4)
+            .rev()
+            .take(1024)
+            .any(|w| w == b"PK\x06\x06"),
+        "有 ZIP64 的目录结尾记录"
     );
     let source = BackupSource::open(&zip).unwrap();
     assert_eq!(source.snapshots().unwrap()[0].id, second);
