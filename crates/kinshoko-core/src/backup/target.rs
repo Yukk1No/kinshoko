@@ -40,8 +40,8 @@ mod zipped;
 use snapshot::{manifest_library, prepare_snapshot};
 
 pub use package::{
-    BackupPackage, BackupPackageView, ExtractedSettings, GroupLibraries, PackageExport,
-    PackageExportReport, PackagePreview, PackageProgress, export_backup_package,
+    BackupPackage, BackupPackageView, ExtractedSettings, GroupLibraries, OpenedPackage,
+    PackageExport, PackageExportReport, PackagePreview, PackageProgress, export_backup_package,
 };
 pub use report::*;
 pub use restoring::RestoreSelection;

@@ -3,7 +3,6 @@ import type { RegisteredLibrary } from "../bindings/RegisteredLibrary";
 import type { ShareExportOptions } from "../bindings/ShareExportOptions";
 import type { SharePackagePreview } from "../bindings/SharePackagePreview";
 import type { ShareProgress } from "../bindings/ShareProgress";
-import type { ImportSource } from "../bindings/ImportSource";
 import { onBackendEvent, type Unlisten } from "./stateEvents";
 
 export type SharePackageProgressEvent = {
@@ -35,10 +34,6 @@ export function inspectSharePackage(path: string): Promise<SharePackagePreview> 
 
 export function pickSharePackagePath(): Promise<string | null> {
   return commands.sharePackage.pickSharePackagePath({});
-}
-
-export function sharePackages(source: ImportSource): Promise<string[]> {
-  return commands.sharePackage.sharePackages({ source });
 }
 
 export function suggestShareLibraryName(base: string): Promise<string> {

@@ -41,6 +41,16 @@ pub struct BackupPackageView {
     pub settings_default: bool,
 }
 
+/// 打开一个 Kinshoko 文件：按根清单的包类型分派（ADR 0019）。备份包带上恢复对话框的内容；
+/// 分享包只给路径，内容由导入确认去读，读不了的原因也在那里说。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum OpenedPackage {
+    Backup { view: Box<BackupPackageView> },
+    Library { path: PathBuf },
+}
+
 /// 从备份包取出的偏好设置包：交给偏好设置的恢复流程，`fingerprint` 防止确认后换包。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

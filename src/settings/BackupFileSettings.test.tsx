@@ -4,13 +4,13 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { emit } from "@tauri-apps/api/event";
 import type { PackageExportReport } from "../bindings/PackageExportReport";
 import { ToastProvider } from "../ui/Toast";
-import { closeAllBackupFiles, useBackupFileRequest } from "../backup/backupFile";
+import { closeAllPackages, packagePath, usePackageRequest } from "../backup/kinshokoFile";
 import { BackupFileSettings } from "./BackupFileSettings";
 import { backend, empty } from "./Backup.fixtures";
 
 afterEach(() => {
   delete window.__KINSHOKO_TEST_PICKS__;
-  act(() => closeAllBackupFiles());
+  act(() => closeAllPackages());
 });
 
 const exported: PackageExportReport = {
@@ -26,8 +26,8 @@ const exported: PackageExportReport = {
 };
 
 function Requested() {
-  const view = useBackupFileRequest();
-  return <output aria-label="恢复请求">{view?.path ?? ""}</output>;
+  const opened = usePackageRequest();
+  return <output aria-label="恢复请求">{opened ? packagePath(opened) : ""}</output>;
 }
 
 describe("备份文件", () => {
@@ -126,17 +126,20 @@ describe("备份文件", () => {
     const fake = backend({
       backup_status: empty,
       pick_backup_file: "E:/备份.ksk",
-      open_backup_file: ({ path }) => ({
-        path,
-        preview: {
-          packageId: "p1",
-          snapshot: { id: "s1", createdAt: { unixMs: 0, offsetMinutes: 0 }, libraries: [], groups: [], skipped: [] },
-          groupLibraries: [],
-          settings: true,
-          skippedSections: [],
+      open_package: ({ path }) => ({
+        kind: "backup",
+        view: {
+          path,
+          preview: {
+            packageId: "p1",
+            snapshot: { id: "s1", createdAt: { unixMs: 0, offsetMinutes: 0 }, libraries: [], groups: [], skipped: [] },
+            groupLibraries: [],
+            settings: true,
+            skippedSections: [],
+          },
+          copies: { libraries: [], groups: [] },
+          settingsDefault: true,
         },
-        copies: { libraries: [], groups: [] },
-        settingsDefault: true,
       }),
     });
     render(

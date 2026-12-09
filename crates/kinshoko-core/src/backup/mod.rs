@@ -23,9 +23,9 @@ pub use stamp::Stamp;
 pub use target::{
     BackupError, BackupEstimate, BackupPackage, BackupPackageView, BackupProgress, BackupReport,
     BackupSource, BackupSources, BackupTarget, CheckPart, ExtractedSettings, GroupLibraries,
-    PackageExport, PackageExportReport, PackagePreview, PackageProgress, RestoreProblem,
-    RestoreReport, RestoreSelection, RestoredCopies, RestoredGroup, RestoredLibrary,
-    RoundTripCheck, SkippedLibrary, SnapshotSummary, ZippedBackupFolder, export_backup_package,
-    is_whole_backup, is_zipped_backup_folder, restored_copies, target_of,
+    OpenedPackage, PackageExport, PackageExportReport, PackagePreview, PackageProgress,
+    RestoreProblem, RestoreReport, RestoreSelection, RestoredCopies, RestoredGroup,
+    RestoredLibrary, RoundTripCheck, SkippedLibrary, SnapshotSummary, ZippedBackupFolder,
+    export_backup_package, is_whole_backup, is_zipped_backup_folder, restored_copies, target_of,
 };
 pub(crate) use target::{RoundTripProblem, SourceProblem, StoreProblem, layout_containing};

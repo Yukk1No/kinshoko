@@ -13,8 +13,6 @@ import {
 import type { LibraryInfo } from "../bindings/LibraryInfo";
 import { describeCommandError, errorText } from "../ipc/commandError";
 import { pickFolder, registerLibrary, unregisterLibrary } from "../ipc";
-import { pickSharePackagePath } from "../ipc/sharePackage";
-import { ShareImportDialog } from "./ShareImportDialog";
 import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { invalidateRegisteredLibraries, useRegisteredLibraries } from "./workspaceDirectoriesMirror";
 import { DialogShell } from "../ui/DialogShell";
@@ -24,7 +22,7 @@ import { useToast } from "../ui/Toast";
 import { WarnIcon } from "../ui/WarnIcon";
 import { Tip } from "../ui/Tip";
 import { offerUndoRemoval } from "./undoRemoval";
-import { chooseBackupFile } from "../backup/backupFile";
+import { chooseBackupFile, chooseSharePackage } from "../backup/kinshokoFile";
 
 /**
  * 本设备的资料库登记与取消登记（界面称“图库”，design/ui-system/interface-terms.md）。
@@ -51,7 +49,6 @@ export function LibraryPicker({
   const entries = registrations.value ?? [];
   const [busy, setBusy] = useState(false);
   const [managing, setManaging] = useState(false);
-  const [sharePath, setSharePath] = useState<string | null>(null);
   const toast = useToast();
   const disabled = busy || blocked || !ready;
 
@@ -78,11 +75,6 @@ export function LibraryPicker({
     run(async () => {
       const root = await pickFolder();
       if (root) onChanged(await registerLibrary(root));
-    });
-  const importShare = () =>
-    run(async () => {
-      const path = await pickSharePackagePath();
-      if (path) setSharePath(path);
     });
   const remove = (id: string) =>
     run(async () => {
@@ -185,7 +177,7 @@ export function LibraryPicker({
               className="welcome-choice"
               disabled={disabled}
               aria-labelledby="welcome-import-share"
-              onClick={() => void importShare()}
+              onClick={() => void run(chooseSharePackage)}
               data-kubai-trigger
             >
               <span className="welcome-choice-tile" aria-hidden="true">
@@ -204,17 +196,6 @@ export function LibraryPicker({
             </button>
           </div>
           {status}
-          {sharePath && (
-            <ShareImportDialog
-              path={sharePath}
-              onClose={() => setSharePath(null)}
-              onDone={(message) => {
-                setSharePath(null);
-                toast.show({ title: message });
-                refresh();
-              }}
-            />
-          )}
         </section>
       </div>
     );

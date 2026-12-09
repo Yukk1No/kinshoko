@@ -7,7 +7,7 @@ import type { BackupStatus } from "../bindings/BackupStatus";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import type { ScopeSelection } from "../bindings/ScopeSelection";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
-import type { BackupPackageView } from "../bindings/BackupPackageView";
+import type { OpenedPackage } from "../bindings/OpenedPackage";
 import type { ExtractedSettings } from "../bindings/ExtractedSettings";
 import type { PackageExportReport } from "../bindings/PackageExportReport";
 import type { RestoreSelection } from "../bindings/RestoreSelection";
@@ -214,9 +214,9 @@ export async function cancelBackupFileExport(): Promise<void> {
   await commands.backup.cancelBackupFileExport();
 }
 
-/** 打开备份文件：包里有什么、本机已有的副本、偏好设置默认勾不勾。 */
-export function openBackupFile(path: string): Promise<BackupPackageView> {
-  return commands.backup.openBackupFile({ path });
+/** 打开 Kinshoko 文件：按根清单分成备份文件（包里有什么、本机已有的副本、偏好设置默认勾不勾）与图库文件。 */
+export function openPackage(path: string): Promise<OpenedPackage> {
+  return commands.backup.openPackage({ path });
 }
 
 /** 把备份文件里勾选的图库与参考组恢复成独立副本，图库放在 `into` 下。 */

@@ -1,10 +1,10 @@
 // Generated from the Rust IPC contract. Do not edit.
 import { bind, type Command } from "./client";
-import type { BackupPackageView } from "../BackupPackageView";
 import type { BackupPreview } from "../BackupPreview";
 import type { BackupStatus } from "../BackupStatus";
 import type { ExtractedSettings } from "../ExtractedSettings";
 import type { NoArgs } from "./client";
+import type { OpenedPackage } from "../OpenedPackage";
 import type { PackageExportReport } from "../PackageExportReport";
 import type { RestoreReport } from "../RestoreReport";
 import type { RestoreSelection } from "../RestoreSelection";
@@ -19,7 +19,7 @@ export type BackupCommands = {
   backup_status: Command<"app", NoArgs, BackupStatus>;
   cancel_backup_file_export: Command<"app", NoArgs, null>;
   export_backup_file: Command<"app", { path: string; libraries?: Array<string> | null }, PackageExportReport>;
-  open_backup_file: Command<"app", { path: string }, BackupPackageView>;
+  open_package: Command<"app", { path: string }, OpenedPackage>;
   pick_backup_file: Command<"app", { save: boolean; fileName?: string | null }, string | null>;
   restore_backup: Command<"app", { snapshotId: string; into: string }, RestoreReport>;
   restore_backup_file: Command<"app", { path: string; packageId: string; selection: RestoreSelection; into: string }, RestoreReport>;
@@ -38,7 +38,7 @@ export const backup = {
   backupStatus: call("backup_status"),
   cancelBackupFileExport: call("cancel_backup_file_export"),
   exportBackupFile: call("export_backup_file"),
-  openBackupFile: call("open_backup_file"),
+  openPackage: call("open_package"),
   pickBackupFile: call("pick_backup_file"),
   restoreBackup: call("restore_backup"),
   restoreBackupFile: call("restore_backup_file"),

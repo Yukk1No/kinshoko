@@ -13,7 +13,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { WinCtrls } from "../ui/WinCtrls";
 import { useToast } from "../ui/Toast";
 import { errorText } from "../ipc/commandError";
-import { useBackupFileDrop } from "../backup/backupFile";
+import { usePackageDrop } from "../backup/kinshokoFile";
 import type { Section } from "./Rail";
 import { SheetDesk, SideSheet } from "./WindowSheets";
 
@@ -55,7 +55,7 @@ export function EmptyWorkspace({
   const [main, setMain] = useState<HTMLElement | null>(null);
   const toast = useToast();
   // 换电脑后第一步常是把备份文件拖进来。
-  useBackupFileDrop(opened && !createPage, (error) => toast.error(errorText(error)));
+  usePackageDrop(opened && !createPage, (error) => toast.error(errorText(error)));
   return (
     <SheetDesk>
       {!hasProviders && paneOpen && section !== "browse" && (

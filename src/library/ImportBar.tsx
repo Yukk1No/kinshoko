@@ -25,13 +25,11 @@ import {
   startImport,
   type FileDrop,
 } from "../ipc";
-import { pickSharePackagePath, sharePackages } from "../ipc/sharePackage";
 import { EagleLibrariesDialog, ImportPlanDialog, ImportResultCard, type ImportPlan } from "./ImportBarParts";
 import { BackupCards, RelocationCard } from "./ImportCards";
-import { ShareImportDialog } from "./ShareImportDialog";
 import type { Props } from "./importBarTypes";
 export type { FinishedImport, ImportActions, RunningImport } from "./importBarTypes";
-import { openBackupFiles } from "../backup/backupFile";
+import { chooseSharePackage, openPackages } from "../backup/kinshokoFile";
 import { useImportNotices } from "./useImportNotices";
 import { useImportRecovery } from "./useImportRecovery";
 import { errorText } from "../ipc/commandError";
@@ -89,9 +87,7 @@ export function ImportBar({
   const [preparing, setPreparing] = useState(false);
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const optionsByTask = useRef(new Map<string, ImportOptions>());
-  // 拖入或选中的分享包：一次确认一个，其余的排队；它们不当散图导入。
-  const [sharePaths, setSharePaths] = useState<string[]>([]);
-  const busy = !!running || preparing || plan !== null || sharePaths.length > 0;
+  const busy = !!running || preparing || plan !== null;
   /**
    * 从 Eagle 迁入的任务 id；它结束后进入“标签的外部对应”一步。结束事件可能先于启动命令的
    * 响应到达，所以按 task id 把来源与终态对上，哪个先到都只打开一次（#77 UI-E）。
@@ -140,21 +136,16 @@ export function ImportBar({
     if (fixed) onRetryDestination?.(fixed);
     setPreparing(true);
     try {
-      const shares = fromEagle ? [] : await sharePackages({ paths });
+      const found = fromEagle ? [] : await importBackups(paths);
       if (!alive.current || !enabledRef.current) return;
-      if (shares.length) {
-        setSharePaths((shown) => [...shown, ...shares.filter((path) => !shown.includes(path))]);
-      }
-      const notShares = paths.filter((path) => !shares.includes(path));
-      const found = fromEagle ? [] : await importBackups(notShares);
-      if (!alive.current || !enabledRef.current) return;
-      // 备份文件走恢复对话框，旧格式的备份文件夹与压缩包仍用询问卡。
-      const folders = await openBackupFiles(found, (error) =>
-        toast.error(t("failed.restore", { error: errorText(error) })),
+      // Kinshoko 文件（备份文件、图库文件）按根清单打开各自的对话框，不当散图导入；
+      // 旧格式的备份文件夹与压缩包仍用询问卡。
+      const folders = await openPackages(found, (error) =>
+        toast.error(t("failed.inspect", { error: errorText(error) })),
       );
       if (!alive.current || !enabledRef.current) return;
       if (folders.length) setBackups((shown) => [...shown, ...folders.filter((path) => !shown.includes(path))]);
-      const images = notShares.filter((path) => !found.includes(path));
+      const images = paths.filter((path) => !found.includes(path));
       if (!images.length) return;
       const isEagle = fromEagle || (await importContainsEagle(images));
       if (!alive.current || !enabledRef.current) return;
@@ -192,11 +183,8 @@ export function ImportBar({
       if (!busy && !lookingForEagle) void findEagle();
     },
     sharePackage: () => {
-      if (!busy) {
-        void pickSharePackagePath().then((path) => {
-          if (path) void begin([path]);
-        });
-      }
+      if (!busy)
+        void chooseSharePackage().catch((error) => toast.error(t("failed.inspect", { error: errorText(error) })));
     },
     paths: (paths) => {
       if (!busy) void begin(paths);
@@ -421,17 +409,6 @@ export function ImportBar({
         begin={begin}
         importFolder={importFolder}
       />
-      {sharePaths[0] && (
-        <ShareImportDialog
-          key={sharePaths[0]}
-          path={sharePaths[0]}
-          onClose={() => setSharePaths((paths) => paths.slice(1))}
-          onDone={(message) => {
-            setSharePaths((paths) => paths.slice(1));
-            toast.show({ title: message });
-          }}
-        />
-      )}
       {hovering && (
         <div className="k-drop-hint" aria-live="polite">
           <span

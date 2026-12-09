@@ -15,7 +15,7 @@ import {
 } from "../ipc";
 import { isErrorCode } from "../ipc/commandError";
 import { formatBytes } from "../i18n/format";
-import { chooseBackupFile } from "../backup/backupFile";
+import { chooseBackupFile } from "../backup/kinshokoFile";
 import { DialogShell } from "../ui/DialogShell";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
 import { useToast } from "../ui/Toast";

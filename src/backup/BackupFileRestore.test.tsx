@@ -1,40 +1,17 @@
 // 从备份文件恢复的对话框（ADR 0019、0021）：按图库、参考组与偏好设置勾选，恢复成独立副本。
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { BackupPackageView } from "../bindings/BackupPackageView";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import { fakeBackend, shellSettings } from "../test/backend";
-import { BackupFileRestore, BackupFileRestoreHost } from "./BackupFileRestore";
-import { closeAllBackupFiles, openBackupFiles, registerLibraryOpener, useBackupFileRequest } from "./backupFile";
+import { BackupFileRestore } from "./BackupFileRestore";
+import { view } from "./BackupFileRestore.fixtures";
+import { closeAllPackages, registerLibraryOpener } from "./kinshokoFile";
 
 afterEach(() => {
   delete window.__KINSHOKO_TEST_PICKS__;
-  act(() => closeAllBackupFiles());
+  act(() => closeAllPackages());
 });
 
-const at = { unixMs: 1_796_795_262_698, offsetMinutes: 480 };
-const view = (change: Partial<BackupPackageView> = {}): BackupPackageView => ({
-  path: "E:/备份.ksk",
-  preview: {
-    packageId: "p1",
-    snapshot: {
-      id: "s1",
-      createdAt: at,
-      libraries: [
-        { id: "A", name: "场景参考" },
-        { id: "B", name: "练习" },
-      ],
-      groups: [{ id: "g1", name: "雨景" }],
-      skipped: [],
-    },
-    groupLibraries: [{ group: "g1", libraries: ["B"] }],
-    settings: true,
-    skippedSections: [],
-  },
-  copies: { libraries: [], groups: [] },
-  settingsDefault: true,
-  ...change,
-});
 const report: RestoreReport = {
   snapshotId: "s1",
   libraries: [{ oldId: "A", library: { id: "A2", name: "场景参考（恢复）", root: "D:/图库/场景参考（恢复）" } }],
@@ -168,7 +145,7 @@ describe("从备份文件恢复", () => {
   it("这份备份恢复过时先问：打开已有的副本，或另建一份", async () => {
     fakeBackend.typed({});
     const opened: string[] = [];
-    const stop = registerLibraryOpener((id) => opened.push(id));
+    const stop = registerLibraryOpener((id: string) => opened.push(id));
     const onClose = vi.fn();
     const copies = { libraries: [{ id: "A2", name: "场景参考（恢复）" }], groups: [] };
     const first = render(<BackupFileRestore view={view({ copies })} onClose={onClose} />);
@@ -182,54 +159,5 @@ describe("从备份文件恢复", () => {
     render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "另建一份" }));
     expect(screen.getByRole("checkbox", { name: "场景参考" })).toBeTruthy();
-  });
-
-  it("几份备份文件依次打开，后来的不打断开着的那份；旧格式的备份留给调用方", async () => {
-    // 排队时还没有自定义偏好；轮到它之前前一份恢复了偏好设置，重新读到的就不再默认勾选。
-    let reads = 0;
-    const fake = fakeBackend.typed({
-      open_backup_file: ({ path }) => {
-        if (!path.endsWith(".ksk")) return Promise.reject({ code: "notAKinshokoFile" });
-        if (path === "E:/另一份.ksk") reads += 1;
-        return view({ path, settingsDefault: reads < 2 });
-      },
-    });
-    function Shown() {
-      return <output aria-label="当前备份文件">{useBackupFileRequest()?.path ?? ""}</output>;
-    }
-    render(
-      <>
-        <BackupFileRestoreHost restoreSettings={vi.fn()} />
-        <Shown />
-      </>,
-    );
-    const shown = () => screen.getByRole("status", { name: "当前备份文件", hidden: true }).textContent;
-    const onError = vi.fn();
-    let rest: string[] = [];
-    await act(async () => {
-      rest = await openBackupFiles(["E:/旧备份", "E:/备份.ksk", "E:/另一份.ksk"], onError);
-    });
-    expect(rest).toEqual(["E:/旧备份"]);
-    expect(onError).not.toHaveBeenCalled();
-    expect(fake.calls("open_backup_file")).toHaveLength(3);
-    expect(shown()).toBe("E:/备份.ksk");
-    await act(async () => {
-      await openBackupFiles(["E:/备份.ksk"], onError);
-    });
-    expect(shown()).toBe("E:/备份.ksk");
-    fireEvent.click(await screen.findByRole("button", { name: "取消" }));
-    await waitFor(() => expect(shown()).toBe("E:/另一份.ksk"));
-    expect(fake.calls("open_backup_file").at(-1)?.args.path).toBe("E:/另一份.ksk");
-    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "随这份备份恢复" }).checked).toBe(false);
-    fireEvent.click(await screen.findByRole("button", { name: "取消" }));
-    await waitFor(() => expect(shown()).toBe(""));
-  });
-
-  it("新版本的备份文件打不开时交给调用方报错", async () => {
-    fakeBackend.typed({ open_backup_file: () => Promise.reject({ code: "fileNeedsUpdate" }) });
-    const onError = vi.fn();
-    const rest = await openBackupFiles(["E:/新.ksk"], onError);
-    expect(rest).toEqual([]);
-    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
   });
 });

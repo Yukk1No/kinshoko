@@ -9,7 +9,7 @@ import { WinCtrls } from "../ui/WinCtrls";
 import { Tip } from "../ui/Tip";
 import { TagGroupsDialog } from "./TagGroupsDialog";
 import { useSearchTree } from "./useSearchTree";
-import { registerLibraryOpener } from "../backup/backupFile";
+import { registerLibraryOpener } from "../backup/kinshokoFile";
 
 // 工作区顶栏与分组编辑对话框（#607）：顶栏只有一行，查找框、导入、详情栏开关、窗口控件。
 // 张数只在有查找条件时出现，与标签分组一起放在查找框尾部（design/ui-system/main-window-material.md“顶栏”）。

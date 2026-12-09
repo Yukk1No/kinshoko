@@ -1,0 +1,85 @@
+// 打开 Kinshoko 文件：按根清单分到备份恢复或图库文件导入，几份文件依次打开（ADR 0019）。
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fakeBackend } from "../test/backend";
+import { ToastProvider } from "../ui/Toast";
+import { view } from "./BackupFileRestore.fixtures";
+import { closeAllPackages, openPackages, packagePath, usePackageRequest } from "./kinshokoFile";
+import { PackageHost } from "./PackageHost";
+
+afterEach(() => {
+  act(() => closeAllPackages());
+});
+
+describe("打开 Kinshoko 文件", () => {
+  it("图库文件打开导入确认，备份文件排在它后面", async () => {
+    fakeBackend.typed({
+      open_package: ({ path }) =>
+        path === "E:/分享.ksk" ? { kind: "library", path } : { kind: "backup", view: view({ path }) },
+      inspect_share_package: () => new Promise(() => {}),
+    });
+    render(
+      <ToastProvider>
+        <PackageHost restoreSettings={vi.fn()} />
+      </ToastProvider>,
+    );
+    const onError = vi.fn();
+    await act(async () => {
+      await openPackages(["E:/分享.ksk", "E:/备份.ksk"], onError);
+    });
+    expect(onError).not.toHaveBeenCalled();
+    expect(await screen.findByRole("dialog", { name: "导入图库文件" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(await screen.findByRole("dialog", { name: "恢复图库" })).toBeTruthy();
+  });
+
+  it("几份备份文件依次打开，后来的不打断开着的那份；旧格式的备份留给调用方", async () => {
+    // 排队时还没有自定义偏好；轮到它之前前一份恢复了偏好设置，重新读到的就不再默认勾选。
+    let reads = 0;
+    const fake = fakeBackend.typed({
+      open_package: ({ path }) => {
+        if (!path.endsWith(".ksk")) return Promise.reject({ code: "notAKinshokoFile" });
+        if (path === "E:/另一份.ksk") reads += 1;
+        return { kind: "backup", view: view({ path, settingsDefault: reads < 2 }) };
+      },
+    });
+    function Shown() {
+      const opened = usePackageRequest();
+      return <output aria-label="当前备份文件">{opened ? packagePath(opened) : ""}</output>;
+    }
+    render(
+      <ToastProvider>
+        <PackageHost restoreSettings={vi.fn()} />
+        <Shown />
+      </ToastProvider>,
+    );
+    const shown = () => screen.getByRole("status", { name: "当前备份文件", hidden: true }).textContent;
+    const onError = vi.fn();
+    let rest: string[] = [];
+    await act(async () => {
+      rest = await openPackages(["E:/旧备份", "E:/备份.ksk", "E:/另一份.ksk"], onError);
+    });
+    expect(rest).toEqual(["E:/旧备份"]);
+    expect(onError).not.toHaveBeenCalled();
+    expect(fake.calls("open_package")).toHaveLength(3);
+    expect(shown()).toBe("E:/备份.ksk");
+    await act(async () => {
+      await openPackages(["E:/备份.ksk"], onError);
+    });
+    expect(shown()).toBe("E:/备份.ksk");
+    fireEvent.click(await screen.findByRole("button", { name: "取消" }));
+    await waitFor(() => expect(shown()).toBe("E:/另一份.ksk"));
+    expect(fake.calls("open_package").at(-1)?.args.path).toBe("E:/另一份.ksk");
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "随这份备份恢复" }).checked).toBe(false);
+    fireEvent.click(await screen.findByRole("button", { name: "取消" }));
+    await waitFor(() => expect(shown()).toBe(""));
+  });
+
+  it("新版本的备份文件打不开时交给调用方报错", async () => {
+    fakeBackend.typed({ open_package: () => Promise.reject({ code: "fileNeedsUpdate" }) });
+    const onError = vi.fn();
+    const rest = await openPackages(["E:/新.ksk"], onError);
+    expect(rest).toEqual([]);
+    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+  });
+});

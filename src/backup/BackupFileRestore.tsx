@@ -20,28 +20,9 @@ import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
 import { RestoreResult, stampText } from "../settings/Backup";
 import { rememberViewerBackground } from "../viewer/background";
-import { closeBackupFile, openRestoredLibrary, useBackupFileRequest } from "./backupFile";
+import { openRestoredLibrary } from "./kinshokoFile";
 
-type RestoreSettings = (path: string, fingerprint: string) => Promise<ApplicationSettingsRestored>;
-
-/**
- * 应用最外层：有备份文件要恢复时显示恢复对话框。`restoreSettings` 是主窗口的设置提交模型，
- * 偏好设置排在之前的改动之后替换。
- */
-export function BackupFileRestoreHost({ restoreSettings }: { restoreSettings: RestoreSettings }) {
-  const view = useBackupFileRequest();
-  // 换了一份文件时从头开始。
-  return (
-    view && (
-      <BackupFileRestore
-        key={view.preview.packageId + view.path}
-        view={view}
-        onClose={closeBackupFile}
-        restoreSettings={restoreSettings}
-      />
-    )
-  );
-}
+export type RestoreSettings = (path: string, fingerprint: string) => Promise<ApplicationSettingsRestored>;
 
 /** 偏好设置的结果：`problems` 是已替换但没完全生效的部分。 */
 type SettingsOutcome = { ok: true; problems: string[] } | { ok: false; error: string };

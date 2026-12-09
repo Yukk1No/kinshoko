@@ -5,10 +5,12 @@
 use super::operation::OperationKind;
 use super::*;
 use kinshoko_core::backup::{
-    BackupPackage, BackupPackageView, ExtractedSettings, PackageExport, PackageExportReport,
-    PackageProgress, RestoreSelection, restored_copies,
+    BackupPackage, BackupPackageView, ExtractedSettings, OpenedPackage, PackageExport,
+    PackageExportReport, PackageProgress, RestoreSelection, restored_copies,
 };
-use kinshoko_core::package::{FAT32_MAX_FILE, PACKAGE_EXTENSION, VolumeLimits};
+use kinshoko_core::package::{
+    FAT32_MAX_FILE, PACKAGE_EXTENSION, PackageKind, PackageReader, VolumeLimits,
+};
 use std::sync::atomic::Ordering;
 use tauri_plugin_dialog::DialogExt;
 
@@ -150,23 +152,29 @@ pub async fn cancel_backup_file_export(app: AppHandle) -> Result<(), CommandErro
     Ok(())
 }
 
-/// 打开备份文件给恢复对话框看：包里的图库、参考组与依赖，本机已有的副本，偏好设置默认勾不勾。
+/// 打开 Kinshoko 文件（拖入、导入、欢迎页与设置页都经这里）：按根清单的包类型分派，不看扩展名。
+/// 分享包交给导入确认；其余按备份文件读，给恢复对话框看包里的图库、参考组与依赖，本机已有的副本，
+/// 偏好设置默认勾不勾。不是 Kinshoko 文件、格式太新或损坏时照备份文件的错误报告。
 #[tauri::command]
-pub async fn open_backup_file(
-    app: AppHandle,
-    path: PathBuf,
-) -> Result<BackupPackageView, CommandError> {
+pub async fn open_package(app: AppHandle, path: PathBuf) -> Result<OpenedPackage, CommandError> {
     command(move || {
+        let kind = PackageReader::open(&path).and_then(|reader| reader.kind());
+        if matches!(kind, Ok(PackageKind::Library)) {
+            return Ok(OpenedPackage::Library { path });
+        }
         let package = BackupPackage::open(&path).map_err(CommandError::from)?;
         let registry = crate::library::registered(&app)?;
         let copies = restored_copies(&registry, &groups(&app)?, package.snapshot_id());
         // 没有登记图库不等于新装：取消登记后偏好仍在，只按偏好本身判断。
         let settings_default = !crate::library::has_custom_preferences(&app)?;
-        Ok(BackupPackageView {
+        let view = BackupPackageView {
             path,
             preview: package.preview(),
             copies,
             settings_default,
+        };
+        Ok(OpenedPackage::Backup {
+            view: Box::new(view),
         })
     })
     .await
