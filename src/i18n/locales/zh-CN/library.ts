@@ -4,6 +4,7 @@ export default {
     title: "欢迎使用 Kinshoko",
     create: "新建图库",
     open: "打开图库",
+    importShare: "导入图库文件",
   },
   create: {
     title: "新建图库",

@@ -369,16 +369,33 @@ pub(super) async fn import_share_package<R: Runtime>(
             return Err(error);
         }
     };
-    let registered = verbs::transition_commit(
+    let registered = match verbs::transition_commit(
         app.clone(),
-        move |libraries| libraries.add_registration(&root),
+        {
+            let root = root.clone();
+            move |libraries| libraries.add_registration(&root)
+        },
         |app, registered| {
             app.state::<LibraryState>().release_readers();
             publish(app, AppNotice::RegistryChanged);
             Ok(registered)
         },
     )
-    .await?;
+    .await
+    {
+        Ok(registered) => registered,
+        Err(error) => {
+            // 登记失败时内容只是包里的副本：删掉半个结果，操作状态也要收尾。
+            let cleanup = root.clone();
+            let _ = blocking::command(move || {
+                remove_created_library(&cleanup);
+                Ok(())
+            })
+            .await;
+            end_operation(&operation_id);
+            return Err(error);
+        }
+    };
     let publish_worker = app.clone();
     let publish_id = registered.id.clone();
     let published = blocking::command(move || {

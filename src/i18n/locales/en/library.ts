@@ -6,6 +6,7 @@ const library: Translation<typeof zh> = {
     title: "Welcome to Kinshoko",
     create: "New library",
     open: "Open library",
+    importShare: "Import library file",
   },
   create: {
     title: "New library",
