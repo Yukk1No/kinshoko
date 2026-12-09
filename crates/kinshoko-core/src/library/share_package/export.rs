@@ -149,17 +149,19 @@ impl Library {
         let (mut content, rows) = content(self, options, catalog)?;
         let total_bytes: u64 = rows.iter().map(|row| row.size).sum();
         let total_files = rows.len() as u64;
-        // ZIP 本地头与中央目录另占少量字节；按条目数留出上限的保守估计做预检。
-        let estimated = total_bytes
-            .saturating_add(64 << 10)
-            .saturating_add(total_files.saturating_mul(1024));
-        volume.check(estimated, 0)?;
         // 清单序列化不依赖写原图的结果，先序列化并核对上限：超大清单在写原图之前拒绝。
         content.exported_at = now_ms();
         let bytes = serde_json::to_vec(&content).map_err(|e| damaged(e.to_string()))?;
         if bytes.len() as u64 > CONTENT_LIMIT {
             return Err(damaged("内容清单超过单个分享包的上限"));
         }
+        // ZIP 本地头与中央目录另占少量字节；清单按未压缩大小计入（压缩只会更小），
+        // 再按条目数留出上限的保守估计做预检。
+        let estimated = total_bytes
+            .saturating_add(bytes.len() as u64)
+            .saturating_add(64 << 10)
+            .saturating_add(total_files.saturating_mul(1024));
+        volume.check(estimated, 0)?;
         let mut done_bytes = 0u64;
         progress(ShareProgress {
             done_bytes,
