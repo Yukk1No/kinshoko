@@ -28,6 +28,12 @@ pub struct CatalogSettingsSnapshot {
     approx_migrations: Vec<CatalogApproxMigration>,
 }
 impl CatalogSettingsSnapshot {
+    /// 留下了画师自己的决定：个人近似对应、名称确认或删掉的别名。
+    pub(crate) fn has_personal_decisions(&self) -> bool {
+        !self.approx.is_empty()
+            || !self.name_confirmations.is_empty()
+            || !self.removed_aliases.is_empty()
+    }
     pub(crate) fn portable(&self) -> Self {
         let mut snapshot = self.clone();
         for migration in &mut snapshot.approx_migrations {

@@ -261,6 +261,25 @@ pub enum ErrorKind {
     BackupTargetDiskFull,
     BackupTargetWriteFailed,
     BackupLibraryNotRegistered,
+    // 单文件包（`PackageError`）；`missing` 是还差的字节数。最后一项：组缺依赖的图库。
+    NotAKinshokoFile,
+    FileNeedsUpdate,
+    FileDamaged {
+        detail: String,
+    },
+    FileNoSpace {
+        #[ts(type = "number")]
+        missing: u64,
+    },
+    FileTooLargeForDrive,
+    FileExportCancelled,
+    FileWriteFailed {
+        detail: String,
+    },
+    RestoreGroupNeedsLibrary {
+        group: String,
+        library: String,
+    },
     // 恢复后往返检查发现的问题（`RoundTripCheck`）。
     CheckLibraryProblem {
         name: String,
