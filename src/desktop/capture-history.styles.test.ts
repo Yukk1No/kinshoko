@@ -87,6 +87,15 @@ describe("截图侧栏：空态（#151 方案 A2，位置甲）", () => {
     expect(cssRule(narrow, ".capture-empty-btn")).toEqual({ width: "100%", "min-width": "0" });
   });
 
+  it("快捷键一行不撑出窄栏：改长的快捷键在键帽之间折行", () => {
+    expect(cssRule(css, ".capture-empty-shortcut")).toMatchObject({ "flex-wrap": "wrap", "max-width": "100%" });
+    expect(cssRule(css, ".capture-empty-shortcut .k-keys")).toEqual({
+      "flex-wrap": "wrap",
+      "justify-content": "center",
+      "min-width": "0",
+    });
+  });
+
   it("画卷只用颜色令牌；说明文字用共用的 .k-description，不另写字形", () => {
     const empty = css.slice(css.indexOf("/* ---- 空态"), css.indexOf("/* ---- 多选")).replace(/\/\*[\s\S]*?\*\//g, "");
     expect(empty.length).toBeGreaterThan(0);

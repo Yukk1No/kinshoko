@@ -174,8 +174,9 @@ function measure(slotWidth) {
 const PANE_HEAD = 56;
 const EMPTY_SHEETS = { initial: { width: 248, height: 720 }, narrowest: { width: 192, height: 464 } };
 
-// 用英文文案：主钮与说明都比中文长，最容易折行或撑宽。
-const EMPTY = `<div class="capture-empty">
+// 用英文文案：主钮与说明都比中文长，最容易折行或撑宽。`keys` 是快捷键的几枚键帽。
+const LONG_KEYS = ["Ctrl", "Alt", "Shift", "Super", "PrintScreen"];
+const empty = (keys) => `<div class="capture-empty">
   <svg class="capture-empty-art is-a2" viewBox="0 0 148 94" fill="none" aria-hidden="true">
     <defs>
       <clipPath id="clip"><rect x="0.5" y="0.5" width="147" height="93" rx="10" /></clipPath>
@@ -203,15 +204,15 @@ const EMPTY = `<div class="capture-empty">
   </div>
   <div class="capture-empty-action">
     <button type="button" class="k-btn is-primary capture-empty-btn"><svg width="15" height="15"></svg><span class="k-label">Capture screen</span></button>
-    <p class="k-description capture-empty-shortcut"><span>Press</span><span class="k-keys"><kbd class="k-key">F1</kbd></span><span>anytime</span></p>
+    <p class="k-description capture-empty-shortcut"><span>Press</span><span class="k-keys">${keys.map((key) => `<kbd class="k-key">${key}</kbd>`).join("")}</span><span>anytime</span></p>
   </div>
 </div>`;
 
-function measureEmpty({ width, height }) {
+function measureEmpty({ width, height }, keys = ["F1"]) {
   return dump(
     `<div class="slot" style="width: ${width}px; height: ${height}px">
     <header class="pane-head"></header>
-    <section class="capture-history">${EMPTY}</section>
+    <section class="capture-history">${empty(keys)}</section>
   </div>`,
     `
     const sheet = document.querySelector(".slot");
@@ -315,4 +316,12 @@ describe.runIf(BROWSER !== null)("capture history empty state in Chromium (#151)
       expect(m.button.right + m.ring, `${label} ring right`).toBeLessThanOrEqual(m.pane.right);
     });
   }
+
+  it("wraps a long custom shortcut between keycaps at the narrowest sheet", () => {
+    const m = measureEmpty(EMPTY_SHEETS.narrowest, LONG_KEYS);
+    expect(m.scroll.scrollWidth, "no horizontal overflow").toBeLessThanOrEqual(m.scroll.clientWidth);
+    expect(m.shortcut.left, "shortcut line inside pane").toBeGreaterThanOrEqual(m.pane.left);
+    expect(m.shortcut.right, "shortcut line inside pane").toBeLessThanOrEqual(m.pane.right);
+    expect(m.shortcut.height, "keycaps wrapped onto more than one row").toBeGreaterThan(30);
+  });
 });

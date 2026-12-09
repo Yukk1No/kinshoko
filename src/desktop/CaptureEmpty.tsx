@@ -1,12 +1,12 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Scan } from "kubai-icons-react/line";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { CAPTURE_SHORTCUT_KEY, captureShortcutMirror } from "../state/settings";
 import { Keys } from "../ui/Keys";
 import { Tip } from "../ui/Tip";
 
-/** 读到设置之前（或读不出来时）按默认的截图快捷键写。 */
+/** 读到设置之前（或读不出来时，报告一次）按默认的截图快捷键写。 */
 const DEFAULT_CAPTURE_KEY = "F1";
 
 /**
@@ -14,9 +14,11 @@ const DEFAULT_CAPTURE_KEY = "F1";
  * 下面是标题、说明、“框选屏幕”主按钮与“按 F1 随时开始”。整块在纸上 1:2 偏上居中，矮窗时空隙收到 0。
  * 画师清掉了截图快捷键时，不写键帽那一行，悬停提示也不带键。悬停或聚焦主按钮时选区亮起强调色。
  */
-export function CaptureEmpty({ onStart }: { onStart: () => void }) {
+export function CaptureEmpty({ onStart, onError }: { onStart: () => void; onError: (error: unknown) => void }) {
   const { t } = useTranslation("desktop", { keyPrefix: "history" });
-  const shortcut = useBackendMirror(captureShortcutMirror, CAPTURE_SHORTCUT_KEY).value;
+  const { value: shortcut, error } = useBackendMirror(captureShortcutMirror, CAPTURE_SHORTCUT_KEY);
+  // 读不出设置时报告一次，键帽仍按默认的写。
+  useMirrorErrorReport(error, onError);
   const captureKey = shortcut ? shortcut.accelerator : DEFAULT_CAPTURE_KEY;
   const id = useId().replace(/:/g, "");
   const clip = `${id}-clip`;

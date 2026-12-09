@@ -318,7 +318,7 @@ export function CaptureHistoryPanel({
             </div>
           )
         ) : entries.length === 0 ? (
-          <CaptureEmpty onStart={() => void startCapture().catch(reportError)} />
+          <CaptureEmpty onStart={() => void startCapture().catch(reportError)} onError={reportError} />
         ) : (
           <div className="capture-gallery" data-multi={multi || undefined}>
             {captureDays(entries).map((day) => (

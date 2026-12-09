@@ -373,10 +373,18 @@
 .capture-empty-shortcut {
   display: inline-flex;
   flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   justify-content: center;
   gap: 5px;
   text-align: center;
+}
+
+/* 改长的快捷键（如 Ctrl Alt Shift PrintScreen）在键帽之间折行，不撑出窄栏。 */
+.capture-empty-shortcut .k-keys {
+  flex-wrap: wrap;
+  justify-content: center;
+  min-width: 0;
 }
 
 .capture-empty-shortcut .k-key {

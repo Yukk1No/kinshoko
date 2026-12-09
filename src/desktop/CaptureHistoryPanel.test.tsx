@@ -100,9 +100,10 @@ describe("截图侧栏：单列画廊", () => {
     expect(tip).toBe("框选屏幕");
   });
 
-  it("设置里改了快捷键：开着的空态跟着换；读不到设置时按 F1 写", async () => {
-    ipc.settings.mockRejectedValueOnce({ code: "message", message: "读不出来" });
+  it("设置里改了快捷键：开着的空态跟着换；读不到设置时报告一次，按 F1 写", async () => {
+    ipc.settings.mockRejectedValueOnce({ code: "message", message: "设置读不出来" });
     await show([]);
+    expect(await screen.findAllByText("设置读不出来", { selector: ".k-toast-title" })).toHaveLength(1);
     const keys = () =>
       [...document.querySelectorAll(".capture-empty-shortcut kbd")].map((k) => k.textContent).join(" ");
     expect(keys()).toBe("F1");
