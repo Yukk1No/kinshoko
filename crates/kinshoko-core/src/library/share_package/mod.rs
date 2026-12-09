@@ -169,6 +169,7 @@ struct ShareContent {
     folders: Vec<ShareFolder>,
 }
 
+// 不上界面：detail 只进日志，界面只显示「图库文件已损坏」
 fn read_content(reader: &PackageReader) -> Result<(ShareContent, Vec<String>), SharePackageError> {
     if reader.kind()? != PackageKind::Library {
         return Err(PackageError::NotAPackage.into());

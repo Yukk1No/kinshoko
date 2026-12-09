@@ -38,7 +38,7 @@ fn share_round_trip_restores_live_images_folders_notes_links_rating_and_tags() {
     let (dir, library, image) = fixture();
     library
         .edit(
-            &[image.clone()],
+            std::slice::from_ref(&image),
             &[Edit::SetNote {
                 text: "手动备注".into(),
             }],
@@ -46,7 +46,10 @@ fn share_round_trip_restores_live_images_folders_notes_links_rating_and_tags() {
         .unwrap();
     let folder = library.create_folder("姿势", None).unwrap();
     library
-        .edit(&[image.clone()], &[Edit::AddToFolder { folder_id: folder }])
+        .edit(
+            std::slice::from_ref(&image),
+            &[Edit::AddToFolder { folder_id: folder }],
+        )
         .unwrap();
     let out = dir.path().join("角色参考.ksk");
     library
@@ -100,7 +103,9 @@ fn share_round_trip_restores_live_images_folders_notes_links_rating_and_tags() {
 #[test]
 fn trash_is_never_exported_and_optional_private_parts_can_be_left_out() {
     let (dir, library, image) = fixture();
-    library.edit(&[image.clone()], &[Edit::Delete]).unwrap();
+    library
+        .edit(std::slice::from_ref(&image), &[Edit::Delete])
+        .unwrap();
     let preview = library.share_export_preview().unwrap();
     assert_eq!(preview.image_count, 0);
     let out = dir.path().join("empty.ksk");
@@ -188,7 +193,7 @@ fn package_holds_only_content_and_originals_and_no_local_paths() {
     let (dir, library, image) = fixture();
     library
         .edit(
-            &[image.clone()],
+            std::slice::from_ref(&image),
             &[Edit::SetNote {
                 text: "备注".into(),
             }],

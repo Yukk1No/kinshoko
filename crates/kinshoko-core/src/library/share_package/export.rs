@@ -33,9 +33,9 @@ fn live_rows(conn: &rusqlite::Connection) -> Result<Vec<Row>, Error> {
     Ok(rows)
 }
 
-fn folders_and_members(
-    conn: &rusqlite::Connection,
-) -> Result<(Vec<ShareFolder>, HashMap<String, Vec<String>>), Error> {
+type FolderMembers = (Vec<ShareFolder>, HashMap<String, Vec<String>>);
+
+fn folders_and_members(conn: &rusqlite::Connection) -> Result<FolderMembers, Error> {
     let mut stmt = conn.prepare_cached(
         "SELECT id, name, parent_id, ord FROM folder ORDER BY parent_id, ord, created_at, id",
     )?;
@@ -151,15 +151,15 @@ impl Library {
             .saturating_add(total_files.saturating_mul(1024));
         volume.check(estimated, 0)?;
         let mut done_bytes = 0u64;
-        let mut done_files = 0u64;
         progress(ShareProgress {
             done_bytes,
             total_bytes,
-            done_files,
+            done_files: 0,
             total_files,
         })?;
         let mut writer = PackageWriter::create(out)?;
-        for (image, row) in content.images.iter_mut().zip(&rows) {
+        for (index, (image, row)) in content.images.iter_mut().zip(&rows).enumerate() {
+            let done_files = index as u64;
             let path = self.inner.root.join(&row.rel_path);
             let mut file = File::open(&path)?;
             let sha = writer.add_stored(&image.file, &mut file, row.size, &mut |n| {
@@ -174,11 +174,10 @@ impl Library {
             if sha != row.sha256 {
                 return Err(SharePackageError::OriginalChanged { path });
             }
-            done_files += 1;
             progress(ShareProgress {
                 done_bytes,
                 total_bytes,
-                done_files,
+                done_files: done_files + 1,
                 total_files,
             })?;
         }

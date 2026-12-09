@@ -89,7 +89,10 @@ pub(super) async fn pick_share_export_path<R: Runtime>(
         let dialog = dialog.set_parent(&window);
         Ok(dialog
             .set_file_name(format!("{library_name}.ksk"))
-            .add_filter("Kinshoko 图库文件", &["ksk"])
+            .add_filter(
+                crate::ui_text::text(crate::ui_text::Text::FilterSharePackage),
+                &["ksk"],
+            )
             .blocking_save_file()
             .and_then(|p| p.into_path().ok()))
     })
@@ -202,7 +205,10 @@ pub(super) async fn pick_share_package_path<R: Runtime>(
         #[cfg(any(windows, target_os = "macos"))]
         let dialog = dialog.set_parent(&window);
         Ok(dialog
-            .add_filter("Kinshoko 图库文件", &["ksk"])
+            .add_filter(
+                crate::ui_text::text(crate::ui_text::Text::FilterSharePackage),
+                &["ksk"],
+            )
             .blocking_pick_file()
             .and_then(|p| p.into_path().ok()))
     })

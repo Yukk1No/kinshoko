@@ -21,7 +21,7 @@ import {
   section,
   settle,
   show,
-} from "./SidebarMenus.fixture";
+} from "./SidebarMenus.fixtures";
 
 it("图库标题：右键与 ⋯ 是同一组菜单项；未连接时多出“重新连接”", async () => {
   const offline = forest();

@@ -35,6 +35,7 @@ impl io::Write for HashWriter {
     }
 }
 
+// 不上界面：detail 只进日志，界面只显示「图库文件已损坏」
 fn verify_originals(
     reader: &PackageReader,
     content: &ShareContent,
@@ -67,6 +68,7 @@ fn verify_originals(
     Ok(())
 }
 
+// 不上界面：detail 只进日志，界面只显示「图库文件已损坏」
 fn create_folders(
     library: &Library,
     content: &ShareContent,
