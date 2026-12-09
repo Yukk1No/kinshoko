@@ -325,10 +325,20 @@ pub(super) async fn import_share_package<R: Runtime>(
     let root = parent.join(&name);
     let blocking = blocking::command(move || {
         // 目标盘可能是慢速网络盘：占用检查也要进 blocking 线程。
-        if root.exists() {
-            return Err(CommandError::from(DeviceLibraryError::Library(
-                kinshoko_core::library::Error::NotEmpty(root),
-            )));
+        // create_dir 原子占位：文件夹已存在就是别人（或上一次）的，不能清；
+        // 占位成功之后，失败清理只清自己占下的目录。
+        match std::fs::create_dir(&root) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(CommandError::from(DeviceLibraryError::Library(
+                    kinshoko_core::library::Error::NotEmpty(root),
+                )));
+            }
+            Err(error) => {
+                return Err(CommandError::from(DeviceLibraryError::Library(
+                    kinshoko_core::library::Error::from(error),
+                )));
+            }
         }
         let catalog = super::content_definitions(&worker)?;
         // 建库失败也会留下半个文件夹：一并清掉，不然修好问题后重试会被占用检查挡住。
