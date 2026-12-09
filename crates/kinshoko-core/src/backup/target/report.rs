@@ -18,6 +18,15 @@ pub enum BackupError {
     TargetWrite(std::io::Error),
     Library(library::Error),
     Group(GroupError),
+    /// 读写单文件包失败（损坏、需要更新、空间不够、取消等）。
+    Package(crate::package::PackageError),
+    /// 导出备份包时有分项问题（库读不到、原图变了等），没有发布。
+    Problems(Vec<BackupProblem>),
+    /// 只恢复一部分时，选了参考组 `group`，却没选它依赖、快照里也有的图库 `library`。
+    GroupNeedsLibrary {
+        group: String,
+        library: String,
+    },
 }
 
 // 不上界面：交给界面与写进备份计划时都转成错误代码（error_projection），Display 只进日志
@@ -36,6 +45,20 @@ impl std::fmt::Display for BackupError {
             BackupError::TargetWrite(e) => write!(f, "写入备份目标失败：{e}"),
             BackupError::Library(e) => e.fmt(f),
             BackupError::Group(e) => e.fmt(f),
+            BackupError::Package(e) => e.fmt(f),
+            BackupError::GroupNeedsLibrary { group, library } => {
+                write!(f, "参考组“{group}”还需要图库“{library}”")
+            }
+            BackupError::Problems(problems) => {
+                f.write_str("备份文件没有导出：")?;
+                for (i, p) in problems.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str("；")?;
+                    }
+                    p.fmt(f)?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -154,6 +177,12 @@ impl From<std::io::Error> for BackupError {
 impl From<library::Error> for BackupError {
     fn from(e: library::Error) -> Self {
         BackupError::Library(e)
+    }
+}
+
+impl From<crate::package::PackageError> for BackupError {
+    fn from(e: crate::package::PackageError) -> Self {
+        BackupError::Package(e)
     }
 }
 

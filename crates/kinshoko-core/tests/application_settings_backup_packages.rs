@@ -99,3 +99,62 @@ fn restored_external_ownership_does_not_change_when_two_portable_identities_shar
         "explicit external ownership is configuration, not alphabetical tag order"
     );
 }
+
+#[test]
+fn custom_preferences_count_name_preferences_and_changed_tag_groups() {
+    use kinshoko_core::tag_catalog::CatalogGroupEdit;
+    let dir = tempfile::tempdir().unwrap();
+    let (library, _image) = tagged(dir.path());
+    let settings = AppSettings::open(&dir.path().join("config")).unwrap();
+    let custom = |catalog: &TagCatalog| {
+        ApplicationSettingsBackup::has_custom_preferences(&settings, catalog).unwrap()
+    };
+    let fresh = |name: &str| {
+        let mut catalog = TagCatalog::open(&dir.path().join(name)).unwrap();
+        catalog.synchronize(&library).unwrap();
+        catalog.ensure_preset_groups(false).unwrap();
+        catalog
+    };
+
+    assert!(!custom(
+        &TagCatalog::open(&dir.path().join("never-preset")).unwrap()
+    ));
+    let untouched = fresh("untouched");
+    assert!(!custom(&untouched), "only the untouched preset groups");
+
+    let mut renamed = fresh("renamed");
+    let vocabulary = renamed.search_vocabulary(&library).unwrap();
+    let preset = renamed.group_definitions().unwrap()[0].id.clone();
+    renamed
+        .edit_group(
+            &CatalogGroupEdit::Rename {
+                group_id: preset.clone(),
+                name: "头发".into(),
+            },
+            &vocabulary,
+        )
+        .unwrap();
+    assert!(custom(&renamed), "a renamed preset group");
+
+    let mut deleted = fresh("deleted");
+    for group in deleted.group_definitions().unwrap() {
+        deleted
+            .edit_group(
+                &CatalogGroupEdit::Delete { group_id: group.id },
+                &vocabulary,
+            )
+            .unwrap();
+    }
+    assert!(custom(&deleted), "deleted preset groups");
+
+    let mut created = fresh("created");
+    created.create_group("场景", None).unwrap();
+    assert!(custom(&created), "a group of the artist's own");
+
+    let mut named = fresh("named");
+    let tag = named.inspect().unwrap().tags[0].clone();
+    named
+        .set_name_preference(&tag.id, &tag.default_names[0])
+        .unwrap();
+    assert!(custom(&named), "an explicit name preference");
+}

@@ -28,6 +28,46 @@ pub struct CatalogSettingsSnapshot {
     approx_migrations: Vec<CatalogApproxMigration>,
 }
 impl CatalogSettingsSnapshot {
+    /// 留下了画师自己的决定：名称偏好、个人近似对应、名称确认、删掉的别名，或改动过的标签分组
+    /// （新安装只有原样的预置分组，或还没预置）。
+    pub(crate) fn has_personal_decisions(&self) -> bool {
+        !self.approx.is_empty()
+            || !self.name_confirmations.is_empty()
+            || !self.removed_aliases.is_empty()
+            || !self.adopted.is_empty()
+            || self.tags.iter().any(|t| !t.name_preferences.is_empty())
+            || !self.group_migrations.is_empty()
+            || !(self.groups.is_empty() && self.presets.is_empty() || self.untouched_presets())
+    }
+    /// 分组正是预置时的“发色”“瞳色”，名字与成员都没改。
+    fn untouched_presets(&self) -> bool {
+        let externals = |members: &[String]| -> Option<Vec<&str>> {
+            members
+                .iter()
+                .map(|id| {
+                    let tag = self.tags.iter().find(|t| &t.id == id)?;
+                    let external = tag.external.iter().find(|e| e.vocabulary == "danbooru")?;
+                    Some(external.name.as_str())
+                })
+                .collect()
+        };
+        let presets = super::preset::preset_members();
+        self.groups.len() == presets.len()
+            && self
+                .groups
+                .iter()
+                .zip(presets)
+                .enumerate()
+                .all(|(i, (group, members))| {
+                    let named = crate::interface_lang::SUPPORTED.iter().any(|lang| {
+                        crate::written_names::preset_group_names(lang)[i] == group.name
+                    });
+                    named
+                        && group.namespace.is_none()
+                        && group.sources.is_empty()
+                        && externals(&group.members).as_deref() == Some(members)
+                })
+    }
     pub(crate) fn portable(&self) -> Self {
         let mut snapshot = self.clone();
         for migration in &mut snapshot.approx_migrations {

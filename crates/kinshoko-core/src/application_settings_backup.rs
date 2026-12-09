@@ -16,6 +16,19 @@ use std::sync::Mutex;
 use ts_rs::TS;
 const FORMAT: &str = "kinshoko-application-settings";
 const JOURNAL: &str = "application-settings-restore.json";
+/// 偏好设置里的界面状态与本机记录，判断“改没改过偏好”时不算。
+const INTERFACE_STATE: &[&str] = &[
+    "version",
+    "inspectorWidth",
+    "inspectorOpen",
+    "wallDensity",
+    "runLog",
+    "usageLog",
+    "updateChannel",
+    "taggingModel",
+    "taggingDevice",
+    "autostart",
+];
 static RESTORE_GATE: Mutex<()> = Mutex::new(());
 
 /// 程序设置备份、读取与恢复失败的原因。交给界面时转成错误代码；`Display` 是日志里的中文说明。
@@ -226,6 +239,25 @@ impl ApplicationSettingsBackup {
         {
             return Err(SettingsBackupError::Extension);
         }
+        write(path, &Self::portable_package(settings, catalog)?)
+    }
+    /// 与 [`Self::export`] 同一格式的偏好设置包字节，供备份包内嵌（ADR 0019）。调用方持有设置与
+    /// 统一标签目录的锁。
+    pub fn export_bytes(
+        settings: &AppSettings,
+        catalog: &TagCatalog,
+    ) -> Result<Vec<u8>, SettingsBackupError> {
+        let _gate = RESTORE_GATE.lock().unwrap_or_else(|e| e.into_inner());
+        if catalog.directory().join(JOURNAL).exists() {
+            return Err(SettingsBackupError::RestoreUnfinished);
+        }
+        serde_json::to_vec_pretty(&Self::portable_package(settings, catalog)?)
+            .map_err(SettingsBackupError::Encode)
+    }
+    fn portable_package(
+        settings: &AppSettings,
+        catalog: &TagCatalog,
+    ) -> Result<Package, SettingsBackupError> {
         let package = Package {
             format: FORMAT.into(),
             version: 1,
@@ -233,7 +265,30 @@ impl ApplicationSettingsBackup {
             catalog: catalog.settings_snapshot()?.portable(),
         };
         package.validate()?;
-        write(path, &package)
+        Ok(package)
+    }
+    /// 本机的偏好和新安装时不一样：改过快捷键、安全模式或标签显示等设置，或在统一标签目录里
+    /// 留下了个人决定（近似对应、名称确认、删掉的别名）。窗口大小、面板开合这类界面状态不算。
+    /// 从备份恢复时据此决定偏好设置默认勾不勾（ADR 0019）。
+    pub fn has_custom_preferences(
+        settings: &AppSettings,
+        catalog: &TagCatalog,
+    ) -> Result<bool, SettingsBackupError> {
+        let portable =
+            |snapshot: &SettingsSnapshot| -> Result<serde_json::Value, SettingsBackupError> {
+                let mut value = serde_json::to_value(snapshot.complete_portable())
+                    .map_err(SettingsBackupError::Encode)?;
+                if let Some(map) = value.as_object_mut() {
+                    for key in INTERFACE_STATE {
+                        map.remove(*key);
+                    }
+                }
+                Ok(value)
+            };
+        Ok(
+            portable(&settings.snapshot())? != portable(&SettingsSnapshot::default())?
+                || catalog.settings_snapshot()?.has_personal_decisions(),
+        )
     }
     pub fn restore(
         settings: &mut AppSettings,

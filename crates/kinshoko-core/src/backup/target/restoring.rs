@@ -15,7 +15,7 @@ impl BackupTarget {
         groups: &ReferenceGroups,
         at: Stamp,
     ) -> Result<RestoreReport, BackupError> {
-        restore_from(self, snapshot_id, into, groups, at, None)
+        restore_from(self, snapshot_id, into, groups, at, None, None)
     }
 
     /// Validate against the current complete application definitions before publishing content.
@@ -28,7 +28,29 @@ impl BackupTarget {
         at: Stamp,
         catalog: &crate::tag_catalog::CatalogInspection,
     ) -> Result<RestoreReport, BackupError> {
-        restore_from(self, snapshot_id, into, groups, at, Some(catalog))
+        restore_from(self, snapshot_id, into, groups, at, Some(catalog), None)
+    }
+}
+
+/// 只恢复快照里的一部分：选中的图库与参考组（原身份），以及画师给恢复出的图库改的名字
+/// （原身份 → 名字；没给的按默认名）。参考组依赖的、包里也有的图库必须一起选上，否则整次
+/// 恢复不做（[`BackupError::GroupNeedsLibrary`]）：不把组静默连回别处。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RestoreSelection {
+    pub libraries: Vec<String>,
+    pub groups: Vec<String>,
+    #[serde(default)]
+    pub names: HashMap<String, String>,
+}
+
+impl RestoreSelection {
+    fn apply(&self, manifest: &mut Manifest) {
+        manifest
+            .libraries
+            .retain(|l| self.libraries.contains(&l.id));
+        manifest.groups.retain(|g| self.groups.contains(&g.id));
     }
 }
 
@@ -58,10 +80,15 @@ pub(super) fn restore_from(
     groups: &ReferenceGroups,
     at: Stamp,
     catalog: Option<&crate::tag_catalog::CatalogInspection>,
+    selection: Option<&RestoreSelection>,
 ) -> Result<RestoreReport, BackupError> {
     let _gate = crate::backup::restore::lock();
     crate::backup::restore::recover(groups)?;
-    let manifest = source.manifest(snapshot_id)?;
+    let whole = source.manifest(snapshot_id)?;
+    let mut manifest = whole.clone();
+    if let Some(selection) = selection {
+        selection.apply(&mut manifest);
+    }
     // 先核对快照本身，有问题就不动本设备。
     check_originals(source, &manifest)?;
 
@@ -116,10 +143,23 @@ pub(super) fn restore_from(
                 }
                 .into());
             }
-            group_bytes.push((g, bytes));
-            group_captures.push(group_captures::load(g, |rel| {
+            let captures = group_captures::load(g, |rel| {
                 source.snapshot_file(snapshot_id, rel, GROUP_FILE_LIMIT)
-            })?);
+            })?;
+            // 只恢复一部分时，组依赖的库在快照里却没选上：不恢复成连着别处的残缺组。
+            if selection.is_some()
+                && let Some(missing) = ReferenceGroups::snapshot_libraries(&bytes)?
+                    .into_iter()
+                    .filter_map(|id| whole.libraries.iter().find(|l| l.id == id))
+                    .find(|l| !manifest.libraries.iter().any(|m| m.id == l.id))
+            {
+                return Err(BackupError::GroupNeedsLibrary {
+                    group: g.name.clone(),
+                    library: missing.name.clone(),
+                });
+            }
+            group_bytes.push((g, bytes));
+            group_captures.push(captures);
         }
 
         let mut mapping: HashMap<String, String> = HashMap::new();
@@ -128,9 +168,20 @@ pub(super) fn restore_from(
         fs::create_dir(&library_staging)?;
         for (lib, database) in manifest.libraries.iter().zip(&databases) {
             let lang = crate::interface_lang::current();
-            let dir_name = |n| {
-                crate::written_names::restored_library_dir(lang, &lib.name, &at.local_date(), n)
+            let chosen = selection
+                .and_then(|s| s.names.get(&lib.id))
+                .map(|n| n.trim())
+                .filter(|n| !n.is_empty());
+            let dir_name = |n: Option<usize>| match chosen {
+                Some(name) => crate::written_names::chosen_library_dir(name, n),
+                None => {
+                    crate::written_names::restored_library_dir(lang, &lib.name, &at.local_date(), n)
+                }
             };
+            let library_name = chosen.map_or_else(
+                || crate::written_names::restored_library_name(lang, &lib.name),
+                str::to_string,
+            );
             let (dest, stage) = reserve_library_dir(into, &library_staging, dir_name)?;
             let provenance = RestoreProvenance {
                 old_library_id: lib.id.clone(),
@@ -140,7 +191,7 @@ pub(super) fn restore_from(
             let mut info = Library::restore_at(
                 database,
                 &stage,
-                &crate::written_names::restored_library_name(lang, &lib.name),
+                &library_name,
                 &provenance,
                 &mut |file, target| source.fetch_original(file, target),
             )?;

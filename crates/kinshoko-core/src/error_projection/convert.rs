@@ -145,8 +145,12 @@ project_error!(BackupError as E {
     detail { Io => BackupIo }
     boxed_cause { Incomplete => SnapshotIncomplete }
     path { TargetUnavailable => BackupTargetUnavailable }
-    forward { Library, Group }
+    forward { Library, Group, Package }
     map {
+        E::GroupNeedsLibrary { group, library } => Self::RestoreGroupNeedsLibrary { group, library },
+        E::Problems(problems) => Self::BackupProblems {
+            problems: problems.into_iter().map(|p| p.kind).collect(),
+        },
         E::TargetWrite(error) => {
             if error.kind() == std::io::ErrorKind::StorageFull {
                 Self::BackupTargetDiskFull
@@ -156,6 +160,31 @@ project_error!(BackupError as E {
         }
     }
 });
+
+impl From<crate::package::PackageError> for ErrorKind {
+    fn from(error: crate::package::PackageError) -> Self {
+        use crate::package::PackageError as E;
+        match error {
+            E::NotAPackage => Self::NotAKinshokoFile,
+            E::NeedsUpdate => Self::FileNeedsUpdate,
+            E::Damaged(detail) => Self::FileDamaged { detail },
+            E::NoSpace { needed, free } => Self::FileNoSpace {
+                missing: needed.saturating_sub(free),
+            },
+            E::TooLargeForVolume { .. } => Self::FileTooLargeForDrive,
+            E::Cancelled => Self::FileExportCancelled,
+            E::Write(error) if error.kind() == std::io::ErrorKind::StorageFull => {
+                Self::BackupTargetDiskFull
+            }
+            E::Write(error) => Self::FileWriteFailed {
+                detail: error.to_string(),
+            },
+            E::Io(error) => Self::BackupIo {
+                detail: error.to_string(),
+            },
+        }
+    }
+}
 
 project_error!(StoreProblem as E {
     unit { Changed => BackupOriginalChanged } detail { Unreadable => BackupOriginalUnreadable }

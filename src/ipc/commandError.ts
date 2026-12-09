@@ -2,6 +2,7 @@
 // 判断错误种类一律按 `code`，不比较文字。
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { i18n } from "../i18n/instance";
+import { formatBytes } from "../i18n/format";
 import type { CommandError } from "../bindings/CommandError";
 import type { UnavailableReason } from "../bindings/UnavailableReason";
 import type { HotkeyFailure } from "../bindings/HotkeyFailure";
@@ -106,6 +107,8 @@ export function describeCommandError(error: CommandError): string {
       return t("shortcutUnavailable", { reason: hotkeyFailureText(error.reason) });
     case "backupProblems":
       return describeBackupProblems(error.problems);
+    case "fileNoSpace":
+      return t("fileNoSpace", { missing: formatBytes(error.missing) });
     case "checkTableMismatch":
       return t(error.sameContent ? "checkTableRowCount" : "checkTableMismatch", {
         table: error.table,

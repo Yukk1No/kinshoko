@@ -2,6 +2,8 @@
 //! [`ZippedBackupFolder`]）。恢复流程只经 [`SnapshotSource`] 读取，两种来源共用同一套核对、
 //! 暂存、发布与回退。
 
+use super::package::BackupPackage;
+use super::restoring::RestoreSelection;
 use super::zipped::ZippedBackupFolder;
 use super::*;
 
@@ -139,44 +141,46 @@ pub(super) fn too_large() -> std::io::Error {
 
 /// 来源里的完整快照，新的在前。
 fn summaries(source: &dyn SnapshotSource) -> Result<Vec<SnapshotSummary>, BackupError> {
-    let mut out: Vec<SnapshotSummary> = source
-        .manifests()?
-        .into_iter()
-        .map(|m| SnapshotSummary {
-            libraries: m
-                .libraries
-                .iter()
-                .map(|l| ScopeItem {
-                    id: l.id.clone(),
-                    name: l.name.clone(),
-                })
-                .collect(),
-            groups: m
-                .groups
-                .iter()
-                .map(|g| ScopeItem {
-                    id: g.id.clone(),
-                    name: g.name.clone(),
-                })
-                .collect(),
-            skipped: m.skipped,
-            created_at: m.created_at,
-            id: m.id,
-        })
-        .collect();
+    let mut out: Vec<SnapshotSummary> = source.manifests()?.iter().map(summary).collect();
     out.sort_by_key(|s| std::cmp::Reverse(s.created_at.unix_ms));
     Ok(out)
 }
 
-/// 画师选来恢复的备份：备份目标文件夹（或其中的位置），或手动压成 ZIP 的备份文件夹。
+pub(super) fn summary(m: &Manifest) -> SnapshotSummary {
+    SnapshotSummary {
+        libraries: m
+            .libraries
+            .iter()
+            .map(|l| ScopeItem {
+                id: l.id.clone(),
+                name: l.name.clone(),
+            })
+            .collect(),
+        groups: m
+            .groups
+            .iter()
+            .map(|g| ScopeItem {
+                id: g.id.clone(),
+                name: g.name.clone(),
+            })
+            .collect(),
+        skipped: m.skipped.clone(),
+        created_at: m.created_at,
+        id: m.id.clone(),
+    }
+}
+
+/// 画师选来恢复的备份：备份目标文件夹（或其中的位置）、备份包，或手动压成 ZIP 的备份文件夹。
 pub enum BackupSource {
     Folder(BackupTarget),
+    Package(Box<BackupPackage>),
     Zipped(ZippedBackupFolder),
 }
 
 impl BackupSource {
-    /// 按内容认出 `path` 是哪种备份；文件按 ZIP 读，不看扩展名。
-    /// 选择日期文件夹时只读取该日期，原图区仍从上级备份读取。
+    /// 按内容认出 `path` 是哪种备份；文件按 ZIP 读，不看扩展名。不是备份时是
+    /// [`RestoreProblem::NotABackup`]。选择日期文件夹时只读取该日期，原图区仍从上级备份读取。
+    /// 有根清单的单文件包只按包读：版本更新或类型不对时就此报错，不再当成手动压缩的备份文件夹去猜。
     pub fn open(path: &Path) -> Result<BackupSource, BackupError> {
         if path.is_dir() {
             let Some(dir) = target_of(path) else {
@@ -193,12 +197,18 @@ impl BackupSource {
             }
             return Ok(BackupSource::Folder(target));
         }
+        match BackupPackage::open(path) {
+            Ok(package) => return Ok(BackupSource::Package(Box::new(package))),
+            Err(BackupError::Package(crate::package::PackageError::NotAPackage)) => {}
+            Err(error) => return Err(error),
+        }
         ZippedBackupFolder::open(path).map(BackupSource::Zipped)
     }
 
     fn inner(&self) -> &dyn SnapshotSource {
         match self {
             BackupSource::Folder(target) => target,
+            BackupSource::Package(package) => package.as_ref(),
             BackupSource::Zipped(zipped) => zipped,
         }
     }
@@ -216,7 +226,7 @@ impl BackupSource {
         groups: &ReferenceGroups,
         at: Stamp,
     ) -> Result<RestoreReport, BackupError> {
-        restoring::restore_from(self.inner(), snapshot_id, into, groups, at, None)
+        restoring::restore_from(self.inner(), snapshot_id, into, groups, at, None, None)
     }
 
     /// 与 [`BackupTarget::restore_with_catalog`] 相同，从这个来源的快照 `snapshot_id` 恢复。
@@ -228,7 +238,37 @@ impl BackupSource {
         at: Stamp,
         catalog: &crate::tag_catalog::CatalogInspection,
     ) -> Result<RestoreReport, BackupError> {
-        restoring::restore_from(self.inner(), snapshot_id, into, groups, at, Some(catalog))
+        restoring::restore_from(
+            self.inner(),
+            snapshot_id,
+            into,
+            groups,
+            at,
+            Some(catalog),
+            None,
+        )
+    }
+
+    /// 只恢复 `selection` 选中的图库与参考组（见 [`RestoreSelection`]），其余同
+    /// [`BackupSource::restore_with_catalog`]。
+    pub fn restore_selected(
+        &self,
+        snapshot_id: &str,
+        into: &Path,
+        groups: &ReferenceGroups,
+        at: Stamp,
+        catalog: Option<&crate::tag_catalog::CatalogInspection>,
+        selection: &RestoreSelection,
+    ) -> Result<RestoreReport, BackupError> {
+        restoring::restore_from(
+            self.inner(),
+            snapshot_id,
+            into,
+            groups,
+            at,
+            catalog,
+            Some(selection),
+        )
     }
 }
 
@@ -240,4 +280,57 @@ fn selected_snapshot_name<'a>(path: &'a Path, target: &Path) -> Option<&'a OsStr
         return None;
     }
     components.next().map(|name| name.as_os_str())
+}
+
+/// 本设备上已经从恢复点 `snapshot_id` 恢复出的副本。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RestoredCopies {
+    /// 恢复出的图库（现在的身份与名称）。
+    pub libraries: Vec<ScopeItem>,
+    /// 恢复出的参考组（现在的身份与名称）。
+    pub groups: Vec<ScopeItem>,
+}
+
+impl RestoredCopies {
+    pub fn is_empty(&self) -> bool {
+        self.libraries.is_empty() && self.groups.is_empty()
+    }
+}
+
+/// 找出本设备上已经从恢复点 `snapshot_id` 恢复出的图库与参考组：按图库记下的恢复来源与参考组的
+/// `restoredFrom`。读不了的图库或参考组跳过（没插的盘不算重复）。
+pub fn restored_copies(
+    libraries: &[crate::RegisteredLibrary],
+    groups: &ReferenceGroups,
+    snapshot_id: &str,
+) -> RestoredCopies {
+    let libraries = libraries
+        .iter()
+        .filter(|reg| {
+            Library::restore_provenance_at(&reg.root, &reg.id)
+                .is_ok_and(|p| p.iter().any(|p| p.backup_id == snapshot_id))
+        })
+        .map(|reg| ScopeItem {
+            id: reg.id.clone(),
+            name: reg.name.clone(),
+        })
+        .collect();
+    let groups = groups
+        .list()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|summary| groups.get(&summary.id).ok())
+        .filter(|g| {
+            g.restored_from
+                .as_ref()
+                .is_some_and(|from| from.backup_id == snapshot_id)
+        })
+        .map(|g| ScopeItem {
+            id: g.id.clone(),
+            name: g.name.clone(),
+        })
+        .collect();
+    RestoredCopies { libraries, groups }
 }

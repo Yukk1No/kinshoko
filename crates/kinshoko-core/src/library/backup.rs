@@ -241,6 +241,35 @@ impl Library {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// 位置 `root` 上的资料库的恢复来源（只读，不升级、不对账）；旧库没有这张表时为空。
+    pub fn restore_provenance_at(
+        root: &Path,
+        expected_id: &str,
+    ) -> Result<Vec<RestoreProvenance>, Error> {
+        checked_info(root, expected_id)?;
+        let conn = store::inspect_db(&root.join(DB_FILE))?;
+        let present: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='restore_provenance')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !present {
+            return Ok(Vec::new());
+        }
+        let mut stmt = conn.prepare(
+            "SELECT old_library_id, backup_id, restored_at FROM restore_provenance
+             ORDER BY restored_at, rowid",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(RestoreProvenance {
+                old_library_id: r.get(0)?,
+                backup_id: r.get(1)?,
+                restored_at: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// 依赖清单（只读，不升级、不对账）：数据库大小与引用的全部原文件。
     pub fn dependencies_at(root: &Path, expected_id: &str) -> Result<LibraryDependencies, Error> {
         let library = checked_info(root, expected_id)?;

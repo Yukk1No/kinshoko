@@ -33,7 +33,40 @@ pub(crate) fn restored_library_dir(lang: &str, name: &str, date: &str, n: Option
     if let Some(n) = n {
         suffix.push_str(&format!(" {n}"));
     }
-    let budget = MAX_DIR_NAME_UNITS - dir_name_units(&suffix);
+    fit_dir_name(name, &suffix)
+}
+
+/// 画师给恢复出的资料库起的文件夹名；`n` 是同名时附加的序号。连同序号不超过文件夹名的长度上限，
+/// 名称本身（写进资料库的）不截。
+pub(crate) fn chosen_library_dir(name: &str, n: Option<usize>) -> String {
+    fit_dir_name(name, &n.map_or_else(String::new, |n| format!(" {n}")))
+}
+
+/// Windows 保留的设备名（`CON`、`AUX`、`COM1` 等，带不带扩展名都算）前面加 `_`，其余原样返回。
+pub(crate) fn escape_reserved_name(name: &str) -> String {
+    let device = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let numbered = |prefix: &str| {
+        device
+            .strip_prefix(prefix)
+            .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit() && n != "0")
+    };
+    if matches!(device.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || numbered("COM")
+        || numbered("LPT")
+    {
+        format!("_{name}")
+    } else {
+        name.to_owned()
+    }
+}
+
+/// `name` 截到加上 `suffix` 后仍在文件夹名上限内。
+fn fit_dir_name(name: &str, suffix: &str) -> String {
+    let budget = MAX_DIR_NAME_UNITS - dir_name_units(suffix);
     let name = if dir_name_units(name) > budget {
         let end = name
             .char_indices()
@@ -155,6 +188,28 @@ mod tests {
                     )
                 );
             }
+        }
+    }
+
+    #[test]
+    fn reserved_device_names_are_escaped() {
+        for name in ["AUX", "con", "Nul.ksk", "COM1", "lpt9"] {
+            assert_eq!(escape_reserved_name(name), format!("_{name}"));
+        }
+        for name in ["AUXILIARY", "COM0", "COM10", "场景参考", "CONTE"] {
+            assert_eq!(escape_reserved_name(name), name);
+        }
+    }
+
+    #[test]
+    fn a_chosen_folder_name_leaves_room_for_its_number() {
+        let long = "画".repeat(MAX_DIR_NAME_UNITS);
+        assert_eq!(chosen_library_dir("场景参考", None), "场景参考");
+        assert_eq!(chosen_library_dir("场景参考", Some(2)), "场景参考 2");
+        for n in [None, Some(2), Some(10)] {
+            let folder = chosen_library_dir(&long, n);
+            assert!(dir_name_units(&folder) <= MAX_DIR_NAME_UNITS, "{n:?}");
+            assert_eq!(folder.ends_with(" 10"), n == Some(10));
         }
     }
 

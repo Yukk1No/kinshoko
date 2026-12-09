@@ -29,6 +29,8 @@ mod backup_duplicate_names;
 mod backup_eagle;
 #[path = "backup_import.rs"]
 mod backup_import;
+#[path = "backup_package.rs"]
+mod backup_package;
 #[path = "backup_plan.rs"]
 mod backup_plan;
 #[path = "backup_restore.rs"]

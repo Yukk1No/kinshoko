@@ -108,11 +108,12 @@ impl ErrorKind {
                 ClipboardFormatUnavailable, ImportTargetUnavailable, TaggingNoGpu, TaggingGpuUnreliable,
                 TaggingVramShort, TaggingRamShort, TaggingNoModel, TaggingDeviceLost,
             ],
-            Cancelled false => [ImportCancelled, DownloadStopped],
+            Cancelled false => [ImportCancelled, DownloadStopped, FileExportCancelled],
             Io false => [
                 TagDefinitionsNotSaved, Io, Database, Registry, CatalogIo, CatalogStorage, GroupIo,
                 BackupIo, ManifestUnreadable, SnapshotGroupUnreadable, BackupLibraryUnreadable,
-                BackupOriginalUnreadable, BackupTargetDiskFull, BackupTargetWriteFailed,
+                BackupOriginalUnreadable, BackupTargetDiskFull, BackupTargetWriteFailed, FileNoSpace,
+                FileTooLargeForDrive, FileWriteFailed,
                 CheckLibraryUnreadable, CheckMemberUnreadable, CheckOriginalUnreadable, SettingsIo,
                 SettingsBackupUnreadable, UiScaleIo, SubscriptionStore, InterfaceLanguageIo,
                 CaptureIo, CaptureSave, ClearRunLogFailed, DiagnosticsSaveFailed, OpenExplorerFailed,
@@ -134,6 +135,7 @@ impl ErrorKind {
                 CopyPrepareFailed, PackageImportStopped, ImportItemCrashed, TaggingStartFailed, TaggingCrashed,
             ],
             Validation false => [
+                NotAKinshokoFile, FileNeedsUpdate, FileDamaged, RestoreGroupNeedsLibrary,
                 InvalidLibraryName, NotEmpty, NotALibrary, FolderCycle, InvalidCursor, InvalidDisplaySize,
                 InvalidTagName, AmbiguousTag, DuplicateTagName, ExternalTaken, SameTag, EagleLocationTaken,
                 PackageImageUnsupported, NamespaceGroup, NotInTrash, ImageDecode, Undecodable, CatalogData,

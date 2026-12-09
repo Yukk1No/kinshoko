@@ -35,6 +35,11 @@ const PRESET_EYES: &[&str] = &[
 ];
 const PRESET_KEY: &str = "groups-v1";
 
+/// 预置的两个分组（发色、瞳色）各自的成员，按预置时的顺序。
+pub(crate) fn preset_members() -> [&'static [&'static str]; 2] {
+    [PRESET_HAIR, PRESET_EYES]
+}
+
 /// 预置分组的成员标签（外部名称）：没有资料库带它们时，界面也要列出。
 pub(crate) fn is_preset_member(external: &str) -> bool {
     PRESET_HAIR.contains(&external) || PRESET_EYES.contains(&external)

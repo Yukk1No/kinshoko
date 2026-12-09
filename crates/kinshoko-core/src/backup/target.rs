@@ -28,14 +28,23 @@ use crate::reference_groups::{self, GroupError, ReferenceGroups, RestoredFrom};
 
 mod files;
 mod group_captures;
+mod package;
 mod prune;
 mod report;
 mod restoring;
+mod snapshot;
 mod source;
 mod zipped;
 
+use snapshot::{manifest_library, prepare_snapshot};
+
+pub use package::{
+    BackupPackage, GroupLibraries, PackageExport, PackageExportReport, PackagePreview,
+    export_backup_package,
+};
 pub use report::*;
-pub use source::BackupSource;
+pub use restoring::RestoreSelection;
+pub use source::{BackupSource, RestoredCopies, restored_copies};
 pub use zipped::{ZippedBackupFolder, is_zipped_backup_folder};
 
 pub(crate) use files::StoreProblem;
@@ -299,117 +308,16 @@ impl BackupTarget {
             skipped: Vec::new(),
         };
 
-        // 先固定组引用，再取库快照。复制期间保存的新成员不混入本次备份。
-        let groups_dir = work.join("groups");
-        fs::create_dir_all(&groups_dir).map_err(BackupError::TargetWrite)?;
-        for g in &scope.groups {
-            match sources.groups.snapshot(&g.id) {
-                Ok(bytes) => {
-                    let libraries = match ReferenceGroups::snapshot_libraries(&bytes) {
-                        Ok(libraries) => libraries,
-                        Err(e) => {
-                            report.problems.push(group_backup_problem(&g.name, e));
-                            continue;
-                        }
-                    };
-                    if libraries.iter().any(|id| {
-                        !scope.libraries.iter().any(|l| &l.id == id)
-                            && !scope.uncovered.iter().any(|u| {
-                                matches!(u,
-                                Uncovered::Library { group, library_id, .. }
-                                    if group.id == g.id && library_id == id)
-                            })
-                    }) {
-                        report.problems.push(BackupProblem::new(
-                            ErrorKind::BackupGroupNewLibrary {
-                                name: g.name.clone(),
-                            },
-                            format!(
-                                "参考组“{}”有新的资料库引用，请重新计算备份范围后重试",
-                                g.name
-                            ),
-                        ));
-                        continue;
-                    }
-                    let captures =
-                        match group_captures::save(sources.groups, &g.id, &bytes, &groups_dir) {
-                            Ok(captures) => captures,
-                            Err(e) => {
-                                report.problems.push(group_backup_problem(&g.name, e));
-                                continue;
-                            }
-                        };
-                    write_synced(&groups_dir.join(format!("{}.json", g.id)), &bytes)
-                        .map_err(BackupError::TargetWrite)?;
-                    manifest.groups.push(ManifestGroup {
-                        id: g.id.clone(),
-                        name: g.name.clone(),
-                        sha256: sha256(&bytes),
-                        captures,
-                    });
-                }
-                Err(e) => report.problems.push(group_backup_problem(&g.name, e)),
-            }
-        }
-
-        let mut snaps = Vec::new();
-        let mut unavailable = Vec::new();
-        for item in &scope.libraries {
-            let reg = match registered(sources, item) {
-                Ok(reg) => reg,
-                Err(reason) => {
-                    unavailable.push((item, reason));
-                    continue;
-                }
-            };
-            let into = work.join("libraries").join(&reg.id);
-            match Library::snapshot_for_backup(&reg.root, &reg.id, &into) {
-                Ok(mut s) => {
-                    if let Some(catalog) = catalog {
-                        // Failure enriching a selected library is incomplete, not an unavailable skip.
-                        if let Err(e) = s.apply_content_definitions(catalog) {
-                            report.problems.push(BackupProblem::caused_by(
-                                e,
-                                |cause| ErrorKind::BackupLibraryDefinitions {
-                                    name: item.name.clone(),
-                                    cause,
-                                },
-                                |e| format!("资料库“{}”的标签定义：{e}", item.name),
-                            ));
-                            continue;
-                        }
-                    }
-                    snaps.push(s);
-                }
-                Err(library::SnapshotError::Source(e)) => {
-                    unavailable.push((item, SourceProblem::Library(e)))
-                }
-                Err(library::SnapshotError::WriteCopy(e)) => report
-                    .problems
-                    .push(BackupProblem::from_error(snapshot_write_problem(e))),
-                Err(library::SnapshotError::ReadCopy(e)) => {
-                    report.problems.push(BackupProblem::from_error(e))
-                }
-            }
-        }
-        let none_readable = unavailable.len() == scope.libraries.len();
-        for (item, reason) in unavailable {
-            let text = none_readable.then(|| format!("无法读取资料库“{}”：{reason}", item.name));
-            let kind = ErrorKind::from(reason);
-            if let Some(text) = text {
-                report.problems.push(BackupProblem::new(
-                    ErrorKind::BackupLibraryUnreadable {
-                        name: item.name.clone(),
-                        cause: Box::new(kind.clone()),
-                    },
-                    text,
-                ));
-            }
-            report.skipped.push(SkippedLibrary {
-                library: item.clone(),
-                reason: StoredReason::Code(kind),
-            });
-        }
+        let snaps = prepare_snapshot(
+            &work,
+            scope,
+            sources,
+            catalog,
+            &mut manifest,
+            &mut report.problems,
+            &mut report.skipped,
+            false,
+        )?;
         let total = snaps.iter().map(|s| s.originals.len() as u32).sum();
         let mut done = 0;
         progress(BackupProgress { done, total });
@@ -449,18 +357,7 @@ impl BackupTarget {
                 done += 1;
                 progress(BackupProgress { done, total });
             }
-            manifest.libraries.push(ManifestLibrary {
-                id: snap.library.id.clone(),
-                name: snap.library.name.clone(),
-                database_key: snap
-                    .database
-                    .strip_prefix(work.join("libraries").join(&snap.library.id))
-                    .map_err(std::io::Error::other)?
-                    .to_path_buf(),
-                database_sha256: library::hash_file(&snap.database)?,
-                originals: snap.originals.iter().map(|d| d.file.clone()).collect(),
-                curation: snap.curation.clone(),
-            });
+            manifest.libraries.push(manifest_library(snap, &work)?);
         }
 
         if !report.problems.is_empty() {
