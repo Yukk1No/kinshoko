@@ -134,6 +134,7 @@ impl Library {
 
     /// 导出整份资料库为分享包。`progress` 在块边界回报；它返回错误（如取消）时停止，
     /// 未发布的临时文件由容器删除。
+    // 不上界面：detail 只进日志，界面按错误代码说明
     pub fn export_share_package(
         &self,
         out: &Path,
@@ -150,6 +151,12 @@ impl Library {
             .saturating_add(64 << 10)
             .saturating_add(total_files.saturating_mul(1024));
         volume.check(estimated, 0)?;
+        // 清单序列化不依赖写原图的结果，先序列化并核对上限：超大清单在写原图之前拒绝。
+        content.exported_at = now_ms();
+        let bytes = serde_json::to_vec(&content).map_err(|e| damaged(e.to_string()))?;
+        if bytes.len() as u64 > CONTENT_LIMIT {
+            return Err(damaged("内容清单超过单个分享包的上限"));
+        }
         let mut done_bytes = 0u64;
         progress(ShareProgress {
             done_bytes,
@@ -181,8 +188,6 @@ impl Library {
                 total_files,
             })?;
         }
-        content.exported_at = now_ms();
-        let bytes = serde_json::to_vec_pretty(&content).map_err(|e| damaged(e.to_string()))?;
         writer.add_deflated(CONTENT, &bytes)?;
         let root = RootManifest::new(
             PackageKind::Library,

@@ -169,6 +169,18 @@ struct ShareContent {
     folders: Vec<ShareFolder>,
 }
 
+const WINDOWS_FORBIDDEN: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+
+/// 图库名字拿来直接当文件夹名：必须是不带路径成分的单文件名（Windows 不能用的字符一并拒绝）。
+fn single_file_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name != "."
+        && name != ".."
+        && !name
+            .chars()
+            .any(|c| c.is_control() || WINDOWS_FORBIDDEN.contains(&c))
+}
+
 // 不上界面：detail 只进日志，界面只显示「图库文件已损坏」
 fn read_content(reader: &PackageReader) -> Result<(ShareContent, Vec<String>), SharePackageError> {
     if reader.kind()? != PackageKind::Library {
@@ -184,7 +196,7 @@ fn read_content(reader: &PackageReader) -> Result<(ShareContent, Vec<String>), S
     if content.content_version > CONTENT_VERSION {
         return Err(PackageError::NeedsUpdate.into());
     }
-    if content.content_version == 0 || content.library_name.trim().is_empty() {
+    if content.content_version == 0 || !single_file_name(&content.library_name) {
         return Err(damaged("content.json: 图库名称或内容版本无效"));
     }
     let mut ids = std::collections::BTreeSet::new();

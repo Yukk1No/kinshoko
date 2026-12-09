@@ -222,7 +222,13 @@ pub(super) async fn share_packages(source: ImportSource) -> Result<Vec<PathBuf>,
         Ok(source
             .paths
             .iter()
-            .filter(|path| read_share_package(path).is_ok())
+            .filter(|path| {
+                // 只看根清单的包类型：内容校验（版本太新、损坏）留给导入确认，
+                // 不然损坏的分享包会被当成散图走普通导入。
+                kinshoko_core::package::PackageReader::open(path)
+                    .and_then(|reader| reader.kind())
+                    .is_ok_and(|kind| kind == kinshoko_core::package::PackageKind::Library)
+            })
             .cloned()
             .collect())
     })
@@ -255,6 +261,17 @@ pub(super) async fn suggest_share_library_name<R: Runtime>(
     .await
 }
 
+/// 新图库名字直接当文件夹名：单文件名，不带路径成分与 Windows 不能用的字符。
+fn valid_library_file_name(name: &str) -> bool {
+    const FORBIDDEN: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name
+            .chars()
+            .any(|c| c.is_control() || FORBIDDEN.contains(&c))
+}
+
 fn remove_created_library(root: &Path) {
     if root.exists() {
         let _ = std::fs::remove_dir_all(root);
@@ -270,10 +287,17 @@ pub(super) async fn import_share_package<R: Runtime>(
     name: String,
     operation_id: String,
 ) -> Result<kinshoko_core::RegisteredLibrary, CommandError> {
+    let name = name.trim().to_owned();
+    if !valid_library_file_name(&name) {
+        return Err(CommandError::new(
+            ErrorKind::InvalidLibraryName,
+            format!("图库名字不能带路径或 Windows 文件名不能用的字符：{name}"),
+        ));
+    }
     let cancel = begin_operation(&operation_id);
     let worker = app.clone();
     let operation_in_blocking = operation_id.clone();
-    let root = parent.join(name.trim());
+    let root = parent.join(&name);
     if root.exists() {
         end_operation(&operation_id);
         return Err(CommandError::from(DeviceLibraryError::Library(
@@ -282,7 +306,7 @@ pub(super) async fn import_share_package<R: Runtime>(
     }
     let blocking = blocking::command(move || {
         let catalog = super::content_definitions(&worker)?;
-        let library = Library::create(&root, name.trim()).map_err(DeviceLibraryError::Library)?;
+        let library = Library::create(&root, &name).map_err(DeviceLibraryError::Library)?;
         let mut progress = progress_callback(&worker, operation_in_blocking, "import", cancel);
         if let Err(error) =
             import_share_package_core(&path, &library, Some(&catalog), &mut progress)
@@ -312,7 +336,13 @@ pub(super) async fn import_share_package<R: Runtime>(
         },
     )
     .await?;
-    if let Err(error) = super::publish_definition_dependencies(&app, &registered.id) {
+    let publish_worker = app.clone();
+    let publish_id = registered.id.clone();
+    let published = blocking::command(move || {
+        super::publish_definition_dependencies(&publish_worker, &publish_id)
+    })
+    .await;
+    if let Err(error) = published {
         end_operation(&operation_id);
         return Err(CommandError::caused_by(
             error,

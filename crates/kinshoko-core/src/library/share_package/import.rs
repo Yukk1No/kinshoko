@@ -133,8 +133,17 @@ pub fn import_share_package(
         .unwrap_or_else(|_| path.to_path_buf())
         .to_string_lossy()
         .into_owned();
+    let total_bytes = content.images.iter().map(|image| image.size).sum();
+    let total_files = content.images.len() as u64;
     let mut by_folder: HashMap<String, Vec<String>> = HashMap::new();
     for image in &content.images {
+        // 核对阶段结束后进度不再前进，但写库可能更慢：每写一张仍调一次回调，让取消能及时生效。
+        progress(ShareProgress {
+            done_bytes: total_bytes,
+            total_bytes,
+            done_files: total_files,
+            total_files,
+        })?;
         let bytes = reader
             .read(&image.file, image.size)
             .map_err(|e| damaged(format!("{}: {e}", image.file)))?;
