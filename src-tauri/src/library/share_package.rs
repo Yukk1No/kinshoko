@@ -324,6 +324,8 @@ pub(super) async fn import_share_package<R: Runtime>(
     let operation_in_blocking = operation_id.clone();
     let root = parent.join(&name);
     let blocking = blocking::command(move || {
+        // 标签目录的读取在占位之前做：它失败时不该留下占好的空文件夹。
+        let catalog = super::content_definitions(&worker)?;
         // 目标盘可能是慢速网络盘：占用检查也要进 blocking 线程。
         // create_dir 原子占位：文件夹已存在就是别人（或上一次）的，不能清；
         // 占位成功之后，失败清理只清自己占下的目录。
@@ -340,7 +342,6 @@ pub(super) async fn import_share_package<R: Runtime>(
                 )));
             }
         }
-        let catalog = super::content_definitions(&worker)?;
         // 建库失败也会留下半个文件夹：一并清掉，不然修好问题后重试会被占用检查挡住。
         let library = match Library::create(&root, &name) {
             Ok(library) => library,
