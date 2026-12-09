@@ -216,6 +216,13 @@ impl Library {
                 },
             ],
         );
+        // 发布前最后问一次进度回调：写清单的压缩可能不短，这段时间里的取消也要生效。
+        progress(ShareProgress {
+            done_bytes,
+            total_bytes,
+            done_files: total_files,
+            total_files,
+        })?;
         writer.publish(&root)?;
         Ok(())
     }
