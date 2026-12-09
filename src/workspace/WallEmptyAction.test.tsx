@@ -6,7 +6,13 @@ import type { ImportControl } from "../library/ImportMenu";
 afterEach(cleanup);
 
 const control = () => ({
-  current: { files: vi.fn(), folder: vi.fn(), eagle: vi.fn(), clipboard: vi.fn() } satisfies ImportControl,
+  current: {
+    files: vi.fn(),
+    folder: vi.fn(),
+    eagle: vi.fn(),
+    sharePackage: vi.fn(),
+    clipboard: vi.fn(),
+  } satisfies ImportControl,
 });
 
 it("空图库直接给导入入口：图片是主要操作，文件夹次之", () => {

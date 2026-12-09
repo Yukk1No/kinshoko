@@ -81,7 +81,7 @@ impl ErrorKind {
                 TagNamesSafeModeChanged, NameMigrationSafeModeChanged, CaptureSessionExpired,
                 CaptureSourceClosed, CaptureSafeModeChanged, CaptureMainWindowRebuilt,
                 PinClosed, PinCaptureGone, OriginalChangedDuringImport, CaptureUndoExpired,
-                CaptureMoveConflict,
+                CaptureMoveConflict, SharePackageOriginalChanged,
             ],
             NotFound false => [
                 UnknownImage, UnknownFolder, UnknownTag, UnknownTagGroup, UnknownEagleSource,
@@ -108,7 +108,7 @@ impl ErrorKind {
                 ClipboardFormatUnavailable, ImportTargetUnavailable, TaggingNoGpu, TaggingGpuUnreliable,
                 TaggingVramShort, TaggingRamShort, TaggingNoModel, TaggingDeviceLost,
             ],
-            Cancelled false => [ImportCancelled, DownloadStopped, FileExportCancelled],
+            Cancelled false => [ImportCancelled, DownloadStopped, FileExportCancelled, SharePackageCancelled],
             Io false => [
                 TagDefinitionsNotSaved, Io, Database, Registry, CatalogIo, CatalogStorage, GroupIo,
                 BackupIo, ManifestUnreadable, SnapshotGroupUnreadable, BackupLibraryUnreadable,
@@ -123,7 +123,7 @@ impl ErrorKind {
                 GroupCaptureUnreadable, GroupUnreadable, ImportWriteFailed, DeletionMemoryUnreadable,
                 TaggingQueueUnreadable, TaggingOriginalUnreadable, TaggingWriteFailed, ModelDirFailed,
                 ModelUnreadable, ModelRewriteFailed, ModelPackageUnopenable, ModelPackageUnreadable,
-                ModelPackageUnpackFailed, ModelInstallFailed,
+                ModelPackageUnpackFailed, ModelInstallFailed, SharePackageNoSpace, SharePackageTooLargeForVolume,
             ],
             Internal false => [
                 Message, System, Migration, PackageImage, ClipboardImage, RestoreRoundTripMismatch,
@@ -133,6 +133,7 @@ impl ErrorKind {
                 AutostartFailed, UpdateUnknownStage, UpdateInstallFailed, ImportPublicationNotStarted,
                 AutostartNotSynced, SafeModeScopeIncomplete, LibraryNamesNotRefreshed, LibraryListNotRefreshed,
                 CopyPrepareFailed, PackageImportStopped, ImportItemCrashed, TaggingStartFailed, TaggingCrashed,
+                SharePackageImportStopped,
             ],
             Validation false => [
                 NotAKinshokoFile, FileNeedsUpdate, FileDamaged, RestoreGroupNeedsLibrary,
@@ -169,7 +170,8 @@ impl ErrorKind {
                 EagleItemIdMismatch, EagleItemSizeOrTags, EagleItemSizeMismatch, TaggingBadImage, ModelChecksumFailed,
                 ModelTagsChecksumFailed, ModelIncomplete, ModelRewriteMismatch, ModelPackageNotZip, ModelPackageManyModels,
                 ModelPackageNoModel, ModelPackageNoTags, ModelPackageTagsInvalid, ModelPackageUnsupported, ModelPackageDamaged,
-                ModelPackageTagsMismatch, ModelImportIncomplete,
+                ModelPackageTagsMismatch, ModelImportIncomplete, SharePackageNotAPackage, SharePackageNeedsUpdate,
+                SharePackageDamaged,
             ],
         }, {
             ErrorKind::SubscriptionSource { reason } => source_metadata(reason),

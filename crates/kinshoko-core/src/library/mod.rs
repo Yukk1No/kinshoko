@@ -59,6 +59,7 @@ mod rating;
 mod recovery;
 mod safe_mode_api;
 mod save;
+mod share_package;
 mod sidebar;
 mod source_names;
 mod store;
@@ -119,6 +120,10 @@ pub use placement::{CollectPlacement, PlacementRecord, PlacementRelinks};
 pub use rating::{ContentRating, ImageRating, RatingFact, SafeMode, SafeModeScope, TaggingResult};
 pub use recovery::OrphanScanStatus;
 pub use save::SaveDestination;
+pub use share_package::{
+    ShareExportOptions, SharePackageError, SharePackagePreview, ShareProgress,
+    import_share_package, read_share_package,
+};
 pub use sidebar::Sidebar;
 pub use source_names::{UND, compose as compose_names, detect_lang};
 pub use subscription_import::SubscriptionPage;

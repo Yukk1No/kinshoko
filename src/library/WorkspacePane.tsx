@@ -21,6 +21,7 @@ import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { useToast } from "../ui/Toast";
 import { Tip } from "../ui/Tip";
 import { offerUndoRemoval } from "./undoRemoval";
+import { ShareExportDialog } from "./ShareExportDialog";
 // 来源整理拆到 WorkspaceSources.tsx；从这里导入的调用方照旧可用。
 export { WorkspaceSources } from "./WorkspaceSources";
 
@@ -141,6 +142,7 @@ export function WorkspacePane({
 
   const { t } = useTranslation("library");
   const [creatingIn, setCreatingIn] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<{ libraryId: string; name: string } | null>(null);
   const [trashList, setTrashList] = useState(false);
   /** 正在确认清空回收站的图库。 */
   const [emptying, setEmptying] = useState<{ libraryId: string; name: string } | null>(null);
@@ -279,6 +281,7 @@ export function WorkspacePane({
               descendants={descendants}
               springHandlers={springHandlers}
               reveal={reveal}
+              exportLibrary={(libraryId, name) => setExporting({ libraryId, name })}
               remove={remove}
               onScope={onScope}
               onRecheck={onRecheck}
@@ -359,6 +362,17 @@ export function WorkspacePane({
           onDone={() => setEmptying(null)}
           onCancel={() => setEmptying(null)}
           onError={(message) => onMessage?.(message)}
+        />
+      )}
+      {exporting && (
+        <ShareExportDialog
+          libraryId={exporting.libraryId}
+          libraryName={exporting.name}
+          onClose={() => setExporting(null)}
+          onDone={(message) => {
+            setExporting(null);
+            onMessage?.(message);
+          }}
         />
       )}
     </nav>

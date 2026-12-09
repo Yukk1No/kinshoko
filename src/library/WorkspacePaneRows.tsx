@@ -26,12 +26,14 @@ export function LibraryMenuItems({
   provider,
   onNewFolder,
   onReveal,
+  onExport,
   onRecheck,
   onRemove,
 }: {
   provider: WorkspaceDirectory;
   onNewFolder: () => void;
   onReveal: () => void;
+  onExport: () => void;
   onRecheck?: () => void;
   onRemove: () => void;
 }) {
@@ -47,6 +49,9 @@ export function LibraryMenuItems({
       </MenuItem>
       <MenuItem icon={<FolderOpen size={14} trigger="parent" strokeWidth={1.75} />} onClick={onReveal}>
         {t("reveal")}
+      </MenuItem>
+      <MenuItem disabled={!provider.sidebar || Boolean(provider.registration.unavailable)} onClick={onExport}>
+        {t("export")}
       </MenuItem>
       {provider.registration.unavailable && onRecheck && (
         <MenuItem icon={<RotateCw size={14} trigger="parent" strokeWidth={1.75} />} onClick={onRecheck}>

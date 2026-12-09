@@ -6,7 +6,10 @@ use super::ErrorKind;
 use crate::backup::{BackupError, RestoreProblem, RoundTripProblem, SourceProblem, StoreProblem};
 use crate::desktop::{CaptureError, PinError};
 use crate::interface_lang::InterfaceLanguageError;
-use crate::library::{Error as LibraryError, OriginalCheckProblem, TableCheckProblem};
+use crate::library::{
+    Error as LibraryError, OriginalCheckProblem, SharePackageError, TableCheckProblem,
+};
+use crate::package::PackageError;
 use crate::reference_groups::GroupError;
 use crate::session::WorkspaceLensError;
 use crate::shortcuts::ShortcutProblem;
@@ -139,6 +142,43 @@ project_error!(GroupError as E {
         E::FileMismatch => Self::GroupInvalid { cause: Box::new(Self::GroupFileMismatch) },
     }
 });
+
+impl From<SharePackageError> for ErrorKind {
+    fn from(error: SharePackageError) -> Self {
+        match error {
+            SharePackageError::Package(error) => match error {
+                PackageError::NotAPackage => Self::SharePackageNotAPackage,
+                PackageError::NeedsUpdate => Self::SharePackageNeedsUpdate,
+                PackageError::Damaged(detail) => Self::SharePackageDamaged { detail },
+                PackageError::NoSpace { needed, free } => {
+                    Self::SharePackageNoSpace { needed, free }
+                }
+                PackageError::TooLargeForVolume { size, limit } => {
+                    Self::SharePackageTooLargeForVolume { size, limit }
+                }
+                PackageError::Cancelled => Self::SharePackageCancelled,
+                PackageError::Write(error) | PackageError::Io(error) => Self::Io {
+                    detail: error.to_string(),
+                },
+            },
+            SharePackageError::Library(error) => error.into(),
+            SharePackageError::Catalog(error) => error.into(),
+            SharePackageError::Damaged(detail) => Self::SharePackageDamaged { detail },
+            SharePackageError::OriginalChanged { path } => Self::SharePackageOriginalChanged {
+                path: path.display().to_string(),
+            },
+            SharePackageError::ImageNotImported { file, cause } => {
+                Self::SharePackageImportStopped {
+                    file,
+                    cause: Box::new(cause.into()),
+                }
+            }
+            SharePackageError::Io(error) => Self::Io {
+                detail: error.to_string(),
+            },
+        }
+    }
+}
 
 project_error!(BackupError as E {
     unit { UnknownSnapshot => UnknownSnapshot, BackupFolderRequired => BackupFolderRequired }

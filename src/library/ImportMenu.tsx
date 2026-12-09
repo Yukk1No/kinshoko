@@ -24,6 +24,7 @@ export type ImportControl = {
   files: () => void;
   folder: () => void;
   eagle: () => void;
+  sharePackage: () => void;
   clipboard: () => Promise<void>;
 };
 
@@ -65,6 +66,9 @@ export function ImportMenu({
   const eagle = () => {
     actions.current?.eagle();
   };
+  const sharePackage = () => {
+    actions.current?.sharePackage();
+  };
   // 图片墙空白处右键的“导入 ▸”、Ctrl O 与这里的导入按钮走同一入口；按钮不可用（导入进行中）时也不开始。
   // 回收站里不能发起新的导入（ADR-0016）；任务回执、重试和重新导入不经过这里，照常可用。
   const inTrash = p.scope?.kind === "library" && p.scope.scope.kind === "trash";
@@ -84,6 +88,9 @@ export function ImportMenu({
     },
     eagle: () => {
       if (!blocked) eagle();
+    },
+    sharePackage: () => {
+      if (!blocked) sharePackage();
     },
     clipboard,
   }));
@@ -135,6 +142,7 @@ export function ImportMenu({
         onFiles={via("files")}
         onFolder={via("folder")}
         onEagle={eagle}
+        onSharePackage={sharePackage}
         onShowTasks={tasks.length > 0 || active || finished ? () => actions.current?.showTasks() : undefined}
       />
       <ImportBar

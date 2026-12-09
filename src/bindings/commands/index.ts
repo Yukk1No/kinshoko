@@ -11,6 +11,7 @@ import { library, type LibraryCommands } from "./library";
 import { organize, type OrganizeCommands } from "./organize";
 import { pins, type PinsCommands } from "./pins";
 import { settingsBackup, type SettingsBackupCommands } from "./settingsBackup";
+import { sharePackage, type SharePackageCommands } from "./sharePackage";
 import { subscription, type SubscriptionCommands } from "./subscription";
 import { tagging, type TaggingCommands } from "./tagging";
 import { tags, type TagsCommands } from "./tags";
@@ -30,10 +31,11 @@ export type CommandMap =
   OrganizeCommands &
   PinsCommands &
   SettingsBackupCommands &
+  SharePackageCommands &
   SubscriptionCommands &
   TaggingCommands &
   TagsCommands &
   UpdaterCommands &
   WorkspaceCommands;
 
-export const commands = { app, backup, capture, desktop, diagnostics, fidelityGate, groups, imports, library, organize, pins, settingsBackup, subscription, tagging, tags, updater, workspace };
+export const commands = { app, backup, capture, desktop, diagnostics, fidelityGate, groups, imports, library, organize, pins, settingsBackup, sharePackage, subscription, tagging, tags, updater, workspace };

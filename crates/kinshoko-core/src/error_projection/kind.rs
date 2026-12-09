@@ -654,6 +654,28 @@ pub enum ErrorKind {
         number: usize,
         cause: Box<ErrorKind>,
     },
+    SharePackageNotAPackage,
+    SharePackageNeedsUpdate,
+    SharePackageNoSpace {
+        needed: u64,
+        free: u64,
+    },
+    SharePackageTooLargeForVolume {
+        size: u64,
+        limit: u64,
+    },
+    /// 分享包内容不符合格式；`detail` 是给日志看的定位，界面只说明已损坏。
+    SharePackageDamaged {
+        detail: String,
+    },
+    SharePackageOriginalChanged {
+        path: String,
+    },
+    SharePackageImportStopped {
+        file: String,
+        cause: Box<ErrorKind>,
+    },
+    SharePackageCancelled,
 
     // 导入一项没有成功的原因。
     ImportWriteFailed {

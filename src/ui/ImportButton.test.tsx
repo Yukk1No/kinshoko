@@ -4,7 +4,7 @@ import { ImportButton } from "./ImportButton";
 
 afterEach(cleanup);
 
-const handlers = () => ({ onFiles: vi.fn(), onFolder: vi.fn(), onEagle: vi.fn() });
+const handlers = () => ({ onFiles: vi.fn(), onFolder: vi.fn(), onEagle: vi.fn(), onSharePackage: vi.fn() });
 
 it("一个按钮打开菜单，在菜单里选来源：图片、文件夹、从 Eagle 导入", async () => {
   const h = handlers();

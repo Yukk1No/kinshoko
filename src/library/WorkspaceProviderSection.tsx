@@ -28,6 +28,7 @@ type Props = {
   descendants: boolean;
   springHandlers: (id: string, closed: boolean) => { onDragEnter: (e: DragEvent) => void; onDragLeave: () => void };
   reveal: (libraryId: string) => void;
+  exportLibrary: (libraryId: string, name: string) => void;
   remove: (registration: LibraryRegistration) => void;
   onScope: (scope: WorkspaceScope) => void;
   onRecheck?: () => void;
@@ -46,6 +47,7 @@ export function ProviderSection({
   descendants,
   springHandlers,
   reveal,
+  exportLibrary,
   remove,
   onScope,
   onRecheck,
@@ -73,6 +75,7 @@ export function ProviderSection({
         setCreatingIn(library.id);
       }}
       onReveal={() => reveal(library.id)}
+      onExport={() => exportLibrary(library.id, library.name)}
       onRecheck={onRecheck}
       onRemove={() => remove(provider.registration)}
     />

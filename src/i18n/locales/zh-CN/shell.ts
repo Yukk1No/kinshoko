@@ -35,6 +35,7 @@ export default {
     files: "图片",
     folder: "文件夹",
     eagle: "从 Eagle 导入",
+    libraryFile: "图库文件",
     findingEagle: "正在查找 Eagle 库…",
     tasks: "导入任务",
   },

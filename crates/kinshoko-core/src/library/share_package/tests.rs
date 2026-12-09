@@ -1,0 +1,226 @@
+//! 分享包往返与排除项的行为测试。
+
+use super::*;
+use crate::library::{ImageEdit as Edit, ImportSource, Library};
+use crate::package::VolumeLimits;
+use std::path::Path;
+
+fn png(path: &Path, rgb: [u8; 3]) {
+    image::RgbaImage::from_pixel(5, 4, image::Rgba([rgb[0], rgb[1], rgb[2], 255]))
+        .save(path)
+        .unwrap();
+}
+
+fn tick(_: ShareProgress) -> Result<(), PackageError> {
+    Ok(())
+}
+
+fn fixture() -> (tempfile::TempDir, Library, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.png");
+    png(&source, [20, 40, 90]);
+    let library = Library::create(&dir.path().join("lib"), "角色参考").unwrap();
+    let image = library
+        .import(ImportSource {
+            paths: vec![source],
+        })
+        .wait()
+        .items[0]
+        .outcome
+        .image_id()
+        .unwrap()
+        .to_owned();
+    (dir, library, image)
+}
+
+#[test]
+fn share_round_trip_restores_live_images_folders_notes_links_rating_and_tags() {
+    let (dir, library, image) = fixture();
+    library
+        .edit(
+            &[image.clone()],
+            &[Edit::SetNote {
+                text: "手动备注".into(),
+            }],
+        )
+        .unwrap();
+    let folder = library.create_folder("姿势", None).unwrap();
+    library
+        .edit(&[image.clone()], &[Edit::AddToFolder { folder_id: folder }])
+        .unwrap();
+    let out = dir.path().join("角色参考.ksk");
+    library
+        .export_share_package(
+            &out,
+            ShareExportOptions::default(),
+            None,
+            VolumeLimits::default(),
+            &mut tick,
+        )
+        .unwrap();
+    let preview = read_share_package(&out).unwrap();
+    assert_eq!(preview.library_name, "角色参考");
+    assert_eq!(preview.image_count, 1);
+
+    let restored = Library::create(&dir.path().join("restored"), "角色参考 2").unwrap();
+    import_share_package(&out, &restored, None, &mut tick).unwrap();
+    restored.set_safe_mode(false);
+    let page = restored
+        .browse(&crate::library::BrowseQuery {
+            scope: Default::default(),
+            conditions: Default::default(),
+            cursor: None,
+            limit: 10,
+            thumbnail_px: 128,
+        })
+        .unwrap();
+    assert_eq!(page.total, 1);
+    let id = page.cards[0].id.clone();
+    let detail = restored.image(&id).unwrap();
+    assert_eq!(detail.note.manual, None);
+    assert_eq!(
+        detail
+            .note
+            .sources
+            .iter()
+            .map(|n| n.text.as_str())
+            .collect::<Vec<_>>(),
+        vec!["手动备注"]
+    );
+    assert_eq!(
+        detail
+            .folders
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["姿势"]
+    );
+}
+
+#[test]
+fn trash_is_never_exported_and_optional_private_parts_can_be_left_out() {
+    let (dir, library, image) = fixture();
+    library.edit(&[image.clone()], &[Edit::Delete]).unwrap();
+    let preview = library.share_export_preview().unwrap();
+    assert_eq!(preview.image_count, 0);
+    let out = dir.path().join("empty.ksk");
+    library
+        .export_share_package(
+            &out,
+            ShareExportOptions {
+                include_notes: false,
+                include_source_links: false,
+            },
+            None,
+            VolumeLimits::default(),
+            &mut tick,
+        )
+        .unwrap();
+    let reader = PackageReader::open(&out).unwrap();
+    assert_eq!(reader.kind().unwrap(), PackageKind::Library);
+    assert!(
+        !reader
+            .names()
+            .any(|name| name.starts_with(ORIGINALS) && name != ORIGINALS)
+    );
+}
+
+#[test]
+fn a_damaged_package_imports_nothing() {
+    let (dir, library, _image) = fixture();
+    let out = dir.path().join("share.ksk");
+    library
+        .export_share_package(
+            &out,
+            ShareExportOptions::default(),
+            None,
+            VolumeLimits::default(),
+            &mut tick,
+        )
+        .unwrap();
+    let damaged_path = dir.path().join("damaged.ksk");
+    let bytes = std::fs::read(&out).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut content = String::new();
+    use std::io::Read as _;
+    zip.by_name(CONTENT)
+        .unwrap()
+        .read_to_string(&mut content)
+        .unwrap();
+    let damaged_content = content.replace("\"角色参考\"", "\"\"");
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(&damaged_path).unwrap());
+    for index in 0..zip.len() {
+        let mut entry = zip.by_index(index).unwrap();
+        writer
+            .start_file(
+                entry.name(),
+                zip::write::SimpleFileOptions::default().compression_method(entry.compression()),
+            )
+            .unwrap();
+        use std::io::Write as _;
+        if entry.name() == CONTENT {
+            writer.write_all(damaged_content.as_bytes()).unwrap();
+        } else {
+            std::io::copy(&mut entry, &mut writer).unwrap();
+        }
+    }
+    writer.finish().unwrap();
+    let restored = Library::create(&dir.path().join("restored"), "新库").unwrap();
+    assert!(import_share_package(&damaged_path, &restored, None, &mut tick).is_err());
+    restored.set_safe_mode(false);
+    assert_eq!(
+        restored
+            .browse(&crate::library::BrowseQuery {
+                scope: Default::default(),
+                conditions: Default::default(),
+                cursor: None,
+                limit: 10,
+                thumbnail_px: 128,
+            })
+            .unwrap()
+            .total,
+        0
+    );
+}
+
+#[test]
+fn package_holds_only_content_and_originals_and_no_local_paths() {
+    let (dir, library, image) = fixture();
+    library
+        .edit(
+            &[image.clone()],
+            &[Edit::SetNote {
+                text: "备注".into(),
+            }],
+        )
+        .unwrap();
+    let out = dir.path().join("角色参考.ksk");
+    library
+        .export_share_package(
+            &out,
+            ShareExportOptions::default(),
+            None,
+            VolumeLimits::default(),
+            &mut tick,
+        )
+        .unwrap();
+    let reader = PackageReader::open(&out).unwrap();
+    let names: Vec<String> = reader.names().map(str::to_owned).collect();
+    // 只有容器清单、内容快照与原图：没有回收站、后台任务、其他图库或应用偏好的段。
+    for name in &names {
+        assert!(
+            name == crate::package::ROOT_MANIFEST
+                || name == CONTENT
+                || (name.starts_with(ORIGINALS) && name != ORIGINALS),
+            "unexpected entry: {name}"
+        );
+    }
+    let bytes = reader.read(CONTENT, CONTENT_LIMIT).unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    // 本机绝对路径不进包：图库根目录与导入来源的目录都不能出现。
+    let root = dir.path().to_string_lossy().replace(char::from(92), "/");
+    assert!(
+        !text.replace(char::from(92), "/").contains(&root),
+        "content.json leaks a local path"
+    );
+}

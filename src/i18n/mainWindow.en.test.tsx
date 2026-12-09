@@ -113,7 +113,15 @@ describe("英文界面：查看器与导入按钮", () => {
   });
 
   it("导入按钮与它的菜单", () => {
-    render(<ImportButton onFiles={vi.fn()} onFolder={vi.fn()} onEagle={vi.fn()} onShowTasks={vi.fn()} />);
+    render(
+      <ImportButton
+        onFiles={vi.fn()}
+        onFolder={vi.fn()}
+        onEagle={vi.fn()}
+        onSharePackage={vi.fn()}
+        onShowTasks={vi.fn()}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     expect(screen.getByRole("menuitem", { name: "Import from Eagle" })).toBeTruthy();
     expectNoChinese(document.body);
