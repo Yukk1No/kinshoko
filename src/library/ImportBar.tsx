@@ -1,6 +1,6 @@
 import { SealedImportPreview } from "./SealedImportPreview";
 import type { SaveDestination } from "../bindings/SaveDestination";
-import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { formatNumber, percentOf } from "../i18n/format";
@@ -9,8 +9,6 @@ import { DialogShell } from "../ui/DialogShell";
 import { Download } from "kubai-icons-react/line";
 import { SealLock } from "../ui/SealLock";
 import type { ImportOptions } from "../bindings/ImportOptions";
-import type { ImportProgress } from "../bindings/ImportProgress";
-import type { ImportReport } from "../bindings/ImportReport";
 import type { EagleLibraryCandidate } from "../bindings/EagleLibraryCandidate";
 import { EagleTagStep } from "./EagleTagStep";
 import type { EagleLocationChoice } from "../bindings/EagleLocationChoice";
@@ -27,76 +25,15 @@ import {
   startImport,
   type FileDrop,
 } from "../ipc";
+import { pickSharePackagePath, sharePackages } from "../ipc/sharePackage";
 import { EagleLibrariesDialog, ImportPlanDialog, ImportResultCard, type ImportPlan } from "./ImportBarParts";
 import { BackupCards, RelocationCard } from "./ImportCards";
+import { ShareImportDialog } from "./ShareImportDialog";
+import type { Props } from "./importBarTypes";
+export type { FinishedImport, ImportActions, RunningImport } from "./importBarTypes";
 import { useImportNotices } from "./useImportNotices";
 import { useImportRecovery } from "./useImportRecovery";
 import { errorText } from "../ipc/commandError";
-import type { ImportCompletion } from "./importReceipts";
-
-export type RunningImport = {
-  taskId: string | null;
-  progress: ImportProgress;
-  libraryId?: string;
-  destination?: SaveDestination;
-  libraryName?: string;
-  folderName?: string;
-};
-/** 已结束的导入任务与它的报告。 */
-export type FinishedImport = {
-  taskId: string;
-  report: ImportReport;
-  libraryId?: string;
-  destination?: SaveDestination;
-  libraryName?: string;
-  folderName?: string;
-};
-
-type Props = {
-  enabled: boolean;
-  previewContextKey?: string;
-  /** 拖入窗口不开始导入（回收站范围）：悬停不提示，松开后只发一条通知。 */
-  dropBlocked?: boolean;
-  libraryId: string;
-  libraryName: string;
-  destination?: SaveDestination | null;
-  destinationReady?: boolean;
-  running: RunningImport | null;
-  finished: FinishedImport | null;
-  completions?: readonly ImportCompletion[];
-  onStarted: (taskId: string, destination?: SaveDestination) => void;
-  onRetryDestination?: (destination: SaveDestination) => void;
-  onDismissReport: () => void;
-  /** 到现有、受安全模式筛选的回收站，由画师决定恢复。 */
-  onOpenTrash?: (libraryId: string) => void;
-  /** 到导入的位置看结果（结束提示的“打开”）。 */
-  onShowDestination?: (destination: SaveDestination) => void;
-  /** 导入入口是顶栏的分体按钮（#98），经 `actionsRef` 调用这里的流程。 */
-  actionsRef?: Ref<ImportActions>;
-  /** 能否开始新的导入（与入口按钮的可用状态一致），以及是否正在查找 Eagle 资料库。 */
-  onBusyChange?: (busy: boolean, lookingForEagle: boolean) => void;
-  /** 导入确认对话框里的保存位置选择（图库 + 文件夹）。 */
-  picker?: ReactNode;
-  /** 进度卡与结果卡里的任务切换（同时有多个任务回执时）。 */
-  taskSwitcher?: ReactNode;
-  /** 卡片里的附加说明（任务警告、正在发布标签定义）。 */
-  cardNotes?: ReactNode;
-  /** 所选任务的警告（如标签定义没存进图库），结束的轻提示据此带“查看”。 */
-  warnings?: readonly string[];
-  /** 让导入菜单选中某个任务，以便打开它的回执。 */
-  onSelectTask?: (taskId: string) => void;
-  /** 卡片上的保存位置，例如“角色参考 / 人物 / 发型”。 */
-  ownerLabel?: string | null;
-};
-
-/** 导入入口（图片文件、整个文件夹、Eagle，以及已准备好的文件，如暂存的剪贴板图片）与找回任务卡片。 */
-export type ImportActions = {
-  files: () => void;
-  folder: () => void;
-  eagle: () => void;
-  paths: (paths: string[]) => void;
-  showTasks: () => void;
-};
 
 /**
  * 导入（#98）：选择文件或文件夹，或把它们拖进主窗口；先在对话框里选图库和文件夹（Eagle 另问删过的图），
@@ -151,7 +88,9 @@ export function ImportBar({
   const [preparing, setPreparing] = useState(false);
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const optionsByTask = useRef(new Map<string, ImportOptions>());
-  const busy = !!running || preparing || plan !== null;
+  // 拖入或选中的分享包：一次确认一个，其余的排队；它们不当散图导入。
+  const [sharePaths, setSharePaths] = useState<string[]>([]);
+  const busy = !!running || preparing || plan !== null || sharePaths.length > 0;
   /**
    * 从 Eagle 迁入的任务 id；它结束后进入“标签的外部对应”一步。结束事件可能先于启动命令的
    * 响应到达，所以按 task id 把来源与终态对上，哪个先到都只打开一次（#77 UI-E）。
@@ -200,10 +139,16 @@ export function ImportBar({
     if (fixed) onRetryDestination?.(fixed);
     setPreparing(true);
     try {
-      const found = fromEagle ? [] : await importBackups(paths);
+      const shares = fromEagle ? [] : await sharePackages({ paths });
+      if (!alive.current || !enabledRef.current) return;
+      if (shares.length) {
+        setSharePaths((shown) => [...shown, ...shares.filter((path) => !shown.includes(path))]);
+      }
+      const notShares = paths.filter((path) => !shares.includes(path));
+      const found = fromEagle ? [] : await importBackups(notShares);
       if (!alive.current || !enabledRef.current) return;
       if (found.length) setBackups((shown) => [...shown, ...found.filter((path) => !shown.includes(path))]);
-      const images = paths.filter((path) => !found.includes(path));
+      const images = notShares.filter((path) => !found.includes(path));
       if (!images.length) return;
       const isEagle = fromEagle || (await importContainsEagle(images));
       if (!alive.current || !enabledRef.current) return;
@@ -239,6 +184,13 @@ export function ImportBar({
     },
     eagle: () => {
       if (!busy && !lookingForEagle) void findEagle();
+    },
+    sharePackage: () => {
+      if (!busy) {
+        void pickSharePackagePath().then((path) => {
+          if (path) void begin([path]);
+        });
+      }
     },
     paths: (paths) => {
       if (!busy) void begin(paths);
@@ -463,6 +415,17 @@ export function ImportBar({
         begin={begin}
         importFolder={importFolder}
       />
+      {sharePaths[0] && (
+        <ShareImportDialog
+          key={sharePaths[0]}
+          path={sharePaths[0]}
+          onClose={() => setSharePaths((paths) => paths.slice(1))}
+          onDone={(message) => {
+            setSharePaths((paths) => paths.slice(1));
+            toast.show({ title: message });
+          }}
+        />
+      )}
       {hovering && (
         <div className="k-drop-hint" aria-live="polite">
           <span

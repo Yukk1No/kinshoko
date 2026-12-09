@@ -78,7 +78,7 @@ impl ReferenceLens {
     }
 }
 
-fn snapshot(conn: &Connection, image_id: &str) -> Result<ImageSnapshot, Error> {
+pub(super) fn snapshot(conn: &Connection, image_id: &str) -> Result<ImageSnapshot, Error> {
     let (sha256, original_name, width, height, collected_at, manual_note): (
         String,
         String,

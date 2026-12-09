@@ -1,117 +1,27 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
-import { WorkspacePane } from "./WorkspacePane";
 import { ToastProvider } from "../ui/Toast";
+import { WorkspacePane } from "./WorkspacePane";
 import { fakeBackend } from "../test/backend";
 import { tipText } from "../test/tip";
-import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
-import type { WorkspaceScope } from "../bindings/WorkspaceScope";
-import type { BrowseScope } from "../bindings/BrowseScope";
-
-// 侧栏右键菜单（#102 表“侧栏”三行，#114）：文件夹、图库标题与回收站。
-const names: Record<string, string> = { A: "人物参考", B: "风景参考" };
-const registrations = ["A", "B"].map((id) => ({
-  library: { id, name: names[id], root: `D:\\${id}\\参考` },
-  unavailable: null as import("../bindings/CommandError").CommandError | null,
-}));
-const forest = (): WorkspaceDirectories => ({
-  status: { revision: "r", libraries: registrations },
-  registrationOrder: ["A", "B"],
-  providers: registrations.map((registration) => ({
-    registration: { ...registration, library: { ...registration.library } },
-    unassigned: 1,
-    descendants: {},
-    sidebar: {
-      all: 3,
-      trash: 2,
-      folders: [
-        {
-          id: registration.library.id + "-root",
-          name: "人物",
-          count: 1,
-          children: [{ id: registration.library.id + "-child", name: "动作", count: 1, children: [] }],
-        },
-      ],
-    },
-  })),
-});
-const inA = (local: BrowseScope): WorkspaceScope => ({ kind: "library", libraryId: "A", scope: local });
-const section = (id: string) => document.querySelector<HTMLElement>(`[data-library-id="${id}"]`)!;
-const settle = () =>
-  act(async () => {
-    await Promise.resolve();
-  });
-const rows = (menu: HTMLElement) => [...menu.querySelectorAll("[role^='menuitem']")].map((row) => row.textContent);
-const enabled = (menu: HTMLElement, name: string) =>
-  within(menu).getByRole("menuitem", { name }).getAttribute("aria-disabled") !== "true";
-
-let calls: { command: string; args: Record<string, unknown> }[];
-let answers: Record<string, unknown>;
-const onScope = vi.fn();
-const onError = vi.fn();
-const onMessage = vi.fn();
-beforeEach(() => {
-  calls = [];
-  answers = {};
-  onScope.mockClear();
-  onError.mockClear();
-});
-/** 侧栏菜单发出的动作命令：默认答 void（`null`）；`answers` 给某条换成别的回答，`Error` 让它失败。 */
-const ACTIONS = [
-  "reveal_library",
-  "unregister_library",
-  "create_folder",
-  "rename_folder",
-  "move_folder",
-  "delete_folder",
-  "restore_folder",
-  "preview_empty_trash",
-  "permanent_delete",
-];
-const actions = () =>
-  Object.fromEntries(
-    ACTIONS.map((command) => [
-      command,
-      (args: Record<string, unknown>) => {
-        calls.push({ command, args });
-        const answer = answers[command];
-        if (answer instanceof Error) throw { code: "message", message: answer.message };
-        return answer ?? null;
-      },
-    ]),
-  );
-
-async function show(scope: WorkspaceScope, value = forest(), extra: Partial<Parameters<typeof WorkspacePane>[0]> = {}) {
-  const backend = fakeBackend.typed({ workspace_directories: value, ...actions() });
-  const pane = (props: Partial<Parameters<typeof WorkspacePane>[0]>) => (
-    <ToastProvider>
-      <WorkspacePane
-        status={{ revision: "r", libraries: registrations }}
-        scope={scope}
-        safeMode
-        reloadKey={0}
-        onScope={onScope}
-        onError={onError}
-        onMessage={onMessage}
-        {...extra}
-        {...props}
-      />
-    </ToastProvider>
-  );
-  const view = render(pane({}));
-  await settle();
-  await settle();
-  return {
-    ...view,
-    backend,
-    update: (props: Partial<Parameters<typeof WorkspacePane>[0]>) => view.rerender(pane(props)),
-  };
-}
-const openOn = async (node: HTMLElement, label: string) => {
-  fireEvent.contextMenu(node, { clientX: 20, clientY: 20 });
-  return screen.findByRole("menu", { name: label });
-};
+import {
+  actions,
+  answers,
+  calls,
+  enabled,
+  forest,
+  inA,
+  onError,
+  onMessage,
+  onScope,
+  openOn,
+  registrations,
+  rows,
+  section,
+  settle,
+  show,
+} from "./SidebarMenus.fixtures";
 
 it("图库标题：右键与 ⋯ 是同一组菜单项；未连接时多出“重新连接”", async () => {
   const offline = forest();
@@ -120,7 +30,7 @@ it("图库标题：右键与 ⋯ 是同一组菜单项；未连接时多出“�
   await show({ kind: "all" }, offline, { onRecheck: vi.fn() });
   const head = within(section("A")).getByRole("button", { name: "人物参考（3 张）" });
   const viaRightClick = await openOn(head, "人物参考 的操作");
-  expect(rows(viaRightClick)).toEqual(["新建文件夹", "在资源管理器中显示", "从列表移除"]);
+  expect(rows(viaRightClick)).toEqual(["新建文件夹", "在资源管理器中显示", "导出图库…", "从列表移除"]);
   expect(within(viaRightClick).getAllByRole("separator")).toHaveLength(1);
   fireEvent.keyDown(viaRightClick, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -128,13 +38,14 @@ it("图库标题：右键与 ⋯ 是同一组菜单项；未连接时多出“�
   expect(rows(await screen.findByRole("menu", { name: "人物参考 的操作" }))).toEqual([
     "新建文件夹",
     "在资源管理器中显示",
+    "导出图库…",
     "从列表移除",
   ]);
   fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
   const off = await openOn(within(section("B")).getByRole("button", { name: "风景参考（未连接）" }), "风景参考 的操作");
-  expect(rows(off)).toEqual(["新建文件夹", "在资源管理器中显示", "重新连接", "从列表移除"]);
+  expect(rows(off)).toEqual(["新建文件夹", "在资源管理器中显示", "导出图库…", "重新连接", "从列表移除"]);
   expect(enabled(off, "新建文件夹")).toBe(false);
 });
 
@@ -158,7 +69,7 @@ it("图库标题：在资源管理器中显示、重新连接与从列表移除"
   fireEvent.click(within(await openOn(headB, "风景参考 的操作")).getByRole("menuitem", { name: "重新连接" }));
   expect(onRecheck).toHaveBeenCalledTimes(1);
 
-  calls = [];
+  calls.length = 0;
   fireEvent.click(within(await openOn(headB, "风景参考 的操作")).getByRole("menuitem", { name: "从列表移除" }));
   await waitFor(() => expect(onRemoved).toHaveBeenCalledWith("B"));
   expect(calls).toEqual([{ command: "unregister_library", args: { libraryId: "B" } }]);

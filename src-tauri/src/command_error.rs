@@ -146,6 +146,20 @@ mod backup {
     }
 }
 
+// Library share package export and import failures.
+mod share_package {
+    use kinshoko_core::library::SharePackageError;
+
+    use super::CommandError;
+
+    impl From<SharePackageError> for CommandError {
+        fn from(error: SharePackageError) -> Self {
+            let text = error.to_string();
+            Self::new(error.into(), text)
+        }
+    }
+}
+
 // Update command rejections (#855).
 mod updater {
     use kinshoko_core::error_projection::ErrorKind;

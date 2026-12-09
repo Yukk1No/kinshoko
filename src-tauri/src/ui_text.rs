@@ -22,6 +22,7 @@ pub enum Text {
     FilterModelPackage,
     FilterImages,
     FilterSettingsBackup,
+    FilterSharePackage,
     FilterZip,
     /// 诊断信息文件名的前缀。
     DiagnosticsFileName,
@@ -70,6 +71,7 @@ fn in_lang(lang: &str, key: Text) -> &'static str {
         Text::FilterModelPackage => pick(en, "模型包", "Model package"),
         Text::FilterImages => pick(en, "图片", "Images"),
         Text::FilterSettingsBackup => pick(en, "程序设置备份", "Settings backup"),
+        Text::FilterSharePackage => pick(en, "Kinshoko 图库文件", "Kinshoko library file"),
         Text::FilterZip => pick(en, "zip 压缩包", "ZIP archive"),
         Text::DiagnosticsFileName => pick(en, "kinshoko-诊断信息", "kinshoko-diagnostics"),
         Text::ExeNotFound => pick(

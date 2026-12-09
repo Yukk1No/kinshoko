@@ -39,6 +39,9 @@ export default {
   memberSeparator: "；",
   notAPackage: "这不是 Kinshoko 参考组包",
   packageDamaged: "参考组包已损坏：{{cause}}",
+  sharePackageDamaged: "图库文件已损坏，没有导入",
+  sharePackageOriginalChanged: "导出期间原图内容变了：{{path}}。请重新导出",
+  sharePackageImportStopped: "{{file}} 没能进库：{{cause}}",
 
   backupTargetUnavailable: "备份位置不在：{{path}}。请接上移动盘或重新选择备份位置，下次会再试",
   unknownSnapshot: "备份位置里没有这份备份",

@@ -112,6 +112,20 @@ export default {
     cancel: "取消",
     start: "开始导入",
   },
+  share: {
+    title: "导入图库文件",
+    loading: "正在读取…",
+    unreadable: "无法读取这个文件",
+    summary_other: "{{count, number}} 张，{{size}}",
+    skipped: "这个文件里有些内容不会导入：{{sections}}",
+    cancel: "取消",
+    start: "导入为新图库",
+    progress: "导入进度",
+    progressBytes: "{{percent}}%（{{done}} / {{total}}）",
+    starting: "正在核对…",
+    cancelImport: "取消导入",
+    done: "已导入为新图库：{{name}}",
+  },
   /** 找到的 Eagle 库。 */
   eagle: {
     title: "从 Eagle 导入",

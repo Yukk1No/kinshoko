@@ -1,0 +1,229 @@
+//! 导出：预览、内容快照组装与写包。
+
+use super::*;
+use crate::library::{Error, Library, now_ms, package};
+use crate::package::{PackageWriter, RootManifest, Section, VolumeLimits};
+use crate::tag_catalog::CatalogInspection;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::fs::File;
+use std::path::Path;
+
+struct Row {
+    id: String,
+    sha256: String,
+    size: u64,
+    rel_path: String,
+}
+
+fn live_rows(conn: &rusqlite::Connection) -> Result<Vec<Row>, Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, sha256, size, rel_path FROM image WHERE deleted_at IS NULL ORDER BY seq",
+    )?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(Row {
+                id: row.get(0)?,
+                sha256: row.get(1)?,
+                size: row.get::<_, i64>(2)?.max(0) as u64,
+                rel_path: row.get(3)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+type FolderMembers = (Vec<ShareFolder>, HashMap<String, Vec<String>>);
+
+fn folders_and_members(conn: &rusqlite::Connection) -> Result<FolderMembers, Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, name, parent_id, ord FROM folder ORDER BY parent_id, ord, created_at, id",
+    )?;
+    let folders = stmt
+        .query_map([], |row| {
+            Ok(ShareFolder {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                parent_id: row.get(2)?,
+                ord: row.get(3)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT m.folder_id, m.image_id FROM folder_member m JOIN image ON image.id = m.image_id
+         WHERE image.deleted_at IS NULL ORDER BY m.folder_id, m.added_at, m.image_id",
+    )?;
+    let mut members: HashMap<String, Vec<String>> = HashMap::new();
+    for row in stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?
+    {
+        members.entry(row.1).or_default().push(row.0);
+    }
+    Ok((folders, members))
+}
+
+fn content(
+    library: &Library,
+    options: ShareExportOptions,
+    catalog: Option<&CatalogInspection>,
+) -> Result<(ShareContent, Vec<Row>), Error> {
+    let mut conn = library.inner.readers.get();
+    // 元数据分几条查询读：放进同一个读事务，WAL 下就是一个一致快照，
+    // 不然并发的导入写入会让文件夹与归属关系对不上。
+    let tx = conn.transaction()?;
+    let rows = live_rows(&tx)?;
+    let (folders, members) = folders_and_members(&tx)?;
+    let library_id = library.info().id.clone();
+    let mut images = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let mut snapshot = package::snapshot(&tx, &row.id)?;
+        if let Some(catalog) = catalog {
+            catalog
+                .apply_content_definitions(&library_id, &mut snapshot)
+                .map_err(Error::tag_definitions)?;
+        }
+        if !options.include_notes {
+            snapshot.note = None;
+        }
+        if !options.include_source_links {
+            snapshot.source_links.clear();
+        }
+        images.push(ShareImage {
+            id: row.id.clone(),
+            file: entry_name(row),
+            size: row.size,
+            folders: members.get(&row.id).cloned().unwrap_or_default(),
+            snapshot,
+        });
+    }
+    Ok((
+        ShareContent {
+            content_version: CONTENT_VERSION,
+            library_id,
+            library_name: library.info().name.clone(),
+            exported_at: now_ms(),
+            images,
+            folders,
+        },
+        rows,
+    ))
+}
+
+fn entry_name(row: &Row) -> String {
+    let ext = Path::new(&row.rel_path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .filter(|ext| !ext.is_empty())
+        .unwrap_or("bin")
+        .to_ascii_lowercase();
+    format!("{ORIGINALS}{}.{ext}", row.sha256)
+}
+
+impl Library {
+    /// 分享导出前的预览：总张数与体积。安全模式不影响结果，预览不含图片。
+    pub fn share_export_preview(&self) -> Result<SharePackagePreview, Error> {
+        let conn = self.inner.readers.get();
+        let rows = live_rows(&conn)?;
+        Ok(SharePackagePreview {
+            library_name: self.info().name.clone(),
+            image_count: rows.len() as u64,
+            total_bytes: rows.iter().map(|row| row.size).sum(),
+            skipped_sections: Vec::new(),
+        })
+    }
+
+    /// 导出整份资料库为分享包。`progress` 在块边界回报；它返回错误（如取消）时停止，
+    /// 未发布的临时文件由容器删除。
+    // 不上界面：detail 只进日志，界面按错误代码说明
+    pub fn export_share_package(
+        &self,
+        out: &Path,
+        options: ShareExportOptions,
+        catalog: Option<&CatalogInspection>,
+        volume: VolumeLimits,
+        progress: &mut dyn FnMut(ShareProgress) -> Result<(), PackageError>,
+    ) -> Result<(), SharePackageError> {
+        let (mut content, rows) = content(self, options, catalog)?;
+        let total_bytes: u64 = rows.iter().map(|row| row.size).sum();
+        let total_files = rows.len() as u64;
+        // 清单序列化不依赖写原图的结果，先序列化并核对上限：超大清单在写原图之前拒绝。
+        content.exported_at = now_ms();
+        let bytes = serde_json::to_vec(&content).map_err(|e| damaged(e.to_string()))?;
+        if bytes.len() as u64 > CONTENT_LIMIT {
+            return Err(damaged("内容清单超过单个分享包的上限"));
+        }
+        // ZIP 本地头与中央目录另占少量字节；清单按未压缩大小计入（压缩只会更小），
+        // 再按条目数留出上限的保守估计做预检。
+        let estimated = total_bytes
+            .saturating_add(bytes.len() as u64)
+            .saturating_add(64 << 10)
+            .saturating_add(total_files.saturating_mul(1024));
+        volume.check(estimated, 0)?;
+        let mut done_bytes = 0u64;
+        progress(ShareProgress {
+            done_bytes,
+            total_bytes,
+            done_files: 0,
+            total_files,
+        })?;
+        let mut writer = PackageWriter::create(out)?;
+        for (index, (image, row)) in content.images.iter_mut().zip(&rows).enumerate() {
+            let done_files = index as u64;
+            let path = self.inner.root.join(&row.rel_path);
+            let mut file = File::open(&path)?;
+            let sha = writer.add_stored(&image.file, &mut file, row.size, &mut |n| {
+                done_bytes = done_bytes.saturating_add(n);
+                progress(ShareProgress {
+                    done_bytes,
+                    total_bytes,
+                    done_files,
+                    total_files,
+                })
+            })?;
+            if sha != row.sha256 {
+                return Err(SharePackageError::OriginalChanged { path });
+            }
+            progress(ShareProgress {
+                done_bytes,
+                total_bytes,
+                done_files: done_files + 1,
+                total_files,
+            })?;
+        }
+        writer.add_deflated(CONTENT, &bytes)?;
+        let root = RootManifest::new(
+            PackageKind::Library,
+            content.exported_at,
+            jiff::ZonedDateTime::now().offset().seconds() / 60,
+            Vec::new(),
+            vec![
+                Section {
+                    name: "content".into(),
+                    required: true,
+                    entry: CONTENT.into(),
+                    size: Some(bytes.len() as u64),
+                    sha256: Some(crate::package::sha256_hex(&Sha256::digest(&bytes))),
+                },
+                Section {
+                    name: "originals".into(),
+                    required: true,
+                    entry: ORIGINALS.into(),
+                    size: None,
+                    sha256: None,
+                },
+            ],
+        );
+        // 发布前最后问一次进度回调：写清单的压缩可能不短，这段时间里的取消也要生效。
+        progress(ShareProgress {
+            done_bytes,
+            total_bytes,
+            done_files: total_files,
+            total_files,
+        })?;
+        writer.publish(&root)?;
+        Ok(())
+    }
+}

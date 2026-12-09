@@ -6,7 +6,9 @@ use super::ErrorKind;
 use crate::backup::{BackupError, RestoreProblem, RoundTripProblem, SourceProblem, StoreProblem};
 use crate::desktop::{CaptureError, PinError};
 use crate::interface_lang::InterfaceLanguageError;
-use crate::library::{Error as LibraryError, OriginalCheckProblem, TableCheckProblem};
+use crate::library::{
+    Error as LibraryError, OriginalCheckProblem, SharePackageError, TableCheckProblem,
+};
 use crate::reference_groups::GroupError;
 use crate::session::WorkspaceLensError;
 use crate::shortcuts::ShortcutProblem;
@@ -139,6 +141,30 @@ project_error!(GroupError as E {
         E::FileMismatch => Self::GroupInvalid { cause: Box::new(Self::GroupFileMismatch) },
     }
 });
+
+impl From<SharePackageError> for ErrorKind {
+    fn from(error: SharePackageError) -> Self {
+        match error {
+            // 容器层的错误与备份包共用同一组 file* 代码，不另造重复的。
+            SharePackageError::Package(error) => error.into(),
+            SharePackageError::Library(error) => error.into(),
+            SharePackageError::Catalog(error) => error.into(),
+            SharePackageError::Damaged(detail) => Self::SharePackageDamaged { detail },
+            SharePackageError::OriginalChanged { path } => Self::SharePackageOriginalChanged {
+                path: path.display().to_string(),
+            },
+            SharePackageError::ImageNotImported { file, cause } => {
+                Self::SharePackageImportStopped {
+                    file,
+                    cause: Box::new(cause.into()),
+                }
+            }
+            SharePackageError::Io(error) => Self::Io {
+                detail: error.to_string(),
+            },
+        }
+    }
+}
 
 project_error!(BackupError as E {
     unit { UnknownSnapshot => UnknownSnapshot, BackupFolderRequired => BackupFolderRequired }

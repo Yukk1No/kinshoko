@@ -37,6 +37,7 @@ const shell: Translation<typeof zh> = {
     files: "Images",
     folder: "Folder",
     eagle: "Import from Eagle",
+    libraryFile: "Library file",
     findingEagle: "Looking for Eagle libraries…",
     tasks: "Import tasks",
   },

@@ -1,4 +1,4 @@
-import { ChevronDown, Download, FileImage, FolderOpen, ListChecks } from "kubai-icons-react/line";
+import { ChevronDown, Download, FileImage, FolderOpen, Library, ListChecks } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Menu, MenuItem, MenuPopup } from "./Menu";
 import { Tip } from "./Tip";
@@ -29,6 +29,7 @@ export function ImportButton({
   onFiles,
   onFolder,
   onEagle,
+  onSharePackage,
   onShowTasks,
   busy = false,
   eagleBusy = false,
@@ -37,6 +38,7 @@ export function ImportButton({
   onFiles: () => void;
   onFolder: () => void;
   onEagle: () => void;
+  onSharePackage: () => void;
   onShowTasks?: () => void;
   busy?: boolean;
   eagleBusy?: boolean;
@@ -75,6 +77,13 @@ export function ImportButton({
         </MenuItem>
         <MenuItem icon={<EagleMark />} disabled={busy || eagleBusy || !canStart} onClick={onEagle}>
           {eagleBusy ? t("findingEagle") : t("eagle")}
+        </MenuItem>
+        <MenuItem
+          icon={<Library size={14} trigger="parent" strokeWidth={1.75} />}
+          disabled={busy || !canStart}
+          onClick={onSharePackage}
+        >
+          {t("libraryFile")}
         </MenuItem>
         {onShowTasks && (
           <MenuItem icon={<ListChecks size={14} trigger="parent" strokeWidth={1.75} />} onClick={onShowTasks}>

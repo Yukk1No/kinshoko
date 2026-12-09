@@ -81,7 +81,7 @@ impl ErrorKind {
                 TagNamesSafeModeChanged, NameMigrationSafeModeChanged, CaptureSessionExpired,
                 CaptureSourceClosed, CaptureSafeModeChanged, CaptureMainWindowRebuilt,
                 PinClosed, PinCaptureGone, OriginalChangedDuringImport, CaptureUndoExpired,
-                CaptureMoveConflict,
+                CaptureMoveConflict, SharePackageOriginalChanged,
             ],
             NotFound false => [
                 UnknownImage, UnknownFolder, UnknownTag, UnknownTagGroup, UnknownEagleSource,
@@ -133,6 +133,7 @@ impl ErrorKind {
                 AutostartFailed, UpdateUnknownStage, UpdateInstallFailed, ImportPublicationNotStarted,
                 AutostartNotSynced, SafeModeScopeIncomplete, LibraryNamesNotRefreshed, LibraryListNotRefreshed,
                 CopyPrepareFailed, PackageImportStopped, ImportItemCrashed, TaggingStartFailed, TaggingCrashed,
+                SharePackageImportStopped,
             ],
             Validation false => [
                 NotAKinshokoFile, FileNeedsUpdate, FileDamaged, RestoreGroupNeedsLibrary,
@@ -169,7 +170,7 @@ impl ErrorKind {
                 EagleItemIdMismatch, EagleItemSizeOrTags, EagleItemSizeMismatch, TaggingBadImage, ModelChecksumFailed,
                 ModelTagsChecksumFailed, ModelIncomplete, ModelRewriteMismatch, ModelPackageNotZip, ModelPackageManyModels,
                 ModelPackageNoModel, ModelPackageNoTags, ModelPackageTagsInvalid, ModelPackageUnsupported, ModelPackageDamaged,
-                ModelPackageTagsMismatch, ModelImportIncomplete,
+                ModelPackageTagsMismatch, ModelImportIncomplete, SharePackageDamaged,
             ],
         }, {
             ErrorKind::SubscriptionSource { reason } => source_metadata(reason),
