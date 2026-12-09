@@ -1,0 +1,113 @@
+// 选中的路径里有图库备份（备份文件夹，或手动压成 ZIP 的备份文件夹）时的恢复卡。
+import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createRef } from "react";
+import { fakeBackend } from "../test/backend";
+import { ImportBar, type ImportActions } from "./ImportBar";
+
+const actions = createRef<ImportActions>() as { current: ImportActions | null };
+
+function bar() {
+  return (
+    <ImportBar
+      actionsRef={actions}
+      enabled
+      libraryId="L1"
+      libraryName="参考"
+      running={null}
+      finished={null}
+      onStarted={() => {}}
+      onDismissReport={() => {}}
+    />
+  );
+}
+
+describe("选中的路径里有图库备份", () => {
+  const snapshot = (id: string, unixMs: number) => ({
+    id,
+    createdAt: { unixMs, offsetMinutes: 480 },
+    libraries: [{ id: "old", name: "参考" }],
+    groups: [],
+    skipped: [],
+  });
+  const restored = {
+    snapshotId: "s1",
+    libraries: [{ oldId: "old", library: { id: "new", name: "参考", root: "D:/恢复/参考" } }],
+    groups: [],
+    check: {
+      originals: { checked: 1, problems: [] },
+      curation: { checked: 1, problems: [] },
+      groups: { checked: 0, problems: [] },
+    },
+  };
+
+  it("备份不当散图导入，别的图照常导入；只有一份时点恢复选好位置后恢复成新图库", async () => {
+    const fake = fakeBackend.typed({
+      import_backups: ["E:/移动盘"],
+      import_contains_eagle: false,
+      start_import: "task-1",
+      pick_folder: "D:/恢复",
+      backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
+      restore_backup_source: restored,
+    });
+    render(bar());
+    act(() => {
+      actions.current!.paths(["E:/移动盘", "D:/图/a.png"]);
+    });
+
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    expect(within(card).getByText("E:/移动盘")).toBeTruthy();
+    await waitFor(() => expect(fake.calls("start_import")).toHaveLength(1));
+    expect(fake.calls("start_import")[0].args.source).toEqual({ paths: ["D:/图/a.png"] });
+
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    await waitFor(() => expect(screen.queryByRole("alert", { name: "这是图库备份" })).toBeNull());
+    expect(fake.calls("backup_source_snapshots").map((c) => c.args)).toEqual([{ source: "E:/移动盘" }]);
+    expect(fake.calls("restore_backup_source").map((c) => c.args)).toEqual([
+      { source: "E:/移动盘", snapshotId: "s1", into: "D:/恢复" },
+    ]);
+  });
+
+  it("手动压成 ZIP 的备份里有几个日期时先挑日期，恢复挑中的那一天", async () => {
+    const fake = fakeBackend.typed({
+      import_backups: ["D:/下载/备份.zip"],
+      pick_folder: "D:/恢复",
+      backup_source_snapshots: [snapshot("new", 1_796_795_262_698), snapshot("old", 1_796_708_862_698)],
+      restore_backup_source: restored,
+    });
+    render(bar());
+    act(() => {
+      actions.current!.paths(["D:/下载/备份.zip"]);
+    });
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    const dates = await within(card).findAllByRole("button", { name: /\d+月\d+日/ });
+    expect(dates).toHaveLength(2);
+    expect(fake.calls("pick_folder")).toEqual([]);
+    fireEvent.click(dates[1]);
+    await waitFor(() => expect(screen.queryByRole("alert", { name: "这是图库备份" })).toBeNull());
+    expect(fake.calls("restore_backup_source").map((c) => c.args)).toEqual([
+      { source: "D:/下载/备份.zip", snapshotId: "old", into: "D:/恢复" },
+    ]);
+    expect(fake.calls("start_import")).toEqual([]);
+  });
+
+  it("只选了备份时不开始导入；选恢复位置时取消就什么都不做", async () => {
+    const fake = fakeBackend.typed({
+      import_backups: ["E:/移动盘/kinshoko-backup"],
+      backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
+      pick_folder: null,
+    });
+    render(bar());
+    act(() => {
+      actions.current!.paths(["E:/移动盘/kinshoko-backup"]);
+    });
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    await waitFor(() => expect(fake.calls("pick_folder")).toHaveLength(1));
+    expect(fake.calls("restore_backup_source")).toEqual([]);
+    expect(fake.calls("start_import")).toEqual([]);
+    fireEvent.click(within(card).getByRole("button", { name: "不恢复" }));
+    expect(screen.queryByRole("alert", { name: "这是图库备份" })).toBeNull();
+  });
+});

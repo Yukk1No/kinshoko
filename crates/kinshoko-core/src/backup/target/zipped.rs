@@ -1,0 +1,266 @@
+//! 画师把备份文件夹手动压成的 ZIP：降级兼容的读取来源，容忍“先压缩再拖进来”这种误操作。
+//! 它不是备份或导出格式，Kinshoko 不写这种文件。
+//!
+//! 按条目内容认，不看文件名：找 `…/snapshots/<快照 id>/manifest.json`，且清单格式是
+//! `kinshoko.backup`；它前面的部分当外层文件夹（可能没有，可能改过名）。恢复时直接从 ZIP
+//! 流式读到恢复暂存，不先整包解压。条目名只用来查找，从不当写出路径。
+
+use super::source::{SnapshotSource, too_large};
+use super::*;
+use std::io::{BufReader, Read};
+use std::sync::{Mutex, MutexGuard};
+
+/// 清单的上限；认备份时只读这么多。
+const MANIFEST_LIMIT: u64 = 64 << 20;
+
+type Archive = zip::ZipArchive<BufReader<fs::File>>;
+
+/// 手动压成 ZIP 的备份文件夹（`kinshoko-backup/` 的内容，外层文件夹可有可无）。
+pub struct ZippedBackupFolder {
+    archive: Mutex<Archive>,
+    /// 外层文件夹下的相对路径（`/` 分隔）→ 条目序号。
+    entries: HashMap<String, usize>,
+}
+
+/// `path` 是手动压成 ZIP 的备份文件夹。读不了或不是备份时为 `false`，不报错。
+pub fn is_zipped_backup_folder(path: &Path) -> bool {
+    path.is_file() && starts_like_zip(path) && ZippedBackupFolder::open(path).is_ok()
+}
+
+/// 先看文件头，图片等别的文件不必当 ZIP 解析。
+fn starts_like_zip(path: &Path) -> bool {
+    let mut head = [0u8; 4];
+    fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok_and(|()| head == *b"PK\x03\x04" || head == *b"PK\x05\x06")
+}
+
+fn not_a_backup() -> BackupError {
+    RestoreProblem::NotABackup.into()
+}
+
+fn zip_error(error: zip::result::ZipError) -> std::io::Error {
+    match error {
+        zip::result::ZipError::Io(error) => error,
+        error => std::io::Error::new(std::io::ErrorKind::InvalidData, error),
+    }
+}
+
+/// 条目名里的快照清单：返回外层文件夹（可能为空）与快照 id。
+fn manifest_entry(name: &str) -> Option<(&str, &str)> {
+    let rest = name.strip_suffix(MANIFEST)?.strip_suffix('/')?;
+    let (rest, id) = rest.rsplit_once('/')?;
+    let prefix = match rest.rsplit_once('/') {
+        Some((prefix, last)) if last == SNAPSHOTS => prefix,
+        None if rest == SNAPSHOTS => "",
+        _ => return None,
+    };
+    valid_id(id).then_some((prefix, id))
+}
+
+impl ZippedBackupFolder {
+    /// 打开并认出 ZIP 里的备份；不是 ZIP 或里面没有 Kinshoko 备份时是
+    /// [`RestoreProblem::NotABackup`]。
+    pub fn open(path: &Path) -> Result<ZippedBackupFolder, BackupError> {
+        let archive = zip::ZipArchive::new(BufReader::new(fs::File::open(path)?))
+            .map_err(|_| not_a_backup())?;
+        let names: Vec<String> = (0..archive.len())
+            .map(|i| {
+                archive
+                    .name_for_index(i)
+                    .unwrap_or_default()
+                    .replace('\\', "/")
+            })
+            .collect();
+        let mut prefixes: Vec<&str> = names
+            .iter()
+            .filter_map(|n| manifest_entry(n).map(|(prefix, _)| prefix))
+            .collect();
+        prefixes.sort_by_key(|p| (p.len(), *p));
+        prefixes.dedup();
+        let mut zipped = ZippedBackupFolder {
+            archive: Mutex::new(archive),
+            entries: HashMap::new(),
+        };
+        // 一个 ZIP 里有几份备份时用外层最浅的那份。
+        for prefix in prefixes {
+            zipped.entries = names
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| !n.ends_with('/'))
+                .filter_map(|(i, n)| {
+                    let rel = if prefix.is_empty() {
+                        Some(n.as_str())
+                    } else {
+                        n.strip_prefix(prefix).and_then(|r| r.strip_prefix('/'))
+                    };
+                    rel.map(|r| (r.to_string(), i))
+                })
+                .collect();
+            if zipped.ids().any(|id| zipped.marked_as_backup(&id)) {
+                return Ok(zipped);
+            }
+        }
+        Err(not_a_backup())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Archive> {
+        self.archive.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn ids(&self) -> impl Iterator<Item = String> + '_ {
+        self.entries
+            .keys()
+            .filter_map(|rel| manifest_entry(rel).filter(|(p, _)| p.is_empty()))
+            .map(|(_, id)| id.to_string())
+    }
+
+    /// 清单标着 `kinshoko.backup`；版本更新或其他字段损坏的也算认出，恢复时再说明。
+    fn marked_as_backup(&self, id: &str) -> bool {
+        #[derive(Deserialize)]
+        struct Marker {
+            format: String,
+        }
+        self.read(&format!("{SNAPSHOTS}/{id}/{MANIFEST}"), MANIFEST_LIMIT)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Marker>(&bytes).ok())
+            .is_some_and(|m| m.format == FORMAT)
+    }
+
+    fn index(&self, rel: &str) -> std::io::Result<usize> {
+        self.entries
+            .get(rel)
+            .copied()
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))
+    }
+
+    /// 读一个条目，超过 `limit` 字节时出错；内容与 CRC 不符时出错。
+    fn read(&self, rel: &str, limit: u64) -> std::io::Result<Vec<u8>> {
+        let index = self.index(rel)?;
+        let mut archive = self.lock();
+        let entry = archive.by_index(index).map_err(zip_error)?;
+        if entry.size() > limit {
+            return Err(too_large());
+        }
+        let mut out = Vec::with_capacity(entry.size() as usize);
+        entry.take(limit + 1).read_to_end(&mut out)?;
+        if out.len() as u64 > limit {
+            return Err(too_large());
+        }
+        Ok(out)
+    }
+
+    /// 把一个条目流式写到 `target`，只写记录的 `size` 字节；多出来时出错。
+    fn copy(&self, rel: &str, target: &Path, size: u64) -> std::io::Result<()> {
+        let index = self.index(rel)?;
+        let mut archive = self.lock();
+        let entry = archive.by_index(index).map_err(zip_error)?;
+        let mut out = fs::File::create(target)?;
+        let written = std::io::copy(&mut entry.take(size + 1), &mut out)?;
+        if written > size {
+            return Err(too_large());
+        }
+        Ok(())
+    }
+}
+
+impl SnapshotSource for ZippedBackupFolder {
+    fn manifests(&self) -> Result<Vec<Manifest>, BackupError> {
+        Ok(self
+            .ids()
+            .filter_map(|id| self.manifest(&id).ok())
+            .collect())
+    }
+
+    fn manifest(&self, snapshot_id: &str) -> Result<Manifest, BackupError> {
+        if snapshot_id.ends_with(INCOMPLETE) {
+            return Err(RestoreProblem::Unfinished.into());
+        }
+        if !valid_id(snapshot_id) {
+            return Err(BackupError::UnknownSnapshot);
+        }
+        let rel = format!("{SNAPSHOTS}/{snapshot_id}/{MANIFEST}");
+        if !self.entries.contains_key(&rel) {
+            let unfinished = format!("{SNAPSHOTS}/{snapshot_id}{INCOMPLETE}/");
+            return if self.entries.keys().any(|k| k.starts_with(&unfinished)) {
+                Err(RestoreProblem::Unfinished.into())
+            } else {
+                Err(BackupError::UnknownSnapshot)
+            };
+        }
+        let bytes = self
+            .read(&rel, MANIFEST_LIMIT)
+            .map_err(RestoreProblem::ManifestUnreadable)?;
+        Ok(parse_manifest(&bytes)?)
+    }
+
+    fn database(
+        &self,
+        snapshot_id: &str,
+        lib: &ManifestLibrary,
+        scratch: &Path,
+    ) -> Result<PathBuf, BackupError> {
+        let rel = lib.database_path();
+        let target = scratch.join(&rel);
+        fs::create_dir_all(target.parent().expect("数据库快照有上级目录"))?;
+        let name = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        self.copy(
+            &format!("{SNAPSHOTS}/{snapshot_id}/{name}"),
+            &target,
+            u64::MAX - 1,
+        )?;
+        Ok(target)
+    }
+
+    fn snapshot_file(&self, snapshot_id: &str, rel: &str, limit: u64) -> std::io::Result<Vec<u8>> {
+        self.read(&format!("{SNAPSHOTS}/{snapshot_id}/{rel}"), limit)
+    }
+
+    fn has_original(&self, file: &OriginalFile) -> bool {
+        self.entries.contains_key(&stored_name(&file.sha256))
+    }
+
+    fn fetch_original(&self, file: &OriginalFile, target: &Path) -> std::io::Result<()> {
+        self.copy(&stored_name(&file.sha256), target, file.size)
+    }
+}
+
+/// 原图区里的条目名，与 [`BackupTarget::stored`] 的布局一致。
+fn stored_name(sha: &str) -> String {
+    format!("{STORE}/{}/{sha}", &sha[..2.min(sha.len())])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::manifest_entry;
+
+    #[test]
+    fn manifest_entries_give_the_wrapper_folder_and_snapshot() {
+        assert_eq!(
+            manifest_entry("snapshots/20261209-134742-279b7d/manifest.json"),
+            Some(("", "20261209-134742-279b7d"))
+        );
+        assert_eq!(
+            manifest_entry("kinshoko-backup/snapshots/a-1/manifest.json"),
+            Some(("kinshoko-backup", "a-1"))
+        );
+        assert_eq!(
+            manifest_entry("盘/改了名/snapshots/a/manifest.json"),
+            Some(("盘/改了名", "a"))
+        );
+        for no in [
+            "snapshots/a.incomplete/manifest.json",
+            "snapshots/manifest.json",
+            "x/snapshot/a/manifest.json",
+            "xsnapshots/a/manifest.json",
+            "snapshots/a/b/manifest.json",
+            "snapshots/../manifest.json",
+        ] {
+            assert_eq!(manifest_entry(no), None, "{no}");
+        }
+    }
+}

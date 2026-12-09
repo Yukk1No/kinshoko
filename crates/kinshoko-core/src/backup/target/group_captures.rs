@@ -61,13 +61,16 @@ pub(super) fn size(groups: &ReferenceGroups, group_id: &str) -> Option<u64> {
     Some(snapshot.len() as u64 + files.iter().map(|(_, b)| b.len() as u64).sum::<u64>())
 }
 
-/// 从快照目录 `groups_dir` 读回参考组 `group` 的组内截图，与清单记录的 SHA-256 核对。
-pub(super) fn load(groups_dir: &Path, group: &ManifestGroup) -> Result<CaptureFiles, BackupError> {
+/// 读回参考组 `group` 的组内截图，与清单记录的 SHA-256 核对。`read` 按快照目录下的相对路径读。
+pub(super) fn load(
+    group: &ManifestGroup,
+    read: impl Fn(&str) -> std::io::Result<Vec<u8>>,
+) -> Result<CaptureFiles, BackupError> {
     group
         .captures
         .iter()
         .map(|c| {
-            let bytes = fs::read(dir(groups_dir, &group.id).join(&c.file))
+            let bytes = read(&format!("groups/{}.captures/{}", group.id, c.file))
                 .ok()
                 .filter(|b| sha256(b) == c.sha256)
                 .ok_or_else(|| RestoreProblem::CapturesMismatch {

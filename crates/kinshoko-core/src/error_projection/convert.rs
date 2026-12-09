@@ -179,6 +179,9 @@ project_error!(RestoreProblem as E {
     }
     map {
         E::GroupUnreadable { name, error } => Self::SnapshotGroupUnreadable { name, detail: error.to_string() },
+        E::OriginalMissing { name, file } => Self::CheckLibraryProblem {
+            name, cause: Box::new(Self::CheckOriginalMissing { file }),
+        },
         E::RollbackIncomplete { cause, rollback } => Self::RestoreRollbackIncomplete {
             cause: Box::new((*cause).into()), rollback: Box::new((*rollback).into()),
         },

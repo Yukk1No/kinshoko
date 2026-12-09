@@ -101,7 +101,11 @@ pub(super) fn complete_snapshots(root: &Path) -> std::io::Result<CompleteSnapsho
 
 pub(super) fn read_manifest(dir: &Path) -> Result<Manifest, RestoreProblem> {
     let bytes = fs::read(dir.join(MANIFEST)).map_err(RestoreProblem::ManifestUnreadable)?;
-    let m: Manifest = serde_json::from_slice(&bytes).map_err(RestoreProblem::ManifestDamaged)?;
+    parse_manifest(&bytes)
+}
+
+pub(super) fn parse_manifest(bytes: &[u8]) -> Result<Manifest, RestoreProblem> {
+    let m: Manifest = serde_json::from_slice(bytes).map_err(RestoreProblem::ManifestDamaged)?;
     if m.format != FORMAT {
         return Err(RestoreProblem::NotABackup);
     }

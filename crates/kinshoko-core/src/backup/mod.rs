@@ -21,8 +21,9 @@ pub use plan::{BackupFailure, BackupPlan, BackupPlanView, BackupPreview, BackupS
 pub use scope::{BackupScope, ScopeItem, ScopeSelection, ScopeStep, Uncovered, compute_scope};
 pub use stamp::Stamp;
 pub use target::{
-    BackupError, BackupEstimate, BackupProgress, BackupReport, BackupSources, BackupTarget,
-    CheckPart, RestoreProblem, RestoreReport, RestoredGroup, RestoredLibrary, RoundTripCheck,
-    SkippedLibrary, SnapshotSummary, is_whole_backup, target_of,
+    BackupError, BackupEstimate, BackupProgress, BackupReport, BackupSource, BackupSources,
+    BackupTarget, CheckPart, RestoreProblem, RestoreReport, RestoredGroup, RestoredLibrary,
+    RoundTripCheck, SkippedLibrary, SnapshotSummary, ZippedBackupFolder, is_whole_backup,
+    is_zipped_backup_folder, target_of,
 };
 pub(crate) use target::{RoundTripProblem, SourceProblem, StoreProblem, layout_containing};

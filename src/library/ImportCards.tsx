@@ -6,8 +6,10 @@ import { MapPinned } from "kubai-icons-react/line";
 import type { EagleLocationChoice } from "../bindings/EagleLocationChoice";
 import type { EagleRelocation } from "../bindings/EagleRelocation";
 import { i18n } from "../i18n/instance";
-import { pickFolder, restoreBackupFolder } from "../ipc";
+import type { SnapshotSummary } from "../bindings/SnapshotSummary";
+import { backupSourceSnapshots, pickFolder, restoreBackupSource } from "../ipc";
 import { errorText } from "../ipc/commandError";
+import { stampText } from "../settings/Backup";
 import { Tip } from "../ui/Tip";
 import { useToast } from "../ui/Toast";
 
@@ -47,11 +49,15 @@ export function RelocationCard({
   );
 }
 
-/** 选中的路径里认出的图库备份：不当散图导入；“恢复…”选好位置后把最新的完整快照恢复成新图库。 */
+/**
+ * 选中的路径里认出的图库备份（备份文件夹，或手动压成 ZIP 的备份文件夹）：不当散图导入。
+ * “恢复…”先列出其中的日期，只有一份时直接选位置恢复，有几份时换成日期让画师挑。
+ */
 export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path: string) => void }) {
   const { t } = useTranslation("importing");
   const toast = useToast();
   const [restoring, setRestoring] = useState<string | null>(null);
+  const [dates, setDates] = useState<ReadonlyMap<string, SnapshotSummary[]>>(() => new Map());
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -59,49 +65,90 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
       alive.current = false;
     };
   }, []);
-  const restore = async (path: string) => {
+  const failed = (error: unknown) => {
+    if (alive.current) toast.error(t("failed.restore", { error: errorText(error) }));
+  };
+  const restore = async (path: string, snapshotId: string) => {
     const into = await pickFolder();
     if (!into || !alive.current) return;
     setRestoring(path);
     try {
-      const restored = await restoreBackupFolder(path, into);
+      const restored = await restoreBackupSource(path, snapshotId, into);
       if (!alive.current) return;
       onDone(path);
       const libraries = restored.libraries.map((l) => l.library.name).join(i18n.t("backup:separator"));
       toast.show({ title: t("backup.restored", { libraries }) });
     } catch (error) {
-      if (alive.current) toast.error(t("failed.restore", { error: errorText(error) }));
+      failed(error);
     } finally {
       if (alive.current) setRestoring(null);
     }
   };
-  return paths.map((path) => (
-    <section key={path} className="k-task" role="alert" aria-label={t("backup.title")}>
-      <div className="k-task-top">
-        <ArchiveRestore size={16} className="k-task-icon" aria-hidden="true" />
-        <b>{t("backup.title")}</b>
-      </div>
-      <p className="k-task-sub import-report-path">{path}</p>
-      <div className="k-task-acts">
-        <Tip label={t("backup.hint")} side="top">
+  const choose = async (path: string) => {
+    let snapshots: SnapshotSummary[];
+    try {
+      snapshots = await backupSourceSnapshots(path);
+    } catch (error) {
+      failed(error);
+      return;
+    }
+    if (!alive.current) return;
+    if (snapshots.length === 0) toast.error(t("failed.restore", { error: i18n.t("backup:restore.empty") }));
+    else if (snapshots.length === 1) await restore(path, snapshots[0].id);
+    else setDates((shown) => new Map(shown).set(path, snapshots));
+  };
+  return paths.map((path) => {
+    const choices = dates.get(path);
+    return (
+      <section key={path} className="k-task" role="alert" aria-label={t("backup.title")}>
+        <div className="k-task-top">
+          <ArchiveRestore size={16} className="k-task-icon" aria-hidden="true" />
+          <b>{t("backup.title")}</b>
+        </div>
+        <p className="k-task-sub import-report-path">{path}</p>
+        <div className="k-task-acts">
+          {choices === undefined ? (
+            <Tip label={t("backup.hint")} side="top">
+              <button
+                type="button"
+                className="k-btn is-sm"
+                disabled={restoring !== null}
+                onClick={() => void choose(path)}
+              >
+                <span className="k-label">{restoring === path ? t("backup.busy") : t("backup.restore")}</span>
+              </button>
+            </Tip>
+          ) : restoring === path ? (
+            <span className="k-task-sub" role="status">
+              {t("backup.busy")}
+            </span>
+          ) : (
+            choices.map((snapshot) => {
+              const at = stampText(snapshot.createdAt);
+              return (
+                <Tip key={snapshot.id} label={i18n.t("backup:restore.snapshotLabel", { at })} side="top">
+                  <button
+                    type="button"
+                    className="k-btn is-sm"
+                    disabled={restoring !== null}
+                    onClick={() => void restore(path, snapshot.id)}
+                  >
+                    <span className="k-label">{at}</span>
+                  </button>
+                </Tip>
+              );
+            })
+          )}
           <button
             type="button"
-            className="k-btn is-sm"
-            disabled={restoring !== null}
-            onClick={() => void restore(path)}
+            className="k-btn is-sm is-quiet import-backup-dismiss"
+            disabled={restoring === path}
+            onClick={() => onDone(path)}
           >
-            <span className="k-label">{restoring === path ? t("backup.busy") : t("backup.restore")}</span>
+            <span className="k-label">{t("backup.dismiss")}</span>
           </button>
-        </Tip>
-        <button
-          type="button"
-          className="k-btn is-sm is-quiet import-backup-dismiss"
-          disabled={restoring === path}
-          onClick={() => onDone(path)}
-        >
-          <span className="k-label">{t("backup.dismiss")}</span>
-        </button>
-      </div>
-    </section>
-  ));
+        </div>
+      </section>
+    );
+  });
 }

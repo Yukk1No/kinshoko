@@ -37,6 +37,8 @@ mod backup_restore;
 mod backup_scope;
 #[path = "backup_unreadable_manifest.rs"]
 mod backup_unreadable_manifest;
+#[path = "backup_zipped_folder.rs"]
+mod backup_zipped_folder;
 #[path = "browse_cursor.rs"]
 mod browse_cursor;
 #[path = "browse_search.rs"]

@@ -19,8 +19,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kinshoko_core::backup::{
-    BackupPlan, BackupPreview, BackupReport, BackupSources, BackupStatus, BackupTarget,
-    RestoreReport, ScopeSelection, SnapshotSummary, Stamp, compute_scope,
+    BackupPlan, BackupPreview, BackupReport, BackupSource, BackupSources, BackupStatus,
+    BackupTarget, RestoreReport, ScopeSelection, SnapshotSummary, Stamp, compute_scope,
 };
 use kinshoko_core::reference_groups::ReferenceGroups;
 use tauri::{AppHandle, Manager};
@@ -409,7 +409,10 @@ pub async fn restore_backup(
             |app| {
                 let target =
                     with_plan(app, |p| Ok(p.target().map(PathBuf::from)))?.ok_or_else(no_target)?;
-                Ok((target, snapshot_id))
+                Ok((
+                    BackupSource::Folder(BackupTarget::new(&target)),
+                    snapshot_id,
+                ))
             },
             &into,
         )
@@ -417,25 +420,35 @@ pub async fn restore_backup(
     .await
 }
 
-/// 导入时选中的备份文件夹（备份目标、`kinshoko-backup/` 或其中的位置）：把它最新的完整快照
-/// 恢复成新资料库，与 [`restore_backup`] 相同，不用先把它设为备份目标。
+/// 导入时认出的备份（备份目标、`kinshoko-backup/` 或其中的位置，或手动压成 ZIP 的备份文件夹）
+/// 里的完整快照，新的在前。
 #[tauri::command]
-pub async fn restore_backup_folder(
+pub async fn backup_source_snapshots(
+    source: PathBuf,
+) -> Result<Vec<SnapshotSummary>, CommandError> {
+    command(move || {
+        BackupSource::open(&source)
+            .and_then(|source| source.snapshots())
+            .map_err(CommandError::from)
+    })
+    .await
+}
+
+/// 把导入时认出的备份里的快照 `snapshot_id` 恢复成新资料库，与 [`restore_backup`] 相同，
+/// 不用先把它设为备份目标。
+#[tauri::command]
+pub async fn restore_backup_source(
     app: AppHandle,
-    folder: PathBuf,
+    source: PathBuf,
+    snapshot_id: String,
     into: PathBuf,
 ) -> Result<RestoreReport, CommandError> {
     command(move || {
         restore(
             &app,
             |_| {
-                let target = kinshoko_core::backup::target_of(&folder).ok_or_else(|| {
-                    CommandError::new(ErrorKind::NotABackup, "不是 Kinshoko 备份")
-                })?;
-                let latest = BackupTarget::new(&target)
-                    .latest_snapshot()
-                    .map_err(CommandError::from)?;
-                Ok((target, latest.id))
+                let source = BackupSource::open(&source).map_err(CommandError::from)?;
+                Ok((source, snapshot_id))
             },
             &into,
         )
@@ -443,10 +456,10 @@ pub async fn restore_backup_folder(
     .await
 }
 
-/// 恢复 `source` 给出的备份目标与快照：同一时间只做一次备份或恢复，恢复出的资料库登记到本设备。
+/// 恢复 `source` 给出的备份与快照：同一时间只做一次备份或恢复，恢复出的资料库登记到本设备。
 fn restore(
     app: &AppHandle,
-    source: impl FnOnce(&AppHandle) -> Result<(PathBuf, String), CommandError>,
+    source: impl FnOnce(&AppHandle) -> Result<(BackupSource, String), CommandError>,
     into: &std::path::Path,
 ) -> Result<RestoreReport, CommandError> {
     let op = app
@@ -455,10 +468,10 @@ fn restore(
         .try_begin(OperationKind::Restore)
         .map_err(|busy| backup_or_restore_running(busy.0))?;
     let result = (|| {
-        let (target, snapshot_id) = source(app)?;
+        let (source, snapshot_id) = source(app)?;
         let groups = groups(app)?;
         let catalog = crate::library::content_definitions(app)?;
-        let report = BackupTarget::new(&target)
+        let report = source
             .restore_with_catalog(&snapshot_id, into, &groups, now(), &catalog)
             .map_err(CommandError::from)?;
         let roots: Vec<PathBuf> = report
