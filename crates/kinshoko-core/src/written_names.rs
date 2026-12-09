@@ -33,7 +33,18 @@ pub(crate) fn restored_library_dir(lang: &str, name: &str, date: &str, n: Option
     if let Some(n) = n {
         suffix.push_str(&format!(" {n}"));
     }
-    let budget = MAX_DIR_NAME_UNITS - dir_name_units(&suffix);
+    fit_dir_name(name, &suffix)
+}
+
+/// 画师给恢复出的资料库起的文件夹名；`n` 是同名时附加的序号。连同序号不超过文件夹名的长度上限，
+/// 名称本身（写进资料库的）不截。
+pub(crate) fn chosen_library_dir(name: &str, n: Option<usize>) -> String {
+    fit_dir_name(name, &n.map_or_else(String::new, |n| format!(" {n}")))
+}
+
+/// `name` 截到加上 `suffix` 后仍在文件夹名上限内。
+fn fit_dir_name(name: &str, suffix: &str) -> String {
+    let budget = MAX_DIR_NAME_UNITS - dir_name_units(suffix);
     let name = if dir_name_units(name) > budget {
         let end = name
             .char_indices()
@@ -155,6 +166,18 @@ mod tests {
                     )
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_chosen_folder_name_leaves_room_for_its_number() {
+        let long = "画".repeat(MAX_DIR_NAME_UNITS);
+        assert_eq!(chosen_library_dir("场景参考", None), "场景参考");
+        assert_eq!(chosen_library_dir("场景参考", Some(2)), "场景参考 2");
+        for n in [None, Some(2), Some(10)] {
+            let folder = chosen_library_dir(&long, n);
+            assert!(dir_name_units(&folder) <= MAX_DIR_NAME_UNITS, "{n:?}");
+            assert_eq!(folder.ends_with(" 10"), n == Some(10));
         }
     }
 

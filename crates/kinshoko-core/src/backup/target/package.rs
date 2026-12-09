@@ -29,10 +29,22 @@ const SECTION_SNAPSHOT: &str = "snapshot";
 const SECTION_SETTINGS: &str = "settings";
 const SNAPSHOT_DIR: &str = "snapshot";
 const SETTINGS_ENTRY: &str = "settings/preferences.kinshoko-settings";
-/// 快照清单与偏好设置的上限。
+/// 参考组与偏好设置的上限。
 const SMALL_LIMIT: u64 = 64 << 20;
+/// 快照清单的上限：它逐条列出原图，导出时超过就不写，免得写出读不回的包。
+const MANIFEST_LIMIT: u64 = 1 << 30;
 /// 每个条目在包里大约多占的字节（本地头、目录项、ZIP64 字段与名字）。
 const ENTRY_OVERHEAD: u64 = 256;
+
+/// 恢复时按上限 `limit` 读回的条目 `name`：超过时导出失败，不发布读不回的包。
+fn check_readable(name: &str, size: u64, limit: u64) -> Result<(), BackupError> {
+    if size <= limit {
+        return Ok(());
+    }
+    Err(BackupError::TargetWrite(std::io::Error::other(format!(
+        "{name} is {size} bytes, over the {limit}-byte limit a restore reads"
+    ))))
+}
 
 fn original_entry(sha: &str) -> String {
     format!("{STORE}/{}/{sha}", &sha[..2.min(sha.len())])
@@ -130,7 +142,8 @@ pub fn export_backup_package(
     for snap in &snaps {
         manifest.libraries.push(manifest_library(snap, &work.0)?);
     }
-    let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?;
+    let manifest_bytes = serde_json::to_vec(&manifest).map_err(std::io::Error::other)?;
+    check_readable("manifest.json", manifest_bytes.len() as u64, MANIFEST_LIMIT)?;
     write_synced(&work.0.join(MANIFEST), &manifest_bytes).map_err(BackupError::TargetWrite)?;
 
     let mut snapshot_files = Vec::new();
@@ -169,6 +182,9 @@ pub fn export_backup_package(
         let name = format!("{SNAPSHOT_DIR}/{rel}");
         let path = work.0.join(rel);
         if rel.ends_with(".json") {
+            if rel.starts_with("groups/") {
+                check_readable(rel, *size, SMALL_LIMIT)?;
+            }
             writer.add_deflated(&name, &fs::read(&path)?)?;
             tick(*size)?;
         } else {
@@ -379,7 +395,7 @@ impl BackupPackage {
         let root = reader.manifest().clone();
         root.require(&[FEATURE_SNAPSHOT], &[SECTION_SNAPSHOT, SECTION_SETTINGS])?;
         let bytes = reader
-            .read(&format!("{SNAPSHOT_DIR}/{MANIFEST}"), SMALL_LIMIT)
+            .read(&format!("{SNAPSHOT_DIR}/{MANIFEST}"), MANIFEST_LIMIT)
             .map_err(RestoreProblem::ManifestUnreadable)?;
         let snapshot = parse_manifest(&bytes)?;
         Ok(BackupPackage {

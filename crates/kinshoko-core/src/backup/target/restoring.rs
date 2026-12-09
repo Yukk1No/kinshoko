@@ -173,10 +173,7 @@ pub(super) fn restore_from(
                 .map(|n| n.trim())
                 .filter(|n| !n.is_empty());
             let dir_name = |n: Option<usize>| match chosen {
-                Some(name) => match n {
-                    Some(n) => format!("{name} {n}"),
-                    None => name.to_string(),
-                },
+                Some(name) => crate::written_names::chosen_library_dir(name, n),
                 None => {
                     crate::written_names::restored_library_dir(lang, &lib.name, &at.local_date(), n)
                 }
