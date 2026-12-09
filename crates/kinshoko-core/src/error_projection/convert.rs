@@ -9,7 +9,6 @@ use crate::interface_lang::InterfaceLanguageError;
 use crate::library::{
     Error as LibraryError, OriginalCheckProblem, SharePackageError, TableCheckProblem,
 };
-use crate::package::PackageError;
 use crate::reference_groups::GroupError;
 use crate::session::WorkspaceLensError;
 use crate::shortcuts::ShortcutProblem;
@@ -146,21 +145,8 @@ project_error!(GroupError as E {
 impl From<SharePackageError> for ErrorKind {
     fn from(error: SharePackageError) -> Self {
         match error {
-            SharePackageError::Package(error) => match error {
-                PackageError::NotAPackage => Self::SharePackageNotAPackage,
-                PackageError::NeedsUpdate => Self::SharePackageNeedsUpdate,
-                PackageError::Damaged(detail) => Self::SharePackageDamaged { detail },
-                PackageError::NoSpace { needed, free } => {
-                    Self::SharePackageNoSpace { needed, free }
-                }
-                PackageError::TooLargeForVolume { size, limit } => {
-                    Self::SharePackageTooLargeForVolume { size, limit }
-                }
-                PackageError::Cancelled => Self::SharePackageCancelled,
-                PackageError::Write(error) | PackageError::Io(error) => Self::Io {
-                    detail: error.to_string(),
-                },
-            },
+            // 容器层的错误与备份包共用同一组 file* 代码，不另造重复的。
+            SharePackageError::Package(error) => error.into(),
             SharePackageError::Library(error) => error.into(),
             SharePackageError::Catalog(error) => error.into(),
             SharePackageError::Damaged(detail) => Self::SharePackageDamaged { detail },

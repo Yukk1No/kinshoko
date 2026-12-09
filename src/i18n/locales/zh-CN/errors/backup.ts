@@ -19,7 +19,7 @@ export default {
   backupOriginalChangedSummary: "原图内容与记录不符",
   backupOriginalUnknownSummary: "无法复制原图",
   backupLibraryNotRegistered: "本设备没有打开这个图库",
-  notAKinshokoFile: "不是 Kinshoko 备份文件",
+  notAKinshokoFile: "这不是 Kinshoko 文件",
   fileNeedsUpdate: "无法打开：请更新 Kinshoko",
   fileDamaged: "文件已损坏：{{detail}}",
   fileNoSpace: "无法保存：还差 {{missing}}",

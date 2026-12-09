@@ -101,7 +101,7 @@ export function ShareImportDialog({
       if (chosen) void rememberNewLibraryParent(chosen);
       onDone(t("done", { name: library.name }));
     } catch (e) {
-      if (!isErrorCode(e, "sharePackageCancelled")) setError(errorText(e));
+      if (!isErrorCode(e, "fileExportCancelled")) setError(errorText(e));
     } finally {
       setOperation(null);
     }

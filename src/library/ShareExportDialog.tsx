@@ -76,7 +76,7 @@ export function ShareExportDialog({
         await exportSharePackage(libraryId, path, { includeNotes, includeSourceLinks }, id);
         onDone(t("done"));
       } catch (e) {
-        if (!isErrorCode(e, "sharePackageCancelled")) setError(errorText(e));
+        if (!isErrorCode(e, "fileExportCancelled")) setError(errorText(e));
       } finally {
         setOperation(null);
       }

@@ -41,14 +41,9 @@ export default {
   memberSeparator: "; ",
   notAPackage: "This isn't a Kinshoko reference group package",
   packageDamaged: "The reference group package is damaged: {{cause}}",
-  sharePackageNotAPackage: "This isn't a Kinshoko library file",
-  sharePackageNeedsUpdate: "This library file was written by a newer version of Kinshoko. Update Kinshoko",
-  sharePackageNoSpace: "Not enough free space: {{needed}} bytes are needed, but only {{free}} bytes are available",
-  sharePackageTooLargeForVolume: "The target drive can't hold a single file this large (limit {{limit}} bytes)",
   sharePackageDamaged: "The library file is damaged. Nothing was imported",
   sharePackageOriginalChanged: "An original changed while exporting: {{path}}. Export again",
   sharePackageImportStopped: "{{file}} couldn't be imported: {{cause}}",
-  sharePackageCancelled: "Cancelled",
 
   backupTargetUnavailable:
     "The backup destination isn't available: {{path}}. Connect the removable drive or choose another backup folder. Kinshoko will try again next time",

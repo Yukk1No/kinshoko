@@ -16,7 +16,7 @@ export default {
     "The original doesn't match the library's record (it may have been changed outside Kinshoko), so this backup is incomplete",
   backupOriginalUnreadable: "Couldn't read the original: {{detail}}",
   backupTargetDiskFull: "Not enough space on the backup drive",
-  notAKinshokoFile: "This isn't a Kinshoko backup file",
+  notAKinshokoFile: "This isn't a Kinshoko file",
   fileNeedsUpdate: "Can't open this file: update Kinshoko",
   fileDamaged: "The file is damaged: {{detail}}",
   fileNoSpace: "Can't save: {{missing}} more space needed",

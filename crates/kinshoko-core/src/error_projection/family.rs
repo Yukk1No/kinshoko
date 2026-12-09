@@ -108,7 +108,7 @@ impl ErrorKind {
                 ClipboardFormatUnavailable, ImportTargetUnavailable, TaggingNoGpu, TaggingGpuUnreliable,
                 TaggingVramShort, TaggingRamShort, TaggingNoModel, TaggingDeviceLost,
             ],
-            Cancelled false => [ImportCancelled, DownloadStopped, FileExportCancelled, SharePackageCancelled],
+            Cancelled false => [ImportCancelled, DownloadStopped, FileExportCancelled],
             Io false => [
                 TagDefinitionsNotSaved, Io, Database, Registry, CatalogIo, CatalogStorage, GroupIo,
                 BackupIo, ManifestUnreadable, SnapshotGroupUnreadable, BackupLibraryUnreadable,
@@ -123,7 +123,7 @@ impl ErrorKind {
                 GroupCaptureUnreadable, GroupUnreadable, ImportWriteFailed, DeletionMemoryUnreadable,
                 TaggingQueueUnreadable, TaggingOriginalUnreadable, TaggingWriteFailed, ModelDirFailed,
                 ModelUnreadable, ModelRewriteFailed, ModelPackageUnopenable, ModelPackageUnreadable,
-                ModelPackageUnpackFailed, ModelInstallFailed, SharePackageNoSpace, SharePackageTooLargeForVolume,
+                ModelPackageUnpackFailed, ModelInstallFailed,
             ],
             Internal false => [
                 Message, System, Migration, PackageImage, ClipboardImage, RestoreRoundTripMismatch,
@@ -170,8 +170,7 @@ impl ErrorKind {
                 EagleItemIdMismatch, EagleItemSizeOrTags, EagleItemSizeMismatch, TaggingBadImage, ModelChecksumFailed,
                 ModelTagsChecksumFailed, ModelIncomplete, ModelRewriteMismatch, ModelPackageNotZip, ModelPackageManyModels,
                 ModelPackageNoModel, ModelPackageNoTags, ModelPackageTagsInvalid, ModelPackageUnsupported, ModelPackageDamaged,
-                ModelPackageTagsMismatch, ModelImportIncomplete, SharePackageNotAPackage, SharePackageNeedsUpdate,
-                SharePackageDamaged,
+                ModelPackageTagsMismatch, ModelImportIncomplete, SharePackageDamaged,
             ],
         }, {
             ErrorKind::SubscriptionSource { reason } => source_metadata(reason),
