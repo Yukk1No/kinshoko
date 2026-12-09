@@ -89,8 +89,6 @@ pub(super) async fn pick_files<R: Runtime>(
                 text(Text::FilterImages),
                 &["jpg", "jpeg", "png", "webp", "gif"],
             )
-            // 降级兼容：画师手动压成 ZIP 的备份文件夹，由导入预检按内容认出后走恢复。
-            .add_filter(text(Text::FilterZip), &["zip"])
             .blocking_pick_files()
             .unwrap_or_default()
             .into_iter()
