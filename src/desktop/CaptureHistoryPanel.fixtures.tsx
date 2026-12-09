@@ -5,6 +5,7 @@ import type { CaptureEntry } from "../bindings/CaptureEntry";
 import type { CaptureMoveReceipt } from "../bindings/CaptureMoveReceipt";
 import type { DeleteReceipt } from "../bindings/DeleteReceipt";
 import type { SaveDestination } from "../bindings/SaveDestination";
+import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { UndoReceipt } from "../bindings/UndoReceipt";
 
 // 截图侧栏（#62 / #149）测试共用的替身：IPC、保存目标与记忆。各测试文件用
@@ -56,8 +57,13 @@ export const moved = (destination: SaveDestination): CaptureMoveReceipt => ({
   memory: null,
 });
 
+/** 应用壳设置里截图快捷键那一项；null 表示画师清掉了它。空态只读这一项。 */
+export const shortcutView = (accelerator: string | null) =>
+  ({ shortcuts: [{ action: "capture", accelerator, problem: null }] }) as unknown as ShellSettingsView;
+
 export const ipc = {
   history: vi.fn<() => Promise<CaptureEntry[]>>(),
+  settings: vi.fn(() => Promise.resolve(shortcutView("F1"))),
   pin: vi.fn((_id: string, _mode: string) => Promise.resolve()),
   copy: vi.fn((_id: string) => Promise.resolve()),
   remove: vi.fn((ids: string[]) => Promise.resolve(deleteReceipt(ids))),
@@ -86,6 +92,7 @@ export const ipcModule = {
   collectCaptures: ipc.collect,
   moveCollectedCapture: ipc.move,
   startCapture: ipc.start,
+  shellSettings: ipc.settings,
 };
 
 const provider = (id: string, name: string) => ({

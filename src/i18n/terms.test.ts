@@ -19,6 +19,8 @@ const EXCEPTIONS: Record<string, string> = {
   "desktop.groups.importConfirm": "选目标图库对话框的确认按钮，标题已写明导入参考组包",
   "desktop.deskPanel.split":
     "日期行里的小按钮，侧栏窄时放不下 reference group 全称；它就在参考组卡片里，group 不会读错",
+  "desktop.history.emptyHint":
+    "截图侧栏空态的说明（#151 定稿文案），192 px 窄栏里要短；英文的 pin 本身就是钉在桌面上，不另写 to the desktop",
 };
 
 type Tree = { [key: string]: string | Tree };

@@ -22,13 +22,13 @@ export const tileOpen =
     [...root.querySelectorAll<HTMLElement>(".capture-tile")]
       .find((tile) => tile.dataset.id === id)
       ?.querySelector<HTMLElement>(".capture-tile-open") ?? null;
-/** 一张都不剩时焦点落到空态的“开始截图”。 */
+/** 一张都不剩时焦点落到空态的“框选屏幕”。 */
 const emptyStart: FocusPick = (root) => root.querySelector<HTMLElement>(".capture-empty .k-btn");
 
 /**
  * 截图卡片上的动作：钉住（已在桌面上就提到最前）、再钉一张、复制、删除与清理未收藏。
  * 删除与清理不先确认，提示上带“撤销”（8 秒，悬停暂停）；新的删除顶掉旧的撤销。删掉的卡片卸载后，
- * 焦点落到下一张（没有就上一张，一张都不剩落到“开始截图”），不掉回 body。
+ * 焦点落到下一张（没有就上一张，一张都不剩落到“框选屏幕”），不掉回 body。
  */
 export function useCaptureActions(entries: readonly CaptureEntry[] | null, focusAfter: (pick: FocusPick) => void) {
   const { t } = useTranslation("desktop", { keyPrefix: "history" });

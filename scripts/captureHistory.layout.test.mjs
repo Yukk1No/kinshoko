@@ -72,64 +72,44 @@ function tile({ id, ratio, selected }) {
   </div>`;
 }
 
-function measure(slotWidth) {
+const STYLESHEETS = [
+  "src/styles/tokens.css",
+  "src/styles/tokens-materials.css",
+  "src/styles/base.css",
+  "src/ui/ui.css",
+  "src/ui/ui-dock.css",
+  "src/ui/media-card.css",
+  "src/desktop/capture-history.css",
+];
+
+/** 在 Chromium 里排一遍 `body`，跑 `probe`（脚本，结果写进 `result`），读回结果。 */
+function dump(body, probe) {
   if (!BROWSER) throw new Error("No Chromium-based browser found for rendered layout test");
   const dir = mkdtempSync(join(tmpdir(), "kinshoko-capture-layout-"));
   const file = join(dir, "fixture.html");
-  const css = [
-    readCss("src/styles/tokens.css"),
-    readCss("src/styles/tokens-materials.css"),
-    readCss("src/styles/base.css"),
-    readCss("src/ui/ui.css"),
-    readCss("src/ui/ui-dock.css"),
-    readCss("src/ui/media-card.css"),
-    readCss("src/desktop/capture-history.css"),
-  ].join("\n");
   const html = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
-<style>${css}</style>
+<style>${STYLESHEETS.map(readCss).join("\n")}</style>
 <style>
   html, body { margin: 0; padding: 0; width: 640px; overflow: hidden; }
-  .slot { width: ${slotWidth}px; display: flex; flex-direction: column; }
+  .slot { display: flex; flex-direction: column; }
+  /* 与 src/shell/frame.css 的 .side-sheet > .capture-history 一样占满标题行下面的高度。 */
+  .slot > .capture-history { flex: 1; min-height: 0; }
+  .slot > .pane-head { flex: none; height: ${PANE_HEAD}px; }
 </style>
 </head>
 <body>
-  <div class="slot">
-    <section class="capture-history">
-      <div class="capture-gallery" data-multi="true">
-        <section class="capture-day">${CARDS.map(tile).join("")}</section>
-      </div>
-    </section>
-  </div>
+  ${body}
   <pre id="out"></pre>
   <script>
     const box = (el) => {
       const r = el.getBoundingClientRect();
       return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
     };
-    const pane = document.querySelector(".capture-history");
-    const ring = (el) => {
-      // 选中环是 box-shadow：2 px 纸缝加 2 px 强调色，向外共 4 px。读出最外一圈的扩展量。
-      const spreads = [...getComputedStyle(el).boxShadow.matchAll(/(-?\\d+(?:\\.\\d+)?)px(?=\\s*(?:,|$))/g)].map((m) => Number(m[1]));
-      return spreads.length ? Math.max(...spreads) : 0;
-    };
-    const result = {
-      pane: { scrollWidth: pane.scrollWidth, clientWidth: pane.clientWidth },
-      cards: {},
-    };
-    for (const card of document.querySelectorAll(".capture-tile")) {
-      const q = (sel) => box(card.querySelector(sel));
-      result.cards[card.id] = {
-        card: box(card),
-        ring: ring(card.querySelector(".k-media-card-content")) || ring(card),
-        check: q(".capture-tile-check"),
-        remove: q(".capture-tile-remove"),
-        status: q(".capture-tile-status"),
-        bar: q(".capture-tile-bar"),
-      };
-    }
+    const result = {};
+    ${probe}
     document.getElementById("out").textContent = JSON.stringify(result);
   </script>
 </body>
@@ -154,6 +134,112 @@ function measure(slotWidth) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+function measure(slotWidth) {
+  return dump(
+    `<div class="slot" style="width: ${slotWidth}px">
+    <section class="capture-history">
+      <div class="capture-gallery" data-multi="true">
+        <section class="capture-day">${CARDS.map(tile).join("")}</section>
+      </div>
+    </section>
+  </div>`,
+    `
+    const pane = document.querySelector(".capture-history");
+    const ring = (el) => {
+      // 选中环是 box-shadow：2 px 纸缝加 2 px 强调色，向外共 4 px。读出最外一圈的扩展量。
+      const spreads = [...getComputedStyle(el).boxShadow.matchAll(/(-?\\d+(?:\\.\\d+)?)px(?=\\s*(?:,|$))/g)].map((m) => Number(m[1]));
+      return spreads.length ? Math.max(...spreads) : 0;
+    };
+    result.pane = { scrollWidth: pane.scrollWidth, clientWidth: pane.clientWidth };
+    result.cards = {};
+    for (const card of document.querySelectorAll(".capture-tile")) {
+      const q = (sel) => box(card.querySelector(sel));
+      result.cards[card.id] = {
+        card: box(card),
+        ring: ring(card.querySelector(".k-media-card-content")) || ring(card),
+        check: q(".capture-tile-check"),
+        remove: q(".capture-tile-remove"),
+        status: q(".capture-tile-status"),
+        bar: q(".capture-tile-bar"),
+      };
+    }`,
+  );
+}
+
+// ---- 还没有截图时的空态（#151 方案 A2，位置甲）：与 src/desktop/CaptureEmpty.tsx 渲染出的结构一致 ----
+
+// 侧栏纸：平时 248 × 720（窗 720 高）与最窄最矮 192 × 464（窗 480 高）；纸上 56 px 标题行，下面是截图面板。
+const PANE_HEAD = 56;
+const EMPTY_SHEETS = { initial: { width: 248, height: 720 }, narrowest: { width: 192, height: 464 } };
+
+// 用英文文案：主钮与说明都比中文长，最容易折行或撑宽。`keys` 是快捷键的几枚键帽。
+const LONG_KEYS = ["Ctrl", "Alt", "Shift", "Super", "PrintScreen"];
+const empty = (keys) => `<div class="capture-empty">
+  <svg class="capture-empty-art is-a2" viewBox="0 0 148 94" fill="none" aria-hidden="true">
+    <defs>
+      <clipPath id="clip"><rect x="0.5" y="0.5" width="147" height="93" rx="10" /></clipPath>
+      <mask id="veil" maskUnits="userSpaceOnUse" x="0" y="0" width="148" height="94">
+        <rect x="0" y="0" width="148" height="94" fill="white" />
+        <rect x="56.5" y="13.5" width="76" height="54" rx="1.5" fill="black" />
+      </mask>
+    </defs>
+    <rect class="a2-frame" x="0.5" y="0.5" width="147" height="93" rx="10" />
+    <g clip-path="url(#clip)">
+      <circle class="a2-sun" cx="108" cy="33" r="9" />
+      <path class="a2-hill is-far" d="M0 74 L34 44 L62 64 L92 38 L148 76 V94 H0 Z" />
+      <path class="a2-hill is-near" d="M0 84 L46 62 L84 82 L116 66 L148 84 V94 H0 Z" />
+      <rect class="a2-veil" x="0" y="0" width="148" height="94" mask="url(#veil)" />
+    </g>
+    <rect class="a2-crop" x="56.5" y="13.5" width="76" height="54" rx="1.5" />
+    <g class="a2-handles">
+      <rect x="55" y="12" width="3" height="3" rx="1" /><rect x="131" y="12" width="3" height="3" rx="1" />
+      <rect x="131" y="66" width="3" height="3" rx="1" /><rect x="55" y="66" width="3" height="3" rx="1" />
+    </g>
+  </svg>
+  <div class="capture-empty-copy">
+    <p class="capture-empty-title">Nothing captured yet</p>
+    <p class="k-description capture-empty-desc">Capture an area to pin or collect</p>
+  </div>
+  <div class="capture-empty-action">
+    <button type="button" class="k-btn is-primary capture-empty-btn"><svg width="15" height="15"></svg><span class="k-label">Capture screen</span></button>
+    <p class="k-description capture-empty-shortcut"><span>Press</span><span class="k-keys">${keys.map((key) => `<kbd class="k-key">${key}</kbd>`).join("")}</span><span>anytime</span></p>
+  </div>
+</div>`;
+
+function measureEmpty({ width, height }, keys = ["F1"]) {
+  return dump(
+    `<div class="slot" style="width: ${width}px; height: ${height}px">
+    <header class="pane-head"></header>
+    <section class="capture-history">${empty(keys)}</section>
+  </div>`,
+    `
+    const sheet = document.querySelector(".slot");
+    const pane = document.querySelector(".capture-history");
+    const empty = document.querySelector(".capture-empty");
+    const button = document.querySelector(".capture-empty-btn");
+    const label = button.querySelector(".k-label");
+    const style = getComputedStyle(empty);
+    const root = getComputedStyle(document.documentElement);
+    result.sheet = box(sheet);
+    result.pane = box(pane);
+    result.scroll = {
+      scrollWidth: pane.scrollWidth, clientWidth: pane.clientWidth,
+      scrollHeight: pane.scrollHeight, clientHeight: pane.clientHeight,
+    };
+    result.padding = { top: parseFloat(style.paddingTop), bottom: parseFloat(style.paddingBottom) };
+    result.art = box(document.querySelector(".capture-empty-art"));
+    result.action = box(document.querySelector(".capture-empty-action"));
+    result.button = box(button);
+    // 标签是弹性项，自己的矩形总是一块；按文字的行盒数行数。
+    const text = document.createRange();
+    text.selectNodeContents(label);
+    result.label = { lines: text.getClientRects().length, scrollWidth: button.scrollWidth, clientWidth: button.clientWidth };
+    result.shortcut = box(document.querySelector(".capture-empty-shortcut"));
+    // 焦点环向外伸出的距离：--focus-ring 的线宽加 --focus-offset（src/styles/tokens.css）。
+    result.ring = parseFloat(root.getPropertyValue("--focus-ring")) + parseFloat(root.getPropertyValue("--focus-offset"));`,
+  );
 }
 
 const inside = (inner, outer) =>
@@ -196,4 +282,46 @@ describe.runIf(BROWSER !== null)("capture history single-column gallery in Chrom
       expect(gap - 2 * ring, `${label} paper between rings`).toBeGreaterThanOrEqual(2);
     });
   }
+});
+
+describe.runIf(BROWSER !== null)("capture history empty state in Chromium (#151)", () => {
+  for (const [label, sheet] of Object.entries(EMPTY_SHEETS)) {
+    const size = `${sheet.width} × ${sheet.height}`;
+    it(`splits the free space 1:2 above and below the content at the ${label} sheet (${size})`, () => {
+      const m = measureEmpty(sheet);
+      expect(m.pane.height, `${label} pane fills the sheet under the head`).toBeCloseTo(sheet.height - PANE_HEAD, 0);
+      const above = m.art.top - m.pane.top - m.padding.top;
+      const below = m.pane.bottom - m.padding.bottom - m.action.bottom;
+      expect(above, `${label} space above`).toBeGreaterThan(0);
+      expect(Math.abs(below - 2 * above), `${label} below ${below} = 2 × above ${above}`).toBeLessThan(1.5);
+      if (label === "initial") {
+        // 位置甲：内容块的中点落在纸高约 44.7%（规格实测 44.5%），留一点字体差。
+        const centre = ((m.art.top + m.action.bottom) / 2 - m.sheet.top) / sheet.height;
+        expect(centre, `${label} content centre ${centre}`).toBeGreaterThan(0.42);
+        expect(centre, `${label} content centre ${centre}`).toBeLessThan(0.47);
+      }
+    });
+
+    it(`fits without scrolling and keeps the button on one line at the ${label} sheet (${size})`, () => {
+      const m = measureEmpty(sheet);
+      expect(m.scroll.scrollWidth, `${label} no horizontal overflow`).toBeLessThanOrEqual(m.scroll.clientWidth);
+      expect(m.scroll.scrollHeight, `${label} no vertical overflow`).toBeLessThanOrEqual(m.scroll.clientHeight);
+      expect(m.label.lines, `${label} button label on one line`).toBe(1);
+      expect(m.label.scrollWidth, `${label} button label not clipped`).toBeLessThanOrEqual(m.label.clientWidth);
+      expect(m.button.height, `${label} 32px button`).toBeCloseTo(32, 0);
+      expect(m.shortcut.right, `${label} shortcut line inside pane`).toBeLessThanOrEqual(m.pane.right);
+      // 焦点环（向外 4 px）不越出纸面。
+      expect(m.ring, `${label} focus ring read`).toBeGreaterThan(0);
+      expect(m.button.left - m.ring, `${label} ring left`).toBeGreaterThanOrEqual(m.pane.left);
+      expect(m.button.right + m.ring, `${label} ring right`).toBeLessThanOrEqual(m.pane.right);
+    });
+  }
+
+  it("wraps a long custom shortcut between keycaps at the narrowest sheet", () => {
+    const m = measureEmpty(EMPTY_SHEETS.narrowest, LONG_KEYS);
+    expect(m.scroll.scrollWidth, "no horizontal overflow").toBeLessThanOrEqual(m.scroll.clientWidth);
+    expect(m.shortcut.left, "shortcut line inside pane").toBeGreaterThanOrEqual(m.pane.left);
+    expect(m.shortcut.right, "shortcut line inside pane").toBeLessThanOrEqual(m.pane.right);
+    expect(m.shortcut.height, "keycaps wrapped onto more than one row").toBeGreaterThan(30);
+  });
 });
