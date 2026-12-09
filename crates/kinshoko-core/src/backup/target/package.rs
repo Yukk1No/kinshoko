@@ -177,6 +177,9 @@ pub fn export_backup_package(
         Ok(())
     };
 
+    if let Some(settings) = export.settings {
+        check_readable(SETTINGS_ENTRY, settings.len() as u64, SMALL_LIMIT)?;
+    }
     let mut writer = PackageWriter::create(out)?;
     for (rel, size) in &snapshot_files {
         let name = format!("{SNAPSHOT_DIR}/{rel}");

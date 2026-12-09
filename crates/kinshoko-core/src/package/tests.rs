@@ -95,6 +95,15 @@ fn round_trip_keeps_bytes_and_compression_methods() {
 }
 
 #[test]
+fn a_target_name_at_the_length_limit_still_publishes() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join(format!("{}.ksk", "a".repeat(250)));
+    write_package(&target, &manifest(&[], vec![]), false);
+    assert!(PackageReader::open(&target).is_ok());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[test]
 fn zip64_records_and_more_than_65535_entries_read_back() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("大.ksk");

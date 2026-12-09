@@ -60,17 +60,17 @@ pub struct PackageWriter {
 }
 
 impl PackageWriter {
-    /// 准备写到 `target`：在同一文件夹里建临时文件（不带包扩展名，别人看不成包）。
+    /// 准备写到 `target`：在同一文件夹里建临时文件（不带包扩展名，别人看不成包）。临时文件名不带
+    /// 目标的名字，目标名再长也不会因临时名超出文件名长度上限而写不了。
     pub fn create(target: &Path) -> Result<PackageWriter, PackageError> {
         let dir = target
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
-        let stem = target
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let temp = dir.join(format!(".{stem}.{}.partial", uuid::Uuid::new_v4().simple()));
+        let temp = dir.join(format!(
+            ".kinshoko-{}.partial",
+            uuid::Uuid::new_v4().simple()
+        ));
         let file = File::create_new(&temp).map_err(PackageError::Write)?;
         Ok(PackageWriter {
             zip: Some(ZipWriter::new(BufWriter::with_capacity(CHUNK, file))),
