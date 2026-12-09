@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { fakeBackend } from "../test/backend";
+import { ToastProvider } from "../ui/Toast";
 import { ImportBar, type ImportActions } from "./ImportBar";
 
 const actions = createRef<ImportActions>() as { current: ImportActions | null };
@@ -110,6 +111,24 @@ describe("选中的路径里有图库备份", () => {
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
     expect(fake.calls("backup_source_snapshots")).toHaveLength(1);
     expect(fake.calls("pick_folder")).toHaveLength(1);
+  });
+
+  it("只选了日期且缺少原图时提示选择完整备份文件夹", async () => {
+    const chosen = "E:/kinshoko-backup/snapshots/20261005-090000-abcdef";
+    const fake = fakeBackend.typed({
+      import_backups: [chosen],
+      backup_source_snapshots: () => Promise.reject({ code: "backupFolderRequired" }),
+    });
+    render(<ToastProvider>{bar()}</ToastProvider>);
+    act(() => {
+      actions.current!.paths([chosen]);
+    });
+
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    expect(await screen.findByText(/请选择完整备份文件夹/)).toBeTruthy();
+    expect(fake.calls("pick_folder")).toEqual([]);
+    expect(fake.calls("restore_backup_source")).toEqual([]);
   });
 
   it("只选了备份时不开始导入；选恢复位置时取消就什么都不做", async () => {

@@ -9,7 +9,7 @@ use backup_device::*;
 use std::collections::BTreeSet;
 
 use kinshoko_core::Library;
-use kinshoko_core::backup::{BackupError, BackupTarget, target_of};
+use kinshoko_core::backup::{BackupError, BackupSource, BackupTarget, target_of};
 use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{ImportItem, ImportOutcome, ImportSource};
 
@@ -133,6 +133,200 @@ fn a_backup_folder_chosen_for_import_restores_its_latest_snapshot_with_folders()
         device.main.image(&device.main_images[0]).unwrap(),
         "备注与文件夹归属都在"
     );
+}
+
+#[test]
+fn selecting_a_date_without_its_original_pool_fails_before_showing_restore_choices() {
+    let device = Device::new();
+    let backups = tempfile::tempdir().unwrap();
+    let target = target(backups.path());
+    let date = device.backup(&target, at(0, 1));
+    assert!(date.complete);
+    let layout = backups.path().join("移动盘/kinshoko-backup");
+    std::fs::remove_dir_all(layout.join("originals")).unwrap();
+    let chosen = layout.join("snapshots").join(&date.snapshot_id);
+
+    let error = BackupSource::open(&chosen)
+        .and_then(|source| source.snapshots())
+        .unwrap_err();
+    assert!(matches!(
+        ErrorKind::from(error),
+        ErrorKind::BackupFolderRequired
+    ));
+}
+
+#[test]
+fn a_date_folder_copied_on_its_own_is_recognized_as_an_incomplete_backup() {
+    let device = Device::new();
+    let backups = tempfile::tempdir().unwrap();
+    let date = device.backup(&target(backups.path()), at(0, 1));
+    assert!(date.complete);
+    let original = backups
+        .path()
+        .join("移动盘/kinshoko-backup/snapshots")
+        .join(&date.snapshot_id);
+    let chosen = backups.path().join(&date.snapshot_id);
+    std::fs::rename(original, &chosen).unwrap();
+
+    let ordinary = backups.path().join("other");
+    std::fs::create_dir(&ordinary).unwrap();
+    std::fs::write(ordinary.join("manifest.json"), br#"{"format":"other"}"#).unwrap();
+    let source = ImportSource {
+        paths: vec![chosen.clone(), ordinary],
+    };
+    assert_eq!(source.backups().as_slice(), std::slice::from_ref(&chosen));
+    let error = BackupSource::open(&chosen)
+        .and_then(|source| source.snapshots())
+        .unwrap_err();
+    assert!(matches!(
+        ErrorKind::from(error),
+        ErrorKind::BackupFolderRequired
+    ));
+}
+
+#[test]
+fn choosing_an_older_date_only_offers_and_restores_that_date() {
+    let device = Device::new();
+    let backups = tempfile::tempdir().unwrap();
+    let target = target(backups.path());
+    let first = device.backup(&target, at(0, 1));
+    device.main.create_folder("第二天才有", None).unwrap();
+    let second = device.backup(&target, at(1, 1));
+    assert!(first.complete && second.complete);
+    let layout = target.dir().join("kinshoko-backup");
+    let all_dates = BackupSource::open(&layout).unwrap().snapshots().unwrap();
+    assert_eq!(
+        all_dates
+            .iter()
+            .map(|summary| &summary.id)
+            .collect::<Vec<_>>(),
+        [&second.snapshot_id, &first.snapshot_id],
+    );
+    let chosen = layout.join("snapshots").join(&first.snapshot_id);
+    let manifest = chosen.join("manifest.json");
+    let before = std::fs::read(&manifest).unwrap();
+    let source = BackupSource::open(&chosen).unwrap();
+    let previews = source.snapshots().unwrap();
+    assert_eq!(
+        previews
+            .iter()
+            .map(|summary| &summary.id)
+            .collect::<Vec<_>>(),
+        [&first.snapshot_id],
+    );
+
+    let into = device.dir.path().join("恢复");
+    assert!(matches!(
+        source.restore(&second.snapshot_id, &into, &device.groups, at(2, 1)),
+        Err(BackupError::UnknownSnapshot)
+    ));
+    assert!(!into.exists());
+
+    let restored = source
+        .restore(&first.snapshot_id, &into, &device.groups, at(2, 1))
+        .unwrap();
+    assert_eq!(restored.snapshot_id, first.snapshot_id);
+    assert!(restored.check.passed());
+    let main = restored
+        .libraries
+        .iter()
+        .find(|library| library.old_id == device.main.info().id)
+        .unwrap();
+    let copy = Library::open(&main.library.root).unwrap();
+    assert!(copy.sidebar().unwrap().folders.is_empty());
+    assert_eq!(std::fs::read(&manifest).unwrap(), before);
+}
+
+#[test]
+#[cfg(windows)]
+fn a_date_path_with_a_different_directory_case_still_only_offers_that_date() {
+    let device = Device::new();
+    let backups = tempfile::tempdir().unwrap();
+    let target = target(backups.path());
+    let first = device.backup(&target, at(0, 1));
+    let second = device.backup(&target, at(1, 1));
+    assert!(first.complete && second.complete);
+    for layout in ["kinshoko-backup/Snapshots", "Kinshoko-Backup/snapshots"] {
+        let chosen = target.dir().join(layout).join(&first.snapshot_id);
+        let previews = BackupSource::open(&chosen).unwrap().snapshots().unwrap();
+        assert_eq!(
+            previews
+                .iter()
+                .map(|summary| &summary.id)
+                .collect::<Vec<_>>(),
+            [&first.snapshot_id],
+        );
+    }
+}
+
+#[test]
+fn a_date_whose_manifest_belongs_to_another_date_is_refused() {
+    let device = Device::new();
+    let backups = tempfile::tempdir().unwrap();
+    let target = target(backups.path());
+    let first = device.backup(&target, at(0, 1));
+    let second = device.backup(&target, at(1, 1));
+    assert!(first.complete && second.complete);
+    let snapshots = target.dir().join("kinshoko-backup/snapshots");
+    let chosen = snapshots.join(&first.snapshot_id);
+    std::fs::copy(
+        snapshots.join(&second.snapshot_id).join("manifest.json"),
+        chosen.join("manifest.json"),
+    )
+    .unwrap();
+
+    let error = BackupSource::open(&chosen)
+        .unwrap()
+        .snapshots()
+        .unwrap_err();
+    assert!(matches!(
+        ErrorKind::from(error),
+        ErrorKind::SnapshotIncomplete { cause }
+            if matches!(*cause, ErrorKind::SnapshotManifestMismatch)
+    ));
+}
+
+#[test]
+fn a_date_with_a_missing_or_damaged_original_names_it_without_publishing_a_library() {
+    let device = Device::new();
+    let backups = tempfile::tempdir().unwrap();
+    let target = target(backups.path());
+    let date = device.backup(&target, at(0, 1));
+    assert!(date.complete);
+    let info = device.main.info();
+    let dependencies = Library::dependencies_at(&info.root, &info.id).unwrap();
+    let file = &dependencies.originals[0].file;
+    let layout = target.dir().join("kinshoko-backup");
+    let stored = layout
+        .join("originals")
+        .join(&file.sha256[..2])
+        .join(&file.sha256);
+    let chosen = layout.join("snapshots").join(&date.snapshot_id);
+    let source = BackupSource::open(&chosen).unwrap();
+    let into = device.dir.path().join("恢复");
+    let restore = || {
+        ErrorKind::from(
+            source
+                .restore(&date.snapshot_id, &into, &device.groups, at(1, 1))
+                .unwrap_err(),
+        )
+    };
+
+    std::fs::remove_file(&stored).unwrap();
+    assert!(matches!(
+        restore(),
+        ErrorKind::SnapshotIncomplete { cause }
+            if matches!(cause.as_ref(), ErrorKind::CheckLibraryProblem { name, cause }
+                if name == &info.name && matches!(cause.as_ref(), ErrorKind::CheckOriginalMissing { file: key } if key == &file.key))
+    ));
+    assert!(!into.exists());
+
+    std::fs::write(&stored, b"damaged").unwrap();
+    assert!(matches!(
+        restore(),
+        ErrorKind::RestoredOriginalMismatch { file: key } if key == file.key
+    ));
+    assert!(std::fs::read_dir(&into).unwrap().next().is_none());
 }
 
 #[test]

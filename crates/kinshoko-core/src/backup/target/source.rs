@@ -28,6 +28,9 @@ pub(super) trait SnapshotSource {
 
 impl SnapshotSource for BackupTarget {
     fn manifests(&self) -> Result<Vec<Manifest>, BackupError> {
+        if let Some(id) = &self.selected_snapshot {
+            return self.manifest(id).map(|manifest| vec![manifest]);
+        }
         let root = self.root()?;
         Ok(complete_manifests(&root)
             .into_iter()
@@ -36,7 +39,16 @@ impl SnapshotSource for BackupTarget {
     }
 
     fn manifest(&self, snapshot_id: &str) -> Result<Manifest, BackupError> {
-        let snapshots = self.root()?.join(SNAPSHOTS);
+        let root = self.root()?;
+        if let Some(selected) = &self.selected_snapshot {
+            if selected != snapshot_id {
+                return Err(BackupError::UnknownSnapshot);
+            }
+            if !root.join(STORE).is_dir() {
+                return Err(BackupError::BackupFolderRequired);
+            }
+        }
+        let snapshots = root.join(SNAPSHOTS);
         if snapshot_id.ends_with(INCOMPLETE) {
             return Err(RestoreProblem::Unfinished.into());
         }
@@ -54,7 +66,11 @@ impl SnapshotSource for BackupTarget {
                 Err(BackupError::UnknownSnapshot)
             };
         }
-        Ok(read_manifest(&dir)?)
+        let manifest = read_manifest(&dir)?;
+        if self.selected_snapshot.is_some() && manifest.id != snapshot_id {
+            return Err(RestoreProblem::ManifestIdMismatch.into());
+        }
+        Ok(manifest)
     }
 
     fn database(
@@ -159,13 +175,23 @@ pub enum BackupSource {
 }
 
 impl BackupSource {
-    /// 按内容认出 `path` 是哪种备份；文件按 ZIP 读，不看扩展名。不是备份时是
-    /// [`RestoreProblem::NotABackup`]。
+    /// 按内容认出 `path` 是哪种备份；文件按 ZIP 读，不看扩展名。
+    /// 选择日期文件夹时只读取该日期，原图区仍从上级备份读取。
     pub fn open(path: &Path) -> Result<BackupSource, BackupError> {
         if path.is_dir() {
-            return target_of(path)
-                .map(|target| BackupSource::Folder(BackupTarget::new(&target)))
-                .ok_or_else(|| RestoreProblem::NotABackup.into());
+            let Some(dir) = target_of(path) else {
+                return Err(if has_snapshot_manifest(path) {
+                    BackupError::BackupFolderRequired
+                } else {
+                    RestoreProblem::NotABackup.into()
+                });
+            };
+            let mut target = BackupTarget::new(&dir);
+            if let Some(name) = selected_snapshot_name(path, &dir) {
+                let id = name.to_str().ok_or(BackupError::UnknownSnapshot)?;
+                target.selected_snapshot = Some(id.to_owned());
+            }
+            return Ok(BackupSource::Folder(target));
         }
         ZippedBackupFolder::open(path).map(BackupSource::Zipped)
     }
@@ -204,4 +230,14 @@ impl BackupSource {
     ) -> Result<RestoreReport, BackupError> {
         restoring::restore_from(self.inner(), snapshot_id, into, groups, at, Some(catalog))
     }
+}
+
+fn selected_snapshot_name<'a>(path: &'a Path, target: &Path) -> Option<&'a OsStr> {
+    let mut components = path.strip_prefix(target).ok()?.components();
+    let layout = components.next()?.as_os_str();
+    let snapshots = components.next()?.as_os_str();
+    if !layout_name_is(layout, ROOT) || !layout_name_is(snapshots, SNAPSHOTS) {
+        return None;
+    }
+    components.next().map(|name| name.as_os_str())
 }

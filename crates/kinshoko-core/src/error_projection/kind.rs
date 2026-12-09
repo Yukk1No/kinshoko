@@ -179,6 +179,8 @@ pub enum ErrorKind {
         detail: String,
     },
     NotABackup,
+    BackupFolderRequired,
+    SnapshotManifestMismatch,
     BackupFromNewerVersion {
         version: u32,
     },
