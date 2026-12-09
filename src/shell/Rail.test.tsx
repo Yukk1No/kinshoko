@@ -6,6 +6,7 @@ import type { CaptureEntry } from "../bindings/CaptureEntry";
 import type { GroupSummary } from "../bindings/GroupSummary";
 import { sealBookSVG } from "./sealbook";
 import { fakeBackend } from "../test/backend";
+import railCss from "./rail.css?raw";
 
 const group = (id: string): GroupSummary => ({
   id,
@@ -116,4 +117,40 @@ describe("图标轨", () => {
     ).not.toBeNull();
     expect(screen.getByRole("button", { name: "设置" }).querySelector("svg.kubai-icon-settings")).not.toBeNull();
   });
+
+  it("图标轨样式不碰 Kubai 图标内部：库在 transform 属性里自带轴心，再叠一层 transform-origin 齿轮会甩到右边", () => {
+    backend([], []);
+    rail(false);
+    const inside = [...document.querySelectorAll(".rail svg.kubai-icon *")];
+    expect(inside.length).toBeGreaterThan(0);
+    // 悬停、焦点、按下都算上：去掉状态伪类后再比对。
+    const anyState = (selector: string) =>
+      selector.replace(/:is\(\s*:hover\s*,\s*:focus-visible\s*\)|:(?:hover|focus-visible|active)(?![\w-])/g, "");
+    const hits = railRules()
+      .filter(({ body }) => /(?:^|[;\s])(?:transform|transform-origin|transform-box|transition)\s*:/.test(body))
+      .flatMap(({ selectors }) => selectors)
+      .filter((selector) => inside.some((el) => el.matches(anyState(selector))));
+    expect(hits).toEqual([]);
+  });
 });
+
+/** rail.css 里的每条样式规则：选择器按顶层逗号拆开。 */
+function railRules() {
+  return [...railCss.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, head, body]) => {
+    const selectors: string[] = [];
+    let depth = 0;
+    let part = "";
+    for (const ch of head.trim()) {
+      if (ch === "," && depth === 0) {
+        selectors.push(part.trim());
+        part = "";
+        continue;
+      }
+      if (ch === "(") depth++;
+      if (ch === ")") depth--;
+      part += ch;
+    }
+    selectors.push(part.trim());
+    return { selectors, body };
+  });
+}
