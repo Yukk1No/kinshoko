@@ -133,6 +133,7 @@ macro_rules! command_registry {
             register_library,
             switch_library,
             unregister_library,
+            rename_library,
             edit,
             preview_permanent_delete,
             permanent_delete,

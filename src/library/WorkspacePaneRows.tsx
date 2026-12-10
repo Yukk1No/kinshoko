@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { FolderOpen, FolderPlus, ListX, RotateCw, Trash } from "kubai-icons-react/line";
+import { FolderOpen, FolderPlus, ListX, Pencil, RotateCw, Trash } from "kubai-icons-react/line";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useTranslation } from "react-i18next";
 import { FluidList, FluidRow } from "../ui/FluidList";
@@ -20,11 +20,12 @@ export function folderPath(nodes: FolderNode[], id: string, parent: string[] = [
 
 /**
  * 图库标题的操作（#102 表“侧栏 · 图库标题”，#114）：`⋯` 与右键菜单是同一组菜单项。
- * 新建文件夹 · 在资源管理器中打开 · 重新连接（未连接时） · ─ · 从列表移除。
+ * 新建文件夹 · 重命名 · 在资源管理器中打开 · 导出 · 重新连接（未连接时） · ─ · 从列表移除。
  */
 export function LibraryMenuItems({
   provider,
   onNewFolder,
+  onRename,
   onReveal,
   onExport,
   onRecheck,
@@ -32,6 +33,7 @@ export function LibraryMenuItems({
 }: {
   provider: WorkspaceDirectory;
   onNewFolder: () => void;
+  onRename: () => void;
   onReveal: () => void;
   onExport: () => void;
   onRecheck?: () => void;
@@ -46,6 +48,14 @@ export function LibraryMenuItems({
         onClick={onNewFolder}
       >
         {t("newFolder")}
+      </MenuItem>
+      <MenuItem
+        icon={<Pencil size={14} trigger="parent" strokeWidth={1.75} />}
+        kbd="F2"
+        disabled={!provider.sidebar || Boolean(provider.registration.unavailable)}
+        onClick={onRename}
+      >
+        {t("rename")}
       </MenuItem>
       <MenuItem icon={<FolderOpen size={14} trigger="parent" strokeWidth={1.75} />} onClick={onReveal}>
         {t("reveal")}

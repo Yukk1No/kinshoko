@@ -64,10 +64,12 @@ const library: Translation<typeof zh> = {
     reconnect: "Reconnect",
     libraryActions: "Actions for {{name}}",
     libraryActionsTitle: "Library actions",
+    libraryName: "Library name",
     revealFailed: "Couldn't show in File Explorer: {{error}}",
   },
   libraryMenu: {
     newFolder: "New folder",
+    rename: "Rename",
     reveal: "Show in File Explorer",
     export: "Export library…",
     reconnect: "Reconnect",

@@ -68,9 +68,9 @@ fn a_registered_library_is_remembered_as_the_last_opened_after_restart() {
     let mut device = DeviceRegistry::open(&app_data).unwrap();
     assert!(device.libraries().is_empty());
     assert_eq!(device.last_opened(), None);
-    device.register(library.info()).unwrap();
+    device.register(&library.info()).unwrap();
     // 再次登记同一个资料库不会重复。
-    device.register(library.info()).unwrap();
+    device.register(&library.info()).unwrap();
     drop(device);
 
     let device = DeviceRegistry::open(&app_data).unwrap();
@@ -99,7 +99,7 @@ fn unregistering_forgets_the_location_without_deleting_the_library() {
     let library = Library::create(&dir.path().join("工作参考"), "工作参考").unwrap();
     let id = library.info().id.clone();
     let mut device = DeviceRegistry::open(&app_data).unwrap();
-    device.register(library.info()).unwrap();
+    device.register(&library.info()).unwrap();
 
     device.unregister(&id).unwrap();
     drop(device);
@@ -136,7 +136,7 @@ mod save_memory {
         let library = Library::create(&dir.path().join("库"), "库").unwrap();
         let id = library.info().id.clone();
         let mut device = DeviceRegistry::open(&app_data).unwrap();
-        device.register(library.info()).unwrap();
+        device.register(&library.info()).unwrap();
         assert_eq!(device.save_memory().import_destination, None);
         assert_eq!(device.save_memory().new_library_parent, None);
 
@@ -173,8 +173,8 @@ mod save_memory {
         let library = Library::create(&dir.path().join("甲"), "甲").unwrap();
         let other = Library::create(&dir.path().join("乙"), "乙").unwrap();
         let mut device = DeviceRegistry::open(&app_data).unwrap();
-        device.register(library.info()).unwrap();
-        device.register(other.info()).unwrap();
+        device.register(&library.info()).unwrap();
+        device.register(&other.info()).unwrap();
         let chosen = destination(&library.info().id, None);
         device.remember_import_destination(&chosen).unwrap();
 
@@ -193,7 +193,7 @@ mod save_memory {
         let library = Library::create(&dir.path().join("甲"), "甲").unwrap();
         let id = library.info().id.clone();
         let mut device = DeviceRegistry::open(&app_data).unwrap();
-        device.register(library.info()).unwrap();
+        device.register(&library.info()).unwrap();
         let imported = destination(&id, None);
         let picked = destination(&id, Some("F1"));
         device.remember_import_destination(&imported).unwrap();
@@ -218,7 +218,7 @@ mod save_memory {
         let library = Library::create(&dir.path().join("甲"), "甲").unwrap();
         let id = library.info().id.clone();
         let mut device = DeviceRegistry::open(&app_data).unwrap();
-        device.register(library.info()).unwrap();
+        device.register(&library.info()).unwrap();
         let picked = destination(&id, None);
         device.remember_subscription_destination(&picked).unwrap();
         device
@@ -241,7 +241,7 @@ mod save_memory {
         let library = Library::create(&dir.path().join("甲"), "甲").unwrap();
         let id = library.info().id.clone();
         let mut device = DeviceRegistry::open(&app_data).unwrap();
-        device.register(library.info()).unwrap();
+        device.register(&library.info()).unwrap();
         let imported = destination(&id, None);
         let picked = destination(&id, Some("F1"));
         device.remember_import_destination(&imported).unwrap();
@@ -282,7 +282,7 @@ mod save_memory {
         let library = Library::create(&dir.path().join("甲"), "甲").unwrap();
         let id = library.info().id.clone();
         let mut late = DeviceRegistry::open(&app_data).unwrap();
-        late.register(library.info()).unwrap();
+        late.register(&library.info()).unwrap();
         let mut device = DeviceRegistry::open(&app_data).unwrap();
         device.unregister(&id).unwrap();
 

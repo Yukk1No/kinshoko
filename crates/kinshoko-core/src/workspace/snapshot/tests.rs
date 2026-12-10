@@ -98,7 +98,7 @@ fn a_failed_peer_read_never_publishes_the_other_library_alone() {
     import_tile(dir.path(), &b);
     let peer = [a.info(), b.info()]
         .into_iter()
-        .max_by_key(|info| &info.id)
+        .max_by_key(|info| info.id.clone())
         .unwrap();
     let peer_db = peer.root.join(crate::library::DB_FILE);
     let caller = std::thread::current().id();

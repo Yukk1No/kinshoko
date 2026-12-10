@@ -167,6 +167,26 @@ fn finish_library_switch<R: Runtime>(
     Ok(info)
 }
 
+/// 给图库改名：改图库里记的名字和本设备的登记，图库文件夹不动，不切换活动库。
+#[tauri::command]
+pub(super) async fn rename_library<R: Runtime>(
+    app: AppHandle<R>,
+    library_id: String,
+    name: String,
+) -> Result<(), crate::command_error::CommandError> {
+    verbs::transition_commit(
+        app,
+        move |libraries| libraries.rename(&library_id, &name),
+        |app, ()| {
+            // 只读句柄打开时记下了旧名字，放掉后下次按新名字重开。
+            app.state::<LibraryState>().release_readers();
+            publish(app, AppNotice::RegistryChanged);
+            Ok(())
+        },
+    )
+    .await
+}
+
 /// 取消本设备的登记；资料库文件夹与整理结果原样保留。取消的是活动库时一并关闭它。
 #[tauri::command]
 pub(super) async fn unregister_library<R: Runtime>(

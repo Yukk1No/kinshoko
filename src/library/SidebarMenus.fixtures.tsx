@@ -61,6 +61,7 @@ beforeEach(() => {
 export const ACTIONS = [
   "reveal_library",
   "unregister_library",
+  "rename_library",
   "create_folder",
   "rename_folder",
   "move_folder",
