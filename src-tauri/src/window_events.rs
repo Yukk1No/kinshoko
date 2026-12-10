@@ -56,6 +56,7 @@ pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
         // Legacy stub: no payload; windows re-read the reconciled list.
         AppNotice::CaptureHistoryChanged => app.emit("capture-history", ()),
         AppNotice::OpenInKinshokoRequested => app.emit("open-in-kinshoko", ()),
+        AppNotice::OpenFilesRequested => app.emit("open-files", ()),
         AppNotice::CaptureCollectionRequested => app.emit("capture-collection-request", ()),
         AppNotice::InterfaceLanguageChanged(lang) => app.emit("interface-language", lang),
         AppNotice::BackupStatus(status) => app.emit("backup-status", status),
@@ -109,6 +110,7 @@ fn state_topics(notice: &AppNotice) -> Vec<String> {
         // Requests to one window and notices no window listens to are not state changes.
         AppNotice::DeskGroupStarted { .. }
         | AppNotice::OpenInKinshokoRequested
+        | AppNotice::OpenFilesRequested
         | AppNotice::CaptureCollectionRequested
         | AppNotice::TagGroupsChanged
         | AppNotice::PersonalApproxChanged

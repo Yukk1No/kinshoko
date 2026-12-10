@@ -25,8 +25,10 @@ use kinshoko_core::backup::{
 use kinshoko_core::reference_groups::ReferenceGroups;
 use tauri::{AppHandle, Manager};
 
+mod opened_files;
 mod operation;
 mod package;
+pub use opened_files::*;
 pub use package::*;
 
 use operation::{BackupOperation, OperationKind, OperationSlot};

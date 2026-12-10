@@ -221,6 +221,16 @@ export function openPackage(path: string): Promise<OpenedPackage> {
   return commands.backup.openPackage({ path });
 }
 
+/** 取走在资源管理器里双击、还没打开的 Kinshoko 文件路径（#1143）。 */
+export function takeOpenedFiles(): Promise<string[]> {
+  return commands.backup.takeOpenedFiles();
+}
+
+/** 又有双击的 Kinshoko 文件排进来了：用 `takeOpenedFiles` 取。 */
+export function onOpenFilesRequested(handler: () => void): Promise<UnlistenFn> {
+  return onBackendEvent("open-files", () => handler());
+}
+
 /** 恢复出的图库将叫什么（按恢复顺序）：与真正恢复同一套规则；画师改的名字重名时 `taken`。 */
 export function planRestoreNames(into: string | null, libraries: NameRequest[]): Promise<PlannedName[]> {
   return commands.backup.planRestoreNames({ into, libraries });

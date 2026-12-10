@@ -2,7 +2,8 @@ import { ShareImportDialog } from "../library/ShareImportDialog";
 import { invalidateRegisteredLibraries } from "../library/workspaceDirectoriesMirror";
 import { useToast } from "../ui/Toast";
 import { BackupFileRestore, type RestoreSettings } from "./BackupFileRestore";
-import { closePackage, usePackageRequest } from "./kinshokoFile";
+import { closePackage, useOpenedFiles, usePackageRequest } from "./kinshokoFile";
+import { errorText } from "../ipc/commandError";
 
 /**
  * 应用最外层：有 Kinshoko 文件要打开时，备份文件显示恢复对话框，图库文件（分享包）显示导入确认。
@@ -11,6 +12,7 @@ import { closePackage, usePackageRequest } from "./kinshokoFile";
 export function PackageHost({ restoreSettings }: { restoreSettings: RestoreSettings }) {
   const opened = usePackageRequest();
   const toast = useToast();
+  useOpenedFiles((error) => toast.error(errorText(error)));
   if (opened === null) return null;
   // 换了一份文件时从头开始。
   if (opened.kind === "library")

@@ -31,6 +31,8 @@ pub(crate) enum AppNotice {
     /// 截图历史或它的收藏事实变了：失效通知，不带列表（列表按资料库事实重读）。
     CaptureHistoryChanged,
     OpenInKinshokoRequested,
+    /// 双击的 Kinshoko 文件排进了队列，主窗口去取（#1143）。
+    OpenFilesRequested,
     CaptureCollectionRequested,
     InterfaceLanguageChanged(String),
     BackupStatus(Box<BackupStatus>),

@@ -40,6 +40,13 @@
       "icons/icon.png",
       "icons/icon.ico"
     ],
+    "fileAssociations": [
+      {
+        "ext": ["ksk"],
+        "name": "Kinshoko.File",
+        "description": "Kinshoko 文件"
+      }
+    ],
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"

@@ -30,6 +30,7 @@ export type BackupCommands = {
   set_backup_selection: Command<"app", { selection: ScopeSelection }, BackupStatus>;
   set_backup_target: Command<"app", { target?: string | null }, BackupStatus>;
   start_backup: Command<"app", NoArgs, null>;
+  take_opened_files: Command<"app", NoArgs, Array<string>>;
 };
 
 const call = bind<BackupCommands>("app");
@@ -50,4 +51,5 @@ export const backup = {
   setBackupSelection: call("set_backup_selection"),
   setBackupTarget: call("set_backup_target"),
   startBackup: call("start_backup"),
+  takeOpenedFiles: call("take_opened_files"),
 };

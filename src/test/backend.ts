@@ -86,6 +86,7 @@ function installBackend(replies: Record<string, AnyReply>): FakeBackend {
   on("workspace_status", { revision: "r1", libraries: [] } satisfies WorkspaceStatus);
   // 拖入或手选的文件默认都不是 Kinshoko 文件；要测备份恢复或分享导入的用例用 `on` 覆盖。
   on("open_package", () => Promise.reject({ code: "notAKinshokoFile", detail: null }));
+  on("take_opened_files", () => []);
   // 统一画师目录（M3）默认由本机订阅名单推导；测试要核对后端细节时仍可用 `on` 覆盖这三条。
   type ArtistWrite = { userId: string; subscription: Record<string, unknown> | null };
   const normalizedArtist = (userId: string) => userId.replace(/^0+/, "") || "0";
