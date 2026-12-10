@@ -18,7 +18,10 @@ mod stamp;
 mod target;
 
 pub use plan::{BackupFailure, BackupPlan, BackupPlanView, BackupPreview, BackupStatus};
-pub use scope::{BackupScope, ScopeItem, ScopeSelection, ScopeStep, Uncovered, compute_scope};
+pub use scope::{
+    BackupScope, ScopeItem, ScopeSelection, ScopeStep, Uncovered, compute_scope,
+    compute_scope_without,
+};
 pub use stamp::Stamp;
 pub use target::{
     BackupError, BackupEstimate, BackupPackage, BackupPackageView, BackupProgress, BackupReport,

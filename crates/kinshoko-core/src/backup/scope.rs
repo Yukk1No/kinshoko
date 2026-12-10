@@ -186,12 +186,85 @@ pub fn compute_scope(
     }
 }
 
+/// 同 [`compute_scope`]，但 `unusable` 里的资料库（本机打不开、画师也没勾）不因参考组关联被补选；
+/// 引用它们的组照常备份，它们带着名字记在未覆盖里。
+pub fn compute_scope_without(
+    libraries: &[RegisteredLibrary],
+    groups: &[GroupSummary],
+    selection: &ScopeSelection,
+    unusable: &BTreeSet<String>,
+) -> BackupScope {
+    let usable: Vec<RegisteredLibrary> = libraries
+        .iter()
+        .filter(|l| !unusable.contains(&l.id))
+        .cloned()
+        .collect();
+    let mut scope = compute_scope(&usable, groups, selection);
+    for item in &mut scope.uncovered {
+        if let Uncovered::Library {
+            library_id,
+            library_name: name @ None,
+            ..
+        } = item
+        {
+            *name = libraries
+                .iter()
+                .find(|l| &l.id == library_id)
+                .map(|l| l.name.clone());
+        }
+    }
+    scope
+}
+
 #[cfg(test)]
 mod backup_scope_tests {
     use super::*;
     use crate::error_projection::ErrorKind;
     use crate::reference_groups::GroupError;
     use serde_json::json;
+
+    #[test]
+    fn an_unusable_library_is_not_added_back_through_a_linked_group() {
+        let lib = |id: &str, name: &str| RegisteredLibrary {
+            id: id.into(),
+            name: name.into(),
+            root: id.into(),
+        };
+        let libraries = [lib("A", "能打开"), lib("B", "移动盘上的")];
+        let groups = [GroupSummary {
+            id: "g".into(),
+            name: "跨库".into(),
+            member_count: 2,
+            library_ids: vec!["A".into(), "B".into()],
+            created_at: 0,
+            updated_at: 0,
+            problem: None,
+        }];
+        let selection = ScopeSelection::Libraries {
+            ids: vec!["A".into()],
+            include_linked: true,
+        };
+        let scope = compute_scope_without(
+            &libraries,
+            &groups,
+            &selection,
+            &BTreeSet::from(["B".into()]),
+        );
+        let ids = |items: &[ScopeItem]| items.iter().map(|i| i.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&scope.libraries), ["A"]);
+        assert_eq!(ids(&scope.groups), ["g"]);
+        assert_eq!(
+            scope.uncovered,
+            [Uncovered::Library {
+                group: ScopeItem {
+                    id: "g".into(),
+                    name: "跨库".into(),
+                },
+                library_id: "B".into(),
+                library_name: Some("移动盘上的".into()),
+            }]
+        );
+    }
 
     #[test]
     fn backup_scope_stores_unreadable_group_codes_and_reads_legacy_text() {

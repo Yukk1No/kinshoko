@@ -6,11 +6,12 @@ use super::operation::OperationKind;
 use super::*;
 use kinshoko_core::backup::{
     BackupPackage, BackupPackageView, ExtractedSettings, OpenedPackage, PackageExport,
-    PackageExportReport, PackageProgress, RestoreSelection, restored_copies,
+    PackageExportReport, PackageProgress, RestoreSelection, compute_scope_without, restored_copies,
 };
 use kinshoko_core::package::{
     FAT32_MAX_FILE, PACKAGE_EXTENSION, PackageKind, PackageReader, VolumeLimits,
 };
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use tauri_plugin_dialog::DialogExt;
 
@@ -96,6 +97,15 @@ pub async fn export_backup_file(
         publish(&app);
         let registry = crate::library::registered(&app)?;
         let groups = groups(&app)?;
+        // 按名单存时，名单外打不开的图库不因参考组关联被补选回来（否则整份备份读不到它而失败）。
+        let unusable: BTreeSet<String> = match &libraries {
+            None => BTreeSet::new(),
+            Some(ids) => kinshoko_core::DeviceLibraries::inspect_registrations(&registry)
+                .into_iter()
+                .filter(|r| r.unavailable.is_some() && !ids.contains(&r.library.id))
+                .map(|r| r.library.id)
+                .collect(),
+        };
         let selection = match libraries {
             None => ScopeSelection::All,
             Some(ids) => ScopeSelection::Libraries {
@@ -103,10 +113,11 @@ pub async fn export_backup_file(
                 include_linked: true,
             },
         };
-        let scope = compute_scope(
+        let scope = compute_scope_without(
             &registry,
             &groups.list().map_err(CommandError::from)?,
             &selection,
+            &unusable,
         );
         let catalog = crate::library::content_definitions(&app)?;
         let settings = crate::library::settings_package_bytes(&app)?;
