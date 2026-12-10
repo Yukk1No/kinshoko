@@ -13,6 +13,15 @@ impl crate::reference_groups::ReferenceGroupUsage for NoGroups {
 
 #[test]
 fn a_merge_whose_original_is_deleted_before_its_turn_is_staged_again() {
+    restage_merge(false);
+}
+
+#[test]
+fn a_missing_merge_source_is_reported_when_restaging() {
+    restage_merge(true);
+}
+
+fn restage_merge(remove_source: bool) {
     use super::super::{ImageEdit, Library};
     let dir = tempfile::tempdir().unwrap();
     let png = dir.path().join("a.png");
@@ -55,6 +64,19 @@ fn a_merge_whose_original_is_deleted_before_its_turn_is_staged_again() {
     library
         .permanent_delete(&[first], &preview.token, &NoGroups)
         .unwrap();
+
+    if remove_source {
+        std::fs::remove_file(&png).unwrap();
+        let (outcome, _) = complete(inner, prepared);
+        let ImportOutcome::ReadFailed { reason } = outcome else {
+            panic!("expected a read failure: {outcome:?}");
+        };
+        assert_eq!(
+            serde_json::to_value(reason).unwrap(),
+            serde_json::json!({ "code": "importSourceMissing" })
+        );
+        return;
+    }
 
     // 提交时重新暂存并发布：作为新图进库，记录指向的原文件确实存在。
     let (outcome, _) = complete(inner, prepared);
