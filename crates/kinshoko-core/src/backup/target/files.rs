@@ -170,11 +170,12 @@ pub(super) fn valid_id(id: &str) -> bool {
 }
 
 /// Reserve a free destination by creating its namesake in the batch's staging directory.
+/// Also returns the number appended to avoid a taken name, so the library name can carry it too.
 pub(super) fn reserve_library_dir(
     into: &Path,
     staging: &Path,
     name: impl Fn(Option<usize>) -> String,
-) -> std::io::Result<(PathBuf, PathBuf)> {
+) -> std::io::Result<(PathBuf, PathBuf, Option<usize>)> {
     let mut number = None;
     let mut n = 2;
     loop {
@@ -193,7 +194,7 @@ pub(super) fn reserve_library_dir(
             let stage = staging.join(clean);
             // Let the filesystem detect aliases (including Unicode case) within this batch.
             match fs::create_dir(&stage) {
-                Ok(()) => return Ok((dest, stage)),
+                Ok(()) => return Ok((dest, stage, number)),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }

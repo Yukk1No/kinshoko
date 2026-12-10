@@ -86,6 +86,11 @@ fn restored_suffix(lang: &str) -> &'static str {
     }
 }
 
+/// 名称后面接重名时的序号，与文件夹名的编号写法相同（`主库 2`）。
+pub(crate) fn numbered(name: &str, n: Option<usize>) -> String {
+    n.map_or_else(|| name.to_owned(), |n| format!("{name} {n}"))
+}
+
 /// 从备份恢复出的资料库的名称。
 pub(crate) fn restored_library_name(lang: &str, name: &str) -> String {
     format!("{name}{}", restored_suffix(lang))
@@ -222,6 +227,12 @@ mod tests {
         );
         assert_eq!(restored_library_name(ZH_CN, "主库"), "主库（恢复）");
         assert_eq!(restored_library_name(EN, "Main"), "Main (restored)");
+        // 名称的编号写法与文件夹名相同。
+        assert_eq!(
+            numbered("主库（恢复）", Some(2)),
+            restored_library_dir(ZH_CN, "主库", Some(2))
+        );
+        assert_eq!(numbered("主库（恢复）", None), "主库（恢复）");
         assert_eq!(preset_group_names(ZH_CN), ["发色", "瞳色"]);
         assert_eq!(preset_group_names(EN), ["Hair color", "Eye color"]);
         assert_eq!(clipboard_image(ZH_CN, 7, 0), "剪贴板图片-7.png");

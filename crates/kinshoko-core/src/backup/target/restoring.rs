@@ -177,11 +177,15 @@ pub(super) fn restore_from(
                 // 与图库名一致：恢复出的图库在侧栏与磁盘上叫同一个名字。
                 None => crate::written_names::restored_library_dir(lang, &lib.name, n),
             };
-            let library_name = chosen.map_or_else(
-                || crate::written_names::restored_library_name(lang, &lib.name),
-                str::to_string,
+            let (dest, stage, number) = reserve_library_dir(into, &library_staging, dir_name)?;
+            // 文件夹重名编了号，图库名带上同一个序号。
+            let library_name = crate::written_names::numbered(
+                &chosen.map_or_else(
+                    || crate::written_names::restored_library_name(lang, &lib.name),
+                    str::to_string,
+                ),
+                number,
             );
-            let (dest, stage) = reserve_library_dir(into, &library_staging, dir_name)?;
             let provenance = RestoreProvenance {
                 old_library_id: lib.id.clone(),
                 backup_id: manifest.id.clone(),

@@ -256,7 +256,7 @@ fn only_the_chosen_libraries_and_groups_are_restored_and_can_be_renamed() {
     assert_eq!(report.groups.len(), 1);
     assert_eq!(names(&into), vec!["场景参考"]);
 
-    // 再恢复一次同一个恢复点：已有的副本在，新的一份重名时自动编号，不覆盖。
+    // 再恢复一次同一个恢复点：已有的副本在，新的一份重名时自动编号（图库名与文件夹同号），不覆盖。
     assert_eq!(
         restored_copies(&registered(&report), &groups, &snapshot.id)
             .libraries
@@ -279,7 +279,7 @@ fn only_the_chosen_libraries_and_groups_are_restored_and_can_be_renamed() {
         )
         .unwrap();
     assert!(again.check.passed(), "{:?}", again.check);
-    assert_eq!(again.libraries[0].library.name, "场景参考");
+    assert_eq!(again.libraries[0].library.name, "场景参考 2");
     assert!(again.libraries[0].library.root.ends_with("场景参考 2"));
     assert_eq!(again.libraries[1].library.name, "AUX");
     assert!(again.libraries[1].library.root.ends_with("_AUX"));
@@ -303,14 +303,20 @@ fn a_restored_library_folder_is_named_like_the_library() {
         groups: snapshot.groups.iter().map(|g| g.id.clone()).collect(),
         names: Default::default(),
     };
-    // 没改名时文件夹名与图库名相同；再恢复一次，重名的文件夹按现有规则编号。
+    // 文件夹名与图库名相同；再恢复一次，重名的文件夹按现有规则编号，图库名跟着带上序号。
     for (hour, suffix) in [(1, ""), (2, " 2")] {
         let report = source
             .restore_selected(&snapshot.id, &into, &groups, at(1, hour), None, &all)
             .unwrap();
         for restored in &report.libraries {
             let folder = restored.library.root.file_name().unwrap().to_string_lossy();
-            assert_eq!(folder, format!("{}{suffix}", restored.library.name));
+            assert_eq!(folder, restored.library.name);
+            assert!(
+                restored
+                    .library
+                    .name
+                    .ends_with(&format!("（恢复）{suffix}"))
+            );
         }
     }
 }

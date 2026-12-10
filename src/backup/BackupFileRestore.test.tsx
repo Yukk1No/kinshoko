@@ -77,6 +77,17 @@ describe("从备份文件恢复", () => {
     });
   });
 
+  it("恢复完成后焦点落到“完成”上，不丢到对话框外", async () => {
+    fakeBackend.typed({ restore_backup_file: report });
+    render(<BackupFileRestore view={view({ preview: { ...view().preview, settings: false } })} onClose={vi.fn()} />);
+    await chooseLocation();
+    const restore = screen.getByRole("button", { name: "恢复" });
+    restore.focus();
+    fireEvent.click(restore);
+    await screen.findByText("完整");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "完成" }));
+  });
+
   it("图库恢复了但偏好设置没恢复时说清楚，“重试设置”只重做设置", async () => {
     let attempts = 0;
     const fake = fakeBackend.typed({

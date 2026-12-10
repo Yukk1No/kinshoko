@@ -158,7 +158,8 @@ export function BackupFileRestore({
   const footer = done ? (
     <>
       <span className="k-grow" />
-      <button type="button" className="k-btn is-primary" disabled={busy} onClick={onClose}>
+      {/* “恢复”按钮恢复时被禁用、完成后被换掉，焦点交给下一步；key 让它新挂载而不是复用“取消”的节点。 */}
+      <button key="done" type="button" className="k-btn is-primary" disabled={busy} onClick={onClose} autoFocus>
         <span className="k-label">{t("done")}</span>
       </button>
     </>

@@ -157,11 +157,15 @@ fn long_library_names_restore_with_bounded_folder_names() {
                     .to_owned();
                 Library::open(&report.libraries[0].library.root).unwrap();
                 assert!(segment_units(&folder) <= 255, "{folder}");
-                let display_name = if lang == interface_lang::EN {
+                let mut display_name = if lang == interface_lang::EN {
                     format!("{name} (restored)")
                 } else {
                     format!("{name}\u{ff08}\u{6062}\u{590d}\u{ff09}")
                 };
+                // 文件夹重名编号时，图库名带上同一个序号。
+                if attempt > 0 {
+                    display_name.push_str(&format!(" {}", attempt + 1));
+                }
                 assert_eq!(report.libraries[0].library.name, display_name);
                 eprintln!(
                     "RESTORE OK attempt={attempt}: folder_bytes={} folder_utf16={} round_trip=passed reopen=passed",
