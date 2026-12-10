@@ -393,6 +393,7 @@ pub enum ErrorKind {
     ImportCancelled,
     ImportBackupFolder,
     ImportEmptyFile,
+    ImportSourceMissing,
     ImportUndecodable { detail: String, },
     StagedFileMismatch,
     OriginalContentMismatch,

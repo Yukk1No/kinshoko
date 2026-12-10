@@ -41,11 +41,14 @@ pub(super) fn prepare_file(
         let reason = if eagle.is_some() && error.kind() == std::io::ErrorKind::NotFound {
             ImportItemError::EagleOriginalMissing
         } else {
-            ImportItemError::Io(error)
+            ImportItemError::source_read(error)
         };
         failed(reason)
     };
-    let source = MergeSource::File(original.to_path_buf());
+    let source = MergeSource::File {
+        path: original.to_path_buf(),
+        eagle: eagle.is_some(),
+    };
     // 读进来的字节一直留到这一项准备完，先按文件大小占用读取预算。
     let size = match std::fs::metadata(original) {
         Ok(meta) => meta.len(),
@@ -117,7 +120,7 @@ pub(super) struct ImportContext {
 /// 合并项提交时若要重新暂存，从哪里取字节。普通文件与 Eagle 条目重读原文件，不在等待提交时占着内存；
 /// 参考组包的原图在包里，逐张同步导入，直接保留这一份。
 pub(super) enum MergeSource {
-    File(PathBuf),
+    File { path: PathBuf, eagle: bool },
     Bytes(Vec<u8>),
 }
 
@@ -130,10 +133,17 @@ impl MergeSource {
     ) -> Result<(Vec<u8>, Option<BudgetPermit>), ImportItemError> {
         let (bytes, permit) = match self {
             MergeSource::Bytes(bytes) => (bytes, None),
-            MergeSource::File(path) => {
-                let size = std::fs::metadata(&path)?.len();
+            MergeSource::File { path, eagle } => {
+                let read_error = |error| {
+                    if eagle {
+                        ImportItemError::Io(error)
+                    } else {
+                        ImportItemError::source_read(error)
+                    }
+                };
+                let size = std::fs::metadata(&path).map_err(read_error)?.len();
                 let permit = READ_BUDGET.acquire(size, None);
-                (std::fs::read(path)?, permit)
+                (std::fs::read(path).map_err(read_error)?, permit)
             }
         };
         if sha256_hex(&bytes) != sha {

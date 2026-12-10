@@ -52,12 +52,6 @@ fn walk(
     report: &mut ImportReport,
     ancestry: &mut Vec<PathBuf>,
 ) {
-    let fail = |report: &mut ImportReport, e: std::io::Error| {
-        report.items.push(ImportItem {
-            path: path.to_path_buf(),
-            outcome: ImportOutcome::read_failed(ImportItemError::Io(e)),
-        })
-    };
     if let Some(layout) = crate::backup::layout_containing(path) {
         // 备份里的原图按哈希存放，当散图导入会丢掉文件夹、备注与回收站，只能经恢复还原。
         report.items.push(ImportItem {
@@ -89,26 +83,74 @@ fn walk(
         return;
     }
     match std::fs::metadata(path) {
-        Err(e) => fail(report, e),
+        Err(e) => read_failed(path, report, ImportItemError::source_read(e)),
         Ok(meta) if meta.is_dir() => {
-            if !enter(path, ancestry) {
-                return;
-            }
-            match std::fs::read_dir(path) {
-                Err(e) => fail(report, e),
-                Ok(entries) => {
-                    let mut children: Vec<PathBuf> =
-                        entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
-                    children.sort();
-                    for child in children {
-                        walk(inner, &child, files, report, ancestry);
-                    }
-                }
-            }
-            ancestry.pop();
+            walk_directory(inner, path, files, report, ancestry);
         }
         Ok(_) => files.push(path.to_path_buf()),
     }
+}
+
+fn read_failed(path: &Path, report: &mut ImportReport, reason: ImportItemError) {
+    report.items.push(ImportItem {
+        path: path.to_path_buf(),
+        outcome: ImportOutcome::read_failed(reason),
+    });
+}
+
+fn walk_directory(
+    inner: &Inner,
+    path: &Path,
+    files: &mut Vec<PathBuf>,
+    report: &mut ImportReport,
+    ancestry: &mut Vec<PathBuf>,
+) {
+    if !enter(path, ancestry) {
+        return;
+    }
+    match std::fs::read_dir(path) {
+        Err(e) => read_failed(path, report, ImportItemError::source_read(e)),
+        Ok(entries) => {
+            let mut children: Vec<PathBuf> =
+                entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+            children.sort();
+            for child in children {
+                walk(inner, &child, files, report, ancestry);
+            }
+        }
+    }
+    ancestry.pop();
+}
+
+#[cfg(test)]
+#[test]
+fn a_folder_removed_after_metadata_reports_its_missing_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = super::super::Library::create(&dir.path().join("library"), "Library").unwrap();
+    let path = dir.path().join("selected");
+    std::fs::create_dir(&path).unwrap();
+    assert!(std::fs::metadata(&path).unwrap().is_dir());
+    std::fs::remove_dir(&path).unwrap();
+
+    let mut report = ImportReport::default();
+    walk_directory(
+        &library.inner,
+        &path,
+        &mut Vec::new(),
+        &mut report,
+        &mut Vec::new(),
+    );
+    let [item] = report.items.as_slice() else {
+        panic!("expected one rejected folder: {report:?}");
+    };
+    assert_eq!(item.path, path);
+    let ImportOutcome::ReadFailed { reason } = &item.outcome else {
+        panic!("expected a read failure: {item:?}");
+    };
+    assert_eq!(
+        serde_json::to_value(reason).unwrap(),
+        serde_json::json!({ "code": "importSourceMissing" })
+    );
 }
 
 const BATCH_BYTES: u64 = 32 * 1024 * 1024;

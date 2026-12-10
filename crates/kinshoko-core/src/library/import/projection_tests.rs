@@ -202,8 +202,14 @@ fn import_tasks_report_item_reasons_in_their_original_order() {
         [json!("readFailed"), json!("readFailed"), json!("imported")]
     );
     let (missing_json, missing_text) = shape(&report.items[0].outcome);
-    assert_eq!(missing_json["reason"]["code"], "system");
-    assert_eq!(missing_json["reason"]["detail"], json!(missing_text));
+    assert_eq!(
+        missing_json["reason"],
+        json!({ "code": "importSourceMissing" })
+    );
+    assert_eq!(
+        missing_text,
+        std::fs::metadata(&missing).unwrap_err().to_string()
+    );
     let (broken_json, broken_text) = shape(&report.items[1].outcome);
     assert_eq!(broken_json["reason"]["code"], "importUndecodable");
     assert_eq!(
