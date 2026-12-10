@@ -48,11 +48,11 @@ describe("从备份文件恢复", () => {
     render(<BackupFileRestore view={view({ preview: { ...view().preview, settings: false } })} onClose={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("checkbox", { name: "练习" }));
-    const needs = await screen.findByText("还需图库「练习」");
+    await screen.findByText("还需图库「练习」");
     await chooseLocation();
     const restore = screen.getByRole<HTMLButtonElement>("button", { name: "恢复" });
     expect(restore.disabled).toBe(true);
-    fireEvent.click(within(needs.closest("p")!).getByRole("button", { name: "跳过此组" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "参考组" })).getByRole("button", { name: "跳过此组" }));
     expect(screen.queryByText("还需图库「练习」")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "重命名：场景参考" }));
@@ -73,7 +73,7 @@ describe("从备份文件恢复", () => {
     render(<BackupFileRestore view={view({ preview: { ...view().preview, settings: false } })} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "练习" }));
     fireEvent.click(await screen.findByRole("button", { name: "带上图库" }));
-    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "练习" }).checked).toBe(true);
+    expect(screen.getByRole("checkbox", { name: "练习" }).getAttribute("aria-checked")).toBe("true");
     expect(await screen.findByText("将新建「练习（恢复）」")).toBeTruthy();
     await chooseLocation();
     await restoreWhenReady();
@@ -134,7 +134,7 @@ describe("从备份文件恢复", () => {
     fireEvent.change(input, { target: { value: "旧电脑" } });
     const hint = await screen.findByText("已有同名图库");
     expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(input.getAttribute("aria-describedby")).toBe(hint.closest("p")!.id);
+    expect(input.getAttribute("aria-describedby")).toBe(hint.closest("[role=status]")!.id);
     expect(restore.disabled).toBe(true);
 
     fireEvent.change(input, { target: { value: "新电脑" } });
@@ -174,7 +174,7 @@ describe("从备份文件恢复", () => {
       },
     });
     render(<BackupFileRestore view={view()} onClose={vi.fn()} />);
-    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "随这份备份恢复" }).checked).toBe(true);
+    expect(screen.getByRole("checkbox", { name: "随这份备份恢复" }).getAttribute("aria-checked")).toBe("true");
     await chooseLocation();
     await restoreWhenReady();
     expect(await screen.findByText("图库已恢复，偏好设置未恢复")).toBeTruthy();
@@ -215,8 +215,8 @@ describe("从备份文件恢复", () => {
       preview_application_settings: { fingerprint: "f1", safeMode: true, forceSrgb: false },
     });
     render(<BackupFileRestore view={view({ settingsDefault: false })} onClose={vi.fn()} />);
-    const settings = screen.getByRole<HTMLInputElement>("checkbox", { name: "随这份备份恢复" });
-    expect(settings.checked).toBe(false);
+    const settings = screen.getByRole("checkbox", { name: "随这份备份恢复" });
+    expect(settings.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(settings);
     await chooseLocation();
     fireEvent.click(screen.getByRole("button", { name: "恢复" }));

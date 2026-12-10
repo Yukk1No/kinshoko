@@ -9,33 +9,9 @@
 .backup-file-dialog .k-dialog-desc {
   margin: -10px 0 0;
 }
-.backup-file-set {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-  display: grid;
-  gap: 8px;
-}
-.backup-file-set > legend {
-  padding: 0;
-  margin-bottom: 6px;
-}
-.backup-file-item {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.backup-file-item > .k-input {
-  margin-left: 22px;
-}
-.backup-file-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 0 22px;
-  min-width: 0;
+/* 改的名字重名：勾选项第二行里另起一行，排在输入框或“将新建”那一行下面。 */
+.backup-file-taken {
+  flex-basis: 100%;
 }
 .backup-file-copies,
 .backup-file-done p {

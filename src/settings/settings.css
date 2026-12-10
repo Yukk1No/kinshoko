@@ -41,10 +41,6 @@
 
 /* 本地备份与恢复（#69） */
 
-.backup-libraries {
-  padding-left: 20px;
-}
-
 .backup-preview,
 .backup-result {
   font-size: 13px;
@@ -650,12 +646,6 @@ section + section {
   background: var(--sunken);
   white-space: pre-wrap;
   font-size: 12px;
-}
-.k-settings .backup-libraries {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  margin: 6px 0;
 }
 .k-settings .backup-preview p,
 .k-settings .backup-result p {
