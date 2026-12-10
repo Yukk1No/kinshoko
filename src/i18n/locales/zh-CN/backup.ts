@@ -26,7 +26,7 @@ export default {
   /** 上次备份跳过的图库（例如所在的硬盘没插）。 */
   missed: "「{{library}}」没备份上（{{why}}），能恢复到 {{at}}",
   missedNever: "「{{library}}」没备份上（{{why}}），还没有能恢复的备份",
-  missedUnplugged: "所在硬盘没接上",
+  missedUnplugged: "找不到它，硬盘可能没接上",
   missedUnreadable: "无法读取",
   start: "备份",
   scope: "备份范围",

@@ -336,9 +336,8 @@ describe("设置：备份", () => {
 
 describe("图库所在的硬盘没插时", () => {
   const day = 86_400_000;
-  const unplugged: { reason: CommandError } = {
-    reason: { code: "libraryUnavailable", root: "F:\\旧库", reason: { code: "io", detail: "找不到路径" } },
-  };
+  // 硬盘没接上时备份写进清单的原因：数据库文件不在（core `Library::inspect`）。
+  const unplugged: { reason: CommandError } = { reason: { code: "notALibrary", path: "F:\\旧库" } };
   const old = { id: "B", name: "旧库" };
   const main = { id: "A", name: "主库" };
   const snapshot = (
@@ -359,7 +358,9 @@ describe("图库所在的硬盘没插时", () => {
   it("上次备份跳过的图库写出它还能恢复到哪天", async () => {
     backend({ backup_status: withTarget, backup_preview: narrowed, backup_snapshots: history });
     render(<BackupSettings />);
-    expect(await screen.findByText("「旧库」没备份上（所在硬盘没接上），能恢复到 10月3日 08:00")).toBeTruthy();
+    expect(
+      await screen.findByText("「旧库」没备份上（找不到它，硬盘可能没接上），能恢复到 10月3日 08:00"),
+    ).toBeTruthy();
     expect(screen.queryByText(/「主库」没备份上/)).toBeNull();
     expect(screen.queryByText("已备份")).toBeNull();
   });
@@ -371,7 +372,7 @@ describe("图库所在的硬盘没插时", () => {
       backup_snapshots: [snapshot("s0", 0, [main], [old])],
     });
     render(<BackupSettings />);
-    expect(await screen.findByText("「旧库」没备份上（所在硬盘没接上），还没有能恢复的备份")).toBeTruthy();
+    expect(await screen.findByText("「旧库」没备份上（找不到它，硬盘可能没接上），还没有能恢复的备份")).toBeTruthy();
   });
 
   it("都备份上时不多显示", async () => {

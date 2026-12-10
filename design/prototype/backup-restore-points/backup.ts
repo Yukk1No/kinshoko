@@ -14,11 +14,8 @@ const today8 = (() => {
   return d.getTime();
 })();
 const stamp = (daysAgo: number) => ({ unixMs: today8 - daysAgo * day, offsetMinutes });
-const unplugged = {
-  code: "libraryUnavailable",
-  root: "E:\\私人收藏",
-  reason: { code: "io", detail: "系统找不到指定的路径。 (os error 3)" },
-};
+// 硬盘没接上时备份写进清单的原因（core `Library::inspect`：数据库文件不在）。
+const unplugged = { code: "notALibrary", path: "E:\\私人收藏" };
 const snapshot = (daysAgo: number, libraries: { id: string; name: string }[], skipped: { id: string; name: string }[] = []) => ({
   id: `snap-${daysAgo}`,
   createdAt: stamp(daysAgo),

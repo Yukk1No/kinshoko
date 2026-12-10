@@ -4,6 +4,7 @@ import { NOTICE_ORDER, useToast } from "../ui/Toast";
 import type { BackupStatus } from "../bindings/BackupStatus";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import type { ScopeSelection } from "../bindings/ScopeSelection";
+import type { StoredReason } from "../bindings/StoredReason";
 import type { Uncovered } from "../bindings/Uncovered";
 import {
   backupSnapshots,
@@ -45,6 +46,13 @@ export function uncoveredText(u: Uncovered): string {
     ? i18n.t("backup:uncovered.libraryClosed", { group: u.group.name })
     : i18n.t("backup:uncovered.libraryLeftOut", { group: u.group.name, library: u.libraryName });
 }
+
+/**
+ * 跳过原因是“找不到图库”：硬盘没接上时备份读到的是 `notALibrary`（数据库文件不在），
+ * 打开图库时的 `libraryUnavailable` 也算。
+ */
+const notFound = (reason: StoredReason) =>
+  isErrorCode(reason, "notALibrary") || isErrorCode(reason, "libraryUnavailable");
 
 const acceptBackupStatus = (status: BackupStatus) => backupStatusMirror.accept(BACKUP_STATUS_KEY, status);
 
@@ -255,7 +263,7 @@ export function BackupSettings() {
                     {t(at === null ? "missedNever" : "missed", {
                       library: library.name,
                       at: at === null ? undefined : stampText(at),
-                      why: t(isErrorCode(reason, "libraryUnavailable") ? "missedUnplugged" : "missedUnreadable"),
+                      why: t(notFound(reason) ? "missedUnplugged" : "missedUnreadable"),
                     })}
                   </span>
                 ))}

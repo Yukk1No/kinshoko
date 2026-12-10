@@ -26,7 +26,7 @@ const backup: Translation<typeof zh> = {
   done: "Backed up",
   missed: "“{{library}}” wasn't backed up ({{why}}). It can be restored to {{at}}",
   missedNever: "“{{library}}” wasn't backed up ({{why}}). It has no backup to restore yet",
-  missedUnplugged: "its drive isn't connected",
+  missedUnplugged: "not found; its drive may be disconnected",
   missedUnreadable: "couldn't be read",
   start: "Back up",
   scope: "Backup scope",
