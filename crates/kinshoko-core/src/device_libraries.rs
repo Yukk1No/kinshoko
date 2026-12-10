@@ -420,9 +420,18 @@ impl DeviceLibraries {
     }
 
     /// 给已登记的图库改名：先改图库里记的名字，再改本设备的登记；图库文件夹、活动库和
-    /// “上次打开”都不变。
+    /// “上次打开”都不变。为没开着的库临时打开的可写句柄用完就放掉：它没经应用壳按设置
+    /// 装配（安全模式等），留下来会被之后的读取沿用。
     pub fn rename(&mut self, id: &str, name: &str) -> Result<(), DeviceLibraryError> {
+        let was_open = self.writers.contains_key(id)
+            || self
+                .current
+                .as_ref()
+                .is_some_and(|library| library.info().id == id);
         let library = self.write(id)?;
+        if !was_open {
+            self.writers.remove(id);
+        }
         library.rename(name).map_err(DeviceLibraryError::Library)?;
         self.device.rename(id, &library.info().name)?;
         Ok(())

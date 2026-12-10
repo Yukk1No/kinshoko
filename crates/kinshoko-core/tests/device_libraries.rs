@@ -405,3 +405,21 @@ fn a_blank_name_leaves_the_library_unchanged() {
     assert_eq!(libraries.libraries()[0].name, "工作参考");
     assert_eq!(Library::open(&a.root).unwrap().info().name, "工作参考");
 }
+
+/// 改名为没开着的库临时打开的可写句柄不留下：留下的句柄没经应用壳按设置装配，
+/// 之后的读取会沿用它的默认安全模式，而不是调用方要的。
+#[test]
+fn renaming_a_library_that_was_not_open_leaves_no_writer_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = create(&dir.path().join("工作参考"), "工作参考");
+    let b = create(&dir.path().join("私人收藏"), "私人收藏");
+    let mut libraries = DeviceLibraries::open(&dir.path().join("app")).unwrap();
+    libraries.register(&a.root).unwrap();
+    libraries.register(&b.root).unwrap();
+
+    libraries.rename(&a.id, "人体参考").unwrap();
+
+    let read = libraries.resolve(&a.id, false).unwrap();
+    assert!(!read.safe_mode(), "读取按调用方要的安全模式");
+    assert_eq!(read.info().name, "人体参考");
+}
