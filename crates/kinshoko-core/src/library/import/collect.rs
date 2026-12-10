@@ -52,10 +52,10 @@ fn walk(
     report: &mut ImportReport,
     ancestry: &mut Vec<PathBuf>,
 ) {
-    let fail = |report: &mut ImportReport, e: std::io::Error| {
+    let fail = |report: &mut ImportReport, reason: ImportItemError| {
         report.items.push(ImportItem {
             path: path.to_path_buf(),
-            outcome: ImportOutcome::read_failed(ImportItemError::Io(e)),
+            outcome: ImportOutcome::read_failed(reason),
         })
     };
     if let Some(layout) = crate::backup::layout_containing(path) {
@@ -89,13 +89,13 @@ fn walk(
         return;
     }
     match std::fs::metadata(path) {
-        Err(e) => fail(report, e),
+        Err(e) => fail(report, ImportItemError::source_read(path, e)),
         Ok(meta) if meta.is_dir() => {
             if !enter(path, ancestry) {
                 return;
             }
             match std::fs::read_dir(path) {
-                Err(e) => fail(report, e),
+                Err(e) => fail(report, ImportItemError::Io(e)),
                 Ok(entries) => {
                     let mut children: Vec<PathBuf> =
                         entries.filter_map(|e| e.ok().map(|e| e.path())).collect();

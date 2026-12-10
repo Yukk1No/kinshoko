@@ -41,7 +41,7 @@ pub(super) fn prepare_file(
         let reason = if eagle.is_some() && error.kind() == std::io::ErrorKind::NotFound {
             ImportItemError::EagleOriginalMissing
         } else {
-            ImportItemError::Io(error)
+            ImportItemError::source_read(original, error)
         };
         failed(reason)
     };

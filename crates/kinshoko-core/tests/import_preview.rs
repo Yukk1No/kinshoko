@@ -1,6 +1,6 @@
 use image::{Rgba, RgbaImage};
 use kinshoko_core::library::{
-    ContentRating, ImageEdit, ImportOptions, ImportSource, SaveDestination,
+    ContentRating, ImageEdit, ImportOptions, ImportOutcome, ImportSource, SaveDestination,
 };
 use kinshoko_core::tag_catalog::TagCatalog;
 use kinshoko_core::workspace::{Workspace, WorkspaceQuery};
@@ -36,6 +36,40 @@ fn receipt(device: &mut DeviceLibraries, owner: &str, paths: Vec<std::path::Path
     }
     id
 }
+
+#[test]
+fn a_moved_image_reports_its_missing_source_in_the_import_receipt() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let target = device.create(&dir.path().join("target"), "Target").unwrap();
+    let path = png(dir.path(), "selected.png", 20);
+    std::fs::rename(&path, dir.path().join("moved.png")).unwrap();
+
+    let task = receipt(&mut device, &target.info().id, vec![path.clone()]);
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let mut workspace = Workspace::open(&app).unwrap();
+    let report = workspace
+        .import_receipts(&mut device, &mut catalog, true)
+        .unwrap()
+        .into_iter()
+        .find(|r| r.task_id == task)
+        .unwrap()
+        .report
+        .unwrap();
+    let [item] = report.items.as_slice() else {
+        panic!("expected one failed item: {report:?}");
+    };
+    assert_eq!(item.path, path);
+    let ImportOutcome::ReadFailed { reason } = &item.outcome else {
+        panic!("expected a read failure: {item:?}");
+    };
+    assert_eq!(
+        serde_json::to_value(reason).unwrap(),
+        serde_json::json!({ "code": "originalMissing", "path": path.to_string_lossy() })
+    );
+}
+
 #[test]
 fn default_receipt_does_not_expose_sealed_duplicate_ids_or_success_totals() {
     let dir = tempfile::tempdir().unwrap();
