@@ -355,7 +355,7 @@ pub struct BackupPackage {
 pub struct PackagePreview {
     pub package_id: String,
     pub snapshot: SnapshotSummary,
-    /// 每个参考组引用的、也在包里的图库（原身份）。
+    /// 每个参考组的新建时间与引用的图库（原身份）。
     pub group_libraries: Vec<GroupLibraries>,
     /// 包里带着偏好设置。
     pub settings: bool,
@@ -363,12 +363,16 @@ pub struct PackagePreview {
     pub skipped_sections: Vec<String>,
 }
 
-/// 参考组 `group` 依赖的、包里也有的图库。
+/// 参考组 `group` 在恢复预览里用到的信息。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct GroupLibraries {
     pub group: String,
+    /// 毫秒时间戳；参考组读不了时为 `None`。
+    #[ts(type = "number | null")]
+    pub created_at: Option<i64>,
+    /// 参考组依赖的、包里也有的图库。
     pub libraries: Vec<String>,
 }
 
@@ -410,10 +414,7 @@ impl BackupPackage {
             .snapshot
             .groups
             .iter()
-            .map(|g| GroupLibraries {
-                group: g.id.clone(),
-                libraries: self.group_libraries(&g.id).unwrap_or_default(),
-            })
+            .map(|g| self.group_details(&g.id))
             .collect();
         PackagePreview {
             package_id: self.root.package_id.clone(),
@@ -426,21 +427,27 @@ impl BackupPackage {
         }
     }
 
-    fn group_libraries(&self, group_id: &str) -> Option<Vec<String>> {
-        let bytes = self
+    fn group_details(&self, group_id: &str) -> GroupLibraries {
+        let group = self
             .snapshot_file(
                 &self.snapshot.id,
                 &format!("groups/{group_id}.json"),
                 SMALL_LIMIT,
             )
-            .ok()?;
-        let libraries = ReferenceGroups::snapshot_libraries(&bytes).ok()?;
-        Some(
-            libraries
-                .into_iter()
-                .filter(|id| self.snapshot.libraries.iter().any(|l| &l.id == id))
-                .collect(),
-        )
+            .ok()
+            .and_then(|bytes| crate::reference_groups::parse(&bytes).ok());
+        GroupLibraries {
+            group: group_id.to_owned(),
+            created_at: group.as_ref().map(|g| g.created_at),
+            libraries: group
+                .map(|g| {
+                    g.library_ids()
+                        .into_iter()
+                        .filter(|id| self.snapshot.libraries.iter().any(|l| &l.id == id))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }
     }
 
     /// 包里的偏好设置包字节，与根清单记下的大小与哈希核对过；包里没有时为 `None`。

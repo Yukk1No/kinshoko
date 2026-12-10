@@ -61,12 +61,21 @@ describe("从备份文件恢复", () => {
     const restoredGroup = { oldId: unnamed.id, id: "g2", name: "", createdAt };
     const fake = fakeBackend.typed({
       plan_restore_names: planNames(),
-      restore_backup_file: { ...report, libraries: [], groups: [restoredGroup] },
+      restore_backup_file: {
+        ...report,
+        libraries: [],
+        groups: [restoredGroup],
+        check: { ...report.check, groups: { checked: 1, problems: [] } },
+      },
     });
     render(<BackupFileRestore view={unnamedView} onClose={vi.fn()} />);
     await chooseLocation();
     await restoreWhenReady();
-    expect(fake.calls("restore_backup_file")[0]?.args.selection.groups).toEqual([unnamed.id]);
+    expect(fake.calls("restore_backup_file")[0]?.args.selection).toEqual({
+      libraries: [],
+      groups: [unnamed.id],
+      names: {},
+    });
     expect(await screen.findByText(`恢复出的图库：无；参考组：${formatMoment(createdAt)}`)).toBeTruthy();
   });
 

@@ -59,6 +59,7 @@ const backup: Translation<typeof zh> = {
     restored: "Restored libraries: {{libraries}}; reference groups: {{groups}}",
   },
   file: {
+    unnamedGroup: "Unnamed reference group",
     label: "Backup and restore",
     group: "Libraries",
     backup: "Back up",

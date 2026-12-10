@@ -327,6 +327,9 @@ pub struct RestoredGroup {
     pub old_id: String,
     pub id: String,
     pub name: String,
+    /// 原参考组的新建时间（毫秒）。
+    #[ts(type = "number")]
+    pub created_at: i64,
 }
 
 /// 往返检查的一项。

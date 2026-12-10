@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import type { Stamp } from "../bindings/Stamp";
+import { groupLabel } from "../desktop/groupLabel";
 import { pickFolder } from "../ipc";
 import { describeCommandError } from "../ipc/commandError";
 import { formatMoment } from "../i18n/format";
@@ -126,7 +127,7 @@ export function RestoreResult({ report }: { report: RestoreReport }) {
       <p>
         {t("restore.restored", {
           libraries: names(report.libraries.map((l) => l.library.name)),
-          groups: names(report.groups.map((g) => g.name)),
+          groups: names(report.groups.map(groupLabel)),
         })}
       </p>
     </div>

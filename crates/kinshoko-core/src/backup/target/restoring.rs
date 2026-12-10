@@ -239,6 +239,7 @@ pub(super) fn restore_from(
                 old_id: g.id.clone(),
                 id: restored.id.clone(),
                 name: restored.name.clone(),
+                created_at: restored.created_at,
             });
             ready_groups.push(restored);
         }

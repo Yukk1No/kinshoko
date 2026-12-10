@@ -8,6 +8,7 @@ import type { BackupPackageView } from "../bindings/BackupPackageView";
 import type { ExtractedSettings } from "../bindings/ExtractedSettings";
 import type { PlannedName } from "../bindings/PlannedName";
 import type { RestoreReport } from "../bindings/RestoreReport";
+import { groupLabel } from "../desktop/groupLabel";
 import {
   backupFileSettings,
   describeCommandError,
@@ -312,6 +313,7 @@ export function BackupFileRestore({
               <legend className="k-section-label">{t("groups")}</legend>
               {snapshot.groups.map((g) => {
                 const lacking = missing.get(g.id);
+                const createdAt = preview.groupLibraries.find(({ group }) => group === g.id)?.createdAt;
                 return (
                   <div key={g.id} className="backup-file-item">
                     <label className="k-check">
@@ -323,7 +325,7 @@ export function BackupFileRestore({
                           setGroups((all) => ({ ...all, [g.id]: on }));
                         }}
                       />
-                      {g.name}
+                      {createdAt == null ? g.name.trim() || t("unnamedGroup") : groupLabel({ name: g.name, createdAt })}
                     </label>
                     {lacking && (
                       <p className="k-list-desc is-warn backup-file-line" role="status">
