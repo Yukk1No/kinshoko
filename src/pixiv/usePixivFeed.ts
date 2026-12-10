@@ -50,10 +50,25 @@ export function usePixivFeed(
   const key = feed ? JSON.stringify(feed) : null;
   const ownerUserId = useContext(BrowseOwner);
   const scoped = !!ownerUserId && !!feed;
+  /** 这条流：作品流加账号。安全模式不算在内，开关它不重读、不清墙（R-18 作品由墙按安全模式藏起或放回）。 */
+  const stream = key === null ? null : JSON.stringify([key, ownerUserId]);
   const snapshot = useFirstPage(ownerUserId && feed ? { ownerUserId, safeMode: safe, feed } : null);
-  const ready = !scoped || snapshot.value !== null || snapshot.error !== null;
-  const cached = useMemo(() => dedupe(snapshot.value?.works ?? []), [snapshot.value]);
+  const snapshotReady = !scoped || snapshot.value !== null || snapshot.error !== null;
+  const snapshotWorks = useMemo(() => dedupe(snapshot.value?.works ?? []), [snapshot.value]);
+  /**
+   * 这条流开始时用的本地第一页。开始之后换安全模式会换一份本地第一页（按安全模式分开存），
+   * 但这条流已经在读，不再拿它换墙上的作品。
+   */
+  const started = useRef<{ stream: string; cached: PixivWork[] } | null>(null);
+  const startedHere = stream !== null && started.current?.stream === stream;
+  const ready = startedHere || snapshotReady;
+  const cached = startedHere ? started.current!.cached : snapshotWorks;
   const cachedBatches = useMemo(() => (cached.length ? [cached] : []), [cached]);
+  /** 读下一页时用当时的安全模式：开着时后端不给读不安全的视角。 */
+  const safeNow = useRef(safe);
+  safeNow.current = safe;
+  const cachedNow = useRef(cached);
+  cachedNow.current = cached;
   const wall = useRef<MasonryWallHandle>(null);
   const touched = useRef(false);
   const interaction = useMemo(
@@ -66,16 +81,16 @@ export function usePixivFeed(
     [],
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies(feed): 按内容比较，`key` 就是 `feed` 的内容；对象本身每次渲染都是新的
+  // biome-ignore lint/correctness/useExhaustiveDependencies(feed): 按内容比较，`stream` 里就有 `feed` 的内容；对象本身每次渲染都是新的
   const load = useCallback(() => {
-    if (!feed || busy.current || active.current !== key) return;
+    if (!feed || busy.current || active.current !== stream) return;
     const gen = generation.current;
     busy.current = true;
     setState((s) => ({ ...s, loading: true, error: null }));
     const cursor = next.current;
     const read = () =>
       ownerUserId
-        ? subscription.subscriptionBrowse({ feed, next: cursor, ownerUserId, safeMode: safe })
+        ? subscription.subscriptionBrowse({ feed, next: cursor, ownerUserId, safeMode: safeNow.current })
         : subscriptionBrowse(feed, cursor);
     const request = read().catch((error: unknown) => {
       // A stricter view can mount just before its setting commits and revokes the first grant.
@@ -87,6 +102,7 @@ export function usePixivFeed(
         if (gen !== generation.current) return;
         busy.current = false;
         const first = pages.current === 0;
+        const cached = cachedNow.current;
         const prepend = first && touched.current && cached.length > 0;
         if (prepend && wall.current) {
           const id = wall.current.visibleItemId();
@@ -130,22 +146,23 @@ export function usePixivFeed(
         setState((s) => ({ ...s, loading: false, error }));
       },
     );
-  }, [key, limit, ownerUserId, safe, cached]);
+  }, [stream, limit, ownerUserId]);
 
   useLayoutEffect(() => {
     generation.current += 1;
-    active.current = ready ? key : null;
+    active.current = ready ? stream : null;
+    started.current = ready && stream !== null ? { stream, cached: cachedNow.current } : null;
     next.current = null;
     pages.current = 0;
     busy.current = false;
     touched.current = false;
     setState(EMPTY);
-    if (key !== null && ready) load();
+    if (stream !== null && ready) load();
     return () => {
       generation.current += 1;
       active.current = null;
     };
-  }, [key, load, ready]);
+  }, [stream, load, ready]);
 
   const latest = useRef(state);
   latest.current = state;

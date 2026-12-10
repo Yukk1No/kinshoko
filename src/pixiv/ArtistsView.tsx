@@ -104,7 +104,7 @@ function ArtistWorks({
     // 子组件里，切插画 / 漫画的第一帧就不会先摆出上一种作品。卷首名片在作品列表之外，随墙向下滚动退场；
     // 资料晚到时只刷新名片，不挡作品首屏。
     <ArtistWorkWall
-      key={JSON.stringify([feed, owner, owner && safe])}
+      key={JSON.stringify([feed, owner])}
       feed={feed}
       safe={safe}
       collecting={collecting}

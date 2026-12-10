@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { MAX_GHOSTS, SEAL, SealFx, type FxArrival, type FxSource } from "../shell/sealfx";
+import { MAX_GHOSTS, SAFE_REFLOW, SEAL, SealFx, type FxArrival, type FxSource } from "../shell/sealfx";
 import { reducedNow, useReducedMotion } from "../ui/reducedMotion";
+import type { MasonryWallHandle } from "../wall/core";
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -14,6 +15,7 @@ const cardOf = (scroller: HTMLElement | null, workId: string) =>
  *
  * - 打开：屏幕上的 R-18 卡片模糊到认不出，飞进图标轨上的封印书；它们在起飞那一刻（`SEAL.flyAt`）离开墙。
  * - 关上：作品回到墙上，屏幕上的那几张先藏着，从封印书飞回各自的位置，落定才显示。
+ * - 两种情况下墙上其余的卡片都滑到新位置（与图片墙同一条重排曲线），不跳。
  *
  * 减弱动效、没有封印书（单独渲染）、查看器开着或这面墙不是眼下看着的那面（换了去处，墙藏着但还挂着）时不演，
  * 直接藏起或放回；墙变成不在眼前时，正在演的也收掉。返回的 `hideExplicit` 代替 `safe` 决定墙上
@@ -23,6 +25,7 @@ export function usePixivSeal({
   safe,
   active,
   scroller,
+  wall,
   viewerOpen,
 }: {
   safe: boolean;
@@ -30,6 +33,8 @@ export function usePixivSeal({
   active: boolean;
   /** 墙的滚动容器（找屏幕上的卡片）。 */
   scroller: () => HTMLElement | null;
+  /** 墙：R-18 作品离开、回来时其余卡片滑到新位置。 */
+  wall: () => MasonryWallHandle | null;
   /** 查看器开着时不演（同图片墙）。 */
   viewerOpen: () => boolean;
 }) {
@@ -92,6 +97,7 @@ export function usePixivSeal({
     if (last.current === safe) return;
     last.current = safe;
     window.clearTimeout(dropTimer.current);
+    wall()?.scheduleReflow(null);
     const f = fx.current;
     const book = document.querySelector(".seal-book")?.getBoundingClientRect();
     if (!f || !book || !active || viewerOpen() || reducedNow()) {
@@ -110,9 +116,16 @@ export function usePixivSeal({
         return;
       }
       f.seal(sources, book);
+      wall()?.scheduleReflow(SAFE_REFLOW.seal);
       // 起飞时离开墙：卡片上的图此时已经模糊到认不出。
-      dropTimer.current = window.setTimeout(() => setHideExplicit(true), SEAL.flyAt + 20);
+      dropTimer.current = window.setTimeout(() => {
+        wall()?.prepareReflow();
+        setHideExplicit(true);
+      }, SEAL.flyAt + 20);
     } else {
+      const w = wall();
+      w?.scheduleReflow(SAFE_REFLOW.release);
+      w?.prepareReflow();
       setHideExplicit(false);
       setReleasing(true);
     }

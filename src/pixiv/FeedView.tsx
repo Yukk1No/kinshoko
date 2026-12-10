@@ -23,10 +23,11 @@ type FeedViewProps = {
 /**
  * 一条作品流占满一面墙：新作、推荐、榜单、我的收藏、一位画师的作品。往下滚时读下一页。
  * 换了流（例如换周榜、换公开 / 非公开）就换一面新墙：选择、详情、看全图与“仅看未收”的预算都跟着旧作品走，不能留下来。
+ * 开关安全模式不换墙：R-18 作品随封印演出离开、回来（usePixivSeal），墙上其余的作品与滚动位置都留着。
  */
 export function FeedView(props: FeedViewProps) {
   const owner = useContext(BrowseOwner);
-  return <FeedWall key={JSON.stringify([props.feed, owner, owner && props.safe])} {...props} />;
+  return <FeedWall key={JSON.stringify([props.feed, owner])} {...props} />;
 }
 
 function FeedWall({ feed, safe, collecting, onArtist, onlyUncollected = false }: FeedViewProps) {
