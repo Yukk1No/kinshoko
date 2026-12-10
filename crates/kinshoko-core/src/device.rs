@@ -153,6 +153,15 @@ impl DeviceRegistry {
         })
     }
 
+    /// 更新一条登记的名字（图库改名后）。不在登记表里时不做什么。
+    pub fn rename(&mut self, id: &str, name: &str) -> std::io::Result<()> {
+        self.update(|state| {
+            if let Some(entry) = state.libraries.iter_mut().find(|l| l.id == id) {
+                entry.name = name.to_owned();
+            }
+        })
+    }
+
     /// 取消本设备的登记；资料库文件与整理结果仍保存在原位置。
     pub fn unregister(&mut self, id: &str) -> std::io::Result<()> {
         self.update(|state| {

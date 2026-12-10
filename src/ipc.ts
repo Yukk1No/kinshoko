@@ -87,6 +87,11 @@ export function registerLibrary(root: string): Promise<LibraryInfo> {
   return commands.library.registerLibrary({ root });
 }
 
+/** 给图库改名：只改显示的名字，图库文件夹不动。 */
+export async function renameLibrary(libraryId: string, name: string): Promise<void> {
+  await commands.library.renameLibrary({ libraryId, name });
+}
+
 export async function unregisterLibrary(libraryId: string): Promise<void> {
   await commands.library.unregisterLibrary({ libraryId });
 }

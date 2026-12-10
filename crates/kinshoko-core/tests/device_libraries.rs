@@ -354,3 +354,54 @@ fn switching_keeps_import_running_in_its_original_library() {
     assert!(libraries.require(&a.id).is_err(), "旧请求不能取得新库句柄");
     assert_eq!(libraries.require(&b.id).unwrap().info().id, b.id);
 }
+
+/// 图库改名：改的是图库里记的名字和本设备登记的名字，文件夹不动；开着的句柄、重启后都是新名字。
+#[test]
+fn renaming_a_library_changes_its_name_everywhere_but_keeps_its_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = create(&dir.path().join("工作参考"), "工作参考");
+    let b = create(&dir.path().join("私人收藏"), "私人收藏");
+    let device_dir = dir.path().join("app");
+    let mut libraries = DeviceLibraries::open(&device_dir).unwrap();
+    libraries.register(&a.root).unwrap();
+    libraries.register(&b.root).unwrap();
+    let open = libraries.write(&a.id).unwrap();
+
+    libraries.rename(&a.id, "  人体参考 ").unwrap();
+
+    assert_eq!(open.info().name, "人体参考");
+    assert_eq!(open.info().root, a.root);
+    let entry = libraries.libraries().iter().find(|l| l.id == a.id).unwrap();
+    assert_eq!(entry.name, "人体参考");
+    assert_eq!(
+        libraries.current().unwrap().info().id,
+        b.id,
+        "改名不切换活动库"
+    );
+    assert!(a.root.is_dir());
+    drop((open, libraries));
+
+    let mut reopened = DeviceLibraries::open(&device_dir).unwrap();
+    let entry = reopened.libraries().iter().find(|l| l.id == a.id).unwrap();
+    assert_eq!(entry.name, "人体参考");
+    assert_eq!(Library::open(&a.root).unwrap().info().name, "人体参考");
+    let last = reopened.restore_last_opened().unwrap().unwrap();
+    assert_eq!(last.info().id, b.id, "改名不改“上次打开”");
+}
+
+#[test]
+fn a_blank_name_leaves_the_library_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = create(&dir.path().join("工作参考"), "工作参考");
+    let mut libraries = DeviceLibraries::open(&dir.path().join("app")).unwrap();
+    libraries.register(&a.root).unwrap();
+
+    let error = libraries.rename(&a.id, "   ").unwrap_err();
+
+    assert!(matches!(
+        error,
+        kinshoko_core::DeviceLibraryError::Library(kinshoko_core::library::Error::InvalidName)
+    ));
+    assert_eq!(libraries.libraries()[0].name, "工作参考");
+    assert_eq!(Library::open(&a.root).unwrap().info().name, "工作参考");
+}

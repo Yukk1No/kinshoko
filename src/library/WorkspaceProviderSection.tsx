@@ -13,6 +13,8 @@ import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { LibraryMenuItems } from "./WorkspacePaneRows";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { Tip } from "../ui/Tip";
+import { NameInput } from "../ui/NameInput";
+import { renameLibrary } from "../ipc";
 
 // 侧栏里的一个图库区段（标题、右键菜单、目录树），原样从 WorkspacePane.tsx 移出。
 
@@ -64,6 +66,12 @@ export function ProviderSection({
   const available = !unavailable && Boolean(sidebar);
   const expanded = available && (openIds.has(library.id) || sprung === library.id);
   const folding = useFoldingTray(expanded);
+  // 图库改名与文件夹相同：菜单、双击或 F2 把标题换成名字框；只改显示的名字，图库文件夹不动。
+  const [renaming, setRenaming] = useState(false);
+  const rename = (name: string | null) => {
+    setRenaming(false);
+    if (name && name !== library.name) renameLibrary(library.id, name).catch(onError);
+  };
   const selectedRoot = scope.kind === "library" && scope.libraryId === library.id;
   const parentForNew =
     selectedRoot && (scope.scope.kind === "folder" || scope.scope.kind === "folderTree") ? scope.scope.id : null;
@@ -74,6 +82,7 @@ export function ProviderSection({
         toggle(library.id, true);
         setCreatingIn(library.id);
       }}
+      onRename={() => setRenaming(true)}
       onReveal={() => reveal(library.id)}
       onExport={() => exportLibrary(library.id, library.name)}
       onRecheck={onRecheck}
@@ -88,83 +97,98 @@ export function ProviderSection({
       data-offline={unavailable ? "true" : undefined}
       {...springHandlers(library.id, available && !expanded)}
     >
-      <ContextMenu.Root>
-        {/* 图库标题的右键菜单与 ⋯ 同一组菜单项；未连接时名称按钮禁用（不接收指针），右键落在这一行上。 */}
-        <Tip label={unavailable ? `${library.root}\n${unavailable}` : undefined}>
-          <ContextMenu.Trigger render={<div className="workspace-provider-root lib-head" />}>
-            {available ? (
-              <button
-                type="button"
-                className="workspace-expand"
-                aria-label={
-                  expanded ? t("scope.collapse", { name: library.name }) : t("scope.expand", { name: library.name })
-                }
-                aria-expanded={expanded}
-                onClick={() => {
-                  if (sprung === library.id) setSprung(null);
-                  toggle(library.id, !expanded);
-                }}
-                data-kubai-trigger
-              >
-                {expanded ? (
-                  <ChevronDown size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
-                ) : (
-                  <ChevronRight size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
-                )}
-              </button>
-            ) : (
-              <span className="workspace-expand" aria-hidden="true" />
-            )}
-            <Tip label={unavailable ? undefined : library.root} align="start">
-              <button
-                type="button"
-                className={`sidebar-item lib-head-name${unavailable ? " is-off" : ""}`}
-                disabled={!available}
-                aria-label={
-                  unavailable
-                    ? t("scope.libraryOffline", { name: library.name })
-                    : sidebar
-                      ? t("scope.libraryCount", { name: library.name, count: sidebar.all })
-                      : t("scope.libraryCountLoading", { name: library.name })
-                }
-                aria-current={selectedRoot && scope.scope.kind === "all" ? "page" : undefined}
-                onClick={() => onScope({ kind: "library", libraryId: library.id, scope: { kind: "all" } })}
-              >
-                <Name className="sidebar-label k-label">{library.name}</Name>
-                {unavailable ? (
-                  <span className="lib-warn is-off" aria-hidden="true">
-                    <WarnIcon />
-                  </span>
-                ) : (
-                  <span className="sidebar-count k-label">{sidebar?.all ?? "…"}</span>
-                )}
-              </button>
-            </Tip>
-            {unavailable && onRecheck && (
-              <button type="button" className="offline-retry" onClick={onRecheck}>
-                <span className="k-label">{t("scope.reconnect")}</span>
-              </button>
-            )}
-            <Menu.Root modal={false}>
-              <Tip label={t("scope.libraryActionsTitle")}>
-                <Menu.Trigger
-                  className="k-icon-btn lib-more"
-                  aria-label={t("scope.libraryActions", { name: library.name })}
+      {renaming && available ? (
+        // 改名时整行只剩名字框（菜单随之卸下），菜单关闭时交还焦点不会把名字框弄丢。
+        <div className="workspace-provider-root lib-head">
+          <span className="workspace-expand" aria-hidden="true" />
+          <NameInput label={t("scope.libraryName")} initial={library.name} onDone={rename} />
+        </div>
+      ) : (
+        <ContextMenu.Root>
+          {/* 图库标题的右键菜单与 ⋯ 同一组菜单项；未连接时名称按钮禁用（不接收指针），右键落在这一行上。 */}
+          <Tip label={unavailable ? `${library.root}\n${unavailable}` : undefined}>
+            <ContextMenu.Trigger render={<div className="workspace-provider-root lib-head" />}>
+              {available ? (
+                <button
+                  type="button"
+                  className="workspace-expand"
+                  aria-label={
+                    expanded ? t("scope.collapse", { name: library.name }) : t("scope.expand", { name: library.name })
+                  }
+                  aria-expanded={expanded}
+                  onClick={() => {
+                    if (sprung === library.id) setSprung(null);
+                    toggle(library.id, !expanded);
+                  }}
                   data-kubai-trigger
                 >
-                  <MoreHorizontal size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
-                </Menu.Trigger>
+                  {expanded ? (
+                    <ChevronDown size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                  ) : (
+                    <ChevronRight size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                  )}
+                </button>
+              ) : (
+                <span className="workspace-expand" aria-hidden="true" />
+              )}
+              <Tip label={unavailable ? undefined : library.root} align="start">
+                <button
+                  type="button"
+                  className={`sidebar-item lib-head-name${unavailable ? " is-off" : ""}`}
+                  disabled={!available}
+                  aria-label={
+                    unavailable
+                      ? t("scope.libraryOffline", { name: library.name })
+                      : sidebar
+                        ? t("scope.libraryCount", { name: library.name, count: sidebar.all })
+                        : t("scope.libraryCountLoading", { name: library.name })
+                  }
+                  aria-current={selectedRoot && scope.scope.kind === "all" ? "page" : undefined}
+                  onClick={() => onScope({ kind: "library", libraryId: library.id, scope: { kind: "all" } })}
+                  onDoubleClick={() => setRenaming(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === "F2") {
+                      e.preventDefault();
+                      setRenaming(true);
+                    }
+                  }}
+                >
+                  <Name className="sidebar-label k-label">{library.name}</Name>
+                  {unavailable ? (
+                    <span className="lib-warn is-off" aria-hidden="true">
+                      <WarnIcon />
+                    </span>
+                  ) : (
+                    <span className="sidebar-count k-label">{sidebar?.all ?? "…"}</span>
+                  )}
+                </button>
               </Tip>
-              <MenuPopup width={200} label={t("scope.libraryActions", { name: library.name })}>
-                {libraryItems}
-              </MenuPopup>
-            </Menu.Root>
-          </ContextMenu.Trigger>
-        </Tip>
-        <MenuPopup width={200} label={t("scope.libraryActions", { name: library.name })}>
-          {libraryItems}
-        </MenuPopup>
-      </ContextMenu.Root>
+              {unavailable && onRecheck && (
+                <button type="button" className="offline-retry" onClick={onRecheck}>
+                  <span className="k-label">{t("scope.reconnect")}</span>
+                </button>
+              )}
+              <Menu.Root modal={false}>
+                <Tip label={t("scope.libraryActionsTitle")}>
+                  <Menu.Trigger
+                    className="k-icon-btn lib-more"
+                    aria-label={t("scope.libraryActions", { name: library.name })}
+                    data-kubai-trigger
+                  >
+                    <MoreHorizontal size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+                  </Menu.Trigger>
+                </Tip>
+                <MenuPopup width={200} label={t("scope.libraryActions", { name: library.name })}>
+                  {libraryItems}
+                </MenuPopup>
+              </Menu.Root>
+            </ContextMenu.Trigger>
+          </Tip>
+          <MenuPopup width={200} label={t("scope.libraryActions", { name: library.name })}>
+            {libraryItems}
+          </MenuPopup>
+        </ContextMenu.Root>
+      )}
       {(expanded || folding) && sidebar && (
         <div className="lib-fold" data-closing={folding || undefined} inert={folding}>
           <SidebarPane

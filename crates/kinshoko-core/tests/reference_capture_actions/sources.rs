@@ -375,8 +375,8 @@ fn copying_uses_the_explicit_inactive_library_even_when_another_library_is_curre
         .unwrap();
     import_image(&current, current_input);
     let mut registry = DeviceRegistry::open(&dir.path().join("device")).unwrap();
-    registry.register(original.info()).unwrap();
-    registry.register(current.info()).unwrap();
+    registry.register(&original.info()).unwrap();
+    registry.register(&current.info()).unwrap();
     let detached = DetachedLenses::default();
     let references = References {
         current: current.take_reference_lens(),
@@ -444,7 +444,7 @@ fn an_ambiguous_visible_source_is_a_screen_capture_instead_of_choosing_one_libra
         },
     ];
     let mut registry = DeviceRegistry::open(&dir.path().join("device")).unwrap();
-    registry.register(second.info()).unwrap();
+    registry.register(&second.info()).unwrap();
     let detached = DetachedLenses::default();
     let references = References {
         current: Some(first_lens),

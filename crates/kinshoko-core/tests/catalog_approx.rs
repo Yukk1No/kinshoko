@@ -170,14 +170,14 @@ fn opposite_legacy_rules_wait_for_a_choice_in_either_registration_order() {
         let mut workspace = Workspace::open(&app).unwrap();
         // Materialize the first provider before registering the other one, to test temporal order.
         device
-            .unregister(if reverse { &a.info().id } else { &b.info().id })
+            .unregister(&if reverse { a.info().id } else { b.info().id })
             .unwrap();
         workspace.status(&device, &mut catalog, true).unwrap();
         device
-            .register(if reverse {
-                &a.info().root
+            .register(&if reverse {
+                a.info().root
             } else {
-                &b.info().root
+                b.info().root
             })
             .unwrap();
         let blue = shared(&catalog, "blue_eyes");

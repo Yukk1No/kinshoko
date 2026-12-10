@@ -168,7 +168,10 @@ pub struct Library {
 
 pub(crate) struct Inner {
     root: PathBuf,
+    /// 打开时读到的身份与位置。名字可以改（[`Library::rename`]），现在的名字在 `name`；
+    /// 对外一律经 [`Library::info`] 取。
     info: LibraryInfo,
+    name: RwLock<String>,
     writer: Writer,
     readers: Readers,
     tracks_eagle_paths: bool,
@@ -307,6 +310,7 @@ impl Library {
         Ok(Library {
             save_destination: None,
             inner: Arc::new(Inner {
+                name: RwLock::new(info.name.clone()),
                 info: LibraryInfo {
                     root: root.clone(),
                     ..info
@@ -341,8 +345,33 @@ impl Library {
             .unwrap_or_else(|e| e.into_inner()) = gate;
     }
 
-    pub fn info(&self) -> &LibraryInfo {
-        &self.inner.info
+    /// 身份、现在的名字与位置。名字可能被 [`Library::rename`] 改过，所以每次给一份新的。
+    pub fn info(&self) -> LibraryInfo {
+        LibraryInfo {
+            name: self
+                .inner
+                .name
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
+            ..self.inner.info.clone()
+        }
+    }
+
+    /// 给图库改名：只改图库里记的名字，图库文件夹不动。名字去掉首尾空白后不能为空。
+    /// 本设备登记表里的名字由调用方一并更新（[`crate::DeviceLibraries::rename`]）。
+    pub fn rename(&self, name: &str) -> Result<(), Error> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(Error::InvalidName);
+        }
+        let stored = name.to_owned();
+        self.inner.write(move |tx| {
+            tx.execute("UPDATE library SET name = ?1", [&stored])?;
+            Ok(())
+        })?;
+        *self.inner.name.write().unwrap_or_else(|e| e.into_inner()) = name.to_owned();
+        Ok(())
     }
 
     /// Eagle 来源及其原样元数据快照；区域评论的坐标基准未经核验。

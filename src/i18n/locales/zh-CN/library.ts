@@ -62,10 +62,12 @@ export default {
     reconnect: "重新连接",
     libraryActions: "{{name}} 的操作",
     libraryActionsTitle: "图库操作",
+    libraryName: "图库名称",
     revealFailed: "无法在资源管理器中显示：{{error}}",
   },
   libraryMenu: {
     newFolder: "新建文件夹",
+    rename: "重命名",
     reveal: "在资源管理器中显示",
     export: "导出图库…",
     reconnect: "重新连接",

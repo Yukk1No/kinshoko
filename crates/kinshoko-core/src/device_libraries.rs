@@ -377,7 +377,7 @@ impl DeviceLibraries {
                 .ok()
                 .is_some_and(|root| Some(root) == std::fs::canonicalize(&current.info().root).ok())
         {
-            self.device.register(current.info())?;
+            self.device.register(&current.info())?;
             return Ok(current.clone());
         }
         if let Some(library) = self
@@ -390,7 +390,7 @@ impl DeviceLibraries {
             })
             .cloned()
         {
-            self.device.register(library.info())?;
+            self.device.register(&library.info())?;
             self.current = Some(library.clone());
             return Ok(library);
         }
@@ -417,6 +417,15 @@ impl DeviceLibraries {
             .root
             .clone();
         self.open_at(&root, Some(id))
+    }
+
+    /// 给已登记的图库改名：先改图库里记的名字，再改本设备的登记；图库文件夹、活动库和
+    /// “上次打开”都不变。
+    pub fn rename(&mut self, id: &str, name: &str) -> Result<(), DeviceLibraryError> {
+        let library = self.write(id)?;
+        library.rename(name).map_err(DeviceLibraryError::Library)?;
+        self.device.rename(id, &library.info().name)?;
+        Ok(())
     }
 
     pub fn unregister(&mut self, id: &str) -> Result<(), DeviceLibraryError> {
@@ -448,7 +457,7 @@ impl DeviceLibraries {
     }
 
     fn activate(&mut self, library: Library) -> Result<Arc<Library>, DeviceLibraryError> {
-        self.device.register(library.info())?;
+        self.device.register(&library.info())?;
         let library = Arc::new(self.scoped(library));
         self.writers
             .retain(|_, library| Arc::strong_count(library) > 1);

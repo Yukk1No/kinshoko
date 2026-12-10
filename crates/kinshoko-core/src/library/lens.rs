@@ -141,6 +141,7 @@ impl ReferenceLens {
         Ok(ReferenceLens {
             inner: Arc::new(Inner {
                 root: info.root.clone(),
+                name: std::sync::RwLock::new(info.name.clone()),
                 info,
                 writer: store::read_only_writer(schema, has_index)?,
                 readers,

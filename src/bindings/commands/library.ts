@@ -29,6 +29,7 @@ export type LibraryCommands = {
   remember_new_library_parent: Command<"library", { parent: string }, null>;
   remember_pixiv_destination: Command<"library", { destination: SaveDestination }, null>;
   remember_subscription_destination: Command<"library", { destination: SaveDestination }, null>;
+  rename_library: Command<"library", { libraryId: string; name: string }, null>;
   safe_mode: Command<"library", NoArgs, boolean>;
   save_memory: Command<"library", NoArgs, SaveMemory>;
   search_candidates: Command<"library", { libraryId: string; text: string; lang: string; limit: number; safeMode: boolean }, Array<Candidate>>;
@@ -56,6 +57,7 @@ export const library = {
   rememberNewLibraryParent: call("remember_new_library_parent"),
   rememberPixivDestination: call("remember_pixiv_destination"),
   rememberSubscriptionDestination: call("remember_subscription_destination"),
+  renameLibrary: call("rename_library"),
   safeMode: call("safe_mode"),
   saveMemory: call("save_memory"),
   searchCandidates: call("search_candidates"),

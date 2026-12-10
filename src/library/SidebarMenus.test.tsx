@@ -30,13 +30,14 @@ it("图库标题：右键与 ⋯ 是同一组菜单项；未连接时多出“�
   await show({ kind: "all" }, offline, { onRecheck: vi.fn() });
   const head = within(section("A")).getByRole("button", { name: "人物参考（3 张）" });
   const viaRightClick = await openOn(head, "人物参考 的操作");
-  expect(rows(viaRightClick)).toEqual(["新建文件夹", "在资源管理器中显示", "导出图库…", "从列表移除"]);
+  expect(rows(viaRightClick)).toEqual(["新建文件夹", "重命名F2", "在资源管理器中显示", "导出图库…", "从列表移除"]);
   expect(within(viaRightClick).getAllByRole("separator")).toHaveLength(1);
   fireEvent.keyDown(viaRightClick, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   fireEvent.click(within(section("A")).getByRole("button", { name: "人物参考 的操作" }));
   expect(rows(await screen.findByRole("menu", { name: "人物参考 的操作" }))).toEqual([
     "新建文件夹",
+    "重命名F2",
     "在资源管理器中显示",
     "导出图库…",
     "从列表移除",
@@ -45,8 +46,43 @@ it("图库标题：右键与 ⋯ 是同一组菜单项；未连接时多出“�
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
   const off = await openOn(within(section("B")).getByRole("button", { name: "风景参考（未连接）" }), "风景参考 的操作");
-  expect(rows(off)).toEqual(["新建文件夹", "在资源管理器中显示", "导出图库…", "重新连接", "从列表移除"]);
+  expect(rows(off)).toEqual(["新建文件夹", "重命名F2", "在资源管理器中显示", "导出图库…", "重新连接", "从列表移除"]);
   expect(enabled(off, "新建文件夹")).toBe(false);
+  expect(enabled(off, "重命名F2")).toBe(false);
+});
+
+it("图库标题：重命名可从菜单、双击或按 F2；回车改名，Esc 或名字没变不改", async () => {
+  await show({ kind: "all" });
+  const head = () => within(section("A")).getByRole("button", { name: "人物参考（3 张）" });
+  fireEvent.click(within(await openOn(head(), "人物参考 的操作")).getByRole("menuitem", { name: /^重命名/ }));
+  const input = await within(section("A")).findByRole("textbox", { name: "图库名称" });
+  expect((input as HTMLInputElement).value).toBe("人物参考");
+  fireEvent.change(input, { target: { value: "  人体参考 " } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await settle();
+
+  fireEvent.doubleClick(head());
+  const unchanged = within(section("A")).getByRole("textbox", { name: "图库名称" });
+  fireEvent.keyDown(unchanged, { key: "Enter" });
+  await settle();
+
+  fireEvent.keyDown(head(), { key: "F2" });
+  const cancelled = within(section("A")).getByRole("textbox", { name: "图库名称" });
+  fireEvent.change(cancelled, { target: { value: "不要" } });
+  fireEvent.keyDown(cancelled, { key: "Escape" });
+  await settle();
+  expect(within(section("A")).queryByRole("textbox")).toBeNull();
+  expect(calls).toEqual([{ command: "rename_library", args: { libraryId: "A", name: "人体参考" } }]);
+});
+
+it("图库标题：改名失败照常报错", async () => {
+  answers["rename_library"] = new Error("图库暂时无法连接");
+  await show({ kind: "all" });
+  fireEvent.keyDown(within(section("A")).getByRole("button", { name: "人物参考（3 张）" }), { key: "F2" });
+  const input = within(section("A")).getByRole("textbox", { name: "图库名称" });
+  fireEvent.change(input, { target: { value: "人体参考" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(onError).toHaveBeenCalled());
 });
 
 it("图库标题：导出图库成功是成功提示，不走出错的消息", async () => {
