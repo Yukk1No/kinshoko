@@ -25,7 +25,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
 import { formatBytes } from "../i18n/format";
 import { isErrorCode, storedReasonText } from "../ipc/commandError";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import {
   BACKUP_STATUS_KEY,
   backupPreviewKey as previewKey,
@@ -96,6 +96,10 @@ export function BackupSettings() {
     target !== null && status?.plan.lastSnapshot != null,
   );
   const missed = snapshots.value === null ? [] : missedLibraries(snapshots.value);
+  /** 读不到备份位置里的快照时，不知道哪些图库跳过了，不显示“已备份”。 */
+  const coverageUnknown = snapshots.error !== null;
+  const reportSnapshots = useCallback((e: unknown) => setError(errorText(e)), []);
+  useMirrorErrorReport(snapshots.error, reportSnapshots);
   /** 上一份已接受的估计，只用于新估计未回时按弱化样式留住布局；乱序交付由镜像处理。 */
   const [previewCache, setPreviewCache] = useState<PreviewResult | null>(null);
   useEffect(() => {
@@ -271,11 +275,15 @@ export function BackupSettings() {
             )
           }
         >
-          {plan.lastFailure === null && missed.length === 0 && plan.lastSuccess !== null && running === null && (
-            <StatusPill tone="ok" icon={<CircleCheck size={12} strokeWidth={2} trigger="none" aria-hidden="true" />}>
-              {t("done")}
-            </StatusPill>
-          )}
+          {plan.lastFailure === null &&
+            missed.length === 0 &&
+            !coverageUnknown &&
+            plan.lastSuccess !== null &&
+            running === null && (
+              <StatusPill tone="ok" icon={<CircleCheck size={12} strokeWidth={2} trigger="none" aria-hidden="true" />}>
+                {t("done")}
+              </StatusPill>
+            )}
           <button
             type="button"
             className="k-btn is-sm is-primary"

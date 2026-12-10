@@ -382,6 +382,20 @@ describe("图库所在的硬盘没插时", () => {
     expect(screen.queryByText(/没备份上/)).toBeNull();
   });
 
+  it("读不到备份位置时说出来，不显示已备份", async () => {
+    const fake = backend({
+      backup_status: withTarget,
+      backup_preview: narrowed,
+      backup_snapshots: () => {
+        throw { code: "backupTargetUnavailable", path: "E:\\备份" } satisfies CommandError;
+      },
+    });
+    render(<BackupSettings />);
+    expect(await screen.findByText(/备份位置不在：E:\\备份/)).toBeTruthy();
+    expect(fake.calls("backup_snapshots").length).toBeGreaterThan(0);
+    expect(screen.queryByText("已备份")).toBeNull();
+  });
+
   it("历史里列出每个图库能恢复到哪天，每个日期写出跳过的图库", async () => {
     backend({ backup_status: withTarget, backup_preview: narrowed, backup_snapshots: history });
     render(<BackupSettings />);
