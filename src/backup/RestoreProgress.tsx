@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatBytes } from "../i18n/format";
 import { cancelRestore } from "../ipc/shell";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { BACKUP_STATUS_KEY, backupStatusMirror } from "../state/settings";
 
 /**
@@ -12,7 +12,9 @@ import { BACKUP_STATUS_KEY, backupStatusMirror } from "../state/settings";
  */
 export function RestoreProgress({ busyText, onError }: { busyText: string; onError: (error: unknown) => void }) {
   const { t } = useTranslation("backup", { keyPrefix: "restore" });
-  const progress = useBackendMirror(backupStatusMirror, BACKUP_STATUS_KEY).value?.restoring ?? null;
+  const status = useBackendMirror(backupStatusMirror, BACKUP_STATUS_KEY);
+  useMirrorErrorReport(status.error, onError);
+  const progress = status.value?.restoring ?? null;
   const [cancelling, setCancelling] = useState(false);
   const writing = progress !== null && progress.totalBytes > 0 && progress.doneBytes < progress.totalBytes;
   const cancellable = progress !== null && (progress.totalBytes === 0 || progress.doneBytes < progress.totalBytes);

@@ -229,4 +229,24 @@ describe("选中的路径里有图库备份", () => {
     expect(within(card).getByText("正在恢复并核对…")).toBeTruthy();
     expect(within(card).queryByRole("button", { name: "取消" })).toBeNull();
   });
+
+  it("读不到恢复进度时报一次", async () => {
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: notAFile,
+      import_backups: ["E:/移动盘"],
+      pick_folder: "D:/恢复",
+      backup_status: () => Promise.reject({ code: "io", detail: "坏了" }),
+      backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
+      restore_backup_source: () => new Promise(() => {}),
+    });
+    render(<ToastProvider>{bar()}</ToastProvider>);
+    act(() => {
+      actions.current!.paths(["E:/移动盘"]);
+    });
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    await waitFor(() => expect(fake.calls("restore_backup_source")).toHaveLength(1));
+    expect(await screen.findByText(/无法恢复备份.*坏了/)).toBeTruthy();
+  });
 });

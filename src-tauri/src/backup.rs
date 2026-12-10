@@ -536,7 +536,9 @@ fn restore(
                     },
                     progress: &|progress| {
                         *lock(&state.restoring) = Some(progress);
-                        if last.get().elapsed() > Duration::from_millis(250) {
+                        // 原图写完的那次一定推送：界面据此收起「取消」。
+                        let finished = progress.done_bytes >= progress.total_bytes;
+                        if finished || last.get().elapsed() > Duration::from_millis(250) {
                             last.set(std::time::Instant::now());
                             publish(app);
                         }
@@ -552,8 +554,9 @@ fn restore(
         crate::library::register_restored(app, &roots)?;
         Ok(report)
     })();
-    drop(op);
+    // 先清进度再放许可：放了许可后下一次恢复可能已经开始，不能清掉它的进度。
     drop(ending);
+    drop(op);
     publish_notice(app, AppNotice::ReferenceGroupsChanged);
     result
 }
