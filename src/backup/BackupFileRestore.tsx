@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { FolderOpen } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { ApplicationSettingsPreview } from "../bindings/ApplicationSettingsPreview";
@@ -181,7 +182,16 @@ export function BackupFileRestore({
           <span className="k-label">{t("openCopy")}</span>
         </button>
       )}
-      <button type="button" className="k-btn is-primary" onClick={() => setAskCopies(false)}>
+      <button
+        type="button"
+        className="k-btn is-primary"
+        onClick={(e) => {
+          // 这个按钮会被换掉：焦点交给下一步，勾选列表的第一项。
+          const dialog = e.currentTarget.closest<HTMLElement>(".k-dialog");
+          flushSync(() => setAskCopies(false));
+          dialog?.querySelector<HTMLInputElement>("input[type=checkbox]")?.focus();
+        }}
+      >
         <span className="k-label">{t("newCopy")}</span>
       </button>
     </>

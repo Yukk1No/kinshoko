@@ -168,7 +168,10 @@ describe("从备份文件恢复", () => {
     stop();
 
     render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "另建一份" }));
-    expect(screen.getByRole("checkbox", { name: "场景参考" })).toBeTruthy();
+    const another = screen.getByRole("button", { name: "另建一份" });
+    another.focus();
+    fireEvent.click(another);
+    // 按钮被换掉后，焦点交给下一步：勾选列表的第一项。
+    expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "场景参考" }));
   });
 });
