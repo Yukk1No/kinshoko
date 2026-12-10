@@ -3,4 +3,8 @@
 /**
  * 恢复出的参考组。
  */
-export type RestoredGroup = { oldId: string, id: string, name: string, };
+export type RestoredGroup = { oldId: string, id: string, name: string, 
+/**
+ * 原参考组的新建时间（毫秒）。
+ */
+createdAt: number, };

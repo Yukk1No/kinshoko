@@ -18,7 +18,7 @@ export const view = (change: Partial<BackupPackageView> = {}): BackupPackageView
       groups: [{ id: "g1", name: "雨景" }],
       skipped: [],
     },
-    groupLibraries: [{ group: "g1", libraries: ["B"] }],
+    groupLibraries: [{ group: "g1", libraries: ["B"], createdAt: at.unixMs }],
     settings: true,
     skippedSections: [],
   },

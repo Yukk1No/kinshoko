@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { RestoreReport } from "../bindings/RestoreReport";
+import { formatMoment } from "../i18n/format";
 import { fakeBackend, shellSettings } from "../test/backend";
 import { BackupFileRestore } from "./BackupFileRestore";
 import { planNames, view } from "./BackupFileRestore.fixtures";
@@ -38,6 +39,46 @@ async function restoreWhenReady() {
 }
 
 describe("从备份文件恢复", () => {
+  const createdAt = Date.UTC(2024, 3, 23, 12);
+  const unnamed = { id: "g1", name: "" };
+  const unnamedDetails = { group: unnamed.id, libraries: [], createdAt };
+  const unnamedView = view({
+    preview: {
+      ...view().preview,
+      settings: false,
+      snapshot: { ...view().preview.snapshot, libraries: [], groups: [unnamed] },
+      groupLibraries: [unnamedDetails],
+    },
+  });
+
+  it("用新建时间标注没有名称的参考组", async () => {
+    fakeBackend.typed({ plan_restore_names: planNames() });
+    render(<BackupFileRestore view={unnamedView} onClose={vi.fn()} />);
+    expect(await screen.findByRole("checkbox", { name: formatMoment(createdAt) })).toBeTruthy();
+  });
+
+  it("恢复结果写出没有名称的参考组，而不是无", async () => {
+    const restoredGroup = { oldId: unnamed.id, id: "g2", name: "", createdAt };
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      restore_backup_file: {
+        ...report,
+        libraries: [],
+        groups: [restoredGroup],
+        check: { ...report.check, groups: { checked: 1, problems: [] } },
+      },
+    });
+    render(<BackupFileRestore view={unnamedView} onClose={vi.fn()} />);
+    await chooseLocation();
+    await restoreWhenReady();
+    expect(fake.calls("restore_backup_file")[0]?.args.selection).toEqual({
+      libraries: [],
+      groups: [unnamed.id],
+      names: {},
+    });
+    expect(await screen.findByText(`恢复出的图库：无；参考组：${formatMoment(createdAt)}`)).toBeTruthy();
+  });
+
   it("参考组缺它引用的图库时不能恢复，跳过此组后只恢复勾选的图库并带上改的名字", async () => {
     const fake = fakeBackend.typed({
       plan_restore_names: planNames(),

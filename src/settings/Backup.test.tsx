@@ -306,7 +306,7 @@ describe("设置：备份", () => {
       libraries: [
         { oldId: "A", library: { id: "A2", name: "主库（恢复）", root: "F:\\恢复\\主库（恢复 2026-10-06）" } },
       ],
-      groups: [{ oldId: "g1", id: "g2", name: "眼睛参考" }],
+      groups: [{ oldId: "g1", id: "g2", name: "眼睛参考", createdAt: 0 }],
       check: {
         originals: { checked: 12, problems: [] },
         curation: { checked: 20, problems: [] },

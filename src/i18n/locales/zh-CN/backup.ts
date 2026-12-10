@@ -57,6 +57,7 @@ export default {
   },
   /** 备份文件：存成一个文件、从文件或文件夹恢复（`src/settings/BackupFileSettings.tsx`、`src/backup/BackupFileRestore.tsx`）。 */
   file: {
+    unnamedGroup: "未命名参考组",
     label: "备份与恢复",
     group: "图库",
     backup: "备份",

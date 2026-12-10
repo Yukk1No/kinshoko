@@ -8,6 +8,7 @@ import type { BackupPackageView } from "../bindings/BackupPackageView";
 import type { ExtractedSettings } from "../bindings/ExtractedSettings";
 import type { PlannedName } from "../bindings/PlannedName";
 import type { RestoreReport } from "../bindings/RestoreReport";
+import { groupLabel } from "../desktop/groupLabel";
 import {
   backupFileSettings,
   describeCommandError,
@@ -319,6 +320,7 @@ export function BackupFileRestore({
             <CheckList label={t("groups")} disabled={busy}>
               {snapshot.groups.map((g) => {
                 const lacking = missing.get(g.id);
+                const createdAt = preview.groupLibraries.find(({ group }) => group === g.id)?.createdAt;
                 return (
                   <CheckItem
                     key={g.id}
@@ -351,7 +353,7 @@ export function BackupFileRestore({
                       )
                     }
                   >
-                    {g.name}
+                    {createdAt == null ? g.name.trim() || t("unnamedGroup") : groupLabel({ name: g.name, createdAt })}
                   </CheckItem>
                 );
               })}

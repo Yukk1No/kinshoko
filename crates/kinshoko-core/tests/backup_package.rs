@@ -128,9 +128,18 @@ fn a_backup_file_restores_on_another_machine_without_the_original() {
     let out_dir = tempfile::tempdir().unwrap();
     let file = out_dir.path().join("备份.ksk");
     let snapshot_id;
+    let created_at;
     {
         let device = Device::new();
         device.curate();
+        created_at = device
+            .groups
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|g| g.name == "眼睛参考")
+            .unwrap()
+            .created_at;
         let bytes = export(&device, &file, VolumeLimits::default())
             .unwrap()
             .bytes;
@@ -165,6 +174,7 @@ fn a_backup_file_restores_on_another_machine_without_the_original() {
         .find(|g| g.group == cross.id)
         .unwrap();
     assert_eq!(deps.libraries.len(), 2);
+    assert_eq!(deps.created_at, Some(created_at));
 
     let into = new_machine.path().join("图库");
     let report = BackupSource::Package(package)
@@ -173,6 +183,8 @@ fn a_backup_file_restores_on_another_machine_without_the_original() {
     assert!(report.check.passed(), "{:?}", report.check);
     assert_eq!(report.libraries.len(), 2);
     assert_eq!(report.groups.len(), 2);
+    let restored = report.groups.iter().find(|g| g.old_id == cross.id).unwrap();
+    assert_eq!(restored.created_at, created_at);
     let main = report
         .libraries
         .iter()

@@ -7,7 +7,7 @@ import type { SnapshotSummary } from "./SnapshotSummary";
  */
 export type PackagePreview = { packageId: string, snapshot: SnapshotSummary, 
 /**
- * 每个参考组引用的、也在包里的图库（原身份）。
+ * 每个参考组的新建时间与引用的图库（原身份）。
  */
 groupLibraries: Array<GroupLibraries>, 
 /**
