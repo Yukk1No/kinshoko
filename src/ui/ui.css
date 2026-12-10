@@ -578,8 +578,8 @@
 .k-checkbox-mark {
   display: grid;
   place-items: center;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
 }
 /* 勾上时勾从左往右画出来；取消时整个勾淡出，淡完才收回裁切，不倒着擦掉。 */
 .k-checkbox-mark > svg {

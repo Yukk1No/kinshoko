@@ -37,9 +37,9 @@ export function Checkbox({
     >
       <Base.Indicator className="k-checkbox-mark" keepMounted>
         {indeterminate ? (
-          <Minus size={12} strokeWidth={2} trigger="none" aria-hidden="true" />
+          <Minus size={14} strokeWidth={2} trigger="none" aria-hidden="true" />
         ) : (
-          <Check size={12} strokeWidth={2} trigger="none" aria-hidden="true" />
+          <Check size={14} strokeWidth={2} trigger="none" aria-hidden="true" />
         )}
       </Base.Indicator>
     </Base.Root>
