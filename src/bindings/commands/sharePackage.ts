@@ -1,6 +1,5 @@
 // Generated from the Rust IPC contract. Do not edit.
 import { bind, type Command } from "./client";
-import type { ImportSource } from "../ImportSource";
 import type { NoArgs } from "./client";
 import type { RegisteredLibrary } from "../RegisteredLibrary";
 import type { ShareExportOptions } from "../ShareExportOptions";
@@ -14,7 +13,6 @@ export type SharePackageCommands = {
   pick_share_export_path: Command<"library", { libraryName: string }, string | null>;
   pick_share_package_path: Command<"library", NoArgs, string | null>;
   share_export_preview: Command<"library", { libraryId: string }, SharePackagePreview>;
-  share_packages: Command<"library", { source: ImportSource }, Array<string>>;
   suggest_share_library_name: Command<"library", { base: string }, string>;
 };
 
@@ -27,6 +25,5 @@ export const sharePackage = {
   pickShareExportPath: call("pick_share_export_path"),
   pickSharePackagePath: call("pick_share_package_path"),
   shareExportPreview: call("share_export_preview"),
-  sharePackages: call("share_packages"),
   suggestShareLibraryName: call("suggest_share_library_name"),
 };

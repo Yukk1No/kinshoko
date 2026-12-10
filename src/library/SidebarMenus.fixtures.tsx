@@ -68,6 +68,9 @@ export const ACTIONS = [
   "restore_folder",
   "preview_empty_trash",
   "permanent_delete",
+  "share_export_preview",
+  "pick_share_export_path",
+  "export_share_package",
 ];
 export const actions = () =>
   Object.fromEntries(

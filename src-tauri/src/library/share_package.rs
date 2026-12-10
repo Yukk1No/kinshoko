@@ -215,26 +215,6 @@ pub(super) async fn pick_share_package_path<R: Runtime>(
     .await
 }
 
-/// 选择一个路径里有哪些是分享包。识别看根清单，不看扩展名。
-#[tauri::command]
-pub(super) async fn share_packages(source: ImportSource) -> Result<Vec<PathBuf>, CommandError> {
-    blocking::command(move || {
-        Ok(source
-            .paths
-            .iter()
-            .filter(|path| {
-                // 只看根清单的包类型：内容校验（版本太新、损坏）留给导入确认，
-                // 不然损坏的分享包会被当成散图走普通导入。
-                kinshoko_core::package::PackageReader::open(path)
-                    .and_then(|reader| reader.kind())
-                    .is_ok_and(|kind| kind == kinshoko_core::package::PackageKind::Library)
-            })
-            .cloned()
-            .collect())
-    })
-    .await
-}
-
 /// 按本设备已登记图库给分享包名字编号：重名时追加「 2」「 3」。
 #[tauri::command]
 pub(super) async fn suggest_share_library_name<R: Runtime>(

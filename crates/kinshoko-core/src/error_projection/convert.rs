@@ -174,6 +174,7 @@ project_error!(BackupError as E {
     forward { Library, Group, Package }
     map {
         E::GroupNeedsLibrary { group, library } => Self::RestoreGroupNeedsLibrary { group, library },
+        E::LibraryNameTaken { name } => Self::RestoreLibraryNameTaken { name },
         E::Problems(problems) => Self::BackupProblems {
             problems: problems.into_iter().map(|p| p.kind).collect(),
         },

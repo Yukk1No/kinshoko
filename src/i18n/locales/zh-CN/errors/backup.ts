@@ -27,6 +27,7 @@ export default {
   fileExportCancelled: "已取消",
   fileWriteFailed: "无法写入文件：{{detail}}",
   restoreGroupNeedsLibrary: "参考组“{{group}}”还需要图库“{{library}}”",
+  restoreLibraryNameTaken: "已有同名图库“{{name}}”",
   checkLibraryProblem: "{{name}}：{{cause}}",
   checkLibraryUnreadable: "无法读取恢复出的图库“{{name}}”：{{cause}}",
   checkGroupMismatch: "参考组“{{name}}”的名称或成员数不一致",

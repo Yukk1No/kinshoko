@@ -15,6 +15,7 @@ import { ApplicationSettingsBackup } from "./ApplicationSettingsBackup";
 import { TagDisplaySettings } from "./TagDisplaySettings";
 import { InterfaceLanguageSetting } from "./InterfaceLanguageSetting";
 import { BackupSettings } from "./Backup";
+import { BackupFileSettings } from "./BackupFileSettings";
 import { AutoTaggingSettings } from "./AutoTaggingSettings";
 import { UpdateSection } from "../Update";
 import { useDiagnosticsReport } from "../RuntimeSupport";
@@ -296,8 +297,9 @@ export function SettingsPanel({
             {page(
               "backup",
               <>
-                <BackupSettings />
+                <BackupFileSettings />
                 <ApplicationSettingsBackup restore={restore} />
+                <BackupSettings />
               </>,
             )}
             {page("safety", <SafetyPage view={view} safe={safe} onSafeMode={onSafeMode} apply={apply} />)}

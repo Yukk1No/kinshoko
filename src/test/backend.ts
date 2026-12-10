@@ -84,8 +84,8 @@ function installBackend(replies: Record<string, AnyReply>): FakeBackend {
   on("safe_mode", true);
   on("interface_language_choice", "system");
   on("workspace_status", { revision: "r1", libraries: [] } satisfies WorkspaceStatus);
-  // 分享包识别（拖入或手选的 .ksk）默认一个也不是；要测分享导入的用例用 `on` 覆盖。
-  on("share_packages", []);
+  // 拖入或手选的文件默认都不是 Kinshoko 文件；要测备份恢复或分享导入的用例用 `on` 覆盖。
+  on("open_package", () => Promise.reject({ code: "notAKinshokoFile", detail: null }));
   // 统一画师目录（M3）默认由本机订阅名单推导；测试要核对后端细节时仍可用 `on` 覆盖这三条。
   type ArtistWrite = { userId: string; subscription: Record<string, unknown> | null };
   const normalizedArtist = (userId: string) => userId.replace(/^0+/, "") || "0";

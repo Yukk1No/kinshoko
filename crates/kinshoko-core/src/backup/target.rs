@@ -28,8 +28,10 @@ use crate::reference_groups::{self, GroupError, ReferenceGroups, RestoredFrom};
 
 mod files;
 mod group_captures;
+mod names;
 mod package;
 mod prune;
+mod publish;
 mod report;
 mod restoring;
 mod snapshot;
@@ -38,9 +40,10 @@ mod zipped;
 
 use snapshot::{manifest_library, prepare_snapshot};
 
+pub use names::{NameRequest, PlannedName, plan_restore_names};
 pub use package::{
-    BackupPackage, GroupLibraries, PackageExport, PackageExportReport, PackagePreview,
-    export_backup_package,
+    BackupPackage, BackupPackageView, ExtractedSettings, GroupLibraries, OpenedPackage,
+    PackageExport, PackageExportReport, PackagePreview, PackageProgress, export_backup_package,
 };
 pub use report::*;
 pub use restoring::RestoreSelection;

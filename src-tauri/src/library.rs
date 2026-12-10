@@ -29,6 +29,7 @@ pub use portable::{
     content_definitions, export_package as export_reference_package,
     import_package as import_reference_package, publish_definition_dependencies,
 };
+pub use settings_backup::{has_custom_preferences, settings_package_bytes};
 use share_package::*;
 mod source_actions;
 pub use save_destination::{

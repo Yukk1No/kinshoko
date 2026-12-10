@@ -17,6 +17,8 @@ use std::sync::{Arc, Condvar, Mutex};
 pub(super) enum OperationKind {
     Backup,
     Restore,
+    /// 导出备份文件：进度另记在 `BackupState`，按字节。
+    Export,
 }
 
 /// 已经有一次备份或恢复在做；附上它的种类，命令据此选错误代码。
@@ -49,7 +51,7 @@ impl OperationSlot {
         state.running = Some(kind);
         state.progress = match kind {
             OperationKind::Backup => Some(BackupProgress { done: 0, total: 0 }),
-            OperationKind::Restore => None,
+            OperationKind::Restore | OperationKind::Export => None,
         };
         Ok(BackupOperation {
             slot: Arc::clone(self),

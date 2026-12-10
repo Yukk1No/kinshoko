@@ -182,7 +182,7 @@ describe("设置：备份", () => {
     expect(screen.getByText(/新原图 0 张/)).toBeTruthy();
   });
 
-  it("还没有备份目标时提示选择，选好的目录交给核心保存", async () => {
+  it("还没有备份目标时只有一行“开启”，选好的目录交给核心保存后展开", async () => {
     const fake = backend({
       backup_status: empty,
       set_backup_target: withTarget,
@@ -191,11 +191,11 @@ describe("设置：备份", () => {
     window.__KINSHOKO_TEST_PICKS__ = ["E:\\备份"];
     render(<BackupSettings />);
 
-    const where = await screen.findByRole("listitem", { name: "备份位置" });
-    expect(where.textContent).toMatch(/还没选/);
-    expect(screen.getByRole("list", { name: "图库" })).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "备份" }).disabled).toBe(true);
-    fireEvent.click(within(where).getByRole("button", { name: "选择…" }));
+    const off = await screen.findByRole("listitem", { name: "自动备份" });
+    expect(off.textContent).toMatch(/未开启/);
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "备份" })).toBeNull();
+    fireEvent.click(within(off).getByRole("button", { name: "开启" }));
     await screen.findByText("E:\\备份");
     expect(fake.calls("set_backup_target")[0]?.args).toEqual({ target: "E:\\备份" });
     expect(screen.getByText(/10月5日 08:00$/)).toBeTruthy();
@@ -292,7 +292,7 @@ describe("设置：备份", () => {
     expect((screen.getByRole("button", { name: "备份" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("从快照恢复后显示往返检查结果", async () => {
+  it("从备份位置的历史里挑日期恢复，之后显示往返检查结果", async () => {
     const snapshot: SnapshotSummary = {
       id: "20261005-080000-abcdef",
       createdAt: at,
@@ -300,6 +300,7 @@ describe("设置：备份", () => {
       groups: [{ id: "g1", name: "眼睛参考" }],
       skipped: [],
     };
+    const earlier = { ...at, unixMs: at.unixMs - 4 * 86_400_000 };
     const report: RestoreReport = {
       snapshotId: snapshot.id,
       libraries: [
@@ -315,13 +316,13 @@ describe("设置：备份", () => {
     const fake = backend({
       backup_status: withTarget,
       backup_preview: narrowed,
-      backup_snapshots: [snapshot],
+      backup_snapshots: [snapshot, { ...snapshot, id: "20261001-080000-abcdef", createdAt: earlier }],
       restore_backup: report,
     });
     window.__KINSHOKO_TEST_PICKS__ = ["F:\\恢复"];
     render(<BackupSettings />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "选择备份…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "历史" }));
     fireEvent.click(await screen.findByRole("button", { name: /^恢复 .*10月5日 08:00 的备份$/ }));
     expect(await screen.findByText("完整")).toBeTruthy();
     expect(screen.getByText(/原图 12 张已核对/)).toBeTruthy();

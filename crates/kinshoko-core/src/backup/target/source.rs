@@ -226,7 +226,7 @@ impl BackupSource {
         groups: &ReferenceGroups,
         at: Stamp,
     ) -> Result<RestoreReport, BackupError> {
-        restoring::restore_from(self.inner(), snapshot_id, into, groups, at, None, None)
+        restoring::restore_from(self.inner(), snapshot_id, into, groups, at, None, None, &[])
     }
 
     /// 与 [`BackupTarget::restore_with_catalog`] 相同，从这个来源的快照 `snapshot_id` 恢复。
@@ -237,6 +237,7 @@ impl BackupSource {
         groups: &ReferenceGroups,
         at: Stamp,
         catalog: &crate::tag_catalog::CatalogInspection,
+        existing: &[String],
     ) -> Result<RestoreReport, BackupError> {
         restoring::restore_from(
             self.inner(),
@@ -246,11 +247,14 @@ impl BackupSource {
             at,
             Some(catalog),
             None,
+            existing,
         )
     }
 
     /// 只恢复 `selection` 选中的图库与参考组（见 [`RestoreSelection`]），其余同
-    /// [`BackupSource::restore_with_catalog`]。
+    /// [`BackupSource::restore_with_catalog`]。画师改的名字与 `existing`（本机已登记的图库名）或
+    /// 这次的其他图库重名时整次不做（[`BackupError::LibraryNameTaken`]）。
+    #[allow(clippy::too_many_arguments)]
     pub fn restore_selected(
         &self,
         snapshot_id: &str,
@@ -259,6 +263,7 @@ impl BackupSource {
         at: Stamp,
         catalog: Option<&crate::tag_catalog::CatalogInspection>,
         selection: &RestoreSelection,
+        existing: &[String],
     ) -> Result<RestoreReport, BackupError> {
         restoring::restore_from(
             self.inner(),
@@ -268,6 +273,7 @@ impl BackupSource {
             at,
             catalog,
             Some(selection),
+            existing,
         )
     }
 }

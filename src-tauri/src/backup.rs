@@ -26,6 +26,8 @@ use kinshoko_core::reference_groups::ReferenceGroups;
 use tauri::{AppHandle, Manager};
 
 mod operation;
+mod package;
+pub use package::*;
 
 use operation::{BackupOperation, OperationKind, OperationSlot};
 
@@ -38,6 +40,9 @@ const CHECK_EVERY: Duration = Duration::from_secs(60);
 pub struct BackupState {
     plan: Mutex<Option<BackupPlan>>,
     slot: Arc<OperationSlot>,
+    /// 正在导出备份文件时的进度与取消标记。
+    export: Mutex<Option<kinshoko_core::backup::PackageProgress>>,
+    cancel_export: std::sync::atomic::AtomicBool,
 }
 
 /// 现在，带本地时区偏移。
@@ -71,10 +76,12 @@ fn status(app: &AppHandle) -> Result<BackupStatus, CommandError> {
     let plan = with_plan(app, |p| Ok(p.view(now())))?;
     let state = app.state::<BackupState>();
     let (running, last_report) = state.slot.snapshot();
+    let package_export = *lock(&state.export);
     Ok(BackupStatus {
         plan,
         running,
         last_report,
+        package_export,
     })
 }
 
@@ -415,6 +422,7 @@ pub async fn restore_backup(
                 ))
             },
             &into,
+            None,
         )
     })
     .await
@@ -451,16 +459,19 @@ pub async fn restore_backup_source(
                 Ok((source, snapshot_id))
             },
             &into,
+            None,
         )
     })
     .await
 }
 
 /// 恢复 `source` 给出的备份与快照：同一时间只做一次备份或恢复，恢复出的资料库登记到本设备。
+/// `selection` 为 `None` 时恢复整个快照。
 fn restore(
     app: &AppHandle,
     source: impl FnOnce(&AppHandle) -> Result<(BackupSource, String), CommandError>,
     into: &std::path::Path,
+    selection: Option<&kinshoko_core::backup::RestoreSelection>,
 ) -> Result<RestoreReport, CommandError> {
     let op = app
         .state::<BackupState>()
@@ -471,9 +482,22 @@ fn restore(
         let (source, snapshot_id) = source(app)?;
         let groups = groups(app)?;
         let catalog = crate::library::content_definitions(app)?;
-        let report = source
-            .restore_with_catalog(&snapshot_id, into, &groups, now(), &catalog)
-            .map_err(CommandError::from)?;
+        let existing = registered_names(app)?;
+        let report = match selection {
+            None => {
+                source.restore_with_catalog(&snapshot_id, into, &groups, now(), &catalog, &existing)
+            }
+            Some(selection) => source.restore_selected(
+                &snapshot_id,
+                into,
+                &groups,
+                now(),
+                Some(&catalog),
+                selection,
+                &existing,
+            ),
+        }
+        .map_err(CommandError::from)?;
         let roots: Vec<PathBuf> = report
             .libraries
             .iter()
@@ -485,6 +509,14 @@ fn restore(
     drop(op);
     publish_notice(app, AppNotice::ReferenceGroupsChanged);
     result
+}
+
+/// 本机已登记的图库名：恢复出的图库不与它们重名。
+fn registered_names(app: &AppHandle) -> Result<Vec<String>, CommandError> {
+    Ok(crate::library::registered(app)?
+        .into_iter()
+        .map(|l| l.name)
+        .collect())
 }
 
 /// 备份没有完成：逐条记下没能备份的部分。

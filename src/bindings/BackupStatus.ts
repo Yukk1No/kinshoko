@@ -2,6 +2,7 @@
 import type { BackupPlanView } from "./BackupPlanView";
 import type { BackupProgress } from "./BackupProgress";
 import type { BackupReport } from "./BackupReport";
+import type { PackageProgress } from "./PackageProgress";
 
 /**
  * 应用壳推给界面的备份状态。
@@ -14,4 +15,8 @@ running: BackupProgress | null,
 /**
  * 本次运行里最近一次备份的结果。
  */
-lastReport: BackupReport | null, };
+lastReport: BackupReport | null, 
+/**
+ * 正在导出备份文件时的进度。
+ */
+packageExport: PackageProgress | null, };

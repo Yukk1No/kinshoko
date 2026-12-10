@@ -27,6 +27,10 @@ pub enum BackupError {
         group: String,
         library: String,
     },
+    /// 画师给恢复出的图库改的名字 `name` 与已有图库或这次的其他图库重名。
+    LibraryNameTaken {
+        name: String,
+    },
 }
 
 // 不上界面：交给界面与写进备份计划时都转成错误代码（error_projection），Display 只进日志
@@ -49,6 +53,7 @@ impl std::fmt::Display for BackupError {
             BackupError::GroupNeedsLibrary { group, library } => {
                 write!(f, "参考组“{group}”还需要图库“{library}”")
             }
+            BackupError::LibraryNameTaken { name } => write!(f, "已有同名图库“{name}”"),
             BackupError::Problems(problems) => {
                 f.write_str("备份文件没有导出：")?;
                 for (i, p) in problems.iter().enumerate() {

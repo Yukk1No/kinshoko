@@ -14,7 +14,9 @@ use windows_sys::Win32::Devices::Display::{
 use windows_sys::Win32::Graphics::Gdi::{
     DISPLAY_DEVICE_MIRRORING_DRIVER, DISPLAY_DEVICEW, EnumDisplayDevicesW,
 };
-use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+use windows_sys::Win32::Storage::FileSystem::{
+    GetDiskFreeSpaceExW, GetVolumeInformationW, GetVolumePathNameW,
+};
 use windows_sys::Win32::System::Registry::{
     HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
 };
@@ -41,6 +43,32 @@ pub fn available_disk_bytes(dir: &Path) -> Option<u64> {
         )
     };
     (ok != 0).then_some(available)
+}
+
+/// `dir` 所在卷的文件系统名（如 `NTFS`、`exFAT`、`FAT32`）；查不到时为 `None`。
+pub fn volume_file_system(dir: &Path) -> Option<String> {
+    let path: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut root = [0u16; 261];
+    // SAFETY：输入以 0 结尾，输出缓冲区长度如实传入。
+    let ok = unsafe { GetVolumePathNameW(path.as_ptr(), root.as_mut_ptr(), root.len() as u32) };
+    if ok == 0 {
+        return None;
+    }
+    let mut name = [0u16; 64];
+    // SAFETY：卷根以 0 结尾；只取文件系统名，其余输出为空，长度如实传入。
+    let ok = unsafe {
+        GetVolumeInformationW(
+            root.as_ptr(),
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+        )
+    };
+    (ok != 0).then(|| from_wide(&name))
 }
 
 fn wide(s: &str) -> Vec<u16> {
