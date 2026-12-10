@@ -723,15 +723,3 @@
   opacity: var(--disabled-opacity);
   cursor: default;
 }
-.k-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink-2);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.k-check input {
-  accent-color: var(--accent-strong);
-  margin: 0;
-}

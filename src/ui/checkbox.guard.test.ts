@@ -8,9 +8,7 @@ const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.*", "!..
 });
 
 // 还没换过来的文件，各写理由；换完一个就删一个。
-const ALLOWLIST: Record<string, string> = {
-  "src/settings/Backup.tsx": "PR #1135 正在重写这个文件，合入后在同一个 PR 里换成勾选列表",
-};
+const ALLOWLIST: Record<string, string> = {};
 
 const srcPath = (key: string) => key.replace(/^\.\//, "src/ui/").replace(/^\.\.\//, "src/");
 const NATIVE = /type\s*=\s*["'{]\s*["']?checkbox["']?/;

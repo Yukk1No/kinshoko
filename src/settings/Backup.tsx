@@ -17,6 +17,7 @@ import {
 } from "../ipc";
 import { Archive, CircleCheck, HardDrive, Library } from "kubai-icons-react/line";
 import { SettingsGroup, SettingsRow, StatusPill } from "../ui/SettingsList";
+import { CheckItem, CheckList } from "../ui/Checkbox";
 import { WarnIcon } from "../ui/WarnIcon";
 import { Select } from "../ui/Select";
 import { useTranslation } from "react-i18next";
@@ -268,26 +269,23 @@ export function BackupSettings() {
           below={
             <>
               {narrowed !== null && (
-                <div className="backup-libraries" role="group" aria-label={t("libraries")}>
+                <CheckList label={t("libraries")} hideLabel>
                   {libraries.map(({ library }) => (
-                    <label key={library.id} className="k-check">
-                      <input
-                        type="checkbox"
-                        checked={narrowed.ids.includes(library.id)}
-                        onChange={(e) => toggleLibrary(library.id, e.currentTarget.checked)}
-                      />
+                    <CheckItem
+                      key={library.id}
+                      checked={narrowed.ids.includes(library.id)}
+                      onCheckedChange={(on) => toggleLibrary(library.id, on)}
+                    >
                       {library.name}
-                    </label>
+                    </CheckItem>
                   ))}
-                  <label className="k-check">
-                    <input
-                      type="checkbox"
-                      checked={narrowed.includeLinked}
-                      onChange={(e) => select({ ...narrowed, includeLinked: e.currentTarget.checked })}
-                    />
+                  <CheckItem
+                    checked={narrowed.includeLinked}
+                    onCheckedChange={(on) => select({ ...narrowed, includeLinked: on })}
+                  >
                     {t("includeLinked")}
-                  </label>
-                </div>
+                  </CheckItem>
+                </CheckList>
               )}
               {layoutPreview !== null && <PreviewView preview={layoutPreview} pending={currentPreview === null} />}
             </>

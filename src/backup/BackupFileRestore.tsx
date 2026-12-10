@@ -18,6 +18,7 @@ import {
   restoreApplicationSettings,
   restoreBackupFile,
 } from "../ipc";
+import { CheckItem, CheckList } from "../ui/Checkbox";
 import { AlertDialog, DialogShell } from "../ui/DialogShell";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
@@ -215,7 +216,7 @@ export function BackupFileRestore({
           // 这个按钮会被换掉：焦点交给下一步，勾选列表的第一项。
           const dialog = e.currentTarget.closest<HTMLElement>(".k-dialog");
           flushSync(() => setAskCopies(false));
-          dialog?.querySelector<HTMLInputElement>("input[type=checkbox]")?.focus();
+          dialog?.querySelector<HTMLElement>('[role="checkbox"]')?.focus();
         }}
       >
         <span className="k-label">{t("newCopy")}</span>
@@ -255,113 +256,113 @@ export function BackupFileRestore({
       ) : (
         <>
           {snapshot.libraries.length > 0 && (
-            <fieldset className="backup-file-set" disabled={busy}>
-              <legend className="k-section-label">{t("libraries")}</legend>
+            <CheckList label={t("libraries")} disabled={busy}>
               {snapshot.libraries.map((l) => {
                 const state = libraries[l.id];
                 return (
-                  <div key={l.id} className="backup-file-item">
-                    <label className="k-check">
-                      <input
-                        type="checkbox"
-                        checked={state.on}
-                        onChange={(e) => setLibrary(l.id, { on: e.currentTarget.checked })}
-                      />
-                      {l.name}
-                    </label>
-                    {state.on &&
-                      (state.editing ? (
-                        <input
-                          className="k-input"
-                          aria-label={t("rename", { name: l.name })}
-                          aria-invalid={planned(l.id)?.taken || undefined}
-                          aria-describedby={planned(l.id)?.taken ? `${ids}-taken-${l.id}` : undefined}
-                          value={state.name}
-                          autoFocus
-                          onChange={(e) => setLibrary(l.id, { name: e.currentTarget.value })}
-                          onBlur={() => setLibrary(l.id, { editing: false })}
-                        />
-                      ) : (
-                        <p className="k-list-desc backup-file-line">
-                          <span className="k-grow">{t("willCreate", { name: planned(l.id)?.name ?? "…" })}</span>
-                          <button
-                            type="button"
-                            className="k-btn is-sm"
-                            aria-label={t("rename", { name: l.name })}
-                            onClick={() =>
-                              setLibrary(l.id, { editing: true, name: state.name || (planned(l.id)?.name ?? "") })
-                            }
-                          >
-                            <span className="k-label">{t("renameShort")}</span>
-                          </button>
-                        </p>
-                      ))}
-                    {state.on && planned(l.id)?.taken && (
-                      <p id={`${ids}-taken-${l.id}`} className="k-list-desc is-warn backup-file-line" role="status">
-                        <WarnIcon />
-                        <span className="k-grow">{t("nameTaken")}</span>
-                      </p>
-                    )}
-                  </div>
+                  <CheckItem
+                    key={l.id}
+                    checked={state.on}
+                    onCheckedChange={(on) => setLibrary(l.id, { on })}
+                    below={
+                      state.on && (
+                        <>
+                          {state.editing ? (
+                            <input
+                              className="k-input"
+                              aria-label={t("rename", { name: l.name })}
+                              aria-invalid={planned(l.id)?.taken || undefined}
+                              aria-describedby={planned(l.id)?.taken ? `${ids}-taken-${l.id}` : undefined}
+                              value={state.name}
+                              autoFocus
+                              onChange={(e) => setLibrary(l.id, { name: e.currentTarget.value })}
+                              onBlur={() => setLibrary(l.id, { editing: false })}
+                            />
+                          ) : (
+                            <>
+                              <span className="k-description k-grow">
+                                {t("willCreate", { name: planned(l.id)?.name ?? "…" })}
+                              </span>
+                              <button
+                                type="button"
+                                className="k-btn is-xs"
+                                aria-label={t("rename", { name: l.name })}
+                                onClick={() =>
+                                  setLibrary(l.id, { editing: true, name: state.name || (planned(l.id)?.name ?? "") })
+                                }
+                              >
+                                <span className="k-label">{t("renameShort")}</span>
+                              </button>
+                            </>
+                          )}
+                          {planned(l.id)?.taken && (
+                            <span
+                              id={`${ids}-taken-${l.id}`}
+                              className="k-list-desc is-warn backup-file-taken"
+                              role="status"
+                            >
+                              <WarnIcon />
+                              {t("nameTaken")}
+                            </span>
+                          )}
+                        </>
+                      )
+                    }
+                  >
+                    {l.name}
+                  </CheckItem>
                 );
               })}
-            </fieldset>
+            </CheckList>
           )}
           {snapshot.groups.length > 0 && (
-            <fieldset className="backup-file-set" disabled={busy}>
-              <legend className="k-section-label">{t("groups")}</legend>
+            <CheckList label={t("groups")} disabled={busy}>
               {snapshot.groups.map((g) => {
                 const lacking = missing.get(g.id);
                 return (
-                  <div key={g.id} className="backup-file-item">
-                    <label className="k-check">
-                      <input
-                        type="checkbox"
-                        checked={groups[g.id]}
-                        onChange={(e) => {
-                          const on = e.currentTarget.checked;
-                          setGroups((all) => ({ ...all, [g.id]: on }));
-                        }}
-                      />
-                      {g.name}
-                    </label>
-                    {lacking && (
-                      <p className="k-list-desc is-warn backup-file-line" role="status">
-                        <WarnIcon />
-                        <span className="k-grow">
-                          {t("needs", { libraries: lacking.map(libraryName).join(t("separator")) })}
-                        </span>
-                        <button
-                          type="button"
-                          className="k-btn is-sm"
-                          onClick={() => {
-                            for (const id of lacking) setLibrary(id, { on: true });
-                          }}
-                        >
-                          <span className="k-label">{t("bringLibrary")}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="k-btn is-sm"
-                          onClick={() => setGroups((all) => ({ ...all, [g.id]: false }))}
-                        >
-                          <span className="k-label">{t("skipGroup")}</span>
-                        </button>
-                      </p>
-                    )}
-                  </div>
+                  <CheckItem
+                    key={g.id}
+                    checked={groups[g.id]}
+                    onCheckedChange={(on) => setGroups((all) => ({ ...all, [g.id]: on }))}
+                    below={
+                      lacking && (
+                        <>
+                          <span className="k-list-desc is-warn k-grow" role="status">
+                            <WarnIcon />
+                            {t("needs", { libraries: lacking.map(libraryName).join(t("separator")) })}
+                          </span>
+                          <button
+                            type="button"
+                            className="k-btn is-xs"
+                            onClick={() => {
+                              for (const id of lacking) setLibrary(id, { on: true });
+                            }}
+                          >
+                            <span className="k-label">{t("bringLibrary")}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="k-btn is-xs"
+                            onClick={() => setGroups((all) => ({ ...all, [g.id]: false }))}
+                          >
+                            <span className="k-label">{t("skipGroup")}</span>
+                          </button>
+                        </>
+                      )
+                    }
+                  >
+                    {g.name}
+                  </CheckItem>
                 );
               })}
-            </fieldset>
+            </CheckList>
           )}
           {preview.settings && (
-            <fieldset className="backup-file-set" disabled={busy}>
-              <legend className="k-section-label">{t("settings")}</legend>
-              <label className="k-check">
-                <input type="checkbox" checked={settings} onChange={(e) => setSettings(e.currentTarget.checked)} />
+            <CheckList label={t("settings")} disabled={busy}>
+              <CheckItem checked={settings} onCheckedChange={setSettings}>
                 {t("settingsItem")}
-              </label>
-            </fieldset>
+              </CheckItem>
+            </CheckList>
           )}
           {content && (
             <div className="k-field" role="group" aria-labelledby={`${ids}-into`}>
