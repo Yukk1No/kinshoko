@@ -181,6 +181,7 @@ const metadataByCode = {
   importEmptyFile: { family: "Validation", retryable: false },
   importItemCrashed: { family: "Internal", retryable: false },
   importPublicationNotStarted: { family: "Internal", retryable: false },
+  importSourceMissing: { family: "NotFound", retryable: false },
   importTargetUnavailable: { family: "Unavailable", retryable: false },
   importUndecodable: { family: "Validation", retryable: false },
   importWriteFailed: { family: "Io", retryable: false },

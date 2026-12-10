@@ -204,7 +204,7 @@ fn import_tasks_report_item_reasons_in_their_original_order() {
     let (missing_json, missing_text) = shape(&report.items[0].outcome);
     assert_eq!(
         missing_json["reason"],
-        json!({ "code": "originalMissing", "path": missing })
+        json!({ "code": "importSourceMissing" })
     );
     assert_eq!(
         missing_text,

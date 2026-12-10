@@ -89,7 +89,7 @@ fn walk(
         return;
     }
     match std::fs::metadata(path) {
-        Err(e) => fail(report, ImportItemError::source_read(path, e)),
+        Err(e) => fail(report, ImportItemError::source_read(e)),
         Ok(meta) if meta.is_dir() => {
             if !enter(path, ancestry) {
                 return;

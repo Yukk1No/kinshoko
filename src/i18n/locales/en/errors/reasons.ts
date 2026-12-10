@@ -50,6 +50,7 @@ export default {
   importCancelled: "The import was cancelled",
   importBackupFolder: "This is a library backup. Restore it in Settings › Backup › Restore a library",
   importEmptyFile: "Empty file",
+  importSourceMissing: "Couldn't find it. It may have been moved or deleted",
   importUndecodable: "Couldn't decode it: {{detail}}",
   stagedFileMismatch: "The staged file didn't verify",
   originalContentMismatch: "An original with the same name in the library has different content",

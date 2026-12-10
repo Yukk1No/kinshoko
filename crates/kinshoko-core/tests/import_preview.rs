@@ -45,8 +45,15 @@ fn a_moved_image_reports_its_missing_source_in_the_import_receipt() {
     let target = device.create(&dir.path().join("target"), "Target").unwrap();
     let path = png(dir.path(), "selected.png", 20);
     std::fs::rename(&path, dir.path().join("moved.png")).unwrap();
+    let folder = dir.path().join("selected-folder");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::rename(&folder, dir.path().join("moved-folder")).unwrap();
 
-    let task = receipt(&mut device, &target.info().id, vec![path.clone()]);
+    let task = receipt(
+        &mut device,
+        &target.info().id,
+        vec![path.clone(), folder.clone()],
+    );
     let mut catalog = TagCatalog::open(&app).unwrap();
     let mut workspace = Workspace::open(&app).unwrap();
     let report = workspace
@@ -57,17 +64,17 @@ fn a_moved_image_reports_its_missing_source_in_the_import_receipt() {
         .unwrap()
         .report
         .unwrap();
-    let [item] = report.items.as_slice() else {
-        panic!("expected one failed item: {report:?}");
-    };
-    assert_eq!(item.path, path);
-    let ImportOutcome::ReadFailed { reason } = &item.outcome else {
-        panic!("expected a read failure: {item:?}");
-    };
-    assert_eq!(
-        serde_json::to_value(reason).unwrap(),
-        serde_json::json!({ "code": "originalMissing", "path": path.to_string_lossy() })
-    );
+    assert_eq!(report.items.len(), 2);
+    for (item, selected) in report.items.iter().zip([path, folder]) {
+        assert_eq!(item.path, selected);
+        let ImportOutcome::ReadFailed { reason } = &item.outcome else {
+            panic!("expected a read failure: {item:?}");
+        };
+        assert_eq!(
+            serde_json::to_value(reason).unwrap(),
+            serde_json::json!({ "code": "importSourceMissing" })
+        );
+    }
 }
 
 #[test]

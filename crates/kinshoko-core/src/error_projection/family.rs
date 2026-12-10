@@ -90,7 +90,7 @@ impl ErrorKind {
                 BackupLibraryNotRegistered, CheckOriginalMissing, ArtistNotFound, SubscriptionUnknown,
                 CaptureUnknown, NoLibrary, NoMonitor, NoBackupTarget, BackupTargetMissing,
                 NoCaptureInProgress, MemberCaptureMissing, PackageCaptureMissing, PackageImageMissing,
-                EagleItemUnknownFolder, EagleOriginalMissing, UnknownFidelitySample,
+                EagleItemUnknownFolder, EagleOriginalMissing, ImportSourceMissing, UnknownFidelitySample,
             ],
             Permission false => [LibraryReadOnly, DestinationRevoked, PinLocked, PinVeiledNoCopy],
             Unavailable true => [

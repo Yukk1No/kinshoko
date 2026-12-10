@@ -441,10 +441,8 @@ pub(crate) enum ImportItemError {
     Undecodable(String),
     /// Eagle 条目指向的原图不在了。
     EagleOriginalMissing,
-    SourceMissing {
-        path: PathBuf,
-        error: std::io::Error,
-    },
+    /// 路径已不存在，保留系统原文供日志使用。
+    SourceMissing(std::io::Error),
     /// 读写文件失败，带着系统给的原文。
     Io(std::io::Error),
     /// Eagle 条目记录的大小与原文件字节数不符。
@@ -474,7 +472,7 @@ impl std::fmt::Display for ImportItemError {
             Self::Cancelled => f.write_str("导入已取消"),
             Self::Undecodable(reason) => write!(f, "无法解码：{reason}"),
             Self::EagleOriginalMissing => f.write_str("找不到 Eagle 原图"),
-            Self::Io(e) | Self::SourceMissing { error: e, .. } => write!(f, "{e}"),
+            Self::Io(e) | Self::SourceMissing(e) => write!(f, "{e}"),
             Self::EagleSizeMismatch => f.write_str("Eagle 条目的 size 与原文件字节数不符"),
             Self::PackageShaMismatch => f.write_str("与参考组包记录的 SHA-256 不符"),
             Self::DeletionMemoryUnreadable(e) => write!(f, "读取删除记忆失败：{e}"),
@@ -489,12 +487,9 @@ impl std::fmt::Display for ImportItemError {
 impl std::error::Error for ImportItemError {}
 
 impl ImportItemError {
-    fn source_read(path: &Path, error: std::io::Error) -> Self {
+    fn source_read(error: std::io::Error) -> Self {
         if error.kind() == std::io::ErrorKind::NotFound {
-            Self::SourceMissing {
-                path: path.to_path_buf(),
-                error,
-            }
+            Self::SourceMissing(error)
         } else {
             Self::Io(error)
         }

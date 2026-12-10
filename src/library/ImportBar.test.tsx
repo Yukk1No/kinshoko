@@ -306,22 +306,24 @@ describe("导入对话框与右下角卡片（#98）", () => {
     expect(within(card).getByRole("button", { name: "重试失败的 1 项" }).textContent).toBe("重试失败");
   });
 
-  it("在普通图片的导入回执里用中文说明源文件不在，并显示原路径", async () => {
-    backend();
-    const path = "C:\\参考\\selected.png";
-    render(
-      bar({
-        report: {
-          ...report,
-          items: [{ path, outcome: { kind: "readFailed", reason: { code: "originalMissing", path } } }],
-        },
-      }),
-    );
-    const card = within(await openReceipt());
-    fireEvent.click(card.getByRole("button", { name: "未导入 1 张" }));
+  it.each(["C:\\参考\\selected.png", "C:\\参考\\selected-folder"])(
+    "在导入回执里用中文说明找不到 %s，并只显示一次原路径",
+    async (path) => {
+      backend();
+      render(
+        bar({
+          report: {
+            ...report,
+            items: [{ path, outcome: { kind: "readFailed", reason: { code: "importSourceMissing" } } }],
+          },
+        }),
+      );
+      const card = within(await openReceipt());
+      fireEvent.click(card.getByRole("button", { name: "未导入 1 张" }));
 
-    expect(card.getByText(`读取失败：原文件不在了，可能被移走或删除：${path}`)).toBeTruthy();
-  });
+      expect(card.getByText(path).closest("li")?.textContent).toBe(`${path}读取失败：找不到了，可能已被移走或删除`);
+    },
+  );
 
   it("未导入的文件路径与读取失败原因都能在长词内换行", async () => {
     backend();
