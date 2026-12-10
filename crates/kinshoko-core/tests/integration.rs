@@ -31,6 +31,8 @@ mod backup_eagle;
 mod backup_import;
 #[path = "backup_package.rs"]
 mod backup_package;
+#[path = "backup_package_offline.rs"]
+mod backup_package_offline;
 #[path = "backup_package_sample.rs"]
 mod backup_package_sample;
 #[path = "backup_plan.rs"]
