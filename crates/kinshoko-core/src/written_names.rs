@@ -23,20 +23,15 @@ fn english(lang: &str) -> bool {
     lang == interface_lang::EN
 }
 
-/// 从备份恢复出的资料库的文件夹名：与 [`restored_library_name`] 相同，`n` 是同名时附加的序号。
-/// 太长时截原名，保留“（恢复）”与序号。
+/// 从备份恢复出的资料库的文件夹名：与 [`restored_library_name`] 相同，`n` 是同名时的序号。
+/// 太长时截原名，保留“（恢复 2）”这样的后缀。
 pub(crate) fn restored_library_dir(lang: &str, name: &str, n: Option<usize>) -> String {
-    let mut suffix = restored_suffix(lang).to_owned();
-    if let Some(n) = n {
-        suffix.push_str(&format!(" {n}"));
-    }
-    fit_dir_name(name, &suffix)
+    fit_dir_name(name, &restored_suffix(lang, n))
 }
 
-/// 画师给恢复出的资料库起的文件夹名；`n` 是同名时附加的序号。连同序号不超过文件夹名的长度上限，
-/// 名称本身（写进资料库的）不截。
-pub(crate) fn chosen_library_dir(name: &str, n: Option<usize>) -> String {
-    fit_dir_name(name, &n.map_or_else(String::new, |n| format!(" {n}")))
+/// 画师给恢复出的资料库起的文件夹名：不超过文件夹名的长度上限，名称本身（写进资料库的）不截。
+pub(crate) fn chosen_library_dir(name: &str) -> String {
+    fit_dir_name(name, "")
 }
 
 /// Windows 保留的设备名（`CON`、`AUX`、`COM1` 等，带不带扩展名都算）前面加 `_`，其余原样返回。
@@ -78,22 +73,19 @@ fn fit_dir_name(name: &str, suffix: &str) -> String {
     format!("{name}{suffix}")
 }
 
-fn restored_suffix(lang: &str) -> &'static str {
-    if english(lang) {
-        " (restored)"
-    } else {
-        "（恢复）"
+/// 恢复出的资料库名称的后缀；同名时序号放进括号里：“（恢复）”“（恢复 2）”。
+fn restored_suffix(lang: &str, n: Option<usize>) -> String {
+    match (english(lang), n) {
+        (true, None) => " (restored)".to_owned(),
+        (true, Some(n)) => format!(" (restored {n})"),
+        (false, None) => "（恢复）".to_owned(),
+        (false, Some(n)) => format!("（恢复 {n}）"),
     }
 }
 
-/// 名称后面接重名时的序号，与文件夹名的编号写法相同（`主库 2`）。
-pub(crate) fn numbered(name: &str, n: Option<usize>) -> String {
-    n.map_or_else(|| name.to_owned(), |n| format!("{name} {n}"))
-}
-
-/// 从备份恢复出的资料库的名称。
-pub(crate) fn restored_library_name(lang: &str, name: &str) -> String {
-    format!("{name}{}", restored_suffix(lang))
+/// 从备份恢复出的资料库的名称；`n` 是同名时的序号。
+pub(crate) fn restored_library_name(lang: &str, name: &str, n: Option<usize>) -> String {
+    format!("{name}{}", restored_suffix(lang, n))
 }
 
 /// 暂存的剪贴板图片的文件名；`attempt` 是同一时刻重名时附加的序号。
@@ -207,15 +199,10 @@ mod tests {
     }
 
     #[test]
-    fn a_chosen_folder_name_leaves_room_for_its_number() {
-        let long = "画".repeat(MAX_DIR_NAME_UNITS);
-        assert_eq!(chosen_library_dir("场景参考", None), "场景参考");
-        assert_eq!(chosen_library_dir("场景参考", Some(2)), "场景参考 2");
-        for n in [None, Some(2), Some(10)] {
-            let folder = chosen_library_dir(&long, n);
-            assert!(dir_name_units(&folder) <= MAX_DIR_NAME_UNITS, "{n:?}");
-            assert_eq!(folder.ends_with(" 10"), n == Some(10));
-        }
+    fn a_chosen_folder_name_fits_the_limit() {
+        let long = "画".repeat(MAX_DIR_NAME_UNITS + 5);
+        assert_eq!(chosen_library_dir("场景参考"), "场景参考");
+        assert!(dir_name_units(&chosen_library_dir(&long)) <= MAX_DIR_NAME_UNITS);
     }
 
     #[test]
@@ -223,16 +210,19 @@ mod tests {
         assert_eq!(restored_library_dir(ZH_CN, "主库", None), "主库（恢复）");
         assert_eq!(
             restored_library_dir(EN, "Main", Some(2)),
-            "Main (restored) 2"
+            "Main (restored 2)"
         );
-        assert_eq!(restored_library_name(ZH_CN, "主库"), "主库（恢复）");
-        assert_eq!(restored_library_name(EN, "Main"), "Main (restored)");
-        // 名称的编号写法与文件夹名相同。
+        assert_eq!(restored_library_name(ZH_CN, "主库", None), "主库（恢复）");
+        // 同名时序号放进括号里，名称与文件夹名写法相同。
         assert_eq!(
-            numbered("主库（恢复）", Some(2)),
-            restored_library_dir(ZH_CN, "主库", Some(2))
+            restored_library_name(ZH_CN, "主库", Some(3)),
+            "主库（恢复 3）"
         );
-        assert_eq!(numbered("主库（恢复）", None), "主库（恢复）");
+        assert_eq!(
+            restored_library_name(ZH_CN, "主库", Some(3)),
+            restored_library_dir(ZH_CN, "主库", Some(3))
+        );
+        assert_eq!(restored_library_name(EN, "Main", None), "Main (restored)");
         assert_eq!(preset_group_names(ZH_CN), ["发色", "瞳色"]);
         assert_eq!(preset_group_names(EN), ["Hair color", "Eye color"]);
         assert_eq!(clipboard_image(ZH_CN, 7, 0), "剪贴板图片-7.png");

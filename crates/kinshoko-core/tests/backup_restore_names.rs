@@ -57,15 +57,12 @@ fn collision_restores_preserve_library_prefix_and_complete_suffix() {
     let name = format!("START-{}-END", "a".repeat(240));
     for lang in [interface_lang::ZH_CN, interface_lang::EN] {
         for (i, folder) in restored_names(&name, lang).iter().enumerate() {
-            let suffix = if lang == interface_lang::EN {
-                " (restored)".to_string()
-            } else {
-                "\u{ff08}\u{6062}\u{590d}\u{ff09}".to_string()
-            };
-            let suffix = if i == 0 {
-                suffix
-            } else {
-                format!("{suffix} {}", i + 1)
+            // 同名时序号放进括号里。
+            let suffix = match (lang == interface_lang::EN, i) {
+                (true, 0) => " (restored)".to_string(),
+                (true, i) => format!(" (restored {})", i + 1),
+                (false, 0) => "\u{ff08}\u{6062}\u{590d}\u{ff09}".to_string(),
+                (false, i) => format!("\u{ff08}\u{6062}\u{590d} {}\u{ff09}", i + 1),
             };
             assert!(folder.starts_with("START-"), "lost prefix: {folder}");
             assert!(folder.ends_with(&suffix), "lost suffix: {folder}");
@@ -80,16 +77,13 @@ fn windows_cjk_restore_keeps_names_that_fit_utf16() {
     let name = "\u{5e93}".repeat(200);
     for lang in [interface_lang::ZH_CN, interface_lang::EN] {
         for (i, folder) in restored_names(&name, lang).iter().enumerate() {
-            let suffix = if lang == interface_lang::EN {
-                " (restored)".to_string()
-            } else {
-                "\u{ff08}\u{6062}\u{590d}\u{ff09}".to_string()
+            let suffix = match (lang == interface_lang::EN, i) {
+                (true, 0) => " (restored)".to_string(),
+                (true, i) => format!(" (restored {})", i + 1),
+                (false, 0) => "\u{ff08}\u{6062}\u{590d}\u{ff09}".to_string(),
+                (false, i) => format!("\u{ff08}\u{6062}\u{590d} {}\u{ff09}", i + 1),
             };
-            let expected = if i == 0 {
-                format!("{name}{suffix}")
-            } else {
-                format!("{name}{suffix} {}", i + 1)
-            };
+            let expected = format!("{name}{suffix}");
             assert_eq!(
                 folder, &expected,
                 "a fitting UTF-16 name must not be shortened"
@@ -157,15 +151,13 @@ fn long_library_names_restore_with_bounded_folder_names() {
                     .to_owned();
                 Library::open(&report.libraries[0].library.root).unwrap();
                 assert!(segment_units(&folder) <= 255, "{folder}");
-                let mut display_name = if lang == interface_lang::EN {
-                    format!("{name} (restored)")
-                } else {
-                    format!("{name}\u{ff08}\u{6062}\u{590d}\u{ff09}")
+                // 重名时序号放进括号里，图库名与文件夹同号。
+                let display_name = match (lang == interface_lang::EN, attempt) {
+                    (true, 0) => format!("{name} (restored)"),
+                    (true, n) => format!("{name} (restored {})", n + 1),
+                    (false, 0) => format!("{name}\u{ff08}\u{6062}\u{590d}\u{ff09}"),
+                    (false, n) => format!("{name}\u{ff08}\u{6062}\u{590d} {}\u{ff09}", n + 1),
                 };
-                // 文件夹重名编号时，图库名带上同一个序号。
-                if attempt > 0 {
-                    display_name.push_str(&format!(" {}", attempt + 1));
-                }
                 assert_eq!(report.libraries[0].library.name, display_name);
                 eprintln!(
                     "RESTORE OK attempt={attempt}: folder_bytes={} folder_utf16={} round_trip=passed reopen=passed",

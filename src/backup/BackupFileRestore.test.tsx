@@ -1,10 +1,10 @@
 // 从备份文件恢复的对话框（ADR 0019、0021）：按图库、参考组与偏好设置勾选，恢复成独立副本。
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import { fakeBackend, shellSettings } from "../test/backend";
 import { BackupFileRestore } from "./BackupFileRestore";
-import { view } from "./BackupFileRestore.fixtures";
+import { planNames, view } from "./BackupFileRestore.fixtures";
 import { closeAllPackages, registerLibraryOpener } from "./kinshokoFile";
 
 afterEach(() => {
@@ -30,9 +30,17 @@ async function chooseLocation() {
   await screen.findByText("D:/图库");
 }
 
+/** 名字由后端异步算好后「恢复」才可点。 */
+async function restoreWhenReady() {
+  const restore = screen.getByRole<HTMLButtonElement>("button", { name: "恢复" });
+  await waitFor(() => expect(restore.disabled).toBe(false));
+  fireEvent.click(restore);
+}
+
 describe("从备份文件恢复", () => {
   it("参考组缺它引用的图库时不能恢复，跳过此组后只恢复勾选的图库并带上改的名字", async () => {
     const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
       restore_backup_file: report,
       backup_file_settings: { path: "x", fingerprint: "f" },
     });
@@ -49,7 +57,7 @@ describe("从备份文件恢复", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "重命名：场景参考" }));
     fireEvent.change(screen.getByRole("textbox", { name: "重命名：场景参考" }), { target: { value: "旧电脑的场景" } });
-    fireEvent.click(restore);
+    await restoreWhenReady();
     expect(await screen.findByText("完整")).toBeTruthy();
     expect(fake.calls("restore_backup_file")[0]?.args).toEqual({
       path: "E:/备份.ksk",
@@ -61,14 +69,14 @@ describe("从备份文件恢复", () => {
   });
 
   it("带上图库后可以恢复；没改的名字不传，由核心按默认名", async () => {
-    const fake = fakeBackend.typed({ restore_backup_file: report });
+    const fake = fakeBackend.typed({ plan_restore_names: planNames(), restore_backup_file: report });
     render(<BackupFileRestore view={view({ preview: { ...view().preview, settings: false } })} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "练习" }));
     fireEvent.click(await screen.findByRole("button", { name: "带上图库" }));
     expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "练习" }).checked).toBe(true);
-    expect(screen.getByText("将新建「练习（恢复）」")).toBeTruthy();
+    expect(await screen.findByText("将新建「练习（恢复）」")).toBeTruthy();
     await chooseLocation();
-    fireEvent.click(screen.getByRole("button", { name: "恢复" }));
+    await restoreWhenReady();
     await screen.findByText("完整");
     expect(fake.calls("restore_backup_file")[0]?.args.selection).toEqual({
       libraries: ["A", "B"],
@@ -77,11 +85,76 @@ describe("从备份文件恢复", () => {
     });
   });
 
-  it("恢复完成后焦点落到“完成”上，不丢到对话框外", async () => {
-    fakeBackend.typed({ restore_backup_file: report });
+  it("预览直接写最终的名字：重名时序号在括号里，同一次恢复的图库之间也不撞名", async () => {
+    const twins = view({
+      preview: {
+        ...view().preview,
+        snapshot: {
+          ...view().preview.snapshot,
+          libraries: [
+            { id: "A", name: "练习" },
+            { id: "B", name: "练习" },
+          ],
+          groups: [],
+        },
+        groupLibraries: [],
+        settings: false,
+      },
+    });
+    const fake = fakeBackend.typed({ plan_restore_names: planNames(["练习（恢复）"]), restore_backup_file: report });
+    render(<BackupFileRestore view={twins} onClose={vi.fn()} />);
+    expect(await screen.findByText("将新建「练习（恢复 2）」")).toBeTruthy();
+    expect(screen.getByText("将新建「练习（恢复 3）」")).toBeTruthy();
+    await chooseLocation();
+    // 选好位置后按那里已有的文件夹重新算；没改的名字不传，恢复按同一套规则起名。
+    await waitFor(() =>
+      expect(fake.calls("plan_restore_names").at(-1)?.args).toEqual({
+        into: "D:/图库",
+        libraries: [
+          { id: "A", name: "练习", chosen: null },
+          { id: "B", name: "练习", chosen: null },
+        ],
+      }),
+    );
+    await restoreWhenReady();
+    await screen.findByText("完整");
+    expect(fake.calls("restore_backup_file")[0]?.args.selection).toMatchObject({ names: {} });
+  });
+
+  it("改的名字与已有图库或这次的其他图库重名时就地提示，改好以前不能恢复", async () => {
+    fakeBackend.typed({ plan_restore_names: planNames(["旧电脑"]) });
     render(<BackupFileRestore view={view({ preview: { ...view().preview, settings: false } })} onClose={vi.fn()} />);
     await chooseLocation();
-    const restore = screen.getByRole("button", { name: "恢复" });
+    const restore = screen.getByRole<HTMLButtonElement>("button", { name: "恢复" });
+    await waitFor(() => expect(restore.disabled).toBe(false));
+
+    fireEvent.click(screen.getByRole("button", { name: "重命名：场景参考" }));
+    const input = screen.getByRole<HTMLInputElement>("textbox", { name: "重命名：场景参考" });
+    expect(input.value).toBe("场景参考（恢复）");
+    fireEvent.change(input, { target: { value: "旧电脑" } });
+    const hint = await screen.findByText("已有同名图库");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toBe(hint.closest("p")!.id);
+    expect(restore.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: "新电脑" } });
+    await waitFor(() => expect(screen.queryByText("已有同名图库")).toBeNull());
+    await waitFor(() => expect(restore.disabled).toBe(false));
+
+    // 与这次的另一个图库撞名：排在后面的那个提示。
+    fireEvent.blur(input);
+    fireEvent.click(screen.getByRole("button", { name: "重命名：练习" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "重命名：练习" }), { target: { value: "新电脑" } });
+    expect(await screen.findByText("已有同名图库")).toBeTruthy();
+    expect(restore.disabled).toBe(true);
+  });
+
+  it("恢复完成后焦点落到“完成”上，不丢到对话框外", async () => {
+    fakeBackend.typed({ plan_restore_names: planNames(), restore_backup_file: report });
+    render(<BackupFileRestore view={view({ preview: { ...view().preview, settings: false } })} onClose={vi.fn()} />);
+    await chooseLocation();
+    const restore = screen.getByRole<HTMLButtonElement>("button", { name: "恢复" });
+    await waitFor(() => expect(restore.disabled).toBe(false));
     restore.focus();
     fireEvent.click(restore);
     await screen.findByText("完整");
@@ -91,6 +164,7 @@ describe("从备份文件恢复", () => {
   it("图库恢复了但偏好设置没恢复时说清楚，“重试设置”只重做设置", async () => {
     let attempts = 0;
     const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
       restore_backup_file: report,
       backup_file_settings: { path: "C:/data/p1.kinshoko-settings", fingerprint: "f1" },
       restore_application_settings: () => {
@@ -102,7 +176,7 @@ describe("从备份文件恢复", () => {
     render(<BackupFileRestore view={view()} onClose={vi.fn()} />);
     expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "随这份备份恢复" }).checked).toBe(true);
     await chooseLocation();
-    fireEvent.click(screen.getByRole("button", { name: "恢复" }));
+    await restoreWhenReady();
     expect(await screen.findByText("图库已恢复，偏好设置未恢复")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "重试设置" }));
     expect(await screen.findByText("偏好设置已恢复。")).toBeTruthy();
@@ -115,6 +189,7 @@ describe("从备份文件恢复", () => {
 
   it("偏好设置已替换但有没生效的部分时列出来", async () => {
     fakeBackend.typed({
+      plan_restore_names: planNames(),
       backup_file_settings: { path: "C:/data/p1.kinshoko-settings", fingerprint: "f1" },
       restore_application_settings: { ...restored, problems: [{ code: "io", detail: "开机启动写不进注册表" }] },
     });
@@ -134,6 +209,7 @@ describe("从备份文件恢复", () => {
 
   it("本机改过偏好时默认不勾；勾上后替换前再确认，“保留本机”只恢复图库", async () => {
     const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
       restore_backup_file: report,
       backup_file_settings: { path: "C:/data/p1.kinshoko-settings", fingerprint: "f1" },
       preview_application_settings: { fingerprint: "f1", safeMode: true, forceSrgb: false },
@@ -154,7 +230,7 @@ describe("从备份文件恢复", () => {
   });
 
   it("这份备份恢复过时先问：打开已有的副本，或另建一份", async () => {
-    fakeBackend.typed({});
+    fakeBackend.typed({ plan_restore_names: planNames() });
     const opened: string[] = [];
     const stop = registerLibraryOpener((id: string) => opened.push(id));
     const onClose = vi.fn();

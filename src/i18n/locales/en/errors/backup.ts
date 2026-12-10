@@ -24,6 +24,7 @@ export default {
   fileExportCancelled: "Cancelled",
   fileWriteFailed: "Couldn't write the file: {{detail}}",
   restoreGroupNeedsLibrary: "Reference group “{{group}}” also needs library “{{library}}”",
+  restoreLibraryNameTaken: "A library named “{{name}}” already exists",
   backupTargetWriteFailed: "Couldn't write to the backup drive",
   backupOriginalsNotBackedUp_one: "{{count, number}} original not backed up: {{reason}}",
   backupOriginalsNotBackedUp_other: "{{count, number}} originals not backed up: {{reason}}",

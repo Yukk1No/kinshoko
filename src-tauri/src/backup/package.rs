@@ -5,8 +5,9 @@
 use super::operation::OperationKind;
 use super::*;
 use kinshoko_core::backup::{
-    BackupPackage, BackupPackageView, ExtractedSettings, OpenedPackage, PackageExport,
-    PackageExportReport, PackageProgress, RestoreSelection, compute_scope_without, restored_copies,
+    BackupPackage, BackupPackageView, ExtractedSettings, NameRequest, OpenedPackage, PackageExport,
+    PackageExportReport, PackageProgress, PlannedName, RestoreSelection, compute_scope_without,
+    restored_copies,
 };
 use kinshoko_core::package::{
     FAT32_MAX_FILE, PACKAGE_EXTENSION, PackageKind, PackageReader, VolumeLimits,
@@ -203,8 +204,27 @@ fn open_same(path: &Path, package_id: &str) -> Result<BackupPackage, CommandErro
     Ok(package)
 }
 
+/// 恢复出的图库将叫什么（`libraries` 按恢复顺序）：对话框的预览与真正恢复用同一套规则，默认名
+/// 避开本机已登记的图库、`into` 里已有的文件夹与这次的其他图库；画师改的名字重名时标为 `taken`。
+#[tauri::command]
+pub async fn plan_restore_names(
+    app: AppHandle,
+    into: Option<PathBuf>,
+    libraries: Vec<NameRequest>,
+) -> Result<Vec<PlannedName>, CommandError> {
+    command(move || {
+        Ok(kinshoko_core::backup::plan_restore_names(
+            kinshoko_core::interface_lang::current(),
+            into.as_deref(),
+            &super::registered_names(&app)?,
+            &libraries,
+        ))
+    })
+    .await
+}
+
 /// 把备份文件里勾选的图库与参考组恢复成独立副本：图库放在 `into` 下，登记到本设备但不切换。
-/// 不改自动备份计划，不覆盖现有的图库与参考组；重名自动编号。
+/// 不改自动备份计划，不覆盖现有的图库与参考组；名字按 [`plan_restore_names`]，画师改的名字重名时不做。
 #[tauri::command]
 pub async fn restore_backup_file(
     app: AppHandle,

@@ -11,6 +11,8 @@ import type { OpenedPackage } from "../bindings/OpenedPackage";
 import type { ExtractedSettings } from "../bindings/ExtractedSettings";
 import type { PackageExportReport } from "../bindings/PackageExportReport";
 import type { RestoreSelection } from "../bindings/RestoreSelection";
+import type { NameRequest } from "../bindings/NameRequest";
+import type { PlannedName } from "../bindings/PlannedName";
 import type { ModelChoice } from "../bindings/ModelChoice";
 import type { Device } from "../bindings/Device";
 import type { SettingChange } from "../bindings/SettingChange";
@@ -217,6 +219,11 @@ export async function cancelBackupFileExport(): Promise<void> {
 /** 打开 Kinshoko 文件：按根清单分成备份文件（包里有什么、本机已有的副本、偏好设置默认勾不勾）与图库文件。 */
 export function openPackage(path: string): Promise<OpenedPackage> {
   return commands.backup.openPackage({ path });
+}
+
+/** 恢复出的图库将叫什么（按恢复顺序）：与真正恢复同一套规则；画师改的名字重名时 `taken`。 */
+export function planRestoreNames(into: string | null, libraries: NameRequest[]): Promise<PlannedName[]> {
+  return commands.backup.planRestoreNames({ into, libraries });
 }
 
 /** 把备份文件里勾选的图库与参考组恢复成独立副本，图库放在 `into` 下。 */

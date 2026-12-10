@@ -169,37 +169,24 @@ pub(super) fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Reserve a free destination by creating its namesake in the batch's staging directory.
-/// Also returns the number appended to avoid a taken name, so the library name can carry it too.
+/// Reserve the planned destination (see [`super::names`]) by creating its namesake in the batch's
+/// staging directory. The name was planned free; if something took it since, stop rather than
+/// quietly picking another name.
 pub(super) fn reserve_library_dir(
     into: &Path,
     staging: &Path,
-    name: impl Fn(Option<usize>) -> String,
-) -> std::io::Result<(PathBuf, PathBuf, Option<usize>)> {
-    let mut number = None;
-    let mut n = 2;
-    loop {
-        let clean: String = name(number)
-            .chars()
-            .map(|c| match c {
-                '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
-                c if c.is_control() => '_',
-                c => c,
-            })
-            .collect();
-        let clean = crate::written_names::escape_reserved_name(clean.trim().trim_end_matches('.'));
-        let clean = clean.as_str();
-        let dest = into.join(clean);
-        if !dest.try_exists()? {
-            let stage = staging.join(clean);
-            // Let the filesystem detect aliases (including Unicode case) within this batch.
-            match fs::create_dir(&stage) {
-                Ok(()) => return Ok((dest, stage, number)),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error),
-            }
-        }
-        number = Some(n);
-        n += 1;
+    folder: &str,
+) -> Result<(PathBuf, PathBuf), BackupError> {
+    let dest = into.join(folder);
+    let taken = || BackupError::Library(crate::library::Error::NotEmpty(dest.clone()));
+    if dest.try_exists()? {
+        return Err(taken());
+    }
+    let stage = staging.join(folder);
+    // Let the filesystem detect aliases (including Unicode case) within this batch.
+    match fs::create_dir(&stage) {
+        Ok(()) => Ok((dest, stage)),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(taken()),
+        Err(error) => Err(error.into()),
     }
 }

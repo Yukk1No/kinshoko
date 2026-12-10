@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { FolderOpen } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
@@ -6,12 +6,14 @@ import type { ApplicationSettingsPreview } from "../bindings/ApplicationSettings
 import type { ApplicationSettingsRestored } from "../bindings/ApplicationSettingsRestored";
 import type { BackupPackageView } from "../bindings/BackupPackageView";
 import type { ExtractedSettings } from "../bindings/ExtractedSettings";
+import type { PlannedName } from "../bindings/PlannedName";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import {
   backupFileSettings,
   describeCommandError,
   errorText,
   pickFolder,
+  planRestoreNames,
   previewApplicationSettings,
   restoreApplicationSettings,
   restoreBackupFile,
@@ -48,10 +50,10 @@ export function BackupFileRestore({
   const ids = useId();
   const { preview, copies } = view;
   const { snapshot } = preview;
-  const defaultName = (name: string) => t("restoredName", { name });
   const [askCopies, setAskCopies] = useState(copies.libraries.length + copies.groups.length > 0);
+  // `name` 是画师改的名字，空字符串表示用默认名。
   const [libraries, setLibraries] = useState(() =>
-    Object.fromEntries(snapshot.libraries.map((l) => [l.id, { on: true, name: defaultName(l.name), editing: false }])),
+    Object.fromEntries(snapshot.libraries.map((l) => [l.id, { on: true, name: "", editing: false }])),
   );
   const [groups, setGroups] = useState(() => Object.fromEntries(snapshot.groups.map((g) => [g.id, true])));
   const [settings, setSettings] = useState(preview.settings && view.settingsDefault);
@@ -76,7 +78,32 @@ export function BackupFileRestore({
   const chosenLibraries = snapshot.libraries.filter((l) => libraries[l.id]?.on);
   const chosenGroups = snapshot.groups.filter((g) => groups[g.id]);
   const content = chosenLibraries.length + chosenGroups.length > 0;
-  const ready = !busy && missing.size === 0 && (content || settings) && (!content || into !== null);
+
+  // 恢复出的图库叫什么由后端按真正恢复的规则算（含重名序号），预览照写；改的名字重名时就地提示。
+  const nameRequest = JSON.stringify([
+    into,
+    chosenLibraries.map((l) => ({ id: l.id, name: l.name, chosen: libraries[l.id].name.trim() || null })),
+  ]);
+  const [plan, setPlan] = useState<{ request: string; names: Map<string, PlannedName> } | null>(null);
+  const planSeq = useRef(0);
+  useEffect(() => {
+    if (done) return;
+    const seq = ++planSeq.current;
+    const [dir, requests] = JSON.parse(nameRequest);
+    planRestoreNames(dir, requests).then(
+      (names) => {
+        if (seq === planSeq.current) setPlan({ request: nameRequest, names: new Map(names.map((n) => [n.id, n])) });
+      },
+      (e) => {
+        if (seq === planSeq.current) setError(errorText(e));
+      },
+    );
+  }, [nameRequest, done]);
+  const planned = (id: string) => plan?.names.get(id);
+  const namesReady =
+    chosenLibraries.length === 0 ||
+    (plan?.request === nameRequest && chosenLibraries.every((l) => !planned(l.id)?.taken));
+  const ready = !busy && missing.size === 0 && (content || settings) && (!content || into !== null) && namesReady;
   const setLibrary = (id: string, change: Partial<(typeof libraries)[string]>) =>
     setLibraries((all) => ({ ...all, [id]: { ...all[id], ...change } }));
 
@@ -98,10 +125,9 @@ export function BackupFileRestore({
     try {
       let report: RestoreReport | null = null;
       if (content && into !== null) {
+        // 只传画师改过的名字；没改的由后端按默认名起，与预览相同。
         const names = Object.fromEntries(
-          chosenLibraries
-            .map((l) => [l.id, libraries[l.id].name.trim()] as const)
-            .filter(([id, name]) => name !== "" && name !== defaultName(libraryName(id))),
+          chosenLibraries.map((l) => [l.id, libraries[l.id].name.trim()] as const).filter(([, name]) => name !== ""),
         );
         report = await restoreBackupFile(
           view.path,
@@ -248,6 +274,8 @@ export function BackupFileRestore({
                         <input
                           className="k-input"
                           aria-label={t("rename", { name: l.name })}
+                          aria-invalid={planned(l.id)?.taken || undefined}
+                          aria-describedby={planned(l.id)?.taken ? `${ids}-taken-${l.id}` : undefined}
                           value={state.name}
                           autoFocus
                           onChange={(e) => setLibrary(l.id, { name: e.currentTarget.value })}
@@ -255,19 +283,25 @@ export function BackupFileRestore({
                         />
                       ) : (
                         <p className="k-list-desc backup-file-line">
-                          <span className="k-grow">
-                            {t("willCreate", { name: state.name.trim() || defaultName(l.name) })}
-                          </span>
+                          <span className="k-grow">{t("willCreate", { name: planned(l.id)?.name ?? "…" })}</span>
                           <button
                             type="button"
                             className="k-btn is-sm"
                             aria-label={t("rename", { name: l.name })}
-                            onClick={() => setLibrary(l.id, { editing: true })}
+                            onClick={() =>
+                              setLibrary(l.id, { editing: true, name: state.name || (planned(l.id)?.name ?? "") })
+                            }
                           >
                             <span className="k-label">{t("renameShort")}</span>
                           </button>
                         </p>
                       ))}
+                    {state.on && planned(l.id)?.taken && (
+                      <p id={`${ids}-taken-${l.id}`} className="k-list-desc is-warn backup-file-line" role="status">
+                        <WarnIcon />
+                        <span className="k-grow">{t("nameTaken")}</span>
+                      </p>
+                    )}
                   </div>
                 );
               })}

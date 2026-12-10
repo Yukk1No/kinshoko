@@ -314,6 +314,7 @@ fn incompatible_stable_identity_is_refused_before_content_is_published() {
         &groups,
         at(2),
         &target_app.inspect().unwrap(),
+        &[],
     );
     assert!(
         result.is_err(),

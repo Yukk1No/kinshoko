@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
+import { planNames } from "../backup/BackupFileRestore.fixtures";
 import { fakeBackend } from "../test/backend";
 import { ToastProvider } from "../ui/Toast";
 import { ImportBar, type ImportActions } from "./ImportBar";
@@ -47,6 +48,7 @@ describe("选中的路径里有图库备份", () => {
 
   it("备份不当散图导入，别的图照常导入；只有一份时点恢复选好位置后恢复成新图库", async () => {
     const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
       open_package: notAFile,
       import_backups: ["E:/移动盘"],
       import_contains_eagle: false,
@@ -75,6 +77,7 @@ describe("选中的路径里有图库备份", () => {
 
   it("手动压成 ZIP 的备份里有几个日期时先挑日期，恢复挑中的那一天", async () => {
     const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
       open_package: notAFile,
       import_backups: ["D:/下载/备份.zip"],
       pick_folder: "D:/恢复",
@@ -100,6 +103,7 @@ describe("选中的路径里有图库备份", () => {
 
   it("列日期时连点恢复只问一次位置", async () => {
     const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
       open_package: notAFile,
       import_backups: ["D:/下载/备份.zip"],
       pick_folder: null,
@@ -122,6 +126,7 @@ describe("选中的路径里有图库备份", () => {
   it("只选了日期且缺少原图时提示选择完整备份文件夹", async () => {
     const chosen = "E:/kinshoko-backup/snapshots/20261005-090000-abcdef";
     const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
       open_package: notAFile,
       import_backups: [chosen],
       backup_source_snapshots: () => Promise.reject({ code: "backupFolderRequired" }),
@@ -140,6 +145,7 @@ describe("选中的路径里有图库备份", () => {
 
   it("只选了备份时不开始导入；选恢复位置时取消就什么都不做", async () => {
     const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
       open_package: notAFile,
       import_backups: ["E:/移动盘/kinshoko-backup"],
       backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],

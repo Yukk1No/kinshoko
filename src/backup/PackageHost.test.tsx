@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { fakeBackend } from "../test/backend";
 import { ToastProvider } from "../ui/Toast";
-import { view } from "./BackupFileRestore.fixtures";
+import { planNames, view } from "./BackupFileRestore.fixtures";
 import { closeAllPackages, openPackages, packagePath, usePackageRequest } from "./kinshokoFile";
 import { PackageHost } from "./PackageHost";
 
@@ -14,6 +14,7 @@ afterEach(() => {
 describe("打开 Kinshoko 文件", () => {
   it("图库文件打开导入确认，备份文件排在它后面", async () => {
     fakeBackend.typed({
+      plan_restore_names: planNames(),
       open_package: ({ path }) =>
         path === "E:/分享.ksk" ? { kind: "library", path } : { kind: "backup", view: view({ path }) },
       inspect_share_package: () => new Promise(() => {}),
@@ -37,6 +38,7 @@ describe("打开 Kinshoko 文件", () => {
     // 排队时还没有自定义偏好；轮到它之前前一份恢复了偏好设置，重新读到的就不再默认勾选。
     let reads = 0;
     const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
       open_package: ({ path }) => {
         if (!path.endsWith(".ksk")) return Promise.reject({ code: "notAKinshokoFile" });
         if (path === "E:/另一份.ksk") reads += 1;
@@ -76,7 +78,10 @@ describe("打开 Kinshoko 文件", () => {
   });
 
   it("新版本的备份文件打不开时交给调用方报错", async () => {
-    fakeBackend.typed({ open_package: () => Promise.reject({ code: "fileNeedsUpdate" }) });
+    fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: () => Promise.reject({ code: "fileNeedsUpdate" }),
+    });
     const onError = vi.fn();
     const rest = await openPackages(["E:/新.ksk"], onError);
     expect(rest).toEqual([]);

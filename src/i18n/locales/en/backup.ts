@@ -87,7 +87,7 @@ const backup: Translation<typeof zh> = {
     groups: "Reference groups",
     settings: "Preferences",
     settingsItem: "Restore with this backup",
-    restoredName: "{{name}} (restored)",
+    nameTaken: "A library with this name already exists",
     willCreate: "Will create “{{name}}”",
     renameShort: "Rename",
     rename: "Rename {{name}}",

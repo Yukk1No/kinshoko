@@ -3,9 +3,11 @@ import { bind, type Command } from "./client";
 import type { BackupPreview } from "../BackupPreview";
 import type { BackupStatus } from "../BackupStatus";
 import type { ExtractedSettings } from "../ExtractedSettings";
+import type { NameRequest } from "../NameRequest";
 import type { NoArgs } from "./client";
 import type { OpenedPackage } from "../OpenedPackage";
 import type { PackageExportReport } from "../PackageExportReport";
+import type { PlannedName } from "../PlannedName";
 import type { RestoreReport } from "../RestoreReport";
 import type { RestoreSelection } from "../RestoreSelection";
 import type { ScopeSelection } from "../ScopeSelection";
@@ -21,6 +23,7 @@ export type BackupCommands = {
   export_backup_file: Command<"app", { path: string; libraries?: Array<string> | null }, PackageExportReport>;
   open_package: Command<"app", { path: string }, OpenedPackage>;
   pick_backup_file: Command<"app", { save: boolean; fileName?: string | null }, string | null>;
+  plan_restore_names: Command<"app", { into?: string | null; libraries: Array<NameRequest> }, Array<PlannedName>>;
   restore_backup: Command<"app", { snapshotId: string; into: string }, RestoreReport>;
   restore_backup_file: Command<"app", { path: string; packageId: string; selection: RestoreSelection; into: string }, RestoreReport>;
   restore_backup_source: Command<"app", { source: string; snapshotId: string; into: string }, RestoreReport>;
@@ -40,6 +43,7 @@ export const backup = {
   exportBackupFile: call("export_backup_file"),
   openPackage: call("open_package"),
   pickBackupFile: call("pick_backup_file"),
+  planRestoreNames: call("plan_restore_names"),
   restoreBackup: call("restore_backup"),
   restoreBackupFile: call("restore_backup_file"),
   restoreBackupSource: call("restore_backup_source"),

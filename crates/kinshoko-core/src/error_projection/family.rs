@@ -136,7 +136,7 @@ impl ErrorKind {
                 SharePackageImportStopped,
             ],
             Validation false => [
-                NotAKinshokoFile, FileNeedsUpdate, FileDamaged, RestoreGroupNeedsLibrary,
+                NotAKinshokoFile, FileNeedsUpdate, FileDamaged, RestoreGroupNeedsLibrary, RestoreLibraryNameTaken,
                 InvalidLibraryName, NotEmpty, NotALibrary, FolderCycle, InvalidCursor, InvalidDisplaySize,
                 InvalidTagName, AmbiguousTag, DuplicateTagName, ExternalTaken, SameTag, EagleLocationTaken,
                 PackageImageUnsupported, NamespaceGroup, NotInTrash, ImageDecode, Undecodable, CatalogData,

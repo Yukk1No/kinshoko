@@ -281,6 +281,7 @@ const metadataByCode = {
   restoreJournalLocation: { family: "Validation", retryable: false },
   restoreJournalMismatch: { family: "Validation", retryable: false },
   restoreLibraryMismatch: { family: "Validation", retryable: false },
+  restoreLibraryNameTaken: { family: "Validation", retryable: false },
   restorePendingRollback: { family: "Internal", retryable: false },
   restoreResultLocation: { family: "Validation", retryable: false },
   restoreRollbackIncomplete: { family: "Internal", retryable: false },

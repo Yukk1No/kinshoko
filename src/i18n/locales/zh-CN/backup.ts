@@ -87,7 +87,7 @@ export default {
     settings: "偏好设置",
     settingsItem: "随这份备份恢复",
     /** 恢复出的图库默认名，与写进图库的名称一致。 */
-    restoredName: "{{name}}（恢复）",
+    nameTaken: "已有同名图库",
     willCreate: "将新建「{{name}}」",
     renameShort: "重命名",
     rename: "重命名：{{name}}",

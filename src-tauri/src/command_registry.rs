@@ -42,6 +42,7 @@ macro_rules! command_registry {
             backup::export_backup_file,
             backup::cancel_backup_file_export,
             backup::open_package,
+            backup::plan_restore_names,
             backup::restore_backup_file,
             backup::backup_file_settings,
             tagging::tagging_status,

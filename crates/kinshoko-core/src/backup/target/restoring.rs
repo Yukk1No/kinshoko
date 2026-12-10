@@ -1,5 +1,6 @@
 //! 从快照恢复出独立的资料库与参考组，恢复后做往返检查。
 
+use super::names::{NameRequest, plan_restore_names};
 use super::source::SnapshotSource;
 use super::*;
 use crate::library::{OriginalCheckProblem, TableCheckProblem};
@@ -15,11 +16,12 @@ impl BackupTarget {
         groups: &ReferenceGroups,
         at: Stamp,
     ) -> Result<RestoreReport, BackupError> {
-        restore_from(self, snapshot_id, into, groups, at, None, None)
+        restore_from(self, snapshot_id, into, groups, at, None, None, &[])
     }
 
     /// Validate against the current complete application definitions before publishing content.
     /// Existing preferences, aliases and personal settings are never replaced by this action.
+    /// `existing` 是本机已登记的图库名，恢复出的图库不与它们重名。
     pub fn restore_with_catalog(
         &self,
         snapshot_id: &str,
@@ -27,8 +29,18 @@ impl BackupTarget {
         groups: &ReferenceGroups,
         at: Stamp,
         catalog: &crate::tag_catalog::CatalogInspection,
+        existing: &[String],
     ) -> Result<RestoreReport, BackupError> {
-        restore_from(self, snapshot_id, into, groups, at, Some(catalog), None)
+        restore_from(
+            self,
+            snapshot_id,
+            into,
+            groups,
+            at,
+            Some(catalog),
+            None,
+            existing,
+        )
     }
 }
 
@@ -73,6 +85,7 @@ fn check_originals(source: &dyn SnapshotSource, manifest: &Manifest) -> Result<(
 
 /// 从来源 `source` 的快照恢复，见 [`BackupTarget::restore`]。数据库快照不在磁盘上的来源先写进
 /// 本批的暂存，原图直接写到恢复出的资料库里；失败、中断时随本批撤回。
+#[allow(clippy::too_many_arguments)]
 pub(super) fn restore_from(
     source: &dyn SnapshotSource,
     snapshot_id: &str,
@@ -81,6 +94,7 @@ pub(super) fn restore_from(
     at: Stamp,
     catalog: Option<&crate::tag_catalog::CatalogInspection>,
     selection: Option<&RestoreSelection>,
+    existing: &[String],
 ) -> Result<RestoreReport, BackupError> {
     let _gate = crate::backup::restore::lock();
     crate::backup::restore::recover(groups)?;
@@ -91,6 +105,27 @@ pub(super) fn restore_from(
     }
     // 先核对快照本身，有问题就不动本设备。
     check_originals(source, &manifest)?;
+    // 名字与预览同一套规则；画师改的名字重名时不悄悄换名，整次不做。
+    let requests: Vec<NameRequest> = manifest
+        .libraries
+        .iter()
+        .map(|l| NameRequest {
+            id: l.id.clone(),
+            name: l.name.clone(),
+            chosen: selection.and_then(|s| s.names.get(&l.id)).cloned(),
+        })
+        .collect();
+    let plan = plan_restore_names(
+        crate::interface_lang::current(),
+        Some(into),
+        existing,
+        &requests,
+    );
+    if let Some(taken) = plan.iter().find(|p| p.taken) {
+        return Err(BackupError::LibraryNameTaken {
+            name: taken.name.clone(),
+        });
+    }
 
     fs::create_dir_all(into)?;
     let mut report = RestoreReport {
@@ -166,26 +201,9 @@ pub(super) fn restore_from(
         let mut staged_libraries = Vec::new();
         let library_staging = batch.stage().join(".libraries");
         fs::create_dir(&library_staging)?;
-        for (lib, database) in manifest.libraries.iter().zip(&databases) {
-            let lang = crate::interface_lang::current();
-            let chosen = selection
-                .and_then(|s| s.names.get(&lib.id))
-                .map(|n| n.trim())
-                .filter(|n| !n.is_empty());
-            let dir_name = |n: Option<usize>| match chosen {
-                Some(name) => crate::written_names::chosen_library_dir(name, n),
-                // 与图库名一致：恢复出的图库在侧栏与磁盘上叫同一个名字。
-                None => crate::written_names::restored_library_dir(lang, &lib.name, n),
-            };
-            let (dest, stage, number) = reserve_library_dir(into, &library_staging, dir_name)?;
-            // 文件夹重名编了号，图库名带上同一个序号。
-            let library_name = crate::written_names::numbered(
-                &chosen.map_or_else(
-                    || crate::written_names::restored_library_name(lang, &lib.name),
-                    str::to_string,
-                ),
-                number,
-            );
+        for ((lib, database), planned) in manifest.libraries.iter().zip(&databases).zip(&plan) {
+            let (dest, stage) = reserve_library_dir(into, &library_staging, &planned.folder)?;
+            let library_name = planned.name.clone();
             let provenance = RestoreProvenance {
                 old_library_id: lib.id.clone(),
                 backup_id: manifest.id.clone(),

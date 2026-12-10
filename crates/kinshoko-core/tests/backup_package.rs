@@ -221,6 +221,7 @@ fn only_the_chosen_libraries_and_groups_are_restored_and_can_be_renamed() {
             groups: vec![eyes.clone()],
             names: Default::default(),
         },
+        &[],
     );
     let Err(error @ BackupError::GroupNeedsLibrary { .. }) = missing else {
         panic!("缺依赖应拒绝：{missing:?}");
@@ -248,6 +249,7 @@ fn only_the_chosen_libraries_and_groups_are_restored_and_can_be_renamed() {
                 groups: vec![light],
                 names: [(main.clone(), "场景参考".to_string())].into(),
             },
+            &[],
         )
         .unwrap();
     assert!(report.check.passed(), "{:?}", report.check);
@@ -256,13 +258,45 @@ fn only_the_chosen_libraries_and_groups_are_restored_and_can_be_renamed() {
     assert_eq!(report.groups.len(), 1);
     assert_eq!(names(&into), vec!["场景参考"]);
 
-    // 再恢复一次同一个恢复点：已有的副本在，新的一份重名时自动编号（图库名与文件夹同号），不覆盖。
+    // 再恢复一次同一个恢复点：已有的副本在。画师改的名字重名时不悄悄换名，整次不做。
     assert_eq!(
         restored_copies(&registered(&report), &groups, &snapshot.id)
             .libraries
             .len(),
         1
     );
+    let both = |names: &[(&String, &str)]| RestoreSelection {
+        libraries: vec![main.clone(), old.clone()],
+        groups: vec![eyes.clone()],
+        names: names
+            .iter()
+            .map(|(id, n)| ((*id).clone(), n.to_string()))
+            .collect(),
+    };
+    for (selection, existing) in [
+        (both(&[(&main, "场景参考")]), vec![]),
+        (both(&[(&main, "新名"), (&old, "新名")]), vec![]),
+        (both(&[(&main, "旧电脑")]), vec!["旧电脑".to_string()]),
+    ] {
+        let taken = source.restore_selected(
+            &snapshot.id,
+            &into,
+            &groups,
+            at(1, 2),
+            None,
+            &selection,
+            &existing,
+        );
+        let Err(error @ BackupError::LibraryNameTaken { .. }) = taken else {
+            panic!("重名应拒绝：{taken:?}");
+        };
+        assert!(matches!(
+            ErrorKind::from(error),
+            ErrorKind::RestoreLibraryNameTaken { .. }
+        ));
+        assert_eq!(names(&into), vec!["场景参考"]);
+    }
+    // Windows 保留的设备名只在文件夹名上加前缀，图库名照用；没改名的按默认名。
     let again = source
         .restore_selected(
             &snapshot.id,
@@ -270,17 +304,12 @@ fn only_the_chosen_libraries_and_groups_are_restored_and_can_be_renamed() {
             &groups,
             at(1, 2),
             None,
-            &RestoreSelection {
-                libraries: vec![main.clone(), old.clone()],
-                groups: vec![eyes],
-                // Windows 保留的设备名只在文件夹名上加前缀，图库名照用。
-                names: [(main, "场景参考".to_string()), (old, "AUX".to_string())].into(),
-            },
+            &both(&[(&old, "AUX")]),
+            &[],
         )
         .unwrap();
     assert!(again.check.passed(), "{:?}", again.check);
-    assert_eq!(again.libraries[0].library.name, "场景参考 2");
-    assert!(again.libraries[0].library.root.ends_with("场景参考 2"));
+    assert_eq!(again.libraries[0].library.name, "主库（恢复）");
     assert_eq!(again.libraries[1].library.name, "AUX");
     assert!(again.libraries[1].library.root.ends_with("_AUX"));
     assert_eq!(again.groups.len(), 1);
@@ -303,10 +332,10 @@ fn a_restored_library_folder_is_named_like_the_library() {
         groups: snapshot.groups.iter().map(|g| g.id.clone()).collect(),
         names: Default::default(),
     };
-    // 文件夹名与图库名相同；再恢复一次，重名的文件夹按现有规则编号，图库名跟着带上序号。
-    for (hour, suffix) in [(1, ""), (2, " 2")] {
+    // 文件夹名与图库名相同；再恢复两次，序号放进括号里：“（恢复 2）”“（恢复 3）”。
+    for (hour, suffix) in [(1, ""), (2, " 2"), (3, " 3")] {
         let report = source
-            .restore_selected(&snapshot.id, &into, &groups, at(1, hour), None, &all)
+            .restore_selected(&snapshot.id, &into, &groups, at(1, hour), None, &all, &[])
             .unwrap();
         for restored in &report.libraries {
             let folder = restored.library.root.file_name().unwrap().to_string_lossy();
@@ -315,7 +344,7 @@ fn a_restored_library_folder_is_named_like_the_library() {
                 restored
                     .library
                     .name
-                    .ends_with(&format!("（恢复）{suffix}"))
+                    .ends_with(&format!("（恢复{suffix}）"))
             );
         }
     }

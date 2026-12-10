@@ -482,8 +482,11 @@ fn restore(
         let (source, snapshot_id) = source(app)?;
         let groups = groups(app)?;
         let catalog = crate::library::content_definitions(app)?;
+        let existing = registered_names(app)?;
         let report = match selection {
-            None => source.restore_with_catalog(&snapshot_id, into, &groups, now(), &catalog),
+            None => {
+                source.restore_with_catalog(&snapshot_id, into, &groups, now(), &catalog, &existing)
+            }
             Some(selection) => source.restore_selected(
                 &snapshot_id,
                 into,
@@ -491,6 +494,7 @@ fn restore(
                 now(),
                 Some(&catalog),
                 selection,
+                &existing,
             ),
         }
         .map_err(CommandError::from)?;
@@ -505,6 +509,14 @@ fn restore(
     drop(op);
     publish_notice(app, AppNotice::ReferenceGroupsChanged);
     result
+}
+
+/// 本机已登记的图库名：恢复出的图库不与它们重名。
+fn registered_names(app: &AppHandle) -> Result<Vec<String>, CommandError> {
+    Ok(crate::library::registered(app)?
+        .into_iter()
+        .map(|l| l.name)
+        .collect())
 }
 
 /// 备份没有完成：逐条记下没能备份的部分。
