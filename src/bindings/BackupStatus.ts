@@ -19,4 +19,8 @@ lastReport: BackupReport | null,
 /**
  * 正在导出备份文件时的进度。
  */
-packageExport: PackageProgress | null, };
+packageExport: PackageProgress | null, 
+/**
+ * 正在恢复时原图写了多少。
+ */
+restoring: PackageProgress | null, };

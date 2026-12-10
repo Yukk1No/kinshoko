@@ -26,6 +26,8 @@ import { WarnIcon } from "../ui/WarnIcon";
 import { RestoreResult, stampText } from "../settings/Backup";
 import { rememberViewerBackground } from "../viewer/background";
 import { openRestoredLibrary } from "./kinshokoFile";
+import { RestoreProgress } from "./RestoreProgress";
+import { isErrorCode } from "../ipc/commandError";
 
 export type RestoreSettings = (path: string, fingerprint: string) => Promise<ApplicationSettingsRestored>;
 
@@ -140,7 +142,8 @@ export function BackupFileRestore({
       }
       setDone({ report, settings: withSettings ? await replaceSettings(extracted) : null });
     } catch (e) {
-      setError(errorText(e));
+      // 画师自己取消的：写下的已撤回，留在对话框里可以再恢复。
+      if (!isErrorCode(e, "restoreCancelled")) setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -383,7 +386,11 @@ export function BackupFileRestore({
             </div>
           )}
           {preview.skippedSections.length > 0 && <p className="k-list-desc">{t("skipped")}</p>}
-          {busy && <p role="status">{t("busy")}</p>}
+          {busy && (
+            <p>
+              <RestoreProgress busyText={t("busy")} onError={(e) => setError(errorText(e))} />
+            </p>
+          )}
         </>
       )}
       {error && (

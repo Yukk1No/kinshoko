@@ -216,6 +216,11 @@ export async function cancelBackupFileExport(): Promise<void> {
   await commands.backup.cancelBackupFileExport();
 }
 
+/** 取消正在进行的恢复；恢复命令随后以 `restoreCancelled` 结束，写下的内容已撤回。 */
+export async function cancelRestore(): Promise<void> {
+  await commands.backup.cancelRestore();
+}
+
 /** 打开 Kinshoko 文件：按根清单分成备份文件（包里有什么、本机已有的副本、偏好设置默认勾不勾）与图库文件。 */
 export function openPackage(path: string): Promise<OpenedPackage> {
   return commands.backup.openPackage({ path });

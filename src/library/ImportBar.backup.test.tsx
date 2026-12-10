@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
+import { emit } from "@tauri-apps/api/event";
+import { empty } from "../settings/Backup.fixtures";
 import { planNames } from "../backup/BackupFileRestore.fixtures";
 import { fakeBackend } from "../test/backend";
 import { ToastProvider } from "../ui/Toast";
@@ -162,5 +164,69 @@ describe("选中的路径里有图库备份", () => {
     expect(fake.calls("start_import")).toEqual([]);
     fireEvent.click(within(card).getByRole("button", { name: "不恢复" }));
     expect(screen.queryByRole("alert", { name: "这是图库备份" })).toBeNull();
+  });
+
+  it("恢复时显示原图写了多少，可以取消；取消后卡片留着，不报错", async () => {
+    let stop = (_: unknown) => {};
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: notAFile,
+      import_backups: ["E:/移动盘"],
+      pick_folder: "D:/恢复",
+      backup_status: empty,
+      backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
+      restore_backup_source: () =>
+        new Promise((_, reject) => {
+          stop = reject;
+        }),
+      cancel_restore: null,
+    });
+    render(<ToastProvider>{bar()}</ToastProvider>);
+    act(() => {
+      actions.current!.paths(["E:/移动盘"]);
+    });
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    await waitFor(() => expect(fake.calls("restore_backup_source")).toHaveLength(1));
+    // 总量算出来之前只说在恢复，不闪“0 B / 0 B”。
+    await act(() => emit("backup-status", { ...empty, restoring: { doneBytes: 0, totalBytes: 0 } }));
+    expect(within(card).getByText("正在恢复并核对…")).toBeTruthy();
+    await act(() =>
+      emit("backup-status", { ...empty, restoring: { doneBytes: 1024 * 1024, totalBytes: 3 * 1024 * 1024 } }),
+    );
+    expect(within(card).getByText("正在恢复 1 MB / 3 MB")).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(fake.calls("cancel_restore")).toHaveLength(1));
+    expect(within(card).getByText("正在取消…")).toBeTruthy();
+
+    await act(async () => {
+      stop({ code: "restoreCancelled" });
+      await emit("backup-status", empty);
+    });
+    expect(await within(card).findByRole("button", { name: "恢复…" })).toBeTruthy();
+    expect(screen.queryByText(/无法恢复/)).toBeNull();
+    expect(screen.getByRole("alert", { name: "这是图库备份" })).toBe(card);
+  });
+
+  it("原图写完后只剩核对，不再给取消", async () => {
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: notAFile,
+      import_backups: ["E:/移动盘"],
+      pick_folder: "D:/恢复",
+      backup_status: empty,
+      backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
+      restore_backup_source: () => new Promise(() => {}),
+    });
+    render(bar());
+    act(() => {
+      actions.current!.paths(["E:/移动盘"]);
+    });
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    await waitFor(() => expect(fake.calls("restore_backup_source")).toHaveLength(1));
+    await act(() => emit("backup-status", { ...empty, restoring: { doneBytes: 3, totalBytes: 3 } }));
+    expect(within(card).getByText("正在恢复并核对…")).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: "取消" })).toBeNull();
   });
 });

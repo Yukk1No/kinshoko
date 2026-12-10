@@ -8,7 +8,8 @@ import type { EagleRelocation } from "../bindings/EagleRelocation";
 import { i18n } from "../i18n/instance";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import { backupSourceSnapshots, pickFolder, restoreBackupSource } from "../ipc";
-import { errorText } from "../ipc/commandError";
+import { errorText, isErrorCode } from "../ipc/commandError";
+import { RestoreProgress } from "../backup/RestoreProgress";
 import { stampText } from "../settings/Backup";
 import { Tip } from "../ui/Tip";
 import { useToast } from "../ui/Toast";
@@ -93,7 +94,8 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
       const libraries = restored.libraries.map((l) => l.library.name).join(i18n.t("backup:separator"));
       toast.show({ title: t("backup.restored", { libraries }) });
     } catch (error) {
-      failed(error);
+      // 画师自己取消的：写下的已撤回，卡片留着可以再恢复。
+      if (!isErrorCode(error, "restoreCancelled")) failed(error);
     } finally {
       if (alive.current) setRestoring(null);
     }
@@ -121,7 +123,9 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
         </div>
         <p className="k-task-sub import-report-path">{path}</p>
         <div className="k-task-acts">
-          {choices === undefined ? (
+          {restoring === path ? (
+            <RestoreProgress busyText={t("backup.busy")} onError={failed} />
+          ) : choices === undefined ? (
             <Tip label={t("backup.hint")} side="top">
               <button
                 type="button"
@@ -129,13 +133,9 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
                 disabled={pending}
                 onClick={() => void once(() => choose(path))}
               >
-                <span className="k-label">{restoring === path ? t("backup.busy") : t("backup.restore")}</span>
+                <span className="k-label">{t("backup.restore")}</span>
               </button>
             </Tip>
-          ) : restoring === path ? (
-            <span className="k-task-sub" role="status">
-              {t("backup.busy")}
-            </span>
           ) : (
             choices.map((snapshot) => {
               const at = stampText(snapshot.createdAt);

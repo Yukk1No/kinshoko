@@ -46,7 +46,7 @@ pub use package::{
     PackageExport, PackageExportReport, PackagePreview, PackageProgress, export_backup_package,
 };
 pub use report::*;
-pub use restoring::RestoreSelection;
+pub use restoring::{RestoreControl, RestoreSelection};
 pub use source::{BackupSource, RestoredCopies, restored_copies};
 pub use zipped::{ZippedBackupFolder, is_zipped_backup_folder};
 

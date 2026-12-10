@@ -108,7 +108,7 @@ impl ErrorKind {
                 ClipboardFormatUnavailable, ImportTargetUnavailable, TaggingNoGpu, TaggingGpuUnreliable,
                 TaggingVramShort, TaggingRamShort, TaggingNoModel, TaggingDeviceLost,
             ],
-            Cancelled false => [ImportCancelled, DownloadStopped, FileExportCancelled],
+            Cancelled false => [ImportCancelled, DownloadStopped, FileExportCancelled, RestoreCancelled],
             Io false => [
                 TagDefinitionsNotSaved, Io, Database, Registry, CatalogIo, CatalogStorage, GroupIo,
                 BackupIo, ManifestUnreadable, SnapshotGroupUnreadable, BackupLibraryUnreadable,

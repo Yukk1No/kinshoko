@@ -276,6 +276,7 @@ const metadataByCode = {
   referenceGroupsNotReady: { family: "Unavailable", retryable: true },
   referenceGroupsUnchecked: { family: "Unavailable", retryable: false },
   registry: { family: "Io", retryable: false },
+  restoreCancelled: { family: "Cancelled", retryable: false },
   restoreGroupMismatch: { family: "Validation", retryable: false },
   restoreGroupNeedsLibrary: { family: "Validation", retryable: false },
   restoreJournalDamaged: { family: "Validation", retryable: false },

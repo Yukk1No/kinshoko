@@ -87,6 +87,8 @@ pub struct BackupStatus {
     pub last_report: Option<BackupReport>,
     /// 正在导出备份文件时的进度。
     pub package_export: Option<super::PackageProgress>,
+    /// 正在恢复时原图写了多少。
+    pub restoring: Option<super::PackageProgress>,
 }
 
 /// 执行前给画师看的范围与容量。

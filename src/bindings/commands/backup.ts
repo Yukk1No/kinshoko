@@ -20,6 +20,7 @@ export type BackupCommands = {
   backup_source_snapshots: Command<"app", { source: string }, Array<SnapshotSummary>>;
   backup_status: Command<"app", NoArgs, BackupStatus>;
   cancel_backup_file_export: Command<"app", NoArgs, null>;
+  cancel_restore: Command<"app", NoArgs, null>;
   export_backup_file: Command<"app", { path: string; libraries?: Array<string> | null }, PackageExportReport>;
   open_package: Command<"app", { path: string }, OpenedPackage>;
   pick_backup_file: Command<"app", { save: boolean; fileName?: string | null }, string | null>;
@@ -40,6 +41,7 @@ export const backup = {
   backupSourceSnapshots: call("backup_source_snapshots"),
   backupStatus: call("backup_status"),
   cancelBackupFileExport: call("cancel_backup_file_export"),
+  cancelRestore: call("cancel_restore"),
   exportBackupFile: call("export_backup_file"),
   openPackage: call("open_package"),
   pickBackupFile: call("pick_backup_file"),

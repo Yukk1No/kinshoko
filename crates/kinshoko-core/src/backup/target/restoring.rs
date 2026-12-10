@@ -16,7 +16,17 @@ impl BackupTarget {
         groups: &ReferenceGroups,
         at: Stamp,
     ) -> Result<RestoreReport, BackupError> {
-        restore_from(self, snapshot_id, into, groups, at, None, None, &[])
+        restore_from(
+            self,
+            snapshot_id,
+            into,
+            groups,
+            at,
+            None,
+            None,
+            &[],
+            RestoreControl::unattended(),
+        )
     }
 
     /// Validate against the current complete application definitions before publishing content.
@@ -40,7 +50,27 @@ impl BackupTarget {
             Some(catalog),
             None,
             existing,
+            RestoreControl::unattended(),
         )
+    }
+}
+
+/// 恢复时怎样问画师取消了没有、怎样报告进度。进度按原图字节：恢复的大头是搬原图，
+/// 数据库快照与参考组不计。
+pub struct RestoreControl<'a> {
+    /// 画师取消了。只在原图写完、开始发布之前看：发布开始后一次做完，不留半发布的状态。
+    pub cancelled: &'a dyn Fn() -> bool,
+    /// 写完一张原图后报告；开始写之前先报一次 0。
+    pub progress: &'a dyn Fn(PackageProgress),
+}
+
+impl RestoreControl<'static> {
+    /// 不能取消、不报进度。
+    pub fn unattended() -> Self {
+        RestoreControl {
+            cancelled: &|| false,
+            progress: &|_| {},
+        }
     }
 }
 
@@ -95,7 +125,12 @@ pub(super) fn restore_from(
     catalog: Option<&crate::tag_catalog::CatalogInspection>,
     selection: Option<&RestoreSelection>,
     existing: &[String],
+    control: RestoreControl,
 ) -> Result<RestoreReport, BackupError> {
+    let RestoreControl {
+        cancelled,
+        progress,
+    } = control;
     let _gate = crate::backup::restore::lock();
     crate::backup::restore::recover(groups)?;
     let whole = source.manifest(snapshot_id)?;
@@ -126,6 +161,23 @@ pub(super) fn restore_from(
             name: taken.name.clone(),
         });
     }
+
+    if cancelled() {
+        return Err(BackupError::Cancelled);
+    }
+    let total_bytes: u64 = manifest
+        .libraries
+        .iter()
+        .flat_map(|l| &l.originals)
+        .map(|f| f.size)
+        .sum();
+    let mut done_bytes = 0;
+    progress(PackageProgress {
+        done_bytes,
+        total_bytes,
+    });
+    // 取消从写原图的回调里冒出来时是一个 I/O 错误；记下它，撤回后按取消报告。
+    let stopped = std::cell::Cell::new(false);
 
     fs::create_dir_all(into)?;
     let mut report = RestoreReport {
@@ -214,7 +266,20 @@ pub(super) fn restore_from(
                 &stage,
                 &library_name,
                 &provenance,
-                &mut |file, target| source.fetch_original(file, target),
+                &mut |file, target| {
+                    if cancelled() {
+                        stopped.set(true);
+                        // 不上界面：取消由外层换成 BackupError::Cancelled
+                        return Err(std::io::Error::other("恢复已取消"));
+                    }
+                    source.fetch_original(file, target)?;
+                    done_bytes += file.size;
+                    progress(PackageProgress {
+                        done_bytes,
+                        total_bytes,
+                    });
+                    Ok(())
+                },
             )?;
             mapping.insert(lib.id.clone(), info.id.clone());
             info.root = std::path::absolute(&dest)?;
@@ -243,6 +308,11 @@ pub(super) fn restore_from(
             });
             ready_groups.push(restored);
         }
+        // 发布前最后一次看取消：之后一次做完，不留半发布的状态。
+        if cancelled() {
+            stopped.set(true);
+            return Err(BackupError::Cancelled);
+        }
         // Record every new identity before the first publication. Recovery can undo the
         // exact whole batch even if the process dies between individual filesystem commits.
         batch.prepare(&report.libraries, &ready_groups)?;
@@ -266,6 +336,11 @@ pub(super) fn restore_from(
         Ok(())
     })();
     if let Err(error) = outcome {
+        let error = if stopped.get() {
+            BackupError::Cancelled
+        } else {
+            error
+        };
         if let Err(rollback) = batch.rollback() {
             return Err(RestoreProblem::RollbackIncomplete {
                 cause: Box::new(error),
