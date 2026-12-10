@@ -3,9 +3,10 @@ import { WarnIcon } from "./WarnIcon";
 import { Tip } from "./Tip";
 
 /**
- * 设置与对话框里的一行（设计系统 SettingsList）：图标、名称、右侧控件，没有描述行。
+ * 设置与对话框里的一行（设计系统 SettingsList）：图标、名称、右侧控件，一般没有描述行。
  * `hint` 是名称说不清时的补充：鼠标悬停整行时是提示；键盘聚焦到这一行的控件时显示在名称下方，
- * 并经 `aria-describedby` 读给读屏软件。`meta` 是这一项的当前状态（版本、进度、位置），
+ * 并经 `aria-describedby` 读给读屏软件。`description` 是要一直看得到的说明：常显在名称下方，
+ * 同样挂到控件的 `aria-describedby` 上，不再弹提示。`meta` 是这一项的当前状态（版本、进度、位置），
  * 用 `ink-2` 小字放在控件左边；`warn` 是需要用户处理的问题，仍在名称下方占一行。
  * 设置项改动即生效，不加“保存”按钮。`label` 给整行一个无障碍名称（例如快捷键行按动作名查找）。
  */
@@ -13,6 +14,7 @@ export function SettingsRow({
   icon,
   title,
   hint,
+  description,
   meta,
   warn,
   children,
@@ -23,6 +25,7 @@ export function SettingsRow({
   icon?: ReactNode;
   title: ReactNode;
   hint?: string;
+  description?: string;
   meta?: ReactNode;
   warn?: ReactNode;
   children?: ReactNode;
@@ -32,6 +35,7 @@ export function SettingsRow({
   below?: ReactNode;
 }) {
   const hintId = useId();
+  const note = description ?? hint;
   const row = useRef<HTMLLIElement>(null);
   // 行下方的内容出现时展开、消失时收起（#310）：收起的过渡里仍画着上一次的内容，收完再卸掉。
   const belowOpen = below !== undefined && below !== null && below !== false;
@@ -54,7 +58,7 @@ export function SettingsRow({
   }, [belowOpen]);
   // 控件由调用方给出（开关、下拉、按钮，或行下方的文件输入与按钮）：把补充说明挂到这一行的每个控件上。
   useLayoutEffect(() => {
-    if (!hint) return;
+    if (!note) return;
     const controls =
       row.current?.querySelectorAll<HTMLElement>(
         ":is(.k-set-row-main .k-list-end, .k-set-row-below) :is(button, input, select, textarea, [role='switch'], [tabindex])",
@@ -65,7 +69,7 @@ export function SettingsRow({
     }
   });
   return (
-    <Tip label={hint} focus={false} align="start">
+    <Tip label={description ? undefined : hint} focus={false} align="start">
       <li ref={row} className={`k-list-row k-set-row ${className}`} aria-label={label}>
         <div className="k-set-row-main">
           {icon && (
@@ -75,9 +79,9 @@ export function SettingsRow({
           )}
           <div className="k-list-text">
             <div className="k-list-title">{title}</div>
-            {hint && (
-              <p id={hintId} className="k-description">
-                {hint}
+            {note && (
+              <p id={hintId} className={description ? "k-list-desc" : "k-description"}>
+                {note}
               </p>
             )}
             {warn && (

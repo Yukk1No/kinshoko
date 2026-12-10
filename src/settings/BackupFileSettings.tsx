@@ -102,7 +102,7 @@ export function BackupFileSettings() {
         <SettingsRow
           icon={<Archive size={16} strokeWidth={1.75} trigger="none" />}
           title={t("backup")}
-          hint={t("backupHint")}
+          description={t("backupHint")}
           below={
             leftOut.length > 0 ? (
               <ul className="backup-uncovered" aria-label={t("leftOut")}>
@@ -113,11 +113,12 @@ export function BackupFileSettings() {
             ) : undefined
           }
           meta={
-            progress !== null ? (
+            // 总量算出来之前显示“正在准备…”，不闪“0 B / 0 B”。
+            progress !== null && progress.totalBytes > 0 ? (
               <span role="status">
                 {t("writing", { done: formatBytes(progress.doneBytes), total: formatBytes(progress.totalBytes) })}
               </span>
-            ) : starting ? (
+            ) : exporting ? (
               <span role="status">{t("preparing")}</span>
             ) : undefined
           }
@@ -135,7 +136,7 @@ export function BackupFileSettings() {
         <SettingsRow
           icon={<RotateCcw size={16} strokeWidth={1.75} trigger="none" />}
           title={t("restoreTitle")}
-          hint={t("restoreHint")}
+          description={t("restoreHint")}
           className="backup-restore"
           below={folder.view}
         >

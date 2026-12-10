@@ -49,6 +49,22 @@ it("图库标题：右键与 ⋯ 是同一组菜单项；未连接时多出“�
   expect(enabled(off, "新建文件夹")).toBe(false);
 });
 
+it("图库标题：导出图库成功是成功提示，不走出错的消息", async () => {
+  onMessage.mockClear();
+  answers["share_export_preview"] = { libraryName: "人物参考", imageCount: 3, totalBytes: 1024, skippedSections: [] };
+  answers["pick_share_export_path"] = "D:\人物参考.ksk";
+  await show({ kind: "all" });
+  const head = within(section("A")).getByRole("button", { name: "人物参考（3 张）" });
+  fireEvent.click(within(await openOn(head, "人物参考 的操作")).getByRole("menuitem", { name: "导出图库…" }));
+  const dialog = await screen.findByRole("dialog", { name: "导出图库" });
+  const choose = () => within(dialog).getByRole("button", { name: "选择位置…" });
+  await waitFor(() => expect((choose() as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(choose());
+  const done = await screen.findByText("图库已导出");
+  expect(done.closest(".k-toast")?.getAttribute("data-tone")).toBe("success");
+  expect(onMessage).not.toHaveBeenCalled();
+});
+
 it("图库标题：在资源管理器中显示、重新连接与从列表移除", async () => {
   const offline = forest();
   offline.providers[1].registration.unavailable = { code: "system", detail: "未连接" };

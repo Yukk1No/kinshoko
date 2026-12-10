@@ -53,7 +53,7 @@ export default {
     check: "原图 {{originals, number}} 张已核对，参考组 {{groups, number}} 个已核对",
     consistent: "一致。",
     checked: "已核对。",
-    restored: "恢复出的图库：{{libraries}}（可从图库菜单打开）；参考组：{{groups}}",
+    restored: "恢复出的图库：{{libraries}}；参考组：{{groups}}",
   },
   /** 备份文件：存成一个文件、从文件或文件夹恢复（`src/settings/BackupFileSettings.tsx`、`src/backup/BackupFileRestore.tsx`）。 */
   file: {

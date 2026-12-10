@@ -371,7 +371,8 @@ export function WorkspacePane({
           onClose={() => setExporting(null)}
           onDone={(message) => {
             setExporting(null);
-            onMessage?.(message);
+            // onMessage 是出错的提示通道；导出成功用成功提示。
+            toast.show({ title: message, tone: "success" });
           }}
         />
       )}

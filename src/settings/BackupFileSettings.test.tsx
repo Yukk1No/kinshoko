@@ -55,6 +55,11 @@ describe("备份文件", () => {
     expect(fake.calls("export_backup_file")[0]?.args).toEqual({ path: "E:/Kinshoko 备份.ksk", libraries: ["A"] });
     expect(fake.calls("pick_backup_file")[0]?.args.fileName).toMatch(/^Kinshoko 备份 \d{4}-\d{2}-\d{2}$/);
 
+    // 总量算出来之前一直是“正在准备…”，不闪“0 B / 0 B”。
+    expect(await screen.findByText("正在准备…")).toBeTruthy();
+    await act(() => emit("backup-status", { ...empty, packageExport: { doneBytes: 0, totalBytes: 0 } }));
+    expect(screen.getByText("正在准备…")).toBeTruthy();
+    expect(screen.queryByText(/正在写入/)).toBeNull();
     await act(() =>
       emit("backup-status", { ...empty, packageExport: { doneBytes: 1024 * 1024, totalBytes: 3 * 1024 * 1024 } }),
     );
@@ -68,6 +73,24 @@ describe("备份文件", () => {
     });
     expect(await screen.findByText("备份文件已保存（3 MB）")).toBeTruthy();
     expect(screen.getByRole("button", { name: "存为文件" })).toBeTruthy();
+  });
+
+  it("备份与恢复图库两行的说明常显在名称下方，不放进悬停提示", async () => {
+    backend({ backup_status: empty });
+    render(
+      <ToastProvider>
+        <BackupFileSettings />
+      </ToastProvider>,
+    );
+    for (const [row, text] of [
+      ["存为文件", "图库、参考组和偏好设置存成一个文件"],
+      ["选文件", "恢复为新图库，不覆盖现有"],
+    ]) {
+      const button = await screen.findByRole("button", { name: row });
+      const note = within(button.closest("li") as HTMLElement).getByText(text);
+      expect(note.className).toBe("k-list-desc");
+      expect(button.getAttribute("aria-describedby")).toContain(note.id);
+    }
   });
 
   it("全选时按“全部”存，连同只有截图的参考组；有图库读不了时按名单存", async () => {

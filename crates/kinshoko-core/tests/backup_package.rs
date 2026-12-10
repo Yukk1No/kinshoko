@@ -287,6 +287,35 @@ fn only_the_chosen_libraries_and_groups_are_restored_and_can_be_renamed() {
 }
 
 #[test]
+fn a_restored_library_folder_is_named_like_the_library() {
+    let device = Device::new();
+    device.curate();
+    let out = tempfile::tempdir().unwrap();
+    let file = out.path().join("备份.ksk");
+    export(&device, &file, VolumeLimits::default()).unwrap();
+    let source = BackupSource::open(&file).unwrap();
+    let snapshot = source.snapshots().unwrap().remove(0);
+    let target = tempfile::tempdir().unwrap();
+    let groups = ReferenceGroups::open(&target.path().join("reference-groups")).unwrap();
+    let into = target.path().join("图库");
+    let all = RestoreSelection {
+        libraries: snapshot.libraries.iter().map(|l| l.id.clone()).collect(),
+        groups: snapshot.groups.iter().map(|g| g.id.clone()).collect(),
+        names: Default::default(),
+    };
+    // 没改名时文件夹名与图库名相同；再恢复一次，重名的文件夹按现有规则编号。
+    for (hour, suffix) in [(1, ""), (2, " 2")] {
+        let report = source
+            .restore_selected(&snapshot.id, &into, &groups, at(1, hour), None, &all)
+            .unwrap();
+        for restored in &report.libraries {
+            let folder = restored.library.root.file_name().unwrap().to_string_lossy();
+            assert_eq!(folder, format!("{}{suffix}", restored.library.name));
+        }
+    }
+}
+
+#[test]
 fn an_unreadable_group_left_out_of_the_export_is_reported() {
     let device = Device::new();
     device.curate();

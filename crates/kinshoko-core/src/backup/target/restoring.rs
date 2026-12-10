@@ -174,9 +174,8 @@ pub(super) fn restore_from(
                 .filter(|n| !n.is_empty());
             let dir_name = |n: Option<usize>| match chosen {
                 Some(name) => crate::written_names::chosen_library_dir(name, n),
-                None => {
-                    crate::written_names::restored_library_dir(lang, &lib.name, &at.local_date(), n)
-                }
+                // 与图库名一致：恢复出的图库在侧栏与磁盘上叫同一个名字。
+                None => crate::written_names::restored_library_dir(lang, &lib.name, n),
             };
             let library_name = chosen.map_or_else(
                 || crate::written_names::restored_library_name(lang, &lib.name),

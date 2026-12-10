@@ -58,9 +58,9 @@ fn collision_restores_preserve_library_prefix_and_complete_suffix() {
     for lang in [interface_lang::ZH_CN, interface_lang::EN] {
         for (i, folder) in restored_names(&name, lang).iter().enumerate() {
             let suffix = if lang == interface_lang::EN {
-                format!(" (restored {})", at(1, 1).local_date())
+                " (restored)".to_string()
             } else {
-                format!("\u{ff08}\u{6062}\u{590d} {}\u{ff09}", at(1, 1).local_date())
+                "\u{ff08}\u{6062}\u{590d}\u{ff09}".to_string()
             };
             let suffix = if i == 0 {
                 suffix
@@ -81,9 +81,9 @@ fn windows_cjk_restore_keeps_names_that_fit_utf16() {
     for lang in [interface_lang::ZH_CN, interface_lang::EN] {
         for (i, folder) in restored_names(&name, lang).iter().enumerate() {
             let suffix = if lang == interface_lang::EN {
-                format!(" (restored {})", at(1, 1).local_date())
+                " (restored)".to_string()
             } else {
-                format!("\u{ff08}\u{6062}\u{590d} {}\u{ff09}", at(1, 1).local_date())
+                "\u{ff08}\u{6062}\u{590d}\u{ff09}".to_string()
             };
             let expected = if i == 0 {
                 format!("{name}{suffix}")

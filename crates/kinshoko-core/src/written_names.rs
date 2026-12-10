@@ -23,13 +23,10 @@ fn english(lang: &str) -> bool {
     lang == interface_lang::EN
 }
 
-/// 从备份恢复出的资料库的文件夹名；`n` 是同名时附加的序号。
-pub(crate) fn restored_library_dir(lang: &str, name: &str, date: &str, n: Option<usize>) -> String {
-    let mut suffix = if english(lang) {
-        format!(" (restored {date})")
-    } else {
-        format!("（恢复 {date}）")
-    };
+/// 从备份恢复出的资料库的文件夹名：与 [`restored_library_name`] 相同，`n` 是同名时附加的序号。
+/// 太长时截原名，保留“（恢复）”与序号。
+pub(crate) fn restored_library_dir(lang: &str, name: &str, n: Option<usize>) -> String {
+    let mut suffix = restored_suffix(lang).to_owned();
     if let Some(n) = n {
         suffix.push_str(&format!(" {n}"));
     }
@@ -81,13 +78,17 @@ fn fit_dir_name(name: &str, suffix: &str) -> String {
     format!("{name}{suffix}")
 }
 
+fn restored_suffix(lang: &str) -> &'static str {
+    if english(lang) {
+        " (restored)"
+    } else {
+        "（恢复）"
+    }
+}
+
 /// 从备份恢复出的资料库的名称。
 pub(crate) fn restored_library_name(lang: &str, name: &str) -> String {
-    if english(lang) {
-        format!("{name} (restored)")
-    } else {
-        format!("{name}（恢复）")
-    }
+    format!("{name}{}", restored_suffix(lang))
 }
 
 /// 暂存的剪贴板图片的文件名；`attempt` 是同一时刻重名时附加的序号。
@@ -153,35 +154,34 @@ mod tests {
 
     #[test]
     fn restored_directories_fit_the_platform_path_segment_limit() {
-        let date = "2026-11-20";
         for lang in [EN, ZH_CN] {
             for n in [None, Some(2), Some(usize::MAX)] {
-                let suffix = restored_library_dir(lang, "", date, n);
+                let suffix = restored_library_dir(lang, "", n);
                 for name in [
                     "a".repeat(250),
                     "\u{5e93}".repeat(250),
                     "\u{1f3a8}".repeat(200),
                 ] {
-                    let folder = restored_library_dir(lang, &name, date, n);
+                    let folder = restored_library_dir(lang, &name, n);
                     assert!(dir_name_units(&folder) <= MAX_DIR_NAME_UNITS);
                     assert!(folder.ends_with(&suffix));
                     assert!(name.starts_with(folder.strip_suffix(&suffix).unwrap()));
                     let fitting = "\u{5e93}".repeat(70);
                     assert_eq!(
-                        restored_library_dir(lang, &fitting, date, n),
+                        restored_library_dir(lang, &fitting, n),
                         format!("{fitting}{suffix}")
                     );
                 }
-                let short = restored_library_dir(lang, "Main", date, n);
+                let short = restored_library_dir(lang, "Main", n);
                 assert_eq!(short, format!("Main{suffix}"));
-                assert_eq!(restored_library_dir(lang, "", date, n), suffix);
+                assert_eq!(restored_library_dir(lang, "", n), suffix);
                 let spaced = format!(
                     "{} {}",
                     "a".repeat(MAX_DIR_NAME_UNITS - dir_name_units(&suffix) - 1),
                     "b".repeat(30)
                 );
                 assert_eq!(
-                    restored_library_dir(lang, &spaced, date, n),
+                    restored_library_dir(lang, &spaced, n),
                     format!(
                         "{}{suffix}",
                         "a".repeat(MAX_DIR_NAME_UNITS - dir_name_units(&suffix) - 1)
@@ -215,14 +215,12 @@ mod tests {
 
     #[test]
     fn names_follow_the_interface_language_at_write_time() {
+        assert_eq!(restored_library_dir(ZH_CN, "主库", None), "主库（恢复）");
         assert_eq!(
-            restored_library_dir(ZH_CN, "主库", "2026-11-01", None),
-            "主库（恢复 2026-11-01）"
+            restored_library_dir(EN, "Main", Some(2)),
+            "Main (restored) 2"
         );
-        assert_eq!(
-            restored_library_dir(EN, "Main", "2026-11-01", Some(2)),
-            "Main (restored 2026-11-01) 2"
-        );
+        assert_eq!(restored_library_name(ZH_CN, "主库"), "主库（恢复）");
         assert_eq!(restored_library_name(EN, "Main"), "Main (restored)");
         assert_eq!(preset_group_names(ZH_CN), ["发色", "瞳色"]);
         assert_eq!(preset_group_names(EN), ["Hair color", "Eye color"]);
