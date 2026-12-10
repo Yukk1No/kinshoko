@@ -45,6 +45,7 @@
 | 危险确认 | `AlertDialog`（`src/ui/DialogShell.tsx`） |
 | 对话框里会变高的内容 | `DialogHeight`、`DialogSwap`（`src/ui/DialogHeight.tsx`） |
 | 开关项 | `Switch` |
+| 勾选项、勾选列表 | `CheckItem`、`CheckList`，见 [checkbox.md](checkbox.md) |
 | 范围、来源切换 | `ToggleGroup`（`src/ui/Segmented.tsx`） |
 | 详情面板的属性表 | `dl` |
 | 下拉选择 | `Select`；挑标签用 `Combobox` |

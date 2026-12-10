@@ -17,6 +17,7 @@ import { SettingsRow, StatusPill } from "../ui/SettingsList";
 import { currentName } from "../tags/catalogName";
 import { sourceLanguages } from "../tags/languages";
 import { Select } from "../ui/Select";
+import { CheckItem } from "../ui/Checkbox";
 import { Combobox } from "../ui/Combobox";
 import { useUiLang } from "../i18n";
 import { externalOptions } from "./EagleTagStep";
@@ -129,18 +130,12 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
             placeholder={t("names.filterPlaceholder")}
           />
         </label>
-        <label className="k-check">
-          <input
-            type="checkbox"
-            checked={preferencesOnly}
-            onChange={(event) => setPreferencesOnly(event.target.checked)}
-          />
+        <CheckItem checked={preferencesOnly} onCheckedChange={setPreferencesOnly}>
           {t("names.renamedOnly")}
-        </label>
-        <label className="k-check">
-          <input type="checkbox" checked={unmappedOnly} onChange={(event) => setUnmappedOnly(event.target.checked)} />
+        </CheckItem>
+        <CheckItem checked={unmappedOnly} onCheckedChange={setUnmappedOnly}>
           {t("names.unmappedOnly")}
-        </label>
+        </CheckItem>
         <label className="k-lang">
           {t("names.langShort")}
           <input
