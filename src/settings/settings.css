@@ -664,6 +664,33 @@ section + section {
   display: grid;
   gap: 6px;
 }
+/* 上次备份行的提醒：失败与没备份上的图库各占一行。 */
+.k-settings .is-warn > :not(.k-warn-icon) + .backup-missed {
+  display: block;
+}
+/* 各图库能恢复到哪天：名称与日期两列，放在日期列表上面。 */
+.k-settings .backup-points {
+  margin: 6px 0 12px;
+  font-size: 13px;
+}
+.k-settings .backup-points p {
+  margin: 0 0 4px;
+  color: var(--ink-2);
+}
+.k-settings .backup-points ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 4px 16px;
+}
+.k-settings .backup-points li {
+  display: contents;
+}
+.k-settings .backup-skipped {
+  color: var(--warn);
+}
 .k-settings .backup-snapshots li {
   display: flex;
   flex-wrap: wrap;

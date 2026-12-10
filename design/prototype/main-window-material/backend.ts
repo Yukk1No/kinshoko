@@ -87,7 +87,7 @@ function moveFolder(libraryId: string, folderId: string, parent: string | null, 
   return null;
 }
 
-const replies: Record<string, Reply> = {
+export const replies: Record<string, Reply> = {
   move_folder: (args) => moveFolder(args.libraryId as string, args.folderId as string, args.parent as string | null, args.position as number),
   app_info: () => ({ productName: "Kinshoko", version: "原型" }),
   open_last_library: () => libraries[0],

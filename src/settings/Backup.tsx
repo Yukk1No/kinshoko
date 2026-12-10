@@ -23,14 +23,17 @@ import { Select } from "../ui/Select";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
 import { formatBytes } from "../i18n/format";
-import { storedReasonText } from "../ipc/commandError";
+import { isErrorCode, storedReasonText } from "../ipc/commandError";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 import {
   BACKUP_STATUS_KEY,
   backupPreviewKey as previewKey,
   backupPreviewMirror,
+  backupSnapshotsKey,
+  backupSnapshotsMirror,
   backupStatusMirror,
 } from "../state/settings";
+import { missedLibraries } from "./restorePoints";
 import { stampText, useSnapshotRestore } from "./SnapshotRestore";
 
 export { RestoreResult, stampText } from "./SnapshotRestore";
@@ -79,6 +82,12 @@ export function BackupSettings() {
   const isRunning = status?.running != null;
   const queryKey = previewKey(selection, target);
   const preview = useBackendMirror(backupPreviewMirror, queryKey, selection !== null && !isRunning);
+  const snapshots = useBackendMirror(
+    backupSnapshotsMirror,
+    backupSnapshotsKey(target ?? "", status?.plan.lastSnapshot ?? null),
+    target !== null && status?.plan.lastSnapshot != null,
+  );
+  const missed = snapshots.value === null ? [] : missedLibraries(snapshots.value);
   /** 上一份已接受的估计，只用于新估计未回时按弱化样式留住布局；乱序交付由镜像处理。 */
   const [previewCache, setPreviewCache] = useState<PreviewResult | null>(null);
   useEffect(() => {
@@ -231,14 +240,30 @@ export function BackupSettings() {
             )
           }
           warn={
-            plan.lastFailure !== null && (
-              <span role="alert">
-                {t("failed", { at: stampText(plan.lastFailure.at), reason: storedReasonText(plan.lastFailure.reason) })}
-              </span>
+            (plan.lastFailure !== null || missed.length > 0) && (
+              <>
+                {plan.lastFailure !== null && (
+                  <span role="alert">
+                    {t("failed", {
+                      at: stampText(plan.lastFailure.at),
+                      reason: storedReasonText(plan.lastFailure.reason),
+                    })}
+                  </span>
+                )}
+                {missed.map(({ library, at, reason }) => (
+                  <span key={library.id} className="backup-missed">
+                    {t(at === null ? "missedNever" : "missed", {
+                      library: library.name,
+                      at: at === null ? undefined : stampText(at),
+                      why: t(isErrorCode(reason, "libraryUnavailable") ? "missedUnplugged" : "missedUnreadable"),
+                    })}
+                  </span>
+                ))}
+              </>
             )
           }
         >
-          {plan.lastFailure === null && plan.lastSuccess !== null && running === null && (
+          {plan.lastFailure === null && missed.length === 0 && plan.lastSuccess !== null && running === null && (
             <StatusPill tone="ok" icon={<CircleCheck size={12} strokeWidth={2} trigger="none" aria-hidden="true" />}>
               {t("done")}
             </StatusPill>

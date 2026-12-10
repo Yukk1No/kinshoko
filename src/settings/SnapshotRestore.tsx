@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
@@ -9,6 +9,7 @@ import { describeCommandError } from "../ipc/commandError";
 import { formatMoment } from "../i18n/format";
 import { i18n } from "../i18n/instance";
 import { StatusPill } from "../ui/SettingsList";
+import { restorePoints } from "./restorePoints";
 
 /** 日期时间，按记录时的时区偏移，例如“10月5日 08:00”；不在今年时带年份。 */
 export function stampText(s: Stamp): string {
@@ -69,6 +70,7 @@ export function useSnapshotRestore(onError: (error: unknown) => void): {
   const view = shown && (
     <>
       {snapshots !== null && snapshots.length === 0 && <p className="k-description is-spaced">{t("empty")}</p>}
+      {snapshots !== null && <RestorePoints snapshots={snapshots} />}
       {snapshots !== null && snapshots.length > 0 && source !== null && (
         <ul className="backup-snapshots" aria-label={t("dates")}>
           {snapshots.map((s) => (
@@ -87,6 +89,15 @@ export function useSnapshotRestore(onError: (error: unknown) => void): {
                   libraries: s.libraries.map((l) => l.name).join(i18n.t("backup:separator")) || i18n.t("backup:none"),
                   count: s.groups.length,
                 })}
+                {s.skipped.length > 0 && (
+                  <span className="backup-skipped">
+                    {t("skipped", {
+                      libraries: s.skipped
+                        .map(({ library }) => t("skippedName", { name: library.name }))
+                        .join(i18n.t("backup:separator")),
+                    })}
+                  </span>
+                )}
               </span>
             </li>
           ))}
@@ -97,6 +108,27 @@ export function useSnapshotRestore(onError: (error: unknown) => void): {
     </>
   );
   return { open, busy, view };
+}
+
+/** 有图库没跟上最近一份备份时，按图库列出各自能恢复到哪天。 */
+function RestorePoints({ snapshots }: { snapshots: SnapshotSummary[] }) {
+  const { t } = useTranslation("backup", { keyPrefix: "restore" });
+  const titleId = useId();
+  const points = restorePoints(snapshots);
+  if (points.length === 0) return null;
+  return (
+    <div className="backup-points">
+      <p id={titleId}>{t("points")}</p>
+      <ul aria-labelledby={titleId}>
+        {points.map(({ library, at }) => (
+          <li key={library.id}>
+            <span>{library.name}</span>
+            <span>{at === null ? t("pointNever") : stampText(at)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 export function RestoreResult({ report }: { report: RestoreReport }) {

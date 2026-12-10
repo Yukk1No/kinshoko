@@ -334,6 +334,68 @@ describe("设置：备份", () => {
   });
 });
 
+describe("图库所在的硬盘没插时", () => {
+  const day = 86_400_000;
+  const unplugged: { reason: CommandError } = {
+    reason: { code: "libraryUnavailable", root: "F:\\旧库", reason: { code: "io", detail: "找不到路径" } },
+  };
+  const old = { id: "B", name: "旧库" };
+  const main = { id: "A", name: "主库" };
+  const snapshot = (
+    id: string,
+    daysAgo: number,
+    libraries: { id: string; name: string }[],
+    skipped: (typeof old)[] = [],
+  ) =>
+    ({
+      id,
+      createdAt: { ...at, unixMs: at.unixMs - daysAgo * day },
+      libraries,
+      groups: [],
+      skipped: skipped.map((library) => ({ library, ...unplugged })),
+    }) satisfies SnapshotSummary;
+  const history = [snapshot("s0", 0, [main], [old]), snapshot("s1", 1, [main], [old]), snapshot("s2", 2, [main, old])];
+
+  it("上次备份跳过的图库写出它还能恢复到哪天", async () => {
+    backend({ backup_status: withTarget, backup_preview: narrowed, backup_snapshots: history });
+    render(<BackupSettings />);
+    expect(await screen.findByText("「旧库」没备份上（所在硬盘没接上），能恢复到 10月3日 08:00")).toBeTruthy();
+    expect(screen.queryByText(/「主库」没备份上/)).toBeNull();
+    expect(screen.queryByText("已备份")).toBeNull();
+  });
+
+  it("从没备份上的图库写还没有能恢复的备份", async () => {
+    backend({
+      backup_status: withTarget,
+      backup_preview: narrowed,
+      backup_snapshots: [snapshot("s0", 0, [main], [old])],
+    });
+    render(<BackupSettings />);
+    expect(await screen.findByText("「旧库」没备份上（所在硬盘没接上），还没有能恢复的备份")).toBeTruthy();
+  });
+
+  it("都备份上时不多显示", async () => {
+    const fake = backend({ backup_status: withTarget, backup_preview: narrowed, backup_snapshots: [history[2]] });
+    render(<BackupSettings />);
+    await waitFor(() => expect(fake.calls("backup_snapshots").length).toBe(1));
+    expect(screen.queryByText(/没备份上/)).toBeNull();
+  });
+
+  it("历史里列出每个图库能恢复到哪天，每个日期写出跳过的图库", async () => {
+    backend({ backup_status: withTarget, backup_preview: narrowed, backup_snapshots: history });
+    render(<BackupSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "历史" }));
+    const points = await screen.findByRole("list", { name: "各图库能恢复到" });
+    expect(within(points).getByText("主库").closest("li")?.textContent).toContain("10月5日 08:00");
+    expect(within(points).getByText("旧库").closest("li")?.textContent).toContain("10月3日 08:00");
+    const dates = screen.getByRole("list", { name: "备份日期" });
+    const newest = within(dates).getByRole("button", { name: "恢复 10月5日 08:00 的备份" }).closest("li");
+    expect(newest?.textContent).toContain("跳过「旧库」");
+    const full = within(dates).getByRole("button", { name: "恢复 10月3日 08:00 的备份" }).closest("li");
+    expect(full?.textContent).not.toContain("跳过");
+  });
+});
+
 describe("备份提醒", () => {
   it("启动时上次备份和轻提示都只显示磁盘写满的原图合计", async () => {
     backend({
