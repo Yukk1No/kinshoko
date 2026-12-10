@@ -533,6 +533,120 @@
   transform: translateX(12px);
 }
 
+/* ---- Checkbox and check list (design/ui-system/checkbox.md) ---- */
+/* 空框是纸上压下去的一个小槽，一圈 --ink-3 让框边过 3:1；勾上是强调色的实面，勾用 --on-accent。 */
+.k-checkbox {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-xs);
+  background: var(--well-floor);
+  box-shadow:
+    inset 0 0 0 1px var(--ink-3),
+    var(--well-inset);
+  color: var(--on-accent);
+  cursor: pointer;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease),
+    scale var(--t-fast) var(--ease);
+}
+.k-check-label:hover .k-checkbox:not([data-checked], [data-indeterminate], [data-disabled]),
+.k-checkbox:hover:not([data-checked], [data-indeterminate], [data-disabled]) {
+  box-shadow:
+    inset 0 0 0 1px var(--ink-2),
+    var(--well-inset-hover);
+}
+/* 日间樱色贴着纸只有 2.9:1：内圈压一线深樱让框边过 3:1，顶上一线高光是实面的质感。 */
+.k-checkbox:is([data-checked], [data-indeterminate]) {
+  background: var(--accent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent-strong) 45%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--on-solid) 24%, transparent),
+    var(--shadow-raise);
+}
+.k-check-label:active .k-checkbox:not([data-disabled]),
+.k-checkbox:active:not([data-disabled]) {
+  scale: 0.9;
+}
+.k-checkbox[data-disabled] {
+  cursor: default;
+}
+.k-checkbox-mark {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+}
+/* 勾上时勾从左往右画出来；取消时整个勾淡出，淡完才收回裁切，不倒着擦掉。 */
+.k-checkbox-mark > svg {
+  opacity: 0;
+  clip-path: inset(0 100% 0 0);
+  transition:
+    opacity var(--t-fast) var(--ease),
+    clip-path var(--t-fast) step-end;
+}
+.k-checkbox-mark:is([data-checked], [data-indeterminate]) > svg {
+  opacity: 1;
+  clip-path: inset(0);
+  transition: clip-path var(--t) var(--ease);
+}
+/* 一项：方框加文字，整段文字都能点；方框对齐第一行。下面一行与文字左对齐。 */
+.k-check-item {
+  min-width: 0;
+}
+.k-check-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--h);
+  padding-block: 6px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.k-check-label > .k-checkbox {
+  margin-top: 2px;
+}
+.k-check-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.k-check-item[data-disabled] > .k-check-label {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+.k-check-below {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  margin-top: -4px;
+  padding: 0 0 6px 24px;
+}
+.k-check-below > .k-input {
+  flex: 1;
+}
+.k-checklist {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.k-checklist > legend.k-section-label {
+  padding: 0 0 2px;
+}
+
 /* ---- Segmented switch ---- */
 /* slot 12, padding 4, item 8: concentric */
 .k-seg {
@@ -608,16 +722,4 @@
 .k-link:disabled {
   opacity: var(--disabled-opacity);
   cursor: default;
-}
-.k-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink-2);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.k-check input {
-  accent-color: var(--accent-strong);
-  margin: 0;
 }

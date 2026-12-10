@@ -40,31 +40,31 @@ describe("设置：备份", () => {
           }),
       });
       render(<BackupSettings />);
-      const a = await screen.findByRole<HTMLInputElement>("checkbox", { name: "主库" });
-      const b = screen.getByRole<HTMLInputElement>("checkbox", { name: "旧库" });
+      const a = await screen.findByRole("checkbox", { name: "主库" });
+      const b = screen.getByRole("checkbox", { name: "旧库" });
       fireEvent.click(a);
       await waitFor(() => expect(saves).toHaveLength(1));
       fireEvent.click(b);
-      expect(a.checked).toBe(true);
-      expect(b.checked).toBe(true);
+      expect(a.getAttribute("aria-checked")).toBe("true");
+      expect(b.getAttribute("aria-checked")).toBe("true");
       if (startRequested) fireEvent.click(screen.getByRole("button", { name: "备份" }));
       await act(() => emit("backup-status", initial));
       expect(saves).toHaveLength(1);
       expect(fake.calls("start_backup")).toHaveLength(0);
-      expect(a.checked).toBe(true);
-      expect(b.checked).toBe(true);
+      expect(a.getAttribute("aria-checked")).toBe("true");
+      expect(b.getAttribute("aria-checked")).toBe("true");
       await act(async () => saves[0]());
       await waitFor(() => expect(saves).toHaveLength(2));
       expect(fake.calls("start_backup")).toHaveLength(0);
-      expect(a.checked).toBe(true);
-      expect(b.checked).toBe(true);
+      expect(a.getAttribute("aria-checked")).toBe("true");
+      expect(b.getAttribute("aria-checked")).toBe("true");
       await act(async () => saves[1]());
       if (startRequested) await waitFor(() => expect(fake.calls("start_backup")).toHaveLength(1));
       expect(fake.calls("set_backup_selection").at(-1)?.args).toEqual({
         selection: { kind: "libraries", ids: ["A", "B"], includeLinked: true },
       });
-      expect(a.checked).toBe(true);
-      expect(b.checked).toBe(true);
+      expect(a.getAttribute("aria-checked")).toBe("true");
+      expect(b.getAttribute("aria-checked")).toBe("true");
     },
   );
 
@@ -81,21 +81,21 @@ describe("设置：备份", () => {
       },
     });
     render(<BackupSettings />);
-    const a = await screen.findByRole<HTMLInputElement>("checkbox", { name: "主库" });
+    const a = await screen.findByRole("checkbox", { name: "主库" });
     fireEvent.click(a);
     await screen.findByRole("alert");
-    expect(a.checked).toBe(false);
+    expect(a.getAttribute("aria-checked")).toBe("false");
     fake.on("set_backup_selection", (args) => ({ ...initial, plan: { ...initial.plan, selection: args.selection } }));
     fireEvent.click(a);
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-    expect(a.checked).toBe(true);
+    expect(a.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(a);
     await waitFor(() =>
       expect(fake.calls("set_backup_selection").at(-1)?.args).toEqual({
         selection: { kind: "libraries", ids: [], includeLinked: true },
       }),
     );
-    expect(a.checked).toBe(false);
+    expect(a.getAttribute("aria-checked")).toBe("false");
   });
 
   it.each([
@@ -213,7 +213,7 @@ describe("设置：备份", () => {
     await chooseOption(await screen.findByRole("combobox", { name: "备份范围" }), "所选图库");
     const main = await screen.findByRole("checkbox", { name: "主库" });
     fireEvent.click(main);
-    await waitFor(() => expect((main as HTMLInputElement).checked).toBe(true));
+    await waitFor(() => expect(main.getAttribute("aria-checked")).toBe("true"));
     fireEvent.click(screen.getByRole("checkbox", { name: "带上参考组引用的图库" }));
     await waitFor(() =>
       expect(fake.calls("set_backup_selection").at(-1)?.args).toEqual({

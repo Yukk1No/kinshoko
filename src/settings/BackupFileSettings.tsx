@@ -16,6 +16,7 @@ import {
 import { isErrorCode } from "../ipc/commandError";
 import { formatBytes } from "../i18n/format";
 import { chooseBackupFile } from "../backup/kinshokoFile";
+import { CheckItem, CheckList } from "../ui/Checkbox";
 import { DialogShell } from "../ui/DialogShell";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
 import { useToast } from "../ui/Toast";
@@ -216,33 +217,29 @@ function LibraryChooser({
         </>
       }
     >
-      <fieldset className="backup-file-set">
-        <legend className="sr-only">{t("chooseLibraries")}</legend>
+      <CheckList label={t("chooseLibraries")} hideLabel>
         {libraries.map(({ library }) => (
-          <label key={library.id} className="k-check">
-            <input
-              type="checkbox"
-              checked={chosen.has(library.id)}
-              onChange={(e) => {
-                const on = e.currentTarget.checked;
-                setChosen((set) => {
-                  const next = new Set(set);
-                  if (on) next.add(library.id);
-                  else next.delete(library.id);
-                  return next;
-                });
-              }}
-            />
+          <CheckItem
+            key={library.id}
+            checked={chosen.has(library.id)}
+            onCheckedChange={(on) =>
+              setChosen((set) => {
+                const next = new Set(set);
+                if (on) next.add(library.id);
+                else next.delete(library.id);
+                return next;
+              })
+            }
+          >
             {library.name}
-          </label>
+          </CheckItem>
         ))}
         {unavailable.map(({ library, unavailable: why }) => (
-          <label key={library.id} className="k-check">
-            <input type="checkbox" checked={false} disabled />
+          <CheckItem key={library.id} checked={false} disabled onCheckedChange={() => {}}>
             {t("unavailable", { library: library.name, reason: errorText(why) })}
-          </label>
+          </CheckItem>
         ))}
-      </fieldset>
+      </CheckList>
     </DialogShell>
   );
 }

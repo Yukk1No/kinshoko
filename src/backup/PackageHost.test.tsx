@@ -72,7 +72,7 @@ describe("打开 Kinshoko 文件", () => {
     fireEvent.click(await screen.findByRole("button", { name: "取消" }));
     await waitFor(() => expect(shown()).toBe("E:/另一份.ksk"));
     expect(fake.calls("open_package").at(-1)?.args.path).toBe("E:/另一份.ksk");
-    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "随这份备份恢复" }).checked).toBe(false);
+    expect(screen.getByRole("checkbox", { name: "随这份备份恢复" }).getAttribute("aria-checked")).toBe("false");
     fireEvent.click(await screen.findByRole("button", { name: "取消" }));
     await waitFor(() => expect(shown()).toBe(""));
   });

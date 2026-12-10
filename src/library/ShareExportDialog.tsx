@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogShell } from "../ui/DialogShell";
+import { CheckItem, CheckList } from "../ui/Checkbox";
 import { formatBytes, percentOf } from "../i18n/format";
 import { errorText, isErrorCode } from "../ipc/commandError";
 import {
@@ -134,21 +135,14 @@ export function ShareExportDialog({
           </p>
         </div>
       </div>
-      <fieldset className="k-fieldset" disabled={busy || !preview}>
-        <legend className="k-section-label">{t("include")}</legend>
-        <label className="k-choice-row">
-          <input type="checkbox" checked={includeNotes} onChange={(e) => setIncludeNotes(e.target.checked)} />
-          <span>{t("notes")}</span>
-        </label>
-        <label className="k-choice-row">
-          <input
-            type="checkbox"
-            checked={includeSourceLinks}
-            onChange={(e) => setIncludeSourceLinks(e.target.checked)}
-          />
-          <span>{t("sourceLinks")}</span>
-        </label>
-      </fieldset>
+      <CheckList label={t("include")} disabled={busy || !preview}>
+        <CheckItem checked={includeNotes} onCheckedChange={setIncludeNotes}>
+          {t("notes")}
+        </CheckItem>
+        <CheckItem checked={includeSourceLinks} onCheckedChange={setIncludeSourceLinks}>
+          {t("sourceLinks")}
+        </CheckItem>
+      </CheckList>
       {busy && (
         <div className="k-field" role="group" aria-label={t("progress")}>
           <progress

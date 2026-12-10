@@ -34,24 +34,22 @@
 | --- | --- |
 | 侧栏标题“图库 ＋” | `Menu` |
 | 图库标题的 `⋯` | `Menu` |
-| 图片右键菜单 | `ContextMenu` / `Menu` |
-| 查看器、侧栏文件夹与回收站的右键菜单 | `ContextMenu` / `Menu` |
+| 图片、查看器、侧栏文件夹与回收站的右键菜单 | `ContextMenu` / `Menu` |
 | 从某个按钮弹出、但不由按钮自己开合的菜单（订阅页 Dock 上再点榜单、我的收藏） | `AnchoredMenu`（`src/ui/Menu.tsx`，没有触发器的菜单用 `ContextMenu` 作根，子菜单打开时不收起） |
 | 订阅页 Dock 的账号面板 | `Popover`，外形 `.k-popup` |
 | 来源按钮 | 按钮，打开详情面板 |
 | 页面骨架 | `PageFrame`、`PageTopbar`、`PageSubbar`、`PageSurface`（`src/ui/PageFrame.tsx`） |
 | 设置 | `DialogShell` + `Tabs`（竖排） |
-| 一般对话框 | `DialogShell`（`src/ui/DialogShell.tsx`） |
-| 危险确认 | `AlertDialog`（`src/ui/DialogShell.tsx`） |
+| 一般对话框、危险确认 | `DialogShell`、`AlertDialog`（`src/ui/DialogShell.tsx`） |
 | 对话框里会变高的内容 | `DialogHeight`、`DialogSwap`（`src/ui/DialogHeight.tsx`） |
 | 开关项 | `Switch` |
+| 勾选项、勾选列表 | `CheckItem`、`CheckList`（`checkbox.md`） |
 | 范围、来源切换 | `ToggleGroup`（`src/ui/Segmented.tsx`） |
 | 详情面板的属性表 | `dl` |
 | 下拉选择 | `Select`；挑标签用 `Combobox` |
 | 轻提示 | `Toast` |
 | 图标提示 | `Tooltip` |
-| 标签分组 | `Popover` |
-| 详情面板的标签 | `Popover`（出处浮层） |
+| 标签分组、详情面板的标签（出处浮层） | `Popover` |
 | 详情面板的添加标签 | `Combobox` |
 | 精确查找 | `Toggle` + `Tooltip` |
 | 图片大小 | 原生 `range` 加自绘样式 |

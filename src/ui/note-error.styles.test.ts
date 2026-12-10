@@ -45,7 +45,6 @@ const ALLOWED: Record<string, string> = {
   ".k-task-switch": "任务切换按钮",
   ".k-group-count": "分组计数",
   ".k-set-number": "设置里的数值读数",
-  ".k-check": "复选控件",
   ".k-radio-desc": "单选控件内的描述，控件布局不在本次范围",
   ".k-steps-count": "步骤计数",
   ".k-option-via": "候选项的匹配来源，浮层不在本次范围",

@@ -132,7 +132,7 @@
 | 按钮（普通、主要、危险） | `.k-btn`、`.k-btn.is-primary`、`.k-btn.is-danger`；尺寸 `.is-xs`（24）、`.is-sm`（28）、`.is-lg`（40） | `src/ui/ui.css` |
 | 低强调按钮 | `.k-btn.is-quiet`（按钮行里的无底按钮，补救没做成的事加 `.is-warn` 警示语气，能撤销的清理加 `.is-danger` 安静危险）、`.k-link`（文字里的操作链接） | `src/ui/ui.css` |
 | 能撤销的移出、删除（图标按钮） | `.k-icon-btn.is-danger`：平时同图标按钮，悬停、按下出 `--danger-soft` 底、`--danger-strong` 字 | `src/ui/dialogs-tasks.css` |
-| 复选框 | `.k-check` | `src/ui/ui.css` |
+| 复选框、勾选列表 | `Checkbox`、`CheckItem`、`CheckList`（`.k-checkbox`、`.k-check-item`、`.k-checklist`），见 [checkbox.md](checkbox.md) | `src/ui/Checkbox.tsx`、`src/ui/ui.css` |
 | 图标按钮 | `.k-icon-btn` | `src/ui/ui.css` |
 | 控件里的单行文字 | `.k-label` | `src/ui/ui.css` |
 | 输入框 | `.k-input` | `src/ui/fields.css` |
@@ -189,6 +189,7 @@
 - `src/styles/scales.styles.test.ts`：10 以上的 `z-index` 数字、不可用规则里写死的透明度、写死的 `backdrop-filter`
 - `src/ui/headings.styles.test.ts`：`.k-title`、`.k-section-label` 以外另写的标题、分组名字形，以及收掉的旧类名
 - `src/ui/note-error.styles.test.ts`：`.k-description`、`.k-error-text` 以外另写的说明、报错字形，以及收掉的旧类名
+- `src/ui/checkbox.guard.test.ts`：扫描生产 TSX，挡住原生复选框
 - `src/ui/low-emphasis-buttons.styles.test.ts`：扫描全部 CSS、TS、TSX，挡住低强调按钮旧类名的用处和样式定义
 - `src/ui/empty-state.styles.test.ts`：扫描生产 CSS、TS、TSX，挡住空状态旧类名；锁住两档共用样式与可搜索下拉的行布局
 - `src/ui/token.styles.test.ts`：挡住标签块旧类名与区域字形、颜色、尺寸覆盖；锁住共用档位、一级标签 28 px 与可信度三档

@@ -143,9 +143,9 @@ describe("备份文件", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "存为文件" }));
     const chooser = await screen.findByRole("dialog", { name: "要备份的图库" });
-    const skipped = within(chooser).getByRole<HTMLInputElement>("checkbox", { name: /移动盘（无法读取：/ });
-    expect(skipped.disabled).toBe(true);
-    expect(skipped.checked).toBe(false);
+    const skipped = within(chooser).getByRole("checkbox", { name: /移动盘（无法读取：/ });
+    expect(skipped.getAttribute("aria-disabled")).toBe("true");
+    expect(skipped.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(within(chooser).getByRole("button", { name: "下一步" }));
     await waitFor(() => expect(fake.calls("export_backup_file")).toHaveLength(1));
     expect(fake.calls("export_backup_file")[0]?.args.libraries).toEqual(["A"]);
