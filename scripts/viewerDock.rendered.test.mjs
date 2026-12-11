@@ -54,7 +54,18 @@ const navigationCases = [
     navigation,
   })),
 );
-const allCases = [...cases, ...navigationCases];
+/** 872 × 792 窗口、200% 缩放、详情面板浮在图片墙上：主区 352 宽，查看器停在面板左边，只剩 100 宽。 */
+const floatingCases = [
+  {
+    label: "872 × 792 at 200% beside floating Details",
+    width: 872,
+    stageWidth: 352,
+    viewerWidth: 100,
+    scale: 2,
+    navigation: "short",
+  },
+];
+const allCases = [...cases, ...navigationCases, ...floatingCases];
 
 async function render() {
   const bundle = await build({
@@ -98,12 +109,13 @@ async function render() {
   const profile = mkdtempSync(join(tmpdir(), "kinshoko-viewer-dock-"));
   try {
     const fixture = join(profile, "viewer.html");
-    allCases.forEach(({ width, scale, stageWidth, navigation }, index) =>
+    allCases.forEach(({ width, scale, stageWidth, viewerWidth, navigation }, index) =>
       writeFileSync(
         join(profile, `case-${index}.html`),
         `<!doctype html><meta charset="utf-8">${styles}
         <div id="fixture"${navigation ? ` class="app-main main" data-counter="${navigation}"` : ""} style="width:${stageWidth}px"></div>
         ${navigation ? `<aside id="details" style="width:${width / scale - stageWidth - 72}px"></aside>` : ""}
+        ${viewerWidth ? `<style>#fixture > .viewer { right: ${stageWidth - viewerWidth}px; }</style>` : ""}
         <script>addEventListener("error", ({ message }) => parent.postMessage({ error: message }, "*"));</script>
         <script>${script}</script>`,
       ),
@@ -141,6 +153,12 @@ async function render() {
 
 describe.skipIf(!browser)("viewer dock rendered geometry", () => {
   let measurements;
+  it.each(floatingCases)("keeps the counter on one line at $label", { timeout: 60000 }, async (entry) => {
+    measurements ??= render();
+    const { bar } = (await measurements)[allCases.indexOf(entry)];
+    expect(bar.lines, "counter lines").toBe(1);
+  });
+
   it.each(navigationCases)("keeps each counter number on one line at $label", { timeout: 60000 }, async (entry) => {
     measurements ??= render();
     const { counter } = (await measurements)[allCases.indexOf(entry)];
