@@ -1,21 +1,8 @@
-import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { build } from "vite";
-
-const browser = [
-  process.env.CHROME_PATH,
-  process.env.EDGE_PATH,
-  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-  "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-].find((path) => path && existsSync(path));
+import { browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
 const css = (path) => readFileSync(resolve(import.meta.dirname, "..", path), "utf8");
 const controls = ["fit", "pixels", "flip", "crop", "pin", "ground", "inspector"];
@@ -95,51 +82,26 @@ async function render() {
           `<iframe style="border:0; width:${width / scale}px; height:${800 / scale}px" src="case-${index}.html"></iframe>`,
       )
       .join("")}`;
-  const profile = mkdtempSync(join(tmpdir(), "kinshoko-viewer-dock-"));
-  try {
-    const fixture = join(profile, "viewer.html");
-    allCases.forEach(({ width, scale, stageWidth, navigation }, index) =>
-      writeFileSync(
-        join(profile, `case-${index}.html`),
-        `<!doctype html><meta charset="utf-8">${styles}
+  // 每个用例一页，由上面的总页面用 iframe 并排打开，一次启动量完。
+  const files = Object.fromEntries(
+    allCases.map(({ width, scale, stageWidth, navigation }, index) => [
+      `case-${index}.html`,
+      `<!doctype html><meta charset="utf-8">${styles}
         <div id="fixture"${navigation ? ` class="app-main main" data-counter="${navigation}"` : ""} style="width:${stageWidth}px"></div>
         ${navigation ? `<aside id="details" style="width:${width / scale - stageWidth - 72}px"></aside>` : ""}
         <script>addEventListener("error", ({ message }) => parent.postMessage({ error: message }, "*"));</script>
         <script>${script}</script>`,
-      ),
-    );
-    writeFileSync(fixture, html);
-    const { stdout: dom } = await promisify(execFile)(
-      browser,
-      [
-        "--headless=new",
-        "--no-sandbox",
-        "--disable-gpu",
-        "--no-first-run",
-        "--disable-extensions",
-        "--virtual-time-budget=3000",
-        `--user-data-dir=${profile}`,
-        "--window-size=1440,800",
-        "--dump-dom",
-        pathToFileURL(fixture).href,
-      ],
-      { encoding: "utf8", timeout: 45000 },
-    );
-    const results = JSON.parse(dom.match(/<pre id="geometry">(.*?)<\/pre>/)?.[1] ?? "null");
-    if (!results || results.filter(Boolean).length !== allCases.length)
-      throw new Error("Incomplete viewer geometry results");
-    if (results.some((result) => result.error)) throw new Error(JSON.stringify(results.map((result) => result.error)));
-    return results;
-  } finally {
-    try {
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    } catch {
-      // Edge helper processes can briefly hold profile files after the browser exits.
-    }
-  }
+    ]),
+  );
+  const dom = await dumpDom(html, { files, windowSize: [1440, 800], virtualTimeBudget: 3000 });
+  const results = readProbe(dom, "geometry");
+  if (!results || results.filter(Boolean).length !== allCases.length)
+    throw new Error("Incomplete viewer geometry results");
+  if (results.some((result) => result.error)) throw new Error(JSON.stringify(results.map((result) => result.error)));
+  return results;
 }
 
-describe.skipIf(!browser)("viewer dock rendered geometry", () => {
+describe.runIf(browserAvailable())("viewer dock rendered geometry", () => {
   let measurements;
   it.each(navigationCases)("keeps each counter number on one line at $label", { timeout: 60000 }, async (entry) => {
     measurements ??= render();

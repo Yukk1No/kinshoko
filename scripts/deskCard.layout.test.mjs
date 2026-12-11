@@ -1,46 +1,14 @@
 // 参考组侧栏活动卡片的成员区（.desk-card-body）：竖着滚，横向不能有可滚的余量，
 // 否则 WebView2 会在卡片底下画出一条左右滚动条。成员跨几天时每天的区头右边有“移到新参考组”，最容易撑出去。
-// 用 Chromium 的 --dump-dom 量真实排版（与 captureHistory.layout.test.mjs 同法，不开调试端口）。
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+// 用 Chromium 的 --dump-dom 量真实排版（找浏览器、启动与读回见 layoutHarness.mjs，不开调试端口）。
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readCss = (rel) => readFileSync(join(ROOT, rel), "utf8");
-
-function findBrowser() {
-  const candidates = [
-    process.env.CHROME_PATH,
-    "google-chrome",
-    "chromium",
-    "chromium-browser",
-    "msedge",
-    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  ].filter(Boolean);
-  for (const bin of candidates) {
-    if (bin.includes("/") || bin.includes("\\")) {
-      if (existsSync(bin)) return bin;
-      continue;
-    }
-    try {
-      const cmd = process.platform === "win32" ? "where" : "which";
-      const found = execFileSync(cmd, [bin], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
-        .trim()
-        .split(/\r?\n/)[0];
-      if (found) return found;
-    } catch {
-      // Try next browser binary.
-    }
-  }
-  return null;
-}
-
-const BROWSER = findBrowser();
 
 // 侧栏宽度（src/shell/paneFit.ts 的 SIDEBAR_WIDTH）减去右边 8 px 桌面。
 const SIDEBAR_SLOTS = { narrowest: 200 - 8, initial: 256 - 8 };
@@ -68,10 +36,7 @@ const day = (label, split) => `<section class="desk-group-day">
   ${tiles(5)}
 </section>`;
 
-function measure(slotWidth) {
-  if (!BROWSER) throw new Error("No Chromium-based browser found for rendered layout test");
-  const dir = mkdtempSync(join(tmpdir(), "kinshoko-desk-card-layout-"));
-  const file = join(dir, "fixture.html");
+async function measure(slotWidth) {
   const css = [
     readCss("src/styles/tokens.css"),
     readCss("src/styles/tokens-materials.css"),
@@ -137,32 +102,16 @@ function measure(slotWidth) {
   </script>
 </body>
 </html>`;
-  writeFileSync(file, html, "utf8");
-  try {
-    const dom = execFileSync(
-      BROWSER,
-      [
-        "--headless=new",
-        "--no-sandbox",
-        "--disable-gpu",
-        "--window-size=640,1600",
-        "--dump-dom",
-        pathToFileURL(file).href,
-      ],
-      { encoding: "utf8", maxBuffer: 4 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] },
-    );
-    const match = dom.match(/<pre id="out">([\s\S]*?)<\/pre>/);
-    if (!match) throw new Error("Failed to read layout measurement from Chromium DOM");
-    return JSON.parse(match[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  return readProbe(await dumpDom(html, { windowSize: [640, 1600] }));
 }
 
-describe.runIf(BROWSER !== null)("reference group card members in Chromium", () => {
+// 每条用例启动一次浏览器；时限比单次启动的时限（LAUNCH_TIMEOUT）长。
+const LAUNCH = { timeout: 60_000 };
+
+describe.runIf(browserAvailable())("reference group card members in Chromium", () => {
   for (const [label, width] of Object.entries(SIDEBAR_SLOTS)) {
-    it(`leaves no horizontal scroll in the member area at the ${label} sidebar (${width}px)`, () => {
-      const cards = measure(width);
+    it(`leaves no horizontal scroll in the member area at the ${label} sidebar (${width}px)`, LAUNCH, async () => {
+      const cards = await measure(width);
       for (const lang of Object.keys(SPLIT)) {
         const c = cards[lang];
         expect(c, `${label} ${lang} measured`).toBeTruthy();
@@ -172,9 +121,13 @@ describe.runIf(BROWSER !== null)("reference group card members in Chromium", () 
     });
   }
 
-  it(`keeps the full-height "pin all" button when the member area scrolls (${SIDEBAR_SLOTS.initial}px)`, () => {
-    const { repinAll } = measure(SIDEBAR_SLOTS.initial);
-    expect(repinAll.scrolls, "member area overflows in the fixture").toBe(true);
-    expect(repinAll.height).toBe(repinAll.expected);
-  });
+  it(
+    `keeps the full-height "pin all" button when the member area scrolls (${SIDEBAR_SLOTS.initial}px)`,
+    LAUNCH,
+    async () => {
+      const { repinAll } = await measure(SIDEBAR_SLOTS.initial);
+      expect(repinAll.scrolls, "member area overflows in the fixture").toBe(true);
+      expect(repinAll.height).toBe(repinAll.expected);
+    },
+  );
 });

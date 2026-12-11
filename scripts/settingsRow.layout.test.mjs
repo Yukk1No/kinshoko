@@ -1,52 +1,14 @@
-import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readCss = (rel) => readFileSync(join(ROOT, rel), "utf8");
 
-function findBrowser() {
-  const candidates = [
-    process.env.CHROME_PATH,
-    "google-chrome",
-    "chromium",
-    "chromium-browser",
-    "msedge",
-    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  ].filter(Boolean);
-  for (const bin of candidates) {
-    if (bin.includes("/") || bin.includes("\\")) {
-      if (existsSync(bin)) return bin;
-      continue;
-    }
-    try {
-      const cmd = process.platform === "win32" ? "where" : "which";
-      const found = execFileSync(cmd, [bin], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
-        .trim()
-        .split(/\r?\n/)[0];
-      if (found) return found;
-    } catch {
-      // Try next browser binary.
-    }
-  }
-  return null;
-}
-
-const BROWSER = findBrowser();
-
-// 启动浏览器的写法和 viewerDock.rendered 一样（#926）：每次启动用自己的临时用户目录，跳过首次运行和扩展；
-// 异步启动并限时，几次启动同时进行。原来串行同步启动、用默认用户目录，CI 上有一次单次启动卡了二十多秒，
-// 整条用例超过 20 秒，同步调用期间 vitest 的超时也打断不了。
+// 三种窗口大小各启动一次浏览器，同时进行（隔离启动见 layoutHarness.mjs 的 dumpDom，#926）。
 async function measureAtViewport(width, height) {
-  if (!BROWSER) throw new Error("No Chromium-based browser found for rendered layout test");
-  const dir = mkdtempSync(join(tmpdir(), "kinshoko-select-layout-"));
-  const file = join(dir, "fixture.html");
   const css = [
     readCss("src/styles/tokens.css"),
     readCss("src/styles/tokens-materials.css"),
@@ -178,36 +140,10 @@ async function measureAtViewport(width, height) {
   </script>
 </body>
 </html>`;
-  writeFileSync(file, html, "utf8");
-  try {
-    const { stdout: dom } = await promisify(execFile)(
-      BROWSER,
-      [
-        "--headless=new",
-        "--no-sandbox",
-        "--disable-gpu",
-        "--no-first-run",
-        "--disable-extensions",
-        `--user-data-dir=${join(dir, "profile")}`,
-        `--window-size=${width},${height}`,
-        "--dump-dom",
-        pathToFileURL(file).href,
-      ],
-      { encoding: "utf8", maxBuffer: 4 * 1024 * 1024, timeout: 45000 },
-    );
-    const match = dom.match(/<pre id="out">([\s\S]*?)<\/pre>/);
-    if (!match) throw new Error("Failed to read layout measurement from Chromium DOM");
-    return JSON.parse(match[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
-  } finally {
-    try {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    } catch {
-      // Edge helper processes can briefly hold profile files after the browser exits.
-    }
-  }
+  return readProbe(await dumpDom(html, { windowSize: [width, height] }));
 }
 
-describe.runIf(BROWSER !== null)("settings select rendered layout in Chromium", () => {
+describe.runIf(browserAvailable())("settings select rendered layout in Chromium", () => {
   it("keeps every select trigger at 32px single-line height at 1280px/200%, 1024px/200%, and 872px/200%", {
     timeout: 60000,
   }, async () => {

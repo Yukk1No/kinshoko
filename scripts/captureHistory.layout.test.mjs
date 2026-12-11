@@ -1,46 +1,14 @@
 // 截图侧栏的单列轻画廊（#149）：卡宽随纸宽、最扁的卡上角钮与底条隔开、两张选中卡的选中环之间留纸、不横向溢出。
-// 用 Chromium 的 --dump-dom 量真实排版（与 settingsRow.layout.test.mjs 同法，不开调试端口）。
+// 用 Chromium 的 --dump-dom 量真实排版（找浏览器、启动与读回见 layoutHarness.mjs，不开调试端口）。
 // 界面缩放是 WebView 整体缩放，CSS 像素下的排版不变，所以只量侧栏的两种宽度：最窄 200 与平时 256（各减 8 px 桌面）。
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readCss = (rel) => readFileSync(join(ROOT, rel), "utf8");
-
-function findBrowser() {
-  const candidates = [
-    process.env.CHROME_PATH,
-    "google-chrome",
-    "chromium",
-    "chromium-browser",
-    "msedge",
-    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  ].filter(Boolean);
-  for (const bin of candidates) {
-    if (bin.includes("/") || bin.includes("\\")) {
-      if (existsSync(bin)) return bin;
-      continue;
-    }
-    try {
-      const cmd = process.platform === "win32" ? "where" : "which";
-      const found = execFileSync(cmd, [bin], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
-        .trim()
-        .split(/\r?\n/)[0];
-      if (found) return found;
-    } catch {
-      // Try next browser binary.
-    }
-  }
-  return null;
-}
-
-const BROWSER = findBrowser();
 
 // 侧栏宽度（src/shell/paneFit.ts 的 SIDEBAR_WIDTH）减去右边 8 px 桌面。
 const SIDEBAR_SLOTS = { narrowest: 200 - 8, initial: 256 - 8 };
@@ -83,10 +51,7 @@ const STYLESHEETS = [
 ];
 
 /** 在 Chromium 里排一遍 `body`，跑 `probe`（脚本，结果写进 `result`），读回结果。 */
-function dump(body, probe) {
-  if (!BROWSER) throw new Error("No Chromium-based browser found for rendered layout test");
-  const dir = mkdtempSync(join(tmpdir(), "kinshoko-capture-layout-"));
-  const file = join(dir, "fixture.html");
+async function dump(body, probe) {
   const html = `<!doctype html>
 <html>
 <head>
@@ -114,26 +79,7 @@ function dump(body, probe) {
   </script>
 </body>
 </html>`;
-  writeFileSync(file, html, "utf8");
-  try {
-    const dom = execFileSync(
-      BROWSER,
-      [
-        "--headless=new",
-        "--no-sandbox",
-        "--disable-gpu",
-        "--window-size=640,1200",
-        "--dump-dom",
-        pathToFileURL(file).href,
-      ],
-      { encoding: "utf8", maxBuffer: 4 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] },
-    );
-    const match = dom.match(/<pre id="out">([\s\S]*?)<\/pre>/);
-    if (!match) throw new Error("Failed to read layout measurement from Chromium DOM");
-    return JSON.parse(match[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  return readProbe(await dumpDom(html, { windowSize: [640, 1200] }));
 }
 
 function measure(slotWidth) {
@@ -242,14 +188,17 @@ function measureEmpty({ width, height }, keys = ["F1"]) {
   );
 }
 
+// 每条用例启动一次浏览器；时限比单次启动的时限（LAUNCH_TIMEOUT）长。
+const LAUNCH = { timeout: 60_000 };
+
 const inside = (inner, outer) =>
   inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
 const near = (a, b) => Math.abs(a - b) < 0.5;
 
-describe.runIf(BROWSER !== null)("capture history single-column gallery in Chromium (#149)", () => {
+describe.runIf(browserAvailable())("capture history single-column gallery in Chromium (#149)", () => {
   for (const [label, width] of Object.entries(SIDEBAR_SLOTS)) {
-    it(`fills one column at the ${label} sidebar (${width}px) without horizontal overflow`, () => {
-      const { pane, cards } = measure(width);
+    it(`fills one column at the ${label} sidebar (${width}px) without horizontal overflow`, LAUNCH, async () => {
+      const { pane, cards } = await measure(width);
       expect(pane.scrollWidth, `${label} pane scroll width`).toBeLessThanOrEqual(pane.clientWidth);
       const cardWidth = width - 2 * gutter(width);
       for (const { id } of CARDS) {
@@ -264,31 +213,39 @@ describe.runIf(BROWSER !== null)("capture history single-column gallery in Chrom
       expect(cards.tall.card.height, `${label} tall capped`).toBeLessThanOrEqual(width <= 196 ? 196 : 232);
     });
 
-    it(`keeps 8px between the corners and the bar on the flattest card at the ${label} sidebar (${width}px)`, () => {
-      const { cards } = measure(width);
-      const flat = cards.wide;
-      expect(flat.card.height, `${label} flattest card held by min-height`).toBeGreaterThanOrEqual(76);
-      for (const corner of ["check", "remove"])
-        expect(flat.bar.top - flat[corner].bottom, `${label} ${corner} to bar`).toBeGreaterThanOrEqual(8);
-      // 只有一枚图标的状态胶囊与底条横向不相交；两枚都在时窄栏会挨上底条，靠悬停时胶囊让开（capture-history.css）。
-      expect(flat.status.right, `${label} status left of bar`).toBeLessThanOrEqual(flat.bar.left);
-    });
+    it(
+      `keeps 8px between the corners and the bar on the flattest card at the ${label} sidebar (${width}px)`,
+      LAUNCH,
+      async () => {
+        const { cards } = await measure(width);
+        const flat = cards.wide;
+        expect(flat.card.height, `${label} flattest card held by min-height`).toBeGreaterThanOrEqual(76);
+        for (const corner of ["check", "remove"])
+          expect(flat.bar.top - flat[corner].bottom, `${label} ${corner} to bar`).toBeGreaterThanOrEqual(8);
+        // 只有一枚图标的状态胶囊与底条横向不相交；两枚都在时窄栏会挨上底条，靠悬停时胶囊让开（capture-history.css）。
+        expect(flat.status.right, `${label} status left of bar`).toBeLessThanOrEqual(flat.bar.left);
+      },
+    );
 
-    it(`leaves paper between the selection rings of two selected cards at the ${label} sidebar (${width}px)`, () => {
-      const { cards } = measure(width);
-      const ring = Math.max(cards.wide.ring, cards.screen.ring);
-      expect(ring, `${label} selection ring drawn`).toBeGreaterThanOrEqual(4);
-      const gap = cards.screen.card.top - cards.wide.card.bottom;
-      expect(gap - 2 * ring, `${label} paper between rings`).toBeGreaterThanOrEqual(2);
-    });
+    it(
+      `leaves paper between the selection rings of two selected cards at the ${label} sidebar (${width}px)`,
+      LAUNCH,
+      async () => {
+        const { cards } = await measure(width);
+        const ring = Math.max(cards.wide.ring, cards.screen.ring);
+        expect(ring, `${label} selection ring drawn`).toBeGreaterThanOrEqual(4);
+        const gap = cards.screen.card.top - cards.wide.card.bottom;
+        expect(gap - 2 * ring, `${label} paper between rings`).toBeGreaterThanOrEqual(2);
+      },
+    );
   }
 });
 
-describe.runIf(BROWSER !== null)("capture history empty state in Chromium (#151)", () => {
+describe.runIf(browserAvailable())("capture history empty state in Chromium (#151)", () => {
   for (const [label, sheet] of Object.entries(EMPTY_SHEETS)) {
     const size = `${sheet.width} × ${sheet.height}`;
-    it(`splits the free space 1:2 above and below the content at the ${label} sheet (${size})`, () => {
-      const m = measureEmpty(sheet);
+    it(`splits the free space 1:2 above and below the content at the ${label} sheet (${size})`, LAUNCH, async () => {
+      const m = await measureEmpty(sheet);
       expect(m.pane.height, `${label} pane fills the sheet under the head`).toBeCloseTo(sheet.height - PANE_HEAD, 0);
       const above = m.art.top - m.pane.top - m.padding.top;
       const below = m.pane.bottom - m.padding.bottom - m.action.bottom;
@@ -302,8 +259,8 @@ describe.runIf(BROWSER !== null)("capture history empty state in Chromium (#151)
       }
     });
 
-    it(`fits without scrolling and keeps the button on one line at the ${label} sheet (${size})`, () => {
-      const m = measureEmpty(sheet);
+    it(`fits without scrolling and keeps the button on one line at the ${label} sheet (${size})`, LAUNCH, async () => {
+      const m = await measureEmpty(sheet);
       expect(m.scroll.scrollWidth, `${label} no horizontal overflow`).toBeLessThanOrEqual(m.scroll.clientWidth);
       expect(m.scroll.scrollHeight, `${label} no vertical overflow`).toBeLessThanOrEqual(m.scroll.clientHeight);
       expect(m.label.lines, `${label} button label on one line`).toBe(1);
@@ -317,8 +274,8 @@ describe.runIf(BROWSER !== null)("capture history empty state in Chromium (#151)
     });
   }
 
-  it("wraps a long custom shortcut between keycaps at the narrowest sheet", () => {
-    const m = measureEmpty(EMPTY_SHEETS.narrowest, LONG_KEYS);
+  it("wraps a long custom shortcut between keycaps at the narrowest sheet", LAUNCH, async () => {
+    const m = await measureEmpty(EMPTY_SHEETS.narrowest, LONG_KEYS);
     expect(m.scroll.scrollWidth, "no horizontal overflow").toBeLessThanOrEqual(m.scroll.clientWidth);
     expect(m.shortcut.left, "shortcut line inside pane").toBeGreaterThanOrEqual(m.pane.left);
     expect(m.shortcut.right, "shortcut line inside pane").toBeLessThanOrEqual(m.pane.right);
