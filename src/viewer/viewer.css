@@ -239,7 +239,12 @@
   white-space: normal;
 }
 
-@container main (max-width: 300px) {
+/* 按查看器自己的宽度收紧：详情面板浮在图片墙上时，查看器比主区窄。 */
+.app-main.main .viewer {
+  container: library-viewer / inline-size;
+}
+
+@container library-viewer (max-width: 300px) {
   .app-main.main .viewer-bar:has(> .viewer-index) {
     gap: 4px;
     padding-inline: 6px;
