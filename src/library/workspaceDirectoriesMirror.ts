@@ -18,8 +18,9 @@ export function providersInRegistrationOrder({ providers, registrationOrder }: W
   return [...providers].sort((a, b) => rank(a) - rank(b));
 }
 
-export function useWorkspaceDirectories(safe: boolean, enabled = true) {
-  return useBackendMirror(workspaceDirectoriesMirror, workspaceDirectoriesKey(safe), enabled);
+/** `refetch` 是重读信号，见 `useBackendMirror`。 */
+export function useWorkspaceDirectories(safe: boolean, enabled = true, refetch?: readonly unknown[]) {
+  return useBackendMirror(workspaceDirectoriesMirror, workspaceDirectoriesKey(safe), enabled, refetch);
 }
 
 export function invalidateWorkspaceDirectories(safe?: boolean) {

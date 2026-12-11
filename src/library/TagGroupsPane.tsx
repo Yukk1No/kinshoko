@@ -42,7 +42,7 @@ export function TagGroupsPane({ safe, generation, onBrowse, onError, label: labe
   const [pending, setPending] = useState(false);
   const lang = useUiLang();
   const key = tagGroupsKey(lang, safe);
-  const mirror = useBackendMirror(sharedTagGroupsMirror, key);
+  const mirror = useBackendMirror(sharedTagGroupsMirror, key, true, [generation]);
   const currentKey = useRef(key);
   currentKey.current = key;
   // Preserve editor identity during refresh, but never display stale server labels or members.
@@ -51,12 +51,6 @@ export function TagGroupsPane({ safe, generation, onBrowse, onError, label: labe
   const busy = pending || mirror.refreshing;
   const lens: Lens = { libraryId: "workspace", safe, generation, workspace: true };
   const invalidateCurrent = useCallback(() => sharedTagGroupsMirror.invalidate(currentKey.current), []);
-  const refreshed = useRef({ key, generation });
-  useLayoutEffect(() => {
-    const before = refreshed.current;
-    refreshed.current = { key, generation };
-    if (before.key === key && before.generation !== generation) invalidateCurrent();
-  }, [key, generation, invalidateCurrent]);
   useMirrorErrorReport(mirror.error, onError, isLensChanged);
   // 切换安全模式时收起正在进行的编辑；读到新的分组后，清掉已不存在的分组上的编辑。
   // 都在渲染中比较，这一帧就不显示旧的编辑。

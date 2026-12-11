@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { BackendMirror, MirrorSnapshot } from "./backendMirror";
 
 const EMPTY: MirrorSnapshot<never> = Object.freeze({
@@ -8,11 +8,23 @@ const EMPTY: MirrorSnapshot<never> = Object.freeze({
   refreshing: false,
 });
 
-/** React 接到后端镜像上；`enabled` 为 false 时不订阅、读取为空。 */
+const NO_SIGNAL: readonly unknown[] = [];
+
+const moved = (before: readonly unknown[], now: readonly unknown[]) =>
+  before.length !== now.length || before.some((value, i) => !Object.is(value, now[i]));
+
+/**
+ * React 接到后端镜像上；`enabled` 为 false 时不订阅、读取为空。
+ *
+ * `refetch` 是重读信号（上层的词表代次、reloadKey、视角之类），像 effect 的依赖一样逐项比较。上一次提交与这一次
+ * 是同一个镜像、同一个键、都启用着，而信号有一项变了，就重读这一键；换了键由新键的订阅自己读，不另外重读。
+ * 重读在提交之后、绘制之前发出：上层在渲染里推进的信号（安全模式视角，#183）不会先画出一帧旧内容。
+ */
 export function useBackendMirror<Key extends string, Value>(
   mirror: BackendMirror<Key, Value>,
   key: Key,
   enabled = true,
+  refetch: readonly unknown[] = NO_SIGNAL,
 ): MirrorSnapshot<Value> {
   const subscribe = useCallback(
     (listener: () => void) => (enabled ? mirror.subscribe(key, listener) : () => {}),
@@ -22,6 +34,14 @@ export function useBackendMirror<Key extends string, Value>(
     () => (enabled ? mirror.snapshot(key) : (EMPTY as MirrorSnapshot<Value>)),
     [mirror, key, enabled],
   );
+  const last = useRef({ mirror, key, enabled, refetch });
+  // 每次提交都比较：信号是每次渲染新建的数组，逐项比才知道变没变。
+  useLayoutEffect(() => {
+    const before = last.current;
+    last.current = { mirror, key, enabled, refetch };
+    if (before.mirror === mirror && before.key === key && before.enabled && enabled && moved(before.refetch, refetch))
+      mirror.invalidate(key);
+  });
   return useSyncExternalStore(subscribe, snapshot);
 }
 

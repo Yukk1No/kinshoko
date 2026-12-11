@@ -1,6 +1,6 @@
 // 标签分组（#607，design/ui-system/main-window-material.md“顶栏”）：查找框尾部的图标按钮，点开挂在查找框下面的面板，
 // 所有分组的标签一次摆出来，可以跨分组连选，面板不关。条件的手势沿用原型的分组条（bd8aea4 TagGroupBar.tsx）。
-import { useLayoutEffect, useRef } from "react";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { Popover } from "@base-ui/react/popover";
@@ -33,16 +33,10 @@ export function TagGroupPicker(p: Props) {
   // A new generation refreshes the same lens, so the old groups stay up (and the popover open) until the
   // new ones arrive. Any other change is a different lens: nothing from the old one may stay on screen.
   const lens = JSON.stringify([p.libraryId, p.safe, p.workspace, lang]);
-  const mirror = useBackendMirror(tagGroupPickerMirror, lens);
+  const mirror = useBackendMirror(tagGroupPickerMirror, lens, true, [p.generation]);
   const groups = mirror.value ?? [];
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
-  const refreshed = useRef({ lens, generation: p.generation });
-  useLayoutEffect(() => {
-    const before = refreshed.current;
-    refreshed.current = { lens, generation: p.generation };
-    if (before.lens === lens && before.generation !== p.generation) tagGroupPickerMirror.invalidate(lens);
-  }, [lens, p.generation]);
   useMirrorErrorReport(mirror.error, p.onError, isLensChanged);
   const used = (id: string) => p.input.conditions.find((c) => c.any.some((t) => t.kind === "tag" && t.id === id));
   const without = (id: string) =>

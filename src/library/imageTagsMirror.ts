@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ImageTags } from "../bindings/ImageTags";
 import type { ResolvedTagIdentity } from "../bindings/ResolvedTagIdentity";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
@@ -28,18 +28,7 @@ export function useImageTags(
   currentLoadKey.current = loadKey;
 
   const mirrorKey = single === null ? "" : imageTagsKey(libraryId, single, lang);
-  const mirror = useBackendMirror(imageTagsMirror, mirrorKey, single !== null);
-  const refreshed = useRef({ key: mirrorKey, generation, safe, refresh });
-  useLayoutEffect(() => {
-    const before = refreshed.current;
-    refreshed.current = { key: mirrorKey, generation, safe, refresh };
-    if (
-      single !== null &&
-      before.key === mirrorKey &&
-      (before.generation !== generation || before.safe !== safe || before.refresh !== refresh)
-    )
-      imageTagsMirror.invalidate(mirrorKey);
-  }, [single, mirrorKey, generation, safe, refresh]);
+  const mirror = useBackendMirror(imageTagsMirror, mirrorKey, single !== null, [generation, safe, refresh]);
 
   useEffect(() => {
     if (!single) {
