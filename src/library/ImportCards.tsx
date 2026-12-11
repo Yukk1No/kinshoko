@@ -14,6 +14,12 @@ import { stampText } from "../settings/Backup";
 import { Tip } from "../ui/Tip";
 import { useToast } from "../ui/Toast";
 
+function eaglePathLabel(path: string): string {
+  const unc = /^\\\\\?\\UNC\\/i;
+  if (unc.test(path)) return path.replace(unc, "\\\\");
+  return path.replace(/^\\\\\?\\(?=[a-z]:\\)/i, "");
+}
+
 export function RelocationCard({
   relocation,
   busy,
@@ -31,8 +37,8 @@ export function RelocationCard({
         <b>{t("relocation.title")}</b>
       </div>
       <p className="k-task-sub">{t("relocation.overlap", { percent: relocation.overlapPercent })}</p>
-      <p className="k-task-sub import-report-path">{t("relocation.to", { path: relocation.to })}</p>
-      <p className="k-task-sub import-report-path">{t("relocation.from", { path: relocation.from })}</p>
+      <p className="k-task-sub import-report-path">{t("relocation.to", { path: eaglePathLabel(relocation.to) })}</p>
+      <p className="k-task-sub import-report-path">{t("relocation.from", { path: eaglePathLabel(relocation.from) })}</p>
       <div className="k-task-acts">
         <button
           type="button"
