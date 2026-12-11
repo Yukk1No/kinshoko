@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { isLensChanged } from "../ipc";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 import { useSafeModeSetting } from "../shell/useShellSettings";
-import { workspaceStatusKey, workspaceStatusMirror } from "../workspace/workspaceStatusMirror";
+import { workspaceStatusKey, workspaceStatusMirror } from "../state/library";
 import { TagGroupsPane } from "./TagGroupsPane";
 
 /** The same application configuration editor is available without a current library. */

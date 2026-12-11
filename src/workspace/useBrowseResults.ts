@@ -11,7 +11,7 @@ import {
   type BrowseInvalidationEvent,
   type BrowseResultsTransition,
 } from "./browseResults";
-import { onWorkspaceStatusNotice, workspaceStatusKey, workspaceStatusMirror } from "./workspaceStatusMirror";
+import { onWorkspaceStatusNotice, workspaceStatusKey, workspaceStatusMirror } from "../state/library";
 
 export type Invalidate = (event: BrowseInvalidationEvent) => void;
 

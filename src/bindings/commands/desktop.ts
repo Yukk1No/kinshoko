@@ -3,7 +3,6 @@ import { bind, type Command } from "./client";
 import type { CaptureCollectReceipt } from "../CaptureCollectReceipt";
 import type { CaptureEntry } from "../CaptureEntry";
 import type { CaptureMoveReceipt } from "../CaptureMoveReceipt";
-import type { CollectedCapture } from "../CollectedCapture";
 import type { DeleteReceipt } from "../DeleteReceipt";
 import type { NoArgs } from "./client";
 import type { OpenInKinshoko } from "../OpenInKinshoko";
@@ -16,7 +15,6 @@ export type DesktopCommands = {
   clear_uncollected_captures: Command<"desktop", NoArgs, DeleteReceipt>;
   clipboard_has_image: Command<"desktop", NoArgs, boolean>;
   close_desktop_menu: Command<"desktop", { generation: number }, null>;
-  collect_capture: Command<"desktop", { id: string; destination: SaveDestination }, CollectedCapture>;
   collect_captures: Command<"desktop", { ids: Array<string>; destination?: SaveDestination | null; requestId: string }, CaptureCollectReceipt>;
   copy_capture: Command<"desktop", { id: string }, null>;
   copy_reference_image: Command<"desktop", { libraryId: string; imageId: string }, null>;
@@ -41,7 +39,6 @@ export const desktop = {
   clearUncollectedCaptures: call("clear_uncollected_captures"),
   clipboardHasImage: call("clipboard_has_image"),
   closeDesktopMenu: call("close_desktop_menu"),
-  collectCapture: call("collect_capture"),
   collectCaptures: call("collect_captures"),
   copyCapture: call("copy_capture"),
   copyReferenceImage: call("copy_reference_image"),

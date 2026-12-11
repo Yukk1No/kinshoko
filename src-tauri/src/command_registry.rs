@@ -250,7 +250,6 @@ macro_rules! command_registry {
             groups::import_reference_group_package,
             edge_hide,
             history_commands::capture_history,
-            collect_commands::collect_capture,
             collect_commands::collect_captures,
             move_commands::move_collected_capture,
             take_collection_request,

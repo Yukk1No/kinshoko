@@ -70,7 +70,7 @@ pub(super) enum SaveField {
 /// 编排要应用壳做的事。
 #[derive(Debug, PartialEq)]
 pub enum Effect {
-    /// 钉图状态改了，写回 `pins.json`；只提交这次交互改的字段。
+    /// 钉图状态改了，写进桌面上的参考组；只提交这次交互改的字段。
     Saved(PinSave),
     /// 钉图第一次显示出来。
     Shown(String),

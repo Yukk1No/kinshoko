@@ -459,7 +459,6 @@ function HomeCanvas({
           status={status}
           list={subs.list}
           onClose={() => setAddingArtist(false)}
-          onAdded={subs.added}
           onSubscribeArtist={subscribeThroughDirectory}
         />
       )}
