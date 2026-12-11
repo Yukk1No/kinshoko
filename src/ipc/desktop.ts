@@ -50,9 +50,13 @@ export async function cancelCapture(token: string): Promise<void> {
   await commands.capture.cancelCapture({ token });
 }
 
-/** Report whether the focused main window consumed a colliding global shortcut (such as F1). */
-export async function reportInPageShortcut(request: string, handled: boolean): Promise<void> {
-  await commands.desktop.reportInPageShortcut({ request, handled });
+/**
+ * Report whether the focused main window claims a colliding global shortcut (such as F1).
+ * Returns `true` only when native accepted the claim before its fallback timeout; when `false`,
+ * native has already fallen back to the global action and the caller must not run its in-page action.
+ */
+export function reportInPageShortcut(request: string, handled: boolean): Promise<boolean> {
+  return commands.desktop.reportInPageShortcut({ request, handled });
 }
 
 /**

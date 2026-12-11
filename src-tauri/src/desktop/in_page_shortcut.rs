@@ -56,7 +56,7 @@ impl InPageShortcutChannel {
         lock(&self.pending).remove(token);
     }
 
-    pub(crate) fn resolve(&self, token: &str, window: isize, handled: bool) {
+    pub(crate) fn resolve(&self, token: &str, window: isize, handled: bool) -> bool {
         let mut pending = lock(&self.pending);
         if let Some(entry) = pending.get_mut(token)
             && entry.window == window
@@ -64,7 +64,9 @@ impl InPageShortcutChannel {
         {
             entry.handled = Some(handled);
             self.changed.notify_all();
+            return true;
         }
+        false
     }
 
     pub(crate) fn invalidate(&self) {
@@ -140,15 +142,14 @@ pub(crate) fn report(
     window: &tauri::WebviewWindow,
     request: &str,
     handled: bool,
-) -> Result<(), CommandError> {
+) -> Result<bool, CommandError> {
     if window.label() != crate::shell::MAIN_WINDOW {
-        return Ok(());
+        return Ok(false);
     }
     let identity = window_identity(window)?;
-    state(app)
+    Ok(state(app)
         .in_page_shortcuts
-        .resolve(request, identity, handled);
-    Ok(())
+        .resolve(request, identity, handled))
 }
 
 #[cfg(test)]
@@ -206,8 +207,9 @@ mod tests {
 
         let resolver = Arc::clone(&channel);
         let handle = std::thread::spawn(move || {
-            resolver.resolve("req-1", 99, false);
-            resolver.resolve("req-1", 42, true);
+            assert!(!resolver.resolve("req-1", 99, false));
+            assert!(resolver.resolve("req-1", 42, true));
+            assert!(!resolver.resolve("req-1", 42, true));
         });
 
         assert!(channel.wait("req-1", Duration::from_secs(1)));
@@ -219,15 +221,19 @@ mod tests {
         let channel = InPageShortcutChannel::default();
 
         channel.register("unhandled".into(), 10);
-        channel.resolve("unhandled", 10, false);
+        assert!(channel.resolve("unhandled", 10, false));
         assert!(!channel.wait("unhandled", Duration::from_millis(50)));
 
         channel.register("invalidated".into(), 10);
         channel.invalidate();
+        assert!(!channel.resolve("invalidated", 10, true));
         assert!(!channel.wait("invalidated", Duration::from_millis(50)));
 
         channel.register("timeout".into(), 10);
         assert!(!channel.wait("timeout", Duration::from_millis(10)));
+        // A late report arriving after timeout must be rejected so the frontend does not act
+        // after native already fell back to desktop capture.
+        assert!(!channel.resolve("timeout", 10, true));
     }
 
     #[test]

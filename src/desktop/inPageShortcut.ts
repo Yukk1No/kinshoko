@@ -1,5 +1,5 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { reportInPageShortcut } from "../ipc";
 import { logFailure } from "../runLog";
 
@@ -8,32 +8,54 @@ type InPageShortcutRequest = {
   key: string;
 };
 
+type InPageShortcutHandler = {
+  key: string;
+  canHandle: () => boolean;
+  run: () => void;
+};
+
+const handlers = new Set<InPageShortcutHandler>();
+
 /**
- * Dispatches a global shortcut that collides with an in-page shortcut (such as F1 in the focused
- * viewer or on a focused wall card) onto the currently focused element and returns whether an
- * in-page handler consumed it via `preventDefault()`.
+ * Registers an in-page shortcut handler that can claim a colliding global shortcut (such as F1 in
+ * the focused library viewer) before the native shell falls back to desktop capture.
  */
-export function dispatchInPageShortcut(key: string): boolean {
-  const target = document.activeElement;
-  if (!(target instanceof Element)) return false;
-  const event = new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true });
-  target.dispatchEvent(event);
-  return event.defaultPrevented;
+export function useInPageShortcut(key: string, canHandle: () => boolean, run: () => void): void {
+  const check = useEffectEvent(canHandle);
+  const execute = useEffectEvent(run);
+  useEffect(() => {
+    const entry: InPageShortcutHandler = { key, canHandle: check, run: execute };
+    handlers.add(entry);
+    return () => {
+      handlers.delete(entry);
+    };
+  }, [key]);
 }
 
 /**
- * Listens for native in-page shortcut probes addressed to the main window and reports back
- * whether the focused view handled the key.
+ * Listens for native in-page shortcut probes addressed to the main window.
+ * Claims the request token on native first and runs the in-page action only if native accepted
+ * the claim before its fallback timeout, preventing a late probe from triggering both actions.
  */
 export function useInPageShortcuts(): void {
   useEffect(() => {
     const controller = new AbortController();
     let unlisten: UnlistenFn | null = null;
-    void listen<InPageShortcutRequest>("in-page-shortcut-request", ({ payload }) => {
-      const handled = dispatchInPageShortcut(payload.key);
-      void reportInPageShortcut(payload.request, handled).catch(() => {
-        // 忽略失败：上报失败时后端等满超时后自动回退到全局快捷键。
+    void listen<InPageShortcutRequest>("in-page-shortcut-request", async ({ payload }) => {
+      const match = [...handlers].find((handler) => handler.key === payload.key && handler.canHandle());
+      if (!match) {
+        void reportInPageShortcut(payload.request, false).catch(() => {
+          // 忽略失败：上报失败时后端等满超时后自动回退到全局快捷键。
+        });
+        return;
+      }
+      const accepted = await reportInPageShortcut(payload.request, true).catch(() => {
+        // 忽略失败：上报失败时后端已回退，不再触发页内动作。
+        return false;
       });
+      if (accepted && handlers.has(match) && match.canHandle()) {
+        match.run();
+      }
     })
       .then((off) => {
         if (!controller.signal.aborted) unlisten = off;

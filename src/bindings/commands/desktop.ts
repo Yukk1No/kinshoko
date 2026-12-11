@@ -26,7 +26,7 @@ export type DesktopCommands = {
   edge_hide: Command<"desktop", NoArgs, null>;
   forget_capture_undo: Command<"desktop", { token: string }, null>;
   move_collected_capture: Command<"desktop", { placementId: string; destination: SaveDestination; requestId: string }, CaptureMoveReceipt>;
-  report_in_page_shortcut: Command<"desktop", { request: string; handled: boolean }, null>;
+  report_in_page_shortcut: Command<"desktop", { request: string; handled: boolean }, boolean>;
   reveal_library: Command<"desktop", { libraryId: string }, null>;
   reveal_reference_image: Command<"desktop", { libraryId: string; imageId: string }, null>;
   stage_clipboard_import: Command<"desktop", NoArgs, string>;

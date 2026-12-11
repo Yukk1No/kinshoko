@@ -367,7 +367,7 @@ fn report_in_page_shortcut(
     window: tauri::WebviewWindow,
     request: String,
     handled: bool,
-) -> Result<(), CommandError> {
+) -> Result<bool, CommandError> {
     in_page_shortcut::report(&app, &window, &request, handled)
 }
 
