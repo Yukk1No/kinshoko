@@ -1,4 +1,6 @@
 import type { SaveMemory } from "../bindings/SaveMemory";
+import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
+import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 import {
   REGISTERED_LIBRARIES_KEY,
@@ -10,6 +12,11 @@ import {
 } from "../state/library";
 
 export { type WorkspaceDirectoriesKey, workspaceDirectoriesKey } from "../state/library";
+
+export function providersInRegistrationOrder({ providers, registrationOrder }: WorkspaceDirectories) {
+  const rank = (provider: WorkspaceDirectory) => registrationOrder.indexOf(provider.registration.library.id);
+  return [...providers].sort((a, b) => rank(a) - rank(b));
+}
 
 export function useWorkspaceDirectories(safe: boolean, enabled = true) {
   return useBackendMirror(workspaceDirectoriesMirror, workspaceDirectoriesKey(safe), enabled);

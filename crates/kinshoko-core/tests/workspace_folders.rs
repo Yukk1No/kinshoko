@@ -164,6 +164,35 @@ fn a_directory_forest_reports_the_order_libraries_were_registered_in() {
     assert_eq!(forest.registration_order, ids);
 }
 #[test]
+fn workspace_status_reports_new_registrations_in_order_before_the_directory_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let mut workspace = Workspace::open(&app).unwrap();
+    let mut libraries = [
+        Library::create(&dir.path().join("first"), "First").unwrap(),
+        Library::create(&dir.path().join("second"), "Second").unwrap(),
+    ];
+    libraries.sort_by(|a, b| b.info().id.cmp(&a.info().id));
+    let [first, second] = libraries.each_ref().map(|library| library.info());
+
+    device.register(&first.root).unwrap();
+    workspace.directories(&device, &mut catalog, true).unwrap();
+    device.register(&second.root).unwrap();
+
+    let status = workspace.status(&device, &mut catalog, true).unwrap();
+    let ids: Vec<_> = status.libraries.iter().map(|r| &r.library.id).collect();
+    assert_eq!(ids, [&first.id, &second.id]);
+
+    device.unregister(&first.id).unwrap();
+    device.register(&first.root).unwrap();
+    let reordered = workspace.status(&device, &mut catalog, true).unwrap();
+    let ids: Vec<_> = reordered.libraries.iter().map(|r| &r.library.id).collect();
+    assert_eq!(ids, [&second.id, &first.id]);
+    assert_ne!(reordered.revision, status.revision);
+}
+#[test]
 fn a_directory_forest_keeps_same_named_libraries_and_folders_independent() {
     let dir = tempfile::tempdir().unwrap();
     let app = dir.path().join("app");

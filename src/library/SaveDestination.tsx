@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import type { SaveMemory } from "../bindings/SaveMemory";
-import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
 import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
 import type { FolderNode } from "../bindings/FolderNode";
 import {
@@ -13,7 +12,12 @@ import {
   rememberPixivDestination,
   rememberSubscriptionDestination,
 } from "../ipc";
-import { acceptSaveMemoryUpdate, useSaveMemory, useWorkspaceDirectories } from "./workspaceDirectoriesMirror";
+import {
+  acceptSaveMemoryUpdate,
+  providersInRegistrationOrder,
+  useSaveMemory,
+  useWorkspaceDirectories,
+} from "./workspaceDirectoriesMirror";
 import { libraryPathHint } from "./library-path";
 import { DialogShell } from "../ui/DialogShell";
 import { Select } from "../ui/Select";
@@ -52,12 +56,6 @@ const Context = createContext<SaveContext>({
 });
 export const useSaveDestination = () => useContext(Context);
 
-/** 保存入口看到的资料库：登记最早的在前（ADR-0016 的兜底），不跟侧栏的顺序。 */
-function inRegistrationOrder({ providers, registrationOrder }: WorkspaceDirectories) {
-  const rank = (provider: WorkspaceDirectory) => registrationOrder.indexOf(provider.registration.library.id);
-  return [...providers].sort((a, b) => rank(a) - rank(b));
-}
-
 export function SaveDestinationProvider({
   safe,
   enabled = true,
@@ -69,7 +67,7 @@ export function SaveDestinationProvider({
 }) {
   const directories = useWorkspaceDirectories(safe, enabled);
   const providers = useMemo(
-    () => (directories.value ? inRegistrationOrder(directories.value) : []),
+    () => (directories.value ? providersInRegistrationOrder(directories.value) : []),
     [directories.value],
   );
   const problem = directories.error ? errorText(directories.error) : null;
