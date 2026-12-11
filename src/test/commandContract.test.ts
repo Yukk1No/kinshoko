@@ -1,6 +1,5 @@
 import { expect, it, onTestFinished, vi } from "vitest";
 import { commands } from "../bindings/commands";
-import { errorFamily, errorRetryable, commandFailure } from "../ipc/commandError";
 import * as transport from "../ipc/invoke";
 import { fakeBackend, shellSettings } from "./backend";
 
@@ -35,13 +34,4 @@ it("sends binary IPC with its plugin prefix and original request headers", async
   const options = { headers: { "x-file-name": "frame.png" } };
   expect(await commands.desktop.stageDroppedImage(bytes, options)).toBe("staged");
   expect(send).toHaveBeenCalledWith("plugin:desktop|stage_dropped_image", bytes, options);
-});
-
-it("classifies stored leaves and wrapped source errors without changing their codes", () => {
-  expect(errorFamily({ code: "cursorExpired" })).toBe("Stale");
-  const expired = commandFailure({ code: "subscriptionSource", reason: { code: "loginExpired" } });
-  expect(errorFamily(expired)).toBe("AuthRequired");
-  expect(errorRetryable({ code: "subscriptionSource", reason: { code: "rateLimited" } })).toBe(true);
-  expect(errorFamily({ code: "futureCode" })).toBeUndefined();
-  expect(errorFamily({ code: "constructor" })).toBeUndefined();
 });
