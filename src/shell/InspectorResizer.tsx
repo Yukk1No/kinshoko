@@ -3,14 +3,15 @@ import { useTranslation } from "react-i18next";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { Tip } from "../ui/Tip";
 
-/** 详情面板的宽度（#157）：没拖过时 320，可拖到 280–560，同时不超过窗口宽度的一半。 */
+/** 详情面板的宽度（#157）：没拖过时 320，可拖到 280–560，同时不超过窗口宽度的一半；窗口一半不到 280 时仍是 280。 */
 export const INSPECTOR_WIDTH = { initial: 320, min: 280, max: 560 } as const;
 const STEP = 16;
 
-/** 窗口允许的最大宽度。 */
-const widest = (viewport = window.innerWidth) => Math.min(INSPECTOR_WIDTH.max, Math.floor(viewport / 2));
+/** 窗口允许的最大宽度。窗口一半不到 280 时（这时面板浮在图片墙上）以 280 为准，标题行才放得下标题与窗口按钮。 */
+const widest = (viewport = window.innerWidth) =>
+  Math.max(INSPECTOR_WIDTH.min, Math.min(INSPECTOR_WIDTH.max, Math.floor(viewport / 2)));
 
-/** 把宽度收进 280–560 与窗口一半之内；窗口太窄时以窗口一半为准。 */
+/** 把宽度收进 280–560 与窗口一半之内。 */
 export function clampInspectorWidth(width: number, viewport = window.innerWidth): number {
   return Math.min(Math.max(Math.round(width), INSPECTOR_WIDTH.min), widest(viewport));
 }
