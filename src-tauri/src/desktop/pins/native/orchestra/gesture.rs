@@ -89,7 +89,13 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 if place == Hit::Outside {
                     return;
                 }
-                if live.look.veiled && on_lock(shown, p.at, scale) && !press_opens_menu(button) {
+                if live.look.veiled
+                    && live.window.is_some()
+                    && live
+                        .drawn_lock
+                        .is_some_and(|lock| on_lock(live.drawn, lock, p.at))
+                    && !press_opens_menu(button)
+                {
                     self.open_menu(p.pin, true);
                     return;
                 }
@@ -364,9 +370,9 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     }
 }
 
-/// 小圆锁（直径 28 CSS 像素，在内容正中）。
-fn on_lock(content: ScreenRect, at: (i32, i32), scale: f64) -> bool {
-    let cx = f64::from(content.x) + f64::from(content.width) / 2.0;
-    let cy = f64::from(content.y) + f64::from(content.height) / 2.0;
-    (f64::from(at.0) - cx).hypot(f64::from(at.1) - cy) <= 14.0 * scale
+fn on_lock(content: ScreenRect, lock: ScreenRect, at: (i32, i32)) -> bool {
+    let radius = f64::from(lock.width) / 2.0;
+    let cx = f64::from(content.x) + f64::from(lock.x) + radius;
+    let cy = f64::from(content.y) + f64::from(lock.y) + radius;
+    (f64::from(at.0) - cx).hypot(f64::from(at.1) - cy) <= radius
 }
