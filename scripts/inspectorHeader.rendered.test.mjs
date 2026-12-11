@@ -71,25 +71,13 @@ function measure() {
   });
 }
 
-async function render() {
-  const profile = mkdtempSync(join(tmpdir(), "kinshoko-inspector-header-"));
-  try {
-    const page = join(profile, "header.html");
-    writeFileSync(
-      join(profile, "header.css"),
-      `
-      @layer tokens, base, ui, feature;
-      @layer tokens { ${css("src/styles/tokens.css")} ${css("src/styles/tokens-materials.css")} }
-      @layer base { ${css("src/styles/base.css")} }
-      @layer ui { ${css("src/ui/ui.css")} }
-      @layer feature { ${css("src/shell/inspector.css")} }`,
-    );
-    const panels = widths.flatMap((width) =>
-      [
-        ["en", enWorkspace.inspector.title],
-        ["zh-CN", zhWorkspace.inspector.title],
-      ].map(
-        ([lang, title]) => `
+const headerMarkup = widths
+  .flatMap((width) =>
+    [
+      ["en", enWorkspace.inspector.title],
+      ["zh-CN", zhWorkspace.inspector.title],
+    ].map(
+      ([lang, title]) => `
         <aside class="inspector" lang="${lang}" data-width="${width}" style="--inspector-width:${width}px">
           <header class="insp-head">
             <button type="button" class="k-icon-btn"><svg width="16" height="16" aria-hidden="true"></svg></button>
@@ -102,15 +90,31 @@ async function render() {
             </div>
           </header>
         </aside>`,
-      ),
+    ),
+  )
+  .join("");
+
+async function render(markup, measureFn) {
+  const profile = mkdtempSync(join(tmpdir(), "kinshoko-inspector-header-"));
+  try {
+    const page = join(profile, "header.html");
+    writeFileSync(
+      join(profile, "header.css"),
+      `
+      @layer tokens, base, ui, layout, feature;
+      @layer tokens { ${css("src/styles/tokens.css")} ${css("src/styles/tokens-materials.css")} }
+      @layer base { ${css("src/styles/base.css")} }
+      @layer ui { ${css("src/ui/ui.css")} }
+      @layer layout { ${css("src/shell/frame.css")} }
+      @layer feature { ${css("src/viewer/viewer.css")} ${css("src/shell/inspector.css")} }`,
     );
     writeFileSync(
       page,
       `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="header.css"><pre id="geometry"></pre>
-      ${panels.join("")}
+      ${markup}
       <script>
         document.fonts.ready.then(() => {
-          document.getElementById("geometry").textContent = JSON.stringify((${measure})());
+          document.getElementById("geometry").textContent = JSON.stringify((${measureFn})());
         });
       </script>`,
     );
@@ -130,7 +134,7 @@ async function render() {
       { timeout: 45000, maxBuffer: 16 * 1024 * 1024 },
     );
     const geometry = stdout.match(/<pre id="geometry">(.+?)<\/pre>/)?.[1];
-    if (!geometry) throw new Error("Missing header geometry from headless browser");
+    if (!geometry) throw new Error("Missing geometry from headless browser");
     return JSON.parse(geometry);
   } finally {
     try {
@@ -145,12 +149,43 @@ describe.skipIf(!browser)("Details header rendered geometry", () => {
   it("keeps the panel title on one line beside the window controls at every scale and window width", {
     timeout: 60000,
   }, async () => {
-    const broken = (await render())
+    const broken = (await render(headerMarkup, measure))
       .filter(({ lines, textFits, controlsInside }) => lines !== 1 || !textFits || !controlsInside)
       .map(
         ({ width, lang, lines, controlsInside }) =>
           `${lang} ${width}px: ${lines} lines${controlsInside ? "" : ", controls overflow"}`,
       );
     expect(broken, `panel widths checked: ${widths[0]}–${widths.at(-1)} px`).toEqual([]);
+  });
+});
+
+/** 工作区 380（200% 缩放、872 宽窗口）里浮起的详情面板：主区宽度与没开面板时相同，面板盖在主区右边。 */
+function measureFloat() {
+  const [alone, withPanel] = [...document.querySelectorAll(".app-body")].map((body) => body.querySelector(".app-main"));
+  const main = withPanel.getBoundingClientRect();
+  const panel = document.querySelector(".inspector").getBoundingClientRect();
+  return {
+    mainWidthAlone: alone.getBoundingClientRect().width,
+    mainWidthWithPanel: main.width,
+    panelWidth: panel.width,
+    panelOverMain: panel.left < main.right,
+  };
+}
+
+const floatMarkup = `
+  <div class="app-body" style="width:380px;height:400px"><main class="app-main"></main></div>
+  <div class="app-body" style="width:380px;height:400px">
+    <main class="app-main"></main>
+    <aside class="inspector" data-float data-collapsed="false" style="--inspector-width:280px"></aside>
+  </div>`;
+
+describe.skipIf(!browser)("floating Details panel rendered geometry", () => {
+  it("floats over the main area instead of taking its width", { timeout: 60000 }, async () => {
+    expect(await render(floatMarkup, measureFloat)).toEqual({
+      mainWidthAlone: 372,
+      mainWidthWithPanel: 372,
+      panelWidth: 272,
+      panelOverMain: true,
+    });
   });
 });
