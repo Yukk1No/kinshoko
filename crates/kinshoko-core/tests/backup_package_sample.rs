@@ -8,6 +8,10 @@
 //!
 //! 工作目录在系统临时目录下，结束时整个删掉；样本只读。
 
+#[path = "support/restore.rs"]
+mod restore_support;
+use restore_support::fresh_catalog;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -15,8 +19,8 @@ use std::time::{Duration, Instant};
 
 use kinshoko_core::RegisteredLibrary;
 use kinshoko_core::backup::{
-    BackupSource, BackupSources, PackageExport, ScopeSelection, Stamp, compute_scope,
-    export_backup_package,
+    BackupSource, BackupSources, PackageExport, RestoreRequest, ScopeSelection, Stamp,
+    compute_scope, export_backup_package,
 };
 use kinshoko_core::package::VolumeLimits;
 use kinshoko_core::reference_groups::ReferenceGroups;
@@ -87,7 +91,13 @@ fn backup_package_sample_round_trip() {
     let groups = ReferenceGroups::open(&work.path().join("groups")).unwrap();
     let started = Instant::now();
     let seeded = source
-        .restore(&snapshot.id, &libraries_dir, &groups, now())
+        .restore(RestoreRequest::new(
+            &snapshot.id,
+            &libraries_dir,
+            &groups,
+            now(),
+            &fresh_catalog(),
+        ))
         .unwrap();
     eprintln!(
         "seed: {} libraries, {} groups, {} originals, {} on disk, {:?}",
@@ -153,7 +163,13 @@ fn backup_package_sample_round_trip() {
     let started = Instant::now();
     let (restored, restore_peak) = peak_while(&restored_dir, || {
         package_source
-            .restore(&report.snapshot_id, &restored_dir, &restored_groups, now())
+            .restore(RestoreRequest::new(
+                &report.snapshot_id,
+                &restored_dir,
+                &restored_groups,
+                now(),
+                &fresh_catalog(),
+            ))
             .unwrap()
     });
     eprintln!(

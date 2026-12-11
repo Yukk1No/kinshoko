@@ -64,7 +64,16 @@ fn the_settings_backup_neither_carries_the_ui_scale_nor_overwrites_it_on_restore
     UiScale::open(&target_config).unwrap().set(80).unwrap();
     let mut target = TagCatalog::open(&dir.path().join("target")).unwrap();
     let mut target_settings = AppSettings::open(&target_config).unwrap();
-    ApplicationSettingsBackup::restore(&mut target_settings, &mut target, &package).unwrap();
+    let fingerprint = ApplicationSettingsBackup::inspect(&package)
+        .unwrap()
+        .fingerprint;
+    ApplicationSettingsBackup::restore_checked(
+        &mut target_settings,
+        &mut target,
+        &package,
+        &fingerprint,
+    )
+    .unwrap();
 
     assert_eq!(UiScale::open(&target_config).unwrap().percent(), 80);
 }

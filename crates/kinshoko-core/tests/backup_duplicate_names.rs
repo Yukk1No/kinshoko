@@ -1,14 +1,19 @@
 #[path = "support/backup_device.rs"]
 mod backup_device;
+#[path = "support/restore.rs"]
+mod restore_support;
 
 use std::collections::BTreeSet;
 use std::sync::mpsc;
 use std::time::Duration;
 
 use backup_device::{at, target};
-use kinshoko_core::backup::{BackupSources, ScopeSelection, compute_scope};
+use kinshoko_core::backup::{
+    BackupSource, BackupSources, RestoreRequest, ScopeSelection, compute_scope,
+};
 use kinshoko_core::reference_groups::ReferenceGroups;
 use kinshoko_core::{Library, RegisteredLibrary};
+use restore_support::fresh_catalog;
 
 #[test]
 fn same_name_libraries_restore_after_a_single_library_restore() {
@@ -28,6 +33,8 @@ fn same_name_libraries_restore_after_a_single_library_restore() {
             .collect();
         let groups = ReferenceGroups::open(&temp.path().join("groups")).unwrap();
         let backup = target(temp.path());
+        let source = BackupSource::Folder(backup.clone());
+        let catalog = fresh_catalog();
         let sources = BackupSources {
             libraries: &registry,
             groups: &groups,
@@ -49,8 +56,8 @@ fn same_name_libraries_restore_after_a_single_library_restore() {
             let previous = if previous_count == 0 {
                 Vec::new()
             } else {
-                backup
-                    .restore(
+                source
+                    .restore(RestoreRequest::new(
                         if previous_count == 1 {
                             &single.snapshot_id
                         } else {
@@ -59,15 +66,22 @@ fn same_name_libraries_restore_after_a_single_library_restore() {
                         &into,
                         &groups,
                         at(0, 3),
-                    )
+                        &catalog,
+                    ))
                     .unwrap()
                     .libraries
             };
             for library in &previous {
                 std::fs::write(library.library.root.join("sentinel"), b"untouched").unwrap();
             }
-            let restored = backup
-                .restore(&all.snapshot_id, &into, &groups, at(0, 4))
+            let restored = source
+                .restore(RestoreRequest::new(
+                    &all.snapshot_id,
+                    &into,
+                    &groups,
+                    at(0, 4),
+                    &catalog,
+                ))
                 .unwrap();
             assert!(restored.check.passed(), "{:?}", restored.check);
             assert_eq!(restored.libraries.len(), 3);
@@ -120,6 +134,8 @@ fn case_only_library_names_restore_on_windows() {
             .collect::<Vec<_>>();
         let groups = ReferenceGroups::open(&temp.path().join("groups")).unwrap();
         let backup = target(temp.path());
+        let source = BackupSource::Folder(backup.clone());
+        let catalog = fresh_catalog();
         let sources = BackupSources {
             libraries: &registry,
             groups: &groups,
@@ -139,10 +155,22 @@ fn case_only_library_names_restore_on_windows() {
         let into = temp.path().join("restore");
         std::fs::create_dir(&into).unwrap();
 
-        let restored = backup.restore(&all.snapshot_id, &into, &groups, at(0, 3));
+        let restored = source.restore(RestoreRequest::new(
+            &all.snapshot_id,
+            &into,
+            &groups,
+            at(0, 3),
+            &catalog,
+        ));
         let library_count = std::fs::read_dir(&into).unwrap().count();
         let recovered = kinshoko_core::backup::recover_restores(&groups);
-        let follow_up = backup.restore(&single.snapshot_id, &into, &groups, at(0, 4));
+        let follow_up = source.restore(RestoreRequest::new(
+            &single.snapshot_id,
+            &into,
+            &groups,
+            at(0, 4),
+            &catalog,
+        ));
         let restored = restored.unwrap_or_else(|error| {
             panic!("restoring {names:?} failed: {error}; recovery: {recovered:?}; follow-up: {follow_up:?}")
         });

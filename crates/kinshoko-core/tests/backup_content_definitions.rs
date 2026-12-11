@@ -10,7 +10,9 @@ use backup_content::*;
 use legacy_tag_groups::insert_tag_group;
 
 use image::{Rgba, RgbaImage};
-use kinshoko_core::backup::{BackupSources, BackupTarget, ScopeSelection, compute_scope};
+use kinshoko_core::backup::{
+    BackupSource, BackupSources, BackupTarget, RestoreRequest, ScopeSelection, compute_scope,
+};
 use kinshoko_core::library::{
     ImportSource, LocalizedName, TagAlias, TagEdit, TagNamespace, TagRef,
 };
@@ -71,17 +73,18 @@ fn content_backup_uses_current_pure_definitions_after_read_only_publication_fail
         .unwrap();
     assert!(saved.complete, "{:?}", saved.problems);
     let restored_groups = ReferenceGroups::open(&temp.path().join("fresh/groups")).unwrap();
-    let restored = backup
-        .restore(
+    let mut fresh = TagCatalog::open(&temp.path().join("fresh/app")).unwrap();
+    let restored = BackupSource::Folder(backup.clone())
+        .restore(RestoreRequest::new(
             &saved.snapshot_id,
             &temp.path().join("fresh/libraries"),
             &restored_groups,
             at(2),
-        )
+            &fresh.inspect().unwrap(),
+        ))
         .unwrap();
     assert!(restored.check.passed(), "{:?}", restored.check);
     let copy = Library::open(&restored.libraries[0].library.root).unwrap();
-    let mut fresh = TagCatalog::open(&temp.path().join("fresh/app")).unwrap();
     let actual = fresh.synchronize(&copy).unwrap();
     assert_eq!(
         actual.mappings[0].catalog_id, expected,
@@ -162,17 +165,18 @@ fn content_backup_does_not_reimport_legacy_application_groups_or_personal_rules(
     assert!(saved.complete);
     let destination_groups =
         ReferenceGroups::open(&temp.path().join("destination/groups")).unwrap();
-    let restored = backup
-        .restore(
+    let mut fresh = TagCatalog::open(&temp.path().join("destination/app")).unwrap();
+    let restored = BackupSource::Folder(backup.clone())
+        .restore(RestoreRequest::new(
             &saved.snapshot_id,
             &temp.path().join("destination/libraries"),
             &destination_groups,
             at(2),
-        )
+            &fresh.inspect().unwrap(),
+        ))
         .unwrap();
     assert!(restored.check.passed(), "{:?}", restored.check);
     let copy = Library::open(&restored.libraries[0].library.root).unwrap();
-    let mut fresh = TagCatalog::open(&temp.path().join("destination/app")).unwrap();
     fresh.synchronize(&copy).unwrap();
     assert!(
         fresh.group_definitions().unwrap().is_empty(),
@@ -227,8 +231,14 @@ fn a_later_library_restore_failure_does_not_leave_an_earlier_usable_copy() {
     }
     let into = temp.path().join("restored");
     assert!(
-        backup
-            .restore(&saved.snapshot_id, &into, &groups, at(2))
+        BackupSource::Folder(backup.clone())
+            .restore(RestoreRequest::new(
+                &saved.snapshot_id,
+                &into,
+                &groups,
+                at(2),
+                &app.inspect().unwrap(),
+            ))
             .is_err()
     );
     let usable = std::fs::read_dir(&into)
@@ -308,14 +318,13 @@ fn incompatible_stable_identity_is_refused_before_content_is_published() {
     target_app.synchronize(&destination).unwrap();
     let before = target_app.inspect().unwrap();
     let into = temp.path().join("restore");
-    let result = backup.restore_with_catalog(
+    let result = BackupSource::Folder(backup.clone()).restore(RestoreRequest::new(
         &saved.snapshot_id,
         &into,
         &groups,
         at(2),
         &target_app.inspect().unwrap(),
-        &[],
-    );
+    ));
     assert!(
         result.is_err(),
         "stable ID with another namespace must fail before content publication"
@@ -426,13 +435,14 @@ fn backup_definition_storage_failure_or_exit_never_publishes_a_complete_snapshot
             .unwrap();
         assert!(retry.complete);
         assert_eq!(backup.snapshots().unwrap().len(), 1);
-        let restored = backup
-            .restore(
+        let restored = BackupSource::Folder(backup.clone())
+            .restore(RestoreRequest::new(
                 &retry.snapshot_id,
                 &temp.path().join("restored"),
                 &groups,
                 at(3),
-            )
+                &app.inspect().unwrap(),
+            ))
             .unwrap();
         let copy = Library::open(&restored.libraries[0].library.root).unwrap();
         let mut fresh = TagCatalog::open(&temp.path().join("fresh")).unwrap();

@@ -1,10 +1,15 @@
 #[path = "support/backup_device.rs"]
 mod backup_device;
+#[path = "support/restore.rs"]
+mod restore_support;
 
 use backup_device::{at, target};
-use kinshoko_core::backup::{BackupSources, ScopeSelection, compute_scope};
+use kinshoko_core::backup::{
+    BackupSource, BackupSources, RestoreRequest, ScopeSelection, compute_scope,
+};
 use kinshoko_core::reference_groups::ReferenceGroups;
 use kinshoko_core::{Library, RegisteredLibrary, interface_lang};
+use restore_support::fresh_catalog;
 
 fn restored_names(name: &str, lang: &str) -> Vec<String> {
     interface_lang::set(lang).unwrap();
@@ -31,7 +36,7 @@ fn restored_names(name: &str, lang: &str) -> Vec<String> {
         .unwrap();
     assert!(backup.complete, "{:?}", backup.problems);
     (0..3).map(|attempt| {
-        let report = target.restore(&backup.snapshot_id, &dir.path().join("restored"), &groups, at(1, 1)).unwrap();
+        let report = BackupSource::Folder(target.clone()).restore(RestoreRequest::new(&backup.snapshot_id, &dir.path().join("restored"), &groups, at(1, 1), &fresh_catalog())).unwrap();
         assert!(report.check.passed(), "{:?}", report.check);
         let info = &report.libraries[0].library;
         assert_eq!(Library::open(&info.root).unwrap().info().name, info.name);
@@ -132,13 +137,14 @@ fn long_library_names_restore_with_bounded_folder_names() {
             assert!(backup.complete, "{:?}", backup.problems);
             eprintln!("BACKUP OK");
             for attempt in 0..3 {
-                let report = target
-                    .restore(
+                let report = BackupSource::Folder(target.clone())
+                    .restore(RestoreRequest::new(
                         &backup.snapshot_id,
                         &dir.path().join("restored"),
                         &groups,
                         at(1, 1),
-                    )
+                        &fresh_catalog(),
+                    ))
                     .expect("a valid library name must remain restorable");
                 assert!(report.check.passed(), "{:?}", report.check);
                 let folder = report.libraries[0]

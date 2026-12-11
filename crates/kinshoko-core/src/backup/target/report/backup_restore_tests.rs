@@ -96,8 +96,18 @@ fn snapshot(
 
 fn restore_failure(dir: &Path, id: &str) -> (serde_json::Value, String) {
     let groups = ReferenceGroups::open(&dir.join("restored-groups")).unwrap();
-    let err = BackupTarget::new(dir)
-        .restore(id, &dir.join("restored"), &groups, Stamp::new(2000, 480))
+    let catalog = crate::tag_catalog::TagCatalog::open(&dir.join("app"))
+        .unwrap()
+        .inspect()
+        .unwrap();
+    let err = BackupSource::Folder(BackupTarget::new(dir))
+        .restore(RestoreRequest::new(
+            id,
+            &dir.join("restored"),
+            &groups,
+            Stamp::new(2000, 480),
+            &catalog,
+        ))
         .unwrap_err();
     let text = err.to_string();
     (serde_json::to_value(ErrorKind::from(err)).unwrap(), text)
