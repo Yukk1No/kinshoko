@@ -9,7 +9,8 @@
 //!   （`crate::command_error`）的 `CommandError` 都把它报成 `system`，原文是锁中毒的说明。为什么只有它用这一种：原因未查明
 //!   （`git log -S"map_err(CommandError::system)" -- src-tauri/src/commands.rs` 只查到后来的改写提交，没有说明）。
 //!
-//! 另有两处只读一个值的 `.lock().map(..).unwrap_or(false)`（`subscription/mod.rs`），中毒时按“没有”处理，不走 [`lock`]。
+//! 另有两处只读一个值的 `.lock().map(..).unwrap_or(false)`（`lib.rs` 启动时读订阅开关、`subscription/mod.rs` 读是否在登录），
+//! 中毒时按“没有”处理，不走 [`lock`]。
 //!
 //! 要改某把锁的策略，在对应改动里单独写明理由，不要顺手换写法。
 
