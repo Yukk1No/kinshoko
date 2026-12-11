@@ -2,7 +2,15 @@
 import { fireEvent, renderHook } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { fitPanes, inspectorFloats, isNarrow, useFloatEscape, usePaneFold } from "./paneFit";
+import {
+  fitPanes,
+  floatingInspectorWidth,
+  inspectorFloats,
+  isNarrow,
+  useFloatEscape,
+  usePaneFold,
+  VIEWER_MIN,
+} from "./paneFit";
 
 it("放得下时两边都不变", () => {
   expect(fitPanes(968, 320, true)).toEqual({ sidebar: 256, inspector: 320 });
@@ -146,5 +154,21 @@ describe("useFloatEscape", () => {
     fireEvent.keyDown(button, { key: "Escape" });
     expect(events).toEqual(["restore", "close"]);
     panel.remove();
+  });
+});
+
+describe("浮起的详情面板", () => {
+  it("200% 缩放、872 宽的窗口（工作区 372）：窗口一半只有 214，面板仍画到 276，标题行放得下“Details”", () => {
+    expect(floatingInspectorWidth(372, 214)).toBe(276);
+    expect(372 - 276).toBe(VIEWER_MIN);
+  });
+
+  it("200% 缩放、最窄 640 的窗口（工作区 264）：给查看器留 96，面板 168，不再盖满工作区", () => {
+    expect(floatingInspectorWidth(264, 160)).toBe(168);
+  });
+
+  it("面板本来就比 280 宽时照旧，只是不超过工作区", () => {
+    expect(floatingInspectorWidth(560, 320)).toBe(320);
+    expect(floatingInspectorWidth(250, 320)).toBe(250);
   });
 });

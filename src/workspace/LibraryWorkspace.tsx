@@ -6,7 +6,7 @@ import { useWorkspaceScope } from "./useWorkspaceScope";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { type ImportControl } from "../library/ImportMenu";
-import { fitPanes, inspectorFloats, isNarrow, useWidth } from "../shell/paneFit";
+import { fitPanes, floatingInspectorWidth, inspectorFloats, isNarrow, useWidth } from "../shell/paneFit";
 import { SheetDesk } from "../shell/WindowSheets";
 import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
@@ -211,7 +211,7 @@ export function LibraryWorkspace({
     onInspectorShown,
     fitPanel: (width) =>
       inspectorFloating
-        ? Math.min(width, bodyWidth)
+        ? floatingInspectorWidth(bodyWidth, width)
         : fitPanes(bodyWidth, width, paneOpen && !isNarrow(bodyWidth, width)).inspector,
   });
   const {

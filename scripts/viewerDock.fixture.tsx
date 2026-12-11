@@ -41,7 +41,7 @@ const box = (element: Element) => element.getBoundingClientRect().toJSON();
 const fixture = document.getElementById("fixture")!;
 
 function measureArrows() {
-  const stage = box(fixture);
+  const stage = box(fixture.querySelector(".viewer") ?? fixture);
   return [...fixture.querySelectorAll<HTMLButtonElement>(".viewer-bar button")].slice(1, 3).map((button) => {
     const { left, right, top, bottom } = box(button);
     return {
