@@ -337,7 +337,7 @@ describe("导入对话框与右下角卡片（#98）", () => {
     );
 
     const title = await screen.findByText("未导入图片");
-    expect(title.closest(".k-toast")?.getAttribute("data-tone")).toBe("info");
+    expect(title.closest(".k-toast")?.querySelector(".k-toast-icon .kubai-icon-circle-alert")).toBeTruthy();
     const receipt = await openReceipt();
     const card = within(receipt);
     expect(card.getByText("未导入图片")).toBeTruthy();

@@ -39,9 +39,15 @@ it("取消、或者一张也没进来时不带“打开”", () => {
   expect(importNotice(report([]), null).toast(vi.fn(), vi.fn()).action).toBeUndefined();
 });
 
-it("只有重复项时仍提示未导入图片", () => {
+it("只有重复项时提示未导入图片，并可查看回执而不是打开目标", () => {
+  const view = vi.fn();
+  const show = vi.fn();
   const toast = importNotice(report([{ path: "a.png", outcome: { kind: "merged", imageId: "a" } }]), null).toast(
-    vi.fn(),
+    view,
+    show,
   );
-  expect(toast).toMatchObject({ title: "未导入图片", tone: "info" });
+  expect(toast).toMatchObject({ title: "未导入图片", tone: "alert", action: { label: "查看" } });
+  toast.action?.onClick();
+  expect(view).toHaveBeenCalledTimes(1);
+  expect(show).not.toHaveBeenCalled();
 });

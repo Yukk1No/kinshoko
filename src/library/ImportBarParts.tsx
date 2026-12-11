@@ -80,8 +80,10 @@ export function importNotice(
         [t("eagleMissing"), report.eagleMissing],
       ];
   const shown = stats.filter(([, n, always]) => always || n > 0);
+  const result = importResultTitle(report, counts);
   // 任务警告（如标签定义没存进图库）与封印项重复也要能回到回执里处理。
   const review =
+    (result === "noneImported" && counts.merged + counts.refreshed > 0) ||
     counts.rejected.length > 0 ||
     counts.skippedDeleted.length > 0 ||
     counts.trashDuplicate ||
@@ -89,14 +91,13 @@ export function importNotice(
     report.sealedDuplicates ||
     warnings.length > 0;
   const stays = counts.rejected.length > 0 || warnings.length > 0;
-  const result = importResultTitle(report, counts);
   const title = t(result);
   return {
     key: JSON.stringify([title, owner, report.privateSummary, shown, counts.rejected.length, review, warnings]),
     // 没有要处理的、又进来了图：带“打开”，直接去导入的位置看结果。
     toast: (view, show) => ({
       title,
-      tone: result === "done" ? "success" : "info",
+      tone: result === "noneImported" ? "alert" : result === "done" ? "success" : "info",
       timeout: stays ? 0 : undefined,
       description: (
         <>
