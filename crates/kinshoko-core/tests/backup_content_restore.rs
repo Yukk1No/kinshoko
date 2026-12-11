@@ -3,6 +3,8 @@
 
 #[path = "support/backup_content.rs"]
 mod backup_content;
+#[path = "support/backup_restore_current_names.rs"]
+mod backup_restore_current_names;
 #[path = "support/group_fixture.rs"]
 mod group_fixture;
 #[path = "support/legacy_tag_groups.rs"]
