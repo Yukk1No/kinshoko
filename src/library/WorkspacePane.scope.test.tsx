@@ -3,6 +3,17 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { WorkspacePane } from "./WorkspacePane";
 import { registrations, forest, pending, props, settle, section, arrow, inA, loaded } from "./WorkspacePane.fixtures";
 
+it("侧栏按登记顺序显示图库，包括未连接的图库", async () => {
+  const directories = forest();
+  directories.registrationOrder = ["B", "A"];
+  directories.providers[0].registration.unavailable = { code: "system", detail: "未连接" };
+  directories.providers[0].sidebar = null;
+  await loaded(undefined, directories);
+
+  const rows = document.querySelectorAll<HTMLElement>("[data-library-id]");
+  expect(Array.from(rows, (row) => row.dataset.libraryId)).toEqual(["B", "A"]);
+});
+
 it("目录响应迟到时不替换新代次，当前范围保持明确身份", async () => {
   const selected = inA({ kind: "folderTree", id: "A-root" });
   const view = render(<WorkspacePane {...props} scope={selected} />);

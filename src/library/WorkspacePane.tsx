@@ -10,7 +10,11 @@ import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
 import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
 import { errorText } from "../ipc/commandError";
 import { isLensChanged, revealLibrary, unregisterLibrary } from "../ipc";
-import { invalidateWorkspaceDirectories, useWorkspaceDirectories } from "./workspaceDirectoriesMirror";
+import {
+  invalidateWorkspaceDirectories,
+  providersInRegistrationOrder,
+  useWorkspaceDirectories,
+} from "./workspaceDirectoriesMirror";
 import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { acceptsDrag } from "./SidebarPane";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -179,10 +183,10 @@ export function WorkspacePane({
 
   // A changed safety/provider generation hides old controls before a new delivery can complete.
   const forest = loaded?.generation === generation ? loaded.forest : null;
-  const providers =
-    forest?.providers ??
-    status?.libraries.map((registration) => ({ registration, sidebar: null, unassigned: 0, descendants: {} })) ??
-    [];
+  const providers = forest
+    ? providersInRegistrationOrder(forest)
+    : (status?.libraries.map((registration) => ({ registration, sidebar: null, unassigned: 0, descendants: {} })) ??
+      []);
   const connected = providers.filter((p) => !p.registration.unavailable && p.sidebar);
   const selected =
     scope.kind === "library" ? providers.find((p) => p.registration.library.id === scope.libraryId) : undefined;
