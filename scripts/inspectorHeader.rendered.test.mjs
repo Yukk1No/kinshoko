@@ -106,7 +106,7 @@ async function render(markup, measureFn) {
       @layer base { ${css("src/styles/base.css")} }
       @layer ui { ${css("src/ui/ui.css")} }
       @layer layout { ${css("src/shell/frame.css")} }
-      @layer feature { ${css("src/viewer/viewer.css")} ${css("src/shell/inspector.css")} }`,
+      @layer feature { ${css("src/viewer/viewer.css")} ${css("src/shell/inspector.css")} ${css("src/wall/wall.css")} }`,
     );
     writeFileSync(
       page,
@@ -187,5 +187,19 @@ describe.skipIf(!browser)("floating Details panel rendered geometry", () => {
       panelWidth: 272,
       panelOverMain: true,
     });
+  });
+
+  it("leaves the library viewer the part of the wall the panel does not cover", { timeout: 60000 }, async () => {
+    const viewerMarkup = `
+      <div class="app-body" style="width:380px;height:400px;--inspector-width:280px">
+        <main class="app-main"><div class="wall-host"><section class="viewer"></section></div></main>
+        <aside class="inspector" data-float data-collapsed="false"></aside>
+      </div>`;
+    const edges = () => {
+      const viewer = document.querySelector(".viewer").getBoundingClientRect();
+      const panel = document.querySelector(".inspector").getBoundingClientRect();
+      return { viewerRight: viewer.right, panelLeft: panel.left };
+    };
+    expect(await render(viewerMarkup, edges)).toEqual({ viewerRight: 108, panelLeft: 108 });
   });
 });
