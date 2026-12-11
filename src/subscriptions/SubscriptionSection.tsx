@@ -66,7 +66,7 @@ export function LoginExpiredNotice({
 
 /**
  * 订阅页（#461）：没有侧栏，应用内 pixiv 浏览占满工作区，与图片与文件夹的工作区并排切换。
- * `swap` 是切换的过渡（`usePageSwap`）：过渡中订阅页盖在图片页上淡入或淡出；关掉后淡出时用最后一次的状态。
+ * `swap` 是切换的过渡（`usePageSwap`）：过渡中订阅页盖在图片页上翻上来或往下退；关掉后往下退时用最后一次的状态。
  */
 export function SubscriptionSection({
   subscriptions,
@@ -89,7 +89,7 @@ export function SubscriptionSection({
   const { t } = useTranslation("subscriptions");
   const last = useRef<SubscriptionStatus | null>(null);
   if (subscriptions.page) last.current = subscriptions.page;
-  const leaving = !subscriptions.page && (swap === "out-start" || swap === "out");
+  const leaving = !subscriptions.page && swap === "out";
   const page = subscriptions.page ?? (leaving ? last.current : null);
   if (!page) return null;
   return (

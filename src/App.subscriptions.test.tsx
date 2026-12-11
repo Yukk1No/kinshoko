@@ -77,6 +77,33 @@ describe("订阅入口", () => {
   });
 });
 
+describe("图片页与订阅页之间的过渡（上下翻）", () => {
+  const library = () =>
+    document
+      .querySelector<HTMLElement>(".app-workspace:not([data-swap]) .sidebar-slot")
+      ?.closest<HTMLElement>(".app-workspace");
+
+  it("去订阅页时图片页不藏、侧栏不收，停在原来那一页往上让；回去时从上面落回", async () => {
+    withSubscriptions(status());
+    render(<App />);
+    await waitFor(() => expect(entry()).toBeTruthy());
+    const pane = library()!.querySelector(".sidebar-slot")!;
+    const title = () => pane.querySelector(".pane-head")?.textContent;
+    const before = title();
+    fireEvent.click(entry()!);
+    expect(await screen.findByRole("main", { name: "订阅" })).toBeTruthy();
+    expect(library()!.hidden).toBe(false);
+    expect(library()!.dataset.swapUnder).toBe("leave");
+    expect(pane.getAttribute("data-collapsed")).toBe("false");
+    expect(title()).toBe(before);
+    await waitFor(() => expect(library()!.hidden).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "图片与文件夹" }));
+    await waitFor(() => expect(library()!.dataset.swapUnder).toBe("return"));
+    expect(library()!.hidden).toBe(false);
+    await waitFor(() => expect(library()!.dataset.swapUnder).toBeUndefined());
+  });
+});
+
 describe("订阅页“在图库里查看”（#956）", () => {
   const card = { id: "a", width: 100, height: 200, adult: false, libraryId: "L1", imageId: "a", sources: [] };
 

@@ -23,6 +23,8 @@ export type WorkspaceProps = {
   libraryControls: ReactNode;
   /** 新建资料库表单打开时只隐藏工作区，继续接收导入事件。 */
   hidden: boolean;
+  /** 与订阅页换页时图片页怎么动（usePageSwap）：往上让开，或从上面落回原位。 */
+  swapUnder?: "leave" | "return" | null;
   /** 查询资料库用的安全模式视角：开启当即生效，关闭等后端确认（#183）。 */
   safe: boolean;
   /** 安全模式作用的分级起点（#223 / #711）；读到设置前默认 `questionable`。 */
