@@ -1,8 +1,8 @@
-// #157：拖动详情面板的左边缘改宽度。280–560，同时不超过窗口一半；双击回到 320；方向键每次一小步。
+// #157：拖动详情面板的左边缘改宽度。280–560，同时不超过窗口一半（窗口一半不到 280 时仍是 280）；双击回到 320；方向键每次一小步。
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { InspectorResizer } from "./InspectorResizer";
+import { clampInspectorWidth, InspectorResizer } from "./InspectorResizer";
 
 let resized: { width: number; done: boolean }[];
 beforeEach(() => {
@@ -60,6 +60,15 @@ it("不超过窗口宽度的一半", () => {
   drag(800, 100);
   expect(width()).toBe(450);
   expect(handle().getAttribute("aria-valuemax")).toBe("450");
+});
+
+it("窗口一半不到 280 时停在 280，标题行放得下“Details”和窗口按钮（200% 缩放、872 宽的窗口）", () => {
+  vi.stubGlobal("innerWidth", 436);
+  render(<Harness />);
+  drag(800, 1900);
+  expect(width()).toBe(280);
+  expect(handle().getAttribute("aria-valuemax")).toBe("280");
+  expect(clampInspectorWidth(320)).toBe(280);
 });
 
 it("双击手柄回到 320", () => {
