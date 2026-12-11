@@ -23,6 +23,7 @@ mod group_trash;
 mod groups;
 mod history_commands;
 mod image_actions;
+mod in_page_shortcut;
 mod menu;
 mod move_commands;
 mod pin_state;
@@ -52,6 +53,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
+use tauri_plugin_global_shortcut::Shortcut;
 
 use crate::app_notice::{AppNotice, publish};
 use crate::blocking;
@@ -96,6 +98,7 @@ pub struct DesktopState {
     capture: Mutex<capture::Session>,
     capture_overlay: capture::Overlay,
     capture_frames: capture::FrameChannel,
+    in_page_shortcuts: in_page_shortcut::InPageShortcutChannel,
     /// 框选结束前等新钉图显示（#127）。
     pin_shown: pins::ShownWaiters,
     capture_geometry_generation: AtomicU64,
@@ -128,6 +131,7 @@ impl DesktopState {
             capture: Mutex::new(capture::Session::Idle),
             capture_overlay: capture::Overlay::default(),
             capture_frames: capture::FrameChannel::default(),
+            in_page_shortcuts: in_page_shortcut::InPageShortcutChannel::default(),
             pin_shown: pins::ShownWaiters::default(),
             capture_geometry_generation: AtomicU64::new(0),
             pins: Mutex::default(),
@@ -149,6 +153,7 @@ fn state<R: tauri::Runtime>(app: &AppHandle<R>) -> &DesktopState {
 pub fn clear_viewer_reference<R: tauri::Runtime>(app: &AppHandle<R>) {
     if let Some(state) = app.try_state::<DesktopState>() {
         state.capture_frames.invalidate();
+        state.in_page_shortcuts.invalidate();
         state
             .capture_geometry_generation
             .fetch_add(1, Ordering::SeqCst);
@@ -356,9 +361,38 @@ async fn edge_hide(app: AppHandle) {
     edge::toggle_in_background(&app);
 }
 
+#[tauri::command]
+fn report_in_page_shortcut(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    request: String,
+    handled: bool,
+) -> Result<bool, CommandError> {
+    in_page_shortcut::report(&app, &window, &request, handled)
+}
+
 /// 全局快捷键按下时在主线程上调用。不能阻塞，也不能加 [`shell::ShellState`] 的锁；
 /// 耗时的工作（截图、读剪贴板）放到别的线程。
-pub fn on_shortcut(app: &AppHandle, action: ShortcutAction) {
+pub fn on_shortcut(app: &AppHandle, action: ShortcutAction, shortcut: Shortcut) {
+    if let Some(key) = in_page_shortcut::in_page_key(action, shortcut)
+        && let Some(window) = in_page_shortcut::focused_main_window(app)
+    {
+        let app = app.clone();
+        let spawned = std::thread::Builder::new()
+            .name("kinshoko-shortcut".into())
+            .spawn(move || {
+                if !in_page_shortcut::try_main_window(&app, window, key) {
+                    dispatch_shortcut(&app, action);
+                }
+            });
+        if spawned.is_ok() {
+            return;
+        }
+    }
+    dispatch_shortcut(app, action);
+}
+
+fn dispatch_shortcut(app: &AppHandle, action: ShortcutAction) {
     match action {
         ShortcutAction::Capture => capture::start(app),
         ShortcutAction::PinClipboard => pins::pin_clipboard_in_background(app),

@@ -51,6 +51,15 @@ export async function cancelCapture(token: string): Promise<void> {
 }
 
 /**
+ * Report whether the focused main window claims a colliding global shortcut (such as F1).
+ * Returns `true` only when native accepted the claim before its fallback timeout; when `false`,
+ * native has already fallen back to the global action and the caller must not run its in-page action.
+ */
+export function reportInPageShortcut(request: string, handled: boolean): Promise<boolean> {
+  return commands.desktop.reportInPageShortcut({ request, handled });
+}
+
+/**
  * 从截图历史钉住一张截图：`recallOrPin` 在当前桌面已有这张时提到最前，没有才钉一张新的；
  * `duplicate` 总是再钉一张。
  */
