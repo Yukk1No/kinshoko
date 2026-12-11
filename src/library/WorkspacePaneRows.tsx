@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { FolderOpen, FolderPlus, ListX, Pencil, RotateCw, Trash } from "kubai-icons-react/line";
+import { Export, FolderOpen, FolderPlus, ListX, Pencil, RotateCw, Trash } from "kubai-icons-react/line";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useTranslation } from "react-i18next";
 import { FluidList, FluidRow } from "../ui/FluidList";
@@ -60,7 +60,11 @@ export function LibraryMenuItems({
       <MenuItem icon={<FolderOpen size={14} trigger="parent" strokeWidth={1.75} />} onClick={onReveal}>
         {t("reveal")}
       </MenuItem>
-      <MenuItem disabled={!provider.sidebar || Boolean(provider.registration.unavailable)} onClick={onExport}>
+      <MenuItem
+        icon={<Export size={14} trigger="parent" strokeWidth={1.75} />}
+        disabled={!provider.sidebar || Boolean(provider.registration.unavailable)}
+        onClick={onExport}
+      >
         {t("export")}
       </MenuItem>
       {provider.registration.unavailable && onRecheck && (
