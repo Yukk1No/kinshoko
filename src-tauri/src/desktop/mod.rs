@@ -374,7 +374,7 @@ fn report_in_page_shortcut(
 /// 全局快捷键按下时在主线程上调用。不能阻塞，也不能加 [`shell::ShellState`] 的锁；
 /// 耗时的工作（截图、读剪贴板）放到别的线程。
 pub fn on_shortcut(app: &AppHandle, action: ShortcutAction, shortcut: Shortcut) {
-    if let Some(key) = in_page_shortcut::in_page_key(shortcut)
+    if let Some(key) = in_page_shortcut::in_page_key(action, shortcut)
         && let Some(window) = in_page_shortcut::focused_main_window(app)
     {
         let app = app.clone();

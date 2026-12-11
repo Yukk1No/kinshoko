@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use kinshoko_core::ShortcutAction;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{Code, Shortcut};
 
@@ -19,8 +20,8 @@ const IN_PAGE_SHORTCUT_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// Returns the DOM `KeyboardEvent.key` when a global shortcut can be consumed by an in-page
 /// handler in the main window.
-pub(crate) fn in_page_key(shortcut: Shortcut) -> Option<&'static str> {
-    if shortcut == Shortcut::new(None, Code::F1) {
+pub(crate) fn in_page_key(action: ShortcutAction, shortcut: Shortcut) -> Option<&'static str> {
+    if action == ShortcutAction::Capture && shortcut == Shortcut::new(None, Code::F1) {
         Some("F1")
     } else {
         None
@@ -157,19 +158,45 @@ mod tests {
     use tauri_plugin_global_shortcut::Modifiers;
 
     #[test]
-    fn only_unmodified_f1_probes_in_page_handlers() {
-        assert_eq!(in_page_key(Shortcut::new(None, Code::F1)), Some("F1"));
+    fn only_unmodified_capture_f1_probes_in_page_handlers() {
         assert_eq!(
-            in_page_key(Shortcut::new(Some(Modifiers::SHIFT), Code::F1)),
+            in_page_key(ShortcutAction::Capture, Shortcut::new(None, Code::F1)),
+            Some("F1")
+        );
+        assert_eq!(
+            in_page_key(ShortcutAction::PinClipboard, Shortcut::new(None, Code::F1)),
             None
         );
         assert_eq!(
-            in_page_key(Shortcut::new(Some(Modifiers::CONTROL), Code::F1)),
+            in_page_key(ShortcutAction::HideAllPins, Shortcut::new(None, Code::F1)),
             None
         );
-        assert_eq!(in_page_key(Shortcut::new(None, Code::F2)), None);
-        assert_eq!(in_page_key(Shortcut::new(None, Code::F3)), None);
-        assert_eq!(in_page_key(Shortcut::new(None, Code::F4)), None);
+        assert_eq!(
+            in_page_key(
+                ShortcutAction::Capture,
+                Shortcut::new(Some(Modifiers::SHIFT), Code::F1)
+            ),
+            None
+        );
+        assert_eq!(
+            in_page_key(
+                ShortcutAction::Capture,
+                Shortcut::new(Some(Modifiers::CONTROL), Code::F1)
+            ),
+            None
+        );
+        assert_eq!(
+            in_page_key(ShortcutAction::Capture, Shortcut::new(None, Code::F2)),
+            None
+        );
+        assert_eq!(
+            in_page_key(ShortcutAction::Capture, Shortcut::new(None, Code::F3)),
+            None
+        );
+        assert_eq!(
+            in_page_key(ShortcutAction::Capture, Shortcut::new(None, Code::F4)),
+            None
+        );
     }
 
     #[test]
