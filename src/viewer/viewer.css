@@ -93,7 +93,7 @@
 
 /* 图片飞行时墙外的界面（侧栏、顶栏、详情面板）退到背景。主区的容器查询自成层叠上下文，盖不住整个窗口，所以各盖各的。 */
 
-.app-body > :is(.sidebar-slot:not([data-float]), .inspector),
+.app-body > :is(.sidebar-slot, .inspector):not([data-float]),
 .app-main > .topbar {
   position: relative;
 }
