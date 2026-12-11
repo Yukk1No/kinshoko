@@ -14,6 +14,31 @@ it("侧栏按登记顺序显示图库，包括未连接的图库", async () => {
   expect(Array.from(rows, (row) => row.dataset.libraryId)).toEqual(["B", "A"]);
 });
 
+it("登记新图库后，目录加载期间也保持登记顺序", async () => {
+  const [added, existing] = registrations;
+  const initial = forest();
+  initial.status.libraries = [existing];
+  initial.registrationOrder = ["B"];
+  initial.providers = [initial.providers[1]];
+  const view = await loaded(render(<WorkspacePane {...props} status={initial.status} />), initial);
+  const rowIds = () =>
+    Array.from(document.querySelectorAll<HTMLElement>("[data-library-id]"), (row) => row.dataset.libraryId);
+  expect(rowIds()).toEqual(["B"]);
+
+  const next = forest("r2");
+  next.status.libraries = [existing, added];
+  next.registrationOrder = ["B", "A"];
+  const readCount = pending.length;
+  view.rerender(<WorkspacePane {...props} status={next.status} />);
+  await settle();
+  expect(pending).toHaveLength(readCount + 1);
+  expect(within(section("A")).getByRole("button", { name: "人物参考（… 张）" })).toHaveProperty("disabled", true);
+  expect(rowIds()).toEqual(["B", "A"]);
+
+  await act(async () => pending.at(-1)!.resolve(next));
+  expect(rowIds()).toEqual(["B", "A"]);
+});
+
 it("目录响应迟到时不替换新代次，当前范围保持明确身份", async () => {
   const selected = inA({ kind: "folderTree", id: "A-root" });
   const view = render(<WorkspacePane {...props} scope={selected} />);

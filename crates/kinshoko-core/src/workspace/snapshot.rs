@@ -129,6 +129,12 @@ impl Workspace {
         let key = fingerprint(catalog.revision()?)?;
         if let Some(cache) = &self.cache
             && cache.observed_revision == key
+            && cache
+                .status
+                .libraries
+                .iter()
+                .map(|r| &r.library.id)
+                .eq(device.libraries().iter().map(|r| &r.id))
         {
             let mut current = true;
             if observed.iter().any(|entry| entry.1.is_some()) {
@@ -377,9 +383,17 @@ impl Workspace {
         wall_index::discard_stale(&self.conn, &wall_proof);
         // OR over every source, offline and trashed ones included: see `Veto`.
         let adult = Seals::collect(&providers, scope, self.cache.as_deref());
+        let registration_order: Vec<_> = device.libraries().iter().map(|r| &r.id).collect();
+        let registrations: BTreeMap<_, _> = providers
+            .iter()
+            .map(|p| (&p.registration.library.id, &p.registration))
+            .collect();
         let status = WorkspaceStatus {
-            revision: wall_proof.clone(),
-            libraries: providers.iter().map(|p| p.registration.clone()).collect(),
+            revision: digest(&serde_json::to_vec(&(&wall_proof, &registration_order))?),
+            libraries: registration_order
+                .iter()
+                .map(|id| registrations[*id].clone())
+                .collect(),
         };
         let order = order.finish();
         let snapshot = std::sync::Arc::new(Snapshot {
