@@ -52,6 +52,12 @@
   transition: opacity var(--t) var(--ease);
 }
 
+/* 浮起的详情面板盖在图片墙右边：图片页的查看器让出被盖住的那一段，上一张 / 下一张不被面板挡住（#1118）。 */
+
+.app-body:has(> .inspector[data-float][data-collapsed="false"]) .wall-host .viewer {
+  right: calc(var(--inspector-width) - 2 * var(--sheet-gap));
+}
+
 @keyframes viewer-enter {
   from {
     opacity: 0;
@@ -93,7 +99,8 @@
 
 /* 图片飞行时墙外的界面（侧栏、顶栏、详情面板）退到背景。主区的容器查询自成层叠上下文，盖不住整个窗口，所以各盖各的。 */
 
-.app-body > :is(.sidebar-slot, .inspector):not([data-float]),
+/* 浮起的面板不在其中，才能盖在主区上；订阅页的详情面板照旧（订阅页另在重做）。 */
+.app-body > :is(.sidebar-slot:not([data-float]), .inspector:not([data-float]), .pw-inspector),
 .app-main > .topbar {
   position: relative;
 }
