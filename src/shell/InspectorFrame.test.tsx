@@ -1,7 +1,7 @@
 // 详情面板的外框（图片页与订阅页共用）：收起、拖宽和宽度写在哪里在这里测一次，两页的测试只管内容。
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { useState } from "react";
+import { createRef, type RefObject, useState } from "react";
 import { InspectorFrame, useInspectorDrag } from "./InspectorFrame";
 
 let saved: number[];
@@ -21,10 +21,12 @@ function Harness({
   initial = true,
   floating = false,
   ownWidth,
+  panelRef,
 }: {
   initial?: boolean;
   floating?: boolean;
   ownWidth?: boolean;
+  panelRef?: RefObject<HTMLElement | null>;
 }) {
   const [open, setOpen] = useState(initial);
   const [width, setWidth] = useState<number | undefined>(undefined);
@@ -32,6 +34,7 @@ function Harness({
   return (
     <>
       <InspectorFrame
+        ref={panelRef}
         open={open}
         floating={floating}
         drag={drag}
@@ -82,6 +85,15 @@ it("开着时能用；点收起按钮后外框还挂着，读屏和键盘进不�
       .map((b) => b.getAttribute("aria-label")),
   ).toEqual(["收起详情"]);
   expect(within(aside).getByText("内容")).toBeTruthy();
+});
+
+it("ref 落在面板元素本身上，收起后还是同一个元素（开合过渡要量它的宽度）", () => {
+  const panelRef = createRef<HTMLElement>();
+  render(<Harness panelRef={panelRef} />);
+  const aside = panel();
+  expect(panelRef.current).toBe(aside);
+  fireEvent.click(within(aside).getByRole("button", { name: "收起详情" }));
+  expect(panelRef.current).toBe(aside);
 });
 
 it("收起按钮的图标悬停时随按钮变形，读屏只读按钮的名字", () => {
