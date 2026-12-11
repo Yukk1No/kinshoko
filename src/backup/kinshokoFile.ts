@@ -2,7 +2,7 @@
 // 打开前先读根清单（不看扩展名）：备份文件进恢复对话框，图库文件（分享包）进导入确认；读不了就把原因交给调用方显示。
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import type { OpenedPackage } from "../bindings/OpenedPackage";
-import { onFileDrop, openPackage, pickBackupFile } from "../ipc";
+import { onFileDrop, onOpenFilesRequested, openPackage, pickBackupFile, takeOpenedFiles } from "../ipc";
 import { pickSharePackagePath } from "../ipc/sharePackage";
 import { isErrorCode } from "../ipc/commandError";
 
@@ -139,6 +139,29 @@ export function usePackageDrop(enabled: boolean, onError: (error: unknown) => vo
     const unlisten = onFileDrop((drop) => {
       if (drop.kind === "drop") handle(drop.paths);
     });
+    return () => {
+      void unlisten.then((stop) => stop());
+    };
+  }, []);
+}
+
+/**
+ * 在资源管理器里双击的 Kinshoko 文件（#1143）：挂上时取走启动时排着的，之后每次收到通知再取。
+ * 先挂通知再取，两者之间来的文件也不会漏；取走即清空，同一份不会打开两次。取走后即使已卸载也照常
+ * 排进对话框（对话框队列在模块里），不丢文件。
+ * 读不了或不是 Kinshoko 文件都交给 `onError`：双击的文件没有别的去处。
+ */
+export function useOpenedFiles(onError: (error: unknown) => void) {
+  const report = useEffectEvent(onError);
+  useEffect(() => {
+    const open = async () => {
+      const paths = await takeOpenedFiles();
+      const rest = await openPackages(paths, report);
+      rest.forEach(() => report({ code: "notAKinshokoFile" }));
+    };
+    const take = () => void open().catch(report);
+    const unlisten = onOpenFilesRequested(take);
+    void unlisten.then(take);
     return () => {
       void unlisten.then((stop) => stop());
     };

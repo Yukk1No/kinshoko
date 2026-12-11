@@ -47,15 +47,20 @@ pub fn run() {
         }
     };
     let app = tauri::Builder::default()
-        // 第二次启动（例如开机自启后又双击图标）只把已有进程的主窗口叫出来。
+        // 第二次启动（例如开机自启后又双击图标）只把已有进程的主窗口叫出来；
+        // 双击的是 `.ksk` 文件时把它交给已有进程打开（#1143）。
         // 带 `--fidelity-gate` 时改为开始还原度门槛实验。
         .plugin(tauri_plugin_single_instance::init(
             |app, args, _cwd| match fidelity_gate::options(&args) {
                 Some(options) => fidelity_gate::start(app, options),
-                None => shell::open_main_window(app),
+                None => {
+                    backup::receive_opened_files(app, &args);
+                    shell::open_main_window(app);
+                }
             },
         ))
         .manage(data)
+        .manage(backup::OpenedFiles::default())
         .manage(fidelity_gate::GateState::default())
         .manage(AppNotices::new(vec![
             library::refresh_search_on_notice,
@@ -90,6 +95,8 @@ pub fn run() {
             if let Some(options) = fidelity_gate::options(&args) {
                 fidelity_gate::start(handle, options);
             } else if !args.iter().any(|arg| arg == shell::AUTOSTART_ARG) {
+                // 双击 `.ksk` 启动的：先排进队列，主窗口挂上后取走打开（#1143）。
+                backup::receive_opened_files(handle, &args);
                 library::begin_foreground_restore(handle);
                 shell::open_main_window(handle);
             }

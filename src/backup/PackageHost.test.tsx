@@ -1,6 +1,7 @@
 // 打开 Kinshoko 文件：按根清单分到备份恢复或图库文件导入，几份文件依次打开（ADR 0019）。
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
 import { fakeBackend } from "../test/backend";
 import { ToastProvider } from "../ui/Toast";
 import { planNames, view } from "./BackupFileRestore.fixtures";
@@ -86,5 +87,55 @@ describe("打开 Kinshoko 文件", () => {
     const rest = await openPackages(["E:/新.ksk"], onError);
     expect(rest).toEqual([]);
     await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("双击 .ksk 文件打开（#1143）", () => {
+  function host() {
+    render(
+      <ToastProvider>
+        <PackageHost restoreSettings={vi.fn()} />
+      </ToastProvider>,
+    );
+  }
+
+  it("启动时排着的文件在主窗口挂上后打开", async () => {
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      take_opened_files: () => ["E:/备份.ksk"],
+      open_package: ({ path }) => ({ kind: "backup", view: view({ path }) }),
+    });
+    host();
+    expect(await screen.findByRole("dialog", { name: "恢复图库" })).toBeTruthy();
+    expect(fake.calls("open_package").map((c) => c.args.path)).toEqual(["E:/备份.ksk"]);
+  });
+
+  it("已经开着时又双击一份，收到通知后取走打开", async () => {
+    let queued: string[] = [];
+    fakeBackend.typed({
+      plan_restore_names: planNames(),
+      take_opened_files: () => {
+        const files = queued;
+        queued = [];
+        return files;
+      },
+      open_package: ({ path }) => ({ kind: "library", path }),
+      inspect_share_package: () => new Promise(() => {}),
+    });
+    host();
+    await act(async () => {});
+    expect(screen.queryByRole("dialog")).toBeNull();
+    queued = ["E:/分享.ksk"];
+    await act(() => emit("open-files"));
+    expect(await screen.findByRole("dialog", { name: "导入图库文件" })).toBeTruthy();
+  });
+
+  it("双击的文件打不开时提示原因", async () => {
+    fakeBackend.typed({
+      take_opened_files: () => ["E:/坏的.ksk"],
+      open_package: () => Promise.reject({ code: "notAKinshokoFile" }),
+    });
+    host();
+    expect(await screen.findByText("这不是 Kinshoko 文件")).toBeTruthy();
   });
 });
