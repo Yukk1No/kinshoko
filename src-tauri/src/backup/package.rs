@@ -9,9 +9,7 @@ use kinshoko_core::backup::{
     PackageExportReport, PackageProgress, PlannedName, RestoreSelection, compute_scope_without,
     restored_copies,
 };
-use kinshoko_core::package::{
-    FAT32_MAX_FILE, PACKAGE_EXTENSION, PackageKind, PackageReader, VolumeLimits,
-};
+use kinshoko_core::package::{PACKAGE_EXTENSION, PackageKind, PackageReader};
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use tauri_plugin_dialog::DialogExt;
@@ -44,24 +42,6 @@ pub async fn pick_backup_file(
         .and_then(|file| file.into_path().ok()))
     })
     .await
-}
-
-/// 目标卷的剩余空间与单文件上限（FAT 系列为 4 GiB − 1）。
-fn volume_limits(dir: &Path) -> VolumeLimits {
-    #[cfg(windows)]
-    {
-        let fat = crate::desktop::win32::volume_file_system(dir)
-            .is_some_and(|fs| fs.eq_ignore_ascii_case("FAT32") || fs.eq_ignore_ascii_case("FAT"));
-        VolumeLimits {
-            free_bytes: crate::desktop::win32::available_disk_bytes(dir),
-            max_file_size: fat.then_some(FAT32_MAX_FILE),
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (dir, FAT32_MAX_FILE);
-        VolumeLimits::default()
-    }
 }
 
 /// 进度清空并推送；正常结束、出错与 panic 展开都走这里。
@@ -122,10 +102,6 @@ pub async fn export_backup_file(
         );
         let catalog = crate::library::content_definitions(&app)?;
         let settings = crate::library::settings_package_bytes(&app)?;
-        let dir = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
         let state = app.state::<BackupState>();
         let mut last = std::time::Instant::now();
         kinshoko_core::backup::export_backup_package(
@@ -138,7 +114,7 @@ pub async fn export_backup_file(
                 catalog: Some(&catalog),
                 settings: Some(&settings),
                 at: now(),
-                volume: volume_limits(dir),
+                volume: crate::package::volume_limits(&path),
             },
             &path,
             &|| state.cancel_export.load(Ordering::SeqCst),
