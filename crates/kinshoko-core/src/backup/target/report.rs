@@ -31,6 +31,8 @@ pub enum BackupError {
     LibraryNameTaken {
         name: String,
     },
+    /// 画师在恢复写完之前取消了；这次恢复写下的都已撤回。
+    Cancelled,
 }
 
 // 不上界面：交给界面与写进备份计划时都转成错误代码（error_projection），Display 只进日志
@@ -54,6 +56,7 @@ impl std::fmt::Display for BackupError {
                 write!(f, "参考组“{group}”还需要图库“{library}”")
             }
             BackupError::LibraryNameTaken { name } => write!(f, "已有同名图库“{name}”"),
+            BackupError::Cancelled => f.write_str("恢复已取消"),
             BackupError::Problems(problems) => {
                 f.write_str("备份文件没有导出：")?;
                 for (i, p) in problems.iter().enumerate() {

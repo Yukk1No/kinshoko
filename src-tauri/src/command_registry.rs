@@ -38,6 +38,7 @@ macro_rules! command_registry {
             backup::restore_backup,
             backup::backup_source_snapshots,
             backup::restore_backup_source,
+            backup::cancel_restore,
             backup::pick_backup_file,
             backup::export_backup_file,
             backup::cancel_backup_file_export,

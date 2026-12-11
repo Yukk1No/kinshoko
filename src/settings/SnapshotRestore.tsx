@@ -5,7 +5,8 @@ import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import type { Stamp } from "../bindings/Stamp";
 import { groupLabel } from "../desktop/groupLabel";
 import { pickFolder } from "../ipc";
-import { describeCommandError } from "../ipc/commandError";
+import { describeCommandError, isErrorCode } from "../ipc/commandError";
+import { RestoreProgress } from "../backup/RestoreProgress";
 import { formatMoment } from "../i18n/format";
 import { i18n } from "../i18n/instance";
 import { StatusPill } from "../ui/SettingsList";
@@ -44,7 +45,8 @@ export function useSnapshotRestore(onError: (error: unknown) => void): {
       setReport(await from.restore(snapshot.id, into));
       setSnapshots(null);
     } catch (e) {
-      onError(e);
+      // 画师自己取消的：写下的已撤回，不当失败报。
+      if (!isErrorCode(e, "restoreCancelled")) onError(e);
     } finally {
       setBusy(false);
     }
@@ -92,7 +94,11 @@ export function useSnapshotRestore(onError: (error: unknown) => void): {
           ))}
         </ul>
       )}
-      {busy && <p role="status">{t("busy")}</p>}
+      {busy && (
+        <p>
+          <RestoreProgress busyText={t("busy")} onError={onError} />
+        </p>
+      )}
       {report !== null && <RestoreResult report={report} />}
     </>
   );

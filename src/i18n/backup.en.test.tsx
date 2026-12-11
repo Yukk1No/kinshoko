@@ -41,6 +41,7 @@ const status: BackupStatus = {
   running: null,
   lastReport: null,
   packageExport: null,
+  restoring: null,
 };
 const data = ["主库（恢复）", "主库", "旧库", "眼睛参考"];
 

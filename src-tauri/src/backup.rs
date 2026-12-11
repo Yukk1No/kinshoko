@@ -43,6 +43,9 @@ pub struct BackupState {
     /// 正在导出备份文件时的进度与取消标记。
     export: Mutex<Option<kinshoko_core::backup::PackageProgress>>,
     cancel_export: std::sync::atomic::AtomicBool,
+    /// 正在恢复时原图写了多少与取消标记。
+    restoring: Mutex<Option<kinshoko_core::backup::PackageProgress>>,
+    cancel_restore: std::sync::atomic::AtomicBool,
 }
 
 /// 现在，带本地时区偏移。
@@ -77,11 +80,13 @@ fn status(app: &AppHandle) -> Result<BackupStatus, CommandError> {
     let state = app.state::<BackupState>();
     let (running, last_report) = state.slot.snapshot();
     let package_export = *lock(&state.export);
+    let restoring = *lock(&state.restoring);
     Ok(BackupStatus {
         plan,
         running,
         last_report,
         package_export,
+        restoring,
     })
 }
 
@@ -465,8 +470,28 @@ pub async fn restore_backup_source(
     .await
 }
 
+/// 取消正在进行的恢复；没有在恢复时什么也不做。写完原图、开始发布后不再停下。
+#[tauri::command]
+pub async fn cancel_restore(app: AppHandle) -> Result<(), CommandError> {
+    app.state::<BackupState>()
+        .cancel_restore
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+
+/// 恢复进度清空并推送；正常结束、出错与 panic 展开都走这里。
+struct RestoreEnding<'a>(&'a AppHandle);
+
+impl Drop for RestoreEnding<'_> {
+    fn drop(&mut self) {
+        *lock(&self.0.state::<BackupState>().restoring) = None;
+        publish(self.0);
+    }
+}
+
 /// 恢复 `source` 给出的备份与快照：同一时间只做一次备份或恢复，恢复出的资料库登记到本设备。
-/// `selection` 为 `None` 时恢复整个快照。
+/// `selection` 为 `None` 时恢复整个快照。原图写了多少经 `backup-status` 推送，[`cancel_restore`]
+/// 可取消；取消时撤回这次写下的一切，以 `restoreCancelled` 结束。
 fn restore(
     app: &AppHandle,
     source: impl FnOnce(&AppHandle) -> Result<(BackupSource, String), CommandError>,
@@ -478,16 +503,24 @@ fn restore(
         .slot
         .try_begin(OperationKind::Restore)
         .map_err(|busy| backup_or_restore_running(busy.0))?;
+    let state = app.state::<BackupState>();
+    state
+        .cancel_restore
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    *lock(&state.restoring) = Some(kinshoko_core::backup::PackageProgress {
+        done_bytes: 0,
+        total_bytes: 0,
+    });
+    let ending = RestoreEnding(app);
+    publish(app);
     let result = (|| {
         let (source, snapshot_id) = source(app)?;
         let groups = groups(app)?;
         let catalog = crate::library::content_definitions(app)?;
         let existing = registered_names(app)?;
-        let report = match selection {
-            None => {
-                source.restore_with_catalog(&snapshot_id, into, &groups, now(), &catalog, &existing)
-            }
-            Some(selection) => source.restore_selected(
+        let last = std::cell::Cell::new(std::time::Instant::now());
+        let report = source
+            .restore_with(
                 &snapshot_id,
                 into,
                 &groups,
@@ -495,9 +528,24 @@ fn restore(
                 Some(&catalog),
                 selection,
                 &existing,
-            ),
-        }
-        .map_err(CommandError::from)?;
+                kinshoko_core::backup::RestoreControl {
+                    cancelled: &|| {
+                        state
+                            .cancel_restore
+                            .load(std::sync::atomic::Ordering::SeqCst)
+                    },
+                    progress: &|progress| {
+                        *lock(&state.restoring) = Some(progress);
+                        // 原图写完的那次一定推送：界面据此收起「取消」。
+                        let finished = progress.done_bytes >= progress.total_bytes;
+                        if finished || last.get().elapsed() > Duration::from_millis(250) {
+                            last.set(std::time::Instant::now());
+                            publish(app);
+                        }
+                    },
+                },
+            )
+            .map_err(CommandError::from)?;
         let roots: Vec<PathBuf> = report
             .libraries
             .iter()
@@ -506,6 +554,8 @@ fn restore(
         crate::library::register_restored(app, &roots)?;
         Ok(report)
     })();
+    // 先清进度再放许可：放了许可后下一次恢复可能已经开始，不能清掉它的进度。
+    drop(ending);
     drop(op);
     publish_notice(app, AppNotice::ReferenceGroupsChanged);
     result

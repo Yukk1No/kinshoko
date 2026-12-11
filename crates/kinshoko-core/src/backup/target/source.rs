@@ -3,7 +3,7 @@
 //! 暂存、发布与回退。
 
 use super::package::BackupPackage;
-use super::restoring::RestoreSelection;
+use super::restoring::{RestoreControl, RestoreSelection};
 use super::zipped::ZippedBackupFolder;
 use super::*;
 
@@ -226,7 +226,17 @@ impl BackupSource {
         groups: &ReferenceGroups,
         at: Stamp,
     ) -> Result<RestoreReport, BackupError> {
-        restoring::restore_from(self.inner(), snapshot_id, into, groups, at, None, None, &[])
+        restoring::restore_from(
+            self.inner(),
+            snapshot_id,
+            into,
+            groups,
+            at,
+            None,
+            None,
+            &[],
+            RestoreControl::unattended(),
+        )
     }
 
     /// 与 [`BackupTarget::restore_with_catalog`] 相同，从这个来源的快照 `snapshot_id` 恢复。
@@ -248,6 +258,7 @@ impl BackupSource {
             Some(catalog),
             None,
             existing,
+            RestoreControl::unattended(),
         )
     }
 
@@ -274,6 +285,35 @@ impl BackupSource {
             catalog,
             Some(selection),
             existing,
+            RestoreControl::unattended(),
+        )
+    }
+
+    /// 恢复快照 `snapshot_id`：`selection` 为 `None` 时恢复整个快照（同
+    /// [`BackupSource::restore_with_catalog`]），否则同 [`BackupSource::restore_selected`]。
+    /// `control` 报告原图写了多少，画师取消时撤回这次写下的一切，以 [`BackupError::Cancelled`] 结束。
+    #[allow(clippy::too_many_arguments)]
+    pub fn restore_with(
+        &self,
+        snapshot_id: &str,
+        into: &Path,
+        groups: &ReferenceGroups,
+        at: Stamp,
+        catalog: Option<&crate::tag_catalog::CatalogInspection>,
+        selection: Option<&RestoreSelection>,
+        existing: &[String],
+        control: RestoreControl,
+    ) -> Result<RestoreReport, BackupError> {
+        restoring::restore_from(
+            self.inner(),
+            snapshot_id,
+            into,
+            groups,
+            at,
+            catalog,
+            selection,
+            existing,
+            control,
         )
     }
 }

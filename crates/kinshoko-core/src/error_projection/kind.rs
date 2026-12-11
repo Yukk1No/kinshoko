@@ -161,6 +161,7 @@ pub enum ErrorKind {
     FileWriteFailed { detail: String, },
     RestoreGroupNeedsLibrary { group: String, library: String, },
     RestoreLibraryNameTaken { name: String, },
+    RestoreCancelled,
     // 恢复后往返检查发现的问题（`RoundTripCheck`）。
     CheckLibraryProblem { name: String, cause: Box<ErrorKind>, },
     CheckLibraryUnreadable { name: String, cause: Box<ErrorKind>, },

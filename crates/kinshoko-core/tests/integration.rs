@@ -39,6 +39,8 @@ mod backup_package_sample;
 mod backup_plan;
 #[path = "backup_restore.rs"]
 mod backup_restore;
+#[path = "backup_restore_progress.rs"]
+mod backup_restore_progress;
 #[path = "backup_scope.rs"]
 mod backup_scope;
 #[path = "backup_unreadable_manifest.rs"]
