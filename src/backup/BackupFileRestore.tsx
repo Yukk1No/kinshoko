@@ -5,12 +5,11 @@ import { useTranslation } from "react-i18next";
 import type { ApplicationSettingsPreview } from "../bindings/ApplicationSettingsPreview";
 import type { ApplicationSettingsRestored } from "../bindings/ApplicationSettingsRestored";
 import type { BackupPackageView } from "../bindings/BackupPackageView";
-import type { ExtractedSettings } from "../bindings/ExtractedSettings";
 import type { PlannedName } from "../bindings/PlannedName";
 import type { RestoreReport } from "../bindings/RestoreReport";
+import type { SettingsSource } from "../bindings/SettingsSource";
 import { groupLabel } from "../desktop/groupLabel";
 import {
-  backupFileSettings,
   describeCommandError,
   errorText,
   pickFolder,
@@ -29,12 +28,11 @@ import { openRestoredLibrary } from "./kinshokoFile";
 import { RestoreProgress } from "./RestoreProgress";
 import { isErrorCode } from "../ipc/commandError";
 
-export type RestoreSettings = (path: string, fingerprint: string) => Promise<ApplicationSettingsRestored>;
+export type RestoreSettings = (source: SettingsSource, fingerprint: string) => Promise<ApplicationSettingsRestored>;
 
 /** 偏好设置的结果：`problems` 是已替换但没完全生效的部分。 */
 type SettingsOutcome = { ok: true; problems: string[] } | { ok: false; error: string };
 type Done = { report: RestoreReport | null; settings: SettingsOutcome | null };
-type Confirm = { extracted: ExtractedSettings; preview: ApplicationSettingsPreview };
 
 /**
  * 从备份文件恢复（ADR 0019、0021）：按整个图库、整个参考组与偏好设置勾选，恢复成独立副本，不改自动备份。
@@ -64,9 +62,13 @@ export function BackupFileRestore({
   const [into, setInto] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [confirm, setConfirm] = useState<ApplicationSettingsPreview | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
+  // 偏好设置直接从备份文件里的那一段读，不另存文件。
+  const settingsSource: SettingsSource = { kind: "backupFile", path: view.path, packageId: preview.packageId };
+  // 读到的那一份偏好设置的指纹：确认过的、或第一次替换时读到的；“重试设置”沿用它，包变了就不替换。
+  const settingsFingerprint = useRef<string | null>(null);
 
   const libraryName = (id: string) => snapshot.libraries.find((l) => l.id === id)?.name ?? id;
   /** 勾上的参考组还缺哪些图库。 */
@@ -111,10 +113,10 @@ export function BackupFileRestore({
   const setLibrary = (id: string, change: Partial<(typeof libraries)[string]>) =>
     setLibraries((all) => ({ ...all, [id]: { ...all[id], ...change } }));
 
-  const replaceSettings = async (known: ExtractedSettings | null): Promise<SettingsOutcome> => {
+  const replaceSettings = async (): Promise<SettingsOutcome> => {
     try {
-      const extracted = known ?? (await backupFileSettings(view.path, preview.packageId));
-      const restored = await restoreSettings(extracted.path, extracted.fingerprint);
+      settingsFingerprint.current ??= (await previewApplicationSettings(settingsSource)).fingerprint;
+      const restored = await restoreSettings(settingsSource, settingsFingerprint.current);
       rememberViewerBackground(restored.settings.viewerBackground ?? "mid");
       return { ok: true, problems: restored.problems.map(describeCommandError) };
     } catch (e) {
@@ -123,7 +125,7 @@ export function BackupFileRestore({
   };
 
   /** 恢复勾选的图库与参考组；`withSettings` 时随后替换偏好设置。 */
-  const run = async (withSettings: boolean, extracted: ExtractedSettings | null) => {
+  const run = async (withSettings: boolean) => {
     setBusy(true);
     setError(null);
     try {
@@ -140,7 +142,7 @@ export function BackupFileRestore({
           into,
         );
       }
-      setDone({ report, settings: withSettings ? await replaceSettings(extracted) : null });
+      setDone({ report, settings: withSettings ? await replaceSettings() : null });
     } catch (e) {
       // 画师自己取消的：写下的已撤回，留在对话框里可以再恢复。
       if (!isErrorCode(e, "restoreCancelled")) setError(errorText(e));
@@ -150,13 +152,14 @@ export function BackupFileRestore({
   };
 
   const restore = async () => {
-    if (!settings || view.settingsDefault) return run(settings, null);
+    if (!settings || view.settingsDefault) return run(settings);
     // 本机改过偏好：先读出包里的偏好，列出替换后的结果再确认。
     setBusy(true);
     setError(null);
     try {
-      const extracted = await backupFileSettings(view.path, preview.packageId);
-      setConfirm({ extracted, preview: await previewApplicationSettings(extracted.path) });
+      const read = await previewApplicationSettings(settingsSource);
+      settingsFingerprint.current = read.fingerprint;
+      setConfirm(read);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -165,15 +168,14 @@ export function BackupFileRestore({
   };
 
   const decide = (replace: boolean) => {
-    const extracted = confirm?.extracted ?? null;
     setConfirm(null);
     if (!replace && !content) return;
-    void run(replace, extracted);
+    void run(replace);
   };
 
   const retrySettings = async () => {
     setBusy(true);
-    const outcome = await replaceSettings(null);
+    const outcome = await replaceSettings();
     setDone((d) => d && { ...d, settings: outcome });
     setBusy(false);
   };
@@ -417,7 +419,7 @@ export function BackupFileRestore({
           </>
         }
       >
-        {confirm && <ReplacePreview preview={confirm.preview} />}
+        {confirm && <ReplacePreview preview={confirm} />}
       </AlertDialog>
     </DialogShell>
   );

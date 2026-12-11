@@ -1,23 +1,21 @@
 //! 备份文件（备份包，ADR 0018–0021）的命令：存为一个文件、打开文件预览、按勾选恢复。
 //! 都不读也不改自动备份计划；与备份、恢复共用一张操作许可，同一时间只做一件。
-//! 偏好设置只取出成偏好设置包，由界面交给原有的偏好设置恢复流程（替换确认、回退日志不变）。
+//! 偏好设置那一段由偏好设置的预览与恢复命令按字节读（[`settings_section`]），替换确认、回退日志不变，
+//! 不另存文件。
 
 use super::operation::OperationKind;
 use super::*;
 use kinshoko_core::backup::{
-    BackupPackage, BackupPackageView, ExtractedSettings, NameRequest, OpenedPackage, PackageExport,
+    BackupError, BackupPackage, BackupPackageView, NameRequest, OpenedPackage, PackageExport,
     PackageExportReport, PackageProgress, PlannedName, RestoreSelection, compute_scope_without,
     restored_copies,
 };
 use kinshoko_core::package::{
-    FAT32_MAX_FILE, PACKAGE_EXTENSION, PackageKind, PackageReader, VolumeLimits,
+    FAT32_MAX_FILE, PACKAGE_EXTENSION, PackageError, PackageKind, PackageReader, VolumeLimits,
 };
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use tauri_plugin_dialog::DialogExt;
-
-/// 偏好设置包取出到数据根下的这个文件夹，按包身份命名。
-const SETTINGS_DIR: &str = "backup-file-settings";
 
 /// 选备份文件：`save` 时是“存为”，`file_name` 是建议的文件名（界面按语言给出）。
 #[tauri::command]
@@ -248,40 +246,15 @@ pub async fn restore_backup_file(
     .await
 }
 
-/// 取出备份文件里的偏好设置包（核对过大小与哈希），交给偏好设置的恢复流程；“重试设置”也走这里，
-/// 不再搬运图库。
-#[tauri::command]
-pub async fn backup_file_settings(
-    app: AppHandle,
-    path: PathBuf,
-    package_id: String,
-) -> Result<ExtractedSettings, CommandError> {
-    command(move || {
-        let package = open_same(&path, &package_id)?;
-        let bytes = package
-            .settings()
-            .map_err(CommandError::from)?
-            .ok_or_else(|| {
-                CommandError::from(kinshoko_core::backup::BackupError::Package(
-                    kinshoko_core::package::PackageError::Damaged("settings".into()),
-                ))
-            })?;
-        let dir = crate::library::data_dir(&app).join(SETTINGS_DIR);
-        std::fs::create_dir_all(&dir).map_err(CommandError::system)?;
-        let file = dir.join(format!(
-            "{}.kinshoko-settings",
-            package_id
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-                .collect::<String>()
-        ));
-        std::fs::write(&file, &bytes).map_err(CommandError::system)?;
-        let preview =
-            kinshoko_core::application_settings_backup::ApplicationSettingsBackup::inspect(&file)?;
-        Ok(ExtractedSettings {
-            path: file,
-            fingerprint: preview.fingerprint,
+/// 备份文件 `path`（还要是预览时那一份 `package_id`）里的偏好设置包字节，大小与哈希已与根清单核对；
+/// 偏好设置的预览与恢复读它，“重试设置”也一样，不再搬运图库。包里没有偏好设置时按损坏报告。
+pub fn settings_section(path: &Path, package_id: &str) -> Result<Vec<u8>, CommandError> {
+    open_same(path, package_id)?
+        .settings()
+        .map_err(CommandError::from)?
+        .ok_or_else(|| {
+            CommandError::from(BackupError::Package(PackageError::Damaged(
+                "settings".into(),
+            )))
         })
-    })
-    .await
 }

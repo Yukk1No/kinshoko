@@ -312,9 +312,6 @@ fn apply_device(state: &TaggingState, device: Option<Device>) {
         tagging.set_device(device);
     }
 }
-pub fn apply_device_setting<R: Runtime>(app: &AppHandle<R>, device: Option<Device>) {
-    apply_device(&app.state::<TaggingState>(), device);
-}
 
 #[cfg(test)]
 mod tests {

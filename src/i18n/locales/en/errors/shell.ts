@@ -51,7 +51,6 @@ export default {
   importPublicationNotStarted:
     "The import has started, but updating the library's tag definitions couldn't start: {{cause}}. Once the import finishes, you can save the definitions again from the unified tag catalog.",
 
-  autostartNotSynced: "Starting with Windows wasn't updated: {{cause}}",
   safeModeScopeIncomplete: "The safe mode scope didn't fully take effect: {{cause}}",
   libraryNamesNotRefreshed: "Library names weren't refreshed: {{cause}}",
   libraryListNotRefreshed: "The library list wasn't refreshed: {{cause}}",

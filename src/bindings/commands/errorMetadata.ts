@@ -39,7 +39,6 @@ const metadataByCode = {
   artistNotFound: { family: "NotFound", retryable: false },
   artistUnrecognized: { family: "Validation", retryable: false },
   autostartFailed: { family: "Internal", retryable: false },
-  autostartNotSynced: { family: "Internal", retryable: false },
   backupFolderRequired: { family: "Validation", retryable: false },
   backupFromNewerVersion: { family: "Validation", retryable: false },
   backupGroupNewLibrary: { family: "Validation", retryable: false },

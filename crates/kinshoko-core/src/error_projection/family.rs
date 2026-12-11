@@ -131,7 +131,7 @@ impl ErrorKind {
                 BackupLibraryDefinitions, BackupOriginalProblem, CheckLibraryProblem, SettingsRestorePending,
                 SettingsRollbackIncomplete, SubscriptionStoreUpgrade, CapturePixels, CollectFailed,
                 AutostartFailed, UpdateUnknownStage, UpdateInstallFailed, ImportPublicationNotStarted,
-                AutostartNotSynced, SafeModeScopeIncomplete, LibraryNamesNotRefreshed, LibraryListNotRefreshed,
+                SafeModeScopeIncomplete, LibraryNamesNotRefreshed, LibraryListNotRefreshed,
                 CopyPrepareFailed, PackageImportStopped, ImportItemCrashed, TaggingStartFailed, TaggingCrashed,
                 SharePackageImportStopped,
             ],

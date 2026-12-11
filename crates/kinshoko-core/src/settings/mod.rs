@@ -6,6 +6,8 @@
 //! 写的文件不会丢掉它们。
 //!
 //! 例外：界面缩放（`ui_scale`）只属于这台电脑的屏幕，单独存放，不进这里，也就不进程序设置备份。
+//! 其余本机的设置（开机自启、打标硬件、更新通道等）照样写进偏好设置包，恢复时保留本机的，
+//! 见 `SettingsSnapshot::with_portable_from`。
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -127,6 +129,50 @@ impl SettingsSnapshot {
             .viewer_background
             .get_or_insert(ViewerBackground::Mid);
         snapshot
+    }
+    /// 恢复偏好设置包后的设置：可带走的偏好取 `package` 的，本机的设置留 `self` 的（GLOSSARY
+    /// “偏好设置包”）。逐项列出、不写 `..`，新加的设置不归到一边就编译不过。
+    pub(crate) fn with_portable_from(&self, package: &SettingsSnapshot) -> SettingsSnapshot {
+        let SettingsSnapshot {
+            // 本机：开机自启、打标硬件与旧版模型、运行日志、更新通道属于这台电脑；详情面板的宽度
+            // 与开合、缩略图大小是这块屏幕上的界面状态。
+            version: _,
+            autostart: _,
+            tagging_model: _,
+            tagging_device: _,
+            run_log: _,
+            usage_log: _,
+            update_channel: _,
+            inspector_width: _,
+            inspector_open: _,
+            wall_density: _,
+            // 可带走。新版本写入、本版本不认识的字段跟着包走。
+            shortcuts,
+            safe_mode,
+            safe_mode_scope,
+            show_approx_source,
+            force_srgb,
+            viewer_background,
+            keep_selection_on_safe_mode,
+            pin_edge_contrast,
+            tag_display,
+            subscriptions,
+            unknown,
+        } = package.clone();
+        SettingsSnapshot {
+            shortcuts,
+            safe_mode,
+            safe_mode_scope,
+            show_approx_source,
+            force_srgb,
+            viewer_background,
+            keep_selection_on_safe_mode,
+            pin_edge_contrast,
+            tag_display,
+            subscriptions,
+            unknown,
+            ..self.clone()
+        }
     }
     pub(crate) fn safe_mode(&self) -> bool {
         self.safe_mode

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { useTranslation } from "react-i18next";
 import { Pin, Power, Scaling, Tags } from "kubai-icons-react/line";
+import type { SettingsSource } from "../bindings/SettingsSource";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { ShortcutAction } from "../bindings/ShortcutAction";
 import { errorText } from "../ipc";
@@ -118,8 +119,8 @@ export function SettingsPanel({
       </section>
     );
   }
-  const restore = async (path: string, fingerprint: string) => {
-    const restored = await settings.restore(path, fingerprint);
+  const restore = async (source: SettingsSource, fingerprint: string) => {
+    const restored = await settings.restore(source, fingerprint);
     onRestored?.();
     return restored;
   };

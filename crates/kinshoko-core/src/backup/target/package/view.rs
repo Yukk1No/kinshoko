@@ -1,4 +1,4 @@
-//! 备份包交给应用壳与界面的数据：导出进度、打开时的预览与取出的偏好设置。
+//! 备份包交给应用壳与界面的数据：导出进度与打开时的预览。
 
 use std::path::PathBuf;
 
@@ -49,15 +49,6 @@ pub struct BackupPackageView {
 pub enum OpenedPackage {
     Backup { view: Box<BackupPackageView> },
     Library { path: PathBuf },
-}
-
-/// 从备份包取出的偏好设置包：交给偏好设置的恢复流程，`fingerprint` 防止确认后换包。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct ExtractedSettings {
-    pub path: PathBuf,
-    pub fingerprint: String,
 }
 
 /// 导出的结果。

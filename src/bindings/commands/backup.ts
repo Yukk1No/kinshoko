@@ -2,7 +2,6 @@
 import { bind, type Command } from "./client";
 import type { BackupPreview } from "../BackupPreview";
 import type { BackupStatus } from "../BackupStatus";
-import type { ExtractedSettings } from "../ExtractedSettings";
 import type { NameRequest } from "../NameRequest";
 import type { NoArgs } from "./client";
 import type { OpenedPackage } from "../OpenedPackage";
@@ -14,7 +13,6 @@ import type { ScopeSelection } from "../ScopeSelection";
 import type { SnapshotSummary } from "../SnapshotSummary";
 
 export type BackupCommands = {
-  backup_file_settings: Command<"app", { path: string; packageId: string }, ExtractedSettings>;
   backup_preview: Command<"app", { selection: ScopeSelection }, BackupPreview>;
   backup_snapshots: Command<"app", NoArgs, Array<SnapshotSummary>>;
   backup_source_snapshots: Command<"app", { source: string }, Array<SnapshotSummary>>;
@@ -36,7 +34,6 @@ export type BackupCommands = {
 
 const call = bind<BackupCommands>("app");
 export const backup = {
-  backupFileSettings: call("backup_file_settings"),
   backupPreview: call("backup_preview"),
   backupSnapshots: call("backup_snapshots"),
   backupSourceSnapshots: call("backup_source_snapshots"),

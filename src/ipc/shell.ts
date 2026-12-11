@@ -8,7 +8,6 @@ import type { RestoreReport } from "../bindings/RestoreReport";
 import type { ScopeSelection } from "../bindings/ScopeSelection";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import type { OpenedPackage } from "../bindings/OpenedPackage";
-import type { ExtractedSettings } from "../bindings/ExtractedSettings";
 import type { PackageExportReport } from "../bindings/PackageExportReport";
 import type { RestoreSelection } from "../bindings/RestoreSelection";
 import type { NameRequest } from "../bindings/NameRequest";
@@ -249,11 +248,6 @@ export function restoreBackupFile(
   into: string,
 ): Promise<RestoreReport> {
   return commands.backup.restoreBackupFile({ path, packageId, selection, into });
-}
-
-/** 取出备份文件里的偏好设置包，交给偏好设置的恢复流程。 */
-export function backupFileSettings(path: string, packageId: string): Promise<ExtractedSettings> {
-  return commands.backup.backupFileSettings({ path, packageId });
 }
 
 export function onBackupStatus(handler: (status: BackupStatus) => void): Promise<UnlistenFn> {

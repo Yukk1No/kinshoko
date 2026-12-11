@@ -45,7 +45,6 @@ macro_rules! command_registry {
             backup::open_package,
             backup::plan_restore_names,
             backup::restore_backup_file,
-            backup::backup_file_settings,
             backup::take_opened_files,
             tagging::tagging_status,
             tagging::tagging_download,

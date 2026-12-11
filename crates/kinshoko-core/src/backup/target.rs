@@ -42,8 +42,8 @@ use snapshot::{manifest_library, prepare_snapshot};
 
 pub use names::{NameRequest, PlannedName, plan_restore_names};
 pub use package::{
-    BackupPackage, BackupPackageView, ExtractedSettings, GroupLibraries, OpenedPackage,
-    PackageExport, PackageExportReport, PackagePreview, PackageProgress, export_backup_package,
+    BackupPackage, BackupPackageView, GroupLibraries, OpenedPackage, PackageExport,
+    PackageExportReport, PackagePreview, PackageProgress, export_backup_package,
 };
 pub use report::*;
 pub use restoring::{RestoreControl, RestoreSelection};

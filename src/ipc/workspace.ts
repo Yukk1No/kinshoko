@@ -322,14 +322,16 @@ export function pickApplicationSettings(save: boolean): Promise<string | null> {
 export async function exportApplicationSettings(path: string): Promise<void> {
   await commands.settingsBackup.exportApplicationSettings({ path });
 }
+/** 读取偏好设置包（单独的文件，或备份文件里的那一段），给替换前的确认看。 */
 export function previewApplicationSettings(
-  path: string,
+  source: import("../bindings/SettingsSource").SettingsSource,
 ): Promise<import("../bindings/ApplicationSettingsPreview").ApplicationSettingsPreview> {
-  return commands.settingsBackup.previewApplicationSettings({ path });
+  return commands.settingsBackup.previewApplicationSettings({ source });
 }
+/** 用偏好设置包替换可带走的偏好；`fingerprint` 是读取时那一份，包变了就不替换。 */
 export function restoreApplicationSettings(
-  path: string,
+  source: import("../bindings/SettingsSource").SettingsSource,
   fingerprint: string,
 ): Promise<import("../bindings/ApplicationSettingsRestored").ApplicationSettingsRestored> {
-  return commands.settingsBackup.restoreApplicationSettings({ path, fingerprint });
+  return commands.settingsBackup.restoreApplicationSettings({ source, fingerprint });
 }
