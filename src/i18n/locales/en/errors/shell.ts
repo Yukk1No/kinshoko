@@ -73,6 +73,7 @@ export default {
   pinClosed: "The pin is closed",
   pinLocked: "The pin is locked",
   pinVeiledNoCopy: "Can't copy this image in Safe mode",
+  pinVeiledNoOpen: "Can't open this image in Safe mode",
   pinCaptureGone: "The screenshot is no longer in the screenshot history",
   clipboardNoImage: "There's no image on the clipboard",
   clipboardImageUnrecognized: "The image on the clipboard can't be recognized",

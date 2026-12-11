@@ -138,6 +138,25 @@ describe("钉图菜单项", () => {
     expect(screen.getByRole("menuitem", { name: "复制" }).getAttribute("aria-disabled")).toBe("true");
   });
 
+  it.each([true, false])("安全模式禁止打开被遮蔽的资料库钉图，即使已显示（遮蔽：%s）", (veiled) => {
+    const { act } = show({ ...reference, veiled });
+    const open = screen.getByRole("menuitem", { name: "在 Kinshoko 中打开" });
+    expect(open.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(open);
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  it.each([capture, { ...reference, veiled: false, copyBlocked: false }])(
+    "能打开截图钉图和未封印的资料库钉图（$pin）",
+    (menu) => {
+      const { act } = show(menu);
+      const open = screen.getByRole("menuitem", { name: "在 Kinshoko 中打开" });
+      expect(open.getAttribute("aria-disabled")).toBeNull();
+      fireEvent.click(open);
+      expect(act).toHaveBeenCalledWith("openInKinshoko");
+    },
+  );
+
   it("只显示这张被安全模式遮蔽的钉图后，复制仍不可用，并说明原因", () => {
     const revealed = { ...reference, veiled: false };
     const { act } = show(revealed);
@@ -145,7 +164,10 @@ describe("钉图菜单项", () => {
     expect(copy.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(copy);
     expect(act).not.toHaveBeenCalled();
-    expect(screen.getByRole("note").textContent).toBe("安全模式下不能复制这张图");
+    expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual([
+      "安全模式下不能复制这张图",
+      "安全模式下不能打开这张图",
+    ]);
     expect(screen.queryByRole("menuitem", { name: /显示这张图/ })).toBeNull();
   });
 

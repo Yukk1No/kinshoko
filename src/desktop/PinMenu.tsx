@@ -112,9 +112,10 @@ export function PinMenuItems({
         </MenuItem>
       )}
       <MenuSeparator />
-      <MenuItem icon={icon(ExternalLink)} onClick={() => act("openInKinshoko")}>
+      <MenuItem icon={icon(ExternalLink)} disabled={menu.copyBlocked} onClick={() => act("openInKinshoko")}>
         {t("openInKinshoko")}
       </MenuItem>
+      {menu.copyBlocked && !menu.veiled && <MenuTip>{describeCommandError({ code: "pinVeiledNoOpen" })}</MenuTip>}
       {/* 整组移动（#198）：下一次拖动时桌面上的钉图一起动，给不方便按 Alt 的笔和触摸用。 */}
       <MenuItem icon={icon(Move)} kbd="Alt" onClick={() => act("groupMove")}>
         {t("groupMove")}
@@ -173,7 +174,7 @@ export function DesktopMenuView() {
     handled.current = now.generation;
     setClosedGeneration(now.generation);
     const pin = now.menu.pin;
-    // 做不成的动作后端已写成提示；命令本身被拒（做的线程出错）时同样在钉图上说一句。
+    // 动作提示与命令错误都显示在钉图上。
     void pinMenuAction(pin, action, now.generation).then(
       (notice) => notice && tellPin(pin, pinNoticeText(notice)),
       (reason) => tellPin(pin, errorText(reason)),
