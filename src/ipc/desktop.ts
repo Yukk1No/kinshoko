@@ -50,6 +50,11 @@ export async function cancelCapture(token: string): Promise<void> {
   await commands.capture.cancelCapture({ token });
 }
 
+/** Report whether the focused main window consumed a colliding global shortcut (such as F1). */
+export async function reportInPageShortcut(request: string, handled: boolean): Promise<void> {
+  await commands.desktop.reportInPageShortcut({ request, handled });
+}
+
 /**
  * 从截图历史钉住一张截图：`recallOrPin` 在当前桌面已有这张时提到最前，没有才钉一张新的；
  * `duplicate` 总是再钉一张。
