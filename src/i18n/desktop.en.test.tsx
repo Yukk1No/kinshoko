@@ -112,6 +112,7 @@ const pin = (extra: Partial<PinMenu>): PinMenu => ({
   locked: false,
   actualSize: false,
   veiled: true,
+  copyBlocked: true,
   canCollect: false,
   confirmReveal: false,
   ...extra,
@@ -180,7 +181,10 @@ describe("英文界面：桌面", () => {
   it("钉图菜单：资料库钉图、截图钉图与“显示这张图？”", async () => {
     expectNoChinese(pinMenu(pin({})), data);
     cleanup();
-    expectNoChinese(pinMenu(pin({ capture: true, veiled: false, canCollect: false })));
+    expectNoChinese(pinMenu(pin({ capture: true, veiled: false, copyBlocked: false, canCollect: false })));
+    cleanup();
+    expectNoChinese(pinMenu(pin({ veiled: false })));
+    expect(screen.getByRole("note").textContent).toBe("Can't copy this image in Safe mode");
     cleanup();
     expectNoChinese(pinMenu(pin({ confirmReveal: true })));
     expect(screen.getByRole("menuitem", { name: "Show" })).toBeTruthy();

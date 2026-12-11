@@ -306,6 +306,7 @@ mod tests {
                     locked: false,
                     actual_size: true,
                     veiled: false,
+                    copy_blocked: false,
                     can_collect: false,
                     confirm_reveal: false,
                 },

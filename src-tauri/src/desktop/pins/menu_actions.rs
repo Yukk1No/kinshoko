@@ -38,11 +38,16 @@ fn popup_menu(
         .get(pin)
         .cloned()
         .ok_or_else(pin_closed)?;
-    let (veiled, _) = appearance(app, &saved);
+    let appearance = appearance(app, &saved);
     let has_library = !crate::library::registered(app)?.is_empty();
     let menu = PinMenu {
         confirm_reveal,
-        ..PinMenu::new(&saved, veiled, has_library)
+        ..PinMenu::new(
+            &saved,
+            appearance.veiled,
+            appearance.copy_blocked,
+            has_library,
+        )
     };
     super::super::menu::popup(app, menu, keys)
 }
@@ -191,10 +196,10 @@ fn copy_reference_pin(app: &AppHandle, pin: &str) -> Result<(), CommandError> {
     else {
         return Err(pin_closed());
     };
-    if appearance(app, &saved).0 {
+    if appearance(app, &saved).copy_blocked {
         return Err(CommandError::new(
             ErrorKind::PinVeiledNoCopy,
-            "安全模式下已遮蔽，不能复制",
+            "Safe mode blocks copying this pin",
         ));
     }
     // 锁外解码与裁切；进门后许可复核安全模式与这张图仍可见，才写剪贴板。

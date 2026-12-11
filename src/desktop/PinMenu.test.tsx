@@ -48,6 +48,7 @@ const capture: PinMenu = {
   locked: false,
   actualSize: false,
   veiled: false,
+  copyBlocked: false,
   canCollect: true,
   confirmReveal: false,
 };
@@ -58,6 +59,7 @@ const reference: PinMenu = {
   locked: false,
   actualSize: true,
   veiled: true,
+  copyBlocked: true,
   canCollect: false,
   confirmReveal: false,
 };
@@ -122,7 +124,7 @@ describe("钉图菜单项", () => {
   });
 
   it("资料库钉图没有遮蔽时，中间那一段只有能用的“复制”（#289）", () => {
-    const { rows, popup, act } = show({ ...reference, veiled: false });
+    const { rows, popup, act } = show({ ...reference, veiled: false, copyBlocked: false });
     expect(rows()).not.toContain("显示这张图（安全模式下已遮蔽）");
     expect(within(popup).getAllByRole("separator")).toHaveLength(4);
     const copy = screen.getByRole("menuitem", { name: "复制" });
@@ -134,6 +136,17 @@ describe("钉图菜单项", () => {
   it("被遮蔽的资料库钉图不能复制", () => {
     show(reference);
     expect(screen.getByRole("menuitem", { name: "复制" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("只显示这张被安全模式遮蔽的钉图后，复制仍不可用，并说明原因", () => {
+    const revealed = { ...reference, veiled: false };
+    const { act } = show(revealed);
+    const copy = screen.getByRole("menuitem", { name: "复制" });
+    expect(copy.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(copy);
+    expect(act).not.toHaveBeenCalled();
+    expect(screen.getByRole("note").textContent).toBe("安全模式下不能复制这张图");
+    expect(screen.queryByRole("menuitem", { name: /显示这张图/ })).toBeNull();
   });
 
   it("点了小圆锁：只问“显示这张图？”，显示即 reveal，取消只关菜单", () => {

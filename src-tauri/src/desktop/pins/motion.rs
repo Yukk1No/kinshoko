@@ -26,10 +26,10 @@ pub(super) fn native_frame(
 
 /// 钉图的外观（遮蔽、不能显示的原因、增强边缘）。会查资料库，不要持有锁调用。
 pub(super) fn look(app: &AppHandle, pin: &SavedPin) -> native::Look {
-    let (veiled, unavailable) = appearance(app, pin);
+    let appearance = appearance(app, pin);
     native::Look {
-        veiled,
-        unavailable,
+        veiled: appearance.veiled,
+        unavailable: appearance.unavailable,
         edge_contrast: edge_contrast(app),
         dark: dark_theme(app),
     }

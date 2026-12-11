@@ -179,8 +179,8 @@ pub(super) fn capture_surfaces(app: &AppHandle) -> Vec<super::capture::Reference
         if !matches!(pin.content, PinContent::Reference { .. }) {
             continue;
         }
-        let (veiled, unavailable) = appearance(app, &pin);
-        if veiled || unavailable.is_some() {
+        let appearance = appearance(app, &pin);
+        if appearance.veiled || appearance.unavailable.is_some() {
             continue;
         }
         // 看得见的只是窗口里那部分：盖满显示器时让出的那一行是桌面。
