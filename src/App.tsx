@@ -94,6 +94,9 @@ function MainWindow() {
   /** 设置 › 自动标签里的“查看”（#475）：每按一次加一，图片墙筛出没有完成自动标签的图。 */
   const [unfinishedRequest, setUnfinishedRequest] = useState(0);
   const [section, setSection] = useState<Section>("browse");
+  /** 订阅页翻上来的那一小段里图片页还看得见：它的侧栏停在原来那一页，不跟着变成订阅。 */
+  const librarySection = useRef<Section>("browse");
+  if (section !== "subscriptions") librarySection.current = section;
   const [paneOpen, setPaneOpen] = useState(true);
   const {
     request: captureRequest,
@@ -299,8 +302,9 @@ function MainWindow() {
                     onOpenReference={openReference}
                     referenceRequest={referenceRequest}
                     cardRequest={cardRequest}
-                    section={section}
-                    paneOpen={paneOpen && !swap.paneHeld}
+                    section={librarySection.current}
+                    paneOpen={paneOpen}
+                    swapUnder={swap.under}
                     onPaneToggle={togglePane}
                     onPaneOpen={setPaneOpen}
                     onOpenBrowse={openBrowse}

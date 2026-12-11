@@ -90,6 +90,7 @@ export function PixivWall({
     safe,
     active,
     scroller: () => wallRef.current?.scroller() ?? null,
+    wall: () => wallRef.current,
     viewerOpen: () => viewerOpen.current,
   });
   const shown = useMemo(() => withoutExplicit(sections, seal.hideExplicit), [sections, seal.hideExplicit]);

@@ -1,0 +1,91 @@
+/* 三个方案的进出样子。只在 html[data-proto] 为 a/b/c 时生效；“现在”用正式的 page-swap.css。
+   不加层，排在正式样式（都在层里）之后。 */
+
+/* ---------- 共同：订阅页的 Dock 晚一拍从下面升上来，离开时先落下 ---------- */
+html:is([data-proto="a"], [data-proto="b"], [data-proto="c"]) .app-workspace[data-swap="in"] .pw-dock-bar {
+  animation: proto-dock-in var(--t-slow) var(--spring) var(--t-fast) both;
+}
+html:is([data-proto="a"], [data-proto="b"], [data-proto="c"]) .app-workspace[data-swap="out"] .pw-dock-bar {
+  animation: proto-dock-out var(--t-fast) var(--ease) both;
+}
+@keyframes proto-dock-in { from { transform: translateY(24px); opacity: 0; } }
+@keyframes proto-dock-out { to { transform: translateY(24px); opacity: 0; } }
+
+/* ---------- 甲 纸展开：图片页主区那张纸向左展开、盖住左栏，变成订阅页；左栏往左退 ---------- */
+html[data-proto="a"] .app-workspace[data-swap="in"] {
+  animation: proto-a-in var(--t-slow) var(--ease) both;
+}
+html[data-proto="a"] .app-workspace[data-swap="out"] {
+  animation: proto-a-out var(--t-slow) var(--ease) var(--t-fast) both;
+  pointer-events: none;
+}
+@keyframes proto-a-in {
+  from { clip-path: inset(8px 8px 8px var(--swap-x) round var(--r)); opacity: 0; }
+  30% { opacity: 1; }
+  to { clip-path: inset(0 0 0 0 round var(--r)); opacity: 1; }
+}
+@keyframes proto-a-out {
+  from { clip-path: inset(0 0 0 0 round var(--r)); opacity: 1; }
+  60% { opacity: 1; }
+  to { clip-path: inset(8px 8px 8px var(--swap-x) round var(--r)); opacity: 0; }
+}
+/* 底下的图片页：左栏往左退、变淡；回来时从左边回到原位。 */
+html[data-proto="a"][data-swapping="in"] .app-workspace:not([data-swap]) .side-sheet {
+  animation: proto-a-side-out var(--t-slow) var(--ease) both;
+}
+html[data-proto="a"][data-swapping="out"] .app-workspace:not([data-swap]) .side-sheet {
+  animation: proto-a-side-in var(--t-slow) var(--ease) var(--t-fast) both;
+}
+@keyframes proto-a-side-out { to { transform: translateX(-24px); opacity: 0; } }
+@keyframes proto-a-side-in { from { transform: translateX(-24px); opacity: 0; } }
+
+/* ---------- 乙 上下翻：图标轨上订阅在下面，所以订阅页从下面翻上来，图片页往上让；回去时反过来 ---------- */
+html[data-proto="b"] .app-workspace[data-swap="in"] {
+  animation: proto-b-in var(--t-slow) var(--ease) both;
+}
+html[data-proto="b"] .app-workspace[data-swap="out"] {
+  animation: proto-b-out var(--t-slow) var(--ease) both;
+  pointer-events: none;
+}
+@keyframes proto-b-in { from { transform: translateY(48px); opacity: 0; } }
+@keyframes proto-b-out { to { transform: translateY(48px); opacity: 0; } }
+html[data-proto="b"][data-swapping="in"] .app-workspace:not([data-swap]) .app-body {
+  animation: proto-b-under-out var(--t-slow) var(--ease) both;
+}
+html[data-proto="b"][data-swapping="out"] .app-workspace:not([data-swap]) .app-body {
+  animation: proto-b-under-in var(--t-slow) var(--ease) both;
+}
+@keyframes proto-b-under-out { to { transform: translateY(-32px); opacity: 0; } }
+@keyframes proto-b-under-in { from { transform: translateY(-32px); opacity: 0; } }
+
+/* ---------- 丙 从图标长出：订阅页从图标轨“订阅”图标处圆形长出来，回去时缩回图标 ---------- */
+html[data-proto="c"] .app-workspace[data-swap="in"] {
+  animation: proto-c-in var(--t-icon) var(--ease) both;
+}
+html[data-proto="c"] .app-workspace[data-swap="out"] {
+  animation: proto-c-out var(--t-slow) var(--ease) var(--t-fast) both;
+  pointer-events: none;
+}
+@keyframes proto-c-in {
+  from { clip-path: circle(16px at var(--swap-ox) var(--swap-oy)); }
+  to { clip-path: circle(var(--swap-r) at var(--swap-ox) var(--swap-oy)); }
+}
+@keyframes proto-c-out {
+  from { clip-path: circle(var(--swap-r) at var(--swap-ox) var(--swap-oy)); opacity: 1; }
+  80% { opacity: 1; }
+  to { clip-path: circle(16px at var(--swap-ox) var(--swap-oy)); opacity: 0; }
+}
+
+/* ---------- 原型的切换条 ---------- */
+.proto-bar {
+  position: fixed; left: 72px; bottom: 88px; z-index: 9999;
+  display: flex; align-items: center; gap: 4px; padding: 4px;
+  background: #2b2747; color: #f4ecdc; border-radius: 999px;
+  font: 13px/1 var(--font); box-shadow: 0 6px 20px #0004;
+}
+.proto-bar button {
+  all: unset; cursor: pointer; padding: 8px 12px; border-radius: 999px; white-space: nowrap;
+}
+.proto-bar button:hover { background: #ffffff1a; }
+.proto-bar button[aria-pressed="true"] { background: #e0768f; color: #2b2747; }
+.proto-bar .sep { width: 1px; height: 20px; background: #ffffff33; margin: 0 4px; }

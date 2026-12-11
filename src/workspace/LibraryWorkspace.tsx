@@ -53,6 +53,7 @@ export function LibraryWorkspace({
   onOpenBrowse,
   libraryControls,
   hidden,
+  swapUnder = null,
   safe,
   safeModeScope,
   onSafeChanged,
@@ -277,7 +278,7 @@ export function LibraryWorkspace({
     <FrozenContext value={choice.owner}>
       <SelectionActionGate value={gateWithRevision}>
         <SheetDesk
-          frame={{ hidden }}
+          frame={{ hidden, "data-swap-under": swapUnder ?? undefined }}
           ref={setAppBody}
           style={{ "--sidebar-width": `${panes.sidebar}px` } as CSSProperties}
         >

@@ -1,8 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SEAL } from "../shell/sealfx";
+import { SAFE_REFLOW, SEAL } from "../shell/sealfx";
+import type { MasonryWallHandle } from "../wall/core";
+import { usePixivSeal } from "./usePixivSeal";
 import { db, prepare, setup, work } from "./PixivCollect.fixtures";
 import { PixivHome } from "./PixivHome";
+import { SubscriptionsMain } from "./SubscriptionsMain";
+import { account, status } from "../subscriptions/subscriptions.fixtures";
 
 // 订阅墙上安全模式开关的封印与释放演出（#737）：R-18 作品仍是直接离开墙，只是配上图片页同一套演出。
 
@@ -80,5 +84,89 @@ describe("订阅墙的封印与释放", () => {
     view.rerender(<PixivHome safe />);
     expect(explicitCard()).toBeNull();
     expect(ghosts().length).toBe(0);
+  });
+
+  // 登录后墙按账号读作品流（BrowseOwner），开关安全模式不能换掉整面墙，不然演出没有卡片可演。
+  describe("登录后的订阅页", () => {
+    const main = (safe: boolean) => (
+      <SubscriptionsMain
+        status={status({ login: { state: "loggedIn", account } })}
+        safe={safe}
+        onStatus={() => {}}
+        onOpenSettings={() => {}}
+      />
+    );
+
+    it("打开安全模式：还是同一面墙，R-18 卡片飞进封印书", async () => {
+      const view = render(main(false));
+      await screen.findByRole("option", { name: "作品2，画师" });
+      const before = screen.getByRole("option", { name: "作品1，画师" });
+      view.rerender(main(true));
+      expect(ghosts().length).toBe(1);
+      expect(screen.getByRole("option", { name: "作品1，画师" })).toBe(before);
+    });
+
+    it("关上安全模式：R-18 卡片从封印书飞回原位，其余卡片不重挂", async () => {
+      const view = render(main(true));
+      await screen.findByRole("option", { name: "作品1，画师" });
+      const before = screen.getByRole("option", { name: "作品1，画师" });
+      view.rerender(main(false));
+      expect(explicitCard()?.classList.contains("is-arriving")).toBe(true);
+      expect(ghosts().length).toBe(1);
+      expect(screen.getByRole("option", { name: "作品1，画师" })).toBe(before);
+    });
+  });
+
+  describe("其余卡片滑到新位置", () => {
+    const setupHook = (safe: boolean) => {
+      const scroller = document.createElement("div");
+      const card = document.createElement("div");
+      card.className = "pw-card";
+      card.dataset.work = "2";
+      card.dataset.explicit = "";
+      card.style.cssText = "left: 0px; top: 0px; width: 100px; height: 100px";
+      card.appendChild(Object.assign(document.createElement("img"), { src: "x.jpg" }));
+      scroller.appendChild(card);
+      const calls: string[] = [];
+      const wall = {
+        scheduleReflow: (timing: unknown) => calls.push(timing === null ? "cancel" : JSON.stringify(timing)),
+        prepareReflow: () => calls.push("prepare"),
+      } as unknown as MasonryWallHandle;
+      function Probe({ safe }: { safe: boolean }) {
+        const seal = usePixivSeal({
+          safe,
+          active: true,
+          scroller: () => scroller,
+          wall: () => wall,
+          viewerOpen: () => false,
+        });
+        calls.push(`hide=${seal.hideExplicit}`);
+        return <div ref={seal.fxHost} />;
+      }
+      const view = render(<Probe safe={safe} />);
+      const hook = { rerender: ({ safe }: { safe: boolean }) => view.rerender(<Probe safe={safe} />) };
+      calls.length = 0;
+      return { hook, calls };
+    };
+
+    it("打开安全模式：起飞离开墙的那一刻按封印的曲线重排", async () => {
+      const { hook, calls } = setupHook(false);
+      vi.useFakeTimers();
+      hook.rerender({ safe: true });
+      expect(calls).toContain(JSON.stringify(SAFE_REFLOW.seal));
+      expect(calls).not.toContain("prepare");
+      await act(async () => vi.advanceTimersByTime(SEAL.flyAt + 20));
+      const at = calls.indexOf("prepare");
+      expect(at).toBeGreaterThan(-1);
+      expect(calls.slice(at)).toContain("hide=true");
+    });
+
+    it("关上安全模式：作品回到墙上之前量好位置，按释放的曲线重排", () => {
+      const { hook, calls } = setupHook(true);
+      hook.rerender({ safe: false });
+      const at = calls.indexOf("prepare");
+      expect(calls.indexOf(JSON.stringify(SAFE_REFLOW.release))).toBeLessThan(at);
+      expect(calls.indexOf("hide=false")).toBeGreaterThan(at);
+    });
   });
 });

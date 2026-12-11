@@ -125,7 +125,7 @@ describe("first page snapshots", () => {
     expect(option("3")).toBeTruthy();
   });
 
-  it("fences both the previous view and account while their refreshes are in flight", async () => {
+  it("keeps one refresh across a safe-mode change and fences it after an account switch", async () => {
     const old: Array<(value: WorksPage) => void> = [];
     db.fake.on("subscription_browse", (args) => {
       if (args.cacheOnly) return args.ownerUserId === "1" ? page("1", "2") : page("3");
@@ -135,12 +135,13 @@ describe("first page snapshots", () => {
     await screen.findByRole("option", { name: "作品2，画师" });
     view.rerender(main(true));
     expect(option("2")).toBeNull();
-    await waitFor(() => expect(old.length).toBe(2));
+    // 安全模式不换墙，也不重读：还是挂上时的那一次。
+    await waitFor(() => expect(old.length).toBe(1));
     view.rerender(main(true, "9"));
     expect(option("1")).toBeNull();
     await screen.findByRole("option", { name: "作品3，画师" });
     await act(async () => {
-      for (const finish of old.slice(0, 2)) finish(page("4"));
+      for (const finish of old.slice(0, 1)) finish(page("4"));
     });
     expect(option("4")).toBeNull();
     expect(option("3")).toBeTruthy();

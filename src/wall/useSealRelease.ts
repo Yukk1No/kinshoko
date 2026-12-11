@@ -1,13 +1,11 @@
 // 安全模式的封印与释放（#27，原型 sealfx）。
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "react";
-import { MAX_GHOSTS, SEAL, SealFx, type FxArrival, type FxSource } from "../shell/sealfx";
+import { MAX_GHOSTS, SAFE_REFLOW, SEAL, SealFx, type FxArrival, type FxSource } from "../shell/sealfx";
 import { safeTiming } from "../shell/safeTiming";
 import { reducedNow, useReducedMotion } from "../ui/reducedMotion";
 import type { MasonryWallHandle } from "./core";
 import { findCardElement, RELEASE_WAIT, type BrowserCard } from "./wallShared";
-
-const SAFE_REFLOW_EASING = "cubic-bezier(0.65, 0, 0.35, 1)";
 
 export function useSealRelease({
   safeMode,
@@ -150,10 +148,7 @@ export function useSealRelease({
       return;
     }
     coreRef.current?.scheduleReflow({
-      delay: safeMode ? SEAL.flyAt + 20 : 40,
-      duration: safeMode ? 620 : 680,
-      easing: SAFE_REFLOW_EASING,
-      fill: "backwards",
+      ...(safeMode ? SAFE_REFLOW.seal : SAFE_REFLOW.release),
       expiresIn: RELEASE_WAIT,
     });
     if (safeMode) {

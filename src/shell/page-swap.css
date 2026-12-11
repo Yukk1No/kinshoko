@@ -1,23 +1,62 @@
-/* 图片页与订阅页之间的过渡（usePageSwap）：订阅页盖在工作区上，进来时等侧栏收起一段再淡入，出去时淡出。 */
+/* 图片页与订阅页之间的过渡（usePageSwap，上下翻）：图标轨上订阅在下面，订阅页从下面翻上来盖住图片页，
+   图片页往上让；回来时反过来。侧栏不收。订阅页的 Dock 晚一拍升上来，离开时先落下。 */
 .app-workspace[data-swap] {
   position: absolute;
   inset: 0;
   z-index: 5;
 }
 .app-workspace[data-swap="in"] {
-  animation: page-swap-in var(--t-pop) var(--ease) var(--t-fast) both;
+  animation: page-swap-in var(--t-slow) var(--ease) both;
 }
 .app-workspace[data-swap="out"] {
-  animation: page-swap-out var(--t-pop) var(--ease) both;
+  animation: page-swap-out var(--t-slow) var(--ease) both;
   pointer-events: none;
+}
+.app-workspace[data-swap-under="leave"] > .app-body {
+  animation: page-swap-under-leave var(--t-slow) var(--ease) both;
+}
+.app-workspace[data-swap-under="return"] > .app-body {
+  animation: page-swap-under-return var(--t-slow) var(--ease) both;
+}
+.app-workspace[data-swap="in"] .pw-dock-bar {
+  animation: page-swap-dock-in var(--t-slow) var(--spring) var(--t-fast) both;
+}
+.app-workspace[data-swap="out"] .pw-dock-bar {
+  animation: page-swap-dock-out var(--t-fast) var(--ease) both;
 }
 @keyframes page-swap-in {
   from {
+    transform: translateY(48px);
     opacity: 0;
   }
 }
 @keyframes page-swap-out {
   to {
+    transform: translateY(48px);
+    opacity: 0;
+  }
+}
+@keyframes page-swap-under-leave {
+  to {
+    transform: translateY(-32px);
+    opacity: 0;
+  }
+}
+@keyframes page-swap-under-return {
+  from {
+    transform: translateY(-32px);
+    opacity: 0;
+  }
+}
+@keyframes page-swap-dock-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@keyframes page-swap-dock-out {
+  to {
+    transform: translateY(24px);
     opacity: 0;
   }
 }

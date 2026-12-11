@@ -38,6 +38,20 @@ export type FxReport = { kind: "seal" | "release"; ms: number; frames: number; w
 export const SEAL = { obscure: 240, flyAt: 260, stagger: 30, fly: 520, fade: 140 };
 export const RELEASE = { burstAt: 120, flyAt: 150, stagger: 55, fly: 760, clearAt: 260, clear: 420 };
 export const MAX_GHOSTS = 40;
+/**
+ * 封印、释放时墙上其余卡片滑到新位置的曲线（图片墙与订阅墙共用）。封印在卡片起飞离开墙时才重排，
+ * 所以晚 `SEAL.flyAt + 20`；释放在作品回到墙上时就开始。
+ */
+export const SAFE_REFLOW = {
+  seal: {
+    delay: SEAL.flyAt + 20,
+    duration: 620,
+    easing: "cubic-bezier(0.65, 0, 0.35, 1)",
+    fill: "backwards",
+    expiresIn: 1500,
+  },
+  release: { delay: 40, duration: 680, easing: "cubic-bezier(0.65, 0, 0.35, 1)", fill: "backwards", expiresIn: 1500 },
+} as const;
 
 export class SealFx {
   slow = 1;

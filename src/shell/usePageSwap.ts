@@ -1,56 +1,48 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "../ui/reducedMotion";
 
-export type PageSwapPhase = "in" | "out-start" | "out";
+export type PageSwapPhase = "in" | "out";
 
 /**
- * 与 `.app-workspace[data-swap]` 的动画同长（page-swap.css）：订阅页等 --t-fast 再用 --t-pop 淡入，侧栏收起
- * （--t-slow）也在这段里。时长从令牌读，不另写数值。
+ * 与 page-swap.css 的动画同长：两页上下翻用 --t-slow，订阅页 Dock 晚 --t-fast 升上来也在这段里。
+ * 时长从令牌读，不另写数值。
  */
 export function pageSwapMs() {
   const style = getComputedStyle(document.documentElement);
   const ms = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
-  return Math.max(ms("--t-fast") + ms("--t-pop"), ms("--t-slow"));
+  return ms("--t-slow") + ms("--t-fast");
 }
 
 /**
- * 图片页与订阅页之间的过渡（#461 待定 5，维护者选 B）：去订阅页时侧栏收起、订阅页盖在上面淡入；回来时订阅页
- * 淡出、侧栏从零展开。`phase` 只在过渡中不为 null：
- * - `in`：工作区还留着、侧栏收着，订阅页在上面淡入；
- * - `out-start`：工作区刚露出来、侧栏先收着（下一帧才展开，宽度才有过渡）；
- * - `out`：侧栏展开，订阅页在上面淡出。
+ * 图片页与订阅页之间的过渡（维护者 2026-12-11 选“乙 上下翻”）：图标轨上订阅在下面，所以去订阅页时
+ * 订阅页从下面翻上来、盖在图片页上，图片页往上让、淡出；回来时订阅页往下退，图片页从上面落回原位。
+ * 侧栏不收，图片墙不重排。`phase` 只在过渡中不为 null：
+ * - `in`：订阅页翻上来，图片页还挂着（`under: "leave"`）；
+ * - `out`：订阅页往下退，图片页落回（`under: "return"`）。
+ * 换页的那次渲染就已经在过渡里：不然图片页会先被藏起一帧，图片墙量到宽 0、整片重排。
  * 减弱动效时没有过渡，直接换。
  */
 export function usePageSwap(subscriptionsShown: boolean) {
   const reduced = useReducedMotion();
   const [phase, setPhase] = useState<PageSwapPhase | null>(null);
   const previous = useRef(subscriptionsShown);
-  // 在绘制之前定下阶段，免得先闪一帧没有过渡的样子。
+  const switching = previous.current !== subscriptionsShown;
   useLayoutEffect(() => {
     if (previous.current === subscriptionsShown) return;
     previous.current = subscriptionsShown;
-    setPhase(reduced ? null : subscriptionsShown ? "in" : "out-start");
+    setPhase(reduced ? null : subscriptionsShown ? "in" : "out");
   }, [subscriptionsShown, reduced]);
   useEffect(() => {
     if (phase === null) return;
-    if (phase === "out-start") {
-      let inner = 0;
-      const outer = requestAnimationFrame(() => {
-        inner = requestAnimationFrame(() => setPhase("out"));
-      });
-      return () => {
-        cancelAnimationFrame(outer);
-        cancelAnimationFrame(inner);
-      };
-    }
     const timer = setTimeout(() => setPhase(null), pageSwapMs());
     return () => clearTimeout(timer);
   }, [phase]);
+  const shown: PageSwapPhase | null = switching ? (reduced ? null : subscriptionsShown ? "in" : "out") : phase;
   return {
-    phase,
-    /** 工作区的侧栏这一刻要收着。 */
-    paneHeld: phase === "in" || phase === "out-start",
-    /** 订阅页已经关了、还在淡出。 */
-    subscriptionsLeaving: phase === "out-start" || phase === "out",
+    phase: shown,
+    /** 底下的图片页这一刻怎么动：往上让开，或落回原位。 */
+    under: shown === "in" ? ("leave" as const) : shown === "out" ? ("return" as const) : null,
+    /** 订阅页已经关了、还在往下退。 */
+    subscriptionsLeaving: shown === "out",
   };
 }
