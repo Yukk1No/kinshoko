@@ -38,3 +38,10 @@ it("取消、或者一张也没进来时不带“打开”", () => {
   expect(importNotice(report(imported(2), true), null).toast(vi.fn(), vi.fn()).action).toBeUndefined();
   expect(importNotice(report([]), null).toast(vi.fn(), vi.fn()).action).toBeUndefined();
 });
+
+it("只有重复项时仍提示未导入图片", () => {
+  const toast = importNotice(report([{ path: "a.png", outcome: { kind: "merged", imageId: "a" } }]), null).toast(
+    vi.fn(),
+  );
+  expect(toast).toMatchObject({ title: "未导入图片", tone: "info" });
+});

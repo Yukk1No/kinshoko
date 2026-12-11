@@ -19,7 +19,7 @@ const receipt: ImportTaskSnapshot = {
   destination: { libraryId: "L1", folderId: null },
   libraryName: "参考",
   folderName: null,
-  progress: { done: 3, total: 3 },
+  progress: { done: 4, total: 4 },
   finishing: false,
   warnings: [],
   report: {
@@ -31,6 +31,7 @@ const receipt: ImportTaskSnapshot = {
     privateSummary: false,
     trashDuplicates: false,
     items: [
+      { path: "new.png", outcome: { kind: "imported", imageId: "new-id" } },
       { path: "sealed-name.png", outcome: { kind: "merged", imageId: "sealed-id" } },
       { path: "visible-name.png", outcome: { kind: "refreshed", imageId: "visible-id" } },
       { path: "missing.png", outcome: { kind: "readFailed", reason: { code: "system", detail: "missing" } } },

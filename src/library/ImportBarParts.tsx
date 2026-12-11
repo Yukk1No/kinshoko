@@ -1,6 +1,15 @@
 import type { SaveDestination } from "../bindings/SaveDestination";
 import { useId, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { ChevronRight, CircleCheck, CircleSlash, FolderOpen, Images, Library, X } from "kubai-icons-react/line";
+import {
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  CircleSlash,
+  FolderOpen,
+  Images,
+  Library,
+  X,
+} from "kubai-icons-react/line";
 import type { ImportOptions } from "../bindings/ImportOptions";
 import type { ImportOutcome } from "../bindings/ImportOutcome";
 import type { ImportReport } from "../bindings/ImportReport";
@@ -44,6 +53,12 @@ function importCounts(report: ImportReport) {
   };
 }
 
+function importResultTitle(report: ImportReport, counts: ReturnType<typeof importCounts>) {
+  if (report.cancelled) return "cancelled";
+  if (!report.privateSummary && counts.imported + counts.newVersions === 0) return "noneImported";
+  return "done";
+}
+
 /**
  * 导入结束的轻提示（#388）：去向与数字；有要处理的（未导入、删过的图、回收站里的）时带“查看”，打开结果回执卡，
  * 且不自动消失。key 概括内容，用来在数字被收起时原地更新。
@@ -74,13 +89,14 @@ export function importNotice(
     report.sealedDuplicates ||
     warnings.length > 0;
   const stays = counts.rejected.length > 0 || warnings.length > 0;
-  const title = report.cancelled ? t("cancelled") : t("done");
+  const result = importResultTitle(report, counts);
+  const title = t(result);
   return {
     key: JSON.stringify([title, owner, report.privateSummary, shown, counts.rejected.length, review, warnings]),
     // 没有要处理的、又进来了图：带“打开”，直接去导入的位置看结果。
     toast: (view, show) => ({
       title,
-      tone: report.cancelled ? "info" : "success",
+      tone: result === "done" ? "success" : "info",
       timeout: stays ? 0 : undefined,
       description: (
         <>
@@ -181,15 +197,19 @@ export function ImportResultCard({
 }) {
   const { t } = useTranslation("importing", { keyPrefix: "result" });
   const counts = importCounts(report);
+  const result = importResultTitle(report, counts);
+  const Icon = result === "cancelled" ? CircleSlash : result === "noneImported" ? CircleAlert : CircleCheck;
   return (
     <section className="k-task" aria-label={t("label")}>
       <div className="k-task-top">
-        {report.cancelled ? (
-          <CircleSlash size={16} className="k-task-icon" aria-hidden="true" trigger="none" strokeWidth={1.75} />
-        ) : (
-          <CircleCheck size={16} className="k-task-icon" aria-hidden="true" trigger="none" strokeWidth={1.75} />
-        )}
-        <b>{report.cancelled ? t("cancelled") : t("done")}</b>
+        <Icon
+          size={16}
+          className={result === "noneImported" ? "k-task-icon is-error" : "k-task-icon"}
+          aria-hidden="true"
+          trigger="none"
+          strokeWidth={1.75}
+        />
+        <b>{t(result)}</b>
         <button
           type="button"
           className="k-icon-btn is-sm"

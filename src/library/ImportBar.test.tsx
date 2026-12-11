@@ -103,7 +103,7 @@ describe("导入栏：Eagle 迁入后的标签外部对应", () => {
   it("普通导入完成后不显示这一步", async () => {
     backend();
     const { rerender } = render(bar({ report: null }));
-    rerender(bar({ report }));
+    rerender(bar({ report: { ...report, items: [{ path: "a.png", outcome: { kind: "imported", imageId: "a" } }] } }));
     await screen.findByText("导入完成");
     expect(screen.queryByRole("region", { name: "标签的外部对应" })).toBeNull();
   });
@@ -324,6 +324,29 @@ describe("导入对话框与右下角卡片（#98）", () => {
       expect(card.getByText(path).closest("li")?.textContent).toBe(`${path}读取失败：找不到了，可能已被移走或删除`);
     },
   );
+
+  it("一张也没导入时提示未导入图片，仍可查看和重试失败项", async () => {
+    backend();
+    render(
+      bar({
+        report: {
+          ...report,
+          items: [{ path: "bad.png", outcome: { kind: "readFailed", reason: { code: "system", detail: "被占用" } } }],
+        },
+      }),
+    );
+
+    const title = await screen.findByText("未导入图片");
+    expect(title.closest(".k-toast")?.getAttribute("data-tone")).toBe("info");
+    const receipt = await openReceipt();
+    const card = within(receipt);
+    expect(card.getByText("未导入图片")).toBeTruthy();
+    expect(receipt.querySelector(".k-task-icon.is-error")).toBeTruthy();
+    expect(card.queryByText("导入完成")).toBeNull();
+    fireEvent.click(card.getByRole("button", { name: "未导入 1 张" }));
+    expect(card.getByText("bad.png").closest("li")?.textContent).toBe("bad.png读取失败：被占用");
+    expect(card.getByRole("button", { name: "重试失败的 1 项" })).toBeTruthy();
+  });
 
   it("未导入的文件路径与读取失败原因都能在长词内换行", async () => {
     backend();
