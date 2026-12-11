@@ -92,7 +92,7 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
       if (!alive.current) return;
       onDone(path);
       const libraries = restored.libraries.map((l) => l.library.name).join(i18n.t("backup:separator"));
-      toast.show({ title: t("backup.restored", { libraries }) });
+      toast.show({ title: t("backup.restored", { libraries }), tone: "success" });
     } catch (error) {
       // 画师自己取消的：写下的已撤回，卡片留着可以再恢复。
       if (!isErrorCode(error, "restoreCancelled")) failed(error);
