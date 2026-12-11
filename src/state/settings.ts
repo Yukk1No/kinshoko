@@ -3,8 +3,10 @@ import type { BackupStatus } from "../bindings/BackupStatus";
 import type { ModelChoice } from "../bindings/ModelChoice";
 import type { ScopeSelection } from "../bindings/ScopeSelection";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
+import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import {
   backupPreview,
+  backupSnapshots,
   backupStatus,
   interfaceLanguageChoice,
   type InterfaceLanguageChoice,
@@ -56,6 +58,17 @@ export const backupPreviewMirror = createBackendMirror<string, BackupPreviewAnsw
     const [selection] = readBackupPreviewKey(key);
     return { preview: await backupPreview(selection) };
   },
+});
+
+export const backupSnapshotsKey = (target: string, lastSnapshot: string | null) =>
+  JSON.stringify([target, lastSnapshot]);
+
+/**
+ * 备份位置里的完整快照（新的在前）。查询键含备份位置与最近一份快照，备份完成换了最近一份时重读。
+ * 用来写出没备份上的图库还能恢复到哪天；备份位置不在时读取失败，界面只是不显示。
+ */
+export const backupSnapshotsMirror = createBackendMirror<string, SnapshotSummary[]>({
+  read: () => backupSnapshots(),
 });
 
 export const TAGGING_MODELS_KEY = "tagging-models";

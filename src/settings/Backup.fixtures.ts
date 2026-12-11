@@ -50,4 +50,9 @@ export const narrowed: BackupPreview = {
 
 /** 备份设置的假后端：两个已登记的图库，其余照 `replies`。 */
 export const backend = (replies: TypedReplies) =>
-  fakeBackend.typed({ registered_libraries: registrations, plan_restore_names: planNames(), ...replies });
+  fakeBackend.typed({
+    registered_libraries: registrations,
+    plan_restore_names: planNames(),
+    backup_snapshots: [],
+    ...replies,
+  });

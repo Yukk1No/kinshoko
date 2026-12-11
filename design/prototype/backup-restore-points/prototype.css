@@ -1,0 +1,34 @@
+/* 原型切换条：贴在窗口底部，不属于正式界面。 */
+.proto-bar {
+  position: fixed;
+  inset: auto 12px 12px 12px;
+  z-index: 10000;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #1d1f24;
+  color: #e9e9ec;
+  font: 13px/1.4 system-ui, "Microsoft YaHei UI", sans-serif;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
+}
+.proto-bar-label { opacity: 0.6; margin-right: 4px; }
+.proto-bar-gap { flex: 1; }
+.proto-bar button {
+  font: inherit;
+  border: 0;
+  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.06);
+}
+.proto-bar button[aria-current] { background: #4a7dff; color: #fff; }
+/* “现在”：藏起这次加的几行。 */
+html[data-before] .backup-missed,
+html[data-before] .backup-points,
+html[data-before] .backup-skipped { display: none !important; }
+html[data-before] .k-list-desc.is-warn:not(:has(> :not(.backup-missed, .k-warn-icon))) { display: none; }

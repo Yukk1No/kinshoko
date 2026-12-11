@@ -4,6 +4,7 @@ import { NOTICE_ORDER, useToast } from "../ui/Toast";
 import type { BackupStatus } from "../bindings/BackupStatus";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import type { ScopeSelection } from "../bindings/ScopeSelection";
+import type { StoredReason } from "../bindings/StoredReason";
 import type { Uncovered } from "../bindings/Uncovered";
 import {
   backupSnapshots,
@@ -23,14 +24,17 @@ import { Select } from "../ui/Select";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
 import { formatBytes } from "../i18n/format";
-import { storedReasonText } from "../ipc/commandError";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { isErrorCode, storedReasonText } from "../ipc/commandError";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import {
   BACKUP_STATUS_KEY,
   backupPreviewKey as previewKey,
   backupPreviewMirror,
+  backupSnapshotsKey,
+  backupSnapshotsMirror,
   backupStatusMirror,
 } from "../state/settings";
+import { missedLibraries } from "./restorePoints";
 import { stampText, useSnapshotRestore } from "./SnapshotRestore";
 
 export { RestoreResult, stampText } from "./SnapshotRestore";
@@ -42,6 +46,13 @@ export function uncoveredText(u: Uncovered): string {
     ? i18n.t("backup:uncovered.libraryClosed", { group: u.group.name })
     : i18n.t("backup:uncovered.libraryLeftOut", { group: u.group.name, library: u.libraryName });
 }
+
+/**
+ * 跳过原因是“找不到图库”：硬盘没接上时备份读到的是 `notALibrary`（数据库文件不在），
+ * 打开图库时的 `libraryUnavailable` 也算。
+ */
+const notFound = (reason: StoredReason) =>
+  isErrorCode(reason, "notALibrary") || isErrorCode(reason, "libraryUnavailable");
 
 const acceptBackupStatus = (status: BackupStatus) => backupStatusMirror.accept(BACKUP_STATUS_KEY, status);
 
@@ -79,6 +90,16 @@ export function BackupSettings() {
   const isRunning = status?.running != null;
   const queryKey = previewKey(selection, target);
   const preview = useBackendMirror(backupPreviewMirror, queryKey, selection !== null && !isRunning);
+  const snapshots = useBackendMirror(
+    backupSnapshotsMirror,
+    backupSnapshotsKey(target ?? "", status?.plan.lastSnapshot ?? null),
+    target !== null && status?.plan.lastSnapshot != null,
+  );
+  const missed = snapshots.value === null ? [] : missedLibraries(snapshots.value);
+  /** 读不到备份位置里的快照时，不知道哪些图库跳过了，不显示“已备份”。 */
+  const coverageUnknown = snapshots.error !== null;
+  const reportSnapshots = useCallback((e: unknown) => setError(errorText(e)), []);
+  useMirrorErrorReport(snapshots.error, reportSnapshots);
   /** 上一份已接受的估计，只用于新估计未回时按弱化样式留住布局；乱序交付由镜像处理。 */
   const [previewCache, setPreviewCache] = useState<PreviewResult | null>(null);
   useEffect(() => {
@@ -231,18 +252,38 @@ export function BackupSettings() {
             )
           }
           warn={
-            plan.lastFailure !== null && (
-              <span role="alert">
-                {t("failed", { at: stampText(plan.lastFailure.at), reason: storedReasonText(plan.lastFailure.reason) })}
-              </span>
+            (plan.lastFailure !== null || missed.length > 0) && (
+              <>
+                {plan.lastFailure !== null && (
+                  <span role="alert">
+                    {t("failed", {
+                      at: stampText(plan.lastFailure.at),
+                      reason: storedReasonText(plan.lastFailure.reason),
+                    })}
+                  </span>
+                )}
+                {missed.map(({ library, at, reason }) => (
+                  <span key={library.id} className="backup-missed">
+                    {t(at === null ? "missedNever" : "missed", {
+                      library: library.name,
+                      at: at === null ? undefined : stampText(at),
+                      why: t(notFound(reason) ? "missedUnplugged" : "missedUnreadable"),
+                    })}
+                  </span>
+                ))}
+              </>
             )
           }
         >
-          {plan.lastFailure === null && plan.lastSuccess !== null && running === null && (
-            <StatusPill tone="ok" icon={<CircleCheck size={12} strokeWidth={2} trigger="none" aria-hidden="true" />}>
-              {t("done")}
-            </StatusPill>
-          )}
+          {plan.lastFailure === null &&
+            missed.length === 0 &&
+            !coverageUnknown &&
+            plan.lastSuccess !== null &&
+            running === null && (
+              <StatusPill tone="ok" icon={<CircleCheck size={12} strokeWidth={2} trigger="none" aria-hidden="true" />}>
+                {t("done")}
+              </StatusPill>
+            )}
           <button
             type="button"
             className="k-btn is-sm is-primary"
