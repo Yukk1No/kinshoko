@@ -18,6 +18,7 @@ import { useBackendMirror } from "./ipc/useBackendMirror";
 import { workspaceStatusKey, workspaceStatusMirror } from "./workspace/workspaceStatusMirror";
 import { useOpenInKinshoko } from "./desktop/openInKinshoko";
 import { useCaptureRequest } from "./shell/useCaptureRequest";
+import { useReferenceNavigation } from "./shell/useReferenceNavigation";
 import { useDeskGroupStarted } from "./desktop/useDeskGroupStarted";
 import { CreateLibraryDialog } from "./library/CreateLibrary";
 import { LegacyNameMigrationNotice, LegacyNameWizard } from "./library/LegacyNameMigrationPanel";
@@ -86,11 +87,6 @@ function MainWindow() {
   }, []);
   /** 确认旧名称向导：通知或设置 › 标签打开，叠在当前界面上。 */
   const [nameWizard, setNameWizard] = useState(false);
-  const [referenceRequest, setReferenceRequest] = useState<{
-    libraryId: string;
-    imageId: string;
-    stamp: number;
-  } | null>(null);
   /** 设置 › 自动标签里的“查看”（#475）：每按一次加一，图片墙筛出没有完成自动标签的图。 */
   const [unfinishedRequest, setUnfinishedRequest] = useState(0);
   const [section, setSection] = useState<Section>("browse");
@@ -173,16 +169,12 @@ function MainWindow() {
     },
   });
 
-  /** 在查看器里打开参考图。查看器在图片与文件夹的工作区里：正开着订阅页时先回去，不然打开了也看不见。 */
-  const openReference = useCallback((libraryId: string, imageId: string) => {
-    setSection((current) => (current === "subscriptions" ? "browse" : current));
-    setReferenceRequest((last) => ({ libraryId, imageId, stamp: (last?.stamp ?? 0) + 1 }));
-  }, []);
+  const { referenceRequest, openPinnedReference, showCollectedCapture } = useReferenceNavigation(setSection);
 
   // 钉图菜单“在 Kinshoko 中打开”（#106）：参考图在查看器里打开，截图在截图侧栏里找出那一张（#149）。
   useOpenInKinshoko((request) => {
     if (request.kind === "capture") requestCapture("reveal", request.captureId);
-    else openReference(request.libraryId, request.imageId);
+    else openPinnedReference(request.libraryId, request.imageId);
   });
 
   useEffect(() => {
@@ -299,7 +291,7 @@ function MainWindow() {
                     key="workspace"
                     captureRequest={captureRequest}
                     onCaptureRequestHandled={collectionHandled}
-                    onOpenReference={openReference}
+                    onOpenReference={showCollectedCapture}
                     referenceRequest={referenceRequest}
                     cardRequest={cardRequest}
                     section={librarySection.current}
