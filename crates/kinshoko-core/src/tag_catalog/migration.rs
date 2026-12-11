@@ -147,17 +147,22 @@ impl TagCatalog {
                 });
             }
             for name in names {
+                let default_name = tag
+                    .default_names
+                    .iter()
+                    .find(|entry| entry.lang == name.lang);
+                if mapping.name_provenance == TagNameProvenance::Catalog
+                    && default_name == Some(&name)
+                {
+                    continue;
+                }
                 let group = groups
                     .entry((tag.id.clone(), name.lang.clone()))
                     .or_insert_with(|| LegacyNameGroup {
                         catalog_id: tag.id.clone(),
                         namespace: tag.namespace,
                         lang: name.lang.clone(),
-                        default_name: tag
-                            .default_names
-                            .iter()
-                            .find(|entry| entry.lang == name.lang)
-                            .map(|entry| entry.name.clone()),
+                        default_name: default_name.map(|entry| entry.name.clone()),
                         existing_preference: tag
                             .name_preferences
                             .iter()
