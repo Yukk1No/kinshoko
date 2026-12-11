@@ -1,28 +1,24 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
+import { appStyles, browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const readCss = (rel) => readFileSync(join(ROOT, rel), "utf8");
+// 按主窗口样式入口的层与次序拼（layoutHarness.mjs 的 appStyles）。
+const STYLES = appStyles([
+  "src/styles/tokens.css",
+  "src/styles/tokens-materials.css",
+  "src/styles/base.css",
+  "src/ui/ui.css",
+  "src/ui/ui-dock.css",
+  "src/ui/fields.css",
+  "src/settings/settings.css",
+]);
 
 // 三种窗口大小各启动一次浏览器，同时进行（隔离启动见 layoutHarness.mjs 的 dumpDom，#926）。
 async function measureAtViewport(width, height) {
-  const css = [
-    readCss("src/styles/tokens.css"),
-    readCss("src/styles/tokens-materials.css"),
-    readCss("src/styles/base.css"),
-    readCss("src/ui/ui.css"),
-    readCss("src/ui/ui-dock.css"),
-    readCss("src/ui/fields.css"),
-    readCss("src/settings/settings.css"),
-  ].join("\n");
   const html = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
-<style>${css}</style>
+<style>${STYLES}</style>
 <style>
   html, body { margin: 0; padding: 0; width: ${width}px; height: ${height}px; overflow: hidden; }
   .k-dialog.k-settings-dialog { position: relative; margin: 24px auto; width: min(860px, calc(${width}px - 48px)); }

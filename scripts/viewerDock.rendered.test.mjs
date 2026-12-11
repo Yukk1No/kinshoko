@@ -1,10 +1,19 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { build } from "vite";
-import { browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
+import { appStyles, browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
-const css = (path) => readFileSync(resolve(import.meta.dirname, "..", path), "utf8");
+// 按主窗口样式入口的层与次序拼：frame.css 在 layout 层，viewer.css 在 feature 层（layoutHarness.mjs 的 appStyles）。
+const STYLES = appStyles([
+  "src/styles/tokens.css",
+  "src/styles/tokens-materials.css",
+  "src/styles/base.css",
+  "src/ui/ui.css",
+  "src/ui/ui-dock.css",
+  "src/ui/menu.css",
+  "src/shell/frame.css",
+  "src/viewer/viewer.css",
+]);
 const controls = ["fit", "pixels", "flip", "crop", "pin", "ground", "inspector"];
 const cases = [
   {
@@ -57,11 +66,7 @@ async function render() {
   });
   const script = bundle[0].output.find((chunk) => chunk.type === "chunk").code.replaceAll("</script", "<\\/script");
   const styles = `<style>
-    @layer tokens, base, ui, feature;
-    @layer tokens { ${css("src/styles/tokens.css")} ${css("src/styles/tokens-materials.css")} }
-    @layer base { ${css("src/styles/base.css")} }
-    @layer ui { ${css("src/ui/ui.css")} ${css("src/ui/ui-dock.css")} ${css("src/ui/menu.css")} }
-    @layer feature { ${css("src/shell/frame.css")} ${css("src/viewer/viewer.css")} }
+    ${STYLES}
     #fixture { position: absolute; top: 54px; bottom: 4px; left: 56px; overflow: hidden; }
     #details { position: absolute; top: 54px; bottom: 4px; right: 8px; z-index: 30; }
     </style>`;

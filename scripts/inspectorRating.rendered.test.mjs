@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import en from "../src/i18n/locales/en/common";
 import enInspector from "../src/i18n/locales/en/inspector";
@@ -8,13 +6,19 @@ import zh from "../src/i18n/locales/zh-CN/common";
 import zhInspector from "../src/i18n/locales/zh-CN/inspector";
 import zhTags from "../src/i18n/locales/zh-CN/tags";
 import { fitRatingLayout, observeRatingLayout } from "../src/library/ratingLayout";
-import { browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
+import { appStyles, browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
-const css = (path) =>
-  readFileSync(resolve(import.meta.dirname, "..", path), "utf8").replaceAll(/url\("\/fonts\/(.*?)"\)/g, (_, font) => {
-    const data = readFileSync(resolve(import.meta.dirname, "../public/fonts", font)).toString("base64");
-    return `url("data:font/woff2;base64,${data}")`;
-  });
+// 按主窗口样式入口的层与次序拼，并内联应用的字体：排版按真实字形量（layoutHarness.mjs 的 appStyles）。
+const STYLES = appStyles(
+  [
+    "src/styles/tokens.css",
+    "src/styles/tokens-materials.css",
+    "src/styles/base.css",
+    "src/ui/ui.css",
+    "src/shell/inspector.css",
+  ],
+  { inlineFonts: true },
+);
 
 const cases = [
   {
@@ -128,12 +132,7 @@ function measureReflows(fitRatingLayout) {
 }
 
 async function render({ width, lang, labels, title, tags = [], sweepWidths = false, inspectorHeight }) {
-  const styles = `
-      @layer tokens, base, ui, feature;
-      @layer tokens { ${css("src/styles/tokens.css")} ${css("src/styles/tokens-materials.css")} }
-      @layer base { ${css("src/styles/base.css")} }
-      @layer ui { ${css("src/ui/ui.css")} }
-      @layer feature { ${css("src/shell/inspector.css")} }
+  const styles = `${STYLES}
       ${inspectorHeight ? `.inspector { height: ${inspectorHeight}px; }` : ".insp-body { overflow-y: scroll; }"}`;
   const page = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="rating.css"><pre id="geometry"></pre>
         <section class="inspector" lang="${lang}" style="--inspector-width:${width}px">

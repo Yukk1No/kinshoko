@@ -1,14 +1,8 @@
 // 截图侧栏的单列轻画廊（#149）：卡宽随纸宽、最扁的卡上角钮与底条隔开、两张选中卡的选中环之间留纸、不横向溢出。
 // 用 Chromium 的 --dump-dom 量真实排版（找浏览器、启动与读回见 layoutHarness.mjs，不开调试端口）。
 // 界面缩放是 WebView 整体缩放，CSS 像素下的排版不变，所以只量侧栏的两种宽度：最窄 200 与平时 256（各减 8 px 桌面）。
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const readCss = (rel) => readFileSync(join(ROOT, rel), "utf8");
+import { appStyles, browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
 // 侧栏宽度（src/shell/paneFit.ts 的 SIDEBAR_WIDTH）减去右边 8 px 桌面。
 const SIDEBAR_SLOTS = { narrowest: 200 - 8, initial: 256 - 8 };
@@ -40,7 +34,8 @@ function tile({ id, ratio, selected }) {
   </div>`;
 }
 
-const STYLESHEETS = [
+// 按主窗口样式入口的层与次序拼（layoutHarness.mjs 的 appStyles）。
+const STYLES = appStyles([
   "src/styles/tokens.css",
   "src/styles/tokens-materials.css",
   "src/styles/base.css",
@@ -48,7 +43,7 @@ const STYLESHEETS = [
   "src/ui/ui-dock.css",
   "src/ui/media-card.css",
   "src/desktop/capture-history.css",
-];
+]);
 
 /** 在 Chromium 里排一遍 `body`，跑 `probe`（脚本，结果写进 `result`），读回结果。 */
 async function dump(body, probe) {
@@ -56,7 +51,7 @@ async function dump(body, probe) {
 <html>
 <head>
 <meta charset="utf-8">
-<style>${STYLESHEETS.map(readCss).join("\n")}</style>
+<style>${STYLES}</style>
 <style>
   html, body { margin: 0; padding: 0; width: 640px; overflow: hidden; }
   .slot { display: flex; flex-direction: column; }
