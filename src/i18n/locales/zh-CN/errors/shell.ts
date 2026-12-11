@@ -67,7 +67,7 @@ export default {
 
   pinClosed: "钉图已关闭",
   pinLocked: "钉图已锁定",
-  pinVeiledNoCopy: "安全模式下已遮蔽，不能复制",
+  pinVeiledNoCopy: "安全模式下不能复制这张图",
   pinCaptureGone: "这张截图已删除",
   clipboardNoImage: "剪贴板里没有图片",
   clipboardImageUnrecognized: "剪贴板里的图片无法识别",

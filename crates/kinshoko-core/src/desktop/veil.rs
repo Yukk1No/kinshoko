@@ -74,9 +74,13 @@ impl PinVeils {
     /// 钉图要不要原位遮蔽。`sealed` 是经参考视角核对的结果；资料库没打开、图已不在、
     /// 核对不了时为 `None`，安全模式开启时按被封印处理。截图钉图从不遮蔽。
     pub fn veiled(&self, pin: &SavedPin, sealed: Option<bool>) -> bool {
+        self.copy_blocked(pin, sealed) && !self.revealed.contains(&pin.id)
+    }
+
+    /// 安全模式是否禁止复制这张钉图。确认显示只改变遮蔽，不改变复制权限。
+    pub fn copy_blocked(&self, pin: &SavedPin, sealed: Option<bool>) -> bool {
         matches!(pin.content, PinContent::Reference { .. })
             && self.safe_mode
-            && !self.revealed.contains(&pin.id)
             && sealed.unwrap_or(true)
     }
 }

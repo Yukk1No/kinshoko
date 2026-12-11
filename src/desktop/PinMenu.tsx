@@ -29,7 +29,7 @@ import type { PinMenuOpen } from "../bindings/PinMenuOpen";
 import { closeDesktopMenu, desktopMenuShown, pinMenuAction, showPinNotice, type PinMenuAction } from "../ipc";
 import { useDesktopMenu } from "./desktopMirrors";
 import { pinNoticeText } from "./pinNotice";
-import { errorText } from "../ipc/commandError";
+import { describeCommandError, errorText } from "../ipc/commandError";
 
 /** 透明度子菜单的几档（百分比），与原生菜单相同。Ctrl+滚轮可以调到中间的值。 */
 export const OPACITY_STEPS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10];
@@ -102,10 +102,10 @@ export function PinMenuItems({
           {menu.canCollect ? t("collect") : t("collectNoLibrary")}
         </MenuItem>
       )}
-      {/* 资料库钉图复制钉图显示的那一块原图像素（#289）；被遮蔽时不能复制。 */}
-      <MenuItem icon={icon(Copy)} disabled={menu.veiled} onClick={() => act("copy")}>
+      <MenuItem icon={icon(Copy)} disabled={menu.copyBlocked} onClick={() => act("copy")}>
         {t("copy")}
       </MenuItem>
+      {menu.copyBlocked && !menu.veiled && <MenuTip>{describeCommandError({ code: "pinVeiledNoCopy" })}</MenuTip>}
       {!menu.capture && menu.veiled && (
         <MenuItem icon={icon(Eye)} onClick={() => act("reveal")}>
           {t("revealVeiled")}
