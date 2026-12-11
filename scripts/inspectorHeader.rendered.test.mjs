@@ -147,7 +147,10 @@ describe.skipIf(!browser)("Details header rendered geometry", () => {
   }, async () => {
     const broken = (await render())
       .filter(({ lines, textFits, controlsInside }) => lines !== 1 || !textFits || !controlsInside)
-      .map(({ width, lang, lines, controlsInside }) => `${lang} ${width}px: ${lines} lines${controlsInside ? "" : ", controls overflow"}`);
+      .map(
+        ({ width, lang, lines, controlsInside }) =>
+          `${lang} ${width}px: ${lines} lines${controlsInside ? "" : ", controls overflow"}`,
+      );
     expect(broken, `panel widths checked: ${widths[0]}–${widths.at(-1)} px`).toEqual([]);
   });
 });
