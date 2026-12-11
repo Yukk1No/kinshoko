@@ -6,6 +6,8 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { build } from "vite";
+import { clampInspectorWidth } from "../src/shell/InspectorResizer";
+import { floatingInspectorWidth } from "../src/shell/paneFit";
 
 const browser = [
   process.env.CHROME_PATH,
@@ -54,17 +56,23 @@ const navigationCases = [
     navigation,
   })),
 );
-/** 872 × 792 窗口、200% 缩放、详情面板浮在图片墙上：主区 352 宽，查看器停在面板左边，只剩 100 宽。 */
-const floatingCases = [
-  {
-    label: "872 × 792 at 200% beside floating Details",
-    width: 872,
-    stageWidth: 352,
-    viewerWidth: 100,
+/**
+ * 200% 缩放、详情面板浮在图片墙上（与 LibraryWorkspace 的 fitPanel 同一算法）：主区是工作区减去右边距，
+ * 查看器停在面板左边。856 是 872 × 792 窗口的内容区宽度，640 是最窄的窗口。
+ */
+const floatingCases = [640, 704, 768, 856].map((width) => {
+  const viewport = width / 2;
+  const body = viewport - 56;
+  const panel = floatingInspectorWidth(body, clampInspectorWidth(320, viewport));
+  return {
+    label: `${width} client px at 200% beside floating Details`,
+    width,
+    stageWidth: body - 8,
+    viewerWidth: body - panel + 8,
     scale: 2,
     navigation: "short",
-  },
-];
+  };
+});
 const allCases = [...cases, ...navigationCases, ...floatingCases];
 
 async function render() {
@@ -114,8 +122,14 @@ async function render() {
         join(profile, `case-${index}.html`),
         `<!doctype html><meta charset="utf-8">${styles}
         <div id="fixture"${navigation ? ` class="app-main main" data-counter="${navigation}"` : ""} style="width:${stageWidth}px"></div>
-        ${navigation ? `<aside id="details" style="width:${width / scale - stageWidth - 72}px"></aside>` : ""}
-        ${viewerWidth ? `<style>#fixture > .viewer { right: ${stageWidth - viewerWidth}px; }</style>` : ""}
+        ${
+          viewerWidth
+            ? `<style>#fixture > .viewer { right: ${stageWidth - viewerWidth}px; }</style>
+               <aside id="details" style="left:${56 + viewerWidth}px;right:auto;width:${stageWidth - viewerWidth + 8}px"></aside>`
+            : navigation
+              ? `<aside id="details" style="width:${width / scale - stageWidth - 72}px"></aside>`
+              : ""
+        }
         <script>addEventListener("error", ({ message }) => parent.postMessage({ error: message }, "*"));</script>
         <script>${script}</script>`,
       ),
@@ -159,12 +173,16 @@ describe.skipIf(!browser)("viewer dock rendered geometry", () => {
     expect(bar.lines, "counter lines").toBe(1);
   });
 
-  it.each(navigationCases)("keeps each counter number on one line at $label", { timeout: 60000 }, async (entry) => {
-    measurements ??= render();
-    const { counter } = (await measurements)[allCases.indexOf(entry)];
-    const values = entry.navigation === "long" ? ["23,456", "100,000"] : ["2", "3"];
-    expect(counter).toEqual(values.map((value) => ({ value, lines: 1, inside: true })));
-  });
+  it.each([...navigationCases, ...floatingCases])(
+    "keeps each counter number on one line at $label",
+    { timeout: 60000 },
+    async (entry) => {
+      measurements ??= render();
+      const { counter } = (await measurements)[allCases.indexOf(entry)];
+      const values = entry.navigation === "long" ? ["23,456", "100,000"] : ["2", "3"];
+      expect(counter).toEqual(values.map((value) => ({ value, lines: 1, inside: true })));
+    },
+  );
   it.each(navigationCases)(
     "hides title stubs and fits the counter on its row at $label",
     { timeout: 60000 },
@@ -189,14 +207,18 @@ describe.skipIf(!browser)("viewer dock rendered geometry", () => {
       }
     },
   );
-  it.each(navigationCases)("keeps both arrows clickable at $label", { timeout: 60000 }, async (entry) => {
-    measurements ??= render();
-    const { arrows } = (await measurements)[allCases.indexOf(entry)];
-    expect(arrows).toEqual([
-      { inside: true, clickable: true },
-      { inside: true, clickable: true },
-    ]);
-  });
+  it.each([...navigationCases, ...floatingCases])(
+    "keeps both arrows clickable at $label",
+    { timeout: 60000 },
+    async (entry) => {
+      measurements ??= render();
+      const { arrows } = (await measurements)[allCases.indexOf(entry)];
+      expect(arrows).toEqual([
+        { inside: true, clickable: true },
+        { inside: true, clickable: true },
+      ]);
+    },
+  );
   it.each(cases)(
     "contains one row and any open menus at $label",
     { timeout: 60000 },

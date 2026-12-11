@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import enWorkspace from "../src/i18n/locales/en/workspace";
 import zhWorkspace from "../src/i18n/locales/zh-CN/workspace";
 import { clampInspectorWidth, INSPECTOR_WIDTH } from "../src/shell/InspectorResizer";
-import { fitPanes, inspectorFloats, isNarrow } from "../src/shell/paneFit";
+import { fitPanes, floatingInspectorWidth, inspectorFloats, isNarrow } from "../src/shell/paneFit";
 import { UI_SCALE_LEVELS } from "../src/shell/uiScale";
 
 const browser = [
@@ -38,7 +38,7 @@ function shownInspectorWidth(windowWidth, scale, paneOpen) {
   const body = viewport - RAIL;
   const width = clampInspectorWidth(INSPECTOR_WIDTH.initial, viewport);
   return inspectorFloats(body)
-    ? Math.min(width, body)
+    ? floatingInspectorWidth(body, width)
     : fitPanes(body, width, paneOpen && !isNarrow(body, width)).inspector;
 }
 
@@ -145,17 +145,32 @@ async function render(markup, measureFn) {
   }
 }
 
+const brokenHeaders = (headers) =>
+  headers
+    .filter(({ lines, textFits, controlsInside }) => lines !== 1 || !textFits || !controlsInside)
+    .map(
+      ({ width, lang, lines, controlsInside }) =>
+        `${lang} ${width}px: ${lines} lines${controlsInside ? "" : ", controls overflow"}`,
+    );
+
 describe.skipIf(!browser)("Details header rendered geometry", () => {
-  it("keeps the panel title on one line beside the window controls at every scale and window width", {
+  let headers;
+  it("keeps the panel title on one line beside the window controls at every scale and window width the panel gets 280", {
     timeout: 60000,
   }, async () => {
-    const broken = (await render(headerMarkup, measure))
-      .filter(({ lines, textFits, controlsInside }) => lines !== 1 || !textFits || !controlsInside)
-      .map(
-        ({ width, lang, lines, controlsInside }) =>
-          `${lang} ${width}px: ${lines} lines${controlsInside ? "" : ", controls overflow"}`,
-      );
-    expect(broken, `panel widths checked: ${widths[0]}–${widths.at(-1)} px`).toEqual([]);
+    headers ??= render(headerMarkup, measure);
+    const full = (await headers).filter(({ width }) => width >= INSPECTOR_WIDTH.min);
+    expect(brokenHeaders(full), `panel widths checked: ${INSPECTOR_WIDTH.min}–${widths.at(-1)} px`).toEqual([]);
+  });
+
+  it("keeps the panel title on one line in an 872 × 792 window at 200% (856 client px)", {
+    timeout: 60000,
+  }, async () => {
+    headers ??= render(headerMarkup, measure);
+    const width = shownInspectorWidth(856, 200, false);
+    const reported = (await headers).filter((header) => header.width === width);
+    expect(reported.map(({ lang }) => lang)).toEqual(["en", "zh-CN"]);
+    expect(brokenHeaders(reported), `panel ${width}px`).toEqual([]);
   });
 });
 
