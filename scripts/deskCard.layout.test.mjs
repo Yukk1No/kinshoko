@@ -92,6 +92,7 @@ async function measure(slotWidth) {
         scrollWidth: body.scrollWidth,
         clientWidth: body.clientWidth,
         splits: body.querySelectorAll(".desk-group-split").length,
+        splitPaddingRight: getComputedStyle(body.querySelector(".desk-group-split")).paddingRight,
       };
     }
     document.getElementById("out").textContent = JSON.stringify(result);
@@ -112,6 +113,9 @@ describe.runIf(browserAvailable())("reference group card members in Chromium", (
         const c = cards[lang];
         expect(c, `${label} ${lang} measured`).toBeTruthy();
         expect(c.splits, `${label} ${lang} split buttons rendered`).toBe(2);
+        // 按应用的层叠量：desk-groups.css（feature 层）的 4 px 右内边距盖过共用 .k-btn.is-xs（ui 层）的 8 px。
+        // 样式不分层直接拼接时，特异性更高的 .k-btn.is-xs 会赢，量到的就是比应用宽的按钮。
+        expect(c.splitPaddingRight, `${label} ${lang} split button right padding`).toBe("4px");
         expect(c.scrollWidth, `${label} ${lang} member area scrolls sideways`).toBeLessThanOrEqual(c.clientWidth);
       }
     });

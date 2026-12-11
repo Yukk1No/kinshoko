@@ -140,15 +140,12 @@ export async function dumpDom(html, { files = {}, windowSize, virtualTimeBudget,
  * `close()` 关掉浏览器并删掉临时目录；出错时也要调用。
  */
 export async function openCdp() {
+  const bin = requireBrowser();
   const dir = mkdtempSync(join(tmpdir(), TEMP_PREFIX));
-  const browser = spawn(
-    requireBrowser(),
-    [...launchArgs(join(dir, "profile")), "--remote-debugging-port=0", "about:blank"],
-    {
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    },
-  );
+  const browser = spawn(bin, [...launchArgs(join(dir, "profile")), "--remote-debugging-port=0", "about:blank"], {
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  });
   let ws = null;
   let reqId = 0;
   const send = (method, params = {}) =>
