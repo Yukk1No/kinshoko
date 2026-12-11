@@ -65,6 +65,8 @@ const backup: Translation<typeof zh> = {
     complete: "Complete",
     problems: "Problems",
     check: "Originals checked: {{originals, number}}; reference groups checked: {{groups, number}};",
+    checkOriginalsConsistent: "Originals checked: {{originals, number}}; consistent.",
+    checkOriginals: "Originals checked: {{originals, number}}.",
     consistent: " consistent.",
     checked: " checked.",
     restored: "Restored libraries: {{libraries}}; reference groups: {{groups}}",
