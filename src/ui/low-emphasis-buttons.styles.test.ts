@@ -171,9 +171,7 @@ describe("低强调按钮", () => {
     expect(cssRule(sheets["../shell/inspector.css"], REVERT)).toMatchObject({
       "--k-lift": "var(--btn-lift-disabled)",
     });
-    expect(sources["../library/SelectionPanel.tsx"]).toContain(
-      'className="k-btn is-sm is-quiet selection-revert-note"',
-    );
+    expect(sources["../library/InspectorNote.tsx"]).toContain('className="k-btn is-sm is-quiet selection-revert-note"');
   });
 
   it("迁入页脚的文字链接不带行内链接的左外边距", () => {

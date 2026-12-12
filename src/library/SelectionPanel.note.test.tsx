@@ -1,44 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ImageDetail } from "../bindings/ImageDetail";
-import type { ImageRating } from "../bindings/ImageRating";
 import { SelectionPanel } from "./SelectionPanel";
 import { fakeBackend } from "../test/backend";
-
-const NO_TAGS = { image: { imageId: "img", tags: [], rejected: [] }, identities: [] };
-
-function detail(rating: Partial<ImageRating>): ImageDetail {
-  return {
-    id: "img",
-    originalName: "img.png",
-    width: 10,
-    height: 10,
-    folders: [],
-    note: { manual: null, sources: [] },
-    deletedAt: null,
-    collectedAt: 0,
-    sourceLinks: [],
-    versions: { previous: null, newer: [] },
-    taggingFailure: null,
-    rating: { imageId: "img", suggested: "explicit", manual: null, effective: "explicit", ...rating },
-  };
-}
-
-function renderPanel() {
-  render(
-    <SelectionPanel libraryId="L1" selected={new Set(["img"])} onClear={() => {}} reloadKey={0} onError={() => {}} />,
-  );
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
+import { deferred, detail, NO_TAGS, renderPanel } from "./SelectionPanel.note.fixtures";
 
 describe("选中一张图：备注防丢与快捷保存（#717）", () => {
   function noteBackend(initial: Record<string, ImageDetail>) {
@@ -244,7 +209,7 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
     expect(document.querySelector(".selection-detail")?.hasAttribute("inert")).toBe(false);
   });
 
-  it("Ctrl+Enter 保存未返回时继续输入不被旧响应覆盖，并发保存乱序返回也不回退草稿", async () => {
+  it("Ctrl+Enter 保存未返回时继续输入不被旧响应覆盖，后续保存等前一次结束", async () => {
     const current = detail({});
     const pending: Array<{ text: string; gate: ReturnType<typeof deferred<ImageDetail[]>> }> = [];
     fakeBackend.typed({
@@ -271,17 +236,18 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
     expect(box.value).toBe("第一段，第二段");
     expect(screen.getByRole("button", { name: "保存备注" })).toBeTruthy();
 
-    // 连续两次提交并发乱序返回（后发先至、先发后至），草稿保持最新提交且不回退。
+    // 第三段要等前一笔结束。期间旧响应不能把输入框改回第二段。
     fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(pending).toHaveLength(2));
     fireEvent.change(box, { target: { value: "第三段" } });
     fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
-    await waitFor(() => expect(pending).toHaveLength(3));
-
-    pending[2].gate.resolve([{ ...current, note: { ...current.note, manual: "第三段" } }]);
-    await waitFor(() => expect(screen.queryByRole("button", { name: "保存备注" })).toBeNull());
-    pending[1].gate.resolve([{ ...current, note: { ...current.note, manual: "第一段，第二段" } }]);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pending).toHaveLength(2);
+    await act(async () =>
+      pending[1].gate.resolve([{ ...current, note: { ...current.note, manual: "第一段，第二段" } }]),
+    );
+    expect(pending).toHaveLength(3);
+    expect(box.value).toBe("第三段");
+    await act(async () => pending[2].gate.resolve([{ ...current, note: { ...current.note, manual: "第三段" } }]));
     expect(box.value).toBe("第三段");
     expect(screen.queryByRole("button", { name: "保存备注" })).toBeNull();
   });
@@ -320,6 +286,7 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
 
     // 切到 L2/imgB 且 L2/imgB 详情未到达前，应走 stale 路径按 L1/imgA 提交并正常向 onError 报出失败。
     view.rerender(panel("L2", "imgB"));
+    expect(screen.queryByRole("textbox", { name: "备注" })).toBeNull();
     await waitFor(() =>
       expect(calls).toEqual([{ libraryId: "L1", ids: ["imgA"], edits: [{ kind: "setNote", text: "跨库草稿" }] }]),
     );

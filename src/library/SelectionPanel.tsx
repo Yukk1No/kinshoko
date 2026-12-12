@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Name } from "../ui/Name";
 import { useTranslation } from "react-i18next";
 import { formatMoment } from "../i18n/format";
-import { Folder, Link2, Sparkles, StickyNote } from "kubai-icons-react/line";
+import { Folder, Link2, Sparkles } from "kubai-icons-react/line";
 import { Segmented } from "../ui/Segmented";
 import type { ContentRating } from "../bindings/ContentRating";
 import type { ImageRating } from "../bindings/ImageRating";
@@ -19,7 +19,13 @@ import { DEFAULT_SAFE_MODE_SCOPE, ratingInSafeScope } from "../shell/safeLens";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
-import { keymapRegistry } from "../keymap/registry";
+import { InspectorNote } from "./InspectorNote";
+import {
+  createInspectorNoteDrafts,
+  InspectorNoteDraftsContext,
+  type NoteEdit,
+  type NoteVisibility,
+} from "./inspectorNoteDrafts";
 
 type Props = {
   libraryId: string;
@@ -35,6 +41,8 @@ type Props = {
   /** 词表代次（词表、图片或安全模式变化时递增）：标签面板随之刷新。 */
   generation?: number;
 };
+
+type LoadedDetail = { key: string; libraryId: string; detail: ImageDetail; visibility: NoteVisibility };
 
 /** 文件夹树摊平成带缩进的选项。 */
 export function flattenFolders(nodes: FolderNode[], depth = 0): { id: string; label: string }[] {
@@ -107,78 +115,18 @@ function TaggingUnfinished({ failure, edit }: { failure: TaggingFailure; edit: (
 
 /** 只选中一张时：文件名、所在文件夹与备注。分级在标签面板的属性表里（见 SelectionPanel）。 */
 function Detail({
-  libraryId,
   detail,
   edit,
-  saveNote,
-  revertNote,
+  note,
   stale = false,
 }: {
-  libraryId: string;
   detail: ImageDetail;
   edit: (edits: ImageEdit[]) => void;
-  saveNote: (
-    targetLibraryId: string,
-    targetImageId: string,
-    text: string,
-    silentOnUnmount?: boolean,
-  ) => Promise<boolean>;
-  revertNote: (targetLibraryId: string, targetImageId: string) => Promise<boolean>;
+  note: ReactNode;
   /** 已选中别的图、它的详情还没到：先留着这张的，但不能操作。 */
   stale?: boolean;
 }) {
   const { t } = useTranslation("inspector");
-  const { manual, sources } = detail.note;
-  const sourceText = sources.map((s) => s.text).join("\n");
-  const saved = manual ?? sourceText;
-  const [draft, setDraft] = useState(saved);
-  const noteSectionRef = useRef<HTMLElement>(null);
-  const draftRef = useRef(draft);
-  const savedRef = useRef(saved);
-  savedRef.current = saved;
-  const lastSubmittedRef = useRef(saved);
-  const revertingRef = useRef(false);
-  const saveNoteRef = useRef(saveNote);
-  saveNoteRef.current = saveNote;
-  // 保存或退回后备注变了，草稿跟着换。在渲染中比较而不用 effect：effect 晚一拍执行时
-  // 会冲掉刚打的字；用户正在继续编辑且尚未提交新内容时，也不让早先的保存响应覆盖当前草稿。
-  const [shown, setShown] = useState(saved);
-  if (shown !== saved) {
-    setShown(saved);
-    const wasReverting = revertingRef.current;
-    revertingRef.current = false;
-    if (wasReverting || draft === shown || draft === saved) {
-      setDraft(saved);
-      draftRef.current = saved;
-      if (wasReverting || lastSubmittedRef.current === shown || lastSubmittedRef.current === saved) {
-        lastSubmittedRef.current = saved;
-      }
-    } else {
-      draftRef.current = draft;
-    }
-  } else {
-    draftRef.current = draft;
-  }
-
-  const flushNote = useCallback(
-    (text: string, { onUnmount = false, force = false }: { onUnmount?: boolean; force?: boolean } = {}) => {
-      if (text === savedRef.current) return;
-      if (!force && text === lastSubmittedRef.current) return;
-      lastSubmittedRef.current = text;
-      void saveNoteRef.current(libraryId, detail.id, text, onUnmount).then((ok) => {
-        if (!ok && lastSubmittedRef.current === text) {
-          lastSubmittedRef.current = savedRef.current;
-        }
-      });
-    },
-    [libraryId, detail.id],
-  );
-
-  // 切换选中图使当前详情立即失效时、或卸载前兜底提交未保存草稿（按发起时的 libraryId 与 detail.id）。
-  useEffect(() => {
-    if (stale) flushNote(draftRef.current, { onUnmount: false });
-  }, [stale, flushNote]);
-  useEffect(() => () => flushNote(draftRef.current, { onUnmount: true }), [flushNote]);
 
   return (
     <div className="selection-detail" aria-busy={stale} inert={stale}>
@@ -212,74 +160,7 @@ function Detail({
           </ul>
         </section>
       )}
-      {/* 备注（#98）：字段用改版样式；有未保存的改动才出现“保存”，有自己写的备注才能“用来源的”。 */}
-      <section className="insp-sec k-note" ref={noteSectionRef}>
-        <label className="selection-note-field">
-          <span className="insp-h">
-            <StickyNote size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
-            {manual === null && sources.length > 0 ? t("note.fromSource") : t("note.title")}
-          </span>
-          <textarea
-            className="k-textarea"
-            aria-label={t("note.title")}
-            placeholder={t("note.placeholder")}
-            value={draft}
-            rows={3}
-            onChange={(e) => {
-              revertingRef.current = false;
-              draftRef.current = e.target.value;
-              setDraft(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (keymapRegistry.matches("inspector.saveNote", e.nativeEvent)) {
-                e.preventDefault();
-                flushNote(draftRef.current);
-              }
-            }}
-            onBlur={(e) => {
-              if (e.relatedTarget instanceof Node && noteSectionRef.current?.contains(e.relatedTarget)) return;
-              flushNote(draftRef.current);
-            }}
-          />
-        </label>
-        {(draft !== saved || manual !== null) && (
-          <div className="selection-actions k-note-acts">
-            {draft !== saved && (
-              <button
-                type="button"
-                className="k-btn is-sm is-quiet"
-                aria-label={t("note.saveLabel")}
-                onClick={() => flushNote(draftRef.current, { force: true })}
-              >
-                <span className="k-label">{t("note.save")}</span>
-              </button>
-            )}
-            <Tip label={sources.length ? t("note.revertTitle") : t("note.revertEmptyTitle")}>
-              <button
-                type="button"
-                className="k-btn is-sm is-quiet selection-revert-note"
-                aria-label={t("note.revertLabel")}
-                disabled={manual === null}
-                onClick={() => {
-                  const snapshot = draftRef.current;
-                  revertingRef.current = true;
-                  lastSubmittedRef.current = snapshot;
-                  void revertNote(libraryId, detail.id).then((ok) => {
-                    if (!ok) {
-                      revertingRef.current = false;
-                      if (lastSubmittedRef.current === snapshot) {
-                        lastSubmittedRef.current = savedRef.current;
-                      }
-                    }
-                  });
-                }}
-              >
-                <span className="k-label">{t("note.revert")}</span>
-              </button>
-            </Tip>
-          </div>
-        )}
-      </section>
+      {note}
       {detail.sourceLinks?.length > 0 && (
         <ul className="insp-links" aria-label={t("links")}>
           {detail.sourceLinks.map((url) => (
@@ -315,12 +196,15 @@ export function SelectionPanel({
 }: Props) {
   const { t } = useTranslation("inspector");
   const canActOnSelection = useCanActOnSelection();
+  const sharedNotes = useContext(InspectorNoteDraftsContext);
+  const localDrafts = useRef<ReturnType<typeof createInspectorNoteDrafts> | null>(null);
+  const drafts = sharedNotes?.drafts ?? (localDrafts.current ??= createInspectorNoteDrafts());
   const ids = [...selected];
   const single = ids.length === 1 ? ids[0] : null;
   // 读到的详情记着它属于哪一次读取与哪座资料库：切换选中图时先留着上一张的（不可操作），新的到了再换（#158）。
-  const [loaded, setLoadedState] = useState<{ key: string; libraryId: string; detail: ImageDetail } | null>(null);
+  const [loaded, setLoadedState] = useState<LoadedDetail | null>(null);
   const selectionKey = ids.join("\n");
-  const requestKey = JSON.stringify([libraryId, selectionKey, safeMode]);
+  const requestKey = JSON.stringify([libraryId, selectionKey, safeMode, safeModeScope]);
   const currentKey = useRef(requestKey);
   currentKey.current = requestKey;
   useEffect(() => {
@@ -333,23 +217,34 @@ export function SelectionPanel({
   const detailKey = JSON.stringify([requestKey, reloadKey]);
   const currentDetailKey = useRef(detailKey);
   currentDetailKey.current = detailKey;
-  const currentSafeMode = useRef(safeMode);
-  currentSafeMode.current = safeMode;
-  const noteSeqRef = useRef(new Map<string, number>());
+  const visibility = useMemo(
+    () => sharedNotes?.visibility ?? { safeMode, scope: safeModeScope },
+    [sharedNotes, safeMode, safeModeScope],
+  );
+  const currentVisibility = useRef(visibility);
+  currentVisibility.current = visibility;
 
   // 详情读取收口到镜像（#780）：面板只订阅当前这张图，镜像交付时以当时的 detailKey 记进 loaded，
   // 切换选中图时上一张先留着（不可操作），新的到了再换（#158）。
   const mirrorKey = single === null ? "" : imageDetailKey(libraryId, single);
+  useLayoutEffect(() => drafts.bindView(mirrorKey, visibility), [drafts, mirrorKey, visibility]);
   // reloadKey 或词表代次前进时重读详情；词表代次随 imagesChanged 前进（例如这张图打标失败被记下，#475）：
   // 重读详情，但不算换了一张，不先变成不可操作。
-  const mirror = useBackendMirror(imageDetailMirror, mirrorKey, single !== null, [reloadKey, generation, safeMode]);
+  const mirror = useBackendMirror(imageDetailMirror, mirrorKey, single !== null, [reloadKey, generation, visibility]);
 
   useEffect(() => {
     if (!single) {
       setLoadedState(null);
       return;
     }
-    if (mirror.value !== null) setLoadedState({ key: currentDetailKey.current, libraryId, detail: mirror.value });
+    if (mirror.value !== null) {
+      setLoadedState({
+        key: currentDetailKey.current,
+        libraryId,
+        detail: mirror.value,
+        visibility: currentVisibility.current,
+      });
+    }
   }, [mirror.value, single, libraryId]);
 
   // 每次读取失败都先清空已读结果；上报去重留在共用钩子里，不能吞掉这一步。镜像重读成功后错误消失，面板随之恢复。
@@ -361,21 +256,18 @@ export function SelectionPanel({
   const detail = loaded?.detail ?? null;
   const stale = loaded?.key !== detailKey;
 
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
   const edit = (edits: ImageEdit[]) => {
     if (!canActOnSelection()) return;
     void editImages(libraryId, ids, edits).then(
       (details) => {
         if (currentKey.current !== requestKey) return;
         // 写入已成功：最新详情直接交回镜像，还在路上的旧读取不能把它盖掉。
-        if (single && details[0]) imageDetailMirror.accept(imageDetailKey(libraryId, single), details[0]);
+        if (single && details[0]) {
+          const key = imageDetailKey(libraryId, single);
+          const current = imageDetailMirror.snapshot(key).value;
+          // 分级和标签重试的回包可能比备注写入早生成，只接受它们负责的字段。
+          imageDetailMirror.accept(key, { ...details[0], note: current?.note ?? details[0].note });
+        }
         if (safeMode && details.some((d) => ratingInSafeScope(d.rating.effective, safeModeScope))) onClear();
       },
       (e) => {
@@ -384,40 +276,39 @@ export function SelectionPanel({
     );
   };
 
-  const commitNoteEdit = (
-    targetLibraryId: string,
-    targetImageId: string,
-    edits: ImageEdit[],
-    silentOnUnmount = false,
-  ) => {
-    const noteTarget = `${targetLibraryId}\n${targetImageId}`;
-    const seq = (noteSeqRef.current.get(noteTarget) ?? 0) + 1;
-    noteSeqRef.current.set(noteTarget, seq);
-    return editImages(targetLibraryId, [targetImageId], edits).then(
+  const commitNoteEdit = (target: LoadedDetail, noteEdit: NoteEdit) => {
+    const key = imageDetailKey(target.libraryId, target.detail.id);
+    return editImages(target.libraryId, [target.detail.id], [noteEdit]).then(
       (details) => {
+        const written = details[0];
         if (
-          mountedRef.current &&
-          noteSeqRef.current.get(noteTarget) === seq &&
-          currentKey.current === JSON.stringify([targetLibraryId, targetImageId, currentSafeMode.current]) &&
-          details[0]
+          drafts.canAccept(key, target.visibility) &&
+          written &&
+          written.id === target.detail.id &&
+          !(target.visibility.safeMode && ratingInSafeScope(written.rating.effective, target.visibility.scope))
         ) {
-          imageDetailMirror.accept(imageDetailKey(targetLibraryId, targetImageId), details[0]);
+          const current = imageDetailMirror.snapshot(key).value;
+          imageDetailMirror.accept(key, { ...(current ?? written), note: written.note });
+        } else {
+          // 别的视角可能已在读同一张图；按它的权限重读，作废提交之前发出的读取。
+          imageDetailMirror.invalidate(key);
         }
         return true;
       },
       (e) => {
-        if (!silentOnUnmount && mountedRef.current) onError(e);
-        // 忽略失败：面板卸载时的兜底提交，不再向已卸载界面报错。
+        onError(e);
         return false;
       },
     );
   };
-
-  const saveNoteFor = (targetLibraryId: string, targetImageId: string, text: string, silentOnUnmount = false) =>
-    commitNoteEdit(targetLibraryId, targetImageId, [{ kind: "setNote", text }], silentOnUnmount);
-
-  const revertNoteFor = (targetLibraryId: string, targetImageId: string) =>
-    commitNoteEdit(targetLibraryId, targetImageId, [{ kind: "revertNote" }]);
+  const loadedTarget = loaded && imageDetailKey(loaded.libraryId, loaded.detail.id);
+  const noteDetail = loadedTarget === mirrorKey ? (mirror.value ?? detail) : detail;
+  const showNote =
+    !failed &&
+    loaded?.libraryId === libraryId &&
+    loaded.visibility === visibility &&
+    noteDetail &&
+    !(safeMode && ratingInSafeScope(noteDetail.rating.effective, safeModeScope));
 
   return (
     <div className="selection" aria-label={t("selection.label")}>
@@ -446,13 +337,22 @@ export function SelectionPanel({
       )}
       {loaded && (
         <Detail
-          key={`${loaded.libraryId}\n${loaded.detail.id}`}
-          libraryId={loaded.libraryId}
+          key={loadedTarget}
           detail={loaded.detail}
           stale={stale}
           edit={(e) => void edit(e)}
-          saveNote={saveNoteFor}
-          revertNote={revertNoteFor}
+          note={
+            showNote &&
+            loadedTarget && (
+              <InspectorNote
+                target={loadedTarget}
+                note={noteDetail.note}
+                drafts={drafts}
+                commit={(noteEdit) => commitNoteEdit(loaded, noteEdit)}
+                leaving={loadedTarget !== mirrorKey}
+              />
+            )
+          }
         />
       )}
     </div>

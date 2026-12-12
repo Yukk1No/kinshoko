@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { SelectionPanel } from "../library/SelectionPanel";
@@ -8,21 +8,10 @@ import { sameInspectorContent, type InspectorContent, type WorkspaceInspectorSta
 import { TagPanel } from "../library/TagPanel";
 import { tagFrozen, useFrozenOwner } from "./frozenConsumers";
 import { InspectorEmpty } from "./InspectorEmpty";
+import { createInspectorNoteDrafts, InspectorNoteDraftsContext } from "../library/inspectorNoteDrafts";
+import { DEFAULT_SAFE_MODE_SCOPE } from "../shell/safeLens";
 
-/** 工作区右侧的详情面板：明确打开的来源整理，或当前选择的整理；没有可整理的内容时留空，宽度不变。收起时不读详情。 */
-export function WorkspaceInspector({
-  inspector,
-  status,
-  safe,
-  safeModeScope,
-  reloadKey,
-  vocabularyKey,
-  clearCurrentSelection,
-  selectionIsCurrent,
-  onError,
-  onInspectorWidth,
-  floating,
-}: {
+type PanelProps = {
   inspector: WorkspaceInspectorState;
   floating: boolean;
   status: WorkspaceStatus | null;
@@ -34,7 +23,38 @@ export function WorkspaceInspector({
   selectionIsCurrent: () => boolean;
   onError: (error: unknown) => void;
   onInspectorWidth: (width: number) => void;
-}) {
+};
+
+export function WorkspaceInspector({ hidden, ...props }: PanelProps & { hidden: boolean }) {
+  // 切到订阅时卸载正在看的详情，草稿随仍挂载的图库工作区保留。
+  const [drafts] = useState(createInspectorNoteDrafts);
+  const { safe, safeModeScope } = props;
+  const noteContext = useMemo(
+    () => ({ drafts, visibility: { safeMode: safe, scope: safeModeScope ?? DEFAULT_SAFE_MODE_SCOPE } }),
+    [drafts, safe, safeModeScope],
+  );
+  if (hidden) return null;
+  return (
+    <InspectorNoteDraftsContext value={noteContext}>
+      <WorkspaceInspectorPanel {...props} />
+    </InspectorNoteDraftsContext>
+  );
+}
+
+/** 工作区右侧的详情面板：明确打开的来源整理，或当前选择的整理；没有可整理的内容时留空，宽度不变。收起时不读详情。 */
+function WorkspaceInspectorPanel({
+  inspector,
+  status,
+  safe,
+  safeModeScope,
+  reloadKey,
+  vocabularyKey,
+  clearCurrentSelection,
+  selectionIsCurrent,
+  onError,
+  onInspectorWidth,
+  floating,
+}: PanelProps) {
   const owner = useFrozenOwner();
   const {
     setInspectorElement,
