@@ -1,11 +1,9 @@
 import { PanelLeftClose } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
-import type { CaptureRequest, CaptureRequestHandled, OpenReference } from "../desktop/captureRequest";
 import { CaptureHistoryPanel } from "../desktop/CaptureHistoryPanel";
-import { CapturePreviewHost } from "../desktop/CapturePreview";
 import { DeskNewGroupButton, ReferenceGroups } from "../desktop/DeskGroupsPanel";
 import { WorkspacePane } from "../library/WorkspacePane";
 import { useFloatEscape } from "../shell/paneFit";
@@ -51,13 +49,7 @@ export function WorkspaceSidebar({
   onLibraryRemoved?: (libraryId: string) => void;
   onLibraryRestore?: (root: string) => Promise<void>;
   onScope: (next: WorkspaceScope) => void;
-  /** 截图侧栏：别的窗口送来的请求、“在图库里查看”与截图大图盖在哪里（图片墙所在的区域）。 */
-  capture?: {
-    request?: CaptureRequest | null;
-    onHandled?: CaptureRequestHandled;
-    onOpenReference?: OpenReference;
-    previewHost: HTMLElement | null;
-  };
+  capture?: ComponentProps<typeof CaptureHistoryPanel>;
 }) {
   useFloatEscape(!!floating, onPaneToggle);
   const libInPane = paneOpen && section === "browse";
@@ -105,15 +97,7 @@ export function WorkspaceSidebar({
         ></WorkspacePane>
       </div>
       {section === "groups" && <ReferenceGroups />}
-      {section === "captures" && (
-        <CapturePreviewHost value={capture?.previewHost ?? null}>
-          <CaptureHistoryPanel
-            request={capture?.request}
-            onRequestHandled={capture?.onHandled}
-            onOpenReference={capture?.onOpenReference}
-          />
-        </CapturePreviewHost>
-      )}
+      {section === "captures" && <CaptureHistoryPanel {...capture} />}
     </SideSheet>
   );
 }

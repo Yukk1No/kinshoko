@@ -153,6 +153,7 @@ describe("主窗口", () => {
     };
     fireEvent.click(screen.getByRole("button", { name: "收起侧栏" }));
     act(() => {
+      Object.assign(sidebar.animate([], { duration: 260, easing: "ease-out" }), { transitionProperty: "width" });
       sidebar.dispatchEvent(new TransitionEvent("transitionrun", { propertyName: "width" }));
     });
     const settled = parseFloat(card.style.width);
@@ -195,6 +196,7 @@ describe("主窗口", () => {
     // 过渡开始之前，墙还是原来的布局。
     expect(parseFloat(card.style.width)).toBe(initial);
     act(() => {
+      Object.assign(inspector.animate([], { duration: 260, easing: "ease-out" }), { transitionProperty: "width" });
       inspector.dispatchEvent(new TransitionEvent("transitionrun", { propertyName: "width" }));
     });
     const settled = parseFloat(card.style.width);

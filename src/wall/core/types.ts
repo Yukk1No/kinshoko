@@ -12,6 +12,9 @@ export const DEFAULT_CAP_RATIO = 2.6;
 export const SCROLLING_MS = 150;
 export const SAVE_ANCHOR_MS = 250;
 
+/** An external overlay owns focus return. A wall viewer returns focus to its item. */
+export type WallSuspension = boolean | "external";
+
 /** Minimum item shape required by the shared wall. */
 export type WallItem = {
   readonly id: string;
@@ -187,8 +190,7 @@ export type MasonryWallProps<T extends WallItem> = {
   anchorStorageKey?: string | null;
   /** Map an anchor stored inside a tray back to its host item id before saving. */
   mapStoredAnchor?: (anchor: Anchor | null) => Anchor | null;
-  /** Suspended overlay state (e.g. fullscreen viewer); returns focus when false. */
-  suspended?: boolean;
+  suspended?: WallSuspension;
   /** Distance from canvas bottom (px) to trigger `onNearEnd`. */
   nearEndOffset?: number;
   onNearEnd?: () => void;

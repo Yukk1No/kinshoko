@@ -12,7 +12,12 @@ vi.mock(
 );
 
 import { CaptureHistoryPanel } from "./CaptureHistoryPanel";
-import { CapturePreviewHost } from "./CapturePreview";
+import { useState } from "react";
+
+function WithPreview({ host }: { host: HTMLElement }) {
+  const [id, onChange] = useState<string | null>(null);
+  return <CaptureHistoryPanel preview={{ host, id, onChange }} />;
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -240,11 +245,7 @@ describe("截图侧栏：动作", () => {
     ipc.history.mockResolvedValue([entry("s1", 3)]);
     const host = document.createElement("div");
     document.body.append(host);
-    render(
-      <CapturePreviewHost value={host}>
-        <CaptureHistoryPanel />
-      </CapturePreviewHost>,
-    );
+    render(<WithPreview host={host} />);
     await settle();
     card("s1").focus();
     fireEvent.keyDown(card("s1"), { key: " " });
@@ -267,11 +268,7 @@ describe("截图侧栏：动作", () => {
     ipc.history.mockResolvedValue([entry("s1", 1), entry("s2", 2)]);
     const host = document.createElement("div");
     document.body.append(host);
-    render(
-      <CapturePreviewHost value={host}>
-        <CaptureHistoryPanel />
-      </CapturePreviewHost>,
-    );
+    render(<WithPreview host={host} />);
     await settle();
     fireEvent.click(bar("s1", "查看大图"));
     const first = await waitFor(() => host.querySelector<HTMLElement>(".capture-viewer")!);
@@ -286,11 +283,7 @@ describe("截图侧栏：动作", () => {
       ipc.history.mockResolvedValue(entries);
       const host = document.createElement("div");
       document.body.append(host);
-      render(
-        <CapturePreviewHost value={host}>
-          <CaptureHistoryPanel />
-        </CapturePreviewHost>,
-      );
+      render(<WithPreview host={host} />);
       await settle();
       fireEvent.click(bar("s1", "查看大图"));
       const viewer = await waitFor(() => host.querySelector<HTMLElement>(".capture-viewer")!);

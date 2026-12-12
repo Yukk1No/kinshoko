@@ -39,16 +39,16 @@ export function usePanelSlide(panels: readonly SlidingPanel[]): PanelSlide | nul
     if (panels.find((panel) => panel.element === element)?.finalWidth === null) return null;
     const transition = widthTransition(element);
     const timing = transition?.effect?.getTiming();
-    const style = getComputedStyle(element);
+    // 事件到达前宽度过渡可能已经取消。样式里列着所有属性的曲线，不能拿来当一条动画用。
+    if (typeof timing?.duration !== "number" || !timing.easing) return null;
     return {
       by: panels.reduce(
         (sum, { element: panel, finalWidth }) =>
           panel && finalWidth !== null ? sum + occupied(panel) - finalWidth : sum,
         0,
       ),
-      duration:
-        typeof timing?.duration === "number" ? timing.duration : parseFloat(style.transitionDuration) * 1000 || 0,
-      easing: timing?.easing ?? style.transitionTimingFunction ?? "ease",
+      duration: timing.duration,
+      easing: timing.easing,
       startTime: typeof transition?.startTime === "number" ? transition.startTime : null,
     };
   });

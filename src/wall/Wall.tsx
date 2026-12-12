@@ -73,7 +73,7 @@ export function Wall({
   onSelectAllStart,
   frozenSelection,
   onOpenImage,
-  viewerOpen,
+  viewerOpen: viewer,
   menu,
   onCardCommand,
   onPaste,
@@ -81,6 +81,7 @@ export function Wall({
   stackSets = false,
   ref,
 }: WallProps) {
+  const viewerOpen = !!viewer;
   const searching = conditions.conditions.length > 0;
   const storeKey = searching ? null : `kinshoko.wall.workspace.${JSON.stringify(workspaceScope)}`;
   const coreRef = useRef<MasonryWallHandle>(null);
@@ -419,7 +420,7 @@ export function Wall({
         onNearEnd={cursor ? () => void loadMore() : undefined}
         anchorStorageKey={storeKey}
         mapStoredAnchor={(anchor) => storableAnchor(anchor, shownRef.current, tray, trayIds)}
-        suspended={viewerOpen}
+        suspended={viewer}
         onViewportChange={onViewportChange}
         tray={
           tray

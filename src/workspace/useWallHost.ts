@@ -1,17 +1,25 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
+import type { BrowserCard } from "../wall/Wall";
 
-/**
- * 图片墙所在的区域（`.wall-host`）：参考图的查看器经 ref 盖在这里，截图大图（`CapturePreviewHost`）
- * 要的是元素本身，挂上之后才画得出来。
- */
-export function useWallHost() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [element, setElement] = useState<HTMLDivElement | null>(null);
-  const attach = useCallback((next: HTMLDivElement | null) => {
-    ref.current = next;
-    setElement(next);
-  }, []);
-  return { ref, element, attach };
+// 顶栏下只有一个看图的位置。框选是打开参考图的方式，关图时不必另行复位。
+type View = { kind: "image" | "crop"; card: BrowserCard } | { kind: "capture"; id: string };
+
+export function useWallHost(showCaptures: boolean) {
+  const [host, attach] = useState<HTMLDivElement | null>(null);
+  const [view, setView] = useState<View | null>(null);
+  const capture = view?.kind === "capture";
+  if (capture && !showCaptures) setView(null);
+  const openReference = useCallback((card: BrowserCard | null) => setView(card && { kind: "image", card }), []);
+  const showCapture = useCallback((id: string | null) => setView(id === null ? null : { kind: "capture", id }), []);
+  return {
+    host,
+    attach,
+    viewing: capture ? null : (view?.card ?? null),
+    viewCrop: view?.kind === "crop",
+    openReference,
+    openCrop: (card: BrowserCard) => setView({ kind: "crop", card }),
+    preview: { host: view && !capture ? null : host, id: capture ? view.id : null, onChange: showCapture },
+  };
 }
 
 /**

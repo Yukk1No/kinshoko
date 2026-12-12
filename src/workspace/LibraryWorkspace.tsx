@@ -87,31 +87,23 @@ export function LibraryWorkspace({
   const choice = useWallChoice(safe);
   const { selected, setSelected } = choice;
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
-  const [viewing, setViewing] = useState<BrowserCard | null>(null);
-  const { ref: wallHost, element: previewHost, attach: attachWallHost } = useWallHost();
-  const locateTile = useMemo(() => wallTiles(() => wallHost.current), [wallHost]);
+  const { host, attach, viewing, viewCrop, openReference, openCrop, preview } = useWallHost(section === "captures");
+  const locateTile = useMemo(() => wallTiles(() => host), [host]);
   /** 浏览结果撤销这次查看的次数：查看器层据此收掉还在飞回的过渡。 */
   const [revoked, setRevoked] = useState(0);
-  /** 查看器打开时即进入框选（图片墙右键“框选局部钉住”或 F1）。 */
-  const [viewCrop, setViewCrop] = useState(false);
-  // 查看器关上时框选跟着收起（在渲染中，不留一帧）。
-  if (!viewing && viewCrop) setViewCrop(false);
   const importControl = useRef<ImportControl>(null);
   useImportShortcut(importControl, hidden);
   useClearForCaptureRequest(captureRequest, () => {
-    setViewing(null);
+    openReference(null);
     setSources(null);
   });
-  const openReference = (card: BrowserCard) => {
-    setViewCrop(false);
-    setViewing(card);
-  };
   /**
    * 词表代次：词表、图片或安全模式变化时递增，重新解析条件、重新取得候选（标签可能改名、
    * 删除、新增了叫法，或在安全模式下被封印）。与后端 Search 缓存的修订号和安全模式对应。
    */
   const [vocabularyKey, setVocabularyKey] = useState(0);
-  const viewerOpen = viewing !== null;
+  const previewing = preview.id !== null;
+  const viewerOpen = viewing !== null || previewing;
   const errorHandler = useRef<(error: unknown) => void>(() => {});
   const { status, recheck, invalidate, pager } = useBrowseResults({
     safe,
@@ -120,7 +112,7 @@ export function LibraryWorkspace({
     viewerOpen,
     closeViewer: () => {
       setRevoked((count) => count + 1);
-      setViewing(null);
+      openReference(null);
     },
     clearSources: () => setSources(null),
     applySelection: (ids, reason) => {
@@ -141,7 +133,13 @@ export function LibraryWorkspace({
   errorHandler.current = onError;
   const safeChanged = useRef(onSafeChanged);
   safeChanged.current = onSafeChanged;
-  const { viewingIndex, step, loaded } = useViewerStep({ viewing, setViewing, loadedCards, resultCount, wall });
+  const { viewingIndex, step, loaded } = useViewerStep({
+    viewing,
+    setViewing: openReference,
+    loadedCards,
+    resultCount,
+    wall,
+  });
   /** 序号在飞回途中留着：顶栏淡出时不跳动。 */
   const viewerPosition = useRef<{ index: number; total: number } | undefined>(undefined);
   if (viewing)
@@ -207,7 +205,7 @@ export function LibraryWorkspace({
     hidden,
     viewing,
     inspectorWidth,
-    inspectorShown,
+    inspectorShown: inspectorShown && !previewing,
     onInspectorShown,
     fitPanel: (width) =>
       inspectorFloating
@@ -219,11 +217,12 @@ export function LibraryWorkspace({
   const { panes, panelSlide, setSidebarElement } = useWorkspacePanes(
     inspector,
     appBody,
-    wallHost,
+    host,
     inspectorFloating,
     hidden,
     viewerOpen,
     bodyWidth,
+    previewing && inspectorShown,
     paneOpen,
     onPaneOpen,
   );
@@ -242,14 +241,8 @@ export function LibraryWorkspace({
     selectionIsCurrent,
     onError: toast.error,
     // 从整摞打开查看器（#418）：看它的第 1 页，左右先在这一摞里翻，翻完接着墙上的下一格。
-    onOpen: (card) => {
-      setViewCrop(false);
-      setViewing(viewedPage(card));
-    },
-    onCrop: (card) => {
-      setViewCrop(true);
-      setViewing(viewedPage(card));
-    },
+    onOpen: (card) => openReference(viewedPage(card)),
+    onCrop: (card) => openCrop(viewedPage(card)),
     onInspect: (card) => openSources(card as WorkspaceCard),
     onChanged: () => invalidate({ kind: "contentEdited" }),
     removeCards: (cards) => {
@@ -293,7 +286,7 @@ export function LibraryWorkspace({
             recheck={recheck}
             onLibraryRemoved={onLibraryRemoved}
             onLibraryRestore={onLibraryRestore}
-            capture={{ request: captureRequest, onHandled: onCaptureRequestHandled, onOpenReference, previewHost }}
+            capture={{ request: captureRequest, onRequestHandled: onCaptureRequestHandled, onOpenReference, preview }}
             onScope={(next) => {
               // 查看中在左栏换范围：离开查看器，进入新的范围（#179）。
               setWorkspaceScope(next);
@@ -321,10 +314,10 @@ export function LibraryWorkspace({
               hidden={hidden}
               onOpenBrowse={onOpenBrowse}
               inspectorOpen={inspectorOpen}
-              toggleInspector={toggleInspector}
+              toggleInspector={previewing ? undefined : toggleInspector}
             />
             {/* 图片墙所在的区域：查看器盖在这里（#179），左栏、顶栏与详情侧栏照常可用。 */}
-            <div className="wall-host" ref={attachWallHost}>
+            <div className="wall-host" ref={attach}>
               <Wall
                 ref={wall}
                 density={density}
@@ -358,11 +351,8 @@ export function LibraryWorkspace({
                   setSelected(next);
                   setSources(null);
                 }}
-                onOpenImage={(card) => {
-                  setViewCrop(false);
-                  setViewing(card);
-                }}
-                viewerOpen={viewerOpen}
+                onOpenImage={openReference}
+                viewerOpen={previewing ? "external" : viewerOpen}
                 menu={(target) => (
                   <WallMenu
                     target={target}
@@ -434,10 +424,10 @@ export function LibraryWorkspace({
               />
               <LibraryViewer
                 viewing={viewing}
-                setViewing={setViewing}
+                setViewing={openReference}
                 locate={locateTile}
                 safe={safe}
-                instant={hidden || !!captureRequest}
+                instant={hidden || !!captureRequest || previewing}
                 revoked={revoked}
                 reloadKey={reloadKey}
                 viewerPosition={viewerPosition}

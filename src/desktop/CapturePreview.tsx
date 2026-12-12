@@ -1,4 +1,3 @@
-import { createContext, useContext } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Copy, Pin, Scan, Trash } from "kubai-icons-react/line";
@@ -14,12 +13,6 @@ import { ViewerShell } from "../viewer/ViewerShell";
 import { captureTime } from "./captureGallery";
 
 /**
- * 截图大图盖在哪里：有图库时是图片墙所在的区域（与参考图的查看器同一处），没有图库时是主区那张纸。
- * 工作区把这块元素放进来；截图侧栏在别处（测试、没有主区）时为 null，不画大图。
- */
-export const CapturePreviewHost = createContext<HTMLElement | null>(null);
-
-/**
  * 截图的大图（#149）：共用查看器外壳（`ViewerShell`）的截图 Adapter，放在查看器层里（#1108）。不必先钉到桌面就能看清细节；
  * 缩放、平移、翻转、背景与 Esc 同图片页。Space 再按一次也收起，焦点回到原来那张卡片（由面板负责）。
  *
@@ -27,20 +20,20 @@ export const CapturePreviewHost = createContext<HTMLElement | null>(null);
  * 关上后（`entry` 变 null）查看器留到淡出结束；删掉正在看的那张时当场收掉。
  */
 export function CapturePreview({
+  host,
   entry,
   onBack,
   onPin,
   onCopy,
   onDelete,
 }: {
+  host: HTMLElement;
   entry: CaptureEntry | null;
   onBack: () => void;
   onPin: (entry: CaptureEntry) => void;
   onCopy: (entry: CaptureEntry) => void;
   onDelete: (entry: CaptureEntry) => void;
 }) {
-  const host = useContext(CapturePreviewHost);
-  if (!host) return null;
   return createPortal(
     <ViewerLayer opened={entry} locate={noTile}>
       {(shown) => (

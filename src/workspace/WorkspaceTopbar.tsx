@@ -35,7 +35,7 @@ type Props = {
   hidden: boolean;
   onOpenBrowse: () => void;
   inspectorOpen: boolean;
-  toggleInspector: () => void;
+  toggleInspector?: () => void;
 };
 
 export const WorkspaceTopbar = memo(function WorkspaceTopbar({
@@ -144,17 +144,19 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
         />
         {!inspectorOpen && (
           <>
-            <Tip label={t("viewer:tools.showInspector")}>
-              <button
-                type="button"
-                className="k-icon-btn"
-                aria-label={t("viewer:tools.showInspector")}
-                onClick={toggleInspector}
-                data-kubai-trigger
-              >
-                <PanelRight size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
-              </button>
-            </Tip>
+            {toggleInspector && (
+              <Tip label={t("viewer:tools.showInspector")}>
+                <button
+                  type="button"
+                  className="k-icon-btn"
+                  aria-label={t("viewer:tools.showInspector")}
+                  onClick={toggleInspector}
+                  data-kubai-trigger
+                >
+                  <PanelRight size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+                </button>
+              </Tip>
+            )}
             <WinCtrls />
           </>
         )}

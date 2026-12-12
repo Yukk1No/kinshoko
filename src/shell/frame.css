@@ -60,6 +60,9 @@
   flex-direction: column;
   margin-right: var(--sheet-gap);
 }
+.side-sheet[hidden] {
+  display: none;
+}
 /* 里面的标题行与面板按纸宽写死：侧栏收起时纸变窄，内容不跟着重排，只被裁掉。
    参考组与截图面板还占满余下的高度，底部的操作（如“导入参考组包”）沉到纸底。 */
 .side-sheet .pane-head,

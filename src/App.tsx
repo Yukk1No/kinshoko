@@ -290,7 +290,7 @@ function MainWindow() {
                     onOpenReference={showCollectedCapture}
                     referenceRequest={referenceRequest}
                     cardRequest={cardRequest}
-                    section={librarySection.current}
+                    section={empty ? "browse" : librarySection.current}
                     paneOpen={paneOpen}
                     swapUnder={swap.under}
                     onPaneToggle={togglePane}
