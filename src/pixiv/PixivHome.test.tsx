@@ -116,7 +116,7 @@ describe("订阅页主区", () => {
     expect(document.activeElement).toBe(card("作品2，画师"));
   });
 
-  it("窄工作区里详情面板浮起：主区宽度不变，输入法外的 Esc 收起并把焦点还给当前格", async () => {
+  it("窄工作区里详情面板浮起：主区宽度不变，Esc 和收起按钮都把焦点还给当前格", async () => {
     // jsdom 不排版：这里按真实布局模拟——详情面板一旦不占主区宽度（data-float），墙宽就不变。
     const widthGetter = function (this: HTMLElement) {
       if (this.classList.contains("pw-wall")) {
@@ -145,6 +145,13 @@ describe("订阅页主区", () => {
     fireEvent(collapse, composing);
     expect(inspector.dataset.collapsed).toBe("false");
     fireEvent.keyDown(collapse, { key: "Escape" });
+    expect(inspector.dataset.collapsed).toBe("true");
+    expect(document.activeElement).toBe(card);
+
+    fireEvent.keyDown(card, { key: "i" });
+    const collapseAgain = within(inspector).getByRole("button", { name: "收起详情" });
+    collapseAgain.focus();
+    fireEvent.click(collapseAgain);
     expect(inspector.dataset.collapsed).toBe("true");
     expect(document.activeElement).toBe(card);
   });

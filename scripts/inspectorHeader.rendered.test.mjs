@@ -54,23 +54,36 @@ function measure() {
     range.selectNodeContents(title);
     const text = range.getBoundingClientRect();
     const close = panel.querySelector(".k-win-btn.is-close").getBoundingClientRect();
+    const buttons = [...panel.querySelectorAll(".insp-head button")].map((button) => button.getBoundingClientRect());
     return {
       width: Number(panel.dataset.width),
       lang: panel.lang,
       lines: range.getClientRects().length,
       textFits: text.left >= box.left - 0.02 && text.right <= box.right + 0.02,
       controlsInside: close.right <= head.right + 0.02,
+      fullButtonTargets:
+        buttons.length === 4 &&
+        buttons.every(
+          (button, index) =>
+            button.width === 32 &&
+            button.height === 32 &&
+            button.left >= (index === 0 ? head.left : buttons[index - 1].right) &&
+            button.right <= head.right &&
+            button.top >= head.top &&
+            button.bottom <= head.bottom,
+        ),
     };
   });
 }
 
-const headerMarkup = widths
-  .flatMap((width) =>
-    [
-      ["en", enWorkspace.inspector.title],
-      ["zh-CN", zhWorkspace.inspector.title],
-    ].map(
-      ([lang, title]) => `
+const headerMarkup = (panelWidths) =>
+  panelWidths
+    .flatMap((width) =>
+      [
+        ["en", enWorkspace.inspector.title],
+        ["zh-CN", zhWorkspace.inspector.title],
+      ].map(
+        ([lang, title]) => `
         <aside class="inspector" lang="${lang}" data-width="${width}" style="--inspector-width:${width}px">
           <header class="insp-head">
             <button type="button" class="k-icon-btn"><svg width="16" height="16" aria-hidden="true"></svg></button>
@@ -83,9 +96,9 @@ const headerMarkup = widths
             </div>
           </header>
         </aside>`,
-    ),
-  )
-  .join("");
+      ),
+    )
+    .join("");
 
 async function render(markup, measureFn) {
   const page = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="header.css"><pre id="geometry"></pre>
@@ -111,7 +124,7 @@ describe.runIf(browserAvailable())("Details header rendered geometry", () => {
   it("keeps the panel title on one line beside the window controls at every scale and window width the panel gets 280", {
     timeout: 60000,
   }, async () => {
-    headers ??= render(headerMarkup, measure);
+    headers ??= render(headerMarkup(widths), measure);
     const full = (await headers).filter(({ width }) => width >= INSPECTOR_WIDTH.min);
     expect(brokenHeaders(full), `panel widths checked: ${INSPECTOR_WIDTH.min}–${widths.at(-1)} px`).toEqual([]);
   });
@@ -119,11 +132,24 @@ describe.runIf(browserAvailable())("Details header rendered geometry", () => {
   it("keeps the panel title on one line in an 872 × 792 window at 200% (856 client px)", {
     timeout: 60000,
   }, async () => {
-    headers ??= render(headerMarkup, measure);
+    headers ??= render(headerMarkup(widths), measure);
     const width = shownInspectorWidth(856, 200, false);
     const reported = (await headers).filter((header) => header.width === width);
     expect(reported.map(({ lang }) => lang)).toEqual(["en", "zh-CN"]);
     expect(brokenHeaders(reported), `panel ${width}px`).toEqual([]);
+  });
+
+  it("gives all four buttons room at 640 client px and 200% in either Details panel", { timeout: 60000 }, async () => {
+    const library = shownInspectorWidth(640, 200, false);
+    const subscriptions = clampInspectorWidth(INSPECTOR_WIDTH.initial, 320);
+    const headers = await render(headerMarkup([library, subscriptions]), measure);
+    expect(headers).toHaveLength(4);
+    for (const header of headers) {
+      expect(header, `${header.lang}, panel ${header.width}px`).toMatchObject({
+        lines: 0,
+        fullButtonTargets: true,
+      });
+    }
   });
 });
 

@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { reducedNow } from "../../ui/reducedMotion";
 import { doubleClickSettings } from "./doubleClick";
 import { captureAnchor, resolveAnchor, zoomScrollTop, type Anchor, type Layout } from "./layout";
+import { scrollRoom } from "./useWallViewport";
 import { tokenEasing, tokenMs } from "./motion";
 import type { ScheduledReflowInput, WallSlide } from "./types";
 import type { ViewportState } from "./useWallViewport";
@@ -251,7 +252,7 @@ export function useWallReflow({
       const pinned = pin ? ids.indexOf(pin.id) : -1;
       let top: number | null;
       if (pinned >= 0) {
-        top = zoomScrollTop(layout, pinned, pin!.pointerY, el.clientHeight);
+        top = zoomScrollTop(layout, pinned, pin!.pointerY, el.clientHeight - scrollRoom(el));
         vp.anchor = captureAnchor(layout, ids, top, el.clientHeight);
         if (anchorStorageKey) saveMappedAnchor(anchorStorageKey, vp.anchor);
       } else {

@@ -213,7 +213,7 @@ export function LibraryWorkspace({
   });
   const { selectionLibrary, selectedCards, inspected, panelIds, inspectorOpen, drag, toggleInspector, openSources } =
     inspector;
-  const { panes, panelSlide, setSidebarElement } = useWorkspacePanes(
+  const { panes, panelSlide, setSidebarElement, restoreInspectorFocus } = useWorkspacePanes(
     inspector,
     appBody,
     host,
@@ -452,6 +452,7 @@ export function LibraryWorkspace({
             selectionIsCurrent={selectionIsCurrent}
             onError={onError}
             onInspectorWidth={onInspectorWidth}
+            onRestoreFocus={restoreInspectorFocus}
           />
         </SheetDesk>
         {wallDialogs}

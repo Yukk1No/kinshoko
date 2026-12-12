@@ -40,9 +40,21 @@ export type DockEntry = {
 };
 export type DockItem = DockEntry | "sep";
 
+const TIP_MARGIN = 4;
 const isEntry = (item: DockItem): item is DockEntry => item !== "sep";
 /** Where a tray grows from and shrinks back to: just above its button, slightly smaller (#455). */
 const trayRest = { opacity: 0, y: 6, scale: 0.96 };
+
+/** `centre` (in the dock's coordinates) moved so that a `width` wide label stays inside whatever clips the dock. */
+function withinClip(dock: HTMLElement, centre: number, width: number): number {
+  let clip: HTMLElement | null = dock.parentElement;
+  while (clip && !/hidden|clip|auto|scroll/.test(getComputedStyle(clip).overflowX)) clip = clip.parentElement;
+  const bounds = (clip ?? document.documentElement).getBoundingClientRect();
+  const left = dock.getBoundingClientRect().left;
+  const min = bounds.left - left + TIP_MARGIN + width / 2;
+  const max = bounds.right - left - TIP_MARGIN - width / 2;
+  return width && min <= max ? Math.min(max, Math.max(min, centre)) : centre;
+}
 
 /**
  * `value` marks the selected tool (shared tint). Choosing an item calls `onSelect(id)`; choosing a
@@ -84,20 +96,27 @@ export function Dock({
     setTrayShown(open);
   const root = useRef<HTMLDivElement>(null);
   const [tipX, setTipX] = useState(0);
+  const tipRef = useRef<HTMLDivElement>(null);
   const entries = items.filter(isEntry);
   const tip = entries.find((item) => item.id === hovered);
-  // The label rides over the centre of the hovered slot, measured from the real layout.
+  // The label rides over the centre of the hovered slot, measured from the real layout. At either end of a dock in a
+  // narrow pane it moves inwards just far enough not to be cut off.
   // biome-ignore lint/correctness/useExhaustiveDependencies(items.length): 项数变了各格位置会变，重新量
+  // biome-ignore lint/correctness/useExhaustiveDependencies(tip?.label): 换了名称（换语言）宽度会变，重新量
+  // biome-ignore lint/correctness/useExhaustiveDependencies(trayShown): 托盘收完标签才回来，回来时重新量
   useLayoutEffect(() => {
     const dock = root.current;
     const cell = hovered ? dock?.querySelector<HTMLElement>(`[data-dock-id="${hovered}"]`) : null;
     if (!dock || !cell) return;
-    const measure = () => setTipX(cell.offsetLeft + cell.offsetWidth / 2);
+    const measure = () => {
+      const centre = cell.offsetLeft + cell.offsetWidth / 2;
+      setTipX(withinClip(dock, centre, tipRef.current?.offsetWidth ?? 0));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(dock);
     return () => observer.disconnect();
-  }, [hovered, items.length]);
+  }, [hovered, items.length, tip?.label, trayShown]);
   const focusItem = (id: string) =>
     root.current?.querySelector<HTMLElement>(`[data-dock-id="${id}"] > .k-dock-item`)?.focus();
   const run = (item: DockEntry) => {
@@ -266,6 +285,7 @@ export function Dock({
         <AnimatePresence>
           {tip && open !== tip.id && trayShown !== tip.id && !tip.expanded && (
             <motion.div
+              ref={tipRef}
               layoutId="k-dock-tip"
               className="k-dock-tip"
               aria-hidden="true"

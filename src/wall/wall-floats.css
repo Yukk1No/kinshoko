@@ -9,6 +9,15 @@
   align-items: center;
   gap: 8px;
 }
+/* 墙底的滚动余地：右下角那一组高 40、离底 20，多选悬浮栏高 56、离底同样（窄主区离底 16）。
+   滚到底时画布自带的 12 px 底边就是最后一张与它们之间的空。只加在画布之后，卡片坐标不变；
+   查看器开着时照旧保留（滚动位置不跳），空墙与没有浮动件的墙不加。 */
+.wall-host:has(> .k-wall-corner) > .wall:has(> .wall-canvas) {
+  padding-bottom: 60px;
+}
+.wall-host:has(> .k-wall-corner[data-collapsed]) > .wall:has(> .wall-canvas) {
+  padding-bottom: 76px;
+}
 /* 图片大小浮岛（#102 方案 C3）：半透明 --surface、背景模糊、全圆角；两端小图 / 大图。 */
 .k-density-slot {
   --density-gap: 10px;
@@ -391,6 +400,12 @@
   min-width: 72px;
 }
 @container main (max-width: 600px) {
+  .wall-host:has(> .k-wall-corner) > .wall:has(> .wall-canvas) {
+    padding-bottom: 56px;
+  }
+  .wall-host:has(> .k-wall-corner[data-collapsed]) > .wall:has(> .wall-canvas) {
+    padding-bottom: 72px;
+  }
   .k-wall-corner {
     right: 16px;
     bottom: 16px;

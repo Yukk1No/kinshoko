@@ -33,6 +33,7 @@ export function InspectorFrame({
   drag,
   onWidth,
   onCollapse,
+  onRestoreFocus,
   width,
   className,
   children,
@@ -46,6 +47,8 @@ export function InspectorFrame({
   /** 松手、双击或方向键定下的宽度。 */
   onWidth: (width: number) => void;
   onCollapse: () => void;
+  /** 浮起时，收起按钮持有的焦点交回页面。 */
+  onRestoreFocus?: () => void;
   /**
    * 给了就把 `--inspector-width` 写在面板自己身上；不给时由调用方写在别处
    * （图片页写在 :root 上，右下角的任务卡片也读它）。
@@ -87,7 +90,10 @@ export function InspectorFrame({
             type="button"
             className="k-icon-btn"
             aria-label={t("inspector.collapse")}
-            onClick={onCollapse}
+            onClick={(event) => {
+              if (floating && document.activeElement === event.currentTarget) onRestoreFocus?.();
+              onCollapse();
+            }}
             data-kubai-trigger
           >
             <PanelRightClose size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />

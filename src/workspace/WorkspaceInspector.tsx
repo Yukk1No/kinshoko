@@ -23,6 +23,7 @@ type PanelProps = {
   selectionIsCurrent: () => boolean;
   onError: (error: unknown) => void;
   onInspectorWidth: (width: number) => void;
+  onRestoreFocus: () => void;
 };
 
 export function WorkspaceInspector({ hidden, ...props }: PanelProps & { hidden: boolean }) {
@@ -53,6 +54,7 @@ function WorkspaceInspectorPanel({
   selectionIsCurrent,
   onError,
   onInspectorWidth,
+  onRestoreFocus,
   floating,
 }: PanelProps) {
   const owner = useFrozenOwner();
@@ -84,6 +86,7 @@ function WorkspaceInspectorPanel({
       drag={drag}
       onWidth={onInspectorWidth}
       onCollapse={closeInspector}
+      onRestoreFocus={onRestoreFocus}
     >
       {!keepContent ? null : inspected ? (
         <WorkspaceSources
