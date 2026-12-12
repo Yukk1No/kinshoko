@@ -142,18 +142,19 @@ export function RestoreResult({ report }: { report: RestoreReport }) {
   const { check } = report;
   const names = (list: string[]) => list.join(t("separator")) || t("none");
   const problems = [...check.originals.problems, ...check.curation.problems, ...check.groups.problems];
+  const hasGroups = report.groups.length > 0 || check.groups.checked > 0;
   return (
     <div className="backup-result" aria-label={t("restore.result")}>
       <p role={problems.length === 0 ? "status" : "alert"}>
         <StatusPill tone={problems.length === 0 ? "ok" : "warn"}>
           {problems.length === 0 ? t("restore.complete") : t("restore.problems")}
         </StatusPill>{" "}
-        {t("restore.check", {
-          originals: check.originals.checked,
-          curation: check.curation.checked,
-          groups: check.groups.checked,
-        })}
-        {problems.length === 0 ? t("restore.consistent") : t("restore.checked")}
+        {hasGroups
+          ? t("restore.check", { originals: check.originals.checked, groups: check.groups.checked }) +
+            (problems.length === 0 ? t("restore.consistent") : t("restore.checked"))
+          : t(problems.length === 0 ? "restore.checkOriginalsConsistent" : "restore.checkOriginals", {
+              originals: check.originals.checked,
+            })}
       </p>
       {problems.length > 0 && (
         <ul>

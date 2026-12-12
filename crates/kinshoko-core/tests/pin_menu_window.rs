@@ -123,7 +123,7 @@ fn reference_pin() -> SavedPin {
 
 #[test]
 fn a_capture_pin_menu_carries_its_state() {
-    let menu = PinMenu::new(&capture_pin(), false, true);
+    let menu = PinMenu::new(&capture_pin(), false, false, true);
     assert_eq!(
         menu,
         PinMenu {
@@ -133,6 +133,7 @@ fn a_capture_pin_menu_carries_its_state() {
             locked: false,
             actual_size: true,
             veiled: false,
+            copy_blocked: false,
             can_collect: true,
             confirm_reveal: false,
         }
@@ -141,7 +142,7 @@ fn a_capture_pin_menu_carries_its_state() {
 
 #[test]
 fn a_reference_pin_menu_knows_its_veil() {
-    let menu = PinMenu::new(&reference_pin(), true, true);
+    let menu = PinMenu::new(&reference_pin(), true, true, true);
     assert!(!menu.capture);
     assert!(menu.locked);
     assert!(!menu.actual_size);
@@ -152,7 +153,7 @@ fn a_reference_pin_menu_knows_its_veil() {
 
 #[test]
 fn a_capture_cannot_be_collected_without_a_library() {
-    assert!(!PinMenu::new(&capture_pin(), false, false).can_collect);
+    assert!(!PinMenu::new(&capture_pin(), false, false, false).can_collect);
 }
 
 #[test]

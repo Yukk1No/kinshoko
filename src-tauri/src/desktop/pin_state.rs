@@ -63,7 +63,7 @@ impl PinState {
         })
     }
 
-    /// 画师关掉了钉图：它不再是桌面上参考组的成员；截图钉图在截图历史里不再算钉住。
+    /// 画师关掉了钉图：成员留在参考组里标为已关闭；截图钉图在截图历史里不再算钉住。
     /// 返回截图历史有没有变。
     pub fn close(&mut self, id: &str, history: &mut CaptureHistory) -> bool {
         self.0

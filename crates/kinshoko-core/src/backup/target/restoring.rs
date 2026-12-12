@@ -5,97 +5,6 @@ use super::source::SnapshotSource;
 use super::*;
 use crate::library::{OriginalCheckProblem, TableCheckProblem};
 
-impl BackupTarget {
-    /// 从快照恢复出独立的资料库与参考组：资料库放在 `into` 下（新的资料库身份，记下恢复来源），
-    /// 参考组恢复成 `groups` 里的新参考组并连接恢复出的库；不覆盖现有的任何资料库与参考组。
-    /// 恢复后自动运行往返检查。恢复出的资料库由调用方登记到本设备。
-    pub fn restore(
-        &self,
-        snapshot_id: &str,
-        into: &Path,
-        groups: &ReferenceGroups,
-        at: Stamp,
-    ) -> Result<RestoreReport, BackupError> {
-        restore_from(
-            self,
-            snapshot_id,
-            into,
-            groups,
-            at,
-            None,
-            None,
-            &[],
-            RestoreControl::unattended(),
-        )
-    }
-
-    /// Validate against the current complete application definitions before publishing content.
-    /// Existing preferences, aliases and personal settings are never replaced by this action.
-    /// `existing` 是本机已登记的图库名，恢复出的图库不与它们重名。
-    pub fn restore_with_catalog(
-        &self,
-        snapshot_id: &str,
-        into: &Path,
-        groups: &ReferenceGroups,
-        at: Stamp,
-        catalog: &crate::tag_catalog::CatalogInspection,
-        existing: &[String],
-    ) -> Result<RestoreReport, BackupError> {
-        restore_from(
-            self,
-            snapshot_id,
-            into,
-            groups,
-            at,
-            Some(catalog),
-            None,
-            existing,
-            RestoreControl::unattended(),
-        )
-    }
-}
-
-/// 恢复时怎样问画师取消了没有、怎样报告进度。进度按原图字节：恢复的大头是搬原图，
-/// 数据库快照与参考组不计。
-pub struct RestoreControl<'a> {
-    /// 画师取消了。只在原图写完、开始发布之前看：发布开始后一次做完，不留半发布的状态。
-    pub cancelled: &'a dyn Fn() -> bool,
-    /// 写完一张原图后报告；开始写之前先报一次 0。
-    pub progress: &'a dyn Fn(PackageProgress),
-}
-
-impl RestoreControl<'static> {
-    /// 不能取消、不报进度。
-    pub fn unattended() -> Self {
-        RestoreControl {
-            cancelled: &|| false,
-            progress: &|_| {},
-        }
-    }
-}
-
-/// 只恢复快照里的一部分：选中的图库与参考组（原身份），以及画师给恢复出的图库改的名字
-/// （原身份 → 名字；没给的按默认名）。参考组依赖的、包里也有的图库必须一起选上，否则整次
-/// 恢复不做（[`BackupError::GroupNeedsLibrary`]）：不把组静默连回别处。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct RestoreSelection {
-    pub libraries: Vec<String>,
-    pub groups: Vec<String>,
-    #[serde(default)]
-    pub names: HashMap<String, String>,
-}
-
-impl RestoreSelection {
-    fn apply(&self, manifest: &mut Manifest) {
-        manifest
-            .libraries
-            .retain(|l| self.libraries.contains(&l.id));
-        manifest.groups.retain(|g| self.groups.contains(&g.id));
-    }
-}
-
 /// 单个参考组文件或组内截图的上限，挡住清单之外的超大条目。
 const GROUP_FILE_LIMIT: u64 = 1 << 30;
 
@@ -113,24 +22,25 @@ fn check_originals(source: &dyn SnapshotSource, manifest: &Manifest) -> Result<(
     Ok(())
 }
 
-/// 从来源 `source` 的快照恢复，见 [`BackupTarget::restore`]。数据库快照不在磁盘上的来源先写进
+/// 从来源 `source` 的快照恢复，见 [`BackupSource::restore`]。数据库快照不在磁盘上的来源先写进
 /// 本批的暂存，原图直接写到恢复出的资料库里；失败、中断时随本批撤回。
-#[allow(clippy::too_many_arguments)]
 pub(super) fn restore_from(
     source: &dyn SnapshotSource,
-    snapshot_id: &str,
-    into: &Path,
-    groups: &ReferenceGroups,
-    at: Stamp,
-    catalog: Option<&crate::tag_catalog::CatalogInspection>,
-    selection: Option<&RestoreSelection>,
-    existing: &[String],
-    control: RestoreControl,
+    request: RestoreRequest,
 ) -> Result<RestoreReport, BackupError> {
-    let RestoreControl {
-        cancelled,
-        progress,
-    } = control;
+    let RestoreRequest {
+        snapshot_id,
+        into,
+        groups,
+        at,
+        catalog,
+        selection,
+        existing,
+        control: RestoreControl {
+            cancelled,
+            progress,
+        },
+    } = request;
     let _gate = crate::backup::restore::lock();
     crate::backup::restore::recover(groups)?;
     let whole = source.manifest(snapshot_id)?;
@@ -200,15 +110,13 @@ pub(super) fn restore_from(
             }
             databases.push(db);
         }
-        if let Some(catalog) = catalog {
-            let mut definitions = Vec::new();
-            for db in &databases {
-                definitions.extend(Library::snapshot_tag_definitions(db)?);
-            }
-            catalog
-                .validate_content_dependencies(&definitions)
-                .map_err(|error| BackupError::from(RestoreProblem::DefinitionsConflict(error)))?;
+        let mut definitions = Vec::new();
+        for db in &databases {
+            definitions.extend(Library::snapshot_tag_definitions(db)?);
         }
+        catalog
+            .validate_content_dependencies(&definitions)
+            .map_err(|error| BackupError::from(RestoreProblem::DefinitionsConflict(error)))?;
         let mut group_bytes = Vec::new();
         let mut group_captures = Vec::new();
         for g in &manifest.groups {

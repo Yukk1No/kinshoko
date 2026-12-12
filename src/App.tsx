@@ -4,20 +4,20 @@ import { DEFAULT_SAFE_MODE_SCOPE } from "./shell/safeLens";
 import { useSafeMode } from "./shell/useSafeMode";
 import { registerLibrary } from "./ipc";
 import { SaveDestinationProvider } from "./library/SaveDestination";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useTranslation } from "react-i18next";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { i18n } from "./i18n";
 import { ToastProvider, useToast } from "./ui/Toast";
-import { DialogShell } from "./ui/DialogShell";
+import { MainSettingsDialog } from "./shell/MainSettingsDialog";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { ShellSettingsView } from "./bindings/ShellSettingsView";
 import type { LibraryInfo } from "./bindings/LibraryInfo";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
 import { appInfo, openLastLibrary, safeMode, changeSetting, uiScale } from "./ipc";
 import { useBackendMirror } from "./ipc/useBackendMirror";
-import { workspaceStatusKey, workspaceStatusMirror } from "./workspace/workspaceStatusMirror";
+import { workspaceStatusKey, workspaceStatusMirror } from "./state/library";
 import { useOpenInKinshoko } from "./desktop/openInKinshoko";
 import { useCaptureRequest } from "./shell/useCaptureRequest";
+import { useReferenceNavigation } from "./shell/useReferenceNavigation";
 import { useDeskGroupStarted } from "./desktop/useDeskGroupStarted";
 import { CreateLibraryDialog } from "./library/CreateLibrary";
 import { LegacyNameMigrationNotice, LegacyNameWizard } from "./library/LegacyNameMigrationPanel";
@@ -47,8 +47,6 @@ import { usePageSwap } from "./shell/usePageSwap";
 import { useMainPageKeymap } from "./shell/useMainPageKeymap";
 import { errorText } from "./ipc/commandError";
 
-const SettingsPanel = lazy(() => import("./settings/SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
-
 /**
  * 主窗口：本设备登记的资料库（#49）；上次的库不可用时仍可选择其他库、重新登记或新建。状态栏可打开截图历史与设置。
  * 封印书或 Ctrl+Shift+S 切换安全模式（#60）：开启的那一刻先遮住将被封印的图，资料库确认后
@@ -65,7 +63,6 @@ export function App() {
 }
 
 function MainWindow() {
-  const { t } = useTranslation(["shell", "settings"]);
   useCaptureSources(() => [], -100);
   const toast = useToast();
   useDeskGroupStarted();
@@ -86,11 +83,6 @@ function MainWindow() {
   }, []);
   /** 确认旧名称向导：通知或设置 › 标签打开，叠在当前界面上。 */
   const [nameWizard, setNameWizard] = useState(false);
-  const [referenceRequest, setReferenceRequest] = useState<{
-    libraryId: string;
-    imageId: string;
-    stamp: number;
-  } | null>(null);
   /** 设置 › 自动标签里的“查看”（#475）：每按一次加一，图片墙筛出没有完成自动标签的图。 */
   const [unfinishedRequest, setUnfinishedRequest] = useState(0);
   const [section, setSection] = useState<Section>("browse");
@@ -173,16 +165,12 @@ function MainWindow() {
     },
   });
 
-  /** 在查看器里打开参考图。查看器在图片与文件夹的工作区里：正开着订阅页时先回去，不然打开了也看不见。 */
-  const openReference = useCallback((libraryId: string, imageId: string) => {
-    setSection((current) => (current === "subscriptions" ? "browse" : current));
-    setReferenceRequest((last) => ({ libraryId, imageId, stamp: (last?.stamp ?? 0) + 1 }));
-  }, []);
+  const { referenceRequest, openPinnedReference, showCollectedCapture } = useReferenceNavigation(setSection);
 
   // 钉图菜单“在 Kinshoko 中打开”（#106）：参考图在查看器里打开，截图在截图侧栏里找出那一张（#149）。
   useOpenInKinshoko((request) => {
     if (request.kind === "capture") requestCapture("reveal", request.captureId);
-    else openReference(request.libraryId, request.imageId);
+    else openPinnedReference(request.libraryId, request.imageId);
   });
 
   useEffect(() => {
@@ -299,7 +287,7 @@ function MainWindow() {
                     key="workspace"
                     captureRequest={captureRequest}
                     onCaptureRequestHandled={collectionHandled}
-                    onOpenReference={openReference}
+                    onOpenReference={showCollectedCapture}
                     referenceRequest={referenceRequest}
                     cardRequest={cardRequest}
                     section={librarySection.current}
@@ -366,41 +354,25 @@ function MainWindow() {
                     onBusyChange={setCreating}
                   />
                 )}
-                <DialogShell
+                <MainSettingsDialog
                   open={showSettings}
                   onOpenChange={setShowSettings}
-                  purpose="info"
-                  title={t("settingsTitle")}
-                  titleClassName="sr-only"
-                  closeLabel={t("closeSettings")}
-                  className="k-settings-dialog"
-                >
-                  <Suspense
-                    fallback={
-                      <p className="k-description is-spaced" role="status">
-                        {t("settings:loading")}
-                      </p>
-                    }
-                  >
-                    <SettingsPanel
-                      version={info && `${info.productName} ${info.version}`}
-                      hasLibrary={!!hasProviders}
-                      initialTab={settingsTab}
-                      initialTagFocus={settingsTagFocus}
-                      safe={safe}
-                      onSafeMode={toggleSafe}
-                      onOpenNameWizard={() => setNameWizard(true)}
-                      settings={shellSettingsStore}
-                      uiScale={uiScalePercent}
-                      onUiScale={(percent) => void chooseUiScale(percent)}
-                      subscriptions={subscriptions.settings}
-                      onShowUnfinishedTagging={() => {
-                        setShowSettings(false);
-                        setUnfinishedRequest((n) => n + 1);
-                      }}
-                    />
-                  </Suspense>
-                </DialogShell>
+                  version={info && `${info.productName} ${info.version}`}
+                  hasLibrary={!!hasProviders}
+                  initialTab={settingsTab}
+                  initialTagFocus={settingsTagFocus}
+                  safe={safe}
+                  onSafeMode={toggleSafe}
+                  onOpenNameWizard={() => setNameWizard(true)}
+                  settings={shellSettingsStore}
+                  uiScale={uiScalePercent}
+                  onUiScale={(percent) => void chooseUiScale(percent)}
+                  subscriptions={subscriptions.settings}
+                  onShowUnfinishedTagging={() => {
+                    setShowSettings(false);
+                    setUnfinishedRequest((n) => n + 1);
+                  }}
+                />
                 <LegacyNameWizard open={nameWizard} onOpenChange={setNameWizard} />
                 <PackageHost restoreSettings={shellSettingsStore.restore} />
                 {opened && (

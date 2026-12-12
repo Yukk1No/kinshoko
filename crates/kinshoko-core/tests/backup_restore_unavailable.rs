@@ -39,13 +39,14 @@ fn backup_database_write_failure_child() {
     let snapshots = target.snapshots().unwrap();
     assert_eq!(snapshots.len(), 1);
     assert_eq!(snapshots[0].id, good.snapshot_id);
-    let restored = target
-        .restore(
+    let restored = BackupSource::Folder(target.clone())
+        .restore(RestoreRequest::new(
             &good.snapshot_id,
             &device.dir.path().join("restore"),
             &device.groups,
             at(1, 1),
-        )
+            &fresh_catalog(),
+        ))
         .unwrap();
     assert!(restored.check.passed(), "{:?}", restored.check);
     assert_eq!(restored.check.originals.checked, good.copied);
@@ -81,13 +82,14 @@ fn an_unavailable_selected_library_preserves_the_same_day_restore_point() {
         "failed backup must not publish or prune: {report:?}, snapshots: {snapshots:?}"
     );
     assert!(!report.problems.is_empty());
-    let restored = target
-        .restore(
+    let restored = BackupSource::Folder(target.clone())
+        .restore(RestoreRequest::new(
             &good.snapshot_id,
             &device.dir.path().join("恢复"),
             &device.groups,
             at(1, 1),
-        )
+            &fresh_catalog(),
+        ))
         .unwrap();
     assert!(restored.check.passed(), "{:?}", restored.check);
     assert_eq!(restored.check.originals.checked, good.copied);
@@ -119,13 +121,14 @@ fn a_partial_same_day_backup_preserves_the_offline_librarys_restore_point() {
     assert_eq!(partial.skipped[0].library.id, registry[1].id);
     assert!(partial.removed_snapshots.is_empty(), "{partial:?}");
 
-    let latest = target
-        .restore(
+    let latest = BackupSource::Folder(target.clone())
+        .restore(RestoreRequest::new(
             &partial.snapshot_id,
             &device.dir.path().join("新快照"),
             &device.groups,
             at(1, 1),
-        )
+            &fresh_catalog(),
+        ))
         .unwrap();
     assert!(latest.check.passed(), "{:?}", latest.check);
     assert_eq!(latest.libraries.len(), 1);
@@ -136,13 +139,14 @@ fn a_partial_same_day_backup_preserves_the_offline_librarys_restore_point() {
         device.main.image(&added[0]).unwrap()
     );
 
-    let previous = target
-        .restore(
+    let previous = BackupSource::Folder(target.clone())
+        .restore(RestoreRequest::new(
             &good.snapshot_id,
             &device.dir.path().join("旧快照"),
             &device.groups,
             at(1, 2),
-        )
+            &fresh_catalog(),
+        ))
         .unwrap();
     assert!(previous.check.passed(), "{:?}", previous.check);
     let offline = previous

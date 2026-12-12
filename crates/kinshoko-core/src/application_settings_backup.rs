@@ -294,32 +294,18 @@ impl ApplicationSettingsBackup {
                 || catalog.settings_snapshot()?.has_personal_decisions(),
         )
     }
-    /// 用偏好设置包 `bytes` 替换统一标签目录里的个人决定与可带走的设置；本机的设置保留。
-    pub fn restore(
-        settings: &mut AppSettings,
-        catalog: &mut TagCatalog,
-        bytes: &[u8],
-    ) -> Result<(), SettingsBackupError> {
-        Self::restore_expected(settings, catalog, bytes, None)
-    }
-    /// 同 [`Self::restore`]，但 `bytes` 要还是 [`Self::inspect`] 给出 `fingerprint` 时那一份。
+    /// 用偏好设置包 `bytes` 替换统一标签目录里的个人决定与可带走的设置，本机的设置保留；这是恢复
+    /// 唯一的入口。`fingerprint` 是画师确认时 [`Self::inspect`] 给的指纹：包在那之后变了就不做
+    /// （[`SettingsBackupError::Changed`]）。
     pub fn restore_checked(
         settings: &mut AppSettings,
         catalog: &mut TagCatalog,
         bytes: &[u8],
         fingerprint: &str,
     ) -> Result<(), SettingsBackupError> {
-        Self::restore_expected(settings, catalog, bytes, Some(fingerprint))
-    }
-    fn restore_expected(
-        settings: &mut AppSettings,
-        catalog: &mut TagCatalog,
-        bytes: &[u8],
-        fingerprint: Option<&str>,
-    ) -> Result<(), SettingsBackupError> {
         let _gate = RESTORE_GATE.lock().unwrap_or_else(|e| e.into_inner());
         recover_in_place(settings, catalog)?;
-        if fingerprint.is_some_and(|expected| expected != format!("{:x}", Sha256::digest(bytes))) {
+        if fingerprint != format!("{:x}", Sha256::digest(bytes)) {
             return Err(SettingsBackupError::Changed);
         }
         let package = parse(bytes)?;

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use kinshoko_core::desktop::frame::SourceSize;
 use kinshoko_core::desktop::pin_colour::{self, PinLut, PinPixels};
-use kinshoko_core::desktop::{PinContent, SavedPin};
+use kinshoko_core::desktop::{PinContent, SavedPin, ScreenRect};
 use pin_render::{Image, Lut, LutData, Overlay, Pixels, Renderer, Surface};
 use pin_shell::PinId;
 
@@ -162,10 +162,17 @@ struct Slot {
     source: Option<Vec<u8>>,
     want: u64,
     /// 上一次画的说明层：画它时的说明、内容尺寸、缩放比例（千分之一）与主题。
-    caption: Option<(CaptionKey, Overlay, (i32, i32))>,
+    caption: Option<CaptionOverlay>,
 }
 
 type CaptionKey = (Caption, (u32, u32), u32, bool);
+
+struct CaptionOverlay {
+    key: CaptionKey,
+    image: Overlay,
+    at: (i32, i32),
+    lock: Option<ScreenRect>,
+}
 
 /// 读不到图时的占位：中性灰（沿用以前钉图层的 #8d8d8d）。
 const PLACEHOLDER: [u8; 4] = [0x8d, 0x8d, 0x8d, 255];
@@ -321,7 +328,7 @@ impl Worker {
         Ok(true)
     }
 
-    fn draw(&mut self, job: &DrawJob) -> Result<(), String> {
+    fn draw(&mut self, job: &DrawJob) -> Result<Option<ScreenRect>, String> {
         let slot = self.pins.get(&job.pin).ok_or("钉图不在渲染层")?;
         // 占位不用源图，也就没有源图的配置文件：按 sRGB。
         let source = if job.placeholder {
@@ -357,20 +364,25 @@ impl Worker {
         } else {
             slot.image.as_ref().ok_or("还没有图")?
         };
-        let overlay = slot.caption.as_ref().map(|(_, o, at)| (o, *at));
+        let overlay = slot.caption.as_ref();
         let surface = slot
             .surfaces
             .as_mut()
             .ok_or("没有窗口画面")?
             .get_mut(job.slot)
             .ok_or("没有这个槽")?;
-        let mut draw = draw_of(job, (image.width(), image.height()), overlay);
+        let mut draw = draw_of(
+            job,
+            (image.width(), image.height()),
+            overlay.map(|o| (&o.image, o.at)),
+        );
         if source.is_some() {
             draw.ui_lut = Some(&self.luts[&ui_key]);
         }
         renderer
             .draw(surface, image, &draw, &self.luts[&key])
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        Ok(overlay.and_then(|o| o.lock))
     }
 
     fn ensure_lut(&mut self, key: &LutKey) -> Result<(), String> {
@@ -406,7 +418,7 @@ impl Worker {
             job.dark,
         );
         let slot = self.pins.get(&job.pin).ok_or("钉图不在渲染层")?;
-        if slot.caption.as_ref().map(|(k, ..)| k) == Some(&key)
+        if slot.caption.as_ref().map(|o| &o.key) == Some(&key)
             || (job.caption.is_empty() && slot.caption.is_none())
         {
             return Ok(());
@@ -416,11 +428,16 @@ impl Worker {
             .paint(&job.caption, size, job.display_scale, job.dark);
         let overlay = match painted {
             Some(p) => {
-                let o = self
+                let image = self
                     .renderer()?
                     .overlay(p.width, p.height, &p.rgba)
                     .map_err(|e| e.to_string())?;
-                Some((key, o, p.at))
+                Some(CaptionOverlay {
+                    key,
+                    image,
+                    at: p.at,
+                    lock: p.lock,
+                })
             }
             None => None,
         };

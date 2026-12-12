@@ -109,6 +109,7 @@
   box-shadow: var(--well-inset);
   color: var(--ink-2);
 }
+.k-toast[data-tone="alert"] .k-toast-icon,
 .k-toast[data-tone="error"] .k-toast-icon {
   color: var(--danger);
 }

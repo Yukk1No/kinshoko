@@ -269,7 +269,7 @@ fn a_refresh_while_the_clear_source_loads_keeps_the_veil() {
             r.o.render_event(
                 RenderEvent::Drawn {
                     pin: j.pin,
-                    result: Ok(()),
+                    result: Ok(None),
                 },
                 r.now,
             );

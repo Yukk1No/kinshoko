@@ -1,4 +1,4 @@
-//! 程序设置备份的错误代码与日志原文（接 `application_settings_backup.rs`）。
+//! 程序设置备份失败时的错误代码与日志原文（接 `application_settings_backup.rs`）。
 
 use super::*;
 
@@ -100,8 +100,17 @@ fn settings_backup_failures_keep_their_codes_and_log_text() {
             "上次设置恢复尚未完成，请重启后再备份".to_owned()
         )
     );
+    let fingerprint = ApplicationSettingsBackup::inspect(&read(&path))
+        .unwrap()
+        .fingerprint;
     for error in [
-        ApplicationSettingsBackup::restore(&mut settings, &mut catalog, &read(&path)).unwrap_err(),
+        ApplicationSettingsBackup::restore_checked(
+            &mut settings,
+            &mut catalog,
+            &read(&path),
+            &fingerprint,
+        )
+        .unwrap_err(),
         ApplicationSettingsBackup::recover(&data, &config).unwrap_err(),
     ] {
         assert!(matches!(&error, E::RestorePending(cause) if matches!(**cause, E::Invalid(_))));

@@ -7,7 +7,6 @@ import type { CaptureAction } from "../bindings/CaptureAction";
 import type { CaptureCollectReceipt } from "../bindings/CaptureCollectReceipt";
 import type { CaptureMoveReceipt } from "../bindings/CaptureMoveReceipt";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
-import type { CollectedCapture } from "../bindings/CollectedCapture";
 import type { DeleteReceipt } from "../bindings/DeleteReceipt";
 import type { FrozenScreen } from "../bindings/FrozenScreen";
 import type { OriginalPixels } from "../bindings/OriginalPixels";
@@ -48,6 +47,15 @@ export async function startCapture(): Promise<void> {
 
 export async function cancelCapture(token: string): Promise<void> {
   await commands.capture.cancelCapture({ token });
+}
+
+/**
+ * Report whether the focused main window claims a colliding global shortcut (such as F1).
+ * Returns `true` only when native accepted the claim before its fallback timeout; when `false`,
+ * native has already fallen back to the global action and the caller must not run its in-page action.
+ */
+export function reportInPageShortcut(request: string, handled: boolean): Promise<boolean> {
+  return commands.desktop.reportInPageShortcut({ request, handled });
 }
 
 /**
@@ -170,11 +178,6 @@ export async function copyCapture(id: string): Promise<void> {
 /** 截图历史，从新到旧；收藏状态按图库此刻的事实（`collectionState`）。 */
 export function captureHistory(): Promise<CaptureEntry[]> {
   return commands.desktop.captureHistory();
-}
-
-/** 收藏到画师选定的位置：经资料库的普通导入入口；成功后后端记下截图收藏的位置（#149）。 */
-export function collectCapture(id: string, destination: SaveDestination): Promise<CollectedCapture> {
-  return commands.desktop.collectCapture({ id, destination });
 }
 
 /**

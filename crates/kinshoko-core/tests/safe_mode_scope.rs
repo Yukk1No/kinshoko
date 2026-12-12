@@ -479,7 +479,11 @@ fn the_scope_travels_with_the_application_settings_backup() {
     let mut target = TagCatalog::open(&dir.path().join("target")).unwrap();
     let mut restored = kinshoko_core::AppSettings::open(&dir.path().join("target-config")).unwrap();
     assert_eq!(restored.safe_mode_scope(), SafeModeScope::Questionable);
-    ApplicationSettingsBackup::restore(&mut restored, &mut target, &package).unwrap();
+    let fingerprint = ApplicationSettingsBackup::inspect(&package)
+        .unwrap()
+        .fingerprint;
+    ApplicationSettingsBackup::restore_checked(&mut restored, &mut target, &package, &fingerprint)
+        .unwrap();
     assert_eq!(restored.safe_mode_scope(), SafeModeScope::Explicit);
 }
 

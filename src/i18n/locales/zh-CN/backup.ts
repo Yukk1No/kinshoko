@@ -63,6 +63,8 @@ export default {
     complete: "完整",
     problems: "有问题",
     check: "原图 {{originals, number}} 张已核对，参考组 {{groups, number}} 个已核对",
+    checkOriginalsConsistent: "原图 {{originals, number}} 张已核对一致。",
+    checkOriginals: "原图 {{originals, number}} 张已核对。",
     consistent: "一致。",
     checked: "已核对。",
     restored: "恢复出的图库：{{libraries}}；参考组：{{groups}}",

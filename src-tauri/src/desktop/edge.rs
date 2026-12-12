@@ -3,7 +3,7 @@
 //! 一个后台线程每 [`TICK`] 做三件事（#7 原型验证过的做法）：
 //! - 记下最近一个不属于本进程的前台窗口，贴边隐藏时把焦点交还给它（数位笔马上能画）；
 //! - 有收起的钉图时轮询光标：WebView 在 6 像素细边上的 mouseenter 不可靠；
-//! - 钉图状态有改动时写回 `pins.json`（拖动时不必每一步都写）。
+//! - 钉图状态有改动时落盘（拖动时不必每一步都写）。
 
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::Duration;

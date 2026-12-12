@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import { useInPageShortcuts } from "../desktop/inPageShortcut";
 import { usePageKeymap } from "../keymap/usePageKeymap";
 import type { Section } from "./Rail";
 
@@ -20,6 +21,7 @@ export function useMainPageKeymap({
   setPaneOpen: Dispatch<SetStateAction<boolean>>;
   subscriptionsOn: () => boolean;
 }) {
+  useInPageShortcuts();
   usePageKeymap(MAIN_PAGE_KEYS, (action) => {
     if (action === "main.togglePane") {
       setPaneOpen((open) => !open);

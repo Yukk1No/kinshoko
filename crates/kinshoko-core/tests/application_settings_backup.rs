@@ -10,8 +10,8 @@ use kinshoko_core::{
 };
 use std::path::Path;
 
-#[path = "application_settings_backup_errors.rs"]
-mod errors;
+#[path = "application_settings_backup_failures.rs"]
+mod failures;
 #[path = "support/legacy_tag_groups.rs"]
 mod legacy_tag_groups;
 #[path = "application_settings_backup_packages.rs"]
@@ -69,7 +69,16 @@ fn a_blank_application_restores_the_explicit_default_name_and_shell_preferences(
     ApplicationSettingsBackup::export(&settings, &source, &package).unwrap();
     let mut target = TagCatalog::open(&dir.path().join("target")).unwrap();
     let mut target_settings = AppSettings::open(&dir.path().join("target-config")).unwrap();
-    ApplicationSettingsBackup::restore(&mut target_settings, &mut target, &read(&package)).unwrap();
+    let fingerprint = ApplicationSettingsBackup::inspect(&read(&package))
+        .unwrap()
+        .fingerprint;
+    ApplicationSettingsBackup::restore_checked(
+        &mut target_settings,
+        &mut target,
+        &read(&package),
+        &fingerprint,
+    )
+    .unwrap();
     let restored = target.inspect().unwrap();
     assert_eq!(
         restored.tags.len(),
@@ -187,7 +196,16 @@ fn replacement_keeps_deleted_aliases_and_migrated_rules_deleted_after_reconnect(
     let mut target = TagCatalog::open(&target_dir).unwrap();
     target.create_group("不得合并回来", None).unwrap();
     let mut target_settings = AppSettings::open(&target_dir).unwrap();
-    ApplicationSettingsBackup::restore(&mut target_settings, &mut target, &read(&package)).unwrap();
+    let fingerprint = ApplicationSettingsBackup::inspect(&read(&package))
+        .unwrap()
+        .fingerprint;
+    ApplicationSettingsBackup::restore_checked(
+        &mut target_settings,
+        &mut target,
+        &read(&package),
+        &fingerprint,
+    )
+    .unwrap();
     assert_eq!(
         target
             .group_definitions()
@@ -317,7 +335,16 @@ fn restoring_settings_keeps_current_library_identity_corrections_and_every_image
         library.image_rating(&image).unwrap(),
     );
     let original = std::fs::read(library.original_path(&image).unwrap()).unwrap();
-    ApplicationSettingsBackup::restore(&mut settings, &mut catalog, &read(&package)).unwrap();
+    let fingerprint = ApplicationSettingsBackup::inspect(&read(&package))
+        .unwrap()
+        .fingerprint;
+    ApplicationSettingsBackup::restore_checked(
+        &mut settings,
+        &mut catalog,
+        &read(&package),
+        &fingerprint,
+    )
+    .unwrap();
     let restored = catalog.synchronize(&library).unwrap();
     assert_eq!(
         restored
@@ -370,8 +397,16 @@ fn a_settings_write_failure_keeps_the_old_complete_configuration() {
     settings.set_show_approx_source(false).unwrap();
     std::fs::remove_file(config.join("settings.json")).unwrap();
     std::fs::create_dir(config.join("settings.json")).unwrap();
-    let error = ApplicationSettingsBackup::restore(&mut settings, &mut target, &read(&package))
-        .unwrap_err();
+    let fingerprint = ApplicationSettingsBackup::inspect(&read(&package))
+        .unwrap()
+        .fingerprint;
+    let error = ApplicationSettingsBackup::restore_checked(
+        &mut settings,
+        &mut target,
+        &read(&package),
+        &fingerprint,
+    )
+    .unwrap_err();
     assert!(matches!(
         error,
         kinshoko_core::application_settings_backup::SettingsBackupError::Settings(_)
@@ -402,10 +437,15 @@ fn child_restores_until_configuration_fault() {
         std::path::PathBuf::from(std::env::var_os("KINSHOKO_TEST_SETTINGS_RESTORE_DIR").unwrap());
     let mut catalog = TagCatalog::open(&dir.join("target")).unwrap();
     let mut settings = AppSettings::open(&dir.join("target-config")).unwrap();
-    let result = ApplicationSettingsBackup::restore(
+    let package = dir.join("backup.kinshoko-settings");
+    let fingerprint = ApplicationSettingsBackup::inspect(&read(&package))
+        .unwrap()
+        .fingerprint;
+    let result = ApplicationSettingsBackup::restore_checked(
         &mut settings,
         &mut catalog,
-        &read(&dir.join("backup.kinshoko-settings")),
+        &read(&package),
+        &fingerprint,
     );
     if std::env::var("KINSHOKO_FAULT_ACTION").as_deref() == Ok("error") {
         assert!(result.is_err());
@@ -459,10 +499,15 @@ fn restart_recovers_one_complete_configuration_after_catalog_publication_is_inte
             let mut settings = AppSettings::open(&dir.path().join("target-config")).unwrap();
             assert_eq!(recovered.group_definitions().unwrap()[0].name, "现有配置");
             assert!(!settings.show_approx_source(), "{point} {action}");
-            ApplicationSettingsBackup::restore(
+            let package = dir.path().join("backup.kinshoko-settings");
+            let fingerprint = ApplicationSettingsBackup::inspect(&read(&package))
+                .unwrap()
+                .fingerprint;
+            ApplicationSettingsBackup::restore_checked(
                 &mut settings,
                 &mut recovered,
-                &read(&dir.path().join("backup.kinshoko-settings")),
+                &read(&package),
+                &fingerprint,
             )
             .unwrap();
             assert_eq!(recovered.group_definitions().unwrap()[0].name, "备份配置");

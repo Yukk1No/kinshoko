@@ -320,6 +320,7 @@ pub enum ErrorKind {
     PinClosed,
     PinLocked,
     PinVeiledNoCopy,
+    PinVeiledNoOpen,
     /// 截图钉图对应的截图已不在截图历史中。
     PinCaptureGone,
     ClipboardNoImage,

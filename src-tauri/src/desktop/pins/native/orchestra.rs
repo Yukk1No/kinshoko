@@ -70,7 +70,7 @@ pub(super) enum SaveField {
 /// 编排要应用壳做的事。
 #[derive(Debug, PartialEq)]
 pub enum Effect {
-    /// 钉图状态改了，写回 `pins.json`；只提交这次交互改的字段。
+    /// 钉图状态改了，写进桌面上的参考组；只提交这次交互改的字段。
     Saved(PinSave),
     /// 钉图第一次显示出来。
     Shown(String),
@@ -123,6 +123,8 @@ struct Live {
     window: Option<ScreenRect>,
     /// 上一次画进看得见的槽的内容矩形。
     drawn: ScreenRect,
+    /// 看得见的槽里，小圆锁相对于内容左上角的位置。
+    drawn_lock: Option<ScreenRect>,
     /// 上一次绘制之后，除了位置还有没有别的变化（透明度、换了源图、换了显示器配置文件）。
     fresh: bool,
     /// 上一次绘制按哪个显示器配置文件转的颜色。
@@ -259,6 +261,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 target: frame.content,
                 motion: ContentMotion::new(frame.content.into(), at),
                 drawn: frame.content,
+                drawn_lock: None,
                 pin: frame.pin,
                 look: frame.look,
                 click_through: frame.click_through,

@@ -4,6 +4,47 @@ import { emit } from "@tauri-apps/api/event";
 import { act } from "react";
 import { App } from "./App";
 import { backend, clean, library, push, selectionBar, sent } from "./App.fixtures";
+import type { CaptureEntry } from "./bindings/CaptureEntry";
+import { workspaceCard } from "./test/workspacePage";
+
+it("在图库里查看已收藏截图：打开原图并切到收藏它的图库", async () => {
+  const other = { id: "L2", name: "私人收藏", root: "E:\\私人收藏" };
+  const capture: CaptureEntry = {
+    id: "screenshot",
+    width: 1600,
+    height: 900,
+    createdAt: Date.now(),
+    pinned: false,
+    collected: [{ libraryId: other.id, imageId: "a" }],
+    collectionState: "collected",
+  };
+  backend(library, clean, {
+    registered_libraries: () => [library, other].map((library) => ({ library, unavailable: null })),
+    capture_history: () => [capture],
+    workspace_card: () => workspaceCard({ id: "a", width: 1600, height: 900 }, other.id),
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: `${library.name}（2 张）` }));
+  await waitFor(() =>
+    expect(sent("workspace_browse").at(-1)).toMatchObject({ query: { scope: { libraryId: library.id } } }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "截图" }));
+  fireEvent.contextMenu(await screen.findByRole("button", { name: /已收藏到「私人收藏」/ }));
+  fireEvent.click(
+    within(await screen.findByRole("menu", { name: "截图菜单" })).getByRole("menuitem", { name: "在图库里查看" }),
+  );
+
+  const viewer = await screen.findByRole("region", { name: "原图查看器" });
+  expect(viewer.querySelector("img")?.getAttribute("src")).toMatch(/^http:\/\/thumb\.localhost\/L2\/a\//);
+  expect(sent("workspace_card")).toEqual([{ libraryId: other.id, imageId: "a", safeMode: true }]);
+  await waitFor(() =>
+    expect(sent("workspace_browse").at(-1)).toMatchObject({
+      query: { scope: { kind: "library", libraryId: other.id, scope: { kind: "all" } } },
+    }),
+  );
+  expect(screen.getByRole("button", { name: "图片与文件夹" }).getAttribute("aria-current")).toBe("page");
+  expect(await screen.findByRole("button", { name: "私人收藏（2 张）", current: "page" })).toBeTruthy();
+});
 
 /** ADR-0008：界面没有“窗口打开的资料库”，后端按需切换可写句柄不影响界面状态。 */
 describe("A 库导入中，整理 B 库文件夹", () => {

@@ -271,6 +271,7 @@ const metadataByCode = {
   pinClosed: { family: "Stale", retryable: false },
   pinLocked: { family: "Permission", retryable: false },
   pinVeiledNoCopy: { family: "Permission", retryable: false },
+  pinVeiledNoOpen: { family: "Permission", retryable: false },
   processedDefinitionsNotSaved: { family: "Io", retryable: false },
   referenceGroupsNotReady: { family: "Unavailable", retryable: true },
   referenceGroupsUnchecked: { family: "Unavailable", retryable: false },

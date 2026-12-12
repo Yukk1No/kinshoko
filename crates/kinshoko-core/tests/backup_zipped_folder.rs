@@ -3,15 +3,18 @@
 
 #[path = "support/backup_device.rs"]
 mod backup_device;
+#[path = "support/restore.rs"]
+mod restore_support;
 
 use backup_device::*;
+use restore_support::fresh_catalog;
 
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use kinshoko_core::Library;
-use kinshoko_core::backup::{BackupError, BackupSource};
+use kinshoko_core::backup::{BackupError, BackupSource, RestoreRequest};
 use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::ImportSource;
 use zip::CompressionMethod;
@@ -232,7 +235,13 @@ fn a_chosen_date_is_restored_from_a_zipped_backup() {
     let into = device.dir.path().join("恢复");
     let report = BackupSource::open(&zip)
         .unwrap()
-        .restore(&first, &into, &device.groups, at(2, 1))
+        .restore(RestoreRequest::new(
+            &first,
+            &into,
+            &device.groups,
+            at(2, 1),
+            &fresh_catalog(),
+        ))
         .unwrap();
     assert!(report.check.passed(), "{:?}", report.check);
     assert_eq!(report.snapshot_id, first);
@@ -291,7 +300,13 @@ fn a_zip64_backup_is_restored() {
     assert_eq!(source.snapshots().unwrap()[0].id, second);
     let into = device.dir.path().join("恢复");
     let report = source
-        .restore(&second, &into, &device.groups, at(2, 1))
+        .restore(RestoreRequest::new(
+            &second,
+            &into,
+            &device.groups,
+            at(2, 1),
+            &fresh_catalog(),
+        ))
         .unwrap();
     assert!(report.check.passed(), "{:?}", report.check);
     let main = report
@@ -338,7 +353,13 @@ fn a_zipped_backup_missing_an_original_is_refused_before_writing() {
     let into = device.dir.path().join("恢复");
     let err = BackupSource::open(&zip)
         .unwrap()
-        .restore(&second, &into, &device.groups, at(2, 1))
+        .restore(RestoreRequest::new(
+            &second,
+            &into,
+            &device.groups,
+            at(2, 1),
+            &fresh_catalog(),
+        ))
         .unwrap_err();
     let ErrorKind::SnapshotIncomplete { cause } = ErrorKind::from(err) else {
         panic!("不是快照不完整");
@@ -380,7 +401,13 @@ fn a_zipped_backup_with_a_damaged_original_is_rolled_back() {
     assert!(
         BackupSource::open(&zip)
             .unwrap()
-            .restore(&second, &into, &device.groups, at(2, 1))
+            .restore(RestoreRequest::new(
+                &second,
+                &into,
+                &device.groups,
+                at(2, 1),
+                &fresh_catalog()
+            ))
             .is_err()
     );
     assert_eq!(device.groups.list().unwrap().len(), groups_before);
@@ -403,7 +430,13 @@ fn a_backup_folder_restores_the_chosen_date() {
     assert_eq!(listed, vec![second, first.clone()]);
     let into = device.dir.path().join("恢复");
     let report = source
-        .restore(&first, &into, &device.groups, at(2, 1))
+        .restore(RestoreRequest::new(
+            &first,
+            &into,
+            &device.groups,
+            at(2, 1),
+            &fresh_catalog(),
+        ))
         .unwrap();
     let main = report
         .libraries

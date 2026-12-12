@@ -73,6 +73,7 @@ export default {
     label: "导入结果",
     cancelled: "导入已取消",
     done: "导入完成",
+    noneImported: "未导入图片",
     close: "关闭导入结果",
     private: "内容处理结果已保留",
     /** 结果里每项的张数。 */

@@ -71,3 +71,21 @@ it("“管理图库”打开时焦点落在对话框本身，不落到“移除�
   await act(async () => {});
   await vi.waitFor(() => expect(document.activeElement).toBe(dialog));
 });
+
+it("工作区通知后，管理图库仍按登记顺序显示", async () => {
+  registered = [{ library: restored, unavailable: null }];
+  render(<LibraryPicker onChanged={() => {}} onCreate={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "打开、新建或管理图库" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "管理图库" }));
+  const dialog = await screen.findByRole("dialog", { name: "管理图库" });
+  expect(within(dialog).getAllByRole("listitem")).toHaveLength(1);
+
+  registered = [...registered, { library: opened, unavailable: null }];
+  await act(async () => {
+    await emit("workspace-changed", { revision: "r2", libraries: structuredClone(registered) });
+  });
+  const rows = within(dialog).getAllByRole("listitem");
+  expect(rows).toHaveLength(2);
+  expect(within(rows[0]).getByText(restored.name)).toBeTruthy();
+  expect(within(rows[1]).getByText(opened.name)).toBeTruthy();
+});

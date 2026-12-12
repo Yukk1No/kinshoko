@@ -35,6 +35,29 @@ describe("打开 Kinshoko 文件", () => {
     expect(await screen.findByRole("dialog", { name: "恢复图库" })).toBeTruthy();
   });
 
+  it("分享包导入为新图库后显示成功提示", async () => {
+    fakeBackend.typed({
+      open_package: ({ path }) => ({ kind: "library", path }),
+      inspect_share_package: { libraryName: "参考", imageCount: 1, totalBytes: 1024, skippedSections: [] },
+      suggest_share_library_name: "参考 2",
+      pictures_folder: "D:/图库",
+      import_share_package: { id: "new", name: "参考 2", root: "D:/图库/参考 2" },
+    });
+    render(
+      <ToastProvider>
+        <PackageHost restoreSettings={vi.fn()} />
+      </ToastProvider>,
+    );
+    await act(async () => {
+      await openPackages(["E:/分享.ksk"], vi.fn());
+    });
+    const start = await screen.findByRole("button", { name: "导入为新图库" });
+    await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(start);
+    const title = await screen.findByText("已导入为新图库：参考 2");
+    expect(title.closest(".k-toast")?.getAttribute("data-tone")).toBe("success");
+  });
+
   it("几份备份文件依次打开，后来的不打断开着的那份；旧格式的备份留给调用方", async () => {
     // 排队时还没有自定义偏好；轮到它之前前一份恢复了偏好设置，重新读到的就不再默认勾选。
     let reads = 0;
