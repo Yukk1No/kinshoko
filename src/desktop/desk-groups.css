@@ -227,10 +227,12 @@
   height: var(--h-xs);
   padding: 2px;
   border: 0;
-  border-radius: var(--r-xs);
+  /* 小格子里移出按钮会盖到图心。只让右上角的扇形接住移出，其余留给缩略图。 */
+  border-radius: 0 var(--r-xs) 0 100%;
   background: transparent;
 }
 .desk-group-tile-remove-dot {
+  pointer-events: none;
   display: grid;
   place-items: center;
   width: 18px;
