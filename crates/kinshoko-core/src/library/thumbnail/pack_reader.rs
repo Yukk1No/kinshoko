@@ -119,11 +119,7 @@ impl ReadLease {
     fn open(pack: MediaCachePack) -> Option<Self> {
         let lock = File::open(pack.dir.join("writer.lock")).ok()?;
         lock.lock_shared().ok()?;
-        let index = Connection::open_with_flags(
-            pack.dir.join("index.sqlite"),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .ok()?;
+        let index = pack.open_index_read_only().ok()?;
         // The file lock already fixes this generation for the lease. Keep one
         // SQLite snapshot so every key does not reacquire the WAL read lock.
         index.execute_batch("BEGIN").ok()?;

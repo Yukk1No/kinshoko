@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use image::RgbaImage;
 use kinshoko_core::Library;
+use kinshoko_core::fidelity::{DEFAULT_DOWNSCALE, thumbnail_pipeline};
 use kinshoko_core::library::{BrowseQuery, ImportOutcome};
 
 #[path = "support/library.rs"]
@@ -153,11 +154,22 @@ fn damaged_compressed_pixels_are_a_read_failure() {
     assert_eq!(count(&library), 2);
 }
 
-/// 在 `base` 下拼出一条总长超过 `min_len` 个字符的文件夹路径。
+#[cfg(windows)]
+fn path_len(path: &Path) -> usize {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str().encode_wide().count()
+}
+
+#[cfg(not(windows))]
+fn path_len(path: &Path) -> usize {
+    path.as_os_str().len()
+}
+
+/// Extend the absolute path past the limit in the filesystem's path units.
 fn deep_dir(base: &Path, min_len: usize) -> PathBuf {
     let mut dir = std::path::absolute(base).unwrap();
     let mut i = 0;
-    while dir.as_os_str().len() <= min_len {
+    while path_len(&dir) <= min_len {
         dir.push(format!(
             "很长的文件夹名称_{i:02}_abcdefghijklmnopqrstuvwxyz"
         ));
@@ -171,26 +183,61 @@ fn files_and_libraries_deeper_than_260_characters_import_and_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let src = deep_dir(&dir.path().join("来源"), 300);
     let file = write_png_long(&src.join("长路径里的图.png"), 9);
-    assert!(file.as_os_str().len() > 260);
-    // 资料库本身也放在超过 260 个字符的位置。
+    assert!(path_len(&file) > 260);
     let root = deep_dir(&dir.path().join("库"), 270);
+    let index = root
+        .join("cache/thumbs")
+        .join(thumbnail_pipeline(DEFAULT_DOWNSCALE))
+        .join("sdr/pack/index.sqlite");
+    assert!(path_len(&index) > 260);
+    #[cfg(windows)]
+    eprintln!(
+        "Thumbnail index path: {} UTF-16 units, {} UTF-8 bytes",
+        path_len(&index),
+        index.to_str().unwrap().len()
+    );
 
     let library = Library::create(&root, "深处的库").unwrap();
+    let id = library.info().id;
     let report = import_all(&library, std::slice::from_ref(&src));
     let ImportOutcome::Imported { image_id } = &report.items[0].outcome else {
         panic!("{:?}", report.items[0].outcome)
     };
     let original = library.original_path(image_id).unwrap();
-    assert!(original.as_os_str().len() > 260);
+    assert!(path_len(&original) > 260);
     assert_eq!(
         std::fs::read(&original).unwrap(),
         std::fs::read(&file).unwrap()
     );
-    library.thumbnail(image_id, 256).unwrap();
+    let thumbnail = library.thumbnail(image_id, 256).unwrap();
+    let bytes = std::fs::read(&thumbnail).unwrap();
+    assert!(index.is_file());
+    assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 12);
     drop(library);
 
-    let reopened = Library::open(&root).unwrap();
+    // Force the reopened reader to use the pack, with neither the original nor
+    // the loose compatibility thumbnail available.
+    let offline = original.with_extension("offline");
+    std::fs::rename(&original, &offline).unwrap();
+    std::fs::remove_file(&thumbnail).unwrap();
+    let read_only = Library::open_read_only(&root, &id).unwrap();
+    let cached = read_only.thumbnail(image_id, 256).unwrap();
+    assert_eq!(std::fs::read(cached).unwrap(), bytes);
+    drop(read_only);
+    std::fs::rename(&offline, &original).unwrap();
+
+    let canonical_root = std::fs::canonicalize(&root).unwrap();
+    #[cfg(windows)]
+    assert!(canonical_root.to_str().unwrap().starts_with(r"\\?\"));
+    let reopened = Library::open(&canonical_root).unwrap();
+    let info = reopened.info();
+    assert_eq!(info.id, id);
+    assert_eq!(info.root, canonical_root);
     assert_eq!(count(&reopened), 1);
+    // A fit derivative uses the same pack and is never prewarmed by import.
+    let fit = reopened.display_scaled(image_id, 6).unwrap();
+    let fit_bytes = std::fs::read(fit.path).unwrap();
+    assert_eq!(image::load_from_memory(&fit_bytes).unwrap().width(), 6);
 }
 
 /// `image::save` 不一定支持长路径，先编码到内存再用标准库写。
