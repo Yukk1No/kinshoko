@@ -14,7 +14,7 @@ use kinshoko_core::subscription::{
 };
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::{SubscriptionState, enabled, now_ms, publish, require, switched_off};
+use super::{SubscriptionState, now_ms, publish, require, require_on};
 
 /// 订阅来源的请求没成。
 pub(super) fn source_failed(reason: SourceError) -> CommandError {
@@ -27,10 +27,10 @@ pub(super) fn source_failed(reason: SourceError) -> CommandError {
 }
 
 pub(super) fn request_epoch<R: Runtime>(app: &AppHandle<R>) -> Result<RequestEpoch, CommandError> {
-    if !enabled(app) {
-        return Err(switched_off());
-    }
-    require(app)?.account.request_epoch().map_err(source_failed)
+    require_on(app)?
+        .account
+        .request_epoch()
+        .map_err(source_failed)
 }
 
 pub(super) async fn ask_pixiv<R: Runtime, T: Send + 'static>(
@@ -85,10 +85,7 @@ pub async fn subscription_add(
     app: AppHandle,
     subscriptions: Vec<NewSubscription>,
 ) -> Result<Vec<Subscription>, CommandError> {
-    require(&app)?;
-    if !enabled(&app) {
-        return Err(switched_off());
-    }
+    require_on(&app)?;
     if let Some(new) = subscriptions.iter().find(|new| !new.target.is_valid()) {
         // 界面只给可选的几档，走到这里是界面有错。
         return Err(CommandError::system(format!(

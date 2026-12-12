@@ -1,7 +1,9 @@
 //! 订阅（#368）：定时检查线程、pixiv 登录窗口、托盘上的新图数量。领域逻辑在
 //! `kinshoko_core::subscription`。
 //!
-//! - 只在设置里的订阅开关开着、有订阅、已登录时联网；关掉开关立即取消正在进行的检查。
+//! - 只在订阅开关开着、有订阅、已登录时联网；关掉开关立即取消正在进行的检查。
+//! - 订阅开关在运行时只认账号上的那一个（[`PixivAccount::enabled`]）。设置只负责保存：启动时同步一次，
+//!   之后改开关或恢复设置时先写设置、写成了再经 [`synchronize_enabled`] 同步。
 //! - 检查线程按 `schedule` 睡到下一条订阅到期；退出期间错过的检查，重新打开后补上。
 //! - 订阅记录打不开时不建线程、不联网，命令一律报不可用。
 
@@ -71,14 +73,13 @@ pub struct SubscriptionState {
     dir: PathBuf,
     wake: Mutex<Wake>,
     signal: Condvar,
-    /// 关掉订阅开关或退出登录时置位，正在进行的检查在下一个请求前停下。
+    /// 关掉订阅开关或退出登录时置位（[`SubscriptionState::stop_network`]），正在进行的检查在下一个请求前停下。
     cancel: Arc<AtomicBool>,
     checking: AtomicBool,
     login: Mutex<Option<Arc<LoginRequest>>>,
-    /// 应用内浏览的图片转发与磁盘缓存（#461）。
+    /// 应用内浏览的图片转发与磁盘缓存（#461）。图片请求的取消标记就是账号上的订阅开关
+    /// （[`PixivAccount::off_flag`]）：关掉时排队的图片请求不再发出。
     images: PixivImages,
-    /// 关掉订阅开关时置位，正在排队的图片请求不再发出；打开时清掉。
-    images_cancel: AtomicBool,
 }
 
 impl SubscriptionState {
@@ -87,6 +88,12 @@ impl SubscriptionState {
         wake.pending = true;
         wake.check_all |= check_all;
         self.signal.notify_all();
+    }
+
+    /// 停下正在联网的事：检查线程的这一轮和关注名单的读取。关掉订阅开关和退出登录都走这里。
+    fn stop_network(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
+        self.directory.cancel_all();
     }
 }
 
@@ -97,29 +104,13 @@ fn now_ms() -> i64 {
         .unwrap_or_default()
 }
 
-/// 命令测试里的订阅开关：`ShellState` 的全局快捷键句柄绑死真实运行时，模拟运行时不能装配它。
-#[cfg(test)]
-struct SubscriptionsEnabledForTest;
-
-fn enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
-    #[cfg(test)]
-    if app.try_state::<SubscriptionsEnabledForTest>().is_some() {
-        return true;
-    }
-    app.state::<ShellState>()
-        .0
-        .lock()
-        .map(|shell| shell.settings.subscriptions())
-        .unwrap_or(false)
-}
-
+/// 设置里的订阅开关已经存好：让运行时跟上。关掉时停下联网，作废还在进行的登录。
+/// 设置没写成时不要调用：运行时的开关不能比设置先变。
 pub(crate) fn synchronize_enabled<R: Runtime>(app: &AppHandle<R>, on: bool) {
     if let Some(state) = app.try_state::<SubscriptionState>() {
         state.account.set_enabled(on);
-        state.images_cancel.store(!on, Ordering::SeqCst);
         if !on {
-            state.cancel.store(true, Ordering::SeqCst);
-            state.directory.cancel_all();
+            state.stop_network();
             lock(&state.login).take();
         }
         state.poke(false);
@@ -127,7 +118,8 @@ pub(crate) fn synchronize_enabled<R: Runtime>(app: &AppHandle<R>, on: bool) {
 }
 
 /// 启动时：打开订阅记录、开始检查线程，并跟着安全模式更新托盘上的数量。
-pub fn manage<R: Runtime>(app: &AppHandle<R>) {
+/// `subscriptions_on` 是设置里存的订阅开关，只在这里同步给账号一次。
+pub fn manage<R: Runtime>(app: &AppHandle<R>, subscriptions_on: bool) {
     let dir = crate::data_dirs::app_data(app)
         .device()
         .join("subscriptions");
@@ -162,7 +154,6 @@ pub fn manage<R: Runtime>(app: &AppHandle<R>) {
         eprintln!("pixiv image cache purge remains pending: {error}");
     }
     // 凭据迁移不依赖订阅记录：数据库坏了也不能把旧明文留在磁盘。
-    let subscriptions_on = enabled(app);
     let opened_account = PixivAccount::open_with_report(&dir, subscriptions_on);
     if let Some(e) = &opened_account.temporary_cleanup_error {
         crate::run_log::warn("清理 pixiv 临时凭据失败，下次启动重试", e);
@@ -208,7 +199,6 @@ pub fn manage<R: Runtime>(app: &AppHandle<R>) {
         checking: AtomicBool::new(false),
         login: Mutex::new(None),
         images,
-        images_cancel: AtomicBool::new(!subscriptions_on),
     });
     let worker = app.clone();
     std::thread::Builder::new()
@@ -231,7 +221,7 @@ pub(crate) fn on_notice(app: &AppHandle, notice: &AppNotice) {
 fn status<R: Runtime>(app: &AppHandle<R>, state: &SubscriptionState) -> SubscriptionStatus {
     let safe = crate::library::saved_safe_mode(app);
     SubscriptionStatus {
-        enabled: enabled(app),
+        enabled: state.account.enabled(),
         login: state.account.state(),
         signing_in: state
             .login
@@ -389,6 +379,17 @@ fn require<R: Runtime>(app: &AppHandle<R>) -> Result<State<'_, SubscriptionState
     app.try_state::<SubscriptionState>().ok_or_else(unavailable)
 }
 
+/// 同 [`require`]，订阅开关关着时报已关。
+fn require_on<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<State<'_, SubscriptionState>, CommandError> {
+    let state = require(app)?;
+    if !state.account.enabled() {
+        return Err(switched_off());
+    }
+    Ok(state)
+}
+
 /// 订阅记录打不开。
 fn unavailable() -> CommandError {
     CommandError::new(
@@ -450,11 +451,7 @@ pub async fn set_subscriptions_enabled(
 /// 立即检查全部订阅（退避中仍不查）。
 #[tauri::command]
 pub async fn subscription_check_now(app: AppHandle) -> Result<(), CommandError> {
-    let state = require(&app)?;
-    if !enabled(&app) {
-        return Err(switched_off());
-    }
-    state.poke(true);
+    require_on(&app)?.poke(true);
     Ok(())
 }
 

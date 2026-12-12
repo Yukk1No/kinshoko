@@ -1,8 +1,6 @@
 //! 应用内浏览（#461）：读 pixiv 上的作品流、按名字找画师、`pximg` 协议转发 pixiv 图片，
 //! 以及把挑中的作品收进资料库。界面还没接上，现有订阅页不变。
 
-use std::sync::atomic::Ordering;
-
 use crate::blocking::command;
 use crate::command_error::CommandError;
 use kinshoko_core::library::{ImageEdit, SaveDestination, SubscriptionPage};
@@ -15,7 +13,7 @@ use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::roster::{ask_pixiv, request_epoch, source_failed};
-use super::{SubscriptionState, enabled, now_ms, publish, require};
+use super::{SubscriptionState, now_ms, publish, require};
 
 /// 作品流的一页。`next` 为空时读第一页，否则原样交回上一页给的 `next`。
 #[tauri::command]
@@ -171,12 +169,12 @@ pub async fn subscription_collect<R: Runtime>(
                     .ok_or(SourceError::Unsupported)?;
                 Ok(state
                     .images
-                    .get(path, &state.images_cancel, &state.requests, epoch)?
+                    .get(path, state.account.off_flag(), &state.requests, epoch)?
                     .bytes)
             },
             &picked,
             &now_ms,
-            &state.images_cancel,
+            state.account.off_flag(),
         )
     })
     .await;
@@ -273,7 +271,7 @@ pub fn image_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
     let Some(state) = app.try_state::<SubscriptionState>() else {
         return status(StatusCode::NOT_FOUND);
     };
-    if !enabled(app) || state.images_cancel.load(Ordering::SeqCst) {
+    if !state.account.enabled() {
         return status(StatusCode::FORBIDDEN);
     }
     let Ok(epoch) = state.account.request_epoch() else {
@@ -281,12 +279,9 @@ pub fn image_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
     };
     match state
         .images
-        .get(path, &state.images_cancel, &state.requests, epoch)
+        .get(path, state.account.off_flag(), &state.requests, epoch)
     {
-        Ok(_)
-            if state.images_cancel.load(Ordering::SeqCst)
-                || state.requests.validate(epoch).is_err() =>
-        {
+        Ok(_) if !state.account.enabled() || state.requests.validate(epoch).is_err() => {
             status(StatusCode::FORBIDDEN)
         }
         Ok(image) => Response::builder()

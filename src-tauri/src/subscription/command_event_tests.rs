@@ -74,7 +74,6 @@ fn fixture() -> Fixture {
     cache.put(IMAGE_URL, &std::fs::read(&png).unwrap()).unwrap();
     let images = PixivImages::new(pacers, cache);
     let app = mock_builder()
-        .manage(SubscriptionsEnabledForTest)
         .manage(AppNotices::<MockRuntime>::new(vec![on_notice]))
         .build(mock_context(noop_assets()))
         .unwrap();
@@ -93,7 +92,6 @@ fn fixture() -> Fixture {
         checking: AtomicBool::new(false),
         login: Mutex::new(None),
         images,
-        images_cancel: AtomicBool::new(false),
     });
     Fixture {
         app,
@@ -130,6 +128,13 @@ fn logout_does_not_commit_when_the_forget_everyone_marker_cannot_be_written() {
     tauri::async_runtime::block_on(login::logout(&fixture.handle())).unwrap();
     assert_eq!(fixture.account.state(), LoginState::LoggedOut);
     assert!(!marker.exists());
+    // 退出登录与关掉开关走同一个 `stop_network`：正在进行的检查被叫停。
+    assert!(
+        require(&fixture.handle())
+            .unwrap()
+            .cancel
+            .load(Ordering::SeqCst)
+    );
     assert_blocking_action("subscription::login::logout");
 }
 
@@ -324,4 +329,38 @@ fn the_roster_options_command_publishes_the_artist_directory_revision() {
     assert!(changed.include_manga);
     assert_blocking_action("subscription::roster::subscription_set_options");
     assert_directory_event(&events, before);
+}
+
+/// 订阅开关只认账号上的那一个：经 `synchronize_enabled` 关掉后，收图命令报已关、不收图，
+/// 状态与图片请求的取消标记都跟着它，正在进行的检查被叫停；再打开就照常收图。
+#[test]
+fn the_subscription_switch_on_the_account_gates_commands_and_status() {
+    let fixture = fixture();
+    let handle = fixture.handle();
+    let collect = || {
+        tauri::async_runtime::block_on(browse::subscription_collect(
+            fixture.handle(),
+            pixiv_work(),
+            CollectSelection::All { again: false },
+            SaveDestination {
+                library_id: fixture.library_id.clone(),
+                folder_id: None,
+            },
+        ))
+    };
+
+    synchronize_enabled(&handle, false);
+    let state = require(&handle).unwrap();
+    assert!(!status(&handle, &state).enabled);
+    assert!(state.account.off_flag().load(Ordering::SeqCst));
+    assert!(state.cancel.load(Ordering::SeqCst));
+    assert_eq!(
+        serde_json::to_value(collect().unwrap_err()).unwrap(),
+        json!({ "code": "subscriptionsOff" })
+    );
+
+    synchronize_enabled(&handle, true);
+    assert!(status(&handle, &state).enabled);
+    assert!(!state.account.off_flag().load(Ordering::SeqCst));
+    assert_eq!(collect().unwrap().collected, 1);
 }

@@ -1,91 +1,21 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { browserAvailable } from "./layoutHarness.mjs";
 import { COMBINED_RUNTIME_HTML, FIXTURE_HTML } from "./settingsRow.fixtures.mjs";
 
-function findChromium() {
-  const env = process.env.CHROME_PATH ?? process.env.EDGE_PATH;
-  if (env && existsSync(env)) return env;
-  const candidates =
-    process.platform === "win32"
-      ? [
-          "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-          "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-        ]
-      : ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"];
-  for (const candidate of candidates) {
-    if (process.platform === "win32") {
-      if (existsSync(candidate)) return candidate;
-    } else {
-      try {
-        const resolved = execFileSync("which", [candidate], {
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "ignore"],
-        }).trim();
-        if (resolved) return resolved;
-      } catch {
-        // try next candidate
-      }
-    }
-  }
-  return null;
-}
+// 量法要连续换几种窗口大小，所以走 CDP。在单独的 node 进程里跑：vitest 的 jsdom 环境换掉了全局的 WebSocket。
+// 浏览器的查找、隔离启动和关闭后的清理都在 layoutHarness.mjs 的 openCdp。
+const HARNESS = pathToFileURL(join(import.meta.dirname, "layoutHarness.mjs")).href;
 
 const CDP_RUNNER = `
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { openCdp } from ${JSON.stringify(HARNESS)};
 
 const payload = JSON.parse(readFileSync(0, "utf8"));
-const profileDir = mkdtempSync(join(tmpdir(), "kinshoko-cdp-"));
-const chrome = spawn(
-  payload.browserBin,
-  [
-    "--headless=new",
-    "--no-sandbox",
-    "--disable-gpu",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-extensions",
-    "--user-data-dir=" + profileDir,
-    "--remote-debugging-port=0",
-    "about:blank",
-  ],
-  { stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
-);
+const { send, close } = await openCdp();
 try {
-  const wsUrl = await new Promise((resolve, reject) => {
-    let stderr = "";
-    chrome.stderr.on("data", (chunk) => {
-      stderr += chunk.toString();
-      const match = stderr.match(/DevTools listening on (ws:\\/\\/\\S+)/);
-      if (match) resolve(match[1]);
-    });
-    chrome.on("exit", (code) => reject(new Error("browser exited (" + code + "): " + stderr)));
-  });
-  const port = new URL(wsUrl).port;
-  const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
-  const ws = new WebSocket(targets[0].webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.addEventListener("open", resolve);
-    ws.addEventListener("error", reject);
-  });
-  let reqId = 0;
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++reqId;
-      const onMessage = (ev) => {
-        const msg = JSON.parse(String(ev.data));
-        if (msg.id !== id) return;
-        ws.removeEventListener("message", onMessage);
-        if (msg.error) reject(new Error(msg.error.message));
-        else resolve(msg.result ?? {});
-      };
-      ws.addEventListener("message", onMessage);
-      ws.send(JSON.stringify({ id, method, params }));
-    });
   const { frameTree } = await send("Page.getFrameTree");
   await send("Page.setDocumentContent", { frameId: frameTree.frame.id, html: payload.html });
   const results = [];
@@ -238,25 +168,9 @@ try {
     });
     runtimeCombined.push(res.result.value);
   }
-  await send("Browser.close").catch(() => {});
-  ws.close();
   process.stdout.write(JSON.stringify({ viewports: results, runtimeCombined }));
 } finally {
-  if (chrome.exitCode === null) {
-    chrome.kill();
-    await new Promise((resolve) => {
-      const timer = setTimeout(resolve, 1500);
-      chrome.once("exit", () => {
-        clearTimeout(timer);
-        resolve();
-      });
-    });
-  }
-  try {
-    rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  } catch {
-    // Windows Edge helper processes can briefly hold temp profile files after exit.
-  }
+  await close();
 }
 `;
 
@@ -275,16 +189,13 @@ const VIEWPORTS = [
   { label: "1280x800 @ 100%", tag: "100", width: 1280, height: 800, narrow: false },
 ];
 
-const browserBin = findChromium();
-
-describe.skipIf(!browserBin)("settings row rendered geometry at 200% scale", () => {
+describe.runIf(browserAvailable())("settings row rendered geometry at 200% scale", () => {
   let measured = null;
 
   function getMeasurements() {
     if (measured) return measured;
     const raw = execFileSync(process.execPath, ["--input-type=module", "-e", CDP_RUNNER], {
       input: JSON.stringify({
-        browserBin,
         html: FIXTURE_HTML,
         combinedHtml: COMBINED_RUNTIME_HTML,
         viewports: VIEWPORTS,
