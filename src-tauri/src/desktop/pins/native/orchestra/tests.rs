@@ -10,6 +10,7 @@ use pin_shell::{
 };
 
 use super::*;
+use crate::desktop::pins::native::caption::Painter;
 use crate::desktop::pins::native::port::{DrawJob, RenderEvent, RenderPort};
 
 mod caption;
@@ -123,6 +124,7 @@ impl Rig {
 
     /// 渲染层把排着的事都做完并回报。
     fn finish_render(&mut self) {
+        let mut painter = Painter::default();
         loop {
             let open = std::mem::take(&mut self.o.render().open);
             if open.is_empty() {
@@ -133,7 +135,18 @@ impl Rig {
                     RCall::Load(pin, size) => RenderEvent::Loaded { pin, size },
                     RCall::Draw(job) => RenderEvent::Drawn {
                         pin: job.pin,
-                        result: Ok(()),
+                        result: Ok(if job.caption.lock {
+                            painter
+                                .paint(
+                                    &job.caption,
+                                    (job.content.width, job.content.height),
+                                    job.display_scale,
+                                    job.dark,
+                                )
+                                .and_then(|caption| caption.lock)
+                        } else {
+                            None
+                        }),
                     },
                     RCall::Detach(pin) => RenderEvent::Detached { pin },
                     RCall::Attach(_) => continue,
@@ -267,7 +280,7 @@ fn a_new_pin_is_drawn_once_its_image_arrives_then_shown() {
     o.render_event(
         RenderEvent::Drawn {
             pin: A,
-            result: Ok(()),
+            result: Ok(None),
         },
         Instant::now(),
     );

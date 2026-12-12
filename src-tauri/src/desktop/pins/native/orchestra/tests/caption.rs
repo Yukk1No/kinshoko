@@ -81,6 +81,31 @@ fn pressing_the_lock_asks_to_reveal_instead_of_dragging() {
 }
 
 #[test]
+fn the_offline_lock_uses_its_drawn_hit_target() {
+    let mut r = open_with(Look {
+        veiled: true,
+        unavailable: Some("The library is offline.\nReconnect the drive.".into()),
+        ..Look::default()
+    });
+    r.o.take_effects();
+    let c = r.o.pins[&A].drawn;
+    let lock = r.o.pins[&A].drawn_lock.unwrap();
+    let x = c.x + c.width as i32 / 2;
+    let lock_centre = c.y + lock.y + lock.height as i32 / 2;
+    let old_centre = c.y + c.height as i32 / 2;
+    assert!(lock_centre < old_centre - lock.height as i32 / 2);
+
+    r.pointer((x, old_centre), PointerEvent::Down(PointerButton::Primary));
+    assert!(r.o.take_effects().is_empty());
+    r.pointer((x, old_centre), PointerEvent::Up(PointerButton::Primary));
+    r.pointer((x, lock_centre), PointerEvent::Down(PointerButton::Primary));
+    assert!(matches!(
+        &r.o.take_effects()[..],
+        [Effect::Menu { pin, reveal: true, .. }] if pin == "marker"
+    ));
+}
+
+#[test]
 fn an_unavailable_pin_shows_a_grey_stand_in_with_the_reason() {
     let reason = "本设备没有登记这个资料库".to_owned();
     let mut r = open_with(Look {
@@ -300,7 +325,7 @@ fn a_notice_uses_the_cursors_monitor_scale_and_survives_no_device_loss() {
     r.o.render_event(
         RenderEvent::Drawn {
             pin: job.pin,
-            result: Ok(()),
+            result: Ok(None),
         },
         r.now,
     );

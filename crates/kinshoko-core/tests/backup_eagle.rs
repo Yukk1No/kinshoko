@@ -4,8 +4,13 @@
 #[path = "support/eagle.rs"]
 #[allow(dead_code)]
 mod eagle;
+#[path = "support/restore.rs"]
+mod restore_support;
+use restore_support::fresh_catalog;
 
-use kinshoko_core::backup::{BackupSources, BackupTarget, ScopeSelection, Stamp, compute_scope};
+use kinshoko_core::backup::{
+    BackupSource, BackupSources, BackupTarget, RestoreRequest, ScopeSelection, Stamp, compute_scope,
+};
 use kinshoko_core::library::{ImageEdit, ImportSource};
 use kinshoko_core::reference_groups::ReferenceGroups;
 use kinshoko_core::{Library, RegisteredLibrary};
@@ -60,8 +65,14 @@ fn an_eagle_migrated_library_round_trips_through_backup_and_restore() {
             .unwrap();
         assert!(report.complete, "{version}: {:?}", report.problems);
 
-        let restored = target
-            .restore(&report.snapshot_id, &dir.path().join("恢复"), &groups, at)
+        let restored = BackupSource::Folder(target)
+            .restore(RestoreRequest::new(
+                &report.snapshot_id,
+                &dir.path().join("恢复"),
+                &groups,
+                at,
+                &fresh_catalog(),
+            ))
             .unwrap();
         assert!(restored.check.passed(), "{version}: {:?}", restored.check);
         let copy = Library::open(&restored.libraries[0].library.root).unwrap();

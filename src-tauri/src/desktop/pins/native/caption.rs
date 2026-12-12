@@ -12,10 +12,12 @@ mod text;
 
 use std::collections::HashMap;
 
+use kinshoko_core::desktop::ScreenRect;
+
 /// 一次绘制要画的说明。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Caption {
-    /// 遮蔽着：中间一枚小圆锁（点它确认显示）。
+    /// 遮蔽着：一枚小圆锁（点它确认显示）。
     pub lock: bool,
     /// 读不到图：中间写出原因。
     pub reason: Option<String>,
@@ -36,6 +38,7 @@ pub struct Painted {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    pub lock: Option<ScreenRect>,
 }
 
 /// 一部分：预乘 RGBA8 的小图。
@@ -137,20 +140,38 @@ impl Painter {
                 self.notices.insert(k.clone(), part);
             }
         }
-        if let Some(reason) = &caption.reason {
+        let reason = caption.reason.as_ref().map(|reason| {
             let wrap = (content.0 as i64 - i64::from(px(16.0, scale))).max(1) as u32;
-            let part = &self.reasons[&(reason.clone(), wrap, key)];
-            parts.push((
-                part,
-                (w - part.width as i32) / 2,
-                (h - part.height as i32) / 2,
-            ));
-        }
+            &self.reasons[&(reason.clone(), wrap, key)]
+        });
+        let mut lock_bounds = None;
         if caption.lock {
-            let part = self
+            let side = px(28.0, scale).min(content.0.min(content.1).max(1));
+            let lock = self
                 .locks
-                .entry((key, dark))
-                .or_insert_with(|| shape::lock(px(28.0, scale), dark));
+                .entry((side, dark))
+                .or_insert_with(|| shape::lock(side, dark));
+            let gap = px(8.0, scale);
+            let mut y = (h - side as i32) / 2;
+            if let Some(reason) =
+                reason.filter(|p| p.width <= content.0 && side + gap + p.height <= content.1)
+            {
+                y = (h - (side + gap + reason.height) as i32) / 2;
+                parts.push((
+                    reason,
+                    (w - reason.width as i32) / 2,
+                    y + (side + gap) as i32,
+                ));
+            }
+            let x = (w - side as i32) / 2;
+            parts.push((lock, x, y));
+            lock_bounds = Some(ScreenRect {
+                x,
+                y,
+                width: side,
+                height: side,
+            });
+        } else if let Some(part) = reason {
             parts.push((
                 part,
                 (w - part.width as i32) / 2,
@@ -167,7 +188,7 @@ impl Painter {
                 h - bottom - part.height as i32,
             ));
         }
-        Some(compose(&parts))
+        Some(compose(&parts, lock_bounds))
     }
 
     fn typesetter(&mut self) -> &mut text::Typesetter {
@@ -176,7 +197,7 @@ impl Painter {
 }
 
 /// 各部分合成一张：大小是它们的并集。
-fn compose(parts: &[(&Part, i32, i32)]) -> Painted {
+fn compose(parts: &[(&Part, i32, i32)], lock: Option<ScreenRect>) -> Painted {
     let left = parts.iter().map(|(_, x, _)| *x).min().unwrap_or(0);
     let top = parts.iter().map(|(_, _, y)| *y).min().unwrap_or(0);
     let right = parts
@@ -198,6 +219,7 @@ fn compose(parts: &[(&Part, i32, i32)]) -> Painted {
         width: canvas.width,
         height: canvas.height,
         rgba: canvas.rgba,
+        lock,
     }
 }
 

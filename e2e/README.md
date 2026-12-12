@@ -26,7 +26,6 @@
 | `native-standalone-guard.mjs`、`native-standalone-guard.test.mjs` | 依赖 | guard 被 viewer 类脚本 import；测试 `node --test e2e/native-standalone-guard.test.mjs` |
 | `spec78-combination-preflight.mjs`、`-build.mjs`、`-known-folder.mjs`、`-fixture.mjs` | 依赖 | 由 guard 引入，不单独运行 |
 | `eagle-deletion-choice.mjs` | 依赖 | `spec78-combination-fixture.mjs` 会读取它的源码做校验，所以不能删；也可单独跑：`node e2e/eagle-deletion-choice.mjs <kinshoko.exe> <msedgedriver.exe> [tauri-driver.exe]` |
-| `image-sets-418.mjs`、`image-sets-418.fixture.mjs` | 保留（#418） | `node e2e/image-sets-418.mjs …`，参数与 `--record` 见文件头 |
 | `import-wall-perf.mjs` | 待定 | 先用 `scripts/perf/wall-fixture.mjs` 生成样本，用法见文件头 |
 | `wall-delete-perf.mjs` | 待定 | 同上，用法见文件头 |
 | `button-material.mjs` | 待定 | `node e2e/button-material.mjs <kinshoko.exe> <msedgedriver.exe> <输出目录>` |

@@ -97,49 +97,66 @@ describe("主窗口", () => {
   });
 
   it.each([
-    ["是同一个库", { kind: "moved", sourceId: "S1" }],
-    ["是另一个库", { kind: "separate" }],
-  ])("Eagle 资料库疑似搬家时先问画师（%s），确认后再迁入", async (button, choice) => {
-    backend(library, clean, { confirm_eagle_location: null });
-    render(<App />);
-    await screen.findAllByRole("img");
+    {
+      button: "是同一个库",
+      choice: { kind: "moved", sourceId: "S1" },
+      from: "\\\\?\\D:\\旧\\主库.library",
+      to: "\\\\?\\E:\\新\\主库.library",
+      shownFrom: "D:\\旧\\主库.library",
+      shownTo: "E:\\新\\主库.library",
+    },
+    {
+      button: "是另一个库",
+      choice: { kind: "separate" },
+      from: "\\\\?\\UNC\\server\\share\\旧\\主库.library",
+      to: "\\\\?\\UNC\\server\\share\\新\\主库.library",
+      shownFrom: "\\\\server\\share\\旧\\主库.library",
+      shownTo: "\\\\server\\share\\新\\主库.library",
+    },
+  ])(
+    "Eagle 资料库疑似搬家时先问画师（$button），确认后再迁入",
+    async ({ button, choice, from, to, shownFrom, shownTo }) => {
+      backend(library, clean, { confirm_eagle_location: null });
+      render(<App />);
+      await screen.findAllByRole("img");
 
-    window.__KINSHOKO_TEST_PICKS__ = ["E:\\新\\主库.library"];
-    fireEvent.click(importAction("导入文件夹…"));
-    await confirmImport();
-    await waitFor(() => expect(sent("start_import")).toHaveLength(1));
-    await push({
-      kind: "taskFinished",
-      libraryId: "L1",
-      taskId: "T1",
-      report: {
-        cancelled: false,
-        items: [],
-        fromEagle: false,
-        sealedDuplicates: false,
-        privateSummary: false,
-        trashDuplicates: false,
-        eagleMissing: 0,
-        eagleRelocations: [
-          { sourceId: "S1", from: "D:\\旧\\主库.library", to: "E:\\新\\主库.library", overlapPercent: 100 },
-        ],
-      },
-    });
+      window.__KINSHOKO_TEST_PICKS__ = [shownTo];
+      fireEvent.click(importAction("导入文件夹…"));
+      await confirmImport();
+      await waitFor(() => expect(sent("start_import")).toHaveLength(1));
+      await push({
+        kind: "taskFinished",
+        libraryId: "L1",
+        taskId: "T1",
+        report: {
+          cancelled: false,
+          items: [],
+          fromEagle: false,
+          sealedDuplicates: false,
+          privateSummary: false,
+          trashDuplicates: false,
+          eagleMissing: 0,
+          eagleRelocations: [{ sourceId: "S1", from, to, overlapPercent: 100 }],
+        },
+      });
 
-    const prompt = await screen.findByRole("alert", { name: "Eagle 库换了位置？" });
-    expect(within(prompt).getByText(/100% 的图已经从另一个位置导入过/)).toBeTruthy();
-    fireEvent.click(within(prompt).getByRole("button", { name: button }));
-    fireEvent.click(await screen.findByRole("button", { name: "开始导入" }));
-    await waitFor(() => expect(sent("start_import")).toHaveLength(2));
-    expect(sent("confirm_eagle_location")).toEqual([{ libraryId: "L1", path: "E:\\新\\主库.library", choice }]);
-    expect(sent("start_import").at(-1)).toEqual({
-      libraryId: "L1",
-      source: { paths: ["E:\\新\\主库.library"] },
-      options: { eagleDeletedContent: "skipDeleted" },
-      destination: { libraryId: "L1", folderId: null },
-    });
-    expect(screen.queryByRole("alert", { name: "Eagle 库换了位置？" })).toBeNull();
-  });
+      const prompt = await screen.findByRole("alert", { name: "Eagle 库换了位置？" });
+      expect(within(prompt).getByText(/100% 的图已经从另一个位置导入过/)).toBeTruthy();
+      expect(within(prompt).getByText("原位置：" + shownFrom)).toBeTruthy();
+      expect(within(prompt).getByText("新位置：" + shownTo)).toBeTruthy();
+      fireEvent.click(within(prompt).getByRole("button", { name: button }));
+      fireEvent.click(await screen.findByRole("button", { name: "开始导入" }));
+      await waitFor(() => expect(sent("start_import")).toHaveLength(2));
+      expect(sent("confirm_eagle_location")).toEqual([{ libraryId: "L1", path: to, choice }]);
+      expect(sent("start_import").at(-1)).toEqual({
+        libraryId: "L1",
+        source: { paths: [to] },
+        options: { eagleDeletedContent: "skipDeleted" },
+        destination: { libraryId: "L1", folderId: null },
+      });
+      expect(screen.queryByRole("alert", { name: "Eagle 库换了位置？" })).toBeNull();
+    },
+  );
 
   it("已有图库时新建图库是对话框：图片墙一直在，建好后关掉对话框并打开新图库（#442）", async () => {
     backend(library);

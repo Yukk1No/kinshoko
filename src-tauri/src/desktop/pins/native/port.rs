@@ -43,10 +43,10 @@ pub struct DrawJob {
 /// 渲染层做完了一件事。
 #[derive(Debug, Clone, PartialEq)]
 pub enum RenderEvent {
-    /// [`RenderPort::draw`] 已 Present（或失败）。同一张钉图的绘制按顺序完成。
+    /// [`RenderPort::draw`] 已 Present（或失败）。小圆锁的位置相对于内容左上角。
     Drawn {
         pin: PinId,
-        result: Result<(), String>,
+        result: Result<Option<ScreenRect>, String>,
     },
     /// [`RenderPort::load`] 要的源图已上传，之后的绘制用它。只报最近一次要的。
     Loaded { pin: PinId, size: SourceSize },

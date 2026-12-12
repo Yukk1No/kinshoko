@@ -317,9 +317,9 @@ impl HotkeyRegistrar for TauriHotkeys {
         let shortcut: Shortcut = accelerator.parse().map_err(|_| HotkeyFailure::UnknownKey)?;
         self.app
             .global_shortcut()
-            .on_shortcut(shortcut, move |app, _, event| {
+            .on_shortcut(shortcut, move |app, pressed, event| {
                 if event.state() == ShortcutState::Pressed {
-                    desktop::on_shortcut(app, action);
+                    desktop::on_shortcut(app, action, *pressed);
                 }
             })
             .map_err(|e| {

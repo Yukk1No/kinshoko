@@ -6,11 +6,15 @@ mod backup_device;
 #[path = "support/library.rs"]
 mod support_library;
 use support_library::link_dir;
+#[path = "support/restore.rs"]
+mod restore_support;
+use restore_support::fresh_catalog;
 
 use backup_device::*;
 
 use std::path::Path;
 
+use kinshoko_core::backup::{BackupSource, RestoreRequest};
 use kinshoko_core::library::ImageEdit;
 
 /// 第 0 天备份全部原图，再永久删掉主库的一张，第 1 天备份时第 0 天的清单读不了。
@@ -53,13 +57,14 @@ fn a_snapshot_survives_a_backup_that_could_not_read_its_manifest(
     mend_manifest(&manifest);
     std::fs::write(&manifest, &saved).unwrap();
 
-    let restored = target
-        .restore(
+    let restored = BackupSource::Folder(target.clone())
+        .restore(RestoreRequest::new(
             &first.snapshot_id,
             &device.dir.path().join("恢复"),
             &device.groups,
             at(2, 1),
-        )
+            &fresh_catalog(),
+        ))
         .expect("清单读不了时清理不删这份快照的原文件");
     assert_eq!(restored.check.originals.checked, 5);
 }

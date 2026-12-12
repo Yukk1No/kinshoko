@@ -33,6 +33,7 @@ mod package;
 mod prune;
 mod publish;
 mod report;
+mod request;
 mod restoring;
 mod snapshot;
 mod source;
@@ -46,7 +47,7 @@ pub use package::{
     PackageExport, PackageExportReport, PackagePreview, PackageProgress, export_backup_package,
 };
 pub use report::*;
-pub use restoring::{RestoreControl, RestoreSelection};
+pub use request::{RestoreControl, RestoreRequest, RestoreSelection};
 pub use source::{BackupSource, RestoredCopies, restored_copies};
 pub use zipped::{ZippedBackupFolder, is_zipped_backup_folder};
 

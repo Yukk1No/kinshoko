@@ -139,6 +139,7 @@ const EVENT_LISTEN_HOME = "ipc/stateEvents.ts";
 const EVENT_LISTEN_ALLOWLIST: Record<string, string> = {
   "desktop/CaptureOverlay.tsx": "窗口请求：capture-session 只发给截图窗口",
   "desktop/captureSources.ts": "窗口请求：capture-reference-request 只发给主窗口",
+  "desktop/inPageShortcut.ts": "窗口请求：in-page-shortcut-request 只发给主窗口",
 };
 
 it("后端事件的 listen 只在 stateEvents 与写了理由的白名单文件里", () => {

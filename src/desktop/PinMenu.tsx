@@ -29,7 +29,7 @@ import type { PinMenuOpen } from "../bindings/PinMenuOpen";
 import { closeDesktopMenu, desktopMenuShown, pinMenuAction, showPinNotice, type PinMenuAction } from "../ipc";
 import { useDesktopMenu } from "./desktopMirrors";
 import { pinNoticeText } from "./pinNotice";
-import { errorText } from "../ipc/commandError";
+import { describeCommandError, errorText } from "../ipc/commandError";
 
 /** 透明度子菜单的几档（百分比），与原生菜单相同。Ctrl+滚轮可以调到中间的值。 */
 export const OPACITY_STEPS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10];
@@ -102,19 +102,20 @@ export function PinMenuItems({
           {menu.canCollect ? t("collect") : t("collectNoLibrary")}
         </MenuItem>
       )}
-      {/* 资料库钉图复制钉图显示的那一块原图像素（#289）；被遮蔽时不能复制。 */}
-      <MenuItem icon={icon(Copy)} disabled={menu.veiled} onClick={() => act("copy")}>
+      <MenuItem icon={icon(Copy)} disabled={menu.copyBlocked} onClick={() => act("copy")}>
         {t("copy")}
       </MenuItem>
+      {menu.copyBlocked && !menu.veiled && <MenuTip>{describeCommandError({ code: "pinVeiledNoCopy" })}</MenuTip>}
       {!menu.capture && menu.veiled && (
         <MenuItem icon={icon(Eye)} onClick={() => act("reveal")}>
           {t("revealVeiled")}
         </MenuItem>
       )}
       <MenuSeparator />
-      <MenuItem icon={icon(ExternalLink)} onClick={() => act("openInKinshoko")}>
+      <MenuItem icon={icon(ExternalLink)} disabled={menu.copyBlocked} onClick={() => act("openInKinshoko")}>
         {t("openInKinshoko")}
       </MenuItem>
+      {menu.copyBlocked && !menu.veiled && <MenuTip>{describeCommandError({ code: "pinVeiledNoOpen" })}</MenuTip>}
       {/* 整组移动（#198）：下一次拖动时桌面上的钉图一起动，给不方便按 Alt 的笔和触摸用。 */}
       <MenuItem icon={icon(Move)} kbd="Alt" onClick={() => act("groupMove")}>
         {t("groupMove")}
@@ -173,7 +174,7 @@ export function DesktopMenuView() {
     handled.current = now.generation;
     setClosedGeneration(now.generation);
     const pin = now.menu.pin;
-    // 做不成的动作后端已写成提示；命令本身被拒（做的线程出错）时同样在钉图上说一句。
+    // 动作提示与命令错误都显示在钉图上。
     void pinMenuAction(pin, action, now.generation).then(
       (notice) => notice && tellPin(pin, pinNoticeText(notice)),
       (reason) => tellPin(pin, errorText(reason)),

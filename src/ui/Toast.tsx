@@ -4,7 +4,7 @@ import { Toast } from "@base-ui/react/toast";
 import { CircleAlert, CircleCheck, Info, X } from "kubai-icons-react/line";
 import { Tip } from "./Tip";
 
-export type ToastTone = "success" | "info" | "error";
+export type ToastTone = "success" | "info" | "alert" | "error";
 export type ToastOptions = {
   title: ReactNode;
   description?: ReactNode;
@@ -126,7 +126,7 @@ function Bridge({ children }: { children: ReactNode }) {
   return <Manager value={api}>{children}</Manager>;
 }
 
-const icons = { success: CircleCheck, info: Info, error: CircleAlert } as const;
+const icons = { success: CircleCheck, info: Info, alert: CircleAlert, error: CircleAlert } as const;
 
 function Stack() {
   const { t } = useTranslation("shell");

@@ -35,6 +35,7 @@ pub(super) enum Pending {
     Swap {
         window: ScreenRect,
         content: ScreenRect,
+        lock: Option<ScreenRect>,
     },
 }
 
@@ -89,7 +90,7 @@ impl Live {
 impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     /// 输入或应用壳改了钉图：静止位置跟着改（收起着的除外），内容用 `duration_ms` 从此刻看到的位置
     /// 过渡过去（0 为直接到；静止位置没变时不打断正在走的动画），手势延长到动画结束后
-    /// [`SETTLE_MS`]，上屏。`save` 时把这次交互改的字段写回 `pins.json`。
+    /// [`SETTLE_MS`]，上屏。`save` 时把这次交互改的字段写进桌面上的参考组。
     pub(super) fn changed(&mut self, pin: PinId, duration_ms: u32, save: Option<SaveField>) {
         let (now, at) = (self.now, self.ms(self.now));
         let live = self.pins.get_mut(&pin).expect("调用方已找到");
@@ -231,7 +232,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         }
     }
 
-    pub(super) fn drawn(&mut self, pin: PinId, result: Result<(), String>) {
+    pub(super) fn drawn(&mut self, pin: PinId, result: Result<Option<ScreenRect>, String>) {
         let (now, self_ms) = (self.now, self.ms(self.now));
         let Some(live) = self.pins.get_mut(&pin) else {
             return;
@@ -247,17 +248,20 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         else {
             return;
         };
-        if let Err(e) = result {
-            // 没画上：窗口不动，下一次更新重来。
-            live.fresh = false;
-            self.effects.push(Effect::Warn("原生钉图画不上", e));
-            if matches!(then, Then::Show) {
-                self.give_up_unshown(pin);
-            } else {
-                self.replay(pin);
+        let lock = match result {
+            Ok(lock) => lock,
+            Err(e) => {
+                // 没画上：窗口不动，下一次更新重来。
+                live.fresh = false;
+                self.effects.push(Effect::Warn("原生钉图画不上", e));
+                if matches!(then, Then::Show) {
+                    self.give_up_unshown(pin);
+                } else {
+                    self.replay(pin);
+                }
+                return;
             }
-            return;
-        }
+        };
         if live.closing {
             return;
         }
@@ -265,6 +269,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             Then::Show => {
                 live.window = Some(window);
                 live.drawn = content;
+                live.drawn_lock = lock;
                 // 出现提示框从显示出来的这一刻起渐隐（第一帧按 1 画好了）。
                 if let Some(lost) = live.restoring.take() {
                     let ms = now.saturating_duration_since(lost).as_millis();
@@ -281,11 +286,18 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 self.effects.push(Effect::Shown(key));
             }
             Then::Swap => {
-                live.pending = Some(Pending::Swap { window, content });
+                live.pending = Some(Pending::Swap {
+                    window,
+                    content,
+                    lock,
+                });
                 self.shell.swap(pin);
                 return;
             }
-            Then::Keep => live.drawn = content,
+            Then::Keep => {
+                live.drawn = content;
+                live.drawn_lock = lock;
+            }
         }
         self.replay(pin);
     }
@@ -306,10 +318,16 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let Some(live) = self.pins.get_mut(&pin) else {
             return;
         };
-        if let Some(Pending::Swap { window, content }) = live.pending {
+        if let Some(Pending::Swap {
+            window,
+            content,
+            lock,
+        }) = live.pending
+        {
             live.pending = None;
             live.window = Some(window);
             live.drawn = content;
+            live.drawn_lock = lock;
             self.replay(pin);
         }
     }

@@ -3,15 +3,18 @@
 
 #[path = "support/backup_device.rs"]
 mod backup_device;
+#[path = "support/restore.rs"]
+mod restore_support;
 
 use backup_device::*;
 
 use std::collections::BTreeSet;
 
 use kinshoko_core::Library;
-use kinshoko_core::backup::{BackupError, BackupSource, BackupTarget, target_of};
+use kinshoko_core::backup::{BackupError, BackupSource, BackupTarget, RestoreRequest, target_of};
 use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{ImportItem, ImportOutcome, ImportSource};
+use restore_support::fresh_catalog;
 
 /// 别人把备份文件夹当普通图片导入时，按哈希存放的原图不会被当散图导入（文件夹、备注、回收站都会丢），
 /// 而是指向“恢复”；同一次导入里的其它图片照常导入。
@@ -106,8 +109,14 @@ fn a_backup_folder_chosen_for_import_restores_its_latest_snapshot_with_folders()
     let found = BackupTarget::new(&target_of(&layout.join("originals")).unwrap());
     let latest = found.latest_snapshot().unwrap();
     let into = device.dir.path().join("恢复");
-    let restored = found
-        .restore(&latest.id, &into, &device.groups, at(2, 1))
+    let restored = BackupSource::Folder(found)
+        .restore(RestoreRequest::new(
+            &latest.id,
+            &into,
+            &device.groups,
+            at(2, 1),
+            &fresh_catalog(),
+        ))
         .unwrap();
     let main = restored
         .libraries
@@ -216,14 +225,27 @@ fn choosing_an_older_date_only_offers_and_restores_that_date() {
     );
 
     let into = device.dir.path().join("恢复");
+    let catalog = fresh_catalog();
     assert!(matches!(
-        source.restore(&second.snapshot_id, &into, &device.groups, at(2, 1)),
+        source.restore(RestoreRequest::new(
+            &second.snapshot_id,
+            &into,
+            &device.groups,
+            at(2, 1),
+            &catalog,
+        )),
         Err(BackupError::UnknownSnapshot)
     ));
     assert!(!into.exists());
 
     let restored = source
-        .restore(&first.snapshot_id, &into, &device.groups, at(2, 1))
+        .restore(RestoreRequest::new(
+            &first.snapshot_id,
+            &into,
+            &device.groups,
+            at(2, 1),
+            &catalog,
+        ))
         .unwrap();
     assert_eq!(restored.snapshot_id, first.snapshot_id);
     assert!(restored.check.passed());
@@ -304,10 +326,17 @@ fn a_date_with_a_missing_or_damaged_original_names_it_without_publishing_a_libra
     let chosen = layout.join("snapshots").join(&date.snapshot_id);
     let source = BackupSource::open(&chosen).unwrap();
     let into = device.dir.path().join("恢复");
+    let catalog = fresh_catalog();
     let restore = || {
         ErrorKind::from(
             source
-                .restore(&date.snapshot_id, &into, &device.groups, at(1, 1))
+                .restore(RestoreRequest::new(
+                    &date.snapshot_id,
+                    &into,
+                    &device.groups,
+                    at(1, 1),
+                    &catalog,
+                ))
                 .unwrap_err(),
         )
     };

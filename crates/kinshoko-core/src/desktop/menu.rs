@@ -70,6 +70,8 @@ pub struct PinMenu {
     pub actual_size: bool,
     /// 安全模式下被遮蔽着（资料库钉图）。
     pub veiled: bool,
+    /// 安全模式下不能复制（确认显示后仍不能复制）。
+    pub copy_blocked: bool,
     /// 能收藏：截图钉图，且已有登记的资料库。
     pub can_collect: bool,
     /// 画师点了遮蔽钉图上的小圆锁：只问“显示这张图？”（原生钉图，#285）。
@@ -78,7 +80,7 @@ pub struct PinMenu {
 
 impl PinMenu {
     /// `veiled`：钉图此刻被遮蔽；`has_library`：已有登记的资料库。
-    pub fn new(pin: &SavedPin, veiled: bool, has_library: bool) -> PinMenu {
+    pub fn new(pin: &SavedPin, veiled: bool, copy_blocked: bool, has_library: bool) -> PinMenu {
         let capture = matches!(pin.content, PinContent::Capture { .. });
         PinMenu {
             pin: pin.id.clone(),
@@ -87,6 +89,7 @@ impl PinMenu {
             locked: pin.locked,
             actual_size: (pin.placement.scale - 1.0).abs() < 1e-9,
             veiled,
+            copy_blocked,
             can_collect: capture && has_library,
             confirm_reveal: false,
         }
@@ -163,8 +166,48 @@ impl OpenInKinshoko {
 
 #[cfg(test)]
 mod tests {
-    use super::PinNotice;
-    use crate::desktop::PinError;
+    use super::{PinContent, PinMenu, PinNotice, SavedPin};
+    use crate::desktop::{PinError, PinVeils, Placement};
+
+    #[test]
+    fn locally_revealing_a_sealed_pin_does_not_allow_copy() {
+        let pin = SavedPin {
+            id: "pin".into(),
+            content: PinContent::Reference {
+                library_id: "library".into(),
+                image_id: "image".into(),
+                source_width: 1,
+                source_height: 1,
+            },
+            width: 1,
+            height: 1,
+            crop: None,
+            placement: Placement::default(),
+            opacity: 1.0,
+            locked: false,
+            member: None,
+        };
+        let mut veils = PinVeils::new(true);
+        let menu = |veils: &PinVeils, sealed| {
+            serde_json::to_value(PinMenu::new(
+                &pin,
+                veils.veiled(&pin, sealed),
+                veils.copy_blocked(&pin, sealed),
+                true,
+            ))
+            .unwrap()
+        };
+        assert_eq!(menu(&veils, Some(true))["veiled"], true);
+        assert_eq!(menu(&veils, Some(true))["copyBlocked"], true);
+        veils.reveal(&pin.id);
+        let revealed = menu(&veils, Some(true));
+        assert_eq!(revealed["veiled"], false);
+        assert_eq!(revealed["copyBlocked"], true);
+        assert_eq!(menu(&veils, None)["copyBlocked"], true);
+        assert_eq!(menu(&veils, Some(false))["copyBlocked"], false);
+        veils.set_safe_mode(false);
+        assert_eq!(menu(&veils, Some(true))["copyBlocked"], false);
+    }
 
     /// 菜单动作失败时，提示里的错误只带代码与参数，形状与 #836 前相同。
     #[test]

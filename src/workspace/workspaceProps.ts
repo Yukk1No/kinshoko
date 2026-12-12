@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import type { Section } from "../shell/Rail";
+import type { ReferenceRequest } from "../shell/useReferenceNavigation";
 import type { CaptureRequest, CaptureRequestHandled, OpenReference } from "../desktop/captureRequest";
 
 /** 工作区（LibraryWorkspace）的属性。 */
@@ -10,8 +11,7 @@ export type WorkspaceProps = {
   onCaptureRequestHandled?: CaptureRequestHandled;
   /** 截图侧栏“在图库里查看”：在查看器里打开收藏成的参考图。 */
   onOpenReference?: OpenReference;
-  /** 钉图菜单“在 Kinshoko 中打开”的参考图（#106）：在查看器里打开。 */
-  referenceRequest?: { libraryId: string; imageId: string; stamp: number } | null;
+  referenceRequest?: ReferenceRequest | null;
   /** 订阅页“在图库里查看”（#956）：后端已按当前安全模式核验过的参考图，直接在查看器里打开，不再读一次。 */
   cardRequest?: { card: WorkspaceCard; stamp: number } | null;
   section: Section;

@@ -15,6 +15,17 @@ export function isNarrow(body: number, inspector: number): boolean {
   return body > 0 && body < SIDEBAR_WIDTH.min + (inspector ? INSPECTOR_WIDTH.min : 0) + MAIN_MIN;
 }
 
+/** 查看器至少留这么宽：最窄的窗口（640）在最大缩放（200%）下，查看器原本就是这么宽，上一张 / 下一张都点得到。 */
+export const VIEWER_MIN = 96;
+
+/**
+ * 浮在主区上的详情面板画多宽。尽量不窄于 280，标题行才放得下标题与窗口按钮；
+ * 但右边让给面板之后，主区左边至少还给查看器留 VIEWER_MIN，也不比原来的宽度更窄。
+ */
+export function floatingInspectorWidth(body: number, inspector: number): number {
+  return Math.min(Math.max(inspector, Math.min(INSPECTOR_WIDTH.min, body - VIEWER_MIN)), body);
+}
+
 /** 工作区连最窄的详情面板与主区都并排放不下时，详情面板浮在主区上面，不再扣主区的宽度。 */
 export function inspectorFloats(body: number): boolean {
   return body > 0 && body < INSPECTOR_WIDTH.min + MAIN_MIN;

@@ -5,13 +5,18 @@
 #[path = "support/group_fixture.rs"]
 mod group_fixture;
 use group_fixture::save_group_with_history;
+#[path = "support/restore.rs"]
+mod restore_support;
+use restore_support::fresh_catalog;
 
 use std::io::{Read, Write};
 use std::path::Path;
 
 use image::RgbaImage;
 use kinshoko_core::Library;
-use kinshoko_core::backup::{BackupSources, BackupTarget, ScopeSelection, Stamp, compute_scope};
+use kinshoko_core::backup::{
+    BackupSource, BackupSources, BackupTarget, RestoreRequest, ScopeSelection, Stamp, compute_scope,
+};
 use kinshoko_core::desktop::{CaptureHistory, PinContent, Placement, SavedPin, Screenshot};
 use kinshoko_core::reference_groups::{GroupError, ReferenceGroup, ReferenceGroups};
 
@@ -74,13 +79,14 @@ fn a_group_capture_is_backed_up_and_restored_after_the_original_group_is_gone() 
 
     // 原参考组和它的截图都没了。
     groups.delete(&group.id).unwrap();
-    let restored = target
-        .restore(
+    let restored = BackupSource::Folder(target.clone())
+        .restore(RestoreRequest::new(
             &report.snapshot_id,
             &dir.path().join("restored"),
             &groups,
             Stamp::new(1_791_244_800_000, 0),
-        )
+            &fresh_catalog(),
+        ))
         .unwrap();
     assert!(restored.check.passed(), "往返检查：{:?}", restored.check);
     assert_eq!(restored.groups.len(), 1);

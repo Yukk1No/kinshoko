@@ -3,14 +3,19 @@
 
 #[path = "support/backup_device.rs"]
 mod backup_device;
+#[path = "support/restore.rs"]
+mod restore_support;
 
 use backup_device::*;
+use restore_support::fresh_catalog;
 
 use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use kinshoko_core::backup::{BackupError, BackupSource, PackageProgress, RestoreControl};
+use kinshoko_core::backup::{
+    BackupError, BackupSource, PackageProgress, RestoreControl, RestoreRequest,
+};
 use kinshoko_core::error_projection::ErrorKind;
 
 /// 本设备做一次备份，返回 `kinshoko-backup/` 与快照 id。
@@ -80,24 +85,19 @@ fn restoring_an_old_backup_reports_bytes_of_originals_written() {
     let backups = tempfile::tempdir().unwrap();
     let (layout, snapshot) = one_backup(&device, backups.path());
     let out = tempfile::tempdir().unwrap();
+    let catalog = fresh_catalog();
     for (name, path) in sources(&layout, out.path()) {
         let source = BackupSource::open(&path).unwrap();
         let seen: RefCell<Vec<PackageProgress>> = RefCell::new(Vec::new());
         let into = device.dir.path().join(format!("恢复-{name}"));
         let report = source
-            .restore_with(
-                &snapshot,
-                &into,
-                &device.groups,
-                at(1, 1),
-                None,
-                None,
-                &[],
-                RestoreControl {
+            .restore(RestoreRequest {
+                control: RestoreControl {
                     cancelled: &|| false,
                     progress: &|p| seen.borrow_mut().push(p),
                 },
-            )
+                ..RestoreRequest::new(&snapshot, &into, &device.groups, at(1, 1), &catalog)
+            })
             .unwrap();
         let seen = seen.into_inner();
         assert!(report.check.passed(), "{name}: {:?}", report.check);
@@ -143,6 +143,7 @@ fn cancelling_while_originals_are_written_leaves_the_device_as_before() {
     let backups = tempfile::tempdir().unwrap();
     let (layout, snapshot) = one_backup(&device, backups.path());
     let out = tempfile::tempdir().unwrap();
+    let catalog = fresh_catalog();
     for (name, path) in sources(&layout, out.path()) {
         let source = BackupSource::open(&path).unwrap();
         let groups_before = device.groups.list().unwrap().len();
@@ -150,15 +151,8 @@ fn cancelling_while_originals_are_written_leaves_the_device_as_before() {
         std::fs::create_dir_all(&into).unwrap();
         let cancel = Cell::new(false);
         let error = source
-            .restore_with(
-                &snapshot,
-                &into,
-                &device.groups,
-                at(1, 1),
-                None,
-                None,
-                &[],
-                RestoreControl {
+            .restore(RestoreRequest {
+                control: RestoreControl {
                     cancelled: &|| cancel.get(),
                     progress: &|p| {
                         if p.done_bytes > 0 {
@@ -166,7 +160,8 @@ fn cancelling_while_originals_are_written_leaves_the_device_as_before() {
                         }
                     },
                 },
-            )
+                ..RestoreRequest::new(&snapshot, &into, &device.groups, at(1, 1), &catalog)
+            })
             .unwrap_err();
         assert!(matches!(error, BackupError::Cancelled), "{name}: {error:?}");
         assert_eq!(ErrorKind::from(error), ErrorKind::RestoreCancelled);
@@ -174,19 +169,13 @@ fn cancelling_while_originals_are_written_leaves_the_device_as_before() {
         assert_eq!(device.groups.list().unwrap().len(), groups_before, "{name}");
 
         let again = source
-            .restore_with(
+            .restore(RestoreRequest::new(
                 &snapshot,
                 &into,
                 &device.groups,
                 at(1, 2),
-                None,
-                None,
-                &[],
-                RestoreControl {
-                    cancelled: &|| false,
-                    progress: &|_| {},
-                },
-            )
+                &catalog,
+            ))
             .unwrap();
         assert!(again.check.passed(), "{name}: {:?}", again.check);
     }
@@ -201,19 +190,13 @@ fn cancelling_before_anything_is_written_restores_nothing() {
     let into = device.dir.path().join("恢复");
     let error = BackupSource::open(&layout)
         .unwrap()
-        .restore_with(
-            &snapshot,
-            &into,
-            &device.groups,
-            at(1, 1),
-            None,
-            None,
-            &[],
-            RestoreControl {
+        .restore(RestoreRequest {
+            control: RestoreControl {
                 cancelled: &|| true,
                 progress: &|_| {},
             },
-        )
+            ..RestoreRequest::new(&snapshot, &into, &device.groups, at(1, 1), &fresh_catalog())
+        })
         .unwrap_err();
     assert!(matches!(error, BackupError::Cancelled), "{error:?}");
     assert!(entries(&into).is_empty(), "{:?}", entries(&into));
