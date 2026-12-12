@@ -26,7 +26,7 @@ const report: RestoreReport = {
 const restored = { settings: shellSettings(), safeMode: true, problems: [] };
 /** 偏好设置直接从备份文件里的那一段读，不另存文件。 */
 const fromBackupFile = { kind: "backupFile", path: "E:/备份.ksk", packageId: "p1" } as const;
-const settingsPreview = { fingerprint: "f1", safeMode: true, forceSrgb: false };
+const settingsPreview = { fingerprint: "f1", safeMode: true };
 
 async function chooseLocation() {
   window.__KINSHOKO_TEST_PICKS__ = ["D:/图库"];

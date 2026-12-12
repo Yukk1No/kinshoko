@@ -132,7 +132,6 @@ const backup: Translation<typeof zh> = {
   },
   settings: {
     exported: "Preferences exported.",
-    restoredSrgb: "Preferences restored. Display as sRGB takes effect after you quit from the tray and restart.",
     restored: "Preferences restored. Names, search habits and shortcuts now follow the backup.",
     problemSeparator: "; ",
     label: "Preferences backup",
@@ -151,9 +150,6 @@ const backup: Translation<typeof zh> = {
     safeModeAfter: "Safe mode after restoring: ",
     safeOn: "On",
     safeOff: "Off (adult reference images can be shown)",
-    srgbAfter: ". Display as sRGB: {{state}}, takes effect after restart.",
-    on: "on",
-    off: "off",
     replace: "Replace preferences",
     cancel: "Cancel",
     restore: "Restore…",

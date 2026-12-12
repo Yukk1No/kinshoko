@@ -85,7 +85,7 @@ function backend() {
         groups: { checked: 1, problems: [] },
       },
     },
-    preview_application_settings: { fingerprint: "f", safeMode: false, forceSrgb: true },
+    preview_application_settings: { fingerprint: "f", safeMode: false },
   });
 }
 

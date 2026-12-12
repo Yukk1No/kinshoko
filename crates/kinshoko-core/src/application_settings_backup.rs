@@ -194,7 +194,6 @@ pub enum SettingsSource {
 pub struct ApplicationSettingsPreview {
     pub fingerprint: String,
     pub safe_mode: bool,
-    pub force_srgb: bool,
 }
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -221,14 +220,13 @@ impl ApplicationSettingsBackup {
     pub fn read_file(path: &Path) -> Result<Vec<u8>, SettingsBackupError> {
         fs::read(path).map_err(SettingsBackupError::Unreadable)
     }
-    /// 偏好设置包 `bytes` 能否恢复，恢复后安全模式与“按 sRGB 显示”是什么；`fingerprint` 交给
+    /// 偏好设置包 `bytes` 能否恢复，恢复后安全模式是什么；`fingerprint` 交给
     /// [`Self::restore_checked`]，确认之后包变了就不恢复。
     pub fn inspect(bytes: &[u8]) -> Result<ApplicationSettingsPreview, SettingsBackupError> {
         let package = parse(bytes)?;
         Ok(ApplicationSettingsPreview {
             fingerprint: format!("{:x}", Sha256::digest(bytes)),
             safe_mode: package.settings.safe_mode(),
-            force_srgb: package.settings.force_srgb(),
         })
     }
     pub fn export(
