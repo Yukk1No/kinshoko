@@ -1,5 +1,6 @@
-//! Portable application configuration; no Library content or device registrations are replaced.
-//! A durable undo journal makes the catalog/settings pair recover as one configuration.
+//! 偏好设置包（GLOSSARY）：便携的偏好与统一标签目录的个人决定。恢复时只换可带走的设置，本机的
+//! 设置、资料库内容与设备登记不动。读入口只收字节，字节从哪来（单独的文件或备份文件里的一段）见
+//! [`SettingsSource`]。一份持久的回退记录让目录与设置作为一份配置一起恢复或一起回退。
 //! 失败是有类型的 [`SettingsBackupError`]，由应用壳投影成错误代码（#873）。
 use crate::error_projection::ErrorKind;
 use crate::{
@@ -11,24 +12,11 @@ use sha2::{Digest, Sha256};
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use ts_rs::TS;
 const FORMAT: &str = "kinshoko-application-settings";
 const JOURNAL: &str = "application-settings-restore.json";
-/// 偏好设置里的界面状态与本机记录，判断“改没改过偏好”时不算。
-const INTERFACE_STATE: &[&str] = &[
-    "version",
-    "inspectorWidth",
-    "inspectorOpen",
-    "wallDensity",
-    "runLog",
-    "usageLog",
-    "updateChannel",
-    "taggingModel",
-    "taggingDevice",
-    "autostart",
-];
 static RESTORE_GATE: Mutex<()> = Mutex::new(());
 
 /// 程序设置备份、读取与恢复失败的原因。交给界面时转成错误代码；`Display` 是日志里的中文说明。
@@ -148,11 +136,13 @@ impl Package {
         Ok(self.catalog.validate()?)
     }
 }
-fn read(path: &Path) -> Result<Package, SettingsBackupError> {
-    let bytes = fs::read(path).map_err(SettingsBackupError::Unreadable)?;
-    let package: Package = serde_json::from_slice(&bytes).map_err(SettingsBackupError::Invalid)?;
+fn parse(bytes: &[u8]) -> Result<Package, SettingsBackupError> {
+    let package: Package = serde_json::from_slice(bytes).map_err(SettingsBackupError::Invalid)?;
     package.validate()?;
     Ok(package)
+}
+fn read(path: &Path) -> Result<Package, SettingsBackupError> {
+    parse(&ApplicationSettingsBackup::read_file(path)?)
 }
 fn write(path: &Path, package: &Package) -> Result<(), SettingsBackupError> {
     let parent = path.parent().ok_or(SettingsBackupError::NoLocation)?;
@@ -184,6 +174,20 @@ fn recover_in_place(
     fs::remove_file(&path)?;
     Ok(true)
 }
+/// 偏好设置包的来历：单独导出的文件，或备份文件里的偏好设置段（同一格式，ADR 0019）。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export)]
+pub enum SettingsSource {
+    /// `.kinshoko-settings` 文件。
+    File { path: PathBuf },
+    /// 备份文件 `path` 里的偏好设置段；`package_id` 是打开预览时那一份。
+    BackupFile { path: PathBuf, package_id: String },
+}
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -213,11 +217,14 @@ impl ApplicationSettingsBackup {
         let mut settings = AppSettings::open(config_dir)?;
         recover_in_place(&mut settings, &mut catalog)
     }
-    pub fn inspect(path: &Path) -> Result<ApplicationSettingsPreview, SettingsBackupError> {
-        let bytes = fs::read(path).map_err(SettingsBackupError::Unreadable)?;
-        let package: Package =
-            serde_json::from_slice(&bytes).map_err(SettingsBackupError::Invalid)?;
-        package.validate()?;
+    /// 读单独导出的偏好设置文件的字节。
+    pub fn read_file(path: &Path) -> Result<Vec<u8>, SettingsBackupError> {
+        fs::read(path).map_err(SettingsBackupError::Unreadable)
+    }
+    /// 偏好设置包 `bytes` 能否恢复，恢复后安全模式与“按 sRGB 显示”是什么；`fingerprint` 交给
+    /// [`Self::restore_checked`]，确认之后包变了就不恢复。
+    pub fn inspect(bytes: &[u8]) -> Result<ApplicationSettingsPreview, SettingsBackupError> {
+        let package = parse(bytes)?;
         Ok(ApplicationSettingsPreview {
             fingerprint: format!("{:x}", Sha256::digest(bytes)),
             safe_mode: package.settings.safe_mode(),
@@ -274,40 +281,37 @@ impl ApplicationSettingsBackup {
         settings: &AppSettings,
         catalog: &TagCatalog,
     ) -> Result<bool, SettingsBackupError> {
+        // 只比可带走的设置，与恢复时替换的是同一份（`SettingsSnapshot::with_portable_from`）。
         let portable =
             |snapshot: &SettingsSnapshot| -> Result<serde_json::Value, SettingsBackupError> {
-                let mut value = serde_json::to_value(snapshot.complete_portable())
-                    .map_err(SettingsBackupError::Encode)?;
-                if let Some(map) = value.as_object_mut() {
-                    for key in INTERFACE_STATE {
-                        map.remove(*key);
-                    }
-                }
-                Ok(value)
+                serde_json::to_value(
+                    SettingsSnapshot::default().with_portable_from(&snapshot.complete_portable()),
+                )
+                .map_err(SettingsBackupError::Encode)
             };
         Ok(
             portable(&settings.snapshot())? != portable(&SettingsSnapshot::default())?
                 || catalog.settings_snapshot()?.has_personal_decisions(),
         )
     }
-    /// 用 `path` 的偏好设置包替换本机的偏好设置，这是恢复唯一的入口。`fingerprint` 是画师确认时
-    /// [`Self::inspect`] 给的指纹：文件在那之后变了就不做（[`SettingsBackupError::Changed`]）。
+    /// 用偏好设置包 `bytes` 替换统一标签目录里的个人决定与可带走的设置，本机的设置保留；这是恢复
+    /// 唯一的入口。`fingerprint` 是画师确认时 [`Self::inspect`] 给的指纹：包在那之后变了就不做
+    /// （[`SettingsBackupError::Changed`]）。
     pub fn restore_checked(
         settings: &mut AppSettings,
         catalog: &mut TagCatalog,
-        path: &Path,
+        bytes: &[u8],
         fingerprint: &str,
     ) -> Result<(), SettingsBackupError> {
         let _gate = RESTORE_GATE.lock().unwrap_or_else(|e| e.into_inner());
         recover_in_place(settings, catalog)?;
-        let bytes = fs::read(path)?;
-        if fingerprint != format!("{:x}", Sha256::digest(&bytes)) {
+        if fingerprint != format!("{:x}", Sha256::digest(bytes)) {
             return Err(SettingsBackupError::Changed);
         }
-        let mut package: Package =
-            serde_json::from_slice(&bytes).map_err(SettingsBackupError::Invalid)?;
-        package.validate()?;
-        package.settings = package.settings.complete_portable();
+        let package = parse(bytes)?;
+        let next = settings
+            .snapshot()
+            .with_portable_from(&package.settings.complete_portable());
         let prepared = catalog.prepare_settings_replacement(&package.catalog)?;
         prepared.validate()?;
         let previous = Package {
@@ -323,7 +327,7 @@ impl ApplicationSettingsBackup {
             crate::library::fault::storage("settings_restore_after_journal")?;
             catalog.replace_settings_snapshot(&prepared)?;
             crate::library::fault::storage("settings_restore_after_catalog")?;
-            settings.replace(&package.settings)?;
+            settings.replace(&next)?;
             settings_published = true;
             crate::library::fault::storage("settings_restore_after_settings")?;
             // Deleting the durable undo journal is the publication point for the whole pair.

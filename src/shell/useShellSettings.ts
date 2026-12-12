@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ApplicationSettingsRestored } from "../bindings/ApplicationSettingsRestored";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
+import type { SettingsSource } from "../bindings/SettingsSource";
 import type { SettingChange } from "../bindings/SettingChange";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { ShortcutAction } from "../bindings/ShortcutAction";
@@ -201,8 +202,8 @@ export function createShellSettings(onChange?: (view: ShellSettingsView) => void
           refresh();
         });
     },
-    /** 用备份整份替换偏好设置；失败时 reject，原因由调用方显示。 */
-    async restore(path: string, fingerprint: string) {
+    /** 用偏好设置包替换可带走的偏好；失败时 reject，原因由调用方显示。 */
+    async restore(source: SettingsSource, fingerprint: string) {
       let restored: ApplicationSettingsRestored | undefined;
       densityDraft = null;
       densityRevision += 1;
@@ -214,7 +215,7 @@ export function createShellSettings(onChange?: (view: ShellSettingsView) => void
         merge: "keep",
         replaces: true,
         quiet: true,
-        run: async () => (restored = await restoreApplicationSettings(path, fingerprint)).settings,
+        run: async () => (restored = await restoreApplicationSettings(source, fingerprint)).settings,
       });
       if (!result.ok) throw result.reason;
       return restored!;

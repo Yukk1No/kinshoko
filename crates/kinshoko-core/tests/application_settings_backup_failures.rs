@@ -13,11 +13,9 @@ fn settings_backup_failures_keep_their_codes_and_log_text() {
         (serde_json::to_value(ErrorKind::from(error)).unwrap(), text)
     }
     fn edited(path: &Path, edit: impl FnOnce(&mut Value)) -> E {
-        let mut package: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let mut package: Value = serde_json::from_slice(&read(path)).unwrap();
         edit(&mut package);
-        let changed = path.with_file_name("changed.kinshoko-settings");
-        std::fs::write(&changed, serde_json::to_vec(&package).unwrap()).unwrap();
-        ApplicationSettingsBackup::inspect(&changed).unwrap_err()
+        ApplicationSettingsBackup::inspect(&serde_json::to_vec(&package).unwrap()).unwrap_err()
     }
 
     let dir = tempfile::tempdir().unwrap();
@@ -38,7 +36,7 @@ fn settings_backup_failures_keep_their_codes_and_log_text() {
         )
     );
 
-    let error = ApplicationSettingsBackup::inspect(&path).unwrap_err();
+    let error = ApplicationSettingsBackup::read_file(&path).unwrap_err();
     assert!(matches!(error, E::Unreadable(_)));
     let (code, text) = wire(error);
     let detail = code["detail"].as_str().unwrap().to_owned();
@@ -50,8 +48,7 @@ fn settings_backup_failures_keep_their_codes_and_log_text() {
         )
     );
 
-    std::fs::write(&path, b"{").unwrap();
-    let error = ApplicationSettingsBackup::inspect(&path).unwrap_err();
+    let error = ApplicationSettingsBackup::inspect(b"{").unwrap_err();
     assert!(matches!(error, E::Invalid(_)));
     let (code, text) = wire(error);
     let detail = code["detail"].as_str().unwrap().to_owned();
@@ -103,14 +100,14 @@ fn settings_backup_failures_keep_their_codes_and_log_text() {
             "上次设置恢复尚未完成，请重启后再备份".to_owned()
         )
     );
-    let fingerprint = ApplicationSettingsBackup::inspect(&path)
+    let fingerprint = ApplicationSettingsBackup::inspect(&read(&path))
         .unwrap()
         .fingerprint;
     for error in [
         ApplicationSettingsBackup::restore_checked(
             &mut settings,
             &mut catalog,
-            &path,
+            &read(&path),
             &fingerprint,
         )
         .unwrap_err(),
@@ -132,8 +129,9 @@ fn settings_backup_failures_keep_their_codes_and_log_text() {
     }
     std::fs::remove_file(data.join("application-settings-restore.json")).unwrap();
 
-    let error = ApplicationSettingsBackup::restore_checked(&mut settings, &mut catalog, &path, "0")
-        .unwrap_err();
+    let error =
+        ApplicationSettingsBackup::restore_checked(&mut settings, &mut catalog, &read(&path), "0")
+            .unwrap_err();
     assert_eq!(
         wire(error),
         (

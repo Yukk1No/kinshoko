@@ -24,6 +24,9 @@ const report: RestoreReport = {
   },
 };
 const restored = { settings: shellSettings(), safeMode: true, problems: [] };
+/** 偏好设置直接从备份文件里的那一段读，不另存文件。 */
+const fromBackupFile = { kind: "backupFile", path: "E:/备份.ksk", packageId: "p1" } as const;
+const settingsPreview = { fingerprint: "f1", safeMode: true, forceSrgb: false };
 
 async function chooseLocation() {
   window.__KINSHOKO_TEST_PICKS__ = ["D:/图库"];
@@ -126,9 +129,9 @@ describe("从备份文件恢复", () => {
     const fake = fakeBackend.typed({
       plan_restore_names: planNames(),
       restore_backup_file: report,
-      backup_file_settings: { path: "x", fingerprint: "f" },
+      preview_application_settings: settingsPreview,
+      restore_application_settings: restored,
     });
-    fake.on("restore_application_settings", restored);
     render(<BackupFileRestore view={view({ preview: { ...view().preview, settings: false } })} onClose={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("checkbox", { name: "练习" }));
@@ -149,7 +152,8 @@ describe("从备份文件恢复", () => {
       selection: { libraries: ["A"], groups: [], names: { A: "旧电脑的场景" } },
       into: "D:/图库",
     });
-    expect(fake.calls("backup_file_settings")).toHaveLength(0);
+    expect(fake.calls("preview_application_settings")).toHaveLength(0);
+    expect(fake.calls("restore_application_settings")).toHaveLength(0);
   });
 
   it("带上图库后可以恢复；没改的名字不传，由核心按默认名", async () => {
@@ -250,7 +254,7 @@ describe("从备份文件恢复", () => {
     const fake = fakeBackend.typed({
       plan_restore_names: planNames(),
       restore_backup_file: report,
-      backup_file_settings: { path: "C:/data/p1.kinshoko-settings", fingerprint: "f1" },
+      preview_application_settings: settingsPreview,
       restore_application_settings: () => {
         attempts += 1;
         if (attempts === 1) return Promise.reject({ code: "io", detail: "设置文件被占用" });
@@ -265,17 +269,22 @@ describe("从备份文件恢复", () => {
     fireEvent.click(screen.getByRole("button", { name: "重试设置" }));
     expect(await screen.findByText("偏好设置已恢复。")).toBeTruthy();
     expect(fake.calls("restore_backup_file")).toHaveLength(1);
+    // 重试沿用第一次读到的那一份，不重新读取。
+    expect(fake.calls("preview_application_settings").map((c) => c.args)).toEqual([{ source: fromBackupFile }]);
     expect(fake.calls("restore_application_settings").map((c) => c.args)).toEqual([
-      { path: "C:/data/p1.kinshoko-settings", fingerprint: "f1" },
-      { path: "C:/data/p1.kinshoko-settings", fingerprint: "f1" },
+      { source: fromBackupFile, fingerprint: "f1" },
+      { source: fromBackupFile, fingerprint: "f1" },
     ]);
   });
 
   it("偏好设置已替换但有没生效的部分时列出来", async () => {
     fakeBackend.typed({
       plan_restore_names: planNames(),
-      backup_file_settings: { path: "C:/data/p1.kinshoko-settings", fingerprint: "f1" },
-      restore_application_settings: { ...restored, problems: [{ code: "io", detail: "开机启动写不进注册表" }] },
+      preview_application_settings: settingsPreview,
+      restore_application_settings: {
+        ...restored,
+        problems: [{ code: "libraryNamesNotRefreshed", cause: { code: "io", detail: "名称文件被占用" } }],
+      },
     });
     render(
       <BackupFileRestore
@@ -288,15 +297,14 @@ describe("从备份文件恢复", () => {
     fireEvent.click(screen.getByRole("button", { name: "恢复" }));
     expect(await screen.findByText("偏好设置已恢复。")).toBeTruthy();
     const problems = screen.getByRole("list", { name: "没有完全生效的偏好设置" });
-    expect(problems.textContent).toMatch(/开机启动写不进注册表/);
+    expect(problems.textContent).toMatch(/图库名称未刷新：.*名称文件被占用/);
   });
 
   it("本机改过偏好时默认不勾；勾上后替换前再确认，“保留本机”只恢复图库", async () => {
     const fake = fakeBackend.typed({
       plan_restore_names: planNames(),
       restore_backup_file: report,
-      backup_file_settings: { path: "C:/data/p1.kinshoko-settings", fingerprint: "f1" },
-      preview_application_settings: { fingerprint: "f1", safeMode: true, forceSrgb: false },
+      preview_application_settings: settingsPreview,
     });
     render(<BackupFileRestore view={view({ settingsDefault: false })} onClose={vi.fn()} />);
     const settings = screen.getByRole("checkbox", { name: "随这份备份恢复" });
@@ -307,10 +315,31 @@ describe("从备份文件恢复", () => {
     const confirm = await screen.findByRole("alertdialog", { name: "将替换快捷键和名称偏好" });
     expect(within(confirm).getByText(/备份里没有的名称偏好和相近规则会删除/)).toBeTruthy();
     expect(fake.calls("restore_backup_file")).toHaveLength(0);
+    expect(fake.calls("preview_application_settings").map((c) => c.args)).toEqual([{ source: fromBackupFile }]);
     fireEvent.click(within(confirm).getByRole("button", { name: "保留本机" }));
     await screen.findByText("完整");
     expect(fake.calls("restore_backup_file")).toHaveLength(1);
     expect(fake.calls("restore_application_settings")).toHaveLength(0);
+  });
+
+  it("确认替换后恢复的是确认时读到的那一份偏好设置", async () => {
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      restore_backup_file: report,
+      preview_application_settings: settingsPreview,
+      restore_application_settings: restored,
+    });
+    render(<BackupFileRestore view={view({ settingsDefault: false })} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "随这份备份恢复" }));
+    await chooseLocation();
+    await restoreWhenReady();
+    const confirm = await screen.findByRole("alertdialog", { name: "将替换快捷键和名称偏好" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "替换设置" }));
+    expect(await screen.findByText("偏好设置已恢复。")).toBeTruthy();
+    expect(fake.calls("preview_application_settings")).toHaveLength(1);
+    expect(fake.calls("restore_application_settings").map((c) => c.args)).toEqual([
+      { source: fromBackupFile, fingerprint: "f1" },
+    ]);
   });
 
   it("这份备份恢复过时先问：打开已有的副本，或另建一份", async () => {

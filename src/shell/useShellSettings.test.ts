@@ -33,7 +33,7 @@ describe("标签外观草稿", () => {
     const settings = createShellSettings();
     await settings.load();
     settings.changeTagDisplay({ high: 0.85 });
-    const restored = settings.restore("C:/backup/a.kinshoko-settings", "fixed-backup");
+    const restored = settings.restore({ kind: "file", path: "C:/backup/a.kinshoko-settings" }, "fixed-backup");
     settings.changeTagDisplay({ style: "grouped" });
     expect(settings.state().tagDraft?.style).toBe("grouped");
     await tick();

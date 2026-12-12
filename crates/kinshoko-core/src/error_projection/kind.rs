@@ -296,7 +296,6 @@ pub enum ErrorKind {
     ImportPublicationNotStarted { cause: Box<ErrorKind>, },
 
     // 恢复程序设置后没有完全生效的部分。
-    AutostartNotSynced { cause: Box<ErrorKind>, },
     SafeModeScopeIncomplete { cause: Box<ErrorKind>, },
     LibraryNamesNotRefreshed { cause: Box<ErrorKind>, },
     LibraryListNotRefreshed { cause: Box<ErrorKind>, },

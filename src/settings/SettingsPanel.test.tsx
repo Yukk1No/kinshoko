@@ -226,8 +226,11 @@ describe("偏好设置备份", () => {
     expect(fake.calls("restore_application_settings").length > 0).toBe(false);
     fireEvent.click(restore);
     expect(await screen.findByText("偏好设置已恢复。按 sRGB 显示从托盘退出并重启后生效。")).toBeTruthy();
+    expect(fake.calls("preview_application_settings")[0]?.args).toEqual({
+      source: { kind: "file", path: "C:/backup/选择.kinshoko-settings" },
+    });
     expect(fake.calls("restore_application_settings")[0]?.args).toEqual({
-      path: "C:/backup/选择.kinshoko-settings",
+      source: { kind: "file", path: "C:/backup/选择.kinshoko-settings" },
       fingerprint: "fixed-backup",
     });
   });
@@ -267,13 +270,14 @@ describe("偏好设置备份", () => {
   });
 
   it("恢复排在还没回来的保存之后，迟到的保存不回滚恢复的结果（#321）", async () => {
-    let releaseAutostart = () => {};
-    const restoredView: ShellSettingsView = { ...defaults, autostart: true, showApproxSource: true };
+    let releasePinEdge = () => {};
+    // 恢复只换可带走的偏好（钉图边缘是），开机启动这类本机设置不随恢复变。
+    const restoredView: ShellSettingsView = { ...defaults, pinEdgeContrast: false, showApproxSource: true };
     const fake = backend({
       change_setting: ({ change }) => {
-        if (change.kind !== "autostart") throw new Error(`unexpected setting change: ${change.kind}`);
+        if (change.kind !== "pinEdgeContrast") throw new Error(`unexpected setting change: ${change.kind}`);
         return new Promise<ShellSettingsView>((resolve) => {
-          releaseAutostart = () => resolve({ ...defaults, autostart: false });
+          releasePinEdge = () => resolve({ ...defaults, pinEdgeContrast: true });
         });
       },
       preview_application_settings: { fingerprint: "fixed-backup", safeMode: true, forceSrgb: false },
@@ -281,7 +285,7 @@ describe("偏好设置备份", () => {
     });
     const seen: ShellSettingsView[] = [];
     render(<SettingsPanel initialTab="general" onChange={(view) => seen.push(view)} />);
-    fireEvent.click(await screen.findByRole("switch", { name: "开机启动" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "增强钉图边缘" }));
     await tab("备份");
     fireEvent.change(await screen.findByRole("textbox", { name: "偏好设置备份文件" }), {
       target: { value: "C:/backup/a.kinshoko-settings" },
@@ -290,11 +294,11 @@ describe("偏好设置备份", () => {
     fireEvent.click(await screen.findByRole("button", { name: "替换偏好设置" }));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(fake.calls("restore_application_settings").length > 0).toBe(false);
-    releaseAutostart();
+    releasePinEdge();
     expect(await screen.findByText(/偏好设置已恢复/)).toBeTruthy();
-    expect(seen.map((view) => view.autostart)).toEqual([false, true]);
+    expect(seen.map((view) => view.pinEdgeContrast)).toEqual([true, false]);
     await tab("通用");
-    expect(screen.getByRole("switch", { name: "开机启动" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("switch", { name: "增强钉图边缘" }).getAttribute("aria-checked")).toBe("false");
   });
 });
 

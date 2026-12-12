@@ -7,7 +7,7 @@ use crate::command_error::CommandError;
 use crate::ui_text::{Text, text};
 use kinshoko_core::application_settings_backup::{
     ApplicationSettingsBackup, ApplicationSettingsPreview, ApplicationSettingsRestored,
-    SettingsBackupError,
+    SettingsBackupError, SettingsSource,
 };
 /// Export and restore both read the live shell while holding the catalog lock.
 fn with_shell_catalog<R: Runtime, T>(
@@ -73,19 +73,38 @@ pub fn has_custom_preferences<R: Runtime>(app: &AppHandle<R>) -> Result<bool, Co
     })??)
 }
 
+/// 偏好设置包的字节：单独的文件直接读；备份文件里的那一段要还是预览时那一份，大小与哈希核对过。
+/// 都只在内存里，不另存文件。
+fn package_bytes(source: &SettingsSource) -> Result<Vec<u8>, CommandError> {
+    match source {
+        SettingsSource::File { path } => Ok(ApplicationSettingsBackup::read_file(path)?),
+        SettingsSource::BackupFile { path, package_id } => {
+            crate::backup::settings_section(path, package_id)
+        }
+    }
+}
+
 #[tauri::command]
 pub(super) async fn preview_application_settings(
-    path: PathBuf,
+    source: SettingsSource,
 ) -> Result<ApplicationSettingsPreview, CommandError> {
-    blocking::command(move || Ok(ApplicationSettingsBackup::inspect(&path)?)).await
+    blocking::command(move || {
+        let bytes = package_bytes(&source)?;
+        Ok(ApplicationSettingsBackup::inspect(&bytes)?)
+    })
+    .await
 }
+/// 用 `source` 的偏好设置包替换可带走的设置与统一标签目录里的个人决定；`fingerprint` 是预览时
+/// 读到的那一份。本机的设置（开机自启、打标硬件、运行日志、更新通道等）不变，不用重新同步。
 #[tauri::command]
 pub(super) async fn restore_application_settings<R: Runtime>(
     app: AppHandle<R>,
-    path: PathBuf,
+    source: SettingsSource,
     fingerprint: String,
 ) -> Result<ApplicationSettingsRestored, CommandError> {
     blocking::command(move || {
+        // 先读好字节，读备份文件不占着切换、可见性许可与目录锁。
+        let bytes = package_bytes(&source)?;
         let state = app.state::<LibraryState>();
         let _transition = state.session.transition();
         state
@@ -94,39 +113,23 @@ pub(super) async fn restore_application_settings<R: Runtime>(
                 // Invalidate before waiting for catalog readers; keep final sends/copies excluded
                 // through the replacement and desktop reset, even when the mode stays the same.
                 permit.revoke();
-                let (view, safe, device, mut problems) =
-                    with_shell_catalog(&app, |shell, catalog| {
-                        let previous = shell.settings.clone();
-                        ApplicationSettingsBackup::restore_checked(
-                            &mut shell.settings,
-                            catalog,
-                            &path,
-                            &fingerprint,
-                        )?;
-                        crate::subscription::synchronize_enabled(
-                            &app,
-                            shell.settings.subscriptions(),
-                        );
-                        permit.replace_safe_mode(SafeMode::new(
-                            shell.settings.safe_mode(),
-                            shell.settings.safe_mode_scope(),
-                        ));
-                        shell.shortcuts.reload(&previous, &shell.settings);
-                        let mut problems = Vec::new();
-                        if let Err(error) =
-                            crate::shell::sync_autostart(&app, shell.settings.autostart())
-                        {
-                            problems.push(problem(error, |cause| ErrorKind::AutostartNotSynced {
-                                cause,
-                            }));
-                        }
-                        Ok::<_, SettingsBackupError>((
-                            shell.view(),
-                            shell.settings.safe_mode(),
-                            shell.settings.tagging_device(),
-                            problems,
-                        ))
-                    })??;
+                let (view, safe) = with_shell_catalog(&app, |shell, catalog| {
+                    let previous = shell.settings.clone();
+                    ApplicationSettingsBackup::restore_checked(
+                        &mut shell.settings,
+                        catalog,
+                        &bytes,
+                        &fingerprint,
+                    )?;
+                    crate::subscription::synchronize_enabled(&app, shell.settings.subscriptions());
+                    permit.replace_safe_mode(SafeMode::new(
+                        shell.settings.safe_mode(),
+                        shell.settings.safe_mode_scope(),
+                    ));
+                    shell.shortcuts.reload(&previous, &shell.settings);
+                    Ok::<_, SettingsBackupError>((shell.view(), shell.settings.safe_mode()))
+                })??;
+                let mut problems = Vec::new();
                 state.search().invalidate();
                 state.session.reset_workspace();
                 *lock(&state.external_vocabulary) = None;
@@ -141,16 +144,10 @@ pub(super) async fn restore_application_settings<R: Runtime>(
                         }));
                     }
                 }
-                if let Some(log) = crate::run_log::log() {
-                    log.set_enabled(view.run_log);
-                }
-                crate::tagging::apply_device_setting(&app, device);
                 publish(
                     &app,
                     AppNotice::ApplicationSettingsRestored(SafeMode::new(safe, scope)),
                 );
-                // 恢复的设置可能带来另一个更新通道（#204）。
-                crate::updater::channel_changed(&app);
                 if let Err(error) = names::refresh_labels(&app, &state) {
                     problems.push(problem(error, |cause| {
                         ErrorKind::LibraryNamesNotRefreshed { cause }

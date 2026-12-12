@@ -46,7 +46,6 @@ export default {
   importPublicationNotStarted:
     "导入已开始，但无法开始更新图库里的标签信息：{{cause}}。导入完成后，可在设置 › 标签 › 对应里重新存进图库。",
 
-  autostartNotSynced: "开机启动设置未同步：{{cause}}",
   safeModeScopeIncomplete: "安全模式范围未完全生效：{{cause}}",
   libraryNamesNotRefreshed: "图库名称未刷新：{{cause}}",
   libraryListNotRefreshed: "图库列表未刷新：{{cause}}",

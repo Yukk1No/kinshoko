@@ -65,11 +65,11 @@ it("lets an explicit restore replace an earlier choice but not a choice made aft
   const settings = createShellSettings();
   await settings.load();
   settings.changeWallDensity(300);
-  const first = settings.restore("backup", "fingerprint");
+  const first = settings.restore({ kind: "file", path: "backup" }, "fingerprint");
   replies.shift()!();
   await first;
   expect(shown(settings)).toBe(180);
-  const second = settings.restore("backup", "fingerprint");
+  const second = settings.restore({ kind: "file", path: "backup" }, "fingerprint");
   settings.changeWallDensity(330);
   await second;
   expect(shown(settings)).toBe(330);

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ApplicationSettingsRestored } from "../bindings/ApplicationSettingsRestored";
 import type { ApplicationSettingsPreview } from "../bindings/ApplicationSettingsPreview";
+import type { SettingsSource } from "../bindings/SettingsSource";
 import {
   describeCommandError,
   exportApplicationSettings,
@@ -19,8 +20,8 @@ import { errorText } from "../ipc/commandError";
 export function ApplicationSettingsBackup({
   restore: replace,
 }: {
-  /** 整份替换偏好设置，经设置页的提交模型排在之前的写入之后（#321）。 */
-  restore: (path: string, fingerprint: string) => Promise<ApplicationSettingsRestored>;
+  /** 替换可带走的偏好，经设置页的提交模型排在之前的写入之后（#321）。 */
+  restore: (source: SettingsSource, fingerprint: string) => Promise<ApplicationSettingsRestored>;
 }) {
   const { t } = useTranslation("backup", { keyPrefix: "settings" });
   const [path, setPath] = useState("");
@@ -49,7 +50,7 @@ export function ApplicationSettingsBackup({
       toast.show({ title: t("exported"), tone: "success" });
     });
   const inspectFile = async (file: string) => {
-    setPreview(await previewApplicationSettings(file));
+    setPreview(await previewApplicationSettings({ kind: "file", path: file }));
   };
   // 恢复：选好文件就读取，确认替换范围后才真正恢复。
   const pick = () =>
@@ -64,7 +65,7 @@ export function ApplicationSettingsBackup({
   const restore = () =>
     run(async () => {
       if (!preview) return;
-      const result = await replace(path.trim(), preview.fingerprint);
+      const result = await replace({ kind: "file", path: path.trim() }, preview.fingerprint);
       rememberViewerBackground(result.settings.viewerBackground ?? "mid");
       setPreview(null);
       toast.show({
