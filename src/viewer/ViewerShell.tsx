@@ -22,6 +22,7 @@ import type { ViewerStage } from "./useViewerStage";
 export function ViewerShell({
   stage: viewerStage,
   loaded,
+  grayscale = false,
   name,
   position,
   onBack,
@@ -43,6 +44,8 @@ export function ViewerShell({
    * 还不知道原始像素时给 null，外壳不报告图的位置。不在查看器层里时不用给。
    */
   loaded?: { src: string | null; settled: boolean } | null;
+  /** 黑白预览开着（图片页）：随图的位置一起告诉查看器层，飞行元素跟着黑白。 */
+  grayscale?: boolean;
   name: string | null;
   position?: { index: number; total: number };
   onBack: () => void;
@@ -88,8 +91,28 @@ export function ViewerShell({
   const known = !!loaded;
   useLayoutEffect(() => {
     if (known && viewport.width > 0)
-      onPlaced?.({ rect: { x: viewport.left + left, y: viewport.top + top, width, height }, src, settled, manual });
-  }, [known, viewport.width, viewport.left, viewport.top, left, top, width, height, src, settled, manual, onPlaced]);
+      onPlaced?.({
+        rect: { x: viewport.left + left, y: viewport.top + top, width, height },
+        src,
+        settled,
+        manual,
+        grayscale,
+      });
+  }, [
+    known,
+    viewport.width,
+    viewport.left,
+    viewport.top,
+    left,
+    top,
+    width,
+    height,
+    src,
+    settled,
+    manual,
+    grayscale,
+    onPlaced,
+  ]);
   const keyDown = (e: KeyboardEvent<HTMLElement>) => {
     // 右键菜单渲染在 portal 里，按键仍沿 React 树冒泡到这里：菜单里的按键归菜单处理。
     if (e.target instanceof Element && e.target.closest("[role='menu']")) return;

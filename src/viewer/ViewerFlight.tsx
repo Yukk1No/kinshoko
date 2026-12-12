@@ -15,6 +15,8 @@ export type ViewerPlaced = {
   settled: boolean;
   /** 画师已经缩放或平移过：图的位置由画师说了算，飞行元素不再追着它飞。 */
   manual?: boolean;
+  /** 这次查看开着黑白预览：飞行元素代替原图时也要黑白。 */
+  grayscale?: boolean;
 };
 /** 查看器的过渡阶段，写在 `.viewer[data-flight]` 上，顶栏、Dock 与底色的进退由样式接管。 */
 export type ViewerFlightAttr = "fly-in" | "land" | "fade-in" | "fade-out";
@@ -30,6 +32,7 @@ type Fly<T> = {
   radius: string;
   src: string;
   veiled: boolean;
+  grayscale: boolean;
   from: FlightRect;
   to: FlightRect | null;
   /** 看上去到位了（弹簧的 visualDuration）：顶栏与 Dock 此时进入，不等弹簧的尾巴。 */
@@ -151,6 +154,7 @@ export function useViewerFlight<T extends Openable>({
         radius: target.radius,
         src: target.thumbUrl,
         veiled: target.veiled,
+        grayscale: !!placed.current?.grayscale,
         from: target.rect,
         to: placed.current?.rect ?? null,
         inPlace: false,
@@ -178,6 +182,7 @@ export function useViewerFlight<T extends Openable>({
       radius: target.radius,
       src: (!veiled && placed.current?.src) || target.thumbUrl,
       veiled,
+      grayscale: !!placed.current?.grayscale,
       from: placed.current?.rect ?? target.rect,
       to: target.rect,
       inPlace: false,
@@ -269,13 +274,16 @@ export function useViewerFlight<T extends Openable>({
       // 打开途中画师缩放或平移：当场结束飞行，换上查看器里的图。追着新落点飞会盖出查看区，还拖着弹簧的尾巴。
       if (next.manual) return null;
       const { to, settled } = current;
+      const grayscale = !!next.grayscale;
       const same =
         to &&
         to.x === next.rect.x &&
         to.y === next.rect.y &&
         to.width === next.rect.width &&
         to.height === next.rect.height;
-      return same && settled === next.settled ? current : { ...current, to: next.rect, settled: next.settled };
+      return same && settled === next.settled && current.grayscale === grayscale
+        ? current
+        : { ...current, to: next.rect, settled: next.settled, grayscale };
     });
   }, []);
   /** 画师按返回：在宿主关上查看器之前调用，查看器才飞回卡片。 */
@@ -355,6 +363,7 @@ function ViewerFlier<T>({
     <motion.div
       className="viewer-flier"
       data-veiled={veiled}
+      data-grayscale={flight.grayscale || undefined}
       data-fading={fading || undefined}
       style={{
         left: box.x - host.x,
