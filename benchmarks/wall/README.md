@@ -1,5 +1,20 @@
 # Image wall interaction benchmark
 
+## Density preview on a large wall
+
+Run from the repository root with Node dependencies installed. Set `$browser` to a Chromium executable, `$evidence` to an existing temporary evidence directory, and `$layoutRef` to the baseline Git ref. Run the two commands in sequence. The optional ref supplies `MasonryWall.tsx` and `layout.ts` from the baseline while keeping the harness and dependencies fixed.
+
+~~~powershell
+node benchmarks/wall/density.mjs $browser $evidence $layoutRef
+node benchmarks/wall/density.mjs $browser $evidence
+~~~
+
+The production React bundle mounts 10,000 and 50,000 synthetic cards in a 1,180 × 680 CSS pixel viewport. Each run samples five scroll landings, single selections and 500-card appends at each size, then compares slider previews that keep the column count with previews that change it. `syncP50Ms` and `syncP95Ms` cover the synchronous action and React work. The scroll action is a `scrollTop` write, so its asynchronous rendering is reflected in `frameP*Ms` (time through the second animation frame) and `cardRenders`. `insetCalls` tracks geometry calculations on the 1 in 20 synthetic cards with stack edges. The sampled boxes and total heights in `geometry` can be compared across versions.
+
+This is a component benchmark using synthetic colored cards in one disposable headless browser profile per run. Thumbnail decoding, IPC and the installed application's WebView2 are outside the measurement.
+
+## Full wall benchmark
+
 ### Complete Windows interaction and cold process restarts
 
 On a pull request, include both `[wall-benchmark]` and `[wall-journey]` to run the release application on the Windows runner. The artifact contains paired JSON for an installation from before the wall performance work (`7efafa59`), the exact PR base and the PR. Each application starts with an identical restored two-library fixture. The first launch has no workspace index. Three further launches keep each variant's libraries and workspace database, close the application between measurements and start a fresh WebView profile. Variant order rotates across the three restart rounds.

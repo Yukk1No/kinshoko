@@ -1,4 +1,4 @@
-import { Profiler, useRef, useState } from "react";
+import { createRef, Profiler, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
 import { resize } from "../../test/platform";
@@ -25,6 +25,37 @@ afterEach(() => {
 });
 
 describe("共用图片墙契约：虚拟挂载、#713 节点复用、多段与缩放", () => {
+  it("keeps the wheel's pointer anchor without recalculating card geometry when the columns stay the same", () => {
+    const ref = createRef<MasonryWallHandle>();
+    const inset = vi.fn(() => 0);
+    const items = makeItems(200).map((item) => ({ ...item, height: item.width, inset }));
+    const onCommit = vi.fn();
+    render(
+      <MasonryWall
+        ref={ref}
+        items={items}
+        density={240}
+        onDensityCommit={onCommit}
+        cardAdapter={{ renderCard: ({ item, itemProps }) => <div key={item.id} {...itemProps} /> }}
+      />,
+    );
+    const wall = ref.current!.scroller()!;
+    wall.scrollTop = 1000;
+    fireEvent.scroll(wall);
+    const original = ref.current!.layout()!;
+    expect(original.columns).toBe(4);
+    inset.mockClear();
+
+    vi.useFakeTimers();
+    fireEvent.wheel(wall, { deltaY: -100, ctrlKey: true, clientX: 40, clientY: 190 });
+    expect(wall.scrollTop).toBe(925);
+    expect(ref.current!.layout()!.boxes).toEqual(original.boxes);
+    expect(inset).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(220));
+    expect(onCommit).toHaveBeenCalledWith(260);
+  });
+
   it("小幅滚动 0 次重渲染；追加一页时前缀卡片严格复用渲染结果与 DOM 节点", () => {
     const renderCardSpy = vi.fn(
       ({ item, box }: { item: MemItem; box: { x: number; y: number; w: number; h: number } }) => (

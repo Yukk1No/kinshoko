@@ -6,6 +6,7 @@ import { resolveCachedCardNode, type RenderedItemCache } from "./itemNodeCache";
 import {
   captureAnchor,
   layoutSections,
+  masonryColumns,
   mergeSectionLayouts,
   visible,
   type Layout,
@@ -228,16 +229,18 @@ export function MasonryWall<T extends WallItem>({
       }),
     [normalizedSections, bandViewportHeight],
   );
+  // Density only chooses a column count. Placement and canvas coordinates depend on the resulting columns.
+  const columns = masonryColumns({ width: size.width, target: scaledTarget, gap: scaledGap, pad: scaledPad });
   const resolvedSections = useMemo(() => {
     const result = layoutSections(
       inputs,
-      { width: size.width, target: scaledTarget, gap: scaledGap, pad: scaledPad, capRatio },
+      { width: size.width, columns, gap: scaledGap, pad: scaledPad, capRatio },
       placedRef.current,
       headerHeight,
     );
     placedRef.current = result.sections;
     return result;
-  }, [inputs, size.width, scaledTarget, scaledGap, scaledPad, capRatio, headerHeight]);
+  }, [inputs, size.width, columns, scaledGap, scaledPad, capRatio, headerHeight]);
 
   const placed = resolvedSections.sections;
   const totalHeight = resolvedSections.totalHeight;
@@ -245,6 +248,8 @@ export function MasonryWall<T extends WallItem>({
   // Every item's box in canvas coordinates, which equal scroll coordinates: the canvas starts at the top of the
   // scroller and the sections start below the header. Selection, arrow keys, anchors and mounting all use it.
   const wallLayout: Layout = useMemo(() => mergeSectionLayouts(placed, totalHeight), [placed, totalHeight]);
+  // Even with the same boxes, a wheel step still applies its pointer anchor and synchronizes the viewport.
+  const layoutUpdate = useMemo(() => ({ layout: wallLayout, scaledTarget }), [wallLayout, scaledTarget]);
 
   liveGeometryRef.current = { layout: singleSection ? wallLayout : null, ids, position };
   liveViewportRef.current = {
@@ -294,7 +299,7 @@ export function MasonryWall<T extends WallItem>({
 
   useLayoutEffect(() => {
     applyAfterLayout({
-      layout: wallLayout,
+      layout: layoutUpdate.layout,
       ids,
       itemCount: flatItems.length,
       hasMore,
@@ -308,7 +313,7 @@ export function MasonryWall<T extends WallItem>({
     });
   }, [
     applyAfterLayout,
-    wallLayout,
+    layoutUpdate,
     ids,
     flatItems.length,
     hasMore,
@@ -330,26 +335,26 @@ export function MasonryWall<T extends WallItem>({
   const lastOpenedId = interactionRef.current.lastOpened;
   const mountedSingle = useMemo(() => {
     if (!singleSection) return null;
-    const found = new Set(visible(wallLayout, mount.top, mount.bottom));
+    const found = new Set(visible(layoutUpdate.layout, mount.top, mount.bottom));
     const reflow = reflowRef.current;
     for (const id of [lastOpenedId, ...reflow.beforeReflow.keys(), ...reflow.motions.keys()]) {
       const i = id === null || reflow.trayMotion?.flights.has(id) ? undefined : position.get(id);
       if (i !== undefined) found.add(i);
     }
     return [...found].sort((a, b) => a - b);
-  }, [singleSection, wallLayout, mount, position, lastOpenedId]);
+  }, [singleSection, layoutUpdate, mount, position, lastOpenedId]);
 
   const onViewportChangeRef = useRef(onViewportChange);
   onViewportChangeRef.current = onViewportChange;
   useEffect(() => {
     onViewportChangeRef.current?.({
-      layout: wallLayout,
+      layout: layoutUpdate.layout,
       mount,
       scrollDirection: viewportRef.current.scrollDirection,
       viewportHeight: size.height,
       width: size.width,
     });
-  }, [wallLayout, mount, size.height, size.width]);
+  }, [layoutUpdate, mount, size.height, size.width]);
 
   useLayoutEffect(() => {
     renderedCache.current = nextCache;
