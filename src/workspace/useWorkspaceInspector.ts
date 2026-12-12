@@ -11,7 +11,7 @@ import {
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceCard as SourcesCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
-import { useInspectorWidth } from "../shell/InspectorResizer";
+import { useInspectorDrag } from "../shell/InspectorFrame";
 import type { BrowserCard } from "../wall/Wall";
 import { isLeafSelection } from "./localLeaves";
 import { pagesOf, stackHolding, viewedPage } from "../wall/imageSets";
@@ -178,8 +178,8 @@ export function useWorkspaceInspector({
   }, [viewing]);
   const [inspectorElement, setInspectorElement] = useState<HTMLElement | null>(null);
   // 拖动边缘时图片墙不逐帧重排，松手后重排一次（#157）。
-  const [draggedWidth, setDraggedWidth] = useState<number | null>(null);
-  const panelWidth = useInspectorWidth(draggedWidth ?? inspectorWidth);
+  const drag = useInspectorDrag(inspectorWidth);
+  const panelWidth = drag.width;
   const shownWidth = fitPanel ? fitPanel(panelWidth) : panelWidth;
   // 面板与右下角的任务卡片（挂在 body 上）共用这个宽度。
   useLayoutEffect(() => {
@@ -226,8 +226,7 @@ export function useWorkspaceInspector({
     inspectorElement,
     setInspectorElement,
     shownWidth,
-    draggedWidth,
-    setDraggedWidth,
+    drag,
     panelWidth,
     closeInspector,
     openSources,
