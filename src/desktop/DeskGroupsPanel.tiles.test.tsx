@@ -102,9 +102,7 @@ const view = (id: string): ReferenceGroupView => ({
   group: { id, name: "头发", createdAt: NOV_18, updatedAt: 0, members },
   members: members.map((m, i) => ({
     memberId: m.id,
-    ...("captureFile" in m && m.captureFile
-      ? { captureFile: m.captureFile }
-      : { libraryId: "lib-a", imageId: `img-${m.id}` }),
+    ...("captureFile" in m ? { captureFile: m.captureFile } : { libraryId: m.libraryId, imageId: m.imageId }),
     state: { kind: "available", sealed: i === 1 && id !== "g1" },
   })) as ReferenceGroupView["members"],
 });
@@ -292,6 +290,27 @@ describe("参考组面板：钉出已关闭的一张", () => {
 });
 
 describe("参考组面板：缩略图", () => {
+  it("同一张图的两个局部各自显示，点第二张只钉回第二个成员", async () => {
+    members = [0, 40].map((y, i) =>
+      member(`m${i + 1}`, {
+        imageId: "same",
+        pinned: false,
+        crop: { x: 10, y, width: 80, height: 40 },
+      }),
+    );
+    await show(lists({ favorites: [hair] }));
+    const thumbs = [...memberGroup().querySelectorAll("img")];
+    expect(thumbs.map((img) => img.style.getPropertyValue("object-view-box"))).toEqual([
+      "xywh(10% 0% 80% 50%)",
+      "xywh(10% 50% 80% 50%)",
+    ]);
+    expect(thumbs[0]!.style.width).toBe("100%");
+    expect(thumbs[0]!.style.height).toBe("50%");
+    expect(thumbs[0]!.src).toEqual(thumbs[1]!.src);
+    await pressed("钉住 第 2 张（主库）");
+    expect(ipc.repin).toHaveBeenCalledExactlyOnceWith("g1", "m2");
+  });
+
   it("封印的成员画小圆锁，找不到原图的画警示图标，都不出图", async () => {
     members = [member("m1"), member("m2"), member("m3")];
     ipc.lists.mockResolvedValue(lists({ recent: [hair] }));

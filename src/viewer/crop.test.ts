@@ -17,6 +17,15 @@ describe("拖出的选区换算成原图像素", () => {
     });
   });
 
+  it("原始像素下，每个整数边界都落在同一个像素上", () => {
+    const size = { width: 100, height: 200 };
+    const view = { left: 0, top: 0, ...size };
+    for (let y = 0; y < size.height; y++) {
+      const x = y % size.width;
+      expect(cropFromDrag({ x, y }, { x: x + 1, y: y + 1 }, view, size)).toEqual({ x, y, width: 1, height: 1 });
+    }
+  });
+
   it("反向拖也一样", () => {
     expect(cropFromDrag({ x: 160, y: 110 }, { x: 110, y: 60 }, shown, natural)).toEqual({
       x: 20,

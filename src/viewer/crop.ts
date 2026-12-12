@@ -34,9 +34,10 @@ export interface CssRect {
  * 超出原图的部分截掉。为空（没拖动、完全在图外）时为 null。
  */
 export function cropFromDrag(a: Point, b: Point, shown: Shown, natural: Size, flipped = false): Region | null {
+  // 先乘再除。整数边界先换成比例再乘回来会多出小数，向外取整就多框一个像素。
   const toImageX = (v: number) =>
-    ((flipped ? shown.left + shown.width - v : v - shown.left) / shown.width) * natural.width;
-  const toImageY = (v: number) => ((v - shown.top) / shown.height) * natural.height;
+    ((flipped ? shown.left + shown.width - v : v - shown.left) * natural.width) / shown.width;
+  const toImageY = (v: number) => ((v - shown.top) * natural.height) / shown.height;
   const clamp = (v: number, max: number) => Math.min(max, Math.max(0, v));
   const xs = [a.x, b.x].map(toImageX);
   const ys = [a.y, b.y].map(toImageY);

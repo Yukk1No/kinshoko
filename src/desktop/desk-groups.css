@@ -169,7 +169,9 @@
   outline-offset: var(--focus-inset);
 }
 .desk-group-thumb {
-  display: block;
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   box-sizing: border-box;
   width: 100%;
   aspect-ratio: 1;
@@ -189,10 +191,6 @@
   object-fit: cover;
 }
 /* 封印、缺图：小圆锁或警示图标放在正中。 */
-.desk-group-thumb:is(.is-sealed, .is-missing) {
-  display: grid;
-  place-items: center;
-}
 .desk-group-thumb.is-sealed {
   background: var(--veil);
 }
@@ -229,10 +227,12 @@
   height: var(--h-xs);
   padding: 2px;
   border: 0;
-  border-radius: var(--r-xs);
+  /* 小格子里移出按钮会盖到图心。只让右上角的扇形接住移出，其余留给缩略图。 */
+  border-radius: 0 var(--r-xs) 0 100%;
   background: transparent;
 }
 .desk-group-tile-remove-dot {
+  pointer-events: none;
   display: grid;
   place-items: center;
   width: 18px;

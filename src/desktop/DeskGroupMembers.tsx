@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "kubai-icons-react/line";
 import type { GroupMember } from "../bindings/GroupMember";
@@ -45,6 +46,25 @@ export type TileActions = {
   onRemove: (entry: Entry) => void;
 };
 
+/** 同一张原图能钉出几个局部。按钉图里的方式看，先裁切、翻转，再旋转。 */
+function memberImageStyle({ crop, sourceWidth, sourceHeight, placement }: GroupMember): CSSProperties {
+  const { flipH, flipV, rotation } = placement;
+  const transform = `rotate(${rotation * 90}deg) scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1})`;
+  if (!crop) return { transform };
+  const { x, y, width, height } = crop;
+  const side = Math.max(width, height);
+  const percent = (part: number, total: number) => `${(100 * part) / total}%`;
+  const origin = `${percent(x, sourceWidth)} ${percent(y, sourceHeight)}`;
+  const size = `${percent(width, sourceWidth)} ${percent(height, sourceHeight)}`;
+  // 让图片元素本身贴合选区。正方形里直接用 contain 会露出选区外的像素。
+  return {
+    transform,
+    width: percent(width, side),
+    height: percent(height, side),
+    objectViewBox: `xywh(${origin} ${size})`,
+  };
+}
+
 /**
  * 一张成员缩略图：单击已关闭的钉住在原位、单击钉着的提到最前；右上角 24 × 24 的“移出”留在卡内，
  * 视觉上是 18 px 的小圆盘，悬停或键盘走到时出现。
@@ -78,10 +98,12 @@ function MemberTile({ entry, groupId, libraryNames, onShow, onRemove }: { entry:
             ) : (
               <img
                 src={
+                  // 局部复用默认图片墙档位，避免放大 128 档里的一小块。
                   "libraryId" in status
-                    ? thumbnailUrl(`${status.libraryId}/${status.imageId}/128`)
+                    ? thumbnailUrl(`${status.libraryId}/${status.imageId}/${member.crop ? 384 : 128}`)
                     : captureUrl(`group/${groupId}/${status.memberId}`)
                 }
+                style={memberImageStyle(member)}
                 alt=""
                 draggable={false}
               />

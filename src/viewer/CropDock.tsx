@@ -15,9 +15,10 @@ type Props = {
   crop: Region;
   viewport: { width: number; height: number; left: number; top: number; dpr: number };
   cropTool: (id: string) => void;
+  pinning: boolean;
 };
 
-export function CropDock({ shownCropRect, crop, viewport, cropTool }: Props) {
+export function CropDock({ shownCropRect, crop, viewport, cropTool, pinning }: Props) {
   const { t } = useTranslation(["viewer", "common"]);
   return (
     <FollowDock anchor={shownCropRect} bounds={viewport} reserveBottom={DOCK_RESERVE}>
@@ -36,6 +37,7 @@ export function CropDock({ shownCropRect, crop, viewport, cropTool }: Props) {
         items={[
           {
             id: "pin",
+            disabled: pinning,
             label: t("common:image.pinPart"),
             icon: <Pin size={18} strokeWidth={1.75} trigger="parent" />,
             shortcut: "Enter",

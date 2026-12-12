@@ -47,6 +47,9 @@ export function stagePointerHandlers({
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
       if (selectable && (e.shiftKey || selecting)) {
+        // 拖动后 Enter 交给查看器，不能再次触发刚点过的工具按钮。
+        e.currentTarget.closest<HTMLElement>(".viewer")?.focus({ preventScroll: true });
+        setCrop(null);
         select.current = { id: e.pointerId, start: stagePoint(e) };
         setDragging(true);
         return;
@@ -56,8 +59,7 @@ export function stagePointerHandlers({
     onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
       const s = select.current;
       if (s && s.id === e.pointerId) {
-        const next = cropFromDrag(s.start, stagePoint(e), shown, natural, flipped);
-        if (next) setCrop(next);
+        setCrop(cropFromDrag(s.start, stagePoint(e), shown, natural, flipped));
         return;
       }
       const start = drag.current;

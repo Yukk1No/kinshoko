@@ -62,6 +62,7 @@ export function Viewer({
   const { t } = useTranslation(["viewer", "common"]);
   /** 框选局部：选区（原图像素）、是否在框选模式、拖动中的起点（舞台上的 CSS 像素）。 */
   const [crop, setCrop] = useState<Region | null>(null);
+  const [pinStatus, setPinStatus] = useState<"pending" | "pinnedPart" | "pinnedWhole" | null>(null);
   const [selecting, setSelecting] = useState(false);
   const select = useRef<{ id: number; start: Point } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -77,24 +78,20 @@ export function Viewer({
   const toast = useToast();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const activeCardRef = useRef({ libraryId, id: card.id });
-  activeCardRef.current = { libraryId, id: card.id };
-  const mountedRef = useRef(false);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
   const source = useViewerSource({ libraryId, card, mode, physicalWidth });
-  // A crop belongs to one exact source, including same-sized images（翻转与手势由舞台重置）。
-  // biome-ignore lint/correctness/useExhaustiveDependencies(libraryId): 换了图就重置
-  // biome-ignore lint/correctness/useExhaustiveDependencies(card.id): 换了图就重置
+  const detailKey = imageDetailKey(libraryId, card.id);
+  // 每次打开都是一次新的查看。A → B → A 后，第一次 A 的回报也已过期。
+  const active = useRef<{ key: string } | null>(null);
   useLayoutEffect(() => {
+    active.current = { key: detailKey };
+    setPinStatus(null);
     setCrop(null);
     setSelecting(false);
     setDragging(false);
-  }, [libraryId, card.id]);
+    return () => {
+      active.current = null;
+    };
+  }, [detailKey]);
   // 在上面的重置之后执行，只在打开时一次。
   // biome-ignore lint/correctness/useExhaustiveDependencies(startCrop): 只在打开时看一次
   useLayoutEffect(() => {
@@ -110,61 +107,51 @@ export function Viewer({
   // （被删除，或安全模式下被封印，查询返回 UnknownImage）时回到图片墙。
   // reloadKey 前进时重读；图片读取失败（换了失败的地址）也可能是这张图已不在，同样重新确认一次。
   // 换图时 lastFailure 随图归零，键也换了，不算。
-  const detailKey = imageDetailKey(libraryId, card.id);
   const detail = useBackendMirror(imageDetailMirror, detailKey, true, [reloadKey, source.lastFailure]);
   const name = detail.value?.originalName ?? null;
   useEffect(() => {
     if (detail.error === null || !isUnknownImage(detail.error)) return;
-    if (activeCardRef.current.libraryId === libraryId && activeCardRef.current.id === card.id) closeRef.current();
-  }, [detail.error, libraryId, card.id]);
+    if (active.current?.key === detailKey) closeRef.current();
+  }, [detail.error, detailKey]);
   const natural = { width: card.width, height: card.height };
   const cropRect = crop && cropOnScreen(crop, shown, natural, flipped);
-  const isCurrentCard = (target: { libraryId: string; id: string }) =>
-    mountedRef.current &&
-    activeCardRef.current.libraryId === target.libraryId &&
-    activeCardRef.current.id === target.id;
+  const report = (
+    visit: typeof active.current,
+    reason: "pinFailed" | "copyFailed" | "revealFailed",
+    error: unknown,
+  ) => {
+    if (!isUnknownImage(error)) toast.error(t(`common:image.${reason}`, { error: errorText(error) }));
+    else if (visit && active.current === visit) closeRef.current();
+  };
   /** 钉到桌面：整图（crop 为 null）或选区；钉图以它此刻在查看器里的位置为中心出现。 */
   const pin = (region: Region | null) => {
-    const target = { libraryId, id: card.id };
+    if (pinStatus === "pending") return;
+    setPinStatus("pending");
+    const visit = active.current;
     const rect: CssRect = region ? cropOnScreen(region, shown, natural, flipped) : { x: left, y: top, width, height };
-    pinReference(target.libraryId, target.id, region, toScreenRect(rect, viewport, dpr)).then(
+    pinReference(libraryId, card.id, region, toScreenRect(rect, viewport, dpr)).then(
       () => {
-        toast.show({ title: region ? t("pinnedPart") : t("pinnedWhole"), tone: "success" });
+        if (active.current !== visit) return;
+        setPinStatus(region ? "pinnedPart" : "pinnedWhole");
+        // 只收掉钉住的那个框，等待期间可能已经在框下一处。
+        if (region) setCrop((current) => (current === region ? null : current));
       },
       (e) => {
-        if (isUnknownImage(e)) {
-          if (isCurrentCard(target)) closeRef.current();
-        } else {
-          toast.error(t("common:image.pinFailed", { error: errorText(e) }));
-        }
+        if (active.current === visit) setPinStatus(null);
+        report(visit, "pinFailed", e);
       },
     );
   };
-  /** 复制图片、在资源管理器中显示（#105 的命令，#114 的查看器菜单）。 */
   const copy = () => {
-    const target = { libraryId, id: card.id };
-    copyReferenceImage(target.libraryId, target.id).then(
-      () => {
-        toast.show({ title: t("common:image.copied"), tone: "success" });
-      },
-      (e) => {
-        if (isUnknownImage(e)) {
-          if (isCurrentCard(target)) closeRef.current();
-        } else {
-          toast.error(t("common:image.copyFailed", { error: errorText(e) }));
-        }
-      },
+    const visit = active.current;
+    copyReferenceImage(libraryId, card.id).then(
+      () => toast.show({ title: t("common:image.copied"), tone: "success" }),
+      (e) => report(visit, "copyFailed", e),
     );
   };
   const reveal = () => {
-    const target = { libraryId, id: card.id };
-    revealReferenceImage(target.libraryId, target.id).catch((e) => {
-      if (isUnknownImage(e)) {
-        if (isCurrentCard(target)) closeRef.current();
-      } else {
-        toast.error(t("common:image.revealFailed", { error: errorText(e) }));
-      }
-    });
+    const visit = active.current;
+    revealReferenceImage(libraryId, card.id).catch((e) => report(visit, "revealFailed", e));
   };
   /** 钉住局部：已有选区就钉住它，否则进入框选。 */
   const pinPart = () => {
@@ -221,6 +208,7 @@ export function Viewer({
     else if (id === "pin") pin(null);
   };
   const cropTool = (id: string) => {
+    stage.current?.closest<HTMLElement>(".viewer")?.focus({ preventScroll: true });
     if (id === "pin" && crop) pin(crop);
     else if (id === "redo") {
       setCrop(null);
@@ -258,6 +246,9 @@ export function Viewer({
         />
       }
     >
+      <span className="sr-only" role="status">
+        {pinStatus && pinStatus !== "pending" && t(pinStatus)}
+      </span>
       <ViewerImages
         source={source}
         viewport={viewport}
@@ -274,7 +265,13 @@ export function Viewer({
         />
       )}
       {shownCropRect && crop && (
-        <CropDock shownCropRect={shownCropRect} crop={crop} viewport={viewport} cropTool={cropTool} />
+        <CropDock
+          shownCropRect={shownCropRect}
+          crop={crop}
+          viewport={viewport}
+          cropTool={cropTool}
+          pinning={pinStatus === "pending"}
+        />
       )}
     </ViewerShell>
   );
