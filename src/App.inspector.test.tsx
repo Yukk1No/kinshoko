@@ -72,7 +72,7 @@ describe("选择变化时", () => {
     expect(opened()).toBe(false);
   });
 
-  it("窄工作区里详情面板浮起：主区宽度不变，Esc 先收详情再收侧栏，焦点还给当前格", async () => {
+  it("窄工作区里详情面板浮起：主区宽度不变，Esc 和收起按钮都把焦点还给当前格", async () => {
     // jsdom 不排版：这里按真实布局模拟——详情面板一旦不占主区宽度（data-float），墙宽就不变。
     const widthGetter = function (this: HTMLElement) {
       if (this.classList.contains("wall")) {
@@ -120,6 +120,13 @@ describe("选择变化时", () => {
     expect(sidebar.dataset.collapsed).toBe("false");
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(sidebar.dataset.collapsed).toBe("true");
+
+    fireEvent.keyDown(card, { key: "i" });
+    const collapseAgain = within(inspector).getByRole("button", { name: "收起详情" });
+    collapseAgain.focus();
+    fireEvent.click(collapseAgain);
+    expect(opened()).toBe(false);
+    expect(document.activeElement).toBe(card);
   });
 
   it("详情面板浮起时，通知右边界让到面板左边", async () => {

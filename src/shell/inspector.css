@@ -50,20 +50,28 @@
 }
 .insp-head {
   width: calc(var(--inspector-width, 320px) - var(--sheet-gap));
+  container: inspector-header / inline-size;
   height: var(--page-topbar-h);
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
   padding: 0 8px;
   border-bottom: 1px solid var(--line);
 }
 .insp-title {
   flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
+  min-width: max-content;
+  margin-inline: 4px;
+  white-space: nowrap;
   color: var(--ink-2);
   font-weight: 500;
+}
+/* 四个按钮与分隔线占 149px（含间距）。标题空间不足时让给按钮，面板的读屏名称仍由 aside 提供。 */
+@container inspector-header (inline-size < 204px) {
+  .insp-title,
+  .insp-head .k-win-div {
+    display: none;
+  }
 }
 .insp-body {
   width: calc(var(--inspector-width, 320px) - var(--sheet-gap));

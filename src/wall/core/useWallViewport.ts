@@ -48,6 +48,11 @@ export function saveStoredAnchor(key: string, anchor: Anchor | null) {
   }
 }
 
+/** The scroll room a caller leaves past the canvas, such as for controls floating over the wall's bottom edge. */
+export function scrollRoom(el: HTMLElement): number {
+  return parseFloat(getComputedStyle(el).paddingBottom) || 0;
+}
+
 export function createViewportState(anchorStorageKey: string | null): ViewportState {
   return {
     mountWindow: null,
@@ -257,7 +262,7 @@ export function useWallViewport({
     const vp = viewportRef.current;
     const smooth = smoothWheelEnabled
       ? createSmoothWheel(el, {
-          limit: () => Math.max(0, liveViewportRef.current.totalHeight - el.clientHeight),
+          limit: () => Math.max(0, liveViewportRef.current.totalHeight + scrollRoom(el) - el.clientHeight),
         })
       : null;
     vp.smoothWheel = smooth;

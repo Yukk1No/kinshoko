@@ -102,15 +102,20 @@ export function PixivInspectorProvider({
   }, []);
   const viewerOpen = viewerOwner !== null;
   const toggle = useCallback(() => onShown(!shown), [onShown, shown]);
+  const restoreFocus = () => {
+    const body = element?.parentElement ?? null;
+    if (focusWallCard(body, { fallbackFirst: true })) return;
+    window.setTimeout(() => {
+      body?.querySelector<HTMLButtonElement>(".pw-corner-island .k-icon-btn")?.focus({ preventScroll: true });
+    }, 0);
+  };
   // 查看器开着时由它自己响应 I 与 Esc（同图片页）。
   useInspectorShortcut(toggle, (control?.disabled ?? false) || viewerOpen);
   useFloatEscape(shown && floating, () => onShown(false), {
     pane: "inspector",
     disabled: (control?.disabled ?? false) || viewerOpen,
     focusWithin: element,
-    restoreFocus: () => {
-      focusWallCard(element?.parentElement ?? null, { fallbackFirst: true });
-    },
+    restoreFocus,
   });
 
   const value = useMemo<InspectorContextValue>(
@@ -138,6 +143,7 @@ export function PixivInspectorProvider({
       drag={drag}
       onWidth={onWidth}
       onCollapse={() => onShown(false)}
+      onRestoreFocus={restoreFocus}
       // 宽度写在面板自己身上：图片页的详情面板还挂着，把宽度写在 :root 上。
       width={shownWidth}
     >

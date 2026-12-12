@@ -54,5 +54,5 @@ export function useWorkspacePanes(
     },
   ]);
 
-  return { panes, panelSlide, setSidebarElement };
+  return { panes, panelSlide, setSidebarElement, restoreInspectorFocus };
 }
