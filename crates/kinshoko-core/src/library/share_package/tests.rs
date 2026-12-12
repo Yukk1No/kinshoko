@@ -33,6 +33,83 @@ fn fixture() -> (tempfile::TempDir, Library, String) {
     (dir, library, image)
 }
 
+fn cancel_when_archive_is_readable(dir: &Path) -> Result<(), PackageError> {
+    // Wait for a readable root manifest and ZIP directory, regardless of package size.
+    if std::fs::read_dir(dir).unwrap().any(|entry| {
+        let path = entry.unwrap().path();
+        path.extension().is_some_and(|ext| ext == "partial") && PackageReader::open(&path).is_ok()
+    }) {
+        return Err(PackageError::Cancelled);
+    }
+    Ok(())
+}
+
+#[test]
+fn late_cancellation_preserves_an_existing_share_package() {
+    let (_dir, library, image) = fixture();
+    let exports = tempfile::tempdir().unwrap();
+    let out = exports.path().join("share.ksk");
+    let export = |progress: &mut dyn FnMut(ShareProgress) -> Result<(), PackageError>| {
+        library.export_share_package(
+            &out,
+            ShareExportOptions::default(),
+            None,
+            VolumeLimits::default(),
+            progress,
+        )
+    };
+    export(&mut tick).unwrap();
+    let previous = std::fs::read(&out).unwrap();
+    library
+        .edit(
+            &[image],
+            &[Edit::SetNote {
+                text: "Changed".into(),
+            }],
+        )
+        .unwrap();
+
+    let result = export(&mut |_| cancel_when_archive_is_readable(exports.path()));
+    let kept_previous = std::fs::read(&out).unwrap() == previous;
+    assert!(
+        matches!(
+            result,
+            Err(SharePackageError::Package(PackageError::Cancelled))
+        ) && kept_previous,
+        "expected cancellation and the original package, got {result:?}; previous package preserved: {kept_previous}"
+    );
+    assert_eq!(std::fs::read_dir(exports.path()).unwrap().count(), 1);
+
+    export(&mut tick).unwrap();
+    assert!(std::fs::read(&out).unwrap() != previous);
+    assert_eq!(read_share_package(&out).unwrap().image_count, 1);
+    assert_eq!(std::fs::read_dir(exports.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn late_cancellation_leaves_no_first_share_package() {
+    let (_dir, library, _) = fixture();
+    let exports = tempfile::tempdir().unwrap();
+    let out = exports.path().join("share.ksk");
+
+    let result = library.export_share_package(
+        &out,
+        ShareExportOptions::default(),
+        None,
+        VolumeLimits::default(),
+        &mut |_| cancel_when_archive_is_readable(exports.path()),
+    );
+
+    let remaining = std::fs::read_dir(exports.path()).unwrap().count();
+    assert!(
+        matches!(
+            result,
+            Err(SharePackageError::Package(PackageError::Cancelled))
+        ) && remaining == 0,
+        "expected cancellation and no files, got {result:?}; remaining entries: {remaining}"
+    );
+}
+
 #[test]
 fn share_round_trip_restores_live_images_folders_notes_links_rating_and_tags() {
     let (dir, library, image) = fixture();

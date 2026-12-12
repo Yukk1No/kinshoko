@@ -11,6 +11,30 @@ use kinshoko_core::reference_groups::ReferenceGroups;
 use kinshoko_core::{Library, RegisteredLibrary, interface_lang};
 use restore_support::fresh_catalog;
 
+const CHILD: &str = "KINSHOKO_BACKUP_NAMES_CHILD";
+
+/// 这里的用例要改写全进程唯一的界面语言，各自放进独立子进程里跑，
+/// 同一测试进程里的其他用例读到的仍是默认语言。
+fn in_own_process(test: &str, body: fn()) {
+    if std::env::var_os(CHILD).is_some() {
+        return body();
+    }
+    let module = module_path!().split_once("::").unwrap().1;
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([&format!("{module}::{test}"), "--exact", "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "isolated {test}: {}\n{stdout}\n{stderr}",
+        output.status,
+    );
+    eprint!("{stderr}");
+}
+
 fn restored_names(name: &str, lang: &str) -> Vec<String> {
     interface_lang::set(lang).unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -59,6 +83,13 @@ fn segment_units(name: &str) -> usize {
 
 #[test]
 fn collision_restores_preserve_library_prefix_and_complete_suffix() {
+    in_own_process(
+        "collision_restores_preserve_library_prefix_and_complete_suffix",
+        check_collision_restores,
+    );
+}
+
+fn check_collision_restores() {
     let name = format!("START-{}-END", "a".repeat(240));
     for lang in [interface_lang::ZH_CN, interface_lang::EN] {
         for (i, folder) in restored_names(&name, lang).iter().enumerate() {
@@ -79,6 +110,14 @@ fn collision_restores_preserve_library_prefix_and_complete_suffix() {
 #[cfg(windows)]
 #[test]
 fn windows_cjk_restore_keeps_names_that_fit_utf16() {
+    in_own_process(
+        "windows_cjk_restore_keeps_names_that_fit_utf16",
+        check_windows_cjk_restore,
+    );
+}
+
+#[cfg(windows)]
+fn check_windows_cjk_restore() {
     let name = "\u{5e93}".repeat(200);
     for lang in [interface_lang::ZH_CN, interface_lang::EN] {
         for (i, folder) in restored_names(&name, lang).iter().enumerate() {
@@ -100,7 +139,13 @@ fn windows_cjk_restore_keeps_names_that_fit_utf16() {
 
 #[test]
 fn long_library_names_restore_with_bounded_folder_names() {
-    let previous = interface_lang::current();
+    in_own_process(
+        "long_library_names_restore_with_bounded_folder_names",
+        check_long_library_names,
+    );
+}
+
+fn check_long_library_names() {
     for lang in [interface_lang::ZH_CN, interface_lang::EN] {
         interface_lang::set(lang).unwrap();
         for (case, name) in [
@@ -173,5 +218,4 @@ fn long_library_names_restore_with_bounded_folder_names() {
             }
         }
     }
-    interface_lang::set(previous).unwrap();
 }

@@ -1,5 +1,6 @@
 //! 写单文件包：同卷临时文件 → 逐条目写入 → 写根清单 → 重新打开核对 → 改名发布。
 
+use super::cleanup::remove_temporary;
 use super::{PackageError, ROOT_MANIFEST, RootManifest, damaged, sha256_hex};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -54,6 +55,7 @@ pub struct PackageWriter {
     zip: Option<ZipWriter<BufWriter<File>>>,
     temp: PathBuf,
     target: PathBuf,
+    published: bool,
     /// 已写的条目与字节数，发布前与重新打开的目录逐项核对。
     written: HashMap<String, u64>,
     force_zip64: bool,
@@ -76,6 +78,7 @@ impl PackageWriter {
             zip: Some(ZipWriter::new(BufWriter::with_capacity(CHUNK, file))),
             temp,
             target: target.to_path_buf(),
+            published: false,
             written: HashMap::new(),
             force_zip64: false,
         })
@@ -162,7 +165,16 @@ impl PackageWriter {
 
     /// 写根清单、收尾、落盘，重新打开核对每个条目都在且大小相符，再改名为 `target`（替换同名
     /// 文件）。核对或改名失败时临时文件删掉，目标位置不动。
-    pub fn publish(mut self, manifest: &RootManifest) -> Result<PathBuf, PackageError> {
+    pub fn publish(self, manifest: &RootManifest) -> Result<PathBuf, PackageError> {
+        self.publish_with_final_check(manifest, || Ok(()))
+    }
+
+    /// Run the caller's last check after verifying the archive, before replacing the destination.
+    pub(crate) fn publish_with_final_check(
+        mut self,
+        manifest: &RootManifest,
+        check: impl FnOnce() -> Result<(), PackageError>,
+    ) -> Result<PathBuf, PackageError> {
         let bytes = serde_json::to_vec_pretty(manifest).map_err(|e| damaged(e.to_string()))?;
         let options = SimpleFileOptions::default()
             .compression_method(CompressionMethod::Deflated)
@@ -181,7 +193,9 @@ impl PackageWriter {
         file.sync_all().map_err(PackageError::Write)?;
         drop(file);
         self.verify(manifest)?;
+        check()?;
         fs::rename(&self.temp, &self.target).map_err(PackageError::Write)?;
+        self.published = true;
         Ok(self.target.clone())
     }
 
@@ -205,7 +219,11 @@ impl PackageWriter {
 impl Drop for PackageWriter {
     fn drop(&mut self) {
         drop(self.zip.take());
-        let _ = fs::remove_file(&self.temp);
+        if !self.published {
+            remove_temporary("Package temporary file cleanup failed", || {
+                fs::remove_file(&self.temp)
+            });
+        }
     }
 }
 
