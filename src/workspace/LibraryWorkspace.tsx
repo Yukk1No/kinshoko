@@ -439,21 +439,20 @@ export function LibraryWorkspace({
               />
             </div>
           </main>
-          {!hidden && (
-            <WorkspaceInspector
-              inspector={inspector}
-              floating={inspectorFloating}
-              status={status}
-              safe={safe}
-              safeModeScope={safeModeScope}
-              reloadKey={reloadKey}
-              vocabularyKey={vocabularyKey}
-              clearCurrentSelection={clearCurrentSelection}
-              selectionIsCurrent={selectionIsCurrent}
-              onError={onError}
-              onInspectorWidth={onInspectorWidth}
-            />
-          )}
+          <WorkspaceInspector
+            hidden={hidden}
+            inspector={inspector}
+            floating={inspectorFloating}
+            status={status}
+            safe={safe}
+            safeModeScope={safeModeScope}
+            reloadKey={reloadKey}
+            vocabularyKey={vocabularyKey}
+            clearCurrentSelection={clearCurrentSelection}
+            selectionIsCurrent={selectionIsCurrent}
+            onError={onError}
+            onInspectorWidth={onInspectorWidth}
+          />
         </SheetDesk>
         {wallDialogs}
       </SelectionActionGate>

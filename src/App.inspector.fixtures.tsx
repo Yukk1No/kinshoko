@@ -42,6 +42,8 @@ const outside = card("out", source("L1", "e1"), source("L2", "e2"));
 
 type OverridableCommand =
   | "change_setting"
+  | "edit"
+  | "image"
   | "shell_settings"
   | "workspace_browse"
   | "workspace_resolve"
@@ -88,6 +90,8 @@ export function backend(override: Override = {}, shown = true) {
           ? card("out2", source("L1", "f1"))
           : outside,
     image: (args) => {
+      const custom = override.image?.(args);
+      if (custom !== undefined) return custom;
       state.reads.push(args.imageId);
       return {
         id: args.imageId,
@@ -118,6 +122,10 @@ export function backend(override: Override = {}, shown = true) {
     app_info: { productName: "Kinshoko", version: "1" },
     current_library: null,
   });
+  if (override.edit) {
+    const custom = override.edit;
+    backend.on("edit", async (args) => (await custom(args)) ?? []);
+  }
   if (override.shell_settings) {
     const custom = override.shell_settings;
     backend.on("shell_settings", async (args) => {
