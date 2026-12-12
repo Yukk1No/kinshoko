@@ -13,7 +13,9 @@ use legacy_tag_groups::insert_tag_group;
 use backup_content::*;
 
 use kinshoko_core::Library;
-use kinshoko_core::backup::{BackupSources, BackupTarget, ScopeSelection, compute_scope};
+use kinshoko_core::backup::{
+    BackupSource, BackupSources, BackupTarget, RestoreRequest, ScopeSelection, compute_scope,
+};
 use kinshoko_core::library::{ContentRating, ImageEdit};
 use kinshoko_core::library::{LocalizedName, TagAlias, TagEdit, TagNamespace, TagRef};
 use kinshoko_core::reference_groups::ReferenceGroups;
@@ -133,15 +135,16 @@ fn independent_content_restore_keeps_existing_app_preferences_and_shared_groups(
         .unwrap();
     assert!(saved.complete);
     let destination_groups = ReferenceGroups::open(&temp.path().join("target-groups")).unwrap();
-    let first = backup
-        .restore(
+    let mut target_app = TagCatalog::open(&temp.path().join("target-app")).unwrap();
+    let first = BackupSource::Folder(backup.clone())
+        .restore(RestoreRequest::new(
             &saved.snapshot_id,
             &temp.path().join("first-restore"),
             &destination_groups,
             at(2),
-        )
+            &target_app.inspect().unwrap(),
+        ))
         .unwrap();
-    let mut target_app = TagCatalog::open(&temp.path().join("target-app")).unwrap();
     for restored in &first.libraries {
         let copy = Library::open(&restored.library.root).unwrap();
         target_app.synchronize(&copy).unwrap();
@@ -189,13 +192,14 @@ fn independent_content_restore_keeps_existing_app_preferences_and_shared_groups(
     let before_approx = target_app.approx_decisions().unwrap();
     let before_migrations = target_app.approx_migrations().unwrap();
     let before_groups = target_app.group_definitions().unwrap();
-    let second = backup
-        .restore(
+    let second = BackupSource::Folder(backup.clone())
+        .restore(RestoreRequest::new(
             &saved.snapshot_id,
             &temp.path().join("second-restore"),
             &destination_groups,
             at(3),
-        )
+            &target_app.inspect().unwrap(),
+        ))
         .unwrap();
     assert!(second.check.passed(), "{:?}", second.check);
     for restored in &second.libraries {
@@ -298,7 +302,17 @@ fn content_restore_fault_child() {
     let backup = BackupTarget::new(&root.join("backup"));
     let groups = ReferenceGroups::open(&root.join("target-groups")).unwrap();
     let snapshot = backup.snapshots().unwrap()[0].id.clone();
-    let result = backup.restore(&snapshot, &root.join("restored"), &groups, at(2));
+    let catalog = TagCatalog::open(&root.join("existing-app"))
+        .unwrap()
+        .inspect()
+        .unwrap();
+    let result = BackupSource::Folder(backup).restore(RestoreRequest::new(
+        &snapshot,
+        &root.join("restored"),
+        &groups,
+        at(2),
+        &catalog,
+    ));
     if std::env::var("KINSHOKO_FAULT_ACTION").as_deref() == Ok("error") {
         assert!(result.is_err());
     } else {
@@ -414,13 +428,14 @@ fn interrupted_and_failed_publication_rolls_back_only_its_batch_then_can_retry()
                     .name,
                 "保持旧设置"
             );
-            let retry = backup
-                .restore(
+            let retry = BackupSource::Folder(backup.clone())
+                .restore(RestoreRequest::new(
                     &saved.snapshot_id,
                     &temp.path().join("restored"),
                     &groups,
                     at(3),
-                )
+                    &existing_app.inspect().unwrap(),
+                ))
                 .unwrap();
             assert!(retry.check.passed(), "{point}/{action}: {:?}", retry.check);
             assert_eq!(retry.libraries.len(), 2);
@@ -483,17 +498,18 @@ fn older_content_snapshot_cannot_replay_legacy_program_settings() {
             &mut |_| {},
         )
         .unwrap();
-    let restored = backup
-        .restore(
+    let mut app = TagCatalog::open(&temp.path().join("target-app")).unwrap();
+    let restored = BackupSource::Folder(backup.clone())
+        .restore(RestoreRequest::new(
             &saved.snapshot_id,
             &temp.path().join("restored"),
             &groups,
             at(2),
-        )
+            &app.inspect().unwrap(),
+        ))
         .unwrap();
     assert!(restored.check.passed(), "{:?}", restored.check);
     let copy = Library::open(&restored.libraries[0].library.root).unwrap();
-    let mut app = TagCatalog::open(&temp.path().join("target-app")).unwrap();
     let existing_group = app.create_group("当前程序分组", None).unwrap();
     app.synchronize(&copy).unwrap();
     assert_eq!(
