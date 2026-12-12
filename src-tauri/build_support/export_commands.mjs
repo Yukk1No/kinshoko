@@ -5,7 +5,6 @@ import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { registeredCommands } from "../../scripts/check-command-names.mjs";
 import { camel, fields, property, wireType } from "./command_types.mjs";
-import { errorMetadata } from "./error_metadata.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../..");
@@ -110,7 +109,6 @@ const shellTypes = Object.entries(local).map(([name, path]) => {
 });
 write("shellTypes", [...shellImports].sort().map(importType).join("") + "\n" + shellTypes.join(""));
 write("client", read(join(here, "command_client.ts.in")));
-write("errorMetadata", errorMetadata(read(join(root, "crates/kinshoko-core/src/error_projection/family.rs"))));
 
 const keys = [...domains.keys()].sort();
 for (const key of keys) {

@@ -19,21 +19,10 @@ fn export_bindings_command_contract() {
 }
 
 #[test]
-fn recovery_policy_preserves_stored_error_codes() {
+fn stored_error_codes_keep_their_wire_shape() {
     let old = serde_json::json!({"code": "subscriptionSource", "reason": {"code": "status", "status": 429}});
     let kind: ErrorKind = serde_json::from_value(old.clone()).unwrap();
-    assert_eq!(
-        kind.metadata(),
-        ErrorMetadata {
-            family: ErrorFamily::RateLimited,
-            retryable: true,
-        }
-    );
     assert_eq!(serde_json::to_value(kind).unwrap(), old);
-    let partial = ErrorKind::ClipboardPartlyWritten {
-        detail: String::new(),
-    };
-    assert!(!partial.metadata().retryable);
 }
 
 fn fixtures() -> Value {
