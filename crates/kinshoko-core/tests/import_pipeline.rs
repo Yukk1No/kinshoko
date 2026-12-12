@@ -269,7 +269,7 @@ fn import_pre_renders_grid_thumbnails_identical_to_on_demand_ones() {
     assert!(cached_file_count(&pack) < 16);
     let cards = browse(&library);
     assert_eq!(cards.len(), 16);
-    let read = || {
+    let read = |library: &Library| {
         cards
             .iter()
             .map(|c| {
@@ -282,10 +282,13 @@ fn import_pre_renders_grid_thumbnails_identical_to_on_demand_ones() {
             .collect::<Vec<_>>()
     };
     let before = probe::renders();
-    let precomputed = read();
+    let precomputed = read(&library);
     assert_eq!(probe::renders(), before);
+    // 缩略图连读会短暂持有缓存索引。先关库释放它，再模拟无缓存重开。
+    drop(library);
     std::fs::remove_dir_all(&cache).unwrap();
-    assert_eq!(read(), precomputed);
+    let reopened = Library::open(&root).unwrap();
+    assert_eq!(read(&reopened), precomputed);
     assert_eq!(probe::renders() - before, 16);
 }
 
