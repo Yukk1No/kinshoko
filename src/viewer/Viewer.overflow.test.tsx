@@ -68,6 +68,16 @@ describe("Viewer Dock overflow", () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it("画面低到工具条会挡住中心时，只留更多入口，钉图仍可用", async () => {
+    narrowStage(256);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(76);
+    render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
+    expect(screen.queryByRole("button", { name: /^适应窗口/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^钉住整图/ }));
+    await waitFor(() => expect(pins()).toHaveLength(1));
+  });
+
   it("announces the active view mode and checked tools in the overflow", async () => {
     narrowStage(92);
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);

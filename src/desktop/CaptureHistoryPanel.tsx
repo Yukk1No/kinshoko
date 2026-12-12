@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -33,7 +34,7 @@ import { CaptureDock, CaptureMenu, type CaptureMenuActions, type CaptureMenuTarg
 import { CapturePreview } from "./CapturePreview";
 import type { CaptureRequest, CaptureRequestHandled, OpenReference } from "./captureRequest";
 import { CaptureTile, type CaptureTileHandlers } from "./CaptureTile";
-import { useFocusAfter } from "./deskFocus";
+import { type FocusPick, useFocusAfter } from "./deskFocus";
 import { retryCaptureHistory, useCaptureHistory } from "./desktopMirrors";
 import { tileOpen, useCaptureActions } from "./useCaptureActions";
 import { useCaptureCollect } from "./useCaptureCollect";
@@ -56,10 +57,12 @@ export function CaptureHistoryPanel({
   request,
   onRequestHandled,
   onOpenReference,
+  preview,
 }: {
   request?: CaptureRequest | null;
   onRequestHandled?: CaptureRequestHandled;
   onOpenReference?: OpenReference;
+  preview?: { host: HTMLElement | null; id: string | null; onChange: (id: string | null) => void };
 }) {
   const { t } = useTranslation("desktop", { keyPrefix: "history" });
   const toast = useToast();
@@ -76,7 +79,14 @@ export function CaptureHistoryPanel({
   const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
   const thumbPx = Math.ceil((width > GALLERY_PADDING ? width - GALLERY_PADDING : FALLBACK_CARD) * dpr);
 
-  const focusAfter = useFocusAfter(rootRef);
+  const restoreFocus = useFocusAfter(rootRef);
+  // 返回、删除和撤销共用落点。收起侧栏后，卡片和空态都不能接收焦点。
+  const focusAfter = (pick: FocusPick) =>
+    restoreFocus(
+      (pane) =>
+        pane.ownerDocument.querySelector<HTMLElement>('.rail [data-section="captures"][aria-expanded="false"]') ??
+        pick(pane),
+    );
   const actions = useCaptureActions(entries, focusAfter);
   const collecting = useCaptureCollect(entries);
 
@@ -91,7 +101,7 @@ export function CaptureHistoryPanel({
     setSelection((s) => ({ model: s.model, selected: new Set(failed.filter((id) => s.selected.has(id))) }));
 
   const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
-  const [previewId, setPreviewId] = useState<string | null>(null);
+  const { id: previewId, onChange: changePreview } = preview ?? {};
   /** Space 打开 / 收起大图之后那一下按钮的键盘点击不算钉住（焦点回到卡片时 Space 松开会点到它）。 */
   const swallowKeyClick = useRef(false);
   const [flash, setFlash] = useState<string | null>(null);
@@ -131,7 +141,7 @@ export function CaptureHistoryPanel({
   const togglePreview = (id: string | null) => {
     swallowKeyClick.current = true;
     if (id === null && previewId) focusAfter(tileOpen(previewId));
-    setPreviewId(id);
+    changePreview?.(id);
   };
 
   const handlers: CaptureTileHandlers = {
@@ -281,7 +291,9 @@ export function CaptureHistoryPanel({
 
   const previewed = previewId ? entry(previewId) : null;
   // 大图里的那张删掉了（这里删的或别处删的）：收起大图。
-  if (previewId && entries && !previewed) setPreviewId(null);
+  useLayoutEffect(() => {
+    if (previewId && entries && !previewed) changePreview?.(null);
+  }, [previewId, entries, previewed, changePreview]);
 
   return (
     <ContextMenu.Root>
@@ -359,13 +371,16 @@ export function CaptureHistoryPanel({
       </ContextMenu.Trigger>
       <CaptureMenu target={menuTarget} actions={menuActions} />
       {collecting.dialogs}
-      <CapturePreview
-        entry={previewed}
-        onBack={() => togglePreview(null)}
-        onPin={(shown) => actions.pin(shown.id, "recallOrPin")}
-        onCopy={(shown) => actions.copy(shown.id)}
-        onDelete={(shown) => removeMany([shown.id])}
-      />
+      {preview?.host && (
+        <CapturePreview
+          host={preview.host}
+          entry={previewed}
+          onBack={() => togglePreview(null)}
+          onPin={(shown) => actions.pin(shown.id, "recallOrPin")}
+          onCopy={(shown) => actions.copy(shown.id)}
+          onDelete={(shown) => removeMany([shown.id])}
+        />
+      )}
     </ContextMenu.Root>
   );
 }

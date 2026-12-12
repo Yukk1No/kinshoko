@@ -54,9 +54,11 @@ export function ViewerDock({
   };
   const detailsFromOverflow = useRef<{ detached: boolean } | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const width = viewport.width;
-  const fits = dockWidth(items) <= width;
   const overflowWidth = dockWidth([overflow]);
+  // 方形的「更多」加底边距会碰到画面中心时，把工具收进右下角。
+  const short = viewport.height > 0 && viewport.height <= 2 * (overflowWidth + 16);
+  const width = short ? Math.min(viewport.width, overflowWidth) : viewport.width;
+  const fits = dockWidth(items) <= width;
   const stageHasSize = width > 0 || viewport.height > 0;
   const detached = stageHasSize && width < overflowWidth;
   useLayoutEffect(() => {
@@ -174,7 +176,7 @@ export function ViewerDock({
   const dock = <Dock label={label} value={value} items={visible} onSelect={onSelect} buttonRef={buttonRef} />;
   if (!detached)
     return (
-      <div ref={root} className="viewer-dock">
+      <div ref={root} className="viewer-dock" data-short={short || undefined}>
         {dock}
       </div>
     );

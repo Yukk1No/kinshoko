@@ -311,7 +311,7 @@ describe("从备份文件恢复", () => {
     expect(settings.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(settings);
     await chooseLocation();
-    fireEvent.click(screen.getByRole("button", { name: "恢复" }));
+    await restoreWhenReady();
     const confirm = await screen.findByRole("alertdialog", { name: "将替换快捷键和名称偏好" });
     expect(within(confirm).getByText(/备份里没有的名称偏好和相近规则会删除/)).toBeTruthy();
     expect(within(confirm).getByText("恢复后的安全模式：", { exact: false }).textContent).toBe(

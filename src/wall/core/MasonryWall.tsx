@@ -510,7 +510,7 @@ export function MasonryWall<T extends WallItem>({
     className,
     "data-wall-scroller": "",
     tabIndex: selection ? -1 : undefined,
-    inert: suspended || undefined,
+    inert: !!suspended || undefined,
     onScroll,
     onKeyDown: handleWallKeyDown,
     onClick: selection ? handleBlankClick : undefined,

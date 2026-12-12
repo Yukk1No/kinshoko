@@ -16,7 +16,7 @@ import type { Press } from "./doubleClick";
 import { neighbour, type Direction, type Layout } from "./layout";
 import { findWallItem } from "./motion";
 import type { ItemInteractionHandlers } from "./itemNodeCache";
-import type { TrayCloseSnapshot, WallItem, WallSelectionConfig, WallTrayConfig } from "./types";
+import type { TrayCloseSnapshot, WallItem, WallSelectionConfig, WallSuspension, WallTrayConfig } from "./types";
 import { leftToChrome } from "./useWallHeader";
 import { useWallDoubleClickGuard } from "./useWallDoubleClickGuard";
 import type { ReflowState } from "./useWallReflow";
@@ -32,7 +32,7 @@ const ARROWS: Partial<Record<string, Direction>> = {
 export type InteractionState = {
   selectionModel: SelectionModel;
   lastOpened: string | null;
-  wasSuspended: boolean;
+  returnFocusToWall: boolean;
   returnTo: string | null;
   pendingClick: (Press & { id: string; opened: boolean }) | null;
   lastPress: Press | null;
@@ -44,7 +44,7 @@ export function createInteractionState(): InteractionState {
   return {
     selectionModel: emptySelectionModel,
     lastOpened: null,
-    wasSuspended: false,
+    returnFocusToWall: false,
     returnTo: null,
     pendingClick: null,
     lastPress: null,
@@ -83,7 +83,7 @@ export function useWallInteractions<T extends WallItem>({
   tray: WallTrayConfig | null;
   trayIds: ReadonlySet<string>;
   selection: WallSelectionConfig<T> | undefined;
-  suspended: boolean;
+  suspended: WallSuspension;
   margin: number;
   syncMount: (el: HTMLElement) => void;
   prepareReflow: (keepScheduled?: boolean) => void;
@@ -97,7 +97,7 @@ export function useWallInteractions<T extends WallItem>({
 
   // Track last activated item while suspended (e.g. viewer steps) and return focus on close.
   const selected = selection?.selected;
-  if (suspended && selected?.size === 1) {
+  if (suspended === true && selected?.size === 1) {
     interactionRef.current.lastOpened = selected.values().next().value!;
   }
   const resolveReturnTargetRef = useRef(selection?.resolveReturnTarget);
@@ -106,10 +106,10 @@ export function useWallInteractions<T extends WallItem>({
   useLayoutEffect(() => {
     const state = interactionRef.current;
     if (suspended) viewportRef.current.smoothWheel?.stop();
-    if (state.wasSuspended && !suspended && state.lastOpened) {
+    if (state.returnFocusToWall && !suspended && state.lastOpened) {
       state.returnTo = resolveReturnTargetRef.current?.(state.lastOpened) ?? state.lastOpened;
     }
-    state.wasSuspended = suspended;
+    state.returnFocusToWall = suspended === true;
   }, [suspended, interactionRef, viewportRef]);
 
   useLayoutEffect(() => {

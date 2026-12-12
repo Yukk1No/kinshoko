@@ -20,6 +20,7 @@ import {
   saveStoredAnchor,
   type Anchor,
   type LayoutSnapshot,
+  type WallSuspension,
 } from "./core";
 import type { PanelSlide } from "../shell/usePanelSlide";
 
@@ -128,7 +129,8 @@ export type WallProps = {
   onSelectAllStart?: () => void;
   frozenSelection?: import("../workspace/frozenSelection").FrozenSelection;
   onOpenImage: (card: BrowserCard) => void;
-  viewerOpen: boolean;
+  /** 从墙外打开的大图也暂停图片墙，返回焦点由打开它的地方负责。 */
+  viewerOpen: WallSuspension;
   menu?: (target: WallMenuTarget) => ReactNode;
   onCardCommand?: (command: CardCommand, cards: BrowserCard[], point: { x: number; y: number }) => void;
   stackSets?: boolean;

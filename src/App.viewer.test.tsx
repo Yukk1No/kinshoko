@@ -17,8 +17,68 @@ import {
   wallPage,
 } from "./App.fixtures";
 import type { Args } from "./test/backend";
+import { resize } from "./test/platform";
+import { pushStateChanged } from "./test/stateChanged";
 
 describe("主窗口", () => {
+  it.each([null, library])("查看截图时保留顶栏，主区只有一张大图（图库 %s）", async (opened) => {
+    const shots = [
+      {
+        id: "shot",
+        width: 640,
+        height: 480,
+        createdAt: 1,
+        pinned: false,
+        collected: [],
+        collectionState: "uncollected" as const,
+      },
+    ];
+    backend(opened, clean, {
+      capture_history: () => shots,
+      delete_captures: async () => {
+        shots.pop();
+        await pushStateChanged(["capture-history"]);
+        return { removedIds: ["shot"], count: 1, token: null, expiresAtMs: null };
+      },
+    });
+    render(<App />);
+    if (opened) {
+      await screen.findAllByRole("img");
+      doubleClick(document.querySelector('[data-id="a"]')!);
+      await screen.findByRole("region", { name: "原图查看器" });
+    }
+    fireEvent.click(await screen.findByRole("button", { name: "截图" }));
+    const tile = await screen.findByRole("button", { name: /640 × 480/ });
+    expect(document.querySelectorAll(".capture-history")).toHaveLength(1);
+    fireEvent.keyDown(tile, { key: " " });
+    const preview = document.querySelector<HTMLElement>(".capture-viewer")!;
+    expect(preview).toBe(document.activeElement);
+    expect(document.querySelector(".app-workspace:not([hidden]) .topbar .k-win-btn")).toBeTruthy();
+    expect(document.querySelector(".app-workspace:not([hidden]) .inspector[data-collapsed=false]")).toBeNull();
+    expect(document.querySelectorAll(".viewer")).toHaveLength(1);
+    expect(preview.closest(".wall-host")).toBeTruthy();
+    fireEvent.keyDown(preview, { key: "Escape" });
+    await waitFor(() => expect(document.querySelector(".viewer")).toBeNull());
+    expect(document.activeElement).toBe(tile);
+
+    fireEvent.keyDown(tile, { key: " " });
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    const trigger = screen.getByRole("button", { name: "截图", expanded: false });
+    const bigger = screen.getByRole("region", { name: "原图查看器" });
+    fireEvent.keyDown(bigger, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+
+    const body = tile.closest(".app-body")!;
+    Object.defineProperty(body, "clientWidth", { configurable: true, value: 264 });
+    act(() => resize(body));
+    fireEvent.click(trigger);
+    fireEvent.keyDown(tile, { key: " " });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.keyDown(screen.getByRole("region", { name: "原图查看器" }), { key: "Delete" });
+    await waitFor(() => expect(document.querySelector(".viewer")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
   it("双击打开原图；Esc 返回原位置并把焦点交还参考图", async () => {
     backend(library);
     render(<App />);

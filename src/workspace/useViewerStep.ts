@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import type { BrowserCard, WallHandle } from "../wall/Wall";
 import { pagesOf } from "../wall/imageSets";
 
@@ -10,7 +10,7 @@ export function useViewerStep({
   wall,
 }: {
   viewing: BrowserCard | null;
-  setViewing: Dispatch<SetStateAction<BrowserCard | null>>;
+  setViewing: (card: BrowserCard) => void;
   loadedCards: BrowserCard[];
   resultCount: number | null;
   wall: RefObject<WallHandle | null>;

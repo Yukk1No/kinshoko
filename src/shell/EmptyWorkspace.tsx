@@ -1,8 +1,7 @@
-import { useState } from "react";
+import { useWallHost } from "../workspace/useWallHost";
 import { FolderOpen, PanelLeftClose } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { CaptureHistoryPanel } from "../desktop/CaptureHistoryPanel";
-import { CapturePreviewHost } from "../desktop/CapturePreview";
 import { DeskNewGroupButton, ReferenceGroups } from "../desktop/DeskGroupsPanel";
 import { CreateLibrary } from "../library/CreateLibrary";
 import { LibraryPicker } from "../library/LibraryPicker";
@@ -34,7 +33,7 @@ type Props = {
 
 /**
  * 还没有图库（或在新建第一个图库）时的整页。它和图片页铺在同一块桌面（`SheetDesk`）上，
- * 参考组与截图在同一种左边的纸（`SideSheet`）里；这张纸是静态的，收起时整张卸掉，不带工作区侧栏的开合与拖放。
+ * 参考组与截图在同一种左边的纸（`SideSheet`）里；收起时只隐藏侧栏，主区的截图仍能看。
  */
 export function EmptyWorkspace({
   hasProviders,
@@ -51,15 +50,17 @@ export function EmptyWorkspace({
   creating,
 }: Props) {
   const { t } = useTranslation("shell");
-  /** 截图大图盖在主区这张纸上。 */
-  const [main, setMain] = useState<HTMLElement | null>(null);
+  const { setAppBody, attach, preview } = useWallHost(!hasProviders && section === "captures", setPaneOpen);
   const toast = useToast();
   // 换电脑后第一步常是把备份文件拖进来。
   usePackageDrop(opened && !createPage, (error) => toast.error(errorText(error)));
   return (
-    <SheetDesk>
-      {!hasProviders && paneOpen && section !== "browse" && (
-        <SideSheet aria-label={section === "groups" ? t("emptyPane.groups") : t("emptyPane.capturesLabel")}>
+    <SheetDesk ref={setAppBody}>
+      {!hasProviders && section !== "browse" && (
+        <SideSheet
+          hidden={!paneOpen}
+          aria-label={section === "groups" ? t("emptyPane.groups") : t("emptyPane.capturesLabel")}
+        >
           <header className="pane-head" data-tauri-drag-region>
             <h2 className="k-title">{section === "groups" ? t("emptyPane.groups") : t("emptyPane.captures")}</h2>
             {section === "groups" && <DeskNewGroupButton />}
@@ -78,41 +79,41 @@ export function EmptyWorkspace({
           {section === "groups" ? (
             <ReferenceGroups />
           ) : (
-            <CapturePreviewHost value={main}>
-              <CaptureHistoryPanel request={captureRequest} onRequestHandled={collectionHandled} />
-            </CapturePreviewHost>
+            <CaptureHistoryPanel request={captureRequest} onRequestHandled={collectionHandled} preview={preview} />
           )}
         </SideSheet>
       )}
-      <main className="app-main app-main-centered" ref={setMain}>
+      <main className="app-main app-main-centered">
         <header className="topbar is-empty" data-tauri-drag-region>
           <span className="k-grow" />
           <WinCtrls />
         </header>
-        <div className="library-start-content">
-          {!opened ? (
-            <EmptyState
-              size="page"
-              role="status"
-              title={t("opening")}
-              icon={<FolderOpen size={24} strokeWidth={1.75} trigger="none" />}
-            />
-          ) : createPage ? (
-            <CreateLibrary
-              onCreated={changed}
-              onBusyChange={setCreating}
-              onBack={() => setShowCreate(false)}
-              backLabel={t("back")}
-            />
-          ) : (
-            <LibraryPicker
-              layout="inline"
-              ready={opened}
-              onChanged={changed}
-              onCreate={() => setShowCreate(true)}
-              blocked={creating}
-            />
-          )}
+        <div className="wall-host" ref={attach}>
+          <div className="library-start-content" inert={preview.id !== null}>
+            {!opened ? (
+              <EmptyState
+                size="page"
+                role="status"
+                title={t("opening")}
+                icon={<FolderOpen size={24} strokeWidth={1.75} trigger="none" />}
+              />
+            ) : createPage ? (
+              <CreateLibrary
+                onCreated={changed}
+                onBusyChange={setCreating}
+                onBack={() => setShowCreate(false)}
+                backLabel={t("back")}
+              />
+            ) : (
+              <LibraryPicker
+                layout="inline"
+                ready={opened}
+                onChanged={changed}
+                onCreate={() => setShowCreate(true)}
+                blocked={creating}
+              />
+            )}
+          </div>
         </div>
       </main>
     </SheetDesk>

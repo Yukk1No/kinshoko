@@ -14,10 +14,7 @@ function Panel({ final }: { final: number | null }) {
   const [element, setElement] = useState<HTMLElement | null>(null);
   seen = usePanelSlide([{ element, finalWidth: final }]);
   return (
-    <aside
-      ref={setElement}
-      style={{ transitionProperty: "width", transitionDuration: "0.26s", transitionTimingFunction: "ease-out" }}
-    >
+    <aside ref={setElement}>
       <button type="button">收起</button>
     </aside>
   );
@@ -27,6 +24,11 @@ const fire = (target: Element, type: string, propertyName = "width") =>
   act(() => {
     target.dispatchEvent(new TransitionEvent(type, { propertyName, bubbles: true }));
   });
+const run = (panel: Element, duration = 260, easing = "ease-out", startTime: number | null = null) => {
+  const animation = Object.assign(panel.animate([], { duration, easing }), { transitionProperty: "width", startTime });
+  fire(panel, "transitionrun");
+  return animation;
+};
 const panelAt = (width: number) =>
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, width, 800));
 
@@ -35,38 +37,37 @@ it("过渡开始时给出墙宽变化量（面板现在的宽度减终点）与�
   const { container } = render(<Panel final={0} />);
   const panel = container.querySelector("aside")!;
   expect(seen).toBeNull();
-  fire(panel, "transitionrun");
+  run(panel);
   expect(seen).toMatchObject({ by: 256, duration: 260, easing: "ease-out" });
   fire(panel, "transitionend");
   expect(seen).toBeNull();
 });
 
+it("收到开始事件时宽度动画已取消，不能把多条过渡曲线交给图片墙", () => {
+  panelAt(256);
+  const { container } = render(<Panel final={0} />);
+  const panel = container.querySelector("aside")!;
+  panel.style.transitionTimingFunction = "ease-out, ease-in";
+  fire(panel, "transitionrun");
+  expect(seen).toBeNull();
+});
+
 it("能读到面板的 CSS 过渡时，节奏与起点取自它", () => {
   panelAt(0);
-  const transition = {
-    transitionProperty: "width",
-    startTime: 500,
-    effect: { getTiming: () => ({ duration: 300, easing: "linear" }) },
-  };
-  const animations = vi.spyOn(Element.prototype, "getAnimations").mockReturnValue([transition as unknown as Animation]);
-  try {
-    const { container } = render(<Panel final={256} />);
-    fire(container.querySelector("aside")!, "transitionrun");
-    expect(seen).toEqual({ by: -256, duration: 300, easing: "linear", startTime: 500 });
-  } finally {
-    animations.mockRestore();
-  }
+  const { container } = render(<Panel final={256} />);
+  run(container.querySelector("aside")!, 300, "linear", 500);
+  expect(seen).toEqual({ by: -256, duration: 300, easing: "linear", startTime: 500 });
 });
 
 it("中途反向：按新的过渡重新算，旧的取消不提前结束", () => {
   const rect = panelAt(256);
   const { container, rerender } = render(<Panel final={0} />);
   const panel = container.querySelector("aside")!;
-  fire(panel, "transitionrun");
+  run(panel).cancel();
   rect.mockReturnValue(new DOMRect(0, 0, 100, 800));
   // 反向时新的终点由重新渲染给出。
   rerender(<Panel final={256} />);
-  fire(panel, "transitionrun");
+  run(panel);
   fire(panel, "transitioncancel");
   expect(seen).toMatchObject({ by: -156 });
   fire(panel, "transitionend");
@@ -77,34 +78,28 @@ it("中途反向时取消先到（新过渡已存在）：slide 不断，直到�
   const rect = panelAt(256);
   const { container, rerender } = render(<Panel final={0} />);
   const panel = container.querySelector("aside")!;
-  fire(panel, "transitionrun");
+  run(panel).cancel();
   const first = seen;
   rect.mockReturnValue(new DOMRect(0, 0, 100, 800));
   rerender(<Panel final={256} />);
-  const transition = {
+  const animation = Object.assign(panel.animate([], { duration: 120, easing: "linear" }), {
     transitionProperty: "width",
     startTime: null,
-    effect: { getTiming: () => ({ duration: 120, easing: "linear" }) },
-  };
-  const animations = vi.spyOn(Element.prototype, "getAnimations").mockReturnValue([transition as unknown as Animation]);
-  try {
-    fire(panel, "transitioncancel");
-    expect(seen).toBe(first);
-    fire(panel, "transitionrun");
-    expect(seen).toEqual({ by: -156, duration: 120, easing: "linear", startTime: null });
-    animations.mockReturnValue([]);
-    fire(panel, "transitionend");
-    expect(seen).toBeNull();
-  } finally {
-    animations.mockRestore();
-  }
+  });
+  fire(panel, "transitioncancel");
+  expect(seen).toBe(first);
+  fire(panel, "transitionrun");
+  expect(seen).toEqual({ by: -156, duration: 120, easing: "linear", startTime: null });
+  animation.finish();
+  fire(panel, "transitionend");
+  expect(seen).toBeNull();
 });
 
 it("取消后没有新过渡（开始拖动打断）：slide 随即结束", () => {
   panelAt(256);
   const { container } = render(<Panel final={0} />);
   const panel = container.querySelector("aside")!;
-  fire(panel, "transitionrun");
+  run(panel).cancel();
   fire(panel, "transitioncancel");
   expect(seen).toBeNull();
 });
@@ -113,10 +108,10 @@ it("面板不占墙的宽度（浮起）时仍不给出变化量；其他元素�
   panelAt(256);
   const { container } = render(<Panel final={null} />);
   const panel = container.querySelector("aside")!;
-  fire(panel, "transitionrun");
+  run(panel);
   expect(seen).toBeNull();
   fire(panel, "transitionend");
-  fire(panel.querySelector("button")!, "transitionrun");
+  run(panel.querySelector("button")!);
   fire(panel, "transitionrun", "border-right-width");
   expect(seen).toBeNull();
 });
@@ -144,11 +139,11 @@ it("另一侧的面板同时变宽变窄时，它的变化量一并算进墙宽�
   widths(256, 0);
   const { container } = render(<Both />);
   // 侧栏 256 → 200 让出 56，详情 0 → 320 占去 320：墙最终窄 264。
-  fire(container.querySelector("aside")!, "transitionrun");
+  run(container.querySelector("aside")!);
   expect(seen).toMatchObject({ by: -264 });
   cleanup();
   const again = render(<Both />);
-  fire(again.container.querySelector("section")!, "transitionrun");
+  run(again.container.querySelector("section")!);
   expect(seen).toMatchObject({ by: -264 });
 });
 
@@ -157,8 +152,8 @@ it("两个面板一起滑：一个先结束时 slide 不变，全部结束才为
   const { container } = render(<Both />);
   const aside = container.querySelector("aside")!,
     section = container.querySelector("section")!;
-  fire(aside, "transitionrun");
-  fire(section, "transitionrun");
+  run(aside);
+  run(section);
   const during = seen;
   fire(section, "transitionend");
   expect(seen).toBe(during);
@@ -169,9 +164,9 @@ it("两个面板一起滑：一个先结束时 slide 不变，全部结束才为
 it("浮起的侧栏自己的过渡不算，详情面板开合时也不算进它的宽度", () => {
   widths(256, 320);
   const { container } = render(<Both sidebar={null} inspector={0} />);
-  fire(container.querySelector("aside")!, "transitionrun");
+  run(container.querySelector("aside")!);
   expect(seen).toBeNull();
-  fire(container.querySelector("section")!, "transitionrun");
+  run(container.querySelector("section")!);
   expect(seen).toMatchObject({ by: 320 });
 });
 
@@ -182,6 +177,6 @@ it("面板两侧的桌面空隙算进它占的宽度（#608）：纸 312 + 左�
     section = container.querySelector("section")!;
   aside.style.marginRight = "8px";
   section.style.marginLeft = "8px";
-  fire(section, "transitionrun");
+  run(section);
   expect(seen).toMatchObject({ by: 320 });
 });

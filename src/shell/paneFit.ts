@@ -69,12 +69,14 @@ export function useWidth(element: HTMLElement | null): number {
 export function usePaneFold({
   body,
   inspector,
+  inspectorTemporarilyHidden = false,
   paneOpen,
   onPaneOpen,
 }: {
   body: number;
   /** 详情面板的宽度，关着为 0。 */
   inspector: number;
+  inspectorTemporarilyHidden?: boolean;
   paneOpen: boolean;
   onPaneOpen: (open: boolean) => void;
 }): { sidebar: number; floating: boolean } {
@@ -92,7 +94,10 @@ export function usePaneFold({
       before.current = null;
     }
   }, [narrow]);
-  return { sidebar: fitPanes(body, inspector, paneOpen && !narrow).sidebar, floating: paneOpen && narrow };
+  // 临时让出详情面板时只调整排版，不能把恢复详情面板当成窗口变窄而收起焦点所在的侧栏。
+  const visibleWidth = inspectorTemporarilyHidden ? 0 : inspector;
+  const floating = paneOpen && isNarrow(body, visibleWidth);
+  return { sidebar: fitPanes(body, visibleWidth, paneOpen && !floating).sidebar, floating };
 }
 
 type FloatEscapePane = "sidebar" | "inspector";

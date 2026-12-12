@@ -26,7 +26,7 @@ Kinshoko is a reference library for illustrators: images are tagged as you save 
 Kinshoko is built mainly by AI coding agents under the maintainer's direction; see [How Kinshoko is built](CONTRIBUTING.md#how-kinshoko-is-built).
 
 > [!NOTE]
-> Kinshoko runs on Windows 10/11 x64. The interface is in Simplified Chinese for now.
+> Kinshoko runs on Windows 10/11 x64. The interface is available in Simplified Chinese and English.
 
 ## Tagged for you, found in seconds
 

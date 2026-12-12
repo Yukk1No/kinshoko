@@ -76,6 +76,7 @@ export {
   type WallSectionInput,
   type WallSelectionConfig,
   type WallSlide,
+  type WallSuspension,
   type WallTrayConfig,
   type WallViewportInfo,
 } from "./types";

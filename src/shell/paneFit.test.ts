@@ -79,6 +79,27 @@ describe("usePaneFold", () => {
     expect(onPaneOpen).toHaveBeenLastCalledWith(true);
   });
 
+  it("窄窗看截图时临时让出详情的位置，返回时截图侧栏仍开着", () => {
+    const onPaneOpen = vi.fn();
+    const view = renderHook(
+      (temporary) =>
+        usePaneFold({
+          body: 584,
+          inspector: 320,
+          paneOpen: true,
+          onPaneOpen,
+          inspectorTemporarilyHidden: temporary,
+        }),
+      { initialProps: false },
+    );
+    onPaneOpen.mockClear();
+    view.rerender(true);
+    expect(view.result.current).toEqual({ sidebar: 256, floating: false });
+    view.rerender(false);
+    expect(view.result.current.floating).toBe(true);
+    expect(onPaneOpen).not.toHaveBeenCalled();
+  });
+
   it("窄时点开侧栏就浮起来", () => {
     const { view } = fold(708, 320, false);
     view.rerender({ body: 708, inspector: 320, paneOpen: true });

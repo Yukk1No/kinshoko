@@ -32,7 +32,7 @@ export function SheetDesk({
  *
  * `collapse` 打开工作区侧栏的行为，挂上 `.sidebar-slot`：随 Ctrl+B 收起（`data-collapsed`，收起时不可聚焦）、
  * 窄窗口里浮在图片墙上（`data-float`）、文件夹树拖动排顺序时以它为边界（`src/library/folderDrag.ts`）。
- * 不给 `collapse` 的是一张静态的纸（还没有图库时）：收起时由调用方整张卸掉。
+ * 不给 `collapse` 的是一张静态的纸（还没有图库时）：由调用方控制显隐。
  */
 export function SideSheet({
   collapse,
