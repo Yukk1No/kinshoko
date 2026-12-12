@@ -83,7 +83,8 @@ describe("从查看器钉到桌面（#65）", () => {
         shown: { x: 110, y: 110, width: 200, height: 100 },
       },
     ]);
-    expect(await screen.findByText("已钉住局部")).toBeTruthy();
+    expect((await screen.findByText("已钉住局部")).closest(".sr-only")).toBeTruthy();
+    expect(screen.queryByLabelText("选区")).toBeNull();
   });
 
   it("钉住整图；框选模式下普通拖动也框选；Esc 先清除选区再返回图片墙", async () => {
@@ -109,6 +110,52 @@ describe("从查看器钉到桌面（#65）", () => {
     expect(close).not.toHaveBeenCalled();
     fireEvent.keyDown(stage, { key: "Escape" });
     expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("点工具后拖动，Enter 钉住所框的局部。重新框到图外时不能再钉上一次的局部", async () => {
+    render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
+    const stage = screen.getByAltText("正在查看的参考图").parentElement!;
+    const tool = screen.getByRole("button", { name: /^框选局部/ });
+    tool.focus();
+    fireEvent.click(tool);
+    const drag = async (x: number, shiftKey: boolean) => {
+      fireEvent.pointerDown(stage, { pointerId: 1, clientX: x, clientY: 110, button: 0, shiftKey });
+      fireEvent.pointerMove(stage, { pointerId: 1, clientX: x + 60, clientY: 150 });
+      fireEvent.pointerUp(stage, { pointerId: 1 });
+      await act(async () => {
+        fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+      });
+    };
+    await drag(110, false);
+    expect(pins()).toMatchObject([{ imageId: "a", crop: { x: 10, y: 10, width: 60, height: 40 } }]);
+    await drag(10, true);
+    expect(screen.queryByLabelText("选区")).toBeNull();
+    expect(pins()).toHaveLength(1);
+  });
+
+  it("钉住时防连按，失败后可以重试，迟到的成功不清掉新选区", async () => {
+    let pending = Promise.withResolvers<null>();
+    backend.on("pin_reference", () => pending.promise);
+    render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
+    const stage = screen.getByAltText("正在查看的参考图").parentElement!;
+    const drag = (x: number) => {
+      fireEvent.pointerDown(stage, { pointerId: 1, clientX: 110, clientY: 110, button: 0, shiftKey: true });
+      fireEvent.pointerMove(stage, { pointerId: 1, clientX: x, clientY: 160 });
+      fireEvent.pointerUp(stage, { pointerId: 1 });
+    };
+    const enter = () => fireEvent.keyDown(stage, { key: "Enter" });
+    drag(170);
+    enter();
+    enter();
+    expect(pins()).toHaveLength(1);
+    await act(async () => pending.reject({ code: "io" }));
+    pending = Promise.withResolvers<null>();
+    expect(cropReadout("60 × 50")).toBeTruthy();
+    enter();
+    expect(pins()).toHaveLength(2);
+    drag(200);
+    await act(async () => pending.resolve(null));
+    expect(cropReadout("90 × 50")).toBeTruthy();
   });
 
   it("keeps the selection dock above the viewer dock", () => {
@@ -284,7 +331,7 @@ describe("查看器标题行与 dock（#98）", () => {
     expect(pins()).toEqual([
       { libraryId: "L1", imageId: "a", crop: null, shown: { x: 100, y: 100, width: 800, height: 600 } },
     ]);
-    expect(await screen.findByText("已钉住整图")).toBeTruthy();
+    expect((await screen.findByText("已钉住整图")).closest(".sr-only")).toBeTruthy();
   });
 
   it("I 键与 dock 的“详情”显示或隐藏旁边的详情侧栏（#179）；查看器自己没有信息浮层", async () => {
@@ -344,6 +391,8 @@ describe("查看器标题行与 dock（#98）", () => {
       },
     ]);
 
+    expect(screen.queryByRole("toolbar", { name: "框选" })).toBeNull();
+    drag(3, 190, 150);
     fireEvent.click(within(screen.getByRole("toolbar", { name: "框选" })).getByRole("button", { name: /^取消/ }));
     expect(screen.queryByLabelText("选区")).toBeNull();
     expect(close).not.toHaveBeenCalled();

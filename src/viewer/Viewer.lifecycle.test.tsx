@@ -58,6 +58,21 @@ describe("查看器生命周期（#716）", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it("翻到下一张又回到原图，第一次看的钉图回报不能关掉第二次打开的图", async () => {
+    const first = Promise.withResolvers<null>();
+    fakeBackend.typed({ image: (args) => testImageDetail(args.imageId), pin_reference: () => first.promise });
+    const close = vi.fn();
+    const open = (id: string) => (
+      <Viewer libraryId="L1" card={{ id, width: 800, height: 600, adult: false }} onClose={close} />
+    );
+    const view = render(open("a"));
+    fireEvent.keyDown(screen.getByRole("region", { name: "原图查看器" }), { key: "p" });
+    view.rerender(open("b"));
+    view.rerender(open("a"));
+    await act(async () => first.reject({ code: "unknownImage" }));
+    expect(close).not.toHaveBeenCalled();
+  });
+
   it("查看器关闭后钉图失败，错误仍进全局提示（#716）", async () => {
     let rejectPin: (reason?: unknown) => void = () => {};
     fakeBackend.typed({
