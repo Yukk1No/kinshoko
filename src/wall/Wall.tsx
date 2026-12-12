@@ -21,6 +21,7 @@ import {
   type BrowsePager,
   type WallProps,
   createLocalBrowsePager,
+  wallAnchorKey,
   imageDragMode,
 } from "./wallShared";
 import { wallCardNode, type CardHandlers } from "./WallCard";
@@ -80,10 +81,12 @@ export function Wall({
   emptyAction,
   stackSets = false,
   ref,
+  reveal = null,
+  onRevealed,
 }: WallProps) {
   const viewerOpen = !!viewer;
   const searching = conditions.conditions.length > 0;
-  const storeKey = searching ? null : `kinshoko.wall.workspace.${JSON.stringify(workspaceScope)}`;
+  const storeKey = searching ? null : wallAnchorKey(workspaceScope);
   const coreRef = useRef<MasonryWallHandle>(null);
 
   const [cards, setCards] = useState<BrowserCard[]>([]);
@@ -178,6 +181,43 @@ export function Wall({
   useEffect(() => {
     onCardsChange?.(shown);
   }, [shown, onCardsChange]);
+
+  // 跳到某张图（#519）：它收在一摞里时打开那一摞并停在这一页上，选中的才看得见。
+  const sought = useRef(false);
+  useLayoutEffect(() => {
+    if (!reveal) {
+      // 定位没到就作废了：墙里为那张图追页的锚点一起撤掉。
+      if (sought.current) coreRef.current?.setAnchor(null);
+      sought.current = false;
+      return;
+    }
+    sought.current = true;
+    // 查找结果不记滚动位置：要定位的图直接交给墙当锚点，首次读取才会读到它为止。
+    if (storeKey !== null || shownCards.current.length) return;
+    coreRef.current?.beginRestore();
+    coreRef.current?.setAnchor({ id: reveal, delta: -12 });
+  }, [reveal, storeKey]);
+  const arrivedAt = useRef(onRevealed);
+  arrivedAt.current = onRevealed;
+  useEffect(() => {
+    if (!reveal) return;
+    const holder = cards.find((card) => card.id === reveal || card.set?.pages.some((page) => page.id === reveal));
+    if (!holder) {
+      // 记住了这张图的位置时，第一批结果会一直读到它为止：结果到了还没有，就是这个范围里没有它。
+      // 读取失败和读完没有这张图分开说。
+      if (error !== null) arrivedAt.current?.(null);
+      else if (total !== null) arrivedAt.current?.(false);
+      return;
+    }
+    if (holder.set && !trayIds.has(reveal)) {
+      coreRef.current?.beginRestore();
+      coreRef.current?.setAnchor({ id: reveal, delta: -12 });
+      setOpenSet(holder.set.key);
+      return;
+    }
+    sought.current = false;
+    arrivedAt.current?.(true);
+  }, [reveal, cards, total, error, trayIds, setOpenSet]);
 
   const getScroller = useCallback(() => coreRef.current?.scroller() ?? null, []);
   useWallCaptureSources({ viewerOpen, getScroller, cards: shown });

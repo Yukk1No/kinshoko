@@ -15,6 +15,7 @@ const input: SearchInput = {
 const hookProps = (vocabularyKey: number) => ({
   safe: false,
   vocabularyKey,
+  vocabulary: 0,
   onError: () => {},
   setReloadKey: () => {},
   invalidate: () => {},
@@ -26,6 +27,7 @@ it("changeSearch 改查找条件，并恰好通知一次条件变了", () => {
     useSearchTree({
       safe: false,
       vocabularyKey: 0,
+      vocabulary: 0,
       onError: () => {},
       setReloadKey: () => {},
       invalidate,
@@ -77,6 +79,21 @@ it("词表重读时先发的旧解析迟到，不覆盖新解析", async () => {
 
   await act(async () => pending[0](oldTree));
   expect(view.result.current.tree).toBe(newTree);
+});
+
+it("词表换代后新解析失败，不能再为返回保留旧树", async () => {
+  const prior: ConditionTree = { conditions: [] };
+  const onError = vi.fn();
+  const app = fakeBackend.typed({ workspace_resolve: prior });
+  const view = renderHook(({ vocabulary }) => useSearchTree({ ...hookProps(0), vocabulary, onError }), {
+    initialProps: { vocabulary: 0 },
+  });
+  act(() => view.result.current.changeSearch(input));
+  await waitFor(() => expect(view.result.current.keep.hold()).not.toBeNull());
+  app.on("workspace_resolve", () => Promise.reject({ code: "message", message: "Resolution failed" }));
+  view.rerender({ vocabulary: 1 });
+  await waitFor(() => expect(onError).toHaveBeenCalledOnce());
+  expect(view.result.current.keep.hold()).toBeNull();
 });
 
 it("安全模式切换后，旧视角的树只留在旧视角标记下；新解析到达才换标记", async () => {

@@ -162,6 +162,54 @@
   padding: 0;
   list-style: none;
 }
+/* 所在文件夹的目录（#519）：一行一个完整路径，长名字换行不截断。 */
+.insp-dirs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* 悬停底色向两边伸出，文字仍与节标题对齐。 */
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+}
+.insp-dir {
+  display: block;
+  width: 100%;
+  min-height: 26px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+/* 能点的行在末尾带一个箭头，和只写路径的行分得开。 */
+button.insp-dir {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+button.insp-dir svg {
+  flex: none;
+  color: var(--ink-3);
+}
+button.insp-dir:hover {
+  background: var(--hover);
+}
+button.insp-dir:active {
+  background: var(--press);
+}
+.insp-dir-up {
+  color: var(--ink-2);
+}
+.insp-dir-leaf {
+  color: var(--ink);
+}
 /* 底色用 --tag-fill，和标签一样：--surface-2 在夜间面板上看不出来。 */
 .insp-chip {
   display: inline-flex;

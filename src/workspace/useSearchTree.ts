@@ -9,16 +9,20 @@ import type { Invalidate } from "./useBrowseResults";
 
 const EMPTY_TREE: ConditionTree = { conditions: [] };
 
+export type SearchKeep = ReturnType<typeof useSearchTree>["keep"];
+
 /** 查找条件与它解析成的条件树。 */
 export function useSearchTree({
   safe,
   vocabularyKey,
+  vocabulary: termVersion,
   onError,
   setReloadKey,
   invalidate,
 }: {
   safe: boolean;
   vocabularyKey: number;
+  vocabulary: number;
   onError: (error: unknown) => void;
   setReloadKey: Dispatch<SetStateAction<number>>;
   invalidate: Invalidate;
@@ -40,7 +44,7 @@ export function useSearchTree({
   // 条件变化时由 Search 解析成条件树，图片墙按它浏览。新解析还没到达时保留上一棵同视角树，
   // 图片墙不切回“全部参考图”；安全模式在查询键里，旧视角的解析不能交付到新视角。
   const searching = search.conditions.length > 0;
-  const key = searchTreeKey(search, lang, safe);
+  const key = searchTreeKey(search, lang, safe, termVersion);
   const mirror = useBackendMirror(searchTreeMirror, key, searching, [vocabularyKey]);
 
   const vocabulary = useRef(vocabularyKey);
@@ -62,5 +66,19 @@ export function useSearchTree({
 
   useMirrorErrorReport(mirror.error, onError, isLensChanged);
 
-  return { search, changeSearch, tree, treeSafe, searching };
+  // 条件清空的这一次渲染就不再给旧树，图片墙不按旧条件多查一次。
+  const shown = searching ? tree : EMPTY_TREE;
+  /**
+   * 给“返回查找”用（#519）。`hold` 留下当前条件解析出的树，还没解析到时给不出；返回的函数和恢复条件
+   * 同批调用，图片墙不会先查一次无条件结果。
+   */
+  const keep = {
+    tree: shown,
+    vocabularyKey: termVersion,
+    hold: () => {
+      if (!searching || tree !== mirror.value) return null;
+      return () => setTree(tree);
+    },
+  };
+  return { search, changeSearch, tree: shown, treeSafe, searching, keep };
 }

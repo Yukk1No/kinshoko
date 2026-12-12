@@ -23,7 +23,7 @@ import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import type { CatalogNameEdit } from "../bindings/CatalogNameEdit";
 import type { CatalogTag } from "../bindings/CatalogTag";
 import { Channel } from "@tauri-apps/api/core";
-import { onBackendEvent, type Unlisten as UnlistenFn } from "./stateEvents";
+import { onBackendEvent, stateTopics, type Unlisten as UnlistenFn } from "./stateEvents";
 import type { CatalogCorrection } from "../bindings/CatalogCorrection";
 import type { CatalogImageTags } from "../bindings/CatalogImageTags";
 import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
@@ -253,6 +253,8 @@ export async function editSharedApprox(
   safeMode: boolean,
 ) {
   await commands.tags.editSharedApprox({ edit, safeMode });
+  // The workspace notice for this commit only wakes the backend status reconciler.
+  stateTopics.publishLocal(["vocabulary"]);
 }
 
 /** Reply only to this native capture request; delayed replies cannot replace a newer frame. */

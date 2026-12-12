@@ -1,6 +1,9 @@
 /** 主窗口的工作区（`src/workspace/`）：顶栏、侧栏与详情侧栏的框架、查找结果。 */
 export default {
   openFailed: "无法打开这张参考图：{{error}}",
+  searchCleared: "已清掉查找条件",
+  backToSearch: "返回查找",
+  folderMissing: "无法定位这张图：它已不在这个文件夹里",
   expandPane: "展开侧栏",
   collapsePane: "收起侧栏",
   results: "查找结果",

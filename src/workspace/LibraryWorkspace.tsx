@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
 import { useWorkspacePanes } from "./useWorkspacePanes";
 import { useWorkspaceScope } from "./useWorkspaceScope";
+import { useFolderJump } from "./useFolderJump";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { type ImportControl } from "../library/ImportMenu";
@@ -47,6 +48,7 @@ export function LibraryWorkspace({
   referenceRequest,
   cardRequest = null,
   section,
+  returnActive,
   paneOpen,
   onPaneToggle,
   onPaneOpen,
@@ -160,11 +162,12 @@ export function LibraryWorkspace({
     // 用户偏好：默认切换即清空；保留时由重读后的修剪去掉新视角里看不到的图。
     invalidate({ kind: "lensChanged", keepSelection: keepSelectionOnSafeRef.current });
   }, [safe, invalidate]);
-  useLibraryEvents({ toast, invalidate, safeChanged, keepSelectionOnSafeRef });
+  const vocabulary = useLibraryEvents({ toast, invalidate, safeChanged, keepSelectionOnSafeRef });
 
-  const { search, changeSearch, tree, treeSafe, searching } = useSearchTree({
+  const { search, changeSearch, tree, treeSafe, searching, keep } = useSearchTree({
     safe,
     vocabularyKey,
+    vocabulary,
     onError,
     setReloadKey,
     invalidate,
@@ -225,6 +228,29 @@ export function LibraryWorkspace({
     paneOpen,
     onPaneOpen,
   );
+
+  // 详情面板点文件夹（#519）。
+  const folderJump = useFolderJump({
+    workspaceScope,
+    setWorkspaceScope,
+    search,
+    changeSearch,
+    keep,
+    invalidate,
+    inspector,
+    setSelected,
+    setSources,
+    openReference,
+    section,
+    onOpenBrowse,
+    bodyWidth,
+    onPaneOpen,
+    host,
+    safe,
+    safeModeScope,
+    hidden: hidden || !returnActive,
+    status,
+  });
 
   // 图片墙的右键菜单与卡片快捷键（#102）。
   const {
@@ -287,6 +313,7 @@ export function LibraryWorkspace({
             onLibraryRestore={onLibraryRestore}
             capture={{ request: captureRequest, onRequestHandled: onCaptureRequestHandled, onOpenReference, preview }}
             onScope={(next) => {
+              folderJump.cancel();
               // 查看中在左栏换范围：离开查看器，进入新的范围（#179）。
               setWorkspaceScope(next);
               invalidate({ kind: "scopeChanged" });
@@ -316,7 +343,7 @@ export function LibraryWorkspace({
               toggleInspector={previewing ? undefined : toggleInspector}
             />
             {/* 图片墙所在的区域：查看器盖在这里（#179），左栏、顶栏与详情侧栏照常可用。 */}
-            <div className="wall-host" ref={attach}>
+            <div className="wall-host" ref={attach} tabIndex={-1}>
               <Wall
                 ref={wall}
                 density={density}
@@ -345,7 +372,10 @@ export function LibraryWorkspace({
                   setSources(null);
                   choice.begin();
                 }}
+                reveal={folderJump.reveal}
+                onRevealed={folderJump.revealed}
                 onSelectionChange={(next) => {
+                  folderJump.cancel();
                   // 来源按钮打开的整理只对那一张：画师改了选择，面板跟着选择走。
                   setSelected(next);
                   setSources(null);
@@ -441,6 +471,7 @@ export function LibraryWorkspace({
           </main>
           <WorkspaceInspector
             hidden={hidden}
+            folderJump={folderJump.context}
             inspector={inspector}
             floating={inspectorFloating}
             status={status}

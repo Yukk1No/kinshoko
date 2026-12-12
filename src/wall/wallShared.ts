@@ -102,6 +102,9 @@ export type BrowsePager = {
 
 export type WallProps = {
   ref?: Ref<WallHandle>;
+  /** 要让画师看到的那张图（卡片 id）：收在一摞里时打开那一摞，它上了墙后报 `onRevealed(true)`；读完这个范围也没有它时报 `false`，这次读取失败时报 `null`。 */
+  reveal?: string | null;
+  onRevealed?: (found: boolean | null) => void;
   workspaceScope: WorkspaceScope;
   onInspectSources?: (card: WorkspaceCard) => void;
   onCardsChange?: (cards: BrowserCard[]) => void;
@@ -172,3 +175,6 @@ export function findCardElement(root: ParentNode | null | undefined, id: string)
   }
   return null;
 }
+
+/** 记住滚动位置用的键（不在查找时）。跳到某个范围前先往这里写一张图，墙读到它为止并停在那里（#519）。 */
+export const wallAnchorKey = (scope: WorkspaceScope) => `kinshoko.wall.workspace.${JSON.stringify(scope)}`;
