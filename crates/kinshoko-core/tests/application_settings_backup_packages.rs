@@ -223,8 +223,8 @@ fn other_computer(dir: &Path) -> (AppSettings, TagCatalog) {
     (settings, catalog)
 }
 
-/// 偏好设置包只换可带走的设置（GLOSSARY“偏好设置包”）；开机自启、打标硬件、运行日志、更新通道与
-/// 详情面板、缩略图大小这些界面状态留这台电脑的。
+/// 偏好设置包只换可带走的设置（GLOSSARY“偏好设置包”）；开机自启、打标硬件、运行日志、更新通道、
+/// 按 sRGB 显示与详情面板、缩略图大小这些界面状态留这台电脑的。
 #[test]
 fn restoring_replaces_portable_settings_and_keeps_this_computers_own() {
     use kinshoko_core::library::SafeModeScope;
@@ -250,6 +250,8 @@ fn restoring_replaces_portable_settings_and_keeps_this_computers_own() {
     here.set_inspector_width(300).unwrap();
     here.set_inspector_open(false).unwrap();
     here.set_wall_density(200).unwrap();
+    // 按 sRGB 显示跟这台电脑的显示器有关：另一台开着，这台关着，恢复后仍关着。
+    here.set_force_srgb(false).unwrap();
     let fingerprint = ApplicationSettingsBackup::inspect(&package)
         .unwrap()
         .fingerprint;
@@ -264,12 +266,12 @@ fn restoring_replaces_portable_settings_and_keeps_this_computers_own() {
         assert_eq!(settings.inspector_width(), Some(300));
         assert!(!settings.inspector_open());
         assert_eq!(settings.wall_density(), 200);
+        assert!(!settings.force_srgb());
 
         assert_eq!(settings.shortcut(ShortcutAction::Capture), None);
         assert!(!settings.safe_mode());
         assert_eq!(settings.safe_mode_scope(), SafeModeScope::Explicit);
         assert!(settings.show_approx_source());
-        assert!(settings.force_srgb());
         assert_eq!(
             settings.viewer_background(),
             Some(ViewerBackground::Checker)
@@ -300,6 +302,7 @@ fn custom_preferences_ignore_this_computers_own_settings() {
     settings.set_inspector_width(500).unwrap();
     settings.set_inspector_open(true).unwrap();
     settings.set_wall_density(400).unwrap();
+    settings.set_force_srgb(true).unwrap();
     assert!(!custom(&settings));
     settings.set_pin_edge_contrast(true).unwrap();
     assert!(custom(&settings));
