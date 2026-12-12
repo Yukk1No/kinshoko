@@ -214,16 +214,8 @@ export function LibraryWorkspace({
         ? floatingInspectorWidth(bodyWidth, width)
         : fitPanes(bodyWidth, width, paneOpen && !isNarrow(bodyWidth, width)).inspector,
   });
-  const {
-    selectionLibrary,
-    selectedCards,
-    inspected,
-    panelIds,
-    inspectorOpen,
-    draggedWidth,
-    toggleInspector,
-    openSources,
-  } = inspector;
+  const { selectionLibrary, selectedCards, inspected, panelIds, inspectorOpen, drag, toggleInspector, openSources } =
+    inspector;
   const { panes, panelSlide, setSidebarElement } = useWorkspacePanes(
     inspector,
     appBody,
@@ -353,7 +345,7 @@ export function LibraryWorkspace({
                 conditions={tree}
                 reloadKey={reloadKey}
                 safeMode={safe}
-                holdReflow={draggedWidth !== null}
+                holdReflow={drag.resizing}
                 settle={panelSlide}
                 selected={selected}
                 frozenSelection={choice.owner}

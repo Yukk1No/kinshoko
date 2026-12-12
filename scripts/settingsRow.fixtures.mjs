@@ -1,20 +1,18 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { appStyles } from "./layoutHarness.mjs";
 
-const ROOT = resolve(import.meta.dirname, "..");
-const readCss = (rel) => readFileSync(resolve(ROOT, rel), "utf8");
-
-const SHARED_CSS = `
-@layer tokens, base, ui, layout, feature;
-@layer tokens { ${readCss("src/styles/tokens.css")}
-${readCss("src/styles/tokens-materials.css")} }
-@layer base { ${readCss("src/styles/base.css")} }
-@layer ui { ${readCss("src/ui/ui.css")}\n${readCss("src/ui/ui-dock.css")}\n${readCss("src/ui/fields.css")} }
-`;
+// 按主窗口样式入口的层与次序拼（layoutHarness.mjs 的 appStyles）。
+const STYLES = appStyles([
+  "src/styles/tokens.css",
+  "src/styles/tokens-materials.css",
+  "src/styles/base.css",
+  "src/ui/ui.css",
+  "src/ui/ui-dock.css",
+  "src/ui/fields.css",
+  "src/settings/settings.css",
+]);
 
 export const FIXTURE_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
-${SHARED_CSS}
-@layer feature { ${readCss("src/settings/settings.css")} }
+${STYLES}
 </style></head><body>
 <div class="k-dialog k-settings-dialog">
   <section class="k-settings">
@@ -277,8 +275,7 @@ ${SHARED_CSS}
 </body></html>`;
 
 export const COMBINED_RUNTIME_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
-${SHARED_CSS}
-@layer feature { ${readCss("src/settings/settings.css")} }
+${STYLES}
 </style></head><body>
   <div class="k-set-group" style="width: 152px; padding: 0;">
     <ul class="k-list k-set-list" style="width: 100%;">

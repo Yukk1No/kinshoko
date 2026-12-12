@@ -1,13 +1,9 @@
-import { PanelRightClose } from "kubai-icons-react/line";
-import { type CSSProperties, createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
-import { InspectorResizer, useInspectorWidth } from "../shell/InspectorResizer";
+import { InspectorFrame, useInspectorDrag } from "../shell/InspectorFrame";
 import { fitPanes, inspectorFloats, useFloatEscape, useWidth } from "../shell/paneFit";
 import { type PanelSlide, usePanelSlide } from "../shell/usePanelSlide";
-import { Tip } from "../ui/Tip";
-import { WinCtrls } from "../ui/WinCtrls";
 import { focusWallCard } from "../wall/wallFocus";
 import { InspectorEmpty } from "../workspace/InspectorEmpty";
 import { useInspectorShortcut } from "../workspace/useInspectorShortcut";
@@ -80,7 +76,6 @@ export function PixivInspectorProvider({
   frame?: (page: ReactNode, panel: ReactNode) => ReactNode;
   children: ReactNode;
 }) {
-  const { t } = useTranslation(["subscriptions", "workspace"]);
   // 单独渲染订阅页（单测）时没有共用设置，开合与宽度只记在这里。
   const [localShown, setLocalShown] = useState(false);
   const [localWidth, setLocalWidth] = useState<number | undefined>(undefined);
@@ -90,12 +85,11 @@ export function PixivInspectorProvider({
   const onWidth = control ? control.onWidth : setLocalWidth;
 
   const [element, setElement] = useState<HTMLElement | null>(null);
-  const [draggedWidth, setDraggedWidth] = useState<number | null>(null);
+  const drag = useInspectorDrag(savedWidth);
   const bodyWidth = useWidth(element?.parentElement ?? null);
-  const panelWidth = useInspectorWidth(draggedWidth ?? savedWidth);
   // 窄窗口里面板让位，主区不低于 300；再窄就浮在主区上面，不占主区宽度。保存的宽度不变。订阅页没有侧栏。
   const floating = inspectorFloats(bodyWidth);
-  const shownWidth = floating ? Math.min(panelWidth, bodyWidth) : fitPanes(bodyWidth, panelWidth, false).inspector;
+  const shownWidth = floating ? Math.min(drag.width, bodyWidth) : fitPanes(bodyWidth, drag.width, false).inspector;
   const settle = usePanelSlide([{ element, finalWidth: floating ? null : shown ? shownWidth : 0 }]);
 
   const [current, setCurrent] = useState<{ owner: object; report: InspectorReport } | null>(null);
@@ -124,74 +118,46 @@ export function PixivInspectorProvider({
       open: shown,
       toggle,
       settle,
-      holdReflow: draggedWidth !== null,
+      holdReflow: drag.resizing,
       report,
       viewerOpen,
       reportViewer,
       panelElement: element,
       panelFloating: floating,
     }),
-    [shown, toggle, settle, draggedWidth, report, viewerOpen, reportViewer, element, floating],
+    [shown, toggle, settle, drag.resizing, report, viewerOpen, reportViewer, element, floating],
   );
   const { works, pages, open, onArtist } = current?.report ?? NO_REPORT;
 
   const panel = (
-    <aside
+    <InspectorFrame
       ref={setElement}
-      className="inspector pw-inspector"
-      aria-label={t("workspace:inspector.label")}
-      data-collapsed={!shown}
-      data-resizing={draggedWidth !== null}
-      data-float={floating || undefined}
-      aria-hidden={!shown}
-      inert={!shown}
+      className="pw-inspector"
+      open={shown}
+      floating={floating}
+      drag={drag}
+      onWidth={onWidth}
+      onCollapse={() => onShown(false)}
       // 宽度写在面板自己身上：图片页的详情面板还挂着，把宽度写在 :root 上。
-      style={{ "--inspector-width": `${shownWidth}px` } as CSSProperties}
+      width={shownWidth}
     >
-      <InspectorResizer
-        width={panelWidth}
-        onResize={(width, done) => {
-          if (!done) {
-            setDraggedWidth(width);
-            return;
-          }
-          setDraggedWidth(null);
-          onWidth(width);
-        }}
-      />
-      <header className="insp-head" data-tauri-drag-region>
-        <Tip label={t("workspace:inspector.collapse")}>
-          <button
-            type="button"
-            className="k-icon-btn"
-            aria-label={t("workspace:inspector.collapse")}
-            onClick={() => onShown(false)}
-          >
-            <PanelRightClose size={16} strokeWidth={1.75} trigger="parent" />
-          </button>
-        </Tip>
-        <span className="insp-title">{t("workspace:inspector.title")}</span>
-        {shown && <WinCtrls />}
-      </header>
-      <div className="insp-body">
-        {shown &&
-          (works.length === 0 ? (
-            <InspectorEmpty />
-          ) : works.length === 1 && pages?.length ? (
-            <PageDetails
-              key={`${works[0].id}:${pages.join(",")}`}
-              work={works[0]}
-              pages={pages}
-              collecting={collecting}
-              onOpen={open}
-            />
-          ) : works.length === 1 ? (
-            <WorkDetails key={works[0].id} work={works[0]} collecting={collecting} onArtist={onArtist} onOpen={open} />
-          ) : (
-            <ManyDetails works={works} collecting={collecting} />
-          ))}
-      </div>
-    </aside>
+      {shown &&
+        (works.length === 0 ? (
+          <InspectorEmpty />
+        ) : works.length === 1 && pages?.length ? (
+          <PageDetails
+            key={`${works[0].id}:${pages.join(",")}`}
+            work={works[0]}
+            pages={pages}
+            collecting={collecting}
+            onOpen={open}
+          />
+        ) : works.length === 1 ? (
+          <WorkDetails key={works[0].id} work={works[0]} collecting={collecting} onArtist={onArtist} onOpen={open} />
+        ) : (
+          <ManyDetails works={works} collecting={collecting} />
+        ))}
+    </InspectorFrame>
   );
 
   return (

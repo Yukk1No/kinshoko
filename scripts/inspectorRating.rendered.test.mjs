@@ -1,9 +1,3 @@
-import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import en from "../src/i18n/locales/en/common";
 import enInspector from "../src/i18n/locales/en/inspector";
@@ -12,22 +6,19 @@ import zh from "../src/i18n/locales/zh-CN/common";
 import zhInspector from "../src/i18n/locales/zh-CN/inspector";
 import zhTags from "../src/i18n/locales/zh-CN/tags";
 import { fitRatingLayout, observeRatingLayout } from "../src/library/ratingLayout";
+import { appStyles, browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
-const browser = [
-  process.env.CHROME_PATH,
-  process.env.EDGE_PATH,
-  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-  "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-].find((path) => path && existsSync(path));
-
-const css = (path) =>
-  readFileSync(resolve(import.meta.dirname, "..", path), "utf8").replaceAll(/url\("\/fonts\/(.*?)"\)/g, (_, font) => {
-    const data = readFileSync(resolve(import.meta.dirname, "../public/fonts", font)).toString("base64");
-    return `url("data:font/woff2;base64,${data}")`;
-  });
+// 按主窗口样式入口的层与次序拼，并内联应用的字体：排版按真实字形量（layoutHarness.mjs 的 appStyles）。
+const STYLES = appStyles(
+  [
+    "src/styles/tokens.css",
+    "src/styles/tokens-materials.css",
+    "src/styles/base.css",
+    "src/ui/ui.css",
+    "src/shell/inspector.css",
+  ],
+  { inlineFonts: true },
+);
 
 const cases = [
   {
@@ -141,22 +132,9 @@ function measureReflows(fitRatingLayout) {
 }
 
 async function render({ width, lang, labels, title, tags = [], sweepWidths = false, inspectorHeight }) {
-  const profile = mkdtempSync(join(tmpdir(), "kinshoko-inspector-rating-"));
-  try {
-    const page = join(profile, "rating.html");
-    writeFileSync(
-      join(profile, "rating.css"),
-      `
-      @layer tokens, base, ui, feature;
-      @layer tokens { ${css("src/styles/tokens.css")} ${css("src/styles/tokens-materials.css")} }
-      @layer base { ${css("src/styles/base.css")} }
-      @layer ui { ${css("src/ui/ui.css")} }
-      @layer feature { ${css("src/shell/inspector.css")} }
-      ${inspectorHeight ? `.inspector { height: ${inspectorHeight}px; }` : ".insp-body { overflow-y: scroll; }"}`,
-    );
-    writeFileSync(
-      page,
-      `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="rating.css"><pre id="geometry"></pre>
+  const styles = `${STYLES}
+      ${inspectorHeight ? `.inspector { height: ${inspectorHeight}px; }` : ".insp-body { overflow-y: scroll; }"}`;
+  const page = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="rating.css"><pre id="geometry"></pre>
         <section class="inspector" lang="${lang}" style="--inspector-width:${width}px">
           <div class="insp-body"><dl class="insp-props k-tags">
             ${tags.map((tag) => `<div class="insp-prop"><dt>${tag}</dt><dd><ul class="tag-list k-tag-chips"><li>Sample</li></ul></dd></div>`).join("")}
@@ -194,36 +172,12 @@ async function render({ width, lang, labels, title, tags = [], sweepWidths = fal
           };
           document.getElementById("geometry").textContent = JSON.stringify(measured);
         });
-      </script>`,
-    );
-    const { stdout } = await promisify(execFile)(
-      browser,
-      [
-        "--headless=new",
-        "--no-sandbox",
-        "--disable-gpu",
-        "--no-first-run",
-        "--disable-extensions",
-        "--virtual-time-budget=3000",
-        `--user-data-dir=${profile}`,
-        "--dump-dom",
-        pathToFileURL(page).href,
-      ],
-      { timeout: 45000 },
-    );
-    const geometry = stdout.match(/<pre id="geometry">(.+?)<\/pre>/)?.[1];
-    if (!geometry) throw new Error("Missing rating geometry from headless browser");
-    return JSON.parse(geometry);
-  } finally {
-    try {
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    } catch {
-      // Edge helper processes can briefly hold profile files after the browser exits.
-    }
-  }
+      </script>`;
+  const dom = await dumpDom(page, { files: { "rating.css": styles }, virtualTimeBudget: 3000 });
+  return readProbe(dom, "geometry");
 }
 
-describe.skipIf(!browser)("Details rating rendered geometry", () => {
+describe.runIf(browserAvailable())("Details rating rendered geometry", () => {
   it("keeps the rating layout stable when stacking removes vertical overflow", { timeout: 60000 }, async () => {
     const states = await render({
       lang: "en",
