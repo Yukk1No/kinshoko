@@ -8,14 +8,18 @@ use group_fixture::GroupFixture;
 
 #[path = "support/backup_device.rs"]
 mod backup_device;
+#[path = "support/restore.rs"]
+mod restore_support;
 
 use backup_device::*;
+use restore_support::fresh_catalog;
 
 use std::collections::BTreeSet;
 
 use kinshoko_core::Library;
 use kinshoko_core::backup::{
-    BackupError, BackupSources, BackupTarget, ScopeSelection, compute_scope,
+    BackupError, BackupSource, BackupSources, BackupTarget, RestoreRequest, ScopeSelection,
+    compute_scope,
 };
 use kinshoko_core::library::ImageEdit;
 #[path = "backup_restore_names.rs"]
@@ -60,13 +64,14 @@ fn a_group_that_outgrows_the_computed_scope_cannot_publish_a_complete_backup() {
     let fresh = compute_scope(&registry, &device.groups.list().unwrap(), &selection);
     let retried = target.run(&fresh, &sources, at(0, 4), &mut |_| {}).unwrap();
     assert!(retried.complete, "重新计算范围后可正常备份");
-    let restored = target
-        .restore(
+    let restored = BackupSource::Folder(target.clone())
+        .restore(RestoreRequest::new(
             &retried.snapshot_id,
             &device.dir.path().join("恢复"),
             &device.groups,
             at(1, 1),
-        )
+            &fresh_catalog(),
+        ))
         .unwrap();
     assert!(restored.check.passed(), "{:?}", restored.check);
 }
@@ -114,13 +119,14 @@ fn editing_a_group_while_copying_keeps_the_backup_references_consistent() {
         )
         .unwrap();
     assert!(report.complete, "{:?}", report.problems);
-    let restored = target
-        .restore(
+    let restored = BackupSource::Folder(target.clone())
+        .restore(RestoreRequest::new(
             &report.snapshot_id,
             &device.dir.path().join("restored"),
             &device.groups,
             at(1, 3),
-        )
+            &fresh_catalog(),
+        ))
         .unwrap();
     assert!(restored.check.passed(), "{:?}", restored.check);
     let saved = device.groups.get(&restored.groups[0].id).unwrap();
@@ -152,13 +158,14 @@ fn a_restored_backup_is_an_independent_copy_and_passes_the_round_trip_check() {
         .map(|g| g.id)
         .collect();
     let restored_into = device.dir.path().join("恢复");
-    let restored = target
-        .restore(
+    let restored = BackupSource::Folder(target.clone())
+        .restore(RestoreRequest::new(
             &report.snapshot_id,
             &restored_into,
             &device.groups,
             at(1, 1),
-        )
+            &fresh_catalog(),
+        ))
         .unwrap();
 
     // 恢复后自动运行的往返检查：原图哈希、整理信息、参考组都一致。
@@ -287,13 +294,14 @@ fn a_later_backup_replaces_a_damaged_original_of_the_same_size_instead_of_reusin
         (1, 4),
         "坏了的原文件重新复制"
     );
-    target
-        .restore(
+    BackupSource::Folder(target.clone())
+        .restore(RestoreRequest::new(
             &second.snapshot_id,
             &device.dir.path().join("恢复"),
             &device.groups,
             at(2, 1),
-        )
+            &fresh_catalog(),
+        ))
         .unwrap();
 }
 
@@ -403,13 +411,14 @@ fn an_original_changed_outside_kinshoko_leaves_the_backup_incomplete_and_unresto
     assert!(!report.complete);
     assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
     assert!(target.snapshots().unwrap().is_empty(), "不完整的快照不列出");
-    let err = target
-        .restore(
+    let err = BackupSource::Folder(target.clone())
+        .restore(RestoreRequest::new(
             &report.snapshot_id,
             &device.dir.path().join("恢复"),
             &device.groups,
             at(1, 1),
-        )
+            &fresh_catalog(),
+        ))
         .unwrap_err();
     assert!(matches!(err, BackupError::Incomplete(_)), "{err}");
 }
@@ -432,8 +441,14 @@ fn a_damaged_backup_is_refused_without_leaving_half_a_library() {
     let groups_before = device.groups.list().unwrap().len();
     let into = device.dir.path().join("恢复");
     assert!(
-        target
-            .restore(&report.snapshot_id, &into, &device.groups, at(1, 1))
+        BackupSource::Folder(target.clone())
+            .restore(RestoreRequest::new(
+                &report.snapshot_id,
+                &into,
+                &device.groups,
+                at(1, 1),
+                &fresh_catalog()
+            ))
             .is_err()
     );
     assert_eq!(device.groups.list().unwrap().len(), groups_before);

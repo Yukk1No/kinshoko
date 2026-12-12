@@ -134,10 +134,16 @@ pub(in crate::desktop) fn add(app: &AppHandle, pin: SavedPin) -> Result<SavedPin
     Ok(added.pin)
 }
 
-/// 钉图此刻要不要原位遮蔽（模糊并显示小圆锁，见 [`kinshoko_core::desktop::PinVeils`]），以及暂时
+pub(super) struct PinAppearance {
+    pub veiled: bool,
+    pub copy_blocked: bool,
+    pub unavailable: Option<String>,
+}
+
+/// 钉图此刻要不要原位遮蔽（模糊并显示小圆锁，见 [`kinshoko_core::desktop::PinVeils`]）、能不能复制，以及暂时
 /// 不能显示的原因（资料库没登记、不可用、图已删除、原图缺失，#66）。资料库钉图经参考视角核对：活动资料库现取句柄，
 /// 未激活的已登记资料库只读打开（#66）。会查资料库，不要持有桌面状态的锁调用。
-pub(super) fn appearance(app: &AppHandle, pin: &SavedPin) -> (bool, Option<String>) {
+pub(super) fn appearance(app: &AppHandle, pin: &SavedPin) -> PinAppearance {
     // 核对不了（资料库没登记、不可用、图已不在）时 sealed 为 None，安全模式开启时按被封印处理。
     let (sealed, unavailable) = match &pin.content {
         PinContent::Reference {
@@ -150,7 +156,12 @@ pub(super) fn appearance(app: &AppHandle, pin: &SavedPin) -> (bool, Option<Strin
         },
         PinContent::Capture { .. } => (Some(false), None),
     };
-    (lock(&state(app).veils).veiled(pin, sealed), unavailable)
+    let veils = lock(&state(app).veils);
+    PinAppearance {
+        veiled: veils.veiled(pin, sealed),
+        copy_blocked: veils.copy_blocked(pin, sealed),
+        unavailable,
+    }
 }
 
 /// 资料库钉图要显示的文件：`size` 为 `full`（1:1）或 `fit-<像素>`（整张缩到的宽度）。经参考视角读取；

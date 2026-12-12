@@ -2,12 +2,17 @@
 //!
 //! 子进程是本测试程序自己：设 `KINSHOKO_FAULT=backup_after_copy@2`，复制第 2 个原文件后立即退出。
 
+#[path = "support/restore.rs"]
+mod restore_support;
+use restore_support::fresh_catalog;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use image::RgbaImage;
 use kinshoko_core::backup::{
-    BackupError, BackupSources, BackupTarget, ScopeSelection, Stamp, compute_scope,
+    BackupError, BackupSource, BackupSources, BackupTarget, RestoreRequest, ScopeSelection, Stamp,
+    compute_scope,
 };
 use kinshoko_core::library::ImportSource;
 use kinshoko_core::reference_groups::ReferenceGroups;
@@ -85,13 +90,22 @@ fn a_backup_killed_mid_copy_is_never_taken_for_a_complete_one() {
     let target = BackupTarget::new(&dir.path().join("移动盘"));
     assert!(target.snapshots().unwrap().is_empty());
     let groups = ReferenceGroups::open(&dir.path().join("reference-groups")).unwrap();
-    let err = target
-        .restore(&left[0], &dir.path().join("恢复"), &groups, at(2))
+    let catalog = fresh_catalog();
+    let source = BackupSource::Folder(target.clone());
+    let into = dir.path().join("恢复");
+    let err = source
+        .restore(RestoreRequest::new(
+            &left[0],
+            &into,
+            &groups,
+            at(2),
+            &catalog,
+        ))
         .unwrap_err();
     assert!(matches!(err, BackupError::Incomplete(_)), "{err}");
     let id = left[0].trim_end_matches(".incomplete");
     assert!(matches!(
-        target.restore(id, &dir.path().join("恢复"), &groups, at(2)),
+        source.restore(RestoreRequest::new(id, &into, &groups, at(2), &catalog)),
         Err(BackupError::Incomplete(_))
     ));
 
@@ -101,13 +115,14 @@ fn a_backup_killed_mid_copy_is_never_taken_for_a_complete_one() {
     assert_eq!((report.copied, report.reused), (2, 2));
     assert_eq!(target.snapshots().unwrap().len(), 1);
     assert_eq!(std::fs::read_dir(&snapshots).unwrap().count(), 1);
-    let restored = target
-        .restore(
+    let restored = source
+        .restore(RestoreRequest::new(
             &report.snapshot_id,
-            &dir.path().join("恢复"),
+            &into,
             &groups,
             at(4),
-        )
+            &catalog,
+        ))
         .unwrap();
     assert!(restored.check.passed(), "{:?}", restored.check);
 }

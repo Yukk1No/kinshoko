@@ -17,12 +17,23 @@ fn invalid_or_changed_packages_leave_existing_configuration_usable() {
     let bytes = std::fs::read(&path).unwrap();
     let mut package: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     package["version"] = 999.into();
-    std::fs::write(&path, serde_json::to_vec(&package).unwrap()).unwrap();
+    let incompatible = serde_json::to_vec(&package).unwrap();
+    std::fs::write(&path, &incompatible).unwrap();
+    // 预览不给不兼容的包指纹；指纹对得上，恢复自己也要拒绝。
+    let fingerprint = format!(
+        "{:x}",
+        <sha2::Sha256 as sha2::Digest>::digest(&incompatible)
+    );
     assert!(
-        ApplicationSettingsBackup::restore(&mut settings, &mut catalog, &path)
-            .unwrap_err()
-            .to_string()
-            .contains("兼容")
+        ApplicationSettingsBackup::restore_checked(
+            &mut settings,
+            &mut catalog,
+            &path,
+            &fingerprint
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("兼容")
     );
     assert_eq!(catalog.group_definitions().unwrap()[0].name, "当前配置");
     std::fs::write(&path, bytes).unwrap();
@@ -43,7 +54,11 @@ fn invalid_or_changed_packages_leave_existing_configuration_usable() {
     let empty = TagCatalog::open(&dir.path().join("empty")).unwrap();
     let empty_settings = AppSettings::open(&dir.path().join("empty-config")).unwrap();
     ApplicationSettingsBackup::export(&empty_settings, &empty, &path).unwrap();
-    ApplicationSettingsBackup::restore(&mut settings, &mut catalog, &path).unwrap();
+    let fingerprint = ApplicationSettingsBackup::inspect(&path)
+        .unwrap()
+        .fingerprint;
+    ApplicationSettingsBackup::restore_checked(&mut settings, &mut catalog, &path, &fingerprint)
+        .unwrap();
     assert!(catalog.group_definitions().unwrap().is_empty());
     assert_eq!(
         settings.viewer_background(),
@@ -85,7 +100,11 @@ fn restored_external_ownership_does_not_change_when_two_portable_identities_shar
     ApplicationSettingsBackup::export(&settings, &source, &path).unwrap();
     let mut restored = TagCatalog::open(&dir.path().join("restored")).unwrap();
     let mut settings = AppSettings::open(&dir.path().join("restored-config")).unwrap();
-    ApplicationSettingsBackup::restore(&mut settings, &mut restored, &path).unwrap();
+    let fingerprint = ApplicationSettingsBackup::inspect(&path)
+        .unwrap()
+        .fingerprint;
+    ApplicationSettingsBackup::restore_checked(&mut settings, &mut restored, &path, &fingerprint)
+        .unwrap();
     let (third, _) = tagged(&dir.path().join("third"));
     let after = restored.synchronize(&third).unwrap();
     assert_eq!(

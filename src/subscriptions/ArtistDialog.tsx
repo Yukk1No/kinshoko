@@ -8,7 +8,7 @@ import type { ArtistOptions } from "../bindings/ArtistOptions";
 import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { errorText } from "../ipc";
-import { subscriptionAdd, subscriptionFindArtist, subscriptionSetOptions } from "../ipc/subscriptions";
+import { subscriptionFindArtist, subscriptionSetOptions } from "../ipc/subscriptions";
 import {
   ArtistOptionFields,
   backlogOf,
@@ -47,16 +47,13 @@ export function ArtistDialog({
   status,
   list,
   onClose,
-  onAdded,
   onSubscribeArtist,
 }: {
   status: SubscriptionStatus;
   list: Subscription[];
-  /** 默认收进的资料库（当前打开的）。 */
   onClose: () => void;
-  onAdded: (added: Subscription[]) => void;
-  /** M3 的画师目录写入口；不给时保留旧的本地订阅添加路径（测试与旧入口）。 */
-  onSubscribeArtist?: (artist: Artist, subscription: ArtistOptions) => Promise<void>;
+  /** M3 的画师目录写入口。 */
+  onSubscribeArtist: (artist: Artist, subscription: ArtistOptions) => Promise<void>;
 }) {
   const { t } = useTranslation("subscriptions", { keyPrefix: "artist" });
   const { t: ts } = useTranslation("subscriptions");
@@ -104,21 +101,8 @@ export function ArtistDialog({
       includeManga: chosen.includeManga,
       backlog,
     };
-    if (onSubscribeArtist) {
-      onSubscribeArtist(found, options).then(
-        () => onClose(),
-        (e) => {
-          setError(t("failed", { error: errorText(e) }));
-          setBusy(false);
-        },
-      );
-      return;
-    }
-    subscriptionAdd([{ target: { kind: "pixivArtist", userId: found.userId }, ...options }]).then(
-      (added) => {
-        onAdded(added);
-        onClose();
-      },
+    onSubscribeArtist(found, options).then(
+      () => onClose(),
       (e) => {
         setError(t("failed", { error: errorText(e) }));
         setBusy(false);

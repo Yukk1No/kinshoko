@@ -112,18 +112,19 @@ const pin = (extra: Partial<PinMenu>): PinMenu => ({
   locked: false,
   actualSize: false,
   veiled: true,
+  copyBlocked: true,
   canCollect: false,
   confirmReveal: false,
   ...extra,
 });
 
-function pinMenu(menu: PinMenu) {
+function pinMenu(menu: PinMenu, onAction = vi.fn()) {
   render(
     <Menu.Root open>
       <Menu.Portal>
         <Menu.Positioner>
           <Menu.Popup aria-label="menu">
-            <PinMenuItems menu={menu} act={vi.fn()} />
+            <PinMenuItems menu={menu} act={onAction} />
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
@@ -180,10 +181,31 @@ describe("英文界面：桌面", () => {
   it("钉图菜单：资料库钉图、截图钉图与“显示这张图？”", async () => {
     expectNoChinese(pinMenu(pin({})), data);
     cleanup();
-    expectNoChinese(pinMenu(pin({ capture: true, veiled: false, canCollect: false })));
+    expectNoChinese(pinMenu(pin({ capture: true, veiled: false, copyBlocked: false, canCollect: false })));
+    cleanup();
+    expectNoChinese(pinMenu(pin({ veiled: false })));
+    expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual([
+      "Can't copy this image in Safe mode",
+      "Can't open this image in Safe mode",
+    ]);
     cleanup();
     expectNoChinese(pinMenu(pin({ confirmReveal: true })));
     expect(screen.getByRole("menuitem", { name: "Show" })).toBeTruthy();
+  });
+
+  it.each([
+    { state: "veiled reference", menu: pin({}), disabled: true },
+    { state: "revealed reference", menu: pin({ veiled: false }), disabled: true },
+    { state: "unsealed reference", menu: pin({ veiled: false, copyBlocked: false }), disabled: false },
+    { state: "capture", menu: pin({ capture: true, veiled: false, copyBlocked: false }), disabled: false },
+  ])("Open in Kinshoko: $state", ({ menu, disabled }) => {
+    const onAction = vi.fn();
+    pinMenu(menu, onAction);
+    const open = screen.getByRole("menuitem", { name: "Open in Kinshoko" });
+    expect(open.getAttribute("aria-disabled")).toBe(disabled ? "true" : null);
+    fireEvent.click(open);
+    if (disabled) expect(onAction).not.toHaveBeenCalled();
+    else expect(onAction).toHaveBeenCalledWith("openInKinshoko");
   });
 
   it("截图卡片、底条与它的右键菜单", async () => {

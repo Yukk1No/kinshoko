@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { InspectorResizer } from "./InspectorResizer";
+import { clampInspectorWidth, InspectorResizer } from "./InspectorResizer";
 
 let resized: { width: number; done: boolean }[];
 beforeEach(() => {
@@ -60,6 +60,15 @@ it("不超过窗口宽度的一半", () => {
   drag(800, 100);
   expect(width()).toBe(450);
   expect(handle().getAttribute("aria-valuemax")).toBe("450");
+});
+
+it("窗口一半不到 280 时也不超过窗口一半（订阅页的面板照旧）", () => {
+  vi.stubGlobal("innerWidth", 436);
+  render(<Harness />);
+  drag(800, 1900);
+  expect(width()).toBe(218);
+  expect(handle().getAttribute("aria-valuemax")).toBe("218");
+  expect(clampInspectorWidth(320)).toBe(218);
 });
 
 it("双击手柄回到 320", () => {

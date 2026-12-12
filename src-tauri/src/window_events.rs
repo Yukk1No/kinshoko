@@ -157,6 +157,10 @@ pub(crate) enum WindowRequest<'a> {
     CaptureReference {
         request: &'a str,
     },
+    InPageShortcut {
+        request: &'a str,
+        key: &'a str,
+    },
     DesktopMenu(&'a PinMenuOpen),
     #[cfg(windows)]
     FileDrop(Vec<String>),
@@ -175,6 +179,11 @@ pub(crate) fn send<R: Runtime>(
             "capture-reference-request",
             CaptureReference { request },
         ),
+        WindowRequest::InPageShortcut { request, key } => app.emit_to(
+            crate::shell::MAIN_WINDOW,
+            "in-page-shortcut-request",
+            InPageShortcut { request, key },
+        ),
         WindowRequest::DesktopMenu(menu) => {
             app.emit_to(crate::desktop::MENU_WINDOW, "desktop-menu", menu)
         }
@@ -188,6 +197,12 @@ pub(crate) fn send<R: Runtime>(
 #[derive(Clone, Serialize)]
 struct CaptureReference<'a> {
     request: &'a str,
+}
+
+#[derive(Clone, Serialize)]
+struct InPageShortcut<'a> {
+    request: &'a str,
+    key: &'a str,
 }
 
 #[cfg(test)]

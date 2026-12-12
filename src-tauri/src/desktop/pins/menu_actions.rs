@@ -38,11 +38,16 @@ fn popup_menu(
         .get(pin)
         .cloned()
         .ok_or_else(pin_closed)?;
-    let (veiled, _) = appearance(app, &saved);
+    let appearance = appearance(app, &saved);
     let has_library = !crate::library::registered(app)?.is_empty();
     let menu = PinMenu {
         confirm_reveal,
-        ..PinMenu::new(&saved, veiled, has_library)
+        ..PinMenu::new(
+            &saved,
+            appearance.veiled,
+            appearance.copy_blocked,
+            has_library,
+        )
     };
     super::super::menu::popup(app, menu, keys)
 }
@@ -79,6 +84,14 @@ pub async fn pin_menu_action(
     blocking::command(move || {
         if action == ACTION_CLOSE {
             close(&app, &pin);
+            return Ok(None);
+        }
+        if action == ACTION_OPEN {
+            let Some(saved) = lock(&state(&app).store).get(&pin).cloned() else {
+                return Ok(None);
+            };
+            let request = open_pin_request(&saved, appearance(&app, &saved).copy_blocked)?;
+            request_open(&app, request);
             return Ok(None);
         }
         Ok(menu_action(&app, &pin, &action))
@@ -125,11 +138,6 @@ pub(super) fn menu_action(app: &AppHandle, pin: &str, action: &str) -> Option<Pi
         }
         ACTION_ACTUAL_SIZE => zoom(app, pin, 1.0).err().map(PinNotice::from),
         ACTION_REVEAL => reveal_here(app, pin).err().map(PinNotice::from),
-        ACTION_OPEN => {
-            let saved = lock(&state(app).store).get(pin).cloned()?;
-            request_open(app, OpenInKinshoko::of(&saved));
-            None
-        }
         ACTION_EDGE_HIDE => {
             super::super::edge::toggle_in_background(app);
             None
@@ -162,6 +170,16 @@ pub(super) fn menu_action(app: &AppHandle, pin: &str, action: &str) -> Option<Pi
     }
 }
 
+fn open_pin_request(saved: &SavedPin, copy_blocked: bool) -> Result<OpenInKinshoko, CommandError> {
+    if copy_blocked {
+        return Err(CommandError::new(
+            ErrorKind::PinVeiledNoOpen,
+            "Safe mode blocks opening this pin",
+        ));
+    }
+    Ok(OpenInKinshoko::of(saved))
+}
+
 /// 把截图历史中的一张截图复制到剪贴板（钉图菜单与截图历史条目菜单的“复制”）。会读文件。
 pub(in crate::desktop) fn copy_capture_image(
     app: &AppHandle,
@@ -191,10 +209,10 @@ fn copy_reference_pin(app: &AppHandle, pin: &str) -> Result<(), CommandError> {
     else {
         return Err(pin_closed());
     };
-    if appearance(app, &saved).0 {
+    if appearance(app, &saved).copy_blocked {
         return Err(CommandError::new(
             ErrorKind::PinVeiledNoCopy,
-            "安全模式下已遮蔽，不能复制",
+            "Safe mode blocks copying this pin",
         ));
     }
     // 锁外解码与裁切；进门后许可复核安全模式与这张图仍可见，才写剪贴板。
@@ -214,4 +232,65 @@ fn copy_reference_pin(app: &AppHandle, pin: &str) -> Result<(), CommandError> {
         },
         |_, prepared| prepared.commit(app),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kinshoko_core::desktop::{PinVeils, Placement};
+
+    #[test]
+    fn stale_open_dispatch_rejects_a_reference_pin_that_safe_mode_blocks() {
+        let mut pin = SavedPin {
+            id: "pin".into(),
+            content: PinContent::Reference {
+                library_id: "library".into(),
+                image_id: "image".into(),
+                source_width: 1,
+                source_height: 1,
+            },
+            width: 1,
+            height: 1,
+            crop: None,
+            placement: Placement::default(),
+            opacity: 1.0,
+            locked: false,
+            member: None,
+        };
+        let mut veils = PinVeils::new(false);
+        let open = |pin: &SavedPin, veils: &PinVeils, sealed| {
+            open_pin_request(pin, veils.copy_blocked(pin, sealed))
+        };
+        assert!(matches!(
+            open(&pin, &veils, Some(true)).unwrap(),
+            OpenInKinshoko::Reference { .. }
+        ));
+
+        veils.set_safe_mode(true);
+        let expect_blocked = |veils: &PinVeils, sealed| {
+            let error = open(&pin, veils, sealed).unwrap_err();
+            assert_eq!(
+                serde_json::to_value(error).unwrap()["code"],
+                "pinVeiledNoOpen"
+            );
+        };
+        expect_blocked(&veils, Some(true));
+        veils.reveal(&pin.id);
+        expect_blocked(&veils, Some(true));
+        expect_blocked(&veils, None);
+        assert!(matches!(
+            open(&pin, &veils, Some(false)).unwrap(),
+            OpenInKinshoko::Reference { .. }
+        ));
+
+        pin.content = PinContent::Capture {
+            capture_id: "capture".into(),
+        };
+        assert_eq!(
+            open(&pin, &veils, None).unwrap(),
+            OpenInKinshoko::Capture {
+                capture_id: "capture".into(),
+            }
+        );
+    }
 }

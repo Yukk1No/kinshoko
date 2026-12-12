@@ -4,8 +4,8 @@
 //!
 //! 每张钉图是一个原生窗口，用 wgpu 绘制（[`native`]，ADR 0013）：窗口、输入、动画与绘制都在那边，
 //! 这里管钉图状态、截图历史与资料库的核对，几何或外观每次变化都经 [`show`]／[`refresh`] 推给它一帧。
-//! 钉图状态是桌面上的参考组（[`super::pin_state`]，#588）：钉图就是它的成员，画师关闭的钉图从中删除；
-//! 退出程序时钉图窗口也会销毁，但这时不删，下次启动照原样恢复。
+//! 钉图状态是桌面上的参考组（[`super::pin_state`]，#588）：钉图就是它钉着的成员，画师关闭的钉图标为已关闭、
+//! 仍留在参考组里；退出程序时钉图窗口也会销毁，但成员钉着的状态不变，下次启动照原样恢复。
 //!
 //! 资料库钉图（#65）：从查看器钉整图或框出的局部（原图像素）。图经参考视角读取（[`reference_file`]），
 //! 只给已钉住的图，不按任意 id 给。安全模式开启时
@@ -179,8 +179,8 @@ pub(super) fn capture_surfaces(app: &AppHandle) -> Vec<super::capture::Reference
         if !matches!(pin.content, PinContent::Reference { .. }) {
             continue;
         }
-        let (veiled, unavailable) = appearance(app, &pin);
-        if veiled || unavailable.is_some() {
+        let appearance = appearance(app, &pin);
+        if appearance.veiled || appearance.unavailable.is_some() {
             continue;
         }
         // 看得见的只是窗口里那部分：盖满显示器时让出的那一行是桌面。

@@ -108,6 +108,71 @@ fn the_reason_wraps_inside_the_pin_and_is_centred() {
 }
 
 #[test]
+fn the_offline_reason_is_below_the_visible_lock_when_both_fit() {
+    let mut painter = Painter::default();
+    let mut caption = Caption {
+        reason: Some("The library is offline. Reconnect the drive to see this image.".into()),
+        ..Caption::default()
+    };
+    for (content, scale, dark) in [
+        ((314, 200), 1.0, false),
+        ((338, 220), 1.0, true),
+        ((120, 110), 1.0, false),
+        ((180, 165), 1.5, true),
+    ] {
+        caption.lock = false;
+        let reason = painter.paint(&caption, content, scale, dark).unwrap();
+        let lock = painter.paint(&lock(), content, scale, dark).unwrap();
+        caption.lock = true;
+        let both = painter.paint(&caption, content, scale, dark).unwrap();
+        let gap = px(8.0, scale);
+        assert_eq!(
+            both.height,
+            lock.height + gap + reason.height,
+            "the lock and reason must occupy separate rows at {content:?}"
+        );
+        assert_eq!(both.at.1, (content.1 - both.height) as i32 / 2);
+        for (part, y) in [(&lock, 0), (&reason, lock.height + gap)] {
+            let x = (part.at.0 - both.at.0) as u32;
+            for row in 0..part.height {
+                for col in 0..part.width {
+                    assert_eq!(pixel(&both, x + col, y + row), pixel(part, col, row));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_offline_pin_too_small_for_both_keeps_only_the_lock() {
+    let mut painter = Painter::default();
+    let caption = Caption {
+        lock: true,
+        reason: Some("The library is offline. Reconnect the drive to see this image.".into()),
+        ..Caption::default()
+    };
+    for content in [(120, 40), (24, 18)] {
+        let both = painter.paint(&caption, content, 1.0, true).unwrap();
+        let lock = painter.paint(&lock(), content, 1.0, true).unwrap();
+        assert_eq!(
+            (both.at, both.width, both.height),
+            (lock.at, lock.width, lock.height)
+        );
+        assert!(both.rgba == lock.rgba, "only the lock fits at {content:?}");
+        let side = content.0.min(content.1).min(28);
+        assert_eq!((lock.width, lock.height), (side, side));
+        assert_eq!(
+            lock.at,
+            (
+                ((content.0 - side) / 2) as i32,
+                ((content.1 - side) / 2) as i32
+            )
+        );
+        assert_eq!(pixel(&lock, side / 2, side / 2)[3], 255);
+    }
+}
+
+#[test]
 fn lock_and_notice_share_one_overlay() {
     let caption = Caption {
         lock: true,

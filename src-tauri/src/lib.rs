@@ -22,6 +22,7 @@ mod fidelity_gate;
 #[cfg(windows)]
 mod file_drop;
 mod library;
+mod package;
 mod run_log;
 mod shell;
 mod subscription;

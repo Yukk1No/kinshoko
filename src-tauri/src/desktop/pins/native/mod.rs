@@ -83,7 +83,7 @@ pub(super) fn open(app: &AppHandle, frame: Frame) {
     );
 }
 
-/// 关掉一张钉图的窗口（任意线程）。应用的关闭流程（`pins.json`、截图历史）由调用方做。
+/// 关掉一张钉图的窗口（任意线程）。应用的关闭流程（参考组成员状态、截图历史）由调用方做。
 #[cfg(windows)]
 pub(super) fn close(app: &AppHandle, pin: &str) {
     let pin = pin.to_owned();

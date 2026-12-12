@@ -21,6 +21,10 @@ actualSize: boolean,
  */
 veiled: boolean, 
 /**
+ * 安全模式下不能复制（确认显示后仍不能复制）。
+ */
+copyBlocked: boolean, 
+/**
  * 能收藏：截图钉图，且已有登记的资料库。
  */
 canCollect: boolean, 

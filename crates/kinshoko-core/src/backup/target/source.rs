@@ -3,7 +3,6 @@
 //! 暂存、发布与回退。
 
 use super::package::BackupPackage;
-use super::restoring::{RestoreControl, RestoreSelection};
 use super::zipped::ZippedBackupFolder;
 use super::*;
 
@@ -218,103 +217,14 @@ impl BackupSource {
         summaries(self.inner())
     }
 
-    /// 与 [`BackupTarget::restore`] 相同，从这个来源的快照 `snapshot_id` 恢复。
-    pub fn restore(
-        &self,
-        snapshot_id: &str,
-        into: &Path,
-        groups: &ReferenceGroups,
-        at: Stamp,
-    ) -> Result<RestoreReport, BackupError> {
-        restoring::restore_from(
-            self.inner(),
-            snapshot_id,
-            into,
-            groups,
-            at,
-            None,
-            None,
-            &[],
-            RestoreControl::unattended(),
-        )
-    }
-
-    /// 与 [`BackupTarget::restore_with_catalog`] 相同，从这个来源的快照 `snapshot_id` 恢复。
-    pub fn restore_with_catalog(
-        &self,
-        snapshot_id: &str,
-        into: &Path,
-        groups: &ReferenceGroups,
-        at: Stamp,
-        catalog: &crate::tag_catalog::CatalogInspection,
-        existing: &[String],
-    ) -> Result<RestoreReport, BackupError> {
-        restoring::restore_from(
-            self.inner(),
-            snapshot_id,
-            into,
-            groups,
-            at,
-            Some(catalog),
-            None,
-            existing,
-            RestoreControl::unattended(),
-        )
-    }
-
-    /// 只恢复 `selection` 选中的图库与参考组（见 [`RestoreSelection`]），其余同
-    /// [`BackupSource::restore_with_catalog`]。画师改的名字与 `existing`（本机已登记的图库名）或
-    /// 这次的其他图库重名时整次不做（[`BackupError::LibraryNameTaken`]）。
-    #[allow(clippy::too_many_arguments)]
-    pub fn restore_selected(
-        &self,
-        snapshot_id: &str,
-        into: &Path,
-        groups: &ReferenceGroups,
-        at: Stamp,
-        catalog: Option<&crate::tag_catalog::CatalogInspection>,
-        selection: &RestoreSelection,
-        existing: &[String],
-    ) -> Result<RestoreReport, BackupError> {
-        restoring::restore_from(
-            self.inner(),
-            snapshot_id,
-            into,
-            groups,
-            at,
-            catalog,
-            Some(selection),
-            existing,
-            RestoreControl::unattended(),
-        )
-    }
-
-    /// 恢复快照 `snapshot_id`：`selection` 为 `None` 时恢复整个快照（同
-    /// [`BackupSource::restore_with_catalog`]），否则同 [`BackupSource::restore_selected`]。
+    /// 从这个来源的快照恢复出独立的资料库与参考组，这是恢复唯一的入口：资料库放在 `into` 下（新的资料库
+    /// 身份，记下恢复来源），参考组恢复成 `groups` 里的新参考组并连接恢复出的库；不覆盖现有的任何
+    /// 资料库与参考组。写入前拿 `catalog` 核对快照里的标签定义；画师改的名字与 `existing` 或这次的
+    /// 其他图库重名时整次不做（[`BackupError::LibraryNameTaken`]）。恢复后自动运行往返检查。
     /// `control` 报告原图写了多少，画师取消时撤回这次写下的一切，以 [`BackupError::Cancelled`] 结束。
-    #[allow(clippy::too_many_arguments)]
-    pub fn restore_with(
-        &self,
-        snapshot_id: &str,
-        into: &Path,
-        groups: &ReferenceGroups,
-        at: Stamp,
-        catalog: Option<&crate::tag_catalog::CatalogInspection>,
-        selection: Option<&RestoreSelection>,
-        existing: &[String],
-        control: RestoreControl,
-    ) -> Result<RestoreReport, BackupError> {
-        restoring::restore_from(
-            self.inner(),
-            snapshot_id,
-            into,
-            groups,
-            at,
-            catalog,
-            selection,
-            existing,
-            control,
-        )
+    /// 恢复出的资料库由调用方登记到本设备。
+    pub fn restore(&self, request: RestoreRequest) -> Result<RestoreReport, BackupError> {
+        restoring::restore_from(self.inner(), request)
     }
 }
 
