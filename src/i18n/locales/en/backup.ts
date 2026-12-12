@@ -150,6 +150,7 @@ const backup: Translation<typeof zh> = {
     safeModeAfter: "Safe mode after restoring: ",
     safeOn: "On",
     safeOff: "Off (adult reference images can be shown)",
+    safeModeEnd: ".",
     replace: "Replace preferences",
     cancel: "Cancel",
     restore: "Restore…",

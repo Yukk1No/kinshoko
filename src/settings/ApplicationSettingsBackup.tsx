@@ -110,6 +110,7 @@ export function ApplicationSettingsBackup({
                   <p>
                     {t("safeModeAfter")}
                     <strong>{preview.safeMode ? t("safeOn") : t("safeOff")}</strong>
+                    {t("safeModeEnd")}
                   </p>
                   <div className="k-confirm-actions">
                     <button

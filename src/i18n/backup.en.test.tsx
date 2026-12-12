@@ -124,7 +124,11 @@ describe("英文界面：备份与画面保真检查", () => {
       target: { value: "C:/b.kinshoko-settings" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Read" }));
-    expect(await screen.findByRole("group", { name: "Replace preferences" })).toBeTruthy();
+    const confirm = await screen.findByRole("group", { name: "Replace preferences" });
+    expect([...confirm.querySelectorAll("p")].map((p) => p.textContent?.trim().at(-1))).toEqual([".", ".", "."]);
+    expect(confirm.querySelectorAll("p")[2]?.textContent).toBe(
+      "Safe mode after restoring: Off (adult reference images can be shown).",
+    );
     expectNoChinese(document.body);
   });
 

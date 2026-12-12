@@ -150,6 +150,7 @@ export default {
     safeModeAfter: "恢复后的安全模式：",
     safeOn: "开启",
     safeOff: "关闭（成人参考图可以显示）",
+    safeModeEnd: "。",
     replace: "替换偏好设置",
     cancel: "取消",
     restore: "恢复…",
