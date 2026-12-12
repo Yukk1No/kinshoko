@@ -338,6 +338,11 @@
   cursor: default;
 }
 
+.viewer-dock[data-short] {
+  inset-inline: auto 8px;
+  bottom: 8px;
+}
+
 .viewer-dock[data-detached] {
   position: fixed;
   inset-inline-end: auto;

@@ -50,12 +50,12 @@ export function EmptyWorkspace({
   creating,
 }: Props) {
   const { t } = useTranslation("shell");
-  const { attach, preview } = useWallHost(!hasProviders && section === "captures");
+  const { setAppBody, attach, preview } = useWallHost(!hasProviders && section === "captures", setPaneOpen);
   const toast = useToast();
   // 换电脑后第一步常是把备份文件拖进来。
   usePackageDrop(opened && !createPage, (error) => toast.error(errorText(error)));
   return (
-    <SheetDesk>
+    <SheetDesk ref={setAppBody}>
       {!hasProviders && section !== "browse" && (
         <SideSheet
           hidden={!paneOpen}

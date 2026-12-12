@@ -6,7 +6,7 @@ import { useWorkspaceScope } from "./useWorkspaceScope";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { type ImportControl } from "../library/ImportMenu";
-import { fitPanes, floatingInspectorWidth, inspectorFloats, isNarrow, useWidth } from "../shell/paneFit";
+import { fitPanes, floatingInspectorWidth, inspectorFloats, isNarrow } from "../shell/paneFit";
 import { SheetDesk } from "../shell/WindowSheets";
 import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
@@ -87,7 +87,8 @@ export function LibraryWorkspace({
   const choice = useWallChoice(safe);
   const { selected, setSelected } = choice;
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
-  const { host, attach, viewing, viewCrop, openReference, openCrop, preview } = useWallHost(section === "captures");
+  const { appBody, setAppBody, bodyWidth, host, attach, viewing, viewCrop, openReference, openCrop, preview } =
+    useWallHost(section === "captures", onPaneOpen);
   const locateTile = useMemo(() => wallTiles(() => host), [host]);
   /** 浏览结果撤销这次查看的次数：查看器层据此收掉还在飞回的过渡。 */
   const [revoked, setRevoked] = useState(0);
@@ -191,8 +192,6 @@ export function LibraryWorkspace({
   });
 
   // 窄窗口里侧栏与详情面板按余量一起让位，主区不低于 300（#274）。
-  const [appBody, setAppBody] = useState<HTMLDivElement | null>(null);
-  const bodyWidth = useWidth(appBody);
   const inspectorFloating = inspectorFloats(bodyWidth);
   const inspector = useWorkspaceInspector({
     selected,

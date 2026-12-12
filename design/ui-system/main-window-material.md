@@ -15,7 +15,7 @@
 - **宽度**：侧栏 256 = 纸 248 + 右边 8 px 桌面；详情面板 320 = 左边 8 px 桌面 + 纸 312。两栏收起时连同那 8 px 一起收掉，不留空缝。
 - 窄窗口里侧栏与详情面板一起让到 200（`src/shell/paneFit.ts`）。
 - **外壳只有一套**（`src/shell/WindowSheets.tsx`）：图片页、订阅页与还没有图库时的整页都铺在 `SheetDesk`（`.app-workspace > .app-body`）上；左边的纸是 `SideSheet`（`.side-sheet`），主区是 `main.app-main`，详情面板是 `.inspector`。纸的外观（圆角、`--sheet-lift`、`--sheet-top` 亮边）只写在 `src/shell/frame.css` 的一条规则里；左边的纸纵向排列，参考组与截图面板占满余下的高度，底部操作沉到纸底。
-- 工作区侧栏给 `SideSheet` 传 `collapse`，另挂 `.sidebar-slot`：收起、窄窗口里浮起、文件夹拖动排顺序都只认它。还没有图库时的侧栏是静态的纸，收起时整张卸掉。护栏在 `src/shell/windowSheets.styles.test.ts` 与 `src/shell/WindowSheets.test.tsx`。
+- 工作区侧栏给 `SideSheet` 传 `collapse`，另挂 `.sidebar-slot`：收起、窄窗口里浮起、文件夹拖动排顺序都只认它。还没有图库时的侧栏是静态的纸，收起时只隐藏，主区的截图大图保留。护栏在 `src/shell/windowSheets.styles.test.ts` 与 `src/shell/WindowSheets.test.tsx`。
 - **贴着图片墙的面板不用投影**：投影只落在桌面上。
 
 ### 纸里的画板与凹槽

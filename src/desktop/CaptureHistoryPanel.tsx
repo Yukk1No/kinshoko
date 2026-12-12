@@ -34,7 +34,7 @@ import { CaptureDock, CaptureMenu, type CaptureMenuActions, type CaptureMenuTarg
 import { CapturePreview } from "./CapturePreview";
 import type { CaptureRequest, CaptureRequestHandled, OpenReference } from "./captureRequest";
 import { CaptureTile, type CaptureTileHandlers } from "./CaptureTile";
-import { useFocusAfter } from "./deskFocus";
+import { type FocusPick, useFocusAfter } from "./deskFocus";
 import { retryCaptureHistory, useCaptureHistory } from "./desktopMirrors";
 import { tileOpen, useCaptureActions } from "./useCaptureActions";
 import { useCaptureCollect } from "./useCaptureCollect";
@@ -79,7 +79,14 @@ export function CaptureHistoryPanel({
   const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
   const thumbPx = Math.ceil((width > GALLERY_PADDING ? width - GALLERY_PADDING : FALLBACK_CARD) * dpr);
 
-  const focusAfter = useFocusAfter(rootRef);
+  const restoreFocus = useFocusAfter(rootRef);
+  // 返回、删除和撤销共用落点。收起侧栏后，卡片和空态都不能接收焦点。
+  const focusAfter = (pick: FocusPick) =>
+    restoreFocus(
+      (pane) =>
+        pane.ownerDocument.querySelector<HTMLElement>('.rail [data-section="captures"][aria-expanded="false"]') ??
+        pick(pane),
+    );
   const actions = useCaptureActions(entries, focusAfter);
   const collecting = useCaptureCollect(entries);
 
@@ -133,14 +140,7 @@ export function CaptureHistoryPanel({
   };
   const togglePreview = (id: string | null) => {
     swallowKeyClick.current = true;
-    if (id === null && previewId) {
-      // 查看途中收起了侧栏，卡片不再能接收焦点，回到能重新展开它的入口。
-      focusAfter(
-        (root) =>
-          root.ownerDocument.querySelector<HTMLElement>('.rail [data-section="captures"][aria-expanded="false"]') ??
-          tileOpen(previewId)(root),
-      );
-    }
+    if (id === null && previewId) focusAfter(tileOpen(previewId));
     changePreview?.(id);
   };
 

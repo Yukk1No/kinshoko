@@ -17,21 +17,29 @@ import {
   wallPage,
 } from "./App.fixtures";
 import type { Args } from "./test/backend";
+import { resize } from "./test/platform";
+import { pushStateChanged } from "./test/stateChanged";
 
 describe("主窗口", () => {
   it.each([null, library])("查看截图时保留顶栏，主区只有一张大图（图库 %s）", async (opened) => {
+    const shots = [
+      {
+        id: "shot",
+        width: 640,
+        height: 480,
+        createdAt: 1,
+        pinned: false,
+        collected: [],
+        collectionState: "uncollected" as const,
+      },
+    ];
     backend(opened, clean, {
-      capture_history: () => [
-        {
-          id: "shot",
-          width: 640,
-          height: 480,
-          createdAt: 1,
-          pinned: false,
-          collected: [],
-          collectionState: "uncollected",
-        },
-      ],
+      capture_history: () => shots,
+      delete_captures: async () => {
+        shots.pop();
+        await pushStateChanged(["capture-history"]);
+        return { removedIds: ["shot"], count: 1, token: null, expiresAtMs: null };
+      },
     });
     render(<App />);
     if (opened) {
@@ -58,6 +66,16 @@ describe("主窗口", () => {
     const trigger = screen.getByRole("button", { name: "截图", expanded: false });
     const bigger = screen.getByRole("region", { name: "原图查看器" });
     fireEvent.keyDown(bigger, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+
+    const body = tile.closest(".app-body")!;
+    Object.defineProperty(body, "clientWidth", { configurable: true, value: 264 });
+    act(() => resize(body));
+    fireEvent.click(trigger);
+    fireEvent.keyDown(tile, { key: " " });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.keyDown(screen.getByRole("region", { name: "原图查看器" }), { key: "Delete" });
+    await waitFor(() => expect(document.querySelector(".viewer")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
