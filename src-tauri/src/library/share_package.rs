@@ -5,7 +5,7 @@ use kinshoko_core::library::{
     ShareExportOptions, SharePackagePreview, ShareProgress,
     import_share_package as import_share_package_core, read_share_package,
 };
-use kinshoko_core::package::{FAT32_MAX_FILE, PackageError, VolumeLimits};
+use kinshoko_core::package::{PACKAGE_EXTENSION, PackageError};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -88,70 +88,15 @@ pub(super) async fn pick_share_export_path<R: Runtime>(
         #[cfg(any(windows, target_os = "macos"))]
         let dialog = dialog.set_parent(&window);
         Ok(dialog
-            .set_file_name(format!("{library_name}.ksk"))
+            .set_file_name(format!("{library_name}.{PACKAGE_EXTENSION}"))
             .add_filter(
                 crate::ui_text::text(crate::ui_text::Text::FilterSharePackage),
-                &["ksk"],
+                &[PACKAGE_EXTENSION],
             )
             .blocking_save_file()
             .and_then(|p| p.into_path().ok()))
     })
     .await
-}
-
-#[cfg(windows)]
-#[allow(unsafe_code)]
-fn volume_limits(path: &Path) -> VolumeLimits {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
-
-    fn volume_root(path: &Path) -> Option<PathBuf> {
-        use std::path::Component;
-        let mut root = PathBuf::new();
-        let mut components = path.components();
-        match components.next() {
-            Some(Component::Prefix(prefix)) => root.push(prefix.as_os_str()),
-            _ => return None,
-        }
-        if matches!(components.next(), Some(Component::RootDir)) {
-            root.push("\\");
-        }
-        Some(root)
-    }
-
-    let max_file_size = volume_root(path).and_then(|root| {
-        let root: Vec<u16> = root.as_os_str().encode_wide().chain(Some(0)).collect();
-        let mut fs = vec![0u16; 64];
-        // SAFETY：输入与输出缓冲区都以 0 结尾且有声明容量；其余输出允许为空。
-        let ok = unsafe {
-            GetVolumeInformationW(
-                root.as_ptr(),
-                std::ptr::null_mut(),
-                0,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                fs.as_mut_ptr(),
-                fs.len() as u32,
-            )
-        };
-        if ok == 0 {
-            return None;
-        }
-        let end = fs.iter().position(|c| *c == 0).unwrap_or(fs.len());
-        let fs = String::from_utf16_lossy(&fs[..end]).to_ascii_uppercase();
-        fs.starts_with("FAT").then_some(FAT32_MAX_FILE)
-    });
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    VolumeLimits {
-        free_bytes: crate::desktop::win32::available_disk_bytes(dir),
-        max_file_size,
-    }
-}
-
-#[cfg(not(windows))]
-fn volume_limits(_path: &Path) -> VolumeLimits {
-    VolumeLimits::default()
 }
 
 /// 导出整库为分享包。写出进度经 `share-package-progress` 推送；取消时目标位置不留下半成品。
@@ -176,7 +121,7 @@ pub(super) async fn export_share_package<R: Runtime>(
         }
     };
     let result = verbs::browse(app.clone(), library_id, move |library| {
-        let volume = volume_limits(&path);
+        let volume = crate::package::volume_limits(&path);
         let mut progress = progress_callback(&worker, operation_id, "export", cancel);
         library
             .export_share_package(&path, options, Some(&catalog), volume, &mut progress)
@@ -207,7 +152,7 @@ pub(super) async fn pick_share_package_path<R: Runtime>(
         Ok(dialog
             .add_filter(
                 crate::ui_text::text(crate::ui_text::Text::FilterSharePackage),
-                &["ksk"],
+                &[PACKAGE_EXTENSION],
             )
             .blocking_pick_file()
             .and_then(|p| p.into_path().ok()))
