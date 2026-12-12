@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { formatNumber } from "../i18n/format";
 import { PanelLeftOpen, PanelRight } from "kubai-icons-react/line";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { ImportMenu, type ImportControl } from "../library/ImportMenu";
@@ -75,8 +76,14 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
     () => (
       <>
         {search.conditions.length > 0 && (
-          <span className="result-count tabular k-label" role="status" aria-label={t("results")}>
-            {resultCount === null ? "…" : t("resultCount", { count: resultCount })}
+          <span
+            className="result-count tabular k-label"
+            role="status"
+            aria-label={t("results")}
+            // 查找框很窄时只画数字（search-bar.css），带单位的全文仍给读屏。
+            data-short={resultCount === null ? "…" : formatNumber(resultCount)}
+          >
+            <span>{resultCount === null ? "…" : t("resultCount", { count: resultCount })}</span>
           </span>
         )}
         <TagGroupPicker

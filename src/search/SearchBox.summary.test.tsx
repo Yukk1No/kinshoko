@@ -1,0 +1,211 @@
+// 放不下的“任一”长条件：收起按钮写明几项、含义和能放下的标签名，不只是“+n”（#516）。
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ConditionTree } from "../bindings/ConditionTree";
+import type { SearchInput } from "../bindings/SearchInput";
+import { i18n } from "../i18n";
+import { fakeBackend } from "../test/backend";
+import { SearchBox } from "./SearchBox";
+
+const names = ["黑瞳", "棕瞳", "橙瞳", "红瞳", "粉瞳", "紫瞳", "蓝瞳", "水色瞳", "绿瞳", "黄瞳", "灰瞳", "白瞳"];
+const anyOf = (count: number, negate = false) => ({
+  negate,
+  any: names.slice(0, count).map((_, i) => ({ kind: "tag" as const, id: `t${i}`, dismissed: [] })),
+});
+const sky = { negate: false, any: [{ kind: "text" as const, text: "天空", dismissed: [] }] };
+const treeOf = (input: SearchInput): ConditionTree => ({
+  conditions: input.conditions.map((c) => ({
+    negate: c.negate,
+    any: c.any.map((t) =>
+      t.kind === "tag"
+        ? {
+            kind: "tag" as const,
+            tag: {
+              id: t.id,
+              namespace: "general" as const,
+              name: names[Number.parseInt(t.id.slice(1), 10)],
+              untranslated: false,
+              hasExternal: true,
+            },
+            similar: [],
+          }
+        : { kind: "text" as const, text: "天空", tags: [], similar: [], ratings: [] },
+    ),
+  })),
+});
+
+let searchWidth = 0;
+beforeEach(() => {
+  searchWidth = 200;
+  fakeBackend.typed();
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("search") ? searchWidth : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("is-condition")) return 100;
+    return this.classList.contains("k-exact") ? 32 : 0;
+  });
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await act(() => i18n.changeLanguage("zh-CN"));
+});
+
+const box = (conditions: SearchInput["conditions"]) => {
+  const onChange = vi.fn();
+  const input = { conditions, exact: false };
+  render(
+    <SearchBox
+      libraryId="L1"
+      safe={false}
+      generation={0}
+      input={input}
+      tree={treeOf(input)}
+      showSource={false}
+      onChange={onChange}
+      onError={() => {}}
+    />,
+  );
+  return onChange;
+};
+const spoken = names.join(" 或 ");
+
+/** 同一个查找框换条件。 */
+const live = (conditions: SearchInput["conditions"]) => {
+  const element = (next: SearchInput["conditions"]) => {
+    const input = { conditions: next, exact: false };
+    return (
+      <SearchBox
+        libraryId="L1"
+        safe={false}
+        generation={0}
+        input={input}
+        tree={treeOf(input)}
+        showSource={false}
+        onChange={() => {}}
+        onError={() => {}}
+      />
+    );
+  };
+  const view = render(element(conditions));
+  return { view, rerender: (next: SearchInput["conditions"]) => view.rerender(element(next)) };
+};
+
+it("收起按钮写明 12 项任一和标签名，读屏读到全部名称，点开仍能看全、去掉", () => {
+  const onChange = box([anyOf(12)]);
+  const more = screen.getByRole("button", { name: `12 项任一：${spoken}` });
+  expect(more.textContent).toContain("12 项任一");
+  expect(more.textContent).toContain("黑瞳、棕瞳");
+  expect(more.textContent).not.toContain("+");
+  fireEvent.click(more);
+  const hidden = within(screen.getByRole("dialog", { name: "收起的查找条件" }));
+  expect(hidden.getByRole("listitem").textContent).toContain("12 项任一");
+  expect(hidden.getByText("白瞳")).toBeTruthy();
+  fireEvent.click(hidden.getByRole("button", { name: "去掉这个条件" }));
+  expect(onChange).toHaveBeenLastCalledWith({ conditions: [], exact: false });
+});
+
+it("排除的长条件写“已排除”，不出现“任一”", () => {
+  box([anyOf(12, true)]);
+  const more = screen.getByRole("button", { name: `已排除 12 项：${spoken}` });
+  expect(more.textContent).toContain("已排除 12 项");
+  expect(more.textContent).not.toContain("任一");
+  fireEvent.click(more);
+  const item = within(screen.getByRole("dialog", { name: "收起的查找条件" })).getByRole("listitem");
+  expect(item.textContent).toContain("已排除 12 项");
+  expect(item.textContent).not.toContain("任一");
+});
+
+it("还有别的收起条件时另写 +n，读屏也读出来", () => {
+  searchWidth = 300;
+  box([anyOf(12), sky]);
+  const more = screen.getByRole("button", { name: `12 项任一：${spoken}；还有 1 个条件` });
+  expect(more.textContent).toContain("+1");
+});
+
+it("两项任一仍是“+n”", () => {
+  box([anyOf(2)]);
+  expect(screen.getByRole("button", { name: "还有 1 个条件" }).textContent).toBe("+1");
+});
+
+it("放得下时照旧完整列出", () => {
+  searchWidth = 900;
+  box([anyOf(12)]);
+  expect(screen.queryByRole("button", { name: /12 项任一/ })).toBeNull();
+  expect(screen.getByText("白瞳")).toBeTruthy();
+});
+
+it("英文写 Any of / Excluded", async () => {
+  await act(() => i18n.changeLanguage("en"));
+  box([anyOf(12, true)]);
+  expect(screen.getByRole("button", { name: `Excluded 12: ${names.join(" or ")}` })).toBeTruthy();
+});
+
+it("项数随条件增减：减到两项或一项回到原来的写法", () => {
+  const { view, rerender } = live([anyOf(12)]);
+  rerender([anyOf(11)]);
+  expect(view.getByRole("button", { name: /^11 项任一/ })).toBeTruthy();
+  for (const count of [2, 1]) {
+    rerender([anyOf(count)]);
+    expect(view.getByRole("button", { name: "还有 1 个条件" }).textContent).toBe("+1");
+  }
+});
+
+it("同名标签按两项计、两个都列出", () => {
+  const same = { negate: false, any: ["t0", "t0b", "t1"].map((id) => ({ kind: "tag" as const, id, dismissed: [] })) };
+  box([same]);
+  expect(screen.getByRole("button", { name: "3 项任一：黑瞳 或 黑瞳 或 棕瞳" })).toBeTruthy();
+});
+
+it("混合排除时只概括最靠近末尾的长条件，点开各条件的含义分开写，去掉一条不动别的", () => {
+  const onChange = box([anyOf(12, true), anyOf(3), sky]);
+  const more = screen.getByRole("button", { name: /^3 项任一：黑瞳 或 棕瞳 或 橙瞳；还有 2 个条件$/ });
+  fireEvent.click(more);
+  const items = within(screen.getByRole("dialog", { name: "收起的查找条件" })).getAllByRole("listitem");
+  expect(items[0].textContent).toContain("已排除 12 项");
+  expect(items[1].textContent).toContain("3 项任一");
+  fireEvent.click(within(items[1]).getByRole("button", { name: "去掉这个条件" }));
+  expect(onChange).toHaveBeenLastCalledWith({ conditions: [anyOf(12, true), sky], exact: false });
+});
+
+it("相近标签不算进项数和名字；单项带很多相近标签仍是“+n”", () => {
+  const similar = [
+    {
+      tag: { id: "x", namespace: "general" as const, name: "相近瞳", untranslated: false, hasExternal: true },
+      source: "builtin" as const,
+      of: ["t0"],
+    },
+  ];
+  const widen = (input: SearchInput): ConditionTree => ({
+    conditions: treeOf(input).conditions.map((c) => ({
+      ...c,
+      any: c.any.map((term) => (term.kind === "tag" ? { ...term, similar } : term)),
+    })),
+  });
+  const show = (input: SearchInput) => (
+    <SearchBox
+      libraryId="L1"
+      safe={false}
+      generation={0}
+      input={input}
+      tree={widen(input)}
+      showSource={false}
+      onChange={() => {}}
+      onError={() => {}}
+    />
+  );
+  const view = render(show({ conditions: [anyOf(12)], exact: false }));
+  const more = view.getByRole("button", { name: `12 项任一：${spoken}` });
+  expect(more.textContent).not.toContain("相近瞳");
+  view.rerender(show({ conditions: [anyOf(1)], exact: false }));
+  expect(view.getByRole("button", { name: "还有 1 个条件" }).textContent).toBe("+1");
+});
+
+it("正在打字时按下收起按钮不抢走焦点（否则按钮当场变窄，点不中）；不在打字时照常", () => {
+  box([anyOf(12), sky]);
+  const more = screen.getByRole("button", { name: /^12 项任一/ });
+  expect(more.getAttribute("data-count")).toBe("+2");
+  expect(fireEvent.mouseDown(more)).toBe(true);
+  act(() => screen.getByRole("combobox", { name: "查找参考图" }).focus());
+  expect(fireEvent.mouseDown(more)).toBe(false);
+});

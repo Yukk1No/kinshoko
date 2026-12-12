@@ -1,6 +1,6 @@
 /* 窄顶栏里的查找框（#222）。排在 shell/topbar.css 之后，覆盖那里的顶栏查找框规则。 */
 
-/* 输入框先留 80 px（fitChips.ts 的 INPUT_MIN），条件标签不挤占；主区窄到连这 80 px 都放不下时，
+/* 输入框先留 80 px（fitChips.ts 的 INPUT_MIN），条件标签不挤占（写着几项任一的收起按钮例外，见下）；主区窄到连这 80 px 都放不下时，
    输入框跟着查找框一起变窄，不撑出查找框；打不下的文字和提示裁成省略号。 */
 .topbar > .search .search-field {
   flex: 1 1 80px;
@@ -48,6 +48,178 @@
 .search-more-btn[data-popup-open] {
   background: var(--accent-soft);
   color: var(--accent-strong);
+}
+/* 长“任一”条件收起时（#516）：按钮写项数、含义和放得下的完整名字；正在打字时地方让回输入框。 */
+.topbar > .search[data-summary] .search-chips {
+  /* 比输入框多分三份余量：有地方就先让名字露出来。 */
+  flex: 3 1 auto;
+}
+.search[data-summary] .search-more {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.search[data-summary] .search-more-btn {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 32px;
+  max-width: none;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.search-more-btn > * + *:not(.search-condition-lead) {
+  margin-left: 6px;
+}
+.search-more-names {
+  flex: 1 1 0;
+  width: 0;
+  overflow: clip;
+  color: var(--ink);
+  font-weight: 400;
+  text-align: start;
+}
+.search-more-names-row {
+  display: inline-flex;
+}
+.search-more-names-row > span {
+  flex: none;
+}
+.search-more-names-row > [data-summary-overflow],
+.search-more-names-row > [data-summary-overflow] ~ span {
+  visibility: hidden;
+}
+.search-more-btn[data-negate] .search-more-names {
+  text-decoration: line-through;
+  text-decoration-color: var(--accent-strong);
+}
+.search-more-pop .search-term {
+  /* 没有空格的超长名称在浮层里也换行，不撑出浮层。 */
+  overflow-wrap: anywhere;
+}
+.search-condition-lead.is-short {
+  display: none;
+}
+/* 查找框变窄时依次让出：张数只画数字 → 只写“任一”“已排除” → 张数只留给读屏。含义不省略。
+   容器查询量的是查找框的内容宽度（不含左右内边距 40 px）。 */
+.topbar > .search[data-summary] {
+  container: search / inline-size;
+}
+@container search (max-width: 300px) {
+  .search-extras {
+    gap: 2px;
+    margin-inline: -4px;
+  }
+  .search-extras .result-count {
+    padding: 0;
+  }
+  .result-count > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .result-count::after {
+    content: attr(data-short) / "";
+  }
+}
+@container search (max-width: 250px) {
+  .search-more-btn .search-condition-lead.is-full,
+  .search-more-btn .search-more-names {
+    display: none;
+  }
+  .search-more-btn .search-condition-lead.is-short {
+    display: inline;
+  }
+}
+/* 还有别的收起条件时按钮多出“+k”，更早换短写法，把地方留给输入框。 */
+@container search (max-width: 300px) {
+  .search-more-btn:has(.search-more-others) {
+    .search-condition-lead.is-full,
+    .search-more-names {
+      display: none;
+    }
+    .search-condition-lead.is-short {
+      display: inline;
+    }
+  }
+}
+/* 窄查找框里还有别的收起条件时按钮多出“+k”：张数整个让出画面（读屏仍读到）。 */
+@container search (max-width: 250px) {
+  .search-chips:has(.search-more-others) ~ .search-extras .result-count {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+/* 再窄：张数一律让出画面。 */
+@container search (max-width: 200px) {
+  .search-extras .result-count {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .search-more-others {
+    display: none;
+  }
+}
+.search-condition-lead {
+  /* 浮层里排除的条件整块划线；开头这句不划，免得读成“没有排除”。 */
+  display: inline-block;
+  white-space: nowrap;
+  color: var(--accent-strong);
+  font-weight: 500;
+  margin-right: 6px;
+}
+.search-more-btn .search-condition-lead {
+  flex: none;
+  margin: 0;
+}
+/* 写着几项任一时输入框可以窄过 80 px，但不写字时也留 32 px 好点中。 */
+.topbar > .search[data-summary] .search-field {
+  flex: 1 100000 80px;
+  min-width: 32px;
+}
+/* 打字优先（#222 的 80 px）：查找框窄时张数让给读屏、按钮换短写法；再窄按钮退回“+n”。 */
+.topbar > .search[data-summary] .search-field:focus-within {
+  flex: 1 1 80px;
+  min-width: 80px;
+}
+@container search (max-width: 300px) {
+  .topbar > .search[data-summary]:has(.search-field:focus-within) {
+    .result-count {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .search-more-btn .search-condition-lead.is-full,
+    .search-more-names,
+    .search-more-others {
+      display: none;
+    }
+    .search-more-btn .search-condition-lead.is-short {
+      display: inline;
+    }
+  }
+}
+@container search (max-width: 200px) {
+  .topbar > .search[data-summary]:has(.search-field:focus-within) .search-more-btn {
+    justify-content: center;
+
+    > * {
+      display: none !important;
+    }
+    &::after {
+      content: attr(data-count) / "";
+    }
+  }
 }
 .search-more-pop {
   width: max-content;
