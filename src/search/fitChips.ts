@@ -16,10 +16,12 @@ export function fitChips(widths: number[], room: number, { gap, more }: { gap: n
   return shown;
 }
 
-/** 输入框至少留这么宽（#222），条件标签再多也不挤占。与样式表里 `.search-field` 的 flex-basis 一致。 */
+/** 输入框至少留这么宽（#222），条件标签再多也不挤占（写几项任一的收起按钮在很窄时会让它更窄，见 search-bar.css）。与样式表里 `.search-field` 的 flex-basis 一致。 */
 const INPUT_MIN = 80;
 /** “+n”按钮的宽度上限，量之前先按它留位置。 */
 const MORE_WIDTH = 40;
+/** 写几项任一的收起按钮（#516）留这么宽：够写项数、含义和一两个名字，更窄时样式表再压缩它。 */
+export const SUMMARY_WIDTH = 160;
 
 /** 展开的按钮宽 20、前面一个 2 px 间距；收起时宽 0、负边距抵掉间距（#607）。 */
 const TOOL_GAP = 2;
@@ -37,7 +39,7 @@ function restWidth(li: HTMLElement): number {
 }
 
 /** 查找框里末尾放得下几个条件标签；还没排版（宽度为 0）时全部显示。 */
-export function chipsThatFit(search: HTMLElement | null): number {
+export function chipsThatFit(search: HTMLElement | null, more = MORE_WIDTH): number {
   if (!search || search.clientWidth === 0) return Infinity;
   const px = (v: string) => parseFloat(v) || 0;
   const style = getComputedStyle(search);
@@ -50,5 +52,5 @@ export function chipsThatFit(search: HTMLElement | null): number {
   const list = search.querySelector<HTMLElement>(":scope > .search-chips");
   if (!list) return Infinity;
   const widths = [...list.querySelectorAll<HTMLElement>(":scope > .k-token.is-condition")].map(restWidth);
-  return fitChips(widths, room, { gap: px(getComputedStyle(list).columnGap), more: MORE_WIDTH });
+  return fitChips(widths, room, { gap: px(getComputedStyle(list).columnGap), more });
 }

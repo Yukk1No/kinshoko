@@ -13,8 +13,8 @@ import { useTranslation } from "react-i18next";
 import { Combobox, Highlight, type ComboboxOption } from "../ui/Combobox";
 import { ExactToggle } from "./ExactToggle";
 import { tagOption } from "./tagOptions";
-import { chipsThatFit } from "./fitChips";
-import { RatingName, tagName } from "./tagLabel";
+import { chipsThatFit, SUMMARY_WIDTH } from "./fitChips";
+import { RatingName, ratingName, tagName } from "./tagLabel";
 import { TermView } from "./TermView";
 import { Menu, MenuItem, MenuLabel, MenuPopup } from "../ui/Menu";
 import { useUiLang } from "../i18n";
@@ -26,6 +26,51 @@ import { inputLabel, resolvedTerm } from "./termResolution";
 export { TagMarks, tagName, untranslatedHint } from "./tagLabel";
 
 type Place = { condition: number; term: number };
+
+/** 几项任一的条件从这个项数起，收起时写项数与含义（#516）；更短的列表照旧是“+n”。 */
+const SUMMARY_TERMS = 3;
+
+function SummaryNames({ names, separator }: { names: string[]; separator: string }) {
+  const frame = useRef<HTMLSpanElement>(null);
+  const row = useRef<HTMLSpanElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 标签间的宽度变化可能抵消，总宽没变也要重新量
+  useLayoutEffect(() => {
+    const viewport = frame.current;
+    const items = row.current;
+    if (!viewport || !items) return;
+    let hidden: Element | undefined;
+    const fit = () => {
+      hidden?.removeAttribute("data-summary-overflow");
+      hidden = undefined;
+      let remaining = viewport.getBoundingClientRect().width;
+      for (const item of items.children) {
+        remaining -= item.getBoundingClientRect().width;
+        if (remaining >= 0) continue;
+        hidden = item;
+        item.setAttribute("data-summary-overflow", "");
+        break;
+      }
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(viewport);
+    observer.observe(items);
+    return () => {
+      observer.disconnect();
+      hidden?.removeAttribute("data-summary-overflow");
+    };
+  }, [names, separator]);
+
+  return (
+    <span className="search-more-names" aria-hidden="true" ref={frame}>
+      <span className="search-more-names-row" ref={row}>
+        {names.map((name, index) => (
+          <span key={index}>{index === 0 ? name : separator + name}</span>
+        ))}
+      </span>
+    </span>
+  );
+}
 
 type Props = {
   workspace?: boolean;
@@ -75,10 +120,32 @@ export const SearchBox = memo(function SearchBox({
 
   // 放不下的条件标签收进“+n”（#222）：只在条件、条件树、附加区或查找框宽度变化时量一次，空条件时直接跳过 DOM 读取。
   const root = useRef<HTMLDivElement>(null);
+  /** 条件里能写出名字的各项（已删除的标签不算）。 */
+  const termNames = (i: number) =>
+    input.conditions[i].any.flatMap((item) => {
+      const condition = tree?.conditions[i];
+      const term = condition && resolvedTerm(condition, item);
+      if (!term) return [];
+      if (term.kind === "tag") return [tagName(term.tag)];
+      if (term.kind === "rating") return [ratingName(term.rating)];
+      return [term.kind === "text" ? t("quoted", { text: term.text }) : t("taggingUnfinished")];
+    });
+  /** 前 `hidden` 个收起的条件里，最靠近末尾的长“任一”条件；没有时为 -1。 */
+  const summaryAt = (hidden: number) => {
+    for (let i = hidden - 1; i >= 0; i--) if (termNames(i).length >= SUMMARY_TERMS) return i;
+    return -1;
+  };
+  const summaryLead = (i: number, count: number) => t(input.conditions[i].negate ? "noneOf" : "anyOf", { count });
   const field = useRef<HTMLInputElement>(null);
   const [fit, setFit] = useState(Infinity);
   const measure = useRef(() => {});
-  measure.current = () => setFit(input.conditions.length === 0 ? Infinity : chipsThatFit(root.current));
+  measure.current = () => {
+    if (input.conditions.length === 0) return setFit(Infinity);
+    let shown = chipsThatFit(root.current);
+    // 收起按钮要写几项任一时比“+n”宽：按它再量一次，末尾的标签块让出位置。
+    if (summaryAt(input.conditions.length - shown) >= 0) shown = chipsThatFit(root.current, SUMMARY_WIDTH);
+    setFit(shown);
+  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在条件、条件树、来源标记、附加区或界面语言变化时量一次宽度
   useLayoutEffect(() => {
     measure.current();
@@ -184,6 +251,8 @@ export const SearchBox = memo(function SearchBox({
     const visible = resolved ? terms.filter((x) => x.term) : terms;
     // 几个标签任一（比如按分组的“任一成员”）时只列标签名：相近标签照样参与查找，但列出来太长，读不过来。
     const brief = visible.length > 1;
+    // “+n”浮层里的长条件开头写明含义；排除的写“已排除”，不再另写“不要”。
+    const lead = overflow && resolved && visible.length >= SUMMARY_TERMS ? summaryLead(i, visible.length) : null;
     return (
       <li
         key={i}
@@ -193,7 +262,11 @@ export const SearchBox = memo(function SearchBox({
         aria-hidden={collapsed || undefined}
         inert={collapsed || undefined}
       >
-        {c.negate && <span className="search-condition-not">{t("not")}</span>}
+        {lead ? (
+          <span className="search-condition-lead">{lead}</span>
+        ) : (
+          c.negate && <span className="search-condition-not">{t("not")}</span>
+        )}
         {visible.length === 0 ? (
           <span className="search-condition-missing">{t("missingTag")}</span>
         ) : (
@@ -274,15 +347,46 @@ export const SearchBox = memo(function SearchBox({
   };
 
   const hiddenCount = Math.max(input.conditions.length - fit, 0);
+  const summarized = summaryAt(hiddenCount);
+  const summary = () => {
+    const names = termNames(summarized);
+    const lead = summaryLead(summarized, names.length);
+    const others = hiddenCount - 1;
+    const spoken = t("summaryLabel", { summary: lead, names: names.join(` ${t("orSpoken")} `) });
+    return {
+      label: others ? t("summaryMore", { label: spoken, more: t("hiddenConditions", { count: others }) }) : spoken,
+      content: (
+        <>
+          <span className="search-condition-lead is-full">{lead}</span>
+          <span className="search-condition-lead is-short">
+            {t(input.conditions[summarized].negate ? "noneShort" : "anyShort")}
+          </span>
+          <SummaryNames names={names} separator={t("listSeparator")} />
+          {others > 0 && <span className="search-more-others">+{others}</span>}
+        </>
+      ),
+    };
+  };
+  const more = summarized >= 0 ? summary() : null;
   return (
-    <div className="search" ref={root}>
+    <div className="search" ref={root} data-summary={more ? true : undefined}>
       <Search className="search-icon" size={16} strokeWidth={1.75} trigger="none" aria-hidden="true" />
       <ul className="search-chips" aria-label={t("conditions")}>
         {hiddenCount > 0 && (
           <li className="search-more">
             <Popover.Root>
-              <Popover.Trigger className="search-more-btn" aria-label={t("hiddenConditions", { count: hiddenCount })}>
-                +{hiddenCount}
+              <Popover.Trigger
+                className="search-more-btn"
+                aria-label={more?.label ?? t("hiddenConditions", { count: hiddenCount })}
+                // 很窄且正在打字时按钮退回“+n”，把地方让给输入框（search-bar.css）。
+                data-count={more ? `+${hiddenCount}` : undefined}
+                // 打字时点它：焦点先留在输入框，按钮按下到松开之间不改宽度，这一下才点得中。
+                onMouseDown={(e) => {
+                  if (document.activeElement === field.current) e.preventDefault();
+                }}
+                data-negate={(summarized >= 0 && input.conditions[summarized].negate) || undefined}
+              >
+                {more?.content ?? `+${hiddenCount}`}
               </Popover.Trigger>
               <Popover.Portal>
                 <Popover.Positioner className="k-positioner" side="bottom" align="start" sideOffset={8}>
