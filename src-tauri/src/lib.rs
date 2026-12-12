@@ -91,7 +91,14 @@ pub fn run() {
             updater::manage(handle);
             backup::manage(handle);
             desktop::create_tray(handle)?;
-            subscription::manage(handle);
+            // 订阅开关在运行时只认订阅自己的那一个；设置里存的值只在这里交给它一次。
+            let subscriptions_on = handle
+                .state::<shell::ShellState>()
+                .0
+                .lock()
+                .map(|shell| shell.settings.subscriptions())
+                .unwrap_or(false);
+            subscription::manage(handle, subscriptions_on);
             let args: Vec<String> = std::env::args().collect();
             if let Some(options) = fidelity_gate::options(&args) {
                 fidelity_gate::start(handle, options);

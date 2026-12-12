@@ -8,7 +8,6 @@ use super::*;
 fn app_with_data(root: &std::path::Path) -> tauri::App<MockRuntime> {
     mock_builder()
         .manage(crate::data_dirs::AppData::for_test(root))
-        .manage(SubscriptionsEnabledForTest)
         .build(mock_context(noop_assets()))
         .unwrap()
 }
@@ -22,7 +21,6 @@ fn app_with_data_and_legacy(
             root,
             legacy.clone(),
         ))
-        .manage(SubscriptionsEnabledForTest)
         .build(mock_context(noop_assets()))
         .unwrap()
 }
@@ -58,7 +56,7 @@ fn startup_migrates_pixiv_credentials_even_when_the_subscription_store_cannot_op
     std::fs::write(&tmp, r#"{"refreshToken":"legacy-secret"}"#).unwrap();
 
     let app = app_with_data(&root);
-    manage(app.handle());
+    manage(app.handle(), true);
 
     assert!(app.try_state::<SubscriptionState>().is_none());
     let text = std::fs::read_to_string(&account).unwrap();
@@ -99,7 +97,7 @@ fn startup_retries_marked_login_profile_cleanup_in_inactive_roots() {
     }
 
     let app = app_with_data_and_legacy(&root, &legacy);
-    manage(app.handle());
+    manage(app.handle(), true);
 
     for inactive in &inactive_roots {
         let subscriptions = inactive.join("subscriptions");
@@ -149,7 +147,7 @@ fn startup_retries_marked_pixiv_account_cleanup_in_inactive_roots() {
     }
 
     let app = app_with_data_and_legacy(&root, &legacy);
-    manage(app.handle());
+    manage(app.handle(), true);
 
     for inactive in &inactive_roots {
         let subscriptions = inactive.join("subscriptions");

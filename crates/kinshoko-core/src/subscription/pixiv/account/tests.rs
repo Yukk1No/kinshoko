@@ -231,6 +231,49 @@ fn expired_login_does_not_touch_the_network() {
     assert_eq!(account.request_epoch(), Err(SourceError::LoginExpired));
 }
 
+/// 订阅开关只记在账号上：关着时拿不到请求代次，排队请求的取消标记跟着置位；关过再开，旧代次作废。
+#[test]
+fn the_subscription_switch_gates_requests_and_drives_the_cancel_flag() {
+    let dir = tempfile::tempdir().unwrap();
+    let account = PixivAccount::open(dir.path(), false);
+    account
+        .logged_in(Session {
+            access_token: "a".into(),
+            expires_at: std::time::SystemTime::now() + std::time::Duration::from_secs(3600),
+            refresh_token: "r".into(),
+            account: Account {
+                user_id: "11".into(),
+                name: "画师".into(),
+                explicit_allowed: false,
+                avatar: String::new(),
+            },
+        })
+        .unwrap();
+    assert!(!account.enabled());
+    assert!(account.off_flag().load(Ordering::SeqCst));
+    assert_eq!(account.request_epoch(), Err(SourceError::Cancelled));
+
+    account.set_enabled(true);
+    assert!(account.enabled());
+    assert!(!account.off_flag().load(Ordering::SeqCst));
+    let first = account.request_epoch().unwrap();
+
+    account.set_enabled(false);
+    assert!(account.off_flag().load(Ordering::SeqCst));
+    assert_eq!(
+        account
+            .session_for(first, |_| panic!("switched off"))
+            .unwrap_err(),
+        SourceError::Cancelled
+    );
+    account.set_enabled(true);
+    let second = account.request_epoch().unwrap();
+    assert_ne!(second, first);
+    // 开着时再开一次不算改动，代次不变。
+    account.set_enabled(true);
+    assert_eq!(account.request_epoch(), Ok(second));
+}
+
 #[test]
 fn old_oauth_refresh_rejection_does_not_touch_the_new_login() {
     fn session(id: &str, expires_at: std::time::SystemTime) -> Session {

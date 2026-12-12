@@ -5,6 +5,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -86,17 +87,21 @@ pub struct RequestEpoch {
 
 struct State {
     epoch: RequestEpoch,
-    enabled: bool,
     saved: Option<Saved>,
     /// 本次运行中换到的会话；access token 过期前复用。
     session: Option<Session>,
 }
 
 /// pixiv 登录。线程安全：订阅检查线程与界面命令共用一份。
+///
+/// 也是订阅开关在运行时唯一的状态：设置只负责保存，打开时和设置改了以后由应用壳同步进来。
 pub struct PixivAccount {
     path: PathBuf,
     state: Mutex<State>,
     refreshing: Mutex<()>,
+    /// 订阅开关关着时为真。只在 `state` 的锁里和 `epoch.enabled` 一起改（[`Self::set_enabled`]）；
+    /// 节拍器排队时不拿锁轮询它（[`Self::off_flag`]）。
+    switched_off: AtomicBool,
 }
 
 /// 打开 pixiv 登录时发生的本地清理问题；登录本身仍按可读状态继续。
@@ -139,11 +144,11 @@ impl PixivAccount {
                         account: 0,
                         enabled: 0,
                     },
-                    enabled,
                     saved,
                     session: None,
                 }),
                 refreshing: Mutex::default(),
+                switched_off: AtomicBool::new(!enabled),
             },
             temporary_cleanup_error,
             pending_removal_error,
@@ -202,22 +207,34 @@ impl PixivAccount {
         combine_removals([(&self.path, account), (&tmp_path, tmp)])
     }
 
+    /// 打开或关掉订阅开关。改了时作废之前拿到的请求代次。
     pub fn set_enabled(&self, enabled: bool) {
         let mut state = self.lock();
-        if enabled != state.enabled {
-            state.enabled = enabled;
-            state.epoch.enabled += 1;
+        if enabled == self.enabled() {
+            return;
         }
+        self.switched_off.store(!enabled, Ordering::SeqCst);
+        state.epoch.enabled += 1;
+    }
+
+    /// 订阅开关开着没有。
+    pub fn enabled(&self) -> bool {
+        !self.switched_off.load(Ordering::SeqCst)
+    }
+
+    /// 订阅开关关着时置位的标记，交给排队等节拍的请求当取消标记用。只读：改开关走 [`Self::set_enabled`]。
+    pub fn off_flag(&self) -> &AtomicBool {
+        &self.switched_off
     }
 
     pub fn request_epoch(&self) -> Result<RequestEpoch, SourceError> {
         let state = self.lock();
-        Self::verify(&state, state.epoch)?;
+        self.verify(&state, state.epoch)?;
         Ok(state.epoch)
     }
 
-    fn verify(state: &State, epoch: RequestEpoch) -> Result<&Saved, SourceError> {
-        if !state.enabled || state.epoch != epoch {
+    fn verify<'s>(&self, state: &'s State, epoch: RequestEpoch) -> Result<&'s Saved, SourceError> {
+        if !self.enabled() || state.epoch != epoch {
             return Err(SourceError::Cancelled);
         }
         match &state.saved {
@@ -233,12 +250,12 @@ impl PixivAccount {
         action: impl FnOnce() -> T,
     ) -> Result<T, SourceError> {
         let state = self.lock();
-        Self::verify(&state, epoch)?;
+        self.verify(&state, epoch)?;
         Ok(action())
     }
 
     pub(super) fn user_id(&self, epoch: RequestEpoch) -> Result<String, SourceError> {
-        Ok(Self::verify(&self.lock(), epoch)?.account.user_id.clone())
+        Ok(self.verify(&self.lock(), epoch)?.account.user_id.clone())
     }
 
     pub(super) fn session_for(
@@ -248,7 +265,7 @@ impl PixivAccount {
     ) -> Result<Session, SourceError> {
         {
             let state = self.lock();
-            Self::verify(&state, epoch)?;
+            self.verify(&state, epoch)?;
             if let Some(session) = &state.session
                 && !session.expired()
             {
@@ -258,7 +275,7 @@ impl PixivAccount {
         let _refreshing = self.refreshing.lock().unwrap_or_else(|e| e.into_inner());
         let refresh_token = {
             let state = self.lock();
-            let saved = Self::verify(&state, epoch)?;
+            let saved = self.verify(&state, epoch)?;
             if let Some(session) = &state.session
                 && !session.expired()
             {
@@ -268,7 +285,7 @@ impl PixivAccount {
         };
         let result = refresh(&refresh_token);
         let mut state = self.lock();
-        let saved = Self::verify(&state, epoch)?;
+        let saved = self.verify(&state, epoch)?;
         match result {
             Ok(session) if session.account.user_id == saved.account.user_id => {
                 let saved = Saved {
@@ -298,7 +315,7 @@ impl PixivAccount {
         expire: bool,
     ) -> Result<(), SourceError> {
         let mut state = self.lock();
-        Self::verify(&state, epoch)?;
+        self.verify(&state, epoch)?;
         if state
             .session
             .as_ref()
