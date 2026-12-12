@@ -26,7 +26,7 @@ const report: RestoreReport = {
 const restored = { settings: shellSettings(), safeMode: true, problems: [] };
 /** 偏好设置直接从备份文件里的那一段读，不另存文件。 */
 const fromBackupFile = { kind: "backupFile", path: "E:/备份.ksk", packageId: "p1" } as const;
-const settingsPreview = { fingerprint: "f1", safeMode: true, forceSrgb: false };
+const settingsPreview = { fingerprint: "f1", safeMode: true };
 
 async function chooseLocation() {
   window.__KINSHOKO_TEST_PICKS__ = ["D:/图库"];
@@ -314,6 +314,9 @@ describe("从备份文件恢复", () => {
     fireEvent.click(screen.getByRole("button", { name: "恢复" }));
     const confirm = await screen.findByRole("alertdialog", { name: "将替换快捷键和名称偏好" });
     expect(within(confirm).getByText(/备份里没有的名称偏好和相近规则会删除/)).toBeTruthy();
+    expect(within(confirm).getByText("恢复后的安全模式：", { exact: false }).textContent).toBe(
+      "恢复后的安全模式：开启。",
+    );
     expect(fake.calls("restore_backup_file")).toHaveLength(0);
     expect(fake.calls("preview_application_settings").map((c) => c.args)).toEqual([{ source: fromBackupFile }]);
     fireEvent.click(within(confirm).getByRole("button", { name: "保留本机" }));

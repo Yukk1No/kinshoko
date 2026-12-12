@@ -68,10 +68,7 @@ export function ApplicationSettingsBackup({
       const result = await replace({ kind: "file", path: path.trim() }, preview.fingerprint);
       rememberViewerBackground(result.settings.viewerBackground ?? "mid");
       setPreview(null);
-      toast.show({
-        title: result.settings.forceSrgb !== result.settings.forceSrgbInEffect ? t("restoredSrgb") : t("restored"),
-        tone: "success",
-      });
+      toast.show({ title: t("restored"), tone: "success" });
       if (result.problems.length) setError(result.problems.map(describeCommandError).join(t("problemSeparator")));
     });
   return (
@@ -113,7 +110,7 @@ export function ApplicationSettingsBackup({
                   <p>
                     {t("safeModeAfter")}
                     <strong>{preview.safeMode ? t("safeOn") : t("safeOff")}</strong>
-                    {t("srgbAfter", { state: preview.forceSrgb ? t("on") : t("off") })}
+                    {t("safeModeEnd")}
                   </p>
                   <div className="k-confirm-actions">
                     <button

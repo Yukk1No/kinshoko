@@ -227,7 +227,7 @@ ${STYLES}
         <div class="k-set-row-below">
           <div class="k-set-row-below-body">
             <div class="k-confirm">
-              <p>Display as sRGB: off, takes effect after restart.</p>
+              <p>Safe mode after restoring: <strong>Off (adult reference images can be shown)</strong>.</p>
               <div class="k-confirm-actions">
                 <button type="button" class="k-btn is-sm is-primary"><span class="k-label">Replace preferences</span></button>
                 <button type="button" class="k-btn is-sm"><span class="k-label">Cancel</span></button>

@@ -6,8 +6,8 @@
 //! 写的文件不会丢掉它们。
 //!
 //! 例外：界面缩放（`ui_scale`）只属于这台电脑的屏幕，单独存放，不进这里，也就不进程序设置备份。
-//! 其余本机的设置（开机自启、打标硬件、更新通道等）照样写进偏好设置包，恢复时保留本机的，
-//! 见 `SettingsSnapshot::with_portable_from`。
+//! 其余本机的设置（开机自启、打标硬件、更新通道、按 sRGB 显示等）照样写进偏好设置包，
+//! 恢复时保留本机的，见 `SettingsSnapshot::with_portable_from`。
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -134,8 +134,8 @@ impl SettingsSnapshot {
     /// “偏好设置包”）。逐项列出、不写 `..`，新加的设置不归到一边就编译不过。
     pub(crate) fn with_portable_from(&self, package: &SettingsSnapshot) -> SettingsSnapshot {
         let SettingsSnapshot {
-            // 本机：开机自启、打标硬件与旧版模型、运行日志、更新通道属于这台电脑；详情面板的宽度
-            // 与开合、缩略图大小是这块屏幕上的界面状态。
+            // 本机：开机自启、打标硬件与旧版模型、运行日志、更新通道属于这台电脑；按 sRGB 显示跟
+            // 这台电脑的显示器有关；详情面板的宽度与开合、缩略图大小是这块屏幕上的界面状态。
             version: _,
             autostart: _,
             tagging_model: _,
@@ -146,12 +146,12 @@ impl SettingsSnapshot {
             inspector_width: _,
             inspector_open: _,
             wall_density: _,
+            force_srgb: _,
             // 可带走。新版本写入、本版本不认识的字段跟着包走。
             shortcuts,
             safe_mode,
             safe_mode_scope,
             show_approx_source,
-            force_srgb,
             viewer_background,
             keep_selection_on_safe_mode,
             pin_edge_contrast,
@@ -164,7 +164,6 @@ impl SettingsSnapshot {
             safe_mode,
             safe_mode_scope,
             show_approx_source,
-            force_srgb,
             viewer_background,
             keep_selection_on_safe_mode,
             pin_edge_contrast,
@@ -176,9 +175,6 @@ impl SettingsSnapshot {
     }
     pub(crate) fn safe_mode(&self) -> bool {
         self.safe_mode
-    }
-    pub(crate) fn force_srgb(&self) -> bool {
-        self.force_srgb
     }
     /// 程序设置备份里的设置能否恢复（#873）。
     pub(crate) fn validate(&self) -> Result<(), SettingsBackupError> {

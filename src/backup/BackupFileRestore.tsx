@@ -435,7 +435,7 @@ function ReplacePreview({ preview }: { preview: ApplicationSettingsPreview }) {
       <p>
         {t("safeModeAfter")}
         <strong>{preview.safeMode ? t("safeOn") : t("safeOff")}</strong>
-        {t("srgbAfter", { state: preview.forceSrgb ? t("on") : t("off") })}
+        {t("safeModeEnd")}
       </p>
     </div>
   );

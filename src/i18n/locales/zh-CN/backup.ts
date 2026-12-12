@@ -134,7 +134,6 @@ export default {
   /** 偏好设置备份。 */
   settings: {
     exported: "偏好设置已导出。",
-    restoredSrgb: "偏好设置已恢复。按 sRGB 显示从托盘退出并重启后生效。",
     restored: "偏好设置已恢复。名称、查找习惯与快捷键已按备份生效。",
     problemSeparator: "；",
     label: "偏好设置备份",
@@ -151,9 +150,7 @@ export default {
     safeModeAfter: "恢复后的安全模式：",
     safeOn: "开启",
     safeOff: "关闭（成人参考图可以显示）",
-    srgbAfter: "。按 sRGB 显示：{{state}}，重启后生效。",
-    on: "开启",
-    off: "关闭",
+    safeModeEnd: "。",
     replace: "替换偏好设置",
     cancel: "取消",
     restore: "恢复…",

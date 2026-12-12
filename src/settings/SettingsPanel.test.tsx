@@ -207,11 +207,11 @@ it("refreshes personal approximate labels when shared display names change", asy
 });
 
 describe("偏好设置备份", () => {
-  it("只在读取兼容备份并确认替换范围后恢复，显示重启条件", async () => {
+  it("只在读取兼容备份并确认替换范围后恢复", async () => {
     const fake = backend({
-      preview_application_settings: { fingerprint: "fixed-backup", safeMode: true, forceSrgb: true },
+      preview_application_settings: { fingerprint: "fixed-backup", safeMode: true },
       restore_application_settings: {
-        settings: { ...defaults, forceSrgb: true, forceSrgbInEffect: false, showApproxSource: true },
+        settings: { ...defaults, showApproxSource: true },
         safeMode: true,
         problems: [],
       },
@@ -223,9 +223,16 @@ describe("偏好设置备份", () => {
     fireEvent.click(screen.getByRole("button", { name: "读取" }));
     const restore = await screen.findByRole("button", { name: "替换偏好设置" });
     expect(screen.getByText(/备份里没有的名称偏好和相近规则会删除/)).toBeTruthy();
+    // 每行都以句号结尾，安全模式那一行也是。
+    const lines = [...screen.getByRole("group", { name: "确认替换偏好设置" }).querySelectorAll("p")];
+    expect(lines.map((p) => p.textContent)).toEqual([
+      "会替换：名称偏好、应用级词表、标签分组、相近规则、快捷键、安全模式、标签外观与查看器背景。",
+      "备份里没有的名称偏好和相近规则会删除。图库里的原图、备注、标签、分级与目录不变。",
+      "恢复后的安全模式：开启。",
+    ]);
     expect(fake.calls("restore_application_settings").length > 0).toBe(false);
     fireEvent.click(restore);
-    expect(await screen.findByText("偏好设置已恢复。按 sRGB 显示从托盘退出并重启后生效。")).toBeTruthy();
+    expect(await screen.findByText("偏好设置已恢复。名称、查找习惯与快捷键已按备份生效。")).toBeTruthy();
     expect(fake.calls("preview_application_settings")[0]?.args).toEqual({
       source: { kind: "file", path: "C:/backup/选择.kinshoko-settings" },
     });
@@ -239,7 +246,7 @@ describe("偏好设置备份", () => {
     let releaseRestore = () => {};
     const backup: ShellSettingsView = { ...defaults, tagDisplay: { style: "bands", high: 0.9, low: 0.2 } };
     const fake = backend({
-      preview_application_settings: { fingerprint: "fixed-backup", safeMode: true, forceSrgb: false },
+      preview_application_settings: { fingerprint: "fixed-backup", safeMode: true },
       restore_application_settings: () =>
         new Promise((resolve) => {
           releaseRestore = () => resolve({ settings: backup, safeMode: true, problems: [] });
@@ -280,7 +287,7 @@ describe("偏好设置备份", () => {
           releasePinEdge = () => resolve({ ...defaults, pinEdgeContrast: true });
         });
       },
-      preview_application_settings: { fingerprint: "fixed-backup", safeMode: true, forceSrgb: false },
+      preview_application_settings: { fingerprint: "fixed-backup", safeMode: true },
       restore_application_settings: { settings: restoredView, safeMode: true, problems: [] },
     });
     const seen: ShellSettingsView[] = [];
