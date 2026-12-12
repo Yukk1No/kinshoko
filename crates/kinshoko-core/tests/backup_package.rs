@@ -255,6 +255,75 @@ fn cancelling_leaves_no_file_and_keeps_an_existing_one() {
 }
 
 #[test]
+fn cancelling_after_the_new_package_is_complete_preserves_the_previous_backup() {
+    let device = Device::new();
+    device.curate();
+    let out = tempfile::tempdir().unwrap();
+    let file = out.path().join("备份.ksk");
+    let previous_folder = device.main.create_folder("Previous", None).unwrap();
+    let previous = export(&device, &file, VolumeLimits::default()).unwrap();
+    let previous_bytes = std::fs::read(&file).unwrap();
+    device.main.delete_folder(&previous_folder).unwrap();
+
+    let result = export_with(&device, &file, VolumeLimits::default(), &|| {
+        completed_temporary_package(out.path()).is_some()
+    });
+
+    let previous_preserved = std::fs::read(&file).unwrap() == previous_bytes;
+    assert!(
+        matches!(result, Err(BackupError::Package(PackageError::Cancelled))) && previous_preserved,
+        "expected cancellation and an unchanged previous backup, got {result:?}; previous backup preserved: {previous_preserved}"
+    );
+    assert_eq!(names(out.path()), vec!["备份.ksk"]);
+
+    let replacement = export(&device, &file, VolumeLimits::default()).unwrap();
+    assert_ne!(replacement.package_id, previous.package_id);
+    let published = kinshoko_core::package::PackageReader::open(&file).unwrap();
+    assert_eq!(published.manifest().package_id, replacement.package_id);
+    assert_eq!(names(out.path()), vec!["备份.ksk"]);
+}
+
+#[test]
+fn cancelling_after_the_new_package_is_complete_leaves_no_new_file() {
+    let device = Device::new();
+    device.curate();
+    let out = tempfile::tempdir().unwrap();
+    let file = out.path().join("备份.ksk");
+
+    let result = export_with(&device, &file, VolumeLimits::default(), &|| {
+        completed_temporary_package(out.path()).is_some()
+    });
+
+    let remaining = names(out.path());
+    assert!(
+        matches!(result, Err(BackupError::Package(PackageError::Cancelled)))
+            && remaining.is_empty(),
+        "expected cancellation and an empty destination, got {result:?}; remaining: {remaining:?}"
+    );
+}
+
+fn completed_temporary_package(dir: &Path) -> Option<PathBuf> {
+    // Signal cancellation at a readable ZIP directory and root manifest.
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.extension().is_some_and(|ext| ext == "partial")
+                && kinshoko_core::package::PackageReader::open(path).is_ok()
+        })
+}
+
+#[cfg(windows)]
+#[path = "backup_package_cleanup.rs"]
+mod cleanup;
+
+#[cfg(windows)]
+#[test]
+fn late_cancellation_reports_cleanup_blocked_for_both_backup_temporary_paths() {
+    cleanup::with_isolated_sink();
+}
+
+#[test]
 fn space_and_single_file_limits_are_checked_before_writing() {
     let device = Device::new();
     device.curate();

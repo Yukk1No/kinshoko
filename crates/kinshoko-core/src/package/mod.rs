@@ -7,12 +7,13 @@
 //!   必需能力时是 [`PackageError::NeedsUpdate`]（「无法打开：请更新 Kinshoko」），不读残缺内容；
 //!   不认识的可选段列出来，主体照常读取（[`RootManifest::unknown_optional_sections`]）。
 //! - 写出先写同卷临时文件，写完核对后才改名发布（[`PackageWriter::publish`]）；取消、出错或
-//!   中途丢弃时删掉临时文件，原有的同名文件不动。
+//!   中途丢弃时清理临时文件，原有的同名文件不动。清理失败记入运行日志。
 //! - 读取时条目名只用来查找，从不当写出路径；名字不安全或重复的包整个拒绝。
 //!
 //! 包类型由调用方分派：[`PackageReader::kind`] 给出 [`PackageKind`]，每种类型的读写在各自的领域
 //! 模块（备份包在 `backup`）。
 
+pub(crate) mod cleanup;
 mod manifest;
 mod reader;
 mod writer;

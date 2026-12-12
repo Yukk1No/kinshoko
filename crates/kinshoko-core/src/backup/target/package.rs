@@ -17,6 +17,7 @@
 
 use super::source::{SnapshotSource, summary};
 use super::*;
+use crate::package::cleanup::remove_temporary;
 use crate::package::{
     PackageError, PackageKind, PackageReader, PackageWriter, RootManifest, Section, VolumeLimits,
     WriteProgress,
@@ -71,14 +72,15 @@ struct WorkDir(PathBuf);
 
 impl Drop for WorkDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        remove_temporary("Backup snapshot directory cleanup failed", || {
+            fs::remove_dir_all(&self.0)
+        });
     }
 }
 
 /// 把 `export` 写成备份包 `out`：开始前按估计核对剩余空间与单文件上限，然后取快照、把快照文件与
 /// 原图写进同卷临时文件，写完重新打开核对，再改名为 `out`（替换同名文件）。原图写出时核对哈希，
-/// 内容变了就不发布。画师刚选的库读不到时不导出。`cancel()` 为真时在块或文件边界停下，临时文件与
-/// 快照工作目录都删掉，原有的同名文件不动。
+/// `cancel()` 在块、文件边界和发布前检查。取消时保留同名旧包。临时文件与快照目录清理失败记入日志。
 // 不上界面：分项问题同时保存诊断原文，界面使用 ErrorKind
 pub fn export_backup_package(
     export: &PackageExport,
@@ -93,11 +95,12 @@ pub fn export_backup_package(
     let (package_bytes, scratch_bytes) = estimate(export)?;
     export.volume.check(package_bytes, scratch_bytes)?;
 
-    let work = WorkDir(dir.join(format!(
+    let work = dir.join(format!(
         ".kinshoko-export-{}",
         uuid::Uuid::new_v4().simple()
-    )));
-    fs::create_dir(&work.0).map_err(BackupError::TargetWrite)?;
+    ));
+    fs::create_dir(&work).map_err(BackupError::TargetWrite)?;
+    let work = WorkDir(work);
     let id = snapshot_id(export.at);
     let mut manifest = Manifest {
         format: FORMAT.into(),
@@ -151,10 +154,14 @@ pub fn export_backup_package(
         done_bytes,
         total_bytes,
     });
-    let mut tick = |n: u64| -> Result<(), PackageError> {
+    let check_cancel = || {
         if cancel() {
             return Err(PackageError::Cancelled);
         }
+        Ok(())
+    };
+    let mut tick = |n: u64| -> Result<(), PackageError> {
+        check_cancel()?;
         done_bytes += n;
         progress(WriteProgress {
             done_bytes,
@@ -227,9 +234,7 @@ pub fn export_backup_package(
             sha256: Some(sha256(settings)),
         });
     }
-    if cancel() {
-        return Err(PackageError::Cancelled.into());
-    }
+    check_cancel()?;
     let root = RootManifest::new(
         PackageKind::Backup,
         export.at.unix_ms,
@@ -237,7 +242,7 @@ pub fn export_backup_package(
         vec![FEATURE_SNAPSHOT.into()],
         sections,
     );
-    let path = writer.publish(&root)?;
+    let path = writer.publish_with_final_check(&root, check_cancel)?;
     let bytes = fs::metadata(&path)?.len();
     Ok(PackageExportReport {
         path,

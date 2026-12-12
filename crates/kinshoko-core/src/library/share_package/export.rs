@@ -135,7 +135,7 @@ impl Library {
         })
     }
 
-    /// 导出整份资料库为分享包。`progress` 在块边界回报；它返回错误（如取消）时停止，
+    /// 导出整份资料库为分享包。`progress` 在块边界和发布前回报；它返回错误（如取消）时停止，
     /// 未发布的临时文件由容器删除。
     // 不上界面：detail 只进日志，界面按错误代码说明
     pub fn export_share_package(
@@ -216,14 +216,15 @@ impl Library {
                 },
             ],
         );
-        // 发布前最后问一次进度回调：写清单的压缩可能不短，这段时间里的取消也要生效。
-        progress(ShareProgress {
+        // Check for cancellation after content compression and again after ZIP verification.
+        let finished = ShareProgress {
             done_bytes,
             total_bytes,
             done_files: total_files,
             total_files,
-        })?;
-        writer.publish(&root)?;
+        };
+        progress(finished)?;
+        writer.publish_with_final_check(&root, || progress(finished))?;
         Ok(())
     }
 }

@@ -22,6 +22,7 @@ pub use run_log::{Clock, Moment, RunLog, run_log_default_for_version};
 pub use runtime::{
     CapabilityCheck, RuntimeAssessment, RuntimeCapabilities, RuntimeProblem, RuntimeStatus,
 };
+pub(crate) use timing::warn;
 pub use timing::{HeldLock, set_timing_sink, took, took_if_slow};
 
 /// Tauri（wry）在没有指定启动参数时给 WebView2 的参数：关掉迷你菜单与 SmartScreen 检查。

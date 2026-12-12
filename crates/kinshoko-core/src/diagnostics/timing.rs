@@ -4,13 +4,23 @@
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use super::LogEvent;
+use super::{Detail, Level, LogEvent};
 
 static SINK: OnceLock<fn(LogEvent)> = OnceLock::new();
 
 /// 把耗时记录交给 `sink`（应用壳的运行日志）。只有第一次调用生效。
 pub fn set_timing_sink(sink: fn(LogEvent)) {
     let _ = SINK.set(sink);
+}
+
+pub(crate) fn warn(site: &'static str, detail: impl std::fmt::Display) {
+    if let Some(sink) = SINK.get() {
+        sink(LogEvent::Problem {
+            level: Level::Warn,
+            site,
+            detail: Detail::new(detail),
+        });
+    }
 }
 
 /// 同 [`took`]，但只记用了 20 毫秒以上的：常被调用、平常很快的步骤只在慢的时候留痕。
