@@ -211,7 +211,7 @@ pub(crate) const DB_FILE: &str = "library.sqlite";
 
 /// SQLite 不会自己处理超过 260 个字符的 Windows 路径；换成 `\\?\` 形式的绝对路径交给它。
 /// 标准库的文件操作已经会自动这样做。
-pub(super) fn sqlite_path(path: &Path) -> Result<std::path::PathBuf, Error> {
+pub(super) fn sqlite_path(path: &Path) -> std::io::Result<std::path::PathBuf> {
     let path = std::path::absolute(path)?;
     if cfg!(windows) {
         let s = path.to_string_lossy();
