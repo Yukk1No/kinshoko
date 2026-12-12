@@ -1,9 +1,10 @@
 // 无头排版测试（scripts/*.layout.test.mjs、*.rendered.test.mjs）共用的部分：找浏览器、用隔离的用户目录启动并在结束时
 // 删掉临时目录、读回探针结果、按应用的样式入口拼样式。各测试只写自己的 fixture、探针和断言；启动方式（--dump-dom、CDP、
 // 先用 vite 打包再用 iframe 并排跑）由测试自己选，这里不合成一个 runner。
-// 只用 Node 自带的模块：settingsRow.rendered 在单独的 node 进程里按文件 URL 导入 openCdp。
+// 只用 Node 自带的模块：settingsRow.rendered 在单独的 node 进程里按文件 URL 导入 withCdp。
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,11 +17,11 @@ export const MAIN_STYLES = "src/styles.css";
 /** 截图框选与钉图菜单窗口共用的样式入口。 */
 export const DESKTOP_STYLES = "src/entries/desktop.css";
 
-/** 单次启动的时限。用到浏览器的用例把自己的时限设得比它长（60 秒），超时时报的是启动超时。 */
+/** 单次浏览器运行的时限。调用方留额外时间退出进程和清理文件。 */
 export const LAUNCH_TIMEOUT = 45_000;
 
-// 临时目录都用这一个前缀：误在本机跑了无头测试，按它就能找全留下的目录。
 const TEMP_PREFIX = "kinshoko-cdp-";
+const EXIT_WAIT = 1_500;
 
 // ---- 找浏览器 ----
 
@@ -79,7 +80,7 @@ export function browserAvailable() {
 
 // ---- 隔离启动 ----
 
-/** 每次启动都用自己的临时用户目录，跳过首次运行、默认浏览器检查和扩展（#926）。 */
+/** 每次启动都用自己的临时用户目录，并关闭账号同步、后台联网和扩展。 */
 function launchArgs(profile) {
   return [
     "--headless=new",
@@ -87,9 +88,16 @@ function launchArgs(profile) {
     "--disable-gpu",
     "--no-first-run",
     "--no-default-browser-check",
+    "--disable-sync",
+    "--disable-background-networking",
     "--disable-extensions",
     `--user-data-dir=${profile}`,
   ];
+}
+
+function launchEnv(dir) {
+  // Chromium 有些临时文件走系统临时目录，和 profile 一起收进本次启动的目录。
+  return { ...process.env, TEMP: dir, TMP: dir, TMPDIR: dir };
 }
 
 function requireBrowser() {
@@ -97,13 +105,33 @@ function requireBrowser() {
   return BROWSER;
 }
 
-/** Edge 的辅助进程在浏览器退出后可能还短暂占着用户目录里的文件；删不掉就留给系统清理。 */
-function removeTempDir(dir) {
+/** Windows 上浏览器的辅助进程可能晚一点才释放文件。Node 对占用等错误做有上限的重试。 */
+async function removeTempDir(dir) {
   try {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  } catch {
-    // 见上。
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch (error) {
+    throw new Error(`Could not remove browser test directory ${dir}: ${error.message}`, { cause: error });
   }
+}
+
+async function failAfterCleanup(error, cleanup) {
+  try {
+    await cleanup();
+  } catch (cleanupError) {
+    throw new AggregateError([error, cleanupError], `${error}\n${cleanupError}`, { cause: error });
+  }
+  throw error;
+}
+
+async function withCleanup(run, cleanup) {
+  let result;
+  try {
+    result = await run();
+  } catch (error) {
+    return failAfterCleanup(error, cleanup);
+  }
+  await cleanup();
+  return result;
 }
 
 /**
@@ -115,22 +143,57 @@ function removeTempDir(dir) {
 export async function dumpDom(html, { files = {}, windowSize, virtualTimeBudget, timeout = LAUNCH_TIMEOUT } = {}) {
   const browser = requireBrowser();
   const dir = mkdtempSync(join(tmpdir(), TEMP_PREFIX));
+  return withCleanup(
+    async () => {
+      const page = join(dir, "page.html");
+      writeFileSync(page, html, "utf8");
+      for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content, "utf8");
+      const args = launchArgs(join(dir, "profile"));
+      if (windowSize) args.push(`--window-size=${windowSize[0]},${windowSize[1]}`);
+      if (virtualTimeBudget) args.push(`--virtual-time-budget=${virtualTimeBudget}`);
+      args.push("--dump-dom", pathToFileURL(page).href);
+      const { stdout } = await promisify(execFile)(browser, args, {
+        env: launchEnv(dir),
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+        timeout,
+      });
+      return stdout;
+    },
+    () => removeTempDir(dir),
+  );
+}
+
+function isRunning(browser) {
+  return browser?.pid !== undefined && browser.exitCode === null && browser.signalCode === null;
+}
+
+function waitForExit(browser) {
+  if (!isRunning(browser)) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const onExit = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    const timer = setTimeout(() => {
+      browser.removeListener("exit", onExit);
+      resolve(false);
+    }, EXIT_WAIT);
+    browser.once("exit", onExit);
+  });
+}
+
+async function untilAborted(signal, wait) {
+  signal.throwIfAborted();
+  let onAbort;
   try {
-    const page = join(dir, "page.html");
-    writeFileSync(page, html, "utf8");
-    for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content, "utf8");
-    const args = launchArgs(join(dir, "profile"));
-    if (windowSize) args.push(`--window-size=${windowSize[0]},${windowSize[1]}`);
-    if (virtualTimeBudget) args.push(`--virtual-time-budget=${virtualTimeBudget}`);
-    args.push("--dump-dom", pathToFileURL(page).href);
-    const { stdout } = await promisify(execFile)(browser, args, {
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-      timeout,
+    const aborted = new Promise((_, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
     });
-    return stdout;
+    return await Promise.race([aborted, wait()]);
   } finally {
-    removeTempDir(dir);
+    signal.removeEventListener("abort", onAbort);
   }
 }
 
@@ -139,69 +202,120 @@ export async function dumpDom(html, { files = {}, windowSize, virtualTimeBudget,
  * 在普通 node 进程里用：vitest 跑这些测试时是 jsdom 环境，全局的 WebSocket 不是 Node 的。
  * `close()` 关掉浏览器并删掉临时目录；出错时也要调用。
  */
-export async function openCdp() {
+export async function openCdp({ timeout = LAUNCH_TIMEOUT } = {}) {
   const bin = requireBrowser();
   const dir = mkdtempSync(join(tmpdir(), TEMP_PREFIX));
-  const browser = spawn(bin, [...launchArgs(join(dir, "profile")), "--remote-debugging-port=0", "about:blank"], {
-    stdio: ["ignore", "pipe", "pipe"],
-    windowsHide: true,
-  });
-  let ws = null;
+  const session = new AbortController();
+  const timer = setTimeout(
+    () => session.abort(new Error(`Browser CDP session timed out after ${timeout} ms`)),
+    timeout,
+  );
+  let browser;
+  let ws;
   let reqId = 0;
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++reqId;
-      const onMessage = (ev) => {
-        const msg = JSON.parse(String(ev.data));
-        if (msg.id !== id) return;
-        ws.removeEventListener("message", onMessage);
-        if (msg.error) reject(new Error(msg.error.message));
-        else resolve(msg.result ?? {});
-      };
-      ws.addEventListener("message", onMessage);
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  const close = async () => {
-    if (ws) {
-      await send("Browser.close").catch(() => {});
-      ws.close();
+  let closing;
+  const stop = async () => {
+    clearTimeout(timer);
+    session.abort(new Error("Browser CDP session closed"));
+    try {
+      if (isRunning(browser) && ws?.readyState === WebSocket.OPEN) {
+        try {
+          // Chrome can exit without replying. Wait for this child to exit, regardless of the CDP reply.
+          ws.send(JSON.stringify({ id: ++reqId, method: "Browser.close" }));
+          await waitForExit(browser);
+        } catch {
+          // A disconnected socket still leaves the child process handle for the shutdown below.
+        }
+      }
+      ws?.close();
+    } finally {
+      try {
+        if (isRunning(browser)) {
+          browser.kill();
+          if (!(await waitForExit(browser))) {
+            browser.unref();
+            throw new Error(`Browser test process ${browser.pid} did not exit`);
+          }
+        }
+      } finally {
+        browser?.stderr?.destroy();
+      }
     }
-    if (browser.exitCode === null) {
-      browser.kill();
-      await new Promise((resolve) => {
-        const timer = setTimeout(resolve, 1500);
-        browser.once("exit", () => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
-    }
-    removeTempDir(dir);
   };
+  const close = () => (closing ??= withCleanup(stop, () => removeTempDir(dir)));
+
   try {
-    const wsUrl = await new Promise((resolve, reject) => {
-      let stderr = "";
-      browser.stderr.on("data", (chunk) => {
-        stderr += chunk.toString();
-        const match = stderr.match(/DevTools listening on (ws:\/\/\S+)/);
-        if (match) resolve(match[1]);
-      });
-      browser.on("error", reject);
-      browser.on("exit", (code) => reject(new Error(`browser exited (${code}): ${stderr}`)));
+    browser = spawn(bin, [...launchArgs(join(dir, "profile")), "--remote-debugging-port=0", "about:blank"], {
+      env: launchEnv(dir),
+      stdio: ["ignore", "ignore", "pipe"],
+      windowsHide: true,
     });
+    let stderr = "";
+    browser.on("error", (error) => session.abort(error));
+    browser.once("exit", (code, signal) => session.abort(new Error(`Browser exited (${code ?? signal}): ${stderr}`)));
+    const { signal } = session;
+    const wsUrl = await untilAborted(
+      signal,
+      () =>
+        new Promise((resolve) => {
+          browser.stderr.on("data", (chunk) => {
+            const output = stderr + chunk.toString();
+            const match = output.match(/DevTools listening on (ws:\/\/[^\s]+)\s/);
+            stderr = output.slice(-4096);
+            if (match) resolve(match[1]);
+          });
+        }),
+    );
     const port = new URL(wsUrl).port;
-    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-    const socket = new WebSocket(targets[0].webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => {
-      socket.addEventListener("open", resolve);
-      socket.addEventListener("error", reject);
-    });
-    ws = socket;
+    const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal });
+    if (!response.ok) throw new Error(`Browser CDP target request failed (HTTP ${response.status})`);
+    const targets = await response.json();
+    signal.throwIfAborted();
+    const targetUrl = targets[0]?.webSocketDebuggerUrl;
+    if (!targetUrl) throw new Error("Browser CDP did not return a page target");
+    ws = new WebSocket(targetUrl);
+    ws.addEventListener("error", (event) =>
+      session.abort(new Error("Browser CDP socket failed", { cause: event.error })),
+    );
+    ws.addEventListener("close", () => session.abort(new Error("Browser CDP socket disconnected")));
+    await untilAborted(signal, () => new Promise((resolve) => ws.addEventListener("open", resolve, { once: true })));
+
+    const send = async (method, params = {}) => {
+      let onMessage;
+      try {
+        return await untilAborted(
+          signal,
+          () =>
+            new Promise((resolve, reject) => {
+              const id = ++reqId;
+              onMessage = (event) => {
+                try {
+                  const message = JSON.parse(String(event.data));
+                  if (message.id !== id) return;
+                  if (message.error) reject(new Error(message.error.message));
+                  else resolve(message.result ?? {});
+                } catch (error) {
+                  reject(error);
+                }
+              };
+              ws.addEventListener("message", onMessage);
+              ws.send(JSON.stringify({ id, method, params }));
+            }),
+        );
+      } finally {
+        if (onMessage) ws.removeEventListener("message", onMessage);
+      }
+    };
     return { send, close };
   } catch (error) {
-    await close();
-    throw error;
+    return failAfterCleanup(error, close);
   }
+}
+
+/** Run a CDP test and report both the test and cleanup errors if they fail together. */
+export async function withCdp(run, options) {
+  const { send, close } = await openCdp(options);
+  return withCleanup(() => run(send), close);
 }
 
 // ---- 读回探针 ----
