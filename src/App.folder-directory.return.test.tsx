@@ -379,6 +379,8 @@ describe("普通备注和词表变更的返回入口（#519）", () => {
           rating: { imageId: "j9", suggested: null, manual: null, effective: null },
         },
       ]);
+      await emit("state-changed", { topics: ["workspace"] });
+      await emit("workspace-changed", { ...status, revision: "r2" });
     });
     const action = offer() as HTMLElement;
     expect(action).not.toBeNull();
