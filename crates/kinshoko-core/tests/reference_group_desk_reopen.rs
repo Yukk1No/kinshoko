@@ -28,6 +28,31 @@ fn closing_records_when_and_reopening_clears_it() {
 }
 
 #[test]
+fn reopening_one_of_two_crops_of_the_same_image_after_restart() {
+    let mut t = TestDesk::new();
+    let a = t.pin_reference("a", 10);
+    let mut other = desk::reference_pin("a", 400);
+    other.id = "b".into();
+    other.crop.as_mut().unwrap().y = 300;
+    let b = t.desk.pin(other, &mut t.history).unwrap().pin;
+    let group = t.desk_id();
+    let second = &b.member.as_ref().unwrap().member_id;
+    t.desk.close(&a.id, &mut t.history);
+    t.desk.close(&b.id, &mut t.history);
+    assert!(t.restart().is_empty());
+
+    t.desk.show_member(&group, second, &mut t.history).unwrap();
+    let [pin] = t.desk.pins() else {
+        panic!("只钉回选中的局部")
+    };
+    assert_eq!(pin.content, a.content);
+    assert_ne!(pin.crop, a.crop);
+    assert_eq!(pin.crop, b.crop);
+    assert_eq!(pin.placement, b.placement);
+    assert_eq!(t.desk.group().unwrap().members.len(), 2);
+}
+
+#[test]
 fn repin_all_opens_every_closed_member_where_it_was() {
     let mut t = TestDesk::new();
     let a = t.pin_reference("a", 10);
