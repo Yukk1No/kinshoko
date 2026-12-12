@@ -15,6 +15,8 @@ export type WorkspaceProps = {
   /** 订阅页“在图库里查看”（#956）：后端已按当前安全模式核验过的参考图，直接在查看器里打开，不再读一次。 */
   cardRequest?: { card: WorkspaceCard; stamp: number } | null;
   section: Section;
+  /** 图库是不是当前正在去的页面。订阅翻上来时，图库仍挂着但不能用旧返回。 */
+  returnActive: boolean;
   paneOpen: boolean;
   onPaneToggle: () => void;
   /** 窄窗口里自动收起、恢复侧栏，以及点开浮起的侧栏后收回。 */

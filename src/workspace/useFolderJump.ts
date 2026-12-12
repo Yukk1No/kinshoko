@@ -1,0 +1,217 @@
+import { use, useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useTranslation } from "react-i18next";
+import { isNarrow } from "../shell/paneFit";
+import { useToast } from "../ui/Toast";
+import type { WorkspaceInspectorState } from "./useWorkspaceInspector";
+import type { WorkspaceProps } from "./workspaceProps";
+import { SafeIntentContext } from "../shell/safeIntent";
+import type { SearchKeep } from "./useSearchTree";
+import type { SearchInput } from "../bindings/SearchInput";
+import type { WorkspaceScope } from "../bindings/WorkspaceScope";
+import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
+import type { FolderJump } from "../library/FolderDirectory";
+import { loadStoredAnchor, saveStoredAnchor } from "../wall/core";
+import { focusWallCard } from "../wall/wallFocus";
+import { wallAnchorKey } from "../wall/wallShared";
+import { doubleClickSettings } from "../wall/doubleClick";
+import type { Invalidate } from "./useBrowseResults";
+import { leafSelection } from "./localLeaves";
+import { useSearchReturn, type SearchSnapshot } from "./useSearchReturn";
+import { withSubfolders } from "./useWorkspaceScope";
+
+/** 墙记住的滚动位置。 */
+type Anchor = NonNullable<ReturnType<typeof loadStoredAnchor>>;
+
+/** 定位到的图离墙顶留出的空（布局单位），选中框不贴着顶栏。 */
+const TARGET_HEADROOM = 12;
+
+type PendingJump = {
+  cardId: string;
+  scope: string;
+  search: string;
+  /** 安全模式开关和它挡到哪一级。 */
+  lens: string;
+  /** 墙记位置用的存储项、跳转前的值、跳转时写进去的值；返回查找时为空（查找结果不记位置）。 */
+  memory: { key: string; previous: Anchor | null; written: Anchor } | null;
+};
+
+/**
+ * 详情面板点一个文件夹（#519）：浏览范围换到那个图库的那个文件夹，清掉查找条件、离开查看器，这张图仍选中。
+ * 定位沿用图片墙记住滚动位置的做法：换范围前先把这张图记成那个范围的位置。
+ */
+export function useFolderJump({
+  workspaceScope,
+  setWorkspaceScope,
+  search,
+  changeSearch,
+  keep,
+  invalidate,
+  inspector,
+  setSelected,
+  setSources,
+  openReference,
+  section,
+  onOpenBrowse,
+  bodyWidth,
+  onPaneOpen,
+  host,
+  safe,
+  safeModeScope,
+  hidden,
+  status,
+}: {
+  workspaceScope: WorkspaceScope;
+  setWorkspaceScope: (scope: WorkspaceScope) => void;
+  search: SearchInput;
+  changeSearch: Dispatch<SetStateAction<SearchInput>>;
+  keep: SearchKeep;
+  invalidate: Invalidate;
+  /** 详情面板正在整理的卡片在这里把图片编号换成墙上认的卡片编号。 */
+  inspector: WorkspaceInspectorState;
+  setSelected: Dispatch<SetStateAction<Set<string>>>;
+  setSources: (card: null) => void;
+  openReference: (card: null) => void;
+  section: WorkspaceProps["section"];
+  onOpenBrowse: () => void;
+  bodyWidth: number;
+  onPaneOpen: (open: boolean) => void;
+  host: HTMLElement | null;
+  safe: boolean;
+  safeModeScope: WorkspaceProps["safeModeScope"];
+  hidden: boolean;
+  status: WorkspaceStatus | null;
+}) {
+  const { t } = useTranslation("workspace");
+  const toast = useToast();
+  const [target, setTarget] = useState<PendingJump | null>(null);
+  const focusFrame = useRef(0);
+  const openedAt = useRef(Number.NEGATIVE_INFINITY);
+  const returnActive = useRef(true);
+  returnActive.current = !hidden && section === "browse";
+  useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
+  const scope = JSON.stringify(workspaceScope);
+  const lens = `${safe}/${safeModeScope}/${use(SafeIntentContext)}`;
+  // 定位完成前画师换了范围、查找条件或安全模式：这次跳转作废。
+  const stale =
+    !!target &&
+    (target.scope !== scope ||
+      target.search !== JSON.stringify(search) ||
+      target.lens !== lens ||
+      (target.memory === null && !returnActive.current));
+  /** 没定位到就收场：记给墙的位置换回原来的；墙在那之后自己记过新位置的不动。 */
+  const abandon = useCallback(() => {
+    if (!target) return;
+    const { memory } = target;
+    if (memory && JSON.stringify(loadStoredAnchor(memory.key)) === JSON.stringify(memory.written)) {
+      // 墙的存储没有“删掉”这个写法：原来没记过位置时直接删。
+      if (memory.previous === null) localStorage.removeItem(memory.key);
+      else saveStoredAnchor(memory.key, memory.previous);
+    }
+    setTarget(null);
+  }, [target]);
+  useEffect(() => {
+    if (stale) abandon();
+  }, [stale, abandon]);
+
+  /** 回到跳转前的范围和查找，尽量定位到原来那张图。 */
+  const restore = ({ search: before, scope: from, cardId, adopt }: SearchSnapshot) => {
+    abandon();
+    openReference(null);
+    setSources(null);
+    changeSearch(before);
+    adopt();
+    // 墙的结果会换掉，先把焦点交给仍挂着的外框，免得提示退场时带走焦点。
+    host?.focus({ preventScroll: true });
+    setWorkspaceScope(from);
+    invalidate({ kind: "scopeChanged" });
+    setSelected(leafSelection(new Set([cardId])));
+    setTarget({ cardId, scope: JSON.stringify(from), search: JSON.stringify(before), lens, memory: null });
+  };
+  const vocabularyKey = keep.vocabularyKey;
+  const offerReturn = useSearchReturn(
+    { workspaceScope, search, lens, vocabularyKey, section, hidden, status },
+    restore,
+  );
+
+  const open: FolderJump["open"] = (libraryId, folderId, imageId) => {
+    const { inspected, selectedCards, inspectorOpen, panelWidth } = inspector;
+    const card = [...(inspected ? [inspected] : []), ...selectedCards]
+      .flatMap((c) => [c, ...(c.set?.pages ?? [])])
+      .find((c) => c.sources?.some((s) => s.libraryId === libraryId && s.imageId === imageId));
+    // 点过的那一行随即不再列出，下面的行顶到指针下面：连点的第二下不算数。
+    if (!card || performance.now() - openedAt.current < doubleClickSettings().intervalMs) return;
+    openedAt.current = performance.now();
+    abandon();
+    const next = withSubfolders({ kind: "library", libraryId, scope: { kind: "folder", id: folderId } });
+    const key = wallAnchorKey(next);
+    const previous = loadStoredAnchor(key);
+    const written = { id: card.id, delta: -TARGET_HEADROOM };
+    saveStoredAnchor(key, written);
+    const adopt = keep.hold();
+    openReference(null);
+    setSources(null);
+    const cleared = search.conditions.length ? { conditions: [], exact: search.exact } : search;
+    if (cleared !== search) changeSearch(cleared);
+    setWorkspaceScope(next);
+    invalidate({ kind: "scopeChanged" });
+    // 只有从别处（截图页）跳过来才切页：切页会顺带打开侧栏。窗口窄时侧栏浮在墙上，会挡住要看的图。
+    if (section !== "browse") onOpenBrowse();
+    if (isNarrow(bodyWidth, inspectorOpen ? panelWidth : 0)) onPaneOpen(false);
+    // 放在上面的失效之后：它们会清掉选择。
+    setSelected(leafSelection(new Set([card.id])));
+    const memory = { key, previous, written };
+    setTarget({ cardId: card.id, scope: JSON.stringify(next), search: JSON.stringify(cleared), lens, memory });
+    // 从别的页面跳过来的不给返回：原来那一页回不去。
+    // 条件还没解析出来时不给返回：拿不出对得上的结果。
+    if (adopt && section === "browse")
+      offerReturn(
+        { search, scope: workspaceScope, cardId: card.id, adopt },
+        { workspaceScope: next, search: cleared, lens, vocabularyKey, section, hidden, status },
+      );
+  };
+
+  const local = workspaceScope.kind === "library" ? workspaceScope.scope : null;
+  const context: FolderJump = {
+    current:
+      workspaceScope.kind === "library" && (local?.kind === "folder" || local?.kind === "folderTree")
+        ? { libraryId: workspaceScope.libraryId, folderId: local.id }
+        : null,
+    open,
+  };
+
+  return {
+    context,
+    // 返回查找时，条件解析成树之前墙上还不是查找结果。
+    reveal: target && !stale && !!target.memory === (keep.tree.conditions.length === 0) ? target.cardId : null,
+    cancel: abandon,
+    revealed: (found: boolean | null) => {
+      if (!target) return;
+      // 读取失败墙自己会说；这里只收场。
+      if (found === null) return abandon();
+      if (!found && !target.memory) {
+        // 原图已不在查找结果里：查找照样回去了，不另说什么。
+        setSelected(new Set());
+        setTarget(null);
+        return;
+      }
+      if (!found) {
+        // 留着记给墙的位置的话，以后每次进这个文件夹都会为这张图翻到末页。
+        abandon();
+        setSelected(new Set());
+        toast.error(t("folderMissing"));
+        return;
+      }
+      // 离开查看器时选择可能收回到整摞：再选一次这一页。
+      setSelected(leafSelection(new Set([target.cardId])));
+      setTarget(null);
+      // 点过的那一行已经不在了，焦点交给墙上的这张图（定位与重画之后）。
+      focusFrame.current = requestAnimationFrame(() => {
+        focusFrame.current = requestAnimationFrame(() => {
+          if (target.memory === null && !returnActive.current) return;
+          const owner = target.memory ? document.body : host;
+          if (document.activeElement === owner) focusWallCard(host, { cardId: target.cardId });
+        });
+      });
+    },
+  };
+}

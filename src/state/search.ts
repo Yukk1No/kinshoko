@@ -39,6 +39,9 @@ export const searchTreeMirror = createBackendMirror<string, ConditionTree>({
     const [input, lang, safe] = JSON.parse(key) as [SearchInput, string, boolean];
     return workspaceResolve(input, lang, safe);
   },
+  // 没有活动写句柄的目录或导入写入也会通过工作区修订通知。
+  topics: ["vocabulary", "workspace"],
   stale: (error) => isCursorExpired(error) || isLensChanged(error),
 });
-export const searchTreeKey = (search: SearchInput, lang: string, safe: boolean) => JSON.stringify([search, lang, safe]);
+export const searchTreeKey = (search: SearchInput, lang: string, safe: boolean, providers: readonly string[]) =>
+  JSON.stringify([search, lang, safe, providers]);

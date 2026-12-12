@@ -41,6 +41,7 @@ export default {
   folders: {
     label: "所在文件夹",
     title: "文件夹",
+    readFailed: "无法读取文件夹位置：{{error}}",
   },
   note: {
     title: "备注",

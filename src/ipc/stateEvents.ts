@@ -120,7 +120,7 @@ function stopQuietly(stop: Unlisten) {
 }
 
 /** 主题总线；`source` 是测试接缝，产品代码用 `stateTopics`。 */
-export function createStateTopicBus(source: EventSource): StateTopicBus {
+export function createStateTopicBus(source: EventSource): StateTopicBus & { publishLocal: StateTopicListener } {
   const listeners = new Set<StateTopicListener>();
   let generation = 0;
   let stops: Unlisten[] = [];
@@ -170,6 +170,7 @@ export function createStateTopicBus(source: EventSource): StateTopicBus {
   }
 
   return {
+    publishLocal: deliver,
     subscribe(listener) {
       const wrapped: StateTopicListener = (topics) => listener(topics);
       listeners.add(wrapped);
@@ -188,4 +189,4 @@ export function onBackendEvent<Payload = void>(name: string, handler: (payload: 
 }
 
 /** 全应用唯一的状态主题总线。 */
-export const stateTopics: StateTopicBus = createStateTopicBus((name, handler) => onBackendEvent(name, handler));
+export const stateTopics = createStateTopicBus((name, handler) => onBackendEvent(name, handler));

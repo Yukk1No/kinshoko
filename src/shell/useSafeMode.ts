@@ -23,6 +23,8 @@ export function useSafeMode() {
     setSafeState(safeStateRef.current);
   }, []);
   const { shown: safe, lens: lensSafe } = safeState;
+  /** 画师点过几次开关（见 safeIntent）。 */
+  const [safeToggles, setSafeToggles] = useState(0);
   const acceptSafe = useCallback((on: boolean) => applySafe({ kind: "external", on }), [applySafe]);
   /** 以后端保存的设置为准；读不到时按开启处理。 */
   const recheckSafe = useCallback(() => {
@@ -34,6 +36,7 @@ export function useSafeMode() {
   const toggleSafe = useCallback(() => {
     // 不等后端：这一帧就开始遮蔽（或打开封印书）。
     applySafe({ kind: "toggle" });
+    setSafeToggles((n) => n + 1);
     const next = safeStateRef.current.shown;
     safeTiming.toggled(next);
     setSafeMode(next).then(
@@ -60,5 +63,5 @@ export function useSafeMode() {
 
   usePageKeymap(SAFE_MODE_KEY, toggleSafe);
 
-  return { safe, lensSafe, acceptSafe, toggleSafe };
+  return { safe, lensSafe, acceptSafe, toggleSafe, safeToggles };
 }

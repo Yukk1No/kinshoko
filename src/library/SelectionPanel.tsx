@@ -1,8 +1,7 @@
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Name } from "../ui/Name";
 import { useTranslation } from "react-i18next";
 import { formatMoment } from "../i18n/format";
-import { Folder, Link2, Sparkles } from "kubai-icons-react/line";
+import { Link2, Sparkles } from "kubai-icons-react/line";
 import { Segmented } from "../ui/Segmented";
 import type { ContentRating } from "../bindings/ContentRating";
 import type { ImageRating } from "../bindings/ImageRating";
@@ -15,6 +14,7 @@ import { editImages } from "../ipc";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { imageDetailKey, imageDetailMirror } from "../state/library";
 import { TagPanel } from "./TagPanel";
+import { FolderDirectory } from "./FolderDirectory";
 import { DEFAULT_SAFE_MODE_SCOPE, ratingInSafeScope } from "../shell/safeLens";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
@@ -115,14 +115,18 @@ function TaggingUnfinished({ failure, edit }: { failure: TaggingFailure; edit: (
 
 /** 只选中一张时：文件名、所在文件夹与备注。分级在标签面板的属性表里（见 SelectionPanel）。 */
 function Detail({
+  libraryId,
   detail,
   edit,
   note,
+  safeMode,
   stale = false,
 }: {
+  libraryId: string;
   detail: ImageDetail;
   edit: (edits: ImageEdit[]) => void;
   note: ReactNode;
+  safeMode: boolean;
   /** 已选中别的图、它的详情还没到：先留着这张的，但不能操作。 */
   stale?: boolean;
 }) {
@@ -144,23 +148,8 @@ function Detail({
       {detail.versions.previous && <p className="selection-version">{t("file.newVersion")}</p>}
       {detail.versions.newer.length > 0 && <p className="selection-version">{t("file.oldVersion")}</p>}
       {detail.taggingFailure && <TaggingUnfinished failure={detail.taggingFailure} edit={edit} />}
-      {/* 不在任何文件夹里时整块不出现（左栏已有“未归类”），与没有标签的类别不占行同一条规则。 */}
-      {detail.folders.length > 0 && (
-        <section className="insp-sec selection-folders" aria-label={t("folders.label")}>
-          <h4>
-            <Folder size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
-            {t("folders.title")}
-          </h4>
-          <ul className="insp-chips">
-            {detail.folders.map((folder) => (
-              <li key={folder.id} className="insp-chip">
-                <Name className="k-label">{folder.name}</Name>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
       {note}
+      <FolderDirectory libraryId={libraryId} detail={detail} safeMode={safeMode} />
       {detail.sourceLinks?.length > 0 && (
         <ul className="insp-links" aria-label={t("links")}>
           {detail.sourceLinks.map((url) => (
@@ -338,8 +327,10 @@ export function SelectionPanel({
       {loaded && (
         <Detail
           key={loadedTarget}
+          libraryId={loaded.libraryId}
           detail={loaded.detail}
           stale={stale}
+          safeMode={safeMode}
           edit={(e) => void edit(e)}
           note={
             showNote &&

@@ -2,6 +2,9 @@ import type zh from "../zh-CN/workspace";
 import type { Translation } from "../../translation";
 
 const workspace: Translation<typeof zh> = {
+  searchCleared: "Search cleared",
+  backToSearch: "Back to search",
+  folderMissing: "Couldn't locate this image: it's no longer in this folder",
   openFailed: "Couldn't open this reference image: {{error}}",
   expandPane: "Expand sidebar",
   collapsePane: "Collapse sidebar",

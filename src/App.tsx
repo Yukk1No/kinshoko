@@ -2,6 +2,7 @@ import { useCaptureSources } from "./desktop/captureSources";
 import { EmptyWorkspace } from "./shell/EmptyWorkspace";
 import { DEFAULT_SAFE_MODE_SCOPE } from "./shell/safeLens";
 import { useSafeMode } from "./shell/useSafeMode";
+import { SafeIntentContext } from "./shell/safeIntent";
 import { registerLibrary } from "./ipc";
 import { SaveDestinationProvider } from "./library/SaveDestination";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -152,7 +153,7 @@ function MainWindow() {
     void changeSetting({ kind: "inspectorOpen", open }).catch(() => {});
   }, []);
   const { uiScalePercent, uiScaleWriting, acceptUiScale, chooseUiScale } = useUiScaleChoice(toast);
-  const { safe, lensSafe, acceptSafe, toggleSafe } = useSafeMode();
+  const { safe, lensSafe, acceptSafe, toggleSafe, safeToggles } = useSafeMode();
   /** 订阅页“在图库里查看”（#956）解析好的参考图：切回图片页，在查看器里直接打开，不再读一次。 */
   const [cardRequest, setCardRequest] = useState<{ card: WorkspaceCard; stamp: number } | null>(null);
   const openCollected = useOpenCollected({
@@ -282,39 +283,42 @@ function MainWindow() {
                 />
               </div>
               <div className="app-column">
-                {opened && (
-                  <LibraryWorkspace
-                    key="workspace"
-                    captureRequest={captureRequest}
-                    onCaptureRequestHandled={collectionHandled}
-                    onOpenReference={showCollectedCapture}
-                    referenceRequest={referenceRequest}
-                    cardRequest={cardRequest}
-                    section={empty ? "browse" : librarySection.current}
-                    paneOpen={paneOpen}
-                    swapUnder={swap.under}
-                    onPaneToggle={togglePane}
-                    onPaneOpen={setPaneOpen}
-                    onOpenBrowse={openBrowse}
-                    libraryControls={libraryControls}
-                    hidden={empty || (subscriptions.page !== null && swap.phase !== "in")}
-                    safe={lensSafe}
-                    safeModeScope={safeModeScope}
-                    onSafeChanged={acceptSafe}
-                    showApproxSource={showApproxSource}
-                    keepSelectionOnSafe={keepSelectionOnSafe}
-                    inspectorWidth={inspectorWidth}
-                    density={density}
-                    onDensity={changeDensity}
-                    onInspectorWidth={changeInspectorWidth}
-                    inspectorShown={inspectorShown}
-                    onInspectorShown={changeInspectorShown}
-                    onLibraryRemoved={() => changed(null)}
-                    onLibraryRestore={async (root) => changed(await registerLibrary(root))}
-                    onOpenTaggingSettings={() => openSettings("tagging")}
-                    unfinishedTaggingRequest={unfinishedRequest}
-                  />
-                )}
+                <SafeIntentContext value={safeToggles}>
+                  {opened && (
+                    <LibraryWorkspace
+                      key="workspace"
+                      captureRequest={captureRequest}
+                      onCaptureRequestHandled={collectionHandled}
+                      onOpenReference={showCollectedCapture}
+                      referenceRequest={referenceRequest}
+                      cardRequest={cardRequest}
+                      section={empty ? "browse" : librarySection.current}
+                      returnActive={section !== "subscriptions"}
+                      paneOpen={paneOpen}
+                      swapUnder={swap.under}
+                      onPaneToggle={togglePane}
+                      onPaneOpen={setPaneOpen}
+                      onOpenBrowse={openBrowse}
+                      libraryControls={libraryControls}
+                      hidden={empty || (subscriptions.page !== null && swap.phase !== "in")}
+                      safe={lensSafe}
+                      safeModeScope={safeModeScope}
+                      onSafeChanged={acceptSafe}
+                      showApproxSource={showApproxSource}
+                      keepSelectionOnSafe={keepSelectionOnSafe}
+                      inspectorWidth={inspectorWidth}
+                      density={density}
+                      onDensity={changeDensity}
+                      onInspectorWidth={changeInspectorWidth}
+                      inspectorShown={inspectorShown}
+                      onInspectorShown={changeInspectorShown}
+                      onLibraryRemoved={() => changed(null)}
+                      onLibraryRestore={async (root) => changed(await registerLibrary(root))}
+                      onOpenTaggingSettings={() => openSettings("tagging")}
+                      unfinishedTaggingRequest={unfinishedRequest}
+                    />
+                  )}
+                </SafeIntentContext>
                 <OpenCollectedContext value={openCollected}>
                   <SubscriptionSection
                     subscriptions={subscriptions}

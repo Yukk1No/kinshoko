@@ -1,4 +1,5 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { stateTopics } from "../ipc/stateEvents";
 import { i18n } from "../i18n";
 import { onLibraryEvent, onOrganizeWaiting } from "../ipc";
 import { safeTiming } from "../shell/safeTiming";
@@ -20,6 +21,14 @@ export function useLibraryEvents({
   safeChanged: RefObject<(on: boolean) => void>;
   keepSelectionOnSafeRef: RefObject<boolean>;
 }) {
+  const [vocabulary, setVocabulary] = useState(0);
+  useEffect(
+    () =>
+      stateTopics.subscribe((topics) => {
+        if (topics.includes("vocabulary")) setVocabulary((value) => value + 1);
+      }),
+    [],
+  );
   // 整理另一个图库时它的导入正在收尾（ADR-0008，#112）：后端等收尾结束再执行，这里只给轻提示。
   useEffect(() => {
     let alive = true;
@@ -69,4 +78,5 @@ export function useLibraryEvents({
       void unlisten.then((stop) => stop());
     };
   }, [invalidate, safeChanged, keepSelectionOnSafeRef]);
+  return vocabulary;
 }

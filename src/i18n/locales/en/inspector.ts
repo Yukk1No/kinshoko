@@ -43,6 +43,7 @@ const inspector: Translation<typeof zh> = {
   folders: {
     label: "Folders",
     title: "Folders",
+    readFailed: "Couldn't read folder locations: {{error}}",
   },
   note: {
     title: "Note",
