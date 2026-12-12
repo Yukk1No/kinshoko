@@ -1,31 +1,24 @@
-import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import enWorkspace from "../src/i18n/locales/en/workspace";
 import zhWorkspace from "../src/i18n/locales/zh-CN/workspace";
 import { clampInspectorWidth, INSPECTOR_WIDTH } from "../src/shell/InspectorResizer";
 import { fitPanes, floatingInspectorWidth, inspectorFloats, isNarrow } from "../src/shell/paneFit";
 import { UI_SCALE_LEVELS } from "../src/shell/uiScale";
+import { appStyles, browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
-const browser = [
-  process.env.CHROME_PATH,
-  process.env.EDGE_PATH,
-  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
-  "C:/Program Files/Google/Chrome/Application/chrome.exe",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-].find((path) => path && existsSync(path));
-
-const css = (path) =>
-  readFileSync(resolve(import.meta.dirname, "..", path), "utf8").replaceAll(/url\("\/fonts\/(.*?)"\)/g, (_, font) => {
-    const data = readFileSync(resolve(import.meta.dirname, "../public/fonts", font)).toString("base64");
-    return `url("data:font/woff2;base64,${data}")`;
-  });
+const STYLES = appStyles(
+  [
+    "src/styles/tokens.css",
+    "src/styles/tokens-materials.css",
+    "src/styles/base.css",
+    "src/ui/ui.css",
+    "src/shell/frame.css",
+    "src/viewer/viewer.css",
+    "src/shell/inspector.css",
+    "src/wall/wall.css",
+  ],
+  { inlineFonts: true },
+);
 
 /** 栏（.rail）的宽度，工作区在它右边。 */
 const RAIL = 56;
@@ -95,54 +88,14 @@ const headerMarkup = widths
   .join("");
 
 async function render(markup, measureFn) {
-  const profile = mkdtempSync(join(tmpdir(), "kinshoko-inspector-header-"));
-  try {
-    const page = join(profile, "header.html");
-    writeFileSync(
-      join(profile, "header.css"),
-      `
-      @layer tokens, base, ui, layout, feature;
-      @layer tokens { ${css("src/styles/tokens.css")} ${css("src/styles/tokens-materials.css")} }
-      @layer base { ${css("src/styles/base.css")} }
-      @layer ui { ${css("src/ui/ui.css")} }
-      @layer layout { ${css("src/shell/frame.css")} }
-      @layer feature { ${css("src/viewer/viewer.css")} ${css("src/shell/inspector.css")} ${css("src/wall/wall.css")} }`,
-    );
-    writeFileSync(
-      page,
-      `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="header.css"><pre id="geometry"></pre>
+  const page = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="header.css"><pre id="geometry"></pre>
       ${markup}
       <script>
         document.fonts.ready.then(() => {
           document.getElementById("geometry").textContent = JSON.stringify((${measureFn})());
         });
-      </script>`,
-    );
-    const { stdout } = await promisify(execFile)(
-      browser,
-      [
-        "--headless=new",
-        "--no-sandbox",
-        "--disable-gpu",
-        "--no-first-run",
-        "--disable-extensions",
-        "--virtual-time-budget=3000",
-        `--user-data-dir=${profile}`,
-        "--dump-dom",
-        pathToFileURL(page).href,
-      ],
-      { timeout: 45000, maxBuffer: 16 * 1024 * 1024 },
-    );
-    const geometry = stdout.match(/<pre id="geometry">(.+?)<\/pre>/)?.[1];
-    if (!geometry) throw new Error("Missing geometry from headless browser");
-    return JSON.parse(geometry);
-  } finally {
-    try {
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    } catch {
-      // Edge helper processes can briefly hold profile files after the browser exits.
-    }
-  }
+      </script>`;
+  return readProbe(await dumpDom(page, { files: { "header.css": STYLES }, virtualTimeBudget: 3000 }), "geometry");
 }
 
 const brokenHeaders = (headers) =>
@@ -153,7 +106,7 @@ const brokenHeaders = (headers) =>
         `${lang} ${width}px: ${lines} lines${controlsInside ? "" : ", controls overflow"}`,
     );
 
-describe.skipIf(!browser)("Details header rendered geometry", () => {
+describe.runIf(browserAvailable())("Details header rendered geometry", () => {
   let headers;
   it("keeps the panel title on one line beside the window controls at every scale and window width the panel gets 280", {
     timeout: 60000,
@@ -194,7 +147,7 @@ const floatMarkup = `
     <aside class="inspector" data-float data-collapsed="false" style="--inspector-width:280px"></aside>
   </div>`;
 
-describe.skipIf(!browser)("floating Details panel rendered geometry", () => {
+describe.runIf(browserAvailable())("floating Details panel rendered geometry", () => {
   it("floats over the main area instead of taking its width", { timeout: 60000 }, async () => {
     expect(await render(floatMarkup, measureFloat)).toEqual({
       mainWidthAlone: 372,

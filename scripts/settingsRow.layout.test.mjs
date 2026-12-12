@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appStyles, browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
+import { appStyles, browserAvailable, dumpDom, LAUNCH_TIMEOUT, readProbe } from "./layoutHarness.mjs";
 
 // 按主窗口样式入口的层与次序拼（layoutHarness.mjs 的 appStyles）。
 const STYLES = appStyles([
@@ -12,8 +12,7 @@ const STYLES = appStyles([
   "src/settings/settings.css",
 ]);
 
-// 三种窗口大小各启动一次浏览器，同时进行（隔离启动见 layoutHarness.mjs 的 dumpDom，#926）。
-async function measureAtViewport(width, height) {
+async function measureAtViewport(width, height, timeout) {
   const html = `<!doctype html>
 <html>
 <head>
@@ -136,7 +135,19 @@ async function measureAtViewport(width, height) {
   </script>
 </body>
 </html>`;
-  return readProbe(await dumpDom(html, { windowSize: [width, height] }));
+  return readProbe(await dumpDom(html, { windowSize: [width, height], timeout }));
+}
+
+async function measureAtViewports(viewports) {
+  // 一次只启动一个浏览器。沿用每批的运行时限，给 60 秒的用例留下清理时间。
+  const deadline = performance.now() + LAUNCH_TIMEOUT;
+  const measurements = [];
+  for (const [width, height] of viewports) {
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining < 1) throw new Error(`Chromium layout timed out before measuring ${width} × ${height}`);
+    measurements.push(await measureAtViewport(width, height, remaining));
+  }
+  return measurements;
 }
 
 describe.runIf(browserAvailable())("settings select rendered layout in Chromium", () => {
@@ -144,11 +155,10 @@ describe.runIf(browserAvailable())("settings select rendered layout in Chromium"
     timeout: 60000,
   }, async () => {
     // 1280×800 @ 200% -> 640×400 CSS px; 1024×800 @ 200% -> 512×400; 872×800 @ 200% -> 436×400.
-    // Each launch has its own profile, so the three run side by side.
-    const [w1280, w1024, w872] = await Promise.all([
-      measureAtViewport(640, 400),
-      measureAtViewport(512, 400),
-      measureAtViewport(436, 400),
+    const [w1280, w1024, w872] = await measureAtViewports([
+      [640, 400],
+      [512, 400],
+      [436, 400],
     ]);
     for (const key of ["row-lang", "row-scale", "row-hw", "row-sub"]) {
       expect(w1280[key].select.height, `1280/200 ${key} height`).toBe(32);
@@ -203,7 +213,7 @@ describe.runIf(browserAvailable())("settings select rendered layout in Chromium"
       [1280, 800],
       [853, 533],
     ];
-    for (const m of await Promise.all(viewports.map(([width, height]) => measureAtViewport(width, height)))) {
+    for (const m of await measureAtViewports(viewports)) {
       expect(m["row-lang"].select.height).toBe(32);
       expect(m["row-lang"].valueLines).toBe(1);
       // Title and select share the same horizontal row.

@@ -2,20 +2,19 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { browserAvailable } from "./layoutHarness.mjs";
+import { browserAvailable, LAUNCH_TIMEOUT } from "./layoutHarness.mjs";
 import { COMBINED_RUNTIME_HTML, FIXTURE_HTML } from "./settingsRow.fixtures.mjs";
 
 // 量法要连续换几种窗口大小，所以走 CDP。在单独的 node 进程里跑：vitest 的 jsdom 环境换掉了全局的 WebSocket。
-// 浏览器的查找、隔离启动和关闭后的清理都在 layoutHarness.mjs 的 openCdp。
+// withCdp 负责隔离启动、超时与关闭后的清理。
 const HARNESS = pathToFileURL(join(import.meta.dirname, "layoutHarness.mjs")).href;
 
 const CDP_RUNNER = `
 import { readFileSync } from "node:fs";
-import { openCdp } from ${JSON.stringify(HARNESS)};
+import { withCdp } from ${JSON.stringify(HARNESS)};
 
 const payload = JSON.parse(readFileSync(0, "utf8"));
-const { send, close } = await openCdp();
-try {
+const measurements = await withCdp(async (send) => {
   const { frameTree } = await send("Page.getFrameTree");
   await send("Page.setDocumentContent", { frameId: frameTree.frame.id, html: payload.html });
   const results = [];
@@ -168,10 +167,9 @@ try {
     });
     runtimeCombined.push(res.result.value);
   }
-  process.stdout.write(JSON.stringify({ viewports: results, runtimeCombined }));
-} finally {
-  await close();
-}
+  return { viewports: results, runtimeCombined };
+});
+process.stdout.write(JSON.stringify(measurements));
 `;
 
 const VIEWPORTS = [
@@ -201,7 +199,8 @@ describe.runIf(browserAvailable())("settings row rendered geometry at 200% scale
         viewports: VIEWPORTS,
       }),
       encoding: "utf8",
-      timeout: 50000,
+      // 给 CDP 超时后的退出和文件占用重试留时间。
+      timeout: LAUNCH_TIMEOUT + 15_000,
     });
     const parsed = JSON.parse(raw);
     measured = {
