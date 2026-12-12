@@ -146,6 +146,7 @@ export function ViewerImages({
   scale,
   hidden = false,
   flipped = false,
+  grayscale = false,
 }: {
   source: ViewerSource;
   viewport: { width: number };
@@ -153,8 +154,11 @@ export function ViewerImages({
   scale: number;
   hidden?: boolean;
   flipped?: boolean;
+  grayscale?: boolean;
 }) {
   const { t } = useTranslation("viewer");
+  // 黑白只加在三层位图上：背景、选框、工具条和文字不受影响；关着时没有属性，也就没有滤镜。
+  const gray = grayscale || undefined;
   const { src, ready, failed, derived, lastStandIn } = source;
   const derivedShown = derived?.shown ?? false;
   return (
@@ -167,6 +171,7 @@ export function ViewerImages({
           alt={t("imageAlt")}
           draggable={false}
           data-flipped={flipped || undefined}
+          data-grayscale={gray}
           onLoad={(e) => source.sourceLoaded(e.currentTarget, src)}
           onError={() => source.sourceFailed(src)}
           style={{
@@ -180,6 +185,7 @@ export function ViewerImages({
         <img
           key={`derived:${derived.src}`}
           className="viewer-stand-in is-derived"
+          data-grayscale={gray}
           src={derived.src}
           alt=""
           aria-hidden="true"
@@ -192,6 +198,7 @@ export function ViewerImages({
         <img
           key={`last:${lastStandIn.src}`}
           className="viewer-stand-in"
+          data-grayscale={gray}
           src={lastStandIn.src}
           alt=""
           aria-hidden="true"
@@ -229,6 +236,8 @@ export function ViewerMenu({
   reset,
   flipped = false,
   onToggleFlip,
+  grayscale,
+  onToggleGrayscale,
   background,
   setBackground,
   inspectorOpen,
@@ -242,6 +251,8 @@ export function ViewerMenu({
   reset: (next: "fit" | "pixels") => void;
   flipped?: boolean;
   onToggleFlip?: () => void;
+  grayscale?: boolean;
+  onToggleGrayscale?: () => void;
   background: Background;
   setBackground: (background: Background) => void;
   inspectorOpen: boolean;
@@ -265,6 +276,8 @@ export function ViewerMenu({
         reset={reset}
         flipped={flipped}
         onToggleFlip={onToggleFlip}
+        grayscale={grayscale}
+        onToggleGrayscale={onToggleGrayscale}
         background={background}
         setBackground={setBackground}
         inspectorOpen={inspectorOpen}
@@ -286,11 +299,16 @@ export function ViewerMenu({
   );
 }
 
-/** 两种查看器右键菜单共用的一组：适合窗口、原始像素、水平翻转、背景与详情。 */
+/**
+ * 两种查看器右键菜单共用的一组：适合窗口、原始像素、水平翻转、背景与详情。
+ * 黑白预览只有图片页给出 `onToggleGrayscale`，订阅页的菜单里没有这一项。
+ */
 export function ViewerViewMenuItems({
   reset,
   flipped = false,
   onToggleFlip,
+  grayscale = false,
+  onToggleGrayscale,
   background,
   setBackground,
   inspectorOpen,
@@ -299,6 +317,8 @@ export function ViewerViewMenuItems({
   reset: (next: "fit" | "pixels") => void;
   flipped?: boolean;
   onToggleFlip?: () => void;
+  grayscale?: boolean;
+  onToggleGrayscale?: () => void;
   background: Background;
   setBackground: (background: Background) => void;
   inspectorOpen: boolean;
@@ -316,6 +336,11 @@ export function ViewerViewMenuItems({
       <MenuCheckboxItem checked={flipped} onCheckedChange={() => onToggleFlip?.()} kbd="H">
         {t("tools.flipHorizontal")}
       </MenuCheckboxItem>
+      {onToggleGrayscale && (
+        <MenuCheckboxItem checked={grayscale} onCheckedChange={onToggleGrayscale} kbd="G">
+          {t("tools.grayscale")}
+        </MenuCheckboxItem>
+      )}
       <MenuSubmenu
         icon={<Palette size={14} strokeWidth={1.75} trigger="parent" />}
         label={t("tools.background")}

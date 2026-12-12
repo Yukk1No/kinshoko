@@ -222,6 +222,13 @@ export const KEYMAP_ENTRIES = [
   },
   {
     scope: "viewer",
+    action: "viewer.grayscale",
+    labelKey: "viewer:tools.grayscale",
+    bindings: [key("g")],
+    ignoreRepeat: true,
+  },
+  {
+    scope: "viewer",
     action: "viewer.zoomIn",
     labelKey: "viewer:zoomIn",
     bindings: [key("="), key("+")],

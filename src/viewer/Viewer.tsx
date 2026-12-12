@@ -65,6 +65,9 @@ export function Viewer({
   const [pinStatus, setPinStatus] = useState<"pending" | "pinnedPart" | "pinnedWhole" | null>(null);
   const [selecting, setSelecting] = useState(false);
   const select = useRef<{ id: number; start: Point } | null>(null);
+  /** 黑白预览：只改这次查看里位图的显示，不存设置；换一张图或关掉查看器就回到彩色。 */
+  const [grayscale, setGrayscale] = useState(false);
+  const toggleGrayscale = () => setGrayscale((on) => !on);
   const [dragging, setDragging] = useState(false);
   // 换图保留缩放（#323）：放大对比一组图时不用每张重新放大。
   const viewerStage = useViewerStage({
@@ -88,6 +91,7 @@ export function Viewer({
     setCrop(null);
     setSelecting(false);
     setDragging(false);
+    setGrayscale(false);
     return () => {
       active.current = null;
     };
@@ -99,7 +103,8 @@ export function Viewer({
   }, []);
   useCaptureSources(() => {
     const image = stage.current?.querySelector<HTMLImageElement>("img.viewer-image");
-    if (!image || hideImage || flipped || !source.exactShown) return [];
+    // 翻转或黑白时屏幕上的不是原图那个样子：不上报来源，截图按屏幕像素走。
+    if (!image || hideImage || flipped || grayscale || !source.exactShown) return [];
     const reference = captureImage(image, stage.current!, libraryId, card.id, card.width, card.height);
     return reference ? [reference] : [];
   }, 100);
@@ -174,14 +179,19 @@ export function Viewer({
     },
     toggleSelecting,
   );
-  /** 资料库参考图才有的按键：复制、框选、钉住。 */
+  /** 资料库参考图才有的按键：黑白预览、复制、框选、钉住。 */
   const libraryKey = (action: KeymapAction | undefined, e: KeyboardEvent<HTMLElement>) => {
     if (action === "viewer.copy" && !window.getSelection()?.toString()) {
       e.preventDefault();
       copy();
       return true;
     }
-    const run = action === "viewer.cropMode" ? toggleSelecting : action === "viewer.pin" ? () => pin(null) : null;
+    const own: Partial<Record<KeymapAction, () => void>> = {
+      "viewer.grayscale": toggleGrayscale,
+      "viewer.cropMode": toggleSelecting,
+      "viewer.pin": () => pin(null),
+    };
+    const run = action ? own[action] : undefined;
     if (run) {
       e.preventDefault();
       run();
@@ -220,6 +230,7 @@ export function Viewer({
     <ViewerShell
       stage={viewerStage}
       loaded={{ src: source.ready ? source.src : null, settled: source.ready || source.failed }}
+      grayscale={grayscale}
       name={name}
       position={position}
       onBack={onBack}
@@ -238,6 +249,8 @@ export function Viewer({
           reset={reset}
           flipped={flipped}
           onToggleFlip={toggleFlip}
+          grayscale={grayscale}
+          onToggleGrayscale={toggleGrayscale}
           background={background}
           setBackground={setBackground}
           inspectorOpen={inspectorOpen}
@@ -256,6 +269,7 @@ export function Viewer({
         scale={scale}
         hidden={hideImage}
         flipped={flipped}
+        grayscale={grayscale}
       />
       {cropRect && crop && (
         <div

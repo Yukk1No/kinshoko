@@ -92,6 +92,10 @@
   transition: filter 200ms ease-out;
 }
 
+.viewer-flier[data-grayscale][data-veiled="true"] img {
+  filter: blur(14px) grayscale(1);
+}
+
 .card[data-veiled="true"]::after,
 .viewer-flier[data-veiled="true"]::after {
   opacity: 0.92;

@@ -409,3 +409,10 @@
     linear-gradient(var(--guide), var(--guide)) 0 33.33% / 100% 1px no-repeat,
     linear-gradient(var(--guide), var(--guide)) 0 66.66% / 100% 1px no-repeat;
 }
+
+/* 黑白预览（G）：只给位图本身加滤镜，关掉时规则不匹配，没有额外合成。 */
+
+.viewer-stage img[data-grayscale],
+.viewer-flier[data-grayscale] img {
+  filter: grayscale(1);
+}

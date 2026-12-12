@@ -26,6 +26,7 @@ export default {
     more: "更多操作",
     fit: "适应窗口",
     flipHorizontal: "水平翻转",
+    grayscale: "黑白预览",
     crop: "框选局部",
     background: "背景",
     showInspector: "显示详情",
