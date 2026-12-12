@@ -158,29 +158,6 @@ impl CollectFacts {
         }
     }
 
-    /// 收进图库的截图与参考图，按请求顺序；不经安全视角，只给后端自己的后续步骤用。
-    pub fn collected(&self) -> Vec<(String, CollectedCapture)> {
-        self.items
-            .iter()
-            .filter_map(|fact| match fact {
-                Fact::Collected {
-                    capture_id,
-                    collected,
-                    ..
-                } => Some((capture_id.clone(), collected.clone())),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// 第一项失败的原因。
-    pub fn first_failure(&self) -> Option<&Failure> {
-        self.items.iter().find_map(|fact| match fact {
-            Fact::Failed { error, .. } => Some(error),
-            _ => None,
-        })
-    }
-
     /// 按当前安全视角投影成回执。`view` 读参考图此刻所在的文件夹；看不到时为 `None`，
     /// 这时整批成功项都只给受保护的摘要。
     pub fn receipt(

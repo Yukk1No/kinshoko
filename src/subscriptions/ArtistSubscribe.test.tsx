@@ -6,6 +6,7 @@ import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { subscriptions as listSubscriptions } from "../ipc/subscriptions";
+import { artistSubscriptionsSet } from "../ipc/artistDirectory";
 import { ArtistDialog, ArtistSettingsDialog } from "./ArtistDialog";
 import { chooseOption } from "../test/select";
 import { account, list, NOW, status, subscription } from "./subscriptions.fixtures";
@@ -48,7 +49,6 @@ function backend(subs: Subscription[] = list, libraries = registered) {
       if (input.includes("404")) throw { code: "artistNotFound" };
       return { userId: "777", name: "Nanashi" };
     },
-    subscription_add: [],
     subscription_set_options: () => subs[0],
     subscription_remove: null,
   });
@@ -72,7 +72,16 @@ function Dialogs({ status: s }: { status: SubscriptionStatus }) {
       <button type="button" onClick={() => setOpen("settings")}>
         打开收取范围
       </button>
-      {open === "add" && <ArtistDialog status={s} list={list} onClose={() => setOpen(null)} onAdded={() => {}} />}
+      {open === "add" && (
+        <ArtistDialog
+          status={s}
+          list={list}
+          onClose={() => setOpen(null)}
+          onSubscribeArtist={async (artist, subscription) => {
+            await artistSubscriptionsSet([{ userId: artist.userId, expected: null, subscription }], false);
+          }}
+        />
+      )}
       {open === "settings" && (
         <ArtistSettingsDialog subscription={list[0]} status={s} onClose={() => setOpen(null)} onSaved={() => {}} />
       )}
@@ -124,18 +133,22 @@ describe("订阅画师", () => {
     expect((within(dialog).getByRole("radio", { name: /最近/ }) as HTMLInputElement).checked).toBe(true);
     await waitFor(() => expect(subscribe.disabled).toBe(false));
     fireEvent.click(subscribe);
-    await waitFor(() => expect(sent("subscription_add")).toHaveLength(1));
-    expect(sent("subscription_add")[0]).toEqual({
-      subscriptions: [
+    await waitFor(() => expect(sent("artist_subscriptions_set")).toHaveLength(1));
+    expect(sent("artist_subscriptions_set")[0]).toEqual({
+      desired: [
         {
-          target: { kind: "pixivArtist", userId: "777" },
-          name: "Nanashi",
-          libraryId: "L1",
-          includeExplicit: true,
-          includeManga: false,
-          backlog: { kind: "recent", count: 5 },
+          userId: "777",
+          expected: null,
+          subscription: {
+            name: "Nanashi",
+            libraryId: "L1",
+            includeExplicit: true,
+            includeManga: false,
+            backlog: { kind: "recent", count: 5 },
+          },
         },
       ],
+      safeMode: false,
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -270,9 +283,9 @@ describe("订阅画师", () => {
     expect(within(dialog).getByRole("combobox", { name: "图库" }).textContent).toContain("画师新作");
 
     fireEvent.click(within(dialog).getByRole("button", { name: "订阅" }));
-    await waitFor(() => expect(sent("subscription_add")).toHaveLength(1));
-    expect(sent("subscription_add")[0]).toMatchObject({
-      subscriptions: [{ libraryId: "L9", backlog: { kind: "all" } }],
+    await waitFor(() => expect(sent("artist_subscriptions_set")).toHaveLength(1));
+    expect(sent("artist_subscriptions_set")[0]).toMatchObject({
+      desired: [{ subscription: { libraryId: "L9", backlog: { kind: "all" } } }],
     });
   });
 
@@ -308,6 +321,8 @@ describe("订阅画师", () => {
     fireEvent.click(within(create).getByRole("button", { name: "新建图库" }));
     await waitFor(() => expect(subscribe.disabled).toBe(false));
     fireEvent.click(subscribe);
-    await waitFor(() => expect(sent("subscription_add")[0]).toMatchObject({ subscriptions: [{ libraryId: "L9" }] }));
+    await waitFor(() =>
+      expect(sent("artist_subscriptions_set")[0]).toMatchObject({ desired: [{ subscription: { libraryId: "L9" } }] }),
+    );
   });
 });

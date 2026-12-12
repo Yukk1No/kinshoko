@@ -1,4 +1,4 @@
-//! 收藏截图（#149）：成批收藏 `collect_captures` 与旧的单项 `collect_capture` 共用一个内核。
+//! 收藏截图（#149）：成批收藏 `collect_captures`。
 //!
 //! 顺序：认领 `requestId`（同一次重试拿回同一份回执）→ 固定一次目标（显式只核对，直存按截图收藏的
 //! 记忆与登记顺序）→ 历史短锁取租约 → 锁外一次导入（放置与导入同一事务登记）→ 一次历史提交 →
@@ -36,27 +36,6 @@ pub(super) async fn collect_captures(
     blocking::command(move || {
         let facts = collect(&app, ids, destination, &request_id)?;
         Ok(receipt(&app, &facts))
-    })
-    .await
-}
-
-/// 旧入口：收藏一张截图到画师选定的位置（截图历史的“收藏到…”、钉图菜单转来的请求）。
-#[tauri::command]
-pub(super) async fn collect_capture(
-    app: AppHandle,
-    id: String,
-    destination: SaveDestination,
-) -> Result<CollectedCapture, CommandError> {
-    blocking::command(move || {
-        let request = uuid::Uuid::new_v4().simple().to_string();
-        let facts = collect(&app, vec![id.clone()], Some(destination), &request)?;
-        if let Some((_, reference)) = facts.collected().into_iter().find(|(c, _)| *c == id) {
-            return Ok(reference);
-        }
-        Err(match facts.first_failure() {
-            Some(failure) => CommandError::new(failure.kind.clone(), failure.to_string()),
-            None => kinshoko_core::desktop::HistoryError::NotAccepted.into(),
-        })
     })
     .await
 }

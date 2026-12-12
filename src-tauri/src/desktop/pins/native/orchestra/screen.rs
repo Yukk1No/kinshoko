@@ -90,7 +90,7 @@ impl Live {
 impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     /// 输入或应用壳改了钉图：静止位置跟着改（收起着的除外），内容用 `duration_ms` 从此刻看到的位置
     /// 过渡过去（0 为直接到；静止位置没变时不打断正在走的动画），手势延长到动画结束后
-    /// [`SETTLE_MS`]，上屏。`save` 时把这次交互改的字段写回 `pins.json`。
+    /// [`SETTLE_MS`]，上屏。`save` 时把这次交互改的字段写进桌面上的参考组。
     pub(super) fn changed(&mut self, pin: PinId, duration_ms: u32, save: Option<SaveField>) {
         let (now, at) = (self.now, self.ms(self.now));
         let live = self.pins.get_mut(&pin).expect("调用方已找到");

@@ -6,7 +6,7 @@ import type { LegacyNameMigrationWorkspace } from "../bindings/LegacyNameMigrati
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
 import { fakeBackend } from "../test/backend";
-import { acceptTagCatalog, useLegacyNamesPlan, useLegacyNamesPreview, useTagCatalog } from "./tagCatalogMirrors";
+import { acceptTagCatalog, useLegacyNamesPlan, useLegacyNamesPreview, useTagCatalog } from "../state/tagCatalog";
 
 const catalog = (revision: number): TagCatalogWorkspace => ({
   libraries: [],
