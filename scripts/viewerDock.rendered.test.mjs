@@ -1,25 +1,21 @@
-import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { build } from "vite";
 import { clampInspectorWidth } from "../src/shell/InspectorResizer";
 import { floatingInspectorWidth } from "../src/shell/paneFit";
+import { appStyles, browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
-const browser = [
-  process.env.CHROME_PATH,
-  process.env.EDGE_PATH,
-  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-  "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-].find((path) => path && existsSync(path));
-
-const css = (path) => readFileSync(resolve(import.meta.dirname, "..", path), "utf8");
+// 按主窗口样式入口的层与次序拼：frame.css 在 layout 层，viewer.css 在 feature 层（layoutHarness.mjs 的 appStyles）。
+const STYLES = appStyles([
+  "src/styles/tokens.css",
+  "src/styles/tokens-materials.css",
+  "src/styles/base.css",
+  "src/ui/ui.css",
+  "src/ui/ui-dock.css",
+  "src/ui/menu.css",
+  "src/shell/frame.css",
+  "src/viewer/viewer.css",
+]);
 const controls = ["fit", "pixels", "flip", "crop", "pin", "ground", "inspector"];
 const cases = [
   {
@@ -89,11 +85,7 @@ async function render() {
   });
   const script = bundle[0].output.find((chunk) => chunk.type === "chunk").code.replaceAll("</script", "<\\/script");
   const styles = `<style>
-    @layer tokens, base, ui, feature;
-    @layer tokens { ${css("src/styles/tokens.css")} ${css("src/styles/tokens-materials.css")} }
-    @layer base { ${css("src/styles/base.css")} }
-    @layer ui { ${css("src/ui/ui.css")} ${css("src/ui/ui-dock.css")} ${css("src/ui/menu.css")} }
-    @layer feature { ${css("src/shell/frame.css")} ${css("src/viewer/viewer.css")} }
+    ${STYLES}
     #fixture { position: absolute; top: 54px; bottom: 4px; left: 56px; overflow: hidden; }
     #details { position: absolute; top: 54px; bottom: 4px; right: 8px; z-index: 30; }
     </style>`;
@@ -114,13 +106,11 @@ async function render() {
           `<iframe style="border:0; width:${width / scale}px; height:${800 / scale}px" src="case-${index}.html"></iframe>`,
       )
       .join("")}`;
-  const profile = mkdtempSync(join(tmpdir(), "kinshoko-viewer-dock-"));
-  try {
-    const fixture = join(profile, "viewer.html");
-    allCases.forEach(({ width, scale, stageWidth, viewerWidth, navigation }, index) =>
-      writeFileSync(
-        join(profile, `case-${index}.html`),
-        `<!doctype html><meta charset="utf-8">${styles}
+  // 每个用例一页，由上面的总页面用 iframe 并排打开，一次启动量完。
+  const files = Object.fromEntries(
+    allCases.map(({ width, scale, stageWidth, viewerWidth, navigation }, index) => [
+      `case-${index}.html`,
+      `<!doctype html><meta charset="utf-8">${styles}
         <div id="fixture"${navigation ? ` class="app-main main" data-counter="${navigation}"` : ""} style="width:${stageWidth}px"></div>
         ${
           viewerWidth
@@ -132,40 +122,17 @@ async function render() {
         }
         <script>addEventListener("error", ({ message }) => parent.postMessage({ error: message }, "*"));</script>
         <script>${script}</script>`,
-      ),
-    );
-    writeFileSync(fixture, html);
-    const { stdout: dom } = await promisify(execFile)(
-      browser,
-      [
-        "--headless=new",
-        "--no-sandbox",
-        "--disable-gpu",
-        "--no-first-run",
-        "--disable-extensions",
-        "--virtual-time-budget=3000",
-        `--user-data-dir=${profile}`,
-        "--window-size=1440,800",
-        "--dump-dom",
-        pathToFileURL(fixture).href,
-      ],
-      { encoding: "utf8", timeout: 45000 },
-    );
-    const results = JSON.parse(dom.match(/<pre id="geometry">(.*?)<\/pre>/)?.[1] ?? "null");
-    if (!results || results.filter(Boolean).length !== allCases.length)
-      throw new Error("Incomplete viewer geometry results");
-    if (results.some((result) => result.error)) throw new Error(JSON.stringify(results.map((result) => result.error)));
-    return results;
-  } finally {
-    try {
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    } catch {
-      // Edge helper processes can briefly hold profile files after the browser exits.
-    }
-  }
+    ]),
+  );
+  const dom = await dumpDom(html, { files, windowSize: [1440, 800], virtualTimeBudget: 3000 });
+  const results = readProbe(dom, "geometry");
+  if (!results || results.filter(Boolean).length !== allCases.length)
+    throw new Error("Incomplete viewer geometry results");
+  if (results.some((result) => result.error)) throw new Error(JSON.stringify(results.map((result) => result.error)));
+  return results;
 }
 
-describe.skipIf(!browser)("viewer dock rendered geometry", () => {
+describe.runIf(browserAvailable())("viewer dock rendered geometry", () => {
   let measurements;
   it.each(floatingCases)("keeps the counter on one line at $label", { timeout: 60000 }, async (entry) => {
     measurements ??= render();
