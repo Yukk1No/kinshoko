@@ -11,7 +11,7 @@ use kinshoko_core::subscription::SubscriptionStatus;
 use kinshoko_core::subscription::pixiv::{LoginRequest, callback_code};
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
-use super::{SubscriptionState, enabled, publish, require, status, switched_off};
+use super::{SubscriptionState, publish, require, require_on, status};
 
 pub(super) const LOGIN_WINDOW: &str = "pixiv-login";
 
@@ -55,10 +55,7 @@ pub(super) fn remove_login_profile(dir: &Path) -> std::io::Result<()> {
 /// 打开 pixiv 登录窗口。`title` 是界面按语言给的窗口标题。
 #[tauri::command]
 pub async fn subscription_login(app: AppHandle, title: String) -> Result<(), CommandError> {
-    let state = require(&app)?;
-    if !enabled(&app) {
-        return Err(switched_off());
-    }
+    let state = require_on(&app)?;
     if let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
         let _ = window.set_focus();
         return Ok(());
@@ -211,7 +208,6 @@ pub(super) async fn logout<R: Runtime>(
         // 先把“全删”合并进记号并落盘，再让退出生效。记号写不下时退出作废：
         // 不能留下上一回换号的 `keep:<账号>`，让重登同号时误保上一代非公开关注。
         state.directory.prepare_forgetting(None, &marker)?;
-        state.cancel.store(true, Ordering::SeqCst);
         if let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
             let _ = window.destroy();
         }
@@ -223,10 +219,11 @@ pub(super) async fn logout<R: Runtime>(
             let account_cleanup = state.account.log_out();
             (cache_prepare, account_cleanup)
         };
-        // 退出登录：停下正在读的关注名单，删掉本机记着的关注（订阅名单不动）。各类清理互相独立：
+        // 退出登录：停下正在进行的检查和正在读的关注名单，删掉本机记着的关注（订阅名单不动）。
+        // 登录已经作废，之后开始的请求过不了代次核对，所以停在这里而不是更早。各类清理互相独立：
         // 一类删不掉不能跳过其余清理；最后把失败一起交给界面。关注记录删不掉时留着记号，
         // 下次启动或登录、退出登录时再删。
-        state.directory.cancel_all();
+        state.stop_network();
         let forgotten = state.directory.forget_others(None, &marker);
         let profile_cleanup = remove_login_profile(&state.dir);
         publish(&app);
