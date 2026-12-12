@@ -39,7 +39,8 @@ export const searchTreeMirror = createBackendMirror<string, ConditionTree>({
     const [input, lang, safe] = JSON.parse(key) as [SearchInput, string, boolean];
     return workspaceResolve(input, lang, safe);
   },
+  topics: ["vocabulary"],
   stale: (error) => isCursorExpired(error) || isLensChanged(error),
 });
-export const searchTreeKey = (search: SearchInput, lang: string, safe: boolean, vocabulary: number) =>
-  JSON.stringify([search, lang, safe, vocabulary]);
+export const searchTreeKey = (search: SearchInput, lang: string, safe: boolean, providers: readonly string[]) =>
+  JSON.stringify([search, lang, safe, providers]);

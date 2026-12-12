@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { SearchInput } from "../bindings/SearchInput";
+import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { isLensChanged } from "../ipc";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { useUiLang } from "../i18n";
@@ -14,14 +15,14 @@ export type SearchKeep = ReturnType<typeof useSearchTree>["keep"];
 /** 查找条件与它解析成的条件树。 */
 export function useSearchTree({
   safe,
-  vocabularyKey,
+  status,
   vocabulary: termVersion,
   onError,
   setReloadKey,
   invalidate,
 }: {
   safe: boolean;
-  vocabularyKey: number;
+  status: WorkspaceStatus | null;
   vocabulary: number;
   onError: (error: unknown) => void;
   setReloadKey: Dispatch<SetStateAction<number>>;
@@ -44,24 +45,24 @@ export function useSearchTree({
   // 条件变化时由 Search 解析成条件树，图片墙按它浏览。新解析还没到达时保留上一棵同视角树，
   // 图片墙不切回“全部参考图”；安全模式在查询键里，旧视角的解析不能交付到新视角。
   const searching = search.conditions.length > 0;
-  const key = searchTreeKey(search, lang, safe, termVersion);
-  const mirror = useBackendMirror(searchTreeMirror, key, searching, [vocabularyKey]);
+  const providers = status?.libraries.filter((entry) => !entry.unavailable).map((entry) => entry.library.id) ?? [];
+  const key = searchTreeKey(search, lang, safe, providers);
+  const mirror = useBackendMirror(searchTreeMirror, key, searching);
 
-  const vocabulary = useRef(vocabularyKey);
-  vocabulary.current = vocabularyKey;
   const reloaded = useRef<{ key: string; value: ConditionTree } | null>(null);
   useEffect(() => {
     if (!searching) {
+      reloaded.current = null;
       setTree((prev) => (prev.conditions.length ? EMPTY_TREE : prev));
       return;
     }
     if (mirror.value === null) return;
     setTree(mirror.value);
     setTreeSafe(safe);
-    if (reloaded.current?.key === key && reloaded.current.value === mirror.value) return;
+    const previous = reloaded.current;
     reloaded.current = { key, value: mirror.value };
     // 同一棵条件树的结果也可能变了（图片的标签变了），保持位置重新浏览。
-    if (vocabulary.current) setReloadKey((k) => k + 1);
+    if (previous?.key === key && previous.value !== mirror.value) setReloadKey((k) => k + 1);
   }, [searching, mirror.value, key, safe, setReloadKey]);
 
   useMirrorErrorReport(mirror.error, onError, isLensChanged);
@@ -76,7 +77,7 @@ export function useSearchTree({
     tree: shown,
     vocabularyKey: termVersion,
     hold: () => {
-      if (!searching || tree !== mirror.value) return null;
+      if (!searching || mirror.refreshing || mirror.error !== null || tree !== mirror.value) return null;
       return () => setTree(tree);
     },
   };

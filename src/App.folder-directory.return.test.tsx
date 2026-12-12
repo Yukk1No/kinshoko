@@ -396,8 +396,10 @@ describe("普通备注和词表变更的返回入口（#519）", () => {
     await select("sha-target");
     const resolves = app.calls("workspace_resolve").length;
     app.on("workspace_resolve", () => new Promise<never>(() => {}));
+    await act(() => emit("state-changed", { topics: ["vocabulary", "vocabulary:L2", "library:L2"] }));
+    await waitFor(() => expect(app.calls("workspace_resolve")).toHaveLength(resolves + 1));
     await act(() => emit("library-event", { kind: "vocabularyChanged", libraryId: "L2", revision: 9 }));
-    await waitFor(() => expect(app.calls("workspace_resolve").length).toBeGreaterThan(resolves));
+    expect(app.calls("workspace_resolve")).toHaveLength(resolves + 1);
     fireEvent.click(await row("参考 / 发型"));
     await waitFor(() => expect(lastQuery(app)).toMatchObject({ scope: inFolder("L2", "RH") }));
     expect(offer()).toBeNull();

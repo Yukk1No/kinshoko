@@ -101,8 +101,7 @@ export function LibraryWorkspace({
     setSources(null);
   });
   /**
-   * 词表代次：词表、图片或安全模式变化时递增，重新解析条件、重新取得候选（标签可能改名、
-   * 删除、新增了叫法，或在安全模式下被封印）。与后端 Search 缓存的修订号和安全模式对应。
+   * 词表、图片或安全模式变化时递增，刷新候选与详情。条件树由查找镜像按主题刷新。
    */
   const [vocabularyKey, setVocabularyKey] = useState(0);
   const previewing = preview.id !== null;
@@ -166,7 +165,7 @@ export function LibraryWorkspace({
 
   const { search, changeSearch, tree, treeSafe, searching, keep } = useSearchTree({
     safe,
-    vocabularyKey,
+    status,
     vocabulary,
     onError,
     setReloadKey,
