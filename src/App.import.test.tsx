@@ -304,7 +304,7 @@ describe("Eagle 迁入完成后的标签外部对应（#77 UI-E）", () => {
       taskId,
       report: {
         cancelled: false,
-        items: [],
+        items: [{ path: "a.png", outcome: { kind: "imported", imageId: "a" } }],
         fromEagle,
         sealedDuplicates: false,
         privateSummary: false,

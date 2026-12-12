@@ -92,7 +92,7 @@ impl ErrorKind {
                 NoCaptureInProgress, MemberCaptureMissing, PackageCaptureMissing, PackageImageMissing,
                 EagleItemUnknownFolder, EagleOriginalMissing, ImportSourceMissing, UnknownFidelitySample,
             ],
-            Permission false => [LibraryReadOnly, DestinationRevoked, PinLocked, PinVeiledNoCopy],
+            Permission false => [LibraryReadOnly, DestinationRevoked, PinLocked, PinVeiledNoCopy, PinVeiledNoOpen],
             Unavailable true => [
                 FolderReceivingImport, OrganizeTimedOut, LibraryUnavailable, BackupTargetUnavailable,
                 NoAvailableSaveDestination, CaptureMovePending,

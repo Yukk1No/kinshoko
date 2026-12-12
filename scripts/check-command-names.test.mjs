@@ -30,33 +30,23 @@ describe("Rust 一侧", () => {
 });
 
 describe("前端一侧", () => {
-  it("按组归类，跨行的调用也算，注释里的不算", () => {
+  it("跨行的调用也算，注释里的不算", () => {
     const source = `
-      invoke<void>("app_info");
       invoke<import("../x").X>(
-        lib("list_images"),
+        "app_info",
         { id },
       );
-      invoke(
-        desk("start_capture"));
       // invoke("in_comment");
     `;
-    expect(frontendCalls(source).map((c) => [c.group, c.name])).toEqual([
-      ["library", "list_images"],
-      ["desktop", "start_capture"],
-      ["app", "app_info"],
-    ]);
+    expect(frontendCalls(source).map((c) => [c.group, c.name])).toEqual([["app", "app_info"]]);
   });
 
   it("名字里带空格等符号也要抓到，不能漏掉", () => {
-    expect(frontendCalls('invoke("log_frontend ", {}); lib("a-b")').map((c) => c.name)).toEqual([
-      "a-b",
-      "log_frontend ",
-    ]);
+    expect(frontendCalls('invoke("log_frontend ", {})').map((c) => c.name)).toEqual(["log_frontend "]);
   });
 
   it("带行号", () => {
-    expect(frontendCalls('\n\nlib(\n"x")')[0].line).toBe(3);
+    expect(frontendCalls('\n\ninvoke(\n"x")')[0].line).toBe(3);
   });
 
   it("强类型 commands 调用按生成映射还原命令名，尚未迁移的字面量继续识别", () => {

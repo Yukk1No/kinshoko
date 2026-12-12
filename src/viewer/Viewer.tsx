@@ -3,6 +3,7 @@ import type { ImageCard } from "../bindings/ImageCard";
 import type { Region } from "../bindings/Region";
 import { copyReferenceImage, isUnknownImage, pinReference, revealReferenceImage } from "../ipc";
 import { captureImage, useCaptureSources } from "../desktop/captureSources";
+import { useInPageShortcut } from "../desktop/inPageShortcut";
 import { cropOnScreen, toScreenRect, type CssRect, type Point } from "./crop";
 import { useTranslation } from "react-i18next";
 import { useToast } from "../ui/Toast";
@@ -184,6 +185,15 @@ export function Viewer({
     select.current = null;
   };
   const toggleSelecting = () => setSelecting((on) => !on);
+  useInPageShortcut(
+    "F1",
+    () => {
+      const root = stage.current?.closest("section");
+      const active = document.activeElement;
+      return !!root && active instanceof Element && root.contains(active) && !active.closest("[role='menu']");
+    },
+    toggleSelecting,
+  );
   /** 资料库参考图才有的按键：复制、框选、钉住。 */
   const libraryKey = (action: KeymapAction | undefined, e: KeyboardEvent<HTMLElement>) => {
     if (action === "viewer.copy" && !window.getSelection()?.toString()) {

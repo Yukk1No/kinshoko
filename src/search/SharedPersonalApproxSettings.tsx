@@ -5,7 +5,7 @@ import { useBackendMirror } from "../ipc/useBackendMirror";
 import { approxKey, sharedPersonalApproxMirror } from "../state/search";
 import { libraryPathHint } from "../library/library-path";
 import { useSafeModeSetting } from "../shell/useShellSettings";
-import { workspaceStatusKey, workspaceStatusMirror } from "../workspace/workspaceStatusMirror";
+import { workspaceStatusKey, workspaceStatusMirror } from "../state/library";
 import { TagMarks, tagName } from "./SearchBox";
 import { useUiLang } from "../i18n";
 import { i18n } from "../i18n/instance";

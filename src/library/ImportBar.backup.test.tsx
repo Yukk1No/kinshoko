@@ -59,7 +59,7 @@ describe("选中的路径里有图库备份", () => {
       backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
       restore_backup_source: restored,
     });
-    render(bar());
+    render(<ToastProvider>{bar()}</ToastProvider>);
     act(() => {
       actions.current!.paths(["E:/移动盘", "D:/图/a.png"]);
     });
@@ -75,6 +75,8 @@ describe("选中的路径里有图库备份", () => {
     expect(fake.calls("restore_backup_source").map((c) => c.args)).toEqual([
       { source: "E:/移动盘", snapshotId: "s1", into: "D:/恢复" },
     ]);
+    const title = await screen.findByText("已恢复为新图库：参考，可从图库菜单打开");
+    expect(title.closest(".k-toast")?.getAttribute("data-tone")).toBe("success");
   });
 
   it("手动压成 ZIP 的备份里有几个日期时先挑日期，恢复挑中的那一天", async () => {

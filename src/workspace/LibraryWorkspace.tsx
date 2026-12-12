@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
 import { useWorkspacePanes } from "./useWorkspacePanes";
+import { useWorkspaceScope } from "./useWorkspaceScope";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
-import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { type ImportControl } from "../library/ImportMenu";
-import { fitPanes, inspectorFloats, isNarrow, useWidth } from "../shell/paneFit";
+import { fitPanes, floatingInspectorWidth, inspectorFloats, isNarrow, useWidth } from "../shell/paneFit";
 import { SheetDesk } from "../shell/WindowSheets";
 import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
@@ -76,9 +76,7 @@ export function LibraryWorkspace({
   const toast = useToast();
   const [sources, setSources] = useState<WorkspaceCard | null>(null);
   const [loadedCards, setLoadedCards] = useState<BrowserCard[]>([]);
-  const [workspaceScope, setScopeState] = useState<WorkspaceScope>({ kind: "all" });
-  // 选文件夹总是连同子文件夹一起看（#608 取消了“含子文件夹”开关）：哪里来的文件夹范围都在这里换成整支。
-  const setWorkspaceScope = useCallback((next: WorkspaceScope) => setScopeState(withSubfolders(next)), []);
+  const { workspaceScope, setWorkspaceScope } = useWorkspaceScope();
   const [reloadKey, setReloadKey] = useState(0);
   /** 图片墙上 Ctrl+滚轮缩放中的预览值（#111），滑条跟着走。 */
   const [zoomPreview, setZoomPreview] = useState<number | null>(null);
@@ -108,8 +106,6 @@ export function LibraryWorkspace({
     setViewCrop(false);
     setViewing(card);
   };
-  useReferenceRequest(referenceRequest, safe, openReference);
-  useCardRequest(cardRequest, openReference);
   /**
    * 词表代次：词表、图片或安全模式变化时递增，重新解析条件、重新取得候选（标签可能改名、
    * 删除、新增了叫法，或在安全模式下被封印）。与后端 Search 缓存的修订号和安全模式对应。
@@ -136,6 +132,12 @@ export function LibraryWorkspace({
     setVocabularyKey,
   });
   const onError = useWorkspaceError(toast, invalidate);
+  useReferenceRequest(referenceRequest, safe, openReference, (libraryId) => {
+    setWorkspaceScope({ kind: "library", libraryId, scope: { kind: "all" } });
+    invalidate({ kind: "scopeChanged" });
+    onOpenBrowse();
+  });
+  useCardRequest(cardRequest, openReference);
   errorHandler.current = onError;
   const safeChanged = useRef(onSafeChanged);
   safeChanged.current = onSafeChanged;
@@ -209,7 +211,7 @@ export function LibraryWorkspace({
     onInspectorShown,
     fitPanel: (width) =>
       inspectorFloating
-        ? Math.min(width, bodyWidth)
+        ? floatingInspectorWidth(bodyWidth, width)
         : fitPanes(bodyWidth, width, paneOpen && !isNarrow(bodyWidth, width)).inspector,
   });
   const {
@@ -476,11 +478,4 @@ export function LibraryWorkspace({
       </SelectionActionGate>
     </FrozenContext>
   );
-}
-
-/** 只看文件夹本身的范围换成连同子文件夹（#608）。 */
-export function withSubfolders(scope: WorkspaceScope): WorkspaceScope {
-  return scope.kind === "library" && scope.scope.kind === "folder"
-    ? { ...scope, scope: { kind: "folderTree", id: scope.scope.id } }
-    : scope;
 }

@@ -74,6 +74,7 @@ const importing: Translation<typeof zh> = {
     label: "Import result",
     cancelled: "Import cancelled",
     done: "Import complete",
+    noneImported: "No images imported",
     close: "Close import result",
     private: "Content results kept",
     /** Count after each result label. */

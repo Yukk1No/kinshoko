@@ -77,6 +77,49 @@ describe("从备份文件恢复", () => {
       names: {},
     });
     expect(await screen.findByText(`恢复出的图库：无；参考组：${formatMoment(createdAt)}`)).toBeTruthy();
+    expect(screen.getByText("原图 3 张已核对，参考组 1 个已核对一致。")).toBeTruthy();
+  });
+
+  it.each([
+    { groups: { checked: 0, problems: [] }, status: "status", label: "完整", summary: "原图 3 张已核对一致。" },
+    {
+      groups: {
+        checked: 0,
+        problems: [
+          {
+            code: "checkLibraryUnreadable" as const,
+            name: "场景参考（恢复）",
+            cause: { code: "system" as const, detail: "打不开" },
+          },
+        ],
+      },
+      status: "alert",
+      label: "有问题",
+      summary: "原图 3 张已核对。",
+    },
+  ])("没有参考组时不显示参考组核对数量（$label）", async ({ groups, status, label, summary }) => {
+    fakeBackend.typed({
+      plan_restore_names: planNames(),
+      restore_backup_file: { ...report, check: { ...report.check, groups } },
+    });
+    render(
+      <BackupFileRestore
+        view={view({
+          preview: {
+            ...view().preview,
+            settings: false,
+            snapshot: { ...view().preview.snapshot, groups: [] },
+            groupLibraries: [],
+          },
+        })}
+        onClose={vi.fn()}
+      />,
+    );
+    await chooseLocation();
+    await restoreWhenReady();
+    const result = within(await screen.findByLabelText("恢复结果"));
+    expect(result.getByRole(status).textContent).toBe(`${label} ${summary}`);
+    if (status === "alert") expect(result.getByText(/无法读取恢复出的图库/)).toBeTruthy();
   });
 
   it("参考组缺它引用的图库时不能恢复，跳过此组后只恢复勾选的图库并带上改的名字", async () => {

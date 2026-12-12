@@ -96,8 +96,18 @@ fn snapshot(
 
 fn restore_failure(dir: &Path, id: &str) -> (serde_json::Value, String) {
     let groups = ReferenceGroups::open(&dir.join("restored-groups")).unwrap();
-    let err = BackupTarget::new(dir)
-        .restore(id, &dir.join("restored"), &groups, Stamp::new(2000, 480))
+    let catalog = crate::tag_catalog::TagCatalog::open(&dir.join("app"))
+        .unwrap()
+        .inspect()
+        .unwrap();
+    let err = BackupSource::Folder(BackupTarget::new(dir))
+        .restore(RestoreRequest::new(
+            id,
+            &dir.join("restored"),
+            &groups,
+            Stamp::new(2000, 480),
+            &catalog,
+        ))
         .unwrap_err();
     let text = err.to_string();
     (serde_json::to_value(ErrorKind::from(err)).unwrap(), text)
@@ -224,8 +234,12 @@ fn backup_restore_checks_libraries_before_groups() {
 fn backup_restore_reads_a_legacy_manifest_without_a_database_key() {
     let dir = tempfile::tempdir().unwrap();
     // 早期清单没有 databaseKey：数据库快照在固定的 library.sqlite，核对通过后才轮到参考组。
+    // 快照是真的 SQLite 文件，只是早于标签定义依赖表：恢复照常拿标签目录核对，读到的定义为空。
     let staged = dir.path().join("library.sqlite");
-    fs::write(&staged, b"recorded database").unwrap();
+    rusqlite::Connection::open(&staged)
+        .unwrap()
+        .execute_batch("CREATE TABLE image (id TEXT PRIMARY KEY);")
+        .unwrap();
     let legacy = snapshot(
         dir.path(),
         "legacy",

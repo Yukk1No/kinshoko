@@ -290,31 +290,18 @@ impl ApplicationSettingsBackup {
                 || catalog.settings_snapshot()?.has_personal_decisions(),
         )
     }
-    pub fn restore(
-        settings: &mut AppSettings,
-        catalog: &mut TagCatalog,
-        path: &Path,
-    ) -> Result<(), SettingsBackupError> {
-        Self::restore_expected(settings, catalog, path, None)
-    }
+    /// 用 `path` 的偏好设置包替换本机的偏好设置，这是恢复唯一的入口。`fingerprint` 是画师确认时
+    /// [`Self::inspect`] 给的指纹：文件在那之后变了就不做（[`SettingsBackupError::Changed`]）。
     pub fn restore_checked(
         settings: &mut AppSettings,
         catalog: &mut TagCatalog,
         path: &Path,
         fingerprint: &str,
     ) -> Result<(), SettingsBackupError> {
-        Self::restore_expected(settings, catalog, path, Some(fingerprint))
-    }
-    fn restore_expected(
-        settings: &mut AppSettings,
-        catalog: &mut TagCatalog,
-        path: &Path,
-        fingerprint: Option<&str>,
-    ) -> Result<(), SettingsBackupError> {
         let _gate = RESTORE_GATE.lock().unwrap_or_else(|e| e.into_inner());
         recover_in_place(settings, catalog)?;
         let bytes = fs::read(path)?;
-        if fingerprint.is_some_and(|expected| expected != format!("{:x}", Sha256::digest(&bytes))) {
+        if fingerprint != format!("{:x}", Sha256::digest(&bytes)) {
             return Err(SettingsBackupError::Changed);
         }
         let mut package: Package =

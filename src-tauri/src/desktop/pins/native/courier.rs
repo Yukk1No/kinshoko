@@ -4,7 +4,7 @@
 //!   调 `run_on_main_thread` 会就地执行，重入平台层；从别的线程调才排进事件循环；
 //! - 渲染层的回报同样经这里排进事件循环；
 //! - 手势到时：等到 [`super::Orchestra::next_deadline`] 再请界面线程收尾；
-//! - 编排的结果：写 `pins.json`、走应用的关闭流程、写运行日志。
+//! - 编排的结果：写桌面上的参考组、走应用的关闭流程、写运行日志。
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};

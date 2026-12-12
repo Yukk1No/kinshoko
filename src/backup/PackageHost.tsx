@@ -23,7 +23,7 @@ export function PackageHost({ restoreSettings }: { restoreSettings: RestoreSetti
         onClose={closePackage}
         onDone={(message) => {
           closePackage();
-          toast.show({ title: message });
+          toast.show({ title: message, tone: "success" });
           invalidateRegisteredLibraries();
         }}
       />

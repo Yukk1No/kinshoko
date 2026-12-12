@@ -1,9 +1,9 @@
 // 核对前端调用的命令名与 Rust 注册的命令（#525）：前端写错或漏改命令名，运行时只表现为被吞掉的 rejected promise。
 //
-// 命令登记在 command_registry.rs，分三组：app 对应 invoke("name")，
-// library 对应 lib("name")，desktop 对应 desk("name")。
+// 命令登记在 command_registry.rs，分 app、library、desktop 三组。
 // 规则：前端出现的命令名必须在对应组注册过；注册过的命令必须在前端出现，或写进下面的 EXCEPTIONS。
-// 强类型客户端调用 commands.<domain>.<method>() 经生成的 src/bindings/commands/ 映射还原成命令名。
+// 强类型客户端调用 commands.<domain>.<method>() 经生成的 src/bindings/commands/ 映射还原成命令名；
+// 尚未迁移的 invoke("name") 字面量按 app 组核对。
 // EXCEPTIONS 里已不需要的条目也算失败。
 //
 // 用法：node scripts/check-command-names.mjs
@@ -112,8 +112,6 @@ export function frontendCalls(source, typed = {}) {
   const calls = [];
   const add = (group, match, offset) => calls.push({ group, name: match[offset], line: lineOf(text, match.index) });
   // 字面量取整段引号内的内容（不限于标识符字符），写错成带空格或符号的名字也会被当作未注册报出来。
-  for (const m of text.matchAll(/\blib\(\s*(["'])([^"'\n]*)\1\s*\)/g)) add("library", m, 2);
-  for (const m of text.matchAll(/\bdesk\(\s*(["'])([^"'\n]*)\1\s*\)/g)) add("desktop", m, 2);
   for (const m of text.matchAll(/\b(?:invoke|tauriInvoke)\b(?:<[^;]*?>)?\(\s*(["'])([^"'\n]*)\1/g)) add("app", m, 2);
   // 强类型客户端没有命令字符串；按生成客户端的 method 映射回注册命令。method 写错时类型检查先拒绝，
   // 这里只把生成映射里确实存在的调用算作使用。
