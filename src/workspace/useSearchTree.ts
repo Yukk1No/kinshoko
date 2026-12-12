@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { SearchInput } from "../bindings/SearchInput";
 import { isLensChanged } from "../ipc";
@@ -41,16 +41,7 @@ export function useSearchTree({
   // 图片墙不切回“全部参考图”；安全模式在查询键里，旧视角的解析不能交付到新视角。
   const searching = search.conditions.length > 0;
   const key = searchTreeKey(search, lang, safe);
-  const mirror = useBackendMirror(searchTreeMirror, key, searching);
-  const currentKey = useRef(key);
-  currentKey.current = key;
-  const invalidateCurrent = useCallback(() => searchTreeMirror.invalidate(currentKey.current), []);
-  const refreshed = useRef({ key, vocabularyKey });
-  useLayoutEffect(() => {
-    const before = refreshed.current;
-    refreshed.current = { key, vocabularyKey };
-    if (searching && before.key === key && before.vocabularyKey !== vocabularyKey) invalidateCurrent();
-  }, [searching, key, vocabularyKey, invalidateCurrent]);
+  const mirror = useBackendMirror(searchTreeMirror, key, searching, [vocabularyKey]);
 
   const vocabulary = useRef(vocabularyKey);
   vocabulary.current = vocabularyKey;

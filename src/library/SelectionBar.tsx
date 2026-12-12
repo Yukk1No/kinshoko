@@ -81,16 +81,8 @@ export function SelectionBar({
 
   const folderLibrary = libraryId ?? frozenActions?.folderLibrary ?? acrossLibraries?.folderLibrary ?? null;
   const sidebarKey = workspaceSidebarKey(folderLibrary, safeMode);
-  const sidebar = useBackendMirror(workspaceSidebarMirror, sidebarKey, folderLibrary !== null);
+  const sidebar = useBackendMirror(workspaceSidebarMirror, sidebarKey, folderLibrary !== null, [reloadKey]);
   const folders = sidebar.value ? flattenFolders(sidebar.value.folders) : null;
-  const refreshed = useRef({ key: sidebarKey, reloadKey });
-  useLayoutEffect(() => {
-    const before = refreshed.current;
-    refreshed.current = { key: sidebarKey, reloadKey };
-    if (folderLibrary !== null && before.key === sidebarKey && before.reloadKey !== reloadKey) {
-      workspaceSidebarMirror.invalidate(sidebarKey);
-    }
-  }, [folderLibrary, sidebarKey, reloadKey]);
 
   // 观察者只接一次，报告时读这次渲染的 onWidth 与 compact。
   const reportWidth = useEffectEvent((width: number) => onWidth(width, compact));

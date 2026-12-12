@@ -108,18 +108,11 @@ export function Viewer({
   }, 100);
   // 单图详情与详情侧栏共用同一份后端镜像（#794）：文件名直接读镜像；这张图已不在
   // （被删除，或安全模式下被封印，查询返回 UnknownImage）时回到图片墙。
+  // reloadKey 前进时重读；图片读取失败（换了失败的地址）也可能是这张图已不在，同样重新确认一次。
+  // 换图时 lastFailure 随图归零，键也换了，不算。
   const detailKey = imageDetailKey(libraryId, card.id);
-  const detail = useBackendMirror(imageDetailMirror, detailKey);
+  const detail = useBackendMirror(imageDetailMirror, detailKey, true, [reloadKey, source.lastFailure]);
   const name = detail.value?.originalName ?? null;
-  // 读取失败（换了失败的地址）也可能是这张图已不在，重新确认一次；换图时 lastFailure 随图归零，不算。
-  const lastFailure = source.lastFailure;
-  const detailCheck = useRef({ key: detailKey, reloadKey, lastFailure });
-  useLayoutEffect(() => {
-    const before = detailCheck.current;
-    detailCheck.current = { key: detailKey, reloadKey, lastFailure };
-    if (before.key === detailKey && (before.reloadKey !== reloadKey || before.lastFailure !== lastFailure))
-      imageDetailMirror.invalidate(detailKey);
-  }, [detailKey, reloadKey, lastFailure]);
   useEffect(() => {
     if (detail.error === null || !isUnknownImage(detail.error)) return;
     if (activeCardRef.current.libraryId === libraryId && activeCardRef.current.id === card.id) closeRef.current();

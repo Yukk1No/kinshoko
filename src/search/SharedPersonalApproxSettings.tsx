@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { CatalogApproxEdit } from "../bindings/CatalogApproxEdit";
 import { editSharedApprox, isLensChanged } from "../ipc";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { approxKey, sharedPersonalApproxMirror } from "../state/search";
 import { libraryPathHint } from "../library/library-path";
-import { useSafeModeSetting } from "../shell/useShellSettings";
-import { workspaceStatusKey, workspaceStatusMirror } from "../state/library";
+import { useSettingsLens } from "../settings/useSettingsLens";
 import { TagMarks, tagName } from "./SearchBox";
 import { useUiLang } from "../i18n";
 import { i18n } from "../i18n/instance";
@@ -17,37 +16,15 @@ const relationName = (relation: string) =>
 
 /** Same formal settings structure, with stable shared identities and source-aware conflict choices. */
 export function SharedPersonalApproxSettings({ onError }: { onError: (error: unknown) => void }) {
-  const safeMode = useSafeModeSetting();
-  const safe = safeMode.value?.on ?? null;
-  const safeGeneration = safeMode.value?.generation ?? 0;
   const [pending, setPending] = useState<string | null>(null);
   const lang = useUiLang();
   const { t } = useTranslation("tagSettings", { keyPrefix: "approx" });
-  const workspace = useBackendMirror(workspaceStatusMirror, workspaceStatusKey(safe ?? true), safe !== null);
-  const revision = workspace.value?.revision ?? null;
-  const workspaceSettled = workspace.value !== null || workspace.error !== null;
-  const [baselineReady, setBaselineReady] = useState(false);
-  const key = approxKey(lang, safe ?? true, safeGeneration, revision);
-  const found = useBackendMirror(sharedPersonalApproxMirror, key, safe !== null && baselineReady);
-  const view = safe === null || !baselineReady ? null : found.value;
-  const onErrorRef = useRef(onError);
-  useEffect(() => {
-    onErrorRef.current = onError;
-  });
-
-  useEffect(() => {
-    if (workspaceSettled) setBaselineReady(true);
-  }, [workspaceSettled]);
-
-  useEffect(() => {
-    if (safeMode.error !== null) onErrorRef.current(safeMode.error);
-  }, [safeMode.error]);
-  useEffect(() => {
-    if (workspace.error !== null && !isLensChanged(workspace.error)) onErrorRef.current(workspace.error);
-  }, [workspace.error]);
-  useEffect(() => {
-    if (found.error !== null && !isLensChanged(found.error)) onErrorRef.current(found.error);
-  }, [found.error]);
+  const lens = useSettingsLens(onError);
+  const safe = lens.safe;
+  const key = approxKey(lang, safe ?? true, lens.safeGeneration, lens.revision);
+  const found = useBackendMirror(sharedPersonalApproxMirror, key, lens.ready);
+  const view = lens.ready ? found.value : null;
+  useMirrorErrorReport(found.error, onError, isLensChanged);
 
   const edit = async (action: CatalogApproxEdit) => {
     if (safe === null) return;

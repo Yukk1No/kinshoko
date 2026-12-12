@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TagLabel } from "../bindings/TagLabel";
 import { addTagAlias, removeTagAlias } from "../ipc";
@@ -33,17 +33,8 @@ export function AliasEditor({
 
   // 词表与重名对照的读取收口到镜像（#780）：词表代次前进时重读。
   const key = aliasKey(libraryId, tag.id);
-  const vocabularyMirror = useBackendMirror(aliasVocabularyMirror, key);
-  const conflictMirror = useBackendMirror(nameConflictMirror, key);
-  const refreshed = useRef({ key, generation });
-  useLayoutEffect(() => {
-    const before = refreshed.current;
-    refreshed.current = { key, generation };
-    if (before.key === key && before.generation !== generation) {
-      aliasVocabularyMirror.invalidate(key);
-      nameConflictMirror.invalidate(key);
-    }
-  }, [key, generation]);
+  const vocabularyMirror = useBackendMirror(aliasVocabularyMirror, key, true, [generation]);
+  const conflictMirror = useBackendMirror(nameConflictMirror, key, true, [generation]);
   const entry = vocabularyMirror.value?.tags.find((v) => v.id === tag.id) ?? null;
   const others = conflictMirror.value ?? [];
 

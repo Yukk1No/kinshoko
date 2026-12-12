@@ -170,13 +170,16 @@ it("listen 的导入只认值导入，类型导入与 Unlisten 不算", () => {
 
 // 只用来失效的 listen（#147 S12-b）：后端变化让镜像重读时声明 `topics`；自己写 listen 是为了同步接受事件内容。
 // 下面几处 listen 不用 accept，各写明为什么还不能换成 topics，换走一处就删一项。
-// 不用 accept 的 listen：只有 invalidate 一个参数，或 accept 位置写成 `_accept` 之类的下划线名。
-const INVALIDATE_ONLY_LISTEN = /\blisten:\s*(?:async\s*)?\(\s*invalidate\s*(?:,\s*_\w*\s*(?:,[^)]*)?)?\)\s*=>/;
+// 不用 accept 的 listen：不带参数（失效走模块里自己的函数），只有 invalidate 一个参数，或 accept 位置写成
+// `_accept` 之类的下划线名。
+const INVALIDATE_ONLY_LISTEN = /\blisten:\s*(?:async\s*)?\(\s*(?:invalidate\s*(?:,\s*_\w*\s*(?:,[^)]*)?)?)?\)\s*=>/;
 const INVALIDATE_ONLY_LISTEN_ALLOWLIST: Record<string, string> = {
   "state/artistDirectory.ts":
     "画师目录：按推送里的账号与版本号只失效该账号、比手里旧的键，并记下设置代次与订阅期给写入回执比对，主题不带内容",
   "state/subscriptions.ts": "已收账本：比较订阅状态前后两份内容（收完一轮、新图数变化）才失效，主题不带内容",
-  "state/tagCatalog.ts": "旧名称计划：按事件种类与登记表内容决定是否重读，并合并连续变化（#142），主题不带内容",
+  "state/tagCatalog.ts":
+    "目录检查（listen 不带参数）：事件经 requestTagCatalogRead 失效，读取在途时只记一次补读，不把请求堆进后端；" +
+    "旧名称计划：按事件种类与登记表内容决定是否重读，并合并连续变化（#142）。主题不带内容，也不合并在途读取",
 };
 
 it("只用来失效的 listen 只在写了理由的白名单文件里，且白名单项都还在用", () => {
@@ -195,6 +198,8 @@ it("只用来失效的 listen 只在写了理由的白名单文件里，且白�
 it("不用 accept 的 listen 认得出来，用 accept 的不算", () => {
   expect(INVALIDATE_ONLY_LISTEN.test("listen: (invalidate) => on(() => invalidate()),")).toBe(true);
   expect(INVALIDATE_ONLY_LISTEN.test("listen: async (invalidate, _accept, activeKeys) => {")).toBe(true);
+  expect(INVALIDATE_ONLY_LISTEN.test("listen: () =>\n    stopAll([")).toBe(true);
+  expect(INVALIDATE_ONLY_LISTEN.test("listen: async () => {")).toBe(true);
   expect(INVALIDATE_ONLY_LISTEN.test("listen: (_invalidate, accept) => on((v) => accept(K, v)),")).toBe(false);
   expect(INVALIDATE_ONLY_LISTEN.test("listen: (invalidate, accept, activeKeys) =>")).toBe(false);
 });

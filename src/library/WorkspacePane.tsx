@@ -70,9 +70,11 @@ export function WorkspacePane({
   // （status.revision 随每次进库前进，导入期间约每 1.5 秒一次）与单纯重读（reloadKey，每次列表过期加一）
   // 只重读：沿用上一份目录直到新结果到达，资料库行不因计数刷新整行变成不可用（#121）。
   const generation = JSON.stringify([status?.libraries, safeMode]);
-  const directories = useWorkspaceDirectories(safeMode);
+  const directories = useWorkspaceDirectories(safeMode, true, [reloadKey]);
   const [loaded, setLoaded] = useState<{ generation: string; forest: WorkspaceDirectories } | null>(null);
   const delivered = useRef<WorkspaceDirectories | null | undefined>(undefined);
+  // 登记的图库或其可用性变了要重读目录；状态第一次读到只是采用，那之前读到的目录记到这一代，不重读。
+  // “第一次不算”是重读信号表达不了的，所以这一条留在这里比较前后。
   const requested = useRef({ generation, safeMode, statusKnown: status !== null });
   useEffect(() => {
     const before = requested.current;
@@ -91,12 +93,6 @@ export function WorkspacePane({
   }, [generation, directories.value]);
   // 选文件夹总是连同子文件夹一起看（#608 取消了“含子文件夹”开关）。
   const descendants = true;
-  const reloaded = useRef({ safeMode, reloadKey });
-  useEffect(() => {
-    const before = reloaded.current;
-    reloaded.current = { safeMode, reloadKey };
-    if (before.safeMode === safeMode && before.reloadKey !== reloadKey) invalidateWorkspaceDirectories(safeMode);
-  }, [safeMode, reloadKey]);
   useMirrorErrorReport(directories.error, onError, isLensChanged);
 
   // 展开规则：选中某库内的范围时只展开该库，选“全部图片”时全部折起；所选图库变了才重置，

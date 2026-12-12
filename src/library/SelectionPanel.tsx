@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Name } from "../ui/Name";
 import { useTranslation } from "react-i18next";
 import { formatMoment } from "../i18n/format";
@@ -340,20 +340,9 @@ export function SelectionPanel({
   // 详情读取收口到镜像（#780）：面板只订阅当前这张图，镜像交付时以当时的 detailKey 记进 loaded，
   // 切换选中图时上一张先留着（不可操作），新的到了再换（#158）。
   const mirrorKey = single === null ? "" : imageDetailKey(libraryId, single);
-  const mirror = useBackendMirror(imageDetailMirror, mirrorKey, single !== null);
   // reloadKey 或词表代次前进时重读详情；词表代次随 imagesChanged 前进（例如这张图打标失败被记下，#475）：
   // 重读详情，但不算换了一张，不先变成不可操作。
-  const refreshed = useRef({ key: mirrorKey, reloadKey, generation, safeMode });
-  useLayoutEffect(() => {
-    const before = refreshed.current;
-    refreshed.current = { key: mirrorKey, reloadKey, generation, safeMode };
-    if (
-      single !== null &&
-      before.key === mirrorKey &&
-      (before.reloadKey !== reloadKey || before.generation !== generation || before.safeMode !== safeMode)
-    )
-      imageDetailMirror.invalidate(mirrorKey);
-  }, [single, mirrorKey, reloadKey, generation, safeMode]);
+  const mirror = useBackendMirror(imageDetailMirror, mirrorKey, single !== null, [reloadKey, generation, safeMode]);
 
   useEffect(() => {
     if (!single) {
