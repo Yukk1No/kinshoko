@@ -29,6 +29,18 @@ export type LayoutOptions = {
   capRatio: number | null;
 };
 
+type PlacementOptions = Omit<LayoutOptions, "target"> & { columns: number };
+
+export function masonryColumns({ width, target, gap, pad }: Omit<LayoutOptions, "capRatio">): number {
+  const inner = Math.max(1, width - pad * 2);
+  return Math.max(1, Math.round((inner + gap) / (target + gap)));
+}
+
+function placementOptions(options: LayoutOptions): PlacementOptions {
+  const { target, ...rest } = options;
+  return { ...rest, columns: masonryColumns(options) };
+}
+
 export type Layout = {
   columns: number;
   columnWidth: number;
@@ -52,7 +64,7 @@ export function sameBox(a: Box, b: Box): boolean {
 }
 
 type MasonryMeta = {
-  options: LayoutOptions;
+  options: PlacementOptions;
   breakInput: LayoutBreak | null;
   count: number;
   heights: number[];
@@ -64,9 +76,9 @@ type MasonryMeta = {
 
 const layoutMeta = new WeakMap<Layout, MasonryMeta>();
 
-function sameOptions(a: LayoutOptions, b: LayoutOptions): boolean {
+function sameOptions(a: PlacementOptions, b: PlacementOptions): boolean {
   return (
-    a.width === b.width && a.target === b.target && a.gap === b.gap && a.pad === b.pad && a.capRatio === b.capRatio
+    a.width === b.width && a.columns === b.columns && a.gap === b.gap && a.pad === b.pad && a.capRatio === b.capRatio
   );
 }
 
@@ -100,7 +112,7 @@ function shortestLane(heights: readonly number[]): number {
 
 function canReusePrefix(
   items: LayoutInput,
-  o: LayoutOptions,
+  o: PlacementOptions,
   layoutBreak: LayoutBreak | null,
   previous: Layout | null,
 ): MasonryMeta | null {
@@ -124,9 +136,18 @@ function canReusePrefix(
  */
 export function masonry(
   items: LayoutInput,
-  o: LayoutOptions,
+  options: LayoutOptions,
   layoutBreak: LayoutBreak | null = null,
   previous: Layout | null = null,
+): Layout {
+  return placeMasonry(items, placementOptions(options), layoutBreak, previous);
+}
+
+function placeMasonry(
+  items: LayoutInput,
+  o: PlacementOptions,
+  layoutBreak: LayoutBreak | null,
+  previous: Layout | null,
 ): Layout {
   const reusable = canReusePrefix(items, o, layoutBreak, previous);
   if (reusable && previous) {
@@ -177,7 +198,7 @@ export function masonry(
   }
 
   const inner = Math.max(1, o.width - o.pad * 2);
-  const columns = Math.max(1, Math.round((inner + o.gap) / (o.target + o.gap)));
+  const columns = o.columns;
   const columnWidth = (inner - o.gap * (columns - 1)) / columns;
   const heights = new Array<number>(columns).fill(o.pad);
   const lanes: number[][] = Array.from({ length: columns }, () => []);
@@ -277,10 +298,11 @@ const recentLayouts = new WeakMap<LayoutInput, Layout[]>();
  */
 export function layoutSections(
   sections: readonly { key: string; items: LayoutInput; break?: LayoutBreak | null }[],
-  o: LayoutOptions,
+  options: LayoutOptions | PlacementOptions,
   previous: readonly SectionLayout[] | null = null,
   start = 0,
 ): { sections: SectionLayout[]; totalHeight: number } {
+  const o = "columns" in options ? options : placementOptions(options);
   const prevByKey = previous ? new Map(previous.map((s) => [s.key, s.layout])) : null;
   let top = start;
   const out: SectionLayout[] = sections.map((section) => {
@@ -290,7 +312,7 @@ export function layoutSections(
       const meta = layoutMeta.get(layout)!;
       return sameOptions(meta.options, o) && sameBreak(meta.breakInput, layoutBreak);
     });
-    const layout = cached ?? masonry(section.items, o, layoutBreak, prevByKey?.get(section.key) ?? null);
+    const layout = cached ?? placeMasonry(section.items, o, layoutBreak, prevByKey?.get(section.key) ?? null);
     if (layout !== history[0]) recentLayouts.set(section.items, [layout, ...history.slice(0, 1)]);
     const placed: SectionLayout = { key: section.key, top, layout };
     top += layout.height;
@@ -336,7 +358,7 @@ function trayRows(
   end: number,
   top: number,
   rowHeight: number,
-  o: LayoutOptions,
+  o: PlacementOptions,
   pad: number,
   boxes: Box[],
   sizes: Float64Array,

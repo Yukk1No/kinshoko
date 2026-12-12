@@ -60,6 +60,17 @@ describe("共用瀑布流：展开格（band）与多段排布", () => {
 });
 
 describe("前缀增量复用（#713 性能不变量）", () => {
+  it("keys section geometry by columns and width when density changes", () => {
+    const sections = [{ key: "first", items: square(30) }];
+    const first = layoutSections(sections, o);
+    const sameColumns = layoutSections(sections, { ...o, target: 105 }, first.sections);
+    expect(sameColumns.sections[0].layout).toBe(first.sections[0].layout);
+
+    const wider = layoutSections(sections, { ...o, width: o.width + 9, target: 105 }, sameColumns.sections);
+    expect(wider.sections[0].layout.columns).toBe(3);
+    expect(wider.sections[0].layout.boxes[0]).toEqual({ x: 20, y: 20, w: 103, h: 103 });
+  });
+
   it("reopens the same viewport geometry and invalidates it when an input changes", () => {
     const items = square(30);
     const sections = [{ key: "first", items }];
