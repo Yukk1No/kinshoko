@@ -77,7 +77,10 @@ pub(super) fn clean(name: &str) -> Result<String, Error> {
     }
 }
 
-pub(super) fn new_tag(tx: &Transaction, namespace: TagNamespace) -> Result<String, Error> {
+pub(in crate::library) fn new_tag(
+    tx: &Transaction,
+    namespace: TagNamespace,
+) -> Result<String, Error> {
     let id = uuid::Uuid::now_v7().simple().to_string();
     tx.execute(
         "INSERT INTO tag (id, namespace, created_at) VALUES (?1, ?2, ?3)",

@@ -76,10 +76,6 @@ fn earlier_libraries_drop_r18_tags_from_eagle_and_pixiv_layers() {
         // 退回上一版：Eagle 条目带着 R-18 标签、没有分级；另一张图的 pixiv 来源层也带 R-18，
         // 还有一位叫 R-18 的作者；第三张图的 R-18G 只是标签别名。
         let conn = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
-        let migrations = include_str!("../src/library/store.rs")
-            .lines()
-            .filter(|line| line.trim_start().starts_with("M::up"))
-            .count();
         conn.execute_batch(&format!(
             "UPDATE tag_source_name SET name = 'R-18' WHERE name = '占位';
              DELETE FROM rating_fact;
@@ -93,9 +89,8 @@ fn earlier_libraries_drop_r18_tags_from_eagle_and_pixiv_layers() {
              INSERT INTO tag_alias (tag_id, name, lang)
                  SELECT tag_id, 'R-18G', NULL FROM tag_source_name WHERE name = '别名占位';
              DELETE FROM tag_source_name WHERE name = '别名占位';
-             PRAGMA user_version = {1};",
+             PRAGMA user_version = 23;",
             images[1],
-            migrations - 1
         ))
         .unwrap();
     }
