@@ -93,11 +93,33 @@ fn eagle_smart_folder_migration_preserves_existing_content_and_starts_empty() {
 }
 
 #[test]
-fn smart_folder_migration_keeps_a_table_that_is_already_present() {
+fn location_upgrade_keeps_existing_smart_roots_at_library_level() {
     let mut db = Connection::open_in_memory().unwrap();
     Migrations::new(migration_list().into_iter().take(28).collect())
         .to_latest(&mut db)
         .unwrap();
+    db.execute_batch(
+        "INSERT INTO smart_folder(id,name,ord,query,created_at)
+         VALUES ('saved','Saved',0,'{}',1);",
+    )
+    .unwrap();
+    let before = schema_except(&db, "smart_folder");
+    migrations().to_latest(&mut db).unwrap();
+    assert_eq!(schema_except(&db, "smart_folder"), before);
+    assert!(
+        db.query_row(
+            "SELECT folder_id IS NULL FROM smart_folder WHERE id='saved'",
+            [],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+}
+
+#[test]
+fn smart_folder_migration_keeps_a_table_that_is_already_present() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrations().to_latest(&mut db).unwrap();
     db.execute_batch(
         "INSERT INTO smart_folder (id,name,parent_id,ord,query,created_at)
             VALUES ('folder','Saved',NULL,0,'{\"version\":1,\"conditions\":[],\"exact\":true}',1);
@@ -105,14 +127,6 @@ fn smart_folder_migration_keeps_a_table_that_is_already_present() {
     )
     .unwrap();
     migrations().to_latest(&mut db).unwrap();
-    assert!(
-        db.query_row(
-            "SELECT folder_id IS NULL FROM smart_folder WHERE id='folder'",
-            [],
-            |r| r.get::<_, bool>(0)
-        )
-        .unwrap()
-    );
     let query: String = db
         .query_row(
             "SELECT query FROM smart_folder WHERE id='folder'",

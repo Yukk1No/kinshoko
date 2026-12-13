@@ -56,8 +56,19 @@ fn migration_list() -> Vec<M<'static>> {
         M::up(include_str!("migrations/1186_model_artist_facts.sql")),
         M::up(include_str!("migrations/1189_smart_folders.sql")),
         M::up(include_str!("migrations/1192_eagle_smart_folders.sql")),
-        M::up(include_str!("migrations/1184_smart_folder_location.sql")),
+        M::up_with_hook("", add_smart_folder_location),
     ]
+}
+
+// A development database may already have the column when migrations replay.
+fn add_smart_folder_location(tx: &rusqlite::Transaction) -> rusqlite_migration::HookResult {
+    if !tx
+        .prepare("SELECT 1 FROM pragma_table_info('smart_folder') WHERE name = 'folder_id'")?
+        .exists([])?
+    {
+        tx.execute_batch(include_str!("migrations/1184_smart_folder_location.sql"))?;
+    }
+    Ok(())
 }
 
 // The baseline covers the first 29 migrations. Tables whose columns changed
