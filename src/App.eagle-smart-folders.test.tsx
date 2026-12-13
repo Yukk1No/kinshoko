@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { App } from "./App";
-import { openL1, smartApp, smartRow } from "./App.smart-folders.fixtures";
+import { menuItem, openL1, smartApp, smartRow } from "./App.smart-folders.fixtures";
 import type { EagleSmartFolderReport } from "./bindings/EagleSmartFolderReport";
 
 vi.mock("./state/smartFolders", async (importOriginal) => ({
@@ -106,6 +106,36 @@ it("Eagle 重新迁入后又有条件不全时再提示", async () => {
   smartApp({ eagleReports: changed });
   render(<App />);
   expect(await screen.findByText(NOTICE)).toBeTruthy();
+});
+
+it("同一位置的规则在 Eagle 里改了：当作新的报告，再提示", async () => {
+  smartApp({ eagleReports: reports });
+  render(<App />);
+  const toast = (await screen.findByText(NOTICE)).closest(".k-toast") as HTMLElement;
+  fireEvent.click(within(toast).getByRole("button", { name: "查看" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "关闭" }));
+  cleanup();
+
+  const [first, ...rest] = reports;
+  const issues = first!.issues.map((issue, index) =>
+    index === 0 ? { ...issue, raw: { property: "tags", method: "equal", value: ["红发"] } } : issue,
+  );
+  smartApp({ eagleReports: [{ ...first!, issues }, ...rest] });
+  render(<App />);
+  expect(await screen.findByText(NOTICE)).toBeTruthy();
+});
+
+it("在侧栏删掉条件不全的智能文件夹后，报告跟着重读，不再列它", async () => {
+  const fake = smartApp({ eagleReports: reports });
+  render(<App />);
+  expect(await screen.findByText(NOTICE)).toBeTruthy();
+  await openL1();
+  const before = fake.calls("convert_eagle_smart_folders").length;
+  // 后端的报告只列还在的智能文件夹。
+  fake.on("convert_eagle_smart_folders", (args) => (args.libraryId === "L1" ? reports.slice(1) : []));
+  fireEvent.click(await menuItem(await smartRow("横图"), "删除智能文件夹"));
+  await waitFor(() => expect(fake.calls("convert_eagle_smart_folders").length).toBeGreaterThan(before));
+  await waitFor(() => expect(screen.queryByText(NOTICE)).toBeNull());
 });
 
 it("侧栏里条件不全的行，行尾提醒图标说明条件不全；坏引用另起一行说明", async () => {

@@ -10,7 +10,7 @@ import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror"
 import { isLensChanged } from "../ipc";
 import { keymapRegistry } from "../keymap/registry";
 import { useSafeModeSetting } from "../shell/useShellSettings";
-import { eagleSmartFolderReportsMirror, isIncomplete } from "../state/eagleSmartFolders";
+import { eagleSmartFolderReportsMirror, isIncomplete, reconvertEagleSmartFolders } from "../state/eagleSmartFolders";
 import {
   refreshSmartFolders,
   smartFolderCountsKey,
@@ -86,9 +86,14 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
   const current = (id: string) =>
     scope.kind === "smartFolder" && scope.libraryId === libraryId && scope.id === id ? ("page" as const) : undefined;
 
+  // 改名、删除、挪动后 Eagle 转换报告也跟着重读（名称、还在不在）。
+  const refresh = () => {
+    refreshSmartFolders(libraryId);
+    reconvertEagleSmartFolders(libraryId);
+  };
   const run = (p: Promise<unknown>) =>
     p.then(
-      () => refreshSmartFolders(libraryId),
+      () => refresh(),
       (e) => onError(e),
     );
 
@@ -99,7 +104,7 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
     const removed = subtree(node);
     deleteSmartFolder(libraryId, node.id).then(
       (deleted) => {
-        refreshSmartFolders(libraryId);
+        refresh();
         actions?.forget(libraryId, removed);
         // 正在看的智能文件夹（或它的下级）没了：回到这个图库的全部。
         const now = latestScope.current;
@@ -127,7 +132,7 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
     const place = placeAfter(nodes, folderId, to);
     return moveSmartFolder(libraryId, folderId, to.parent, to.position).then(
       () => {
-        refreshSmartFolders(libraryId);
+        refresh();
         if (inside && folded.has(inside.id)) toggleFold(inside.id);
         if (node)
           setMoved(

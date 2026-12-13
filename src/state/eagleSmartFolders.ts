@@ -21,7 +21,10 @@ export const eagleSmartFolderReportsMirror = createBackendMirror<string, EagleSm
   },
 });
 
-/** Eagle 迁入结束后重新转换这个图库：Eagle 里的智能文件夹可能变了。 */
+/**
+ * Eagle 迁入结束后、或在侧栏改名、删除、撤销删除、挪动智能文件夹后，重新转换这个图库：报告只列还在的智能文件夹，
+ * 名称是现在的名称。画师改过的不再跟随 Eagle，所以重新转换不会改回画师的改动。
+ */
 export function reconvertEagleSmartFolders(libraryId: string) {
   if (SMART_FOLDERS_VISIBLE) eagleSmartFolderReportsMirror.invalidate(libraryId);
 }
@@ -31,13 +34,13 @@ export const isIncomplete = (report: EagleSmartFolderReport) => report.issues.le
 
 const SEEN = "kinshoko.eagleSmartFolders.seenReports";
 
-/** 一份报告的样子：同一个智能文件夹、同样几条没转换的条件，就算看过。 */
+/** 一份报告的样子：同一个智能文件夹、同样几条没转换的条件（连同 Eagle 里规则本身），就算看过。 */
 export const reportSignature = (libraryId: string, report: EagleSmartFolderReport) =>
   JSON.stringify([
     libraryId,
     report.sourceId,
     report.externalId,
-    report.issues.map((issue) => [issue.group, issue.rule, issue.loss, issue.reason]),
+    report.issues.map((issue) => [issue.group, issue.rule, issue.loss, issue.reason, issue.raw]),
   ]);
 
 /** 打开过报告时列着的条件不全的智能文件夹。记在本机，重开程序后提示不再为它们出现。 */
