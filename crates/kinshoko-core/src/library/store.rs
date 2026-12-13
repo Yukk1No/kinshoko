@@ -55,12 +55,13 @@ fn migration_list() -> Vec<M<'static>> {
         M::up_with_hook("", super::eagle_tags::upgrade_artist_tags),
         M::up(include_str!("migrations/1186_model_artist_facts.sql")),
         M::up(include_str!("migrations/1189_smart_folders.sql")),
+        M::up(include_str!("migrations/1192_eagle_smart_folders.sql")),
     ]
 }
 
-// The baseline covers the first 27 migrations. Tables whose columns changed
+// The baseline covers the first 28 migrations. Tables whose columns changed
 // are created in their final shape. The other objects use the original SQL.
-const BASELINE_VERSION: i64 = 27;
+const BASELINE_VERSION: i64 = 28;
 const BASELINE: &str = concat!(
     "CREATE TABLE library (
     id             TEXT PRIMARY KEY,
@@ -197,6 +198,7 @@ CREATE TABLE IF NOT EXISTS placeholder (
     include_str!("migrations/0217_tag_source_name.sql"),
     include_str!("migrations/0418_image_set_revision.sql"),
     include_str!("migrations/1189_smart_folders.sql"),
+    include_str!("migrations/1192_eagle_smart_folders.sql"),
 );
 
 /// 数据库是最新格式（迁移都已执行）。只读打开、不能升级时用它核对。

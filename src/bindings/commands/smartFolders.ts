@@ -1,11 +1,13 @@
 // Generated from the Rust IPC contract. Do not edit.
 import { bind, type Command } from "./client";
 import type { DeletedSmartFolder } from "../DeletedSmartFolder";
+import type { EagleSmartFolderReport } from "../EagleSmartFolderReport";
 import type { SearchInput } from "../SearchInput";
 import type { SmartFolder } from "../SmartFolder";
 import type { SmartFolderCount } from "../SmartFolderCount";
 
 export type SmartFoldersCommands = {
+  convert_eagle_smart_folders: Command<"library", { libraryId: string; enabled: boolean }, Array<EagleSmartFolderReport>>;
   create_smart_folder: Command<"library", { libraryId: string; name: string; parent?: string | null; query: SearchInput }, string>;
   delete_smart_folder: Command<"library", { libraryId: string; folderId: string }, DeletedSmartFolder>;
   move_smart_folder: Command<"library", { libraryId: string; folderId: string; parent?: string | null; position: number }, null>;
@@ -18,6 +20,7 @@ export type SmartFoldersCommands = {
 
 const call = bind<SmartFoldersCommands>("library");
 export const smartFolders = {
+  convertEagleSmartFolders: call("convert_eagle_smart_folders"),
   createSmartFolder: call("create_smart_folder"),
   deleteSmartFolder: call("delete_smart_folder"),
   moveSmartFolder: call("move_smart_folder"),
