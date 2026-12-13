@@ -67,6 +67,7 @@ export default {
   },
   libraryMenu: {
     newFolder: "新建文件夹",
+    newSmartFolder: "新建智能文件夹",
     rename: "重命名",
     reveal: "在资源管理器中显示",
     export: "导出图库…",
@@ -121,6 +122,18 @@ export default {
     movedInto: "{{name}}移到了{{parent}}里的第 {{place}} 个",
     movedTop: "{{name}}移到了顶层的第 {{place}} 个",
     delete: "删除文件夹",
+  },
+  /** 托盘里文件夹树下面的智能文件夹（docs/design/smart-folders.md 第 5 节）。 */
+  smartFolders: {
+    tree: "智能文件夹",
+    treeOf: "{{name}}的智能文件夹",
+    newName: "智能文件夹名称",
+    name: "智能文件夹名称",
+    editQuery: "编辑条件",
+    delete: "删除智能文件夹",
+    deleted: "已删除智能文件夹",
+    /** 行尾提醒图标的悬停提示：条件里有标签或文件夹已不在。 */
+    broken: "有条件用到的标签或文件夹已不在",
   },
   deleteFolder: {
     done: "已删除文件夹",

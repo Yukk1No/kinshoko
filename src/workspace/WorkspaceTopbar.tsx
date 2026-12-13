@@ -11,6 +11,8 @@ import { Tip } from "../ui/Tip";
 import { TagGroupsDialog } from "./TagGroupsDialog";
 import { useSearchTree } from "./useSearchTree";
 import { registerLibraryOpener } from "../backup/kinshokoFile";
+import { ResultCountMenu, SmartFolderEditBar } from "./SmartFolderTopbar";
+import type { SmartFolderTopbar } from "./useSmartFolders";
 
 // 工作区顶栏与分组编辑对话框（#607）：顶栏只有一行，查找框、导入、详情栏开关、窗口控件。
 // 张数只在有查找条件时出现，与标签分组一起放在查找框尾部（design/ui-system/main-window-material.md“顶栏”）。
@@ -37,6 +39,8 @@ type Props = {
   onOpenBrowse: () => void;
   inspectorOpen: boolean;
   toggleInspector?: () => void;
+  /** 存为智能文件夹与编辑条件（挡板关着时两项都是 null）。 */
+  smartFolders?: SmartFolderTopbar;
 };
 
 export const WorkspaceTopbar = memo(function WorkspaceTopbar({
@@ -59,6 +63,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   onOpenBrowse,
   inspectorOpen,
   toggleInspector,
+  smartFolders,
 }: Props) {
   const { t } = useTranslation(["workspace", "viewer"]);
   const [editingGroups, setEditingGroups] = useState(false);
@@ -76,15 +81,17 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
     () => (
       <>
         {search.conditions.length > 0 && (
-          <span
-            className="result-count tabular k-label"
-            role="status"
-            aria-label={t("results")}
-            // 查找框很窄时只画数字（search-bar.css），带单位的全文仍给读屏。
-            data-short={resultCount === null ? "…" : formatNumber(resultCount)}
-          >
-            <span>{resultCount === null ? "…" : t("resultCount", { count: resultCount })}</span>
-          </span>
+          <ResultCountMenu save={smartFolders?.save ?? null}>
+            <span
+              className="result-count tabular k-label"
+              role="status"
+              aria-label={t("results")}
+              // 查找框很窄时只画数字（search-bar.css），带单位的全文仍给读屏。
+              data-short={resultCount === null ? "…" : formatNumber(resultCount)}
+            >
+              <span>{resultCount === null ? "…" : t("resultCount", { count: resultCount })}</span>
+            </span>
+          </ResultCountMenu>
         )}
         <TagGroupPicker
           workspace
@@ -98,7 +105,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
         />
       </>
     ),
-    [search, resultCount, safe, vocabularyKey, changeSearch, onError, t],
+    [search, resultCount, safe, vocabularyKey, changeSearch, onError, t, smartFolders?.save],
   );
   return (
     <>
@@ -128,6 +135,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           onChange={changeSearch}
           extras={searchExtras}
         />
+        <SmartFolderEditBar editing={smartFolders?.editing ?? null} />
         <ImportMenu
           control={importControl}
           scope={workspaceScope}

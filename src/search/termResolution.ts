@@ -23,9 +23,11 @@ export function resolvedTerm(condition: Condition, term: TermInput): Term | unde
         return t.kind === "taggingUnfinished";
       case "group":
       case "folder":
+        return t.kind === term.kind && t.id === term.id;
       case "sourceLink":
+        return t.kind === "sourceLink" && t.text === term.text;
       case "collected":
-        return false;
+        return t.kind === "collected";
     }
   });
 }

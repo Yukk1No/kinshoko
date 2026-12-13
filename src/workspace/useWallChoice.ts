@@ -1,4 +1,12 @@
-import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type SetStateAction } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type SetStateAction,
+} from "react";
 import { isLeafSelection, leafSelection } from "./localLeaves";
 import { FrozenSelection } from "./frozenSelection";
 
@@ -74,4 +82,19 @@ export function useCurrentChoice(choice: ReturnType<typeof useWallChoice>, view:
     if (selectionIsCurrent(completed)) setSelected(new Set());
   };
   return { selectionIsCurrent, clearCurrentSelection };
+}
+
+/**
+ * 选择动作的门：视角（范围、条件、安全模式等，按引用逐项比）一变就换一个门，进行中的动作不再作用于旧选择。
+ * 预览另看内容修订：图库写入会改变能看到的引用，而画师的选择不变。
+ */
+export function useActionGate(canAct: () => boolean, view: readonly unknown[], revision: readonly unknown[]) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 视角各项就是依赖，项数在调用处固定
+  const actionGate = useMemo(() => ({ canAct, view: JSON.stringify(view) }), [canAct, ...view]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 修订各项就是依赖，项数在调用处固定
+  const gateWithRevision = useMemo(
+    () => ({ ...actionGate, previewRevision: JSON.stringify(revision) }),
+    [actionGate, ...revision],
+  );
+  return { actionGate, gateWithRevision };
 }

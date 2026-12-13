@@ -20,6 +20,7 @@ import { acceptsDrag } from "./SidebarPane";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { ProviderSection } from "./WorkspaceProviderSection";
+import { useSmartFolderName } from "./SmartFolderGroup";
 import { folderPath, TrashRow } from "./WorkspacePaneRows";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { useToast } from "../ui/Toast";
@@ -97,7 +98,7 @@ export function WorkspacePane({
 
   // 展开规则：选中某库内的范围时只展开该库，选“全部图片”时全部折起；所选图库变了才重置，
   // 期间点箭头的临时展开保留。在渲染中比较而不用 effect，换库的这一帧就不闪出旧的展开。
-  const selectedLibrary = scope.kind === "library" ? scope.libraryId : null;
+  const selectedLibrary = scope.kind === "all" ? null : scope.libraryId;
   const [opened, setOpened] = useState(() => ({
     for: selectedLibrary,
     ids: new Set(selectedLibrary ? [selectedLibrary] : []),
@@ -158,7 +159,7 @@ export function WorkspacePane({
     unregisterLibrary(library.id).then(
       () => {
         const current = latestScope.current;
-        if (current.kind === "library" && current.libraryId === library.id) onScope({ kind: "all" });
+        if (current.kind !== "all" && current.libraryId === library.id) onScope({ kind: "all" });
         onRemoved?.(library.id);
         if (!unavailable && onRestore) offerUndoRemoval(toast, library, onRestore, (message) => onMessage?.(message));
       },
@@ -185,7 +186,8 @@ export function WorkspacePane({
       []);
   const connected = providers.filter((p) => !p.registration.unavailable && p.sidebar);
   const selected =
-    scope.kind === "library" ? providers.find((p) => p.registration.library.id === scope.libraryId) : undefined;
+    scope.kind === "all" ? undefined : providers.find((p) => p.registration.library.id === scope.libraryId);
+  const smartName = useSmartFolderName(scope);
   const local = scope.kind === "library" ? scope.scope : null;
   const isFolder = local?.kind === "folder" || local?.kind === "folderTree";
   const path = isFolder && selected?.sidebar ? folderPath(selected.sidebar.folders, local.id) : null;
@@ -197,13 +199,15 @@ export function WorkspacePane({
             library: selected.registration.library.name,
             place: selected.registration.unavailable
               ? t("scope.offline")
-              : isFolder
-                ? (path?.join(" / ") ?? (forest ? t("scope.folderGone") : t("scope.loadingFolders")))
-                : local?.kind === "trash"
-                  ? t("scope.trash")
-                  : local?.kind === "unassigned"
-                    ? t("scope.unassigned")
-                    : t("scope.allImages"),
+              : scope.kind === "smartFolder"
+                ? (smartName ?? t("scope.loadingFolders"))
+                : isFolder
+                  ? (path?.join(" / ") ?? (forest ? t("scope.folderGone") : t("scope.loadingFolders")))
+                  : local?.kind === "trash"
+                    ? t("scope.trash")
+                    : local?.kind === "unassigned"
+                      ? t("scope.unassigned")
+                      : t("scope.allImages"),
           })
         : forest
           ? t("scope.libraryGone")
@@ -292,12 +296,12 @@ export function WorkspacePane({
         {children}
       </div>
       <div className="side-foot">
-        {scope.kind === "library" ? (
+        {scope.kind !== "all" ? (
           selected && (
             <TrashRow
               label={selected.registration.library.name}
               count={selected.sidebar?.trash}
-              current={scope.scope.kind === "trash"}
+              current={scope.kind === "library" && scope.scope.kind === "trash"}
               disabled={!selected.sidebar}
               onClick={() => onScope(trashOf(selected.registration.library.id))}
               menu={emptyItem(selected, t("trash.empty"))}

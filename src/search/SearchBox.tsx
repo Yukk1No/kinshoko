@@ -16,6 +16,7 @@ import { tagOption } from "./tagOptions";
 import { chipsThatFit, SUMMARY_WIDTH } from "./fitChips";
 import { RatingName, ratingName, tagName } from "./tagLabel";
 import { TermView } from "./TermView";
+import { isScopeTerm, ScopeTermName } from "./ScopeTermName";
 import { Menu, MenuItem, MenuLabel, MenuPopup } from "../ui/Menu";
 import { useUiLang } from "../i18n";
 import { lensKey, useCandidates, useRatingCandidates, type Lens } from "./useCandidates";
@@ -279,7 +280,9 @@ export const SearchBox = memo(function SearchBox({
                   <span className="sr-only">{t("orSpoken")}</span>
                 </span>
               )}
-              {term ? (
+              {term && isScopeTerm(term) ? (
+                <ScopeTermName term={term} input={input} safe={safe} />
+              ) : term ? (
                 <TermView
                   term={term}
                   showSource={showSource}

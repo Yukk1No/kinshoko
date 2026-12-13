@@ -1,4 +1,4 @@
-import { useEffect, useState, type DragEvent } from "react";
+import { use, useEffect, useState, type DragEvent } from "react";
 import { useReducedMotion } from "../ui/reducedMotion";
 import { Name } from "../ui/Name";
 import { ChevronDown, ChevronRight, MoreHorizontal } from "kubai-icons-react/line";
@@ -15,6 +15,9 @@ import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { Tip } from "../ui/Tip";
 import { NameInput } from "../ui/NameInput";
 import { renameLibrary } from "../ipc";
+import { SMART_FOLDERS_VISIBLE } from "../state/smartFolders";
+import { SmartFolderContext } from "../workspace/useSmartFolders";
+import { SmartFolderGroup } from "./SmartFolderGroup";
 
 // 侧栏里的一个图库区段（标题、右键菜单、目录树），原样从 WorkspacePane.tsx 移出。
 
@@ -64,7 +67,10 @@ export function ProviderSection({
   } = provider;
   const unavailable = offline ? describeCommandError(offline) : null;
   const available = !unavailable && Boolean(sidebar);
-  const expanded = available && (openIds.has(library.id) || sprung === library.id);
+  const smart = use(SmartFolderContext);
+  // 存为智能文件夹时名字框在这个托盘里：托盘先展开。
+  const drafting = smart?.draft?.libraryId === library.id;
+  const expanded = available && (openIds.has(library.id) || sprung === library.id || drafting);
   const folding = useFoldingTray(expanded);
   // 图库改名与文件夹相同：菜单、双击或 F2 把标题换成名字框；只改显示的名字，图库文件夹不动。
   const [renaming, setRenaming] = useState(false);
@@ -82,6 +88,7 @@ export function ProviderSection({
         toggle(library.id, true);
         setCreatingIn(library.id);
       }}
+      onNewSmartFolder={SMART_FOLDERS_VISIBLE && smart ? () => smart.startNew(library.id) : undefined}
       onRename={() => setRenaming(true)}
       onReveal={() => reveal(library.id)}
       onExport={() => exportLibrary(library.id, library.name)}
@@ -213,6 +220,13 @@ export function ProviderSection({
                     : next,
               })
             }
+            onError={onError}
+          />
+          <SmartFolderGroup
+            libraryId={library.id}
+            libraryName={library.name}
+            scope={scope}
+            onScope={onScope}
             onError={onError}
           />
         </div>

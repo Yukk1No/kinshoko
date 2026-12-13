@@ -9,6 +9,13 @@ export default {
   results: "查找结果",
   resultCount_other: "{{count, number}} 张",
   copyOneOnly: "一次只能复制一张",
+  /** 查找框里的智能文件夹（docs/design/smart-folders.md 第 5 节）。 */
+  smartFolders: {
+    saveAs: "存为智能文件夹",
+    editing: "编辑{{name}}的条件",
+    save: "保存",
+    cancel: "取消",
+  },
   empty: {
     importFiles: "导入图片",
     importFolder: "导入文件夹",

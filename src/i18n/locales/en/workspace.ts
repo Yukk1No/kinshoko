@@ -12,6 +12,12 @@ const workspace: Translation<typeof zh> = {
   resultCount_one: "{{count, number}} image",
   resultCount_other: "{{count, number}} images",
   copyOneOnly: "Copies one image at a time",
+  smartFolders: {
+    saveAs: "Save as smart folder",
+    editing: "Editing conditions of {{name}}",
+    save: "Save",
+    cancel: "Cancel",
+  },
   empty: {
     importFiles: "Import images",
     importFolder: "Import a folder",
