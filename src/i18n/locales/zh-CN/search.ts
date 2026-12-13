@@ -33,6 +33,18 @@ export default {
   alsoTags: "也匹配标签：{{tags}}",
   alsoRatings: "也匹配分级：{{ratings}}",
   listSeparator: "、",
+  /** 智能文件夹带进查找框的几种项（docs/design/smart-folders.md 4.2）。 */
+  scopeTerms: {
+    group: "分组：{{name}}",
+    groupUnnamed: "已删除的分组",
+    folder: "文件夹：{{name}}",
+    missingFolder: "已删除的文件夹",
+    sourceLink: "来源链接含“{{text}}”",
+    collectedWithin_other: "最近 {{count, number}} 天收进",
+    collectedAfter: "{{after}} 起收进",
+    collectedBefore: "{{before}} 前收进",
+    collectedBetween: "{{after}} 至 {{before}} 收进",
+  },
   exact: "精确查找",
   similar: {
     or: "或相近：",

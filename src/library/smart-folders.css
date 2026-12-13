@@ -1,0 +1,50 @@
+/* 智能文件夹（docs/design/smart-folders.md 第 5 节）：托盘里文件夹树下面单独一组，行与文件夹行相同。
+   这一组自己是一道凹槽，和文件夹树那道之间留一点空，不加组名。 */
+
+.lib-group nav.sidebar.smart-folders {
+  margin-top: 6px;
+}
+
+.smart-folder-row .smart-folder-warn {
+  margin-left: 4px;
+}
+
+/* 查找框尾部的张数兼作“存为智能文件夹”的菜单：样子不变。张数是状态播报，不放进按钮里，
+   按钮垫在它下面，张数不接指针，点它就点到按钮；指针移上去时像图标按钮那样有底色。 */
+.search-extras .result-count-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.search-extras .result-count-wrap > .result-count {
+  position: relative;
+  pointer-events: none;
+}
+
+.search-extras .result-count-menu {
+  position: absolute;
+  inset: -3px 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--t-fast);
+}
+
+.search-extras .result-count-menu:is(:hover, [data-popup-open]) {
+  background: var(--hover);
+}
+
+.search-extras .result-count-wrap:has(.result-count-menu:is(:hover, [data-popup-open])) > .result-count {
+  color: var(--ink);
+}
+
+/* 编辑条件时查找框旁的“取消”“保存”。 */
+.smart-folder-edit {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}

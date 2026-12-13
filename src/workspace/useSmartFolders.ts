@@ -1,0 +1,238 @@
+import { createContext, useRef, useState, type SetStateAction } from "react";
+import type { ConditionInput } from "../bindings/ConditionInput";
+import type { SearchInput } from "../bindings/SearchInput";
+import type { SmartFolder } from "../bindings/SmartFolder";
+import type { WorkspaceScope } from "../bindings/WorkspaceScope";
+import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
+import { createSmartFolder, updateSmartFolderQuery } from "../ipc/smartFolders";
+import { refreshSmartFolders, SMART_FOLDERS_VISIBLE } from "../state/smartFolders";
+
+/** 侧栏里等着输入名字的新智能文件夹：放在哪个图库、哪个上级下，存什么条件。 */
+export type SmartFolderDraft = { libraryId: string; parent: string | null; query: SearchInput };
+
+/** 正在查找框里改条件的智能文件夹；`view` 是改条件时墙上看的范围（它的上级）。 */
+export type SmartFolderEditing = { libraryId: string; id: string; name: string; view: string };
+
+/** 能存进的图库：存为智能文件夹时可选的去处。 */
+export type SmartFolderTarget = { libraryId: string; name: string };
+
+export type SmartFolderActions = {
+  /** 这一页查询用的安全模式视角，侧栏的张数按它读。 */
+  safe: boolean;
+  draft: SmartFolderDraft | null;
+  /** 侧栏的名字框输完（null 为放弃）。 */
+  finishDraft: (name: string | null) => void;
+  /** 侧栏图库菜单的“新建智能文件夹”：只把光标放进查找框。 */
+  startNew: (libraryId: string) => void;
+  open: (libraryId: string, id: string) => void;
+  /** 右键“编辑条件”：条件放进查找框，墙上看它的上级。 */
+  edit: (folder: SmartFolder, libraryId: string) => void;
+  editing: SmartFolderEditing | null;
+  /** 侧栏删掉了这些智能文件夹：正在编辑（或正在保存）的是其中之一时，这次编辑放下。 */
+  forget: (libraryId: string, ids: string[]) => void;
+};
+
+/** 顶栏用的两样：“存为智能文件夹”的去处，与编辑条件时的“保存”“取消”。 */
+export type SmartFolderTopbar = {
+  save: { here: SmartFolderTarget | null; targets: SmartFolderTarget[]; saveAs: (libraryId: string) => void } | null;
+  editing: { name: string; canSave: boolean; save: () => void; cancel: () => void } | null;
+};
+
+export const SmartFolderContext = createContext<SmartFolderActions | null>(null);
+
+const empty = (search: SearchInput): SearchInput => ({ conditions: [], exact: search.exact });
+
+/** 在某个文件夹里查找后存为：这个文件夹（连同子文件夹）也算一个条件，存下的就是墙上看到的这些图。 */
+function folderCondition(scope: WorkspaceScope): ConditionInput[] {
+  if (scope.kind !== "library" || (scope.scope.kind !== "folder" && scope.scope.kind !== "folderTree")) return [];
+  return [{ any: [{ kind: "folder", id: scope.scope.id }], negate: false }];
+}
+
+/**
+ * 智能文件夹的新建与编辑（docs/design/smart-folders.md 第 5 节，Q113、Q114）：条件只在查找框里编。
+ * 打开智能文件夹时查找框空着，墙由浏览范围筛；改条件时墙退到它的上级，查找框里的就是它的全部条件。
+ */
+export function useSmartFolders({
+  safe,
+  search,
+  changeSearch,
+  workspaceScope,
+  enterScope,
+  status,
+  onOpenBrowse,
+  onError,
+  root,
+}: {
+  safe: boolean;
+  search: SearchInput;
+  changeSearch: (next: SetStateAction<SearchInput>, folderLibrary?: string) => void;
+  workspaceScope: WorkspaceScope;
+  /** 与在侧栏点一行相同：放下跳转、换范围、收回浮起的侧栏。 */
+  enterScope: (scope: WorkspaceScope) => void;
+  status: WorkspaceStatus | null;
+  onOpenBrowse: () => void;
+  onError: (error: unknown) => void;
+  /** 这一页的外壳：在里面找顶栏的查找框。 */
+  root: HTMLElement | null;
+}) {
+  const [draft, setDraft] = useState<SmartFolderDraft | null>(null);
+  const [editing, setEditing] = useState<SmartFolderEditing | null>(null);
+  const scopeKey = JSON.stringify(workspaceScope);
+  /** 每次开始编辑条件加一：保存回来时据此知道画师有没有又开始编辑别的。 */
+  const session = useRef(0);
+  const viewNow = useRef(scopeKey);
+  viewNow.current = scopeKey;
+  /** 删除回来时看的是那时的编辑，不是点删除那一刻的。 */
+  const editingNow = useRef(editing);
+  editingNow.current = editing;
+  /** 点了“保存”、还没回来的那次编辑。 */
+  const saving = useRef<SmartFolderEditing | null>(null);
+  // 改条件时画师在侧栏点了别处：这次编辑放下，不回到原来的智能文件夹。
+  if (editing && editing.view !== scopeKey) setEditing(null);
+
+  const go = enterScope;
+  const focusSearch = () =>
+    requestAnimationFrame(() => {
+      (root ?? document).querySelector<HTMLElement>(".topbar .search-field input")?.focus();
+    });
+
+  /** 能存进的图库（已连接的），按登记顺序。 */
+  const targets: SmartFolderTarget[] =
+    status?.libraries.filter((r) => !r.unavailable).map((r) => ({ libraryId: r.library.id, name: r.library.name })) ??
+    [];
+
+  /** 查找框的条件存进哪里：在图库里时就是这个图库，在智能文件夹里时建成它的下级；全部图片里要画师挑图库。 */
+  const here: SmartFolderTarget | null =
+    workspaceScope.kind === "all"
+      ? targets.length === 1
+        ? targets[0]
+        : null
+      : (targets.find((t) => t.libraryId === workspaceScope.libraryId) ?? null);
+  // 回收站与未归类没有对应的条件，存下来会变成别的范围：这两处不能存。
+  const unsaveable =
+    workspaceScope.kind === "library" &&
+    (workspaceScope.scope.kind === "trash" || workspaceScope.scope.kind === "unassigned");
+  const canSave = !editing && search.conditions.length > 0 && !unsaveable;
+
+  const saveAs = (libraryId: string) => {
+    if (!canSave) return;
+    const inSameLibrary = workspaceScope.kind !== "all" && workspaceScope.libraryId === libraryId;
+    const parent = inSameLibrary && workspaceScope.kind === "smartFolder" ? workspaceScope.id : null;
+    const extra = inSameLibrary ? folderCondition(workspaceScope) : [];
+    // 名字框在侧栏的托盘里：侧栏收着或在别的面板时先打开。
+    onOpenBrowse();
+    setDraft({ libraryId, parent, query: { ...search, conditions: [...extra, ...search.conditions] } });
+  };
+
+  const finishDraft = (name: string | null) => {
+    const pending = draft;
+    setDraft(null);
+    if (!pending || !name) return;
+    const mine = session.current;
+    const from = viewNow.current;
+    createSmartFolder(pending.libraryId, name, pending.parent, pending.query).then(
+      (id) => {
+        refreshSmartFolders(pending.libraryId);
+        // 建好还在路上时画师开始编辑条件或换了范围：它照样出现在侧栏，但不清那边的查找框、不拉过去。
+        if (session.current !== mine || viewNow.current !== from) return;
+        // 打开新建的智能文件夹；条件已经存进去了，查找框空出来（Q114）。
+        changeSearch(empty);
+        go({ kind: "smartFolder", libraryId: pending.libraryId, id });
+      },
+      (e) => onError(e),
+    );
+  };
+
+  const startNew = (libraryId: string) => {
+    onOpenBrowse();
+    // 正在改别的智能文件夹的条件：那次编辑放下，查找框空出来给新的条件。
+    if (editing) {
+      setEditing(null);
+      changeSearch(empty);
+    }
+    // 在别处，或在这个图库的回收站、未归类（那里不能存）：先进这个图库的全部。
+    if (workspaceScope.kind === "all" || workspaceScope.libraryId !== libraryId || unsaveable)
+      go({ kind: "library", libraryId, scope: { kind: "all" } });
+    focusSearch();
+  };
+
+  const edit = (folder: SmartFolder, libraryId: string) => {
+    session.current += 1;
+    onOpenBrowse();
+    setDraft(null);
+    const view: WorkspaceScope = folder.parentId
+      ? { kind: "smartFolder", libraryId, id: folder.parentId }
+      : { kind: "library", libraryId, scope: { kind: "all" } };
+    changeSearch(folder.query, libraryId);
+    go(view);
+    setEditing({ libraryId, id: folder.id, name: folder.name, view: JSON.stringify(view) });
+    focusSearch();
+  };
+
+  const finishEdit = (save: boolean) => {
+    const current = editing;
+    if (!current) return;
+    const mine = session.current;
+    setEditing(null);
+    const back = () => {
+      changeSearch(empty);
+      go({ kind: "smartFolder", libraryId: current.libraryId, id: current.id });
+    };
+    if (!save) return back();
+    saving.current = current;
+    const done = () => {
+      if (saving.current === current) saving.current = null;
+    };
+    updateSmartFolderQuery(current.libraryId, current.id, search).then(
+      () => {
+        done();
+        refreshSmartFolders(current.libraryId);
+        // 保存还在路上时画师又开始改别的、或换了范围：不把那边的查找框清掉，也不拉回来。
+        if (session.current === mine && viewNow.current === current.view) back();
+      },
+      (e) => {
+        done();
+        // 没存上：还在原处时留在编辑里，条件不丢。
+        if (session.current === mine && viewNow.current === current.view) setEditing(current);
+        onError(e);
+      },
+    );
+  };
+
+  const forget = (libraryId: string, ids: string[]) => {
+    const gone = (e: SmartFolderEditing | null) => e?.libraryId === libraryId && ids.includes(e.id);
+    // 保存还在路上：没存上时也不再回到编辑里。
+    if (gone(saving.current)) {
+      session.current += 1;
+      saving.current = null;
+    }
+    // 编辑的那个没了：取消会去一个不存在的地方，保存也存不进去，所以放下，查找框空出来，墙留在原处。
+    if (gone(editingNow.current)) {
+      session.current += 1;
+      setEditing(null);
+      changeSearch(empty);
+    }
+  };
+
+  // 挡板关着时什么都不交出去：侧栏与顶栏和现在一样，顶栏的 memo 也不因每次新建的对象重画。
+  if (!SMART_FOLDERS_VISIBLE) return { actions: null, topbar: undefined };
+  // 主动点一行时清空查找。编辑时内部转到上级走 go，保留要修改的条件。
+  const open = (libraryId: string, id: string) => {
+    session.current += 1;
+    setEditing(null);
+    changeSearch(empty);
+    go({ kind: "smartFolder", libraryId, id });
+  };
+  const actions: SmartFolderActions = { open, safe, draft, finishDraft, startNew, edit, editing, forget };
+  const topbar: SmartFolderTopbar = {
+    /** 查找框有条件时“存为智能文件夹”去哪里；`here` 为空时要从 `targets` 里挑。 */
+    save: canSave ? { here, targets, saveAs } : null,
+    editing: editing && {
+      name: editing.name,
+      canSave: search.conditions.length > 0,
+      save: () => finishEdit(true),
+      cancel: () => finishEdit(false),
+    },
+  };
+  return { actions, topbar };
+}

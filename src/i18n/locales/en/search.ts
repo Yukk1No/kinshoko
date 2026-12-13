@@ -34,6 +34,18 @@ const search: Translation<typeof zh> = {
   alsoTags: "Also matches tags: {{tags}}",
   alsoRatings: "Also matches ratings: {{ratings}}",
   listSeparator: ", ",
+  scopeTerms: {
+    group: "Group: {{name}}",
+    groupUnnamed: "Deleted group",
+    folder: "Folder: {{name}}",
+    missingFolder: "Deleted folder",
+    sourceLink: "Source link contains “{{text}}”",
+    collectedWithin_one: "Added in the last day",
+    collectedWithin_other: "Added in the last {{count, number}} days",
+    collectedAfter: "Added from {{after}}",
+    collectedBefore: "Added before {{before}}",
+    collectedBetween: "Added {{after}} to {{before}}",
+  },
   exact: "Exact search",
   similar: {
     or: "or similar: ",

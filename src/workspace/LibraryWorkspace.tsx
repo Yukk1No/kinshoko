@@ -15,7 +15,7 @@ import { useToast } from "../ui/Toast";
 import { scopeKey, Wall, type WallHandle, type BrowserCard } from "../wall/Wall";
 import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
 import { FrozenContext } from "./frozenConsumers";
-import { useWallChoice, useCurrentChoice } from "./useWallChoice";
+import { useActionGate, useWallChoice, useCurrentChoice } from "./useWallChoice";
 import { WallFloats } from "../wall/WallFloats";
 import { WallMenu } from "../wall/WallMenu";
 import { SelectionActionGate } from "../wall/SelectionActionGate";
@@ -28,6 +28,7 @@ import { useCardRequest, useReferenceRequest } from "./useReferenceRequest";
 import { useSearchTree } from "./useSearchTree";
 import { useWorkspaceError } from "./useWorkspaceError";
 import { useShowUnfinishedTagging } from "./useShowUnfinishedTagging";
+import { useSmartFolders } from "./useSmartFolders";
 import { useViewerStep } from "./useViewerStep";
 import { WorkspaceInspector } from "./WorkspaceInspector";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
@@ -172,17 +173,10 @@ export function LibraryWorkspace({
     invalidate,
   });
 
-  const actionGate = useMemo(
-    () => ({
-      canAct: canActOnSelection,
-      view: JSON.stringify([workspaceScope, search, safe, safeModeScope, stacking.on, hidden, section]),
-    }),
-    [canActOnSelection, workspaceScope, search, safe, safeModeScope, stacking.on, hidden, section],
-  );
-  // A library write can change visible references while the artist's selection stays the same.
-  const gateWithRevision = useMemo(
-    () => ({ ...actionGate, previewRevision: JSON.stringify([status?.revision, reloadKey]) }),
-    [actionGate, status?.revision, reloadKey],
+  const { actionGate, gateWithRevision } = useActionGate(
+    canActOnSelection,
+    [workspaceScope, search, safe, safeModeScope, stacking.on, hidden, section],
+    [status?.revision, reloadKey],
   );
   const { selectionIsCurrent, clearCurrentSelection } = useCurrentChoice(choice, actionGate);
 
@@ -251,6 +245,25 @@ export function LibraryWorkspace({
     status,
   });
 
+  const enterScope: typeof setWorkspaceScope = (next) => {
+    folderJump.cancel();
+    // 查看中在左栏换范围：离开查看器，进入新的范围（#179）。
+    setWorkspaceScope(next);
+    invalidate({ kind: "scopeChanged" });
+    if (panes.floating) onPaneOpen(false);
+  };
+  const smartFolders = useSmartFolders({
+    safe,
+    search,
+    changeSearch,
+    workspaceScope,
+    enterScope,
+    status,
+    onOpenBrowse,
+    onError,
+    root: appBody,
+  });
+
   // 图片墙的右键菜单与卡片快捷键（#102）。
   const {
     actions: wallActions,
@@ -311,13 +324,8 @@ export function LibraryWorkspace({
             onLibraryRemoved={onLibraryRemoved}
             onLibraryRestore={onLibraryRestore}
             capture={{ request: captureRequest, onRequestHandled: onCaptureRequestHandled, onOpenReference, preview }}
-            onScope={(next) => {
-              folderJump.cancel();
-              // 查看中在左栏换范围：离开查看器，进入新的范围（#179）。
-              setWorkspaceScope(next);
-              invalidate({ kind: "scopeChanged" });
-              if (panes.floating) onPaneOpen(false);
-            }}
+            onScope={enterScope}
+            smartFolders={smartFolders.actions}
           />
           <main className="app-main main">
             <WorkspaceTopbar
@@ -340,6 +348,7 @@ export function LibraryWorkspace({
               onOpenBrowse={onOpenBrowse}
               inspectorOpen={inspectorOpen}
               toggleInspector={previewing ? undefined : toggleInspector}
+              smartFolders={smartFolders.topbar}
             />
             {/* 图片墙所在的区域：查看器盖在这里（#179），左栏、顶栏与详情侧栏照常可用。 */}
             <div className="wall-host" ref={attach} tabIndex={-1}>

@@ -6,6 +6,7 @@ import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { CaptureHistoryPanel } from "../desktop/CaptureHistoryPanel";
 import { DeskNewGroupButton, ReferenceGroups } from "../desktop/DeskGroupsPanel";
 import { WorkspacePane } from "../library/WorkspacePane";
+import { SmartFolderContext, type SmartFolderActions } from "./useSmartFolders";
 import { useFloatEscape } from "../shell/paneFit";
 import type { Section } from "../shell/Rail";
 import { SideSheet } from "../shell/WindowSheets";
@@ -30,6 +31,7 @@ export function WorkspaceSidebar({
   onLibraryRestore,
   onScope,
   capture,
+  smartFolders = null,
 }: {
   section: Section;
   paneOpen: boolean;
@@ -50,6 +52,8 @@ export function WorkspaceSidebar({
   onLibraryRestore?: (root: string) => Promise<void>;
   onScope: (next: WorkspaceScope) => void;
   capture?: ComponentProps<typeof CaptureHistoryPanel>;
+  /** 智能文件夹的新建与编辑（挡板关着时为 null）。 */
+  smartFolders?: SmartFolderActions | null;
 }) {
   useFloatEscape(!!floating, onPaneToggle);
   const libInPane = paneOpen && section === "browse";
@@ -83,18 +87,20 @@ export function WorkspaceSidebar({
         </Tip>
       </header>
       <div className="pane-body" hidden={section !== "browse"}>
-        <WorkspacePane
-          status={status}
-          scope={workspaceScope}
-          safeMode={safe}
-          reloadKey={reloadKey}
-          onError={onError}
-          onMessage={onMessage}
-          onRecheck={recheck}
-          onRemoved={onLibraryRemoved}
-          onRestore={onLibraryRestore}
-          onScope={onScope}
-        ></WorkspacePane>
+        <SmartFolderContext value={smartFolders}>
+          <WorkspacePane
+            status={status}
+            scope={workspaceScope}
+            safeMode={safe}
+            reloadKey={reloadKey}
+            onError={onError}
+            onMessage={onMessage}
+            onRecheck={recheck}
+            onRemoved={onLibraryRemoved}
+            onRestore={onLibraryRestore}
+            onScope={onScope}
+          ></WorkspacePane>
+        </SmartFolderContext>
       </div>
       {section === "groups" && <ReferenceGroups />}
       {section === "captures" && <CaptureHistoryPanel {...capture} />}

@@ -69,6 +69,7 @@ const library: Translation<typeof zh> = {
   },
   libraryMenu: {
     newFolder: "New folder",
+    newSmartFolder: "New smart folder",
     rename: "Rename",
     reveal: "Show in File Explorer",
     export: "Export library…",
@@ -127,6 +128,16 @@ const library: Translation<typeof zh> = {
     movedInto: "Moved {{name}} into {{parent}}, position {{place}}",
     movedTop: "Moved {{name}} to the top level, position {{place}}",
     delete: "Delete folder",
+  },
+  smartFolders: {
+    tree: "Smart folders",
+    treeOf: "Smart folders in {{name}}",
+    newName: "Smart folder name",
+    name: "Smart folder name",
+    editQuery: "Edit conditions",
+    delete: "Delete smart folder",
+    deleted: "Smart folder deleted",
+    broken: "A tag or folder in its conditions no longer exists",
   },
   deleteFolder: {
     done: "Folder deleted",

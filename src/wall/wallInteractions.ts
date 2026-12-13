@@ -16,7 +16,7 @@ export function buildLibraryDragPayload(
 ) {
   const draggedPages = pagesOf(dragged);
   const sourceIds =
-    workspaceScope?.kind === "library"
+    workspaceScope && workspaceScope.kind !== "all"
       ? draggedPages.flatMap(
           (c) =>
             c.sources

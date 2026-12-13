@@ -23,9 +23,16 @@ export function resolvedTerm(condition: Condition, term: TermInput): Term | unde
         return t.kind === "taggingUnfinished";
       case "group":
       case "folder":
+        return t.kind === term.kind && t.id === term.id;
       case "sourceLink":
+        return t.kind === "sourceLink" && t.text === term.text;
       case "collected":
-        return false;
+        // “最近几天”解析成以现在为准的下界（与保存的下界取晚的），上界照原样；定好的日期范围按上下界对上。
+        return (
+          t.kind === "collected" &&
+          t.before === term.before &&
+          (term.withinDays !== undefined ? t.after !== undefined : t.after === term.after)
+        );
     }
   });
 }

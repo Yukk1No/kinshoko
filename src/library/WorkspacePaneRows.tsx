@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Export, FolderOpen, FolderPlus, ListX, Pencil, RotateCw, Trash } from "kubai-icons-react/line";
+import { Export, FolderOpen, FolderPlus, FolderSearch, ListX, Pencil, RotateCw, Trash } from "kubai-icons-react/line";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useTranslation } from "react-i18next";
 import { FluidList, FluidRow } from "../ui/FluidList";
@@ -25,6 +25,7 @@ export function folderPath(nodes: FolderNode[], id: string, parent: string[] = [
 export function LibraryMenuItems({
   provider,
   onNewFolder,
+  onNewSmartFolder,
   onRename,
   onReveal,
   onExport,
@@ -33,6 +34,8 @@ export function LibraryMenuItems({
 }: {
   provider: WorkspaceDirectory;
   onNewFolder: () => void;
+  /** 只在智能文件夹的挡板打开时给出（docs/design/smart-folders.md 第 9 节）。 */
+  onNewSmartFolder?: () => void;
   onRename: () => void;
   onReveal: () => void;
   onExport: () => void;
@@ -49,6 +52,15 @@ export function LibraryMenuItems({
       >
         {t("newFolder")}
       </MenuItem>
+      {onNewSmartFolder && (
+        <MenuItem
+          icon={<FolderSearch size={14} trigger="parent" strokeWidth={1.75} />}
+          disabled={!provider.sidebar || Boolean(provider.registration.unavailable)}
+          onClick={onNewSmartFolder}
+        >
+          {t("newSmartFolder")}
+        </MenuItem>
+      )}
       <MenuItem
         icon={<Pencil size={14} trigger="parent" strokeWidth={1.75} />}
         kbd="F2"

@@ -105,7 +105,7 @@ export function useWorkspaceInspector({
         : [];
   const soleLibrary = selectedCards[0]?.sources?.length === 1 ? selectedCards[0].sources[0].libraryId : null;
   const selectionLibrary =
-    workspaceScope.kind === "library"
+    workspaceScope.kind !== "all"
       ? workspaceScope.libraryId
       : frozen
         ? frozen.soleLibrary
