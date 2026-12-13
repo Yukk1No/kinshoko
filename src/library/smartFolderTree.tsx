@@ -188,6 +188,22 @@ export type SmartTree = ReturnType<typeof useSmartFolderTree>;
  * 树里智能文件夹那几行的挪动与“存后展开”：拖动的转接（拖动跨好几帧，调用时用最新的树）、Alt + 方向键，
  * 以及刚存好的那个——沿路折起的先展开，再滚到那一行、焦点放上去。
  */
+/** 新行所在的分支（或收着的托盘）刚展开时高度从 0 长开，滚的那一下还够不到它：在这段时间里每长完一层再滚一次。 */
+const GROWTH_MS = 1000;
+
+function followGrowth(row: HTMLElement) {
+  const stop = new AbortController();
+  row.ownerDocument.addEventListener(
+    "transitionend",
+    (event) => {
+      if (event.propertyName === "height" && event.target instanceof Element && event.target.contains(row))
+        row.scrollIntoView({ block: "nearest" });
+    },
+    { signal: stop.signal },
+  );
+  setTimeout(() => stop.abort(), GROWTH_MS);
+}
+
 export function useSmartRows(
   tree: SmartTree,
   forest: MixedNode[],
@@ -221,6 +237,7 @@ export function useSmartRows(
     if (!row) return;
     row.focus({ preventScroll: true });
     row.scrollIntoView({ block: "nearest" });
+    followGrowth(row);
     tree.revealed();
   });
   /** Alt + 方向键挪智能文件夹；是挪动的按键时返回 true。 */
