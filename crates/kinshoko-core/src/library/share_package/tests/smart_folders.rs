@@ -395,4 +395,18 @@ fn a_version_without_smart_folders_skips_the_section() {
         .unwrap()
         .is_none()
     );
+    // 同一段版本里读不懂的条件项（以后的查找框可能加）也只跳过这一段。
+    let unknown_term = serde_json::json!({
+        "version": 1,
+        "tags": [],
+        "folders": [{
+            "id": "a", "name": "以后", "parentId": null, "ord": 0,
+            "query": {"conditions": [{"any": [{"kind": "colour", "hex": "#fff"}]}]}
+        }]
+    });
+    assert!(
+        super::super::smart_folders::parse(&unknown_term, &[])
+            .unwrap()
+            .is_none()
+    );
 }

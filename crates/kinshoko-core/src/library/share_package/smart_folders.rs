@@ -116,8 +116,14 @@ pub(super) fn export(
     if kept.is_empty() {
         return Ok(None);
     }
-    // 定义先取包里图片标签用的那份，同一个 id 在包里只有一种定义；再取应用的统一标签目录，
+    // 定义先取包里图片上同一个本库标签用的那份，导入后智能文件夹与图落到同一个标签；
+    // 再按 id 取图片标签用的定义，同一个 id 在包里只有一种定义；然后取应用的统一标签目录，
     // 最后取本库记下的定义。
+    let image_tags: HashMap<&str, &PortableTagDefinition> = images
+        .iter()
+        .flat_map(|image| &image.snapshot.tags)
+        .filter_map(|tag| Some((tag.local_tag_id.as_deref()?, tag.definition.as_ref()?)))
+        .collect();
     let image_definitions: HashMap<&str, &PortableTagDefinition> = images
         .iter()
         .flat_map(|image| &image.snapshot.tags)
@@ -151,8 +157,11 @@ pub(super) fn export(
                 }
                 match bound_definition(conn, id)? {
                     Some(bound) => {
-                        let definition = definition_of(&bound.id.clone(), Some(bound))
-                            .expect("a fallback definition is present");
+                        let definition = match image_tags.get(id.as_str()) {
+                            Some(definition) => (*definition).clone(),
+                            None => definition_of(&bound.id.clone(), Some(bound))
+                                .expect("a fallback definition is present"),
+                        };
                         id.clone_from(&definition.id);
                         tags.entry(definition.id.clone()).or_insert(definition);
                     }
@@ -205,7 +214,8 @@ pub(super) fn export(
     .map_err(Error::SmartFolderQuery)
 }
 
-/// 读包里的这一段并核对结构。段版本比这个程序新时是 `None`：照 ADR-0021 跳过。
+/// 读包里的这一段并核对结构。段版本比这个程序新，或内容读不懂（例如以后的条件项），
+/// 都是 `None`：照 ADR-0021 跳过这一段，图照常导入。
 // 不上界面：detail 只进日志，界面只显示「图库文件已损坏」
 pub(super) fn parse(
     value: &serde_json::Value,
@@ -221,8 +231,9 @@ pub(super) fn parse(
     if version == 0 {
         return Err(damaged("smartFolders: 段版本无效"));
     }
-    let section: SharedSmartFolders =
-        serde_json::from_value(value.clone()).map_err(|e| damaged(format!("smartFolders: {e}")))?;
+    let Ok(section) = serde_json::from_value::<SharedSmartFolders>(value.clone()) else {
+        return Ok(None);
+    };
     let mut tags = BTreeSet::new();
     for definition in &section.tags {
         definition
