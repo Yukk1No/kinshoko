@@ -59,6 +59,28 @@ async function saveAs(fake: SmartApp, name: string, pick?: (items: HTMLElement[]
 const hand = textQuery("手").conditions[0];
 
 describe("存为智能文件夹", () => {
+  it("建好还在路上时开始编辑别的：回来以后不清那边的查找框，也不拉过去", async () => {
+    const fake = smartApp();
+    const slow = deferred<string>();
+    fake.on("create_smart_folder", () => slow.promise);
+    render(<App />);
+    await openL1();
+    await type("手");
+    await waitFor(() => expect(boxConditions(fake)).toHaveLength(1));
+    fireEvent.click(await saveMenu());
+    fireEvent.click(await screen.findByRole("menuitem", { name: "存为智能文件夹" }));
+    const field = await screen.findByRole("textbox", { name: "智能文件夹名称" });
+    fireEvent.change(field, { target: { value: "手部" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(fake.calls("create_smart_folder")).toHaveLength(1));
+    fireEvent.click(await menuItem(await smartRow("坏引用"), "编辑条件"));
+    await screen.findByRole("group", { name: "编辑坏引用的条件" });
+    await act(async () => slow.resolve("SF9"));
+    await waitFor(() => expect(fake.calls("smart_folders").length).toBeGreaterThan(1));
+    expect(screen.getByRole("group", { name: "编辑坏引用的条件" })).toBeTruthy();
+    expect(chips()).toEqual(["“旧”"]);
+  });
+
   it("没有查找条件时张数和菜单都不出现", async () => {
     smartApp();
     render(<App />);

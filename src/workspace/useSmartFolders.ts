@@ -120,9 +120,13 @@ export function useSmartFolders({
     const pending = draft;
     setDraft(null);
     if (!pending || !name) return;
+    const mine = session.current;
+    const from = viewNow.current;
     createSmartFolder(pending.libraryId, name, pending.parent, pending.query).then(
       (id) => {
         refreshSmartFolders(pending.libraryId);
+        // 建好还在路上时画师开始编辑条件或换了范围：它照样出现在侧栏，但不清那边的查找框、不拉过去。
+        if (session.current !== mine || viewNow.current !== from) return;
         // 打开新建的智能文件夹；条件已经存进去了，查找框空出来（Q114）。
         changeSearch(empty);
         go({ kind: "smartFolder", libraryId: pending.libraryId, id });
