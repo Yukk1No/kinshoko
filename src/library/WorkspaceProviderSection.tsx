@@ -17,7 +17,6 @@ import { NameInput } from "../ui/NameInput";
 import { renameLibrary } from "../ipc";
 import { SMART_FOLDERS_VISIBLE } from "../state/smartFolders";
 import { SmartFolderContext } from "../workspace/useSmartFolders";
-import { SmartFolderGroup } from "./SmartFolderGroup";
 
 // 侧栏里的一个图库区段（标题、右键菜单、目录树），原样从 WorkspacePane.tsx 移出。
 
@@ -68,9 +67,13 @@ export function ProviderSection({
   const unavailable = offline ? describeCommandError(offline) : null;
   const available = !unavailable && Boolean(sidebar);
   const smart = use(SmartFolderContext);
-  // 存为智能文件夹时名字框在这个托盘里：托盘先展开。
+  // 存为智能文件夹时名字框在这个托盘里：托盘先展开；存好后要滚到新的一行，托盘就留着展开。
   const drafting = smart?.draft?.libraryId === library.id;
-  const expanded = available && (openIds.has(library.id) || sprung === library.id || drafting);
+  const revealing = smart?.reveal?.libraryId === library.id;
+  const expanded = available && (openIds.has(library.id) || sprung === library.id || drafting || revealing);
+  useEffect(() => {
+    if (revealing && !openIds.has(library.id)) toggle(library.id, true);
+  }, [revealing, openIds, library.id, toggle]);
   const folding = useFoldingTray(expanded);
   // 图库改名与文件夹相同：菜单、双击或 F2 把标题换成名字框；只改显示的名字，图库文件夹不动。
   const [renaming, setRenaming] = useState(false);
@@ -207,6 +210,7 @@ export function ProviderSection({
             libraryId={library.id}
             scopeSelected={selectedRoot}
             scope={selectedRoot ? scope.scope : { kind: "all" }}
+            currentSmart={scope.kind === "smartFolder" && scope.libraryId === library.id ? scope.id : null}
             creating={creatingIn === library.id}
             parentForNew={parentForNew}
             onCreatingDone={() => setCreatingIn(null)}
@@ -220,13 +224,6 @@ export function ProviderSection({
                     : next,
               })
             }
-            onError={onError}
-          />
-          <SmartFolderGroup
-            libraryId={library.id}
-            libraryName={library.name}
-            scope={scope}
-            onScope={onScope}
             onError={onError}
           />
         </div>

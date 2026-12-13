@@ -27,7 +27,7 @@
 | 执行 | 条件树 → SQL；不含文字的整库条件走位图（`filter/compact.rs`） | |
 | 跨库 | 工作区按统一标签身份解析，`local_tree` 换成各库的标签 id | `workspace/vocabulary.rs` |
 
-智能文件夹还缺的（S1）：所在文件夹只能当浏览范围、不能当条件；来源链接只能靠自由文字（同时会匹配标签名和备注）；没有时间条件；查找框点标签分组时就展开成当时的标签列表（`src/search/TagGroupPicker.tsx`），保存后不会跟着分组变化。
+S1 补上了所在文件夹、来源链接、收进时间与标签分组四种项，见 4.2。
 
 ### 2.2 作者命名空间：大体完成，三处缺口
 
@@ -42,7 +42,7 @@
 ## 3. 现有接缝
 
 - **浏览**：一次浏览是 `WorkspaceQuery{scope: WorkspaceScope, conditions: ConditionTree, …}`（`workspace/types.rs`）。前端的查找状态与浏览范围分开，`searchTreeMirror` 把 `SearchInput` 解析成条件树（`src/state/search.ts`）。结果缓存 `BrowseCache` 以修订号、范围与条件为键（`workspace/browse.rs`）。
-- **侧栏**：`Workspace::directories` 一次给出全部图库的树，张数按安全模式从工作区快照现算（`workspace/directories.rs`）；快照里每张图的 `folders` 与 `imported_at` 都在内存中（`library/provider.rs`）。前端在 `src/library/FolderDirectory.tsx` 与 `WorkspacePane*.tsx`，规则见 `design/ui-system/window-frame-and-sidebar.md`“侧栏布局”。
+- **侧栏**：`Workspace::directories` 一次给出全部图库的树，张数按安全模式从工作区快照现算（`workspace/directories.rs`）；快照里每张图的 `folders` 与 `imported_at` 都在内存中（`library/provider.rs`）。前端在 `src/library/SidebarPane.tsx`、`smartFolderTree.tsx` 与 `WorkspacePane*.tsx`，规则见 `design/ui-system/window-frame-and-sidebar.md`“侧栏布局”。
 - **元数据**：来源链接在 `image_source`；所在文件夹在 `folder_member`；内容分级是 `image.effective_rank`；收进时间是 `image.collected_at`（Eagle 图在导入记录时写入 Eagle 的 `btime`，见 `library/import/commit/record.rs`；为空时取 `imported_at`），没有索引，工作区快照里也还没有它。
 - **Eagle**：登记来源时把整份 `metadata.json` 原样存进 `import_source.raw_library_json`（`library/eagle.rs`），重新迁入时有变化就整份覆盖，只留最新一份；`smartFolders` 没有解析。Eagle 文件夹对应表是 `eagle_folder`。
 - **备份与导出**：备份用 SQLite Online Backup 快照整个资料库（`library/backup/snapshot.rs`），整理信息核对覆盖 `NOT_CURATION` 以外的所有表（`library/backup/curation.rs`）。分享包的 `library/content.json` 是显式结构 `ShareContent{images, folders}`，`CONTENT_VERSION = 1`（`library/share_package/mod.rs`）。
@@ -87,11 +87,11 @@
 
 改界面前读 `design/ui-system/README.md` 与 `interface-text-rules.md`；文案进 `src/i18n/locales`。
 
-- **侧栏（Q115）**：2026-12-13 重开后，两种文件夹同树，每层普通文件夹在前、智能文件夹在后，各自按画师拖动的顺序排列。行高、字号、张数列与文件夹行相同；子智能文件夹缩进。图标用一个线框图标，不用 `Sparkles`（星星只留给模型给出的东西，`components.md`）。张数先空着，算好再填。
+- **侧栏（Q115，2026-12-13 重开）**：两种文件夹同一棵树，每一层普通文件夹在前、智能文件夹在后，各按画师拖的顺序。行高、字号、张数列与文件夹行相同；图标用线框的 `FolderSearch`，不用 `Sparkles`（`components.md`）。张数算好再填。
 - **名称（Q116）**：界面照叫“智能文件夹”，作为名称 2–4 字规则的例外，S7 写进 `design/ui-system/interface-terms.md`。
-- **新建（Q113）**：查找框有条件时，可以“存为智能文件夹”。在普通文件夹里存为时，直接放在该文件夹里，无需再加一条所在文件夹条件。侧栏图库的 `⋯` 菜单与右键菜单里的“新建智能文件夹”只把光标放进查找框。“存为”放在哪个位置由 S4 按 `design/ui-system` 定，优先放进已有的菜单，不另加常驻按钮。
-- **编辑**：编辑时仍在所在位置的范围里预览。右键“编辑条件”把条件放进查找框，查找框旁出现“保存”“取消”。改名、移动、删除照文件夹；删除不先确认，轻提示带“撤销”。
-- **拖放**：图片和普通文件夹都不能拖进智能文件夹。智能文件夹自己可以拖动排顺序和改上级。
+- **新建（Q113）**：查找框有条件时，张数的菜单里有“存为智能文件夹”。在普通文件夹里存，直接放进这个文件夹，条件里不加文件夹；在智能文件夹里存，成为它的下级。存好后侧栏展开、滚到新的一行并选中它。图库的 `⋯` 与右键菜单里的“新建智能文件夹”只把光标放进查找框。
+- **编辑**：右键“编辑条件”把条件放进查找框，墙退到它所在的那一层（上级的结果、所在文件夹连同子文件夹，或整个图库），预览与保存后一致；查找框旁出现“保存”“取消”。改名、移动、删除照文件夹；删除不先确认，轻提示带“撤销”。删普通文件夹时里面的智能文件夹一起删，撤销时一起放回。
+- **拖放**：图片拖过智能文件夹不高亮，指针显示放不了；系统拖来的文件放在这一行上不算放进文件夹。智能文件夹能拖进普通文件夹、拖到智能文件夹下面、拖到本库标题上回到顶层；普通文件夹不能进智能文件夹。落点见 `main-window-material.md`“拖动排顺序”。
 - **导入**：在智能文件夹里导入时，保存目标预填这个图库的未归类（ADR-0016）。没有“从此文件夹移出”。
 - **条件不全、引用失效**：行尾一个提醒图标，悬停提示说明。
 
@@ -147,21 +147,21 @@
 
 ## 9. 切片
 
-整个功能在 S7 合入前对画师不可见。挡板是一个前端常量（例如 `src/state/smartFolders.ts` 的 `SMART_FOLDERS_VISIBLE = false`），挡住侧栏分组、新建入口与转换报告。Eagle 转换只由前端在开关打开后调用的命令触发，开关关着时不建任何数据。`scripts/check-command-names.mjs` 要求注册的命令在前端出现：命令的 IPC 包装先写进 `src/ipc`，界面不挂。P1–P3 是独立改进，合入即可见。
+整个功能在 S7 合入前对画师不可见。挡板是一个前端常量（例如 `src/state/smartFolders.ts` 的 `SMART_FOLDERS_VISIBLE = false`），挡住侧栏分组、新建入口与转换报告。Eagle 转换只由前端在开关打开后调用的命令触发，开关关着时不建任何数据。P1–P3 是独立改进，合入即可见。
 
-| 片 | 做什么 | 依赖 | Rust | 合入即可见 | 建议 agent |
-|---|---|---|---|---|---|
-| P1（#1185） | Eagle 前缀标签（`artist:`、`作者:`、`画师:`、`绘师:`，不分大小写，全角冒号也算）迁入时认作作者，去掉前缀后的文字作为来源名称；已迁入的资料库升级时按 `raw_item_json` 重判（照 ADR-0012 的升级做法） | — | 是 | 是 | Codex |
-| P2（#1186） | 核实 PixAI v1.0 词表有没有类别 1；有就去掉类别 1 的阈值（Q123），已有的模型作者结果按同一规则处理 | — | 是 | 是 | Codex |
-| P3（#1187） | 详情面板点作者名，在全部图片里查这位作者（Q94） | — | 否 | 是 | Claude |
-| S1（#1188） | 条件模型加 `Group`、`Folder`、`SourceLink`、`Collected`：解析、SQL、位图、`local_tree`、ts 绑定（`npm run bindings`） | — | 是 | 否 | Codex |
-| S2（#1189） | 存储：`smart_folder` 迁移、增删改读与排序、本库标签登记、失效引用、命令登记；备份往返测试 | S1 | 是 | 否 | Codex |
-| S3（#1190） | 工作区：`WorkspaceScope::SmartFolder`、嵌套叠加、张数镜像与缓存键、限流；基准测试并报告数字 | S2 | 是 | 否 | Codex |
-| S4（#1191） | 前端：侧栏分组与行、选中进墙、新建两个入口、编辑条件、改名、移动、删除加撤销、拖放规则、保存目标预填、提醒标记、i18n；挡在开关后，测试里打开开关 | S3 | 否 | 否 | Claude |
-| S5a（#1192） | Eagle 转换核心：解析 `smartFolders`、规则对照、三类分级、逐条报告、重新迁入分层、`eagle_smart_folder` 表和受开关保护的 IPC | S2、Eagle 4.0 样本 | 是 | 否 | Codex |
-| S5b（#1193） | 转换报告界面与触发命令 | S4、S5a | 否 | 否 | Claude |
-| S6（#1194） | 分享包：`smartFolders` 可选字段、导入换 id、不带备注或来源链接时整个不带并在预览里写明 | S2 | 是 | 否 | Codex |
-| S7（#1195） | 打开开关；更新 `design/ui-system`（侧栏、术语）、roadmap、发布检查清单；README 文案先给维护者看草稿；截图给维护者认可后合并 | S4、S5b、S6、P1 | 否 | 是 | Claude |
+| 片 | 做什么 | 依赖 | Rust | 合入即可见 |
+|---|---|---|---|---|
+| P1（#1185） | Eagle 前缀标签（`artist:`、`作者:`、`画师:`、`绘师:`，不分大小写，全角冒号也算）迁入时认作作者，去掉前缀后的文字作为来源名称；已迁入的资料库升级时按 `raw_item_json` 重判（照 ADR-0012 的升级做法） | — | 是 | 是 |
+| P2（#1186） | 核实 PixAI v1.0 词表有没有类别 1；有就去掉类别 1 的阈值（Q123），已有的模型作者结果按同一规则处理 | — | 是 | 是 |
+| P3（#1187） | 详情面板点作者名，在全部图片里查这位作者（Q94） | — | 否 | 是 |
+| S1（#1188） | 条件模型加 `Group`、`Folder`、`SourceLink`、`Collected`：解析、SQL、位图、`local_tree`、ts 绑定（`npm run bindings`） | — | 是 | 否 |
+| S2（#1189） | 存储：`smart_folder` 迁移、增删改读与排序、本库标签登记、失效引用、命令登记；备份往返测试 | S1 | 是 | 否 |
+| S3（#1190） | 工作区：`WorkspaceScope::SmartFolder`、嵌套叠加、张数镜像与缓存键、限流；基准测试并报告数字 | S2 | 是 | 否 |
+| S4（#1191） | 前端：侧栏的行、选中进墙、新建两个入口、编辑条件、改名、移动、删除加撤销、拖放规则、保存目标预填、提醒标记、i18n；挡在开关后，测试里打开开关 | S3 | 否 | 否 |
+| S5a（#1192） | Eagle 转换核心：解析 `smartFolders`、规则对照、三类分级、逐条报告、重新迁入分层、`eagle_smart_folder` 表和受开关保护的 IPC | S2、Eagle 4.0 样本 | 是 | 否 |
+| S5b（#1193） | 转换报告界面与触发命令 | S4、S5a | 否 | 否 |
+| S6（#1194） | 分享包：`smartFolders` 可选字段、导入换 id、不带备注或来源链接时整个不带并在预览里写明 | S2 | 是 | 否 |
+| S7（#1195） | 打开开关；更新 `design/ui-system`（侧栏、术语）、roadmap、发布检查清单；README 文案先给维护者看草稿；截图给维护者认可后合并 | S4、S5b、S6、P1 | 否 | 是 |
 
 可以并行：P1、P2、P3、S1 互不依赖；S2 之后 S3、S5a、S6 可以并行。
 

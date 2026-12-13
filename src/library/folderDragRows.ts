@@ -14,6 +14,7 @@ export function readRows(nav: Element): Row[] {
       id: button.dataset.folderId as string,
       depth: Number(button.dataset.depth ?? 0),
       parent: button.dataset.parentFolder || null,
+      smart: button.dataset.smart !== undefined,
       el,
       button,
       top: rect.top,

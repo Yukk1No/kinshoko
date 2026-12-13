@@ -62,7 +62,10 @@ export async function onFileDrop(handler: (drop: FileDrop) => void): Promise<Unl
     event.preventDefault();
     const dropped = event.dataTransfer!.files;
     if (dropped.length) {
-      const folder = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-folder-id]") : null;
+      const folder =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>("[data-folder-id]:not([data-smart])")
+          : null;
       const library = folder?.closest<HTMLElement>("[data-library-id]");
       destination =
         folder?.dataset.folderId && library?.dataset.libraryId

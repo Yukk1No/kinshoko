@@ -25,7 +25,7 @@ it("挡板关着：不读智能文件夹，侧栏、图库菜单与查找框都�
   render(<App />);
   await openL1();
   await screen.findAllByRole("navigation", { name: "甲库的目录" });
-  expect(screen.queryByRole("navigation", { name: "甲库的智能文件夹" })).toBeNull();
+  expect(document.querySelector("button[data-smart]")).toBeNull();
 
   fireEvent.click(screen.getAllByRole("button", { name: "甲库 的操作" })[0] as HTMLElement);
   await screen.findByRole("menuitem", { name: "新建文件夹" });

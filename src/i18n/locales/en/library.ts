@@ -130,8 +130,6 @@ const library: Translation<typeof zh> = {
     delete: "Delete folder",
   },
   smartFolders: {
-    tree: "Smart folders",
-    treeOf: "Smart folders in {{name}}",
     newName: "Smart folder name",
     name: "Smart folder name",
     editQuery: "Edit conditions",

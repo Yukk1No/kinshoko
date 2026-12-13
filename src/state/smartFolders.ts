@@ -1,4 +1,3 @@
-import type { FolderNode } from "../bindings/FolderNode";
 import type { SmartFolder } from "../bindings/SmartFolder";
 import type { SmartFolderCount } from "../bindings/SmartFolderCount";
 import { isCursorExpired } from "../ipc";
@@ -8,7 +7,7 @@ import { isLensChanged } from "../ipc/tagsAndSearch";
 
 /**
  * 智能文件夹在 S7 合入前对画师不可见（docs/design/smart-folders.md 第 9 节）：
- * 侧栏分组、新建与编辑入口、转换报告与导出预览里的说明都挡在这个开关后，挡着时也不读智能文件夹。
+ * 侧栏里的智能文件夹、新建与编辑入口、转换报告与导出预览里的说明都挡在这个开关后，挡着时也不读智能文件夹。
  * 测试里用 `vi.mock` 打开。
  */
 export const SMART_FOLDERS_VISIBLE = false;
@@ -41,19 +40,4 @@ export const smartFoldersMirror = createBackendMirror<string, SmartFolder[]>({
 export function refreshSmartFolders(libraryId: string) {
   smartFoldersMirror.invalidate(libraryId);
   smartFolderCountsMirror.invalidate();
-}
-
-/** 平铺的智能文件夹按上级与顺序排成树，形状与文件夹树相同，挪动的计算可以共用（`folderMove.ts`）。 */
-export function smartFolderTree(
-  folders: readonly SmartFolder[],
-  counts?: readonly SmartFolderCount[],
-  folderId: string | null = null,
-): FolderNode[] {
-  const count = new Map(counts?.map((c) => [c.id, c.count]));
-  const under = (parent: string | null): FolderNode[] =>
-    folders
-      .filter((f) => f.parentId === parent && (parent !== null || f.folderId === folderId))
-      .sort((a, b) => a.ord - b.ord)
-      .map((f) => ({ id: f.id, name: f.name, count: count.get(f.id) ?? 0, children: under(f.id) }));
-  return under(null);
 }

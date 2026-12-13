@@ -1,9 +1,4 @@
-/* 智能文件夹（docs/design/smart-folders.md 第 5 节）：托盘里文件夹树下面单独一组，行与文件夹行相同。
-   这一组自己是一道凹槽，和文件夹树那道之间留一点空，不加组名。 */
-
-.lib-group nav.sidebar.smart-folders {
-  margin-top: 6px;
-}
+/* 智能文件夹（docs/design/smart-folders.md 第 5 节）：与普通文件夹同一棵树，行与文件夹行相同，只有图标不同。 */
 
 .smart-folder-row .smart-folder-warn {
   margin-left: 4px;
