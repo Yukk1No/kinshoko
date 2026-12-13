@@ -138,6 +138,15 @@ it("在侧栏删掉条件不全的智能文件夹后，报告跟着重读，不�
   await waitFor(() => expect(screen.queryByText(NOTICE)).toBeNull());
 });
 
+it("Eagle 里删掉、照原样转换的智能文件夹：侧栏行尾说明 Eagle 里已删除，不算条件不全", async () => {
+  smartApp({ eagleReports: [reports[0]!, { ...reports[1]!, sourceDeleted: true }] });
+  render(<App />);
+  await openL1();
+  const row = await smartRow("竖版");
+  await waitFor(() => expect(row.getAttribute("aria-description")).toBe("这个智能文件夹在 Eagle 里已删除"));
+  expect(await screen.findByText(NOTICE)).toBeTruthy();
+});
+
 it("侧栏里条件不全的行，行尾提醒图标说明条件不全；坏引用另起一行说明", async () => {
   smartApp({
     eagleReports: [...reports, { ...reports[0]!, externalId: "E3", smartFolderId: "SF2", name: "坏引用" }],

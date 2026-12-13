@@ -151,6 +151,8 @@ export default {
     position: "第 {{group}} 组第 {{rule}} 条",
     rule: "第 {{rule}} 条",
     sourceDeleted: "Eagle 里已删除",
+    /** 侧栏行尾提醒图标的悬停提示：Eagle 里删掉了，这里留着（第 7 节）。 */
+    sourceDeletedRow: "这个智能文件夹在 Eagle 里已删除",
     close: "关闭",
     reason: {
       includesDescendants: "现在也算子文件夹里的图",

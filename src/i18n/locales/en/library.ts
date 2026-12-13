@@ -151,6 +151,7 @@ const library: Translation<typeof zh> = {
     position: "Group {{group}}, rule {{rule}}",
     rule: "Rule {{rule}}",
     sourceDeleted: "Deleted in Eagle",
+    sourceDeletedRow: "This smart folder was deleted in Eagle",
     close: "Close",
     reason: {
       includesDescendants: "Now also counts images in subfolders",

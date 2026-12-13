@@ -1,8 +1,9 @@
 // Eagle 智能文件夹转换报告的列表、设置入口与重新迁入后的转换（#1193）。
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { EagleSmartFolderReport } from "../bindings/EagleSmartFolderReport";
 import type { ImportReport } from "../bindings/ImportReport";
+import { reconvertEagleSmartFolders } from "../state/eagleSmartFolders";
 import { fakeBackend } from "../test/backend";
 import { EagleReportList, EagleSmartFolderEntry, EagleSmartFolderReports } from "./EagleSmartFolderReport";
 import type { ImportCompletion } from "./importReceipts";
@@ -101,6 +102,25 @@ describe("设置里的入口", () => {
     render(<EagleSmartFolderEntry safe />);
     await waitFor(() => expect(backend.calls("convert_eagle_smart_folders")).toHaveLength(1));
     expect(screen.queryByRole("button", { name: "查看" })).toBeNull();
+  });
+});
+
+describe("常驻提示", () => {
+  it("关掉提示后，同样个数但换了一份没看过的报告：再提示", async () => {
+    let issues = report().issues;
+    fakeBackend.typed({
+      workspace_status: { revision: "r", libraries: [{ library: library("a", "甲库"), unavailable: null }] },
+      convert_eagle_smart_folders: () => [report({ issues })],
+    });
+    render(<EagleSmartFolderReports safe hidden={false} />);
+    const notice = "1 个从 Eagle 迁入的智能文件夹条件不全";
+    await screen.findByText(notice);
+    fireEvent.click(screen.getByRole("button", { name: "关闭提示", hidden: true }));
+    await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+
+    issues = [{ ...issues[0]!, raw: { property: "tags", method: "union", value: ["红发"] } }];
+    act(() => reconvertEagleSmartFolders("a"));
+    expect(await screen.findByText(notice)).toBeTruthy();
   });
 });
 

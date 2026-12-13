@@ -72,6 +72,7 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
   // 从 Eagle 转换来、条件不全的智能文件夹（第 7 节）；读不出时主窗口的报告记日志，这里不另报。
   const eagle = useBackendMirror(eagleSmartFolderReportsMirror, libraryId);
   const incomplete = new Set(eagle.value?.filter(isIncomplete).map((report) => report.smartFolderId));
+  const deletedInEagle = new Set(eagle.value?.filter((r) => r.sourceDeleted).map((r) => r.smartFolderId));
   useMirrorErrorReport(list.error, onError);
   useMirrorErrorReport(counts.error, onError, isLensChanged);
   const folders = list.value ?? [];
@@ -176,6 +177,7 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
         const warnings = [
           folder.invalidReferences.length > 0 && t("smartFolders.broken"),
           incomplete.has(node.id) && t("eagleReport.incomplete"),
+          deletedInEagle.has(node.id) && t("eagleReport.sourceDeletedRow"),
         ].filter((warning): warning is string => !!warning);
         return (
           <li

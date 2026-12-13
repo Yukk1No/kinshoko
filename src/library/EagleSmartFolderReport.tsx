@@ -78,7 +78,11 @@ function Reports({ safe, hidden }: { safe: boolean; hidden: boolean }) {
   const [seen, setSeen] = useState(seenReports);
   const [open, setOpen] = useState(false);
   const all = signatures(groups);
-  const unseen = all.filter((signature) => !seen.has(signature)).length;
+  const fresh = all.filter((signature) => !seen.has(signature));
+  const unseen = fresh.length;
+  // 提示关掉后，只有出现这次启动里没提示过的报告才再弹：按出现过的没看过的报告数，不按眼下的个数。
+  const noticed = useRef(new Set<string>());
+  for (const signature of fresh) noticed.current.add(signature);
   const latest = useRef(all);
   latest.current = all;
   const show = () => {
@@ -99,7 +103,7 @@ function Reports({ safe, hidden }: { safe: boolean; hidden: boolean }) {
     unseen > 0 ? { title: t("notice", { count: unseen }), action: { label: t("open"), onClick: show } } : null,
     {
       hidden: hidden || open,
-      level: unseen,
+      level: noticed.current.size,
       queue: NOTICE_ORDER.eagleSmartFolders,
     },
   );
