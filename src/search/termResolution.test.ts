@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import type { Condition } from "../bindings/Condition";
+import { resolvedTerm } from "./termResolution";
+
+describe("resolvedTerm 对上智能文件夹带进来的项", () => {
+  // 两段收进时间任一：各自对上自己的上下界，不都对上第一段。
+  const condition: Condition = {
+    negate: false,
+    any: [
+      { kind: "collected", after: 100, before: 200 },
+      { kind: "collected", after: 300, before: 400 },
+      { kind: "folder", id: "P", libraryId: "L1" },
+      { kind: "sourceLink", text: "pixiv" },
+    ],
+  };
+
+  it("定好的日期范围按上下界对上", () => {
+    expect(resolvedTerm(condition, { kind: "collected", after: 300, before: 400 })).toBe(condition.any[1]);
+    expect(resolvedTerm(condition, { kind: "collected", after: 100, before: 200 })).toBe(condition.any[0]);
+    expect(resolvedTerm(condition, { kind: "collected", after: 100 })).toBeUndefined();
+  });
+
+  it("“最近几天”对上解析出的只有下界的一项", () => {
+    const recent: Condition = { negate: false, any: [{ kind: "collected", after: 5 }] };
+    expect(resolvedTerm(recent, { kind: "collected", withinDays: 7 })).toBe(recent.any[0]);
+    expect(resolvedTerm(condition, { kind: "collected", withinDays: 7 })).toBeUndefined();
+  });
+
+  it("文件夹按 id、来源链接按文字对上", () => {
+    expect(resolvedTerm(condition, { kind: "folder", id: "P" })).toBe(condition.any[2]);
+    expect(resolvedTerm(condition, { kind: "sourceLink", text: "pixiv" })).toBe(condition.any[3]);
+    expect(resolvedTerm(condition, { kind: "folder", id: "Q" })).toBeUndefined();
+  });
+});

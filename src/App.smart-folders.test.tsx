@@ -172,4 +172,19 @@ describe("侧栏的智能文件夹", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "查找参考图" })));
     expect(fake.calls("create_smart_folder")).toEqual([]);
   });
+
+  it("在这个图库的未归类里点“新建智能文件夹”：先进图库的全部（未归类不能存）", async () => {
+    const fake = smartApp();
+    render(<App />);
+    await openL1();
+    fireEvent.click(await screen.findByRole("button", { name: "未归类（0 张）" }));
+    await waitFor(() =>
+      expect(lastQuery(fake).scope).toMatchObject({ libraryId: "L1", scope: { kind: "unassigned" } }),
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "甲库 的操作" })[0] as HTMLElement);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "新建智能文件夹" }));
+    await waitFor(() =>
+      expect(lastQuery(fake).scope).toEqual({ kind: "library", libraryId: "L1", scope: { kind: "all" } }),
+    );
+  });
 });

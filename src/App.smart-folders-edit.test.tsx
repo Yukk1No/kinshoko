@@ -1,12 +1,13 @@
 // 查找框里的智能文件夹（#1191）：存为智能文件夹（去哪个图库、带上所在文件夹、建成下级）与编辑条件的保存、取消。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { App } from "./App";
 import { lastQuery } from "./App.folder-directory.fixtures";
 import {
   boxConditions,
   chips,
+  deferred,
   menuItem,
   openL1,
   smartApp,
@@ -156,6 +157,22 @@ describe("编辑条件", () => {
     await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "smartFolder", libraryId: "L1", id: "SF1a" }));
     expect(boxConditions(fake)).toEqual([]);
     expect(screen.queryByRole("group", { name: "编辑竖版的条件" })).toBeNull();
+  });
+
+  it("保存还在路上时又开始编辑别的：回来以后不清那边的查找框，也不拉回去", async () => {
+    const fake = smartApp();
+    const slow = deferred<null>();
+    fake.on("update_smart_folder_query", () => slow.promise);
+    render(<App />);
+    fireEvent.click(within(await edit("竖版")).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(fake.calls("update_smart_folder_query")).toHaveLength(1));
+    fireEvent.click(await menuItem(await smartRow("坏引用"), "编辑条件"));
+    await screen.findByRole("group", { name: "编辑坏引用的条件" });
+    await act(async () => slow.resolve(null));
+    await waitFor(() => expect(fake.calls("smart_folders").length).toBeGreaterThan(1));
+    expect(screen.getByRole("group", { name: "编辑坏引用的条件" })).toBeTruthy();
+    expect(lastQuery(fake).scope).toEqual({ kind: "library", libraryId: "L1", scope: { kind: "all" } });
+    expect(chips()).toEqual(["“旧”"]);
   });
 
   it("顶层的智能文件夹改条件时墙看整个图库", async () => {

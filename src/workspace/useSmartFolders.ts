@@ -1,4 +1,4 @@
-import { createContext, useState, type Dispatch, type SetStateAction } from "react";
+import { createContext, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { ConditionInput } from "../bindings/ConditionInput";
 import type { SearchInput } from "../bindings/SearchInput";
 import type { SmartFolder } from "../bindings/SmartFolder";
@@ -75,6 +75,10 @@ export function useSmartFolders({
   const [draft, setDraft] = useState<SmartFolderDraft | null>(null);
   const [editing, setEditing] = useState<SmartFolderEditing | null>(null);
   const scopeKey = JSON.stringify(workspaceScope);
+  /** 每次开始编辑条件加一：保存回来时据此知道画师有没有又开始编辑别的。 */
+  const session = useRef(0);
+  const viewNow = useRef(scopeKey);
+  viewNow.current = scopeKey;
   // 改条件时画师在侧栏点了别处：这次编辑放下，不回到原来的智能文件夹。
   if (editing && editing.view !== scopeKey) setEditing(null);
 
@@ -129,12 +133,14 @@ export function useSmartFolders({
 
   const startNew = (libraryId: string) => {
     onOpenBrowse();
-    if (workspaceScope.kind === "all" || workspaceScope.libraryId !== libraryId)
+    // 在别处，或在这个图库的回收站、未归类（那里不能存）：先进这个图库的全部。
+    if (workspaceScope.kind === "all" || workspaceScope.libraryId !== libraryId || unsaveable)
       go({ kind: "library", libraryId, scope: { kind: "all" } });
     focusSearch();
   };
 
   const edit = (folder: SmartFolder, libraryId: string) => {
+    session.current += 1;
     onOpenBrowse();
     setDraft(null);
     const view: WorkspaceScope = folder.parentId
@@ -149,6 +155,7 @@ export function useSmartFolders({
   const finishEdit = (save: boolean) => {
     const current = editing;
     if (!current) return;
+    const mine = session.current;
     setEditing(null);
     const back = () => {
       changeSearch(empty);
@@ -158,11 +165,12 @@ export function useSmartFolders({
     updateSmartFolderQuery(current.libraryId, current.id, search).then(
       () => {
         refreshSmartFolders(current.libraryId);
-        back();
+        // 保存还在路上时画师又开始改别的、或换了范围：不把那边的查找框清掉，也不拉回来。
+        if (session.current === mine && viewNow.current === current.view) back();
       },
       (e) => {
-        // 没存上：留在编辑里，条件不丢。
-        setEditing(current);
+        // 没存上：还在原处时留在编辑里，条件不丢。
+        if (session.current === mine && viewNow.current === current.view) setEditing(current);
         onError(e);
       },
     );
