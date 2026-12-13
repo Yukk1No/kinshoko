@@ -148,6 +148,21 @@ describe("存为智能文件夹", () => {
     scrolled.mockRestore();
   });
 
+  it("图库托盘收着时存：存好后托盘仍展开，新的一行看得见", async () => {
+    const fake = smartApp();
+    render(<App />);
+    await openL1();
+    fireEvent.click((await screen.findAllByRole("button", { name: "收起甲库" }))[0] as HTMLElement);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "展开甲库" })).toHaveLength(2));
+    fake.setFolders([...smartFolders, smartFolder("SF9", "手部", null, 2, textQuery("手"))]);
+    await saveAs(fake, "手部");
+    const row = await smartRow("手部");
+    await waitFor(() => expect(row.getAttribute("aria-current")).toBe("page"));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(row.isConnected).toBe(true);
+    expect(screen.getAllByRole("button", { name: "收起甲库" })).toHaveLength(1);
+  });
+
   it("在智能文件夹里存：建成它的下级", async () => {
     const fake = smartApp();
     render(<App />);

@@ -67,9 +67,13 @@ export function ProviderSection({
   const unavailable = offline ? describeCommandError(offline) : null;
   const available = !unavailable && Boolean(sidebar);
   const smart = use(SmartFolderContext);
-  // 存为智能文件夹时名字框在这个托盘里：托盘先展开。
+  // 存为智能文件夹时名字框在这个托盘里：托盘先展开；存好后要滚到新的一行，托盘就留着展开。
   const drafting = smart?.draft?.libraryId === library.id;
-  const expanded = available && (openIds.has(library.id) || sprung === library.id || drafting);
+  const revealing = smart?.reveal?.libraryId === library.id;
+  const expanded = available && (openIds.has(library.id) || sprung === library.id || drafting || revealing);
+  useEffect(() => {
+    if (revealing && !openIds.has(library.id)) toggle(library.id, true);
+  }, [revealing, openIds, library.id, toggle]);
   const folding = useFoldingTray(expanded);
   // 图库改名与文件夹相同：菜单、双击或 F2 把标题换成名字框；只改显示的名字，图库文件夹不动。
   const [renaming, setRenaming] = useState(false);
