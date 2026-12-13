@@ -15,6 +15,7 @@ use ts_rs::TS;
 
 mod export;
 mod import;
+mod smart_folders;
 #[cfg(test)]
 mod tests;
 
@@ -24,7 +25,7 @@ const CONTENT: &str = "library/content.json";
 const ORIGINALS: &str = "originals/";
 const CONTENT_VERSION: u32 = 1;
 const CONTENT_LIMIT: u64 = 256 << 20;
-const SECTIONS: [&str; 2] = ["content", "originals"];
+const SECTIONS: [&str; 3] = ["content", "originals", smart_folders::SECTION];
 
 /// 分享包导出时的隐私选择。备注与来源链接默认带上，导出前可以取消。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -57,6 +58,18 @@ pub struct SharePackagePreview {
     /// 这个版本不认识、会跳过的可选段。
     #[serde(default)]
     pub skipped_sections: Vec<String>,
+    /// 只在导出前的预览里有：每个要带上备注或来源链接才能带上的智能文件夹一项，不带名字。
+    #[serde(default)]
+    pub smart_folder_needs: Vec<SmartFolderNeeds>,
+}
+
+/// 一个智能文件夹要原样带上，这次导出得带上什么（连同上面各级的条件）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SmartFolderNeeds {
+    pub notes: bool,
+    pub source_links: bool,
 }
 
 /// 分享包读写字节进度。
@@ -167,15 +180,24 @@ struct ShareContent {
     exported_at: i64,
     images: Vec<ShareImage>,
     folders: Vec<ShareFolder>,
+    /// 可选段（ADR-0021）：旧版不认识这个字段，读包时忽略它。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    smart_folders: Option<serde_json::Value>,
+}
+
+struct ReadContent {
+    content: ShareContent,
+    smart_folders: Option<smart_folders::SharedSmartFolders>,
+    skipped: Vec<String>,
 }
 
 // 不上界面：detail 只进日志，界面只显示「图库文件已损坏」
-fn read_content(reader: &PackageReader) -> Result<(ShareContent, Vec<String>), SharePackageError> {
+fn read_content(reader: &PackageReader) -> Result<ReadContent, SharePackageError> {
     if reader.kind()? != PackageKind::Library {
         return Err(PackageError::NotAPackage.into());
     }
     reader.manifest().require(&[], &SECTIONS)?;
-    let skipped = reader.manifest().unknown_optional_sections(&SECTIONS);
+    let mut skipped = reader.manifest().unknown_optional_sections(&SECTIONS);
     let bytes = reader
         .read(CONTENT, CONTENT_LIMIT)
         .map_err(|e| damaged(format!("{CONTENT}: {e}")))?;
@@ -227,5 +249,19 @@ fn read_content(reader: &PackageReader) -> Result<(ShareContent, Vec<String>), S
     {
         return Err(damaged("content.json: 文件夹结构无效"));
     }
-    Ok((content, skipped))
+    let smart_folders = match &content.smart_folders {
+        Some(value) => {
+            let parsed = smart_folders::parse(value, &content.folders)?;
+            if parsed.is_none() && !skipped.iter().any(|name| name == smart_folders::SECTION) {
+                skipped.push(smart_folders::SECTION.into());
+            }
+            parsed
+        }
+        None => None,
+    };
+    Ok(ReadContent {
+        content,
+        smart_folders,
+        skipped,
+    })
 }

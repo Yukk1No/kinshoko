@@ -20,3 +20,9 @@ export const smartFolderCountsMirror = createBackendMirror<string, SmartFolderCo
   topicThrottleMs: 1000,
   stale: (error) => isCursorExpired(error) || isLensChanged(error),
 });
+
+/**
+ * 智能文件夹在 S7 合入前对画师不可见（docs/design/smart-folders.md 第 9 节）：
+ * 侧栏分组、新建入口、转换报告与导出预览里的说明都挡在这个开关后。
+ */
+export const SMART_FOLDERS_VISIBLE = false;

@@ -17,7 +17,7 @@ struct VersionedQuery<T> {
     query: T,
 }
 
-fn visit(
+pub(super) fn visit(
     query: &mut SearchInput,
     mut reference: impl FnMut(usize, usize, Kind, &mut String) -> Result<(), Error>,
 ) -> Result<(), Error> {
@@ -43,17 +43,31 @@ fn visit(
     Ok(())
 }
 
-pub(super) fn read<'a>(
-    conn: &Connection,
-    raw: &str,
-    current_tag: impl Fn(&str) -> Option<&'a str>,
-) -> Result<(SearchInput, Vec<SmartFolderReference>), Error> {
+/// The saved input with the library's own tag and folder IDs.
+pub(super) fn decode(raw: &str) -> Result<SearchInput, Error> {
     let envelope: VersionedQuery<serde_json::Value> =
         serde_json::from_str(raw).map_err(Error::SmartFolderQuery)?;
     if envelope.version != VERSION {
         return Err(Error::SmartFolderQueryVersion(envelope.version));
     }
-    let mut query = serde_json::from_value(envelope.query).map_err(Error::SmartFolderQuery)?;
+    serde_json::from_value(envelope.query).map_err(Error::SmartFolderQuery)
+}
+
+/// The stored form of an input that already holds the library's own IDs.
+pub(super) fn encode(query: SearchInput) -> Result<String, Error> {
+    serde_json::to_string(&VersionedQuery {
+        version: VERSION,
+        query,
+    })
+    .map_err(Error::SmartFolderQuery)
+}
+
+pub(super) fn read<'a>(
+    conn: &Connection,
+    raw: &str,
+    current_tag: impl Fn(&str) -> Option<&'a str>,
+) -> Result<(SearchInput, Vec<SmartFolderReference>), Error> {
+    let mut query = decode(raw)?;
     let mut missing = Vec::new();
     let mut tags = conn.prepare_cached(
         "SELECT d.catalog_id FROM tag_definition_dependency d JOIN tag t ON t.id=d.local_tag_id WHERE d.local_tag_id=?1",
@@ -137,10 +151,5 @@ pub(super) fn save(
         *id = local;
         Ok(())
     })?;
-    let raw = serde_json::to_string(&VersionedQuery {
-        version: VERSION,
-        query,
-    })
-    .map_err(Error::SmartFolderQuery)?;
-    Ok((raw, tags_changed))
+    Ok((encode(query)?, tags_changed))
 }

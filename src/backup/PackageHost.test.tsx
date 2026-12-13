@@ -38,7 +38,13 @@ describe("打开 Kinshoko 文件", () => {
   it("分享包导入为新图库后显示成功提示", async () => {
     fakeBackend.typed({
       open_package: ({ path }) => ({ kind: "library", path }),
-      inspect_share_package: { libraryName: "参考", imageCount: 1, totalBytes: 1024, skippedSections: [] },
+      inspect_share_package: {
+        libraryName: "参考",
+        imageCount: 1,
+        totalBytes: 1024,
+        skippedSections: [],
+        smartFolderNeeds: [],
+      },
       suggest_share_library_name: "参考 2",
       pictures_folder: "D:/图库",
       import_share_package: { id: "new", name: "参考 2", root: "D:/图库/参考 2" },

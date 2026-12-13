@@ -112,19 +112,23 @@ pub(super) async fn export_share_package<R: Runtime>(
     let worker = app.clone();
     let operation_for_end = operation_id.clone();
     let catalog_worker = app.clone();
-    let catalog = match blocking::command(move || super::content_definitions(&catalog_worker)).await
-    {
-        Ok(catalog) => catalog,
-        Err(error) => {
-            end_operation(&operation_for_end);
-            return Err(error);
-        }
-    };
+    // 智能文件夹引用的标签分组在导出时展开成当时的标签：分组与标签定义一起读。
+    let catalog =
+        match blocking::command(move || super::content_definitions_with_groups(&catalog_worker))
+            .await
+        {
+            Ok(catalog) => catalog,
+            Err(error) => {
+                end_operation(&operation_for_end);
+                return Err(error);
+            }
+        };
     let result = verbs::browse(app.clone(), library_id, move |library| {
         let volume = crate::package::volume_limits(&path);
         let mut progress = progress_callback(&worker, operation_id, "export", cancel);
+        let (catalog, groups) = &catalog;
         library
-            .export_share_package(&path, options, Some(&catalog), volume, &mut progress)
+            .export_share_package(&path, options, Some(catalog), groups, volume, &mut progress)
             .map_err(CommandError::from)
     })
     .await;

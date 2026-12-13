@@ -3,7 +3,7 @@
 use super::*;
 use crate::library::{Error, Library, now_ms, package};
 use crate::package::{PackageWriter, RootManifest, Section, VolumeLimits};
-use crate::tag_catalog::CatalogInspection;
+use crate::tag_catalog::{CatalogGroupDefinition, CatalogInspection};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::File;
@@ -69,6 +69,7 @@ fn content(
     library: &Library,
     options: ShareExportOptions,
     catalog: Option<&CatalogInspection>,
+    groups: &[CatalogGroupDefinition],
 ) -> Result<(ShareContent, Vec<Row>), Error> {
     let mut conn = library.inner.readers.get();
     // 元数据分几条查询读：放进同一个读事务，WAL 下就是一个一致快照，
@@ -99,6 +100,15 @@ fn content(
             snapshot,
         });
     }
+    let smart_folders = smart_folders::export(
+        &tx,
+        &library_id,
+        options,
+        catalog,
+        groups,
+        &images,
+        &folders,
+    )?;
     Ok((
         ShareContent {
             content_version: CONTENT_VERSION,
@@ -107,6 +117,7 @@ fn content(
             exported_at: now_ms(),
             images,
             folders,
+            smart_folders,
         },
         rows,
     ))
@@ -123,15 +134,18 @@ fn entry_name(row: &Row) -> String {
 }
 
 impl Library {
-    /// 分享导出前的预览：总张数与体积。安全模式不影响结果，预览不含图片。
+    /// 分享导出前的预览：总张数与体积，以及哪些智能文件夹要带上备注或来源链接才能带上。
+    /// 安全模式不影响结果，预览不含图片。
     pub fn share_export_preview(&self) -> Result<SharePackagePreview, Error> {
-        let conn = self.inner.readers.get();
-        let rows = live_rows(&conn)?;
+        let mut conn = self.inner.readers.get();
+        let tx = conn.transaction()?;
+        let rows = live_rows(&tx)?;
         Ok(SharePackagePreview {
             library_name: self.info().name.clone(),
             image_count: rows.len() as u64,
             total_bytes: rows.iter().map(|row| row.size).sum(),
             skipped_sections: Vec::new(),
+            smart_folder_needs: smart_folders::preview(&tx)?,
         })
     }
 
@@ -143,10 +157,11 @@ impl Library {
         out: &Path,
         options: ShareExportOptions,
         catalog: Option<&CatalogInspection>,
+        groups: &[CatalogGroupDefinition],
         volume: VolumeLimits,
         progress: &mut dyn FnMut(ShareProgress) -> Result<(), PackageError>,
     ) -> Result<(), SharePackageError> {
-        let (mut content, rows) = content(self, options, catalog)?;
+        let (mut content, rows) = content(self, options, catalog, groups)?;
         let total_bytes: u64 = rows.iter().map(|row| row.size).sum();
         let total_files = rows.len() as u64;
         // 清单序列化不依赖写原图的结果，先序列化并核对上限：超大清单在写原图之前拒绝。
@@ -194,27 +209,38 @@ impl Library {
             })?;
         }
         writer.add_deflated(CONTENT, &bytes)?;
+        let mut sections = vec![
+            Section {
+                name: "content".into(),
+                required: true,
+                entry: CONTENT.into(),
+                size: Some(bytes.len() as u64),
+                sha256: Some(crate::package::sha256_hex(&Sha256::digest(&bytes))),
+            },
+            Section {
+                name: "originals".into(),
+                required: true,
+                entry: ORIGINALS.into(),
+                size: None,
+                sha256: None,
+            },
+        ];
+        if content.smart_folders.is_some() {
+            // 数据在内容清单里；这一段只让不认识它的版本在预览里列出跳过项。
+            sections.push(Section {
+                name: smart_folders::SECTION.into(),
+                required: false,
+                entry: CONTENT.into(),
+                size: None,
+                sha256: None,
+            });
+        }
         let root = RootManifest::new(
             PackageKind::Library,
             content.exported_at,
             jiff::ZonedDateTime::now().offset().seconds() / 60,
             Vec::new(),
-            vec![
-                Section {
-                    name: "content".into(),
-                    required: true,
-                    entry: CONTENT.into(),
-                    size: Some(bytes.len() as u64),
-                    sha256: Some(crate::package::sha256_hex(&Sha256::digest(&bytes))),
-                },
-                Section {
-                    name: "originals".into(),
-                    required: true,
-                    entry: ORIGINALS.into(),
-                    size: None,
-                    sha256: None,
-                },
-            ],
+            sections,
         );
         // Check for cancellation after content compression and again after ZIP verification.
         let finished = ShareProgress {

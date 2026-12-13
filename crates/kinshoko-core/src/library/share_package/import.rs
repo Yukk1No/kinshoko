@@ -11,12 +11,15 @@ use std::path::Path;
 /// 只读分享包预览；不核对每份原图的字节。
 pub fn read_share_package(path: &Path) -> Result<SharePackagePreview, SharePackageError> {
     let reader = PackageReader::open(path)?;
-    let (content, skipped) = read_content(&reader)?;
+    let ReadContent {
+        content, skipped, ..
+    } = read_content(&reader)?;
     Ok(SharePackagePreview {
         library_name: content.library_name,
         image_count: content.images.len() as u64,
         total_bytes: content.images.iter().map(|image| image.size).sum(),
         skipped_sections: skipped,
+        smart_folder_needs: Vec::new(),
     })
 }
 
@@ -110,13 +113,22 @@ pub fn import_share_package(
     progress: &mut dyn FnMut(ShareProgress) -> Result<(), PackageError>,
 ) -> Result<(), SharePackageError> {
     let reader = PackageReader::open(path)?;
-    let (content, _) = read_content(&reader)?;
+    let ReadContent {
+        content,
+        smart_folders,
+        ..
+    } = read_content(&reader)?;
     if let Some(catalog) = catalog {
         let definitions = content
             .images
             .iter()
             .flat_map(|image| image.snapshot.tags.iter())
             .filter_map(|tag| tag.definition.clone())
+            .chain(
+                smart_folders
+                    .iter()
+                    .flat_map(|section| section.tags().iter().cloned()),
+            )
             .collect::<Vec<_>>();
         catalog.validate_content_dependencies(&definitions)?;
     }
@@ -179,6 +191,10 @@ pub fn import_share_package(
             &[ImageEdit::AddToFolder { folder_id: folder }],
             true,
         )?;
+    }
+    // 图片的标签已经按定义建好：智能文件夹按同一套定义找到同一个本库标签。
+    if let Some(section) = smart_folders {
+        section.import(library, folders)?;
     }
     Ok(())
 }
