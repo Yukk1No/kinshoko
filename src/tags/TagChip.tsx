@@ -53,6 +53,11 @@ type Props = {
   rename?: { catalogId: string; onSaved: () => void };
   /** 标签上不写类别前缀（#518）：属性表里作者、角色、作品各占一行，行首已经写了类别。浮层的名称仍带前缀。 */
   bare?: boolean;
+  /**
+   * 名称是按钮，点它按这个标签查找（Q94）。`label` 是读屏名称。名称成了按钮后，标签本身不再单独占一个 Tab 位置：
+   * 焦点落在名称上时浮层照样出来。
+   */
+  find?: { label: string; onFind: () => void };
 };
 
 /**
@@ -60,7 +65,7 @@ type Props = {
  * 悬停或聚焦时出浮层，写出处、精确可信度和操作按钮。浮层在 portal 里，不占标签的位置，
  * 悬停前后标签尺寸不变（#159）。
  */
-export function TagChip({ tag, origins, notes = [], actions, meter = false, rename, bare = false }: Props) {
+export function TagChip({ tag, origins, notes = [], actions, meter = false, rename, bare = false, find }: Props) {
   const { t } = useTranslation("tags");
   const display = useTagDisplay();
   const [open, setOpen] = useState(false);
@@ -82,14 +87,30 @@ export function TagChip({ tag, origins, notes = [], actions, meter = false, rena
         render={
           <li
             role="listitem"
-            tabIndex={0}
-            className={`tag-row k-token is-26 is-tag-fill is-inspector${bare ? " is-primary-tag" : ""}${manual ? " is-manual" : ""}`}
+            tabIndex={find ? undefined : 0}
+            className={`tag-row k-token is-26 is-tag-fill is-inspector${bare ? " is-primary-tag" : ""}${manual ? " is-manual" : ""}${find ? " is-findable" : ""}`}
             data-band={display.style === "bands" ? chipBand(origins, display) : undefined}
             onFocus={() => setOpen(true)}
           />
         }
       >
-        <span className="tag-name">{bare ? tag.name : name}</span>
+        {find ? (
+          <button
+            type="button"
+            className="tag-name tag-find"
+            aria-label={find.label}
+            onClick={(e) => {
+              // 不让这一下再去开关浮层：画面已经换成查找结果。
+              e.stopPropagation();
+              setOpen(false);
+              find.onFind();
+            }}
+          >
+            {bare ? tag.name : name}
+          </button>
+        ) : (
+          <span className="tag-name">{bare ? tag.name : name}</span>
+        )}
         <TagMarks
           tag={tag}
           untranslated={

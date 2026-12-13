@@ -51,6 +51,7 @@ const tags: Translation<typeof zh> = {
     placeholder: "Add a tag…",
     namespaceLabel: "Category",
     noMatch: "No matching tags",
+    findLabel: "Find “{{name}}” in All images",
   },
   alias: {
     removeLabel: "Remove alias “{{name}}”",

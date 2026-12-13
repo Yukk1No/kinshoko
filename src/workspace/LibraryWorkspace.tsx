@@ -471,6 +471,7 @@ export function LibraryWorkspace({
           <WorkspaceInspector
             hidden={hidden}
             folderJump={folderJump.context}
+            tagSearch={folderJump.searchTag}
             inspector={inspector}
             floating={inspectorFloating}
             status={status}

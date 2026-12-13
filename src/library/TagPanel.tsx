@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TagEdit } from "../bindings/TagEdit";
 import type { TagLabel } from "../bindings/TagLabel";
@@ -22,6 +22,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { AliasEditor } from "./TagAliasEditor";
 import { decisionOf, groupByStanding, NAMESPACES, ordered, parseTyped } from "./tagPanelInput";
 import { observeRatingLayout } from "./ratingLayout";
+import { tagFind, TagSearchContext } from "./tagSearch";
 
 export { AliasEditor } from "./TagAliasEditor";
 export { parseTyped } from "./tagPanelInput";
@@ -76,6 +77,7 @@ export function TagPanel({ libraryId, ids, frozen, safe, generation, onError, ra
   const [text, setText] = useState("");
   const [refresh, setRefresh] = useState(0);
   const display = useTagDisplay();
+  const tagSearch = use(TagSearchContext);
   const identityKey = JSON.stringify([libraryId, frozen?.revision ?? ids, safe, generation]);
   const currentKey = useRef(identityKey);
   currentKey.current = identityKey;
@@ -241,6 +243,9 @@ export function TagPanel({ libraryId, ids, frozen, safe, generation, onError, ra
     const manual = origins.some((o) => o.kind === "manual");
     const name = tagName(tag);
     const unified = identities.filter((identity) => identity.localTagId === tag.id);
+    // 属性表里的作者、角色、作品（Q94）：点名称到全部图片查这个标签。
+    const catalogIds = unified.map((identity) => identity.catalogId);
+    const find = bare ? tagFind(tagSearch, libraryId, single, catalogIds, t("panel.findLabel", { name })) : undefined;
     return (
       <TagChip
         key={tag.id}
@@ -248,6 +253,7 @@ export function TagPanel({ libraryId, ids, frozen, safe, generation, onError, ra
         origins={origins}
         meter={meter}
         bare={bare}
+        find={find}
         rename={renameFor(tag)}
         notes={unified.map((identity) => t("panel.unifiedAs", { name: tagName(identity.tag) }))}
         actions={
