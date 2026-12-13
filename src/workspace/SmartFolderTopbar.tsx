@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderSearch } from "kubai-icons-react/line";
 import { Menu, MenuItem, MenuPopup, MenuSubmenu } from "../ui/Menu";
@@ -14,22 +14,34 @@ const icon = <FolderSearch size={14} trigger="parent" strokeWidth={1.75} />;
  */
 export function ResultCountMenu({ save, children }: { save: SmartFolders["save"]; children: ReactNode }) {
   const { t } = useTranslation("workspace");
+  // 菜单收完才开始存：名字框在侧栏里出现、拿到焦点，不会被关菜单时的焦点归还抢走（名字框失焦就算放弃）。
+  const chosen = useRef<string | null>(null);
+  const latest = useRef(save);
+  latest.current = save;
   if (!save || save.targets.length === 0) return children;
   const label = t("smartFolders.saveAs");
   return (
     // 张数仍是查找框的状态播报（role="status"），不放进按钮里：按钮垫在张数下面，点张数就是点它。
     <span className="result-count-wrap">
-      <Menu.Root modal={false}>
+      <Menu.Root
+        modal={false}
+        onOpenChangeComplete={(open) => {
+          const libraryId = chosen.current;
+          chosen.current = null;
+          // 关完以后菜单还会把焦点交回触发器：再等一帧。
+          if (!open && libraryId) requestAnimationFrame(() => latest.current?.saveAs(libraryId));
+        }}
+      >
         <Menu.Trigger className="result-count-menu" aria-label={label} data-kubai-trigger />
         <MenuPopup width={220} align="end" label={label}>
           {save.here ? (
-            <MenuItem icon={icon} onClick={() => save.saveAs(save.here!.libraryId)}>
+            <MenuItem icon={icon} onClick={() => (chosen.current = save.here!.libraryId)}>
               {label}
             </MenuItem>
           ) : (
             <MenuSubmenu icon={icon} label={label}>
               {save.targets.map((target) => (
-                <MenuItem key={target.libraryId} onClick={() => save.saveAs(target.libraryId)}>
+                <MenuItem key={target.libraryId} onClick={() => (chosen.current = target.libraryId)}>
                   {target.name}
                 </MenuItem>
               ))}

@@ -1,0 +1,42 @@
+// 智能文件夹的挡板（docs/design/smart-folders.md 第 9 节）：S7 合入前 SMART_FOLDERS_VISIBLE 为 false，界面与以前一样，
+// 也不读智能文件夹。假后端没登记智能文件夹的命令，读了会报错。
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import { App } from "./App";
+import { backend } from "./App.folder-directory.fixtures";
+import { openL1, type } from "./App.smart-folders.fixtures";
+import { SMART_FOLDERS_VISIBLE } from "./state/smartFolders";
+
+beforeEach(() => {
+  localStorage.clear();
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
+  mockConvertFileSrc("windows");
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it("挡板关着：不读智能文件夹，侧栏、图库菜单与查找框都和以前一样", async () => {
+  expect(SMART_FOLDERS_VISIBLE).toBe(false);
+  const fake = backend();
+  render(<App />);
+  await openL1();
+  await screen.findAllByRole("navigation", { name: "甲库的目录" });
+  expect(screen.queryByRole("navigation", { name: "甲库的智能文件夹" })).toBeNull();
+
+  fireEvent.click(screen.getAllByRole("button", { name: "甲库 的操作" })[0] as HTMLElement);
+  await screen.findByRole("menuitem", { name: "新建文件夹" });
+  expect(screen.queryByRole("menuitem", { name: "新建智能文件夹" })).toBeNull();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+
+  await type("手");
+  await waitFor(() => expect(screen.getByRole("status", { name: "查找结果" })).toBeTruthy());
+  expect(screen.queryByRole("button", { name: "存为智能文件夹" })).toBeNull();
+  expect(document.querySelector(".result-count-wrap")).toBeNull();
+
+  expect(fake.calls("smart_folders")).toEqual([]);
+  expect(fake.calls("smart_folder_counts")).toEqual([]);
+});
