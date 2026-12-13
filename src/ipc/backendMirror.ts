@@ -49,6 +49,8 @@ type BackendMirrorOptions<Key extends string, Value> = {
    * （例如按资料库建键的镜像给“vocabulary:资料库 id”，别的资料库变化时不重读）。
    */
   topics?: readonly StateTopic[] | ((key: Key) => readonly StateTopic[]);
+  /** 每个查询键的主题重读最小间隔。间隔内的事件合成一次重读。 */
+  topicThrottleMs?: number;
   /** 测试用的主题总线接缝；产品代码不传，用全应用唯一的 `stateTopics`。 */
   topicBus?: StateTopicBus;
   /** 这种失败表示读取途中后端状态已变，按统一策略重试。 */
@@ -61,6 +63,8 @@ type Entry<Value> = {
   generation: number;
   listeners: Set<() => void>;
   reads: number;
+  lastRead: number;
+  topicTimer?: ReturnType<typeof setTimeout>;
   snapshot: MirrorSnapshot<Value>;
 };
 
@@ -112,6 +116,9 @@ export function createBackendMirror<Key extends string, Value>(
 
   function startRead(key: Key, entry: Entry<Value>) {
     if (entries.get(key) !== entry) return;
+    clearTimeout(entry.topicTimer);
+    entry.topicTimer = undefined;
+    entry.lastRead = Date.now();
     const generation = ++entry.generation;
     entry.reads++;
     publish(key, entry, {
@@ -177,11 +184,12 @@ export function createBackendMirror<Key extends string, Value>(
     const topics = options.topics;
     if (topics === undefined) return;
     const hit = (wanted: readonly StateTopic[]) => wanted.some((topic) => changed.includes(topic));
-    if (typeof topics !== "function") {
-      if (hit(topics)) invalidate();
-      return;
+    for (const [key, entry] of entries) {
+      if (!hit(typeof topics === "function" ? topics(key) : topics)) continue;
+      const delay = (options.topicThrottleMs ?? 0) - (Date.now() - entry.lastRead);
+      if (delay <= 0) startRead(key, entry);
+      else entry.topicTimer ??= setTimeout(() => startRead(key, entry), delay);
     }
-    for (const key of activeKeys()) if (hit(topics(key))) invalidate(key);
   }
 
   function attachEvents() {
@@ -223,6 +231,7 @@ export function createBackendMirror<Key extends string, Value>(
           generation: 0,
           listeners: new Set(),
           reads: 0,
+          lastRead: Number.NEGATIVE_INFINITY,
           snapshot: EMPTY as MirrorSnapshot<Value>,
         };
         entries.set(key, entry);
@@ -237,6 +246,7 @@ export function createBackendMirror<Key extends string, Value>(
         if (entry.listeners.size === 0) {
           // 取消令牌：这之后回来的读取、等待中的重试都不再交付；下次订阅重新读。
           entry.generation++;
+          clearTimeout(entry.topicTimer);
           entries.delete(key);
         }
         detachEvents();

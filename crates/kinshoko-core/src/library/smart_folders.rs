@@ -62,6 +62,32 @@ const TOUCH: &str = "max(?2, coalesce(edited_at, created_at) + 1)";
 
 impl Library {
     pub fn smart_folders(&self) -> Result<Vec<SmartFolder>, Error> {
+        self.read_smart_folders(|_| None)
+    }
+
+    pub(crate) fn smart_folders_in_catalog(
+        &self,
+        catalog: &CatalogInspection,
+    ) -> Result<Vec<SmartFolder>, Error> {
+        let library_id = self.info().id;
+        self.read_smart_folders(|local_id| {
+            // Catalog snapshots sort mappings by library and local tag ID. A
+            // corrected mapping is usable before its portable copy is published.
+            let index = catalog
+                .mappings
+                .binary_search_by(|mapping| {
+                    (mapping.library_id.as_str(), mapping.local_tag_id.as_str())
+                        .cmp(&(library_id.as_str(), local_id))
+                })
+                .ok()?;
+            Some(catalog.mappings[index].catalog_id.as_str())
+        })
+    }
+
+    fn read_smart_folders<'a>(
+        &self,
+        current_tag: impl Fn(&str) -> Option<&'a str>,
+    ) -> Result<Vec<SmartFolder>, Error> {
         let mut conn = self.inner.readers.get();
         let tx = conn.transaction()?;
         let mut stmt = tx.prepare(&format!(
@@ -74,6 +100,7 @@ impl Library {
             let (query, invalid_references) = query::read(
                 &tx,
                 row.get_ref(4)?.as_str().map_err(rusqlite::Error::from)?,
+                &current_tag,
             )?;
             result.push(SmartFolder {
                 id: row.get(0)?,

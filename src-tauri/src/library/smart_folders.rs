@@ -3,6 +3,7 @@
 use super::*;
 use kinshoko_core::library::{DeletedSmartFolder, SmartFolder};
 use kinshoko_core::tag_catalog::CatalogInspection;
+use kinshoko_core::workspace::SmartFolderCount;
 
 #[tauri::command]
 pub(super) async fn smart_folders<R: Runtime>(
@@ -10,6 +11,23 @@ pub(super) async fn smart_folders<R: Runtime>(
     library_id: String,
 ) -> Result<Vec<SmartFolder>, CommandError> {
     verbs::browse(app, library_id, |library| library.smart_folders()).await
+}
+
+#[tauri::command]
+pub(super) async fn smart_folder_counts<R: Runtime>(
+    app: AppHandle<R>,
+    library_id: String,
+    safe_mode: bool,
+) -> Result<Vec<SmartFolderCount>, CommandError> {
+    verbs::lens(
+        app,
+        safe_mode,
+        Hold::Confirmed,
+        move |workspace, device, catalog| {
+            workspace.smart_folder_counts(device, catalog, &library_id, safe_mode)
+        },
+    )
+    .await
 }
 
 #[tauri::command]

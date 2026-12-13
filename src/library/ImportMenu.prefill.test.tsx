@@ -95,6 +95,14 @@ it("登记最早看登记先后，不看目录接口返回的顺序", async () =
   await within(dialog).findByText("放到：最早库 / 未归类");
 });
 
+it("智能文件夹预填所属图库的未归类", async () => {
+  const { open, confirm, started } = setup({ scope: { kind: "smartFolder", libraryId: "B", id: "smart" } });
+  const dialog = await open();
+  await within(dialog).findByText("放到：第二库 / 未归类");
+  await confirm(dialog);
+  await waitFor(() => expect(started).toEqual([{ libraryId: "B", folderId: null }]));
+});
+
 it("「全部图片」下用导入上次亲手选的保存目标", async () => {
   const { open, confirm, started } = setup({
     memory: {

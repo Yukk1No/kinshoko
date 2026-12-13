@@ -3,6 +3,38 @@ use super::*;
 use crate::search::TermInput;
 use std::collections::HashMap;
 
+pub(super) struct Resolver<'a> {
+    search: std::sync::Arc<Search>,
+    snapshot: &'a Snapshot,
+    lang: &'a str,
+    safe: bool,
+    groups: HashMap<String, Vec<TagLabel>>,
+}
+
+impl Resolver<'_> {
+    pub(super) fn resolve(
+        &self,
+        input: &SearchInput,
+        now: Option<&jiff::ZonedDateTime>,
+    ) -> ConditionTree {
+        self.search.resolve_with_groups(
+            input,
+            self.lang,
+            |id| {
+                management_vocabulary(self.snapshot, self.safe)
+                    .tags
+                    .iter()
+                    .find(|tag| tag.id == id)
+                    .map(|tag| {
+                        display_label(id, tag.namespace, &tag.names, &tag.external, self.lang)
+                    })
+            },
+            &self.groups,
+            now,
+        )
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct CachedSearch {
     builtin: BuiltinApproxTable,
@@ -19,46 +51,9 @@ impl Workspace {
         builtin: &BuiltinApproxTable,
     ) -> Result<ConditionTree, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
+        let resolver = self.resolver(&snapshot, catalog, [input], lang, safe, builtin)?;
+        let mut tree = resolver.resolve(input, None);
         let terms = || input.conditions.iter().flat_map(|condition| &condition.any);
-        let group_ids: BTreeSet<_> = terms()
-            .filter_map(|term| match term {
-                TermInput::Group { id } => Some(id.as_str()),
-                _ => None,
-            })
-            .collect();
-        let mut groups = HashMap::new();
-        if !group_ids.is_empty() {
-            groups.extend(
-                catalog
-                    .groups(management_vocabulary(&snapshot, safe), lang)?
-                    .into_iter()
-                    .filter(|group| group_ids.contains(group.id.as_str()))
-                    .map(|group| {
-                        (
-                            group.id,
-                            group.tags.into_iter().map(|tag| tag.tag).collect(),
-                        )
-                    }),
-            );
-            if catalog.revision()? != snapshot.catalog.revision {
-                return Err(Error::CursorExpired.into());
-            }
-        }
-        // 点分组里还没人用过的预置标签也要解析成它自己（#484），近似对应才能展开。
-        let search = self.resolve_search(&snapshot, safe, builtin);
-        let mut tree = search.resolve_with_groups(
-            input,
-            lang,
-            |id| {
-                // 已点选的标签不因没有活动图片而消失，但仍须遵守安全模式。
-                management_vocabulary(&snapshot, safe)
-                    .tags
-                    .iter()
-                    .find(|tag| tag.id == id)
-                    .map(|tag| display_label(id, tag.namespace, &tag.names, &tag.external, lang))
-            },
-            &groups,
-        );
         let folder_ids: BTreeSet<_> = terms()
             .filter_map(|term| match term {
                 TermInput::Folder { id } => Some(id.as_str()),
@@ -97,6 +92,52 @@ impl Workspace {
             }
         }
         Ok(tree)
+    }
+
+    pub(super) fn resolver<'a>(
+        &mut self,
+        snapshot: &'a Snapshot,
+        catalog: &TagCatalog,
+        inputs: impl IntoIterator<Item = &'a SearchInput>,
+        lang: &'a str,
+        safe: bool,
+        builtin: &BuiltinApproxTable,
+    ) -> Result<Resolver<'a>, CatalogError> {
+        let group_ids: BTreeSet<_> = inputs
+            .into_iter()
+            .flat_map(|input| &input.conditions)
+            .flat_map(|condition| &condition.any)
+            .filter_map(|term| match term {
+                TermInput::Group { id } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        let mut groups = HashMap::new();
+        if !group_ids.is_empty() {
+            groups.extend(
+                catalog
+                    .groups(management_vocabulary(snapshot, safe), lang)?
+                    .into_iter()
+                    .filter(|group| group_ids.contains(group.id.as_str()))
+                    .map(|group| {
+                        (
+                            group.id,
+                            group.tags.into_iter().map(|tag| tag.tag).collect(),
+                        )
+                    }),
+            );
+            if catalog.revision()? != snapshot.catalog.revision {
+                return Err(Error::CursorExpired.into());
+            }
+        }
+        // An unused preset tag can still be resolved (#484), with the same safety view.
+        Ok(Resolver {
+            search: self.resolve_search(snapshot, safe, builtin),
+            snapshot,
+            lang,
+            safe,
+            groups,
+        })
     }
     #[allow(clippy::too_many_arguments)]
     pub fn candidates(

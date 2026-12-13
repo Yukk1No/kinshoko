@@ -121,6 +121,15 @@ impl Library {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?)
     }
+
+    /// Connection-local version on the reader used for tracked membership.
+    pub(crate) fn provider_data_version(&self) -> Result<i64, Error> {
+        Ok(self
+            .inner
+            .readers
+            .first()
+            .query_row("PRAGMA main.data_version", [], |row| row.get(0))?)
+    }
     pub(crate) fn provider_matches(
         &self,
         scope: &BrowseScope,
