@@ -23,6 +23,8 @@ use crate::library::ContentRating;
 use crate::search::{Condition, ConditionTree, Term, fold};
 use std::sync::Arc;
 
+pub(super) const COLLECTED_AT: &str = "coalesce(image.collected_at, image.imported_at)";
+
 mod compact;
 #[cfg(test)]
 mod compact_tests;
@@ -256,11 +258,13 @@ fn condition(condition: &Condition, args: &mut Vec<Value>) -> String {
     let mut tags = BTreeSet::new();
     let mut terms = Vec::new();
     for term in &condition.any {
-        if let Term::Tag { tag, similar } = term {
-            tags.insert(tag.id.as_str());
-            tags.extend(similar.iter().map(|s| s.tag.id.as_str()));
-        } else {
-            terms.extend(non_tag_term(term, args));
+        match term {
+            Term::Tag { tag, similar } => {
+                tags.insert(tag.id.as_str());
+                tags.extend(similar.iter().map(|s| s.tag.id.as_str()));
+            }
+            Term::Group { tags: members, .. } => tags.extend(members.iter().map(|t| t.id.as_str())),
+            _ => terms.extend(non_tag_term(term, args)),
         }
     }
     // One IN clause keeps large tag groups within SQLite's expression depth limit.
@@ -364,13 +368,50 @@ fn image_text(needle: &str, scan_sources: bool) -> String {
     )
 }
 
+pub(super) fn folder_tree_members(root: &str) -> String {
+    format!(
+        "WITH RECURSIVE descendants(id) AS (
+           SELECT id FROM folder WHERE id={root}
+           UNION ALL SELECT folder.id FROM folder JOIN descendants ON folder.parent_id=descendants.id
+         ) SELECT image_id FROM folder_member WHERE folder_id IN (SELECT id FROM descendants)"
+    )
+}
+
 fn non_tag_term(term: &Term, args: &mut Vec<Value>) -> Option<String> {
     Some(match term {
         Term::TaggingUnfinished => {
             "image.id IN (SELECT image_id FROM tagging_state WHERE status = 'failed')".to_owned()
         }
         Term::Rating { rating } => return has_any_rating(&rating.ratings),
-        Term::Tag { .. } => return None,
+        Term::Tag { .. } | Term::Group { .. } => return None,
+        Term::Folder { id, .. } => {
+            let members = folder_tree_members(&param(args, Value::Text(id.clone())));
+            format!("image.id IN ({members})")
+        }
+        Term::SourceLink { text } => {
+            let needle = fold(text.trim());
+            if needle.is_empty() {
+                return None;
+            }
+            let needle = param(args, Value::Text(needle));
+            format!(
+                "EXISTS (SELECT 1 FROM image_source s WHERE s.image_id = image.id
+                   AND s.url IS NOT NULL AND kinshoko_contains(s.url, {needle}))"
+            )
+        }
+        Term::Collected { after, before } => {
+            let bounds: Vec<_> = [(">=", after), ("<", before)]
+                .into_iter()
+                .filter_map(|(op, time)| {
+                    time.map(|time| format!("{COLLECTED_AT} {op} {}", param(args, time.into())))
+                })
+                .collect();
+            if bounds.is_empty() {
+                "1".to_owned()
+            } else {
+                format!("({})", bounds.join(" AND "))
+            }
+        }
         Term::Text {
             text,
             tags,

@@ -130,6 +130,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Vec<ProviderImage>, CatalogError> {
             sha256,
             seq,
             imported_at,
+            collected_at: 0,
             width,
             height,
             rating: ContentRating::from_rank(i64::from(rank) - 1),

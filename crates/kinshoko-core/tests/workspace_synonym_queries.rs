@@ -1,5 +1,90 @@
 //! 工作区同义标签映射在全局“任一/同时”条件里的展开。
 use super::*;
+use kinshoko_core::tag_catalog::CatalogGroupEdit;
+
+#[test]
+fn resolving_the_same_group_reads_its_current_members() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let b = device.create(&dir.path().join("b"), "B").unwrap();
+    let blue_image = &files(dir.path(), &[&a], 30)[0];
+    let brown_image = &files(dir.path(), &[&b], 60)[0];
+    tag(&a, blue_image, &["blue_eyes"]);
+    tag(&b, brown_image, &["brown_eyes"]);
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    catalog.synchronize(&a).unwrap();
+    catalog.synchronize(&b).unwrap();
+    let inspection = catalog.inspect().unwrap();
+    let catalog_id = |external| {
+        inspection
+            .tags
+            .iter()
+            .find(|tag| tag.external.iter().any(|e| e.name == external))
+            .unwrap()
+            .id
+            .clone()
+    };
+    let blue = catalog_id("blue_eyes");
+    let brown = catalog_id("brown_eyes");
+    let group = catalog.create_group("Eyes", None).unwrap();
+    let mut workspace = Workspace::open(&app).unwrap();
+    let input = SearchInput {
+        conditions: vec![ConditionInput {
+            any: vec![TermInput::Group { id: group.clone() }],
+            negate: false,
+        }],
+        exact: false,
+    };
+    let builtin = BuiltinApproxTable::from_pairs(1, [("blue_eyes", "brown_eyes")]);
+    let mut images = |edits: &[CatalogGroupEdit]| {
+        for edit in edits {
+            workspace
+                .edit_group(&device, &mut catalog, edit, true)
+                .unwrap();
+        }
+        let conditions = workspace
+            .resolve(&device, &mut catalog, &input, "en", true, &builtin)
+            .unwrap();
+        workspace
+            .browse(
+                &device,
+                &mut catalog,
+                &WorkspaceQuery {
+                    conditions,
+                    ..query()
+                },
+                true,
+            )
+            .unwrap()
+            .cards
+            .into_iter()
+            .map(|card| card.image_id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(images(&[]), Vec::<String>::new());
+    assert_eq!(
+        images(&[CatalogGroupEdit::AddMembers {
+            group_id: group.clone(),
+            tag_ids: vec![blue.clone()]
+        }]),
+        [blue_image.clone()]
+    );
+    assert_eq!(
+        images(&[
+            CatalogGroupEdit::RemoveMembers {
+                group_id: group.clone(),
+                tag_ids: vec![blue]
+            },
+            CatalogGroupEdit::AddMembers {
+                group_id: group,
+                tag_ids: vec![brown]
+            },
+        ]),
+        [brown_image.clone()]
+    );
+}
 
 #[test]
 fn mapped_local_synonyms_are_or_within_one_global_condition_and_and_between_conditions() {

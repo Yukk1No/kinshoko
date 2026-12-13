@@ -212,16 +212,12 @@ pub(in crate::library) fn scope_sql(
             crate::library::folders::ensure_folder(conn, id)?;
             args.push(Value::Text(id.clone()));
             let parameter = args.len();
-            let folders = if matches!(scope, BrowseScope::FolderTree { .. }) {
-                format!(
-                    "IN (WITH RECURSIVE descendants(id) AS (SELECT id FROM folder WHERE id=?{parameter} UNION ALL SELECT folder.id FROM folder JOIN descendants ON folder.parent_id=descendants.id) SELECT id FROM descendants)"
-                )
+            let members = if matches!(scope, BrowseScope::FolderTree { .. }) {
+                filter::folder_tree_members(&format!("?{parameter}"))
             } else {
-                format!("=?{parameter}")
+                format!("SELECT image_id FROM folder_member WHERE folder_id=?{parameter}")
             };
-            format!(
-                "{LIVE} AND image.id IN (SELECT image_id FROM folder_member WHERE folder_id {folders})"
-            )
+            format!("{LIVE} AND image.id IN ({members})")
         }
     })
 }

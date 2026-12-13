@@ -2,6 +2,29 @@ use super::*;
 use crate::approx::PersonalApprox;
 use crate::library::{LocalizedName, SafeModeScope, TagAlias, TagNamespace, VocabularyTag};
 
+#[test]
+fn collected_days_start_at_local_midnight_across_daylight_saving() {
+    let before_midnight: ZonedDateTime = "2026-03-08T23:59:59-04:00[America/New_York]"
+        .parse()
+        .unwrap();
+    let after_midnight: ZonedDateTime = "2026-03-09T00:00:00-04:00[America/New_York]"
+        .parse()
+        .unwrap();
+    let at = |utc: &str| Some(utc.parse::<jiff::Timestamp>().unwrap().as_millisecond());
+    assert_eq!(
+        collected_start(&before_midnight, 1),
+        at("2026-03-08T05:00:00Z")
+    );
+    assert_eq!(
+        collected_start(&after_midnight, 1),
+        at("2026-03-09T04:00:00Z")
+    );
+    assert_eq!(
+        collected_start(&after_midnight, 2),
+        at("2026-03-08T05:00:00Z")
+    );
+}
+
 /// 改写前的候选算法，逐字保留，作为对照。
 fn reference(search: &Search, text: &str, lang: &str, limit: usize) -> Vec<Candidate> {
     let needle = fold(text.trim());

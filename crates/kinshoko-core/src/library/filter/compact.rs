@@ -14,6 +14,8 @@ pub(super) struct Plan<'a> {
     tags: BTreeSet<&'a str>,
     ranks: u8,
     failed: bool,
+    collected: Vec<(Option<i64>, Option<i64>)>,
+    folders: BTreeSet<&'a str>,
 }
 
 /// The conditions of a tree that has no free text, or `None`.
@@ -29,6 +31,8 @@ pub(super) fn plan(tree: &ConditionTree) -> Option<Vec<Plan<'_>>> {
                 tags: BTreeSet::new(),
                 ranks: 0,
                 failed: false,
+                collected: Vec::new(),
+                folders: BTreeSet::new(),
             };
             for term in &condition.any {
                 match term {
@@ -36,13 +40,20 @@ pub(super) fn plan(tree: &ConditionTree) -> Option<Vec<Plan<'_>>> {
                         plan.tags.insert(tag.id.as_str());
                         plan.tags.extend(similar.iter().map(|s| s.tag.id.as_str()));
                     }
+                    Term::Group { tags, .. } => {
+                        plan.tags.extend(tags.iter().map(|t| t.id.as_str()))
+                    }
+                    Term::Folder { id, .. } => {
+                        plan.folders.insert(id.as_str());
+                    }
                     Term::Rating { rating } => {
                         for r in &rating.ratings {
                             plan.ranks |= 1_u8 << r.rank();
                         }
                     }
                     Term::TaggingUnfinished => plan.failed = true,
-                    Term::Text { .. } => return None,
+                    Term::Collected { after, before } => plan.collected.push((*after, *before)),
+                    Term::Text { .. } | Term::SourceLink { .. } => return None,
                 }
             }
             Some(plan)
@@ -80,6 +91,29 @@ pub(super) fn evaluate(
                 &index,
                 &mut any,
             )?;
+        }
+        if !plan.folders.is_empty() {
+            let members = folder_tree_members("?1");
+            for folder in &plan.folders {
+                mark(conn, &members, [folder], &index, &mut any)?;
+            }
+        }
+        if !plan.collected.is_empty() {
+            for (slot, (&mask, &time)) in index
+                .masks
+                .iter()
+                .zip(index.collected_at.iter())
+                .enumerate()
+            {
+                if mask & LIVE_BIT != 0
+                    && plan.collected.iter().any(|(after, before)| {
+                        after.is_none_or(|start| time >= start)
+                            && before.is_none_or(|end| time < end)
+                    })
+                {
+                    any[slot / 64] |= 1 << (slot % 64);
+                }
+            }
         }
         for ((word, any), live) in members.iter_mut().zip(&any).zip(&live) {
             *word &= if plan.negate { live & !any } else { *any };

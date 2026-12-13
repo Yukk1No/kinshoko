@@ -41,19 +41,33 @@ pub(super) fn local_tree(
     catalog: &CatalogInspection,
     library: &str,
 ) -> ConditionTree {
-    let uses_local_tags = tree
-        .conditions
-        .iter()
-        .flat_map(|c| &c.any)
-        .any(|term| match term {
-            Term::Tag { .. } => true,
-            Term::Text { tags, similar, .. } => !tags.is_empty() || !similar.is_empty(),
-            _ => false,
-        });
-    if !uses_local_tags {
+    let terms = || tree.conditions.iter().flat_map(|c| &c.any);
+    let uses_local_tags = terms().any(|term| match term {
+        Term::Tag { .. } => true,
+        Term::Group { tags, .. } => !tags.is_empty(),
+        Term::Text { tags, similar, .. } => !tags.is_empty() || !similar.is_empty(),
+        _ => false,
+    });
+    if !uses_local_tags
+        && !terms().any(|term| {
+            matches!(
+                term,
+                Term::Folder {
+                    library_id: Some(_),
+                    ..
+                }
+            )
+        })
+    {
         return tree.clone();
     }
-    let locals = LocalIds::new(catalog, library);
+    let locals = if uses_local_tags {
+        LocalIds::new(catalog, library)
+    } else {
+        LocalIds {
+            by_catalog: Default::default(),
+        }
+    };
     ConditionTree {
         conditions: tree
             .conditions
@@ -64,7 +78,28 @@ pub(super) fn local_tree(
                     .any
                     .iter()
                     .flat_map(|term| match term {
-                        Term::Rating { .. } | Term::TaggingUnfinished => vec![term.clone()],
+                        Term::Rating { .. }
+                        | Term::TaggingUnfinished
+                        | Term::Collected { .. }
+                        | Term::SourceLink { .. } => {
+                            vec![term.clone()]
+                        }
+                        Term::Folder { id, library_id } => library_id
+                            .as_deref()
+                            .is_none_or(|owner| owner == library)
+                            .then(|| Term::Folder {
+                                id: id.clone(),
+                                library_id: None,
+                            })
+                            .into_iter()
+                            .collect(),
+                        Term::Group { id, tags } => vec![Term::Group {
+                            id: id.clone(),
+                            tags: tags
+                                .iter()
+                                .flat_map(|tag| locals.local_labels(tag))
+                                .collect(),
+                        }],
                         Term::Tag { tag, similar } => std::iter::once(tag)
                             .chain(similar.iter().map(|s| &s.tag))
                             .flat_map(|label| locals.local_labels(label))

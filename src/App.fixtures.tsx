@@ -117,24 +117,26 @@ export function resolved(input: SearchInput): ConditionTree {
   return {
     conditions: input.conditions.map((c) => ({
       negate: c.negate,
-      any: c.any.map((t) => {
-        if (t.kind === "tag") {
-          return { kind: "tag" as const, tag: tags[t.id], similar: similar([t.id], t.dismissed) };
-        }
-        if (t.kind === "rating") return { kind: "rating" as const, rating: { ratings: t.ratings, r18: false } };
-        if (t.kind === "taggingUnfinished") return { kind: "taggingUnfinished" as const };
-        const matched = Object.values(tags).filter((l) => l.name.includes(t.text));
-        return {
-          kind: "text" as const,
-          text: t.text,
-          tags: matched,
-          similar: similar(
-            matched.map((l) => l.id),
-            t.dismissed,
-          ),
-          ratings: [],
-        };
-      }),
+      any: c.any
+        .filter((t) => t.kind === "tag" || t.kind === "rating" || t.kind === "taggingUnfinished" || t.kind === "text")
+        .map((t) => {
+          if (t.kind === "tag") {
+            return { kind: "tag" as const, tag: tags[t.id], similar: similar([t.id], t.dismissed) };
+          }
+          if (t.kind === "rating") return { kind: "rating" as const, rating: { ratings: t.ratings, r18: false } };
+          if (t.kind === "taggingUnfinished") return { kind: "taggingUnfinished" as const };
+          const matched = Object.values(tags).filter((l) => l.name.includes(t.text));
+          return {
+            kind: "text" as const,
+            text: t.text,
+            tags: matched,
+            similar: similar(
+              matched.map((l) => l.id),
+              t.dismissed,
+            ),
+            ratings: [],
+          };
+        }),
     })),
   };
 }

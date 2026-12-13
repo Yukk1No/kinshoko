@@ -152,10 +152,13 @@ fn needs_membership_revision(tree: &ConditionTree) -> bool {
         .iter()
         .flat_map(|c| &c.any)
         .any(|term| match term {
-            Term::Rating { .. } => true,
+            Term::Rating { .. }
+            | Term::TaggingUnfinished
+            | Term::Folder { .. }
+            | Term::SourceLink { .. }
+            | Term::Collected { .. } => true,
             Term::Text { ratings, .. } => !ratings.is_empty(),
-            Term::TaggingUnfinished => true,
-            Term::Tag { .. } => false,
+            Term::Tag { .. } | Term::Group { .. } => false,
         })
 }
 

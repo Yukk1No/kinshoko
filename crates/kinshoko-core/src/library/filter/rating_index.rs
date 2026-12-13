@@ -4,6 +4,7 @@
 use rusqlite::{Connection, OptionalExtension};
 use std::sync::Arc;
 
+use super::COLLECTED_AT;
 use crate::library::{ContentRating, Error};
 
 /// Dense library sequences need one byte per image: the four rating bits and `LIVE_BIT`.
@@ -15,6 +16,7 @@ pub(crate) struct RatingIndex {
     /// SHA-256 of each live image ID by sequence slot. A membership proof is then an
     /// XOR over set bits. Slots change only when the whole index is read again.
     pub(super) digests: Arc<Vec<[u8; 32]>>,
+    pub(super) collected_at: Arc<Vec<i64>>,
     counts: [usize; 4],
     // Fingerprints compose for a union of disjoint grades. Moving a source
     // between two selected grades keeps the same query membership.
@@ -79,6 +81,7 @@ impl RatingIndex {
             masks: vec![0; span],
             live: Default::default(),
             digests: Arc::new(vec![[0; 32]; span]),
+            collected_at: Arc::new(vec![0; span]),
             counts: [0; 4],
             proofs: [[0; 32]; 4],
         })
@@ -99,6 +102,7 @@ impl RatingIndex {
                 digest,
                 image.seq,
                 image.effective_rating(),
+                image.collected_at,
             );
         }
         Some(index)
@@ -114,8 +118,9 @@ impl RatingIndex {
         else {
             return Ok(None);
         };
-        let mut stmt =
-            conn.prepare("SELECT id,seq,effective_rank FROM image WHERE deleted_at IS NULL")?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT id,seq,effective_rank,{COLLECTED_AT} FROM image WHERE deleted_at IS NULL"
+        ))?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             index.insert(
@@ -123,14 +128,15 @@ impl RatingIndex {
                 row.get(1)?,
                 row.get::<_, Option<i64>>(2)?
                     .and_then(ContentRating::from_rank),
+                row.get(3)?,
             );
         }
         Ok(Some(index))
     }
 
-    fn insert(&mut self, id: String, seq: i64, rank: Option<ContentRating>) {
+    fn insert(&mut self, id: String, seq: i64, rank: Option<ContentRating>, collected_at: i64) {
         let digest = identity(&id);
-        self.insert_identified(id, digest, seq, rank);
+        self.insert_identified(id, digest, seq, rank, collected_at);
     }
 
     fn insert_identified(
@@ -139,9 +145,11 @@ impl RatingIndex {
         digest: [u8; 32],
         seq: i64,
         rank: Option<ContentRating>,
+        collected_at: i64,
     ) {
         let slot = self.slot(seq);
         Arc::make_mut(&mut self.digests)[slot] = digest;
+        Arc::make_mut(&mut self.collected_at)[slot] = collected_at;
         self.masks[slot] |= LIVE_BIT;
         self.set_rank(seq, rank);
         Arc::make_mut(&mut self.live).insert(id, seq);
@@ -248,24 +256,33 @@ impl CachedRatings {
             {
                 let mut index = previous.clone();
                 let mut structural = false;
-                let mut stmt = conn.prepare_cached(
-                    "SELECT seq,effective_rank FROM image WHERE id=?1 AND deleted_at IS NULL",
-                )?;
+                let mut stmt = conn.prepare_cached(&format!(
+                    "SELECT seq,effective_rank,{COLLECTED_AT} FROM image WHERE id=?1 AND deleted_at IS NULL"
+                ))?;
                 for id in ids {
                     let row = stmt
                         .query_row([&id], |r| {
-                            Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))
+                            Ok((
+                                r.get::<_, i64>(0)?,
+                                r.get::<_, Option<i64>>(1)?,
+                                r.get::<_, i64>(2)?,
+                            ))
                         })
                         .optional()?;
-                    if index.live_seq(&id) != row.map(|(seq, _)| seq) {
+                    if index.live_seq(&id) != row.map(|(seq, _, _)| seq) {
                         structural = true;
                         break;
                     }
-                    if let Some((seq, rank)) = row {
+                    if let Some((seq, rank, collected_at)) = row {
                         let rank = rank.and_then(ContentRating::from_rank);
                         let mask = rank.map_or(0, |r| 1_u8 << r.rank());
                         if index.rank_bits(seq) != mask {
                             Arc::make_mut(&mut index).set_rank(seq, rank);
+                        }
+                        let slot = index.slot(seq);
+                        if index.collected_at[slot] != collected_at {
+                            let index = Arc::make_mut(&mut index);
+                            Arc::make_mut(&mut index.collected_at)[slot] = collected_at;
                         }
                     }
                 }
