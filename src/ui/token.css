@@ -194,6 +194,7 @@
   border: 0;
   background: none;
   color: inherit;
+  font-size: inherit;
   text-align: start;
   text-decoration-line: underline;
   text-decoration-color: transparent;
