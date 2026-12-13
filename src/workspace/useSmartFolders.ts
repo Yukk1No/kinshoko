@@ -101,6 +101,16 @@ export function useSmartFolders({
   const saving = useRef<SmartFolderEditing | null>(null);
   // 改条件时画师在侧栏点了别处：这次编辑放下，不回到原来的智能文件夹。
   if (editing && editing.view !== scopeKey) setEditing(null);
+  // 刚存好的那一行还没展开到时画师去了别处：不再为它展开、滚动。
+  if (
+    reveal &&
+    !(
+      workspaceScope.kind === "smartFolder" &&
+      workspaceScope.id === reveal.id &&
+      workspaceScope.libraryId === reveal.libraryId
+    )
+  )
+    setReveal(null);
 
   const go = enterScope;
   const focusSearch = () =>
