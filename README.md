@@ -46,10 +46,11 @@ Pins are the original: select part of an image in Kinshoko and you get it at ful
 ## Also
 
 - **Save in a moment**: drag in, paste, take a screenshot, or import a folder.
+- **Smart folders**: save a search as a folder; new images that match show up in it on their own.
 - **Reference groups**: one desk of pins per piece. Switch and the whole desk changes; your edits are kept as you go.
 - **Safe mode**: on by default, so adult images don't pop up on your screen.
 - **All local**: no account, works offline, never changes your originals.
-- **Move over from Eagle**: tags and folders come along.
+- **Move over from Eagle**: tags, folders and smart folders come along.
 
 Planned directions, such as image similarity search, semantic search, color search and multi-device sync, are listed in the [roadmap](docs/discovery/roadmap.md) (in Chinese).
 

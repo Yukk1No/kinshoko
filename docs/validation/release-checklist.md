@@ -83,4 +83,4 @@
 
 ## 功能逐项
 
-库内钉图、参考组、标签整理、参考组包与本地备份的逐项检查见[功能逐项](release-checklist-features.md)。
+库内钉图、参考组、标签整理、参考组包与本地备份的逐项检查见[功能逐项](release-checklist-features.md)。智能文件夹见[智能文件夹](release-checklist-smart-folders.md)；第一个带智能文件夹的版本，发布说明要写明用过它的图库旧版打不开。

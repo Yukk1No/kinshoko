@@ -1,5 +1,5 @@
-// 智能文件夹的挡板（docs/design/smart-folders.md 第 9 节）：S7 合入前 SMART_FOLDERS_VISIBLE 为 false，界面与以前一样，
-// 也不读智能文件夹。假后端没登记智能文件夹的命令，读了会报错。
+// 智能文件夹的开关（docs/design/smart-folders.md 第 9 节）关上时：界面回到没有智能文件夹的样子，
+// 也不读智能文件夹、不转换 Eagle 智能文件夹（按假后端记下的调用核对）。
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
@@ -7,6 +7,11 @@ import { App } from "./App";
 import { backend } from "./App.folder-directory.fixtures";
 import { openL1, type } from "./App.smart-folders.fixtures";
 import { SMART_FOLDERS_VISIBLE } from "./state/smartFolders";
+
+vi.mock("./state/smartFolders", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./state/smartFolders")>()),
+  SMART_FOLDERS_VISIBLE: false,
+}));
 
 beforeEach(() => {
   localStorage.clear();
@@ -19,7 +24,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("挡板关着：不读智能文件夹，侧栏、图库菜单与查找框都和以前一样", async () => {
+it("开关关着：不读智能文件夹，侧栏、图库菜单与查找框都和以前一样", async () => {
   expect(SMART_FOLDERS_VISIBLE).toBe(false);
   const fake = backend();
   render(<App />);
