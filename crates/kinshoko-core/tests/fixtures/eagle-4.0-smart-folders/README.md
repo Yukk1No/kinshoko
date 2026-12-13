@@ -7,7 +7,7 @@
 - Eagle 4.0.0（build 20260401，Windows x64，官方安装包 `Eagle-4.0-x64-build23.exe`），试用版，没有登录。版本号取自运行中 Eagle 的 `/api/application/info`。
 - 资料库：按 Eagle 自己“新建资料库”写出的空 `metadata.json` 建在临时目录，再由 Eagle 打开。
 - 普通文件夹、图片、标签、备注、来源链接、星级：用 Eagle 本地 API（`/api/folder/create`、`/api/item/addFromPaths`、`/api/v2/item/update`）。
-- 智能文件夹：用 Eagle 自己的“新增智能文件夹”对话框建。`orca computer` 读不到 Eagle 的界面树，所以改为用 Eagle 的 `/api/script/inject` 在主窗口里操作这个对话框的 DOM：下拉框设值并触发 change，文字框输入，日期在 flatpickr 日历上点日子，标签和文件夹按选择面板返回的结果填入，最后点“新增智能文件夹”。条件 JSON 由 Eagle 的对话框代码生成并保存，不是手写的。“分组A”用 Eagle 的“新增群组”功能建，子项用“新增子智能文件夹”建。
+- 智能文件夹：用 Eagle 自己的“新增智能文件夹”对话框建。`orca computer` 读不到 Eagle 的界面树，所以改为用 Eagle 的 `/api/script/inject` 在主窗口里操作这个对话框的 DOM：下拉框设值并触发 change，文字框输入，日期在 flatpickr 日历上点日子，标签和文件夹按选择面板返回的结果填入，最后点“新增智能文件夹”。条件 JSON 由 Eagle 的对话框代码生成并保存，不是手写的。“分组A”用 Eagle 的“新增群组”功能建，子项用“新增子智能文件夹”建。有三处没有走界面上的点击：对话框用它监听的打开事件打开；标签和文件夹的值直接写进选择框组件，写法与选择面板选完后一致，没有打开面板；“分组A”建好后直接改了 `name`（界面上会是重命名）。
 - 每个智能文件夹的成员来自 Eagle 的 `/api/v2/smartFolder/getItems`，是 Eagle 自己的判断结果。
 
 ## 测试数据
@@ -81,7 +81,7 @@
 ## 和规格第 7 节不一致的地方
 
 1. **文件夹规则不含子文件夹。** “文件夹-任一-角色”只有直接放在“角色”里的 purple-tall；只在子文件夹“女”里的 child-only 和 blue-square 不算。Kinshoko 的 `Folder` 连同子文件夹，所以 `folders` union、intersection、identity 转过来都是“范围有变化”。
-2. **`createTime` 和 `btime` 不是同一个时间。** `createTime` 在界面上叫“添加日期”，按图的 `modificationTime`（加进 Eagle 的时间）判断。`btime` 叫“创建日期”，按图的 `btime` 判断；实测 `btime` 是文件本身的创建时间：两张 2020 年创建、今天才导入的图，`btime` 仍是 2020-01-15，所以落进“创建日期-早于 2021-01-01”。规格把两者都当作 `Collected` 照原样；而 Kinshoko 迁入时收进时间先取 `btime`（`library/edit.rs` 的注释）。文件创建时间和加进 Eagle 的时间不一样时，两条规则至少有一条会转偏，S5a 要定哪一条算照原样。
+2. **`createTime` 和 `btime` 不是同一个时间。** `createTime` 在界面上叫“添加日期”，按图的 `modificationTime`（加进 Eagle 的时间）判断。`btime` 叫“创建日期”，按图的 `btime` 判断；实测 `btime` 是文件本身的创建时间：两张 2020 年创建、今天才导入的图，`btime` 仍是 2020-01-15，所以落进“创建日期-早于 2021-01-01”。Kinshoko 迁入时收进时间先取 `btime`，没有才取 `modificationTime`（`library/eagle.rs` 的 `Item::collected_at`）。所以转成 `Collected` 时，`btime` 和收进时间对得上，算照原样；`createTime` 在文件创建时间和加进 Eagle 的时间不同的图上会转偏，应算范围有变化。规格把两者都当作照原样。
 3. **日期规则多一个 `on`（“等于”某一天）**，规格没列。值和 `before` 一样是一天的零点。
 4. **日期值的形状**：`value` 是毫秒数组，`before`/`after`/`on` 一个元素，`between` 两个，`within` 是 `[天数]`。都是建规则那台机器的本地零点；本样本在 UTC+8。`before` 和 `between` 的结束日包含当天：这一点读自 Eagle 4.0 的代码，样本里没有正好落在边界上的图。规则里另有 `import` 字段，存日期选择框显示的文字，随界面语言变化（这里是“2026-12-01 至 2026-12-31”），转换时应忽略。
 5. **`$$hashKey` 写进了文件。** 每个组和每条规则都带 `"$$hashKey":"object:NNN"`，是 Eagle 界面框架留下的，真实资料库也会有。解析要忽略未知字段。
@@ -95,4 +95,5 @@
 ## 仍未核实
 
 - 只核对了 Eagle 4.0.0 一个版本；更早版本写出的字段可能不同。
+- 规格表里的 `comments`（标注）、`duration`、`bpm` 没有放进样本，相机、拍摄参数和字体类规则也没有；它们都属于转不了，规则的字段形状见 Eagle 4.0 的规则定义（数值类是二元组，`duration` 另带 `unit`）。
 - 标签分组、快速访问、密码文件夹、带批注的图没有放进样本。
