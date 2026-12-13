@@ -41,6 +41,8 @@ export function useSearchTree({
   const [tree, setTree] = useState<ConditionTree>(EMPTY_TREE);
   /** 条件树是在哪个视角下解析的：与当前不同时，搜索框不显示它展开的标签名（#76）。 */
   const [treeSafe, setTreeSafe] = useState(safe);
+  /** 上面这棵树是按哪组条件解析的（查询键）。新条件还没解析到时，墙上仍是旧树的结果。 */
+  const [treeKey, setTreeKey] = useState<string | null>(null);
 
   // 条件变化时由 Search 解析成条件树，图片墙按它浏览。新解析还没到达时保留上一棵同视角树，
   // 图片墙不切回“全部参考图”；安全模式在查询键里，旧视角的解析不能交付到新视角。
@@ -54,10 +56,12 @@ export function useSearchTree({
     if (!searching) {
       reloaded.current = null;
       setTree((prev) => (prev.conditions.length ? EMPTY_TREE : prev));
+      setTreeKey(null);
       return;
     }
     if (mirror.value === null) return;
     setTree(mirror.value);
+    setTreeKey(key);
     setTreeSafe(safe);
     const previous = reloaded.current;
     reloaded.current = { key, value: mirror.value };
@@ -71,14 +75,19 @@ export function useSearchTree({
   const shown = searching ? tree : EMPTY_TREE;
   /**
    * 给“返回查找”用（#519）。`hold` 留下当前条件解析出的树，还没解析到时给不出；返回的函数和恢复条件
-   * 同批调用，图片墙不会先查一次无条件结果。
+   * 同批调用，图片墙不会先查一次无条件结果。`current`：给出的树就是按现在的条件解析的（点标签查找时，Q94）。
    */
   const keep = {
     tree: shown,
+    current: searching && treeKey === key,
     vocabularyKey: termVersion,
     hold: () => {
       if (!searching || mirror.refreshing || mirror.error !== null || tree !== mirror.value) return null;
-      return () => setTree(tree);
+      const held = key;
+      return () => {
+        setTree(tree);
+        setTreeKey(held);
+      };
     },
   };
   return { search, changeSearch, tree: shown, treeSafe, searching, keep };

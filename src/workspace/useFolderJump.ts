@@ -10,6 +10,7 @@ import type { SearchInput } from "../bindings/SearchInput";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import type { FolderJump } from "../library/FolderDirectory";
+import type { TagSearch } from "../library/tagSearch";
 import { loadStoredAnchor, saveStoredAnchor } from "../wall/core";
 import { focusWallCard } from "../wall/wallFocus";
 import { wallAnchorKey } from "../wall/wallShared";
@@ -38,6 +39,8 @@ type PendingJump = {
 /**
  * 详情面板点一个文件夹（#519）：浏览范围换到那个图库的那个文件夹，清掉查找条件、离开查看器，这张图仍选中。
  * 定位沿用图片墙记住滚动位置的做法：换范围前先把这张图记成那个范围的位置。
+ * 点作者、角色、作品（Q94）：到全部图片按这个标签查找，同样离开查看器、这张图仍选中；查找结果不记位置，
+ * 定位与“返回查找”同一条路。
  */
 export function useFolderJump({
   workspaceScope,
@@ -133,11 +136,17 @@ export function useFolderJump({
     restore,
   );
 
-  const open: FolderJump["open"] = (libraryId, folderId, imageId) => {
-    const { inspected, selectedCards, inspectorOpen, panelWidth } = inspector;
-    const card = [...(inspected ? [inspected] : []), ...selectedCards]
+  /** 详情面板里这张图在墙上的卡片（整理中的卡片或选中的某一页）。 */
+  const cardOf = (libraryId: string, imageId: string) => {
+    const { inspected, selectedCards } = inspector;
+    return [...(inspected ? [inspected] : []), ...selectedCards]
       .flatMap((c) => [c, ...(c.set?.pages ?? [])])
       .find((c) => c.sources?.some((s) => s.libraryId === libraryId && s.imageId === imageId));
+  };
+
+  const open: FolderJump["open"] = (libraryId, folderId, imageId) => {
+    const { inspectorOpen, panelWidth } = inspector;
+    const card = cardOf(libraryId, imageId);
     // 点过的那一行随即不再列出，下面的行顶到指针下面：连点的第二下不算数。
     if (!card || performance.now() - openedAt.current < doubleClickSettings().intervalMs) return;
     openedAt.current = performance.now();
@@ -170,6 +179,29 @@ export function useFolderJump({
       );
   };
 
+  const searchTag: TagSearch = (libraryId, imageId, catalogIds) => {
+    const card = cardOf(libraryId, imageId);
+    if (!card || catalogIds.length === 0) return;
+    const next: WorkspaceScope = { kind: "all" };
+    const wanted: SearchInput = {
+      conditions: [{ any: catalogIds.map((id) => ({ kind: "tag", id, dismissed: [] })), negate: false }],
+      exact: search.exact,
+    };
+    openReference(null);
+    setSources(null);
+    // 已经在全部图片里查这个标签：只离开查看器，不重新查。
+    if (section === "browse" && JSON.stringify([workspaceScope, search]) === JSON.stringify([next, wanted])) return;
+    abandon();
+    changeSearch(wanted);
+    setWorkspaceScope(next);
+    invalidate({ kind: "scopeChanged" });
+    if (section !== "browse") onOpenBrowse();
+    if (isNarrow(bodyWidth, inspector.inspectorOpen ? inspector.panelWidth : 0)) onPaneOpen(false);
+    // 放在上面的失效之后：它们会清掉选择。
+    setSelected(leafSelection(new Set([card.id])));
+    setTarget({ cardId: card.id, scope: JSON.stringify(next), search: JSON.stringify(wanted), lens, memory: null });
+  };
+
   const local = workspaceScope.kind === "library" ? workspaceScope.scope : null;
   const context: FolderJump = {
     current:
@@ -181,8 +213,11 @@ export function useFolderJump({
 
   return {
     context,
-    // 返回查找时，条件解析成树之前墙上还不是查找结果。
-    reveal: target && !stale && !!target.memory === (keep.tree.conditions.length === 0) ? target.cardId : null,
+    searchTag,
+    // 查找结果里定位（返回查找、点标签查找）：要等条件按现在的查找解析成树，墙上才是查找结果；在那之前墙按
+    // 旧条件读到的结果里没有这张图，不算没找到。
+    reveal:
+      target && !stale && (target.memory ? keep.tree.conditions.length === 0 : keep.current) ? target.cardId : null,
     cancel: abandon,
     revealed: (found: boolean | null) => {
       if (!target) return;

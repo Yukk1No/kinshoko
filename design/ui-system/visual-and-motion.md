@@ -95,6 +95,7 @@
 - 分组编辑的成员：26 px、`.is-member`；底色与悬停内描边由成员容器负责。
 - 查找条件：顶栏 `.is-condition.is-topbar` 为 28 px。收起的条件在浮层里用 `.is-multiline` 换行，不固定高度。排除用 `data-negate`。
 - 详情面板的标签：`.is-inspector` 允许长名称折行；一级标签再加 `.is-primary-tag`。尺寸见 [scales.md](scales.md)。
+- 能点的一级标签（点了按这个标签查找，见 [interaction-flows.md](interaction-flows.md)“来源”）加 `.is-findable`：名称是按钮 `.tag-find`，热区铺满整个标签，标签里的其他标记垫在热区上面。悬停时名称出 1 px 下划线（离字 3，颜色同字，`--t` 淡入），不另加图标；浮层照常出来。Tab 停在名称上，焦点环画在整个标签外。没有统一标签身份的一级标签和一般标签不能点。
 - 可信度的实底、细线、虚线分别表示高、中、低档，不改尺寸。
 - `.is-rejected` 保留划线与恢复操作。
 - 块内操作共用 `.k-token-action`：16 / 18 / 20 px 分别用 `.is-16`、`.is-18`、`.is-20`。语气修饰类保留各处的悬停、按下、不可用与焦点行为，不改变图标本身的大小。

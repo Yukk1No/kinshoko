@@ -187,6 +187,41 @@
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
+/* 能点的作者、角色、作品（Q94）：名称是按钮，热区铺满整个标签；悬停时名称出下划线，示意点了去查找。
+   标签里的其他标记（未翻译、没有外部对应）垫在热区上面，照样能点、能悬停。 */
+.k-token.is-inspector .tag-find {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  text-decoration-line: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--t) var(--ease);
+}
+.k-token.is-inspector .tag-find::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.k-token.is-inspector.is-findable > :not(.tag-find, .k-tag-meter) {
+  position: relative;
+  z-index: 1;
+}
+.k-token.is-inspector.is-findable:hover .tag-find,
+.k-token.is-inspector .tag-find:focus-visible {
+  text-decoration-color: currentColor;
+}
+.k-token.is-inspector .tag-find:focus-visible {
+  outline: none;
+}
+.k-token.is-inspector.is-findable:has(.tag-find:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
 .k-token.is-inspector[data-band="mid"] {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--line-2);

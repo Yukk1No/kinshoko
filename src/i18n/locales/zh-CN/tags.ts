@@ -54,6 +54,7 @@ export default {
     placeholder: "添加标签…",
     namespaceLabel: "类别",
     noMatch: "没有匹配的标签",
+    findLabel: "在全部图片里查找“{{name}}”",
   },
   alias: {
     removeLabel: "去掉别名“{{name}}”",

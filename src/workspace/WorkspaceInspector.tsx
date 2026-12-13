@@ -9,6 +9,7 @@ import { TagPanel } from "../library/TagPanel";
 import { tagFrozen, useFrozenOwner } from "./frozenConsumers";
 import { InspectorEmpty } from "./InspectorEmpty";
 import { FolderJumpContext, type FolderJump } from "../library/FolderDirectory";
+import { TagSearchContext, type TagSearch } from "../library/tagSearch";
 import { createInspectorNoteDrafts, InspectorNoteDraftsContext } from "../library/inspectorNoteDrafts";
 import { DEFAULT_SAFE_MODE_SCOPE } from "../shell/safeLens";
 
@@ -30,10 +31,12 @@ type PanelProps = {
 export function WorkspaceInspector({
   hidden,
   folderJump,
+  tagSearch,
   ...props
 }: PanelProps & {
   hidden: boolean;
   folderJump: FolderJump;
+  tagSearch: TagSearch;
 }) {
   // 切到订阅时卸载正在看的详情，草稿随仍挂载的图库工作区保留。
   const [drafts] = useState(createInspectorNoteDrafts);
@@ -45,9 +48,11 @@ export function WorkspaceInspector({
   if (hidden) return null;
   return (
     <FolderJumpContext value={folderJump}>
-      <InspectorNoteDraftsContext value={noteContext}>
-        <WorkspaceInspectorPanel {...props} />
-      </InspectorNoteDraftsContext>
+      <TagSearchContext value={tagSearch}>
+        <InspectorNoteDraftsContext value={noteContext}>
+          <WorkspaceInspectorPanel {...props} />
+        </InspectorNoteDraftsContext>
+      </TagSearchContext>
     </FolderJumpContext>
   );
 }
