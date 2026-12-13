@@ -88,13 +88,17 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
       (e) => onError(e),
     );
 
+  // 删除回来时按那时的范围判断（与移除图库相同）：删除途中画师可能已经点了别处。
+  const latestScope = useRef(scope);
+  latestScope.current = scope;
   const remove = (node: FolderNode) => {
     const removed = subtree(node);
     deleteSmartFolder(libraryId, node.id).then(
       (deleted) => {
         refreshSmartFolders(libraryId);
         // 正在看的智能文件夹（或它的下级）没了：回到这个图库的全部。
-        if (scope.kind === "smartFolder" && scope.libraryId === libraryId && removed.includes(scope.id))
+        const now = latestScope.current;
+        if (now.kind === "smartFolder" && now.libraryId === libraryId && removed.includes(now.id))
           onScope({ kind: "library", libraryId, scope: { kind: "all" } });
         toast.show({
           title: t("smartFolders.deleted"),

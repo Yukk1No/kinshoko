@@ -118,6 +118,22 @@ describe("侧栏的智能文件夹", () => {
     );
   });
 
+  it("删除途中点了别的：删完不拉回图库的全部", async () => {
+    const fake = smartApp();
+    const slow = deferred<{ libraryId: string; id: string; deletedAt: number }>();
+    fake.on("delete_smart_folder", () => slow.promise);
+    render(<App />);
+    await openL1();
+    fireEvent.click(await smartRow("横图"));
+    await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ kind: "smartFolder", id: "SF1" }));
+    fireEvent.click(await menuItem(await smartRow("横图"), "删除智能文件夹"));
+    fireEvent.click(await smartRow("坏引用"));
+    await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ kind: "smartFolder", id: "SF2" }));
+    await act(async () => slow.resolve({ libraryId: "L1", id: "SF1", deletedAt: 7 }));
+    await screen.findByRole("button", { name: "撤销" });
+    expect(lastQuery(fake).scope).toEqual({ kind: "smartFolder", libraryId: "L1", id: "SF2" });
+  });
+
   it("移到顶层与 Alt + 方向键照文件夹挪", async () => {
     const fake = smartApp();
     render(<App />);
