@@ -1,4 +1,4 @@
-import { createContext, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { createContext, useRef, useState, type SetStateAction } from "react";
 import type { ConditionInput } from "../bindings/ConditionInput";
 import type { SearchInput } from "../bindings/SearchInput";
 import type { SmartFolder } from "../bindings/SmartFolder";
@@ -24,6 +24,7 @@ export type SmartFolderActions = {
   finishDraft: (name: string | null) => void;
   /** 侧栏图库菜单的“新建智能文件夹”：只把光标放进查找框。 */
   startNew: (libraryId: string) => void;
+  open: (libraryId: string, id: string) => void;
   /** 右键“编辑条件”：条件放进查找框，墙上看它的上级。 */
   edit: (folder: SmartFolder, libraryId: string) => void;
   editing: SmartFolderEditing | null;
@@ -64,7 +65,7 @@ export function useSmartFolders({
 }: {
   safe: boolean;
   search: SearchInput;
-  changeSearch: Dispatch<SetStateAction<SearchInput>>;
+  changeSearch: (next: SetStateAction<SearchInput>, folderLibrary?: string) => void;
   workspaceScope: WorkspaceScope;
   /** 与在侧栏点一行相同：放下跳转、换范围、收回浮起的侧栏。 */
   enterScope: (scope: WorkspaceScope) => void;
@@ -162,7 +163,7 @@ export function useSmartFolders({
     const view: WorkspaceScope = folder.parentId
       ? { kind: "smartFolder", libraryId, id: folder.parentId }
       : { kind: "library", libraryId, scope: { kind: "all" } };
-    changeSearch(folder.query);
+    changeSearch(folder.query, libraryId);
     go(view);
     setEditing({ libraryId, id: folder.id, name: folder.name, view: JSON.stringify(view) });
     focusSearch();
@@ -215,7 +216,14 @@ export function useSmartFolders({
 
   // 挡板关着时什么都不交出去：侧栏与顶栏和现在一样，顶栏的 memo 也不因每次新建的对象重画。
   if (!SMART_FOLDERS_VISIBLE) return { actions: null, topbar: undefined };
-  const actions: SmartFolderActions = { safe, draft, finishDraft, startNew, edit, editing, forget };
+  // 主动点一行时清空查找。编辑时内部转到上级走 go，保留要修改的条件。
+  const open = (libraryId: string, id: string) => {
+    session.current += 1;
+    setEditing(null);
+    changeSearch(empty);
+    go({ kind: "smartFolder", libraryId, id });
+  };
+  const actions: SmartFolderActions = { open, safe, draft, finishDraft, startNew, edit, editing, forget };
   const topbar: SmartFolderTopbar = {
     /** 查找框有条件时“存为智能文件夹”去哪里；`here` 为空时要从 `targets` 里挑。 */
     save: canSave ? { here, targets, saveAs } : null,

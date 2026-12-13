@@ -201,7 +201,7 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
                           count === undefined ? node.name : t("folders.folderCount", { name: node.name, count })
                         }
                         aria-description={broken ? t("smartFolders.broken") : undefined}
-                        onClick={() => onScope({ kind: "smartFolder", libraryId, id: node.id })}
+                        onClick={() => actions?.open(libraryId, node.id)}
                         onDoubleClick={() => setRenaming(node.id)}
                         onPointerDown={(e) => {
                           disarm.current();

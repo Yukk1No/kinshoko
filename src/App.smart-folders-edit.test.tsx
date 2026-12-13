@@ -161,6 +161,31 @@ describe("编辑条件", () => {
     return screen.findByRole("group", { name: `编辑${name}的条件` });
   }
 
+  it("点击智能文件夹清空之前的查找，点正在预览的上级也结束编辑", async () => {
+    const fake = smartApp();
+    render(<App />);
+    await openL1();
+    await type("手");
+    await waitFor(() => expect(boxConditions(fake)).toHaveLength(1));
+    fireEvent.click(await smartRow("横图"));
+    await waitFor(() => expect(boxConditions(fake)).toEqual([]));
+    fireEvent.click(await menuItem(await smartRow("竖版"), "编辑条件"));
+    const bar = await screen.findByRole("group", { name: "编辑竖版的条件" });
+    fireEvent.click(await smartRow("横图"));
+    await waitFor(() => expect(bar.isConnected).toBe(false));
+    expect(chips()).toEqual([]);
+  });
+
+  it("两个图库有同一文件夹编号时，编辑预览按智能文件夹所在图库查找", async () => {
+    const query: SearchInput = { conditions: [{ any: [{ kind: "folder", id: "P" }], negate: false }], exact: true };
+    const fake = smartApp({ folders: [{ ...smartFolders[0]!, query }] });
+    fake.on("workspace_resolve", () => ({ conditions: [{ any: [], negate: false }] }));
+    render(<App />);
+    await edit("横图");
+    await waitFor(() => expect(chips()).toEqual(["文件夹：人物"]));
+    expect(boxConditions(fake)).toEqual([{ any: [{ kind: "folder", id: "P", libraryId: "L1" }], negate: false }]);
+  });
+
   it("墙看它的上级，条件在查找框里；原样保存写回同样的条件，回到它，查找框空出来", async () => {
     const fake = smartApp();
     render(<App />);

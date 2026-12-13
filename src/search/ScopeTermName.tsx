@@ -51,7 +51,7 @@ export function ScopeTermName({ term, input, safe }: { term: ScopeTerm; input: T
     }
     case "folder": {
       const providers = directories.value?.providers ?? [];
-      const owner = providers.find((p) => p.registration.library.id === term.libraryId) ?? providers[0];
+      const owner = term.libraryId ? providers.find((p) => p.registration.library.id === term.libraryId) : providers[0];
       const path = owner?.sidebar ? folderPath(owner.sidebar.folders, term.id) : null;
       return (
         <span>

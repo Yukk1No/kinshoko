@@ -36,12 +36,32 @@ export const tagGroupPickerMirror = createBackendMirror<string, TagGroupView[]>(
 /** 查找条件树的后端镜像：同一个查询键共用读取、过期重试与代次防乱序；安全模式是键的一部分。 */
 export const searchTreeMirror = createBackendMirror<string, ConditionTree>({
   read: (key) => {
-    const [input, lang, safe] = JSON.parse(key) as [SearchInput, string, boolean];
-    return workspaceResolve(input, lang, safe);
+    const [input, lang, safe, , owner] = JSON.parse(key) as [SearchInput, string, boolean, string[], string?];
+    const resolved = workspaceResolve(input, lang, safe);
+    if (!owner) return resolved;
+    // 工作区会去掉多个图库共有的文件夹编号。编辑智能文件夹时已知所属图库，
+    // 像后端 local_folders 一样限定这些项，其他项仍用工作区解析的结果。
+    return resolved.then((tree) => ({
+      conditions: tree.conditions.map((condition, index) => ({
+        ...condition,
+        any: [
+          ...condition.any.filter((term) => term.kind !== "folder"),
+          ...input.conditions[index]!.any.filter((term) => term.kind === "folder").map((term) => ({
+            ...term,
+            libraryId: owner,
+          })),
+        ],
+      })),
+    }));
   },
   // 没有活动写句柄的目录或导入写入也会通过工作区修订通知。
   topics: ["vocabulary", "workspace"],
   stale: (error) => isCursorExpired(error) || isLensChanged(error),
 });
-export const searchTreeKey = (search: SearchInput, lang: string, safe: boolean, providers: readonly string[]) =>
-  JSON.stringify([search, lang, safe, providers]);
+export const searchTreeKey = (
+  search: SearchInput,
+  lang: string,
+  safe: boolean,
+  providers: readonly string[],
+  owner?: string,
+) => JSON.stringify([search, lang, safe, providers, owner]);
