@@ -10,6 +10,7 @@ import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror"
 import { isLensChanged } from "../ipc";
 import { keymapRegistry } from "../keymap/registry";
 import { useSafeModeSetting } from "../shell/useShellSettings";
+import { eagleSmartFolderReportsMirror, isIncomplete, reconvertEagleSmartFolders } from "../state/eagleSmartFolders";
 import {
   refreshSmartFolders,
   smartFolderCountsKey,
@@ -68,6 +69,10 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
     smartFolderCountsKey(libraryId, safe, safeMode?.generation ?? 0, i18n.language),
     safeMode !== null,
   );
+  // 从 Eagle 转换来、条件不全的智能文件夹（第 7 节）；读不出时主窗口的报告记日志，这里不另报。
+  const eagle = useBackendMirror(eagleSmartFolderReportsMirror, libraryId);
+  const incomplete = new Set(eagle.value?.filter(isIncomplete).map((report) => report.smartFolderId));
+  const deletedInEagle = new Set(eagle.value?.filter((r) => r.sourceDeleted).map((r) => r.smartFolderId));
   useMirrorErrorReport(list.error, onError);
   useMirrorErrorReport(counts.error, onError, isLensChanged);
   const folders = list.value ?? [];
@@ -82,9 +87,14 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
   const current = (id: string) =>
     scope.kind === "smartFolder" && scope.libraryId === libraryId && scope.id === id ? ("page" as const) : undefined;
 
+  // 改名、删除、挪动后 Eagle 转换报告也跟着重读（名称、还在不在）。
+  const refresh = () => {
+    refreshSmartFolders(libraryId);
+    reconvertEagleSmartFolders(libraryId);
+  };
   const run = (p: Promise<unknown>) =>
     p.then(
-      () => refreshSmartFolders(libraryId),
+      () => refresh(),
       (e) => onError(e),
     );
 
@@ -95,7 +105,7 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
     const removed = subtree(node);
     deleteSmartFolder(libraryId, node.id).then(
       (deleted) => {
-        refreshSmartFolders(libraryId);
+        refresh();
         actions?.forget(libraryId, removed);
         // 正在看的智能文件夹（或它的下级）没了：回到这个图库的全部。
         const now = latestScope.current;
@@ -123,7 +133,7 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
     const place = placeAfter(nodes, folderId, to);
     return moveSmartFolder(libraryId, folderId, to.parent, to.position).then(
       () => {
-        refreshSmartFolders(libraryId);
+        refresh();
         if (inside && folded.has(inside.id)) toggleFold(inside.id);
         if (node)
           setMoved(
@@ -164,7 +174,11 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
         const parent = node.children.length > 0;
         const fold = parent && folded.has(node.id) && !(draft?.parent && inTree([node], draft.parent));
         const count = countOf.get(node.id);
-        const broken = folder.invalidReferences.length > 0;
+        const warnings = [
+          folder.invalidReferences.length > 0 && t("smartFolders.broken"),
+          incomplete.has(node.id) && t("eagleReport.incomplete"),
+          deletedInEagle.has(node.id) && t("eagleReport.sourceDeletedRow"),
+        ].filter((warning): warning is string => !!warning);
         return (
           <li
             key={node.id}
@@ -200,7 +214,7 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
                         aria-label={
                           count === undefined ? node.name : t("folders.folderCount", { name: node.name, count })
                         }
-                        aria-description={broken ? t("smartFolders.broken") : undefined}
+                        aria-description={warnings.length > 0 ? warnings.join("\n") : undefined}
                         onClick={() => actions?.open(libraryId, node.id)}
                         onDoubleClick={() => setRenaming(node.id)}
                         onPointerDown={(e) => {
@@ -255,8 +269,8 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
                       </span>
                     )}
                     <Name className="sidebar-label k-label">{node.name}</Name>
-                    {broken && (
-                      <Tip label={t("smartFolders.broken")} side="right">
+                    {warnings.length > 0 && (
+                      <Tip label={<span className="smart-folder-warnings">{warnings.join("\n")}</span>} side="right">
                         <span className="lib-warn smart-folder-warn" aria-hidden="true">
                           <WarnIcon />
                         </span>

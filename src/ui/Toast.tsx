@@ -29,6 +29,7 @@ export const NOTICE_ORDER = {
   backup: 3,
   update: 4,
   legacyNames: 5,
+  eagleSmartFolders: 6,
 } as const;
 export type ToastApi = {
   show: (options: ToastOptions) => string;

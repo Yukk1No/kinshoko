@@ -11,6 +11,7 @@ import { WarnIcon } from "../ui/WarnIcon";
 import { useTranslation } from "react-i18next";
 import { describeCommandError } from "../ipc/commandError";
 import { useImportReceipts } from "./useImportReceipts";
+import { useEagleReconversion } from "./useEagleReconversion";
 
 /**
  * 顶栏的导入分体按钮（#98）：左半直接选图片文件，箭头里选文件夹或 Eagle；选好后在对话框里确认图库和文件夹，
@@ -40,6 +41,7 @@ export function ImportMenu({
 }) {
   const receipts = useImportReceipts();
   const { tasks, task, running, finished, completions, problem } = receipts;
+  useEagleReconversion(completions);
   const { t } = useTranslation("importing");
   const context = useSaveDestination();
   const actions = useRef<ImportActions>(null);

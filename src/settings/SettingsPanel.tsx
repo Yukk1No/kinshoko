@@ -9,6 +9,7 @@ import { errorText } from "../ipc";
 import { useShellSettings, type ShellSettings, type ShellSettingsIntent } from "../shell/useShellSettings";
 import { SharedPersonalApproxSettings } from "../search/SharedPersonalApproxSettings";
 import { LegacyNameEntry } from "../library/LegacyNameMigrationPanel";
+import { EagleSmartFolderEntry } from "../library/EagleSmartFolderReport";
 import { SharedTagGroupsSettings } from "../library/SharedTagGroupsSettings";
 import { TagNamePanel } from "../library/TagNamePanel";
 import { TagIdentityPanel } from "../library/TagIdentityPanel";
@@ -220,6 +221,7 @@ export function SettingsPanel({
                     />
                   </SettingsRow>
                 </SettingsGroup>
+                <EagleSmartFolderEntry safe={safe ?? true} />
               </>,
             )}
             {page(
