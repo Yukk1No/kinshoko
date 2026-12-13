@@ -69,7 +69,7 @@ fn resolving_the_same_group_reads_its_current_members() {
             group_id: group.clone(),
             tag_ids: vec![blue.clone()]
         }]),
-        [blue_image.clone()]
+        std::slice::from_ref(blue_image)
     );
     assert_eq!(
         images(&[
@@ -82,7 +82,7 @@ fn resolving_the_same_group_reads_its_current_members() {
                 tag_ids: vec![brown]
             },
         ]),
-        [brown_image.clone()]
+        std::slice::from_ref(brown_image)
     );
 }
 
