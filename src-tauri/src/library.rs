@@ -31,6 +31,7 @@ pub use portable::{
 };
 pub use settings_backup::{has_custom_preferences, settings_package_bytes};
 use share_package::*;
+mod smart_folders;
 mod source_actions;
 pub use save_destination::{
     fixed_capture_destination, import_destination, library_for_move, publish_collected,

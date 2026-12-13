@@ -173,6 +173,14 @@ pub(super) fn resolve_snapshot(
         if TagNamespace::parse(&local_namespace)? != namespace { return Err(Error::tag_definitions(TagDefinitionsCause::IdentityNamespaceConflict)); }
         return Ok(local);
     }
+    insert_snapshot(tx, definition)
+}
+
+fn insert_snapshot(
+    tx: &Transaction<'_>,
+    definition: &PortableTagDefinition,
+) -> Result<String, Error> {
+    let namespace = definition.namespace;
     let local = uuid::Uuid::now_v7().simple().to_string();
     tx.execute(
         "INSERT INTO tag(id,namespace,created_at) VALUES (?1,?2,?3)",
@@ -201,4 +209,49 @@ pub(super) fn resolve_snapshot(
     tx.execute("INSERT INTO tag_definition_dependency(local_tag_id,catalog_id,definition,authoritative) VALUES (?1,?2,?3,1)",
         params![local,definition.id,serde_json::to_string(definition).map_err(Error::tag_definitions)?])?;
     Ok(local)
+}
+
+/// Pin the selected identity in the same transaction as a saved query. A catalog
+/// mapping takes precedence over an older dependency on that local tag.
+pub(super) fn bind_smart_folder_tag(
+    tx: &Transaction<'_>,
+    definition: &PortableTagDefinition,
+    local_hint: Option<&str>,
+    is_unassigned: impl Fn(&str) -> bool,
+) -> Result<(String, bool), Error> {
+    definition.validate().map_err(Error::tag_definitions)?;
+    if let Some(local) = local_hint {
+        let namespace: Option<String> = tx
+            .query_row("SELECT namespace FROM tag WHERE id=?1", [local], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        if let Some(namespace) = namespace {
+            if TagNamespace::parse(&namespace)? != definition.namespace {
+                return Err(Error::tag_definitions(
+                    TagDefinitionsCause::NamespaceMismatch,
+                ));
+            }
+            let json = serde_json::to_string(definition).map_err(Error::tag_definitions)?;
+            let changed = tx.execute(
+                "INSERT INTO tag_definition_dependency(local_tag_id,catalog_id,definition,authoritative)
+                 VALUES (?1,?2,?3,1) ON CONFLICT(local_tag_id) DO UPDATE SET
+                     catalog_id=excluded.catalog_id,definition=excluded.definition,authoritative=1
+                 WHERE catalog_id <> excluded.catalog_id OR definition <> excluded.definition OR authoritative=0",
+                params![local, definition.id, json],
+            )?;
+            return Ok((local.to_owned(), changed > 0));
+        }
+    }
+    let mut stmt = tx.prepare_cached(
+        "SELECT local_tag_id FROM tag_definition_dependency WHERE catalog_id=?1 AND authoritative=1 ORDER BY local_tag_id",
+    )?;
+    let mut rows = stmt.query([&definition.id])?;
+    while let Some(row) = rows.next()? {
+        let local: String = row.get(0)?;
+        if is_unassigned(&local) {
+            return Ok((local, false));
+        }
+    }
+    Ok((insert_snapshot(tx, definition)?, true))
 }

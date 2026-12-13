@@ -11,6 +11,11 @@ export default {
   unknownImage: "This reference image isn't in the library",
   sourceChanged: "The source records have changed. Choose the library source again",
   unknownFolder: "This folder isn't in the library",
+  unknownSmartFolder: "This smart folder isn't in the library",
+  smartFolderCycle: "A smart folder can't be moved into itself or one of its subfolders",
+  smartFolderUndoStale: "This deletion can no longer be undone",
+  smartFolderQuery: "Couldn't read the smart folder's search conditions",
+  smartFolderQueryVersion: "This version can't read these search conditions (format {{version}})",
   folderCycle: "A folder can't be moved into itself or one of its subfolders",
   folderReceivingImport:
     "This folder (or one of its subfolders) is receiving an import. Delete it after the import finishes",

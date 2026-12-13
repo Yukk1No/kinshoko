@@ -2,7 +2,7 @@
 use super::*;
 use crate::portable_tags::PortableTagDefinition;
 
-pub(super) fn content_definition(tag: &CatalogTag) -> PortableTagDefinition {
+pub(crate) fn content_definition(tag: &CatalogTag) -> PortableTagDefinition {
     PortableTagDefinition {
         id: tag.id.clone(),
         namespace: tag.namespace,

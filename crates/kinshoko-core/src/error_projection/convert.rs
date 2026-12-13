@@ -53,6 +53,8 @@ project_error!(LibraryError as E {
     unit {
         InvalidName => InvalidLibraryName, UnknownImage => UnknownImage, SourceChanged => SourceChanged,
         UnknownFolder => UnknownFolder, FolderCycle => FolderCycle,
+        UnknownSmartFolder => UnknownSmartFolder, SmartFolderCycle => SmartFolderCycle,
+        SmartFolderUndoStale => SmartFolderUndoStale,
         FolderReceivingImport => FolderReceivingImport, InvalidCursor => InvalidCursor,
         CursorExpired => CursorExpired, InvalidDisplaySize => InvalidDisplaySize,
         UnknownTag => UnknownTag, UnknownTagGroup => UnknownTagGroup, InvalidTagName => InvalidTagName,
@@ -72,8 +74,10 @@ project_error!(LibraryError as E {
     field {
         name: AmbiguousTag => AmbiguousTag, name: DuplicateTagName => DuplicateTagName,
         name: ExternalTaken => ExternalTaken, file: RestoredOriginalMismatch => RestoredOriginalMismatch,
+        version: SmartFolderQueryVersion => SmartFolderQueryVersion,
     }
     map {
+        E::SmartFolderQuery(_) => Self::SmartFolderQuery,
         // 只在订阅检查线程里出现，不经命令交给界面；错误代码随订阅界面的文案再加（#368）。
         e @ E::SubscriptionImage(_) => Self::Message { message: e.to_string() },
     }

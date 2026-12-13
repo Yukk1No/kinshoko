@@ -17,6 +17,7 @@ pub use approx::{
 mod group_undo;
 pub use group_undo::DeletedCatalogGroup;
 mod portable;
+pub(crate) use portable::content_definition;
 mod preset;
 mod sync;
 mod views;
