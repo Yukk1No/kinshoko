@@ -233,6 +233,20 @@ describe("编辑条件", () => {
     await waitFor(() => expect(within(bar).getByRole("button", { name: "保存" }).hasAttribute("disabled")).toBe(true));
   });
 
+  it("改条件时点“新建智能文件夹”：这次编辑放下，查找框空出来，能存为新的", async () => {
+    const fake = smartApp();
+    render(<App />);
+    await edit("竖版");
+    await waitFor(() => expect(boxConditions(fake)).toHaveLength(1));
+    fireEvent.click(screen.getAllByRole("button", { name: "甲库 的操作" })[0] as HTMLElement);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "新建智能文件夹" }));
+    await waitFor(() => expect(screen.queryByRole("group", { name: "编辑竖版的条件" })).toBeNull());
+    await waitFor(() => expect(boxConditions(fake)).toEqual([]));
+    await type("手");
+    await saveMenu();
+    expect(fake.calls("update_smart_folder_query")).toEqual([]);
+  });
+
   it("改条件时在侧栏点了别处：这次编辑放下", async () => {
     const fake = smartApp();
     render(<App />);

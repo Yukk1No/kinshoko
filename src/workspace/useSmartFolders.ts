@@ -133,6 +133,11 @@ export function useSmartFolders({
 
   const startNew = (libraryId: string) => {
     onOpenBrowse();
+    // 正在改别的智能文件夹的条件：那次编辑放下，查找框空出来给新的条件。
+    if (editing) {
+      setEditing(null);
+      changeSearch(empty);
+    }
     // 在别处，或在这个图库的回收站、未归类（那里不能存）：先进这个图库的全部。
     if (workspaceScope.kind === "all" || workspaceScope.libraryId !== libraryId || unsaveable)
       go({ kind: "library", libraryId, scope: { kind: "all" } });
