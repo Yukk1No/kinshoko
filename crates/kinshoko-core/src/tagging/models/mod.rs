@@ -90,15 +90,8 @@ const V1_REVISION: &str = "0800778563144a0e6fdf41ddadd84aae3cb0dbcf";
 const V1_TAGS_SHA256: &str = "a9455cbf0a910d4a3890739f2f70bd986278f4594285ef1049121a03896e2a6d";
 /// PixAI v1.0 配置中的 `global_att_blocks`；5184 个 token 分成 8 块，每块 648。
 const V1_GLOBAL_BLOCKS: [u32; 4] = [7, 15, 23, 31];
-/// PixAI v1.0 模型卡推荐的各类别阈值；第 9 类是分级。
-const V1_THRESHOLDS: [(u8, f32); 6] = [
-    (0, 0.17),
-    (1, 0.15),
-    (3, 0.24),
-    (4, 0.27),
-    (5, 0.17),
-    (9, 0.41),
-];
+/// PixAI v1.0 采用的模型卡阈值；作者类别不采纳，第 9 类是分级。
+const V1_THRESHOLDS: [(u8, f32); 5] = [(0, 0.17), (3, 0.24), (4, 0.27), (5, 0.17), (9, 0.41)];
 
 /// 内置的模型，按优先顺序：有独显时用 FP16 分块版，没有时退到 CPU 档的 FP32 分块版。
 pub fn catalog() -> Vec<ModelSpec> {

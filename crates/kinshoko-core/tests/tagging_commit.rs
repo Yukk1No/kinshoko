@@ -11,6 +11,9 @@ use kinshoko_core::library::{
     TaggingOutcome, TaggingResult,
 };
 
+#[path = "tagging_commit/model_artists.rs"]
+mod model_artists;
+
 const ZH: &str = "zh-CN";
 
 fn model() -> FactSource {

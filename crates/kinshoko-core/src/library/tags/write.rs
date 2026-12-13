@@ -237,8 +237,27 @@ pub(in crate::library) fn replace_source_tags_in(
         "DELETE FROM tag_fact WHERE image_id = ?1 AND source = ?2",
         params![image_id, source.as_str()],
     )?;
+    let model_source = source.as_str().starts_with("model:");
     for t in tags {
+        if model_source
+            && matches!(
+                t.tag,
+                TagRef::Named {
+                    namespace: TagNamespace::Artist,
+                    ..
+                } | TagRef::External {
+                    namespace: TagNamespace::Artist,
+                    ..
+                }
+            )
+        {
+            continue;
+        }
         let tag_id = resolve(tx, translations, &t.tag, true)?.ok_or(Error::UnknownTag)?;
+        // An external name can already belong to an artist, regardless of the suggested namespace.
+        if model_source && require_tag(tx, &tag_id)? == TagNamespace::Artist {
+            continue;
+        }
         tx.execute(
                 "INSERT INTO tag_fact (image_id, tag_id, source, score) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT (image_id, tag_id, source)
