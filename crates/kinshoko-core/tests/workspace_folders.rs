@@ -1,3 +1,4 @@
+#[path = "workspace_folders/search_terms.rs"]
 mod search_terms;
 
 use image::{Rgba, RgbaImage};
