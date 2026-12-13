@@ -3,7 +3,7 @@
 use super::*;
 use crate::library::{SmartFolderReferenceKind, TagEdit, TagNamespace, TagRef};
 use crate::search::{ConditionInput, SearchInput, TermInput};
-use crate::tag_catalog::{CatalogGroupEdit, TagCatalog};
+use crate::tag_catalog::{CatalogCorrection, CatalogGroupEdit, TagCatalog};
 
 fn import_png(library: &Library, path: &Path, rgb: [u8; 3]) -> String {
     png(path, rgb);
@@ -409,4 +409,57 @@ fn a_version_without_smart_folders_skips_the_section() {
             .unwrap()
             .is_none()
     );
+}
+
+#[test]
+fn a_corrected_mapping_counts_before_it_is_written_back() {
+    let (dir, library, _) = fixture();
+    let other = Library::create(&dir.path().join("other"), "别的").unwrap();
+    let other_image = import_png(&other, &dir.path().join("other.png"), [200, 10, 10]);
+    let local_black = tag(&other, &other_image, "黑");
+    let mut catalog = TagCatalog::open(&dir.path().join("app")).unwrap();
+    let black = shared(&mut catalog, &other, &local_black);
+    library
+        .create_smart_folder(
+            "黑",
+            None,
+            SearchInput {
+                conditions: vec![one(vec![TermInput::Tag {
+                    id: black.clone(),
+                    dismissed: vec![],
+                }])],
+                exact: true,
+            },
+            catalog.inspect().unwrap(),
+        )
+        .unwrap();
+    // 只在条件里用到、没有图的本库标签：改对应只存在统一标签目录里，还没写回资料库。
+    let condition_only = library
+        .tag_definition_dependencies()
+        .unwrap()
+        .into_iter()
+        .find(|binding| binding.definition.id == black)
+        .unwrap()
+        .local_tag_id;
+    let corrected = catalog
+        .correct(&library, &condition_only, CatalogCorrection::Separate)
+        .unwrap()
+        .mappings
+        .into_iter()
+        .find(|m| m.library_id == library.info().id && m.local_tag_id == condition_only)
+        .unwrap()
+        .catalog_id;
+    assert_ne!(corrected, black);
+
+    let out = dir.path().join("分享.ksk");
+    export(&library, &out, ShareExportOptions::default(), &catalog);
+    let reader = PackageReader::open(&out).unwrap();
+    let content: serde_json::Value =
+        serde_json::from_slice(&reader.read(CONTENT, CONTENT_LIMIT).unwrap()).unwrap();
+    let section = &content["smartFolders"];
+    assert_eq!(
+        section["folders"][0]["query"]["conditions"][0]["any"][0]["id"],
+        corrected.as_str()
+    );
+    assert_eq!(section["tags"][0]["id"], corrected.as_str());
 }

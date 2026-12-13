@@ -93,6 +93,7 @@ pub(super) fn preview(conn: &rusqlite::Connection) -> Result<Vec<SmartFolderNeed
 /// 这次导出带上的智能文件夹；一个也不带时是 `None`，包里就没有这一段。
 pub(super) fn export(
     conn: &rusqlite::Connection,
+    library_id: &str,
     options: ShareExportOptions,
     catalog: Option<&CatalogInspection>,
     groups: &[CatalogGroupDefinition],
@@ -116,7 +117,9 @@ pub(super) fn export(
     if kept.is_empty() {
         return Ok(None);
     }
-    // 定义先取包里图片上同一个本库标签用的那份，导入后智能文件夹与图落到同一个标签；
+    // 定义先取包里图片上同一个本库标签用的那份，导入后智能文件夹与图落到同一个标签。
+    // 没有图用它时，统一标签目录里这个本库标签当前的对应优先于本库记下的：改过对应但还没
+    // 写回资料库时，工作区已经按新的对应读条件（同 `apply_content_definitions`）。
     // 再按 id 取图片标签用的定义，同一个 id 在包里只有一种定义；然后取应用的统一标签目录，
     // 最后取本库记下的定义。
     let image_tags: HashMap<&str, &PortableTagDefinition> = images
@@ -159,8 +162,18 @@ pub(super) fn export(
                     Some(bound) => {
                         let definition = match image_tags.get(id.as_str()) {
                             Some(definition) => (*definition).clone(),
-                            None => definition_of(&bound.id.clone(), Some(bound))
-                                .expect("a fallback definition is present"),
+                            None => {
+                                let shared_id = catalog
+                                    .and_then(|catalog| {
+                                        catalog.mappings.iter().find(|mapping| {
+                                            mapping.library_id == library_id
+                                                && mapping.local_tag_id == *id
+                                        })
+                                    })
+                                    .map_or_else(|| bound.id.clone(), |m| m.catalog_id.clone());
+                                definition_of(&shared_id, Some(bound))
+                                    .expect("a fallback definition is present")
+                            }
                         };
                         id.clone_from(&definition.id);
                         tags.entry(definition.id.clone()).or_insert(definition);

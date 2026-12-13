@@ -100,7 +100,15 @@ fn content(
             snapshot,
         });
     }
-    let smart_folders = smart_folders::export(&tx, options, catalog, groups, &images, &folders)?;
+    let smart_folders = smart_folders::export(
+        &tx,
+        &library_id,
+        options,
+        catalog,
+        groups,
+        &images,
+        &folders,
+    )?;
     Ok((
         ShareContent {
             content_version: CONTENT_VERSION,
