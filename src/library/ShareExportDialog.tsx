@@ -13,6 +13,7 @@ import {
 } from "../ipc/sharePackage";
 import type { SharePackagePreview } from "../bindings/SharePackagePreview";
 import type { ShareProgress } from "../bindings/ShareProgress";
+import { SMART_FOLDERS_VISIBLE } from "../state/smartFolders";
 
 /**
  * 图库标题菜单「导出图库」：先确认范围与两个隐私项，再选保存位置。
@@ -92,6 +93,12 @@ export function ShareExportDialog({
     void cancelSharePackage(operation).catch(() => {});
   };
   const percent = progress && progress.totalBytes > 0 ? percentOf(progress.doneBytes, progress.totalBytes) : 0;
+  // 用到备注或来源链接的智能文件夹，取消对应的勾选后整个不带（连同下面各级）。
+  const smartFoldersLeftOut = SMART_FOLDERS_VISIBLE
+    ? (preview?.smartFolderNeeds ?? []).filter(
+        (needs) => (needs.notes && !includeNotes) || (needs.sourceLinks && !includeSourceLinks),
+      ).length
+    : 0;
 
   return (
     <DialogShell
@@ -143,6 +150,9 @@ export function ShareExportDialog({
           {t("sourceLinks")}
         </CheckItem>
       </CheckList>
+      {smartFoldersLeftOut > 0 && (
+        <p className="k-list-desc">{t("smartFoldersLeftOut", { count: smartFoldersLeftOut })}</p>
+      )}
       {busy && (
         <div className="k-field" role="group" aria-label={t("progress")}>
           <progress

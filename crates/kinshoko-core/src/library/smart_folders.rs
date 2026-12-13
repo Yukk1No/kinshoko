@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 mod query;
+mod share;
+
+pub(in crate::library) use share::{StoredSmartFolder, bound_definition, references, stored};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

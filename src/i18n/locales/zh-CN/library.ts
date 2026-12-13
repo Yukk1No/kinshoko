@@ -82,6 +82,7 @@ export default {
     include: "一起带上",
     notes: "备注",
     sourceLinks: "来源链接",
+    smartFoldersLeftOut_other: "{{count, number}} 个智能文件夹用到它们，这次不带",
     cancel: "取消",
     choose: "选择位置…",
     progress: "导出进度",

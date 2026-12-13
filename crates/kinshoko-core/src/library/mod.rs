@@ -122,7 +122,7 @@ pub use rating::{ContentRating, ImageRating, RatingFact, SafeMode, SafeModeScope
 pub use recovery::OrphanScanStatus;
 pub use save::SaveDestination;
 pub use share_package::{
-    ShareExportOptions, SharePackageError, SharePackagePreview, ShareProgress,
+    ShareExportOptions, SharePackageError, SharePackagePreview, ShareProgress, SmartFolderNeeds,
     import_share_package, read_share_package,
 };
 pub use sidebar::Sidebar;

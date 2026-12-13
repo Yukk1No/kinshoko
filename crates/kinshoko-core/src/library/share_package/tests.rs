@@ -54,6 +54,7 @@ fn late_cancellation_preserves_an_existing_share_package() {
             &out,
             ShareExportOptions::default(),
             None,
+            &[],
             VolumeLimits::default(),
             progress,
         )
@@ -96,6 +97,7 @@ fn late_cancellation_leaves_no_first_share_package() {
         &out,
         ShareExportOptions::default(),
         None,
+        &[],
         VolumeLimits::default(),
         &mut |_| cancel_when_archive_is_readable(exports.path()),
     );
@@ -134,6 +136,7 @@ fn share_round_trip_restores_live_images_folders_notes_links_rating_and_tags() {
             &out,
             ShareExportOptions::default(),
             None,
+            &[],
             VolumeLimits::default(),
             &mut tick,
         )
@@ -194,6 +197,7 @@ fn trash_is_never_exported_and_optional_private_parts_can_be_left_out() {
                 include_source_links: false,
             },
             None,
+            &[],
             VolumeLimits::default(),
             &mut tick,
         )
@@ -216,6 +220,7 @@ fn a_damaged_package_imports_nothing() {
             &out,
             ShareExportOptions::default(),
             None,
+            &[],
             VolumeLimits::default(),
             &mut tick,
         )
@@ -282,6 +287,7 @@ fn package_holds_only_content_and_originals_and_no_local_paths() {
             &out,
             ShareExportOptions::default(),
             None,
+            &[],
             VolumeLimits::default(),
             &mut tick,
         )
@@ -306,3 +312,5 @@ fn package_holds_only_content_and_originals_and_no_local_paths() {
         "content.json leaks a local path"
     );
 }
+
+mod smart_folders;

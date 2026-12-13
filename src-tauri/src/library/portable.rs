@@ -4,7 +4,7 @@
 use super::*;
 use crate::blocking;
 use crate::command_error::CommandError;
-use kinshoko_core::tag_catalog::CatalogInspection;
+use kinshoko_core::tag_catalog::{CatalogGroupDefinition, CatalogInspection};
 
 /// Complete content dependencies for private backup/export adapters, never ordinary UI responses.
 /// This reads the app catalog without activating or writing any provider.
@@ -13,6 +13,17 @@ pub fn content_definitions<R: Runtime>(
 ) -> Result<CatalogInspection, CommandError> {
     let state = app.state::<LibraryState>();
     Ok(state.session.with_catalog(|catalog| catalog.inspect())?)
+}
+
+/// [`content_definitions`] plus every tag group's members, read under one catalog lock.
+/// Groups are not filtered by safe mode: a share export is never trimmed by it (ADR 0019).
+pub fn content_definitions_with_groups<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<(CatalogInspection, Vec<CatalogGroupDefinition>), CommandError> {
+    let state = app.state::<LibraryState>();
+    Ok(state
+        .session
+        .with_catalog(|catalog| Ok((catalog.inspect()?, catalog.group_definitions()?)))?)
 }
 
 /// Reuse T09's registered, identity-checked writable pool without activating the provider.
