@@ -15,11 +15,18 @@ export const textQuery = (text: string): SearchInput => ({
   exact: false,
 });
 
-const folder = (id: string, name: string, parentId: string | null, ord: number, query: SearchInput): SmartFolder => ({
+export const smartFolder = (
+  id: string,
+  name: string,
+  parentId: string | null,
+  ord: number,
+  query: SearchInput,
+  folderId: string | null = null,
+): SmartFolder => ({
   id,
   name,
   parentId,
-  folderId: null,
+  folderId,
   ord,
   query,
   invalidReferences: [],
@@ -27,10 +34,10 @@ const folder = (id: string, name: string, parentId: string | null, ord: number, 
 
 /** 甲库（L1）的智能文件夹：横图下面有竖版；坏引用的条件里有已删除的标签。 */
 export const smartFolders: SmartFolder[] = [
-  folder("SF1", "横图", null, 0, textQuery("横")),
-  folder("SF1a", "竖版", "SF1", 0, textQuery("竖")),
+  smartFolder("SF1", "横图", null, 0, textQuery("横")),
+  smartFolder("SF1a", "竖版", "SF1", 0, textQuery("竖")),
   {
-    ...folder("SF2", "坏引用", null, 1, textQuery("旧")),
+    ...smartFolder("SF2", "坏引用", null, 1, textQuery("旧")),
     invalidReferences: [{ condition: 0, term: 0, kind: "tag", id: "gone" }],
   },
 ];
@@ -87,6 +94,9 @@ export function smartApp({
   fake.on("delete_smart_folder", (args) => ({ libraryId: args.libraryId, id: args.folderId, deletedAt: 7 }));
   fake.on("restore_smart_folder", () => null);
   fake.on("workspace_resolve", (args) => resolved(args.input as SearchInput));
+  fake.on("delete_folder", () => ({ folders: [], members: [], decisions: [], eagle: [], smartRoots: [] }));
+  fake.on("restore_folder", () => null);
+  fake.on("move_folder", () => null);
   return Object.assign(fake, {
     setFolders: (next: SmartFolder[]) => {
       list = next;
@@ -101,7 +111,9 @@ export async function openL1() {
   fireEvent.click((await screen.findAllByRole("button", { name: "甲库（2 张）" }))[0] as HTMLElement);
 }
 
-export const smartNav = () => screen.findByRole("navigation", { name: "甲库的智能文件夹" });
+/** 甲库（L1）的目录：智能文件夹和文件夹在同一棵树里。两个图库同名，L1 在前。 */
+export const smartNav = async () =>
+  (await screen.findAllByRole("navigation", { name: "甲库的目录" }))[0] as HTMLElement;
 
 /** 智能文件夹的那一行（按钮）；张数到了以后无障碍名称带张数。 */
 export async function smartRow(name: string) {
@@ -109,7 +121,7 @@ export async function smartRow(name: string) {
   return waitFor(() => {
     const found = within(nav)
       .getAllByRole("button")
-      .find((button) => button.dataset.folderId && button.textContent?.startsWith(name));
+      .find((button) => button.dataset.smart !== undefined && button.textContent?.startsWith(name));
     expect(found).toBeTruthy();
     return found as HTMLButtonElement;
   });

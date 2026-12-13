@@ -20,7 +20,8 @@ import { useFolded } from "./useFolded";
 import { Tip } from "../ui/Tip";
 import { armFolderDrag, type FolderDragHost } from "./folderDrag";
 import { moveAndSettle, placesNow } from "./folderDragMotion";
-import { keyMove, LAST, locate, placeAfter, type FolderMove } from "./folderMove";
+import { keyMove, LAST, locate, placeAfter, type FolderMove, type MixedNode } from "./folderMove";
+import { branchIds, SmartFolderRow, useSmartFolderTree, useSmartRows } from "./smartFolderTree";
 import { keymapRegistry } from "../keymap/registry";
 
 export { LAST };
@@ -38,6 +39,8 @@ type Props = {
   scopeSelected: boolean;
   onScope: (scope: BrowseScope) => void;
   onError: (error: unknown) => void;
+  /** 正在看这个图库里的哪个智能文件夹。 */
+  currentSmart?: string | null;
   /** 正在新建文件夹（由图库标题的 ⋯ 菜单发起）：新文件夹放在 parentForNew 下，null 为顶层。 */
   creating: boolean;
   parentForNew: string | null;
@@ -49,11 +52,6 @@ const same = (a: BrowseScope, b: BrowseScope) =>
   ((a.kind !== "folder" && a.kind !== "folderTree") ||
     ((b.kind === "folder" || b.kind === "folderTree") && a.id === b.id));
 
-/** 文件夹及其全部子文件夹的 id。 */
-function subtree(node: FolderNode): string[] {
-  return [node.id, ...node.children.flatMap(subtree)];
-}
-
 /** 放进某个图库文件夹的图：图片墙按图库给出每张图的来源，只取它在这个库里的来源（#112）。 */
 export function droppedImages(e: DragEvent, libraryId: string): string[] {
   const sources = e.dataTransfer.getData(DRAG_IMAGE_SOURCES);
@@ -62,7 +60,7 @@ export function droppedImages(e: DragEvent, libraryId: string): string[] {
     : (JSON.parse(e.dataTransfer.getData(DRAG_IMAGES) || "[]") as string[]);
 }
 
-const inTree = (nodes: FolderNode[], id: string): boolean =>
+const inTree = (nodes: FolderNode[], id: string | null | undefined): boolean =>
   nodes.some((node) => node.id === id || inTree(node.children, id));
 
 /** 图片墙上的图拖过来（文件夹自己的拖动用指针事件，见 folderDrag.ts）。 */
@@ -70,6 +68,7 @@ export const acceptsDrag = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_
 
 /**
  * 一个图库在侧栏里展开后的内容（方案 D）：未归类与文件夹树，计数只算可见的图。
+ * 智能文件夹在同一棵树里，每一层接在普通文件夹后面（smartFolderTree.tsx，#1184）。
  * 双击或 F2 改名；拖动文件夹排顺序或放进另一个文件夹（#636，folderDrag.ts），Alt + 方向键同样能挪；把图片墙上选中的图拖到文件夹上放进去。
  * 文件夹的右键菜单（#102 表“侧栏 · 文件夹”，#114）：新建子文件夹 · 重命名 · ─ · 移到顶层 · ─ · 删除文件夹。
  */
@@ -84,6 +83,7 @@ export function SidebarPane({
   unassigned,
   descendantCounts,
   includeDescendants = false,
+  currentSmart = null,
   creating,
   parentForNew,
   onCreatingDone,
@@ -97,6 +97,19 @@ export function SidebarPane({
   const [creatingUnder, setCreatingUnder] = useState<string | null>(null);
   const toast = useToast();
   const [folded, toggleFold, closing] = useFolded(libraryId);
+  /** 挪完读给读屏用户听的一句。 */
+  const [moved, setMoved] = useState("");
+  const smart = useSmartFolderTree({
+    libraryId,
+    current: currentSmart,
+    onLeave: () => onScope({ kind: "all" }),
+    onError,
+    announce: setMoved,
+    unfold: (id) => {
+      if (folded.has(id)) toggleFold(id);
+    },
+  });
+  const forest = smart.forest(directory.folders);
 
   const run = (p: Promise<unknown>) => p.catch((e) => onError(e));
 
@@ -111,10 +124,12 @@ export function SidebarPane({
   const newInput = <NameInput label={t("folders.newName")} initial="" onDone={created} />;
 
   /** 删除文件夹能撤销，所以不先确认：直接删，再给一个带“撤销”的轻提示；撤销用的是删除时返回的内容。 */
-  const removeFolder = (node: FolderNode) => {
-    const removed = subtree(node);
+  const removeFolder = (node: MixedNode) => {
+    const removed = branchIds(node);
     deleteFolder(libraryId, node.id).then(
       (deleted) => {
+        // 里面的智能文件夹一起删了。
+        smart.removedWith(removed.filter(smart.has));
         // 正在看的文件夹（或它的子文件夹）没了：回到这个图库的全部。
         if (scopeSelected && (scope.kind === "folder" || scope.kind === "folderTree") && removed.includes(scope.id))
           onScope({ kind: "all" });
@@ -125,7 +140,7 @@ export function SidebarPane({
           action: {
             label: t("deleteFolder.undo"),
             onClick: () => {
-              restoreFolder(libraryId, deleted).catch((e) => onError(e));
+              restoreFolder(libraryId, deleted).then(smart.restored, (e) => onError(e));
             },
           },
         });
@@ -134,8 +149,6 @@ export function SidebarPane({
     );
   };
 
-  /** 挪完读给读屏用户听的一句。 */
-  const [moved, setMoved] = useState("");
   /** 挪文件夹（拖动或 Alt + 方向键）：放进折起的文件夹时先展开它，挪过去的那一行才看得见。 */
   const moveTo = (folderId: string, to: FolderMove) => {
     const node = locate(directory.folders, folderId)?.siblings.find((n) => n.id === folderId);
@@ -162,6 +175,7 @@ export function SidebarPane({
   const latest = useRef(moveTo);
   latest.current = moveTo;
   const host = useRef<FolderDragHost>({ move: (id, to) => latest.current(id, to) }).current;
+  const { nav, host: smartHost, moveKey } = useSmartRows(smart, forest, folded, toggleFold);
   const disarm = useRef<() => void>(() => {});
   useEffect(() => () => disarm.current(), []);
 
@@ -187,12 +201,14 @@ export function SidebarPane({
   const count = (node: FolderNode) => (includeDescendants ? (descendantCounts?.[node.id] ?? node.count) : node.count);
   const current = (target: BrowseScope) => (scopeSelected && same(scope, target) ? ("page" as const) : undefined);
   /** 选中的文件夹在这一支里（不含它自己）：沿路的文件夹图标带一点强调色，折起时也一样。 */
-  const holdsCurrent = (node: FolderNode): boolean =>
-    node.children.some((child) => current({ kind: "folder", id: child.id }) !== undefined || holdsCurrent(child));
+  const isCurrent = (node: MixedNode) =>
+    node.smart ? node.id === currentSmart : current({ kind: "folder", id: node.id }) !== undefined;
+  const holdsCurrent = (node: MixedNode): boolean =>
+    node.children.some((child) => isCurrent(child) || holdsCurrent(child));
 
   // Rows join one fluid-hover list in visible (pre-order) order.
   let row = 0;
-  const tree = (nodes: FolderNode[], depth = 0, folding = false, parentId: string | null = null) => (
+  const tree = (nodes: MixedNode[], depth = 0, folding = false, parentId: string | null = null) => (
     <ul
       role="group"
       className="sidebar-tree"
@@ -203,7 +219,10 @@ export function SidebarPane({
       {nodes.map((node, i) => {
         const parent = node.children.length > 0;
         // 要在这一支里新建文件夹时，沿路折起的先展开，名字输入框才看得见。
-        const fold = parent && folded.has(node.id) && !(newParent && inTree([node], newParent));
+        const fold =
+          parent &&
+          folded.has(node.id) &&
+          !(inTree([node], newParent) || inTree([node], smart.draftAt) || inTree([node], smart.reveal));
         return (
           <li
             key={node.id}
@@ -217,12 +236,31 @@ export function SidebarPane({
           >
             {renaming === node.id ? (
               <NameInput
-                label={t("folders.name")}
+                label={node.smart ? t("smartFolders.name") : t("folders.name")}
                 initial={node.name}
                 onDone={(name) => {
                   setRenaming(null);
-                  if (name && name !== node.name) void run(renameFolder(libraryId, node.id, name));
+                  if (node.smart) smart.rename(node, name);
+                  else if (name && name !== node.name) void run(renameFolder(libraryId, node.id, name));
                 }}
+              />
+            ) : node.smart ? (
+              <SmartFolderRow
+                tree={smart}
+                node={node}
+                index={row++}
+                depth={depth}
+                parentId={parentId}
+                parent={parent}
+                fold={fold}
+                current={isCurrent(node)}
+                onFold={() => toggleFold(node.id)}
+                onRename={() => setRenaming(node.id)}
+                onPointerDown={(e) => {
+                  disarm.current();
+                  disarm.current = armFolderDrag(e.currentTarget, e.nativeEvent, smartHost);
+                }}
+                onMoveKey={(e) => moveKey(node, e)}
               />
             ) : (
               <FluidRow index={row++}>
@@ -340,10 +378,11 @@ export function SidebarPane({
                 </ContextMenu.Root>
               </FluidRow>
             )}
-            {(parent || newParent === node.id) && (
+            {(parent || newParent === node.id || smart.draftAt === node.id) && (
               <>
                 {parent && (!fold || closing.has(node.id)) && tree(node.children, depth + 1, fold, node.id)}
                 {newParent === node.id && newInput}
+                {smart.draftAt === node.id && smart.newInput}
               </>
             )}
           </li>
@@ -353,7 +392,7 @@ export function SidebarPane({
   );
 
   return (
-    <nav className="sidebar" aria-label={t("folders.treeOf", { name: libraryName })}>
+    <nav ref={nav} className="sidebar" aria-label={t("folders.treeOf", { name: libraryName })}>
       <FluidList indented>
         {unassigned !== undefined && (
           <FluidRow index={row++}>
@@ -374,9 +413,10 @@ export function SidebarPane({
           </FluidRow>
         )}
         <div role="tree" aria-label={t("folders.tree")} className="sidebar-folders">
-          {tree(directory.folders)}
+          {tree(forest)}
           {/* 放在顶层，或要放进的文件夹已不在树里时放在最后。 */}
           {newParent !== undefined && (newParent === null || !inTree(directory.folders, newParent)) && newInput}
+          {smart.draftAt !== undefined && !inTree(forest, smart.draftAt) && smart.newInput}
         </div>
       </FluidList>
       <div className="sr-only" role="status">

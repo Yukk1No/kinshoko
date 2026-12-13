@@ -17,7 +17,6 @@ import { NameInput } from "../ui/NameInput";
 import { renameLibrary } from "../ipc";
 import { SMART_FOLDERS_VISIBLE } from "../state/smartFolders";
 import { SmartFolderContext } from "../workspace/useSmartFolders";
-import { SmartFolderGroup } from "./SmartFolderGroup";
 
 // 侧栏里的一个图库区段（标题、右键菜单、目录树），原样从 WorkspacePane.tsx 移出。
 
@@ -207,6 +206,7 @@ export function ProviderSection({
             libraryId={library.id}
             scopeSelected={selectedRoot}
             scope={selectedRoot ? scope.scope : { kind: "all" }}
+            currentSmart={scope.kind === "smartFolder" && scope.libraryId === library.id ? scope.id : null}
             creating={creatingIn === library.id}
             parentForNew={parentForNew}
             onCreatingDone={() => setCreatingIn(null)}
@@ -220,13 +220,6 @@ export function ProviderSection({
                     : next,
               })
             }
-            onError={onError}
-          />
-          <SmartFolderGroup
-            libraryId={library.id}
-            libraryName={library.name}
-            scope={scope}
-            onScope={onScope}
             onError={onError}
           />
         </div>

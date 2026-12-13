@@ -11,6 +11,7 @@ import {
   menuItem,
   openL1,
   smartApp,
+  smartFolder,
   smartFolders,
   smartNav,
   smartRow,
@@ -97,6 +98,7 @@ describe("存为智能文件夹", () => {
       libraryId: "L1",
       name: "手部",
       parent: null,
+      containingFolderId: null,
       query: { conditions: [hand], exact: false },
     });
     await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "smartFolder", libraryId: "L1", id: "SF9" }));
@@ -114,18 +116,36 @@ describe("存为智能文件夹", () => {
     expect(args).toMatchObject({ libraryId: "L2", parent: null, query: { conditions: [hand] } });
   });
 
-  it("在文件夹里存：这个文件夹（含子文件夹）也算一个条件", async () => {
+  it("在文件夹里存：直接放进这个文件夹，条件不变；侧栏滚到新的那一行并选中它", async () => {
     const fake = smartApp();
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
     render(<App />);
     await openL1();
-    const folders = (await screen.findAllByRole("navigation", { name: "甲库的目录" }))[0] as HTMLElement;
-    fireEvent.click(within(folders).getByRole("button", { name: "人物（1 张）" }));
+    fireEvent.click(within(await smartNav()).getByRole("button", { name: "人物（1 张）" }));
     await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ scope: { kind: "folderTree", id: "P" } }));
-    const args = await saveAs(fake, "人物的手");
-    expect(args.query).toEqual({
-      conditions: [{ any: [{ kind: "folder", id: "P" }], negate: false }, hand],
-      exact: false,
+    // 名字框出现在“人物”里。
+    await type("手");
+    await waitFor(() => expect(boxConditions(fake)).toHaveLength(1));
+    fireEvent.click(await saveMenu());
+    fireEvent.click(await screen.findByRole("menuitem", { name: "存为智能文件夹" }));
+    const field = await screen.findByRole("textbox", { name: "智能文件夹名称" });
+    expect(field.closest("li")?.getAttribute("aria-label")).toBe("人物");
+    fake.setFolders([...smartFolders, smartFolder("SF9", "人物的手", null, 0, textQuery("手"), "P")]);
+    fireEvent.change(field, { target: { value: "人物的手" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(fake.calls("create_smart_folder")).toHaveLength(1));
+    expect(fake.calls("create_smart_folder")[0]!.args).toEqual({
+      libraryId: "L1",
+      name: "人物的手",
+      parent: null,
+      containingFolderId: "P",
+      query: { conditions: [hand], exact: false },
     });
+    const row = await smartRow("人物的手");
+    expect(row.dataset.parentFolder).toBe("P");
+    await waitFor(() => expect(row.getAttribute("aria-current")).toBe("page"));
+    await waitFor(() => expect(scrolled.mock.contexts).toContain(row));
+    scrolled.mockRestore();
   });
 
   it("在智能文件夹里存：建成它的下级", async () => {
@@ -134,7 +154,11 @@ describe("存为智能文件夹", () => {
     await openL1();
     fireEvent.click(await smartRow("横图"));
     await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ kind: "smartFolder", id: "SF1" }));
-    expect(await saveAs(fake, "横图里的手")).toMatchObject({ libraryId: "L1", parent: "SF1" });
+    expect(await saveAs(fake, "横图里的手")).toMatchObject({
+      libraryId: "L1",
+      parent: "SF1",
+      containingFolderId: null,
+    });
   });
 
   it("侧栏收着时先打开，名字框看得见", async () => {
@@ -229,6 +253,21 @@ describe("编辑条件", () => {
     await waitFor(() =>
       expect(lastQuery(fake).scope).toEqual({ kind: "library", libraryId: "L1", scope: { kind: "all" } }),
     );
+  });
+
+  it("放在文件夹里的智能文件夹改条件时墙看那个文件夹（连同子文件夹）", async () => {
+    const fake = smartApp({ folders: [...smartFolders, smartFolder("SF3", "蓝发", null, 0, textQuery("蓝"), "P")] });
+    render(<App />);
+    const bar = await edit("蓝发");
+    await waitFor(() =>
+      expect(lastQuery(fake).scope).toEqual({
+        kind: "library",
+        libraryId: "L1",
+        scope: { kind: "folderTree", id: "P" },
+      }),
+    );
+    expect(chips()).toEqual(["“蓝”"]);
+    expect(bar.isConnected).toBe(true);
   });
 
   it("文件夹、收进时间这类项在查找框里写得出名字；去掉一项再保存只少这一项", async () => {

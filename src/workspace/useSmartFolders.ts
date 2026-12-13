@@ -1,5 +1,4 @@
 import { createContext, useRef, useState, type SetStateAction } from "react";
-import type { ConditionInput } from "../bindings/ConditionInput";
 import type { SearchInput } from "../bindings/SearchInput";
 import type { SmartFolder } from "../bindings/SmartFolder";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -7,10 +6,18 @@ import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { createSmartFolder, updateSmartFolderQuery } from "../ipc/smartFolders";
 import { refreshSmartFolders, SMART_FOLDERS_VISIBLE } from "../state/smartFolders";
 
-/** 侧栏里等着输入名字的新智能文件夹：放在哪个图库、哪个上级下，存什么条件。 */
-export type SmartFolderDraft = { libraryId: string; parent: string | null; query: SearchInput };
+/**
+ * 侧栏里等着输入名字的新智能文件夹：放在哪个图库、哪个智能文件夹下（parent）或哪个普通文件夹里（folderId），
+ * 存什么条件。两个位置最多给一个，都空是图库顶层。
+ */
+export type SmartFolderDraft = {
+  libraryId: string;
+  parent: string | null;
+  folderId: string | null;
+  query: SearchInput;
+};
 
-/** 正在查找框里改条件的智能文件夹；`view` 是改条件时墙上看的范围（它的上级）。 */
+/** 正在查找框里改条件的智能文件夹；`view` 是改条件时墙上看的范围（它所在的那一层）。 */
 export type SmartFolderEditing = { libraryId: string; id: string; name: string; view: string };
 
 /** 能存进的图库：存为智能文件夹时可选的去处。 */
@@ -25,8 +32,11 @@ export type SmartFolderActions = {
   /** 侧栏图库菜单的“新建智能文件夹”：只把光标放进查找框。 */
   startNew: (libraryId: string) => void;
   open: (libraryId: string, id: string) => void;
-  /** 右键“编辑条件”：条件放进查找框，墙上看它的上级。 */
+  /** 右键“编辑条件”：条件放进查找框，墙上看它所在的那一层。 */
   edit: (folder: SmartFolder, libraryId: string) => void;
+  /** 刚存好的智能文件夹：侧栏展开到它、滚到它那一行，之后调 `revealed`。 */
+  reveal: { libraryId: string; id: string } | null;
+  revealed: () => void;
   editing: SmartFolderEditing | null;
   /** 侧栏删掉了这些智能文件夹：正在编辑（或正在保存）的是其中之一时，这次编辑放下。 */
   forget: (libraryId: string, ids: string[]) => void;
@@ -42,10 +52,11 @@ export const SmartFolderContext = createContext<SmartFolderActions | null>(null)
 
 const empty = (search: SearchInput): SearchInput => ({ conditions: [], exact: search.exact });
 
-/** 在某个文件夹里查找后存为：这个文件夹（连同子文件夹）也算一个条件，存下的就是墙上看到的这些图。 */
-function folderCondition(scope: WorkspaceScope): ConditionInput[] {
-  if (scope.kind !== "library" || (scope.scope.kind !== "folder" && scope.scope.kind !== "folderTree")) return [];
-  return [{ any: [{ kind: "folder", id: scope.scope.id }], negate: false }];
+/** 正在看的普通文件夹（连同子文件夹）；不在文件夹里为 null。 */
+function folderOf(scope: WorkspaceScope): string | null {
+  return scope.kind === "library" && (scope.scope.kind === "folder" || scope.scope.kind === "folderTree")
+    ? scope.scope.id
+    : null;
 }
 
 /**
@@ -77,6 +88,7 @@ export function useSmartFolders({
 }) {
   const [draft, setDraft] = useState<SmartFolderDraft | null>(null);
   const [editing, setEditing] = useState<SmartFolderEditing | null>(null);
+  const [reveal, setReveal] = useState<SmartFolderActions["reveal"]>(null);
   const scopeKey = JSON.stringify(workspaceScope);
   /** 每次开始编辑条件加一：保存回来时据此知道画师有没有又开始编辑别的。 */
   const session = useRef(0);
@@ -101,7 +113,10 @@ export function useSmartFolders({
     status?.libraries.filter((r) => !r.unavailable).map((r) => ({ libraryId: r.library.id, name: r.library.name })) ??
     [];
 
-  /** 查找框的条件存进哪里：在图库里时就是这个图库，在智能文件夹里时建成它的下级；全部图片里要画师挑图库。 */
+  /**
+   * 查找框的条件存进哪里：在图库里时就是这个图库，在普通文件夹里时放进这个文件夹，在智能文件夹里时建成它的下级；
+   * 全部图片里要画师挑图库。
+   */
   const here: SmartFolderTarget | null =
     workspaceScope.kind === "all"
       ? targets.length === 1
@@ -118,10 +133,11 @@ export function useSmartFolders({
     if (!canSave) return;
     const inSameLibrary = workspaceScope.kind !== "all" && workspaceScope.libraryId === libraryId;
     const parent = inSameLibrary && workspaceScope.kind === "smartFolder" ? workspaceScope.id : null;
-    const extra = inSameLibrary ? folderCondition(workspaceScope) : [];
+    // 放进文件夹就只在这个文件夹（连同子文件夹）里找，和墙上看到的一样，条件里不用再写文件夹。
+    const folderId = inSameLibrary ? folderOf(workspaceScope) : null;
     // 名字框在侧栏的托盘里：侧栏收着或在别的面板时先打开。
     onOpenBrowse();
-    setDraft({ libraryId, parent, query: { ...search, conditions: [...extra, ...search.conditions] } });
+    setDraft({ libraryId, parent, folderId, query: search });
   };
 
   const finishDraft = (name: string | null) => {
@@ -130,7 +146,7 @@ export function useSmartFolders({
     if (!pending || !name) return;
     const mine = session.current;
     const from = viewNow.current;
-    createSmartFolder(pending.libraryId, name, pending.parent, pending.query).then(
+    createSmartFolder(pending.libraryId, name, pending.parent, pending.query, pending.folderId).then(
       (id) => {
         refreshSmartFolders(pending.libraryId);
         // 建好还在路上时画师开始编辑条件或换了范围：它照样出现在侧栏，但不清那边的查找框、不拉过去。
@@ -138,6 +154,7 @@ export function useSmartFolders({
         // 打开新建的智能文件夹；条件已经存进去了，查找框空出来（Q114）。
         changeSearch(empty);
         go({ kind: "smartFolder", libraryId: pending.libraryId, id });
+        setReveal({ libraryId: pending.libraryId, id });
       },
       (e) => onError(e),
     );
@@ -160,9 +177,12 @@ export function useSmartFolders({
     session.current += 1;
     onOpenBrowse();
     setDraft(null);
+    // 墙退到它所在的那一层，预览和保存后一样：上级智能文件夹的结果、所在文件夹连同子文件夹，或整个图库。
     const view: WorkspaceScope = folder.parentId
       ? { kind: "smartFolder", libraryId, id: folder.parentId }
-      : { kind: "library", libraryId, scope: { kind: "all" } };
+      : folder.folderId
+        ? { kind: "library", libraryId, scope: { kind: "folderTree", id: folder.folderId } }
+        : { kind: "library", libraryId, scope: { kind: "all" } };
     changeSearch(folder.query, libraryId);
     go(view);
     setEditing({ libraryId, id: folder.id, name: folder.name, view: JSON.stringify(view) });
@@ -223,7 +243,18 @@ export function useSmartFolders({
     changeSearch(empty);
     go({ kind: "smartFolder", libraryId, id });
   };
-  const actions: SmartFolderActions = { open, safe, draft, finishDraft, startNew, edit, editing, forget };
+  const actions: SmartFolderActions = {
+    open,
+    safe,
+    draft,
+    finishDraft,
+    startNew,
+    edit,
+    editing,
+    forget,
+    reveal,
+    revealed: () => setReveal(null),
+  };
   const topbar: SmartFolderTopbar = {
     /** 查找框有条件时“存为智能文件夹”去哪里；`here` 为空时要从 `targets` 里挑。 */
     save: canSave ? { here, targets, saveAs } : null,

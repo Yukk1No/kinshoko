@@ -20,7 +20,7 @@ import { acceptsDrag } from "./SidebarPane";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { ProviderSection } from "./WorkspaceProviderSection";
-import { useSmartFolderName } from "./SmartFolderGroup";
+import { useSmartFolderName } from "./smartFolderTree";
 import { folderPath, TrashRow } from "./WorkspacePaneRows";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { useToast } from "../ui/Toast";

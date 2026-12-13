@@ -3,7 +3,17 @@
 // 松手后交给 SidebarPane 调后端；目录重画之后，各行从它刚才在屏幕上的位置弹到新位置。
 // 把图片从图片墙拖到文件夹上仍是浏览器的拖放，不经过这里。
 import { reducedNow } from "../ui/reducedMotion";
-import { gapAim, INTO_BAND, LAST, rowAt, sameAim, type DragRow, type DropAim, type FolderMove } from "./folderMove";
+import {
+  canDropInto,
+  gapAim,
+  INTO_BAND,
+  LAST,
+  rowAt,
+  sameAim,
+  type DragRow,
+  type DropAim,
+  type FolderMove,
+} from "./folderMove";
 import { moveAndSettle, SETTLE, SETTLE_MS, spring, type Place } from "./folderDragMotion";
 import { readRows, type Row } from "./folderDragRows";
 
@@ -66,7 +76,8 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
   // 原位合上：后面的行上移这么多。减少动态效果时不合上。
   const shift = (row: Row) => (calm || all.indexOf(row) < start ? 0 : -closed);
   const aimRows: DragRow[] = rest.map((row) => ({ ...row, top: row.top + shift(row) }));
-  const homeSiblings = all.filter((row) => row.parent === me.parent);
+  // 智能文件夹只和同层的智能文件夹排顺序（#1184）。
+  const homeSiblings = all.filter((row) => row.parent === me.parent && row.smart === me.smart);
   const home = { parent: me.parent, position: homeSiblings.indexOf(me) };
   // “未归类”那一行不是落点，但线在最上面时它也跟着让一让。
   const lead = [...nav.querySelectorAll<HTMLElement>(":scope > .k-fluid > .k-fluid-row")].filter(
@@ -203,8 +214,8 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
     if (aimRows.length === 0) return { kind: "gap", gap: 0, depth: 0, parent: null, position: 0 };
     const spot = rowAt(aimRows, y);
     if (!spot) return null;
-    // 停在一行的中段：放进这个文件夹。
-    if (spot.part > INTO_BAND[0] && spot.part < INTO_BAND[1]) {
+    // 停在一行的中段：放进这个文件夹。普通文件夹不放进智能文件夹。
+    if (spot.part > INTO_BAND[0] && spot.part < INTO_BAND[1] && canDropInto(me, aimRows[spot.row])) {
       if (into === spot.row) return { kind: "into", row: spot.row };
       if (dwell?.row !== spot.row) {
         if (dwell) clearTimeout(dwell.timer);
@@ -223,7 +234,7 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
       into = null;
     }
     const gap = spot.part < 0.5 ? spot.row : spot.row + 1;
-    return gapAim(aimRows, gap, me.depth, Math.round((x - down.clientX) / INDENT));
+    return gapAim(aimRows, gap, me.depth, Math.round((x - down.clientX) / INDENT), me.smart);
   };
   const retarget = () => {
     let next = aim(pointer.x, pointer.y);
