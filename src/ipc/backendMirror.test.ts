@@ -220,6 +220,32 @@ function fakeTopicBus() {
 }
 
 describe("createBackendMirror 的 topics", () => {
+  it("coalesces topic bursts and cancels the pending read when the last subscriber leaves", async () => {
+    vi.useFakeTimers();
+    try {
+      const topics = fakeTopicBus();
+      const read = vi.fn((key: string) => Promise.resolve(key));
+      const mirror = createBackendMirror({ read, topics: ["workspace"], topicBus: topics.bus, topicThrottleMs: 1000 });
+      topics.publish("workspace");
+      expect(read).not.toHaveBeenCalled();
+      const stop = mirror.subscribe("a", () => {});
+      expect(read).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 9; i++) {
+        topics.publish("workspace");
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(read).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(read).toHaveBeenCalledTimes(2);
+      topics.publish("workspace");
+      stop();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("给数组：任一主题命中时全部键重读，别的主题不重读", async () => {
     const topics = fakeTopicBus();
     const read = vi.fn((key: string) => Promise.resolve(key));

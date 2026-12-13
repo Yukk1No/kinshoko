@@ -1,0 +1,439 @@
+use super::*;
+use crate::approx::{ApproxRelation, PersonalApprox};
+use crate::library::{
+    ContentRating, ImageEdit, ImportSource, SafeModeScope, TagEdit, TagNamespace, TagRef,
+};
+use crate::search::ConditionInput;
+use crate::tag_catalog::{CatalogApproxEdit, CatalogGroupEdit};
+
+fn input(terms: Vec<TermInput>) -> SearchInput {
+    SearchInput {
+        conditions: terms
+            .into_iter()
+            .map(|term| ConditionInput {
+                any: vec![term],
+                negate: false,
+            })
+            .collect(),
+        exact: false,
+    }
+}
+
+fn query(scope: WorkspaceScope) -> WorkspaceQuery {
+    WorkspaceQuery {
+        scope,
+        conditions: ConditionTree::default(),
+        limit: 20,
+        cursor: None,
+        known_placeholders: vec![],
+        stack_sets: false,
+    }
+}
+
+fn import(library: &Library, shade: u8) -> String {
+    let file = library.info().root.join(format!("tile-{shade}.png"));
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([shade, 0, 0, 255]))
+        .save(&file)
+        .unwrap();
+    library
+        .import(ImportSource { paths: vec![file] })
+        .wait()
+        .items[0]
+        .outcome
+        .image_id()
+        .unwrap()
+        .to_owned()
+}
+
+fn smart_query(library: &Library, id: &str) -> WorkspaceQuery {
+    query(WorkspaceScope::SmartFolder {
+        library_id: library.info().id,
+        id: id.into(),
+    })
+}
+
+fn tag(library: &Library, id: &str, name: &str) {
+    library
+        .edit_tags(
+            &[id.into()],
+            &[TagEdit::Add {
+                tag: TagRef::Named {
+                    namespace: TagNamespace::General,
+                    name: name.into(),
+                    lang: "en".into(),
+                },
+            }],
+        )
+        .unwrap();
+}
+
+#[test]
+fn nested_scope_intersects_the_wall_and_counts_live_visible_images() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let peer = device.create(&dir.path().join("peer"), "Peer").unwrap();
+    let visible = import(&a, 1);
+    let sealed = import(&a, 2);
+    let trash = import(&a, 3);
+    let other = import(&a, 4);
+    let peer_copy = import(&peer, 2);
+    peer.set_safe_mode(false);
+    peer.edit(
+        std::slice::from_ref(&peer_copy),
+        &[ImageEdit::SetRating {
+            rating: ContentRating::Explicit,
+        }],
+    )
+    .unwrap();
+    a.edit(std::slice::from_ref(&trash), &[ImageEdit::Delete])
+        .unwrap();
+    let folder = a.create_folder("Parent", None).unwrap();
+    let inside = a.create_folder("Inside", Some(&folder)).unwrap();
+    a.edit(
+        &[visible.clone(), sealed.clone(), other.clone()],
+        &[ImageEdit::AddToFolder {
+            folder_id: inside.clone(),
+        }],
+    )
+    .unwrap();
+    a.edit(
+        std::slice::from_ref(&trash),
+        &[
+            ImageEdit::Restore,
+            ImageEdit::AddToFolder { folder_id: inside },
+            ImageEdit::Delete,
+        ],
+    )
+    .unwrap();
+    for image in [&visible, &sealed, &trash] {
+        tag(&a, image, "fixture-sky");
+    }
+    tag(&a, &visible, "fixture-pick");
+    {
+        let conn = rusqlite::Connection::open(a.info().root.join(crate::library::DB_FILE)).unwrap();
+        for (image, path) in [(&visible, "work#p0"), (&sealed, "work#p1")] {
+            conn.execute(
+                "INSERT INTO image_source(image_id,source,location,recorded_at) VALUES (?1,'pixiv:123',?2,0)",
+                rusqlite::params![image, path],
+            ).unwrap();
+        }
+    }
+
+    let mut catalog = TagCatalog::open(dir.path()).unwrap();
+    let inspection = catalog.synchronize(&a).unwrap();
+    let find_tag = |name| {
+        inspection
+            .mappings
+            .iter()
+            .find(|mapping| mapping.legacy.names.iter().any(|n| n.name == name))
+            .unwrap()
+            .catalog_id
+            .clone()
+    };
+    let sky = TermInput::Tag {
+        id: find_tag("fixture-sky"),
+        dismissed: vec![],
+    };
+    let pick = TermInput::Tag {
+        id: find_tag("fixture-pick"),
+        dismissed: vec![],
+    };
+    let descendants = TermInput::Folder { id: folder };
+    let parent = a
+        .create_smart_folder("Sky", None, input(vec![sky.clone()]), inspection.clone())
+        .unwrap();
+    let child = a
+        .create_smart_folder(
+            "Inside",
+            Some(&parent),
+            input(vec![descendants.clone()]),
+            inspection.clone(),
+        )
+        .unwrap();
+    let mut workspace = Workspace::open(dir.path()).unwrap();
+    let mut smart = smart_query(&a, &child);
+    let mut ordinary = query(WorkspaceScope::Library {
+        library_id: a.info().id,
+        scope: BrowseScope::All,
+    });
+    let builtin = BuiltinApproxTable::default();
+    for (safe, expected) in [(true, 1), (false, 2), (true, 1)] {
+        ordinary.conditions = workspace
+            .resolve(
+                &device,
+                &mut catalog,
+                &input(vec![sky.clone(), descendants.clone()]),
+                "en",
+                safe,
+                &builtin,
+            )
+            .unwrap();
+        let saved = workspace
+            .browse(&device, &mut catalog, &smart, safe)
+            .unwrap();
+        let found = workspace
+            .browse(&device, &mut catalog, &ordinary, safe)
+            .unwrap();
+        let ids = |page: WorkspacePage| {
+            page.cards
+                .into_iter()
+                .map(|card| card.image_id)
+                .collect::<Vec<_>>()
+        };
+        let counts = workspace
+            .smart_folder_counts(&device, &mut catalog, &a.info().id, safe)
+            .unwrap();
+        assert_eq!(
+            counts.iter().find(|count| count.id == child).unwrap().count,
+            expected
+        );
+        assert_eq!(saved.total, expected);
+        assert_eq!(ids(saved), ids(found));
+    }
+    smart.stack_sets = true;
+    let stacked = workspace
+        .browse(&device, &mut catalog, &smart, false)
+        .unwrap();
+    assert_eq!(stacked.total, 1);
+    assert_eq!(stacked.images, Some(2));
+    smart.stack_sets = false;
+    peer.edit(
+        &[peer_copy],
+        &[ImageEdit::SetRating {
+            rating: ContentRating::Questionable,
+        }],
+    )
+    .unwrap();
+    assert_eq!(
+        workspace
+            .browse(&device, &mut catalog, &smart, true)
+            .unwrap()
+            .total,
+        1
+    );
+    device.set_safe_mode_scope(SafeModeScope::Explicit).unwrap();
+    assert_eq!(
+        workspace
+            .browse(&device, &mut catalog, &smart, true)
+            .unwrap()
+            .total,
+        2
+    );
+    let counts = workspace
+        .smart_folder_counts(&device, &mut catalog, &a.info().id, true)
+        .unwrap();
+    assert_eq!(
+        counts.iter().find(|count| count.id == child).unwrap().count,
+        2
+    );
+    smart.conditions = workspace
+        .resolve(
+            &device,
+            &mut catalog,
+            &input(vec![pick]),
+            "en",
+            false,
+            &builtin,
+        )
+        .unwrap();
+    assert_eq!(
+        workspace
+            .browse(&device, &mut catalog, &smart, false)
+            .unwrap()
+            .cards[0]
+            .image_id,
+        visible
+    );
+    a.update_smart_folder_query(&parent, SearchInput::default(), inspection)
+        .unwrap();
+    let updated = workspace
+        .smart_folder_counts(&device, &mut catalog, &a.info().id, false)
+        .unwrap();
+    assert_eq!(
+        updated
+            .iter()
+            .find(|count| count.id == child)
+            .unwrap()
+            .count,
+        3
+    );
+}
+
+#[test]
+fn group_and_personal_approximation_edits_refresh_saved_conditions() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let library = device.create(&dir.path().join("a"), "A").unwrap();
+    tag(&library, &import(&library, 1), "fixture-coat");
+    tag(&library, &import(&library, 2), "fixture-cloak");
+    let mut catalog = TagCatalog::open(dir.path()).unwrap();
+    let inspection = catalog.synchronize(&library).unwrap();
+    let find_tag = |name| {
+        inspection
+            .mappings
+            .iter()
+            .find(|m| m.legacy.names.iter().any(|n| n.name == name))
+            .unwrap()
+            .catalog_id
+            .clone()
+    };
+    let coat = find_tag("fixture-coat");
+    let cloak = find_tag("fixture-cloak");
+    let group = catalog.create_group("Fixture", None).unwrap();
+    let grouped = library
+        .create_smart_folder(
+            "Group",
+            None,
+            input(vec![TermInput::Group { id: group.clone() }]),
+            inspection.clone(),
+        )
+        .unwrap();
+    let approx = library
+        .create_smart_folder(
+            "Tag",
+            None,
+            input(vec![TermInput::Tag {
+                id: coat.clone(),
+                dismissed: vec![],
+            }]),
+            inspection,
+        )
+        .unwrap();
+    let mut workspace = Workspace::open(dir.path()).unwrap();
+    let assert_members =
+        |workspace: &mut Workspace, catalog: &mut TagCatalog, expected: [u32; 2]| {
+            let counts = workspace
+                .smart_folder_counts(&device, catalog, &library.info().id, true)
+                .unwrap();
+            for (id, count) in [&grouped, &approx].into_iter().zip(expected) {
+                assert_eq!(
+                    counts.iter().find(|entry| &entry.id == id).unwrap().count,
+                    count
+                );
+                assert_eq!(
+                    workspace
+                        .browse(&device, catalog, &smart_query(&library, id), true)
+                        .unwrap()
+                        .total,
+                    count
+                );
+            }
+        };
+    assert_members(&mut workspace, &mut catalog, [0, 1]);
+    workspace
+        .edit_group(
+            &device,
+            &mut catalog,
+            &CatalogGroupEdit::AddMembers {
+                group_id: group.clone(),
+                tag_ids: vec![cloak.clone()],
+            },
+            true,
+        )
+        .unwrap();
+    workspace
+        .edit_approx(
+            &device,
+            &mut catalog,
+            &CatalogApproxEdit::Set {
+                rules: vec![PersonalApprox {
+                    a: coat,
+                    b: cloak,
+                    relation: ApproxRelation::Similar,
+                }],
+            },
+            true,
+        )
+        .unwrap();
+    assert_members(&mut workspace, &mut catalog, [1, 2]);
+    workspace
+        .edit_group(
+            &device,
+            &mut catalog,
+            &CatalogGroupEdit::Delete { group_id: group },
+            true,
+        )
+        .unwrap();
+    assert_members(&mut workspace, &mut catalog, [0, 2]);
+}
+
+#[test]
+fn relative_date_rolls_over_on_the_next_browse_and_count() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let library = device.create(&dir.path().join("a"), "A").unwrap();
+    let before = import(&library, 1);
+    let also_before = import(&library, 2);
+    let after = import(&library, 3);
+    let sql =
+        rusqlite::Connection::open(library.info().root.join(crate::library::DB_FILE)).unwrap();
+    for (id, time) in [
+        (&before, "2026-03-08T04:59:59Z"),
+        (&also_before, "2026-03-08T05:00:00Z"),
+        (&after, "2026-03-09T04:00:00Z"),
+    ] {
+        let time = time.parse::<jiff::Timestamp>().unwrap().as_millisecond();
+        sql.execute(
+            "UPDATE image SET collected_at = ?1 WHERE id = ?2",
+            rusqlite::params![time, id],
+        )
+        .unwrap();
+    }
+    let mut catalog = TagCatalog::open(dir.path()).unwrap();
+    let inspection = catalog.synchronize(&library).unwrap();
+    let id = library
+        .create_smart_folder(
+            "Today",
+            None,
+            input(vec![TermInput::Collected {
+                after: None,
+                before: None,
+                within_days: Some(1),
+            }]),
+            inspection,
+        )
+        .unwrap();
+    let mut workspace = Workspace::open(dir.path()).unwrap();
+    workspace.smart_folders.now = || {
+        "2026-03-08T23:59:59-04:00[America/New_York]"
+            .parse()
+            .unwrap()
+    };
+    let mut query = smart_query(&library, &id);
+    query.limit = 1;
+    let page = workspace
+        .browse(&device, &mut catalog, &query, true)
+        .unwrap();
+    assert_eq!(page.total, 2);
+    assert_eq!(
+        workspace
+            .smart_folder_counts(&device, &mut catalog, &library.info().id, true)
+            .unwrap()[0]
+            .count,
+        2
+    );
+    workspace.smart_folders.now = || {
+        "2026-03-09T00:00:00-04:00[America/New_York]"
+            .parse()
+            .unwrap()
+    };
+    let mut continuation = query.clone();
+    continuation.cursor = Some(page.next_cursor.unwrap());
+    assert!(matches!(
+        workspace.browse(&device, &mut catalog, &continuation, true),
+        Err(CatalogError::Library(Error::CursorExpired))
+    ));
+    let page = workspace
+        .browse(&device, &mut catalog, &query, true)
+        .unwrap();
+    assert_eq!(page.total, 1);
+    assert_eq!(page.cards[0].image_id, after);
+    assert_eq!(
+        workspace
+            .smart_folder_counts(&device, &mut catalog, &library.info().id, true)
+            .unwrap()[0]
+            .count,
+        1
+    );
+}

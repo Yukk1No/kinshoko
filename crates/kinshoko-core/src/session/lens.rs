@@ -102,10 +102,10 @@ impl WorkspaceSession {
                 // 不上界面：持锁计时只进运行日志
                 let _held = HeldLock::acquired("工作区", site, waiting);
                 if slot.is_none() {
-                    *slot = Some(Workspace::open_with_gate(
-                        &self.device_dir,
-                        self.gate.clone(),
-                    )?);
+                    let mut workspace =
+                        Workspace::open_with_gate(&self.device_dir, self.gate.clone())?;
+                    workspace.use_smart_folder_approx(self.search.builtin_approx().clone());
+                    *slot = Some(workspace);
                 }
                 // 不上界面：这是工作区已经打开的内部断言
                 let workspace = slot.as_mut().expect("工作区已打开");

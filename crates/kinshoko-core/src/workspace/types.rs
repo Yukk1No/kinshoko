@@ -20,6 +20,29 @@ pub enum WorkspaceScope {
         #[serde(default)]
         scope: BrowseScope,
     },
+    SmartFolder {
+        library_id: String,
+        id: String,
+    },
+}
+
+impl WorkspaceScope {
+    pub(super) fn library_id(&self) -> Option<&str> {
+        match self {
+            Self::All => None,
+            Self::Library { library_id, .. } | Self::SmartFolder { library_id, .. } => {
+                Some(library_id)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn smart_folder_scope_carries_the_library_and_folder_id() {
+    let wire = serde_json::json!({"kind":"smartFolder","libraryId":"library","id":"saved"});
+    let parsed: WorkspaceScope = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(serde_json::to_value(parsed).unwrap(), wire);
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +61,13 @@ pub struct WorkspaceQuery {
     /// 同一图集叠成一摞（#418）：每个图集只占一格，各页放进卡片的 [`WorkspaceCard::set`]。
     #[serde(default)]
     pub stack_sets: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct SmartFolderCount {
+    pub id: String,
+    pub count: u32,
 }
 
 /// Next wall row and inner page, followed by the selected leaves. Gzip frames

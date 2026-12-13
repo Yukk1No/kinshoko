@@ -230,7 +230,7 @@ impl Search {
 
     /// 把搜索框里的条件解析成可见的条件树，标签名按界面语言 `lang`。
     pub fn resolve(&self, input: &SearchInput, lang: &str) -> ConditionTree {
-        self.resolve_with_groups(input, lang, |_| None, &HashMap::new())
+        self.resolve_with_groups(input, lang, |_| None, &HashMap::new(), None)
     }
 
     pub(crate) fn resolve_with_groups(
@@ -239,8 +239,9 @@ impl Search {
         lang: &str,
         tag_fallback: impl Fn(&str) -> Option<TagLabel>,
         groups: &HashMap<String, Vec<TagLabel>>,
+        now: Option<&ZonedDateTime>,
     ) -> ConditionTree {
-        let mut now = None;
+        let mut now = now.cloned();
         let conditions = input
             .conditions
             .iter()

@@ -4,6 +4,9 @@ import type { SearchInput } from "../bindings/SearchInput";
 
 export const smartFolders = (libraryId: string) => commands.smartFolders.smartFolders({ libraryId });
 
+export const smartFolderCounts = (libraryId: string, safeMode: boolean) =>
+  commands.smartFolders.smartFolderCounts({ libraryId, safeMode });
+
 export const createSmartFolder = (libraryId: string, name: string, parent: string | null, query: SearchInput) =>
   commands.smartFolders.createSmartFolder({ libraryId, name, parent, query });
 

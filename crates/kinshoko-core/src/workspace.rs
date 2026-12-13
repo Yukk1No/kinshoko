@@ -24,6 +24,7 @@ mod catalog_views;
 mod directories;
 mod image_access;
 mod search_index;
+mod smart_folders;
 mod vocabulary;
 use vocabulary::*;
 
@@ -104,6 +105,18 @@ struct Snapshot {
     by_sha256: std::sync::OnceLock<snapshot::Sources>,
 }
 impl Snapshot {
+    fn addressed_provider(&self, library_id: &str) -> Result<&Provider, CatalogError> {
+        let provider = self
+            .providers
+            .iter()
+            .find(|p| p.registration.library.id == library_id)
+            .ok_or(crate::DeviceLibraryError::UnknownLibrary)?;
+        if let Some(reason) = &provider.registration.unavailable {
+            return Err(CatalogError::Projected(Box::new(reason.clone())));
+        }
+        Ok(provider)
+    }
+
     /// Resolve the original bytes only within the addressed, available provider.
     /// The normal first page already knows its source coordinates from the browse result.
     fn identity(&self, library_id: &str, image_id: &str) -> Option<&String> {
@@ -133,6 +146,7 @@ pub struct Workspace {
     offline_version: Option<i64>,
     cache: Option<std::sync::Arc<Snapshot>>,
     browse_cache: BrowseCache,
+    smart_folders: smart_folders::SmartFolderState,
     selections: selection::SelectionStore,
     gate: std::sync::Arc<ImageGate>,
     search_builds: usize,
@@ -165,6 +179,7 @@ impl Workspace {
             offline_version: None,
             cache: None,
             browse_cache: BrowseCache::default(),
+            smart_folders: smart_folders::SmartFolderState::default(),
             selections: Default::default(),
             gate,
             search_builds: 0,

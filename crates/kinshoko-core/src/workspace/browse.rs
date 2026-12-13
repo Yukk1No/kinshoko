@@ -65,6 +65,7 @@ impl Workspace {
         let snapshot = self.snapshot(device, catalog)?;
         let matched = self.matching_rows(
             device,
+            catalog,
             &snapshot,
             &snapshot.status(safe).revision,
             query,
@@ -177,7 +178,7 @@ fn addition_key<'a>(
     AdditionKey {
         imported_at: match scope {
             WorkspaceScope::All => image.imported_at,
-            WorkspaceScope::Library { .. } => 0,
+            WorkspaceScope::Library { .. } | WorkspaceScope::SmartFolder { .. } => 0,
         },
         library_id: &provider.registration.library.id,
         seq: image.seq,
@@ -195,7 +196,12 @@ fn provider_scope(provider: &Provider, scope: &WorkspaceScope) -> Option<BrowseS
         {
             Some(scope.clone())
         }
-        WorkspaceScope::Library { .. } => None,
+        WorkspaceScope::SmartFolder { library_id, .. }
+            if *library_id == provider.registration.library.id =>
+        {
+            Some(BrowseScope::All)
+        }
+        WorkspaceScope::Library { .. } | WorkspaceScope::SmartFolder { .. } => None,
     }
 }
 

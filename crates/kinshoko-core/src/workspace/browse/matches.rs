@@ -1,6 +1,7 @@
 use super::*;
-use crate::error_projection::{ErrorKind, Failure};
 use crate::library::{Library, provider::Membership};
+use crate::workspace::smart_folders::SmartFolderRead;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 pub(super) struct SourceFilter {
@@ -11,7 +12,10 @@ pub(super) struct SourceFilter {
 }
 
 #[derive(Default)]
-pub(super) struct TrackedFilters(pub(super) BTreeMap<String, SourceFilter>);
+pub(super) struct TrackedFilters(
+    pub(super) BTreeMap<String, SourceFilter>,
+    Option<SmartFolderRead>,
+);
 
 impl TrackedFilters {
     /// Prove full membership per online library, before copies are grouped by original.
@@ -46,6 +50,9 @@ impl TrackedFilters {
             if now.fingerprint != source.membership.fingerprint {
                 return Err(Error::CursorExpired.into());
             }
+        }
+        if let Some(saved) = &self.1 {
+            saved.confirm()?;
         }
         Ok(())
     }
@@ -132,6 +139,7 @@ impl Workspace {
         let snapshot = self.snapshot(device, catalog)?;
         let matches = self.matching_rows(
             device,
+            catalog,
             &snapshot,
             &snapshot.status(safe).revision,
             query,
@@ -151,31 +159,38 @@ impl Workspace {
     pub(super) fn matching_rows(
         &mut self,
         device: &DeviceLibraries,
+        catalog: &TagCatalog,
         snapshot: &std::sync::Arc<Snapshot>,
         revision: &str,
         query: &WorkspaceQuery,
         safe: bool,
     ) -> Result<Matches, CatalogError> {
-        if let WorkspaceScope::Library { library_id, .. } = &query.scope {
-            let provider = snapshot
-                .providers
-                .iter()
-                .find(|p| p.registration.library.id == *library_id)
-                .ok_or_else(|| {
-                    CatalogError::Projected(Box::new(Failure::new(
-                        ErrorKind::UnknownLibrary,
-                        "本设备没有登记这个资料库；当前查找范围保持原值",
-                    )))
-                })?;
-            if let Some(reason) = &provider.registration.unavailable {
-                return Err(CatalogError::Projected(Box::new(reason.clone())));
-            }
-        }
+        let addressed = query
+            .scope
+            .library_id()
+            .map(|id| snapshot.addressed_provider(id))
+            .transpose()?;
+        let (query, proof, day) = if let (WorkspaceScope::SmartFolder { id, .. }, Some(provider)) =
+            (&query.scope, addressed)
+        {
+            let library = self.provider(device, &provider.registration.library)?;
+            let (query, proof, day) =
+                self.smart_folder_query(snapshot, catalog, library, id, query, safe)?;
+            (Cow::Owned(query), Some(proof), Some(day))
+        } else {
+            (Cow::Borrowed(query), None, None)
+        };
+        let query = query.as_ref();
         let mut key = query_key(revision, &query.scope, &query.conditions, query.stack_sets)?;
-        let mut filters = TrackedFilters::default();
+        if let Some(day) = day {
+            key = digest(&serde_json::to_vec(&(key, day))?);
+        }
+        let saved_conditions = proof.is_some() && !query.conditions.conditions.is_empty();
+        let mut filters = TrackedFilters(BTreeMap::new(), proof);
         // A whole-library tree the sequence index answers is tracked too: its compact
         // membership lets the wall skip the image-by-image merge.
-        let track_membership = needs_membership_revision(&query.conditions)
+        let track_membership = saved_conditions
+            || needs_membership_revision(&query.conditions)
             || (query.scope == WorkspaceScope::All
                 && crate::library::provider::MatchIds::compactable(&query.conditions));
         let searches_paths = query

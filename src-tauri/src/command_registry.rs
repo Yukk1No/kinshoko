@@ -147,6 +147,7 @@ macro_rules! command_registry {
             restore_folder,
             move_folder,
             smart_folders::smart_folders,
+            smart_folders::smart_folder_counts,
             smart_folders::create_smart_folder,
             smart_folders::rename_smart_folder,
             smart_folders::update_smart_folder_query,

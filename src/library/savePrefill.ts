@@ -31,7 +31,9 @@ export function importPrefill(
   const pointed =
     scope?.kind === "library"
       ? { libraryId: scope.libraryId, folderId: inFolder && "id" in scope.scope ? scope.scope.id : null }
-      : null;
+      : scope?.kind === "smartFolder"
+        ? { libraryId: scope.libraryId, folderId: null }
+        : null;
   const earliest = providers.find(usable);
   return (
     settle(pointed, providers) ??

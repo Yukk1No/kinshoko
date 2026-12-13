@@ -40,7 +40,8 @@ impl Workspace {
         let snapshot = self.snapshot(device, catalog)?;
         crate::diagnostics::took("浏览：取快照", started, None);
         let status = snapshot.status(safe);
-        let matches = self.matching_rows(device, &snapshot, &status.revision, query, safe)?;
+        let matches =
+            self.matching_rows(device, catalog, &snapshot, &status.revision, query, safe)?;
         Ok(BrowseWindow {
             matches,
             status,
