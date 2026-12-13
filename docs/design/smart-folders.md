@@ -66,10 +66,11 @@ CREATE TABLE smart_folder (
 );
 -- S5a 另加（同样只加表）：
 CREATE TABLE eagle_smart_folder (
-    source_id       TEXT NOT NULL REFERENCES import_source(id),
+    source_id       TEXT NOT NULL REFERENCES import_source(id) ON DELETE CASCADE,
     external_id     TEXT NOT NULL,
-    smart_folder_id TEXT UNIQUE REFERENCES smart_folder(id), -- 转换后没有建成时为空
-    report          TEXT NOT NULL,                           -- JSON：逐条转换结果
+    smart_folder_id TEXT NOT NULL UNIQUE REFERENCES smart_folder(id),
+    source_deleted  INTEGER NOT NULL DEFAULT 0 CHECK (source_deleted IN (0, 1)),
+    report          TEXT NOT NULL, -- JSON：范围有变化或转不了的规则
     PRIMARY KEY (source_id, external_id)
 );
 ```
@@ -126,29 +127,34 @@ CREATE TABLE eagle_smart_folder (
 
 ## 7. Eagle 智能文件夹
 
-**格式未核实**：下面的字段取自第三方读取器 [naamiru/eagle-webui](https://github.com/naamiru/eagle-webui/blob/68d9ff891649d2dd92564b7d3fe456f9e1adeae6/data/smart-folders.ts) 的反推实现，不是 Eagle 官方文档；仓库夹具里的智能文件夹条件是空的。S5a 开工前要用维护者真实 Eagle 库的 `metadata.json` 核对。
+规则和成员以仓库里的 [Eagle 4.0.0 样本](../../crates/kinshoko-core/tests/fixtures/eagle-4.0-smart-folders/README.md) 为准。样本有 44 个智能文件夹和 8 个条目，涵盖嵌套与群组。更早版本以及样本缺少的规则见样本说明。
 
-结构：`smartFolders: [{id, name, conditions: [{match: "AND"|"OR", boolean: "TRUE"|"FALSE", rules: [{property, method, value}]}], children, orderBy, sortIncrease, coverId, …}]`。各组之间同时满足；`boolean: "FALSE"` 把整组取反；子智能文件夹只在上一级的结果里再筛，正好对应 Kinshoko 的嵌套。
+`smartFolders` 的每项带 `id`、`name`、`conditions`、`children`。组内规则按 `match` 把各条连成全部或任一，`boolean: "FALSE"` 将整组取反，各组同时满足。继承关系从 `children` 读取，子智能文件夹在上一级的结果里再筛。界面写出的 `$$hashKey`、`parent`、`imageCount`、`depth`、日期显示文字 `import` 等字段忽略。
 
 | Eagle 规则 | 转成 | 分类 |
 |---|---|---|
 | `tags` union | 一个条件，各标签任一 | 照原样（标签按 Eagle 原文找本库标签，ADR-0012） |
 | `tags` intersection | 每个标签一个条件 | 照原样 |
 | `tags` identity（都不含） | 一个排除条件 | 照原样 |
-| `tags` 含 R-18 类标签 | 分级条件（迁入时 R-18 只体现为分级） | 照原样 |
+| `tags` 里的 `R-18` 及等价拼写 | 成人分级条件。`R-18G` 迁入时保留标签，这里仍按标签查 | 照原样 |
 | `tags` equal、empty、not-empty | — | 转不了 |
-| `folders` union、intersection、identity | `Folder` 项，经 `eagle_folder` 换成本库文件夹 | Eagle 是否含子文件夹未核实；不含时为范围有变化 |
-| `folders` empty | — | 转不了 |
+| `folders` union、intersection、identity | `Folder` 项，经 `eagle_folder` 换成本库文件夹 | 范围有变化，Eagle 只查直接成员，Kinshoko 也查子文件夹 |
+| `folders` equal、empty、not-empty | — | 转不了 |
 | `url` contain、startWith | `SourceLink` | contain 照原样，startWith 范围有变化 |
-| `annotation` contain、`name` contain | 文字项 | 范围有变化（文字项还匹配标签与文件名） |
-| `btime`、`createTime` before、after、between、within | `Collected` | 照原样 |
+| `annotation` contain、`name` contain 非空值 | 文字项 | 范围有变化，文字项还查标签、名称、备注及来源 |
+| `name` contain `""`（新建时的默认规则） | 匹配零张的空条件，参与所在组的任一、全部与取反 | 照原样 |
+| `btime` before、after、between、within、on | `Collected`，对应文件创建时间，图库收进时间优先取 `btime` | 照原样 |
+| `createTime` before、after、between、within、on | `Collected`。Eagle 用 `modificationTime` 记添加日期，收进时间优先取 `btime` | 范围有变化 |
+| 群组（`conditions: []`，样本 `icon: "grid"`） | 无条件，在上级范围内匹配全部 | 照原样 |
 | `mtime`、`rating`（星级，不是内容分级）、`type`、`width`、`height`、`fileSize`、`shape`、`duration`、`bpm`、`color`、`folderName`、`comments` | — | 转不了 |
 | 任一 `regex`、`uncontain`、`endWith`、`empty` 等方法 | — | 转不了 |
-| `orderBy`、`sortIncrease`、`coverId` | 不转、不报告 | Kinshoko 的文件夹不存排序 |
+| 可选的 `orderBy`、`sortIncrease`、`coverId` | 忽略 | Kinshoko 的文件夹不存图片排序或封面 |
 
-- **统一规则（Q119）**：每条规则分三类：照原样、范围有变化、转不了。智能文件夹总是建出来，只用前两类；有后两类时，侧栏标“条件不全”，报告列出每一条（名称、哪一条、为什么）。整组都转不了时，那一组不进条件。
+- 日期值用数组。`within` 存 `[天数]`，`before`、`after`、`on` 存 `[本地零点毫秒]`，`between` 存首尾两个零点。`before` 和 `between` 的结束日包含当天，`on` 覆盖当天。结束上界取次日本地零点。若当前时区无法把保存值读成本地零点，Eagle 文件也没有原时区，就从保存的时刻加 24 小时。
+- **统一规则（Q119）**：每条规则分为照原样、范围有变化、转不了。转换出的查找使用精确查找。报告保留范围有变化或转不了的规则、原值、位置和原因，包括 `unit`、自定义形状宽高等残留值。侧栏据此标“条件不全”。整组都转不了时跳过该组。现有条件模型表达不了的组也按转不了报告，例如“没有蓝发或没有红发”。智能文件夹本身仍会建出。
 - **时机**：开关打开后第一次启动时，对每个登记了 Eagle 来源的资料库转换一次。之后每次重新迁入都按 ADR-0001 的分层：画师没改过的跟随 Eagle；改过的不再覆盖；删过的不再建回；Eagle 里删掉的保留，并标“来源已删除”（同 Q80）。
 - **报告**：照 `LegacyNameNotice` 做一条持续轻提示，点开逐条列出；报告存在 `eagle_smart_folder.report`。
+- S5a 用第 28 版迁移新增这张表。发布正式版后保留迁移，使用过新版的图库由旧版拒绝打开。
 
 ## 8. 备份、恢复与导出
 
@@ -171,7 +177,7 @@ CREATE TABLE eagle_smart_folder (
 | S2（#1189） | 存储：`smart_folder` 迁移、增删改读与排序、本库标签登记、失效引用、命令登记；备份往返测试 | S1 | 是 | 否 | Codex |
 | S3（#1190） | 工作区：`WorkspaceScope::SmartFolder`、嵌套叠加、张数镜像与缓存键、限流；基准测试并报告数字 | S2 | 是 | 否 | Codex |
 | S4（#1191） | 前端：侧栏分组与行、选中进墙、新建两个入口、编辑条件、改名、移动、删除加撤销、拖放规则、保存目标预填、提醒标记、i18n；挡在开关后，测试里打开开关 | S3 | 否 | 否 | Claude |
-| S5a（#1192） | Eagle 转换核心：解析 `smartFolders`、规则对照、三类分级、逐条报告、重新迁入分层、`eagle_smart_folder` 表 | S2；**维护者提供真实 Eagle `metadata.json`** | 是 | 否 | Codex |
+| S5a（#1192） | Eagle 转换核心：解析 `smartFolders`、规则对照、三类分级、逐条报告、重新迁入分层、`eagle_smart_folder` 表和受开关保护的 IPC | S2、Eagle 4.0 样本 | 是 | 否 | Codex |
 | S5b（#1193） | 转换报告界面与触发命令 | S4、S5a | 否 | 否 | Claude |
 | S6（#1194） | 分享包：`smartFolders` 可选字段、导入换 id、不带备注或来源链接时整个不带并在预览里写明 | S2 | 是 | 否 | Codex |
 | S7（#1195） | 打开开关；更新 `design/ui-system`（侧栏、术语）、roadmap、发布检查清单；README 文案先给维护者看草稿；截图给维护者认可后合并 | S4、S5b、S6、P1 | 否 | 是 | Claude |
@@ -180,7 +186,7 @@ CREATE TABLE eagle_smart_folder (
 
 ## 10. 风险
 
-- Eagle 规则格式来自第三方反推（S5a 阻塞于真实样本）。
+- Eagle 规则已核对 4.0 样本，其他版本可能写出不同字段。
 - PixAI v1.0 词表是否含作者类别（P2 先核实）。
 - 性能是推断，S3 必须给出实测数字。
 - 后台打标期间，带标签条件的智能文件夹张数会不断变化；限流后仍显得“数字在跳”时，考虑打标进行中暂停刷新。

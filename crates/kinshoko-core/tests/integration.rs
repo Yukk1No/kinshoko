@@ -89,6 +89,8 @@ mod eagle_error_contract;
 mod eagle_import;
 #[path = "eagle_reimport.rs"]
 mod eagle_reimport;
+#[path = "eagle_smart_folders.rs"]
+mod eagle_smart_folders;
 #[path = "eagle_source_names.rs"]
 mod eagle_source_names;
 #[path = "eagle_tag_collisions.rs"]

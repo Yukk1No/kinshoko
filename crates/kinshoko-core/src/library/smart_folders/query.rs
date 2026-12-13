@@ -54,7 +54,7 @@ pub(super) fn decode(raw: &str) -> Result<SearchInput, Error> {
 }
 
 /// The stored form of an input that already holds the library's own IDs.
-pub(super) fn encode(query: SearchInput) -> Result<String, Error> {
+pub(in crate::library) fn encode(query: SearchInput) -> Result<String, Error> {
     serde_json::to_string(&VersionedQuery {
         version: VERSION,
         query,

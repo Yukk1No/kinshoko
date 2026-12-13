@@ -1,5 +1,14 @@
 use super::*;
 
+fn schema_except(db: &Connection, table: &str) -> Vec<String> {
+    db.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name <> ?1 ORDER BY name")
+        .unwrap()
+        .query_map([table], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
 #[test]
 fn smart_folder_migration_only_adds_the_new_table() {
     let mut db = Connection::open_in_memory().unwrap();
@@ -11,17 +20,11 @@ fn smart_folder_migration_only_adds_the_new_table() {
          INSERT INTO folder VALUES ('folder', 'Existing folder', NULL, 0, 2);",
     )
     .unwrap();
-    let schema = |db: &Connection| {
-        db.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name <> 'smart_folder' ORDER BY name")
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(0))
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap()
-    };
-    let before = schema(&db);
-    migrations().to_latest(&mut db).unwrap();
-    assert_eq!(schema(&db), before);
+    let before = schema_except(&db, "smart_folder");
+    Migrations::new(migration_list().into_iter().take(27).collect())
+        .to_latest(&mut db)
+        .unwrap();
+    assert_eq!(schema_except(&db, "smart_folder"), before);
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
             .unwrap(),
@@ -45,6 +48,45 @@ fn smart_folder_migration_only_adds_the_new_table() {
         })
         .unwrap(),
         "Existing"
+    );
+}
+
+#[test]
+fn eagle_smart_folder_migration_preserves_existing_content_and_starts_empty() {
+    let mut db = Connection::open_in_memory().unwrap();
+    Migrations::new(migration_list().into_iter().take(27).collect())
+        .to_latest(&mut db)
+        .unwrap();
+    db.execute_batch(
+        "INSERT INTO library VALUES ('library','Existing',27,1);
+         INSERT INTO import_source(id,kind,location,raw_library_json,mapping_version,registered_at)
+             VALUES ('source','eagle','sample','{}',1,1);
+         INSERT INTO smart_folder(id,name,parent_id,ord,query,created_at)
+             VALUES ('saved','Saved',NULL,0,'{\"version\":1,\"conditions\":[],\"exact\":true}',1);",
+    )
+    .unwrap();
+    let before = schema_except(&db, "eagle_smart_folder");
+    migrations().to_latest(&mut db).unwrap();
+    assert_eq!(schema_except(&db, "eagle_smart_folder"), before);
+    assert_eq!(
+        db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+            .unwrap(),
+        28
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM eagle_smart_folder", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT name FROM smart_folder WHERE id='saved'",
+            [],
+            |row| row.get::<_, String>(0)
+        )
+        .unwrap(),
+        "Saved"
     );
 }
 

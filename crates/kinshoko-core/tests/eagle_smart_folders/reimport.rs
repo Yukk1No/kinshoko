@@ -1,0 +1,108 @@
+use super::*;
+use kinshoko_core::search::SearchInput;
+
+#[test]
+fn reimport_follows_the_source_without_overwriting_local_edits_or_deletions() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = sample(dir.path());
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let library = device
+        .create(&dir.path().join("library"), "Fixture")
+        .unwrap();
+    import(&library, &root);
+    library.convert_eagle_smart_folders(true).unwrap();
+    let originals = snapshot(&library);
+    let local = &originals["文件夹-全部"].id;
+    library
+        .rename_smart_folder(local, "Renamed locally")
+        .unwrap();
+    library
+        .move_smart_folder(local, Some(&originals["分组A"].id), 0)
+        .unwrap();
+    let mut catalog = TagCatalog::open(dir.path()).unwrap();
+    let catalog = catalog.synchronize(&library).unwrap();
+    library
+        .update_smart_folder_query(local, SearchInput::default(), catalog)
+        .unwrap();
+    let deleted = &originals["网址-开头"].id;
+    library.delete_smart_folder(deleted).unwrap();
+    let deleted_parent = &originals["蓝发作品"].id;
+    library.delete_smart_folder(deleted_parent).unwrap();
+
+    let path = root.join("metadata.json");
+    let mut source: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let roots = source["smartFolders"].as_array_mut().unwrap();
+    let from = roots
+        .iter()
+        .position(|folder| folder["name"] == "标签-任一")
+        .unwrap();
+    let mut moved = roots.remove(from);
+    moved["name"] = json!("Renamed upstream");
+    moved["conditions"][0]["rules"][0]["value"] = json!(["Unused tag from Eagle"]);
+    let group = roots
+        .iter_mut()
+        .find(|folder| folder["name"] == "分组A")
+        .unwrap();
+    group["children"].as_array_mut().unwrap().insert(0, moved);
+    let edited = roots
+        .iter_mut()
+        .find(|folder| folder["name"] == "文件夹-全部")
+        .unwrap();
+    edited["name"] = json!("Should not replace the local name");
+    let hidden = roots
+        .iter_mut()
+        .find(|folder| folder["name"] == "蓝发作品")
+        .unwrap();
+    let former_child = hidden["children"].as_array_mut().unwrap().remove(0);
+    roots.push(former_child);
+    let lost = roots
+        .iter()
+        .position(|folder| folder["name"] == "网址-包含")
+        .unwrap();
+    let removed = roots.remove(lost);
+    fs::write(&path, source.to_string()).unwrap();
+    import(&library, &root);
+    assert_eq!(snapshot(&library)["标签-任一"], originals["标签-任一"]);
+    assert!(
+        library
+            .convert_eagle_smart_folders(false)
+            .unwrap()
+            .is_empty()
+    );
+    let reports = library.convert_eagle_smart_folders(true).unwrap();
+    let updated = snapshot(&library);
+    let followed = &updated["Renamed upstream"];
+    assert_eq!(followed.id, originals["标签-任一"].id);
+    assert_eq!(
+        followed.parent_id.as_deref(),
+        Some(updated["分组A"].id.as_str())
+    );
+    assert_eq!(followed.ord, 1, "locally moved sibling keeps its slot");
+    assert_eq!(followed.query.conditions[0].any.len(), 1);
+    assert!(followed.invalid_references.is_empty());
+    assert_eq!(updated["Renamed locally"].id, *local);
+    assert_eq!(updated["Renamed locally"].query, SearchInput::default());
+    assert_eq!(updated["Renamed locally"].ord, 0);
+    assert!(!updated.values().any(|folder| &folder.id == deleted));
+    assert!(!updated.contains_key("蓝发-五星"));
+    assert!(!updated.contains_key("蓝发-五星-pixiv"));
+    assert_eq!(updated["网址-包含"].id, originals["网址-包含"].id);
+    assert!(
+        reports
+            .iter()
+            .find(|report| report.name == "网址-包含")
+            .unwrap()
+            .source_deleted
+    );
+
+    source["smartFolders"].as_array_mut().unwrap().push(removed);
+    fs::write(&path, source.to_string()).unwrap();
+    import(&library, &root);
+    let returned = library.convert_eagle_smart_folders(true).unwrap();
+    let report = returned
+        .iter()
+        .find(|report| report.name == "网址-包含")
+        .unwrap();
+    assert!(!report.source_deleted);
+    assert_eq!(report.smart_folder_id, originals["网址-包含"].id);
+}

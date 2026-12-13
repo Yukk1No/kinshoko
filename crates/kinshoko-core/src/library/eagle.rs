@@ -16,10 +16,15 @@ use super::{
 mod commit;
 mod folders;
 mod location;
+mod smart_folders;
 
 pub(super) use commit::*;
 use folders::*;
 pub(super) use location::*;
+pub use smart_folders::{
+    EagleSmartFolderReport, EagleSmartFolderRuleIssue, EagleSmartFolderRuleLoss,
+    EagleSmartFolderRuleReason,
+};
 
 /// 已登记的 Eagle 来源快照，供来源管理与字段往返检查使用。
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -9,6 +9,7 @@ use ts_rs::TS;
 mod query;
 mod share;
 
+pub(in crate::library) use query::encode;
 pub(in crate::library) use share::{StoredSmartFolder, bound_definition, references, stored};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -55,7 +56,7 @@ pub struct DeletedSmartFolder {
 
 // A tombstone hides its entire subtree. Previously deleted descendants keep
 // their own tombstones, so undoing the parent cannot resurrect them.
-const ACTIVE: &str = "WITH RECURSIVE active(id) AS (
+pub(in crate::library) const ACTIVE: &str = "WITH RECURSIVE active(id) AS (
     SELECT id FROM smart_folder WHERE parent_id IS NULL AND deleted_at IS NULL
     UNION ALL
     SELECT f.id FROM smart_folder f JOIN active a ON f.parent_id=a.id WHERE f.deleted_at IS NULL
@@ -282,7 +283,7 @@ fn siblings(conn: &Connection, parent: Option<&str>, except: &str) -> Result<Vec
         .collect::<Result<_, _>>()?)
 }
 
-fn renumber(conn: &Connection, ids: &[String]) -> Result<(), Error> {
+pub(in crate::library) fn renumber(conn: &Connection, ids: &[String]) -> Result<(), Error> {
     let mut stmt = conn.prepare_cached("UPDATE smart_folder SET ord=?2 WHERE id=?1 AND ord<>?2")?;
     for (ord, id) in ids.iter().enumerate() {
         stmt.execute(params![id, ord as i64])?;

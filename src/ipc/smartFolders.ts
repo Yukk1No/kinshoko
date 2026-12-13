@@ -4,6 +4,9 @@ import type { SearchInput } from "../bindings/SearchInput";
 
 export const smartFolders = (libraryId: string) => commands.smartFolders.smartFolders({ libraryId });
 
+export const invokeEagleSmartFolderConversion = (libraryId: string, enabled: boolean) =>
+  commands.smartFolders.convertEagleSmartFolders({ libraryId, enabled });
+
 export const smartFolderCounts = (libraryId: string, safeMode: boolean) =>
   commands.smartFolders.smartFolderCounts({ libraryId, safeMode });
 

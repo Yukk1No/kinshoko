@@ -1,7 +1,7 @@
 //! Command adapters for smart-folder configuration.
 
 use super::*;
-use kinshoko_core::library::{DeletedSmartFolder, SmartFolder};
+use kinshoko_core::library::{DeletedSmartFolder, EagleSmartFolderReport, SmartFolder};
 use kinshoko_core::tag_catalog::CatalogInspection;
 use kinshoko_core::workspace::SmartFolderCount;
 
@@ -11,6 +11,21 @@ pub(super) async fn smart_folders<R: Runtime>(
     library_id: String,
 ) -> Result<Vec<SmartFolder>, CommandError> {
     verbs::browse(app, library_id, |library| library.smart_folders()).await
+}
+
+#[tauri::command]
+pub(super) async fn convert_eagle_smart_folders<R: Runtime>(
+    app: AppHandle<R>,
+    library_id: String,
+    enabled: bool,
+) -> Result<Vec<EagleSmartFolderReport>, CommandError> {
+    if !enabled {
+        return Ok(Vec::new());
+    }
+    verbs::organize(app, library_id, move |library| {
+        library.convert_eagle_smart_folders(enabled)
+    })
+    .await
 }
 
 #[tauri::command]
