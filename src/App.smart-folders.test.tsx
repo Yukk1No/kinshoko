@@ -85,6 +85,17 @@ describe("侧栏的智能文件夹", () => {
     expect((await smartRow("竖版")).getAttribute("aria-current")).toBe("page");
   });
 
+  it("没有图符合条件：图片墙说没有符合条件的参考图，不给导入入口", async () => {
+    smartApp({ cards: [] });
+    render(<App />);
+    await openL1();
+    fireEvent.click(await smartRow("竖版"));
+    expect(await screen.findByText("没有符合条件的参考图。")).toBeTruthy();
+    expect(screen.queryByText("图库里还没有参考图。")).toBeNull();
+    expect(screen.queryByRole("button", { name: "导入图片" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "清除条件" })).toBeNull();
+  });
+
   it("图片拖过智能文件夹不高亮、放不进；文件夹照旧能放", async () => {
     const fake = smartApp();
     render(<App />);

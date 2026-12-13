@@ -8,6 +8,7 @@ import type { SearchInput } from "./bindings/SearchInput";
 import type { SmartFolder } from "./bindings/SmartFolder";
 import type { SmartFolderCount } from "./bindings/SmartFolderCount";
 import type { Term } from "./bindings/Term";
+import type { WorkspaceCard } from "./bindings/WorkspaceCard";
 import { backend, lastQuery } from "./App.folder-directory.fixtures";
 
 export const textQuery = (text: string): SearchInput => ({
@@ -77,12 +78,15 @@ export function smartApp({
   folders = smartFolders,
   countsReply = () => counts,
   eagleReports = [],
+  cards,
 }: {
   folders?: SmartFolder[];
   countsReply?: () => SmartFolderCount[] | Promise<SmartFolderCount[]>;
   eagleReports?: EagleSmartFolderReport[];
+  /** 图片墙读到的卡片；不给时照 `backend()` 的两张。 */
+  cards?: WorkspaceCard[];
 } = {}) {
-  const fake = backend();
+  const fake = backend({ cards });
   let list = folders;
   fake.on("smart_folders", (args) => (args.libraryId === "L1" ? list : []));
   fake.on("convert_eagle_smart_folders", (args) => (args.libraryId === "L1" ? eagleReports : []));
