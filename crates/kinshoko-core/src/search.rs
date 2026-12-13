@@ -30,6 +30,10 @@ pub(crate) mod fast_hash;
 mod index;
 mod ratings;
 mod similar;
+mod terms;
+pub use terms::{
+    Condition, ConditionInput, ConditionTree, SearchInput, SimilarTag, Term, TermInput,
+};
 
 pub use cache::SearchCache;
 pub use catalog::CatalogSearch;
@@ -41,121 +45,13 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use serde::{Deserialize, Serialize};
+use jiff::{ToSpan as _, ZonedDateTime};
+use serde::Serialize;
 use ts_rs::TS;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::approx::{ApproxSource, BuiltinApproxTable};
-use crate::library::{ContentRating, SafeMode, TagLabel, Vocabulary, compose_names, display_label};
-
-/// 搜索框里的一项：点选的标签、点选的内容分级，或直接输入的文字。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export)]
-pub enum TermInput {
-    /// 从候选中点选的标签。
-    Tag {
-        id: String,
-        /// “只这次”不展开的相近标签（`tag_id`）。
-        #[serde(default)]
-        dismissed: Vec<String>,
-    },
-    /// 直接输入的文字。
-    Text {
-        text: String,
-        /// “只这次”不展开的相近标签（`tag_id`）。
-        #[serde(default)]
-        dismissed: Vec<String>,
-    },
-    /// 从候选中点选的内容分级（#161）：有效分级是其中任一档。内容分级不是标签，只是在搜索框里
-    /// 用起来像标签。
-    Rating { ratings: Vec<ContentRating> },
-    /// 自动标签未完成的图（#475）：从自动标签的状态进来，不在候选里。
-    TaggingUnfinished,
-}
-
-/// 搜索框里的一个条件：各项任一满足；`negate` 时排除满足的图。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct ConditionInput {
-    pub any: Vec<TermInput>,
-    #[serde(default)]
-    pub negate: bool,
-}
-
-/// 画师在搜索框里组织的全部条件，各条件同时满足。
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct SearchInput {
-    pub conditions: Vec<ConditionInput>,
-    /// 精确查找：不展开相近标签。默认展开（近似查找）。
-    #[serde(default)]
-    pub exact: bool,
-}
-
-/// 条件树中的一项，带显示用的标签名，界面照此显示条件。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export)]
-pub enum Term {
-    /// 有这个有效标签，或有任一相近标签。
-    Tag {
-        tag: TagLabel,
-        /// 近似查找展开的相近标签，与 `tag` 一起作为任一；精确查找时为空。
-        #[serde(default)]
-        similar: Vec<SimilarTag>,
-    },
-    /// 直接输入的文字：有名称或别名含这段文字的任一标签、任一相近标签、有效分级是名称含这段
-    /// 文字的分级，或参考图自身的文字含它。
-    Text {
-        text: String,
-        /// 名称或别名含这段文字的标签，按命名空间与名称排序。
-        tags: Vec<TagLabel>,
-        /// 近似查找展开的这些标签的相近标签（不含 `tags` 中已有的）；精确查找时为空。
-        #[serde(default)]
-        similar: Vec<SimilarTag>,
-        /// 名称或其他叫法含这段文字的内容分级（#161）；安全模式开启时不含成人内容的分级。
-        #[serde(default)]
-        ratings: Vec<RatingLabel>,
-    },
-    /// 有效分级是其中任一档；还没有分级的图不满足。
-    Rating { rating: RatingLabel },
-    /// 打不上标的图（#475）。
-    TaggingUnfinished,
-}
-
-/// 近似查找展开出的一个相近标签。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct SimilarTag {
-    pub tag: TagLabel,
-    /// 来自哪份近似对应表；同时有两份来源时记个人。
-    pub source: ApproxSource,
-    /// 这一项中与它相近的标签（`tag_id`）。“以后都不展开”把其中每一对记为“不相近”。
-    pub of: Vec<String>,
-}
-
-/// 条件树中的一个条件：各项任一满足；`negate` 时排除。`any` 为空的条件谁都不满足
-/// （例如点选的标签已被删除）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct Condition {
-    pub any: Vec<Term>,
-    #[serde(default)]
-    pub negate: bool,
-}
-
-/// 可见的条件树：各条件同时满足。没有条件时是全部参考图。
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct ConditionTree {
-    pub conditions: Vec<Condition>,
-}
+use crate::library::{SafeMode, TagLabel, Vocabulary, compose_names, display_label};
 
 /// 查找时统一的比较形式：NFKC 后小写。Library 匹配参考图自身的文字时用同一个函数。
 pub fn fold(text: &str) -> String {
@@ -334,19 +230,21 @@ impl Search {
 
     /// 把搜索框里的条件解析成可见的条件树，标签名按界面语言 `lang`。
     pub fn resolve(&self, input: &SearchInput, lang: &str) -> ConditionTree {
-        self.resolve_with_tag_fallback(input, lang, |_| None)
+        self.resolve_with_groups(input, lang, |_| None, &HashMap::new())
     }
 
-    pub(crate) fn resolve_with_tag_fallback(
+    pub(crate) fn resolve_with_groups(
         &self,
         input: &SearchInput,
         lang: &str,
         tag_fallback: impl Fn(&str) -> Option<TagLabel>,
+        groups: &HashMap<String, Vec<TagLabel>>,
     ) -> ConditionTree {
+        let mut now = None;
         let conditions = input
             .conditions
             .iter()
-            .filter_map(|c| self.condition(c, input.exact, lang, &tag_fallback))
+            .filter_map(|c| self.condition(c, input.exact, lang, &tag_fallback, groups, &mut now))
             .collect();
         ConditionTree { conditions }
     }
@@ -357,6 +255,8 @@ impl Search {
         exact: bool,
         lang: &str,
         tag_fallback: &impl Fn(&str) -> Option<TagLabel>,
+        groups: &HashMap<String, Vec<TagLabel>>,
+        now: &mut Option<ZonedDateTime>,
     ) -> Option<Condition> {
         let mut any = Vec::new();
         // An explicitly empty group is false, and its exclusion is true.
@@ -398,6 +298,48 @@ impl Search {
                     expressed = true;
                     any.push(Term::TaggingUnfinished);
                 }
+                TermInput::Group { id } => {
+                    expressed = true;
+                    if let Some(tags) = groups.get(id) {
+                        any.push(Term::Group {
+                            id: id.clone(),
+                            tags: tags.clone(),
+                        });
+                    }
+                }
+                TermInput::Folder { id } => {
+                    expressed = true;
+                    any.push(Term::Folder {
+                        id: id.clone(),
+                        library_id: None,
+                    });
+                }
+                TermInput::SourceLink { text } => {
+                    expressed = true;
+                    let text = text.trim();
+                    if !text.is_empty() {
+                        any.push(Term::SourceLink {
+                            text: text.to_owned(),
+                        });
+                    }
+                }
+                TermInput::Collected {
+                    after,
+                    before,
+                    within_days,
+                } => {
+                    expressed = true;
+                    if *within_days == Some(0) {
+                        continue;
+                    }
+                    let date_start = within_days.and_then(|days| {
+                        collected_start(now.get_or_insert_with(ZonedDateTime::now), days)
+                    });
+                    any.push(Term::Collected {
+                        after: (*after).max(date_start),
+                        before: *before,
+                    });
+                }
                 TermInput::Tag { id, dismissed } => {
                     expressed = true;
                     if let Some(i) = self.entries.iter().position(|e| &e.id == id) {
@@ -419,6 +361,15 @@ impl Search {
             negate: input.negate,
         })
     }
+}
+
+/// Include today among the N days and use the local calendar across offset changes.
+fn collected_start(now: &ZonedDateTime, days: u32) -> Option<i64> {
+    now.date()
+        .checked_sub(i64::from(days - 1).days())
+        .and_then(|date| date.to_zoned_datetime(now.time_zone().clone()))
+        .ok()
+        .map(|start| start.timestamp().as_millisecond())
 }
 
 fn by_display(a: &TagLabel, b: &TagLabel) -> Ordering {

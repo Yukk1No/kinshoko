@@ -128,7 +128,8 @@ export const SearchBox = memo(function SearchBox({
       if (!term) return [];
       if (term.kind === "tag") return [tagName(term.tag)];
       if (term.kind === "rating") return [ratingName(term.rating)];
-      return [term.kind === "text" ? t("quoted", { text: term.text }) : t("taggingUnfinished")];
+      if (term.kind === "text") return [t("quoted", { text: term.text })];
+      return term.kind === "taggingUnfinished" ? [t("taggingUnfinished")] : [];
     });
   /** 前 `hidden` 个收起的条件里，最靠近末尾的长“任一”条件；没有时为 -1。 */
   const summaryAt = (hidden: number) => {

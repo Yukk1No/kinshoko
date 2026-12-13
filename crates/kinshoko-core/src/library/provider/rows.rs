@@ -1,5 +1,5 @@
 //! The rows of an inventory read: every image, or those the change log names after `since`.
-use super::{ContentRating, Error, FastMap, ProviderImage, rating};
+use super::{ContentRating, Error, FastMap, ProviderImage, filter::COLLECTED_AT, rating};
 use crate::library::image_set::{ImageSetPage, SourceRecord, recognize};
 use rusqlite::params_from_iter;
 
@@ -121,7 +121,7 @@ pub(super) fn read_images(
         }
     }
     let mut stmt = conn.prepare(&format!(
-        "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at FROM image{} ORDER BY seq DESC",
+        "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at,{COLLECTED_AT} FROM image{} ORDER BY seq DESC",
         rating::effective_image_rank_sql(),
         only("WHERE", "id")
     ))?;
@@ -139,6 +139,7 @@ pub(super) fn read_images(
                 sha256: r.get(1)?,
                 seq: r.get(2)?,
                 imported_at: r.get(8)?,
+                collected_at: r.get(9)?,
                 width: r.get(3)?,
                 height: r.get(4)?,
                 rating: r

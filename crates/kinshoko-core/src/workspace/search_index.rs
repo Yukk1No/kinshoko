@@ -1,5 +1,7 @@
 //! 工作区查找索引：候选与条件解析分别按安全视角和内置近似表缓存；没有未挂接预置标签时共享同一份构建。
 use super::*;
+use crate::search::TermInput;
+use std::collections::HashMap;
 
 #[derive(Clone)]
 pub(super) struct CachedSearch {
@@ -17,16 +19,84 @@ impl Workspace {
         builtin: &BuiltinApproxTable,
     ) -> Result<ConditionTree, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
+        let terms = || input.conditions.iter().flat_map(|condition| &condition.any);
+        let group_ids: BTreeSet<_> = terms()
+            .filter_map(|term| match term {
+                TermInput::Group { id } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        let mut groups = HashMap::new();
+        if !group_ids.is_empty() {
+            groups.extend(
+                catalog
+                    .groups(management_vocabulary(&snapshot, safe), lang)?
+                    .into_iter()
+                    .filter(|group| group_ids.contains(group.id.as_str()))
+                    .map(|group| {
+                        (
+                            group.id,
+                            group.tags.into_iter().map(|tag| tag.tag).collect(),
+                        )
+                    }),
+            );
+            if catalog.revision()? != snapshot.catalog.revision {
+                return Err(Error::CursorExpired.into());
+            }
+        }
         // 点分组里还没人用过的预置标签也要解析成它自己（#484），近似对应才能展开。
         let search = self.resolve_search(&snapshot, safe, builtin);
-        Ok(search.resolve_with_tag_fallback(input, lang, |id| {
-            // 已点选的标签不因没有活动图片而消失，但仍须遵守安全模式。
-            management_vocabulary(&snapshot, safe)
-                .tags
-                .iter()
-                .find(|tag| tag.id == id)
-                .map(|tag| display_label(id, tag.namespace, &tag.names, &tag.external, lang))
-        }))
+        let mut tree = search.resolve_with_groups(
+            input,
+            lang,
+            |id| {
+                // 已点选的标签不因没有活动图片而消失，但仍须遵守安全模式。
+                management_vocabulary(&snapshot, safe)
+                    .tags
+                    .iter()
+                    .find(|tag| tag.id == id)
+                    .map(|tag| display_label(id, tag.namespace, &tag.names, &tag.external, lang))
+            },
+            &groups,
+        );
+        let folder_ids: BTreeSet<_> = terms()
+            .filter_map(|term| match term {
+                TermInput::Folder { id } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        if !folder_ids.is_empty() {
+            let mut owners = BTreeMap::new();
+            for provider in &snapshot.providers {
+                if provider.registration.unavailable.is_some() {
+                    continue;
+                }
+                let registered = &provider.registration.library;
+                let library = self.provider(device, registered)?;
+                for &id in &folder_ids {
+                    if library.has_search_folder(id)? {
+                        // A bare folder ID shared by copies of a library is ambiguous.
+                        owners
+                            .entry(id)
+                            .and_modify(|owner| *owner = None)
+                            .or_insert(Some(&registered.id));
+                    }
+                }
+                if library.provider_revision()? != (provider.list, provider.revision) {
+                    return Err(Error::CursorExpired.into());
+                }
+            }
+            for condition in &mut tree.conditions {
+                condition.any.retain_mut(|term| {
+                    let Term::Folder { id, library_id } = term else {
+                        return true;
+                    };
+                    *library_id = owners.get(id.as_str()).copied().flatten().cloned();
+                    library_id.is_some()
+                });
+            }
+        }
+        Ok(tree)
     }
     #[allow(clippy::too_many_arguments)]
     pub fn candidates(

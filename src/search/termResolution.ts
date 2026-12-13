@@ -21,6 +21,11 @@ export function resolvedTerm(condition: Condition, term: TermInput): Term | unde
         return t.kind === "rating" && sameRatings(t.rating.ratings, [...term.ratings].sort(byRank));
       case "taggingUnfinished":
         return t.kind === "taggingUnfinished";
+      case "group":
+      case "folder":
+      case "sourceLink":
+      case "collected":
+        return false;
     }
   });
 }

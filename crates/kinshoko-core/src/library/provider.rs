@@ -36,6 +36,9 @@ pub(crate) struct ProviderImage {
     pub seq: i64,
     #[serde(default)]
     pub imported_at: i64,
+    /// Only live inventory reads seed the condition index.
+    #[serde(skip)]
+    pub collected_at: i64,
     pub width: u32,
     pub height: u32,
     /// 有效分级（#223）：是否被封印由工作区按当前的安全模式范围判断，快照不随范围变。
@@ -90,6 +93,14 @@ impl RatingSeed<'_> {
 }
 
 impl Library {
+    pub(crate) fn has_search_folder(&self, id: &str) -> Result<bool, Error> {
+        Ok(self.inner.readers.get().query_row(
+            "SELECT EXISTS (SELECT 1 FROM folder WHERE id = ?1)",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
     /// A detached legacy library stays read-only. If it has a registered Eagle
     /// source, old writers can move that source without advancing list_revision.
     pub(crate) fn has_untracked_eagle_source(&self) -> Result<bool, Error> {

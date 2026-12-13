@@ -89,7 +89,7 @@ kinshoko-dpapi.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true
-jiff.workspace = true
+jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 rusqlite = { version = "0.40", features = ["bundled", "functions", "backup"] }
 rusqlite_migration = "2.6"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }

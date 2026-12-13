@@ -158,6 +158,14 @@ fn tag_trees_match_the_sql_filter_image_by_image() {
     let f = fixture();
     use ContentRating::{Explicit, General, Sensitive};
     for t in [
+        tree(vec![any(vec![Term::Group {
+            id: "group".into(),
+            tags: vec![label("t1"), label("t3")],
+        }])]),
+        tree(vec![none(vec![Term::Group {
+            id: "group".into(),
+            tags: vec![label("t1"), label("t3")],
+        }])]),
         tree(vec![any(vec![tag("t1", &[])])]),
         tree(vec![any(vec![tag("t1", &["t2"])])]),
         tree(vec![none(vec![tag("t1", &[])])]),
@@ -200,6 +208,90 @@ fn tag_trees_match_the_sql_filter_image_by_image() {
         assert!(MatchIds::compactable(&t), "{t:?}");
         check(&f, &t);
     }
+}
+
+#[test]
+fn collected_ranges_use_the_original_collection_time_and_fall_back_to_import() {
+    let f = fixture();
+    f.db.execute_batch(
+        "UPDATE image SET collected_at=10 WHERE seq=1;
+         UPDATE image SET collected_at=100 WHERE seq=11;",
+    )
+    .unwrap();
+    let conditions = tree(vec![any(vec![Term::Collected {
+        after: Some(10),
+        before: Some(12),
+    }])]);
+
+    let ids = Library::read_matches(&f.db, &BrowseScope::All, &conditions, None).unwrap();
+    assert_eq!(
+        ids.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["i01", "i10"]
+    );
+    check(&f, &conditions);
+    f.db.execute("UPDATE image SET collected_at=99 WHERE seq=1", [])
+        .unwrap();
+    let ids = Library::read_matches(&f.db, &BrowseScope::All, &conditions, None).unwrap();
+    assert_eq!(ids.iter().map(String::as_str).collect::<Vec<_>>(), ["i10"]);
+    check(&f, &conditions);
+}
+
+#[test]
+fn folder_conditions_include_descendants_on_both_paths() {
+    let f = fixture();
+    f.db.execute_batch(
+        "INSERT INTO folder(id,name,parent_id,ord,created_at) VALUES
+         ('root','Root',NULL,0,0), ('child','Child','root',0,0),
+         ('grandchild','Grandchild','child',0,0), ('elsewhere','Elsewhere',NULL,1,0);
+         INSERT INTO folder_member(folder_id,image_id,added_at) VALUES
+         ('root','i01',0), ('child','i01',0), ('grandchild','i02',0),
+         ('child','i07',0), ('elsewhere','i03',0);",
+    )
+    .unwrap();
+    let folder = |id: &str| Term::Folder {
+        id: id.into(),
+        library_id: None,
+    };
+    let subtree = tree(vec![any(vec![folder("root")])]);
+    let ids = Library::read_matches(&f.db, &BrowseScope::All, &subtree, None).unwrap();
+    assert_eq!(
+        ids.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["i01", "i02"]
+    );
+    check(&f, &subtree);
+    check(
+        &f,
+        &tree(vec![none(vec![folder("root")]), any(vec![tag("t1", &[])])]),
+    );
+    check(
+        &f,
+        &tree(vec![any(vec![folder("missing"), folder("elsewhere")])]),
+    );
+}
+
+#[test]
+fn source_link_conditions_use_only_the_url_field() {
+    let f = fixture();
+    f.db.execute_batch(
+        "INSERT INTO image_source (image_id,source,location,recorded_at,note,url) VALUES
+         ('i01','file','local.png',0,NULL,'https://EXAMPLE.com/Ａ%_'),
+         ('i02','file','https://example.com/a%_',0,NULL,NULL),
+         ('i03','eagle','https://example.com/a%_',0,'https://example.com/a%_',NULL),
+         ('i04','eagle','elsewhere',0,NULL,'https://example.com/abx'),
+         ('i07','file','trashed.png',0,NULL,'https://example.com/a%_');
+         UPDATE image SET note_manual='https://example.com/a%_' WHERE seq=5;",
+    )
+    .unwrap();
+    let conditions = tree(vec![any(vec![Term::SourceLink {
+        text: "example.com/a%_".into(),
+    }])]);
+    assert!(!MatchIds::compactable(&conditions));
+    let matched = f
+        .lib
+        .tracked_matches(&BrowseScope::All, &conditions)
+        .unwrap();
+    assert_eq!(matched.ids.len(), 1);
+    assert!(matched.ids.contains("i01"));
 }
 
 #[test]

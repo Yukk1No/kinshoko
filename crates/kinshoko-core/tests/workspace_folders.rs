@@ -1,3 +1,6 @@
+#[path = "workspace_folders/search_terms.rs"]
+mod search_terms;
+
 use image::{Rgba, RgbaImage};
 use kinshoko_core::library::{BrowseScope, ImageEdit, ImportSource};
 use kinshoko_core::tag_catalog::TagCatalog;
@@ -145,6 +148,7 @@ fn exact_and_descendant_scopes_preserve_each_source_folder_memberships_and_file_
         "browsing another provider never activates it"
     );
 }
+
 #[test]
 fn a_directory_forest_reports_the_order_libraries_were_registered_in() {
     let dir = tempfile::tempdir().unwrap();

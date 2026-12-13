@@ -94,6 +94,7 @@ fn shape(tree: &ConditionTree) -> Vec<(bool, Vec<String>)> {
                     }
                     Term::Rating { rating } => format!("rating:{:?}", rating.ratings),
                     Term::TaggingUnfinished => "taggingUnfinished".to_owned(),
+                    other => panic!("unexpected term: {other:?}"),
                 })
                 .collect();
             (*negate, terms)
