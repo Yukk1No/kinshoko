@@ -49,6 +49,27 @@ fn smart_folder_migration_only_adds_the_new_table() {
 }
 
 #[test]
+fn smart_folder_migration_keeps_a_table_that_is_already_present() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrations().to_latest(&mut db).unwrap();
+    db.execute_batch(
+        "INSERT INTO smart_folder (id,name,parent_id,ord,query,created_at)
+            VALUES ('folder','Saved',NULL,0,'{\"version\":1,\"conditions\":[],\"exact\":true}',1);
+         PRAGMA user_version=26;",
+    )
+    .unwrap();
+    migrations().to_latest(&mut db).unwrap();
+    let query: String = db
+        .query_row(
+            "SELECT query FROM smart_folder WHERE id='folder'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(query, r#"{"version":1,"conditions":[],"exact":true}"#);
+}
+
+#[test]
 fn fresh_baseline_matches_migrated_schema_and_revision_seeds() {
     assert_eq!(migration_list().len() as i64, BASELINE_VERSION);
     let dir = tempfile::tempdir().unwrap();

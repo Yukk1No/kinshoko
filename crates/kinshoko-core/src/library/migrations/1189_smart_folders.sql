@@ -1,4 +1,4 @@
-CREATE TABLE smart_folder (
+CREATE TABLE IF NOT EXISTS smart_folder (
     id         TEXT PRIMARY KEY,
     name       TEXT NOT NULL,
     parent_id  TEXT REFERENCES smart_folder(id),
