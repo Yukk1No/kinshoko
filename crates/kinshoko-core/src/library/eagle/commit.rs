@@ -1,7 +1,7 @@
 //! 写入一个 Eagle 条目的来源层（与原图同一事务）。
 
 use super::*;
-use crate::library::eagle_tags::{artist_name, resolve_artist};
+use crate::library::eagle_tags::{artist_name, resolve_artist, retained_general_artist};
 use crate::library::rating::adult_mark;
 
 /// 这个 Eagle 条目在本库里的状况。
@@ -66,12 +66,33 @@ pub(in crate::library) fn commit(
         created_in_this_task,
     } = context;
     let source = FactSource::eagle(&format!("{}:{}", item.source_id, item.metadata.id));
+    let previous_raw: Option<String> = tx
+        .query_row(
+            "SELECT raw_item_json FROM source_binding
+             WHERE source_id = ?1 AND external_id = ?2 AND sha256 = ?3",
+            params![item.source_id, item.metadata.id, sha],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let previous: Value = previous_raw
+        .and_then(|raw| serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok())
+        .unwrap_or_default();
     // Eagle 原文是本库的来源名称，不是某种语言的名称（ADR-0012）。
     // R-18 只体现为分级，不作为标签进库（见 adult_mark）。
     let source_tags = adult_mark::tags_to_keep(&item.metadata.tags)
         .map(|name| {
             let id = if let Some(artist) = artist_name(name) {
-                resolve_artist(tx, artist)?
+                match retained_general_artist(
+                    tx,
+                    image_id,
+                    source.as_str(),
+                    &previous,
+                    name,
+                    artist,
+                )? {
+                    Some(id) => id,
+                    None => resolve_artist(tx, artist, None)?,
+                }
             } else {
                 tags::resolve_source_named(
                     tx,
@@ -89,27 +110,15 @@ pub(in crate::library) fn commit(
     tags::replace_source_tags_in(tx, translations, &source, image_id, &source_tags)?;
     adult_mark::replace_rating_from_tags(tx, &source, image_id, &item.metadata.tags)?;
     // 文件夹归属只跟随 Eagle 自上次迁入以来的改动。
-    let previous_raw: Option<String> = tx
-        .query_row(
-            "SELECT raw_item_json FROM source_binding
-             WHERE source_id = ?1 AND external_id = ?2 AND sha256 = ?3",
-            params![item.source_id, item.metadata.id, sha],
-            |r| r.get(0),
-        )
-        .optional()?;
     let mut before = HashSet::new();
-    if let Some(raw) = &previous_raw {
-        let old: Value =
-            serde_json::from_str(raw.trim_start_matches('\u{feff}')).unwrap_or_default();
-        for eagle_id in old["folders"].as_array().into_iter().flatten() {
-            if let Some(folder_id) = eagle_id
-                .as_str()
-                .map(|id| local_folder(tx, &item.source_id, id))
-                .transpose()?
-                .flatten()
-            {
-                before.insert(folder_id);
-            }
+    for eagle_id in previous["folders"].as_array().into_iter().flatten() {
+        if let Some(folder_id) = eagle_id
+            .as_str()
+            .map(|id| local_folder(tx, &item.source_id, id))
+            .transpose()?
+            .flatten()
+        {
+            before.insert(folder_id);
         }
     }
     // 画师在本库决定过的归属（放入或移出）由画师说了算，Eagle 之后怎么改都不动。

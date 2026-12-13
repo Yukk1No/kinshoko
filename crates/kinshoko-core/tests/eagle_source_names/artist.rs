@@ -60,7 +60,7 @@ fn eagle_artist_prefixes_set_the_namespace_and_source_name() {
 #[test]
 fn old_eagle_facts_are_reclassified_using_their_own_raw_item() {
     let dir = tempfile::tempdir().unwrap();
-    let fixture = fixture(
+    let mut fixture = fixture(
         dir.path(),
         &[
             &["old Alba"],
@@ -77,6 +77,9 @@ fn old_eagle_facts_are_reclassified_using_their_own_raw_item() {
         .tag
         .id
         .clone();
+    library
+        .set_source_name_lang(&old_alba, "old Alba", "ja")
+        .unwrap();
     library
         .edit_tags(
             &[images[1].clone()],
@@ -109,6 +112,8 @@ fn old_eagle_facts_are_reclassified_using_their_own_raw_item() {
                 .unwrap();
             }
             for &i in indices {
+                fixture.items[i]["tags"] = json!([raw]);
+                fixture.save_item(i);
                 conn.execute(
                     "UPDATE source_binding SET raw_item_json = json_set(raw_item_json, '$.tags', json_array(?1)) WHERE image_id = ?2",
                     rusqlite::params![raw, images[i]],
@@ -122,6 +127,16 @@ fn old_eagle_facts_are_reclassified_using_their_own_raw_item() {
             [&images[3]],
         )
         .unwrap();
+        conn.execute(
+            "INSERT INTO tag_alias (tag_id, name) SELECT tag_id, 'plain Eve' FROM tag_source_name WHERE name = '绘师:Eve'",
+            [],
+        ).unwrap();
+        conn.execute(
+            "UPDATE source_binding SET raw_item_json = json_set(raw_item_json, '$.tags', json_array('绘师:Eve', 'plain Eve')) WHERE image_id = ?1",
+            [&images[3]],
+        ).unwrap();
+        fixture.items[3]["tags"] = json!(["绘师:Eve", "plain Eve"]);
+        fixture.save_item(3);
         conn.pragma_update(None, "user_version", 24).unwrap();
     }
 
@@ -133,6 +148,13 @@ fn old_eagle_facts_are_reclassified_using_their_own_raw_item() {
             (alba[0].tag.namespace, alba[0].tag.name.as_str()),
             (TagNamespace::Artist, "Alba")
         );
+        let vocab = library.vocabulary().unwrap();
+        let alba_tag = vocab
+            .tags
+            .iter()
+            .find(|tag| tag.id == alba[0].tag.id)
+            .unwrap();
+        assert_eq!(alba_tag.source_names, [n("ja", "Alba")]);
         assert!(
             library
                 .image_tags(&images[1], "en")
@@ -153,4 +175,32 @@ fn old_eagle_facts_are_reclassified_using_their_own_raw_item() {
         assert_eq!(fern[0].tag.namespace, TagNamespace::General);
         assert_eq!(fern[0].tag.name, "我改的名字");
     }
+
+    let library = Library::open(&root).unwrap();
+    let fern = TagRef::Id { id: fern };
+    library
+        .edit_tags(
+            std::slice::from_ref(&images[4]),
+            &[TagEdit::Reject { tag: fern.clone() }],
+        )
+        .unwrap();
+    fixture.items[4]["modificationTime"] = json!(1760228119056_i64);
+    fixture.save_item(4);
+    import(&library, &fixture);
+    assert!(shown(&library, &images[4], ZH).is_empty());
+    assert!(
+        library
+            .image_tags(&images[3], "en")
+            .unwrap()
+            .tags
+            .iter()
+            .any(|tag| tag.tag.namespace == TagNamespace::Artist)
+    );
+    library
+        .edit_tags(
+            std::slice::from_ref(&images[4]),
+            &[TagEdit::Clear { tag: fern }],
+        )
+        .unwrap();
+    assert_eq!(shown(&library, &images[4], ZH), ["我改的名字"]);
 }

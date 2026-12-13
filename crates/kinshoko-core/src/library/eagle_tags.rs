@@ -30,7 +30,9 @@ mod artist;
 mod upgrade;
 mod vocabulary;
 
-pub(super) use artist::{artist_name, resolve_artist, upgrade_artist_tags};
+pub(super) use artist::{
+    artist_name, resolve_artist, retained_general_artist, upgrade_artist_tags,
+};
 pub(super) use upgrade::upgrade_source_names;
 pub use vocabulary::{ExternalVocabulary, VocabularyError};
 use vocabulary::{Placement, key};

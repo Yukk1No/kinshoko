@@ -1,6 +1,7 @@
 //! Author tags from Eagle and their upgrade from the general namespace.
 
 use super::*;
+use serde_json::Value;
 
 // 不上界面：Eagle 来源标签的前缀。
 pub(in crate::library) fn artist_name(raw: &str) -> Option<&str> {
@@ -11,16 +12,58 @@ pub(in crate::library) fn artist_name(raw: &str) -> Option<&str> {
     .then_some(name)
 }
 
-pub(in crate::library) fn resolve_artist(tx: &Transaction, name: &str) -> Result<String, Error> {
-    let id = tags::resolve_source_named(tx, TagNamespace::Artist, name, source_names::EAGLE)?;
-    source_names::insert(
-        tx,
-        &id,
-        name,
-        &source_names::detect_lang(name, crate::interface_lang::current()),
-        source_names::EAGLE,
-    )?;
+pub(in crate::library) fn resolve_artist(
+    tx: &Transaction,
+    name: &str,
+    previous_lang: Option<String>,
+) -> Result<String, Error> {
+    let id = match tags::find_named(tx, TagNamespace::Artist, name)? {
+        Some(id) => id,
+        None => tags::new_tag(tx, TagNamespace::Artist)?,
+    };
+    let lang = previous_lang
+        .unwrap_or_else(|| source_names::detect_lang(name, crate::interface_lang::current()));
+    source_names::insert(tx, &id, name, &lang, source_names::EAGLE)?;
     Ok(id)
+}
+
+fn raw_tags(item: &Value) -> impl Iterator<Item = &str> {
+    item["tags"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|value| value.as_str().map(str::trim))
+}
+
+/// A refresh of the same Eagle tag keeps a general fact deliberately left by the upgrade.
+pub(in crate::library) fn retained_general_artist(
+    tx: &Transaction,
+    image_id: &str,
+    source: &str,
+    item_before: &Value,
+    raw: &str,
+    name: &str,
+) -> Result<Option<String>, Error> {
+    let raw = raw.trim();
+    if !raw_tags(item_before).any(|previous| previous == raw) {
+        return Ok(None);
+    }
+    Ok(tx
+        .prepare_cached(
+            "SELECT f.tag_id FROM tag_fact f JOIN tag t ON t.id = f.tag_id
+             WHERE f.image_id = ?1 AND f.source = ?2 AND t.namespace = 'general'
+               AND ?3 IN (SELECT name FROM tag_source_name WHERE tag_id = f.tag_id AND source = 'eagle'
+                          UNION SELECT name FROM tag_alias WHERE tag_id = f.tag_id
+                          UNION SELECT name FROM tag_name WHERE tag_id = f.tag_id)
+               AND NOT EXISTS (
+                   SELECT 1 FROM tag_fact a JOIN tag artist ON artist.id = a.tag_id
+                   JOIN tag_source_name n ON n.tag_id = a.tag_id
+                   WHERE a.image_id = f.image_id AND a.source = f.source
+                     AND artist.namespace = 'artist' AND n.name = ?4)
+             ORDER BY f.tag_id LIMIT 1",
+        )?
+        .query_row(params![image_id, source, raw, name], |r| r.get(0))
+        .optional()?)
 }
 
 pub(in crate::library) fn upgrade_artist_tags(tx: &Transaction) -> rusqlite_migration::HookResult {
@@ -57,14 +100,8 @@ fn upgrade(tx: &Transaction) -> Result<(), Error> {
         let mut targets = BTreeSet::new();
         let mut replaced_names = BTreeSet::new();
         for (image, source, raw) in rows {
-            let item: serde_json::Value =
-                serde_json::from_str(raw.trim_start_matches('\u{feff}')).unwrap_or_default();
-            let matching = item["tags"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|value| value.as_str().map(str::trim))
-                .filter(|raw| names.iter().any(|name| name == raw));
+            let item = serde_json::from_str(raw.trim_start_matches('\u{feff}')).unwrap_or_default();
+            let matching = raw_tags(&item).filter(|raw| names.iter().any(|name| name == raw));
             let mut replaced = false;
             let mut keep_general = false;
             for raw in matching {
@@ -72,7 +109,11 @@ fn upgrade(tx: &Transaction) -> Result<(), Error> {
                     keep_general = true;
                     continue;
                 };
-                let target = match resolve_artist(tx, name) {
+                let previous_lang = tx
+                    .prepare_cached("SELECT lang FROM tag_source_name WHERE tag_id = ?1 AND name = ?2 AND source = 'eagle'")?
+                    .query_row(params![id, raw], |r| r.get(0))
+                    .optional()?;
+                let target = match resolve_artist(tx, name, previous_lang) {
                     Ok(target) => target,
                     // Keep the original fact when the artist name already refers to multiple tags.
                     Err(Error::AmbiguousTag(_)) => {
