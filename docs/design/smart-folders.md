@@ -70,6 +70,7 @@ CREATE TABLE eagle_smart_folder (
     external_id     TEXT NOT NULL,
     smart_folder_id TEXT NOT NULL UNIQUE REFERENCES smart_folder(id),
     source_deleted  INTEGER NOT NULL DEFAULT 0 CHECK (source_deleted IN (0, 1)),
+    source_query_hash TEXT NOT NULL,
     report          TEXT NOT NULL, -- JSON：范围有变化或转不了的规则
     PRIMARY KEY (source_id, external_id)
 );
@@ -152,7 +153,7 @@ CREATE TABLE eagle_smart_folder (
 
 - 日期值用数组。`within` 存 `[天数]`，`before`、`after`、`on` 存 `[本地零点毫秒]`，`between` 存首尾两个零点。`before` 和 `between` 的结束日包含当天，`on` 覆盖当天。结束上界取次日本地零点。若当前时区无法把保存值读成本地零点，Eagle 文件也没有原时区，就从保存的时刻加 24 小时。
 - **统一规则（Q119）**：每条规则分为照原样、范围有变化、转不了。转换出的查找使用精确查找。报告保留范围有变化或转不了的规则、原值、位置和原因，包括 `unit`、自定义形状宽高等残留值。侧栏据此标“条件不全”。整组都转不了时跳过该组。现有条件模型表达不了的组也按转不了报告，例如“没有蓝发或没有红发”。智能文件夹本身仍会建出。
-- **时机**：开关打开后第一次启动时，对每个登记了 Eagle 来源的资料库转换一次。之后每次重新迁入都按 ADR-0001 的分层：画师没改过的跟随 Eagle；改过的不再覆盖；删过的不再建回；Eagle 里删掉的保留，并标“来源已删除”（同 Q80）。
+- **时机**：开关打开后第一次启动时，对每个登记了 Eagle 来源的资料库转换一次。之后每次重新迁入都按 ADR-0001 的分层：画师没改过的跟随 Eagle；改过的不再覆盖；删过的不再建回；Eagle 里删掉的保留，并标“来源已删除”（同 Q80）。Eagle 条件没变时保留已保存的本库条件，失效引用继续按第 4.1 节处理。
 - **报告**：照 `LegacyNameNotice` 做一条持续轻提示，点开逐条列出；报告存在 `eagle_smart_folder.report`。
 - S5a 用第 28 版迁移新增这张表。发布正式版后保留迁移，使用过新版的图库由旧版拒绝打开。
 

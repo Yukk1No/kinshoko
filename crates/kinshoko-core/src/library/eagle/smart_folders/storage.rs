@@ -11,6 +11,7 @@ struct Existing {
     id: String,
     parent: Option<String>,
     edited: bool,
+    source_query_hash: String,
 }
 
 struct Source<'a, 'db> {
@@ -38,7 +39,7 @@ pub(super) fn reconcile(
         // if Eagle moves that child out of the deleted subtree on reimport.
         let previous = tx
             .prepare_cached(&format!(
-                "{} SELECT e.external_id,f.id,f.parent_id,(f.edited_at IS NOT NULL OR a.id IS NULL)
+                "{} SELECT e.external_id,f.id,f.parent_id,(f.edited_at IS NOT NULL OR a.id IS NULL),e.source_query_hash
              FROM eagle_smart_folder e JOIN smart_folder f ON f.id=e.smart_folder_id
              LEFT JOIN active a ON a.id=f.id WHERE e.source_id=?1",
                 smart_folders::ACTIVE,
@@ -50,6 +51,7 @@ pub(super) fn reconcile(
                         id: row.get(1)?,
                         parent: row.get(2)?,
                         edited: row.get(3)?,
+                        source_query_hash: row.get(4)?,
                     },
                 ))
             })?
@@ -80,10 +82,7 @@ impl Source<'_, '_> {
             let existing = self.previous.remove(&node.id);
             let local_id = match existing {
                 Some(existing) if existing.edited => {
-                    self.tx.execute(
-                        "UPDATE eagle_smart_folder SET source_deleted=0 WHERE source_id=?1 AND external_id=?2 AND source_deleted<>0",
-                        params![self.id, node.id],
-                    )?;
+                    self.mark_present(node)?;
                     existing.id
                 }
                 prior => self.upsert(node, parent, prior)?,
@@ -100,15 +99,27 @@ impl Source<'_, '_> {
         existing: Option<Existing>,
     ) -> Result<String, Error> {
         let name = valid_name(&node.name)?;
-        let (query, issues) = rules::convert(
-            self.tx,
-            self.id,
-            &node.conditions,
-            self.zone,
-            self.tags_changed,
-        )?;
-        let query = smart_folders::encode(query)?;
-        let report = serde_json::to_string(&issues).map_err(Error::SmartFolderQuery)?;
+        let hash = rules::source_hash(&node.conditions)?;
+        // Preserve library-local references when only names, hierarchy, or
+        // Eagle's display fields changed. A deleted folder can still be undone.
+        let (query, report) = if existing
+            .as_ref()
+            .is_none_or(|prior| prior.source_query_hash != hash)
+        {
+            let (query, issues) = rules::convert(
+                self.tx,
+                self.id,
+                &node.conditions,
+                self.zone,
+                self.tags_changed,
+            )?;
+            (
+                Some(smart_folders::encode(query)?),
+                Some(serde_json::to_string(&issues).map_err(Error::SmartFolderQuery)?),
+            )
+        } else {
+            (None, None)
+        };
         let (id, parent) = if let Some(existing) = existing {
             let parent = match parent {
                 Some(parent) if would_cycle(self.tx, &existing.id, parent)? => {
@@ -118,9 +129,9 @@ impl Source<'_, '_> {
             };
             self.tx.execute(
                 "UPDATE smart_folder
-                 SET name=?2,query=?3,parent_id=?4,
+                 SET name=?2,query=coalesce(?3,query),parent_id=?4,
                      ord=CASE WHEN parent_id IS NOT ?4 THEN ?5 ELSE ord END
-                 WHERE id=?1 AND (name IS NOT ?2 OR query IS NOT ?3 OR parent_id IS NOT ?4)",
+                 WHERE id=?1 AND (name IS NOT ?2 OR (?3 IS NOT NULL AND query IS NOT ?3) OR parent_id IS NOT ?4)",
                 params![existing.id, name, query, parent, next_ord(self.tx, parent)?],
             )?;
             (existing.id, parent.map(str::to_owned))
@@ -133,13 +144,24 @@ impl Source<'_, '_> {
             (id, parent.map(str::to_owned))
         };
         self.order.entry(parent).or_default().push(id.clone());
-        self.tx.execute(
-            "INSERT INTO eagle_smart_folder(source_id,external_id,smart_folder_id,report) VALUES (?1,?2,?3,?4)
-             ON CONFLICT(source_id,external_id) DO UPDATE SET source_deleted=0,report=excluded.report
-             WHERE source_deleted<>0 OR report IS NOT excluded.report",
-            params![self.id, node.id, id, report],
-        )?;
+        if let Some(report) = report {
+            self.tx.execute(
+                "INSERT INTO eagle_smart_folder(source_id,external_id,smart_folder_id,report,source_query_hash) VALUES (?1,?2,?3,?4,?5)
+                 ON CONFLICT(source_id,external_id) DO UPDATE SET source_deleted=0,report=excluded.report,source_query_hash=excluded.source_query_hash",
+                params![self.id, node.id, id, report, hash],
+            )?;
+        } else {
+            self.mark_present(node)?;
+        }
         Ok(id)
+    }
+
+    fn mark_present(&self, node: &Node) -> Result<(), Error> {
+        self.tx.execute(
+            "UPDATE eagle_smart_folder SET source_deleted=0 WHERE source_id=?1 AND external_id=?2 AND source_deleted<>0",
+            params![self.id, node.id],
+        )?;
+        Ok(())
     }
 
     fn finish(self) -> Result<(), Error> {

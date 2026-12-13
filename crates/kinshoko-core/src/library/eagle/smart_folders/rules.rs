@@ -2,7 +2,7 @@
 
 use super::{
     EagleSmartFolderRuleIssue, EagleSmartFolderRuleLoss as Loss,
-    EagleSmartFolderRuleReason as Reason,
+    EagleSmartFolderRuleReason as Reason, rule_data,
 };
 use crate::library::eagle::folders::local_folder;
 use crate::library::eagle_tags::{artist_name, resolve_artist};
@@ -13,6 +13,7 @@ use jiff::{Timestamp, ToSpan as _, tz::TimeZone};
 use rusqlite::Transaction;
 use serde::Deserialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 #[derive(Deserialize)]
 pub(super) struct Group {
@@ -21,6 +22,21 @@ pub(super) struct Group {
     boolean: String,
     #[serde(default)]
     rules: Vec<Value>,
+}
+
+pub(super) fn source_hash(groups: &[Group]) -> Result<String, Error> {
+    let groups: Vec<_> = groups
+        .iter()
+        .map(|group| {
+            (
+                &group.join,
+                &group.boolean,
+                group.rules.iter().map(rule_data).collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    let canonical = serde_json::to_vec(&groups).map_err(Error::SmartFolderQuery)?;
+    Ok(format!("{:x}", Sha256::digest(canonical)))
 }
 
 #[derive(Clone, Copy)]

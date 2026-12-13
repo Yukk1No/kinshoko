@@ -43,19 +43,23 @@ impl EagleSmartFolderRuleIssue {
         loss: EagleSmartFolderRuleLoss,
         reason: EagleSmartFolderRuleReason,
     ) -> Self {
-        let mut raw = raw.clone();
-        if let Some(fields) = raw.as_object_mut() {
-            fields.remove("$$hashKey");
-            fields.remove("import");
-        }
         Self {
             group,
             rule,
             loss,
             reason,
-            raw,
+            raw: rule_data(raw),
         }
     }
+}
+
+fn rule_data(raw: &Value) -> Value {
+    let mut raw = raw.clone();
+    if let Some(fields) = raw.as_object_mut() {
+        fields.remove("$$hashKey");
+        fields.remove("import");
+    }
+    raw
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

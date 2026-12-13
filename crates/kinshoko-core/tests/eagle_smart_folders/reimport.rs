@@ -2,6 +2,39 @@ use super::*;
 use kinshoko_core::search::SearchInput;
 
 #[test]
+fn an_unchanged_eagle_rule_keeps_its_dangling_local_folder_reference() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = sample(dir.path());
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let library = device
+        .create(&dir.path().join("library"), "Fixture")
+        .unwrap();
+    import(&library, &path);
+    library.convert_eagle_smart_folders(true).unwrap();
+    let name = "文件夹-任一-角色";
+    let original = &snapshot(&library)[name].query;
+    let TermInput::Folder { id } = &original.conditions[0].any[0] else {
+        panic!("expected a folder reference");
+    };
+    library.delete_folder(id).unwrap();
+    let meta_path = path.join("metadata.json");
+    let mut metadata: Value = serde_json::from_slice(&fs::read(&meta_path).unwrap()).unwrap();
+    let source = metadata["smartFolders"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|folder| folder["name"] == name)
+        .unwrap();
+    source["conditions"][0]["rules"][0]["$$hashKey"] = json!("object:regenerated");
+    fs::write(&meta_path, metadata.to_string()).unwrap();
+    import(&library, &path);
+    library.convert_eagle_smart_folders(true).unwrap();
+    let folders = snapshot(&library);
+    assert_eq!(folders[name].query, *original);
+    assert_eq!(folders[name].invalid_references[0].id, *id);
+}
+
+#[test]
 fn reimport_follows_the_source_without_overwriting_local_edits_or_deletions() {
     let dir = tempfile::tempdir().unwrap();
     let root = sample(dir.path());
