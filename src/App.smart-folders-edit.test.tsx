@@ -271,6 +271,31 @@ describe("编辑条件", () => {
     expect(fake.calls("update_smart_folder_query")).toEqual([]);
   });
 
+  it("改条件时删掉了它：这次编辑放下，查找框空出来，墙留在上级", async () => {
+    const fake = smartApp();
+    render(<App />);
+    await edit("竖版");
+    await waitFor(() => expect(boxConditions(fake)).toHaveLength(1));
+    fireEvent.click(await menuItem(await smartRow("竖版"), "删除智能文件夹"));
+    await waitFor(() => expect(screen.queryByRole("group", { name: "编辑竖版的条件" })).toBeNull());
+    await waitFor(() => expect(boxConditions(fake)).toEqual([]));
+    expect(lastQuery(fake).scope).toEqual({ kind: "smartFolder", libraryId: "L1", id: "SF1" });
+    expect(fake.calls("update_smart_folder_query")).toEqual([]);
+  });
+
+  it("保存还在路上时删掉了它：没存上也不回到编辑里", async () => {
+    const fake = smartApp();
+    const slow = deferred<null>();
+    fake.on("update_smart_folder_query", () => slow.promise);
+    render(<App />);
+    fireEvent.click(within(await edit("竖版")).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(fake.calls("update_smart_folder_query")).toHaveLength(1));
+    fireEvent.click(await menuItem(await smartRow("竖版"), "删除智能文件夹"));
+    await screen.findByRole("button", { name: "撤销" });
+    await act(async () => slow.reject(new Error("gone")));
+    expect(screen.queryByRole("group", { name: "编辑竖版的条件" })).toBeNull();
+  });
+
   it("改条件时在侧栏点了别处：这次编辑放下", async () => {
     const fake = smartApp();
     render(<App />);

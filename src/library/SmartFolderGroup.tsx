@@ -96,6 +96,7 @@ function SmartFolderRows({ libraryId, libraryName, scope, onScope, onError }: Pr
     deleteSmartFolder(libraryId, node.id).then(
       (deleted) => {
         refreshSmartFolders(libraryId);
+        actions?.forget(libraryId, removed);
         // 正在看的智能文件夹（或它的下级）没了：回到这个图库的全部。
         const now = latestScope.current;
         if (now.kind === "smartFolder" && now.libraryId === libraryId && removed.includes(now.id))

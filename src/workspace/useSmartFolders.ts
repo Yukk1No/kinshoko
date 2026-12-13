@@ -27,6 +27,8 @@ export type SmartFolderActions = {
   /** 右键“编辑条件”：条件放进查找框，墙上看它的上级。 */
   edit: (folder: SmartFolder, libraryId: string) => void;
   editing: SmartFolderEditing | null;
+  /** 侧栏删掉了这些智能文件夹：正在编辑（或正在保存）的是其中之一时，这次编辑放下。 */
+  forget: (libraryId: string, ids: string[]) => void;
 };
 
 /** 顶栏用的两样：“存为智能文件夹”的去处，与编辑条件时的“保存”“取消”。 */
@@ -79,6 +81,11 @@ export function useSmartFolders({
   const session = useRef(0);
   const viewNow = useRef(scopeKey);
   viewNow.current = scopeKey;
+  /** 删除回来时看的是那时的编辑，不是点删除那一刻的。 */
+  const editingNow = useRef(editing);
+  editingNow.current = editing;
+  /** 点了“保存”、还没回来的那次编辑。 */
+  const saving = useRef<SmartFolderEditing | null>(null);
   // 改条件时画师在侧栏点了别处：这次编辑放下，不回到原来的智能文件夹。
   if (editing && editing.view !== scopeKey) setEditing(null);
 
@@ -171,13 +178,19 @@ export function useSmartFolders({
       go({ kind: "smartFolder", libraryId: current.libraryId, id: current.id });
     };
     if (!save) return back();
+    saving.current = current;
+    const done = () => {
+      if (saving.current === current) saving.current = null;
+    };
     updateSmartFolderQuery(current.libraryId, current.id, search).then(
       () => {
+        done();
         refreshSmartFolders(current.libraryId);
         // 保存还在路上时画师又开始改别的、或换了范围：不把那边的查找框清掉，也不拉回来。
         if (session.current === mine && viewNow.current === current.view) back();
       },
       (e) => {
+        done();
         // 没存上：还在原处时留在编辑里，条件不丢。
         if (session.current === mine && viewNow.current === current.view) setEditing(current);
         onError(e);
@@ -185,9 +198,24 @@ export function useSmartFolders({
     );
   };
 
+  const forget = (libraryId: string, ids: string[]) => {
+    const gone = (e: SmartFolderEditing | null) => e?.libraryId === libraryId && ids.includes(e.id);
+    // 保存还在路上：没存上时也不再回到编辑里。
+    if (gone(saving.current)) {
+      session.current += 1;
+      saving.current = null;
+    }
+    // 编辑的那个没了：取消会去一个不存在的地方，保存也存不进去，所以放下，查找框空出来，墙留在原处。
+    if (gone(editingNow.current)) {
+      session.current += 1;
+      setEditing(null);
+      changeSearch(empty);
+    }
+  };
+
   // 挡板关着时什么都不交出去：侧栏与顶栏和现在一样，顶栏的 memo 也不因每次新建的对象重画。
   if (!SMART_FOLDERS_VISIBLE) return { actions: null, topbar: undefined };
-  const actions: SmartFolderActions = { safe, draft, finishDraft, startNew, edit, editing };
+  const actions: SmartFolderActions = { safe, draft, finishDraft, startNew, edit, editing, forget };
   const topbar: SmartFolderTopbar = {
     /** 查找框有条件时“存为智能文件夹”去哪里；`here` 为空时要从 `targets` 里挑。 */
     save: canSave ? { here, targets, saveAs } : null,
