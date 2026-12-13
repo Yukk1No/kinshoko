@@ -22,6 +22,7 @@ import { useReferenceNavigation } from "./shell/useReferenceNavigation";
 import { useDeskGroupStarted } from "./desktop/useDeskGroupStarted";
 import { CreateLibraryDialog } from "./library/CreateLibrary";
 import { LegacyNameMigrationNotice, LegacyNameWizard } from "./library/LegacyNameMigrationPanel";
+import { EagleSmartFolderReports } from "./library/EagleSmartFolderReport";
 import { LibraryPicker } from "./library/LibraryPicker";
 import { Rail, type Section } from "./shell/Rail";
 import { UiScaleContext } from "./shell/uiScale";
@@ -388,6 +389,7 @@ function MainWindow() {
                       hidden={showSettings || nameWizard}
                       onOpen={() => setNameWizard(true)}
                     />
+                    <EagleSmartFolderReports safe={lensSafe} hidden={showSettings || nameWizard} />
                     <LoginExpiredNotice subscriptions={subscriptions} hidden={showSettings} />
                     <UpdateNotice />
                     <BackupReminder />

@@ -39,4 +39,7 @@ it("挡板关着：不读智能文件夹，侧栏、图库菜单与查找框都�
 
   expect(fake.calls("smart_folders")).toEqual([]);
   expect(fake.calls("smart_folder_counts")).toEqual([]);
+  // 开关关着时不转换 Eagle 智能文件夹，也没有条件不全的提示（第 7、9 节）。
+  expect(fake.calls("convert_eagle_smart_folders")).toEqual([]);
+  expect(screen.queryByText(/从 Eagle 迁入的智能文件夹条件不全/)).toBeNull();
 });

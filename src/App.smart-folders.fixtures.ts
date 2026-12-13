@@ -3,6 +3,7 @@
 import { expect } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ConditionTree } from "./bindings/ConditionTree";
+import type { EagleSmartFolderReport } from "./bindings/EagleSmartFolderReport";
 import type { SearchInput } from "./bindings/SearchInput";
 import type { SmartFolder } from "./bindings/SmartFolder";
 import type { SmartFolderCount } from "./bindings/SmartFolderCount";
@@ -63,17 +64,20 @@ export function resolved(input: SearchInput): ConditionTree {
   };
 }
 
-/** `counts` 给一个函数时张数由测试决定何时到。 */
+/** `counts` 给一个函数时张数由测试决定何时到。`eagleReports` 是甲库（L1）的 Eagle 转换报告。 */
 export function smartApp({
   folders = smartFolders,
   countsReply = () => counts,
+  eagleReports = [],
 }: {
   folders?: SmartFolder[];
   countsReply?: () => SmartFolderCount[] | Promise<SmartFolderCount[]>;
+  eagleReports?: EagleSmartFolderReport[];
 } = {}) {
   const fake = backend();
   let list = folders;
   fake.on("smart_folders", (args) => (args.libraryId === "L1" ? list : []));
+  fake.on("convert_eagle_smart_folders", (args) => (args.libraryId === "L1" ? eagleReports : []));
   fake.on("smart_folder_counts", (args) => (args.libraryId === "L1" ? countsReply() : []));
   fake.on("create_smart_folder", () => "SF9");
   fake.on("rename_smart_folder", () => null);

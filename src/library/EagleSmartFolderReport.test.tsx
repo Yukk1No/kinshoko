@@ -1,0 +1,132 @@
+// Eagle 智能文件夹转换报告的列表、设置入口与重新迁入后的转换（#1193）。
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import type { EagleSmartFolderReport } from "../bindings/EagleSmartFolderReport";
+import type { ImportReport } from "../bindings/ImportReport";
+import { fakeBackend } from "../test/backend";
+import { EagleReportList, EagleSmartFolderEntry, EagleSmartFolderReports } from "./EagleSmartFolderReport";
+import type { ImportCompletion } from "./importReceipts";
+import { useEagleReconversion } from "./useEagleReconversion";
+
+vi.mock("../state/smartFolders", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../state/smartFolders")>()),
+  SMART_FOLDERS_VISIBLE: true,
+}));
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+const report = (over: Partial<EagleSmartFolderReport> = {}): EagleSmartFolderReport => ({
+  sourceId: "S",
+  externalId: "E",
+  smartFolderId: "SF",
+  name: "蓝发作品",
+  sourceDeleted: false,
+  issues: [
+    {
+      group: 0,
+      rule: 2,
+      loss: "unsupported",
+      reason: "ambiguousTag",
+      raw: { property: "tags", method: "union", value: ["蓝发"] },
+    },
+  ],
+  ...over,
+});
+const library = (id: string, name: string) => ({ id, name, root: `C:/${id}` });
+
+describe("报告列表", () => {
+  it("一个图库时不写图库名；只有一组时只写第几条", () => {
+    render(<EagleReportList groups={[{ library: library("a", "甲库"), reports: [report()] }]} safe={false} />);
+    const list = screen.getByRole("list", { name: "条件不全的智能文件夹" });
+    expect(screen.queryByRole("heading")).toBeNull();
+    const row = within(list).getByText("蓝发作品").closest("li") as HTMLElement;
+    expect(row.textContent).toContain("第 3 条");
+    expect(row.textContent).not.toContain("组");
+    expect(row.textContent).toContain("标签 任一项包含 蓝发");
+    expect(row.textContent).toContain("图库里有几个同名标签，没有转换");
+  });
+
+  it("几个图库分开列；安全模式下不写标签名；Eagle 里删掉的标出来", () => {
+    render(
+      <EagleReportList
+        groups={[
+          { library: library("a", "甲库"), reports: [report()] },
+          { library: library("b", "乙库"), reports: [report({ name: "旧收藏", sourceDeleted: true })] },
+        ]}
+        safe
+      />,
+    );
+    expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["甲库", "乙库"]);
+    const second = within(screen.getByRole("region", { name: "乙库" }));
+    expect(second.getByText("Eagle 里已删除")).toBeTruthy();
+    expect(screen.getAllByText("标签 任一项包含 1 个标签")).toHaveLength(2);
+    expect(screen.queryByText(/蓝发$/)).toBeNull();
+  });
+});
+
+describe("设置里的入口", () => {
+  const serve = (reports: EagleSmartFolderReport[]) =>
+    fakeBackend.typed({
+      workspace_status: {
+        revision: "r",
+        libraries: [
+          { library: library("a", "甲库"), unavailable: null },
+          { library: library("off", "离线库"), unavailable: { code: "libraryOffline" } as never },
+        ],
+      },
+      convert_eagle_smart_folders: () => reports,
+    });
+
+  it("有条件不全的智能文件夹时出现，点“查看”打开报告；离线的图库不转换", async () => {
+    const backend = serve([report(), report({ externalId: "E2", smartFolderId: "SF2", issues: [] })]);
+    render(
+      <>
+        <EagleSmartFolderEntry safe />
+        <EagleSmartFolderReports safe hidden />
+      </>,
+    );
+    expect(await screen.findByText("1 个条件不全")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "查看" }));
+    expect(await screen.findByRole("dialog", { name: "条件不全的智能文件夹" })).toBeTruthy();
+    expect(backend.calls("convert_eagle_smart_folders").map((call) => call.args)).toEqual([
+      { libraryId: "a", enabled: true },
+    ]);
+  });
+
+  it("都照原样转换时不出现", async () => {
+    const backend = serve([report({ issues: [] })]);
+    render(<EagleSmartFolderEntry safe />);
+    await waitFor(() => expect(backend.calls("convert_eagle_smart_folders")).toHaveLength(1));
+    expect(screen.queryByRole("button", { name: "查看" })).toBeNull();
+  });
+});
+
+describe("重新迁入", () => {
+  const completion = (taskId: string, fromEagle: boolean): ImportCompletion => ({
+    taskId,
+    libraryId: "a",
+    report: { fromEagle } as ImportReport,
+    warnings: [],
+  });
+
+  it("Eagle 迁入结束后重新转换那个图库，每个任务一次；别的导入不转换", async () => {
+    const backend = fakeBackend.typed({
+      workspace_status: { revision: "r", libraries: [{ library: library("a", "甲库"), unavailable: null }] },
+      convert_eagle_smart_folders: () => [],
+    });
+    render(<EagleSmartFolderReports safe hidden />);
+    await waitFor(() => expect(backend.calls("convert_eagle_smart_folders")).toHaveLength(1));
+
+    const { rerender } = renderHook((list: ImportCompletion[]) => useEagleReconversion(list), {
+      initialProps: [completion("plain", false)],
+    });
+    rerender([completion("plain", false), completion("eagle", true)]);
+    await waitFor(() => expect(backend.calls("convert_eagle_smart_folders")).toHaveLength(2));
+    rerender([completion("plain", false), completion("eagle", true)]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(backend.calls("convert_eagle_smart_folders")).toHaveLength(2);
+  });
+});

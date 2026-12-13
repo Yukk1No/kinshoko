@@ -48,3 +48,34 @@
   align-items: center;
   gap: 6px;
 }
+
+/* 行尾提醒的悬停提示：坏引用与条件不全都有时分两行。 */
+.smart-folder-warnings {
+  white-space: pre-line;
+}
+
+/* 条件不全的报告（EagleSmartFolderReport）：每个智能文件夹一行，下面逐条写 Eagle 的规则和原因。 */
+.eagle-report-library + .eagle-report-library {
+  margin-top: 16px;
+}
+
+.eagle-report-library > .k-section-label {
+  margin: 0 0 6px;
+}
+
+.eagle-report-row {
+  align-items: flex-start;
+}
+
+.eagle-report-rules {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.eagle-report-position {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
