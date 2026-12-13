@@ -43,9 +43,10 @@ fn visit(
     Ok(())
 }
 
-pub(super) fn read(
+pub(super) fn read<'a>(
     conn: &Connection,
     raw: &str,
+    current_tag: impl Fn(&str) -> Option<&'a str>,
 ) -> Result<(SearchInput, Vec<SmartFolderReference>), Error> {
     let envelope: VersionedQuery<serde_json::Value> =
         serde_json::from_str(raw).map_err(Error::SmartFolderQuery)?;
@@ -65,7 +66,7 @@ pub(super) fn read(
                 Err(error) => return Err(error),
             }
         } else if let Some(shared_id) = tags.query_row([&*id], |row| row.get(0)).optional()? {
-            *id = shared_id;
+            *id = current_tag(id).map(str::to_owned).unwrap_or(shared_id);
             return Ok(());
         }
         missing.push(SmartFolderReference {
@@ -89,7 +90,7 @@ pub(super) fn save(
     // An edit can keep old dangling references, including dismissed tags. New
     // dangling references would otherwise save a different search from the input.
     let previously_missing: BTreeSet<_> = if let Some(raw) = previous {
-        read(tx, raw)?
+        read(tx, raw, |_| None)?
             .1
             .into_iter()
             .map(|entry| (entry.kind, entry.id))

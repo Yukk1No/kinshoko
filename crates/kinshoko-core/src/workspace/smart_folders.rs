@@ -101,7 +101,7 @@ impl Workspace {
         safe: bool,
     ) -> Result<(WorkspaceQuery, SmartFolderRead, SearchDay), CatalogError> {
         let version = library.provider_data_version()?;
-        let folders = library.smart_folders()?;
+        let folders = library.smart_folders_in_catalog(&snapshot.catalog)?;
         let by_id = folders_by_id(&folders);
         let saved = lineage(&by_id, id)?;
         let inputs: Vec<_> = saved.into_iter().map(live_input).collect();
@@ -183,7 +183,7 @@ impl Workspace {
         now: &ZonedDateTime,
         key: &CountsKey,
     ) -> Result<Vec<SmartFolderCount>, CatalogError> {
-        let folders = library.smart_folders()?;
+        let folders = library.smart_folders_in_catalog(&snapshot.catalog)?;
         if folders.is_empty() {
             return Ok(Vec::new());
         }

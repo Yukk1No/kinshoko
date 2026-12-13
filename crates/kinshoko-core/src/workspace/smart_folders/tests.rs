@@ -4,7 +4,7 @@ use crate::library::{
     ContentRating, ImageEdit, ImportSource, SafeModeScope, TagEdit, TagNamespace, TagRef,
 };
 use crate::search::ConditionInput;
-use crate::tag_catalog::{CatalogApproxEdit, CatalogGroupEdit};
+use crate::tag_catalog::{CatalogApproxEdit, CatalogCorrection, CatalogGroupEdit};
 
 fn input(terms: Vec<TermInput>) -> SearchInput {
     SearchInput {
@@ -265,7 +265,8 @@ fn group_and_personal_approximation_edits_refresh_saved_conditions() {
     let dir = tempfile::tempdir().unwrap();
     let mut device = DeviceLibraries::open(dir.path()).unwrap();
     let library = device.create(&dir.path().join("a"), "A").unwrap();
-    tag(&library, &import(&library, 1), "fixture-coat");
+    let coat_image = import(&library, 1);
+    tag(&library, &coat_image, "fixture-coat");
     tag(&library, &import(&library, 2), "fixture-cloak");
     let mut catalog = TagCatalog::open(dir.path()).unwrap();
     let inspection = catalog.synchronize(&library).unwrap();
@@ -280,6 +281,13 @@ fn group_and_personal_approximation_edits_refresh_saved_conditions() {
     };
     let coat = find_tag("fixture-coat");
     let cloak = find_tag("fixture-cloak");
+    let coat_local = inspection
+        .mappings
+        .iter()
+        .find(|mapping| mapping.catalog_id == coat)
+        .unwrap()
+        .local_tag_id
+        .clone();
     let group = catalog.create_group("Fixture", None).unwrap();
     let grouped = library
         .create_smart_folder(
@@ -356,6 +364,15 @@ fn group_and_personal_approximation_edits_refresh_saved_conditions() {
         )
         .unwrap();
     assert_members(&mut workspace, &mut catalog, [0, 2]);
+    // The app catalog can be corrected before its portable definitions are published.
+    catalog
+        .correct(&library, &coat_local, CatalogCorrection::Separate)
+        .unwrap();
+    assert_members(&mut workspace, &mut catalog, [0, 1]);
+    let page = workspace
+        .browse(&device, &mut catalog, &smart_query(&library, &approx), true)
+        .unwrap();
+    assert_eq!(page.cards[0].image_id, coat_image);
 }
 
 #[test]

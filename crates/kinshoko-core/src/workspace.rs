@@ -110,7 +110,14 @@ impl Snapshot {
             .providers
             .iter()
             .find(|p| p.registration.library.id == library_id)
-            .ok_or(crate::DeviceLibraryError::UnknownLibrary)?;
+            .ok_or_else(|| {
+                use crate::error_projection::{ErrorKind, Failure};
+                // 不上界面：保留查找范围错误的运行日志原文。
+                CatalogError::Projected(Box::new(Failure::new(
+                    ErrorKind::UnknownLibrary,
+                    "本设备没有登记这个资料库；当前查找范围保持原值",
+                )))
+            })?;
         if let Some(reason) = &provider.registration.unavailable {
             return Err(CatalogError::Projected(Box::new(reason.clone())));
         }
