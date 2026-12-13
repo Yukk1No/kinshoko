@@ -6,11 +6,10 @@ use crate::library::{ContentRating, RatingFact, SourceTag, TagNamespace, TagRef,
 use super::models::ModelSpec;
 use super::port::RawTag;
 
-/// Danbooru 词表的类别对应的标签命名空间；不是标签的类别（如分级）返回 `None`。
+/// Danbooru 类别对应的建议命名空间。作者来自来源或人工填写，类别 1 不产生建议。
 fn namespace(category: u8) -> Option<TagNamespace> {
     match category {
         0 | 5 => Some(TagNamespace::General),
-        1 => Some(TagNamespace::Artist),
         3 => Some(TagNamespace::Work),
         4 => Some(TagNamespace::Character),
         _ => None,
@@ -43,4 +42,40 @@ pub(super) fn interpret(spec: &ModelSpec, raw: &[RawTag]) -> TaggingResult {
             })
     });
     TaggingResult { tags, rating }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_artist_category_is_ignored_even_if_the_model_sets_a_threshold() {
+        let mut spec = super::super::models::catalog().remove(0);
+        spec.thresholds.push((1, 0.15));
+        let result = interpret(
+            &spec,
+            &[
+                RawTag {
+                    name: "bkub".into(),
+                    category: 1,
+                    score: 0.99,
+                },
+                RawTag {
+                    name: "blue_eyes".into(),
+                    category: 0,
+                    score: 0.9,
+                },
+            ],
+        );
+        assert_eq!(
+            result.tags,
+            [SourceTag {
+                tag: TagRef::External {
+                    namespace: TagNamespace::General,
+                    name: "blue_eyes".into()
+                },
+                score: Some(0.9),
+            }]
+        );
+    }
 }
