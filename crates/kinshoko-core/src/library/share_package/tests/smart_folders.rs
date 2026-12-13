@@ -156,6 +156,10 @@ fn a_round_trip_keeps_conditions_with_the_receivers_ids() {
 
     let out = dir.path().join("分享.ksk");
     export(&library, &out, ShareExportOptions::default(), &catalog);
+    let reader = PackageReader::open(&out).unwrap();
+    let content: serde_json::Value =
+        serde_json::from_slice(&reader.read(CONTENT, CONTENT_LIMIT).unwrap()).unwrap();
+    assert_eq!(content["smartFolders"]["version"], 2);
     let restored = Library::create(&dir.path().join("restored"), "角色参考 2").unwrap();
     import_share_package(
         &out,
@@ -385,6 +389,9 @@ fn a_version_without_smart_folders_skips_the_section() {
         reader.manifest().unknown_optional_sections(&BEFORE),
         ["smartFolders"]
     );
+    let compatible: serde_json::Value =
+        serde_json::from_slice(&reader.read(CONTENT, CONTENT_LIMIT).unwrap()).unwrap();
+    assert_eq!(compatible["smartFolders"]["version"], 1);
     let old: ContentBeforeSmartFolders =
         serde_json::from_slice(&reader.read(CONTENT, CONTENT_LIMIT).unwrap()).unwrap();
     assert_eq!(old.content_version, 1);
@@ -399,7 +406,7 @@ fn a_version_without_smart_folders_skips_the_section() {
     // 以后的段版本，这个版本同样跳过。
     assert!(
         super::super::smart_folders::parse(
-            &serde_json::json!({"version": 2, "folders": "以后的形状"}),
+            &serde_json::json!({"version": 3, "tags": [], "folders": []}),
             &[]
         )
         .unwrap()
