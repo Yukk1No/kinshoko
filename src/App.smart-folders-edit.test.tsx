@@ -212,19 +212,21 @@ describe("编辑条件", () => {
         { any: [{ kind: "folder", id: "P" }], negate: false },
         { any: [{ kind: "collected", withinDays: 30 }], negate: false },
         { any: [{ kind: "sourceLink", text: "pixiv" }], negate: false },
+        { any: [{ kind: "group", id: "G1" }], negate: false },
       ],
       exact: true,
     };
     const fake = smartApp({ folders: [{ ...smartFolders[0]!, query: saved }] });
+    fake.on("workspace_tag_groups", () => [{ id: "G1", name: "手部", namespace: null, tags: [] }]);
     render(<App />);
     await edit("横图");
-    await waitFor(() => expect(chips()).toEqual(["文件夹：人物", "最近 30 天收进", "来源链接含“pixiv”"]));
+    await waitFor(() => expect(chips()).toEqual(["文件夹：人物", "最近 30 天收进", "来源链接含“pixiv”", "分组：手部"]));
     const collected = [...document.querySelectorAll<HTMLElement>(".topbar .is-condition")][1] as HTMLElement;
     fireEvent.click(within(collected).getByRole("button", { name: "去掉这个条件" }));
     fireEvent.click(await screen.findByRole("button", { name: "保存" }));
     await waitFor(() =>
       expect(fake.calls("update_smart_folder_query").at(-1)?.args.query).toEqual({
-        conditions: [saved.conditions[0], saved.conditions[2]],
+        conditions: [saved.conditions[0], saved.conditions[2], saved.conditions[3]],
         exact: true,
       }),
     );

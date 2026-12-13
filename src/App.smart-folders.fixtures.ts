@@ -53,6 +53,8 @@ export function resolved(input: SearchInput): ConditionTree {
             return { kind: "collected", after: 0 };
           case "sourceLink":
             return { kind: "sourceLink", text: term.text };
+          case "group":
+            return { kind: "group", id: term.id, tags: [] };
           default:
             return { kind: "taggingUnfinished" };
         }

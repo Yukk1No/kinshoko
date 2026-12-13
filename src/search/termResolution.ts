@@ -27,12 +27,11 @@ export function resolvedTerm(condition: Condition, term: TermInput): Term | unde
       case "sourceLink":
         return t.kind === "sourceLink" && t.text === term.text;
       case "collected":
-        // “最近几天”解析成以现在为准的下界、没有上界；定好的日期范围按上下界对上。
+        // “最近几天”解析成以现在为准的下界（与保存的下界取晚的），上界照原样；定好的日期范围按上下界对上。
         return (
           t.kind === "collected" &&
-          (term.withinDays !== undefined
-            ? t.before === undefined && t.after !== undefined
-            : t.after === term.after && t.before === term.before)
+          t.before === term.before &&
+          (term.withinDays !== undefined ? t.after !== undefined : t.after === term.after)
         );
     }
   });

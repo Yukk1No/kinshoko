@@ -24,6 +24,9 @@ describe("resolvedTerm 对上智能文件夹带进来的项", () => {
     const recent: Condition = { negate: false, any: [{ kind: "collected", after: 5 }] };
     expect(resolvedTerm(recent, { kind: "collected", withinDays: 7 })).toBe(recent.any[0]);
     expect(resolvedTerm(condition, { kind: "collected", withinDays: 7 })).toBeUndefined();
+    // 带上界的“最近几天”：上界照原样带过来。
+    const capped: Condition = { negate: false, any: [{ kind: "collected", after: 5, before: 400 }] };
+    expect(resolvedTerm(capped, { kind: "collected", withinDays: 7, before: 400 })).toBe(capped.any[0]);
   });
 
   it("文件夹按 id、来源链接按文字对上", () => {

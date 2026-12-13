@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { Term } from "../bindings/Term";
 import type { TermInput } from "../bindings/TermInput";
+import { useUiLang } from "../i18n";
 import { formatDateTime } from "../i18n/format";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 import { folderPath } from "../library/WorkspacePaneRows";
@@ -22,10 +23,11 @@ const DAY = { year: "numeric", month: "numeric", day: "numeric" } as const;
  * 去掉或保存都照原样。分组与文件夹按当前的名字显示，已不在时照“已删除的标签”那样写明。
  */
 export function ScopeTermName({ term, input, safe }: { term: ScopeTerm; input: TermInput; safe: boolean }) {
-  const { t, i18n } = useTranslation("search");
+  const { t } = useTranslation("search");
+  const lang = useUiLang();
   const groups = useBackendMirror(
     tagGroupPickerMirror,
-    JSON.stringify(["workspace", safe, true, i18n.language]),
+    JSON.stringify(["workspace", safe, true, lang]),
     term.kind === "group",
   );
   const directories = useBackendMirror(
