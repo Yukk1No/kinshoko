@@ -1,6 +1,7 @@
 //! 写入一个 Eagle 条目的来源层（与原图同一事务）。
 
 use super::*;
+use crate::library::eagle_tags::{artist_name, resolve_artist};
 use crate::library::rating::adult_mark;
 
 /// 这个 Eagle 条目在本库里的状况。
@@ -69,15 +70,18 @@ pub(in crate::library) fn commit(
     // R-18 只体现为分级，不作为标签进库（见 adult_mark）。
     let source_tags = adult_mark::tags_to_keep(&item.metadata.tags)
         .map(|name| {
+            let id = if let Some(artist) = artist_name(name) {
+                resolve_artist(tx, artist)?
+            } else {
+                tags::resolve_source_named(
+                    tx,
+                    TagNamespace::General,
+                    name,
+                    crate::library::source_names::EAGLE,
+                )?
+            };
             Ok(SourceTag {
-                tag: TagRef::Id {
-                    id: tags::resolve_source_named(
-                        tx,
-                        TagNamespace::General,
-                        name,
-                        crate::library::source_names::EAGLE,
-                    )?,
-                },
+                tag: TagRef::Id { id },
                 score: None,
             })
         })

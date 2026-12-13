@@ -5,6 +5,9 @@
 mod eagle;
 use eagle::import_fixture as import;
 
+#[path = "eagle_source_names/artist.rs"]
+mod artist;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 

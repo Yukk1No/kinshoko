@@ -52,12 +52,13 @@ fn migration_list() -> Vec<M<'static>> {
         M::up(include_str!("migrations/0418_image_set_revision.sql")),
         // 已进库的 pixiv 订阅与 Eagle 来源层：R-18 标签改为成人分级。
         M::up_with_hook("", super::rating::adult_mark::upgrade_existing),
+        M::up_with_hook("", super::eagle_tags::upgrade_artist_tags),
     ]
 }
 
-// The baseline covers the 24 published migrations. Tables whose columns changed
+// The baseline covers the first 25 migrations. Tables whose columns changed
 // are created in their final shape. The other objects use the original SQL.
-const BASELINE_VERSION: i64 = 24;
+const BASELINE_VERSION: i64 = 25;
 const BASELINE: &str = concat!(
     "CREATE TABLE library (
     id             TEXT PRIMARY KEY,

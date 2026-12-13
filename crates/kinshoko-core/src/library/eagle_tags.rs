@@ -26,9 +26,11 @@ use super::{Error, Inner};
 use crate::approx::BuiltinApproxTable;
 use crate::search::fold;
 
+mod artist;
 mod upgrade;
 mod vocabulary;
 
+pub(super) use artist::{artist_name, resolve_artist, upgrade_artist_tags};
 pub(super) use upgrade::upgrade_source_names;
 pub use vocabulary::{ExternalVocabulary, VocabularyError};
 use vocabulary::{Placement, key};
@@ -111,7 +113,8 @@ enum Outcome {
 
 fn eagle_tag_ids(conn: &rusqlite::Connection) -> Result<Vec<String>, Error> {
     let mut stmt = conn.prepare_cached(
-        "SELECT DISTINCT tag_id FROM tag_fact WHERE source LIKE 'eagle:%' ORDER BY tag_id",
+        "SELECT DISTINCT f.tag_id FROM tag_fact f JOIN tag t ON t.id = f.tag_id
+         WHERE f.source LIKE 'eagle:%' AND t.namespace <> 'artist' ORDER BY f.tag_id",
     )?;
     let rows = stmt.query_map([], |r| r.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
