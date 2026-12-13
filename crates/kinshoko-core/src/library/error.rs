@@ -17,6 +17,11 @@ pub enum Error {
     UnknownFolder,
     /// 文件夹不能移进它自己或它的子文件夹。
     FolderCycle,
+    UnknownSmartFolder,
+    SmartFolderCycle,
+    SmartFolderUndoStale,
+    SmartFolderQuery(serde_json::Error),
+    SmartFolderQueryVersion(u32),
     /// 文件夹（或它的子文件夹）是正在进行的导入的保存位置，导入结束前不能删除。
     FolderReceivingImport,
     InvalidCursor,
@@ -205,6 +210,15 @@ impl fmt::Display for Error {
             Error::SourceChanged => write!(f, "来源记录已变化，请重新选择资料库来源"),
             Error::UnknownFolder => write!(f, "资料库中没有这个文件夹"),
             Error::FolderCycle => write!(f, "文件夹不能移进它自己或它的子文件夹"),
+            Error::UnknownSmartFolder => f.write_str("Unknown smart folder"),
+            Error::SmartFolderCycle => f.write_str("A smart folder cannot contain itself"),
+            Error::SmartFolderUndoStale => {
+                f.write_str("The smart folder deletion receipt is stale")
+            }
+            Error::SmartFolderQuery(error) => write!(f, "Invalid smart folder conditions: {error}"),
+            Error::SmartFolderQueryVersion(version) => {
+                write!(f, "Unsupported smart folder conditions version {version}")
+            }
             Error::FolderReceivingImport => write!(
                 f,
                 "这个文件夹（或它的子文件夹）正在接收导入，导入结束后再删除"

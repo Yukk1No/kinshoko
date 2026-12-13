@@ -12,6 +12,7 @@ import { organize, type OrganizeCommands } from "./organize";
 import { pins, type PinsCommands } from "./pins";
 import { settingsBackup, type SettingsBackupCommands } from "./settingsBackup";
 import { sharePackage, type SharePackageCommands } from "./sharePackage";
+import { smartFolders, type SmartFoldersCommands } from "./smartFolders";
 import { subscription, type SubscriptionCommands } from "./subscription";
 import { tagging, type TaggingCommands } from "./tagging";
 import { tags, type TagsCommands } from "./tags";
@@ -32,10 +33,11 @@ export type CommandMap =
   PinsCommands &
   SettingsBackupCommands &
   SharePackageCommands &
+  SmartFoldersCommands &
   SubscriptionCommands &
   TaggingCommands &
   TagsCommands &
   UpdaterCommands &
   WorkspaceCommands;
 
-export const commands = { app, backup, capture, desktop, diagnostics, fidelityGate, groups, imports, library, organize, pins, settingsBackup, sharePackage, subscription, tagging, tags, updater, workspace };
+export const commands = { app, backup, capture, desktop, diagnostics, fidelityGate, groups, imports, library, organize, pins, settingsBackup, sharePackage, smartFolders, subscription, tagging, tags, updater, workspace };

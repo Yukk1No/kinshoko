@@ -1,6 +1,54 @@
 use super::*;
 
 #[test]
+fn smart_folder_migration_only_adds_the_new_table() {
+    let mut db = Connection::open_in_memory().unwrap();
+    let mut previous = migration_list();
+    previous.truncate(26);
+    Migrations::new(previous).to_latest(&mut db).unwrap();
+    db.execute_batch(
+        "INSERT INTO library VALUES ('library', 'Existing', 1, 1);
+         INSERT INTO folder VALUES ('folder', 'Existing folder', NULL, 0, 2);",
+    )
+    .unwrap();
+    let schema = |db: &Connection| {
+        db.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name <> 'smart_folder' ORDER BY name")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    };
+    let before = schema(&db);
+    migrations().to_latest(&mut db).unwrap();
+    assert_eq!(schema(&db), before);
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        27
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM smart_folder", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        db.query_row("SELECT name FROM folder WHERE id = 'folder'", [], |row| row
+            .get::<_, String>(0))
+            .unwrap(),
+        "Existing folder"
+    );
+    assert_eq!(
+        db.query_row("SELECT name FROM library WHERE id = 'library'", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .unwrap(),
+        "Existing"
+    );
+}
+
+#[test]
 fn fresh_baseline_matches_migrated_schema_and_revision_seeds() {
     assert_eq!(migration_list().len() as i64, BASELINE_VERSION);
     let dir = tempfile::tempdir().unwrap();

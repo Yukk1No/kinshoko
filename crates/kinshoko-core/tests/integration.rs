@@ -200,6 +200,8 @@ mod source_batch;
 #[path = "source_references.rs"]
 mod source_references;
 
+#[path = "smart_folders.rs"]
+mod smart_folders;
 #[path = "subscription/mod.rs"]
 mod subscription;
 #[path = "tag_catalog.rs"]

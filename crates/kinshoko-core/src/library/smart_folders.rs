@@ -1,0 +1,261 @@
+//! Saved search conditions and their ordering belong to one library.
+
+use super::{Error, Library, folders::valid_name, now_ms};
+use crate::{search::SearchInput, tag_catalog::CatalogInspection};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+mod query;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SmartFolder {
+    pub id: String,
+    pub name: String,
+    pub parent_id: Option<String>,
+    pub ord: u32,
+    /// Shared tag identities for editing and resolving through the workspace.
+    pub query: SearchInput,
+    pub invalid_references: Vec<SmartFolderReference>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SmartFolderReferenceKind {
+    Tag,
+    DismissedTag,
+    Folder,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SmartFolderReference {
+    pub condition: usize,
+    pub term: usize,
+    pub kind: SmartFolderReferenceKind,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DeletedSmartFolder {
+    library_id: String,
+    id: String,
+    #[ts(type = "number")]
+    deleted_at: i64,
+}
+
+// A tombstone hides its entire subtree. Previously deleted descendants keep
+// their own tombstones, so undoing the parent cannot resurrect them.
+const ACTIVE: &str = "WITH RECURSIVE active(id) AS (
+    SELECT id FROM smart_folder WHERE parent_id IS NULL AND deleted_at IS NULL
+    UNION ALL
+    SELECT f.id FROM smart_folder f JOIN active a ON f.parent_id=a.id WHERE f.deleted_at IS NULL
+)";
+
+const TOUCH: &str = "max(?2, coalesce(edited_at, created_at) + 1)";
+
+impl Library {
+    pub fn smart_folders(&self) -> Result<Vec<SmartFolder>, Error> {
+        let mut conn = self.inner.readers.get();
+        let tx = conn.transaction()?;
+        let mut stmt = tx.prepare(&format!(
+            "{ACTIVE} SELECT f.id,f.name,f.parent_id,f.ord,f.query FROM smart_folder f
+              JOIN active a ON a.id=f.id ORDER BY f.parent_id,f.ord,f.id"
+        ))?;
+        let mut rows = stmt.query([])?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next()? {
+            let (query, invalid_references) = query::read(
+                &tx,
+                row.get_ref(4)?.as_str().map_err(rusqlite::Error::from)?,
+            )?;
+            result.push(SmartFolder {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                parent_id: row.get(2)?,
+                ord: row.get(3)?,
+                query,
+                invalid_references,
+            });
+        }
+        Ok(result)
+    }
+
+    pub fn create_smart_folder(
+        &self,
+        name: &str,
+        parent: Option<&str>,
+        search: SearchInput,
+        catalog: CatalogInspection,
+    ) -> Result<String, Error> {
+        let name = valid_name(name)?;
+        let parent = parent.map(str::to_owned);
+        let library_id = self.info().id.clone();
+        self.inner.commit(move |tx, effects| {
+            require_parent(tx, parent.as_deref())?;
+            let (query, tags_changed) = query::save(tx, &library_id, search, &catalog, None)?;
+            let id = uuid::Uuid::now_v7().simple().to_string();
+            let ord = siblings(tx, parent.as_deref(), &id)?.len() as i64;
+            tx.execute(
+                "INSERT INTO smart_folder(id,name,parent_id,ord,query,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
+                params![id, name, parent, ord, query, now_ms()],
+            )?;
+            effects.list_stale();
+            if tags_changed {
+                effects.vocabulary();
+            }
+            Ok(id)
+        })
+    }
+
+    pub fn rename_smart_folder(&self, id: &str, name: &str) -> Result<(), Error> {
+        let id = id.to_owned();
+        let name = valid_name(name)?;
+        self.inner.write(move |tx| {
+            require_active(tx, &id)?;
+            tx.execute(
+                &format!("UPDATE smart_folder SET name=?3,edited_at={TOUCH} WHERE id=?1"),
+                params![id, now_ms(), name],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn update_smart_folder_query(
+        &self,
+        id: &str,
+        search: SearchInput,
+        catalog: CatalogInspection,
+    ) -> Result<(), Error> {
+        let id = id.to_owned();
+        let library_id = self.info().id.clone();
+        self.inner.commit(move |tx, effects| {
+            require_active(tx, &id)?;
+            let previous: String =
+                tx.query_row("SELECT query FROM smart_folder WHERE id=?1", [&id], |row| {
+                    row.get(0)
+                })?;
+            let (query, tags_changed) =
+                query::save(tx, &library_id, search, &catalog, Some(&previous))?;
+            tx.execute(
+                &format!("UPDATE smart_folder SET query=?3,edited_at={TOUCH} WHERE id=?1"),
+                params![id, now_ms(), query],
+            )?;
+            effects.list_stale();
+            if tags_changed {
+                effects.vocabulary();
+            }
+            Ok(())
+        })
+    }
+
+    pub fn move_smart_folder(
+        &self,
+        id: &str,
+        parent: Option<&str>,
+        position: u32,
+    ) -> Result<(), Error> {
+        let id = id.to_owned();
+        let parent = parent.map(str::to_owned);
+        self.inner.write(move |tx| {
+            require_active(tx, &id)?;
+            require_parent(tx, parent.as_deref())?;
+            let cycle: bool = tx.query_row(
+                "WITH RECURSIVE ancestors(id) AS (
+                    SELECT ?2 UNION ALL SELECT f.parent_id FROM smart_folder f JOIN ancestors a ON a.id=f.id
+                 ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=?1)",
+                params![id, parent], |row| row.get(0),
+            )?;
+            if cycle {
+                return Err(Error::SmartFolderCycle);
+            }
+            let old_parent: Option<String> = tx.query_row("SELECT parent_id FROM smart_folder WHERE id=?1", [&id], |row| row.get(0))?;
+            let mut destination = siblings(tx, parent.as_deref(), &id)?;
+            destination.insert((position as usize).min(destination.len()), id.clone());
+            tx.execute(
+                &format!("UPDATE smart_folder SET parent_id=?3,edited_at={TOUCH} WHERE id=?1"),
+                params![id, now_ms(), parent],
+            )?;
+            renumber(tx, &destination)?;
+            if old_parent != parent {
+                renumber(tx, &siblings(tx, old_parent.as_deref(), &id)?)?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn delete_smart_folder(&self, id: &str) -> Result<DeletedSmartFolder, Error> {
+        let id = id.to_owned();
+        let library_id = self.info().id.clone();
+        self.inner.write(move |tx| {
+            require_active(tx, &id)?;
+            let (parent, deleted_at): (Option<String>, i64) = tx.query_row(
+                &format!("UPDATE smart_folder SET deleted_at={TOUCH},edited_at={TOUCH} WHERE id=?1 RETURNING parent_id,deleted_at"),
+                params![id, now_ms()], |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            renumber(tx, &siblings(tx, parent.as_deref(), &id)?)?;
+            Ok(DeletedSmartFolder { library_id, id, deleted_at })
+        })
+    }
+
+    pub fn restore_smart_folder(&self, receipt: DeletedSmartFolder) -> Result<(), Error> {
+        if receipt.library_id != self.info().id {
+            return Err(Error::SmartFolderUndoStale);
+        }
+        self.inner.write(move |tx| {
+            let (parent, ord): (Option<String>, u32) = tx
+                .query_row(
+                    "SELECT parent_id,ord FROM smart_folder WHERE id=?1 AND deleted_at=?2",
+                    params![receipt.id, receipt.deleted_at],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?
+                .ok_or(Error::SmartFolderUndoStale)?;
+            require_parent(tx, parent.as_deref())?;
+            let mut siblings = siblings(tx, parent.as_deref(), &receipt.id)?;
+            siblings.insert((ord as usize).min(siblings.len()), receipt.id.clone());
+            tx.execute(
+                "UPDATE smart_folder SET deleted_at=NULL WHERE id=?1",
+                [&receipt.id],
+            )?;
+            renumber(tx, &siblings)
+        })
+    }
+}
+
+fn require_parent(conn: &Connection, id: Option<&str>) -> Result<(), Error> {
+    id.map_or(Ok(()), |id| require_active(conn, id))
+}
+
+fn require_active(conn: &Connection, id: &str) -> Result<(), Error> {
+    conn.query_row(
+        &format!("{ACTIVE} SELECT 1 FROM active WHERE id=?1"),
+        [id],
+        |_| Ok(()),
+    )
+    .optional()?
+    .ok_or(Error::UnknownSmartFolder)
+}
+
+fn siblings(conn: &Connection, parent: Option<&str>, except: &str) -> Result<Vec<String>, Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id FROM smart_folder WHERE parent_id IS ?1 AND deleted_at IS NULL AND id<>?2 ORDER BY ord,id",
+    )?;
+    Ok(stmt
+        .query_map(params![parent, except], |row| row.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+fn renumber(conn: &Connection, ids: &[String]) -> Result<(), Error> {
+    let mut stmt = conn.prepare_cached("UPDATE smart_folder SET ord=?2 WHERE id=?1 AND ord<>?2")?;
+    for (ord, id) in ids.iter().enumerate() {
+        stmt.execute(params![id, ord as i64])?;
+    }
+    Ok(())
+}

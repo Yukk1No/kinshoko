@@ -72,7 +72,7 @@ pub struct DeletedEagleLink {
     folder_id: String,
 }
 
-fn valid_name(name: &str) -> Result<String, Error> {
+pub(super) fn valid_name(name: &str) -> Result<String, Error> {
     let name = name.trim();
     if name.is_empty() {
         return Err(Error::InvalidName);

@@ -26,6 +26,7 @@ export * from "./ipc/tagsAndSearch";
 export * from "./ipc/shell";
 export * from "./ipc/desktop";
 export * from "./ipc/groups";
+export * from "./ipc/smartFolders";
 export * from "./ipc/workspace";
 export * from "./ipc/commandError";
 export { onFileDrop, type FileDrop } from "./ipc/fileDrop";
