@@ -139,6 +139,18 @@ describe("详情面板点一级标签查找（Q94）", () => {
     expect(screen.getByText("没对应的画师")).toBeTruthy();
   });
 
+  it("名称是按钮：回车、空格不被标签的浮层拦下，按钮自己去点", async () => {
+    app();
+    render(<App />);
+    await select("sha-target");
+    const name = await find("作者：某画师");
+    expect(name.tagName).toBe("BUTTON");
+    // fireEvent 返回 true：默认动作（按钮被按下）没有取消。
+    expect(fireEvent.keyDown(name, { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(name, { key: " " })).toBe(true);
+    expect(fireEvent.keyUp(name, { key: " " })).toBe(true);
+  });
+
   it("精确查找开着时保持开着", async () => {
     const fake = app();
     render(<App />);
