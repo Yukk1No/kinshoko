@@ -124,6 +124,31 @@ describe("常驻提示", () => {
   });
 });
 
+describe("读不出", () => {
+  it("转换失败只记一次运行日志、不弹提示；成功后再失败又记一次", async () => {
+    let fail = true;
+    const backend = fakeBackend.typed({
+      workspace_status: { revision: "r", libraries: [{ library: library("a", "甲库"), unavailable: null }] },
+      convert_eagle_smart_folders: () => (fail ? Promise.reject({ code: "io", detail: null }) : []),
+    });
+    backend.on("log_frontend", () => null);
+    const logged = () =>
+      backend
+        .calls("log_frontend")
+        .filter((call) => String(call.args.message).startsWith("convert Eagle smart folders"));
+    render(<EagleSmartFolderReports safe hidden={false} />);
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(document.querySelector(".k-toast")).toBeNull();
+
+    fail = false;
+    act(() => reconvertEagleSmartFolders("a"));
+    await waitFor(() => expect(backend.calls("convert_eagle_smart_folders")).toHaveLength(2));
+    fail = true;
+    act(() => reconvertEagleSmartFolders("a"));
+    await waitFor(() => expect(logged()).toHaveLength(2));
+  });
+});
+
 describe("重新迁入", () => {
   const completion = (taskId: string, fromEagle: boolean): ImportCompletion => ({
     taskId,

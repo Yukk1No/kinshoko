@@ -4,7 +4,7 @@ import { FolderSearch } from "kubai-icons-react/line";
 import type { EagleSmartFolderReport } from "../bindings/EagleSmartFolderReport";
 import type { EagleSmartFolderRuleIssue } from "../bindings/EagleSmartFolderRuleIssue";
 import type { RegisteredLibrary } from "../bindings/RegisteredLibrary";
-import { useBackendMirror, useBackendMirrors } from "../ipc/useBackendMirror";
+import { useBackendMirror, useBackendMirrors, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { logFailure } from "../runLog";
 import {
   eagleSmartFolderReportsMirror,
@@ -29,9 +29,9 @@ const NO_LIBRARIES: string[] = [];
 /**
  * 每个可用图库的 Eagle 转换报告，只留条件不全的智能文件夹。开关打开后第一次订阅一个图库就转换它
  * （docs/design/smart-folders.md 第 7 节）；主窗口一直订阅着，设置里的入口与侧栏共用同一份，不再转换。
- * 读不出的图库记一条运行日志，按没有报告算，不弹错误。
+ * 读不出的图库按没有报告算；`failures` 是各图库这次读取的失败，由主窗口记运行日志，不弹错误。
  */
-export function useEagleSmartFolderReports(safe: boolean): LibraryReports[] {
+export function useEagleSmartFolderReports(safe: boolean): { groups: LibraryReports[]; failures: Failure[] } {
   const workspace = useBackendMirror(workspaceStatusMirror, workspaceStatusKey(safe), SMART_FOLDERS_VISIBLE);
   const libraries = SMART_FOLDERS_VISIBLE
     ? (workspace.value?.libraries ?? []).filter((entry) => entry.unavailable === null).map((entry) => entry.library)
@@ -40,17 +40,24 @@ export function useEagleSmartFolderReports(safe: boolean): LibraryReports[] {
     eagleSmartFolderReportsMirror,
     libraries.length > 0 ? libraries.map((library) => library.id) : NO_LIBRARIES,
   );
-  const logged = useRef(new Set<unknown>());
-  useEffect(() => {
-    for (const snapshot of snapshots) {
-      if (snapshot.error === null || logged.current.has(snapshot.error)) continue;
-      logged.current.add(snapshot.error);
-      logFailure("convert Eagle smart folders", snapshot.error);
-    }
-  }, [snapshots]);
-  return libraries
+  const groups = libraries
     .map((library, index) => ({ library, reports: (snapshots[index]?.value ?? []).filter(isIncomplete) }))
     .filter((entry) => entry.reports.length > 0);
+  const failures = libraries.map((library, index) => ({
+    libraryId: library.id,
+    error: snapshots[index]?.error ?? null,
+  }));
+  return { groups, failures };
+}
+
+type Failure = { libraryId: string; error: unknown };
+
+const logConversionFailure = (error: unknown) => logFailure("convert Eagle smart folders", error);
+
+/** 一个图库的转换失败只记一次日志；读成功后复位（`useMirrorErrorReport`）。 */
+function ConversionFailure({ error }: { error: unknown }) {
+  useMirrorErrorReport(error, logConversionFailure);
+  return null;
 }
 
 const openers = new Set<() => void>();
@@ -74,7 +81,7 @@ export function EagleSmartFolderReports(props: { safe: boolean; hidden: boolean 
 
 function Reports({ safe, hidden }: { safe: boolean; hidden: boolean }) {
   const { t } = useTranslation("library", { keyPrefix: "eagleReport" });
-  const groups = useEagleSmartFolderReports(safe);
+  const { groups, failures } = useEagleSmartFolderReports(safe);
   const [seen, setSeen] = useState(seenReports);
   const [open, setOpen] = useState(false);
   const all = signatures(groups);
@@ -108,16 +115,21 @@ function Reports({ safe, hidden }: { safe: boolean; hidden: boolean }) {
     },
   );
   return (
-    <DialogShell
-      open={open}
-      onOpenChange={setOpen}
-      purpose="info"
-      closeLabel={t("close")}
-      title={t("title")}
-      className="eagle-report"
-    >
-      <EagleReportList groups={groups} safe={safe} />
-    </DialogShell>
+    <>
+      {failures.map(({ libraryId, error }) => (
+        <ConversionFailure key={libraryId} error={error} />
+      ))}
+      <DialogShell
+        open={open}
+        onOpenChange={setOpen}
+        purpose="info"
+        closeLabel={t("close")}
+        title={t("title")}
+        className="eagle-report"
+      >
+        <EagleReportList groups={groups} safe={safe} />
+      </DialogShell>
+    </>
   );
 }
 
@@ -174,7 +186,7 @@ export function EagleSmartFolderEntry({ safe }: { safe: boolean }) {
 
 function Entry({ safe }: { safe: boolean }) {
   const { t } = useTranslation("library", { keyPrefix: "eagleReport" });
-  const count = useEagleSmartFolderReports(safe).reduce((sum, entry) => sum + entry.reports.length, 0);
+  const count = useEagleSmartFolderReports(safe).groups.reduce((sum, entry) => sum + entry.reports.length, 0);
   if (count === 0) return null;
   return (
     <SettingsGroup label={t("entry")}>
