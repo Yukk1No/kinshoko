@@ -189,14 +189,16 @@ export function useFolderJump({
     };
     openReference(null);
     setSources(null);
-    // 已经在全部图片里查这个标签：只离开查看器，不重新查。
-    if (section === "browse" && JSON.stringify([workspaceScope, search]) === JSON.stringify([next, wanted])) return;
     abandon();
-    changeSearch(wanted);
-    setWorkspaceScope(next);
-    invalidate({ kind: "scopeChanged" });
-    if (section !== "browse") onOpenBrowse();
-    if (isNarrow(bodyWidth, inspector.inspectorOpen ? inspector.panelWidth : 0)) onPaneOpen(false);
+    // 已经在全部图片里查这个标签：不重新查，但照样选中并定位这张图（查看器里看的可能是一摞里的某一页，
+    // 也可能是从来源按钮打开的另一张）。
+    if (section !== "browse" || JSON.stringify([workspaceScope, search]) !== JSON.stringify([next, wanted])) {
+      changeSearch(wanted);
+      setWorkspaceScope(next);
+      invalidate({ kind: "scopeChanged" });
+      if (section !== "browse") onOpenBrowse();
+      if (isNarrow(bodyWidth, inspector.inspectorOpen ? inspector.panelWidth : 0)) onPaneOpen(false);
+    }
     // 放在上面的失效之后：它们会清掉选择。
     setSelected(leafSelection(new Set([card.id])));
     setTarget({ cardId: card.id, scope: JSON.stringify(next), search: JSON.stringify(wanted), lens, memory: null });
