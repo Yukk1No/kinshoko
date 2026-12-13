@@ -66,7 +66,9 @@ fn eagle_smart_folder_migration_preserves_existing_content_and_starts_empty() {
     )
     .unwrap();
     let before = schema_except(&db, "eagle_smart_folder");
-    migrations().to_latest(&mut db).unwrap();
+    Migrations::new(migration_list().into_iter().take(28).collect())
+        .to_latest(&mut db)
+        .unwrap();
     assert_eq!(schema_except(&db, "eagle_smart_folder"), before);
     assert_eq!(
         db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
@@ -87,6 +89,30 @@ fn eagle_smart_folder_migration_preserves_existing_content_and_starts_empty() {
         )
         .unwrap(),
         "Saved"
+    );
+}
+
+#[test]
+fn location_upgrade_keeps_existing_smart_roots_at_library_level() {
+    let mut db = Connection::open_in_memory().unwrap();
+    Migrations::new(migration_list().into_iter().take(28).collect())
+        .to_latest(&mut db)
+        .unwrap();
+    db.execute_batch(
+        "INSERT INTO smart_folder(id,name,ord,query,created_at)
+         VALUES ('saved','Saved',0,'{}',1);",
+    )
+    .unwrap();
+    let before = schema_except(&db, "smart_folder");
+    migrations().to_latest(&mut db).unwrap();
+    assert_eq!(schema_except(&db, "smart_folder"), before);
+    assert!(
+        db.query_row(
+            "SELECT folder_id IS NULL FROM smart_folder WHERE id='saved'",
+            [],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap()
     );
 }
 

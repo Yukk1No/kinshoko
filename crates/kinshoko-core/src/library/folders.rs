@@ -29,6 +29,10 @@ pub struct DeletedFolders {
     members: Vec<DeletedMember>,
     decisions: Vec<DeletedDecision>,
     eagle: Vec<DeletedEagleLink>,
+    // Only roots hidden by this deletion, paired with their tombstone timestamps.
+    #[serde(default)]
+    #[ts(type = "Array<[string, number]>")]
+    smart_roots: Vec<(String, i64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -221,7 +225,17 @@ pub(super) fn delete(inner: &Inner, id: &str) -> Result<DeletedFolders, Error> {
         }
         #[cfg(test)]
         tests::after_receiving_check(&id);
-        let deleted = snapshot(tx, &id)?;
+        let mut deleted = snapshot(tx, &id)?;
+        // A root tombstone hides its smart descendants. Keep folder_id for undo.
+        deleted.smart_roots = tx
+            .prepare(&format!(
+                "{SUBTREE} UPDATE smart_folder SET deleted_at={touch}, edited_at={touch}
+             WHERE folder_id IN (SELECT id FROM subtree) AND deleted_at IS NULL
+             RETURNING id, deleted_at",
+                touch = super::smart_folders::TOUCH
+            ))?
+            .query_map(params![id, now_ms()], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?;
         for table in ["folder_member", "folder_decision", "eagle_folder"] {
             tx.execute(
                 &format!(
@@ -321,6 +335,7 @@ fn snapshot(conn: &Connection, root: &str) -> Result<DeletedFolders, Error> {
         members,
         decisions,
         eagle,
+        smart_roots: Vec::new(),
     })
 }
 
@@ -349,6 +364,15 @@ pub(super) fn restore(inner: &Inner, deleted: DeletedFolders) -> Result<(), Erro
                 "INSERT INTO folder (id, name, parent_id, ord, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![folder.id, folder.name, parent_id, folder.ord, folder.created_at],
             )?;
+        }
+        for (id, stamp) in &deleted.smart_roots {
+            if tx.execute(
+                "UPDATE smart_folder SET deleted_at=NULL WHERE id=?1 AND deleted_at=?2
+                 AND folder_id IN (SELECT id FROM folder)",
+                params![id, stamp],
+            )? != 1 {
+                return Err(Error::SmartFolderUndoStale);
+            }
         }
         renumber(tx, parent.as_deref(), &order)?;
         let exists = |sql: &str, id: &str| -> Result<bool, Error> {

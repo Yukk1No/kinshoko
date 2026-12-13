@@ -108,6 +108,7 @@ fn run(root: &std::path::Path, images: i64) -> Result<(), Box<dyn std::error::Er
             let id = library.create_smart_folder(
                 &format!("Fixture {i}/{kind}"),
                 parent.as_deref(),
+                None,
                 SearchInput {
                     exact: false,
                     conditions: vec![ConditionInput {

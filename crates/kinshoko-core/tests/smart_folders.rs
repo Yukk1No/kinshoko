@@ -27,7 +27,7 @@ fn nesting_order_and_undo_are_atomic() {
         .unwrap();
     let create = |name, parent| {
         library
-            .create_smart_folder(name, parent, SearchInput::default(), catalog.clone())
+            .create_smart_folder(name, parent, None, SearchInput::default(), catalog.clone())
             .unwrap()
     };
     let a = create("A", None);
@@ -35,15 +35,17 @@ fn nesting_order_and_undo_are_atomic() {
     let child = create("Child", Some(&a));
     let leaf = create("Leaf", Some(&child));
     assert!(matches!(
-        library.move_smart_folder(&a, Some(&leaf), 0),
+        library.move_smart_folder(&a, Some(&leaf), None, 0),
         Err(Error::SmartFolderCycle)
     ));
     assert!(matches!(
-        library.move_smart_folder(&a, Some(&a), 0),
+        library.move_smart_folder(&a, Some(&a), None, 0),
         Err(Error::SmartFolderCycle)
     ));
-    library.move_smart_folder(&b, None, 0).unwrap();
-    library.move_smart_folder(&child, Some(&b), 0).unwrap();
+    library.move_smart_folder(&b, None, None, 0).unwrap();
+    library
+        .move_smart_folder(&child, Some(&b), None, 0)
+        .unwrap();
     library.rename_smart_folder(&child, " Renamed ").unwrap();
     let new_input = input(vec![TermInput::SourceLink {
         text: "example.org".into(),
@@ -146,7 +148,7 @@ fn tag_registration_and_invalid_references_preserve_the_saved_input() {
         },
     ]);
     assert!(matches!(
-        library.create_smart_folder("Invalid", None, invalid, catalog.inspect().unwrap()),
+        library.create_smart_folder("Invalid", None, None, invalid, catalog.inspect().unwrap()),
         Err(Error::UnknownFolder)
     ));
     assert!(library.smart_folders().unwrap().is_empty());
@@ -154,7 +156,13 @@ fn tag_registration_and_invalid_references_preserve_the_saved_input() {
 
     let search = input(vec![tag, TermInput::Folder { id: folder.clone() }]);
     let id = library
-        .create_smart_folder("Saved", None, search.clone(), catalog.inspect().unwrap())
+        .create_smart_folder(
+            "Saved",
+            None,
+            None,
+            search.clone(),
+            catalog.inspect().unwrap(),
+        )
         .unwrap();
     let before = raw_query(&library, &id);
     let value: serde_json::Value = serde_json::from_str(&before).unwrap();
@@ -238,12 +246,13 @@ fn backup_restore_keeps_smart_folder_rows_and_query_bytes() {
         TermInput::Folder { id: folder },
     ]);
     let parent = library
-        .create_smart_folder("Parent", None, conditions, catalog.inspect().unwrap())
+        .create_smart_folder("Parent", None, None, conditions, catalog.inspect().unwrap())
         .unwrap();
     let child = library
         .create_smart_folder(
             "Child",
             Some(&parent),
+            None,
             SearchInput::default(),
             catalog.inspect().unwrap(),
         )
@@ -252,6 +261,7 @@ fn backup_restore_keeps_smart_folder_rows_and_query_bytes() {
         .create_smart_folder(
             "Deleted",
             Some(&parent),
+            None,
             SearchInput::default(),
             catalog.inspect().unwrap(),
         )
@@ -293,4 +303,67 @@ fn backup_restore_keeps_smart_folder_rows_and_query_bytes() {
     for id in [parent, child, inactive] {
         assert_eq!(raw_query(&copy, &id), raw_query(&library, &id));
     }
+}
+
+#[test]
+fn deleting_a_folder_hides_its_smart_subtrees_until_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::create(&dir.path().join("lib"), "Lib").unwrap();
+    let catalog = TagCatalog::open(&dir.path().join("app"))
+        .unwrap()
+        .inspect()
+        .unwrap();
+    let root = library.create_folder("Root", None).unwrap();
+    let sub = library.create_folder("Sub", Some(&root)).unwrap();
+    let create = |name, parent, folder| {
+        library
+            .create_smart_folder(
+                name,
+                parent,
+                folder,
+                SearchInput::default(),
+                catalog.clone(),
+            )
+            .unwrap()
+    };
+    let smart = create("Smart", None, Some(&sub));
+    let child = create("Child", Some(&smart), None);
+    let other = create("Other", None, None);
+    assert!(matches!(
+        library.move_folder(&sub, Some(&smart), 0),
+        Err(Error::UnknownFolder)
+    ));
+    assert!(library.create_folder("Invalid", Some(&smart)).is_err());
+    assert!(
+        library
+            .move_smart_folder(&other, Some(&smart), Some(&sub), 0)
+            .is_err()
+    );
+    assert!(
+        library
+            .move_smart_folder(&other, None, Some("unknown"), 0)
+            .is_err()
+    );
+    let gone = create("Gone", None, Some(&sub));
+    let prior = library.delete_smart_folder(&gone).unwrap();
+    let before = library.smart_folders().unwrap();
+    assert!(before.iter().all(|f| f.ord == 0));
+    let receipt = library.delete_folder(&root).unwrap();
+    let visible = library.smart_folders().unwrap();
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].id, other);
+    assert!(library.delete_smart_folder(&child).is_err());
+    assert!(library.restore_smart_folder(prior.clone()).is_err());
+    let db = Connection::open(library.info().root.join("library.sqlite")).unwrap();
+    assert!(
+        db.query_row(
+            "SELECT deleted_at IS NOT NULL FROM smart_folder WHERE id=?1",
+            [&smart],
+            |row| row.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+    library.restore_folder(receipt).unwrap();
+    assert_eq!(before, library.smart_folders().unwrap());
+    library.restore_smart_folder(prior).unwrap();
 }

@@ -283,6 +283,16 @@ fn live_input(folder: &SmartFolder) -> SearchInput {
             !lost_term
         });
     }
+    // Prepend only after removing invalid terms, whose indices refer to the saved input.
+    if let Some(id) = &folder.folder_id {
+        input.conditions.insert(
+            0,
+            crate::search::ConditionInput {
+                any: vec![TermInput::Folder { id: id.clone() }],
+                negate: false,
+            },
+        );
+    }
     input
 }
 

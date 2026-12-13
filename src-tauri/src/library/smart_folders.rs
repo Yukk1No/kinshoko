@@ -51,10 +51,17 @@ pub(super) async fn create_smart_folder<R: Runtime>(
     library_id: String,
     name: String,
     parent: Option<String>,
+    containing_folder_id: Option<String>,
     query: SearchInput,
 ) -> Result<String, CommandError> {
     organize_query(app, library_id, move |library, catalog| {
-        library.create_smart_folder(&name, parent.as_deref(), query, catalog)
+        library.create_smart_folder(
+            &name,
+            parent.as_deref(),
+            containing_folder_id.as_deref(),
+            query,
+            catalog,
+        )
     })
     .await
 }
@@ -91,10 +98,16 @@ pub(super) async fn move_smart_folder<R: Runtime>(
     library_id: String,
     folder_id: String,
     parent: Option<String>,
+    containing_folder_id: Option<String>,
     position: u32,
 ) -> Result<(), CommandError> {
     verbs::organize(app, library_id, move |library| {
-        library.move_smart_folder(&folder_id, parent.as_deref(), position)
+        library.move_smart_folder(
+            &folder_id,
+            parent.as_deref(),
+            containing_folder_id.as_deref(),
+            position,
+        )
     })
     .await
 }

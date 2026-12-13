@@ -2,8 +2,4 @@
 import type { SearchInput } from "./SearchInput";
 import type { SmartFolderReference } from "./SmartFolderReference";
 
-export type SmartFolder = { id: string, name: string, parentId: string | null, ord: number, 
-/**
- * Shared tag identities for editing and resolving through the workspace.
- */
-query: SearchInput, invalidReferences: Array<SmartFolderReference>, };
+export type SmartFolder = { id: string, name: string, parentId: string | null, folderId: string | null, ord: number, query: SearchInput, invalidReferences: Array<SmartFolderReference>, };

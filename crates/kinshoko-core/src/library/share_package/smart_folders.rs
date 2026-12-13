@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// 根清单里的段名。不认识它的版本会在预览里列出这个名字。
 pub(super) const SECTION: &str = "smartFolders";
-const VERSION: u32 = 1;
+const LOCATION_VERSION: u32 = 2;
 /// 导出前就已失效的标签或文件夹引用。它不是合法的定义 id，也不会是文件夹 id。
 const INVALID: &str = "";
 
@@ -34,6 +34,8 @@ struct SharedSmartFolder {
     id: String,
     name: String,
     parent_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder_id: Option<String>,
     ord: u32,
     query: SearchInput,
 }
@@ -102,7 +104,7 @@ pub(super) fn export(
 ) -> Result<Option<serde_json::Value>, Error> {
     let all = stored(conn)?;
     let needs = needs(&all);
-    let mut kept: BTreeMap<Option<String>, Vec<StoredSmartFolder>> = BTreeMap::new();
+    let mut kept: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for folder in &all {
         let needs = needs[folder.id.as_str()];
         if (needs.notes && !options.include_notes)
@@ -110,9 +112,9 @@ pub(super) fn export(
         {
             continue;
         }
-        kept.entry(folder.parent_id.clone())
+        kept.entry((folder.parent_id.as_deref(), folder.folder_id.as_deref()))
             .or_default()
-            .push(folder.clone());
+            .push(folder);
     }
     if kept.is_empty() {
         return Ok(None);
@@ -213,13 +215,19 @@ pub(super) fn export(
                 id: folder.id.clone(),
                 name: folder.name.clone(),
                 parent_id: folder.parent_id.clone(),
+                folder_id: folder.folder_id.clone(),
                 ord: ord as u32,
                 query,
             });
         }
     }
     serde_json::to_value(SharedSmartFolders {
-        version: VERSION,
+        // A v1 reader would silently widen a located root to the entire library.
+        version: if shared.iter().any(|folder| folder.folder_id.is_some()) {
+            LOCATION_VERSION
+        } else {
+            1
+        },
         tags: tags.into_values().collect(),
         folders: shared,
     })
@@ -238,7 +246,7 @@ pub(super) fn parse(
         .get("version")
         .and_then(serde_json::Value::as_u64)
         .ok_or_else(|| damaged("smartFolders: 段版本无效"))?;
-    if version > u64::from(VERSION) {
+    if version > u64::from(LOCATION_VERSION) {
         return Ok(None);
     }
     if version == 0 {
@@ -266,6 +274,13 @@ pub(super) fn parse(
         return Err(damaged("smartFolders: 智能文件夹重复"));
     }
     for folder in &section.folders {
+        if let Some(id) = &folder.folder_id
+            && (section.version < LOCATION_VERSION
+                || folder.parent_id.is_some()
+                || !package_folders.contains(id.as_str()))
+        {
+            return Err(damaged("smartFolders: 所在文件夹无效"));
+        }
         if folder.name.trim().is_empty() {
             return Err(damaged("smartFolders: 名称为空"));
         }
@@ -322,6 +337,7 @@ impl SharedSmartFolders {
                     id: folder.id,
                     name: folder.name,
                     parent_id: folder.parent_id,
+                    folder_id: folder.folder_id,
                     ord: folder.ord,
                     query: folder.query,
                 })

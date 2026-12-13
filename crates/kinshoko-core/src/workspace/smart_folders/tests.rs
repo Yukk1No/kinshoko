@@ -141,12 +141,19 @@ fn nested_scope_intersects_the_wall_and_counts_live_visible_images() {
     };
     let descendants = TermInput::Folder { id: folder };
     let parent = a
-        .create_smart_folder("Sky", None, input(vec![sky.clone()]), inspection.clone())
+        .create_smart_folder(
+            "Sky",
+            None,
+            None,
+            input(vec![sky.clone()]),
+            inspection.clone(),
+        )
         .unwrap();
     let child = a
         .create_smart_folder(
             "Inside",
             Some(&parent),
+            None,
             input(vec![descendants.clone()]),
             inspection.clone(),
         )
@@ -293,6 +300,7 @@ fn group_and_personal_approximation_edits_refresh_saved_conditions() {
         .create_smart_folder(
             "Group",
             None,
+            None,
             input(vec![TermInput::Group { id: group.clone() }]),
             inspection.clone(),
         )
@@ -300,6 +308,7 @@ fn group_and_personal_approximation_edits_refresh_saved_conditions() {
     let approx = library
         .create_smart_folder(
             "Tag",
+            None,
             None,
             input(vec![TermInput::Tag {
                 id: coat.clone(),
@@ -403,6 +412,7 @@ fn relative_date_rolls_over_on_the_next_browse_and_count() {
         .create_smart_folder(
             "Today",
             None,
+            None,
             input(vec![TermInput::Collected {
                 after: None,
                 before: None,
@@ -453,4 +463,57 @@ fn relative_date_rolls_over_on_the_next_browse_and_count() {
             .count,
         1
     );
+}
+
+#[test]
+fn folder_location_limits_descendants_and_moves_invalidate_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let inside = import(&a, 1);
+    import(&a, 2);
+    let folder = a.create_folder("Parent", None).unwrap();
+    let sub = a.create_folder("Sub", Some(&folder)).unwrap();
+    a.edit(&[inside], &[ImageEdit::AddToFolder { folder_id: sub }])
+        .unwrap();
+    let mut catalog = TagCatalog::open(dir.path()).unwrap();
+    let inspection = catalog.synchronize(&a).unwrap();
+    let parent = a
+        .create_smart_folder(
+            "All",
+            None,
+            Some(&folder),
+            SearchInput::default(),
+            inspection.clone(),
+        )
+        .unwrap();
+    let child = a
+        .create_smart_folder(
+            "Child",
+            Some(&parent),
+            None,
+            SearchInput::default(),
+            inspection,
+        )
+        .unwrap();
+    let mut workspace = Workspace::open(dir.path()).unwrap();
+    let empty = a.create_folder("Empty", None).unwrap();
+    for (location, expected) in [
+        (Some(folder.as_str()), 1),
+        (Some(empty.as_str()), 0),
+        (None, 2),
+    ] {
+        a.move_smart_folder(&parent, None, location, 0).unwrap();
+        let page = workspace
+            .browse(&device, &mut catalog, &smart_query(&a, &child), false)
+            .unwrap();
+        assert_eq!(page.total, expected);
+        let counts = workspace
+            .smart_folder_counts(&device, &mut catalog, &a.info().id, false)
+            .unwrap();
+        assert_eq!(
+            counts.iter().find(|c| c.id == child).unwrap().count,
+            expected
+        );
+    }
 }

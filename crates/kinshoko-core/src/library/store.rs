@@ -56,12 +56,24 @@ fn migration_list() -> Vec<M<'static>> {
         M::up(include_str!("migrations/1186_model_artist_facts.sql")),
         M::up(include_str!("migrations/1189_smart_folders.sql")),
         M::up(include_str!("migrations/1192_eagle_smart_folders.sql")),
+        M::up_with_hook("", add_smart_folder_location),
     ]
 }
 
-// The baseline covers the first 28 migrations. Tables whose columns changed
+// A development database may already have the column when migrations replay.
+fn add_smart_folder_location(tx: &rusqlite::Transaction) -> rusqlite_migration::HookResult {
+    if !tx
+        .prepare("SELECT 1 FROM pragma_table_info('smart_folder') WHERE name = 'folder_id'")?
+        .exists([])?
+    {
+        tx.execute_batch(include_str!("migrations/1184_smart_folder_location.sql"))?;
+    }
+    Ok(())
+}
+
+// The baseline covers the first 29 migrations. Tables whose columns changed
 // are created in their final shape. The other objects use the original SQL.
-const BASELINE_VERSION: i64 = 28;
+const BASELINE_VERSION: i64 = 29;
 const BASELINE: &str = concat!(
     "CREATE TABLE library (
     id             TEXT PRIMARY KEY,
@@ -199,6 +211,7 @@ CREATE TABLE IF NOT EXISTS placeholder (
     include_str!("migrations/0418_image_set_revision.sql"),
     include_str!("migrations/1189_smart_folders.sql"),
     include_str!("migrations/1192_eagle_smart_folders.sql"),
+    include_str!("migrations/1184_smart_folder_location.sql"),
 );
 
 /// 数据库是最新格式（迁移都已执行）。只读打开、不能升级时用它核对。
