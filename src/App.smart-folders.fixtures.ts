@@ -1,5 +1,5 @@
 // 智能文件夹（#1191，docs/design/smart-folders.md 第 5 节）的 App 测试共用的数据与操作步骤。
-// 界面挡在 SMART_FOLDERS_VISIBLE 后：用这里的数据的测试文件各自 `vi.mock("./state/smartFolders")` 打开挡板。
+// 界面挂在 SMART_FOLDERS_VISIBLE 上：用这里的数据的测试文件各自 `vi.mock("./state/smartFolders")` 把它打开，不随开关的默认值变。
 import { expect } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ConditionTree } from "./bindings/ConditionTree";
