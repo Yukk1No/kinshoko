@@ -50,7 +50,7 @@ fn reimport_follows_the_source_without_overwriting_local_edits_or_deletions() {
         .rename_smart_folder(local, "Renamed locally")
         .unwrap();
     library
-        .move_smart_folder(local, Some(&originals["分组A"].id), 0)
+        .move_smart_folder(local, Some(&originals["分组A"].id), None, 0)
         .unwrap();
     let mut catalog = TagCatalog::open(dir.path()).unwrap();
     let catalog = catalog.synchronize(&library).unwrap();

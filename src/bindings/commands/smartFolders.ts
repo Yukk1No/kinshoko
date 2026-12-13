@@ -8,9 +8,9 @@ import type { SmartFolderCount } from "../SmartFolderCount";
 
 export type SmartFoldersCommands = {
   convert_eagle_smart_folders: Command<"library", { libraryId: string; enabled: boolean }, Array<EagleSmartFolderReport>>;
-  create_smart_folder: Command<"library", { libraryId: string; name: string; parent?: string | null; query: SearchInput }, string>;
+  create_smart_folder: Command<"library", { libraryId: string; name: string; parent?: string | null; containingFolderId?: string | null; query: SearchInput }, string>;
   delete_smart_folder: Command<"library", { libraryId: string; folderId: string }, DeletedSmartFolder>;
-  move_smart_folder: Command<"library", { libraryId: string; folderId: string; parent?: string | null; position: number }, null>;
+  move_smart_folder: Command<"library", { libraryId: string; folderId: string; parent?: string | null; containingFolderId?: string | null; position: number }, null>;
   rename_smart_folder: Command<"library", { libraryId: string; folderId: string; name: string }, null>;
   restore_smart_folder: Command<"library", { libraryId: string; deleted: DeletedSmartFolder }, null>;
   smart_folder_counts: Command<"library", { libraryId: string; safeMode: boolean }, Array<SmartFolderCount>>;

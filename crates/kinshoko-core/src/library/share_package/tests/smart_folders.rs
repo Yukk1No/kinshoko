@@ -127,7 +127,13 @@ fn a_round_trip_keeps_conditions_with_the_receivers_ids() {
         exact: true,
     };
     let parent = library
-        .create_smart_folder("人物", None, parent_input, catalog.inspect().unwrap())
+        .create_smart_folder(
+            "人物",
+            None,
+            Some(&folder),
+            parent_input,
+            catalog.inspect().unwrap(),
+        )
         .unwrap();
     let child_input = SearchInput {
         conditions: vec![one(vec![TermInput::Collected {
@@ -141,6 +147,7 @@ fn a_round_trip_keeps_conditions_with_the_receivers_ids() {
         .create_smart_folder(
             "最近",
             Some(&parent),
+            None,
             child_input.clone(),
             catalog.inspect().unwrap(),
         )
@@ -205,6 +212,8 @@ fn a_round_trip_keeps_conditions_with_the_receivers_ids() {
     let folder_copy = restored.image(&detail.cards[0].id).unwrap().folders[0]
         .id
         .clone();
+    assert_ne!(folder_copy, folder);
+    assert_eq!(parent_copy.folder_id.as_ref(), Some(&folder_copy));
     let expected = SearchInput {
         conditions: vec![
             one(vec![TermInput::Tag {
@@ -255,7 +264,7 @@ fn smart_folders_that_use_left_out_notes_or_links_stay_out() {
             exact: false,
         };
         library
-            .create_smart_folder(name, parent, input, catalog.inspect().unwrap())
+            .create_smart_folder(name, parent, None, input, catalog.inspect().unwrap())
             .unwrap()
     };
     let text = create(
@@ -361,6 +370,7 @@ fn a_version_without_smart_folders_skips_the_section() {
         .create_smart_folder(
             "全部",
             None,
+            None,
             SearchInput::default(),
             catalog.inspect().unwrap(),
         )
@@ -422,6 +432,7 @@ fn a_corrected_mapping_counts_before_it_is_written_back() {
     library
         .create_smart_folder(
             "黑",
+            None,
             None,
             SearchInput {
                 conditions: vec![one(vec![TermInput::Tag {

@@ -175,7 +175,7 @@ impl Source<'_, '_> {
             // Reorder this source's untouched siblings in their existing slots.
             // User-arranged siblings and rows from other sources stay in place.
             let mut current: Vec<String> = self.tx.prepare_cached(
-                "SELECT id FROM smart_folder WHERE parent_id IS ?1 AND deleted_at IS NULL ORDER BY ord,id"
+                "SELECT id FROM smart_folder WHERE parent_id IS ?1 AND folder_id IS NULL AND deleted_at IS NULL ORDER BY ord,id"
             )?.query_map([parent], |row| row.get(0))?.collect::<Result<_, _>>()?;
             let managed: BTreeSet<_> = ids.iter().collect();
             let mut desired = ids.iter();
@@ -195,7 +195,7 @@ impl Source<'_, '_> {
 }
 
 fn next_ord(tx: &Transaction, parent: Option<&str>) -> Result<i64, Error> {
-    Ok(tx.query_row("SELECT coalesce(max(ord)+1,0) FROM smart_folder WHERE parent_id IS ?1 AND deleted_at IS NULL", [parent], |row| row.get(0))?)
+    Ok(tx.query_row("SELECT coalesce(max(ord)+1,0) FROM smart_folder WHERE parent_id IS ?1 AND folder_id IS NULL AND deleted_at IS NULL", [parent], |row| row.get(0))?)
 }
 
 fn would_cycle(tx: &Transaction, id: &str, parent: &str) -> Result<bool, Error> {

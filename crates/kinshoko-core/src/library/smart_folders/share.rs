@@ -15,6 +15,7 @@ pub(in crate::library) struct StoredSmartFolder {
     pub id: String,
     pub name: String,
     pub parent_id: Option<String>,
+    pub folder_id: Option<String>,
     pub ord: u32,
     pub query: SearchInput,
 }
@@ -30,7 +31,7 @@ pub(in crate::library) fn references(
 /// Smart folders that are not deleted, without resolving their references.
 pub(in crate::library) fn stored(conn: &Connection) -> Result<Vec<StoredSmartFolder>, Error> {
     let mut stmt = conn.prepare(&format!(
-        "{ACTIVE} SELECT f.id,f.name,f.parent_id,f.ord,f.query FROM smart_folder f
+        "{ACTIVE} SELECT f.id,f.name,f.parent_id,f.ord,f.query,f.folder_id FROM smart_folder f
           JOIN active a ON a.id=f.id ORDER BY f.parent_id,f.ord,f.id"
     ))?;
     let mut rows = stmt.query([])?;
@@ -40,6 +41,7 @@ pub(in crate::library) fn stored(conn: &Connection) -> Result<Vec<StoredSmartFol
             id: row.get(0)?,
             name: row.get(1)?,
             parent_id: row.get(2)?,
+            folder_id: row.get(5)?,
             ord: row.get(3)?,
             query: query::decode(row.get_ref(4)?.as_str().map_err(rusqlite::Error::from)?)?,
         });
@@ -95,7 +97,14 @@ impl Library {
                     continue;
                 };
                 children.sort_by_key(|folder| folder.ord);
-                for (ord, folder) in children.into_iter().enumerate() {
+                let mut positions = HashMap::new();
+                for folder in children {
+                    let location = folder
+                        .folder_id
+                        .as_ref()
+                        .map(|key| folder_ids.get(key).ok_or(Error::UnknownFolder))
+                        .transpose()?;
+                    let ord = positions.entry(location).or_insert(0_i64);
                     let id = uuid::Uuid::now_v7().simple().to_string();
                     let mut search = folder.query;
                     references(&mut search, |kind, reference| {
@@ -109,17 +118,19 @@ impl Library {
                         Ok(())
                     })?;
                     tx.execute(
-                        "INSERT INTO smart_folder(id,name,parent_id,ord,query,created_at)
-                         VALUES (?1,?2,?3,?4,?5,?6)",
+                        "INSERT INTO smart_folder(id,name,parent_id,ord,query,created_at,folder_id)
+                         VALUES (?1,?2,?3,?4,?5,?6,?7)",
                         params![
                             id,
                             valid_name(&folder.name)?,
                             parent,
-                            ord as i64,
+                            *ord,
                             query::encode(search)?,
-                            created_at
+                            created_at,
+                            location
                         ],
                     )?;
+                    *ord += 1;
                     queue.push((Some(folder.id), Some(id)));
                 }
             }

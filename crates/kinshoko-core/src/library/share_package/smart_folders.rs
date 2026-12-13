@@ -34,6 +34,7 @@ struct SharedSmartFolder {
     id: String,
     name: String,
     parent_id: Option<String>,
+    folder_id: Option<String>,
     ord: u32,
     query: SearchInput,
 }
@@ -102,7 +103,7 @@ pub(super) fn export(
 ) -> Result<Option<serde_json::Value>, Error> {
     let all = stored(conn)?;
     let needs = needs(&all);
-    let mut kept: BTreeMap<Option<String>, Vec<StoredSmartFolder>> = BTreeMap::new();
+    let mut kept: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for folder in &all {
         let needs = needs[folder.id.as_str()];
         if (needs.notes && !options.include_notes)
@@ -110,9 +111,9 @@ pub(super) fn export(
         {
             continue;
         }
-        kept.entry(folder.parent_id.clone())
+        kept.entry((folder.parent_id.as_deref(), folder.folder_id.as_deref()))
             .or_default()
-            .push(folder.clone());
+            .push(folder);
     }
     if kept.is_empty() {
         return Ok(None);
@@ -213,6 +214,7 @@ pub(super) fn export(
                 id: folder.id.clone(),
                 name: folder.name.clone(),
                 parent_id: folder.parent_id.clone(),
+                folder_id: folder.folder_id.clone(),
                 ord: ord as u32,
                 query,
             });
@@ -266,6 +268,11 @@ pub(super) fn parse(
         return Err(damaged("smartFolders: 智能文件夹重复"));
     }
     for folder in &section.folders {
+        if let Some(id) = &folder.folder_id
+            && (folder.parent_id.is_some() || !package_folders.contains(id.as_str()))
+        {
+            return Err(damaged("smartFolders: 所在文件夹无效"));
+        }
         if folder.name.trim().is_empty() {
             return Err(damaged("smartFolders: 名称为空"));
         }
@@ -322,6 +329,7 @@ impl SharedSmartFolders {
                     id: folder.id,
                     name: folder.name,
                     parent_id: folder.parent_id,
+                    folder_id: folder.folder_id,
                     ord: folder.ord,
                     query: folder.query,
                 })

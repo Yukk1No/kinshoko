@@ -19,8 +19,9 @@ pub struct SmartFolder {
     pub id: String,
     pub name: String,
     pub parent_id: Option<String>,
+    pub folder_id: Option<String>,
     pub ord: u32,
-    /// Shared tag identities for editing and resolving through the workspace.
+    // Shared tag identities for editing and resolving through the workspace.
     pub query: SearchInput,
     pub invalid_references: Vec<SmartFolderReference>,
 }
@@ -58,11 +59,12 @@ pub struct DeletedSmartFolder {
 // their own tombstones, so undoing the parent cannot resurrect them.
 pub(in crate::library) const ACTIVE: &str = "WITH RECURSIVE active(id) AS (
     SELECT id FROM smart_folder WHERE parent_id IS NULL AND deleted_at IS NULL
+      AND (folder_id IS NULL OR folder_id IN (SELECT id FROM folder))
     UNION ALL
     SELECT f.id FROM smart_folder f JOIN active a ON f.parent_id=a.id WHERE f.deleted_at IS NULL
 )";
 
-const TOUCH: &str = "max(?2, coalesce(edited_at, created_at) + 1)";
+pub(super) const TOUCH: &str = "max(?2, coalesce(edited_at, created_at) + 1)";
 
 impl Library {
     pub fn smart_folders(&self) -> Result<Vec<SmartFolder>, Error> {
@@ -95,8 +97,8 @@ impl Library {
         let mut conn = self.inner.readers.get();
         let tx = conn.transaction()?;
         let mut stmt = tx.prepare(&format!(
-            "{ACTIVE} SELECT f.id,f.name,f.parent_id,f.ord,f.query FROM smart_folder f
-              JOIN active a ON a.id=f.id ORDER BY f.parent_id,f.ord,f.id"
+            "{ACTIVE} SELECT f.id,f.name,f.parent_id,f.ord,f.query,f.folder_id FROM smart_folder f
+              JOIN active a ON a.id=f.id ORDER BY f.parent_id,f.folder_id,f.ord,f.id"
         ))?;
         let mut rows = stmt.query([])?;
         let mut result = Vec::new();
@@ -110,6 +112,7 @@ impl Library {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 parent_id: row.get(2)?,
+                folder_id: row.get(5)?,
                 ord: row.get(3)?,
                 query,
                 invalid_references,
@@ -122,20 +125,22 @@ impl Library {
         &self,
         name: &str,
         parent: Option<&str>,
+        folder: Option<&str>,
         search: SearchInput,
         catalog: CatalogInspection,
     ) -> Result<String, Error> {
         let name = valid_name(name)?;
         let parent = parent.map(str::to_owned);
+        let folder = folder.map(str::to_owned);
         let library_id = self.info().id.clone();
         self.inner.commit(move |tx, effects| {
-            require_parent(tx, parent.as_deref())?;
+            require_location(tx, parent.as_deref(), folder.as_deref())?;
             let (query, tags_changed) = query::save(tx, &library_id, search, &catalog, None)?;
             let id = uuid::Uuid::now_v7().simple().to_string();
-            let ord = siblings(tx, parent.as_deref(), &id)?.len() as i64;
+            let ord = siblings(tx, parent.as_deref(), folder.as_deref(), &id)?.len() as i64;
             tx.execute(
-                "INSERT INTO smart_folder(id,name,parent_id,ord,query,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
-                params![id, name, parent, ord, query, now_ms()],
+                "INSERT INTO smart_folder(id,name,parent_id,ord,query,created_at,folder_id) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                params![id, name, parent, ord, query, now_ms(), folder],
             )?;
             effects.list_stale();
             if tags_changed {
@@ -190,13 +195,15 @@ impl Library {
         &self,
         id: &str,
         parent: Option<&str>,
+        folder: Option<&str>,
         position: u32,
     ) -> Result<(), Error> {
         let id = id.to_owned();
         let parent = parent.map(str::to_owned);
+        let folder = folder.map(str::to_owned);
         self.inner.write(move |tx| {
             require_active(tx, &id)?;
-            require_parent(tx, parent.as_deref())?;
+            require_location(tx, parent.as_deref(), folder.as_deref())?;
             let cycle: bool = tx.query_row(
                 "WITH RECURSIVE ancestors(id) AS (
                     SELECT ?2 UNION ALL SELECT f.parent_id FROM smart_folder f JOIN ancestors a ON a.id=f.id
@@ -206,16 +213,19 @@ impl Library {
             if cycle {
                 return Err(Error::SmartFolderCycle);
             }
-            let old_parent: Option<String> = tx.query_row("SELECT parent_id FROM smart_folder WHERE id=?1", [&id], |row| row.get(0))?;
-            let mut destination = siblings(tx, parent.as_deref(), &id)?;
+            let (old_parent, old_folder): (Option<String>, Option<String>) = tx.query_row(
+                "SELECT parent_id,folder_id FROM smart_folder WHERE id=?1",
+                [&id], |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let mut destination = siblings(tx, parent.as_deref(), folder.as_deref(), &id)?;
             destination.insert((position as usize).min(destination.len()), id.clone());
             tx.execute(
-                &format!("UPDATE smart_folder SET parent_id=?3,edited_at={TOUCH} WHERE id=?1"),
-                params![id, now_ms(), parent],
+                &format!("UPDATE smart_folder SET parent_id=?3,folder_id=?4,edited_at={TOUCH} WHERE id=?1"),
+                params![id, now_ms(), parent, folder],
             )?;
             renumber(tx, &destination)?;
-            if old_parent != parent {
-                renumber(tx, &siblings(tx, old_parent.as_deref(), &id)?)?;
+            if old_parent != parent || old_folder != folder {
+                renumber(tx, &siblings(tx, old_parent.as_deref(), old_folder.as_deref(), &id)?)?;
             }
             Ok(())
         })
@@ -226,11 +236,11 @@ impl Library {
         let library_id = self.info().id.clone();
         self.inner.write(move |tx| {
             require_active(tx, &id)?;
-            let (parent, deleted_at): (Option<String>, i64) = tx.query_row(
-                &format!("UPDATE smart_folder SET deleted_at={TOUCH},edited_at={TOUCH} WHERE id=?1 RETURNING parent_id,deleted_at"),
-                params![id, now_ms()], |row| Ok((row.get(0)?, row.get(1)?)),
+            let (parent, folder, deleted_at): (Option<String>, Option<String>, i64) = tx.query_row(
+                &format!("UPDATE smart_folder SET deleted_at={TOUCH},edited_at={TOUCH} WHERE id=?1 RETURNING parent_id,folder_id,deleted_at"),
+                params![id, now_ms()], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )?;
-            renumber(tx, &siblings(tx, parent.as_deref(), &id)?)?;
+            renumber(tx, &siblings(tx, parent.as_deref(), folder.as_deref(), &id)?)?;
             Ok(DeletedSmartFolder { library_id, id, deleted_at })
         })
     }
@@ -240,16 +250,16 @@ impl Library {
             return Err(Error::SmartFolderUndoStale);
         }
         self.inner.write(move |tx| {
-            let (parent, ord): (Option<String>, u32) = tx
+            let (parent, folder, ord): (Option<String>, Option<String>, u32) = tx
                 .query_row(
-                    "SELECT parent_id,ord FROM smart_folder WHERE id=?1 AND deleted_at=?2",
+                    "SELECT parent_id,folder_id,ord FROM smart_folder WHERE id=?1 AND deleted_at=?2",
                     params![receipt.id, receipt.deleted_at],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .optional()?
                 .ok_or(Error::SmartFolderUndoStale)?;
-            require_parent(tx, parent.as_deref())?;
-            let mut siblings = siblings(tx, parent.as_deref(), &receipt.id)?;
+            require_location(tx, parent.as_deref(), folder.as_deref())?;
+            let mut siblings = siblings(tx, parent.as_deref(), folder.as_deref(), &receipt.id)?;
             siblings.insert((ord as usize).min(siblings.len()), receipt.id.clone());
             tx.execute(
                 "UPDATE smart_folder SET deleted_at=NULL WHERE id=?1",
@@ -260,7 +270,17 @@ impl Library {
     }
 }
 
-fn require_parent(conn: &Connection, id: Option<&str>) -> Result<(), Error> {
+fn require_location(
+    conn: &Connection,
+    id: Option<&str>,
+    folder: Option<&str>,
+) -> Result<(), Error> {
+    if let Some(folder) = folder {
+        if id.is_some() {
+            return Err(Error::UnknownFolder);
+        }
+        return super::folders::ensure_folder(conn, folder);
+    }
     id.map_or(Ok(()), |id| require_active(conn, id))
 }
 
@@ -274,12 +294,17 @@ fn require_active(conn: &Connection, id: &str) -> Result<(), Error> {
     .ok_or(Error::UnknownSmartFolder)
 }
 
-fn siblings(conn: &Connection, parent: Option<&str>, except: &str) -> Result<Vec<String>, Error> {
+fn siblings(
+    conn: &Connection,
+    parent: Option<&str>,
+    folder: Option<&str>,
+    except: &str,
+) -> Result<Vec<String>, Error> {
     let mut stmt = conn.prepare_cached(
-        "SELECT id FROM smart_folder WHERE parent_id IS ?1 AND deleted_at IS NULL AND id<>?2 ORDER BY ord,id",
+        "SELECT id FROM smart_folder WHERE parent_id IS ?1 AND folder_id IS ?2 AND deleted_at IS NULL AND id<>?3 ORDER BY ord,id",
     )?;
     Ok(stmt
-        .query_map(params![parent, except], |row| row.get(0))?
+        .query_map(params![parent, folder, except], |row| row.get(0))?
         .collect::<Result<_, _>>()?)
 }
 

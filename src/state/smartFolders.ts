@@ -44,12 +44,15 @@ export function refreshSmartFolders(libraryId: string) {
 }
 
 /** 平铺的智能文件夹按上级与顺序排成树，形状与文件夹树相同，挪动的计算可以共用（`folderMove.ts`）。 */
-export function smartFolderTree(folders: readonly SmartFolder[], counts?: readonly SmartFolderCount[]): FolderNode[] {
+export function smartFolderTree(
+  folders: readonly SmartFolder[],
+  counts?: readonly SmartFolderCount[],
+  folderId: string | null = null,
+): FolderNode[] {
   const count = new Map(counts?.map((c) => [c.id, c.count]));
-  const known = new Set(folders.map((f) => f.id));
   const under = (parent: string | null): FolderNode[] =>
     folders
-      .filter((f) => (f.parentId !== null && known.has(f.parentId) ? f.parentId : null) === parent)
+      .filter((f) => f.parentId === parent && (parent !== null || f.folderId === folderId))
       .sort((a, b) => a.ord - b.ord)
       .map((f) => ({ id: f.id, name: f.name, count: count.get(f.id) ?? 0, children: under(f.id) }));
   return under(null);

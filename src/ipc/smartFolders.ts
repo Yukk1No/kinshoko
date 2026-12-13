@@ -10,8 +10,13 @@ export const invokeEagleSmartFolderConversion = (libraryId: string, enabled: boo
 export const smartFolderCounts = (libraryId: string, safeMode: boolean) =>
   commands.smartFolders.smartFolderCounts({ libraryId, safeMode });
 
-export const createSmartFolder = (libraryId: string, name: string, parent: string | null, query: SearchInput) =>
-  commands.smartFolders.createSmartFolder({ libraryId, name, parent, query });
+export const createSmartFolder = (
+  libraryId: string,
+  name: string,
+  parent: string | null,
+  query: SearchInput,
+  containingFolderId?: string | null,
+) => commands.smartFolders.createSmartFolder({ libraryId, name, parent, query, containingFolderId });
 
 export const renameSmartFolder = (libraryId: string, folderId: string, name: string) =>
   commands.smartFolders.renameSmartFolder({ libraryId, folderId, name });
@@ -19,8 +24,13 @@ export const renameSmartFolder = (libraryId: string, folderId: string, name: str
 export const updateSmartFolderQuery = (libraryId: string, folderId: string, query: SearchInput) =>
   commands.smartFolders.updateSmartFolderQuery({ libraryId, folderId, query });
 
-export const moveSmartFolder = (libraryId: string, folderId: string, parent: string | null, position: number) =>
-  commands.smartFolders.moveSmartFolder({ libraryId, folderId, parent, position });
+export const moveSmartFolder = (
+  libraryId: string,
+  folderId: string,
+  parent: string | null,
+  position: number,
+  containingFolderId?: string | null,
+) => commands.smartFolders.moveSmartFolder({ libraryId, folderId, parent, position, containingFolderId });
 
 export const deleteSmartFolder = (libraryId: string, folderId: string) =>
   commands.smartFolders.deleteSmartFolder({ libraryId, folderId });
