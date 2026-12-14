@@ -1,5 +1,5 @@
 // 智能文件夹（#1191，docs/design/smart-folders.md 第 5 节）的 App 测试共用的数据与操作步骤。
-// 界面挡在 SMART_FOLDERS_VISIBLE 后：用这里的数据的测试文件各自 `vi.mock("./state/smartFolders")` 打开挡板。
+// 界面挂在 SMART_FOLDERS_VISIBLE 上：用这里的数据的测试文件各自 `vi.mock("./state/smartFolders")` 把它打开，不随开关的默认值变。
 import { expect } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ConditionTree } from "./bindings/ConditionTree";
@@ -8,6 +8,7 @@ import type { SearchInput } from "./bindings/SearchInput";
 import type { SmartFolder } from "./bindings/SmartFolder";
 import type { SmartFolderCount } from "./bindings/SmartFolderCount";
 import type { Term } from "./bindings/Term";
+import type { WorkspaceCard } from "./bindings/WorkspaceCard";
 import { backend, lastQuery } from "./App.folder-directory.fixtures";
 
 export const textQuery = (text: string): SearchInput => ({
@@ -77,12 +78,15 @@ export function smartApp({
   folders = smartFolders,
   countsReply = () => counts,
   eagleReports = [],
+  cards,
 }: {
   folders?: SmartFolder[];
   countsReply?: () => SmartFolderCount[] | Promise<SmartFolderCount[]>;
   eagleReports?: EagleSmartFolderReport[];
+  /** 图片墙读到的卡片；不给时照 `backend()` 的两张。 */
+  cards?: WorkspaceCard[];
 } = {}) {
-  const fake = backend();
+  const fake = backend({ cards });
   let list = folders;
   fake.on("smart_folders", (args) => (args.libraryId === "L1" ? list : []));
   fake.on("convert_eagle_smart_folders", (args) => (args.libraryId === "L1" ? eagleReports : []));

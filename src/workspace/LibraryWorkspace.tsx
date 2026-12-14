@@ -416,6 +416,7 @@ export function LibraryWorkspace({
                   <WallEmptyAction
                     searching={empty}
                     scope={scope}
+                    smartFolder={workspaceScope.kind === "smartFolder"}
                     importControl={importControl}
                     onClearConditions={() => changeSearch((prev) => ({ ...prev, conditions: [] }))}
                   />

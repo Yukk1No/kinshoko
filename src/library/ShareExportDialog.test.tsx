@@ -1,5 +1,5 @@
 // #1194：导出前取消备注或来源链接时，用到它们的智能文件夹这次不带，预览里写明有几个。
-// 智能文件夹在 S7 打开开关前对画师不可见，这行说明也挡在开关后。
+// 这行说明挂在智能文件夹的开关上：开关关着时不显示。
 import { beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { fakeBackend } from "../test/backend";

@@ -9,6 +9,15 @@ import { WorkspacePane } from "./WorkspacePane";
 import { DRAG_IMAGE_SOURCES, DRAG_IMAGES } from "../wall/Wall";
 import { directories, names, props, settle, section, arrow, expanded, inA, loaded } from "./WorkspacePane.fixtures";
 
+/** 目录与智能文件夹的读取（含 Eagle 转换报告）：这些用例只看整理命令。 */
+const READS = new Set([
+  "workspace_directories",
+  "safe_mode",
+  "smart_folders",
+  "smart_folder_counts",
+  "convert_eagle_smart_folders",
+]);
+
 it("顶部“全部图片”带各库合计；每个图库一行：名称、张数，路径只在悬停提示里（方案 D）", async () => {
   await loaded();
   expect(screen.getByRole("button", { name: "全部图片（6 张）" })).toBeTruthy();
@@ -43,7 +52,7 @@ it("选中某库内的范围时只展开该库，选“全部图片”时全部�
 
 it("拖动图片悬停在折起的图库上约 0.6 秒自动展开，离开或放下后恢复折起", async () => {
   const fake = fakeBackend.typed({ workspace_directories: directories, edit: [] });
-  const calls = () => fake.calls().filter((call) => call.command !== "workspace_directories");
+  const calls = () => fake.calls().filter((call) => !READS.has(call.command));
   await loaded();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const data: Record<string, string> = {
@@ -121,7 +130,7 @@ it("每个已连接图库的目录都可以直接整理，请求带上该图库�
     rename_folder: null,
     move_folder: null,
   });
-  const calls = () => fake.calls().filter((call) => call.command !== "workspace_directories");
+  const calls = () => fake.calls().filter((call) => !READS.has(call.command));
   await loaded();
   // 新建文件夹在图库标题的 ⋯ 里；折起的图库随之展开。
   fireEvent.click(within(section("A")).getByRole("button", { name: "人物参考 的操作" }));
@@ -152,7 +161,7 @@ it("每个已连接图库的目录都可以直接整理，请求带上该图库�
 
 it("新建文件夹放在所选库当前打开的文件夹里", async () => {
   const fake = fakeBackend.typed({ workspace_directories: directories, create_folder: "new" });
-  const calls = () => fake.calls().filter((call) => call.command !== "workspace_directories");
+  const calls = () => fake.calls().filter((call) => !READS.has(call.command));
   await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "folderTree", id: "A-root" })} />));
   for (const id of ["A", "B"]) {
     fireEvent.click(within(section(id)).getByRole("button", { name: `${names[id]} 的操作` }));
@@ -191,7 +200,7 @@ it("每库为独立根展示完整目录，选文件夹总是连同子文件夹�
 
 it("把图拖进任一图库的文件夹，放入的是这张图在那个图库里的来源（#112）", async () => {
   const fake = fakeBackend.typed({ workspace_directories: directories, edit: [] });
-  const calls = () => fake.calls().filter((call) => call.command !== "workspace_directories");
+  const calls = () => fake.calls().filter((call) => !READS.has(call.command));
   await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "all" })} />));
   const data: Record<string, string> = {
     [DRAG_IMAGES]: JSON.stringify(["card-1", "card-2"]),

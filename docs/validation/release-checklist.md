@@ -31,6 +31,7 @@
 - [ ] 在 GitHub 的分支菜单里从 `main` 新建分支 `release/v<版本号>`（例如 `release/v1.1.0-beta.1`）；维护分支上的补丁版本从 `maint/<主>.<次>` 建（例如从 `maint/1.0` 建 `release/v1.0.1`）。`v1.0.0` 标签里还是以 `integration/v1` 为主干的旧发布工作流，`maint/1.0` 第一次发版前先经 PR 把 `main` 上的 `.github/workflows/` 与 `scripts/release/` 搬过去；`v1.1.0` 起的标签都带新工作流，不需要这一步。`prepare-release` 会在这个分支上改好 `Cargo.toml`、`Cargo.lock`、`package.json`、`package-lock.json` 的版本号，运行摘要里给出开 PR 的链接，PR 的目标是建分支时的来源分支。
 - [ ] 打开这个 PR、等 CI 通过后合并。合并后 `tag-release` 打标签（例如 `v1.1.0-beta.1`）并调用 `release`。带 `-` 的版本建成预发布；预发布不算 `releases/latest`，正式版通道收不到，测试版通道经 `channel-beta` 收到（见下面 `beta-channel` 一条）。维护分支发的补丁版本，发布后把维护分支合回 `main`。
 - [ ] `release` 工作流检查标签与版本一致，构建、静默安装检查（`kinshoko.exe` 与 `DirectML.dll` 都在安装目录），建一个**草稿** Release，附件为安装包、`.sig` 与 `latest.json`，说明文字只有自动生成的变更列表。
+- [ ] 第一个带智能文件夹的版本（测试版、候选版、正式版都算）：发布前在草稿 Release 的说明文字开头加一句“用过这个版本的图库，旧版 Kinshoko 打不开。”（ADR-0022，[智能文件夹](release-checklist-smart-folders.md)）。之后的版本不再写。
 - [ ] 在 GitHub 上发布这个草稿 Release（发布前 updater 看不到它）。
 - [ ] 发布后 Actions 里的 `beta-channel` 工作流成功，`channel-beta` Release 的 `latest.json` 是这个版本（测试版、候选版、正式版都会更新它；比通道里旧的版本只记一条说明、不更新）。`channel-beta` 必须保持预发布、不能标成 latest，不要手动删除。工作流失败时日志第一条错误说明原因（例如这个版本没有 `latest.json`），修好后把这个 Release 转回草稿再发布，工作流会重跑。打标签的提交里必须有 `.github/workflows/beta-channel.yml`（`release` 事件用标签提交里的工作流文件，不看默认分支）。
 - [ ] 装着上一版的电脑上打开 Kinshoko（发布的是测试版或候选版时，“设置 → 更新 → 更新通道”要选测试版；装着测试版的电脑默认就是测试版通道）：主窗口底部提示新版本；“安装并重启”后自动退出、静默安装、重新打开，主窗口底部状态栏的版本号是新版本；钉图位置保留。
@@ -83,4 +84,4 @@
 
 ## 功能逐项
 
-库内钉图、参考组、标签整理、参考组包与本地备份的逐项检查见[功能逐项](release-checklist-features.md)。
+库内钉图、参考组、标签整理、参考组包与本地备份的逐项检查见[功能逐项](release-checklist-features.md)。智能文件夹见[智能文件夹](release-checklist-smart-folders.md)；第一个带智能文件夹的版本，发布说明要写明用过它的图库旧版打不开。

@@ -6,11 +6,11 @@ import { smartFolderCounts, smartFolders } from "../ipc/smartFolders";
 import { isLensChanged } from "../ipc/tagsAndSearch";
 
 /**
- * 智能文件夹在 S7 合入前对画师不可见（docs/design/smart-folders.md 第 9 节）：
- * 侧栏里的智能文件夹、新建与编辑入口、转换报告与导出预览里的说明都挡在这个开关后，挡着时也不读智能文件夹。
- * 测试里用 `vi.mock` 打开。
+ * 智能文件夹的开关（docs/design/smart-folders.md 第 9 节），S7 起打开。侧栏分组、新建与编辑入口、
+ * 转换报告与导出预览里的说明都挂在它上面；关上时界面回到没有智能文件夹的样子，也不读、不转换。
+ * 关着的样子由 `src/App.smart-folders.gate.test.tsx` 用 `vi.mock` 守着。
  */
-export const SMART_FOLDERS_VISIBLE = false;
+export const SMART_FOLDERS_VISIBLE = true;
 
 export const smartFolderCountsKey = (libraryId: string, safeMode: boolean, safeGeneration: number, lang: string) =>
   JSON.stringify([libraryId, safeMode, safeGeneration, lang]);
