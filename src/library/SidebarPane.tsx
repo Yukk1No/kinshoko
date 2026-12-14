@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { NameInput } from "../ui/NameInput";
 import { Name } from "../ui/Name";
 import { useTranslation } from "react-i18next";
@@ -208,7 +208,14 @@ export function SidebarPane({
 
   // Rows join one fluid-hover list in visible (pre-order) order.
   let row = 0;
-  const tree = (nodes: MixedNode[], depth = 0, folding = false, parentId: string | null = null) => (
+  /** `draft`：在这一层末尾新建时的名字框，和新行同一层缩进。 */
+  const tree = (
+    nodes: MixedNode[],
+    depth = 0,
+    folding = false,
+    parentId: string | null = null,
+    draft: ReactNode = null,
+  ) => (
     <ul
       role="group"
       className="sidebar-tree"
@@ -218,6 +225,13 @@ export function SidebarPane({
     >
       {nodes.map((node, i) => {
         const parent = node.children.length > 0;
+        const childDraft =
+          newParent === node.id || smart.draftAt === node.id ? (
+            <>
+              {newParent === node.id && newInput}
+              {smart.draftAt === node.id && smart.newInput}
+            </>
+          ) : null;
         // 要在这一支里新建文件夹时，沿路折起的先展开，名字输入框才看得见。
         const fold =
           parent &&
@@ -378,16 +392,17 @@ export function SidebarPane({
                 </ContextMenu.Root>
               </FluidRow>
             )}
-            {(parent || newParent === node.id || smart.draftAt === node.id) && (
-              <>
-                {parent && (!fold || closing.has(node.id)) && tree(node.children, depth + 1, fold, node.id)}
-                {newParent === node.id && newInput}
-                {smart.draftAt === node.id && smart.newInput}
-              </>
-            )}
+            {(parent || childDraft) &&
+              (!fold || closing.has(node.id)) &&
+              tree(node.children, depth + 1, fold, node.id, childDraft)}
           </li>
         );
       })}
+      {draft && (
+        <li role="none" style={{ "--i": Math.min(nodes.length, 14) } as CSSProperties}>
+          {draft}
+        </li>
+      )}
     </ul>
   );
 

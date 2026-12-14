@@ -123,13 +123,13 @@ describe("存为智能文件夹", () => {
     await openL1();
     fireEvent.click(within(await smartNav()).getByRole("button", { name: "人物（1 张）" }));
     await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ scope: { kind: "folderTree", id: "P" } }));
-    // 名字框出现在“人物”里。
+    // 名字框出现在“人物”下面那一层。
     await type("手");
     await waitFor(() => expect(boxConditions(fake)).toHaveLength(1));
     fireEvent.click(await saveMenu());
     fireEvent.click(await screen.findByRole("menuitem", { name: "存为智能文件夹" }));
     const field = await screen.findByRole("textbox", { name: "智能文件夹名称" });
-    expect(field.closest("li")?.getAttribute("aria-label")).toBe("人物");
+    expect(field.closest("ul")?.closest("li")?.getAttribute("aria-label")).toBe("人物");
     fake.setFolders([...smartFolders, smartFolder("SF9", "人物的手", null, 0, textQuery("手"), "P")]);
     fireEvent.change(field, { target: { value: "人物的手" } });
     fireEvent.keyDown(field, { key: "Enter" });
