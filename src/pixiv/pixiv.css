@@ -32,8 +32,8 @@
     --pw-bottom: calc(12px + 40px + 8px + 40px + 12px);
   }
 }
-/* 没登录的空页上单独的打标圆钮：居中的说明底下多留它的高度，矮窗口里滚到底也不被盖住。 */
-.pw-main:has(> .pw-tagging) > .k-empty {
+/* 没登录的空页上单独的打标圆钮：主区底下多留它的高度，居中的说明不压到它上面。 */
+.pw-main:has(> .pw-tagging) {
   padding-bottom: calc(20px + 40px + 12px);
 }
 
