@@ -27,6 +27,7 @@ function nextCount(key: string, id: string, signal: AbortSignal): Promise<number
  */
 export function useMoveCount(countsKey: string) {
   const waiting = useRef<AbortController | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 张数换了一种（安全模式、语言）时作废之前的等待，卸下时也一样
   useEffect(() => () => waiting.current?.abort(), [countsKey]);
   const cancel = () => waiting.current?.abort();
   /** 挪动已答应、张数已重读之后调用：新的张数和挪动前的 `before` 不同时调 `changed`。 */
