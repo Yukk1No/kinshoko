@@ -30,6 +30,8 @@ type PendingJump = {
   cardId: string;
   scope: string;
   search: string;
+  /** 定位时墙上是查找结果（要等条件解析成树）；为假时墙上没有查找条件。 */
+  searched: boolean;
   /** 安全模式开关和它挡到哪一级。 */
   lens: string;
   /** 墙记位置用的存储项、跳转前的值、跳转时写进去的值；返回查找时为空（查找结果不记位置）。 */
@@ -40,7 +42,7 @@ type PendingJump = {
  * 详情面板点一个文件夹（#519）：浏览范围换到那个图库的那个文件夹，清掉查找条件、离开查看器，这张图仍选中。
  * 定位沿用图片墙记住滚动位置的做法：换范围前先把这张图记成那个范围的位置。
  * 点作者、角色、作品（Q94）：到全部图片按这个标签查找，同样离开查看器、这张图仍选中；查找结果不记位置，
- * 定位与“返回查找”同一条路。
+ * 定位与“返回查找”同一条路。跳过去以后给一条带“返回”的轻提示，回到原来的范围（如智能文件夹）和查找。
  */
 export function useFolderJump({
   workspaceScope,
@@ -128,7 +130,14 @@ export function useFolderJump({
     setWorkspaceScope(from);
     invalidate({ kind: "scopeChanged" });
     setSelected(leafSelection(new Set([cardId])));
-    setTarget({ cardId, scope: JSON.stringify(from), search: JSON.stringify(before), lens, memory: null });
+    setTarget({
+      cardId,
+      scope: JSON.stringify(from),
+      search: JSON.stringify(before),
+      searched: before.conditions.length > 0,
+      lens,
+      memory: null,
+    });
   };
   const vocabularyKey = keep.vocabularyKey;
   const offerReturn = useSearchReturn(
@@ -169,7 +178,14 @@ export function useFolderJump({
     // 放在上面的失效之后：它们会清掉选择。
     setSelected(leafSelection(new Set([card.id])));
     const memory = { key, previous, written };
-    setTarget({ cardId: card.id, scope: JSON.stringify(next), search: JSON.stringify(cleared), lens, memory });
+    setTarget({
+      cardId: card.id,
+      scope: JSON.stringify(next),
+      search: JSON.stringify(cleared),
+      searched: false,
+      lens,
+      memory,
+    });
     // 从别的页面跳过来的不给返回：原来那一页回不去。
     // 条件还没解析出来时不给返回：拿不出对得上的结果。
     if (adopt && section === "browse")
@@ -192,7 +208,10 @@ export function useFolderJump({
     abandon();
     // 已经在全部图片里查这个标签：不重新查，但照样选中并定位这张图（查看器里看的可能是一摞里的某一页，
     // 也可能是从来源按钮打开的另一张）。
-    if (section !== "browse" || JSON.stringify([workspaceScope, search]) !== JSON.stringify([next, wanted])) {
+    const moving = section !== "browse" || JSON.stringify([workspaceScope, search]) !== JSON.stringify([next, wanted]);
+    // 原来没有查找条件（比如在智能文件夹里）：返回时没有要放回的树。
+    const adopt = search.conditions.length > 0 ? keep.hold() : () => {};
+    if (moving) {
       changeSearch(wanted);
       setWorkspaceScope(next);
       invalidate({ kind: "scopeChanged" });
@@ -201,7 +220,21 @@ export function useFolderJump({
     }
     // 放在上面的失效之后：它们会清掉选择。
     setSelected(leafSelection(new Set([card.id])));
-    setTarget({ cardId: card.id, scope: JSON.stringify(next), search: JSON.stringify(wanted), lens, memory: null });
+    setTarget({
+      cardId: card.id,
+      scope: JSON.stringify(next),
+      search: JSON.stringify(wanted),
+      searched: true,
+      lens,
+      memory: null,
+    });
+    // 和点文件夹一样：从别的页面跳过来、原来的条件还没解析出来时不给返回。
+    if (moving && adopt && section === "browse")
+      offerReturn(
+        { search, scope: workspaceScope, cardId: card.id, adopt },
+        { workspaceScope: next, search: wanted, lens, vocabularyKey, section, hidden, status },
+        "tag",
+      );
   };
 
   const local = workspaceScope.kind === "library" ? workspaceScope.scope : null;
@@ -219,7 +252,7 @@ export function useFolderJump({
     // 查找结果里定位（返回查找、点标签查找）：要等条件按现在的查找解析成树，墙上才是查找结果；在那之前墙按
     // 旧条件读到的结果里没有这张图，不算没找到。
     reveal:
-      target && !stale && (target.memory ? keep.tree.conditions.length === 0 : keep.current) ? target.cardId : null,
+      target && !stale && (target.searched ? keep.current : keep.tree.conditions.length === 0) ? target.cardId : null,
     cancel: abandon,
     revealed: (found: boolean | null) => {
       if (!target) return;

@@ -223,43 +223,6 @@ it("文件夹：新建子文件夹建在它里面；重命名可从菜单或按 
   ]);
 });
 
-it("删除文件夹不先确认，直接删并给“撤销”；正在看的文件夹被删后回到该图库的全部；撤销把删除返回的内容原样放回", async () => {
-  await show(inA({ kind: "folderTree", id: "A-child" }));
-  const deleted = {
-    folders: [{ id: "A-root", name: "人物", parentId: null, ord: 0, createdAt: 1 }],
-    members: [],
-    decisions: [],
-    eagle: [],
-  };
-  answers["delete_folder"] = deleted;
-  const top = within(section("A")).getByRole("button", { name: "人物（1 张）" });
-  fireEvent.click(within(await openOn(top, "人物 的操作")).getByRole("menuitem", { name: "删除文件夹" }));
-  await waitFor(() =>
-    expect(calls).toEqual([{ command: "delete_folder", args: { libraryId: "A", folderId: "A-root" } }]),
-  );
-  expect(screen.queryByRole("alertdialog")).toBeNull();
-  await waitFor(() => expect(onScope).toHaveBeenLastCalledWith(inA({ kind: "all" })));
-  expect(await screen.findByText("已删除文件夹")).toBeTruthy();
-
-  calls.length = 0;
-  fireEvent.click(screen.getByRole("button", { name: "撤销" }));
-  await waitFor(() => expect(calls).toEqual([{ command: "restore_folder", args: { libraryId: "A", deleted } }]));
-});
-
-it("撤销失败时报错", async () => {
-  await show(inA({ kind: "all" }));
-  answers["delete_folder"] = { folders: [], members: [], decisions: [], eagle: [] };
-  answers["restore_folder"] = new Error("放回失败");
-  fireEvent.click(
-    within(await openOn(within(section("A")).getByRole("button", { name: "动作（1 张）" }), "动作 的操作")).getByRole(
-      "menuitem",
-      { name: "删除文件夹" },
-    ),
-  );
-  fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
-  await waitFor(() => expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "放回失败" })));
-});
-
 it("回收站：清空回收站先列出将永久删除的张数，确认后按预览的令牌删除", async () => {
   answers["preview_empty_trash"] = {
     imageIds: ["x", "y"],

@@ -34,7 +34,7 @@ export default {
     revertOption: "{{rating}}，改回自动",
   },
   file: {
-    collectedAt: "收集于 {{at}}",
+    collectedAt: "{{at}} 收进",
     newVersion: "新版本：Eagle 中这张图的内容变了，旧版本仍保留在图库里",
     oldVersion: "旧版本：Eagle 中这张图的内容后来变了，新版本另存为一张图",
   },

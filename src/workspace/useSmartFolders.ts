@@ -32,6 +32,8 @@ export type SmartFolderActions = {
   /** 侧栏图库菜单的“新建智能文件夹”：只把光标放进查找框。 */
   startNew: (libraryId: string) => void;
   open: (libraryId: string, id: string) => void;
+  /** 撤销删除后回到刚才看的那个：和 `open` 不同，查找框照旧（删掉前在它里面查的还在）。 */
+  back: (libraryId: string, id: string) => void;
   /** 右键“编辑条件”：条件放进查找框，墙上看它所在的那一层。 */
   edit: (folder: SmartFolder, libraryId: string) => void;
   /** 刚存好的智能文件夹：侧栏展开到它、滚到它那一行，之后调 `revealed`。 */
@@ -255,6 +257,10 @@ export function useSmartFolders({
   };
   const actions: SmartFolderActions = {
     open,
+    back: (libraryId, id) => {
+      session.current += 1;
+      go({ kind: "smartFolder", libraryId, id });
+    },
     safe,
     draft,
     finishDraft,

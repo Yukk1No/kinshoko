@@ -146,6 +146,7 @@ export function MenuPopup({
   debugOverlay = true,
   className = "",
   label,
+  finalFocus,
 }: {
   children: ReactNode;
   width?: number;
@@ -158,6 +159,8 @@ export function MenuPopup({
   debugOverlay?: boolean;
   className?: string;
   label?: string;
+  /** 关上后焦点去哪里（Base UI 的 `finalFocus`）；缺省交回触发器。 */
+  finalFocus?: ComponentProps<typeof BaseMenu.Popup>["finalFocus"];
 }) {
   const cascade = useRootCascade();
   return (
@@ -177,6 +180,7 @@ export function MenuPopup({
             style={width ? { width } : undefined}
             label={label}
             onContextMenu={onContextMenu}
+            finalFocus={finalFocus}
           >
             {children}
           </Level>
@@ -279,6 +283,7 @@ export function MenuSubmenu({
   meta,
   width,
   popupLabel,
+  finalFocus,
 }: {
   icon?: ReactNode;
   label: ReactNode;
@@ -287,6 +292,8 @@ export function MenuSubmenu({
   meta?: ReactNode;
   width?: number;
   popupLabel?: string;
+  /** 子菜单关上后焦点去哪里，同 MenuPopup。 */
+  finalFocus?: ComponentProps<typeof BaseMenu.Popup>["finalFocus"];
 }) {
   const row = useRow("folder");
   const parent = row.cascade!;
@@ -327,6 +334,7 @@ export function MenuSubmenu({
               title={title}
               label={popupLabel}
               style={width ? { width } : undefined}
+              finalFocus={finalFocus}
             >
               {children}
             </Level>

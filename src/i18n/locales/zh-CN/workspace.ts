@@ -3,6 +3,9 @@ export default {
   openFailed: "无法打开这张参考图：{{error}}",
   searchCleared: "已清掉查找条件",
   backToSearch: "返回查找",
+  /** 详情面板点作者、角色、作品后的轻提示：到了全部图片，“返回”回到原来的范围和查找。 */
+  movedToAll: "已转到全部图片",
+  goBack: "返回",
   folderMissing: "无法定位这张图：它已不在这个文件夹里",
   expandPane: "展开侧栏",
   collapsePane: "收起侧栏",
