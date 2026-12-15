@@ -231,9 +231,9 @@ it("回收站：清空回收站先列出将永久删除的张数，确认后按�
     token: "t",
   };
   await show(inA({ kind: "all" }));
-  const trash = screen.getByRole("button", { name: "回收站（人物参考，2 张）" });
+  const trash = screen.getByRole("button", { name: "回收站（2 张）" });
   // 同一行既有悬停提示又有右键菜单：提示包在右键菜单的触发器外面。
-  expect(await tipText(trash)).toBe("人物参考");
+  expect(await tipText(trash)).toBe("回收站");
   const menu = await openOn(trash, "回收站的操作");
   expect(rows(menu)).toEqual(["清空回收站…"]);
   expect(within(menu).getByRole("menuitem").className).toContain("is-danger");
@@ -257,7 +257,7 @@ it.each(["safe mode", "library", "close window"])("retires an open trash preview
   const view = await show(scope, forest(), { safeMode: false });
   const pending = Promise.withResolvers<{ imageIds: string[]; groups: []; token: string }>();
   answers["preview_empty_trash"] = pending.promise;
-  const menu = await openOn(screen.getByRole("button", { name: "回收站（人物参考，2 张）" }), "回收站的操作");
+  const menu = await openOn(screen.getByRole("button", { name: "回收站（2 张）" }), "回收站的操作");
   fireEvent.click(within(menu).getByRole("menuitem"));
   const dialog = await screen.findByRole("alertdialog");
   if (change === "safe mode") {
@@ -288,7 +288,7 @@ it.each([
   const refreshed = Promise.withResolvers<typeof preview>();
   answers.preview_empty_trash = response.promise;
   const view = await show(inA({ kind: "all" }));
-  const trash = screen.getByRole("button", { name: "回收站（人物参考，2 张）" });
+  const trash = screen.getByRole("button", { name: "回收站（2 张）" });
   const menu = await openOn(trash, "回收站的操作");
   fireEvent.click(within(menu).getByRole("menuitem"));
   const dialog = await screen.findByRole("alertdialog");
@@ -304,7 +304,7 @@ it.each([
   else {
     view.backend.on("workspace_directories", next);
     await act(() => emit("workspace-changed", next.status));
-    await waitFor(() => expect(trash.getAttribute("aria-label")).toBe("回收站（人物参考，1 张）"));
+    await waitFor(() => expect(trash.getAttribute("aria-label")).toBe("回收站（1 张）"));
   }
   expect(screen.queryByRole("alertdialog")).toBe(dialog);
   const confirm = within(dialog).getByRole("button", { name: "清空回收站" });
@@ -327,7 +327,7 @@ it.each(["error", "stale"])(
     answers.preview_empty_trash = preview;
     answers.permanent_delete = write.promise;
     const view = await show(inA({ kind: "all" }));
-    const menu = await openOn(screen.getByRole("button", { name: "回收站（人物参考，2 张）" }), "回收站的操作");
+    const menu = await openOn(screen.getByRole("button", { name: "回收站（2 张）" }), "回收站的操作");
     fireEvent.click(within(menu).getByRole("menuitem"));
     const dialog = await screen.findByRole("alertdialog");
     const confirm = within(dialog).getByRole("button", { name: "清空回收站" });
@@ -357,12 +357,11 @@ it.each(["error", "stale"])(
   },
 );
 
-it("回收站：空的回收站不能清空；“全部图片”下按图库各给一项", async () => {
+it("回收站：“全部图片”下只有一项清空操作", async () => {
   const value = forest();
   value.providers[1].sidebar!.trash = 0;
   await show({ kind: "all" }, value);
-  const menu = await openOn(screen.getByRole("button", { name: "回收站（全部图库，2 张）" }), "回收站的操作");
-  expect(rows(menu)).toEqual(["清空「人物参考」的回收站…", "清空「风景参考」的回收站…"]);
-  expect(enabled(menu, "清空「人物参考」的回收站…")).toBe(true);
-  expect(enabled(menu, "清空「风景参考」的回收站…")).toBe(false);
+  const menu = await openOn(screen.getByRole("button", { name: "回收站（2 张）" }), "回收站的操作");
+  expect(rows(menu)).toEqual(["清空回收站…"]);
+  expect(enabled(menu, "清空回收站…")).toBe(true);
 });

@@ -1,13 +1,11 @@
+import { isTrashScope } from "../library/trashScope";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useIndicatorSlide } from "./useIndicatorSlide";
-import { Name } from "../ui/Name";
-import { Images, Trash } from "kubai-icons-react/line";
+import { Images } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { FluidList, FluidRow } from "../ui/FluidList";
-import { MenuItem } from "../ui/Menu";
-import { PermanentDeleteConfirm } from "./SelectionPanel";
+import { TrashControls } from "./TrashControls";
 import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
-import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
 import { errorText } from "../ipc/commandError";
 import { isLensChanged, revealLibrary, unregisterLibrary } from "../ipc";
 import {
@@ -21,10 +19,9 @@ import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { ProviderSection } from "./WorkspaceProviderSection";
 import { useSmartFolderName } from "./smartFolderTree";
-import { folderPath, TrashRow } from "./WorkspacePaneRows";
+import { folderPath } from "./WorkspacePaneRows";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { useToast } from "../ui/Toast";
-import { Tip } from "../ui/Tip";
 import { offerUndoRemoval } from "./undoRemoval";
 import { ShareExportDialog } from "./ShareExportDialog";
 // 来源整理拆到 WorkspaceSources.tsx；从这里导入的调用方照旧可用。
@@ -37,7 +34,7 @@ export const SPRING_OPEN_MS = 600;
  * 侧栏（方案 D，#113；design/ui-system/window-frame-and-sidebar.md 侧栏布局）：顶部固定“全部图片”与跨库合计；中间是
  * Finder 式的图库分组，选中哪个图库内的范围就只展开哪个，选“全部图片”时全部折起，箭头可临时多展开；
  * 拖动图片或文件夹悬停在折起的图库上约 0.6 秒自动展开，放下或离开后恢复。每个已连接图库的目录都能
- * 直接整理（ADR-0008）；未连接的图库只占一行并可就地重新连接。底部固定跟随所选图库的回收站。
+ * 直接整理（ADR-0008）；未连接的图库只占一行并可就地重新连接。底部固定全局回收站。
  */
 export function WorkspacePane({
   status,
@@ -98,7 +95,7 @@ export function WorkspacePane({
 
   // 展开规则：选中某库内的范围时只展开该库，选“全部图片”时全部折起；所选图库变了才重置，
   // 期间点箭头的临时展开保留。在渲染中比较而不用 effect，换库的这一帧就不闪出旧的展开。
-  const selectedLibrary = "libraryId" in scope ? scope.libraryId : null;
+  const selectedLibrary = !isTrashScope(scope) && "libraryId" in scope ? scope.libraryId : null;
   const [opened, setOpened] = useState(() => ({
     for: selectedLibrary,
     ids: new Set(selectedLibrary ? [selectedLibrary] : []),
@@ -144,9 +141,6 @@ export function WorkspacePane({
   const { t } = useTranslation("library");
   const [creatingIn, setCreatingIn] = useState<string | null>(null);
   const [exporting, setExporting] = useState<{ libraryId: string; name: string } | null>(null);
-  const [trashList, setTrashList] = useState(false);
-  /** 正在确认清空回收站的图库。 */
-  const [emptying, setEmptying] = useState<{ libraryId: string; name: string } | null>(null);
   const reveal = (libraryId: string) => {
     revealLibrary(libraryId).catch((e) => onMessage?.(t("scope.revealFailed", { error: errorText(e) })));
   };
@@ -166,18 +160,6 @@ export function WorkspacePane({
       (e) => onError(e),
     );
   };
-  const emptyItem = (p: WorkspaceDirectory, label: string) => (
-    <MenuItem
-      key={p.registration.library.id}
-      icon={<Trash size={14} trigger="parent" strokeWidth={1.75} />}
-      danger
-      disabled={!p.sidebar || p.sidebar.trash === 0}
-      onClick={() => setEmptying({ libraryId: p.registration.library.id, name: p.registration.library.name })}
-    >
-      {label}
-    </MenuItem>
-  );
-
   // A changed safety/provider generation hides old controls before a new delivery can complete.
   const forest = loaded?.generation === generation ? loaded.forest : null;
   const providers = forest
@@ -190,8 +172,9 @@ export function WorkspacePane({
   const local = scope.kind === "library" ? scope.scope : null;
   const isFolder = local?.kind === "folder" || local?.kind === "folderTree";
   const path = isFolder && selected?.sidebar ? folderPath(selected.sidebar.folders, local.id) : null;
-  const range =
-    scope.kind === "all"
+  const range = isTrashScope(scope)
+    ? t("scope.trash")
+    : scope.kind === "all"
       ? t("scope.allLibraries")
       : selected
         ? t("scope.path", {
@@ -202,18 +185,14 @@ export function WorkspacePane({
                 ? (smartName ?? t("scope.loadingFolders"))
                 : isFolder
                   ? (path?.join(" / ") ?? (forest ? t("scope.folderGone") : t("scope.loadingFolders")))
-                  : local?.kind === "trash"
-                    ? t("scope.trash")
-                    : local?.kind === "unassigned"
-                      ? t("scope.unassigned")
-                      : t("scope.allImages"),
+                  : local?.kind === "unassigned"
+                    ? t("scope.unassigned")
+                    : t("scope.allImages"),
           })
         : forest
           ? t("scope.libraryGone")
           : t("scope.loadingLibraries");
   const total = forest ? connected.reduce((sum, p) => sum + (p.sidebar?.all ?? 0), 0) : undefined;
-  const trashTotal = forest ? connected.reduce((sum, p) => sum + (p.sidebar?.trash ?? 0), 0) : undefined;
-  const trashOf = (id: string): WorkspaceScope => ({ kind: "library", libraryId: id, scope: { kind: "trash" } });
 
   const springHandlers = (id: string, closed: boolean) => ({
     onDragEnter: (e: DragEvent) => {
@@ -294,79 +273,17 @@ export function WorkspacePane({
         })}
         {children}
       </div>
-      <div className="side-foot">
-        {scope.kind !== "all" ? (
-          selected && (
-            <TrashRow
-              label={selected.registration.library.name}
-              count={selected.sidebar?.trash}
-              current={scope.kind === "library" && scope.scope.kind === "trash"}
-              disabled={!selected.sidebar}
-              onClick={() => onScope(trashOf(selected.registration.library.id))}
-              menu={emptyItem(selected, t("trash.empty"))}
-            />
-          )
-        ) : (
-          <>
-            <TrashRow
-              label={t("trash.allLibraries")}
-              count={trashTotal}
-              disabled={connected.length === 0}
-              expanded={connected.length > 1 ? trashList : undefined}
-              onClick={() =>
-                connected.length === 1
-                  ? onScope(trashOf(connected[0].registration.library.id))
-                  : setTrashList((open) => !open)
-              }
-              menu={connected.map((p) =>
-                emptyItem(
-                  p,
-                  connected.length === 1 ? t("trash.empty") : t("trash.emptyOf", { name: p.registration.library.name }),
-                ),
-              )}
-            />
-            {trashList && connected.length > 1 && (
-              <div role="group" aria-label={t("trash.perLibrary")} className="trash-groups">
-                <FluidList>
-                  {connected.map((p, index) => (
-                    <FluidRow key={p.registration.library.id} index={index}>
-                      <Tip label={p.registration.library.root} align="start">
-                        <button
-                          type="button"
-                          className="sidebar-item k-row trash-group-row"
-                          aria-label={t("trash.libraryCount", {
-                            name: p.registration.library.name,
-                            count: p.sidebar?.trash ?? 0,
-                          })}
-                          onClick={() => onScope(trashOf(p.registration.library.id))}
-                        >
-                          <Name className="sidebar-label k-label">{p.registration.library.name}</Name>
-                          <span className="sidebar-count k-label">{p.sidebar?.trash ?? 0}</span>
-                        </button>
-                      </Tip>
-                    </FluidRow>
-                  ))}
-                </FluidList>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-      {emptying && (
-        <PermanentDeleteConfirm
-          libraryId={emptying.libraryId}
-          ids={[]}
-          safeMode={safeMode}
-          emptyTrash={{
-            libraryName: emptying.name,
-            view: JSON.stringify([generation, selectedLibrary]),
-            revision: JSON.stringify([status?.revision, forest?.status.revision]),
-          }}
-          onDone={() => setEmptying(null)}
-          onCancel={() => setEmptying(null)}
-          onError={(message) => onMessage?.(message)}
-        />
-      )}
+      <TrashControls
+        connected={connected}
+        offline={providers.filter((p) => p.registration.unavailable).length}
+        scope={scope}
+        onScope={onScope}
+        safeMode={safeMode}
+        generation={generation}
+        revision={JSON.stringify([status?.revision, forest?.status.revision])}
+        onMessage={onMessage}
+        loaded={!!forest}
+      />
       {exporting && (
         <ShareExportDialog
           libraryId={exporting.libraryId}

@@ -54,7 +54,7 @@ describe("整理", () => {
     render(<App />);
     expect(await screen.findByRole("button", { name: "工作参考（2 张）" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "全部图片（2 张）" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "回收站（全部图库，1 张）" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "回收站（1 张）" })).toBeTruthy();
     await expandLibrary();
     const nav = await screen.findByRole("navigation", { name: "工作参考的目录" });
     await waitFor(() => expect(nav.textContent).toContain("发型"));
@@ -66,11 +66,11 @@ describe("整理", () => {
         query: { scope: { scope: { kind: "folderTree", id: "F2" } } },
       }),
     );
-    // 选中了这个图库的文件夹：回收站是它的。
-    fireEvent.click(screen.getByRole("button", { name: "回收站（工作参考，1 张）" }));
+    // 从文件夹也直接进入全局回收站。
+    fireEvent.click(screen.getByRole("button", { name: "回收站（1 张）" }));
     await waitFor(() =>
       expect(sent("workspace_browse").at(-1)).toMatchObject({
-        query: { scope: { scope: { kind: "trash" } } },
+        query: { scope: { kind: "trash" } },
       }),
     );
   });
@@ -122,8 +122,8 @@ describe("整理", () => {
     await waitFor(() => expect(selectionPanel()).toBeNull());
     await waitFor(() => expect(selectionBar()).toBeNull());
 
-    // 只有一个图库：“全部图片”下的回收站直接打开它。
-    fireEvent.click(screen.getByRole("button", { name: "回收站（全部图库，1 张）" }));
+    // 只有一个图库也使用全局入口。
+    fireEvent.click(screen.getByRole("button", { name: "回收站（1 张）" }));
     await waitFor(() => expect(card("a")).toBeTruthy());
     fireEvent.keyDown(card("a"), { key: " " });
     expect(selectionBar()).toBeNull();
@@ -236,8 +236,8 @@ describe("整理", () => {
     render(<App />);
     await screen.findAllByRole("img");
     // 目录与图片独立载入，先确认该库的目标控件实际就绪。
-    // 回收站固定在侧栏底部（#98），跟随所选图库（#113）。
-    const trash = await screen.findByRole("button", { name: "回收站（全部图库，1 张）" });
+    // 回收站固定在侧栏底部（#98）。
+    const trash = await screen.findByRole("button", { name: "回收站（1 张）" });
     expect(trash).toHaveProperty("disabled", false);
     fireEvent.click(trash);
     await waitFor(() => expect(card("a")).toBeTruthy());
@@ -276,7 +276,7 @@ describe("整理", () => {
     });
     render(<App />);
     await screen.findAllByRole("img");
-    fireEvent.click(await screen.findByRole("button", { name: "回收站（全部图库，1 张）" }));
+    fireEvent.click(await screen.findByRole("button", { name: "回收站（1 张）" }));
     await waitFor(() => expect(card("a")).toBeTruthy());
     fireEvent.keyDown(card("a"), { key: " " });
     fireEvent.click(await screen.findByRole("button", { name: "收起详情" }));

@@ -93,22 +93,18 @@ export function LibraryMenuItems({
 }
 
 /**
- * 回收站行：选中某库时是该库的回收站，选“全部图片”时是各库合计（ADR-0008）。
+ * 回收站行：始终显示各图库合计（ADR-0008）。
  * 右键菜单（#102 表“侧栏 · 回收站”，#114）：清空回收站，危险项，先确认。
  */
 export function TrashRow({
-  label,
   count,
   current,
-  expanded,
   disabled,
   onClick,
   menu,
 }: {
-  label: string;
   count: number | undefined;
   current?: boolean;
-  expanded?: boolean;
   disabled?: boolean;
   onClick: () => void;
   menu: ReactNode;
@@ -118,18 +114,15 @@ export function TrashRow({
     <FluidList>
       <FluidRow index={0}>
         <ContextMenu.Root>
-          <Tip label={label} align="start">
+          <Tip label={disabled && count !== undefined ? t("noneConnected") : t("title")} align="start">
             <ContextMenu.Trigger
               render={
                 <button
                   type="button"
                   className="sidebar-item k-row"
                   aria-current={current ? "page" : undefined}
-                  aria-expanded={expanded}
                   disabled={disabled}
-                  aria-label={
-                    count === undefined ? t("labelLoading", { library: label }) : t("label", { library: label, count })
-                  }
+                  aria-label={count === undefined ? t("labelLoading") : t("label", { count })}
                   onClick={onClick}
                   data-kubai-trigger
                 />

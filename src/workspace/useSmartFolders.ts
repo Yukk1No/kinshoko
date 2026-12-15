@@ -1,3 +1,4 @@
+import { isTrashScope } from "../library/trashScope";
 import { createContext, useRef, useState, type SetStateAction } from "react";
 import type { SearchInput } from "../bindings/SearchInput";
 import type { SmartFolder } from "../bindings/SmartFolder";
@@ -166,8 +167,7 @@ export function useSmartFolders({
     : (targets.find((t) => t.libraryId === workspaceScope.libraryId) ?? null);
   // 回收站与未归类没有对应的条件，存下来会变成别的范围：这两处不能存。
   const unsaveable =
-    workspaceScope.kind === "library" &&
-    (workspaceScope.scope.kind === "trash" || workspaceScope.scope.kind === "unassigned");
+    isTrashScope(workspaceScope) || (workspaceScope.kind === "library" && workspaceScope.scope.kind === "unassigned");
   const canSave = !editing && !composing && search.conditions.length > 0 && !unsaveable;
 
   const saveAs = (libraryId: string) => {

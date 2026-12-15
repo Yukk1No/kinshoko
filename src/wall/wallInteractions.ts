@@ -1,3 +1,4 @@
+import { isTrashScope } from "../library/trashScope";
 // 资料库图片墙专有操作：拖出参考图载荷、资料库快捷键命令与 Ctrl+V 剪贴板导入（#105）。
 import type { DragEvent, KeyboardEvent } from "react";
 import type { BrowseScope } from "../bindings/BrowseScope";
@@ -52,7 +53,7 @@ export function handleLibraryCardKey(
     ? "pin"
     : keymapRegistry.matches("wall.crop", e.nativeEvent)
       ? "crop"
-      : keymapRegistry.matches("wall.trash", e.nativeEvent) && scope.kind !== "trash"
+      : keymapRegistry.matches("wall.trash", e.nativeEvent) && !isTrashScope(scope)
         ? "trash"
         : null;
   if (!command || !onCardCommand) return;

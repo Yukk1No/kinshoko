@@ -117,7 +117,7 @@ it("未连接的图库名称变淡带警示点，同一行末尾就地重新连�
   expect(within(section("B")).queryByRole("button", { name: "重新连接" })).toBeNull();
 });
 
-it("回收站在侧栏底部跟随所选图库并显示库名", async () => {
+it("回收站在侧栏底部始终显示已连接图库合计", async () => {
   const two = forest();
   two.providers[0].sidebar!.trash = 4;
   two.providers[1].sidebar!.trash = 2;
@@ -128,42 +128,37 @@ it("回收站在侧栏底部跟随所选图库并显示库名", async () => {
   const trash = screen.getAllByRole("button", { name: /^回收站/ });
   expect(trash).toHaveLength(1);
   expect(trash[0].closest(".side-foot")).toBeTruthy();
-  expect(trash[0].getAttribute("aria-label")).toBe("回收站（人物参考，4 张）");
+  expect(trash[0].getAttribute("aria-label")).toBe("回收站（6 张）");
   fireEvent.click(trash[0]);
-  expect(props.onScope).toHaveBeenLastCalledWith({ kind: "library", libraryId: "A", scope: { kind: "trash" } });
+  expect(props.onScope).toHaveBeenLastCalledWith({ kind: "trash" });
   view.rerender(<WorkspacePane {...props} scope={{ kind: "library", libraryId: "B", scope: { kind: "trash" } }} />);
   const shown = screen.getByRole("button", { name: /^回收站/ });
-  expect(shown.getAttribute("aria-label")).toBe("回收站（风景参考，2 张）");
+  expect(shown.getAttribute("aria-label")).toBe("回收站（6 张）");
   expect(shown.getAttribute("aria-current")).toBe("page");
 });
 
-it("选“全部图片”时回收站显示各库合计，点开按库分组列出", async () => {
+it("选“全部图片”时回收站显示各库合计，点击直接进入且不展开图库", async () => {
   const two = forest();
   two.providers[0].sidebar!.trash = 4;
   two.providers[1].sidebar!.trash = 2;
-  await loaded(undefined, two);
-  const total = screen.getByRole("button", { name: "回收站（全部图库，6 张）" });
-  expect(total.getAttribute("aria-expanded")).toBe("false");
+  const view = await loaded(undefined, two);
+  const total = screen.getByRole("button", { name: "回收站（6 张）" });
   fireEvent.click(total);
-  expect(total.getAttribute("aria-expanded")).toBe("true");
-  const list = screen.getByRole("group", { name: "各图库的回收站" });
-  expect(
-    within(list)
-      .getAllByRole("button")
-      .map((b) => b.getAttribute("aria-label")),
-  ).toEqual(["人物参考（4 张）", "风景参考（2 张）"]);
-  fireEvent.click(within(list).getByRole("button", { name: "风景参考（2 张）" }));
-  expect(props.onScope).toHaveBeenLastCalledWith({ kind: "library", libraryId: "B", scope: { kind: "trash" } });
+  view.rerender(<WorkspacePane {...props} scope={{ kind: "trash" }} />);
+  expect(total.hasAttribute("aria-expanded")).toBe(false);
+  expect(props.onScope).toHaveBeenLastCalledWith({ kind: "trash" });
+  expect(arrow("A").getAttribute("aria-expanded")).toBe("false");
+  expect(arrow("B").getAttribute("aria-expanded")).toBe("false");
 });
 
-it("只有一个已连接图库时，“全部图片”下的回收站直接打开它", async () => {
+it("只有一个已连接图库时也直接进入全局回收站", async () => {
   const one = forest();
   one.providers[0].sidebar!.trash = 1;
   one.providers[1].registration.unavailable = { code: "system", detail: "未连接" };
   one.providers[1].sidebar = null;
   await loaded(undefined, one);
-  fireEvent.click(screen.getByRole("button", { name: "回收站（全部图库，1 张）" }));
-  expect(props.onScope).toHaveBeenLastCalledWith({ kind: "library", libraryId: "A", scope: { kind: "trash" } });
+  fireEvent.click(screen.getByRole("button", { name: "回收站（1 张）" }));
+  expect(props.onScope).toHaveBeenLastCalledWith({ kind: "trash" });
 });
 
 it("导入期间列表过期只重读目录：资料库行与展开的文件夹沿用同一批 DOM 节点，只更新张数（#121）", async () => {

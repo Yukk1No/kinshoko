@@ -94,13 +94,13 @@ export default {
   },
   trash: {
     title: "回收站",
-    label_other: "回收站（{{library}}，{{count, number}} 张）",
-    labelLoading: "回收站（{{library}}，… 张）",
+    label_other: "回收站（{{count, number}} 张）",
+    labelLoading: "回收站（… 张）",
+    all: "全部",
+    noneConnected: "所有图库均未连接",
+    offline_other: "有 {{count, number}} 个图库未连接，暂不显示",
     actions: "回收站的操作",
-    allLibraries: "全部图库",
     empty: "清空回收站…",
-    emptyOf: "清空「{{name}}」的回收站…",
-    perLibrary: "各图库的回收站",
     libraryCount_other: "{{name}}（{{count, number}} 张）",
   },
   folders: {

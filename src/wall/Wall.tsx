@@ -1,3 +1,4 @@
+import { isTrashScope } from "../library/trashScope";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FolderOpen, Image, Search, Trash } from "kubai-icons-react/line";
@@ -428,7 +429,7 @@ export function Wall({
         icon={
           matching ? (
             <Search size={24} strokeWidth={1.75} trigger="none" />
-          ) : scope.kind === "trash" ? (
+          ) : isTrashScope(scope) ? (
             <Trash size={24} strokeWidth={1.75} trigger="none" />
           ) : scope.kind === "folder" || scope.kind === "folderTree" ? (
             <FolderOpen size={24} strokeWidth={1.75} trigger="none" />

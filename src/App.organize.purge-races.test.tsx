@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import { library, page, clean, backend, sent, selectionBar, wallPage } from "./App.fixtures";
@@ -8,6 +8,32 @@ import type { LibraryTarget } from "./bindings/LibraryTarget";
 
 describe("整理", () => {
   const card = (id: string) => document.querySelector<HTMLElement>(`[data-id="${id}"]`)!;
+
+  it("restores both library copies from the global trash toolbar", async () => {
+    const cards = ["L1", "L2"].map((libraryId) => ({
+      ...workspaceCard({ id: "same", width: 20, height: 20 }, libraryId),
+      id: "copy-" + libraryId,
+    }));
+    const status = { revision: "fixture-0", libraries: [{ library, unavailable: null }] };
+    backend(library, clean, {
+      workspace_browse: () => ({ cards, total: 2, nextCursor: null, status }),
+      workspace_edit_sources: () => [],
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "回收站（1 张）" }));
+    await waitFor(() => expect(card("copy-L2")).toBeTruthy());
+    fireEvent.click(card("copy-L1"));
+    fireEvent.click(card("copy-L2"), { ctrlKey: true });
+    fireEvent.click(within(selectionBar()!).getByRole("button", { name: "恢复" }));
+    await waitFor(() =>
+      expect(sent("workspace_edit_sources")).toEqual([
+        expect.objectContaining({
+          edits: [{ kind: "restore" }],
+          targets: cards.map(({ libraryId, imageId, id }) => ({ libraryId, imageId, contentId: id })),
+        }),
+      ]),
+    );
+  });
 
   it.each([
     { notice: "before", replaceSelection: false },
@@ -37,12 +63,16 @@ describe("整理", () => {
         permanent_delete_batch: () => (++writes === 1 ? firstWrite.promise : []),
       });
       render(<App />);
-      fireEvent.click(await screen.findByRole("button", { name: "回收站（全部图库，1 张）" }));
+      fireEvent.click(await screen.findByRole("button", { name: "回收站（1 张）" }));
       await waitFor(() => expect(card("c")).toBeTruthy());
       fireEvent.click(card("a"));
       fireEvent.click(card("b"), { ctrlKey: true });
-      fireEvent.contextMenu(card("a"));
-      fireEvent.click(await screen.findByRole("menuitem", { name: "永久删除…" }));
+      if (notice === "before") {
+        fireEvent.click(within(selectionBar()!).getByRole("button", { name: "永久删除…" }));
+      } else {
+        fireEvent.contextMenu(card("a"));
+        fireEvent.click(await screen.findByRole("menuitem", { name: "永久删除…" }));
+      }
       const confirm = await screen.findByRole("button", { name: "确认永久删除" });
       await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
       fireEvent.click(confirm);
@@ -97,7 +127,7 @@ describe("整理", () => {
         [command]: () => response.promise,
       });
       render(<App />);
-      fireEvent.click(await screen.findByRole("button", { name: "回收站（全部图库，1 张）" }));
+      fireEvent.click(await screen.findByRole("button", { name: "回收站（1 张）" }));
       await waitFor(() => expect(card("c")).toBeTruthy());
       fireEvent.click(card("a"));
       if (batch) fireEvent.click(card("b"), { ctrlKey: true });

@@ -43,7 +43,7 @@ describe("整理", () => {
     render(<App />);
     await expandLibrary();
     fireEvent.click(await screen.findByRole("button", { name: "人物（1 张）" }));
-    fireEvent.click(await screen.findByRole("button", { name: "回收站（工作参考，1 张）" }));
+    fireEvent.click(await screen.findByRole("button", { name: "回收站（1 张）" }));
     await waitFor(() => expect(card("b")).toBeTruthy());
     fireEvent.click(card("a"));
     if (entry !== "single") fireEvent.click(card("b"), { ctrlKey: true });
@@ -92,7 +92,7 @@ describe("整理", () => {
     const response = Promise.withResolvers<{ imageIds: string[]; groups: []; token: string }>();
     backend(library, clean, { preview_permanent_delete: () => response.promise });
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "回收站（全部图库，1 张）" }));
+    fireEvent.click(await screen.findByRole("button", { name: "回收站（1 张）" }));
     const search = await screen.findByRole("combobox", { name: "查找参考图" });
     await waitFor(() => expect(card("a")).toBeTruthy());
     fireEvent.click(card("a"));
@@ -173,7 +173,7 @@ describe("整理", () => {
       render(<App />);
       await expandLibrary();
       fireEvent.click(await screen.findByRole("button", { name: "人物（1 张）" }));
-      fireEvent.click(await screen.findByRole("button", { name: "回收站（工作参考，1 张）" }));
+      fireEvent.click(await screen.findByRole("button", { name: "回收站（1 张）" }));
       await waitFor(() => expect(card("c")).toBeTruthy());
       fireEvent.click(card("a"));
       fireEvent.click(card("b"), { shiftKey: true });
@@ -242,7 +242,7 @@ describe("整理", () => {
           reads === 1 ? [{ libraryId: "L2", error: { code: "deletePreviewStale" } }] : retry.promise,
       });
       render(<App />);
-      fireEvent.click(await screen.findByRole("button", { name: "回收站（全部图库，1 张）" }));
+      fireEvent.click(await screen.findByRole("button", { name: "回收站（1 张）" }));
       await waitFor(() => expect(card("a")).toBeTruthy());
       fireEvent.click(card("a"));
       fireEvent.click(card("c"), { ctrlKey: true });
