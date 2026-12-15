@@ -64,6 +64,7 @@ export type ArtistControls = {
   count: number;
   tray: readonly TrayArtist[];
   onPick: (artist: CompassArtist) => void;
+  onBackToLibrary?: () => void;
   onOpenDirectory: () => void;
   /** 单画师页的卷首名片还露在顶行下面；不给时按露着算。 */
   heroShown?: boolean;

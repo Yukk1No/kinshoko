@@ -169,3 +169,9 @@
 | 两样信息用间距、字重或颜色分开 | 中点“·” | |
 | 3 / 10（半角斜杠，两边空格） | 3／10 | 进度、比例 |
 | 无法读取；匹配；完成；保存 | 读不到；取不到；没读出来；对上；收尾；收下 | 过程用中性词 |
+
+## [从图库查看画师](interaction-flows/artist-jump.md)
+
+“画师页”（View artist）打开订阅页里的画师，提示“在订阅页查看这位画师”（View this artist in Subscriptions）。点作者名仍在全部图片里查找。外链、关注、订阅各自独立。
+
+本次返回写“图库”（Library），完整名称“返回图库”（Back to library）。无法确定画师时写“无法查看这位画师”（Can’t open this artist’s page），原图不可见时写“无法定位这张图”（Can’t locate this image）。

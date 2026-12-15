@@ -1,3 +1,4 @@
+import { ArtistButton, besideArtist } from "../subscriptions/artistJump";
 import { use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TagEdit } from "../bindings/TagEdit";
@@ -28,6 +29,7 @@ export { AliasEditor } from "./TagAliasEditor";
 export { parseTyped } from "./tagPanelInput";
 
 type Props = {
+  workId?: string;
   libraryId: string;
   /** 选中的参考图；只有一张时列出它的标签。 */
   ids: string[];
@@ -67,7 +69,7 @@ function RatingProperty({ label, control }: NonNullable<Props["rating"]>) {
  * 人工标签决定，给标签加别名；选几张都能按命名空间与名称（或别名）一次添加、否决或清除。
  * 人工标签决定优先于来源事实，重新打标或重新迁入不会覆盖。
  */
-export function TagPanel({ libraryId, ids, frozen, safe, generation, onError, rating }: Props) {
+export function TagPanel({ workId, libraryId, ids, frozen, safe, generation, onError, rating }: Props) {
   const { t } = useTranslation("tags");
   const canActOnSelection = useCanActOnSelection();
   const count = frozen?.count ?? ids.length;
@@ -89,7 +91,7 @@ export function TagPanel({ libraryId, ids, frozen, safe, generation, onError, ra
   }, [identityKey]);
   const lang = useUiLang();
   // 标签读取收口到镜像（#780）：订阅、重读、防闪烁与失败上报都在 useImageTags 里。
-  const { tags, identities, stale } = useImageTags(
+  const { tags, identities, stale, failed } = useImageTags(
     libraryId,
     single,
     identityKey,
@@ -306,11 +308,12 @@ export function TagPanel({ libraryId, ids, frozen, safe, generation, onError, ra
       />
     );
   };
-  // 详情面板的标签（#98，#160，#518）：作者、角色、作品是一级标签，在文件名下面的属性表里各占一行，行首写类别，标签上不再写
-  // 前缀，没有标签的类别不占行；分级是属性表的最后一行。“标签”区只放一般标签。标签上只写名称，出处、可信度和
-  // “保留／改回自动／排除／别名”在悬停或聚焦时的浮层里。外观按设置：B 按准不准分三档（#482），C 按出处分组加刻度。
-  // 两种都是人写的在前、模型标签在后。添加只有一个输入框：候选行回车添加、Alt+回车或行尾按钮排除，新建项的行尾选类别。
+  // 一级标签和分级进属性表，一般标签留在标签区。
   const all = tags?.tags ?? [];
+  const beside = besideArtist(tags, workId);
+  const action = single && workId && !stale && (tags || failed) && (
+    <ArtistButton libraryId={libraryId} imageId={single} expectedWorkId={workId} />
+  );
   const general = all.filter((entry) => entry.tag.namespace === "general");
   const primary = PRIMARY.map((value) => ({
     namespace: value,
@@ -333,12 +336,14 @@ export function TagPanel({ libraryId, ids, frozen, safe, generation, onError, ra
                 >
                   {row.tags.map((entry) => chip(entry, grouped, true))}
                 </ul>
+                {row.namespace === "artist" && beside && action}
               </dd>
             </div>
           ))}
           {rating && <RatingProperty {...rating} />}
         </dl>
       )}
+      {!beside && action}
       {/* aria-busy：这张图的标签还没读到，或还留着上一张的（src/perf/inspector.ts 靠它判断面板显示完了）。 */}
       <section
         className="tag-panel insp-sec k-tags"

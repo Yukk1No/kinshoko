@@ -1,5 +1,15 @@
 /** 详情侧栏（`src/library/Selection*.tsx`、`WorkspaceSource*.tsx`）：已选参考图的操作、分级、文件夹、备注与多图库来源。 */
 export default {
+  artistJump: {
+    label: "画师页",
+    tip: "在订阅页查看这位画师",
+    unavailable: "无法查看这位画师",
+    network: "无法连接 pixiv",
+    retry: "重试",
+    required: "请先登录 pixiv",
+    login: "去登录",
+    missing: "无法定位这张图",
+  },
   selection: {
     label: "已选参考图",
     actions: "已选参考图操作",

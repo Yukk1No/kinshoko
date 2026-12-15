@@ -471,3 +471,18 @@ button.insp-dir:active {
 .k-note .k-note-acts .selection-revert-note:disabled {
   --k-lift: var(--btn-lift-disabled);
 }
+
+.insp-prop > dd:has(.artist-jump),
+.artist-jump {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.insp-prop > dd:has(.artist-jump) > ul {
+  min-width: 0;
+  max-width: 100%;
+}
+.inspector .selection > .artist-jump {
+  order: 3;
+}

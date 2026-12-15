@@ -1,3 +1,4 @@
+import { ArtistVisit } from "../subscriptions/artistJump";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
@@ -273,4 +274,31 @@ describe("订阅页主区", () => {
     expect(queryViewer()).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("option", { name: "作品1，画师" })));
   });
+});
+
+it("直达首屏不挂新作，切漫画保留返回，切去处后不恢复", async () => {
+  const back = vi.fn();
+  const visit = {
+    visitId: 1,
+    ownerUserId: "1",
+    artist: { userId: "9", name: "画师" },
+    from: { libraryId: "L", imageId: "i", cardId: "c", expectedWorkId: "7" },
+    back,
+  };
+  render(
+    <ArtistVisit value={visit}>
+      <PixivHome safe={false} />
+    </ArtistVisit>,
+  );
+  await waitFor(() => expect(fake.calls("subscription_browse").length).toBeGreaterThan(0));
+  expect(fake.calls("subscription_browse").every((c) => (c.args.feed as { kind: string }).kind === "artist")).toBe(
+    true,
+  );
+  fireEvent.click((await screen.findAllByRole("button", { name: "漫画" }))[0]!);
+  fireEvent.click(screen.getAllByRole("button", { name: "返回图库" })[0]!);
+  expect(back).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "新作" }));
+  fireEvent.click(screen.getByRole("button", { name: "画师" }));
+  expect(screen.queryByRole("button", { name: "返回图库" })).toBeNull();
+  expect(screen.getAllByRole("button", { name: "返回画师" }).length).toBeGreaterThan(0);
 });

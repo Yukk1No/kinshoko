@@ -1,3 +1,4 @@
+import { ArtistJump } from "./subscriptions/artistJump";
 import { useCaptureSources } from "./desktop/captureSources";
 import { EmptyWorkspace } from "./shell/EmptyWorkspace";
 import { DEFAULT_SAFE_MODE_SCOPE } from "./shell/safeLens";
@@ -50,13 +51,6 @@ import { usePageSwap } from "./shell/usePageSwap";
 import { useMainPageKeymap } from "./shell/useMainPageKeymap";
 import { errorText } from "./ipc/commandError";
 
-/**
- * 主窗口：本设备登记的资料库（#49）；上次的库不可用时仍可选择其他库、重新登记或新建。状态栏可打开截图历史与设置。
- * 封印书或 Ctrl+Shift+S 切换安全模式（#60）：开启的那一刻先遮住将被封印的图，资料库确认后
- * 它们离开图片墙，计数与候选随之刷新。安全模式属于本设备，切换资料库后沿用。
- * Ctrl+= / Ctrl+- / Ctrl+0 按档位放大、缩小、复位界面缩放（#173）。
- * 订阅（#368）是图标轨的第四个分区，见 SubscriptionSection。
- */
 export function App() {
   return (
     <ToastProvider>
@@ -412,7 +406,16 @@ function MainWindow() {
       onOpenSettings={() => openSettings("tagging")}
       onShowUnfinished={empty ? null : () => setUnfinishedRequest((n) => n + 1)}
     >
-      {shell}
+      <ArtistJump
+        section={section}
+        navigate={setSection}
+        status={subscriptions.status}
+        safe={lensSafe}
+        generation={safeToggles}
+        leaving={swap.subscriptionsLeaving}
+      >
+        {shell}
+      </ArtistJump>
     </TaggingFeedbackProvider>
   );
 }

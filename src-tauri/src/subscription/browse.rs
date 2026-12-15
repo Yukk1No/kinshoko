@@ -4,10 +4,12 @@
 use crate::blocking::command;
 use crate::command_error::CommandError;
 use kinshoko_core::library::{ImageEdit, SaveDestination, SubscriptionPage};
-use kinshoko_core::subscription::pixiv::{ArtistsPage, Feed, IMAGE_HOST, PixivWork, WorksPage};
+use kinshoko_core::subscription::pixiv::{
+    Artist, ArtistsPage, Feed, IMAGE_HOST, PixivWork, WorksPage,
+};
 use kinshoko_core::subscription::{
-    CollectSelection, Destination, HandReport, Received, Resolution, ResolveError, ResolveTarget,
-    SourceError, SourceId, WorkPages, collect_by_hand,
+    CollectSelection, Destination, HandReport, ImageArtistRequest, Received, Resolution,
+    ResolveError, ResolveTarget, SourceError, SourceId, WorkPages, collect_by_hand,
 };
 use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, Manager, Runtime};
@@ -78,6 +80,46 @@ pub async fn subscription_browse(
         Ok(page)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn subscription_resolve_image_artist<R: Runtime>(
+    app: AppHandle<R>,
+    library_id: String,
+    image_id: String,
+    expected_work_id: String,
+    owner_user_id: String,
+    safe_mode: bool,
+) -> Result<Option<Artist>, CommandError> {
+    let epoch = request_epoch(&app)?;
+    let state = require(&app)?;
+    let directory = state.directory.clone();
+    directory
+        .check_browse_owner(epoch, &owner_user_id)
+        .map_err(source_failed)?;
+    let store = state.store.clone();
+    let worker = app.clone();
+    ask_pixiv(&app, move |source, current| {
+        if current != epoch {
+            return Err(SourceError::Cancelled);
+        }
+        store.resolve_image_artist(
+            crate::library::workspace_session(&worker),
+            ImageArtistRequest {
+                library_id: &library_id,
+                image_id: &image_id,
+                expected_work_id: &expected_work_id,
+                safe_mode,
+            },
+            || directory.check_browse_owner(epoch, &owner_user_id),
+            |work| source.work(work),
+        )
+    })
+    .await?
+    .map_err(|error| match error {
+        ResolveError::Store(error) => error.into(),
+        ResolveError::Workspace(error) => error.into(),
+    })
 }
 
 /// 按 ID 读一个作品：搜索框认出作品链接或数字 ID 时直接打开。找不到时报 `subscriptionSource`（pixiv 的 404）。

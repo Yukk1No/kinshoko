@@ -20,6 +20,12 @@ export function subscriptionBrowse(feed: Feed, next: string | null = null): Prom
   return commands.subscription.subscriptionBrowse({ feed, next });
 }
 
+export function subscriptionResolveImageArtist(
+  args: Parameters<typeof commands.subscription.subscriptionResolveImageArtist>[0],
+) {
+  return commands.subscription.subscriptionResolveImageArtist(args);
+}
+
 /** 按 ID 读一个作品；搜索框认出作品链接或数字 ID 时直接打开。 */
 export function subscriptionWork(illustId: string): Promise<PixivWork | null> {
   return commands.subscription.subscriptionWork({ illustId });

@@ -305,12 +305,14 @@ export function ArtistsPill({ artists, fit }: { artists: ArtistControls; fit: To
     <button
       type="button"
       className="pw-top-btn"
-      aria-label={t("compass.backToArtists")}
-      onClick={artists.onOpenDirectory}
+      aria-label={t(artists.onBackToLibrary ? "compass.backToLibrary" : "compass.backToArtists")}
+      onClick={artists.onBackToLibrary ?? artists.onOpenDirectory}
       data-kubai-trigger=""
     >
       <ArrowLeft size={16} strokeWidth={1.75} trigger="parent" />
-      {shown && <span className="pw-top-text">{t("browse.artists")}</span>}
+      {shown && (
+        <span className="pw-top-text">{t(artists.onBackToLibrary ? "compass.library" : "browse.artists")}</span>
+      )}
     </button>
   );
   if (shown) return back;

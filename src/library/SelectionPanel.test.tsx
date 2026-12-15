@@ -1,3 +1,6 @@
+import { ArtistOrigin, ArtistJump } from "../subscriptions/artistJump";
+import { status } from "../subscriptions/subscriptions.fixtures";
+import { ToastProvider } from "../ui/Toast";
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ImageDetail } from "../bindings/ImageDetail";
@@ -356,3 +359,68 @@ describe("选中一张图：文件信息", () => {
     expect(meta.textContent).not.toContain("收集");
   });
 });
+
+it.each(["pixiv:7", "pixiv:8", "eagle", "manual", "many", "failed", "none", "rejected", "deleted", "missing"])(
+  "单图只在唯一匹配的作者旁显示画师页 %s",
+  async (source) => {
+    const tag = {
+      id: "t",
+      name: "很长的名字".repeat(30),
+      namespace: "artist" as const,
+      hasExternal: false,
+      untranslated: false,
+    };
+    const entry = {
+      tag,
+      origins:
+        source === "manual"
+          ? [{ kind: "manual" as const }]
+          : [{ kind: "source" as const, source: source === "many" ? "pixiv:7" : source, score: null }],
+    };
+    const image = {
+      ...detail({}),
+      pixivWorkId: source === "missing" ? undefined : "7",
+      deletedAt: source === "deleted" ? 10 : null,
+    };
+    const fake = fakeBackend.typed({
+      image,
+      catalog_image_tags: () =>
+        source === "failed"
+          ? Promise.reject({ code: "cancelled" })
+          : {
+              image: {
+                imageId: "img",
+                tags: ["none", "rejected"].includes(source)
+                  ? []
+                  : source === "many"
+                    ? [entry, { ...entry, tag: { ...tag, id: "second" } }]
+                    : [entry],
+                rejected: source === "rejected" ? [tag] : [],
+              },
+              identities: [],
+            },
+    });
+    render(
+      <ToastProvider>
+        <ArtistJump section="browse" generation={0} navigate={() => {}} safe={false} status={status()}>
+          <ArtistOrigin value={{ cardId: "c", viewKey: "v", current: () => true }}>
+            <SelectionPanel
+              libraryId="L1"
+              selected={new Set(["img"])}
+              onClear={() => {}}
+              reloadKey={0}
+              onError={() => {}}
+            />
+          </ArtistOrigin>
+        </ArtistJump>
+      </ToastProvider>,
+    );
+    await screen.findByText("img.png");
+    if (["deleted", "missing"].includes(source)) expect(screen.queryByText("画师页")).toBeNull();
+    else
+      await waitFor(() =>
+        expect(!!screen.getByRole("button", { name: "在订阅页查看这位画师" }).closest("dd")).toBe(source === "pixiv:7"),
+      );
+    expect(fake.calls("subscription_resolve_image_artist")).toHaveLength(0);
+  },
+);

@@ -16,6 +16,8 @@ export default {
   libraryOfflineOption: "{{name}}（未连接）",
   libraryHint: "{{name}}（{{path}}）",
   quickSwitch: "速切画师",
+  library: "图库",
+  backToLibrary: "返回图库",
   backToArtists: "返回画师",
   openDirectory: "完整名录",
   trayList: "已订阅画师",

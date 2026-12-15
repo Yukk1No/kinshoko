@@ -1,3 +1,4 @@
+import { ArtistOrigin, useArtistReturnTarget } from "../subscriptions/artistJump";
 import { useMemo, useRef, useState } from "react";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
@@ -30,11 +31,15 @@ type PanelProps = {
 
 export function WorkspaceInspector({
   hidden,
+  viewKey,
+  viewerId,
   folderJump,
   tagSearch,
   ...props
 }: PanelProps & {
   hidden: boolean;
+  viewKey: string;
+  viewerId?: string;
   folderJump: FolderJump;
   tagSearch: TagSearch;
 }) {
@@ -45,12 +50,28 @@ export function WorkspaceInspector({
     () => ({ drafts, visibility: { safeMode: safe, scope: safeModeScope ?? DEFAULT_SAFE_MODE_SCOPE } }),
     [drafts, safe, safeModeScope],
   );
+  const [choice, setChoice] = useState<{ cardId: string; source: string } | null>(null);
+  const { inspected, selectedCards, inspectorOpen } = props.inspector;
+  const card = inspected ?? selectedCards[0];
+  if (choice && choice.cardId !== inspected?.id) setChoice(null);
+  const origin = card
+    ? { cardId: card.id, viewerId, viewKey, current: props.selectionIsCurrent, sources: card.sources }
+    : null;
+  useArtistReturnTarget(origin);
   if (hidden) return null;
   return (
     <FolderJumpContext value={folderJump}>
       <TagSearchContext value={tagSearch}>
         <InspectorNoteDraftsContext value={noteContext}>
-          <WorkspaceInspectorPanel {...props} />
+          <ArtistOrigin value={inspectorOpen ? origin : null}>
+            <WorkspaceInspectorPanel
+              {...props}
+              picked={choice?.source}
+              pick={(source) => {
+                if (inspected) setChoice({ cardId: inspected.id, source });
+              }}
+            />
+          </ArtistOrigin>
         </InspectorNoteDraftsContext>
       </TagSearchContext>
     </FolderJumpContext>
@@ -71,7 +92,9 @@ function WorkspaceInspectorPanel({
   onInspectorWidth,
   onRestoreFocus,
   floating,
-}: PanelProps) {
+  picked,
+  pick,
+}: PanelProps & { picked?: string; pick: (source: string) => void }) {
   const owner = useFrozenOwner();
   const {
     setInspectorElement,
@@ -106,6 +129,8 @@ function WorkspaceInspectorPanel({
       {!keepContent ? null : inspected ? (
         <WorkspaceSources
           key={inspected.id}
+          picked={picked}
+          onPick={pick}
           card={inspected}
           registrations={status?.libraries ?? []}
           safe={safe}

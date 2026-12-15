@@ -28,6 +28,8 @@ function firstSource(card: WorkspaceCard): WorkspaceSource | undefined {
  */
 export function WorkspaceSources({
   card,
+  picked: controlled,
+  onPick,
   onClose,
   safe = true,
   safeModeScope,
@@ -35,6 +37,8 @@ export function WorkspaceSources({
   registrations = [],
 }: {
   card: WorkspaceCard;
+  picked?: string;
+  onPick?: (key: string) => void;
   onClose: () => void;
   safe?: boolean;
   safeModeScope?: SafeModeScope;
@@ -42,7 +46,8 @@ export function WorkspaceSources({
   registrations?: LibraryRegistration[];
 }) {
   const { t } = useTranslation("inspector", { keyPrefix: "sources" });
-  const [picked, setPicked] = useState<string | null>(null);
+  const [local, setPicked] = useState<string | null>(null);
+  const picked = onPick ? controlled : local;
   const editing = card.sources.find((source) => keyOf(source) === picked) ?? firstSource(card);
   const root = (id: string) => registrations.find((r) => r.library.id === id)?.library.root;
   const hint = (id: string) =>
@@ -64,7 +69,7 @@ export function WorkspaceSources({
         <Segmented
           label={t("picker")}
           value={editing ? keyOf(editing) : null}
-          onChange={setPicked}
+          onChange={onPick ?? setPicked}
           options={card.sources.map((source) => ({
             value: keyOf(source),
             label: source.libraryName,

@@ -178,3 +178,13 @@ it("和普通单选面板一样：没有操作栏，文件夹标签不能移出"
     expect(screen.queryByRole("button", { name })).toBeNull();
   }
 });
+
+it("三库同图注销所选图库后，详情回到仍可用的代表图", async () => {
+  fakeBackend.typed(sourceReads());
+  const third = { ...card.sources[0]!, libraryId: "C", imageId: "c", libraryName: "副本" };
+  const props = { picked: "B/b", onPick: vi.fn(), onClose: vi.fn() };
+  const { rerender } = render(<WorkspaceSources {...props} card={{ ...card, sources: [...card.sources, third] }} />);
+  await screen.findByText("b.png");
+  rerender(<WorkspaceSources {...props} card={{ ...card, sources: [card.sources[0]!, third] }} />);
+  await screen.findByText("a.png");
+});
