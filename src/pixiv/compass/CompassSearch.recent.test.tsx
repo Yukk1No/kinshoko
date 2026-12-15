@@ -167,6 +167,20 @@ describe("订阅页搜索条的最近搜索", () => {
     expect(screen.getByText("已清空最近搜索")).toBeTruthy();
   });
 
+  it("按住 Delete 时焦点离开搜索框（比如按 Tab）就取消，不再扩展", () => {
+    seed();
+    vi.useFakeTimers();
+    render(<CompassSearch search={controls()} compact={false} />);
+    fireEvent.keyDown(input(), { key: "ArrowDown" });
+    fireEvent.keyDown(input(), { key: "Delete" });
+    advance(HOLD_DELAY + SWEEP / 2);
+    expect(rows().some((row) => row.hasAttribute("data-lit"))).toBe(true);
+    fireEvent.blur(input(), { relatedTarget: screen.getByRole("button", { name: "关闭搜索" }) });
+    advance(SWEEP);
+    expect(rows().some((row) => row.hasAttribute("data-lit"))).toBe(false);
+    expect(rows()).toHaveLength(3);
+  });
+
   it("存着的都列出来，一次露出几条：常规 6、紧凑 4、上方放不下时再少，其余滚动；按住清空的是全部", () => {
     for (let i = 0; i < 10; i++) rememberSearch({ word: `词${i}`, kind: "works" });
     vi.useFakeTimers();

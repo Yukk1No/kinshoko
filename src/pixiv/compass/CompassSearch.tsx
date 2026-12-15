@@ -200,6 +200,9 @@ export function CompassSearch({
             onKeyUp={(e) => {
               if (e.key === "Delete") sweep.release();
             }}
+            // 按住 Delete 时焦点离开了搜索框（如按 Tab），松手不会再落到这里：按住的那一下就不算了。
+            // 指针按住 × 时焦点不离开搜索框，不受影响。
+            onBlur={sweep.cancel}
           />
         </div>
         {!compact && (
