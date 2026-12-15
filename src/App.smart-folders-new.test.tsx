@@ -78,6 +78,19 @@ describe("新建智能文件夹的草稿", () => {
     expect(screen.queryByRole("button", { name: "存为智能文件夹" })).toBeNull();
   });
 
+  it("在折起的文件夹上新建：它先展开，占位行看得见", async () => {
+    smartApp();
+    render(<App />);
+    await openL1();
+    const people = await folderRow("P");
+    fireEvent.click(people.querySelector(".k-fold") as HTMLElement);
+    await waitFor(() => expect(people.closest("li")?.getAttribute("aria-expanded")).toBe("false"));
+    fireEvent.click(await menuItem(people, "新建智能文件夹"));
+    await newBar();
+    await waitFor(() => expect(placeholder()).toBeTruthy());
+    expect(people.closest("li")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("点“保存”：占位行原地换成名字框并拿到焦点，回车建在这个文件夹里，新行选中、不画焦点环", async () => {
     const fake = smartApp();
     render(<App />);
