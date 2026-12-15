@@ -1,4 +1,4 @@
-/** 自动标签：主窗口里的状态（`src/tagging/TaggingActivity.tsx`，图片墙右下角的图标与通知）与设置 › 自动标签（`src/settings/AutoTaggingSettings.tsx`）。 */
+/** 自动标签：主窗口里的状态（`src/tagging/TaggingActivity.tsx` 的圆钮与 `TaggingFeedbackProvider.tsx` 的通知）与设置 › 自动标签（`src/settings/AutoTaggingSettings.tsx`）。 */
 export default {
   /** 自动标签所用的设备；键是 `Device`。 */
   device: {
@@ -10,6 +10,12 @@ export default {
     starting: "正在加载自动标签模型",
     preparing: "正在校验自动标签模型",
     remaining_other: "还剩 {{count, number}} 张",
+    /** 这一轮还在收图、总量未知时（#175），第二段写已完成几张。 */
+    working: "正在自动加标签",
+    tagged_other: "已完成 {{count, number}} 张",
+    /** 这一轮里暂时没有图要打：等新图进来，或者静下来后核对一遍全部图库。 */
+    waiting: "等待新图",
+    checking: "正在核对自动标签",
     pausedRemaining_other: "已暂停，还剩 {{count, number}} 张",
     etaUnderMinute: "不到 1 分钟",
     etaMinutes_other: "约 {{count, number}} 分钟",
@@ -40,6 +46,7 @@ export default {
   /** 右键图标的菜单。 */
   menu: {
     label: "自动标签",
+    pause: "暂停自动标签",
     show: "查看这些图",
     ignore: "忽略",
     settings: "自动标签设置",
@@ -49,6 +56,9 @@ export default {
     failed: "自动标签出错：{{reason}}",
     retrying: "稍后会自动重试",
     tagged_other: "自动标签：已完成 {{count, number}} 张",
+    /** 一轮结束时有图或图库没能处理（#175）：写在同一条结果通知里，不另弹。 */
+    partial: "部分图片或图库暂时无法处理",
+    readFailed: "无法读取自动标签状态：{{error}}",
     unavailable: "自动标签不可用：{{reason}}",
     downloadFailed: "无法下载自动标签模型：{{error}}",
     /** 暂停、继续、下载、取消下载、重试这些按钮的命令失败。 */
@@ -88,6 +98,9 @@ export default {
     pausedRemaining_other: "已暂停，还剩 {{count, number}} 张",
     yielded: "因全屏程序或演示模式暂停，回到桌面后自动继续",
     idle: "已全部完成",
+    /** 这一轮中间暂时没有图要打（#175）：还没结束，不写已全部完成。 */
+    waiting_other: "等待新图，已完成 {{count, number}} 张",
+    checking_other: "正在核对自动标签，已完成 {{count, number}} 张",
     unknown_other: "{{count, number}} 个图库暂时无法读取",
     unfinished_other: "{{count, number}} 张没有完成",
     separator: "，",

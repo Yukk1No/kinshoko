@@ -55,29 +55,29 @@ describe("打标状态镜像（#175）", () => {
   });
 
   it("先发出的读取回来晚、版本也旧：不盖掉已接受的推送", async () => {
-    let answer: ((value: TaggingSnapshot) => void) | null = null;
-    fakeBackend.typed({ tagging_status: () => new Promise<TaggingSnapshot>((resolve) => (answer = resolve)) });
+    const read: { answer: ((value: TaggingSnapshot) => void) | null } = { answer: null };
+    fakeBackend.typed({ tagging_status: () => new Promise<TaggingSnapshot>((resolve) => (read.answer = resolve)) });
     watch();
-    await waitFor(() => expect(answer).not.toBeNull());
+    await waitFor(() => expect(read.answer).not.toBeNull());
     await emit("tagging-status", at(8));
     await waitFor(() => expect(revision()).toBe(8));
-    answer?.(at(2));
+    read.answer?.(at(2));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(revision()).toBe(8);
   });
 
   it("读取在登记之后才发出、回来的版本低于推送：仍留着推送", async () => {
-    let answer: ((value: TaggingSnapshot) => void) | null = null;
-    fakeBackend.typed({ tagging_status: () => new Promise<TaggingSnapshot>((resolve) => (answer = resolve)) });
+    const read: { answer: ((value: TaggingSnapshot) => void) | null } = { answer: null };
+    fakeBackend.typed({ tagging_status: () => new Promise<TaggingSnapshot>((resolve) => (read.answer = resolve)) });
     watch();
-    await waitFor(() => expect(answer).not.toBeNull());
+    await waitFor(() => expect(read.answer).not.toBeNull());
     await emit("tagging-status", at(9));
     await waitFor(() => expect(revision()).toBe(9));
     // 推送之后再读一次（例如镜像重读）：回来的是更旧的快照。
-    answer = null;
+    read.answer = null;
     mirror.invalidate(KEY);
-    await waitFor(() => expect(answer).not.toBeNull());
-    answer?.(at(7));
+    await waitFor(() => expect(read.answer).not.toBeNull());
+    (read.answer as ((value: TaggingSnapshot) => void) | null)?.(at(7));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(revision()).toBe(9);
   });

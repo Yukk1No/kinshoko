@@ -43,6 +43,7 @@ import { markStartup } from "./startupTiming";
 import { releaseStartup, startupLibraryOpened } from "./startupGate";
 import { logFailure } from "./runLog";
 import { StartupSplash } from "./shell/StartupSplash";
+import { TaggingFeedbackProvider } from "./tagging/TaggingFeedbackProvider";
 import { LoginExpiredNotice, SubscriptionSection, useSubscriptionSection } from "./subscriptions/SubscriptionSection";
 import { OpenCollectedContext, useOpenCollected } from "./pixiv/openCollected";
 import { usePageSwap } from "./shell/usePageSwap";
@@ -87,6 +88,8 @@ function MainWindow() {
   const [nameWizard, setNameWizard] = useState(false);
   /** 设置 › 自动标签里的“查看”（#475）：每按一次加一，图片墙筛出没有完成自动标签的图。 */
   const [unfinishedRequest, setUnfinishedRequest] = useState(0);
+  /** 开机遮罩退场后才弹打标结果；通知与圆钮见 TaggingFeedbackProvider（#175）。 */
+  const [splashGone, setSplashGone] = useState(false);
   const [section, setSection] = useState<Section>("browse");
   /** 订阅页翻上来的那一小段里图片页还看得见：它的侧栏停在原来那一页，不跟着变成订阅。 */
   const librarySection = useRef<Section>("browse");
@@ -254,7 +257,7 @@ function MainWindow() {
   useEffect(() => {
     if (opened && empty) releaseStartup();
   }, [opened, empty]);
-  return (
+  const shell = (
     <UiScaleContext value={uiScalePercent / 100}>
       <TagDisplayContext value={tagDisplay}>
         <OpenTagNameSettings value={openTagNameSettings}>
@@ -315,7 +318,6 @@ function MainWindow() {
                       onInspectorShown={changeInspectorShown}
                       onLibraryRemoved={() => changed(null)}
                       onLibraryRestore={async (root) => changed(await registerLibrary(root))}
-                      onOpenTaggingSettings={() => openSettings("tagging")}
                       unfinishedTaggingRequest={unfinishedRequest}
                     />
                   )}
@@ -395,12 +397,22 @@ function MainWindow() {
                     <BackupReminder />
                   </>
                 )}
-                <StartupSplash />
+                <StartupSplash onGone={() => setSplashGone(true)} />
               </div>
             </div>
           </SaveDestinationProvider>
         </OpenTagNameSettings>
       </TagDisplayContext>
     </UiScaleContext>
+  );
+  return (
+    <TaggingFeedbackProvider
+      ready={splashGone}
+      slot={subscriptions.page ? "subscriptions" : empty ? "empty" : "wall"}
+      onOpenSettings={() => openSettings("tagging")}
+      onShowUnfinished={empty ? null : () => setUnfinishedRequest((n) => n + 1)}
+    >
+      {shell}
+    </TaggingFeedbackProvider>
   );
 }

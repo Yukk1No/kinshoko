@@ -6,6 +6,7 @@ import { useReducedMotion } from "../ui/reducedMotion";
 import { DensityIsland } from "./DensityIsland";
 import { densityMorphRises, selectionBarCompact, selectionBarPlacement } from "./selectionBarPlacement";
 import { noticeAnchor, rowTopOf } from "./noticeAnchor";
+import { useTaggingButtonShown, useTaggingFeedback } from "../tagging/TaggingFeedbackProvider";
 
 /** 折叠后的圆形按钮宽度。 */
 const KNOB = 40;
@@ -13,6 +14,8 @@ const KNOB = 40;
 const SLIDER = 214;
 /** 向上展开时升起的高度：越过悬浮栏（高 56 px）再隔开 8 px，与 wall/wall-floats.css 的 --density-rise 相同。 */
 const RISE = 64;
+/** 多选时要画师处理的打标圆钮（#175）留在那一组里占的宽度：40 加间距 8。 */
+const BADGE = 48;
 
 /**
  * 浮在图片墙上的两样东西（#180）：底部的多选悬浮栏，和右下角那一组（打标图标在图片大小浮岛左边）。
@@ -20,6 +23,8 @@ const RISE = 64;
  * 实在放不下时圆形按钮暂时隐藏。三者同时用 Dock 的形变弹簧，减少动画时直接到位。
  * 圆形按钮形变为滑条时（#452）悬浮栏不动，滑条按 densityMorphRises 避开它。
  * 放在图片墙所在的定位容器里，宽度量的就是这个容器。
+ * 多选时要画师处理的打标状态（需要下载、出错、不可用、有图没有完成，#175）不缩成小圆点：完整的圆钮留在圆形按钮
+ * 左边；连同它放不下时单独升到悬浮栏上方，右边与那一组对齐。
  */
 export function WallFloats({
   bar,
@@ -43,6 +48,7 @@ export function WallFloats({
   // 完整与紧凑两种悬浮栏各自量到的宽度。
   const [widths, setWidths] = useState({ full: 0, compact: 0 });
   const [rising, setRising] = useState(false);
+  const { needsAction } = useTaggingButtonShown();
   useLayoutEffect(() => {
     const host = corner.current?.parentElement;
     if (!host) return;
@@ -57,8 +63,6 @@ export function WallFloats({
     return () => observer.disconnect();
   }, []);
 
-  useNoticeAnchor(corner, { rising, bar: bar !== null, viewer: density === null }, inspectorElement);
-
   const collapsed = bar !== null;
   const compact = selectionBarCompact(wallWidth, widths.full);
   const barWidth = compact ? widths.compact : widths.full;
@@ -66,8 +70,18 @@ export function WallFloats({
     const key = compactBar ? "compact" : "full";
     setWidths((w) => (w[key] === width ? w : { ...w, [key]: width }));
   };
-  const cornerLeft = wallWidth - cornerRight - KNOB;
+  const knobLeft = wallWidth - cornerRight - KNOB;
+  const action = collapsed && needsAction;
+  const raised =
+    action &&
+    wallWidth > 0 &&
+    barWidth > 0 &&
+    selectionBarPlacement({ wallWidth, barWidth, cornerLeft: knobLeft - BADGE }).hideCorner;
+  const cornerLeft = action && !raised ? knobLeft - BADGE : knobLeft;
   const place = selectionBarPlacement({ wallWidth, barWidth, cornerLeft });
+
+  useNoticeAnchor(corner, { rising, bar: bar !== null, viewer: density === null, raised }, inspectorElement);
+
   const hideCorner = collapsed && wallWidth > 0 && barWidth > 0 && place.hideCorner;
   const rise = densityMorphRises({ barRight: place.left + barWidth, cornerLeft, grow: SLIDER - KNOB });
   const morph = reduced ? { duration: 0 } : arcSpring.morph;
@@ -82,11 +96,18 @@ export function WallFloats({
         animate={{ opacity: hideCorner ? 0 : 1, scale: hideCorner ? 0.6 : 1 }}
         transition={morph}
       >
-        <motion.div className="k-wall-badge" initial={false} animate={{ y: rising ? -RISE : 0 }} transition={morph}>
-          {tagging(collapsed)}
+        <motion.div
+          className="k-wall-badge"
+          data-full={(action && !raised) || undefined}
+          initial={false}
+          animate={{ y: rising ? -RISE : 0 }}
+          transition={morph}
+        >
+          {!raised && tagging(collapsed && !action)}
         </motion.div>
         {density && <DensityIsland {...density} collapsed={collapsed} rise={rise} onRising={setRising} />}
       </motion.div>
+      {raised && <div className="k-wall-raised">{tagging(false)}</div>}
       <AnimatePresence>
         {bar && (
           <SelectionBar key="selbar" {...bar} left={place.left + barWidth / 2} compact={compact} onWidth={onWidth} />
@@ -99,28 +120,62 @@ export function WallFloats({
 /** 通知停靠的位置写到根元素上（--k-notice-right、--k-notice-bottom、--k-notice-max），toast.css 与导入任务卡按它定位。 */
 export const NOTICE_VARS = ["--k-notice-right", "--k-notice-bottom", "--k-notice-max"] as const;
 
-/** 订阅页的头像卡占着通知的位置时为真（它自己量、自己摆，图片墙藏起来时不去掉）。 */
-const otherHost = () => document.documentElement.dataset.noticeHost !== undefined;
+/** 通知定位现在归哪一页（根元素的 `data-notice-host`）：只有它写、清通知的根变量，退场页的晚回调不抢。 */
+export const noticeOwner = () => document.documentElement.dataset.noticeHost;
+
+/** 接管通知定位。 */
+export function claimNotice(owner: string) {
+  document.documentElement.dataset.noticeHost = owner;
+}
+
+/** 交还通知定位：只有现在的主人（或没有主人时）才去掉根变量，通知回到窗口右下角。 */
+export function releaseNotice(owner: string) {
+  const root = document.documentElement;
+  const now = noticeOwner();
+  if (now !== undefined && now !== owner) return;
+  if (now === owner) delete root.dataset.noticeHost;
+  for (const name of NOTICE_VARS) root.style.removeProperty(name);
+}
+
+/** 写通知的根变量；别的页拥有定位时不写。 */
+export function writeNotice(owner: string, anchor: { right: number; bottom: number; maxWidth: number }) {
+  const now = noticeOwner();
+  if (now !== undefined && now !== owner) return;
+  const root = document.documentElement.style;
+  root.setProperty("--k-notice-right", `${anchor.right}px`);
+  root.setProperty("--k-notice-bottom", `${anchor.bottom}px`);
+  root.setProperty("--k-notice-max", `${anchor.maxWidth}px`);
+}
+
+/** 图片墙右下角之外，还要算进底排的浮动件：单独升起的打标圆钮、多选悬浮栏、查看器工具条。 */
+const ROW_SELECTORS = [".k-wall-raised", ".selbar-float", ".viewer-dock"];
 
 /**
  * 量出通知该停在哪（#609，规则见 noticeAnchor）：图片墙区域、右下角那一组、多选悬浮栏、查看器工具条
- * 变了就重量。卸载时（离开图库工作区）去掉，通知回到窗口右下角。
+ * 变了就重量。卸载时（离开图库工作区）交还，通知回到窗口右下角。主窗口的打标反馈说图片页是现在那一页时（#175）
+ * 接管定位；不是时不写，留给接管的那一页。空页（没有图库）也用它，`owner` 写 "empty"。
  */
-function useNoticeAnchor(
-  corner: React.RefObject<HTMLDivElement | null>,
-  { rising, bar, viewer }: { rising: boolean; bar: boolean; viewer: boolean },
+export function useNoticeAnchor(
+  corner: React.RefObject<HTMLElement | null>,
+  { rising, bar, viewer, raised }: { rising: boolean; bar: boolean; viewer: boolean; raised?: boolean },
   inspectorElement: HTMLElement | null,
+  owner: "wall" | "empty" = "wall",
 ) {
+  const feedback = useTaggingFeedback(owner);
+  /** 有主窗口的打标反馈时：这一页是现在那一页才接管；没有时（单独排版）照旧，不抢别人已经拿着的定位。 */
+  const claim = feedback ? feedback.active && feedback.slot !== null : false;
+  const active = feedback?.active ?? true;
   // biome-ignore lint/correctness/useExhaustiveDependencies(bar): 悬浮栏出现或收起时重量（它不在这个组件的 DOM 引用里，按选择器找）
   // biome-ignore lint/correctness/useExhaustiveDependencies(viewer): 查看器开合时重量（工具条在查看器里，按选择器找）
+  // biome-ignore lint/correctness/useExhaustiveDependencies(raised): 打标圆钮单独升起或落回时重量
   useLayoutEffect(() => {
     const own = corner.current;
     const host = own?.parentElement;
-    if (!own || !host) return;
-    const root = document.documentElement.style;
+    if (!own || !host || !active) return;
+    if (claim) claimNotice(owner);
     const measure = () => {
       const rows = [rowTopOf(own, rising ? RISE : 0)];
-      for (const selector of [".selbar-float", ".viewer-dock"]) {
+      for (const selector of ROW_SELECTORS) {
         const element = host.querySelector<HTMLElement>(selector);
         if (element)
           rows.push(
@@ -130,26 +185,24 @@ function useNoticeAnchor(
           );
       }
       const box = host.getBoundingClientRect();
-      // 图片墙藏起来时（切到订阅页等）通知回到窗口右下角；订阅页的头像卡另外摆。
-      if (box.width === 0) {
-        if (!otherHost()) for (const name of NOTICE_VARS) root.removeProperty(name);
-        return;
-      }
-      const anchor = noticeAnchor({
-        host: box,
-        viewport: { width: window.innerWidth, height: window.innerHeight },
-        inset: Number.parseFloat(getComputedStyle(own).right) || 0,
-        rowTop: Math.max(...rows),
-        rightBoundary: inspectorElement?.getBoundingClientRect().left,
-      });
-      root.setProperty("--k-notice-right", `${anchor.right}px`);
-      root.setProperty("--k-notice-bottom", `${anchor.bottom}px`);
-      root.setProperty("--k-notice-max", `${anchor.maxWidth}px`);
+      // 图片墙藏起来时（切到订阅页等）交还：通知回到窗口右下角，或由接管的那一页摆。
+      if (box.width === 0) return releaseNotice(owner);
+      writeNotice(
+        owner,
+        noticeAnchor({
+          host: box,
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          inset: Number.parseFloat(getComputedStyle(own).right) || 0,
+          rowTop: Math.max(...rows),
+          rightBoundary: inspectorElement?.getBoundingClientRect().left,
+        }),
+      );
     };
+    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(host);
     if (inspectorElement) observer.observe(inspectorElement);
-    for (const selector of [".selbar-float", ".viewer-dock"]) {
+    for (const selector of ROW_SELECTORS) {
       const element = host.querySelector(selector);
       if (element) observer.observe(element);
     }
@@ -158,11 +211,6 @@ function useNoticeAnchor(
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [corner, rising, bar, viewer, inspectorElement]);
-  useLayoutEffect(
-    () => () => {
-      if (!otherHost()) for (const name of NOTICE_VARS) document.documentElement.style.removeProperty(name);
-    },
-    [],
-  );
+  }, [corner, rising, bar, viewer, raised, inspectorElement, active, claim, owner]);
+  useLayoutEffect(() => () => releaseNotice(owner), [owner]);
 }

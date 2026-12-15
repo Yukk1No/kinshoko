@@ -4,6 +4,7 @@ import { tipText } from "../test/tip";
 import { emit } from "@tauri-apps/api/event";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
 import { TaggingActivity } from "./TaggingActivity";
+import { TaggingFeedbackProvider } from "./TaggingFeedbackProvider";
 import { fakeBackend } from "../test/backend";
 
 let fake: ReturnType<typeof fakeBackend.typed>;
@@ -23,11 +24,12 @@ function backend(status: TaggingStatus) {
 
 const push = (status: TaggingStatus) => act(() => emit("tagging-status", status));
 
-function mount(onOpenSettings = vi.fn()) {
+/** 圆钮只画主窗口唯一的打标反馈给的视图：单独渲染时也包一层 Provider。 */
+function mount(onOpenSettings = vi.fn(), collapsed = false) {
   const view = render(
-    <>
-      <TaggingActivity onOpenSettings={onOpenSettings} />
-    </>,
+    <TaggingFeedbackProvider onOpenSettings={onOpenSettings}>
+      <TaggingActivity collapsed={collapsed} />
+    </TaggingFeedbackProvider>,
   );
   return { ...view, onOpenSettings };
 }
@@ -72,6 +74,7 @@ const shown = (pattern: RegExp) => toasts().filter((t) => pattern.test(t)).lengt
 const icon = () => screen.queryByRole("button", { name: /自动标签/ });
 
 afterEach(() => {
+  localStorage.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -139,11 +142,7 @@ describe("缩放滑块左边的打标图标", () => {
 
   it("右下角收起时（#180）换成小圆点，状态仍可读", async () => {
     backend(running(128));
-    render(
-      <>
-        <TaggingActivity collapsed onOpenSettings={() => {}} />
-      </>,
-    );
+    mount(vi.fn(), true);
     const dot = await screen.findByRole("img", { name: "自动标签：还剩 1 张" });
     expect(dot.classList.contains("k-tagging-dot")).toBe(true);
     expect(dot.dataset.activity).toBe("busy");
@@ -201,11 +200,7 @@ describe("缩放滑块左边的打标图标", () => {
 
   it("多选收起时右上角是迷你进度环", async () => {
     backend(running(10, 1, 1));
-    render(
-      <>
-        <TaggingActivity collapsed onOpenSettings={() => {}} />
-      </>,
-    );
+    mount(vi.fn(), true);
     const dot = await screen.findByRole("img", { name: /还剩 1 张/ });
     expect(dot.querySelector(".k-tagging-arc")?.getAttribute("stroke-dasharray")).toBe("50 100");
   });
@@ -243,11 +238,7 @@ describe("缩放滑块左边的打标图标", () => {
 
   it("停住的状态在多选收起时不挂小圆点", async () => {
     backend(needsDownload());
-    render(
-      <>
-        <TaggingActivity collapsed onOpenSettings={() => {}} />
-      </>,
-    );
+    mount(vi.fn(), true);
     await settled();
     await act(async () => {});
     expect(document.querySelector(".k-tagging-dot")).toBeNull();
@@ -391,35 +382,5 @@ describe("出错与不可用的通知去重", () => {
     await push({ state: "noDevice", reasons: [{ code: "system", detail: "内存不足" }] });
     await push({ state: "noDevice", reasons: [{ code: "system", detail: "没有独立显卡" }] });
     await waitFor(() => expect(toasts()).toEqual(["自动标签不可用：没有独立显卡"]));
-  });
-});
-
-describe("一轮打完的通知", () => {
-  it("打标结束进入空闲时弹出这一轮新打的张数，5 秒后消失", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    // 本次运行之前已经打过 10 张；Running 在打每张之前推送，最后一张由 Idle 带出。
-    backend(idle(10));
-    mount();
-    await settled();
-    await push(running(10));
-    await push(running(11));
-    await push(idle(12));
-    await push(idle(12));
-    await waitFor(() => expect(toasts()).toEqual(["自动标签：已完成 2 张"]));
-    await act(async () => {
-      vi.advanceTimersByTime(6_000);
-    });
-    await waitFor(() => expect(toasts()).toEqual([]));
-  });
-
-  it("这一轮一张也没打成时不弹", async () => {
-    backend(idle(4));
-    mount();
-    await settled();
-    await push(running(4));
-    await push(idle(4));
-    await push({ state: "failed", reason: { code: "system", detail: "看得见的下一条" } });
-    await waitFor(() => expect(shown(/看得见的下一条/)).toBe(1));
-    expect(shown(/新打了/)).toBe(0);
   });
 });

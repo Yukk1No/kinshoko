@@ -70,7 +70,6 @@ export function LibraryWorkspace({
   onInspectorShown,
   onLibraryRemoved,
   onLibraryRestore,
-  onOpenTaggingSettings,
   unfinishedTaggingRequest = 0,
 }: WorkspaceProps) {
   const { t } = useTranslation(["workspace", "viewer"]);
@@ -180,7 +179,7 @@ export function LibraryWorkspace({
   );
   const { selectionIsCurrent, clearCurrentSelection } = useCurrentChoice(choice, actionGate);
 
-  const showUnfinishedTagging = useShowUnfinishedTagging({
+  useShowUnfinishedTagging({
     request: unfinishedTaggingRequest,
     onOpenBrowse,
     changeSearch,
@@ -426,13 +425,7 @@ export function LibraryWorkspace({
               选了两张及以上时底部升起多选悬浮栏（#98，#180），右下角收成圆形按钮让位；查看器打开时悬浮栏隐藏。 */}
               <WallFloats
                 inspectorElement={inspectorFloating ? inspector.inspectorElement : null}
-                tagging={(collapsed) => (
-                  <TaggingActivity
-                    collapsed={collapsed}
-                    onOpenSettings={onOpenTaggingSettings}
-                    onShowUnfinished={showUnfinishedTagging}
-                  />
-                )}
+                tagging={(collapsed) => <TaggingActivity slot="wall" collapsed={collapsed} />}
                 density={
                   viewerOpen
                     ? null

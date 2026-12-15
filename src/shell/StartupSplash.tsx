@@ -89,9 +89,9 @@ function starHole(width: number, height: number, cx: number, cy: number, scale: 
 /**
  * 启动加载页（#338）：盖在主界面上，等资料库打开、图片墙第一页与首屏缩略图（最多 5 秒，见 startupGate）。
  * 只有字标、进度条和背景的淡瀑布流，不写字。放行时字标上的星旋转放大，主界面从星形开口里展开；
- * “减少动画”时直接淡出。
+ * “减少动画”时直接淡出。真正退场（`gone`）时调 `onGone`：打标结果等这之后才弹（#175）。
  */
-export function StartupSplash() {
+export function StartupSplash({ onGone }: { onGone?: () => void } = {}) {
   const { t } = useTranslation("shell");
   const { progress, released } = useStartupGate();
   const reduced = useReducedMotion();
@@ -171,6 +171,12 @@ export function StartupSplash() {
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
   }, [phase, reduced]);
+
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  useEffect(() => {
+    if (phase === "gone") gone.current?.();
+  }, [phase]);
 
   if (phase === "gone") return null;
   return (
