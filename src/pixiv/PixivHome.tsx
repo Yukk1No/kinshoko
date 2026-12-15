@@ -1,3 +1,4 @@
+import { useArtistVisit } from "../subscriptions/artistJump";
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { errorText } from "../ipc";
 import { subscriptionFindArtist } from "../ipc/subscriptions";
@@ -84,6 +85,7 @@ function StandalonePixivHome({ safe }: { safe: boolean }) {
 }
 
 function PixivHomeView({ safe, status, subs, inspector, frame, leaving, account, density }: SharedHome) {
+  const visit = useArtistVisit();
   const feedback = useFeedback(subs);
   const collecting = useCollect(feedback);
   return (
@@ -92,6 +94,7 @@ function PixivHomeView({ safe, status, subs, inspector, frame, leaving, account,
         <PixivInspectorProvider control={inspector} collecting={collecting} frame={frame}>
           <PixivSelectionProvider>
             <HomeCanvas
+              key={visit?.visitId}
               safe={safe}
               status={status}
               subs={subs}
@@ -126,18 +129,20 @@ function HomeCanvas({
 }) {
   const { t } = useTranslation("subscriptions");
   const toast = useToast();
-  const [place, setPlace] = useState<Place>("following");
+  const visit = useArtistVisit();
+  const [returnable, setReturnable] = useState(!!visit);
+  const [place, setPlace] = useState<Place>(visit ? "artists" : "following");
   const [period, setPeriod] = useState<RankingPeriod>("day");
   const [visibility, setVisibility] = useState<Visibility>("public");
   /** 我的收藏的“仅看未收”（#955）：换公开 / 非公开时开关不变，墙与预算重新来。 */
   const [onlyUncollected, setOnlyUncollected] = useState(false);
-  const [artist, setArtist] = useState<ArtistHead | null>(null);
+  const [artist, setArtist] = useState<ArtistHead | null>(visit?.artist ?? null);
   /** 画师卷首名片与左上的岛共用的作品类型（#957 / #959）：同一状态源。 */
   const [artistKind, setArtistKind] = useState<ArtistWorkKind>("illust");
   /** 单画师页的卷首名片是否还露在顶行下面：露着时左上的岛只放返回，滚出后才写头像、名字与作品类型。 */
   const [heroShown, setHeroShown] = useState(true);
   /** 去过的新作、推荐：第一次去时才挂上，之后一直挂着。 */
-  const [visited, setVisited] = useState<ReadonlySet<Home>>(() => new Set(["following"]));
+  const [visited, setVisited] = useState<ReadonlySet<Home>>(() => new Set(visit ? [] : ["following"]));
   /** 画师页 ⋯ 里打开的“收取范围”。 */
   const [settings, setSettings] = useState<Subscription | null>(null);
   const [addingArtist, setAddingArtist] = useState(false);
@@ -180,6 +185,7 @@ function HomeCanvas({
   }, []);
 
   const openArtist = useCallback((a: ArtistHead) => {
+    setReturnable(false);
     setArtist(a);
     setArtistKind("illust");
     setPlace("artists");
@@ -200,6 +206,7 @@ function HomeCanvas({
   );
 
   const submit = (query: SearchQuery) => {
+    setReturnable(false);
     const ask = ++lookup.current;
     if (query.kind === "artist") {
       subscriptionFindArtist(query.id).then(
@@ -240,6 +247,7 @@ function HomeCanvas({
 
   const go = (next: Place) => {
     clearResults();
+    setReturnable(false);
     setPlace(next);
     if (isHome(next) && !visited.has(next)) setVisited(new Set(visited).add(next));
   };
@@ -296,7 +304,11 @@ function HomeCanvas({
     count: directoryView.counts.subscribed,
     tray,
     onPick: openArtist,
-    onOpenDirectory: () => setArtist(null),
+    onBackToLibrary: returnable ? visit?.back : undefined,
+    onOpenDirectory: () => {
+      setReturnable(false);
+      setArtist(null);
+    },
     heroShown,
   };
 

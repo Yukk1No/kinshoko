@@ -472,6 +472,8 @@ export function LibraryWorkspace({
             </div>
           </main>
           <WorkspaceInspector
+            viewKey={actionGate.view}
+            viewerId={viewing?.id}
             hidden={hidden}
             folderJump={folderJump.context}
             tagSearch={folderJump.searchTag}

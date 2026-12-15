@@ -2,6 +2,16 @@ import type zh from "../zh-CN/inspector";
 import type { Translation } from "../../translation";
 
 const inspector: Translation<typeof zh> = {
+  artistJump: {
+    label: "View artist",
+    tip: "View this artist in Subscriptions",
+    unavailable: "Can’t open this artist’s page",
+    network: "Can’t connect to pixiv",
+    retry: "Retry",
+    required: "Sign in to pixiv first",
+    login: "Sign in",
+    missing: "Can’t locate this image",
+  },
   selection: {
     label: "Selected reference images",
     actions: "Actions for selected reference images",

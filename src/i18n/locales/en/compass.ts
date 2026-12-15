@@ -18,6 +18,8 @@ export default {
   libraryOfflineOption: "{{name}} (not connected)",
   libraryHint: "{{name}} ({{path}})",
   quickSwitch: "Switch artist",
+  library: "Library",
+  backToLibrary: "Back to library",
   backToArtists: "Back to artists",
   openDirectory: "All artists",
   trayList: "Subscribed artists",

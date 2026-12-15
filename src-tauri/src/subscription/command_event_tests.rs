@@ -38,6 +38,9 @@ impl Fixture {
 }
 
 fn fixture() -> Fixture {
+    fixture_with_expiry(false)
+}
+fn fixture_with_expiry(expired: bool) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let subscription_dir = dir.path().join("subscriptions");
     std::fs::create_dir_all(&subscription_dir).unwrap();
@@ -45,7 +48,7 @@ fn fixture() -> Fixture {
     std::fs::write(
         subscription_dir.join("pixiv-account.json"),
         json!({
-            "refreshToken": "unused",
+            "refreshToken": "unused", "expired":expired,
             "account": {
                 "userId": "1",
                 "name": "Tester",
@@ -363,4 +366,105 @@ fn the_subscription_switch_on_the_account_gates_commands_and_status() {
     assert!(status(&handle, &state).enabled);
     assert!(!state.account.off_flag().load(Ordering::SeqCst));
     assert_eq!(collect().unwrap().collected, 1);
+}
+
+#[test]
+fn image_artist_requires_current_login_and_enabled_subscription() {
+    let run = |f: &Fixture, owner: &str| {
+        tauri::async_runtime::block_on(browse::subscription_resolve_image_artist(
+            f.handle(),
+            f.library_id.clone(),
+            "missing".into(),
+            "7".into(),
+            owner.into(),
+            true,
+        ))
+    };
+    let f = fixture();
+    let before = f.revision();
+    assert!(run(&f, "2").is_err());
+    assert_eq!(run(&f, "1").unwrap(), None);
+    assert_eq!(before, f.revision());
+    synchronize_enabled(&f.handle(), false);
+    assert_eq!(
+        serde_json::to_value(run(&f, "1").unwrap_err()).unwrap()["code"],
+        "subscriptionsOff"
+    );
+    synchronize_enabled(&f.handle(), true);
+    f.account.log_out().unwrap();
+    for (fixture, code) in [
+        (f, "loginRequired"),
+        (fixture_with_expiry(true), "loginExpired"),
+    ] {
+        assert_eq!(
+            serde_json::to_value(run(&fixture, "1").unwrap_err()).unwrap()["reason"]["code"],
+            code
+        );
+    }
+}
+
+#[test]
+fn image_artist_reads_a_local_receipt_without_changing_the_directory() {
+    use kinshoko_core::subscription::{Source, Work};
+    struct Offline(Vec<u8>);
+    impl Source for Offline {
+        fn id(&self) -> SourceId {
+            SourceId::Pixiv
+        }
+        fn works(
+            &mut self,
+            _: &Subscription,
+            _: &mut dyn FnMut(&Work) -> bool,
+        ) -> Result<Vec<Work>, SourceError> {
+            Ok(vec![pixiv_work().to_work()])
+        }
+        fn download(&mut self, _: &str) -> Result<Vec<u8>, SourceError> {
+            Ok(self.0.clone())
+        }
+    }
+    let f = fixture();
+    let subscription = f
+        .store
+        .add(
+            NewSubscription {
+                target: Target::PixivArtist {
+                    user_id: "10".into(),
+                },
+                name: "Artist".into(),
+                library_id: f.library_id.clone(),
+                include_explicit: true,
+                include_manga: false,
+                backlog: Backlog::Recent { count: 1 },
+                private_backlog: None,
+            },
+            now_ms(),
+        )
+        .unwrap();
+    let mut source = Offline(std::fs::read(f._dir.path().join("pixel.png")).unwrap());
+    check(
+        &f.store,
+        &subscription,
+        &mut source,
+        &Libraries(f.handle()),
+        &now_ms,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let image = f.store.recent(1).unwrap().remove(0).image_id;
+    let before = f.revision();
+    let events = directory_events(&f.handle());
+    let safe = crate::library::workspace_session(&f.handle()).grant().on();
+    let artist = tauri::async_runtime::block_on(browse::subscription_resolve_image_artist(
+        f.handle(),
+        f.library_id.clone(),
+        image,
+        "7".into(),
+        "1".into(),
+        safe,
+    ))
+    .unwrap();
+    assert_eq!(artist, Some(pixiv_work().artist));
+    assert_eq!(before, f.revision());
+    assert!(events.try_recv().is_err());
+    assert_eq!(f.store.list().unwrap().len(), 1);
 }

@@ -1,0 +1,249 @@
+import { beforeEach, afterEach, it, expect } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import { setMedia } from "./test/platform";
+import { work } from "./pixiv/PixivHome.fixtures";
+import { App } from "./App";
+import { backend, select, target, other, lastQuery, tile } from "./App.folder-directory.fixtures";
+import { status, account } from "./subscriptions/subscriptions.fixtures";
+import type { Artist } from "./bindings/Artist";
+
+beforeEach(() => {
+  localStorage.clear();
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
+  mockConvertFileSrc("windows");
+});
+afterEach(cleanup);
+
+const resolve = "subscription_resolve_image_artist";
+const artist = { userId: "9", name: "同名画师" };
+const button = () => screen.findByRole("button", { name: "在订阅页查看这位画师" });
+function start(initial = status(), multi = false, stack = false) {
+  const fake = backend({
+    cards: stack
+      ? [{ ...other, set: { key: "pixiv:42", pages: [other, target] } }]
+      : multi
+        ? [{ ...other, sources: [...other.sources, ...target.sources] }]
+        : [other, target],
+  });
+  fake.on("smart_folders", ({ libraryId }) =>
+    libraryId === "L2"
+      ? [
+          {
+            id: "SF1",
+            name: "横图",
+            parentId: null,
+            folderId: null,
+            ord: 0,
+            invalidReferences: [],
+            query: {
+              conditions: [{ any: [{ kind: "text", text: "横", dismissed: [] }], negate: false }],
+              exact: false,
+            },
+          },
+        ]
+      : [],
+  );
+  fake.on("smart_folder_counts", () => [{ id: "SF1", count: 2 }]);
+  fake.on("subscription_status", initial);
+  fake.on("subscriptions", []);
+  fake.on("subscription_browse", { works: [], next: null });
+  fake.on("subscription_artist_profile", ({ userId }) => ({
+    kind: "fresh",
+    artist: { userId, name: null, avatar: null },
+    bio: null,
+  }));
+  fake.on(resolve, artist);
+  fake.on("image", ({ libraryId, imageId }) => ({
+    id: imageId,
+    originalName: libraryId + "/" + imageId,
+    width: 10,
+    height: 10,
+    collectedAt: 0,
+    sourceLinks: [],
+    folders: [],
+    note: { manual: null, sources: [] },
+    deletedAt: null,
+    versions: { previous: null, newer: [] },
+    taggingFailure: null,
+    rating: { imageId, manual: null, suggested: null, effective: null },
+    pixivWorkId: libraryId === "L1" ? "41" : "42",
+  }));
+  render(<App />);
+  return fake;
+}
+const back = async () => fireEvent.click((await screen.findAllByRole("button", { name: "返回图库" }))[0]!);
+
+it.each(["all", "library", "viewer", "copies", "folder", "unassigned", "smart", "stack", "reduced"])(
+  "从 %s 直达只读目标画师，回原来源和焦点",
+  async (mode) => {
+    if (mode === "reduced") setMedia("(prefers-reduced-motion: reduce)", true);
+    const fake = start(status(), mode === "copies", mode === "stack");
+    if (mode === "stack") {
+      const badge = await screen.findByRole("button", { name: "2 张" });
+      fireEvent.keyDown(tile(other.id), { key: " " });
+      expect(screen.queryByText("画师页")).toBeNull();
+      fireEvent.click(badge);
+    }
+    if (["library", "folder", "unassigned", "smart"].includes(mode))
+      fireEvent.click((await screen.findAllByRole("button", { name: "甲库（2 张）" }))[1]!);
+    if (mode === "folder") fireEvent.click(await screen.findByRole("button", { name: "人物（1 张）" }));
+    if (mode === "unassigned") fireEvent.click(await screen.findByRole("button", { name: "未归类（0 张）" }));
+    if (mode === "smart") {
+      await waitFor(() => expect(document.querySelector('button[data-folder-id="SF1"]')).toBeTruthy());
+      fireEvent.click(document.querySelector('button[data-folder-id="SF1"]')!);
+      await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ kind: "smartFolder", id: "SF1" }));
+      const field = screen.getByRole("combobox", { name: "查找参考图" });
+      fireEvent.change(field, { target: { value: "夜空" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      await waitFor(() => expect(lastQuery(fake).conditions.conditions.length).toBeGreaterThan(0));
+    }
+    if (mode === "stack") {
+      await waitFor(() => expect(tile(target.id)).toBeTruthy());
+      fireEvent.keyDown(tile(target.id), { key: "Enter" });
+    } else await select(mode === "copies" ? other.id : target.id);
+    if (mode === "copies") fireEvent.click(await screen.findByRole("button", { name: "L2" }));
+    if (mode === "viewer") fireEvent.keyDown(tile(target.id), { key: "Enter" });
+    await screen.findByText("L2/j9", { selector: ".insp-file-name" });
+    const before = lastQuery(fake);
+    const entry = await button();
+    fireEvent.mouseEnter(entry);
+    entry.focus();
+    expect(fake.calls(resolve)).toHaveLength(0);
+    fireEvent.click(entry);
+    await waitFor(() => expect(fake.calls("subscription_browse").length).toBeGreaterThan(0));
+    expect(fake.calls(resolve).map((c) => c.args)).toEqual([
+      { libraryId: "L2", imageId: "j9", expectedWorkId: "42", safeMode: false, ownerUserId: "1" },
+    ]);
+    for (const call of fake.calls("subscription_browse"))
+      expect(call.args.feed).toMatchObject({ kind: "artist", userId: "9", manga: false });
+    await back();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "在订阅页查看这位画师" })),
+    );
+    expect(screen.getByText("L2/j9", { selector: ".insp-file-name" })).toBeTruthy();
+    expect(lastQuery(fake)).toEqual(before);
+    if (mode === "viewer") expect(document.querySelector(".viewer")).toBeTruthy();
+  },
+);
+
+it("慢请求 A B A 和双击不跳旧图", async () => {
+  const fake = start(status(), true);
+  let finish!: (artist: Artist) => void;
+  fake.on(
+    resolve,
+    () =>
+      new Promise<Artist>((res) => {
+        finish = res;
+      }),
+  );
+  await select(other.id);
+  const entry = await button();
+  fireEvent.click(entry);
+  fireEvent.click(entry);
+  expect(fake.calls(resolve)).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "L2" }));
+  await screen.findByText("L2/j9");
+  fireEvent.click(screen.getByRole("button", { name: "L1" }));
+  await screen.findByText("L1/i1");
+  await act(async () => finish(artist));
+  expect(screen.queryByRole("main", { name: "订阅" })).toBeNull();
+  expect((await button()).getAttribute("aria-busy")).toBe("false");
+});
+
+it("断网原处重试，不可读时不换页", async () => {
+  const fake = start();
+  fake.on(resolve, () => Promise.reject({ code: "subscriptionSource", reason: { code: "network" } }));
+  await select(target.id);
+  fireEvent.click(await button());
+  await screen.findByText("无法连接 pixiv");
+  fake.on(resolve, null);
+  fireEvent.click(screen.getByText("重试"));
+  await screen.findByText("无法查看这位画师");
+  expect(fake.calls(resolve)).toHaveLength(2);
+});
+
+it("关闭、未登录、登录过期均不解析", async () => {
+  const fake = start(status({ enabled: false }));
+  await select(target.id);
+  expect(screen.queryByText("画师页")).toBeNull();
+  await act(() => emit("subscription-status", status({ login: { state: "loggedOut" } })));
+  fireEvent.click(await button());
+  await screen.findByText("请先登录 pixiv");
+  expect(screen.getByText("去登录")).toBeTruthy();
+  await act(() => emit("subscription-status", status({ login: { state: "expired", account } })));
+  fireEvent.click(await button());
+  expect(fake.calls(resolve)).toHaveLength(0);
+});
+
+it.each(["account", "section", "search"])("等待时切换 %s 丢弃旧结果", async (change) => {
+  const fake = start();
+  let finish!: (artist: Artist) => void;
+  fake.on(
+    resolve,
+    () =>
+      new Promise<Artist>((res) => {
+        finish = res;
+      }),
+  );
+  await select(target.id);
+  fireEvent.click(await button());
+  if (change === "account") {
+    await act(() => emit("subscription-status", status({ login: { state: "loggedOut" } })));
+    await act(() => emit("subscription-status", status()));
+  } else if (change === "section") {
+    fireEvent.click(screen.getByRole("button", { name: "参考组" }));
+    fireEvent.click(screen.getByRole("button", { name: "图片与文件夹" }));
+  } else {
+    const field = screen.getByRole("combobox", { name: "查找参考图" });
+    fireEvent.change(field, { target: { value: "新查找" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(fake.calls("workspace_resolve").length).toBeGreaterThan(0));
+  }
+  await act(async () => finish(artist));
+  expect(screen.queryByRole("main", { name: "订阅" })).toBeNull();
+  expect(fake.calls("subscription_browse")).toHaveLength(0);
+});
+
+it("登录入口沿用首次说明，不自动续跳", async () => {
+  const fake = start(status({ login: { state: "loggedOut" } }));
+  await select(target.id);
+  fireEvent.click(await button());
+  fireEvent.click(await screen.findByRole("button", { name: "去登录" }));
+  await screen.findByRole("dialog");
+  expect(fake.calls(resolve)).toHaveLength(0);
+});
+
+it("安全模式收起原图后返回不重新打开", async () => {
+  const fake = start();
+  await select(target.id);
+  fireEvent.keyDown(tile(target.id), { key: "Enter" });
+  await waitFor(() => expect(document.querySelector(".viewer")).toBeTruthy());
+  fireEvent.click(await button());
+  await screen.findAllByRole("button", { name: "返回图库" });
+  fake.on("safe_mode", true);
+  await act(() => emit("library-event", { kind: "safeModeChanged", libraryId: "L2", on: true }));
+  await back();
+  await screen.findByText("无法定位这张图");
+  expect(document.querySelector(".viewer")).toBeNull();
+  expect(screen.queryByText("画师页")).toBeNull();
+});
+
+it.each([true, false])("本机命中后断网也可返回，缓存首屏 %s", async (cached) => {
+  const fake = start();
+  fake.on("subscription_browse", ({ cacheOnly }) =>
+    cacheOnly
+      ? { works: cached ? [work("1")] : [], next: null }
+      : Promise.reject({ code: "subscriptionSource", reason: { code: "network" } }),
+  );
+  fake.on("subscription_collected", []);
+  await select(target.id);
+  fireEvent.click(await button());
+  await waitFor(() => expect(fake.calls("subscription_browse").some((c) => !c.args.cacheOnly)).toBe(true));
+  if (cached) await screen.findByRole("option", { name: "作品1，画师" });
+  await back();
+  await button();
+  expect(fake.calls(resolve)).toHaveLength(1);
+});

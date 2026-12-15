@@ -228,7 +228,14 @@ export function CompassDock({
 
   const navItems: DockItem[] = [
     ...(back
-      ? ([{ id: "back", label: t("compass.backToArtists"), icon: <ArrowLeft {...ICON} /> }, "sep"] as DockItem[])
+      ? ([
+          {
+            id: "back",
+            label: t(artists.onBackToLibrary ? "compass.backToLibrary" : "compass.backToArtists"),
+            icon: <ArrowLeft {...ICON} />,
+          },
+          "sep",
+        ] as DockItem[])
       : []),
     ...PLACES.map((id) => {
       const Icon = PLACE_ICON[id];
@@ -269,6 +276,7 @@ export function CompassDock({
     if (id === "back") {
       // 返回格随画师页一起卸下：先收起托盘，焦点交给 Dock 上的“画师”。
       closeTray(false);
+      if (artists.onBackToLibrary) return artists.onBackToLibrary();
       artists.onOpenDirectory();
       refocus("artists");
     } else if (id === "search") search.onOpen();

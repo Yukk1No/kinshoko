@@ -165,6 +165,13 @@ describe("左上的岛：去处的选项", () => {
     expect(props.bookmarks.onOnlyUncollected).toHaveBeenCalledWith(true);
   });
 
+  it("图库直达时箭头只回图库", () => {
+    const artists = { ...dockProps().artists, current: { userId: "11", name: "Alice" }, onBackToLibrary: vi.fn() };
+    renderTop({ place: "artists", artists, fit: "narrow" });
+    fireEvent.click(screen.getByRole("button", { name: "返回图库" }));
+    expect(artists.onBackToLibrary).toHaveBeenCalledOnce();
+    expect(artists.onOpenDirectory).not.toHaveBeenCalled();
+  });
   it("看一位画师、卷首名片还露着：只有“← 画师”，名字与作品类型在名片上", () => {
     const { props } = renderTop({
       place: "artists",

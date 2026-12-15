@@ -50,6 +50,7 @@ export type SubscriptionCommands = {
   subscription_previews: Command<"app", { safeMode: boolean }, Array<SubscriptionPreview>>;
   subscription_remove: Command<"app", { id: string; expected?: ExpectedSubscription | null }, null>;
   subscription_resolve_collected_reference: Command<"app", { target: ResolveTarget; safeMode: boolean }, Resolution>;
+  subscription_resolve_image_artist: Command<"app", { libraryId: string; imageId: string; expectedWorkId: string; ownerUserId: string; safeMode: boolean }, Artist | null>;
   subscription_search_artists: Command<"app", { word: string; next?: string | null }, ArtistsPage>;
   subscription_set_bookmark: Command<"app", { illustId: string; on: boolean; private: boolean }, null>;
   subscription_set_follow: Command<"app", { userId: string; on: boolean }, null>;
@@ -84,6 +85,7 @@ export const subscription = {
   subscriptionPreviews: call("subscription_previews"),
   subscriptionRemove: call("subscription_remove"),
   subscriptionResolveCollectedReference: call("subscription_resolve_collected_reference"),
+  subscriptionResolveImageArtist: call("subscription_resolve_image_artist"),
   subscriptionSearchArtists: call("subscription_search_artists"),
   subscriptionSetBookmark: call("subscription_set_bookmark"),
   subscriptionSetFollow: call("subscription_set_follow"),

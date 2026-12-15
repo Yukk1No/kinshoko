@@ -18,7 +18,7 @@ export function useImageTags(
   refresh: number,
   lang: string,
   onError: (error: unknown) => void,
-): { tags: ImageTags | null; identities: ResolvedTagIdentity[]; stale: boolean } {
+): { tags: ImageTags | null; identities: ResolvedTagIdentity[]; stale: boolean; failed: boolean } {
   // 读到的标签记着它属于哪一次读取：切换选中图时先留着上一张的（不可操作），新的到了再换（#158）。
   const [loaded, setLoaded] = useState<{ key: string; tags: ImageTags; identities: ResolvedTagIdentity[] } | null>(
     null,
@@ -48,5 +48,5 @@ export function useImageTags(
   const tags = loaded?.tags ?? null;
   const identities = loaded?.identities ?? [];
   const stale = loaded !== null && loaded.key !== loadKey;
-  return { tags, identities, stale };
+  return { tags, identities, stale, failed: mirror.error !== null };
 }

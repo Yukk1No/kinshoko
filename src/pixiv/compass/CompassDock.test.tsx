@@ -150,6 +150,13 @@ describe("再点当前去处", () => {
 describe("看一位画师时的返回格（订阅页补充件 §5.1）", () => {
   const alice = () => ({ ...dockProps().artists, current: { userId: "11", name: "Alice" } });
 
+  it("图库直达时箭头只回图库", () => {
+    const artists = { ...dockProps().artists, current: { userId: "11", name: "Alice" }, onBackToLibrary: vi.fn() };
+    renderDock({ place: "artists", artists });
+    fireEvent.click(screen.getByRole("button", { name: "返回图库" }));
+    expect(artists.onBackToLibrary).toHaveBeenCalledOnce();
+    expect(artists.onOpenDirectory).not.toHaveBeenCalled();
+  });
   it("Dock 最前面多一格“返回画师”，与去处之间隔一条线；点了回到名录", () => {
     const { props } = renderDock({ place: "artists", artists: alice() });
     const buttons = within(nav()).getAllByRole("button");

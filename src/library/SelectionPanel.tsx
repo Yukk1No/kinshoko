@@ -307,6 +307,11 @@ export function SelectionPanel({
         <TagPanel
           libraryId={libraryId}
           ids={ids}
+          workId={
+            single && !stale && showNote && !mirror.refreshing && detail === mirror.value && detail?.deletedAt === null
+              ? detail.pixivWorkId
+              : undefined
+          }
           safe={safeMode}
           generation={generation}
           onError={onError}
