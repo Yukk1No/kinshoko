@@ -197,10 +197,11 @@
     right: 16px;
   }
 }
-/* 查看器开着时（#735）、速切托盘拉出时浮岛与打标圆钮让开：缩一点淡出，淡完才藏起。 */
+/* 查看器开着时（#735）、速切托盘或最近搜索拉出时浮岛与打标圆钮让开：缩一点淡出，淡完才藏起。 */
 .pw-density[data-away],
 .pw-tagging[data-away],
-.pw-main:has(.pw-dock[data-mode="artistTray"]) :is(.pw-density, .pw-tagging) {
+.pw-main:has(.pw-dock[data-mode="artistTray"]) :is(.pw-density, .pw-tagging),
+.pw-main:has(.pw-recent) :is(.pw-density, .pw-tagging) {
   opacity: 0;
   scale: 0.8;
   visibility: hidden;
