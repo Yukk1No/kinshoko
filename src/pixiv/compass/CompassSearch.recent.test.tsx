@@ -37,7 +37,11 @@ describe("订阅页搜索条的最近搜索", () => {
   it("框空着、有记录时在搜索条上方列出，最近的在上面；作品与画师一起列并标出类型", () => {
     seed();
     render(<CompassSearch search={controls()} compact={false} />);
-    expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual(["青野，画师", "背景，作品", "夕焼け 海，作品"]);
+    expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual([
+      "青野，画师",
+      "背景，作品",
+      "夕焼け 海，作品",
+    ]);
     expect(within(rows()[0]!).getByText("画师")).toBeTruthy();
   });
 

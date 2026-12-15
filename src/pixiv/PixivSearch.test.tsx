@@ -208,7 +208,11 @@ describe("订阅页的搜索", () => {
 
     openSearch();
     const recent = screen.getByRole("listbox", { name: "最近搜索" });
-    expect(within(recent).getAllByRole("option").map((row) => row.getAttribute("aria-label"))).toEqual(["青野，画师"]);
+    expect(
+      within(recent)
+        .getAllByRole("option")
+        .map((row) => row.getAttribute("aria-label")),
+    ).toEqual(["青野，画师"]);
     fireEvent.click(within(recent).getByRole("option"));
     await screen.findByRole("list", { name: "画师" });
     expect(fake.calls("subscription_search_artists").map((c) => c.args.word)).toEqual(["青野", "青野"]);
