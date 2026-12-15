@@ -317,7 +317,7 @@ const subscriptions: Translation<typeof zh> = {
     emptyRanking: "This ranking has no works yet",
     emptyBookmarksPublic: "No public bookmarks on pixiv yet",
     emptyBookmarksPrivate: "No private bookmarks on pixiv yet",
-    emptyUncollected: "No uncollected bookmarks",
+    emptyUncollected: "No uncollected works in your bookmarks",
     showAllBookmarks: "Show all",
     emptyArtistIllust: "This artist has no illustrations yet",
     emptyArtistManga: "This artist has no manga yet",
