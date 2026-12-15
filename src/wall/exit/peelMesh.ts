@@ -12,6 +12,7 @@ export type MeshBuffers = {
   vbo: WebGLBuffer;
   ibo: WebGLBuffer;
   indexCount: number;
+  indexType: number;
 };
 
 /** 封装 `gl.useProgram`，避免静态检查将 WebGL API 误判为 React Hook。 */
@@ -149,7 +150,13 @@ export function buildOrderedMesh(
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
 
-  return { vao, vbo, ibo, indexCount: indices.length };
+  return {
+    vao,
+    vbo,
+    ibo,
+    indexCount: indices.length,
+    indexType: useUint32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT,
+  };
 }
 
 export function buildUnitQuad(gl: WebGL2RenderingContext, attrLocation: number): MeshBuffers | null {
@@ -172,7 +179,7 @@ export function buildUnitQuad(gl: WebGL2RenderingContext, attrLocation: number):
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
-  return { vao, vbo, ibo, indexCount: 6 };
+  return { vao, vbo, ibo, indexCount: 6, indexType: gl.UNSIGNED_SHORT };
 }
 
 export function deleteMeshBuffers(gl: WebGL2RenderingContext, mesh: MeshBuffers): void {

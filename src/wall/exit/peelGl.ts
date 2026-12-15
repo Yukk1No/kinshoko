@@ -428,11 +428,10 @@ export class PeelGlRenderer {
       gl.uniform1f(u.u_glueFade, f.glueFade);
       gl.uniform1f(u.u_dark, f.dark);
       gl.bindVertexArray(unitQuad.vao);
-      gl.drawElements(gl.TRIANGLES, unitQuad.indexCount, gl.UNSIGNED_SHORT, 0);
+      gl.drawElements(gl.TRIANGLES, unitQuad.indexCount, unitQuad.indexType, 0);
     }
 
     // 2. 仍贴着的部分（脱离前）
-    const cardIdxType = card.cardMesh.indexCount > 65535 * 6 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
     if (f.released < 0.5) {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, card.texture);
@@ -447,12 +446,11 @@ export class PeelGlRenderer {
       );
       gl.uniform1f(cardProg.uniforms.u_pass, 0);
       gl.bindVertexArray(card.cardMesh.vao);
-      gl.drawElements(gl.TRIANGLES, card.cardMesh.indexCount, cardIdxType, 0);
+      gl.drawElements(gl.TRIANGLES, card.cardMesh.indexCount, card.cardMesh.indexType, 0);
     }
 
     // 3. 屏幕落影（通过 FBO MAX 去重，落在仍贴着的部分与背景之上、翻起面之下）
     if (f.opacity > 0.001) {
-      const shadowIdxType = card.shadowMesh.indexCount > 65535 * 6 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
       const halfW = Math.max(1, Math.round(pxW * 0.5));
       const halfH = Math.max(1, Math.round(pxH * 0.5));
       this.shadowFbo = ensureShadowFbo(gl, this.shadowFbo, halfW, halfH);
@@ -470,7 +468,7 @@ export class PeelGlRenderer {
       activateProgram(gl, shadowProg.program);
       this.bindMotionUniforms(shadowProg, card, f);
       gl.bindVertexArray(card.shadowMesh.vao);
-      gl.drawElements(gl.TRIANGLES, card.shadowMesh.indexCount, shadowIdxType, 0);
+      gl.drawElements(gl.TRIANGLES, card.shadowMesh.indexCount, card.shadowMesh.indexType, 0);
 
       if (sf) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -482,7 +480,7 @@ export class PeelGlRenderer {
         gl.bindTexture(gl.TEXTURE_2D, sf.tex);
         gl.uniform1i(shadowBlitProg.uniforms.u_shadowTex, 0);
         gl.bindVertexArray(unitQuad.vao);
-        gl.drawElements(gl.TRIANGLES, unitQuad.indexCount, gl.UNSIGNED_SHORT, 0);
+        gl.drawElements(gl.TRIANGLES, unitQuad.indexCount, unitQuad.indexType, 0);
       }
     }
 
@@ -501,7 +499,7 @@ export class PeelGlRenderer {
       );
       gl.uniform1f(cardProg.uniforms.u_pass, 1);
       gl.bindVertexArray(card.cardMesh.vao);
-      gl.drawElements(gl.TRIANGLES, card.cardMesh.indexCount, cardIdxType, 0);
+      gl.drawElements(gl.TRIANGLES, card.cardMesh.indexCount, card.cardMesh.indexType, 0);
     }
 
     gl.bindVertexArray(null);
@@ -521,11 +519,14 @@ export class PeelGlRenderer {
     if (!this.cards.size) this.detachIdleCanvas();
   }
 
-  drainSnapshotsForFallback(): CardSnapshot[] {
-    const snapshots = [...this.cards.values()].map((entry) => entry.snapshot);
+  drainSnapshotsForFallback(): { snapshot: CardSnapshot; baseScrollTop: number }[] {
+    const drained = [...this.cards.values()].map((entry) => ({
+      snapshot: entry.snapshot,
+      baseScrollTop: entry.baseScrollTop,
+    }));
     this.cards.clear();
     this.detachIdleCanvas();
-    return snapshots;
+    return drained;
   }
 
   clear(): void {

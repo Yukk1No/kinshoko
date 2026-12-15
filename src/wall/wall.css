@@ -364,8 +364,8 @@
 /* 张数：封面左上角，样子同右下角的来源按钮。托盘里页角的勾在右上角，悬停或选中时出现。
    订阅墙（.pw-canvas）上的一摞与托盘用同一套张数与页角的勾（#734）。 */
 
-:is(.wall-canvas, .pw-canvas) > .card-count,
-:is(.wall-canvas, .pw-canvas) > .card-check {
+:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-count,
+:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-check {
   position: absolute;
   z-index: 3;
   display: inline-flex;
@@ -386,13 +386,13 @@
   box-shadow: var(--shadow-raise);
 }
 
-:is(.wall-canvas, .pw-canvas) > .card-count {
+:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-count {
   width: max-content;
   padding: 0 7px 0 6px;
 }
 
-:is(.wall-canvas, .pw-canvas) > .card-count > svg,
-:is(.wall-canvas, .pw-canvas) > .card-check > svg {
+:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-count > svg,
+:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-check > svg {
   flex: none;
 }
 
@@ -401,7 +401,7 @@
   background: var(--surface);
 }
 
-:is(.wall-canvas, .pw-canvas) > .card-check {
+:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-check {
   width: 22px;
   padding: 0;
   color: var(--ink-3);
@@ -417,7 +417,7 @@
   opacity: 1;
 }
 
-:is(.wall-canvas, .pw-canvas) > .card-check[aria-checked="true"] {
+:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-check[aria-checked="true"] {
   color: var(--on-accent);
   background: var(--accent);
 }

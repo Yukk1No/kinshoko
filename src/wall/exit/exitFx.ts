@@ -71,6 +71,8 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
       scrollEl = scroller;
       track.style.transform = "";
       scroller.addEventListener("scroll", onScroll, { passive: true });
+    } else {
+      onScroll();
     }
     return track;
   };
@@ -116,18 +118,23 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
     raf = requestAnimationFrame(tick);
   };
 
-  const launchFade = (activeTrack: HTMLElement, snapshot: Parameters<typeof startFadeExit>[1]) => {
+  const launchFade = (activeTrack: HTMLElement, snapshot: Parameters<typeof startFadeExit>[1], offsetY = 0) => {
     const prev = fades.get(snapshot.id);
     if (prev) {
       disposeFadeExit(prev);
       fades.delete(snapshot.id);
     }
-    const entry = startFadeExit(activeTrack, snapshot, (finished) => {
-      if (fades.get(finished.id) === finished) {
-        fades.delete(finished.id);
-      }
-      cleanupIfIdle();
-    });
+    const entry = startFadeExit(
+      activeTrack,
+      snapshot,
+      (finished) => {
+        if (fades.get(finished.id) === finished) {
+          fades.delete(finished.id);
+        }
+        cleanupIfIdle();
+      },
+      offsetY,
+    );
     fades.set(snapshot.id, entry);
   };
 
@@ -141,16 +148,16 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
     }
     const fallbackTrack = scrollEl ? ensureTrack(scrollEl) : track;
     if (!fallbackTrack) {
-      for (const s of drained) {
-        s.canvas.width = 0;
-        s.canvas.height = 0;
+      for (const item of drained) {
+        item.snapshot.canvas.width = 0;
+        item.snapshot.canvas.height = 0;
       }
       cleanupIfIdle();
       return;
     }
-    for (const snapshot of drained) {
+    for (const { snapshot, baseScrollTop } of drained) {
       clearBadgeGroup(snapshot.id);
-      launchFade(fallbackTrack, { ...snapshot, badges: [] });
+      launchFade(fallbackTrack, { ...snapshot, badges: [] }, baseScrollTop - scrollBase);
     }
     cleanupIfIdle();
   });
@@ -173,6 +180,8 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
       const hostRect = host.getBoundingClientRect();
       const activeTrack = ensureTrack(scroller);
       const scrollTop = scroller.scrollTop;
+      // 复用 track 已被 translateY(-(scrollTop - scrollBase)) 平移，新快照需补偿该偏移避免二次叠加。
+      const trackOffsetY = scrollTop - scrollBase;
       const startedPeels: { id: string; x: number; y: number; width: number; height: number; startedAt: number }[] = [];
 
       for (const snapshot of snapshots) {
@@ -198,17 +207,23 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
             });
             clearBadgeGroup(snapshot.id);
             if (snapshot.badges.length) {
-              const run = mountBadgeExits(activeTrack, snapshot.badges, true, () => {
-                badgeGroups.delete(snapshot.id);
-                cleanupIfIdle();
-              });
+              const run = mountBadgeExits(
+                activeTrack,
+                snapshot.badges,
+                true,
+                () => {
+                  badgeGroups.delete(snapshot.id);
+                  cleanupIfIdle();
+                },
+                trackOffsetY,
+              );
               badgeGroups.set(snapshot.id, { id: snapshot.id, ...run });
             }
             continue;
           }
         }
         // 超出并发上限 3、`intent === "purge"`、或 WebGL2 不可用 / 纹理受限：优雅降级为淡出微缩。
-        launchFade(activeTrack, snapshot);
+        launchFade(activeTrack, snapshot, trackOffsetY);
       }
 
       if (startedPeels.length) {

@@ -38,6 +38,7 @@ export function mountBadgeExits(
   badges: readonly BadgeSnapshot[],
   forPeel: boolean,
   onDone?: () => void,
+  offsetY = 0,
 ): { els: HTMLElement[]; animations: Animation[]; timer: number } {
   if (!badges.length) return { els: [], animations: [], timer: 0 };
   const duration = badgeDurationMs(forPeel);
@@ -46,6 +47,8 @@ export function mountBadgeExits(
   const animations: Animation[] = [];
 
   for (const badge of badges) {
+    badge.clone.style.left = `${badge.x}px`;
+    badge.clone.style.top = `${badge.y + offsetY}px`;
     track.appendChild(badge.clone);
     els.push(badge.clone);
     const anim = animateNode(
@@ -75,6 +78,7 @@ export function startFadeExit(
   track: HTMLElement,
   snapshot: CardSnapshot,
   onFinish: (fade: ActiveFade) => void,
+  offsetY = 0,
 ): ActiveFade {
   const duration = fadeDurationMs();
   const easing = tokenEasing("--ease");
@@ -85,7 +89,7 @@ export function startFadeExit(
   el.dataset.exitKind = "fade";
   if (snapshot.veiled) el.dataset.veiled = "true";
   el.style.left = `${snapshot.x}px`;
-  el.style.top = `${snapshot.y}px`;
+  el.style.top = `${snapshot.y + offsetY}px`;
   el.style.width = `${snapshot.width}px`;
   el.style.height = `${snapshot.height}px`;
   el.style.borderRadius = `${snapshot.radius}px`;
@@ -103,7 +107,7 @@ export function startFadeExit(
   );
   if (cardAnim) animations.push(cardAnim);
 
-  const badgeRun = mountBadgeExits(track, snapshot.badges, false);
+  const badgeRun = mountBadgeExits(track, snapshot.badges, false, undefined, offsetY);
   animations.push(...badgeRun.animations);
 
   const entry: ActiveFade = {

@@ -39,9 +39,12 @@
   height: 100%;
 }
 
-.wall-exit-badge {
+.wall-exit-track > .wall-exit-badge {
   position: absolute;
   pointer-events: none;
+  opacity: 1;
+  transform: none;
+  transition: none;
   transform-origin: 50% 50%;
   will-change: transform, opacity;
 }
