@@ -48,7 +48,9 @@ export function RecentSearches({
     if (active >= 0) rowAt(list.current, active)?.scrollIntoView?.({ block: "nearest" });
   }, [active]);
   // 按住扩展时，让还在往外扩的那一头留在视野里：先往下，下面扩完了再往上。
-  const { from, radius } = sweep;
+  // 扩满时最后一步落在最远的那一头。
+  const { from, phase } = sweep;
+  const radius = phase === "full" && from !== null ? Math.max(from, entries.length - 1 - from) : sweep.radius;
   useEffect(() => {
     if (from === null || radius === null) return;
     const front = from + radius < entries.length ? from + radius : from - radius;
