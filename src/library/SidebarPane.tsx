@@ -24,7 +24,8 @@ import { moveAndSettle, placesNow } from "./folderDragMotion";
 import { keyMove, LAST, locate, placeAfter, type FolderMove, type MixedNode } from "./folderMove";
 import { FolderRow } from "./FolderRow";
 import { SidebarNameInput } from "./SidebarNameInput";
-import { branchIds, SmartFolderRow, useSmartFolderTree, useSmartRows } from "./smartFolderTree";
+import { branchIds, useSmartFolderTree, useSmartRows } from "./smartFolderTree";
+import { SmartFolderRow } from "./SmartFolderRow";
 import { keymapRegistry } from "../keymap/registry";
 
 export { LAST };

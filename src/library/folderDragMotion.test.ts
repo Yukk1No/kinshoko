@@ -23,6 +23,9 @@ function sidebar(ids: string[]) {
   return { nav, list, status };
 }
 
+/** 一行上那段动画的起始位移。 */
+const startOf = (el: Element) => (animations(el)[0]?.effect.getKeyframes() as Keyframe[] | undefined)?.[0]?.transform;
+
 const rowOf = (nav: Element, id: string) =>
   nav.querySelector(`button[data-folder-id="${id}"]`)?.closest(".k-fluid-row") as HTMLElement;
 
@@ -53,8 +56,8 @@ it("Alt + 方向键挪完：读屏的那一句先到也不算重画，等行换�
   await moveAndSettle(nav, "a", moveLater(nav, list, status), placesNow(nav));
   const moved = animations(rowOf(nav, "a"));
   expect(moved).toHaveLength(1);
-  expect(moved[0]!.effect.getKeyframes()[0]!.transform).toBe("translate(0px, -60px) scale(1)");
-  expect(animations(rowOf(nav, "b"))[0]!.effect.getKeyframes()[0]!.transform).toBe("translate(0px, 30px) scale(1)");
+  expect(startOf(rowOf(nav, "a"))).toBe("translate(0px, -60px) scale(1)");
+  expect(startOf(rowOf(nav, "b"))).toBe("translate(0px, 30px) scale(1)");
 });
 
 it("减弱动效时直接到新位置，焦点照样落在挪过去的那一行", async () => {
