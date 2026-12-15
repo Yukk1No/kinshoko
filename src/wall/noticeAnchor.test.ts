@@ -5,7 +5,7 @@ import { TaggingFeedbackProvider, type TaggingSlot } from "../tagging/TaggingFee
 import { fakeBackend } from "../test/backend";
 import { ToastProvider } from "../ui/Toast";
 import { noticeAnchor } from "./noticeAnchor";
-import { claimNotice, noticeOwner, releaseNotice, useNoticeAnchor, writeNotice } from "./WallFloats";
+import { badgePlacement, claimNotice, noticeOwner, releaseNotice, useNoticeAnchor, writeNotice } from "./WallFloats";
 
 describe("通知跟着图片墙停靠（#609）", () => {
   const viewport = { width: 1600, height: 900 };
@@ -124,5 +124,23 @@ describe("通知定位只归现在那一页（#175）", () => {
     expect(bottom()).toBe("");
     view.unmount();
     host.remove();
+  });
+});
+
+describe("多选时要处理的打标圆钮（#175）", () => {
+  const at = (wallWidth: number, action = true, barWidth = 500) =>
+    badgePlacement({ wallWidth, barWidth, cornerRight: 24, action });
+
+  it("放得下时留在圆形按钮左边，那一组的左缘让出 48 px", () => {
+    expect(at(636)).toEqual({ raised: false, cornerLeft: 636 - 24 - 40 - 48 });
+  });
+
+  it("连同圆钮悬浮栏放不下时升到悬浮栏上方，那一组只剩圆形按钮", () => {
+    expect(at(635)).toEqual({ raised: true, cornerLeft: 635 - 24 - 40 });
+  });
+
+  it("不需要处理或还没量到宽度时不升起也不让位", () => {
+    expect(at(635, false)).toEqual({ raised: false, cornerLeft: 635 - 64 });
+    expect(at(635, true, 0)).toEqual({ raised: false, cornerLeft: 635 - 64 - 48 });
   });
 });

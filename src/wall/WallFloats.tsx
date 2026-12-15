@@ -70,14 +70,8 @@ export function WallFloats({
     const key = compactBar ? "compact" : "full";
     setWidths((w) => (w[key] === width ? w : { ...w, [key]: width }));
   };
-  const knobLeft = wallWidth - cornerRight - KNOB;
   const action = collapsed && needsAction;
-  const raised =
-    action &&
-    wallWidth > 0 &&
-    barWidth > 0 &&
-    selectionBarPlacement({ wallWidth, barWidth, cornerLeft: knobLeft - BADGE }).hideCorner;
-  const cornerLeft = action && !raised ? knobLeft - BADGE : knobLeft;
+  const { raised, cornerLeft } = badgePlacement({ wallWidth, barWidth, cornerRight, action });
   const place = selectionBarPlacement({ wallWidth, barWidth, cornerLeft });
 
   useNoticeAnchor(corner, { rising, bar: bar !== null, viewer: density === null, raised }, inspectorElement);
@@ -115,6 +109,30 @@ export function WallFloats({
       </AnimatePresence>
     </>
   );
+}
+
+/**
+ * 多选时要画师处理的打标圆钮放在哪（#175）：放得下就留在圆形按钮左边（那一组的左缘再左移 BADGE），
+ * 连同它悬浮栏放不下时升到悬浮栏上方（raised），那一组只剩圆形按钮。还没量到宽度时不升起。
+ */
+export function badgePlacement({
+  wallWidth,
+  barWidth,
+  cornerRight,
+  action,
+}: {
+  wallWidth: number;
+  barWidth: number;
+  cornerRight: number;
+  action: boolean;
+}): { raised: boolean; cornerLeft: number } {
+  const knobLeft = wallWidth - cornerRight - KNOB;
+  const raised =
+    action &&
+    wallWidth > 0 &&
+    barWidth > 0 &&
+    selectionBarPlacement({ wallWidth, barWidth, cornerLeft: knobLeft - BADGE }).hideCorner;
+  return { raised, cornerLeft: action && !raised ? knobLeft - BADGE : knobLeft };
 }
 
 /** 通知停靠的位置写到根元素上（--k-notice-right、--k-notice-bottom、--k-notice-max），toast.css 与导入任务卡按它定位。 */
