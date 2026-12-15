@@ -119,7 +119,11 @@ pub(crate) fn synchronize_enabled<R: Runtime>(app: &AppHandle<R>, on: bool) {
 
 /// 启动时：打开订阅记录、开始检查线程，并跟着安全模式更新托盘上的数量。
 /// `subscriptions_on` 是设置里存的订阅开关，只在这里同步给账号一次。
-pub fn manage<R: Runtime>(app: &AppHandle<R>, subscriptions_on: bool) {
+pub fn manage<R: Runtime>(
+    app: &AppHandle<R>,
+    subscriptions_on: bool,
+    input: Option<kinshoko_core::tagging::TaggingInput>,
+) {
     let dir = crate::data_dirs::app_data(app)
         .device()
         .join("subscriptions");
@@ -203,7 +207,7 @@ pub fn manage<R: Runtime>(app: &AppHandle<R>, subscriptions_on: bool) {
     let worker = app.clone();
     std::thread::Builder::new()
         .name("subscription".into())
-        .spawn(move || run(&worker))
+        .spawn(move || run(&worker, input))
         .expect("建不了订阅检查线程");
     publish(app);
 }
@@ -256,7 +260,7 @@ fn publish<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// 检查线程。
-fn run<R: Runtime>(app: &AppHandle<R>) {
+fn run<R: Runtime>(app: &AppHandle<R>, mut input: Option<kinshoko_core::tagging::TaggingInput>) {
     let state = app.state::<SubscriptionState>();
     if let Err(error) = state.images.recover_cache() {
         eprintln!("pixiv image cache recovery remains pending: {error}");
@@ -273,6 +277,7 @@ fn run<R: Runtime>(app: &AppHandle<R>) {
             std::mem::take(&mut wake.check_all)
         };
         sleep = round(app, &state, check_all);
+        drop(input.take());
     }
 }
 
@@ -299,6 +304,7 @@ fn round<R: Runtime>(app: &AppHandle<R>, state: &SubscriptionState, check_all: b
             .collect()
     };
     if !due.is_empty() {
+        let _input = crate::tagging::begin_input(app);
         state.cancel.store(false, Ordering::SeqCst);
         state.checking.store(true, Ordering::SeqCst);
         publish(app);

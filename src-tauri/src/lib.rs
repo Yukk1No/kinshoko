@@ -87,7 +87,7 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle();
             shell::start(handle)?;
-            library::start_background(handle);
+            let input = library::start_background(handle);
             updater::manage(handle);
             backup::manage(handle);
             desktop::create_tray(handle)?;
@@ -98,7 +98,7 @@ pub fn run() {
                 .lock()
                 .map(|shell| shell.settings.subscriptions())
                 .unwrap_or(false);
-            subscription::manage(handle, subscriptions_on);
+            subscription::manage(handle, subscriptions_on, input);
             let args: Vec<String> = std::env::args().collect();
             if let Some(options) = fidelity_gate::options(&args) {
                 fidelity_gate::start(handle, options);

@@ -195,6 +195,17 @@ fn complete<R: Runtime>(
         Err(error) => crate::run_log::error("无法记录原导入任务的收尾结果", error),
     }
 }
+
+fn wait_for_import(
+    events: impl IntoIterator<Item = LibraryEvent>,
+    id: &str,
+    _input: Option<kinshoko_core::tagging::TaggingInput>,
+) -> bool {
+    events
+        .into_iter()
+        .any(|e| matches!(e, LibraryEvent::TaskFinished { task_id, .. } if task_id == id))
+}
+
 pub(super) fn begin<R: Runtime>(
     app: &AppHandle<R>,
     destination: SaveDestination,
@@ -202,6 +213,7 @@ pub(super) fn begin<R: Runtime>(
     options: ImportOptions,
 ) -> Result<String, CommandError> {
     let state = app.state::<LibraryState>();
+    let input = crate::tagging::begin_input(app);
     let (library, events, id) = with_fixed_library(app, &destination, |library| {
         // Subscribe to the fixed writer before its task starts, under the same transition lock.
         let events = library.events();
@@ -214,14 +226,9 @@ pub(super) fn begin<R: Runtime>(
     if let Err(error) = std::thread::Builder::new()
         .name("kinshoko-import-owner".into())
         .spawn(move || {
-            for event in events {
-                if let LibraryEvent::TaskFinished { task_id: id, .. } = event
-                    && id == task_id
-                {
-                    let failure = publish_definitions(&worker, &library).err();
-                    complete(&worker, &library.info().id, &task_id, failure);
-                    break;
-                }
+            if wait_for_import(events, &task_id, input) {
+                let failure = publish_definitions(&worker, &library).err();
+                complete(&worker, &library.info().id, &task_id, failure);
             }
         })
     {
@@ -265,6 +272,35 @@ pub(super) async fn dismiss_import<R: Runtime>(
 mod tests {
     use super::*;
     use crate::library::tests::command_fixture;
+
+    #[test]
+    fn import_input_ends_on_its_own_finish_or_disconnect() {
+        let dir = tempfile::tempdir().unwrap();
+        let (t, input) = crate::tagging::startup_fixture(dir.path());
+        let open = || {
+            t.snapshot()
+                .feedback
+                .unwrap()
+                .wave
+                .is_some_and(|w| w.input_open)
+        };
+        let events = ["other", "owner", "unexpected"].into_iter().map(|id| {
+            assert_ne!(id, "unexpected");
+            assert!(open());
+            LibraryEvent::TaskFinished {
+                library_id: "lib".into(),
+                task_id: id.into(),
+                report: kinshoko_core::library::ImportReport {
+                    cancelled: true,
+                    ..Default::default()
+                },
+            }
+        });
+        assert!(wait_for_import(events, "owner", Some(input)));
+        assert!(!open());
+        assert!(!wait_for_import([], "owner", Some(t.begin_input())));
+        assert!(!open());
+    }
 
     #[test]
     fn under_one_generation_restarts_the_whole_projection_after_a_mode_change() {

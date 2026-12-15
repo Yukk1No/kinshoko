@@ -475,3 +475,23 @@ fn idle_reports_how_many_images_this_run_has_tagged() {
         matches!(s, TaggingStatus::Idle { tagged: 3, .. })
     });
 }
+
+#[test]
+fn rolled_back_tagging_counts_only_the_successful_retry() {
+    let f = Fixture::new(1);
+    f.fake.set_gpu(Some(GPU_BUDGET));
+    let spec = f.server.publish("gpu", Device::DirectMl, b"gpu model");
+    let db = rusqlite::Connection::open(f.dir.path().join("lib/library.sqlite")).unwrap();
+    db.execute_batch("CREATE TRIGGER reject_write BEFORE INSERT ON tagging_state BEGIN SELECT RAISE(ABORT,'rollback'); END;").unwrap();
+    let tagging = f.start(f.config(vec![spec]));
+    tagging.download();
+    wait_for(&tagging, "rollback", |s| {
+        matches!(s, TaggingStatus::Failed { .. })
+    });
+    db.execute_batch("DROP TRIGGER reject_write").unwrap();
+    let status = idle(&tagging);
+    assert!(
+        matches!(status, TaggingStatus::Idle { tagged: 1, .. }),
+        "{status:?}"
+    );
+}

@@ -156,6 +156,7 @@ pub async fn subscription_collect<R: Runtime>(
         let state = handle.state::<SubscriptionState>();
         let work = work.to_work();
         let picked = Picked(handle.clone(), destination);
+        let _input = crate::tagging::begin_input(&handle);
         collect_by_hand(
             &state.store,
             SourceId::Pixiv,

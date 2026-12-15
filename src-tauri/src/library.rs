@@ -295,7 +295,9 @@ fn take_or_open(boot: Option<&BootSettings>, dir: &Path) -> Result<AppSettings, 
 /// 设置里的安全模式（[`SafeModeState`]）；资料库插件还没装配时按其默认值。
 /// 开始自动标签与工作区监视。在资料库状态登记好（发布闸门取自它）、运行日志打开之后调用一次：
 /// 打标子进程的显存额度与标准错误要记进运行日志，打标一开始就要用到它。
-pub fn start_background<R: Runtime>(app: &AppHandle<R>) {
+pub fn start_background<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Option<kinshoko_core::tagging::TaggingInput> {
     let dirs = crate::data_dirs::app_data(app);
     // 硬件档保存在应用壳设置里，取应用壳已读好的那份；之后由设置命令同步。
     let held = app
@@ -306,8 +308,9 @@ pub fn start_background<R: Runtime>(app: &AppHandle<R>) {
             .ok()
             .and_then(|s| s.tagging_device())
     });
-    crate::tagging::setup(app, dirs.models().to_path_buf(), preferred);
+    let input = crate::tagging::setup(app, dirs.models().to_path_buf(), preferred);
     workspace::monitor(app.clone());
+    input
 }
 
 pub(crate) use names::refresh_search_on_notice;
