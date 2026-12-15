@@ -56,7 +56,7 @@ fn startup_migrates_pixiv_credentials_even_when_the_subscription_store_cannot_op
     std::fs::write(&tmp, r#"{"refreshToken":"legacy-secret"}"#).unwrap();
 
     let app = app_with_data(&root);
-    manage(app.handle(), true);
+    manage(app.handle(), true, None);
 
     assert!(app.try_state::<SubscriptionState>().is_none());
     let text = std::fs::read_to_string(&account).unwrap();
@@ -97,7 +97,7 @@ fn startup_retries_marked_login_profile_cleanup_in_inactive_roots() {
     }
 
     let app = app_with_data_and_legacy(&root, &legacy);
-    manage(app.handle(), true);
+    manage(app.handle(), true, None);
 
     for inactive in &inactive_roots {
         let subscriptions = inactive.join("subscriptions");
@@ -147,7 +147,7 @@ fn startup_retries_marked_pixiv_account_cleanup_in_inactive_roots() {
     }
 
     let app = app_with_data_and_legacy(&root, &legacy);
-    manage(app.handle(), true);
+    manage(app.handle(), true, None);
 
     for inactive in &inactive_roots {
         let subscriptions = inactive.join("subscriptions");
@@ -161,5 +161,28 @@ fn startup_retries_marked_pixiv_account_cleanup_in_inactive_roots() {
             "consumed inactive root account marker was left behind: {}",
             inactive.display()
         );
+    }
+}
+
+#[test]
+fn startup_releases_backlog_before_sleep_when_disabled_logged_out_or_unreadable() {
+    for (enabled, broken) in [(false, false), (true, false), (true, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        let subscriptions = root.join("subscriptions");
+        std::fs::create_dir_all(&subscriptions).unwrap();
+        if broken {
+            std::fs::write(subscriptions.join("subscriptions.db"), b"bad").unwrap();
+        }
+        let app = app_with_data(&root);
+        app.manage(crate::app_notice::AppNotices::<MockRuntime>::new(vec![]));
+        let (t, input) = crate::tagging::startup_fixture(dir.path());
+        manage(app.handle(), enabled, Some(input));
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while t.snapshot().feedback.unwrap().last.is_none() {
+            assert!(std::time::Instant::now() < deadline, "{:?}", t.snapshot());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(t.snapshot().feedback.unwrap().last.unwrap().count, 1);
     }
 }

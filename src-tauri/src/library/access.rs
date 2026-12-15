@@ -23,11 +23,11 @@ pub fn library_no<R: Runtime>(app: &AppHandle<R>, library_id: &str) -> Option<Li
 }
 
 /// 已登记资料库的身份，按登记顺序：自动打标逐个询问它们（ADR-0008 修订，#414）。
-/// 登记表读不到时为空，调度器下一轮再问。
-pub fn registered_library_ids<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
-    let Some(state) = app.try_state::<LibraryState>() else {
-        return Vec::new();
-    };
+/// 登记表读取失败时无法确认是否还有待处理的图。
+pub fn registered_library_ids<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<String>, CommandError> {
+    let state = app
+        .try_state::<LibraryState>()
+        .ok_or_else(|| CommandError::system("library registry unavailable"))?;
     with_libraries(&state, |libraries| {
         Ok(libraries
             .libraries()
@@ -35,7 +35,6 @@ pub fn registered_library_ids<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
             .map(|library| library.id.clone())
             .collect())
     })
-    .unwrap_or_default()
 }
 
 /// 自动打标给某个库取可写句柄（#414）：与保存目标一样复用本设备的可写句柄，不切换活动库、

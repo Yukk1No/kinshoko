@@ -3,7 +3,7 @@ import { bind, type Command } from "./client";
 import type { Device } from "../Device";
 import type { ModelChoice } from "../ModelChoice";
 import type { NoArgs } from "./client";
-import type { TaggingStatus } from "../TaggingStatus";
+import type { TaggingSnapshot } from "../TaggingSnapshot";
 
 export type TaggingCommands = {
   tagging_cancel_download: Command<"app", NoArgs, null>;
@@ -15,7 +15,7 @@ export type TaggingCommands = {
   tagging_resume: Command<"app", NoArgs, null>;
   tagging_retry_failed: Command<"app", NoArgs, null>;
   tagging_set_device: Command<"app", { device?: Device | null }, ModelChoice>;
-  tagging_status: Command<"app", NoArgs, TaggingStatus>;
+  tagging_status: Command<"app", NoArgs, TaggingSnapshot>;
 };
 
 const call = bind<TaggingCommands>("app");

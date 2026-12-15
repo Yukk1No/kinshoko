@@ -95,10 +95,10 @@ struct WithUnavailable {
 impl TaggingLibraries for WithUnavailable {
     type Error = DeviceLibraryError;
 
-    fn library_ids(&self) -> Vec<String> {
+    fn library_ids(&self) -> Result<Vec<String>, Self::Error> {
         let mut ids = vec!["unplugged".to_owned()];
-        ids.extend(self.libraries.library_ids());
-        ids
+        ids.extend(self.libraries.library_ids()?);
+        Ok(ids)
     }
 
     fn writer(&self, library_id: &str) -> Result<Arc<Library>, DeviceLibraryError> {
@@ -117,6 +117,8 @@ fn an_unavailable_library_is_skipped_and_keeps_the_status_from_reporting_all_don
         Duration::from_millis(20),
     );
     let status = idle(&tagging);
+    let last = completion(&tagging);
+    assert_eq!((last.count, last.partial), (2, true));
     assert_eq!(tagged_in(&f, &f.library), 2, "打不开的库不挡住其他库");
     assert!(
         matches!(status, TaggingStatus::Idle { unknown: 1, .. }),
@@ -158,6 +160,7 @@ fn one_session_at_a_time_and_the_next_batch_comes_from_the_preferred_library() {
         .iter()
         .map(|(path, _)| path.starts_with(root))
         .collect();
+    assert_eq!(completion(&tagging).count, 22);
     assert_eq!(order.len(), 22);
     assert!(order[..16].iter().all(|in_b| !in_b), "手上这一批不打断");
     assert!(order[16..18].iter().all(|in_b| *in_b), "下一批从优先库取");
@@ -198,7 +201,7 @@ struct Registry(std::sync::Mutex<Vec<Arc<Library>>>);
 impl TaggingLibraries for Registry {
     type Error = DeviceLibraryError;
 
-    fn library_ids(&self) -> Vec<String> {
+    fn library_ids(&self) -> Result<Vec<String>, Self::Error> {
         self.0.lock().unwrap().library_ids()
     }
 
@@ -243,4 +246,81 @@ fn unregistering_the_library_being_tagged_stops_its_batch_and_lets_go_of_it() {
     // 其余的库照常打（放下 A 后可能已经按 30 秒开始打 B 的那张，缩短耗时后它随之打完）。
     f.fake.set_delay(Duration::ZERO);
     wait_for(&tagging, "打 B", |_| tagged_in(&f, &b) == 1);
+}
+
+// The second writer is visited after the first library has already been counted.
+#[test]
+fn last_page_arriving_inside_a_verification_scan_invalidates_that_scan() {
+    struct DuringScan {
+        libraries: Vec<Arc<Library>>,
+        hook: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    }
+    impl TaggingLibraries for DuringScan {
+        type Error = DeviceLibraryError;
+        fn library_ids(&self) -> Result<Vec<String>, Self::Error> {
+            self.libraries.library_ids()
+        }
+        fn writer(&self, id: &str) -> Result<Arc<Library>, Self::Error> {
+            if id == self.libraries[1].info().id {
+                let hook = self.hook.lock().unwrap().take();
+                if let Some(run) = hook {
+                    run();
+                }
+            }
+            self.libraries.writer(id)
+        }
+    }
+    let f = Arc::new(Fixture::new(1));
+    let libraries = Arc::new(DuringScan {
+        libraries: vec![f.library.clone(), second_library(&f)],
+        hook: Default::default(),
+    });
+    let t = Arc::new(start_with(&f, libraries.clone(), Duration::from_secs(60)));
+    idle(&t);
+    let id = t.snapshot().feedback.unwrap().wave.unwrap().id;
+    std::thread::sleep(Duration::from_millis(60));
+    let weak = Arc::downgrade(&t);
+    *libraries.hook.lock().unwrap() = Some(Box::new(move || {
+        let _page = weak.upgrade().unwrap().begin_input();
+        f.import(8..9);
+    }));
+    let last = completion(&t);
+    assert_eq!((last.id, last.count), (id, 2));
+}
+
+#[test]
+fn empty_checks_are_silent_and_the_same_content_counts_once_per_library() {
+    let f = Fixture::new(0);
+    let b = second_library(&f);
+    let t = start_with(
+        &f,
+        Arc::new(vec![f.library.clone(), b.clone()]),
+        Duration::from_millis(10),
+    );
+    idle(&t);
+    drop(t.begin_input());
+    let empty = t.snapshot();
+    std::thread::sleep(Duration::from_millis(80));
+    assert_eq!(empty, t.snapshot());
+    let feedback = empty.feedback.unwrap();
+    assert!(feedback.wave.is_none() && feedback.last.is_none());
+    let input = t.begin_input();
+    f.import(1..2);
+    import_into(&f.dir, &b, 1..2);
+    wait_for(&t, "two libraries", |s| {
+        matches!(s, TaggingStatus::Idle { tagged: 2, .. })
+    });
+    let duplicate = f
+        .library
+        .import(ImportSource {
+            paths: vec![f.dir.path().join("in/1.png")],
+        })
+        .wait();
+    assert!(matches!(
+        duplicate.items[0].outcome,
+        ImportOutcome::Merged { .. }
+    ));
+    drop(input);
+    assert_eq!(completion(&t).count, 2);
+    assert_eq!(f.fake.tagged().len(), 2);
 }

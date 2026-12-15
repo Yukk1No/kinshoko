@@ -108,11 +108,13 @@ fn tagging_yields_while_a_full_screen_program_is_in_front_and_continues_afterwar
     let spec = server.publish("gpu", Device::DirectMl, b"model");
     let full_screen = Arc::new(AtomicBool::new(false));
     let mut config = TaggingConfig::new(dir.path().join("models"), vec![spec]);
+    config.quiet_period = Duration::from_millis(50);
     config.base_url = server.base_url().to_owned();
     config.poll_interval = Duration::from_millis(20);
     let watched = full_screen.clone();
     config.foreground = Some(ForegroundCheck::new(move || watched.load(Ordering::SeqCst)));
     let tagging = Tagging::start(Arc::new(vec![library]), Arc::new(fake.clone()), config);
+    let input = tagging.begin_input();
     tagging.download();
     wait_for(&tagging, "开始打标", |s| {
         matches!(s, TaggingStatus::Running { .. })
@@ -133,4 +135,18 @@ fn tagging_yields_while_a_full_screen_program_is_in_front_and_continues_afterwar
         matches!(s, TaggingStatus::Idle { .. })
     });
     assert_eq!(fake.tagged().len(), 4);
+    full_screen.store(true, Ordering::SeqCst);
+    wait_for(&tagging, "yield again", |s| {
+        matches!(s, TaggingStatus::YieldedToFullScreen)
+    });
+    drop(input);
+    full_screen.store(false, Ordering::SeqCst);
+    wait_for(&tagging, "completion after idle", |_| {
+        tagging
+            .snapshot()
+            .feedback
+            .unwrap()
+            .last
+            .is_some_and(|last| last.count == 4)
+    });
 }

@@ -19,8 +19,8 @@ use kinshoko_core::diagnostics::{LogEvent, PauseReason};
 use kinshoko_core::library::LibraryEvent;
 use kinshoko_core::tagging::{
     Device, ForegroundCheck, HUGGING_FACE, ModelChoice, ModelStore, ProcessTagger, Tagging,
-    TaggingConfig, TaggingLibraries, TaggingLog, TaggingStatus, UserNotificationState, catalog,
-    yields_to_foreground,
+    TaggingConfig, TaggingInput, TaggingLibraries, TaggingLog, TaggingSnapshot,
+    UserNotificationState, catalog, yields_to_foreground,
 };
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_dialog::DialogExt as _;
@@ -59,7 +59,7 @@ struct DeviceTaggingLibraries<R: Runtime> {
 impl<R: Runtime> TaggingLibraries for DeviceTaggingLibraries<R> {
     type Error = crate::command_error::CommandError;
 
-    fn library_ids(&self) -> Vec<String> {
+    fn library_ids(&self) -> Result<Vec<String>, Self::Error> {
         crate::library::registered_library_ids(&self.app)
     }
 
@@ -94,16 +94,20 @@ pub fn vocabulary_csv<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
 
 /// 应用启动时开始自动标签并推送状态变化。`preferred` 是设置里保存的硬件档。资料库状态
 /// （`LibraryState`）要先登记好：发布闸门取自它。
-pub fn setup<R: Runtime>(app: &AppHandle<R>, models_dir: PathBuf, preferred: Option<Device>) {
-    let tagging = start(app, &models_dir, preferred).map(Arc::new);
+pub fn setup<R: Runtime>(
+    app: &AppHandle<R>,
+    models_dir: PathBuf,
+    preferred: Option<Device>,
+) -> Option<TaggingInput> {
+    let (tagging, input) = start(app, &models_dir, preferred)
+        .map(|(t, i)| (Arc::new(t), i))
+        .unzip();
     app.manage(TaggingState {
         models_dir,
         tagging: tagging.clone(),
         preferred: Mutex::new(preferred),
     });
-    let Some(tagging) = tagging else {
-        return;
-    };
+    let tagging = tagging?;
     let app = app.clone();
     std::thread::Builder::new()
         .name("kinshoko-tagging-status".into())
@@ -111,20 +115,37 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>, models_dir: PathBuf, preferred: Opt
             let mut log = TaggingLog::new(None);
             let mut last = None;
             loop {
-                let status = tagging.status();
+                let status = tagging.snapshot();
                 let library = tagging.tagging_library();
                 log.set_library(library.and_then(|id| crate::library::library_no(&app, &id)));
-                if let Some(event) = log.observe(&status, Instant::now()) {
+                if let Some(event) = log.observe(&status.status, Instant::now()) {
                     crate::run_log::record(event);
                 }
-                if last.as_ref() != Some(&status) {
-                    publish(&app, AppNotice::TaggingStatus(status.clone()));
-                    last = Some(status);
+                if let Some(notice) = changed(&mut last, status) {
+                    publish(&app, notice);
                 }
                 std::thread::sleep(Duration::from_millis(300));
             }
         })
         .expect("无法启动打标状态线程");
+    input
+}
+
+fn changed(last: &mut Option<TaggingSnapshot>, snapshot: TaggingSnapshot) -> Option<AppNotice> {
+    if last.as_ref() == Some(&snapshot) {
+        return None;
+    }
+    *last = Some(snapshot.clone());
+    Some(AppNotice::TaggingStatus(snapshot))
+}
+
+pub(crate) fn begin_input<R: Runtime>(app: &AppHandle<R>) -> Option<TaggingInput> {
+    Some(
+        app.try_state::<TaggingState>()?
+            .tagging
+            .as_ref()?
+            .begin_input(),
+    )
 }
 
 pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
@@ -137,7 +158,7 @@ fn start<R: Runtime>(
     app: &AppHandle<R>,
     models_dir: &Path,
     preferred: Option<Device>,
-) -> Option<Tagging> {
+) -> Option<(Tagging, TaggingInput)> {
     let exe = std::env::current_exe().ok()?;
     let mut tagger = ProcessTagger::new(exe, vec![kinshoko_tagger::SUBCOMMAND.into()]);
     if let Some(log) = crate::run_log::log() {
@@ -153,7 +174,7 @@ fn start<R: Runtime>(
         app: app.clone(),
         configured: Mutex::default(),
     };
-    Some(Tagging::start(
+    Some(Tagging::start_with_input(
         Arc::new(libraries),
         Arc::new(tagger),
         config,
@@ -211,8 +232,10 @@ pub fn wake<R: Runtime>(app: &AppHandle<R>) {
 
 /// 自动标签的当前状态，所有资料库合计。
 #[tauri::command]
-pub async fn tagging_status(state: State<'_, TaggingState>) -> Result<TaggingStatus, CommandError> {
-    Ok(state.tagging()?.status())
+pub async fn tagging_status(
+    state: State<'_, TaggingState>,
+) -> Result<TaggingSnapshot, CommandError> {
+    Ok(state.tagging()?.snapshot())
 }
 
 /// 画师确认后下载模型（可续传）。
@@ -314,8 +337,91 @@ fn apply_device(state: &TaggingState, device: Option<Device>) {
 }
 
 #[cfg(test)]
+pub(crate) fn startup_fixture(root: &Path) -> (Tagging, TaggingInput) {
+    use kinshoko_core::tagging::{InMemoryTagger, TaggingStatus};
+    let library = Arc::new(Library::create(&root.join("library"), "test").unwrap());
+    let path = root.join("one.png");
+    image::RgbaImage::new(4, 4).save(&path).unwrap();
+    library
+        .import(kinshoko_core::library::ImportSource { paths: vec![path] })
+        .wait();
+    let mut spec = catalog().remove(0);
+    spec.device = Device::Cpu;
+    spec.ram_need = 0;
+    spec.chunking = None;
+    spec.size = 0;
+    spec.tags_sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".into();
+    let model = root.join(&spec.key);
+    std::fs::create_dir_all(&model).unwrap();
+    std::fs::write(model.join("model.onnx"), []).unwrap();
+    std::fs::write(model.join("model.onnx.verified"), &spec.sha256).unwrap();
+    std::fs::write(model.join("selected_tags.csv"), []).unwrap();
+    let mut config = TaggingConfig::new(root.into(), vec![spec]);
+    config.poll_interval = Duration::from_millis(10);
+    config.quiet_period = Duration::from_millis(20);
+    let (t, input) = Tagging::start_with_input(
+        Arc::new(vec![library]),
+        Arc::new(InMemoryTagger::new()),
+        config,
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !matches!(t.status(), TaggingStatus::Idle { tagged: 1, .. }) {
+        assert!(Instant::now() < deadline, "{:?}", t.status());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    (t, input)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_and_event_share_the_idle_snapshot_even_when_only_feedback_changes() {
+        use kinshoko_core::tagging::{TaggingFeedback, TaggingStatus};
+        use tauri::Listener;
+        use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+        let dir = tempfile::tempdir().unwrap();
+        let (t, input) = startup_fixture(dir.path());
+        let app = mock_builder()
+            .manage(crate::app_notice::AppNotices::<MockRuntime>::new(vec![
+                crate::window_events::on_notice,
+            ]))
+            .manage(TaggingState {
+                models_dir: dir.path().into(),
+                tagging: Some(Arc::new(t)),
+                preferred: Mutex::new(None),
+            })
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let read = || tauri::async_runtime::block_on(tagging_status(app.state())).unwrap();
+        let first = read();
+        assert!(matches!(first.status, TaggingStatus::Idle { .. }));
+        assert!(
+            matches!(&first.feedback, Some(TaggingFeedback { wave: Some(w), .. }) if w.input_open)
+        );
+        let mut previous = Some(first.clone());
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.listen("tagging-status", move |e| {
+            tx.send(e.payload().to_owned()).unwrap()
+        });
+        drop(input);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while read().feedback.unwrap().last.is_none() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let done = read();
+        assert_eq!(first.status, done.status);
+        assert!(done.feedback.as_ref().unwrap().revision > first.feedback.unwrap().revision);
+        publish(app.handle(), changed(&mut previous, done).unwrap());
+        let event: serde_json::Value =
+            serde_json::from_str(&rx.recv_timeout(Duration::from_secs(2)).unwrap()).unwrap();
+        assert_eq!(event, serde_json::to_value(read()).unwrap());
+        assert_eq!(event["state"], "idle");
+        assert_eq!(event["feedback"]["last"]["count"], 1);
+        assert!(changed(&mut previous, read()).is_none());
+    }
 
     /// A rejected model package reaches the interface with its own code and keeps the log text (#875).
     #[test]

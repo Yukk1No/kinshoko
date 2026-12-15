@@ -52,7 +52,10 @@ fn images_that_cannot_be_tagged_are_counted_and_crashes_are_retried_on_the_next_
     tagging.download();
     let status = idle(&tagging);
 
+    let last = completion(&tagging);
+    assert!(last.partial);
     let tagged: Vec<_> = f.fake.tagged().into_iter().map(|t| t.0).collect();
+    assert_eq!(last.count, 1);
     assert_eq!(tagged, vec![f.original(0)], "其余的图照常打完");
     assert_eq!(
         failures(&status),
@@ -66,6 +69,8 @@ fn images_that_cannot_be_tagged_are_counted_and_crashes_are_retried_on_the_next_
     let spec = f.server.publish("gpu", Device::DirectMl, b"model");
     let tagging = f.start(f.config(vec![spec]));
     let status = idle(&tagging);
+    let last = completion(&tagging);
+    assert!(last.partial);
     let tagged: Vec<_> = f.fake.tagged().into_iter().map(|t| t.0).collect();
     assert_eq!(tagged, vec![f.original(0), f.original(1)]);
     assert_eq!(failures(&status), Some(failed(1, 0)));
@@ -142,13 +147,17 @@ fn retrying_an_image_that_still_cannot_be_decoded_records_it_again() {
 struct Pluggable {
     library: Arc<Library>,
     plugged: AtomicBool,
+    registry_down: AtomicBool,
 }
 
 impl TaggingLibraries for Pluggable {
     type Error = kinshoko_core::DeviceLibraryError;
 
-    fn library_ids(&self) -> Vec<String> {
-        vec![self.library.info().id.clone()]
+    fn library_ids(&self) -> Result<Vec<String>, Self::Error> {
+        if self.registry_down.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(kinshoko_core::DeviceLibraryError::UnknownLibrary);
+        }
+        Ok(vec![self.library.info().id.clone()])
     }
 
     fn writer(&self, library_id: &str) -> Result<Arc<Library>, Self::Error> {
@@ -169,6 +178,7 @@ fn a_retry_asked_while_the_library_is_unavailable_runs_once_it_is_back() {
     let libraries = Arc::new(Pluggable {
         library: f.library.clone(),
         plugged: AtomicBool::new(true),
+        registry_down: AtomicBool::new(false),
     });
     let spec = f.server.publish("gpu", Device::DirectMl, b"model");
     let tagging = Tagging::start(
@@ -193,4 +203,87 @@ fn a_retry_asked_while_the_library_is_unavailable_runs_once_it_is_back() {
         matches!(s, TaggingStatus::Idle { unknown: 0, .. }) && failures(s) == Some(failed(0, 0))
     });
     assert_eq!(f.fake.tagged().len(), 1);
+}
+
+#[test]
+fn a_reserved_image_counts_only_after_the_move_releases_it() {
+    let f = Fixture::new(1);
+    f.fake.set_gpu(Some(GPU_BUDGET));
+    let db = rusqlite::Connection::open(f.dir.path().join("lib/library.sqlite")).unwrap();
+    let spec = f.server.publish("gpu", Device::DirectMl, b"model");
+    let gate = kinshoko_core::PublicationGate::default();
+    let mut config = f.config(vec![spec]);
+    config.publication_gate = Some(gate.clone());
+    let t = f.start(config);
+    let input = t.begin_input();
+    let held = gate.lock();
+    t.download();
+    wait_for(&t, "inference", |_| !f.fake.tagged().is_empty());
+    db.execute(
+        "INSERT INTO capture_move VALUES ('op','source','prepared','p',?1,'sha','{}',0)",
+        [&f.ids[0]],
+    )
+    .unwrap();
+    drop(held);
+    assert!(matches!(idle(&t), TaggingStatus::Idle { tagged: 0, .. }));
+    assert_eq!(t.snapshot().feedback.unwrap().wave.unwrap().tagged, 0);
+    db.execute("DELETE FROM capture_move", []).unwrap();
+    drop(input);
+    assert_eq!(completion(&t).count, 1);
+}
+
+#[test]
+fn an_image_deleted_while_inference_waits_to_publish_is_not_counted() {
+    use kinshoko_core::{PublicationGate, library::ImageEdit, reference_groups::ReferenceGroups};
+    let f = Fixture::new(1);
+    f.fake.set_gpu(Some(GPU_BUDGET));
+    let spec = f.server.publish("gpu", Device::DirectMl, b"model");
+    let mut config = f.config(vec![spec]);
+    let gate = PublicationGate::default();
+    config.publication_gate = Some(gate.clone());
+    let t = f.start(config);
+    let held = gate.lock();
+    t.download();
+    wait_for(&t, "inference", |_| !f.fake.tagged().is_empty());
+    let groups = ReferenceGroups::open(&f.dir.path().join("groups")).unwrap();
+    f.library.edit(&f.ids, &[ImageEdit::Delete]).unwrap();
+    let preview = f.library.preview_permanent_delete(&f.ids, &groups).unwrap();
+    f.library
+        .permanent_delete(&f.ids, &preview.token, &groups)
+        .unwrap();
+    drop(held);
+    assert!(matches!(idle(&t), TaggingStatus::Idle { tagged: 0, .. }));
+    wait_for(&t, "no completion", |_| {
+        t.wake();
+        t.snapshot().feedback.unwrap().wave.is_none()
+    });
+    assert!(t.snapshot().feedback.unwrap().last.is_none());
+}
+
+#[test]
+fn failed_registry_reads_cannot_close_a_wave_or_consume_a_retry() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let f = Fixture::new(2);
+    f.fake.set_gpu(Some(GPU_BUDGET));
+    f.fake.bad_image(&f.original(0), "bad");
+    let libraries = Arc::new(Pluggable {
+        library: f.library.clone(),
+        plugged: AtomicBool::new(true),
+        registry_down: AtomicBool::new(false),
+    });
+    let spec = f.server.publish("gpu", Device::DirectMl, b"model");
+    let mut config = f.config(vec![spec]);
+    config.poll_interval = Duration::from_millis(10);
+    let (t, input) = Tagging::start_with_input(libraries.clone(), Arc::new(f.fake.clone()), config);
+    t.download();
+    assert_eq!(failures(&idle(&t)), Some(failed(1, 0)));
+    libraries.registry_down.store(true, SeqCst);
+    drop(input);
+    f.fake.fix_image(&f.original(0));
+    t.retry_failed();
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(t.snapshot().feedback.unwrap().last.is_none());
+    libraries.registry_down.store(false, SeqCst);
+    let last = completion(&t);
+    assert_eq!((last.count, last.partial), (2, false));
 }

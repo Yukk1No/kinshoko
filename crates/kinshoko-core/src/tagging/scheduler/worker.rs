@@ -134,6 +134,7 @@ impl Worker {
     }
 
     fn step(&mut self) {
+        let scan = self.shared.control().round.scan(std::time::Instant::now());
         let Choice { spec, fallback } = match self.choose() {
             Ok(choice) => choice,
             Err(reasons) => {
@@ -147,31 +148,61 @@ impl Worker {
         };
         if self.chosen.as_ref().is_some_and(|key| *key != spec.key) {
             // 自动档换到了另一个模型（例如显卡不可用退到 CPU）：它的下载要画师重新确认。
-            self.shared.control().download = false;
+            let mut c = self.shared.control();
+            c.round.invalidate();
+            c.download = false;
         }
         self.chosen = Some(spec.key.clone());
         let Some(model) = self.model(&spec, fallback) else {
             return;
         };
         let source = FactSource::model(&spec.source);
-        self.retry_failed(&source);
+        let Ok(order) = self.libraries.library_ids() else {
+            self.end_session();
+            self.shared.control().round.invalidate();
+            self.shared.sleep(self.config.poll_interval);
+            return;
+        };
+        let pending = self.retry_failed(&source, &order);
         let Pick {
             batch,
             remaining,
             unknown,
             failed,
-        } = self.pick(&source);
+        } = self.pick(&source, order);
         let Some((library, ids)) = batch else {
             self.done = 0;
             self.end_session();
-            self.shared.set(TaggingStatus::Idle {
+            if self.yields() {
+                self.shared.set(TaggingStatus::YieldedToFullScreen);
+                return;
+            }
+            if remaining > 0 || pending {
+                self.shared.control().round.invalidate();
+                self.shared.sleep(self.config.poll_interval);
+                return;
+            }
+            let status = TaggingStatus::Idle {
                 model: spec.label.clone(),
                 device: spec.device,
                 gpu: self.gpu_name(spec.device),
                 tagged: self.tagged,
                 unknown,
                 failed,
-            });
+            };
+            {
+                let mut c = self.shared.control();
+                if c.stop || c.paused || c.retry_failed {
+                    return;
+                }
+                c.set(status);
+                c.round.empty(
+                    scan,
+                    std::time::Instant::now(),
+                    self.config.quiet_period,
+                    unknown > 0 || failed.unreadable > 0 || failed.crashed > 0,
+                );
+            }
             self.shared.sleep(self.config.poll_interval);
             return;
         };
@@ -182,10 +213,20 @@ impl Worker {
                 break;
             }
             // 资料库在这一批中途取消登记了：放下它，下一轮不再列出。
-            if i > 0 && !self.libraries.library_ids().contains(&library_id) {
+            if i > 0
+                && !self
+                    .libraries
+                    .library_ids()
+                    .is_ok_and(|ids| ids.contains(&library_id))
+            {
                 break;
             }
             self.remaining = remaining.saturating_sub(i as u32).max(1);
+            {
+                let mut c = self.shared.control();
+                let known = unknown == 0 && c.round.current(&scan);
+                c.round.work(self.tagged, known.then_some(self.remaining));
+            }
             if !self.tag_one(&library, &model, &source, id) {
                 break;
             }
@@ -196,8 +237,7 @@ impl Worker {
 
     /// 逐个询问各库：画师正在整理的库在前，其余按登记顺序。取第一个有未打标的图的库的一批，
     /// 并数出各库的未打标张数与打不上标的张数合计。打不开或数不出来的库跳过，不中断其他库。
-    fn pick(&self, source: &FactSource) -> Pick {
-        let mut order = self.libraries.library_ids();
+    fn pick(&self, source: &FactSource, mut order: Vec<String>) -> Pick {
         let preferred = self.shared.control().library.clone();
         if let Some(at) = preferred.and_then(|id| order.iter().position(|entry| *entry == id)) {
             let first = order.remove(at);
@@ -217,15 +257,17 @@ impl Worker {
                 continue;
             };
             pick.failed = pick.failed + failed;
+            if count > 0 && pick.batch.is_none() {
+                match library.images_to_tag(source, BATCH) {
+                    Ok(ids) if !ids.is_empty() => pick.batch = Some((library, ids)),
+                    Ok(_) => {}
+                    Err(_) => {
+                        pick.unknown += 1;
+                        continue;
+                    }
+                }
+            }
             pick.remaining = pick.remaining.saturating_add(count);
-            if count == 0 || pick.batch.is_some() {
-                continue;
-            }
-            match library.images_to_tag(source, BATCH) {
-                Ok(ids) if !ids.is_empty() => pick.batch = Some((library, ids)),
-                Ok(_) => {}
-                Err(_) => pick.unknown += 1,
-            }
         }
         pick
     }
@@ -373,15 +415,22 @@ impl Worker {
                 let gate = self.config.publication_gate.clone();
                 let publication = gate.as_ref().map(PublicationGate::lock);
                 // 资料库取消登记与写入都在闸门里：取消之后不再写进它。
-                let registered = self.libraries.library_ids().contains(&library.info().id);
+                let registered = self
+                    .libraries
+                    .library_ids()
+                    .is_ok_and(|ids| ids.contains(&library.info().id));
                 if self.shared.interrupted() || !registered {
                     drop(publication);
                     self.end_session();
                     return false;
                 }
                 self.crashes.remove(&crash_key);
-                self.tagged += 1;
-                library.commit_tagging_result(source, id, &result)
+                let written = library.commit_tagging_result(source, id, &result);
+                if written.is_ok() {
+                    self.tagged += 1;
+                    self.shared.control().round.committed(self.tagged);
+                }
+                written
             }
             Err(TagFailure::BadImage(reason)) => {
                 library.finish_tagging(source, id, TaggingOutcome::BadImage(reason))

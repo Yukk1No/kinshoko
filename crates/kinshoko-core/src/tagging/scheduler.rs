@@ -54,6 +54,8 @@ pub struct TaggingConfig {
     pub retry_delay: Duration,
     /// 没有待打标的图时，隔多久再查一次资料库。
     pub poll_interval: Duration,
+    /// Minimum silence between the first empty scan and a fresh verification.
+    pub quiet_period: Duration,
     /// 同一张图让会话崩溃这么多次后记为打不上标；本次运行不再重试，下次启动时重试一次（#475）。
     pub max_crashes_per_image: u32,
     /// 显卡被重置或会话在显卡上启动失败这么多次后，本次运行不再用显卡，退到 CPU 档。
@@ -77,6 +79,7 @@ impl TaggingConfig {
             base_url: HUGGING_FACE.into(),
             retry_delay: Duration::from_secs(30),
             poll_interval: Duration::from_secs(1),
+            quiet_period: Duration::from_secs(3),
             max_crashes_per_image: 2,
             max_gpu_failures: 2,
             preferred: None,
@@ -91,85 +94,24 @@ impl TaggingConfig {
     }
 }
 
-/// 自动标签的当前状态，所有资料库合计，供界面显示。
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[serde(tag = "state", rename_all = "camelCase")]
-#[ts(export)]
-pub enum TaggingStatus {
-    Starting {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        device: Option<Device>,
-    },
-    /// 本机条件不满足任何模型。
-    #[serde(rename_all = "camelCase")]
-    NoDevice {
-        #[ts(as = "Vec<crate::error_projection::ErrorKind>")]
-        reasons: Vec<TaggingProblem>,
-    },
-    /// 首次使用：模型还没下载，等画师确认（显示大小；`downloaded` 是上次中断时已下的部分）。
-    /// `fallback` 是自动档退到这个模型的原因（例如没有独立显卡）；没有退让时为空。
-    /// `cancelled`：画师刚取消了下载（#213），界面不再催下载。
-    #[serde(rename_all = "camelCase")]
-    NeedsDownload {
-        model: String,
-        #[ts(type = "number")]
-        size: u64,
-        #[ts(type = "number")]
-        downloaded: u64,
-        #[ts(as = "Option<Vec<crate::error_projection::ErrorKind>>")]
-        fallback: Option<Vec<TaggingProblem>>,
-        cancelled: bool,
-    },
-    #[serde(rename_all = "camelCase")]
-    Downloading {
-        model: String,
-        #[ts(type = "number")]
-        downloaded: u64,
-        #[ts(type = "number")]
-        total: u64,
-    },
-    /// 校验哈希、改写为分块注意力。
-    #[serde(rename_all = "camelCase")]
-    Preparing { model: String },
-    /// 正在打标；`tagged` 是本次运行打过的张数，`gpu` 是在用的显卡（CPU 档为空）。
-    /// 这一轮（从上次没有待打标的图算起）的进度是 `done / (done + remaining)`：`done` 是这一轮处理过的张数
-    /// （含无法读取的图），`remaining` 是各库还没处理的张数合计（含正在打的这张）。
-    #[serde(rename_all = "camelCase")]
-    Running {
-        model: String,
-        device: Device,
-        gpu: Option<String>,
-        tagged: u32,
-        done: u32,
-        remaining: u32,
-    },
-    /// 能打开的资料库都没有待打标的图；会话已结束，不占显存。`tagged` 同 `Running`，含刚打完的最后一张。
-    /// `unknown` 是暂时打不开、数不出未打标张数的资料库个数，`failed` 是各库打不上标的图按两类合计（#475，
-    /// 不含回收站中的）：两者不为 0 时都不算已全部打完。
-    #[serde(rename_all = "camelCase")]
-    Idle {
-        model: String,
-        device: Device,
-        gpu: Option<String>,
-        tagged: u32,
-        unknown: u32,
-        failed: FailedTagging,
-    },
-    /// 画师暂停了打标；会话已结束，显存已归还。
-    Paused,
-    /// 有全屏程序或演示模式，自动让出（#212）；会话已结束，显存已归还，恢复后自己继续。
-    YieldedToFullScreen,
-    /// 出错，稍后自动重试。
-    #[serde(rename_all = "camelCase")]
-    Failed {
-        #[ts(as = "crate::error_projection::ErrorKind")]
-        reason: TaggingProblem,
-    },
+mod round;
+pub use round::{
+    TaggingCompletion, TaggingFeedback, TaggingInput, TaggingSnapshot, TaggingStatus, TaggingWave,
+};
+
+impl Control {
+    fn set(&mut self, status: TaggingStatus) {
+        if self.status != status {
+            self.status = status;
+            self.round.status_changed();
+        }
+    }
 }
 
 #[derive(Default)]
 struct Control {
+    status: TaggingStatus,
+    round: round::Round,
     paused: bool,
     stop: bool,
     /// 画师确认了下载（对当前选的模型；换硬件档或自动档退到另一个模型后要重新确认）。
@@ -187,7 +129,7 @@ struct Control {
 struct Shared {
     control: Mutex<Control>,
     wake: Condvar,
-    status: Mutex<TaggingStatus>,
+
     /// 打断正在进行的下载（暂停、取消下载或停止时），已下载的部分保留。在持有 `control` 时置位，
     /// 后台线程也在持有 `control` 并确认可以下载后才清掉，不会漏掉一次打断。
     cancel: AtomicBool,
@@ -235,7 +177,14 @@ impl Shared {
     }
 
     fn set(&self, status: TaggingStatus) {
-        *self.status.lock().unwrap_or_else(|e| e.into_inner()) = status;
+        let mut c = self.control();
+        if !matches!(
+            status,
+            TaggingStatus::Running { .. } | TaggingStatus::Starting { .. }
+        ) {
+            c.round.invalidate();
+        }
+        c.set(status);
     }
 
     fn set_tagging(&self, library_id: Option<String>) {
@@ -259,6 +208,7 @@ impl Shared {
     fn interrupt(&self, change: impl FnOnce(&mut Control)) {
         let mut control = self.control();
         change(&mut control);
+        control.round.invalidate();
         self.cancel.store(true, Ordering::Relaxed);
         drop(control);
         self.wake.notify_all();
@@ -284,19 +234,38 @@ impl Tagging {
         tagger: Arc<dyn Tagger>,
         config: TaggingConfig,
     ) -> Tagging {
+        Self::launch(libraries, tagger, config, false).0
+    }
+
+    /// Reserve startup input before the worker can observe an existing backlog.
+    pub fn start_with_input<L: TaggingLibraries + 'static>(
+        libraries: Arc<L>,
+        tagger: Arc<dyn Tagger>,
+        config: TaggingConfig,
+    ) -> (Self, TaggingInput) {
+        let (tagging, input) = Self::launch(libraries, tagger, config, true);
+        (tagging, input.expect("reserved startup input"))
+    }
+
+    fn launch<L: TaggingLibraries + 'static>(
+        libraries: Arc<L>,
+        tagger: Arc<dyn Tagger>,
+        config: TaggingConfig,
+        reserve: bool,
+    ) -> (Self, Option<TaggingInput>) {
         let shared = Arc::new(Shared {
             control: Mutex::new(Control {
                 preferred: config.preferred,
                 ..Control::default()
             }),
             wake: Condvar::new(),
-            status: Mutex::new(TaggingStatus::Starting { device: None }),
             cancel: AtomicBool::new(false),
             stopper: Mutex::new(None),
             tagging: Mutex::new(None),
             tagging_changed: Condvar::new(),
             released: AtomicBool::new(false),
         });
+        let input = reserve.then(|| TaggingInput::new(&shared));
         let worker = Worker {
             store: ModelStore::new(config.models_dir.clone(), &config.base_url),
             shared: shared.clone(),
@@ -318,18 +287,27 @@ impl Tagging {
             .name("kinshoko-tagging".into())
             .spawn(move || worker.run())
             .expect("无法启动打标调度线程");
-        Tagging {
-            shared,
-            thread: Some(thread),
-        }
+        (
+            Tagging {
+                shared,
+                thread: Some(thread),
+            },
+            input,
+        )
     }
 
     pub fn status(&self) -> TaggingStatus {
-        self.shared
-            .status
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.shared.control().status.clone()
+    }
+
+    pub fn snapshot(&self) -> TaggingSnapshot {
+        let c = self.shared.control();
+        c.round.snapshot(c.status.clone())
+    }
+
+    /// Hold through the last possible write. Scanning continues while this is held.
+    pub fn begin_input(&self) -> TaggingInput {
+        TaggingInput::new(&self.shared)
     }
 
     /// 画师确认后开始下载模型（可续传）。之后模型缺失时会自动重新下载。
@@ -361,6 +339,7 @@ impl Tagging {
     pub fn set_device(&self, device: Option<Device>) {
         let mut control = self.shared.control();
         if control.preferred != device {
+            control.round.invalidate();
             control.preferred = device;
             control.download = false;
         }
@@ -381,7 +360,10 @@ impl Tagging {
     /// 画师要重试打不上标的图（#475）：当前模型在各库打不上标的图（两类都算）重新成为待打标的图，
     /// 各打一次；再打不上时照常记下。不打断手上这一批。
     pub fn retry_failed(&self) {
-        self.shared.control().retry_failed = true;
+        let mut c = self.shared.control();
+        c.retry_failed = true;
+        c.round.invalidate();
+        drop(c);
         self.shared.wake.notify_all();
     }
 
@@ -447,7 +429,7 @@ impl Drop for Tagging {
 
 /// 调度器只看拿不拿得到可写句柄：打不开的库跳过，原因留在来源那里。
 trait Libraries: Send + Sync {
-    fn library_ids(&self) -> Vec<String>;
+    fn library_ids(&self) -> Result<Vec<String>, Unopened>;
     fn writer(&self, library_id: &str) -> Result<Arc<Library>, Unopened>;
 }
 
@@ -455,8 +437,8 @@ trait Libraries: Send + Sync {
 struct Unopened;
 
 impl<L: TaggingLibraries> Libraries for L {
-    fn library_ids(&self) -> Vec<String> {
-        TaggingLibraries::library_ids(self)
+    fn library_ids(&self) -> Result<Vec<String>, Unopened> {
+        TaggingLibraries::library_ids(self).map_err(|_| Unopened)
     }
 
     fn writer(&self, library_id: &str) -> Result<Arc<Library>, Unopened> {

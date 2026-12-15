@@ -67,6 +67,7 @@ impl Fixture {
     fn config(&self, models: Vec<kinshoko_core::tagging::ModelSpec>) -> TaggingConfig {
         let mut config = TaggingConfig::new(self.dir.path().join("models"), models);
         config.base_url = self.server.base_url().to_owned();
+        config.quiet_period = Duration::from_millis(40);
         config.retry_delay = Duration::from_millis(20);
         config
     }
@@ -154,4 +155,59 @@ fn model_origin(score: f32) -> Vec<TagOrigin> {
         source: "model:test-tagger".into(),
         score: Some(score),
     }]
+}
+
+fn completion(t: &Tagging) -> kinshoko_core::tagging::TaggingCompletion {
+    wait_for(t, "wave completion", |_| {
+        t.wake();
+        t.snapshot()
+            .feedback
+            .is_some_and(|f| f.wave.is_none() && f.last.is_some())
+    });
+    t.snapshot().feedback.unwrap().last.unwrap()
+}
+
+#[test]
+fn startup_and_overlapping_inputs_span_idle_sessions_and_pause() {
+    let f = Fixture::new(1);
+    f.fake.set_gpu(Some(GPU_BUDGET));
+    let spec = f.server.publish("gpu", Device::DirectMl, b"model");
+    let mut config = f.config(vec![spec]);
+    config.poll_interval = Duration::from_millis(10);
+    let (t, start) = Tagging::start_with_input(
+        Arc::new(vec![f.library.clone()]),
+        Arc::new(f.fake.clone()),
+        config,
+    );
+    assert!(t.snapshot().feedback.unwrap().wave.is_none());
+    t.download();
+    idle(&t);
+    let wave = t.snapshot().feedback.unwrap().wave.unwrap();
+    let other = t.begin_input();
+    for i in 1..=3 {
+        std::thread::sleep(Duration::from_millis(80));
+        assert_eq!(f.fake.live_sessions(), 0);
+        f.import(i..i + 1);
+        wait_for(
+            &t,
+            "next idle",
+            |s| matches!(s,TaggingStatus::Idle{tagged,..} if *tagged==u32::from(i)+1),
+        );
+        let feedback = t.snapshot().feedback.unwrap();
+        assert!(feedback.last.is_none());
+        assert_eq!(feedback.wave.unwrap().id, wave.id);
+    }
+    let snapshot = t.snapshot();
+    drop(start);
+    assert_eq!(snapshot, t.snapshot());
+    t.pause();
+    wait_for(&t, "pause", |s| matches!(s, TaggingStatus::Paused));
+    drop(other);
+    assert!(!t.snapshot().feedback.unwrap().wave.unwrap().input_open);
+    t.resume();
+    let last = completion(&t);
+    assert_eq!((last.id, last.count, last.partial), (wave.id, 4, false));
+    let snapshot = t.snapshot();
+    drop(t.begin_input());
+    assert_eq!(snapshot, t.snapshot());
 }
