@@ -136,6 +136,11 @@ const library: Translation<typeof zh> = {
     delete: "Delete smart folder",
     deleted: "Smart folder deleted",
     broken: "A tag or folder in its conditions no longer exists",
+    movedInto: "Moved into “{{target}}”",
+    movedTop: "Moved to the top level",
+    movedCount: "{{name}}: {{before, number}} → {{after, number}} images",
+    new: "New smart folder",
+    placeholder: "New smart folder",
   },
   eagleReport: {
     notice_one: "{{count, number}} smart folder from Eagle has incomplete conditions",

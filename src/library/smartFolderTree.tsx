@@ -23,6 +23,7 @@ import { keymapRegistry } from "../keymap/registry";
 import type { FolderDragHost } from "./folderDrag";
 import { SidebarNameInput } from "./SidebarNameInput";
 import { moveAndSettle, placesNow } from "./folderDragMotion";
+import { useMoveCount } from "./smartFolderMoveCount";
 import { LAST, locate, placeAfter, smartKeyMove, type FolderMove, type MixedNode } from "./folderMove";
 
 /** 一支里所有的 id（含它自己）。 */
@@ -59,11 +60,9 @@ export function useSmartFolderTree({
   // 挡板关着时连安全模式也不读：侧栏的读取和以前一样。
   const safeMode = useBackendMirror(safeModeMirror, SAFE_MODE_KEY, on).value;
   const list = useBackendMirror(smartFoldersMirror, libraryId, on);
-  const counts = useBackendMirror(
-    smartFolderCountsMirror,
-    smartFolderCountsKey(libraryId, actions?.safe ?? true, safeMode?.generation ?? 0, i18n.language),
-    on && safeMode !== null,
-  );
+  const countsKey = smartFolderCountsKey(libraryId, actions?.safe ?? true, safeMode?.generation ?? 0, i18n.language);
+  const counts = useBackendMirror(smartFolderCountsMirror, countsKey, on && safeMode !== null);
+  const moveCount = useMoveCount(countsKey);
   // 从 Eagle 转换来、条件不全的智能文件夹（第 7 节）；读不出时主窗口的报告记日志，这里不另报。
   const eagle = useBackendMirror(eagleSmartFolderReportsMirror, libraryId, on);
   useMirrorErrorReport(list.error, onError);
@@ -103,6 +102,7 @@ export function useSmartFolderTree({
   };
 
   const remove = (node: MixedNode) => {
+    moveCount.cancel();
     const removed = branchIds(node);
     deleteSmartFolder(libraryId, node.id).then((deleted) => {
       const viewed = latest.current !== null && removed.includes(latest.current) ? latest.current : null;
@@ -122,28 +122,60 @@ export function useSmartFolderTree({
     }, onError);
   };
 
-  /** 挪到 to：上级是智能文件夹就成为它的下级，是普通文件夹就放进这个文件夹，两样不同时给。 */
-  const move = (forest: MixedNode[], id: string, to: FolderMove) => {
-    const node = byId.get(id);
-    const inside = to.parent === null ? undefined : locate(forest, to.parent)?.siblings.find((n) => n.id === to.parent);
+  /**
+   * 挪一个智能文件夹（拖动、Alt + 方向键、移到顶层都走这里）。挪动前知道张数、挪完重读的张数变了时，
+   * 给一条只说结果的轻提示（去了哪里、前后张数），“撤销”放回原来的上级与位置；撤销本身不再提示。
+   */
+  const relocate = (id: string, to: FolderMove, inside: { name: string } | undefined) => {
+    moveCount.cancel();
+    const folder = byId.get(id);
+    const before = countOf.get(id);
     const intoSmart = to.parent !== null && byId.has(to.parent);
-    const place = placeAfter(forest, id, to, (n) => (n as MixedNode).smart);
+    const home = folder && {
+      parent: folder.parentId,
+      folderId: folder.parentId ? null : folder.folderId,
+      position: under(folder.parentId, folder.parentId ? null : folder.folderId).findIndex((n) => n.id === id),
+    };
     return moveSmartFolder(libraryId, id, intoSmart ? to.parent : null, to.position, intoSmart ? null : to.parent).then(
       () => {
         refresh();
-        if (inside) unfold(inside.id);
-        if (node)
-          announce(
-            inside
-              ? t("folders.movedInto", { name: node.name, parent: inside.name, place })
-              : t("folders.movedTop", { name: node.name, place }),
-          );
+        if (!folder || !home) return;
+        moveCount.watch(id, before, (after) =>
+          toast.show({
+            title: inside ? t("smartFolders.movedInto", { target: inside.name }) : t("smartFolders.movedTop"),
+            description: t("smartFolders.movedCount", { name: folder.name, before, after }),
+            tone: "success",
+            action: {
+              label: t("deleteFolder.undo"),
+              onClick: () => {
+                moveCount.cancel();
+                void run(moveSmartFolder(libraryId, id, home.parent, home.position, home.folderId));
+              },
+            },
+          }),
+        );
       },
       (e: unknown) => {
         onError(e);
         throw e;
       },
     );
+  };
+
+  /** 挪到 to：上级是智能文件夹就成为它的下级，是普通文件夹就放进这个文件夹，两样不同时给。 */
+  const move = (forest: MixedNode[], id: string, to: FolderMove) => {
+    const node = byId.get(id);
+    const inside = to.parent === null ? undefined : locate(forest, to.parent)?.siblings.find((n) => n.id === to.parent);
+    const place = placeAfter(forest, id, to, (n) => (n as MixedNode).smart);
+    return relocate(id, to, inside).then(() => {
+      if (inside) unfold(inside.id);
+      if (node)
+        announce(
+          inside
+            ? t("folders.movedInto", { name: node.name, parent: inside.name, place })
+            : t("folders.movedTop", { name: node.name, place }),
+        );
+    });
   };
 
   // 普通文件夹后面接这一层的智能文件夹；智能文件夹下面只有智能文件夹。
@@ -185,7 +217,7 @@ export function useSmartFolderTree({
     },
     remove,
     move,
-    moveToTop: (id: string) => void run(moveSmartFolder(libraryId, id, null, LAST, null)),
+    moveToTop: (id: string) => void relocate(id, { parent: null, position: LAST }, undefined).catch(() => {}),
     /** 删掉普通文件夹时里面的智能文件夹一起删了，撤销时一起放回：两次都重读。 */
     removedWith: (ids: string[]) => {
       if (!on) return;
