@@ -71,7 +71,12 @@ describe("整理", () => {
       expect(sent("permanent_delete")).toEqual([{ libraryId: "L1", ids: before.imageIds, token: "before" }]);
       await act(async () => write.resolve(null));
       expect(screen.queryByRole("alertdialog")).toBeNull();
-      expect(card("a").getAttribute("aria-selected")).toBe("false");
+      if (entry === "toolbar") {
+        expect(card("a")).toBeNull();
+        await waitFor(() => expect(selectionBar()).toBeNull());
+      } else {
+        expect(card("a").getAttribute("aria-selected")).toBe("false");
+      }
       return;
     }
     await act(async () => fresh.resolve({ imageIds: [entry === "single" ? "a" : "b"], groups: [], token: "after" }));
@@ -141,7 +146,7 @@ describe("整理", () => {
       fireEvent.click(within(selectionBar()!).getByRole("button", { name: "移出此文件夹" }));
       await waitFor(() => expect(reading).toEqual(new Set(["a", "b"])));
     }
-    fireEvent.keyDown(card("a"), { key: "a", ctrlKey: true });
+    fireEvent.keyDown(card("a") ?? card("page-2"), { key: "a", ctrlKey: true });
     await waitFor(() => expect(sent("workspace_selection_freeze")).toHaveLength(1));
     expect(within(selectionBar()!).getByText("已选 2 张")).toBeTruthy();
     if (result === "fail") await act(async () => selection.reject({ code: "unknownImage" }));
@@ -156,11 +161,12 @@ describe("整理", () => {
   });
 
   it.each(["before", "after"])(
-    "reselecting the same range supersedes the toolbar purge %s confirmation",
+    "changing or reselecting the range supersedes the toolbar purge %s confirmation",
     async (when) => {
+      const items = [...page.cards, { ...page.cards[0], id: "c" }];
       const response = Promise.withResolvers<void>();
       backend(library, clean, {
-        workspace_browse: () => wallPage({ ...page, nextCursor: null }),
+        workspace_browse: () => wallPage({ ...page, total: items.length, cards: items, nextCursor: null }),
         preview_permanent_delete: { imageIds: ["a", "b"], groups: [], token: "original" },
         permanent_delete: () => response.promise,
       });
@@ -168,7 +174,7 @@ describe("整理", () => {
       await expandLibrary();
       fireEvent.click(await screen.findByRole("button", { name: "人物（1 张）" }));
       fireEvent.click(await screen.findByRole("button", { name: "回收站（工作参考，1 张）" }));
-      await waitFor(() => expect(card("b")).toBeTruthy());
+      await waitFor(() => expect(card("c")).toBeTruthy());
       fireEvent.click(card("a"));
       fireEvent.click(card("b"), { shiftKey: true });
       fireEvent.click(within(selectionBar()!).getByRole("button", { name: "永久删除…" }));
@@ -177,13 +183,21 @@ describe("整理", () => {
       if (when === "after") {
         fireEvent.click(confirm);
         await waitFor(() => expect(sent("permanent_delete")).toHaveLength(1));
+        expect(card("a")).toBeNull();
+        expect(card("b")).toBeNull();
+        fireEvent.click(card("c"));
+      } else {
+        fireEvent.click(card("b"), { shiftKey: true });
+        fireEvent.click(confirm);
       }
-      fireEvent.click(card("b"), { shiftKey: true });
-      if (when === "before") fireEvent.click(confirm);
       await act(async () => response.resolve());
       expect(sent("permanent_delete")).toHaveLength(when === "after" ? 1 : 0);
-      expect(card("a").getAttribute("aria-selected")).toBe("true");
-      expect(card("b").getAttribute("aria-selected")).toBe("true");
+      if (when === "after") {
+        expect(card("c").getAttribute("aria-selected")).toBe("true");
+      } else {
+        expect(card("a").getAttribute("aria-selected")).toBe("true");
+        expect(card("b").getAttribute("aria-selected")).toBe("true");
+      }
     },
   );
 

@@ -165,6 +165,7 @@ export function useWallPages({
             throw e;
           }
           const pending = pendingRemoval.current;
+          const fetched = pending.size ? next.slice() : next;
           if (pending.size) {
             const kept = withoutPages(next, pending);
             stacked -= pagesOf(next).length - pagesOf(kept).length - (next.length - kept.length);
@@ -177,7 +178,8 @@ export function useWallPages({
             prev.every((c, i) => c.id === next[i].id && c.width === next[i].width && c.height === next[i].height);
           if (!unchanged) coreRef.current?.prepareReflow();
           if (!acceptedStatus) return;
-          if (!pager.deliver({ token: gen, status: acceptedStatus, cards: next, total: count + stacked })) return;
+          // 选择修剪看后端实际还在的卡片（含刚先移走、后端尚未结算的）：期间别的图库推修订或部分失败放回时，不提前剪掉仍在途的选中项。
+          if (!pager.deliver({ token: gen, status: acceptedStatus, cards: fetched, total: count + stacked })) return;
           publishCards.current(next);
           syncSelection(next, false, next, after);
           if (!safeMode) {

@@ -11,6 +11,7 @@ import type { WallMenuActions } from "./WallMenu";
 import { PIN_LIMIT, staggeredPins, type WallActionsOptions } from "./useWallActions";
 import { editFrozen } from "./editFrozen";
 import { FrozenDelete } from "./FrozenDelete";
+import { loadedMembers, removeLeaving } from "./removal";
 
 export function useFrozenActions(o: WallActionsOptions, local: WallMenuActions) {
   const toast = useToast();
@@ -91,6 +92,9 @@ export function useFrozenActions(o: WallActionsOptions, local: WallMenuActions) 
       libraryName={o.libraryName ?? ((id) => id)}
       onError={o.onError}
       onCancel={() => setPurge(null)}
+      removeFromWall={(gone) =>
+        removeLeaving(loadedMembers(purge.view.members, o.loadedCards ?? []), gone, "purge", o.removeCards)
+      }
       onDone={() => {
         setPurge(null);
         if (purge.current()) o.onClearSelection();

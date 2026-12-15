@@ -237,7 +237,7 @@ it("视口锚点图被移走时重新浏览仍以邻近可见位置为下界", a
   const scroller = document.querySelector<HTMLElement>(".wall")!;
   scroller.scrollTop = 12 + 500 * 246;
   fireEvent.scroll(scroller);
-  act(() => wallRef.current!.remove(["c2000"]));
+  act(() => wallRef.current!.remove(["c2000"], "trash"));
   await settle();
   expect(loadedIds).not.toContain("c2000");
 

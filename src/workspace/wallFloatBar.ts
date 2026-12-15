@@ -3,6 +3,7 @@ import type { BrowseScope } from "../bindings/BrowseScope";
 import type { SelectionSummary } from "../bindings/SelectionSummary";
 import type { WallFloats } from "../wall/WallFloats";
 import type { WallMenuActions } from "../wall/WallMenu";
+import { removeLeaving, type RemoveCards } from "../wall/removal";
 import type { useWorkspaceInspector } from "./useWorkspaceInspector";
 
 // 图片墙右下角多选悬浮栏的入参，原样从 LibraryWorkspace.tsx 移出。
@@ -24,6 +25,7 @@ export function wallFloatBar({
   safe,
   selectedCards,
   wallActions,
+  removeCards,
 }: {
   frozen?: SelectionSummary;
   inspected: Inspector["inspected"];
@@ -38,6 +40,8 @@ export function wallFloatBar({
   onError: (error: unknown) => void;
   safe: boolean;
   selectedCards: Inspector["selectedCards"];
+  /** 先把卡片从墙上移走（#290、#181）。 */
+  removeCards: RemoveCards;
   wallActions: WallMenuActions;
 }): ComponentProps<typeof WallFloats>["bar"] {
   if (frozen && !hidden && !viewerOpen && !inspected && frozen.count > 1) {
@@ -66,6 +70,7 @@ export function wallFloatBar({
             libraryId: selectionLibrary,
             scope,
             ids: panelIds,
+            removeSelected: (intent) => (gone) => removeLeaving(selectedCards, gone, intent, removeCards),
             selectionIsCurrent,
             onClear,
             reloadKey,

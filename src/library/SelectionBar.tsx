@@ -14,6 +14,8 @@ import { useReducedMotion } from "../ui/reducedMotion";
 import { flattenFolders, PermanentDeleteConfirm } from "./SelectionPanel";
 import { useToast } from "../ui/Toast";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
+import { removalIntent, type RemoveFromWall } from "../wall/removal";
+import type { RemovalIntent } from "../wall/wallShared";
 
 /**
  * 多选的悬浮操作栏（#98，#180）：查看器同款 Dock，浮在图片墙底部。读数是“已选 N 张”，每项一格图标：
@@ -25,6 +27,7 @@ import { useCanActOnSelection } from "../wall/SelectionActionGate";
 export function SelectionBar({
   libraryId,
   acrossLibraries,
+  removeSelected,
   scope,
   ids,
   count = ids.length,
@@ -41,6 +44,8 @@ export function SelectionBar({
   libraryId: string | null;
   /** 与右键菜单同一条写入：按卡片显示的那份来源、按图库分组。folderLibrary 是这些来源共同的图库，没有就不能放进文件夹。 */
   acrossLibraries?: { folderLibrary: string | null; edit: (edits: ImageEdit[], clear: boolean) => void };
+  /** 定得下一个图库时：移到回收站、恢复与彻底删除先把选中的卡片从墙上移走，没做成的放回（#290、#181）。 */
+  removeSelected?: (intent: RemovalIntent) => RemoveFromWall;
   scope: BrowseScope;
   ids: string[];
   count?: number;
@@ -107,8 +112,12 @@ export function SelectionBar({
       acrossLibraries?.edit(edits, clear);
       return;
     }
+    const intent = removalIntent(edits);
+    const editing = new Set(picked);
+    const settle = intent && removeSelected?.(intent)((s) => s.libraryId === libraryId && editing.has(s.imageId));
     void editImages(libraryId, picked, edits).then(
       () => {
+        settle?.(() => false);
         if (clear && stillSelected(ids)) onClear();
         // 移到回收站能撤销：不先确认，给一个带“撤销”的轻提示。
         if (edits.length === 1 && edits[0].kind === "delete")
@@ -123,6 +132,7 @@ export function SelectionBar({
           });
       },
       (e) => {
+        settle?.(() => true);
         if (stillSelected(ids)) onError(e);
       },
     );
@@ -247,6 +257,7 @@ export function SelectionBar({
           ids={currentPurge.ids}
           safeMode={safeMode}
           selectionIsCurrent={currentPurge.isCurrent}
+          removeFromWall={removeSelected?.("purge")}
           onDone={() => {
             if (!currentPurge.isCurrent()) return;
             setPurge(null);

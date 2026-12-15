@@ -8,6 +8,7 @@ import { libraryFailures } from "../library/PermanentDeleteBatch";
 import { AlertDialog } from "../ui/DialogShell";
 import { useDeletePreviewRevision } from "./SelectionActionGate";
 import type { FrozenSelection, FrozenView } from "../workspace/frozenSelection";
+import type { RemoveFromWall } from "./removal";
 
 type Props = {
   owner: FrozenSelection;
@@ -15,6 +16,8 @@ type Props = {
   safe: boolean;
   current: () => boolean;
   libraryName: (id: string) => string;
+  /** 确认后先把墙上已读到的这些图移走，没删成的图库里的放回（#181）。 */
+  removeFromWall?: RemoveFromWall;
   onDone: () => void;
   onCancel: () => void;
   onError: (message: string) => void;
@@ -85,9 +88,15 @@ function Preview(props: Props) {
     const tokens = previews.flatMap((lib) => (lib.token ? [{ libraryId: lib.libraryId, token: lib.token }] : []));
     setBusy(true);
     void owner.serialize(async (value, current) => {
+      let settle: ReturnType<RemoveFromWall> | undefined;
       try {
         if (value.summary.handle !== handle || !props.current()) return;
+        const deleting = new Set(tokens.map((token) => token.libraryId));
+        settle = props.removeFromWall?.((s) => deleting.has(s.libraryId));
         const failed = await commands.workspace.workspaceSelectionDelete({ handle, safeMode: safe, tokens });
+        const failedLibraries = new Set(failed.map((f) => f.libraryId));
+        settle?.((s) => failedLibraries.has(s.libraryId));
+        settle = undefined;
         if (tokens.length > failed.length) deleted.current = true;
         if (!current()) return;
         const reported = [
@@ -102,6 +111,7 @@ function Preview(props: Props) {
           setOnly(stale);
         } else latest.current.onDone();
       } finally {
+        settle?.(() => true);
         setBusy(false);
       }
     });

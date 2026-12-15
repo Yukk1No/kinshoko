@@ -91,7 +91,7 @@ it("点删除后先移走卡片，不等后端；失败的图库那部分放回�
   render(<Harness removeCards={removeCards} onError={onError} onChanged={onChanged} />);
   const cards = [named("1", "L1", "工作参考"), named("2", "L2", "私人收藏"), named("3", "L2", "私人收藏")];
   act(() => api.edit(cards, [{ kind: "delete" }], true));
-  expect(removeCards).toHaveBeenCalledWith(cards);
+  expect(removeCards).toHaveBeenCalledWith(cards, "trash");
   expect(onChanged).not.toHaveBeenCalled();
   await waitFor(() => expect(answer).toBeTypeOf("function"));
   await act(async () => answer!([{ libraryId: "L2", error: { code: "message", message: "资料库暂时不可用" } }]));
@@ -116,7 +116,7 @@ it("另一个资料库里那份来源仍在视图里的卡片不先移走：删�
   const shared: BrowserCard = { ...card("1"), sources: [source("L1", "i1"), source("L2", "j1")] };
   const only: BrowserCard = { ...card("2"), sources: [source("L1", "i2")] };
   act(() => api.edit([shared, only], [{ kind: "delete" }], false));
-  expect(removeCards).toHaveBeenCalledWith([only]);
+  expect(removeCards).toHaveBeenCalledWith([only], "trash");
   // 全部做成也要告诉图片墙“做完了”：它据此恢复翻页（#290）。
   await waitFor(() => expect(done).toHaveBeenCalledWith([]));
 });

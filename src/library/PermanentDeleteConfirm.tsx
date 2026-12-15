@@ -5,6 +5,7 @@ import type { PermanentDeletePreview } from "../bindings/PermanentDeletePreview"
 import { isDeletePreviewStale, permanentDelete, previewEmptyTrash, previewPermanentDelete } from "../ipc";
 import { errorText } from "../ipc/commandError";
 import { useCanActOnSelection, useDeletePreviewRevision } from "../wall/SelectionActionGate";
+import type { RemoveFromWall } from "../wall/removal";
 import { DeletePreviewBoundary } from "./DeletePreviewBoundary";
 
 /**
@@ -18,6 +19,8 @@ type Props = {
   emptyTrash?: { libraryName: string; view: string; revision: string };
   safeMode?: boolean;
   selectionIsCurrent?: () => boolean;
+  /** 确认后先把要删的图从图片墙上移走，删除失败时放回（#181）。 */
+  removeFromWall?: RemoveFromWall;
   onDone: () => void;
   onCancel: () => void;
   onError: (message: string) => void;
@@ -32,7 +35,7 @@ export function PermanentDeleteConfirm(props: Props) {
   );
 }
 
-function Preview({ libraryId, ids, emptyTrash, selectionIsCurrent, onDone, onCancel, onError }: Props) {
+function Preview({ libraryId, ids, emptyTrash, selectionIsCurrent, removeFromWall, onDone, onCancel, onError }: Props) {
   const workspaceRevision = useDeletePreviewRevision();
   const revision = JSON.stringify([workspaceRevision, emptyTrash?.revision]);
   const [loaded, setLoaded] = useState<{ revision: string; preview: PermanentDeletePreview } | null>(null);
@@ -71,13 +74,17 @@ function Preview({ libraryId, ids, emptyTrash, selectionIsCurrent, onDone, onCan
     }
     if (busy || !preview || (!emptyTrash && !canActOnSelection())) return;
     setBusy(true);
+    const deleting = new Set(preview.imageIds);
+    const settle = removeFromWall?.((s) => s.libraryId === libraryId && deleting.has(s.imageId));
     permanentDelete(libraryId, preview.imageIds, preview.token).then(
       () => {
+        settle?.(() => false);
         if (!active.current) return;
         setBusy(false);
         onDone();
       },
       (e) => {
+        settle?.(() => true);
         if (!active.current) return;
         setBusy(false);
         setLoaded(null);

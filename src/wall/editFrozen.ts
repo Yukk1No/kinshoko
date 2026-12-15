@@ -14,6 +14,7 @@ import type { ToastApi } from "../ui/Toast";
 import { consumeSelection, fromStart } from "../workspace/consumeSelection";
 import type { FrozenView } from "../workspace/frozenSelection";
 import type { BrowserCard } from "./Wall";
+import { loadedMembers, removalIntent } from "./removal";
 import type { WallActionsOptions } from "./useWallActions";
 
 export function releaseAction(handle: string, safe: boolean, onError: (error: string) => void) {
@@ -33,14 +34,9 @@ export async function editFrozen(
 ) {
   const { safe } = view;
   const failures = new Map<string, unknown>();
-  const visible = new Map<string, BrowserCard>();
-  for (const row of loaded) {
-    for (const leaf of row.set?.pages ?? [row]) {
-      if (view.members.has(leaf.id)) visible.set(leaf.id, leaf);
-    }
-  }
-  const trash = edits.length === 1 && edits[0].kind === "delete";
-  const leaving = trash || (edits.length === 1 && edits[0].kind === "restore");
+  const visible = new Map(loadedMembers(view.members, loaded).map((leaf) => [leaf.id, leaf]));
+  const intent = removalIntent(edits);
+  const trash = intent === "trash";
   let direct: string | undefined;
   let undo: string | undefined;
   let changed = 0;
@@ -72,7 +68,7 @@ export async function editFrozen(
         targets = targets.filter((_, i) => page.ids[i]);
       }
       if (!targets.length || !current()) return;
-      const moved = leaving
+      const moved = intent
         ? targets.flatMap((t) => {
             const c = visible.get(t.contentId);
             return c && !c.sources?.some((s) => s.matches && (s.libraryId !== t.libraryId || s.imageId !== t.imageId))
@@ -80,7 +76,7 @@ export async function editFrozen(
               : [];
           })
         : [];
-      const putBack = moved.length ? o.removeCards?.(moved) : undefined;
+      const putBack = intent && moved.length ? o.removeCards?.(moved, intent) : undefined;
       let succeeded: WorkspaceSourceTarget[];
       try {
         const failed = await workspaceEditSources(targets, safe, edits);
