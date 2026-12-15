@@ -268,6 +268,18 @@ describe("圆钮的外圈与预计用时（#175）", () => {
     await waitFor(() => expect(arc()).toBe("20 100"));
   });
 
+  it("同一轮中途重新加载模型时留着已画的弧，加载中暂停也停在那里", async () => {
+    backend(snap(running(6, 4), wave("w", false, 6, 0.6)));
+    mount();
+    await waitFor(() => expect(arc()).toBe("60 100"));
+    await push(snap({ state: "starting", device: "directMl" }, wave("w", true, 6)));
+    await waitFor(() => expect(button()?.dataset.pending).toBe("true"));
+    expect(arc()).toBe("60 100");
+    await push(snap({ state: "paused" }, wave("w", true, 6)));
+    await waitFor(() => expect(button()?.dataset.pending).toBeUndefined());
+    expect(arc()).toBe("60 100");
+  });
+
   it("预计用时不把空档算进每张的用时", async () => {
     let now = 0;
     vi.spyOn(performance, "now").mockImplementation(() => now);

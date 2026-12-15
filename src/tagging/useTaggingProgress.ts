@@ -105,7 +105,8 @@ export function ringStep(memory: RingMemory, status: TaggingSnapshot): { memory:
       return { memory, ring: { arc: memory.held, pending: false } };
     case "starting":
     case "preparing":
-      return { memory: { ...memory, held: null }, ring: { arc: null, pending: true } };
+      // 同一轮中途有新图、重新加载模型时（轮次不变）留着已画的弧；没有轮次时是开机加载，从空环起。
+      return wave ? hold(kept, true) : { memory: { ...memory, held: null }, ring: { arc: null, pending: true } };
     default:
       return { memory: { ...memory, held: null }, ring: { arc: null, pending: false } };
   }

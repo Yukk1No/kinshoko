@@ -147,6 +147,10 @@
   display: contents;
   pointer-events: auto;
 }
+/* 外层是 contents、没有层叠盒子：圆钮自己压在圆形按钮升起时的悬停区（::before）上面，点击与右键不被挡。 */
+.k-wall-badge[data-full] .k-tagging-activity {
+  z-index: 1;
+}
 .k-tagging-dot {
   pointer-events: auto;
 }

@@ -4,7 +4,9 @@ import { act, renderHook } from "@testing-library/react";
 import { TaggingFeedbackProvider, type TaggingSlot } from "../tagging/TaggingFeedbackProvider";
 import { fakeBackend } from "../test/backend";
 import { ToastProvider } from "../ui/Toast";
+import { cssRule } from "../ui/cssRule";
 import { noticeAnchor } from "./noticeAnchor";
+import floatsCss from "./wall-floats.css?raw";
 import { badgePlacement, claimNotice, noticeOwner, releaseNotice, useNoticeAnchor, writeNotice } from "./WallFloats";
 
 describe("通知跟着图片墙停靠（#609）", () => {
@@ -143,4 +145,10 @@ describe("多选时要处理的打标圆钮（#175）", () => {
     expect(at(635, false)).toEqual({ raised: false, cornerLeft: 635 - 64 });
     expect(at(635, true, 0)).toEqual({ raised: false, cornerLeft: 635 - 64 - 48 });
   });
+});
+
+it("留在那一组里的圆钮压在圆形按钮升起时的悬停区上面", () => {
+  expect(cssRule(floatsCss, ".k-density-slot[data-rising]::before")).toMatchObject({ position: "absolute" });
+  expect(cssRule(floatsCss, ".k-wall-badge[data-full] .k-tagging-activity")).toMatchObject({ "z-index": "1" });
+  expect(cssRule(floatsCss, ".k-tagging-activity")).toMatchObject({ position: "relative" });
 });
