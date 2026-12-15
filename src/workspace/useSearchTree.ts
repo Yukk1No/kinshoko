@@ -83,6 +83,8 @@ export function useSearchTree({
    */
   const keep = {
     tree: shown,
+    /** 查找框里的文件夹按哪个图库找（编辑智能文件夹的条件时）；返回时一起放回。 */
+    owner: hasFolder ? folderLibrary : undefined,
     current: searching && treeKey === key,
     vocabularyKey: termVersion,
     hold: () => {

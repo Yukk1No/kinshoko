@@ -56,6 +56,21 @@ it("删完以后去了别处再撤销：放回，但不拉回来", async () => {
   expect(onScope.mock.calls.length).toBe(before);
 });
 
+it("删完收起了这个图库、又去了别处再撤销：放回，但不拉回来", async () => {
+  const view = await deleteViewed();
+  await waitFor(() => expect(onScope).toHaveBeenLastCalledWith(inA({ kind: "all" })));
+  view.update({ scope: inA({ kind: "all" }) });
+  fireEvent.click(within(section("A")).getByRole("button", { name: "收起人物参考" }));
+  // 收起动画放完，这个图库的目录拿掉了。
+  await waitFor(() => expect(within(section("A")).queryByRole("navigation")).toBeNull(), { timeout: 3000 });
+  view.update({ scope: { kind: "library", libraryId: "B", scope: { kind: "all" } } });
+  const before = onScope.mock.calls.length;
+  fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+  await waitFor(() => expect(calls.at(-1)?.command).toBe("restore_folder"));
+  await settle();
+  expect(onScope.mock.calls.length).toBe(before);
+});
+
 it("删的不是正在看的：撤销只放回", async () => {
   const view = await show(inA({ kind: "all" }));
   answers["delete_folder"] = { folders: [], members: [], decisions: [], eagle: [] };

@@ -102,14 +102,25 @@ export function SidebarPane({
   const [folded, toggleFold, closing] = useFolded(libraryId);
   /** 挪完读给读屏用户听的一句。 */
   const [moved, setMoved] = useState("");
-  /** 还停在这个图库的全部（删掉正在看的之后回到的地方）：撤销时据此决定回不回刚才看的那个。 */
-  const atAll = useRef(false);
-  atAll.current = scopeSelected && scope.kind === "all";
+  /**
+   * 还停在这个图库的全部（删掉正在看的之后回到的地方）：撤销时据此决定回不回刚才看的那个。
+   * 图库收起后这一块拿掉了，之后范围怎么变这里都看不到：拿掉了就当作已经离开。
+   */
+  const here = useRef(false);
+  here.current = scopeSelected && scope.kind === "all";
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const stillAtAll = () => mounted.current && here.current;
   const smart = useSmartFolderTree({
     libraryId,
     current: currentSmart,
     onLeave: () => onScope({ kind: "all" }),
-    stillLeft: () => atAll.current,
+    stillLeft: stillAtAll,
     onError,
     announce: setMoved,
     unfold: (id) => {
@@ -156,7 +167,7 @@ export function SidebarPane({
               restoreFolder(libraryId, deleted).then(
                 () => {
                   smart.restored();
-                  if (!atAll.current) return;
+                  if (!stillAtAll()) return;
                   if (viewed) onScope(viewed);
                   else if (viewedSmart) smart.back(viewedSmart);
                 },

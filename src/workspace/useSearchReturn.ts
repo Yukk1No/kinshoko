@@ -9,6 +9,8 @@ import type { WorkspaceProps } from "./workspaceProps";
 /** 回到跳转前的查找要记的东西。只留这一跳，只在内存里。 */
 export type SearchSnapshot = {
   search: SearchInput;
+  /** 查找框里的文件夹按哪个图库找（见 useSearchTree 的 `keep.owner`）。 */
+  owner?: string;
   scope: WorkspaceScope;
   cardId: string;
   /** 放回跳转前已经解析好的条件树。 */
