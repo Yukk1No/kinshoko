@@ -91,6 +91,12 @@ pub struct ImageDetail {
     #[ts(type = "number")]
     pub collected_at: i64,
     pub source_links: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pixiv_work_id: Option<String>,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub(crate) native_pixiv: bool,
     pub width: u32,
     pub height: u32,
     /// 所在的文件夹，按名称排序。
@@ -302,15 +308,28 @@ pub(super) fn detail(conn: &Connection, lens: &str, id: &str) -> Result<ImageDet
             })
         })?
         .collect::<Result<_, _>>()?;
-    let mut stmt = conn.prepare_cached("SELECT DISTINCT url FROM image_source WHERE image_id = ?1 AND url IS NOT NULL AND url <> '' ORDER BY url")?;
-    let source_links = stmt
-        .query_map([id], |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
+    let mut stmt = conn
+        .prepare_cached("SELECT source, url FROM image_source WHERE image_id = ?1 ORDER BY url")?;
+    let rows = stmt
+        .query_map([id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let pixiv_work_id =
+        super::image_set::unique_pixiv_work(rows.iter().map(|(s, u)| (s.as_str(), u.as_deref())));
+    let native_pixiv = rows.iter().any(|(s, _)| s.starts_with("pixiv:"));
+    let mut source_links: Vec<_> = rows
+        .into_iter()
+        .filter_map(|(_, url)| url.filter(|u| !u.is_empty()))
+        .collect();
+    source_links.dedup();
     Ok(ImageDetail {
         id: id.to_owned(),
         original_name,
         collected_at,
         source_links,
+        pixiv_work_id,
+        native_pixiv,
         width,
         height,
         folders,

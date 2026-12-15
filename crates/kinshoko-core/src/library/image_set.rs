@@ -57,27 +57,11 @@ fn subscription(record: &SourceRecord) -> Option<ImageSetPage> {
 
 /// 作品页链接认出的图集键，以及链接本身带的页码。
 fn work_link(url: &str) -> Option<(String, Option<u32>)> {
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))?;
-    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-    let host = host.to_ascii_lowercase();
-    let host = host
-        .strip_prefix("www.")
-        .or_else(|| host.strip_prefix("mobile."))
-        .unwrap_or(&host);
-    let (path, query) = path.split_once('?').unwrap_or((path, ""));
-    let path = path.split('#').next().unwrap_or("");
+    let (host, path, query) = link_parts(url)?;
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    match host {
+    match host.as_str() {
         "pixiv.net" => {
-            let id = match segments[..] {
-                ["artworks", id] | [_, "artworks", id] | ["i", id] => id,
-                ["member_illust.php"] => query
-                    .split('&')
-                    .find_map(|pair| pair.strip_prefix("illust_id="))?,
-                _ => return None,
-            };
+            let id = pixiv_id(&segments, query, false)?;
             Some((format!("pixiv:{}", digits(id)?), None))
         }
         "x.com" | "twitter.com" => {
@@ -93,6 +77,87 @@ fn work_link(url: &str) -> Option<(String, Option<u32>)> {
         }
         _ => None,
     }
+}
+
+fn link_parts(url: &str) -> Option<(String, &str, &str)> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = host.to_ascii_lowercase();
+    let host = host
+        .strip_prefix("www.")
+        .or_else(|| host.strip_prefix("mobile."))
+        .unwrap_or(&host);
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    let path = path.split('#').next().unwrap_or("");
+    Some((host.to_owned(), path, query))
+}
+
+// Stacking historically accepts arbitrary prefixes and the first query value.
+fn pixiv_id<'a>(segments: &[&'a str], query: &'a str, strict: bool) -> Option<&'a str> {
+    match segments {
+        ["artworks", id] | ["i", id] => Some(id),
+        [lang, "artworks", id]
+            if !strict || (lang.len() == 2 && lang.bytes().all(|b| b.is_ascii_alphabetic())) =>
+        {
+            Some(id)
+        }
+        ["member_illust.php"] => {
+            // Do not let an encoded key hide a second illust_id.
+            if strict
+                && query.split('&').any(|pair| {
+                    pair == "illust_id"
+                        || pair.split('=').next().is_some_and(|key| key.contains('%'))
+                })
+            {
+                return None;
+            }
+            let mut ids = query
+                .split('&')
+                .filter_map(|pair| pair.strip_prefix("illust_id="));
+            let id = ids.next()?;
+            (!strict || !ids.any(|other| other != id)).then_some(id)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn unique_pixiv_work<'a>(
+    rows: impl Iterator<Item = (&'a str, Option<&'a str>)>,
+) -> Option<String> {
+    let mut work = None;
+    for (source, url) in rows {
+        let mut linked = None;
+        if let Some((_, path, query)) = url
+            .and_then(|u| link_parts(u.split('#').next()?))
+            .filter(|(h, _, _)| h == "pixiv.net")
+        {
+            let path = path.strip_suffix('/').unwrap_or(path);
+            let segments: Vec<_> = path.split('/').collect();
+            linked = pixiv_id(&segments, query, true);
+            if linked.is_none()
+                && path == "member_illust.php"
+                && query.split('&').any(|p| p.starts_with("illust_id="))
+            {
+                return None;
+            }
+        }
+        for raw in [source.strip_prefix("pixiv:"), linked]
+            .into_iter()
+            .flatten()
+        {
+            if raw.len() > 20 {
+                return None;
+            }
+            let id = digits(raw)?.parse::<u64>().ok()?;
+            if id == 0 || work.is_some_and(|w| w != id) {
+                return None;
+            }
+            work = Some(id);
+        }
+    }
+    work.map(|id| id.to_string())
 }
 
 /// 原文件名里的页码：`12345_p3.png` → 3。
@@ -205,5 +270,66 @@ mod tests {
             record("pixiv:7", "https://www.pixiv.net/artworks/7#p1", None),
         ];
         assert_eq!(recognize(&records, "z.png"), page("pixiv:7", Some(1)));
+    }
+}
+
+#[cfg(test)]
+mod unique_tests {
+    use super::*;
+    fn unique(rows: &[(&str, Option<&str>)]) -> Option<String> {
+        unique_pixiv_work(rows.iter().copied())
+    }
+    #[test]
+    fn all_sources_must_agree() {
+        assert_eq!(
+            unique(&[("pixiv:42", None), ("pixiv:42", None)]).as_deref(),
+            Some("42")
+        );
+        for link in [
+            "https://www.pixiv.net/en/artworks/42#p2",
+            "http://pixiv.net/i/42/",
+            "https://mobile.pixiv.net/member_illust.php?mode=medium&illust_id=42#p1",
+        ] {
+            assert_eq!(
+                unique(&[
+                    ("eagle", Some(link)),
+                    ("package", Some("https://pixiv.net/artworks/042"))
+                ])
+                .as_deref(),
+                Some("42")
+            );
+        }
+        assert_eq!(unique(&[("file", None)]), None);
+        assert_eq!(
+            unique(&[("pixiv:42", Some("https://pixiv.net/artworks/43"))]),
+            None
+        );
+        for link in [
+            "https://pixiv.net.fake/artworks/42",
+            "https://pixiv.net@evil.net/i/42",
+            "ftp://pixiv.net/i/42",
+            "https://pixiv.net/member_illust.php?illust_id=42&illust_id=43",
+            "https://pixiv.net/member_illust.php?illust_id=42&illust_id",
+            "https://pixiv.net/member_illust.php?illust_id=42&%69llust_id=43",
+            "https://pixiv.net/member_illust.php#?illust_id=42",
+            "https://pixiv.net/users/42",
+            "https://pixiv.net/foo/artworks/42",
+        ] {
+            assert_eq!(unique(&[("eagle", Some(link))]), None, "{link}");
+        }
+        for id in [
+            "",
+            "0",
+            "-1",
+            "42x",
+            "18446744073709551616",
+            "000000000000000000042",
+        ] {
+            assert_eq!(unique(&[(&format!("pixiv:{id}"), None)]), None);
+            assert_eq!(
+                unique(&[("eagle", Some(&format!("https://pixiv.net/i/{id}")))]),
+                None
+            );
+        }
     }
 }

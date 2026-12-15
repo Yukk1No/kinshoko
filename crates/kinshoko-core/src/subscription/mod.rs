@@ -10,6 +10,7 @@
 
 mod by_hand;
 mod check;
+mod image_artist;
 pub mod image_cache;
 pub mod pace;
 pub mod pixiv;
@@ -22,6 +23,7 @@ use ts_rs::TS;
 
 pub use by_hand::{CollectSelection, HandReport, collect_by_hand};
 pub use check::{CheckReport, Destination, Source, SourceError, Work, WorkKind, check};
+pub use image_artist::ImageArtistRequest;
 pub use store::{
     Coverage, MovedPage, MovedWork, OldPage, PreviewImage, ReceiptLibrary, Received, ReceivedImage,
     Resolution, ResolveError, ResolveTarget, Store, StoreError, SubscriptionPreview,

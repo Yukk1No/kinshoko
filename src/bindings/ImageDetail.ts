@@ -12,7 +12,7 @@ export type ImageDetail = { id: string, originalName: string,
 /**
  * 收集时间（Unix 毫秒）：Eagle btime → modificationTime → 导入时间。
  */
-collectedAt: number, sourceLinks: Array<string>, width: number, height: number, 
+collectedAt: number, sourceLinks: Array<string>, pixivWorkId?: string, width: number, height: number, 
 /**
  * 所在的文件夹，按名称排序。
  */
