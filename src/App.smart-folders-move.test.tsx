@@ -116,6 +116,28 @@ describe("挪动后张数变了", () => {
     expect(screen.queryByText("竖版：1 → 5 张")).toBeNull();
   });
 
+  it("挪动还没答应就收起了这个图库：答应以后也不弹", async () => {
+    const slowMove = deferred<null>();
+    let moved = false;
+    const fake = smartApp({
+      countsReply: () => (moved ? counts.map((c) => (c.id === "SF1a" ? { ...c, count: 5 } : c)) : counts),
+    });
+    fake.on("move_smart_folder", () => slowMove.promise);
+    render(<App />);
+    await openL1();
+    await counted("竖版", 1);
+    fireEvent.click(await menuItem(await smartRow("竖版"), "移到顶层"));
+    await waitFor(() => expect(fake.calls("move_smart_folder")).toHaveLength(1));
+    fireEvent.click(screen.getAllByRole("button", { name: "收起甲库" })[0] as HTMLElement);
+    await waitFor(() => expect(screen.queryAllByRole("navigation", { name: "甲库的目录" })).toHaveLength(0));
+    moved = true;
+    await act(async () => slowMove.resolve(null));
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 50));
+    });
+    expect(screen.queryByText("已移到顶层")).toBeNull();
+  });
+
   it("新张数到之前收起了这个图库：不弹", async () => {
     const slow = deferred<SmartFolderCount[]>();
     let reply: () => SmartFolderCount[] | Promise<SmartFolderCount[]> = () => counts;

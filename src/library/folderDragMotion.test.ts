@@ -60,6 +60,21 @@ it("Alt + 方向键挪完：读屏的那一句先到也不算重画，等行换�
   expect(startOf(rowOf(nav, "b"))).toBe("translate(0px, 30px) scale(1)");
 });
 
+it("放进折起的文件夹时它先展开、多出几行：那不算挪好，等挪的那一行自己换了位置", async () => {
+  const { nav, list, status } = sidebar(["a", "b", "c"]);
+  const run = async () => {
+    await Promise.resolve();
+    status.textContent = "甲移到了乙里的第 1 个";
+    setTimeout(() => {
+      const unfolded = sidebar(["x"]).list.firstElementChild as HTMLElement;
+      list.append(unfolded);
+    }, 5);
+    setTimeout(() => list.append(rowOf(nav, "a")), 120);
+  };
+  await moveAndSettle(nav, "a", run, placesNow(nav));
+  expect(startOf(rowOf(nav, "a"))).toBe("translate(0px, -90px) scale(1)");
+});
+
 it("减弱动效时直接到新位置，焦点照样落在挪过去的那一行", async () => {
   setMedia("(prefers-reduced-motion: reduce)", true);
   const { nav, list, status } = sidebar(["a", "b", "c"]);

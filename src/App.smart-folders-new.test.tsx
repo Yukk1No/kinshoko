@@ -177,6 +177,31 @@ describe("新建智能文件夹的草稿", () => {
     expect(screen.queryByRole("group", { name: "新建智能文件夹" })).toBeNull();
   });
 
+  it("点墙上正看着的那一行（这个文件夹、图库标题）也算去了别处：草稿放下", async () => {
+    smartApp();
+    render(<App />);
+    await newInPeople();
+    fireEvent.click(await folderRow("P"));
+    await waitFor(() => expect(placeholder()).toBeNull());
+    fireEvent.click(screen.getAllByRole("button", { name: "甲库 的操作" })[0] as HTMLElement);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "新建智能文件夹" }));
+    await newBar();
+    fireEvent.click(screen.getAllByRole("button", { name: "甲库（2 张）" })[0] as HTMLElement);
+    await waitFor(() => expect(placeholder()).toBeNull());
+    expect(screen.queryByRole("group", { name: "新建智能文件夹" })).toBeNull();
+  });
+
+  it("Esc 落在顶栏弹出的浮层里（标签分组）：只收起浮层，草稿还在", async () => {
+    smartApp();
+    render(<App />);
+    await newInPeople();
+    fireEvent.click(screen.getByRole("button", { name: "标签分组" }));
+    const pop = await screen.findByRole("dialog", { name: "标签分组" });
+    fireEvent.keyDown(pop, { key: "Escape" });
+    expect(placeholder()).toBeTruthy();
+    expect(screen.getByRole("group", { name: "新建智能文件夹" })).toBeTruthy();
+  });
+
   it("图库菜单的“新建智能文件夹”：占位行在顶层最后，墙看整个图库", async () => {
     const fake = smartApp();
     render(<App />);
@@ -195,6 +220,17 @@ describe("新建智能文件夹的草稿", () => {
 });
 
 describe("编辑条件时侧栏的样子", () => {
+  it("改顶层智能文件夹时点图库标题（墙正看着的范围）：这次编辑放下", async () => {
+    smartApp();
+    render(<App />);
+    await openL1();
+    fireEvent.click(await menuItem(await smartRow("横图"), "编辑条件"));
+    await screen.findByRole("group", { name: "编辑横图的条件" });
+    fireEvent.click(screen.getAllByRole("button", { name: "甲库（2 张）" })[0] as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole("group", { name: "编辑横图的条件" })).toBeNull());
+    expect((await smartRow("横图")).hasAttribute("data-editing")).toBe(false);
+  });
+
   it("高亮留在被编辑的那一行，标成编辑中；墙看的上级不标选中；查找框旁写它的名字", async () => {
     const fake = smartApp();
     render(<App />);

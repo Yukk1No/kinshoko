@@ -159,7 +159,10 @@ export function ProviderSection({
                       ? "page"
                       : undefined
                   }
-                  onClick={() => onScope({ kind: "library", libraryId: library.id, scope: { kind: "all" } })}
+                  onClick={() => {
+                    smart?.leave();
+                    onScope({ kind: "library", libraryId: library.id, scope: { kind: "all" } });
+                  }}
                   onDoubleClick={() => setRenaming(true)}
                   onKeyDown={(e) => {
                     if (e.key === "F2") {

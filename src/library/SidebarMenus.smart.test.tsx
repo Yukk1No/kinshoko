@@ -25,6 +25,7 @@ function smartActions(): SmartFolderActions {
     revealed: vi.fn(),
     editing: null,
     forget: vi.fn(),
+    leave: vi.fn(),
   };
 }
 

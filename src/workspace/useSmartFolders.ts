@@ -55,6 +55,11 @@ export type SmartFolderActions = {
   reveal: { libraryId: string; id: string } | null;
   revealed: () => void;
   editing: SmartFolderEditing | null;
+  /**
+   * 画师在侧栏点了一个范围：改条件、新建都放下。点到别的范围时换范围也会放下；点的是墙上正看着的那一行
+   * （改顶层智能文件夹时的图库标题、新建时的那个文件夹）范围不变，要靠这里。
+   */
+  leave: () => void;
   /** 侧栏删掉了这些智能文件夹：正在编辑（或正在保存）的是其中之一时，这次编辑放下。 */
   forget: (libraryId: string, ids: string[]) => void;
 };
@@ -327,6 +332,12 @@ export function useSmartFolders({
     edit,
     editing,
     forget,
+    leave: () => {
+      if (!editing && !composing) return;
+      session.current += 1;
+      setEditing(null);
+      setComposing(null);
+    },
     reveal,
     revealed: () => setReveal(null),
   };

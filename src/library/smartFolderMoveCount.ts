@@ -27,13 +27,23 @@ function nextCount(key: string, id: string, signal: AbortSignal): Promise<number
  */
 export function useMoveCount(countsKey: string) {
   const waiting = useRef<AbortController | null>(null);
+  // 挪动还没答应时图库就收起了、或张数换了一种：答应以后才调 `watch`，那时已经不该再等。
+  const keyNow = useRef(countsKey);
+  keyNow.current = countsKey;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 张数换了一种（安全模式、语言）时作废之前的等待，卸下时也一样
   useEffect(() => () => waiting.current?.abort(), [countsKey]);
   const cancel = () => waiting.current?.abort();
   /** 挪动已答应、张数已重读之后调用：新的张数和挪动前的 `before` 不同时调 `changed`。 */
   const watch = (id: string, before: number | undefined, changed: (after: number) => void) => {
     cancel();
-    if (before === undefined) return;
+    if (before === undefined || !mounted.current || keyNow.current !== countsKey) return;
     const stop = new AbortController();
     waiting.current = stop;
     void nextCount(countsKey, id, stop.signal).then((after) => {

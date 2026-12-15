@@ -223,6 +223,8 @@ export function useSmartFolderTree({
     held: actions?.held?.libraryId === libraryId ? actions.held.id : undefined,
     reveal,
     revealed: () => actions?.revealed(),
+    /** 侧栏点了一个范围（普通文件夹、未归类）：改条件、新建都放下。 */
+    leave: () => actions?.leave(),
     isEditing: (id: string) => actions?.editing?.libraryId === libraryId && actions.editing.id === id,
     open: (id: string) => actions?.open(libraryId, id),
     edit: (folder: SmartFolder) => actions?.edit(folder, libraryId),
@@ -231,10 +233,15 @@ export function useSmartFolderTree({
     },
     remove,
     move,
-    moveToTop: (id: string) => void relocate(id, { parent: null, position: LAST }, undefined).catch(() => {}),
+    moveToTop: (id: string) =>
+      void relocate(id, { parent: null, position: LAST }, undefined).catch(
+        // 忽略失败：relocate 已经报给画师，这里只是不让拒绝的 Promise 没人接。
+        () => {},
+      ),
     /** 删掉普通文件夹时里面的智能文件夹一起删了，撤销时一起放回：两次都重读。 */
     removedWith: (ids: string[]) => {
       if (!on) return;
+      moveCount.cancel();
       refresh();
       gone(ids);
     },

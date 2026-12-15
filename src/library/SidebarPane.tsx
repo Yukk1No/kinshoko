@@ -337,7 +337,10 @@ export function SidebarPane({
                 current={current({ kind: "folder", id: node.id })}
                 count={count(node)}
                 drop={dropTarget === node.id}
-                onOpen={() => onScope({ kind: "folder", id: node.id })}
+                onOpen={() => {
+                  smart.leave();
+                  onScope({ kind: "folder", id: node.id });
+                }}
                 onRename={() => setRenaming(node.id)}
                 onFold={() => toggleFold(node.id)}
                 onMoveKey={(e) => folderMoveKey(node, e)}
@@ -381,7 +384,10 @@ export function SidebarPane({
               className="sidebar-item k-row"
               aria-current={current({ kind: "unassigned" })}
               aria-label={t("folders.unassignedCount", { count: unassigned })}
-              onClick={() => onScope({ kind: "unassigned" })}
+              onClick={() => {
+                smart.leave();
+                onScope({ kind: "unassigned" });
+              }}
               data-kubai-trigger
             >
               <span className="k-row-icon" aria-hidden="true">
