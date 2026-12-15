@@ -168,6 +168,19 @@ describe("新建智能文件夹的草稿", () => {
     expect(screen.queryByRole("group", { name: "新建智能文件夹" })).toBeNull();
   });
 
+  it("侧栏收起了（窄窗口里浮起的侧栏选范围后会收起）：点“保存”时先打开，名字框看得见", async () => {
+    smartApp();
+    render(<App />);
+    const bar = await newInPeople();
+    await type("手");
+    fireEvent.click(screen.getByRole("button", { name: "收起侧栏" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "展开侧栏" })).toBeTruthy());
+    await waitFor(() => expect(within(bar).getByRole("button", { name: "保存" }).hasAttribute("disabled")).toBe(false));
+    fireEvent.click(within(bar).getByRole("button", { name: "保存" }));
+    await screen.findByRole("textbox", { name: "智能文件夹名称" });
+    expect(screen.queryByRole("button", { name: "展开侧栏" })).toBeNull();
+  });
+
   it("在侧栏点了别处：草稿放下", async () => {
     smartApp();
     render(<App />);
@@ -220,6 +233,22 @@ describe("新建智能文件夹的草稿", () => {
 });
 
 describe("编辑条件时侧栏的样子", () => {
+  it("改条件时按 Esc：和“取消”一样回到它，查找框空出来；打了一半的字先清掉", async () => {
+    const fake = smartApp();
+    render(<App />);
+    await openL1();
+    fireEvent.click(await menuItem(await smartRow("竖版"), "编辑条件"));
+    await screen.findByRole("group", { name: "编辑竖版的条件" });
+    fireEvent.change(field(), { target: { value: "手" } });
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(screen.getByRole("group", { name: "编辑竖版的条件" })).toBeTruthy();
+    fireEvent.keyDown(field(), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("group", { name: "编辑竖版的条件" })).toBeNull());
+    await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "smartFolder", libraryId: "L1", id: "SF1a" }));
+    expect(boxConditions(fake)).toEqual([]);
+    expect(fake.calls("update_smart_folder_query")).toEqual([]);
+  });
+
   it("改顶层智能文件夹时点图库标题（墙正看着的范围）：这次编辑放下", async () => {
     smartApp();
     render(<App />);

@@ -230,6 +230,8 @@ export function useSmartFolders({
     if (!current) return;
     setComposing(null);
     if (!save) return changeSearch(empty);
+    // 名字框在侧栏里：窄窗口里浮起的侧栏选范围时收起了，先打开（和“存为智能文件夹”一样）。
+    onOpenBrowse();
     setDraft({
       libraryId: current.libraryId,
       parent: current.parent,

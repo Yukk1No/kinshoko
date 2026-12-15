@@ -130,11 +130,11 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
       <header
         className="topbar"
         data-tauri-drag-region
-        // 新建智能文件夹时 Esc 放下草稿：查找框里打了一半的字先由查找框清掉，候选列表开着时先收起列表。
+        // 改条件或新建智能文件夹时 Esc 等于“取消”：查找框里打了一半的字先由查找框清掉，候选列表开着时先收起列表。
         onKeyDown={(e) => {
-          const draft = smartFolders?.editing;
+          const editing = smartFolders?.editing;
           // 顶栏里弹出的浮层（标签分组、导入菜单）挂在别处，它们的 Esc 只收起自己。
-          if (draft?.isNew && e.currentTarget.contains(e.target as Node) && escapeKey(e)) draft.cancel();
+          if (editing && e.currentTarget.contains(e.target as Node) && escapeKey(e)) editing.cancel();
         }}
       >
         {!paneOpen && (

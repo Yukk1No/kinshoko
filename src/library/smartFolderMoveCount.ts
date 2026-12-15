@@ -27,6 +27,8 @@ function nextCount(key: string, id: string, signal: AbortSignal): Promise<number
  */
 export function useMoveCount(countsKey: string) {
   const waiting = useRef<AbortController | null>(null);
+  /** 第几次挪动：挪动发出时记下，答应回来时已经不是最新的一次就不再等（也不撤掉后一次的等待）。 */
+  const turn = useRef(0);
   // 挪动还没答应时图库就收起了、或张数换了一种：答应以后才调 `watch`，那时已经不该再等。
   const keyNow = useRef(countsKey);
   keyNow.current = countsKey;
@@ -39,16 +41,23 @@ export function useMoveCount(countsKey: string) {
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 张数换了一种（安全模式、语言）时作废之前的等待，卸下时也一样
   useEffect(() => () => waiting.current?.abort(), [countsKey]);
-  const cancel = () => waiting.current?.abort();
-  /** 挪动已答应、张数已重读之后调用：新的张数和挪动前的 `before` 不同时调 `changed`。 */
-  const watch = (id: string, before: number | undefined, changed: (after: number) => void) => {
+  const cancel = () => {
+    turn.current += 1;
+    waiting.current?.abort();
+  };
+  /** 发出一次挪动：之前的等待作废，返回这一次的记号，答应以后交给 `watch`。 */
+  const start = () => {
     cancel();
-    if (before === undefined || !mounted.current || keyNow.current !== countsKey) return;
+    return turn.current;
+  };
+  /** 挪动已答应、张数已重读之后调用：新的张数和挪动前的 `before` 不同时调 `changed`。 */
+  const watch = (mine: number, id: string, before: number | undefined, changed: (after: number) => void) => {
+    if (mine !== turn.current || before === undefined || !mounted.current || keyNow.current !== countsKey) return;
     const stop = new AbortController();
     waiting.current = stop;
     void nextCount(countsKey, id, stop.signal).then((after) => {
       if (!stop.signal.aborted && after !== undefined && after !== before) changed(after);
     });
   };
-  return { watch, cancel };
+  return { start, watch, cancel };
 }

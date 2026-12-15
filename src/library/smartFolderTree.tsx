@@ -130,7 +130,7 @@ export function useSmartFolderTree({
    * 给一条只说结果的轻提示（去了哪里、前后张数），“撤销”放回原来的上级与位置；撤销本身不再提示。
    */
   const relocate = (id: string, to: FolderMove, inside: { name: string } | undefined) => {
-    moveCount.cancel();
+    const mine = moveCount.start();
     const folder = byId.get(id);
     const before = countOf.get(id);
     const intoSmart = to.parent !== null && byId.has(to.parent);
@@ -143,7 +143,7 @@ export function useSmartFolderTree({
       () => {
         refresh();
         if (!folder || !home) return;
-        moveCount.watch(id, before, (after) =>
+        moveCount.watch(mine, id, before, (after) =>
           toast.show({
             title: inside ? t("smartFolders.movedInto", { target: inside.name }) : t("smartFolders.movedTop"),
             description: t("smartFolders.movedCount", { name: folder.name, before, after }),

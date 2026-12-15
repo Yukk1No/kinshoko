@@ -116,6 +116,34 @@ describe("挪动后张数变了", () => {
     expect(screen.queryByText("竖版：1 → 5 张")).toBeNull();
   });
 
+  it("前一次挪动还没答应就又挪了一次：前一次答应以后不弹，也不撤掉后一次的提示", async () => {
+    const slowFirst = deferred<null>();
+    let moves = 0;
+    const fake = smartApp({
+      countsReply: () =>
+        moves > 0 ? counts.map((c) => (c.id === "SF2" || c.id === "SF1a" ? { ...c, count: c.count + 4 } : c)) : counts,
+    });
+    fake.on("move_smart_folder", () => {
+      moves += 1;
+      return moves === 1 ? slowFirst.promise : null;
+    });
+    render(<App />);
+    await openL1();
+    await counted("竖版", 1);
+    await counted("坏引用", 0);
+    fireEvent.click(await menuItem(await smartRow("竖版"), "移到顶层"));
+    await waitFor(() => expect(fake.calls("move_smart_folder")).toHaveLength(1));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.keyDown(await smartRow("坏引用"), { key: "ArrowUp", altKey: true });
+    expect(await screen.findByText("坏引用：0 → 4 张")).toBeTruthy();
+    await act(async () => slowFirst.resolve(null));
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 80));
+    });
+    expect(screen.queryByText(/^竖版：/)).toBeNull();
+    expect(screen.getByText("坏引用：0 → 4 张")).toBeTruthy();
+  });
+
   it("挪动还没答应就收起了这个图库：答应以后也不弹", async () => {
     const slowMove = deferred<null>();
     let moved = false;
