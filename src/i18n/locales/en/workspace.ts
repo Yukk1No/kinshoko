@@ -4,6 +4,8 @@ import type { Translation } from "../../translation";
 const workspace: Translation<typeof zh> = {
   searchCleared: "Search cleared",
   backToSearch: "Back to search",
+  movedToAll: "Switched to All images",
+  goBack: "Back",
   folderMissing: "Couldn't locate this image: it's no longer in this folder",
   openFailed: "Couldn't open this reference image: {{error}}",
   expandPane: "Expand sidebar",

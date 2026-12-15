@@ -4,6 +4,29 @@
   margin-left: 4px;
 }
 
+/* 图片拖过时放不进：不高亮，整行淡下去，指针显示放不了。 */
+.smart-folder-row {
+  transition: opacity var(--t-fast);
+}
+
+.smart-folder-row[data-refuse] {
+  opacity: var(--disabled-opacity);
+}
+
+/* 存好后焦点自己落到新的一行上：不画焦点环，按了键之后照常画（design/ui-system/tokens.md“焦点环”）。 */
+.smart-folder-row[data-quiet-focus]:focus-visible {
+  outline: none;
+}
+
+/* 放大镜比文件夹的线框深一档（--ink-2），一眼和普通文件夹分开；选中与所在分支时随整个图标变色。 */
+.sidebar-slot :is(.smart-folder-row:not([aria-current]), .sidebar-name) .kubai-icon-folder-search {
+  --ki-b: var(--ink-2);
+}
+
+li[data-branch] > .k-fluid-row .smart-folder-row .kubai-icon-folder-search {
+  --ki-b: currentColor;
+}
+
 /* 查找框尾部的张数兼作“存为智能文件夹”的菜单：样子不变。张数是状态播报，不放进按钮里，
    按钮垫在它下面，张数不接指针，点它就点到按钮；指针移上去时像图标按钮那样有底色。 */
 .search-extras .result-count-wrap {
@@ -42,6 +65,16 @@
   flex: none;
   align-items: center;
   gap: 6px;
+}
+
+/* 名字上的悬停提示列出保存的条件：每个条件一行，排除的“不要”与后面的项隔开一点。 */
+.smart-folder-query {
+  display: grid;
+  gap: 2px;
+}
+
+.smart-folder-query-not {
+  margin-right: 4px;
 }
 
 /* 行尾提醒的悬停提示：坏引用与条件不全都有时分两行。 */

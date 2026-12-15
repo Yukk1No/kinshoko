@@ -1,6 +1,12 @@
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
-import { NameInput } from "../ui/NameInput";
-import { Name } from "../ui/Name";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { FolderNode } from "../bindings/FolderNode";
@@ -9,18 +15,15 @@ import { createFolder, deleteFolder, editImages, moveFolder, renameFolder, resto
 import { DRAG_IMAGE_SOURCES, DRAG_IMAGES } from "../wall/Wall";
 import { acceptsFrozen, dropFrozen, useFrozenOwner } from "../workspace/frozenConsumers";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
-import { Folder, FolderPlus, FolderUp, FolderX, Inbox, Pencil } from "kubai-icons-react/line";
-import { ContextMenu } from "@base-ui/react/context-menu";
+import { Inbox } from "kubai-icons-react/line";
 import { FluidList, FluidRow } from "../ui/FluidList";
-import { MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
-import { isMenuKey, openMenuAt } from "../ui/menuKey";
 import { useToast } from "../ui/Toast";
-import { FoldIcon } from "./FoldIcon";
 import { useFolded } from "./useFolded";
-import { Tip } from "../ui/Tip";
 import { armFolderDrag, type FolderDragHost } from "./folderDrag";
 import { moveAndSettle, placesNow } from "./folderDragMotion";
 import { keyMove, LAST, locate, placeAfter, type FolderMove, type MixedNode } from "./folderMove";
+import { FolderRow } from "./FolderRow";
+import { SidebarNameInput } from "./SidebarNameInput";
 import { branchIds, SmartFolderRow, useSmartFolderTree, useSmartRows } from "./smartFolderTree";
 import { keymapRegistry } from "../keymap/registry";
 
@@ -70,7 +73,7 @@ export const acceptsDrag = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_
  * 一个图库在侧栏里展开后的内容（方案 D）：未归类与文件夹树，计数只算可见的图。
  * 智能文件夹在同一棵树里，每一层接在普通文件夹后面（smartFolderTree.tsx，#1184）。
  * 双击或 F2 改名；拖动文件夹排顺序或放进另一个文件夹（#636，folderDrag.ts），Alt + 方向键同样能挪；把图片墙上选中的图拖到文件夹上放进去。
- * 文件夹的右键菜单（#102 表“侧栏 · 文件夹”，#114）：新建子文件夹 · 重命名 · ─ · 移到顶层 · ─ · 删除文件夹。
+ * 普通文件夹的一行与右键菜单在 FolderRow。
  */
 export function SidebarPane({
   libraryId,
@@ -99,10 +102,25 @@ export function SidebarPane({
   const [folded, toggleFold, closing] = useFolded(libraryId);
   /** 挪完读给读屏用户听的一句。 */
   const [moved, setMoved] = useState("");
+  /**
+   * 还停在这个图库的全部（删掉正在看的之后回到的地方）：撤销时据此决定回不回刚才看的那个。
+   * 图库收起后这一块拿掉了，之后范围怎么变这里都看不到：拿掉了就当作已经离开。
+   */
+  const here = useRef(false);
+  here.current = scopeSelected && scope.kind === "all";
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const stillAtAll = () => mounted.current && here.current;
   const smart = useSmartFolderTree({
     libraryId,
     current: currentSmart,
     onLeave: () => onScope({ kind: "all" }),
+    stillLeft: stillAtAll,
     onError,
     announce: setMoved,
     unfold: (id) => {
@@ -121,18 +139,24 @@ export function SidebarPane({
     onCreatingDone();
     if (name) void run(createFolder(libraryId, name, parent));
   };
-  const newInput = <NameInput label={t("folders.newName")} initial="" onDone={created} />;
+  const newInput = <SidebarNameInput smart={false} label={t("folders.newName")} initial="" onDone={created} />;
 
-  /** 删除文件夹能撤销，所以不先确认：直接删，再给一个带“撤销”的轻提示；撤销用的是删除时返回的内容。 */
+  /**
+   * 删除文件夹能撤销，所以不先确认：直接删，再给一个带“撤销”的轻提示；撤销用的是删除时返回的内容。
+   * 正在看的文件夹（或里面的智能文件夹）随之没了时回到图库的全部；撤销时还停在那里就回到刚才看的那个。
+   */
   const removeFolder = (node: MixedNode) => {
     const removed = branchIds(node);
     deleteFolder(libraryId, node.id).then(
       (deleted) => {
+        const viewed =
+          scopeSelected && (scope.kind === "folder" || scope.kind === "folderTree") && removed.includes(scope.id)
+            ? scope
+            : null;
+        const viewedSmart = currentSmart !== null && removed.includes(currentSmart) ? currentSmart : null;
         // 里面的智能文件夹一起删了。
         smart.removedWith(removed.filter(smart.has));
-        // 正在看的文件夹（或它的子文件夹）没了：回到这个图库的全部。
-        if (scopeSelected && (scope.kind === "folder" || scope.kind === "folderTree") && removed.includes(scope.id))
-          onScope({ kind: "all" });
+        if (viewed) onScope({ kind: "all" });
         toast.show({
           title: t("deleteFolder.done"),
           description: node.name,
@@ -140,7 +164,15 @@ export function SidebarPane({
           action: {
             label: t("deleteFolder.undo"),
             onClick: () => {
-              restoreFolder(libraryId, deleted).then(smart.restored, (e) => onError(e));
+              restoreFolder(libraryId, deleted).then(
+                () => {
+                  smart.restored();
+                  if (!stillAtAll()) return;
+                  if (viewed) onScope(viewed);
+                  else if (viewedSmart) smart.back(viewedSmart);
+                },
+                (e) => onError(e),
+              );
             },
           },
         });
@@ -178,6 +210,16 @@ export function SidebarPane({
   const { nav, host: smartHost, moveKey } = useSmartRows(smart, forest, folded, toggleFold);
   const disarm = useRef<() => void>(() => {});
   useEffect(() => () => disarm.current(), []);
+
+  /** Alt + 方向键挪文件夹；只按 Alt 才挪，带别的修饰键或挪不动时也不让按键做别的事。 */
+  const folderMoveKey = (node: MixedNode, e: KeyboardEvent<HTMLButtonElement>) => {
+    if (!keymapRegistry.matches("sidebar.moveFolder", e.nativeEvent)) return false;
+    e.preventDefault();
+    const step = e.ctrlKey || e.shiftKey || e.metaKey ? null : keyMove(directory.folders, node.id, e.key);
+    const nav = e.currentTarget.closest("nav.sidebar");
+    if (step && nav) void moveAndSettle(nav, node.id, () => moveTo(node.id, step), placesNow(nav));
+    return true;
+  };
 
   const over = (target: string) => (e: DragEvent) => {
     if (!acceptsDrag(e)) return;
@@ -249,7 +291,8 @@ export function SidebarPane({
             data-branch={holdsCurrent(node) || undefined}
           >
             {renaming === node.id ? (
-              <NameInput
+              <SidebarNameInput
+                smart={node.smart}
                 label={node.smart ? t("smartFolders.name") : t("folders.name")}
                 initial={node.name}
                 onDone={(name) => {
@@ -277,120 +320,34 @@ export function SidebarPane({
                 onMoveKey={(e) => moveKey(node, e)}
               />
             ) : (
-              <FluidRow index={row++}>
-                <ContextMenu.Root>
-                  <ContextMenu.Trigger
-                    render={
-                      <button
-                        type="button"
-                        data-folder-id={node.id}
-                        className="sidebar-item k-row"
-                        data-depth={depth}
-                        data-parent-folder={parentId ?? undefined}
-                        data-drop={dropTarget === node.id || undefined}
-                        aria-current={current({ kind: "folder", id: node.id })}
-                        aria-label={t("folders.folderCount", { name: node.name, count: count(node) })}
-                        onClick={() => onScope({ kind: "folder", id: node.id })}
-                        onDoubleClick={() => setRenaming(node.id)}
-                        onPointerDown={(e) => {
-                          disarm.current();
-                          disarm.current = armFolderDrag(e.currentTarget, e.nativeEvent, host);
-                        }}
-                        onDragOver={over(node.id)}
-                        onDragLeave={() => setDropTarget(null)}
-                        onDrop={drop(node.id)}
-                        onKeyDown={(e) => {
-                          if (keymapRegistry.matches("sidebar.moveFolder", e.nativeEvent)) {
-                            // Alt + 方向键挪文件夹；只按 Alt 才挪，带别的修饰键或挪不动时也不让按键做别的事。
-                            e.preventDefault();
-                            const step =
-                              e.ctrlKey || e.shiftKey || e.metaKey ? null : keyMove(directory.folders, node.id, e.key);
-                            const nav = e.currentTarget.closest("nav.sidebar");
-                            if (step && nav) {
-                              const from = placesNow(nav);
-                              void moveAndSettle(nav, node.id, () => moveTo(node.id, step), from);
-                            }
-                          } else if (parent && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-                            // ← 折起、→ 展开；已经是那个样子时不吃掉按键。
-                            if ((e.key === "ArrowLeft") !== fold) {
-                              e.preventDefault();
-                              toggleFold(node.id);
-                            }
-                          } else if (e.key === "F2") {
-                            e.preventDefault();
-                            setRenaming(node.id);
-                          } else if (isMenuKey(e)) {
-                            e.preventDefault();
-                            openMenuAt(e.currentTarget);
-                          }
-                        }}
-                        data-kubai-trigger
-                      />
-                    }
-                  >
-                    {parent ? (
-                      // 点图标折起或展开，不选中这一行；连点两下也不进入改名。悬停写明点它做什么。
-                      <Tip label={fold ? t("folders.unfold") : t("folders.fold")} side="right" focus={false}>
-                        <span
-                          className="k-row-icon k-fold"
-                          aria-hidden="true"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            e.preventDefault();
-                            toggleFold(node.id);
-                          }}
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            e.preventDefault();
-                          }}
-                        >
-                          <FoldIcon />
-                        </span>
-                      </Tip>
-                    ) : (
-                      <span className="k-row-icon" aria-hidden="true">
-                        <Folder size={15} trigger="parent" strokeWidth={1.75} />
-                      </span>
-                    )}
-                    <Name className="sidebar-label k-label">{node.name}</Name>
-                    <span className="sidebar-count k-label">{count(node)}</span>
-                  </ContextMenu.Trigger>
-                  <MenuPopup label={t("folders.actions", { name: node.name })} width={200}>
-                    <MenuItem
-                      icon={<FolderPlus size={14} trigger="parent" strokeWidth={1.75} />}
-                      onClick={() => {
-                        onCreatingDone();
-                        setCreatingUnder(node.id);
-                      }}
-                    >
-                      {t("folders.newSubfolder")}
-                    </MenuItem>
-                    <MenuItem
-                      icon={<Pencil size={14} trigger="parent" strokeWidth={1.75} />}
-                      kbd="F2"
-                      onClick={() => setRenaming(node.id)}
-                    >
-                      {t("folders.rename")}
-                    </MenuItem>
-                    <MenuSeparator />
-                    <MenuItem
-                      icon={<FolderUp size={14} trigger="parent" strokeWidth={1.75} />}
-                      disabled={depth === 0}
-                      onClick={() => void run(moveFolder(libraryId, node.id, null, LAST))}
-                    >
-                      {t("folders.moveToTop")}
-                    </MenuItem>
-                    <MenuSeparator />
-                    <MenuItem
-                      icon={<FolderX size={14} trigger="parent" strokeWidth={1.75} />}
-                      danger
-                      onClick={() => removeFolder(node)}
-                    >
-                      {t("folders.delete")}
-                    </MenuItem>
-                  </MenuPopup>
-                </ContextMenu.Root>
-              </FluidRow>
+              <FolderRow
+                node={node}
+                index={row++}
+                depth={depth}
+                parentId={parentId}
+                parent={parent}
+                fold={fold}
+                current={current({ kind: "folder", id: node.id })}
+                count={count(node)}
+                drop={dropTarget === node.id}
+                onOpen={() => onScope({ kind: "folder", id: node.id })}
+                onRename={() => setRenaming(node.id)}
+                onFold={() => toggleFold(node.id)}
+                onMoveKey={(e) => folderMoveKey(node, e)}
+                onPointerDown={(e) => {
+                  disarm.current();
+                  disarm.current = armFolderDrag(e.currentTarget, e.nativeEvent, host);
+                }}
+                onDragOver={over(node.id)}
+                onDragLeave={() => setDropTarget(null)}
+                onDrop={drop(node.id)}
+                onNewSubfolder={() => {
+                  onCreatingDone();
+                  setCreatingUnder(node.id);
+                }}
+                onMoveToTop={() => void run(moveFolder(libraryId, node.id, null, LAST))}
+                onDelete={() => removeFolder(node)}
+              />
             )}
             {(parent || childDraft) &&
               (!fold || closing.has(node.id)) &&

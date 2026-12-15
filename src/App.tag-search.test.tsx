@@ -226,3 +226,114 @@ describe("详情面板点一级标签查找（Q94）", () => {
     expect(tile("sha-target")?.getAttribute("aria-selected")).toBe("true");
   });
 });
+
+describe("点作者以后返回（Item #176）", () => {
+  /** 轻提示里的“返回”。 */
+  const back = () => screen.findByRole("button", { name: "返回" });
+
+  it("在图库里查找时点作者：轻提示带“返回”，回到原来的图库和查找条件，这张图仍选中", async () => {
+    const fake = app();
+    render(<App />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "甲库（2 张）" }))[1] as HTMLElement);
+    await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ libraryId: "L2" }));
+    await type("手");
+    await waitFor(() => expect(lastQuery(fake).conditions.conditions).toHaveLength(1));
+    await select("sha-target");
+    fireEvent.click(await find("作者：某画师"));
+    await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "all" }));
+    expect(await screen.findByText("已转到全部图片")).toBeTruthy();
+
+    fireEvent.click(await back());
+    await waitFor(() =>
+      expect(lastQuery(fake).scope).toEqual({ kind: "library", libraryId: "L2", scope: { kind: "all" } }),
+    );
+    expect(inputs(fake).at(-1)).toEqual([{ any: [{ kind: "text", text: "手", dismissed: [] }], negate: false }]);
+    await waitFor(() => expect(tile("sha-target")?.getAttribute("aria-selected")).toBe("true"));
+  });
+
+  it("在智能文件夹里点作者：“返回”回到这个智能文件夹，查找框照旧空着", async () => {
+    const fake = app();
+    fake.on("smart_folders", (args) =>
+      args.libraryId === "L2"
+        ? [
+            {
+              id: "SF1",
+              name: "横图",
+              parentId: null,
+              folderId: null,
+              ord: 0,
+              invalidReferences: [],
+              query: {
+                conditions: [{ any: [{ kind: "text", text: "横", dismissed: [] }], negate: false }],
+                exact: false,
+              },
+            },
+          ]
+        : [],
+    );
+    fake.on("smart_folder_counts", () => [{ id: "SF1", count: 2 }]);
+    fake.on("convert_eagle_smart_folders", () => []);
+    render(<App />);
+    // 要看的那张图在 L2（第二个同名图库）。
+    fireEvent.click((await screen.findAllByRole("button", { name: "甲库（2 张）" }))[1] as HTMLElement);
+    const row = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('button[data-folder-id="SF1"]');
+      if (!found) throw new Error("智能文件夹还没出来");
+      return found;
+    });
+    fireEvent.click(row);
+    await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "smartFolder", libraryId: "L2", id: "SF1" }));
+    await select("sha-target");
+    fireEvent.click(await find("作者：某画师"));
+    await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "all" }));
+
+    fireEvent.click(await back());
+    await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "smartFolder", libraryId: "L2", id: "SF1" }));
+    expect(lastQuery(fake).conditions.conditions).toEqual([]);
+    await waitFor(() => expect(tile("sha-target")?.getAttribute("aria-selected")).toBe("true"));
+  });
+
+  it("改条件时查找框里有文件夹：“返回”时文件夹仍按这个图库找", async () => {
+    const fake = app();
+    const query: SearchInput = { conditions: [{ any: [{ kind: "folder", id: "P" }], negate: false }], exact: false };
+    fake.on("smart_folders", (args) =>
+      args.libraryId === "L2"
+        ? [{ id: "SF1", name: "人物里", parentId: null, folderId: null, ord: 0, invalidReferences: [], query }]
+        : [],
+    );
+    fake.on("smart_folder_counts", () => [{ id: "SF1", count: 2 }]);
+    fake.on("convert_eagle_smart_folders", () => []);
+    render(<App />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "甲库（2 张）" }))[1] as HTMLElement);
+    const row = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('button[data-folder-id="SF1"]');
+      if (!found) throw new Error("智能文件夹还没出来");
+      return found;
+    });
+    fireEvent.contextMenu(row);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "编辑条件" }));
+    const folderTerm = { kind: "folder", id: "P", libraryId: "L2" };
+    const firstTerms = () => (lastQuery(fake).conditions.conditions[0] as { any: unknown[] } | undefined)?.any;
+    await waitFor(() => expect(firstTerms()).toContainEqual(folderTerm));
+    await select("sha-target");
+    fireEvent.click(await find("作者：某画师"));
+    await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "all" }));
+
+    fireEvent.click(await back());
+    await waitFor(() =>
+      expect(lastQuery(fake).scope).toEqual({ kind: "library", libraryId: "L2", scope: { kind: "all" } }),
+    );
+    await waitFor(() => expect(firstTerms()).toContainEqual(folderTerm));
+  });
+
+  it("跳过去以后又改了查找：提示收起，不能再返回", async () => {
+    const fake = app();
+    render(<App />);
+    await select("sha-target");
+    fireEvent.click(await find("作者：某画师"));
+    await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "all" }));
+    await back();
+    await type("手");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "返回" })).toBeNull());
+  });
+});

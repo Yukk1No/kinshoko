@@ -577,12 +577,36 @@
 /* 子文件夹的层级（#608）：每深一层整行（选中的底与短条、悬停的底一起）缩进 16 px，文字左内边距不变。 */
 
 .sidebar-tree > li > .k-fluid-row,
-.sidebar-tree > li > .k-input {
+.sidebar-tree > li > .sidebar-name {
   margin-left: calc(var(--depth, 0) * 16px);
 }
 
-.sidebar-tree > li > .k-input {
+.sidebar-tree > li > .sidebar-name {
   width: calc(100% - var(--depth, 0) * 16px);
+}
+
+/* 原地的名字框（新建、改名）：和一行一样 30 高、同样的内边距与图标列；框从名字那一列起，右边到张数那一列。 */
+
+.sidebar-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+}
+
+.sidebar-name > .k-row-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
+}
+
+.sidebar-name > .k-input {
+  flex: 1;
+  min-width: 0;
 }
 
 /* 折痕：子文件夹那一块的左边一道纸边，往右渐渐淡掉；只有左边，不围成框，不多占高度。 */

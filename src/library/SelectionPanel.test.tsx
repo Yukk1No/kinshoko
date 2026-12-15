@@ -342,3 +342,17 @@ describe("选中一张图：自动标签未完成（#475）", () => {
     expect(screen.queryByText("自动标签未完成")).toBeNull();
   });
 });
+
+describe("选中一张图：文件信息", () => {
+  it("收进时间照词表写“收进”，不写“收集于”（GLOSSARY.md 收进时间）", async () => {
+    backend(detail({}), detail({}));
+    renderPanel();
+    const meta = await waitFor(() => {
+      const found = document.querySelector(".insp-file-meta");
+      if (!found) throw new Error("文件信息还没出来");
+      return found;
+    });
+    expect(meta.textContent).toMatch(/收进$/);
+    expect(meta.textContent).not.toContain("收集");
+  });
+});

@@ -9,6 +9,8 @@ import type { WorkspaceProps } from "./workspaceProps";
 /** 回到跳转前的查找要记的东西。只留这一跳，只在内存里。 */
 export type SearchSnapshot = {
   search: SearchInput;
+  /** 查找框里的文件夹按哪个图库找（见 useSearchTree 的 `keep.owner`）。 */
+  owner?: string;
   scope: WorkspaceScope;
   cardId: string;
   /** 放回跳转前已经解析好的条件树。 */
@@ -32,8 +34,9 @@ function viewKey({ workspaceScope, search, lens, vocabularyKey, section, hidden,
 }
 
 /**
- * 跳进文件夹清掉了查找条件时（#519），给一条带“返回查找”的轻提示。画师换了范围、又改了查找、切了
- * 安全模式或页面、图库离线，这条提示立即收掉，过后点不到旧内容。
+ * 跳进文件夹清掉了查找条件时（#519），给一条带“返回查找”的轻提示；点作者、角色、作品到了全部图片时
+ * （`tag`）给“已转到全部图片”带“返回”。画师换了范围、又改了查找、切了安全模式或页面、图库离线，
+ * 这条提示立即收掉，过后点不到旧内容。
  */
 export function useSearchReturn(view: SearchView, restore: (snapshot: SearchSnapshot) => void) {
   const { t } = useTranslation("workspace");
@@ -59,20 +62,20 @@ export function useSearchReturn(view: SearchView, restore: (snapshot: SearchSnap
     [toast],
   );
 
-  return (snapshot: SearchSnapshot, destination: SearchView) => {
+  return (snapshot: SearchSnapshot, destination: SearchView, via: "folder" | "tag" = "folder") => {
     const previous = shown.current;
     shown.current = null;
     if (previous) toast.close(previous.id);
     const claim = { id: "", key: viewKey(destination) };
     claim.id = toast.show({
-      title: t("searchCleared"),
+      title: via === "tag" ? t("movedToAll") : t("searchCleared"),
       onClose: () => {
         if (shown.current !== claim) return;
         shown.current = null;
         setOffered(null);
       },
       action: {
-        label: t("backToSearch"),
+        label: via === "tag" ? t("goBack") : t("backToSearch"),
         // 提示收起有动画：点得到不代表还作数。
         onClick: () => {
           if (shown.current !== claim || latest.current.current !== claim.key) return;

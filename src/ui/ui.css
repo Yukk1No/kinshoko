@@ -24,6 +24,11 @@
   overflow-x: clip;
   text-overflow: ellipsis;
 }
+/* 提示里全名下面另有补充（Name 的 `more`）：各占一行。 */
+.k-name-tip {
+  display: grid;
+  gap: 4px;
+}
 @supports (text-box: trim-both cap alphabetic) {
   .k-label {
     padding-top: 0.04em;

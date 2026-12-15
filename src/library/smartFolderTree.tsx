@@ -21,7 +21,6 @@ import {
 import { FluidRow } from "../ui/FluidList";
 import { MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
 import { isMenuKey, openMenuAt } from "../ui/menuKey";
-import { NameInput } from "../ui/NameInput";
 import { Name } from "../ui/Name";
 import { Tip } from "../ui/Tip";
 import { useToast } from "../ui/Toast";
@@ -30,6 +29,8 @@ import { SAFE_MODE_KEY, safeModeMirror } from "../state/settings";
 import { SmartFolderContext } from "../workspace/useSmartFolders";
 import { keymapRegistry } from "../keymap/registry";
 import type { FolderDragHost } from "./folderDrag";
+import { SidebarNameInput } from "./SidebarNameInput";
+import { SmartFolderQuery } from "./SmartFolderQuery";
 import { moveAndSettle, placesNow } from "./folderDragMotion";
 import { LAST, locate, placeAfter, smartKeyMove, type FolderMove, type MixedNode } from "./folderMove";
 
@@ -44,6 +45,7 @@ export function useSmartFolderTree({
   libraryId,
   current,
   onLeave,
+  stillLeft,
   onError,
   announce,
   unfold,
@@ -53,6 +55,8 @@ export function useSmartFolderTree({
   current: string | null;
   /** 正在看的智能文件夹没了：回到这个图库的全部。 */
   onLeave: () => void;
+  /** 还停在 `onLeave` 去的地方：撤销删除时据此回到刚才看的那个。 */
+  stillLeft: () => boolean;
   onError: (error: unknown) => void;
   announce: (text: string) => void;
   unfold: (id: string) => void;
@@ -102,16 +106,27 @@ export function useSmartFolderTree({
     if (latest.current !== null && ids.includes(latest.current)) onLeave();
   };
 
+  /** 撤销删除后回到刚才看的那个：画师还停在删掉时回到的图库的全部才回，查找框照旧。 */
+  const back = (id: string) => {
+    if (stillLeft()) actions?.back(libraryId, id);
+  };
+
   const remove = (node: MixedNode) => {
     const removed = branchIds(node);
     deleteSmartFolder(libraryId, node.id).then((deleted) => {
+      const viewed = latest.current !== null && removed.includes(latest.current) ? latest.current : null;
       refresh();
       gone(removed);
+      const undo = () =>
+        restoreSmartFolder(libraryId, deleted).then(() => {
+          refresh();
+          if (viewed) back(viewed);
+        }, onError);
       toast.show({
         title: t("smartFolders.deleted"),
         description: node.name,
         tone: "success",
-        action: { label: t("deleteFolder.undo"), onClick: () => void run(restoreSmartFolder(libraryId, deleted)) },
+        action: { label: t("deleteFolder.undo"), onClick: () => void undo() },
       });
     }, onError);
   };
@@ -147,6 +162,9 @@ export function useSmartFolderTree({
   return {
     /** 普通文件夹树接上智能文件夹，成为侧栏里的那一棵。 */
     forest: (folderTree: FolderNode[]): MixedNode[] => [...mix(folderTree), ...under(null, null)],
+    libraryId,
+    /** 这一页查询用的安全模式视角：悬停看条件时按它解析。 */
+    safe: actions?.safe ?? true,
     has: (id: string) => byId.has(id),
     folder: (id: string) => byId.get(id),
     count: (id: string) => countOf.get(id),
@@ -158,7 +176,14 @@ export function useSmartFolderTree({
       ].filter((warning): warning is string => !!warning),
     /** 等着起名的新智能文件夹放在哪一行下面：智能文件夹或普通文件夹的 id，null 为顶层，undefined 为没有。 */
     draftAt: draft ? (draft.parent ?? draft.folderId) : undefined,
-    newInput: <NameInput label={t("smartFolders.newName")} initial="" onDone={(name) => actions?.finishDraft(name)} />,
+    newInput: (
+      <SidebarNameInput
+        smart
+        label={t("smartFolders.newName")}
+        initial=""
+        onDone={(name) => actions?.finishDraft(name)}
+      />
+    ),
     reveal,
     revealed: () => actions?.revealed(),
     isEditing: (id: string) => actions?.editing?.libraryId === libraryId && actions.editing.id === id,
@@ -179,6 +204,7 @@ export function useSmartFolderTree({
     restored: () => {
       if (on) refresh();
     },
+    back,
   };
 }
 
@@ -235,6 +261,8 @@ export function useSmartRows(
       (button) => button.dataset.folderId === id,
     );
     if (!row) return;
+    // 存好后焦点自己落过来，不是画师按键移过来的：这一下不画焦点环，按了键或离开后照常（SmartFolderRow）。
+    row.dataset.quietFocus = "";
     row.focus({ preventScroll: true });
     row.scrollIntoView({ block: "nearest" });
     followGrowth(row);
@@ -252,7 +280,7 @@ export function useSmartRows(
   return { nav, host, moveKey };
 }
 
-/** 智能文件夹的一行：样子与文件夹行相同，图标是 FolderSearch，张数算好再填；不接收拖来的图片。 */
+/** 智能文件夹的一行：样子与文件夹行相同，图标是 FolderSearch，张数算好再填；不接收拖来的图片。名字上悬停列出它的条件。 */
 export function SmartFolderRow({
   tree,
   node,
@@ -304,11 +332,16 @@ export function SmartFolderRow({
               onClick={() => tree.open(node.id)}
               onDoubleClick={onRename}
               onPointerDown={onPointerDown}
-              // 图片放不进智能文件夹：不接住，指针显示放不了，也不高亮。
+              // 图片放不进智能文件夹：不接住，指针显示放不了；这一行不高亮，只变淡，离开或松手后复原。
               onDragOver={(e) => {
                 if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+                e.currentTarget.dataset.refuse = "";
               }}
+              onDragLeave={(e) => delete e.currentTarget.dataset.refuse}
+              onDrop={(e) => delete e.currentTarget.dataset.refuse}
+              onBlur={(e) => delete e.currentTarget.dataset.quietFocus}
               onKeyDown={(e) => {
+                delete e.currentTarget.dataset.quietFocus;
                 if (onMoveKey(e)) return;
                 if (parent && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
                   if ((e.key === "ArrowLeft") !== fold) {
@@ -350,7 +383,13 @@ export function SmartFolderRow({
               {icon}
             </span>
           )}
-          <Name className="sidebar-label k-label">{node.name}</Name>
+          <Name
+            className="sidebar-label k-label"
+            side="right"
+            more={<SmartFolderQuery query={folder.query} libraryId={tree.libraryId} safe={tree.safe} />}
+          >
+            {node.name}
+          </Name>
           {warnings.length > 0 && (
             <Tip label={<span className="smart-folder-warnings">{warnings.join("\n")}</span>} side="right">
               <span className="lib-warn smart-folder-warn" aria-hidden="true">
