@@ -33,7 +33,7 @@
   }
 }
 /* 没登录的空页上单独的打标圆钮：主区底下多留它的高度，居中的说明不压到它上面。 */
-.pw-main:has(> .pw-tagging) {
+.pw-main:has(> .pw-tagging:not([data-raised])) {
   padding-bottom: calc(20px + 40px + 12px);
 }
 

@@ -119,7 +119,8 @@ export function EmptyWorkspace({
               />
             )}
           </div>
-          {opened && tagging && <EmptyTagging />}
+          {/* 截图大图打开时圆钮让开，不盖住画面。 */}
+          {opened && tagging && preview.id === null && <EmptyTagging />}
         </div>
       </main>
     </SheetDesk>

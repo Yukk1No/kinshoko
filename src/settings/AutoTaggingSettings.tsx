@@ -219,9 +219,16 @@ function TaggingStatusRow({
     case "starting":
     case "preparing":
       return row(t("loadingModel"), pause);
+    // 有这一轮时（#175）与圆钮一样写这一轮已完成几张；还在收图、总量未知时不写剩余。
     case "running":
       return row(
-        t("running", { count: status.tagged, remaining: status.remaining, device: deviceName(status.device) }),
+        wave?.inputOpen
+          ? t("working", { count: wave.tagged, device: deviceName(status.device) })
+          : t("running", {
+              count: wave?.tagged ?? status.tagged,
+              remaining: status.remaining,
+              device: deviceName(status.device),
+            }),
         pause,
       );
     case "paused":

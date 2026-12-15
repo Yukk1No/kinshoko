@@ -120,7 +120,7 @@ describe("设置 › 自动标签 › 自动打标", () => {
       /^1 个图库暂时无法读取$/,
       null,
     ],
-    // 这一轮中间暂时没有图要打（#175）：还没结束，不写已全部完成，可以暂停。
+    // 轮次中间的空档与还在收图（#175）：不写已全部完成，可以暂停。
     ...([true, false] as const).map((inputOpen): [string, TaggingSnapshot, RegExp, string] => [
       inputOpen ? "空档等新图" : "空档核对",
       {
@@ -136,6 +136,15 @@ describe("设置 › 自动标签 › 自动打标", () => {
       inputOpen ? /^等待新图，已完成 4 张$/ : /^正在核对自动标签，已完成 4 张$/,
       "暂停",
     ]),
+    [
+      "这一轮还在收图",
+      {
+        ...running,
+        feedback: { revision: 5, wave: { id: "w", inputOpen: true, tagged: 3, progress: null }, last: null },
+      },
+      /^正在自动加标签，已完成 3 张（CPU）$/,
+      "暂停",
+    ],
     [
       "没有可用设备",
       { state: "noDevice", reasons: [{ code: "taggingNoGpu" }, { code: "taggingRamShort", need: "5.4 GB" }] },

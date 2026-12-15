@@ -9,7 +9,7 @@ import type { TaggingWave } from "../bindings/TaggingWave";
 import { i18n } from "../i18n";
 import { fakeBackend } from "../test/backend";
 import { TaggingActivity } from "./TaggingActivity";
-import { TaggingFeedbackProvider } from "./TaggingFeedbackProvider";
+import { TaggingFeedbackProvider, type TaggingSlot, useTaggingButtonShown } from "./TaggingFeedbackProvider";
 
 let fake: ReturnType<typeof fakeBackend.typed>;
 function backend(first: TaggingSnapshot | (() => TaggingSnapshot)) {
@@ -167,6 +167,46 @@ describe("一轮的结果只弹一次（#175）", () => {
     expect(finished()).toBe(0);
     await push(snap(idle, null, result("b", 2)));
     await waitFor(() => expect(finished()).toBe(1));
+  });
+
+  it("结果提示不关掉常驻的出错提示；换页不重弹", async () => {
+    backend(snap({ state: "failed", reason: { code: "system", detail: "常驻的原因" } }, null));
+    const onOpenSettings = vi.fn();
+    const at = (slot: TaggingSlot) => (
+      <TaggingFeedbackProvider slot={slot} onOpenSettings={onOpenSettings}>
+        <TaggingActivity slot={slot} />
+      </TaggingFeedbackProvider>
+    );
+    const view = render(at("wall"));
+    await waitFor(() => expect(toasts()).toEqual(["自动标签出错：常驻的原因"]));
+    await push(snap(idle, null, result("kept", 2)));
+    await waitFor(() => expect(finished()).toBe(1));
+    view.rerender(at("subscriptions"));
+    view.rerender(at("empty"));
+    await act(async () => {});
+    expect(toasts().sort()).toEqual(["自动标签出错：常驻的原因", "自动标签：已完成 2 张"].sort());
+  });
+
+  it("只是在加载模型、还没有这一轮时，空页上不单独放圆钮", async () => {
+    let solo: boolean | null = null;
+    function Probe() {
+      solo = useTaggingButtonShown().solo;
+      return null;
+    }
+    backend({ state: "starting" });
+    render(
+      <TaggingFeedbackProvider onOpenSettings={vi.fn()}>
+        <Probe />
+      </TaggingFeedbackProvider>,
+    );
+    await settled();
+    await waitFor(() => expect(solo).toBe(false));
+    await push(snap({ state: "starting" }, wave("load", true, 0)));
+    await waitFor(() => expect(solo).toBe(true));
+    await push(
+      snap({ state: "needsDownload", model: "x", size: 1, downloaded: 0, fallback: null, cancelled: false }, null),
+    );
+    await waitFor(() => expect(solo).toBe(true));
   });
 
   it("这一轮一张也没成功（没有结果）时不弹完成提示", async () => {

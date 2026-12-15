@@ -102,6 +102,8 @@ const tagging: Translation<typeof zh> = {
     pausedRemaining_other: "Paused, {{count, number}} images left",
     yielded: "Paused for a full-screen app or presentation mode; resumes when you're back on the desktop",
     idle: "All done",
+    working_one: "Auto-tagging images, {{count, number}} done ({{device}})",
+    working_other: "Auto-tagging images, {{count, number}} done ({{device}})",
     waiting_one: "Waiting for more images, {{count, number}} done",
     waiting_other: "Waiting for more images, {{count, number}} done",
     checking_one: "Checking auto-tagging progress, {{count, number}} done",

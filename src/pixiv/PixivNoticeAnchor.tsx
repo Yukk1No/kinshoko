@@ -27,11 +27,17 @@ export function PixivNoticeAnchor({ compass, active }: { compass: HTMLElement | 
     if (!on || !host) return;
     claimNotice("subscriptions");
     const observer = new ResizeObserver(() => measure());
+    /** 已经在看尺寸的那几件：重新挂上的才再 observe，不重复（重复 observe 会再触发一次）。 */
+    const watched = new WeakSet<Element>();
     const measure = () => {
       const box = host.getBoundingClientRect();
       if (box.width === 0) return;
       const corners = [...host.querySelectorAll<HTMLElement>(CORNERS)];
-      for (const corner of corners) observer.observe(corner);
+      for (const corner of corners)
+        if (!watched.has(corner)) {
+          watched.add(corner);
+          observer.observe(corner);
+        }
       const rows = corners.map((corner) => rowTopOf(corner));
       if (compass) rows.push(rowTopOf(compass));
       if (viewerOpen) {

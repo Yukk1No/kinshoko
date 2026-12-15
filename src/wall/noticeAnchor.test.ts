@@ -1,6 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { createElement, type ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { TaggingFeedbackProvider, type TaggingSlot } from "../tagging/TaggingFeedbackProvider";
+import { fakeBackend } from "../test/backend";
+import { ToastProvider } from "../ui/Toast";
 import { noticeAnchor } from "./noticeAnchor";
-import { claimNotice, noticeOwner, releaseNotice, writeNotice } from "./WallFloats";
+import { claimNotice, noticeOwner, releaseNotice, useNoticeAnchor, writeNotice } from "./WallFloats";
 
 describe("通知跟着图片墙停靠（#609）", () => {
   const viewport = { width: 1600, height: 900 };
@@ -78,5 +83,46 @@ describe("通知定位只归现在那一页（#175）", () => {
     expect(bottom()).toBe("80px");
     releaseNotice("wall");
     expect(bottom()).toBe("");
+  });
+
+  it("图片页不再是现在那一页时交还定位，去别的没有浮件的页面通知回到窗口右下角", () => {
+    fakeBackend.typed({ tagging_status: { state: "paused" } });
+    const host = document.createElement("div");
+    const corner = document.createElement("div");
+    host.append(corner);
+    document.body.append(host);
+    host.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 900,
+        bottom: 700,
+        width: 900,
+        height: 700,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    let slot: TaggingSlot = "wall";
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        ToastProvider,
+        null,
+        createElement(TaggingFeedbackProvider, { slot, onOpenSettings: vi.fn(), children }),
+      );
+    const view = renderHook(
+      () => useNoticeAnchor({ current: corner }, { rising: false, bar: false, viewer: false }, null),
+      {
+        wrapper,
+      },
+    );
+    expect(noticeOwner()).toBe("wall");
+    expect(bottom()).not.toBe("");
+    slot = "subscriptions";
+    act(() => view.rerender());
+    expect(noticeOwner()).toBeUndefined();
+    expect(bottom()).toBe("");
+    view.unmount();
+    host.remove();
   });
 });

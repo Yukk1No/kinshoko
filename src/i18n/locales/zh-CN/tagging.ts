@@ -99,6 +99,7 @@ export default {
     yielded: "因全屏程序或演示模式暂停，回到桌面后自动继续",
     idle: "已全部完成",
     /** 这一轮中间暂时没有图要打（#175）：还没结束，不写已全部完成。 */
+    working_other: "正在自动加标签，已完成 {{count, number}} 张（{{device}}）",
     waiting_other: "等待新图，已完成 {{count, number}} 张",
     checking_other: "正在核对自动标签，已完成 {{count, number}} 张",
     unknown_other: "{{count, number}} 个图库暂时无法读取",

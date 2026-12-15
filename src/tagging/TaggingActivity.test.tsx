@@ -131,7 +131,7 @@ describe("缩放滑块左边的打标图标", () => {
     await screen.findByRole("button", { name: "继续自动标签：已暂停，还剩 97 张，约 10 分钟" });
   });
 
-  it("右键只有自动标签设置", async () => {
+  it("右键有暂停与自动标签设置，没有忽略", async () => {
     backend(running(1));
     const { onOpenSettings } = mount();
     fireEvent.contextMenu(await screen.findByRole("button", { name: /暂停自动标签/ }), { clientX: 10, clientY: 10 });

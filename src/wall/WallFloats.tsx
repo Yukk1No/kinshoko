@@ -171,7 +171,9 @@ export function useNoticeAnchor(
   useLayoutEffect(() => {
     const own = corner.current;
     const host = own?.parentElement;
-    if (!own || !host || !active) return;
+    // 不是现在那一页：交还（还是自己的时候），留给接管的那一页；接管的那一页没有浮件时通知回到窗口右下角。
+    if (!active) return releaseNotice(owner);
+    if (!own || !host) return;
     if (claim) claimNotice(owner);
     const measure = () => {
       const rows = [rowTopOf(own, rising ? RISE : 0)];

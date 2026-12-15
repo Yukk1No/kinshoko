@@ -8,7 +8,17 @@ import { appStartup } from "./App.fixtures";
 import { fakeBackend, shellSettings } from "./test/backend";
 import type { SearchInput } from "./bindings/SearchInput";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
+import type { TaggingSnapshot } from "./bindings/TaggingSnapshot";
 import type { TaggingStatus } from "./bindings/TaggingStatus";
+
+// 开机遮罩换成一个按钮：点了就算退场（#175 的结果提示等它）。
+vi.mock("./shell/StartupSplash", () => ({
+  StartupSplash: ({ onGone }: { onGone?: () => void }) => (
+    <button type="button" onClick={onGone}>
+      遮罩退场
+    </button>
+  ),
+}));
 
 const libraries = [{ library: { id: "L1", name: "甲库", root: "A" }, unavailable: null }];
 const cards: WorkspaceCard[] = [
@@ -34,7 +44,7 @@ const unfinished = {
   failed: { unreadable: 1, crashed: 0 },
 } satisfies TaggingStatus;
 
-function backend(registered: typeof libraries = libraries) {
+function backend(registered: typeof libraries = libraries, tagging: () => TaggingSnapshot = () => unfinished) {
   const resolved: SearchInput[] = [];
   const status = { revision: "r1", libraries: registered };
   fakeBackend.typed({
@@ -67,7 +77,7 @@ function backend(registered: typeof libraries = libraries) {
         })),
       };
     },
-    tagging_status: unfinished,
+    tagging_status: tagging,
     tagging_models: { model: "x", selected: null, options: [] },
     shell_settings: shellSettings({ viewerBackground: "mid" }),
     app_info: { productName: "Kinshoko", version: "1" },
@@ -132,5 +142,22 @@ describe("没有图库时的打标圆钮（#175）", () => {
     fireEvent.contextMenu(icon, { clientX: 10, clientY: 10 });
     expect(await screen.findByRole("menuitem", { name: "忽略" })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "查看这些图" })).toBeNull();
+  });
+});
+
+describe("一轮的结果等开机遮罩退场（#175）", () => {
+  it("遮罩还在时不弹，退场后才弹", async () => {
+    const finishedAtMs = Date.now();
+    backend(libraries, () => ({
+      ...unfinished,
+      failed: { unreadable: 0, crashed: 0 },
+      feedback: { revision: 2, wave: null, last: { id: "boot", count: 4, partial: false, finishedAtMs } },
+    }));
+    render(<App />);
+    await waitFor(() => expect(document.querySelector(".k-wall-corner")).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText("自动标签：已完成 4 张")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "遮罩退场" }));
+    expect(await screen.findByText("自动标签：已完成 4 张")).toBeTruthy();
   });
 });
