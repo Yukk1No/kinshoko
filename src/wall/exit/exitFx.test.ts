@@ -417,7 +417,8 @@ describe("删除离场控制器与降级保护（#181）", () => {
     });
 
     const draw = ops2d.find((op) => op.kind === "drawImage");
-    expect(draw?.filter).toBe("blur(14px)");
+    // 离屏快照默认按 2x 绘制，Canvas 2D filter 作用于 backing-store 像素，28px 对应 CSS 14px 模糊。
+    expect(draw?.filter).toBe("blur(28px)");
     const veil = ops2d.find((op) => op.kind === "fillRect" && op.alpha === 0.92);
     expect(veil?.fillStyle).toBe("rgb(43, 39, 71)");
   });

@@ -12,6 +12,8 @@ import {
 const THUMB_SELECTOR = ":scope > img, :scope > .stack-cover > img";
 const STACK_COVER_SELECTOR = ":scope > .stack-cover";
 const PLACEHOLDER_SELECTOR = ":scope > .card-placeholder, :scope > .stack-cover > .card-placeholder";
+const FOCUSABLE_SELECTOR =
+  "a[href], area[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable]";
 
 /** 计算 `object-fit: contain` 在目标盒内的精确绘制矩形。 */
 function containRect(
@@ -39,7 +41,11 @@ function captureCardBadges(scroller: HTMLElement, id: string, hostRect: DOMRect)
     const clone = node.cloneNode(true) as HTMLElement;
     clone.classList.add("wall-exit-badge");
     clone.setAttribute("aria-hidden", "true");
-    clone.removeAttribute("tabindex");
+    // 克隆角标仍为原生 button 等可聚焦节点，必须显式移出键盘 Tab 顺序。
+    clone.tabIndex = -1;
+    for (const focusable of clone.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)) {
+      focusable.tabIndex = -1;
+    }
     clone.style.left = `${rect.left - hostRect.left}px`;
     clone.style.top = `${rect.top - hostRect.top}px`;
     clone.style.width = `${rect.width}px`;
@@ -109,7 +115,8 @@ export function renderCardSnapshotCanvas({
     try {
       if (veiled) {
         ctx.save();
-        ctx.filter = "blur(14px)";
+        // Canvas 2D filter 作用于 backing-store 位图像素而不受 ctx.scale(dpr, dpr) 缩放，需乘 dpr 保持 CSS 14px 模糊。
+        ctx.filter = `blur(${14 * dpr}px)`;
         ctx.drawImage(img, fit.x, fit.y, fit.w, fit.h);
         ctx.restore();
       } else {
@@ -125,7 +132,7 @@ export function renderCardSnapshotCanvas({
     if (ph.complete && ph.naturalWidth > 0) {
       try {
         ctx.save();
-        ctx.filter = "blur(12px)";
+        ctx.filter = `blur(${12 * dpr}px)`;
         ctx.drawImage(ph, -width * 0.075, -height * 0.075, width * 1.15, height * 1.15);
         ctx.restore();
       } catch {

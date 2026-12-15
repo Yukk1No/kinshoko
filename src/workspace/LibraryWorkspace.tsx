@@ -424,7 +424,7 @@ export function LibraryWorkspace({
                   />
                 )}
               />
-              <div className="wall-exit-layer" ref={wallExit.layerRef} aria-hidden="true" />
+              <div className="wall-exit-layer" ref={wallExit.layerRef} aria-hidden="true" inert />
               {/* 右下角打标图标与图片大小浮岛、多选悬浮栏；查看器打开时悬浮栏隐藏。 */}
               <WallFloats
                 inspectorElement={inspectorFloating ? inspector.inspectorElement : null}

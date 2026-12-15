@@ -33,6 +33,8 @@ function exitReflowDurationMs(): number {
  * 空闲时保证零子节点、零 rAF 循环、零滚动监听器。
  */
 export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.parentElement ?? layer): ExitFxController {
+  layer.inert = true;
+  layer.setAttribute("inert", "");
   const fades = new Map<string, ActiveFade>();
   const badgeGroups = new Map<string, ActiveBadgeGroup>();
   const neighbors = new NeighborPullManager();
@@ -61,6 +63,8 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
       track = document.createElement("div");
       track.className = "wall-exit-track";
       track.setAttribute("aria-hidden", "true");
+      track.inert = true;
+      track.setAttribute("inert", "");
       layer.appendChild(track);
       scrollBase = scroller.scrollTop;
       scrollEl = scroller;
