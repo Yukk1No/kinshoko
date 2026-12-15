@@ -67,8 +67,8 @@ export function ProviderSection({
   const unavailable = offline ? describeCommandError(offline) : null;
   const available = !unavailable && Boolean(sidebar);
   const smart = use(SmartFolderContext);
-  // 存为智能文件夹时名字框在这个托盘里：托盘先展开；存好后要滚到新的一行，托盘就留着展开。
-  const drafting = smart?.draft?.libraryId === library.id;
+  // 存为或新建智能文件夹时名字框、占位行在这个托盘里：托盘先展开；存好后要滚到新的一行，托盘就留着展开。
+  const drafting = smart?.draft?.libraryId === library.id || smart?.composing?.libraryId === library.id;
   const revealing = smart?.reveal?.libraryId === library.id;
   const expanded = available && (openIds.has(library.id) || sprung === library.id || drafting || revealing);
   useEffect(() => {
@@ -153,7 +153,12 @@ export function ProviderSection({
                         ? t("scope.libraryCount", { name: library.name, count: sidebar.all })
                         : t("scope.libraryCountLoading", { name: library.name })
                   }
-                  aria-current={selectedRoot && scope.scope.kind === "all" ? "page" : undefined}
+                  // 改条件或新建智能文件夹时选中留在侧栏那一行上（useSmartFolders 的 held），标题不标。
+                  aria-current={
+                    selectedRoot && scope.scope.kind === "all" && smart?.held?.libraryId !== library.id
+                      ? "page"
+                      : undefined
+                  }
                   onClick={() => onScope({ kind: "library", libraryId: library.id, scope: { kind: "all" } })}
                   onDoubleClick={() => setRenaming(true)}
                   onKeyDown={(e) => {

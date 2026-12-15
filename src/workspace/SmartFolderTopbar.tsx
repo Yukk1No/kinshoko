@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderSearch } from "kubai-icons-react/line";
 import { Menu, MenuItem, MenuPopup, MenuSubmenu } from "../ui/Menu";
+import { Name } from "../ui/Name";
 import type { SmartFolderTopbar } from "./useSmartFolders";
 
 type SmartFolders = SmartFolderTopbar;
@@ -60,12 +61,30 @@ export function ResultCountMenu({ save, children }: { save: SmartFolders["save"]
   );
 }
 
-/** 编辑智能文件夹的条件时，查找框旁的“保存”“取消”。 */
+/**
+ * 改智能文件夹的条件或新建时，查找框旁的一组：先是只读的名字（FolderSearch 加名字，长名省略、悬停看全名），
+ * 再是“取消”“保存”。新建时名字写“新的智能文件夹”，没有条件时“保存”不能点。
+ */
 export function SmartFolderEditBar({ editing }: { editing: SmartFolders["editing"] }) {
-  const { t } = useTranslation("workspace");
+  const { t } = useTranslation(["workspace", "library"]);
   if (!editing) return null;
   return (
-    <div className="smart-folder-edit" role="group" aria-label={t("smartFolders.editing", { name: editing.name })}>
+    <div
+      className="smart-folder-edit"
+      role="group"
+      aria-label={editing.isNew ? t("library:smartFolders.new") : t("smartFolders.editing", { name: editing.name })}
+    >
+      <span className="smart-folder-edit-name">
+        <FolderSearch size={14} trigger="none" strokeWidth={1.75} />
+        {/* “新的智能文件夹”是程序的文字，不截断；画师起的名字放不下时省略。 */}
+        {editing.isNew ? (
+          <span className="k-label">{t("library:smartFolders.placeholder")}</span>
+        ) : (
+          <Name className="k-label" side="bottom">
+            {editing.name}
+          </Name>
+        )}
+      </span>
       <button type="button" className="k-btn is-sm" onClick={editing.cancel}>
         {t("smartFolders.cancel")}
       </button>

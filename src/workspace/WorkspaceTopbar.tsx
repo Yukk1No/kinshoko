@@ -13,6 +13,7 @@ import { useSearchTree } from "./useSearchTree";
 import { registerLibraryOpener } from "../backup/kinshokoFile";
 import { ResultCountMenu, SmartFolderEditBar } from "./SmartFolderTopbar";
 import type { SmartFolderTopbar } from "./useSmartFolders";
+import { escapeKey } from "../keymap/escape";
 
 // 工作区顶栏与分组编辑对话框（#607）：顶栏只有一行，查找框、导入、详情栏开关、窗口控件。
 // 张数只在有查找条件时出现，与标签分组一起放在查找框尾部（design/ui-system/main-window-material.md“顶栏”）。
@@ -109,7 +110,15 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   );
   return (
     <>
-      <header className="topbar" data-tauri-drag-region>
+      <header
+        className="topbar"
+        data-tauri-drag-region
+        // 新建智能文件夹时 Esc 放下草稿：查找框里打了一半的字先由查找框清掉，候选列表开着时先收起列表。
+        onKeyDown={(e) => {
+          const draft = smartFolders?.editing;
+          if (draft?.isNew && escapeKey(e)) draft.cancel();
+        }}
+      >
         {!paneOpen && (
           <Tip label={t("expandPane")} keys="Ctrl+B">
             <button

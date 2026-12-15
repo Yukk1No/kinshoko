@@ -15,7 +15,18 @@ export type SmartFolderDraft = {
   parent: string | null;
   folderId: string | null;
   query: SearchInput;
+  /** 从新建的草稿存下来的：名字框就在占位行的位置，侧栏的选中不回到墙上的范围。 */
+  held?: boolean;
 };
+
+/**
+ * 新建智能文件夹、条件还在查找框里写（Item #176）：侧栏在落点（`parent` 或 `folderId`，都空是图库顶层）先占住一行，
+ * 墙看 `view`，也就是建好以后它查的那个范围。
+ */
+export type SmartFolderComposing = { libraryId: string; parent: string | null; folderId: string | null; view: string };
+
+/** 新建从哪里开始：右键的智能文件夹（建成它的下级）或普通文件夹（建在它里面）；都不给是图库顶层。 */
+export type SmartFolderPlace = { parent?: string; folderId?: string };
 
 /** 正在查找框里改条件的智能文件夹；`view` 是改条件时墙上看的范围（它所在的那一层）。 */
 export type SmartFolderEditing = { libraryId: string; id: string; name: string; view: string };
@@ -29,8 +40,11 @@ export type SmartFolderActions = {
   draft: SmartFolderDraft | null;
   /** 侧栏的名字框输完（null 为放弃）。 */
   finishDraft: (name: string | null) => void;
-  /** 侧栏图库菜单的“新建智能文件夹”：只把光标放进查找框。 */
-  startNew: (libraryId: string) => void;
+  /** “新建智能文件夹”：墙转到落点所在的范围，侧栏占住一行，光标放进查找框，查找框旁出现“取消”“保存”。 */
+  startNew: (libraryId: string, at?: SmartFolderPlace) => void;
+  composing: SmartFolderComposing | null;
+  /** 侧栏把选中标在这一行上，而不是墙上看的范围：正在改条件的那个，或新建的占位行（`id` 为 null）。 */
+  held: { libraryId: string; id: string | null } | null;
   open: (libraryId: string, id: string) => void;
   /** 撤销删除后回到刚才看的那个：和 `open` 不同，查找框照旧（删掉前在它里面查的还在）。 */
   back: (libraryId: string, id: string) => void;
@@ -47,7 +61,8 @@ export type SmartFolderActions = {
 /** 顶栏用的两样：“存为智能文件夹”的去处，与编辑条件时的“保存”“取消”。 */
 export type SmartFolderTopbar = {
   save: { here: SmartFolderTarget | null; targets: SmartFolderTarget[]; saveAs: (libraryId: string) => void } | null;
-  editing: { name: string; canSave: boolean; save: () => void; cancel: () => void } | null;
+  /** 改条件或新建时查找框旁的那一组；`isNew` 时 `name` 空着，写“新的智能文件夹”。 */
+  editing: { name: string; isNew: boolean; canSave: boolean; save: () => void; cancel: () => void } | null;
 };
 
 export const SmartFolderContext = createContext<SmartFolderActions | null>(null);
@@ -90,6 +105,7 @@ export function useSmartFolders({
 }) {
   const [draft, setDraft] = useState<SmartFolderDraft | null>(null);
   const [editing, setEditing] = useState<SmartFolderEditing | null>(null);
+  const [composing, setComposing] = useState<SmartFolderComposing | null>(null);
   const [reveal, setReveal] = useState<SmartFolderActions["reveal"]>(null);
   const scopeKey = JSON.stringify(workspaceScope);
   /** 每次开始编辑条件加一：保存回来时据此知道画师有没有又开始编辑别的。 */
@@ -103,6 +119,8 @@ export function useSmartFolders({
   const saving = useRef<SmartFolderEditing | null>(null);
   // 改条件时画师在侧栏点了别处：这次编辑放下，不回到原来的智能文件夹。
   if (editing && editing.view !== scopeKey) setEditing(null);
+  // 新建时也一样：去了别处，草稿放下。
+  if (composing && composing.view !== scopeKey) setComposing(null);
   // 刚存好的那一行还没展开到时画师去了别处：不再为它展开、滚动。
   if (
     reveal &&
@@ -139,7 +157,7 @@ export function useSmartFolders({
   const unsaveable =
     workspaceScope.kind === "library" &&
     (workspaceScope.scope.kind === "trash" || workspaceScope.scope.kind === "unassigned");
-  const canSave = !editing && search.conditions.length > 0 && !unsaveable;
+  const canSave = !editing && !composing && search.conditions.length > 0 && !unsaveable;
 
   const saveAs = (libraryId: string) => {
     if (!canSave) return;
@@ -172,23 +190,48 @@ export function useSmartFolders({
     );
   };
 
-  const startNew = (libraryId: string) => {
+  const startNew = (libraryId: string, at: SmartFolderPlace = {}) => {
+    session.current += 1;
     onOpenBrowse();
+    setDraft(null);
     // 正在改别的智能文件夹的条件：那次编辑放下，查找框空出来给新的条件。
     if (editing) {
       setEditing(null);
       changeSearch(empty);
     }
-    // 在别处，或在这个图库的回收站、未归类（那里不能存）：先进这个图库的全部。
-    if (workspaceScope.kind === "all" || workspaceScope.libraryId !== libraryId || unsaveable)
-      go({ kind: "library", libraryId, scope: { kind: "all" } });
+    const parent = at.parent ?? null;
+    const folderId = parent ? null : (at.folderId ?? null);
+    // 墙看建好以后它查的范围：上级智能文件夹的结果、这个文件夹连同子文件夹，或整个图库。
+    const view: WorkspaceScope = parent
+      ? { kind: "smartFolder", libraryId, id: parent }
+      : folderId
+        ? { kind: "library", libraryId, scope: { kind: "folderTree", id: folderId } }
+        : { kind: "library", libraryId, scope: { kind: "all" } };
+    go(view);
+    setComposing({ libraryId, parent, folderId, view: JSON.stringify(view) });
     focusSearch();
+  };
+
+  /** 新建的草稿点了“保存”：占位行原地换成名字框；“取消”时放下，查找框空出来，墙留在原处。 */
+  const finishComposing = (save: boolean) => {
+    const current = composing;
+    if (!current) return;
+    setComposing(null);
+    if (!save) return changeSearch(empty);
+    setDraft({
+      libraryId: current.libraryId,
+      parent: current.parent,
+      folderId: current.folderId,
+      query: search,
+      held: true,
+    });
   };
 
   const edit = (folder: SmartFolder, libraryId: string) => {
     session.current += 1;
     onOpenBrowse();
     setDraft(null);
+    setComposing(null);
     // 墙退到它所在的那一层，预览和保存后一样：上级智能文件夹的结果、所在文件夹连同子文件夹，或整个图库。
     const view: WorkspaceScope = folder.parentId
       ? { kind: "smartFolder", libraryId, id: folder.parentId }
@@ -252,6 +295,7 @@ export function useSmartFolders({
   const open = (libraryId: string, id: string) => {
     session.current += 1;
     setEditing(null);
+    setComposing(null);
     changeSearch(empty);
     go({ kind: "smartFolder", libraryId, id });
   };
@@ -265,6 +309,14 @@ export function useSmartFolders({
     draft,
     finishDraft,
     startNew,
+    composing,
+    held: editing
+      ? { libraryId: editing.libraryId, id: editing.id }
+      : composing
+        ? { libraryId: composing.libraryId, id: null }
+        : draft?.held
+          ? { libraryId: draft.libraryId, id: null }
+          : null,
     edit,
     editing,
     forget,
@@ -274,12 +326,21 @@ export function useSmartFolders({
   const topbar: SmartFolderTopbar = {
     /** 查找框有条件时“存为智能文件夹”去哪里；`here` 为空时要从 `targets` 里挑。 */
     save: canSave ? { here, targets, saveAs } : null,
-    editing: editing && {
-      name: editing.name,
-      canSave: search.conditions.length > 0,
-      save: () => finishEdit(true),
-      cancel: () => finishEdit(false),
-    },
+    editing: editing
+      ? {
+          name: editing.name,
+          isNew: false,
+          canSave: search.conditions.length > 0,
+          save: () => finishEdit(true),
+          cancel: () => finishEdit(false),
+        }
+      : composing && {
+          name: "",
+          isNew: true,
+          canSave: search.conditions.length > 0,
+          save: () => finishComposing(true),
+          cancel: () => finishComposing(false),
+        },
   };
   return { actions, topbar };
 }

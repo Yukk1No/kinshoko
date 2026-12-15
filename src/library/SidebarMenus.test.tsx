@@ -176,6 +176,7 @@ it("文件夹：菜单项与表一致，顶层文件夹不能“移到顶层”�
   await show(inA({ kind: "all" }));
   const top = within(section("A")).getByRole("button", { name: "人物（1 张）" });
   const menu = await openOn(top, "人物 的操作");
+  // 智能文件夹的挡板关着：没有“新建智能文件夹”（开着的见 SidebarMenus.smart.test.tsx）。
   expect(rows(menu)).toEqual(["新建子文件夹", "重命名F2", "移到顶层", "删除文件夹"]);
   expect(within(menu).getAllByRole("separator")).toHaveLength(2);
   expect(enabled(menu, "移到顶层")).toBe(false);

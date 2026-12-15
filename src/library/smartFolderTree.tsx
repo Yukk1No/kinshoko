@@ -18,10 +18,11 @@ import {
 } from "../state/smartFolders";
 import { useToast } from "../ui/Toast";
 import { SAFE_MODE_KEY, safeModeMirror } from "../state/settings";
-import { SmartFolderContext } from "../workspace/useSmartFolders";
+import { SmartFolderContext, type SmartFolderPlace } from "../workspace/useSmartFolders";
 import { keymapRegistry } from "../keymap/registry";
 import type { FolderDragHost } from "./folderDrag";
 import { SidebarNameInput } from "./SidebarNameInput";
+import { SmartFolderPlaceholder } from "./SmartFolderRow";
 import { moveAndSettle, placesNow } from "./folderDragMotion";
 import { useMoveCount } from "./smartFolderMoveCount";
 import { LAST, locate, placeAfter, smartKeyMove, type FolderMove, type MixedNode } from "./folderMove";
@@ -80,6 +81,8 @@ export function useSmartFolderTree({
       .map((f) => ({ id: f.id, name: f.name, count: 0, smart: true, children: under(f.id, null) }));
 
   const draft = actions?.draft?.libraryId === libraryId ? actions.draft : null;
+  const composing = actions?.composing?.libraryId === libraryId ? actions.composing : null;
+  const at = composing ?? draft;
   const reveal = actions?.reveal?.libraryId === libraryId ? actions.reveal.id : null;
   const latest = useRef(current);
   latest.current = current;
@@ -197,9 +200,14 @@ export function useSmartFolderTree({
         incomplete.has(id) && t("eagleReport.incomplete"),
         deletedInEagle.has(id) && t("eagleReport.sourceDeletedRow"),
       ].filter((warning): warning is string => !!warning),
-    /** 等着起名的新智能文件夹放在哪一行下面：智能文件夹或普通文件夹的 id，null 为顶层，undefined 为没有。 */
-    draftAt: draft ? (draft.parent ?? draft.folderId) : undefined,
-    newInput: (
+    /**
+     * 新建的智能文件夹（还在写条件的占位行，或等着起名的名字框）放在哪一行下面：智能文件夹或普通文件夹的 id，
+     * null 为顶层，undefined 为没有。
+     */
+    draftAt: at ? (at.parent ?? at.folderId) : undefined,
+    newInput: composing ? (
+      <SmartFolderPlaceholder />
+    ) : (
       <SidebarNameInput
         smart
         label={t("smartFolders.newName")}
@@ -207,6 +215,12 @@ export function useSmartFolderTree({
         onDone={(name) => actions?.finishDraft(name)}
       />
     ),
+    /** 右键的“新建智能文件夹”；挡板关着时没有。 */
+    startNew: on ? (place: SmartFolderPlace) => actions?.startNew(libraryId, place) : undefined,
+    /**
+     * 侧栏把选中标在哪里：改条件时是被改的那一行，新建时是占位行（null）；undefined 时照墙上看的范围标。
+     */
+    held: actions?.held?.libraryId === libraryId ? actions.held.id : undefined,
     reveal,
     revealed: () => actions?.revealed(),
     isEditing: (id: string) => actions?.editing?.libraryId === libraryId && actions.editing.id === id,

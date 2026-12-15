@@ -1,7 +1,7 @@
 import type { DragEvent, KeyboardEvent, PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ContextMenu } from "@base-ui/react/context-menu";
-import { Folder, FolderPlus, FolderUp, FolderX, Pencil } from "kubai-icons-react/line";
+import { Folder, FolderPlus, FolderSearch, FolderUp, FolderX, Pencil } from "kubai-icons-react/line";
 import { FluidRow } from "../ui/FluidList";
 import { MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
 import { isMenuKey, openMenuAt } from "../ui/menuKey";
@@ -12,7 +12,8 @@ import type { MixedNode } from "./folderMove";
 
 /**
  * 普通文件夹的一行（SidebarPane 的树里）：点一下进墙，双击或 F2 改名，拖动或 Alt + 方向键挪，图片墙上的图拖上来放进去。
- * 右键菜单（#102 表“侧栏 · 文件夹”，#114）：新建子文件夹 · 重命名 · ─ · 移到顶层 · ─ · 删除文件夹。
+ * 右键菜单（#102 表“侧栏 · 文件夹”，#114）：新建子文件夹 · 新建智能文件夹 · 重命名 · ─ · 移到顶层 · ─ · 删除文件夹。
+ * 智能文件夹的挡板关着时没有“新建智能文件夹”。
  */
 export function FolderRow({
   node,
@@ -33,6 +34,7 @@ export function FolderRow({
   onDragLeave,
   onDrop,
   onNewSubfolder,
+  onNewSmartFolder,
   onMoveToTop,
   onDelete,
 }: {
@@ -56,6 +58,8 @@ export function FolderRow({
   onDragLeave: () => void;
   onDrop: (e: DragEvent) => void;
   onNewSubfolder: () => void;
+  /** 先打开这个文件夹，再开始在它里面新建智能文件夹（Item #176）。 */
+  onNewSmartFolder?: () => void;
   onMoveToTop: () => void;
   onDelete: () => void;
 }) {
@@ -131,6 +135,11 @@ export function FolderRow({
           <MenuItem icon={<FolderPlus size={14} trigger="parent" strokeWidth={1.75} />} onClick={onNewSubfolder}>
             {t("folders.newSubfolder")}
           </MenuItem>
+          {onNewSmartFolder && (
+            <MenuItem icon={<FolderSearch size={14} trigger="parent" strokeWidth={1.75} />} onClick={onNewSmartFolder}>
+              {t("smartFolders.new")}
+            </MenuItem>
+          )}
           <MenuItem icon={<Pencil size={14} trigger="parent" strokeWidth={1.75} />} kbd="F2" onClick={onRename}>
             {t("folders.rename")}
           </MenuItem>

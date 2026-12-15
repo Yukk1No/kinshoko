@@ -7,6 +7,7 @@ import { fakeBackend } from "../test/backend";
 import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { BrowseScope } from "../bindings/BrowseScope";
+import { SmartFolderContext, type SmartFolderActions } from "../workspace/useSmartFolders";
 
 // 侧栏右键菜单（#102 表“侧栏”三行，#114）：文件夹、图库标题与回收站。
 export const names: Record<string, string> = { A: "人物参考", B: "风景参考" };
@@ -90,21 +91,25 @@ export async function show(
   scope: WorkspaceScope,
   value = forest(),
   extra: Partial<Parameters<typeof WorkspacePane>[0]> = {},
+  /** 智能文件夹的动作：给了才有智能文件夹的菜单项（挡板打开时 App 给的就是它）。 */
+  smart: SmartFolderActions | null = null,
 ) {
   const backend = fakeBackend.typed({ workspace_directories: value, ...actions() });
   const pane = (props: Partial<Parameters<typeof WorkspacePane>[0]>) => (
     <ToastProvider>
-      <WorkspacePane
-        status={{ revision: "r", libraries: registrations }}
-        scope={scope}
-        safeMode
-        reloadKey={0}
-        onScope={onScope}
-        onError={onError}
-        onMessage={onMessage}
-        {...extra}
-        {...props}
-      />
+      <SmartFolderContext value={smart}>
+        <WorkspacePane
+          status={{ revision: "r", libraries: registrations }}
+          scope={scope}
+          safeMode
+          reloadKey={0}
+          onScope={onScope}
+          onError={onError}
+          onMessage={onMessage}
+          {...extra}
+          {...props}
+        />
+      </SmartFolderContext>
     </ToastProvider>
   );
   const view = render(pane({}));

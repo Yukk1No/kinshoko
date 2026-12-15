@@ -242,10 +242,16 @@ export function SidebarPane({
   };
 
   const count = (node: FolderNode) => (includeDescendants ? (descendantCounts?.[node.id] ?? node.count) : node.count);
-  const current = (target: BrowseScope) => (scopeSelected && same(scope, target) ? ("page" as const) : undefined);
+  // 改条件或新建智能文件夹时，选中留在被改的那一行或占位行上（smart.held），墙上看的范围不标。
+  const current = (target: BrowseScope) =>
+    scopeSelected && smart.held === undefined && same(scope, target) ? ("page" as const) : undefined;
   /** 选中的文件夹在这一支里（不含它自己）：沿路的文件夹图标带一点强调色，折起时也一样。 */
   const isCurrent = (node: MixedNode) =>
-    node.smart ? node.id === currentSmart : current({ kind: "folder", id: node.id }) !== undefined;
+    smart.held !== undefined
+      ? node.id === smart.held
+      : node.smart
+        ? node.id === currentSmart
+        : current({ kind: "folder", id: node.id }) !== undefined;
   const holdsCurrent = (node: MixedNode): boolean =>
     node.children.some((child) => isCurrent(child) || holdsCurrent(child));
 
@@ -346,6 +352,7 @@ export function SidebarPane({
                   onCreatingDone();
                   setCreatingUnder(node.id);
                 }}
+                onNewSmartFolder={smart.startNew && (() => smart.startNew?.({ folderId: node.id }))}
                 onMoveToTop={() => void run(moveFolder(libraryId, node.id, null, LAST))}
                 onDelete={() => removeFolder(node)}
               />
