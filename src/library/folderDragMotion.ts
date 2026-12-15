@@ -31,16 +31,24 @@ export async function moveAndSettle(
   from: Map<string, Place>,
   cleanup: () => void = () => {},
 ) {
+  // 等目录按新的顺序重画：挪动一答应，读屏的那一句、张数就会先变，那些不算；行的顺序或层级变了才算。
+  const before = arrangement(nav);
   const changed = new Promise<void>((done) => {
+    const finish = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      done();
+    };
     const observer = new MutationObserver(() => {
-      observer.disconnect();
-      done();
+      if (arrangement(nav) !== before) finish();
     });
-    observer.observe(nav, { childList: true, subtree: true });
-    setTimeout(() => {
-      observer.disconnect();
-      done();
-    }, 800);
+    observer.observe(nav, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-depth", "data-parent-folder"],
+    });
+    const timer = setTimeout(finish, 800);
   });
   try {
     await run();
@@ -82,6 +90,12 @@ export async function moveAndSettle(
       );
   }
 }
+
+/** 各行的先后、层级与上级，不量位置：挪动生效后它一定变。 */
+const arrangement = (nav: Element) =>
+  [...nav.querySelectorAll<HTMLElement>("button[data-folder-id]")]
+    .map((b) => `${b.dataset.folderId}/${b.dataset.depth ?? ""}/${b.dataset.parentFolder ?? ""}`)
+    .join("|");
 
 /** 各行此刻在屏幕上的位置，给 {@link moveAndSettle} 用。 */
 export function placesNow(nav: Element): Map<string, Place> {
