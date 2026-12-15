@@ -14,7 +14,7 @@ import { clearSearches, forgetSearch, restoreSearches, useRecentSearches, type R
 import type { SearchControls, SearchKind, SearchQuery } from "./types";
 import { useHoldSweep } from "./useHoldSweep";
 
-/** 最近搜索一次露出几条：常规 6 条，紧凑（主区窄于 400 px）4 条；上方放不下时再少，至少 1 条。其余留着，删了再补上。 */
+/** 最近搜索一次露出几条：常规 6 条，紧凑（主区窄于 400 px）4 条；上方放不下时再少，至少 1 条。其余在列表里滚动。 */
 const RECENT_ROWS = { wide: 6, compact: 4 };
 /** 一行 40 px，上下内边距共 16 px。 */
 const ROW = 40;
@@ -72,7 +72,7 @@ export function CompassSearch({
   const query = parseSearchQuery(search.text, search.kind);
   const direct = query && "id" in query ? query : null;
   const stored = useRecentSearches();
-  const recent = search.text === "" ? stored.slice(0, recentRowsShown(compact, room)) : [];
+  const recent = search.text === "" ? stored : [];
   /** 键盘选中的最近搜索；-1 是没选，焦点照样在输入框里。 */
   const [picked, setPicked] = useState(-1);
   const active = picked < recent.length ? picked : recent.length - 1;
@@ -140,7 +140,15 @@ export function CompassSearch({
     <div className="pw-dock-search-stack">
       <AnimatePresence initial={false}>
         {recent.length > 0 && (
-          <RecentSearches key="recent" id={listId} entries={recent} active={active} sweep={sweep} onPick={pick} />
+          <RecentSearches
+            key="recent"
+            id={listId}
+            entries={recent}
+            rows={recentRowsShown(compact, room)}
+            active={active}
+            sweep={sweep}
+            onPick={pick}
+          />
         )}
       </AnimatePresence>
       <motion.div

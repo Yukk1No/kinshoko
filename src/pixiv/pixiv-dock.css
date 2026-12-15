@@ -277,7 +277,11 @@
     var(--shadow-pop),
     0 0 0 1.5px var(--danger);
 }
+/* 一次露出 --pw-recent-rows 行（常规 6、紧凑 4，上方放不下时再少），其余在列表里滚动。 */
 .pw-recent-list {
+  max-height: calc(var(--pw-recent-rows, 6) * var(--h-lg));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
   padding: 0;
   list-style: none;

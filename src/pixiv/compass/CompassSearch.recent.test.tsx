@@ -55,12 +55,6 @@ describe("订阅页搜索条的最近搜索", () => {
     expect(list()).not.toBeNull();
   });
 
-  it("安全模式开着也全部显示（记录本身不分安全模式）", () => {
-    seed();
-    render(<CompassSearch search={controls()} compact={false} />);
-    expect(rows()).toHaveLength(3);
-  });
-
   it("点一条就按它记下的类型直接搜，不用先切换类型", () => {
     seed();
     const search = controls({ kind: "works" });
@@ -136,14 +130,16 @@ describe("订阅页搜索条的最近搜索", () => {
     expect(rows().some((row) => row.hasAttribute("data-lit"))).toBe(false);
   });
 
-  it("按住时指针移开就取消", () => {
+  it("按住时指针拖开就取消", () => {
     seed();
     vi.useFakeTimers();
     render(<CompassSearch search={controls()} compact={false} />);
     const remove = within(rows()[0]!).getByRole("button", { name: "删除“青野”" });
-    fireEvent.pointerDown(remove, { button: 0 });
+    fireEvent.pointerDown(remove, { button: 0, clientX: 10, clientY: 10 });
     advance(HOLD_DELAY + SWEEP + 10);
-    fireEvent.pointerLeave(remove);
+    fireEvent.pointerMove(remove, { clientX: 10, clientY: 14 });
+    expect(rows().every((row) => row.hasAttribute("data-lit"))).toBe(true);
+    fireEvent.pointerMove(remove, { clientX: 40, clientY: 10 });
     fireEvent.pointerUp(remove);
     expect(rows()).toHaveLength(3);
   });
@@ -171,12 +167,20 @@ describe("订阅页搜索条的最近搜索", () => {
     expect(screen.getByText("已清空最近搜索")).toBeTruthy();
   });
 
-  it("窄时露出的条数少一些；上方放不下时再少", () => {
+  it("存着的都列出来，一次露出几条：常规 6、紧凑 4、上方放不下时再少，其余滚动；按住清空的是全部", () => {
     for (let i = 0; i < 10; i++) rememberSearch({ word: `词${i}`, kind: "works" });
+    vi.useFakeTimers();
     const { rerender } = render(<CompassSearch search={controls()} compact={false} />);
-    expect(rows()).toHaveLength(6);
+    expect(rows()).toHaveLength(10);
+    expect(list()!.style.getPropertyValue("--pw-recent-rows")).toBe("6");
     rerender(<CompassSearch search={controls()} compact />);
-    expect(rows()).toHaveLength(4);
+    expect(list()!.style.getPropertyValue("--pw-recent-rows")).toBe("4");
+    const remove = within(rows()[0]!).getByRole("button", { name: "删除“词9”" });
+    fireEvent.pointerDown(remove, { button: 0 });
+    advance(HOLD_DELAY + SWEEP + 10);
+    expect(rows().every((row) => row.hasAttribute("data-lit"))).toBe(true);
+    fireEvent.pointerUp(remove);
+    expect(recentSearches()).toEqual([]);
     expect(recentRowsShown(false, 100)).toBe(2);
     expect(recentRowsShown(true, 10)).toBe(1);
   });

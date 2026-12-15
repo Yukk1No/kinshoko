@@ -185,9 +185,9 @@ describe("订阅页的搜索", () => {
     await screen.findByRole("option", { name: "作品画31，x" });
   });
 
-  it("最近搜索只记关键词，链接与 ID 不记；回来时类型虽回到作品，画师的记录照样列出，点它按画师搜", async () => {
+  it("最近搜索只记关键词，链接与 ID 不记；回来时类型回到作品，画师的记录照样列出，点它按画师搜；安全模式开着也列出", async () => {
     fake.on("subscription_work", (args) => work(args.illustId));
-    renderHome();
+    renderHome(true);
     const submit = (value: string) => {
       openSearch();
       fireEvent.change(searchBox(), { target: { value } });

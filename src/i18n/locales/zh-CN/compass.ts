@@ -29,7 +29,7 @@ export default {
   recentList: "最近搜索",
   recentRow: "{{word}}，{{kind}}",
   recentRemove: "删除“{{word}}”",
-  recentRemoveTip: "点按删除，按住清空全部",
+  recentRemoveTip: "按住可以清空全部",
   recentCleared: "已清空最近搜索",
   open: "打开",
   openWork: "打开作品 {{id}}",

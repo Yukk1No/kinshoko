@@ -32,7 +32,7 @@ export default {
   recentList: "Recent searches",
   recentRow: "{{word}}, {{kind}}",
   recentRemove: "Remove “{{word}}”",
-  recentRemoveTip: "Click to remove, hold to clear all",
+  recentRemoveTip: "Hold to clear all",
   recentCleared: "Recent searches cleared",
   open: "Open",
   openWork: "Open work {{id}}",

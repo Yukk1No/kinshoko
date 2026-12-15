@@ -86,6 +86,8 @@ export function useHoldSweep(count: number, actions: { onTap: (from: number) => 
     phase: hold.phase,
     /** 按着的是哪一条；没在按时为空。 */
     from: hold.phase === "idle" ? null : hold.from,
+    /** 扩展到离按着的那条多远；没在扩展时为空。 */
+    radius: hold.phase === "sweep" ? hold.radius : null,
     size: count,
     lit,
     start,
