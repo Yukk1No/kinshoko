@@ -19,7 +19,7 @@ type Origin = Pick<From, "cardId" | "viewerId"> & {
   current: () => boolean;
   sources?: WorkspaceSource[];
 };
-type FocusTargets = { origin: Origin | null; button: HTMLButtonElement | null };
+type FocusTargets = { origin: Origin | null; button: HTMLButtonElement | null; moved: boolean };
 const Targets = createContext<FocusTargets | null>(null);
 export function useArtistReturnTarget(origin: Origin | null) {
   const targets = useContext(Targets);
@@ -62,26 +62,37 @@ export function ArtistJump({
 }) {
   const toast = useToast();
   const { t } = useTranslation("inspector");
-  const targets = useRef<FocusTargets>({ origin: null, button: null }).current;
+  const targets = useRef<FocusTargets>({ origin: null, button: null, moved: false }).current;
   const serial = useRef(0);
   const [visit, setVisit] = useState<Visit | null>(null);
   const [restore, setRestore] = useState<From | null>(null);
   const login = status?.login;
-  const ownerUserId = status?.enabled && login?.state === "loggedIn" ? login.account.userId : "";
+  const accountId = status?.enabled && login && login.state !== "loggedOut" ? login.account.userId : "";
+  const ownerUserId = login?.state === "loggedIn" ? accountId : "";
   const active = section === "subscriptions";
   // Keep the departing page intact during its slide, but never replay a visit on re-entry.
   const departing = useRef<Visit | null>(null);
   useLayoutEffect(() => {
     if (active) departing.current = visit;
     else if (!leaving) departing.current = null;
-    if (visit && (!active || visit.ownerUserId !== ownerUserId)) setVisit(null);
-  }, [visit, active, ownerUserId, leaving]);
-  const displayed = leaving ? departing.current : active && visit?.ownerUserId === ownerUserId ? visit : null;
+    if (visit && (!active || visit.ownerUserId !== accountId)) setVisit(null);
+  }, [visit, active, accountId, leaving]);
+  const displayed = leaving ? departing.current : active && visit?.ownerUserId === accountId ? visit : null;
   const back = () => {
     if (!active || !displayed) return;
+    targets.moved = false;
     setRestore(displayed.from);
     navigate("browse");
   };
+  // The library accepts input throughout the slide, even before its inspector is ready.
+  useLayoutEffect(() => {
+    if (!restore) return;
+    const moved = () => {
+      targets.moved = true;
+    };
+    document.addEventListener("focusin", moved, true);
+    return () => document.removeEventListener("focusin", moved, true);
+  }, [restore, targets]);
   useLayoutEffect(() => {
     if (!restore) return;
     if (section !== "browse") {
@@ -128,7 +139,6 @@ function sameSource(from: ImageKey, source: WorkspaceSource) {
 function restoreFocus(from: From, targets: FocusTargets, done: (missing: boolean) => void) {
   // Wait for the original detail to remount. Never reselect a card or open a viewer.
   const started = performance.now();
-  const initial = document.activeElement;
   let frame: number;
   const locate = () => {
     const { origin, button } = targets;
@@ -143,7 +153,7 @@ function restoreFocus(from: From, targets: FocusTargets, done: (missing: boolean
       frame = requestAnimationFrame(locate);
       return;
     }
-    if (valid && (document.activeElement === initial || document.activeElement === document.body)) {
+    if (valid && !targets.moved) {
       const viewer =
         from.viewerId && from.viewerId === origin.viewerId ? document.querySelector<HTMLElement>(".viewer") : null;
       const card = Array.from(document.querySelectorAll<HTMLElement>(".card[data-id]")).find(

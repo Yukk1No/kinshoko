@@ -247,3 +247,34 @@ it.each([true, false])("本机命中后断网也可返回，缓存首屏 %s", as
   await button();
   expect(fake.calls(resolve)).toHaveLength(1);
 });
+
+it("直达后同账号失效保留画师页和返回，禁止再次解析", async () => {
+  const fake = start();
+  await select(target.id);
+  fireEvent.click(await button());
+  await screen.findAllByRole("button", { name: "返回图库" });
+  await act(() => emit("subscription-status", status({ login: { state: "expired", account } })));
+  await screen.findByText("重新登录");
+  expect(screen.queryAllByRole("button", { name: "返回图库" }).length).toBeGreaterThan(0);
+  expect(fake.calls("subscription_browse").map((c) => c.args.feed)).not.toContainEqual(
+    expect.objectContaining({ kind: "following" }),
+  );
+  await back();
+  fireEvent.click(await button());
+  expect(fake.calls(resolve)).toHaveLength(1);
+});
+
+it("返回动画中聚焦查找框后不再抢回焦点", async () => {
+  start();
+  await select(target.id);
+  fireEvent.click(await button());
+  await back();
+  expect(document.querySelector('[data-swap-under="return"]')).toBeTruthy();
+  const field = screen.getByRole("combobox", { name: "查找参考图" });
+  act(() => field.focus());
+  expect(document.activeElement).toBe(field);
+  await waitFor(() => expect(document.querySelector('[data-swap-under="return"]')).toBeNull());
+  await button();
+  await act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+  expect(document.activeElement === field).toBe(true);
+});

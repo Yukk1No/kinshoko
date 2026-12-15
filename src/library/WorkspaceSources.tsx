@@ -48,7 +48,7 @@ export function WorkspaceSources({
   const { t } = useTranslation("inspector", { keyPrefix: "sources" });
   const [local, setPicked] = useState<string | null>(null);
   const picked = onPick ? controlled : local;
-  const editing = picked ? card.sources.find((source) => keyOf(source) === picked) : firstSource(card);
+  const editing = card.sources.find((source) => keyOf(source) === picked) ?? firstSource(card);
   const root = (id: string) => registrations.find((r) => r.library.id === id)?.library.root;
   const hint = (id: string) =>
     root(id)
