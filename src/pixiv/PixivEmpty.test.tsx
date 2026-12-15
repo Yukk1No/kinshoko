@@ -164,4 +164,25 @@ describe("订阅页的空状态", () => {
     await waitFor(() => expect(screen.queryByText("正在读取")).toBeNull());
     expect(screen.queryByRole("heading", { name: "关注的画师还没有新作" })).toBeNull();
   });
+
+  it("画师名录是空的：整页空状态，“订阅画师”打开订阅画师的对话框", async () => {
+    fake.on("subscriptions", []);
+    render(<PixivHome safe={false} />);
+    fireEvent.click(place("画师"));
+    const status = await empty("还没有订阅画师");
+    fireEvent.click(within(status).getByRole("button", { name: "订阅画师" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("画师名录筛完了：整页空状态，“清空筛选”把名单找回来", async () => {
+    render(<PixivHome safe={false} />);
+    fireEvent.click(place("画师"));
+    await screen.findByRole("listbox", { name: "画师" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "按名字筛选画师" }), { target: { value: "没有这个人" } });
+    const status = await empty("没有符合筛选的画师");
+    fireEvent.click(within(status).getByRole("button", { name: "清空筛选" }));
+    const list = await screen.findByRole("listbox", { name: "画师" });
+    expect(within(list).getByRole("button", { name: "看 山田 的作品" })).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: "按名字筛选画师" })).toHaveProperty("value", "");
+  });
 });

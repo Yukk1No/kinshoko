@@ -32,6 +32,7 @@ export function ArtistsView({
   onArtist,
   onHeroShown,
   onSettings,
+  onAddArtist,
 }: {
   safe: boolean;
   collecting: Collecting;
@@ -47,6 +48,8 @@ export function ArtistsView({
   onHeroShown?: (shown: boolean) => void;
   /** 改一位画师的收取范围（漫画、R-18）。 */
   onSettings?: (subscription: Subscription) => void;
+  /** 名录一位也没有时空状态里的“订阅画师”。 */
+  onAddArtist?: () => void;
 }) {
   const [innerKind, setInnerKind] = useState<ArtistWorkKind>("illust");
   const kind = artistKind ?? innerKind;
@@ -64,7 +67,13 @@ export function ArtistsView({
       directoryControl={directoryControl}
     />
   ) : (
-    <ArtistIndex control={directoryControl} view={directoryView} onOpenArtist={onArtist} onSettings={onSettings} />
+    <ArtistIndex
+      control={directoryControl}
+      view={directoryView}
+      onOpenArtist={onArtist}
+      onSettings={onSettings}
+      onAddArtist={onAddArtist}
+    />
   );
 }
 

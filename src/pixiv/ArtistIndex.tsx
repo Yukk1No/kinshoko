@@ -1,3 +1,4 @@
+import { Users } from "kubai-icons-react/line";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
@@ -15,7 +16,7 @@ import { usePixivSelectionContext } from "./selectionReporting";
 import type { ArtistDirectoryControl } from "./useArtistDirectoryControl";
 import type { ArtistDirectoryView } from "./useArtistDirectoryView";
 import { ArtistDirectoryCard } from "./ArtistDirectoryCard";
-import { PixivStatus } from "./Status";
+import { PixivEmpty, PixivStatus } from "./Status";
 
 const GRID_GAP = 8;
 const LIST_GAP = 6;
@@ -91,11 +92,14 @@ export function ArtistIndex({
   view,
   onOpenArtist,
   onSettings,
+  onAddArtist,
 }: {
   control: ArtistDirectoryControl;
   view: ArtistDirectoryView;
   onOpenArtist: (artist: { userId: string; name: string }) => void;
   onSettings?: (subscription: Subscription) => void;
+  /** 名录一位也没有时空状态里的“订阅画师”（同顶上岛里的 +）。 */
+  onAddArtist?: () => void;
 }) {
   const { t } = useTranslation("subscriptions");
   const density = Math.max(160, usePixivDensity() || TARGET);
@@ -181,34 +185,60 @@ export function ArtistIndex({
   if (!control.rows) {
     if (control.directory.error)
       return <PixivStatus failed={control.directory.error} retry={control.directory.retry} />;
-    return <div className="pw-empty">{t("browse.loading")}</div>;
+    return <PixivStatus loading />;
   }
   if (rows.length === 0) {
+    const none =
+      control.rows.length === 0 &&
+      view.relation === "all" &&
+      !view.search.trim() &&
+      !view.library &&
+      view.quiet === "0";
+    // 整页空状态，在顶上的筛选岛下面居中；一位也没有时给“订阅画师”，筛完了给“清空筛选”（有未订阅的匹配时再给看它们）。
     return (
-      <div className="pw-empty" role="status">
-        <p>
-          {control.rows.length === 0 &&
-          view.relation === "all" &&
-          !view.search.trim() &&
-          !view.library &&
-          view.quiet === "0"
-            ? t("browse.noArtists")
-            : t("browse.noFilteredArtists")}
-        </p>
-        {view.unsubscribedMatches > 0 && (
-          <button
-            type="button"
-            className="pw-empty-link"
-            onClick={() => {
-              view.setLibrary("");
-              view.setQuiet("0");
-              view.setRelation("unsubscribed");
-            }}
-          >
-            {t("browse.showUnsubscribedMatches", { count: view.unsubscribedMatches })}
-          </button>
-        )}
-      </div>
+      <PixivEmpty
+        icon={<Users size={24} strokeWidth={1.75} trigger="none" />}
+        title={none ? t("browse.noArtists") : t("browse.noFilteredArtists")}
+        action={
+          none ? (
+            onAddArtist && (
+              <button type="button" className="k-btn" onClick={onAddArtist}>
+                <span className="k-label">{t("browse.addArtist")}</span>
+              </button>
+            )
+          ) : (
+            <>
+              {view.unsubscribedMatches > 0 && (
+                <button
+                  type="button"
+                  className="k-btn"
+                  onClick={() => {
+                    view.setLibrary("");
+                    view.setQuiet("0");
+                    view.setRelation("unsubscribed");
+                  }}
+                >
+                  <span className="k-label">
+                    {t("browse.showUnsubscribedMatches", { count: view.unsubscribedMatches })}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="k-btn"
+                onClick={() => {
+                  view.setSearch("");
+                  view.setLibrary("");
+                  view.setQuiet("0");
+                  view.setRelation("all");
+                }}
+              >
+                <span className="k-label">{t("compass.clearFilter")}</span>
+              </button>
+            </>
+          )
+        }
+      />
     );
   }
 

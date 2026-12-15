@@ -418,6 +418,7 @@ function HomeCanvas({
             onArtistKind={setArtistKind}
             onArtist={setArtist}
             onSettings={setSettings}
+            onAddArtist={openAddArtist}
             onHeroShown={setHeroShown}
           />
         </PageSurface>

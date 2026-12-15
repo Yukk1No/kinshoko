@@ -465,8 +465,9 @@
   color: var(--ink-2);
 }
 
-.pw-empty {
-  flex: none;
+/* 画师名录还没读到时整页只有这一行（读取中或读取失败）：放在顶上的筛选岛下面，不被它盖住。 */
+.pw-view > .pw-status:first-child {
+  margin-top: var(--pw-top);
 }
 
 /* 读完了一件也没有：墙里换成整页空状态（PixivEmpty），在墙头（画师名片）下面余下的高度里居中。 */
