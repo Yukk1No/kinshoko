@@ -130,20 +130,25 @@ describe("通知定位只归现在那一页（#175）", () => {
 });
 
 describe("多选时要处理的打标圆钮（#175）", () => {
-  const at = (wallWidth: number, action = true, barWidth = 500) =>
-    badgePlacement({ wallWidth, barWidth, cornerRight: 24, action });
+  const at = (wallWidth: number, action = true, barWidth = 500, rising = false) =>
+    badgePlacement({ wallWidth, barWidth, cornerRight: 24, action, rising });
 
   it("放得下时留在圆形按钮左边，那一组的左缘让出 48 px", () => {
-    expect(at(636)).toEqual({ raised: false, cornerLeft: 636 - 24 - 40 - 48 });
+    expect(at(636)).toEqual({ raised: false, cornerLeft: 636 - 24 - 40 - 48, lift: 0 });
+    expect(at(636, true, 500, true).lift).toBe(0);
   });
 
   it("连同圆钮悬浮栏放不下时升到悬浮栏上方，那一组只剩圆形按钮", () => {
-    expect(at(635)).toEqual({ raised: true, cornerLeft: 635 - 24 - 40 });
+    expect(at(635)).toEqual({ raised: true, cornerLeft: 635 - 24 - 40, lift: 0 });
+  });
+
+  it("升起的圆钮在圆形按钮形变成滑条升起时再往上让出同样高，不盖住滑条", () => {
+    expect(at(635, true, 500, true)).toEqual({ raised: true, cornerLeft: 635 - 64, lift: 64 });
   });
 
   it("不需要处理或还没量到宽度时不升起也不让位", () => {
-    expect(at(635, false)).toEqual({ raised: false, cornerLeft: 635 - 64 });
-    expect(at(635, true, 0)).toEqual({ raised: false, cornerLeft: 635 - 64 - 48 });
+    expect(at(635, false, 500, true)).toEqual({ raised: false, cornerLeft: 635 - 64, lift: 0 });
+    expect(at(635, true, 0)).toEqual({ raised: false, cornerLeft: 635 - 64 - 48, lift: 0 });
   });
 });
 

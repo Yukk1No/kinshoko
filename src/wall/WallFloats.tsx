@@ -71,10 +71,10 @@ export function WallFloats({
     setWidths((w) => (w[key] === width ? w : { ...w, [key]: width }));
   };
   const action = collapsed && needsAction;
-  const { raised, cornerLeft } = badgePlacement({ wallWidth, barWidth, cornerRight, action });
+  const { raised, cornerLeft, lift } = badgePlacement({ wallWidth, barWidth, cornerRight, action, rising });
   const place = selectionBarPlacement({ wallWidth, barWidth, cornerLeft });
 
-  useNoticeAnchor(corner, { rising, bar: bar !== null, viewer: density === null, raised }, inspectorElement);
+  useNoticeAnchor(corner, { rising, bar: bar !== null, viewer: density === null, raised, lift }, inspectorElement);
 
   const hideCorner = collapsed && wallWidth > 0 && barWidth > 0 && place.hideCorner;
   const rise = densityMorphRises({ barRight: place.left + barWidth, cornerLeft, grow: SLIDER - KNOB });
@@ -101,7 +101,11 @@ export function WallFloats({
         </motion.div>
         {density && <DensityIsland {...density} collapsed={collapsed} rise={rise} onRising={setRising} />}
       </motion.div>
-      {raised && <div className="k-wall-raised">{tagging(false)}</div>}
+      {raised && (
+        <motion.div className="k-wall-raised" initial={false} animate={{ y: -lift }} transition={morph}>
+          {tagging(false)}
+        </motion.div>
+      )}
       <AnimatePresence>
         {bar && (
           <SelectionBar key="selbar" {...bar} left={place.left + barWidth / 2} compact={compact} onWidth={onWidth} />
@@ -114,25 +118,28 @@ export function WallFloats({
 /**
  * 多选时要画师处理的打标圆钮放在哪（#175）：放得下就留在圆形按钮左边（那一组的左缘再左移 BADGE），
  * 连同它悬浮栏放不下时升到悬浮栏上方（raised），那一组只剩圆形按钮。还没量到宽度时不升起。
+ * 升起的圆钮与滑条右缘、高度相同：圆形按钮形变成滑条升起时（rising）圆钮再往上让出 RISE（lift）。
  */
 export function badgePlacement({
   wallWidth,
   barWidth,
   cornerRight,
   action,
+  rising = false,
 }: {
   wallWidth: number;
   barWidth: number;
   cornerRight: number;
   action: boolean;
-}): { raised: boolean; cornerLeft: number } {
+  rising?: boolean;
+}): { raised: boolean; cornerLeft: number; lift: number } {
   const knobLeft = wallWidth - cornerRight - KNOB;
   const raised =
     action &&
     wallWidth > 0 &&
     barWidth > 0 &&
     selectionBarPlacement({ wallWidth, barWidth, cornerLeft: knobLeft - BADGE }).hideCorner;
-  return { raised, cornerLeft: action && !raised ? knobLeft - BADGE : knobLeft };
+  return { raised, cornerLeft: action && !raised ? knobLeft - BADGE : knobLeft, lift: raised && rising ? RISE : 0 };
 }
 
 /** 通知停靠的位置写到根元素上（--k-notice-right、--k-notice-bottom、--k-notice-max），toast.css 与导入任务卡按它定位。 */
@@ -175,7 +182,13 @@ const ROW_SELECTORS = [".k-wall-raised", ".selbar-float", ".viewer-dock"];
  */
 export function useNoticeAnchor(
   corner: React.RefObject<HTMLElement | null>,
-  { rising, bar, viewer, raised }: { rising: boolean; bar: boolean; viewer: boolean; raised?: boolean },
+  {
+    rising,
+    bar,
+    viewer,
+    raised,
+    lift = 0,
+  }: { rising: boolean; bar: boolean; viewer: boolean; raised?: boolean; lift?: number },
   inspectorElement: HTMLElement | null,
   owner: "wall" | "empty" = "wall",
 ) {
@@ -201,7 +214,7 @@ export function useNoticeAnchor(
           rows.push(
             selector === ".viewer-dock"
               ? host.getBoundingClientRect().bottom - element.getBoundingClientRect().top
-              : rowTopOf(element),
+              : rowTopOf(element, selector === ".k-wall-raised" ? lift : 0),
           );
       }
       const box = host.getBoundingClientRect();
@@ -231,6 +244,6 @@ export function useNoticeAnchor(
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [corner, rising, bar, viewer, raised, inspectorElement, active, claim, owner]);
+  }, [corner, rising, bar, viewer, raised, lift, inspectorElement, active, claim, owner]);
   useLayoutEffect(() => () => releaseNotice(owner), [owner]);
 }
