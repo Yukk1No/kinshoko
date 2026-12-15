@@ -1,6 +1,9 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resize } from "../../test/platform";
+import { fakeBackend } from "../../test/backend";
+import { TaggingFeedbackProvider } from "../../tagging/TaggingFeedbackProvider";
+import { CompassDock } from "./CompassDock";
 import { dockProps, hostBox, nav, renderDock, setUpDock } from "./compass.fixtures";
 import type { CompassAccount } from "./types";
 
@@ -338,5 +341,55 @@ describe("右下角的图片大小让位居中的 Dock", () => {
   it("不给图片大小时不放浮岛", () => {
     renderDock();
     expect(corner()).toBeNull();
+  });
+});
+
+describe("打标圆钮与图片大小排成一组（#175）", () => {
+  const badge = () => document.querySelector<HTMLElement>(".k-tagging-activity");
+  const group = () => document.querySelector<HTMLElement>(".pw-density");
+  /** 主窗口的打标反馈里有一个圆钮（暂停中）；Dock 放在它里面。 */
+  async function renderWithTagging(width: number, viewerOpen = false) {
+    hostBox.width = width;
+    fakeBackend.typed({ tagging_status: { state: "paused" } });
+    render(
+      <TaggingFeedbackProvider onOpenSettings={vi.fn()}>
+        <div className="host pw-main">
+          <CompassDock {...dockProps({ density: { value: 240, onCommit: vi.fn() } })} viewerOpen={viewerOpen} />
+        </div>
+      </TaggingFeedbackProvider>,
+    );
+    await waitFor(() => expect(badge()).not.toBeNull());
+  }
+
+  it.each([
+    [1200, "slider", true],
+    [700, "knob", true],
+    [500, "menu", false],
+  ])("主区 %i：圆钮在图片大小左边，图片大小是 %s 档", async (width, tier, density) => {
+    await renderWithTagging(width);
+    expect(group()?.dataset.tier).toBe(tier);
+    expect(group()?.firstElementChild?.classList.contains("pw-tagging-slot")).toBe(true);
+    expect(group()?.contains(badge())).toBe(true);
+    expect(group()?.querySelector(".k-density-slot") !== null).toBe(density);
+  });
+
+  it("连圆钮也放不下时升到 Dock 上方，图片大小在账号面板里", async () => {
+    await renderWithTagging(440);
+    expect(group()).toBeNull();
+    const raised = document.querySelector<HTMLElement>(".pw-tagging[data-raised]");
+    expect(raised?.contains(badge())).toBe(true);
+  });
+
+  it("查看器开着时圆钮随那一组让开：不能点、读屏不读", async () => {
+    await renderWithTagging(1200, true);
+    expect(group()?.dataset.away).toBe("true");
+    expect(group()?.hasAttribute("inert")).toBe(true);
+  });
+
+  it("没有主窗口的打标反馈时不放圆钮，门槛不变", () => {
+    hostBox.width = 500;
+    renderDock({ density: { value: 240, onCommit: vi.fn() } });
+    expect(group()?.dataset.tier).toBe("knob");
+    expect(badge()).toBeNull();
   });
 });

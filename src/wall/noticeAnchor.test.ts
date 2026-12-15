@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { noticeAnchor } from "./noticeAnchor";
+import { claimNotice, noticeOwner, releaseNotice, writeNotice } from "./WallFloats";
 
 describe("通知跟着图片墙停靠（#609）", () => {
   const viewport = { width: 1600, height: 900 };
@@ -41,5 +42,41 @@ describe("通知跟着图片墙停靠（#609）", () => {
     expect(
       noticeAnchor({ host: { right: 500, bottom: 892, width: 300 }, viewport, inset: 16, rowTop: 56 }).maxWidth,
     ).toBe(268);
+  });
+});
+
+describe("通知定位只归现在那一页（#175）", () => {
+  const root = document.documentElement;
+  const bottom = () => root.style.getPropertyValue("--k-notice-bottom");
+  const anchor = { right: 32, bottom: 80, maxWidth: 600 };
+  afterEach(() => {
+    delete root.dataset.noticeHost;
+    root.style.removeProperty("--k-notice-right");
+    root.style.removeProperty("--k-notice-bottom");
+    root.style.removeProperty("--k-notice-max");
+  });
+
+  it("别的页接管后，退场页的晚回调不写也不清", () => {
+    claimNotice("subscriptions");
+    writeNotice("subscriptions", anchor);
+    writeNotice("wall", { ...anchor, bottom: 999 });
+    releaseNotice("wall");
+    expect(bottom()).toBe("80px");
+    expect(noticeOwner()).toBe("subscriptions");
+  });
+
+  it("主人交还时去掉根变量，通知回到窗口右下角", () => {
+    claimNotice("empty");
+    writeNotice("empty", anchor);
+    releaseNotice("empty");
+    expect(bottom()).toBe("");
+    expect(noticeOwner()).toBeUndefined();
+  });
+
+  it("还没有主人时照旧写和清（单独排版的图片墙）", () => {
+    writeNotice("wall", anchor);
+    expect(bottom()).toBe("80px");
+    releaseNotice("wall");
+    expect(bottom()).toBe("");
   });
 });

@@ -2,6 +2,9 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { resize } from "../test/platform";
+import { fakeBackend } from "../test/backend";
+import { TaggingFeedbackProvider, type TaggingSlot } from "../tagging/TaggingFeedbackProvider";
+import { claimNotice } from "../wall/WallFloats";
 import { PixivInspectorProvider } from "./PixivInspector";
 import { PixivNoticeAnchor } from "./PixivNoticeAnchor";
 import type { Collecting } from "./useCollect";
@@ -116,5 +119,60 @@ describe("订阅页通知锚点", () => {
     await waitFor(() => expect(bottom()).toBe(low + 64));
     corner.removeAttribute("data-rising");
     await waitFor(() => expect(bottom()).toBe(low));
+  });
+
+  const box = (bottom: number) =>
+    ({ x: 0, y: 0, top: 0, left: 0, right: 900, bottom, width: 900, height: bottom, toJSON: () => ({}) }) as DOMRect;
+  const notice = (name: string) => document.documentElement.style.getPropertyValue(name);
+
+  it("别的页接管定位之后，订阅页的晚回调不写也不清（#175）", () => {
+    const ui = render(
+      <main className="app-main pw-main">
+        <PixivNoticeAnchor compass={null} active />
+      </main>,
+    );
+    const host = document.querySelector<HTMLElement>("main")!;
+    host.getBoundingClientRect = () => box(768);
+    claimNotice("wall");
+    document.documentElement.style.setProperty("--k-notice-bottom", "72px");
+    act(() => resize(host));
+    expect(notice("--k-notice-bottom")).toBe("72px");
+    ui.unmount();
+    expect(notice("--k-notice-bottom")).toBe("72px");
+    expect(document.documentElement.dataset.noticeHost).toBe("wall");
+  });
+
+  it("主窗口说现在是别的页时不接管（#175）", async () => {
+    fakeBackend.typed({ tagging_status: { state: "paused" } });
+    const tree = (slot: TaggingSlot) => (
+      <TaggingFeedbackProvider slot={slot} onOpenSettings={vi.fn()}>
+        <main className="app-main pw-main">
+          <PixivNoticeAnchor compass={null} active />
+        </main>
+      </TaggingFeedbackProvider>
+    );
+    const ui = render(tree("wall"));
+    expect(document.documentElement.dataset.noticeHost).toBeUndefined();
+    ui.rerender(tree("subscriptions"));
+    expect(document.documentElement.dataset.noticeHost).toBe("subscriptions");
+  });
+
+  it("打标圆钮升到 Dock 上方或落回时重量，通知停在它上面（#175）", async () => {
+    const tree = (raised: boolean) => (
+      <main className="app-main pw-main">
+        <div className="pw-dock" />
+        {raised && <div className="pw-tagging" data-raised="" style={{ bottom: "84px" }} />}
+        <PixivNoticeAnchor compass={null} active />
+      </main>
+    );
+    const ui = render(tree(false));
+    const host = document.querySelector<HTMLElement>("main")!;
+    host.getBoundingClientRect = () => box(window.innerHeight);
+    act(() => resize(host));
+    expect(notice("--k-notice-bottom")).toBe("12px");
+    ui.rerender(tree(true));
+    await waitFor(() => expect(notice("--k-notice-bottom")).toBe("96px"));
+    ui.rerender(tree(false));
+    await waitFor(() => expect(notice("--k-notice-bottom")).toBe("12px"));
   });
 });
