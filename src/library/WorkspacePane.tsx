@@ -98,7 +98,7 @@ export function WorkspacePane({
 
   // 展开规则：选中某库内的范围时只展开该库，选“全部图片”时全部折起；所选图库变了才重置，
   // 期间点箭头的临时展开保留。在渲染中比较而不用 effect，换库的这一帧就不闪出旧的展开。
-  const selectedLibrary = scope.kind === "all" ? null : scope.libraryId;
+  const selectedLibrary = "libraryId" in scope ? scope.libraryId : null;
   const [opened, setOpened] = useState(() => ({
     for: selectedLibrary,
     ids: new Set(selectedLibrary ? [selectedLibrary] : []),
@@ -159,7 +159,7 @@ export function WorkspacePane({
     unregisterLibrary(library.id).then(
       () => {
         const current = latestScope.current;
-        if (current.kind !== "all" && current.libraryId === library.id) onScope({ kind: "all" });
+        if ("libraryId" in current && current.libraryId === library.id) onScope({ kind: "all" });
         onRemoved?.(library.id);
         if (!unavailable && onRestore) offerUndoRemoval(toast, library, onRestore, (message) => onMessage?.(message));
       },
@@ -185,8 +185,7 @@ export function WorkspacePane({
     : (status?.libraries.map((registration) => ({ registration, sidebar: null, unassigned: 0, descendants: {} })) ??
       []);
   const connected = providers.filter((p) => !p.registration.unavailable && p.sidebar);
-  const selected =
-    scope.kind === "all" ? undefined : providers.find((p) => p.registration.library.id === scope.libraryId);
+  const selected = providers.find((p) => p.registration.library.id === selectedLibrary);
   const smartName = useSmartFolderName(scope);
   const local = scope.kind === "library" ? scope.scope : null;
   const isFolder = local?.kind === "folder" || local?.kind === "folderTree";

@@ -124,10 +124,7 @@ impl Workspace {
         let safe = safe_mode.current().on;
         let library_id = &library.info().id;
         let snapshot = self.snapshot_for_library(device, catalog, library_id)?;
-        library.set_safe_mode(safe);
-        let mut ids = library.trash_ids()?;
-        ids.retain(|id| snapshot.visible_source(library_id, id, safe));
-        let preview = library.preview_permanent_delete(&ids, groups)?;
+        let preview = snapshot.preview_trash(library, safe, groups)?;
         if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
             return Err(Error::CursorExpired.into());
         }
@@ -135,6 +132,40 @@ impl Workspace {
             return Err(Error::LensChanged.into());
         }
         Ok(preview)
+    }
+
+    /// Per-library visible IDs, affected groups and confirmation tokens for the existing
+    /// permanent-delete flow. A change during preflight invalidates the whole preview.
+    pub fn preview_all_trash(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        safe_mode: &SafeModeState,
+        groups: &dyn ReferenceGroupUsage,
+    ) -> Result<BTreeMap<String, PermanentDeletePreview>, CatalogError> {
+        let expected = safe_mode.snapshot();
+        let safe = safe_mode.current().on;
+        let snapshot = self.snapshot(device, catalog)?;
+        let mut previews = BTreeMap::new();
+        for provider in &snapshot.providers {
+            if provider.registration.unavailable.is_some() {
+                continue;
+            }
+            let id = &provider.registration.library.id;
+            // Never change the mode on the shared ImageGate reader.
+            let library = device.read(id)?;
+            let preview = snapshot.preview_trash(&library, safe, groups)?;
+            if !preview.image_ids.is_empty() {
+                previews.insert(id.clone(), preview);
+            }
+        }
+        if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
+            return Err(Error::CursorExpired.into());
+        }
+        if !safe_mode.still(&expected) {
+            return Err(Error::LensChanged.into());
+        }
+        Ok(previews)
     }
 
     fn snapshot_for_library(
@@ -167,6 +198,18 @@ impl Workspace {
 }
 
 impl Snapshot {
+    fn preview_trash(
+        &self,
+        library: &Library,
+        safe: bool,
+        groups: &dyn ReferenceGroupUsage,
+    ) -> Result<PermanentDeletePreview, CatalogError> {
+        library.set_safe_mode(safe);
+        let mut ids = library.trash_ids()?;
+        ids.retain(|id| self.visible_source(&library.info().id, id, safe));
+        Ok(library.preview_permanent_delete(&ids, groups)?)
+    }
+
     fn visible_source(&self, library_id: &str, image_id: &str, safe: bool) -> bool {
         self.identity(library_id, image_id)
             .is_some_and(|hash| !safe || !self.adult.contains(hash))

@@ -590,3 +590,46 @@ fn delete_chunks_resume_after_removed_prefix_and_count_only_unread_losses() {
     assert_eq!(last.targets, original[4..]);
     assert_eq!((last.skipped, last.next), (0, None));
 }
+
+#[test]
+fn global_trash_excludes_one_copy_without_retargeting_the_other() {
+    let f = Fixture::new();
+    let a = f.library("a");
+    let b = f.library("b");
+    for lib in [&a, &b] {
+        let image = f.import(lib, 42);
+        lib.edit(&[image], &[ImageEdit::Delete]).unwrap();
+    }
+    let grant = f.session.grant();
+    let query = WorkspaceQuery {
+        scope: WorkspaceScope::Trash,
+        ..Fixture::query()
+    };
+    let handle = f.session.freeze_selection(grant, &query).unwrap();
+    let chunk = f
+        .session
+        .resolve_for_action(grant, handle, None, 10, |c| c)
+        .unwrap();
+    assert_eq!(chunk.targets.len(), 2);
+    let first = &chunk.targets[0];
+    let second = &chunk.targets[1];
+    assert_ne!(first.content_id, second.content_id);
+    f.session
+        .with_frozen_selection(grant, handle, |v| {
+            let ids = [first.content_id.as_str(), second.content_id.as_str()];
+            assert_eq!(v.contains_ids(&ids), [true, true]);
+            v.apply_delta(&ids[..1], &[]);
+            assert_eq!(v.contains_ids(&ids), [false, true]);
+            let batches = v.delete_batches();
+            assert_eq!(batches.len(), 1);
+            assert_eq!(batches[0].library_id, second.library_id);
+            Ok(())
+        })
+        .unwrap();
+    let chunk = f
+        .session
+        .resolve_action_in(grant, handle, None, 10, Some(&first.library_id), |c| c)
+        .unwrap();
+    assert!(chunk.targets.is_empty());
+    assert_eq!(chunk.skipped, 1);
+}

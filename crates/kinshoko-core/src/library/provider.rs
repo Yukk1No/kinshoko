@@ -49,6 +49,9 @@ pub(crate) struct ProviderImage {
     #[serde(default, rename = "adult", skip_serializing)]
     pub legacy_adult: bool,
     pub deleted: bool,
+    /// Only online trash views sort by deletion time. Keep the offline projection unchanged.
+    #[serde(default, skip_serializing)]
+    pub deleted_at: Option<i64>,
     #[serde(skip)]
     pub folders: Vec<String>,
     /// 所在的图集（#418）；旧缓存里没有，按不在图集里算。

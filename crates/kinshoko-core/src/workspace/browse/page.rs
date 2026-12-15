@@ -133,7 +133,7 @@ pub(crate) struct PageProof {
 
 impl PendingPage {
     /// 只为这一页读占位图：按显示用的来源分组，每个资料库一条查询，用 `gate` 长期握着的只读句柄，
-    /// 不拿全局锁；调用方已有的不读。卡片 id 就是原图字节的 SHA-256。句柄不在手里或读不出时这些卡片不带占位图
+    /// 不拿全局锁；调用方已有的不读。句柄不在手里或读不出时这些卡片不带占位图
     /// （界面退回中性底色），不影响这一页。
     pub fn fill_placeholders(&mut self, gate: &ImageGate) {
         let cards = &mut self.page.cards;
@@ -141,7 +141,10 @@ impl PendingPage {
         let mut groups = std::collections::HashMap::<&str, Vec<&str>>::new();
         for card in cards.iter().chain(stacked_pages(cards)) {
             if !self.known.contains(&card.id) {
-                groups.entry(&card.library_id).or_default().push(&card.id);
+                groups
+                    .entry(&card.library_id)
+                    .or_default()
+                    .push(byte_id(&card.id));
             }
         }
         for registration in &self.page.status.libraries {
@@ -157,7 +160,7 @@ impl PendingPage {
             }
         }
         for card in cards.iter_mut() {
-            card.placeholder = found.get(&card.id).cloned();
+            card.placeholder = found.get(byte_id(&card.id)).cloned();
             if let Some(set) = &mut card.set {
                 for page in set.pages.iter_mut().take(STACK_PLACEHOLDER_PAGES) {
                     page.placeholder = found.get(&page.id).cloned();

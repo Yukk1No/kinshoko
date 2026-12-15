@@ -15,6 +15,7 @@ use ts_rs::TS;
 pub enum WorkspaceScope {
     #[default]
     All,
+    Trash,
     Library {
         library_id: String,
         #[serde(default)]
@@ -29,7 +30,7 @@ pub enum WorkspaceScope {
 impl WorkspaceScope {
     pub(super) fn library_id(&self) -> Option<&str> {
         match self {
-            Self::All => None,
+            Self::All | Self::Trash => None,
             Self::Library { library_id, .. } | Self::SmartFolder { library_id, .. } => {
                 Some(library_id)
             }
@@ -91,7 +92,7 @@ pub struct WorkspaceSource {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct WorkspaceCard {
-    /// Stable byte identity, also used for scroll anchors.
+    /// Stable wall key. Global trash qualifies the byte identity with the exact copy.
     pub id: String,
     pub width: u32,
     pub height: u32,

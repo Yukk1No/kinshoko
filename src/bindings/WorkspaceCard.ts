@@ -4,7 +4,7 @@ import type { WorkspaceSource } from "./WorkspaceSource";
 
 export type WorkspaceCard = { 
 /**
- * Stable byte identity, also used for scroll anchors.
+ * Stable wall key. Global trash qualifies the byte identity with the exact copy.
  */
 id: string, width: number, height: number, 
 /**

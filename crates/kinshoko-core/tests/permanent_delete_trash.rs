@@ -246,3 +246,62 @@ fn unreadable_reference_groups_block_preview_and_deletion() {
     ));
     assert_eq!(browse(&library, BrowseScope::Trash), ids);
 }
+
+#[test]
+fn global_trash_previews_only_visible_members_and_issues_per_library_tokens() {
+    use kinshoko_core::{
+        DeviceLibraries, library::SafeMode, safe_mode::SafeModeState, tag_catalog::TagCatalog,
+        workspace::Workspace,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let b = device.create(&dir.path().join("b"), "B").unwrap();
+    let c = device.create(&dir.path().join("c"), "C").unwrap();
+    let ai = import_seeded(&a, dir.path(), 0..2);
+    let bi = import_seeded(&b, dir.path(), 1..3);
+    let ci = import_seeded(&c, dir.path(), 1..2);
+    c.set_safe_mode(false);
+    c.edit(
+        &ci,
+        &[ImageEdit::SetRating {
+            rating: ContentRating::Explicit,
+        }],
+    )
+    .unwrap();
+    a.edit(&ai, &[ImageEdit::Delete]).unwrap();
+    b.edit(&bi, &[ImageEdit::Delete]).unwrap();
+    let groups = FakeGroups::default();
+    groups.add("ga", "A", &a.info().id, &[&ai[0], &ai[1]]);
+    groups.add("hidden", "private", &b.info().id, &[&bi[0]]);
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let mut w = Workspace::open(&app).unwrap();
+    let safe = SafeModeState::new(SafeMode::new(true, Default::default()));
+    w.preview_all_trash(&device, &mut catalog, &safe, &groups)
+        .unwrap();
+    drop((device, c));
+    w.release_readers();
+    std::fs::rename(dir.path().join("c"), dir.path().join("away")).unwrap();
+    let device = DeviceLibraries::open(&app).unwrap();
+    let previews = w
+        .preview_all_trash(&device, &mut catalog, &safe, &groups)
+        .unwrap();
+    assert_eq!(previews.len(), 2);
+    let ap = &previews[&a.info().id];
+    assert_eq!(ap.groups.len(), 1);
+    assert_eq!(ap.groups[0].image_ids, ai[..1]);
+    assert!(previews[&b.info().id].groups.is_empty());
+    for (lib, visible, hidden) in [(&a, &ai[0], &ai[1]), (&b, &bi[1], &bi[0])] {
+        let preview = &previews[&lib.info().id];
+        assert_eq!(&preview.image_ids, std::slice::from_ref(visible));
+        lib.set_safe_mode(true);
+        lib.permanent_delete(&preview.image_ids, &preview.token, &groups)
+            .unwrap();
+        lib.set_safe_mode(false);
+        assert_eq!(
+            browse(lib, BrowseScope::Trash),
+            std::slice::from_ref(hidden)
+        );
+    }
+}

@@ -121,7 +121,7 @@ pub(super) fn read_images(
         }
     }
     let mut stmt = conn.prepare(&format!(
-        "SELECT id,sha256,seq,width,height,{},deleted_at IS NOT NULL,original_name,imported_at,{COLLECTED_AT} FROM image{} ORDER BY seq DESC",
+        "SELECT id,sha256,seq,width,height,{},deleted_at,original_name,imported_at,{COLLECTED_AT} FROM image{} ORDER BY seq DESC",
         rating::effective_image_rank_sql(),
         only("WHERE", "id")
     ))?;
@@ -132,6 +132,7 @@ pub(super) fn read_images(
                 Some(records) => image_set(&records, r.get_ref(7)?.as_str()?),
                 None => None,
             };
+            let deleted_at: Option<i64> = r.get(6)?;
             Ok(ProviderImage {
                 folders: folders.remove(&id).unwrap_or_default(),
                 set,
@@ -146,7 +147,8 @@ pub(super) fn read_images(
                     .get::<_, Option<i64>>(5)?
                     .and_then(ContentRating::from_rank),
                 legacy_adult: false,
-                deleted: r.get(6)?,
+                deleted: deleted_at.is_some(),
+                deleted_at,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;

@@ -136,6 +136,8 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Vec<ProviderImage>, CatalogError> {
             rating: ContentRating::from_rank(i64::from(rank) - 1),
             legacy_adult: false,
             deleted: flags & 8 != 0,
+            // Offline facts never participate in trash browsing.
+            deleted_at: None,
             folders: Vec::new(),
             set,
         });

@@ -141,13 +141,13 @@ impl FrozenSelection {
         for &end in ends.iter() {
             let start = self.leaves.len();
             for (index, mut leaf) in (previous..end).zip(&mut old) {
-                let adult = snapshot.adult.contains(leaf.id.as_ref());
+                let adult = snapshot.adult.contains(browse::byte_id(&leaf.id));
                 if safe && adult {
                     removed.push(index);
                     changed = true;
                     continue;
                 }
-                let sources = snapshot.by_sha256().get(leaf.id.as_ref());
+                let sources = snapshot.by_sha256().get(browse::byte_id(&leaf.id));
                 let present = sources.is_some_and(|entries| {
                     entries.iter().any(|&(p, i)| {
                         let provider = &snapshot.providers[p];
@@ -248,11 +248,12 @@ impl SelectionView<'_> {
         }
         self.apply_delta(excluded, &[]);
         for target in included {
-            let adult = snapshot.adult.contains(&target.content_id);
+            let hash = browse::byte_id(&target.content_id);
+            let adult = snapshot.adult.contains(hash);
             if safe && adult {
                 continue;
             }
-            let Some(entries) = snapshot.by_sha256().get(&target.content_id) else {
+            let Some(entries) = snapshot.by_sha256().get(hash) else {
                 continue;
             };
             let Some(image) = entries.iter().find_map(|&(p, i)| {
@@ -260,8 +261,8 @@ impl SelectionView<'_> {
                 let image = &provider.images[i];
                 (provider.registration.unavailable.is_none()
                     && provider.registration.library.id == target.library_id
-                    && image.id == target.image_id)
-                    .then_some(image)
+                    && target.matches_image(image))
+                .then_some(image)
             }) else {
                 continue;
             };
@@ -463,9 +464,15 @@ impl SelectionView<'_> {
             .by_ref()
             .filter_map(|(_, leaf)| {
                 if let Some((snapshot, library_id)) = destination {
+                    if browse::byte_id(&leaf.id) != leaf.id.as_ref()
+                        && f.libraries[leaf.library].library_id != library_id
+                    {
+                        skipped += 1;
+                        return None;
+                    }
                     let target = snapshot
                         .by_sha256()
-                        .get(leaf.id.as_ref())
+                        .get(browse::byte_id(&leaf.id))
                         .and_then(|sources| {
                             sources.iter().find_map(|&(p, i)| {
                                 let provider = &snapshot.providers[p];
