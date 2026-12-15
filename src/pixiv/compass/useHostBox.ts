@@ -7,8 +7,8 @@ const GAP = 8;
 const MIN_ROOM = 40;
 
 /**
- * 量罗盘 Dock 所在的主区：宽度决定紧凑与否；托盘开着时再量 Dock 上方还剩多高（`room`），托盘的最大高度按它定，
- * 矮窗口里托盘在自己里面滚动，不顶出主区。没量（托盘关着或还没排版）时 `room` 为空，样式表用默认值。
+ * 量罗盘 Dock 所在的主区：宽度决定紧凑与否；托盘或搜索条开着时再量上方还剩多高（`room`），托盘的最大高度、
+ * 最近搜索露出几条按它定，矮窗口里不顶出主区。没量（都关着或还没排版）时 `room` 为空，样式表用默认值。
  */
 export function useHostBox(root: RefObject<HTMLElement | null>, host: HTMLElement | null | undefined, tray: boolean) {
   const [box, setBox] = useState<{ width: number; room: number | null }>({ width: 0, room: null });
@@ -20,8 +20,8 @@ export function useHostBox(root: RefObject<HTMLElement | null>, host: HTMLElemen
       let room: number | null = null;
       const host = el.getBoundingClientRect();
       if (tray && root.current && host.height > 0) {
-        // 托盘压在 Dock 那一排上面。
-        const base = root.current.querySelector(".pw-dock-bar");
+        // 托盘压在 Dock 那一排上面；最近搜索压在搜索条上面。
+        const base = root.current.querySelector(".pw-dock-search") ?? root.current.querySelector(".pw-dock-bar");
         const top = base?.getBoundingClientRect().top ?? host.bottom;
         room = Math.max(MIN_ROOM, Math.floor(top - host.top - TOP_MARGIN - GAP));
       }

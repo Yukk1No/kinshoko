@@ -211,12 +211,19 @@
     visibility 0s var(--t);
 }
 
-/* ---- 凹槽搜索条 ---- */
+/* ---- 凹槽搜索条；框空着时上方叠一层最近搜索，与搜索条同宽 ---- */
+.pw-dock-search-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 520px;
+  min-width: 0;
+  max-width: 100%;
+}
 .pw-dock-search {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 520px;
   min-width: 0;
   max-width: 100%;
   padding: 8px;
@@ -251,6 +258,98 @@
   flex-basis: 40px;
   height: var(--h);
   padding: 0 8px;
+}
+
+/* ---- 最近搜索：行首时钟在指针移到这一行或键盘选中时换成 ×；按住 × 时，要清掉的行从按着的那条往上下逐条染成
+   危险色并划掉，扩满后整块描一圈危险色，松手清空 ---- */
+.pw-recent {
+  padding: 8px;
+  border-radius: var(--r-xl);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-pop);
+  transform-origin: 50% 100%;
+  transition: box-shadow var(--t-fast) var(--ease);
+}
+.pw-recent[data-sweep="full"] {
+  box-shadow:
+    var(--shadow-pop),
+    0 0 0 1.5px var(--danger);
+}
+.pw-recent-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pw-recent-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--h-lg);
+  padding: 0 12px 0 4px;
+  border-radius: var(--r);
+  color: var(--ink);
+  font-size: 13px;
+  cursor: default;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+.pw-recent-row > .k-name {
+  flex: 1;
+}
+.pw-recent-kind {
+  flex: none;
+}
+.pw-recent-row:hover {
+  background: var(--hover);
+}
+.pw-recent-row[aria-selected="true"] {
+  background: var(--hover);
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+.pw-recent-remove {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--h);
+  height: var(--h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--ink-3);
+  transition:
+    background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+.pw-recent-remove > svg {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--t-fast) var(--ease),
+    scale var(--t-fast) var(--ease);
+}
+.pw-recent-x,
+.pw-recent-row:is(:hover, [aria-selected="true"], [data-held]) .pw-recent-clock {
+  opacity: 0;
+  scale: 0.6;
+}
+.pw-recent-row:is(:hover, [aria-selected="true"], [data-held]) .pw-recent-x {
+  opacity: 1;
+  scale: 1;
+}
+.pw-recent-remove:hover,
+.pw-recent-row[data-held] .pw-recent-remove {
+  background: var(--danger-soft);
+  color: var(--danger-strong);
+}
+.pw-recent-row[data-lit] {
+  background: var(--danger-soft);
+  color: var(--danger-strong);
+}
+.pw-recent-row[data-lit] > .k-name {
+  text-decoration: line-through;
 }
 
 /* ---- 上拉速切托盘 ---- */
@@ -341,7 +440,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pw-dock-tray-row {
+  .pw-dock-tray-row,
+  .pw-recent,
+  .pw-recent-row,
+  .pw-recent-remove,
+  .pw-recent-remove > svg {
     transition-duration: 0ms;
   }
 }
