@@ -15,7 +15,7 @@ const BOOKMARKS = { kind: "bookmarks", private: false } as const;
 
 function Harness({ on = true }: { on?: boolean }) {
   const collecting = useCollect();
-  return <FeedView feed={BOOKMARKS} safe={false} collecting={collecting} onlyUncollected={on} />;
+  return <FeedView feed={BOOKMARKS} safe={false} collecting={collecting} onlyUncollected={on} empty={null} />;
 }
 
 const twoPages = (id: string) => work(id, { pages: [work(id).pages[0], { ...work(id).pages[0], sourcePage: 1 }] });

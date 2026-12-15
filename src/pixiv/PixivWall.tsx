@@ -58,6 +58,7 @@ export function PixivWall({
   onNearEnd,
   onArtist,
   header,
+  empty,
 }: {
   sections: WallSection[];
   interaction?: FeedInteraction;
@@ -74,6 +75,8 @@ export function PixivWall({
   onArtist?: (artist: Artist) => void;
   /** 墙头：作品上方、作品列表之外的一块（共用墙的墙头插槽）。 */
   header?: ReactNode;
+  /** 读完了一件也没有时代替作品列表的空状态（`PixivEmpty`）；墙头仍在它上面。 */
+  empty?: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
@@ -252,6 +255,7 @@ export function PixivWall({
         // 多选时角上的按钮藏起来（只改画布上的一个属性，不重画卡片）：几件一起处理走罗盘 Dock、详情面板与右键菜单。
         canvasData={{ "data-multi": liveSelected.size > 1 ? "" : undefined }}
         header={header}
+        empty={empty}
         afterCanvas={createPortal(<div className="fx-layer" ref={seal.fxHost} aria-hidden="true" />, document.body)}
         role="listbox"
         ariaLabel={t("browse.wall")}

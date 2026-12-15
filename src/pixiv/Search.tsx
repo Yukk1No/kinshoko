@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivArtist } from "../bindings/PixivArtist";
 import { subscriptionSearchArtists } from "../ipc/pixivBrowse";
@@ -11,8 +11,16 @@ import { useFeedbackContext } from "./useFeedback";
 /** 离底还剩多少像素时读下一页画师。 */
 const NEAR_END = 600;
 
-/** 按名字找到的画师（pixiv 的画师搜索），往下滚读下一页。点一位看作品。 */
-export function ArtistResults({ word, onArtist }: { word: string; onArtist: (artist: ArtistHead) => void }) {
+/** 按名字找到的画师（pixiv 的画师搜索），往下滚读下一页。点一位看作品；一位也没有时放 `empty`（`PixivEmpty`）。 */
+export function ArtistResults({
+  word,
+  onArtist,
+  empty,
+}: {
+  word: string;
+  onArtist: (artist: ArtistHead) => void;
+  empty: ReactNode;
+}) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
   const [artists, setArtists] = useState<PixivArtist[]>([]);
@@ -106,12 +114,8 @@ export function ArtistResults({ word, onArtist }: { word: string; onArtist: (art
           })}
         </ul>
       )}
-      <PixivStatus
-        loading={loading}
-        failed={failed || null}
-        retry={() => load(next)}
-        empty={done && !artists.length ? t("browse.empty") : null}
-      />
+      {done && !loading && !failed && !artists.length && empty}
+      <PixivStatus loading={loading} failed={failed || null} retry={() => load(next)} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { Users } from "kubai-icons-react/line";
 import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
@@ -6,7 +7,7 @@ import type { Subscription } from "../bindings/Subscription";
 import { usePixivDensity } from "./density";
 import { ArtistHeroCard, type ArtistWorkKind } from "./ArtistHeroCard";
 import { ArtistIndex } from "./ArtistIndex";
-import { PixivStatus } from "./Status";
+import { PixivEmpty, PixivStatus } from "./Status";
 import { PixivWall, type WallSection } from "./PixivWall";
 import type { Collecting } from "./useCollect";
 import { useArtistProfile } from "./useArtistProfile";
@@ -31,6 +32,7 @@ export function ArtistsView({
   onArtist,
   onHeroShown,
   onSettings,
+  onAddArtist,
 }: {
   safe: boolean;
   collecting: Collecting;
@@ -46,6 +48,8 @@ export function ArtistsView({
   onHeroShown?: (shown: boolean) => void;
   /** 改一位画师的收取范围（漫画、R-18）。 */
   onSettings?: (subscription: Subscription) => void;
+  /** 名录一位也没有时空状态里的“订阅画师”。 */
+  onAddArtist?: () => void;
 }) {
   const [innerKind, setInnerKind] = useState<ArtistWorkKind>("illust");
   const kind = artistKind ?? innerKind;
@@ -63,7 +67,13 @@ export function ArtistsView({
       directoryControl={directoryControl}
     />
   ) : (
-    <ArtistIndex control={directoryControl} view={directoryView} onOpenArtist={onArtist} onSettings={onSettings} />
+    <ArtistIndex
+      control={directoryControl}
+      view={directoryView}
+      onOpenArtist={onArtist}
+      onSettings={onSettings}
+      onAddArtist={onAddArtist}
+    />
   );
 }
 
@@ -161,13 +171,16 @@ function ArtistWorkWall({
         batching={collecting.batching}
         onNearEnd={state.more}
         header={header}
+        empty={
+          empty ? (
+            <PixivEmpty
+              icon={<Users size={24} strokeWidth={1.75} trigger="none" />}
+              title={t(feed.kind === "artist" && feed.manga ? "browse.emptyArtistManga" : "browse.emptyArtistIllust")}
+            />
+          ) : null
+        }
       />
-      <PixivStatus
-        loading={state.loading}
-        failed={state.error || null}
-        retry={state.retry}
-        empty={empty ? t("browse.empty") : null}
-      />
+      <PixivStatus loading={state.loading} failed={state.error || null} retry={state.retry} />
     </>
   );
 }

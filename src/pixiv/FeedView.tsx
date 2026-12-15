@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo } from "react";
+import { type ReactNode, useContext, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { Feed } from "../bindings/Feed";
@@ -18,6 +18,8 @@ type FeedViewProps = {
   onArtist?: (artist: Artist) => void;
   /** 我的收藏的“仅看未收”（#955）。拨开关不换墙：读到的页与滚动位置都留着。 */
   onlyUncollected?: boolean;
+  /** 读完了一件也没有（或“仅看未收”筛完了）时墙上说什么（`PixivEmpty`）。 */
+  empty: ReactNode;
 };
 
 /**
@@ -30,7 +32,7 @@ export function FeedView(props: FeedViewProps) {
   return <FeedWall key={JSON.stringify([props.feed, owner])} {...props} />;
 }
 
-function FeedWall({ feed, safe, collecting, onArtist, onlyUncollected = false }: FeedViewProps) {
+function FeedWall({ feed, safe, collecting, onArtist, onlyUncollected = false, empty: emptyState }: FeedViewProps) {
   const { t } = useTranslation("subscriptions");
   const owner = useContext(BrowseOwner);
   const state = usePixivFeed(feed, null, !!owner && safe);
@@ -65,6 +67,7 @@ function FeedWall({ feed, safe, collecting, onArtist, onlyUncollected = false }:
       status={{ loading: state.loading || filter.checking, failed: state.error, retry: state.retry, empty }}
       onNearEnd={active && filter.gateOpen ? state.more : undefined}
       onArtist={onArtist}
+      empty={emptyState}
       footer={
         paused && (
           <div className="pw-status" role="status">
