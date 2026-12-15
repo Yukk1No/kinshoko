@@ -17,14 +17,14 @@ import type { Device } from "../bindings/Device";
 import type { SettingChange } from "../bindings/SettingChange";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { ShortcutAction } from "../bindings/ShortcutAction";
-import type { TaggingStatus } from "../bindings/TaggingStatus";
+import type { TaggingSnapshot } from "../bindings/TaggingSnapshot";
 import type { UpdateProgress } from "../bindings/UpdateProgress";
 import type { UpdateChannel } from "../bindings/UpdateChannel";
 import type { UpdateStatus } from "../bindings/UpdateStatus";
 import { testPick } from "./plugins";
 
-/** 自动标签的当前状态，所有资料库合计（#414）。 */
-export function taggingStatus(): Promise<TaggingStatus> {
+/** 自动标签的当前状态，所有资料库合计（#414），连同这一轮的进度与最近一次结果（#175）。 */
+export function taggingStatus(): Promise<TaggingSnapshot> {
   return commands.tagging.taggingStatus();
 }
 
@@ -73,8 +73,8 @@ export function importModelPackage(path: string): Promise<ModelChoice> {
   return commands.tagging.taggingImportPackage({ path });
 }
 
-export function onTaggingStatus(handler: (status: TaggingStatus) => void): Promise<UnlistenFn> {
-  return onBackendEvent<TaggingStatus>("tagging-status", handler);
+export function onTaggingStatus(handler: (status: TaggingSnapshot) => void): Promise<UnlistenFn> {
+  return onBackendEvent<TaggingSnapshot>("tagging-status", handler);
 }
 
 /** 应用壳设置：开机自启与全局快捷键。 */
