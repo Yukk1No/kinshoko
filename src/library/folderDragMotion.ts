@@ -31,16 +31,25 @@ export async function moveAndSettle(
   from: Map<string, Place>,
   cleanup: () => void = () => {},
 ) {
+  // 等目录按新的顺序重画：挪动一答应，读屏的那一句、张数就会先变，放进折起的文件夹时它也先展开、多出几行，
+  // 那些都不算；挪的那一行自己换了上级、层级或在同级里的位置才算。
+  const before = placeOf(nav, folderId);
   const changed = new Promise<void>((done) => {
+    const finish = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      done();
+    };
     const observer = new MutationObserver(() => {
-      observer.disconnect();
-      done();
+      if (placeOf(nav, folderId) !== before) finish();
     });
-    observer.observe(nav, { childList: true, subtree: true });
-    setTimeout(() => {
-      observer.disconnect();
-      done();
-    }, 800);
+    observer.observe(nav, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-depth", "data-parent-folder"],
+    });
+    const timer = setTimeout(finish, 800);
   });
   try {
     await run();
@@ -81,6 +90,18 @@ export async function moveAndSettle(
         () => {},
       );
   }
+}
+
+/** 一行在树里的位置，不量屏幕：上级、层级与同级里的第几个。挪动生效后它一定变；行不见了（进了折起的文件夹）也算变。 */
+function placeOf(nav: Element, folderId: string): string {
+  const rows = [...nav.querySelectorAll<HTMLElement>("button[data-folder-id]")];
+  const me = rows.find((b) => b.dataset.folderId === folderId);
+  if (!me) return "gone";
+  const { depth = "", parentFolder = "" } = me.dataset;
+  const siblings = rows.filter(
+    (b) => (b.dataset.depth ?? "") === depth && (b.dataset.parentFolder ?? "") === parentFolder,
+  );
+  return `${parentFolder}/${depth}/${siblings.indexOf(me)}`;
 }
 
 /** 各行此刻在屏幕上的位置，给 {@link moveAndSettle} 用。 */

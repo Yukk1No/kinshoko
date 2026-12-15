@@ -46,8 +46,7 @@ describe("智能文件夹的一行", () => {
     // 选择器里的 :is(…) 带逗号，按整条规则找。
     const deeper = rules.filter((rule) => rule.includes("--ki-b: var(--ink-2)"));
     expect(deeper).toHaveLength(1);
-    expect(deeper[0]).toContain(".smart-folder-row:not([aria-current])");
-    expect(deeper[0]).toContain(".sidebar-name");
+    expect(deeper[0]).toContain(":is(.smart-folder-row, .sidebar-name):not([aria-current])");
     expect(
       declarations("li[data-branch] > .k-fluid-row .smart-folder-row .kubai-icon-folder-search").get("--ki-b"),
     ).toBe("currentColor");

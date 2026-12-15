@@ -24,7 +24,8 @@ import { moveAndSettle, placesNow } from "./folderDragMotion";
 import { keyMove, LAST, locate, placeAfter, type FolderMove, type MixedNode } from "./folderMove";
 import { FolderRow } from "./FolderRow";
 import { SidebarNameInput } from "./SidebarNameInput";
-import { branchIds, SmartFolderRow, useSmartFolderTree, useSmartRows } from "./smartFolderTree";
+import { branchIds, useSmartFolderTree, useSmartRows } from "./smartFolderTree";
+import { SmartFolderRow } from "./SmartFolderRow";
 import { keymapRegistry } from "../keymap/registry";
 
 export { LAST };
@@ -241,10 +242,16 @@ export function SidebarPane({
   };
 
   const count = (node: FolderNode) => (includeDescendants ? (descendantCounts?.[node.id] ?? node.count) : node.count);
-  const current = (target: BrowseScope) => (scopeSelected && same(scope, target) ? ("page" as const) : undefined);
+  // 改条件或新建智能文件夹时，选中留在被改的那一行或占位行上（smart.held），墙上看的范围不标。
+  const current = (target: BrowseScope) =>
+    scopeSelected && smart.held === undefined && same(scope, target) ? ("page" as const) : undefined;
   /** 选中的文件夹在这一支里（不含它自己）：沿路的文件夹图标带一点强调色，折起时也一样。 */
   const isCurrent = (node: MixedNode) =>
-    node.smart ? node.id === currentSmart : current({ kind: "folder", id: node.id }) !== undefined;
+    smart.held !== undefined
+      ? node.id === smart.held
+      : node.smart
+        ? node.id === currentSmart
+        : current({ kind: "folder", id: node.id }) !== undefined;
   const holdsCurrent = (node: MixedNode): boolean =>
     node.children.some((child) => isCurrent(child) || holdsCurrent(child));
 
@@ -330,7 +337,10 @@ export function SidebarPane({
                 current={current({ kind: "folder", id: node.id })}
                 count={count(node)}
                 drop={dropTarget === node.id}
-                onOpen={() => onScope({ kind: "folder", id: node.id })}
+                onOpen={() => {
+                  smart.leave();
+                  onScope({ kind: "folder", id: node.id });
+                }}
                 onRename={() => setRenaming(node.id)}
                 onFold={() => toggleFold(node.id)}
                 onMoveKey={(e) => folderMoveKey(node, e)}
@@ -345,6 +355,7 @@ export function SidebarPane({
                   onCreatingDone();
                   setCreatingUnder(node.id);
                 }}
+                onNewSmartFolder={smart.startNew && (() => smart.startNew?.({ folderId: node.id }))}
                 onMoveToTop={() => void run(moveFolder(libraryId, node.id, null, LAST))}
                 onDelete={() => removeFolder(node)}
               />
@@ -373,7 +384,10 @@ export function SidebarPane({
               className="sidebar-item k-row"
               aria-current={current({ kind: "unassigned" })}
               aria-label={t("folders.unassignedCount", { count: unassigned })}
-              onClick={() => onScope({ kind: "unassigned" })}
+              onClick={() => {
+                smart.leave();
+                onScope({ kind: "unassigned" });
+              }}
               data-kubai-trigger
             >
               <span className="k-row-icon" aria-hidden="true">

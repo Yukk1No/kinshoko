@@ -89,6 +89,8 @@ type Props = {
   onError: (error: unknown) => void;
   /** 精确查找开关前面的东西（#607）：顶栏放张数与标签分组。 */
   extras?: ReactNode;
+  /** 条件前面只读的一段：打开智能文件夹时它保存的条件（Item #176），不算进查找条件。 */
+  lead?: ReactNode;
 };
 
 /**
@@ -110,6 +112,7 @@ export const SearchBox = memo(function SearchBox({
   onError,
   workspace = false,
   extras,
+  lead,
 }: Props) {
   const { t } = useTranslation("search");
   const uiLang = useUiLang();
@@ -148,10 +151,10 @@ export const SearchBox = memo(function SearchBox({
     if (summaryAt(input.conditions.length - shown) >= 0) shown = chipsThatFit(root.current, SUMMARY_WIDTH);
     setFit(shown);
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在条件、条件树、来源标记、附加区或界面语言变化时量一次宽度
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在条件、条件树、来源标记、两头的附加区或界面语言变化时量一次宽度
   useLayoutEffect(() => {
     measure.current();
-  }, [input.conditions, tree, showSource, extras, uiLang]);
+  }, [input.conditions, tree, showSource, extras, lead, uiLang]);
   useLayoutEffect(() => {
     if (!root.current) return;
     const observer = new ResizeObserver(() => measure.current());
@@ -375,6 +378,7 @@ export const SearchBox = memo(function SearchBox({
   return (
     <div className="search" ref={root} data-summary={more ? true : undefined}>
       <Search className="search-icon" size={16} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+      {lead}
       <ul className="search-chips" aria-label={t("conditions")}>
         {hiddenCount > 0 && (
           <li className="search-more">

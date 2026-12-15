@@ -1,7 +1,11 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderSearch } from "kubai-icons-react/line";
 import { Menu, MenuItem, MenuPopup, MenuSubmenu } from "../ui/Menu";
+import { Name } from "../ui/Name";
+import { Tip } from "../ui/Tip";
+import type { SmartFolder } from "../bindings/SmartFolder";
+import { SmartFolderQuery } from "../library/SmartFolderQuery";
 import type { SmartFolderTopbar } from "./useSmartFolders";
 
 type SmartFolders = SmartFolderTopbar;
@@ -18,6 +22,7 @@ export function ResultCountMenu({ save, children }: { save: SmartFolders["save"]
   // 菜单还开着，会把焦点拉回高亮的那一行，所以等它开始收起；从图库列表（子菜单）里挑的再等一帧，子菜单
   // 那一帧还开着。收起时不把焦点交回张数（名字框失焦就算放弃）；没选就关上时照常交回。
   const chosen = useRef<string | null>(null);
+  const [open, setOpen] = useState(false);
   const latest = useRef(save);
   latest.current = save;
   if (!save || save.targets.length === 0) return children;
@@ -28,8 +33,9 @@ export function ResultCountMenu({ save, children }: { save: SmartFolders["save"]
     <span className="result-count-wrap">
       <Menu.Root
         modal={false}
-        onOpenChange={(open) => {
-          if (open) chosen.current = null;
+        onOpenChange={(opening) => {
+          setOpen(opening);
+          if (opening) chosen.current = null;
           else if (chosen.current) {
             const libraryId = chosen.current;
             const start = () => latest.current?.saveAs(libraryId);
@@ -38,7 +44,10 @@ export function ResultCountMenu({ save, children }: { save: SmartFolders["save"]
           }
         }}
       >
-        <Menu.Trigger className="result-count-menu" aria-label={label} data-kubai-trigger />
+        {/* 张数前常驻的小图标表示“能存”：悬停时照 Kubai 的动作变形，菜单开着时停在变形后的样子。 */}
+        <Menu.Trigger className="result-count-menu" aria-label={label} data-kubai-trigger>
+          <FolderSearch size={12} trigger="parent" hover={open || undefined} strokeWidth={2} />
+        </Menu.Trigger>
         <MenuPopup width={220} align="end" label={label} finalFocus={keepFocus}>
           {save.here ? (
             <MenuItem icon={icon} onClick={() => (chosen.current = save.here!.libraryId)}>
@@ -60,12 +69,62 @@ export function ResultCountMenu({ save, children }: { save: SmartFolders["save"]
   );
 }
 
-/** 编辑智能文件夹的条件时，查找框旁的“保存”“取消”。 */
-export function SmartFolderEditBar({ editing }: { editing: SmartFolders["editing"] }) {
+/**
+ * 打开智能文件夹时查找框最前面的只读条件条（Item #176 P0-2，Q114：条件不放进查找框）：放大镜图标加浅色条件块，
+ * 不能删、不算进查找条件；放不下时省略，悬停看全部条件，点它开始编辑条件。
+ */
+export function SmartFolderLead({
+  folder,
+  libraryId,
+  safe,
+  onEdit,
+}: {
+  folder: SmartFolder;
+  libraryId: string;
+  safe: boolean;
+  onEdit: () => void;
+}) {
   const { t } = useTranslation("workspace");
+  return (
+    <Tip label={<SmartFolderQuery query={folder.query} libraryId={libraryId} safe={safe} />} side="bottom">
+      <button
+        type="button"
+        className="search-lead"
+        aria-label={t("smartFolders.editing", { name: folder.name })}
+        onClick={onEdit}
+        data-kubai-trigger
+      >
+        <FolderSearch size={14} trigger="parent" strokeWidth={1.75} />
+        <SmartFolderQuery query={folder.query} libraryId={libraryId} safe={safe} />
+      </button>
+    </Tip>
+  );
+}
+
+/**
+ * 改智能文件夹的条件或新建时，查找框旁的一组：先是只读的名字（FolderSearch 加名字，长名省略、悬停看全名），
+ * 再是“取消”“保存”。新建时名字写“新的智能文件夹”，没有条件时“保存”不能点。
+ */
+export function SmartFolderEditBar({ editing }: { editing: SmartFolders["editing"] }) {
+  const { t } = useTranslation(["workspace", "library"]);
   if (!editing) return null;
   return (
-    <div className="smart-folder-edit" role="group" aria-label={t("smartFolders.editing", { name: editing.name })}>
+    <div
+      className="smart-folder-edit"
+      role="group"
+      aria-label={editing.isNew ? t("library:smartFolders.new") : t("smartFolders.editing", { name: editing.name })}
+    >
+      <span className="smart-folder-edit-name">
+        <FolderSearch size={14} trigger="none" strokeWidth={1.75} />
+        {/* “新的智能文件夹”是程序的文字，不截断；画师起的名字放不下时省略。 */}
+        {editing.isNew ? (
+          <span className="k-label">{t("library:smartFolders.placeholder")}</span>
+        ) : (
+          <Name className="k-label" side="bottom">
+            {editing.name}
+          </Name>
+        )}
+      </span>
       <button type="button" className="k-btn is-sm" onClick={editing.cancel}>
         {t("smartFolders.cancel")}
       </button>

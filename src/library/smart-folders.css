@@ -19,7 +19,7 @@
 }
 
 /* 放大镜比文件夹的线框深一档（--ink-2），一眼和普通文件夹分开；选中与所在分支时随整个图标变色。 */
-.sidebar-slot :is(.smart-folder-row:not([aria-current]), .sidebar-name) .kubai-icon-folder-search {
+.sidebar-slot :is(.smart-folder-row, .sidebar-name):not([aria-current]) .kubai-icon-folder-search {
   --ki-b: var(--ink-2);
 }
 
@@ -27,12 +27,49 @@ li[data-branch] > .k-fluid-row .smart-folder-row .kubai-icon-folder-search {
   --ki-b: currentColor;
 }
 
-/* 查找框尾部的张数兼作“存为智能文件夹”的菜单：样子不变。张数是状态播报，不放进按钮里，
-   按钮垫在它下面，张数不接指针，点它就点到按钮；指针移上去时像图标按钮那样有底色。 */
+/* 编辑中（改条件的那一行、新建的占位行）：选中的短条换成虚线，名字后面紧跟一支小铅笔，张数照旧靠右。 */
+:is(.smart-folder-row, .smart-folder-placeholder)[data-editing][aria-current]::after {
+  background: repeating-linear-gradient(to bottom, var(--accent) 0 2px, transparent 2px 4px);
+}
+
+[data-editing] > .sidebar-label {
+  flex: 0 1 auto;
+}
+
+.smart-folder-editing-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin-right: auto;
+  color: var(--accent-strong);
+}
+
+/* 占位行不是按钮：样子照选中的行，图标随选中变色（名字框那条规则把图标压回了 --ink-3）。 */
+.smart-folder-placeholder > .k-row-icon {
+  color: var(--accent-strong);
+}
+
+/* 查找框尾部的张数兼作“存为智能文件夹”的菜单。张数是状态播报，不放进按钮里，按钮垫在它下面，
+   张数不接指针，点它就点到按钮；指针移上去时像图标按钮那样有底色。能存时张数前常驻一个 12 px 的
+   FolderSearch（在按钮里，左边留出它的位置），悬停与菜单开着时深一档并变形。 */
 .search-extras .result-count-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
+  padding-left: 14px;
+}
+
+.search-extras .result-count-menu > svg {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  translate: 0 -50%;
+  color: var(--ink-3);
+  transition: color var(--t-fast);
+}
+
+.search-extras .result-count-menu:is(:hover, [data-popup-open]) > svg {
+  color: var(--ink-2);
 }
 
 .search-extras .result-count-wrap > .result-count {
@@ -59,12 +96,27 @@ li[data-branch] > .k-fluid-row .smart-folder-row .kubai-icon-folder-search {
   color: var(--ink);
 }
 
-/* 编辑条件时查找框旁的“取消”“保存”。 */
+/* 改条件或新建时查找框旁的一组：只读的名字（长名省略，悬停看全名），再是“取消”“保存”。 */
 .smart-folder-edit {
   display: flex;
   flex: none;
   align-items: center;
   gap: 6px;
+}
+
+.smart-folder-edit-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 160px;
+  margin-right: 2px;
+  color: var(--ink-2);
+}
+
+.smart-folder-edit-name > svg {
+  flex: none;
+  color: var(--ink-3);
 }
 
 /* 名字上的悬停提示列出保存的条件：每个条件一行，排除的“不要”与后面的项隔开一点。 */
@@ -111,4 +163,59 @@ li[data-branch] > .k-fluid-row .smart-folder-row .kubai-icon-folder-search {
 .eagle-report-position {
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
+}
+
+/* 打开智能文件夹时查找框最前面的只读条件条（Q114：条件不放进查找框）：放大镜图标加浅色、不能删的条件块。
+   最多占查找框的四成，放不下的条件块在末尾省略，悬停看全部；点它编辑条件。 */
+.search-lead {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 40%;
+  height: 28px;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--t-fast),
+    color var(--t-fast);
+}
+
+.search-lead:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.search-lead > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.search-lead > .smart-folder-query {
+  display: block;
+  min-width: 0;
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.search-lead > .smart-folder-query > span {
+  display: inline-block;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  line-height: 22px;
+  vertical-align: middle;
+}
+
+.search-lead > .smart-folder-query > span + span {
+  margin-left: 4px;
 }

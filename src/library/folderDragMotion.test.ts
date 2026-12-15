@@ -1,0 +1,84 @@
+// 挪完的落定动画（#636，Item #176 P2-3）：等目录真的换了顺序再量新位置，挪过去的那一行从旧位置滑过来。
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { waitFor } from "@testing-library/react";
+import { animations, setMedia } from "../test/platform";
+import { moveAndSettle, placesNow } from "./folderDragMotion";
+
+/** 侧栏的样子：每一行是 `.k-fluid-row > button[data-folder-id]`，第几行就在第几个 30 px；末尾是读屏播报。 */
+function sidebar(ids: string[]) {
+  const nav = document.createElement("nav");
+  const list = document.createElement("ul");
+  for (const id of ids) {
+    const row = document.createElement("div");
+    row.className = "k-fluid-row";
+    const button = document.createElement("button");
+    button.dataset.folderId = id;
+    row.append(button);
+    list.append(row);
+  }
+  const status = document.createElement("div");
+  status.setAttribute("role", "status");
+  nav.append(list, status);
+  document.body.append(nav);
+  return { nav, list, status };
+}
+
+/** 一行上那段动画的起始位移。 */
+const startOf = (el: Element) => (animations(el)[0]?.effect.getKeyframes() as Keyframe[] | undefined)?.[0]?.transform;
+
+const rowOf = (nav: Element, id: string) =>
+  nav.querySelector(`button[data-folder-id="${id}"]`)?.closest(".k-fluid-row") as HTMLElement;
+
+beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const rows = [...(this.parentElement?.children ?? [])];
+    const top = this.classList.contains("k-fluid-row") ? rows.indexOf(this) * 30 : 0;
+    return { top, left: 0, width: 200, height: 30, right: 200, bottom: top + 30, x: 0, y: top } as DOMRect;
+  });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
+  setMedia("(prefers-reduced-motion: reduce)", false);
+});
+
+/** 和真的一样：挪动先答应，读屏的那一句先写上，目录过一会儿才按新顺序重画。 */
+function moveLater(nav: HTMLElement, list: HTMLElement, status: HTMLElement) {
+  return async () => {
+    await Promise.resolve();
+    status.textContent = "甲移到了顶层的第 2 个";
+    setTimeout(() => list.append(rowOf(nav, "a")), 20);
+  };
+}
+
+it("Alt + 方向键挪完：读屏的那一句先到也不算重画，等行换了位置再从旧位置滑过去", async () => {
+  const { nav, list, status } = sidebar(["a", "b", "c"]);
+  await moveAndSettle(nav, "a", moveLater(nav, list, status), placesNow(nav));
+  const moved = animations(rowOf(nav, "a"));
+  expect(moved).toHaveLength(1);
+  expect(startOf(rowOf(nav, "a"))).toBe("translate(0px, -60px) scale(1)");
+  expect(startOf(rowOf(nav, "b"))).toBe("translate(0px, 30px) scale(1)");
+});
+
+it("放进折起的文件夹时它先展开、多出几行：那不算挪好，等挪的那一行自己换了位置", async () => {
+  const { nav, list, status } = sidebar(["a", "b", "c"]);
+  const run = async () => {
+    await Promise.resolve();
+    status.textContent = "甲移到了乙里的第 1 个";
+    setTimeout(() => {
+      const unfolded = sidebar(["x"]).list.firstElementChild as HTMLElement;
+      list.append(unfolded);
+    }, 5);
+    setTimeout(() => list.append(rowOf(nav, "a")), 120);
+  };
+  await moveAndSettle(nav, "a", run, placesNow(nav));
+  expect(startOf(rowOf(nav, "a"))).toBe("translate(0px, -90px) scale(1)");
+});
+
+it("减弱动效时直接到新位置，焦点照样落在挪过去的那一行", async () => {
+  setMedia("(prefers-reduced-motion: reduce)", true);
+  const { nav, list, status } = sidebar(["a", "b", "c"]);
+  await moveAndSettle(nav, "a", moveLater(nav, list, status), placesNow(nav));
+  expect(animations(rowOf(nav, "a"))).toEqual([]);
+  await waitFor(() => expect(document.activeElement).toBe(nav.querySelector('[data-folder-id="a"]')));
+});

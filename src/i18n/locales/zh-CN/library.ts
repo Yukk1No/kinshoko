@@ -132,6 +132,14 @@ export default {
     deleted: "已删除智能文件夹",
     /** 行尾提醒图标的悬停提示：条件里有标签或文件夹已不在。 */
     broken: "有条件用到的标签或文件夹已不在",
+    /** 挪动后张数变了的轻提示（Item #176）：只说去了哪里和前后张数，带“撤销”。 */
+    movedInto: "已移到「{{target}}」",
+    movedTop: "已移到顶层",
+    movedCount: "{{name}}：{{before, number}} → {{after, number}} 张",
+    /** 右键菜单：在这个文件夹或智能文件夹下面新建。 */
+    new: "新建智能文件夹",
+    /** 新建时侧栏里先占住位置的那一行，与查找框旁的名字。 */
+    placeholder: "新的智能文件夹",
   },
   /**
    * 从 Eagle 迁入的智能文件夹里没照原样转换的条件（docs/design/smart-folders.md 第 7 节）：
