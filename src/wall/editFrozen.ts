@@ -131,6 +131,7 @@ export async function editFrozen(
             onClick: () => {
               if (restoring) return;
               restoring = true;
+              o.onUndo?.();
               void consumeSelection(
                 handle,
                 safe,

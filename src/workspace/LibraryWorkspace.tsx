@@ -13,6 +13,7 @@ import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
 import { scopeKey, Wall, type WallHandle, type BrowserCard } from "../wall/Wall";
+import { useWallExit } from "../wall/exit";
 import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
 import { FrozenContext } from "./frozenConsumers";
 import { useActionGate, useWallChoice, useCurrentChoice } from "./useWallChoice";
@@ -150,9 +151,7 @@ export function LibraryWorkspace({
     viewerPosition.current =
       viewingIndex < 0 ? undefined : { index: viewingIndex, total: Math.max(resultCount ?? 0, loaded) };
 
-  // 视角一变就在这次渲染里推进重读序号（#183）：图片墙的重新浏览与视角变化在同一次提交里、
-  // 先于这里的状态与侧栏刷新发出。后端让这些查询排队用同一组资源，浏览排在后面要多等上百毫秒。
-  // 旧视角还在路上的浏览由图片墙按视角作废。
+  // 视角变化时同步推进重读序号（#183），让图片墙重读先于其他刷新发出。
   const [reloadedFor, setReloadedFor] = useState(safe);
   if (reloadedFor !== safe) {
     setReloadedFor(safe);
@@ -266,6 +265,8 @@ export function LibraryWorkspace({
   });
 
   // 图片墙的右键菜单与卡片快捷键（#102）。
+  const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`;
+  const wallExit = useWallExit({ host, wall, lensKey: `${wallViewKey}/${section}`, safe, viewerOpen, hidden });
   const {
     actions: wallActions,
     frozenActions,
@@ -284,6 +285,7 @@ export function LibraryWorkspace({
     onInspect: (card) => openSources(card as WorkspaceCard),
     onChanged: () => invalidate({ kind: "contentEdited" }),
     removeCards,
+    onUndo: wallExit.cancelAll,
     onClearSelection: clearCurrentSelection,
     importFrom: (source) => importControl.current?.[source](),
     importClipboard: async () => {
@@ -360,7 +362,7 @@ export function LibraryWorkspace({
                 }}
                 onTotalChange={setResultCount}
                 onError={onError}
-                key={`${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`}
+                key={wallViewKey}
                 stackSets={stacking.on}
                 workspaceScope={workspaceScope}
                 onInspectSources={openSources}
@@ -410,6 +412,8 @@ export function LibraryWorkspace({
                   } else actions.edit(cards, [{ kind: "delete" }], true);
                 }}
                 onPaste={wallActions.importClipboard}
+                onRemoving={wallExit.onRemoving}
+                onPutBack={wallExit.cancel}
                 emptyAction={(empty) => (
                   <WallEmptyAction
                     searching={empty}
@@ -420,8 +424,8 @@ export function LibraryWorkspace({
                   />
                 )}
               />
-              {/* 图片墙右下角：打标图标（#144）在图片大小浮岛（#102 方案 C3，与 Ctrl+滚轮缩放成对）的左边。
-              选了两张及以上时底部升起多选悬浮栏（#98，#180），右下角收成圆形按钮让位；查看器打开时悬浮栏隐藏。 */}
+              <div className="wall-exit-layer" ref={wallExit.layerRef} aria-hidden="true" />
+              {/* 右下角打标图标与图片大小浮岛、多选悬浮栏；查看器打开时悬浮栏隐藏。 */}
               <WallFloats
                 inspectorElement={inspectorFloating ? inspector.inspectorElement : null}
                 tagging={(collapsed) => <TaggingActivity slot="wall" collapsed={collapsed} />}
@@ -451,6 +455,7 @@ export function LibraryWorkspace({
                   selectedCards,
                   wallActions: choice.projection ? frozenActions : wallActions,
                   removeCards,
+                  onUndo: wallExit.cancelAll,
                 })}
               />
               <LibraryViewer

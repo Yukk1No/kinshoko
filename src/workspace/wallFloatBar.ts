@@ -26,6 +26,7 @@ export function wallFloatBar({
   selectedCards,
   wallActions,
   removeCards,
+  onUndo,
 }: {
   frozen?: SelectionSummary;
   inspected: Inspector["inspected"];
@@ -42,6 +43,7 @@ export function wallFloatBar({
   selectedCards: Inspector["selectedCards"];
   /** 先把卡片从墙上移走（#290、#181）。 */
   removeCards: RemoveCards;
+  onUndo?: () => void;
   wallActions: WallMenuActions;
 }): ComponentProps<typeof WallFloats>["bar"] {
   if (frozen && !hidden && !viewerOpen && !inspected && frozen.count > 1) {
@@ -71,6 +73,7 @@ export function wallFloatBar({
             scope,
             ids: panelIds,
             removeSelected: (intent) => (gone) => removeLeaving(selectedCards, gone, intent, removeCards),
+            onUndo,
             selectionIsCurrent,
             onClear,
             reloadKey,

@@ -68,6 +68,8 @@ export type WallActionsOptions = {
   onChanged: () => void;
   /** 先把卡片从墙上移走（#290），说明为什么离开（#181）；返回结束函数，后端做完后带上没做成的卡片调用（全部做成时为空）。 */
   removeCards?: RemoveCards;
+  /** 画师点击轻提示里的“撤销”时立即通知，供离场演出层立刻中止正在播放的副本。 */
+  onUndo?: () => void;
   onClearSelection: (completed?: ReadonlySet<string>) => void;
   onError: (message: string) => void;
   /** 成功的轻提示（例如“已复制图片”）。 */
@@ -246,7 +248,10 @@ export function useWallActions(o: WallActionsOptions): {
               tone: "success",
               action: {
                 label: i18n.t("wall:notice.undo"),
-                onClick: () => actions.edit(succeeded, [{ kind: "restore" }], false),
+                onClick: () => {
+                  options.current.onUndo?.();
+                  actions.edit(succeeded, [{ kind: "restore" }], false);
+                },
               },
             });
           }

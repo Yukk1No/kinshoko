@@ -84,6 +84,7 @@ export function Wall({
   reveal = null,
   onRevealed,
   onRemoving,
+  onPutBack,
 }: WallProps) {
   const viewerOpen = !!viewer;
   const searching = conditions.conditions.length > 0;
@@ -157,6 +158,8 @@ export function Wall({
   const lastOpened = useRef<string | null>(null);
   const removing = useRef(onRemoving);
   removing.current = onRemoving;
+  const puttingBack = useRef(onPutBack);
+  puttingBack.current = onPutBack;
   const order = useCallback(() => shownRef.current.map((card) => card.id), []);
 
   const { succeeding } = useWallHandle({
@@ -173,6 +176,7 @@ export function Wall({
     setStacked,
     order,
     onRemoving: removing,
+    onPutBack: puttingBack,
   });
 
   const uiScale = useUiScale();

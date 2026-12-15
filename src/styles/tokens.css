@@ -152,6 +152,30 @@
   --t-toast: 400ms; /* 轻提示叠放与展开时的位移 */
   --t-splash: 360ms; /* 启动画面退场时标志与文字淡出 */
   --t-splash-hold: 250ms; /* 启动画面退场前标志多停的一会儿 */
+  --t-exit-settle: 520ms; /* 图片墙贴纸撕起离场后的空位弹簧收拢 */
+  --spring-exit-settle: linear(
+    0,
+    0.3268 5%,
+    0.5902 10%,
+    0.7825 15%,
+    0.9106 20%,
+    0.9877 25%,
+    1.0278 30%,
+    1.0436 35%,
+    1.0448 40%,
+    1.0387 45%,
+    1.0299 50%,
+    1.021 55%,
+    1.0134 60%,
+    1.0077 65%,
+    1.0037 70%,
+    1.0011 75%,
+    0.9997 80%,
+    0.999 85%,
+    0.9988 90%,
+    0.9989 95%,
+    1
+  );
 
   /* 档位与层级的说明见 design/ui-system/scales.md。 */
   /* 控件高度：按钮、图标按钮、输入框、下拉、分段项、dock 项、图标轨按钮只取这四档 */
@@ -207,6 +231,7 @@
     --t-toast: 0ms;
     --t-splash: 0ms;
     --t-splash-hold: 0ms;
+    --t-exit-settle: 0ms;
   }
 }
 /* The one global switch for reduced motion, for rules that hardcode a duration: animations jump to their end state in one frame and
