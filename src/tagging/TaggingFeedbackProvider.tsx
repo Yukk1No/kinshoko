@@ -63,10 +63,17 @@ export function useTaggingFeedback(slot?: TaggingSlot): (TaggingFeedback & { act
   return { ...value, active: slot === undefined || value.slot === null || value.slot === slot };
 }
 
-/** 这一页的圆钮现在要不要显示；没有 Provider 时为假（不放额外的浮件）。 */
-export function useTaggingButtonShown(): { shown: boolean; needsAction: boolean } {
+/**
+ * 圆钮现在要不要显示；没有 Provider 时都为假（不放额外的浮件）。`solo`：没有图库或没登录的空页上
+ * 单独放一个——只在真有活动或要画师处理时，单纯加载模型、没有待办时不放。
+ */
+export function useTaggingButtonShown(): { shown: boolean; needsAction: boolean; solo: boolean } {
   const view = use(Context)?.view ?? null;
-  return { shown: view !== null, needsAction: view?.needsAction ?? false };
+  return {
+    shown: view !== null,
+    needsAction: view?.needsAction ?? false,
+    solo: view !== null && !view.loading,
+  };
 }
 
 const ACTIONS: Record<Exclude<TaggingAct, "settings">, () => Promise<void>> = {

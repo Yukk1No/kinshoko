@@ -12,6 +12,9 @@ import { type DensityControl, PixivDensityContext } from "./density";
 import { PixivHome } from "./PixivHome";
 import type { InspectorControl } from "./PixivInspector";
 import { useSubscriptions } from "./useSubscriptions";
+import { TaggingActivity } from "../tagging/TaggingActivity";
+import { useTaggingButtonShown } from "../tagging/TaggingFeedbackProvider";
+import { PixivNoticeAnchor } from "./PixivNoticeAnchor";
 
 /**
  * 订阅页的主区（#461 第 8 步）：登录着（含登录失效，检查暂停时仍能逛）就是应用内 pixiv 浏览；没登录时只有
@@ -51,6 +54,8 @@ export function SubscriptionsMain({
 
   // 新图数沿用现有规则：打开订阅时标为已看；开着这一页时后台又收了新图，也当场标掉。
   const unseen = signedIn && status.newCount > 0;
+  // 没登录时没有 Dock：打标圆钮真有活动或要处理时单独放在右下角（#175），通知停在它上面。
+  const tagging = useTaggingButtonShown().solo;
   useEffect(() => {
     if (!unseen) return;
     // 忽略失败：没标上时入口上的数还在，下次再标。
@@ -81,7 +86,19 @@ export function SubscriptionsMain({
           frame={frame}
         />
       ) : (
-        frame(<SubscriptionsEmpty signingIn={status.signingIn} actions={actions} setFirstRun={setFirstRun} />)
+        frame(
+          <>
+            <SubscriptionsEmpty signingIn={status.signingIn} actions={actions} setFirstRun={setFirstRun} />
+            {tagging && (
+              <>
+                <div className="pw-tagging">
+                  <TaggingActivity slot="subscriptions" />
+                </div>
+                <PixivNoticeAnchor compass={null} active={!leaving} />
+              </>
+            )}
+          </>,
+        )
       )}
       <FirstRunDialog
         open={firstRun}

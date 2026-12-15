@@ -185,6 +185,8 @@ export type TaggingButtonView = {
   ring: RingView;
   /** 要画师处理（需要下载、出错、不可用、有图没有完成）：多选收起时不能缩成小圆点。 */
   needsAction: boolean;
+  /** 只是在加载、校验模型，还没有这一轮：空页上不单独放圆钮。 */
+  loading: boolean;
   /** 有图没有完成，右键可以查看与忽略。 */
   unfinished: boolean;
 };
@@ -307,6 +309,7 @@ export function taggingButtonView(
           : "busy",
     ring,
     needsAction: stopped || settled,
+    loading: (status.state === "starting" || status.state === "preparing") && !status.feedback?.wave,
     unfinished: settled && unfinished,
   };
 }

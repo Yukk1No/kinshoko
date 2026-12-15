@@ -18,6 +18,10 @@
 .wall-host:has(> .k-wall-corner[data-collapsed]) > .wall:has(> .wall-canvas) {
   padding-bottom: 76px;
 }
+/* 没有图库的空页上单独的打标圆钮（#175）：表单底下多留它的高度，滚到底时不被盖住。 */
+.wall-host:has(> .k-wall-corner) > .library-start-content {
+  padding-bottom: calc(20px + 40px + 12px);
+}
 /* 多选时要画师处理的打标圆钮放不下、单独升到悬浮栏上方（#175）：右边与那一组对齐，底边在悬浮栏上方 8 px，
    墙尾再多留它的高度。 */
 .k-wall-raised {
