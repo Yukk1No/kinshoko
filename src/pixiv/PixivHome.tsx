@@ -29,6 +29,7 @@ import { SubscriptionsContext, type Subscriptions, useSubscriptions } from "./us
 import { ArtistResults } from "./Search";
 import { CollectPrompts } from "./WallView";
 import { CompassDock } from "./compass/CompassDock";
+import { usePlaceEmpty } from "./placeEmpty";
 import { CompassTop } from "./compass/CompassTop";
 import type { CompassAccount, CompassDensity } from "./compass/types";
 import { SubscriptionCanvasFrame } from "./SubscriptionCanvasFrame";
@@ -289,6 +290,19 @@ function HomeCanvas({
     onPickLibrary: pickLibrary,
     onCreateLibrary: createLibraryFor,
   };
+  const empty = usePlaceEmpty({
+    results,
+    onClearSearch: clearResults,
+    onFindArtists: () => {
+      setKind("artists");
+      setText("");
+      setSearching(true);
+    },
+    visibility,
+    onlyUncollected,
+    onShowAllBookmarks: () => setOnlyUncollected(false),
+  });
+
   const artistControls = {
     current: artist,
     kind: artistKind,
@@ -342,7 +356,13 @@ function HomeCanvas({
               inert={home !== key}
             >
               <WallActiveContext value={home === key}>
-                <FeedView feed={FEEDS[key]} safe={safe} collecting={collecting} onArtist={viewArtist} />
+                <FeedView
+                  feed={FEEDS[key]}
+                  safe={safe}
+                  collecting={collecting}
+                  onArtist={viewArtist}
+                  empty={empty[key]}
+                />
               </WallActiveContext>
             </PageSurface>
           ),
@@ -355,9 +375,10 @@ function HomeCanvas({
               safe={safe}
               collecting={collecting}
               onArtist={viewArtist}
+              empty={empty.results}
             />
           ) : (
-            <ArtistResults key={results.word} word={results.word} onArtist={viewArtist} />
+            <ArtistResults key={results.word} word={results.word} onArtist={viewArtist} empty={empty.results} />
           )}
         </PageSurface>
       )}
@@ -369,6 +390,7 @@ function HomeCanvas({
             safe={safe}
             collecting={collecting}
             onArtist={viewArtist}
+            empty={empty.ranking}
           />
         </PageSurface>
       )}
@@ -380,6 +402,7 @@ function HomeCanvas({
             collecting={collecting}
             onArtist={viewArtist}
             onlyUncollected={onlyUncollected}
+            empty={empty.bookmarks}
           />
         </PageSurface>
       )}

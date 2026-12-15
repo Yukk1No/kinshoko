@@ -43,7 +43,14 @@ import type {
 export const PLACES: readonly CompassPlace[] = ["following", "recommended", "ranking", "bookmarks", "artists"];
 const SEARCH_OPEN_KEYS = ["subscriptionSearch.open"] as const;
 const ICON = { size: 18, strokeWidth: 1.75, trigger: "parent" } as const;
-const PLACE_ICON = { following: Sparkles, recommended: Compass, ranking: Trophy, bookmarks: Heart, artists: Users };
+/** Dock 上各去处的图标；这一处读完了一件也没有时，空状态用同一个图标。 */
+export const PLACE_ICON = {
+  following: Sparkles,
+  recommended: Compass,
+  ranking: Trophy,
+  bookmarks: Heart,
+  artists: Users,
+};
 /** 再点当前去处弹出菜单的去处；画师去处再点是速切托盘。 */
 const PLACE_MENU = new Set<CompassPlace>(["ranking", "bookmarks"]);
 /**

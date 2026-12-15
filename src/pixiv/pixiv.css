@@ -469,6 +469,12 @@
   flex: none;
 }
 
+/* 读完了一件也没有：墙里换成整页空状态（PixivEmpty），在墙头（画师名片）下面余下的高度里居中。 */
+.pw-wall:has(> .pw-empty-page) {
+  display: flex;
+  flex-direction: column;
+}
+
 /* ---- 画师名单（#461 第 4 步）：和墙上一列一样宽的格子，纸面上的卡。 ---- */
 .pw-artists {
   display: grid;

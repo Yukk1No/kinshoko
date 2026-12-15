@@ -15,7 +15,7 @@ export type WallStatus = {
   /** 读页失败的原因。 */
   failed: unknown;
   retry: () => void;
-  /** 都读完了，一张也没有。 */
+  /** 都读完了，一张也没有：墙换成 `empty`。 */
   empty: boolean;
 };
 
@@ -32,6 +32,7 @@ export function WallView({
   onNearEnd,
   onArtist,
   footer,
+  empty,
 }: {
   sections: WallSection[];
   interaction?: FeedInteraction;
@@ -43,13 +44,14 @@ export function WallView({
   onArtist?: (artist: Artist) => void;
   /** 读取状态下面再放的一行（“仅看未收”读满一轮时的“继续加载”）。 */
   footer?: ReactNode;
+  /** 这一处读完了一件也没有时说什么（`PixivEmpty`）。 */
+  empty: ReactNode;
 }) {
-  const { t } = useTranslation("subscriptions");
   const density = usePixivDensity();
   const allWorks = useMemo(() => sections.flatMap((s) => s.works), [sections]);
   const learn = useFeedbackContext()?.learn;
   useEffect(() => learn?.(allWorks.map((w) => [w.artist.userId, w.followed])), [allWorks, learn]);
-  const { loading, failed, retry, empty } = status;
+  const { loading, failed, retry } = status;
   return (
     <>
       <PixivWall
@@ -64,8 +66,9 @@ export function WallView({
         batching={collecting.batching}
         onNearEnd={onNearEnd}
         onArtist={onArtist}
+        empty={status.empty ? empty : null}
       />
-      <PixivStatus loading={loading} failed={failed || null} retry={retry} empty={empty ? t("browse.empty") : null} />
+      <PixivStatus loading={loading} failed={failed || null} retry={retry} />
       {footer}
     </>
   );
