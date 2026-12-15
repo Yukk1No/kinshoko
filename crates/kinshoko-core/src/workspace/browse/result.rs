@@ -42,6 +42,7 @@ impl BrowseRow {
 /// The order and source decisions are shared by every page. DTOs are created
 /// only for the requested window (or for an explicit whole-result selection).
 pub(in crate::workspace) struct BrowseResult {
+    separate_copies: bool,
     facts: SelectionFacts,
     snapshot: Arc<Snapshot>,
     providers: Vec<ProviderMatch>,
@@ -60,6 +61,7 @@ impl BrowseResult {
         let facts = SelectionFacts::new(&snapshot, &rows);
         let images = facts.images;
         Self {
+            separate_copies: false,
             facts,
             snapshot,
             providers,
@@ -68,6 +70,40 @@ impl BrowseResult {
             positions: Default::default(),
             duplicates: None,
         }
+    }
+    pub(super) fn trash(
+        snapshot: Arc<Snapshot>,
+        providers: Vec<ProviderMatch>,
+        rows: Vec<BrowseRow>,
+    ) -> Self {
+        Self {
+            separate_copies: true,
+            ..Self::new(snapshot, providers, rows)
+        }
+    }
+    pub(in crate::workspace) fn row_id(&self, lib: &str, image: &ProviderImage) -> String {
+        if self.separate_copies {
+            copy_id(lib, image)
+        } else {
+            image.sha256.clone()
+        }
+    }
+    fn position(&self, id: &str) -> Option<&(usize, usize)> {
+        let positions = self.source_positions();
+        self.snapshot
+            .by_sha256()
+            .get(byte_id(id))?
+            .iter()
+            .find_map(|&(p, i)| {
+                let provider = &self.snapshot.providers[p];
+                let position = positions.get(&(p, i))?;
+                if self.separate_copies {
+                    (copy_id(&provider.registration.library.id, &provider.images[i]) == id)
+                        .then_some(position)
+                } else {
+                    (byte_id(id) == id).then_some(position)
+                }
+            })
     }
     /// Walk the shared addition order. The newest match sets the position but the
     /// first matching provider in registration order supplies the card and set.
@@ -173,9 +209,9 @@ impl BrowseResult {
             })
     }
     fn card(&self, source: Source) -> WorkspaceCard {
-        let (provider, image) = source;
-        let shown = &self.snapshot.providers[provider];
-        let image = &shown.images[image];
+        let (provider_index, image_index) = source;
+        let shown = &self.snapshot.providers[provider_index];
+        let image = &shown.images[image_index];
         let entries = match &self.duplicates {
             Some(shared) => shared
                 .get(&image.sha256)
@@ -193,12 +229,16 @@ impl BrowseResult {
                     image_id: source.id.clone(),
                     deleted: source.deleted,
                     unavailable: provider.registration.unavailable.clone(),
-                    matches: self.providers[p].includes(source),
+                    matches: if self.separate_copies {
+                        p == provider_index && i == image_index
+                    } else {
+                        self.providers[p].includes(source)
+                    },
                 }
             })
             .collect();
         WorkspaceCard {
-            id: image.sha256.clone(),
+            id: self.row_id(&shown.registration.library.id, image),
             width: image.width,
             height: image.height,
             adult: self.snapshot.adult.contains(&image.sha256),
@@ -279,16 +319,9 @@ impl BrowseResult {
         })
     }
     pub(super) fn review(&self, ids: &HashSet<String>) -> Vec<WorkspaceCard> {
-        let positions = self.source_positions();
         let mut hits: Vec<_> = ids
             .iter()
-            .filter_map(|id| {
-                self.snapshot
-                    .by_sha256()
-                    .get(id)?
-                    .iter()
-                    .find_map(|source| positions.get(source))
-            })
+            .filter_map(|id| self.position(id))
             .copied()
             .collect();
         hits.sort_unstable();

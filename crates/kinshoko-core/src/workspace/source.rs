@@ -13,6 +13,14 @@ pub struct WorkspaceSourceTarget {
     pub content_id: String,
 }
 
+impl WorkspaceSourceTarget {
+    pub(super) fn matches_image(&self, image: &ProviderImage) -> bool {
+        self.image_id == image.id
+            && (self.content_id == image.sha256
+                || (image.deleted && self.content_id == browse::copy_id(&self.library_id, image)))
+    }
+}
+
 /// 同一个图库里要一起整理的来源（#290）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceSourceBatch {
@@ -113,10 +121,14 @@ impl Workspace {
         if let Some(reason) = &provider.registration.unavailable {
             return Err(CatalogError::Projected(Box::new(reason.clone())));
         }
-        let hash = snapshot
-            .identity(&target.library_id, &target.image_id)
-            .filter(|hash| **hash == target.content_id)
+        let (_, image) = provider
+            .images
+            .locate(&target.image_id)
             .ok_or(Error::SourceChanged)?;
+        let hash = &image.sha256;
+        if !target.matches_image(image) {
+            return Err(Error::SourceChanged.into());
+        }
         if safe && snapshot.adult.contains(hash) {
             return Err(Error::UnknownImage.into());
         }

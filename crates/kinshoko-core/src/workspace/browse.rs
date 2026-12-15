@@ -1,6 +1,14 @@
 //! 工作区的图片墙浏览与单张卡片。
 use super::*;
 
+// A hash has no colon. Length-prefix the library so even opaque IDs are unambiguous.
+pub(super) fn copy_id(lib: &str, image: &ProviderImage) -> String {
+    format!("{}:{}:{}{}", image.sha256, lib.len(), lib, image.id)
+}
+pub(super) fn byte_id(id: &str) -> &str {
+    id.split_once(':').map_or(id, |(sha, _)| sha)
+}
+
 mod matches;
 mod pack;
 mod page;
@@ -165,6 +173,7 @@ fn needs_membership_revision(tree: &ConditionTree) -> bool {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct AdditionKey<'a> {
+    deleted_at: Option<i64>,
     imported_at: i64,
     library_id: &'a str,
     seq: i64,
@@ -176,8 +185,16 @@ fn addition_key<'a>(
     image: &ProviderImage,
 ) -> AdditionKey<'a> {
     AdditionKey {
+        deleted_at: match scope {
+            WorkspaceScope::Trash
+            | WorkspaceScope::Library {
+                scope: BrowseScope::Trash,
+                ..
+            } => image.deleted_at,
+            _ => None,
+        },
         imported_at: match scope {
-            WorkspaceScope::All => image.imported_at,
+            WorkspaceScope::All | WorkspaceScope::Trash => image.imported_at,
             WorkspaceScope::Library { .. } | WorkspaceScope::SmartFolder { .. } => 0,
         },
         library_id: &provider.registration.library.id,
@@ -191,6 +208,7 @@ fn provider_scope(provider: &Provider, scope: &WorkspaceScope) -> Option<BrowseS
     }
     match scope {
         WorkspaceScope::All => Some(BrowseScope::All),
+        WorkspaceScope::Trash => Some(BrowseScope::Trash),
         WorkspaceScope::Library { library_id, scope }
             if *library_id == provider.registration.library.id =>
         {
@@ -246,6 +264,7 @@ fn collect_rows<'s>(
     // Record the chosen source and latest matching addition together. In particular, a
     // shared original can be displayed from one library and sorted by another library.
     let mut matched = FastMap::default();
+    let mut copies = Vec::new();
     for (p, provider) in snapshot.providers.iter().enumerate() {
         let Some(scope) = provider_scope(provider, &query.scope) else {
             providers.push(ProviderMatch::Outside);
@@ -273,6 +292,12 @@ fn collect_rows<'s>(
         let mut record = |i, image: &'s ProviderImage| {
             let source = (p, i);
             let added = addition_key(&query.scope, provider, image);
+            if query.scope == WorkspaceScope::Trash {
+                if !safe || !snapshot.adult.contains(&image.sha256) {
+                    copies.push((added, source));
+                }
+                return;
+            }
             let (newest, shown) = matched
                 .entry(image.sha256.as_str())
                 .or_insert((added, source));
@@ -295,6 +320,15 @@ fn collect_rows<'s>(
             }
         }
         providers.push(membership);
+    }
+    // A trash row is one independently restorable copy, even with set stacking on.
+    if query.scope == WorkspaceScope::Trash {
+        copies.sort_unstable_by(|a, b| b.cmp(a));
+        let rows = copies
+            .into_iter()
+            .map(|(_, source)| BrowseRow::Image(source))
+            .collect();
+        return Ok(BrowseResult::trash(snapshot.clone(), providers, rows));
     }
     let mut sorted: Vec<_> = matched
         .into_iter()

@@ -159,12 +159,11 @@ export function useSmartFolders({
    * 查找框的条件存进哪里：在图库里时就是这个图库，在普通文件夹里时放进这个文件夹，在智能文件夹里时建成它的下级；
    * 全部图片里要画师挑图库。
    */
-  const here: SmartFolderTarget | null =
-    workspaceScope.kind === "all"
-      ? targets.length === 1
-        ? targets[0]
-        : null
-      : (targets.find((t) => t.libraryId === workspaceScope.libraryId) ?? null);
+  const here: SmartFolderTarget | null = !("libraryId" in workspaceScope)
+    ? targets.length === 1
+      ? targets[0]
+      : null
+    : (targets.find((t) => t.libraryId === workspaceScope.libraryId) ?? null);
   // 回收站与未归类没有对应的条件，存下来会变成别的范围：这两处不能存。
   const unsaveable =
     workspaceScope.kind === "library" &&
@@ -173,7 +172,7 @@ export function useSmartFolders({
 
   const saveAs = (libraryId: string) => {
     if (!canSave) return;
-    const inSameLibrary = workspaceScope.kind !== "all" && workspaceScope.libraryId === libraryId;
+    const inSameLibrary = "libraryId" in workspaceScope && workspaceScope.libraryId === libraryId;
     const parent = inSameLibrary && workspaceScope.kind === "smartFolder" ? workspaceScope.id : null;
     // 放进文件夹就只在这个文件夹（连同子文件夹）里找，和墙上看到的一样，条件里不用再写文件夹。
     const folderId = inSameLibrary ? folderOf(workspaceScope) : null;

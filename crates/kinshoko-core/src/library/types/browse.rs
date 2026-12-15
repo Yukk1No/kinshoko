@@ -131,14 +131,26 @@ pub(in crate::library) fn browse(inner: &Inner, query: &BrowseQuery) -> Result<B
         |r| r.get(0),
     )?;
     let n = args.len();
+    // The list revision pins the cursor row, including its deletion time.
+    let (seek, order) = if query.scope == BrowseScope::Trash {
+        (
+            format!(
+                "(?{0} = {max} OR (deleted_at,seq) < (SELECT deleted_at,seq FROM image WHERE seq=?{0}))",
+                n + 1,
+                max = i64::MAX
+            ),
+            "deleted_at DESC, seq DESC",
+        )
+    } else {
+        (format!("seq < ?{}", n + 1), "seq DESC")
+    };
     args.push(Value::Integer(after));
     args.push(Value::Integer(i64::from(limit) + 1));
     let mut rows = {
         let mut stmt = tx.prepare_cached(&format!(
-            "SELECT seq, id, width, height, {}, sha256 FROM image WHERE {filter} AND seq < ?{}
-             ORDER BY seq DESC LIMIT ?{}",
+            "SELECT seq, id, width, height, {}, sha256 FROM image WHERE {filter} AND {seek}
+             ORDER BY {order} LIMIT ?{}",
             rating::in_scope_sql("image.id", safe.scope),
-            n + 1,
             n + 2
         ))?;
         stmt.query_map(params_from_iter(&args), |row| {

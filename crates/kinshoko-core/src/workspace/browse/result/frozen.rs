@@ -68,11 +68,7 @@ impl BrowseResult {
     }
 
     pub(in crate::workspace) fn contains(&self, id: &str) -> bool {
-        self.snapshot.by_sha256().get(id).is_some_and(|sources| {
-            sources
-                .iter()
-                .any(|s| self.source_positions().contains_key(s))
-        })
+        self.position(id).is_some()
     }
 
     fn sources_from(&self, offset: usize) -> impl Iterator<Item = (Source, bool, bool)> + '_ {
@@ -140,6 +136,9 @@ impl BrowseResult {
                 .map_or(std::slice::from_ref(&source), Vec::as_slice);
             let choice = match destination {
                 None => Some(source),
+                Some(dest) if self.separate_copies => {
+                    (self.snapshot.providers[p].registration.library.id == dest).then_some(source)
+                }
                 Some(dest) => entries
                     .iter()
                     .copied()
@@ -151,7 +150,8 @@ impl BrowseResult {
                     targets.push(WorkspaceSourceTarget {
                         library_id: provider.registration.library.id.clone(),
                         image_id: provider.images[i].id.clone(),
-                        content_id: id.clone(),
+                        content_id: self
+                            .row_id(&provider.registration.library.id, &provider.images[i]),
                     });
                     continue;
                 }

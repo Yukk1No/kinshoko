@@ -235,3 +235,132 @@ fn narrow_browse_and_single_card_keep_offline_adult_veto_and_all_sources_via_sha
             .any(|s| s.library_id == b_id && !s.matches && s.unavailable.is_some())
     );
 }
+
+#[test]
+fn global_trash_preserves_copies_and_skips_disconnected_libraries() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let b = device.create(&dir.path().join("b"), "B").unwrap();
+    let file = dir.path().join("same.png");
+    RgbaImage::from_pixel(4, 3, Rgba([12, 34, 56, 255]))
+        .save(&file)
+        .unwrap();
+    let ai = import_one(&a, &file);
+    let bi = import_one(&b, &file);
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let mut w = Workspace::open(&app).unwrap();
+    assert_eq!(
+        w.browse(&device, &mut catalog, &query(), true)
+            .unwrap()
+            .total,
+        1
+    );
+    a.edit(std::slice::from_ref(&ai), &[ImageEdit::Delete])
+        .unwrap();
+    b.edit(std::slice::from_ref(&bi), &[ImageEdit::Delete])
+        .unwrap();
+    let trash = WorkspaceQuery {
+        scope: serde_json::from_str(r#"{"kind":"trash"}"#).unwrap(),
+        limit: 10,
+        stack_sets: true,
+        ..query()
+    };
+    let page = w.browse(&device, &mut catalog, &trash, true).unwrap();
+    assert_eq!(page.total, 2);
+    assert_ne!(page.cards[0].id, page.cards[1].id);
+    let wanted = &page.cards[1];
+    let reviewed = w
+        .selection_cards(
+            &device,
+            &mut catalog,
+            &trash,
+            true,
+            Some(&[wanted.id.clone()].into()),
+        )
+        .unwrap();
+    assert_eq!(reviewed.len(), 1);
+    assert_eq!(reviewed[0].id, wanted.id);
+    let mut target = kinshoko_core::workspace::WorkspaceSourceTarget {
+        content_id: wanted.id.clone(),
+        library_id: wanted.library_id.clone(),
+        image_id: wanted.image_id.clone(),
+    };
+    w.read_source(&device, &mut catalog, &target, true).unwrap();
+    target.library_id = page.cards[0].library_id.clone();
+    target.image_id = page.cards[0].image_id.clone();
+    assert!(w.read_source(&device, &mut catalog, &target, true).is_err());
+    for (lib, id) in [(&a, ai), (&b, bi)] {
+        assert!(page.cards.iter().any(|c| c.library_id == lib.info().id
+            && c.image_id == id
+            && c.sources.iter().filter(|s| s.matches).count() == 1));
+    }
+    drop((a, b, device));
+    for (folder, count) in [("a", 1), ("b", 0)] {
+        w.release_readers();
+        std::fs::rename(
+            dir.path().join(folder),
+            dir.path().join(format!("{folder}-away")),
+        )
+        .unwrap();
+        let device = DeviceLibraries::open(&app).unwrap();
+        assert_eq!(
+            w.browse(&device, &mut catalog, &trash, true).unwrap().total,
+            count
+        );
+    }
+}
+
+#[test]
+fn global_trash_and_single_library_order_by_deletion_then_sequence() {
+    use kinshoko_core::library::{BrowseQuery, BrowseScope};
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let ids = support_library::import_seeded(&a, dir.path(), 0..3);
+    a.edit(&ids[1..], &[ImageEdit::Delete]).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    a.edit(&ids[..1], &[ImageEdit::Delete]).unwrap();
+    let expected = [&ids[0], &ids[2], &ids[1]];
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    for scope in [
+        WorkspaceScope::Library {
+            library_id: a.info().id.clone(),
+            scope: BrowseScope::Trash,
+        },
+        WorkspaceScope::Trash,
+    ] {
+        let mut w = Workspace::open(&app).unwrap();
+        let page = w
+            .browse(
+                &device,
+                &mut catalog,
+                &WorkspaceQuery {
+                    scope,
+                    limit: 10,
+                    ..query()
+                },
+                true,
+            )
+            .unwrap();
+        assert_eq!(
+            page.cards.iter().map(|c| &c.image_id).collect::<Vec<_>>(),
+            expected
+        );
+    }
+    let mut q = BrowseQuery {
+        scope: BrowseScope::Trash,
+        conditions: Default::default(),
+        cursor: None,
+        limit: 1,
+        thumbnail_px: 64,
+    };
+    for id in expected {
+        let page = a.browse(&q).unwrap();
+        assert_eq!(&page.cards[0].id, id);
+        q.cursor = page.next_cursor;
+    }
+    assert!(q.cursor.is_none());
+}

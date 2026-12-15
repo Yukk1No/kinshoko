@@ -54,7 +54,7 @@ impl FrozenSelection {
                 WorkspaceSourceTarget {
                     library_id: lib.library.id.clone(),
                     image_id: image.id.clone(),
-                    content_id: image.sha256.clone(),
+                    content_id: rows.row_id(&lib.library.id, image),
                 },
                 lib.unavailable.is_some(),
                 image.deleted,
