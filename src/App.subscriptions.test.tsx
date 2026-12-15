@@ -77,6 +77,31 @@ describe("订阅入口", () => {
   });
 });
 
+describe("没登录时订阅页上的打标圆钮（#175）", () => {
+  it("只是在加载模型时不放；要下载模型时单独放在右下角，能操作的只有它", async () => {
+    withSubscriptions(status({ login: { state: "loggedOut" } }));
+    render(<App />);
+    await waitFor(() => expect(entry()).toBeTruthy());
+    fireEvent.click(entry()!);
+    // 第一次打开先弹首次使用说明，主区在对话框下面：按类名找。
+    await waitFor(() => expect(document.querySelector("main.pw-main")).not.toBeNull());
+    const main = document.querySelector<HTMLElement>("main.pw-main")!;
+    expect(main.querySelector(".pw-tagging")).toBeNull();
+    await act(() =>
+      emit("tagging-status", {
+        state: "needsDownload",
+        model: "x",
+        size: 1_000_000,
+        downloaded: 0,
+        fallback: null,
+        cancelled: false,
+      }),
+    );
+    await waitFor(() => expect(main.querySelector(".pw-tagging .k-tagging-activity")).not.toBeNull());
+    expect(document.querySelectorAll(".k-tagging-activity:not([inert])")).toHaveLength(1);
+  });
+});
+
 describe("图片页与订阅页之间的过渡（上下翻）", () => {
   const library = () =>
     document

@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { createElement, type ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { TaggingFeedbackProvider, type TaggingSlot } from "../tagging/TaggingFeedbackProvider";
+import { fakeBackend } from "../test/backend";
+import { ToastProvider } from "../ui/Toast";
+import { cssRule } from "../ui/cssRule";
 import { noticeAnchor } from "./noticeAnchor";
+import floatsCss from "./wall-floats.css?raw";
+import { badgePlacement, claimNotice, noticeOwner, releaseNotice, useNoticeAnchor, writeNotice } from "./WallFloats";
 
 describe("通知跟着图片墙停靠（#609）", () => {
   const viewport = { width: 1600, height: 900 };
@@ -42,4 +50,110 @@ describe("通知跟着图片墙停靠（#609）", () => {
       noticeAnchor({ host: { right: 500, bottom: 892, width: 300 }, viewport, inset: 16, rowTop: 56 }).maxWidth,
     ).toBe(268);
   });
+});
+
+describe("通知定位只归现在那一页（#175）", () => {
+  const root = document.documentElement;
+  const bottom = () => root.style.getPropertyValue("--k-notice-bottom");
+  const anchor = { right: 32, bottom: 80, maxWidth: 600 };
+  afterEach(() => {
+    delete root.dataset.noticeHost;
+    root.style.removeProperty("--k-notice-right");
+    root.style.removeProperty("--k-notice-bottom");
+    root.style.removeProperty("--k-notice-max");
+  });
+
+  it("别的页接管后，退场页的晚回调不写也不清", () => {
+    claimNotice("subscriptions");
+    writeNotice("subscriptions", anchor);
+    writeNotice("wall", { ...anchor, bottom: 999 });
+    releaseNotice("wall");
+    expect(bottom()).toBe("80px");
+    expect(noticeOwner()).toBe("subscriptions");
+  });
+
+  it("主人交还时去掉根变量，通知回到窗口右下角", () => {
+    claimNotice("empty");
+    writeNotice("empty", anchor);
+    releaseNotice("empty");
+    expect(bottom()).toBe("");
+    expect(noticeOwner()).toBeUndefined();
+  });
+
+  it("还没有主人时照旧写和清（单独排版的图片墙）", () => {
+    writeNotice("wall", anchor);
+    expect(bottom()).toBe("80px");
+    releaseNotice("wall");
+    expect(bottom()).toBe("");
+  });
+
+  it("图片页不再是现在那一页时交还定位，去别的没有浮件的页面通知回到窗口右下角", () => {
+    fakeBackend.typed({ tagging_status: { state: "paused" } });
+    const host = document.createElement("div");
+    const corner = document.createElement("div");
+    host.append(corner);
+    document.body.append(host);
+    host.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 900,
+        bottom: 700,
+        width: 900,
+        height: 700,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    let slot: TaggingSlot = "wall";
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        ToastProvider,
+        null,
+        createElement(TaggingFeedbackProvider, { slot, onOpenSettings: vi.fn(), children }),
+      );
+    const view = renderHook(
+      () => useNoticeAnchor({ current: corner }, { rising: false, bar: false, viewer: false }, null),
+      {
+        wrapper,
+      },
+    );
+    expect(noticeOwner()).toBe("wall");
+    expect(bottom()).not.toBe("");
+    slot = "subscriptions";
+    act(() => view.rerender());
+    expect(noticeOwner()).toBeUndefined();
+    expect(bottom()).toBe("");
+    view.unmount();
+    host.remove();
+  });
+});
+
+describe("多选时要处理的打标圆钮（#175）", () => {
+  const at = (wallWidth: number, action = true, barWidth = 500, rising = false) =>
+    badgePlacement({ wallWidth, barWidth, cornerRight: 24, action, rising });
+
+  it("放得下时留在圆形按钮左边，那一组的左缘让出 48 px", () => {
+    expect(at(636)).toEqual({ raised: false, cornerLeft: 636 - 24 - 40 - 48, lift: 0 });
+    expect(at(636, true, 500, true).lift).toBe(0);
+  });
+
+  it("连同圆钮悬浮栏放不下时升到悬浮栏上方，那一组只剩圆形按钮", () => {
+    expect(at(635)).toEqual({ raised: true, cornerLeft: 635 - 24 - 40, lift: 0 });
+  });
+
+  it("升起的圆钮在圆形按钮形变成滑条升起时再往上让出同样高，不盖住滑条", () => {
+    expect(at(635, true, 500, true)).toEqual({ raised: true, cornerLeft: 635 - 64, lift: 64 });
+  });
+
+  it("不需要处理或还没量到宽度时不升起也不让位", () => {
+    expect(at(635, false, 500, true)).toEqual({ raised: false, cornerLeft: 635 - 64, lift: 0 });
+    expect(at(635, true, 0)).toEqual({ raised: false, cornerLeft: 635 - 64 - 48, lift: 0 });
+  });
+});
+
+it("留在那一组里的圆钮压在圆形按钮升起时的悬停区上面", () => {
+  expect(cssRule(floatsCss, ".k-density-slot[data-rising]::before")).toMatchObject({ position: "absolute" });
+  expect(cssRule(floatsCss, ".k-wall-badge[data-full] .k-tagging-activity")).toMatchObject({ "z-index": "1" });
+  expect(cssRule(floatsCss, ".k-tagging-activity")).toMatchObject({ position: "relative" });
 });

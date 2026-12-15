@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { densityTier } from "./densityTier";
+import { cornerFit, densityTier } from "./densityTier";
 
 // Dock 宽度：巡航宽档 7 × 40 + 7 × 2 + 11 + 16 = 321；看一位画师时多一格返回与一条分隔线，8 × 40 + 9 × 2 + 2 × 11 + 16
 // = 376；紧凑档 7 × 32 + 7 + 8 = 239（主区 < 400，没有返回格）。
@@ -39,5 +39,40 @@ describe("图片大小浮岛避让居中的 Dock", () => {
 
   it("紧凑 Dock 在 256 主区里放得下：239 ≤ 256 − 左右各 8", () => {
     expect(COMPACT).toBeLessThanOrEqual(256 - 16);
+  });
+});
+
+describe("打标圆钮与图片大小排成一组（#175）", () => {
+  const fit = (mainWidth: number, dockWidth = CRUISE, rightBound?: number) =>
+    cornerFit({ mainWidth, dockWidth, rightBound, badge: true });
+
+  it("没有圆钮时与原来的三档一样", () => {
+    for (const width of [256, 448, 449, 600, 812, 813, 1200])
+      expect(cornerFit({ mainWidth: width, dockWidth: CRUISE, badge: false })).toEqual({
+        tier: densityTier({ mainWidth: width, dockWidth: CRUISE }),
+        badge: null,
+      });
+  });
+
+  it("巡航：909 起圆钮 + 滑条，545 起圆钮 + 圆钮，449 起只留圆钮，再窄升到 Dock 上方（±1 px）", () => {
+    expect(fit(909)).toEqual({ tier: "slider", badge: "row" });
+    expect(fit(908)).toEqual({ tier: "knob", badge: "row" });
+    expect(fit(545)).toEqual({ tier: "knob", badge: "row" });
+    expect(fit(544)).toEqual({ tier: "menu", badge: "row" });
+    expect(fit(449)).toEqual({ tier: "menu", badge: "row" });
+    expect(fit(448)).toEqual({ tier: "menu", badge: "raised" });
+  });
+
+  it("详情面板浮在主区上时按它的左缘算（Dock 居中，右界少 300 门槛高 600）", () => {
+    expect(fit(1509, CRUISE, 1509 - 300)).toEqual({ tier: "slider", badge: "row" });
+    expect(fit(1508, CRUISE, 1508 - 300)).toEqual({ tier: "knob", badge: "row" });
+    expect(densityTier({ mainWidth: 1100, dockWidth: CRUISE, rightBound: 800 })).toBe("knob");
+    expect(densityTier({ mainWidth: 1100, dockWidth: CRUISE })).toBe("slider");
+  });
+
+  it("搜索条、多选按实测宽度重新判档", () => {
+    expect(fit(900, 520)).toEqual({ tier: "knob", badge: "row" });
+    expect(fit(700, 520)).toEqual({ tier: "menu", badge: "row" });
+    expect(fit(640, 520)).toEqual({ tier: "menu", badge: "raised" });
   });
 });

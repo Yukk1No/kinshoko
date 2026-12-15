@@ -22,7 +22,10 @@ import { DensityIsland } from "../../wall/DensityIsland";
 import { ArtistQuickTray } from "./ArtistQuickTray";
 import { CompassSearch } from "./CompassSearch";
 import { AutoCollectItems, BookmarkOptionItems, RankingOptionItems } from "./CompassTop";
-import { densityTier } from "./densityTier";
+import { TaggingActivity } from "../../tagging/TaggingActivity";
+import { useTaggingButtonShown } from "../../tagging/TaggingFeedbackProvider";
+import { usePixivInspectorContext } from "../PixivInspector";
+import { cornerFit, usePanelOverlap } from "./densityTier";
 import { SelectionDock } from "./SelectionDock";
 import { useHostBox } from "./useHostBox";
 import type {
@@ -90,6 +93,7 @@ function useBarWidth(root: RefObject<HTMLDivElement | null>, mode: CompassMode, 
  *
  * Dock 永远在主区底部居中，不左移、不上抬。右下角的图片大小浮岛按 `densityTier` 让位：放得下展开，
  * 放不下收成圆钮，再放不下就藏起，改在账号面板里调。主区窄于 400 px 时 Dock 收成紧凑样子（格 32）。
+ * 打标圆钮（#175）排在图片大小左边一起让位（`cornerFit`），连它也放不下时升到 Dock 上方；详情面板浮起时那一组让开它。
  */
 export function CompassDock({
   place,
@@ -161,7 +165,19 @@ export function CompassDock({
   const back = !results && !compact && place === "artists" && artists.current !== null;
   const barWidth = useBarWidth(root, mode, compact, back);
   const nominal = NOMINAL_WIDTH[compact ? "compact" : back ? "back" : "wide"];
-  const tier = box.width > 0 ? densityTier({ mainWidth: box.width, dockWidth: barWidth || nominal }) : "slider";
+  const inspector = usePixivInspectorContext();
+  const overlap = usePanelOverlap(root, host, inspector?.panelFloating ? inspector.panelElement : null);
+  const tagging = useTaggingButtonShown().shown;
+  const fit =
+    box.width > 0
+      ? cornerFit({
+          mainWidth: box.width,
+          dockWidth: barWidth || nominal,
+          rightBound: box.width - overlap,
+          badge: tagging,
+        })
+      : { tier: "slider" as const, badge: tagging ? ("row" as const) : null };
+  const tier = fit.tier;
 
   // 换了去处、进了多选或搜索，托盘与菜单就收起，回来时不再自己弹出。
   const leaveTray = place !== "artists" || mode === "selection" || mode === "search";
@@ -268,6 +284,8 @@ export function CompassDock({
   const menuAnchor = placeMenu ? cellButton(placeMenu) : null;
   const accountAnchor = accountOpen ? cellButton("account") : null;
   const style = box.room !== null ? ({ "--pw-dock-room": `${box.room}px` } as CSSProperties) : undefined;
+  const shift = overlap > 0 ? ({ "--pw-corner-shift": `${overlap}px` } as CSSProperties) : undefined;
+  const away = { "data-away": viewerOpen || undefined, "aria-hidden": viewerOpen || undefined, inert: viewerOpen };
 
   return (
     <>
@@ -327,28 +345,39 @@ export function CompassDock({
           )}
         </div>
       </div>
-      {density && tier !== "menu" && (
+      {((density && tier !== "menu") || fit.badge === "row") && (
         <div
           className="pw-density"
           data-tier={tier}
           data-compact={compact || undefined}
           data-rising={(rising && tier === "knob") || undefined}
-          data-away={viewerOpen || undefined}
-          aria-hidden={viewerOpen || undefined}
-          inert={viewerOpen}
+          style={shift}
+          {...away}
         >
-          <DensityIsland
-            value={density.value}
-            preview={preview}
-            onPreview={setPreview}
-            onCommit={(v) => {
-              setPreview(null);
-              density.onCommit(v);
-            }}
-            collapsed={tier === "knob"}
-            rise={tier === "knob"}
-            onRising={setRising}
-          />
+          {fit.badge === "row" && (
+            <span className="pw-tagging-slot">
+              <TaggingActivity slot="subscriptions" />
+            </span>
+          )}
+          {density && tier !== "menu" && (
+            <DensityIsland
+              value={density.value}
+              preview={preview}
+              onPreview={setPreview}
+              onCommit={(v) => {
+                setPreview(null);
+                density.onCommit(v);
+              }}
+              collapsed={tier === "knob"}
+              rise={tier === "knob"}
+              onRising={setRising}
+            />
+          )}
+        </div>
+      )}
+      {fit.badge === "raised" && (
+        <div className="pw-tagging" data-raised="" data-compact={compact || undefined} style={shift} {...away}>
+          <TaggingActivity slot="subscriptions" />
         </div>
       )}
       {placeMenu && menuAnchor && (

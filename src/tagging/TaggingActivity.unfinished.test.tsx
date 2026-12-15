@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { emit } from "@tauri-apps/api/event";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
 import { TaggingActivity } from "./TaggingActivity";
+import { TaggingFeedbackProvider } from "./TaggingFeedbackProvider";
 import { fakeBackend } from "../test/backend";
 
 let fake: ReturnType<typeof fakeBackend.typed>;
@@ -15,7 +16,12 @@ function backend(status: TaggingStatus) {
 }
 
 const push = (status: TaggingStatus) => act(() => emit("tagging-status", status));
-const mount = () => render(<TaggingActivity onOpenSettings={vi.fn()} />);
+const mount = (onShowUnfinished: (() => void) | null = null) =>
+  render(
+    <TaggingFeedbackProvider onOpenSettings={vi.fn()} onShowUnfinished={onShowUnfinished}>
+      <TaggingActivity />
+    </TaggingFeedbackProvider>,
+  );
 const idle = (tagged: number): TaggingStatus => ({
   state: "idle",
   model: "PixAI",
@@ -53,7 +59,7 @@ describe("没有完成的图（#475）", () => {
   it("右键查看这些图", async () => {
     backend(unfinished(1, 0));
     const onShowUnfinished = vi.fn();
-    render(<TaggingActivity onOpenSettings={() => {}} onShowUnfinished={onShowUnfinished} />);
+    mount(onShowUnfinished);
     const button = await screen.findByRole("button", { name: /重试没有完成的图/ });
     fireEvent.contextMenu(button, { clientX: 10, clientY: 10 });
     fireEvent.click(await screen.findByRole("menuitem", { name: "查看这些图" }));

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   CircleAlert,
   Download,
@@ -10,187 +10,26 @@ import {
   RotateCw,
   Settings,
 } from "kubai-icons-react/line";
-import { useTranslation } from "react-i18next";
-import type { FailedTagging } from "../bindings/FailedTagging";
-import type { TaggingStatus } from "../bindings/TaggingStatus";
-import { taggingDownload, taggingPause, taggingResume, taggingRetryFailed } from "../ipc";
-import { MenuItem, MenuSeparator, PointerMenu } from "../ui/Menu";
-import { useTaggingProgress, useUnfinishedTagging, type TaggingProgress } from "./useTaggingProgress";
-import { useToast } from "../ui/Toast";
 import { i18n } from "../i18n";
-import { formatBytes, percentOf } from "../i18n/format";
-import { useTaggingStatus } from "./useTaggingStatus";
-import { describeCommandError, describeCommandErrors, errorText } from "../ipc/commandError";
+import { MenuItem, MenuSeparator, PointerMenu } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
+import { useTaggingFeedback, type TaggingSlot } from "./TaggingFeedbackProvider";
+import type { TaggingAct, TaggingButtonView } from "./useTaggingProgress";
 
-/** 预计用时的说法：不到一分钟、几分钟或几小时。 */
-function etaText(ms: number): string {
-  const minutes = Math.ceil(ms / 60_000);
-  if (minutes <= 1) return i18n.t("tagging:activity.etaUnderMinute");
-  if (minutes < 60) return i18n.t("tagging:activity.etaMinutes", { count: minutes });
-  return i18n.t("tagging:activity.etaHours", { count: Math.round(minutes / 60) });
-}
+const GLYPH = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
 
-/** 没有完成的图分哪几类：“2 张无法读取，1 张出错”，没有的一类不写。 */
-function failureKinds(failed: FailedTagging): string {
-  return [
-    failed.unreadable > 0 && i18n.t("tagging:activity.unreadable", { count: failed.unreadable }),
-    failed.crashed > 0 && i18n.t("tagging:activity.crashed", { count: failed.crashed }),
-  ]
-    .filter(Boolean)
-    .join(i18n.t("tagging:activity.separator"));
-}
-
-/** 图标上的状态：悬停标签的两段（第二段颜色浅一些，可以没有）；不显示图标的状态为 null。 */
-function activityLabel(
-  status: TaggingStatus,
-  progress: TaggingProgress,
-  unfinished: boolean,
-): [string, string | null] | null {
-  const eta = progress.eta === null ? null : etaText(progress.eta);
-  switch (status.state) {
-    case "downloading":
-      return [i18n.t("tagging:activity.downloading", { percent: percentOf(status.downloaded, status.total) }), null];
-    case "starting":
-      return [i18n.t("tagging:activity.starting"), null];
-    case "preparing":
-      return [i18n.t("tagging:activity.preparing"), null];
-    case "running":
-      return [i18n.t("tagging:activity.remaining", { count: status.remaining }), eta];
-    case "paused":
-      return progress.remaining === null
-        ? [i18n.t("tagging:activity.paused"), null]
-        : [i18n.t("tagging:activity.pausedRemaining", { count: progress.remaining }), eta];
-    case "yieldedToFullScreen":
-      return [i18n.t("tagging:activity.yieldedToFullScreen"), null];
-    // 停住、要画师处理的状态也留一个静止的图标：关掉通知后仍有地方找回（右键进设置 › 自动标签）。
-    // 需要下载（#609）：不弹通知，图标本身就是下载按钮，悬停写大小，点一下开始或继续下载。
-    case "needsDownload":
-      return [
-        i18n.t("tagging:activity.needsDownload", { size: formatBytes(status.size) }),
-        status.downloaded > 0
-          ? i18n.t("tagging:activity.clickResume", { percent: percentOf(status.downloaded, status.size) })
-          : i18n.t("tagging:activity.clickDownload"),
-      ];
-    case "failed":
-      return [i18n.t("tagging:activity.failed"), null];
-    case "noDevice":
-      return [i18n.t("tagging:activity.noDevice"), null];
-    // 有图没有完成（#475）：常驻到画师忽略。
-    case "idle":
-      return unfinished
-        ? [
-            i18n.t("tagging:activity.unfinished", { count: status.failed.unreadable + status.failed.crashed }),
-            failureKinds(status.failed),
-          ]
-        : null;
-  }
-}
-
-/** 点击图标做什么：打标中暂停、暂停时继续、有图没有完成时重试、需要下载时下载；别的停住的状态没有动作，打开设置。 */
-type Act = "pause" | "resume" | "retry" | "download" | null;
-
-function actOf(status: TaggingStatus): Act {
-  switch (status.state) {
-    case "downloading":
-    case "starting":
-    case "preparing":
-    case "running":
-    case "yieldedToFullScreen":
-      return "pause";
-    case "paused":
-      return "resume";
-    case "idle":
-      return "retry";
-    case "needsDownload":
-      return "download";
-    default:
-      return null;
-  }
-}
-
-const ACT: Record<
-  Exclude<Act, null>,
-  { run: () => Promise<void>; icon: ReactNode; failed?: (error: string) => string }
-> = {
-  pause: { run: taggingPause, icon: <Pause size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" /> },
-  resume: { run: taggingResume, icon: <Play size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" /> },
-  retry: {
-    run: taggingRetryFailed,
-    icon: <RotateCw size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />,
-  },
-  download: {
-    run: taggingDownload,
-    icon: <Download size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />,
-    failed: (error) => i18n.t("tagging:notice.downloadFailed", { error }),
-  },
+/** 点击之后的动作在悬停时的样子（#475）。 */
+const ACT_ICON: Record<TaggingAct, ReactNode> = {
+  pause: <Pause {...GLYPH} trigger="parent" />,
+  resume: <Play {...GLYPH} trigger="parent" />,
+  retry: <RotateCw {...GLYPH} trigger="parent" />,
+  download: <Download {...GLYPH} trigger="parent" />,
+  settings: <Settings {...GLYPH} trigger="parent" />,
 };
 
-/** 打标状态变化时的右下角通知（#144）。 */
-function useTaggingNotices(status: TaggingStatus | null) {
-  const toast = useToast();
-  /** 本次启动内报过的“不可用”原因。 */
-  const unavailable = useRef(new Set<string>());
-  /** 最近报过的出错原因；重试会经过加载、打标或下载再失败，到打完或暂停才算过去。 */
-  const failure = useRef<string | null>(null);
-  /** 这一轮开始时本次运行已打的张数（这一轮第一条 Running 的 `tagged`）。 */
-  const roundStart = useRef<number | null>(null);
-  /** 上一次看到的状态。 */
-  const previous = useRef<TaggingStatus | null>(null);
-
-  useEffect(() => {
-    if (!status) return;
-    const before = previous.current;
-    previous.current = status;
-    // 下载中暂停或取消（#213）也不算下载完成。
-    if (
-      before?.state === "downloading" &&
-      !["downloading", "failed", "needsDownload", "paused"].includes(status.state)
-    ) {
-      toast.show({ title: i18n.t("tagging:notice.downloaded"), tone: "success" });
-    }
-    // 后端出错后定时重试并反复广播：一直是同一个原因时只报一次。
-    const failed = status.state === "failed" ? describeCommandError(status.reason) : null;
-    if (failed !== null && failure.current !== failed) {
-      failure.current = failed;
-      toast.error(i18n.t("tagging:notice.failed", { reason: failed }), {
-        description: i18n.t("tagging:notice.retrying"),
-      });
-    }
-    if (status.state === "idle" || status.state === "paused") failure.current = null;
-    if (status.state === "running") roundStart.current ??= status.tagged;
-    if (status.state === "idle") {
-      // Running 在打每张之前推送，最后一张只在 Idle 的累计张数里。
-      const taggedThisRound =
-        before?.state === "running" && roundStart.current !== null ? status.tagged - roundStart.current : 0;
-      roundStart.current = null;
-      if (taggedThisRound > 0)
-        toast.show({ title: i18n.t("tagging:notice.tagged", { count: taggedThisRound }), tone: "success" });
-    }
-    const missing = status.state === "noDevice" ? describeCommandErrors(status.reasons) : null;
-    if (missing !== null && !unavailable.current.has(missing)) {
-      unavailable.current.add(missing);
-      toast.show({ title: i18n.t("tagging:notice.unavailable", { reason: missing }), timeout: 0 });
-    }
-  }, [toast, status]);
-}
-
-/** 外圈进度（0 到 1）：下载看字节，打标看这一轮处理过的张数；加载、校验时没有进度，为 null。 */
-function liveProgress(status: TaggingStatus): number | null {
-  if (status.state === "downloading") return status.total > 0 ? status.downloaded / status.total : 0;
-  if (status.state === "running") return status.done / Math.max(1, status.done + status.remaining);
-  return null;
-}
-
-/** 暂停时外圈停在暂停前的位置：记住最近一次有进度的状态的进度，停下（不显示图标）时清掉。 */
-function useRingProgress(status: TaggingStatus | null) {
-  const [kept, setKept] = useState<number | null>(null);
-  const live = status && liveProgress(status);
-  const holds = status?.state === "paused" || status?.state === "yieldedToFullScreen";
-  const next = live ?? (holds ? kept : null);
-  if (kept !== next) setKept(next);
-  return next;
-}
+/** 能暂停的状态：打标、加载、下载、全屏让出与轮次中间的空档。 */
+const pausable = (view: TaggingButtonView) =>
+  view.act === "pause" || (view.act === "settings" && view.activity === "busy");
 
 /** 闪光星（lucide Sparkles）：进行中两颗小星交替明暗，大星不动（#372）。 */
 function TwinkleSparkles({ size }: { size: number }) {
@@ -245,72 +84,52 @@ function Ring({
 }
 
 /** 当前状态的图标。 */
-function stateIcon(status: TaggingStatus, interactive: boolean): ReactNode {
-  switch (status.state) {
+function stateIcon(view: TaggingButtonView): ReactNode {
+  const trigger = view.morph ? "parent" : "none";
+  if (view.activity === "unfinished") return <CircleAlert {...GLYPH} trigger={trigger} />;
+  switch (view.status.state) {
     case "needsDownload":
-      return <Download size={16} strokeWidth={1.75} trigger={interactive ? "parent" : "none"} aria-hidden="true" />;
+      return <Download {...GLYPH} trigger={trigger} />;
     case "failed":
     case "noDevice":
-    case "idle":
-      return <CircleAlert size={16} strokeWidth={1.75} trigger={interactive ? "parent" : "none"} aria-hidden="true" />;
+      return <CircleAlert {...GLYPH} trigger={trigger} />;
     case "paused":
-      return <Pause size={16} strokeWidth={1.75} trigger={interactive ? "parent" : "none"} aria-hidden="true" />;
+      return <Pause {...GLYPH} trigger={trigger} />;
     case "yieldedToFullScreen":
-      return <MonitorPause size={16} strokeWidth={1.75} trigger={interactive ? "parent" : "none"} aria-hidden="true" />;
+      return <MonitorPause {...GLYPH} trigger={trigger} />;
     default:
       return <TwinkleSparkles size={16} />;
   }
 }
 
 /**
- * 自动标签在主窗口的位置（#144）：图片墙右下角、缩放滑块左边的小圆钮。外圈是进度环（#372）：下载看字节，
- * 打标看这一轮的张数，加载时整圈慢慢明暗；圆钮里的星星两颗小星交替闪烁。暂停时环停在原处变灰，图标换成暂停。
- * 有图没有完成时（#475）显示提示图标，直到画师忽略。状态是所有资料库合计（#414），不跟哪个库走。
+ * 自动标签的圆钮（#144、#372、#175）：跟着正在看的那一页，图片页在缩放滑块左边，订阅页与图片大小排成一组，
+ * 没有图库或没登录的空页单独一个。外圈是进度环：下载看字节，打标看这一轮；总量未知时整圈慢慢明暗。
+ * 状态、外圈与动作都来自主窗口唯一的 TaggingFeedbackProvider，这里只画和转交点击。
  *
- * 点击直接操作（#475）：打标中暂停、暂停时继续、有图没有完成时重试；悬停时图标变成点击后的动作，
- * 上方的墨紫标签写剩余张数与预计用时，或没有完成的张数与原因。右键是查看这些图、忽略与自动标签设置；
- * 停住的状态（需要下载、出错、不可用）点击也打开设置。
+ * 点击直接操作：打标中暂停（一键让出显卡）、轮次中间的空档打开设置 › 自动标签、暂停时继续、有图没有完成时重试、
+ * 需要下载时下载，出错与不可用打开设置。悬停时图标变成点击后的动作。右键是暂停、查看这些图、忽略与自动标签设置。
+ * 不是现在那一页的圆钮留在原处但不能操作（`inert`），通知定位也不归它。
  */
 export function TaggingActivity({
-  onOpenSettings,
-  onShowUnfinished,
+  slot,
   collapsed = false,
 }: {
-  onOpenSettings: () => void;
-  /** 回到图片墙，筛出没有完成自动标签的图（#475）。 */
-  onShowUnfinished?: () => void;
-  /** 多选悬浮栏出现、右下角收成一个圆形按钮时（#180）：图标换成按钮右上角的小圆点，状态仍看得到。 */
+  /** 挂在哪一页；不给时总算现在那一页。 */
+  slot?: TaggingSlot;
+  /** 多选悬浮栏出现、右下角收成一个圆形按钮时（#180）：换成按钮右上角的小圆点，状态仍看得到。 */
   collapsed?: boolean;
 }) {
-  // 状态文字按界面语言取：换语言时重绘。
-  useTranslation();
-  const status = useTaggingStatus();
-  const toast = useToast();
-  useTaggingNotices(status);
-  const ring = useRingProgress(status);
-  const progress = useTaggingProgress(status);
-  const unfinished = useUnfinishedTagging(status?.state === "idle" ? status.failed : null);
+  const feedback = useTaggingFeedback(slot);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const label = status && activityLabel(status, progress, unfinished.shown);
-  if (!status || !label) return null;
-  const text = label[1] ? i18n.t("tagging:activity.parts", { first: label[0], second: label[1] }) : label[0];
-  const stopped =
-    status.state === "needsDownload" ||
-    status.state === "failed" ||
-    status.state === "noDevice" ||
-    status.state === "idle";
-  const activity =
-    status.state === "idle"
-      ? "unfinished"
-      : stopped
-        ? "stopped"
-        : status.state === "paused" || status.state === "yieldedToFullScreen"
-          ? "paused"
-          : "busy";
-  const pending = (!stopped && ring === null) || undefined;
+  const view = feedback?.view ?? null;
+  if (!feedback || !view) return null;
+  const { label, text, activity, ring } = view;
+  const pending = (ring.pending && activity === "busy") || undefined;
+  const away = !feedback.active || undefined;
   if (collapsed) {
-    // 小圆点只表示进行中的进度；停住的状态等收起结束后再回到原处的图标。
-    if (stopped) return null;
+    // 小圆点只表示进行中的进度；要画师处理的状态由 WallFloats 另放一个完整的圆钮。
+    if (view.needsAction) return null;
     return (
       <Tip label={text} side="top">
         <span
@@ -319,25 +138,16 @@ export function TaggingActivity({
           data-pending={pending}
           role="img"
           aria-label={i18n.t("tagging:label", { text })}
+          aria-hidden={away}
+          inert={away}
         >
-          <Ring className="k-tagging-mini" size={12} radius={4.5} progress={ring} />
+          <Ring className="k-tagging-mini" size={12} radius={4.5} progress={ring.arc} />
         </span>
       </Tip>
     );
   }
-  const act = actOf(status);
-  const next = act && ACT[act];
-  const click = () => {
-    if (next)
-      void next
-        .run()
-        .catch((e) =>
-          toast.error(
-            next.failed ? next.failed(errorText(e)) : i18n.t("tagging:notice.actionFailed", { error: errorText(e) }),
-          ),
-        );
-    else onOpenSettings();
-  };
+  const name =
+    view.act === "settings" ? i18n.t("tagging:openSettings", { text }) : i18n.t(`tagging:act.${view.act}`, { text });
   return (
     <>
       <Tip
@@ -355,8 +165,10 @@ export function TaggingActivity({
           data-activity={activity}
           data-pending={pending}
           data-kubai-trigger
-          aria-label={act ? i18n.t(`tagging:act.${act}`, { text }) : i18n.t("tagging:openSettings", { text })}
-          onClick={click}
+          aria-label={name}
+          aria-hidden={away}
+          inert={away}
+          onClick={() => feedback.run(view.act)}
           onContextMenu={(e) => {
             e.preventDefault();
             // 键盘打开的右键菜单没有指针位置：贴着图标左上角。
@@ -364,36 +176,37 @@ export function TaggingActivity({
             setMenu(e.clientX === 0 && e.clientY === 0 ? { x: box.left, y: box.top } : { x: e.clientX, y: e.clientY });
           }}
         >
-          <Ring className="k-tagging-ring" size={40} radius={18} progress={ring} />
-          <span className="k-tagging-glyph" data-morph={next ? true : undefined}>
-            <span className="k-tagging-now">{stateIcon(status, !next)}</span>
-            {next && <span className="k-tagging-next">{next.icon}</span>}
+          <Ring className="k-tagging-ring" size={40} radius={18} progress={ring.arc} />
+          <span className="k-tagging-glyph" data-morph={view.morph || undefined}>
+            <span className="k-tagging-now">{stateIcon(view)}</span>
+            {view.morph && <span className="k-tagging-next">{ACT_ICON[view.act]}</span>}
           </span>
         </button>
       </Tip>
       {menu && (
         <PointerMenu point={menu} label={i18n.t("tagging:menu.label")} onClose={() => setMenu(null)}>
-          {unfinished.shown && (
+          {pausable(view) && (
             <>
-              <MenuItem
-                icon={<Images size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />}
-                onClick={() => onShowUnfinished?.()}
-              >
-                {i18n.t("tagging:menu.show")}
+              <MenuItem icon={ACT_ICON.pause} onClick={() => feedback.run("pause")}>
+                {i18n.t("tagging:menu.pause")}
               </MenuItem>
-              <MenuItem
-                icon={<EyeOff size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />}
-                onClick={unfinished.ignore}
-              >
+              <MenuSeparator />
+            </>
+          )}
+          {view.unfinished && (
+            <>
+              {feedback.showUnfinished && (
+                <MenuItem icon={<Images {...GLYPH} trigger="parent" />} onClick={() => feedback.showUnfinished?.()}>
+                  {i18n.t("tagging:menu.show")}
+                </MenuItem>
+              )}
+              <MenuItem icon={<EyeOff {...GLYPH} trigger="parent" />} onClick={feedback.ignoreUnfinished}>
                 {i18n.t("tagging:menu.ignore")}
               </MenuItem>
               <MenuSeparator />
             </>
           )}
-          <MenuItem
-            icon={<Settings size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />}
-            onClick={onOpenSettings}
-          >
+          <MenuItem icon={ACT_ICON.settings} onClick={feedback.openSettings}>
             {i18n.t("tagging:menu.settings")}
           </MenuItem>
         </PointerMenu>

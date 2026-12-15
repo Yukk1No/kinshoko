@@ -3,6 +3,7 @@ import { Cpu, Package, Sparkles, Tags } from "kubai-icons-react/line";
 import type { Device } from "../bindings/Device";
 import type { HardwareOption } from "../bindings/HardwareOption";
 import type { ModelChoice } from "../bindings/ModelChoice";
+import type { TaggingSnapshot } from "../bindings/TaggingSnapshot";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
 import { WarnIcon } from "../ui/WarnIcon";
@@ -176,7 +177,7 @@ function TaggingStatusRow({
   onShowUnfinished,
 }: {
   hasLibrary: boolean;
-  status: TaggingStatus | null;
+  status: TaggingSnapshot | null;
   onShowUnfinished?: () => void;
 }) {
   const toast = useToast();
@@ -195,7 +196,8 @@ function TaggingStatusRow({
   );
   // 打标属于本设备，打开的图库读不到时其他图库也照常打：状态与操作照常显示，只有空闲时写还没有图库。
   if (!status) return row(hasLibrary ? t("loading") : t("noLibrary"));
-  if (!hasLibrary && status.state === "idle") return row(t("noLibrary"));
+  const wave = status.feedback?.wave ?? null;
+  if (!hasLibrary && status.state === "idle" && !wave) return row(t("noLibrary"));
   const act = (f: () => Promise<void>) => () =>
     void f().catch((e) => toast.error(i18n.t("tagging:notice.actionFailed", { error: errorText(e) })));
   const button = (name: string, f: () => Promise<void>, primary = false, warn = false) => (
@@ -208,15 +210,25 @@ function TaggingStatusRow({
     </button>
   );
   const pause = button(t("pause"), taggingPause);
+  // 这一轮中间暂时没有图要打（#175）：等新图或核对全部图库，还没结束，不写已全部完成；可以暂停。
+  if (status.state === "idle" && wave)
+    return row(t(wave.inputOpen ? "waiting" : "checking", { count: wave.tagged }), pause);
 
   switch (status.state) {
     // 加载模型可能要几分钟，子进程已在占用显存：加载与校验阶段同样可以暂停（#77 UI-C）。
     case "starting":
     case "preparing":
       return row(t("loadingModel"), pause);
+    // 有这一轮时（#175）与圆钮一样写这一轮已完成几张；还在收图、总量未知时不写剩余。
     case "running":
       return row(
-        t("running", { count: status.tagged, remaining: status.remaining, device: deviceName(status.device) }),
+        wave?.inputOpen
+          ? t("working", { count: wave.tagged, device: deviceName(status.device) })
+          : t("running", {
+              count: wave?.tagged ?? status.tagged,
+              remaining: status.remaining,
+              device: deviceName(status.device),
+            }),
         pause,
       );
     case "paused":

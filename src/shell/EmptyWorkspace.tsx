@@ -1,4 +1,8 @@
+import { useRef } from "react";
 import { useWallHost } from "../workspace/useWallHost";
+import { TaggingActivity } from "../tagging/TaggingActivity";
+import { useTaggingButtonShown } from "../tagging/TaggingFeedbackProvider";
+import { useNoticeAnchor } from "../wall/WallFloats";
 import { FolderOpen, PanelLeftClose } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { CaptureHistoryPanel } from "../desktop/CaptureHistoryPanel";
@@ -54,6 +58,7 @@ export function EmptyWorkspace({
   const toast = useToast();
   // 换电脑后第一步常是把备份文件拖进来。
   usePackageDrop(opened && !createPage, (error) => toast.error(errorText(error)));
+  const tagging = useTaggingButtonShown().solo;
   return (
     <SheetDesk ref={setAppBody}>
       {!hasProviders && section !== "browse" && (
@@ -114,8 +119,24 @@ export function EmptyWorkspace({
               />
             )}
           </div>
+          {/* 截图大图打开时圆钮让开，不盖住画面。 */}
+          {opened && tagging && preview.id === null && <EmptyTagging />}
         </div>
       </main>
     </SheetDesk>
+  );
+}
+
+/**
+ * 没有图库时的打标圆钮（#175）：真有活动或要画师处理（下载模型、出错、不可用等）时才放在右下角，
+ * 与图片页同一个位置；通知停在它上面，表单底下多留它的高度。没有图库可查，所以没有“查看这些图”。
+ */
+function EmptyTagging() {
+  const corner = useRef<HTMLDivElement>(null);
+  useNoticeAnchor(corner, { rising: false, bar: false, viewer: false }, null, "empty");
+  return (
+    <div ref={corner} className="k-wall-corner">
+      <TaggingActivity slot="empty" />
+    </div>
   );
 }

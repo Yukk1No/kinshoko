@@ -50,8 +50,6 @@ export type WorkspaceProps = {
   onLibraryRemoved?: (libraryId: string) => void;
   /** 侧栏移除图库后点“撤销”：按原位置重新登记。 */
   onLibraryRestore?: (root: string) => Promise<void>;
-  /** 打标图标右键“自动标签设置”，或停住时点它：打开设置 › 自动标签（#144）。 */
-  onOpenTaggingSettings: () => void;
-  /** 设置里“查看”没有完成自动标签的图（#475）：变了就回到全部图库，筛出这些图。 */
+  /** 设置里或打标圆钮右键“查看”没有完成自动标签的图（#475）：变了就回到全部图库，筛出这些图。 */
   unfinishedTaggingRequest?: number;
 };

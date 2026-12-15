@@ -18,6 +18,21 @@
 .wall-host:has(> .k-wall-corner[data-collapsed]) > .wall:has(> .wall-canvas) {
   padding-bottom: 76px;
 }
+/* 没有图库的空页上单独的打标圆钮（#175）：表单底下多留它的高度，滚到底时不被盖住。 */
+.wall-host:has(> .k-wall-corner) > .library-start-content {
+  padding-bottom: calc(20px + 40px + 12px);
+}
+/* 多选时要画师处理的打标圆钮放不下、单独升到悬浮栏上方（#175）：右边与那一组对齐，底边在悬浮栏上方 8 px，
+   墙尾再多留它的高度。 */
+.k-wall-raised {
+  position: absolute;
+  right: 24px;
+  bottom: calc(20px + 56px + 8px);
+  z-index: 6;
+}
+.wall-host:has(> .k-wall-corner[data-collapsed]):has(> .k-wall-raised) > .wall:has(> .wall-canvas) {
+  padding-bottom: calc(20px + 56px + 8px + 40px);
+}
 /* 图片大小浮岛（#102 方案 C3）：半透明 --surface、背景模糊、全圆角；两端小图 / 大图。 */
 .k-density-slot {
   --density-gap: 10px;
@@ -126,6 +141,15 @@
   inset: 0;
   z-index: 1;
   pointer-events: none;
+}
+/* 多选时要画师处理的打标状态（#175）不缩成小圆点：完整的圆钮留在圆形按钮左边。 */
+.k-wall-corner[data-collapsed] .k-wall-badge[data-full] {
+  display: contents;
+  pointer-events: auto;
+}
+/* 外层是 contents、没有层叠盒子：圆钮自己压在圆形按钮升起时的悬停区（::before）上面，点击与右键不被挡。 */
+.k-wall-badge[data-full] .k-tagging-activity {
+  z-index: 1;
 }
 .k-tagging-dot {
   pointer-events: auto;
@@ -409,6 +433,13 @@
   .k-wall-corner {
     right: 16px;
     bottom: 16px;
+  }
+  .k-wall-raised {
+    right: 16px;
+    bottom: calc(16px + 56px + 8px);
+  }
+  .wall-host:has(> .k-wall-corner[data-collapsed]):has(> .k-wall-raised) > .wall:has(> .wall-canvas) {
+    padding-bottom: calc(16px + 56px + 8px + 40px);
   }
   .selbar-float {
     bottom: 16px;

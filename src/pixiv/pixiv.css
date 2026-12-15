@@ -23,6 +23,20 @@
   }
 }
 
+/* 打标圆钮升到 Dock 上方时（#175，最窄的那一档）墙尾多留它的高度；其余时候 --pw-bottom 不变。 */
+.pw-page:has(.pw-tagging[data-raised]) {
+  --pw-bottom: calc(20px + 56px + 8px + 40px + 12px);
+}
+@container (max-width: 399px) {
+  .pw-page:has(.pw-tagging[data-raised]) {
+    --pw-bottom: calc(12px + 40px + 8px + 40px + 12px);
+  }
+}
+/* 没登录的空页上单独的打标圆钮：主区底下多留它的高度，居中的说明不压到它上面。 */
+.pw-main:has(> .pw-tagging:not([data-raised])) {
+  padding-bottom: calc(20px + 40px + 12px);
+}
+
 /* ---- 画布外框（订阅页补充件 §4）：拖窗带、按需出现的防撞雾带、左上的岛与右上的角岛 ---- */
 .pw-dragband {
   position: absolute;

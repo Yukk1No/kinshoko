@@ -126,13 +126,20 @@
   height: 9px;
 }
 
-/* ---- 右下角的图片大小浮岛（订阅页补充件 §5.4）：按 densityTier 展开、收成圆钮或藏进账号面板 ---- */
+/* ---- 右下角的图片大小浮岛（订阅页补充件 §5.4）：按 densityTier 展开、收成圆钮或藏进账号面板 ----
+   打标圆钮（#175）排在它左边、隔 8 px，一起让位；详情面板浮起时整组用右外边距往左让开 --pw-corner-shift。 */
+.pw-density,
+.pw-tagging[data-raised] {
+  margin-right: var(--pw-corner-shift, 0px);
+}
 .pw-density {
   position: absolute;
   z-index: 6;
   right: 24px;
   bottom: 20px;
   display: flex;
+  align-items: flex-end;
+  gap: 8px;
   transition:
     opacity var(--t) var(--ease),
     scale var(--t) var(--ease),
@@ -140,6 +147,10 @@
   transform-origin: 100% 100%;
 }
 .pw-density[data-tier="knob"] {
+  right: 16px;
+}
+/* 图片大小收进账号面板、那一组只剩打标圆钮时，离右边与圆钮档相同。 */
+.pw-density[data-tier="menu"] {
   right: 16px;
 }
 /* 圆钮形变时滑条升到 Dock 上方（.k-density-slot 的 --density-rise，64）：外框向上长同样高，通知量到它就停在滑条上方。 */
@@ -154,9 +165,42 @@
     right: 16px;
   }
 }
-/* 查看器开着时（#735）、速切托盘拉出时浮岛让开：缩一点淡出，淡完才藏起。 */
+/* 滑条升起时它的透明热区（.k-density-slot::before）向左盖过打标圆钮：圆钮叠在热区上面，照样点得到。 */
+.pw-tagging-slot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+}
+/* 打标圆钮单独放：没登录的空页在右下角；Dock 右边连它也放不下时（`data-raised`）升到 Dock 上沿上方 8 px，
+   右边与圆钮档相同。 */
+.pw-tagging {
+  position: absolute;
+  z-index: 6;
+  right: 24px;
+  bottom: 20px;
+  display: flex;
+  transition:
+    opacity var(--t) var(--ease),
+    scale var(--t) var(--ease),
+    visibility 0s;
+  transform-origin: 100% 100%;
+}
+.pw-tagging[data-raised] {
+  right: 16px;
+  bottom: calc(20px + 56px + 8px);
+}
+.pw-tagging[data-raised][data-compact] {
+  bottom: calc(12px + 40px + 8px);
+}
+@container (max-width: 599px) {
+  .pw-tagging {
+    right: 16px;
+  }
+}
+/* 查看器开着时（#735）、速切托盘拉出时浮岛与打标圆钮让开：缩一点淡出，淡完才藏起。 */
 .pw-density[data-away],
-.pw-main:has(.pw-dock[data-mode="artistTray"]) .pw-density {
+.pw-tagging[data-away],
+.pw-main:has(.pw-dock[data-mode="artistTray"]) :is(.pw-density, .pw-tagging) {
   opacity: 0;
   scale: 0.8;
   visibility: hidden;

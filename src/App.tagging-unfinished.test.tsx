@@ -8,10 +8,19 @@ import { appStartup } from "./App.fixtures";
 import { fakeBackend, shellSettings } from "./test/backend";
 import type { SearchInput } from "./bindings/SearchInput";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
+import type { TaggingSnapshot } from "./bindings/TaggingSnapshot";
 import type { TaggingStatus } from "./bindings/TaggingStatus";
 
+// 开机遮罩换成一个按钮：点了就算退场（#175 的结果提示等它）。
+vi.mock("./shell/StartupSplash", () => ({
+  StartupSplash: ({ onGone }: { onGone?: () => void }) => (
+    <button type="button" onClick={onGone}>
+      遮罩退场
+    </button>
+  ),
+}));
+
 const libraries = [{ library: { id: "L1", name: "甲库", root: "A" }, unavailable: null }];
-const status = { revision: "r1", libraries };
 const cards: WorkspaceCard[] = [
   {
     id: "a1",
@@ -35,16 +44,17 @@ const unfinished = {
   failed: { unreadable: 1, crashed: 0 },
 } satisfies TaggingStatus;
 
-function backend() {
+function backend(registered: typeof libraries = libraries, tagging: () => TaggingSnapshot = () => unfinished) {
   const resolved: SearchInput[] = [];
+  const status = { revision: "r1", libraries: registered };
   fakeBackend.typed({
     safe_mode: false,
-    registered_libraries: libraries,
+    registered_libraries: registered,
     workspace_status: status,
     workspace_directories: {
       status,
       registrationOrder: [],
-      providers: libraries.map((registration) => ({
+      providers: registered.map((registration) => ({
         registration,
         sidebar: { all: 1, trash: 0, folders: [] },
         unassigned: 0,
@@ -67,7 +77,7 @@ function backend() {
         })),
       };
     },
-    tagging_status: unfinished,
+    tagging_status: tagging,
     tagging_models: { model: "x", selected: null, options: [] },
     shell_settings: shellSettings({ viewerBackground: "mid" }),
     app_info: { productName: "Kinshoko", version: "1" },
@@ -114,5 +124,40 @@ describe("查看没有完成自动标签的图（#475）", () => {
     fireEvent.click(await within(row).findByRole("button", { name: "查看" }));
     await waitFor(() => expect(screen.queryByRole("listitem", { name: "状态" })).toBeNull());
     await filtered(resolved);
+  });
+});
+
+describe("没有图库时的打标圆钮（#175）", () => {
+  it("空页右下角单独放一个圆钮；没有图库可查，右键没有“查看这些图”", async () => {
+    backend([]);
+    render(<App />);
+    const solo = () => document.querySelector<HTMLElement>(".app-main-centered .k-tagging-activity");
+    await waitFor(() => expect(solo()).not.toBeNull());
+    const icon = solo()!;
+    expect(icon.getAttribute("aria-label")).toMatch(/重试没有完成的图/);
+    // 图片页还挂着但藏起来了，那里的圆钮不能操作；能操作的只有空页上的这一个。
+    expect(document.querySelectorAll(".k-tagging-activity:not([inert])")).toEqual(
+      expect.objectContaining({ length: 1 }),
+    );
+    fireEvent.contextMenu(icon, { clientX: 10, clientY: 10 });
+    expect(await screen.findByRole("menuitem", { name: "忽略" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "查看这些图" })).toBeNull();
+  });
+});
+
+describe("一轮的结果等开机遮罩退场（#175）", () => {
+  it("遮罩还在时不弹，退场后才弹", async () => {
+    const finishedAtMs = Date.now();
+    backend(libraries, () => ({
+      ...unfinished,
+      failed: { unreadable: 0, crashed: 0 },
+      feedback: { revision: 2, wave: null, last: { id: "boot", count: 4, partial: false, finishedAtMs } },
+    }));
+    render(<App />);
+    await waitFor(() => expect(document.querySelector(".k-wall-corner")).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText("自动标签：已完成 4 张")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "遮罩退场" }));
+    expect(await screen.findByText("自动标签：已完成 4 张")).toBeTruthy();
   });
 });

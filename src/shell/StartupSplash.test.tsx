@@ -50,6 +50,16 @@ describe("StartupSplash (#338)", () => {
     expect(screen.queryByRole("status", { name: "正在打开图库" })).toBeNull();
   });
 
+  it("tells the window once it is really gone, not while it is still leaving (#175)", () => {
+    const onGone = vi.fn();
+    render(<StartupSplash onGone={onGone} />);
+    act(() => releaseStartup());
+    act(() => vi.advanceTimersByTime(150));
+    expect(onGone).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(50));
+    expect(onGone).toHaveBeenCalledTimes(1);
+  });
+
   it("gets out of the way after five seconds even if thumbnails never arrive", () => {
     render(<StartupSplash />);
     act(() => startupWallPage(500));

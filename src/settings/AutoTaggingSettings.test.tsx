@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
+import type { TaggingSnapshot } from "../bindings/TaggingSnapshot";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
 import { AutoTaggingSettings } from "./AutoTaggingSettings";
 import { useTaggingStatus } from "../tagging/useTaggingStatus";
@@ -79,7 +80,7 @@ describe("remembered tagging status", () => {
 });
 
 describe("设置 › 自动标签 › 自动打标", () => {
-  it.each<[string, TaggingStatus, RegExp, string | null]>([
+  it.each<[string, TaggingSnapshot, RegExp, string | null]>([
     ["加载模型", { state: "starting" }, /正在加载模型…/, "暂停"],
     ["校验模型", { state: "preparing", model: "PixAI Tagger v1.0 (GPU)" }, /正在加载模型…/, "暂停"],
     [
@@ -118,6 +119,31 @@ describe("设置 › 自动标签 › 自动打标", () => {
       },
       /^1 个图库暂时无法读取$/,
       null,
+    ],
+    // 轮次中间的空档与还在收图（#175）：不写已全部完成，可以暂停。
+    ...([true, false] as const).map((inputOpen): [string, TaggingSnapshot, RegExp, string] => [
+      inputOpen ? "空档等新图" : "空档核对",
+      {
+        state: "idle",
+        model: "x",
+        device: "cpu",
+        gpu: null,
+        tagged: 9,
+        unknown: 0,
+        failed: { unreadable: 0, crashed: 0 },
+        feedback: { revision: 4, wave: { id: "w", inputOpen, tagged: 4, progress: null }, last: null },
+      },
+      inputOpen ? /^等待新图，已完成 4 张$/ : /^正在核对自动标签，已完成 4 张$/,
+      "暂停",
+    ]),
+    [
+      "这一轮还在收图",
+      {
+        ...running,
+        feedback: { revision: 5, wave: { id: "w", inputOpen: true, tagged: 3, progress: null }, last: null },
+      },
+      /^正在自动加标签，已完成 3 张（CPU）$/,
+      "暂停",
     ],
     [
       "没有可用设备",
