@@ -34,6 +34,7 @@ import { WorkspaceInspector } from "./WorkspaceInspector";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { useWorkspaceInspector } from "./useWorkspaceInspector";
 import { wallFloatBar } from "./wallFloatBar";
+import { wallRemover } from "../wall/removal";
 import { LibraryViewer } from "./LibraryViewer";
 import { WorkspaceTopbar } from "./WorkspaceTopbar";
 import type { WorkspaceProps } from "./workspaceProps";
@@ -84,6 +85,7 @@ export function LibraryWorkspace({
   const [zoomPreview, setZoomPreview] = useState<number | null>(null);
   const [resultCount, setResultCount] = useState<number | null>(null);
   const wall = useRef<WallHandle>(null);
+  const removeCards = wallRemover(wall);
   const canActOnSelection = useCallback(() => wall.current?.canActOnSelection() ?? true, []);
   const scope: BrowseScope = workspaceScope.kind === "library" ? workspaceScope.scope : { kind: "all" };
   const choice = useWallChoice(safe);
@@ -281,10 +283,7 @@ export function LibraryWorkspace({
     onCrop: (card) => openCrop(viewedPage(card)),
     onInspect: (card) => openSources(card as WorkspaceCard),
     onChanged: () => invalidate({ kind: "contentEdited" }),
-    removeCards: (cards) => {
-      const putBack = wall.current?.remove(cards.map((card) => card.id));
-      return (failed) => putBack?.(failed.map((card) => card.id));
-    },
+    removeCards,
     onClearSelection: clearCurrentSelection,
     importFrom: (source) => importControl.current?.[source](),
     importClipboard: async () => {
@@ -451,6 +450,7 @@ export function LibraryWorkspace({
                   safe,
                   selectedCards,
                   wallActions: choice.projection ? frozenActions : wallActions,
+                  removeCards,
                 })}
               />
               <LibraryViewer

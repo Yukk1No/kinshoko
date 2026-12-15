@@ -6,6 +6,7 @@ import type { LibraryDeletePreview } from "../bindings/LibraryDeletePreview";
 import type { WorkspaceSourceTarget } from "../bindings/WorkspaceSourceTarget";
 import { useCanActOnSelection, useDeletePreviewRevision } from "../wall/SelectionActionGate";
 import { DeletePreviewBoundary } from "./DeletePreviewBoundary";
+import type { RemoveFromWall } from "../wall/removal";
 import {
   describeCommandError,
   errorText,
@@ -36,6 +37,8 @@ type Props = {
   targets: WorkspaceSourceTarget[];
   libraryName: (libraryId: string) => string;
   selectionIsCurrent: (completed: ReadonlySet<string>) => boolean;
+  /** 确认后先把要删的图从图片墙上移走，没删成的放回（#181）。 */
+  removeFromWall?: RemoveFromWall;
   onDone: (completed: ReadonlySet<string>) => void;
   onCancel: () => void;
   onError: (message: string) => void;
@@ -49,7 +52,7 @@ export function PermanentDeleteBatchConfirm(props: Props) {
   );
 }
 
-function BatchPreview({ targets, libraryName, selectionIsCurrent, onDone, onCancel, onError }: Props) {
+function BatchPreview({ targets, libraryName, selectionIsCurrent, removeFromWall, onDone, onCancel, onError }: Props) {
   const { t } = useTranslation("wall", { keyPrefix: "purge" });
   const [pending, setPending] = useState(targets);
   const revision = useDeletePreviewRevision();
@@ -114,13 +117,16 @@ function BatchPreview({ targets, libraryName, selectionIsCurrent, onDone, onCanc
     }
     if (!previews || total === 0 || !canActOnSelection()) return;
     setBusy(true);
+    const deleting = new Map(ready.map((p) => [p.libraryId, new Set(p.preview!.imageIds)]));
+    const settle = removeFromWall?.((s) => deleting.get(s.libraryId)?.has(s.imageId) ?? false);
     permanentDeleteBatch(
       ready.map((p) => ({ libraryId: p.libraryId, imageIds: p.preview!.imageIds, token: p.preview!.token })),
     ).then(
       (failed) => {
+        const failedLibraries = new Set(failed.map((failure) => failure.libraryId));
+        settle?.((s) => failedLibraries.has(s.libraryId));
         if (!alive.current) return;
         setBusy(false);
-        const failedLibraries = new Set(failed.map((failure) => failure.libraryId));
         const deletedIds = new Map(
           ready
             .filter((p) => !failedLibraries.has(p.libraryId))
@@ -145,6 +151,7 @@ function BatchPreview({ targets, libraryName, selectionIsCurrent, onDone, onCanc
         onDone(completed.current);
       },
       (e) => {
+        settle?.(() => true);
         if (!alive.current) return;
         setBusy(false);
         onError(errorText(e));

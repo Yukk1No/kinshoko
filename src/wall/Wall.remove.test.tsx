@@ -119,7 +119,7 @@ it.each([[], ["missing"], ["p0"], ["p1"], ["p0", "p2"], ["p0", "p1", "p2"]].map(
     fireEvent.click(screen.getByRole("button", { name: "3 张" }));
     let done!: (failed: string[]) => void;
     act(() => {
-      done = ref.current!.remove(ids);
+      done = ref.current!.remove(ids, "trash");
     });
     const remaining = pages.map((page) => page.id).filter((id) => !ids.includes(id));
     expect(shown()).toEqual(remaining);
@@ -166,7 +166,7 @@ it("keeps pending page removals across reload and restores only failed pages in 
   await settle();
   let done!: (failed: string[]) => void;
   act(() => {
-    done = ref.current!.remove(["p0", "p2"]);
+    done = ref.current!.remove(["p0", "p2"], "trash");
   });
   expect(shown()).toEqual(["a", "p1", "b"]);
   expect(onCardsChange.mock.lastCall![0][1]).toEqual(pages[1]);
@@ -216,7 +216,7 @@ it.each(["p0", "p1"])(
     fireEvent.click(screen.getByRole("button", { name: "2 张" }));
     let done!: (failed: string[]) => void;
     act(() => {
-      done = ref.current!.remove([id]);
+      done = ref.current!.remove([id], "trash");
     });
     const survivor = pages.find((page) => page.id !== id)!;
     const expected = [card("a"), survivor, card("b")];
@@ -272,10 +272,10 @@ it.each([false, true])("overlapping page removals preserve both rollbacks, rever
   let first!: (failed: string[]) => void;
   let second!: (failed: string[]) => void;
   act(() => {
-    first = ref.current!.remove(["p0"]);
+    first = ref.current!.remove(["p0"], "trash");
   });
   act(() => {
-    second = ref.current!.remove(["p1"]);
+    second = ref.current!.remove(["p1"], "trash");
   });
   expect(onCardsChange.mock.lastCall![0]).toEqual([pages[2]]);
   expect(onTotalChange).toHaveBeenLastCalledWith(1);
@@ -311,7 +311,7 @@ it("先移走卡片，不等重新浏览；放回的那部分回到原位（#290
   expect(shown()).toEqual(["a", "b", "c", "d"]);
   let putBack!: (ids: string[]) => void;
   act(() => {
-    putBack = ref.current!.remove(["b", "d"]);
+    putBack = ref.current!.remove(["b", "d"], "trash");
   });
   expect(shown()).toEqual(["a", "c"]);
   expect(total()).toBe("2");
@@ -341,16 +341,16 @@ it("只放回后面那张时也回到原位：前面那张已移走也不乱序"
   await settle();
   let first!: (ids: string[]) => void, second!: (ids: string[]) => void;
   act(() => {
-    first = ref.current!.remove(["b", "c"]);
+    first = ref.current!.remove(["b", "c"], "trash");
   });
   act(() => first(["c"]));
   expect(shown()).toEqual(["a", "c", "d"]);
   // 两次删除重叠、都失败：各自放回后仍是原来的先后。
   act(() => {
-    first = ref.current!.remove(["a"]);
+    first = ref.current!.remove(["a"], "trash");
   });
   act(() => {
-    second = ref.current!.remove(["c"]);
+    second = ref.current!.remove(["c"], "trash");
   });
   act(() => first(["a"]));
   act(() => second(["c"]));
@@ -396,7 +396,7 @@ it("移走时还在路上的下一页回来也不把移走的卡片带回来（#
   await settle();
   expect(second).toBeTypeOf("function");
   act(() => {
-    ref.current!.remove(["p0"]);
+    ref.current!.remove(["p0"], "trash");
   });
   await act(async () =>
     second!({ cards: [card("last")], total: 501, nextCursor: null, status: { revision: "r", libraries: [] } }),
@@ -432,7 +432,7 @@ it("全部移走再全部放回仍按原来的先后，几千张也不卡住", a
   await settle();
   let putBack!: (ids: string[]) => void;
   act(() => {
-    putBack = ref.current!.remove(many);
+    putBack = ref.current!.remove(many, "trash");
   });
   expect(total()).toBe("0");
   const started = performance.now();
@@ -479,7 +479,7 @@ it("整理还没结束时不翻下一页，重新浏览回来的页也去掉移�
   await settle();
   let done!: (ids: string[]) => void;
   act(() => {
-    done = ref.current!.remove(["p0"]);
+    done = ref.current!.remove(["p0"], "trash");
   });
   act(() => ref.current!.loadMore());
   await settle();

@@ -61,10 +61,20 @@ export type WallHandle = {
   /**
    * 先把这些卡片从墙上移走，其余卡片照常滑过去补位，不等后端（#290）。后端做完前不翻下一页，
    * 重新浏览回来的页也不带回它们。返回结束函数：后端做完后调用，带上没做成的那些 id（全部做成时为空），
-   * 它们按原位放回；已放回或已不在的不重复放。
+   * 它们按原位放回；已放回或已不在的不重复放。intent 说明为什么离开（见 `RemovalIntent`）。
+   * 正拿着键盘焦点的卡片被移走时，焦点交给同一阅读顺序里的下一张，没有下一张时交给前一张。
    */
-  remove: (ids: string[]) => (failedIds: string[]) => void;
+  remove: (ids: string[], intent: RemovalIntent) => (failedIds: string[]) => void;
 };
+
+/**
+ * 卡片为什么离开墙（#181）：移到回收站（trash）、在回收站里彻底删除（purge）、从回收站恢复（restore）。
+ * 离场演出只给删除，恢复不放，所以移走卡片的每一处都要说明是哪一种。
+ */
+export type RemovalIntent = "trash" | "purge" | "restore";
+
+/** 一次移走：哪些卡片（页的 id）、为什么。在卡片离开 DOM 之前同步给出。 */
+export type WallRemoval = { ids: readonly string[]; intent: RemovalIntent };
 
 /** 卡片上的快捷键（与右键菜单同一选择规则）：P 钉住、F1 进入查看器框选、Del 移到回收站、Ctrl+C 复制图片。 */
 export type CardCommand = "pin" | "crop" | "trash" | "copy";
@@ -139,6 +149,8 @@ export type WallProps = {
   stackSets?: boolean;
   onPaste?: () => void;
   emptyAction?: (searching: boolean) => ReactNode;
+  /** 卡片要被 `remove` 移走、还在 DOM 里的那一刻（#181 离场演出从这里接）。 */
+  onRemoving?: (removal: WallRemoval) => void;
 };
 
 /** standalone 图片墙的本地浏览令牌 adapter；工作区挂载时由浏览结果模块替换它。 */

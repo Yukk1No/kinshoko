@@ -1,9 +1,10 @@
 // 图片墙对外的命令（WallHandle）：预览图片大小、作废在途响应、读下一页、全选，以及先移走卡片（#290）。
-import { useImperativeHandle } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef } from "react";
 import type { Dispatch, MutableRefObject, Ref, RefObject, SetStateAction } from "react";
-import type { MasonryWallHandle } from "./core";
+import { findWallItem, type MasonryWallHandle } from "./core";
 import { pagesOf, withoutPages } from "./imageSets";
-import type { BrowserCard, BrowsePager, WallHandle } from "./wallShared";
+import { focusedWallItemId, removalSuccessors } from "./wallFocus";
+import type { BrowserCard, BrowsePager, WallHandle, WallRemoval } from "./wallShared";
 
 /** 这些格子里叠着、不占格子的页数（#418）。 */
 const stackedIn = (cards: BrowserCard[]) =>
@@ -21,6 +22,8 @@ export function useWallHandle({
   setCards,
   setTotal,
   setStacked,
+  order,
+  onRemoving,
 }: {
   ref: Ref<WallHandle> | undefined;
   coreRef: RefObject<MasonryWallHandle | null>;
@@ -33,10 +36,44 @@ export function useWallHandle({
   setCards: Dispatch<SetStateAction<BrowserCard[]>>;
   setTotal: Dispatch<SetStateAction<number | null>>;
   setStacked: Dispatch<SetStateAction<number>>;
+  /** 墙上格子此刻的先后（展开的一摞里的页也在内），即阅读顺序。 */
+  order: () => readonly string[];
+  onRemoving: MutableRefObject<((removal: WallRemoval) => void) | undefined>;
 }) {
-  useImperativeHandle(
-    ref,
-    () => ({
+  /** 上一批移走的格子各自把焦点交给谁。 */
+  const successors = useRef(new Map<string, string | null>());
+  /** 移走时正拿着焦点的格子交出的焦点：卡片离开 DOM 后在下一次提交里交给这一格。 */
+  const refocus = useRef<string | null>(null);
+  // 每次提交后检查一次：只在焦点确实掉了（回到 body）时接上，找不到这一格就作罢，不在以后抢焦点。
+  useLayoutEffect(() => {
+    const id = refocus.current;
+    if (!id) return;
+    refocus.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    findWallItem(coreRef.current?.scroller(), id)?.focus({ preventScroll: true });
+  });
+
+  useImperativeHandle(ref, () => {
+    /**
+     * 记下每个被移走的格子把焦点交给谁；正拿着焦点的格子被移走时，下一次提交后把焦点交过去。
+     * 一摞只移走了封面时，焦点交给剩下的这一摞（它换成下一页的 id）。
+     */
+    const handOffFocus = (original: BrowserCard[], kept: BrowserCard[]) => {
+      const stays = new Set(pagesOf(kept).map((card) => card.id));
+      const top = new Set(kept.map((card) => card.id));
+      const stacks = new Map(kept.flatMap((card) => (card.set ? [[card.set.key, card.id] as const] : [])));
+      const next = removalSuccessors(order(), (id) => stays.has(id));
+      for (const card of original) {
+        if (!card.set || stays.has(card.id)) continue;
+        const rest = stacks.get(card.set.key) ?? card.set.pages.find((page) => top.has(page.id))?.id;
+        if (rest) next.set(card.id, rest);
+      }
+      successors.current = next;
+      const focused = focusedWallItemId(coreRef.current?.scroller());
+      refocus.current = focused === null ? null : (next.get(focused) ?? null);
+    };
+    return {
       previewDensity(value) {
         coreRef.current?.previewDensity(value);
       },
@@ -51,7 +88,7 @@ export function useWallHandle({
         coreRef.current?.selectAll();
       },
       canActOnSelection,
-      remove(ids) {
+      remove(ids, intent) {
         const removing = new Set(ids);
         const original = shownCards.current;
         const rank = new Map(
@@ -61,10 +98,12 @@ export function useWallHandle({
         if (!removed.length) return () => {};
         for (const card of removed) pendingRemoval.current.add(card.id);
         const batch = removed.map((card) => card.id);
+        const kept = withoutPages(original, removing);
+        handOffFocus(original, kept);
+        onRemoving.current?.({ ids: batch, intent });
         pager.invalidate();
         inflight.current = null;
         coreRef.current?.prepareReflow();
-        const kept = withoutPages(original, removing);
         setCards(kept);
         setTotal((count) => (count === null ? count : count + kept.length - original.length));
         setStacked((count) => count + stackedIn(kept) - stackedIn(original));
@@ -119,18 +158,24 @@ export function useWallHandle({
           setStacked((count) => count + stackedIn(next) - stackedIn(now));
         };
       },
-    }),
-    [
-      coreRef,
-      pager,
-      inflight,
-      loadMoreRef,
-      canActOnSelection,
-      shownCards,
-      pendingRemoval,
-      setCards,
-      setTotal,
-      setStacked,
-    ],
-  );
+    };
+  }, [
+    order,
+    onRemoving,
+    coreRef,
+    pager,
+    inflight,
+    loadMoreRef,
+    canActOnSelection,
+    shownCards,
+    pendingRemoval,
+    setCards,
+    setTotal,
+    setStacked,
+  ]);
+
+  /** 查看器关上时焦点回到的格子：它已被移走时交给接替它的那一格（#181），没有就照旧。 */
+  return {
+    succeeding: (id: string) => (order().includes(id) ? id : (successors.current.get(id) ?? id)),
+  };
 }

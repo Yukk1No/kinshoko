@@ -22,6 +22,7 @@ import type { ImportSource, WallMenuActions } from "./WallMenu";
 import { useToast } from "../ui/Toast";
 import { i18n } from "../i18n";
 import { errorText } from "../ipc/commandError";
+import { leavesView, removalIntent, removeLeaving, type RemoveCards, type SourceRef } from "./removal";
 
 /** 一次最多钉住的张数；超过时只钉前这么多张，再用轻提示说明。 */
 export const PIN_LIMIT = 20;
@@ -50,9 +51,8 @@ const targetOf = (card: BrowserCard): WorkspaceSourceTarget => ({
   contentId: card.id,
 });
 
-/** 整理这份来源后卡片还在当前视图里：别的来源仍符合这个视图（例如另一个资料库里那份没进回收站）。 */
-const staysAfter = (card: BrowserCard, target: WorkspaceSourceTarget) =>
-  (card.sources ?? []).some((s) => s.matches && !(s.libraryId === target.libraryId && s.imageId === target.imageId));
+/** 这一份来源。 */
+const same = (target: SourceRef) => (s: SourceRef) => s.libraryId === target.libraryId && s.imageId === target.imageId;
 
 export type WallActionsOptions = {
   frozen?: FrozenSelection;
@@ -66,8 +66,8 @@ export type WallActionsOptions = {
   onInspect: (card: BrowserCard) => void;
   /** 整理写入后：重新浏览并刷新词表。 */
   onChanged: () => void;
-  /** 先把卡片从墙上移走（#290）；返回结束函数，后端做完后带上没做成的卡片调用（全部做成时为空）。 */
-  removeCards?: (cards: BrowserCard[]) => (failed: BrowserCard[]) => void;
+  /** 先把卡片从墙上移走（#290），说明为什么离开（#181）；返回结束函数，后端做完后带上没做成的卡片调用（全部做成时为空）。 */
+  removeCards?: RemoveCards;
   onClearSelection: (completed?: ReadonlySet<string>) => void;
   onError: (message: string) => void;
   /** 成功的轻提示（例如“已复制图片”）。 */
@@ -208,11 +208,11 @@ export function useWallActions(o: WallActionsOptions): {
       cardsNamed.current = cards;
       const entries = cards.map((card) => ({ card, target: targetOf(card) }));
       // 移到回收站与还原让卡片离开当前视图：先移走，不等后端与整墙重读（#290）。别的来源还让它留在视图里的卡片不动。
-      const leaving = edits.length === 1 && (edits[0].kind === "delete" || edits[0].kind === "restore");
-      const moved = leaving
-        ? entries.filter(({ card, target }) => !staysAfter(card, target)).map(({ card }) => card)
+      const intent = removalIntent(edits);
+      const moved = intent
+        ? entries.filter(({ card, target }) => leavesView(card, same(target))).map(({ card }) => card)
         : [];
-      const putBack = moved.length ? removeCards?.(moved) : undefined;
+      const putBack = intent && moved.length ? removeCards?.(moved, intent) : undefined;
       void (async () => {
         try {
           // 一次调用：后端按图库分组，每个图库只切一次可写句柄、整理一次；一个图库失败不影响其他图库（ADR-0008）。
@@ -285,6 +285,9 @@ export function useWallActions(o: WallActionsOptions): {
   };
 
   const purgeTarget = purging?.pages.length === 1 ? targetOf(purging.pages[0]) : undefined;
+  /** 确认彻底删除后先移走卡片，没删成的放回（#181）。 */
+  const removeFromWall = (gone: (source: SourceRef) => boolean) =>
+    removeLeaving(purging?.pages ?? [], gone, "purge", options.current.removeCards);
   const closePurge = () => setPurging((open) => (open === purging ? null : open));
   const purged = (completed?: ReadonlySet<string>) => {
     closePurge();
@@ -299,6 +302,7 @@ export function useWallActions(o: WallActionsOptions): {
           ids={[purgeTarget.imageId]}
           safeMode={o.safe}
           selectionIsCurrent={purging.selectionIsCurrent}
+          removeFromWall={removeFromWall}
           onDone={purged}
           onCancel={closePurge}
           onError={(message) => options.current.onError(message)}
@@ -310,6 +314,7 @@ export function useWallActions(o: WallActionsOptions): {
           targets={purging.pages.map(targetOf)}
           libraryName={libraryName}
           selectionIsCurrent={purging.selectionIsCurrent}
+          removeFromWall={removeFromWall}
           onDone={purged}
           onCancel={closePurge}
           onError={(message) => options.current.onError(message)}

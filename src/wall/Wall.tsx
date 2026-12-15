@@ -83,6 +83,7 @@ export function Wall({
   ref,
   reveal = null,
   onRevealed,
+  onRemoving,
 }: WallProps) {
   const viewerOpen = !!viewer;
   const searching = conditions.conditions.length > 0;
@@ -154,8 +155,11 @@ export function Wall({
   });
   const loadMoreRef = useRef<() => void>(() => {});
   const lastOpened = useRef<string | null>(null);
+  const removing = useRef(onRemoving);
+  removing.current = onRemoving;
+  const order = useCallback(() => shownRef.current.map((card) => card.id), []);
 
-  useWallHandle({
+  const { succeeding } = useWallHandle({
     ref,
     coreRef,
     pager,
@@ -167,6 +171,8 @@ export function Wall({
     setCards,
     setTotal,
     setStacked,
+    order,
+    onRemoving: removing,
   });
 
   const uiScale = useUiScale();
@@ -485,7 +491,7 @@ export function Wall({
           onSelectAll: () => selection.selectAll(limitWhile),
           canActOnSelection: selection.canActOnSelection,
           onActivate: (item) => openCard(item.card),
-          resolveReturnTarget: (lastId) => stackHolding(shownRef.current, lastId) ?? lastId,
+          resolveReturnTarget: (lastId) => stackHolding(shownRef.current, lastId) ?? succeeding(lastId),
           hasContextMenu: !!menu,
           onContextTarget: (target) => {
             if (target.kind === "blank") {
