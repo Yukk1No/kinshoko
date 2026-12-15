@@ -89,6 +89,7 @@ export function wallFloatBar({
             onError,
             safeMode: safe,
             acrossLibraries: {
+              purge: () => wallActions.purge(selectedCards),
               folderLibrary:
                 new Set(selectedCards.map((card) => card.libraryId)).size === 1
                   ? (selectedCards[0].libraryId ?? null)

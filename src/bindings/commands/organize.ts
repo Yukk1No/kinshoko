@@ -17,6 +17,7 @@ export type OrganizeCommands = {
   permanent_delete: Command<"library", { libraryId: string; ids: Array<string>; token: string }, null>;
   permanent_delete_batch: Command<"library", { groups: Array<LibraryDeleteToken> }, Array<LibraryBatchFailure>>;
   preview_empty_trash: Command<"library", { libraryId: string }, PermanentDeletePreview>;
+  preview_empty_trash_batch: Command<"library", { libraryIds: Array<string> }, Array<LibraryDeletePreview>>;
   preview_permanent_delete: Command<"library", { libraryId: string; ids: Array<string> }, PermanentDeletePreview>;
   preview_permanent_delete_batch: Command<"library", { targets: Array<LibraryTarget> }, Array<LibraryDeletePreview>>;
   rename_folder: Command<"library", { libraryId: string; folderId: string; name: string }, null>;
@@ -32,6 +33,7 @@ export const organize = {
   permanentDelete: call("permanent_delete"),
   permanentDeleteBatch: call("permanent_delete_batch"),
   previewEmptyTrash: call("preview_empty_trash"),
+  previewEmptyTrashBatch: call("preview_empty_trash_batch"),
   previewPermanentDelete: call("preview_permanent_delete"),
   previewPermanentDeleteBatch: call("preview_permanent_delete_batch"),
   renameFolder: call("rename_folder"),

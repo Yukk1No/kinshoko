@@ -1,0 +1,121 @@
+import { expect, it, vi } from "vitest";
+import { render, screen, fireEvent, within, waitFor } from "@testing-library/react";
+import { fakeBackend } from "../test/backend";
+import { forest, actions, answers, calls, inA } from "./SidebarMenus.fixtures";
+import { TrashControls } from "./TrashControls";
+import { TrashWall, TrashBarSlot, TrashOrigin } from "./TrashWall";
+import type { WorkspaceScope } from "../bindings/WorkspaceScope";
+import { card } from "../wall/useWallActions.fixtures";
+
+function setup() {
+  const removeCards = vi.fn(() => vi.fn());
+  const cards = ["A", "B"].map((id) => ({ ...card(id, id), imageId: "x" }));
+  const value = forest();
+  value.providers[1].sidebar!.trash = 1;
+  const onScope = vi.fn();
+  const show = (scope: WorkspaceScope = { kind: "trash" }, single = false, safeMode = true) => (
+    <TrashWall status={value.status} cards={cards} removeCards={removeCards}>
+      <TrashBarSlot />
+      <TrashControls
+        connected={single ? value.providers.slice(0, 1) : value.providers}
+        offline={single ? 1 : 0}
+        loaded
+        scope={scope}
+        generation={String(safeMode)}
+        revision="r"
+        onScope={onScope}
+        safeMode={safeMode}
+      />
+      <TrashOrigin id="A" />
+      <TrashOrigin id="B" />
+    </TrashWall>
+  );
+  fakeBackend.typed(actions());
+  const view = render(show());
+  return {
+    cards,
+    removeCards,
+    onScope,
+    update: (...args: Parameters<typeof show>) => view.rerender(show(...args)),
+    value,
+  };
+}
+
+it("filters only connected libraries, labels each copy and disables emptying an empty library", () => {
+  const { onScope, update, value } = setup();
+  expect(screen.getByText("人物参考")).toBeTruthy();
+  expect(screen.getByText("风景参考")).toBeTruthy();
+  const select = screen.getByRole("combobox");
+  expect(
+    within(select)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["全部", "人物参考（2 张）", "风景参考（1 张）"]);
+  fireEvent.change(select, { target: { value: "B" } });
+  expect(onScope).toHaveBeenCalledWith({ kind: "library", libraryId: "B", scope: { kind: "trash" } });
+  update(inA({ kind: "trash" }));
+  fireEvent.change(select, { target: { value: "" } });
+  expect(onScope).toHaveBeenLastCalledWith({ kind: "trash" });
+  value.providers[0].sidebar!.trash = 0;
+  update({ kind: "trash" }, true);
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(screen.getByText("有 1 个图库未连接，暂不显示")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "清空回收站" })).toHaveProperty("disabled", true);
+});
+
+const preview = [
+  {
+    libraryId: "A",
+    error: null,
+    preview: { imageIds: ["x", "y"], token: "a", groups: [{ groupId: "g", name: "光影", imageIds: ["x"] }] },
+  },
+  { libraryId: "B", error: null, preview: { imageIds: ["x"], token: "b", groups: [] } },
+];
+
+it("updates group impact and sends only checked previews even with matching image IDs", async () => {
+  const { cards, removeCards } = setup();
+  answers.preview_empty_trash_batch = preview;
+  answers.permanent_delete_batch = [];
+  fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  const a = await dialog.findByRole("checkbox", { name: "人物参考（2 张）" });
+  const b = dialog.getByRole("checkbox", { name: "风景参考（1 张）" });
+  expect(dialog.getByText(/里的 3 张图/)).toBeTruthy();
+  expect(dialog.getByText(/光影/)).toBeTruthy();
+  fireEvent.click(a);
+  expect(dialog.queryByText(/光影/)).toBeNull();
+  expect(dialog.getByText(/里的 1 张图/)).toBeTruthy();
+  fireEvent.click(b);
+  const confirm = dialog.getByRole("button", { name: "清空回收站" });
+  expect(confirm).toHaveProperty("disabled", true);
+  fireEvent.click(b);
+  expect(removeCards).not.toHaveBeenCalled();
+  fireEvent.click(confirm);
+  expect(removeCards).toHaveBeenCalledWith([cards[1]], "purge");
+  await waitFor(() =>
+    expect(calls.at(-1)).toEqual({
+      command: "permanent_delete_batch",
+      args: { groups: [{ libraryId: "B", imageIds: ["x"], token: "b" }] },
+    }),
+  );
+});
+
+it("retires batch previews on a safe mode change", async () => {
+  const { update } = setup();
+  answers.preview_empty_trash_batch = preview;
+  fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
+  await screen.findByText(/光影/);
+  update({ kind: "trash" }, false, false);
+  expect(screen.queryByText(/光影/)).toBeNull();
+  expect(calls.map((c) => c.command)).toEqual(["preview_empty_trash_batch"]);
+});
+
+it("uses single library confirmation for the filter", async () => {
+  const { update } = setup();
+  update(inA({ kind: "trash" }));
+  answers.preview_empty_trash = preview[0].preview;
+  fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
+  await screen.findByText(/光影/);
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(calls[0]).toEqual({ command: "preview_empty_trash", args: { libraryId: "A" } });
+});

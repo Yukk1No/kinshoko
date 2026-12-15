@@ -1,3 +1,4 @@
+import { isTrashScope } from "../library/trashScope";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { motion } from "motion/react";
@@ -43,7 +44,11 @@ export function SelectionBar({
 }: {
   libraryId: string | null;
   /** 与右键菜单同一条写入：按卡片显示的那份来源、按图库分组。folderLibrary 是这些来源共同的图库，没有就不能放进文件夹。 */
-  acrossLibraries?: { folderLibrary: string | null; edit: (edits: ImageEdit[], clear: boolean) => void };
+  acrossLibraries?: {
+    purge: () => void;
+    folderLibrary: string | null;
+    edit: (edits: ImageEdit[], clear: boolean) => void;
+  };
   /** 定得下一个图库时：移到回收站、恢复与彻底删除先把选中的卡片从墙上移走，没做成的放回（#290、#181）。 */
   removeSelected?: (intent: RemovalIntent) => RemoveFromWall;
   scope: BrowseScope;
@@ -163,7 +168,7 @@ export function SelectionBar({
   };
 
   const hasFolders = !!folders?.length;
-  const trash = scope.kind === "trash";
+  const trash = isTrashScope(scope);
   const items: DockItem[] = [
     ...(trash
       ? []
@@ -224,6 +229,7 @@ export function SelectionBar({
     else if (id === "restore") edit([{ kind: "restore" }], true);
     else if (id === "delete") edit([{ kind: "delete" }], true);
     else if (id === "purge" && frozenActions) frozenActions.purge();
+    else if (id === "purge" && acrossLibraries) acrossLibraries.purge();
     else if (id === "purge") setPurge({ ids, isCurrent: () => stillSelected(ids), clear: onClear });
     else if (id === "clear") onClear();
   };
@@ -251,7 +257,7 @@ export function SelectionBar({
           )
         }
       />
-      {currentPurge && libraryId !== null && scope.kind === "trash" && (
+      {currentPurge && libraryId !== null && trash && (
         <PermanentDeleteConfirm
           libraryId={libraryId}
           ids={currentPurge.ids}

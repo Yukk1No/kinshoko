@@ -1,3 +1,4 @@
+import { isTrashScope } from "../library/trashScope";
 import { useCallback, useImperativeHandle, useRef, useState, type ComponentProps, type Ref } from "react";
 import { ImportBar, type ImportActions } from "./ImportBar";
 import { ImportButton } from "../ui/ImportButton";
@@ -73,7 +74,7 @@ export function ImportMenu({
   };
   // 图片墙空白处右键的“导入 ▸”、Ctrl O 与这里的导入按钮走同一入口；按钮不可用（导入进行中）时也不开始。
   // 回收站里不能发起新的导入（ADR-0016）；任务回执、重试和重新导入不经过这里，照常可用。
-  const inTrash = p.scope?.kind === "library" && p.scope.scope.kind === "trash";
+  const inTrash = isTrashScope(p.scope);
   const blocked = busy.busy || active || inTrash;
   const clipboard = async () => {
     if (inTrash) return;

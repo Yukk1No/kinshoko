@@ -67,6 +67,8 @@ export default {
   /** 永久删除与清空回收站的确认。 */
   purge: {
     title: "永久删除",
+    chooseLibraries: "要清空的图库",
+    confirmLibraries_other: "永久删除所选图库回收站里的 {{count, number}} 张图？原图与整理结果都会删除，无法恢复。",
     emptyTrash: "清空回收站",
     checking: "正在核对参考组…",
     changed: "回收站或参考组刚有变化，已按最新情况重新列出。",

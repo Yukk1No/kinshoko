@@ -24,7 +24,7 @@ export const forest = (): WorkspaceDirectories => ({
     descendants: {},
     sidebar: {
       all: 3,
-      trash: 2,
+      trash: registration.library.id === "A" ? 2 : 0,
       folders: [
         {
           id: registration.library.id + "-root",
@@ -68,6 +68,8 @@ export const ACTIONS = [
   "move_folder",
   "delete_folder",
   "restore_folder",
+  "preview_empty_trash_batch",
+  "permanent_delete_batch",
   "preview_empty_trash",
   "permanent_delete",
   "share_export_preview",

@@ -170,6 +170,10 @@ export async function restoreFolder(libraryId: string, deleted: DeletedFolders):
 }
 
 /** 清空回收站的预览（#114）：这个图库回收站里看得见的全部图与受影响的参考组；确认后交给 {@link permanentDelete}。 */
+export function previewEmptyTrashBatch(libraryIds: string[]): Promise<LibraryDeletePreview[]> {
+  return commands.organize.previewEmptyTrashBatch({ libraryIds });
+}
+
 export function previewEmptyTrash(libraryId: string): Promise<PermanentDeletePreview> {
   return commands.organize.previewEmptyTrash({ libraryId });
 }

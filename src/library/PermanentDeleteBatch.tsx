@@ -1,3 +1,4 @@
+import { CheckItem, CheckList } from "../ui/Checkbox";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n";
@@ -13,6 +14,7 @@ import {
   isDeletePreviewStale,
   permanentDeleteBatch,
   previewPermanentDeleteBatch,
+  previewEmptyTrashBatch,
 } from "../ipc";
 
 /** 按图库报告没完成的部分：“「图库」：原因；「图库」：原因”。原因是后端的错误代码或抛出的错误。 */
@@ -34,6 +36,7 @@ export function libraryFailures(
  */
 type Props = {
   safeMode: boolean;
+  emptyTrash?: { libraries: { id: string }[]; view: string; revision: string };
   targets: WorkspaceSourceTarget[];
   libraryName: (libraryId: string) => string;
   selectionIsCurrent: (completed: ReadonlySet<string>) => boolean;
@@ -46,16 +49,27 @@ type Props = {
 
 export function PermanentDeleteBatchConfirm(props: Props) {
   return (
-    <DeletePreviewBoundary targetView={String(props.safeMode)} onDismiss={props.onCancel}>
+    <DeletePreviewBoundary targetView={props.emptyTrash?.view ?? String(props.safeMode)} onDismiss={props.onCancel}>
       <BatchPreview {...props} />
     </DeletePreviewBoundary>
   );
 }
 
-function BatchPreview({ targets, libraryName, selectionIsCurrent, removeFromWall, onDone, onCancel, onError }: Props) {
+function BatchPreview({
+  emptyTrash,
+  targets,
+  libraryName,
+  selectionIsCurrent,
+  removeFromWall,
+  onDone,
+  onCancel,
+  onError,
+}: Props) {
   const { t } = useTranslation("wall", { keyPrefix: "purge" });
   const [pending, setPending] = useState(targets);
-  const revision = useDeletePreviewRevision();
+  const [emptyIds, setEmptyIds] = useState(() => emptyTrash?.libraries.map((l) => l.id));
+  const [excluded, setExcluded] = useState(new Set<string>());
+  const revision = JSON.stringify([useDeletePreviewRevision(), emptyTrash?.revision]);
   const [loaded, setLoaded] = useState<{
     targets: WorkspaceSourceTarget[];
     revision: string;
@@ -81,7 +95,10 @@ function BatchPreview({ targets, libraryName, selectionIsCurrent, removeFromWall
     // The write result identifies which libraries still need a preview after a partial deletion.
     if (busy) return;
     let current = true;
-    previewPermanentDeleteBatch(pending.map(({ libraryId, imageId }) => ({ libraryId, imageId }))).then(
+    const request = emptyIds
+      ? previewEmptyTrashBatch(emptyIds)
+      : previewPermanentDeleteBatch(pending.map(({ libraryId, imageId }) => ({ libraryId, imageId })));
+    request.then(
       (value) => {
         if (current) setLoaded({ targets: pending, revision, previews: value });
       },
@@ -94,9 +111,10 @@ function BatchPreview({ targets, libraryName, selectionIsCurrent, removeFromWall
     return () => {
       current = false;
     };
-  }, [pending, revision, busy]);
+  }, [pending, revision, busy, emptyIds]);
 
-  const ready = previews?.filter((p) => p.preview) ?? [];
+  const available = previews?.filter((p) => p.preview) ?? [];
+  const ready = available.filter((p) => !excluded.has(p.libraryId));
   const unavailable = previews?.filter((p) => p.error !== null) ?? [];
   const total = ready.reduce((sum, p) => sum + p.preview!.imageIds.length, 0);
   // 同一个参考组可能同时用到几个图库里的图：合成一行。
@@ -115,7 +133,7 @@ function BatchPreview({ targets, libraryName, selectionIsCurrent, removeFromWall
       cancel();
       return;
     }
-    if (!previews || total === 0 || !canActOnSelection()) return;
+    if (busy || !previews || total === 0 || (!emptyTrash && !canActOnSelection())) return;
     setBusy(true);
     const deleting = new Map(ready.map((p) => [p.libraryId, new Set(p.preview!.imageIds)]));
     const settle = removeFromWall?.((s) => deleting.get(s.libraryId)?.has(s.imageId) ?? false);
@@ -145,6 +163,7 @@ function BatchPreview({ targets, libraryName, selectionIsCurrent, removeFromWall
           onError(i18n.t("wall:notice.librariesNotDeleted", { failures: libraryFailures(reported, libraryName) }));
         if (stale.size) {
           setChanged(true);
+          if (emptyIds) setEmptyIds([...stale]);
           setPending(pending.filter((target) => stale.has(target.libraryId)));
           return;
         }
@@ -167,8 +186,16 @@ function BatchPreview({ targets, libraryName, selectionIsCurrent, removeFromWall
       onOpenChange={(open) => {
         if (!open && !busy) cancel();
       }}
-      title={t("title")}
-      description={previews ? (total > 0 ? t("confirmCount", { count: total }) : t("nothing")) : undefined}
+      title={t(emptyTrash ? "emptyTrash" : "title")}
+      description={
+        previews
+          ? emptyTrash && available.length
+            ? t("confirmLibraries", { count: total })
+            : total > 0
+              ? t("confirmCount", { count: total })
+              : t("nothing")
+          : undefined
+      }
       className="permanent-delete"
       cancelRef={cancelButton}
       footer={
@@ -183,7 +210,7 @@ function BatchPreview({ targets, libraryName, selectionIsCurrent, removeFromWall
             disabled={busy || !previews || total === 0}
             onClick={confirm}
           >
-            <span className="k-label">{t("confirm")}</span>
+            <span className="k-label">{t(emptyTrash ? "emptyTrash" : "confirm")}</span>
           </button>
         </>
       }
@@ -194,6 +221,28 @@ function BatchPreview({ targets, libraryName, selectionIsCurrent, removeFromWall
         </p>
       ) : (
         <>
+          {emptyTrash && available.length > 0 && (
+            <CheckList className="trash-options" disabled={busy} label={t("chooseLibraries")}>
+              {available.map(({ libraryId, preview }) => (
+                <CheckItem
+                  key={libraryId}
+                  checked={!excluded.has(libraryId)}
+                  onCheckedChange={() =>
+                    setExcluded((previous) => {
+                      const next = new Set(previous);
+                      if (!next.delete(libraryId)) next.add(libraryId);
+                      return next;
+                    })
+                  }
+                >
+                  {i18n.t("library:trash.libraryCount", {
+                    name: libraryName(libraryId),
+                    count: preview!.imageIds.length,
+                  })}
+                </CheckItem>
+              ))}
+            </CheckList>
+          )}
           {changed && (
             <p className="k-description is-spaced" role="status">
               {t("changed")}

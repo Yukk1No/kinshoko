@@ -21,10 +21,8 @@ describe("回收站范围下的导入", () => {
     await screen.findAllByRole("img");
     // 拖放监听异步注册：等它就绪。
     await tick();
-    fireEvent.click(await screen.findByRole("button", { name: "回收站（全部图库，1 张）" }));
-    await waitFor(() =>
-      expect(sent("workspace_browse").at(-1)).toMatchObject({ query: { scope: { scope: { kind: "trash" } } } }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "回收站（1 张）" }));
+    await waitFor(() => expect(sent("workspace_browse").at(-1)).toMatchObject({ query: { scope: { kind: "trash" } } }));
     await tick();
   }
 

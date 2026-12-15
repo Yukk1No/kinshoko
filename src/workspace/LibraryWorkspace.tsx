@@ -1,3 +1,5 @@
+import { TrashBarSlot } from "../library/TrashWall";
+import { isTrashScope } from "../library/trashScope";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
@@ -18,7 +20,7 @@ import { FrozenContext } from "./frozenConsumers";
 import { useActionGate, useWallChoice, useCurrentChoice } from "./useWallChoice";
 import { WallFloats } from "../wall/WallFloats";
 import { WallMenu } from "../wall/WallMenu";
-import { SelectionActionGate } from "../wall/SelectionActionGate";
+import { WorkspaceActions } from "./WorkspaceActions";
 import { WallEmptyAction } from "./WallEmptyAction";
 import { useWallActions } from "../wall/useWallActions";
 import { wallTiles } from "../viewer/tileAnchor";
@@ -87,7 +89,8 @@ export function LibraryWorkspace({
   const wall = useRef<WallHandle>(null);
   const removeCards = wallRemover(wall);
   const canActOnSelection = useCallback(() => wall.current?.canActOnSelection() ?? true, []);
-  const scope: BrowseScope = workspaceScope.kind === "library" ? workspaceScope.scope : { kind: "all" };
+  const scope: BrowseScope =
+    workspaceScope.kind === "library" ? workspaceScope.scope : { kind: isTrashScope(workspaceScope) ? "trash" : "all" };
   const choice = useWallChoice(safe);
   const { selected, setSelected } = choice;
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
@@ -298,7 +301,12 @@ export function LibraryWorkspace({
 
   return (
     <FrozenContext value={choice.owner}>
-      <SelectionActionGate value={gateWithRevision}>
+      <WorkspaceActions
+        gate={gateWithRevision}
+        status={isTrashScope(scope) ? status : null}
+        cards={loadedCards}
+        removeCards={removeCards}
+      >
         <SheetDesk
           frame={{ hidden, "data-swap-under": swapUnder ?? undefined }}
           ref={setAppBody}
@@ -348,7 +356,7 @@ export function LibraryWorkspace({
               toggleInspector={previewing ? undefined : toggleInspector}
               smartFolders={smartFolders.topbar}
             />
-            {/* 图片墙所在的区域：查看器盖在这里（#179），左栏、顶栏与详情侧栏照常可用。 */}
+            {isTrashScope(scope) && <TrashBarSlot />}
             <div className="wall-host" ref={attach} tabIndex={-1}>
               <Wall
                 ref={wall}
@@ -492,7 +500,7 @@ export function LibraryWorkspace({
           />
         </SheetDesk>
         {wallDialogs}
-      </SelectionActionGate>
+      </WorkspaceActions>
     </FrozenContext>
   );
 }

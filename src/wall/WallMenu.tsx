@@ -1,3 +1,4 @@
+import { isTrashScope } from "../library/trashScope";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -257,7 +258,7 @@ export function WallMenu({
   );
   if (target.kind === "blank") {
     // 回收站里不能发起新的导入（ADR-0016）。
-    const inTrash = scope.kind === "trash";
+    const inTrash = isTrashScope(scope);
     return (
       <>
         <MenuSubmenu icon={icon(Download)} label={t("menu.import")} popupLabel={t("menu.import")} disabled={inTrash}>
@@ -300,7 +301,7 @@ export function WallMenu({
   /** 移到回收站作用的张数：整摞算上它的全部页。 */
   const count = target.count ?? cards.length;
   const pages = target.count ?? pagesOf(cards).length;
-  if (scope.kind === "trash") {
+  if (isTrashScope(scope)) {
     return (
       <>
         <MenuItem icon={icon(RotateCcw)} onClick={() => actions.edit(cards, [{ kind: "restore" }], true)}>

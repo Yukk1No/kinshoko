@@ -140,6 +140,7 @@ macro_rules! command_registry {
             preview_permanent_delete,
             permanent_delete,
             preview_empty_trash,
+            preview_empty_trash_batch,
             preview_permanent_delete_batch,
             permanent_delete_batch,
             create_folder,

@@ -1,3 +1,4 @@
+import { TrashOrigin } from "../library/TrashWall";
 // 图片墙上的一张卡片：缩略图、占位图与来源按钮。
 import { Fragment } from "react";
 import type { DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode } from "react";
@@ -207,6 +208,7 @@ export function wallCardNode({
         {stack
           ? stackFace(card, b, corner, uiScale, thumbnailPx, veiled, veiledPages)
           : picture(card, thumbnailPx, veiled)}
+        <TrashOrigin id={card.libraryId} />
       </div>
       {trayPage > 0 && (
         <button

@@ -1,3 +1,4 @@
+import { isTrashScope } from "../library/trashScope";
 // 图片墙各部分共用的常量、类型与位置记忆。
 import type { ReactNode, Ref } from "react";
 import type { WallMenuTarget } from "./WallMenu";
@@ -45,7 +46,7 @@ export const DRAG_IMAGES = "application/x-kinshoko-images";
 export const DRAG_IMAGE_SOURCES = "application/x-kinshoko-image-sources";
 
 export function imageDragMode(scope: WorkspaceScope | undefined): "disabled" | "library" | "connected" {
-  if (scope?.kind === "library" && scope.scope.kind === "trash") return "disabled";
+  if (isTrashScope(scope)) return "disabled";
   return scope?.kind === "all" ? "connected" : "library";
 }
 

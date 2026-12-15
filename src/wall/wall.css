@@ -464,3 +464,38 @@
 .tray-ghost[data-veiled="true"] > img {
   visibility: hidden;
 }
+
+.trash-bar {
+  display: flex;
+  height: 40px;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 16px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.trash-bar select {
+  min-width: 0;
+  max-width: 45%;
+  color: var(--ink);
+  background: var(--sheet-main);
+  border: none;
+  font: inherit;
+}
+.trash-bar .k-btn {
+  margin-left: auto;
+  flex: none;
+}
+.trash-origin {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  max-width: calc(100% - 12px);
+  padding: 2px 6px;
+  background: var(--surface);
+  border-radius: 6px;
+}
+.trash-options {
+  max-height: 30vh;
+  overflow: auto;
+}

@@ -1,3 +1,4 @@
+import { isTrashScope } from "../library/trashScope";
 import type { ComponentProps } from "react";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import { type BrowserCard } from "../wall/Wall";
@@ -70,8 +71,7 @@ export function LibraryViewer({
           onToggleInspector={toggleInspector}
           onTrash={
             !viewing ||
-            (viewing.sources?.find((source) => source.libraryId === viewing.libraryId)?.deleted ??
-              scope.kind === "trash")
+            (viewing.sources?.find((source) => source.libraryId === viewing.libraryId)?.deleted ?? isTrashScope(scope))
               ? undefined
               : () => {
                   wallActions.edit([viewing], [{ kind: "delete" }], true);

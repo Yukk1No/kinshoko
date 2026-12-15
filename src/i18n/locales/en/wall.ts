@@ -77,6 +77,11 @@ const wall: Translation<typeof zh> = {
   },
   purge: {
     title: "Delete permanently",
+    chooseLibraries: "Libraries to empty",
+    confirmLibraries_one:
+      "Permanently delete {{count, number}} image from Trash in the selected libraries? The original and all your edits will be lost. This cannot be undone.",
+    confirmLibraries_other:
+      "Permanently delete {{count, number}} images from Trash in the selected libraries? The originals and all your edits will be lost. This cannot be undone.",
     emptyTrash: "Empty Trash",
     checking: "Checking reference groups…",
     changed: "The Trash or reference groups just changed. The list is up to date again.",
