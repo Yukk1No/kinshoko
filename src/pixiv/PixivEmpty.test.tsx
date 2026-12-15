@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import type { PixivWork } from "../bindings/PixivWork";
 import type { Subscription } from "../bindings/Subscription";
 import { fakeBackend } from "../test/backend";
 import { PixivHome } from "./PixivHome";
@@ -25,12 +26,14 @@ function artist(userId: string, name: string): Subscription {
   };
 }
 
+let fake: ReturnType<typeof fakeBackend.typed>;
+
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
   HTMLElement.prototype.scrollTo = () => {};
-  fakeBackend.typed({
+  fake = fakeBackend.typed({
     subscription_status: {
       enabled: true,
       login: { state: "loggedIn", account: { userId: "1", name: "me", explicitAllowed: true, avatar: "" } },
@@ -129,5 +132,36 @@ describe("订阅页的空状态", () => {
     expect(screen.getByRole("heading", { name: "山田" })).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "漫画" })[0]);
     await empty("这位画师还没有漫画");
+  });
+
+  it("安全模式藏起了读到的全部作品时不说“还没有”：读到了就不算空", async () => {
+    const page = {
+      preview: "https://i.pximg.net/p.jpg",
+      large: "https://i.pximg.net/l.jpg",
+      sourcePage: 0,
+      original: null,
+    };
+    const r18: PixivWork = {
+      id: "9",
+      kind: "illustration",
+      title: "作品9",
+      artist: { userId: "77", name: "小林" },
+      tags: [],
+      explicit: true,
+      width: 1000,
+      height: 1400,
+      pageCount: 1,
+      pagesComplete: true,
+      pages: [page],
+      postedAt: 0,
+      bookmarked: true,
+      followed: false,
+      pageUrl: "https://www.pixiv.net/artworks/9",
+    };
+    fake.on("subscription_browse", () => ({ works: [r18], next: null }));
+    render(<PixivHome safe />);
+    await waitFor(() => expect(fake.calls("subscription_browse").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.queryByText("正在读取")).toBeNull());
+    expect(screen.queryByRole("heading", { name: "关注的画师还没有新作" })).toBeNull();
   });
 });
