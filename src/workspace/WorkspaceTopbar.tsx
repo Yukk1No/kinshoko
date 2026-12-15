@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState, type RefObject } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { PanelLeftOpen, PanelRight } from "kubai-icons-react/line";
@@ -11,7 +11,7 @@ import { Tip } from "../ui/Tip";
 import { TagGroupsDialog } from "./TagGroupsDialog";
 import { useSearchTree } from "./useSearchTree";
 import { registerLibraryOpener } from "../backup/kinshokoFile";
-import { ResultCountMenu, SmartFolderEditBar } from "./SmartFolderTopbar";
+import { ResultCountMenu, SmartFolderEditBar, SmartFolderLead } from "./SmartFolderTopbar";
 import type { SmartFolderTopbar } from "./useSmartFolders";
 import { escapeKey } from "../keymap/escape";
 
@@ -108,6 +108,23 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
     ),
     [search, resultCount, safe, vocabularyKey, changeSearch, onError, t, smartFolders?.save],
   );
+  // 打开智能文件夹时查找框前的条件条：只在看的那个、它的条件或安全模式视角换了时重画（查找框按它量宽度）。
+  const current = smartFolders?.current ?? null;
+  const editCurrent = useRef(current?.edit);
+  editCurrent.current = current?.edit;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: current 每次都是新对象，只看里面这三样
+  const lead = useMemo(
+    () =>
+      current && (
+        <SmartFolderLead
+          folder={current.folder}
+          libraryId={current.libraryId}
+          safe={current.safe}
+          onEdit={() => editCurrent.current?.()}
+        />
+      ),
+    [current?.folder, current?.libraryId, current?.safe],
+  );
   return (
     <>
       <header
@@ -143,6 +160,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           onError={onError}
           onChange={changeSearch}
           extras={searchExtras}
+          lead={lead}
         />
         <SmartFolderEditBar editing={smartFolders?.editing ?? null} />
         <ImportMenu

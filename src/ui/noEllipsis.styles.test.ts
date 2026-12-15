@@ -18,6 +18,8 @@ const ALLOWED = new Set([
   ".k-input input",
   ".k-select-value",
   ".topbar > .search .search-field input",
+  // 智能文件夹的条件条：条件块是标签名与画师写的字，整块藏起，不切开字；全部条件在悬停提示里（Item #176）。
+  ".search-lead > .smart-folder-query",
 ]);
 
 describe("省略号只留给用户起的名字（#481）", () => {

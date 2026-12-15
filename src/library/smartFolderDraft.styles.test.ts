@@ -44,3 +44,19 @@ describe("查找框旁的名字", () => {
     expect(declarations(".smart-folder-edit-name > svg").get("flex")).toBe("none");
   });
 });
+
+describe("查找框里的智能文件夹", () => {
+  it("条件条最多占查找框四成，放不下的条件块在末尾省略，条件块是浅色、不能删的", () => {
+    expect(declarations(".search-lead").get("max-width")).toBe("40%");
+    expect(declarations(".search-lead").get("min-width")).toBe("0");
+    const query = declarations(".search-lead > .smart-folder-query");
+    expect(query.get("text-overflow")).toBe("ellipsis");
+    expect(query.get("white-space")).toBe("nowrap");
+    expect(declarations(".search-lead > .smart-folder-query > span").get("background")).toBe("var(--surface-2)");
+  });
+
+  it("张数前给 12 px 的图标留出位置，图标在菜单按钮里", () => {
+    expect(declarations(".search-extras .result-count-wrap").get("padding-left")).toBe("14px");
+    expect(declarations(".search-extras .result-count-menu > svg").get("position")).toBe("absolute");
+  });
+});

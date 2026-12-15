@@ -47,7 +47,9 @@ export function chipsThatFit(search: HTMLElement | null, more = MORE_WIDTH): num
   const exact = search.querySelector<HTMLElement>(":scope > .k-exact")?.offsetWidth ?? 0;
   // 精确查找前面的张数与标签分组（#607）也占查找框的宽度。
   const extras = search.querySelector<HTMLElement>(":scope > .search-extras");
-  const tail = extras ? extras.offsetWidth + gap : 0;
+  // 条件前面只读的条件条（打开智能文件夹时）同样占宽度。
+  const lead = search.querySelector<HTMLElement>(":scope > .search-lead");
+  const tail = (extras ? extras.offsetWidth + gap : 0) + (lead ? lead.offsetWidth + gap : 0);
   const room = search.clientWidth - px(style.paddingLeft) - px(style.paddingRight) - exact - tail - INPUT_MIN - gap * 2;
   const list = search.querySelector<HTMLElement>(":scope > .search-chips");
   if (!list) return Infinity;

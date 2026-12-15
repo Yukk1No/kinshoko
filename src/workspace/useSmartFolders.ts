@@ -4,7 +4,8 @@ import type { SmartFolder } from "../bindings/SmartFolder";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { createSmartFolder, updateSmartFolderQuery } from "../ipc/smartFolders";
-import { refreshSmartFolders, SMART_FOLDERS_VISIBLE } from "../state/smartFolders";
+import { useBackendMirror } from "../ipc/useBackendMirror";
+import { refreshSmartFolders, SMART_FOLDERS_VISIBLE, smartFoldersMirror } from "../state/smartFolders";
 
 /**
  * 侧栏里等着输入名字的新智能文件夹：放在哪个图库、哪个智能文件夹下（parent）或哪个普通文件夹里（folderId），
@@ -58,8 +59,10 @@ export type SmartFolderActions = {
   forget: (libraryId: string, ids: string[]) => void;
 };
 
-/** 顶栏用的两样：“存为智能文件夹”的去处，与编辑条件时的“保存”“取消”。 */
+/** 顶栏用的三样：“存为智能文件夹”的去处，编辑条件时的“保存”“取消”，打开智能文件夹时查找框前的条件条。 */
 export type SmartFolderTopbar = {
+  /** 正在看的智能文件夹（没在改条件、没在新建时）：条件条读它的条件，点条件条开始编辑。 */
+  current: { folder: SmartFolder; libraryId: string; safe: boolean; edit: () => void } | null;
   save: { here: SmartFolderTarget | null; targets: SmartFolderTarget[]; saveAs: (libraryId: string) => void } | null;
   /** 改条件或新建时查找框旁的那一组；`isNew` 时 `name` 空着，写“新的智能文件夹”。 */
   editing: { name: string; isNew: boolean; canSave: boolean; save: () => void; cancel: () => void } | null;
@@ -107,6 +110,10 @@ export function useSmartFolders({
   const [editing, setEditing] = useState<SmartFolderEditing | null>(null);
   const [composing, setComposing] = useState<SmartFolderComposing | null>(null);
   const [reveal, setReveal] = useState<SmartFolderActions["reveal"]>(null);
+  // 正在看的智能文件夹的条件（查找框前的条件条）；侧栏读的是同一份，不另报读取失败。
+  const viewing = workspaceScope.kind === "smartFolder" ? workspaceScope : null;
+  const viewedList = useBackendMirror(smartFoldersMirror, viewing?.libraryId ?? "", SMART_FOLDERS_VISIBLE && !!viewing);
+  const viewed = viewing ? viewedList.value?.find((f) => f.id === viewing.id) : undefined;
   const scopeKey = JSON.stringify(workspaceScope);
   /** 每次开始编辑条件加一：保存回来时据此知道画师有没有又开始编辑别的。 */
   const session = useRef(0);
@@ -324,6 +331,10 @@ export function useSmartFolders({
     revealed: () => setReveal(null),
   };
   const topbar: SmartFolderTopbar = {
+    current:
+      viewing && viewed && !editing && !composing
+        ? { folder: viewed, libraryId: viewing.libraryId, safe, edit: () => edit(viewed, viewing.libraryId) }
+        : null,
     /** 查找框有条件时“存为智能文件夹”去哪里；`here` 为空时要从 `targets` 里挑。 */
     save: canSave ? { here, targets, saveAs } : null,
     editing: editing
