@@ -11,19 +11,17 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
   const toast = rule(".k-toast");
 
   it("确认类提示的关闭按钮平时隐去，悬停或聚焦时出现；出错的一直在", () => {
-    expect(rule('.k-toast:not([data-tone="error"]) .k-toast-close').opacity).toBe("0");
-    expect(rule('.k-toast:not([data-tone="error"]):is(:hover, :focus-within) .k-toast-close').opacity).toBe("1");
+    expect(rule(".k-toast-close.is-corner").opacity).toBe("0");
+    expect(rule(".k-toast:is(:hover, :focus-within) .k-toast-close.is-corner").opacity).toBe("1");
+    const close = rule(".k-toast-close");
+    expect(close.display).toBe("grid");
+    expect(close.opacity ?? "1").toBe("1");
+    expect(close.visibility ?? "visible").toBe("visible");
   });
 
-  it("隐去的关闭按钮仍占位，悬停不挤窄文字、不让提示换行变高（#388）", () => {
-    expect(rule(".k-toast-close").width).toBe("var(--h-sm)");
-    for (const state of [
-      '.k-toast:not([data-tone="error"]) .k-toast-close',
-      '.k-toast:not([data-tone="error"]):is(:hover, :focus-within) .k-toast-close',
-    ]) {
-      expect(rule(state).width).toBeUndefined();
-      expect(rule(state)["margin-left"]).toBeUndefined();
-    }
+  it("角落的关闭按钮不占行内空间，悬停或聚焦时不挤窄文字、不让提示换行变高（#388）", () => {
+    expect(rule(".k-toast-close.is-corner").position).toBe("absolute");
+    expect(rule(".k-toast:is(:hover, :focus-within) .k-toast-close.is-corner")).toEqual({ opacity: "1" });
   });
 
   it("和导入任务卡同一处停靠，按图片墙量出的位置；不再按 body:has 写死让位（#388、#609）", () => {

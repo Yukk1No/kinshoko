@@ -186,7 +186,11 @@ function Stack() {
           onClick={() => close(toast.id)}
           data-kubai-trigger
         >
-          <X size={error ? 14 : 12} aria-hidden="true" trigger="parent" strokeWidth={error ? 1.75 : 2} />
+          {error ? (
+            <X size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+          ) : (
+            <X size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+          )}
         </button>
       </Tip>
     );
