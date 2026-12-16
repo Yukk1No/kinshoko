@@ -62,7 +62,6 @@ export default {
     librariesNotDeleted: "有图库没有删完。{{failures}}",
     trashed: "已移到回收站",
     trashedCount_other: "{{count, number}} 张",
-    undo: "撤销",
   },
   /** 永久删除与清空回收站的确认。 */
   purge: {

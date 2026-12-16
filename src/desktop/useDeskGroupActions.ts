@@ -86,7 +86,7 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
     if (previous) toast.close(previous);
     let undoing = false;
     const action = {
-      label: t("groups.undo"),
+      kind: "undo" as const,
       onClick: () => {
         undoing = true;
         void undo().catch((error) => offerUndo(slot, { error }, undo, forget));
@@ -212,7 +212,7 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
         description: groupLabel(g),
         tone: "success",
         action: {
-          label: t("groups.undo"),
+          kind: "undo",
           onClick: () => {
             undone = true;
             restoreReferenceGroup(deleted).catch((e) => toast.error(errorText(e)));

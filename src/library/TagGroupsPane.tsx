@@ -123,7 +123,7 @@ export function TagGroupsPane({ safe, generation, onBrowse, onError, label: labe
           description: group.name,
           tone: "success",
           action: {
-            label: t("deleted.undo"),
+            kind: "undo",
             onClick: () => {
               void restoreSharedTagGroup(deleted).then(invalidateCurrent, onError);
             },

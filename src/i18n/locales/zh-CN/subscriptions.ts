@@ -267,7 +267,6 @@ export default {
     unsubscribed: "已取消订阅 {{name}}",
     unsubscribedArtist: "不再自动收 {{name}}",
     unfollowedArtist: "已取消关注 {{name}}",
-    undo: "撤销",
     wall: "pixiv 作品",
     work: "{{title}}，{{artist}}",
     pages_other: "{{count}} 页",

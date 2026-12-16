@@ -131,7 +131,7 @@ describe("英文界面：导入", () => {
     expect(notice.title).toBe("Import complete");
     render(<>{notice.description}</>);
     expectNoChinese(document.body, data);
-    expect(notice.action?.label).toBe("View");
+    expect(notice.action).toMatchObject({ label: "View" });
   });
 
   it("标签的外部对应", async () => {

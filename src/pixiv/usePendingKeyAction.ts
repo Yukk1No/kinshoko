@@ -53,8 +53,8 @@ export function usePendingKeyAction() {
 
   const undoToast = useCallback(
     (title: string, undo?: () => void) =>
-      toast?.show({ title, action: undo ? { label: t("browse.undo"), onClick: undo } : undefined }),
-    [t, toast],
+      toast?.show({ title, action: undo ? { kind: "undo", onClick: undo } : undefined }),
+    [toast],
   );
 
   const noLibrary = useCallback(

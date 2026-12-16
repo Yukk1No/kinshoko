@@ -144,7 +144,6 @@ export default {
     deletedCount_other: "已删除 {{count, number}} 张",
     deletedPinnedNote: "桌面上的钉图仍会保留",
     cleaned_other: "已清理 {{count, number}} 张",
-    undo: "撤销",
   },
   /** 参考组面板（`DeskGroupsPanel`）里的成员、改名、导入导出与删除。 */
   groups: {
@@ -168,6 +167,5 @@ export default {
     remove: "移出",
     import: "导入参考组包",
     deleted: "已删除参考组",
-    undo: "撤销",
   },
 };

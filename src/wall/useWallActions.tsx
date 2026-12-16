@@ -247,7 +247,7 @@ export function useWallActions(o: WallActionsOptions): {
                 succeeded.length > 1 ? i18n.t("wall:notice.trashedCount", { count: succeeded.length }) : undefined,
               tone: "success",
               action: {
-                label: i18n.t("wall:notice.undo"),
+                kind: "undo",
                 onClick: () => {
                   options.current.onUndo?.();
                   actions.edit(succeeded, [{ kind: "restore" }], false);

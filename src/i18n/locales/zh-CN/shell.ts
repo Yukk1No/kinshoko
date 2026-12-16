@@ -28,6 +28,7 @@ export default {
     gotIt: "知道了",
     dismissLabel: "关闭提示",
     dismiss: "关闭",
+    undo: "撤销",
   },
   import: {
     label: "导入",

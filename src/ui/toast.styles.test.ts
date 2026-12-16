@@ -1,3 +1,4 @@
+import tokens from "../styles/tokens.css?raw";
 import { describe, expect, it } from "vitest";
 import css from "./toast.css?raw";
 import dialogsCss from "./dialogsCss";
@@ -10,20 +11,46 @@ const rule = (selector: string) => cssRule(css, selector);
 describe("轻提示是磨砂卡片（设计系统 v3）", () => {
   const toast = rule(".k-toast");
 
-  it("确认类提示的关闭按钮平时隐去，悬停或聚焦时出现；出错的一直在", () => {
-    expect(rule('.k-toast:not([data-tone="error"]) .k-toast-close').opacity).toBe("0");
-    expect(rule('.k-toast:not([data-tone="error"]):is(:hover, :focus-within) .k-toast-close').opacity).toBe("1");
+  it("所有轻提示共用宽度范围，与任务卡共用上限、内边距和间距", () => {
+    expect(cssRule(tokens.replace(/\/\*[\s\S]*?\*\//g, ""), ":root")).toMatchObject({
+      "--notice-min-w": "220px",
+      "--notice-max-w": "340px",
+      "--notice-pad": "8px",
+      "--notice-gap": "12px",
+    });
+    expect(rule(".k-toasts").width).toBe("var(--notice-max-w)");
+    expect(cssRule(dialogsCss, ".k-task-cards").width).toBe("var(--notice-max-w)");
+    expect(toast).toMatchObject({
+      "min-width": "min(var(--notice-min-w), 100%)",
+      width: "fit-content",
+      "max-width": "100%",
+    });
+    expect(rule(".k-toast-content")).toMatchObject({ padding: "var(--notice-pad)", gap: "var(--notice-gap)" });
+    expect(cssRule(dialogsCss, ".k-task").padding).toBe("var(--notice-pad)");
+    for (const selector of [".k-task.is-row", ".k-task-top"])
+      expect(cssRule(dialogsCss, selector).gap).toBe("var(--notice-gap)");
   });
 
-  it("隐去的关闭按钮仍占位，悬停不挤窄文字、不让提示换行变高（#388）", () => {
-    expect(rule(".k-toast-close").width).toBe("var(--h-sm)");
-    for (const state of [
-      '.k-toast:not([data-tone="error"]) .k-toast-close',
-      '.k-toast:not([data-tone="error"]):is(:hover, :focus-within) .k-toast-close',
-    ]) {
-      expect(rule(state).width).toBeUndefined();
-      expect(rule(state)["margin-left"]).toBeUndefined();
-    }
+  it("关闭按钮在左上角，不占行内空间，悬停或聚焦时不挤窄文字（#388）", () => {
+    expect(rule(".k-toast-close")).toMatchObject({
+      position: "absolute",
+      top: "-6px",
+      left: "-6px",
+      width: "20px",
+      height: "20px",
+      "border-radius": "50%",
+      opacity: "0",
+    });
+    expect(rule(".k-toast-close::after").inset).toBe("-4px");
+    expect(rule(".k-toast:is(:hover, :focus-within) .k-toast-close")).toEqual({ opacity: "1" });
+  });
+
+  it("出错时常显关闭按钮，叠在后面的提示收起时例外", () => {
+    const error = '.k-toast[data-tone="error"] .k-toast-close';
+    const behind = ".k-toast:not([data-front], [data-expanded]) .k-toast-close";
+    expect(rule(error).opacity).toBe("1");
+    expect(rule(behind)).toMatchObject({ opacity: "0", "pointer-events": "none" });
+    expect(css.indexOf(behind)).toBeGreaterThan(css.indexOf(error));
   });
 
   it("和导入任务卡同一处停靠，按图片墙量出的位置；不再按 body:has 写死让位（#388、#609）", () => {

@@ -96,7 +96,7 @@ function MoreMenu({
     toast?.show({
       title: t("browse.unfollowedArtist", { name: row.name }),
       action: {
-        label: t("browse.undo"),
+        kind: "undo",
         onClick: () => void latestFeedback.current?.setFollow({ userId: row.userId, name: row.name }, true),
       },
     });

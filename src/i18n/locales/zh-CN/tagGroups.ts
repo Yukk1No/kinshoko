@@ -59,6 +59,5 @@ export default {
   },
   deleted: {
     done: "已删除分组",
-    undo: "撤销",
   },
 };

@@ -1,18 +1,24 @@
-import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Toast } from "@base-ui/react/toast";
-import { CircleAlert, CircleCheck, Info, X } from "kubai-icons-react/line";
+import { CircleAlert, CircleCheck, Info, Undo, X } from "kubai-icons-react/line";
 import { Tip } from "./Tip";
 
 export type ToastTone = "success" | "info" | "alert" | "error";
+/**
+ * Choosing an action closes the toast, unless `keepOpen` (the caller then updates it in place, e.g. 安装 → 正在下载).
+ * 撤销 is `{ kind: "undo" }`: an icon button whose name (aria-label and hover tip) is the one shared `shell:toast.undo`.
+ */
+export type ToastAction =
+  | { label: string; onClick: () => void; keepOpen?: boolean }
+  | { kind: "undo"; onClick: () => void };
 export type ToastOptions = {
   title: ReactNode;
   description?: ReactNode;
   tone?: ToastTone;
   /** ms; 0 keeps it until dismissed. Errors default to 0 so a real failure is never lost. */
   timeout?: number;
-  /** Choosing the action closes the toast, unless `keepOpen` (the caller then updates it in place, e.g. 安装 → 正在下载). */
-  action?: { label: string; onClick: () => void; keepOpen?: boolean };
+  action?: ToastAction;
   /** Called once the toast closes, whether dismissed by the artist or closed by code. */
   onClose?: () => void;
   /**
@@ -62,13 +68,19 @@ function Bridge({ children }: { children: ReactNode }) {
       priority: tone === "error" ? ("high" as const) : ("low" as const),
       actionProps: action
         ? {
-            children: action.label,
+            children:
+              "kind" in action ? (
+                <Undo size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+              ) : (
+                action.label
+              ),
             onClick: () => {
               action.onClick();
-              if (!action.keepOpen) latest.current.close(id());
+              if ("kind" in action || !action.keepOpen) latest.current.close(id());
             },
           }
         : undefined,
+      data: { undo: action !== undefined && "kind" in action },
     });
     /** 排队通知：正在显示的那一条，与等着的（按次序、先来后到）。 */
     let active: string | null = null;
@@ -142,10 +154,48 @@ function Stack() {
       document.documentElement.style.removeProperty("--k-toast-stack");
     };
   }, [stack]);
+  // Each toast is as wide as its content. While the stack is collapsed the ones behind take the frontmost one's width,
+  // so a wider older toast doesn't stick out beside it as an empty card.
+  const front = shown[0]?.id;
+  const [frontEl, setFrontEl] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!frontEl) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() =>
+      root.style.setProperty("--k-toast-front-width", `${frontEl.offsetWidth}px`),
+    );
+    observer.observe(frontEl);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--k-toast-front-width");
+    };
+  }, [frontEl]);
   return toasts.map((toast) => {
     const Icon = icons[(toast.type as ToastTone | undefined) ?? "info"] ?? Info;
+    const error = toast.type === "error";
+    // Our own close: Base UI's Toast.Close hides itself from assistive tech while the stack is collapsed.
+    const dismiss = (
+      <Tip label={error ? t("toast.gotIt") : t("toast.dismiss")} side="top">
+        <button
+          type="button"
+          className="k-toast-close"
+          aria-label={error ? t("toast.gotIt") : t("toast.dismissLabel")}
+          onClick={() => close(toast.id)}
+          data-kubai-trigger
+        >
+          <X size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+        </button>
+      </Tip>
+    );
     return (
-      <Toast.Root key={toast.id} toast={toast} className="k-toast" data-tone={toast.type}>
+      <Toast.Root
+        key={toast.id}
+        ref={toast.id === front ? setFrontEl : undefined}
+        toast={toast}
+        className="k-toast"
+        data-tone={toast.type}
+        data-front={toast.id === front || undefined}
+      >
         {/* Content clips a taller toast to the frontmost one's height while the stack is collapsed. */}
         <Toast.Content className="k-toast-content">
           <span className="k-toast-icon">
@@ -155,20 +205,16 @@ function Stack() {
             <Toast.Title className="k-toast-title" />
             <Toast.Description className="k-toast-desc" />
           </div>
-          {toast.actionProps && <Toast.Action className="k-toast-action" />}
-          {/* Our own close: Base UI's Toast.Close hides itself from assistive tech while the stack is collapsed. */}
-          <Tip label={toast.type === "error" ? t("toast.gotIt") : t("toast.dismiss")}>
-            <button
-              type="button"
-              className="k-toast-close"
-              aria-label={toast.type === "error" ? t("toast.gotIt") : t("toast.dismissLabel")}
-              onClick={() => close(toast.id)}
-              data-kubai-trigger
-            >
-              <X size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
-            </button>
-          </Tip>
+          {toast.actionProps &&
+            (toast.data?.undo ? (
+              <Tip label={t("toast.undo")} side="top">
+                <Toast.Action className="k-toast-action is-icon" aria-label={t("toast.undo")} data-kubai-trigger />
+              </Tip>
+            ) : (
+              <Toast.Action className="k-toast-action" />
+            ))}
         </Toast.Content>
+        {dismiss}
       </Toast.Root>
     );
   });
@@ -203,7 +249,9 @@ export function useOptionalToast(): ToastApi | null {
   return useContext(Manager);
 }
 
-export type PersistentToast = Pick<ToastOptions, "title" | "description" | "tone" | "action">;
+export type PersistentToast = Pick<ToastOptions, "title" | "description" | "tone"> & {
+  action?: { label: string; onClick: () => void };
+};
 
 /**
  * A notice about something still waiting on the artist: stays until dismissed or until `notice` becomes null, updates in

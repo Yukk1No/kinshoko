@@ -280,7 +280,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
             ? t("browse.libraryChangedOne", { name: displayName(t, moving[0]), library, kept })
             : t("browse.libraryChangedMany", { count: moving.length, library, kept }),
         action: {
-          label: t("browse.undo"),
+          kind: "undo",
           onClick: () =>
             void write(
               "library",

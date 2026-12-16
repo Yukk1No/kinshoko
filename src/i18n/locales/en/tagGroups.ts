@@ -63,7 +63,6 @@ const tagGroups: Translation<typeof zh> = {
   },
   deleted: {
     done: "Group deleted",
-    undo: "Undo",
   },
 };
 

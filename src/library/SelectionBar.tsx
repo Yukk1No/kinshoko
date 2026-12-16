@@ -134,7 +134,7 @@ export function SelectionBar({
             description: t("selection.trashedCount", { count: picked.length }),
             tone: "success",
             action: {
-              label: t("selection.undo"),
+              kind: "undo",
               onClick: () => {
                 onUndo?.();
                 void editImages(libraryId, picked, [{ kind: "restore" }]).catch((e) => onError(e));
