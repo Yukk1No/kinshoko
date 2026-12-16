@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Toast } from "@base-ui/react/toast";
 import { CircleAlert, CircleCheck, Info, Undo, X } from "kubai-icons-react/line";
@@ -154,10 +154,51 @@ function Stack() {
       document.documentElement.style.removeProperty("--k-toast-stack");
     };
   }, [stack]);
+  // Each toast is as wide as its content. While the stack is collapsed the ones behind take the frontmost one's width,
+  // so a wider older toast doesn't stick out beside it as an empty card.
+  const front = shown[0]?.id;
+  const [frontEl, setFrontEl] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!frontEl) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() =>
+      root.style.setProperty("--k-toast-front-width", `${frontEl.offsetWidth}px`),
+    );
+    observer.observe(frontEl);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--k-toast-front-width");
+    };
+  }, [frontEl]);
   return toasts.map((toast) => {
     const Icon = icons[(toast.type as ToastTone | undefined) ?? "info"] ?? Info;
+    const error = toast.type === "error";
+    // Our own close: Base UI's Toast.Close hides itself from assistive tech while the stack is collapsed.
+    // An error keeps it in the row, always shown. A confirmation closes on its own, so its × sits on the card's top-left
+    // corner and only shows on hover or focus: it takes no room in the row, and the last button stays as far from the right
+    // edge as the icon is from the left.
+    const dismiss = (
+      <Tip label={error ? t("toast.gotIt") : t("toast.dismiss")} side="top">
+        <button
+          type="button"
+          className={error ? "k-toast-close" : "k-toast-close is-corner"}
+          aria-label={error ? t("toast.gotIt") : t("toast.dismissLabel")}
+          onClick={() => close(toast.id)}
+          data-kubai-trigger
+        >
+          <X size={error ? 14 : 12} aria-hidden="true" trigger="parent" strokeWidth={error ? 1.75 : 2} />
+        </button>
+      </Tip>
+    );
     return (
-      <Toast.Root key={toast.id} toast={toast} className="k-toast" data-tone={toast.type}>
+      <Toast.Root
+        key={toast.id}
+        ref={toast.id === front ? setFrontEl : undefined}
+        toast={toast}
+        className="k-toast"
+        data-tone={toast.type}
+        data-front={toast.id === front || undefined}
+      >
         {/* Content clips a taller toast to the frontmost one's height while the stack is collapsed. */}
         <Toast.Content className="k-toast-content">
           <span className="k-toast-icon">
@@ -175,19 +216,9 @@ function Stack() {
             ) : (
               <Toast.Action className="k-toast-action" />
             ))}
-          {/* Our own close: Base UI's Toast.Close hides itself from assistive tech while the stack is collapsed. */}
-          <Tip label={toast.type === "error" ? t("toast.gotIt") : t("toast.dismiss")}>
-            <button
-              type="button"
-              className="k-toast-close"
-              aria-label={toast.type === "error" ? t("toast.gotIt") : t("toast.dismissLabel")}
-              onClick={() => close(toast.id)}
-              data-kubai-trigger
-            >
-              <X size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
-            </button>
-          </Tip>
+          {error && dismiss}
         </Toast.Content>
+        {!error && dismiss}
       </Toast.Root>
     );
   });

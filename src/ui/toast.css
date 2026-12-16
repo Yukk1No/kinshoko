@@ -24,10 +24,13 @@
   --shrink: calc(1 - var(--scale));
   --height: var(--toast-frontmost-height, var(--toast-height));
   --offset-y: calc(var(--toast-offset-y) * -1 - var(--toast-index) * var(--gap) + var(--toast-swipe-movement-y));
+  /* as wide as its content, up to the stack's width, and held to the right edge */
   position: absolute;
   right: 0;
   bottom: 0;
-  left: 0;
+  width: fit-content;
+  max-width: 100%;
+  interpolate-size: allow-keywords;
   z-index: calc(100 - var(--toast-index));
   box-sizing: border-box;
   height: var(--height);
@@ -45,7 +48,12 @@
   transition:
     transform var(--t-toast) var(--spring),
     opacity var(--t) var(--ease),
-    height var(--t-fast) var(--ease);
+    height var(--t-fast) var(--ease),
+    width var(--t-toast) var(--spring);
+}
+/* collapsed, the toasts behind take the frontmost one's width (measured in Toast.tsx) so they peek out only above it */
+.k-toast:not([data-expanded], [data-front]) {
+  width: var(--k-toast-front-width, fit-content);
 }
 /* keeps the stack hovered across the gaps between expanded toasts */
 .k-toast::after {
@@ -171,12 +179,19 @@
 .k-toast-action:hover {
   background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
-/* 撤销 shows only its icon in the same pill, as wide as the text “Undo” was (“撤销” was 44), so the target shrinks in neither language */
+/* 撤销 is a square icon button the size of the icon well on the left; an invisible 8 px margin around it (out to the
+   card's edge) keeps the target at 44 × 44, no smaller than the text “撤销” / “Undo” button was */
 .k-toast-action.is-icon {
-  width: 52px;
+  position: relative;
+  width: var(--h-sm);
   padding: 0;
   display: grid;
   place-items: center;
+}
+.k-toast-action.is-icon::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
 }
 /* an error's action (重试) is a plain small button: the sakura pill is for undoing a confirmation */
 .k-toast[data-tone="error"] .k-toast-action {
@@ -207,12 +222,33 @@
   background: var(--hover);
   color: var(--ink);
 }
-/* Confirmations close on their own, so their close button stays faded until the toast is hovered or focused; an error keeps it.
-   It keeps its width while hidden: folding it away made hovering narrow the text, which then wrapped and grew the toast (#388). */
-.k-toast:not([data-tone="error"]) .k-toast-close {
+/* A confirmation closes on its own, so its × is a small round button on the card's top-left corner, shown only while the
+   toast is hovered or focused. Outside the row it never moves the text, so hovering cannot rewrap and grow the toast (#388). */
+.k-toast-close.is-corner {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    var(--shadow-pop);
+  color: var(--ink-2);
   opacity: 0;
 }
-.k-toast:not([data-tone="error"]):is(:hover, :focus-within) .k-toast-close {
+.k-toast-close.is-corner:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+/* a 28 × 28 target around the 20 px button */
+.k-toast-close.is-corner::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+.k-toast:is(:hover, :focus-within) .k-toast-close.is-corner {
   opacity: 1;
 }
 .k-toast-action:focus-visible,
