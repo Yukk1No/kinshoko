@@ -70,6 +70,7 @@ describe("罗盘 Dock 最窄时放得下（#958，订阅页补充件 §5.1）", 
   it("里面的件不比主区宽，放不下时能收窄", () => {
     expect(cssRule(css, ".pw-dock > *")["max-width"]).toBe("100%");
     expect(cssRule(css, ".pw-dock .k-dock")["max-width"]).toBe("100%");
+    expect(cssRule(css, ".pw-dock-search-stack")["max-width"]).toBe("100%");
     expect(cssRule(css, ".pw-dock-search")["max-width"]).toBe("100%");
     expect(cssRule(css, ".pw-dock-search-well").flex).toBe("1 1 80px");
   });

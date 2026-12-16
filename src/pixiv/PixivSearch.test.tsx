@@ -70,6 +70,7 @@ function renderHome(safe = false) {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   mockConvertFileSrc("windows");
@@ -182,6 +183,39 @@ describe("订阅页的搜索", () => {
     expect(screen.getByRole("heading", { name: "林一号" })).toBeTruthy();
     expect(place("画师").getAttribute("aria-current")).toBe("page");
     await screen.findByRole("option", { name: "作品画31，x" });
+  });
+
+  it("最近搜索只记关键词，链接与 ID 不记；回来时类型回到作品，画师的记录照样列出，点它按画师搜；安全模式开着也列出", async () => {
+    fake.on("subscription_work", (args) => work(args.illustId));
+    renderHome(true);
+    const submit = (value: string) => {
+      openSearch();
+      fireEvent.change(searchBox(), { target: { value } });
+      fireEvent.keyDown(searchBox(), { key: "Enter" });
+    };
+    openSearch();
+    fireEvent.click(within(screen.getByRole("group", { name: "找什么" })).getByRole("button", { name: "画师" }));
+    fireEvent.change(searchBox(), { target: { value: "青野" } });
+    fireEvent.keyDown(searchBox(), { key: "Enter" });
+    await screen.findByRole("list", { name: "画师" });
+    fireEvent.click(screen.getByRole("button", { name: "关闭搜索" }));
+    submit("12345");
+    await screen.findByRole("heading", { name: "按 ID 找到的" });
+    submit("https://www.pixiv.net/artworks/99");
+    await waitFor(() => expect(viewerTitle()).toBe("作品99"));
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(place("新作"));
+
+    openSearch();
+    const recent = screen.getByRole("listbox", { name: "最近搜索" });
+    expect(
+      within(recent)
+        .getAllByRole("option")
+        .map((row) => row.getAttribute("aria-label")),
+    ).toEqual(["青野，画师"]);
+    fireEvent.click(within(recent).getByRole("option"));
+    await screen.findByRole("list", { name: "画师" });
+    expect(fake.calls("subscription_search_artists").map((c) => c.args.word)).toEqual(["青野", "青野"]);
   });
 
   it("找画师时输入数字 ID 直接打开这位画师", async () => {

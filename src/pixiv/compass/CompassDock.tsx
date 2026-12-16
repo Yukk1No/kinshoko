@@ -166,7 +166,7 @@ export function CompassDock({
   /** 收成圆钮的图片大小正升在 Dock 上方：外框跟着长高，通知按它让位。 */
   const [rising, setRising] = useState(false);
   const mode = compassMode({ selection, searching: search.open, trayOpen: trayOpen && place === "artists" });
-  const box = useHostBox(root, host, mode === "artistTray");
+  const box = useHostBox(root, host, mode === "artistTray" || mode === "search");
   const compact = box.width > 0 && box.width < 400;
   /** 看一位画师时 Dock 最前面有一格“返回画师”；紧凑时没有（返回在左上的岛里）。 */
   const back = !results && !compact && place === "artists" && artists.current !== null;
@@ -354,7 +354,7 @@ export function CompassDock({
           {mode === "selection" && selection ? (
             <SelectionDock selection={selection} compact={compact} />
           ) : mode === "search" ? (
-            <CompassSearch search={search} compact={compact} />
+            <CompassSearch search={search} compact={compact} room={box.room} />
           ) : (
             <Dock label={t("browse.tabs")} current value={place} items={navItems} onSelect={onNav} />
           )}

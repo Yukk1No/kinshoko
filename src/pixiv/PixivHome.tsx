@@ -14,6 +14,7 @@ import { useSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
 import { CreateLibraryDialog } from "../library/CreateLibrary";
 import { PageSurface } from "../ui/PageFrame";
 import { useToast } from "../ui/Toast";
+import { rememberSearch } from "./compass/searchHistory";
 import { X } from "kubai-icons-react/line";
 import { type ArtistHead, ArtistsView } from "./ArtistsView";
 import {
@@ -241,6 +242,8 @@ function HomeCanvas({
       return;
     }
     if ("word" in query) {
+      // 只记关键词：链接和数字 ID 走上面两支，只打开一件作品或一位画师，不记。
+      rememberSearch(query);
       setResults({ word: query.word, kind: query.kind });
       setSearching(false);
     }

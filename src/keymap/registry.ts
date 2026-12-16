@@ -273,6 +273,15 @@ export const KEYMAP_ENTRIES = [
     bindings: [key("Enter", { mod: "any", alt: "any" })],
     editable: "allow",
   },
+  // 最近搜索里选中一条时：点按删这一条，按住不放清空全部（与按住 × 同一套），见 CompassSearch。
+  {
+    scope: "subscriptionSearch",
+    action: "subscriptionSearch.removeRecent",
+    labelKey: "subscriptions:compass.recentRemoveTip",
+    bindings: [key("Delete")],
+    editable: "allow",
+    ignoreRepeat: true,
+  },
 
   // 以下只登记、不在设置页列出（#839 D-K2）：为了查得出键位冲突，并共用输入法与已处理按键的守卫。
 
