@@ -1,0 +1,50 @@
+/* 图片墙删除离场透明演出层（#181）：盖在卡片（1–3）之上、右下角浮件与悬浮栏（6）及查看器（7–9）之下。
+   空闲时容器保持零子节点，静止列表不产生任何额外合成层或重绘开销。 */
+
+.wall-exit-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 5;
+}
+
+.wall-exit-track {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.wall-exit-gl {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.wall-exit-fade {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+
+.wall-exit-fade > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.wall-exit-track > .wall-exit-badge {
+  position: absolute;
+  pointer-events: none;
+  opacity: 1;
+  transform: none;
+  transition: none;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}

@@ -29,6 +29,7 @@ export function SelectionBar({
   libraryId,
   acrossLibraries,
   removeSelected,
+  onUndo,
   scope,
   ids,
   count = ids.length,
@@ -51,6 +52,8 @@ export function SelectionBar({
   };
   /** 定得下一个图库时：移到回收站、恢复与彻底删除先把选中的卡片从墙上移走，没做成的放回（#290、#181）。 */
   removeSelected?: (intent: RemovalIntent) => RemoveFromWall;
+  /** 画师点击轻提示里的“撤销”时立即中止正在播放的离场演出。 */
+  onUndo?: () => void;
   scope: BrowseScope;
   ids: string[];
   count?: number;
@@ -132,7 +135,10 @@ export function SelectionBar({
             tone: "success",
             action: {
               label: t("selection.undo"),
-              onClick: () => void editImages(libraryId, picked, [{ kind: "restore" }]).catch((e) => onError(e)),
+              onClick: () => {
+                onUndo?.();
+                void editImages(libraryId, picked, [{ kind: "restore" }]).catch((e) => onError(e));
+              },
             },
           });
       },

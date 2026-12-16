@@ -269,8 +269,13 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .register_asynchronous_uri_scheme_protocol("thumb", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().trim_start_matches('/').to_owned();
+            let origin = request
+                .headers()
+                .get(header::ORIGIN)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
             tauri::async_runtime::spawn_blocking(move || {
-                responder.respond(thumbnail_response(&app, &path));
+                responder.respond(thumbnail_response(&app, &path, origin.as_deref()));
             });
         })
         .build()

@@ -24,6 +24,7 @@ export function useWallHandle({
   setStacked,
   order,
   onRemoving,
+  onPutBack,
 }: {
   ref: Ref<WallHandle> | undefined;
   coreRef: RefObject<MasonryWallHandle | null>;
@@ -39,6 +40,7 @@ export function useWallHandle({
   /** 墙上格子此刻的先后（展开的一摞里的页也在内），即阅读顺序。 */
   order: () => readonly string[];
   onRemoving: MutableRefObject<((removal: WallRemoval) => void) | undefined>;
+  onPutBack: MutableRefObject<((ids: readonly string[]) => void) | undefined>;
 }) {
   /** 上一批移走的格子各自把焦点交给谁。 */
   const successors = useRef(new Map<string, string | null>());
@@ -88,6 +90,12 @@ export function useWallHandle({
         coreRef.current?.selectAll();
       },
       canActOnSelection,
+      scroller() {
+        return coreRef.current?.scroller() ?? null;
+      },
+      scheduleReflow(timing) {
+        coreRef.current?.scheduleReflow(timing);
+      },
       remove(ids, intent) {
         const removing = new Set(ids);
         const original = shownCards.current;
@@ -114,6 +122,7 @@ export function useWallHandle({
           const returning = removed.filter((card) => failing.has(card.id) && !shown.has(card.id));
           removed = removed.filter((card) => !returning.includes(card));
           if (!returning.length) return;
+          onPutBack.current?.(returning.map((card) => card.id));
           pager.invalidate();
           inflight.current = null;
           coreRef.current?.prepareReflow();
@@ -162,6 +171,7 @@ export function useWallHandle({
   }, [
     order,
     onRemoving,
+    onPutBack,
     coreRef,
     pager,
     inflight,

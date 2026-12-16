@@ -21,6 +21,7 @@ import {
   saveStoredAnchor,
   type Anchor,
   type LayoutSnapshot,
+  type ScheduledReflowInput,
   type WallSuspension,
 } from "./core";
 import type { PanelSlide } from "../shell/usePanelSlide";
@@ -59,6 +60,10 @@ export type WallHandle = {
   /** 选中当前浏览结果的全部图（Ctrl+A，空白处菜单的“全选”）。 */
   selectAll: () => void;
   canActOnSelection: () => boolean;
+  /** 图片墙滚动容器节点（供离场演出层采集视口内卡片快照与同步滚动）。 */
+  scroller: () => HTMLDivElement | null;
+  /** 预约下一次重排曲线（供离场演出层在 Peel 揭离后延迟启动空位弹簧收拢）。 */
+  scheduleReflow: (timing: ScheduledReflowInput | null) => void;
   /**
    * 先把这些卡片从墙上移走，其余卡片照常滑过去补位，不等后端（#290）。后端做完前不翻下一页，
    * 重新浏览回来的页也不带回它们。返回结束函数：后端做完后调用，带上没做成的那些 id（全部做成时为空），
@@ -152,6 +157,8 @@ export type WallProps = {
   emptyAction?: (searching: boolean) => ReactNode;
   /** 卡片要被 `remove` 移走、还在 DOM 里的那一刻（#181 离场演出从这里接）。 */
   onRemoving?: (removal: WallRemoval) => void;
+  /** 后端写入失败将移走卡片按原位放回的那一刻（供离场演出层立即中止对应副本）。 */
+  onPutBack?: (ids: readonly string[]) => void;
 };
 
 /** standalone 图片墙的本地浏览令牌 adapter；工作区挂载时由浏览结果模块替换它。 */

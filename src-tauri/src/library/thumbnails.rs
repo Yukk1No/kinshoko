@@ -11,13 +11,49 @@ use super::*;
 const LOGGED_THUMBNAILS_LIMIT: u32 = 80;
 static LOGGED_THUMBNAILS: AtomicU32 = AtomicU32::new(0);
 
-pub fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> Response<Vec<u8>> {
+/// 允许跨域读取缩略图像素（WebGL2 离场动效）的本应用前端来源精确白名单，严禁通配 `*`。
+const ALLOWED_THUMBNAIL_ORIGINS: &[&str] = &[
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "tauri://localhost",
+    "http://127.0.0.1:1420",
+    "http://localhost:1420",
+];
+
+fn allowed_thumbnail_origin(origin: Option<&str>) -> Option<&'static str> {
+    let origin = origin?;
+    ALLOWED_THUMBNAIL_ORIGINS
+        .iter()
+        .copied()
+        .find(|&allowed| allowed == origin)
+}
+
+fn with_thumbnail_cors(
+    builder: tauri::http::response::Builder,
+    origin: Option<&str>,
+) -> tauri::http::response::Builder {
+    match allowed_thumbnail_origin(origin) {
+        Some(allowed) => builder
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed)
+            .header(header::VARY, "Origin"),
+        None => builder,
+    }
+}
+
+pub fn thumbnail_response<R: Runtime>(
+    app: &AppHandle<R>,
+    path: &str,
+    origin: Option<&str>,
+) -> Response<Vec<u8>> {
     let not_found = || {
-        Response::builder()
-            .status(StatusCode::NOT_FOUND)
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(Vec::new())
-            .expect("响应合法")
+        with_thumbnail_cors(
+            Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .header(header::CACHE_CONTROL, "no-store"),
+            origin,
+        )
+        .body(Vec::new())
+        .expect("响应合法")
     };
     let mut parts = path.split('/');
     let (Some(library_id), Some(image_id), Some(px), None) =
@@ -67,11 +103,14 @@ pub fn thumbnail_response<R: Runtime>(app: &AppHandle<R>, path: &str) -> Respons
     if logged {
         took("缩略图：一张", started, None);
     }
-    Response::builder()
-        .header(header::CACHE_CONTROL, "no-store")
-        .header(header::CONTENT_TYPE, mime)
-        .body(bytes)
-        .expect("响应合法")
+    with_thumbnail_cors(
+        Response::builder()
+            .header(header::CACHE_CONTROL, "no-store")
+            .header(header::CONTENT_TYPE, mime),
+        origin,
+    )
+    .body(bytes)
+    .expect("响应合法")
 }
 
 /// 缩略图请求答不了：没放行、档位不对或文件读不到，一律回 404。
@@ -147,8 +186,17 @@ mod tests {
         }
 
         fn get(&self, image_id: &str, px: &str) -> Response<Vec<u8>> {
+            self.get_with_origin(image_id, px, None)
+        }
+
+        fn get_with_origin(
+            &self,
+            image_id: &str,
+            px: &str,
+            origin: Option<&str>,
+        ) -> Response<Vec<u8>> {
             let path = format!("{}/{image_id}/{px}", self.library.info().id);
-            thumbnail_response(self.app.handle(), &path)
+            thumbnail_response(self.app.handle(), &path, origin)
         }
 
         fn shown(&self, image_id: &str) -> bool {
@@ -277,10 +325,93 @@ mod tests {
         }
         let extra = format!("{}/{shown}/full/more", f.library.info().id);
         assert_eq!(
-            thumbnail_response(f.app.handle(), &extra).status(),
+            thumbnail_response(f.app.handle(), &extra, None).status(),
             StatusCode::NOT_FOUND
         );
         assert!(!f.shown(&sealed));
         assert!(!f.shown("no-such-image"));
+    }
+
+    #[test]
+    fn cors_headers_echo_only_exact_allowlisted_origins() {
+        let f = Fixture::new();
+        let image = f.import(42);
+        for allowed in [
+            "http://tauri.localhost",
+            "https://tauri.localhost",
+            "tauri://localhost",
+            "http://127.0.0.1:1420",
+            "http://localhost:1420",
+        ] {
+            let ok = f.get_with_origin(&image, "64", Some(allowed));
+            assert_eq!(ok.status(), StatusCode::OK, "{allowed}");
+            assert_eq!(
+                ok.headers()
+                    .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                    .and_then(|v| v.to_str().ok()),
+                Some(allowed),
+                "{allowed}"
+            );
+            assert_eq!(
+                ok.headers().get(header::VARY).and_then(|v| v.to_str().ok()),
+                Some("Origin"),
+                "{allowed}"
+            );
+
+            let missing = f.get_with_origin("no-such-image", "64", Some(allowed));
+            assert_eq!(missing.status(), StatusCode::NOT_FOUND, "{allowed}");
+            assert_eq!(
+                missing
+                    .headers()
+                    .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                    .and_then(|v| v.to_str().ok()),
+                Some(allowed),
+                "{allowed}"
+            );
+            assert_eq!(
+                missing
+                    .headers()
+                    .get(header::VARY)
+                    .and_then(|v| v.to_str().ok()),
+                Some("Origin"),
+                "{allowed}"
+            );
+        }
+
+        for disallowed in [
+            None,
+            Some(""),
+            Some("*"),
+            Some("null"),
+            Some("http://evil.example"),
+            Some("http://tauri.localhost.evil.example"),
+            Some("http://tauri.localhost/"),
+            Some("https://127.0.0.1:1420"),
+            Some("http://localhost:1421"),
+        ] {
+            let ok = f.get_with_origin(&image, "64", disallowed);
+            assert_eq!(ok.status(), StatusCode::OK, "{disallowed:?}");
+            assert!(
+                ok.headers()
+                    .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                    .is_none(),
+                "{disallowed:?}"
+            );
+            assert!(ok.headers().get(header::VARY).is_none(), "{disallowed:?}");
+
+            let missing = f.get_with_origin("no-such-image", "64", disallowed);
+            assert_eq!(missing.status(), StatusCode::NOT_FOUND, "{disallowed:?}");
+            assert!(
+                missing
+                    .headers()
+                    .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                    .is_none(),
+                "{disallowed:?}"
+            );
+            assert!(
+                missing.headers().get(header::VARY).is_none(),
+                "{disallowed:?}"
+            );
+        }
     }
 }

@@ -363,7 +363,8 @@
    A sibling of the card option (no focusable children inside an option), pinned to the card's bottom-right.
    Its left edge sits at the card's right edge, so shrink-to-fit would only get the gap to the canvas edge (#124):
    size it to its content and keep icon, count and "处" on one line. ---- */
-.wall-canvas > .card-sources {
+.wall-canvas > .card-sources,
+.wall-exit-track > .card-sources {
   position: absolute;
   z-index: 1;
   transform: translate(-100%, -100%);
@@ -384,7 +385,8 @@
   font-weight: 600;
   box-shadow: var(--shadow-raise);
 }
-.wall-canvas > .card-sources > svg {
+.wall-canvas > .card-sources > svg,
+.wall-exit-track > .card-sources > svg {
   flex: none;
 }
 .wall-canvas > .card-sources:hover {

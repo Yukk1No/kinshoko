@@ -59,6 +59,7 @@ function picture(card: BrowserCard, thumbnailPx: number, veiled: boolean, sheet 
       <img
         src={thumbnailUrl(cardThumbnail(card, thumbnailPx))}
         alt={i18n.t("wall:card.alt")}
+        crossOrigin="anonymous"
         decoding="async"
         draggable={false}
         ref={markCachedThumbnail}

@@ -99,6 +99,7 @@
 | `--t-icon` | 420 ms | 图标轨图标的悬停动作 |
 | `--ease` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | 不带回弹的过渡 |
 | `--spring` | `cubic-bezier(0.2, 0.9, 0.25, 1.05)` | 带一点回弹的过渡 |
+| `--spring-exit-settle` | `linear(...)`（`1 - e^(-7t)·cos(6t)` 采样） | 图片墙删除离场（Peel）后的空位弹簧收拢 |
 
 **有名字的单项时长**（`tokens.css`，只用在登记的那一处）
 
@@ -109,6 +110,7 @@
 | `--t-toast` | 400 ms | 轻提示叠放与展开时的位移（`src/ui/toast.css`） |
 | `--t-splash` | 360 ms | 启动画面退场时标志与文字淡出（`src/shell/startup-splash.css`） |
 | `--t-splash-hold` | 250 ms | 启动画面退场前标志多停的一会儿（同上） |
+| `--t-exit-settle` | 520 ms | 图片墙删除离场（Peel）后空位弹簧收拢的时长（`src/wall/exit/`） |
 
 **脚本里的过渡**都从 `src/ui/motion.ts` 引用，不另写数值：
 
