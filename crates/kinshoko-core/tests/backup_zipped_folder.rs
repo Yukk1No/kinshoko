@@ -20,6 +20,9 @@ use kinshoko_core::library::ImportSource;
 use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
 
+#[path = "backup_zipped_upgrade.rs"]
+mod upgrade;
+
 /// 跳过（`None`）或改写条目。
 type Edit<'a> = dyn Fn(&str, Vec<u8>) -> Option<Vec<u8>> + 'a;
 

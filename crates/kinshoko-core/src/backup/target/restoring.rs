@@ -100,15 +100,18 @@ pub(super) fn restore_from(
     let outcome = (|| -> Result<(), BackupError> {
         let scratch = batch.stage().join(".read");
         let mut databases = Vec::new();
-        for lib in &manifest.libraries {
+        for lib in &mut manifest.libraries {
             let db = source.database(snapshot_id, lib, &scratch)?;
+            let mismatch = || RestoreProblem::LibraryMismatch {
+                name: lib.name.clone(),
+            };
             if library::hash_file(&db).ok().as_deref() != Some(&lib.database_sha256) {
-                return Err(RestoreProblem::LibraryMismatch {
-                    name: lib.name.clone(),
-                }
-                .into());
+                return Err(mismatch().into());
             }
-            databases.push(db);
+            databases.push(
+                Library::verified_restore_database(db, &scratch, &mut lib.curation)?
+                    .ok_or_else(mismatch)?,
+            );
         }
         let mut definitions = Vec::new();
         for db in &databases {

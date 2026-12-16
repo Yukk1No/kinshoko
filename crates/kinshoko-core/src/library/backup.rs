@@ -20,7 +20,7 @@ use super::{DB_FILE, Error, Library, LibraryInfo, ORIGINALS_DIR, STAGING_DIR, st
 
 mod curation;
 mod snapshot;
-use curation::{NOT_CURATION, curation};
+use curation::curation;
 pub(crate) use snapshot::SnapshotError;
 
 /// 依赖清单里的一个原文件。`key` 只在资料库内部有意义，备份原样记下、恢复时原样交回。
@@ -402,16 +402,7 @@ impl Library {
                 restored: present.len() as u64,
             });
         }
-        let content_expected = curation_expected
-            .iter()
-            .filter(|digest| {
-                !["tag_group", "tag_group_member", "personal_approx"]
-                    .contains(&digest.table.as_str())
-                    // 较早的快照可能还记着后来才不核对的表。
-                    && !NOT_CURATION.contains(&digest.table.as_str())
-            })
-            .cloned()
-            .collect::<Vec<_>>();
+        let content_expected = curation::content(curation_expected);
         check.curation_checked = content_expected.len() as u32;
         let actual = curation(&conn, Some(&content_expected))?;
         for (want, got) in content_expected.iter().zip(&actual) {
