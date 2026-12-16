@@ -6,7 +6,7 @@
   right: var(--k-notice-right, 18px);
   bottom: calc(var(--k-notice-bottom, 18px) + var(--k-toast-stack, 0px));
   z-index: var(--z-task);
-  width: 340px;
+  width: var(--notice-max-w);
   max-width: min(calc(100vw - 36px), var(--k-notice-max, 100vw));
   max-height: calc(100vh - 82px - var(--k-notice-bottom, 18px) - var(--k-toast-stack, 0px));
   overflow: auto;
@@ -23,7 +23,7 @@
 .k-task {
   pointer-events: auto;
   box-sizing: border-box;
-  padding: 8px;
+  padding: var(--notice-pad);
   border-radius: var(--r-l);
   color: var(--ink);
   background: var(--glass-bg);
@@ -39,13 +39,13 @@
 .k-task.is-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--notice-gap);
   font-size: 13px;
 }
 .k-task-top {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--notice-gap);
   min-height: 28px;
 }
 .k-task-top b {

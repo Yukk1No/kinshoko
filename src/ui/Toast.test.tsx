@@ -93,7 +93,7 @@ it("“撤销”只显示图标：按钮名称与悬停提示都是共用的“�
   await waitFor(() => expect(screen.queryByText("已移到回收站")).toBeNull());
 });
 
-it("出错提示上的“撤销”同样只显示图标", async () => {
+it("出错提示上的“撤销”只显示图标，关闭按钮在内容行之外", async () => {
   render(
     <>
       <Grab />
@@ -104,6 +104,10 @@ it("出错提示上的“撤销”同样只显示图标", async () => {
   });
   const button = await screen.findByRole("button", { name: "撤销", hidden: true });
   expect(button.textContent).toBe("");
+  const close = screen.getByRole("button", { name: "知道了", hidden: true });
+  expect(close.parentElement).toBe(button.closest(".k-toast"));
+  fireEvent.click(close);
+  await waitFor(() => expect(screen.queryByText("没能撤销：磁盘已满")).toBeNull());
 });
 
 it("“撤销”的文案只有 shell 里共用的一条，别的模块不再各写一份", async () => {

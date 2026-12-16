@@ -10,7 +10,7 @@
   right: var(--k-notice-right, 18px);
   bottom: var(--k-notice-bottom, 18px);
   z-index: var(--z-toast);
-  width: 340px;
+  width: var(--notice-max-w);
   max-width: min(calc(100vw - 36px), var(--k-notice-max, 100vw));
   outline: 0;
   transition:
@@ -28,6 +28,7 @@
   position: absolute;
   right: 0;
   bottom: 0;
+  min-width: min(var(--notice-min-w), 100%);
   width: fit-content;
   max-width: 100%;
   interpolate-size: allow-keywords;
@@ -93,8 +94,8 @@
   height: 100%;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px;
+  gap: var(--notice-gap);
+  padding: var(--notice-pad);
   overflow: hidden;
   border-radius: inherit;
   transition: opacity var(--t-slow) var(--ease);
@@ -202,29 +203,16 @@
 .k-toast[data-tone="error"] .k-toast-action:hover {
   background: var(--surface-2);
 }
+/* Outside the row so showing the close button cannot rewrap the text (#388). */
 .k-toast-close {
-  flex: none;
-  width: var(--h-sm);
-  height: var(--h-sm);
   padding: 0;
   border: 0;
   display: grid;
   place-items: center;
-  background: none;
-  color: var(--ink-3);
-  border-radius: var(--r-s);
   transition:
     opacity var(--t-fast),
     background var(--t-fast),
     color var(--t-fast);
-}
-.k-toast-close:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-/* A confirmation closes on its own, so its × is a small round button on the card's top-left corner, shown only while the
-   toast is hovered or focused. Outside the row it never moves the text, so hovering cannot rewrap and grow the toast (#388). */
-.k-toast-close.is-corner {
   position: absolute;
   top: -6px;
   left: -6px;
@@ -238,18 +226,25 @@
   color: var(--ink-2);
   opacity: 0;
 }
-.k-toast-close.is-corner:hover {
+.k-toast-close:hover {
   background: var(--surface-2);
   color: var(--ink);
 }
 /* a 28 × 28 target around the 20 px button */
-.k-toast-close.is-corner::after {
+.k-toast-close::after {
   content: "";
   position: absolute;
   inset: -4px;
 }
-.k-toast:is(:hover, :focus-within) .k-toast-close.is-corner {
+.k-toast:is(:hover, :focus-within) .k-toast-close {
   opacity: 1;
+}
+.k-toast[data-tone="error"] .k-toast-close {
+  opacity: 1;
+}
+.k-toast:not([data-front], [data-expanded]) .k-toast-close {
+  opacity: 0;
+  pointer-events: none;
 }
 .k-toast-action:focus-visible,
 .k-toast-close:focus-visible {
