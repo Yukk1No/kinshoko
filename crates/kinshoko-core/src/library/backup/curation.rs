@@ -5,7 +5,7 @@ use super::*;
 /// 不进整理信息核对的表：资料库身份、恢复来源、未完成导入与待清除原文件的对账记录，以及可重建的
 /// 占位图与清理旧占位图文件的一次性标记（#313：恢复后打开资料库时后台补齐会改它们），以及
 /// 截图收藏换位置途中的准备行（#149：只对本设备的移动日志有意义，恢复时清掉）。
-pub(super) const NOT_CURATION: &[&str] = &[
+const NOT_CURATION: &[&str] = &[
     "library",
     "restore_provenance",
     "import_pending",
@@ -26,6 +26,57 @@ pub(super) const NOT_CURATION: &[&str] = &[
     "image_fts_docsize",
     "image_fts_config",
 ];
+
+/// Exclude former application settings and derived tables even for legacy manifests.
+pub(super) fn content(expected: &[TableDigest]) -> Vec<TableDigest> {
+    expected
+        .iter()
+        .filter(|d| {
+            !["tag_group", "tag_group_member", "personal_approx"].contains(&d.table.as_str())
+                && !NOT_CURATION.contains(&d.table.as_str())
+        })
+        .cloned()
+        .collect()
+}
+
+impl Library {
+    /// A migration can change facts (for example, v26 removes model artist guesses).
+    /// Verify the old facts first. Derive the new baseline from one private migration,
+    /// never from the published library or by migrating the backup in place.
+    pub(crate) fn verified_restore_database(
+        database: PathBuf,
+        scratch: &Path,
+        sha256: &str,
+        expected: &mut Vec<TableDigest>,
+    ) -> Result<Option<PathBuf>, Error> {
+        // No legacy digests to translate: leave the original preflight order
+        // (including group and dependency checks) and ordinary restore intact.
+        let wanted = content(expected);
+        if wanted.is_empty() || store::is_current(&store::inspect_db(&database)?)? {
+            return Ok(Some(database));
+        }
+        std::fs::create_dir_all(scratch)?;
+        let copy = scratch.join(format!("{}.sqlite", uuid::Uuid::new_v4().simple()));
+        let copied = copy_hashed(&database, &copy).map_err(|error| match error {
+            CopyError::Read(e) | CopyError::Write(e) => e,
+        })?;
+        if copied != sha256 || checked_digests(&store::inspect_db(&copy)?, &wanted)? != wanted {
+            return Ok(None);
+        }
+        let migrated = store::open_db(&copy)?;
+        *expected = checked_digests(&migrated, &wanted)?;
+        // restore_at copies a standalone file, so materialize any WAL pages first.
+        migrated.pragma_update(None, "journal_mode", "DELETE")?;
+        Ok(Some(copy))
+    }
+}
+
+fn checked_digests(conn: &Connection, expected: &[TableDigest]) -> Result<Vec<TableDigest>, Error> {
+    expected
+        .iter()
+        .map(|t| digest(conn, &t.table, &t.columns))
+        .collect()
+}
 
 /// 整理信息摘要。`like` 给出时按它的表与列（快照里的列；之后的迁移只会加列）计算，顺序一致。
 pub(super) fn curation(
