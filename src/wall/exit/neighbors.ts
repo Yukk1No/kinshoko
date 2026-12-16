@@ -1,5 +1,7 @@
 // Peel 邻居呼应（#181）：揭离期向贴纸方向轻拉 `6px * k`（按 `1 / |d|` 衰减），
-// `0.62s` 脱离瞬间弹性回弹 `exp(-7 * dt) * cos(26 * dt)`；仅改 `transform`，结束彻底清零。
+// `0.62s` 脱离瞬间弹性回弹 `exp(-7 * dt) * cos(26 * dt)`；
+// 改用独立 CSS `translate` 属性同步作用于卡片与 `[data-wall-badge]` 兄弟角标，
+// 与 `useWallReflow` 的 WAAPI `transform` 延迟 FLIP 动画天然正交叠加，结束彻底清零。
 import { peelScale } from "./geometry";
 import { NEIGHBOR_PULL_PX, PEEL_RELEASE_MS, PEEL_TOTAL_MS, type NeighborCandidate } from "./types";
 
@@ -16,10 +18,65 @@ type TrackedNeighbor = {
   el: HTMLElement;
   prevLeft: string;
   prevTop: string;
-  /** 在首个动画帧校验该卡是否确实未重排（布局位置不变且无 FLIP 动画）。 */
-  verified: boolean;
+  /** 是否曾写入过内联 `translate`，用于退出或取消时精准清理。 */
+  applied: boolean;
+  /** 同步叠加了 `translate` 的 `[data-wall-badge]` 兄弟角标，确保结束/取消时零残留。 */
+  appliedBadges: Set<HTMLElement>;
   influences: NeighborInfluence[];
 };
+
+function collectCardBadges(el: HTMLElement): HTMLElement[] {
+  const badges: HTMLElement[] = [];
+  for (
+    let sibling = el.nextElementSibling;
+    sibling instanceof HTMLElement && sibling.dataset.wallItem === undefined;
+    sibling = sibling.nextElementSibling
+  ) {
+    if (sibling.dataset.wallBadge !== undefined) {
+      badges.push(sibling);
+    }
+  }
+  return badges;
+}
+
+function hasActiveFlip(el: HTMLElement): boolean {
+  return (
+    typeof el.getAnimations === "function" &&
+    el.getAnimations().some((anim) => anim.playState === "running" || anim.pending)
+  );
+}
+
+function applyEntryTranslate(entry: TrackedNeighbor, value: string): void {
+  const currentBadges = collectCardBadges(entry.el);
+  const currentSet = new Set(currentBadges);
+  for (const oldBadge of entry.appliedBadges) {
+    if (!currentSet.has(oldBadge) && oldBadge.isConnected) {
+      oldBadge.style.removeProperty("translate");
+    }
+  }
+  entry.el.style.setProperty("translate", value);
+  for (const badge of currentBadges) {
+    badge.style.setProperty("translate", value);
+  }
+  entry.applied = true;
+  entry.appliedBadges = currentSet;
+}
+
+function clearEntryTranslate(entry: TrackedNeighbor): void {
+  if (entry.applied && entry.el.isConnected) {
+    entry.el.style.removeProperty("translate");
+  }
+  for (const badge of entry.appliedBadges) {
+    if (badge.isConnected) badge.style.removeProperty("translate");
+  }
+  if (entry.applied && entry.el.isConnected) {
+    for (const badge of collectCardBadges(entry.el)) {
+      badge.style.removeProperty("translate");
+    }
+  }
+  entry.applied = false;
+  entry.appliedBadges.clear();
+}
 
 /** 揭离期与脱离回弹期的归一化时间包络（在 t = 0.62s 处连续为 1.0）。 */
 export function neighborEnvelope(elapsedMs: number): number {
@@ -69,10 +126,18 @@ export class NeighborPullManager {
             el: c.el,
             prevLeft: c.prevLeft,
             prevTop: c.prevTop,
-            verified: false,
+            applied: false,
+            appliedBadges: new Set(),
             influences: [],
           };
           this.tracked.set(c.id, entry);
+        } else {
+          if (entry.el !== c.el) {
+            clearEntryTranslate(entry);
+            entry.el = c.el;
+          }
+          entry.prevLeft = c.prevLeft;
+          entry.prevTop = c.prevTop;
         }
         entry.influences.push({
           peelId: peel.id,
@@ -84,24 +149,28 @@ export class NeighborPullManager {
     }
   }
 
-  /** 逐帧更新所有未重排邻居的 `transform`；若卡片发生重排、卸载或动效结束，立即清零移除。 */
+  /** 逐帧更新所有有效邻居及兄弟角标的 `translate`；无动画硬重排、卸载或动效结束时立即清零移除。 */
   step(now: number): boolean {
     for (const [id, entry] of this.tracked) {
       if (!entry.el.isConnected) {
+        clearEntryTranslate(entry);
         this.tracked.delete(id);
         continue;
       }
-      // 仅对未重排的卡片施加拉扯：若布局坐标变了或正运行 FLIP 动画，立即跳过并不触碰其 transform。
-      const moved = entry.el.style.left !== entry.prevLeft || entry.el.style.top !== entry.prevTop;
-      const hasFlip =
-        typeof entry.el.getAnimations === "function" &&
-        entry.el.getAnimations().some((anim) => anim.playState === "running" || anim.pending);
-      if (moved || hasFlip) {
-        if (entry.verified) entry.el.style.transform = "";
-        this.tracked.delete(id);
-        continue;
+      const curLeft = entry.el.style.left;
+      const curTop = entry.el.style.top;
+      const moved = curLeft !== entry.prevLeft || curTop !== entry.prevTop;
+      if (moved) {
+        // 延迟 FLIP 补位中的邻居（如 640 ms delay backwards）在视觉上仍停在原位，保留拉扯并更新基准坐标；
+        // 无动画硬重排（resize / 切页等）直接跳过不施加拉扯。
+        if (!hasActiveFlip(entry.el)) {
+          clearEntryTranslate(entry);
+          this.tracked.delete(id);
+          continue;
+        }
+        entry.prevLeft = curLeft;
+        entry.prevTop = curTop;
       }
-      entry.verified = true;
 
       let tx = 0;
       let ty = 0;
@@ -116,7 +185,7 @@ export class NeighborPullManager {
       }
 
       if (alive === 0) {
-        entry.el.style.transform = "";
+        clearEntryTranslate(entry);
         this.tracked.delete(id);
       } else {
         // 多张并发 Peel 叠加时柔和封顶，避免拉扯过度。
@@ -126,29 +195,27 @@ export class NeighborPullManager {
           tx = (tx / len) * cap;
           ty = (ty / len) * cap;
         }
-        entry.el.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
+        applyEntryTranslate(entry, `${tx.toFixed(2)}px ${ty.toFixed(2)}px`);
       }
     }
     return this.tracked.size > 0;
   }
 
-  /** 取消与指定 Peel id 关联的影响；无剩余影响的邻居立即清零 `transform`。 */
+  /** 取消与指定 Peel id 关联的影响；无剩余影响的邻居及兄弟角标立即清零 `translate`。 */
   cancelPeels(peelIds: ReadonlySet<string>): void {
     for (const [id, entry] of this.tracked) {
       entry.influences = entry.influences.filter((inf) => !peelIds.has(inf.peelId));
       if (!entry.influences.length) {
-        if (entry.el.isConnected && entry.verified) entry.el.style.transform = "";
+        clearEntryTranslate(entry);
         this.tracked.delete(id);
       }
     }
   }
 
-  /** 立即清零全部邻居 `transform` 并释放引用。 */
+  /** 立即清零全部邻居及兄弟角标的 `translate` 并释放引用。 */
   clear(): void {
     for (const entry of this.tracked.values()) {
-      if (entry.el.isConnected && entry.verified) {
-        entry.el.style.transform = "";
-      }
+      clearEntryTranslate(entry);
     }
     this.tracked.clear();
   }

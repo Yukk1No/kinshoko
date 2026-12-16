@@ -464,12 +464,13 @@ describe("删除离场控制器与降级保护（#181）", () => {
     cards.get("c2")!.style.left = "300px";
 
     flushRaf(300);
-    expect(cards.get("c0")!.style.transform).toContain("translate3d(");
-    expect(cards.get("c2")!.style.transform).toBe("");
-
-    // 后端失败放回 cancel(["c1"])：立即撤掉影子并清零邻居 transform
-    fx.cancel(["c1"]);
+    expect(cards.get("c0")!.style.getPropertyValue("translate")).toMatch(/^-?[\d.]+px -?[\d.]+px$/);
     expect(cards.get("c0")!.style.transform).toBe("");
+    expect(cards.get("c2")!.style.getPropertyValue("translate")).toBe("");
+
+    // 后端失败放回 cancel(["c1"])：立即撤掉影子并清零邻居 translate
+    fx.cancel(["c1"]);
+    expect(cards.get("c0")!.style.getPropertyValue("translate")).toBe("");
     expect(layer.childElementCount).toBe(0);
 
     // visibilitychange 隐藏时立即中止全部演出
