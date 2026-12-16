@@ -190,7 +190,9 @@ pub fn prefer<R: Runtime>(app: &AppHandle<R>, library_id: &str) {
 
 /// 这个库取消了登记：正在打它时中止那一批，等打标放下它的句柄。调用方不能持有发布闸门。
 pub fn release<R: Runtime>(app: &AppHandle<R>, library_id: &str) {
-    if let Some(tagging) = app.state::<TaggingState>().tagging.as_deref() {
+    if let Some(state) = app.try_state::<TaggingState>()
+        && let Some(tagging) = state.tagging.as_deref()
+    {
         tagging.release(library_id);
     }
 }

@@ -34,6 +34,19 @@ pub(crate) fn chosen_library_dir(name: &str) -> String {
     fit_dir_name(name, "")
 }
 
+/// 名称写成文件夹名：文件名里不能用的字符换成 `_`，去掉首尾空格与结尾的点，Windows 保留的设备名加 `_`。
+pub(crate) fn library_dir_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    escape_reserved_name(clean.trim().trim_end_matches('.'))
+}
+
 /// Windows 保留的设备名（`CON`、`AUX`、`COM1` 等，带不带扩展名都算）前面加 `_`，其余原样返回。
 pub(crate) fn escape_reserved_name(name: &str) -> String {
     let device = name

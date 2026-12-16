@@ -193,3 +193,39 @@
     animation: none;
   }
 }
+
+.k-dialog.library-maintenance {
+  width: min(480px, calc(100vw - 48px));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.library-maintenance .k-dialog-desc,
+.library-maintenance .k-dialog-foot {
+  margin: 0;
+}
+.library-maintenance .k-check-below {
+  margin-top: 2px;
+}
+.library-maintenance .k-list-desc {
+  line-height: 18px;
+  user-select: text;
+}
+
+.library-maintenance .create-library-path {
+  height: auto;
+  min-height: 32px;
+  padding-block: 5px;
+}
+.library-maintenance .create-library-path-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.library-maintenance .create-library-path > :is(button, svg) {
+  flex: none;
+}
+.library-manage .k-list-title {
+  overflow-wrap: anywhere;
+}

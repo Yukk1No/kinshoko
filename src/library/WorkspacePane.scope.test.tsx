@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { WorkspacePane } from "./WorkspacePane";
+import { LibraryMaintenance } from "./LibraryMaintenance";
 import { registrations, forest, pending, props, settle, section, arrow, inA, loaded } from "./WorkspacePane.fixtures";
 
 it("侧栏按登记顺序显示图库，包括未连接的图库", async () => {
@@ -200,4 +201,30 @@ it("登记的图库或其可用性变了，旧目录在新结果到达前就隐�
     <WorkspacePane {...props} scope={inA({ kind: "all" })} status={{ revision: "r2", libraries: offline }} />,
   );
   expect(within(section("A")).getByRole("button", { name: "人物参考（… 张）" })).toHaveProperty("disabled", true);
+});
+
+it("旧图库显示升级入口，高版本图库提示更新，两者都不要求重新连接", async () => {
+  const dirs = forest("old");
+  for (const [i, provider] of dirs.providers.entries()) {
+    provider.registration.unavailable = {
+      code: "libraryUnavailable",
+      root: provider.registration.library.root,
+      reason: i === 0 ? { code: "outdatedLibrary" } : { code: "newerLibrary" },
+    };
+    provider.sidebar = null;
+  }
+  await loaded(
+    render(
+      <LibraryMaintenance ready={false} onChanged={vi.fn()}>
+        <WorkspacePane {...props} onRecheck={vi.fn()} />
+      </LibraryMaintenance>,
+    ),
+    dirs,
+  );
+  expect(screen.queryByRole("button", { name: "重新连接" })).toBeNull();
+  expect(within(section("B")).getByText("请更新软件")).toBeTruthy();
+  const upgrade = within(section("A")).getByRole("button", { name: "升级 人物参考" });
+  fireEvent.click(upgrade);
+  const dialog = await screen.findByRole("dialog", { name: "升级图库" });
+  expect(within(dialog).getByText("人物参考")).toBeTruthy();
 });

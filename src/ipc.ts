@@ -1,4 +1,6 @@
+import { Channel } from "@tauri-apps/api/core";
 import { commands } from "./bindings/commands";
+import type { PackageProgress } from "./bindings/PackageProgress";
 import type { DeletedFolders } from "./bindings/DeletedFolders";
 import type { SaveDestination } from "./bindings/SaveDestination";
 import type { SaveMemory } from "./bindings/SaveMemory";
@@ -82,6 +84,34 @@ export function createLibraryUnopened(parent: string, name: string): Promise<Reg
 
 export function registeredLibraries(): Promise<LibraryRegistration[]> {
   return commands.library.registeredLibraries();
+}
+
+export function inspectLibrary(root: string) {
+  return commands.maintenance.inspectLibrary({ root });
+}
+
+export function upgradeLibrary(library: RegisteredLibrary, selected: boolean) {
+  return commands.maintenance.upgradeLibrary({ library, selected });
+}
+
+export function moveLibrary(
+  library: RegisteredLibrary,
+  parent: string,
+  folder: string,
+  token: string,
+  progress: (value: PackageProgress) => void,
+) {
+  return commands.maintenance.moveLibrary({
+    library,
+    parent,
+    folder,
+    token,
+    onProgress: new Channel<PackageProgress>(progress),
+  });
+}
+
+export function cancelLibraryMove(token: string) {
+  return commands.maintenance.cancelLibraryMove({ token });
 }
 
 export function registerLibrary(root: string): Promise<LibraryInfo> {

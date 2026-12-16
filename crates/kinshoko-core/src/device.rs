@@ -253,6 +253,23 @@ impl DeviceRegistry {
         }
     }
 
+    /// Change only the location under the same file lock as the authoritative read.
+    /// Keep the device's ordering, last opened library and saved destinations.
+    pub(crate) fn repoint(
+        &mut self,
+        expected: &RegisteredLibrary,
+        target: &Path,
+    ) -> std::io::Result<bool> {
+        let mut changed = false;
+        self.update(|state| {
+            if let Some(entry) = state.libraries.iter_mut().find(|l| **l == *expected) {
+                target.clone_into(&mut entry.root);
+                changed = true;
+            }
+        })?;
+        Ok(changed)
+    }
+
     fn update(&mut self, edit: impl FnOnce(&mut State)) -> std::io::Result<()> {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;

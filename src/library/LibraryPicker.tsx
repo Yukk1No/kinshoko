@@ -11,7 +11,8 @@ import {
   Sliders,
 } from "kubai-icons-react/line";
 import type { LibraryInfo } from "../bindings/LibraryInfo";
-import { describeCommandError, errorText } from "../ipc/commandError";
+import { describeCommandError, errorText, libraryFormatIssue } from "../ipc/commandError";
+import { useLibraryMaintenance } from "./LibraryMaintenance";
 import { pickFolder, registerLibrary, unregisterLibrary } from "../ipc";
 import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { invalidateRegisteredLibraries, useRegisteredLibraries } from "./workspaceDirectoriesMirror";
@@ -46,6 +47,7 @@ export function LibraryPicker({
 }) {
   const { t } = useTranslation("library");
   const registrations = useRegisteredLibraries(ready);
+  const maintenance = useLibraryMaintenance();
   const entries = registrations.value ?? [];
   const [busy, setBusy] = useState(false);
   const [managing, setManaging] = useState(false);
@@ -74,7 +76,14 @@ export function LibraryPicker({
   const register = () =>
     run(async () => {
       const root = await pickFolder();
-      if (root) onChanged(await registerLibrary(root));
+      if (!root) return;
+      try {
+        onChanged(await registerLibrary(root));
+      } catch (error) {
+        if (!maintenance || libraryFormatIssue(error) !== "upgrade") throw error;
+        await maintenance.openSelected(root);
+        setManaging(false);
+      }
     });
   const remove = (id: string) =>
     run(async () => {
@@ -239,6 +248,7 @@ export function LibraryPicker({
               icon={<Sliders size={14} trigger="parent" strokeWidth={1.75} />}
               onClick={() => {
                 refresh();
+                maintenance?.dismissNotice();
                 setManaging(true);
               }}
             >
@@ -289,54 +299,81 @@ export function LibraryPicker({
       >
         {entries.length > 0 ? (
           <ul className="k-list library-list" aria-label={t("manage.listLabel")}>
-            {entries.map(({ library, unavailable }) => (
-              <li key={library.id} className="k-list-row">
-                <span className="k-list-icon" aria-hidden="true">
-                  <Library size={16} trigger="none" strokeWidth={1.75} />
-                </span>
-                <div className="k-list-text">
-                  <div className="k-list-title">{library.name}</div>
-                  <Tip label={library.root} align="start">
-                    <div className="k-list-desc">{library.root}</div>
-                  </Tip>
-                  {unavailable && (
-                    <p className="k-list-desc is-warn" role="status">
-                      <WarnIcon />
-                      {describeCommandError(unavailable)}
-                    </p>
-                  )}
-                </div>
-                <div className="k-list-end">
-                  <span className={`k-pill${unavailable ? " is-warn" : " is-ok"}`}>
-                    {unavailable && <WarnIcon />}
-                    <span className="k-label">{unavailable ? t("manage.offline") : t("manage.online")}</span>
+            {entries.map(({ library, unavailable }) => {
+              const format = libraryFormatIssue(unavailable);
+              const action = format === "upgrade" ? "upgrade" : !unavailable ? "move" : null;
+              return (
+                <li key={library.id} className="k-list-row">
+                  <span className="k-list-icon" aria-hidden="true">
+                    <Library size={16} trigger="none" strokeWidth={1.75} />
                   </span>
-                  {unavailable && (
-                    <button
-                      type="button"
-                      className="k-btn is-sm"
-                      disabled={disabled}
-                      onClick={refresh}
-                      data-kubai-trigger
-                    >
-                      <RotateCw size={13} aria-hidden="true" trigger="parent" strokeWidth={2} />
-                      <span className="k-label">{t("manage.reconnect")}</span>
-                    </button>
-                  )}
-                  <Tip label={t("manage.removeTitle")}>
-                    <button
-                      type="button"
-                      className="k-btn is-sm"
-                      disabled={disabled}
-                      aria-label={t("manage.removeLabel", { name: library.name })}
-                      onClick={() => void remove(library.id)}
-                    >
-                      <span className="k-label">{t("manage.remove")}</span>
-                    </button>
-                  </Tip>
-                </div>
-              </li>
-            ))}
+                  <div className="k-list-text">
+                    <div className="k-list-title">{library.name}</div>
+                    <Tip label={library.root} align="start">
+                      <div className="k-list-desc">{library.root}</div>
+                    </Tip>
+                    {unavailable && !format && (
+                      <p className="k-list-desc is-warn" role="status">
+                        <WarnIcon />
+                        {describeCommandError(unavailable)}
+                      </p>
+                    )}
+                  </div>
+                  <div className="k-list-end">
+                    <span className={`k-pill${unavailable ? " is-warn" : " is-ok"}`}>
+                      {unavailable && <WarnIcon />}
+                      <span className="k-label">
+                        {format === "upgrade"
+                          ? t("maintenance.pending")
+                          : format === "update"
+                            ? t("maintenance.update")
+                            : unavailable
+                              ? t("manage.offline")
+                              : t("manage.online")}
+                      </span>
+                    </span>
+                    {action && maintenance && (
+                      <button
+                        type="button"
+                        className="k-btn is-sm"
+                        disabled={disabled}
+                        aria-label={t(`maintenance.${action}Label`, { name: library.name })}
+                        onClick={() => {
+                          setManaging(false);
+                          if (action === "upgrade") maintenance.upgrade([library]);
+                          else maintenance.move(library);
+                        }}
+                      >
+                        <span className="k-label">{t(`maintenance.${action}Action`)}</span>
+                      </button>
+                    )}
+                    {unavailable && !format && (
+                      <button
+                        type="button"
+                        className="k-btn is-sm"
+                        disabled={disabled}
+                        onClick={refresh}
+                        data-kubai-trigger
+                      >
+                        <RotateCw size={13} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                        <span className="k-label">{t("manage.reconnect")}</span>
+                      </button>
+                    )}
+                    <Tip label={t("manage.removeTitle")}>
+                      <button
+                        type="button"
+                        className="k-btn is-sm"
+                        disabled={disabled}
+                        aria-label={t("manage.removeLabel", { name: library.name })}
+                        onClick={() => void remove(library.id)}
+                      >
+                        <span className="k-label">{t("manage.remove")}</span>
+                      </button>
+                    </Tip>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p className="k-dialog-desc">{t("manage.none")}</p>

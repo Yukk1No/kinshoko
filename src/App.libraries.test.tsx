@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { App } from "./App";
 import {
   library,
+  wallPage,
   clean,
   backend,
   sent,
@@ -15,6 +16,27 @@ import {
 } from "./App.fixtures";
 
 describe("主窗口", () => {
+  it("只有待升级的图库时，图片墙直接给升级入口，不说没有图片，也不重复弹提示", async () => {
+    backend(null, clean, {
+      registered_libraries: [
+        {
+          library,
+          unavailable: { code: "libraryUnavailable", root: library.root, reason: { code: "outdatedLibrary" } },
+        },
+      ],
+      workspace_browse: wallPage({ cards: [], total: 0, nextCursor: null }, library, "fixture-0"),
+    });
+    render(<App />);
+    const wall = await screen.findByRole("heading", { name: "1 个图库需要升级" });
+    expect(wall.closest(".k-empty")).toBeTruthy();
+    expect(screen.queryByText("图库里还没有参考图。")).toBeNull();
+    expect(screen.queryByRole("button", { name: "查看" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "全部图片（0 张）" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "升级图库" }));
+    const dialog = await screen.findByRole("dialog", { name: "升级图库" });
+    expect(within(dialog).getByText(library.name)).toBeTruthy();
+    expect(sent("upgrade_library")).toEqual([]);
+  });
   it("打开另一个图库不动选择和进行中的导入（ADR-0008）", async () => {
     const other = { id: "L2", name: "私人收藏", root: "E:\\私人收藏" };
     backend(library, clean, {

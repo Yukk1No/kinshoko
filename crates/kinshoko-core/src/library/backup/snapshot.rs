@@ -40,7 +40,7 @@ impl Library {
         let lease = OriginalsLease::take(&library.id);
         let source = store::inspect_db(&root.join(DB_FILE)).map_err(SnapshotError::Source)?;
         let database = into.join(DB_FILE);
-        write_copy(source, into, &database).map_err(SnapshotError::WriteCopy)?;
+        write_copy(&source, into, &database).map_err(SnapshotError::WriteCopy)?;
         let conn = store::inspect_db(&database).map_err(SnapshotError::ReadCopy)?;
         Ok(LibrarySnapshot {
             originals: originals(&conn, &library.root).map_err(SnapshotError::ReadCopy)?,
@@ -52,11 +52,11 @@ impl Library {
     }
 }
 
-fn write_copy(source: Connection, into: &Path, database: &Path) -> Result<(), Error> {
+fn write_copy(source: &Connection, into: &Path, database: &Path) -> Result<(), Error> {
     std::fs::create_dir_all(into)?;
     let mut copy = Connection::open(store::sqlite_path(database)?)?;
     // 一步复制全部页：整个复制期间持有同一个读事务，得到一致的快照。
-    let backup = Backup::new(&source, &mut copy)?;
+    let backup = Backup::new(source, &mut copy)?;
     fault::storage("backup_database_copy")?;
     loop {
         match backup.step(-1)? {
@@ -69,4 +69,37 @@ fn write_copy(source: Connection, into: &Path, database: &Path) -> Result<(), Er
     // 快照是一个自足的文件，不带 -wal。
     copy.pragma_update(None, "journal_mode", "DELETE")?;
     Ok(())
+}
+
+impl Library {
+    /// No reconciliation or activation. Keep the pre-upgrade database next to its
+    /// originals. SQLite's online backup includes changes still in the WAL.
+    pub(crate) fn upgrade_at(
+        root: &Path,
+        expected_id: &str,
+    ) -> Result<Option<std::path::PathBuf>, Error> {
+        let path = store::sqlite_path(&root.join(DB_FILE))?;
+        let mut source = crate::sqlite::open_existing(path)?;
+        let id: String = source.query_row("SELECT id FROM library", [], |row| row.get(0))?;
+        if id != expected_id {
+            return Err(Error::NotALibrary(root.to_owned()));
+        }
+        if store::is_current(&source)? {
+            return Ok(None);
+        }
+        let stem = format!("library.before-upgrade-{}", uuid::Uuid::now_v7().simple());
+        let pending = root.join(format!(".{stem}.tmp"));
+        let backup = root.join(format!("{stem}.sqlite"));
+        if let Err(error) = write_copy(&source, root, &pending).and_then(|()| {
+            if !crate::sqlite::quick_check_copy(store::sqlite_path(&pending)?)? {
+                return Err(Error::LibraryUpgradeVerification);
+            }
+            Ok(std::fs::rename(&pending, &backup)?)
+        }) {
+            let _ = std::fs::remove_file(&pending);
+            return Err(error);
+        }
+        store::migrate(&mut source)?;
+        Ok(Some(backup))
+    }
 }

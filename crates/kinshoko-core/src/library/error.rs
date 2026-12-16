@@ -48,8 +48,10 @@ pub enum Error {
     EagleLocationTaken,
     /// 资料库的安全模式与请求所期望的不同（刚切换过），结果按旧视角作废（#76）。
     LensChanged,
-    /// 资料库由旧版本写成，要先作为活动资料库打开一次（升级）才能在别处读取（#66）。
+    /// Waiting for explicit upgrade, including inactive libraries.
     OutdatedLibrary,
+    NewerLibrary,
+    LibraryUpgradeVerification,
     /// 参考组包里的原图没能进库（读不出、解码失败或与包内记录不符，#68）。
     PackageImage(Box<ImageNotImported>),
     /// 订阅收进来的原图没能进库（读不出或解码失败，#368）。
@@ -236,9 +238,9 @@ impl fmt::Display for Error {
             Error::UnknownEagleSource => write!(f, "资料库里没有登记这个 Eagle 来源"),
             Error::EagleLocationTaken => write!(f, "这个位置已经登记为另一个 Eagle 来源"),
             Error::LensChanged => write!(f, "安全模式刚切换过，请重新查找"),
-            Error::OutdatedLibrary => {
-                write!(f, "资料库需要先在 Kinshoko 中打开一次以完成升级")
-            }
+            Error::OutdatedLibrary => write!(f, "需要升级资料库"),
+            Error::LibraryUpgradeVerification => write!(f, "unsound pre-upgrade SQLite snapshot"),
+            Error::NewerLibrary => write!(f, "资料库版本较新，请更新 Kinshoko"),
             Error::PackageImage(why) => write!(f, "参考组包里的原图没能导入：{why}"),
             Error::SubscriptionImage(why) => write!(f, "订阅收进来的图没能导入：{why}"),
             Error::MergeTargetGone => write!(f, "同一内容的参考图已被永久删除"),

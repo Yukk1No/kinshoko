@@ -154,6 +154,7 @@ export type WallProps = {
   onCardCommand?: (command: CardCommand, cards: BrowserCard[], point: { x: number; y: number }) => void;
   stackSets?: boolean;
   onPaste?: () => void;
+  emptyOverride?: ReactNode;
   emptyAction?: (searching: boolean) => ReactNode;
   /** 卡片要被 `remove` 移走、还在 DOM 里的那一刻（#181 离场演出从这里接）。 */
   onRemoving?: (removal: WallRemoval) => void;

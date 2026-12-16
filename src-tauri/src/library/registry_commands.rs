@@ -158,7 +158,7 @@ pub(super) async fn switch_library<R: Runtime>(
     .await
 }
 
-fn finish_library_switch<R: Runtime>(
+pub(super) fn finish_library_switch<R: Runtime>(
     app: &AppHandle<R>,
     library: Arc<Library>,
 ) -> Result<LibraryInfo, crate::command_error::CommandError> {
@@ -203,13 +203,7 @@ pub(super) async fn unregister_library<R: Runtime>(
             Ok((library_id, closed))
         },
         |app, (library_id, closed)| {
-            let state = app.state::<LibraryState>();
-            if closed {
-                *lock(&state.forwarded) = None;
-                state.search().invalidate();
-                *lock(&state.reference) = None;
-            }
-            state.release_readers();
+            release_library_handles(app, closed);
             // 打标正在打这个库时中止那一批并等它放下句柄（#414）；发布闸门已放开。
             crate::tagging::release(app, &library_id);
             publish(app, AppNotice::RegistryChanged);
@@ -217,4 +211,14 @@ pub(super) async fn unregister_library<R: Runtime>(
         },
     )
     .await
+}
+
+pub(super) fn release_library_handles<R: Runtime>(app: &AppHandle<R>, closed: bool) {
+    let state = app.state::<LibraryState>();
+    if closed {
+        *lock(&state.forwarded) = None;
+        state.search().invalidate();
+        *lock(&state.reference) = None;
+    }
+    state.release_readers();
 }

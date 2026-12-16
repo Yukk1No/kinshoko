@@ -152,14 +152,14 @@ pub use types::{
 use crate::approx::ApproxRelation;
 pub(crate) use eagle_tags::same_spelling;
 use events::Hub;
-pub(crate) use store::DB_FILE;
+pub(crate) use store::{DB_FILE, is_current, sqlite_path};
 use store::{Readers, Writer};
 pub(crate) use tags::display_label;
 
 /// 资料库格式版本，写在 `library.format_version`。
 const FORMAT_VERSION: i64 = 1;
-const ORIGINALS_DIR: &str = "originals";
-const STAGING_DIR: &str = ".staging";
+pub(crate) const ORIGINALS_DIR: &str = "originals";
+pub(crate) const STAGING_DIR: &str = ".staging";
 const CACHE_DIR: &str = "cache";
 const READERS: usize = 4;
 
@@ -218,6 +218,14 @@ impl Inner {
 impl Library {
     /// 只读资料库身份与名称，供本设备登记与位置校验使用；不触发迁移或导入对账。
     pub fn inspect(root: &Path) -> Result<LibraryInfo, Error> {
+        Self::inspect_connection(root).map(|(info, _)| info)
+    }
+
+    /// Read identity and format through the same connection. An old library is still
+    /// identifiable even when it cannot yet participate in browsing or background work.
+    pub(crate) fn inspect_connection(
+        root: &Path,
+    ) -> Result<(LibraryInfo, rusqlite::Connection), Error> {
         let db = root.join(DB_FILE);
         if !db.is_file() {
             return Err(Error::NotALibrary(root.to_path_buf()));
@@ -226,11 +234,12 @@ impl Library {
         let (id, name) = conn.query_row("SELECT id, name FROM library", [], |row| {
             Ok((row.get(0)?, row.get(1)?))
         })?;
-        Ok(LibraryInfo {
+        let info = LibraryInfo {
             id,
             name,
             root: std::path::absolute(root)?,
-        })
+        };
+        Ok((info, conn))
     }
 
     /// Read an inactive provider without reconciliation, migrations, or content writes.

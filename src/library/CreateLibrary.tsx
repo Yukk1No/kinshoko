@@ -13,7 +13,7 @@ export type NewLibraryDraft = { name: string; parent: string | null };
 export type CreatedLibrary = { id: string; name: string; root: string };
 
 /** 新文件夹的完整路径，只用来给画师看；真正的路径由后端拼。 */
-function preview(parent: string, name: string) {
+export function libraryFolderPreview(parent: string, name: string) {
   return /[\\/]$/.test(parent) ? `${parent}${name}` : `${parent}\\${name}`;
 }
 
@@ -28,6 +28,7 @@ export function NewLibraryFields({
   picking,
   disabled,
   compact = false,
+  labels,
 }: {
   value: NewLibraryDraft;
   onNameChange: (name: string) => void;
@@ -35,6 +36,7 @@ export function NewLibraryFields({
   picking: boolean;
   disabled?: boolean;
   compact?: boolean;
+  labels?: { name: string; location: string };
 }) {
   const { t } = useTranslation("library", { keyPrefix: "create" });
   const ids = useId();
@@ -44,8 +46,8 @@ export function NewLibraryFields({
     if (wasPicking.current && !picking) chooser.current?.focus();
     wasPicking.current = picking;
   }, [picking]);
-  const path = value.parent ? preview(value.parent, value.name.trim() || "…") : t("notChosen");
-  const chooseLabel = compact && value.parent ? t("change") : t("choose");
+  const path = value.parent ? libraryFolderPreview(value.parent, value.name.trim() || "…") : t("notChosen");
+  const chooseLabel = (compact || labels) && value.parent ? t("change") : t("choose");
   if (compact)
     return (
       <div className="create-library-compact">
@@ -71,7 +73,7 @@ export function NewLibraryFields({
   return (
     <>
       <label className="k-field">
-        <span className="k-section-label">{t("name")}</span>
+        <span className="k-section-label">{labels?.name ?? t("name")}</span>
         <input
           className="k-input"
           value={value.name}
@@ -81,11 +83,11 @@ export function NewLibraryFields({
       </label>
       <div className="k-field" role="group" aria-labelledby={`${ids}-loc`}>
         <span className="k-section-label" id={`${ids}-loc`}>
-          {t("location")}
+          {labels?.location ?? t("location")}
         </span>
         <div className={`create-library-path${value.parent ? " is-set" : ""}`}>
           <FolderOpen size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />
-          <Tip label={value.parent} align="start">
+          <Tip label={value.parent ? path : null} align="start">
             <span className="create-library-path-text">{path}</span>
           </Tip>
           <button ref={chooser} type="button" className="k-btn is-sm" disabled={disabled} onClick={onChoose}>

@@ -26,10 +26,11 @@ export type ToastOptions = {
 export const NOTICE_ORDER = {
   loginExpired: 1,
   runtime: 2,
-  backup: 3,
-  update: 4,
-  legacyNames: 5,
-  eagleSmartFolders: 6,
+  libraryUpgrade: 3,
+  backup: 4,
+  update: 5,
+  legacyNames: 6,
+  eagleSmartFolders: 7,
 } as const;
 export type ToastApi = {
   show: (options: ToastOptions) => string;

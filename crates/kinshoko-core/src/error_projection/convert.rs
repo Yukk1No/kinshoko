@@ -15,7 +15,10 @@ use crate::shortcuts::ShortcutProblem;
 use crate::subscription::StoreError;
 use crate::subscription::pixiv::ProfileError;
 use crate::tag_catalog::CatalogError;
-use crate::{DeviceLibraryError, SettingsError, ShortcutError, UiScaleError, WriterWaitError};
+use crate::{
+    DeviceLibraryError, LibraryMoveError, SettingsError, ShortcutError, UiScaleError,
+    WriterWaitError,
+};
 
 #[macro_use]
 mod project;
@@ -60,7 +63,9 @@ project_error!(LibraryError as E {
         UnknownTag => UnknownTag, UnknownTagGroup => UnknownTagGroup, InvalidTagName => InvalidTagName,
         NamespaceGroup => NamespaceGroup, SameTag => SameTag,
         UnknownEagleSource => UnknownEagleSource, EagleLocationTaken => EagleLocationTaken,
-        LensChanged => LensChanged, OutdatedLibrary => OutdatedLibrary, MergeTargetGone => MergeTargetGone,
+        LensChanged => LensChanged, OutdatedLibrary => OutdatedLibrary,
+        NewerLibrary => NewerLibrary, LibraryUpgradeVerification => LibraryUpgradeVerification,
+        MergeTargetGone => MergeTargetGone,
         NotInTrash => NotInTrash, DeletePreviewStale => DeletePreviewStale,
         ReadOnlyProvider => LibraryReadOnly, DestinationRevoked => DestinationRevoked,
         CaptureMoveConflict => CaptureMoveConflict,
@@ -83,13 +88,25 @@ project_error!(LibraryError as E {
     }
 });
 
+project_error!(LibraryMoveError as E {
+    unit {
+        Busy => LibraryMoveBusy, Target => LibraryMoveTarget, Name => LibraryMoveName,
+        Occupied => LibraryMoveOccupied,
+        Changed => LibraryMoveChanged, Verification => LibraryMoveVerification,
+        Cancelled => LibraryMoveCancelled,
+    }
+    fields { NoSpace => FileNoSpace { missing } }
+    forward { Library }
+    map { E::NotSwitched(_) => Self::LibraryMoveNotSwitched }
+});
+
 project_error!(DeviceLibraryError as E {
     unit {
         UnknownLibrary => UnknownLibrary, StaleLibrary => StaleLibrary,
         NoAvailableSaveDestination => NoAvailableSaveDestination,
     }
     detail { Registry => Registry }
-    forward { Library }
+    forward { Library, Move }
     map {
         E::IdentityChanged { root } => Self::IdentityChanged { root: path(&root) },
         E::Unavailable { root, reason } => Self::LibraryUnavailable { root: path(&root), reason: Box::new(reason.into()) },

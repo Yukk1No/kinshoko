@@ -47,6 +47,8 @@ mod import_commands;
 use import_commands::*;
 mod organize_commands;
 use organize_commands::*;
+mod maintenance;
+use maintenance::*;
 mod registry_commands;
 use registry_commands::*;
 mod search_commands;
@@ -113,6 +115,7 @@ const ORGANIZE_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
 /// 自己的事：事件转发、参考视角、翻译表与迁入向导的缓存。
 struct LibraryState {
     session: WorkspaceSession,
+    moving: LibraryMoves,
     /// 已在转发事件的活动资料库句柄；同一句柄只装配一次。
     forwarded: Mutex<Option<Weak<Library>>>,
     forwarded_handles: Mutex<Vec<Weak<Library>>>,
@@ -139,6 +142,7 @@ impl LibraryState {
         );
         LibraryState {
             session: WorkspaceSession::new(device_dir, safe_mode, search),
+            moving: LibraryMoves::default(),
             forwarded: Mutex::new(None),
             forwarded_handles: Mutex::new(Vec::new()),
             workspace_wake: workspace::MonitorWake::default(),

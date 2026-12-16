@@ -25,6 +25,7 @@ import { CreateLibraryDialog } from "./library/CreateLibrary";
 import { LegacyNameMigrationNotice, LegacyNameWizard } from "./library/LegacyNameMigrationPanel";
 import { EagleSmartFolderReports } from "./library/EagleSmartFolderReport";
 import { LibraryPicker } from "./library/LibraryPicker";
+import { LibraryMaintenance } from "./library/LibraryMaintenance";
 import { Rail, type Section } from "./shell/Rail";
 import { UiScaleContext } from "./shell/uiScale";
 import { useUiScaleChoice } from "./shell/useUiScaleChoice";
@@ -414,7 +415,9 @@ function MainWindow() {
         generation={safeToggles}
         leaving={swap.subscriptionsLeaving}
       >
-        {shell}
+        <LibraryMaintenance ready={splashGone && opened} onChanged={changed}>
+          {shell}
+        </LibraryMaintenance>
       </ArtistJump>
     </TaggingFeedbackProvider>
   );
