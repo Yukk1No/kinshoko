@@ -84,7 +84,7 @@ export function CompassSearch({
     toast.show({
       title: t("compass.recentCleared"),
       tone: "success",
-      action: { label: t("browse.undo"), onClick: () => restoreSearches(cleared) },
+      action: { kind: "undo", onClick: () => restoreSearches(cleared) },
     });
   };
   const sweep = useHoldSweep(recent.length, {

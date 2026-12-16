@@ -154,7 +154,7 @@ function ExplicitRankingRow({
       () => {
         toast?.show({
           title: t("browse.unsubscribed", { name }),
-          action: { label: t("browse.undo"), onClick: () => void restore() },
+          action: { kind: "undo", onClick: () => void restore() },
         });
       },
       (e) => {

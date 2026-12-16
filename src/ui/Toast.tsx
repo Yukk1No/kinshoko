@@ -1,18 +1,24 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Toast } from "@base-ui/react/toast";
-import { CircleAlert, CircleCheck, Info, X } from "kubai-icons-react/line";
+import { CircleAlert, CircleCheck, Info, Undo, X } from "kubai-icons-react/line";
 import { Tip } from "./Tip";
 
 export type ToastTone = "success" | "info" | "alert" | "error";
+/**
+ * Choosing an action closes the toast, unless `keepOpen` (the caller then updates it in place, e.g. 安装 → 正在下载).
+ * 撤销 is `{ kind: "undo" }`: an icon button whose name (aria-label and hover tip) is the one shared `shell:toast.undo`.
+ */
+export type ToastAction =
+  | { label: string; onClick: () => void; keepOpen?: boolean }
+  | { kind: "undo"; onClick: () => void };
 export type ToastOptions = {
   title: ReactNode;
   description?: ReactNode;
   tone?: ToastTone;
   /** ms; 0 keeps it until dismissed. Errors default to 0 so a real failure is never lost. */
   timeout?: number;
-  /** Choosing the action closes the toast, unless `keepOpen` (the caller then updates it in place, e.g. 安装 → 正在下载). */
-  action?: { label: string; onClick: () => void; keepOpen?: boolean };
+  action?: ToastAction;
   /** Called once the toast closes, whether dismissed by the artist or closed by code. */
   onClose?: () => void;
   /**
@@ -62,13 +68,19 @@ function Bridge({ children }: { children: ReactNode }) {
       priority: tone === "error" ? ("high" as const) : ("low" as const),
       actionProps: action
         ? {
-            children: action.label,
+            children:
+              "kind" in action ? (
+                <Undo size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+              ) : (
+                action.label
+              ),
             onClick: () => {
               action.onClick();
-              if (!action.keepOpen) latest.current.close(id());
+              if ("kind" in action || !action.keepOpen) latest.current.close(id());
             },
           }
         : undefined,
+      data: { undo: action !== undefined && "kind" in action },
     });
     /** 排队通知：正在显示的那一条，与等着的（按次序、先来后到）。 */
     let active: string | null = null;
@@ -155,7 +167,14 @@ function Stack() {
             <Toast.Title className="k-toast-title" />
             <Toast.Description className="k-toast-desc" />
           </div>
-          {toast.actionProps && <Toast.Action className="k-toast-action" />}
+          {toast.actionProps &&
+            (toast.data?.undo ? (
+              <Tip label={t("toast.undo")}>
+                <Toast.Action className="k-toast-action is-icon" aria-label={t("toast.undo")} data-kubai-trigger />
+              </Tip>
+            ) : (
+              <Toast.Action className="k-toast-action" />
+            ))}
           {/* Our own close: Base UI's Toast.Close hides itself from assistive tech while the stack is collapsed. */}
           <Tip label={toast.type === "error" ? t("toast.gotIt") : t("toast.dismiss")}>
             <button
@@ -203,7 +222,9 @@ export function useOptionalToast(): ToastApi | null {
   return useContext(Manager);
 }
 
-export type PersistentToast = Pick<ToastOptions, "title" | "description" | "tone" | "action">;
+export type PersistentToast = Pick<ToastOptions, "title" | "description" | "tone"> & {
+  action?: { label: string; onClick: () => void };
+};
 
 /**
  * A notice about something still waiting on the artist: stays until dismissed or until `notice` becomes null, updates in

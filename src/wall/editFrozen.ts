@@ -127,7 +127,7 @@ export async function editFrozen(
             if (!restoring) release();
           },
           action: {
-            label: i18n.t("wall:notice.undo"),
+            kind: "undo",
             onClick: () => {
               if (restoring) return;
               restoring = true;

@@ -293,7 +293,6 @@ const subscriptions: Translation<typeof zh> = {
     unsubscribed: "Unsubscribed from {{name}}",
     unsubscribedArtist: "Stopped auto-collecting {{name}}",
     unfollowedArtist: "Unfollowed {{name}}",
-    undo: "Undo",
     wall: "pixiv works",
     work: "{{title}}, {{artist}}",
     pages_one: "{{count}} page",

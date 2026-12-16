@@ -74,8 +74,7 @@ export function useCaptureActions(entries: readonly CaptureEntry[] | null, focus
           undoing = false;
           // 已过时限或被新的删除顶掉：只说原因。别的失败（写不进）记录还在，提示上带“撤销”再试一次。
           if (isErrorCode(error, "captureUndoExpired")) failed(error);
-          else
-            undoToast.current = toast.error(errorText(error), { action: { label: t("undo"), onClick: undo }, onClose });
+          else undoToast.current = toast.error(errorText(error), { action: { kind: "undo", onClick: undo }, onClose });
         },
       );
     };
@@ -89,7 +88,7 @@ export function useCaptureActions(entries: readonly CaptureEntry[] | null, focus
       title,
       description,
       tone: "success",
-      action: { label: t("undo"), onClick: undo },
+      action: { kind: "undo", onClick: undo },
       onClose,
     });
     if (expiresAtMs !== null) {

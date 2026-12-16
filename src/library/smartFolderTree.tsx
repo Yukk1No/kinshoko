@@ -120,7 +120,7 @@ export function useSmartFolderTree({
         title: t("smartFolders.deleted"),
         description: node.name,
         tone: "success",
-        action: { label: t("deleteFolder.undo"), onClick: () => void undo() },
+        action: { kind: "undo", onClick: () => void undo() },
       });
     }, onError);
   };
@@ -149,7 +149,7 @@ export function useSmartFolderTree({
             description: t("smartFolders.movedCount", { name: folder.name, before, after }),
             tone: "success",
             action: {
-              label: t("deleteFolder.undo"),
+              kind: "undo",
               onClick: () => {
                 moveCount.cancel();
                 void run(moveSmartFolder(libraryId, id, home.parent, home.position, home.folderId));

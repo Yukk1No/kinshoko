@@ -30,6 +30,7 @@ const shell: Translation<typeof zh> = {
     gotIt: "Got it",
     dismissLabel: "Dismiss notification",
     dismiss: "Dismiss",
+    undo: "Undo",
   },
   import: {
     label: "Import",

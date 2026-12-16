@@ -30,7 +30,6 @@ const inspector: Translation<typeof zh> = {
     trashed: "Moved to Trash",
     trashedCount_one: "{{count, number}} image",
     trashedCount_other: "{{count, number}} images",
-    undo: "Undo",
   },
   tagging: {
     unfinished: "Auto-tagging unfinished",

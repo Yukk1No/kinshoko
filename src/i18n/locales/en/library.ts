@@ -76,7 +76,6 @@ const library: Translation<typeof zh> = {
     reconnect: "Reconnect",
     remove: "Remove from list",
     removed: "Removed from list",
-    undo: "Undo",
   },
   shareExport: {
     title: "Export library",
@@ -230,7 +229,6 @@ const library: Translation<typeof zh> = {
   },
   deleteFolder: {
     done: "Folder deleted",
-    undo: "Undo",
   },
 };
 

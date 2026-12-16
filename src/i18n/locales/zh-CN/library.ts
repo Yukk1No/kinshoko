@@ -74,7 +74,6 @@ export default {
     reconnect: "重新连接",
     remove: "从列表移除",
     removed: "已从列表移除",
-    undo: "撤销",
   },
   shareExport: {
     title: "导出图库",
@@ -232,6 +231,5 @@ export default {
   },
   deleteFolder: {
     done: "已删除文件夹",
-    undo: "撤销",
   },
 };

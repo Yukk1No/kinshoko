@@ -147,7 +147,6 @@ const desktop: Translation<typeof zh> = {
     deletedPinnedNote: "Pinned images on the desktop stay open",
     cleaned_one: "Cleared 1 screenshot",
     cleaned_other: "Cleared {{count, number}} screenshots",
-    undo: "Undo",
   },
   groups: {
     label: "Reference groups",
@@ -171,7 +170,6 @@ const desktop: Translation<typeof zh> = {
     remove: "Remove",
     import: "Import group package",
     deleted: "Reference group deleted",
-    undo: "Undo",
   },
 };
 

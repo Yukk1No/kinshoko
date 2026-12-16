@@ -17,7 +17,7 @@ export function offerUndoRemoval(
     description: library.name,
     tone: "success",
     action: {
-      label: i18n.t("library:libraryMenu.undo"),
+      kind: "undo",
       onClick: () => {
         restore(library.root).catch((error) => onError(errorText(error)));
       },

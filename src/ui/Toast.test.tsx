@@ -66,11 +66,61 @@ it("确认类提示带操作，过一会儿自动消失", async () => {
   });
   await waitFor(() => expect(screen.queryByText("已保存")).toBeNull());
   act(() => {
-    api!.show({ title: "已复制", tone: "success", action: { label: "撤销", onClick: undo } });
+    api!.show({ title: "已复制", tone: "success", action: { kind: "undo", onClick: undo } });
   });
   fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
   expect(undo).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(screen.queryByText("已复制")).toBeNull());
+});
+
+it("“撤销”只显示图标：按钮名称与悬停提示都是共用的“撤销”，点了撤销并关掉提示", async () => {
+  const undo = vi.fn();
+  render(
+    <>
+      <Grab />
+    </>,
+  );
+  act(() => {
+    api!.show({ title: "已移到回收站", tone: "success", action: { kind: "undo", onClick: undo } });
+  });
+  const button = await screen.findByRole("button", { name: "撤销" });
+  expect(button.textContent).toBe("");
+  expect(button.querySelector("svg")).not.toBeNull();
+  fireEvent.focus(button);
+  expect(await screen.findByText("撤销", { selector: ".k-tip" })).toBeTruthy();
+  fireEvent.click(button);
+  expect(undo).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(screen.queryByText("已移到回收站")).toBeNull());
+});
+
+it("出错提示上的“撤销”同样只显示图标", async () => {
+  render(
+    <>
+      <Grab />
+    </>,
+  );
+  act(() => {
+    api!.error("没能撤销：磁盘已满", { action: { kind: "undo", onClick: () => {} } });
+  });
+  const button = await screen.findByRole("button", { name: "撤销", hidden: true });
+  expect(button.textContent).toBe("");
+});
+
+it("“撤销”的文案只有 shell 里共用的一条，别的模块不再各写一份", async () => {
+  const { resources } = await import("../i18n/resources");
+  const owners = (bundle: object) => {
+    const found: string[] = [];
+    const walk = (node: unknown, path: string) => {
+      if (typeof node === "string") {
+        if (node === "撤销" || node === "Undo") found.push(path);
+      } else if (node && typeof node === "object")
+        for (const [key, value] of Object.entries(node)) walk(value, path ? `${path}.${key}` : key);
+    };
+    walk(bundle, "");
+    return found;
+  };
+  expect(owners(resources["zh-CN"])).toEqual(["shell.toast.undo"]);
+  expect(owners(resources.en)).toEqual(["shell.toast.undo"]);
 });
 
 it("操作标了 keepOpen 时点了不关，留给调用方就地更新", async () => {

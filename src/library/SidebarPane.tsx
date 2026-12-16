@@ -163,7 +163,7 @@ export function SidebarPane({
           description: node.name,
           tone: "success",
           action: {
-            label: t("deleteFolder.undo"),
+            kind: "undo",
             onClick: () => {
               restoreFolder(libraryId, deleted).then(
                 () => {

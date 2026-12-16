@@ -148,7 +148,7 @@ export function useFeedback(subs: Subscriptions | null = null) {
       toast?.show({
         title: t("browse.unbookmarked"),
         action: {
-          label: t("browse.undo"),
+          kind: "undo",
           onClick: () => void setBookmarkRef.current(work, true, { private: visibility.current.get(work.id) }),
         },
       });

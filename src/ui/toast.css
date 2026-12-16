@@ -171,6 +171,13 @@
 .k-toast-action:hover {
   background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
+/* 撤销 shows only its icon in the same pill, as wide as the text “撤销” / “Undo” was, so the target doesn't shrink */
+.k-toast-action.is-icon {
+  width: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
 /* an error's action (重试) is a plain small button: the sakura pill is for undoing a confirmation */
 .k-toast[data-tone="error"] .k-toast-action {
   background: var(--surface);

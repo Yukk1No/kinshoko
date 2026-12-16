@@ -25,7 +25,6 @@ export default {
     clear: "取消选择",
     trashed: "已移到回收站",
     trashedCount_other: "{{count, number}} 张",
-    undo: "撤销",
   },
   /** 打不上标的图（#475）：一行状态与重试，原因在悬停提示。 */
   tagging: {
