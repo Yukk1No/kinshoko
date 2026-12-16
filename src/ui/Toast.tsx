@@ -169,7 +169,7 @@ function Stack() {
           </div>
           {toast.actionProps &&
             (toast.data?.undo ? (
-              <Tip label={t("toast.undo")}>
+              <Tip label={t("toast.undo")} side="top">
                 <Toast.Action className="k-toast-action is-icon" aria-label={t("toast.undo")} data-kubai-trigger />
               </Tip>
             ) : (

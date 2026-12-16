@@ -171,9 +171,9 @@
 .k-toast-action:hover {
   background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
-/* 撤销 shows only its icon in the same pill, as wide as the text “撤销” / “Undo” was, so the target doesn't shrink */
+/* 撤销 shows only its icon in the same pill, as wide as the text “Undo” was (“撤销” was 44), so the target shrinks in neither language */
 .k-toast-action.is-icon {
-  width: 44px;
+  width: 52px;
   padding: 0;
   display: grid;
   place-items: center;
