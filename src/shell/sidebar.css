@@ -434,7 +434,7 @@
   background: var(--hover);
 }
 
-.lib-head-name:disabled {
+.workspace-provider .lib-head-name:disabled {
   opacity: 1;
   cursor: default;
   pointer-events: none;
@@ -491,7 +491,7 @@
 }
 
 .lib-head-name.is-off .sidebar-label {
-  opacity: 0.6;
+  color: var(--ink-2);
 }
 
 .lib-warn {
@@ -537,9 +537,15 @@
   text-decoration: underline;
 }
 
+.lib-update {
+  flex: none;
+  max-width: 54%;
+  text-align: right;
+}
+
 /* 未连接的图库行没有张数：“重新连接”之后给 ⋯ 留出自己的位置，不叠在按钮上。 */
 
-.lib-head:has(.offline-retry) {
+.lib-head:has(.offline-retry, .lib-update) {
   padding-right: 30px;
 }
 

@@ -18,12 +18,14 @@ use crate::{DeviceRegistry, Library, RegisteredLibrary};
 mod capture_destination;
 mod imports;
 mod registration;
+mod relocation;
 mod save_memory;
 mod writer_wait;
 
 pub use capture_destination::{CaptureDestinationBasis, FixedCaptureDestination};
 use imports::OwnedImport;
 pub use imports::{DefinitionPublicationError, PublicationWarning};
+pub use relocation::{LibraryMove, LibraryMoveError, StagedMove};
 use writer_wait::FinishSignal;
 pub use writer_wait::{
     ImportFinishWait, OrganizeWaiting, WriterAccess, WriterWaitError, wait_for_writer,
@@ -34,6 +36,7 @@ pub use writer_wait::{
 pub enum DeviceLibraryError {
     Registry(std::io::Error),
     Library(crate::library::Error),
+    Move(LibraryMoveError),
     UnknownLibrary,
     StaleLibrary,
     IdentityChanged {
@@ -53,6 +56,7 @@ impl fmt::Display for DeviceLibraryError {
         match self {
             Self::Registry(e) => write!(f, "无法保存本设备的资料库登记：{e}"),
             Self::Library(e) => e.fmt(f),
+            Self::Move(e) => e.fmt(f),
             Self::UnknownLibrary => write!(f, "本设备没有登记这个资料库"),
             Self::StaleLibrary => write!(f, "资料库已切换或关闭，请在当前资料库重新操作"),
             Self::IdentityChanged { root } => write!(
@@ -356,7 +360,14 @@ impl DeviceLibraries {
         let Some(id) = self.device.last_opened().map(|library| library.id.clone()) else {
             return Ok(None);
         };
-        self.switch(&id).map(Some)
+        // A pending upgrade belongs to the library list, not the startup error toast.
+        match self.switch(&id) {
+            Err(DeviceLibraryError::Unavailable {
+                reason: crate::library::Error::OutdatedLibrary | crate::library::Error::NewerLibrary,
+                ..
+            }) => Ok(None),
+            result => result.map(Some),
+        }
     }
 
     /// 登记所选位置并打开；同一身份再次登记时更新位置。

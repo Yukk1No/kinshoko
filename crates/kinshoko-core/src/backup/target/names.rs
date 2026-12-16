@@ -7,7 +7,9 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::written_names::{chosen_library_dir, restored_library_dir, restored_library_name};
+use crate::written_names::{
+    chosen_library_dir, library_dir_name, restored_library_dir, restored_library_name,
+};
 
 /// 要起名的一个图库：`name` 是备份里的原名，`chosen` 是画师改的名字（没改为 `None`）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -83,19 +85,6 @@ pub fn plan_restore_names(
         });
     }
     planned
-}
-
-/// 名称写成文件夹名：文件名里不能用的字符换成 `_`，去掉首尾空格与结尾的点，Windows 保留的设备名加 `_`。
-pub(super) fn library_dir_name(name: &str) -> String {
-    let clean: String = name
-        .chars()
-        .map(|c| match c {
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    crate::written_names::escape_reserved_name(clean.trim().trim_end_matches('.'))
 }
 
 #[cfg(test)]

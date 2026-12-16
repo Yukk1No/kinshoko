@@ -8,6 +8,7 @@ import { fidelityGate, type FidelityGateCommands } from "./fidelityGate";
 import { groups, type GroupsCommands } from "./groups";
 import { imports, type ImportsCommands } from "./imports";
 import { library, type LibraryCommands } from "./library";
+import { maintenance, type MaintenanceCommands } from "./maintenance";
 import { organize, type OrganizeCommands } from "./organize";
 import { pins, type PinsCommands } from "./pins";
 import { settingsBackup, type SettingsBackupCommands } from "./settingsBackup";
@@ -29,6 +30,7 @@ export type CommandMap =
   GroupsCommands &
   ImportsCommands &
   LibraryCommands &
+  MaintenanceCommands &
   OrganizeCommands &
   PinsCommands &
   SettingsBackupCommands &
@@ -40,4 +42,4 @@ export type CommandMap =
   UpdaterCommands &
   WorkspaceCommands;
 
-export const commands = { app, backup, capture, desktop, diagnostics, fidelityGate, groups, imports, library, organize, pins, settingsBackup, sharePackage, smartFolders, subscription, tagging, tags, updater, workspace };
+export const commands = { app, backup, capture, desktop, diagnostics, fidelityGate, groups, imports, library, maintenance, organize, pins, settingsBackup, sharePackage, smartFolders, subscription, tagging, tags, updater, workspace };

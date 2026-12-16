@@ -119,6 +119,8 @@ mod library;
 mod library_batch;
 #[path = "library_effects.rs"]
 mod library_effects;
+#[path = "library_maintenance.rs"]
+mod library_maintenance;
 #[path = "model_package.rs"]
 mod model_package;
 #[path = "organize.rs"]

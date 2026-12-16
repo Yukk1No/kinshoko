@@ -70,6 +70,9 @@ function describeBackupProblems(problems: CommandError[]): string {
 
 /** 按界面语言写出的说明。前端不认识的代码显示通用说明，并附原始信息便于反馈。 */
 export function describeCommandError(error: CommandError): string {
+  if (isErrorCode(error, "libraryUnavailable") && libraryFormatIssue(error)) {
+    return describeCommandError(error.reason);
+  }
   switch (error.code) {
     case "message":
       return error.message;
@@ -168,6 +171,16 @@ export function isErrorCode<C extends CommandErrorCode>(
 export function isErrorCode(error: unknown, code: CommandErrorCode): boolean;
 export function isErrorCode(error: unknown, code: CommandErrorCode): boolean {
   return errorCode(error) === code;
+}
+
+/** Some paths return the format error directly, others add the registered path. */
+export function libraryFormatIssue(error: unknown): "upgrade" | "update" | null {
+  const failure = error instanceof CommandFailure ? error.error : error;
+  if (!isCommandError(failure)) return null;
+  const reason = isErrorCode(failure, "libraryUnavailable") ? failure.reason : failure;
+  if (isErrorCode(reason, "outdatedLibrary")) return "upgrade";
+  if (isErrorCode(reason, "newerLibrary")) return "update";
+  return null;
 }
 
 /** 几个原因连成一句，例如自动标签跳过各个模型的原因。 */

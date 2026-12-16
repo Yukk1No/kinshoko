@@ -32,6 +32,7 @@ pub fn registered_library_ids<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<Stri
         Ok(libraries
             .libraries()
             .iter()
+            .filter(|library| !state.moving.includes(&library.id))
             .map(|library| library.id.clone())
             .collect())
     })
@@ -51,6 +52,9 @@ pub fn tagging_writer<R: Runtime>(
     let registrations = with_libraries(&state, |libraries| Ok(libraries.libraries().to_vec()))?;
     DeviceLibraries::library_folder(&registrations, library_id).map_err(CommandError::from)?;
     let _transition = state.session.transition();
+    if state.moving.includes(library_id) {
+        return Err(DeviceLibraryError::Move(kinshoko_core::LibraryMoveError::Busy).into());
+    }
     let library = with_libraries(&state, |device| device.write(library_id))?;
     if fresh(&library) {
         state.configure_library(&library);

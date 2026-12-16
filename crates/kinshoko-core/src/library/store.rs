@@ -215,10 +215,14 @@ CREATE TABLE IF NOT EXISTS placeholder (
 );
 
 /// 数据库是最新格式（迁移都已执行）。只读打开、不能升级时用它核对。
-pub(super) fn is_current(conn: &Connection) -> Result<bool, Error> {
+pub(crate) fn is_current(conn: &Connection) -> Result<bool, Error> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    let latest = i64::try_from(migration_list().len()).unwrap_or(i64::MAX);
-    Ok(version >= latest)
+    static LATEST: std::sync::LazyLock<i64> =
+        std::sync::LazyLock::new(|| i64::try_from(migration_list().len()).unwrap_or(i64::MAX));
+    if version > *LATEST {
+        return Err(Error::NewerLibrary);
+    }
+    Ok(version == *LATEST)
 }
 
 /// 只读的写连接替身：不在后台另开写入（参考组读取未激活的资料库用，#66）。
@@ -230,7 +234,7 @@ pub(crate) const DB_FILE: &str = "library.sqlite";
 
 /// SQLite 不会自己处理超过 260 个字符的 Windows 路径；换成 `\\?\` 形式的绝对路径交给它。
 /// 标准库的文件操作已经会自动这样做。
-pub(super) fn sqlite_path(path: &Path) -> std::io::Result<std::path::PathBuf> {
+pub(crate) fn sqlite_path(path: &Path) -> std::io::Result<std::path::PathBuf> {
     let path = std::path::absolute(path)?;
     if cfg!(windows) {
         let s = path.to_string_lossy();
@@ -248,12 +252,17 @@ pub(super) fn sqlite_path(path: &Path) -> std::io::Result<std::path::PathBuf> {
 pub(super) fn open_db(path: &Path) -> Result<Connection, Error> {
     let started = std::time::Instant::now();
     let mut conn = crate::sqlite::open(sqlite_path(path)?)?;
-    migrations().to_latest(&mut conn)?;
+    migrate(&mut conn)?;
+    crate::diagnostics::took("资料库：打开数据库并迁移", started, None);
+    Ok(conn)
+}
+
+pub(super) fn migrate(conn: &mut Connection) -> Result<(), Error> {
+    migrations().to_latest(conn)?;
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     install_projections(&tx)?;
     tx.commit()?;
-    crate::diagnostics::took("资料库：打开数据库并迁移", started, None);
-    Ok(conn)
+    Ok(())
 }
 
 pub(super) fn create_db(path: &Path, name: &str) -> Result<Connection, Error> {

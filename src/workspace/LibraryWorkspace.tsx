@@ -23,6 +23,7 @@ import { WallFloats } from "../wall/WallFloats";
 import { WallMenu } from "../wall/WallMenu";
 import { WorkspaceActions } from "./WorkspaceActions";
 import { WallEmptyAction } from "./WallEmptyAction";
+import { useBlockedLibraries } from "../library/LibraryMaintenance";
 import { useWallActions } from "../wall/useWallActions";
 import { wallTiles } from "../viewer/tileAnchor";
 import { useBrowseResults } from "./useBrowseResults";
@@ -42,10 +43,7 @@ import { LibraryViewer } from "./LibraryViewer";
 import { WorkspaceTopbar } from "./WorkspaceTopbar";
 import type { WorkspaceProps } from "./workspaceProps";
 
-/**
- * 同一工作区浏览所有已登记资料库。没有“窗口打开的资料库”（ADR-0008）：资料库只来自卡片、浏览范围
- * 或画师的明确选择，后端按需切换可写句柄不影响这里的任何状态。
- */
+/** 同一工作区浏览已登记资料库。可写句柄的切换不改变浏览范围（ADR-0008）。 */
 export function LibraryWorkspace({
   captureRequest,
   onCaptureRequestHandled,
@@ -132,6 +130,7 @@ export function LibraryWorkspace({
     setVocabularyKey,
   });
   const onError = useWorkspaceError(toast, invalidate);
+  const blocked = useBlockedLibraries(workspaceScope, status?.libraries);
   useReferenceRequest(referenceRequest, safe, openReference, (libraryId) => {
     setWorkspaceScope({ kind: "library", libraryId, scope: { kind: "all" } });
     invalidate({ kind: "scopeChanged" });
@@ -422,6 +421,7 @@ export function LibraryWorkspace({
                 onPaste={wallActions.importClipboard}
                 onRemoving={wallExit.onRemoving}
                 onPutBack={wallExit.cancel}
+                emptyOverride={blocked}
                 emptyAction={(empty) => (
                   <WallEmptyAction
                     searching={empty}
@@ -433,7 +433,6 @@ export function LibraryWorkspace({
                 )}
               />
               <div className="wall-exit-layer" ref={wallExit.layerRef} aria-hidden="true" inert />
-              {/* 右下角打标图标与图片大小浮岛、多选悬浮栏；查看器打开时悬浮栏隐藏。 */}
               <WallFloats
                 inspectorElement={inspectorFloating ? inspector.inspectorElement : null}
                 tagging={(collapsed) => <TaggingActivity slot="wall" collapsed={collapsed} />}

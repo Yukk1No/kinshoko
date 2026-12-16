@@ -80,6 +80,7 @@ export function Wall({
   onCardCommand,
   onPaste,
   emptyAction,
+  emptyOverride,
   stackSets = false,
   ref,
   reveal = null,
@@ -426,24 +427,26 @@ export function Wall({
   // 智能文件夹本身就是一组条件：空着时与查找没有结果说同一句，不说图库是空的。
   const matching = searching || workspaceScope.kind === "smartFolder";
   const emptyNode =
-    total === 0 ? (
-      <EmptyState
-        size="page"
-        title={matching ? t("empty.searching") : t(`empty.${scope.kind}`)}
-        icon={
-          matching ? (
-            <Search size={24} strokeWidth={1.75} trigger="none" />
-          ) : isTrashScope(scope) ? (
-            <Trash size={24} strokeWidth={1.75} trigger="none" />
-          ) : scope.kind === "folder" || scope.kind === "folderTree" ? (
-            <FolderOpen size={24} strokeWidth={1.75} trigger="none" />
-          ) : (
-            <Image size={24} strokeWidth={1.75} trigger="none" />
-          )
-        }
-        actions={emptyAction?.(searching)}
-      />
-    ) : undefined;
+    total === 0
+      ? (emptyOverride ?? (
+          <EmptyState
+            size="page"
+            title={matching ? t("empty.searching") : t(`empty.${scope.kind}`)}
+            icon={
+              matching ? (
+                <Search size={24} strokeWidth={1.75} trigger="none" />
+              ) : isTrashScope(scope) ? (
+                <Trash size={24} strokeWidth={1.75} trigger="none" />
+              ) : scope.kind === "folder" || scope.kind === "folderTree" ? (
+                <FolderOpen size={24} strokeWidth={1.75} trigger="none" />
+              ) : (
+                <Image size={24} strokeWidth={1.75} trigger="none" />
+              )
+            }
+            actions={emptyAction?.(searching)}
+          />
+        ))
+      : undefined;
 
   return (
     <ContextMenu.Root

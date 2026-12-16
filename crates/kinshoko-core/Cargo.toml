@@ -119,8 +119,6 @@ csv = "1"
 semver = "1"
 # pixiv 登录接口要的 X-Client-Hash（订阅，#368）。
 md-5 = "0.10"
-
-[dev-dependencies]
 tempfile = "3.27.0"
 
 [lints]

@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { FluidList, FluidRow } from "../ui/FluidList";
 import { TrashControls } from "./TrashControls";
 import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
-import { errorText } from "../ipc/commandError";
+import { errorText, libraryFormatIssue } from "../ipc/commandError";
 import { isLensChanged, revealLibrary, unregisterLibrary } from "../ipc";
 import {
   invalidateWorkspaceDirectories,
@@ -169,6 +169,13 @@ export function WorkspacePane({
   const connected = providers.filter((p) => !p.registration.unavailable && p.sidebar);
   const selected = providers.find((p) => p.registration.library.id === selectedLibrary);
   const smartName = useSmartFolderName(scope);
+  const format = libraryFormatIssue(selected?.registration.unavailable);
+  const unavailablePlace =
+    format === "upgrade"
+      ? t("maintenance.pending")
+      : format === "update"
+        ? t("maintenance.update")
+        : t("scope.offline");
   const local = scope.kind === "library" ? scope.scope : null;
   const isFolder = local?.kind === "folder" || local?.kind === "folderTree";
   const path = isFolder && selected?.sidebar ? folderPath(selected.sidebar.folders, local.id) : null;
@@ -180,7 +187,7 @@ export function WorkspacePane({
         ? t("scope.path", {
             library: selected.registration.library.name,
             place: selected.registration.unavailable
-              ? t("scope.offline")
+              ? unavailablePlace
               : scope.kind === "smartFolder"
                 ? (smartName ?? t("scope.loadingFolders"))
                 : isFolder
@@ -192,7 +199,7 @@ export function WorkspacePane({
         : forest
           ? t("scope.libraryGone")
           : t("scope.loadingLibraries");
-  const total = forest ? connected.reduce((sum, p) => sum + (p.sidebar?.all ?? 0), 0) : undefined;
+  const total = forest && connected.length ? connected.reduce((sum, p) => sum + (p.sidebar?.all ?? 0), 0) : undefined;
 
   const springHandlers = (id: string, closed: boolean) => ({
     onDragEnter: (e: DragEvent) => {

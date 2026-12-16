@@ -1,5 +1,16 @@
 import type { ReactNode } from "react";
-import { Export, FolderOpen, FolderPlus, FolderSearch, ListX, Pencil, RotateCw, Trash } from "kubai-icons-react/line";
+import {
+  Export,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  FolderSearch,
+  FolderUp,
+  ListX,
+  Pencil,
+  RotateCw,
+  Trash,
+} from "kubai-icons-react/line";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useTranslation } from "react-i18next";
 import { FluidList, FluidRow } from "../ui/FluidList";
@@ -30,6 +41,8 @@ export function LibraryMenuItems({
   onReveal,
   onExport,
   onRecheck,
+  onUpgrade,
+  onMove,
   onRemove,
 }: {
   provider: WorkspaceDirectory;
@@ -40,6 +53,8 @@ export function LibraryMenuItems({
   onReveal: () => void;
   onExport: () => void;
   onRecheck?: () => void;
+  onUpgrade?: () => void;
+  onMove?: () => void;
   onRemove: () => void;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "libraryMenu" });
@@ -79,6 +94,16 @@ export function LibraryMenuItems({
       >
         {t("export")}
       </MenuItem>
+      {onMove && (
+        <MenuItem icon={<FolderInput size={14} trigger="parent" strokeWidth={1.75} />} onClick={onMove}>
+          {t("move")}
+        </MenuItem>
+      )}
+      {onUpgrade && (
+        <MenuItem icon={<FolderUp size={14} trigger="parent" strokeWidth={1.75} />} onClick={onUpgrade}>
+          {t("upgrade")}
+        </MenuItem>
+      )}
       {provider.registration.unavailable && onRecheck && (
         <MenuItem icon={<RotateCw size={14} trigger="parent" strokeWidth={1.75} />} onClick={onRecheck}>
           {t("reconnect")}

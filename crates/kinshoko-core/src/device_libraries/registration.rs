@@ -34,7 +34,17 @@ impl DeviceLibraries {
             .iter()
             .find(|entry| entry.id == library_id)
             .ok_or(DeviceLibraryError::UnknownLibrary)?;
-        Self::inspect(&registration.root, Some(library_id))?;
+        let info = Library::inspect(&registration.root).map_err(|reason| {
+            DeviceLibraryError::Unavailable {
+                root: registration.root.clone(),
+                reason,
+            }
+        })?;
+        if info.id != library_id {
+            return Err(DeviceLibraryError::IdentityChanged {
+                root: registration.root.clone(),
+            });
+        }
         Ok(registration.root.clone())
     }
 
@@ -62,18 +72,58 @@ impl DeviceLibraries {
         Ok(infos.into_iter().map(registration).collect())
     }
 
+    /// Upgrade exactly the confirmed registration, including an inactive restored
+    /// library. A stale confirmation cannot follow a move or re-register a removed one.
+    pub fn upgrade_registered(
+        &self,
+        expected: &RegisteredLibrary,
+    ) -> Result<Option<PathBuf>, DeviceLibraryError> {
+        if !self.libraries().contains(expected) || !self.registration_version().is_current()? {
+            return Err(DeviceLibraryError::StaleLibrary);
+        }
+        Self::upgrade_selected(expected)
+    }
+
+    /// The folder picker can also point to a library that is not registered here.
+    /// Only the confirmed identity can be activated, including on retry.
+    pub fn upgrade_and_register(
+        &mut self,
+        expected: &RegisteredLibrary,
+    ) -> Result<(std::sync::Arc<Library>, Option<PathBuf>), DeviceLibraryError> {
+        let backup = Self::upgrade_selected(expected)?;
+        self.close_import_preview(None);
+        let opened = self.open_at(&expected.root, Some(&expected.id))?;
+        Ok((opened, backup))
+    }
+
+    fn upgrade_selected(
+        expected: &RegisteredLibrary,
+    ) -> Result<Option<PathBuf>, DeviceLibraryError> {
+        let info = Library::inspect(&expected.root).map_err(DeviceLibraryError::Library)?;
+        if info.id != expected.id {
+            return Err(DeviceLibraryError::IdentityChanged {
+                root: expected.root.clone(),
+            });
+        }
+        Library::upgrade_at(&info.root, &info.id).map_err(DeviceLibraryError::Library)
+    }
+
     pub(super) fn inspect(
         root: &Path,
         expected: Option<&str>,
     ) -> Result<LibraryInfo, DeviceLibraryError> {
-        let info = Library::inspect(root).map_err(|error| DeviceLibraryError::Unavailable {
+        let unavailable = |reason| DeviceLibraryError::Unavailable {
             root: root.to_path_buf(),
-            reason: error,
-        })?;
+            reason,
+        };
+        let (info, conn) = Library::inspect_connection(root).map_err(unavailable)?;
         if expected.is_some_and(|id| id != info.id) {
             return Err(DeviceLibraryError::IdentityChanged {
                 root: root.to_path_buf(),
             });
+        }
+        if !crate::library::is_current(&conn).map_err(unavailable)? {
+            return Err(unavailable(crate::library::Error::OutdatedLibrary));
         }
         Ok(info)
     }

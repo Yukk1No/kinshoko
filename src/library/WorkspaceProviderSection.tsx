@@ -7,7 +7,8 @@ import { useTranslation } from "react-i18next";
 import { Menu, MenuPopup } from "../ui/Menu";
 import { WarnIcon } from "../ui/WarnIcon";
 import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
-import { describeCommandError } from "../ipc/commandError";
+import { describeCommandError, libraryFormatIssue } from "../ipc/commandError";
+import { useLibraryMaintenance } from "./LibraryMaintenance";
 import { SidebarPane } from "./SidebarPane";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { LibraryMenuItems } from "./WorkspacePaneRows";
@@ -65,6 +66,9 @@ export function ProviderSection({
     descendants: counts,
   } = provider;
   const unavailable = offline ? describeCommandError(offline) : null;
+  const format = libraryFormatIssue(offline);
+  const maintenance = useLibraryMaintenance();
+  const upgrade = format === "upgrade" && maintenance ? () => maintenance.upgrade([library]) : undefined;
   const available = !unavailable && Boolean(sidebar);
   const smart = use(SmartFolderContext);
   // 存为或新建智能文件夹时名字框、占位行在这个托盘里：托盘先展开；存好后要滚到新的一行，托盘就留着展开。
@@ -95,7 +99,9 @@ export function ProviderSection({
       onRename={() => setRenaming(true)}
       onReveal={() => reveal(library.id)}
       onExport={() => exportLibrary(library.id, library.name)}
-      onRecheck={onRecheck}
+      onRecheck={format ? undefined : onRecheck}
+      onUpgrade={upgrade}
+      onMove={available && maintenance ? () => maintenance.move(library) : undefined}
       onRemove={() => remove(provider.registration)}
     />
   );
@@ -116,7 +122,7 @@ export function ProviderSection({
       ) : (
         <ContextMenu.Root>
           {/* 图库标题的右键菜单与 ⋯ 同一组菜单项；未连接时名称按钮禁用（不接收指针），右键落在这一行上。 */}
-          <Tip label={unavailable ? `${library.root}\n${unavailable}` : undefined}>
+          <Tip label={format ? `${library.root}\n${unavailable}` : (unavailable ?? undefined)}>
             <ContextMenu.Trigger render={<div className="workspace-provider-root lib-head" />}>
               {available ? (
                 <button
@@ -147,11 +153,13 @@ export function ProviderSection({
                   className={`sidebar-item lib-head-name${unavailable ? " is-off" : ""}`}
                   disabled={!available}
                   aria-label={
-                    unavailable
-                      ? t("scope.libraryOffline", { name: library.name })
-                      : sidebar
-                        ? t("scope.libraryCount", { name: library.name, count: sidebar.all })
-                        : t("scope.libraryCountLoading", { name: library.name })
+                    format
+                      ? `${library.name} ${unavailable}`
+                      : unavailable
+                        ? t("scope.libraryOffline", { name: library.name })
+                        : sidebar
+                          ? t("scope.libraryCount", { name: library.name, count: sidebar.all })
+                          : t("scope.libraryCountLoading", { name: library.name })
                   }
                   // 改条件或新建智能文件夹时选中留在侧栏那一行上（useSmartFolders 的 held），标题不标。
                   aria-current={
@@ -181,7 +189,18 @@ export function ProviderSection({
                   )}
                 </button>
               </Tip>
-              {unavailable && onRecheck && (
+              {upgrade && (
+                <button
+                  type="button"
+                  className="offline-retry"
+                  aria-label={t("maintenance.upgradeLabel", { name: library.name })}
+                  onClick={upgrade}
+                >
+                  <span className="k-label">{t("maintenance.upgradeAction")}</span>
+                </button>
+              )}
+              {format === "update" && <span className="k-list-meta lib-update">{t("maintenance.update")}</span>}
+              {unavailable && !format && onRecheck && (
                 <button type="button" className="offline-retry" onClick={onRecheck}>
                   <span className="k-label">{t("scope.reconnect")}</span>
                 </button>

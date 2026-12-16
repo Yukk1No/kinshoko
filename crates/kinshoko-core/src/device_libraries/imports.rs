@@ -171,7 +171,7 @@ impl OwnedImport {
             .then_some(&self.library_name)
     }
 
-    fn check_dismissible(&mut self) -> Result<(), DeviceLibraryError> {
+    pub(super) fn check_dismissible(&mut self) -> Result<(), DeviceLibraryError> {
         self.settle(false);
         match self.phase() {
             ImportPhase::Complete { .. } => Ok(()),
