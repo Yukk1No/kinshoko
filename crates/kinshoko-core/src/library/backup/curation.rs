@@ -46,19 +46,23 @@ impl Library {
     pub(crate) fn verified_restore_database(
         database: PathBuf,
         scratch: &Path,
+        sha256: &str,
         expected: &mut Vec<TableDigest>,
     ) -> Result<Option<PathBuf>, Error> {
-        let source = store::inspect_db(&database)?;
-        if store::is_current(&source)? {
-            return Ok(Some(database));
-        }
+        // No legacy digests to translate: leave the original preflight order
+        // (including group and dependency checks) and ordinary restore intact.
         let wanted = content(expected);
-        if checked_digests(&source, &wanted)? != wanted {
-            return Ok(None);
+        if wanted.is_empty() || store::is_current(&store::inspect_db(&database)?)? {
+            return Ok(Some(database));
         }
         std::fs::create_dir_all(scratch)?;
         let copy = scratch.join(format!("{}.sqlite", uuid::Uuid::new_v4().simple()));
-        std::fs::copy(&database, &copy)?;
+        let copied = copy_hashed(&database, &copy).map_err(|error| match error {
+            CopyError::Read(e) | CopyError::Write(e) => e,
+        })?;
+        if copied != sha256 || checked_digests(&store::inspect_db(&copy)?, &wanted)? != wanted {
+            return Ok(None);
+        }
         let migrated = store::open_db(&copy)?;
         *expected = checked_digests(&migrated, &wanted)?;
         // restore_at copies a standalone file, so materialize any WAL pages first.

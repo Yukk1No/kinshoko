@@ -109,8 +109,13 @@ pub(super) fn restore_from(
                 return Err(mismatch().into());
             }
             databases.push(
-                Library::verified_restore_database(db, &scratch, &mut lib.curation)?
-                    .ok_or_else(mismatch)?,
+                Library::verified_restore_database(
+                    db,
+                    &scratch,
+                    &lib.database_sha256,
+                    &mut lib.curation,
+                )?
+                .ok_or_else(mismatch)?,
             );
         }
         let mut definitions = Vec::new();
