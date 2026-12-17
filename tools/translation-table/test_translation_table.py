@@ -27,21 +27,46 @@ VOCAB_ROWS = [
     ("bkub", "1"),
     ("rating:s", "9"),
     ("bow", "0"),
+    ("original", "3"),
 ]
 
 
-class SelectCandidates(unittest.TestCase):
-    def test_only_general_tags_in_vocabulary_order_up_to_the_limit(self):
-        got = tt.select_candidates(VOCAB_ROWS, limit=3)
-        self.assertEqual(got, ["1girl", "blue_eyes", "long_hair"])
+def externals(candidates, kind=None):
+    return [c.external for c in candidates if kind is None or c.kind == kind]
 
-    def test_years_are_never_candidates(self):
-        got = tt.select_candidates(VOCAB_ROWS, limit=10)
-        self.assertNotIn("2021", got)
-        self.assertEqual(got, ["1girl", "blue_eyes", "long_hair", "bow"])
+
+class SelectCandidates(unittest.TestCase):
+    def test_general_meta_work_and_character_tags_in_vocabulary_order(self):
+        got = tt.select_candidates(VOCAB_ROWS)
+        self.assertEqual(externals(got, "general"), ["1girl", "blue_eyes", "long_hair", "bow"])
+        self.assertEqual(externals(got, "meta"), ["highres"])
+        self.assertEqual(externals(got, "work"), ["original"])
+        self.assertEqual(externals(got, "character"), ["hatsune_miku"])
+
+    def test_artists_ratings_and_years_are_never_candidates(self):
+        got = externals(tt.select_candidates(VOCAB_ROWS))
+        for name in ["bkub", "rating:s", "2021"]:
+            self.assertNotIn(name, got)
+
+    def test_rank_counts_within_the_category_and_limit_applies_per_category(self):
+        got = tt.select_candidates(VOCAB_ROWS, limit=2)
+        self.assertEqual(externals(got, "general"), ["1girl", "blue_eyes"])
+        self.assertEqual(externals(got, "character"), ["hatsune_miku"])
+        ranks = {c.external: c.rank for c in tt.select_candidates(VOCAB_ROWS)}
+        self.assertEqual((ranks["long_hair"], ranks["bow"]), (4, 5))
+
+    def test_meta_tags_share_the_general_namespace(self):
+        ns = {c.external: c.namespace for c in tt.select_candidates(VOCAB_ROWS)}
+        self.assertEqual(ns["highres"], "general")
+        self.assertEqual(ns["original"], "work")
+        self.assertEqual(ns["hatsune_miku"], "character")
 
 
 class ParseTranslations(unittest.TestCase):
+    def test_hash_in_external_name_is_not_a_comment(self):
+        got = tt.parse_translations("# 注释\n" + HEADER + "#compass\t#COMPASS\n")
+        self.assertEqual(got["#compass"].name, "#COMPASS")
+
     def test_reads_names_aliases_and_review_notes(self):
         got = tt.parse_translations(tsv(
             ("blue_eyes", "蓝瞳", "蓝眼睛|蓝眼", ""),
@@ -80,8 +105,15 @@ class ParseTranslations(unittest.TestCase):
 SOURCE = tt.VocabularySource("PixAI test", "https://example.invalid/selected_tags.csv", "0" * 64)
 
 
+def cands(**kinds):
+    out = []
+    for kind, names in kinds.items():
+        out += [tt.Candidate(n, kind, i + 1) for i, n in enumerate(names)]
+    return out
+
+
 class BuildTable(unittest.TestCase):
-    CANDIDATES = ["1girl", "blue_eyes", "long_hair", "bow"]
+    CANDIDATES = cands(general=["1girl", "blue_eyes", "long_hair", "bow"])
     ROWS = tsv(
         ("1girl", "1个女孩", "单个女孩", ""),
         ("blue_eyes", "蓝瞳", "蓝眼睛", ""),
@@ -89,14 +121,15 @@ class BuildTable(unittest.TestCase):
         ("bow", "", "", "弃：蝴蝶结与弓多义"),
     )
 
-    def build(self, rows=None, previous=None, candidates=None):
-        return tt.build_table(
-            candidates or self.CANDIDATES, tt.parse_translations(rows or self.ROWS), SOURCE, previous
-        )
+    def build(self, rows=None, previous=None, candidates=None, **more):
+        parsed = {"general": tt.parse_translations(rows or self.ROWS)}
+        parsed.update({k: tt.parse_translations(v) for k, v in more.items()})
+        return tt.build_table(candidates or self.CANDIDATES, parsed, SOURCE, previous)
 
     def test_kept_rows_become_zh_cn_entries_sorted_by_external_name(self):
         table = self.build()
         self.assertEqual(table["format"], "kinshoko.builtin-translation-table")
+        self.assertEqual(table["format_version"], 2)
         self.assertEqual(table["table_version"], 1)
         self.assertEqual([e["external"] for e in table["entries"]], ["1girl", "blue_eyes", "long_hair"])
         self.assertEqual(
@@ -106,11 +139,27 @@ class BuildTable(unittest.TestCase):
         )
         self.assertEqual(table["entries"][2]["aliases"], [])
 
-    def test_every_candidate_needs_a_row_and_every_row_a_candidate(self):
+    def test_work_and_character_entries_carry_their_namespace_after_general_ones(self):
+        table = self.build(
+            candidates=self.CANDIDATES + cands(meta=["highres"], work=["original"],
+                                               character=["hatsune_miku"]),
+            meta=tsv(("highres", "高分辨率", "", "")),
+            work=tsv(("original", "原创", "", "")),
+            character=tsv(("hatsune_miku", "初音未来", "初音", "")),
+        )
+        got = [(e["external"], e.get("namespace")) for e in table["entries"]]
+        self.assertEqual(got, [("1girl", None), ("blue_eyes", None), ("highres", None),
+                               ("long_hair", None), ("original", "work"),
+                               ("hatsune_miku", "character")])
+
+    def test_every_candidate_needs_a_row_in_its_own_category(self):
         with self.assertRaises(tt.TranslationError):
-            self.build(candidates=self.CANDIDATES + ["smile"])
+            self.build(candidates=self.CANDIDATES + cands(general=["smile"]))
         with self.assertRaises(tt.TranslationError):
-            self.build(candidates=["1girl", "blue_eyes", "long_hair"])
+            self.build(candidates=cands(general=["1girl", "blue_eyes", "long_hair"]))
+        with self.assertRaises(tt.TranslationError):
+            self.build(candidates=self.CANDIDATES + cands(character=["hatsune_miku"]),
+                       work=tsv(("hatsune_miku", "初音未来", "", "")))
 
     def test_a_name_or_alias_may_belong_to_only_one_entry(self):
         clashes = [
@@ -124,6 +173,17 @@ class BuildTable(unittest.TestCase):
         for rows in clashes:
             with self.subTest(rows=rows), self.assertRaises(tt.TranslationError):
                 self.build(rows)
+
+    def test_meta_shares_the_general_namespace_but_work_and_character_do_not(self):
+        with self.assertRaises(tt.TranslationError):
+            self.build(candidates=self.CANDIDATES + cands(meta=["highres"]),
+                       meta=tsv(("highres", "长发", "", "")))
+        table = self.build(
+            candidates=self.CANDIDATES + cands(work=["original"], character=["long_hair_chan"]),
+            work=tsv(("original", "长发", "", "")),
+            character=tsv(("long_hair_chan", "长发", "", "")),
+        )
+        self.assertEqual(len(table["entries"]), 5)
 
     def test_version_stays_for_same_content_and_goes_up_when_it_changes(self):
         first = tt.render_table(self.build())
@@ -140,18 +200,23 @@ class BuildTable(unittest.TestCase):
 
 class ReviewSample(unittest.TestCase):
     def test_sample_holds_every_correction_and_drop_plus_every_nth_unchanged_entry(self):
-        candidates = [f"tag_{i}" for i in range(10)] + ["fixed", "gone"]
-        rows = tsv(
-            *[(f"tag_{i}", f"标签{i}", "", "") for i in range(10)],
-            ("fixed", "改后", "", "改：原名 → 改后，原名不通"),
-            ("gone", "", "", "弃：多义"),
-        )
-        text = tt.render_review(candidates, tt.parse_translations(rows), every=4)
+        candidates = cands(general=[f"tag_{i}" for i in range(10)] + ["fixed", "gone"],
+                           character=["miku"])
+        rows = {
+            "general": tt.parse_translations(tsv(
+                *[(f"tag_{i}", f"标签{i}", "", "") for i in range(10)],
+                ("fixed", "改后", "", "改：原名 → 改后，原名不通"),
+                ("gone", "", "", "弃：多义"),
+            )),
+            "character": tt.parse_translations(tsv(("miku", "初音未来", "", ""))),
+        }
+        text = tt.render_review(candidates, rows, every=4)
         lines = [ln for ln in text.splitlines() if not ln.startswith("#")]
         self.assertEqual(lines[0].split("\t"), tt.REVIEW_COLUMNS)
-        externals = [ln.split("\t")[1] for ln in lines[1:]]
-        self.assertEqual(externals, ["tag_0", "tag_4", "tag_8", "fixed", "gone"])
-        self.assertEqual(lines[1].split("\t")[0], "1")
+        picked = [(ln.split("\t")[0], ln.split("\t")[2]) for ln in lines[1:]]
+        self.assertEqual(picked, [("general", "tag_0"), ("general", "tag_4"), ("general", "tag_8"),
+                                  ("general", "fixed"), ("general", "gone"), ("character", "miku")])
+        self.assertEqual(lines[1].split("\t")[1], "1")
 
 
 class CommandLine(unittest.TestCase):
@@ -164,6 +229,8 @@ class CommandLine(unittest.TestCase):
             f.write(vocab)
         self.sha = hashlib.sha256(vocab.encode()).hexdigest()
         self.rows = os.path.join(self.dir.name, "translations.tsv")
+        with open(os.path.join(self.dir.name, "translations-character.tsv"), "w", encoding="utf-8") as f:
+            f.write(tsv(("hatsune_miku", "初音未来", "初音", "")))
         self.out = os.path.join(self.dir.name, "table.json")
         self.review = os.path.join(self.dir.name, "review.tsv")
 
@@ -171,21 +238,22 @@ class CommandLine(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
             code = tt.main([*args, "--vocab", self.vocab, "--vocab-sha256", self.sha, "--limit", "10",
-                            "--translations", self.rows, "--out", self.out, "--review", self.review])
+                            "--translations-dir", self.dir.name, "--out", self.out, "--review", self.review])
         return code, out.getvalue(), err.getvalue()
 
     def test_pending_lists_untranslated_candidates_then_build_and_check_agree(self):
         with open(self.rows, "w", encoding="utf-8", newline="") as f:
             f.write(tsv(("1girl", "1个女孩", "", "")))
         code, out, _ = self.run_cli("pending")
-        self.assertEqual((code, out), (0, "blue_eyes\n"))
+        self.assertEqual((code, out), (0, "general\t2\tblue_eyes\n"))
         self.assertEqual(self.run_cli("build")[0], 1)
         with open(self.rows, "a", encoding="utf-8", newline="") as f:
             f.write("blue_eyes\t蓝瞳\t蓝眼睛\t\n")
         self.assertEqual(self.run_cli("build")[0], 0)
         self.assertEqual(self.run_cli("check")[0], 0)
         with open(self.out, encoding="utf-8") as f:
-            self.assertEqual(len(json.load(f)["entries"]), 2)
+            entries = json.load(f)["entries"]
+        self.assertEqual([e.get("namespace") for e in entries], [None, None, "character"])
         with open(self.review, "a", encoding="utf-8") as f:
             f.write("stale\n")
         self.assertEqual(self.run_cli("check")[0], 1)
@@ -194,7 +262,7 @@ class CommandLine(unittest.TestCase):
         err = io.StringIO()
         with redirect_stderr(err):
             code = tt.main(["pending", "--vocab", self.vocab, "--vocab-sha256", "1" * 64,
-                            "--translations", self.rows])
+                            "--translations-dir", self.dir.name])
         self.assertEqual(code, 1)
         self.assertIn("哈希不符", err.getvalue())
 

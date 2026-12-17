@@ -108,8 +108,8 @@ impl TagCatalog {
             [PRESET_KEY],
         )?;
         tx.commit()?;
-        if !used && let Some(table) = self.name_defaults.clone() {
-            self.update_name_defaults(&table)?;
+        if !used && let Some(index) = self.name_defaults.clone() {
+            self.apply_name_defaults(&index)?;
         }
         Ok(())
     }

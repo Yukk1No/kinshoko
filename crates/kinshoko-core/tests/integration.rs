@@ -65,6 +65,8 @@ mod catalog_approx;
 mod catalog_group_undo;
 #[path = "catalog_groups.rs"]
 mod catalog_groups;
+#[path = "catalog_name_defaults.rs"]
+mod catalog_name_defaults;
 #[path = "catalog_preset_groups.rs"]
 mod catalog_preset_groups;
 #[path = "catalog_search.rs"]

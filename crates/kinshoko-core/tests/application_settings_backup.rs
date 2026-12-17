@@ -29,6 +29,7 @@ fn tagged(dir: &Path) -> (Library, String) {
     library.use_translations_for_new_tags(kinshoko_core::library::TagTranslations {
         entries: vec![kinshoko_core::library::TagTranslation {
             external: "parted_hair".into(),
+            namespace: Default::default(),
             names: std::collections::BTreeMap::from([("zh-CN".into(), "分缝发型".into())]),
             aliases: vec![],
         }],
@@ -233,6 +234,7 @@ fn replacement_keeps_deleted_aliases_and_migrated_rules_deleted_after_reconnect(
         .install_name_defaults(TagTranslations {
             entries: vec![TagTranslation {
                 external,
+                namespace: Default::default(),
                 names: Default::default(),
                 aliases: vec![alias.clone()],
             }],

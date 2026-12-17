@@ -84,9 +84,9 @@ fn the_bundled_table_gives_known_model_tags_chinese_names_and_aliases_to_find_th
     assert_eq!(labels["blue_eyes"].name, "蓝瞳");
     assert!(!labels["blue_eyes"].untranslated);
     assert_eq!(labels["long_hair"].name, "长发");
-    // 角色不在翻译表里：照常进库，标明尚未翻译。
-    assert_eq!(labels["hatsune_miku"].name, "hatsune miku");
-    assert!(labels["hatsune_miku"].untranslated);
+    // 角色、作品与元数据也在翻译表里（ADR-0003 范围更新）。
+    assert_eq!(labels["hatsune_miku"].name, "初音未来");
+    assert!(!labels["hatsune_miku"].untranslated);
 
     assert_eq!(found(&library, "蓝瞳"), ["蓝瞳"]);
     assert_eq!(found(&library, "蓝眼睛"), ["蓝瞳"]);
@@ -204,6 +204,7 @@ fn a_table_update_initialises_untranslated_tags_and_keeps_what_the_artist_change
     let revised = TagTranslations {
         entries: vec![TagTranslation {
             external: "blue_eyes".into(),
+            namespace: Default::default(),
             names: [(ZH.to_owned(), "蓝色瞳孔".to_owned())].into(),
             aliases: vec![TagAlias {
                 name: "碧眼".into(),
@@ -222,18 +223,35 @@ fn a_table_update_initialises_untranslated_tags_and_keeps_what_the_artist_change
 #[test]
 fn the_bundled_table_is_versioned_and_every_name_points_to_one_entry() {
     let table = TagTranslations::bundled();
-    assert!(TagTranslations::bundled_version() >= 1);
-    assert!(table.entries.len() >= 2900, "{} 条", table.entries.len());
-    let mut owners: HashMap<&str, &str> = HashMap::new();
+    assert!(TagTranslations::bundled_version() >= 4);
+    assert!(table.entries.len() >= 25000, "{} 条", table.entries.len());
+    // 同一命名空间里一个文字只属于一个条目；作品、角色可以和一般标签同名。
+    let mut owners: HashMap<(TagNamespace, &str), &str> = HashMap::new();
     for entry in &table.entries {
         let name = entry.names.get(ZH).expect("每条都有简体中文名称");
         for text in
             std::iter::once(name.as_str()).chain(entry.aliases.iter().map(|a| a.name.as_str()))
         {
-            if let Some(other) = owners.insert(text, &entry.external) {
+            if let Some(other) = owners.insert((entry.namespace, text), &entry.external) {
                 panic!("{text} 同时属于 {other} 与 {}", entry.external);
             }
         }
+    }
+    let namespace_of = |external: &str| {
+        table
+            .entries
+            .iter()
+            .find(|e| e.external == external)
+            .map(|e| e.namespace)
+    };
+    assert_eq!(namespace_of("highres"), Some(TagNamespace::General));
+    assert_eq!(namespace_of("blue_archive"), Some(TagNamespace::Work));
+    assert_eq!(
+        namespace_of("yoshimi_(blue_archive)"),
+        Some(TagNamespace::Character)
+    );
+    for dropped in ["rape", "incest", "teamwork_(sexual)"] {
+        assert_eq!(namespace_of(dropped), None, "{dropped} 是有意弃用的");
     }
     let blue = table
         .entries

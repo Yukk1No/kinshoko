@@ -1,6 +1,6 @@
 """生成内置翻译表。
 
-离线脚本：从固定版本的 PixAI v1.0 词表按出现频率选出最常用的一般标签，与 LLM agent
+离线脚本：从固定版本的 PixAI v1.0 词表取出全部一般、元数据、作品与角色标签，与 LLM agent
 翻译并审核过的译名合并，写成随软件分发的翻译表，另抽出一份审核样本给维护者抽查。
 只用 Python 标准库。用法见同目录 README.md。
 """
@@ -20,28 +20,49 @@ from dataclasses import dataclass
 
 # ---------------------------------------------------------------- 候选
 
-# 词表中一般标签的类别；角色（4）、作品（3）、作者（1）、元数据（5）、分级（9）不进翻译表。
-GENERAL_CATEGORY = "0"
-# 选多少个一般标签。
-DEFAULT_LIMIT = 3000
+# 进翻译表的词表类别 → 类别名（也是译名记录文件的后缀）。作者（1）与分级（9）不进表。
+KINDS = {"0": "general", "5": "meta", "3": "work", "4": "character"}
+# 类别名 → 标签进库后的命名空间：打标时元数据类别和一般标签一样进一般命名空间
+# （crates/kinshoko-core/src/tagging/interpret.rs）。
+NAMESPACES = {"general": "general", "meta": "general", "work": "work", "character": "character"}
+# 数据文件里条目的先后：一般命名空间在前，其次作品、角色。
+NAMESPACE_ORDER = ["general", "work", "character"]
 # 纯数字（年份等）不是画师会找的内容。
 _NUMERIC = re.compile(r"^\d+$")
 
 
-def select_candidates(rows, limit=DEFAULT_LIMIT):
-    """按词表顺序取前 limit 个一般标签。
+@dataclass(frozen=True)
+class Candidate:
+    """一个要翻译的外部名称：类别名与类别内的频率名次（1 最常见）。"""
+
+    external: str
+    kind: str
+    rank: int
+
+    @property
+    def namespace(self):
+        return NAMESPACES[self.kind]
+
+
+def select_candidates(rows, limit=None):
+    """按词表顺序取出各类别的候选；limit 给出时每个类别最多取这么多个。
 
     rows 是词表中 (name, category) 的序列，保持文件顺序。PixAI 沿用 WD tagger 的
     selected_tags.csv 格式：同一类别内按 Danbooru 投稿数从多到少排列（本修订的 count
-    列全是 0），所以文件顺序就是频率顺序。
+    列全是 0），所以文件顺序就是频率顺序。名次按类别内的文件顺序算，纯数字也占名次。
     """
     out = []
+    seen = {}
+    taken = {}
     for name, category in rows:
-        if category != GENERAL_CATEGORY or _NUMERIC.match(name):
+        kind = KINDS.get(category)
+        if kind is None:
             continue
-        out.append(name)
-        if len(out) == limit:
-            break
+        seen[kind] = seen.get(kind, 0) + 1
+        if _NUMERIC.match(name) or (limit is not None and taken.get(kind, 0) >= limit):
+            continue
+        taken[kind] = taken.get(kind, 0) + 1
+        out.append(Candidate(name, kind, seen[kind]))
     return out
 
 
@@ -81,7 +102,8 @@ def parse_translations(text):
     review 为空表示审核通过、未改动；以“改：”开头表示审核改过译名（写明原译与理由）；
     以“弃：”开头表示审核弃用（多义或拿不准），这时名称和别名必须为空。
     """
-    lines = [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
+    # #compass 是作品的外部名称。只有不含分列符的 # 行才是注释。
+    lines = [ln for ln in text.splitlines() if ln.strip() and not (ln.startswith("#") and "\t" not in ln)]
     if not lines or lines[0].split("\t") != COLUMNS:
         raise TranslationError("译名记录缺少表头：" + "\t".join(COLUMNS))
     out = {}
@@ -113,7 +135,7 @@ def parse_translations(text):
 # ---------------------------------------------------------------- 数据文件
 
 FORMAT = "kinshoko.builtin-translation-table"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -135,38 +157,53 @@ def _listing(title, items, limit=20):
 def build_table(candidates, rows, source, previous):
     """把审核通过的译名写成数据文件内容。
 
-    每个候选都要有译名记录，译名记录也都要对应现有候选。一个文字只能是一个条目的名称或
-    别名：否则画师输入它时对不上唯一的标签。previous 是现有数据文件的文本（没有时为
-    None）：内容不变则沿用其表版本，内容变化则表版本加一。
+    rows 是类别名 → 该类别的译名记录。每个候选都要在自己类别的记录里有译名，记录也都要对应
+    同类别的现有候选。同一命名空间里一个文字只能是一个条目的名称或别名：否则画师输入它时对不上
+    唯一的标签，新进库的外部名称也会按这个文字落到别的标签上。不同命名空间可以同名（作品“原神”
+    与一般标签不会互相套用）。previous 是现有数据文件的文本（没有时为 None）：内容不变则沿用
+    其表版本，内容变化则表版本加一。
     """
-    missing = [c for c in candidates if c not in rows]
-    stale = sorted(rows.keys() - set(candidates))
     problems = []
-    if missing:
-        problems.append(_listing("以下候选还没有译名（可用 pending 列出全部）", missing))
-    if stale:
-        problems.append(_listing("以下译名记录已不是候选", stale))
+    by_kind = {}
+    for c in candidates:
+        by_kind.setdefault(c.kind, []).append(c)
+    for kind in KINDS.values():
+        names = [c.external for c in by_kind.get(kind, [])]
+        kind_rows = rows.get(kind, {})
+        missing = [n for n in names if n not in kind_rows]
+        stale = sorted(kind_rows.keys() - set(names))
+        if missing:
+            problems.append(_listing(f"以下{kind}候选还没有译名（可用 pending 列出全部）", missing))
+        if stale:
+            problems.append(_listing(f"以下{kind}译名记录已不是候选", stale))
 
     owners = {}
-    for external in sorted(rows):
-        row = rows[external]
-        for text in (row.name, *row.aliases) if not row.dropped else ():
-            owners.setdefault(text, []).append(external)
-    clashes = [f"{text}：{'、'.join(ex)}" for text, ex in sorted(owners.items()) if len(ex) > 1]
+    kept = []
+    for c in candidates:
+        row = rows.get(c.kind, {}).get(c.external)
+        if row is None or row.dropped:
+            continue
+        kept.append((c, row))
+        for text in (row.name, *row.aliases):
+            owners.setdefault((c.namespace, text), []).append(c.external)
+    clashes = [
+        f"{ns} {text}：{'、'.join(sorted(ex))}"
+        for (ns, text), ex in sorted(owners.items()) if len(ex) > 1
+    ]
     if clashes:
-        problems.append(_listing("以下文字同时是多个条目的名称或别名", clashes))
+        problems.append(_listing("以下文字在同一命名空间里同时是多个条目的名称或别名", clashes))
     if problems:
         raise TranslationError("\n".join(problems))
 
-    entries = [
-        {
-            "external": external,
-            "names": {LANG: rows[external].name},
-            "aliases": [{"name": a, "lang": LANG} for a in rows[external].aliases],
-        }
-        for external in sorted(rows)
-        if not rows[external].dropped
-    ]
+    kept.sort(key=lambda cr: (NAMESPACE_ORDER.index(cr[0].namespace), cr[0].external))
+    entries = []
+    for c, row in kept:
+        entry = {"external": c.external}
+        if c.namespace != "general":
+            entry["namespace"] = c.namespace
+        entry["names"] = {LANG: row.name}
+        entry["aliases"] = [{"name": a, "lang": LANG} for a in row.aliases]
+        entries.append(entry)
     content = {
         "vocabulary": {"name": source.name, "url": source.url, "sha256": source.sha256},
         "languages": [LANG],
@@ -199,29 +236,32 @@ def render_table(table):
 
 # ---------------------------------------------------------------- 审核样本
 
-REVIEW_COLUMNS = ["rank", "external", "name", "aliases", "review"]
+REVIEW_COLUMNS = ["kind", "rank", "external", "name", "aliases", "review"]
 # 未改动的条目每隔多少个抽一个。
 SAMPLE_EVERY = 25
 
 REVIEW_HEADER = """\
 # 内置翻译表审核样本（#76 Core3），由 translation_table.py build 生成，不要手改。
-# 内容：审核改过的条目、弃用的条目全部列出，未改动的条目按词表频率顺序每 {every} 个抽一个。
-# rank 是该标签在候选中的频率名次（1 最常见）。抽查时看译名是否是画师平常的说法、别名能否用来找到它；
-# 有问题改 translations.tsv 对应行（审核栏写“改：原译 → 新译，理由”），再运行 build。
+# 内容：每个类别里审核改过的条目、弃用的条目全部列出，未改动的条目按词表频率顺序每 {every} 个抽一个。
+# kind 是类别（general 一般、meta 元数据、work 作品、character 角色），rank 是该标签在本类别中的频率名次（1 最常见）。
+# 抽查时看译名是否是画师平常的说法、别名能否用来找到它；有问题改对应类别译名记录里的那一行
+# （审核栏写“改：原译 → 新译，理由”），再运行 build。
 """
 
 
 def render_review(candidates, rows, every=SAMPLE_EVERY):
-    """审核样本：全部改过与弃用的条目，加上未改动条目中按名次每 every 个抽一个。"""
-    rank = {c: i + 1 for i, c in enumerate(candidates)}
-    unchanged = [c for c in candidates if not rows[c].review]
-    picked = unchanged[::every]
-    picked += [c for c in candidates if rows[c].corrected]
-    picked += [c for c in candidates if rows[c].dropped]
+    """审核样本：每个类别全部改过与弃用的条目，加上未改动条目中按名次每 every 个抽一个。"""
     lines = [REVIEW_HEADER.format(every=every) + "\t".join(REVIEW_COLUMNS)]
-    for c in picked:
-        r = rows[c]
-        lines.append("\t".join([str(rank[c]), c, r.name, ALIAS_SEP.join(r.aliases), r.review]))
+    for kind in KINDS.values():
+        group = [c for c in candidates if c.kind == kind]
+        kind_rows = rows.get(kind, {})
+        unchanged = [c for c in group if not kind_rows[c.external].review]
+        picked = unchanged[::every]
+        picked += [c for c in group if kind_rows[c.external].corrected]
+        picked += [c for c in group if kind_rows[c.external].dropped]
+        for c in picked:
+            r = kind_rows[c.external]
+            lines.append("\t".join([kind, str(c.rank), c.external, r.name, ALIAS_SEP.join(r.aliases), r.review]).rstrip("	"))
     return "\n".join(lines) + "\n"
 
 
@@ -272,7 +312,13 @@ def fetch_vocabulary(source, cache_dir):
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
-DEFAULT_TRANSLATIONS = os.path.join(HERE, "translations.tsv")
+# 类别名 → 译名记录文件名。一般标签沿用最早的 translations.tsv。
+TRANSLATION_FILES = {
+    "general": "translations.tsv",
+    "meta": "translations-meta.tsv",
+    "work": "translations-work.tsv",
+    "character": "translations-character.tsv",
+}
 DEFAULT_REVIEW = os.path.join(HERE, "review.tsv")
 DEFAULT_OUT = os.path.join(REPO_ROOT, "crates", "kinshoko-core", "data", "builtin-translation-table.json")
 DEFAULT_CACHE = os.path.join(HERE, ".cache")
@@ -299,8 +345,9 @@ def main(argv=None):
                         "check：确认两者都是最新的")
     p.add_argument("--vocab", help="本地 selected_tags.csv；不给则按固定修订下载到缓存")
     p.add_argument("--vocab-sha256", default=PIXAI_V1.sha256, help=argparse.SUPPRESS)
-    p.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help=argparse.SUPPRESS)
-    p.add_argument("--translations", default=DEFAULT_TRANSLATIONS, help="译名记录（TSV）")
+    p.add_argument("--limit", type=int, default=None, help=argparse.SUPPRESS)
+    p.add_argument("--kind", choices=list(TRANSLATION_FILES), help="pending 只列这个类别")
+    p.add_argument("--translations-dir", default=HERE, help="译名记录（各类别的 TSV）所在目录")
     p.add_argument("--out", default=DEFAULT_OUT, help="数据文件")
     p.add_argument("--review", default=DEFAULT_REVIEW, help="审核样本（TSV）")
     args = p.parse_args(argv)
@@ -309,15 +356,19 @@ def main(argv=None):
     try:
         vocab_path = args.vocab or fetch_vocabulary(source, DEFAULT_CACHE)
         candidates = select_candidates(load_vocabulary(vocab_path, source.sha256), args.limit)
-        rows = parse_translations(_read(args.translations) or "\t".join(COLUMNS) + "\n")
+        rows = {
+            kind: parse_translations(
+                _read(os.path.join(args.translations_dir, name)) or "\t".join(COLUMNS) + "\n")
+            for kind, name in TRANSLATION_FILES.items()
+        }
     except (VocabularyError, TranslationError, OSError) as e:
         print(e, file=sys.stderr)
         return 1
 
     if args.command == "pending":
         for c in candidates:
-            if c not in rows:
-                print(c)
+            if (args.kind is None or c.kind == args.kind) and c.external not in rows[c.kind]:
+                print(f"{c.kind}\t{c.rank}\t{c.external}")
         return 0
 
     previous = _read(args.out)
@@ -335,8 +386,12 @@ def main(argv=None):
     _write(args.out, text)
     _write(args.review, review)
     table = json.loads(text)
-    print(f"已写入 {args.out}：表版本 {table['table_version']}，{len(table['entries'])} 条；"
-          f"审核样本 {args.review}")
+    counts = {}
+    for e in table["entries"]:
+        ns = e.get("namespace", "general")
+        counts[ns] = counts.get(ns, 0) + 1
+    print(f"已写入 {args.out}：表版本 {table['table_version']}，{len(table['entries'])} 条"
+          f"（{'，'.join(f'{k} {v}' for k, v in counts.items())}）；审核样本 {args.review}")
     return 0
 
 

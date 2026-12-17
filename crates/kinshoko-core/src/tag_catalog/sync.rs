@@ -202,8 +202,8 @@ impl TagCatalog {
         let synchronized_revision =
             tx.query_row("SELECT value FROM catalog_revision", [], |r| r.get(0))?;
         tx.commit()?;
-        if changed && let Some(table) = self.name_defaults.clone() {
-            self.update_name_defaults(&table)?;
+        if changed && let Some(index) = self.name_defaults.clone() {
+            self.apply_name_defaults(&index)?;
         }
         // 修订号取自同步开始时的词表快照：同步期间词表又变了，下次读仍会重新同步。
         self.remember_synchronized(

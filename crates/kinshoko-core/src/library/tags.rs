@@ -25,11 +25,14 @@ use super::{Error, Inner, LIVE, SafeMode, SafeModeScope, lens, now_ms, rating};
 use crate::approx::{ApproxRelation, PersonalApprox};
 
 /// 标签命名空间。名称相同、命名空间不同的是两个标签。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS,
+)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum TagNamespace {
     /// 一般标签（不带命名空间）。
+    #[default]
     General,
     /// 作者。
     Artist,
@@ -175,6 +178,10 @@ pub struct LocalizedName {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 pub struct TagTranslation {
     pub external: String,
+    /// 这一项给哪个命名空间的标签：只有命名空间相同、外部名称相同的标签才用它（打标模型的
+    /// 元数据类别也进一般命名空间）。数据文件里省略时是一般。
+    #[serde(default)]
+    pub namespace: TagNamespace,
     /// 语言 → 名称。
     pub names: BTreeMap<String, String>,
     #[serde(default)]
@@ -188,7 +195,7 @@ pub struct TagTranslations {
 }
 
 const BUNDLED_FORMAT: &str = "kinshoko.builtin-translation-table";
-const BUNDLED_FORMAT_VERSION: u32 = 1;
+const BUNDLED_FORMAT_VERSION: u32 = 2;
 const BUNDLED: &str = include_str!("../../data/builtin-translation-table.json");
 
 /// `data/builtin-translation-table.json` 的文件结构（格式见 `data/README.md`）。
@@ -200,23 +207,28 @@ struct BundledFile {
     entries: Vec<TagTranslation>,
 }
 
-fn bundled_file() -> BundledFile {
-    let file: BundledFile =
-        serde_json::from_str(BUNDLED).expect("随软件分发的翻译表应是有效的 JSON");
-    assert_eq!(file.format, BUNDLED_FORMAT, "不是内置翻译表");
-    assert_eq!(
-        file.format_version, BUNDLED_FORMAT_VERSION,
-        "不认识的内置翻译表格式版本"
-    );
-    file
+/// 内置翻译表只解析一次：打开统一标签目录、每个资料库与迁入向导都要用它。
+fn bundled_file() -> &'static BundledFile {
+    static FILE: std::sync::OnceLock<BundledFile> = std::sync::OnceLock::new();
+    FILE.get_or_init(|| {
+        let file: BundledFile =
+            serde_json::from_str(BUNDLED).expect("随软件分发的翻译表应是有效的 JSON");
+        assert_eq!(file.format, BUNDLED_FORMAT, "不是内置翻译表");
+        assert_eq!(
+            file.format_version, BUNDLED_FORMAT_VERSION,
+            "不认识的内置翻译表格式版本"
+        );
+        file
+    })
 }
 
 impl TagTranslations {
     /// 随软件分发的内置翻译表（`data/builtin-translation-table.json`，由
-    /// `tools/translation-table` 生成）：PixAI v1.0 词表中最常见的一般标签的简体中文名称与别名。
+    /// `tools/translation-table` 生成）：PixAI v1.0 词表中一般、元数据、作品与角色标签的
+    /// 简体中文名称与别名。
     pub fn bundled() -> TagTranslations {
         TagTranslations {
-            entries: bundled_file().entries,
+            entries: bundled_file().entries.clone(),
         }
     }
 
@@ -224,18 +236,38 @@ impl TagTranslations {
     pub fn bundled_version() -> u32 {
         bundled_file().table_version
     }
+
+    /// 按（命名空间, 外部名称）查找的索引。同一键出现多次时取第一项。
+    pub(crate) fn into_index(self) -> TranslationIndex {
+        let mut index = TranslationIndex::default();
+        for entry in self.entries {
+            index
+                .0
+                .entry(entry.namespace)
+                .or_default()
+                .entry(entry.external.clone())
+                .or_insert(entry);
+        }
+        index
+    }
 }
 
-pub(super) type TranslationIndex = HashMap<String, TagTranslation>;
+/// 先按命名空间、再按外部名称查找，查找时直接借用外部名称。
+#[derive(Debug, Default)]
+pub(crate) struct TranslationIndex(HashMap<TagNamespace, HashMap<String, TagTranslation>>);
+
+impl TranslationIndex {
+    pub(crate) fn get(&self, namespace: TagNamespace, external: &str) -> Option<&TagTranslation> {
+        self.0.get(&namespace)?.get(external)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
 
 pub(super) fn index(table: TagTranslations) -> Arc<TranslationIndex> {
-    Arc::new(
-        table
-            .entries
-            .into_iter()
-            .map(|e| (e.external.clone(), e))
-            .collect(),
-    )
+    Arc::new(table.into_index())
 }
 
 /// 按界面语言显示的标签。
