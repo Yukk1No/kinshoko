@@ -108,12 +108,28 @@ describe("收起工作区侧栏（Orca #193）", () => {
     expect(aside.hasAttribute("data-float")).toBe(false);
   });
 
-  it("退场过渡被取消时也落回", () => {
+  it("退场过渡被取消、没有接替的宽度过渡时也落回", () => {
     const { container, rerender } = render(<SideSheet collapse={{ open: true, floating: true }} />);
     const aside = container.querySelector("aside")!;
-    widthTransition(aside);
+    const closing = widthTransition(aside);
     rerender(<SideSheet collapse={{ open: false, floating: false }} />);
+    closing.cancel();
     transitionEvent(aside, "transitioncancel");
+    expect(aside.hasAttribute("data-float")).toBe(false);
+  });
+
+  it("展开还没播完就收回：旧过渡的取消不算退场结束，新的收起过渡播完才落回", () => {
+    const { container, rerender } = render(<SideSheet collapse={{ open: true, floating: true }} />);
+    const aside = container.querySelector("aside")!;
+    const opening = widthTransition(aside);
+    rerender(<SideSheet collapse={{ open: false, floating: false }} />);
+    // Chromium 取消展开的过渡、同时开始收起的过渡，取消事件到达时新过渡已经在跑。
+    opening.cancel();
+    const closing = widthTransition(aside);
+    transitionEvent(aside, "transitioncancel");
+    expect(aside.hasAttribute("data-float")).toBe(true);
+    closing.finish();
+    transitionEvent(aside, "transitionend");
     expect(aside.hasAttribute("data-float")).toBe(false);
   });
 

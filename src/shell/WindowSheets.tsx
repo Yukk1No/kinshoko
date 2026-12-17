@@ -98,7 +98,11 @@ function SidebarSlot({
       return;
     }
     const done = (e: Event) => {
-      if (e.target === element && (e as TransitionEvent).propertyName === "width") setLeaving(false);
+      if (e.target !== element || (e as TransitionEvent).propertyName !== "width") return;
+      // 展开还没播完就收回时，Chromium 取消展开的过渡、同时开始收起的过渡：这次取消不是退场结束，
+      // 有接替的宽度过渡在跑就继续浮着，等它结束（同 usePanelSlide）。
+      if (e.type === "transitioncancel" && element.getAnimations().some(width)) return;
+      setLeaving(false);
     };
     element.addEventListener("transitionend", done);
     element.addEventListener("transitioncancel", done);
