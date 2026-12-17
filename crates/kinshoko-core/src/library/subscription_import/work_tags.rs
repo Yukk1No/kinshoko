@@ -196,7 +196,16 @@ fn add_translation(
         return add_alias(tx, tag_id, translated, Some("zh-CN"));
     }
     if free_for(tx, tag_id, translated)? {
-        source_names::insert(tx, tag_id, translated, "zh-CN", PIXIV_TRANSLATION)?;
+        // 只刷新来源提供的文字，保留画师设置的语言以及其他来源的叫法。
+        let refreshed = tx.execute(
+            "UPDATE tag_source_name SET name = ?3 WHERE rowid = (
+                 SELECT rowid FROM tag_source_name WHERE tag_id = ?1 AND source = ?2
+                 ORDER BY rowid LIMIT 1)",
+            params![tag_id, PIXIV_TRANSLATION, translated],
+        )?;
+        if refreshed == 0 {
+            source_names::insert(tx, tag_id, translated, "zh-CN", PIXIV_TRANSLATION)?;
+        }
     }
     let lang = original_lang(name, true);
     if lang != "zh-CN" {

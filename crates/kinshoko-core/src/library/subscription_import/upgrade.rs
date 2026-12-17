@@ -26,7 +26,7 @@ pub(in crate::library) fn upgrade(tx: &Transaction) -> Result<(), Error> {
     changed |= rejudge_languages(tx)?;
     changed |= align_with_table(tx, &tags::index(TagTranslations::bundled()))?;
     if changed {
-        tx.execute("UPDATE vocabulary_revision SET value = value + 1", [])?;
+        tags::bump_revision(tx)?;
     }
     Ok(())
 }
@@ -42,16 +42,30 @@ fn pixiv_names(tx: &Transaction) -> Result<Vec<(String, String, String)>, Error>
 }
 
 fn drop_popularity_marks(tx: &Transaction) -> Result<bool, Error> {
-    let mut removed = 0;
-    for (tag_id, name, _) in pixiv_names(tx)? {
-        if super::is_popularity_mark(&name) {
-            removed += tx.execute(
-                "DELETE FROM tag_fact WHERE tag_id = ?1 AND source LIKE 'pixiv:%'",
-                [&tag_id],
-            )?;
+    // 旧版复用已有标签时未必写入 pixiv 来源名称，从事实反查所有叫法。
+    let mut stmt = tx.prepare(
+        "WITH used AS (
+             SELECT DISTINCT f.tag_id FROM tag_fact f JOIN tag t ON t.id = f.tag_id
+             WHERE f.source LIKE 'pixiv:%' AND t.namespace = 'general'
+         )
+         SELECT tag_id, name FROM used JOIN tag_source_name USING (tag_id)
+         UNION SELECT tag_id, name FROM used JOIN tag_name USING (tag_id)
+         UNION SELECT tag_id, name FROM used JOIN tag_alias USING (tag_id)",
+    )?;
+    let mut marks = std::collections::HashSet::new();
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        if super::is_popularity_mark(&row.get::<_, String>(1)?) {
+            marks.insert(row.get::<_, String>(0)?);
         }
     }
-    Ok(removed > 0)
+    for tag_id in &marks {
+        tx.execute(
+            "DELETE FROM tag_fact WHERE tag_id = ?1 AND source LIKE 'pixiv:%'",
+            [tag_id],
+        )?;
+    }
+    Ok(!marks.is_empty())
 }
 
 fn rejudge_languages(tx: &Transaction) -> Result<bool, Error> {

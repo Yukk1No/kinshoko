@@ -177,6 +177,23 @@ fn collecting_a_work_again_adds_its_translations() {
 }
 
 #[test]
+fn collecting_again_refreshes_the_pixiv_translation() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = library(dir.path());
+    let work = |text| page("1", None, vec![tag("伊原木ヨシミ", Some(text))]);
+    let image = collect(&library, 1, work("伊原木吉美"));
+    assert_eq!(collect(&library, 1, work("伊原木好美")), image);
+    assert_eq!(shown(&library, &image, "zh-CN"), ["伊原木好美"]);
+    assert_eq!(shown(&library, &image, "ja"), ["伊原木ヨシミ"]);
+    let id = vocabulary_tag(&library, "伊原木好美").id;
+    library
+        .set_source_name_lang(&id, "伊原木好美", "zh-TW")
+        .unwrap();
+    collect(&library, 1, work("伊原木佳美"));
+    assert_eq!(shown(&library, &image, "zh-TW"), ["伊原木佳美"]);
+}
+
+#[test]
 fn a_translation_another_tag_already_uses_is_skipped() {
     let dir = tempfile::tempdir().unwrap();
     let library = library(dir.path());
@@ -347,6 +364,8 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
                     tag("金髪", None),
                     tag("原神", None),
                     tag("占位热度", None),
+                    tag("复用热度", None),
+                    tag("别名热度", None),
                     tag("占位巨乳", None),
                     tag("占位魔女", None),
                 ],
@@ -363,6 +382,10 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
         conn.execute_batch(&format!(
             "UPDATE tag_source_name SET lang = 'zh-CN' WHERE source = 'pixiv';
              UPDATE tag_source_name SET name = 'オリジナル10000users入り' WHERE name = '占位热度';
+             UPDATE tag_source_name SET source = 'eagle', name = '10000users入り'
+                WHERE name = '复用热度';
+             INSERT INTO tag_alias (tag_id, name, lang)
+                SELECT tag_id, '500users入り', NULL FROM tag_source_name WHERE name = '别名热度';
              UPDATE tag_source_name SET name = 'large_breasts', lang = 'en' WHERE name = '占位巨乳';
              UPDATE tag_source_name SET name = '魔女' WHERE name = '占位魔女';
              INSERT INTO tag_source_name (tag_id, name, lang, source)
@@ -399,4 +422,10 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
     let witch = vocabulary_tag(&library, "魔女");
     assert_eq!(witch.external, ["witch"]);
     assert_eq!(witch.source_names, [n("en", "Eagle witch")]);
+    let bindings = library.tag_definition_dependencies().unwrap();
+    assert!(bindings.iter().any(|binding| {
+        let definition = &binding.definition;
+        definition.external.iter().any(|e| e.name == "witch")
+            && definition.default_names.contains(&n("zh-CN", "女巫"))
+    }));
 }

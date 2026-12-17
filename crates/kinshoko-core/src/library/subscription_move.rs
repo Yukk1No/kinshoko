@@ -380,7 +380,7 @@ fn read_movable(
     }))
 }
 
-/// 这一层来源标签的原文：作者与作品标签。原文按来源名称（译名除外）、不分语言的别名、标签名的顺序找；
+/// 已对齐的一般标签优先用外部名称，其余按来源名称（译名除外）、不分语言的别名、标签名的顺序找；
 /// pixiv 带来的简体中文译名一并带上。
 fn layer_tags(
     conn: &Connection,
@@ -389,7 +389,9 @@ fn layer_tags(
 ) -> Result<(Option<String>, Vec<WorkTag>), Error> {
     let mut stmt = conn.prepare_cached(
         "SELECT t.namespace,
-                coalesce((SELECT name FROM tag_source_name s WHERE s.tag_id = t.id AND s.source <> ?3
+                coalesce((SELECT name FROM tag_external e
+                          WHERE e.tag_id = t.id AND t.namespace = 'general' ORDER BY name LIMIT 1),
+                         (SELECT name FROM tag_source_name s WHERE s.tag_id = t.id AND s.source <> ?3
                           ORDER BY name LIMIT 1),
                          (SELECT name FROM tag_alias a WHERE a.tag_id = t.id AND a.lang IS NULL
                           ORDER BY name LIMIT 1),
