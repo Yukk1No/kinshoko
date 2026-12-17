@@ -4,6 +4,7 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -11,7 +12,8 @@ import {
 import type { PixivWork } from "../bindings/PixivWork";
 import type { MasonryWallHandle, WallTrayConfig } from "../wall/core";
 import { TRAY_PAD } from "../wall/imageSets";
-import { knownPageSizes, measurePageSizes, type PageSize } from "./pageSizes";
+import { knownPageSizes, measurePageSizes, type PageSize, pageSizeKey } from "./pageSizes";
+import { stackable } from "./PixivStack";
 import { type OpenTray, pageItemId, type WallSection, wallItems, withoutPages } from "./pixivWallItems";
 
 /** 点托盘以外的这些地方也关托盘（同图片墙点顶栏）。 */
@@ -33,7 +35,8 @@ export function usePixivTray({
   /** 开着的托盘：哪一摞（格子 id），与打开时量好的各页尺寸。托盘开着时尺寸不再变，托盘外的格子不跳。 */
   const [tray, setTray] = useState<OpenTray | null>(null);
   /** 正在读各页尺寸、读好就开托盘的那一摞。 */
-  const [measuring, setMeasuring] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState<{ id: string; key: string; seq: number } | null>(null);
+  const measuring = waiting?.id ?? null;
 
   const { wallSections, trayAt } = useMemo(() => wallItems(shown, tray), [shown, tray]);
   const itemById = useMemo(
@@ -43,15 +46,28 @@ export function usePixivTray({
 
   // 那一摞已不在结果里（换了安全模式、重读）：在渲染中就关上托盘、放下等着开的托盘，不留一帧打开着的状态。
   if (tray && trayAt < 0) setTray(null);
-  if (measuring && !itemById.has(measuring)) setMeasuring(null);
+  if (waiting) {
+    const work = itemById.get(waiting.id)?.work;
+    if (!work || !stackable(work) || pageSizeKey(work) !== waiting.key) setWaiting(null);
+  }
 
   const live = useRef({ tray, itemById });
-  live.current = { tray, itemById };
+  useLayoutEffect(() => {
+    live.current = { tray, itemById };
+  }, [tray, itemById]);
+
   const openSeq = useRef(0);
+  useLayoutEffect(() => {
+    if (!waiting) return;
+    // 换作品或卸载时只取消这一回，不能连下一次点击一起取消。
+    return () => {
+      if (openSeq.current === waiting.seq) openSeq.current += 1;
+    };
+  }, [waiting]);
 
   const cancelMeasure = useCallback(() => {
     openSeq.current += 1;
-    setMeasuring(null);
+    setWaiting(null);
   }, []);
 
   const openTray = useCallback(
@@ -60,7 +76,7 @@ export function usePixivTray({
       const seq = ++openSeq.current;
       const open = (sizes: PageSize[]) => {
         if (seq !== openSeq.current) return;
-        setMeasuring(null);
+        setWaiting(null);
         if (!live.current.itemById.has(hostId)) return;
         // 换一摞时，旧托盘里选中的页放下，只留它的封面（同图片墙）。
         const old = live.current.tray;
@@ -76,7 +92,7 @@ export function usePixivTray({
         open(sizes);
         return;
       }
-      setMeasuring(hostId);
+      setWaiting({ id: hostId, key: pageSizeKey(work), seq });
       void measurePageSizes(work).then(open);
     },
     [setSelected, wallRef],
