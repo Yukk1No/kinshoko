@@ -1,7 +1,7 @@
 // #27：安全模式切换时图片墙上的封印／释放动画（原型 sealfx）。动画只是表现：遮蔽照旧在切换的那一帧开始，
 // 减少动态效果时没有影子，直接到结束状态。
 import { describe, expect, it, vi } from "vitest";
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { RELEASE, SEAL } from "../shell/sealfx";
 import { setMedia } from "../test/platform";
 import { Wall } from "./Wall";
@@ -68,6 +68,39 @@ describe("封印", () => {
     await answer({ cards: [card("g")], total: 1, nextCursor: null });
     expect(glides.filter((x) => x.id === "g")).toHaveLength(1);
     expect(g[0].animation.playState).not.toBe("idle");
+  });
+
+  it.each([
+    { top: 96, notify: true, target: "b0" },
+    { top: 96, notify: false, target: "b0" },
+    { top: 3500, notify: true, target: "b48" },
+  ])("预约后滚到 $top，补位从同张卡此刻的视口位置开始（scroll 事件 $notify）", async ({ top, notify, target }) => {
+    const cards = [card("a", true), ...Array.from({ length: 150 }, (_, i) => card(`b${i}`))];
+    const view = await wallWith(false, { cards, total: cards.length, nextCursor: null });
+    const wall = document.querySelector<HTMLElement>(".wall")!;
+    const read = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    const layout = read.getMockImplementation()!;
+    read.mockImplementation(function (this: HTMLElement) {
+      const rect = layout.call(this);
+      if (this.hasAttribute("data-wall-item")) rect.y -= wall.scrollTop;
+      return rect;
+    });
+    view.rerender(<Wall {...base} reloadKey={0} safeMode />);
+    await frames(48);
+    wall.scrollTop = top;
+    if (notify) fireEvent.scroll(wall);
+    const glides = recordAnimations();
+    const before = new Map(
+      [...wall.querySelectorAll<HTMLElement>(".card")].map((el) => [el.dataset.id, el.getBoundingClientRect().top]),
+    );
+    await frames(SEAL.flyAt + 48);
+    const moves = glides.filter(({ id }) => before.has(id));
+    expect(moves.map(({ id }) => id)).toContain(target);
+    for (const { id, el, keyframes, timing } of moves) {
+      const dy = Number(/translate\([^,]+, ([-\d.]+)px/.exec(String(keyframes[0].transform))?.[1]);
+      expect(el.getBoundingClientRect().top + dy, id).toBeCloseTo(before.get(id)!);
+      expect(timing.duration).toBe(620);
+    }
   });
 
   it("补位时挪动的卡片都滑过去，包括点下去时还在视口下方、补位后才进视口的", async () => {

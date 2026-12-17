@@ -123,7 +123,8 @@ export function useWallReflow({
       reflow.scheduled = null;
       const valid = held && performance.now() - held.at < held.expiresIn ? held : null;
       reflow.activeTiming = valid;
-      if (valid && (valid.moved || moving)) {
+      // Scrolling changes viewport rects without changing the layout or the scheduled timing.
+      if (valid && (valid.moved || moving || valid.boxes.scrollTop !== el.scrollTop)) {
         reflow.beforeReflow = measured;
         reflow.beforeBoxes = { geometry: liveRef.current, scrollTop: el.scrollTop };
         return;
