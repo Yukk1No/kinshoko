@@ -1,5 +1,5 @@
 // 查看器开合时缩略图与原图之间的共享元素过渡（#449）。
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { motion } from "motion/react";
 import { arcSpring } from "../ui/motion";
 import { useReducedMotion } from "../ui/reducedMotion";
@@ -33,7 +33,8 @@ type Fly<T> = {
   src: string;
   veiled: boolean;
   grayscale: boolean;
-  from: FlightRect;
+  /** 没有查看区位置时，缩略图留在格子里，按卡片的方式等比显示。 */
+  from: FlightRect | null;
   to: FlightRect | null;
   /** 看上去到位了（弹簧的 visualDuration）：顶栏与 Dock 此时进入，不等弹簧的尾巴。 */
   inPlace: boolean;
@@ -92,12 +93,15 @@ export function useViewerFlight<T extends Openable>({
 }) {
   // 宿主每次渲染可以给新的 locate；量位置时取最新的，不为它重订滚动。
   const locateRef = useRef(locate);
-  locateRef.current = locate;
   const reduced = useReducedMotion();
   const animated = !reduced && !instant;
   const lastCard = useRef(viewing);
-  if (viewing) lastCard.current = viewing;
-  const placed = useRef<ViewerPlaced | null>(null);
+  useLayoutEffect(() => {
+    locateRef.current = locate;
+    if (viewing) lastCard.current = viewing;
+  }, [locate, viewing]);
+  // 每张图单独接收位置。换图未提交时上一张仍能飞回，尺寸相同的新图也会重新上报。
+  const [placed, setPlaced] = useState(createRef<ViewerPlaced>);
   const [session, setSession] = useState(0);
   const [prevId, setPrevId] = useState<string | null>(viewing?.id ?? null);
   const [stage, setStage] = useState<Stage<T>>(null);
@@ -108,13 +112,13 @@ export function useViewerFlight<T extends Openable>({
   const sealed = (card: T | null) => !!card && isSealed(card);
   if (id !== prevId) {
     setPrevId(id);
+    if (id !== null) setPlaced(createRef<ViewerPlaced>());
     if (id === null) {
       setBacking(false);
       const card = lastCard.current!;
       const resume = stage?.kind === "fly" && stage.direction === "open" ? stage : null;
       setStage(animated && backing && !sealed(card) ? { kind: "measure", direction: "close", card, resume } : null);
     } else if (prevId === null) {
-      placed.current = null;
       setSession((value) => value + 1);
       setStage(animated ? { kind: "measure", direction: "open", card: viewing!, resume: null } : null);
     } else {
@@ -183,13 +187,13 @@ export function useViewerFlight<T extends Openable>({
       src: (!veiled && placed.current?.src) || target.thumbUrl,
       veiled,
       grayscale: !!placed.current?.grayscale,
-      from: placed.current?.rect ?? target.rect,
+      from: placed.current?.rect ?? null,
       to: target.rect,
       inPlace: false,
       arrived: false,
       settled: true,
     });
-  }, [stage, frame]);
+  }, [stage, frame, placed]);
 
   // 中途掉头时量落点这一步也留着飞行元素，它接着当前的位置与速度飞回去。
   const flying = stage?.kind === "fly" ? stage : stage?.kind === "measure" ? stage.resume : null;
@@ -267,25 +271,28 @@ export function useViewerFlight<T extends Openable>({
     return () => window.clearTimeout(timer);
   }, [fadeOut]);
 
-  const onPlaced = useCallback((next: ViewerPlaced) => {
-    placed.current = next;
-    setStage((current) => {
-      if (current?.kind !== "fly" || current.direction !== "open") return current;
-      // 打开途中画师缩放或平移：当场结束飞行，换上查看器里的图。追着新落点飞会盖出查看区，还拖着弹簧的尾巴。
-      if (next.manual) return null;
-      const { to, settled } = current;
-      const grayscale = !!next.grayscale;
-      const same =
-        to &&
-        to.x === next.rect.x &&
-        to.y === next.rect.y &&
-        to.width === next.rect.width &&
-        to.height === next.rect.height;
-      return same && settled === next.settled && current.grayscale === grayscale
-        ? current
-        : { ...current, to: next.rect, settled: next.settled, grayscale };
-    });
-  }, []);
+  const onPlaced = useCallback(
+    (next: ViewerPlaced) => {
+      placed.current = next;
+      setStage((current) => {
+        if (current?.kind !== "fly" || current.direction !== "open") return current;
+        // 打开途中画师缩放或平移：当场结束飞行，换上查看器里的图。追着新落点飞会盖出查看区，还拖着弹簧的尾巴。
+        if (next.manual) return null;
+        const { to, settled } = current;
+        const grayscale = !!next.grayscale;
+        const same =
+          to &&
+          to.x === next.rect.x &&
+          to.y === next.rect.y &&
+          to.width === next.rect.width &&
+          to.height === next.rect.height;
+        return same && settled === next.settled && current.grayscale === grayscale
+          ? current
+          : { ...current, to: next.rect, settled: next.settled, grayscale };
+      });
+    },
+    [placed],
+  );
   /** 画师按返回：在宿主关上查看器之前调用，查看器才飞回卡片。 */
   const back = useCallback(() => setBacking(true), []);
   const landed = useCallback(() => {
@@ -373,7 +380,7 @@ function ViewerFlier<T>({
         originX: 0,
         originY: 0,
       }}
-      initial={{ ...transformTo(box, from), borderRadius: opening ? radius : "0px" }}
+      initial={{ ...transformTo(box, from ?? box), borderRadius: opening ? radius : "0px" }}
       animate={{ ...transformTo(box, to), borderRadius: opening ? "0px" : radius }}
       // 缩放差到相当于 1 px 就算落定；默认精度下弹簧的尾巴要多拖几百毫秒。
       transition={{
@@ -384,7 +391,7 @@ function ViewerFlier<T>({
       onAnimationComplete={onLanded}
     >
       {/* 遮蔽中的飞行元素只拿卡片上的缩略图；模糊与遮罩的样式与卡片同一条规则。 */}
-      {src && <img src={src} alt="" draggable={false} />}
+      {src && <img src={src} alt="" draggable={false} style={from ? undefined : { objectFit: "contain" }} />}
     </motion.div>
   );
 }
