@@ -8,6 +8,7 @@ import type { ImportCompletion } from "./importReceipts";
 export type RunningImport = {
   taskId: string | null;
   progress: ImportProgress;
+  finalizing?: boolean;
   libraryId?: string;
   destination?: SaveDestination;
   libraryName?: string;

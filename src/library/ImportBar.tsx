@@ -337,7 +337,7 @@ export function ImportBar({
               type="button"
               className="k-btn is-sm"
               aria-label={t("progress.cancelLabel")}
-              disabled={!running.taskId}
+              disabled={!running.taskId || running.finalizing}
               onClick={() =>
                 running.taskId &&
                 cancelImport(running.libraryId ?? libraryId, running.taskId).catch(

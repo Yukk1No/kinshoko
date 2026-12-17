@@ -12,6 +12,7 @@ import { WarnIcon } from "../ui/WarnIcon";
 import { useTranslation } from "react-i18next";
 import { describeCommandError } from "../ipc/commandError";
 import { useImportReceipts } from "./useImportReceipts";
+import { importPhase } from "./importReceipts";
 import { useEagleReconversion } from "./useEagleReconversion";
 
 /**
@@ -105,7 +106,7 @@ export function ImportMenu({
           {problem}
         </p>
       )}
-      {task?.report && task.finishing && (
+      {running?.finalizing && (
         <p className="k-task-sub" role="status">
           {t("finishing")}
         </p>
@@ -130,7 +131,7 @@ export function ImportMenu({
             value: entry.taskId,
             label: t("taskOption", {
               owner: t("owner", { library: entry.libraryName, folder: entry.folderName ?? t("unassigned") }),
-              state: t(entry.report ? "taskFinished" : "taskRunning"),
+              state: t(importPhase(entry) === "finished" ? "taskFinished" : "taskRunning"),
             }),
           }))}
         />
