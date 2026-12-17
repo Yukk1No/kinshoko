@@ -16,6 +16,8 @@
  * 系统减弱动效时 tokens.css 把时长归零，直接到终态。
  */
 
+import { tokenMs } from "./motion";
+
 const RECENT_MS = 1000;
 const CONTROL =
   'button, a[href], [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="tab"], [role="option"]';
@@ -54,13 +56,12 @@ function aim(popup: HTMLElement, at: Point) {
 function motion(el: HTMLElement) {
   // 令牌在 :root 上；已卸下的弹窗读不到计算样式，所以从所在文档的根元素读。
   const style = getComputedStyle(el.ownerDocument.documentElement);
-  const ms = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
   const curve = (name: string) => style.getPropertyValue(name).trim() || "ease";
   return {
-    slow: ms("--t-slow"),
-    fast: ms("--t-fast"),
-    base: ms("--t"),
-    pop: ms("--t-pop"),
+    slow: tokenMs("--t-slow", style),
+    fast: tokenMs("--t-fast", style),
+    base: tokenMs("--t", style),
+    pop: tokenMs("--t-pop", style),
     spring: curve("--spring"),
     ease: curve("--ease"),
   };

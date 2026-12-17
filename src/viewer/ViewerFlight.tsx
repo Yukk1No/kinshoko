@@ -1,11 +1,12 @@
 // 查看器开合时缩略图与原图之间的共享元素过渡（#449）。
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { motion } from "motion/react";
-import { arcSpring } from "../ui/motion";
+import { arcSpring, tokenMs } from "../ui/motion";
 import { useReducedMotion } from "../ui/reducedMotion";
 import type { FlightRect, LocateTile } from "./tileAnchor";
 
 export type { FlightRect } from "./tileAnchor";
+export { tokenMs };
 /** 查看器层能打开的东西：只要一个格子 id。 */
 export type Openable = { id: string };
 /** 查看器此刻把图放在哪（窗口坐标），以及位图读到了哪一步。 */
@@ -51,13 +52,6 @@ type Stage<T> =
   | { kind: "fade-in"; card: T }
   | { kind: "fade-out"; card: T }
   | null;
-
-/** 读动效令牌的毫秒数；减弱动效时令牌为 0。 */
-export const tokenMs = (name: string) => {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const value = parseFloat(raw);
-  return Number.isFinite(value) ? (raw.endsWith("ms") ? value : value * 1000) : 0;
-};
 
 const transformTo = (box: FlightRect, rect: FlightRect) => ({
   x: rect.x - box.x,

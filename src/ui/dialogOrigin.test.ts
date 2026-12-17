@@ -128,7 +128,7 @@ it("按钮不在了就缩回打开时的位置", async () => {
 });
 
 describe("一挂上就是打开的对话框（父组件按条件挂载）", () => {
-  let frames: { el: Element; keyframes: Keyframe[]; finish: () => void }[];
+  let frames: { el: Element; keyframes: Keyframe[]; duration: number; finish: () => void }[];
   beforeEach(() => {
     frames = [];
     for (const [name, value] of Object.entries({
@@ -138,12 +138,12 @@ describe("一挂上就是打开的对话框（父组件按条件挂载）", () =
       "--t-pop": "220ms",
     }))
       document.documentElement.style.setProperty(name, value);
-    HTMLElement.prototype.animate = function (this: Element, keyframes: Keyframe[]) {
+    HTMLElement.prototype.animate = function (this: Element, keyframes: Keyframe[], options: { duration: number }) {
       let finish = () => {};
       const finished = new Promise((resolve) => {
         finish = () => resolve(undefined);
       });
-      frames.push({ el: this, keyframes, finish });
+      frames.push({ el: this, keyframes, duration: options.duration, finish });
       return { finished } as unknown as Animation;
     } as unknown as typeof HTMLElement.prototype.animate;
   });
@@ -158,6 +158,51 @@ describe("一挂上就是打开的对话框（父组件按条件挂载）", () =
     return b;
   }
   const ghosts = (selector: string) => document.querySelectorAll(`${selector}.is-k-ghost`);
+
+  it.each([true, false])("按所在文档的秒值补进退场（按钮来源 %s）", async (trigger) => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const win = frame.contentWindow as Window & typeof globalThis;
+    // 卸载副本由所在文档克隆，使用该窗口的原型。
+    win.HTMLElement.prototype.animate = HTMLElement.prototype.animate;
+    const doc = win.document;
+    const stop = installDialogOrigin(win);
+    try {
+      doc.documentElement.style.cssText = "--t: .2s; --t-slow: .26s; --t-fast: .12s; --t-pop: .22s";
+      if (trigger) {
+        const b = button("导入", 890, 10);
+        doc.body.append(b);
+        b.click();
+      }
+      const d = dialog();
+      const bg = backdrop();
+      doc.body.append(bg, d);
+      await flush();
+      expect(frames.map((f) => f.duration)).toEqual([200, trigger ? 260 : 220, 120]);
+      bg.remove();
+      d.remove();
+      await flush();
+      expect(frames.slice(3).map((f) => f.duration)).toEqual([200, trigger ? 260 : 220, trigger ? 260 : 120]);
+      for (const f of frames) f.finish();
+      await flush();
+      expect(doc.querySelector(".is-k-ghost")).toBeNull();
+    } finally {
+      stop();
+    }
+  });
+
+  it("减弱动效的零时长不补动画，也不留退场副本", async () => {
+    document.documentElement.style.cssText = "--t: 0s; --t-slow: 0ms; --t-fast: 0s; --t-pop: 0ms";
+    const d = dialog();
+    const bg = backdrop();
+    document.body.append(bg, d);
+    await flush();
+    d.remove();
+    bg.remove();
+    await flush();
+    expect(frames).toHaveLength(0);
+    expect(document.querySelector(".is-k-ghost")).toBeNull();
+  });
 
   it("遮罩跟着淡入，卸下后留一个副本淡出再拿掉", async () => {
     const root = document.createElement("div");
