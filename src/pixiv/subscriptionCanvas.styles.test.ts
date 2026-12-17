@@ -55,12 +55,27 @@ describe("订阅页画布外框", () => {
       height: "var(--h)",
       "border-radius": "var(--r-s)",
     });
-    // 画师名录的分段多包了一层 .pw-dir-top，同一条规则也管它。
-    expect(cssRule(css, ".pw-top-island > .k-seg,\n.pw-top-island > .pw-dir-top > .k-seg")).toMatchObject({
+    // 画师名录的分段多包了一层 .pw-dir-top，画师页滚出后的分段在 Fold 的那一行里，同一条规则也管它们。
+    expect(
+      cssRule(
+        css,
+        ".pw-top-island > .k-seg,\n.pw-top-island > .pw-dir-top > .k-seg,\n.pw-top-island .pw-top-fold-row > .k-seg",
+      ),
+    ).toMatchObject({
       background: "transparent",
       padding: "0",
     });
     expect(cssRule(css, ".pw-top-island .k-seg-thumb").background).toBe("var(--seg-thumb-in-glass)");
+  });
+
+  it("画师页随名片展开、收起的一段：收到 0 宽不留间距，动着时保持原宽并裁切，停下后照常收窄", () => {
+    // 抵掉的正是岛与按钮里 4 px 的间距，挪进里面那一行。
+    expect(cssRule(css, ".pw-top-island").gap).toBe("4px");
+    expect(cssRule(css, ".pw-top-btn").gap).toBe("4px");
+    expect(cssRule(css, ".pw-top-fold")).toMatchObject({ "margin-left": "-4px", "min-width": "0" });
+    expect(cssRule(css, ".pw-top-fold-row")).toMatchObject({ gap: "4px", "padding-left": "4px", "min-width": "0" });
+    expect(cssRule(css, ".pw-top-fold[data-moving]")["overflow-x"]).toBe("clip");
+    expect(cssRule(css, ".pw-top-fold[data-moving] > .pw-top-fold-row").flex).toBe("none");
   });
 
   it("左岛从 16 起与下面的左沿齐，离角岛至少 8；很窄时退到 8；角岛贴右上 8", () => {

@@ -84,9 +84,10 @@
 .pw-top-island .k-icon-btn {
   border-radius: var(--r-s);
 }
-/* 岛里的分段不再套凹槽：项高撑到 32，选中的滑块用玻璃上的亮块。名录顶行多包了一层 .pw-dir-top，也算在岛里。 */
+/* 岛里的分段不再套凹槽：项高撑到 32，选中的滑块用玻璃上的亮块。名录顶行与画师页滚出后的一段多包了一层，也算在岛里。 */
 .pw-top-island > .k-seg,
-.pw-top-island > .pw-dir-top > .k-seg {
+.pw-top-island > .pw-dir-top > .k-seg,
+.pw-top-island .pw-top-fold-row > .k-seg {
   flex: none;
   gap: 2px;
   padding: 0;
@@ -216,6 +217,28 @@
   max-width: 200px;
   padding: 0 6px;
   font-weight: 600;
+}
+/* 画师页随卷首名片展开、收起的一段（ArtistsPill 的 Fold）：收到 0 宽时不占地方，所以左边抵掉前面 4 px 的间距，
+   间距挪进里面那一行。动着的时候里面那一行保持原宽、露出多少裁多少；停下后照常收窄，名字放不下时出省略号。 */
+.pw-top-fold {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: -4px;
+}
+.pw-top-fold-row {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-left: 4px;
+}
+.pw-top-fold[data-moving] {
+  overflow-x: clip;
+}
+.pw-top-fold[data-moving] > .pw-top-fold-row {
+  flex: none;
 }
 /* 卷首名片滚出后，返回钮后面跟着 24 px 的画师头像，与名字之间不再留分隔线。 */
 .pw-mini-avatar {

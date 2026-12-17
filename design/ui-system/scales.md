@@ -129,7 +129,7 @@
 
 | 名称 | 档位 | 用在哪里 |
 | --- | --- | --- |
-| `arcSpring` | snappy 260 ms、morph 420 ms、smooth 400 ms | dock、悬浮栏、图片大小浮岛、对话框高度、查看器飞入 |
+| `arcSpring` | snappy 260 ms、morph 420 ms、smooth 400 ms | dock、悬浮栏、图片大小浮岛、对话框高度、查看器飞入、订阅页画师岛随卷首名片展开收起 |
 | `spring` | fast 80、moderate 160、slow 240 ms，只用 moderate | `FluidList` 的悬停高亮 |
 
 **例外**
