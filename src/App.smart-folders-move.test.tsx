@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { App } from "./App";
-import { counts, deferred, menuItem, openL1, smartApp, smartRow } from "./App.smart-folders.fixtures";
+import { counts, deferred, menuItem, openL1, smartApp, smartNav, smartRow } from "./App.smart-folders.fixtures";
 import type { SmartFolderCount } from "./bindings/SmartFolderCount";
 
 vi.mock("./state/smartFolders", async (importOriginal) => ({
@@ -179,13 +179,40 @@ describe("挪动后张数变了", () => {
     await counted("竖版", 1);
     fireEvent.click(await menuItem(await smartRow("竖版"), "移到顶层"));
     await waitFor(() => expect(fake.calls("move_smart_folder")).toHaveLength(1));
-    fireEvent.click(screen.getAllByRole("button", { name: "收起甲库" })[0] as HTMLElement);
-    // 收起的动画放完，这一块拿掉了。
-    await waitFor(() => expect(screen.queryAllByRole("navigation", { name: "甲库的目录" })).toHaveLength(0));
-    await act(async () => slow.resolve(counts.map((c) => ({ ...c, count: c.count + 4 }))));
-    await act(async () => {
-      await new Promise((done) => setTimeout(done, 50));
+    // 在目录刚被移出 DOM 的微任务里交付张数。waitFor 可能等到被动效果清理后才返回。
+    const nav = await smartNav();
+    await new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (nav.isConnected) return;
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      fireEvent.click(screen.getAllByRole("button", { name: "收起甲库" })[0] as HTMLElement);
     });
+    expect(screen.queryAllByRole("navigation", { name: "甲库的目录" })).toHaveLength(0);
+    await act(async () => slow.resolve(counts.map((c) => ({ ...c, count: c.count + 4 }))));
     expect(screen.queryByText("已移到顶层")).toBeNull();
+  });
+
+  it("新张数在收起的动画里到：目录还在，照常弹", async () => {
+    const slow = deferred<SmartFolderCount[]>();
+    let reply: () => SmartFolderCount[] | Promise<SmartFolderCount[]> = () => counts;
+    const fake = smartApp({ countsReply: () => reply() });
+    fake.on("move_smart_folder", () => {
+      reply = () => slow.promise;
+      return null;
+    });
+    render(<App />);
+    await openL1();
+    await counted("竖版", 1);
+    fireEvent.click(await menuItem(await smartRow("竖版"), "移到顶层"));
+    await waitFor(() => expect(fake.calls("move_smart_folder")).toHaveLength(1));
+    const nav = await smartNav();
+    fireEvent.click(screen.getAllByRole("button", { name: "收起甲库" })[0] as HTMLElement);
+    expect(nav.isConnected).toBe(true);
+    await act(async () => slow.resolve(counts.map((c) => ({ ...c, count: c.count + 4 }))));
+    expect(nav.isConnected).toBe(true);
+    expect(await screen.findByText("已移到顶层")).toBeTruthy();
   });
 });
