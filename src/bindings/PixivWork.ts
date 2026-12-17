@@ -2,15 +2,16 @@
 import type { Artist } from "./Artist";
 import type { PixivPage } from "./PixivPage";
 import type { WorkKind } from "./WorkKind";
+import type { WorkTag } from "./WorkTag";
 
 /**
  * pixiv 上的一个作品，不在资料库里。图片地址都在 `i.pximg.net` 上，要经后端转发才能显示。
  */
 export type PixivWork = { id: string, kind: WorkKind, title: string, artist: Artist, 
 /**
- * 作品标签原文。
+ * 作品标签：原文与简体中文译名。
  */
-tags: Array<string>, 
+tags: Array<WorkTag>, 
 /**
  * pixiv 标为 R-18 或 R-18G（`x_restrict > 0`）。安全模式开着时不显示。
  */

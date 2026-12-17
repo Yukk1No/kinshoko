@@ -62,7 +62,10 @@ impl ReferenceGroupUsage for Groups {
 
 /// 收了 `works` 再把订阅改到新建的第二个库。返回 (fixture, 旧库 id, 新库 id)。
 fn collected_then_changed(works: Vec<Work>) -> (Fixture, String, String) {
-    let mut f = Fixture::new();
+    collect_and_change(Fixture::new(), works)
+}
+
+fn collect_and_change(mut f: Fixture, works: Vec<Work>) -> (Fixture, String, String) {
     let mut source = FakeSource::with(works);
     f.check(&mut source).unwrap();
     let new = Library::create(&f._dir.path().join("lib2"), "新库").unwrap();
@@ -332,4 +335,65 @@ fn an_outdated_undo_changes_nothing() {
         ["https://www.pixiv.net/artworks/1"]
     );
     assert_eq!(visible(&f.libraries.0[1], BrowseScope::All), 1);
+}
+
+#[test]
+fn moving_an_aligned_tag_uses_its_external_identity_before_eagle_names() {
+    use kinshoko_core::library::TagTranslations;
+
+    let mut tagged = work("1", WorkKind::Illustration, false, 1);
+    tagged.tags = vec!["魔女".into()];
+    let f = Fixture::new();
+    f.library()
+        .use_translations_for_new_tags(TagTranslations::bundled());
+    let (f, _, new_id) = collect_and_change(f, vec![tagged]);
+    let new = &f.libraries.0[1];
+    new.use_translations_for_new_tags(TagTranslations::bundled());
+    let conn = rusqlite::Connection::open(f._dir.path().join("lib/library.sqlite")).unwrap();
+    let inserted = conn
+        .execute(
+            "INSERT INTO tag_source_name (tag_id, name, lang, source)
+             SELECT tag_id, 'Eagle witch', 'en', 'eagle' FROM tag_external WHERE name = 'witch'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(inserted, 1);
+    drop(conn);
+    relocate::move_old(&f.store, &f.libraries, &Groups::default(), &ids(&f)).unwrap();
+    let moved = image_of(&f, &new_id);
+    let tags = new.image_tags(&moved[0], "zh-CN").unwrap();
+    assert!(tags.tags.iter().any(|t| t.tag.name == "女巫"));
+    let vocabulary = new.vocabulary().unwrap();
+    assert!(vocabulary.tags.iter().any(|t| t.external == ["witch"]));
+}
+
+#[test]
+fn moved_images_keep_the_translations_of_their_tags() {
+    let mut translated = work("1", WorkKind::Illustration, false, 1);
+    translated.tags = vec![
+        WorkTag {
+            name: "伊原木ヨシミ".into(),
+            translated_name: Some("伊原木吉美".into()),
+        },
+        "女の子".into(),
+    ];
+    let (f, _, new_id) = collected_then_changed(vec![translated]);
+    let groups = Groups::default();
+    relocate::move_old(&f.store, &f.libraries, &groups, &ids(&f)).unwrap();
+    let new = &f.libraries.0[1];
+    let moved = image_of(&f, &new_id);
+    let names = |lang: &str| {
+        let mut names: Vec<String> = new
+            .image_tags(&moved[0], lang)
+            .unwrap()
+            .tags
+            .into_iter()
+            .filter(|t| t.tag.namespace == TagNamespace::General)
+            .map(|t| t.tag.name)
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names("zh-CN"), ["伊原木吉美", "女の子"]);
+    assert_eq!(names("ja"), ["伊原木ヨシミ", "女の子"]);
 }

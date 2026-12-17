@@ -16,7 +16,7 @@ export function work(id: string, extra: Partial<PixivWork> = {}): PixivWork {
     kind: "illustration",
     title: `作品${id}`,
     artist: { userId: "9", name: "画师" },
-    tags: ["オリジナル"],
+    tags: [{ name: "オリジナル" }],
     explicit: false,
     width: 1000,
     height: 1400,

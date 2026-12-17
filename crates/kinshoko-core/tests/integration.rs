@@ -139,6 +139,8 @@ mod pin_placement;
 mod pin_restore;
 #[path = "pin_veil.rs"]
 mod pin_veil;
+#[path = "pixiv_tags.rs"]
+mod pixiv_tags;
 #[path = "placeholder.rs"]
 mod placeholder;
 #[path = "placeholder_storage.rs"]
