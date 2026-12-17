@@ -305,3 +305,77 @@ describe("排队的常驻通知（#609）", () => {
     expect(titles()).not.toContain("有新版本");
   });
 });
+
+describe("撤销按钮的焦点", () => {
+  async function showUndo() {
+    const undo = vi.fn();
+    render(
+      <>
+        <Grab />
+        <div tabIndex={-1} data-keep-focus-on-undo="">
+          <input />
+        </div>
+        <textarea />
+      </>,
+    );
+    act(() => {
+      api!.show({ title: "已移到回收站", action: { kind: "undo", onClick: undo } });
+    });
+    const button = await screen.findByRole("button", { name: "撤销" });
+    const cell = document.querySelector<HTMLElement>("[data-keep-focus-on-undo]")!;
+    return { button, cell, undo };
+  }
+
+  it("只取消前台格根上的主键按下，不拦中键、右键或关闭按钮", async () => {
+    const { button, cell } = await showUndo();
+    cell.focus();
+    const down = new MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true });
+    fireEvent(button, down);
+    expect(down.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(cell);
+    for (const buttonId of [1, 2]) expect(fireEvent.mouseDown(button, { button: buttonId })).toBe(true);
+    expect(fireEvent.mouseDown(screen.getByRole("button", { name: "关闭提示", hidden: true }))).toBe(true);
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      expect(fireEvent.mouseDown(button)).toBe(true);
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
+  it("格内输入框、墙外备注框和无焦点时都允许默认移焦", async () => {
+    const { button, cell } = await showUndo();
+    for (const field of [cell.querySelector("input")!, document.querySelector("textarea")!]) {
+      field.focus();
+      expect(fireEvent.mouseDown(button)).toBe(true);
+      field.blur();
+    }
+    expect(document.activeElement).toBe(document.body);
+    expect(fireEvent.mouseDown(button)).toBe(true);
+  });
+
+  it("文字操作照常移焦", async () => {
+    const { cell } = await showUndo();
+    act(() => {
+      api!.show({ title: "可以更新", action: { label: "安装", onClick: vi.fn() } });
+    });
+    cell.focus();
+    expect(fireEvent.mouseDown(await screen.findByRole("button", { name: "安装" }))).toBe(true);
+  });
+
+  it.each(["Enter", " "])("F6 后键盘激活撤销一次（%s）", async (key) => {
+    const { button, cell, undo } = await showUndo();
+    cell.focus();
+    fireEvent.keyDown(cell, { key: "F6" });
+    expect(document.activeElement?.closest(".k-toasts")).toBeTruthy();
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.tabIndex).toBe(0);
+    // jsdom 不执行 Tab 和原生按钮的键盘默认动作。Enter 按下、空格松开时补原生 click。
+    act(() => button.focus());
+    const down = fireEvent.keyDown(button, { key });
+    if (key === "Enter" && down) fireEvent.click(button, { detail: 0 });
+    const up = fireEvent.keyUp(button, { key });
+    if (key === " " && down && up) fireEvent.click(button, { detail: 0 });
+    expect(undo).toHaveBeenCalledTimes(1);
+  });
+});
