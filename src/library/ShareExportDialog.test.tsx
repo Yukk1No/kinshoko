@@ -1,7 +1,8 @@
 // #1194：导出前取消备注或来源链接时，用到它们的智能文件夹这次不带，预览里写明有几个。
 // 这行说明挂在智能文件夹的开关上：开关关着时不显示。
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import * as sharePackage from "../ipc/sharePackage";
 import { fakeBackend } from "../test/backend";
 import { ShareExportDialog } from "./ShareExportDialog";
 
@@ -12,9 +13,11 @@ vi.mock("../state/smartFolders", () => ({
   },
 }));
 
+let fake: ReturnType<typeof fakeBackend.typed>;
+
 beforeEach(() => {
   gate.visible = true;
-  fakeBackend.typed({
+  fake = fakeBackend.typed({
     share_export_preview: () => ({
       libraryName: "人物参考",
       imageCount: 3,
@@ -33,6 +36,50 @@ async function open() {
   render(<ShareExportDialog libraryId="A" libraryName="人物参考" onClose={() => {}} onDone={() => {}} />);
   await act(async () => {});
 }
+
+it.each(["失败前", "重试后"])("进度监听在%s注册完，导出重试都不受旧回调影响且只退订一次", async (when) => {
+  const registration = Promise.withResolvers<() => void>();
+  const stopFirst = vi.fn();
+  const stopSecond = vi.fn();
+  const listen = vi
+    .spyOn(sharePackage, "onSharePackageProgress")
+    .mockReturnValueOnce(registration.promise)
+    .mockResolvedValueOnce(stopSecond);
+  onTestFinished(() => listen.mockRestore());
+  fake.on("pick_share_export_path", "E:/参考.ksk");
+  await open();
+
+  async function start() {
+    const writing = Promise.withResolvers<null>();
+    fake.on("export_share_package", () => writing.promise);
+    fireEvent.click(screen.getByRole("button", { name: "选择位置…" }));
+    await act(async () => {});
+    const operationId = fake.calls("export_share_package").at(-1)?.args.operationId as string;
+    const [deliver] = listen.mock.calls[listen.mock.calls.length - 1];
+    return { writing, operationId, deliver };
+  }
+
+  const bar = () => (screen.getByRole("progressbar") as HTMLProgressElement).value;
+  const first = await start();
+  if (when === "失败前") await act(async () => registration.resolve(stopFirst));
+  await act(async () => first.writing.reject({ code: "fileWriteFailed", detail: "E:" }));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  const second = await start();
+  expect(second.operationId).not.toBe(first.operationId);
+  expect(bar()).toBe(0);
+  const progress = { doneBytes: 512, totalBytes: 1024, doneFiles: 1, totalFiles: 3 };
+  const old = { action: "export", operationId: first.operationId, progress } as const;
+  act(() => first.deliver(old));
+  expect(bar()).toBe(0);
+  act(() => second.deliver(old));
+  expect(bar()).toBe(0);
+  if (when === "重试后") await act(async () => registration.resolve(stopFirst));
+  expect(stopFirst).toHaveBeenCalledTimes(1);
+  act(() => second.deliver({ ...old, operationId: second.operationId, progress: { ...progress, doneBytes: 768 } }));
+  expect(bar()).toBe(75);
+  await act(async () => second.writing.resolve(null));
+  expect(stopSecond).toHaveBeenCalledTimes(1);
+});
 
 it("取消备注或来源链接后，预览写明有几个智能文件夹这次不带", async () => {
   await open();
