@@ -58,7 +58,9 @@ fn shown(
 }
 
 fn set(rows: &[(TagNamespace, &str, bool)]) -> BTreeSet<(TagNamespace, String, bool)> {
-    rows.iter().map(|(n, s, u)| (*n, (*s).to_owned(), *u)).collect()
+    rows.iter()
+        .map(|(n, s, u)| (*n, (*s).to_owned(), *u))
+        .collect()
 }
 
 #[test]
