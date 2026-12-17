@@ -191,6 +191,39 @@ describe("订阅墙的开合", () => {
 });
 
 describe("多页作品", () => {
+  it.each([
+    { id: "51", decoded: true, measured: false },
+    { id: "52", decoded: false, measured: false },
+    { id: "53", decoded: false, measured: true },
+  ])(
+    "第 2 页立即返回只用本页的图与位置（原图已读 $decoded，后页已量 $measured）",
+    async ({ id, decoded, measured }) => {
+      works = [work(id, { pages: pages(id, 2) })];
+      renderHome();
+      fireEvent.click(await screen.findByRole("button", { name: "2 页" }));
+      // 量图失败时托盘按封面排，但查看器仍要等第二页自己的比例。
+      await act(async () => loads[0].done(measured ? { width: 1000, height: 1400 } : null));
+      await enter(`作品${id}，第 1 页`);
+      if (decoded) {
+        fireEvent.load(viewer().querySelector(".viewer-image")!);
+        await waitFor(() => expect(flier()).toBeNull(), LANDED);
+      }
+      fireEvent.keyDown(viewer(), { key: "ArrowRight" });
+      const second = tileOf(`作品${id}，第 2 页`);
+      fireEvent.keyDown(viewer(), { key: "Escape" });
+      expect(second.dataset.flying).toBe("");
+      const image = flier()!.querySelector("img")!;
+      expect(image.src).toBe(second.querySelector("img")!.src);
+      if (!measured) {
+        // 返回后才加载出横图，托盘里的格子仍按竖版封面排。
+        Object.defineProperties(image, { naturalWidth: { value: 1600 }, naturalHeight: { value: 900 } });
+        fireEvent.load(image);
+      }
+      expect(getComputedStyle(image).objectFit === "contain").toBe(!measured);
+      expect(flier()!.style.transform === "none").toBe(!measured);
+    },
+  );
+
   it("一摞合着时翻到后面的页再关上：不飞回封面，淡出", async () => {
     document.documentElement.style.setProperty("--t", "20ms");
     renderHome();
