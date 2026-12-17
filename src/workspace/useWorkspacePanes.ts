@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useFloatEscape, usePaneFold } from "../shell/paneFit";
+import { SIDEBAR_WIDTH, useFloatEscape, usePaneFold } from "../shell/paneFit";
 import { usePanelSlide } from "../shell/usePanelSlide";
 import { focusWallCard } from "../wall/wallFocus";
 import { useInspectorShortcut } from "./useInspectorShortcut";
@@ -44,6 +44,10 @@ export function useWorkspacePanes(
     paneOpen,
     onPaneOpen,
   });
+  // 侧栏这张纸里按多宽排：收起（或浮起）时 panes.sidebar 是 0，纸里的标题行与面板仍按收起前的宽度排，
+  // 只由纸自己收窄裁掉（frame.css），收起按钮不被挤到左边。纸占墙的宽度仍按 panes.sidebar 算。
+  const [sheetWidth, setSheetWidth] = useState(panes.sidebar || SIDEBAR_WIDTH.initial);
+  if (panes.sidebar > 0 && panes.sidebar !== sheetWidth) setSheetWidth(panes.sidebar);
   // 面板开合时图片墙一开始就按终点宽度排，卡片随面板一起滑到位；浮在墙上的侧栏不占墙的宽度。
   // 窄窗口里两边会一起让位或收回，变化一并算进终点。
   const panelSlide = usePanelSlide([
@@ -54,5 +58,5 @@ export function useWorkspacePanes(
     },
   ]);
 
-  return { panes, panelSlide, setSidebarElement, restoreInspectorFocus };
+  return { panes, sheetWidth, panelSlide, setSidebarElement, restoreInspectorFocus };
 }

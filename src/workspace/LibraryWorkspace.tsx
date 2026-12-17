@@ -211,7 +211,7 @@ export function LibraryWorkspace({
   });
   const { selectionLibrary, selectedCards, inspected, panelIds, inspectorOpen, drag, toggleInspector, openSources } =
     inspector;
-  const { panes, panelSlide, setSidebarElement, restoreInspectorFocus } = useWorkspacePanes(
+  const { panes, sheetWidth, panelSlide, setSidebarElement, restoreInspectorFocus } = useWorkspacePanes(
     inspector,
     appBody,
     host,
@@ -311,7 +311,7 @@ export function LibraryWorkspace({
         <SheetDesk
           frame={{ hidden, "data-swap-under": swapUnder ?? undefined }}
           ref={setAppBody}
-          style={{ "--sidebar-width": `${panes.sidebar}px` } as CSSProperties}
+          style={{ "--sidebar-width": `${sheetWidth}px` } as CSSProperties}
         >
           {panes.floating && <div className="pane-scrim" aria-hidden="true" onClick={() => onPaneOpen(false)} />}
           <WorkspaceSidebar

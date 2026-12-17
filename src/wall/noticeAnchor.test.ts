@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { TaggingFeedbackProvider, type TaggingSlot } from "../tagging/TaggingFeedbackProvider";
 import { fakeBackend } from "../test/backend";
+import { resize } from "../test/platform";
 import { ToastProvider } from "../ui/Toast";
 import { cssRule } from "../ui/cssRule";
 import { noticeAnchor } from "./noticeAnchor";
@@ -124,6 +125,47 @@ describe("通知定位只归现在那一页（#175）", () => {
     act(() => view.rerender());
     expect(noticeOwner()).toBeUndefined();
     expect(bottom()).toBe("");
+    view.unmount();
+    host.remove();
+  });
+});
+
+describe("通知的根变量没变时不重写（Orca #193）", () => {
+  const root = document.documentElement;
+  const anchor = { right: 32, bottom: 80, maxWidth: 600 };
+  afterEach(() => {
+    releaseNotice("wall");
+    vi.restoreAllMocks();
+  });
+
+  it("和根上现在的值一样时不写；交还后再写照常写回", () => {
+    writeNotice("wall", anchor);
+    const set = vi.spyOn(root.style, "setProperty");
+    writeNotice("wall", anchor);
+    expect(set).not.toHaveBeenCalled();
+    writeNotice("wall", { ...anchor, right: 40 });
+    expect(set.mock.calls).toEqual([["--k-notice-right", "40px"]]);
+    releaseNotice("wall");
+    set.mockClear();
+    writeNotice("wall", anchor);
+    expect(set).toHaveBeenCalledTimes(3);
+    expect(root.style.getPropertyValue("--k-notice-bottom")).toBe("80px");
+  });
+
+  it("面板滑动中尺寸报告不断、停靠位置没变时，不再改根上的变量", () => {
+    fakeBackend.typed({ tagging_status: { state: "paused" } });
+    const host = document.createElement("div");
+    const corner = document.createElement("div");
+    host.append(corner);
+    document.body.append(host);
+    host.getBoundingClientRect = () => new DOMRect(0, 0, 900, 700);
+    const view = renderHook(() =>
+      useNoticeAnchor({ current: corner }, { rising: false, bar: false, viewer: false }, null),
+    );
+    expect(root.style.getPropertyValue("--k-notice-bottom")).not.toBe("");
+    const set = vi.spyOn(root.style, "setProperty");
+    for (let i = 0; i < 16; i++) resize(host);
+    expect(set).not.toHaveBeenCalled();
     view.unmount();
     host.remove();
   });

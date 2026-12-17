@@ -1,6 +1,6 @@
 // 面板开合（settle，侧栏与详情面板同一条路）：过渡一开始就按终点宽度重排，卡片按面板过渡的时长、缓动与起点滑过去；
 // 进行中容器逐帧变宽不再重排，结束时宽度与终点相符就不再排。
-import { afterEach, beforeEach, expect, it, type MockInstance, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { type FakeAnimation, resize as report, setMedia } from "../test/platform";
@@ -8,6 +8,13 @@ import { workspacePage } from "../test/workspacePage";
 import { Wall } from "./Wall";
 import type { PanelSlide } from "../shell/usePanelSlide";
 import { fakeBackend } from "../test/backend";
+import { flushSync } from "react-dom";
+
+// 数 ResizeObserver 回调里同步提交了几次：照常提交，只记次数。
+vi.mock("react-dom", async (original) => {
+  const actual = await original<typeof import("react-dom")>();
+  return { ...actual, flushSync: vi.fn(actual.flushSync) };
+});
 
 let width: number;
 let motions: { id: string; cancel: MockInstance; animation: FakeAnimation }[];
@@ -201,4 +208,78 @@ it("减弱动效：按终点宽度排，没有卡片动画", async () => {
   slide(expand);
   expect(placement()).not.toEqual(before);
   expect(motions).toEqual([]);
+});
+
+describe("面板滑动中不做白工（Orca #193）", () => {
+  const syncs = () => vi.mocked(flushSync).mock.calls.length;
+  const cards = () => [...document.querySelectorAll<HTMLElement>(".wall [data-wall-item]")];
+
+  it("开始滑时第二轮只量开始前量到的卡片，起的动画与原来一样", async () => {
+    const { slide } = await setup();
+    const mounted = cards().length;
+    // 开始前在视口里的卡片（jsdom 里墙占满 0–800）：只有它们有起点。
+    const visible = new Set(
+      cards().filter((node) => {
+        const rect = node.getBoundingClientRect();
+        return rect.bottom >= 0 && rect.top <= 800;
+      }),
+    );
+    const read = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    read.mockClear();
+    slide(expand);
+    const cardReads = read.mock.contexts.filter((node) => (node as HTMLElement).dataset.wallItem !== undefined);
+    // 开始前量一遍挂着的卡片；第二轮只量有起点的那些，挂着但在视口外的不再量。
+    expect(mounted).toBeGreaterThan(visible.size);
+    expect(cardReads.length).toBe(mounted + visible.size);
+    // 每张起了动画的卡片都在开始前量到的那些里，时长、缓动与起点照旧。
+    expect(motions.length).toBeGreaterThan(0);
+    for (const motion of motions) {
+      const node = document.querySelector<HTMLElement>(`.wall [data-id="${motion.id}"]`);
+      if (node?.dataset.wallItem === undefined) continue;
+      expect(visible.has(node)).toBe(true);
+      expect(motion.animation.effect.getTiming()).toMatchObject({ duration: 260, easing: expand.easing });
+      expect(motion.animation.startTime).toBe(1234);
+    }
+  });
+
+  it("滑动中墙只变宽（高度与滚动不变）的尺寸报告不同步提交；结束后按实际宽度校正", async () => {
+    const { wall, slide } = await setup();
+    slide(collapse);
+    // 按终点排好后锚点改了滚动位置；浏览器在下一次尺寸报告之前派发 scroll，jsdom 不派发，这里补上。
+    fireEvent.scroll(wall);
+    const settled = placement();
+    const before = syncs();
+    for (let i = 1; i <= 32; i++) resize(1000 + i * 5);
+    expect(syncs()).toBe(before);
+    expect(placement()).toEqual(settled);
+    // 停在 1160、不是终点 1256：结束时按实际宽度再排。
+    slide(null);
+    expect(placement()).not.toEqual(settled);
+  });
+
+  it("滑动中高度变了照样同步提交（要补挂卡片）", async () => {
+    const { slide } = await setup();
+    slide(collapse);
+    const before = syncs();
+    let height = 800;
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => height });
+    height = 900;
+    resize(1100);
+    expect(syncs()).toBe(before + 1);
+  });
+
+  it("不在滑动、或在拖动面板边缘（holdReflow）时，每次尺寸报告都同步提交", async () => {
+    const { slide } = await setup();
+    let before = syncs();
+    for (const next of [980, 960]) resize(next);
+    expect(syncs()).toBe(before + 2);
+    slide(null, true);
+    before = syncs();
+    for (const next of [940, 920]) resize(next);
+    expect(syncs()).toBe(before + 2);
+    slide(expand, true);
+    before = syncs();
+    for (const next of [900, 880]) resize(next);
+    expect(syncs()).toBe(before + 2);
+  });
 });

@@ -50,12 +50,18 @@ export function WallFloats({
   const [rising, setRising] = useState(false);
   const { needsAction } = useTaggingButtonShown();
   useLayoutEffect(() => {
-    const host = corner.current?.parentElement;
-    if (!host) return;
+    const own = corner.current;
+    const host = own?.parentElement;
+    if (!own || !host) return;
+    // 先读后写；和上一次量到的一样时不排更新（面板滑动中这里每帧都会被叫到）。
+    let last: { width: number; right: number } | null = null;
     const measure = () => {
-      setWallWidth(host.clientWidth);
+      const width = host.clientWidth;
       // 右边距随容器查询变化（窄时 16 px）。
-      if (corner.current) setCornerRight(parseFloat(getComputedStyle(corner.current).right) || 0);
+      const right = parseFloat(getComputedStyle(own).right) || 0;
+      if (last?.width !== width) setWallWidth(width);
+      if (last?.right !== right) setCornerRight(right);
+      last = { width, right };
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -162,14 +168,18 @@ export function releaseNotice(owner: string) {
   for (const name of NOTICE_VARS) root.style.removeProperty(name);
 }
 
-/** 写通知的根变量；别的页拥有定位时不写。 */
+/**
+ * 写通知的根变量；别的页拥有定位时不写。根元素上的自定义属性一变，整页都要重算样式，
+ * 所以和根上现在的值一样时不写（比的是根上的值，不是上次写的：交还或别的页会改掉它们）。
+ */
 export function writeNotice(owner: string, anchor: { right: number; bottom: number; maxWidth: number }) {
   const now = noticeOwner();
   if (now !== undefined && now !== owner) return;
   const root = document.documentElement.style;
-  root.setProperty("--k-notice-right", `${anchor.right}px`);
-  root.setProperty("--k-notice-bottom", `${anchor.bottom}px`);
-  root.setProperty("--k-notice-max", `${anchor.maxWidth}px`);
+  const values = [`${anchor.right}px`, `${anchor.bottom}px`, `${anchor.maxWidth}px`];
+  NOTICE_VARS.forEach((name, i) => {
+    if (root.getPropertyValue(name) !== values[i]) root.setProperty(name, values[i]);
+  });
 }
 
 /** 图片墙右下角之外，还要算进底排的浮动件：单独升起的打标圆钮、多选悬浮栏、查看器工具条。 */

@@ -22,6 +22,12 @@ const occupied = (element: HTMLElement) => {
   );
 };
 
+/** 面板脱离并排（浮在墙上，或浮起的侧栏收回、还在退场）：不管终点怎么算，都不占墙的宽度。 */
+const outOfFlow = (element: HTMLElement) => {
+  const position = getComputedStyle(element).position;
+  return position === "absolute" || position === "fixed";
+};
+
 const widthTransition = (element: HTMLElement) =>
   element.getAnimations().find((a) => (a as CSSTransition).transitionProperty === "width");
 
@@ -36,7 +42,7 @@ const widthTransition = (element: HTMLElement) =>
 export function usePanelSlide(panels: readonly SlidingPanel[]): PanelSlide | null {
   /** 监听只在面板元素换了时重装，量的时候读这次渲染的面板（各自的终点宽度）。 */
   const slideFor = useEffectEvent((element: HTMLElement): PanelSlide | null => {
-    if (panels.find((panel) => panel.element === element)?.finalWidth === null) return null;
+    if (panels.find((panel) => panel.element === element)?.finalWidth === null || outOfFlow(element)) return null;
     const transition = widthTransition(element);
     const timing = transition?.effect?.getTiming();
     // 事件到达前宽度过渡可能已经取消。样式里列着所有属性的曲线，不能拿来当一条动画用。
@@ -44,7 +50,7 @@ export function usePanelSlide(panels: readonly SlidingPanel[]): PanelSlide | nul
     return {
       by: panels.reduce(
         (sum, { element: panel, finalWidth }) =>
-          panel && finalWidth !== null ? sum + occupied(panel) - finalWidth : sum,
+          panel && finalWidth !== null && !outOfFlow(panel) ? sum + occupied(panel) - finalWidth : sum,
         0,
       ),
       duration: timing.duration,
