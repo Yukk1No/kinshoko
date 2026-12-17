@@ -8,6 +8,7 @@ import { SaveDestinationProvider } from "../library/SaveDestination";
 import { fakeBackend } from "../test/backend";
 import { forgetPageSizes } from "./pageSizes";
 import { PixivHome } from "./PixivHome";
+import { PixivWall } from "./PixivWall";
 import { card, prepare, received, selectedPages, type StoredPages, work } from "./PixivCollect.fixtures";
 import { findViewer, viewer, viewerImage, viewerTitle } from "./PixivViewer.fixtures";
 
@@ -115,6 +116,81 @@ async function openTrayOf5() {
 }
 
 describe("订阅墙上的一摞与托盘", () => {
+  it("等尺寸时同一作品换了预览，旧结果不能打开新摞；改名不打断测量", async () => {
+    const wall = (item: PixivWork) => <PixivWall safe={false} sections={[{ key: "artist", works: [item] }]} />;
+    const view = render(wall(works[2]));
+    fireEvent.click(screen.getByRole("button", { name: "2 页" }));
+    const old = loads.shift()!;
+    const changed = work("6", { pages: pages("60", 2) });
+    view.rerender(wall(changed));
+    await act(async () => old.done({ width: 100, height: 300 }));
+    expect(tray()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "2 页" }));
+    expect(loads.map((load) => load.src)).toEqual([expect.stringContaining("60_p1.jpg")]);
+    view.rerender(wall({ ...changed, title: "改名" }));
+    finishLoads();
+    await screen.findByRole("option", { name: "改名，第 2 页" });
+    expect(document.activeElement).toBe(card("改名，第 1 页"));
+  });
+
+  it.each(["离开结果", "卸载"])("读尺寸时%s又回来，旧请求不再展开，重新点仍能用量好的尺寸", async (how) => {
+    const wall = (items: PixivWork[]) => <PixivWall safe={false} sections={[{ key: "artist", works: items }]} />;
+    const view = render(wall(works));
+    fireEvent.click(screen.getByRole("button", { name: "2 页" }));
+    if (how === "卸载") {
+      view.unmount();
+      render(wall(works));
+    } else {
+      view.rerender(wall([]));
+      view.rerender(wall(works));
+    }
+    await act(async () => finishLoads());
+    expect(tray()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "2 页" }));
+    expect(loads).toHaveLength(0);
+    expect(tray()).not.toBeNull();
+  });
+
+  it("托盘里换了预览，仍显示当前页，关上再开才重新量；页数变了就收起", async () => {
+    const wall = (item: PixivWork) => <PixivWall safe={false} sections={[{ key: "artist", works: [item] }]} />;
+    const view = render(wall(works[2]));
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "2 页" }));
+    open();
+    finishLoads();
+    const first = await screen.findByRole("option", { name: "作品6，第 1 页" });
+    view.rerender(wall(work("6", { pages: pages("61", 2) })));
+    expect(card("作品6，第 2 页").querySelector("img")?.getAttribute("src")).toContain("61_p1.jpg");
+    expect(document.activeElement).toBe(first);
+    expect(loads).toHaveLength(0);
+    fireEvent.keyDown(first, { key: "Escape" });
+    open();
+    expect(loads).toHaveLength(1);
+    finishLoads();
+    await screen.findByRole("option", { name: "作品6，第 2 页" });
+    view.rerender(wall(work("6", { pages: pages("6", 3) })));
+    expect(tray()).toBeNull();
+  });
+
+  it("新作里开过三页的作品，在推荐里变成两页仍能展开", async () => {
+    fake.on("subscription_browse", ({ feed }) => {
+      const count = (feed as { kind: string }).kind === "following" ? 3 : 2;
+      return { works: [work("100005", { pages: pages("100005", count) })], next: null };
+    });
+    renderHome();
+    fireEvent.click(await screen.findByRole("button", { name: "3 页" }));
+    expect(loads).toHaveLength(2);
+    finishLoads();
+    await screen.findByRole("option", { name: "作品100005，第 3 页" });
+
+    const places = screen.getByRole("toolbar", { name: "订阅去处" });
+    fireEvent.click(within(places).getByRole("button", { name: "推荐" }));
+    fireEvent.click(await screen.findByRole("button", { name: "2 页" }));
+    expect.soft(loads).toHaveLength(1);
+    finishLoads();
+    await screen.findByRole("option", { name: "作品100005，第 2 页" });
+    expect(screen.queryByRole("option", { name: "作品100005，第 3 页" })).toBeNull();
+  });
+
   it("多页作品叠成一摞，单页作品与动图不叠", async () => {
     renderHome();
     const stack = await screen.findByRole("option", { name: "作品5，画师" });
