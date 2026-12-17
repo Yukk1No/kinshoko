@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogShell } from "../ui/DialogShell";
 import { CheckItem, CheckList } from "../ui/Checkbox";
@@ -8,6 +8,7 @@ import {
   cancelSharePackage,
   exportSharePackage,
   onSharePackageProgress,
+  type SharePackageProgressEvent,
   pickShareExportPath,
   shareExportPreview,
 } from "../ipc/sharePackage";
@@ -37,6 +38,7 @@ export function ShareExportDialog({
   const [error, setError] = useState<string | null>(null);
   const [operation, setOperation] = useState<string | null>(null);
   const [progress, setProgress] = useState<ShareProgress | null>(null);
+  const listening = useRef<((event: SharePackageProgressEvent) => void) | null>(null);
   const busy = operation !== null;
 
   useEffect(() => {
@@ -56,13 +58,17 @@ export function ShareExportDialog({
 
   useEffect(() => {
     if (!operation) return;
-    let stop: (() => void) | undefined;
-    void onSharePackageProgress((event) => {
-      if (event.operationId === operation && event.action === "export") setProgress(event.progress);
-    }).then((unlisten) => {
-      stop = unlisten;
-    });
-    return () => stop?.();
+    const show = (event: SharePackageProgressEvent) => {
+      if (listening.current === show && event.operationId === operation && event.action === "export")
+        setProgress(event.progress);
+    };
+    listening.current = show;
+    const registered = onSharePackageProgress(show).catch(() => null);
+    return () => {
+      // 先让已排队的回调失效，注册完成后再退订。监听失败不影响导出结果。
+      listening.current = null;
+      void registered.then((unlisten) => unlisten?.()).catch(() => {});
+    };
   }, [operation]);
 
   const start = async () => {
