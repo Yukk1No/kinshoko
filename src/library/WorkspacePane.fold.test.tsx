@@ -1,3 +1,4 @@
+import { mixFolders, ancestors } from "./smartFolderTree";
 // 子文件夹的折起（#608）：点有子文件夹的文件夹图标折起或展开，不选中这一行；← 折起、→ 展开；每个图库各记一份。
 import { afterEach, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, within } from "@testing-library/react";
@@ -70,4 +71,23 @@ it("折起时子文件夹那一块先留着放收起动画（不可操作），�
   });
   expect(parentItem().querySelector(":scope > ul")).toBeNull();
   vi.useRealTimers();
+});
+
+it("普通行在前，智能行按各自父级排序，分支只含祖先", () => {
+  const smart = (id: string, ord: number, folderId: string | null, parentId: string | null = null) => ({
+    id,
+    name: id,
+    ord,
+    folderId,
+    parentId,
+  });
+  const { forest, parents } = mixFolders(
+    [{ id: "p", name: "p", count: 0, children: [{ id: "c", name: "c", count: 0, children: [] }] }],
+    [smart("b", 2, "p"), smart("a", 1, "p"), smart("d", 0, null, "a"), smart("top", 0, null)],
+  );
+  expect(forest.map((n) => n.id)).toEqual(["p", "top"]);
+  expect(forest[0].children.map((n) => n.id)).toEqual(["c", "a", "b"]);
+  expect(forest[0].children[1].children[0].id).toBe("d");
+  expect(ancestors(parents, "d")).toEqual(new Set(["a", "p"]));
+  expect(ancestors(parents, "c")).toEqual(new Set(["p"]));
 });

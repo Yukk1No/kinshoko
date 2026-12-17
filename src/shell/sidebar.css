@@ -172,6 +172,7 @@
 /* three bands: fixed top, scrolling libraries, fixed foot */
 
 .side-bands {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -179,6 +180,27 @@
   padding: 0;
   margin: 0;
   border: 0;
+}
+
+.side-bands[data-sliding] :is(.k-row, .lib-head-name):is([aria-current="page"], [aria-current="true"])::after {
+  content: none;
+}
+
+.side-bands[data-sliding]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.side-bands[data-sliding]:has([data-editing][aria-current])::after {
+  background: repeating-linear-gradient(to bottom, var(--accent) 0 2px, transparent 2px 4px);
 }
 
 /* 左栏的间距只有三个值（#608）：同一组里的行之间 0，组与组之间 8 + 分界线 + 8，栏的四边 8。 */

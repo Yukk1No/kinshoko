@@ -24,7 +24,7 @@ import { moveAndSettle, placesNow } from "./folderDragMotion";
 import { keyMove, LAST, locate, placeAfter, type FolderMove, type MixedNode } from "./folderMove";
 import { FolderRow } from "./FolderRow";
 import { SidebarNameInput } from "./SidebarNameInput";
-import { branchIds, useSmartFolderTree, useSmartRows } from "./smartFolderTree";
+import { ancestors, branchIds, useSmartFolderTree, useSmartRows } from "./smartFolderTree";
 import { SmartFolderRow } from "./SmartFolderRow";
 import { keymapRegistry } from "../keymap/registry";
 
@@ -63,9 +63,6 @@ export function droppedImages(e: DragEvent, libraryId: string): string[] {
     ? ((JSON.parse(sources) as Record<string, string[] | undefined>)[libraryId] ?? [])
     : (JSON.parse(e.dataTransfer.getData(DRAG_IMAGES) || "[]") as string[]);
 }
-
-const inTree = (nodes: FolderNode[], id: string | null | undefined): boolean =>
-  nodes.some((node) => node.id === id || inTree(node.children, id));
 
 /** 图片墙上的图拖过来（文件夹自己的拖动用指针事件，见 folderDrag.ts）。 */
 export const acceptsDrag = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_IMAGES) || acceptsFrozen(e);
@@ -118,6 +115,7 @@ export function SidebarPane({
   }, []);
   const stillAtAll = () => mounted.current && here.current;
   const smart = useSmartFolderTree({
+    ordinary: directory.folders,
     libraryId,
     current: currentSmart,
     onLeave: () => onScope({ kind: "all" }),
@@ -128,12 +126,19 @@ export function SidebarPane({
       if (folded.has(id)) toggleFold(id);
     },
   });
-  const forest = smart.forest(directory.folders);
+  const { forest, parents } = smart;
 
   const run = (p: Promise<unknown>) => p.catch((e) => onError(e));
 
   /** 新文件夹放在哪里：右键的那个文件夹，或图库标题菜单给出的位置；undefined 为没有在新建。 */
   const newParent = creatingUnder ?? (creating ? parentForNew : undefined);
+  const reveal = new Set<string>();
+  for (const id of [newParent, smart.draftAt, smart.reveal]) {
+    if (id != null) {
+      reveal.add(id);
+      for (const parent of ancestors(parents, id)) reveal.add(parent);
+    }
+  }
   const created = (name: string | null) => {
     const parent = newParent ?? null;
     setCreatingUnder(null);
@@ -246,14 +251,11 @@ export function SidebarPane({
   const current = (target: BrowseScope) =>
     scopeSelected && smart.held === undefined && same(scope, target) ? ("page" as const) : undefined;
   /** 选中的文件夹在这一支里（不含它自己）：沿路的文件夹图标带一点强调色，折起时也一样。 */
-  const isCurrent = (node: MixedNode) =>
+  const selected =
     smart.held !== undefined
-      ? node.id === smart.held
-      : node.smart
-        ? node.id === currentSmart
-        : current({ kind: "folder", id: node.id }) !== undefined;
-  const holdsCurrent = (node: MixedNode): boolean =>
-    node.children.some((child) => isCurrent(child) || holdsCurrent(child));
+      ? smart.held
+      : (currentSmart ?? (scopeSelected && (scope.kind === "folder" || scope.kind === "folderTree") ? scope.id : null));
+  const branch = ancestors(parents, selected);
 
   // Rows join one fluid-hover list in visible (pre-order) order.
   let row = 0;
@@ -282,10 +284,7 @@ export function SidebarPane({
             </>
           ) : null;
         // 要在这一支里新建文件夹时，沿路折起的先展开，名字输入框才看得见。
-        const fold =
-          parent &&
-          folded.has(node.id) &&
-          !(inTree([node], newParent) || inTree([node], smart.draftAt) || inTree([node], smart.reveal));
+        const fold = parent && folded.has(node.id) && !reveal.has(node.id);
         return (
           <li
             key={node.id}
@@ -295,7 +294,7 @@ export function SidebarPane({
             aria-expanded={parent ? !fold : undefined}
             data-parent={parent || undefined}
             data-folded={fold || undefined}
-            data-branch={holdsCurrent(node) || undefined}
+            data-branch={branch.has(node.id) || undefined}
           >
             {renaming === node.id ? (
               <SidebarNameInput
@@ -317,7 +316,7 @@ export function SidebarPane({
                 parentId={parentId}
                 parent={parent}
                 fold={fold}
-                current={isCurrent(node)}
+                current={node.id === selected}
                 onFold={() => toggleFold(node.id)}
                 onRename={() => setRenaming(node.id)}
                 onPointerDown={(e) => {
@@ -401,8 +400,8 @@ export function SidebarPane({
         <div role="tree" aria-label={t("folders.tree")} className="sidebar-folders">
           {tree(forest)}
           {/* 放在顶层，或要放进的文件夹已不在树里时放在最后。 */}
-          {newParent !== undefined && (newParent === null || !inTree(directory.folders, newParent)) && newInput}
-          {smart.draftAt !== undefined && !inTree(forest, smart.draftAt) && smart.newInput}
+          {newParent !== undefined && (newParent === null || !parents.has(newParent)) && newInput}
+          {smart.draftAt !== undefined && (smart.draftAt === null || !parents.has(smart.draftAt)) && smart.newInput}
         </div>
       </FluidList>
       <div className="sr-only" role="status">

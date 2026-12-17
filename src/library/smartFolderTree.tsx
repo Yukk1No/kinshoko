@@ -1,6 +1,6 @@
 // 侧栏里的智能文件夹（docs/design/smart-folders.md 第 5 节，#1184）：与普通文件夹同一棵树，每一层普通文件夹在前、智能文件夹在后。
 // 这里读智能文件夹、张数与 Eagle 报告，画智能文件夹的一行，处理改名、挪动、删除；树怎么排、怎么拖在 SidebarPane 与 folderDrag。
-import { use, useEffect, useRef, type KeyboardEvent } from "react";
+import { use, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { FolderNode } from "../bindings/FolderNode";
 import type { SmartFolder } from "../bindings/SmartFolder";
@@ -27,6 +27,44 @@ import { moveAndSettle, placesNow } from "./folderDragMotion";
 import { useMoveCount } from "./smartFolderMoveCount";
 import { LAST, locate, placeAfter, smartKeyMove, type FolderMove, type MixedNode } from "./folderMove";
 
+type Entry = Pick<SmartFolder, "id" | "name" | "parentId" | "folderId" | "ord">;
+
+export function mixFolders<T extends Entry>(ordinary: FolderNode[], folders: readonly T[]) {
+  const byId = new Map<string, T>();
+  const buckets = new Map<string | null, T[]>();
+  const parents = new Map<string, string | null>();
+  for (const folder of folders) {
+    byId.set(folder.id, folder);
+    const parent = folder.parentId ?? folder.folderId;
+    const bucket = buckets.get(parent) ?? [];
+    bucket.push(folder);
+    buckets.set(parent, bucket);
+  }
+  for (const bucket of buckets.values()) bucket.sort((a, b) => a.ord - b.ord);
+  const mix = (nodes: FolderNode[], parent: string | null): MixedNode[] => {
+    const result: MixedNode[] = nodes.map((node) => {
+      parents.set(node.id, parent);
+      return { ...node, smart: false, children: mix(node.children, node.id) };
+    });
+    for (const { id, name } of buckets.get(parent) ?? []) {
+      parents.set(id, parent);
+      result.push({ id, name, count: 0, smart: true, children: mix([], id) });
+    }
+    return result;
+  };
+  return { forest: mix(ordinary, null), parents, buckets, byId };
+}
+
+export function ancestors(parents: ReadonlyMap<string, string | null>, id: string | null | undefined) {
+  const result = new Set<string>();
+  let parent = id == null ? null : parents.get(id);
+  while (parent != null) {
+    result.add(parent);
+    parent = parents.get(parent);
+  }
+  return result;
+}
+
 /** 一支里所有的 id（含它自己）。 */
 export const branchIds = (node: MixedNode): string[] => [node.id, ...node.children.flatMap(branchIds)];
 
@@ -35,6 +73,7 @@ export const branchIds = (node: MixedNode): string[] => [node.id, ...node.childr
  * `announce` 是挪完读给读屏用户的那一句；`unfold` 展开挪进去的那一行。
  */
 export function useSmartFolderTree({
+  ordinary,
   libraryId,
   current,
   onLeave,
@@ -43,6 +82,7 @@ export function useSmartFolderTree({
   announce,
   unfold,
 }: {
+  ordinary: FolderNode[];
   libraryId: string;
   /** 正在看这个图库里的哪个智能文件夹。 */
   current: string | null;
@@ -68,17 +108,13 @@ export function useSmartFolderTree({
   const eagle = useBackendMirror(eagleSmartFolderReportsMirror, libraryId, on);
   useMirrorErrorReport(list.error, onError);
   useMirrorErrorReport(counts.error, onError, isLensChanged);
-  const folders = on ? (list.value ?? []) : [];
-  const byId = new Map(folders.map((f) => [f.id, f]));
+  const { forest, parents, buckets, byId } = useMemo(
+    () => mixFolders(ordinary, on ? (list.value ?? []) : []),
+    [ordinary, on, list.value],
+  );
   const countOf = new Map(counts.value?.map((c) => [c.id, c.count]));
   const incomplete = new Set(eagle.value?.filter(isIncomplete).map((r) => r.smartFolderId));
   const deletedInEagle = new Set(eagle.value?.filter((r) => r.sourceDeleted).map((r) => r.smartFolderId));
-
-  const under = (parent: string | null, folder: string | null): MixedNode[] =>
-    folders
-      .filter((f) => f.parentId === parent && (parent !== null || f.folderId === folder))
-      .sort((a, b) => a.ord - b.ord)
-      .map((f) => ({ id: f.id, name: f.name, count: 0, smart: true, children: under(f.id, null) }));
 
   const draft = actions?.draft?.libraryId === libraryId ? actions.draft : null;
   const composing = actions?.composing?.libraryId === libraryId ? actions.composing : null;
@@ -137,7 +173,7 @@ export function useSmartFolderTree({
     const home = folder && {
       parent: folder.parentId,
       folderId: folder.parentId ? null : folder.folderId,
-      position: under(folder.parentId, folder.parentId ? null : folder.folderId).findIndex((n) => n.id === id),
+      position: (buckets.get(folder.parentId ?? folder.folderId) ?? []).indexOf(folder),
     };
     return moveSmartFolder(libraryId, id, intoSmart ? to.parent : null, to.position, intoSmart ? null : to.parent).then(
       () => {
@@ -181,13 +217,9 @@ export function useSmartFolderTree({
     });
   };
 
-  // 普通文件夹后面接这一层的智能文件夹；智能文件夹下面只有智能文件夹。
-  const mix = (nodes: FolderNode[]): MixedNode[] =>
-    nodes.map((node) => ({ ...node, smart: false, children: [...mix(node.children), ...under(null, node.id)] }));
-
   return {
-    /** 普通文件夹树接上智能文件夹，成为侧栏里的那一棵。 */
-    forest: (folderTree: FolderNode[]): MixedNode[] => [...mix(folderTree), ...under(null, null)],
+    forest,
+    parents,
     libraryId,
     /** 这一页查询用的安全模式视角：悬停看条件时按它解析。 */
     safe: actions?.safe ?? true,
