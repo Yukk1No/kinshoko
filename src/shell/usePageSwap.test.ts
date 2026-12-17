@@ -29,6 +29,21 @@ function track(initial: boolean) {
 }
 
 describe("图片页与订阅页之间的过渡（上下翻）", () => {
+  it("生产样式的秒值与毫秒值同长，反向后重新等完 Dock", () => {
+    vi.useFakeTimers();
+    document.documentElement.style.setProperty("--t-fast", ".12s");
+    document.documentElement.style.setProperty("--t-slow", ".26s");
+    const { result, rerender } = track(false);
+    rerender({ shown: true });
+    act(() => vi.advanceTimersByTime(100));
+    expect(result.current.phase).toBe("in");
+    rerender({ shown: false });
+    act(() => vi.advanceTimersByTime(379));
+    expect(result.current.subscriptionsLeaving).toBe(true);
+    act(() => vi.advanceTimersByTime(1));
+    expect(result.current.phase).toBeNull();
+  });
+
   it("去订阅页：换页的那次渲染就在过渡里，图片页往上让、订阅页从下面翻上来，过渡完就结束", () => {
     vi.useFakeTimers();
     const { result, rerender, renders } = track(false);
@@ -69,6 +84,12 @@ describe("图片页与订阅页之间的过渡（上下翻）", () => {
 
   it("过渡时长按动效令牌算：翻页 --t-slow，加上 Dock 晚的一拍 --t-fast", () => {
     expect(pageSwapMs()).toBe(380);
+  });
+
+  it.each(["", "0s", "0ms", "NaN", "Infinity"])("无有效慢速时长（%s）时只等 Dock", (slow) => {
+    document.documentElement.style.setProperty("--t-slow", slow);
+    document.documentElement.style.setProperty("--t-fast", "  .12s  ");
+    expect(pageSwapMs()).toBe(120);
   });
 
   it("减弱动效时直接换", () => {

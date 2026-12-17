@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { tokenMs } from "../ui/motion";
 import { useReducedMotion } from "../ui/reducedMotion";
 
 export type PageSwapPhase = "in" | "out";
@@ -9,8 +10,7 @@ export type PageSwapPhase = "in" | "out";
  */
 export function pageSwapMs() {
   const style = getComputedStyle(document.documentElement);
-  const ms = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
-  return ms("--t-slow") + ms("--t-fast");
+  return tokenMs("--t-slow", style) + tokenMs("--t-fast", style);
 }
 
 /**
