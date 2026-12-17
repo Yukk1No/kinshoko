@@ -63,10 +63,12 @@ export function ShareExportDialog({
         setProgress(event.progress);
     };
     listening.current = show;
+    // 忽略失败：进度监听注册失败只影响进度显示，导出仍会继续。
     const registered = onSharePackageProgress(show).catch(() => null);
     return () => {
-      // 先让已排队的回调失效，注册完成后再退订。监听失败不影响导出结果。
+      // 先让已排队的回调失效，注册完成后再退订。
       listening.current = null;
+      // 忽略失败：旧回调已失效，退订失败不影响导出结果。
       void registered.then((unlisten) => unlisten?.()).catch(() => {});
     };
   }, [operation]);
