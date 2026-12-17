@@ -188,6 +188,7 @@ export function wallCardNode({
       <div
         className={`card${stack ? " is-stack" : ""}${trayPage ? " is-tray-page" : ""}${landing ? " is-arriving" : ""}`}
         data-id={card.id}
+        data-keep-focus-on-undo=""
         {...coreItemProps}
         aria-selected={selected.has(card.id)}
         role="option"

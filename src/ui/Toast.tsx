@@ -209,7 +209,18 @@ function Stack() {
           {toast.actionProps &&
             (toast.data?.undo ? (
               <Tip label={t("toast.undo")} side="top">
-                <Toast.Action className="k-toast-action is-icon" aria-label={t("toast.undo")} data-kubai-trigger />
+                <Toast.Action
+                  className="k-toast-action is-icon"
+                  aria-label={t("toast.undo")}
+                  data-kubai-trigger
+                  onMouseDown={(event) => {
+                    if (event.button !== 0 || !document.hasFocus()) return;
+                    const active = document.activeElement;
+                    if (active instanceof HTMLElement && active.hasAttribute("data-keep-focus-on-undo")) {
+                      event.preventDefault();
+                    }
+                  }}
+                />
               </Tip>
             ) : (
               <Toast.Action className="k-toast-action" />
