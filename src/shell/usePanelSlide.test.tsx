@@ -180,3 +180,15 @@ it("面板两侧的桌面空隙算进它占的宽度（#608）：纸 312 + 左�
   run(section);
   expect(seen).toMatchObject({ by: 320 });
 });
+
+it("浮起的侧栏收回时还在退场（仍脱流）：即使终点按并排算，它的宽度也不算进墙宽（Orca #193）", () => {
+  widths(248, 0);
+  const { container } = render(<Both sidebar={0} inspector={320} />);
+  const aside = container.querySelector("aside")!;
+  aside.style.position = "absolute";
+  run(aside);
+  expect(seen).toBeNull();
+  // 同一时刻详情面板也开合：只算详情面板自己的变化量，不把退场中浮栏的 248 算进去。
+  run(container.querySelector("section")!);
+  expect(seen).toMatchObject({ by: -320 });
+});

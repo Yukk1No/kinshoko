@@ -93,6 +93,9 @@ export function useWallReflow({
   holdingRef.current = holdReflow || !!settle;
   const holdReflowOnlyRef = useRef(holdReflow);
   holdReflowOnlyRef.current = holdReflow;
+  /** 面板滑动中（不是拖动面板边缘）：墙已按终点宽度排好，中途只变宽的尺寸报告没有要同步的。 */
+  const slidingRef = useRef(false);
+  slidingRef.current = !!settle && !holdReflow;
 
   useEffect(() => {
     const reflow = reflowRef.current;
@@ -173,7 +176,18 @@ export function useWallReflow({
     };
     syncWidthRef.current = sync;
     sync();
-    const ro = new ResizeObserver(() => flushSync(sync));
+    // 面板滑动的每一帧都报一次尺寸：高度没变、滚动也已同步过（onScroll 与 sync 都记在 viewportRef）时，
+    // sync 既不重排（宽度被 settle 压着）也不改挂载窗口，跳过这次同步提交。高度或滚动变了照常同步；
+    // 结束时由 still 那一步按实际宽度校正。高度只比上一次报告时的值，不碰 layoutWidth 与 viewportHeightRef：
+    // 它们在压着时故意不跟，结束校正靠它们。
+    let seenHeight = el.clientHeight;
+    const ro = new ResizeObserver(() => {
+      const height = el.clientHeight;
+      const widthOnly = height === seenHeight && el.scrollTop === viewportRef.current.scrollTop;
+      seenHeight = height;
+      if (widthOnly && slidingRef.current) return;
+      flushSync(sync);
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, [scrollerRef, reflowRef, viewportRef, prepareReflow, syncMount]);
@@ -314,6 +328,8 @@ export function useWallReflow({
         el.querySelectorAll<HTMLElement>("[data-wall-item]").forEach((node) => {
           const id = node.dataset.wallItem;
           if (!id) return;
+          // 没有起点的卡片（开始前不在视口里，又没有旧排版可推）不起动画，不必再量一次。
+          if (!fromBoxes && !from.has(id)) return;
           const next = node.getBoundingClientRect();
           const old = from.get(id) ?? derive(id, next);
           if (old) targets.push({ id, node, old, next });

@@ -56,7 +56,6 @@ export function WorkspaceSidebar({
   smartFolders?: SmartFolderActions | null;
 }) {
   useFloatEscape(!!floating, onPaneToggle);
-  const libInPane = paneOpen && section === "browse";
   const { t } = useTranslation("workspace");
   const sectionName = section === "groups" ? t("pane.groups") : t("pane.captures");
   return (
@@ -69,7 +68,8 @@ export function WorkspaceSidebar({
     >
       <header className="pane-head" data-tauri-drag-region>
         {section === "browse" ? (
-          <div className="pane-library">{libInPane && libraryControls}</div>
+          // 收起时图库控件留着，随纸一起裁走（收起的侧栏不可操作，顶栏也不另放一套）。
+          <div className="pane-library">{libraryControls}</div>
         ) : (
           <h1 className="k-title">{sectionName}</h1>
         )}

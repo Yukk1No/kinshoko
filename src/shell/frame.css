@@ -52,7 +52,8 @@
   container: main / inline-size;
 }
 /* 左边那张纸：256 = 纸 + 右边 8 px 桌面（#608）。宽度由工作区算好写在 .app-body 的 --sidebar-width 上，
-   平时 256，窄时按余量与详情面板一起让到 200；还没有图库时没有这个变量，取 256。 */
+   平时 256，窄时按余量与详情面板一起让到 200；收起时留着收起前的宽度，纸自己由 .sidebar-slot[data-collapsed] 收到 0
+   （src/workspace/useWorkspacePanes.ts）。还没有图库时没有这个变量，取 256。 */
 .side-sheet {
   width: calc(var(--sidebar-width, 256px) - var(--sheet-gap));
   flex: none;
@@ -63,7 +64,7 @@
 .side-sheet[hidden] {
   display: none;
 }
-/* 里面的标题行与面板按纸宽写死：侧栏收起时纸变窄，内容不跟着重排，只被裁掉。
+/* 里面的标题行与面板按纸宽写死：侧栏收起时纸变窄，内容（连同标题行里的图库控件与收起按钮）不跟着重排，只被裁掉。
    参考组与截图面板还占满余下的高度，底部的操作（如“导入参考组包”）沉到纸底。 */
 .side-sheet .pane-head,
 .side-sheet .pane-body {
