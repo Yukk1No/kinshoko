@@ -84,6 +84,13 @@ function setup() {
   const select = (id: number, remove = false) => view.rerender(<Pane id={id} remove={remove} />);
   return { root, rect, select };
 }
+it("生产样式将短条时长压缩为 .36s 时仍滑动 360 毫秒", () => {
+  const { root, select } = setup();
+  root.style.setProperty("--t-indicator", ".36s");
+  select(2);
+  expect(animations(root)[0].effect.getTiming().duration).toBe(360);
+});
+
 it.each([false, true])("滚动 60px 后从当前位置滑动，旧行移除 %s", (remove) => {
   const { root, select } = setup();
   root.firstElementChild!.scrollTop = 60;

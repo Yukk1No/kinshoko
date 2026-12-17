@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
+import { tokenMs } from "../ui/motion";
 import { reducedNow } from "../ui/reducedMotion";
 
 // 参考组切换列表上桌面上那组标 `aria-current="true"`（它是“当前的一项”，不是页面），其余选中行标 `"page"`。
@@ -84,7 +85,7 @@ export function useIndicatorSlide(nav: RefObject<HTMLElement | null>) {
         ? anchor(was.row, base)
         : { x: was.x, y: was.y + was.scrollTop - (was.scroll?.scrollTop ?? 0) });
     const style = getComputedStyle(root);
-    const duration = Number.parseFloat(style.getPropertyValue("--t-indicator"));
+    const duration = tokenMs("--t-indicator", style);
     if (!(duration > 0)) return;
     root.dataset.sliding = "";
     const animation = root.animate([frame(from), frame(to)], {
