@@ -7,6 +7,9 @@
 //! - 原文与外部名称写法相同时（如 `blue eyes` 对 `blue_eyes`）它只是不分语言的标签别名，
 //!   不作为来源名称保存。
 
+use std::collections::HashSet;
+use std::sync::OnceLock;
+
 use rusqlite::{Connection, Transaction, params};
 
 use super::Error;
@@ -37,8 +40,67 @@ fn is_latin(c: char) -> bool {
         || matches!(c, '\u{00C0}'..='\u{024F}' | '\u{1E00}'..='\u{1EFF}' | '\u{FF21}'..='\u{FF3A}' | '\u{FF41}'..='\u{FF5A}')
 }
 
-/// 按文字判断来源名称的语言：含假名为 `ja`；含谚文为 `ko`；只有汉字时，界面语言是中文或日文
-/// 就取界面语言，否则为 `zh-CN`；只有拉丁字母、数字与符号为 `en`；混排或其他为 [`UND`]。
+/// 简体中文不用的汉字字形（`data/han-forms.txt`，由 `tools/han-forms` 从 OpenCC 生成）。
+struct HanForms {
+    /// 繁体字形，日文也可能这样写，例如“鳴”“貧”“髮”。
+    traditional: HashSet<char>,
+    /// 日文新字体，例如“髪”“絵”“氷”。
+    japanese: HashSet<char>,
+}
+
+fn han_forms() -> &'static HanForms {
+    static FORMS: OnceLock<HanForms> = OnceLock::new();
+    FORMS.get_or_init(|| {
+        let mut lines = include_str!("../../data/han-forms.txt").lines();
+        assert_eq!(lines.next(), Some("# kinshoko.han-forms 1"));
+        let mut forms = HanForms {
+            traditional: HashSet::new(),
+            japanese: HashSet::new(),
+        };
+        let mut section = None;
+        for line in lines.filter(|l| !l.starts_with('#')) {
+            match line {
+                "[traditional]" => section = Some(&mut forms.traditional),
+                "[japanese]" => section = Some(&mut forms.japanese),
+                chars => section
+                    .as_deref_mut()
+                    .expect("han-forms.txt starts with a section")
+                    .extend(chars.chars()),
+            }
+        }
+        forms
+    })
+}
+
+/// 只有汉字的原文里看得出的字形。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HanScript {
+    /// 有日文新字体（或叠字符“々”）：日文。
+    Japanese,
+    /// 有繁体字形：日文或繁体中文，分不出。
+    Traditional,
+    /// 都是简体中文也用的字形。
+    Common,
+}
+
+fn han_script(letters: &[char]) -> HanScript {
+    let forms = han_forms();
+    if letters
+        .iter()
+        .any(|c| *c == '\u{3005}' || forms.japanese.contains(c))
+    {
+        HanScript::Japanese
+    } else if letters.iter().any(|c| forms.traditional.contains(c)) {
+        HanScript::Traditional
+    } else {
+        HanScript::Common
+    }
+}
+
+/// 按文字判断来源名称的语言：含假名为 `ja`；含谚文为 `ko`；只有汉字时看字形：有日文新字体
+/// （如“髪”“絵”）为 `ja`，有繁体字形（如“鳴”“髮”）时界面语言是日文或繁体中文就取界面语言，
+/// 否则为 [`UND`]（日文和繁体中文分不出），都是简体中文也用的字形时界面语言是中文或日文就取
+/// 界面语言，否则为 `zh-CN`；只有拉丁字母、数字与符号为 `en`；混排或其他为 [`UND`]。
 /// 数字、空白与标点不影响判断。
 pub fn detect_lang(text: &str, ui_lang: &str) -> String {
     if text.chars().any(is_kana) {
@@ -49,17 +111,38 @@ pub fn detect_lang(text: &str, ui_lang: &str) -> String {
     }
     let letters: Vec<char> = text.chars().filter(|c| c.is_alphabetic()).collect();
     if !letters.is_empty() && letters.iter().all(|&c| is_han(c)) {
-        let primary = ui_lang.split(['-', '_']).next().unwrap_or(ui_lang);
-        return if primary.eq_ignore_ascii_case("zh") || primary.eq_ignore_ascii_case("ja") {
-            ui_lang.to_owned()
-        } else {
-            "zh-CN".into()
+        let mut parts = ui_lang.split(['-', '_']);
+        let primary = parts.next().unwrap_or(ui_lang);
+        let ja_ui = primary.eq_ignore_ascii_case("ja");
+        let zh_ui = primary.eq_ignore_ascii_case("zh");
+        let traditional_ui = zh_ui
+            && parts.any(|p| {
+                ["TW", "HK", "MO", "Hant"]
+                    .iter()
+                    .any(|t| p.eq_ignore_ascii_case(t))
+            });
+        return match han_script(&letters) {
+            HanScript::Japanese => "ja".into(),
+            HanScript::Traditional if ja_ui || traditional_ui => ui_lang.to_owned(),
+            HanScript::Traditional => UND.into(),
+            HanScript::Common if ja_ui || zh_ui => ui_lang.to_owned(),
+            HanScript::Common => "zh-CN".into(),
         };
     }
     if letters.iter().all(|&c| is_latin(c)) && !text.trim().is_empty() {
         return "en".into();
     }
     UND.into()
+}
+
+/// 是简体中文：有汉字，没有假名、谚文，汉字里没有繁体字形或日文新字体。可以夹拉丁字母、数字与符号
+/// （如“虚拟YouTuber”）。
+pub(in crate::library) fn is_simplified_chinese(text: &str) -> bool {
+    if text.chars().any(|c| is_kana(c) || is_hangul(c)) {
+        return false;
+    }
+    let han: Vec<char> = text.chars().filter(|&c| is_han(c)).collect();
+    !han.is_empty() && han_script(&han) == HanScript::Common
 }
 
 /// 记下一个来源名称；已有同一叫法时不动（保留画师改过的语言）。
@@ -132,8 +215,81 @@ mod tests {
         assert_eq!(detect_lang("Pokémon 2", "zh-CN"), "en");
         assert_eq!(detect_lang("1girl", "zh-CN"), "en");
         assert_eq!(detect_lang("初音・未来", "zh-CN"), "zh-CN");
+        assert_eq!(detect_lang("年賀状2026", "zh-CN"), UND);
+        assert_eq!(detect_lang("時々2026", "zh-CN"), "ja");
         assert_eq!(detect_lang("蓝发 girl", "zh-CN"), UND);
         assert_eq!(detect_lang("кошка", "zh-CN"), UND);
+    }
+
+    #[test]
+    fn japanese_forms_are_japanese_whatever_the_interface() {
+        for text in [
+            "笑顔",
+            "金髪",
+            "氷菓",
+            "仕事絵",
+            "白髪",
+            "黒水着",
+            "転生紀元",
+            "時々",
+        ] {
+            for ui in ["zh-CN", "zh-TW", "en", "ja"] {
+                assert_eq!(detect_lang(text, ui), "ja", "{text} {ui}");
+            }
+        }
+    }
+
+    #[test]
+    fn traditional_forms_are_not_simplified_chinese() {
+        for text in ["鳴潮", "黑髮", "貧乳", "愛彌斯", "達妮婭", "雙馬尾"] {
+            assert_eq!(detect_lang(text, "zh-CN"), UND, "{text}");
+            assert_eq!(detect_lang(text, "en"), UND, "{text}");
+            assert_eq!(detect_lang(text, "ja"), "ja", "{text}");
+            assert_eq!(detect_lang(text, "zh-TW"), "zh-TW", "{text}");
+            assert_eq!(detect_lang(text, "zh-Hant-HK"), "zh-Hant-HK", "{text}");
+        }
+    }
+
+    #[test]
+    fn simplified_chinese_keeps_its_judgement() {
+        // 不在 GB 2312 里、但没有繁简之分的字（人名常用）不算繁体。
+        for text in [
+            "鸣潮",
+            "原神",
+            "双马尾",
+            "崩坏星穹铁道",
+            "乾坤",
+            "王喆",
+            "李堃",
+            "爱弥斯",
+        ] {
+            assert_eq!(detect_lang(text, "zh-CN"), "zh-CN", "{text}");
+            assert_eq!(detect_lang(text, "en"), "zh-CN", "{text}");
+        }
+    }
+
+    #[test]
+    fn simplified_chinese_text_is_recognized() {
+        for text in [
+            "伊原木吉美",
+            "原创",
+            "虚拟YouTuber",
+            "Fate/GO 10000收藏",
+            "乾坤",
+        ] {
+            assert!(is_simplified_chinese(text), "{text}");
+        }
+        for text in [
+            "鳴潮",
+            "金髪",
+            "オリジナル",
+            "파란 눈",
+            "original",
+            "",
+            "123",
+        ] {
+            assert!(!is_simplified_chinese(text), "{text}");
+        }
     }
 
     fn n(lang: &str, name: &str) -> LocalizedName {

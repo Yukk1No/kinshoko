@@ -133,7 +133,7 @@ pub use smart_folders::{
     DeletedSmartFolder, SmartFolder, SmartFolderReference, SmartFolderReferenceKind,
 };
 pub use source_names::{UND, compose as compose_names, detect_lang};
-pub use subscription_import::SubscriptionPage;
+pub use subscription_import::{SubscriptionPage, WorkTag};
 pub use subscription_move::{MovableImage, ReceivedMove, ReceivedPageRef};
 pub(crate) use tagging_state::CRASHED_REASON;
 pub use tagging_state::{FailedTagging, RetryTagging, TaggingFailure, TaggingOutcome};

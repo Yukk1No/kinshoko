@@ -12,8 +12,9 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::edit::{ImageEdit, edit_in};
+use super::subscription_import::PIXIV_TRANSLATION;
 use super::tags::{self, FactSource};
-use super::{Error, Library, LibraryEvent, SubscriptionPage};
+use super::{Error, Library, LibraryEvent, SubscriptionPage, WorkTag};
 use crate::reference_groups::ReferenceGroupUsage;
 
 /// 一张订阅收进来的图里的一页作品：哪个来源的哪个作品的第几页。
@@ -379,35 +380,43 @@ fn read_movable(
     }))
 }
 
-/// 这一层来源标签的原文：作者与作品标签。原文按来源名称、不分语言的别名、标签名的顺序找。
+/// 这一层来源标签的原文：作者与作品标签。原文按来源名称（译名除外）、不分语言的别名、标签名的顺序找；
+/// pixiv 带来的简体中文译名一并带上。
 fn layer_tags(
     conn: &Connection,
     image_id: &str,
     layer: &FactSource,
-) -> Result<(Option<String>, Vec<String>), Error> {
+) -> Result<(Option<String>, Vec<WorkTag>), Error> {
     let mut stmt = conn.prepare_cached(
         "SELECT t.namespace,
-                coalesce((SELECT name FROM tag_source_name s WHERE s.tag_id = t.id ORDER BY name LIMIT 1),
+                coalesce((SELECT name FROM tag_source_name s WHERE s.tag_id = t.id AND s.source <> ?3
+                          ORDER BY name LIMIT 1),
                          (SELECT name FROM tag_alias a WHERE a.tag_id = t.id AND a.lang IS NULL
                           ORDER BY name LIMIT 1),
-                         (SELECT name FROM tag_name n WHERE n.tag_id = t.id ORDER BY lang LIMIT 1))
+                         (SELECT name FROM tag_name n WHERE n.tag_id = t.id ORDER BY lang LIMIT 1)),
+                (SELECT name FROM tag_source_name s WHERE s.tag_id = t.id AND s.source = ?3
+                 ORDER BY rowid LIMIT 1)
          FROM tag_fact f JOIN tag t ON t.id = f.tag_id
          WHERE f.image_id = ?1 AND f.source = ?2
          ORDER BY t.namespace, 2",
     )?;
-    let rows: Vec<(String, Option<String>)> = stmt
-        .query_map(params![image_id, layer.as_str()], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?
+    let rows: Vec<(String, Option<String>, Option<String>)> = stmt
+        .query_map(
+            params![image_id, layer.as_str(), PIXIV_TRANSLATION],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?
         .collect::<Result<_, _>>()?;
     let mut author = None;
     let mut tags = Vec::new();
-    for (namespace, name) in rows {
+    for (namespace, name, translated_name) in rows {
         let Some(name) = name else { continue };
         if namespace == "artist" && author.is_none() {
             author = Some(name);
         } else {
-            tags.push(name);
+            tags.push(WorkTag {
+                name,
+                translated_name,
+            });
         }
     }
     Ok((author, tags))

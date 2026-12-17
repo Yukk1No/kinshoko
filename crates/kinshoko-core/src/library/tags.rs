@@ -226,16 +226,55 @@ impl TagTranslations {
     }
 }
 
-pub(super) type TranslationIndex = HashMap<String, TagTranslation>;
+/// 装上的翻译表：按外部名称找翻译，也按叫法反查外部名称。
+#[derive(Debug, Default)]
+pub(super) struct TranslationIndex {
+    by_external: HashMap<String, TagTranslation>,
+    /// 叫法（外部名称、各语言名称与别名，原样不规范化）→ 用它的外部名称。
+    by_text: HashMap<String, Vec<String>>,
+}
+
+impl TranslationIndex {
+    /// 外部名称的翻译。
+    pub(super) fn get(&self, external: &str) -> Option<&TagTranslation> {
+        self.by_external.get(external)
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.by_external.is_empty()
+    }
+
+    /// 写法与 `text` 完全相同的外部名称、名称或别名只属于一个外部名称时，返回它的翻译。
+    /// 不规范化、不去括号；属于多个外部名称时不去猜。
+    pub(super) fn named(&self, text: &str) -> Option<&TagTranslation> {
+        match self.by_text.get(text)?.as_slice() {
+            [external] => self.by_external.get(external),
+            _ => None,
+        }
+    }
+}
 
 pub(super) fn index(table: TagTranslations) -> Arc<TranslationIndex> {
-    Arc::new(
-        table
+    let mut by_text: HashMap<String, Vec<String>> = HashMap::new();
+    for entry in &table.entries {
+        let texts = std::iter::once(&entry.external)
+            .chain(entry.names.values())
+            .chain(entry.aliases.iter().map(|a| &a.name));
+        for text in texts {
+            let owners = by_text.entry(text.clone()).or_default();
+            if !owners.contains(&entry.external) {
+                owners.push(entry.external.clone());
+            }
+        }
+    }
+    Arc::new(TranslationIndex {
+        by_external: table
             .entries
             .into_iter()
             .map(|e| (e.external.clone(), e))
             .collect(),
-    )
+        by_text,
+    })
 }
 
 /// 按界面语言显示的标签。

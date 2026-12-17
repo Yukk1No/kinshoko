@@ -48,7 +48,7 @@ const work = (id: string): PixivWork => {
     kind: "illustration",
     title: `Work ${id}`,
     artist: { userId: "s1", name: "Mika" },
-    tags: ["original"],
+    tags: [{ name: "original" }],
     explicit: false,
     width: 1000,
     height: 1400,

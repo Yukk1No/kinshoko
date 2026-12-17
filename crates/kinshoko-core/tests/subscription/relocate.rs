@@ -333,3 +333,34 @@ fn an_outdated_undo_changes_nothing() {
     );
     assert_eq!(visible(&f.libraries.0[1], BrowseScope::All), 1);
 }
+
+#[test]
+fn moved_images_keep_the_translations_of_their_tags() {
+    let mut translated = work("1", WorkKind::Illustration, false, 1);
+    translated.tags = vec![
+        WorkTag {
+            name: "伊原木ヨシミ".into(),
+            translated_name: Some("伊原木吉美".into()),
+        },
+        "女の子".into(),
+    ];
+    let (f, _, new_id) = collected_then_changed(vec![translated]);
+    let groups = Groups::default();
+    relocate::move_old(&f.store, &f.libraries, &groups, &ids(&f)).unwrap();
+    let new = &f.libraries.0[1];
+    let moved = image_of(&f, &new_id);
+    let names = |lang: &str| {
+        let mut names: Vec<String> = new
+            .image_tags(&moved[0], lang)
+            .unwrap()
+            .tags
+            .into_iter()
+            .filter(|t| t.tag.namespace == TagNamespace::General)
+            .map(|t| t.tag.name)
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names("zh-CN"), ["伊原木吉美", "女の子"]);
+    assert_eq!(names("ja"), ["伊原木ヨシミ", "女の子"]);
+}
