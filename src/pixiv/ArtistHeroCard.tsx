@@ -58,7 +58,9 @@ export function ArtistHeroCard({
   const avatar = summary?.avatar ?? artist.avatar ?? null;
   const shownArtist = { userId: artist.userId, name };
   const busy = feedback?.followPending(artist.userId) === true;
-  const toggleFollow = () => void (following !== null && feedback?.setFollow(shownArtist, !following));
+  // 名片上“订阅”就在关注旁边（窄时一起收进“⋯”），关注成功不再弹带“订阅”的轻提示；写失败仍说明。
+  const toggleFollow = () =>
+    void (following !== null && feedback?.setFollow(shownArtist, !following, { suggestSubscribe: false }));
   const canSubscribe = Boolean(subs) && !subscription;
   const subscribing =
     !subs?.ready ||
