@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dockProps, libraries, library, setUpDock } from "./compass.fixtures";
+import { setMedia } from "../../test/platform";
 import { CompassTop } from "./CompassTop";
 import uiCss from "../../ui/uiCss";
 import pixivCss from "../pixiv.css?raw";
@@ -47,7 +48,7 @@ describe("左上的岛：去处的选项", () => {
     expect(island().querySelector(":scope > .k-seg")).not.toBeNull();
   });
 
-  it("画师名录的分段也在岛里：不套凹槽，不撑出岛的内边距", () => {
+  it("画师名录与画师页滚出后的分段也在岛里：不套凹槽，不撑出岛的内边距", () => {
     const style = document.createElement("style");
     style.textContent = `${uiCss}\n${pixivCss}`;
     document.head.append(style);
@@ -71,8 +72,15 @@ describe("左上的岛：去处的选项", () => {
     } as unknown as DirectoryTopControls["view"];
     const directory: DirectoryTopControls = { view, sync: null, onSyncFull: noop, onCancelSync: noop, onAdd: noop };
     try {
-      for (const place of ["ranking", "artists"] as const) {
-        const { unmount } = render(<CompassTop place={place} {...pick()} directory={directory} fit="wide" />);
+      const scrolledOut = { ...pick().artists, current: { userId: "11", name: "Alice" }, heroShown: false };
+      for (const place of ["ranking", "artists", "artist"] as const) {
+        const { unmount } = render(
+          place === "artist" ? (
+            <CompassTop place="artists" {...pick()} artists={scrolledOut} fit="wide" />
+          ) : (
+            <CompassTop place={place} {...pick()} directory={directory} fit="wide" />
+          ),
+        );
         const seg = island().querySelector<HTMLElement>(".k-seg");
         expect(seg, place).not.toBeNull();
         expect(getComputedStyle(seg as HTMLElement).paddingTop, place).toBe("0px");
@@ -233,5 +241,119 @@ describe("左上的岛：去处的选项", () => {
     expect(island().querySelector(".pw-mini-avatar")).not.toBeNull();
     expect(island().textContent).not.toContain("Alice");
     expect(within(island()).queryByRole("button", { name: "漫画" })).toBeNull();
+  });
+});
+
+// 名片滚出、滚回时左上的岛（#195）：返回钮的字与“头像 名字 | 插画 / 漫画”按宽度展开、收起，岛跟着伸缩，箭头不动。
+describe("左上的岛：卷首名片进退时的形变", () => {
+  const alice = { userId: "11", name: "Alice" };
+  const artistTop = (heroShown: boolean, fit: Props["fit"] = "wide", current = alice) => ({
+    place: "artists" as const,
+    fit,
+    artists: { ...dockProps().artists, current, heroShown },
+  });
+  const back = () => within(island()).getByRole("button", { name: "返回画师" });
+  const label = () => island().querySelector<HTMLElement>(".pw-top-text");
+  const folds = () => [...island().querySelectorAll<HTMLElement>(".pw-top-fold")];
+  /** 动画都停下：没有正在退场的一段，展开的几段宽度回到 auto，不留下写死的像素宽。 */
+  const settled = () =>
+    waitFor(() => {
+      expect(island().querySelector("[inert]")).toBeNull();
+      for (const fold of folds()) {
+        expect(fold.hasAttribute("data-moving")).toBe(false);
+        expect(fold.style.width).toBe("auto");
+      }
+    });
+
+  it("名片滚出：返回钮的字收起、头像名字与插画 / 漫画从 0 宽展开；停下后是终态，宽度回到 auto", async () => {
+    const { rerender } = renderTop(artistTop(true));
+    const text = label();
+    expect(text?.textContent).toBe("画师");
+
+    rerender(artistTop(false));
+    // 收起中的字还在，但读屏与焦点都碰不到；展开的一段从 0 宽开始，按钮当下就能用。
+    expect(text?.isConnected).toBe(true);
+    expect(text?.getAttribute("aria-hidden")).toBe("true");
+    const reveal = island().querySelector<HTMLElement>(".pw-top-fold:has(.pw-mini-avatar)");
+    expect(reveal?.style.width).toBe("0px");
+    expect(within(island()).getByRole("button", { name: "漫画" })).toBeTruthy();
+
+    await settled();
+    expect(text?.isConnected).toBe(false);
+    expect(back().textContent).toBe("");
+    expect(island().textContent).toContain("Alice");
+  });
+
+  it("名片滚回：插画 / 漫画退场时读屏与焦点都碰不到，返回钮的字展开；停下后只剩“← 画师”", async () => {
+    const { rerender } = renderTop(artistTop(false));
+    rerender(artistTop(true));
+    expect(within(island()).queryByRole("button", { name: "漫画" })).toBeNull();
+    expect(island().querySelector(".pw-mini-avatar")?.closest("[inert]")).not.toBeNull();
+    expect(label()?.style.width).toBe("0px");
+
+    await settled();
+    expect(island().querySelector(".pw-mini-avatar")).toBeNull();
+    expect(island().textContent).toBe("画师");
+  });
+
+  it("上下快速来回越过名片：中途反向接着同一个节点走，停下后不留重影", async () => {
+    const { rerender } = renderTop(artistTop(true));
+    const text = label();
+    rerender(artistTop(false));
+    rerender(artistTop(true));
+    rerender(artistTop(false));
+    rerender(artistTop(true));
+
+    await settled();
+    expect(label()).toBe(text);
+    expect(island().querySelectorAll(".pw-top-text")).toHaveLength(1);
+    expect(island().querySelector(".pw-mini-avatar")).toBeNull();
+    expect(island().textContent).toBe("画师");
+  });
+
+  it("滚出后主区变窄：名字与插画 / 漫画收起只剩 ← 头像；变宽再展开", async () => {
+    const { rerender } = renderTop(artistTop(false));
+    rerender(artistTop(false, "narrow"));
+    expect(within(island()).queryByRole("button", { name: "漫画" })).toBeNull();
+    await settled();
+    expect(island().querySelector(".pw-mini-avatar")).not.toBeNull();
+    expect(island().textContent).not.toContain("Alice");
+
+    rerender(artistTop(false, "wide"));
+    expect(within(island()).getByRole("button", { name: "漫画" })).toBeTruthy();
+    await settled();
+    expect(island().textContent).toContain("Alice");
+  });
+
+  it("减弱动效：直接换成终态，不留退场节点、不写过渡中的宽度", () => {
+    setMedia("(prefers-reduced-motion: reduce)", true);
+    const { rerender } = renderTop(artistTop(true));
+    rerender(artistTop(false));
+    expect(label()).toBeNull();
+    expect(island().querySelector("[inert]")).toBeNull();
+    expect(folds().length).toBeGreaterThan(0);
+    expect(folds().every((fold) => fold.style.width === "")).toBe(true);
+    rerender(artistTop(false, "narrow"));
+    expect(island().textContent).not.toContain("Alice");
+    rerender(artistTop(true));
+    expect(island().querySelector(".pw-mini-avatar")).toBeNull();
+    expect(island().textContent).toBe("画师");
+  });
+
+  it("换去处或换一位画师不形变：新内容当下就是终态", () => {
+    const { rerender } = renderTop(artistTop(false));
+    rerender({ place: "ranking" });
+    expect(island().querySelector(".pw-mini-avatar, .pw-top-fold")).toBeNull();
+
+    rerender(artistTop(false));
+    expect(island().querySelector("[inert]")).toBeNull();
+    expect(folds().length).toBeGreaterThan(0);
+    expect(folds().every((fold) => fold.style.width === "auto")).toBe(true);
+
+    rerender(artistTop(true, "wide", { userId: "12", name: "Bob" }));
+    expect(island().querySelector(".pw-mini-avatar")).toBeNull();
+    expect(island().querySelector("[inert]")).toBeNull();
+    expect(label()?.textContent).toBe("画师");
+    expect(label()?.style.width).toBe("auto");
   });
 });

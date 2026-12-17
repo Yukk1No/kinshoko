@@ -143,6 +143,12 @@ function HomeCanvas({
   const [artistKind, setArtistKind] = useState<ArtistWorkKind>("illust");
   /** 单画师页的卷首名片是否还露在顶行下面：露着时左上的岛只放返回，滚出后才写头像、名字与作品类型。 */
   const [heroShown, setHeroShown] = useState(true);
+  // 换了一位画师，新的一页从名片露着开始：上一位滚出的状态不带过来，左上的岛也就不在两位画师之间形变（#195）。
+  const [heroOf, setHeroOf] = useState(artist?.userId);
+  if (heroOf !== artist?.userId) {
+    setHeroOf(artist?.userId);
+    setHeroShown(true);
+  }
   /** 去过的新作、推荐：第一次去时才挂上，之后一直挂着。 */
   const [visited, setVisited] = useState<ReadonlySet<Home>>(() => new Set(visit ? [] : ["following"]));
   /** 画师页 ⋯ 里打开的“收取范围”。 */

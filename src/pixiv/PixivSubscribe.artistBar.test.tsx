@@ -179,12 +179,43 @@ describe("单画师页卷首名片", () => {
     expect(top().textContent).toContain("山田");
     expect(within(top()).getByRole("button", { name: "漫画" })).toBeTruthy();
     act(() => report(true));
-    expect(top().textContent).toBe("画师");
+    // 头像、名字与插画 / 漫画收起时还挂着一会儿（#195），但已经碰不到；收完才从岛里拿掉。
+    expect(within(top()).queryByRole("button", { name: "漫画" })).toBeNull();
+    await waitFor(() => expect(top().textContent).toBe("画师"));
 
     act(() => report(false));
     fireEvent.click(within(top()).getByRole("button", { name: "返回画师" }));
     await openListed("山田");
     expect(screen.getByRole("group", { name: "去处选项" }).textContent).toBe("画师");
+  });
+
+  it("名片滚出后从速切托盘换一位画师：新的一页从“← 画师”开始，岛不从上一位的样子形变过来", async () => {
+    setList([
+      ...list,
+      stored(
+        {
+          target: { kind: "pixivArtist", userId: "77" },
+          name: "小林",
+          libraryId: "P",
+          includeExplicit: true,
+          includeManga: false,
+          backlog: { kind: "newOnly" },
+        },
+        "s-77",
+      ),
+    ]);
+    browse();
+    renderHome();
+    await openYamada();
+    const top = () => screen.getByRole("group", { name: "去处选项" });
+    act(() => intersect(hero(), false));
+    expect(top().querySelector(".pw-mini-avatar")).not.toBeNull();
+
+    fireEvent.click(place("画师"));
+    const tray = await screen.findByRole("region", { name: "速切画师" });
+    fireEvent.click(within(tray).getByRole("button", { name: /小林/ }));
+    expect(top().querySelector(".pw-mini-avatar, [inert]")).toBeNull();
+    expect(top().textContent).toBe("画师");
   });
 
   it("点选库与关注不清空作品墙选区", async () => {
