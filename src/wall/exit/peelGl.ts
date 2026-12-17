@@ -197,7 +197,10 @@ export class PeelGlRenderer {
     }
 
     const unitQuad = buildUnitQuad(gl, gl.getAttribLocation(glueProg.program, "a_unit"));
-    if (!unitQuad) return null;
+    if (!unitQuad) {
+      for (const { program } of [glueProg, shadowProg, shadowBlitProg, cardProg]) gl.deleteProgram(program);
+      return null;
+    }
 
     this.gl = gl;
     this.glueProg = glueProg;
