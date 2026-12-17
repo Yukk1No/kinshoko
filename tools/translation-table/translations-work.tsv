@@ -1,0 +1,2464 @@
+# 内置翻译表译名记录：PixAI v1.0 词表的作品标签（类别 3，全部）。界面在名称前加“作品：”。
+# 初译：Claude Opus 5.5 + GPT-6-Luna，审核：GPT-6.1 Terra，2026-12-17；先译后审，审核结论写在 review 列。
+# 列：external、name（简体中文显示名）、aliases（以 | 分隔）、review（空、“改：原译 → 新译，原因”或“弃：原因”）。
+external	name	aliases	review
+original	原创
+touhou	东方Project	东方|车万|Touhou
+kantai_collection	舰队收藏	舰C|舰娘|舰队Collection	改：舰队Collection → 舰队收藏，“舰队收藏”是大陆社区更常用的中文名称。
+blue_archive	蔚蓝档案	碧蓝档案|BA
+fate_(series)	Fate系列
+pokemon	宝可梦	精灵宝可梦|口袋妖怪|神奇宝贝
+hololive	hololive	holo
+genshin_impact	原神	Genshin Impact
+fate/grand_order	命运-冠位指定	FGO|Fate/Grand Order
+idolmaster	偶像大师	偶大|THE IDOLM@STER|IM@S
+umamusume	赛马娘	马娘|赛马娘Pretty Derby|Umamusume
+arknights	明日方舟	舟游|Arknights	改：舟游|方舟|Arknights → 舟游|Arknights，“方舟”过于宽泛，容易与其他作品混淆。
+vocaloid	VOCALOID	V家|术力口
+honkai_(series)	崩坏系列
+azur_lane	碧蓝航线	Azur Lane
+idolmaster_cinderella_girls	偶像大师 灰姑娘女孩	灰姑娘女孩|偶像大师灰姑娘
+love_live!	LoveLive!	LL|学园偶像计划系列
+honkai:_star_rail	崩坏：星穹铁道	星穹铁道|星铁|HSR
+fire_emblem	火焰纹章	火纹|FE
+final_fantasy	最终幻想	FF|Final Fantasy
+hololive_english	hololive English	holoEN
+nijisanji	彩虹社	NIJISANJI|虹社
+zenless_zone_zero	绝区零	ZZZ
+mahou_shoujo_madoka_magica	魔法少女小圆	小圆|魔圆
+girls'_frontline	少女前线	少前|GFL
+indie_virtual_youtuber	独立虚拟主播	个人势|个人势VTuber
+girls_und_panzer	少女与战车	少战|GuP
+gundam	高达	敢达|GUNDAM
+precure	光之美少女	光美|Pretty Cure
+danganronpa_(series)	弹丸论破系列
+kemono_friends	兽娘动物园	动物朋友	改：动物朋友|兽娘 → 动物朋友，“兽娘”是宽泛的角色类型，不能专指本作。
+mahou_shoujo_madoka_magica_(anime)	魔法少女小圆（动画）
+one_piece	航海王	海贼王|ONE PIECE
+granblue_fantasy	碧蓝幻想	GBF
+jojo_no_kimyou_na_bouken	JOJO的奇妙冒险	JOJO|乔乔的奇妙冒险
+honkai_impact_3rd	崩坏3	崩坏三|崩三|崩坏3rd
+bang_dream!	BanG Dream!	邦邦
+project_moon	Project Moon	月亮计划|PM
+persona	女神异闻录	Persona
+idolmaster_shiny_colors	偶像大师 闪耀色彩	闪耀色彩|闪彩
+chainsaw_man	电锯人	链锯人|Chainsaw Man
+idolmaster_(classic)	偶像大师 765PRO	765|偶像大师无印
+yu-gi-oh!	游戏王	YGO
+boku_no_hero_academia	我的英雄学院	英雄学院|MHA
+wuthering_waves	鸣潮
+fate/stay_night	Fate/stay night	命运守护夜|FSN
+love_live!_school_idol_project	LoveLive! 学园偶像计划	μ's|LL无印
+final_fantasy_vii	最终幻想7	FF7|FFVII
+goddess_of_victory:_nikke	胜利女神：NIKKE	NIKKE|妮姬
+the_legend_of_zelda	塞尔达传说	塞尔达
+bang_dream!_it's_mygo!!!!!	BanG Dream! It's MyGO!!!!!	MyGO|迷途之子
+final_fantasy_xiv	最终幻想14	FF14|狒狒14
+pokemon_sword_and_shield	宝可梦 剑／盾	剑盾
+fire_emblem_heroes	火焰纹章 英雄	FEH|火纹英雄
+neon_genesis_evangelion	新世纪福音战士	EVA|福音战士
+league_of_legends	英雄联盟	LOL
+love_live!_hasu_no_sora_jogakuin_school_idol_club	LoveLive! 莲之空女学院学园偶像俱乐部	莲之空|莲之空女学院
+splatoon_(series)	斯普拉遁系列	喷射战士系列
+limbus_company	边狱公司	Limbus Company|边狱巴士
+street_fighter	街头霸王	街霸
+pokemon_scarlet_and_violet	宝可梦 朱／紫	朱紫
+ragnarok_online	仙境传说	RO
+idolmaster_million_live!	偶像大师 百万现场	百万现场
+fire_emblem:_three_houses	火焰纹章：风花雪月	风花雪月
+bocchi_the_rock!	孤独摇滚！	孤独摇滚	改：孤独摇滚|波奇酱 → 孤独摇滚，“波奇酱”指角色后藤一里，不是作品名。
+dragon_ball	龙珠	七龙珠
+mario_(series)	马力欧系列	马里奥系列	改：马里奥系列|超级马力欧 → 马里奥系列，“超级马力欧”还可特指该系列中的游戏子系列。
+project_sekai	世界计划 缤纷舞台！ feat.初音未来	世界计划|啤酒烧烤|PJSK	改：世界计划 多彩舞台 → 世界计划 缤纷舞台！ feat.初音未来，采用国服名称。[《世界计划》资料](https://zh.wikipedia.org/wiki/世界计划_缤纷舞台！_feat.初音未来)
+xenoblade_chronicles_(series)	异度神剑系列
+princess_connect!	公主连结	公主链接|公主连结初代	改：公主连结Re:Dive|公主链接|PCR → 公主链接|公主连结初代，“Re:Dive”和“PCR”指续作。
+toaru_majutsu_no_index	魔法禁书目录	禁书目录|魔禁
+k-on!	轻音少女	K-ON!|轻音
+marvel	漫威	Marvel
+pokemon_(anime)	宝可梦（动画）	神奇宝贝动画|精灵宝可梦动画
+danganronpa_2:_goodbye_despair	超级弹丸论破2 再见了绝望学园	弹丸论破2|DR2
+world_witches_series	世界魔女系列
+utau	UTAU
+sousou_no_frieren	葬送的芙莉莲	芙莉莲
+danganronpa_v3:_killing_harmony	新弹丸论破V3 大家的自相残杀新学期	弹丸论破V3
+naruto_(series)	火影忍者系列
+suzumiya_haruhi_no_yuuutsu	凉宫春日的忧郁	凉宫春日	改：凉宫春日系列 → 凉宫春日，“凉宫春日系列”涵盖本作之外的作品。
+gakuen_idolmaster	学园偶像大师	学马仕|学偶
+love_live!_sunshine!!	LoveLive! Sunshine!!	Aqours|水团
+lyrical_nanoha	魔法少女奈叶系列	奈叶系列|奈叶
+pokemon_sun_and_moon	宝可梦 太阳／月亮	日月|太阳月亮
+voiceroid	VOICEROID
+reverse:1999	重返未来：1999	重返未来
+jujutsu_kaisen	咒术回战	咒回
+mega_man_(series)	洛克人系列	洛克人|Mega Man
+guilty_gear	罪恶装备	GG|圣骑士之战
+fate/extra	Fate/EXTRA
+love_live!_nijigasaki_high_school_idol_club	LoveLive! 虹咲学园学园偶像同好会	虹咲|虹团
+fire_emblem_fates	火焰纹章if	火纹if
+re:zero_kara_hajimeru_isekai_seikatsu	Re：从零开始的异世界生活	Re0|Re:Zero
+senran_kagura	闪乱神乐	闪乱
+dragon_quest	勇者斗恶龙	DQ
+kono_subarashii_sekai_ni_shukufuku_wo!	为美好的世界献上祝福！	素晴|为美好的世界献上祝福
+tales_of_(series)	传说系列	Tales of系列
+digimon	数码宝贝	数码兽
+xenoblade_chronicles_2	异度神剑2	异度2
+omori	OMORI
+bishoujo_senshi_sailor_moon	美少女战士	美少女战士水兵月|Sailor Moon
+kimetsu_no_yaiba	鬼灭之刃	鬼灭
+monogatari_(series)	物语系列
+real_life	现实	现实世界|三次元
+bleach	死神	BLEACH
+pokemon_black_and_white	宝可梦 黑／白	黑白
+overwatch	守望先锋	OW
+sword_art_online	刀剑神域	SAO
+touken_ranbu	刀剑乱舞	刀乱
+sonic_(series)	索尼克系列	刺猬索尼克
+strike_witches	强袭魔女		改：501 → 无，“501”单独使用过于宽泛，容易撞车。
+toaru_kagaku_no_railgun	某科学的超电磁炮	超电磁炮|超炮
+fate/apocrypha	Fate/Apocrypha		改：Apo → 无，“Apo”过于宽泛，容易与其他名称撞车。
+idolmaster_cinderella_girls_starlight_stage	偶像大师 灰姑娘女孩 星光舞台	星光舞台|CGSS
+persona_5	女神异闻录5	P5
+nijisanji_en	NIJISANJI EN	彩虹社EN|虹社EN
+fire_emblem_awakening	火焰纹章 觉醒	火纹觉醒
+the_king_of_fighters	拳皇	KOF
+spy_x_family	间谍过家家	SPY×FAMILY
+final_fantasy_vii_remake	最终幻想7 重制版	FF7R
+gochuumon_wa_usagi_desu_ka?	请问您今天要来点兔子吗？	点兔
+pokemon_diamond/pearl/platinum	宝可梦 钻石／珍珠／白金	珍钻|DPPt
+nier_(series)	尼尔系列	NieR系列
+kill_la_kill	斩服少女	KLK
+utdr_(toby_fox)	传说之下／三角符文	UTDR
+fate/zero	Fate/Zero
+bang_dream!_girls_band_party!	BanG Dream! 少女乐团派对！	少女乐团派对|梦想协奏曲
+shingeki_no_kyojin	进击的巨人
+saibou_shinkyoku	细胞神曲
+dungeon_meshi	迷宫饭
+persona_3	女神异闻录3	P3
+overwatch_1	守望先锋1	OW1
+danganronpa:_trigger_happy_havoc	弹丸论破 希望的学园与绝望的高中生	弹丸论破1|DR1
+kirby_(series)	星之卡比系列	卡比
+neptune_(series)	超次元游戏 海王星系列	海王星系列
+tokyo_afterschool_summoners	东京放课后召唤师	放课后召唤师
+touhou_(pc-98)	东方旧作	东方PC-98
+tsukihime	月姬
+persona_4	女神异闻录4	P4
+nier:automata	尼尔：自动人形	尼尔机械纪元|NieR:Automata
+lucky_star	幸运星
+dragon_ball_z	龙珠Z
+assault_lily	突击莉莉	Assault Lily
+code_geass	反叛的鲁路修	Code Geass|叛逆的鲁鲁修
+magia_record:_mahou_shoujo_madoka_magica_gaiden	魔法纪录 魔法少女小圆外传	魔法纪录|魔纪
+go-toubun_no_hanayome	五等分的新娘	五等分|五等分的花嫁
+dc_comics	DC漫画	DC
+idolmaster_million_live!_theater_days	偶像大师 百万现场 剧场时光	剧场时光|MLTD
+science_adventure	科学ADV系列	科学冒险系列
+darkstalkers	恶魔战士
+fire_emblem_engage	火焰纹章 Engage	火纹Engage
+elden_ring	艾尔登法环	老头环
+ensemble_stars!	偶像梦幻祭	偶梦
+higurashi_no_naku_koro_ni	寒蝉鸣泣之时	寒蝉
+vspo!	VSPO!
+pokemon_black_2_and_white_2	宝可梦 黑2／白2	黑白2
+cookie_(touhou)	曲奇☆	Cookie☆
+stardust_crusaders	星尘斗士	JOJO第三部
+pokemon_legends:_z-a	宝可梦传说 Z-A	传说ZA
+resident_evil	生化危机	Biohazard
+eiyuu_densetsu	英雄传说系列	英雄传说
+gundam_suisei_no_majo	机动战士高达 水星的魔女	水星的魔女|水魔
+rwby	RWBY
+monster_hunter_(series)	怪物猎人系列	怪猎|MH
+rebuild_of_evangelion	新·福音战士剧场版	EVA新剧场版
+pokemon_x_and_y	宝可梦 X／Y	XY
+senki_zesshou_symphogear	战姬绝唱SYMPHOGEAR	战姬绝唱|Symphogear
+ranma_1/2	乱马1/2	乱马
+inazuma_eleven_(series)	闪电十一人系列
+blazblue	苍翼默示录	BlazBlue
+kamen_rider	假面骑士
+fate/kaleid_liner_prisma_illya	魔法少女☆伊莉雅	魔法少女伊莉雅|伊莉雅
+super_smash_bros.	任天堂明星大乱斗	大乱斗
+girls_band_cry	少女乐队的呐喊	GBC|Girls Band Cry
+mahou_shoujo_lyrical_nanoha	魔法少女奈叶	奈叶无印
+arknights:_endfield	明日方舟：终末地	终末地
+umineko_no_naku_koro_ni	海猫鸣泣之时	海猫
+mahou_shoujo_lyrical_nanoha_strikers	魔法少女奈叶StrikerS	奈叶StS
+onii-chan_wa_oshimai!	别当欧尼酱了！	别当哥哥了
+the_legend_of_zelda:_breath_of_the_wild	塞尔达传说 旷野之息	旷野之息|荒野之息|BotW
+pretty_series	Pretty系列	美妙系列	改：美妙旋律系列 → 美妙系列，“美妙旋律”只是Pretty系列的一部分。
+hololive_indonesia	hololive Indonesia	holoID
+nikki_(series)	暖暖系列	暖暖	改：奇迹暖暖系列 → 暖暖，“奇迹暖暖”是暖暖系列中的单作。
+guilty_gear_strive	罪恶装备 -奋战-	GGST|罪恶装备Strive
+axis_powers_hetalia	黑塔利亚	APH
+atelier_(series)	炼金工房系列		改：工作室系列 → 无，“工作室系列”过于宽泛，无法指明本系列。
+cardcaptor_sakura	魔卡少女樱	百变小樱
+rozen_maiden	蔷薇少女
+tengen_toppa_gurren_lagann	天元突破 红莲螺岩	天元突破|红莲螺岩|TTGL
+pokemon_masters_ex	宝可梦大师 EX	宝可梦大师
+macross	超时空要塞	Macross
+alien_stage	ALIEN STAGE	异星舞台
+pokemon_heartgold_and_soulsilver	宝可梦 心金／魂银	心魂|心金魂银
+vento_aureo	黄金之风	JOJO第五部
+lycoris_recoil	莉可丽丝	Lycoris Recoil
+smile_precure!	Smile光之美少女！	微笑光之美少女
+splatoon_3	斯普拉遁3	喷射战士3
+fate/extra_ccc	Fate/EXTRA CCC
+pokemon_legends:_arceus	宝可梦传说 阿尔宙斯	传说阿尔宙斯
+battle_tendency	战斗潮流	JOJO第二部
+last_origin	最后的起源	Last Origin
+naruto_(classic)	火影忍者（少年篇）	火影忍者第一部
+naruto_shippuuden	火影忍者 疾风传	疾风传
+heaven_burns_red	炽焰天穹	HBR|绯染天空
+senran_kagura_new_wave	闪乱神乐 NEW WAVE
+yuruyuri	摇曳百合	轻松百合
+aikatsu!_(series)	偶像活动系列	偶活系列
+oshi_no_ko	我推的孩子	推子
+panty_&_stocking_with_garterbelt	吊带袜天使	PSG
+ace_attorney	逆转裁判	逆裁
+the_legend_of_zelda:_tears_of_the_kingdom	塞尔达传说 王国之泪	王国之泪|TotK
+undertale	传说之下	Undertale
+a.i._voice	A.I.VOICE
+twisted_wonderland	迪士尼扭曲仙境	扭曲仙境|扭仙|twst
+punishing:_gray_raven	战双帕弥什	战双
+gridman_universe	古立特宇宙	GRIDMAN UNIVERSE
+helltaker	Helltaker	地狱把妹王
+kobayashi-san_chi_no_maidragon	小林家的龙女仆	龙女仆
+hololive_dev_is	hololive DEV_IS	DEV_IS
+pokemon_omega_ruby_and_alpha_sapphire	宝可梦 欧米伽红宝石／阿尔法蓝宝石	ΩRαS
+one-punch_man	一拳超人	OPM
+love_live!_superstar!!	LoveLive! Superstar!!	Liella!|星团
+cho_kaguya-hime!	超时空辉耀姬！	超辉夜姬
+gundam_gquuuuuux	机动战士高达 GQuuuuuuX	GQuuuuuuX
+girls'_frontline_2:_exilium	少女前线2：追放	少前2|追放
+hunter_x_hunter	全职猎人	HxH	改：猎人|HxH → HxH，“猎人”过于宽泛，容易与其他作品撞车。
+high_school_dxd	恶魔高校D×D	DxD
+street_fighter_6	街头霸王6	街霸6|SF6
+bakemonogatari	化物语
+sanrio	三丽鸥
+metroid	银河战士	密特罗德
+diamond_wa_kudakenai	不灭钻石	JOJO第四部
+apex_legends	Apex英雄	Apex
+spider-man_(series)	蜘蛛侠系列
+mushoku_tensei	无职转生	无职
+hibike!_euphonium	吹响吧！上低音号	京吹|上低音号
+ore_no_imouto_ga_konna_ni_kawaii_wake_ga_nai	我的妹妹哪有这么可爱！	俺妹
+steins;gate	命运石之门	石头门|S;G
+the_hundred_line_-last_defense_academy-	百日战纪 -最终防卫学园-	百日战纪|最终防卫学园
+saki_(manga)	天才麻将少女	咲-Saki-
+tiger_&_bunny	TIGER & BUNNY	老虎和兔子|T&B
+kemono_friends_3	兽娘动物园3	动物朋友3
+fatal_fury	饿狼传说
+nanashi_inc.	774 inc.	Nanashi Inc.
+warship_girls_r	战舰少女R	战舰少女|舰R
+x-men	X战警
+to_heart_(series)	To Heart系列
+elsword	艾尔之光	Elsword
+sono_bisque_doll_wa_koi_wo_suru	更衣人偶坠入爱河	更衣人偶
+pixiv_fantasia	pixiv Fantasia
+synthesizer_v	Synthesizer V	SynthV
+to_love-ru	出包王女	To LOVE-Ru|出包
+gundam_seed	机动战士高达SEED	高达SEED
+deltarune	三角符文	Deltarune
+pokemon_firered_and_leafgreen	宝可梦 火红／叶绿	火红叶绿
+library_of_ruina	废墟图书馆	LoR
+omniscient_reader's_viewpoint	全知读者视角	全知读者
+watashi_ga_motenai_no_wa_dou_kangaetemo_omaera_ga_warui!	我不受欢迎，怎么想都是你们的错！	丧女|WataMote
+dragon_ball_super	龙珠超
+dungeon_ni_deai_wo_motomeru_no_wa_machigatteiru_darou_ka	在地下城寻求邂逅是否搞错了什么	地错|DanMachi
+little_busters!	Little Busters!	小小克星
+inazuma_eleven_go	闪电十一人GO
+pripara	美妙天堂	PriPara
+kaguya-sama_wa_kokurasetai_~tensai-tachi_no_renai_zunousen~	辉夜大小姐想让我告白	辉夜大小姐
+splatoon_1	斯普拉遁1	喷射战士1|初代斯普拉遁
+disgaea	魔界战记
+stellive	StelLive
+ssss.gridman	SSSS.GRIDMAN	古立特
+fire_emblem:_the_blazing_blade	火焰纹章 烈火之剑	烈火之剑
+tekken	铁拳
+kingdom_hearts	王国之心	KH
+kamitsubaki_studio	神椿工作室	KAMITSUBAKI STUDIO|神椿
+amagami	圣诞之吻	Amagami
+marvel_rivals	漫威争锋	Marvel Rivals
+holostars	HOLOSTARS
+lobotomy_corporation	脑叶公司	Lobotomy Corporation
+aikatsu!	偶像活动！	偶活
+dead_or_alive	死或生	DOA
+megami_magazine	Megami杂志	Megami Magazine
+fire_emblem:_radiant_dawn	火焰纹章 晓之女神	晓之女神
+animal_crossing	动物森友会	动森
+black_rock_shooter	黑岩射手	BRS
+mahou_shoujo_madoka_magica:_hangyaku_no_monogatari	剧场版 魔法少女小圆 叛逆的物语	叛逆的物语
+splatoon_2	斯普拉遁2	喷射战士2
+shoujo_kageki_revue_starlight	少女☆歌剧 Revue Starlight	少歌|少女歌剧
+fire_emblem:_genealogy_of_the_holy_war	火焰纹章 圣战系谱	圣战系谱
+mahou_shoujo_lyrical_nanoha_a's	魔法少女奈叶A's	奈叶A's
+fullmetal_alchemist	钢之炼金术师	钢炼
+len'en	连缘	Len'en
+date_a_live	约会大作战	DAL
+dandadan	胆大党	DAN DA DAN
+gintama	银魂
+transformers	变形金刚
+stone_ocean	石之海	JOJO第六部
+new_super_mario_bros._u_deluxe	新超级马力欧兄弟U 豪华版	新超马U豪华版
+phantasy_star	梦幻之星	梦幻之星系列
+dokidoki!_precure	心跳！光之美少女	心跳光之美少女
+golden_kamuy	黄金神威
+darling_in_the_franxx	DARLING in the FRANXX	国家队|DitF
+to_heart_2	To Heart 2	TH2
+needy_girl_overdose	主播女孩重度依赖	主播女孩|NGO
+puyopuyo	魔法气泡	噗哟噗哟|Puyo Puyo
+angel_beats!	Angel Beats!
+cookie_run	跑跑姜饼人	Cookie Run	改：冲呀！饼干人|Cookie Run → Cookie Run，“冲呀！饼干人”是该系列中的单作。
+queen's_blade	女王之刃	女皇之刃
+houseki_no_kuni	宝石之国
+heartcatch_precure!	HeartCatch光之美少女！	心之花光之美少女
+xenoblade_chronicles_3	异度神剑3	异度3
+dark_souls_(series)	黑暗之魂系列	黑魂
+modao_zushi	魔道祖师
+love_live!_school_idol_festival	LoveLive! 学园偶像祭	学园偶像祭|SIF
+meitantei_conan	名侦探柯南	柯南
+hellaverse	地狱宇宙	Hellaverse
+osomatsu_(series)	阿松系列
+touqi_guaitan			弃：无法确定所指作品
+path_to_nowhere	无期迷途
+dungeons_&_dragons	龙与地下城	DND|D&D
+flower_knight_girl	花骑士	Flower Knight Girl
+yurucamp	摇曳露营	摇曳露营△
+mahou_shoujo_no_majo_saiban	魔法少女的魔女审判	魔女审判
+puzzle_&_dragons	智龙迷城	P&D
+yahari_ore_no_seishun_lovecome_wa_machigatteiru.	我的青春恋爱物语果然有问题。	春物
+skullgirls	骷髅少女	Skullgirls
+doki_doki_literature_club	心跳文学部	DDLC|心跳文学社
+clannad	CLANNAD
+monster_musume_no_iru_nichijou	魔物娘的同居日常	魔物娘日常
+kemono_friends_v_project	兽娘动物园V企划	兽娘V企划
+kagerou_project	阳炎计划	阳炎Project
+fire_emblem:_path_of_radiance	火焰纹章 苍炎之轨迹	苍炎之轨迹
+osomatsu-san	阿松	小松先生
+pokemon_ruby/sapphire/emerald	宝可梦 红宝石／蓝宝石／绿宝石	红宝石蓝宝石
+batman_(series)	蝙蝠侠系列
+mobile_suit_gundam	机动战士高达	初代高达|0079
+star_wars	星球大战	星战
+haikyuu!!	排球少年！！	排球少年
+macross_frontier	超时空要塞F	Macross F
+monster_girl_encyclopedia	魔物娘图鉴
+mega_man_x_(series)	洛克人X系列	洛克人X
+devil_may_cry_(series)	鬼泣系列	DMC
+hirogaru_sky!_precure	无限天空！光之美少女	广阔天空光之美少女
+guilty_gear_xrd	罪恶装备Xrd	GGXrd
+koha-ace	KOHA-ACE
+vshojo	VShojo
+machikado_mazoku	街角魔族
+gundam_00	机动战士高达00	高达00
+mega_man_(classic)	洛克人（初代系列）	初代洛克人
+pokemon_(classic_anime)	宝可梦（无印动画）	神奇宝贝无印
+phantasy_star_online_2	梦幻之星Online 2	PSO2
+nitroplus	Nitroplus
+fire_emblem:_mystery_of_the_emblem	火焰纹章 纹章之谜	纹章之谜
+phase_connect	Phase Connect
+gegege_no_kitarou	鬼太郎	咯咯咯的鬼太郎
+alice's_adventures_in_wonderland	爱丽丝梦游仙境	爱丽丝漫游奇境
+infinity_nikki	无限暖暖
+little_witch_academia	小魔女学园	LWA
+the_legend_of_zelda:_twilight_princess	塞尔达传说 黄昏公主	黄昏公主
+made_in_abyss	来自深渊
+taimanin_(series)	对魔忍系列	对魔忍
+cyberpunk_(series)	赛博朋克系列
+sen_no_kiseki_(series)	闪之轨迹系列	闪轨
+touhou_lostword	东方LostWord
+atelier_ryza	莱莎的炼金工房	莱莎
+idolmaster_side-m	偶像大师 SideM	SideM
+super_robot_wars	超级机器人大战	机战|SRW
+steel_ball_run	飙马野郎	JOJO第七部|SBR
+cevio	CeVIO
+kid_icarus	光神话	Kid Icarus	改：新·光神话 → Kid Icarus，“新·光神话”指系列中的特定作品。
+warhammer_40k	战锤40K	40K|战锤40000	改：战锤|40K → 40K|战锤40000，“战锤”还包括其他世界观的作品。
+dungeon_and_fighter	地下城与勇士	DNF
+hazbin_hotel	地狱客栈	Hazbin Hotel
+minecraft	我的世界	MC|Minecraft
+inazuma_eleven	闪电十一人
+suite_precure	爱心节拍光之美少女	Suite光之美少女
+fire_emblem:_the_binding_blade	火焰纹章 封印之剑	封印之剑
+pokemon_horizons	宝可梦 地平线	宝可梦 旅途 目标是宝可梦大师之后的新系列|宝可梦 地平线系列	改：宝可梦新动画 → 宝可梦 地平线系列，“新动画”会随时间失效且容易与其他动画混淆。
+idolmaster_1	偶像大师（初代游戏）	偶像大师1
+pokemon_tcg	宝可梦集换式卡牌游戏	PTCG|宝可梦卡牌
+yu-gi-oh!_gx	游戏王GX
+bemani	BEMANI
+pokemon_adventures	神奇宝贝特别篇	宝可梦特别篇
+the_legend_of_zelda:_ocarina_of_time	塞尔达传说 时之笛	时之笛|OoT
+tsukihime_(remake)	月姬 -A piece of blue glass moon-	月姬重制版
+street_fighter_v	街头霸王5	街霸5|SFV
+yu-gi-oh!_duel_monsters	游戏王 怪兽之决斗	游戏王DM
+spice_and_wolf	狼与香辛料
+vrchat	VRChat	VRC
+gundam_build_fighters	高达创战者	创战者
+fairy_tail	妖精的尾巴	妖尾
+shingeki_no_bahamut	巴哈姆特之怒	神击的巴哈姆特
+final_fantasy_vii_rebirth	最终幻想7 重生	FF7重生
+mcdonald's	麦当劳	金拱门
+star_ocean	星之海洋
+os-tan	系统娘	OS娘|OS-tan
+my_little_pony	小马宝莉	彩虹小马|MLP
+final_fantasy_vii:_ever_crisis	最终幻想7 永恒危机	FF7EC
+urusei_yatsura	福星小子
+zombie_land_saga	佐贺偶像是传奇	僵尸乐园佐贺
+sennen_sensou_aigis	千年战争Aigis	千年战争
+zeta_gundam	机动战士Z高达	Z高达
+phantom_blood	幻影之血	JOJO第一部|乔乔第一部
+dragon_quest_iii	勇者斗恶龙III	DQ3
+ado_(utaite)	Ado
+toradora!	龙与虎
+youkai_watch	妖怪手表
+mega_man_zero_(series)	洛克人Zero系列	洛克人Zero
+shadowverse	影之诗	Shadowverse
+my_little_pony:_friendship_is_magic	小马宝莉：友谊的魔力		改：小马宝莉：友谊就是魔法 → 小马宝莉：友谊的魔力，采用大陆常用译名。
+metal_gear_(series)	合金装备系列	潜龙谍影|MGS
+project_diva_(series)	初音未来 歌姬计划系列	Project DIVA|歌姬计划
+sekaiju_no_meikyuu	世界树迷宫
+infinite_stratos	IS〈Infinite Stratos〉	IS|无限斯特拉托斯
+cyberpunk:_edgerunners	赛博朋克：边缘行者	边缘行者
+pokemon_the_series:_sun_&_moon	宝可梦动画 太阳&月亮	宝可梦SM动画
+shin_megami_tensei	真·女神转生	真女神转生
+final_fantasy_vi	最终幻想VI	FF6
+eromanga_sensei	埃罗芒阿老师	情色漫画老师
+identity_v	第五人格
+summer_pockets	Summer Pockets	夏日口袋
+bloodborne	血源诅咒	血源	改：血源|Bloodborne → 血源，英文名与名称含义重复且搜索时可使用外部名称。
+chuunibyou_demo_koi_ga_shitai!	中二病也要谈恋爱！	中二病也要谈恋爱
+shining_nikki	闪耀暖暖
+boruto_(series)	博人传系列
+baldur's_gate	博德之门
+evangelion:_3.0_you_can_(not)_redo	福音战士新剧场版：Q	EVA Q|新剧场版Q
+kuro_no_kiseki_(series)	黎之轨迹系列	黎轨
+baldur's_gate_3	博德之门3	BG3
+tate_no_yuusha_no_nariagari	盾之勇者成名录	盾之勇者
+pikmin_(series)	皮克敏系列	皮克敏
+fate/hollow_ataraxia	Fate/hollow ataraxia
+boku_wa_tomodachi_ga_sukunai	我的朋友很少	朋友很少
+final_fantasy_xi	最终幻想XI	FF11
+alice_gear_aegis	爱丽丝机甲	Alice Gear Aegis
+tales_of_vesperia	薄暮传说
+final_fantasy_ix	最终幻想IX	FF9
+fire_emblem:_the_sacred_stones	火焰纹章：圣魔之光石	圣魔之光石
+voicevox	VOICEVOX
+mahjong_soul	雀魂
+samurai_spirits	侍魂
+bleach:_sennen_kessen-hen	死神 千年血战篇	BLEACH 千年血战篇
+fresh_precure!	Fresh光之美少女！
+arcane:_league_of_legends	英雄联盟：双城之战	双城之战|Arcane
+ambience_synesthesia	音律联觉	Ambience Synesthesia
+black_survival	黑色幸存者
+pokemon_red/green/blue/yellow	宝可梦 红/绿/蓝/黄	宝可梦红绿
+kid_icarus_uprising	新·光神话 帕尔提娜之镜
+gundam_seed_destiny	机动战士高达SEED DESTINY	高达SEED命运|SEED DESTINY
+tokyo_ghoul	东京喰种	东京食尸鬼
+fate/strange_fake	Fate/strange Fake
+girlfriend_(kari)	临时女友	Girl Friend（仮）	改：女友（暂） → 临时女友，采用中文圈常用译名。
+hollow_knight	空洞骑士
+avatar_legends	降世神通：传奇	Avatar Legends	改：降世神通系列 → 降世神通：传奇，该条指桌面角色扮演游戏而非整个系列。
+ultra_series	奥特曼系列	奥特系列
+project_voltage	Project VOLTAGE	宝可梦×初音未来	改：宝可梦 Project VOLTAGE → Project VOLTAGE，采用企划名称并用别名说明联动对象。
+pokemon_journeys	宝可梦旅途
+22/7	22/7	二十二分之七
+overlord_(maruyama)	OVERLORD	不死者之王|骨王
+zero_no_tsukaima	零之使魔
+final_fantasy_viii	最终幻想VIII	FF8
+shinrabanshou	神罗万象巧克力	神罗万象	改：神罗万象 → 神罗万象巧克力，补全该卡牌企划的常用名称以避免过泛。
+cookie_run:_kingdom	冲呀！饼干人：王国	姜饼人王国|饼干人王国
+muv-luv	Muv-Luv
+fire_emblem_echoes:_shadows_of_valentia	火焰纹章Echoes 另一位英雄王	火纹回声
+melty_blood	MELTY BLOOD	月姬格斗
+street_fighter_zero_(series)	街头霸王ZERO系列	街霸Zero|街头霸王Alpha
+snk	SNK
+mother_(series)	地球冒险系列	MOTHER系列
+yuri!!!_on_ice	冰上的尤里
+oshiro_project:re	御城Project:RE	城娘
+senran_kagura_new_link	闪乱神乐 NEW LINK
+futari_wa_precure	两个人是光之美少女	初代光之美少女
+emil_chronicle_online	艾米尔编年史Online	ECO
+mega_man_zx	洛克人ZX
+nichijou	日常
+fate/prototype	Fate/Prototype
+wonderful_precure!	Wonderful光之美少女！	汪汪光之美少女
+yu-gi-oh!_5d's	游戏王5D's
+go!_princess_precure	Go!公主光之美少女	公主光之美少女
+soul_eater	噬魂师
+boruto:_naruto_next_generations	博人传：火影次世代	博人传
+promare	普罗米亚
+happinesscharge_precure!	HappinessCharge光之美少女！	幸福光之美少女
+hyouka	冰菓
+yes!_precure_5	Yes!光之美少女5
+evangelion:_2.0_you_can_(not)_advance	福音战士新剧场版：破	EVA破|新剧场版破
+wizarding_world	魔法世界
+poptepipic	POP子和PIPI美的日常	pop子
+azumanga_daioh	阿兹漫画大王
+mihoyo	米哈游	miHoYo
+death_note	死亡笔记
+final_fantasy_vii:_advent_children	最终幻想VII：圣子降临	FF7AC
+spider-verse	蜘蛛侠：平行宇宙	蜘蛛宇宙
+pokemon_gold/silver/crystal	宝可梦 金/银/水晶	宝可梦金银
+maria-sama_ga_miteru	圣母在上	玛利亚的凝望	改：玛利亚的凝望 → 圣母在上，采用大陆社区更通行的名称。
+inuyasha	犬夜叉
+danganronpa_3_(anime)	弹丸论破3：希望之峰学园的绝望篇与未来篇	弹丸论破3	改：弹丸论破3（动画） → 弹丸论破3：希望之峰学园的绝望篇与未来篇，原别名误用了其他作品的名称。
+kara_no_kyoukai	空之境界
+kanon	Kanon
+toji_no_miko	刀使巫女
+umamusume:_cinderella_gray	赛马娘 芦毛灰姑娘	芦毛灰姑娘|灰姑娘格雷
+twitter	推特	Twitter|X
+mahou_sensei_negima!	魔法老师	魔法先生涅吉
+komi-san_wa_komyushou_desu	古见同学有交流障碍症	古见同学
+love_and_deepspace	恋与深空
+brave_witches	勇敢的魔女	Brave Witches
+closers	封印者	CLOSERS
+fate/samurai_remnant	Fate/Samurai Remnant
+the_legend_of_luo_xiaohei	罗小黑战记
+warcraft	魔兽争霸	魔兽
+resident_evil_4	生化危机4	生化4
+persona_3_portable	女神异闻录3 携带版	P3P
+mob_psycho_100	灵能百分百	路人超能100
+eternal_return:_black_survival	永恒轮回	永恒轮回：黑色幸存者
+rabbit_hole_(vocaloid)	兔子洞	Rabbit Hole|ラビットホール
+holostars_english	HOLOSTARS English	HOLOSTARS EN
+stella_sora	星塔旅人	Stella Sora
+magical_mirai_(vocaloid)	魔法未来	Magical Mirai
+dragon_ball_(classic)	龙珠（无印）	龙珠无印
+honkai_gakuen	崩坏学园		改：崩坏学园2 → 空，崩坏学园2是续作，不是初代的别名。
+aria_(manga)	ARIA	水星领航员
+girls'_frontline_neural_cloud	少女前线：云图计划	云图计划
+soulcalibur	刀魂	灵魂能力
+dark_souls_i	黑暗之魂	黑魂1
+dragon_quest_iv	勇者斗恶龙IV	DQ4
+m.u.g.e.n	M.U.G.E.N	MUGEN
+gundam_zz	机动战士高达ZZ	高达ZZ
+sayonara_zetsubou_sensei	再见绝望先生	绝望先生
+make_heroine_ga_oo_sugiru!	败犬女主太多了！	败犬女主
+working!!	迷糊餐厅	WORKING!!
+shakugan_no_shana	灼眼的夏娜
+breath_of_fire	龙战士	Breath of Fire
+the_amazing_digital_circus	神奇数字马戏团	数字马戏团
+senpai_ga_uzai_kouhai_no_hanashi	关于前辈很烦人的事	前辈有够烦	改：前辈有够烦 → 关于前辈很烦人的事，采用大陆社区更通行的译名。
+onmyoji	阴阳师
+little_red_riding_hood_(fairy_tale)	小红帽（童话）	小红帽
+osomatsu-kun	小松君	阿松君
+berserk	剑风传奇	烙印战士
+tales_of_the_abyss	深渊传说
+yume_nikki	梦日记
+my_melody_(series)	美乐蒂系列	我的美乐蒂
+tales_of_xillia	无尽传说	Tales of Xillia
+grimms_notes	格林笔记	Grimms Notes
+sana_channel	名取纱那频道	さなちゃんねる	改：纱那频道 → 名取纱那频道，补全频道所属者以便识别。
+dragon_quest_xi	勇者斗恶龙XI	DQ11
+sword_art_online:_alicization	刀剑神域 Alicization	刀剑神域 爱丽丝篇	改：刀剑神域 爱丽丝篇 → 刀剑神域 Alicization，采用常见标题并避免把篇名误当作角色名。
+fire_emblem_cipher	火焰纹章0 Cipher	火纹卡牌
+tales_of_symphonia	仙乐传说
+pokemon_the_series:_xy	宝可梦动画 XY	宝可梦XY动画
+dairoku_ryouhei	第六猎兵
+final_fantasy_x	最终幻想X	FF10
+new_game!	NEW GAME!
+live_a_hero	LIVE A HERO
+blue_lock	蓝色监狱
+seiken_densetsu	圣剑传说	圣剑传说系列
+harry_potter_(series)	哈利·波特系列
+atelier_ryza_1	莱莎的炼金工房：常暗女王与秘密藏身处	莱莎1
+street_fighter_iv_(series)	街头霸王IV系列	街霸4
+saenai_heroine_no_sodatekata	路人女主的养成方法	路人女主
+cinderella_girls_gekijou	偶像大师 灰姑娘女孩剧场	灰姑娘女孩剧场|灰姑娘剧场	改：灰姑娘女孩剧场 → 偶像大师 灰姑娘女孩剧场，补全作品所属系列。
+ikkitousen	一骑当千
+mega_man_legends_(series)	洛克人DASH系列	洛克人Legends
+meitantei_precure!	名侦探光之美少女！
+di_gi_charat	铃铛猫娘	Di Gi Charat
+world_of_warcraft	魔兽世界	WOW
+kimi_no_koto_ga_dai_dai_dai_dai_daisuki_na_100-nin_no_kanojo	超超超超超喜欢你的100个女朋友	100个女朋友
+star_twinkle_precure	Star☆Twinkle光之美少女	闪亮星光光之美少女
+shantae_(series)	桑塔系列	桑塔|Shantae
+hidamari_sketch	向阳素描
+watashi_ni_tenshi_ga_maiorita!	天使降临到我身边！	天使降临
+.live	.LIVE		改：电脑少女 → 空，电脑少女泛指虚拟主播，并非该事务所的准确别名。
+macross_delta	超时空要塞Δ	Macross Delta
+brown_dust_(series)	棕色尘埃系列	Brown Dust系列	改：Brown Dust → Brown Dust系列，系列条目应与单作区分。
+to_love-ru_darkness	出包王女DARKNESS
+durarara!!	无头骑士异闻录	DRRR
+muv-luv_alternative	Muv-Luv Alternative	MLA
+final_fantasy_tactics	最终幻想战略版	FFT
+final_fantasy_iv	最终幻想IV	FF4
+trigun	枪神	TRIGUN
+teen_titans	少年泰坦
+show_by_rock!!	SHOW BY ROCK!!
+final_fantasy_v	最终幻想V	FF5
+tropical-rouge!_precure	Tropical-Rouge!光之美少女	热带光之美少女
+lawson	罗森
+mon-musu_quest!	勇者大战魔物娘		改：魔物娘的同居日常 → 勇者大战魔物娘，与 monster_musume_no_iru_nichijou 区分。
+mahou_shoujo_ni_akogarete	憧憬成为魔法少女
+uzaki-chan_wa_asobitai!	宇崎学妹想要玩！	宇崎酱
+coca-cola	可口可乐
+wild_arms	狂野历险	Wild Arms
+bishoujo_senshi_sailor_moon_s	美少女战士S
+mabinogi	洛奇	Mabinogi
+under_night_in-birth	夜下降生	UNI
+call_of_duty	使命召唤	COD
+kirakira_precure_a_la_mode	KiraKira☆光之美少女 À La Mode	甜点光之美少女
+guilty_crown	罪恶王冠
+lord_of_the_mysteries	诡秘之主
+brown_dust_2	棕色尘埃2	BD2
+sword_girls	剑之少女	Sword Girls
+godzilla_(series)	哥斯拉系列
+tokidoki_bosotto_roshia-go_de_dereru_tonari_no_alya-san	不时轻声地以俄语遮羞的邻座艾莉同学	艾莉同学|俄语艾莉
+touhou_tag_dream	东方Tag Dream
+fire_emblem_warriors:_three_hopes	火焰纹章无双 风花雪月	火纹无双风花雪月
+superman_(series)	超人系列
+vedal_ai	Vedal AI		改：Neuro-sama → 空，Neuro-sama是Vedal创作的虚拟主播，不是其别名。
+nisemonogatari	伪物语
+mega_man_battle_network_(series)	洛克人EXE系列	洛克人EXE
+minecraft_youtube	我的世界YouTube圈	MC油管
+dragon_quest_v	勇者斗恶龙V	DQ5
+yuuki_bakuhatsu_bang_bravern	勇气爆发Bang Bravern	勇气爆发|布雷本	改：勇气爆发Bang Bravern → 勇气爆发Bang Bravern，补充大陆观众常用的作品简称。
+randal's_friends	兰德尔的朋友们	Randal's Friends
+dolphin_wave	海豚浪潮	Dolphin Wave
+ijiranaide_nagatoro-san	不要欺负我，长瀞同学	长瀞同学
+shinryaku!_ikamusume	侵略！乌贼娘	乌贼娘
+alchemy_stars	白夜极光
+delicious_party_precure	美味派对♡光之美少女	美味派对光之美少女
+shiguang_dailiren	时光代理人
+hugtto!_precure	拥抱！光之美少女	HUGtto!光之美少女
+dragon_ball_gt	龙珠GT
+kill_me_baby	爱杀宝贝
+sengoku_basara	战国BASARA
+super_sentai	超级战队
+slam_dunk_(series)	灌篮高手系列
+sakura_taisen	樱花大战
+gundam_build_fighters_try	高达创战者TRY
+microsoft_windows	Windows	微软视窗
+dengeki_moeoh	电击萌王
+melonbooks	蜜瓜书店	Melonbooks
+hayate_no_gotoku!	旋风管家
+persona_5_the_royal	女神异闻录5 皇家版	P5R
+yuusha_de_aru	勇者是勇者系列	结城友奈是勇者系列|勇者部	改：结城友奈是勇者系列 → 勇者是勇者系列，该企划还包含以其他角色为主角的作品。
+digimon_adventure	数码宝贝大冒险	数码兽大冒险
+saga	SaGa	沙加
+funamusea	Funamusea
+senran_kagura_shoujo-tachi_no_shin'ei	闪乱神乐 少女们的真影
+rune_factory	符文工房
+castlevania_(series)	恶魔城系列
+mahou_tsukai_no_yoru	魔法使之夜
+digimon_card_game	数码宝贝卡牌游戏
+dragon's_crown	龙之皇冠
+elden_ring_nightreign	艾尔登法环 黑夜君临	黑夜君临
+lovebrush_chronicles	时空中的绘旅人	绘旅人	改：绘旅人 → 时空中的绘旅人，采用国服正式名称。
+dorohedoro	异兽魔都
+avengers_(series)	复仇者联盟系列
+black_lagoon	黑礁
+kouyoku_senki_exs-tia	煌翼战姬	EXs-tia
+final_fantasy_xvi	最终幻想XVI	FF16
+mahou_girls_precure!	魔法使光之美少女！
+sinoalice	死亡爱丽丝	SINoALICE
+scott_pilgrim_(series)	歪小子斯科特系列	斯科特·皮尔格林
+adventure_time	探险活宝
+kin-iro_mosaic	黄金拼图
+yu-gi-oh!_arc-v	游戏王ARC-V
+ghost_in_the_shell	攻壳机动队
+idolmaster_2	偶像大师2
+cinderella_series	偶像大师 灰姑娘系列	灰姑娘系列
+god_eater	噬神者
+boku_no_kokoro_no_yabai_yatsu	我心里危险的东西	我内心的糟糕念头|心危	改：我心里危险的东西 → 我心里危险的东西，补充大陆社区常用译名。
+world_trigger	境界触发者
+hachigatsu_no_cinderella_nine	八月的棒球甜心	八月灰姑娘	改：八月的灰姑娘九人 → 八月的棒球甜心，采用大陆社区常用译名。
+heaven's_feel	命运之夜：天之杯	Heaven's Feel|HF线	改：Heaven's Feel → 命运之夜：天之杯，采用中文圈通行名称并保留原文。
+idolmaster_dearly_stars	偶像大师 Dearly Stars
+deadpool_(series)	死侍系列
+crisis_core:_final_fantasy_vii	核心危机：最终幻想VII	CCFF7
+counter:side	CounterSide
+fuwa_fuwa_cinnamoroll	蓬松小狗喜拿	软绵绵玉桂狗	改：软绵绵玉桂狗 → 蓬松小狗喜拿，采用大陆常用角色名称。
+super_mario_galaxy	超级马力欧银河
+tenka_hyakken	天华百剑
+pokemon_platinum	宝可梦 白金
+ryuu_ga_gotoku_(series)	如龙系列
+black_clover	黑色五叶草
+aotu_world	凹凸世界
+va-11_hall-a	VA-11 Hall-A	赛博朋克酒保行动
+gundam_unicorn	机动战士高达UC	高达独角兽
+free!	Free!	男子游泳部
+re:stage!	Re:Stage!
+magi_the_labyrinth_of_magic	魔笛MAGI
+silent_hill_(series)	寂静岭系列
+ryuuou_no_oshigoto!	龙王的工作！
+mickey_mouse_&_friends	米奇和朋友们	米老鼠
+goblin_slayer!	哥布林杀手	哥杀	改：哥布林杀手 → 哥布林杀手，补充常用简称。
+pokemon_the_series:_diamond_and_pearl	宝可梦动画 钻石&珍珠	宝可梦DP动画
+kusuriya_no_hitorigoto	药屋少女的呢喃
+karakai_jouzu_no_takagi-san	擅长捉弄人的高木同学	高木同学
+tokyo_revengers	东京复仇者	东京卍复仇者
+homicipher	Homicipher
+evangelion:_3.0+1.0_thrice_upon_a_time	新·福音战士剧场版：终	EVA终
+keroro_gunsou	Keroro军曹	青蛙军曹	改：Keroro军曹 → Keroro军曹，补充中文圈常用名称。
+gensou_suikoden	幻想水浒传
+tensei_shitara_slime_datta_ken	关于我转生变成史莱姆这档事	转生史莱姆
+hollow_knight:_silksong	空洞骑士：丝之歌	丝之歌
+doraemon	哆啦A梦
+bayonetta_(series)	猎天使魔女系列
+rance_(series)	兰斯系列
+xenoblade_chronicles_1	异度神剑1	异度神剑	改：异度神剑 → 异度神剑1，用数字明确区分单作与系列。
+final_fantasy_xv	最终幻想XV	FF15
+ano_hi_mita_hana_no_namae_wo_bokutachi_wa_mada_shiranai.	我们仍未知道那天所看见的花的名字。	未闻花名
+seiken_densetsu_3	圣剑传说3
+shokugeki_no_souma	食戟之灵
+choukou_(alicesoft)	超昂系列	超昂	改：超昂（Alicesoft） → 超昂系列，使用中文圈常见的系列名称。
+kuroko_no_basuke	黑子的篮球
+futaba_channel	双叶频道	2chan
+tales_of_asteria	星辰传说	Tales of Asteria
+dragon_ball_fighterz	龙珠斗士Z
+phantom_of_the_kill	杀戮魅影	Phantom of the Kill	改：幻影杀手 → 杀戮魅影，采用中文圈常用译名。
+kpop_demon_hunters	猛鬼声泣泣	K-POP猎魔女团|猎魔女团	改：K-POP猎魔女团 → 猛鬼声泣泣，采用官方简体中文名称。
+gundam_tekketsu_no_orphans	机动战士高达 铁血的奥尔芬斯	铁血的奥尔芬斯
+air_(visual_novel)	AIR
+d.gray-man	驱魔少年	D.Gray-man
+luigi's_mansion	路易吉洋楼
+kimi_to_idol_precure	你与偶像光之美少女	偶像光之美少女
+toaru_majutsu_no_index:_old_testament	魔法禁书目录 旧约	禁书旧约
+the_legend_of_zelda:_skyward_sword	塞尔达传说 御天之剑
+tales_of_zestiria	情热传说
+dark_souls_iii	黑暗之魂III	黑魂3
+amagi_brilliant_park	甘城光辉游乐园
+among_us	Among Us	太空狼人杀
+tsugu_(vtuber)	TSUGU
+tales_of_graces	美德传说
+seishun_buta_yarou	青春猪头少年系列	青春猪头
+tears_of_themis	未定事件簿
+aoki_hagane_no_arpeggio	苍蓝钢铁的琶音
+duel_masters	决斗大师
+frozen_(disney)	冰雪奇缘
+senren_banka	千恋＊万花	千恋万花
+saint_seiya	圣斗士星矢
+my-hime	舞-HiME
+uchi_no_hime-sama_ga_ichiban_kawaii	我家公主最可爱
+indie_utaite	独立翻唱歌手	独立歌见	改：个人歌手 → 独立歌见，“个人歌手”范围过泛。
+char's_counterattack	机动战士高达 逆袭的夏亚	逆袭的夏亚
+mother_2	地球冒险2	MOTHER2
+call_of_duty:_modern_warfare_2	使命召唤：现代战争2	COD MW2
+team_fortress_2	军团要塞2	TF2
+little_nuns_(diva)	小修女	Little Nuns
+waktaverse	Waktaverse
+koihime_musou	恋姬无双
+utawarerumono	传颂之物
+hypnosis_mic	催眠麦克风
+dissidia_final_fantasy	最终幻想 纷争	纷争
+embodiment_of_scarlet_devil	东方红魔乡	红魔乡
+metaphor:_refantazio	暗喻幻想：ReFantazio	暗喻幻想
+world_flipper	弹射世界
+ib_(kouri)	Ib
+love_plus	LovePlus	爱相随
+danganronpa_another_episode:_ultra_despair_girls	绝对绝望少女 弹丸论破 Another Episode	绝对绝望少女
+dr._stone	石纪元	Dr.STONE
+sora_no_kiseki	空之轨迹
+gyee	Gyee
+hellsing	皇家国教骑士团	HELLSING
+newtype	Newtype
+fate/extella	Fate/EXTELLA
+hataraku_saibou	工作细胞
+goodsmile_company	良笑社	GSC|Good Smile Company	改：好微笑 → 良笑社，采用大陆社区通行的公司名称。
+dragalia_lost	失落的龙约
+pokemon_go	宝可梦GO
+hello_kitty	Hello Kitty	凯蒂猫
+galaxy_angel	银河天使
+street_fighter_iii_(series)	街头霸王III系列	街霸3
+saki_achiga-hen	天才麻将少女 阿知贺篇	阿知贺篇
+doukyuusei_(series)	同级生系列
+bungou_stray_dogs	文豪野犬
+guilty_gear_xx	罪恶装备XX
+jojolion	JOJOLION	JOJO第八部
+transformers:_generation_1	变形金刚G1
+tokimeki_memorial	心跳回忆
+jashin-chan_dropkick	邪神与厨二病少女	邪神酱
+gnosia	古诺希亚	Gnosia
+bombergirl	炸弹少女	Bombergirl
+mario_kart	马力欧卡丁车
+pokemon:_let's_go_pikachu!_and_let's_go_eevee!	宝可梦 Let's Go！皮卡丘/Let's Go！伊布	宝可梦LGPE
+suzumiya_haruhi_no_shoushitsu	凉宫春日的消失
+darker_than_black	黑之契约者
+tobaku_mokushiroku_kaiji	赌博默示录	赌博默示录开司
+fear_&_hunger_(series)	恐惧与饥饿系列	Fear & Hunger
+healin'_good_precure	Healin' Good♡光之美少女	治愈光之美少女
+nyantype	Nyantype
+dagashi_kashi	粗点心战争
+maplestory	冒险岛
+tianguan_cifu	天官赐福
+shironeko_project	白猫Project	白猫
+love_live!_school_idol_festival_all_stars	LoveLive! 学园偶像祭 全明星	SIFAS
+kizuna_ai_inc.	Kizuna AI株式会社		改：绊爱 → 空，绊爱是虚拟主播角色而非公司的别名。
+sen_no_kiseki_i	闪之轨迹I	闪轨1
+nier	尼尔	NieR
+the_legend_of_zelda:_the_wind_waker	塞尔达传说 风之杖
+goodsmile_racing	Goodsmile Racing	GSR|初音赛车
+warioware	瓦力欧制造
+avatar:_the_last_airbender	降世神通：最后的气宗	降世神通|最后的气宗
+lord_el-melloi_ii_case_files	埃尔梅罗二世事件簿	二世事件簿
+wixoss	WIXOSS		改：选择感染者 → 空，“选择感染者”是该系列某部动画标题的一部分，并非整个企划的别名。
+lupin_iii	鲁邦三世
+xenosaga	异度传说
+tokyo_7th_sisters	东京7th姐妹	东京第七姐妹
+gabriel_dropout	珈百璃的堕落
+monster_hunter_rise	怪物猎人 崛起	怪猎崛起
+sword_art_online:_code_register	刀剑神域 Code Register
+kyoukaisenjou_no_horizon	境界线上的地平线
+the_ring	午夜凶铃	七夜怪谈	改：贞子 → 七夜怪谈，贞子是角色名而非作品名。
+pangya	魔法飞球	Pangya
+armored_core	装甲核心	机战佣兵	改：装甲核心 → 装甲核心，补充中文圈常用译名。
+liz_to_aoi_tori	利兹与青鸟
+yotsubato!	四叶妹妹！	四叶妹妹
+senjou_no_valkyria_(series)	战场女武神系列	战场的女武神
+majo_no_tabitabi	魔女之旅
+cardfight!!_vanguard	卡片战斗先导者	先导者	改：卡片战斗!!先导者 → 卡片战斗先导者，采用大陆常见译名。
+miracle_nikki	奇迹暖暖
+nu_carnival	新世界狂欢	NU:carnival
+beatmania_iidx	beatmania IIDX	IIDX
+shadow_slave	暗影奴隶
+sakura_no_sekai	樱之世界
+fate/prototype:_fragments_of_blue_and_silver	Fate/Prototype 苍银的碎片	苍银的碎片
+powerpuff_girls	飞天小女警
+kanojo_okarishimasu	租借女友	女友租借中
+resident_evil_4_(remake)	生化危机4 重制版	生化4重制版
+tamako_market	玉子市场
+kingdom_hearts_ii	王国之心2	王国之心II
+chaos;head	CHAOS;HEAD	混沌头
+mega_man_star_force_(series)	流星洛克人系列	洛克人流星
+watashi_ga_koibito_ni_nareru_wake_naijan_murimuri!	我怎么可能成为你的恋人，不行不行！（※不是不可能！？）		改：我怎么可能成为你的恋人，不行不行！ → 我怎么可能成为你的恋人，不行不行！（※不是不可能！？），补全作品标题。
+dragon_quest_x	勇者斗恶龙X	DQ10
+chrono_trigger	时空之轮	超时空之轮
+south_park	南方公园
+nintendo	任天堂
+toranoana	虎之穴	虎穴
+comiket_105	Comiket 105	C105
+katawa_shoujo	片轮少女	残缺少女
+g_gundam	机动武斗传G高达	G高达
+epic_seven	第七史诗
+shin_jigen_game_neptune_vii	新次元游戏 海王星VII	海王星VII
+shoujo_kageki_revue_starlight_-re_live-	少女☆歌剧 Revue Starlight -Re LIVE-	少歌Relive
+slayers	秀逗魔导士
+high_school_fleet	高校舰队	青春波纹
+one_piece_card_game	航海王卡牌游戏	海贼王卡牌|OPCG
+tales_of_berseria	狂战传说
+summon_night	召唤之夜
+devil_may_cry_5	鬼泣5
+toaru_majutsu_no_index:_new_testament	新约 魔法禁书目录	新约禁书
+nekopara	巧克力与香子兰	NEKOPARA|猫娘乐园
+rewrite	Rewrite
+choujigen_game_neptune	超次元游戏 海王星	海王星
+yama_no_susume	向山进发
+yuuki_yuuna_wa_yuusha_de_aru	结城友奈是勇者
+persona_3_reload	女神异闻录3 Reload	P3R
+the_great_ace_attorney	大逆转裁判
+aldnoah.zero	ALDNOAH.ZERO
+chaos;child	CHAOS;CHILD
+hades_(series)	哈迪斯系列	黑帝斯系列
+sd_gundam	SD高达
+steven_universe	宇宙小子	史蒂文宇宙
+nige_jouzu_no_wakagimi	擅长逃跑的殿下
+dog_days	DOG DAYS
+elden_ring:_shadow_of_the_erdtree	艾尔登法环 黄金树幽影	黄金树幽影
+doukyuusei_another_world	同级生 Another World
+ongeki	音击	O.N.G.E.K.I.
+yuyushiki	悠悠式
+gundam_seed_freedom	机动战士高达SEED FREEDOM		改：种命剧场版 → 无，SEED FREEDOM是SEED系列剧场版，不是《SEED DESTINY》的剧场版。
+quiz_magic_academy	问答魔法学院
+comiket_106	Comiket 106	C106
+inazuma_eleven_go_chrono_stone	闪电十一人GO 时空之石
+trickcal	Trickcal
+evillious_nendaiki	Evillious年代记	恶之系列
+pokemon_the_series:_ruby_and_sapphire	宝可梦 超世代	精灵宝可梦AG
+the_legend_of_zelda:_a_link_between_worlds	塞尔达传说 众神的三角力量2
+shoujo_kakumei_utena	少女革命
+shoujo_shuumatsu_ryokou	少女终末旅行
+mesmerizer_(vocaloid)	Mesmerizer	催眠者
+riddle_joker	RIDDLE JOKER
+fantastic_four	神奇四侠
+fallout	辐射
+sanoba_witch	魔女的夜宴
+paper_mario	纸片马力欧	纸片马里奥
+metal_slug	合金弹头
+no_game_no_life	游戏人生
+toshi_densetsu_kaitai_center	都市传说解体中心
+kuroshitsuji	黑执事
+mother_3	MOTHER3	地球冒险3
+tera_online	TERA	神谕之战
+ryuuko_no_ken	龙虎之拳
+senran_kagura_shinovi_versus	闪乱神乐 少女们的证明
+star_ocean:_the_second_story	星之海洋2	星海2
+kimi_no_na_wa.	你的名字。
+aikatsu_stars!	偶像活动Stars!
+douluo_dalu	斗罗大陆
+ta_ga_tame_no_alchemist	为谁而炼金
+the_moon_studio	The Moon Studio
+kannagi	神薙
+cookie_run:_ovenbreak	跑跑姜饼人：烤箱大逃亡	饼干人跑酷
+to_heart	To Heart
+gundam_wing	新机动战记高达W	高达W
+comiket_104	Comiket 104	C104
+arcana_heart	Arcana Heart
+scott_pilgrim_takes_off	歪小子斯科特 启程
+comiket_107	Comiket 107	C107
+mahou_shoujo_lyrical_nanoha_vivid	魔法少女奈叶ViVid	奈叶ViVid
+octopath_traveler	歧路旅人	八方旅人
+youtube	YouTube	油管
+futsuu_no_keion-bu	普通的轻音部
+gundam_build_divers	高达创形者
+the_coffin_of_andy_and_leyley	安迪和莉莉的棺材	安迪与蕾莉的棺材
+makai_senki_disgaea	魔界战记迪斯凯亚		改：魔界战记 → 魔界战记迪斯凯亚，与 disgaea 区分。
+shining_(series)	光明系列
+starbucks	星巴克
+kuro_no_kiseki_i	黎之轨迹I
+ssss.dynazenon	SSSS.DYNAZENON
+hikaru_ga_shinda_natsu	光死去的夏天
+vsinger_(vocaloid)	Vsinger		改：禾念 → 无，禾念是运营公司，不能与虚拟歌手企划Vsinger等同。
+grisaia_(series)	灰色系列		改：灰色的果实 → 无，《灰色的果实》是系列中的单部作品。
+spider-man:_across_the_spider-verse	蜘蛛侠：纵横宇宙
+donkey_kong_(series)	大金刚系列
+princess_principal	公主准则
+resident_evil_requiem	生化危机：安魂曲	生化危机9
+z/x	Z/X
+kami_nomi_zo_shiru_sekai	只有神知道的世界	神知世界
+final_fantasy_xiii	最终幻想XIII	FF13
+black_souls	BLACK SOULS
+bishoujo_senshi_sailor_moon_stars	美少女战士 Sailor Stars
+katekyo_hitman_reborn!	家庭教师HITMAN REBORN!	家教
+manatsu_no_yo_no_inmu	真夏夜之淫梦	淫梦
+the_legend_of_korra	降世神通：科拉传奇	科拉传奇
+cowboy_bebop	星际牛仔
+spider-man:_into_the_spider-verse	蜘蛛侠：平行宇宙（电影）		改：蜘蛛侠：平行宇宙 → 蜘蛛侠：平行宇宙（电影），与 spider-verse 区分。
+fortnite	堡垒之夜
+7th_dragon_(series)	第七龙系列	7th Dragon
+the_elder_scrolls	上古卷轴
+dragon_quest_ii	勇者斗恶龙II	DQ2
+serial_experiments_lain	玲音	lain
+valorant	无畏契约	VALORANT|瓦罗兰特
+girls_und_panzer_senshadou_daisakusen!	少女与战车 战车道大作战！
+the_legend_of_zelda:_majora's_mask	塞尔达传说 姆吉拉的假面	魔吉拉的假面
+shugo_chara!	守护甜心！
+the_king_of_fighters_xv	拳皇15	KOF XV
+monster_hunter:_world	怪物猎人：世界	MHW
+gekkan_shoujo_nozaki-kun	月刊少女野崎君
+haiyore!_nyaruko-san	潜行吧！奈亚子
+zero_no_kiseki	零之轨迹
+ruri_no_houseki	琉璃的宝石
+ar_tonelico	魔塔大陆	Ar tonelico
+deadpool_&_wolverine	死侍与金刚狼
+getsuyoubi_no_tawawa	星期一的丰满
+eve_online	EVE Online	星战前夜
+azur_lane:_slow_ahead	碧蓝航线 微速前进
+dao_gui_yi_xian	道诡异仙
+comiket_103	Comiket 103	C103
+metal_gear_solid	合金装备Solid
+signalis	SIGNALIS
+dragon_ball_super_broly	龙珠超：布罗利
+tokyo_ghoul:re	东京喰种:re	东京食尸鬼re
+nanatsu_no_taizai	七大罪
+pixiv_fantasia_last_saga	pixiv幻想 Last Saga	PFLS
+ark_order	方舟指令
+fear_&_hunger_2:_termina	恐惧与饥饿2：终焉	Termina
+monster_strike	怪物弹珠
+steins;gate_0	命运石之门0	石头门0
+nijisanji_kr	NIJISANJI KR	彩虹社KR
+youjo_senki	幼女战记
+arcaea	Arcaea	韵律源点
+vividred_operation	Vividred Operation
+comiket_102	Comiket 102	C102
+strike_witches:_suomus_misfits_squadron	强袭魔女 苏奥穆斯多余中队
+final_fantasy_xii	最终幻想XII	FF12
+9-nine-	9-nine-
+pretty_rhythm	美妙旋律
+shirobako	白箱	SHIROBAKO
+street_fighter_ii_(series)	街头霸王2系列	街霸2
+pani_poni_dash!	不可思议的教室
+non_non_biyori	悠哉日常大王
+taimanin_asagi	对魔忍阿莎姬	阿莎姬
+degrees_of_lewdity	欲都孤儿	DoL
+kino_no_tabi	奇诺之旅
+nagi_no_asukara	来自风平浪静的明天
+super_robot_wars_original_generation	超级机器人大战OG
+violet_evergarden_(series)	紫罗兰永恒花园系列	薇尔莉特
+shinkai_no_valkyrie	神界的女武神	Valkyrie Crusade	改：深海女武神 → 神界的女武神，原名中的“神界”被误译成了“深海”。
+majo_no_takkyuubin	魔女宅急便	魔女快递
+nisekoi	伪恋
+soulworker	灵魂行者	SoulWorker
+eddsworld	Eddsworld	艾迪世界
+tenshi_souzou_re-boot!	天使☆骚骚 RE-BOOT!	天使骚骚	改：天使☆骚动 RE-BOOT! → 天使☆骚骚 RE-BOOT!，采用中文圈常见译名。
+dragon_quest_viii	勇者斗恶龙VIII	DQ8
+blend_s	Blend S
+mega_man_zx_advent	洛克人ZX Advent
+eureka_seven_(series)	交响诗篇系列
+gravity_falls	怪诞小镇
+gundam:_hathaway's_flash	机动战士高达 闪光的哈萨维	闪光的哈萨维
+madou_monogatari	魔导物语
+one_piece_film:_red	航海王：红发歌姬	海贼王剧场版RED
+denonbu	电音部
+gakkou_gurashi!	学园孤岛
+fate/grand_order_arcade	命运-冠位指定 Arcade	FGO Arcade|FGOAC
+sen_no_kiseki_iii	闪之轨迹III	闪3
+fushigi_no_umi_no_nadia	不可思议的海之娜迪亚
+overwatch_2	守望先锋2	OW2
+capcom	卡普空	CAPCOM
+aa_megami-sama	我的女神	幸运女神
+star_fox	星际火狐
+youkoso_jitsuryoku_shijou_shugi_no_kyoushitsu_e	欢迎来到实力至上主义的教室	实力至上主义教室
+splatoon_2:_octo_expansion	斯普拉遁2：章鱼扩展	喷射战士2 章鱼扩展
+yu_yu_hakusho	幽游白书
+xenogears	异度装甲	Xenogears
+marvel_vs._capcom	漫威VS卡普空	漫画英雄VS卡普空
+drag-on_dragoon	龙背上的骑兵
+kiratto_pri_chan	美妙☆频道
+.hack//	.hack//
+pokemon_emerald	宝可梦 绿宝石	口袋妖怪绿宝石
+resident_evil_2	生化危机2
+ys	伊苏
+robotics;notes	ROBOTICS;NOTES	机器人笔记
+code_geass:_lost_stories	叛逆的鲁路修 Lost Stories
+miside	MiSide	米塔
+studio_ghibli	吉卜力工作室	吉卜力
+cafe_stella_to_shinigami_no_chou	星光咖啡馆与死神之蝶
+mahou_shoujo_ikusei_keikaku	魔法少女育成计划
+akame_ga_kill!	斩·赤红之瞳！
+jikkyou_powerful_pro_yakyuu	实况力量棒球	实况野球
+azure_striker_gunvolt	苍蓝雷霆 GUNVOLT	苍蓝雷霆
+yu-gi-oh!_zexal	游戏王ZEXAL
+medalist_(manga)	金牌得主
+devil_may_cry_3	鬼泣3
+toji_no_miko:_kizamishi_issen_no_tomoshibi	刀使巫女 刻印一闪之灯火
+dead_or_alive_5	生死格斗5	DOA5
+master_detective_archives:_rain_code	超侦探事件簿 雾雨谜宫	雾雨谜宫
+mawaru_penguindrum	回转企鹅罐
+sekai_seifuku:_bouryaku_no_zvezda	世界征服 谋略之星
+dream_c_club_(series)	Dream C Club系列
+trigun_stampede	枪神 STAMPEDE
+tekken_8	铁拳8
+super_real_mahjong	超级真实麻将
+assassin's_creed_(series)	刺客信条系列
+nijiura_maids	虹里女仆		改：二次里女仆 → 虹里女仆，原名中的“虹里”指双叶频道的虹里版。
+the_king_of_fighters_xiv	拳皇14	KOF XIV
+tensei_oujo_to_tensai_reijou_no_mahou_kakumei	转生公主与天才千金的魔法革命
+key_(company)	Key社
+ben_10	少年骇客	Ben 10
+pop'n_music	pop'n music
+eureka_seven	交响诗篇	交响诗篇艾蕾卡7
+hataraku_maou-sama!	打工吧！魔王大人
+kirby_64	星之卡比64
+idoly_pride	IDOLY PRIDE
+dragon_quest_builders_2	勇者斗恶龙 创世小玩家2	DQB2
+my-otome	舞-乙HiME
+ichigo_mashimaro	草莓棉花糖
+blade_&_soul	剑灵
+sega	世嘉	SEGA
+ojamajo_doremi	小魔女DoReMi
+kizumonogatari	伤物语
+resident_evil_village	生化危机：村庄	生化危机8|生化8
+uchuu_senkan_yamato	宇宙战舰大和号
+busou_shinki	武装神姬
+resident_evil_3:_nemesis	生化危机3 复仇女神	生化3
+fire_emblem:_thracia_776	火焰之纹章 多拉基亚776	多拉基亚776
+resident_evil_6	生化危机6
+owari_no_seraph	终结的炽天使
+apple_inc.	苹果公司	Apple
+dota_(series)	DOTA系列
+monitoring_(vocaloid)	Monitoring	监视
+fate/unlimited_codes	Fate/unlimited codes
+yes!_precure_5_gogo!	Yes！光之美少女5 GoGo！
+the_witcher_(series)	巫师系列
+dream_c_club	Dream C Club
+roblox	Roblox	罗布乐思
+five_nights_at_freddy's	玩具熊的五夜后宫	FNAF
+kidou_senkan_nadesico	机动战舰抚子号
+unicorn_overlord	圣兽之王
+dota_2	DOTA2	刀塔2
+blue_archive_the_animation	蔚蓝档案 动画	碧蓝档案动画
+2channel	2channel	2ch
+battle_spirits	战斗之魂	Battle Spirits
+shin_sangoku_musou	真·三国无双
+star_ocean:_till_the_end_of_time	星之海洋3 直到时间的尽头	星海3
+subterranean_animism	东方地灵殿
+d4dj	D4DJ
+aika_(series)	AIKa系列
+odin_sphere	奥丁领域
+my_little_pony:_equestria_girls	小马宝莉：小马国女孩
+pokemon_unite	宝可梦大集结
+guardian_tales	坎公骑冠剑	守护者传说
+touhou_cannonball	东方Cannonball
+hokuto_no_ken	北斗神拳
+kfc	肯德基	KFC
+cosmic_break	CosmicBreak
+occultic;nine	Occultic;Nine	神秘九
+shy_(series)	SHY系列		改：SHY → SHY系列，原标签指整个系列。
+million_arthur_(series)	百万亚瑟王系列
+da_capo	D.C. 初音岛	初音岛
+merc_storia	佣兵物语	Merc Storia
+helios_rising_heroes	HELIOS Rising Heroes
+final_fight	快打旋风
+magic_knight_rayearth	魔法骑士雷阿斯
+gridman_universe_(movie)	古立特宇宙（剧场版）		改：古立特宇宙 → 古立特宇宙（剧场版），与 gridman_universe 区分。
+pokemon_the_series:_black_&_white	宝可梦 超级愿望
+yagate_kimi_ni_naru	终将成为你
+spongebob_squarepants_(series)	海绵宝宝系列		改：海绵宝宝 → 海绵宝宝系列，原标签指整个系列。
+helluva_boss	地狱老大	Helluva Boss
+taimanin_rpgx	对魔忍RPGX
+disneyland	迪士尼乐园
+perfect_cherry_blossom	东方妖妖梦
+project_tokyo_dolls	Project Tokyo Dolls
+arms_(game)	ARMS
+mirai_nikki	未来日记
+bishoujo_senshi_sailor_moon_r	美少女战士R
+getter_robo	盖塔机器人
+ao_no_kiseki	碧之轨迹
+doom_(series)	毁灭战士系列	DOOM
+moomin	姆明	木民
+kai_no_kiseki	界之轨迹
+mononoke_hime	幽灵公主
+journey_to_the_west	西游记
+kami_jigen_game_neptune_v	神次元游戏 海王星V
+taimanin_yukikaze	对魔忍雪风
+highschool_of_the_dead	学园默示录
+en'en_no_shouboutai	炎炎消防队
+pixiv	pixiv	P站
+sen_to_chihiro_no_kamikakushi	千与千寻
+disney	迪士尼
+kimi_kiss	君吻	KimiKiss
+armored_core_vi:_fires_of_rubicon	装甲核心6 境界天火	AC6
+chrono_cross	时空交错	Chrono Cross
+choujikuu_yousai_macross	超时空要塞Macross	初代Macross
+square_enix	史克威尔艾尼克斯	SE
+tenchi_muyou!	天地无用！
+line_(naver)	LINE
+fukumoto_mahjong	福本麻将漫画
+brand_new_animal	BNA 动物新世代	BNA
+stellar_blade	剑星
+the_owl_house	猫头鹰魔法社
+bishoujo_senshi_sailor_moon_(first_season)	美少女战士（第一季）	美少女战士 无印
+virtuareal	VirtuaReal
+dark_souls_ii	黑暗之魂2
+shin_megami_tensei_v	真·女神转生V
+ikizulive!_love_live!_bluebird	IKIZU LIVE! LoveLive! BLUEBIRD
+flcl	FLCL	Fooly Cooly
+uta_no_prince-sama	歌之王子殿下
+yofukashi_no_uta	彻夜之歌
+shuffle!	SHUFFLE!
+another_eidos-r	Another Eidos-R
+monster_hunter_wilds	怪物猎人：荒野	MHWilds
+strike_the_blood	噬血狂袭
+pokemon_mystery_dungeon	宝可梦不可思议的迷宫
+idolish7	IDOLiSH7	偶像星愿
+mazinger_(series)	魔神系列	魔神Z系列	改：魔神Z系列 → 魔神系列，该系列还包含魔神Z以外的作品。
+mega_man_x_dive	洛克人X DiVE
+little_witch_nobeta	小魔女诺贝塔
+pokemon_ultra_sun_and_ultra_moon	宝可梦 究极之日·究极之月
+king's_raid	国王突袭	King's Raid
+charlotte_(anime)	Charlotte	夏洛特
+aquarion_(series)	创圣大天使系列		改：创圣的大天使系列 → 创圣大天使系列，采用中文圈常见译名。
+dragon_ball_super_super_hero	龙珠超：超级英雄
+magic:_the_gathering	万智牌	MTG
+plants_vs._zombies	植物大战僵尸	PVZ
+dragon_ball_heroes	龙珠英雄
+maoyuu_maou_yuusha	魔王勇者
+tales_of_destiny	宿命传说
+zoids	机兽	索斯机械兽|ZOIDS
+tantei_opera_milky_holmes	侦探歌剧 少女福尔摩斯
+unfinished_dream_of_all_living_ghost	东方兽王园
+crave_saga	Crave Saga
+hacka_doll	骇客娃娃	Hacka Doll
+juusan_kihei_bouei_ken	十三机兵防卫圈
+curiosities_of_lotus_asia	东方香霖堂
+crash_fever	Crash Fever
+divine_gate	Divine Gate	神之门
+magic_kaito	魔术快斗
+sekiro:_shadows_die_twice	只狼：影逝二度	只狼
+futari_wa_precure_splash_star	光之美少女 Splash☆Star
+apollo_justice:_ace_attorney	逆转裁判4
+hades_1	哈迪斯	黑帝斯
+sound_voltex	SOUND VOLTEX	SDVX
+animal_crossing:_new_horizons	集合啦！动物森友会
+eizouken_ni_wa_te_wo_dasu_na!	别对映像研出手！
+halo_(series)	光环系列	最后一战
+world_dai_star	世界巨星	World Dai Star	改：World Dai Star → 世界巨星，采用中文圈常见译名。
+cthulhu_mythos	克苏鲁神话
+kingdom_hearts_iii	王国之心3	王国之心III
+miku_symphony_(vocaloid)	初音未来交响乐	Miku Symphony
+ao_no_exorcist	青之驱魔师	蓝色驱魔师
+monster_musume_no_iru_nichijou_online	魔物娘的相伴日常 Online
+tolkien's_legendarium	托尔金传说故事集	中土世界
+agent_aika	Agent AIKa
+witches_of_africa	强袭魔女 非洲的魔女	非洲的魔女
+sewayaki_kitsune_no_senko-san	贤惠幼妻仙狐小姐	仙狐小姐
+destiny_child	天命之子	Destiny Child
+ochame_na_okusan_to_no_nichijou_chabangoto	和淘气老婆的日常
+japanese_urban_legends	日本都市传说
+top_wo_nerae!_(series)	飞跃巅峰系列	勇往直前
+tokyo_mew_mew	东京猫猫
+koutetsujou_no_kabaneri	甲铁城的卡巴内瑞
+grandia	格兰蒂亚
+fatal_frame	零（恐怖游戏）	Fatal Frame|零系列
+black_souls_2	BLACK SOULS II
+kirby_and_the_forgotten_land	星之卡比 探索发现
+kamen_rider_w	假面骑士W
+nekomonogatari	猫物语
+capcom_fighting_jam	CAPCOM FIGHTING Jam
+drag-on_dragoon_3	龙背上的骑兵3
+sonic_the_hedgehog_(classic)	经典索尼克
+mahou_shoujo_madoka_magica_movie_1_&_2	魔法少女小圆 剧场版 前篇·后篇
+world_is_mine_(vocaloid)	World is Mine	世界第一的公主殿下
+breath_of_fire_ii	龙战士2
+himouto!_umaru-chan	干物妹！小埋	小埋
+digimon_adventure_02	数码宝贝02	数码兽02
+invincible_(series)	无敌少侠系列		改：无敌少侠 → 无敌少侠系列，原标签指整个系列。
+xenoblade_chronicles_3:_future_redeemed	异度神剑3 新的未来
+turn_a_gundam	∀高达	逆A高达|机动战士∀高达
+mermaid_melody_pichi_pichi_pitch	真珠美人鱼	唱K小人鱼
+akira_(manga)	阿基拉	AKIRA
+shuuniichido_classmate_wo_kau_hanashi	每周一次买下同班同学的故事
+idol_time_pripara	偶像时间美妙天堂
+sora_no_otoshimono	天降之物
+minami-ke	南家三姐妹	南家
+rurouni_kenshin	浪客剑心
+yosuga_no_sora	缘之空
+iron_saga	机动战队	Iron Saga|机动战队大作战	改：机甲爱丽丝 → 机动战队，原译是另一款游戏。
+saya_no_uta	沙耶之歌
+imperishable_night	东方永夜抄	永夜抄
+idol_wars	偶像战争	Idol Wars
+snowbreak:_containment_zone	尘白禁区
+guardians_of_the_galaxy	银河护卫队
+bishoujo_senshi_sailor_moon_supers	美少女战士SuperS
+kage_no_jitsuryokusha_ni_naritakute!	想要成为影之实力者！	影之实力者
+world_cup	世界杯
+sekaiju_no_meikyuu_3	世界树迷宫3
+waccha_primagi!	哇恰美妙魔法！	Waccha PriMagi!
+megido72	梅基多72	Megido72
+star_ocean:_anamnesis	星之海洋：记忆
+tower_of_fantasy	幻塔
+subarashiki_hibi	美好的每一天～不连续存在～	美好的每一天
+puyopuyo_quest	噗哟噗哟!!任务
+arc_the_lad	妖精战士	Arc the Lad
+tekken_7	铁拳7
+gravity_daze	重力异想世界	重力眩晕	改：重力眩晕 → 重力异想世界，后者是官方简体中文版名称。
+chromashift	ChromaSHIFT
+tonari_no_totoro	龙猫		改：邻居托托罗 → 无，该别名生硬且不常用于指代这部作品。
+the_tale_of_food	食物语
+persona_4:_the_ultimate_in_mayonaka_arena	女神异闻录4 终极竞技场	P4U
+wind_breaker_(nii_satoru)	防风少年	WIND BREAKER
+kyatapi_land			弃：无法确定所指作品
+resident_evil_5	生化危机5
+noble_witches	贵族魔女	Noble Witches
+voms	VOMS企划	VOMS Project
+naruto:_the_last	火影忍者剧场版：THE LAST	火影忍者THE LAST
+noripro	NoriPro
+sono_hanabira_ni_kuchizuke_wo	在那花瓣上献上亲吻	花吻在上
+akagi:_yami_ni_oritatta_tensai	斗牌传说	阿佳
+yu-gi-oh!_vrains	游戏王VRAINS
+force_of_will	Force of Will	FoW
+gundam_0083	机动战士高达0083 星尘回忆	高达0083
+howl_no_ugoku_shiro	哈尔的移动城堡
+soukou_akki_muramasa	装甲恶鬼村正
+aquarion_evol	创圣的大天使EVOL
+the_elder_scrolls_v:_skyrim	上古卷轴5：天际	老滚5|天际
+greek_mythology	希腊神话
+chiikawa	吉伊卡哇	Chiikawa|吉伊	改：Chiikawa → 吉伊卡哇，中文圈通常使用吉伊卡哇指代该作品。
+rakuen_tsuihou	乐园追放
+sen_no_kiseki_iv	闪之轨迹IV	闪4
+86_-eightysix-	86-不存在的战区-	86不存在的战区
+dramatical_murder	DRAMAtical Murder	DMMd
+mitsudomoe_(manga)	元气三姐妹	三人行必有我湿|Mitsudomoe
+solo_leveling	我独自升级
+comiket_100	C100	Comiket 100|第100届CM
+yume_2kki	Yume 2kki	梦日记2kki
+toaru_kagaku_no_railgun_t	某科学的超电磁炮T
+strike_witches:_kurenai_no_majo-tachi	强袭魔女：红之魔女们
+pixiv_fantasia_5	pixiv Fantasia 5
+musaigen_no_phantom_world	无彩限的幻灵世界	无彩限的怪灵世界
+cardcaptor_sakura_clear_card_arc	魔卡少女樱 透明牌篇
+octopath_traveler_i	歧路旅人1	八方旅人1
+rainbow_six_siege	彩虹六号：围攻	R6|彩六
+queen's_blade_rebellion	女王之刃 叛乱
+ansatsu_kyoushitsu	暗杀教室
+toaru_kagaku_no_mental_out	某科学的心理掌握
+gundam_build_divers_re:rise	高达创形者Re:RISE
+ragnarok_masters	仙境传说RO：守护永恒的爱	仙境传说M|Ragnarok Masters
+persona_2	女神异闻录2	P2
+sister_princess	妹妹公主
+kaze_no_tani_no_nausicaa	风之谷
+frame_arms_girl	骨装机娘	FAG|机甲少女
+atelier_ryza_2	莱莎的炼金工房2
+tamagotchi	拓麻歌子	电子宠物
+instagram	Instagram	ins
+denpa_onna_to_seishun_otoko	电波女与青春男
+justice_gakuen	私立正义学园
+ookami_(game)	大神
+tales_of_phantasia	幻想传说
+type-moon	TYPE-MOON	型月
+kakegurui	狂赌之渊
+egyptian_mythology	埃及神话
+oshiete!_galko-chan	告诉我！辣妹子	Galko
+puyopuyo_fever	噗哟噗哟Fever
+fushigiboshi_no_futago_hime	不可思议星球的双胞胎公主
+sengoku_musou	战国无双
+dislyte	神觉者
+dead_or_alive_xtreme	死或生沙滩排球	DOAX
+tsurezure_children	徒然喜欢你
+gate_-_jieitai_ka_no_chi_nite_kaku_tatakaeri	奇幻自卫队	GATE
+dead_by_daylight	黎明杀机	DBD
+jigokuraku	地狱乐
+sound_horizon	Sound Horizon	SH
+vampire_(vocaloid)	吸血鬼（VOCALOID曲）
+comiket_101	C101	Comiket 101|第101届CM
+digimon_tamers	数码宝贝驯兽师之王	数码宝贝3
+dmm	DMM
+sekaiju_no_meikyuu_5	世界树迷宫5
+kininatteru_hito_ga_otoko_ja_nakatta	在意的人不是男生
+yoru_no_kurage_wa_oyogenai	夜晚的水母不会游泳
+ganbare_douki-chan	加油同期酱
+nijisanji_id	NIJISANJI ID	彩虹社ID
+kingdom_hearts_birth_by_sleep	王国之心 梦中降生	KH BbS
+inu_x_boku_ss	妖狐×仆SS
+pokemon_pokopia	宝可梦Pokopia
+tongari_boushi_no_atelier	尖帽子的魔法工房
+ace_combat	皇牌空战
+ano_natsu_de_matteru	在盛夏等待
+wii_fit	Wii Fit
+captain_america_(series)	美国队长系列
+super_mario_bros._1	超级马力欧兄弟（初代）	超级马里奥兄弟
+kimi_ga_shine	你去死吧：多数决死亡游戏	Your Turn To Die
+high_school_dxd_born	恶魔高校D×D BorN
+rune_factory:_guardians_of_azuma	符文工厂：阿兹玛的守护者
+iyowa_girls	Iyowa女孩
+scp_foundation	SCP基金会	SCP
+persona_dancing	女神异闻录 舞蹈系列	Persona Dancing	改：P3D|P5D → Persona Dancing，原别名分别指系列中的单作。
+miraculous_ladybug	瓢虫雷迪	奇迹少女
+accel_world	加速世界
+bravely_default_(series)	勇气默示录系列
+yuusha_series	勇者系列
+school_rumble	校园迷糊大王
+seitokai_ni_mo_ana_wa_aru!	学生会也有洞！
+genshiken	现视研
+cyberpunk_2077	赛博朋克2077
+mikakunin_de_shinkoukei	未确认进行式
+senjou_no_valkyria_1	战场女武神1
+devil_summoner_(series)	恶魔召唤师系列
+god_eater_burst	噬神者 爆裂
+uchuu_senkan_yamato_2199	宇宙战舰大和号2199
+shikanoko_nokonoko_koshitantan	鹿乃子乃子虎视眈眈
+suigetsu	水月
+valkyrie_profile_(series)	女神侧身像系列	北欧女神系列
+koumajou_densetsu	红魔城传说
+mitsudomoe_koubou_(series)	三巴工房系列
+baka_to_test_to_shoukanjuu	笨蛋测验召唤兽
+motto!_haramase!_(series)	更加！孕育！系列
+family_guy	恶搞之家
+nyanko_daisensou	猫咪大战争
+honzuki_no_gekokujou	小书痴的下克上
+hajimari_no_kiseki	创之轨迹
+jigoku_shoujo	地狱少女
+sengoku_bushouki_muramasa	战国武将姬MURAMASA
+ace_attorney_investigations	逆转检事
+thor_(marvel)_(series)	雷神索尔系列
+undefined_fantastic_object	东方星莲船	星莲船
+master_of_eternity	星光战姬	Master of Eternity|MOE	改：永恒之主 → 星光战姬，后者是游戏的中文版名称。
+dracu-riot!	DRACU-RIOT!
+kakyuusei_(series)	下级生系列
+xenosaga_episode_iii	异度传说 第三章	异度传说3
+sekaiju_no_meikyuu_1	世界树迷宫1
+amphibia	奇幻沼泽	Amphibia
+choukou_taisen_escalation_heroines	超昂大战
+7th_dragon	第七龙
+fantasy_earth_zero	幻想大陆	幻想战记|FEZ	改：幻想大陆战记 → 幻想大陆，国服使用幻想大陆，幻想战记是另一地区的译名。
+idolmaster_cinderella_girls_u149	偶像大师 灰姑娘女孩 U149
+hyrule_warriors	塞尔达无双
+dispatch	Dispatch	超能调度
+touhou_gensou_eclipse	东方幻想Eclipse
+chi.:_chikyuu_no_undou_ni_tsuite	地。—关于地球的运动—	地。
+zootopia	疯狂动物城
+squid_game	鱿鱼游戏
+aikatsu_friends!	偶像活动Friends!
+ace_of_diamond	钻石王牌
+hoozuki_no_reitetsu	鬼灯的冷彻
+girls_und_panzer_motto_love_love_sakusen_desu!	少女与战车 更加恋爱作战！
+silent_hill_2	寂静岭2
+morenatsu	Morenatsu
+kemono_friends_2	兽娘动物园2
+super_mario_odyssey	超级马力欧 奥德赛	马里奥奥德赛
+dolls_in_pseudo_paradise	蓬莱人形
+kimi_to_semi_blue_(idolmaster)	偶像大师 你与半蓝
+ishuzoku_reviewers	异种族风俗娘评鉴指南
+stardew_valley	星露谷物语
+pixiv_fantasia_fallen_kings	pixiv Fantasia Fallen Kings
+full_metal_panic!	全金属狂潮
+soukyuu_no_fafner	苍穹之法芙娜
+atelier_sophie	苏菲的炼金工房
+bokura_wa_ima_no_naka_de	我们活在当下
+rosario+vampire	十字架与吸血鬼
+sunrise_(company)	日升动画	日升|Sunrise
+gundam_0080	机动战士高达0080 口袋里的战争	高达0080
+ring_fit_adventure	健身环大冒险
+powerpuff_girls_z	飞天小女警Z
+wild_arms_2	荒野兵器2
+piapro_studio	Piapro Studio
+kodomo_no_jikan	萝莉的时间	孩子的时间
+rou-kyuu-bu!	萝球社
+mahou_shoujo_lyrical_nanoha_the_movie_1st	魔法少女奈叶 THE MOVIE 1st
+gachiakuta	废渊战鬼	Gachiakuta
+amazon_(company)	亚马逊	Amazon
+scooby-doo_(series)	史酷比系列
+mahou_shoujo_madoka_magica_magia_exedra	魔法少女小圆 Magia Exedra
+silent_hill_f	寂静岭f
+re:creators	Re:CREATORS
+dragon_quest_vii	勇者斗恶龙VII	DQ7
+pepsi	百事可乐
+digimon_story:_cyber_sleuth	数码宝贝物语 赛博侦探
+medarot	徽章战士
+crayon_shin-chan	蜡笔小新
+makai_senki_disgaea_2	魔界战记2
+konosuba!_fantastic_days	为美好的世界献上祝福！Fantastic Days
+akuma_no_riddle	恶魔的谜语
+cygames	Cygames
+mass_effect_(series)	质量效应系列
+afk_(series)	剑与远征系列
+langrisser	梦幻模拟战
+macross_7	超时空要塞7
+the_little_mermaid_(disney)	小美人鱼（迪士尼）
+4chan	4chan
+grisaia_no_kajitsu	灰色的果实
+natsuiro_egao_de_1_2_jump!	夏色笑颜1,2,Jump!
+kyoukai_no_kanata	境界的彼方
+learning_with_manga!_fgo	从漫画了解FGO！
+shinkai_shoujo_(vocaloid)	深海少女
+senki_zesshou_symphogear_xd_unlimited	战姬绝唱XD
+time_bokan_(series)	时间飞船系列
+friday_night_funkin'	黑色星期五之夜	FNF
+shino_to_ren			弃：无法确定所指作品
+chobits	人形电脑天使心
+fire_emblem:_new_mystery_of_the_emblem	火焰纹章 新·纹章之谜
+chaos_zero_nightmare	卡厄思梦境
+mahouka_koukou_no_rettousei	魔法科高校的劣等生
+log_horizon	记录的地平线
+persona_5:_the_phantom_x	女神异闻录：夜幕魅影	P5X
+metal_gear_solid_v:_the_phantom_pain	合金装备5：幻痛	MGSV
+irasutoya	Irasutoya	插图屋
+atelier_totori	托托莉的炼金工房
+hooters	猫头鹰餐厅	Hooters
+kamen_rider_revice	假面骑士Revice
+ghost_in_the_shell:_stand_alone_complex	攻壳机动队 STAND ALONE COMPLEX	攻壳SAC
+bandai	万代
+pixiv_fantasia_t	pixiv Fantasia T
+futari_wa_precure_max_heart	光之美少女Max Heart
+niconico	niconico	N站
+wonder_woman_(series)	神奇女侠系列
+dragon_quest_vi	勇者斗恶龙VI	DQ6
+dream_smp	Dream SMP
+devil_survivor_(series)	恶魔幸存者系列
+evertale	Evertale	永恒物语
+comic_kairakuten	COMIC快乐天	快乐天
+tales_of_xillia_2	无尽传说2	Tales of Xillia 2	改：美德传说2 → 无尽传说2，美德传说是另一部作品。
+gundam_age	高达AGE
+mortal_kombat_(series)	真人快打系列
+gekitotsu!_joshikousei_oiroke_sensha_gundan	激突！女高中生色气战车军团
+yuusha_to_maou	勇者与魔王
+dennou_coil	电脑线圈
+gundam_g_no_reconguista	高达G之复国运动
+idolmaster_live_for_you!	偶像大师 Live For You!
+valkyrie_drive	女武神驱动
+grandia_i	格兰蒂亚（初代）	格兰蒂亚1
+hinata_channel	日向频道
+mairimashita!_iruma-kun	入间同学入魔了
+puniru_wa_kawaii_slime	噗妮露是可爱史莱姆
+kyokugen_dasshutsu	极限脱出
+mario_&_luigi_rpg	马力欧与路易吉RPG
+mountain_of_faith	东方风神录	风神录
+zutto_mayonaka_de_ii_no_ni	永远是深夜有多好。	ZUTOMAYO
+hanasaku_iroha	花开伊吕波
+akb0048	AKB0048
+forever_7th_capital	永远的七日之都
+kirby_star_allies	星之卡比 新星同盟
+hentai_ouji_to_warawanai_neko.	变态王子与不笑猫
+inazuma_eleven_go_galaxy	闪电十一人GO 银河
+ousama_ranking	国王排名
+tenga	TENGA
+muv-luv_total_eclipse	Muv-Luv Total Eclipse
+higurashi_no_naku_koro_ni_gou	寒蝉鸣泣之时 业
+shadows_house	影宅
+umamusume:_beginning_of_a_new_era	赛马娘 新时代之门
+love_hina	纯情房东俏房客
+bayonetta_2	猎天使魔女2
+mato_seihei_no_slave	魔都精兵的奴隶
+the_witcher_3	巫师3：狂猎
+terraria	泰拉瑞亚
+the_transformers_(idw)	变形金刚（IDW）
+talkex			弃：无法确定所指作品
+classicaloid	ClassicaLoid
+renkin_san-kyuu_magical_pokaan	炼金3级 魔法少女波坎
+mahou_shoujo_oriko_magica	魔法少女织莉子☆魔法
+princess_tutu	天鹅公主	Princess Tutu
+ao_no_kanata_no_four_rhythm	苍之彼方的四重奏
+iriam	IRIAM
+re:act	Re:AcT
+psycho-pass	心理测量者	PSYCHO-PASS
+school_days	日在校园
+the_loud_house	喧闹一家亲
+wrestle_angels	摔角天使
+hidden_star_in_four_seasons	东方天空璋	天空璋
+dirty_pair	Dirty Pair	污秽二人组
+disco_elysium	极乐迪斯科
+oboro_muramasa	胧村正
+adachi_to_shimamura	安达与岛村
+shaman_king	通灵王
+tangled	魔发奇缘
+higurashi_no_naku_koro_ni_mei	寒蝉鸣泣之时 命
+splatoon_3:_side_order	斯普拉遁3 秩序篇	Side Order
+new_horizon	New Horizon（英语课本）
+kuro_no_kiseki_ii	黎之轨迹II
+kagurabachi	神乐钵	KAGURABACHI
+jewelpet_(series)	宝石宠物系列
+suisei_no_gargantia	翠星之加尔刚蒂亚
+metal_gear_rising:_revengeance	合金装备崛起：复仇
+peanuts_(comic)	花生漫画	史努比
+xblaze	XBLAZE
+battle_girl_high_school	战斗女子学园
+soccer_spirits	足球之魂
+kaijuu_no._8	怪兽8号
+fate/unlimited_blade_works	Fate/stay night UBW	无限剑制
+haibane_renmei	灰羽联盟
+aogiri_koukou	青桐高校
+summertime_render	夏日重现
+toaru_kagaku_no_railgun_s	某科学的超电磁炮S
+legacy_of_lunatic_kingdom	东方绀珠传	绀珠传
+paradox_live	Paradox Live
+viper_(series)	VIPER系列
+love_live!_nijigasaki_high_school_idol_club_the_movie_-_finale	虹咲学园剧场版 完结篇
+takopii_no_genzai	章鱼噼的原罪
+formation_girls	Formation Girls
+grand_theft_auto	侠盗猎车手	GTA
+the_road_to_el_dorado	勇闯黄金城
+koi_wa_sensou_(vocaloid)	恋爱是战争
+blazblue:_chronophantasma	苍翼默示录：刻之幻影
+kunoichi_tsubaki_no_mune_no_uchi	女忍者椿的心事
+pop-up_story	Pop-up Story
+sakamoto_days	坂本日常
+garou:_mark_of_the_wolves	饿狼：狼之印记
+sony	索尼	Sony
+the_end_of_evangelion	EVA剧场版：Air/真心为你	EOE|旧剧场版
+olympics	奥运会
+breath_of_fire_v	龙战士5
+love_live!_the_school_idol_movie	Love Live! 剧场版	LL剧场版
+barbie_(franchise)	芭比系列	芭比
+the_iron_of_yin_and_yang	阴阳之铁
+deadlock_(game)	Deadlock
+shin_megami_tensei_iii:_nocturne	真·女神转生III NOCTURNE	真女3
+palworld	幻兽帕鲁
+aku_no_musume_(vocaloid)	恶之娘
+vinesauce	Vinesauce
+mon-musu_quest:_paradox	怪物娘任务：Paradox	魔物娘Quest Paradox|MGQ Paradox
+utawarerumono:_itsuwari_no_kamen	传颂之物 虚伪的假面
+duel_masters_play's	决斗大师Play's
+beyblade	战斗陀螺
+yatterman	小双侠
+formula_one	一级方程式	F1
+tokimeki_memorial_girl's_side	心跳回忆 Girl's Side
+resident_evil_2_(remake)	生化危机2 重制版
+bilibili	哔哩哔哩	B站	改：B站|bilibili → B站，bilibili 与名称重复。
+renzha_fanpai_zijiu_xitong	人渣反派自救系统
+paper_mario:_the_thousand-year_door	纸片马力欧RPG	千年之门
+blazblue:_central_fiction	苍翼默示录：神观之梦
+summon_night_3	召唤之夜3
+rinne_no_lagrange	轮回的拉格朗日
+yakusoku_no_neverland	约定的梦幻岛
+maji_de_watashi_ni_koi_shinasai!	真剑恋爱
+makai_senki_disgaea_4	魔界战记4
+god_eater_2:_rage_burst	噬神者2 狂怒解放
+high_school_dxd_infinity	恶魔高校D×D Infinity
+a_hat_in_time	时光之帽
+devil_may_cry_4	鬼泣4
+zozotown	ZOZOTOWN
+to_be_hero_x	凸变英雄X
+haiiro_teien	灰色庭园
+phoenix_wright:_ace_attorney_-_dual_destinies	逆转裁判5
+pixiv_fantasia_age_of_starlight	pixiv Fantasia Age of Starlight
+bravely_default:_flying_fairy	勇气默示录：飞翔妖精	勇气默示录1
+atelier_resleriana	蕾斯莱莉娅娜的炼金工房
+queen's_gate	女王之门
+saga_frontier_2	沙加开拓者2
+ar_tonelico_ii	魔塔大陆2
+zannen_onna-kanbu_black_general-san	残念女干部 黑色将军
+iris_mysteria!	Iris Mysteria!
+victory_gundam	V高达	机动战士V高达
+record_of_lodoss_war	罗德斯岛战记
+oounabara_to_wadanohara	和田之原与大海原
+shinmai_maou_no_testament	新妹魔王的契约者
+given	Given		改：被赠予的 → 无，原别名是英文词义的直译，不是作品的常用译名。
+kouyoku_senki_exs-tia_concert	红翼战记 EXS-TIA Concert
+jibaku_shounen_hanako-kun	地缚少年花子君
+alien_(series)	异形系列
+mahoutsukai_no_yakusoku	魔法使的约定
+digimon_liberator	数码宝贝 Liberator
+tales_of_eternia	永恒传说
+soredemo_ayumu_wa_yosetekuru	就算这样步还是靠了过来
+ender_lilies_quietus_of_the_knights	终焉之莉莉：骑士寂夜
+pikmin_4	皮克敏4
+tales_of_symphonia_knight_of_ratatosk	仙乐传说 拉塔托斯克的骑士
+cave_story	洞窟物语
+dragon_ball_daima	龙珠DAIMA
+urban_legend_in_limbo	东方深秘录	深秘录
+modern_mogal	Modern Mogal
+sk8_the_infinity	SK∞ 无限滑板
+bayonetta_1	猎天使魔女1
+sky:_children_of_the_light	光·遇
+kerberos_blade	地狱犬之刃
+yuukyuu_gensoukyoku	悠久幻想曲
+tales_of_arise	破晓传说
+super_robot_wars_og_saga_mugen_no_frontier	超级机器人大战OG传说 无限边境
+gundam_08th_ms_team	机动战士高达 第08MS小队	08小队|第08MS小队
+wily_beast_and_weakest_creature	东方鬼形兽		改：狡兽与最弱生物 → 东方鬼形兽，原译直译了英文副标题。
+kekkai_sensen	血界战线
+homestuck	Homestuck
+ash_arms	灰烬战线	Ash Arms
+sekirei	鹡鸰女神
+metroid_dread	密特罗德 生存恐惧	银河战士 生存恐惧
+mario_kart_world	马力欧赛车 世界	马车世界
+gosick	GOSICK
+sangokushi_taisen	三国志大战
+saihate_eki	最果之站
+eiyuu_senki	英雄战姬
+sakura_trick	樱Trick
+milgram	MILGRAM	米尔格拉姆
+subarashiki_kono_sekai	美妙世界	TWEWY
+kamen_rider_dcd	假面骑士Decade	帝骑
+the_addams_family	亚当斯一家	阿达一族
+fate/requiem	Fate/Requiem
+aether_gazer	深空之眼
+unconnected_marketeers	东方虹龙洞	Unconnected Marketeers
+pacific_rim	环太平洋
+elf-san_wa_yaserarenai.	精灵小姐瘦不下来
+blame!	BLAME!	探索者
+qurare_magic_library	Qurare魔法图书馆
+wactor_production	Wactor Production
+happiness!	Happiness!
+genjitsu_no_yohane	幻日夜羽	幻日的夜羽
+animedia	Animedia
+pretty_rhythm_rainbow_live	美妙旋律 Rainbow Live	星光少女 彩虹舞台	改：星光少女 彩虹舞台 → 美妙旋律 Rainbow Live，前者是港台译名，大陆常用美妙旋律。
+cry_of_fear	恐惧之泣	Cry of Fear
+call_of_cthulhu	克苏鲁的呼唤	COC
+cyborg_009	人造人009
+windows_classic	Windows经典主题
+digimon_story:_time_stranger	数码宝贝物语 时空异乡人		改：数码宝贝物语 时空异客 → 数码宝贝物语 时空异乡人，后者是官方中文名。
+yoru_mac	夜麦	夜间麦当劳
+hololive_grand_theft_auto	hololive GTA	holoGTA
+black_jack_(series)	怪医黑杰克系列
+reitaisai	博丽神社例大祭	例大祭
+mashle	物理魔法使马修	MASHLE
+breath_of_fire_iv	龙战士4
+pac-man_(game)	吃豆人（游戏）
+aladdin_(movie)	阿拉丁（电影）
+kamen_rider_build_(series)	假面骑士Build
+djmax	DJMAX
+final_fantasy_ii	最终幻想2	FF2
+tenshinranman	天神乱漫
+gj-bu	GJ部
+neo-porte	Neo-Porte
+shinza_bansho_series	神座万象系列
+the_lego_group	乐高	LEGO
+xenoblade_chronicles_x	异度神剑X
+rakudai_ninja_rantarou	忍者乱太郎
+do_it_yourself!!	DIY!!	Do It Yourself!!
+resident_evil_1	生化危机1
+another	Another
+voltron_(series)	战神金刚系列
+gundam_arsenal_base	高达 Arsenal Base
+sayonara_wo_oshiete	告诉我再见
+ore_twintail_ni_narimasu	我，要成为双马尾
+afk_journey	剑与远征：启程	AFK Journey
+white_album_(series)	白色相簿系列
+kidou_keisatsu_patlabor	机动警察	Patlabor
+fate/extella_link	Fate/EXTELLA LINK
+fossilized_wonders	东方锦上京	Fossilized Wonders
+shin_godzilla	新·哥斯拉
+kimi_ga_nozomu_eien	你所期望的永远	君望
+dengeki_g's	电击G's
+magnet_(vocaloid)	magnet（VOCALOID）
+final_fantasy_x-2	最终幻想X-2	FFX-2
+rune_factory_4	符文工房4
+aespa	aespa
+mazinger_z	魔神Z
+snow_white_(fairy_tale)	白雪公主（童话）
+atelier_live	Atelier Live
+digimon_frontier	数码宝贝 Frontier	数码宝贝4
+atelier_ryza_3	莱莎的炼金工房3
+noss_&_zakuro	诺斯与石榴	Noss & Zakuro
+light_and_night_love	光与夜之恋
+persona_1	女神异闻录1	P1
+kamen_rider_01_(series)	假面骑士Zero-One	假面骑士01
+kingdom_hearts_358/2_days	王国之心358/2 Days
+senran_kagura_estival_versus	闪乱神乐 Estival Versus
+doukyuusei	同级生
+kamen_rider_geats_(series)	假面骑士极狐	假面骑士Geats
+mechanical_buddy_universe	机械伙伴宇宙
+breath_of_fire_iii	龙战士3
+age_of_ishtaria	伊斯塔莉亚时代
+gensou_suikoden_ii	幻想水浒传2
+devilman	恶魔人
+fire_emblem:_shadow_dragon_and_the_blade_of_light	火焰纹章 暗黑龙与光之剑
+blue_reflection_(series)	蓝色反射系列
+school_girl_strikers	学园少女突袭者	Schoolgirl Strikers
+owarimonogatari	终物语
+idolmaster_sp	偶像大师SP
+wild_arms_1	狂野历险1
+strawberry_panic!	惊爆草莓		改：草莓危机 → 惊爆草莓，后者是中文圈通行译名。
+top_wo_nerae!	飞跃巅峰
+super_heroine_boy	超级女主角男孩
+kamen_rider_ryuki_(series)	假面骑士龙骑
+pandora_hearts	潘多拉之心
+resident_evil_3_(remake)	生化危机3 重制版
+slay_the_spire	杀戮尖塔
+kamen_rider_ooo_(series)	假面骑士OOO	假面骑士欧兹
+shadowverse:_worlds_beyond	影之诗 超越世界	Shadowverse: Worlds Beyond
+choukou_tenshi_escalayer	超昂天使艾斯卡蕾雅
+working_girls_weekly	职场女孩周刊
+sakura_taisen_iii	樱花大战3
+danmachi_memoria_freese	地错 记忆憧憬	Memoria Freese
+akebi-chan_no_serafuku	明日酱的水手服
+the_shining	闪灵
+breaking_bad	绝命毒师
+gundam_perfect_file	高达完全档案
+otome_game_no_hametsu_flag_shika_nai_akuyaku_reijou_ni_tensei_shite_shimatta	转生成为了只有乙女游戏破灭Flag的邪恶大小姐	破灭Flag
+tomb_raider	古墓丽影
+atri-my_dear_moments-	ATRI -My Dear Moments-
+bleach:_epilogue	死神 后日谈
+claymore_(series)	大剑系列	Claymore	改：大剑 → 大剑系列，该标签指整个系列。
+sword_art_online_alternative:_gun_gale_online	刀剑神域外传 Gun Gale Online	GGO
+alternative_girls	Alternative Girls
+project_kv	Project KV
+snow_white_and_the_seven_dwarfs_(disney)	白雪公主和七个小矮人（迪士尼）
+voltron:_legendary_defender	战神金刚：传奇的保护神		改：战神金刚：传奇的保护者 → 战神金刚：传奇的保护神，后者是通行译名。
+dream_believers	Dream Believers
+foster's_home_for_imaginary_friends	福斯特的幻想朋友之家
+mouthwashing	Mouthwashing		改：漱口水 → 无，漱口水是普通物品名称，作为别名过于宽泛。
+blue_oath	苍蓝誓约
+nexon	Nexon
+senbonzakura_(vocaloid)	千本樱
+kotobukiya_bishoujo	寿屋美少女
+pixiv_fantasia_sword_regalia	pixiv Fantasia Sword Regalia
+windows_xp	Windows XP
+saru_getchu	捉猴啦
+one_piece_treasure_cruise	航海王 秘宝寻航
+hades_2	哈迪斯2	黑帝斯2
+dumbbell_nan_kilo_moteru?	流汗吧！健身少女
+atelier_rorona	罗罗娜的炼金工房
+dororo_(tezuka)	多罗罗
+tales_of_destiny_2	宿命传说2
+f-zero	F-ZERO
+comiket_94	C94	Comiket 94
+sugar_sugar_rune	魔界女王候补生	Sugar Sugar Rune	改：Sugar Sugar Rune → 魔界女王候补生，后者是中文圈通行译名。
+amairo_islenauts	天色Islenauts
+suna_no_wakusei_(vocaloid)	砂之惑星		改：沙之惑星 → 砂之惑星，后者是中文圈常用曲名。
+four_goddesses_online:_cyber_dimension_neptune	四女神Online 幻次元游戏 海王星
+ultraman_(1st_series)	初代奥特曼
+fushigi_na_neko_no_machi_meltier	不可思议的猫之街
+kantai_collection_(anime)	舰队Collection（动画）
+teenage_mutant_ninja_turtles	忍者神龟	TMNT
+ena_(series)	ENA系列
+read_or_die	R.O.D	READ OR DIE
+ukagaka	伪春菜	Ukagaka	改：伺かUkagaka → 伪春菜，前者混用了日文，后者是中文圈通称。
+ten_desires	东方神灵庙
+makai_senki_disgaea_3	魔界战记3
+dango_daikazoku	团子大家族
+gunslinger_girl	神枪少女
+himitsu_no_aipri	秘密的AiPri
+chain_paradox	Chain Paradox
+yumekui_merry	食梦者玛莉
+romancing_saga_2	浪漫沙加2
+koishi_komeiji's_heart-throbbing_adventure	古明地恋的心跳大冒险
+xinyue_tongxing	新月同行
+sword_art_online:_alicization_-_war_of_underworld	刀剑神域 Alicization War of Underworld
+luminous_witches	闪耀魔女		改：光辉魔女 → 闪耀魔女，后者是中文圈通行译名。
+disgaea_rpg	魔界战记RPG
+pixiv_fantasia_new_world	pixiv Fantasia New World
+the_lord_of_the_rings	指环王	魔戒
+tales_of_the_rays	光芒传说	Tales of the Rays
+flip_flappers	Flip Flappers
+kourin_tenshi_en_ciel_rena	降临天使 En Ciel Rena
+kore_wa_zombie_desu_ka?	这是僵尸吗？
+titanfall_(series)	泰坦陨落系列
+tenkuu_no_shiro_laputa	天空之城
+gantz	杀戮都市	GANTZ
+prism_project	Prism Project
+xenosaga_episode_i	异度传说1
+mahou_shoujo_ikusei_keikaku_unmarked	魔法少女育成计划 unmarked
+f-ism	f-ism
+dohna_dohna_issho_ni_warui_koto_o_shiyou	DOHNA DOHNA 一起做坏事吧
+tower_of_god	神之塔
+sakura_no_uta	樱之诗
+kyoufuu_all_back_(vocaloid)	强风大背头
+crash_bandicoot_(series)	古惑狼系列
+isekai_maou_to_shoukan_shoujo_no_dorei_majutsu	异世界魔王与召唤少女的奴隶魔术
+dragon_village_(series)	龙村系列
+gyakushuu_no_fantasica	逆袭的幻想曲
+neverness_to_everness	异环
+zoids_genesis	索斯机械兽 创世纪
+vinland_saga	冰海战记
+16personalities	16型人格	MBTI
+blackpink	BLACKPINK
+yu-gi-oh!_sevens	游戏王SEVENS
+final_fantasy_i	最终幻想1	FF1
+kim_possible_(series)	麻辣女孩系列
+fallout:_new_vegas	辐射：新维加斯
+sengoku_collection	战国Collection
+valkyrie_drive_-mermaid-	Valkyrie Drive -Mermaid-
+mogyutto_"love"_de_sekkin_chuu!	紧紧地“Love”接近中！
+liver_city	Liver City
+medium5	medium5
+bokujou_monogatari	牧场物语
+7th_dragon_2020	7th Dragon 2020
+love_and_producer	恋与制作人
+hitsugi_no_chaika	棺姬嘉依卡
+seitenkango._shinyuu_to	性转后。与挚友
+portal_(series)	传送门系列
+satsuriku_no_tenshi	杀戮天使
+phoenix_wright:_ace_attorney_-_trials_and_tribulations	逆转裁判3
+zhu_xian	诛仙
+big_hero_6	超能陆战队
+pokemon_brilliant_diamond_and_shining_pearl	宝可梦 晶灿钻石·明亮珍珠	珍钻复刻
+project_diva_2nd	初音未来 歌姬计划2nd
+kingdom_hearts_i	王国之心1
+hori-san_to_miyamura-kun	堀与宫村
+hyoutenka_30-do_no_zetsubou	冰点下30度的绝望
+octopath_traveler_ii	歧路旅人2	八方旅人2
+a_channel	A频道
+no_i'm_not_a_human	不，我不是人类
+pizza_hut	必胜客
+shrek_(series)	怪物史瑞克系列
+cu-no	CU-NO
+persona_4_the_golden	女神异闻录4 黄金版	P4G
+girls_und_panzer_saishuushou	少女与战车 最终章
+sen_no_kiseki_ii	闪之轨迹2
+helldivers_(series)	绝地潜兵系列
+omamori_himari	守护猫娘绯鞠
+final_fantasy_iii	最终幻想3	FF3
+arc_the_lad_ii	妖精战士2
+our_life	Our Life
+densetsu.exe	传说.exe
+dragon_village_collection	龙村收藏
+dies_irae	Dies irae
+netsu_ijou_(utau)	热异常
+mahou_shoujo_lyrical_nanoha_the_movie_2nd_a's	魔法少女奈叶 剧场版 2nd A's
+bishoujo_mangekyou_(series)	美少女万华镜系列
+dragon_quest_dai_no_daibouken	勇者斗恶龙 达伊的大冒险	神龙之谜
+otaku-kun_to_gyaru_no_koi	宅男与辣妹之恋
+macross:_do_you_remember_love?	超时空要塞 可曾记得爱
+idolmaster_shiny_colors_song_for_prism	偶像大师 闪耀色彩 Song for Prism
+sunken_fossil_world	东方刚欲异闻
+kamen_rider_fourze_(series)	假面骑士Fourze
+pokemon_tcg_pocket	宝可梦集换式卡牌游戏Pocket	PTCGP
+star_ocean:_the_last_hope	星之海洋4 最后的希望
+friday_the_13th	十三号星期五	黑色星期五
+tennis_no_ouji-sama	网球王子
+dragon_quest_i	勇者斗恶龙1
+red_hood_and_the_outlaws	红头罩与法外者
+atelier_meruru	梅露露的炼金工房
+gensou_suikoden_v	幻想水浒传5
+honey_come_chatka!!	Honey Come Chatka!!
+choujigen_game_neptune_mk2	超次元游戏 海王星mk2
+boruto:_two_blue_vortex	博人传 TWO BLUE VORTEX
+final_gear	重装战姬	Final Gear
+forbidden_scrollery	东方铃奈庵
+tales_weaver	TalesWeaver
+go!_go!_gris!	Go! Go! Gris!
+the_big_o	大O
+kirara_fantasia	Kirara Fantasia	芳文社幻想曲
+mario_tennis	马力欧网球
+boku_dake_ga_inai_machi	只有我不存在的城市
+pokemon_cafe_remix	宝可梦咖啡Remix
+plave	PLAVE
+furyou_michi_~gang_road~	不良道 ~Gang Road~
+xenoblade_chronicles_2:_torna_-_the_golden_country	异度神剑2 黄金之国伊拉
+sasayaku_you_ni_koi_wo_utau	低语般的恋之歌
+food_fantasy	食之契约	Food Fantasy	改：料理次元 → 食之契约，料理次元是另一款游戏。
+dorei_to_no_seikatsu_~teaching_feeling~	与奴隶的生活 ~Teaching Feeling~
+kimetsu_gakuen	鬼灭学园
+hamidashi_creative	Hamidashi Creative
+romeo_to_cinderella_(vocaloid)	罗密欧与灰姑娘
+mekakucity_actors	目隐都市的演绎者
+terminator_(series)	终结者系列
+nier_reincarnation	尼尔 转生
+mahou_senki_lyrical_nanoha_force	魔法战记 奈叶Force
+tsugumomo	怕寂寞的付丧神
+initial_d	头文字D
+comiket_99	C99	Comiket 99
+pragmata	识质存在	PRAGMATA
+genseishinki_sacred_virth	原星神姬 Sacred Virth
+drifters	漂流武士
+bamboo_blade	竹剑少女
+urara_meirochou	Urara迷路帖
+jubilee_2025	2025禧年
+medaka_box	最强会长黑神
+kamen_rider_555	假面骑士555	假面骑士Faiz
+citrus_(saburouta)	citrus～柑橘味香气～
+production_kawaii	Production Kawaii
+sengoku_rance	战国兰斯
+kamen_rider_(1st_series)	初代假面骑士
+jahy-sama_wa_kujikenai!	贾希大人不气馁！
+soulcalibur_iv	刀魂4
+gendai_ninjakko_zukan	现代忍者图鉴
+ef_(visual_novel)	ef
+ninja_slayer	忍者杀手
+kuroinu_~kedakaki_seijo_wa_hakudaku_ni_somaru~	黑兽
+legend_clover	传说四叶草
+ouran_high_school_host_club	樱兰高校男公关部
+winx_club	魔法俏佳人
+sonic_frontiers	索尼克 未知边境
+yoake_mae_yori_ruri_iro_na	夜明前的琉璃色		改：比黎明更美丽的琉璃色 → 夜明前的琉璃色，后者是中文圈通行译名。
+after_war_gundam_x	机动新世纪高达X
+idolmaster_side-m_growing_stars	偶像大师 SideM GROWING STARS
+american_mcgee's_alice	美国麦基的爱丽丝
+yuusha_ou_gaogaigar	勇者王
+mirai_akari_project	Mirai Akari Project
+beastars	动物狂想曲	BEASTARS	改：BEASTARS → 动物狂想曲，后者是常用中文译名。
+catherine_(game)	凯瑟琳（游戏）
+dr._slump	阿拉蕾	怪博士与机器娃娃
+kemurikusa	烟草	Kemurikusa
+simoun	西蒙	SIMOUN	改：西蒙 → 西蒙，该译名易与人名混淆，补充原文别名便于检索。
+doukyuusei_2	同级生2
+jingling_zhi_dan	精灵之弹
+koe_no_katachi	声之形
+bunny_garden	兔女郎花园
+gake_no_ue_no_ponyo	悬崖上的金鱼姬
+miru_tights	裤袜视界	Miru Tights	改：米露裤袜 → 裤袜视界，后者是中文圈通行译名。
+monsterverse	怪兽宇宙
+castlevania:_portrait_of_ruin	恶魔城 废墟的肖像
+strinova	卡拉彼丘
+sekaiju_no_meikyuu_2	世界树的迷宫2
+carnival_phantasm	Carnival Phantasm
+kannazuki_no_miko	神无月的巫女
+gundam_msv	高达MSV
+mode_aim	mode aim
+prison_school	监狱学园
+crazy_raccoon	Crazy Raccoon
+atelier_yumia	优米雅的炼金工房
+mahoutsukai_linn_no_shiawase_na_kekkon	魔法使琳的幸福婚姻
+houshin_engi	封神演义
+virtua_fighter	VR战士
+wild_arms_3	狂野历险3
+the_simpsons	辛普森一家
+kamen_rider_kuuga_(series)	假面骑士空我
+witchblade_(anime)	魔女之刃（动画）
+fatal_fury:_city_of_the_wolves	饿狼传说 群狼之城
+top_wo_nerae_2!	飞跃巅峰2
+doupo_cangqiong	斗破苍穹
+fatal_frame_ii:_crimson_butterfly	零 红蝶
+comic_kairakuten_beast	COMIC快乐天BEAST
+our_life:_beginnings_and_always	Our Life: Beginnings & Always
+.flow	.flow
+da_capo_ii	初音岛II
+kamen_rider_ex-aid_(series)	假面骑士Ex-Aid
+cutie_honey	甜心战士
+sleeping_beauty_(disney)	睡美人（迪士尼）
+animage	Animage
+yuri-natsu:_minshuku_kagaya	百合夏 民宿加贺屋
+gundam_f91	机动战士高达F91
+my_adventures_with_superman	我与超人的冒险
+grappler_baki	刃牙
+clover_theater	四叶草剧场	Clover Theater	改：Clover Theater → 四叶草剧场，后者是游戏的官方中文名。
+beauty_and_the_beast_(disney)	美女与野兽（迪士尼）
+hitoribocchi_no_marumaru_seikatsu	一个人的○○小日子	一个人的小日子	改：孤单的我被迫交了个朋友 → 一个人的○○小日子，后者是中文圈通行译名。
+sonic_the_hedgehog_(idw)	刺猬索尼克（IDW）
+18trip	18TRIP
+umamusume:_road_to_the_top	赛马娘 ROAD TO THE TOP
+high_school_dxd_pi	恶魔高校D×D Pi
+saturday_night_fever	周末夜狂热
+yappari_chinchirando			弃：无法确定所指作品
+fire_emblem:_shadow_dragon	火焰纹章 新·暗黑龙与光之剑
+everlasting_summer	永恒之夏
+comic_aun	COMIC阿吽
+sore_wa_bokutachi_no_kiseki	那就是我们的奇迹
+mononoke	物怪
+koisuru_asteroid	恋爱小行星
+girl_cafe_gun	少女咖啡枪
+otonari_no_tenshi-sama_ni_itsu_no_mani_ka_dame_ningen_ni_sarete_ita_ken	关于邻家的天使大人不知不觉把我惯成了废人这档子事	邻家天使
+hinako_note	雏子的笔记
+king_of_prism	KING OF PRISM
+oneshot_(game)	OneShot
+demonbane	斩魔大圣	Demonbane
+uni_create	UniCreate
+danshi_koukousei_no_nichijou	男子高中生的日常
+girls_und_panzer_ribbon_no_musha	少女与战车 缎带武者
+tribe_nine	TRIBE NINE
+voicepeak	VOICEPEAK
+national_basketball_association	NBA	美国职业篮球联赛
+yu-gi-oh!_go_rush!!	游戏王GO RUSH!!
+pixiv_fantasia_3	pixiv Fantasia 3
+kakyuusei	下级生
+transformers_(live_action)	变形金刚（真人电影）
+the_legend_of_zelda:_echoes_of_wisdom	塞尔达传说 智慧的再现	智慧的再现	改：无 → 智慧的再现，补充常用的单作简称。
+foul_detective_satori	东方智灵奇传 犯规侦探觉
+phoenix_wright:_ace_attorney_-_spirit_of_justice	逆转裁判6
+.hack//g.u.	.hack//G.U.
+gatchaman_crowds	科学小飞侠Crowds
+digimon_ghost_game	数码宝贝 幽灵游戏
+skoshism			弃：无法确定所指作品
+akemiho_tabi_nikki	晓美焰旅行日记
+ange_vierge	Ange Vierge
+wednesday_(netflix)	星期三（Netflix）
+digimon_beatbreak	数码宝贝 BEATBREAK
+eden's_zero	伊甸星原
+star_vs_the_forces_of_evil	星蝶公主
+langrisser_mobile	梦幻模拟战手游
+world_of_warships	战舰世界
+comiket_95	C95	Comiket 95
+duffy_and_friends	达菲和他的朋友们
+mahou_shoujo_madoka_magica:_walpurgis_no_kaiten	魔法少女小圆 瓦尔普吉斯的回天
+onegai_teacher	拜托了老师
+atelier_escha_&_logy	爱丝卡与罗吉的炼金工房		改：爱夏与罗吉的炼金工房 → 爱丝卡与罗吉的炼金工房，爱夏是系列另一部作品的主角。
+kyu-kurarin_(cevio)	きゅうくらりん	kyu-kurarin|九九九拉林
+wakfu	WAKFU	沃土
+k-project	K PROJECT		改：K → 无，单字母别名过于宽泛。
+da_capo_i	初音岛I	D.C.I
+bokutachi_wa_benkyou_ga_dekinai	我们真的学不来	我们无法一起学习	改：我们无法一起学习 → 我们真的学不来，后者是大陆常用译名。
+tokimeki_memorial_2	心跳回忆2
+murder_drones	无人机	谋杀无人机|Murder Drones	改：谋杀无人机 → 无人机，官方简体中文字幕使用《无人机》。
+sekaiju_no_meikyuu_4	世界树迷宫4
+project_diva_f	初音未来 歌姬计划F	Project DIVA F	改：Project DIVA F|PDF → Project DIVA F，PDF过于宽泛且容易与文件格式混淆。
+tensui_no_sakuna-hime	天穗之咲稻姬	稻姬
+tetris	俄罗斯方块
+wrestle_angels_survivor	摔角天使 Survivor
+creepypasta	Creepypasta	网络怪谈
+tsunderia	Tsunderia
+legend_of_the_cryptids	Legend of the Cryptids	神秘生物传说
+shigatsu_wa_kimi_no_uso	四月是你的谎言	四谎
+tatakau_ni_atai_suru	值得一战
+zettai_karen_children	绝对可怜小孩
+mother_1	MOTHER 1	地球冒险
+absolute_dc	绝对DC	Absolute DC
+alice_sherlock:_the_rubious_nebula	爱丽丝·夏洛克：红宝石色的星云		改：爱丽丝·夏洛克：红玉星云 → 爱丽丝·夏洛克：红宝石色的星云，原题指红宝石色而非红玉。
+tokimeki_memorial_1	心跳回忆（初代）
+ar_tonelico_iii	魔塔大陆3
+taimanin_asagi_kessen_arena	对魔忍阿莎姬 决战竞技场
+hercules_(1997_movie)	大力士（1997年电影）	大力士海格力斯
+takaramonozu	TAKARAMONOZU
+fear_&_hunger_1	恐惧与饥饿1
+kinnikuman	筋肉人
+white_album_2	白色相簿2	WA2
+wake_up_girls!	Wake Up, Girls!	WUG
+pui_pui_molcar	天竺鼠车车
+eversoul	Eversoul	永恒之魂
+the_nightmare_before_christmas	圣诞夜惊魂
+meridian_project	Meridian Project
+precure_all_stars	光之美少女全明星
+shiro_seijo_to_kuro_bokushi	白圣女与黑牧师
+kyoto_animation	京都动画	京阿尼
+choukou_shinki_ixseal	超攻神姬IXSEAL
+metal_gear_solid_3:_snake_eater	合金装备3：食蛇者	MGS3|潜龙谍影3
+sarazanmai	皿三昧
+maou-jou_de_oyasumi	在魔王城说晚安
+kamiina_botan_yoeru_sugata_wa_yuri_no_hana	上伊那牡丹，醉姿如百合花
+manga_time_kirara	漫画时间Kirara	Kirara
+hakanai_kimi_wa_moukou_wo_hajimeru	虚幻的你开始猛攻		改：梦幻的你开始猛攻 → 虚幻的你开始猛攻，“儚い”在此指虚幻易逝。
+cyphers	Cyphers
+pacific_(kancolle)	Pacific（舰C同人）		改：太平洋 → 无，该别名过于宽泛。
+doom_eternal	毁灭战士：永恒
+mashiroiro_symphony	纯白交响曲
+walt_disney's_peter_pan	小飞侠彼得潘（迪士尼）
+persona_5:_dancing_star_night	女神异闻录5 星夜热舞	P5D
+baby_princess	Baby Princess	天使的小公主
+encanto	魔法满屋
+naruto_shippuuden:_ultimate_ninja_blazing	火影忍者 疾风传：究极忍者Blazing
+kanpani_girls	公司少女	Kanpani Girls
+the_murder_of_sonic_the_hedgehog	刺猬索尼克谋杀案
+lilo_&_stitch	星际宝贝	史迪奇
+oda_nobuna_no_yabou	织田信奈的野望
+the_legend_of_zelda:_a_link_to_the_past	塞尔达传说：众神的三角力量
+lotte_no_omocha!	萝蒂的玩具!
+22/7_ongaku_no_jikan	22/7 音乐时间
+pia_carrot_(series)	Pia Carrot系列	欢迎来到Pia Carrot
+strawberry_prince	草莓王子	すとぷり
+kmnz	KMNZ
+saga_frontier	沙加开拓者	SaGa Frontier
+ookami-san	狼桑与七位伙伴们	狼桑
+limelight_lemonade_jam	Limelight Lemonade Jam
+marvel_vs._capcom_2	漫画英雄VS卡普空2	MVC2
+collar_x_malice	Collar×Malice
+story_of_eastern_wonderland	东方封魔录
+sora_wo_kakeru_shoujo	翱翔天际的少女
+roshin_yuukai_(vocaloid)	炉心融解
+erha_he_ta_de_bai_mao_shizun	二哈和他的白猫师尊
+kowareta_sekai_to_utaenai_miku	破碎世界与无法歌唱的未来
+a_song_of_ice_and_fire	冰与火之歌
+star_driver	STAR DRIVER	星光少男
+kagura_gumi	神乐组
+princess_principal_game_of_mission	公主准则 Game of Mission
+coppelion	COPPELION
+juuni_kokuki	十二国记
+null-meta	null-meta
+x-men_film_series	X战警电影系列
+unleashed			弃：所指作品不明确，无法确定
+my_life_as_a_teenage_robot	青春机器人
+persona_2_tsumi	女神异闻录2 罪	P2罪
+eyeshield_21	光速蒙面侠21
+nue_no_onmyouji	鵺的阴阳师		改：鵺之阴阳师 → 鵺的阴阳师，后者是大陆社区较常见的译名。
+matryoshka_(vocaloid)	Matryoshka	俄罗斯套娃
+echocalypse	绯色回响
+jormungand_(manga)	军火女王
+onsen_musume	温泉娘
+titanfall_2	泰坦陨落2
+ensemble_girls!	Ensemble Girls!
+kuso_miso_technique			弃：该作品包含性暴力内容，不适合作为参考图作品标签。
+demi-chan_wa_kataritai	亚人酱有话要说
+voisona	VoiSona
+elfen_lied	妖精的旋律
+maitetsu	爱上火车	Maitetsu
+silent_hill_3	寂静岭3
+bobobo-bo_bo-bobo	鼻毛真拳
+first_stage_production	First Stage Production
+gensou_suikoden_i	幻想水浒传I
+xxl_woofia	XXL Woofia
+musuko_ga_kawaikute_shikatanai_mazoku_no_hahaoya	儿子可爱得不得了的魔族母亲
+rakudai_kishi_no_cavalry	落第骑士英雄谭
+comiket_97	C97	Comiket 97
+mishiranu_joshikousei_ni_kankin_sareta_mangaka_no_hanashi	被陌生女高中生监禁的漫画家的故事
+la_pucelle	La Pucelle	光明圣女
+death_stranding	死亡搁浅
+warframe	Warframe	星际战甲
+mahoromatic	MAHOROMATIC	魔幻机娃
+makai_senki_disgaea_5	魔界战记5
+danna_ga_nani_wo_itte_iru_ka_wakaranai_ken	听不懂老公在说什么
+cafe-chan_to_break_time	咖啡酱与休息时间
+nijisanji_koshien	彩虹社甲子园
+enjo_kouhai	炎上后辈
+kakumeiki_valvrave	革命机Valvrave
+taiho_shichauzo	逮捕令
+bural_chingu	Bural Chingu
+hidan_no_aria	绯弹的亚里亚
+qinshi_mingyue	秦时明月
+suicide_squad	自杀小队
+darkest_dungeon	暗黑地牢
+tonari_no_kyuuketsuki-san	邻家的吸血鬼小妹
+kunio-kun_series	热血系列	国夫君
+kumamiko	熊巫女
+143_ocean_boulevard	143 Ocean Boulevard
+sakura-sou_no_pet_na_kanojo	樱花庄的宠物女孩
+comiket_96	C96	Comiket 96
+tomo-chan_wa_onna_no_ko	智酱是女孩子！
+mahoujin_guruguru	魔法阵都市咕噜咕噜	魔法阵咕噜咕噜	改：魔法阵天使 → 魔法阵都市咕噜咕噜，原译误认了作品名称。
+yoru_no_yatterman	夜晚的小双侠
+snk_heroines:_tag_team_frenzy	SNK女主角 狂热组队
+alice:_madness_returns	爱丽丝：疯狂回归
+hyrule_warriors:_age_of_calamity	塞尔达无双：灾厄启示录	海拉鲁无双：灾厄启示录	改：无 → 海拉鲁无双：灾厄启示录，补充官方中文名称。
+tokyo_mirage_sessions_fe	幻影异闻录♯FE
+black_bullet	漆黑的子弹
+demon's_souls	恶魔之魂
+hikaru_no_go	棋魂
+pornhub	Pornhub
+houchi_shoujo	放置少女
+miniskirt_pirates	迷你裙宇宙海盗
+monster_musume_td	魔物娘TD
+power_pro-kun_pocket	实况力量棒球口袋
+code:_kite	CODE:KITE
+walkure_romanze	Walkure Romanze	少女骑士物语
+pokemon:_twilight_wings	宝可梦：薄明之翼
+tales_of_legendia	传奇传说
+428:_fuusa_sareta_shibuya_de	428：被封锁的涩谷
+pokemon_champions	宝可梦 竞技场	宝可梦冠军	改：宝可梦冠军 → 宝可梦 竞技场，后者为官方中文名称。
+seto_no_hanayome	濑户的花嫁
+snow_halation	Snow halation
+girls_und_panzer_little_army	少女与战车 Little Army
+night_sparrow_love	Night Sparrow Love
+rance_x	兰斯10	Rance X
+kitarou_tanjou:_gegege_no_nazo	鬼太郎诞生：咯咯咯之谜
+ar_tonelico_i	魔塔大陆1
+shirokami_project	白神Project
+she-ra_and_the_princesses_of_power	希瑞与非凡的公主们
+touhou_danmaku_kagura	东方弹幕神乐
+kai-ri-sei_million_arthur	乖离性百万亚瑟王
+schwarzesmarken	Schwarzesmarken
+kamen_rider_gaim_(series)	假面骑士铠武系列	假面骑士铠武	改：假面骑士铠武 → 假面骑士铠武系列，系列条目需要与单作区分。
+kamen_rider_wizard_(series)	假面骑士Wizard系列	假面骑士Wizard	改：假面骑士Wizard → 假面骑士Wizard系列，系列条目需要与单作区分。
+star_wars:_the_clone_wars_(2008_tv_series)	星球大战：克隆人战争（2008）
+canaan_(series)	CANAAN系列	CANAAN	改：CANAAN → CANAAN系列，系列条目需要与单作区分。
+ojisan_to_marshmallow	大叔与棉花糖
+k-on!_movie	轻音少女剧场版
+sengoku_otome	战国乙女	战国少女	改：战国少女 → 战国乙女，后者是中文社区更常用的名称。
+dai_(series)			弃：所指作品不明确，无法确定
+sword_art_online:_unleashed_blading	刀剑神域 Unleash Blading
+7-eleven	7-Eleven	711|七十一
+elona	Elona
+strike_witches_zero	强袭魔女ZERO
+mega_man_x4	洛克人X4
+sonic_adventure_2	索尼克大冒险2
+mister_donut	美仕唐纳滋	Mister Donut
+tenki_no_ko	天气之子
+ginga_eiyuu_densetsu	银河英雄传说	银英
+yuzusoft	柚子社
+starward	Starward
+nerawareta_megami_tenshi_angel_tear	被盯上的女神天使 Angel Tear
+nippon_ichi	日本一软件
+vigilante_-boku_no_hero_academia:_illegals-	我的英雄学院 非法英雄	Vigilante
+pixiv_fate/grand_order_contest_2	pixiv FGO大赛2
+mario_kart_tour	马力欧卡丁车 巡回赛	Mario Kart Tour	改：马力欧卡丁车 巡回赛 → 马力欧卡丁车 巡回赛，补充常用英文名称以便检索。
+soulcalibur_vi	灵魂能力6
+shukusei!!_loli-kami_requiem	肃正!!萝莉神安魂曲
+shoujo_ramune			弃：以猥亵儿童为主题的成人作品
+ace_attorney_investigations_2:_prosecutor's_gambit	逆转检事2
+mc_axis	MC AXIS
+katanagatari	刀语
+ima_sugu_rinne_(vocaloid)	现在立刻轮回
+warhammer_fantasy	战锤奇幻
+galge.com	galge.com
+looney_tunes	乐一通
+kamen_rider_blade_(series)	假面骑士剑系列	假面骑士剑	改：假面骑士剑 → 假面骑士剑系列，系列条目需要与单作区分。
+shimeji_simulation	Shimeji Simulation	蘑菇模拟
+ragnarok:_guild_masters	仙境传说：Guild Masters
+oomakase			弃：所指作品不明确，无法确定
+memories_off	秋之回忆
+another_eden	另一个伊甸
+maison_ikkoku	相聚一刻
+maria_holic	玛利亚狂热
+guilty_gear_x	罪恶装备X
+mieruko-chan	看得见的女孩
+san-x	San-X
+mushishi	虫师
+phantasmagoria_of_flower_view	东方花映冢
+futoku_no_guild	不道德公会
+baccano!	永生之酒	Baccano!
+chaos_online	混沌在线	Chaos Online
+napoli_no_otokotachi	那不勒斯的男人们
+kemomimi_oukoku_kokuei_housou	兽耳王国国营放送
+kamen_rider_den-o_(series)	假面骑士电王系列	假面骑士电王	改：假面骑士电王 → 假面骑士电王系列，系列条目需要与单作区分。
+idolmaster_starlit_season	偶像大师 星耀季节
+melty_blood:_type_lumina	月姬格斗：TYPE LUMINA	MBTL|Melty Blood: Type Lumina	改：月姬格斗 Type Lumina → 月姬格斗：TYPE LUMINA，补充标点并统一作品名写法。
+eoduun_badaui_deungbul-i_doeeo	成为黑暗大海的明灯
+monster_hunter_portable_3rd	怪物猎人P3	MHP3
+sweets_paradise	Sweets Paradise
+devil_survivor_1	恶魔幸存者（初代）
+himawari-san	向日葵小姐
+sword_art_online:_memory_defrag	刀剑神域 记忆重组
+lord_of_heroes	Lord of Heroes	英雄之王
+aku_no_meshitsukai_(vocaloid)	恶之召使
+suguri	Suguri
+black_surge_night	黑潮之上	Black Surge Night	改：Black Surge Night → 黑潮之上，后者是游戏中文名。
+nurarihyon_no_mago	滑头鬼之孙
+off_(game)	OFF
+google	谷歌	Google
+tactics_ogre	皇家骑士团
+rolling_girl_(vocaloid)	Rolling Girl
+kamen_rider_zi-o_(series)	假面骑士时王系列	假面骑士时王	改：假面骑士时王 → 假面骑士时王系列，系列条目需要与单作区分。
+2.5_jigen_no_ririsa	2.5次元的诱惑
+barbie_(live_action)	芭比（真人电影）
+iya_na_kao_sare_nagara_opantsu_misete_moraitai	想让她露出嫌弃表情给我看内裤
+samsung	三星	Samsung
+super_blackjack	Super Blackjack
+agarest_senki_(series)	阿加雷斯特战记系列
+digimon_xros_wars	数码宝贝合体战争
+kirby's_return_to_dream_land	星之卡比 Wii	星之卡比 重返梦之国	改：星之卡比 重返梦之国 → 星之卡比 Wii，原作与重制版需区分。
+odd_taxi	奇巧计程车
+ai_the_somnium_files	AI：梦境档案
+fate/extra_ccc_fox_tail	Fate/Extra CCC Foxtail
+tamagotchi_(classic)	拓麻歌子（经典）
+himehina_channel	HIMEHINA
+double_dealing_character	东方辉针城
+otome_gee_sekai_wa_mob_ni_kibishii_sekai_desu	乙女游戏世界对路人角色很不友好
+chousoku_henkei_gyrozetter	超速变形Gyrozetter
+trigger_(company)	TRIGGER	扳机社
+sakura_taisen_v	樱花大战5
+lord_of_vermilion	Lord of Vermilion
+sdorica	万象物语
+yandere_simulator	病娇模拟器
+shijou_saikyou_no_deshi_ken'ichi	史上最强弟子兼一
+mahou_shoujo_lyrical_nanoha_a's_portable:_the_battle_of_aces	魔法少女奈叶A's Portable 王牌之战
+tsuujou_kougeki_ga_zentai_kougeki_de_ni-kai_kougeki_no_okaasan_wa_suki_desu_ka?	你喜欢普通攻击是全体攻击而且能二次攻击的妈妈吗？
+mighty_no._9	Mighty No.9
+100%_orange_juice	100%鲜橙汁
+rain_world	雨世界
+kamihime_project	神姬PROJECT
+valkyrie_profile_1	北欧女神（初代）
+mega_man_x:_command_mission	洛克人X 指令任务
+fall_guys	糖豆人
+mega_man_2	洛克人2
+seisenshi_dunbine	圣战士丹拜因
+chunithm	CHUNITHM	中二节奏
+onna_ga_nigate_na_yankee_to_shoujo_no_hanashi	怕女人的不良与少女的故事
+versailles_no_bara	凡尔赛玫瑰
+half-life_(series)	半条命系列
+transformers:_animated	变形金刚：动画版
+ga-rei	食灵	喰灵	改：喰灵 → 食灵，使用简体中文常用字形。
+masterwork_apocalypse	Masterwork Apocalypse
+nogi_wakaba_wa_yuusha_de_aru	乃木若叶是勇者
+undead_unluck	不死不运
+ryoujoku_gakuen			弃：以性暴力为主题的成人作品
+sword_art_online_progressive	刀剑神域 进击篇
+the_jojolands	The JOJOLands	JOJO第九部
+tsukuyomi_moonphase	月咏
+slow_start	Slow Start
+microsoft	微软	Microsoft
+gundam_sentinel	高达前哨战
+quiz_magic_academy_the_world_evolve	问答魔法学院 The World Evolve
+princess_peach:_showtime!	碧姬公主 Showtime!
+kemomimi_refle!	兽耳Refle!
+metroid_fusion	银河战士 融合
+bokusatsu_tenshi_dokuro-chan	扑杀天使朵库萝酱
+orc_wa_nozomanai	兽人并不期望
+moetan	萌单
+ikemen_onna_to_hakoiri_musume	帅气女子与深闺少女
+predator_(series)	铁血战士系列
+konjiki_no_gash!!	金色的卡修	魔法少年贾修	改：无 → 魔法少年贾修，补充大陆社区常用译名。
+seiken_gakuin_no_maken_tsukai	圣剑学院的魔剑使
+seikon_no_qwaser	圣痕炼金士
+vyugen	Vyugen
+marl_kingdom	玛尔王国
+washio_sumi_wa_yuusha_de_aru	鹫尾须美是勇者
+mimukauwa_nice_try_(vocaloid)	Mimukauwa Nice Try
+project_diva	初音未来 歌姬计划
+last_period	Last Period
+fire_emblem_shadows	火焰纹章 暗影
+shuumatsu_no_valkyrie	终末的女武神
+c.c._lemon	C.C.柠檬
+star_ocean:_first_departure	星之海洋 初次启程
+#compass	#COMPASS
+oomuro-ke	大室家
+kakyuusei_2	下级生2
+shounen_jump	少年Jump
+ga-rei_zero	食灵-零-	喰灵-零-	改：喰灵-零- → 食灵-零-，使用简体中文常用字形。
+urasekai_picnic	里世界郊游
+andersen's_fairy_tales	安徒生童话
+detroit:_become_human	底特律：变人
+kamen_rider_gavv_(series)	假面骑士Gavv系列	假面骑士Gavv	改：假面骑士Gavv → 假面骑士Gavv系列，系列条目需要与单作区分。
+ninja_gaiden	忍者龙剑传
+dosanko_gal_wa_namaramenkoi	北海道辣妹贼拉可爱
+shine_post	Shine Post
+daiblos_core	Daiblos Core
+danganronpa/zero	弹丸论破/零
+avatar:_aang_the_last_airbender	降世神通：安昂传奇		改：降世神通：最后的气宗 → 降世神通：安昂传奇，与 avatar:_the_last_airbender 区分。
+magician's_aerial_dream	Magician's Aerial Dream
+amakano_2	甜蜜女友2	Amakano 2
+danball_senki	纸箱战机
+king_(vocaloid)	KING
+ena:_dream_bbq	ENA：梦境烧烤
+bioshock_(series)	生化奇兵系列
+tetsuwan_atom	铁臂阿童木
+tales_of_innocence	无垢传说
+dissidia_duellum_final_fantasy	最终幻想 纷争 Duellum
+illustration.media	illustration.media
+hatsune_miku_happy_16th_birthday_-dear_creators-	初音未来16周年 -Dear Creators-
+digimon_universe:_appli_monsters	数码宝贝宇宙 应用怪兽
+idol_land_pripara	偶像乐园美妙天堂
+nurse_witch_komugi-chan	护士魔女小麦
+hataraku_saibou_black	工作细胞BLACK
+rokudenashi_majutsu_koushi_to_akashic_record	不正经的魔术讲师与禁忌教典
+yuushakei_ni_shosu	判处勇者刑
+itai_no_wa_iya_nano_de_bougyoryoku_ni_kyokufuri_shitai_to_omoimasu	因为太怕痛就全点防御力了
+wangzhe_rongyao	王者荣耀
+gynoid_talk	Gynoid Talk
+crystal_maiden_(series)			弃：所指作品不明确，无法确定
+matai_toshi			弃：所指作品不明确，无法确定
+sora_yori_mo_tooi_basho	比宇宙更远的地方
+warrior_cats	猫武士
+kirby_air_ride	星之卡比 飞天赛车
+watashi_no_oshi_wa_akuyaku_reijou	我推是反派大小姐
+c_(control)	C：金钱掌控	金钱掌控	改：C 控 → C：金钱掌控，原译生硬且不便识别作品。
+natsume_yuujinchou	夏目友人帐
+ombok_diving_and_delivery_services	Ombok潜水与配送服务
+antinomy_of_common_flowers	东方凭依华
+super_mario_rpg	超级马力欧RPG
+iosys	IOSYS
+iron_man_(series)	钢铁侠系列
+pokemon_winds_and_waves	宝可梦 风/浪
+onegai_my_melody	拜托了美乐蒂
+hapymaher	Hapymaher
+falkyrie_no_monshou	法尔基利的纹章
+usseewa	吵死了		改：うっせぇわ → 无，该别名与名称同义且为日文原题，容易重复。
+rikai_no_aru_karen-chan	善解人意的可怜酱
+blade_runner_(series)	银翼杀手系列
+bakuon!!	爆音少女!!
+vivid_strike!	ViVid Strike!
+code_vein	噬血代码
+shantae_and_the_pirate's_curse	桑塔与海盗的诅咒
+ys_viii:_lacrimosa_of_dana	伊苏8：达娜的安魂曲
+code_geass:_boukoku_no_akito	叛逆的鲁路修 亡国的阿基德
+ts_magical_girl_nao	TS魔法少女Nao
+dragon_ball_xenoverse	龙珠 超宇宙
+the_legend_of_zelda:_spirit_tracks	塞尔达传说：灵魂轨迹
+transformers:_prime	变形金刚：领袖之证
+hololive_alternative	hololive Alternative
+soukou_kihei_votoms	装甲骑兵
+jinrui_wa_suitai_shimashita	人类衰退之后
+maken-ki!	魔剑姬!
+invader_zim	外星入侵者ZIM
+dragon_quest_ix	勇者斗恶龙IX	DQ9
+choukou_sennin_haruka	超昂闪忍遥
+the_super_mario_bros._movie	超级马力欧兄弟大电影
+queen's_blade_grimoire	女王之刃 Grimoire
+devil_survivor_2	恶魔幸存者2
+dragon_musume_ni_naritakunai!	不想成为龙娘!
+fallout_4	辐射4
+paper_mario:_the_origami_king	纸片马力欧 折纸国王
+cuphead_(game)	茶杯头
+hyakka_ryouran_samurai_girls	百花缭乱
+me!me!me!	ME!ME!ME!
+houkago_teibou_nisshi	放学后堤防日志
+bandai_namco	万代南梦宫
+super_mario_3d_world	超级马力欧3D世界
+maimai_(game)	maimai	舞萌
+good_omens	好兆头
+little_tail_bronx	Little Tail Bronx
+shimoneta_to_iu_gainen_ga_sonzai_shinai_taikutsu_na_sekai	下流梗不存在的灰暗世界
+tiktok	TikTok
+dream_hunter_rem	梦幻猎人丽姆
+amaryllis_gumi	Amaryllis组
+joshi_kousei_rich_thots	女子高生 Rich Thots
+yowamushi_pedal	飙速宅男
+tsumamigui_(series)			弃：该系列以通奸及非自愿性行为为主题，包含不适合作为参考图标签的内容。
+monobeno	物部野
+castlevania:_rondo_of_blood	恶魔城 血之轮回
+melon_girls	Melon Girls
+cinderella_(disney_movie)	仙履奇缘	迪士尼灰姑娘|灰姑娘（迪士尼动画）
+summon_night_2	召唤之夜2
+rabbit_and_steel	Rabbit and Steel	兔子与钢铁
+osu!	osu!	OSU
+atelier_ayesha	爱夏的工作室	爱夏工作室|黄昏大地的炼金术士
+duet_night_abyss	二重螺旋	Duet Night Abyss|DNA
+galaxy_angel_rune	银河天使2	Galaxy Angel Rune|银河天使Rune	改：银河天使Rune → 银河天使2，中文圈常用“银河天使2”称呼这部动画。
+punch-out!!	拳无虚发	Punch-Out!!
+comiket_93	Comic Market 93	C93|CM93
+dragon's_dogma_(series)	龙之信条系列
+choujin_x	超人X
+ooe_(game)			弃：无法确定所指作品
+tom_clancy's_the_division	全境封锁	汤姆克兰西：全境封锁
+anyamal_tantei_kirumin_zoo	喵丸侦探基鲁敏	动物侦探奇鲁米	改：动物侦探Kirumin Zoo → 喵丸侦探基鲁敏，采用大陆通行译名。
+the_legend_of_zelda:_link's_awakening	塞尔达传说 织梦岛	织梦岛|塞尔达传说 梦见岛
+the_king_of_fighters_xiii	拳皇XIII	拳皇13|KOF13
+pokemon_sleep	宝可梦Sleep	Pokémon Sleep
+devil_summoner:_soul_hackers	恶魔召唤师：灵魂黑客	灵魂黑客
+lotus_land_story	东方幻想乡	东方4|Lotus Land Story
+fantasy_earth	幻想大地	Fantasy Earth
+captain_america:_the_winter_soldier	美国队长2：冬日战士	美队2	改：冬日战士|美队2 → 美队2，“冬日战士”也指角色，单独作为别名容易混淆。
+starcraft	星际争霸	StarCraft
+ame_to_kimi_to	雨与你	雨天与你
+makai_tenshi_djibril	魔界天使吉普莉尔
+sinsekai_record			弃：无法确定所指作品
+chuugoku_yome_nikki	中国新娘日记	中国嫁日记	改：中国嫁日记 → 中国新娘日记，采用中文圈较常用的译名。
+fire_emblem_gaiden	火焰之纹章 外传	火纹外传
+project_hail_mary	挽救计划	Project Hail Mary
+kamen_rider_kabuto_(series)	假面骑士Kabuto系列		改：假面骑士甲斗 → 无，该别名也指单部作品，容易与系列条目混淆。
+valkyrie_no_densetsu	女武神传说	瓦尔基里传说
+sengoku_taisen	战国大战
+kaze_no_klonoa	风之克罗诺亚	克罗诺亚
+strike_witches:_katayoku_no_majo-tachi	强袭魔女 单翼的魔女们
+tom_and_jerry	猫和老鼠	汤姆和杰瑞
+mystic_square	东方怪绮谈	东方5|Mystic Square
+twin_angel	怪盗天使Twin Angel	双子天使|Twin Angel
+gachimuchi	哲♂学	Gachimuchi	改：Gachimuchi → 哲♂学，这是大陆社区的常用称呼，且“比利王”指具体人物。
+muse_dash	Muse Dash	喵斯快跑
+ichigo_100%	草莓100%
+sonic_adventure	索尼克大冒险	Sonic Adventure
+yami_to_boushi_to_hon_no_tabibito	暗与帽子与书之旅人		改：书之旅人 → 无，该简称过于宽泛。
+fromsoftware	FromSoftware	From社|魂社
+virtuareal_link	VirtuaReal Link
+druaga_no_tou	德鲁亚加之塔	德鲁阿加之塔
+summer_wars	夏日大作战	Summer Wars
+jet_set_radio	街头涂鸦电台	Jet Set Radio|JSR|街头涂鸦	改：街头涂鸦 → 街头涂鸦电台，补全中文圈常用译名。
+danganronpa_another	弹丸论破Another	DRA
+phoenix_wright:_ace_attorney	逆转裁判1	逆转裁判初代
+sonic_the_hedgehog_(archie_comics)	刺猬索尼克（Archie漫画）	Archie索尼克
+wendy's	温蒂汉堡	Wendy's
+djmax_respect	DJMAX RESPECT
+ginga_tetsudou_999	银河铁道999
+brave_girl_ravens	Brave Girl Ravens
+comic_lo	COMIC LO
+goho_mafia!_kajita-kun	合法黑手党梶田君	GOHO Mafia！梶田君	改：Goho Mafia！梶田君 → 合法黑手党梶田君，将标题中的日语词义译成中文。
+uchi_no_kuroneko_onnanoko	我家的黑猫女孩
+ryuu_ga_gotoku_0	如龙0	人中之龙0|如龙0 誓约的场所
+paripi_koumei	派对浪客诸葛孔明	派对咖孔明
+red_velvet_(group)	Red Velvet	红丝绒
+kamen_rider_drive_(series)	假面骑士Drive系列		改：假面骑士Drive → 无，该别名也指单部作品，容易与系列条目混淆。

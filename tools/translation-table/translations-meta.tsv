@@ -1,0 +1,149 @@
+# 内置翻译表译名记录：PixAI v1.0 词表的元数据标签（类别 5，全部）。进库后与一般标签同在一般命名空间。
+# 初译：Claude Opus 5.5 + GPT-6-Luna，审核：GPT-6.1 Terra，2026-12-17；先译后审，审核结论写在 review 列。
+# 列：external、name（简体中文显示名）、aliases（以 | 分隔）、review（空、“改：原译 → 新译，原因”或“弃：原因”）。
+external	name	aliases	review
+highres	高分辨率	高清
+absurdres	超高分辨率	超清
+photoshop_(medium)	Photoshop 绘制	PS绘制	改：PS绘制|PS → PS绘制，PS 单独使用时含义过泛。
+official_art	官方图	官方插画|官图
+game_asset	游戏素材	游戏资源
+traditional_media	传统手绘	手绘|传统媒材
+md5_mismatch	文件校验不符	MD5不符
+scan	扫描图	扫图
+lowres	低分辨率
+spoilers	剧透	含剧透
+check_translation	待核对翻译
+protected_link	受保护链接
+visual_novel_cg	视觉小说CG	GALCG	改：GALCG|游戏CG → GALCG，游戏CG 的范围大于视觉小说CG。
+duplicate	重复图	重复上传
+painting_(medium)	颜料绘画	绘画媒材
+resolution_mismatch	分辨率不符
+inactive_account	画师账号已停用	失效账号
+jpeg_artifacts	JPEG 压缩痕迹	压缩噪点|JPEG噪点
+pixel-perfect_duplicate	像素级重复		改：完全重复 → 删除，“完全重复”没有说明像素级一致。
+third-party_edit	第三方修改	他人修改|二改
+textless_version	无字版	无文字版
+derivative_work	参考其他作品创作	参考改绘	改：衍生作品 → 参考其他作品创作，该标签指参考、临摹或改绘具体作品，“二次创作”的范围过宽。
+watercolor_(medium)	水彩	水彩画
+unfinished	未完成	半成品|未完成作品
+photo_(medium)	摄影媒介		改：照片 → 摄影媒介，与 photo_(object) 区分。
+animated	动图	动画
+animated_gif	GIF 动图	GIF
+self-datamine	自行解包		改：解包 → 删除，单独的“解包”不能体现由上传者自行提取。
+marker_(medium)	马克笔	麦克笔
+tall_image	竖长图		改：长图 → 删除，“长图”也可能指横向长图。
+ai-generated	AI 生成	AI图|AI绘图
+painttool_sai_(medium)	SAI 绘制	PaintTool SAI|SAI
+promotional_art	宣传图	宣传插画
+cropped	裁切过	裁剪
+graphite_(medium)	石墨画材		改：铅笔 → 石墨画材，与 pencil 区分。
+alt_text	替代文本	alt文本
+making-of_available	有绘制过程		改：附过程图 → 删除，过程可能是站外视频或图片，不一定附在当前图片中。
+photo-referenced	参考照片绘制	照片参考
+clip_studio_paint_(medium)	CLIP STUDIO PAINT 绘制	CSP|优动漫|CLIP STUDIO
+anime_screenshot	动画截图	番剧截图
+corrupted_twitter_file	推特文件损坏
+official_wallpaper	官方壁纸
+colorized	上色版	他人上色
+novel_illustration	小说插图		改：轻小说插画 → 删除，小说插图不只限于轻小说。
+adversarial_noise	对抗噪声	防AI噪点
+official_artist_extra	官方画师同人图	官方画师个人创作	改：官方画师加绘 → 官方画师同人图，指官方画师以非官方身份创作的角色插画，不一定是特典。
+artist_collaboration	画师合作	合绘|联合绘制
+concept_art	概念设计	概念图|概念美术
+colored_pencil_(medium)	彩铅
+procreate_(medium)	Procreate 绘制
+magazine_scan	杂志扫描	杂志扫图
+ai-assisted	AI 辅助
+pen_(medium)	墨水笔		改：钢笔 → 墨水笔，该标签涵盖圆珠笔、蘸水笔等多种用墨水的笔。
+incredibly_absurdres	极高分辨率
+screenshot	截图	屏幕截图
+screenshot_redraw	截图重绘		改：名场面重绘 → 删除，截图重绘不限于名场面。
+artbook	画集扫描图	画集扫描	改：画集 → 画集扫描图，该标签指从画集扫描的作品。
+resized	调整过尺寸	缩放过
+check_copyright	待核对作品
+mixed_media	综合媒材	混合媒材
+scan_artifacts	扫描瑕疵	扫描痕迹
+looping_animation	循环动画	循环动图
+annotated	带注释	有注释
+key_visual	主视觉图	主视觉|KV
+paint.net_(medium)	Paint.NET 绘制	Paint.NET
+redrawn	重绘
+check_character	待核对角色
+alternate_language	其他语言版		改：多语言版 → 删除，其他语言版不一定在同一张图中包含多种语言。
+stitched	拼接图	拼接
+acrylic_paint_(medium)	丙烯	丙烯颜料
+upscaled	放大处理		改：超分 → 删除，放大处理不一定使用超分辨率技术。
+off-topic	偏题	离题
+check_artist	待核对画师
+merchandise_available	有周边	已出周边
+guest_art	客座插画	客串插画
+gift_art	赠图	礼物图
+millipen_(medium)	针管笔
+production_art	制作资料	原画资料
+wide_image	横长图	宽图
+gimp_(medium)	GIMP 绘制	GIMP
+alpha_transparency	透明通道	Alpha通道
+nude_filter	去衣改图	裸体修改图
+fancy_embedded_notes	花式嵌入注释
+crease	折痕
+blender_(medium)	Blender 制作	Blender
+unconventional_media	非常规媒材	特殊媒材
+ibispaint_(medium)	ibisPaint 绘制	爱笔思画|ibis
+vector_trace	矢量描摹	矢量重绘
+cosplay_photo	Cosplay 照片	cos照|cos正片
+oil_painting_(medium)	油画
+lossy-lossless	有损转无损
+nib_pen_(medium)	蘸水笔	沾水笔	改：沾水笔|G笔 → 沾水笔，G笔只是蘸水笔的一种。
+figure_(medium)	手办照
+art_study	习作	练习作
+album_cover_redraw	专辑封面重绘
+detexted	去字版	去文字
+third-party_watermark	第三方水印
+self-portrait	自画像
+end_card	片尾插画	片尾图|ED卡
+completion_time	完成时间
+decensored	去码	去马赛克
+microsoft_paint_(medium)	MS 画图绘制	画图|MS Paint
+comic_panel_redraw	漫画格重绘	漫画分格重绘	改：漫画分镜重绘 → 漫画格重绘，该标签指重绘漫画中的画格。
+ballpoint_pen_(medium)	圆珠笔
+tagme	待标注	待补标签
+paint_chat_(medium)	PaintChat 绘制	绘茶
+aliasing	混叠		改：锯齿 → 混叠，与 jaggy_lines 区分。
+downscaled	缩小过	降分辨率
+ink_(medium)	墨水	墨绘
+pdf_available	有PDF	附PDF
+game_screenshot	游戏截图
+watercolor_pencil_(medium)	水彩铅笔	水溶彩铅
+calligraphy_brush_(medium)	书法毛笔（绘画媒材）		改：毛笔 → 书法毛笔（绘画媒材），与 paintbrush 区分。
+psd_available	有PSD	附PSD
+waifu2x	waifu2x 放大
+pastel_(medium)	色粉	色粉笔|粉彩
+adoptable	可领养人设	人设领养|出售人设	改：领养角色 → 可领养人设，标签指供出售或拍卖的原创角色设计。
+mikumikudance_(medium)	MMD 制作	MikuMikuDance|MMD
+koikatsu_(medium)	恋活制作	恋活|Koikatsu
+krita_(medium)	Krita 绘制	Krita
+third-party_extraction	第三方提取	第三方解包
+check_clothing	待核对服装
+contest_winner	比赛获奖作品	获奖作品
+eyecatch	动画中场插画	中场画|eyecatch
+voice_drama_available	有广播剧	附广播剧
+corrupted_metadata	元数据损坏
+reverse_translation	反向翻译	回译
+making-of	绘制过程	过程图
+partially_annotated	部分注释
+mousepad_(medium)	鼠标垫	鼠标垫图
+thumbnail_collage	缩略图拼贴
+countdown_illustration	倒计时插画	倒计时贺图	改：倒计时贺图 → 倒计时插画，倒计时插画不一定是贺图。
+rotated	旋转过
+figure_available	有手办	已出手办
+papercraft_(medium)	纸艺	纸模
+video_thumbnail	视频封面	视频缩略图
+tegaki_draw_and_tweet	Tegaki Draw and Tweet 绘制	手描推特
+exif_rotation	EXIF 旋转
+headshop	换头改图	换头
+game_model	游戏模型
+art_trade	交换绘	换图|互画
+figure-referenced	参考手办绘制
+spine_(medium)	Spine 制作	Spine	改：Spine 动画 → Spine 制作，标签表示使用 Spine 制作，作品不一定是动画。
+fanfiction_available	有同人小说
+masking_tape_(medium)	纸胶带	美纹纸

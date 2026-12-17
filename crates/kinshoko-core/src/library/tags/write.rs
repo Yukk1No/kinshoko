@@ -132,7 +132,7 @@ pub(in crate::library) fn resolve(
             if existing.is_some() || !create {
                 return Ok(existing);
             }
-            let translation = translations.get(&name);
+            let translation = translations.get(*namespace, &name);
             // 翻译后的名称已是本命名空间某个标签的名称：外部对应落在那个标签上。
             // 叫这个名称的标签不止一个时不去猜，当作没有。
             let mut id = None;
@@ -369,7 +369,7 @@ pub(super) fn resolve_snapshot_tag(
     )?;
     if !has_names {
         for external in &tag.external {
-            if let Some(translation) = translations.get(external) {
+            if let Some(translation) = translations.get(namespace, external) {
                 initialise_names(tx, namespace, &id, translation)?;
                 break;
             }

@@ -53,7 +53,7 @@ pub(super) struct VocabularyIndex {
 }
 
 impl ExternalVocabulary {
-    /// 由外部名称与翻译表构造。翻译表中的外部名称也算进词表。
+    /// 由外部名称与翻译表构造。翻译表中一般命名空间的外部名称也算进词表。
     pub fn new(names: impl IntoIterator<Item = String>, translations: &TagTranslations) -> Self {
         let mut index = VocabularyIndex::default();
         let mut all = BTreeSet::new();
@@ -63,7 +63,13 @@ impl ExternalVocabulary {
                 all.insert(name);
             }
         }
-        for entry in &translations.entries {
+        // Eagle 标签没有命名空间，进库后是一般标签：只认一般命名空间的译名，角色与作品的中文名
+        // 不会把一般标签对到角色、作品的外部名称上。
+        for entry in translations
+            .entries
+            .iter()
+            .filter(|entry| entry.namespace == TagNamespace::General)
+        {
             let external = entry.external.trim();
             if external.is_empty() {
                 continue;

@@ -41,6 +41,7 @@ fn vocabulary() -> ExternalVocabulary {
         &TagTranslations {
             entries: vec![TagTranslation {
                 external: "blue_eyes".into(),
+                namespace: Default::default(),
                 names: BTreeMap::from([(ZH.to_owned(), "蓝瞳".to_owned())]),
                 aliases: vec![TagAlias {
                     name: "蓝眼睛".into(),
@@ -265,12 +266,14 @@ fn reimporting_follows_eagle_renames_but_keeps_name_preferences() {
 /// beta1 迁入过的库：Eagle 原文记成了简中名称，迁入向导写过外部对应。
 #[test]
 fn a_beta1_library_upgrades_its_eagle_names_into_source_names() {
+    // 词表外的英文原文应保留为来源名称。
+    const CUSTOM_TAG: &str = "kinshoko moodboard";
     let dir = tempfile::tempdir().unwrap();
     let fixture = fixture(
         dir.path(),
         &[
             &["blue eyes"],
-            &["cyberpunk"],
+            &[CUSTOM_TAG],
             &["改过的"],
             &["蓝眼睛"],
             &["我的叫法"],
@@ -307,7 +310,7 @@ fn a_beta1_library_upgrades_its_eagle_names_into_source_names() {
 
     let library = Library::open(&root).unwrap();
 
-    assert_eq!(shown(&library, &images[1], ZH), ["cyberpunk"]);
+    assert_eq!(shown(&library, &images[1], ZH), [CUSTOM_TAG]);
     assert_eq!(shown(&library, &images[2], ZH), ["我的叫法"]);
     // 改过的名称恰好是外部名称的写法：也不重新匹配、不并入。
     assert_eq!(shown(&library, &images[5], ZH), ["blue eyes"]);
@@ -327,12 +330,12 @@ fn a_beta1_library_upgrades_its_eagle_names_into_source_names() {
         name: "蓝眼睛".into(),
         lang: Some(ZH.into()),
     }));
-    let cyber = vocab
+    let custom = vocab
         .tags
         .iter()
-        .find(|t| t.source_names.iter().any(|s| s.name == "cyberpunk"))
+        .find(|t| t.source_names.iter().any(|s| s.name == CUSTOM_TAG))
         .unwrap();
-    assert_eq!(cyber.source_names, [n("en", "cyberpunk")]);
+    assert_eq!(custom.source_names, [n("en", CUSTOM_TAG)]);
     // 画师改过的名称即使与别的条目的 Eagle 原文相同也不动；那个条目自己的标签照常升级。
     assert!(
         vocab

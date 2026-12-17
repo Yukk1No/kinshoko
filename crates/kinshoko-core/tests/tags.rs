@@ -299,6 +299,7 @@ fn translations() -> TagTranslations {
     TagTranslations {
         entries: vec![TagTranslation {
             external: "blue_eyes".into(),
+            namespace: Default::default(),
             names: [("zh-CN", "蓝瞳"), ("en", "blue eyes"), ("ja", "青い目")]
                 .map(|(l, n)| (l.to_owned(), n.to_owned()))
                 .into(),

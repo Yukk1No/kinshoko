@@ -25,6 +25,7 @@ fn table(zh: &str) -> TagTranslations {
     TagTranslations {
         entries: vec![TagTranslation {
             external: "parted_hair".into(),
+            namespace: Default::default(),
             names: BTreeMap::from([
                 ("zh-CN".into(), zh.into()),
                 ("en".into(), "Parted hair".into()),

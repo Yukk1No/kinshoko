@@ -263,6 +263,19 @@ fn popularity_marks_do_not_become_tags() {
 }
 
 #[test]
+fn pixiv_general_tags_do_not_take_work_or_character_externals() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = library(dir.path());
+    let tags = vec![tag("原神", None), tag("伊原木ヨシミ", Some("伊原木好美"))];
+    collect(&library, 1, page("1", None, tags));
+    for text in ["原神", "伊原木好美"] {
+        let tag = vocabulary_tag(&library, text);
+        assert!(tag.external.is_empty());
+        assert!(tag.source_names.contains(&n("zh-CN", text)));
+    }
+}
+
+#[test]
 fn exact_builtin_table_names_join_the_unified_tag() {
     let dir = tempfile::tempdir().unwrap();
     let library = library(dir.path());

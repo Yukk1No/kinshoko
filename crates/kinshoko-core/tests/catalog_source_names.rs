@@ -44,6 +44,7 @@ fn vocabulary() -> ExternalVocabulary {
         &TagTranslations {
             entries: vec![TagTranslation {
                 external: "blue_eyes".into(),
+                namespace: Default::default(),
                 names: BTreeMap::from([("zh-CN".to_owned(), "蓝瞳".to_owned())]),
                 aliases: Vec::new(),
             }],

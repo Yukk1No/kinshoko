@@ -246,7 +246,7 @@ pub struct TagCatalogWorkspace {
 pub struct TagCatalog {
     dir: std::path::PathBuf,
     conn: Connection,
-    name_defaults: Option<crate::library::TagTranslations>,
+    name_defaults: Option<std::sync::Arc<crate::library::TranslationIndex>>,
     /// 每个资料库上次同步时的词表与目录修订号（#158）：都没变时读一张图的标签不必重新同步整份词表。
     /// 也写进 `catalog_library_synchronized`，重启后从那里读回（#337）。
     synchronized: std::collections::HashMap<String, Synchronized>,

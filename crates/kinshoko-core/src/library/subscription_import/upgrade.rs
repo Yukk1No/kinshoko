@@ -95,7 +95,7 @@ fn align_with_table(
     }
     let mut changed = false;
     for (tag_id, name, _) in pixiv_names(tx)? {
-        let Some(translation) = translations.named(&name) else {
+        let Some(translation) = translations.named(TagNamespace::General, &name) else {
             continue;
         };
         // 同一个标签的另一个原文已经让它对齐或并走了。

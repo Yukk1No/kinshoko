@@ -50,7 +50,7 @@ pub(super) fn resolve(
         return Ok(id);
     }
     for text in std::iter::once(name.as_str()).chain(translated) {
-        if let Some(translation) = translations.named(text)
+        if let Some(translation) = translations.named(GENERAL, text)
             && let Some(id) = aligned(tx, translations, translation)?
         {
             let lang = table_lang(translation, &name).unwrap_or_else(|| {

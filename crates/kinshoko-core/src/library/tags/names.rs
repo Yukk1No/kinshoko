@@ -102,14 +102,14 @@ pub(in crate::library) fn apply_translations(inner: &Inner) -> Result<(), Error>
         let mut changed = false;
         let mut done = std::collections::HashSet::new();
         for (tag_id, namespace, external) in pending {
-            let Some(translation) = translations.get(&external) else {
+            let namespace = TagNamespace::parse(&namespace)?;
+            let Some(translation) = translations.get(namespace, &external) else {
                 continue;
             };
             // 一个标签有多个外部对应时，按名称序第一个有翻译的为准。
             if !done.insert(tag_id.clone()) {
                 continue;
             }
-            let namespace = TagNamespace::parse(&namespace)?;
             changed |= initialise_names(&tx, namespace, &tag_id, translation)?;
         }
         if !changed {

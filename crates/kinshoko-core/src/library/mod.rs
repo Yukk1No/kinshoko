@@ -137,6 +137,7 @@ pub use subscription_import::{SubscriptionPage, WorkTag};
 pub use subscription_move::{MovableImage, ReceivedMove, ReceivedPageRef};
 pub(crate) use tagging_state::CRASHED_REASON;
 pub use tagging_state::{FailedTagging, RetryTagging, TaggingFailure, TaggingOutcome};
+pub(crate) use tags::TranslationIndex;
 pub use tags::{
     FactSource, ImageTag, ImageTags, LocalizedName, PersonalApproxEntry, SourceTag, TagAlias,
     TagCount, TagEdit, TagGroupDefinition, TagGroupView, TagLabel, TagNamespace, TagOrigin, TagRef,

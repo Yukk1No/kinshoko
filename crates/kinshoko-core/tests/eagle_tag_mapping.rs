@@ -49,6 +49,7 @@ fn translations(entries: &[(&str, &str)]) -> TagTranslations {
             .iter()
             .map(|(external, zh)| TagTranslation {
                 external: (*external).into(),
+                namespace: Default::default(),
                 names: BTreeMap::from([(ZH.to_owned(), (*zh).to_owned())]),
                 aliases: Vec::new(),
             })
