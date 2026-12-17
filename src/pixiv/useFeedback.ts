@@ -14,6 +14,11 @@ export type FeedbackWriteOptions = {
   onError?: (error: unknown) => void;
   /** 收藏成公开还是非公开；不给时 R-18 作品收成非公开，其余公开。 */
   private?: boolean;
+  /**
+   * 关注成功后对还没订阅的画师给带“订阅”的轻提示；默认给。画师页名片旁边就有“订阅”，传假不给。
+   * 只管成功的提示：写失败照样说明（不说明用 `quiet`）。
+   */
+  suggestSubscribe?: boolean;
 };
 
 /** 改回写之前的样子：之前没有覆盖的就去掉覆盖，回到读到的数据。 */
@@ -29,7 +34,7 @@ function restore(map: ReadonlyMap<string, boolean>, key: string, before: boolean
  * 整页共用一份：在一面墙上点了，别的墙上同一个作品、同一位画师跟着变。点下去先改界面，写失败再改回来并说明。
  *
  * 关注与订阅各管各的（订阅页补充件 D3）：关注只写 pixiv，订阅只记在本机，谁也不顺带改另一个。给了订阅名单（`subs`）时，
- * 关注成功后对还没订阅的画师给一条轻提示，上面的“订阅”一下就能订上。
+ * 关注成功后对还没订阅的画师给一条轻提示，上面的“订阅”一下就能订上（`suggestSubscribe` 为假时不给）。
  */
 export function useFeedback(subs: Subscriptions | null = null) {
   const { t } = useTranslation("subscriptions");
@@ -115,7 +120,8 @@ export function useFeedback(subs: Subscriptions | null = null) {
             toast?.error(t(on ? "browse.followFailed" : "browse.unfollowFailed", { error: errorText(error) }));
           return false;
         }
-        if (on && !options.quiet && subs?.ready && !subs.artist(artist.userId))
+        const suggest = options.suggestSubscribe ?? true;
+        if (on && suggest && !options.quiet && subs?.ready && !subs.artist(artist.userId))
           toast?.show({
             title: t("browse.followedArtist", { name: artist.name }),
             action: {

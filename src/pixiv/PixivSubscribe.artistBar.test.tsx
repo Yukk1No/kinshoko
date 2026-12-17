@@ -76,6 +76,13 @@ async function openListed(name: string) {
   fireEvent.click(within(artists).getByRole("button", { name: `看 ${name} 的作品` }));
 }
 
+/** 从关注流右键进一位没关注、没订阅的画师（小林）的画师页。 */
+async function openKobayashi() {
+  fireEvent.contextMenu(await screen.findByRole("option", { name: "作品1，小林" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "查看这位画师" }));
+  await screen.findByRole("option", { name: "作品70，小林" });
+}
+
 async function openYamada() {
   fireEvent.click(place("画师"));
   await openListed("山田");
@@ -299,5 +306,55 @@ describe("单画师页卷首名片", () => {
     expect(within(hero()).getByRole("button", { name: "已关注" })).toBeTruthy();
     expect(fake.calls("subscription_set_follow")).toHaveLength(0);
     expect(fake.calls("artist_subscriptions_set")).toHaveLength(1);
+  });
+
+  it("名片上点关注不弹“已关注”轻提示：按钮原地变成“已关注”，旁边就是“订阅”", async () => {
+    browse();
+    renderHome();
+    await openKobayashi();
+
+    fireEvent.click(within(hero()).getByRole("button", { name: "关注" }));
+    const followed = await within(hero()).findByRole("button", { name: "已关注" });
+    await waitFor(() => expect(followed).toHaveProperty("disabled", false));
+    expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "77", on: true });
+    expect(screen.queryByText("已关注「小林」")).toBeNull();
+    expect(within(hero()).getByRole("button", { name: "订阅" })).toBeTruthy();
+  });
+
+  it("名片上关注写失败时改回“关注”，仍给失败的轻提示", async () => {
+    fake.on("subscription_set_follow", () => {
+      throw { code: "subscriptionSource", reason: { code: "network" } };
+    });
+    browse();
+    renderHome();
+    await openKobayashi();
+
+    fireEvent.click(within(hero()).getByRole("button", { name: "关注" }));
+    expect(await screen.findByText(/无法关注/)).toBeTruthy();
+    expect(within(hero()).getByRole("button", { name: "关注" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByText("已关注「小林」")).toBeNull();
+  });
+
+  it("窄时从“⋯”里关注也不弹“已关注”轻提示", async () => {
+    heroWidth(340);
+    browse();
+    renderHome();
+    await openKobayashi();
+
+    expect(hero().dataset.fit).toBe("narrow");
+    fireEvent.click(within(hero()).getByRole("button", { name: "更多操作：小林" }));
+    const menu = await screen.findByRole("menu", { name: "更多操作：小林" });
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "关注" }));
+    await waitFor(() => expect(fake.calls("subscription_set_follow")).toHaveLength(1));
+    // 等写完：再打开“⋯”时关注已勾上、可再点。
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    fireEvent.click(within(hero()).getByRole("button", { name: "更多操作：小林" }));
+    const again = await screen.findByRole("menu", { name: "更多操作：小林" });
+    await waitFor(() => {
+      const item = within(again).getByRole("menuitemcheckbox", { name: "关注" });
+      expect(item.getAttribute("aria-checked")).toBe("true");
+      expect(item.hasAttribute("data-disabled")).toBe(false);
+    });
+    expect(screen.queryByText("已关注「小林」")).toBeNull();
   });
 });

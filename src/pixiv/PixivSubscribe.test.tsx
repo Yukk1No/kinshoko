@@ -35,6 +35,15 @@ describe("关注与订阅分开（订阅页补充件 D3）", () => {
     expect(fake.calls("subscription_remove")[0].args).toMatchObject({ id: "new-1" });
   });
 
+  it("墙上右键关注没订阅的画师，照常给带“订阅”的轻提示", async () => {
+    renderHome();
+    fireEvent.contextMenu(await screen.findByRole("option", { name: "作品1，小林" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "关注" }));
+    await screen.findByText("已关注「小林」");
+    expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "77", on: true });
+    expect(screen.getByRole("button", { name: "订阅" })).toBeTruthy();
+  });
+
   it("取消关注不退订；已订阅的画师关注时不弹订阅提示", async () => {
     setList([...list, { ...list[0], id: "s-77", name: "小林", target: { kind: "pixivArtist", userId: "77" } }]);
     renderHome();
