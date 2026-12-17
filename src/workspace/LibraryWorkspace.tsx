@@ -361,6 +361,7 @@ export function LibraryWorkspace({
             <div className="wall-host" ref={attach} tabIndex={-1}>
               <Wall
                 ref={wall}
+                hidden={hidden || swapUnder === "leave"}
                 density={density}
                 onDensityPreview={setZoomPreview}
                 onDensityCommit={(value) => {

@@ -12,6 +12,8 @@ import {
 } from "./index";
 
 type FakeGlRecord = {
+  failQuad?: "vao" | 1 | 2;
+  programs: Set<object>;
   texturesCreated: number;
   texturesDeleted: number;
   buffersCreated: number;
@@ -25,6 +27,7 @@ type FakeGlRecord = {
 
 function makeFakeGl(rec: FakeGlRecord): WebGL2RenderingContext {
   let nextId = 1;
+  let buffer = 0;
   const noop = () => {};
   return {
     VERTEX_SHADER: 35633,
@@ -66,14 +69,19 @@ function makeFakeGl(rec: FakeGlRecord): WebGL2RenderingContext {
     compileShader: noop,
     getShaderParameter: () => true,
     deleteShader: noop,
-    createProgram: () => ({ id: nextId++ }),
+    createProgram: () => {
+      const program = { id: nextId++ };
+      rec.programs.add(program);
+      return program;
+    },
     attachShader: noop,
     linkProgram: noop,
     getProgramParameter: () => true,
-    deleteProgram: noop,
+    deleteProgram: (p: object) => expect(rec.programs.delete(p)).toBe(true),
     getUniformLocation: (_p: unknown, name: string) => ({ name }),
     getAttribLocation: () => 0,
     createVertexArray: () => {
+      if (rec.failQuad === "vao") return null;
       rec.vaosCreated++;
       return { id: nextId++ };
     },
@@ -82,6 +90,7 @@ function makeFakeGl(rec: FakeGlRecord): WebGL2RenderingContext {
     },
     bindVertexArray: noop,
     createBuffer: () => {
+      if (++buffer === rec.failQuad) return null;
       rec.buffersCreated++;
       return { id: nextId++ };
     },
@@ -302,6 +311,7 @@ describe("删除离场控制器与降级保护（#181）", () => {
 
     glEnabled = true;
     glRec = {
+      programs: new Set(),
       texturesCreated: 0,
       texturesDeleted: 0,
       buffersCreated: 0,
@@ -421,6 +431,17 @@ describe("删除离场控制器与降级保护（#181）", () => {
     expect(draw?.filter).toBe("blur(28px)");
     const veil = ops2d.find((op) => op.kind === "fillRect" && op.alpha === 0.92);
     expect(veil?.fillStyle).toBe("rgb(43, 39, 71)");
+  });
+
+  it.each(["vao", 1, 2] as const)("quad allocation %s fails: fade and release programs once", (part) => {
+    const { host, scroller, layer } = makeFixture();
+    const fx = createExitFx(layer, host);
+    glRec.failQuad = part;
+    fx.play({ ids: ["c0"], intent: "trash", scroller });
+    expect(fx.stats()).toMatchObject({ activePeels: 0, activeFades: 1 });
+    expect(glRec.programs.size).toBe(0);
+    fx.dispose();
+    fx.dispose();
   });
 
   it("WebGL2 不可用、纹理 SecurityError 与 webglcontextlost 均优雅降级为淡出微缩", () => {

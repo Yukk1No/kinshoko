@@ -55,6 +55,7 @@ ensureDoubleClickLoader();
  * 安全模式封印/释放、右键菜单、拖出载荷及缩略图预取。
  */
 export function Wall({
+  hidden = false,
   workspaceScope,
   onInspectSources,
   onCardsChange,
@@ -87,7 +88,7 @@ export function Wall({
   onRevealed,
   onRemoving,
   onPutBack,
-}: WallProps) {
+}: WallProps & { hidden?: boolean }) {
   const viewerOpen = !!viewer;
   const searching = conditions.conditions.length > 0;
   const storeKey = searching ? null : wallAnchorKey(workspaceScope);
@@ -553,7 +554,9 @@ export function Wall({
         header={error ? <p role="alert">{error}</p> : undefined}
         empty={emptyNode}
         canvasAfterItems={<div className="wall-ghosts" aria-hidden="true" />}
-        afterCanvas={createPortal(<div className="fx-layer" ref={fxHost} aria-hidden="true" />, document.body)}
+        afterCanvas={
+          hidden ? null : createPortal(<div className="fx-layer" ref={fxHost} aria-hidden="true" />, document.body)
+        }
         renderScroller={(scrollerProps, children) => (
           <ContextMenu.Trigger render={<div {...scrollerProps} data-total={total ?? undefined} />}>
             {children}
