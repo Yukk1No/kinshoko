@@ -58,7 +58,6 @@ export function useSealRelease({
     return () => cancelAnimationFrame(frame);
   }, [cards, safeMode]);
 
-  const fxHost = useRef<HTMLDivElement>(null);
   const fx = useRef<SealFx | null>(null);
   const [arriving, setArriving] = useState<ReadonlySet<string>>(new Set());
   const lastSafe = useRef(safeMode);
@@ -76,10 +75,13 @@ export function useSealRelease({
     },
     [coreRef],
   );
-  useLayoutEffect(() => {
-    const f = new SealFx(fxHost.current!);
+  // 图库隐藏时墙仍挂着，挂在 body 的演出层随图库一起退场，迟到的回包也不再起飞。
+  const fxHost = useCallback((host: HTMLDivElement | null) => {
+    if (!host) return;
+    const f = new SealFx(host);
     fx.current = f;
     return () => {
+      releaseDue.current = 0;
       fx.current = null;
       f.clear();
     };
@@ -137,14 +139,14 @@ export function useSealRelease({
     coreRef.current?.scheduleReflow(null);
     const f = fx.current;
     const b = book();
-    if (!f || !b || viewerOpen || reducedNow()) {
+    if (!b || viewerOpen || reducedNow()) {
       f?.clear();
       setArriving(new Set());
       if (safeMode && shownCards.current.some((c) => c.adult)) setCards((current) => current.filter((c) => !c.adult));
       return;
     }
     if (!safeMode && sealing) {
-      releaseOnScreen(f, b);
+      if (f) releaseOnScreen(f, b);
       return;
     }
     coreRef.current?.scheduleReflow({
@@ -152,7 +154,8 @@ export function useSealRelease({
       expiresIn: RELEASE_WAIT,
     });
     if (safeMode) {
-      f.seal(onScreenAdult() satisfies FxSource[], b);
+      // 隐藏时没有演出层，卡片仍按原来的节奏让位，切回来时不会提前跳动。
+      f?.seal(onScreenAdult() satisfies FxSource[], b);
       setArriving(new Set());
       const dropAt = performance.now() + SEAL.flyAt + 20;
       const drop = () => {
@@ -169,7 +172,7 @@ export function useSealRelease({
         setCards((current) => current.filter((c) => !c.adult));
       };
       sealDrop.current = requestAnimationFrame(drop);
-    } else {
+    } else if (f) {
       releaseDue.current = performance.now() + RELEASE_WAIT;
       releasePage.current = false;
     }

@@ -24,6 +24,18 @@ import {
 installSealFx();
 
 describe("封印", () => {
+  it("图库隐藏时开启，马上回来仍先遮蔽占位，不把影子带回来", async () => {
+    const view = await wallWith(false);
+    view.rerender(<Wall {...base} reloadKey={0} safeMode={false} hidden />);
+    view.rerender(<Wall {...base} reloadKey={0} safeMode hidden />);
+    expect(ghosts()).toBe(0);
+    view.rerender(<Wall {...base} reloadKey={0} safeMode />);
+    expect(node("a").dataset).toMatchObject({ veiled: "true", leaving: "true" });
+    expect(ghosts()).toBe(0);
+    await frames(SEAL.flyAt + 20 + 16);
+    expect(node("a")).toBeNull();
+  });
+
   it("开启的那次提交里卡片就遮蔽，同时生成影子；影子飞进书里后消失", async () => {
     const view = await wallWith(false);
     expect(node("a").dataset.veiled).toBe("false");
@@ -203,6 +215,19 @@ describe("每次提交只排一次版（#176 性能）", () => {
 });
 
 describe("释放", () => {
+  it("等释放的回包时离开图库再回来，迟到的图正常入墙，不补演", async () => {
+    const view = await wallWith(true, { cards: [card("g")], total: 1, nextCursor: null });
+    const gallery = (hidden: boolean) => <Wall {...base} reloadKey={1} safeMode={false} hidden={hidden} />;
+    view.rerender(gallery(false));
+    await settle();
+    view.rerender(gallery(true));
+    view.rerender(gallery(false));
+    await answer();
+    expect(fx.resolvers).toHaveLength(2);
+    expect(ghosts()).toBe(0);
+    expect(node("a").classList.contains("is-arriving")).toBe(false);
+  });
+
   it("封印的图还没让出位置就关闭：影子立刻掉头飞回原位，不等资料库", async () => {
     const view = await wallWith(false);
     view.rerender(<Wall {...base} reloadKey={0} safeMode />);
