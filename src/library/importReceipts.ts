@@ -196,6 +196,11 @@ export type ReceiptProjection = {
   busy: boolean;
 };
 
+export function importPhase(task: ImportTaskSnapshot, report = task.report) {
+  if (!report) return "running";
+  return task.finishing ? "finalizing" : "finished";
+}
+
 export function projectReceipts(state: ImportReceipts): ReceiptProjection {
   const { listed } = state;
   const selected =
@@ -219,13 +224,14 @@ export function projectReceipts(state: ImportReceipts): ReceiptProjection {
   });
   // 已关闭的回执不再借事件记下的“进行中”复活（#98 本机 r14）。
   const fallbackRunning = state.progress && !state.dismissed.has(state.progress.taskId) ? state.progress : null;
+  const phase = task && importPhase(task);
   const running = task
-    ? task.report === null || task.finishing
-      ? { ...owner(task), progress: task.progress }
+    ? phase !== "finished"
+      ? { ...owner(task), progress: task.progress, finalizing: phase === "finalizing" }
       : null
     : fallbackRunning;
   const finished = task
-    ? task.report && !task.finishing
+    ? task.report && phase === "finished"
       ? { ...owner(task), report: task.report }
       : null
     : state.report
@@ -233,7 +239,8 @@ export function projectReceipts(state: ImportReceipts): ReceiptProjection {
       : null;
   const completions: ImportCompletion[] = listed.flatMap((entry) => {
     const report = reportOf(state, entry);
-    return report && !entry.finishing ? [{ ...owner(entry), report, warnings: entry.warnings }] : [];
+    if (!report || importPhase(entry, report) !== "finished") return [];
+    return [{ ...owner(entry), report, warnings: entry.warnings }];
   });
   const event = state.report;
   if (event && !state.dismissed.has(event.taskId) && !listed.some((entry) => entry.taskId === event.taskId)) {
@@ -249,6 +256,6 @@ export function projectReceipts(state: ImportReceipts): ReceiptProjection {
     running,
     finished,
     completions,
-    busy: listed.some((t) => t.report === null || t.finishing),
+    busy: listed.some((t) => importPhase(t) !== "finished"),
   };
 }

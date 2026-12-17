@@ -5,6 +5,7 @@ import type { Channel } from "@tauri-apps/api/core";
 import type { ImportTaskSnapshot } from "../bindings/ImportTaskSnapshot";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { fakeBackend } from "../test/backend";
+import { chooseOption } from "../test/select";
 import { ImportMenu } from "./ImportMenu";
 import { SaveDestinationProvider } from "./SaveDestination";
 
@@ -57,6 +58,26 @@ describe("导入结束走轻提示（#388）", () => {
   function serve(tasks: ImportTaskSnapshot[]) {
     fakeBackend.typed({ import_tasks: tasks });
   }
+
+  it("收尾中的任务都显示进行中，只有还没有报告的任务能取消", async () => {
+    const other = { ...receipt, taskId: "other", libraryName: "速写", finishing: true, report: null };
+    const backend = fakeBackend.typed({
+      import_tasks: [other, { ...receipt, finishing: true }],
+      cancel_import: () => null,
+    });
+    render(menu());
+    const switcher = () => screen.getByRole("combobox", { name: "导入任务" });
+    const cancel = () => screen.getByRole<HTMLButtonElement>("button", { name: "取消导入" });
+    await screen.findByRole("region", { name: "导入进度" });
+    await chooseOption(switcher(), /参考/);
+    expect.soft(switcher().textContent).toBe("参考 / 未归类（进行中）");
+    expect.soft(cancel().disabled).toBe(true);
+    fireEvent.click(cancel());
+    expect.soft(backend.calls("cancel_import")).toHaveLength(0);
+    await chooseOption(switcher(), "速写 / 未归类（进行中）");
+    fireEvent.click(cancel());
+    expect(backend.calls("cancel_import").map((call) => call.args)).toEqual([{ libraryId: "L1", taskId: "other" }]);
+  });
 
   it("结束时只发一条轻提示，回执卡不自己弹出；“查看”打开它", async () => {
     serve([receipt]);
