@@ -119,6 +119,7 @@
 | 令牌 | 值 | 用在哪里 |
 | --- | --- | --- |
 | `--t-progress` | 600 ms | 打标进度环的弧长变化（`src/wall/wall-floats.css`） |
+| `--t-indicator` | 360 ms | 左栏选中短条滑动（`src/library/useIndicatorSlide.ts`） |
 | `--t-stagger` | 18 ms | 侧栏目录展开时各行依次落下，每行晚这么多（`src/shell/sidebar.css`） |
 | `--t-toast` | 400 ms | 轻提示叠放与展开时的位移（`src/ui/toast.css`） |
 | `--t-splash` | 360 ms | 启动画面退场时标志与文字淡出（`src/shell/startup-splash.css`） |
