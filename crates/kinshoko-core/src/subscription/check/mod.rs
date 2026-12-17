@@ -8,7 +8,7 @@ use ts_rs::TS;
 
 use super::store::{Outcome, Store, StoreError, Window, WorkKey};
 use super::{Backlog, SourceId, Subscription, Target};
-use crate::library::SubscriptionPage;
+use crate::library::{SubscriptionPage, WorkTag};
 
 mod bookmarks;
 
@@ -30,8 +30,8 @@ pub struct Work {
     /// 来源标为成人内容（pixiv 的 R-18 / R-18G）。
     pub explicit: bool,
     pub author: Option<String>,
-    /// 来源上的作品标签原文。
-    pub tags: Vec<String>,
+    /// 来源上的作品标签。
+    pub tags: Vec<WorkTag>,
     /// 作品页链接。
     pub page_url: String,
     pub page_count: u32,

@@ -219,8 +219,8 @@ export function WorkDetails({
           <h4>{t("browse.tags")}</h4>
           <ul className="insp-chips">
             {work.tags.map((tag) => (
-              <li key={tag} className="insp-chip">
-                {tag}
+              <li key={tag.name} className="insp-chip">
+                {tag.name}
               </li>
             ))}
           </ul>

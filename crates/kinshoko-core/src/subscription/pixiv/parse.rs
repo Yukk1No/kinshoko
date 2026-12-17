@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use crate::library::WorkTag;
 use crate::subscription::{Work, WorkKind};
 
 /// pixiv 客户端接口里的一个作品。字段缺失（接口变了）时为空。
@@ -36,12 +37,7 @@ pub fn work_from_illust(v: &Value) -> Option<Work> {
             .map(str::trim)
             .filter(|n| !n.is_empty())
             .map(str::to_owned),
-        tags: v["tags"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|t| t["name"].as_str().map(str::to_owned))
-            .collect(),
+        tags: tags(v),
         page_count,
         pages_complete,
         pages,
@@ -50,6 +46,27 @@ pub fn work_from_illust(v: &Value) -> Option<Work> {
             .and_then(parse_rfc3339)
             .unwrap_or(0),
     })
+}
+
+/// 作品的标签：原文与 `translated_name`。译名去掉首尾空白，空的或与原文相同时不要。
+pub(super) fn tags(v: &Value) -> Vec<WorkTag> {
+    v["tags"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            let name = t["name"].as_str()?.to_owned();
+            let translated_name = t["translated_name"]
+                .as_str()
+                .map(str::trim)
+                .filter(|translated| !translated.is_empty() && *translated != name.trim())
+                .map(str::to_owned);
+            Some(WorkTag {
+                name,
+                translated_name,
+            })
+        })
+        .collect()
 }
 
 pub(super) struct SourcePage<'a> {
@@ -134,7 +151,14 @@ mod tests {
     fn multi_page_illust_lists_every_original() {
         let v = json!({
             "id": 123, "type": "illust", "x_restrict": 1, "create_date": "2024-03-01T09:00:00+09:00",
-            "user": { "name": " 画师 " }, "tags": [{ "name": "オリジナル" }, { "name": "女の子" }],
+            "user": { "name": " 画师 " },
+            "tags": [
+                { "name": "オリジナル", "translated_name": "原创" },
+                { "name": "女の子", "translated_name": null },
+                { "name": "伊原木ヨシミ", "translated_name": " 伊原木吉美 " },
+                { "name": "制服", "translated_name": "制服" },
+                { "name": "VTuber", "translated_name": "" }
+            ],
             "meta_single_page": {},
             "meta_pages": [
                 { "image_urls": { "original": "https://i.pximg.net/img-original/123_p0.png" } },
@@ -146,7 +170,21 @@ mod tests {
         assert_eq!(work.kind, WorkKind::Illustration);
         assert!(work.explicit);
         assert_eq!(work.author.as_deref(), Some("画师"));
-        assert_eq!(work.tags, ["オリジナル", "女の子"]);
+        let tag = |name: &str, translated: Option<&str>| WorkTag {
+            name: name.into(),
+            translated_name: translated.map(str::to_owned),
+        };
+        // 译名去掉首尾空白；空的、与原文相同的不要。
+        assert_eq!(
+            work.tags,
+            [
+                tag("オリジナル", Some("原创")),
+                tag("女の子", None),
+                tag("伊原木ヨシミ", Some("伊原木吉美")),
+                tag("制服", None),
+                tag("VTuber", None),
+            ]
+        );
         assert_eq!(work.pages.len(), 2);
         assert_eq!(work.page_url, "https://www.pixiv.net/artworks/123");
         assert_eq!(work.posted_at, 1_709_251_200_000);

@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 
 use image::RgbaImage;
 use kinshoko_core::Library;
-use kinshoko_core::library::{ContentRating, ImageEdit, SubscriptionPage, TagNamespace};
+use kinshoko_core::library::{ContentRating, ImageEdit, SubscriptionPage, TagNamespace, WorkTag};
 use kinshoko_core::subscription::{
     Backlog, CheckReport, Destination, NewSubscription, Source, SourceError, SourceId, Store,
     Subscription, Target, Work, WorkKind, check, schedule,

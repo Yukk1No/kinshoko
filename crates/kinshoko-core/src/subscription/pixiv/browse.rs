@@ -9,6 +9,7 @@ use ts_rs::TS;
 use super::artist::{Artist, Get, next_url, user};
 use super::parse::{image_url, parse_rfc3339, source_pages};
 use super::ranking;
+use crate::library::WorkTag;
 use crate::subscription::{RankingPeriod, SourceError, Work, WorkKind};
 
 /// 一条作品流。
@@ -46,8 +47,8 @@ pub struct PixivWork {
     pub kind: WorkKind,
     pub title: String,
     pub artist: Artist,
-    /// 作品标签原文。
-    pub tags: Vec<String>,
+    /// 作品标签：原文与简体中文译名。
+    pub tags: Vec<WorkTag>,
     /// pixiv 标为 R-18 或 R-18G（`x_restrict > 0`）。安全模式开着时不显示。
     pub explicit: bool,
     /// 第一页的像素尺寸，瀑布流按它留位置。
@@ -294,12 +295,7 @@ pub(super) fn pixiv_work(v: &Value) -> Option<PixivWork> {
         kind,
         title: v["title"].as_str().unwrap_or_default().trim().to_owned(),
         artist: user(&v["user"])?,
-        tags: v["tags"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|t| t["name"].as_str().map(str::to_owned))
-            .collect(),
+        tags: super::parse::tags(v),
         explicit: v["x_restrict"].as_i64().unwrap_or(0) > 0,
         width: size("width").unwrap_or(0),
         height: size("height").unwrap_or(0),

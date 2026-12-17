@@ -68,7 +68,7 @@ pub(super) fn require_visible_tag(
     Ok(namespace)
 }
 
-pub(super) fn clean(name: &str) -> Result<String, Error> {
+pub(in crate::library) fn clean(name: &str) -> Result<String, Error> {
     let name = name.trim();
     if name.is_empty() {
         Err(Error::InvalidTagName)
@@ -90,7 +90,7 @@ pub(in crate::library) fn new_tag(
 }
 
 /// 找到或新建 `tag` 指向的标签。`create` 为假时找不到返回 `None`。
-pub(super) fn resolve(
+pub(in crate::library) fn resolve(
     tx: &Transaction,
     translations: &TranslationIndex,
     tag: &TagRef,

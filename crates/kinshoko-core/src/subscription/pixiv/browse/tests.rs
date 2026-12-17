@@ -272,3 +272,38 @@ fn pages_read_works_artists_and_next() {
         Err(SourceError::Unreadable)
     );
 }
+
+#[test]
+fn browsed_works_carry_tag_translations_into_the_library() {
+    let mut input = single(16);
+    input["tags"] = json!([
+        { "name": "伊原木ヨシミ", "translated_name": "伊原木吉美" },
+        { "name": "オリジナル", "translated_name": null }
+    ]);
+    let browser = pixiv_work(&input).unwrap();
+    let tags = vec![
+        WorkTag {
+            name: "伊原木ヨシミ".into(),
+            translated_name: Some("伊原木吉美".into()),
+        },
+        WorkTag::from("オリジナル"),
+    ];
+    assert_eq!(browser.tags, tags);
+    // 收进资料库时，画师从浏览里点的作品与订阅检查拿到的作品带同样的译名。
+    assert_eq!(browser.to_work().tags, tags);
+    assert_eq!(
+        super::super::parse::work_from_illust(&input).unwrap().tags,
+        tags
+    );
+    // 界面把作品原样传回来收：没有译名的标签不带这个字段。
+    let sent = serde_json::to_value(&browser).unwrap();
+    assert_eq!(
+        sent["tags"],
+        json!([
+            { "name": "伊原木ヨシミ", "translatedName": "伊原木吉美" },
+            { "name": "オリジナル" }
+        ])
+    );
+    let back: PixivWork = serde_json::from_value(sent).unwrap();
+    assert_eq!(back, browser);
+}
