@@ -33,6 +33,12 @@ const VIEWPORTS = new Set([
   "./dialogs-tasks.css: .k-task-cards-list",
   "../search/tag-groups.css: .k-groups-list",
   "../pixiv/pixiv-account.css: .pw-account-items",
+  "../wall/wall.css: .wall",
+  "../pixiv/pixiv.css: .pw-wall",
+  "../pixiv/pixiv.css: .pw-results",
+  "../pixiv/artist-directory.css: .pw-dir-index",
+  "../desktop/capture-history.css: .capture-history",
+  "../desktop/desk-groups.css: .desk-card-body",
 ]);
 const PENDING: Record<string, string> = {
   // 装着滚动区时由 .k-popup:has(> .k-scroll) 改成 overflow: hidden，只做外框。
@@ -42,13 +48,7 @@ const PENDING: Record<string, string> = {
   "../shell/sidebar.css: .sidebar-slot .selection": "没有元素用这个类",
   "../shell/sidebar.css: .sidebar-slot .sidebar-tag-groups": "标签分组只在对话框与设置里打开，不在侧栏里",
   "../fidelity/fidelity-gate.css: .gate": "还原度门槛实验页，开发时才打开",
-  "../wall/wall.css: .wall": "图片墙与订阅墙、画师目录一批迁移",
-  "../pixiv/pixiv.css: .pw-wall": "图片墙与订阅墙、画师目录一批迁移",
-  "../pixiv/pixiv.css: .pw-results": "图片墙与订阅墙、画师目录一批迁移",
-  "../pixiv/artist-directory.css: .pw-dir-index": "图片墙与订阅墙、画师目录一批迁移",
-  "../desktop/capture-history.css: .capture-history": "与截图历史的位置提示一批迁移",
-  "../desktop/capture-history.css: .reference-groups": "与截图历史的位置提示一批迁移",
-  "../desktop/desk-groups.css: .desk-card-body": "与截图历史一批迁移",
+  "../desktop/capture-history.css: .reference-groups": "参考组侧栏本身，与详情栏的备注输入框一起在拆全局细条的 PR 里迁",
 };
 
 // 横向的标签条只是藏起滚动条（滚轮与拖动照常），不画滑块。
