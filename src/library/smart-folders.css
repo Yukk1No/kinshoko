@@ -135,15 +135,7 @@ li[data-branch] > .k-fluid-row .smart-folder-row .kubai-icon-folder-search {
 }
 
 /* 条件不全的报告（EagleSmartFolderReport）：每个智能文件夹一行，下面逐条写 Eagle 的规则和原因。 */
-/* 与标题之间留出说明文字那样的 14 px。 */
-.eagle-report-library:first-of-type {
-  margin-top: 14px;
-}
-
-.eagle-report-library + .eagle-report-library {
-  margin-top: 16px;
-}
-
+/* 各图库之间、与标题之间的空由对话框外壳的组间距给。 */
 .eagle-report-library > .k-section-label {
   margin: 0 0 6px;
 }

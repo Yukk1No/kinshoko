@@ -2,12 +2,6 @@
 
 .k-dialog.backup-file-dialog {
   width: min(480px, calc(100vw - 48px));
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.backup-file-dialog .k-dialog-desc {
-  margin: -10px 0 0;
 }
 /* 改的名字重名：勾选项第二行里另起一行，排在输入框或“将新建”那一行下面。 */
 .backup-file-taken {

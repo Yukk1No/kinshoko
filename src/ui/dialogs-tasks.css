@@ -505,7 +505,6 @@
 }
 .k-groups-dialog .k-groups {
   max-height: calc(100vh - 220px);
-  margin-top: 6px;
   overflow: auto;
 }
 /* 和轻提示同一处停靠（#609）：详情栏开合、悬浮栏出现时跟着滑过去。 */

@@ -170,12 +170,6 @@
 /* 新建图库对话框（#442）：已有图库时从图库切换器打开，或叠在订阅对话框上。 */
 .k-dialog.create-library-dialog {
   width: min(440px, calc(100vw - 48px));
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.create-library-dialog .k-dialog-foot {
-  margin-top: 4px;
 }
 /* 订阅榜单「新建图库」卡片里的紧凑两栏（#370）。 */
 .create-library-compact {
@@ -201,14 +195,7 @@
 
 .k-dialog.library-maintenance {
   width: min(480px, calc(100vw - 48px));
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
   overflow-wrap: anywhere;
-}
-.library-maintenance .k-dialog-desc,
-.library-maintenance .k-dialog-foot {
-  margin: 0;
 }
 .library-maintenance .k-list-desc {
   line-height: 18px;

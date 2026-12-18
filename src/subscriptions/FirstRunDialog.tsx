@@ -77,20 +77,23 @@ export function FirstRunDialog({
       }}
       className="subs-first-run"
       footer={
-        signedIn ? (
-          <button type="button" className="k-btn is-primary" onClick={onClose}>
-            <span className="k-label">{t("firstRun.close")}</span>
-          </button>
-        ) : (
-          <>
-            <button type="button" className="k-btn" onClick={onClose}>
-              <span className="k-label">{t("firstRun.later")}</span>
+        <>
+          <span className="k-grow" />
+          {signedIn ? (
+            <button type="button" className="k-btn is-primary" onClick={onClose}>
+              <span className="k-label">{t("firstRun.close")}</span>
             </button>
-            <button type="button" className="k-btn is-primary" onClick={onSignIn}>
-              <span className="k-label">{t("firstRun.signIn")}</span>
-            </button>
-          </>
-        )
+          ) : (
+            <>
+              <button type="button" className="k-btn" onClick={onClose}>
+                <span className="k-label">{t("firstRun.later")}</span>
+              </button>
+              <button type="button" className="k-btn is-primary" onClick={onSignIn}>
+                <span className="k-label">{t("firstRun.signIn")}</span>
+              </button>
+            </>
+          )}
+        </>
       }
     >
       <span className="sr-only">{t("unofficial")}</span>

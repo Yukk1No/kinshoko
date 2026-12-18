@@ -187,6 +187,9 @@
   /* 页面骨架（#743）：顶栏 56、次栏 48 只取这两档；业务样式不得再写数字。 */
   --page-topbar-h: 56px;
   --page-subbar-h: 48px;
+  /* 对话框的竖排节奏（design/ui-system/layout-rules.md）：组与组之间、组里一项与一项之间，组间是组内的 2 倍 */
+  --dialog-gap: 16px;
+  --dialog-gap-in: 8px;
   /* 右下角浮卡：轻提示与任务卡 */
   --notice-min-w: 220px;
   --notice-max-w: 340px;

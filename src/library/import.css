@@ -150,25 +150,6 @@
   overflow-wrap: anywhere;
 }
 
-.save-destination-dialog {
-  width: min(500px, 100%);
-  max-height: calc(100vh - 48px);
-  overflow: auto;
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-2xl);
-  background: var(--surface);
-  box-shadow: var(--shadow-dialog);
-}
-
-.save-destination-dialog h3 {
-  margin-top: 0;
-}
-
-.save-destination-dialog > button {
-  margin: 8px 8px 0 0;
-}
-
 /* Approved prototype Dialog structure, with real receipt-backed read-only content. */
 
 .k-dialog.sealed-import-preview {
