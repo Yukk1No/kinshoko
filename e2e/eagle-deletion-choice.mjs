@@ -246,7 +246,7 @@ try {
   await wd("POST", `${base}/element/${name}/clear`, {});
   await wd("POST", `${base}/element/${name}/value`, { text: "Eagle 删除选择验证" });
   await exec("window.__KINSHOKO_TEST_PICKS__=[arguments[0]]", [parent]);
-  await clickXPath("//button[@aria-label='选择存放位置…' or @aria-label='更改存放位置…']");
+  await clickXPath("//button[@aria-label='选择存放位置' or @aria-label='更换存放位置']");
   await click("新建图库");
   const current = await until("target library open", () => invoke("plugin:library|current_library"));
   libraryId = current.id;

@@ -49,6 +49,7 @@ export function BackupFileRestore({
   restoreSettings?: RestoreSettings;
 }) {
   const { t } = useTranslation("backup", { keyPrefix: "file" });
+  const { t: locationText } = useTranslation("library", { keyPrefix: "create" });
   const ids = useId();
   const { preview, copies } = view;
   const { snapshot } = preview;
@@ -260,16 +261,17 @@ export function BackupFileRestore({
               <div className={`create-library-path${into ? " is-set" : ""}`}>
                 <FolderOpen size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />
                 <Tip label={into ?? ""} align="start">
-                  <span className="create-library-path-text">{into ?? t("notChosen")}</span>
+                  <span className="create-library-path-text">{into ?? locationText("notChosen")}</span>
                 </Tip>
                 <button
                   ref={chooser}
+                  aria-label={into ? locationText("changeLocation") : locationText("chooseLocation")}
                   type="button"
                   className="k-btn is-sm is-quiet"
                   disabled={busy}
                   onClick={() => void choose()}
                 >
-                  <span className="k-label">{into ? t("change") : t("choose")}</span>
+                  <span className="k-label">{into ? locationText("change") : locationText("choose")}</span>
                 </button>
               </div>
             </div>

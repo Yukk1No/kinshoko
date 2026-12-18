@@ -30,8 +30,9 @@ const settingsPreview = { fingerprint: "f1", safeMode: true };
 
 async function chooseLocation() {
   window.__KINSHOKO_TEST_PICKS__ = ["D:/图库"];
-  fireEvent.click(screen.getByRole("button", { name: "选择…" }));
+  fireEvent.click(screen.getByRole("button", { name: "选择存放位置" }));
   await screen.findByText("D:/图库");
+  expect(screen.getByRole("button", { name: "更换存放位置" }).textContent).toBe("更换…");
 }
 
 /** 名字由后端异步算好后「恢复」才可点。 */
@@ -57,7 +58,7 @@ describe("从备份文件恢复", () => {
   it("存放位置在勾选列表前，进入后先聚焦选择按钮，单独恢复偏好设置不需要位置", async () => {
     fakeBackend.typed({ plan_restore_names: planNames() });
     render(<BackupFileRestore view={view({ settingsDefault: true })} onClose={vi.fn()} />);
-    const choose = screen.getByRole("button", { name: "选择…" });
+    const choose = screen.getByRole("button", { name: "选择存放位置" });
     const boxes = screen.getAllByRole("checkbox");
     expect(choose.compareDocumentPosition(boxes[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(choose));
@@ -405,6 +406,6 @@ describe("从备份文件恢复", () => {
     expect(another.classList.contains("is-primary")).toBe(true);
     another.focus();
     fireEvent.click(another);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "选择…" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "选择存放位置" }));
   });
 });

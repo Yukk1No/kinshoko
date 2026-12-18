@@ -241,7 +241,7 @@ try {
   await session.waitFor("建库引导", button("新建图库"));
   await session.type(await session.find("//label[contains(., '图库名称')]/input"), "冒烟测试库");
   await session.pick(libraryParent);
-  await session.click(await session.find("//button[@aria-label='选择存放位置…' or @aria-label='更改存放位置…']"));
+  await session.click(await session.find("//button[@aria-label='选择存放位置' or @aria-label='更换存放位置']"));
   // 位置一栏预览新文件夹的完整路径：所选位置\图库名称（#172）。
   await session.waitFor(
     "显示所选位置",

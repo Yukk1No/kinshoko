@@ -11,7 +11,7 @@ export async function createAndImport({ wd, until, find, click, exec, check, bas
   await exec("window.__KINSHOKO_TEST_PICKS__ = [arguments[0]]", [parent]);
   await wd(
     "POST",
-    `${base}/element/${await find("//button[@aria-label='选择存放位置…' or @aria-label='更改存放位置…']")}/click`,
+    `${base}/element/${await find("//button[@aria-label='选择存放位置' or @aria-label='更换存放位置']")}/click`,
     {},
   );
   await click("新建图库");

@@ -49,7 +49,8 @@ export function NewLibraryFields({
     wasPicking.current = picking;
   }, [picking]);
   const path = value.parent ? libraryFolderPreview(value.parent, value.name.trim() || "…") : t("notChosen");
-  const chooseLabel = value.parent ? t("change") : compact || renderLocation ? t("choose") : t("chooseShort");
+  const chooseLabel = value.parent ? t("change") : t("choose");
+  const locationLabel = value.parent ? t("changeLocation") : t("chooseLocation");
   if (compact)
     return (
       <div className="create-library-compact">
@@ -66,7 +67,14 @@ export function NewLibraryFields({
           <Tip label={value.parent} align="start">
             <span className="create-library-path-text">{path}</span>
           </Tip>
-          <button ref={chooser} type="button" className="k-btn is-sm is-quiet" disabled={disabled} onClick={onChoose}>
+          <button
+            ref={chooser}
+            aria-label={locationLabel}
+            type="button"
+            className="k-btn is-sm is-quiet"
+            disabled={disabled}
+            onClick={onChoose}
+          >
             <span className="k-label">{chooseLabel}</span>
           </button>
         </div>
@@ -88,7 +96,7 @@ export function NewLibraryFields({
           className="k-btn is-sm is-quiet"
           disabled={disabled}
           onClick={onChoose}
-          aria-label={renderLocation ? undefined : value.parent ? t("changeLocation") : t("choose")}
+          aria-label={locationLabel}
         >
           <span className="k-label">{chooseLabel}</span>
         </button>
