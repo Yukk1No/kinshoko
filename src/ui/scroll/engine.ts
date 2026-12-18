@@ -171,6 +171,14 @@ function onResize(entries: ResizeObserverEntry[]) {
   wake();
 }
 
+/** 视口的内容变了而观察器看不到时（受控 textarea 由外部换了值），让它下一帧重量。没挂滑块的视口忽略。 */
+export function remeasureScrollbar(viewport: HTMLElement) {
+  const area = areas.get(viewport);
+  if (!area) return;
+  area.dirty = true;
+  wake();
+}
+
 /** 把滑块挂到一个滚动区上；返回卸下的函数。 */
 export function attachScrollbar(parts: {
   frame: HTMLElement;

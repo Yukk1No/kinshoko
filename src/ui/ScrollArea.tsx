@@ -10,7 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { attachScrollbar } from "./scroll/engine";
+import { attachScrollbar, remeasureScrollbar } from "./scroll/engine";
 
 const FORCED_QUERY = "(forced-colors: active)";
 
@@ -97,6 +97,12 @@ export function ScrollArea({
       bubble: grouped && pill.current ? { el: pill.current, text: (y) => group.current?.(y) ?? null } : undefined,
     });
   }, [forced, viewport, grouped]);
+
+  // 受控的 textarea 由外部换了值（换一张图、放弃修改）：没有 input 事件，属性也没变，观察器看不到。
+  const value = (child.props as { value?: unknown }).value;
+  useLayoutEffect(() => {
+    if (viewport && value !== undefined) remeasureScrollbar(viewport);
+  }, [viewport, value]);
 
   return (
     <div ref={frame} className={className ? `k-scroll ${className}` : "k-scroll"} style={style} data-lane={lane}>

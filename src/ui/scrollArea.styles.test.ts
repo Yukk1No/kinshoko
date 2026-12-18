@@ -126,4 +126,13 @@ describe("滚动条只由滚动区画", () => {
     for (const path of Object.keys(STILL_TEXTAREAS))
       expect(files[path], `${path} 已不再有 textarea`).toContain("<textarea");
   });
+  it("浮层不滚：滚动区隔着一层装在浮层里时，那一层可以缩，放不下时只缩滚动区", () => {
+    // .k-popup:has(> .k-scroll) 只管直接装着滚动区的浮层；加相近标签的候选列表在组合框里，隔了一层。
+    expect(cssRule(code(sheets["./ui.css"]), ".k-popup:where(:not([data-k-level]))").overflow).toBe("hidden");
+    expect(cssRule(code(sheets["../search/search.css"]), ".k-add-similar > .k-combo")).toMatchObject({
+      display: "flex",
+      "flex-direction": "column",
+      "min-height": "0",
+    });
+  });
 });

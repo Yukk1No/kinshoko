@@ -149,6 +149,29 @@ describe("滚动区", () => {
     expect(root.dataset.overflow).toBe("");
   });
 
+  it("受控的 textarea 由外部换了值（换一张图、放弃修改）时重量：没有 input 事件，也不一定会滚", () => {
+    const area = (value: string) => (
+      <ScrollArea>
+        <textarea aria-label="备注" value={value} readOnly />
+      </ScrollArea>
+    );
+    const view = render(area("短"));
+    const viewport = view.container.querySelector("textarea")!;
+    size(viewport, 100);
+    resize(viewport);
+    frame();
+    const root = view.container.querySelector<HTMLElement>(".k-scroll")!;
+    expect(root.dataset.overflow).toBeUndefined();
+    size(viewport, 300);
+    view.rerender(area("很长\n很长\n很长"));
+    frame();
+    expect(root.dataset.overflow).toBe("");
+    size(viewport, 100);
+    view.rerender(area(""));
+    frame();
+    expect(root.dataset.overflow).toBeUndefined();
+  });
+
   it("命中区下端让出位置时（备注框的拖拽角），轨道按命中区算", async () => {
     const { viewport, bar, thumb } = setup(200);
     bar!.style.bottom = "14px";
