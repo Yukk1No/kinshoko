@@ -71,6 +71,30 @@
   background: var(--scrollbar-thumb-drag);
 }
 
+/* 分组长列表的位置气泡（ScrollArea 的 bubble）：拖动时在滑块左边写出中点旁那一行所在的组，
+   竖着居中在滑块中点（engine.ts 写 transform），松开后淡出。夜间是浅底深字，同滑块的墨色。 */
+.k-scrollbar-bubble {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 4px);
+  padding: 9px 14px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  translate: 0 -50%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.k-scroll[data-bubble] > .k-scrollbar > .k-scrollbar-bubble {
+  opacity: 1;
+  transition: none;
+}
+
 /* 系统设为“滚动时显示”：静止时藏起（仍接指针），滚动、悬停、拖动时出现，停下后由 engine.ts 稍等再淡出。 */
 .k-scroll[data-bar="overlay"] > .k-scrollbar {
   opacity: 0;

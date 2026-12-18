@@ -2,6 +2,7 @@ import { createRef, Profiler, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
 import { resize } from "../../test/platform";
+import { SCROLL_BAR_HIT } from "../../ui/ScrollArea";
 import { MasonryWall, type MasonryWallHandle, type WallItem, type WallSectionInput, type WallSlide } from "./index";
 
 type MemItem = WallItem & { label: string };
@@ -25,6 +26,47 @@ afterEach(() => {
 });
 
 describe("共用图片墙契约：虚拟挂载、#713 节点复用、多段与缩放", () => {
+  it("滚动元素套在滚动区里：外框带调用方的类名，细滑块对读屏不可见", () => {
+    const ref = createRef<MasonryWallHandle>();
+    render(
+      <MasonryWall
+        ref={ref}
+        items={makeItems(20)}
+        density={240}
+        className="mem-wall"
+        scrollAreaClassName="mem-wall-area"
+        cardAdapter={{ renderCard: ({ item, itemProps }) => <div key={item.id} {...itemProps} /> }}
+        renderScroller={(props, children) => <section {...props}>{children}</section>}
+      />,
+    );
+    const wall = ref.current!.scroller()!;
+    expect(wall.tagName).toBe("SECTION");
+    expect(wall.hasAttribute("data-k-scroll-viewport")).toBe(true);
+    const frame = wall.parentElement!;
+    expect(frame.className).toBe("k-scroll mem-wall-area");
+    expect(frame.querySelector(":scope > .k-scrollbar")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("卡片右侧至少留出滚动区的命中区（16 px），在那一条上按下是滑块不是卡片；界面放大时也一样", () => {
+    for (const uiScale of [1, 2]) {
+      const ref = createRef<MasonryWallHandle>();
+      const { unmount } = render(
+        <MasonryWall
+          ref={ref}
+          items={makeItems(20)}
+          density={240}
+          uiScale={uiScale}
+          cardAdapter={{ renderCard: ({ item, itemProps }) => <div key={item.id} {...itemProps} /> }}
+        />,
+      );
+      const layout = ref.current!.layout()!;
+      const right = Math.max(...layout.boxes.map((b) => b.x + b.w));
+      expect(right).toBeLessThanOrEqual(1000 - SCROLL_BAR_HIT);
+      expect(layout.boxes[0].x).toBe(12 / uiScale);
+      unmount();
+    }
+  });
+
   it("keeps the wheel's pointer anchor without recalculating card geometry when the columns stay the same", () => {
     const ref = createRef<MasonryWallHandle>();
     const inset = vi.fn(() => 0);
@@ -48,7 +90,7 @@ describe("共用图片墙契约：虚拟挂载、#713 节点复用、多段与�
 
     vi.useFakeTimers();
     fireEvent.wheel(wall, { deltaY: -100, ctrlKey: true, clientX: 40, clientY: 190 });
-    expect(wall.scrollTop).toBe(925);
+    expect(wall.scrollTop).toBe(920.5);
     expect(ref.current!.layout()!.boxes).toEqual(original.boxes);
     expect(inset).not.toHaveBeenCalled();
 

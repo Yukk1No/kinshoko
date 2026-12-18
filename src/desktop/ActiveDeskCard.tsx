@@ -7,6 +7,7 @@ import { describeCommandError, errorText } from "../ipc/commandError";
 import { EmptyState } from "../ui/EmptyState";
 import { Menu, MenuPopup } from "../ui/Menu";
 import { Name } from "../ui/Name";
+import { ScrollArea } from "../ui/ScrollArea";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
 import { captureCount, entriesOf, isClosed, memberDays, MemberDays, MemberTiles, type Entry } from "./DeskGroupMembers";
@@ -253,9 +254,11 @@ export function ActiveDeskCard({
     >
       {head}
       {body && (
-        <div className="desk-card-body" role="group" aria-label={t("groups.membersLabel", { name: label })}>
-          {body}
-        </div>
+        <ScrollArea lane="menu" className="desk-card-body-area">
+          <div className="desk-card-body" role="group" aria-label={t("groups.membersLabel", { name: label })}>
+            {body}
+          </div>
+        </ScrollArea>
       )}
     </section>
   );

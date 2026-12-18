@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { cssRule } from "./cssRule";
+import { SCROLL_BAR_HIT } from "./ScrollArea";
 
 // 滚动条只有一种：滚动区（src/ui/ScrollArea.tsx，design/ui-system/scroll-area.md）。新的滚动区一律套它，
 // 不再给 ::-webkit-scrollbar 写样式，不用 scrollbar-gutter 或 overflow: scroll 为滚动条预留宽度。
@@ -9,9 +11,6 @@ const LEGACY: Record<string, { pattern: RegExp; reason: string }[]> = {
       pattern: /::-webkit-scrollbar/,
       reason: "还没套滚动区的地方仍用这条全局细条；所有滚动区迁完后的最后一步拆掉它和 --scroll-thumb* 令牌",
     },
-  ],
-  "../pixiv/artist-directory.css": [
-    { pattern: /scrollbar-gutter/, reason: "画师目录 .pw-dir-index 与图片墙、订阅墙一批迁移" },
   ],
 };
 
@@ -35,6 +34,12 @@ const VIEWPORTS = new Set([
   "./dialogs-tasks.css: .k-task-cards-list",
   "../search/tag-groups.css: .k-groups-list",
   "../pixiv/pixiv-account.css: .pw-account-items",
+  "../wall/wall.css: .wall",
+  "../pixiv/pixiv.css: .pw-wall",
+  "../pixiv/pixiv.css: .pw-results",
+  "../pixiv/artist-directory.css: .pw-dir-index",
+  "../desktop/capture-history.css: .capture-history",
+  "../desktop/desk-groups.css: .desk-card-body",
 ]);
 const PENDING: Record<string, string> = {
   // 装着滚动区时由 .k-popup:has(> .k-scroll) 改成 overflow: hidden，只做外框。
@@ -44,13 +49,7 @@ const PENDING: Record<string, string> = {
   "../shell/sidebar.css: .sidebar-slot .selection": "没有元素用这个类",
   "../shell/sidebar.css: .sidebar-slot .sidebar-tag-groups": "标签分组只在对话框与设置里打开，不在侧栏里",
   "../fidelity/fidelity-gate.css: .gate": "还原度门槛实验页，开发时才打开",
-  "../wall/wall.css: .wall": "图片墙与订阅墙、画师目录一批迁移",
-  "../pixiv/pixiv.css: .pw-wall": "图片墙与订阅墙、画师目录一批迁移",
-  "../pixiv/pixiv.css: .pw-results": "图片墙与订阅墙、画师目录一批迁移",
-  "../pixiv/artist-directory.css: .pw-dir-index": "图片墙与订阅墙、画师目录一批迁移",
-  "../desktop/capture-history.css: .capture-history": "与截图历史的位置提示一批迁移",
-  "../desktop/capture-history.css: .reference-groups": "与截图历史的位置提示一批迁移",
-  "../desktop/desk-groups.css: .desk-card-body": "与截图历史一批迁移",
+  "../desktop/capture-history.css: .reference-groups": "参考组侧栏本身，与详情栏的备注输入框一起在拆全局细条的 PR 里迁",
 };
 
 // 横向的标签条只是藏起滚动条（滚轮与拖动照常），不画滑块。
@@ -89,6 +88,25 @@ describe("滚动条只由滚动区画", () => {
     expect(css).toMatch(/\.k-popup:has\(> \.k-scroll\) \{[^}]*overflow: hidden;/);
   });
 
+  it("分组长列表的位置气泡：深色胶囊、15 px 半粗、9 × 14 内边距，竖着居中在滑块中点，松开后淡出", () => {
+    const css = code(sheets["./scroll-area.css"]);
+    expect(cssRule(css, ".k-scrollbar-bubble")).toMatchObject({
+      background: "var(--ink)",
+      color: "var(--surface)",
+      "font-size": "15px",
+      "font-weight": "600",
+      padding: "9px 14px",
+      translate: "0 -50%",
+      opacity: "0",
+      "pointer-events": "none",
+      transition: "opacity var(--t-fast) var(--ease)",
+    });
+    expect(cssRule(css, ".k-scroll[data-bubble] > .k-scrollbar > .k-scrollbar-bubble")).toMatchObject({
+      opacity: "1",
+      transition: "none",
+    });
+  });
+
   it("Windows 高对比度下全局细条让开，系统滚动条回来", () => {
     expect(code(sheets["../styles/base.css"])).toMatch(
       /@media not \(forced-colors: active\) \{\s*::-webkit-scrollbar \{/,
@@ -96,6 +114,10 @@ describe("滚动条只由滚动区画", () => {
     expect(code(sheets["./scroll-area.css"])).toMatch(
       /@media \(forced-colors: active\) \{\s*\.k-scroll > \[data-k-scroll-viewport\] \{\s*scrollbar-width: auto;/,
     );
+  });
+
+  it("命中区的宽在 CSS 与脚本里是同一个数：图片墙按 SCROLL_BAR_HIT 给卡片右侧留位置", () => {
+    expect(cssRule(code(sheets["./scroll-area.css"]), ".k-scroll")["--k-bar-hit"]).toBe(`${SCROLL_BAR_HIT}px`);
   });
 
   it("会竖着滚的元素都是滚动区的视口，没迁的登记在 PENDING", () => {

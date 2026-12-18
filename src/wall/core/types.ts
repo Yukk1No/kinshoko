@@ -1,6 +1,6 @@
 // Domain-agnostic interface types and constants for the shared masonry wall module.
 
-import type { DragEvent, HTMLAttributes, KeyboardEvent, MouseEvent, ReactNode, Ref } from "react";
+import type { DragEvent, HTMLAttributes, KeyboardEvent, MouseEvent, ReactElement, ReactNode, Ref } from "react";
 import type { Anchor, Box, Layout, SectionLayout, TrayBreak } from "./layout";
 import type { MountWindow } from "./mountWindow";
 
@@ -204,6 +204,8 @@ export type MasonryWallProps<T extends WallItem> = {
   onViewportChange?: (info: WallViewportInfo) => void;
   onContainerKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
   className?: string;
+  /** Class of the scroll area frame around the scroller (`src/ui/ScrollArea.tsx`): its size in the parent layout. */
+  scrollAreaClassName?: string;
   canvasClassName?: string;
   /** Data attributes on the canvas (the item list), for state that only styles change, so no card re-renders. */
   canvasData?: Readonly<Record<`data-${string}`, string | undefined>>;
@@ -219,5 +221,6 @@ export type MasonryWallProps<T extends WallItem> = {
   header?: ReactNode;
   canvasAfterItems?: ReactNode;
   afterCanvas?: ReactNode;
-  renderScroller?: (props: WallScrollerProps, children: ReactNode) => ReactNode;
+  /** Must return one element that renders the props on the scrolling element: the scroll area wraps it. */
+  renderScroller?: (props: WallScrollerProps, children: ReactNode) => ReactElement;
 };

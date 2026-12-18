@@ -51,14 +51,15 @@ async function wallAt(scale: number) {
   return { perRow: firstRow.length, screenWidth: parseFloat(cards[0].style.width) * scale };
 }
 
-it("界面缩放 100% 与 150% 时每行张数相同，卡片的屏幕宽度不变", async () => {
+it("界面缩放 100% 与 150% 时每行张数相同，卡片的屏幕宽度几乎不变", async () => {
   const normal = await wallAt(1);
   cleanup();
   const zoomed = await wallAt(1.5);
 
   expect(normal.perRow).toBe(6);
   expect(zoomed.perRow).toBe(normal.perRow);
-  expect(zoomed.screenWidth).toBeCloseTo(normal.screenWidth, 3);
+  // 右侧给滚动区命中区留的 16 px 是 CSS 像素，跟着界面放大（150% 时多占 8 个屏幕像素），六张分摊下来每张窄不到 2 px。
+  expect(Math.abs(zoomed.screenWidth - normal.screenWidth)).toBeLessThan(2);
 });
 
 it("界面缩放 150% 时缩略图按卡片的实际设备像素计算，与 100% 时一样清楚", async () => {

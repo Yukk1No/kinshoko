@@ -1,3 +1,4 @@
+import { ScrollArea } from "../ui/ScrollArea";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivArtist } from "../bindings/PixivArtist";
@@ -76,46 +77,48 @@ export function ArtistResults({
   useEffect(() => learn?.(artists.map((a) => [a.userId, a.followed])), [artists, learn]);
 
   return (
-    <div
-      ref={scroller}
-      className="pw-results"
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        if (!loading && !done && !failed && el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END) load(next);
-      }}
-    >
-      {artists.length > 0 && (
-        <ul
-          className="pw-artists"
-          aria-label={t("browse.searchKindArtists")}
-          style={{ "--pw-column": `${TARGET}px` } as React.CSSProperties}
-        >
-          {artists.map((a) => {
-            const following = feedback?.followed(a.userId) ?? a.followed;
-            return (
-              <li key={a.userId} className="pw-artist-row">
-                <button
-                  type="button"
-                  className="pw-artist"
-                  onClick={() => onArtist({ userId: a.userId, name: a.name, avatar: a.avatar })}
-                >
-                  <span className="pw-artist-name">{a.name}</span>
-                  <span className="k-description">{t("browse.artistId", { id: a.userId })}</span>
-                </button>
-                {feedback && (
-                  <FollowButton
-                    followed={following}
-                    busy={feedback.followPending(a.userId)}
-                    onToggle={() => void feedback.setFollow({ userId: a.userId, name: a.name }, !following)}
-                  />
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {done && !loading && !failed && !artists.length && empty}
-      <PixivStatus loading={loading} failed={failed || null} retry={() => load(next)} />
-    </div>
+    <ScrollArea className="pw-results-area">
+      <div
+        ref={scroller}
+        className="pw-results"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (!loading && !done && !failed && el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END) load(next);
+        }}
+      >
+        {artists.length > 0 && (
+          <ul
+            className="pw-artists"
+            aria-label={t("browse.searchKindArtists")}
+            style={{ "--pw-column": `${TARGET}px` } as React.CSSProperties}
+          >
+            {artists.map((a) => {
+              const following = feedback?.followed(a.userId) ?? a.followed;
+              return (
+                <li key={a.userId} className="pw-artist-row">
+                  <button
+                    type="button"
+                    className="pw-artist"
+                    onClick={() => onArtist({ userId: a.userId, name: a.name, avatar: a.avatar })}
+                  >
+                    <span className="pw-artist-name">{a.name}</span>
+                    <span className="k-description">{t("browse.artistId", { id: a.userId })}</span>
+                  </button>
+                  {feedback && (
+                    <FollowButton
+                      followed={following}
+                      busy={feedback.followPending(a.userId)}
+                      onToggle={() => void feedback.setFollow({ userId: a.userId, name: a.name }, !following)}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {done && !loading && !failed && !artists.length && empty}
+        <PixivStatus loading={loading} failed={failed || null} retry={() => load(next)} />
+      </div>
+    </ScrollArea>
   );
 }

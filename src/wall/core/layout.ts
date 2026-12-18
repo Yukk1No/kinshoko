@@ -25,14 +25,16 @@ export type LayoutOptions = {
   target: number;
   gap: number;
   pad: number;
+  /** Right-side padding when it differs from `pad` (room for the scroll area's hit region). Defaults to `pad`. */
+  padEnd?: number;
   /** Max height-to-width aspect ratio; null means uncapped. */
   capRatio: number | null;
 };
 
 type PlacementOptions = Omit<LayoutOptions, "target"> & { columns: number };
 
-export function masonryColumns({ width, target, gap, pad }: Omit<LayoutOptions, "capRatio">): number {
-  const inner = Math.max(1, width - pad * 2);
+export function masonryColumns({ width, target, gap, pad, padEnd = pad }: Omit<LayoutOptions, "capRatio">): number {
+  const inner = Math.max(1, width - pad - padEnd);
   return Math.max(1, Math.round((inner + gap) / (target + gap)));
 }
 
@@ -78,7 +80,12 @@ const layoutMeta = new WeakMap<Layout, MasonryMeta>();
 
 function sameOptions(a: PlacementOptions, b: PlacementOptions): boolean {
   return (
-    a.width === b.width && a.columns === b.columns && a.gap === b.gap && a.pad === b.pad && a.capRatio === b.capRatio
+    a.width === b.width &&
+    a.columns === b.columns &&
+    a.gap === b.gap &&
+    a.pad === b.pad &&
+    a.padEnd === b.padEnd &&
+    a.capRatio === b.capRatio
   );
 }
 
@@ -197,7 +204,7 @@ function placeMasonry(
     return next;
   }
 
-  const inner = Math.max(1, o.width - o.pad * 2);
+  const inner = Math.max(1, o.width - o.pad - (o.padEnd ?? o.pad));
   const columns = o.columns;
   const columnWidth = (inner - o.gap * (columns - 1)) / columns;
   const heights = new Array<number>(columns).fill(o.pad);
@@ -364,7 +371,7 @@ function trayRows(
   sizes: Float64Array,
 ) {
   const left = o.pad + pad;
-  const room = Math.max(1, o.width - left * 2);
+  const room = Math.max(1, o.width - left - (o.padEnd ?? o.pad) - pad);
   const ratio = (item: LayoutInputItem) => Math.min(item.h / item.w, o.capRatio ?? Infinity);
   let y = top + pad;
   let row: number[] = [];

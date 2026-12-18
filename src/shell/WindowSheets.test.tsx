@@ -8,7 +8,7 @@ import frame from "./frame.css?raw";
 
 // 还没有图库时的整页与图片页铺在同一块桌面、用同一种左边的纸（#967）。jsdom 不排版，所以“面板沉到纸底”拆成两半：
 // 样式表里这条规则让面板占满余下的高度，界面上两种侧栏里的面板都落在这条规则的选择器上。
-const PANEL = ".side-sheet > :is(.capture-history, .reference-groups)";
+const PANEL = ".side-sheet > :is(.capture-history-area, .reference-groups)";
 
 /** 正在显示的那块桌面：图库工作区在没有图库时藏着但不卸载，不能拿第一块。 */
 function shownDesk(): HTMLElement {

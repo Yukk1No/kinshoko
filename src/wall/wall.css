@@ -12,13 +12,18 @@
 }
 
 /* 图片墙：中性底色，卡片无装饰；占位色先于缩略图出现，滚动时不露白。
-   滚动条的位置一直留着（图少、不用滚动时墙也不变宽），用 overflow-y: scroll 留，不用 scrollbar-gutter：
-   有 scrollbar-gutter 时 Chromium 不给这个滚动容器单独的合成层，每滚一帧都要把整面墙重新绘制、光栅化。 */
+   墙套在滚动区里（src/ui/ScrollArea.tsx，外框 .wall-area）：系统滚动条藏起，细滑块叠在右缘、不占宽度，
+   图少、不用滚动时墙也不变宽。不要用 scrollbar-gutter：有它时 Chromium 不给这个滚动容器单独的合成层，
+   每滚一帧都要把整面墙重新绘制、光栅化。 */
+
+.wall-area {
+  flex: 1;
+}
 
 .wall {
   flex: 1;
   min-height: 0;
-  overflow-y: scroll;
+  overflow-y: auto;
   overflow-x: hidden;
   overflow-anchor: none;
   background: var(--wall);

@@ -16,6 +16,7 @@ import { usePixivSelectionContext } from "./selectionReporting";
 import type { ArtistDirectoryControl } from "./useArtistDirectoryControl";
 import type { ArtistDirectoryView } from "./useArtistDirectoryView";
 import { ArtistDirectoryCard } from "./ArtistDirectoryCard";
+import { ScrollArea } from "../ui/ScrollArea";
 import { PixivEmpty, PixivStatus } from "./Status";
 
 const GRID_GAP = 8;
@@ -295,73 +296,75 @@ export function ArtistIndex({
 
   return (
     <>
-      <ul
-        ref={virtual.ref}
-        className="pw-artist-index pw-dir-index"
-        role="listbox"
-        aria-label={t("browse.artists")}
-        aria-multiselectable="true"
-        tabIndex={-1}
-        data-mode={view.mode}
-        data-selecting={view.selecting || undefined}
-        style={
-          { "--pw-dir-columns": virtual.columns, "--pw-dir-card-h": `${virtual.cardHeight}px` } as React.CSSProperties
-        }
-        onScroll={virtual.onScroll}
-        onFocusCapture={(event) => {
-          const card = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-user-id]") : null;
-          if (!card) return;
-          activeArtist.current = card.dataset.userId ?? null;
-          keyboardEntry.current = true;
-        }}
-        onBlurCapture={(event) => {
-          if (!(event.relatedTarget instanceof Node) || !virtual.element) return;
-          if (!virtual.element.contains(event.relatedTarget)) keyboardEntry.current = false;
-        }}
-        onKeyDown={(event) => {
-          const card = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-user-id]") : null;
-          const from = card?.dataset.userId ?? (event.target === event.currentTarget ? activeArtist.current : null);
-          if (from && focusMove(from, event.key)) event.preventDefault();
-        }}
-      >
-        <li className="pw-dir-virtual" aria-hidden="true" style={{ height: virtual.totalHeight }} />
-        {byRow.map((line, rowIndex) => {
-          const absolute = virtual.first + rowIndex;
-          return (
-            <li
-              key={absolute}
-              role="presentation"
-              className="pw-dir-row"
-              data-mode={view.mode}
-              style={{ transform: `translateY(${absolute * virtual.rowHeight}px)`, height: virtual.cardHeight }}
-            >
-              {line.map((row) => (
-                <ArtistDirectoryCard
-                  key={row.userId}
-                  row={row}
-                  mode={view.mode}
-                  selecting={view.selecting}
-                  selected={selection.selected.has(row.userId)}
-                  busy={control.pending(pixivArtistKey(row.userId)) || !control.ready}
-                  oldCount={
-                    row.subscription
-                      ? (subs?.old.get(row.subscription.id)?.reduce((sum, old) => sum + old.movable, 0) ?? 0)
-                      : 0
-                  }
-                  moveBusy={!!subs?.pending("library")}
-                  now={now}
-                  onOpen={() => onOpenArtist(row)}
-                  onToggleSelect={(modifiers) => choose(row, modifiers)}
-                  onSubscribe={() => void control.subscribeRows([row], { notify: true })}
-                  onMoveOld={() => row.subscription && void subs?.moveOld([row.subscription])}
-                  onUnsubscribe={() => void control.unsubscribeArtist(row.userId, { notify: true })}
-                  onSettings={onSettings}
-                />
-              ))}
-            </li>
-          );
-        })}
-      </ul>
+      <ScrollArea className="pw-dir-index-area">
+        <ul
+          ref={virtual.ref}
+          className="pw-artist-index pw-dir-index"
+          role="listbox"
+          aria-label={t("browse.artists")}
+          aria-multiselectable="true"
+          tabIndex={-1}
+          data-mode={view.mode}
+          data-selecting={view.selecting || undefined}
+          style={
+            { "--pw-dir-columns": virtual.columns, "--pw-dir-card-h": `${virtual.cardHeight}px` } as React.CSSProperties
+          }
+          onScroll={virtual.onScroll}
+          onFocusCapture={(event) => {
+            const card = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-user-id]") : null;
+            if (!card) return;
+            activeArtist.current = card.dataset.userId ?? null;
+            keyboardEntry.current = true;
+          }}
+          onBlurCapture={(event) => {
+            if (!(event.relatedTarget instanceof Node) || !virtual.element) return;
+            if (!virtual.element.contains(event.relatedTarget)) keyboardEntry.current = false;
+          }}
+          onKeyDown={(event) => {
+            const card = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-user-id]") : null;
+            const from = card?.dataset.userId ?? (event.target === event.currentTarget ? activeArtist.current : null);
+            if (from && focusMove(from, event.key)) event.preventDefault();
+          }}
+        >
+          <li className="pw-dir-virtual" aria-hidden="true" style={{ height: virtual.totalHeight }} />
+          {byRow.map((line, rowIndex) => {
+            const absolute = virtual.first + rowIndex;
+            return (
+              <li
+                key={absolute}
+                role="presentation"
+                className="pw-dir-row"
+                data-mode={view.mode}
+                style={{ transform: `translateY(${absolute * virtual.rowHeight}px)`, height: virtual.cardHeight }}
+              >
+                {line.map((row) => (
+                  <ArtistDirectoryCard
+                    key={row.userId}
+                    row={row}
+                    mode={view.mode}
+                    selecting={view.selecting}
+                    selected={selection.selected.has(row.userId)}
+                    busy={control.pending(pixivArtistKey(row.userId)) || !control.ready}
+                    oldCount={
+                      row.subscription
+                        ? (subs?.old.get(row.subscription.id)?.reduce((sum, old) => sum + old.movable, 0) ?? 0)
+                        : 0
+                    }
+                    moveBusy={!!subs?.pending("library")}
+                    now={now}
+                    onOpen={() => onOpenArtist(row)}
+                    onToggleSelect={(modifiers) => choose(row, modifiers)}
+                    onSubscribe={() => void control.subscribeRows([row], { notify: true })}
+                    onMoveOld={() => row.subscription && void subs?.moveOld([row.subscription])}
+                    onUnsubscribe={() => void control.unsubscribeArtist(row.userId, { notify: true })}
+                    onSettings={onSettings}
+                  />
+                ))}
+              </li>
+            );
+          })}
+        </ul>
+      </ScrollArea>
       {creatingLibrary && (
         <CreateLibraryDialog
           onClose={() => setCreatingLibrary(null)}

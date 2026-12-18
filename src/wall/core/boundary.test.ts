@@ -18,6 +18,7 @@ const ALLOWED_EXTERNAL = new Set([
   "../../ui/reducedMotion",
   "../../ui/menuKey",
   "../../ui/selectionModel",
+  "../../ui/ScrollArea",
   "../../keymap/registry",
 ]);
 

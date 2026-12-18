@@ -40,14 +40,14 @@ it("1121 → 1369 → 1121 连续重排后同一张图保持偏移，多次自�
   fireEvent.scroll(wall);
   const card = () => document.querySelector<HTMLElement>('[data-id="28"]')!;
   const offset = () => parseFloat(card().style.top) - wall.scrollTop;
-  expect(offset()).toBeCloseTo(-54.25);
+  expect(offset()).toBeCloseTo(-61.25);
 
   width = 1369;
   act(() => resize(wall));
-  expect(offset()).toBeCloseTo(-54.25);
+  expect(offset()).toBeCloseTo(-61.25);
   fireEvent.scroll(wall);
   fireEvent.scroll(wall);
   width = 1121;
   act(() => resize(wall));
-  expect(offset()).toBeCloseTo(-54.25);
+  expect(offset()).toBeCloseTo(-61.25);
 });

@@ -24,12 +24,12 @@ describe("截图侧栏：单列画幅", () => {
     expect(px(cssRule(css, ".capture-tile")["min-height"])).toBeGreaterThanOrEqual(8 + 24 + 8 + 28 + 8);
   });
 
-  it("纸宽 196 px 以下：画幅收到 2.4、最高 196 px，边距 8 px", () => {
+  it("纸宽 196 px 以下：画幅收到 2.4、最高 196 px，左边距 8 px，右边仍让出滑块的 16 px", () => {
     expect(narrow.length).toBeLessThan(css.length);
     const tile = cssRule(narrow, ".capture-tile");
     expect(tile["aspect-ratio"]).toBe("clamp(0.85, var(--capture-ratio), 2.4)");
     expect(px(tile["max-height"])).toBe(196);
-    expect(px(cssRule(narrow, ".capture-gallery")["padding-inline"])).toBe(8);
+    expect(cssRule(narrow, ".capture-gallery")["padding-inline"]).toBe("8px 16px");
   });
 
   it("比 0.85 还瘦的图从顶上裁，其余居中铺满", () => {
@@ -37,8 +37,8 @@ describe("截图侧栏：单列画幅", () => {
     expect(cssRule(css, '.capture-tile[data-crop="tall"] .capture-tile-img')["object-position"]).toBe("top center");
   });
 
-  it("画廊左右 10 px，与标题行对齐；卡距 10 px", () => {
-    expect(cssRule(css, ".capture-gallery").padding).toBe("4px 10px 16px");
+  it("画廊左边 10 px 与标题行对齐，右边 16 px 让出滑块的命中区；卡距 10 px", () => {
+    expect(cssRule(css, ".capture-gallery").padding).toBe("4px 16px 16px 10px");
     expect(px(cssRule(css, ".capture-day").gap)).toBe(10);
   });
 });

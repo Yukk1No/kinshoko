@@ -38,13 +38,16 @@ const STYLES = appStyles([
   "src/ui/ui.css",
   "src/desktop/capture-history.css",
   "src/desktop/desk-groups.css",
+  "src/ui/scroll-area.css",
 ]);
 
 async function measure(slotWidth) {
   const card = (id, split) => `<section id="${id}" class="reference-groups desk-groups">
     <div class="desk-active-slot">
       <section class="desk-active-card">
-        <div class="desk-card-body">${day("12月5日", null)}${day("12月6日", split)}${day("12月7日", split)}</div>
+        <div class="k-scroll desk-card-body-area" data-lane="menu" data-overflow>
+        <div class="desk-card-body" data-k-scroll-viewport>${day("12月5日", null)}${day("12月6日", split)}${day("12月7日", split)}</div>
+        </div>
       </section>
     </div>
   </section>`;
@@ -52,9 +55,11 @@ async function measure(slotWidth) {
   const allClosed = `<section id="allClosed" class="reference-groups desk-groups">
     <div class="desk-active-slot">
       <section class="desk-active-card">
-        <div class="desk-card-body">
+        <div class="k-scroll desk-card-body-area" data-lane="menu" data-overflow>
+        <div class="desk-card-body" data-k-scroll-viewport>
           <button type="button" class="k-btn is-sm is-primary desk-repin-all"><span class="k-label">全部钉上</span></button>
           <div class="desk-shelf is-flat">${day("12月3日", null)}${day("12月5日", SPLIT.zh)}${day("12月8日", SPLIT.zh)}</div>
+        </div>
         </div>
       </section>
     </div>

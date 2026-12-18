@@ -19,6 +19,25 @@ describe("共用瀑布流：展开格（band）与多段排布", () => {
     ]);
   });
 
+  it("右侧另留 padEnd（滚动区的命中区）：列宽按两边留白之后的宽算，最右的卡与 band 都不伸进去", () => {
+    const end = { ...o, width: o.width + 6, padEnd: 26 };
+    const layout = masonry(square(6), end, { kind: "band", at: 2, height: 50 });
+    expect(layout.columns).toBe(3);
+    const right = Math.max(...layout.boxes.map((b) => b.x + b.w));
+    expect(right).toBe(end.width - 26);
+    expect(layout.boxes[0].x).toBe(20);
+    expect(layout.breakBox).toMatchObject({ x: 20, w: end.width - 20 - 26 });
+  });
+
+  it("展开组的托盘行也按 padEnd 让出右侧：整行铺满时最右一页不伸进命中区", () => {
+    const tray = { kind: "tray" as const, at: 1, count: 8, pad: 7 };
+    const options = { width: 500, target: 120, gap: 4, pad: 6, padEnd: 16, capRatio: null };
+    const layout = masonry(square(10), options, tray);
+    const pages = layout.boxes.slice(1, 9);
+    expect(Math.max(...pages.map((b) => b.x + b.w))).toBeCloseTo(500 - 16 - 7);
+    expect(Math.min(...pages.map((b) => b.x))).toBe(6 + 7);
+  });
+
   it("band 放在目标项的下沿之下，前面的项位置不变，上下不重叠", () => {
     const items = [{ w: 1, h: 2 }, ...square(8)];
     const plain = masonry(items, o);

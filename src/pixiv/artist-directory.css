@@ -1,6 +1,10 @@
 /* 统一画师目录（M3）：网格 / 列表卡、虚拟化行与左上目录控制条。令牌与档位规则同 pixiv.css。 */
 
-/* 统一画师目录（M3）：虚拟化的网格与列表共用同一张卡。 */
+/* 统一画师目录（M3）：虚拟化的网格与列表共用同一张卡。目录套在滚动区里（src/ui/ScrollArea.tsx）：
+   细滑块叠在右边 16 px 的内边距上，不占宽度，不再留滚动条的位置。 */
+.pw-dir-index-area {
+  height: 100%;
+}
 .pw-dir-index {
   position: relative;
   container-type: inline-size;
@@ -12,7 +16,6 @@
   overscroll-behavior: contain;
   scroll-padding: var(--pw-top) 0 var(--pw-bottom);
   list-style: none;
-  scrollbar-gutter: stable;
 }
 
 .pw-dir-virtual {
