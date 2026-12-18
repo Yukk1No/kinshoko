@@ -6,6 +6,7 @@ import { pixivImageSrc } from "../../ipc/pixivBrowse";
 import { escapeKey } from "../../keymap/escape";
 import { arcSpring } from "../../ui/motion";
 import { useReducedMotion } from "../../ui/reducedMotion";
+import { ScrollArea } from "../../ui/ScrollArea";
 import { WarnIcon } from "../../ui/WarnIcon";
 import type { CompassArtist, TrayArtist } from "./types";
 
@@ -115,70 +116,76 @@ export function ArtistQuickTray({
         if (escapeKey(e)) onClose();
       }}
     >
-      <div className="k-input pw-dock-tray-filter">
-        <SearchIcon size={14} strokeWidth={1.75} trigger="none" />
-        <input
-          ref={input}
-          type="search"
-          value={filter}
-          placeholder={t("browse.filterArtists")}
-          aria-label={t("browse.filterArtists")}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(e) => setFilter(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown" && rows.length > 0) {
-              e.preventDefault();
-              rowButtons()[0]?.focus();
-            }
-          }}
-        />
-        {filter && (
-          <button
-            type="button"
-            className="k-icon-btn is-sm"
-            aria-label={t("compass.clearFilter")}
-            data-kubai-trigger=""
-            onClick={() => {
-              setFilter("");
-              input.current?.focus();
-            }}
-          >
-            <X size={13} strokeWidth={2} trigger="parent" />
-          </button>
-        )}
-      </div>
-      {rows.length === 0 ? (
-        <p className="pw-dock-tray-empty k-description">
-          {artists.length === 0 ? t("browse.noArtists") : t("browse.noMatchingArtists")}
-        </p>
-      ) : (
-        <ul ref={list} className="pw-dock-tray-list" aria-label={t("compass.trayList")} onKeyDown={onListKey}>
-          {rows.map((artist) => (
-            <li key={artist.userId}>
+      <ScrollArea lane="menu" className="pw-dock-tray-area">
+        <div className="pw-dock-tray-body">
+          <div className="k-input pw-dock-tray-filter">
+            <SearchIcon size={14} strokeWidth={1.75} trigger="none" />
+            <input
+              ref={input}
+              type="search"
+              value={filter}
+              placeholder={t("browse.filterArtists")}
+              aria-label={t("browse.filterArtists")}
+              spellCheck={false}
+              autoComplete="off"
+              onChange={(e) => setFilter(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown" && rows.length > 0) {
+                  e.preventDefault();
+                  rowButtons()[0]?.focus();
+                }
+              }}
+            />
+            {filter && (
               <button
                 type="button"
-                className="pw-dock-tray-row"
-                aria-current={current?.userId === artist.userId ? "true" : undefined}
-                onClick={() => onPick({ userId: artist.userId, name: artist.name, avatar: artist.avatar })}
+                className="k-icon-btn is-sm"
+                aria-label={t("compass.clearFilter")}
+                data-kubai-trigger=""
+                onClick={() => {
+                  setFilter("");
+                  input.current?.focus();
+                }}
               >
-                <Avatar artist={artist} />
-                <span className="k-name">{artist.name}</span>
-                <Activity artist={artist} now={now} />
+                <X size={13} strokeWidth={2} trigger="parent" />
               </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <button
-        type="button"
-        className="k-btn is-quiet is-sm pw-dock-tray-all"
-        onClick={onOpenDirectory}
-        data-kubai-trigger=""
-      >
-        <LayoutGrid size={14} strokeWidth={1.75} trigger="parent" />
-        <span className="k-label">{t("compass.openDirectory")}</span>
-      </button>
+            )}
+          </div>
+          {rows.length === 0 ? (
+            <p className="pw-dock-tray-empty k-description">
+              {artists.length === 0 ? t("browse.noArtists") : t("browse.noMatchingArtists")}
+            </p>
+          ) : (
+            <ScrollArea lane="menu" className="pw-dock-tray-list-area">
+              <ul ref={list} className="pw-dock-tray-list" aria-label={t("compass.trayList")} onKeyDown={onListKey}>
+                {rows.map((artist) => (
+                  <li key={artist.userId}>
+                    <button
+                      type="button"
+                      className="pw-dock-tray-row"
+                      aria-current={current?.userId === artist.userId ? "true" : undefined}
+                      onClick={() => onPick({ userId: artist.userId, name: artist.name, avatar: artist.avatar })}
+                    >
+                      <Avatar artist={artist} />
+                      <span className="k-name">{artist.name}</span>
+                      <Activity artist={artist} now={now} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </ScrollArea>
+          )}
+          <button
+            type="button"
+            className="k-btn is-quiet is-sm pw-dock-tray-all"
+            onClick={onOpenDirectory}
+            data-kubai-trigger=""
+          >
+            <LayoutGrid size={14} strokeWidth={1.75} trigger="parent" />
+            <span className="k-label">{t("compass.openDirectory")}</span>
+          </button>
+        </div>
+      </ScrollArea>
     </motion.section>
   );
 }

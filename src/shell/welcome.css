@@ -3,6 +3,10 @@
   align-items: stretch;
   justify-content: center;
 }
+/* 欢迎页套在滚动区里（src/ui/ScrollArea.tsx）：外框占满主区，内容在里面滚动。 */
+.library-start-area {
+  flex: 1;
+}
 /* safe center：窗口矮到放不下时改为顶端对齐，内容只向下溢出，上面的“返回”和标题始终能滚到（最小高度 480 px）。 */
 .library-start-content {
   flex: 1;

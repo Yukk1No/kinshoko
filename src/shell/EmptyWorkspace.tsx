@@ -13,6 +13,7 @@ import type { LibraryInfo } from "../bindings/LibraryInfo";
 import type { CaptureRequest, CaptureRequestHandled } from "../desktop/captureRequest";
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
+import { ScrollArea } from "../ui/ScrollArea";
 import { WinCtrls } from "../ui/WinCtrls";
 import { useToast } from "../ui/Toast";
 import { errorText } from "../ipc/commandError";
@@ -94,31 +95,33 @@ export function EmptyWorkspace({
           <WinCtrls />
         </header>
         <div className="wall-host" ref={attach}>
-          <div className="library-start-content" inert={preview.id !== null}>
-            {!opened ? (
-              <EmptyState
-                size="page"
-                role="status"
-                title={t("opening")}
-                icon={<FolderOpen size={24} strokeWidth={1.75} trigger="none" />}
-              />
-            ) : createPage ? (
-              <CreateLibrary
-                onCreated={changed}
-                onBusyChange={setCreating}
-                onBack={() => setShowCreate(false)}
-                backLabel={t("back")}
-              />
-            ) : (
-              <LibraryPicker
-                layout="inline"
-                ready={opened}
-                onChanged={changed}
-                onCreate={() => setShowCreate(true)}
-                blocked={creating}
-              />
-            )}
-          </div>
+          <ScrollArea className="library-start-area">
+            <div className="library-start-content" inert={preview.id !== null}>
+              {!opened ? (
+                <EmptyState
+                  size="page"
+                  role="status"
+                  title={t("opening")}
+                  icon={<FolderOpen size={24} strokeWidth={1.75} trigger="none" />}
+                />
+              ) : createPage ? (
+                <CreateLibrary
+                  onCreated={changed}
+                  onBusyChange={setCreating}
+                  onBack={() => setShowCreate(false)}
+                  backLabel={t("back")}
+                />
+              ) : (
+                <LibraryPicker
+                  layout="inline"
+                  ready={opened}
+                  onChanged={changed}
+                  onCreate={() => setShowCreate(true)}
+                  blocked={creating}
+                />
+              )}
+            </div>
+          </ScrollArea>
           {/* 截图大图打开时圆钮让开，不盖住画面。 */}
           {opened && tagging && preview.id === null && <EmptyTagging />}
         </div>

@@ -73,6 +73,11 @@
     display: none;
   }
 }
+/* 滚动区的外框（src/ui/ScrollArea.tsx）跟着内容区定宽，开合过渡中滑块仍贴在内容区右缘。 */
+.insp-scroll {
+  flex: 1;
+  align-self: flex-start;
+}
 .insp-body {
   width: calc(var(--inspector-width, 320px) - var(--sheet-gap));
   flex: 1;
@@ -82,9 +87,6 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-.insp-body:has(.insp-prop.is-rating) {
-  scrollbar-gutter: stable;
 }
 /* 没选图片时（#608）：一张矢量画的抽象详情栏，下面一句提示。 */
 .insp-empty {

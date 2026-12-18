@@ -6,7 +6,7 @@
 
 | 库 | 用法 | 依据 |
 | --- | --- | --- |
-| [Base UI](https://mui.com/base-ui/) `@base-ui/react` · MIT | 交互基础层 | 无样式组件，覆盖菜单、右键菜单、下拉选择、可搜索选择、浮层、对话框、提醒对话框、标签页、开关、滑块、轻提示、提示、滚动区、分段切换。键盘与读屏行为由库负责，样式直接套本项目的令牌。 |
+| [Base UI](https://mui.com/base-ui/) `@base-ui/react` · MIT | 交互基础层 | 无样式组件，覆盖菜单、右键菜单、下拉选择、可搜索选择、浮层、对话框、提醒对话框、标签页、开关、滑块、轻提示、提示、分段切换。键盘与读屏行为由库负责，样式直接套本项目的令牌。 |
 | [motion](https://motion.dev/) · MIT | 动效 | 驱动弹簧档位与布局过渡（悬停高亮、指示块滑动）。必须遵守减弱动效。 |
 | [Kubai Icons](https://icons.kubai.design/) `kubai-icons-react` · MIT | 通用图标 | 只用线性风格（`kubai-icons-react/line`），规则见 [icons.md](icons.md)。库里没有的用它的技能照同样规则画；技能本身是 source-available，不进仓库。 |
 | [lucide-react](https://lucide.dev/) · ISC | 旧的通用图标 | 正在换成 Kubai，新界面不用。 |

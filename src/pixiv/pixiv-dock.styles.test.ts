@@ -84,8 +84,11 @@ describe("罗盘 Dock 最窄时放得下（#958，订阅页补充件 §5.1）", 
   it("托盘最高到量出的剩余高度，名单与托盘自己都能滚动", () => {
     const tray = cssRule(css, ".pw-dock-tray");
     expect(tray["max-height"]).toBe("var(--pw-dock-room, 360px)");
-    expect(tray["overflow-y"]).toBe("auto");
-    expect(cssRule(css, ".pw-dock-tray-list")).toMatchObject({ "overflow-y": "auto", "min-height": "var(--h-lg)" });
+    // 托盘本身只做外框，里面套着滚动区（src/ui/ScrollArea.tsx）：托盘的内容与名单各在自己的视口里滚动。
+    expect(tray["overflow-y"]).toBeUndefined();
+    expect(cssRule(css, ".pw-dock-tray-body")["overflow-y"]).toBe("auto");
+    expect(cssRule(css, ".pw-dock-tray-list-area")["min-height"]).toBe("var(--h-lg)");
+    expect(cssRule(css, ".pw-dock-tray-list")["overflow-y"]).toBe("auto");
   });
 });
 

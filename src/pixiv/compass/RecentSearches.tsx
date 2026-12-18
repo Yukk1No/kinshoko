@@ -4,6 +4,7 @@ import { History, X } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { arcSpring } from "../../ui/motion";
 import { useReducedMotion } from "../../ui/reducedMotion";
+import { ScrollArea } from "../../ui/ScrollArea";
 import { Tip } from "../../ui/Tip";
 import type { RecentSearch } from "./searchHistory";
 import type { useHoldSweep } from "./useHoldSweep";
@@ -67,74 +68,76 @@ export function RecentSearches({
       transition={reduced ? { duration: 0 } : arcSpring.snappy}
       onMouseDown={(e) => e.preventDefault()}
     >
-      <ul
-        ref={list}
-        id={id}
-        className="pw-recent-list"
-        role="listbox"
-        aria-label={t("compass.recentList")}
-        style={{ "--pw-recent-rows": rows } as CSSProperties}
-      >
-        {entries.map((entry, i) => {
-          const kind = t(entry.kind === "artists" ? "browse.searchKindArtists" : "browse.searchKindWorks");
-          const held = sweep.from === i;
-          return (
-            <li
-              key={`${entry.kind}:${entry.word}`}
-              id={recentRowId(id, i)}
-              role="option"
-              aria-selected={active === i}
-              aria-label={t("compass.recentRow", { word: entry.word, kind })}
-              aria-keyshortcuts="Delete"
-              className="pw-recent-row"
-              data-held={held || undefined}
-              data-lit={sweep.lit(i) || undefined}
-              onClick={() => onPick(entry)}
-            >
-              <Tip label={t("compass.recentRemoveTip")} side="left" focus={false}>
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  className="pw-recent-remove"
-                  aria-label={t("compass.recentRemove", { word: entry.word })}
-                  onPointerDown={(e) => {
-                    if (e.button !== 0) return;
-                    e.stopPropagation();
-                    // 按住时列表会滚动，这个钮可能移出指针下面：抓住指针，松手照样落在它身上。
-                    e.currentTarget.setPointerCapture?.(e.pointerId);
-                    pressAt.current = { x: e.clientX, y: e.clientY };
-                    sweep.start(i);
-                  }}
-                  onPointerMove={(e) => {
-                    const at = pressAt.current;
-                    if (!at || sweep.from !== i) return;
-                    if (Math.hypot(e.clientX - at.x, e.clientY - at.y) > DRAG_CANCEL) {
+      <ScrollArea lane="menu" className="pw-recent-area">
+        <ul
+          ref={list}
+          id={id}
+          className="pw-recent-list"
+          role="listbox"
+          aria-label={t("compass.recentList")}
+          style={{ "--pw-recent-rows": rows } as CSSProperties}
+        >
+          {entries.map((entry, i) => {
+            const kind = t(entry.kind === "artists" ? "browse.searchKindArtists" : "browse.searchKindWorks");
+            const held = sweep.from === i;
+            return (
+              <li
+                key={`${entry.kind}:${entry.word}`}
+                id={recentRowId(id, i)}
+                role="option"
+                aria-selected={active === i}
+                aria-label={t("compass.recentRow", { word: entry.word, kind })}
+                aria-keyshortcuts="Delete"
+                className="pw-recent-row"
+                data-held={held || undefined}
+                data-lit={sweep.lit(i) || undefined}
+                onClick={() => onPick(entry)}
+              >
+                <Tip label={t("compass.recentRemoveTip")} side="left" focus={false}>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className="pw-recent-remove"
+                    aria-label={t("compass.recentRemove", { word: entry.word })}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return;
+                      e.stopPropagation();
+                      // 按住时列表会滚动，这个钮可能移出指针下面：抓住指针，松手照样落在它身上。
+                      e.currentTarget.setPointerCapture?.(e.pointerId);
+                      pressAt.current = { x: e.clientX, y: e.clientY };
+                      sweep.start(i);
+                    }}
+                    onPointerMove={(e) => {
+                      const at = pressAt.current;
+                      if (!at || sweep.from !== i) return;
+                      if (Math.hypot(e.clientX - at.x, e.clientY - at.y) > DRAG_CANCEL) {
+                        pressAt.current = null;
+                        sweep.cancel();
+                      }
+                    }}
+                    onPointerUp={(e) => {
+                      e.stopPropagation();
+                      pressAt.current = null;
+                      if (sweep.from === i) sweep.release();
+                    }}
+                    onPointerCancel={() => {
                       pressAt.current = null;
                       sweep.cancel();
-                    }
-                  }}
-                  onPointerUp={(e) => {
-                    e.stopPropagation();
-                    pressAt.current = null;
-                    if (sweep.from === i) sweep.release();
-                  }}
-                  onPointerCancel={() => {
-                    pressAt.current = null;
-                    sweep.cancel();
-                  }}
-                  onClick={(e) => e.stopPropagation()}
-                  onContextMenu={(e) => e.preventDefault()}
-                >
-                  <History className="pw-recent-clock" size={15} strokeWidth={1.75} trigger="none" />
-                  <X className="pw-recent-x" size={14} strokeWidth={2} trigger="none" />
-                </button>
-              </Tip>
-              <span className="k-name">{entry.word}</span>
-              <span className="pw-recent-kind k-description">{kind}</span>
-            </li>
-          );
-        })}
-      </ul>
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    onContextMenu={(e) => e.preventDefault()}
+                  >
+                    <History className="pw-recent-clock" size={15} strokeWidth={1.75} trigger="none" />
+                    <X className="pw-recent-x" size={14} strokeWidth={2} trigger="none" />
+                  </button>
+                </Tip>
+                <span className="k-name">{entry.word}</span>
+                <span className="pw-recent-kind k-description">{kind}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </ScrollArea>
     </motion.div>
   );
 }

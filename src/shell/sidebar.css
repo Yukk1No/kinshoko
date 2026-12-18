@@ -219,7 +219,7 @@
   background: repeating-linear-gradient(to bottom, var(--accent) 0 2px, transparent 2px 4px);
 }
 
-/* 左栏的间距只有三个值（#608）：同一组里的行之间 0，组与组之间 8 + 分界线 + 8，栏的四边 8。 */
+/* 左栏的间距只有三个值（#608）：同一组里的行之间 0，组与组之间 8 + 分界线 + 8，栏的四边 8；可滚的一段右边 16，给滚动条让位。 */
 
 .side-top {
   flex: none;
@@ -227,11 +227,13 @@
   border-bottom: 1px solid var(--line);
 }
 
-.side-scroll {
+/* 可滚的一段套在滚动区里（src/ui/ScrollArea.tsx）：外框占住剩下的高度。右边留 16 px，行的右端不落在滑块的命中区下。 */
+.side-scroll-area {
   flex: 1;
-  min-height: 0;
+}
+.side-scroll {
   overflow-y: auto;
-  padding: 8px;
+  padding: 8px 16px 8px 8px;
 }
 
 .side-foot {

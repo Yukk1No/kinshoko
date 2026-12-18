@@ -21,6 +21,7 @@ import { ProviderSection } from "./WorkspaceProviderSection";
 import { useSmartFolderName } from "./smartFolderTree";
 import { folderPath } from "./WorkspacePaneRows";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
+import { ScrollArea } from "../ui/ScrollArea";
 import { useToast } from "../ui/Toast";
 import { offerUndoRemoval } from "./undoRemoval";
 import { ShareExportDialog } from "./ShareExportDialog";
@@ -254,32 +255,34 @@ export function WorkspacePane({
           </FluidRow>
         </FluidList>
       </div>
-      <div className="side-scroll">
-        {providers.map((provider) => {
-          return (
-            <ProviderSection
-              key={provider.registration.library.id}
-              provider={provider}
-              scope={scope}
-              openIds={openIds}
-              sprung={sprung}
-              setSprung={setSprung}
-              toggle={toggle}
-              creatingIn={creatingIn}
-              setCreatingIn={setCreatingIn}
-              descendants={descendants}
-              springHandlers={springHandlers}
-              reveal={reveal}
-              exportLibrary={(libraryId, name) => setExporting({ libraryId, name })}
-              remove={remove}
-              onScope={onScope}
-              onRecheck={onRecheck}
-              onError={onError}
-            />
-          );
-        })}
-        {children}
-      </div>
+      <ScrollArea className="side-scroll-area">
+        <div className="side-scroll">
+          {providers.map((provider) => {
+            return (
+              <ProviderSection
+                key={provider.registration.library.id}
+                provider={provider}
+                scope={scope}
+                openIds={openIds}
+                sprung={sprung}
+                setSprung={setSprung}
+                toggle={toggle}
+                creatingIn={creatingIn}
+                setCreatingIn={setCreatingIn}
+                descendants={descendants}
+                springHandlers={springHandlers}
+                reveal={reveal}
+                exportLibrary={(libraryId, name) => setExporting({ libraryId, name })}
+                remove={remove}
+                onScope={onScope}
+                onRecheck={onRecheck}
+                onError={onError}
+              />
+            );
+          })}
+          {children}
+        </div>
+      </ScrollArea>
       <TrashControls
         connected={connected}
         offline={providers.filter((p) => p.registration.unavailable).length}

@@ -15,6 +15,7 @@ const STYLES = appStyles(
     "src/styles/tokens-materials.css",
     "src/styles/base.css",
     "src/ui/ui.css",
+    "src/ui/scroll-area.css",
     "src/shell/inspector.css",
   ],
   { inlineFonts: true },
@@ -136,7 +137,7 @@ async function render({ width, lang, labels, title, tags = [], sweepWidths = fal
       ${inspectorHeight ? `.inspector { height: ${inspectorHeight}px; }` : ".insp-body { overflow-y: scroll; }"}`;
   const page = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="rating.css"><pre id="geometry"></pre>
         <section class="inspector" lang="${lang}" style="--inspector-width:${width}px">
-          <div class="insp-body"><dl class="insp-props k-tags">
+          <div class="k-scroll insp-scroll"><div class="insp-body" data-k-scroll-viewport><dl class="insp-props k-tags">
             ${tags.map((tag) => `<div class="insp-prop"><dt>${tag}</dt><dd><ul class="tag-list k-tag-chips"><li>Sample</li></ul></dd></div>`).join("")}
             <div class="insp-prop is-rating"><dt>${title}</dt><dd>
               <div class="insp-rate-slot"><div class="k-seg insp-rate">
@@ -151,7 +152,7 @@ async function render({ width, lang, labels, title, tags = [], sweepWidths = fal
                   .join("")}
               </div></div>
             </dd></div>
-          </dl></div>
+          </dl></div></div>
         </section>
       <script>
         document.fonts.ready.then(() => {
@@ -178,7 +179,11 @@ async function render({ width, lang, labels, title, tags = [], sweepWidths = fal
 }
 
 describe.runIf(browserAvailable())("Details rating rendered geometry", () => {
-  it("keeps the rating layout stable when stacking removes vertical overflow", { timeout: 60000 }, async () => {
+  // 以前滚动条出现时吃掉 12 px，评分行因此折行、溢出消失、滚动条又收回，来回跳。现在滚动区的细滑块不占宽度
+  // （src/ui/ScrollArea.tsx）：面板溢出时内容区仍是全宽，评分行的样子每次重排都一样。
+  it("keeps the rating layout stable while the panel overflows: the scroll bar takes no width", {
+    timeout: 60000,
+  }, async () => {
     const states = await render({
       lang: "en",
       width: 208,
@@ -187,7 +192,8 @@ describe.runIf(browserAvailable())("Details rating rendered geometry", () => {
       title: enInspector.rating.title,
       tags: [enTags.namespaceOption.character],
     });
-    expect(states).toEqual(Array(6).fill({ ...states[0], stacked: true, scrolls: false }));
+    // 内容区宽 = 面板宽 208 − 桌面缝 8（.insp-body 的 width）− 左右各 16 的内边距；没有滚动条吃掉的宽度。
+    expect(states).toEqual(Array(6).fill({ ...states[0], contentWidth: 208 - 8 - 32, scrolls: true }));
   });
   it.each(cases)("shows the row label and each full option: $name", { timeout: 60000 }, async (scenario) => {
     const { options, title, besideTitle, belowTitle, rows, trackWidth } = await render(scenario);

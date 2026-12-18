@@ -1,0 +1,111 @@
+/* 滚动区（src/ui/ScrollArea.tsx，规则见 design/ui-system/scroll-area.md）：滚动仍是原生的，
+   只藏起系统滚动条，在外框右缘叠一条不占宽度的细滑块。位置与长度由 src/ui/scroll/engine.ts 每帧写入。 */
+.k-scroll {
+  /* 命中区沿右缘 16 px 深；滑块离边 3 px、离轨道两端 3 px（engine.ts 的 TRACK_END） */
+  --k-bar-hit: 16px;
+  --k-bar-end: 3px;
+  --k-bar-reach: 0px;
+  --k-thumb-right: 3px;
+  --k-thumb-right-wide: 3px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+/* 视口的默认值特异性为 0：各区域自己的规则（含对话框高度过渡时的 overflow: hidden）总能盖过它。 */
+:where(.k-scroll > [data-k-scroll-viewport]) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+/* 命中区：盖在内容右缘，不可聚焦，读屏看不见（aria-hidden）。不溢出时整个拿掉，不留一条点不到的死区。 */
+.k-scrollbar {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: calc(0px - var(--k-bar-reach));
+  bottom: 0;
+  width: var(--k-bar-hit);
+  touch-action: none;
+  transition: opacity var(--t) var(--ease);
+}
+.k-scroll:not([data-overflow]) > .k-scrollbar {
+  display: none;
+}
+/* 轨道：平时透明，指针在命中区里时 8 px 宽、墨色 6%。 */
+.k-scrollbar::before {
+  content: "";
+  position: absolute;
+  top: var(--k-bar-end);
+  right: var(--k-thumb-right-wide);
+  bottom: var(--k-bar-end);
+  width: 8px;
+  border-radius: var(--r-pill);
+  transition: background-color var(--t-fast) var(--ease);
+}
+.k-scrollbar-thumb {
+  position: absolute;
+  top: var(--k-bar-end);
+  right: var(--k-thumb-right);
+  width: 4px;
+  border-radius: var(--r-pill);
+  background: var(--scrollbar-thumb);
+  will-change: transform;
+  transition:
+    width var(--t-fast) var(--ease),
+    right var(--t-fast) var(--ease),
+    background-color var(--t-fast) var(--ease);
+}
+.k-scroll:is([data-hover], [data-drag]) > .k-scrollbar::before {
+  background: var(--scrollbar-track);
+}
+.k-scroll:is([data-hover], [data-drag]) > .k-scrollbar > .k-scrollbar-thumb {
+  right: var(--k-thumb-right-wide);
+  width: 8px;
+  background: var(--scrollbar-thumb-hover);
+}
+.k-scroll[data-drag] > .k-scrollbar > .k-scrollbar-thumb {
+  background: var(--scrollbar-thumb-drag);
+}
+
+/* 系统设为“滚动时显示”：静止时藏起（仍接指针），滚动、悬停、拖动时出现，停下后由 engine.ts 稍等再淡出。 */
+.k-scroll[data-bar="overlay"] > .k-scrollbar {
+  opacity: 0;
+}
+.k-scroll[data-bar="overlay"]:is([data-active], [data-hover], [data-drag]) > .k-scrollbar {
+  opacity: 1;
+  transition-duration: var(--t-fast);
+}
+.k-scroll[data-bar="overlay"]:not([data-hover], [data-drag]) > .k-scrollbar > .k-scrollbar-thumb {
+  background: var(--scrollbar-thumb-quiet);
+}
+
+/* 菜单、下拉、浮层：溢出时列表右侧让出一条道，加上浮层自己的内边距（--k-bar-reach，菜单 6 px）共 16 px，
+   滑块居中，离行的高亮与浮层边缘各 6 px。命中区伸到浮层边缘，正好盖住这条道。 */
+.k-scroll[data-lane="menu"] {
+  --k-bar-reach: 6px;
+  --k-thumb-right: calc((var(--k-bar-hit) - 4px) / 2);
+  --k-thumb-right-wide: calc((var(--k-bar-hit) - 8px) / 2);
+}
+.k-scroll[data-lane="menu"][data-overflow] > [data-k-scroll-viewport] {
+  padding-right: calc(var(--k-bar-hit) - var(--k-bar-reach));
+}
+/* 装着滚动区的浮层只做外框，滚动交给里面的视口。 */
+.k-popup:has(> .k-scroll) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Windows 高对比度：还原系统滚动条，不画自绘的（ScrollArea 在这时也不渲染它）。 */
+@media (forced-colors: active) {
+  .k-scroll > [data-k-scroll-viewport] {
+    scrollbar-width: auto;
+  }
+  .k-scrollbar {
+    display: none;
+  }
+}

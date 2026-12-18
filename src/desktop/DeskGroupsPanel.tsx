@@ -24,6 +24,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { FluidList, FluidRow } from "../ui/FluidList";
 import { Menu, MenuPopup } from "../ui/Menu";
 import { Name } from "../ui/Name";
+import { ScrollArea } from "../ui/ScrollArea";
 import { Tip } from "../ui/Tip";
 import { useToast } from "../ui/Toast";
 import { WarnIcon } from "../ui/WarnIcon";
@@ -326,12 +327,14 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
         // 活动卡片固定在列表上面，不随列表滚走；成员多时卡片里自己滚（desk-groups.css）。
         <div className="desk-active-slot">{card ?? <EmptyState size="list" title={t("deskPanel.deskEmpty")} />}</div>
       )}
-      <div className="side-scroll">
-        {all.length === 0 && <EmptyState size="list" className="desk-groups-empty" title={t("groups.empty")} />}
-        {section("favorites", lists.favorites)}
-        {section("recent", lists.recent)}
-        {section("older", lists.older)}
-      </div>
+      <ScrollArea className="side-scroll-area">
+        <div className="side-scroll">
+          {all.length === 0 && <EmptyState size="list" className="desk-groups-empty" title={t("groups.empty")} />}
+          {section("favorites", lists.favorites)}
+          {section("recent", lists.recent)}
+          {section("older", lists.older)}
+        </div>
+      </ScrollArea>
       <div className="side-foot">
         <FluidList>
           <FluidRow index={0}>

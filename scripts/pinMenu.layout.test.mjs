@@ -18,8 +18,11 @@ const row = (label) => `<div role="menuitem" class="k-item">
   <span class="k-item-label">${label}</span>
 </div>`;
 
-const menu = (id) => `<div id="${id}" role="menu" class="k-popup" data-k-level="0">
+// 与 src/ui/Menu.tsx 同构：浮层只做外框，菜单行在滚动区（src/ui/ScrollArea.tsx）的视口里滚动。
+const menu = (id) => `<div role="menu" class="k-popup" data-k-level="0">
+  <div class="k-scroll" data-lane="menu"><div id="${id}" class="k-menu-list" data-k-scroll-viewport>
   ${SECTIONS.map((items) => items.map(row).join("")).join('<div role="separator" class="k-sep"></div>')}
+  </div></div>
 </div>`;
 
 // 按钉图菜单窗口的样式入口（src/entries/desktop.css）的层与次序拼；capture.css 只由这份入口导入。
@@ -31,6 +34,7 @@ const STYLES = appStyles(
     "src/ui/ui.css",
     "src/ui/menu.css",
     "src/ui/fields.css",
+    "src/ui/scroll-area.css",
     "src/desktop/capture.css",
   ],
   { entry: DESKTOP_STYLES },

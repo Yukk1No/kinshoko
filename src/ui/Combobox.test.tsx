@@ -110,7 +110,9 @@ describe("Combobox", () => {
     const list = await typeAndOpen("猫");
     expect(list.className).toContain("is-embedded");
     expect(list.closest(".k-popup")).toBeNull();
-    expect(list.parentElement).toBe(input().closest(".k-combo"));
+    // 列表自己滚动，外面只套着滚动区的外框（src/ui/ScrollArea.tsx）。
+    expect(list.parentElement?.classList).toContain("k-scroll");
+    expect(list.parentElement?.parentElement).toBe(input().closest(".k-combo"));
     key("ArrowDown");
     key("Enter");
     expect(picked()).not.toBe("");

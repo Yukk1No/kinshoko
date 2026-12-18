@@ -70,6 +70,13 @@
   --scroll-thumb: light-dark(rgba(43, 39, 71, 0.16), rgba(244, 236, 220, 0.14));
   --scroll-thumb-hover: light-dark(rgba(43, 39, 71, 0.36), rgba(244, 236, 220, 0.32));
   --scroll-thumb-active: light-dark(rgba(43, 39, 71, 0.5), rgba(244, 236, 220, 0.46));
+  /* 滚动区的细滑块（src/ui/ScrollArea.tsx）：墨色静止 40%、悬停 50%、拖动 60%；系统设为“滚动时显示”时静止 30%；
+     悬停时的轨道 6%。夜间的墨色是浅色，比例不变。 */
+  --scrollbar-thumb: color-mix(in srgb, var(--ink) 40%, transparent);
+  --scrollbar-thumb-quiet: color-mix(in srgb, var(--ink) 30%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--ink) 50%, transparent);
+  --scrollbar-thumb-drag: color-mix(in srgb, var(--ink) 60%, transparent);
+  --scrollbar-track: color-mix(in srgb, var(--ink) 6%, transparent);
   /* 槽（#606，design/ui-system/main-window-material.md）：查找框、输入框、下拉、备注框是纸上压下去的一道槽。
      日间槽底不变暗，深度只画在槽口；夜间槽底变暗。输入时那一圈线变实，外面一圈很淡的晕，不画强调色的焦点环。 */
   --well-floor: light-dark(var(--surface), var(--sunken));
