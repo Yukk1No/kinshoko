@@ -27,10 +27,14 @@ it("路径槽内只用无框轻按钮，内圆角扣掉四周间隙", () => {
 it("带说明的单选（从 Eagle 导入、确认旧名称）是细边框卡片，选中换浅强调底和强调色细边", () => {
   for (const source of [eagle, legacy]) expect(source).toMatch(/<div className="k-radio-cards is-detailed"/);
   expect(artistOptions).not.toContain("is-detailed");
-  expect(cssRule(dialogs, ".k-radio-cards.is-detailed").gap).toBe("var(--dialog-gap-in)");
+  // 未选边线对弹窗底约 3:1（亮 3.16:1、暗 3.74:1），--line、--line-2 只有约 1.3、1.6:1。
+  expect(cssRule(dialogs, ".k-radio-cards.is-detailed")).toMatchObject({
+    gap: "var(--dialog-gap-in)",
+    "--choice-line": "color-mix(in srgb, var(--ink-3) 80%, var(--surface))",
+  });
   expect(cssRule(dialogs, ".k-radio-cards.is-detailed > .k-radio-card")).toMatchObject({
     "border-radius": "var(--r)",
-    "box-shadow": "inset 0 0 0 1px var(--line-2)",
+    "box-shadow": "inset 0 0 0 1px var(--choice-line)",
   });
   expect(cssRule(dialogs, ".k-radio-cards.is-detailed > .k-radio-card.is-on")).toMatchObject({
     background: "var(--accent-soft)",
