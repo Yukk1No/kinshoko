@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cssRule } from "./cssRule";
 
 // 滚动条只有一种：滚动区（src/ui/ScrollArea.tsx，design/ui-system/scroll-area.md）。新的滚动区一律套它，
 // 不再给 ::-webkit-scrollbar 写样式，不用 scrollbar-gutter 或 overflow: scroll 为滚动条预留宽度。
@@ -84,6 +85,25 @@ describe("滚动条只由滚动区画", () => {
     // 默认值的特异性为 0：视口自己的规则（如对话框高度过渡时的 overflow: hidden）总能盖过它。
     expect(css).toMatch(/:where\(\.k-scroll > \[data-k-scroll-viewport\]\) \{[^}]*overflow-y: auto;/);
     expect(css).toMatch(/\.k-popup:has\(> \.k-scroll\) \{[^}]*overflow: hidden;/);
+  });
+
+  it("分组长列表的位置气泡：深色胶囊、15 px 半粗、9 × 14 内边距，竖着居中在滑块中点，松开后淡出", () => {
+    const css = code(sheets["./scroll-area.css"]);
+    expect(cssRule(css, ".k-scrollbar-bubble")).toMatchObject({
+      background: "var(--ink)",
+      color: "var(--surface)",
+      "font-size": "15px",
+      "font-weight": "600",
+      padding: "9px 14px",
+      translate: "0 -50%",
+      opacity: "0",
+      "pointer-events": "none",
+      transition: "opacity var(--t-fast) var(--ease)",
+    });
+    expect(cssRule(css, ".k-scroll[data-bubble] > .k-scrollbar > .k-scrollbar-bubble")).toMatchObject({
+      opacity: "1",
+      transition: "none",
+    });
   });
 
   it("Windows 高对比度下全局细条让开，系统滚动条回来", () => {

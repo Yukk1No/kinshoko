@@ -141,6 +141,38 @@ describe("滚动区", () => {
     expect(root.dataset.drag).toBeUndefined();
   });
 
+  it("分组的长列表：拖动时滑块旁的气泡写出滑块中点旁那一行所在的组，跟着滑块走，松开后藏起", () => {
+    const bubble = vi.fn((clientY: number) => (clientY >= 50 ? "昨天" : null));
+    const { root, thumb } = setup(1100, { bubble });
+    const pill = root.querySelector<HTMLElement>(".k-scrollbar > .k-scrollbar-bubble")!;
+    expect(pill.getAttribute("aria-hidden")).toBeNull(); // 整条命中区已经 aria-hidden
+    fireEvent.pointerDown(thumb!, { button: 0, clientY: 10, pointerId: 1 });
+    frame();
+    // 还在顶上：中点 3 + 0 + 16 = 19，那一行不在任何有名字的组里，不出气泡。
+    expect(bubble).toHaveBeenLastCalledWith(19);
+    expect(root.dataset.bubble).toBeUndefined();
+    // 滚到一半：滑块偏移 31，中点 3 + 31 + 16 = 50。
+    fireEvent.pointerMove(thumb!, { clientY: 41, pointerId: 1 });
+    frame();
+    expect(bubble).toHaveBeenLastCalledWith(50);
+    expect(pill.textContent).toBe("昨天");
+    expect(pill.style.transform).toBe("translateY(50px)");
+    expect(root.dataset.bubble).toBe("");
+    fireEvent.pointerUp(thumb!, { pointerId: 1 });
+    expect(root.dataset.bubble).toBeUndefined();
+  });
+
+  it("没给 bubble 的滚动区不挂气泡；只滚动不拖动时也不出气泡", () => {
+    expect(setup().root.querySelector(".k-scrollbar-bubble")).toBeNull();
+    const bubble = vi.fn(() => "今天");
+    const { root, viewport } = setup(1100, { bubble });
+    viewport.scrollTop = 500;
+    fireEvent.scroll(viewport);
+    frame();
+    expect(bubble).not.toHaveBeenCalled();
+    expect(root.dataset.bubble).toBeUndefined();
+  });
+
   it("点滑块下方的轨道向下翻 90% 视口；减弱动效时一步到位", () => {
     setMedia("(prefers-reduced-motion: reduce)", true);
     const { viewport, bar, thumb } = setup();

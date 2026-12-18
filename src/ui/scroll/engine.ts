@@ -20,12 +20,16 @@ const LINE = 20;
 
 type Paging = { from: number; to: number; start: number; duration: number };
 
+/** 分组长列表的位置气泡：拖动时写出滑块中点旁那一行所在的组（design/ui-system/scroll-area.md）。 */
+type Bubble = { el: HTMLElement; text: (clientY: number) => string | null };
+
 type Area = {
   frame: HTMLElement;
   viewport: HTMLElement;
   bar: HTMLElement;
   thumb: HTMLElement;
   beforeScroll?: () => void;
+  bubble?: Bubble;
   length: number | null;
   easing: boolean;
   written: string;
@@ -92,6 +96,7 @@ function step(area: Area, now: number, dt: number): boolean {
   area.length = length;
   area.easing = length !== target;
   const offset = thumbOffset({ scroll: viewport.scrollTop, client, content, track, length });
+  if (area.dragging && area.bubble) showBubble(area, area.bubble, TRACK_END + offset + length / 2);
   const written = `${length.toFixed(2)}|${offset.toFixed(2)}`;
   if (written !== area.written) {
     area.written = written;
@@ -99,6 +104,15 @@ function step(area: Area, now: number, dt: number): boolean {
     thumb.style.transform = `translateY(${offset}px)`;
   }
   return moving || area.easing;
+}
+
+/** 气泡竖着居中在滑块中点（命中区里的 `centre`），写上那一行所在的组；没有组名时藏起。 */
+function showBubble(area: Area, bubble: Bubble, centre: number) {
+  const text = bubble.text(area.bar.getBoundingClientRect().top + centre);
+  toggle(area.frame, "bubble", text !== null);
+  if (text === null) return;
+  if (bubble.el.textContent !== text) bubble.el.textContent = text;
+  bubble.el.style.transform = `translateY(${centre}px)`;
 }
 
 function toggle(el: HTMLElement, key: string, on: boolean) {
@@ -136,6 +150,7 @@ export function attachScrollbar(parts: {
   bar: HTMLElement;
   thumb: HTMLElement;
   beforeScroll?: () => void;
+  bubble?: Bubble;
 }): () => void {
   resizes ??= new ResizeObserver(onResize);
   if (areas.size === 0) stopMode = subscribeBarMode(applyMode);
@@ -239,6 +254,8 @@ function startDrag(area: Area, event: PointerEvent) {
   const from = viewport.scrollTop;
   const startY = event.clientY;
   area.dragging = true;
+  area.dirty = true;
+  wake();
   toggle(root, "drag", true);
   thumb.setPointerCapture(event.pointerId);
   const move = (e: PointerEvent) => {
@@ -247,10 +264,13 @@ function startDrag(area: Area, event: PointerEvent) {
     const track = Math.max(client - 2 * TRACK_END, 0);
     const length = area.length ?? thumbLength({ client, content, track });
     viewport.scrollTop = scrollForDrag({ from, delta: e.clientY - startY, client, content, track, length });
+    area.dirty = true;
+    wake();
   };
   const end = () => {
     area.dragging = false;
     toggle(root, "drag", false);
+    toggle(root, "bubble", false);
     activate(area);
     thumb.removeEventListener("pointermove", move);
     thumb.removeEventListener("pointerup", end);
