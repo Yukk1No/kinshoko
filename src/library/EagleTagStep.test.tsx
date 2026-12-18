@@ -3,7 +3,6 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { EagleTagMapping } from "../bindings/EagleTagMapping";
 import type { TagLabel } from "../bindings/TagLabel";
 import { fakeBackend } from "../test/backend";
-import { tipText } from "../test/tip";
 import { cssRule } from "../ui/cssRule";
 import { EagleTagStep } from "./EagleTagStep";
 import importCss from "./import.css?raw";
@@ -140,15 +139,84 @@ describe("迁入向导：标签的外部对应", () => {
     expect(within(footer).getByRole("button", { name: "完成" })).toBeTruthy();
   });
 
-  it("每行的跳过是带提示的图标按钮，补上仍是文字按钮", async () => {
+  it("每行的跳过是无框短文字按钮，读屏名称带标签名；补上仍是文字按钮", async () => {
     backend();
     render(<EagleTagStep libraryId="L1" onClose={() => {}} />);
 
     const skip = await screen.findByRole("button", { name: "跳过 水色" });
-    expect(skip.classList.contains("k-icon-btn")).toBe(true);
-    expect(skip.textContent?.trim()).toBe("");
-    expect(await tipText(skip)).toBe("跳过");
+    expect(skip.classList.contains("k-icon-btn")).toBe(false);
+    expect(skip.classList.contains("is-quiet")).toBe(true);
+    expect(skip.textContent?.trim()).toBe("跳过");
+    expect(skip.querySelector("svg")).toBeNull();
     expect(screen.getByRole("button", { name: "补上 水色 的外部对应" }).textContent).toBe("补上");
+  });
+
+  it("底栏一处主操作，旁边说明跳过也会保留标签；都处理完后不再说明", async () => {
+    backend();
+    render(<EagleTagStep libraryId="L1" onClose={() => {}} />);
+
+    const dialog = await screen.findByRole("dialog", { name: "标签的外部对应" });
+    const footer = dialog.querySelector(".k-dialog-foot") as HTMLElement;
+    await within(footer).findByRole("button", { name: "全部跳过" });
+    expect(within(footer).getAllByRole("button")).toHaveLength(1);
+    expect(within(footer).getByText("跳过也会保留标签")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "跳过 水色" }));
+    fireEvent.click(screen.getByRole("button", { name: "跳过 自造" }));
+    expect(within(footer).getByRole("button", { name: "完成" })).toBeTruthy();
+    expect(within(footer).queryByText("跳过也会保留标签")).toBeNull();
+  });
+
+  it("已并入的说明是次要文字，只有还要选的提示用强调色", async () => {
+    fakeBackend.typed({
+      eagle_tag_mapping: {
+        ...mapping,
+        unmatched: [{ tag: tag("t-sun", "夕阳", false), count: 4, candidates: ["sunset", "sunset_sky"] }],
+      },
+      external_suggestions: [],
+    });
+    render(<EagleTagStep libraryId="L1" onClose={() => {}} />);
+
+    const merged = await screen.findByRole("list", { name: "已并入其他标签" });
+    const reason = within(merged).getByText("两边对应同一个外部名称，本来就是同一个标签");
+    expect(reason.classList.contains("eagle-tag-pending")).toBe(false);
+    const ask = screen.getByText("匹配到多个外部名称，请选一个");
+    expect(ask.classList.contains("eagle-tag-pending")).toBe(true);
+
+    expect(cssRule(importCss, ".eagle-tag-step .import-report-reason").color).toBe("var(--ink-2)");
+    expect(cssRule(importCss, ".eagle-tag-step .eagle-tag-pending").color).toBe("var(--accent-strong)");
+  });
+
+  it("多个候选时输入框右端有展开箭头，点它只列出候选，选一个就直接补上", async () => {
+    const fake = fakeBackend.typed({
+      eagle_tag_mapping: {
+        ...mapping,
+        unmatched: [
+          { tag: tag("t-sun", "夕阳", false), count: 4, candidates: ["sunset", "sunset_sky"] },
+          { tag: tag("t-own", "自造", false), count: 1, candidates: [] },
+        ],
+      },
+      external_suggestions: [],
+      map_tag_external: { external: "sunset_sky", known: true, mergedInto: null },
+    });
+    render(<EagleTagStep libraryId="L1" onClose={() => {}} />);
+
+    const input = await screen.findByRole("combobox", { name: "夕阳 的外部对应" });
+    expect((input as HTMLInputElement).value).toBe("sunset");
+    expect(screen.queryByRole("button", { name: "查看 自造 匹配到的外部名称" })).toBeNull();
+
+    const toggle = screen.getByRole("button", { name: "查看 夕阳 匹配到的外部名称" });
+    expect(toggle.closest(".eagle-tag-controls .k-input")).not.toBeNull();
+    fireEvent.click(toggle);
+    expect(document.activeElement).toBe(input);
+    const option = await screen.findByRole("option", { name: "sunset_sky" });
+    expect(fake.calls("map_tag_external")).toEqual([]);
+
+    fireEvent.click(option);
+    expect(await screen.findByText(/夕阳 → sunset_sky/)).toBeTruthy();
+    expect(fake.calls("map_tag_external")).toEqual([
+      { command: "map_tag_external", args: { libraryId: "L1", tagId: "t-sun", external: "sunset_sky" } },
+    ]);
   });
 
   it("关着时不去读取标签对应", async () => {
@@ -181,18 +249,21 @@ describe("迁入向导：标签的外部对应", () => {
     expect(within(controls as HTMLElement).getByRole("button", { name: `跳过 ${longName}` })).toBeTruthy();
   });
 
-  it("样式规则允许长标签换行并保住外部对应输入框的最小可用宽度", () => {
+  it("名称列约 168 px、列距 12 px、输入和按钮至少 280 px；窄时整组上下排", () => {
+    expect(cssRule(importCss, ".eagle-tag-rows")["container-type"]).toBe("inline-size");
+
     const row = cssRule(importCss, ".eagle-tag-step .eagle-tag-row");
-    expect(row["flex-wrap"]).toBe("wrap");
+    expect(row.display).toBe("grid");
+    expect(row["grid-template-columns"]).toBe("minmax(0, 1fr)");
+    expect(row.gap).toBe("6px 12px");
+    expect(importCss).toMatch(
+      /@container \(min-width: 460px\) \{\s*\.eagle-tag-step \.eagle-tag-row \{\s*grid-template-columns: 168px minmax\(280px, 1fr\);/,
+    );
 
     const info = cssRule(importCss, ".eagle-tag-info");
     // 名称和张数一行，原因另起一行
     expect(info["flex-direction"]).toBe("column");
     expect(info["min-width"]).toBe("0");
-    expect(info["max-width"]).toBe("100%");
-
-    const controls = cssRule(importCss, ".eagle-tag-controls");
-    expect(controls["min-width"]).toBe("min(280px, 100%)");
 
     const combo = cssRule(importCss, ".eagle-tag-controls > .k-combo");
     expect(Number.parseInt(combo["min-width"], 10)).toBeGreaterThanOrEqual(140);

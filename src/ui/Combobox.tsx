@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { i18n } from "../i18n/instance";
 import type { InputHTMLAttributes, KeyboardEvent, MouseEvent, ReactNode, RefObject } from "react";
 import { Popover } from "@base-ui/react/popover";
-import { Languages, Plus } from "kubai-icons-react/line";
+import { ChevronDown, Languages, Plus } from "kubai-icons-react/line";
 import { Tip } from "./Tip";
 import { EmptyState } from "./EmptyState";
 import { isComposingKey } from "./composing";
@@ -72,6 +72,11 @@ type Props<T extends ComboboxOption> = {
   /** 列表放在输入框下方、同一个外框里（已经在浮层里的输入框），不再另浮一层。 */
   embedded?: boolean;
   invalid?: boolean;
+  /**
+   * 输入框右端加一个展开候选的箭头，值是它的可访问名称。用在已经有候选、但输入框里看不出来的地方。
+   * 箭头不进 Tab 顺序，按下时焦点留在输入框里，单击展开或收起列表。
+   */
+  toggleLabel?: string;
   className?: string;
   inputRef?: RefObject<HTMLInputElement | null>;
 } & Pick<InputHTMLAttributes<HTMLInputElement>, "placeholder" | "disabled" | "autoFocus" | "id" | "onFocus" | "onBlur">;
@@ -97,6 +102,7 @@ export function Combobox<T extends ComboboxOption>({
   inline,
   embedded,
   invalid,
+  toggleLabel,
   className = "",
   inputRef,
   placeholder,
@@ -289,6 +295,26 @@ export function Combobox<T extends ComboboxOption>({
         >
           {leading}
           {input}
+          {toggleLabel && (
+            <button
+              type="button"
+              className="k-combo-toggle"
+              tabIndex={-1}
+              aria-label={toggleLabel}
+              aria-expanded={shown}
+              aria-controls={shown ? listId : undefined}
+              disabled={disabled}
+              // 焦点留在输入框里：按下就失焦的话，列表会先收起再被单击打开。
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                const wasShown = shown;
+                field.current?.focus();
+                setOpen(!wasShown);
+              }}
+            >
+              <ChevronDown size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />
+            </button>
+          )}
         </div>
       )}
       {embedded ? (

@@ -11,6 +11,7 @@ import { languageName } from "../tags/languages";
 import { DialogSwap } from "../ui/DialogHeight";
 import { DialogShell } from "../ui/DialogShell";
 import { ObjectSummary } from "../ui/ObjectSummary";
+import { Tip } from "../ui/Tip";
 
 import { acceptLegacyNamesPlan, invalidateTagCatalog, useLegacyNamesPreview } from "../state/tagCatalog";
 
@@ -189,9 +190,18 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
       footer={
         <>
           {groups.length > 0 && !reviewing && !saved && (
-            <button type="button" className="k-link" disabled={busy || bulk.length === 0} onClick={bulkFollow}>
-              <span className="k-label">{t("bulk", { count: bulk.length })}</span>
-            </button>
+            // 名称沿用既定说法；悬停或聚焦时说明只含哪些项，读屏从 aria-description 读到同一句。
+            <Tip label={t("bulkHint")}>
+              <button
+                type="button"
+                className="k-link"
+                aria-description={t("bulkHint")}
+                disabled={busy || bulk.length === 0}
+                onClick={bulkFollow}
+              >
+                <span className="k-label">{t("bulk", { count: bulk.length })}</span>
+              </button>
+            </Tip>
           )}
           <span className="k-grow" />
           {groups.length === 0 || saved ? (
@@ -268,7 +278,7 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
             </div>
             <span className="k-steps-count k-parts tabular">
               <span>{reviewing ? t("reviewStep") : t("step", { current: page + 1, total: groups.length })}</span>
-              <span role="status">{t("chosen", { chosen, total: groups.length })}</span>
+              <span role="status">{t("chosen", { chosen })}</span>
             </span>
           </div>
         </>

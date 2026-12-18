@@ -77,7 +77,10 @@ describe("导入栏：Eagle 迁入后的标签外部对应", () => {
     backend();
     const { rerender } = render(bar({ report: null }));
     await fromEagle();
-    fireEvent.click(await screen.findByRole("button", { name: "导入 主库" }));
+    // 行按钮只是选中这个图库，下一步才在导入计划里开始导入。
+    const pick = await screen.findByRole("button", { name: "选择 主库" });
+    expect(pick.textContent).toBe("选择");
+    fireEvent.click(pick);
     const plan = await screen.findByRole("dialog", { name: "从 Eagle 导入" });
     expect((await screen.findByRole<HTMLInputElement>("radio", { name: /继续跳过/ })).checked).toBe(true);
     fireEvent.click(within(plan).getByRole("button", { name: "开始导入" }));
@@ -92,7 +95,7 @@ describe("导入栏：Eagle 迁入后的标签外部对应", () => {
     backend();
     render(bar({ report: null }));
     await fromEagle();
-    fireEvent.click(await screen.findByRole("button", { name: "导入 主库" }));
+    fireEvent.click(await screen.findByRole("button", { name: "选择 主库" }));
     const plan = await screen.findByRole("dialog", { name: "从 Eagle 导入" });
     fireEvent.click(within(plan).getByRole("button", { name: "开始导入" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "从 Eagle 导入" })).toBeNull());
@@ -220,7 +223,7 @@ describe("导入对话框与右下角卡片（#98）", () => {
     });
     render(bar({ report: null }));
     await fromEagle();
-    fireEvent.click(await screen.findByRole("button", { name: "导入 主库" }));
+    fireEvent.click(await screen.findByRole("button", { name: "选择 主库" }));
     const plan = await screen.findByRole("dialog", { name: "从 Eagle 导入" });
     const skip = within(plan).getByRole<HTMLInputElement>("radio", { name: /继续跳过.*之前删掉的不再导入/ });
     const once = within(plan).getByRole<HTMLInputElement>("radio", { name: /这次也导入.*只对这一次有效/ });

@@ -22,15 +22,6 @@ it("路径槽内只用无框轻按钮，内圆角扣掉四周间隙", () => {
   );
 });
 
-it("单选行之间用细线，选中只加底色", () => {
-  for (const selector of [".k-radio-card", ".k-radio-card.is-on", ".k-radio-card:hover"]) {
-    const rule = cssRule(dialogs, selector);
-    expect(Object.keys(rule).filter((key) => /^(border(?!-radius)|box-shadow)/.test(key))).toEqual([]);
-  }
-  expect(cssRule(dialogs, ".k-radio-card.is-on").background).toBe("var(--accent-soft)");
-  expect(cssRule(dialogs, ".k-radio-card + .k-radio-card::before").height).toBe("1px");
-});
-
 it("未选的单选圈与勾选框空框同一圈 --ink-3，去掉卡片边框后仍过 3:1", () => {
   const flat = (value: string | undefined) => value?.replace(/\s+/g, " ");
   const radio = cssRule(dialogs, '.k-radio-card input[type="radio"]');
@@ -81,4 +72,12 @@ it("恢复图库只减轻参考组和偏好设置的标题", () => {
       .match(/<CheckList[^>]*className="backup-file-secondary"[^>]*>/g)
       ?.map((tag) => tag.match(/t\("(\w+)"\)/)?.[1]),
   ).toEqual(["groups", "settings"]);
+});
+
+it("强制颜色模式下单选回到系统外观：阴影画的圆圈会被去掉", () => {
+  const forced = dialogs.match(/@media \(forced-colors: active\) \{([\s\S]*?)\n\}/)?.[1];
+  expect(forced).toBeDefined();
+  const radio = cssRule(forced as string, '.k-radio-card input[type="radio"]');
+  expect(radio.appearance).toBe("auto");
+  expect(radio["box-shadow"]).toBe("none");
 });

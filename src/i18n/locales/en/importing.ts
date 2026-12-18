@@ -137,8 +137,8 @@ const importing: Translation<typeof zh> = {
     items_one: "{{count, number}} image",
     items_other: "{{count, number}} images",
     version: "Eagle {{version}}",
-    importLabel: "Import {{name}}",
-    import: "Import",
+    importLabel: "Select {{name}}",
+    import: "Select",
     none: "No Eagle library was found automatically. You can choose one yourself.",
     manual: "Choose…",
     cancel: "Cancel",
@@ -173,8 +173,10 @@ const importing: Translation<typeof zh> = {
     placeholder: "External name, e.g. blue_eyes",
     mapLabel: "Fill in external mapping for {{name}}",
     map: "Fill in",
+    candidatesLabel: "Show external names matched for {{name}}",
     skipLabel: "Skip {{name}}",
     skip: "Skip",
+    skipKeeps: "Skipped tags are still kept",
   },
 };
 

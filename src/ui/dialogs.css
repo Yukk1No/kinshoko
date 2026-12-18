@@ -77,6 +77,13 @@
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
+/* Windows 强制颜色模式去掉 box-shadow，上面用阴影画的圆圈和选中点会消失：回到系统单选外观。 */
+@media (forced-colors: active) {
+  .k-radio-card input[type="radio"] {
+    appearance: auto;
+    box-shadow: none;
+  }
+}
 .k-radio-title {
   display: block;
   font-weight: 500;

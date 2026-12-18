@@ -40,12 +40,23 @@
   border-top: 1px solid var(--line);
 }
 
+/* 没对上的标签：名称列约 168 px，列距 12 px，输入和按钮至少 280 px，各行输入框左端对齐；
+   列表窄于两列之和时整组上下排。 */
+.eagle-tag-rows {
+  container-type: inline-size;
+}
+
 .eagle-tag-step .eagle-tag-row {
-  flex-direction: row;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  row-gap: 6px;
-  column-gap: 12px;
+  gap: 6px 12px;
+}
+
+@container (min-width: 460px) {
+  .eagle-tag-step .eagle-tag-row {
+    grid-template-columns: 168px minmax(280px, 1fr);
+  }
 }
 
 .eagle-tag-step li > span:first-child {
@@ -53,8 +64,14 @@
   overflow-wrap: anywhere;
 }
 
+/* 已处理的说明（已并入、已补上）是事实，用次要色；只有还要画师选的提示用强调色。 */
 .eagle-tag-step .import-report-reason {
   white-space: normal;
+  color: var(--ink-2);
+}
+
+.eagle-tag-step .eagle-tag-pending {
+  color: var(--accent-strong);
 }
 
 .eagle-tag-info {
@@ -93,8 +110,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1 1 280px;
-  min-width: min(280px, 100%);
+  min-width: 0;
 }
 
 .eagle-tag-controls > .k-combo {
@@ -102,7 +118,7 @@
   min-width: 140px;
 }
 
-.eagle-tag-controls > :is(.k-btn, .k-icon-btn) {
+.eagle-tag-controls > .k-btn {
   flex: none;
 }
 
