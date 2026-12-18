@@ -349,6 +349,11 @@
   padding: 4px;
 }
 
+/* 上面的 padding 简写盖过了菜单道的右内边距（功能层压过 ui 层），溢出时补回。 */
+.pw-dir-pop-area[data-overflow] > .pw-dir-pop-body {
+  padding-right: calc(var(--k-bar-hit) - var(--k-bar-reach));
+}
+
 .pw-dir-filter-pop .pw-dir-searchbox {
   width: 100%;
 }

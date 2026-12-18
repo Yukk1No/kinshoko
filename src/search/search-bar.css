@@ -240,6 +240,10 @@
   padding: 4px;
   list-style: none;
 }
+/* 上面的 padding 简写盖过了菜单道的右内边距（功能层压过 ui 层），溢出时补回。 */
+.search-more-pop > .k-scroll[data-overflow] > .search-chips {
+  padding-right: calc(var(--k-bar-hit) - var(--k-bar-reach));
+}
 /* 主区再窄：查找框独占顶栏第二行，铺满宽度；第一行留给侧栏开关、导入与窗口控件，仍可拖动窗口。 */
 @container main (max-width: 560px) {
   .topbar {
