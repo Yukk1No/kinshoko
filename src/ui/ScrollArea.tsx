@@ -33,6 +33,9 @@ function assign<T>(ref: Ref<T> | undefined, value: T) {
 
 type Viewport = ReactElement<{ ref?: Ref<HTMLElement> }>;
 
+/** 命中区沿右缘的深度（CSS 像素），与 scroll-area.css 的 `--k-bar-hit` 相同。自己排版的区域（图片墙）按它给右侧留位置。 */
+export const SCROLL_BAR_HIT = 16;
+
 /**
  * 滚动区（design/ui-system/scroll-area.md）：唯一的子元素是滚动的那个元素，保留它的类名、ref、
  * 角色与可聚焦；外面套一层定位用的外框，系统滚动条藏起，细滑块叠在外框右缘，不占宽度。

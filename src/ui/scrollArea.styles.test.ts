@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cssRule } from "./cssRule";
+import { SCROLL_BAR_HIT } from "./ScrollArea";
 
 // 滚动条只有一种：滚动区（src/ui/ScrollArea.tsx，design/ui-system/scroll-area.md）。新的滚动区一律套它，
 // 不再给 ::-webkit-scrollbar 写样式，不用 scrollbar-gutter 或 overflow: scroll 为滚动条预留宽度。
@@ -113,6 +114,10 @@ describe("滚动条只由滚动区画", () => {
     expect(code(sheets["./scroll-area.css"])).toMatch(
       /@media \(forced-colors: active\) \{\s*\.k-scroll > \[data-k-scroll-viewport\] \{\s*scrollbar-width: auto;/,
     );
+  });
+
+  it("命中区的宽在 CSS 与脚本里是同一个数：图片墙按 SCROLL_BAR_HIT 给卡片右侧留位置", () => {
+    expect(cssRule(code(sheets["./scroll-area.css"]), ".k-scroll")["--k-bar-hit"]).toBe(`${SCROLL_BAR_HIT}px`);
   });
 
   it("会竖着滚的元素都是滚动区的视口，没迁的登记在 PENDING", () => {

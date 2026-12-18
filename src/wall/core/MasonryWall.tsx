@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ScrollArea } from "../../ui/ScrollArea";
+import { SCROLL_BAR_HIT, ScrollArea } from "../../ui/ScrollArea";
 import { resolveCachedCardNode, type RenderedItemCache } from "./itemNodeCache";
 import {
   captureAnchor,
@@ -113,6 +113,8 @@ export function MasonryWall<T extends WallItem>({
   const singleSection = sections === undefined;
   const scaledGap = gap / uiScale;
   const scaledPad = pad / uiScale;
+  // 右侧留出滚动区的命中区（CSS 像素，跟着界面缩放），卡片不伸进滑块那一条（design/ui-system/scroll-area.md）。
+  const padEnd = Math.max(scaledPad, SCROLL_BAR_HIT);
   const scaledTarget = (previewDensity ?? density) / uiScale;
   const trayAt = tray?.at;
   const trayCount = tray?.count ?? 0;
@@ -232,17 +234,17 @@ export function MasonryWall<T extends WallItem>({
     [normalizedSections, bandViewportHeight],
   );
   // Density only chooses a column count. Placement and canvas coordinates depend on the resulting columns.
-  const columns = masonryColumns({ width: size.width, target: scaledTarget, gap: scaledGap, pad: scaledPad });
+  const columns = masonryColumns({ width: size.width, target: scaledTarget, gap: scaledGap, pad: scaledPad, padEnd });
   const resolvedSections = useMemo(() => {
     const result = layoutSections(
       inputs,
-      { width: size.width, columns, gap: scaledGap, pad: scaledPad, capRatio },
+      { width: size.width, columns, gap: scaledGap, pad: scaledPad, padEnd, capRatio },
       placedRef.current,
       headerHeight,
     );
     placedRef.current = result.sections;
     return result;
-  }, [inputs, size.width, columns, scaledGap, scaledPad, capRatio, headerHeight]);
+  }, [inputs, size.width, columns, scaledGap, scaledPad, padEnd, capRatio, headerHeight]);
 
   const placed = resolvedSections.sections;
   const totalHeight = resolvedSections.totalHeight;
