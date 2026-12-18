@@ -15,6 +15,8 @@ export const SCROLLBAR_TIMING = {
 
 /** 轨道两端各让出的距离（px），与 scroll-area.css 的 --k-bar-end 一致。 */
 const TRACK_END = 3;
+/** 按行滚动的滚轮一行多少像素：正文的行高（base.css 的 line-height）。 */
+const LINE = 20;
 
 type Paging = { from: number; to: number; start: number; duration: number };
 
@@ -176,6 +178,15 @@ export function attachScrollbar(parts: {
     toggle(area.frame, "hover", false);
     activate(area);
   };
+  // 命中区是视口的兄弟，滚轮不会自己落到视口上：换算成像素转给视口。
+  const onWheel = (event: WheelEvent) => {
+    event.preventDefault();
+    area.beforeScroll?.();
+    area.paging = null;
+    const unit = event.deltaMode === 2 ? viewport.clientHeight : event.deltaMode === 1 ? LINE : 1;
+    viewport.scrollTop += event.deltaY * unit;
+    viewport.scrollLeft += event.deltaX * unit;
+  };
   // 不抢焦点：组合框的输入框、菜单的当前行在按住滑块时保持原样。
   const keepFocus = (event: MouseEvent) => event.preventDefault();
   const onDown = (event: PointerEvent) => {
@@ -192,6 +203,7 @@ export function attachScrollbar(parts: {
   bar.addEventListener("pointerleave", onLeave);
   bar.addEventListener("pointerdown", onDown);
   bar.addEventListener("mousedown", keepFocus);
+  bar.addEventListener("wheel", onWheel, { passive: false });
   wake();
 
   return () => {
@@ -200,6 +212,7 @@ export function attachScrollbar(parts: {
     bar.removeEventListener("pointerleave", onLeave);
     bar.removeEventListener("pointerdown", onDown);
     bar.removeEventListener("mousedown", keepFocus);
+    bar.removeEventListener("wheel", onWheel);
     clearTimeout(area.idleTimer);
     area.mutations.disconnect();
     resizes?.unobserve(viewport);

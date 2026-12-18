@@ -120,6 +120,16 @@ describe("滚动区", () => {
     expect(viewport.scrollTop).toBe(0);
   });
 
+  it("指针在命中区里时滚轮照样滚动视口，按行、按页的滚轮换算成像素", () => {
+    const { viewport, bar } = setup();
+    expect(fireEvent.wheel(bar!, { deltaY: 120, deltaMode: 0 })).toBe(false);
+    expect(viewport.scrollTop).toBe(120);
+    fireEvent.wheel(bar!, { deltaY: 2, deltaMode: 1 });
+    expect(viewport.scrollTop).toBe(160);
+    fireEvent.wheel(bar!, { deltaY: -1, deltaMode: 2 });
+    expect(viewport.scrollTop).toBe(60);
+  });
+
   it("按住滑块不抢走焦点（组合框的输入框保持聚焦）", () => {
     const { bar } = setup();
     expect(fireEvent.mouseDown(bar!)).toBe(false);

@@ -47,6 +47,12 @@ describe("滚动条只由滚动区画", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("视口自己滚动：装着滚动区的浮层不再滚，滚动交给视口", () => {
+    const css = code(sheets["./scroll-area.css"]);
+    expect(css).toMatch(/\.k-scroll > \[data-k-scroll-viewport\] \{[^}]*overflow-y: auto;/);
+    expect(css).toMatch(/\.k-popup:has\(> \.k-scroll\) \{[^}]*overflow: hidden;/);
+  });
+
   it("Windows 高对比度下全局细条让开，系统滚动条回来", () => {
     expect(code(sheets["../styles/base.css"])).toMatch(
       /@media not \(forced-colors: active\) \{\s*::-webkit-scrollbar \{/,
