@@ -1,7 +1,11 @@
 import { expect, it } from "vitest";
+import backup from "../backup/backup-file.css?raw";
 import create from "../library/CreateLibrary.tsx?raw";
 import restore from "../backup/BackupFileRestore.tsx?raw";
 import welcome from "../shell/welcome.css?raw";
+import subscriptions from "../subscriptions/subscriptions.css?raw";
+import firstRun from "../subscriptions/FirstRunDialog.tsx?raw";
+import eagle from "../library/ImportBarParts.tsx?raw";
 import dialogs from "./dialogs.css?raw";
 import ui from "./ui.css?raw";
 import { cssRule } from "./cssRule";
@@ -25,4 +29,38 @@ it("单选行之间用细线，选中只加底色", () => {
   }
   expect(cssRule(dialogs, ".k-radio-card.is-on").background).toBe("var(--accent-soft)");
   expect(cssRule(dialogs, ".k-radio-card + .k-radio-card::before").height).toBe("1px");
+});
+
+it("移动图库的位置随容器宽度从一栏变两栏，路径和按钮可以换行", () => {
+  expect(cssRule(welcome, ".move-fields")["container-type"]).toBe("inline-size");
+  expect(welcome).toMatch(
+    /@container[^{}]+\{\s*\.move-locations\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/,
+  );
+  expect(cssRule(welcome, ".move-locations .create-library-path")["flex-wrap"]).toBe("wrap");
+  expect(cssRule(welcome, ".move-locations .create-library-path-text")["overflow-wrap"]).toBe("anywhere");
+});
+
+it("找到的 Eagle 图库只在相邻行文字之间画线", () => {
+  expect(cssRule(dialogs, ".k-list.eagle-libraries")["box-shadow"]).toBe("none");
+  expect(cssRule(dialogs, ".eagle-libraries > .k-list-row")["border-top"]).toBe("0");
+  expect(cssRule(ui, ".k-text-dividers > li + li::before")).toMatchObject({
+    "grid-column": "2 / -1",
+    height: "1px",
+    background: "var(--line)",
+  });
+});
+
+it("pixiv 和 Eagle 共用从第二列开始的分隔线", () => {
+  for (const source of [firstRun, eagle]) expect(source).toMatch(/<ul className="[^"]*k-text-dividers/);
+  expect(cssRule(subscriptions, ".subs-first-run-points > li").display).toBe("grid");
+  expect(subscriptions).not.toContain(".subs-first-run-points > li + li");
+});
+
+it("恢复图库只减轻参考组和偏好设置的标题", () => {
+  expect(cssRule(backup, ".backup-file-secondary > legend.k-section-label")["font-weight"]).toBe("400");
+  expect(
+    restore
+      .match(/<CheckList[^>]*className="backup-file-secondary"[^>]*>/g)
+      ?.map((tag) => tag.match(/t\("(\w+)"\)/)?.[1]),
+  ).toEqual(["groups", "settings"]);
 });

@@ -197,18 +197,44 @@
   width: min(480px, calc(100vw - 48px));
   overflow-wrap: anywhere;
 }
+.library-identity {
+  display: grid;
+  gap: 2px;
+}
 .library-maintenance .k-list-desc {
   line-height: 18px;
   user-select: text;
 }
 
-.library-maintenance .create-library-path-text {
+.move-fields {
+  container-type: inline-size;
+}
+.move-locations {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dialog-gap);
+}
+@container (min-width: 400px) {
+  .move-locations {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.move-locations .create-library-path {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.move-locations .create-library-path-text {
+  flex-basis: 8em;
   white-space: normal;
   overflow-wrap: anywhere;
   user-select: text;
 }
-.library-maintenance .create-library-path > :is(button, svg) {
-  flex: none;
+.move-locations .create-library-path > button {
+  margin-left: auto;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--h-sm);
+  white-space: normal;
 }
 .library-manage .k-list-title {
   overflow-wrap: anywhere;

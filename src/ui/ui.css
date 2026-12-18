@@ -429,6 +429,19 @@
   padding: 6px 10px 2px 32px;
 }
 
+/* 图标占第一列，分隔线从第二列文字起，随图标宽度和列间距移动。 */
+.k-text-dividers > li {
+  position: relative;
+}
+.k-text-dividers > li + li::before {
+  content: "";
+  position: absolute;
+  grid-column: 2 / -1;
+  inset: 0 0 auto;
+  height: 1px;
+  background: var(--line);
+}
+
 /* ---- Import button: one target, the source is chosen in its menu (design system ImportButton) ---- */
 .k-import {
   display: inline-flex;

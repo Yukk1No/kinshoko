@@ -464,7 +464,7 @@ export function EagleLibrariesDialog({
     >
       {eagleLibraries &&
         (eagleLibraries.length ? (
-          <ul className="k-list" aria-label={t("found")}>
+          <ul className="k-list eagle-libraries k-text-dividers" aria-label={t("found")}>
             {eagleLibraries.map((candidate) => (
               <li key={candidate.path} className="k-list-row">
                 <span className="k-list-icon" aria-hidden="true">

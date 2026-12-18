@@ -366,6 +366,8 @@ describe("从备份文件恢复", () => {
 
     render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
     const another = screen.getByRole("button", { name: "另建一份" });
+    expect(another.closest('[role="dialog"]')?.querySelectorAll(".k-btn.is-primary")).toHaveLength(1);
+    expect(another.classList.contains("is-primary")).toBe(true);
     another.focus();
     fireEvent.click(another);
     // 按钮被换掉后，焦点交给下一步：勾选列表的第一项。

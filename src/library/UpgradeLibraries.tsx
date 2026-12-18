@@ -71,7 +71,13 @@ export function UpgradeLibraries({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      description={t("backup")}
+      description={
+        <>
+          {t("backup")}
+          <br />
+          {t("compatibility")}
+        </>
+      }
       footer={
         <>
           <span className="k-grow" />
@@ -111,12 +117,11 @@ export function UpgradeLibraries({
           ))}
         </CheckList>
       ) : (
-        <div className="k-field">
+        <div className="library-identity">
           <span className="k-list-title">{libraries[0].name}</span>
           {details(libraries[0])}
         </div>
       )}
-      <p className="k-list-desc">{t("compatibility")}</p>
     </DialogShell>
   );
 }
