@@ -63,14 +63,15 @@ describe("滚动区", () => {
     expect(setup(100).root.dataset.overflow).toBeUndefined();
   });
 
-  it("视口此刻不滚（overflow: hidden，如对话框高度过渡中）时不挂滑块", () => {
+  it("视口此刻不滚（overflow: hidden，如对话框高度过渡中）时不挂滑块", async () => {
     const { root, viewport } = setup(1100);
     viewport.style.overflowY = "hidden";
     resize(viewport);
     frame();
     expect(root.dataset.overflow).toBeUndefined();
+    // 过渡结束时只换回 overflow，尺寸不变：靠视口自己的属性变化重量，不等 ResizeObserver。
     viewport.style.overflowY = "";
-    resize(viewport);
+    await act(async () => {}); // MutationObserver 在微任务里报
     frame();
     expect(root.dataset.overflow).toBe("");
   });

@@ -163,7 +163,12 @@ export function attachScrollbar(parts: {
   parts.frame.dataset.bar = barMode();
   resizes.observe(viewport);
   for (const child of viewport.children) resizes.observe(child);
-  area.mutations.observe(viewport, { childList: true });
+  // 视口自己的属性变了（DialogHeight 过渡结束时换回 overflow，尺寸不变）也要重量。
+  area.mutations.observe(viewport, {
+    childList: true,
+    attributes: true,
+    attributeFilter: ["class", "style", "data-moving"],
+  });
 
   const onScroll = () => {
     area.dirty = true;
