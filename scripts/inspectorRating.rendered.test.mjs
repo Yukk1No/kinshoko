@@ -192,8 +192,8 @@ describe.runIf(browserAvailable())("Details rating rendered geometry", () => {
       title: enInspector.rating.title,
       tags: [enTags.namespaceOption.character],
     });
-    // 208 宽减去左右各 16 的内边距。
-    expect(states).toEqual(Array(6).fill({ ...states[0], contentWidth: 208 - 32, scrolls: true }));
+    // 内容区宽 = 面板宽 208 − 桌面缝 8（.insp-body 的 width）− 左右各 16 的内边距；没有滚动条吃掉的宽度。
+    expect(states).toEqual(Array(6).fill({ ...states[0], contentWidth: 208 - 8 - 32, scrolls: true }));
   });
   it.each(cases)("shows the row label and each full option: $name", { timeout: 60000 }, async (scenario) => {
     const { options, title, besideTitle, belowTitle, rows, trackWidth } = await render(scenario);
