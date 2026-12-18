@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { FolderOpen } from "kubai-icons-react/line";
+import { FolderOpen, FolderPlus, Pencil, X } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { ApplicationSettingsPreview } from "../bindings/ApplicationSettingsPreview";
 import type { ApplicationSettingsRestored } from "../bindings/ApplicationSettingsRestored";
@@ -18,7 +18,7 @@ import {
   restoreApplicationSettings,
   restoreBackupFile,
 } from "../ipc";
-import { CheckItem, CheckList } from "../ui/Checkbox";
+import { CheckAction, CheckItem, CheckList } from "../ui/Checkbox";
 import { AlertDialog, DialogShell } from "../ui/DialogShell";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
@@ -270,6 +270,20 @@ export function BackupFileRestore({
                     key={l.id}
                     checked={state.on}
                     onCheckedChange={(on) => setLibrary(l.id, { on })}
+                    actions={
+                      state.on &&
+                      !state.editing && (
+                        <CheckAction
+                          icon={Pencil}
+                          reveal
+                          tip={t("renameShort")}
+                          label={t("rename", { name: l.name })}
+                          onClick={() =>
+                            setLibrary(l.id, { editing: true, name: state.name || (planned(l.id)?.name ?? "") })
+                          }
+                        />
+                      )
+                    }
                     below={
                       state.on && (
                         <>
@@ -285,21 +299,9 @@ export function BackupFileRestore({
                               onBlur={() => setLibrary(l.id, { editing: false })}
                             />
                           ) : (
-                            <>
-                              <span className="k-description k-grow">
-                                {t("willCreate", { name: planned(l.id)?.name ?? "…" })}
-                              </span>
-                              <button
-                                type="button"
-                                className="k-btn is-xs"
-                                aria-label={t("rename", { name: l.name })}
-                                onClick={() =>
-                                  setLibrary(l.id, { editing: true, name: state.name || (planned(l.id)?.name ?? "") })
-                                }
-                              >
-                                <span className="k-label">{t("renameShort")}</span>
-                              </button>
-                            </>
+                            <span className="k-description k-grow">
+                              {t("willCreate", { name: planned(l.id)?.name ?? "…" })}
+                            </span>
                           )}
                           {planned(l.id)?.taken && (
                             <span
@@ -331,30 +333,30 @@ export function BackupFileRestore({
                     key={g.id}
                     checked={groups[g.id]}
                     onCheckedChange={(on) => setGroups((all) => ({ ...all, [g.id]: on }))}
-                    below={
+                    actions={
                       lacking && (
                         <>
-                          <span className="k-list-desc is-warn k-grow" role="status">
-                            <WarnIcon />
-                            {t("needs", { libraries: lacking.map(libraryName).join(t("separator")) })}
-                          </span>
-                          <button
-                            type="button"
-                            className="k-btn is-xs"
+                          <CheckAction
+                            icon={FolderPlus}
+                            label={t("bringLibrary")}
                             onClick={() => {
                               for (const id of lacking) setLibrary(id, { on: true });
                             }}
-                          >
-                            <span className="k-label">{t("bringLibrary")}</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="k-btn is-xs"
+                          />
+                          <CheckAction
+                            icon={X}
+                            label={t("skipGroup")}
                             onClick={() => setGroups((all) => ({ ...all, [g.id]: false }))}
-                          >
-                            <span className="k-label">{t("skipGroup")}</span>
-                          </button>
+                          />
                         </>
+                      )
+                    }
+                    below={
+                      lacking && (
+                        <span className="k-list-desc is-warn k-grow" role="status">
+                          <WarnIcon />
+                          {t("needs", { libraries: lacking.map(libraryName).join(t("separator")) })}
+                        </span>
                       )
                     }
                   >
@@ -381,7 +383,7 @@ export function BackupFileRestore({
                 <Tip label={into ?? ""} align="start">
                   <span className="create-library-path-text">{into ?? t("notChosen")}</span>
                 </Tip>
-                <button type="button" className="k-btn is-sm" disabled={busy} onClick={() => void choose()}>
+                <button type="button" className="k-btn is-sm is-quiet" disabled={busy} onClick={() => void choose()}>
                   <span className="k-label">{into ? t("change") : t("choose")}</span>
                 </button>
               </div>

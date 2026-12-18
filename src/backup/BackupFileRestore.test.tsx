@@ -136,6 +136,11 @@ describe("从备份文件恢复", () => {
 
     fireEvent.click(screen.getByRole("checkbox", { name: "练习" }));
     await screen.findByText("还需图库「练习」");
+    for (const name of ["带上图库", "跳过此组", "重命名：场景参考"]) {
+      const action = screen.getByRole("button", { name });
+      expect(action.querySelector("svg")).not.toBeNull();
+      expect(action.closest("label, .k-check-below")).toBeNull();
+    }
     await chooseLocation();
     const restore = screen.getByRole<HTMLButtonElement>("button", { name: "恢复" });
     expect(restore.disabled).toBe(true);
