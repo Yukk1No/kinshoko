@@ -13,10 +13,13 @@ export function DialogHeight({
   children,
   className = "",
   ref,
+  "data-k-scroll-viewport": viewport,
 }: {
   children: ReactNode;
   className?: string;
   ref?: Ref<HTMLDivElement>;
+  /** 滚动区给视口的标记（src/ui/ScrollArea.tsx），落在根上，藏起系统滚动条的规则靠它。 */
+  "data-k-scroll-viewport"?: string;
 }) {
   const outerRef = useRef<HTMLDivElement>(null);
   const setOuter = useCallback(
@@ -73,7 +76,7 @@ export function DialogHeight({
   }, []);
 
   return (
-    <div ref={setOuter} className={`k-dialog-height ${className}`.trimEnd()}>
+    <div ref={setOuter} className={`k-dialog-height ${className}`.trimEnd()} data-k-scroll-viewport={viewport}>
       <div ref={innerRef} className="k-dialog-height-inner">
         {children}
       </div>

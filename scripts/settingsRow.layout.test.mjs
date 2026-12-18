@@ -21,7 +21,7 @@ async function measureAtViewport(width, height, timeout) {
 <style>
   html, body { margin: 0; padding: 0; width: ${width}px; height: ${height}px; overflow: hidden; }
   .k-dialog.k-settings-dialog { position: relative; margin: 24px auto; width: min(860px, calc(${width}px - 48px)); }
-  /* Reserve 12px for Windows classic scrollbar gutter (Linux headless overlay scrollbars are 0px). */
+  /* 右栏右边留 24：细滑块（src/ui/ScrollArea.tsx）不占宽度，窄窗口下也按最宽的情况量。 */
   .k-dialog-height.k-set-main { padding-right: 24px; }
 </style>
 </head>

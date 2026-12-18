@@ -160,6 +160,8 @@ describe("DialogShell", () => {
     const body = dialog.querySelector(":scope > .k-dialog-body-area > .k-dialog-body");
     expect(body?.classList.contains("k-dialog-height")).toBe(true);
     expect(dialog.querySelectorAll(".k-dialog-height")).toHaveLength(1);
+    // 视口的标记要落在 DialogHeight 的根上：藏起系统滚动条的规则（scroll-area.css）靠它。
+    expect(body?.hasAttribute("data-k-scroll-viewport")).toBe(true);
   });
 
   it("支持无可见标题、仅通过 aria-label 提供无障碍标题", async () => {
