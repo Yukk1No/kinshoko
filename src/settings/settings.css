@@ -418,8 +418,9 @@ section + section {
   .k-set-version {
     padding: 0 6px;
   }
+  /* 右边 8 加设置组托盘自带的 8，行里能点的东西仍离右缘 16 px，不落在滑块的命中区下。 */
   .k-dialog-height.k-set-main {
-    padding: 16px 16px 20px 10px;
+    padding: 16px 8px 20px 10px;
   }
   .k-set-page > .k-title {
     padding-right: 28px;
