@@ -296,7 +296,7 @@ describe("导入任务的终态（#76）", () => {
 });
 
 describe("Eagle 迁入完成后的标签外部对应（#77 UI-E）", () => {
-  const step = () => screen.queryByRole("region", { name: "标签的外部对应" });
+  const step = () => screen.queryByRole("dialog", { name: "标签的外部对应" });
   const finished = (taskId: string, fromEagle = false) =>
     push({
       kind: "taskFinished",
@@ -363,7 +363,7 @@ describe("Eagle 迁入完成后的标签外部对应（#77 UI-E）", () => {
     await waitFor(() => expect(sent("start_import")).toHaveLength(1));
     await finished("T1", true);
     await answer("T1");
-    expect(await screen.findByRole("region", { name: "标签的外部对应" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "标签的外部对应" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "完成" }));
     await finished("T1", true);
     expect(step()).toBeNull();
@@ -380,7 +380,7 @@ describe("Eagle 迁入完成后的标签外部对应（#77 UI-E）", () => {
 
     // 标签对应是模态对话框：结束提示留在原处（对话框打开时不在读屏树里）。
     expect(screen.getByText("导入完成")).toBeTruthy();
-    expect(await screen.findByRole("region", { name: "标签的外部对应" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "标签的外部对应" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "完成" }));
     expect(step()).toBeNull();
     // 之后的重新渲染不再打开。
@@ -398,7 +398,7 @@ describe("Eagle 迁入完成后的标签外部对应（#77 UI-E）", () => {
     await answer("T1");
     expect(step()).toBeNull();
     await finished("T1");
-    expect(await screen.findByRole("region", { name: "标签的外部对应" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "标签的外部对应" })).toBeTruthy();
   });
 
   it("普通文件导入在两种顺序下都不打开这一步", async () => {
@@ -426,7 +426,7 @@ describe("Eagle 迁入完成后的标签外部对应（#77 UI-E）", () => {
     await waitFor(() => expect(sent("start_import")).toHaveLength(1));
     await answer("T1");
     await finished("T1");
-    expect(await screen.findByRole("region", { name: "标签的外部对应" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "标签的外部对应" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "完成" }));
 
     await startFiles(2);
@@ -445,6 +445,6 @@ describe("Eagle 迁入完成后的标签外部对应（#77 UI-E）", () => {
     await waitFor(() => expect(sent("start_import")).toHaveLength(4));
     await finished("T3");
     await answer("T3");
-    expect(await screen.findByRole("region", { name: "标签的外部对应" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "标签的外部对应" })).toBeTruthy();
   });
 });

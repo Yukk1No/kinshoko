@@ -69,7 +69,6 @@ const importing: Translation<typeof zh> = {
     inTrash: "Can't import in the Trash",
     busy: "An import is in progress. Drop again when it's done.",
   },
-  tagStepLabel: "Fill in tag mappings",
   result: {
     label: "Import result",
     cancelled: "Import cancelled",
@@ -151,9 +150,8 @@ const importing: Translation<typeof zh> = {
     alt: "Duplicate from this import",
   },
   tagStep: {
-    label: "Tag external mappings",
     title: "Tag external mappings",
-    summary: ": {{matched, number}} matched automatically, {{remaining, number}} unmatched",
+    summary: "{{matched, number}} matched automatically, {{remaining, number}} unmatched",
     skipAll: "Skip all",
     done: "Done",
     noVocabulary:

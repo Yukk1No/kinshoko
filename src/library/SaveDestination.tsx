@@ -308,7 +308,7 @@ export function SaveDestinationDialog({
         </>
       }
     >
-      {summary && <div className="k-import-summary">{summary}</div>}
+      {summary && <div className="k-object-summary">{summary}</div>}
       <SaveDestinationPicker value={value} onChange={setValue} disabled={busy} />
       {error && (
         <p className="k-error-text is-boxed" role="alert">

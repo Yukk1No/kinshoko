@@ -38,7 +38,6 @@ export default {
   },
   bulk: "剩下的都用默认（{{count, number}}）",
   done: "完成",
-  cancel: "取消",
   previous: "上一个",
   confirm: "确认名称",
   next: "下一个",
