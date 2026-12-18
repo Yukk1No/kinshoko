@@ -37,7 +37,7 @@ export function NewLibraryFields({
   picking: boolean;
   disabled?: boolean;
   compact?: boolean;
-  labels?: { name: string; location: string };
+  labels?: { name: string; location?: string };
   renderLocation?: (field: ReactNode) => ReactNode;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "create" });
@@ -49,7 +49,7 @@ export function NewLibraryFields({
     wasPicking.current = picking;
   }, [picking]);
   const path = value.parent ? libraryFolderPreview(value.parent, value.name.trim() || "…") : t("notChosen");
-  const chooseLabel = (compact || labels) && value.parent ? t("change") : t("choose");
+  const chooseLabel = value.parent ? t("change") : compact || renderLocation ? t("choose") : t("chooseShort");
   if (compact)
     return (
       <div className="create-library-compact">
@@ -82,7 +82,14 @@ export function NewLibraryFields({
         <Tip label={value.parent ? path : null} align="start">
           <span className="create-library-path-text">{path}</span>
         </Tip>
-        <button ref={chooser} type="button" className="k-btn is-sm is-quiet" disabled={disabled} onClick={onChoose}>
+        <button
+          ref={chooser}
+          type="button"
+          className="k-btn is-sm is-quiet"
+          disabled={disabled}
+          onClick={onChoose}
+          aria-label={renderLocation ? undefined : value.parent ? t("changeLocation") : t("choose")}
+        >
           <span className="k-label">{chooseLabel}</span>
         </button>
       </div>

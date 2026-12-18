@@ -15,6 +15,8 @@ export default {
     location: "存放位置",
     notChosen: "尚未选择",
     choose: "选择存放位置…",
+    chooseShort: "选择…",
+    changeLocation: "更改存放位置…",
     change: "更改…",
     cancel: "取消",
     submit: "新建图库",

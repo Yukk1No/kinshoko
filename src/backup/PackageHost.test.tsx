@@ -59,6 +59,8 @@ describe("打开 Kinshoko 文件", () => {
     });
     const start = await screen.findByRole("button", { name: "导入为新图库" });
     await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.getByLabelText("新图库名")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "更改存放位置…" }).textContent).toBe("更改…");
     fireEvent.click(start);
     const title = await screen.findByText("已导入为新图库：参考 2");
     expect(title.closest(".k-toast")?.getAttribute("data-tone")).toBe("success");

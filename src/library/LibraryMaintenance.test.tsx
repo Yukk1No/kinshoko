@@ -75,6 +75,7 @@ it("升级提示不挡操作，稍后或 Esc 退出后仍能从管理图库找�
   expect(
     screen.getByRole("dialog", { description: /升级前会在原处备份图库信息.*升级后旧版软件可能无法打开图库/ }),
   ).toBe(single);
+  expect(within(single).getByText("升级后旧版软件可能无法打开图库").querySelector(".k-warn-icon")).toBeTruthy();
   expect(within(single).getByText(old.name).parentElement?.textContent).toBe(old.name + old.root);
   fireEvent.keyDown(single, { key: "Escape" });
   await waitFor(() => expect(activeWizard()).toBeNull());

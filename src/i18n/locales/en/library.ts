@@ -16,6 +16,8 @@ const library: Translation<typeof zh> = {
     location: "Location",
     notChosen: "Not chosen yet",
     choose: "Choose location…",
+    chooseShort: "Choose…",
+    changeLocation: "Change location…",
     change: "Change…",
     cancel: "Cancel",
     submit: "Create library",

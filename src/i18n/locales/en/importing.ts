@@ -116,6 +116,7 @@ const importing: Translation<typeof zh> = {
     start: "Start import",
   },
   share: {
+    newName: "New library name",
     title: "Import library file",
     loading: "Loading…",
     unreadable: "This file can't be read",

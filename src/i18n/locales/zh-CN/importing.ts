@@ -113,6 +113,7 @@ export default {
     start: "开始导入",
   },
   share: {
+    newName: "新图库名",
     title: "导入图库文件",
     loading: "正在读取…",
     unreadable: "无法读取这个文件",

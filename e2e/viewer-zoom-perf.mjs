@@ -246,7 +246,11 @@ try {
   await wd("POST", `${base}/element/${name}/clear`, {});
   await wd("POST", `${base}/element/${name}/value`, { text: "缩放测量" });
   await exec("window.__KINSHOKO_TEST_PICKS__ = [arguments[0]]", [parent]);
-  await click("选择存放位置…");
+  await wd(
+    "POST",
+    `${base}/element/${await find("//button[@aria-label='选择存放位置…' or @aria-label='更改存放位置…']")}/click`,
+    {},
+  );
   await click("新建图库");
   await until("打开图库", () =>
     find(

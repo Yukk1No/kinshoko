@@ -210,7 +210,11 @@ try {
     await wd("POST", `${base}/element/${name}/clear`, {});
     await wd("POST", `${base}/element/${name}/value`, { text: "框选计时" });
     await exec("window.__KINSHOKO_TEST_PICKS__=[arguments[0]]", [parent]);
-    await click("选择存放位置…");
+    await wd(
+      "POST",
+      `${base}/element/${await find("//button[@aria-label='选择存放位置…' or @aria-label='更改存放位置…']")}/click`,
+      {},
+    );
     await click("建立图库");
     // #113：没有“当前图库”，新库显示为侧栏分组头“名称（N 张）”。导入经拆分按钮菜单和导入对话框（#98）。
     await until("打开图库", () =>
