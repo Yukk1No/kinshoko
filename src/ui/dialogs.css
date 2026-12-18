@@ -115,29 +115,6 @@
   color: var(--ink-2);
   font-size: 12px;
 }
-.k-big-tag {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border-radius: var(--r);
-  background: var(--surface-2);
-}
-.k-big-tag-icon {
-  width: 40px;
-  height: 40px;
-  flex: none;
-  border-radius: var(--r-xs);
-  background: var(--surface);
-  display: grid;
-  place-items: center;
-  color: var(--ink-2);
-}
-.k-big-tag-name {
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 600;
-}
 .k-preview-table {
   width: 100%;
   border-collapse: collapse;
@@ -204,18 +181,42 @@
 .k-dialog.k-import-dialog.is-wide {
   width: min(640px, calc(100vw - 48px));
 }
+/* ---- 对象摘要块（ObjectSummary）：图标、名称、一行事实、一行警告，一块底色 ----
+   k-import-summary、k-big-tag-icon 是导入计划对话框（ImportBarParts）还在用的旧类名，那边换成 ObjectSummary 后删去。 */
+.k-object-summary,
 .k-import-summary {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
   padding: 12px;
   border-radius: var(--r);
   background: var(--surface-2);
-  min-width: 0;
 }
-.k-import-summary .k-big-tag-icon {
+/* 外圆角 12 减去 12 的内边距为 0，取最小档 4 */
+.k-object-summary-icon,
+.k-big-tag-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
   width: 40px;
   height: 40px;
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  color: var(--ink-2);
+}
+.k-object-summary-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.k-object-summary-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .k-import-dialog .k-list {
   max-height: 260px;

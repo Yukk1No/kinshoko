@@ -1,3 +1,4 @@
+import { SkipForward } from "kubai-icons-react/line";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { EagleTagMapping } from "../bindings/EagleTagMapping";
@@ -7,11 +8,15 @@ import { eagleTagMapping, errorText, externalSuggestions, mapTagExternal } from 
 import { TagMarks, tagName } from "../search/SearchBox";
 import { useUiLang } from "../i18n";
 import { Combobox, Highlight } from "../ui/Combobox";
+import { DialogShell } from "../ui/DialogShell";
 import { Name } from "../ui/Name";
+import { Tip } from "../ui/Tip";
 
 const SUGGESTIONS = 8;
 
 type Props = {
+  /** 对话框开着时才读取标签对应；每次打开都重新读取。 */
+  open?: boolean;
   libraryId: string;
   onClose: () => void;
 };
@@ -100,15 +105,18 @@ function UnmatchedRow({
         >
           {t("map")}
         </button>
-        <button
-          type="button"
-          className="k-btn is-sm"
-          aria-label={t("skipLabel", { name })}
-          disabled={busy}
-          onClick={onSkip}
-        >
-          {t("skip")}
-        </button>
+        <Tip label={t("skip")}>
+          <button
+            type="button"
+            className="k-icon-btn"
+            aria-label={t("skipLabel", { name })}
+            disabled={busy}
+            onClick={onSkip}
+            data-kubai-trigger
+          >
+            <SkipForward size={16} strokeWidth={1.75} aria-hidden="true" trigger="parent" />
+          </button>
+        </Tip>
       </div>
     </li>
   );
@@ -118,16 +126,29 @@ function UnmatchedRow({
  * 迁入向导“标签的外部对应”：Eagle 标签迁入后按名称与翻译表自动匹配外部对应，列出没对上的，
  * 画师可以逐个补上或跳过。跳过的标签早已照常迁入，只是不参与内置近似对应表。
  * 外部对应已属于库内另一个标签（例如打标模型先建了“蓝瞳”）的 Eagle 标签并入那个标签，单独列出（#217）。
+ * 它是一个对话框：标题在左上，匹配结果作说明，“全部跳过 / 完成”在底栏右下。
  */
-export function EagleTagStep({ libraryId, onClose }: Props) {
+export function EagleTagStep({ open = true, libraryId, onClose }: Props) {
   const lang = useUiLang();
   const { t } = useTranslation("importing", { keyPrefix: "tagStep" });
   const [mapping, setMapping] = useState<EagleTagMapping | null>(null);
   const [remaining, setRemaining] = useState<UnmatchedEagleTag[]>([]);
   const [done, setDone] = useState<Done[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // 关上时内容留着，缩回去的是整个对话框；再打开时先清掉上一次的结果。
+  const [shown, setShown] = useState(open);
+  if (open !== shown) {
+    setShown(open);
+    if (open) {
+      setMapping(null);
+      setRemaining([]);
+      setDone([]);
+      setError(null);
+    }
+  }
 
   useEffect(() => {
+    if (!open) return;
     let alive = true;
     eagleTagMapping(libraryId, lang).then(
       (value) => {
@@ -140,22 +161,31 @@ export function EagleTagStep({ libraryId, onClose }: Props) {
     return () => {
       alive = false;
     };
-  }, [libraryId, lang, t]);
+  }, [open, libraryId, lang, t]);
 
   const drop = (id: string) => setRemaining((rows) => rows.filter((r) => r.tag.id !== id));
   const merged = mapping?.matched.filter((m) => m.mergedInto) ?? [];
 
   return (
-    <section className="import-report eagle-tag-step" aria-label={t("label")}>
-      <header>
-        <span>
-          {t("title")}
-          {mapping && t("summary", { matched: mapping.matched.length, remaining: remaining.length })}
-        </span>
-        <button type="button" className="k-btn is-sm" onClick={onClose}>
-          {remaining.length ? t("skipAll") : t("done")}
-        </button>
-      </header>
+    <DialogShell
+      open={open}
+      purpose="form"
+      title={t("title")}
+      description={mapping ? t("summary", { matched: mapping.matched.length, remaining: remaining.length }) : undefined}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      className="k-import-dialog is-wide eagle-tag-step"
+      autoHeight
+      footer={
+        <>
+          <span className="k-grow" />
+          <button type="button" className="k-btn is-primary" onClick={onClose}>
+            <span className="k-label">{remaining.length ? t("skipAll") : t("done")}</span>
+          </button>
+        </>
+      }
+    >
       {mapping && mapping.vocabularySize === 0 && <p>{t("noVocabulary")}</p>}
       {error && <p role="alert">{error}</p>}
       {merged.length > 0 && (
@@ -199,6 +229,6 @@ export function EagleTagStep({ libraryId, onClose }: Props) {
           ))}
         </ul>
       )}
-    </section>
+    </DialogShell>
   );
 }

@@ -67,7 +67,6 @@ export default {
     inTrash: "回收站内无法导入",
     busy: "正在导入，结束后再拖进来",
   },
-  tagStepLabel: "补上标签对应",
   /** 导入结束的提示与结果卡片。 */
   result: {
     label: "导入结果",
@@ -149,9 +148,8 @@ export default {
   },
   /** 迁入向导“标签的外部对应”（`EagleTagStep`）。 */
   tagStep: {
-    label: "标签的外部对应",
     title: "标签的外部对应",
-    summary: "：已自动匹配 {{matched, number}} 个标签，{{remaining, number}} 个未匹配",
+    summary: "已自动匹配 {{matched, number}} 个标签，{{remaining, number}} 个未匹配",
     skipAll: "全部跳过",
     done: "完成",
     noVocabulary: "本机还没有可用的外部词表（自动标签尚未就绪），只能手动补上外部对应。",

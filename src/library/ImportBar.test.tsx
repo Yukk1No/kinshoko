@@ -67,10 +67,10 @@ describe("导入栏：Eagle 迁入后的标签外部对应", () => {
     const { rerender } = render(bar({ report: null }));
     const detected = { ...report, fromEagle: true };
     rerender(bar({ report: detected }));
-    expect(await screen.findByRole("region", { name: "标签的外部对应" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "标签的外部对应" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "完成" }));
     rerender(bar({ report: { ...detected } }));
-    expect(screen.queryByRole("region", { name: "标签的外部对应" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "标签的外部对应" })).toBeNull();
   });
 
   it("从 Eagle 迁入完成后进入“标签的外部对应”一步", async () => {
@@ -85,7 +85,7 @@ describe("导入栏：Eagle 迁入后的标签外部对应", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "从 Eagle 导入" })).toBeNull());
     rerender(bar({ report }));
 
-    expect(await screen.findByRole("region", { name: "标签的外部对应" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "标签的外部对应" })).toBeTruthy();
   });
 
   it("开始导入后对话框连同遮罩一起关闭，窗口仍可点按（#98 本机 r12）", async () => {
@@ -105,7 +105,7 @@ describe("导入栏：Eagle 迁入后的标签外部对应", () => {
     const { rerender } = render(bar({ report: null }));
     rerender(bar({ report: { ...report, items: [{ path: "a.png", outcome: { kind: "imported", imageId: "a" } }] } }));
     await screen.findByText("导入完成");
-    expect(screen.queryByRole("region", { name: "标签的外部对应" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "标签的外部对应" })).toBeNull();
   });
 });
 

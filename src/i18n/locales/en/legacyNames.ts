@@ -40,7 +40,6 @@ const legacyNames: Translation<typeof zh> = {
   },
   bulk: "Use the default for the rest ({{count, number}})",
   done: "Done",
-  cancel: "Cancel",
   previous: "Previous",
   confirm: "Confirm names",
   next: "Next",

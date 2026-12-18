@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogShell } from "../ui/DialogShell";
 import { CheckItem, CheckList } from "../ui/Checkbox";
+import { ObjectSummary } from "../ui/ObjectSummary";
 import { formatBytes, percentOf } from "../i18n/format";
 import { errorText, isErrorCode } from "../ipc/commandError";
 import {
@@ -137,19 +138,17 @@ export function ShareExportDialog({
         </>
       }
     >
-      <div className="k-import-summary">
-        <div className="k-list-text">
-          <div className="k-list-title">{libraryName}</div>
-          <p className="k-list-desc">
-            {preview
-              ? t("summary", {
-                  count: preview.imageCount,
-                  size: formatBytes(preview.totalBytes),
-                })
-              : t("loading")}
-          </p>
-        </div>
-      </div>
+      <ObjectSummary
+        title={libraryName}
+        facts={
+          preview
+            ? t("summary", {
+                count: preview.imageCount,
+                size: formatBytes(preview.totalBytes),
+              })
+            : t("loading")
+        }
+      />
       <CheckList label={t("include")} disabled={busy || !preview}>
         <CheckItem checked={includeNotes} onCheckedChange={setIncludeNotes}>
           {t("notes")}

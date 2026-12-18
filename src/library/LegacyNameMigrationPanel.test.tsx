@@ -47,6 +47,26 @@ const choose = (name: RegExp | string) => fireEvent.click(screen.getByRole("radi
 const next = () => fireEvent.click(screen.getByRole("button", { name: "下一个" }));
 const confirmButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "确认名称" });
 
+it("一步的布局：进度与已选同一行，警告在标签块里，离开只有右上角的关闭，上一个是次要按钮", async () => {
+  fakeBackend.typed({ plan_legacy_names: view() });
+  render(<Host />);
+  const wizard = await openWizard();
+  await within(wizard).findByRole("radio", { name: /保留为全局偏好「分开的头发」/ });
+
+  const steps = within(wizard).getByText("1 / 1").closest(".k-steps-row") as HTMLElement;
+  expect(within(steps).getByText("已选 0 / 1")).toBeTruthy();
+
+  const warning = within(wizard).getByText(/和你之前定的「自然分缝」不同/);
+  const block = warning.closest(".k-object-summary") as HTMLElement;
+  expect(within(block).getByText("分缝发型")).toBeTruthy();
+
+  const footer = wizard.querySelector(".k-dialog-foot") as HTMLElement;
+  expect(within(footer).queryByRole("button", { name: "取消" })).toBeNull();
+  expect(within(wizard).getByRole("button", { name: "关闭" })).toBeTruthy();
+  expect(within(footer).getByRole("button", { name: "上一个" }).classList.contains("is-quiet")).toBe(true);
+  expect(within(footer).getByRole("button", { name: "下一个" }).classList.contains("is-primary")).toBe(true);
+});
+
 it("shows one old name at a time with both old names and the existing preference, cancels without writing and previews the final display before confirming", async () => {
   const data = view();
   const writes: unknown[] = [];
@@ -71,7 +91,7 @@ it("shows one old name at a time with both old names and the existing preference
   expect(within(wizard).getByRole<HTMLButtonElement>("button", { name: /剩下的都用默认/ }).disabled).toBe(true);
   choose(/跟随默认.*「分缝发型」/);
   expect(within(wizard).getByText(/会撤回你定的名称「自然分缝」/)).toBeTruthy();
-  fireEvent.click(within(wizard).getByRole("button", { name: "取消" }));
+  fireEvent.click(within(wizard).getByRole("button", { name: "关闭" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "确认旧名称" })).toBeNull());
   expect(writes).toHaveLength(0);
 

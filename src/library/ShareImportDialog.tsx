@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogShell } from "../ui/DialogShell";
+import { ObjectSummary } from "../ui/ObjectSummary";
 import { formatBytes, percentOf } from "../i18n/format";
 import { errorText, isErrorCode, picturesFolder, rememberNewLibraryParent, pickFolder } from "../ipc";
 import {
@@ -143,21 +144,21 @@ export function ShareImportDialog({
         </>
       }
     >
-      <div className="k-import-summary">
-        <div className="k-list-text">
-          <div className="k-list-title">{preview?.libraryName ?? path}</div>
-          <p className="k-list-desc">
-            {preview
-              ? t("summary", { count: preview.imageCount, size: formatBytes(preview.totalBytes) })
-              : error
-                ? t("unreadable")
-                : t("loading")}
-          </p>
-          {preview && preview.skippedSections.length > 0 && (
-            <p className="k-list-desc">{t("skipped", { sections: preview.skippedSections.join(", ") })}</p>
-          )}
-        </div>
-      </div>
+      <ObjectSummary
+        title={preview?.libraryName ?? path}
+        facts={
+          preview
+            ? t("summary", { count: preview.imageCount, size: formatBytes(preview.totalBytes) })
+            : error
+              ? t("unreadable")
+              : t("loading")
+        }
+        warning={
+          preview && preview.skippedSections.length > 0
+            ? t("skipped", { sections: preview.skippedSections.join(", ") })
+            : undefined
+        }
+      />
       <NewLibraryFields
         value={{ name, parent }}
         picking={picking}

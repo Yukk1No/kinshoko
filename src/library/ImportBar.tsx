@@ -5,7 +5,6 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { formatNumber, percentOf } from "../i18n/format";
 import { useToast } from "../ui/Toast";
-import { DialogShell } from "../ui/DialogShell";
 import { Download } from "kubai-icons-react/line";
 import { SealLock } from "../ui/SealLock";
 import type { ImportOptions } from "../bindings/ImportOptions";
@@ -428,19 +427,7 @@ export function ImportBar({
           onClose={() => setPreview(null)}
         />
       )}
-      <DialogShell
-        open={tagStep}
-        purpose="form"
-        aria-label={t("tagStepLabel")}
-        onOpenChange={(open) => {
-          if (!open) setTagStep(false);
-        }}
-        className="k-import-dialog is-wide"
-        autoHeight
-      >
-        {/* 关上后 Popup 自己卸下；不跟 tagStep 一起清掉内容，关闭动画缩回去的才是整个对话框（#448）。 */}
-        <EagleTagStep libraryId={finished?.libraryId ?? libraryId} onClose={() => setTagStep(false)} />
-      </DialogShell>
+      <EagleTagStep open={tagStep} libraryId={finished?.libraryId ?? libraryId} onClose={() => setTagStep(false)} />
     </div>
   );
 }

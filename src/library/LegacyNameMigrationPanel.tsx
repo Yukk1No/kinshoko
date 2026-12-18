@@ -10,7 +10,7 @@ import { confirmLegacyNames, onSafeModeSetting, planLegacyNames } from "../ipc";
 import { languageName } from "../tags/languages";
 import { DialogSwap } from "../ui/DialogHeight";
 import { DialogShell } from "../ui/DialogShell";
-import { WarnIcon } from "../ui/WarnIcon";
+import { ObjectSummary } from "../ui/ObjectSummary";
 
 import { acceptLegacyNamesPlan, invalidateTagCatalog, useLegacyNamesPreview } from "../state/tagCatalog";
 
@@ -200,10 +200,12 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
             </button>
           ) : (
             <>
-              <button type="button" className="k-btn" disabled={busy} onClick={() => onOpenChange(false)}>
-                <span className="k-label">{t("cancel")}</span>
-              </button>
-              <button type="button" className="k-btn" disabled={busy || page === 0} onClick={() => setPage(page - 1)}>
+              <button
+                type="button"
+                className="k-btn is-quiet"
+                disabled={busy || page === 0}
+                onClick={() => setPage(page - 1)}
+              >
                 <span className="k-label">{t("previous")}</span>
               </button>
               {reviewing ? (
@@ -264,40 +266,31 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
                 <i className="is-done" style={{ flex: "none", width: `${(chosen / groups.length) * 100}%` }} />
               )}
             </div>
-            <span className="k-steps-count tabular">
-              {reviewing ? t("reviewStep") : t("step", { current: page + 1, total: groups.length })}
+            <span className="k-steps-count k-parts tabular">
+              <span>{reviewing ? t("reviewStep") : t("step", { current: page + 1, total: groups.length })}</span>
+              <span role="status">{t("chosen", { chosen, total: groups.length })}</span>
             </span>
           </div>
-          <p className="k-description is-spaced" role="status">
-            {t("chosen", { chosen, total: groups.length })}
-          </p>
         </>
       )}
       {(group || reviewing) && (
         <DialogSwap step={reviewing ? groups.length : page}>
           {group && (
             <>
-              <div className="k-big-tag">
-                <span className="k-big-tag-icon" aria-hidden="true">
-                  <Tag size={18} trigger="none" strokeWidth={1.75} />
-                </span>
-                <div>
-                  <div className="k-big-tag-name">{shown}</div>
-                  <div className="k-list-desc">
-                    {t("usedIn", {
-                      count: group.affectedLibraries.length,
-                      libraries: group.affectedLibraries.map(libraryName).join(t("librarySeparator")),
-                    })}
-                  </div>
-                </div>
-              </div>
-              {group.existingPreference !== null &&
-                group.sources.some((source) => source.legacyName !== group.existingPreference) && (
-                  <p className="k-list-desc is-warn">
-                    <WarnIcon />
-                    {t("differsFromPreference", { name: group.existingPreference })}
-                  </p>
-                )}
+              <ObjectSummary
+                icon={<Tag size={18} trigger="none" strokeWidth={1.75} />}
+                title={shown}
+                facts={t("usedIn", {
+                  count: group.affectedLibraries.length,
+                  libraries: group.affectedLibraries.map(libraryName).join(t("librarySeparator")),
+                })}
+                warning={
+                  group.existingPreference !== null &&
+                  group.sources.some((source) => source.legacyName !== group.existingPreference)
+                    ? t("differsFromPreference", { name: group.existingPreference })
+                    : undefined
+                }
+              />
               <div className="k-radio-cards" role="radiogroup" aria-label={t("choiceLabel")}>
                 {options.map((option) => (
                   <label key={option.value} className={`k-radio-card${value === option.value ? " is-on" : ""}`}>

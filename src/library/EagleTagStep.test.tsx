@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { EagleTagMapping } from "../bindings/EagleTagMapping";
 import type { TagLabel } from "../bindings/TagLabel";
 import { fakeBackend } from "../test/backend";
+import { tipText } from "../test/tip";
 import { cssRule } from "../ui/cssRule";
 import { EagleTagStep } from "./EagleTagStep";
 import importCss from "./import.css?raw";
@@ -123,6 +124,40 @@ describe("迁入向导：标签的外部对应", () => {
     expect(closed).toBe(true);
   });
 
+  it("是一个有标题的对话框：摘要作说明，全部跳过 / 完成在底栏右下", async () => {
+    backend();
+    render(<EagleTagStep libraryId="L1" onClose={() => {}} />);
+
+    const dialog = await screen.findByRole("dialog", { name: "标签的外部对应" });
+    expect(await within(dialog).findByText("已自动匹配 2 个标签，2 个未匹配")).toBeTruthy();
+    const footer = dialog.querySelector(".k-dialog-foot") as HTMLElement;
+    const skipAll = within(footer).getByRole("button", { name: "全部跳过" });
+    expect(skipAll.classList.contains("is-primary")).toBe(true);
+    expect(dialog.querySelector(".k-dialog-body")?.contains(skipAll)).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "跳过 水色" }));
+    fireEvent.click(screen.getByRole("button", { name: "跳过 自造" }));
+    expect(within(footer).getByRole("button", { name: "完成" })).toBeTruthy();
+  });
+
+  it("每行的跳过是带提示的图标按钮，补上仍是文字按钮", async () => {
+    backend();
+    render(<EagleTagStep libraryId="L1" onClose={() => {}} />);
+
+    const skip = await screen.findByRole("button", { name: "跳过 水色" });
+    expect(skip.classList.contains("k-icon-btn")).toBe(true);
+    expect(skip.textContent?.trim()).toBe("");
+    expect(await tipText(skip)).toBe("跳过");
+    expect(screen.getByRole("button", { name: "补上 水色 的外部对应" }).textContent).toBe("补上");
+  });
+
+  it("关着时不去读取标签对应", async () => {
+    const fake = backend();
+    render(<EagleTagStep open={false} libraryId="L1" onClose={() => {}} />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fake.calls("eagle_tag_mapping")).toEqual([]);
+  });
+
   it("超长 Eagle 标签名走截断名称组件，且与输入区拆开排布", async () => {
     const longName = "eagle_source_tag_with_more_than_sixty_characters_for_mapping_test_01";
     fakeBackend.typed({
@@ -151,6 +186,8 @@ describe("迁入向导：标签的外部对应", () => {
     expect(row["flex-wrap"]).toBe("wrap");
 
     const info = cssRule(importCss, ".eagle-tag-info");
+    // 名称和张数一行，原因另起一行
+    expect(info["flex-direction"]).toBe("column");
     expect(info["min-width"]).toBe("0");
     expect(info["max-width"]).toBe("100%");
 
