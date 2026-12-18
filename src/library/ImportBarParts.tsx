@@ -383,7 +383,7 @@ export function ImportPlanDialog({
           {plan.eagle && (
             <fieldset className="k-fieldset" disabled={preparing || !!running}>
               <legend className="k-section-label">{t("deleted")}</legend>
-              <div className="k-radio-cards">
+              <div className="k-radio-cards is-detailed">
                 {(
                   [
                     ["skipDeleted", t("skipDeleted"), t("skipDeletedHint")],

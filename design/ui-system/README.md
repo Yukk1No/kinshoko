@@ -17,6 +17,7 @@
 | [components.md](components.md) | 组件库的用法、“界面 → 组件”对照、各组件的规格 | 选组件；改菜单、设置、详情面板、轻提示、标签分组 |
 | [scroll-area.md](scroll-area.md) | 滚动区：自绘细滑块、跟随系统设置、菜单里的道、不许写的滚动条样式 | 加或改会滚动的区域（面板、列表、菜单、下拉） |
 | [checkbox.md](checkbox.md) | 复选框与勾选列表：什么时候用、尺寸与热区、层级、各状态的颜色、键盘与读屏、动效 | 加或改勾选项、勾选列表 |
+| [radio.md](radio.md) | 单选：圆圈、焦点、整行可点；带说明的单选用细边框卡片 | 加或改单选 |
 | [icons.md](icons.md) | 图标从哪来、尺寸与线宽、悬停动效 | 加图标、换图标、画库里没有的图标 |
 | [visual-and-motion.md](visual-and-motion.md) | 颜色与字、层次、圆角、控件文字居中、图片区、空状态、转圈、标签块、动效 | 改视觉或动画 |
 | [buttons-and-dock.md](buttons-and-dock.md) | 导入、精确查找、图片大小浮岛、滑条、按钮层级与质感、Dock | 改按钮、工具条、浮岛 |
