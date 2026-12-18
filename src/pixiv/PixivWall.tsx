@@ -251,6 +251,7 @@ export function PixivWall({
           onContextTarget: menu.onContextTarget,
         }}
         className="pw-wall"
+        scrollAreaClassName="pw-wall-area"
         canvasClassName="pw-canvas"
         // 多选时角上的按钮藏起来（只改画布上的一个属性，不重画卡片）：几件一起处理走罗盘 Dock、详情面板与右键菜单。
         canvasData={{ "data-multi": liveSelected.size > 1 ? "" : undefined }}

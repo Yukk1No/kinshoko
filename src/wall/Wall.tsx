@@ -547,6 +547,7 @@ export function Wall({
             ),
         }}
         className="wall"
+        scrollAreaClassName="wall-area"
         canvasClassName="wall-canvas"
         role="listbox"
         ariaLabel={t("label")}

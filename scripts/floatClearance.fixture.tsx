@@ -67,6 +67,7 @@ function Wall({ pixiv }: { pixiv: boolean }) {
       }}
       selection={{ selected, onSelectionChange: setSelected }}
       className={pixiv ? "pw-wall" : "wall"}
+      scrollAreaClassName={pixiv ? "pw-wall-area" : "wall-area"}
       canvasClassName={pixiv ? "pw-canvas" : "wall-canvas"}
       role="listbox"
       ariaLabel="wall"

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { ScrollArea } from "../../ui/ScrollArea";
 import { resolveCachedCardNode, type RenderedItemCache } from "./itemNodeCache";
 import {
   captureAnchor,
@@ -81,6 +82,7 @@ export function MasonryWall<T extends WallItem>({
   onViewportChange,
   onContainerKeyDown,
   className,
+  scrollAreaClassName,
   canvasClassName,
   canvasData,
   role,
@@ -408,6 +410,7 @@ export function MasonryWall<T extends WallItem>({
   const setScrollerNode = useCallback((node: HTMLDivElement | null) => {
     scrollerRef.current = node;
   }, []);
+  const stopSmoothWheel = useCallback(() => viewportRef.current.smoothWheel?.stop(), []);
 
   const selectedSet = selection?.selected ?? EMPTY_SET;
   const interactive = !!selection;
@@ -522,5 +525,10 @@ export function MasonryWall<T extends WallItem>({
     onContextMenuCapture: selection?.hasContextMenu ? handleContextMenuCapture : undefined,
   };
 
-  return renderScroller ? renderScroller(scrollerProps, content) : <div {...scrollerProps}>{content}</div>;
+  // 细滑块（src/ui/ScrollArea.tsx）：拖动与点轨道之前先停下平滑滚轮，不和它抢 scrollTop。
+  return (
+    <ScrollArea className={scrollAreaClassName} onBeforeScroll={stopSmoothWheel}>
+      {renderScroller ? renderScroller(scrollerProps, content) : <div {...scrollerProps}>{content}</div>}
+    </ScrollArea>
+  );
 }

@@ -327,6 +327,12 @@
   background: var(--wall);
 }
 
+/* 订阅墙套在滚动区里（src/ui/ScrollArea.tsx）：外框占住 .pw-frame 横排里剩下的宽。 */
+.pw-wall-area {
+  flex: 1;
+  min-width: 0;
+}
+
 .pw-wall {
   position: relative;
   flex: 1;

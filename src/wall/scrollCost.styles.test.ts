@@ -8,7 +8,8 @@ import stacks from "./wall.css?raw";
 describe("图片墙滚动时不整面重画", () => {
   it("滚动容器不用 scrollbar-gutter 留滚动条的位置：有它就没有单独的合成层", () => {
     expect(appCss).not.toMatch(/\.wall\s*\{[^}]*scrollbar-gutter/);
-    expect(cssRule(appCss, ".wall")["overflow-y"]).toBe("scroll");
+    // 滚动条由滚动区（src/ui/ScrollArea.tsx）画，不占宽度，也就不用 overflow-y: scroll 一直留着它的位置。
+    expect(cssRule(appCss, ".wall")["overflow-y"]).toBe("auto");
   });
 
   it("一摞下面的纸各自一个合成层，旋转交给合成器", () => {

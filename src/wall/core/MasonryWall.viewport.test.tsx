@@ -25,6 +25,27 @@ afterEach(() => {
 });
 
 describe("共用图片墙契约：虚拟挂载、#713 节点复用、多段与缩放", () => {
+  it("滚动元素套在滚动区里：外框带调用方的类名，细滑块对读屏不可见", () => {
+    const ref = createRef<MasonryWallHandle>();
+    render(
+      <MasonryWall
+        ref={ref}
+        items={makeItems(20)}
+        density={240}
+        className="mem-wall"
+        scrollAreaClassName="mem-wall-area"
+        cardAdapter={{ renderCard: ({ item, itemProps }) => <div key={item.id} {...itemProps} /> }}
+        renderScroller={(props, children) => <section {...props}>{children}</section>}
+      />,
+    );
+    const wall = ref.current!.scroller()!;
+    expect(wall.tagName).toBe("SECTION");
+    expect(wall.hasAttribute("data-k-scroll-viewport")).toBe(true);
+    const frame = wall.parentElement!;
+    expect(frame.className).toBe("k-scroll mem-wall-area");
+    expect(frame.querySelector(":scope > .k-scrollbar")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
   it("keeps the wheel's pointer anchor without recalculating card geometry when the columns stay the same", () => {
     const ref = createRef<MasonryWallHandle>();
     const inset = vi.fn(() => 0);
