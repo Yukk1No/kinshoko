@@ -52,6 +52,7 @@
 .k-radio-card.is-on {
   background: var(--accent-soft);
 }
+/* 行没有卡片边框，圆圈是未选项唯一的标记：与勾选框空框同一圈 --ink-3，过 3:1。 */
 .k-radio-card input[type="radio"] {
   appearance: none;
   flex: none;
@@ -59,8 +60,15 @@
   height: 16px;
   margin: 2px 0 0;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--line-2);
-  background: var(--surface);
+  background: var(--well-floor);
+  box-shadow:
+    inset 0 0 0 1px var(--ink-3),
+    var(--well-inset);
+}
+.k-radio-card:hover input[type="radio"]:not(:checked) {
+  box-shadow:
+    inset 0 0 0 1px var(--ink-2),
+    var(--well-inset-hover);
 }
 .k-radio-card input[type="radio"]:checked {
   box-shadow: inset 0 0 0 5px var(--accent-strong);
