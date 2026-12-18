@@ -34,6 +34,10 @@ type Area = {
   easing: boolean;
   written: string;
   dirty: boolean;
+  /** 视口的 overflow 可能变了，下一帧要重读计算样式。只是滚动时不读：每帧读会强制重算样式。 */
+  restyled: boolean;
+  /** 视口此刻被设成不滚（overflow: hidden / clip）。 */
+  clipped: boolean;
   paging: Paging | null;
   hover: boolean;
   dragging: boolean;
@@ -83,8 +87,11 @@ function step(area: Area, now: number, dt: number): boolean {
   const content = viewport.scrollHeight;
   const track = Math.max(client - 2 * TRACK_END, 0);
   // 视口此刻被设成不滚（对话框高度过渡中的 overflow: hidden）时不挂滑块。
-  const clipped = /^(?:hidden|clip)$/.test(getComputedStyle(viewport).overflowY);
-  const overflow = !clipped && content > client + 1;
+  if (area.restyled) {
+    area.restyled = false;
+    area.clipped = /^(?:hidden|clip)$/.test(getComputedStyle(viewport).overflowY);
+  }
+  const overflow = !area.clipped && content > client + 1;
   toggle(root, "overflow", overflow);
   // 不溢出时命中区整个拿掉，指针离开的事件可能等不到。
   if (!overflow && area.hover) {
@@ -138,7 +145,11 @@ function applyMode() {
 function onResize(entries: ResizeObserverEntry[]) {
   for (const entry of entries) {
     const area = areas.get(entry.target) ?? areas.get(entry.target.parentElement as Element);
-    if (area) area.dirty = true;
+    if (area) {
+      area.dirty = true;
+      // 尺寸变了常伴着祖先的类名或样式改动，overflow 也可能跟着变。
+      if (entry.target === area.viewport) area.restyled = true;
+    }
   }
   wake();
 }
@@ -161,12 +172,15 @@ export function attachScrollbar(parts: {
     easing: false,
     written: "",
     dirty: true,
+    restyled: true,
+    clipped: false,
     paging: null,
     hover: false,
     dragging: false,
     idleTimer: 0,
     mutations: new MutationObserver((records) => {
       for (const record of records) {
+        if (record.type === "attributes") area.restyled = true;
         for (const node of record.addedNodes) if (node instanceof Element) resizes?.observe(node);
         for (const node of record.removedNodes) if (node instanceof Element) resizes?.unobserve(node);
       }

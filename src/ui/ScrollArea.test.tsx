@@ -94,6 +94,19 @@ describe("滚动区", () => {
     expect(root.dataset.overflow).toBe("");
   });
 
+  it("只是滚动时不读视口的计算样式：每帧读会强制重算样式，图片墙边滚边挂卡片时重算多出好几倍", () => {
+    const { viewport, thumb } = setup();
+    const read = vi.spyOn(window, "getComputedStyle");
+    for (const top of [100, 300, 500]) {
+      viewport.scrollTop = top;
+      fireEvent.scroll(viewport);
+      frame();
+    }
+    expect(thumb?.style.transform).toBe("translateY(31px)");
+    expect(read.mock.calls.filter(([el]) => el === viewport)).toEqual([]);
+    read.mockRestore();
+  });
+
   it("滑块长度按看得见的比例，位置跟着滚动", () => {
     // 轨道 = 100 − 两端各 3 = 94；露出 1/11，按比例只有 8.5，取下限 32。
     const { viewport, thumb } = setup();
