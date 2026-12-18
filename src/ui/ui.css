@@ -603,6 +603,22 @@
 .k-check-item {
   min-width: 0;
 }
+.k-check-item:has(> .k-check-actions) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+}
+.k-check-actions {
+  display: flex;
+  gap: 4px;
+  align-self: start;
+  padding-top: 4px;
+}
+@media (hover: hover) {
+  .k-check-item:not(:hover, :focus-within) .k-check-actions > .is-reveal {
+    opacity: 0;
+  }
+}
 .k-check-label {
   display: flex;
   align-items: flex-start;
@@ -628,7 +644,11 @@
   opacity: var(--disabled-opacity);
   cursor: default;
 }
+.k-check-item:has(> .k-check-below) + .k-check-item {
+  margin-top: 4px;
+}
 .k-check-below {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

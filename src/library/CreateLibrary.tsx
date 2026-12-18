@@ -64,7 +64,7 @@ export function NewLibraryFields({
           <Tip label={value.parent} align="start">
             <span className="create-library-path-text">{path}</span>
           </Tip>
-          <button ref={chooser} type="button" className="k-btn is-sm" disabled={disabled} onClick={onChoose}>
+          <button ref={chooser} type="button" className="k-btn is-sm is-quiet" disabled={disabled} onClick={onChoose}>
             <span className="k-label">{chooseLabel}</span>
           </button>
         </div>
@@ -90,7 +90,7 @@ export function NewLibraryFields({
           <Tip label={value.parent ? path : null} align="start">
             <span className="create-library-path-text">{path}</span>
           </Tip>
-          <button ref={chooser} type="button" className="k-btn is-sm" disabled={disabled} onClick={onChoose}>
+          <button ref={chooser} type="button" className="k-btn is-sm is-quiet" disabled={disabled} onClick={onChoose}>
             <span className="k-label">{chooseLabel}</span>
           </button>
         </div>
