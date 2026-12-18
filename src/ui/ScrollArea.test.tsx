@@ -1,5 +1,5 @@
 import { act, fireEvent, render } from "@testing-library/react";
-import { createRef } from "react";
+import { createRef, type ReactNode, type Ref } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resize, setMedia } from "../test/platform";
 import { ScrollArea } from "./ScrollArea";
@@ -49,6 +49,24 @@ describe("滚动区", () => {
     expect(viewport.parentElement).toBe(root);
     expect(root.className).toBe("k-scroll frame");
     expect(bar?.parentElement).toBe(root);
+  });
+
+  it("子组件没把视口标记传到自己的根上时，滚动区自己补上：藏起系统滚动条的规则靠它", () => {
+    function Dropping({ ref, children }: { ref?: Ref<HTMLDivElement>; children: ReactNode }) {
+      return (
+        <div ref={ref} className="dropping">
+          {children}
+        </div>
+      );
+    }
+    const view = render(
+      <ScrollArea>
+        <Dropping>
+          <p>行</p>
+        </Dropping>
+      </ScrollArea>,
+    );
+    expect(view.container.querySelector(".dropping")?.hasAttribute("data-k-scroll-viewport")).toBe(true);
   });
 
   it("滑块读屏看不见，也不能用 Tab 走到", () => {

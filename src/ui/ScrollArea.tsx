@@ -61,6 +61,8 @@ export function ScrollArea({
   const ref = useCallback(
     (node: HTMLElement | null) => {
       assign(outer, node);
+      // 子组件没把标记传到根上（只转了 ref）时补上：藏起系统滚动条、高对比度还原它的规则都靠这个标记。
+      if (node && !node.hasAttribute("data-k-scroll-viewport")) node.setAttribute("data-k-scroll-viewport", "");
       setViewport(node);
     },
     [outer],
