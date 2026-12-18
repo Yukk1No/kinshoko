@@ -10,9 +10,6 @@ const LEGACY: Record<string, { pattern: RegExp; reason: string }[]> = {
       reason: "还没套滚动区的地方仍用这条全局细条；所有滚动区迁完后的最后一步拆掉它和 --scroll-thumb* 令牌",
     },
   ],
-  "../pixiv/artist-directory.css": [
-    { pattern: /scrollbar-gutter/, reason: "画师目录 .pw-dir-index 与图片墙、订阅墙一批迁移" },
-  ],
 };
 
 // 会竖着滚的元素（overflow / overflow-y 为 auto 或 scroll）都是滚动区的视口，选择器登记在 VIEWPORTS；

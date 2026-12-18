@@ -555,7 +555,10 @@
   overflow-wrap: anywhere;
 }
 
-/* 搜索到的画师：一格名字，旁边关注。 */
+/* 搜索到的画师：一格名字，旁边关注。结果套在滚动区里（src/ui/ScrollArea.tsx），外框占住剩下的高度。 */
+.pw-results-area {
+  flex: 1;
+}
 .pw-results {
   display: flex;
   flex: 1;
