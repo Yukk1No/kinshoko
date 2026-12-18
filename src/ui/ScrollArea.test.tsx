@@ -1,7 +1,7 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { createRef, type ReactNode, type Ref } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resize, setMedia } from "../test/platform";
+import { animations, FakeScrollTimeline, resize, setMedia } from "../test/platform";
 import { ScrollArea } from "./ScrollArea";
 import { SCROLLBAR_TIMING } from "./scroll/engine";
 
@@ -9,6 +9,13 @@ import { SCROLLBAR_TIMING } from "./scroll/engine";
 function size(el: HTMLElement, content: number, client = 100) {
   Object.defineProperty(el, "clientHeight", { configurable: true, get: () => client });
   Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => content });
+}
+
+/** 滑块上那条跟着视口滚动的动画：起点 0，终点是滑块能走的路（轨道 − 长度）。 */
+function travel(thumb: HTMLElement | null) {
+  const [motion] = animations(thumb!);
+  const frames = motion.effect.getKeyframes() as Keyframe[];
+  return { motion, from: frames[0].transform, to: frames[frames.length - 1].transform };
 }
 
 /** 跑一帧共用循环。 */
@@ -94,27 +101,64 @@ describe("滚动区", () => {
     expect(root.dataset.overflow).toBe("");
   });
 
-  it("只是滚动时不读视口的计算样式：每帧读会强制重算样式，图片墙边滚边挂卡片时重算多出好几倍", () => {
+  it("滑块的位置由跟着视口滚动的时间线驱动（合成器跑），引擎只写长度与走完的路", () => {
+    // 轨道 = 100 − 两端各 3 = 94；露出 1/11，按比例只有 8.5，取下限 32；能走 94 − 32 = 62。
     const { viewport, thumb } = setup();
+    expect(thumb?.style.height).toBe("32px");
+    const { motion, from, to } = travel(thumb);
+    const timing = motion.effect.getTiming() as KeyframeAnimationOptions;
+    expect(timing.timeline).toBeInstanceOf(FakeScrollTimeline);
+    expect((timing.timeline as ScrollTimeline).source).toBe(viewport);
+    expect((timing.timeline as ScrollTimeline).axis).toBe("block");
+    expect(timing.fill).toBe("both");
+    expect([from, to]).toEqual(["translateY(0px)", "translateY(62px)"]);
+    expect(thumb?.style.transform).toBe("");
+  });
+
+  it("只是滚动时引擎不读也不写：不读计算样式和尺寸，不动滑块的样式，样式不用每帧重算", () => {
+    const { viewport, thumb } = setup();
+    const style = thumb!.getAttribute("style");
     const read = vi.spyOn(window, "getComputedStyle");
+    const heights = vi.spyOn(viewport, "scrollHeight", "get");
     for (const top of [100, 300, 500]) {
       viewport.scrollTop = top;
       fireEvent.scroll(viewport);
       frame();
     }
-    expect(thumb?.style.transform).toBe("translateY(31px)");
-    expect(read.mock.calls.filter(([el]) => el === viewport)).toEqual([]);
+    expect(thumb!.getAttribute("style")).toBe(style);
+    expect(read).not.toHaveBeenCalled();
+    expect(heights).not.toHaveBeenCalled();
     read.mockRestore();
   });
 
-  it("滑块长度按看得见的比例，位置跟着滚动", () => {
-    // 轨道 = 100 − 两端各 3 = 94；露出 1/11，按比例只有 8.5，取下限 32。
-    const { viewport, thumb } = setup();
-    expect(thumb?.style.height).toBe("32px");
-    viewport.scrollTop = 500;
-    fireEvent.scroll(viewport);
+  it("滚动停下（scrollend）时重量一次：内容在滚动中变了也能跟上", () => {
+    const { viewport, thumb } = setup(200);
+    size(viewport, 2000);
+    setMedia("(prefers-reduced-motion: reduce)", true);
+    viewport.dispatchEvent(new Event("scrollend"));
     frame();
-    expect(thumb?.style.transform).toBe("translateY(31px)");
+    expect(thumb?.style.height).toBe("32px");
+  });
+
+  it("在视口里打字让内容变高时重量（textarea 没有子元素，ResizeObserver 看不到）", () => {
+    const { viewport, root } = setup(100);
+    expect(root.dataset.overflow).toBeUndefined();
+    size(viewport, 300);
+    fireEvent.input(viewport);
+    frame();
+    expect(root.dataset.overflow).toBe("");
+  });
+
+  it("命中区下端让出位置时（备注框的拖拽角），轨道按命中区算", async () => {
+    const { viewport, bar, thumb } = setup(200);
+    bar!.style.bottom = "14px";
+    setMedia("(prefers-reduced-motion: reduce)", true);
+    viewport.style.minHeight = "60px"; // 视口的属性变了：重读样式
+    await act(async () => {}); // MutationObserver 在微任务里报
+    frame();
+    // 轨道 = 100 − 14 − 两端各 3 = 80；露出一半，上限 40% 是 32，能走 48。
+    expect(thumb?.style.height).toBe("32px");
+    expect(travel(thumb).to).toBe("translateY(48px)");
   });
 
   it("内容变长时长度缓动到新值；减弱动效时直接到位", () => {
@@ -133,6 +177,8 @@ describe("滚动区", () => {
     resize(viewport);
     frame();
     expect(thumb?.style.height).toBe("37.6px");
+    // 长度变了，滑块能走的路跟着变：94 − 37.6 = 56.4。
+    expect(travel(thumb).to).toBe("translateY(56.4px)");
   });
 
   it("拖动滑块按比例滚动，先通知区域停下自己的滚轮动画", () => {

@@ -117,11 +117,14 @@ const running = new Map<Element, FakeAnimation[]>();
 class FakeKeyframeEffect {
   constructor(
     readonly target: Element,
-    private readonly keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
+    private keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
     private readonly timing: KeyframeEffectOptions,
   ) {}
   getKeyframes() {
     return this.keyframes;
+  }
+  setKeyframes(keyframes: Keyframe[] | PropertyIndexedKeyframes | null) {
+    this.keyframes = keyframes;
   }
   getTiming() {
     return this.timing;
@@ -198,7 +201,18 @@ export function resetPlatform(): void {
   running.clear();
 }
 
+/** jsdom 没有滚动驱动的动画：只记下跟着哪个元素、哪个方向滚，供测试检查。 */
+export class FakeScrollTimeline {
+  readonly source: Element | null;
+  readonly axis: ScrollAxis;
+  constructor(options?: ScrollTimelineOptions) {
+    this.source = options?.source ?? null;
+    this.axis = options?.axis ?? "block";
+  }
+}
+
 globalThis.ResizeObserver = FakeResizeObserver;
+(globalThis as { ScrollTimeline?: unknown }).ScrollTimeline ??= FakeScrollTimeline;
 globalThis.IntersectionObserver = FakeIntersectionObserver;
 
 window.matchMedia = (query: string) => {

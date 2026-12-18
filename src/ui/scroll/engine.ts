@@ -5,8 +5,9 @@ import { barMode, subscribeBarMode } from "./probe";
 
 /**
  * 所有滚动区共用的一个 rAF 循环与一个 ResizeObserver（design/ui-system/scroll-area.md）。
- * 循环只读视口的 scrollTop 与尺寸，只写滑块的高度与 transform；没有区域在动时停下。
- * 滚动本身仍是原生的：滚轮、触控板、键盘、查找都不经过这里。
+ * 滑块的位置交给跟着视口滚动的时间线（ScrollTimeline）：合成器每帧移动它，滚动时这里不读不写，样式也不用重算。
+ * 循环只在尺寸、内容或规则变了时量一次视口，写滑块的长度与能走的路；翻页、拖动时的气泡、长度缓动也走它。
+ * 没有区域在动时停下。滚动本身仍是原生的：滚轮、触控板、键盘、查找都不经过这里。
  */
 export const SCROLLBAR_TIMING = {
   /** “滚动时显示”下，最后一次滚动、悬停或拖动之后，滑块再停留多久才淡出（淡出本身用 --t）。 */
@@ -30,9 +31,14 @@ type Area = {
   thumb: HTMLElement;
   beforeScroll?: () => void;
   bubble?: Bubble;
+  /** 滑块上跟着视口滚动的动画：从 0 走到“轨道 − 长度”。 */
+  motion: Animation;
+  path: KeyframeEffect;
   length: number | null;
   easing: boolean;
   written: string;
+  /** 命中区下端让出的距离（备注框的拖拽角），随 restyled 重读。 */
+  inset: number;
   dirty: boolean;
   /** 视口的 overflow 可能变了，下一帧要重读计算样式。只是滚动时不读：每帧读会强制重算样式。 */
   restyled: boolean;
@@ -83,14 +89,15 @@ function step(area: Area, now: number, dt: number): boolean {
     if (t >= 1) area.paging = null;
     else moving = true;
   }
-  const client = viewport.clientHeight;
-  const content = viewport.scrollHeight;
-  const track = Math.max(client - 2 * TRACK_END, 0);
   // 视口此刻被设成不滚（对话框高度过渡中的 overflow: hidden）时不挂滑块。
   if (area.restyled) {
     area.restyled = false;
     area.clipped = /^(?:hidden|clip)$/.test(getComputedStyle(viewport).overflowY);
+    area.inset = Number.parseFloat(getComputedStyle(area.bar).bottom) || 0;
   }
+  const client = viewport.clientHeight;
+  const content = viewport.scrollHeight;
+  const track = trackOf(area, client);
   const overflow = !area.clipped && content > client + 1;
   toggle(root, "overflow", overflow);
   // 不溢出时命中区整个拿掉，指针离开的事件可能等不到。
@@ -102,16 +109,26 @@ function step(area: Area, now: number, dt: number): boolean {
   const length = area.length === null || reducedNow() || !overflow ? target : easeLength(area.length, target, dt);
   area.length = length;
   area.easing = length !== target;
-  const offset = thumbOffset({ scroll: viewport.scrollTop, client, content, track, length });
-  if (area.dragging && area.bubble) showBubble(area, area.bubble, TRACK_END + offset + length / 2);
-  const written = `${length.toFixed(2)}|${offset.toFixed(2)}`;
+  if (area.dragging && area.bubble) {
+    const offset = thumbOffset({ scroll: viewport.scrollTop, client, content, track, length });
+    showBubble(area, area.bubble, TRACK_END + offset + length / 2);
+  }
+  const written = `${length.toFixed(2)}|${track.toFixed(2)}`;
   if (written !== area.written) {
     area.written = written;
     thumb.style.height = `${length}px`;
-    thumb.style.transform = `translateY(${offset}px)`;
+    area.path.setKeyframes(travel(Math.max(track - length, 0)));
   }
   return moving || area.easing;
 }
+
+/** 轨道：命中区的高减去下端让出的距离，两端再各让 TRACK_END。 */
+function trackOf(area: Area, client: number) {
+  return Math.max(client - area.inset - 2 * TRACK_END, 0);
+}
+
+/** 滑块从轨道顶端走到离顶端 `room` px，滚动进度从 0 到 1。 */
+const travel = (room: number): Keyframe[] => [{ transform: "translateY(0px)" }, { transform: `translateY(${room}px)` }];
 
 /** 气泡竖着居中在滑块中点（命中区里的 `centre`），写上那一行所在的组；没有组名时藏起。 */
 function showBubble(area: Area, bubble: Bubble, centre: number) {
@@ -166,11 +183,19 @@ export function attachScrollbar(parts: {
   resizes ??= new ResizeObserver(onResize);
   if (areas.size === 0) stopMode = subscribeBarMode(applyMode);
   const { viewport, bar, thumb } = parts;
+  // 时间线跟着视口的竖向滚动：进度 = scrollTop ÷ (scrollHeight − clientHeight)，正是 thumbOffset 的比例。
+  const motion = thumb.animate(travel(0), {
+    timeline: new ScrollTimeline({ source: viewport, axis: "block" }),
+    fill: "both",
+  });
   const area: Area = {
     ...parts,
+    motion,
+    path: motion.effect as KeyframeEffect,
     length: null,
     easing: false,
     written: "",
+    inset: 0,
     dirty: true,
     restyled: true,
     clipped: false,
@@ -199,9 +224,16 @@ export function attachScrollbar(parts: {
     attributeFilter: ["class", "style", "data-moving"],
   });
 
+  // 滑块跟着时间线走，滚动时不用量：只亮起滑块；拖动时气泡要跟着改字。
   const onScroll = () => {
-    area.dirty = true;
     activate(area);
+    if (!area.dragging || !area.bubble) return;
+    area.dirty = true;
+    wake();
+  };
+  // 停下时重量一次，内容在滚动中变了也能跟上；打字让 textarea 变高时 ResizeObserver 看不到，也要重量。
+  const remeasure = () => {
+    area.dirty = true;
     wake();
   };
   const onEnter = () => {
@@ -235,6 +267,8 @@ export function attachScrollbar(parts: {
   };
 
   viewport.addEventListener("scroll", onScroll, { passive: true });
+  viewport.addEventListener("scrollend", remeasure);
+  viewport.addEventListener("input", remeasure);
   bar.addEventListener("pointerenter", onEnter);
   bar.addEventListener("pointerleave", onLeave);
   bar.addEventListener("pointerdown", onDown);
@@ -244,6 +278,9 @@ export function attachScrollbar(parts: {
 
   return () => {
     viewport.removeEventListener("scroll", onScroll);
+    viewport.removeEventListener("scrollend", remeasure);
+    viewport.removeEventListener("input", remeasure);
+    area.motion.cancel();
     bar.removeEventListener("pointerenter", onEnter);
     bar.removeEventListener("pointerleave", onLeave);
     bar.removeEventListener("pointerdown", onDown);
@@ -275,7 +312,7 @@ function startDrag(area: Area, event: PointerEvent) {
   const move = (e: PointerEvent) => {
     const client = viewport.clientHeight;
     const content = viewport.scrollHeight;
-    const track = Math.max(client - 2 * TRACK_END, 0);
+    const track = trackOf(area, client);
     const length = area.length ?? thumbLength({ client, content, track });
     viewport.scrollTop = scrollForDrag({ from, delta: e.clientY - startY, client, content, track, length });
     area.dirty = true;
