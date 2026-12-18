@@ -80,7 +80,12 @@ const layoutMeta = new WeakMap<Layout, MasonryMeta>();
 
 function sameOptions(a: PlacementOptions, b: PlacementOptions): boolean {
   return (
-    a.width === b.width && a.columns === b.columns && a.gap === b.gap && a.pad === b.pad && a.padEnd === b.padEnd && a.capRatio === b.capRatio
+    a.width === b.width &&
+    a.columns === b.columns &&
+    a.gap === b.gap &&
+    a.pad === b.pad &&
+    a.padEnd === b.padEnd &&
+    a.capRatio === b.capRatio
   );
 }
 
