@@ -47,6 +47,7 @@ export function useWorkspacePanes(
     onPaneOpen,
     pinned: panePinned,
     onPinned: onPanePinned,
+    hidden,
   });
   // 侧栏这张纸里按多宽排：不并排（抽屉）时 panes.sidebar 是 0，纸仍按上次并排的宽度画（frame.css）。
   const [sheetWidth, setSheetWidth] = useState(panes.sidebar || SIDEBAR_WIDTH.initial);

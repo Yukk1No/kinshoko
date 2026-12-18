@@ -54,11 +54,21 @@ export function fitPanes(body: number, inspector: number, sidebar: boolean): { s
   return { sidebar: SIDEBAR_WIDTH.initial - sidebarCut, inspector: inspector - inspectorCut };
 }
 
-/** 详情面板在并排的侧栏旁画多宽；侧栏不并排时左边只留着把手。 */
-export function fitInspector(body: number, inspector: number, sidebarDocked: boolean): number {
-  return sidebarDocked
+/** 图片页的详情面板是否浮起：窄到这一步时侧栏一定是抽屉，左边留着把手，主区按扣掉把手的宽度算。 */
+export function workspaceInspectorFloats(body: number): boolean {
+  return inspectorFloats(body - SIDEBAR_HANDLE);
+}
+
+/**
+ * 图片页的详情面板画多宽。浮起时盖在主区上；侧栏固定、开着且放得下时排在并排的侧栏旁；
+ * 否则侧栏是抽屉，左边只留着把手。`sidebarPinnedOpen`：侧栏固定且开着。
+ */
+export function fitInspector(body: number, inspector: number, sidebarPinnedOpen: boolean): number {
+  const beside = body - SIDEBAR_HANDLE;
+  if (inspectorFloats(beside)) return floatingInspectorWidth(beside, inspector);
+  return sidebarPinnedOpen && !isNarrow(body, inspector)
     ? fitPanes(body, inspector, true).inspector
-    : fitPanes(body - SIDEBAR_HANDLE, inspector, false).inspector;
+    : fitPanes(beside, inspector, false).inspector;
 }
 
 /** 元素的内容宽度，跟着窗口变化；还没挂上时为 0。 */
@@ -87,6 +97,7 @@ export function usePaneFold({
   onPaneOpen,
   pinned = true,
   onPinned,
+  hidden = false,
 }: {
   body: number;
   /** 详情面板的宽度，关着为 0。 */
@@ -97,6 +108,8 @@ export function usePaneFold({
   /** 侧栏固定在墙边（并排）；没固定时是抽屉。 */
   pinned?: boolean;
   onPinned?: (pinned: boolean) => void;
+  /** 工作区藏着（还没有图库、订阅页盖着）：这时的收起是那一页的事，不算取消固定。 */
+  hidden?: boolean;
 }): { sidebar: number; floating: boolean; docked: boolean; pinnable: boolean } {
   const narrow = isNarrow(body, inspector);
   /** 变窄前侧栏开着没有；不窄时为 null。 */
@@ -120,7 +133,7 @@ export function usePaneFold({
   // 并排的侧栏被收起（收起按钮、Ctrl B、点当前的图标）：以后从把手上抽出来。窗口变窄时的自动收起不算。
   const wasDocked = useRef(docked);
   useLayoutEffect(() => {
-    if (wasDocked.current && !paneOpen && !narrow) onPinned?.(false);
+    if (wasDocked.current && !paneOpen && !narrow && !hidden) onPinned?.(false);
     wasDocked.current = docked;
   });
   return { sidebar: docked ? fitPanes(body, visibleWidth, true).sidebar : 0, floating, docked, pinnable: fits };

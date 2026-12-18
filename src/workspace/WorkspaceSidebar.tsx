@@ -11,6 +11,7 @@ import { useFloatEscape } from "../shell/paneFit";
 import type { Section } from "../shell/Rail";
 import { SideSheet } from "../shell/WindowSheets";
 import { Tip } from "../ui/Tip";
+import { useHandleSpring } from "./useHandleSpring";
 
 /**
  * 工作区左栏：文件夹（图库与查找范围）、参考组或截图历史。
@@ -24,6 +25,7 @@ export function WorkspaceSidebar({
   onPin,
   paneRef,
   onPaneToggle,
+  onPaneOpen,
   libraryControls,
   status,
   workspaceScope,
@@ -49,6 +51,7 @@ export function WorkspaceSidebar({
   /** 侧栏元素，主窗口据此量详情面板开合时墙的终点宽度。 */
   paneRef?: (element: HTMLElement | null) => void;
   onPaneToggle: () => void;
+  onPaneOpen: (open: boolean) => void;
   libraryControls: ReactNode;
   status: WorkspaceStatus | null;
   workspaceScope: WorkspaceScope;
@@ -68,6 +71,7 @@ export function WorkspaceSidebar({
   const { t } = useTranslation("workspace");
   const sectionName = section === "groups" ? t("pane.groups") : t("pane.captures");
   const collapseButton = useRef<HTMLButtonElement>(null);
+  const spring = useHandleSpring(paneOpen, onPaneOpen);
   return (
     <>
       {/* 抽屉开着时墙上蒙一层淡遮罩，点它收回；收着时透明、不接指针，跟着抽屉淡入淡出。 */}
@@ -82,6 +86,7 @@ export function WorkspaceSidebar({
             aria-label={t("expandPane")}
             aria-expanded={paneOpen}
             onClick={onPaneToggle}
+            {...spring}
             data-kubai-trigger
           >
             <PanelLeftOpen size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
@@ -97,7 +102,7 @@ export function WorkspaceSidebar({
       >
         <header className="pane-head" data-tauri-drag-region>
           {section === "browse" ? (
-            // 收起时图库控件留着，随纸一起裁走（收起的侧栏不可操作，顶栏也不另放一套）。
+            // 收起时图库控件留着，随纸一起滑走（收起的侧栏不可操作，顶栏也不另放一套）。
             <div className="pane-library">{libraryControls}</div>
           ) : (
             <h1 className="k-title">{sectionName}</h1>

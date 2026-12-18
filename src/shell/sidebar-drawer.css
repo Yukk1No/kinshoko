@@ -60,6 +60,10 @@
     background-color var(--t) var(--ease),
     color var(--t) var(--ease);
 }
+/* 拖着图片经过时只认把手本身，图标里不起一对进出事件（useHandleSpring.ts）。 */
+.sidebar-handle > svg {
+  pointer-events: none;
+}
 .sidebar-handle:hover {
   background-image: linear-gradient(var(--hover), var(--hover));
   color: var(--ink);

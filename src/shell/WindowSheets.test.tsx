@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { App } from "../App";
 import { SideSheet } from "./WindowSheets";
+import { DRAG_IMAGES } from "../wall/wallShared";
+import { SPRING_OPEN_MS } from "../library/WorkspacePane";
 import { backend, library } from "../App.fixtures";
 import { cssRule } from "../ui/cssRule";
 import frame from "./frame.css?raw";
@@ -118,6 +120,36 @@ describe("工作区侧栏的固定与抽屉", () => {
     expect(within(pane).queryByRole("button", { name: "固定侧栏" })).toBeNull();
     expect(document.activeElement).toBe(within(pane).getByRole("button", { name: "收起侧栏" }));
     expect(localStorage.getItem("kinshoko.sidebar.pinned")).toBe("1");
+  });
+
+  it("拖着图片悬停在把手上约 0.6 秒，抽屉抽出来能放进文件夹；这一趟拖动结束后收回", async () => {
+    localStorage.setItem("kinshoko.sidebar.pinned", "0");
+    backend(library);
+    render(<App />);
+    await screen.findAllByRole("img");
+    const pane = document.querySelector<HTMLElement>(".sidebar-slot")!;
+    const handle = screen.getByRole("button", { name: "展开侧栏" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const dataTransfer = { types: [DRAG_IMAGES], getData: () => "[]" };
+      // 拖的不是图（比如系统里的文字）：不展开。
+      fireEvent.dragEnter(handle, { dataTransfer: { types: ["text/plain"], getData: () => "" } });
+      act(() => vi.advanceTimersByTime(SPRING_OPEN_MS));
+      expect(pane.dataset.collapsed).toBe("true");
+      // 没到时间就离开：不展开。
+      fireEvent.dragEnter(handle, { dataTransfer });
+      act(() => vi.advanceTimersByTime(SPRING_OPEN_MS - 100));
+      fireEvent.dragLeave(handle, { dataTransfer });
+      act(() => vi.advanceTimersByTime(SPRING_OPEN_MS));
+      expect(pane.dataset.collapsed).toBe("true");
+      fireEvent.dragEnter(handle, { dataTransfer });
+      act(() => vi.advanceTimersByTime(SPRING_OPEN_MS));
+      expect(pane.dataset.collapsed).toBe("false");
+      fireEvent(window, new Event("dragend"));
+      expect(pane.dataset.collapsed).toBe("true");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("记得没固定：重开时侧栏收在把手里", async () => {

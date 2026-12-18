@@ -9,7 +9,7 @@ import { useFolderJump } from "./useFolderJump";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { type ImportControl } from "../library/ImportMenu";
-import { fitInspector, floatingInspectorWidth, inspectorFloats, isNarrow } from "../shell/paneFit";
+import { fitInspector, workspaceInspectorFloats } from "../shell/paneFit";
 import { usePanePinned } from "../shell/panePinned";
 import { SheetDesk } from "../shell/WindowSheets";
 import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
@@ -192,7 +192,7 @@ export function LibraryWorkspace({
   });
 
   // 窄窗口里侧栏与详情面板按余量一起让位，主区不低于 300（#274）。
-  const inspectorFloating = inspectorFloats(bodyWidth);
+  const inspectorFloating = workspaceInspectorFloats(bodyWidth);
   const inspector = useWorkspaceInspector({
     selected,
     setSelected,
@@ -206,10 +206,7 @@ export function LibraryWorkspace({
     inspectorWidth,
     inspectorShown: inspectorShown && !previewing,
     onInspectorShown,
-    fitPanel: (width) =>
-      inspectorFloating
-        ? floatingInspectorWidth(bodyWidth, width)
-        : fitInspector(bodyWidth, width, paneOpen && panePinned && !isNarrow(bodyWidth, width)),
+    fitPanel: (width) => fitInspector(bodyWidth, width, paneOpen && panePinned),
   });
   const { selectionLibrary, selectedCards, inspected, panelIds, inspectorOpen, drag, toggleInspector, openSources } =
     inspector;
@@ -326,6 +323,7 @@ export function LibraryWorkspace({
             onPin={pin}
             paneRef={setSidebarElement}
             onPaneToggle={onPaneToggle}
+            onPaneOpen={onPaneOpen}
             libraryControls={libraryControls}
             status={status}
             workspaceScope={workspaceScope}
