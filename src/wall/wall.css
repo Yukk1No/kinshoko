@@ -495,7 +495,3 @@
   background: var(--surface);
   border-radius: 6px;
 }
-.trash-options {
-  max-height: 30vh;
-  overflow: auto;
-}

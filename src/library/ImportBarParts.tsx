@@ -18,6 +18,7 @@ import { describeCommandError } from "../ipc/commandError";
 import type { FinishedImport, RunningImport } from "./ImportBar";
 import { DialogShell } from "../ui/DialogShell";
 import { ObjectSummary } from "../ui/ObjectSummary";
+import { ScrollArea } from "../ui/ScrollArea";
 import { WarnIcon } from "../ui/WarnIcon";
 import type { ToastOptions } from "../ui/Toast";
 import { useTranslation } from "react-i18next";
@@ -157,14 +158,16 @@ function RejectedFiles({ items }: { items: ImportReport["items"] }) {
       </div>
       <div id={list} className="k-task-more" hidden={!open}>
         {open && (
-          <ul>
-            {items.map((item) => (
-              <li key={item.path}>
-                <span className="import-report-path">{item.path}</span>
-                <span className="import-report-reason">{reason(item.outcome)}</span>
-              </li>
-            ))}
-          </ul>
+          <ScrollArea className="k-task-more-area">
+            <ul>
+              {items.map((item) => (
+                <li key={item.path}>
+                  <span className="import-report-path">{item.path}</span>
+                  <span className="import-report-reason">{reason(item.outcome)}</span>
+                </li>
+              ))}
+            </ul>
+          </ScrollArea>
         )}
       </div>
     </>
@@ -365,13 +368,15 @@ export function ImportPlanDialog({
           >
             <details className="k-task-more">
               <summary>{t("from")}</summary>
-              <ul>
-                {plan.paths.map((path) => (
-                  <li key={path}>
-                    <span className="import-report-path">{path}</span>
-                  </li>
-                ))}
-              </ul>
+              <ScrollArea className="k-task-more-area">
+                <ul>
+                  {plan.paths.map((path) => (
+                    <li key={path}>
+                      <span className="import-report-path">{path}</span>
+                    </li>
+                  ))}
+                </ul>
+              </ScrollArea>
             </details>
           </ObjectSummary>
           {picker}

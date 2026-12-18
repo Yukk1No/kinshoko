@@ -222,7 +222,7 @@ function BatchPreview({
       ) : (
         <>
           {emptyTrash && available.length > 0 && (
-            <CheckList className="trash-options" disabled={busy} label={t("chooseLibraries")}>
+            <CheckList disabled={busy} label={t("chooseLibraries")}>
               {available.map(({ libraryId, preview }) => (
                 <CheckItem
                   key={libraryId}

@@ -15,6 +15,45 @@ const LEGACY: Record<string, { pattern: RegExp; reason: string }[]> = {
   ],
 };
 
+// 会竖着滚的元素（overflow / overflow-y 为 auto 或 scroll）都是滚动区的视口，选择器登记在 VIEWPORTS；
+// 还没迁的列在 PENDING 并写明理由。全局细条（base.css）要等 PENDING 清空才能拆。
+const VIEWPORTS = new Set([
+  "./scroll-area.css: :where(.k-scroll > [data-k-scroll-viewport])",
+  "../shell/inspector.css: .insp-body",
+  "../shell/sidebar.css: .side-scroll",
+  "../shell/welcome.css: .library-start-content",
+  "./fields.css: .k-listbox",
+  "../pixiv/pixiv-dock.css: .pw-recent-list",
+  "../pixiv/pixiv-dock.css: .pw-dock-tray-body",
+  "../pixiv/pixiv-dock.css: .pw-dock-tray-list",
+  "./ui-dock.css: .k-dialog-body",
+  "./ui-dock.css: .k-dialog-height",
+  "../settings/settings.css: .k-set-tabs",
+  "../settings/settings.css: .settings-diagnostics",
+  "../settings/settings.css: .k-settings .settings-diagnostics",
+  "./dialogs-tasks.css: .k-task-more ul",
+  "./dialogs-tasks.css: .k-task-cards-list",
+  "../search/tag-groups.css: .k-groups-list",
+  "../pixiv/pixiv-account.css: .pw-account-items",
+]);
+const PENDING: Record<string, string> = {
+  // 装着滚动区时由 .k-popup:has(> .k-scroll) 改成 overflow: hidden，只做外框。
+  "./ui.css: .k-popup": "浮层的外框；里面套了滚动区时不再自己滚",
+  "./menu.css: .k-popup[data-k-level]": "菜单每一层都套了滚动区，这条由 .k-popup:has(> .k-scroll) 盖过",
+  "./ui-dock.css: .k-dialog": "对话框的兜底：正文缩到最小仍放不下（窗口极矮）时整个对话框滚",
+  "../shell/sidebar.css: .sidebar": "文件夹树在 .side-scroll 里，高度不受限，自己不会滚",
+  "../shell/sidebar.css: .sidebar-slot .selection": "没有元素用这个类",
+  "../shell/sidebar.css: .sidebar-slot .sidebar-tag-groups": "标签分组只在对话框与设置里打开，不在侧栏里",
+  "../fidelity/fidelity-gate.css: .gate": "还原度门槛实验页，开发时才打开",
+  "../wall/wall.css: .wall": "图片墙与订阅墙、画师目录一批迁移",
+  "../pixiv/pixiv.css: .pw-wall": "图片墙与订阅墙、画师目录一批迁移",
+  "../pixiv/pixiv.css: .pw-results": "图片墙与订阅墙、画师目录一批迁移",
+  "../pixiv/artist-directory.css: .pw-dir-index": "图片墙与订阅墙、画师目录一批迁移",
+  "../desktop/capture-history.css: .capture-history": "与截图历史的位置提示一批迁移",
+  "../desktop/capture-history.css: .reference-groups": "与截图历史的位置提示一批迁移",
+  "../desktop/desk-groups.css: .desk-card-body": "与截图历史一批迁移",
+};
+
 // 横向的标签条只是藏起滚动条（滚轮与拖动照常），不画滑块。
 const HIDDEN_ONLY = new Set(["../pixiv/pixiv.css", "../wall/wall-floats.css"]);
 
@@ -58,6 +97,16 @@ describe("滚动条只由滚动区画", () => {
     expect(code(sheets["./scroll-area.css"])).toMatch(
       /@media \(forced-colors: active\) \{\s*\.k-scroll > \[data-k-scroll-viewport\] \{\s*scrollbar-width: auto;/,
     );
+  });
+
+  it("会竖着滚的元素都是滚动区的视口，没迁的登记在 PENDING", () => {
+    const scrolling = Object.entries(sheets).flatMap(([path, css]) =>
+      [...code(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter(([, , body]) => /(^|[;\s])overflow(-y)?:\s*(auto|scroll)/.test(body))
+        .map(([, selector]) => `${path}: ${selector.trim().replace(/\s+/g, " ")}`),
+    );
+    expect(scrolling.filter((key) => !VIEWPORTS.has(key) && !(key in PENDING))).toEqual([]);
+    expect([...VIEWPORTS, ...Object.keys(PENDING)].filter((key) => !scrolling.includes(key))).toEqual([]);
   });
 
   it("白名单里的每一条都还在用：迁完一处就删掉它的条目", () => {

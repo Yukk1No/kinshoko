@@ -6,6 +6,7 @@ import { errorText } from "../ipc/commandError";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { subscriptionCheckNow } from "../ipc/subscriptions";
 import { DensitySlider } from "../wall/DensitySlider";
+import { ScrollArea } from "../ui/ScrollArea";
 import { Select } from "../ui/Select";
 import { useToast } from "../ui/Toast";
 import { accountActions } from "../subscriptions/accountActions";
@@ -78,59 +79,63 @@ function AccountPanel({
   };
   return (
     <>
-      <div className="pw-account-items">
-        {expired && (
-          <button type="button" className="pw-account-item is-strong" onClick={run(actions.signIn)}>
-            <TriangleAlert size={16} strokeWidth={1.75} className="is-warn" trigger="none" />
-            {t("account.signInAgain")}
-          </button>
-        )}
-        {checkMeta !== null && (
-          <button
-            type="button"
-            className="pw-account-item"
-            disabled={view.kind !== "idle"}
-            // 面板不收：这一行就地变成“正在检查”，检查完写新的同步时间。
-            onClick={() => subscriptionCheckNow().catch((e) => toast.error(t("check.failed", { error: errorText(e) })))}
-          >
-            <RotateCw size={16} strokeWidth={1.75} trigger="parent" />
-            {t("settings.check")}
-            <span className="k-list-desc pw-account-meta" role="status">
-              {checkMeta}
-            </span>
-          </button>
-        )}
-        {library && (
-          <div className="pw-account-item is-control">
-            <FolderInput size={16} strokeWidth={1.75} trigger="none" />
-            <span>{t("settings.newSubscriptions")}</span>
-            <Select label={t("settings.newSubscriptions")} className="is-sm" {...library} onOpenChange={hold} />
-          </div>
-        )}
-        <button type="button" className="pw-account-item" onClick={run(onOpenSettings)}>
-          <Settings size={16} strokeWidth={1.75} trigger="parent" />
-          {t("browse.subscriptionSettings")}
-        </button>
-        {density && (
-          <>
-            <div className="pw-account-sep" aria-hidden="true" />
+      <ScrollArea lane="menu" className="pw-account-items-area">
+        <div className="pw-account-items">
+          {expired && (
+            <button type="button" className="pw-account-item is-strong" onClick={run(actions.signIn)}>
+              <TriangleAlert size={16} strokeWidth={1.75} className="is-warn" trigger="none" />
+              {t("account.signInAgain")}
+            </button>
+          )}
+          {checkMeta !== null && (
+            <button
+              type="button"
+              className="pw-account-item"
+              disabled={view.kind !== "idle"}
+              // 面板不收：这一行就地变成“正在检查”，检查完写新的同步时间。
+              onClick={() =>
+                subscriptionCheckNow().catch((e) => toast.error(t("check.failed", { error: errorText(e) })))
+              }
+            >
+              <RotateCw size={16} strokeWidth={1.75} trigger="parent" />
+              {t("settings.check")}
+              <span className="k-list-desc pw-account-meta" role="status">
+                {checkMeta}
+              </span>
+            </button>
+          )}
+          {library && (
             <div className="pw-account-item is-control">
-              <Image size={16} strokeWidth={1.75} trigger="none" />
-              <span>{t("float.density")}</span>
-              <DensitySlider
-                value={density.value}
-                preview={preview}
-                onPreview={setPreview}
-                onCommit={(v) => {
-                  setPreview(null);
-                  density.onCommit(v);
-                }}
-                label={t("float.density")}
-              />
+              <FolderInput size={16} strokeWidth={1.75} trigger="none" />
+              <span>{t("settings.newSubscriptions")}</span>
+              <Select label={t("settings.newSubscriptions")} className="is-sm" {...library} onOpenChange={hold} />
             </div>
-          </>
-        )}
-      </div>
+          )}
+          <button type="button" className="pw-account-item" onClick={run(onOpenSettings)}>
+            <Settings size={16} strokeWidth={1.75} trigger="parent" />
+            {t("browse.subscriptionSettings")}
+          </button>
+          {density && (
+            <>
+              <div className="pw-account-sep" aria-hidden="true" />
+              <div className="pw-account-item is-control">
+                <Image size={16} strokeWidth={1.75} trigger="none" />
+                <span>{t("float.density")}</span>
+                <DensitySlider
+                  value={density.value}
+                  preview={preview}
+                  onPreview={setPreview}
+                  onCommit={(v) => {
+                    setPreview(null);
+                    density.onCommit(v);
+                  }}
+                  label={t("float.density")}
+                />
+              </div>
+            </>
+          )}
+        </div>
+      </ScrollArea>
       <div className="pw-account-who">
         <span className="pw-account-name">{account.name}</span>
         <span className={`k-list-desc${expired ? " is-warn" : ""}`}>

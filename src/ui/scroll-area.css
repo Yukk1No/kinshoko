@@ -105,6 +105,10 @@
   flex-direction: column;
   overflow: hidden;
 }
+/* 滚动区旁边的分隔线、底行、账号行保持原高，浮层放不下时只缩滚动区。 */
+.k-popup:has(> .k-scroll) > :not(.k-scroll) {
+  flex-shrink: 0;
+}
 
 /* Windows 高对比度：还原系统滚动条，不画自绘的（ScrollArea 在这时也不渲染它）。 */
 @media (forced-colors: active) {

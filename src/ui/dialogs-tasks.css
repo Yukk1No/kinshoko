@@ -9,13 +9,20 @@
   width: var(--notice-max-w);
   max-width: min(calc(100vw - 36px), var(--k-notice-max, 100vw));
   max-height: calc(100vh - 82px - var(--k-notice-bottom, 18px) - var(--k-toast-stack, 0px));
-  overflow: auto;
+  pointer-events: none;
+  /* 外框是滚动区（src/ui/ScrollArea.tsx，lane="menu"）：卡片多到放不下时右边让出 16 px 的道，滑块落在道里，不压卡片的按钮。 */
+  --k-bar-reach: 0px;
+}
+.k-task-cards > .k-scrollbar {
+  pointer-events: auto;
+}
+.k-task-cards-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  pointer-events: none;
+  overflow: auto;
 }
-.k-task-cards:empty {
+.k-task-cards:has(> .k-task-cards-list:empty) {
   display: none;
 }
 /* Same material and type as a toast (toast.css): a frosted card, the icon in a 28 px well, a 13 px title; the body lines up
@@ -153,9 +160,13 @@
 .k-task-more summary {
   cursor: pointer;
 }
+/* 列表在滚动区里（src/ui/ScrollArea.tsx）：右边留 16，字不落在滑块的命中区下。 */
+.k-task-more-area {
+  margin-top: 4px;
+}
 .k-task-more ul {
-  margin: 4px 0 0;
-  padding-left: 16px;
+  margin: 0;
+  padding: 0 16px;
   max-height: 120px;
   overflow: auto;
 }
@@ -502,10 +513,6 @@
 .k-group-new > .k-group-kind {
   flex: none;
   width: 120px;
-}
-.k-groups-dialog .k-groups {
-  max-height: calc(100vh - 220px);
-  overflow: auto;
 }
 /* 和轻提示同一处停靠（#609）：详情栏开合、悬浮栏出现时跟着滑过去。 */
 .k-task-cards {

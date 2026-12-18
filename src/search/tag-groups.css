@@ -48,6 +48,10 @@
   overflow-y: auto;
   padding: 8px 8px 12px;
 }
+/* 列表在滚动区里（lane="menu"）：溢出时右边让出滑块的道，同 scroll-area.css 的菜单道。 */
+.k-scroll[data-overflow] > .k-groups-list {
+  padding-right: calc(var(--k-bar-hit) - var(--k-bar-reach));
+}
 
 .k-groups-section header {
   display: flex;

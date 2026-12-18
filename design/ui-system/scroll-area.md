@@ -7,8 +7,10 @@
 - **滑块**：4 px 宽，离边 3 px、离轨道两端 3 px，全圆角，墨色 40%。指针在命中区里时 8 px 宽、50%，轨道 8 px、墨色 6%；拖动时 60%。宽度与颜色的变化用 `--t-fast`。颜色令牌是 `--scrollbar-*`（`tokens.css`），夜间是浅墨色，比例相同。
 - **长度**：看得见的比例乘以轨道，最长 40%、最短 32 px（`src/ui/scroll/geometry.ts`）。内容或规则变化让长度变了时，按 `len += (target − len) × (1 − e^(−14·dt))` 缓动；滚动只移动位置。
 - **操作**：拖滑块按比例滚动；点轨道向那一侧翻 90% 视口，用 `--t-slow` 缓动。拖动与翻页之前调用 `onBeforeScroll`，自己接管了滚轮的区域借它先停下。滑块 `aria-hidden`、不可聚焦；按住它不抢焦点。指针在命中区里时的滚轮转给视口，那一条不是滚不动的死区。
-- **菜单与浮层**：`lane="menu"`。溢出时列表右侧让出一条道，加上浮层的内边距（`--k-bar-reach`，菜单 6 px，Pixiv 托盘 8 px）共 16 px，滑块在中间，离行的高亮与浮层边缘各 6 px。不溢出时不留道，菜单两侧对称。装着滚动区的 `.k-popup` 只做外框，不自己滚。
+- **菜单与浮层**：`lane="menu"`。溢出时列表右侧让出一条道，加上浮层的内边距（`--k-bar-reach`，菜单 6 px，Pixiv 托盘 8 px）共 16 px，滑块在中间，离行的高亮与浮层边缘各 6 px。不溢出时不留道，菜单两侧对称。装着滚动区的 `.k-popup` 只做外框，不自己滚；滚动区旁边的分隔线、底行保持原高，放不下时只缩滚动区。列表自己在功能层写了 `padding` 简写时，会盖过道的右内边距，要在 `.k-scroll[data-overflow] > 列表` 上补回。
+- **对话框**：外壳的正文（`.k-dialog-body`）是 `lane="inset"` 的视口，滑块整个落在对话框右边 20 px 的内边距里，正文不让出宽度。正文是唯一会滚的一段，正文里的列表不再另设最高、自己滚；确有理由分段滚的（导入卡片里的路径）各自套滚动区，右边留 16 px。设置对话框的右栏与页签各自是滚动区，外壳的正文 `overflow: hidden`，不挂滑块。
 - **跟随系统设置**：网页读不到系统设置，只能量浏览器怎样画。一个 `overflow: scroll` 的隐藏探针（`src/ui/scroll/probe.ts`）量到宽度就是“始终显示”，滑块一直在；量到 0 是“滚动时显示”，滑块静止时藏起（仍接指针），滚动、悬停、拖动时出现，停下 800 ms（`SCROLLBAR_TIMING.idle`）后用 `--t` 淡出，静止色 30%。窗口改尺寸、重获焦点时重量。
 - **一个循环**：所有滚动区共用一个 `requestAnimationFrame` 循环与一个 `ResizeObserver`（`src/ui/scroll/engine.ts`），只读 `scrollTop` 与尺寸、只写滑块；没有区域在动时停下。
 - **高对比度、减弱动效、读屏**：Windows 高对比度（`forced-colors: active`）下不画自绘滑块，滚动元素还原系统滚动条；减弱动效时没有淡入淡出与缓动，直接到位；滑块对读屏不可见。
 - **不要写**：`::-webkit-scrollbar` 的样式、`scrollbar-gutter`、`scrollbar-color`，也不要用 `overflow: scroll` 为滚动条预留宽度。横向的标签条只许 `scrollbar-width: none` 藏起滚动条。`src/ui/scrollArea.styles.test.ts` 会挡住，还没迁过来的地方列在它的白名单里，迁完一处删一条。
+- **登记**：样式表里每条让元素竖着滚的规则（`overflow` 或 `overflow-y` 为 `auto`、`scroll`）要么登记为滚动区的视口（同一测试的 `VIEWPORTS`），要么写明理由列在 `PENDING`。新加一个会滚的地方而不套滚动区，这条测试会失败。全局细条（`base.css` 的 `::-webkit-scrollbar`）等 `PENDING` 里真正会滚的都迁完再拆。
