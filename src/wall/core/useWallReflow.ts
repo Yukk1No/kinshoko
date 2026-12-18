@@ -107,11 +107,11 @@ export function useWallReflow({
   }, [reflowRef]);
 
   const prepareReflow = useCallback(
-    (keepScheduled = false) => {
+    (keepScheduled = false, moveAsUnit = false) => {
       const el = scrollerRef.current;
       if (!el) return;
       const reflow = reflowRef.current;
-      const measured = measureVisibleItems(el);
+      const measured = moveAsUnit ? new Map<string, DOMRect>() : measureVisibleItems(el);
       const moving = reflow.motions.size > 0;
       reflow.motions.forEach((motion) => motion.cancel());
       reflow.motions.clear();
@@ -198,7 +198,7 @@ export function useWallReflow({
     if (!settle || holdReflowOnlyRef.current || !el || !reflow.layoutWidth) return;
     const target = Math.round(el.clientWidth + settle.by);
     if (target <= 0 || target === reflow.layoutWidth) return;
-    prepareReflow(true);
+    prepareReflow(true, settle.moveAsUnit);
     reflow.slideMotion = settle;
     reflow.layoutWidth = target;
     setSize((prev) => ({ width: target, height: prev.height || el.clientHeight }));

@@ -47,10 +47,10 @@ export function useWorkspacePanes(
   // 开合只改变主区左边的占位。侧栏整张纸留在原地，收起时仍按上次并排的宽度画。
   const [sheetWidth, setSheetWidth] = useState(panes.sidebar || SIDEBAR_WIDTH.initial);
   if (panes.sidebar > 0 && panes.sidebar !== sheetWidth) setSheetWidth(panes.sidebar);
-  // 面板开合时图片墙一开始就按终点宽度排，卡片随面板一起滑到位；窄窗口临时平移主区不改变墙宽。
+  // 面板开合时图片墙一开始就按终点宽度排，侧栏开合时由主区带着整面墙移动，窄窗口浮出侧栏不改变墙宽。
   // 窄窗口里两边会一起让位或收回，变化一并算进终点。
   const panelSlide = usePanelSlide([
-    { element: sidebarSpace, finalWidth: panes.floating ? null : panes.sidebar },
+    { element: sidebarSpace, finalWidth: panes.floating ? null : panes.sidebar, moveAsUnit: true },
     {
       element: inspector.inspectorElement,
       finalWidth: inspectorFloating ? null : inspector.inspectorOpen ? inspector.shownWidth : 0,

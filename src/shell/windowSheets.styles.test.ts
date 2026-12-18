@@ -65,6 +65,16 @@ describe("窗口外壳（#967）", () => {
     expect(cssRule(inspector, ".inspector").position).toBeUndefined();
   });
 
+  it("窄窗口只浮出侧栏，留出窗口按钮，不平移主区和详情", () => {
+    expect(cssRule(sidebar, ".sidebar-slot[data-float]")).toMatchObject({
+      "z-index": "var(--z-sidebar-float)",
+      top: "calc(var(--sheet-gap) + var(--page-topbar-h))",
+      "box-shadow": "var(--shadow-pop)",
+    });
+    expect(cssRule(sidebar, ".sidebar-slot[data-float] + .sidebar-space").width).toBe("0");
+    expect(sidebar).not.toMatch(/\.sidebar-slot\[data-float\]\s*~[^{}]*\{[^}]*(?:translate|transform):/);
+  });
+
   it("桌面与左边的纸只由 WindowSheets.tsx 写出", () => {
     const writers = Object.entries(sources)
       .filter(([, source]) => classNames(source).some((name) => SHELL_CLASSES.includes(name)))

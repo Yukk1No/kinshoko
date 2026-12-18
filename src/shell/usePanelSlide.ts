@@ -1,18 +1,11 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { flushSync } from "react-dom";
+import type { WallSlide } from "../wall/core";
 
-/** 图片墙旁边的面板正在滑到终点：墙的宽度会变多少，以及这段宽度过渡的节奏。 */
-export type PanelSlide = {
-  /** 过渡结束时墙比现在宽多少（面板收起为正、展开为负）。 */
-  by: number;
-  duration: number;
-  easing: string;
-  /** 面板这段 CSS 过渡的开始时刻（文档时间线）；还没定下时为 null。 */
-  startTime: number | null;
-};
+export type PanelSlide = WallSlide;
 
 /** 图片墙旁边的一个面板。`finalWidth` 是它这次开合的终点宽度；浮在墙上、不占墙的宽度时为 null。 */
-export type SlidingPanel = { element: HTMLElement | null; finalWidth: number | null };
+export type SlidingPanel = { element: HTMLElement | null; finalWidth: number | null; moveAsUnit?: boolean };
 
 /** 面板在墙边占的宽度：纸本身加上两侧的桌面空隙（#608），与 finalWidth 同一口径。 */
 const occupied = (element: HTMLElement) => {
@@ -47,12 +40,18 @@ export function usePanelSlide(panels: readonly SlidingPanel[]): PanelSlide | nul
     const timing = transition?.effect?.getTiming();
     // 事件到达前宽度过渡可能已经取消。样式里列着所有属性的曲线，不能拿来当一条动画用。
     if (typeof timing?.duration !== "number" || !timing.easing) return null;
+    let by = 0;
+    let moveAsUnit = false;
+    for (const panel of panels) {
+      if (!panel.element || panel.finalWidth === null || outOfFlow(panel.element)) continue;
+      const delta = occupied(panel.element) - panel.finalWidth;
+      by += delta;
+      // 两边一起让位时，先收到哪边的事件都按整面墙处理。忽略缩放造成的亚像素误差。
+      if (panel.moveAsUnit && Math.round(delta) !== 0) moveAsUnit = true;
+    }
     return {
-      by: panels.reduce(
-        (sum, { element: panel, finalWidth }) =>
-          panel && finalWidth !== null && !outOfFlow(panel) ? sum + occupied(panel) - finalWidth : sum,
-        0,
-      ),
+      by,
+      ...(moveAsUnit && { moveAsUnit }),
       duration: timing.duration,
       easing: timing.easing,
       startTime: typeof transition?.startTime === "number" ? transition.startTime : null,

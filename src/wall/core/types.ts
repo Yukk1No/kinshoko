@@ -40,6 +40,8 @@ export type WallSectionInput<T extends WallItem> = {
 
 /** Synchronized panel slide transition driving reflow timing from start to end width. */
 export type WallSlide = {
+  /** The container moves the entire wall. Place items at their destinations without individual flights. */
+  moveAsUnit?: boolean;
   by: number;
   duration: number;
   easing: string;

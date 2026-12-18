@@ -134,18 +134,19 @@
   width: 0;
 }
 
-/* 放不下时保持墙宽，主区与详情临时一起向右让开。 */
+/* 窄窗口临时浮出侧栏。始终让出顶栏，连详情也浮起时仍能使用窗口按钮。 */
+.sidebar-slot[data-float] {
+  z-index: var(--z-sidebar-float);
+  top: calc(var(--sheet-gap) + var(--page-topbar-h));
+  box-shadow: var(--shadow-pop);
+}
+
 .sidebar-slot[data-float] + .sidebar-space {
   width: 0;
 }
 
 .sidebar-slot ~ .app-main {
   isolation: isolate;
-  transition: translate var(--t-slow) var(--ease);
-}
-
-.sidebar-slot[data-float] ~ :is(.app-main, .inspector) {
-  translate: var(--sidebar-width);
 }
 
 .pane-head {

@@ -120,7 +120,7 @@ function Both({ sidebar = 200, inspector = 320 }: { sidebar?: number | null; ins
   const [sidebarElement, setSidebar] = useState<HTMLElement | null>(null);
   const [inspectorElement, setInspector] = useState<HTMLElement | null>(null);
   seen = usePanelSlide([
-    { element: sidebarElement, finalWidth: sidebar },
+    { element: sidebarElement, finalWidth: sidebar, moveAsUnit: true },
     { element: inspectorElement, finalWidth: inspector },
   ]);
   return (
@@ -140,11 +140,11 @@ it("另一侧的面板同时变宽变窄时，它的变化量一并算进墙宽�
   const { container } = render(<Both />);
   // 侧栏 256 → 200 让出 56，详情 0 → 320 占去 320：墙最终窄 264。
   run(container.querySelector("aside")!);
-  expect(seen).toMatchObject({ by: -264 });
+  expect(seen).toMatchObject({ by: -264, moveAsUnit: true });
   cleanup();
   const again = render(<Both />);
   run(again.container.querySelector("section")!);
-  expect(seen).toMatchObject({ by: -264 });
+  expect(seen).toMatchObject({ by: -264, moveAsUnit: true });
 });
 
 it("两个面板一起滑：一个先结束时 slide 不变，全部结束才为 null", () => {

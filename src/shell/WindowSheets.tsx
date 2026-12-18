@@ -31,7 +31,7 @@ export function SheetDesk({
  * 左边那张纸：宽度、纸间缝、纵向排列，里面的面板（`.capture-history`、`.reference-groups`）占满余下的高度，底部操作沉到底。
  *
  * `collapse` 打开工作区侧栏的行为，挂上 `.sidebar-slot`：随 Ctrl+B 收起（`data-collapsed`，收起的那一刻起不可聚焦）、
- * 窄窗口里主区临时让开（`data-float`）、文件夹树拖动排顺序时以它为边界（`src/library/folderDrag.ts`）。
+ * 窄窗口里侧栏浮在主区上（`data-float`）、文件夹树拖动排顺序时以它为边界（`src/library/folderDrag.ts`）。
  * 不给 `collapse` 的是一张静态的纸（还没有图库时）：由调用方控制显隐。
  */
 export function SideSheet({
