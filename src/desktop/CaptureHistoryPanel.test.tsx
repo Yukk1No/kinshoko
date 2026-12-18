@@ -14,6 +14,7 @@ vi.mock(
 );
 
 import { CaptureHistoryPanel } from "./CaptureHistoryPanel";
+import { dayAt } from "./captureGallery";
 import { retryCaptureHistory } from "./desktopMirrors";
 
 beforeEach(() => {
@@ -160,6 +161,22 @@ describe("截图侧栏：单列画廊", () => {
     await show([entry("a", 3), entry("b", 24 * 60 + 5)]);
     expect([...document.querySelectorAll(".capture-day-head")].map((h) => h.textContent)).toEqual(["今天", "昨天"]);
     expect(document.querySelector(".capture-day-head")!.className).toContain("k-description");
+  });
+
+  it("画廊在滚动区里；拖滑块时气泡写出滑块中点旁那一天，没有分段头时不出气泡", async () => {
+    await show([entry("a", 3), entry("b", 24 * 60 + 5)]);
+    const pane = document.querySelector<HTMLElement>(".capture-history")!;
+    expect(pane.parentElement?.className).toBe("k-scroll capture-history-area");
+    expect(pane.parentElement?.querySelector(".k-scrollbar > .k-scrollbar-bubble")).not.toBeNull();
+    const [today, yesterday] = pane.querySelectorAll<HTMLElement>(".capture-day");
+    vi.spyOn(today, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 40, 200, 300));
+    vi.spyOn(yesterday, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 356, 200, 300));
+    expect(dayAt(pane, 20)).toBe("今天");
+    expect(dayAt(pane, 200)).toBe("今天");
+    expect(dayAt(pane, 356)).toBe("昨天");
+    cleanup();
+    await show([entry("a", 3), entry("b", 30)]);
+    expect(dayAt(document.querySelector<HTMLElement>(".capture-history")!, 200)).toBeNull();
   });
 
   it("卡片的读屏名称写时间、尺寸与状态；卡片上不再重复写“截图”", async () => {

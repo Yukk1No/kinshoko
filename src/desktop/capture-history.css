@@ -23,9 +23,11 @@
   color: var(--ink);
 }
 
-/* 左右 10 px 与标题行（.pane-head 的 0 10px）对齐，也容得下向外 4 px 的选中环；248 纸宽下卡宽 228，滚动条出来时 216。 */
+/* 面板套在滚动区里（src/ui/ScrollArea.tsx，外框 .capture-history-area）：细滑块不占宽度，卡宽不随它变。
+   左边 10 px 与标题行（.pane-head 的 0 10px）对齐，也容得下向外 4 px 的选中环；右边 16 px，卡片不落在滑块的命中区下。
+   248 纸宽下卡宽 222。 */
 .capture-gallery {
-  padding: 4px 10px 16px;
+  padding: 4px 16px 16px 10px;
 }
 
 .capture-gallery {
@@ -501,7 +503,7 @@
 
 @container capture-pane (max-width: 196px) {
   .capture-gallery {
-    padding-inline: 8px;
+    padding-inline: 8px 16px;
   }
 
   /* 空态：间距与边距收一点，图 132 px，按钮占满宽，英文也不折行。 */

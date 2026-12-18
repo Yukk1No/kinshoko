@@ -130,6 +130,14 @@
   padding: 2px;
   overflow-y: auto;
 }
+/* 成员区在滚动区里（src/ui/ScrollArea.tsx，lane="menu"）：命中区伸进卡片 8 px 的内边距，溢出时右内边距加到 10，
+   内容离命中区的外缘 16 px，缩略图角上的按钮不落在它下面。功能层的 padding 简写盖过菜单道，这里补回。 */
+.desk-card-body-area {
+  --k-bar-reach: 8px;
+}
+.k-scroll[data-overflow] > .desk-card-body {
+  padding-right: calc(var(--k-bar-hit) - var(--k-bar-reach) + 2px);
+}
 /* 成员区放不下时整体竖着滚，里面的块保持原高；不然弹性布局先压矮它们，“全部钉上”会被挤成一条。 */
 .desk-card-body > * {
   flex: none;

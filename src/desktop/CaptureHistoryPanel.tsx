@@ -27,9 +27,10 @@ import {
   selectAllSelection,
   type SelectionResult,
 } from "../ui/selectionModel";
+import { ScrollArea } from "../ui/ScrollArea";
 import { useToast } from "../ui/Toast";
 import { CaptureEmpty } from "./CaptureEmpty";
-import { captureDays } from "./captureGallery";
+import { captureDays, dayAt } from "./captureGallery";
 import { CaptureDock, CaptureMenu, type CaptureMenuActions, type CaptureMenuTarget } from "./CaptureMenus";
 import { CapturePreview } from "./CapturePreview";
 import type { CaptureRequest, CaptureRequestHandled, OpenReference } from "./captureRequest";
@@ -41,9 +42,9 @@ import { useCaptureCollect } from "./useCaptureCollect";
 
 /** 侧栏纸宽到这以下（窄窗）Dock 收成紧凑档，与样式表的容器查询同一条线。 */
 const COMPACT_BELOW = 196;
-/** 卡片左右各 10 px 边距；还没量到宽度时按 248 px 纸宽算。 */
-const GALLERY_PADDING = 20;
-const FALLBACK_CARD = 228;
+/** 卡片左边 10 px、右边 16 px（让出滑块的命中区）；还没量到宽度时按 248 px 纸宽算。 */
+const GALLERY_PADDING = 26;
+const FALLBACK_CARD = 222;
 
 const NO_SELECTION: SelectionResult = { model: emptySelectionModel, selected: new Set() };
 
@@ -297,78 +298,81 @@ export function CaptureHistoryPanel({
 
   return (
     <ContextMenu.Root>
-      <ContextMenu.Trigger
-        render={
-          <section
-            ref={setRoot}
-            className="capture-history"
-            aria-label={t("label")}
-            aria-busy={entries === null && !error ? true : undefined}
-            onKeyDown={onKeyDown}
-            onContextMenu={(e) => {
-              const tile = (e.target as Element).closest<HTMLElement>(".capture-tile");
-              setMenuAt(tile?.dataset.id ?? null);
-            }}
-          />
-        }
-      >
-        {entries === null ? (
-          error ? (
-            <div className="capture-empty is-error">
-              <p className="k-error-text">{errorText(error)}</p>
-              <button type="button" className="k-btn is-sm is-quiet" onClick={retryCaptureHistory}>
-                <span className="k-label">{t("retry")}</span>
-              </button>
-            </div>
+      {/* 按天分组：拖滑块时气泡写出滑块中点旁那一天（design/ui-system/scroll-area.md）。 */}
+      <ScrollArea className="capture-history-area" bubble={(y) => (root ? dayAt(root, y) : null)}>
+        <ContextMenu.Trigger
+          render={
+            <section
+              ref={setRoot}
+              className="capture-history"
+              aria-label={t("label")}
+              aria-busy={entries === null && !error ? true : undefined}
+              onKeyDown={onKeyDown}
+              onContextMenu={(e) => {
+                const tile = (e.target as Element).closest<HTMLElement>(".capture-tile");
+                setMenuAt(tile?.dataset.id ?? null);
+              }}
+            />
+          }
+        >
+          {entries === null ? (
+            error ? (
+              <div className="capture-empty is-error">
+                <p className="k-error-text">{errorText(error)}</p>
+                <button type="button" className="k-btn is-sm is-quiet" onClick={retryCaptureHistory}>
+                  <span className="k-label">{t("retry")}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="capture-gallery" aria-hidden="true">
+                <section className="capture-day">
+                  {["16 / 9", "4 / 3", "1 / 1"].map((ratio) => (
+                    <div key={ratio} className="capture-skeleton" style={{ aspectRatio: ratio }} />
+                  ))}
+                </section>
+              </div>
+            )
+          ) : entries.length === 0 ? (
+            <CaptureEmpty onStart={() => void startCapture().catch(reportError)} onError={reportError} />
           ) : (
-            <div className="capture-gallery" aria-hidden="true">
-              <section className="capture-day">
-                {["16 / 9", "4 / 3", "1 / 1"].map((ratio) => (
-                  <div key={ratio} className="capture-skeleton" style={{ aspectRatio: ratio }} />
-                ))}
-              </section>
+            <div className="capture-gallery" data-multi={multi || undefined}>
+              {captureDays(entries).map((day) => (
+                <section key={day.key} className="capture-day" aria-label={day.label ?? undefined}>
+                  {day.label && <h3 className="capture-day-head k-description">{day.label}</h3>}
+                  {day.entries.map((shown) => (
+                    <CaptureTile
+                      key={shown.id}
+                      entry={shown}
+                      selected={selected.has(shown.id)}
+                      multi={multi}
+                      thumbPx={thumbPx}
+                      missing={missing.has(shown.id)}
+                      flash={flash === shown.id}
+                      collectBlocked={blockedFor(shown)}
+                      libraryName={libraryName}
+                      handlers={handlers}
+                    />
+                  ))}
+                </section>
+              ))}
             </div>
-          )
-        ) : entries.length === 0 ? (
-          <CaptureEmpty onStart={() => void startCapture().catch(reportError)} onError={reportError} />
-        ) : (
-          <div className="capture-gallery" data-multi={multi || undefined}>
-            {captureDays(entries).map((day) => (
-              <section key={day.key} className="capture-day" aria-label={day.label ?? undefined}>
-                {day.label && <h3 className="capture-day-head k-description">{day.label}</h3>}
-                {day.entries.map((shown) => (
-                  <CaptureTile
-                    key={shown.id}
-                    entry={shown}
-                    selected={selected.has(shown.id)}
-                    multi={multi}
-                    thumbPx={thumbPx}
-                    missing={missing.has(shown.id)}
-                    flash={flash === shown.id}
-                    collectBlocked={blockedFor(shown)}
-                    libraryName={libraryName}
-                    handlers={handlers}
-                  />
-                ))}
-              </section>
-            ))}
-          </div>
-        )}
-        {multi && (
-          <CaptureDock
-            count={selected.size}
-            compact={compact}
-            collectBlocked={blockedFor(null)}
-            onSelect={(id) => {
-              const list = [...selected];
-              if (id === "pin") void actions.pinMany(list);
-              else if (id === "collect") collectDirect(list);
-              else if (id === "delete") removeMany(list);
-              else clear();
-            }}
-          />
-        )}
-      </ContextMenu.Trigger>
+          )}
+          {multi && (
+            <CaptureDock
+              count={selected.size}
+              compact={compact}
+              collectBlocked={blockedFor(null)}
+              onSelect={(id) => {
+                const list = [...selected];
+                if (id === "pin") void actions.pinMany(list);
+                else if (id === "collect") collectDirect(list);
+                else if (id === "delete") removeMany(list);
+                else clear();
+              }}
+            />
+          )}
+        </ContextMenu.Trigger>
+      </ScrollArea>
       <CaptureMenu target={menuTarget} actions={menuActions} />
       {collecting.dialogs}
       {preview?.host && (

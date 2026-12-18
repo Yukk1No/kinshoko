@@ -65,7 +65,7 @@
   display: none;
 }
 /* 参考组与截图面板占满余下的高度，底部操作沉到纸底。 */
-.side-sheet > :is(.capture-history, .reference-groups) {
+.side-sheet > :is(.capture-history-area, .reference-groups) {
   flex: 1;
   min-height: 0;
 }

@@ -6,8 +6,9 @@ import { appStyles, browserAvailable, dumpDom, readProbe } from "./layoutHarness
 
 // 侧栏宽度（src/shell/paneFit.ts 的 SIDEBAR_WIDTH）减去右边 8 px 桌面。
 const SIDEBAR_SLOTS = { narrowest: 200 - 8, initial: 256 - 8 };
-// 画廊左右的边距：纸宽 196 px 以下 8 px，其余 10 px（capture-history.css）。
+// 画廊左边的边距：纸宽 196 px 以下 8 px，其余 10 px；右边一律 16 px，让出滑块的命中区（capture-history.css）。
 const gutter = (slot) => (slot <= 196 ? 8 : 10);
+const RIGHT = 16;
 
 // 宽 3:1 的卡会夹到最扁（再被 min-height 托住），1:3 的夹到最瘦并封顶，16:9 是常见的屏幕截图。
 const CARDS = [
@@ -195,7 +196,7 @@ describe.runIf(browserAvailable())("capture history single-column gallery in Chr
     it(`fills one column at the ${label} sidebar (${width}px) without horizontal overflow`, LAUNCH, async () => {
       const { pane, cards } = await measure(width);
       expect(pane.scrollWidth, `${label} pane scroll width`).toBeLessThanOrEqual(pane.clientWidth);
-      const cardWidth = width - 2 * gutter(width);
+      const cardWidth = width - gutter(width) - RIGHT;
       for (const { id } of CARDS) {
         const c = cards[id];
         expect(c, `${label} ${id} measured`).toBeTruthy();

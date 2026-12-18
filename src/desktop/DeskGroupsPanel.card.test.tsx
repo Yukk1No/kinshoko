@@ -196,6 +196,15 @@ describe("参考组面板：活动卡片", () => {
     expect(within(card()).queryByRole("button", { name: "移出已关闭" })).toBeNull();
   });
 
+  it("成员区在滚动区里（菜单道）：溢出时右边让出滑块的道，不压缩略图角上的按钮", async () => {
+    members = [member("m1"), member("m2")];
+    await show(lists({ recent: [hair] }));
+    const frame = memberGroup().parentElement!;
+    expect(frame.className).toBe("k-scroll desk-card-body-area");
+    expect(frame.dataset.lane).toBe("menu");
+    expect(memberGroup().hasAttribute("data-k-scroll-viewport")).toBe(true);
+  });
+
   it("同一图库的几张，读屏按位置分清", async () => {
     members = [member("m1"), member("m2"), member("m3", { pinned: false })];
     await show(lists({ favorites: [hair] }));
