@@ -7,8 +7,6 @@
   min-width: 210px;
   max-width: 260px;
   width: max-content;
-  max-height: min(420px, calc(100vh - 24px), var(--available-height, 100vh));
-  overflow: auto;
   transform-origin: var(--transform-origin);
   transition:
     opacity var(--menu-fade) ease-out,
@@ -18,7 +16,6 @@
     box-shadow var(--menu-theme-fade),
     color var(--menu-theme-fade);
 }
-/* 菜单行在滚动区（src/ui/ScrollArea.tsx）的视口里，按同样的间距竖排。 */
 .k-menu-list {
   display: flex;
   flex-direction: column;

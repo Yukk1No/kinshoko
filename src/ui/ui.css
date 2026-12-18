@@ -257,10 +257,12 @@
   z-index: var(--z-popup);
   outline: 0;
 }
-.k-popup {
-  min-width: 200px;
+.k-popup:where(:not([data-k-level])) {
   max-height: min(var(--available-height, 480px), 480px);
   overflow: auto;
+}
+.k-popup {
+  min-width: 200px;
   padding: 6px;
   border: 1px solid var(--line);
   background: var(--surface);
