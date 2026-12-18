@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { barMode, classifyBars, subscribeBarMode } from "./probe";
 
-/** 让 overflow: scroll 的元素量出 `width` 宽的系统滚动条；只在影子树里量得到，文档里的全局样式管不到那里。 */
+/** 让直接放在文档里、overflow: scroll 的元素量出 `width` 宽的系统滚动条。 */
 function systemBar(width: number) {
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
     return this.style.overflow === "scroll" ? 100 : 0;
   });
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
     if (this.style.overflow !== "scroll") return 0;
-    return this.getRootNode() instanceof ShadowRoot ? 100 - width : 88;
+    return this.getRootNode() === document ? 100 - width : 100;
   });
 }
 
@@ -28,7 +28,7 @@ describe("系统滚动条的显示方式", () => {
       vi.restoreAllMocks();
     });
 
-    it("放在影子树里量，避开全局 ::-webkit-scrollbar 的 12 px", () => {
+    it("探针直接放进文档里量（全局 ::-webkit-scrollbar 已拆，不用再躲进影子树）", () => {
       systemBar(0);
       expect(barMode()).toBe("overlay");
       systemBar(15);

@@ -2,20 +2,11 @@ import { describe, expect, it } from "vitest";
 import { cssRule } from "./cssRule";
 import { SCROLL_BAR_HIT } from "./ScrollArea";
 
-// 滚动条只有一种：滚动区（src/ui/ScrollArea.tsx，design/ui-system/scroll-area.md）。新的滚动区一律套它，
-// 不再给 ::-webkit-scrollbar 写样式，不用 scrollbar-gutter 或 overflow: scroll 为滚动条预留宽度。
-// 还没迁过来的地方列在这里并写明理由；迁完一处就删掉一条。
-const LEGACY: Record<string, { pattern: RegExp; reason: string }[]> = {
-  "../styles/base.css": [
-    {
-      pattern: /::-webkit-scrollbar/,
-      reason: "还没套滚动区的地方仍用这条全局细条；所有滚动区迁完后的最后一步拆掉它和 --scroll-thumb* 令牌",
-    },
-  ],
-};
+// 滚动条只有一种：滚动区（src/ui/ScrollArea.tsx，design/ui-system/scroll-area.md）。会滚的地方一律套它，
+// 不给 ::-webkit-scrollbar 写样式，不用 scrollbar-gutter 或 overflow: scroll 为滚动条预留宽度。
 
-// 会竖着滚的元素（overflow / overflow-y 为 auto 或 scroll）都是滚动区的视口，选择器登记在 VIEWPORTS；
-// 还没迁的列在 PENDING 并写明理由。全局细条（base.css）要等 PENDING 清空才能拆。
+// 会竖着滚的元素（overflow / overflow-y 为 auto 或 scroll）都是滚动区的视口，选择器登记在 VIEWPORTS。
+// 全局细条已拆，不在这里的滚动元素会露出系统的灰色滚动条。
 const VIEWPORTS = new Set([
   "./scroll-area.css: :where(.k-scroll > [data-k-scroll-viewport])",
   "../shell/inspector.css: .insp-body",
@@ -40,16 +31,11 @@ const VIEWPORTS = new Set([
   "../pixiv/artist-directory.css: .pw-dir-index",
   "../desktop/capture-history.css: .capture-history",
   "../desktop/desk-groups.css: .desk-card-body",
+  "../fidelity/fidelity-gate.css: .gate",
 ]);
-const PENDING: Record<string, string> = {
-  // 装着滚动区时由 .k-popup:has(> .k-scroll) 改成 overflow: hidden，只做外框。
-  "./ui.css: .k-popup:where(:not([data-k-level]))": "浮层的外框；里面套了滚动区时不再自己滚",
-  "./ui-dock.css: .k-dialog": "对话框的兜底：正文缩到最小仍放不下（窗口极矮）时整个对话框滚",
-  "../shell/sidebar.css: .sidebar": "文件夹树在 .side-scroll 里，高度不受限，自己不会滚",
-  "../shell/sidebar.css: .sidebar-slot .selection": "没有元素用这个类",
-  "../shell/sidebar.css: .sidebar-slot .sidebar-tag-groups": "标签分组只在对话框与设置里打开，不在侧栏里",
-  "../fidelity/fidelity-gate.css: .gate": "还原度门槛实验页，开发时才打开",
-  "../desktop/capture-history.css: .reference-groups": "参考组侧栏本身，与详情栏的备注输入框一起在拆全局细条的 PR 里迁",
+// 会滚的 textarea 不写 overflow，样式扫描看不到：用到 <textarea 的文件要套 ScrollArea，不会滚的写明理由。
+const STILL_TEXTAREAS: Record<string, string> = {
+  "../settings/SettingsKeysPage.tsx": "按键录制框只有一行、只读，不会滚",
 };
 
 // 横向的标签条只是藏起滚动条（滚轮与拖动照常），不画滑块。
@@ -63,9 +49,7 @@ const FORBIDDEN = [/::-webkit-scrollbar/, /scrollbar-gutter/, /scrollbar-color/]
 describe("滚动条只由滚动区画", () => {
   it("样式表不给 ::-webkit-scrollbar 写样式，也不用 scrollbar-gutter、scrollbar-color", () => {
     const offenders = Object.entries(sheets).flatMap(([path, css]) =>
-      FORBIDDEN.filter((pattern) => pattern.test(code(css)))
-        .filter((pattern) => !LEGACY[path]?.some((entry) => entry.pattern.source === pattern.source))
-        .map((pattern) => `${path}: ${pattern.source}`),
+      FORBIDDEN.filter((pattern) => pattern.test(code(css))).map((pattern) => `${path}: ${pattern.source}`),
     );
     expect(offenders).toEqual([]);
   });
@@ -107,10 +91,8 @@ describe("滚动条只由滚动区画", () => {
     });
   });
 
-  it("Windows 高对比度下全局细条让开，系统滚动条回来", () => {
-    expect(code(sheets["../styles/base.css"])).toMatch(
-      /@media not \(forced-colors: active\) \{\s*::-webkit-scrollbar \{/,
-    );
+  it("全局细条已拆：令牌表里没有 --scroll-thumb*；高对比度时滚动区还原系统滚动条", () => {
+    expect(code(sheets["../styles/tokens.css"])).not.toMatch(/--scroll-thumb/);
     expect(code(sheets["./scroll-area.css"])).toMatch(
       /@media \(forced-colors: active\) \{\s*\.k-scroll > \[data-k-scroll-viewport\] \{\s*scrollbar-width: auto;/,
     );
@@ -120,21 +102,37 @@ describe("滚动条只由滚动区画", () => {
     expect(cssRule(code(sheets["./scroll-area.css"]), ".k-scroll")["--k-bar-hit"]).toBe(`${SCROLL_BAR_HIT}px`);
   });
 
-  it("会竖着滚的元素都是滚动区的视口，没迁的登记在 PENDING", () => {
+  it("会竖着滚的元素都是滚动区的视口", () => {
     const scrolling = Object.entries(sheets).flatMap(([path, css]) =>
       [...code(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
         .filter(([, , body]) => /(^|[;\s])overflow(-y)?:\s*(auto|scroll)/.test(body))
         .map(([, selector]) => `${path}: ${selector.trim().replace(/\s+/g, " ")}`),
     );
-    expect(scrolling.filter((key) => !VIEWPORTS.has(key) && !(key in PENDING))).toEqual([]);
-    expect([...VIEWPORTS, ...Object.keys(PENDING)].filter((key) => !scrolling.includes(key))).toEqual([]);
+    expect(scrolling.filter((key) => !VIEWPORTS.has(key))).toEqual([]);
+    expect([...VIEWPORTS].filter((key) => !scrolling.includes(key))).toEqual([]);
   });
 
-  it("白名单里的每一条都还在用：迁完一处就删掉它的条目", () => {
-    for (const [path, entries] of Object.entries(LEGACY)) {
-      expect(sheets[path], `${path} 不存在`).toBeDefined();
-      for (const { pattern } of entries)
-        expect(code(sheets[path]), `${path} 已不再用 ${pattern.source}`).toMatch(pattern);
-    }
+  it("会滚的 textarea 套在滚动区里", () => {
+    const files = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.tsx"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    const bare = Object.entries(files)
+      .filter(([, source]) => source.includes("<textarea") && !source.includes("<ScrollArea"))
+      .map(([path]) => path)
+      .filter((path) => !(path in STILL_TEXTAREAS));
+    expect(bare).toEqual([]);
+    for (const path of Object.keys(STILL_TEXTAREAS))
+      expect(files[path], `${path} 已不再有 textarea`).toContain("<textarea");
+  });
+  it("浮层不滚：滚动区隔着一层装在浮层里时，那一层可以缩，放不下时只缩滚动区", () => {
+    // .k-popup:has(> .k-scroll) 只管直接装着滚动区的浮层；加相近标签的候选列表在组合框里，隔了一层。
+    expect(cssRule(code(sheets["./ui.css"]), ".k-popup:where(:not([data-k-level]))").overflow).toBe("hidden");
+    expect(cssRule(code(sheets["../search/search.css"]), ".k-add-similar > .k-combo")).toMatchObject({
+      display: "flex",
+      "flex-direction": "column",
+      "min-height": "0",
+    });
   });
 });

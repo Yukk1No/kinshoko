@@ -321,6 +321,14 @@ button.insp-dir:active {
   outline: 0;
   box-shadow: var(--well-focus);
 }
+/* 备注框是滚动区的视口（src/ui/ScrollArea.tsx）：写长了出细滑块。命中区底下让出 14 px，右下角的拉伸柄仍点得到；
+   溢出时右内边距加到 16 px，字不压在滑块下。 */
+.insp-note-area > .k-scrollbar {
+  bottom: 14px;
+}
+.inspector .insp-note-area[data-overflow] > textarea {
+  padding-right: 16px;
+}
 .inspector .selection-note-field + .selection-actions {
   margin-top: 8px;
 }

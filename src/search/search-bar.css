@@ -221,17 +221,28 @@
     }
   }
 }
+/* 条件在滚动区里（lane="menu"），浮层只做外框。视口会裁切，去掉钮的焦点环（2 px 外 2 px）要落在视口里：
+   外框向外伸进浮层的内边距 4 px，列表补回 4 px，字仍离浮层边 6 px；命中区再伸 2 px 到浮层边，
+   溢出时列表右侧让出 14 px，共 16 px。 */
 .search-more-pop {
   width: max-content;
   max-width: min(360px, calc(100vw - 32px));
+}
+.search-more-pop > .k-scroll {
+  --k-bar-reach: 2px;
+  margin: -4px;
 }
 .search-more-pop .search-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin: 0;
-  padding: 0;
+  padding: 4px;
   list-style: none;
+}
+/* 上面的 padding 简写盖过了菜单道的右内边距（功能层压过 ui 层），溢出时补回。 */
+.search-more-pop > .k-scroll[data-overflow] > .search-chips {
+  padding-right: calc(var(--k-bar-hit) - var(--k-bar-reach));
 }
 /* 主区再窄：查找框独占顶栏第二行，铺满宽度；第一行留给侧栏开关、导入与窗口控件，仍可拖动窗口。 */
 @container main (max-width: 560px) {

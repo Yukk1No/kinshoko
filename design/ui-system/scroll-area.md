@@ -6,14 +6,18 @@
 - **命中区**：沿右缘 16 px 深，装着轨道与滑块；不溢出时整个拿掉。内容右边至少留 16 px，否则命中区下面的东西点不到、选不中。
 - **滑块**：4 px 宽，离边 3 px、离轨道两端 3 px，全圆角，墨色 40%。指针在命中区里时 8 px 宽、50%，轨道 8 px、墨色 6%；拖动时 60%。宽度与颜色的变化用 `--t-fast`。颜色令牌是 `--scrollbar-*`（`tokens.css`），夜间是浅墨色，比例相同。
 - **长度**：看得见的比例乘以轨道，最长 40%、最短 32 px（`src/ui/scroll/geometry.ts`）。内容或规则变化让长度变了时，按 `len += (target − len) × (1 − e^(−14·dt))` 缓动；滚动只移动位置。
+- **位置**：滑块的位置交给滚动驱动动画：`thumb.animate()` 挂在视口的 `ScrollTimeline` 上，关键帧从 `translateY(0)` 到 `translateY(轨道 − 长度)`，由合成器跟着滚动走。滚动时脚本不读不写；只有长度或轨道变了（尺寸、内容、规则、停下与输入时重量）才改关键帧。
 - **操作**：拖滑块按比例滚动；点轨道向那一侧翻 90% 视口，用 `--t-slow` 缓动。拖动与翻页之前调用 `onBeforeScroll`，自己接管了滚轮的区域借它先停下。滑块 `aria-hidden`、不可聚焦；按住它不抢焦点。指针在命中区里时的滚轮转给视口，那一条不是滚不动的死区。
 - **位置气泡**：按组排的长列表（截图历史按天）给 `bubble={(clientY) => 文字 | null}`。拖滑块时，在滑块左边写出滑块中点那一行所在的组，竖着跟着滑块中点；返回 `null` 时不显示，松开后用 `--t-fast` 淡出。墨色底、浅色字，夜间反过来。只在拖动时出现，滚轮与翻页不出。
 - **图片墙与订阅墙**：滚动元素仍是 `.wall`，外框是 `.wall-area` / `.pw-wall-area`，`MasonryWall` 的 `scrollAreaClassName` 传进去；拖滑块与翻页前用 `onBeforeScroll` 停下平滑滚轮。不再用 `overflow-y: scroll` 预留滚动条的宽。墙自己排卡片，右侧留白取 `max(左侧留白, SCROLL_BAR_HIT)`（`src/ui/ScrollArea.tsx`，16 CSS px，跟着界面缩放），卡片不伸进命中区。
 - **下拉选择与列表浮层**：`lane="menu"`。溢出时列表右侧让出一条道，加上浮层的内边距（`--k-bar-reach`，下拉选择 6 px，Pixiv 托盘 8 px）共 16 px，滑块在中间，离行的高亮与浮层边缘各 6 px。不溢出时不留道，列表两侧对称。装着滚动区的 `.k-popup` 只做外框，不自己滚；滚动区旁边的分隔线、底行保持原高，放不下时只缩滚动区。列表自己在功能层写了 `padding` 简写时，会盖过道的右内边距，要在 `.k-scroll[data-overflow] > 列表` 上补回。
 - **菜单永不滚动**。右键菜单、子菜单与工具条菜单不套滚动区，见[菜单](components.md#菜单)。保持单列，在当前窗口内翻边、贴边平移。窗口比菜单还矮的情况极少，暂不处理。以后如需支持，采用能伸出主窗口的独立浮动窗口。
+- **浮层**：`.k-popup` 默认 `overflow: hidden`，不自己滚。内容可能比窗口高的浮层（查找框收起的条件、画师名录收起的筛选）把内容套进 `lane="menu"` 的滚动区。视口会裁切，里面有输入框或按钮时，外框用 `margin: -4px` 伸进浮层的内边距，内容补回 4 px 内边距，焦点环才不被切掉；浮层自己的内边距不改（`popup.styles.test.ts`）。只放几项固定表单的小浮层（相近标签、改名）不套。
+- **多行输入框**：会滚的 `textarea` 就是滚动区的视口，例如详情栏的备注框（`.insp-note-area`）。能拉伸的输入框把命中区底边抬高 14 px，给右下角的拉伸柄让位；溢出时右内边距加到 16 px。受控的值由外部换掉（换一张图、放弃修改）时没有 `input` 事件，滚动区按子元素的 `value` 重量。只有一行、只读、不会滚的（按键录制框）列在 `scrollArea.styles.test.ts` 的 `STILL_TEXTAREAS` 里。
+- **侧栏面板**：截图与参考组的外框不滚，里面的名单是滚动区，参考组读不出来时的原因与“重试”也在同一个滚动区里。
 - **对话框**：外壳的正文（`.k-dialog-body`）是 `lane="inset"` 的视口，滑块整个落在对话框右边 20 px 的内边距里，正文不让出宽度。正文是唯一会滚的一段，正文里的列表不再另设最高、自己滚；确有理由分段滚的（导入卡片里的路径）各自套滚动区，右边留 16 px。设置对话框的右栏与页签各自是滚动区，外壳的正文 `overflow: hidden`，不挂滑块。
 - **跟随系统设置**：网页读不到系统设置，只能量浏览器怎样画。一个 `overflow: scroll` 的隐藏探针（`src/ui/scroll/probe.ts`）量到宽度就是“始终显示”，滑块一直在；量到 0 是“滚动时显示”，滑块静止时藏起（仍接指针），滚动、悬停、拖动时出现，停下 800 ms（`SCROLLBAR_TIMING.idle`）后用 `--t` 淡出，静止色 30%。窗口改尺寸、重获焦点时重量。
-- **一个循环**：所有滚动区共用一个 `requestAnimationFrame` 循环与一个 `ResizeObserver`（`src/ui/scroll/engine.ts`），只读 `scrollTop` 与尺寸、只写滑块；没有区域在动时停下。
+- **一个循环**：所有滚动区共用一个 `requestAnimationFrame` 循环与一个 `ResizeObserver`（`src/ui/scroll/engine.ts`），只在尺寸、内容或规则变了时重量、写滑块的长度与关键帧，另外驱动长度缓动、淡出计时与拖动时的气泡；没有区域在动时停下。
 - **高对比度、减弱动效、读屏**：Windows 高对比度（`forced-colors: active`）下不画自绘滑块，滚动元素还原系统滚动条；减弱动效时没有淡入淡出与缓动，直接到位；滑块对读屏不可见。
-- **不要写**：`::-webkit-scrollbar` 的样式、`scrollbar-gutter`、`scrollbar-color`，也不要用 `overflow: scroll` 为滚动条预留宽度。横向的标签条只许 `scrollbar-width: none` 藏起滚动条。`src/ui/scrollArea.styles.test.ts` 会挡住，还没迁过来的地方列在它的白名单里，迁完一处删一条。
-- **登记**：样式表里每条让元素竖着滚的规则（`overflow` 或 `overflow-y` 为 `auto`、`scroll`）要么登记为滚动区的视口（同一测试的 `VIEWPORTS`），要么写明理由列在 `PENDING`。新加一个会滚的地方而不套滚动区，这条测试会失败。全局细条（`base.css` 的 `::-webkit-scrollbar`）等 `PENDING` 里真正会滚的都迁完再拆。
+- **不要写**：`::-webkit-scrollbar` 的样式、`scrollbar-gutter`、`scrollbar-color`，也不要用 `overflow: scroll` 为滚动条预留宽度。横向的标签条只许 `scrollbar-width: none` 藏起滚动条。`src/ui/scrollArea.styles.test.ts` 会挡住。全局细条与 `--scroll-thumb*` 令牌已拆，没套滚动区的地方会露出系统滚动条。
+- **登记**：样式表里每条让元素竖着滚的规则（`overflow` 或 `overflow-y` 为 `auto`、`scroll`）都登记为滚动区的视口（同一测试的 `VIEWPORTS`）；不该滚的写 `overflow: hidden`。新加一个会滚的地方而不套滚动区，这条测试会失败。

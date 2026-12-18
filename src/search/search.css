@@ -103,6 +103,17 @@
   border-radius: var(--r-s);
 }
 
+/* 浮层不滚（.k-popup 默认 overflow: hidden）：窗口矮时只缩候选列表的滚动区，说明与输入框保持原高。 */
+.k-add-similar > .k-combo {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.k-add-similar > .k-combo > :not(.k-scroll) {
+  flex-shrink: 0;
+}
+
 /* 没有外部对应的标签：不参与内置近似对应表。 */
 
 .no-external::before {

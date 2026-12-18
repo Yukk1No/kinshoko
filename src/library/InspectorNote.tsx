@@ -5,6 +5,7 @@ import type { ImageNote } from "../bindings/ImageNote";
 import { escapeKey } from "../keymap/escape";
 import { keymapRegistry } from "../keymap/registry";
 import { AlertDialog } from "../ui/DialogShell";
+import { ScrollArea } from "../ui/ScrollArea";
 import { Tip } from "../ui/Tip";
 import { doubleClickSettings, isSecondPress, type Press } from "../wall/core/doubleClick";
 import { type createInspectorNoteDrafts, hasNoteToSave, type NoteEdit } from "./inspectorNoteDrafts";
@@ -81,40 +82,42 @@ export function InspectorNote({
           <StickyNote size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
           {manual === null && sources.length > 0 ? t("note.fromSource") : t("note.title")}
         </span>
-        <textarea
-          className="k-textarea"
-          aria-label={t("note.title")}
-          placeholder={t("note.placeholder")}
-          value={preedit ?? state.draft?.text ?? saved}
-          rows={3}
-          onCompositionStart={(e) => {
-            composition.current = { saveAfterEnd: null };
-            setPreedit(e.currentTarget.value);
-          }}
-          onCompositionEnd={(e) => {
-            const saveAfterEnd = composition.current?.saveAfterEnd;
-            composition.current = null;
-            drafts.change(target, e.currentTarget.value, saved);
-            setPreedit(null);
-            if (saveAfterEnd) drafts.save(target, saveAfterEnd === "leave", commit);
-          }}
-          onChange={(e) => {
-            if (composition.current) setPreedit(e.currentTarget.value);
-            else drafts.change(target, e.currentTarget.value, saved);
-          }}
-          onKeyDown={(e) => {
-            if (keymapRegistry.matches("inspector.saveNote", e.nativeEvent)) {
-              e.preventDefault();
-              drafts.save(target, false, commit);
-            }
-          }}
-          onBlur={(e) => {
-            if (discardRequest) return;
-            if (e.relatedTarget instanceof Node && section.current?.contains(e.relatedTarget)) return;
-            if (composition.current) composition.current.saveAfterEnd = "blur";
-            else drafts.save(target, false, commit);
-          }}
-        />
+        <ScrollArea className="insp-note-area">
+          <textarea
+            className="k-textarea"
+            aria-label={t("note.title")}
+            placeholder={t("note.placeholder")}
+            value={preedit ?? state.draft?.text ?? saved}
+            rows={3}
+            onCompositionStart={(e) => {
+              composition.current = { saveAfterEnd: null };
+              setPreedit(e.currentTarget.value);
+            }}
+            onCompositionEnd={(e) => {
+              const saveAfterEnd = composition.current?.saveAfterEnd;
+              composition.current = null;
+              drafts.change(target, e.currentTarget.value, saved);
+              setPreedit(null);
+              if (saveAfterEnd) drafts.save(target, saveAfterEnd === "leave", commit);
+            }}
+            onChange={(e) => {
+              if (composition.current) setPreedit(e.currentTarget.value);
+              else drafts.change(target, e.currentTarget.value, saved);
+            }}
+            onKeyDown={(e) => {
+              if (keymapRegistry.matches("inspector.saveNote", e.nativeEvent)) {
+                e.preventDefault();
+                drafts.save(target, false, commit);
+              }
+            }}
+            onBlur={(e) => {
+              if (discardRequest) return;
+              if (e.relatedTarget instanceof Node && section.current?.contains(e.relatedTarget)) return;
+              if (composition.current) composition.current.saveAfterEnd = "blur";
+              else drafts.save(target, false, commit);
+            }}
+          />
+        </ScrollArea>
       </label>
       {(dirty || manual !== null) && (
         <div className="selection-actions k-note-acts">

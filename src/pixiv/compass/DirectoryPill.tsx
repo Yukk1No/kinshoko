@@ -15,6 +15,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { DirectorySync } from "../../bindings/DirectorySync";
 import { isErrorCode } from "../../ipc/commandError";
+import { ScrollArea } from "../../ui/ScrollArea";
 import { Segmented } from "../../ui/Segmented";
 import { Select } from "../../ui/Select";
 import { WarnIcon } from "../../ui/WarnIcon";
@@ -236,6 +237,15 @@ function SyncState({ directory, compact = false }: { directory: DirectoryTopCont
   );
 }
 
+/** 顶行收起后的浮层内容：窗口矮到放不下时在滚动区里滚，浮层只做外框。 */
+function PopBody({ children }: { children: ReactNode }) {
+  return (
+    <ScrollArea lane="menu" className="pw-dir-pop-area">
+      <div className="pw-dir-pop-body">{children}</div>
+    </ScrollArea>
+  );
+}
+
 function PopoverShell({ trigger, label, children }: { trigger: ReactNode; label: string; children: ReactNode }) {
   return (
     <Popover.Root>
@@ -245,7 +255,7 @@ function PopoverShell({ trigger, label, children }: { trigger: ReactNode; label:
       <Popover.Portal>
         <Popover.Positioner className="k-positioner" side="bottom" align="start" sideOffset={8}>
           <Popover.Popup className="k-popup pw-dir-filter-pop" aria-label={label}>
-            {children}
+            <PopBody>{children}</PopBody>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -306,19 +316,21 @@ function TinyDirectoryPopover({ directory }: { directory: DirectoryTopControls }
       <Popover.Portal>
         <Popover.Positioner className="k-positioner" side="bottom" align="start" sideOffset={8}>
           <Popover.Popup className="k-popup pw-dir-filter-pop" aria-label={t("browse.directoryRelation")}>
-            <Segmented<DirectoryRelation>
-              label={t("browse.directoryRelation")}
-              value={view.relation}
-              onChange={view.setRelation}
-              options={options}
-            />
-            <SearchInput view={view} />
-            <FilterSelects view={view} />
-            <SyncState directory={directory} />
-            <div className="pw-dir-pop-actions">
-              <ModeSwitch view={view} />
-              <ChooseAdd directory={directory} />
-            </div>
+            <PopBody>
+              <Segmented<DirectoryRelation>
+                label={t("browse.directoryRelation")}
+                value={view.relation}
+                onChange={view.setRelation}
+                options={options}
+              />
+              <SearchInput view={view} />
+              <FilterSelects view={view} />
+              <SyncState directory={directory} />
+              <div className="pw-dir-pop-actions">
+                <ModeSwitch view={view} />
+                <ChooseAdd directory={directory} />
+              </div>
+            </PopBody>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

@@ -250,6 +250,9 @@ describe("参考组面板：切换列表", () => {
       </SaveDestinationProvider>,
     );
     await flush();
+    // 原因与“重试”和名单一样在面板的滚动区里，面板只做外框。
+    const failed = screen.getByRole("region", { name: "参考组" });
+    expect(failed.querySelector(":scope > .k-scroll > [data-k-scroll-viewport] .k-error-text")).not.toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "重试" }));
     });

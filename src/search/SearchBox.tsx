@@ -18,6 +18,7 @@ import { RatingName, ratingName, tagName } from "./tagLabel";
 import { TermView } from "./TermView";
 import { isScopeTerm, ScopeTermName } from "./ScopeTermName";
 import { Menu, MenuItem, MenuLabel, MenuPopup } from "../ui/Menu";
+import { ScrollArea } from "../ui/ScrollArea";
 import { useUiLang } from "../i18n";
 import { lensKey, useCandidates, useRatingCandidates, type Lens } from "./useCandidates";
 import { setTagApprox, editSharedApprox } from "../ipc";
@@ -399,9 +400,13 @@ export const SearchBox = memo(function SearchBox({
               <Popover.Portal>
                 <Popover.Positioner className="k-positioner" side="bottom" align="start" sideOffset={8}>
                   <Popover.Popup className="k-popup search-more-pop" aria-label={t("collapsedConditions")}>
-                    <ul className="search-chips">
-                      {input.conditions.slice(0, hiddenCount).map((c, i) => chip(c, i, false, hiddenCount === 1, true))}
-                    </ul>
+                    <ScrollArea lane="menu">
+                      <ul className="search-chips">
+                        {input.conditions
+                          .slice(0, hiddenCount)
+                          .map((c, i) => chip(c, i, false, hiddenCount === 1, true))}
+                      </ul>
+                    </ScrollArea>
                   </Popover.Popup>
                 </Popover.Positioner>
               </Popover.Portal>

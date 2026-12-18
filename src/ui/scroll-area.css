@@ -1,5 +1,6 @@
 /* 滚动区（src/ui/ScrollArea.tsx，规则见 design/ui-system/scroll-area.md）：滚动仍是原生的，
-   只藏起系统滚动条，在外框右缘叠一条不占宽度的细滑块。位置与长度由 src/ui/scroll/engine.ts 每帧写入。 */
+   只藏起系统滚动条，在外框右缘叠一条不占宽度的细滑块。位置由视口的 ScrollTimeline 驱动（合成器跟着滚动走），
+   长度与位移的终点由 src/ui/scroll/engine.ts 在尺寸、内容或规则变了时写入。 */
 .k-scroll {
   /* 命中区沿右缘 16 px 深；滑块离边 3 px、离轨道两端 3 px（engine.ts 的 TRACK_END） */
   --k-bar-hit: 16px;
