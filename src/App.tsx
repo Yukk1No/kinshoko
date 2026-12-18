@@ -3,6 +3,7 @@ import { useCaptureSources } from "./desktop/captureSources";
 import { EmptyWorkspace } from "./shell/EmptyWorkspace";
 import { DEFAULT_SAFE_MODE_SCOPE } from "./shell/safeLens";
 import { useSafeMode } from "./shell/useSafeMode";
+import { loadPanePinned } from "./shell/panePinned";
 import { SafeIntentContext } from "./shell/safeIntent";
 import { registerLibrary } from "./ipc";
 import { SaveDestinationProvider } from "./library/SaveDestination";
@@ -89,7 +90,7 @@ function MainWindow() {
   /** 订阅页翻上来的那一小段里图片页还看得见：它的侧栏停在原来那一页，不跟着变成订阅。 */
   const librarySection = useRef<Section>("browse");
   if (section !== "subscriptions") librarySection.current = section;
-  const [paneOpen, setPaneOpen] = useState(true);
+  const [paneOpen, setPaneOpen] = useState(loadPanePinned);
   const {
     request: captureRequest,
     handled: collectionHandled,

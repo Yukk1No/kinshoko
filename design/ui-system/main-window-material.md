@@ -12,10 +12,10 @@
 - **纸**：圆角 `--r`；边与投影 `--sheet-lift`（半像素细线、小投影、往下偏的远投影）；上沿一线亮边 `--sheet-top`，画在纸的最上一层（`::before`，不接收指针），免得被纸里内容的底色盖住。
 - **主区那张纸**：底色 `--sheet-main`（日间 `--surface`，夜间 `--bg`），顶栏与它同色。图片墙仍是中性灰 `--wall`，在这张纸里面，四周不画投影。
 - **间距**：纸与纸、纸与窗口边之间露出 8 px 桌面（`--sheet-gap`）。`app-body` 的内边距是上 8、右 8、下 8、左 0（左边贴着图标轨）。
-- **宽度**：侧栏 256 = 纸 248 + 右边 8 px 桌面；详情面板 320 = 左边 8 px 桌面 + 纸 312。两栏收起时连同那 8 px 一起收掉，不留空缝。
+- **宽度**：侧栏 256 = 纸 248 + 右边 8 px 桌面；详情面板 320 = 左边 8 px 桌面 + 纸 312。详情面板收起时连同那 8 px 一起收掉，不留空缝；侧栏没固定时留一条 24 px 的把手（`--sidebar-handle`，两个 `--r`）加 8 px 桌面，见 [window-frame-and-sidebar.md](window-frame-and-sidebar.md)“侧栏的固定与抽屉”。
 - 窄窗口里侧栏与详情面板一起让到 200（`src/shell/paneFit.ts`）。
 - **外壳只有一套**（`src/shell/WindowSheets.tsx`）：图片页、订阅页与还没有图库时的整页都铺在 `SheetDesk`（`.app-workspace > .app-body`）上；左边的纸是 `SideSheet`（`.side-sheet`），主区是 `main.app-main`，详情面板是 `.inspector`。纸的外观（圆角、`--sheet-lift`、`--sheet-top` 亮边）只写在 `src/shell/frame.css` 的一条规则里；左边的纸纵向排列，参考组与截图面板占满余下的高度，底部操作沉到纸底。
-- 工作区侧栏给 `SideSheet` 传 `collapse`，另挂 `.sidebar-slot`：收起、窄窗口里浮起、文件夹拖动排顺序都只认它。还没有图库时的侧栏是静态的纸，收起时只隐藏，主区的截图大图保留。护栏在 `src/shell/windowSheets.styles.test.ts` 与 `src/shell/WindowSheets.test.tsx`。
+- 工作区侧栏给 `SideSheet` 传 `collapse`，另挂 `.sidebar-slot`：固定与抽屉、文件夹拖动排顺序都只认它。抽屉的把手（`.sidebar-handle`）也是同一种纸，外观写在同一条规则里。还没有图库时的侧栏是静态的纸，收起时只隐藏，主区的截图大图保留。护栏在 `src/shell/windowSheets.styles.test.ts` 与 `src/shell/WindowSheets.test.tsx`。
 - **贴着图片墙的面板不用投影**：投影只落在桌面上。
 
 ### 纸里的画板与凹槽
@@ -124,6 +124,7 @@
 | 令牌 | 用在哪里 |
 | --- | --- |
 | `--desk`、`--sheet-gap`、`--sheet-main`、`--sheet-lift`、`--sheet-top` | 桌面与纸 |
+| `--sidebar-handle` | 侧栏没固定时左边把手的宽度，两个 `--r` |
 | `--well-floor`、`--well-inset`、`--well-inset-hover`、`--well-focus` | 槽 |
 | `--row-press` | 侧栏的行按下 |
 | `--crease`、`--crease-edge` | 子文件夹的折痕 |

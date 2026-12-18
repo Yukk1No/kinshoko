@@ -1,0 +1,96 @@
+/* 工作区侧栏的固定与抽屉（design/ui-system/window-frame-and-sidebar.md“侧栏的固定与抽屉”，src/shell/paneFit.ts usePaneFold）。
+   侧栏其余的规则在 sidebar.css。 */
+
+/* 工作区侧栏的行为（SideSheet 的 collapse）：固定时并排，没固定时是抽屉。文件夹拖放在 sidebar.css。
+   纸本身（宽度、圆角、投影、纵向排列）是 frame.css 的 .side-sheet，把手的纸也在那里。
+   开合只平移这张纸，宽度与圆角从头到尾不变（宽度过渡曾把纸收到比两个圆角还窄，圆角跟着被压小）。
+   纸在 .app-body 的左沿滑进滑出：clip-path 的左沿跟着平移反向走，停在桌面左沿，纸与投影都不画到图标轨上。
+   并排时左沿留一道纸间缝，纸边的细线与投影照旧。 */
+.sidebar-slot {
+  clip-path: inset(-100vmax -100vmax -100vmax calc(-1 * var(--sheet-gap)));
+  transition:
+    transform var(--t-slow) var(--ease),
+    clip-path var(--t-slow) var(--ease),
+    visibility 0s;
+}
+
+.sidebar-slot[data-float]:not([data-collapsed="true"]) {
+  clip-path: inset(-100vmax -100vmax -100vmax 0);
+}
+
+/* 收起：整张纸滑到桌面左沿外面，播完再藏起来（收起的那一刻起已经不可操作，见 WindowSheets.tsx）。 */
+.sidebar-slot[data-collapsed="true"] {
+  transform: translateX(calc(-100% - var(--sheet-gap)));
+  clip-path: inset(-100vmax -100vmax -100vmax calc(100% + var(--sheet-gap)));
+  visibility: hidden;
+  transition:
+    transform var(--t-slow) var(--ease),
+    clip-path var(--t-slow) var(--ease),
+    visibility 0s var(--t-slow);
+}
+
+/* 抽屉（没固定，或窄到并排放不下）：左边留着把手，侧栏脱离并排，开着时盖在图片墙上，
+   点空白处、Esc 或选好范围后收回。墙宽只扣把手，不随开合变化。 */
+
+.sidebar-slot[data-float] {
+  position: absolute;
+  z-index: var(--z-pane-float);
+  top: var(--sheet-gap);
+  bottom: var(--sheet-gap);
+  left: 0;
+  margin-right: 0;
+  --sidebar-width: 256px;
+  box-shadow: var(--shadow-pop);
+}
+
+/* 把手（WorkspaceSidebar.tsx）：一条与侧栏同圆角的窄纸，整条都能点；图标落在第一行正中，与顶栏的按钮同一条中线。 */
+.sidebar-handle {
+  flex: none;
+  width: var(--sidebar-handle);
+  margin: 0 var(--sheet-gap) 0 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  grid-template-rows: var(--page-topbar-h) 1fr;
+  justify-items: center;
+  align-items: center;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition:
+    background-color var(--t) var(--ease),
+    color var(--t) var(--ease);
+}
+.sidebar-handle:hover {
+  background-image: linear-gradient(var(--hover), var(--hover));
+  color: var(--ink);
+}
+.sidebar-handle:active {
+  background-image: linear-gradient(var(--press), var(--press));
+}
+.sidebar-handle:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* 遮罩跟着抽屉淡入淡出；收着时不接指针。 */
+.pane-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-pane-scrim);
+  background: var(--overlay);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-slow) var(--ease);
+}
+.pane-scrim[data-open] {
+  opacity: 0.5;
+  pointer-events: auto;
+}
+
+/* 抽屉开着时的“固定侧栏”贴着收起按钮；前面有“新参考组”时跟在它后面。 */
+.pane-head > .pane-pin {
+  margin-left: auto;
+}
+.pane-head > .desk-new-group + .pane-pin {
+  margin-left: 0;
+}

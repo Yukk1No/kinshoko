@@ -6,6 +6,7 @@
 - 还没换过来的地方暂时是 lucide。新写的界面不再从 `lucide-react` 引入。
 - 名字和 lucide 不同的几个：`Trash2` → `Trash`，`RefreshCw` → `RotateCw`，`Settings2`、`SlidersHorizontal` → `Sliders`，`PenLine` → `PencilLine`，`PackageOpen` → `Package`，`Maximize2` → `Maximize`，`CheckSquare` → `Checkbox`，`FlaskConical` → `Flask`。
 - 库里没有的图标用 Kubai Icons 技能照它的线性规则画（见 `docs/agents/kubai-icons.md`），不从别的图标库借，也不手写一个风格不同的。
+- `Pin` 只用于钉图；侧栏的“固定侧栏”用 `LayoutPanelLeft`，把手与顶栏的展开、收起用 `PanelLeftOpen`、`PanelLeftClose`。
 - 意思相近的几个各有归属，不混用：`Undo`（拱形回转箭头）只用于轻提示里的“撤销”；`Undo2`（折回的箭头）是详情面板标签的“改回自动”；`RotateCcw`（整圈回转）是回收站与备份的“恢复”、设置里的重置和裁切的“重选”这类回到原样、重来一遍的动作。
 - 不能换的：图标轨顶部的书签标、封印书，见 [brand-invariants.md](brand-invariants.md)。
 

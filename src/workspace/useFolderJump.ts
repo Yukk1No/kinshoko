@@ -59,6 +59,7 @@ export function useFolderJump({
   onOpenBrowse,
   bodyWidth,
   onPaneOpen,
+  panePinned = true,
   host,
   safe,
   safeModeScope,
@@ -81,6 +82,8 @@ export function useFolderJump({
   onOpenBrowse: () => void;
   bodyWidth: number;
   onPaneOpen: (open: boolean) => void;
+  /** 侧栏没固定时是盖在墙上的抽屉，跳过去时和窄窗口一样收起。 */
+  panePinned?: boolean;
   host: HTMLElement | null;
   safe: boolean;
   safeModeScope: WorkspaceProps["safeModeScope"];
@@ -173,9 +176,9 @@ export function useFolderJump({
     if (cleared !== search) changeSearch(cleared);
     setWorkspaceScope(next);
     invalidate({ kind: "scopeChanged" });
-    // 只有从别处（截图页）跳过来才切页：切页会顺带打开侧栏。窗口窄时侧栏浮在墙上，会挡住要看的图。
+    // 只有从别处（截图页）跳过来才切页：切页会顺带打开侧栏。窗口窄或侧栏没固定时侧栏盖在墙上，会挡住要看的图。
     if (section !== "browse") onOpenBrowse();
-    if (isNarrow(bodyWidth, inspectorOpen ? panelWidth : 0)) onPaneOpen(false);
+    if (!panePinned || isNarrow(bodyWidth, inspectorOpen ? panelWidth : 0)) onPaneOpen(false);
     // 放在上面的失效之后：它们会清掉选择。
     setSelected(leafSelection(new Set([card.id])));
     const memory = { key, previous, written };
@@ -217,7 +220,7 @@ export function useFolderJump({
       setWorkspaceScope(next);
       invalidate({ kind: "scopeChanged" });
       if (section !== "browse") onOpenBrowse();
-      if (isNarrow(bodyWidth, inspector.inspectorOpen ? inspector.panelWidth : 0)) onPaneOpen(false);
+      if (!panePinned || isNarrow(bodyWidth, inspector.inspectorOpen ? inspector.panelWidth : 0)) onPaneOpen(false);
     }
     // 放在上面的失效之后：它们会清掉选择。
     setSelected(leafSelection(new Set([card.id])));

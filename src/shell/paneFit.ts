@@ -4,6 +4,11 @@ import { INSPECTOR_WIDTH } from "./InspectorResizer";
 
 /** 侧栏宽度：平时 256，窗口窄时最窄让到 200。 */
 export const SIDEBAR_WIDTH = { initial: 256, min: 200 } as const;
+/**
+ * 侧栏不并排（没固定，或窗口太窄）时留在左边的把手占的宽度：把手 `--sidebar-handle`（两个 `--r`，24）
+ * 加右边 8 px 桌面。侧栏在把手上面抽出、盖在图片墙上，墙宽不随开合变化。
+ */
+export const SIDEBAR_HANDLE = 32;
 /** 主区（顶栏与图片墙）至少留这么宽；最小窗口 640 − 栏 56 − 详情最窄 280 之后还剩 304。 */
 export const MAIN_MIN = 300;
 
@@ -49,6 +54,13 @@ export function fitPanes(body: number, inspector: number, sidebar: boolean): { s
   return { sidebar: SIDEBAR_WIDTH.initial - sidebarCut, inspector: inspector - inspectorCut };
 }
 
+/** 详情面板在并排的侧栏旁画多宽；侧栏不并排时左边只留着把手。 */
+export function fitInspector(body: number, inspector: number, sidebarDocked: boolean): number {
+  return sidebarDocked
+    ? fitPanes(body, inspector, true).inspector
+    : fitPanes(body - SIDEBAR_HANDLE, inspector, false).inspector;
+}
+
 /** 元素的内容宽度，跟着窗口变化；还没挂上时为 0。 */
 export function useWidth(element: HTMLElement | null): number {
   const [width, setWidth] = useState(0);
@@ -63,8 +75,9 @@ export function useWidth(element: HTMLElement | null): number {
 }
 
 /**
- * 工作区侧栏在窄窗口里的样子。变窄到并排放不下时侧栏自动收起，变宽后回到收起前的开合；
- * 收起期间点开（顶栏按钮、栏、Ctrl B）就浮在图片墙上。
+ * 工作区侧栏并排还是抽屉（design/ui-system/window-frame-and-sidebar.md“侧栏的固定与抽屉”）。
+ * 固定且放得下时并排（`docked`），占墙的宽度；其余时候侧栏收成左边的把手，点开时从把手上抽出、盖在图片墙上（`floating`），
+ * 墙宽不随开合变化。收起一张并排的侧栏就是取消固定；窗口变窄到并排放不下时侧栏自动收起，这不算取消固定，变宽后回到收起前的开合。
  */
 export function usePaneFold({
   body,
@@ -72,6 +85,8 @@ export function usePaneFold({
   inspectorTemporarilyHidden = false,
   paneOpen,
   onPaneOpen,
+  pinned = true,
+  onPinned,
 }: {
   body: number;
   /** 详情面板的宽度，关着为 0。 */
@@ -79,7 +94,10 @@ export function usePaneFold({
   inspectorTemporarilyHidden?: boolean;
   paneOpen: boolean;
   onPaneOpen: (open: boolean) => void;
-}): { sidebar: number; floating: boolean } {
+  /** 侧栏固定在墙边（并排）；没固定时是抽屉。 */
+  pinned?: boolean;
+  onPinned?: (pinned: boolean) => void;
+}): { sidebar: number; floating: boolean; docked: boolean; pinnable: boolean } {
   const narrow = isNarrow(body, inspector);
   /** 变窄前侧栏开着没有；不窄时为 null。 */
   const before = useRef<boolean | null>(null);
@@ -96,8 +114,16 @@ export function usePaneFold({
   }, [narrow]);
   // 临时让出详情面板时只调整排版，不能把恢复详情面板当成窗口变窄而收起焦点所在的侧栏。
   const visibleWidth = inspectorTemporarilyHidden ? 0 : inspector;
-  const floating = paneOpen && isNarrow(body, visibleWidth);
-  return { sidebar: fitPanes(body, visibleWidth, paneOpen && !floating).sidebar, floating };
+  const fits = !isNarrow(body, visibleWidth);
+  const floating = paneOpen && (!pinned || !fits);
+  const docked = paneOpen && !floating;
+  // 并排的侧栏被收起（收起按钮、Ctrl B、点当前的图标）：以后从把手上抽出来。窗口变窄时的自动收起不算。
+  const wasDocked = useRef(docked);
+  useLayoutEffect(() => {
+    if (wasDocked.current && !paneOpen && !narrow) onPinned?.(false);
+    wasDocked.current = docked;
+  });
+  return { sidebar: docked ? fitPanes(body, visibleWidth, true).sidebar : 0, floating, docked, pinnable: fits };
 }
 
 type FloatEscapePane = "sidebar" | "inspector";

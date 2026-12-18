@@ -17,6 +17,8 @@ export function useWorkspacePanes(
   inspectorTemporarilyHidden: boolean,
   paneOpen: boolean,
   onPaneOpen: (open: boolean) => void,
+  panePinned: boolean,
+  onPanePinned: (pinned: boolean) => void,
 ) {
   const { t } = useTranslation("viewer");
   useInspectorShortcut(inspector.toggleInspector, hidden || viewerOpen);
@@ -43,20 +45,23 @@ export function useWorkspacePanes(
     inspectorTemporarilyHidden,
     paneOpen,
     onPaneOpen,
+    pinned: panePinned,
+    onPinned: onPanePinned,
   });
-  // 侧栏这张纸里按多宽排：收起（或浮起）时 panes.sidebar 是 0，纸里的标题行与面板仍按收起前的宽度排，
-  // 只由纸自己收窄裁掉（frame.css），收起按钮不被挤到左边。纸占墙的宽度仍按 panes.sidebar 算。
+  // 侧栏这张纸里按多宽排：不并排（抽屉）时 panes.sidebar 是 0，纸仍按上次并排的宽度画（frame.css）。
   const [sheetWidth, setSheetWidth] = useState(panes.sidebar || SIDEBAR_WIDTH.initial);
   if (panes.sidebar > 0 && panes.sidebar !== sheetWidth) setSheetWidth(panes.sidebar);
-  // 面板开合时图片墙一开始就按终点宽度排，卡片随面板一起滑到位；浮在墙上的侧栏不占墙的宽度。
+  // 详情面板开合时图片墙一开始就按终点宽度排，卡片随面板一起滑到位；抽屉里的侧栏不占墙的宽度。
   // 窄窗口里两边会一起让位或收回，变化一并算进终点。
   const panelSlide = usePanelSlide([
-    { element: sidebarElement, finalWidth: panes.floating ? null : panes.sidebar },
+    { element: sidebarElement, finalWidth: panes.docked ? panes.sidebar : null },
     {
       element: inspector.inspectorElement,
       finalWidth: inspectorFloating ? null : inspector.inspectorOpen ? inspector.shownWidth : 0,
     },
   ]);
 
-  return { panes, sheetWidth, panelSlide, setSidebarElement, restoreInspectorFocus };
+  /** 开着的抽屉固定成并排；并排放不下时没有。 */
+  const pin = panes.pinnable ? () => onPanePinned(true) : undefined;
+  return { panes, sheetWidth, panelSlide, setSidebarElement, restoreInspectorFocus, pin };
 }

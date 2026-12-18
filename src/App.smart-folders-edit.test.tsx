@@ -187,7 +187,9 @@ describe("存为智能文件夹", () => {
     fireEvent.click(await saveMenu());
     fireEvent.click(await screen.findByRole("menuitem", { name: "存为智能文件夹" }));
     await screen.findByRole("textbox", { name: "智能文件夹名称" });
-    expect(screen.queryByRole("button", { name: "展开侧栏" })).toBeNull();
+    // 收起后侧栏是抽屉：从把手上抽出来，盖在墙上。
+    expect(screen.getByRole("button", { name: "展开侧栏" }).getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector<HTMLElement>(".sidebar-slot")?.dataset.collapsed).toBe("false");
   });
 });
 

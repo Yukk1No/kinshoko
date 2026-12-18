@@ -35,4 +35,6 @@ afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   clearMocks();
   resetPlatform();
+  // 收起并排的侧栏会记下“没固定”（src/shell/panePinned.ts）；下一个用例仍从固定的侧栏开始。
+  localStorage.removeItem("kinshoko.sidebar.pinned");
 });

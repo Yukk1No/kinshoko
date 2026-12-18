@@ -15,10 +15,6 @@
   gap: 2px;
 }
 
-.sidebar-slot[data-collapsed="true"] {
-  width: 0;
-}
-
 .sidebar-slot .sidebar {
   box-sizing: border-box;
   width: 237px;
@@ -80,11 +76,6 @@
   padding: 4px;
 }
 
-.sidebar-slot[data-collapsed="true"] {
-  width: 0;
-  border-right-width: 0;
-}
-
 .sidebar-slot .sidebar {
   width: auto;
   flex: none;
@@ -117,19 +108,6 @@
 }
 
 /* ---- Sidebar ---- */
-
-/* 工作区侧栏的行为（SideSheet 的 collapse）：收起、浮起与文件夹拖放。纸本身（宽度、圆角、投影、纵向排列）是 frame.css 的 .side-sheet。 */
-.sidebar-slot {
-  transition:
-    width var(--t-slow) var(--ease),
-    margin var(--t-slow) var(--ease);
-}
-
-.sidebar-slot[data-collapsed="true"] {
-  width: 0;
-  margin-right: 0;
-  box-shadow: none;
-}
 
 .pane-head {
   width: calc(256px - var(--sheet-gap));
@@ -753,27 +731,6 @@ li[data-branch] > .k-fluid-row .k-row-icon {
 }
 
 /* 窄窗口里侧栏让位（#274，shell/paneFit.ts）：纸与里面标题行、面板的宽度跟着 --sidebar-width，写在 frame.css 的 .side-sheet。 */
-
-/* 再窄就收起；收起期间点开，浮在图片墙上，点空白处、Esc 或选好范围后收回。 */
-
-.sidebar-slot[data-float] {
-  position: absolute;
-  z-index: var(--z-pane-float);
-  top: var(--sheet-gap);
-  bottom: var(--sheet-gap);
-  left: 0;
-  margin-right: 0;
-  --sidebar-width: 256px;
-  box-shadow: var(--shadow-pop);
-}
-
-.pane-scrim {
-  position: absolute;
-  inset: 0;
-  z-index: var(--z-pane-scrim);
-  background: var(--overlay);
-  opacity: 0.5;
-}
 
 /* 文件夹拖动排顺序（#636，main-window-material.md“拖动排顺序”；做法在 src/library/folderDrag.ts）。 */
 .sidebar button[data-folder-id] {
