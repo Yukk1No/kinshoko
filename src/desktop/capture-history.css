@@ -563,7 +563,7 @@
   }
 }
 
-/* ---- 收藏对话框里的截图：缩略图、时间与尺寸（.k-import-summary 里） ---- */
+/* ---- 收藏对话框里的截图：缩略图、时间与尺寸（对象摘要块 .k-object-summary 里） ---- */
 
 .capture-collect-thumb {
   width: 64px;

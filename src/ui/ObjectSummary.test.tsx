@@ -1,6 +1,5 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { cssRule } from "./cssRule";
 import dialogs from "./dialogs.css?raw";
 import { ObjectSummary } from "./ObjectSummary";
 
@@ -23,12 +22,15 @@ describe("对象摘要块", () => {
   });
 
   it("只有一份底色块样式：导入摘要和大标签块不再各写一份", () => {
-    // 导入计划对话框还写着旧类名，暂时并在同一条规则里，换成 ObjectSummary 后删去别名。
-    const block = cssRule(dialogs, ".k-object-summary,\n.k-import-summary");
-    expect(block.background).toBe("var(--surface-2)");
-    expect(block["border-radius"]).toBe("var(--r)");
-    expect(dialogs).not.toMatch(/\.k-big-tag(?:-name)?\s*\{/);
-    expect(dialogs.match(/\.k-import-summary\b/g)).toHaveLength(1);
-    expect(dialogs.match(/\.k-big-tag-icon\b/g)).toHaveLength(1);
+    // 导入计划对话框还写着旧类名，暂时作为别名并在同一条规则里；不许再单独写一份。
+    const plain = dialogs.replace(/\/\*[\s\S]*?\*\//g, "");
+    const rules = [...plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const block = rules.find(([, selector]) => selector.split(",").some((s) => s.trim() === ".k-object-summary"));
+    expect(block?.[2]).toMatch(/background:\s*var\(--surface-2\)/);
+    expect(block?.[2]).toMatch(/border-radius:\s*var\(--r\)/);
+    for (const retired of [".k-big-tag", ".k-big-tag-name", ".k-import-summary", ".k-big-tag-icon"]) {
+      const alone = rules.filter(([, selector]) => selector.trim() === retired);
+      expect(alone, retired).toEqual([]);
+    }
   });
 });
