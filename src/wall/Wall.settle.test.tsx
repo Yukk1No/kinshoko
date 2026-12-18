@@ -1,4 +1,4 @@
-// 面板开合（settle，侧栏与详情面板同一条路）：过渡一开始就按终点宽度重排，卡片按面板过渡的时长、缓动与起点滑过去；
+// 面板开合（settle，侧栏与详情面板同一条路）：过渡一开始就按终点宽度重排，主区平移时整面墙一起走，单独开合详情时卡片按面板节奏移动；
 // 进行中容器逐帧变宽不再重排，结束时宽度与终点相符就不再排。
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -96,6 +96,22 @@ it("面板一开始滑就按终点宽度重排，进行中与结束时都不再�
   expect(placement()).toEqual(settled);
   slide(null);
   expect(placement()).toEqual(settled);
+});
+
+it("主区整体滑动时卡片直接就位，不从旧列飞过相邻图片，中途反向也一样", async () => {
+  const { slide } = await setup();
+  const before = placement();
+  const together = { ...collapse, moveAsUnit: true };
+  slide(together);
+  const settled = placement();
+  expect(settled).not.toEqual(before);
+  resize(1128);
+  expect(placement()).toEqual(settled);
+  slide({ ...together, by: -128 });
+  resize(1000);
+  slide(null);
+  expect(placement()).toEqual(before);
+  expect(motions).toHaveLength(0);
 });
 
 it("卡片的位移动画用面板过渡的时长、缓动与起点", async () => {

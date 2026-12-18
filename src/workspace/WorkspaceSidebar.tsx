@@ -35,7 +35,7 @@ export function WorkspaceSidebar({
 }: {
   section: Section;
   paneOpen: boolean;
-  /** 窄窗口里主区临时让开（paneFit）；Esc 收回。 */
+  /** 窄窗口里侧栏浮在主区上（paneFit）；Esc 收回。 */
   floating?: boolean;
   /** 侧栏占位，主窗口据此看它的宽度过渡，过渡中图片墙不逐帧重排。 */
   spaceRef?: (element: HTMLElement | null) => void;

@@ -8,7 +8,7 @@ export const SIDEBAR_WIDTH = { initial: 256, min: 200 } as const;
 export const MAIN_MIN = 300;
 
 /**
- * 侧栏和详情面板都缩到最窄，主区仍不够 MAIN_MIN：侧栏这时不再并排，收起，点开时主区临时向右让开。
+ * 侧栏和详情面板都缩到最窄，主区仍不够 MAIN_MIN：侧栏这时不再并排，收起，点开时临时浮在主区上。
  * `body` 是栏右边的工作区宽度，`inspector` 是详情面板的宽度（关着为 0）。
  */
 export function isNarrow(body: number, inspector: number): boolean {
@@ -64,7 +64,7 @@ export function useWidth(element: HTMLElement | null): number {
 
 /**
  * 工作区侧栏在窄窗口里的样子。变窄到并排放不下时侧栏自动收起，变宽后回到收起前的开合；
- * 收起期间点开（顶栏按钮、栏、Ctrl B）就让主区临时右移。
+ * 收起期间点开（顶栏按钮、栏、Ctrl B）就浮在主区上。
  */
 export function usePaneFold({
   body,
@@ -83,7 +83,7 @@ export function usePaneFold({
   const narrow = isNarrow(body, inspector);
   /** 变窄前侧栏开着没有；不窄时为 null。 */
   const before = useRef<boolean | null>(null);
-  // 画出来之前就收起，免得主区先右移再闪回。
+  // 画出来之前就收起，免得侧栏闪一下。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在变窄、变宽的那一刻处理；开合本身变了不能再触发，否则窄时点开会立刻被收起
   useLayoutEffect(() => {
     if (narrow && before.current === null) {
