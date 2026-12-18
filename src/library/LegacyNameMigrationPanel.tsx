@@ -142,6 +142,7 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
         // 选项名用 #78 规定的“跟随默认”与“保留为全局偏好”，具体名称紧跟其后。
         {
           value: "default",
+          name: group.defaultName,
           title: group.defaultName
             ? t("option.followDefaultNamed", { name: group.defaultName })
             : t("option.followDefault"),
@@ -153,6 +154,7 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
         },
         ...group.sources.map((source, index) => ({
           value: `legacy:${index}`,
+          name: source.legacyName,
           title: t("option.keepAsPreference", { name: source.legacyName }),
           desc: t("option.savedFrom", { library: libraryName(source.libraryId) }),
         })),
@@ -160,6 +162,7 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
           ? [
               {
                 value: "preference",
+                name: group.existingPreference,
                 title: t("option.keepAsPreference", { name: group.existingPreference }),
                 desc: t("option.keepPrevious"),
               },
@@ -291,7 +294,7 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
                     : undefined
                 }
               />
-              <div className="k-radio-cards" role="radiogroup" aria-label={t("choiceLabel")}>
+              <div className="k-radio-cards is-detailed" role="radiogroup" aria-label={t("choiceLabel")}>
                 {options.map((option) => (
                   <label key={option.value} className={`k-radio-card${value === option.value ? " is-on" : ""}`}>
                     <input
@@ -303,7 +306,7 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
                       onChange={() => setSelected({ ...selected, [key(group)]: option.value })}
                     />
                     <span>
-                      <span className="k-radio-title">{option.title}</span>
+                      <span className="k-radio-title">{withName(option.title, option.name)}</span>
                       <span className="k-radio-desc">{option.desc}</span>
                     </span>
                   </label>
@@ -372,5 +375,19 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
         </DialogSwap>
       )}
     </DialogShell>
+  );
+}
+
+/** 原型（proto/radio-variants）：把选项主行里的具体名称包一层，样式 B 加重到 600；不改文案。 */
+function withName(title: string, name: string | null) {
+  if (!name) return title;
+  const at = title.indexOf(name);
+  if (at < 0) return title;
+  return (
+    <>
+      {title.slice(0, at)}
+      <span className="k-radio-name">{name}</span>
+      {title.slice(at + name.length)}
+    </>
   );
 }

@@ -234,3 +234,85 @@
   border-top: 0;
   overflow-wrap: anywhere;
 }
+
+/* ==== 原型 proto/radio-variants：带说明的单选组（.is-detailed）三版对照，用
+   document.documentElement.dataset.radioVariant = "a" | "b" | "c" 切换；不设时同 main。不合并。 ==== */
+/* A：恢复 027de832 的带边框卡片，圆圈保留 #1254 的 --ink-3 */
+:root[data-radio-variant="a"] .k-radio-cards.is-detailed {
+  gap: 8px;
+}
+:root[data-radio-variant="a"] .k-radio-cards.is-detailed > .k-radio-card {
+  padding: 12px;
+  border-radius: var(--r);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  transition:
+    background var(--t-fast),
+    box-shadow var(--t-fast);
+}
+:root[data-radio-variant="a"] .k-radio-cards.is-detailed > .k-radio-card + .k-radio-card::before {
+  content: none;
+}
+:root[data-radio-variant="a"] .k-radio-cards.is-detailed > .k-radio-card.is-on {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  background: var(--accent-soft);
+}
+
+/* B：Astra 推荐（report.md 第 1 节）——浅底卡，未选无边框，选中加底色和 1px 内描边 */
+:root[data-radio-variant="b"] .k-radio-cards.is-detailed {
+  --choice-bg: var(--surface-2);
+  --choice-stroke: color-mix(in srgb, var(--accent) 65%, var(--accent-strong));
+  gap: var(--dialog-gap-in);
+}
+:root[data-radio-variant="b"] .k-radio-cards.is-detailed > .k-radio-card {
+  padding: var(--dialog-gap-in) 12px;
+  border-radius: var(--r);
+  background: var(--choice-bg);
+}
+:root[data-radio-variant="b"] .k-radio-cards.is-detailed > .k-radio-card + .k-radio-card::before {
+  content: none;
+}
+:root[data-radio-variant="b"] .k-radio-cards.is-detailed > .k-radio-card > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:root[data-radio-variant="b"] .k-radio-cards.is-detailed > .k-radio-card:has(> input:enabled:not(:checked)):hover {
+  background: color-mix(in srgb, var(--ink) 7%, var(--choice-bg));
+}
+:root[data-radio-variant="b"] .k-radio-cards.is-detailed > .k-radio-card.is-on {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--choice-stroke);
+}
+:root[data-radio-variant="b"] .k-radio-cards.is-detailed > .k-radio-card:has(> input:disabled) {
+  cursor: default;
+}
+:root[data-radio-variant="b"] .k-radio-cards.is-detailed > .k-radio-card:hover input[type="radio"]:disabled:not(:checked) {
+  box-shadow:
+    inset 0 0 0 1px var(--ink-3),
+    var(--well-inset);
+}
+:root[data-radio-variant="b"] .k-fieldset:has(> .k-radio-cards.is-detailed) > legend {
+  padding: 0 0 var(--dialog-gap-in);
+}
+:root[data-radio-variant="b"] .k-radio-cards.is-detailed .k-radio-name {
+  font-weight: 600;
+}
+
+/* C：轻边框卡——纸面底，未选 1px --line，选中 --accent-soft 底 + 1px 强调色边 */
+:root[data-radio-variant="c"] .k-radio-cards.is-detailed {
+  gap: 8px;
+}
+:root[data-radio-variant="c"] .k-radio-cards.is-detailed > .k-radio-card {
+  padding: var(--dialog-gap-in) 12px;
+  border-radius: var(--r);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition:
+    background var(--t-fast),
+    box-shadow var(--t-fast);
+}
+:root[data-radio-variant="c"] .k-radio-cards.is-detailed > .k-radio-card + .k-radio-card::before {
+  content: none;
+}
+:root[data-radio-variant="c"] .k-radio-cards.is-detailed > .k-radio-card.is-on {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
