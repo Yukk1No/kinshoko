@@ -82,15 +82,6 @@
 /* ---- Old-name wizard ---- */
 .k-dialog.k-wizard {
   width: min(520px, calc(100vw - 48px));
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.k-wizard .k-dialog-desc {
-  margin: -8px 0 2px;
-}
-.k-wizard .k-dialog-foot {
-  margin-top: 4px;
 }
 .k-preview-pagination {
   display: flex;
@@ -123,9 +114,6 @@
 .k-steps-count {
   color: var(--ink-2);
   font-size: 12px;
-}
-.k-wizard .k-dialog-height-inner > .k-description[role="status"] {
-  margin: -6px 0 0;
 }
 .k-big-tag {
   display: flex;
@@ -212,20 +200,9 @@
 .k-dialog.k-import-dialog,
 .k-dialog.k-save-dialog {
   width: min(480px, calc(100vw - 48px));
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
 }
 .k-dialog.k-import-dialog.is-wide {
   width: min(640px, calc(100vw - 48px));
-}
-.k-import-dialog .k-dialog-desc,
-.k-save-dialog .k-dialog-desc {
-  margin: -10px 0 0;
-}
-.k-import-dialog .k-dialog-foot,
-.k-save-dialog .k-dialog-foot {
-  margin-top: 2px;
 }
 .k-import-summary {
   display: flex;

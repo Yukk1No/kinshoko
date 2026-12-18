@@ -273,7 +273,7 @@ export function SaveDestinationDialog({
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
       }}
-      className="k-save-dialog save-destination-dialog"
+      className="k-save-dialog"
       footer={
         <>
           <span className="k-grow" />

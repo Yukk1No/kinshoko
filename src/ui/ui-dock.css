@@ -225,11 +225,15 @@
 .k-backdrop[data-ending-style] {
   opacity: 0;
 }
+/* 外壳自己竖排（design/ui-system/layout-rules.md）：标题组、正文、底栏之间是组间距；只有正文会滚 */
 .k-dialog {
   position: fixed;
   left: 50%;
   top: 50%;
   z-index: var(--z-dialog);
+  display: flex;
+  flex-direction: column;
+  gap: var(--dialog-gap);
   width: min(560px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);
   overflow: auto;
@@ -276,16 +280,49 @@
   right: 14px;
   z-index: 1;
 } /* 32 px button centred on the 24 px title line inside the 20 px inset */
+/* 标题和说明是一组；标题右端给右上角的 × 让出位置 */
+.k-dialog-head {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--dialog-gap-in);
+  min-width: 0;
+}
+.k-dialog:has(> .k-dialog-x) > .k-dialog-head {
+  padding-right: 28px;
+}
 .k-dialog-desc {
-  margin: 4px 0 14px;
+  margin: 0;
   color: var(--ink-2);
   font-size: 13px;
 }
+/* 正文：标题与底栏之间唯一会滚的一段。外扩 4 px 再用内边距补回，滚动时的裁切不碰到焦点环。 */
+.k-dialog-body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--dialog-gap);
+  min-width: 0;
+  min-height: 0;
+  margin: -4px;
+  padding: 4px;
+  overflow: auto;
+}
+/* 正文里一组与一组之间只用外壳的组间距：直接子项的上下外边距归零，免得和 gap 叠加 */
+.k-dialog > .k-dialog-body > *,
+.k-dialog > .k-dialog-body > .k-dialog-height-inner > * {
+  margin-block: 0;
+}
+/* 提醒对话框的正文可能整段不渲染，空的正文不占一份间距 */
+.k-dialog-body:empty {
+  display: none;
+}
+/* 底栏固定在正文下面，不跟着滚 */
 .k-dialog-foot {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  margin-top: 20px;
+  gap: var(--dialog-gap-in);
 }
 .k-dialog.is-alert {
   width: min(400px, calc(100vw - 48px));

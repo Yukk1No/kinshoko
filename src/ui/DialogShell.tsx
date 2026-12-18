@@ -14,6 +14,18 @@ export function DialogFooter({ children }: { children: ReactNode }) {
   return <div className="k-dialog-foot">{children}</div>;
 }
 
+/**
+ * 标题与底栏之间的正文：唯一会滚的一段，标题和底栏留在原处（design/ui-system/layout-rules.md）。
+ * `autoHeight` 时这一段同时是 DialogHeight，高度随内容过渡。
+ */
+function DialogBody({ autoHeight = false, children }: { autoHeight?: boolean; children: ReactNode }) {
+  return autoHeight ? (
+    <DialogHeight className="k-dialog-body">{children}</DialogHeight>
+  ) : (
+    <div className="k-dialog-body">{children}</div>
+  );
+}
+
 export type DialogPurpose = "info" | "form" | "required";
 
 type DialogLabelProps = { title: ReactNode; "aria-label"?: string } | { title?: undefined; "aria-label": string };
@@ -40,6 +52,7 @@ type DialogShellProps = {
  * `busy` 为真时表示异步提交中，不改 `purpose` 语义，但统一拦截 Esc、点遮罩与关闭叉。
  * 可见标题通过 `title` 渲染；无可见标题的步骤弹窗必须显式提供 `aria-label`。
  * 初始焦点落在对话框容器本身（不画焦点环），按 Tab 再进入内部焦点顺序；特定表单可显式覆盖。
+ * 竖排节奏、正文滚动与固定底栏都由外壳给，调用方只定宽度和正文里的内容排版。
  */
 export function DialogShell({
   open,
@@ -90,9 +103,13 @@ export function DialogShell({
               <X size={16} strokeWidth={1.75} trigger="parent" />
             </Dialog.Close>
           )}
-          {title && <Dialog.Title className={titleClassName}>{title}</Dialog.Title>}
-          {description && <Dialog.Description className="k-dialog-desc">{description}</Dialog.Description>}
-          {autoHeight ? <DialogHeight>{children}</DialogHeight> : children}
+          {(title || description) && (
+            <div className="k-dialog-head">
+              {title && <Dialog.Title className={titleClassName}>{title}</Dialog.Title>}
+              {description && <Dialog.Description className="k-dialog-desc">{description}</Dialog.Description>}
+            </div>
+          )}
+          <DialogBody autoHeight={autoHeight}>{children}</DialogBody>
           {footer && <DialogFooter>{footer}</DialogFooter>}
         </Dialog.Popup>
       </Dialog.Portal>
@@ -139,11 +156,13 @@ export function AlertDialog({
       <BaseAlertDialog.Portal>
         <BaseAlertDialog.Backdrop className="k-backdrop" />
         <BaseAlertDialog.Popup initialFocus={cancelRef} className={classes("k-dialog", "is-alert", className)}>
-          <BaseAlertDialog.Title className="k-title">{title}</BaseAlertDialog.Title>
-          {description && (
-            <BaseAlertDialog.Description className="k-dialog-desc">{description}</BaseAlertDialog.Description>
-          )}
-          {children}
+          <div className="k-dialog-head">
+            <BaseAlertDialog.Title className="k-title">{title}</BaseAlertDialog.Title>
+            {description && (
+              <BaseAlertDialog.Description className="k-dialog-desc">{description}</BaseAlertDialog.Description>
+            )}
+          </div>
+          {children && <DialogBody>{children}</DialogBody>}
           {footer && <DialogFooter>{footer}</DialogFooter>}
         </BaseAlertDialog.Popup>
       </BaseAlertDialog.Portal>

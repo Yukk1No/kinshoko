@@ -95,14 +95,66 @@ describe("DialogShell", () => {
     expect(screen.getByRole("dialog", { name: "必须选择" })).toBeTruthy();
   });
 
-  it("autoHeight 显式打开时才包 DialogHeight", async () => {
+  it("正文总在滚动区里，标题、说明和底栏在滚动区外", async () => {
+    render(
+      <DialogShell
+        open
+        purpose="form"
+        title="恢复图库"
+        description="说明"
+        onOpenChange={() => {}}
+        footer={<button type="button">恢复</button>}
+      >
+        <p>内容</p>
+      </DialogShell>,
+    );
+    const dialog = await screen.findByRole("dialog", { name: "恢复图库" });
+    const body = dialog.querySelector(".k-dialog-body");
+    expect(body?.parentElement).toBe(dialog);
+    expect(body?.textContent).toBe("内容");
+    expect(body?.classList.contains("k-dialog-height")).toBe(false);
+    const head = dialog.querySelector(".k-dialog-head");
+    expect(head?.parentElement).toBe(dialog);
+    expect(head?.textContent).toBe("恢复图库说明");
+    expect(screen.getByRole("button", { name: "恢复" }).closest(".k-dialog-foot")?.parentElement).toBe(dialog);
+  });
+
+  it("提醒对话框用同一套头部、正文与底栏", async () => {
+    function Sample() {
+      const cancel = useRef<HTMLButtonElement>(null);
+      return (
+        <AlertDialog
+          open
+          onOpenChange={() => {}}
+          title="永久删除"
+          cancelRef={cancel}
+          footer={
+            <button ref={cancel} type="button">
+              取消
+            </button>
+          }
+        >
+          <p>内容</p>
+        </AlertDialog>
+      );
+    }
+    render(<Sample />);
+    const dialog = await screen.findByRole("alertdialog", { name: "永久删除" });
+    expect(dialog.querySelector(":scope > .k-dialog-head")?.textContent).toBe("永久删除");
+    expect(dialog.querySelector(":scope > .k-dialog-body")?.textContent).toBe("内容");
+    expect(dialog.querySelector(":scope > .k-dialog-foot")).toBeTruthy();
+  });
+
+  it("autoHeight 时正文滚动区本身就是 DialogHeight，不再套一层", async () => {
     render(
       <DialogShell open purpose="form" title="向导" autoHeight onOpenChange={() => {}}>
         内容
       </DialogShell>,
     );
     const dialog = await screen.findByRole("dialog", { name: "向导" });
-    expect(dialog.querySelector(".k-dialog-height")).toBeTruthy();
+    const body = dialog.querySelector(":scope > .k-dialog-body");
+    expect(body?.classList.contains("k-dialog-height")).toBe(true);
+    expect(dialog.querySelectorAll(".k-dialog-height")).toHaveLength(1);
   });
 
   it("支持无可见标题、仅通过 aria-label 提供无障碍标题", async () => {
