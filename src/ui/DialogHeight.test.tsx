@@ -117,6 +117,8 @@ describe("设置对话框", () => {
     const main = cssRule(settings, ".k-dialog-height.k-set-main");
     expect(main["scrollbar-gutter"]).toBeUndefined();
     expect(main.padding).toBe("20px 24px 24px");
+    // 右栏撑满滚动区的外框（原来是拉满一行的 grid 项）：短页换到放得下的长页时高度不过渡，内容不被裁着露出来。
+    expect(main.flex).toBe("1 1 auto");
   });
 });
 

@@ -319,9 +319,10 @@
   display: none;
 }
 /* 正文套在滚动区（src/ui/ScrollArea.tsx）里：外框是对话框的竖排里的一项，细滑块伸进对话框右边 20 px 的内边距，
-   离正文外扩的 4 px 之外，正文不为它让出宽度。 */
+   离正文外扩的 4 px 之外，正文不为它让出宽度。外框接着传下对话框的间距：自动高度的正文 gap 是 inherit。 */
 .k-dialog-body-area {
   --k-bar-reach: 20px;
+  gap: inherit;
 }
 /* 底栏固定在正文下面，不跟着滚 */
 .k-dialog-foot {

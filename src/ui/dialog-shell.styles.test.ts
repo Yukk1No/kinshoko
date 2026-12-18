@@ -89,6 +89,9 @@ describe("对话框外壳的节奏", () => {
     expect(cssRule(uiDock, ".k-dialog-foot").gap).toBe("var(--dialog-gap-in)");
     expect(cssRule(uiDock, ".k-dialog-desc").margin).toBe("0");
     expect(cssRule(uiDock, ".k-dialog-body").gap).toBe("var(--dialog-gap)");
+    // 正文套在滚动区的外框里；自动高度的正文（.k-dialog-height）的 gap 是 inherit，外框得把对话框的间距接着传下去。
+    expect(cssRule(uiDock, ".k-dialog-height").gap).toBe("inherit");
+    expect(cssRule(uiDock, ".k-dialog-body-area").gap).toBe("inherit");
   });
 
   it("正文是唯一会滚的一段，标题和底栏不缩也不滚", () => {
