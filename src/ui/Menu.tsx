@@ -19,7 +19,15 @@ import { Menu as BaseMenu } from "@base-ui/react/menu";
 import { Check, ChevronRight } from "kubai-icons-react/line";
 import { CascadeController, menuDebugEnabled } from "./menu/cascade";
 import { menuMotionVars } from "./menu/timing";
-import { ScrollArea } from "./ScrollArea";
+
+// 先翻边，再沿两轴平移。保留子菜单的左右方向，避免挡住父菜单的其他行。
+const menuCollision = { side: "flip", align: "flip", fallbackAxisSide: "none" } as const;
+
+// React 的 wheel 监听是被动的，须在浮层本身取消默认滚动。
+function blockMenuWheel(event: WheelEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+}
 
 /**
  * Shared Base UI menu parts with the project styling (design/ui-system/components.md, 菜单).
@@ -103,6 +111,8 @@ function Level({
   const ref = useCallback(
     (node: HTMLElement | null) => {
       const prev = el.current;
+      prev?.removeEventListener("wheel", blockMenuWheel);
+      node?.addEventListener("wheel", blockMenuWheel, { passive: false });
       el.current = node;
       ctrl.registerLevel(depth, node, prev);
     },
@@ -123,9 +133,7 @@ function Level({
           {title}
         </div>
       )}
-      <ScrollArea lane="menu">
-        <div className="k-menu-list">{children}</div>
-      </ScrollArea>
+      <div className="k-menu-list">{children}</div>
     </BaseMenu.Popup>
   );
 }
@@ -171,6 +179,8 @@ export function MenuPopup({
       <BaseMenu.Portal>
         <BaseMenu.Positioner
           className="k-positioner"
+          sticky
+          collisionAvoidance={menuCollision}
           side={side}
           sideOffset={sideOffset}
           align={align}
@@ -328,6 +338,8 @@ export function MenuSubmenu({
         <BaseMenu.Portal>
           <BaseMenu.Positioner
             className="k-positioner"
+            sticky
+            collisionAvoidance={menuCollision}
             sideOffset={SUBMENU_SIDE_OFFSET}
             alignOffset={-(LEVEL_INSET + (title ? TITLE_BLOCK : 0))}
           >

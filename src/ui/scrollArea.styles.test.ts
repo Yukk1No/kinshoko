@@ -38,8 +38,7 @@ const VIEWPORTS = new Set([
 ]);
 const PENDING: Record<string, string> = {
   // 装着滚动区时由 .k-popup:has(> .k-scroll) 改成 overflow: hidden，只做外框。
-  "./ui.css: .k-popup": "浮层的外框；里面套了滚动区时不再自己滚",
-  "./menu.css: .k-popup[data-k-level]": "菜单每一层都套了滚动区，这条由 .k-popup:has(> .k-scroll) 盖过",
+  "./ui.css: .k-popup:where(:not([data-k-level]))": "浮层的外框；里面套了滚动区时不再自己滚",
   "./ui-dock.css: .k-dialog": "对话框的兜底：正文缩到最小仍放不下（窗口极矮）时整个对话框滚",
   "../shell/sidebar.css: .sidebar": "文件夹树在 .side-scroll 里，高度不受限，自己不会滚",
   "../shell/sidebar.css: .sidebar-slot .selection": "没有元素用这个类",
