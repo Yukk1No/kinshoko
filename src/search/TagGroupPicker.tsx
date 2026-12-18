@@ -7,6 +7,7 @@ import { Popover } from "@base-ui/react/popover";
 import { PencilLine, Tags } from "kubai-icons-react/line";
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
+import { ScrollArea } from "../ui/ScrollArea";
 import type { TagGroupView } from "../bindings/TagGroupView";
 import type { SearchInput } from "../bindings/SearchInput";
 import { isLensChanged } from "../ipc";
@@ -94,49 +95,51 @@ export function TagGroupPicker(p: Props) {
             className="k-popup k-groups-pop"
             aria-label={t("groups.label")}
           >
-            <div className="k-groups-list">
-              {groups.map((g) => (
-                <section key={g.id} className="k-groups-section" aria-label={t("groups.tags", { name: g.name })}>
-                  <header>
-                    <h3 className="k-section-label">{g.name}</h3>
-                    <button
-                      type="button"
-                      className="group-any"
-                      aria-label={t("groups.anyLabel", { name: g.name })}
-                      disabled={!g.tags.length}
-                      aria-pressed={p.input.conditions.some(isAny(g))}
-                      onClick={() => anyOf(g)}
-                    >
-                      {t("groups.any")}
-                    </button>
-                  </header>
-                  <div className="chips">
-                    {g.tags.map(({ tag, count }) => {
-                      const c = used(tag.id);
-                      return (
-                        <button
-                          type="button"
-                          key={tag.id}
-                          className={`k-token is-28 is-surface is-pick${c ? (c.negate ? " is-neg" : " is-on") : ""}${!count && !c ? " is-zero" : ""}`}
-                          aria-pressed={!!c}
-                          onClick={(e) => (c ? remove(tag.id) : add(tag.id, e.ctrlKey || e.metaKey ? "or" : "and"))}
-                          onContextMenu={(e) => {
-                            e.preventDefault();
-                            if (c?.negate) remove(tag.id);
-                            else add(tag.id, "and", true);
-                          }}
-                        >
-                          <span className="k-label">{tagName(tag)}</span>
-                          <TagMarks tag={tag} />
-                          <span className="k-token-count tabular k-label">{formatNumber(count)}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              ))}
-              {!groups.length && <EmptyState size="list" title={t("groups.empty")} />}
-            </div>
+            <ScrollArea lane="menu">
+              <div className="k-groups-list">
+                {groups.map((g) => (
+                  <section key={g.id} className="k-groups-section" aria-label={t("groups.tags", { name: g.name })}>
+                    <header>
+                      <h3 className="k-section-label">{g.name}</h3>
+                      <button
+                        type="button"
+                        className="group-any"
+                        aria-label={t("groups.anyLabel", { name: g.name })}
+                        disabled={!g.tags.length}
+                        aria-pressed={p.input.conditions.some(isAny(g))}
+                        onClick={() => anyOf(g)}
+                      >
+                        {t("groups.any")}
+                      </button>
+                    </header>
+                    <div className="chips">
+                      {g.tags.map(({ tag, count }) => {
+                        const c = used(tag.id);
+                        return (
+                          <button
+                            type="button"
+                            key={tag.id}
+                            className={`k-token is-28 is-surface is-pick${c ? (c.negate ? " is-neg" : " is-on") : ""}${!count && !c ? " is-zero" : ""}`}
+                            aria-pressed={!!c}
+                            onClick={(e) => (c ? remove(tag.id) : add(tag.id, e.ctrlKey || e.metaKey ? "or" : "and"))}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              if (c?.negate) remove(tag.id);
+                              else add(tag.id, "and", true);
+                            }}
+                          >
+                            <span className="k-label">{tagName(tag)}</span>
+                            <TagMarks tag={tag} />
+                            <span className="k-token-count tabular k-label">{formatNumber(count)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
+                {!groups.length && <EmptyState size="list" title={t("groups.empty")} />}
+              </div>
+            </ScrollArea>
             {p.onEdit && (
               <>
                 <div className="k-sep" />

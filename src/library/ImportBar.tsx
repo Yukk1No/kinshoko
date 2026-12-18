@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { formatNumber, percentOf } from "../i18n/format";
 import { useToast } from "../ui/Toast";
+import { ScrollArea } from "../ui/ScrollArea";
 import { Download } from "kubai-icons-react/line";
 import { SealLock } from "../ui/SealLock";
 import type { ImportOptions } from "../bindings/ImportOptions";
@@ -391,7 +392,12 @@ export function ImportBar({
   return (
     <div className="import-bar">
       {/* 右下角的进度与结果卡片挂在 body 上。 */}
-      {createPortal(<div className="k-task-cards">{cards}</div>, document.body)}
+      {createPortal(
+        <ScrollArea lane="menu" className="k-task-cards">
+          <div className="k-task-cards-list">{cards}</div>
+        </ScrollArea>,
+        document.body,
+      )}
       <ImportPlanDialog
         plan={plan}
         setPlan={setPlan}

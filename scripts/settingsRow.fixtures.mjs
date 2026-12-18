@@ -9,6 +9,7 @@ const STYLES = appStyles([
   "src/ui/ui-dock.css",
   "src/ui/fields.css",
   "src/settings/settings.css",
+  "src/ui/scroll-area.css",
 ]);
 
 export const FIXTURE_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -19,12 +20,15 @@ ${STYLES}
     <div class="k-set-body">
       <nav class="k-set-nav">
         <h2 class="k-title">Settings</h2>
-        <div class="k-set-tabs" style="overflow-y:scroll">
+        <div class="k-scroll k-set-tabs-area" data-lane="menu" data-overflow>
+        <div class="k-set-tabs" data-k-scroll-viewport style="overflow-y:scroll">
           <button type="button" class="k-set-tab"><span class="k-list-icon">I</span><span class="k-label">Auto-tagging</span></button>
           <button type="button" class="k-set-tab"><span class="k-list-icon">I</span><span class="k-label">Subscriptions</span></button>
         </div>
+        </div>
       </nav>
-      <div class="k-dialog-height k-set-main">
+      <div class="k-scroll k-set-main-area">
+      <div class="k-dialog-height k-set-main" data-k-scroll-viewport>
         <div class="k-set-page">
           <div class="k-set-group"><ul class="k-list k-set-list">
             <li class="k-list-row k-set-row is-runtime-display" data-case="diag-runtime" data-meta-beside="1280,1106,1024">
@@ -268,6 +272,7 @@ ${STYLES}
             </li>
           </ul></div>
         </div>
+      </div>
       </div>
     </div>
   </section>

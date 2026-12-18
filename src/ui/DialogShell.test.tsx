@@ -110,7 +110,12 @@ describe("DialogShell", () => {
     );
     const dialog = await screen.findByRole("dialog", { name: "恢复图库" });
     const body = dialog.querySelector(".k-dialog-body");
-    expect(body?.parentElement).toBe(dialog);
+    // 正文是滚动区（src/ui/ScrollArea.tsx）的视口：外框直接挂在对话框上，细滑块在对话框的内边距里。
+    const area = body?.parentElement;
+    expect(area?.classList).toContain("k-dialog-body-area");
+    expect(area?.dataset.lane).toBe("inset");
+    expect(area?.parentElement).toBe(dialog);
+    expect(area?.querySelector(":scope > .k-scrollbar")?.getAttribute("aria-hidden")).toBe("true");
     expect(body?.textContent).toBe("内容");
     expect(body?.classList.contains("k-dialog-height")).toBe(false);
     const head = dialog.querySelector(".k-dialog-head");
@@ -141,7 +146,7 @@ describe("DialogShell", () => {
     render(<Sample />);
     const dialog = await screen.findByRole("alertdialog", { name: "永久删除" });
     expect(dialog.querySelector(":scope > .k-dialog-head")?.textContent).toBe("永久删除");
-    expect(dialog.querySelector(":scope > .k-dialog-body")?.textContent).toBe("内容");
+    expect(dialog.querySelector(":scope > .k-dialog-body-area > .k-dialog-body")?.textContent).toBe("内容");
     expect(dialog.querySelector(":scope > .k-dialog-foot")).toBeTruthy();
   });
 
@@ -152,9 +157,11 @@ describe("DialogShell", () => {
       </DialogShell>,
     );
     const dialog = await screen.findByRole("dialog", { name: "向导" });
-    const body = dialog.querySelector(":scope > .k-dialog-body");
+    const body = dialog.querySelector(":scope > .k-dialog-body-area > .k-dialog-body");
     expect(body?.classList.contains("k-dialog-height")).toBe(true);
     expect(dialog.querySelectorAll(".k-dialog-height")).toHaveLength(1);
+    // 视口的标记要落在 DialogHeight 的根上：藏起系统滚动条的规则（scroll-area.css）靠它。
+    expect(body?.hasAttribute("data-k-scroll-viewport")).toBe(true);
   });
 
   it("支持无可见标题、仅通过 aria-label 提供无障碍标题", async () => {

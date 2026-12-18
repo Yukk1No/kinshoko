@@ -39,6 +39,8 @@ type Viewport = ReactElement<{ ref?: Ref<HTMLElement> }>;
  *
  * - `className` 给外框：原来决定这块区域在父布局里多大的规则（flex、宽、百分比最高、边线）写在外框上。
  * - `lane="menu"`：菜单、下拉、浮层里用。溢出时列表右侧让出一条道，滑块居中，不压在行的高亮上。
+ * - `lane="inset"`：滑块整个落在外层容器的内边距里（对话框正文），视口不让出宽度；伸出多远由外框的
+ *   `--k-bar-reach` 定。
  * - `onBeforeScroll`：拖滑块、点轨道之前调用，让自己接管了滚轮的区域先停下（图片墙的平滑滚轮）。
  */
 export function ScrollArea({
@@ -51,7 +53,7 @@ export function ScrollArea({
   children: Viewport;
   className?: string;
   style?: CSSProperties;
-  lane?: "edge" | "menu";
+  lane?: "edge" | "menu" | "inset";
   onBeforeScroll?: () => void;
 }) {
   const forced = useForcedColors();

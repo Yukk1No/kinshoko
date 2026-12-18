@@ -85,19 +85,29 @@
 
 /* 菜单、下拉、浮层：溢出时列表右侧让出一条道，加上浮层自己的内边距（--k-bar-reach，菜单 6 px）共 16 px，
    滑块居中，离行的高亮与浮层边缘各 6 px。命中区伸到浮层边缘，正好盖住这条道。 */
-.k-scroll[data-lane="menu"] {
-  --k-bar-reach: 6px;
+.k-scroll:is([data-lane="menu"], [data-lane="inset"]) {
   --k-thumb-right: calc((var(--k-bar-hit) - 4px) / 2);
   --k-thumb-right-wide: calc((var(--k-bar-hit) - 8px) / 2);
 }
+.k-scroll[data-lane="menu"] {
+  --k-bar-reach: 6px;
+}
 .k-scroll[data-lane="menu"][data-overflow] > [data-k-scroll-viewport] {
   padding-right: calc(var(--k-bar-hit) - var(--k-bar-reach));
+}
+/* 对话框正文：滑块整个落在容器右边的内边距里，视口不让出宽度；外框用 --k-bar-reach 写伸出多远。 */
+.k-scroll[data-lane="inset"] {
+  --k-bar-reach: var(--k-bar-hit);
 }
 /* 装着滚动区的浮层只做外框，滚动交给里面的视口。 */
 .k-popup:has(> .k-scroll) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+/* 滚动区旁边的分隔线、底行、账号行保持原高，浮层放不下时只缩滚动区。 */
+.k-popup:has(> .k-scroll) > :not(.k-scroll) {
+  flex-shrink: 0;
 }
 
 /* Windows 高对比度：还原系统滚动条，不画自绘的（ScrollArea 在这时也不渲染它）。 */
