@@ -371,7 +371,7 @@ function trayRows(
   sizes: Float64Array,
 ) {
   const left = o.pad + pad;
-  const room = Math.max(1, o.width - left * 2);
+  const room = Math.max(1, o.width - left - (o.padEnd ?? o.pad) - pad);
   const ratio = (item: LayoutInputItem) => Math.min(item.h / item.w, o.capRatio ?? Infinity);
   let y = top + pad;
   let row: number[] = [];
