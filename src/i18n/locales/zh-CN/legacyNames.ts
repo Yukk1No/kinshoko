@@ -37,7 +37,7 @@ export default {
     nextPage: "下一页",
   },
   bulk: "剩下的都用默认（{{count, number}}）",
-  bulkHint: "只含没设偏好、旧名相同的未选项",
+  bulkHint: "只含没设偏好、只有一个旧名的未选项",
   done: "完成",
   previous: "上一个",
   confirm: "确认名称",

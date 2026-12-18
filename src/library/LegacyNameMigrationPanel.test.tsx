@@ -238,8 +238,8 @@ it("uses the default only for remaining unchosen names without conflicts, leaves
   const wizard = await openWizard();
   const bulk = await within(wizard).findByRole("button", { name: "剩下的都用默认（250）" });
   // 名称沿用既定说法，悬停或聚焦时说明只含哪些项。
-  expect(bulk.getAttribute("aria-description")).toBe("只含没设偏好、旧名相同的未选项");
-  expect(await tipText(bulk)).toBe("只含没设偏好、旧名相同的未选项");
+  expect(bulk.getAttribute("aria-description")).toBe("只含没设偏好、只有一个旧名的未选项");
+  expect(await tipText(bulk)).toBe("只含没设偏好、只有一个旧名的未选项");
   fireEvent.click(bulk);
   // 跳到第一个还要决定的：已有叫法不同于旧名称。
   expect(within(wizard).getByText("已选 250 项")).toBeTruthy();

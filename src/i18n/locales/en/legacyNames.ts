@@ -39,7 +39,7 @@ const legacyNames: Translation<typeof zh> = {
     nextPage: "Next page",
   },
   bulk: "Use the default for the rest ({{count, number}})",
-  bulkHint: "Only unchosen names with no preference and one old name",
+  bulkHint: "Only unchosen items with no preference and one older name",
   done: "Done",
   previous: "Previous",
   confirm: "Confirm names",
