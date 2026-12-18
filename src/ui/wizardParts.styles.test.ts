@@ -40,13 +40,22 @@ it("未选的单选圈与勾选框空框同一圈 --ink-3，去掉卡片边框�
   expect(flat(box["box-shadow"])).toContain("var(--ink-3)");
 });
 
-it("移动图库的位置随容器宽度从一栏变两栏，路径和按钮可以换行", () => {
+it("移动图库窄时一栏，宽时按新位置的完整宽度决定是否另起一行", () => {
   expect(cssRule(welcome, ".move-fields")["container-type"]).toBe("inline-size");
-  expect(welcome).toMatch(
-    /@container[^{}]+\{\s*\.move-locations\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/,
+  expect(welcome).toMatch(/@container \(min-width: 400px\)\s*\{\s*\.move-locations\s*\{[^}]*flex-wrap: wrap/);
+  expect(cssRule(welcome, ".move-locations > .k-field:has(.create-library-path.is-set)")["flex-basis"]).toBe(
+    "max-content",
   );
-  expect(cssRule(welcome, ".move-locations .create-library-path")["flex-wrap"]).toBe("wrap");
-  expect(cssRule(welcome, ".move-locations .create-library-path-text")["overflow-wrap"]).toBe("anywhere");
+});
+
+it("移动图库选好位置后路径完整换行，更改按钮独占下一行", () => {
+  expect(cssRule(welcome, ".move-locations .create-library-path-text")).toMatchObject({
+    "white-space": "normal",
+    "overflow-wrap": "anywhere",
+    overflow: "visible",
+  });
+  expect(cssRule(welcome, ".move-locations .create-library-path.is-set").display).toBe("grid");
+  expect(cssRule(welcome, ".move-locations .create-library-path.is-set > button")["grid-column"]).toBe("1 / -1");
 });
 
 it("找到的 Eagle 图库只在相邻行文字之间画线", () => {

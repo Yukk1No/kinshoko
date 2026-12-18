@@ -220,15 +220,40 @@
 }
 @container (min-width: 400px) {
   .move-locations {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .move-locations > .k-field {
+    flex: 1;
+    min-width: calc((100% - var(--dialog-gap)) / 2);
+  }
+  /* 按路径不折行时的宽度分行，放不进半栏就独占下一行。 */
+  .move-locations > .k-field:has(.create-library-path.is-set) {
+    flex-basis: max-content;
   }
 }
 .move-locations .create-library-path {
   flex-wrap: wrap;
   row-gap: 2px;
 }
+.move-locations .create-library-path.is-set {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  padding-top: var(--dialog-gap-in);
+}
+.move-locations .create-library-path.is-set > svg {
+  margin-top: 2px;
+}
+.move-locations .create-library-path.is-set > button {
+  grid-column: 1 / -1;
+}
+.move-locations .create-library-path.is-set > .create-library-path-text {
+  padding-right: calc(12px - var(--path-gap));
+}
 .move-locations .create-library-path-text {
-  flex-basis: 8em;
+  flex-basis: max-content;
+  overflow: visible;
   white-space: normal;
   overflow-wrap: anywhere;
   user-select: text;
