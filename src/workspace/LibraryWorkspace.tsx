@@ -211,7 +211,7 @@ export function LibraryWorkspace({
   });
   const { selectionLibrary, selectedCards, inspected, panelIds, inspectorOpen, drag, toggleInspector, openSources } =
     inspector;
-  const { panes, sheetWidth, panelSlide, setSidebarElement, restoreInspectorFocus } = useWorkspacePanes(
+  const { panes, sheetWidth, panelSlide, setSidebarSpace, restoreInspectorFocus } = useWorkspacePanes(
     inspector,
     appBody,
     host,
@@ -313,12 +313,11 @@ export function LibraryWorkspace({
           ref={setAppBody}
           style={{ "--sidebar-width": `${sheetWidth}px` } as CSSProperties}
         >
-          {panes.floating && <div className="pane-scrim" aria-hidden="true" onClick={() => onPaneOpen(false)} />}
           <WorkspaceSidebar
             section={section}
             paneOpen={paneOpen}
             floating={panes.floating}
-            paneRef={setSidebarElement}
+            spaceRef={setSidebarSpace}
             onPaneToggle={onPaneToggle}
             libraryControls={libraryControls}
             status={status}

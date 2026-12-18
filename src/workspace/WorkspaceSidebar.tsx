@@ -17,7 +17,7 @@ export function WorkspaceSidebar({
   section,
   paneOpen,
   floating,
-  paneRef,
+  spaceRef,
   onPaneToggle,
   libraryControls,
   status,
@@ -35,10 +35,10 @@ export function WorkspaceSidebar({
 }: {
   section: Section;
   paneOpen: boolean;
-  /** 窄窗口里侧栏浮在图片墙上（paneFit）；Esc 收回。 */
+  /** 窄窗口里主区临时让开（paneFit）；Esc 收回。 */
   floating?: boolean;
-  /** 侧栏元素，主窗口据此看它的宽度过渡，过渡中图片墙不逐帧重排。 */
-  paneRef?: (element: HTMLElement | null) => void;
+  /** 侧栏占位，主窗口据此看它的宽度过渡，过渡中图片墙不逐帧重排。 */
+  spaceRef?: (element: HTMLElement | null) => void;
   onPaneToggle: () => void;
   libraryControls: ReactNode;
   status: WorkspaceStatus | null;
@@ -60,15 +60,14 @@ export function WorkspaceSidebar({
   const sectionName = section === "groups" ? t("pane.groups") : t("pane.captures");
   return (
     <SideSheet
-      ref={paneRef}
-      collapse={{ open: paneOpen, floating }}
+      collapse={{ open: paneOpen, floating, spaceRef }}
       aria-label={
         section === "browse" ? t("pane.folders") : section === "groups" ? t("pane.groups") : t("pane.capturesLabel")
       }
     >
       <header className="pane-head" data-tauri-drag-region>
         {section === "browse" ? (
-          // 收起时图库控件留着，随纸一起裁走（收起的侧栏不可操作，顶栏也不另放一套）。
+          // 收起时图库控件留着，随侧栏一起被盖住（收起的侧栏不可操作，顶栏也不另放一套）。
           <div className="pane-library">{libraryControls}</div>
         ) : (
           <h1 className="k-title">{sectionName}</h1>

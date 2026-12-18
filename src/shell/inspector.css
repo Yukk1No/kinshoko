@@ -10,7 +10,8 @@
   margin-left: var(--sheet-gap);
   transition:
     width var(--t-slow) var(--ease),
-    margin var(--t-slow) var(--ease);
+    margin var(--t-slow) var(--ease),
+    translate var(--t-slow) var(--ease);
 }
 .inspector[data-collapsed="true"] {
   width: 0;

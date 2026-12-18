@@ -193,7 +193,6 @@
   --notice-pad: 8px;
   --notice-gap: 12px;
   /* 跨区域的层，从下往上；组件内部 1–9 的叠放不用令牌 */
-  --z-pane-scrim: 29;
   --z-pane-float: 30;
   --z-fx: 38;
   --z-task: 50;

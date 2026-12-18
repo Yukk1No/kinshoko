@@ -71,8 +71,7 @@
 
 | 层 | 值 | 令牌 | 用在哪里 |
 | --- | --- | --- | --- |
-| 窄窗口浮出侧栏的遮罩 | 29 | `--z-pane-scrim` | `.pane-scrim`（`src/shell/sidebar.css`） |
-| 窄窗口浮出的侧栏 | 30 | `--z-pane-float` | `.sidebar-slot[data-float]`（同上） |
+| 窄窗口浮出的详情面板 | 30 | `--z-pane-float` | `.inspector[data-float]`（`src/shell/inspector.css`） |
 | 界面特效层 | 38 | `--z-fx` | `.fx-layer`（`src/shell/seal-fx.css`） |
 | 任务卡 | 50 | `--z-task` | `.k-task-cards`（`src/ui/dialogs-tasks.css`） |
 | 拖入提示 | 80 | `--z-drop` | `.k-drop-hint`（同上） |

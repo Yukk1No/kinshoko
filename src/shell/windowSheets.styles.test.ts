@@ -17,7 +17,7 @@ const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.*", "!..
 const SHEET_LOOK_ELSEWHERE: Record<string, string> = {};
 
 /** 只该由外壳原语写出的类：桌面（.app-workspace > .app-body）、左边的纸与工作区侧栏的行为。 */
-const SHELL_CLASSES = ["app-workspace", "app-body", "side-sheet", "sidebar-slot"];
+const SHELL_CLASSES = ["app-workspace", "app-body", "side-sheet", "sidebar-slot", "sidebar-space"];
 
 function classNames(source: string): string[] {
   return [...source.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)].flatMap(([, plain, template]) =>
@@ -49,9 +49,20 @@ describe("窗口外壳（#967）", () => {
   });
 
   it("工作区侧栏与详情面板的基础规则只写行为与尺寸，不再抄一份纸", () => {
-    const paper = ["position", "overflow", "border-radius", "background", "box-shadow"];
-    expect(Object.keys(cssRule(sidebar, ".sidebar-slot"))).toEqual(["transition"]);
+    const paper = ["overflow", "border-radius", "background", "box-shadow"];
+    expect(Object.keys(cssRule(sidebar, ".sidebar-slot")).filter((key) => paper.includes(key))).toEqual([]);
+    expect(cssRule(sidebar, ".sidebar-slot")).toMatchObject({ position: "absolute", isolation: "isolate" });
+    expect(cssRule(sidebar, ".sidebar-slot ~ .app-main").isolation).toBe("isolate");
+    expect(cssRule(sidebar, '.sidebar-slot[data-collapsed="true"]').visibility).toBe("hidden");
+    const changedPaper = /\.sidebar-slot\[data-collapsed[^\]]*\]\s*\{[^}]*(?:width|transform|translate|radius):/;
+    expect(sidebar).not.toMatch(changedPaper);
+    expect(cssRule(sidebar, ".sidebar-space")).toMatchObject({
+      width: "var(--sidebar-width)",
+      transition: "width var(--t-slow) var(--ease)",
+    });
+    expect(cssRule(sidebar, '.sidebar-slot[data-collapsed="true"] + .sidebar-space').width).toBe("0");
     expect(Object.keys(cssRule(inspector, ".inspector")).filter((key) => paper.includes(key))).toEqual([]);
+    expect(cssRule(inspector, ".inspector").position).toBeUndefined();
   });
 
   it("桌面与左边的纸只由 WindowSheets.tsx 写出", () => {

@@ -22,7 +22,7 @@ const occupied = (element: HTMLElement) => {
   );
 };
 
-/** 面板脱离并排（浮在墙上，或浮起的侧栏收回、还在退场）：不管终点怎么算，都不占墙的宽度。 */
+/** 面板脱离并排（浮在墙上）：不管终点怎么算，都不占墙的宽度。 */
 const outOfFlow = (element: HTMLElement) => {
   const position = getComputedStyle(element).position;
   return position === "absolute" || position === "fixed";

@@ -140,7 +140,7 @@ describe("主窗口", () => {
     await screen.findAllByRole("img");
     const wall = document.querySelector<HTMLElement>(".wall")!;
     const card = document.querySelector<HTMLElement>('[data-id="a"]')!;
-    const sidebar = document.querySelector<HTMLElement>(".sidebar-slot")!;
+    const sidebar = document.querySelector<HTMLElement>(".sidebar-space")!;
     // 收起前侧栏宽 256：墙最终会宽 256。
     vi.spyOn(sidebar, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 256, 800));
     wall.scrollTop = 60;
@@ -179,7 +179,7 @@ describe("主窗口", () => {
     const wall = document.querySelector<HTMLElement>(".wall")!;
     const card = document.querySelector<HTMLElement>('[data-id="a"]')!;
     const inspector = document.querySelector<HTMLElement>(".inspector")!;
-    const sidebar = document.querySelector<HTMLElement>(".sidebar-slot")!;
+    const sidebar = document.querySelector<HTMLElement>(".sidebar-space")!;
     // 现在详情 0、侧栏 256：详情打开后墙窄 320。
     vi.spyOn(inspector, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 0, 800));
     vi.spyOn(sidebar, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 256, 800));

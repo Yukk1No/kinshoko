@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { App } from "../App";
 import { SideSheet } from "./WindowSheets";
 import { backend, library } from "../App.fixtures";
@@ -64,7 +64,7 @@ describe("窗口的三张纸（#967）", () => {
 });
 
 describe("收起工作区侧栏（Orca #193）", () => {
-  it("收起时纸里按收起前的宽度排，标题行整组随纸裁走；侧栏立刻不可操作，图库控件只有侧栏里这一套", async () => {
+  it("收起时纸里按收起前的宽度排，主区盖住标题行；侧栏立刻不可操作，图库控件只有侧栏里这一套", async () => {
     backend(library);
     render(<App />);
     await screen.findAllByRole("img");
@@ -75,87 +75,32 @@ describe("收起工作区侧栏（Orca #193）", () => {
     fireEvent.click(within(pane).getByRole("button", { name: "收起侧栏" }));
     expect(pane.dataset.collapsed).toBe("true");
     expect(pane.hasAttribute("inert")).toBe(true);
-    // 纸自己的宽度由 [data-collapsed] 收到 0；里面的标题行与面板读的这个宽度不跟着变成 0，收起按钮不被挤到左边。
+    expect(desk.style.getPropertyValue("--sidebar-width")).toBe(width);
+    const space = pane.nextElementSibling!;
+    expect(space.matches(".sidebar-space")).toBe(true);
+    expect(space.nextElementSibling?.matches(".app-main")).toBe(true);
+    expect(desk.querySelector(".pane-scrim")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "展开侧栏" }));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(pane.dataset.collapsed).toBe("false");
     expect(desk.style.getPropertyValue("--sidebar-width")).toBe(width);
     const pickers = document.querySelectorAll('[aria-label="打开、新建或管理图库"]');
     expect(pickers).toHaveLength(1);
     expect(pane.contains(pickers[0])).toBe(true);
   });
 
-  /** 在侧栏上起一段假的 width 过渡（jsdom 不跑 CSS 过渡）。 */
-  const widthTransition = (aside: HTMLElement) =>
-    Object.assign(aside.animate([], { duration: 260 }), { transitionProperty: "width" });
-  const transitionEvent = (aside: HTMLElement, type: string) =>
-    act(() => {
-      aside.dispatchEvent(new TransitionEvent(type, { propertyName: "width", bubbles: true }));
-    });
-
-  it("窄窗口里浮起的侧栏收回时，退场过渡播完前仍浮在墙上，不回到并排里挤图片墙", () => {
+  it("窄窗口开合与回到并排共用同一张纸和占位，不等宽度动画结束", () => {
     const { container, rerender } = render(<SideSheet collapse={{ open: true, floating: true }} />);
     const aside = container.querySelector("aside")!;
+    const space = aside.nextElementSibling;
     expect(aside.hasAttribute("data-float")).toBe(true);
-    widthTransition(aside);
-    rerender(<SideSheet collapse={{ open: false, floating: false }} />);
-    expect(aside.hasAttribute("data-float")).toBe(true);
-    expect(aside.dataset.collapsed).toBe("true");
+    rerender(<SideSheet collapse={{ open: false }} />);
+    expect(aside.hasAttribute("data-float")).toBe(false);
     expect(aside.hasAttribute("inert")).toBe(true);
-    // 别的属性的过渡结束不算。
-    act(() => {
-      aside.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "opacity", bubbles: true }));
-    });
-    expect(aside.hasAttribute("data-float")).toBe(true);
-    transitionEvent(aside, "transitionend");
-    expect(aside.hasAttribute("data-float")).toBe(false);
-  });
-
-  it("退场过渡被取消、没有接替的宽度过渡时也落回", () => {
-    const { container, rerender } = render(<SideSheet collapse={{ open: true, floating: true }} />);
-    const aside = container.querySelector("aside")!;
-    const closing = widthTransition(aside);
-    rerender(<SideSheet collapse={{ open: false, floating: false }} />);
-    closing.cancel();
-    transitionEvent(aside, "transitioncancel");
-    expect(aside.hasAttribute("data-float")).toBe(false);
-  });
-
-  it("展开还没播完就收回：旧过渡的取消不算退场结束，新的收起过渡播完才落回", () => {
-    const { container, rerender } = render(<SideSheet collapse={{ open: true, floating: true }} />);
-    const aside = container.querySelector("aside")!;
-    const opening = widthTransition(aside);
-    rerender(<SideSheet collapse={{ open: false, floating: false }} />);
-    // Chromium 取消展开的过渡、同时开始收起的过渡，取消事件到达时新过渡已经在跑。
-    opening.cancel();
-    const closing = widthTransition(aside);
-    transitionEvent(aside, "transitioncancel");
-    expect(aside.hasAttribute("data-float")).toBe(true);
-    closing.finish();
-    transitionEvent(aside, "transitionend");
-    expect(aside.hasAttribute("data-float")).toBe(false);
-  });
-
-  it("没有退场过渡（减弱动效、整页藏着）时立刻落回，不留在浮起的样子", () => {
-    const { container, rerender } = render(<SideSheet collapse={{ open: true, floating: true }} />);
-    const aside = container.querySelector("aside")!;
-    rerender(<SideSheet collapse={{ open: false, floating: false }} />);
-    expect(aside.hasAttribute("data-float")).toBe(false);
-  });
-
-  it("退场中又点开：按这次的开合来，不留退场的浮起", () => {
-    const { container, rerender } = render(<SideSheet collapse={{ open: true, floating: true }} />);
-    const aside = container.querySelector("aside")!;
-    widthTransition(aside);
-    rerender(<SideSheet collapse={{ open: false, floating: false }} />);
-    rerender(<SideSheet collapse={{ open: true, floating: false }} />);
-    expect(aside.hasAttribute("data-float")).toBe(false);
+    rerender(<SideSheet collapse={{ open: true }} />);
+    expect(container.querySelector("aside")).toBe(aside);
+    expect(aside.nextElementSibling).toBe(space);
     expect(aside.hasAttribute("inert")).toBe(false);
-  });
-
-  it("窗口变宽、侧栏开着回到并排时不留浮起", () => {
-    const { container, rerender } = render(<SideSheet collapse={{ open: true, floating: true }} />);
-    const aside = container.querySelector("aside")!;
-    widthTransition(aside);
-    rerender(<SideSheet collapse={{ open: true, floating: false }} />);
-    expect(aside.hasAttribute("data-float")).toBe(false);
   });
 
   it("把元素交给调用方的 ref", () => {

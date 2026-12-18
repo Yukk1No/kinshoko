@@ -173,7 +173,7 @@ export function useFolderJump({
     if (cleared !== search) changeSearch(cleared);
     setWorkspaceScope(next);
     invalidate({ kind: "scopeChanged" });
-    // 只有从别处（截图页）跳过来才切页：切页会顺带打开侧栏。窗口窄时侧栏浮在墙上，会挡住要看的图。
+    // 只有从别处（截图页）跳过来才切页：切页会顺带打开侧栏。窗口窄时主区会向右让开，可能看不到目标图。
     if (section !== "browse") onOpenBrowse();
     if (isNarrow(bodyWidth, inspectorOpen ? panelWidth : 0)) onPaneOpen(false);
     // 放在上面的失效之后：它们会清掉选择。

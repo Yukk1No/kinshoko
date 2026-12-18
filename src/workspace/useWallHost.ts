@@ -13,9 +13,9 @@ export function useWallHost(showCaptures: boolean, onPaneOpen: (open: boolean) =
   const capture = view?.kind === "capture";
   if (capture && !showCaptures) setView(null);
   // 放不下侧栏与大图时，先给大图让位。画师仍能主动展开侧栏换图。
-  const narrowPreview = capture && isNarrow(bodyWidth, 0);
+  const narrowPreview = capture && isNarrow(bodyWidth, 0) ? view.id : null;
   useLayoutEffect(() => {
-    if (narrowPreview) onPaneOpen(false);
+    if (narrowPreview !== null) onPaneOpen(false);
   }, [narrowPreview, onPaneOpen]);
   const openReference = useCallback((card: BrowserCard | null) => setView(card && { kind: "image", card }), []);
   const showCapture = useCallback((id: string | null) => setView(id === null ? null : { kind: "capture", id }), []);
