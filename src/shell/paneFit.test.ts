@@ -3,7 +3,6 @@ import { fireEvent, renderHook } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
-  fitInspector,
   fitPanes,
   floatingInspectorWidth,
   inspectorFloats,
@@ -11,7 +10,6 @@ import {
   useFloatEscape,
   usePaneFold,
   VIEWER_MIN,
-  workspaceInspectorFloats,
 } from "./paneFit";
 
 it("放得下时两边都不变", () => {
@@ -36,19 +34,6 @@ it("两边都到最窄时主区正好 300", () => {
 it("两边都到最窄还不够：侧栏收起，详情回到原宽度", () => {
   expect(isNarrow(764, 320)).toBe(true);
   expect(fitPanes(764, 320, false)).toEqual({ sidebar: 0, inspector: 320 });
-});
-
-it("图片页的详情面板：侧栏不并排时旁边扣掉把手的宽度，主区仍不低于 300", () => {
-  expect(fitInspector(1200, 320, true)).toBe(320);
-  // 700 − 把手 32 − 主区 300 = 368。
-  expect(fitInspector(700, 400, false)).toBe(368);
-  // 固定着但并排放不下：也按把手算。
-  expect(fitInspector(700, 400, true)).toBe(368);
-  // 扣掉把手后连最窄的详情与主区都放不下（612 以下）：详情浮起，不再扣主区。
-  expect(workspaceInspectorFloats(611)).toBe(true);
-  expect(workspaceInspectorFloats(612)).toBe(false);
-  expect(workspaceInspectorFloats(0)).toBe(false);
-  expect(fitInspector(584, 320, false)).toBe(320);
 });
 
 it("最小窗口：侧栏收起，详情收到放得下主区 300 为止，但不低于 280", () => {
@@ -85,11 +70,11 @@ describe("usePaneFold", () => {
 
   it("变窄时收起侧栏，变宽后回到原来开着", () => {
     const { view, onPaneOpen } = fold(844, 320, true);
-    expect(view.result.current).toEqual({ sidebar: 237, floating: false, docked: true, pinnable: true });
+    expect(view.result.current).toEqual({ sidebar: 237, floating: false });
     view.rerender({ body: 708, inspector: 320, paneOpen: true });
     expect(onPaneOpen).toHaveBeenLastCalledWith(false);
     view.rerender({ body: 708, inspector: 320, paneOpen: false });
-    expect(view.result.current).toEqual({ sidebar: 0, floating: false, docked: false, pinnable: false });
+    expect(view.result.current).toEqual({ sidebar: 0, floating: false });
     view.rerender({ body: 900, inspector: 320, paneOpen: false });
     expect(onPaneOpen).toHaveBeenLastCalledWith(true);
   });
@@ -109,74 +94,16 @@ describe("usePaneFold", () => {
     );
     onPaneOpen.mockClear();
     view.rerender(true);
-    expect(view.result.current).toEqual({ sidebar: 256, floating: false, docked: true, pinnable: true });
+    expect(view.result.current).toEqual({ sidebar: 256, floating: false });
     view.rerender(false);
     expect(view.result.current.floating).toBe(true);
     expect(onPaneOpen).not.toHaveBeenCalled();
   });
 
-  it("窄时点开侧栏就浮起来，并排放不下，不能固定", () => {
+  it("窄时点开侧栏就浮起来", () => {
     const { view } = fold(708, 320, false);
     view.rerender({ body: 708, inspector: 320, paneOpen: true });
     expect(view.result.current.floating).toBe(true);
-    expect(view.result.current.pinnable).toBe(false);
-  });
-
-  const pinnedFold = (pinned: boolean, paneOpen: boolean, body = 1200) => {
-    const onPaneOpen = vi.fn();
-    const onPinned = vi.fn();
-    const view = renderHook(
-      (p: { body: number; paneOpen: boolean; pinned: boolean }) =>
-        usePaneFold({ ...p, inspector: 0, onPaneOpen, onPinned }),
-      { initialProps: { body, paneOpen, pinned } },
-    );
-    return { view, onPaneOpen, onPinned };
-  };
-
-  it("没固定时，宽窗口里开着的侧栏也是盖在墙上的抽屉，不占墙宽", () => {
-    const { view } = pinnedFold(false, true);
-    expect(view.result.current).toEqual({ sidebar: 0, floating: true, docked: false, pinnable: true });
-    view.rerender({ body: 1200, paneOpen: false, pinned: false });
-    expect(view.result.current).toEqual({ sidebar: 0, floating: false, docked: false, pinnable: true });
-  });
-
-  it("收起并排的侧栏就是取消固定", () => {
-    const { view, onPinned } = pinnedFold(true, true);
-    expect(view.result.current.docked).toBe(true);
-    view.rerender({ body: 1200, paneOpen: false, pinned: true });
-    expect(onPinned).toHaveBeenCalledWith(false);
-  });
-
-  it("收起抽屉、固定开着的抽屉都不改固定", () => {
-    const { view, onPinned } = pinnedFold(false, true);
-    view.rerender({ body: 1200, paneOpen: false, pinned: false });
-    view.rerender({ body: 1200, paneOpen: true, pinned: false });
-    view.rerender({ body: 1200, paneOpen: true, pinned: true });
-    expect(view.result.current).toEqual({ sidebar: 256, floating: false, docked: true, pinnable: true });
-    expect(onPinned).not.toHaveBeenCalled();
-  });
-
-  it("窗口变窄时自动收起不算取消固定，变宽后回到并排", () => {
-    const { view, onPaneOpen, onPinned } = pinnedFold(true, true, 900);
-    view.rerender({ body: 450, paneOpen: true, pinned: true });
-    expect(onPaneOpen).toHaveBeenLastCalledWith(false);
-    view.rerender({ body: 450, paneOpen: false, pinned: true });
-    view.rerender({ body: 900, paneOpen: false, pinned: true });
-    expect(onPaneOpen).toHaveBeenLastCalledWith(true);
-    view.rerender({ body: 900, paneOpen: true, pinned: true });
-    expect(view.result.current.docked).toBe(true);
-    expect(onPinned).not.toHaveBeenCalled();
-  });
-
-  it("工作区藏着时的收起（还没有图库、订阅页盖着）不算取消固定", () => {
-    const onPinned = vi.fn();
-    const view = renderHook(
-      (paneOpen: boolean) =>
-        usePaneFold({ body: 0, inspector: 0, paneOpen, onPaneOpen: vi.fn(), onPinned, hidden: true }),
-      { initialProps: true },
-    );
-    view.rerender(false);
-    expect(onPinned).not.toHaveBeenCalled();
   });
 
   it("原本就收着的侧栏，变宽后也不自己打开", () => {

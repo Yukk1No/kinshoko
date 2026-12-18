@@ -9,7 +9,6 @@ export default {
   folderMissing: "无法定位这张图：它已不在这个文件夹里",
   expandPane: "展开侧栏",
   collapsePane: "收起侧栏",
-  pinPane: "固定侧栏",
   results: "查找结果",
   resultCount_other: "{{count, number}} 张",
   copyOneOnly: "一次只能复制一张",

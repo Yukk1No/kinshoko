@@ -193,7 +193,7 @@ describe("详情面板的文件夹目录（#519）", () => {
     const app = backend();
     render(<App />);
     await select("sha-target");
-    const open = () => document.querySelectorAll(".pane-scrim[data-open]").length;
+    const open = () => document.querySelectorAll(".sidebar-slot[data-float]").length;
     expect(open()).toBe(0);
     fireEvent.click(await row("参考 / 发型"));
     await waitFor(() => expect(scopes(app).at(-1)).toEqual(inFolder("L2", "RH")));

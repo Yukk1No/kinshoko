@@ -9,8 +9,7 @@ import { useFolderJump } from "./useFolderJump";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { type ImportControl } from "../library/ImportMenu";
-import { fitInspector, workspaceInspectorFloats } from "../shell/paneFit";
-import { usePanePinned } from "../shell/panePinned";
+import { fitPanes, floatingInspectorWidth, inspectorFloats, isNarrow } from "../shell/paneFit";
 import { SheetDesk } from "../shell/WindowSheets";
 import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
@@ -79,7 +78,6 @@ export function LibraryWorkspace({
   const keepSelectionOnSafeRef = useRef(keepSelectionOnSafe);
   keepSelectionOnSafeRef.current = keepSelectionOnSafe;
   const toast = useToast();
-  const [panePinned, onPanePinned] = usePanePinned();
   const [sources, setSources] = useState<WorkspaceCard | null>(null);
   const [loadedCards, setLoadedCards] = useState<BrowserCard[]>([]);
   const { workspaceScope, setWorkspaceScope } = useWorkspaceScope();
@@ -96,7 +94,7 @@ export function LibraryWorkspace({
   const { selected, setSelected } = choice;
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
   const { appBody, setAppBody, bodyWidth, host, attach, viewing, viewCrop, openReference, openCrop, preview } =
-    useWallHost(section === "captures", onPaneOpen, panePinned);
+    useWallHost(section === "captures", onPaneOpen);
   const locateTile = useMemo(() => wallTiles(() => host), [host]);
   /** 浏览结果撤销这次查看的次数：查看器层据此收掉还在飞回的过渡。 */
   const [revoked, setRevoked] = useState(0);
@@ -192,7 +190,7 @@ export function LibraryWorkspace({
   });
 
   // 窄窗口里侧栏与详情面板按余量一起让位，主区不低于 300（#274）。
-  const inspectorFloating = workspaceInspectorFloats(bodyWidth);
+  const inspectorFloating = inspectorFloats(bodyWidth);
   const inspector = useWorkspaceInspector({
     selected,
     setSelected,
@@ -206,11 +204,14 @@ export function LibraryWorkspace({
     inspectorWidth,
     inspectorShown: inspectorShown && !previewing,
     onInspectorShown,
-    fitPanel: (width) => fitInspector(bodyWidth, width, paneOpen && panePinned),
+    fitPanel: (width) =>
+      inspectorFloating
+        ? floatingInspectorWidth(bodyWidth, width)
+        : fitPanes(bodyWidth, width, paneOpen && !isNarrow(bodyWidth, width)).inspector,
   });
   const { selectionLibrary, selectedCards, inspected, panelIds, inspectorOpen, drag, toggleInspector, openSources } =
     inspector;
-  const { panes, sheetWidth, panelSlide, setSidebarElement, restoreInspectorFocus, pin } = useWorkspacePanes(
+  const { panes, sheetWidth, panelSlide, setSidebarSpace, restoreInspectorFocus } = useWorkspacePanes(
     inspector,
     appBody,
     host,
@@ -221,8 +222,6 @@ export function LibraryWorkspace({
     previewing && inspectorShown,
     paneOpen,
     onPaneOpen,
-    panePinned,
-    onPanePinned,
   );
 
   // 详情面板点文件夹（#519）。
@@ -241,7 +240,6 @@ export function LibraryWorkspace({
     onOpenBrowse,
     bodyWidth,
     onPaneOpen,
-    panePinned,
     host,
     safe,
     safeModeScope,
@@ -318,12 +316,9 @@ export function LibraryWorkspace({
           <WorkspaceSidebar
             section={section}
             paneOpen={paneOpen}
-            docked={panes.docked}
             floating={panes.floating}
-            onPin={pin}
-            paneRef={setSidebarElement}
+            spaceRef={setSidebarSpace}
             onPaneToggle={onPaneToggle}
-            onPaneOpen={onPaneOpen}
             libraryControls={libraryControls}
             status={status}
             workspaceScope={workspaceScope}
@@ -340,6 +335,8 @@ export function LibraryWorkspace({
           />
           <main className="app-main main">
             <WorkspaceTopbar
+              paneOpen={paneOpen}
+              onPaneToggle={onPaneToggle}
               safe={safe}
               vocabularyKey={vocabularyKey}
               search={search}

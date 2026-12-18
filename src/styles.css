@@ -32,7 +32,6 @@
 @import "./shell/frame.css" layer(layout);
 @import "./shell/topbar.css" layer(layout);
 @import "./shell/sidebar.css" layer(layout);
-@import "./shell/sidebar-drawer.css" layer(layout);
 @import "./shell/startup-splash.css" layer(layout);
 
 /* feature：各功能区域与其对共用件、窗口框架的定制；同层次序沿用迁移前。pixiv.css 原来经组件依赖

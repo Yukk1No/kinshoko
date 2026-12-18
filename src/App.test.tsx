@@ -130,7 +130,7 @@ describe("主窗口", () => {
     await waitFor(() => expect(screen.queryByRole("status", { name: "查找结果" })).toBeNull());
   });
 
-  it("收起并排的侧栏时墙只按新宽度排一次并保持阅读偏移；之后抽屉开合不改墙宽、不重排", async () => {
+  it("侧栏开合时图片墙一开始就按终点宽度排好，过渡中与结束时不再重排，并保持阅读偏移", async () => {
     let available = 1000;
     Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => available });
     // 详情面板按新装的默认关着：这里只看侧栏。
@@ -140,7 +140,9 @@ describe("主窗口", () => {
     await screen.findAllByRole("img");
     const wall = document.querySelector<HTMLElement>(".wall")!;
     const card = document.querySelector<HTMLElement>('[data-id="a"]')!;
-    const sidebar = document.querySelector<HTMLElement>(".sidebar-slot")!;
+    const sidebar = document.querySelector<HTMLElement>(".sidebar-space")!;
+    // 收起前侧栏宽 256：墙最终会宽 256。
+    vi.spyOn(sidebar, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 256, 800));
     wall.scrollTop = 60;
     fireEvent.scroll(wall);
     const offset = parseFloat(card.style.top) - wall.scrollTop;
@@ -150,16 +152,18 @@ describe("主窗口", () => {
       reportResize();
     };
     fireEvent.click(screen.getByRole("button", { name: "收起侧栏" }));
-    // 侧栏一收起就脱离并排，只平移出去，没有逐帧变化的宽度：墙随即按 256 − 把手 32 的新宽度排一次。
-    expect(sidebar.hasAttribute("data-float")).toBe(true);
-    resize(1224);
+    act(() => {
+      Object.assign(sidebar.animate([], { duration: 260, easing: "ease-out" }), { transitionProperty: "width" });
+      sidebar.dispatchEvent(new TransitionEvent("transitionrun", { propertyName: "width" }));
+    });
     const settled = parseFloat(card.style.width);
-    expect(settled).not.toBe(initial);
+    expect(settled).toBeGreaterThan(initial);
     expect(parseFloat(card.style.top) - wall.scrollTop).toBeCloseTo(offset);
-    fireEvent.click(screen.getByRole("button", { name: "展开侧栏" }));
-    expect(sidebar.dataset.collapsed).toBe("false");
-    fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(sidebar.dataset.collapsed).toBe("true");
+    for (const next of [1040, 1100, 1180, 1256]) resize(next);
+    expect(parseFloat(card.style.width)).toBe(settled);
+    act(() => {
+      sidebar.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "width" }));
+    });
     expect(parseFloat(card.style.width)).toBe(settled);
     expect(parseFloat(card.style.top) - wall.scrollTop).toBeCloseTo(offset);
   });
@@ -175,7 +179,7 @@ describe("主窗口", () => {
     const wall = document.querySelector<HTMLElement>(".wall")!;
     const card = document.querySelector<HTMLElement>('[data-id="a"]')!;
     const inspector = document.querySelector<HTMLElement>(".inspector")!;
-    const sidebar = document.querySelector<HTMLElement>(".sidebar-slot")!;
+    const sidebar = document.querySelector<HTMLElement>(".sidebar-space")!;
     // 现在详情 0、侧栏 256：详情打开后墙窄 320。
     vi.spyOn(inspector, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 0, 800));
     vi.spyOn(sidebar, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 256, 800));

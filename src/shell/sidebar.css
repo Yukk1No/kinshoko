@@ -109,8 +109,46 @@
 
 /* ---- Sidebar ---- */
 
+/* 侧栏始终在主区下方。把亮边与行内浮层也留在这一层，避免盖到主区上。 */
+.sidebar-slot {
+  position: absolute;
+  inset-block: var(--sheet-gap);
+  left: 0;
+  isolation: isolate;
+}
+
+/* 主区滑到位才隐藏底纸，免得主区的圆角下露出底纸。展开时立即可见。 */
+.sidebar-slot[data-collapsed="true"] {
+  visibility: hidden;
+  transition: visibility var(--t-slow) var(--ease);
+}
+
+/* 只有主区左侧的空位改变宽度，usePanelSlide 仍能按终点一次排好图片墙。 */
+.sidebar-space {
+  flex: none;
+  width: var(--sidebar-width);
+  transition: width var(--t-slow) var(--ease);
+}
+
+.sidebar-slot[data-collapsed="true"] + .sidebar-space {
+  width: 0;
+}
+
+/* 放不下时保持墙宽，主区与详情临时一起向右让开。 */
+.sidebar-slot[data-float] + .sidebar-space {
+  width: 0;
+}
+
+.sidebar-slot ~ .app-main {
+  isolation: isolate;
+  transition: translate var(--t-slow) var(--ease);
+}
+
+.sidebar-slot[data-float] ~ :is(.app-main, .inspector) {
+  translate: var(--sidebar-width);
+}
+
 .pane-head {
-  width: calc(256px - var(--sheet-gap));
   height: var(--page-topbar-h);
   min-height: var(--page-topbar-h);
   flex: none;
@@ -134,7 +172,6 @@
 }
 
 .pane-body {
-  width: 255px;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -729,8 +766,6 @@ li[data-branch] > .k-fluid-row .k-row-icon {
 .sidebar-folders {
   flex: none;
 }
-
-/* 窄窗口里侧栏让位（#274，shell/paneFit.ts）：纸与里面标题行、面板的宽度跟着 --sidebar-width，写在 frame.css 的 .side-sheet。 */
 
 /* 文件夹拖动排顺序（#636，main-window-material.md“拖动排顺序”；做法在 src/library/folderDrag.ts）。 */
 .sidebar button[data-folder-id] {

@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
-import { PanelRight } from "kubai-icons-react/line";
+import { PanelLeftOpen, PanelRight } from "kubai-icons-react/line";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { ImportMenu, type ImportControl } from "../library/ImportMenu";
 import { SearchBox } from "../search/SearchBox";
@@ -21,6 +21,8 @@ import { escapeKey } from "../keymap/escape";
 type Search = ReturnType<typeof useSearchTree>;
 
 type Props = {
+  paneOpen: boolean;
+  onPaneToggle: () => void;
   safe: boolean;
   vocabularyKey: number;
   search: Search["search"];
@@ -43,6 +45,8 @@ type Props = {
 };
 
 export const WorkspaceTopbar = memo(function WorkspaceTopbar({
+  paneOpen,
+  onPaneToggle,
   safe,
   vocabularyKey,
   search,
@@ -133,6 +137,19 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           if (editing && e.currentTarget.contains(e.target as Node) && escapeKey(e)) editing.cancel();
         }}
       >
+        {!paneOpen && (
+          <Tip label={t("expandPane")} keys="Ctrl+B">
+            <button
+              type="button"
+              className="k-icon-btn"
+              onClick={onPaneToggle}
+              aria-label={t("expandPane")}
+              data-kubai-trigger
+            >
+              <PanelLeftOpen size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+            </button>
+          </Tip>
+        )}
         <SearchBox
           workspace
           libraryId="workspace"

@@ -4,16 +4,11 @@ import { INSPECTOR_WIDTH } from "./InspectorResizer";
 
 /** 侧栏宽度：平时 256，窗口窄时最窄让到 200。 */
 export const SIDEBAR_WIDTH = { initial: 256, min: 200 } as const;
-/**
- * 侧栏不并排（没固定，或窗口太窄）时留在左边的把手占的宽度：把手 `--sidebar-handle`（两个 `--r`，24）
- * 加右边 8 px 桌面。侧栏在把手上面抽出、盖在图片墙上，墙宽不随开合变化。
- */
-export const SIDEBAR_HANDLE = 32;
 /** 主区（顶栏与图片墙）至少留这么宽；最小窗口 640 − 栏 56 − 详情最窄 280 之后还剩 304。 */
 export const MAIN_MIN = 300;
 
 /**
- * 侧栏和详情面板都缩到最窄，主区仍不够 MAIN_MIN：侧栏这时不再并排，收起，点开时浮在图片墙上。
+ * 侧栏和详情面板都缩到最窄，主区仍不够 MAIN_MIN：侧栏这时不再并排，收起，点开时主区临时向右让开。
  * `body` 是栏右边的工作区宽度，`inspector` 是详情面板的宽度（关着为 0）。
  */
 export function isNarrow(body: number, inspector: number): boolean {
@@ -54,23 +49,6 @@ export function fitPanes(body: number, inspector: number, sidebar: boolean): { s
   return { sidebar: SIDEBAR_WIDTH.initial - sidebarCut, inspector: inspector - inspectorCut };
 }
 
-/** 图片页的详情面板是否浮起：窄到这一步时侧栏一定是抽屉，左边留着把手，主区按扣掉把手的宽度算。 */
-export function workspaceInspectorFloats(body: number): boolean {
-  return inspectorFloats(body - SIDEBAR_HANDLE);
-}
-
-/**
- * 图片页的详情面板画多宽。浮起时盖在主区上；侧栏固定、开着且放得下时排在并排的侧栏旁；
- * 否则侧栏是抽屉，左边只留着把手。`sidebarPinnedOpen`：侧栏固定且开着。
- */
-export function fitInspector(body: number, inspector: number, sidebarPinnedOpen: boolean): number {
-  const beside = body - SIDEBAR_HANDLE;
-  if (inspectorFloats(beside)) return floatingInspectorWidth(beside, inspector);
-  return sidebarPinnedOpen && !isNarrow(body, inspector)
-    ? fitPanes(body, inspector, true).inspector
-    : fitPanes(beside, inspector, false).inspector;
-}
-
 /** 元素的内容宽度，跟着窗口变化；还没挂上时为 0。 */
 export function useWidth(element: HTMLElement | null): number {
   const [width, setWidth] = useState(0);
@@ -85,9 +63,8 @@ export function useWidth(element: HTMLElement | null): number {
 }
 
 /**
- * 工作区侧栏并排还是抽屉（design/ui-system/window-frame-and-sidebar.md“侧栏的固定与抽屉”）。
- * 固定且放得下时并排（`docked`），占墙的宽度；其余时候侧栏收成左边的把手，点开时从把手上抽出、盖在图片墙上（`floating`），
- * 墙宽不随开合变化。收起一张并排的侧栏就是取消固定；窗口变窄到并排放不下时侧栏自动收起，这不算取消固定，变宽后回到收起前的开合。
+ * 工作区侧栏在窄窗口里的样子。变窄到并排放不下时侧栏自动收起，变宽后回到收起前的开合；
+ * 收起期间点开（顶栏按钮、栏、Ctrl B）就让主区临时右移。
  */
 export function usePaneFold({
   body,
@@ -95,9 +72,6 @@ export function usePaneFold({
   inspectorTemporarilyHidden = false,
   paneOpen,
   onPaneOpen,
-  pinned = true,
-  onPinned,
-  hidden = false,
 }: {
   body: number;
   /** 详情面板的宽度，关着为 0。 */
@@ -105,16 +79,11 @@ export function usePaneFold({
   inspectorTemporarilyHidden?: boolean;
   paneOpen: boolean;
   onPaneOpen: (open: boolean) => void;
-  /** 侧栏固定在墙边（并排）；没固定时是抽屉。 */
-  pinned?: boolean;
-  onPinned?: (pinned: boolean) => void;
-  /** 工作区藏着（还没有图库、订阅页盖着）：这时的收起是那一页的事，不算取消固定。 */
-  hidden?: boolean;
-}): { sidebar: number; floating: boolean; docked: boolean; pinnable: boolean } {
+}): { sidebar: number; floating: boolean } {
   const narrow = isNarrow(body, inspector);
   /** 变窄前侧栏开着没有；不窄时为 null。 */
   const before = useRef<boolean | null>(null);
-  // 画出来之前就收起，免得侧栏先浮起来闪一下。
+  // 画出来之前就收起，免得主区先右移再闪回。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在变窄、变宽的那一刻处理；开合本身变了不能再触发，否则窄时点开会立刻被收起
   useLayoutEffect(() => {
     if (narrow && before.current === null) {
@@ -127,16 +96,8 @@ export function usePaneFold({
   }, [narrow]);
   // 临时让出详情面板时只调整排版，不能把恢复详情面板当成窗口变窄而收起焦点所在的侧栏。
   const visibleWidth = inspectorTemporarilyHidden ? 0 : inspector;
-  const fits = !isNarrow(body, visibleWidth);
-  const floating = paneOpen && (!pinned || !fits);
-  const docked = paneOpen && !floating;
-  // 并排的侧栏被收起（收起按钮、Ctrl B、点当前的图标）：以后从把手上抽出来。窗口变窄时的自动收起不算。
-  const wasDocked = useRef(docked);
-  useLayoutEffect(() => {
-    if (wasDocked.current && !paneOpen && !narrow && !hidden) onPinned?.(false);
-    wasDocked.current = docked;
-  });
-  return { sidebar: docked ? fitPanes(body, visibleWidth, true).sidebar : 0, floating, docked, pinnable: fits };
+  const floating = paneOpen && isNarrow(body, visibleWidth);
+  return { sidebar: fitPanes(body, visibleWidth, paneOpen && !floating).sidebar, floating };
 }
 
 type FloatEscapePane = "sidebar" | "inspector";
@@ -151,7 +112,7 @@ type FloatEscapeRegistration = {
 
 const floatEscapes = new Map<object, FloatEscapeRegistration>();
 let floatEscapeOrder = 0;
-/** 详情面板压在主区内容上面，侧栏压在另一边上：同时浮起时先收详情面板，再收侧栏。 */
+/** 窄窗口同时临时打开两栏时，先收浮在主区上的详情面板，再收侧栏。 */
 const FLOAT_ESCAPE_PRIORITY: Record<FloatEscapePane, number> = { sidebar: 0, inspector: 1 };
 
 function floatEscapeKey(event: KeyboardEvent) {

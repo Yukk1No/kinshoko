@@ -10,7 +10,6 @@ const workspace: Translation<typeof zh> = {
   openFailed: "Couldn't open this reference image: {{error}}",
   expandPane: "Expand sidebar",
   collapsePane: "Collapse sidebar",
-  pinPane: "Keep sidebar open",
   results: "Search results",
   resultCount_one: "{{count, number}} image",
   resultCount_other: "{{count, number}} images",

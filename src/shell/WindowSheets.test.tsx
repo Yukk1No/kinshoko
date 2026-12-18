@@ -1,9 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { App } from "../App";
 import { SideSheet } from "./WindowSheets";
-import { DRAG_IMAGES } from "../wall/wallShared";
-import { SPRING_OPEN_MS } from "../library/WorkspacePane";
 import { backend, library } from "../App.fixtures";
 import { cssRule } from "../ui/cssRule";
 import frame from "./frame.css?raw";
@@ -65,8 +63,8 @@ describe("窗口的三张纸（#967）", () => {
   });
 });
 
-describe("工作区侧栏的固定与抽屉", () => {
-  it("收起并排的侧栏：纸滑走、左边留下把手，侧栏立刻不可操作；以后是抽屉，图库控件只有侧栏里这一套", async () => {
+describe("收起工作区侧栏（Orca #193）", () => {
+  it("收起时纸里按收起前的宽度排，主区盖住标题行；侧栏立刻不可操作，图库控件只有侧栏里这一套", async () => {
     backend(library);
     render(<App />);
     await screen.findAllByRole("img");
@@ -74,109 +72,35 @@ describe("工作区侧栏的固定与抽屉", () => {
     const desk = shownDesk();
     const width = desk.style.getPropertyValue("--sidebar-width");
     expect(width).toBe("256px");
-    expect(pane.hasAttribute("data-float")).toBe(false);
-    expect(screen.queryByRole("button", { name: "展开侧栏" })).toBeNull();
     fireEvent.click(within(pane).getByRole("button", { name: "收起侧栏" }));
     expect(pane.dataset.collapsed).toBe("true");
     expect(pane.hasAttribute("inert")).toBe(true);
-    // 收起的一刻就脱离并排：墙宽只扣把手，之后开合不再变。纸本身的宽度不变，只平移出去。
-    expect(pane.hasAttribute("data-float")).toBe(true);
     expect(desk.style.getPropertyValue("--sidebar-width")).toBe(width);
-    expect(localStorage.getItem("kinshoko.sidebar.pinned")).toBe("0");
-    const handle = screen.getByRole("button", { name: "展开侧栏" });
-    expect(handle.matches(".sidebar-handle")).toBe(true);
-    expect(handle.getAttribute("aria-expanded")).toBe("false");
+    const space = pane.nextElementSibling!;
+    expect(space.matches(".sidebar-space")).toBe(true);
+    expect(space.nextElementSibling?.matches(".app-main")).toBe(true);
+    expect(desk.querySelector(".pane-scrim")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "展开侧栏" }));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(pane.dataset.collapsed).toBe("false");
+    expect(desk.style.getPropertyValue("--sidebar-width")).toBe(width);
     const pickers = document.querySelectorAll('[aria-label="打开、新建或管理图库"]');
     expect(pickers).toHaveLength(1);
     expect(pane.contains(pickers[0])).toBe(true);
   });
 
-  it("点把手，侧栏从把手上抽出、盖在墙上；Esc 收回，点“固定侧栏”回到并排", async () => {
-    backend(library);
-    render(<App />);
-    await screen.findAllByRole("img");
-    const pane = screen.getByRole("complementary", { name: "文件夹" });
-    fireEvent.click(within(pane).getByRole("button", { name: "收起侧栏" }));
-    const scrim = () => document.querySelector<HTMLElement>(".pane-scrim");
-    expect(scrim()?.hasAttribute("data-open")).toBe(false);
-
-    fireEvent.click(screen.getByRole("button", { name: "展开侧栏" }));
-    expect(pane.dataset.collapsed).toBe("false");
-    expect(pane.hasAttribute("data-float")).toBe(true);
-    expect(scrim()?.hasAttribute("data-open")).toBe(true);
-    // 把手留在原处，墙宽不变。
-    expect(screen.getByRole("button", { name: "展开侧栏" }).getAttribute("aria-expanded")).toBe("true");
-    fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(pane.dataset.collapsed).toBe("true");
-    expect(pane.hasAttribute("data-float")).toBe(true);
-
-    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
-    expect(pane.dataset.collapsed).toBe("false");
-    fireEvent.click(within(pane).getByRole("button", { name: "固定侧栏" }));
-    expect(pane.hasAttribute("data-float")).toBe(false);
-    expect(pane.dataset.collapsed).toBe("false");
-    expect(scrim()).toBeNull();
-    expect(screen.queryByRole("button", { name: "展开侧栏" })).toBeNull();
-    expect(within(pane).queryByRole("button", { name: "固定侧栏" })).toBeNull();
-    expect(document.activeElement).toBe(within(pane).getByRole("button", { name: "收起侧栏" }));
-    expect(localStorage.getItem("kinshoko.sidebar.pinned")).toBe("1");
-  });
-
-  it("拖着图片悬停在把手上约 0.6 秒，抽屉抽出来能放进文件夹；这一趟拖动结束后收回", async () => {
-    localStorage.setItem("kinshoko.sidebar.pinned", "0");
-    backend(library);
-    render(<App />);
-    await screen.findAllByRole("img");
-    const pane = document.querySelector<HTMLElement>(".sidebar-slot")!;
-    const handle = screen.getByRole("button", { name: "展开侧栏" });
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      const dataTransfer = { types: [DRAG_IMAGES], getData: () => "[]" };
-      // 拖的不是图（比如系统里的文字）：不展开。
-      fireEvent.dragEnter(handle, { dataTransfer: { types: ["text/plain"], getData: () => "" } });
-      act(() => vi.advanceTimersByTime(SPRING_OPEN_MS));
-      expect(pane.dataset.collapsed).toBe("true");
-      // 没到时间就离开：不展开。
-      fireEvent.dragEnter(handle, { dataTransfer });
-      act(() => vi.advanceTimersByTime(SPRING_OPEN_MS - 100));
-      fireEvent.dragLeave(handle, { dataTransfer });
-      act(() => vi.advanceTimersByTime(SPRING_OPEN_MS));
-      expect(pane.dataset.collapsed).toBe("true");
-      fireEvent.dragEnter(handle, { dataTransfer });
-      act(() => vi.advanceTimersByTime(SPRING_OPEN_MS));
-      expect(pane.dataset.collapsed).toBe("false");
-      fireEvent(window, new Event("dragend"));
-      expect(pane.dataset.collapsed).toBe("true");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("记得没固定：重开时侧栏收在把手里", async () => {
-    localStorage.setItem("kinshoko.sidebar.pinned", "0");
-    backend(library);
-    render(<App />);
-    await screen.findAllByRole("img");
-    const pane = document.querySelector<HTMLElement>(".sidebar-slot")!;
-    expect(pane.dataset.collapsed).toBe("true");
-    expect(pane.hasAttribute("data-float")).toBe(true);
-    expect(screen.getByRole("button", { name: "展开侧栏" })).toBeTruthy();
-  });
-
-  it("抽屉开着、收着都脱离并排；并排的侧栏不带 data-float", () => {
-    const { container, rerender } = render(<SideSheet collapse={{ open: true }} />);
+  it("窄窗口开合与回到并排共用同一张纸和占位，不等宽度动画结束", () => {
+    const { container, rerender } = render(<SideSheet collapse={{ open: true, floating: true }} />);
     const aside = container.querySelector("aside")!;
-    expect(aside.hasAttribute("data-float")).toBe(false);
-    rerender(<SideSheet collapse={{ open: false, docked: false }} />);
+    const space = aside.nextElementSibling;
     expect(aside.hasAttribute("data-float")).toBe(true);
-    expect(aside.dataset.collapsed).toBe("true");
+    rerender(<SideSheet collapse={{ open: false }} />);
+    expect(aside.hasAttribute("data-float")).toBe(false);
     expect(aside.hasAttribute("inert")).toBe(true);
-    rerender(<SideSheet collapse={{ open: true, docked: false }} />);
-    expect(aside.hasAttribute("data-float")).toBe(true);
-    expect(aside.dataset.collapsed).toBe("false");
+    rerender(<SideSheet collapse={{ open: true }} />);
+    expect(container.querySelector("aside")).toBe(aside);
+    expect(aside.nextElementSibling).toBe(space);
     expect(aside.hasAttribute("inert")).toBe(false);
-    rerender(<SideSheet collapse={{ open: true, docked: true }} />);
-    expect(aside.hasAttribute("data-float")).toBe(false);
   });
 
   it("把元素交给调用方的 ref", () => {

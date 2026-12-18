@@ -5,17 +5,17 @@ import type { BrowserCard } from "../wall/Wall";
 // 顶栏下只有一个看图的位置。框选是打开参考图的方式，关图时不必另行复位。
 type View = { kind: "image" | "crop"; card: BrowserCard } | { kind: "capture"; id: string };
 
-export function useWallHost(showCaptures: boolean, onPaneOpen: (open: boolean) => void, panePinned = true) {
+export function useWallHost(showCaptures: boolean, onPaneOpen: (open: boolean) => void) {
   const [appBody, setAppBody] = useState<HTMLDivElement | null>(null);
   const bodyWidth = useWidth(appBody);
   const [host, attach] = useState<HTMLDivElement | null>(null);
   const [view, setView] = useState<View | null>(null);
   const capture = view?.kind === "capture";
   if (capture && !showCaptures) setView(null);
-  // 放不下侧栏与大图时，或侧栏是盖在墙上的抽屉时，先给大图让位。画师仍能主动展开侧栏换图。
-  const narrowPreview = capture && (!panePinned || isNarrow(bodyWidth, 0));
+  // 放不下侧栏与大图时，先给大图让位。画师仍能主动展开侧栏换图。
+  const narrowPreview = capture && isNarrow(bodyWidth, 0) ? view.id : null;
   useLayoutEffect(() => {
-    if (narrowPreview) onPaneOpen(false);
+    if (narrowPreview !== null) onPaneOpen(false);
   }, [narrowPreview, onPaneOpen]);
   const openReference = useCallback((card: BrowserCard | null) => setView(card && { kind: "image", card }), []);
   const showCapture = useCallback((id: string | null) => setView(id === null ? null : { kind: "capture", id }), []);

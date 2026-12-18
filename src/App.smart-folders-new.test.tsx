@@ -178,9 +178,7 @@ describe("新建智能文件夹的草稿", () => {
     await waitFor(() => expect(within(bar).getByRole("button", { name: "保存" }).hasAttribute("disabled")).toBe(false));
     fireEvent.click(within(bar).getByRole("button", { name: "保存" }));
     await screen.findByRole("textbox", { name: "智能文件夹名称" });
-    // 收起后侧栏是抽屉：从把手上抽出来，盖在墙上。
-    expect(screen.getByRole("button", { name: "展开侧栏" }).getAttribute("aria-expanded")).toBe("true");
-    expect(document.querySelector<HTMLElement>(".sidebar-slot")?.dataset.collapsed).toBe("false");
+    expect(screen.queryByRole("button", { name: "展开侧栏" })).toBeNull();
   });
 
   it("在侧栏点了别处：草稿放下", async () => {

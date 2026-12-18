@@ -24,17 +24,16 @@
   min-width: 0;
   position: relative;
 }
-/* 三张纸（src/shell/WindowSheets.tsx）：左边的 .side-sheet、主区的 .app-main、详情面板 .inspector；
-   侧栏是抽屉时左边的把手 .sidebar-handle 也是同一种纸，圆角相同。
+/* 三张纸（src/shell/WindowSheets.tsx）：左边的 .side-sheet、主区的 .app-main、详情面板 .inspector。
    纸的外观只写在这里（styles 测试守着 --sheet-lift / --sheet-top 不在别处出现）；收起、浮起等行为在各自的样式表里。 */
-:is(.side-sheet, .app-main, .inspector, .sidebar-handle) {
+:is(.side-sheet, .app-main, .inspector) {
   position: relative;
   overflow: hidden;
   border-radius: var(--r);
   background: var(--surface);
   box-shadow: var(--sheet-lift);
 }
-:is(.side-sheet, .app-main, .inspector, .sidebar-handle):not([data-collapsed="true"])::before {
+:is(.side-sheet, .app-main, .inspector):not([data-collapsed="true"])::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -53,8 +52,8 @@
   container: main / inline-size;
 }
 /* 左边那张纸：256 = 纸 + 右边 8 px 桌面（#608）。宽度由工作区算好写在 .app-body 的 --sidebar-width 上，
-   平时 256，窄时按余量与详情面板一起让到 200；是抽屉时留着上次并排的宽度，开合只平移，不改宽度
-   （src/workspace/useWorkspacePanes.ts，sidebar.css 的 .sidebar-slot）。还没有图库时没有这个变量，取 256。 */
+   平时 256，窄时按余量与详情面板一起让到 200；收起时留着收起前的宽度，由主区盖住它
+   （src/workspace/useWorkspacePanes.ts）。还没有图库时没有这个变量，取 256。 */
 .side-sheet {
   width: calc(var(--sidebar-width, 256px) - var(--sheet-gap));
   flex: none;
@@ -65,13 +64,8 @@
 .side-sheet[hidden] {
   display: none;
 }
-/* 里面的标题行与面板按纸宽排。参考组与截图面板还占满余下的高度，底部的操作（如“导入参考组包”）沉到纸底。 */
-.side-sheet .pane-head,
-.side-sheet .pane-body {
-  width: calc(var(--sidebar-width, 256px) - var(--sheet-gap));
-}
+/* 参考组与截图面板占满余下的高度，底部操作沉到纸底。 */
 .side-sheet > :is(.capture-history, .reference-groups) {
-  width: calc(var(--sidebar-width, 256px) - var(--sheet-gap));
   flex: 1;
   min-height: 0;
 }

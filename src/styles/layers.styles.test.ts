@@ -30,7 +30,6 @@ const EXPECTED: Record<string, string> = {
   "./shell/frame.css": "layout",
   "./shell/topbar.css": "layout",
   "./shell/sidebar.css": "layout",
-  "./shell/sidebar-drawer.css": "layout",
   "./shell/startup-splash.css": "layout",
   "./pixiv/pixiv.css": "feature",
   "./pixiv/artist-directory.css": "feature",
