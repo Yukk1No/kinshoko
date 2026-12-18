@@ -25,7 +25,7 @@
 .legacy-name-migration > .k-dialog-foot > .k-link:disabled {
   box-shadow: var(--btn-lift-disabled);
 }
-/* ---- Radio rows (import target, old-name wizard) ---- */
+/* ---- Radio rows: 订阅横排用细线分行；带说明的单选（从 Eagle 导入、确认旧名称）见下面 .is-detailed ---- */
 .k-radio-cards {
   display: flex;
   flex-direction: column;
@@ -83,6 +83,29 @@
     appearance: auto;
     box-shadow: none;
   }
+}
+/* 带说明的单选：每项一张细边框卡片，项间 8 px。边线用 --line-2（对弹窗底约 1.6:1，亮暗都看得见）；
+   未选项的标记仍是 --ink-3 的圆圈（过 3:1）。选中换 --accent-soft 底和 1 px 强调色边，不加粗。 */
+.k-radio-cards.is-detailed {
+  gap: var(--dialog-gap-in);
+}
+.k-radio-cards.is-detailed > .k-radio-card {
+  padding: var(--dialog-gap-in) 12px;
+  border-radius: var(--r);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  transition:
+    background var(--t-fast),
+    box-shadow var(--t-fast);
+}
+.k-radio-cards.is-detailed > .k-radio-card + .k-radio-card::before {
+  content: none;
+}
+.k-radio-cards.is-detailed > .k-radio-card.is-on {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.k-fieldset:has(> .k-radio-cards.is-detailed) > legend {
+  padding: 0 0 var(--dialog-gap-in);
 }
 .k-radio-title {
   display: block;

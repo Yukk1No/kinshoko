@@ -301,7 +301,7 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
                     : undefined
                 }
               />
-              <div className="k-radio-cards" role="radiogroup" aria-label={t("choiceLabel")}>
+              <div className="k-radio-cards is-detailed" role="radiogroup" aria-label={t("choiceLabel")}>
                 {options.map((option) => (
                   <label key={option.value} className={`k-radio-card${value === option.value ? " is-on" : ""}`}>
                     <input

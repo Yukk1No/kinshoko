@@ -6,6 +6,8 @@ import welcome from "../shell/welcome.css?raw";
 import subscriptions from "../subscriptions/subscriptions.css?raw";
 import firstRun from "../subscriptions/FirstRunDialog.tsx?raw";
 import eagle from "../library/ImportBarParts.tsx?raw";
+import legacy from "../library/LegacyNameMigrationPanel.tsx?raw";
+import artistOptions from "../subscriptions/artistOptions.tsx?raw";
 import dialogs from "./dialogs.css?raw";
 import ui from "./ui.css?raw";
 import { cssRule } from "./cssRule";
@@ -19,6 +21,24 @@ it("路径槽内只用无框轻按钮，内圆角扣掉四周间隙", () => {
   expect(cssRule(ui, ".k-btn.is-quiet")["--k-lift"]).toBe("none");
   expect(cssRule(welcome, ".create-library-path > .k-btn")["border-radius"]).toBe(
     "calc(var(--path-radius) - var(--path-gap))",
+  );
+});
+
+it("带说明的单选（从 Eagle 导入、确认旧名称）是细边框卡片，选中换浅强调底和强调色细边", () => {
+  for (const source of [eagle, legacy]) expect(source).toMatch(/<div className="k-radio-cards is-detailed"/);
+  expect(artistOptions).not.toContain("is-detailed");
+  expect(cssRule(dialogs, ".k-radio-cards.is-detailed").gap).toBe("var(--dialog-gap-in)");
+  expect(cssRule(dialogs, ".k-radio-cards.is-detailed > .k-radio-card")).toMatchObject({
+    "border-radius": "var(--r)",
+    "box-shadow": "inset 0 0 0 1px var(--line-2)",
+  });
+  expect(cssRule(dialogs, ".k-radio-cards.is-detailed > .k-radio-card.is-on")).toMatchObject({
+    background: "var(--accent-soft)",
+    "box-shadow": "inset 0 0 0 1px var(--accent)",
+  });
+  expect(cssRule(dialogs, ".k-radio-cards.is-detailed > .k-radio-card + .k-radio-card::before").content).toBe("none");
+  expect(cssRule(dialogs, ".k-fieldset:has(> .k-radio-cards.is-detailed) > legend").padding).toBe(
+    "0 0 var(--dialog-gap-in)",
   );
 });
 
